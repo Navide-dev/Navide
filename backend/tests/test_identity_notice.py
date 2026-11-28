@@ -110,6 +110,13 @@ def test_no_credential_reaches_the_window_or_the_chat(wired):
     assert wired.manager.sent[0]["label"] == "bot ***"
 
 
+def test_an_account_email_is_masked(wired):
+    email = "".join(["robin.", "work", "@", "example.com"])
+    asyncio.run(identity_notice.report("cli", "claude:p-1", "needs-login", email))
+    assert email not in repr(wired.events) + repr(wired.manager.sent)
+    assert wired.manager.sent[0]["label"] == "r***@example.com"
+
+
 def test_the_notified_file_holds_states_only(wired):
     token = _fake_token()
     asyncio.run(identity_notice.report("cli", "claude:p-1", "needs-login", token))

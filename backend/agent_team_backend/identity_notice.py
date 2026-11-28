@@ -120,7 +120,8 @@ def _transition(key: str, status: str) -> str | None:
 def _mask(label: str) -> str:
     from .channels import redact
 
-    return _TOKEN_SHAPE.sub("***", redact.redact_text(str(label or "").strip()))[:LABEL_MAX]
+    # An account name is often its email: cut to r***@example.com, as the other chat notices do.
+    return _TOKEN_SHAPE.sub("***", redact.mask_emails(redact.redact_text(str(label or "").strip())))[:LABEL_MAX]
 
 
 async def report(kind: str, subject: str, status: str, label: str = "", *, days: int | None = None) -> str | None:
