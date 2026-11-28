@@ -6941,6 +6941,27 @@
         "manage-hint-unreachable": "the organization site could not be reached right now; try again in a moment.",
         "reshare-hint": "Its owner can share this machine again on teams.navide.dev; pair with six digits after that",
         "rejoin-hint": "Once its owner is back in the organization and shares this machine, pair with six digits again"
+      },
+      "account": {
+        "title": "Navide Cloud account",
+        "state-signed-in": "Signed in",
+        "state-offline": "Signed in, cannot connect right now",
+        "state-reauth": "Sign in again",
+        "state-signed-out": "Not signed in",
+        "sign-in": "Sign in to Navide Cloud",
+        "manage": "Manage account",
+        "hint": "There is one cloud account: signing in once covers every service below.",
+        "service-sync": "Device sync and pairing",
+        "service-developer": "Marketplace developer and publishing",
+        "service-registry": "Registry installs and updates",
+        "service-share": "Share links · Testplace",
+        "included": "Included",
+        "needs-sign-in": "Available after sign-in",
+        "dev-account": "Developer account on",
+        "dev-publisher": "Can publish to {namespace}",
+        "dev-reauth": "Sign in again",
+        "dev-pending": "Turning on with this account…",
+        "local-note": "CLI accounts, chat bots, plugin keys and other local credentials stay on this computer; they are never uploaded to Navide Cloud."
       }
     },
     "sync": {
@@ -11953,7 +11974,7 @@
     },
     "account": {
       "title": "Developer account",
-      "desc": "Sign in with your Navide Cloud account to apply, publish Navide plugins and follow their review. Navide keeps the sign-in and the signing key in this computer's secure storage; agents never see them.",
+      "desc": "Your developer account is your Navide Cloud account: once you sign in to Navide Cloud you can apply for developer status, publish Navide plugins and follow their review, with no separate sign-in. Tokens and the signing key stay in this computer's secure storage, out of agents' reach.",
       "namespace": "Namespace",
       "no-namespace": "None yet (granted when your application is approved)",
       "key": "Signing key",
@@ -11964,10 +11985,14 @@
       "replace-key": "Use this Navide's key instead",
       "expires": "Sign-in expires",
       "sign-in": "Sign In with Navide Cloud",
-      "sign-in-publish": "Sign In as a Publisher",
-      "via-cloud": "Signed in through your Navide Cloud account; no separate browser sign-in needed.",
-      "sign-out": "Sign Out",
-      "waiting": "Waiting for the browser…"
+      "via-cloud": "Using your Navide Cloud account; Navide renews it in the background.",
+      "waiting": "Waiting for the browser…",
+      "enable-publish": "Turn on publishing rights",
+      "publish-auto-renew": "Publishing rights on; they renew with your Navide Cloud account",
+      "sign-out-hint": "To sign out, sign out of Navide Cloud; the developer account signs out with it.",
+      "cloud-needed": "Your developer account is your Navide Cloud account. It turns on by itself once you sign in to Navide Cloud; there is no separate sign-in.",
+      "reauth": "The Navide Marketplace no longer accepts the sign-in kept on this computer. Sign in to Navide Cloud again.",
+      "open-account": "Sign in to Navide Cloud"
     },
     "application": {
       "title": "Developer application",

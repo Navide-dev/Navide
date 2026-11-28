@@ -6941,6 +6941,27 @@
         "manage-hint-unreachable": "ahora no se puede conectar con el sitio de la organización; inténtalo de nuevo en un momento.",
         "reshare-hint": "Cuando su propietario vuelva a compartir esta máquina en teams.navide.dev, empareja de nuevo con seis dígitos",
         "rejoin-hint": "Cuando su propietario vuelva a la organización y comparta esta máquina, empareja de nuevo con seis dígitos"
+      },
+      "account": {
+        "title": "Cuenta de Navide Cloud",
+        "state-signed-in": "Sesión iniciada",
+        "state-offline": "Sesión iniciada, sin conexión ahora mismo",
+        "state-reauth": "Vuelve a iniciar sesión",
+        "state-signed-out": "Sin sesión",
+        "sign-in": "Iniciar sesión en Navide Cloud",
+        "manage": "Gestionar cuenta",
+        "hint": "Hay una sola cuenta en la nube: iniciar sesión una vez cubre todos los servicios de abajo.",
+        "service-sync": "Sincronización y emparejamiento de dispositivos",
+        "service-developer": "Desarrollador y publicación en Marketplace",
+        "service-registry": "Instalaciones y actualizaciones de Registry",
+        "service-share": "Enlaces compartidos · Testplace",
+        "included": "Incluido",
+        "needs-sign-in": "Disponible tras iniciar sesión",
+        "dev-account": "Cuenta de desarrollador activa",
+        "dev-publisher": "Puede publicar en {namespace}",
+        "dev-reauth": "Vuelve a iniciar sesión",
+        "dev-pending": "Activando con esta cuenta…",
+        "local-note": "Las cuentas de CLI, bots de chat, claves de plugins y demás credenciales locales se quedan en este ordenador; nunca se suben a Navide Cloud."
       }
     },
     "sync": {
@@ -11953,7 +11974,7 @@
     },
     "account": {
       "title": "Cuenta de desarrollador",
-      "desc": "Inicia sesión con tu cuenta de Navide Cloud para solicitar acceso, publicar complementos de Navide y seguir su revisión. Navide guarda el inicio de sesión y la clave de firma en el almacenamiento seguro de este ordenador; los agents nunca los ven.",
+      "desc": "Tu cuenta de desarrollador es tu cuenta de Navide Cloud: al iniciar sesión en Navide Cloud puedes solicitar el estado de desarrollador, publicar plugins de Navide y seguir su revisión, sin otro inicio de sesión. Los tokens y la clave de firma se guardan en el almacenamiento seguro de este ordenador, fuera del alcance de los agentes.",
       "namespace": "Espacio de nombres",
       "no-namespace": "Aún ninguno (se concede cuando se aprueba tu solicitud)",
       "key": "Clave de firma",
@@ -11964,10 +11985,14 @@
       "replace-key": "Usar la clave de este Navide en su lugar",
       "expires": "El inicio de sesión caduca",
       "sign-in": "Iniciar sesión con Navide Cloud",
-      "sign-in-publish": "Iniciar sesión como editor",
-      "via-cloud": "Sesión iniciada con tu cuenta de Navide Cloud; no hace falta iniciar sesión aparte en el navegador.",
-      "sign-out": "Cerrar sesión",
-      "waiting": "Esperando al navegador…"
+      "via-cloud": "Usando tu cuenta de Navide Cloud; Navide la renueva en segundo plano.",
+      "waiting": "Esperando al navegador…",
+      "enable-publish": "Activar permisos de publicación",
+      "publish-auto-renew": "Permisos de publicación activos; se renuevan con tu cuenta de Navide Cloud",
+      "sign-out-hint": "Para cerrar sesión, ciérrala en Navide Cloud; la cuenta de desarrollador se cierra con ella.",
+      "cloud-needed": "Tu cuenta de desarrollador es tu cuenta de Navide Cloud. Se activa sola al iniciar sesión en Navide Cloud; no hay un inicio de sesión aparte.",
+      "reauth": "Navide Marketplace ya no acepta la sesión guardada en este ordenador. Vuelve a iniciar sesión en Navide Cloud.",
+      "open-account": "Iniciar sesión en Navide Cloud"
     },
     "application": {
       "title": "Solicitud de desarrollador",

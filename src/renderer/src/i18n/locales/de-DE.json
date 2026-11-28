@@ -6941,6 +6941,27 @@
         "manage-hint-unreachable": "die Organisationsseite ist gerade nicht erreichbar; versuche es gleich noch einmal.",
         "reshare-hint": "Sobald der Besitzer diesen Rechner auf teams.navide.dev wieder freigibt, erneut mit sechs Ziffern koppeln",
         "rejoin-hint": "Sobald der Besitzer wieder in der Organisation ist und diesen Rechner freigibt, erneut mit sechs Ziffern koppeln"
+      },
+      "account": {
+        "title": "Navide-Cloud-Konto",
+        "state-signed-in": "Angemeldet",
+        "state-offline": "Angemeldet, derzeit keine Verbindung",
+        "state-reauth": "Erneut anmelden",
+        "state-signed-out": "Nicht angemeldet",
+        "sign-in": "Bei Navide Cloud anmelden",
+        "manage": "Konto verwalten",
+        "hint": "Es gibt ein Cloud-Konto: Eine Anmeldung deckt alle Dienste unten ab.",
+        "service-sync": "Gerätesynchronisierung und Kopplung",
+        "service-developer": "Marketplace-Entwickler und Veröffentlichung",
+        "service-registry": "Registry-Installationen und -Updates",
+        "service-share": "Freigabelinks · Testplace",
+        "included": "Enthalten",
+        "needs-sign-in": "Nach der Anmeldung verfügbar",
+        "dev-account": "Entwicklerkonto aktiv",
+        "dev-publisher": "Kann in {namespace} veröffentlichen",
+        "dev-reauth": "Erneut anmelden",
+        "dev-pending": "Wird mit diesem Konto aktiviert …",
+        "local-note": "CLI-Konten, Chat-Bots, Plugin-Schlüssel und andere lokale Zugangsdaten bleiben auf diesem Computer und werden nie in Navide Cloud hochgeladen."
       }
     },
     "sync": {
@@ -11953,7 +11974,7 @@
     },
     "account": {
       "title": "Entwicklerkonto",
-      "desc": "Melden Sie sich mit Ihrem Navide Cloud-Konto an, um sich zu bewerben, Navide-Plug-ins zu veröffentlichen und deren Prüfung zu verfolgen. Navide bewahrt die Anmeldung und den Signaturschlüssel im sicheren Speicher dieses Computers auf; Agents sehen sie nie.",
+      "desc": "Ihr Entwicklerkonto ist Ihr Navide-Cloud-Konto: Nach der Anmeldung bei Navide Cloud können Sie den Entwicklerstatus beantragen, Navide-Plugins veröffentlichen und die Prüfung verfolgen – ohne separate Anmeldung. Tokens und der Signaturschlüssel bleiben im sicheren Speicher dieses Computers, für Agents unsichtbar.",
       "namespace": "Namespace",
       "no-namespace": "Noch keiner (wird bei Genehmigung Ihrer Bewerbung vergeben)",
       "key": "Signaturschlüssel",
@@ -11964,10 +11985,14 @@
       "replace-key": "Stattdessen den Schlüssel dieses Navide verwenden",
       "expires": "Anmeldung läuft ab",
       "sign-in": "Mit Navide Cloud anmelden",
-      "sign-in-publish": "Als Herausgeber anmelden",
-      "via-cloud": "Über dein Navide-Cloud-Konto angemeldet; eine separate Anmeldung im Browser ist nicht nötig.",
-      "sign-out": "Abmelden",
-      "waiting": "Warten auf den Browser …"
+      "via-cloud": "Ihr Navide-Cloud-Konto wird verwendet; Navide erneuert es im Hintergrund.",
+      "waiting": "Warten auf den Browser …",
+      "enable-publish": "Veröffentlichungsrechte aktivieren",
+      "publish-auto-renew": "Veröffentlichungsrechte aktiv; sie erneuern sich mit Ihrem Navide-Cloud-Konto",
+      "sign-out-hint": "Zum Abmelden melden Sie sich bei Navide Cloud ab; das Entwicklerkonto wird mit abgemeldet.",
+      "cloud-needed": "Ihr Entwicklerkonto ist Ihr Navide-Cloud-Konto. Es wird nach der Anmeldung bei Navide Cloud automatisch aktiviert; eine separate Anmeldung gibt es nicht.",
+      "reauth": "Der Navide Marketplace akzeptiert die auf diesem Computer gespeicherte Anmeldung nicht mehr. Melden Sie sich erneut bei Navide Cloud an.",
+      "open-account": "Bei Navide Cloud anmelden"
     },
     "application": {
       "title": "Entwicklerbewerbung",

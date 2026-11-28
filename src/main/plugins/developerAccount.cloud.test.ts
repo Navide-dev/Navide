@@ -115,6 +115,7 @@ describe('Cloud sign-in, account scope', () => {
 
   it('keeps an existing sign-in and asks for no assertion', async () => {
     await vault.saveToken(REGISTRY, 'account', ACCOUNT_TOKEN, '2099-01-01T00:00:00Z', null)
+    vault.setCloudMember(REGISTRY, 'm_1')
     const { account, assertions } = setup({ registry: () => ({ status: 500, body: {} }) })
     expect((await account.syncCloudAccount()).signedIn.account).toBe(true)
     expect(assertions).toHaveLength(0)

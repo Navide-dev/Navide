@@ -6941,6 +6941,27 @@
         "manage-hint-unreachable": "組織網站暫時連不上，請稍後再試。",
         "reshare-hint": "擁有者在 teams.navide.dev 重新公開這台機器後，再走一次六碼配對",
         "rejoin-hint": "擁有者重新加入組織並公開這台機器後，再走一次六碼配對"
+      },
+      "account": {
+        "title": "Navide Cloud 帳號",
+        "state-signed-in": "已登入",
+        "state-offline": "已登入，目前無法連線",
+        "state-reauth": "需要重新登入",
+        "state-signed-out": "尚未登入",
+        "sign-in": "登入 Navide Cloud",
+        "manage": "管理帳號",
+        "hint": "雲端只有這一個帳號，登入一次就涵蓋下面所有服務。",
+        "service-sync": "裝置同步與配對",
+        "service-developer": "市集開發者與發佈",
+        "service-registry": "Registry 安裝與更新",
+        "service-share": "分享連結 · Testplace",
+        "included": "已包含",
+        "needs-sign-in": "登入後可用",
+        "dev-account": "開發者帳號已啟用",
+        "dev-publisher": "可發佈到 {namespace}",
+        "dev-reauth": "需要重新登入",
+        "dev-pending": "正在用這個帳號啟用…",
+        "local-note": "CLI 帳號、聊天室 bot、外掛金鑰等本機憑證留在這台電腦，不會上傳到 Navide Cloud。"
       }
     },
     "sync": {
@@ -11953,7 +11974,7 @@
     },
     "account": {
       "title": "開發者帳號",
-      "desc": "用 Navide Cloud 帳號登入，就能申請開發者資格、上架 Navide 外掛並追蹤審核。登入憑證和簽章金鑰由 Navide 存在這台電腦的安全儲存區，agent 看不到。",
+      "desc": "開發者帳號就是你的 Navide Cloud 帳號：登入 Navide Cloud 就能申請開發者資格、上架 Navide 外掛並追蹤審核，不必另外登入。權杖和簽章金鑰只存在這台電腦的安全儲存區，agent 看不到。",
       "namespace": "命名空間",
       "no-namespace": "尚未取得（申請核准後發給）",
       "key": "簽章金鑰",
@@ -11964,10 +11985,14 @@
       "replace-key": "改用這個 Navide 的金鑰",
       "expires": "登入到期",
       "sign-in": "用 Navide Cloud 登入",
-      "sign-in-publish": "以發佈者身分登入",
-      "via-cloud": "已沿用你的 Navide Cloud 帳號登入，不必另外用瀏覽器登入。",
-      "sign-out": "登出",
-      "waiting": "等待瀏覽器完成…"
+      "via-cloud": "已用 Navide Cloud 帳號，Navide 會在背景自動續期。",
+      "waiting": "等待瀏覽器完成…",
+      "enable-publish": "啟用發佈權限",
+      "publish-auto-renew": "發佈權限已啟用，隨 Navide Cloud 帳號自動續期",
+      "sign-out-hint": "要登出，請登出 Navide Cloud，開發者帳號會一起登出。",
+      "cloud-needed": "開發者帳號就是 Navide Cloud 帳號。登入 Navide Cloud 後會自動啟用，不必另外登入。",
+      "reauth": "Navide Marketplace 已不接受這台電腦保存的登入，請重新登入 Navide Cloud。",
+      "open-account": "登入 Navide Cloud"
     },
     "application": {
       "title": "開發者申請",

@@ -52,7 +52,7 @@ import { disableOfficialKeyOverride } from './plugins/pluginVerify'
 import { publishRescanNotices, refreshTrustThenUpdates } from './plugins/pluginUpdateReminder'
 import { readRegistryTrustSnapshot } from './plugins/pluginInstalledTrust'
 import { PluginTestplaceStore } from './plugins/pluginTestplaceStore'
-import { DeveloperAccount, setDeveloperAccount } from './plugins/developerAccount'
+import { DeveloperAccount, redactDeveloperSecrets, setDeveloperAccount } from './plugins/developerAccount'
 import { publishConfirmDialog } from './plugins/developerPublishConfirm'
 import { DeveloperVault } from './plugins/developerVault'
 import { PluginSecretStore } from './plugins/pluginSecrets'
@@ -2600,6 +2600,7 @@ const developerAccount = new DeveloperAccount({
   // 0.2.43 #2b: reuse the Navide Cloud sign-in; the Cloud token stays in the backend.
   cloud: {
     identity: () => frontendPluginManager.requestCloudIdentity(),
+    signedOut: () => frontendPluginManager.requestCloudSignedOut(),
     assertion: (request) => frontendPluginManager.requestCloudRegistryAssertion(request),
   },
   confirmPublish: async (request) => {
@@ -2612,6 +2613,20 @@ const developerAccount = new DeveloperAccount({
   },
 })
 setDeveloperAccount(developerAccount)
+// 0.2.51: one Navide Cloud account. The developer account follows it in the
+// background (exchange, renewal near expiry, cleanup after a Cloud sign-out),
+// not only when the Developer page is opened; exchanges happen only when a
+// token is missing or close to expiry, so this costs nothing most rounds.
+const DEVELOPER_CLOUD_SYNC_MS = 5 * 60_000
+const syncDeveloperWithCloud = (): void => {
+  void developerAccount.syncCloudAccount().catch((error: unknown) => {
+    console.warn(`[main] Navide Cloud developer sync failed: ${redactDeveloperSecrets(error instanceof Error ? error.message : String(error))}`)
+  })
+}
+void app.whenReady().then(() => {
+  setTimeout(syncDeveloperWithCloud, 30_000)
+  setInterval(syncDeveloperWithCloud, DEVELOPER_CLOUD_SYNC_MS)
+})
 const developerIpc = registerDeveloperIpc({
   handle: (channel, listener) => ipcMain.handle(channel, listener),
   stagingRoot: join(app.getPath('userData'), 'plugin-staging', 'publish'),

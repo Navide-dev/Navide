@@ -150,6 +150,7 @@ import CredentialsPane from './CredentialsPane.vue'
 import PromptSkillsPane from './PromptSkillsPane.vue'
 import SyncSettings from './SyncSettings.vue'
 import CloudSubtabs, { type CloudSubtab } from './cloud/CloudSubtabs.vue'
+import CloudAccountCard from './cloud/CloudAccountCard.vue'
 import CloudInventorySection from './cloud/CloudInventorySection.vue'
 import CloudDevicesSection from './cloud/CloudDevicesSection.vue'
 import CloudOrgPeersSection from './cloud/CloudOrgPeersSection.vue'
@@ -236,6 +237,7 @@ const emit = defineEmits<{
   (e: 'update:idleReclaimMinutes', v: string): void
   (e: 'reclaim-now'): void
   (e: 'open-resource-manager'): void
+  (e: 'open-account'): void
 }>()
 const confirmBeforeCloseModel = computed({
   get: () => props.confirmBeforeClose ?? true,
@@ -4475,6 +4477,8 @@ watch(activeTab, (tab) => {
         <div v-show="activeTab === 'cross-device'" class="s-body cross-device-body">
           <!-- A plain title like every other page; the mark stays on its sidebar row. -->
           <h1 class="s-page-title">{{ $t('settings.nav.crossDevice') }}</h1>
+          <!-- 0.2.51: one Navide Cloud account, and what it covers. -->
+          <CloudAccountCard class="cloud-account-top" :status="p2pStatus" @open-account="emit('open-account')" />
           <p v-show="cloudSubtab === 'sync'" class="s-page-intro">{{ $t('settings.sync.hint') }}</p>
           <CloudSubtabs v-model="cloudSubtab" :enabled="cloudSubtabsShown" :tabs="cloudTabs">
           <template #sync>
@@ -5158,7 +5162,7 @@ watch(activeTab, (tab) => {
           </div>
           <div class="marketplace-scroll">
             <MarketplacePane v-show="marketplaceView === 'browse'" />
-            <MarketplaceDeveloperPanel v-if="marketplaceView === 'developer'" :backend="backend" />
+            <MarketplaceDeveloperPanel v-if="marketplaceView === 'developer'" :backend="backend" @open-account="emit('open-account')" />
             <TestplacePane v-if="marketplaceView === 'testplace'" />
           </div>
         </div>
@@ -5578,6 +5582,7 @@ watch(activeTab, (tab) => {
   text-wrap: pretty;
 }
 .s-page-intro + .settings-section { margin-top: 0; }
+.cloud-account-top { margin-bottom: 14px; }
 /* Full-bleed pages: the intro takes the title's 22px gutter. */
 .s-body--bleed > .s-page-intro { margin: 0 22px var(--settings-head-gap); flex-shrink: 0; }
 /* The scope strip right under the header, then the toolbar one gap below. */
