@@ -12,7 +12,7 @@ export function commanderSummary(over: Partial<CommanderSummary> = {}): Commande
     workspaces: ['/work/Agent-Team'], agent_key: 'claude', account_id: '', model: '', skills: ['verify'], mcp: ['navide'],
     stall_minutes: 20, created_at: 1, updated_at: 1, archived_at: 0,
     body: { commander_id: 'c1', pane_id: 'body-1', workspace: '/work/Agent-Team', agent_key: 'claude', session_id: 's', attached_at: 1, detached_at: 0 },
-    body_live: true, bindings: [], dispatch_counts: { ...ZERO_COUNTS },
+    body_live: true, bindings: [], dispatch_counts: { ...ZERO_COUNTS }, memory_lines: 0,
     ...over,
   }
 }

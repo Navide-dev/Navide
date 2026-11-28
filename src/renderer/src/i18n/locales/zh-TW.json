@@ -12887,8 +12887,10 @@
       "gone": "已關閉"
     },
     "chip": {
-      "dispatched-by": "由 {name} 派工。點一下看指揮詳情。",
-      "state": "Navide 偵測：{state}"
+      "dispatched-by": "由 {name} 派工。點一下看派工者詳情。",
+      "state": "Navide 偵測：{state}",
+      "body": "指揮",
+      "body-tooltip": "這個分格是指揮「{name}」目前的身體。點一下開指揮設定。"
     },
     "detail": {
       "aria": "指揮詳情",
@@ -12972,6 +12974,36 @@
     "action": {
       "upgrade": "升級成指揮",
       "upgrade-tooltip": "把這個分格升級成指揮：身份、記憶與綁定存在 Navide，不跟分格走"
+    },
+    "identity": {
+      "memory": "記憶 {count}",
+      "chats": "聊天室 {count}",
+      "schedules": "排程 {count}",
+      "dispatched": "派出 {count} 個分格",
+      "settings": "指揮設定",
+      "tooltip": "指揮的身份：職責、記憶、綁定與派工。點一下開指揮設定。"
+    },
+    "drawer": {
+      "aria": "{name} 的指揮設定",
+      "title": "指揮設定 · {name}",
+      "subtitle": "從分格標頭的身份列打開",
+      "name": "名稱",
+      "memory": "記憶",
+      "memory-loading": "讀取中…",
+      "memory-local": "記憶只存在這台電腦（權限 0600），不納入雲端同步；貼進來的金鑰樣式字串會被遮罩。",
+      "memory-masked": "有內容看起來像金鑰或 token，已遮罩後才存檔。",
+      "kind-chat": "聊天室",
+      "kind-schedule": "排程"
+    },
+    "dispatch-card": {
+      "aria": "派工者詳情",
+      "dispatcher": "派工者",
+      "via-child": "指揮的子分格轉派",
+      "opened": "開出時間",
+      "task": "任務",
+      "no-task": "（沒有記錄任務文字）",
+      "focus-dispatcher": "切到派工者",
+      "open-commander": "指揮詳情"
     }
   }
 }

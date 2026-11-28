@@ -306,6 +306,8 @@ class CommanderService:
             "body": body.to_dict() if body is not None else None,
             "body_live": body is not None and self._pane(body.pane_id) is not None,
             "bindings": self.bindings(commander.id),
+            # Non-empty lines of the memory file, for the pane's identity row.
+            "memory_lines": sum(1 for line in self.store.read_memory(commander.id).splitlines() if line.strip()),
             "dispatch_counts": counts,
         }
 

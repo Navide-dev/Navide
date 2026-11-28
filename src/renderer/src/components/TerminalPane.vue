@@ -204,6 +204,16 @@ const cliRisk = inject(cliRiskKey, null)
 // The commander that dispatched this pane, with Navide's detected state (0.2.51).
 const commanders = useCommanders()
 const commanderMark = computed(() => commanders.paneMarks.value.get(props.paneId) ?? null)
+// The commander this pane is the body of (second batch): a chip and an
+// identity row that open its settings drawer.
+const commanderBody = computed(() => {
+  const id = commanders.bodyPanes.value.get(props.paneId)
+  return id ? commanders.byId(id) : null
+})
+function openDispatchCard(ev: MouseEvent): void {
+  const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+  commanders.openDispatchCard(props.paneId, { x: r.left, y: r.bottom + 4 })
+}
 const emit = defineEmits<{
   (e: 'set-focus', ev?: MouseEvent): void
   (e: 'minimize'): void
@@ -695,6 +705,24 @@ const agentSubLine = computed(() => {
   return parts.join(' · ')
 })
 
+/** Duty · memory · bindings · dispatched panes, for the body's identity row. */
+const commanderIdentityLine = computed(() => {
+  const c = commanderBody.value
+  if (!c) return ''
+  const t = i18n.global.t
+  const parts: string[] = []
+  const duty = c.duty.split('\n').find((l) => l.trim())?.trim()
+  if (duty) parts.push(duty)
+  parts.push(t('commander.identity.memory', { count: c.memory_lines ?? 0 }))
+  const chats = c.bindings.filter((b) => b.kind === 'channel_binding').length
+  const jobs = c.bindings.filter((b) => b.kind === 'scheduler_job').length
+  if (chats) parts.push(t('commander.identity.chats', { count: chats }))
+  if (jobs) parts.push(t('commander.identity.schedules', { count: jobs }))
+  const dispatched = Object.values(c.dispatch_counts).reduce((a, b) => a + b, 0)
+  parts.push(t('commander.identity.dispatched', { count: dispatched }))
+  return parts.join(' · ')
+})
+
 defineExpose({
   toggleAgentPanel,
   spawn: terminal.spawn,
@@ -1041,13 +1069,22 @@ onMounted(() => {
           class="auto-name-mark"
           :title="$t('pane.terminal.auto-named-tooltip')"
         >◦</span>
+        <span
+          v-if="commanderBody && !commanderMark"
+          class="commander-chip commander-body-chip"
+          role="button"
+          data-testid="commander-body-chip"
+          :title="$t('commander.chip.body-tooltip', { name: commanderBody.name })"
+          @click.stop="commanders.openDrawer(commanderBody.id)"
+          @dblclick.stop
+        >{{ commanderBody.icon || '◎' }} {{ $t('commander.chip.body') }}</span>
         <template v-if="commanderMark">
           <span
             class="commander-chip"
             role="button"
             data-testid="commander-chip"
             :title="$t('commander.chip.dispatched-by', { name: commanderMark.commanderName })"
-            @click.stop="commanders.openDetail(commanderMark.commanderId)"
+            @click.stop="openDispatchCard"
             @dblclick.stop
           >{{ commanderMark.icon || '◎' }} {{ commanderMark.commanderName }}</span>
           <span
@@ -1298,6 +1335,15 @@ onMounted(() => {
       <div v-else-if="sshRemote" class="header-sub" data-testid="ssh-sub" v-truncate>{{ $t('sshRemote.sub', { target: sshLabel }) }}</div>
       <div v-else-if="remote" class="header-sub" data-testid="remote-sub" v-truncate>{{ $t('remoteDevcontainer.sub', { cli: remoteCliLabel, host: remote.host, container: remote.container }) }}</div>
       <div v-else-if="subtitle" class="header-sub" v-truncate>{{ subtitle }}</div>
+      <div
+        v-if="commanderBody"
+        class="header-sub commander-identity"
+        role="button"
+        data-testid="commander-identity"
+        :title="$t('commander.identity.tooltip')"
+        @click.stop="commanders.openDrawer(commanderBody.id)"
+        @dblclick.stop
+      ><span class="commander-identity-text">{{ commanderIdentityLine }}</span><span class="commander-identity-settings">⚙ {{ $t('commander.identity.settings') }}</span></div>
     </header>
     <div
       ref="containerRef"
@@ -1644,6 +1690,23 @@ onMounted(() => {
 @container cli-pane-header (max-width: 520px) {
   .commander-chip { display: none; }
 }
+.commander-identity {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  color: var(--done-fg);
+  cursor: pointer;
+}
+.commander-identity-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.commander-identity-settings {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.commander-identity:hover .commander-identity-settings { color: var(--text-primary); }
 .commander-inline {
   font-size: var(--font-3xs);
   font-weight: 600;

@@ -57,6 +57,8 @@ export interface CommanderSummary extends Commander {
   bindings: CommanderBindingSummary[]
   /** Open dispatches by detected state. */
   dispatch_counts: Record<CommanderState, number>
+  /** Non-empty lines in the local memory file. */
+  memory_lines: number
 }
 
 export interface CommanderTreeNode {
@@ -120,6 +122,12 @@ export interface CommanderMessages {
   'commander.archive': {
     request: { id: string }
     response: { id: string }
+  }
+  /** Main window only. Replaces the local memory file (0600, never synced);
+   *  anything credential-shaped is masked, and `masked` says it was. */
+  'commander.memory_write': {
+    request: { id: string; text: string }
+    response: { commander: CommanderSummary; memory: string; masked: boolean }
   }
 }
 
