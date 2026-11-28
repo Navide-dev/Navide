@@ -1,0 +1,150 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { DeveloperPublicState } from '../../../../shared/marketplaceDeveloper'
+import {
+  installIdentityNotices,
+  marketplaceStatus,
+  watchMarketplaceExpiry,
+} from '../identityNotices'
+
+const NOW = Date.parse('2026-11-29T00:00:00Z')
+const DAY = 86_400_000
+
+function state(over: Partial<DeveloperPublicState> & { reauthRequired?: boolean } = {}): DeveloperPublicState {
+  return {
+    registry: 'https://marketplace.example',
+    signedIn: { account: true, publisher: false },
+    namespace: null,
+    tokenExpiresAt: { account: null, publisher: null },
+    keyFingerprint: null,
+    keyRegistered: false,
+    keyConflictFingerprint: null,
+    cloudMemberId: null,
+    ...over,
+  } as DeveloperPublicState
+}
+
+function fakeBackend() {
+  const handlers = new Map<string, (p: unknown) => void>()
+  const sent: { type: string; payload: Record<string, unknown> }[] = []
+  return {
+    handlers,
+    sent,
+    on: (type: string, cb: (p: unknown) => void) => {
+      handlers.set(type, cb)
+      return () => handlers.delete(type)
+    },
+    send: async (type: string, payload: Record<string, unknown>) => {
+      sent.push({ type, payload })
+      return { ok: true }
+    },
+  }
+}
+
+function fakeNotify() {
+  const list: { id: number; message: string; action?: { label: string; run: () => void } }[] = []
+  let seq = 0
+  return {
+    list,
+    toasts: { get value() { return list } },
+    toast: vi.fn((message: string, opts: { action?: { label: string; run: () => void } }) => {
+      list.push({ id: ++seq, message, action: opts.action })
+    }),
+    dismissToast: vi.fn((id: number) => {
+      const i = list.findIndex((t) => t.id === id)
+      if (i >= 0) list.splice(i, 1)
+    }),
+  }
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('marketplaceStatus', () => {
+  it('is ok with no token or a far expiry', () => {
+    expect(marketplaceStatus(state(), NOW)).toEqual({ status: 'ok' })
+    const far = new Date(NOW + 20 * DAY).toISOString()
+    expect(marketplaceStatus(state({ tokenExpiresAt: { account: far, publisher: null } }), NOW)).toEqual({ status: 'ok' })
+  })
+
+  it('warns within three days and says how many', () => {
+    const soon = new Date(NOW + 2.5 * DAY).toISOString()
+    expect(marketplaceStatus(state({ tokenExpiresAt: { account: soon, publisher: null } }), NOW)).toEqual({
+      status: 'expiring',
+      days: 3,
+    })
+  })
+
+  it('is expired once the time has passed', () => {
+    const past = new Date(NOW - DAY).toISOString()
+    expect(marketplaceStatus(state({ tokenExpiresAt: { account: null, publisher: past } }), NOW)).toEqual({
+      status: 'expired',
+    })
+  })
+
+  it('needs sign-in again when the Registry refused the kept token (401)', () => {
+    const far = new Date(NOW + 20 * DAY).toISOString()
+    expect(
+      marketplaceStatus(state({ reauthRequired: true, tokenExpiresAt: { account: far, publisher: null } }), NOW)
+    ).toEqual({ status: 'needs-login' })
+  })
+})
+
+describe('watchMarketplaceExpiry', () => {
+  it('reports the status only, never anything token-like', async () => {
+    const backend = fakeBackend()
+    const soon = new Date(Date.now() + DAY).toISOString()
+    const stop = watchMarketplaceExpiry(backend, async () => state({ tokenExpiresAt: { account: soon, publisher: null } }), 60_000, 0)
+    await vi.waitFor(() => expect(backend.sent.length).toBe(1))
+    stop()
+    expect(backend.sent[0]).toEqual({
+      type: 'identity.report',
+      payload: { kind: 'marketplace', subject: 'https://marketplace.example', status: 'expiring', days: 1 },
+    })
+  })
+
+  it('says nothing when the main process cannot answer', async () => {
+    const backend = fakeBackend()
+    const stop = watchMarketplaceExpiry(backend, async () => { throw new Error('gone') }, 60_000, 0)
+    await new Promise((r) => setTimeout(r, 5))
+    await Promise.resolve()
+    await Promise.resolve()
+    stop()
+    expect(backend.sent).toEqual([])
+  })
+})
+
+describe('installIdentityNotices', () => {
+  const t = (key: string, params?: Record<string, unknown>) => `${key}${params?.name ? `:${params.name}` : ''}`
+
+  it('shows a sticky toast with sign-in-again, and dismisses it when cleared', () => {
+    const backend = fakeBackend()
+    const notify = fakeNotify()
+    const open = vi.fn()
+    installIdentityNotices(backend, notify, t, open)
+
+    backend.handlers.get('identity.notice')!({ key: 'bot:telegram:default', kind: 'bot', status: 'needs-login', label: 'Main' })
+    expect(notify.toast).toHaveBeenCalledWith('identity.notice.bot-needs-login:Main', expect.objectContaining({ duration: 0, type: 'error' }))
+    notify.list[0].action!.run()
+    expect(open).toHaveBeenCalledWith('bot')
+
+    backend.handlers.get('identity.notice_cleared')!({ key: 'bot:telegram:default' })
+    expect(notify.list).toEqual([])
+  })
+
+  it('replaces the toast when the same thing lapses differently', () => {
+    const backend = fakeBackend()
+    const notify = fakeNotify()
+    installIdentityNotices(backend, notify, t, vi.fn())
+    backend.handlers.get('identity.notice')!({ key: 'marketplace:r', kind: 'marketplace', status: 'expiring', days: 2 })
+    backend.handlers.get('identity.notice')!({ key: 'marketplace:r', kind: 'marketplace', status: 'expired' })
+    expect(notify.list.map((x) => x.message)).toEqual(['identity.notice.marketplace-expired'])
+  })
+
+  it('stops listening when stopped', () => {
+    const backend = fakeBackend()
+    const stop = installIdentityNotices(backend, fakeNotify(), t, vi.fn())
+    stop()
+    expect(backend.handlers.size).toBe(0)
+  })
+})

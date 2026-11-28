@@ -301,6 +301,25 @@
     "ranges-load-failed": "Không tải được các dải địa chỉ.",
     "ranges-save-failed": "Không lưu được thay đổi. Hãy thử lại."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud cần bạn đăng nhập lại. Đồng bộ thiết bị, xuất bản lên Marketplace và chia sẻ đang tạm dừng; các khung CLI trên máy và bot chat không bị ảnh hưởng.",
+      "marketplace-expiring": "Token nhà phát triển Navide Marketplace của bạn sẽ hết hạn trong vòng {days} ngày. Đăng nhập lại Navide Cloud sẽ gia hạn nó.",
+      "marketplace-expired": "Token nhà phát triển Navide Marketplace của bạn đã hết hạn và việc xuất bản đang tạm dừng. Hãy đăng nhập lại Navide Cloud để tiếp tục.",
+      "marketplace-needs-login": "Navide Marketplace không còn chấp nhận token nhà phát triển của máy này. Hãy đăng nhập lại Navide Cloud.",
+      "cli-needs-login": "Đăng nhập của tài khoản CLI \"{name}\" đã hết hạn. Hãy đăng nhập lại.",
+      "bot-needs-login": "Token của bot chat \"{name}\" bị từ chối nên bot đã ngừng gửi và nhận. Hãy đặt lại token.",
+      "sign-in-again": "Đăng nhập lại"
+    },
+    "status": {
+      "signed-in": "Đã đăng nhập",
+      "needs-login": "Cần đăng nhập lại",
+      "expired": "Đã hết hạn",
+      "expiring": "Sắp hết hạn",
+      "not-set": "Chưa thiết lập",
+      "signed-out": "Chưa đăng nhập"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Chọn model",
@@ -7311,9 +7330,9 @@
       "state-unconfigured": "Chưa đăng nhập",
       "state-connecting": "Đang kết nối…",
       "state-waiting-for-keychain": "Đang chờ Keychain",
-      "state-connected": "Đã kết nối",
+      "state-connected": "Đã đăng nhập",
       "state-unreachable": "Không kết nối được máy chủ",
-      "state-unauthorized": "Token truy cập bị từ chối",
+      "state-unauthorized": "Cần đăng nhập lại",
       "policy": {
         "title": "Ai được ra lệnh cho các pane trên thiết bị này",
         "hint": "Chỉ áp dụng cho tin nhắn đến từ thiết bị khác. Agent trên thiết bị này không bị ảnh hưởng.",

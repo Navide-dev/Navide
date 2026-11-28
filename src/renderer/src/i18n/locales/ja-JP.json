@@ -301,6 +301,25 @@
     "ranges-load-failed": "アドレス範囲を読み込めませんでした。",
     "ranges-save-failed": "変更を保存できませんでした。もう一度お試しください。"
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud に再ログインが必要です。デバイス同期、マーケットプレイスへの公開、共有は一時停止中です。ローカルの CLI ペインとチャット bot には影響しません。",
+      "marketplace-expiring": "Navide マーケットプレイスの開発者トークンは {days} 日以内に期限切れになります。Navide Cloud に再ログインすると更新されます。",
+      "marketplace-expired": "Navide マーケットプレイスの開発者トークンの期限が切れ、公開が止まっています。Navide Cloud に再ログインすると再開します。",
+      "marketplace-needs-login": "Navide マーケットプレイスがこのコンピューターの開発者トークンを受け付けなくなりました。Navide Cloud に再ログインしてください。",
+      "cli-needs-login": "CLI アカウント「{name}」のログインの期限が切れました。再ログインしてください。",
+      "bot-needs-login": "チャット bot「{name}」のトークンが拒否され、この bot は送受信を止めました。トークンを設定し直してください。",
+      "sign-in-again": "再ログイン"
+    },
+    "status": {
+      "signed-in": "ログイン済み",
+      "needs-login": "再ログインが必要",
+      "expired": "期限切れ",
+      "expiring": "まもなく期限切れ",
+      "not-set": "未設定",
+      "signed-out": "未ログイン"
+    }
+  },
   "spawn": {
     "model": {
       "label": "モデル",
@@ -7311,9 +7330,9 @@
       "state-unconfigured": "未ログイン",
       "state-connecting": "接続中…",
       "state-waiting-for-keychain": "キーチェーンの応答待ち",
-      "state-connected": "接続済み",
+      "state-connected": "ログイン済み",
       "state-unreachable": "サーバーに接続できません",
-      "state-unauthorized": "アクセストークンが拒否されました",
+      "state-unauthorized": "再ログインが必要",
       "policy": {
         "title": "このデバイスのペインに指示を送れる相手",
         "hint": "他のデバイスから届くメッセージにのみ適用されます。このデバイス上のエージェントには影響しません。",

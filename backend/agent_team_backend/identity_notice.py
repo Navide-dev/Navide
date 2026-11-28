@@ -1,0 +1,264 @@
+"""Sign-in lapses told once: the window and the main bot's direct chat (plan 0-2-51_e543ff, D).
+
+A credential that stops working used to show only as a red dot on the page
+that manages it: the Navide Cloud link turned "unauthorized", a Marketplace
+developer token ran out, a CLI pane printed "Login expired", a chat bot's
+token was refused. Each of those is now one notice — an ``identity.notice``
+event for the windows (a toast with a way to sign in again) and a line in the
+main bot's direct chats — sent once per lapse. The same lapse reported again
+says nothing; a recovery (``ok``) clears it with ``identity.notice_cleared``,
+so the next lapse is told again.
+
+Only states are passed around here: a kind, a status and a name the user gave
+(a bot's or an account's). No token, error text or part of a credential ever
+goes into a notice, and the name is masked before it leaves.
+
+The Cloud link and the chat bots are read here every minute (their existing
+state, nothing of theirs is changed); the Marketplace token's expiry lives in
+the Electron main process and a pane's "Login expired" in the window, so those
+two arrive through ``identity.report``.
+
+Only notifies: nothing is paused, retried or signed out because of a notice.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import threading
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+EVENT = "identity.notice"
+CLEARED_EVENT = "identity.notice_cleared"
+
+#: What ``identity.report`` may report; cloud and bot are read here.
+REPORTED_KINDS = ("marketplace", "cli")
+OK = "ok"
+NEEDS_LOGIN = "needs-login"
+EXPIRED = "expired"
+EXPIRING = "expiring"
+LAPSES = (NEEDS_LOGIN, EXPIRED, EXPIRING)
+#: The lapses each kind can have (each has its own chat and window text).
+KIND_LAPSES = {
+    "cloud": (NEEDS_LOGIN,),
+    "marketplace": (EXPIRING, EXPIRED, NEEDS_LOGIN),
+    "cli": (NEEDS_LOGIN,),
+    "bot": (NEEDS_LOGIN,),
+}
+
+CHECK_INTERVAL_S = 60.0
+#: Lets the Cloud link and the bots finish their first connection before the first look.
+FIRST_CHECK_DELAY_S = 30.0
+LABEL_MAX = 80
+SUBJECT_MAX = 200
+
+_STATE_FILE = "identity_notices.json"
+#: A run that looks like a credential (long, letters and digits): never shown,
+#: even when someone pasted one into a name.
+_TOKEN_SHAPE = re.compile(r"(?=[\w:.\-]*\d)(?=[\w:.\-]*[A-Za-z])[\w:.\-]{24,}")
+
+_lock = threading.Lock()
+_notified: dict[str, str] | None = None
+_task: asyncio.Task | None = None
+
+
+def _state_path() -> Path:
+    from .applog import app_data_dir
+
+    return app_data_dir() / _STATE_FILE
+
+
+def _load() -> dict[str, str]:
+    global _notified
+    if _notified is None:
+        try:
+            raw = json.loads(_state_path().read_text(encoding="utf-8"))
+            _notified = {str(k): str(v) for k, v in raw.items() if v in LAPSES} if isinstance(raw, dict) else {}
+        except (OSError, ValueError):
+            _notified = {}
+    return _notified
+
+
+def _save(notified: dict[str, str]) -> None:
+    path = _state_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(notified, fh)
+        os.replace(tmp, path)
+    except OSError as err:
+        log.warning("identity notices: could not save the notified list: %s", err)
+
+
+def _transition(key: str, status: str) -> str | None:
+    """``"notify"`` for a new lapse (or a different one), ``"clear"`` for a
+    recovery of a told lapse, None when nothing changed."""
+    with _lock:
+        notified = _load()
+        before = notified.get(key)
+        if status == OK:
+            if before is None:
+                return None
+            del notified[key]
+            _save(notified)
+            return "clear"
+        if before == status:
+            return None
+        notified[key] = status
+        _save(notified)
+        return "notify"
+
+
+def _mask(label: str) -> str:
+    from .channels import redact
+
+    return _TOKEN_SHAPE.sub("***", redact.redact_text(str(label or "").strip()))[:LABEL_MAX]
+
+
+async def report(kind: str, subject: str, status: str, label: str = "", *, days: int | None = None) -> str | None:
+    """Record ``kind``/``subject`` as ``status``; tell the windows and the chats
+    on a new lapse, clear on a recovery. Returns what happened."""
+    if kind not in KIND_LAPSES or status not in (OK, *KIND_LAPSES[kind]):
+        raise ValueError(f"unknown identity notice {kind!r}/{status!r}")
+    key = f"{kind}:{subject}"
+    change = _transition(key, status)
+    if change is None:
+        return None
+    from . import app
+    from .ipc import make_event
+
+    if change == "clear":
+        try:
+            await app.broadcast_main_windows(make_event(CLEARED_EVENT, {"key": key, "kind": kind}))
+        except Exception as err:  # noqa: BLE001 — a notice must never reach the caller
+            log.warning("identity notices: the cleared event failed: %s", err)
+        return change
+    name = _mask(label)
+    payload: dict[str, Any] = {"key": key, "kind": kind, "status": status, "label": name}
+    if days is not None:
+        payload["days"] = max(0, int(days))
+    try:
+        await app.broadcast_main_windows(make_event(EVENT, payload))
+    except Exception as err:  # noqa: BLE001
+        log.warning("identity notices: the window event failed: %s", err)
+    try:
+        from .channels import get_manager
+
+        manager = get_manager()
+        if manager is not None:
+            await manager.notify_identity(kind, status, label=name, platform=subject.split(":", 1)[0],
+                                          days=payload.get("days"))
+    except Exception as err:  # noqa: BLE001
+        log.warning("identity notices: the chat notice failed: %s", err)
+    return change
+
+
+# ── What is read here: the Cloud link and the chat bots ─────────────────────
+
+def cloud_status() -> str | None:
+    """The Navide Cloud link as a notice status: needs-login once the server
+    refused or revoked the token, ok when connected or signed out, None while
+    it is still finding out (connecting, offline, waiting on the keychain)."""
+    from . import server_link
+
+    link = server_link._link
+    if link is None:
+        return OK
+    state = link.state()
+    if state == server_link.STATE_UNAUTHORIZED:
+        return NEEDS_LOGIN
+    if state == server_link.STATE_CONNECTED:
+        return OK
+    return None
+
+
+async def check_once() -> None:
+    status = cloud_status()
+    if status is not None:
+        await report("cloud", "account", status)
+    from .channels import get_manager
+
+    manager = get_manager()
+    if manager is None:
+        return
+    states = manager.bot_login_states()
+    with _lock:
+        told = [k for k in _load() if k.startswith("bot:")]
+    for key in told:  # a told bot that was removed meanwhile
+        if key[len("bot:"):] not in states:
+            await report("bot", key[len("bot:"):], OK)
+    for subject, (state, label) in states.items():
+        if state is not None:
+            await report("bot", subject, state, label)
+
+
+async def _loop() -> None:
+    await asyncio.sleep(FIRST_CHECK_DELAY_S)
+    while True:
+        try:
+            await check_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001 — one bad look must not end the watch
+            log.warning("identity notices: a check failed: %s", err)
+        await asyncio.sleep(CHECK_INTERVAL_S)
+
+
+def start() -> None:
+    global _task
+    if _task is None or _task.done():
+        _task = asyncio.create_task(_loop())
+
+
+async def stop() -> None:
+    global _task
+    task, _task = _task, None
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001
+            pass
+
+
+# ── identity.report: what the window and the main process see ───────────────
+
+async def handle_report(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """``{kind: "marketplace"|"cli", subject, status, label?, days?}``, from a
+    Navide main window only: a plugin or editor session cannot make the chat
+    say an account lapsed."""
+    from . import app
+    from .ipc import make_error, make_response
+
+    if not app.is_main_window(session):
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window may do this"))
+        return
+
+    kind = str(payload.get("kind") or "")
+    subject = str(payload.get("subject") or "")
+    status = str(payload.get("status") or "")
+    if (kind not in REPORTED_KINDS or status not in (OK, *KIND_LAPSES[kind])
+            or not subject or len(subject) > SUBJECT_MAX):
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "unknown identity report"))
+        return
+    raw_days = payload.get("days")
+    days = int(raw_days) if isinstance(raw_days, (int, float)) and not isinstance(raw_days, bool) else None
+    change = await report(kind, subject, status, str(payload.get("label") or ""), days=days)
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "change": change}))
+
+
+HANDLERS = {"identity.report": handle_report}
+
+
+def _reset_for_tests() -> None:
+    global _notified, _task
+    _notified = None
+    _task = None

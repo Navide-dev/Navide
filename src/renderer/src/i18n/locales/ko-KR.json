@@ -301,6 +301,25 @@
     "ranges-load-failed": "주소 범위를 불러오지 못했어요.",
     "ranges-save-failed": "변경 내용을 저장하지 못했어요. 다시 시도하세요."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud에 다시 로그인해야 합니다. 기기 동기화, 마켓플레이스 게시, 공유가 일시 중지되었습니다. 로컬 CLI 창과 채팅 bot은 영향을 받지 않습니다.",
+      "marketplace-expiring": "Navide 마켓플레이스 개발자 토큰이 {days}일 안에 만료됩니다. Navide Cloud에 다시 로그인하면 갱신됩니다.",
+      "marketplace-expired": "Navide 마켓플레이스 개발자 토큰이 만료되어 게시가 중지되었습니다. Navide Cloud에 다시 로그인하면 다시 시작됩니다.",
+      "marketplace-needs-login": "Navide 마켓플레이스가 이 컴퓨터의 개발자 토큰을 더 이상 받지 않습니다. Navide Cloud에 다시 로그인하세요.",
+      "cli-needs-login": "CLI 계정 \"{name}\"의 로그인이 만료되었습니다. 다시 로그인하세요.",
+      "bot-needs-login": "채팅 bot \"{name}\"의 토큰이 거부되어 이 bot이 송수신을 멈췄습니다. 토큰을 다시 설정하세요.",
+      "sign-in-again": "다시 로그인"
+    },
+    "status": {
+      "signed-in": "로그인됨",
+      "needs-login": "다시 로그인 필요",
+      "expired": "만료됨",
+      "expiring": "곧 만료",
+      "not-set": "설정 안 됨",
+      "signed-out": "로그인 안 됨"
+    }
+  },
   "spawn": {
     "model": {
       "label": "모델",
@@ -7311,9 +7330,9 @@
       "state-unconfigured": "로그인 안 됨",
       "state-connecting": "연결하는 중…",
       "state-waiting-for-keychain": "키체인 대기 중",
-      "state-connected": "연결됨",
+      "state-connected": "로그인됨",
       "state-unreachable": "서버에 연결할 수 없음",
-      "state-unauthorized": "액세스 token 거부됨",
+      "state-unauthorized": "다시 로그인 필요",
       "policy": {
         "title": "이 기기의 pane에 명령할 수 있는 대상",
         "hint": "다른 기기에서 오는 메시지에만 적용돼요. 이 기기의 agent에는 영향이 없어요.",

@@ -1,0 +1,237 @@
+"""Sign-in lapses are told once, to the windows and the main bot's direct chat, and a
+recovery clears them (plan 0-2-51_e543ff, D). No credential reaches either. Fake
+broadcast, fake channel manager; the data dir is the test's own (conftest)."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from agent_team_backend import identity_notice, server_link
+from agent_team_backend.channels import quick_menu
+
+
+def _fake_token() -> str:
+    # Built at run time: no credential-shaped literal in the repository.
+    return "".join(["ghp", "_", "Zq8", "x" * 30, "7Lm"])
+
+
+class Manager:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.states: dict[str, tuple[str | None, str]] = {}
+
+    async def notify_identity(self, kind: str, status: str, **kw: Any) -> None:
+        self.sent.append({"kind": kind, "status": status, **kw})
+
+    def bot_login_states(self) -> dict[str, tuple[str | None, str]]:
+        return dict(self.states)
+
+
+@pytest.fixture
+def wired(monkeypatch):
+    from agent_team_backend import app, channels
+
+    identity_notice._reset_for_tests()
+    events: list[dict[str, Any]] = []
+
+    async def broadcast(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    manager = Manager()
+    monkeypatch.setattr(app, "broadcast_main_windows", broadcast, raising=False)
+    monkeypatch.setattr(channels, "get_manager", lambda: manager)
+    monkeypatch.setattr(server_link, "_link", None)
+    yield SimpleNamespace(events=events, manager=manager)
+    identity_notice._reset_for_tests()
+
+
+def _types(events: list[dict[str, Any]]) -> list[str]:
+    return [e["type"] for e in events]
+
+
+def test_the_same_lapse_is_told_once(wired):
+    async def run() -> None:
+        assert await identity_notice.report("cli", "claude:p-1", "needs-login", "Work") == "notify"
+        assert await identity_notice.report("cli", "claude:p-1", "needs-login", "Work") is None
+        assert await identity_notice.report("cli", "claude:p-1", "needs-login", "Work") is None
+
+    asyncio.run(run())
+    assert _types(wired.events) == [identity_notice.EVENT]
+    assert len(wired.manager.sent) == 1
+    assert wired.manager.sent[0]["kind"] == "cli" and wired.manager.sent[0]["label"] == "Work"
+
+
+def test_a_recovery_clears_and_the_next_lapse_is_told_again(wired):
+    async def run() -> None:
+        await identity_notice.report("marketplace", "registry", "expiring", days=2)
+        assert await identity_notice.report("marketplace", "registry", "ok") == "clear"
+        assert await identity_notice.report("marketplace", "registry", "ok") is None
+        assert await identity_notice.report("marketplace", "registry", "expiring", days=2) == "notify"
+
+    asyncio.run(run())
+    assert _types(wired.events) == [identity_notice.EVENT, identity_notice.CLEARED_EVENT, identity_notice.EVENT]
+    assert wired.events[1]["payload"]["key"] == "marketplace:registry"
+    assert len(wired.manager.sent) == 2  # the recovery itself is not pushed to the chat
+
+
+def test_a_different_lapse_of_the_same_thing_is_told(wired):
+    async def run() -> None:
+        await identity_notice.report("marketplace", "registry", "expiring", days=1)
+        assert await identity_notice.report("marketplace", "registry", "expired") == "notify"
+
+    asyncio.run(run())
+    assert [s["status"] for s in wired.manager.sent] == ["expiring", "expired"]
+
+
+def test_a_restart_does_not_tell_a_told_lapse_again(wired):
+    async def run() -> None:
+        await identity_notice.report("bot", "telegram:default", "needs-login", "Main")
+        identity_notice._reset_for_tests()  # the backend restarted: only the file remains
+        assert await identity_notice.report("bot", "telegram:default", "needs-login", "Main") is None
+
+    asyncio.run(run())
+    assert len(wired.manager.sent) == 1
+
+
+def test_no_credential_reaches_the_window_or_the_chat(wired):
+    token = _fake_token()
+
+    async def run() -> None:
+        await identity_notice.report("bot", "telegram:default", "needs-login", f"bot {token}")
+
+    asyncio.run(run())
+    assert token not in repr(wired.events)
+    assert token not in repr(wired.manager.sent)
+    assert token[4:20] not in repr(wired.events) + repr(wired.manager.sent)
+    assert wired.manager.sent[0]["label"] == "bot ***"
+
+
+def test_the_notified_file_holds_states_only(wired):
+    token = _fake_token()
+    asyncio.run(identity_notice.report("cli", "claude:p-1", "needs-login", token))
+    text = identity_notice._state_path().read_text(encoding="utf-8")
+    assert token not in text
+    assert "needs-login" in text
+
+
+def test_unknown_kinds_and_statuses_are_refused(wired):
+    with pytest.raises(ValueError):
+        asyncio.run(identity_notice.report("cloud", "account", "expiring"))
+    with pytest.raises(ValueError):
+        asyncio.run(identity_notice.report("nope", "x", "needs-login"))
+
+
+def test_the_cloud_link_and_the_bots_are_read(wired, monkeypatch):
+    link = SimpleNamespace(state=lambda: server_link.STATE_UNAUTHORIZED)
+    monkeypatch.setattr(server_link, "_link", link)
+    wired.manager.states = {"telegram:default": ("needs-login", "Main"), "slack:work": (None, "Work")}
+
+    async def run() -> None:
+        await identity_notice.check_once()
+        await identity_notice.check_once()  # still the same lapses: nothing new
+        link.state = lambda: server_link.STATE_CONNECTED
+        wired.manager.states = {}  # the refused bot was removed
+        await identity_notice.check_once()
+
+    asyncio.run(run())
+    told = [(e["payload"]["key"], e["type"]) for e in wired.events]
+    assert told == [
+        ("cloud:account", identity_notice.EVENT),
+        ("bot:telegram:default", identity_notice.EVENT),
+        ("cloud:account", identity_notice.CLEARED_EVENT),
+        ("bot:telegram:default", identity_notice.CLEARED_EVENT),
+    ]
+    assert [(s["kind"], s["platform"]) for s in wired.manager.sent] == [("cloud", "account"), ("bot", "telegram")]
+
+
+def test_a_connecting_cloud_link_changes_nothing(wired, monkeypatch):
+    monkeypatch.setattr(server_link, "_link", SimpleNamespace(state=lambda: server_link.STATE_UNREACHABLE))
+    asyncio.run(identity_notice.check_once())
+    assert wired.events == []
+
+
+class Session:
+    def __init__(self, main: bool = True) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.navide_window = self.ui_bus_ready = main
+
+    async def send_json(self, msg: dict[str, Any]) -> None:
+        self.sent.append(msg)
+
+
+def test_the_window_reports_only_what_it_sees(wired):
+    session = Session()
+
+    async def run() -> None:
+        await identity_notice.handle_report(session, "1", "identity.report",
+                                            {"kind": "cloud", "subject": "account", "status": "needs-login"})
+        await identity_notice.handle_report(session, "2", "identity.report",
+                                            {"kind": "cli", "subject": "claude:__default__", "status": "needs-login",
+                                             "label": "Home"})
+
+    asyncio.run(run())
+    assert session.sent[0]["type"].endswith("error") or "error" in session.sent[0]
+    assert session.sent[1]["payload"] == {"ok": True, "change": "notify"}
+    assert len(wired.manager.sent) == 1
+
+
+def test_only_a_main_window_may_report(wired):
+    session = Session(main=False)
+    asyncio.run(identity_notice.handle_report(session, "1", "identity.report",
+                                              {"kind": "cli", "subject": "claude:p-1", "status": "needs-login",
+                                               "label": "Work"}))
+    assert "FORBIDDEN" in repr(session.sent)
+    assert wired.events == [] and wired.manager.sent == []
+
+
+@pytest.mark.parametrize("lang", sorted(quick_menu.STRINGS))
+@pytest.mark.parametrize("kind,status", [(k, s) for k, ss in identity_notice.KIND_LAPSES.items() for s in ss])
+def test_every_chat_text_exists_in_every_language(lang, kind, status):
+    text = quick_menu.text(lang, f"identity_{kind}_{status.replace('-', '_')}", name="Main", platform="telegram",
+                           days=3)
+    assert text and "{" not in text
+
+
+def test_the_manager_pushes_to_the_main_bot_direct_chats_only(monkeypatch):
+    from agent_team_backend.channels import manager as manager_mod
+
+    sent: list[tuple[Any, str]] = []
+    owner = SimpleNamespace(location=lambda: "owner-chat", platform="telegram")
+
+    async def send(loc: Any, text: str) -> None:
+        sent.append((loc, text))
+
+    async def ui_settings() -> dict[str, Any]:
+        from agent_team_backend import prompt_skills
+
+        return {prompt_skills.LANGUAGE_KEY: "en-US"}
+
+    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner], _ui_settings=ui_settings)
+    asyncio.run(manager_mod.ChannelManager.notify_identity(fake, "bot", "needs-login", label="Main",
+                                                           platform="telegram"))
+    assert sent == [("owner-chat", quick_menu.text("en-US", "identity_bot_needs_login", name="Main",
+                                                   platform="telegram", days=""))]
+
+
+def test_bot_states_name_the_bot_and_never_its_credential():
+    from agent_team_backend.channels import manager as manager_mod
+
+    token = _fake_token()
+    adapters = {
+        ("telegram", "default"): SimpleNamespace(status=SimpleNamespace(lifecycle="blocked", identity="@main_bot")),
+        ("slack", "work"): SimpleNamespace(status=SimpleNamespace(lifecycle="ready", identity="")),
+        ("discord", "x"): SimpleNamespace(status=SimpleNamespace(lifecycle="recovering", identity="")),
+    }
+    accounts = {("slack", "work"): {"config": {"name": "Work"}, "secret": {"token": token}}}
+    fake = SimpleNamespace(_adapters=adapters, store=SimpleNamespace(accounts=lambda: accounts))
+    states = manager_mod.ChannelManager.bot_login_states(fake)
+    assert states == {
+        "telegram:default": ("needs-login", "@main_bot"),
+        "slack:work": ("ok", "Work"),
+        "discord:x": (None, "x"),
+    }
+    assert token not in repr(states)

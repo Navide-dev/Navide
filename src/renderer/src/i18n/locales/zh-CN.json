@@ -301,6 +301,25 @@
     "ranges-load-failed": "无法加载地址范围。",
     "ranges-save-failed": "无法保存变更，请再试一次。"
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud 需要重新登录。设备同步、市场发布与分享已暂停；本机的 CLI 分格和聊天 bot 不受影响。",
+      "marketplace-expiring": "Navide 市场的开发者令牌将在 {days} 天内到期。重新登录 Navide Cloud 即可续期。",
+      "marketplace-expired": "Navide 市场的开发者令牌已过期，发布已暂停。重新登录 Navide Cloud 即可恢复。",
+      "marketplace-needs-login": "Navide 市场不再接受这台电脑的开发者令牌，需要重新登录 Navide Cloud。",
+      "cli-needs-login": "CLI 账号“{name}”的登录已过期，需要重新登录。",
+      "bot-needs-login": "聊天 bot“{name}”的 token 被拒绝，这个 bot 已停止收发。请重新设置 token。",
+      "sign-in-again": "重新登录"
+    },
+    "status": {
+      "signed-in": "已登录",
+      "needs-login": "需要重新登录",
+      "expired": "已过期",
+      "expiring": "即将到期",
+      "not-set": "未设置",
+      "signed-out": "未登录"
+    }
+  },
   "spawn": {
     "model": {
       "label": "模型",
@@ -7308,12 +7327,12 @@
       "first-pair-2": "两边都打开账号窗口。",
       "first-pair-3": "按配对，然后核对两边显示的六位数是否相同。",
       "first-pair-title": "要连到另一台设备",
-      "state-unconfigured": "尚未登录",
+      "state-unconfigured": "未登录",
       "state-connecting": "连接中…",
       "state-waiting-for-keychain": "等待钥匙圈",
-      "state-connected": "已连接",
+      "state-connected": "已登录",
       "state-unreachable": "无法连上服务器",
-      "state-unauthorized": "访问令牌遭拒",
+      "state-unauthorized": "需要重新登录",
       "policy": {
         "title": "谁可以对这台设备上的分格下指令",
         "hint": "只作用于其他设备送进来的消息，这台设备上的 agent 互传不受影响。",
@@ -7874,7 +7893,7 @@
         "is-default": "使用中",
         "set-default": "切换到此账号",
         "switching": "切换中…",
-        "not-signed-in": "尚未登录",
+        "not-signed-in": "未登录",
         "rename": "重命名",
         "sign-in": "登录",
         "delete": "删除",

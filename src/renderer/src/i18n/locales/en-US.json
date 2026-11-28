@@ -301,6 +301,25 @@
     "ranges-load-failed": "Could not load the address ranges.",
     "ranges-save-failed": "Could not save the change. Try again."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud needs you to sign in again. Device sync, Marketplace publishing and sharing are paused; your local CLI panes and chat bots are not affected.",
+      "marketplace-expiring": "Your Navide Marketplace developer token expires within {days} days. Signing in to Navide Cloud again renews it.",
+      "marketplace-expired": "Your Navide Marketplace developer token has expired and publishing is paused. Sign in to Navide Cloud again to resume.",
+      "marketplace-needs-login": "The Navide Marketplace no longer accepts this computer's developer token. Sign in to Navide Cloud again.",
+      "cli-needs-login": "The sign-in of CLI account \"{name}\" has expired. Sign in again.",
+      "bot-needs-login": "The token of chat bot \"{name}\" was refused, so this bot stopped sending and receiving. Set its token again.",
+      "sign-in-again": "Sign in again"
+    },
+    "status": {
+      "signed-in": "Signed in",
+      "needs-login": "Needs sign-in again",
+      "expired": "Expired",
+      "expiring": "Expiring soon",
+      "not-set": "Not set",
+      "signed-out": "Not signed in"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Model",
@@ -7311,9 +7330,9 @@
       "state-unconfigured": "Not signed in",
       "state-connecting": "Connecting…",
       "state-waiting-for-keychain": "Waiting for Keychain",
-      "state-connected": "Connected",
+      "state-connected": "Signed in",
       "state-unreachable": "Cannot reach the server",
-      "state-unauthorized": "Access token rejected",
+      "state-unauthorized": "Needs sign-in again",
       "policy": {
         "title": "Who may command panes on this device",
         "hint": "Applies only to messages arriving from other devices. Agents on this one are unaffected.",
