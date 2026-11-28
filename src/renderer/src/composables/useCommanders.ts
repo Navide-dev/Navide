@@ -16,11 +16,15 @@ import type {
   CommanderMessageType,
   CommanderState,
   CommanderSummary,
+  CommanderSwapPreview,
+  CommanderSwapResult,
   CommanderTree,
   CommanderTreeNode,
 } from '../lib/commander'
 
 const RPC_TIMEOUT_MS = 15_000
+/** commander.swap_cli opens a pane and waits for it to come up. */
+const SWAP_TIMEOUT_MS = 120_000
 /** Detected states change without an event (a pane goes quiet), so the trees
  *  are re-read on this interval while anything is listed. */
 const TREE_POLL_MS = 30_000
@@ -262,6 +266,40 @@ export function createCommanderStore() {
     return !!answer
   }
 
+  /** What swapping this commander's CLI carries over; null when it failed. */
+  async function swapPreview(id: string): Promise<CommanderSwapPreview | null> {
+    try {
+      return await call('commander.swap_preview', { id })
+    } catch (err) {
+      opError.value = err instanceof Error ? err.message : String(err)
+      return null
+    }
+  }
+
+  /** Move the commander onto a new body on another CLI / account. Opening the
+   *  new pane can take a while, so this waits longer than the other calls. */
+  async function swapCli(id: string, agentKey: string, accountId: string, retireOld: boolean): Promise<CommanderSwapResult | null> {
+    if (!backend) return null
+    opError.value = ''
+    busy.value = true
+    try {
+      const resp = await backend.send<CommanderSwapResult>(
+        'commander.swap_cli', { id, agent_key: agentKey, account_id: accountId, retire_old: retireOld }, SWAP_TIMEOUT_MS,
+      )
+      if (!resp.ok || !resp.payload) {
+        opError.value = resp.error?.message || 'commander.swap_cli failed'
+        return null
+      }
+      applySummary(resp.payload.commander)
+      return resp.payload
+    } catch (err) {
+      opError.value = err instanceof Error ? err.message : String(err)
+      return null
+    } finally {
+      busy.value = false
+    }
+  }
+
   async function getDetail(id: string): Promise<CommanderDetailData | null> {
     try {
       const answer = await call('commander.get', { id })
@@ -286,6 +324,7 @@ export function createCommanderStore() {
   return {
     commanders, trees, loaded, listError, opError, busy, detailId, createOpen, createPaneId,
     paneMarks, bodyPanes, byId,
+    swapPreview, swapCli,
     bind, unbind, refresh, loadTree,
     create, upgradePane, update, downgrade, archive, getDetail, openDetail, openCreate,
   }

@@ -203,3 +203,46 @@ HANDLERS = {
     "commander.update": commander_update,
     "commander.archive": commander_archive,
 }
+
+
+# ── swap the underlying CLI (second batch; see commander_swap) ──────────────
+
+
+async def commander_swap_preview(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    from . import commander_swap
+
+    answer = await _run(session, msg_id, msg_type, commander_swap.preview, _svc(), str(payload.get("id") or ""))
+    if answer is not None:
+        await session.send_json(make_response(msg_id, msg_type, answer))
+
+
+async def commander_swap_cli(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """Open a body on another CLI / account and move the commander onto it.
+    Nothing changes when it fails: the answer is the error."""
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    from . import commander_swap
+
+    commander_id = str(payload.get("id") or "")
+    try:
+        result = await commander_swap.swap(
+            _svc(), commander_id, agent_key=str(payload.get("agent_key") or ""),
+            account_id=str(payload.get("account_id") or ""), retire_old=payload.get("retire_old") is True,
+        )
+    except CommanderNotFound:
+        await session.send_json(make_error(msg_id, msg_type, "NOT_FOUND", "no such commander"))
+        return
+    except CommanderInvalid as err:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", str(err)))
+        return
+    summary = await asyncio.to_thread(lambda: _svc().summary(_svc().store.get(commander_id)))
+    await session.send_json(make_response(msg_id, msg_type, {**result, "commander": summary}))
+    await broadcast_changed(commander_id)
+
+
+HANDLERS.update({
+    "commander.swap_preview": commander_swap_preview,
+    "commander.swap_cli": commander_swap_cli,
+})

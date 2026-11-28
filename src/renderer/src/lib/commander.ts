@@ -84,6 +84,17 @@ export type CommanderFields = Partial<Pick<Commander,
 
 /** Request payload and response of each commander.* message. */
 export interface CommanderMessages {
+  /** Main window only. What swapping the CLI carries over and leaves behind. */
+  'commander.swap_preview': {
+    request: { id: string }
+    response: CommanderSwapPreview
+  }
+  /** Main window only. Opens a body on another CLI / account and moves the
+   *  commander onto it; on failure nothing changes. */
+  'commander.swap_cli': {
+    request: { id: string; agent_key: string; account_id?: string; retire_old?: boolean }
+    response: CommanderSwapResult
+  }
   'commander.list': {
     request: { include_archived?: boolean }
     response: { commanders: CommanderSummary[] }
@@ -134,3 +145,34 @@ export interface CommanderEvents {
 
 /** Error codes the commander.* messages answer with. */
 export type CommanderErrorCode = 'FORBIDDEN' | 'NOT_FOUND' | 'BAD_REQUEST'
+
+/** commander.swap_preview: what a CLI swap carries over and leaves behind. */
+export interface CommanderSwapPreview {
+  commander_id: string
+  current: { agent_key: string; account_id: string; model: string }
+  carry: {
+    name: string
+    duty: boolean
+    memory_lines: number
+    skills: string[]
+    mcp: string[]
+    bindings: number
+    dispatches: number
+  }
+  /** The old CLI's conversation: it stays with the old pane. */
+  left_behind: { kind: 'session'; agent_key: string; pane_id: string; has_session: boolean }[]
+  body_live: boolean
+  agents: { agent_key: string; label: string }[]
+  /** Accounts by id and name only; never a credential. */
+  accounts: { id: string; agent_key: string; name: string }[]
+}
+
+export interface CommanderSwapResult {
+  pane_id: string
+  name: string
+  /** What happened to the previous body. */
+  old_body: 'none' | 'kept' | 'put_away' | 'put_away_failed'
+  /** The duty or memory was too long for the kickoff; the full text went to a file. */
+  handoff_truncated: boolean
+  commander: CommanderSummary
+}
