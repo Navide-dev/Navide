@@ -8,6 +8,7 @@
 // title bar, which opens it by hand.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { readXtermTheme } from '@navide/plugin-ui'
+import { vTruncate } from '@navide/plugin-ui/foundation'
 import { trimScreenRows, type ScreenRow } from '@navide/terminal'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { liveScreenShownElsewhere, presentLiveScreen, trimScreen } from '../lib/richLiveScreen'
@@ -200,8 +201,8 @@ const screenStyle = computed(() => {
     :data-status="status"
   >
     <div class="rich-live-bar">
-      <span class="rich-live-title" :title="$t('pane.rich.live.title')">{{ $t('pane.rich.live.title') }}</span>
-      <span class="rich-live-hint" :title="$t('pane.rich.live.keys-hint')">{{ $t('pane.rich.live.keys-hint') }}</span>
+      <span v-truncate class="rich-live-title" :title="$t('pane.rich.live.title')">{{ $t('pane.rich.live.title') }}</span>
+      <span v-truncate class="rich-live-hint" :title="$t('pane.rich.live.keys-hint')">{{ $t('pane.rich.live.keys-hint') }}</span>
       <button
         v-if="!visible"
         type="button"

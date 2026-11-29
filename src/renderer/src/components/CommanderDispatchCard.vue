@@ -5,6 +5,7 @@
 // with a way on to the commander's detail or the dispatching pane.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { vTruncate } from '@navide/plugin-ui/foundation'
 import { useCommanders } from '../composables/useCommanders'
 import { commanderStateClass, formatCommanderTime } from '../lib/commanderView'
 
@@ -80,7 +81,7 @@ onBeforeUnmount(() => {
     >
       <div class="dc-head">
         <span class="dc-icon" :style="{ background: mark.color || 'var(--accent-emphasis)' }" aria-hidden="true">{{ mark.icon || '◎' }}</span>
-        <span class="dc-name">{{ mark.commanderName }}</span>
+        <span v-truncate class="dc-name">{{ mark.commanderName }}</span>
         <span class="cmd-state-chip" :class="commanderStateClass(mark.state)">{{ t(`commander.state.${mark.state}`) }}</span>
       </div>
       <dl class="dc-kv">
