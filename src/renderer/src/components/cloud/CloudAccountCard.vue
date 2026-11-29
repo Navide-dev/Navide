@@ -54,7 +54,7 @@ const developerLabel = computed(() => {
   const dev = developer.value
   if (dev?.signedIn.publisher) return t('settings.cloud.account.dev-publisher', { namespace: dev.namespace ?? '—' })
   if (dev?.signedIn.account) return t('settings.cloud.account.dev-account')
-  if (dev?.reauthRequired) return t('settings.cloud.account.dev-reauth')
+  if (dev?.reauthRequired) return t('identity.status.needs-login')
   return accountState.value === 'signed-out' ? t('settings.cloud.account.needs-sign-in') : t('settings.cloud.account.dev-pending')
 })
 const linkedLabel = computed(() =>
@@ -76,7 +76,7 @@ const dotClass = computed(() => ({ 'signed-in': 'ok', offline: 'warn', reauth: '
           <h3 class="cac-title">{{ t('settings.cloud.account.title') }}</h3>
           <p class="cac-status">
             <span class="cac-dot" :class="dotClass"></span>
-            <span data-testid="cloud-account-state">{{ t(`settings.cloud.account.state-${accountState}`) }}</span>
+            <span data-testid="cloud-account-state">{{ accountState === 'reauth' ? t('identity.status.needs-login') : t(`settings.cloud.account.state-${accountState}`) }}</span>
             <span v-if="who && accountState !== 'signed-out'" class="cac-who">{{ who }}</span>
           </p>
         </div>

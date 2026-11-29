@@ -6965,7 +6965,6 @@
         "title": "Navide Cloud 账号",
         "state-signed-in": "已登录",
         "state-offline": "已登录，目前无法连接",
-        "state-reauth": "需要重新登录",
         "state-signed-out": "尚未登录",
         "sign-in": "登录 Navide Cloud",
         "manage": "管理账号",
@@ -6978,7 +6977,6 @@
         "needs-sign-in": "登录后可用",
         "dev-account": "开发者账号已启用",
         "dev-publisher": "可发布到 {namespace}",
-        "dev-reauth": "需要重新登录",
         "dev-pending": "正在用这个账号启用…",
         "local-note": "CLI 账号、聊天 bot、插件密钥等本机凭证留在这台电脑，不会上传到 Navide Cloud。"
       }
@@ -12003,14 +12001,11 @@
       "key-conflict": "Registry 上这个发布者已经登记了另一把签章密钥（指纹 {fingerprint}），通常是你为 navide-plugin CLI 登记的那把。要从这个 Navide 上架得先换成这把；换之前 CLI 仍可照常上架。",
       "replace-key": "改用这个 Navide 的密钥",
       "expires": "登录到期",
-      "sign-in": "用 Navide Cloud 登录",
       "via-cloud": "已使用 Navide Cloud 账号，Navide 会在后台自动续期。",
-      "waiting": "等待浏览器完成…",
       "enable-publish": "启用发布权限",
       "publish-auto-renew": "发布权限已启用，随 Navide Cloud 账号自动续期",
       "sign-out-hint": "要退出，请退出 Navide Cloud，开发者账号会一起退出。",
       "cloud-needed": "开发者账号就是 Navide Cloud 账号。登录 Navide Cloud 后会自动启用，无需另外登录。",
-      "reauth": "Navide Marketplace 已不再接受这台电脑保存的登录，请重新登录 Navide Cloud。",
       "open-account": "登录 Navide Cloud"
     },
     "application": {

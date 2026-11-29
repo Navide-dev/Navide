@@ -47,5 +47,6 @@ describe('CloudAccountCard', () => {
   it('an unauthorized link reads as needing a new sign-in', async () => {
     const card = await mountWith({ state: 'unauthorized', hasToken: true })
     expect(card.find('[data-testid="cloud-account-card"]').attributes('data-state')).toBe('reauth')
+    expect(card.find('[data-testid="cloud-account-state"]').text()).toBe(i18n.global.t('identity.status.needs-login'))
   })
 })

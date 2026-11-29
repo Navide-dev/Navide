@@ -126,7 +126,7 @@ describe('MarketplaceDeveloperPanel', () => {
     closeMarketplaceForm()
     wrapper = mount(MarketplaceDeveloperPanel, { props: { backend: createMockBackend('connected').backend }, global: { plugins: [i18n] } })
     await flushPromises()
-    expect(wrapper.find('[data-testid="developer-cloud-needed"]').text()).toBe(i18n.global.t('marketplace-developer.account.reauth'))
+    expect(wrapper.find('[data-testid="developer-needs-login"]').text()).toBe(i18n.global.t('identity.status.needs-login'))
   })
 
   it('0.2.51: publishing rights are one confirm, then follow the Cloud account; no sign-out here', async () => {
@@ -150,7 +150,7 @@ describe('MarketplaceDeveloperPanel', () => {
     closeMarketplaceForm()
     wrapper = mount(MarketplaceDeveloperPanel, { props: { backend: createMockBackend('connected').backend }, global: { plugins: [i18n] } })
     await flushPromises()
-    expect(wrapper.text()).not.toContain(i18n.global.t('marketplace-developer.account.sign-in'))
+    expect(wrapper.find('[data-testid="developer-open-account"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="developer-sign-out-hint"]').exists()).toBe(true)
     await wrapper.find('[data-testid="developer-enable-publish"]').trigger('click')
     await flushPromises()

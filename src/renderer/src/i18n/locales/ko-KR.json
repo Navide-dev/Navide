@@ -6965,7 +6965,6 @@
         "title": "Navide Cloud 계정",
         "state-signed-in": "로그인됨",
         "state-offline": "로그인됨, 지금은 연결할 수 없음",
-        "state-reauth": "다시 로그인 필요",
         "state-signed-out": "로그인 안 됨",
         "sign-in": "Navide Cloud에 로그인",
         "manage": "계정 관리",
@@ -6978,7 +6977,6 @@
         "needs-sign-in": "로그인 후 사용 가능",
         "dev-account": "개발자 계정 켜짐",
         "dev-publisher": "{namespace}에 게시 가능",
-        "dev-reauth": "다시 로그인 필요",
         "dev-pending": "이 계정으로 켜는 중…",
         "local-note": "CLI 계정, 채팅 bot, 플러그인 키 같은 로컬 자격 증명은 이 컴퓨터에 남으며 Navide Cloud에 업로드되지 않습니다."
       }
@@ -12003,14 +12001,11 @@
       "key-conflict": "Registry에 이 게시자의 다른 서명 키(지문 {fingerprint})가 이미 등록되어 있어요. 대개 navide-plugin CLI용으로 등록한 키예요. 이 Navide에서 게시하려면 그 키를 바꿔야 하고, 바꾸기 전까지 CLI는 그대로 게시할 수 있어요.",
       "replace-key": "이 Navide의 키로 바꾸기",
       "expires": "로그인 만료",
-      "sign-in": "Navide Cloud로 로그인",
       "via-cloud": "Navide Cloud 계정을 사용 중입니다. Navide가 백그라운드에서 자동으로 갱신합니다.",
-      "waiting": "브라우저를 기다리는 중…",
       "enable-publish": "게시 권한 켜기",
       "publish-auto-renew": "게시 권한이 켜져 있으며 Navide Cloud 계정과 함께 자동 갱신됩니다",
       "sign-out-hint": "로그아웃하려면 Navide Cloud에서 로그아웃하세요. 개발자 계정도 함께 로그아웃됩니다.",
       "cloud-needed": "개발자 계정은 Navide Cloud 계정입니다. Navide Cloud에 로그인하면 자동으로 켜지며 따로 로그인할 필요가 없습니다.",
-      "reauth": "Navide Marketplace가 이 컴퓨터에 저장된 로그인을 더 이상 받지 않습니다. Navide Cloud에 다시 로그인하세요.",
       "open-account": "Navide Cloud에 로그인"
     },
     "application": {

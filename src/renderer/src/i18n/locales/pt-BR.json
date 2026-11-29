@@ -6965,7 +6965,6 @@
         "title": "Conta Navide Cloud",
         "state-signed-in": "Conectado",
         "state-offline": "Conectado, sem conexão no momento",
-        "state-reauth": "Entre novamente",
         "state-signed-out": "Não conectado",
         "sign-in": "Entrar no Navide Cloud",
         "manage": "Gerenciar conta",
@@ -6978,7 +6977,6 @@
         "needs-sign-in": "Disponível após entrar",
         "dev-account": "Conta de desenvolvedor ativa",
         "dev-publisher": "Pode publicar em {namespace}",
-        "dev-reauth": "Entre novamente",
         "dev-pending": "Ativando com esta conta…",
         "local-note": "Contas de CLI, bots de chat, chaves de plugins e outras credenciais locais ficam neste computador; nunca são enviadas ao Navide Cloud."
       }
@@ -12003,14 +12001,11 @@
       "key-conflict": "O Registry já tem outra chave de assinatura para este publicador (impressão digital {fingerprint}), normalmente a registrada para a ferramenta de publicação de linha de comando. Publicar deste Navide exige substituí-la; a ferramenta de linha de comando continua publicando até então.",
       "replace-key": "Usar a chave deste Navide no lugar",
       "expires": "O login expira em",
-      "sign-in": "Entrar com o Navide Cloud",
       "via-cloud": "Usando sua conta Navide Cloud; o Navide a renova em segundo plano.",
-      "waiting": "Aguardando o navegador…",
       "enable-publish": "Ativar permissão de publicação",
       "publish-auto-renew": "Permissão de publicação ativa; ela é renovada com sua conta Navide Cloud",
       "sign-out-hint": "Para sair, saia do Navide Cloud; a conta de desenvolvedor sai junto.",
       "cloud-needed": "Sua conta de desenvolvedor é sua conta Navide Cloud. Ela é ativada sozinha quando você entra no Navide Cloud; não há login separado.",
-      "reauth": "O Navide Marketplace não aceita mais o login guardado neste computador. Entre no Navide Cloud novamente.",
       "open-account": "Entrar no Navide Cloud"
     },
     "application": {
