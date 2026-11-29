@@ -763,7 +763,14 @@
       "copy": "Copy",
       "copied": "Copied",
       "you": "You",
-      "truncated": "…(cut here — switch back to Terminal for the full reply)"
+      "truncated": "…(cut here — switch back to Terminal for the full reply)",
+      "live": {
+        "title": "Live screen",
+        "keys-hint": "Click it to use arrow keys and Enter, as in the terminal",
+        "expand": "Show the whole screen",
+        "collapse": "Show less",
+        "dismiss": "Hide until the screen changes"
+      }
     }
   },
   "action": {

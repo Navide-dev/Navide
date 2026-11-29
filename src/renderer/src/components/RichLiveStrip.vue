@@ -1,0 +1,247 @@
+<script setup lang="ts">
+// The Formatted view's live screen strip: the pane's terminal screen as it is
+// drawn right now — spinner and status line, slash-command output, TUI menus
+// such as /model, error screens — the part a CLI's log never carries. Read
+// from xterm's own buffer on each parsed write (one read per frame), shown
+// only while there is something to show, and keys typed into it go to the CLI
+// exactly as typed in the terminal.
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { readXtermTheme } from '@navide/plugin-ui'
+import { trimScreenRows, type ScreenRow } from '@navide/terminal'
+import { paneInputKey } from '../composables/usePaneInputBridge'
+import { presentLiveScreen, trimScreen } from '../lib/richLiveScreen'
+
+const bridge = inject(paneInputKey, null)
+
+/** Statuses whose screen is always live: work, a question, or a dead CLI. */
+const LIVE_STATUSES = new Set(['starting', 'running', 'awaiting', 'error', 'exited', 'stopped'])
+/** After the CLI goes quiet, how long its screen must stay still to count as resting. */
+const SETTLE_QUIET_MS = 600
+/** …and the longest it may keep repainting before whatever is there counts as resting. */
+const SETTLE_MAX_MS = 3000
+const COMPACT_ROWS = 10
+const LINE_HEIGHT = 1.2
+
+const status = computed(() => bridge?.displayStatus.value ?? '')
+const agentKey = computed(() => bridge?.agentKey.value ?? '')
+const fontSize = computed(() => bridge?.fontSize.value ?? 13)
+
+const screenText = ref('')
+const rows = shallowRef<ScreenRow[]>([])
+const theme = shallowRef(readXtermTheme())
+/** The idle screen with nothing new on it; anything else on an idle screen is shown. */
+const resting = ref<string | null>(null)
+const expanded = ref(false)
+
+const live = computed(() => LIVE_STATUSES.has(status.value))
+const visible = computed(() => {
+  if (!screenText.value) return false
+  if (live.value) return true
+  return resting.value !== null && screenText.value !== resting.value
+})
+const view = computed(() => presentLiveScreen(screenText.value, agentKey.value))
+
+let settleUntil = 0
+let settleTimer: ReturnType<typeof setTimeout> | null = null
+
+function endSettle(): void {
+  settleUntil = 0
+  if (settleTimer) clearTimeout(settleTimer)
+  settleTimer = null
+}
+
+/** The screen is still settling after the CLI went quiet: take it as resting. */
+function settle(): void {
+  resting.value = screenText.value
+  if (Date.now() >= settleUntil) return endSettle()
+  if (settleTimer) clearTimeout(settleTimer)
+  settleTimer = setTimeout(endSettle, SETTLE_QUIET_MS)
+}
+
+function startSettle(): void {
+  settleUntil = Date.now() + SETTLE_MAX_MS
+  settle()
+}
+
+const scroller = ref<HTMLElement | null>(null)
+let pinnedToBottom = true
+
+function onScroll(): void {
+  const el = scroller.value
+  if (el) pinnedToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8
+}
+
+function read(): void {
+  if (!bridge) return
+  screenText.value = trimScreen(bridge.readVisibleScreen())
+  if (settleUntil) settle()
+  // Styled rows only while shown: a hidden strip pays for one text read.
+  if (!visible.value) return
+  theme.value = readXtermTheme()
+  rows.value = trimScreenRows(bridge.readStyledScreen())
+  void nextTick(() => {
+    const el = scroller.value
+    if (el && pinnedToBottom) el.scrollTop = el.scrollHeight
+  })
+}
+
+let frame = 0
+function schedule(): void {
+  if (!frame) frame = requestAnimationFrame(() => { frame = 0; read() })
+}
+
+watch(status, (now, before) => {
+  if (!LIVE_STATUSES.has(now) && LIVE_STATUSES.has(before)) {
+    read()
+    startSettle()
+  } else if (LIVE_STATUSES.has(now)) {
+    endSettle()
+  }
+  schedule()
+})
+watch(visible, (shown) => { if (shown) { pinnedToBottom = true; read() } })
+
+let unsubscribe: (() => void) | null = null
+onMounted(() => {
+  unsubscribe = bridge?.onScreenChange(schedule) ?? null
+  read()
+  if (!live.value) startSettle()
+})
+onBeforeUnmount(() => {
+  unsubscribe?.()
+  if (frame) cancelAnimationFrame(frame)
+  endSettle()
+})
+
+/** Hide what is on the idle screen now; the next change shows the strip again. */
+function dismiss(): void {
+  resting.value = screenText.value
+  expanded.value = false
+  bridge?.focusTerminal()
+}
+
+/** A key as the terminal would send it, or null for one left to the page (⌘C…). */
+function keyData(e: KeyboardEvent): string | null {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return null
+  const arrow = { ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D' }[e.key]
+  if (arrow) return (bridge?.cursorKeysApplication() ? '\x1bO' : '\x1b[') + arrow
+  switch (e.key) {
+    case 'Enter': return '\r'
+    case 'Escape': return '\x1b'
+    case 'Tab': return e.shiftKey ? '\x1b[Z' : '\t'
+    case 'Backspace': return '\x7f'
+    case 'PageUp': return '\x1b[5~'
+    case 'PageDown': return '\x1b[6~'
+  }
+  return e.key.length === 1 ? e.key : null
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  const data = keyData(e)
+  if (data === null || !bridge) return
+  e.preventDefault()
+  e.stopPropagation()
+  bridge.typeKeys(data)
+}
+
+const screenStyle = computed(() => {
+  const size = fontSize.value
+  return {
+    fontSize: `${size}px`,
+    lineHeight: String(LINE_HEIGHT),
+    color: theme.value.foreground,
+    background: theme.value.background,
+    maxHeight: expanded.value ? 'none' : `${Math.ceil(size * LINE_HEIGHT * COMPACT_ROWS) + 12}px`,
+  }
+})
+</script>
+
+<template>
+  <div
+    v-if="bridge && visible"
+    class="rich-live"
+    :class="{ expanded }"
+    data-testid="rich-live"
+    :data-kind="view.kind"
+    :data-status="status"
+  >
+    <div class="rich-live-bar">
+      <span class="rich-live-title">{{ $t('pane.rich.live.title') }}</span>
+      <span class="rich-live-hint">{{ $t('pane.rich.live.keys-hint') }}</span>
+      <button
+        type="button"
+        class="rich-live-btn"
+        data-testid="rich-live-expand"
+        :title="expanded ? $t('pane.rich.live.collapse') : $t('pane.rich.live.expand')"
+        :aria-label="expanded ? $t('pane.rich.live.collapse') : $t('pane.rich.live.expand')"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
+      >{{ expanded ? '▾' : '▴' }}</button>
+      <button
+        v-if="!live"
+        type="button"
+        class="rich-live-btn"
+        data-testid="rich-live-dismiss"
+        :title="$t('pane.rich.live.dismiss')"
+        :aria-label="$t('pane.rich.live.dismiss')"
+        @click="dismiss"
+      >×</button>
+    </div>
+    <div
+      ref="scroller"
+      class="rich-live-screen"
+      data-testid="rich-live-screen"
+      tabindex="0"
+      role="log"
+      :aria-label="$t('pane.rich.live.title')"
+      :style="screenStyle"
+      @scroll.passive="onScroll"
+      @keydown="onKeydown"
+    >
+      <div v-for="(row, i) in rows" :key="i" v-memo="[row.sig]" class="rich-live-row"><span
+        v-for="(run, j) in row.runs" :key="j" :style="run.style">{{ run.text }}</span><template v-if="!row.runs.length">&#8203;</template></div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.rich-live {
+  border-top: 1px solid var(--border-muted);
+}
+.rich-live-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  padding: 0 8px 0 12px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-2xs);
+}
+.rich-live-title { font-weight: 600; }
+.rich-live-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }
+.rich-live-btn {
+  flex: none;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: inherit;
+  font-size: var(--font-xs);
+  line-height: 1;
+  cursor: pointer;
+}
+.rich-live-btn:hover { border-color: var(--border-default); color: var(--text-primary); }
+.rich-live-screen {
+  overflow: auto;
+  padding: 6px 12px;
+  font-family: Menlo, Monaco, "Courier New", monospace;
+  white-space: pre;
+  user-select: text;
+  outline: none;
+}
+.rich-live-screen:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-focus); }
+.rich-live-row { min-height: 1.2em; }
+</style>

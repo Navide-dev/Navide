@@ -763,7 +763,14 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "you": "Du",
-      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)"
+      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
+      "live": {
+        "title": "Live-Bildschirm",
+        "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden",
+        "expand": "Ganzen Bildschirm zeigen",
+        "collapse": "Weniger zeigen",
+        "dismiss": "Ausblenden, bis sich der Bildschirm ändert"
+      }
     }
   },
   "action": {

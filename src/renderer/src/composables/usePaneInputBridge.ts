@@ -7,6 +7,7 @@
  * handlers. TerminalPane provides it; nothing else implements it.
  */
 import type { InjectionKey, Ref } from 'vue'
+import type { ScreenRow } from '@navide/terminal'
 
 export interface PaneInputBridge {
   readonly paneId: string
@@ -29,6 +30,14 @@ export interface PaneInputBridge {
   readScreenTail(maxLines: number): string
   /** The whole visible screen, frame rows included. */
   readVisibleScreen(): string
+  /** The visible screen as styled rows, as the terminal draws it. */
+  readStyledScreen(): ScreenRow[]
+  /** Calls `listener` whenever the screen may have changed; returns its removal. */
+  onScreenChange(listener: () => void): () => void
+  /** Whether arrows go as ESC O A (application cursor keys) instead of ESC [ A. */
+  cursorKeysApplication(): boolean
+  /** The terminal's font size in px. */
+  readonly fontSize: Readonly<Ref<number>>
   /** A file, plan or CLI pane dropped on the view: the terminal's drop handler. */
   drop(e: DragEvent): Promise<void>
   /** The terminal's context menu, with the view's selected text. */

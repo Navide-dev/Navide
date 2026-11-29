@@ -763,7 +763,14 @@
       "copy": "複製",
       "copied": "已複製",
       "you": "你",
-      "truncated": "…（內容過長已截斷，完整內容請切回終端）"
+      "truncated": "…（內容過長已截斷，完整內容請切回終端）",
+      "live": {
+        "title": "即時畫面",
+        "keys-hint": "點一下即可像在終端一樣用方向鍵與 Enter 操作",
+        "expand": "顯示整個畫面",
+        "collapse": "縮小",
+        "dismiss": "收起，畫面有變化時再顯示"
+      }
     }
   },
   "action": {

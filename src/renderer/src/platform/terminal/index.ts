@@ -96,3 +96,6 @@ export type {
   TerminalSpawnOptions,
   TerminalStatusSource,
 } from './ports/terminalDock'
+
+export { paletteColor, readStyledScreen, styledRow, trimScreenRows } from './lib/liveScreenRows'
+export type { ScreenRow, ScreenRun, ScreenTheme } from './lib/liveScreenRows'

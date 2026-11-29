@@ -1,0 +1,127 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick, ref } from 'vue'
+import { i18n } from '@navide/plugin-ui/foundation'
+import type { ScreenRow } from '@navide/terminal'
+import RichLiveStrip from '../RichLiveStrip.vue'
+import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInputBridge'
+
+// The live screen strip: the terminal screen as drawn, shown only while there
+// is something on it the transcript does not have.
+
+const IDLE = ['⏺ Done.', '', '> ', '  ? for shortcuts'].join('\n')
+const MENU = ['Select model', '❯ 1. Default', '  2. Opus', '', 'Enter to confirm · Esc to exit'].join('\n')
+
+const rowsOf = (text: string): ScreenRow[] =>
+  text.split('\n').map((t) => ({ sig: t, runs: t ? [{ text: t, style: '' }] : [] }))
+
+function makeBridge(status = 'idle') {
+  const state = { screen: IDLE, app: false, listeners: [] as Array<() => void> }
+  const displayStatus = ref(status)
+  const bridge = {
+    paneId: 'pane-1',
+    agentKey: ref('claude'),
+    displayStatus,
+    fontSize: ref(14),
+    typeKeys: vi.fn(),
+    readVisibleScreen: () => state.screen,
+    readStyledScreen: () => rowsOf(state.screen),
+    onScreenChange: (l: () => void) => { state.listeners.push(l); return () => { state.listeners = state.listeners.filter((x) => x !== l) } },
+    cursorKeysApplication: () => state.app,
+    focusTerminal: vi.fn(),
+  } as unknown as PaneInputBridge
+  const paint = async (screen: string): Promise<void> => {
+    state.screen = screen
+    state.listeners.forEach((l) => l())
+    await vi.advanceTimersToNextFrame()
+    await nextTick()
+  }
+  return { bridge, state, displayStatus, paint }
+}
+
+let wrapper: VueWrapper | null = null
+function mountStrip(bridge: PaneInputBridge): VueWrapper {
+  wrapper = mount(RichLiveStrip, { global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } } })
+  return wrapper
+}
+
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  vi.useRealTimers()
+})
+
+const strip = (w: VueWrapper) => w.find('[data-testid="rich-live"]')
+
+describe('RichLiveStrip', () => {
+  it('stays collapsed on a resting idle screen', () => {
+    const { bridge } = makeBridge('idle')
+    expect(strip(mountStrip(bridge)).exists()).toBe(false)
+  })
+
+  it('shows the screen while the CLI is running, and updates with each paint', async () => {
+    const { bridge, paint } = makeBridge('running')
+    const w = mountStrip(bridge)
+    await nextTick()
+    expect(strip(w).text()).toContain('? for shortcuts')
+    await paint('✻ Thinking… (3s · esc to interrupt)')
+    expect(w.find('[data-testid="rich-live-screen"]').text()).toBe('✻ Thinking… (3s · esc to interrupt)')
+  })
+
+  it('shows what appears on an idle screen (a /model menu) and hides on dismiss', async () => {
+    const { bridge, paint } = makeBridge('idle')
+    const w = mountStrip(bridge)
+    vi.advanceTimersByTime(4000)
+    await paint(MENU)
+    expect(strip(w).exists()).toBe(true)
+    expect(strip(w).text()).toContain('❯ 1. Default')
+    await w.find('[data-testid="rich-live-dismiss"]').trigger('click')
+    expect(strip(w).exists()).toBe(false)
+    await paint(MENU.replace('❯ 1. Default', '  1. Default').replace('  2. Opus', '❯ 2. Opus'))
+    expect(strip(w).exists()).toBe(true)
+  })
+
+  it('treats the repaint right after a turn ends as the resting screen', async () => {
+    const { bridge, displayStatus, paint } = makeBridge('running')
+    const w = mountStrip(bridge)
+    displayStatus.value = 'idle'
+    await nextTick()
+    await paint(IDLE + '\n  ctx 12%')
+    vi.advanceTimersByTime(700)
+    await nextTick()
+    expect(strip(w).exists()).toBe(false)
+  })
+
+  it('keeps an error screen up', async () => {
+    const { bridge, displayStatus, paint } = makeBridge('running')
+    const w = mountStrip(bridge)
+    displayStatus.value = 'error'
+    await paint('API Error: 529 overloaded')
+    expect(strip(w).text()).toContain('API Error: 529 overloaded')
+    expect(w.find('[data-testid="rich-live-dismiss"]').exists()).toBe(false)
+  })
+
+  it('types keys into the CLI as the terminal does', async () => {
+    const { bridge, state } = makeBridge('awaiting')
+    const w = mountStrip(bridge)
+    await nextTick()
+    const screen = w.find('[data-testid="rich-live-screen"]')
+    await screen.trigger('keydown', { key: 'ArrowDown' })
+    await screen.trigger('keydown', { key: 'Enter' })
+    await screen.trigger('keydown', { key: '2' })
+    await screen.trigger('keydown', { key: 'Tab', shiftKey: true })
+    state.app = true
+    await screen.trigger('keydown', { key: 'ArrowUp' })
+    await screen.trigger('keydown', { key: 'c', metaKey: true })
+    expect((bridge.typeKeys as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual(['\x1b[B', '\r', '2', '\x1b[Z', '\x1bOA'])
+  })
+
+  it('stops listening when unmounted', () => {
+    const { bridge, state } = makeBridge('running')
+    mountStrip(bridge).unmount()
+    wrapper = null
+    expect(state.listeners).toHaveLength(0)
+  })
+})

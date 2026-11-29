@@ -18,6 +18,7 @@ import {
   type MentionCandidate,
 } from '../lib/cliContext'
 import { extractClipboardImage } from '../lib/clipboardImage'
+import { readStyledScreen, type ScreenRow, type ScreenSource } from '../lib/liveScreenRows'
 import { stopWebglCursorBlink } from '../lib/webglCursorBlink'
 import { createThrottledDiag, diagLog } from '../lib/diagLog'
 import { TERMINAL_CREATE_TIMEOUT_MS, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, terminalCrashKey } from '../lib/terminalLifecycle'
@@ -1409,6 +1410,18 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   /** The whole visible screen with its frame rows — see serializeVisibleScreen. */
   function readVisibleScreen(): string {
     return serializeVisibleScreen(term)
+  }
+
+  /** The visible screen as styled rows (colours and attributes as drawn). */
+  function readStyledScreenRows(): ScreenRow[] {
+    return readStyledScreen(term as unknown as ScreenSource)
+  }
+
+  /** Called after each parsed write, resize and scroll, until the returned
+   *  function is called. Listeners coalesce themselves; READ-ONLY. */
+  function onScreenChange(listener: () => void): () => void {
+    const subs = [term.onWriteParsed(listener), term.onResize(listener), term.onScroll(listener)]
+    return () => subs.forEach((s) => s.dispose())
   }
 
   /** Cursor-row text up to the cursor column. Used by the pane-drop handler
@@ -3834,6 +3847,11 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     readRenderedText,
     readScreenTail,
     readVisibleScreen,
+    readStyledScreenRows,
+    onScreenChange,
+    /** Whether the CLI asked for application cursor keys (DECCKM): arrows are
+     *  then sent as ESC O A… rather than ESC [ A…, as xterm itself does. */
+    cursorKeysApplication: (): boolean => term.modes.applicationCursorKeysMode,
     readLineBeforeCursor,
     updateXtermTheme,
     isAltBuffer,

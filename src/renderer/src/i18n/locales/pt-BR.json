@@ -763,7 +763,14 @@
       "copy": "Copiar",
       "copied": "Copiado",
       "you": "Você",
-      "truncated": "…(cortado aqui: volte ao Terminal para ver a resposta completa)"
+      "truncated": "…(cortado aqui: volte ao Terminal para ver a resposta completa)",
+      "live": {
+        "title": "Tela ao vivo",
+        "keys-hint": "Clique para usar as setas e Enter como no terminal",
+        "expand": "Mostrar a tela inteira",
+        "collapse": "Mostrar menos",
+        "dismiss": "Ocultar até a tela mudar"
+      }
     }
   },
   "action": {

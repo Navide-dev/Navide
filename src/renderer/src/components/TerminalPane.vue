@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
-import { useTerminal, type ClipboardFailureReason } from '@navide/terminal'
+import { terminalFontSize, useTerminal, type ClipboardFailureReason } from '@navide/terminal'
 import { agentProfileFor, REMOTE_AGENT_KEY } from '@navide/plugin-shell'
 import { useNotify, useTheme } from '@navide/plugin-ui/foundation'
 import type { TerminalDockPort } from '@navide/terminal'
@@ -598,6 +598,10 @@ provide(paneInputKey, {
   draftText: () => terminal.draftText(),
   readScreenTail: (maxLines) => terminal.readScreenTail(maxLines),
   readVisibleScreen: () => terminal.readVisibleScreen(),
+  readStyledScreen: () => terminal.readStyledScreenRows(),
+  onScreenChange: (listener) => terminal.onScreenChange(listener),
+  cursorKeysApplication: () => terminal.cursorKeysApplication(),
+  fontSize: terminalFontSize,
   drop: (e) => onTerminalDrop(e),
   contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
   focusTerminal: () => terminal.focus(),

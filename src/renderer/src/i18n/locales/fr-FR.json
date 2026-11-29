@@ -763,7 +763,14 @@
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
-      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)"
+      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
+      "live": {
+        "title": "Écran en direct",
+        "keys-hint": "Cliquez pour utiliser les flèches et Entrée comme dans le terminal",
+        "expand": "Afficher tout l’écran",
+        "collapse": "Réduire",
+        "dismiss": "Masquer jusqu’au prochain changement d’écran"
+      }
     }
   },
   "action": {

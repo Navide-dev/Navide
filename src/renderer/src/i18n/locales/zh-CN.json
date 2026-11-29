@@ -763,7 +763,14 @@
       "copy": "复制",
       "copied": "已复制",
       "you": "你",
-      "truncated": "…（内容过长已截断，完整内容请切回终端）"
+      "truncated": "…（内容过长已截断，完整内容请切回终端）",
+      "live": {
+        "title": "实时画面",
+        "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作",
+        "expand": "显示整个画面",
+        "collapse": "缩小",
+        "dismiss": "收起，画面有变化时再显示"
+      }
     }
   },
   "action": {
