@@ -69,6 +69,18 @@ describe('RichOutputView steps', () => {
     expect(results[1].text()).toContain('Error')
   })
 
+  it('says a result has no output, with nothing to open', async () => {
+    const w = view([{ id: 1, prompt: 'p', reply: 'r', steps: [
+      { kind: 'tool_call', id: 'a', name: 'manage_task', input: '{}' },
+      { kind: 'tool_result', id: 'a', output: '' },
+    ] }])
+    const result = w.find('[data-testid="rich-tool-result"]')
+    expect(result.element.tagName).toBe('DIV')
+    expect(result.text()).toContain('No output')
+    await result.trigger('click')
+    expect(w.find('[data-testid="rich-tool-output"]').exists()).toBe(false)
+  })
+
   it('clips long output behind "show all"', async () => {
     const output = Array.from({ length: 200 }, (_, i) => `row ${i}`).join('\n')
     const w = view([{ id: 1, prompt: 'p', reply: 'r', steps: [

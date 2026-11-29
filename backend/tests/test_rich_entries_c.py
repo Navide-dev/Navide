@@ -248,3 +248,28 @@ def test_aider_records_the_tool_lines_its_history_carries(tmp_path: Path) -> Non
         tool_result_entry("act:15", "Applied edit to app.py"),
         tool_call_entry("act:18", "shell", "python app.py"),
     ]
+
+
+def test_muse_marks_a_failed_tool_read_in_an_earlier_poll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    path = tmp_path / "share" / "muse" / "sessions" / "2026" / "08" / "12" / "m1" / "session.jsonl"
+    reader = MuseLogReader()
+    seen: set[str] = set()
+    _write_jsonl(path, [
+        _muse(1, "runtime.session.metadata", {"kind": "metadata", "record": {"workspace_root": "/tmp/demo"}}),
+        _muse_run(2, {"kind": "assistant_tool_calls_committed", "tool_calls": [
+            {"id": "i1", "call_id": "c1", "name": "shell", "args": "{}"}]}),
+        _muse_effect_end(3, "c1", {"kind": "failed"}),
+    ])
+    reader.parse_activity(path, seen)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(_muse_run(4, {"kind": "tool_result_batch_committed", "results": [
+            {"tool_call_index": 0, "tool_call_id": "c1", "text": "boom"}]})) + "\n")
+
+    events = reader.parse_activity(path, seen)
+
+    assert events[0].entries == [tool_result_entry("c1", "boom", is_error=True)]
+    # Answered, so it is not carried any further.
+    assert not any(k.startswith("muse_failed::") for k in seen)
