@@ -190,9 +190,11 @@ def _credential_facts(created: dict[str, Any]) -> dict[str, Any]:
     ("agent", "inherited", "expected"),
     [
         # Plan fb667e scheme A: the home owner (the built-in Default) runs on
-        # the real ~/.claude, so the spawn strips any CLAUDE_CONFIG_DIR.
+        # the real ~/.claude, so the spawn strips any CLAUDE_CONFIG_DIR, and
+        # the API-key overrides that would outrank its login
+        # (vault.claude_spawn_env), as an account dir always has.
         ("claude", {}, {
-            "credentialEnvInjected": [], "envRemove": ["CLAUDE_CONFIG_DIR"], "portableSlot": False,
+            "credentialEnvInjected": [], "envRemove": ["CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"], "portableSlot": False,
             "metadata": {"launch_profile_id": "__default__", "profile_scope": None,
                          "auth_scope": "claude", "credential_source": "vault",
                          "credential_env": []},
@@ -201,7 +203,7 @@ def _credential_facts(created: dict[str, Any]) -> dict[str, Any]:
         # pane by Navide: the spawn leaves it to the PTY's inheritance and
         # records nothing about it here.
         ("claude", {"ANTHROPIC_API_KEY": "inherited"}, {
-            "credentialEnvInjected": [], "envRemove": ["CLAUDE_CONFIG_DIR"], "portableSlot": False,
+            "credentialEnvInjected": [], "envRemove": ["CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"], "portableSlot": False,
             "metadata": {"launch_profile_id": "__default__", "profile_scope": None,
                          "auth_scope": "claude", "credential_source": "vault",
                          "credential_env": []},

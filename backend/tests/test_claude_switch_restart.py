@@ -199,99 +199,48 @@ async def test_automatic_commit_refuses_a_target_dir_signed_out_meanwhile(h: Har
     assert _moves(h) == [] and h.events_of("quota_failover.commit") == []
 
 
-# ── c. claude_switch_dirs fallbacks ─────────────────────────────────────────
-
-class DirVault:
-    """The vault surface the fallbacks read, before it grows the claude_* calls."""
-
-    def __init__(self, root: Path) -> None:
-        self._real_home = str(root / "home")
-        self.root = root
-        self.live_secret: str | None = None
-        self.dir_signed: set[str] = set()
-        self.prepared: list[str] = []
-
-    def slot_dir(self, agent: str, slot: str) -> Path:
-        return self.root / "slots" / agent / slot
-
-    def account_dir_path(self, slot: str) -> Path:
-        return self.root / "accounts" / slot
-
-    def prepare_account_dir(self, slot: str) -> None:
-        self.prepared.append(slot)
-
-    def account_dir_spawn_env(self, slot: str) -> tuple[dict[str, str], list[str]]:
-        return {"CLAUDE_CONFIG_DIR": str(self.account_dir_path(slot))}, ["ANTHROPIC_API_KEY"]
-
-    def account_dir_signed_in(self, slot: str) -> bool:
-        return slot in self.dir_signed
-
-    def read_live(self, agent: str) -> SimpleNamespace:
-        return SimpleNamespace(secret=self.live_secret)
-
+# ── c. claude_switch_dirs reads the vault's one-login layout ──────────────
 
 @pytest.fixture()
-def dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DirVault:
-    monkeypatch.setattr(app, "cli_profiles_store", SimpleNamespace(get_home_owner=lambda agent: None))
-    return DirVault(tmp_path)
+def layout(tmp_path: Path) -> SimpleNamespace:
+    from agent_team_backend.credential_vault import CredentialVault
+
+    owners: dict[str, str] = {}
+    vault = CredentialVault(
+        root=tmp_path / "cli-profiles", real_home=tmp_path / "home",
+        security_runner=lambda args, input_text=None: (1, ""), platform="linux",
+        home_owner=lambda agent: owners.get(agent, ""),
+    )
+    (tmp_path / "home" / ".claude").mkdir(parents=True)
+    return SimpleNamespace(vault=vault, owners=owners, home=tmp_path / "home" / ".claude")
 
 
-def test_the_home_owner_runs_on_the_real_claude_dir_without_a_config_dir(dirs: DirVault) -> None:
-    home = Path(dirs._real_home) / ".claude"
-    assert claude_switch_dirs.home_owner() == DEFAULT_SLOT_ID
-    assert claude_switch_dirs.config_dir(dirs, None) == home
-    assert claude_switch_dirs.is_home(dirs, DEFAULT_SLOT_ID)
-    env_set, env_remove = claude_switch_dirs.spawn_env(dirs, DEFAULT_SLOT_ID)
-    assert env_set == {} and "CLAUDE_CONFIG_DIR" not in env_set
-    assert env_remove == ["CLAUDE_CONFIG_DIR"]
-    assert claude_switch_dirs.signed_in(dirs, DEFAULT_SLOT_ID) is False
-    dirs.live_secret = "live-" + "x" * 8
-    assert claude_switch_dirs.signed_in(dirs, DEFAULT_SLOT_ID) is True
+def test_the_home_owner_runs_on_the_real_claude_dir_without_a_config_dir(layout) -> None:
+    v = layout.vault
+    assert claude_switch_dirs.config_dir(v, None) == layout.home
+    assert claude_switch_dirs.is_home(v, DEFAULT_SLOT_ID)
+    env_set, env_remove = claude_switch_dirs.spawn_env(v, DEFAULT_SLOT_ID)
+    assert env_set == {} and "CLAUDE_CONFIG_DIR" in env_remove
+    assert claude_switch_dirs.signed_in(v, DEFAULT_SLOT_ID) is False
 
 
-def test_another_account_runs_on_its_own_account_dir(dirs: DirVault) -> None:
-    assert claude_switch_dirs.config_dir(dirs, "acct-b") == dirs.account_dir_path("acct-b")
-    assert not claude_switch_dirs.is_home(dirs, "acct-b")
-    env_set, env_remove = claude_switch_dirs.spawn_env(dirs, "acct-b")
-    assert env_set == {"CLAUDE_CONFIG_DIR": str(dirs.account_dir_path("acct-b"))}
-    assert env_remove == ["ANTHROPIC_API_KEY"] and dirs.prepared == ["acct-b"]
-    assert claude_switch_dirs.signed_in(dirs, "acct-b") is False
-    dirs.dir_signed.add("acct-b")
-    assert claude_switch_dirs.signed_in(dirs, "acct-b") is True
+def test_another_owner_moves_default_into_its_own_dir(layout) -> None:
+    v = layout.vault
+    layout.owners["claude"] = "acct-10"
+    assert claude_switch_dirs.is_home(v, "acct-10") and not claude_switch_dirs.is_home(v, DEFAULT_SLOT_ID)
+    assert claude_switch_dirs.config_dir(v, "acct-10") == layout.home
+    default_dir = claude_switch_dirs.config_dir(v, DEFAULT_SLOT_ID)
+    assert default_dir != layout.home
+    env_set, _ = claude_switch_dirs.spawn_env(v, DEFAULT_SLOT_ID)
+    assert env_set == {"CLAUDE_CONFIG_DIR": str(default_dir)} and default_dir.is_dir()
 
 
-def test_a_recorded_home_owner_moves_the_default_off_the_real_dir(
-    dirs: DirVault, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(app, "cli_profiles_store", SimpleNamespace(get_home_owner=lambda agent: "acct-b"))
-    home = Path(dirs._real_home) / ".claude"
-    assert claude_switch_dirs.config_dir(dirs, "acct-b") == home
-    assert claude_switch_dirs.spawn_env(dirs, "acct-b") == ({}, ["CLAUDE_CONFIG_DIR"])
-    default_dir = dirs.slot_dir("claude", DEFAULT_SLOT_ID) / claude_switch_dirs.ACCOUNT_DIR_DIRNAME
-    assert claude_switch_dirs.config_dir(dirs, DEFAULT_SLOT_ID) == default_dir
-    assert claude_switch_dirs.spawn_env(dirs, DEFAULT_SLOT_ID) == ({"CLAUDE_CONFIG_DIR": str(default_dir)}, [])
-    dirs.live_secret = "live-" + "x" * 8
-    assert claude_switch_dirs.signed_in(dirs, DEFAULT_SLOT_ID) is False
-
-
-def test_the_vaults_own_layout_calls_win_over_the_fallbacks(dirs: DirVault, tmp_path: Path) -> None:
-    seen: list[tuple[str, str]] = []
-    dirs.claude_config_dir = lambda slot: seen.append(("dir", slot)) or tmp_path / "own" / slot  # type: ignore[attr-defined]
-    dirs.claude_spawn_env = lambda slot: seen.append(("env", slot)) or ({"X": slot}, ("Y",))  # type: ignore[attr-defined]
-    dirs.claude_signed_in = lambda slot: seen.append(("in", slot)) or True  # type: ignore[attr-defined]
-    assert claude_switch_dirs.config_dir(dirs, "acct-b") == tmp_path / "own" / "acct-b"
-    assert claude_switch_dirs.spawn_env(dirs, "acct-b") == ({"X": "acct-b"}, ["Y"])
-    assert claude_switch_dirs.signed_in(dirs, None) is True
-    assert seen == [("dir", "acct-b"), ("env", "acct-b"), ("in", DEFAULT_SLOT_ID)]
-    assert dirs.prepared == []
-
-
-def test_an_unreadable_login_is_not_signed_in(dirs: DirVault) -> None:
-    def boom(agent: str) -> SimpleNamespace:
+def test_an_unreadable_login_is_not_signed_in(layout, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(_slot: str | None) -> bool:
         raise OSError("keychain unavailable")
 
-    dirs.read_live = boom  # type: ignore[method-assign]
-    assert claude_switch_dirs.signed_in(dirs, DEFAULT_SLOT_ID) is False
+    monkeypatch.setattr(layout.vault, "claude_signed_in", boom)
+    assert claude_switch_dirs.signed_in(layout.vault, DEFAULT_SLOT_ID) is False
 
 
 # ── d. cli_profiles.switch_interrupted ──────────────────────────────────────

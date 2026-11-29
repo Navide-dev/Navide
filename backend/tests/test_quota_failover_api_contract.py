@@ -101,6 +101,14 @@ class FakeVault:
     def switch_lock(self, agent_key: str) -> asyncio.Lock:
         return self._locks.setdefault(agent_key, asyncio.Lock())
 
+    # The vault's one-login claude layout (plan fb667e): the built-in Default
+    # owns ~/.claude; a slot a test emptied stands for a dir with no login.
+    def claude_owns_home(self, slot_id: str | None) -> bool:
+        return (slot_id or "__default__") == "__default__"
+
+    def claude_signed_in(self, slot_id: str | None) -> bool:
+        return self.slot_secrets.get(("claude", slot_id or "__default__"), "login") is not None
+
     def switch(self, agent_key: str, from_slot_id: str, to_slot_id: str,
                scope: str | None = None) -> None:
         self.switch_calls.append((agent_key, from_slot_id, to_slot_id, scope))

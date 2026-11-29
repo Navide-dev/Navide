@@ -18,7 +18,11 @@ import os
 import shutil
 import time
 
+import json
+
 import pytest
+
+from agent_team_backend.credential_vault import CLAUDE_ENV_OVERRIDES
 
 from agent_team_backend import app
 from agent_team_backend import guard_hooks, ws_handlers
@@ -358,7 +362,10 @@ async def test_cli_profiles_list_includes_identities(
     # signedIn requires an actual live credential secret, not just the
     # display-only oauthAccount.
     (home / ".claude").mkdir(exist_ok=True)
-    (home / ".claude" / ".credentials.json").write_text('{"tok": 1}', encoding="utf-8")
+    # A usable login (both tokens; fake values built at run time): the owner's
+    # row is judged by claude_login_usable.
+    login = {"claudeAiOauth": {"accessToken": "at-" + "fake", "refreshToken": "rt-" + "fake"}}
+    (home / ".claude" / ".credentials.json").write_text(json.dumps(login), encoding="utf-8")
     profile = store.create(agent_key="claude", name="Work")
     store.set_default("claude", profile["id"])
     session = _session()
@@ -1535,7 +1542,9 @@ async def test_terminal_create_without_profile_is_unchanged(
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
     assert _env_without_guard_token(created["env"]) is None
-    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR"]
+    # The home owner runs with no CLAUDE_CONFIG_DIR and no API-key override
+    # (vault.claude_spawn_env).
+    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR", *CLAUDE_ENV_OVERRIDES]
     assert created["metadata"]["profile_id"] == "__default__"
     assert created["metadata"]["credential_source"] == "vault"
 
@@ -1627,7 +1636,8 @@ async def test_terminal_create_pinned_default_stays_on_real_home(
     # The Default's login, in the real ~/.claude (file mode on linux).
     live = real_vault._real_home / ".claude"
     live.mkdir(parents=True, exist_ok=True)
-    (live / ".credentials.json").write_text('{"tok": 1}', encoding="utf-8")
+    login = {"claudeAiOauth": {"accessToken": "at-" + "fake", "refreshToken": "rt-" + "fake"}}
+    (live / ".credentials.json").write_text(json.dumps(login), encoding="utf-8")
     session = _session()
 
     await app.handle_message(session, {
@@ -1644,7 +1654,9 @@ async def test_terminal_create_pinned_default_stays_on_real_home(
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
     assert _env_without_guard_token(created["env"]) is None
-    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR"]
+    # The home owner runs with no CLAUDE_CONFIG_DIR and no API-key override
+    # (vault.claude_spawn_env).
+    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR", *CLAUDE_ENV_OVERRIDES]
     assert created["metadata"]["credential_source"] == "account-dir"
 
 

@@ -304,3 +304,45 @@ async def test_account_dir_expired_needs_a_claude_profile(
 ) -> None:
     reply = await _send(_session(), "cli_profiles.account_dir_expired", {"profile_id": "nope"})
     assert reply["ok"] is False
+
+
+# ── Plan fb667e: Default must never run in ~/.claude it does not own ────────
+
+
+@pytest.mark.parametrize("is_login", [False, True])
+async def test_default_without_a_profile_id_runs_in_its_own_dir_when_another_account_owns_home(
+    store: CliProfilesStore, spawn_stubs: FakeAttribution, real_vault: CredentialVault, is_login: bool,
+) -> None:
+    """After the migration ~/.claude belongs to another account (Account 10 on
+    the user's machine). A Default pane, or a Default sign-in, spawned with no
+    profile id must run on claude_spawn_env("__default__"): its own config dir,
+    never the bare live environment — a sign-in there would overwrite the
+    owner's login."""
+    owner = store.create(agent_key="claude", name="Account 10")
+    store.set_home_owner("claude", owner["id"])
+    real_vault.home_owner = store.get_home_owner
+    assert not real_vault.claude_owns_home(DEFAULT_SLOT_ID)
+    expected_set, expected_remove = real_vault.claude_spawn_env(DEFAULT_SLOT_ID)
+    created = await _spawn(_session(), **({"is_login": True} if is_login else {}))
+    default_dir = real_vault.claude_config_dir(DEFAULT_SLOT_ID)
+    assert default_dir != real_vault._real_home / ".claude"
+    assert created["env"]["CLAUDE_CONFIG_DIR"] == str(default_dir) == expected_set["CLAUDE_CONFIG_DIR"]
+    for name in expected_remove:
+        assert name in (created["env_remove"] or [])
+    assert created["metadata"]["profile_id"] == DEFAULT_SLOT_ID
+    if is_login:
+        assert created["command"] == "claude auth login"
+
+
+async def test_the_home_owner_runs_without_a_config_dir(
+    store: CliProfilesStore, spawn_stubs: FakeAttribution, real_vault: CredentialVault,
+) -> None:
+    owner = store.create(agent_key="claude", name="Account 10")
+    store.set_home_owner("claude", owner["id"])
+    store.set_default("claude", owner["id"])
+    real_vault.home_owner = store.get_home_owner
+    created = await _spawn(_session())
+    assert "CLAUDE_CONFIG_DIR" not in (created["env"] or {})
+    assert "CLAUDE_CONFIG_DIR" in (created["env_remove"] or [])
+    assert created["metadata"]["profile_id"] == owner["id"]
+    assert "account_dir_profile_id" not in created["metadata"]
