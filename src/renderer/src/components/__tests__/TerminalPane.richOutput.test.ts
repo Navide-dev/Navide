@@ -20,6 +20,7 @@ const terminalMocks = vi.hoisted(() => ({
   readBufferLines: vi.fn((): { row: number; text: string }[] => []),
   viewport: vi.fn(() => ({ top: 0, atBottom: true })),
   scrollToRow: vi.fn(), scrollToBottom: vi.fn(),
+  readStyledScreenRows: vi.fn(() => []), onScreenChange: vi.fn(() => () => {}), cursorKeysApplication: vi.fn(() => false),
 }))
 
 vi.mock('@navide/terminal', async (importOriginal) => {
@@ -38,6 +39,9 @@ vi.mock('@navide/terminal', async (importOriginal) => {
       draftText: terminalMocks.draftText,
       readScreenTail: terminalMocks.readScreenTail,
       readVisibleScreen: terminalMocks.readVisibleScreen,
+      readStyledScreenRows: terminalMocks.readStyledScreenRows,
+      onScreenChange: terminalMocks.onScreenChange,
+      cursorKeysApplication: terminalMocks.cursorKeysApplication,
       focus: terminalMocks.focus,
       readBufferLines: terminalMocks.readBufferLines,
       viewport: terminalMocks.viewport,

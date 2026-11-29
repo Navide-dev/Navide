@@ -10,6 +10,8 @@
  * always the floor and nothing on screen is ever hidden.
  */
 
+import { reactive } from 'vue'
+
 export interface RawScreenView {
   kind: 'raw'
   text: string
@@ -59,4 +61,27 @@ export function presentLiveScreen(screen: string, agentKey: string): LiveScreenV
     }
   }
   return { kind: 'raw', text }
+}
+
+// Panes whose screen another part of the dock already shows raw (the prompt
+// card, when it cannot read a prompt's options), with how many claims each.
+const shownElsewhere = reactive(new Map<string, number>())
+
+/** Another dock part shows this pane's screen raw: the strip folds to its bar
+ *  so the same text is not shown twice. Returns the release; call it once. */
+export function claimLiveScreen(paneId: string): () => void {
+  shownElsewhere.set(paneId, (shownElsewhere.get(paneId) ?? 0) + 1)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const left = (shownElsewhere.get(paneId) ?? 1) - 1
+    if (left > 0) shownElsewhere.set(paneId, left)
+    else shownElsewhere.delete(paneId)
+  }
+}
+
+/** Whether a claimLiveScreen for this pane is held (reactive). */
+export function liveScreenShownElsewhere(paneId: string): boolean {
+  return (shownElsewhere.get(paneId) ?? 0) > 0
 }

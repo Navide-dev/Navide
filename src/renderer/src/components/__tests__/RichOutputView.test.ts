@@ -154,7 +154,7 @@ describe('RichOutputView', () => {
     const focusTerminal = vi.fn()
     wrapper = mount(RichOutputView, {
       props: { turns: [{ id: 1, prompt: 'q', reply: 'line one\n\nline two' }] },
-      global: { plugins: [i18n], provide: { [paneInputKey as symbol]: { contextMenu, focusTerminal, agentKey: ref('claude'), displayStatus: ref('running'), readVisibleScreen: () => '', readScreenTail: () => '', draftText: () => '' } } },
+      global: { plugins: [i18n], provide: { [paneInputKey as symbol]: { contextMenu, focusTerminal, agentKey: ref('claude'), displayStatus: ref('running'), readVisibleScreen: () => '', readScreenTail: () => '', draftText: () => '', readStyledScreen: () => [], onScreenChange: () => () => {}, cursorKeysApplication: () => false } } },
       attachTo: document.body,
     })
     const reply = wrapper.find('[data-testid="rich-reply"]').element
