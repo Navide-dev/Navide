@@ -308,6 +308,7 @@
       "marketplace-expired": "Dein Entwickler-Token für den Navide Marketplace ist abgelaufen, das Veröffentlichen ist pausiert. Melde dich erneut bei Navide Cloud an, um fortzufahren.",
       "marketplace-needs-login": "Der Navide Marketplace akzeptiert das Entwickler-Token dieses Computers nicht mehr. Melde dich erneut bei Navide Cloud an.",
       "cli-needs-login": "Die Anmeldung des CLI-Kontos „{name}“ ist abgelaufen. Melde dich erneut an.",
+      "cli-expiring": "Die Anmeldung des CLI-Kontos „{name}“ endet in {days} Tagen und lässt sich darüber hinaus nicht verlängern. Melde dich vorher erneut an.",
       "bot-needs-login": "Das Token des Chat-Bots „{name}“ wurde abgelehnt, der Bot sendet und empfängt nichts mehr. Lege sein Token neu fest.",
       "sign-in-again": "Erneut anmelden"
     },

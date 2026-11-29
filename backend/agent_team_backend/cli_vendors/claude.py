@@ -1233,6 +1233,22 @@ def usage_output_hint(text: str) -> str:
     return ""
 
 
+# What Claude Code prints when the login it runs on is dead: the print form's
+# "Failed to authenticate: this login reached its time limit and cannot be
+# renewed. Run `claude auth login` ...", and the interactive "Login expired /
+# Login reached its time limit / OAuth token revoked · Please run /login".
+# A bare "Please run /login" is not enough ("Invalid API key" says it too).
+_LOGIN_DEAD = re.compile(
+    r"reached its time limit|oauth token (?:has been )?revoked|login expired", re.I,
+)
+
+
+def usage_login_dead(text: str) -> bool:
+    """Whether a ``/usage`` read failed because its login can no longer sign
+    in (as opposed to a timeout or a panel that did not render)."""
+    return bool(_LOGIN_DEAD.search(" ".join((text or "").split())))
+
+
 async def read_usage_panel(binary: str, config_dir: str | None = None) -> str:
     """Run ``claude -p /usage`` and return what it printed.
 
@@ -1304,6 +1320,11 @@ async def fetch_claude_usage_via_cli(
         snap["costlyRead"] = True
         return snap
 
+    def _login_dead(hint: str) -> dict[str, Any]:
+        snap = _snapshot("claude", "expired", error=hint or "the login can no longer sign in")
+        snap["costlyRead"] = True
+        return snap
+
     # Logged out is knowable without a spawn. The CLI would only present its
     # login wizard — at a full boot's cost, on every retry, forever — and the
     # badge would say "unavailable" where it means "log in".
@@ -1332,10 +1353,17 @@ async def fetch_claude_usage_via_cli(
         )
     except Exception as err:  # noqa: BLE001 — a failed read is just "no data"
         log.warning("claude /usage read failed: %s", err)
+        if usage_login_dead(str(err)):
+            return _login_dead(usage_output_hint(str(err)))
         return _costly(str(err) or type(err).__name__)
     windows = parse_usage_panel(raw)
     if not windows:
         hint = usage_output_hint(raw)
+        if usage_login_dead(raw):
+            # Not "no readable windows": the account's login is dead, and the
+            # poller tells the user (usage_service) instead of retrying it.
+            log.info("claude /usage: the login can no longer sign in%s", f": {hint}" if hint else "")
+            return _login_dead(hint)
         log.info("claude /usage produced no readable windows%s", f": {hint}" if hint else "")
         return _costly("claude -p /usage printed no usage windows" + (f": {hint}" if hint else ""))
     snap = _snapshot("claude", "ok", windows=windows)

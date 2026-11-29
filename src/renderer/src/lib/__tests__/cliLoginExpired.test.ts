@@ -21,6 +21,23 @@ describe('lib/cliLoginExpired matchLoginExpired', () => {
     ).toBe(true)
   })
 
+  it('matches a login that reached its time limit', () => {
+    expect(
+      matchLoginExpired('claude', 'Login reached its time limit · Please run /login')
+    ).toBe(true)
+  })
+
+  it('matches a revoked OAuth token', () => {
+    expect(matchLoginExpired('claude', 'OAuth token revoked · Please run /login')).toBe(true)
+    expect(
+      matchLoginExpired('claude', 'OAuth token has been\nrevoked · Please run /login')
+    ).toBe(true)
+  })
+
+  it('does not match a bare "Login reached its time limit" with no instruction', () => {
+    expect(matchLoginExpired('claude', 'Login reached its time limit')).toBe(false)
+  })
+
   it('does not match a bare "Login expired" with no "Please run /login"', () => {
     // Design tightened: keying on the instruction phrase avoids spuriously
     // matching the bare "Login expired" string in ordinary output / catted logs.

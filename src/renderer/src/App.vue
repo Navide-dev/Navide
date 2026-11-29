@@ -136,7 +136,7 @@ import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
 import { isPaneMuted, setPaneMuted, useSystemNotify } from './composables/useSystemNotify'
-import { installIdentityNotices, reportIdentity, watchMarketplaceExpiry } from './lib/identityNotices'
+import { cliNoticeAccount, installIdentityNotices, reportIdentity, watchMarketplaceExpiry } from './lib/identityNotices'
 import { usePluginNotifyRefusals } from './composables/usePluginNotifyRefusals'
 import { useUpdater } from './composables/useUpdater'
 import { usePaneReorderDrag } from './composables/usePaneReorderDrag'
@@ -19865,11 +19865,25 @@ backend.on('cli_profiles.switch_login_failed', (raw) => {
 
 // Sign-in lapses (identity_notice): Navide Cloud, chat bots, the Marketplace
 // developer token and CLI accounts, each told once and cleared on recovery.
-const stopIdentityNotices = installIdentityNotices(backend, notifyRestore, i18n.global.t, (kind) => {
+const stopIdentityNotices = installIdentityNotices(backend, notifyRestore, i18n.global.t, (kind, notice) => {
   if (kind === 'cloud') openAccountModal()
   else if (kind === 'marketplace') openSettingsAt('marketplace')
   else if (kind === 'bot') openSettingsAt('channels')
-  else openSettingsAccounts()
+  else openCliSignIn(cliNoticeAccount(notice.key))
+})
+/** Sign a CLI account in again: the same sign-in pane Settings → Accounts
+ *  opens for it. Without a named managed account, Settings → Accounts. */
+function openCliSignIn(account: { agentKey: string; profileId: string } | null): void {
+  if (account && cliProfilesApi.profilesForAgent(account.agentKey).some((p) => p.id === account.profileId)) {
+    void onCliLoginSpawn(account.agentKey, account.profileId)
+  } else {
+    openSettingsAccounts()
+  }
+}
+// The "sign in again" button of a chat notice (identity_notice.request_sign_in).
+backend.on('identity.sign_in_requested', (raw) => {
+  const ev = raw as { agentKey?: string; profileId?: string }
+  if (ev?.agentKey && ev.profileId) openCliSignIn({ agentKey: ev.agentKey, profileId: ev.profileId })
 })
 const developerApi = window.agentTeam?.developer
 const stopMarketplaceExpiry = developerApi ? watchMarketplaceExpiry(backend, () => developerApi.state()) : null

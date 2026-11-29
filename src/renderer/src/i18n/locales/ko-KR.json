@@ -308,6 +308,7 @@
       "marketplace-expired": "Navide 마켓플레이스 개발자 토큰이 만료되어 게시가 중지되었습니다. Navide Cloud에 다시 로그인하면 다시 시작됩니다.",
       "marketplace-needs-login": "Navide 마켓플레이스가 이 컴퓨터의 개발자 토큰을 더 이상 받지 않습니다. Navide Cloud에 다시 로그인하세요.",
       "cli-needs-login": "CLI 계정 \"{name}\"의 로그인이 만료되었습니다. 다시 로그인하세요.",
+      "cli-expiring": "CLI 계정 \"{name}\"의 로그인이 {days}일 안에 만료되며 그 이후로는 갱신할 수 없습니다. 만료 전에 다시 로그인하세요.",
       "bot-needs-login": "채팅 bot \"{name}\"의 토큰이 거부되어 이 bot이 송수신을 멈췄습니다. 토큰을 다시 설정하세요.",
       "sign-in-again": "다시 로그인"
     },

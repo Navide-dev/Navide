@@ -308,6 +308,7 @@
       "marketplace-expired": "Navide マーケットプレイスの開発者トークンの期限が切れ、公開が止まっています。Navide Cloud に再ログインすると再開します。",
       "marketplace-needs-login": "Navide マーケットプレイスがこのコンピューターの開発者トークンを受け付けなくなりました。Navide Cloud に再ログインしてください。",
       "cli-needs-login": "CLI アカウント「{name}」のログインの期限が切れました。再ログインしてください。",
+      "cli-expiring": "CLI アカウント「{name}」のログインは {days} 日以内に期限切れになり、それ以降は更新できません。期限前に再ログインしてください。",
       "bot-needs-login": "チャット bot「{name}」のトークンが拒否され、この bot は送受信を止めました。トークンを設定し直してください。",
       "sign-in-again": "再ログイン"
     },

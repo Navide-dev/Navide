@@ -242,3 +242,91 @@ def test_bot_states_name_the_bot_and_never_its_credential():
         "discord:x": (None, "x"),
     }
     assert token not in repr(states)
+
+
+# ── A claude login nearing its hard limit (cli "expiring") ──────────────────
+
+
+def test_a_later_stage_of_an_expiring_login_is_told_again(wired):
+    async def run() -> None:
+        subject = "claude:p-1:expiry"
+        assert await identity_notice.report("cli", subject, "expiring", "Work", days=7, stage="7") == "notify"
+        assert await identity_notice.report("cli", subject, "expiring", "Work", days=6, stage="7") is None
+        assert await identity_notice.report("cli", subject, "expiring", "Work", days=2, stage="2") == "notify"
+        assert await identity_notice.report("cli", subject, "expiring", "Work", days=1, stage="2") is None
+        assert await identity_notice.report("cli", subject, "ok") == "clear"
+
+    asyncio.run(run())
+    assert [(s["status"], s["days"]) for s in wired.manager.sent] == [("expiring", 7), ("expiring", 2)]
+
+
+def test_a_told_stage_survives_a_restart(wired):
+    asyncio.run(identity_notice.report("cli", "claude:p-1:expiry", "expiring", "Work", days=2, stage="2"))
+    identity_notice._reset_for_tests()
+    assert asyncio.run(identity_notice.report("cli", "claude:p-1:expiry", "expiring", "Work", days=2, stage="2")) is None
+
+
+def test_a_cli_notice_offers_a_sign_in_for_a_managed_account_only(wired):
+    async def run() -> None:
+        await identity_notice.report("cli", "claude:p-1:expiry", "expiring", "Work", days=7, stage="7")
+        await identity_notice.report("cli", "claude:p-2", "needs-login", "Home")
+        await identity_notice.report("cli", "claude:__default__:expiry", "expiring", "Default", days=7, stage="7")
+        await identity_notice.report("bot", "telegram:default", "needs-login", "Main")
+
+    asyncio.run(run())
+    assert [s.get("relogin") for s in wired.manager.sent] == [("claude", "p-1"), ("claude", "p-2"), None, None]
+
+
+def test_a_sign_in_request_goes_to_one_main_window(monkeypatch):
+    from agent_team_backend import app
+
+    sent: list[tuple[str, dict[str, Any]]] = []
+
+    class Window:
+        def __init__(self, name: str) -> None:
+            self.name, self.dead = name, False
+
+        async def send_json(self, event: dict[str, Any]) -> None:
+            sent.append((self.name, event))
+
+    windows = [Window("w1"), Window("w2")]
+    store = SimpleNamespace(get=lambda pid: {"agentKey": "claude"} if pid == "p-1" else None)
+    monkeypatch.setattr(app, "_SESSIONS", set(windows))
+    monkeypatch.setattr(app, "is_main_window", lambda s: True)
+    monkeypatch.setattr(app, "cli_profiles_store", store, raising=False)
+    assert asyncio.run(identity_notice.request_sign_in("claude", "p-1")) is True
+    assert len(sent) == 1
+    assert sent[0][1]["type"] == identity_notice.SIGN_IN_REQUESTED_EVENT
+    assert sent[0][1]["payload"] == {"agentKey": "claude", "profileId": "p-1"}
+    assert asyncio.run(identity_notice.request_sign_in("claude", "nope")) is False
+    assert asyncio.run(identity_notice.request_sign_in("codex", "p-1")) is False
+    monkeypatch.setattr(app, "_SESSIONS", set())
+    assert asyncio.run(identity_notice.request_sign_in("claude", "p-1")) is False
+
+
+@pytest.mark.parametrize("lang", sorted(quick_menu.STRINGS))
+def test_the_sign_in_button_texts_exist_in_every_language(lang):
+    for key in ("identity_relogin_button", "identity_relogin_started", "identity_relogin_no_window"):
+        assert quick_menu.text(lang, key)
+
+
+def test_a_cli_notice_carries_a_sign_in_button(monkeypatch):
+    from agent_team_backend.channels import manager as manager_mod
+
+    sent: list[dict[str, Any]] = []
+    owner = SimpleNamespace(location=lambda: "owner-chat", platform="telegram")
+
+    async def send(loc: Any, text: str, **kw: Any) -> None:
+        sent.append({"loc": loc, "text": text, **kw})
+
+    async def ui_settings() -> dict[str, Any]:
+        from agent_team_backend import prompt_skills
+
+        return {prompt_skills.LANGUAGE_KEY: "en-US"}
+
+    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner], _ui_settings=ui_settings)
+    asyncio.run(manager_mod.ChannelManager.notify_identity(
+        fake, "cli", "expiring", label="Work", platform="claude", days=7, relogin=("claude", "p-1")))
+    assert sent[0]["text"] == quick_menu.text("en-US", "identity_cli_expiring", name="Work", platform="claude", days=7)
+    assert sent[0]["buttons"] == [(quick_menu.text("en-US", "identity_relogin_button"),
+                                   manager_mod.RELOGIN_CALLBACK_PREFIX + "claude:p-1")]

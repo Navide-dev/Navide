@@ -308,6 +308,7 @@
       "marketplace-expired": "Seu token de desenvolvedor do Navide Marketplace expirou e a publicação está pausada. Entre de novo no Navide Cloud para retomar.",
       "marketplace-needs-login": "O Navide Marketplace não aceita mais o token de desenvolvedor deste computador. Entre de novo no Navide Cloud.",
       "cli-needs-login": "O login da conta de CLI \"{name}\" expirou. Entre de novo.",
+      "cli-expiring": "O login da conta de CLI \"{name}\" termina em {days} dias e não pode ser renovado depois disso. Entre de novo antes.",
       "bot-needs-login": "O token do bot de chat \"{name}\" foi recusado, e o bot parou de enviar e receber. Defina o token de novo.",
       "sign-in-again": "Entrar de novo"
     },

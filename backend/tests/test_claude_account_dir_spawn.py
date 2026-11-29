@@ -30,7 +30,9 @@ def _sign_in_dir(vault: CredentialVault, profile_id: str, email: str = "b@exampl
     """What Claude Code leaves behind after `claude auth login` in the dir
     (file platform: .credentials.json; .claude.json carries the account)."""
     directory = vault.prepare_account_dir(profile_id)
-    (directory / ".credentials.json").write_text("{}", encoding="utf-8")
+    # Fake token values, built at run time.
+    login = {"accessToken": "at-" + "fake", "refreshToken": "rt-" + "fake"}
+    (directory / ".credentials.json").write_text(json.dumps({"claudeAiOauth": login}), encoding="utf-8")
     (directory / ".claude.json").write_text(
         json.dumps({"oauthAccount": {"emailAddress": email}}), encoding="utf-8")
     return directory

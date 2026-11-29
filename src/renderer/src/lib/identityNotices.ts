@@ -89,12 +89,20 @@ export function watchMarketplaceExpiry(
   }
 }
 
+/** The CLI account a `cli` notice names (`cli:<agent>:<profile id>[:<part>]`),
+ *  or null for anything else and for the built-in Default account. */
+export function cliNoticeAccount(key: string): { agentKey: string; profileId: string } | null {
+  const [kind, agentKey, profileId] = key.split(':')
+  if (kind !== 'cli' || !agentKey || !profileId || profileId === '__default__') return null
+  return { agentKey, profileId }
+}
+
 /** Show each `identity.notice` until its `identity.notice_cleared`; returns a stop. */
 export function installIdentityNotices(
   backend: Backend,
   notify: Toasts,
   t: (key: string, params?: Record<string, unknown>) => string,
-  open: (kind: IdentityKind) => void
+  open: (kind: IdentityKind, notice: IdentityNotice) => void
 ): () => void {
   const shown = new Map<string, number>()
   const dismiss = (key: string): void => {
@@ -111,7 +119,7 @@ export function installIdentityNotices(
       {
         type: ev.status === 'expiring' ? 'info' : 'error',
         duration: 0,
-        action: { label: t('identity.notice.sign-in-again'), run: () => open(ev.kind as IdentityKind) },
+        action: { label: t('identity.notice.sign-in-again'), run: () => open(ev.kind as IdentityKind, ev as IdentityNotice) },
       }
     )
     const last = notify.toasts.value[notify.toasts.value.length - 1]

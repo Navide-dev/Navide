@@ -308,6 +308,7 @@
       "marketplace-expired": "Votre jeton de développeur du Navide Marketplace a expiré et la publication est en pause. Reconnectez-vous à Navide Cloud pour la reprendre.",
       "marketplace-needs-login": "Le Navide Marketplace n’accepte plus le jeton de développeur de cet ordinateur. Reconnectez-vous à Navide Cloud.",
       "cli-needs-login": "La connexion du compte CLI « {name} » a expiré. Reconnectez-vous.",
+      "cli-expiring": "La connexion du compte CLI « {name} » prend fin dans {days} jours et ne peut pas être prolongée au-delà. Reconnectez-vous avant.",
       "bot-needs-login": "Le jeton du bot de chat « {name} » a été refusé : ce bot n’envoie et ne reçoit plus rien. Redéfinissez son jeton.",
       "sign-in-again": "Se reconnecter"
     },

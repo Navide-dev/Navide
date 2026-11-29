@@ -308,6 +308,7 @@
       "marketplace-expired": "Navide 市集的開發者權杖已過期，發佈暫停。重新登入 Navide Cloud 即可恢復。",
       "marketplace-needs-login": "Navide 市集不再接受這台電腦的開發者權杖，需要重新登入 Navide Cloud。",
       "cli-needs-login": "CLI 帳號「{name}」的登入已過期，需要重新登入。",
+      "cli-expiring": "CLI 帳號「{name}」的登入將在 {days} 天內到期，到期後無法續期。請在到期前重新登入。",
       "bot-needs-login": "聊天室 bot「{name}」的 token 被拒絕，這個 bot 已停止收發。請重新設定 token。",
       "sign-in-again": "重新登入"
     },

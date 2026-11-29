@@ -422,3 +422,47 @@ async def test_a_read_with_no_windows_names_what_the_cli_printed_without_secrets
     for leaked in (token, "oat01", email, "someone", slot, uuid, "\x1b"):
         assert leaked not in snap["error"]
         assert leaked not in caplog.text
+
+
+# ── a dead login is reported as such, not as "no readable windows" ─────────
+
+DEAD_LOGIN_LINES = [
+    "Failed to authenticate: this login reached its time limit and cannot be renewed. "
+    "Run `claude auth login` to sign in again",
+    "Login reached its time limit · Please run /login",
+    "OAuth token revoked · Please run /login",
+    "Login expired · Please run\n/login",
+]
+
+
+@pytest.mark.parametrize("line", DEAD_LOGIN_LINES)
+def test_a_dead_login_is_recognized(line: str) -> None:
+    assert cu.usage_login_dead(line) is True
+
+
+@pytest.mark.parametrize("line", [PRINTED_REPORT, "claude -p /usage timed out after 90s", ""])
+def test_anything_else_is_not_a_dead_login(line: str) -> None:
+    assert cu.usage_login_dead(line) is False
+
+
+@pytest.mark.parametrize("fails", [True, False])
+async def test_a_dead_login_reads_expired(monkeypatch, tmp_path, fails: bool) -> None:
+    from agent_team_backend import ai_chat_cli_engine
+
+    async def creds(home):
+        return {"accessToken": "x"}
+
+    async def read(binary, config_dir=None):
+        if fails:
+            raise RuntimeError("claude -p /usage failed (exit 1): " + DEAD_LOGIN_LINES[0])
+        return DEAD_LOGIN_LINES[1] + "\n"
+
+    monkeypatch.setattr(cu, "read_claude_credentials", creds)
+    monkeypatch.setattr(ai_chat_cli_engine, "resolve_cli_binary", lambda name: "/bin/claude")
+    monkeypatch.setattr(cu, "read_usage_panel", read)
+
+    snap = await _REAL_FETCH(tmp_path)
+
+    assert snap["status"] == "expired"
+    assert snap["costlyRead"] is True
+    assert "time limit" in snap["error"]
