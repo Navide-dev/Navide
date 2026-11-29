@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+# A turn typed at the computer; shown as chat_text "src_local" in the Navide language.
 SRC_LOCAL = "🖥 本機"
 ENVELOPE_PREFIX = "[Navide MSG]"
 LOCAL_PROMPT_MAX = 16000  # log_readers.base.FULL_PROMPT_MAX_CHARS: longer prompts arrive cut here
@@ -56,7 +57,6 @@ DEFAULT_BURST = 5
 MSG_CHILD_CLOSED = "🔌 ↳ {child} 已關閉，話題已釋放"
 MSG_CHILD_GONE = "🔌 子分格「{child}」已關閉。"
 MSG_ROUTED = "✔ 已轉給 {child}"
-MSG_STOPPED = "⏹ 已送出中斷（{name}）"
 MSG_SUMMARY_TAIL = "\n完整內容請在 Navide 查看"
 MSG_LOCAL_NOTICE = "🖥 本機下了新指令"
 MSG_PROMPT_CUT = "…\n（完整內容請在 Navide 查看）"
@@ -71,6 +71,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "到群組設定開啟「主題」（Topics）後，之後開的子分格會各有一個話題。",
         "child_topic": "🔗 這個話題連接子分格「{child}」（{parent} 開的），在這裡傳的訊息會送進該分格；傳 stop 可以中斷。",
         "no_child": "⚠️ 找不到子分格「{name}」",
+        "src_local": "🖥 本機",
+        "done": "✅ 完成 · {source}",
+        "stopped": "⏹ 已送出中斷（{name}）",
     },
     "en-US": {
         "child_opened": "🤖 {parent} opened a child pane \"{child}\"",
@@ -78,6 +81,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "Turn on Topics in the group settings and each child pane opened after that gets its own topic.",
         "child_topic": "🔗 This topic is linked to the child pane \"{child}\" (opened by {parent}); what you send here goes into that pane. Send stop to interrupt it.",
         "no_child": "⚠️ No child pane named \"{name}\"",
+        "src_local": "🖥 Computer",
+        "done": "✅ Done · {source}",
+        "stopped": "⏹ Interrupt sent ({name})",
     },
     "ja-JP": {
         "child_opened": "🤖 {parent} が子ペイン「{child}」を開きました",
@@ -85,6 +91,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "グループ設定で「トピック」（Topics）をオンにすると、その後に開く子ペインにはそれぞれトピックができます。",
         "child_topic": "🔗 このトピックは子ペイン「{child}」（{parent} が開いたもの）につながっています。ここで送ったメッセージはそのペインに届きます。stop を送ると中断できます。",
         "no_child": "⚠️ 子ペイン「{name}」が見つかりません",
+        "src_local": "🖥 コンピューター",
+        "done": "✅ 完了 · {source}",
+        "stopped": "⏹ 中断を送りました（{name}）",
     },
     "zh-CN": {
         "child_opened": "🤖 {parent} 开了子分格“{child}”",
@@ -92,6 +101,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "到群组设置开启“话题”（Topics）后，之后开的子分格会各有一个话题。",
         "child_topic": "🔗 这个话题连接子分格“{child}”（{parent} 开的），在这里发的消息会送进该分格；发送 stop 可以中断。",
         "no_child": "⚠️ 找不到子分格“{name}”",
+        "src_local": "🖥 本机",
+        "done": "✅ 完成 · {source}",
+        "stopped": "⏹ 已发送中断（{name}）",
     },
     "ko-KR": {
         "child_opened": "🤖 {parent}이(가) 하위 창 \"{child}\"을(를) 열었습니다",
@@ -99,6 +111,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "그룹 설정에서 주제를 켜면 이후에 열리는 하위 창마다 주제가 하나씩 생깁니다.",
         "child_topic": "🔗 이 주제는 하위 창 \"{child}\"({parent}이(가) 연 창)에 연결되어 있습니다. 여기서 보낸 메시지는 그 창으로 전달되며, stop을 보내면 중단할 수 있습니다.",
         "no_child": "⚠️ 하위 창 \"{name}\"을(를) 찾을 수 없습니다",
+        "src_local": "🖥 컴퓨터",
+        "done": "✅ 완료 · {source}",
+        "stopped": "⏹ 중단을 보냈어요 ({name})",
     },
     "es-ES": {
         "child_opened": "🤖 {parent} abrió el panel hijo «{child}»",
@@ -106,6 +121,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "Activa los temas (Topics) en los ajustes del grupo y cada panel hijo que se abra después tendrá su propio tema.",
         "child_topic": "🔗 Este tema está vinculado al panel hijo «{child}» (abierto por {parent}); lo que envíes aquí llega a ese panel. Envía stop para interrumpirlo.",
         "no_child": "⚠️ No hay ningún panel hijo llamado «{name}»",
+        "src_local": "🖥 Ordenador",
+        "done": "✅ Listo · {source}",
+        "stopped": "⏹ Interrupción enviada ({name})",
     },
     "fr-FR": {
         "child_opened": "🤖 {parent} a ouvert le panneau enfant «\u00a0{child}\u00a0»",
@@ -113,6 +131,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "Activez les sujets (Topics) dans les paramètres du groupe et chaque panneau enfant ouvert ensuite aura son propre sujet.",
         "child_topic": "🔗 Ce sujet est relié au panneau enfant «\u00a0{child}\u00a0» (ouvert par {parent}). Ce que vous envoyez ici arrive dans ce panneau. Envoyez stop pour l’interrompre.",
         "no_child": "⚠️ Aucun panneau enfant nommé «\u00a0{name}\u00a0»",
+        "src_local": "🖥 Ordinateur",
+        "done": "✅ Terminé · {source}",
+        "stopped": "⏹ Interruption envoyée ({name})",
     },
     "de-DE": {
         "child_opened": "🤖 {parent} hat den Unterbereich „{child}“ geöffnet",
@@ -120,6 +141,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "Schalten Sie Themen (Topics) in den Gruppeneinstellungen ein, dann bekommt jeder danach geöffnete Unterbereich ein eigenes Thema.",
         "child_topic": "🔗 Dieses Thema ist mit dem Unterbereich „{child}“ verbunden (von {parent} geöffnet). Was Sie hier senden, geht an diesen Bereich. Senden Sie stop, um ihn zu unterbrechen.",
         "no_child": "⚠️ Kein Unterbereich namens „{name}“ gefunden",
+        "src_local": "🖥 Computer",
+        "done": "✅ Fertig · {source}",
+        "stopped": "⏹ Unterbrechung gesendet ({name})",
     },
     "pt-BR": {
         "child_opened": "🤖 {parent} abriu o painel filho \"{child}\"",
@@ -127,6 +151,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "Ative os tópicos (Topics) nas configurações do grupo e cada painel filho aberto depois disso terá seu próprio tópico.",
         "child_topic": "🔗 Este tópico está ligado ao painel filho \"{child}\" (aberto por {parent}); o que você enviar aqui vai para esse painel. Envie stop para interrompê-lo.",
         "no_child": "⚠️ Nenhum painel filho chamado \"{name}\"",
+        "src_local": "🖥 Computador",
+        "done": "✅ Pronto · {source}",
+        "stopped": "⏹ Interrupção enviada ({name})",
     },
     "ru-RU": {
         "child_opened": "🤖 {parent} открыл дочернюю панель «{child}»",
@@ -134,6 +161,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "Включите темы (Topics) в настройках группы, и у каждой дочерней панели, открытой после этого, будет своя тема.",
         "child_topic": "🔗 Эта тема связана с дочерней панелью «{child}» (её открыл {parent}); всё, что вы отправите здесь, попадёт в эту панель. Отправьте stop, чтобы прервать её.",
         "no_child": "⚠️ Дочерняя панель «{name}» не найдена",
+        "src_local": "🖥 Компьютер",
+        "done": "✅ Готово · {source}",
+        "stopped": "⏹ Прерывание отправлено ({name})",
     },
     "vi-VN": {
         "child_opened": "🤖 {parent} đã mở khung con \"{child}\"",
@@ -141,6 +171,9 @@ STRINGS: dict[str, dict[str, str]] = {
                      "Bật Chủ đề (Topics) trong cài đặt nhóm thì mỗi khung con mở sau đó sẽ có một chủ đề riêng.",
         "child_topic": "🔗 Chủ đề này được liên kết với khung con \"{child}\" (do {parent} mở); tin bạn gửi ở đây sẽ vào khung đó. Gửi stop để ngắt.",
         "no_child": "⚠️ Không tìm thấy khung con \"{name}\"",
+        "src_local": "🖥 Máy tính",
+        "done": "✅ Xong · {source}",
+        "stopped": "⏹ Đã gửi lệnh ngắt ({name})",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"
@@ -199,8 +232,9 @@ def child_tag(name: str) -> str:
     return f"↳ {colour} {name}"
 
 
-def result_text(source: str, text: str, child: str = "") -> str:
-    head = f"{child_tag(child) + ' ' if child else ''}✅ 完成 · {source}"
+def result_text(source: str, text: str, child: str = "", lang: str = DEFAULT_LANGUAGE) -> str:
+    shown = chat_text(lang, "src_local") if source == SRC_LOCAL else source
+    head = f"{child_tag(child) + ' ' if child else ''}{chat_text(lang, 'done', source=shown)}"
     return f"{head}\n{text}" if text else head
 
 
@@ -874,7 +908,8 @@ class Mirror:
             if target is None:
                 await self.m._reply(msg, chat_text(prompt_skills.language(await self.m._ui_settings()), "no_child", name=arg))
                 return True
-            await self.m._interrupt(msg, str(target["pane_id"]), MSG_STOPPED.format(name=target["name"]))
+            lang = prompt_skills.language(await self.m._ui_settings())
+            await self.m._interrupt(msg, str(target["pane_id"]), chat_text(lang, "stopped", name=target["name"]))
             return True
         if not kids or msg.callback_data:
             return False

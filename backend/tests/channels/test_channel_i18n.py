@@ -90,6 +90,9 @@ def test_each_language_renders_with_its_own_text() -> None:
     for lang in ps.LANGUAGES:
         assert wake.text(lang, "button") == wake.STRINGS[lang]["button"]
         assert quick_menu.text(lang, "mcp_on") == quick_menu.STRINGS[lang]["mcp_on"]
+    # A turn typed at the computer is named in the chat's language, a chat sender as is.
+    assert mirror.result_text(mirror.SRC_LOCAL, "x", lang="en-US") == "✅ Done · 🖥 Computer\nx"
+    assert mirror.result_text("💬 alice", "x", lang="ja-JP") == "✅ 完了 · 💬 alice\nx"
     # An unknown language still falls back to zh-TW.
     assert wake.text("it-IT", "button") == wake.STRINGS["zh-TW"]["button"]
     assert ps.language({"agent-team:language": "it-IT"}) == "zh-TW"
