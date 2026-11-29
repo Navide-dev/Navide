@@ -77,6 +77,7 @@ from ..log_readers.base import (
     LogReader,
     TokenUsage,
     join_text_blocks,
+    prompt_entry,
     user_prompt_text,
 )
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
@@ -488,11 +489,12 @@ class CursorLogReader(LogReader):
                 # at spawn time. It is not user activity (see _MARKER_ONLY_RE).
                 if _MARKER_ONLY_RE.match(typed):
                     continue
+                text = user_prompt_text(typed)
                 out.append(ActivityEvent(
                     vendor="cursor", event_type="agent_active", cwd=cwd,
                     session_id=session_id, file_path=str(path), dedup_key=key,
                     timestamp=stamp(), detail="user",
-                    text=user_prompt_text(typed),
+                    text=text, entries=[prompt_entry(getattr(text, "full", "") or text)],
                 ))
             # role=system (the prompt preamble) is not activity.
         return out

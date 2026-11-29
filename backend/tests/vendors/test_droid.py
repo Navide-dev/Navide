@@ -7,12 +7,14 @@ first line, Anthropic-shaped content blocks, and the separate
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
 import pytest
 
 from agent_team_backend.cli_vendors import droid
+from agent_team_backend.log_readers.base import text_entry, tool_call_entry, tool_result_entry
 from agent_team_backend.cli_vendors.droid import (
     DroidLogReader,
     encode_droid_cwd,
@@ -633,3 +635,49 @@ def test_parse_activity_resumes_after_an_append(sessions_root: Path, monkeypatch
 
     path = _write_session(sessions_root, "/w", "a", [_session_start("a", "/w"), *turn("first", "one")])
     assert_resumes(DroidLogReader, path, turn("second", "two"), monkeypatch)
+
+
+# ---- Formatted-view steps (ActivityEvent.entries) --------------------------
+# message.content is an Anthropic-shaped block list; droid's own converter
+# reads tool results and image sources under camelCase too (toolUseId,
+# isError, mediaType), so both spellings are read.
+
+
+def test_activity_records_steps_tools_and_images(
+    sessions_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    pixel = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"2" * 8).decode("ascii")
+    path = _write_session(sessions_root, "/w", "a", [
+        _session_start("a", "/w"),
+        _msg("user", [
+            {"type": "text", "text": "what is this"},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": pixel}},
+        ]),
+        _msg("assistant", [
+            {"type": "text", "text": "Let me look."},
+            {"type": "tool_use", "id": "tu1", "name": "Execute", "input": {"command": "ls"}},
+        ]),
+        _msg("user", [
+            {"type": "tool_result", "tool_use_id": "tu1", "content": [{"type": "text", "text": "a.py"}]},
+            {"type": "tool_result", "toolUseId": "tu2", "isError": True, "content": "boom"},
+        ]),
+        _msg("user", [], hookEventName="PostToolUse"),
+        _msg("assistant", [{"type": "text", "text": "One file."}]),
+        {"type": "agent_turn_outcome", "turnId": "t1", "reason": "completed"},
+    ])
+    events = DroidLogReader().parse_activity(path, set())
+    prompt = events[0].entries
+    assert prompt[0] == {"kind": "prompt", "text": "what is this"}
+    assert prompt[1]["label"] == "[Image #1]"
+    assert Path(prompt[1]["path"]).read_bytes().startswith(b"\x89PNG")
+    assert events[1].entries == [
+        text_entry("Let me look."), tool_call_entry("tu1", "Execute", {"command": "ls"}),
+    ]
+    assert events[2].text == "" and events[2].entries == [
+        tool_result_entry("tu1", "a.py"),
+        tool_result_entry("tu2", "boom", is_error=True),
+    ]
+    assert events[3].entries == []  # a hook's bookkeeping record
+    assert events[4].entries == [text_entry("One file.")]
+    assert events[-1].event_type == "turn_complete" and events[-1].text == "One file."

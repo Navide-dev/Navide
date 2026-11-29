@@ -50,14 +50,20 @@ from pathlib import Path
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import AccountSwitchSpec, Dep, PlatformInstall, VendorSpec, command_text
 from ..osplat import platform_id as _platform_id
+from ..log_readers import rich_images
 from ..log_readers.base import (
     ActivityLines,
     ActivityEvent,
     LogReader,
     TokenUsage,
     activity_high_water,
+    image_entry,
     join_text_blocks,
+    prompt_entry,
     set_activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
 
@@ -212,6 +218,64 @@ def _has_block(content, block_type: str) -> bool:
     return any(
         isinstance(b, dict) and b.get("type") == block_type for b in content
     )
+
+
+def _field(block: dict, snake: str, camel: str) -> object:
+    """A block field under the API spelling or droid's own camelCase one."""
+    return block.get(snake) if snake in block else block.get(camel)
+
+
+def _assistant_entries(content: object, text: str) -> list[dict]:
+    """An assistant message's words (joined as the turn's reply is) and the
+    tools it calls. The turn's last words are its reply too; the Formatted
+    view drops a step equal to the reply."""
+    entries: list[dict] = [text_entry(text)] if text.strip() else []
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict) and block.get("type") == "tool_use":
+            entries.append(tool_call_entry(
+                str(block.get("id") or ""), str(block.get("name") or ""), block.get("input"),
+            ))
+    return entries
+
+
+def _tool_result_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    parts = []
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict) and block.get("type") == "text":
+            parts.append(str(block.get("text") or ""))
+        elif isinstance(block, dict) and block.get("type") == "image":
+            parts.append("[Image]")
+    return "\n".join(p for p in parts if p)
+
+
+def _image_path(source: object) -> str:
+    if isinstance(source, dict) and source.get("type") == "base64":
+        return rich_images.store_inline(
+            str(_field(source, "media_type", "mediaType") or ""), source.get("data"),
+        )
+    return ""
+
+
+def _user_entries(content: object, prompt: str) -> list[dict]:
+    """A user message's steps: the prompt in full with its images, or the
+    results of the tools the agent called."""
+    entries: list[dict] = [prompt_entry(getattr(prompt, "full", "") or prompt)] if prompt else []
+    images = 0
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "tool_result":
+            entries.append(tool_result_entry(
+                str(_field(block, "tool_use_id", "toolUseId") or ""),
+                _tool_result_text(block.get("content")),
+                is_error=bool(_field(block, "is_error", "isError")),
+            ))
+        elif block.get("type") == "image" and prompt:
+            images += 1
+            entries.append(image_entry(f"[Image #{images}]", _image_path(block.get("source"))))
+    return entries
 
 
 class DroidLogReader(LogReader):
@@ -443,6 +507,7 @@ class DroidLogReader(LogReader):
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts,
                             detail="assistant",
+                            entries=_assistant_entries(content, last_assistant_text),
                         ))
                         continue
 
@@ -464,6 +529,7 @@ class DroidLogReader(LogReader):
                         cwd=cwd, session_id=session_id, file_path=str(path),
                         dedup_key=key, timestamp=ts,
                         detail="user", text=text,
+                        entries=[] if _is_hook_record(msg) else _user_entries(content, text),
                     ))
         finally:
             set_activity_high_water(seen_keys, last_line)
