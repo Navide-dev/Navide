@@ -78,7 +78,7 @@ def _build_guard_command(port_file: str) -> str:
         env_header=(guard_hooks.PANE_TOKEN_HEADER, guard_hooks.PANE_TOKEN_ENV),
     )
     return (
-        f"PORT=$(cat {shlex.quote(port_file)} 2>/dev/null); "
+        f"PORT=; {{ read -r PORT < {shlex.quote(port_file)}; }} 2>/dev/null; "
         '[ -n "$PORT" ] || exit 0; '
         f"BODY=$({post} 2>/dev/null) || exit 0; "
         '[ -n "$BODY" ] || exit 0; '

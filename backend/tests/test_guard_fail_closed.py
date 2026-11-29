@@ -39,7 +39,7 @@ def run_hook(tmp_path: Path, curl: str, *, env_set: bool = True, port: str = "42
     port_file = tmp_path / "port"
     if port:
         port_file.write_text(port)
-    command = gfc.hook_command(vendor=vendor, port_expr=f"$(cat {port_file} 2>/dev/null)", url_path="/hooks/x/pretooluse", headers=())
+    command = gfc.hook_command(vendor=vendor, port_file=str(port_file), url_path="/hooks/x/pretooluse", headers=())
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
     if env_set:
         env[gfc.ENV] = "1"
