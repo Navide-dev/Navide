@@ -8,6 +8,7 @@ import stat
 
 import pytest
 
+from agent_team_backend import osplat
 from agent_team_backend.commander_store import (
     SCHEMA_VERSION,
     CommanderInvalid,
@@ -117,8 +118,10 @@ def test_memory_file_is_private(store, tmp_path):
     store.append_memory(c.id, "two\n")
     assert store.read_memory(c.id) == "one\ntwo\n"
     path = store.memory_path(c.id)
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
-    assert stat.S_IMODE(os.stat(path.parent).st_mode) == 0o700
+    # NTFS ignores mode bits; privacy there is the user-profile ACL.
+    if osplat.paths.enforces_posix_modes():
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(path.parent).st_mode) == 0o700
     assert [p.name for p in path.parent.iterdir()] == ["memory.md"]
     with pytest.raises(CommanderInvalid):
         store.memory_path("../x")

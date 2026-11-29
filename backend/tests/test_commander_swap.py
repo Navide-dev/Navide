@@ -11,6 +11,7 @@ import pytest
 
 from agent_team_backend import commander_service as cs
 from agent_team_backend import commander_swap, commander_ws
+from agent_team_backend import osplat
 from agent_team_backend.commander_store import CommanderInvalid
 
 from .commander_fakes import World, pane, service
@@ -224,7 +225,9 @@ async def test_long_memory_goes_to_a_private_handoff_file(tmp_path, bindings):
 
     assert result["handoff_truncated"] is True
     path = svc.store.memory_path(c.id).parent / commander_swap.HANDOFF_FILE
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    # NTFS ignores mode bits; privacy there is the user-profile ACL.
+    if osplat.paths.enforces_posix_modes():
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert "note 0\n" in path.read_text() and str(path) in panes.opened[0]["task"]
     assert len(panes.opened[0]["task"]) < 5000
 

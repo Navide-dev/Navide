@@ -287,6 +287,19 @@ def test_a_second_step_in_one_message_reports_only_its_own_parts(tmp_path: Path,
     assert [[s["id"] for s in e.entries] for e in events if e.entries] == [["c1", "c1"], ["c2", "c2"]]
 
 
+def test_a_windows_file_url_becomes_a_drive_path(monkeypatch) -> None:
+    """OpenCode on Windows writes file:///C:/…; the path keeps no leading slash.
+    nturl2path is what url2pathname is on Windows, so this runs everywhere."""
+    import nturl2path
+    import urllib.request
+
+    from agent_team_backend.cli_vendors import opencode
+
+    monkeypatch.setattr(urllib.request, "url2pathname", nturl2path.url2pathname)
+    url = "file:///C:/Users/me/shot%20one.png"
+    assert opencode._image_file("image/png", url) == "C:\\Users\\me\\shot one.png"
+
+
 def test_prompt_images_become_image_steps(tmp_path: Path, monkeypatch) -> None:
     import base64
 
@@ -301,7 +314,7 @@ def test_prompt_images_become_image_steps(tmp_path: Path, monkeypatch) -> None:
         {"role": "user", "message_id": "m_u", "data": {
             "type": "file", "mime": "text/plain", "filename": "a.txt", "url": "file:///ws/a.txt"}},
         {"role": "user", "message_id": "m_u", "data": {
-            "type": "file", "mime": "image/png", "filename": "shot.png", "url": "file://" + str(shot).replace(" ", "%20")}},
+            "type": "file", "mime": "image/png", "filename": "shot.png", "url": shot.as_uri()}},
     ]
     reader, db = _reader_rooted_at(tmp_path, monkeypatch, turn)
     events = reader.parse_activity(db, {"opencode_part::0"})
