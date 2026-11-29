@@ -9,13 +9,19 @@ import { useI18n } from 'vue-i18n'
 import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
+import { richCopyText } from '../lib/richCopyText'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
 import RichInterruptBar from './RichInterruptBar.vue'
 import RichLiveStrip from './RichLiveStrip.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
 
-const props = defineProps<{ turns: readonly RichTurn[]; paneId?: string }>()
+const props = defineProps<{
+  turns: readonly RichTurn[]
+  paneId?: string
+  /** The turn to open at, the one the terminal was showing; null opens at the bottom. */
+  anchorTurnId?: number | null
+}>()
 const { t } = useI18n()
 const store = inject(richTurnsKey, null)
 
@@ -53,7 +59,18 @@ const unavailable = computed(() => {
 })
 
 const scroller = ref<HTMLElement | null>(null)
-let pinnedToBottom = true
+let pinnedToBottom = props.anchorTurnId == null
+// Held at the top until the person scrolls themselves, so turns read back
+// from the log above it do not carry it away.
+let anchor = props.anchorTurnId ?? null
+
+function turnSection(id: number): HTMLElement | null {
+  return scroller.value?.querySelector<HTMLElement>(`[data-turn-id="${id}"]`) ?? null
+}
+
+function releaseAnchor(): void {
+  anchor = null
+}
 
 // Set while an earlier page is merged in: the distance from the bottom to
 // keep, so the reply being read stays where it is as turns land above it.
@@ -72,7 +89,10 @@ watch(
     void nextTick(() => {
       const el = scroller.value
       if (!el) return
-      if (keepFromBottom !== null) {
+      const held = anchor !== null ? turnSection(anchor) : null
+      if (held) {
+        el.scrollTop = held.offsetTop
+      } else if (keepFromBottom !== null) {
         el.scrollTop = el.scrollHeight - keepFromBottom
         keepFromBottom = null
       } else if (pinnedToBottom) {
@@ -98,6 +118,52 @@ async function loadOlder(): Promise<void> {
 }
 
 onMounted(reload)
+
+defineExpose({
+  /** The turn at the top of the view, or null when it is at the bottom. */
+  topTurnId(): number | null {
+    const el = scroller.value
+    if (!el || pinnedToBottom) return null
+    const top = el.scrollTop
+    let id: number | null = null
+    for (const sec of el.querySelectorAll<HTMLElement>('[data-turn-id]')) {
+      if (sec.offsetTop + sec.offsetHeight > top) return Number(sec.dataset.turnId)
+      id = Number(sec.dataset.turnId)
+    }
+    return id
+  },
+})
+
+/** The selection as the terminal would copy it: list markers, numbers and
+ *  code as written, and a reply selected whole as its original Markdown. */
+function selectedText(): string {
+  const sel = window.getSelection()
+  const el = scroller.value
+  if (!sel || !sel.rangeCount || !el) return ''
+  const range = sel.getRangeAt(0)
+  if (!el.contains(range.commonAncestorContainer)) return sel.toString()
+  return richCopyText(range, el, (node) => {
+    if (!node.matches('.rich-reply')) return null
+    const id = Number(node.closest<HTMLElement>('[data-turn-id]')?.dataset.turnId)
+    return props.turns.find((t) => t.id === id)?.reply ?? null
+  })
+}
+
+function onCopy(e: ClipboardEvent): void {
+  const text = selectedText()
+  if (!text || !e.clipboardData) return
+  e.preventDefault()
+  e.clipboardData.setData('text/plain', text)
+}
+
+/** The terminal's own menu (Copy with the selection, Paste), as on the terminal. */
+function onContextMenu(): void {
+  if (!input) return
+  const selection = selectedText()
+  // Paste lands where the terminal's would: its input line.
+  input.focusTerminal()
+  input.contextMenu(selection)
+}
 
 // Esc and Ctrl+C do here what they do in Terminal: the same bytes, typed.
 const input = inject(paneInputKey, null)
@@ -168,7 +234,17 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
     @dragleave="dragOver = false"
     @drop="onDrop"
   >
-    <div ref="scroller" class="rich-output" data-testid="rich-output" @scroll.passive="onScroll">
+    <div
+      ref="scroller"
+      class="rich-output"
+      data-testid="rich-output"
+      @scroll.passive="onScroll"
+      @wheel.passive="releaseAnchor"
+      @pointerdown="releaseAnchor"
+      @keydown="releaseAnchor"
+      @contextmenu.prevent="onContextMenu"
+      @copy="onCopy"
+    >
       <div v-if="history" class="rich-bar">
         <button
           v-if="hasOlder"
@@ -196,7 +272,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       </template>
       <template v-else>
         <p v-if="unavailable" class="rich-note" data-testid="rich-unavailable">{{ unavailable }}</p>
-        <section v-for="item in rendered" :key="item.turn.id" class="rich-turn">
+        <section v-for="item in rendered" :key="item.turn.id" class="rich-turn" :data-turn-id="item.turn.id">
           <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
             <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
             <span class="rich-prompt-text">{{ item.turn.prompt }}</span>
@@ -362,6 +438,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-reply :deep(.rich-code-bar) {
   display: flex;
+  user-select: none;
   align-items: center;
   justify-content: space-between;
   padding: 2px 8px;
