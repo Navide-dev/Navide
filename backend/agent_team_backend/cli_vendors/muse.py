@@ -161,6 +161,12 @@ _RECENT_KEYS_MAX = 64
 #: and the terminal record are separate LINES, so the text has to survive
 #: between calls (line dedup means a later call never re-reads it).
 _TEXT_PREFIX = "muse_text::"
+#: Likewise the call ids whose tool failed: a failed effect's terminal
+#: record lands before the batch with its result (every pair in the local
+#: logs), but a poll can fall between the two. Kept until the result is
+#: read; the newest _FAILED_CALLS_MAX at most.
+_FAILED_PREFIX = "muse_failed::"
+_FAILED_CALLS_MAX = 64
 _TEXT_MAX_CHARS = 4_000
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -300,8 +306,9 @@ def _failed_tool_call(rec: dict) -> str:
 
 def _event_steps(event: dict, failed: set[str]) -> list[dict]:
     """A run event's steps for the Formatted view: the agent's words, the
-    tools it calls, what they return (``failed``: the call ids this read saw
-    fail), and the images a tool hands the model."""
+    tools it calls, what they return (``failed``: the call ids seen to fail
+    and not yet answered; a result read here is taken out), and the images a
+    tool hands the model."""
     kind = event.get("kind")
     if kind == "assistant_message_committed" and str(event.get("text") or "").strip():
         # The turn's last one is also its reply; the Formatted view drops a
@@ -323,14 +330,14 @@ def _event_steps(event: dict, failed: set[str]) -> list[dict]:
             ))
         return steps
     if kind == "tool_result_batch_committed":
-        return [
-            tool_result_entry(
-                str(result.get("tool_call_id") or ""), str(result.get("text") or ""),
-                is_error=str(result.get("tool_call_id") or "") in failed,
-            )
-            for result in event.get("results") or []
-            if isinstance(result, dict)
-        ]
+        steps = []
+        for result in event.get("results") or []:
+            if not isinstance(result, dict):
+                continue
+            call_id = str(result.get("tool_call_id") or "")
+            steps.append(tool_result_entry(call_id, str(result.get("text") or ""), is_error=call_id in failed))
+            failed.discard(call_id)
+        return steps
     if kind == "tool_result_model_visible_content":
         paths = [
             rich_images.store_inline(str(block.get("media_type") or ""), block.get("base64_data"))
@@ -634,7 +641,8 @@ class MuseLogReader(LogReader):
         cwd = self.cwd_from_file(path)
         session_id = self.session_id_from_path(path)
         last_text = _read_sentinel(seen_keys, _TEXT_PREFIX)
-        failed_calls: set[str] = set()
+        failed_order: list[str] = json.loads(_read_sentinel(seen_keys, _FAILED_PREFIX) or "[]")
+        failed_calls = set(failed_order)
 
         try:
             fh = ActivityLines(self, path, seen_keys)
@@ -694,6 +702,7 @@ class MuseLogReader(LogReader):
                     failed_call = _failed_tool_call(rec)
                     if failed_call:
                         failed_calls.add(failed_call)
+                        failed_order.append(failed_call)
                         continue
 
                     event = _run_event(rec)
@@ -734,6 +743,11 @@ class MuseLogReader(LogReader):
             set_activity_high_water(seen_keys, last_line)
             fh.save(last_line)
             _write_sentinel(seen_keys, _TEXT_PREFIX, last_text)
+            pending_failed = [c for c in dict.fromkeys(failed_order) if c in failed_calls]
+            _write_sentinel(
+                seen_keys, _FAILED_PREFIX,
+                json.dumps(pending_failed[-_FAILED_CALLS_MAX:]) if pending_failed else "",
+            )
         return out
 
     # ---- attribution/watch hooks (see log_readers.base.LogReader) --------
