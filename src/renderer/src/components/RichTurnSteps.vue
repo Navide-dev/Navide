@@ -3,9 +3,10 @@
 // prompt and the final reply: the agent's words mid-turn, each tool it called
 // (name, a one-line summary, the full input on request) with its output
 // (folded by default, errors marked, long output clipped), and attached
-// images as the placeholders the terminal prints. Mid-turn words go back to
-// the parent through the #text slot, so they share the reply's styles,
-// link handling and copy buttons.
+// images as the placeholders the terminal prints. A long turn renders its
+// latest STEPS_WINDOW items first, and folded bodies are not rendered at all.
+// Mid-turn words go back to the parent through the #text slot, so they share
+// the reply's styles, link handling and copy buttons.
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { renderMarkdown, type RenderedMarkdown, type RichStep } from '../lib/richTurns'
@@ -137,11 +138,6 @@ function toggle(set: Set<string>, key: string): void {
   flex-direction: column;
   gap: 6px;
   margin-bottom: 10px;
-}
-/* Off-screen steps of a long turn skip layout and paint until scrolled to. */
-.rich-step {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 28px;
 }
 .rich-steps-note,
 .rich-step-cut {
