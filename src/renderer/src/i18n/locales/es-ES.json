@@ -1060,6 +1060,8 @@
       "stuck-child": "Avisar a los paneles de procesos atascados",
       "stuck-child-hint": "Cuando un proceso que inició un panel de agente (un servidor de desarrollo, un script de navegador, una prueba) no avanza en CPU durante este tiempo, Navide avisa una vez a ese panel con el PID para que lo detenga con el PID que anotó. Navide nunca detiene el proceso por su cuenta. Quedan fuera los servidores en escucha y los auxiliares del propio CLI.",
       "stuck-child-value": "Minutos sin avance",
+      "defer-heavy-jobs": "Aplazar tareas programadas pesadas con memoria crítica",
+      "defer-heavy-jobs-hint": "Las tareas programadas marcadas como pesadas (policy.heavy) esperan mientras la memoria está en estado crítico y luego se ejecutan una tras otra, en orden, al recuperarse. Nada se cancela ni se descarta. Las que ejecutas a mano y las no marcadas nunca esperan.",
       "detached": "Seguir los servidores que dejan los panes cerrados",
       "detached-hint": "Los panes nuevos reciben una variable inerte NAVIDE_PANE_MARK. Un servidor de desarrollo que un agent inició en segundo plano la hereda, así que, cuando su pane ya no existe, puede aparecer aquí. No se detiene nada a menos que hagas clic en «Detener».",
       "detached-find": "Buscar servidores restantes",

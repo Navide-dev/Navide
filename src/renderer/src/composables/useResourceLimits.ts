@@ -46,6 +46,11 @@ export const STUCK_CHILD_TIMEOUT_MAX_MINUTES = 24 * 60
  *  explicitly off. See resource_limits.TRACK_DETACHED_KEY. */
 export const TRACK_DETACHED_KEY = 'agentTeam.limits.trackDetachedServers'
 
+/** Hold heavy scheduled jobs while memory is critical and run them once it
+ *  recovers; on unless stored false. See scheduler.DEFER_HEAVY_KEY — the
+ *  backend treats anything but false as on, and so does this. */
+export const DEFER_HEAVY_JOBS_KEY = 'agentTeam.resources.deferHeavyJobs'
+
 /** An integer in [low, high] read from settings; anything else is `fallback`. */
 function readInt(key: string, fallback: number, low: number, high: number): number {
   const raw = settingsGet<unknown>(key, fallback)
@@ -84,8 +89,15 @@ function readTrackDetached(): boolean {
 
 const trackDetached = ref(readTrackDetached())
 
+function readDeferHeavyJobs(): boolean {
+  return settingsGet<unknown>(DEFER_HEAVY_JOBS_KEY, true) !== false
+}
+
+const deferHeavyJobs = ref(readDeferHeavyJobs())
+
 onSettingsChanged((keys) => {
   if (keys.includes(TRACK_DETACHED_KEY)) trackDetached.value = readTrackDetached()
+  if (keys.includes(DEFER_HEAVY_JOBS_KEY)) deferHeavyJobs.value = readDeferHeavyJobs()
   for (const limit of limits) {
     if (keys.includes(limit.key)) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
   }
@@ -120,6 +132,11 @@ export function setTrackDetached(on: boolean): void {
   settingsSet(TRACK_DETACHED_KEY, on)
 }
 
+export function setDeferHeavyJobs(on: boolean): void {
+  deferHeavyJobs.value = on
+  settingsSet(DEFER_HEAVY_JOBS_KEY, on)
+}
+
 export function useResourceLimits() {
   return {
     testMaxWorkers: testMaxWorkers.value,
@@ -127,11 +144,13 @@ export function useResourceLimits() {
     focusedReclaimHours: focusedReclaimHours.value,
     stuckChildTimeoutMinutes: stuckChildTimeoutMinutes.value,
     trackDetached,
+    deferHeavyJobs,
   }
 }
 
 /** Test hook: re-read every limit from the (reset) settings cache. */
 export function _resetResourceLimitsForTest(): void {
   trackDetached.value = readTrackDetached()
+  deferHeavyJobs.value = readDeferHeavyJobs()
   for (const limit of limits) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
 }

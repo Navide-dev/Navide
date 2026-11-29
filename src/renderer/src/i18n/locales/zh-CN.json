@@ -1060,6 +1060,8 @@
       "stuck-child": "提示卡住的子进程",
       "stuck-child-hint": "Agent 窗格启动的进程（dev server、浏览器脚本、测试）超过这段时间没有 CPU 进展时，Navide 会通知启动它的窗格一次并附上 PID，让它用自己记下的 PID 结束。Navide 不会自己结束进程；正在监听的服务器和 CLI 自己的辅助进程不计在内。",
       "stuck-child-value": "多少分钟没有进展",
+      "defer-heavy-jobs": "内存危急时延后重型计划任务",
+      "defer-heavy-jobs-hint": "标为重型（policy.heavy）的计划任务在内存危急时先排队，恢复后依次补跑，不会取消或丢弃。手动运行的、未标为重型的任务都不受影响。",
       "detached": "追踪已关闭分格遗留的服务器",
       "detached-hint": "新开的分格会带一个不影响任何行为的 NAVIDE_PANE_MARK 变量。agent 在背景启动的开发服务器会继承它，所以分格关掉后还能在这里列出来。除非你按“停止”，否则不会停掉任何进程。",
       "detached-find": "寻找遗留的服务器",

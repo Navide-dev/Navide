@@ -11,6 +11,7 @@ import {
   FOCUSED_RECLAIM_MAX_HOURS,
   FOCUSED_RECLAIM_MIN_HOURS,
   FOCUSED_RECLAIM_ON_DEFAULT,
+  setDeferHeavyJobs,
   setFocusedReclaimHours,
   setEvolveReclaimMinutes,
   setTestMaxWorkers,
@@ -39,8 +40,9 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached } =
-  useResourceLimits()
+const {
+  testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached, deferHeavyJobs,
+} = useResourceLimits()
 
 function onTestWorkersToggle(on: boolean): void {
   setTestMaxWorkers(on ? TEST_MAX_WORKERS_ON_DEFAULT : 0)
@@ -277,6 +279,21 @@ function onStuckChildValue(event: Event): void {
             :value="stuckChildTimeoutMinutes"
             data-testid="limit-stuck-child-value"
             @change="onStuckChildValue"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-defer-heavy-jobs"
+        :title="t('settings.limits.defer-heavy-jobs')"
+        :description="t('settings.limits.defer-heavy-jobs-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="deferHeavyJobs"
+            :aria-label="t('settings.limits.defer-heavy-jobs')"
+            data-testid="limit-defer-heavy-jobs-toggle"
+            @update:model-value="setDeferHeavyJobs"
           />
         </template>
       </SettingRow>

@@ -1060,6 +1060,8 @@
       "stuck-child": "Bereiche über hängende Prozesse informieren",
       "stuck-child-hint": "Wenn ein Prozess, den ein Agent-Bereich gestartet hat (ein Dev-Server, ein Browser-Skript, ein Testlauf), so lange keinen CPU-Fortschritt macht, informiert Navide diesen Bereich einmal mit der PID, damit er ihn über die selbst notierte PID beendet. Navide beendet den Prozess nie selbst. Lauschende Server und die eigenen Hilfsprozesse der CLI sind ausgenommen.",
       "stuck-child-value": "Minuten ohne Fortschritt",
+      "defer-heavy-jobs": "Schwere geplante Jobs bei kritischem Arbeitsspeicher verschieben",
+      "defer-heavy-jobs-hint": "Als schwer markierte geplante Jobs (policy.heavy) warten, solange der Arbeitsspeicher kritisch ist, und laufen danach der Reihe nach. Nichts wird abgebrochen oder verworfen. Von Hand gestartete und nicht markierte Jobs warten nie.",
       "detached": "Server verfolgen, die geschlossene Bereiche hinterlassen",
       "detached-hint": "Neue Bereiche erhalten eine wirkungslose Variable NAVIDE_PANE_MARK. Ein Dev-Server, den ein Agent im Hintergrund gestartet hat, erbt sie, sodass er nach dem Schließen seines Bereichs hier aufgelistet werden kann. Nichts wird beendet, solange Sie nicht auf „Beenden“ klicken.",
       "detached-find": "Zurückgebliebene Server suchen",
