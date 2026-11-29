@@ -3,7 +3,9 @@
 // window, and a copy button per code block.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { i18n } from '@navide/plugin-ui/foundation'
 
 // happy-dom's DOM breaks DOMPurify (renderMarkdown then fails closed to plain
@@ -16,6 +18,7 @@ vi.mock('../../lib/richTurns', async (importOriginal) => {
 import RichOutputView from '../RichOutputView.vue'
 import type { RichTurn } from '../../lib/richTurns'
 import { createRichTurns, richTurnsKey } from '../../composables/useRichTurns'
+import { paneInputKey } from '../../composables/usePaneInputBridge'
 
 let wrapper: VueWrapper | undefined
 
@@ -144,5 +147,52 @@ describe('RichOutputView', () => {
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith('echo "a < b"')
     expect(w.find('button.rich-copy').text()).toBe('Copied')
+  })
+
+  it('opens the terminal\'s own menu on right-click, with the selected text', async () => {
+    const contextMenu = vi.fn()
+    const focusTerminal = vi.fn()
+    wrapper = mount(RichOutputView, {
+      props: { turns: [{ id: 1, prompt: 'q', reply: 'line one\n\nline two' }] },
+      global: { plugins: [i18n], provide: { [paneInputKey as symbol]: { contextMenu, focusTerminal, agentKey: ref('claude'), displayStatus: ref('running'), readVisibleScreen: () => '', readScreenTail: () => '', draftText: () => '' } } },
+      attachTo: document.body,
+    })
+    const reply = wrapper.find('[data-testid="rich-reply"]').element
+    const range = document.createRange()
+    range.selectNodeContents(reply)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    const selected = window.getSelection()!.toString()
+    await wrapper.find('[data-testid="rich-output"]').trigger('contextmenu')
+    expect(focusTerminal).toHaveBeenCalled()
+    expect(contextMenu).toHaveBeenCalledWith(selected)
+    expect(selected).toContain('line one')
+  })
+
+  it('opens at the anchored turn, holds it while history lands, and reports the top turn', async () => {
+    const offset = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      return Number(this.dataset.turnId ?? 0) * 100
+    })
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100)
+    try {
+      const turns = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1, prompt: `p${i}`, reply: `r${i}` }))
+      wrapper = mount(RichOutputView, { props: { turns: turns(5), anchorTurnId: 3 }, global: { plugins: [i18n] }, attachTo: document.body })
+      await nextTick()
+      await nextTick()
+      const el = wrapper.find('[data-testid="rich-output"]').element as HTMLElement
+      expect(el.scrollTop).toBe(300)
+      await wrapper.setProps({ turns: turns(6) })
+      await nextTick()
+      expect(el.scrollTop).toBe(300)
+      expect((wrapper.vm as unknown as { topTurnId(): number | null }).topTurnId()).toBe(3)
+    } finally {
+      offset.mockRestore()
+      height.mockRestore()
+    }
+  })
+
+  it('keeps a code block\'s Copy label out of a selection', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/RichOutputView.vue'), 'utf8')
+    expect(src).toMatch(/\.rich-code-bar\) \{[^}]*user-select: none/)
   })
 })

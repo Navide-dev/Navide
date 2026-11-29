@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import TerminalPane from '../TerminalPane.vue'
 import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
@@ -16,6 +17,9 @@ const terminalMocks = vi.hoisted(() => ({
   clear: vi.fn(), fit: vi.fn(), typeKeys: vi.fn(), typeNewline: vi.fn(), insertText: vi.fn(() => true),
   interrupt: vi.fn(async () => true), draftText: vi.fn(() => 'half typed'), readScreenTail: vi.fn(() => 'tail'),
   readVisibleScreen: vi.fn(() => 'screen'), focus: vi.fn(),
+  readBufferLines: vi.fn((): { row: number; text: string }[] => []),
+  viewport: vi.fn(() => ({ top: 0, atBottom: true })),
+  scrollToRow: vi.fn(), scrollToBottom: vi.fn(),
 }))
 
 vi.mock('@navide/terminal', async (importOriginal) => {
@@ -35,6 +39,10 @@ vi.mock('@navide/terminal', async (importOriginal) => {
       readScreenTail: terminalMocks.readScreenTail,
       readVisibleScreen: terminalMocks.readVisibleScreen,
       focus: terminalMocks.focus,
+      readBufferLines: terminalMocks.readBufferLines,
+      viewport: terminalMocks.viewport,
+      scrollToRow: terminalMocks.scrollToRow,
+      scrollToBottom: terminalMocks.scrollToBottom,
       stopIneffective: { value: false },
       pasteText: vi.fn(),
       updateXtermTheme: vi.fn(),
@@ -119,6 +127,45 @@ describe('TerminalPane – rich output toggle', () => {
     expect(terminalMocks.focus).toHaveBeenCalled()
     // The dock the interactive parts mount in sits under the transcript.
     expect(wrapper.find('[data-testid="rich-view"] > [data-testid="rich-dock"]').exists()).toBe(true)
+  })
+
+  it('keeps the reader on the same turn across a switch', async () => {
+    const pane = mountPane({ agentKey: 'claude' })
+    wrapper = pane.wrapper
+    for (const ask of ['first ask', 'second ask', 'third ask']) {
+      pane.emit({ pane_id: 'pane-1', event_type: 'agent_active', detail: 'user', text: ask })
+      pane.emit({ pane_id: 'pane-1', event_type: 'turn_complete', text: `${ask} reply` })
+    }
+    terminalMocks.readBufferLines.mockReturnValue([
+      { row: 0, text: '> first ask' }, { row: 30, text: '> second ask' }, { row: 60, text: '> third ask' },
+    ])
+    const ids = pane.store.turnsFor('pane-1').map((t) => t.id)
+    // Each turn 100px tall, stacked in order.
+    const offset = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.turnId ? ids.indexOf(Number(this.dataset.turnId)) * 100 : 0
+    })
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100)
+    // The terminal is scrolled up into the second turn.
+    terminalMocks.viewport.mockReturnValue({ top: 42, atBottom: false })
+    await wrapper.find('[data-testid="rich-toggle-rich"]').trigger('click')
+    const view = wrapper.findComponent(RichOutputView)
+    expect(view.props('anchorTurnId')).toBe(ids[1])
+    await nextTick()
+    const scroller = wrapper.find('[data-testid="rich-output"]').element as HTMLElement
+    expect(scroller.scrollTop).toBe(100)
+    // Back to the terminal from the first turn: it scrolls to that turn's row.
+    scroller.scrollTop = 0
+    await wrapper.find('[data-testid="rich-toggle-terminal"]').trigger('click')
+    expect(terminalMocks.scrollToRow).toHaveBeenCalledWith(0)
+    offset.mockRestore()
+    height.mockRestore()
+    // At the bottom on either side, it stays at the bottom.
+    terminalMocks.viewport.mockReturnValue({ top: 60, atBottom: true })
+    await wrapper.find('[data-testid="rich-toggle-rich"]').trigger('click')
+    expect(wrapper.findComponent(RichOutputView).props('anchorTurnId')).toBeNull()
+    await wrapper.find('[data-testid="rich-toggle-terminal"]').trigger('click')
+    expect(terminalMocks.scrollToBottom).toHaveBeenCalled()
+    expect(terminalMocks.clear).not.toHaveBeenCalled()
   })
 
   it('updates an open view as the pane\'s turn goes on', async () => {

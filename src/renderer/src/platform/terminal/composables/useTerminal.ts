@@ -3843,6 +3843,24 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     rendererKind,
     optionSelectHint,
     getSelection: () => term.getSelection(),
+    /** The Formatted view's scroll correspondence: the buffer's lines (wrapped
+     *  rows joined, each with the row it starts on), where the viewport is,
+     *  and a scroll to a row. Scrolling only — the buffer is never touched. */
+    readBufferLines: (): { row: number; text: string }[] => {
+      const buf = term.buffer.active
+      const lines: { row: number; text: string }[] = []
+      for (let i = 0; i < buf.length; i++) {
+        const line = buf.getLine(i)
+        if (!line) continue
+        const text = line.translateToString(true)
+        if (line.isWrapped && lines.length) lines[lines.length - 1].text += text
+        else lines.push({ row: i, text })
+      }
+      return lines
+    },
+    viewport: () => ({ top: term.buffer.active.viewportY, atBottom: term.buffer.active.viewportY >= term.buffer.active.baseY }),
+    scrollToRow: (row: number) => term.scrollToLine(row),
+    scrollToBottom: () => term.scrollToBottom(),
     /** Keys the person typed on another surface of this pane (the Formatted
      *  view), fed through xterm as user input: they take term.onData's exact
      *  path — draft tracking, the stdin gate, the transport guard. */
