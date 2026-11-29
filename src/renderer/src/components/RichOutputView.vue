@@ -9,6 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
+import { richCopyText } from '../lib/richCopyText'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
 import RichInterruptBar from './RichInterruptBar.vue'
 import RichComposer from './RichComposer.vue'
@@ -132,10 +133,32 @@ defineExpose({
   },
 })
 
+/** The selection as the terminal would copy it: list markers, numbers and
+ *  code as written, and a reply selected whole as its original Markdown. */
+function selectedText(): string {
+  const sel = window.getSelection()
+  const el = scroller.value
+  if (!sel || !sel.rangeCount || !el) return ''
+  const range = sel.getRangeAt(0)
+  if (!el.contains(range.commonAncestorContainer)) return sel.toString()
+  return richCopyText(range, el, (node) => {
+    if (!node.matches('.rich-reply')) return null
+    const id = Number(node.closest<HTMLElement>('[data-turn-id]')?.dataset.turnId)
+    return props.turns.find((t) => t.id === id)?.reply ?? null
+  })
+}
+
+function onCopy(e: ClipboardEvent): void {
+  const text = selectedText()
+  if (!text || !e.clipboardData) return
+  e.preventDefault()
+  e.clipboardData.setData('text/plain', text)
+}
+
 /** The terminal's own menu (Copy with the selection, Paste), as on the terminal. */
 function onContextMenu(): void {
   if (!input) return
-  const selection = window.getSelection()?.toString() ?? ''
+  const selection = selectedText()
   // Paste lands where the terminal's would: its input line.
   input.focusTerminal()
   input.contextMenu(selection)
@@ -219,6 +242,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       @pointerdown="releaseAnchor"
       @keydown="releaseAnchor"
       @contextmenu.prevent="onContextMenu"
+      @copy="onCopy"
     >
       <div v-if="history" class="rich-bar">
         <button

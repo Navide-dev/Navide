@@ -162,11 +162,10 @@ describe('RichOutputView', () => {
     range.selectNodeContents(reply)
     window.getSelection()!.removeAllRanges()
     window.getSelection()!.addRange(range)
-    const selected = window.getSelection()!.toString()
     await wrapper.find('[data-testid="rich-output"]').trigger('contextmenu')
     expect(focusTerminal).toHaveBeenCalled()
-    expect(contextMenu).toHaveBeenCalledWith(selected)
-    expect(selected).toContain('line one')
+    // Copy carries what the copy event would: the whole reply, as written.
+    expect(contextMenu).toHaveBeenCalledWith('line one\n\nline two')
   })
 
   it('opens at the anchored turn, holds it while history lands, and reports the top turn', async () => {
@@ -194,5 +193,28 @@ describe('RichOutputView', () => {
   it('keeps a code block\'s Copy label out of a selection', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/RichOutputView.vue'), 'utf8')
     expect(src).toMatch(/\.rich-code-bar\) \{[^}]*user-select: none/)
+  })
+
+  it('copies a list with its markers and numbers, as the terminal has it', async () => {
+    const md = '- alpha\n- beta\n\n1. one\n2. two'
+    wrapper = mount(RichOutputView, { props: { turns: [{ id: 7, prompt: 'q', reply: md }] }, global: { plugins: [i18n] }, attachTo: document.body })
+    const reply = wrapper.find('[data-testid="rich-reply"]').element
+    const sel = window.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(reply.querySelector('ol')!)
+    sel.removeAllRanges()
+    sel.addRange(range)
+    const data = new Map<string, string>()
+    const ev = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(ev, 'clipboardData', { value: { setData: (k: string, v: string) => data.set(k, v) } })
+    reply.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(data.get('text/plain')).toBe('1. one\n2. two')
+    // The whole reply: its original Markdown.
+    range.selectNodeContents(reply)
+    sel.removeAllRanges()
+    sel.addRange(range)
+    reply.dispatchEvent(ev)
+    expect(data.get('text/plain')).toBe(md)
   })
 })
