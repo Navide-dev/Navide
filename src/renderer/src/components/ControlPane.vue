@@ -4312,6 +4312,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             <PaneGuardIcon :pane-id="p.id" />
             <span
               v-if="commanders.paneMarks.value.get(p.id)"
+              v-truncate
               class="cmd-state-chip cmd-row-chip"
               :class="commanderStateClass(commanders.paneMarks.value.get(p.id)!.state)"
               data-testid="commander-row-chip"

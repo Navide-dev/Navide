@@ -1124,6 +1124,7 @@ onMounted(() => {
         >◦</span>
         <span
           v-if="commanderBody && !commanderMark"
+          v-truncate
           class="commander-chip commander-body-chip"
           role="button"
           data-testid="commander-body-chip"
@@ -1133,6 +1134,7 @@ onMounted(() => {
         >{{ commanderBody.icon || '◎' }} {{ $t('commander.chip.body') }}</span>
         <template v-if="commanderMark">
           <span
+            v-truncate
             class="commander-chip"
             role="button"
             data-testid="commander-chip"
@@ -1141,6 +1143,7 @@ onMounted(() => {
             @dblclick.stop
           >{{ commanderMark.icon || '◎' }} {{ commanderMark.commanderName }}</span>
           <span
+            v-truncate
             class="cmd-state-chip commander-state-chip"
             :class="commanderStateClass(commanderMark.state)"
             role="button"
@@ -1390,13 +1393,14 @@ onMounted(() => {
       <div v-else-if="subtitle" class="header-sub" v-truncate>{{ subtitle }}</div>
       <div
         v-if="commanderBody"
+        v-truncate
         class="header-sub commander-identity"
         role="button"
         data-testid="commander-identity"
         :title="$t('commander.identity.tooltip')"
         @click.stop="commanders.openDrawer(commanderBody.id)"
         @dblclick.stop
-      ><span class="commander-identity-text">{{ commanderIdentityLine }}</span><span class="commander-identity-settings">⚙ {{ $t('commander.identity.settings') }}</span></div>
+      ><span v-truncate class="commander-identity-text">{{ commanderIdentityLine }}</span><span class="commander-identity-settings">⚙ {{ $t('commander.identity.settings') }}</span></div>
     </header>
     <div
       ref="containerRef"
