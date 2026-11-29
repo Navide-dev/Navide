@@ -8716,6 +8716,10 @@
     },
     "scheduler-disabled": "A tarefa agendada “{name}” foi desativada: o pane de destino não existe mais",
     "scheduler-disabled-note": "O pane de destino não foi encontrado em {n} execuções seguidas; por isso, a tarefa foi desativada. No painel Agendamento, use “Reatribuir” para apontá-la para um pane ativo e depois ative-a novamente.",
+    "scheduler-not-sent": "A tarefa agendada “{name}” não foi enviada desta vez: o pane de destino não foi encontrado",
+    "scheduler-not-sent-note": "O pane de destino não existe mais, então esta execução não foi enviada. Toque em “Redefinir destino” para escolher um pane.",
+    "scheduler-not-sent-wake-note": "O pane de destino não está aberto e não pôde ser despertado ({code}), então esta execução não foi enviada. Toque em “Redefinir destino” para escolher um pane ou abra esse pane primeiro.",
+    "scheduler-retarget": "Redefinir destino",
     "quota": {
       "status": {
         "detected": "{agent}: a cota de {source} se esgotou",

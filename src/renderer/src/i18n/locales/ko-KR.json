@@ -8716,6 +8716,10 @@
     },
     "scheduler-disabled": "예약 작업 \"{name}\"이(가) 사용 중지되었어요: 대상 pane이 없어요",
     "scheduler-disabled-note": "대상 pane을 {n}회 연속 찾지 못해 작업을 사용 중지했어요. 일정 패널에서 \"다시 연결\"로 실행 중인 pane을 지정한 뒤 다시 사용 설정하세요.",
+    "scheduler-not-sent": "예약 작업 \"{name}\"이(가) 이번에 전송되지 않았어요: 대상 pane을 찾지 못했어요",
+    "scheduler-not-sent-note": "대상 pane이 더 이상 없어 이번 내용은 전송되지 않았어요. \"대상 다시 지정\"을 눌러 pane을 고르세요.",
+    "scheduler-not-sent-wake-note": "대상 pane이 열려 있지 않아 깨우지 못했어요 ({code}). 이번 내용은 전송되지 않았어요. \"대상 다시 지정\"으로 pane을 고르거나 먼저 그 pane을 여세요.",
+    "scheduler-retarget": "대상 다시 지정",
     "quota": {
       "status": {
         "detected": "{agent}: {source}의 할당량이 소진되었어요",

@@ -432,6 +432,7 @@ import {
   releaseAnnouncementId,
   useAnnouncements,
   type SchedulerDisabledNotice,
+  type SchedulerNotSentNotice,
 } from './composables/useAnnouncements'
 import { usePluginAgentRequests } from './composables/usePluginAgentRequests'
 import { PLUGIN_APPROVAL_RECOVER_EVENT, revealInvisibleText } from '../../shared/pluginAgentTools'
@@ -441,7 +442,9 @@ import type {
   EvolveAnnouncementAction,
   PaneRebuildAnnouncementAction,
   PluginAgentAnnouncementAction,
+  SchedulerRetargetAction,
 } from './composables/useAnnouncements'
+import type { SchedulerJob } from './lib/schedulerJobs'
 import { retroBeforeReclaim, useEvolve, type ReclaimRetroSource } from './composables/useEvolve'
 import { useShareNotices } from './composables/useShareNotices'
 import { usePluginRescanNotices } from './composables/usePluginRescanNotices'
@@ -551,6 +554,7 @@ const AccountFollowSwitchDialog = defineAsyncComponent(() => import('./component
 const PipelineManagerModal = defineAsyncComponent(() => import('./components/PipelineManagerModal.vue'))
 const AnnouncementsPanel = defineAsyncComponent(() => import('./components/AnnouncementsPanel.vue'))
 const EvolvePanel = defineAsyncComponent(() => import('./components/EvolvePanel.vue'))
+const JobEditorModal = defineAsyncComponent(() => import('./components/JobEditorModal.vue'))
 const ShippedLogPanel = defineAsyncComponent(() => import('./components/ShippedLogPanel.vue'))
 const ClockPanel = defineAsyncComponent(() => import('./components/ClockPanel.vue'))
 const NotifyPanel = defineAsyncComponent(() => import('./components/NotifyPanel.vue'))
@@ -10033,6 +10037,15 @@ async function flushPtyLostResumes(): Promise<void> {
 
 /** H3: a backend-restart row's Rebuild — the same resume as ⌘R, on the
  *  user's click only. */
+/** The job a not-sent notice's Retarget opened in the editor; null when closed. */
+const retargetJob = ref<SchedulerJob | null>(null)
+
+async function onSchedulerRetarget(action: SchedulerRetargetAction): Promise<void> {
+  closePopover()
+  const resp = await backend.send<{ ok?: boolean; jobs?: SchedulerJob[] }>('scheduler.list', {})
+  retargetJob.value = (resp.ok && resp.payload?.jobs?.find((job) => job.id === action.jobId)) || null
+}
+
 async function onBackendRestartPaneAction(action: PaneRebuildAnnouncementAction): Promise<void> {
   await rebuildPaneViaResume(action.paneId)
   announcements.dropBackendRestartPane(action.paneId)
@@ -19313,6 +19326,14 @@ backend.on('scheduler.job_disabled', (raw) => {
   const ev = raw as SchedulerDisabledNotice
   if (!ev?.id) return
   announcements.noteSchedulerDisabled(ev)
+})
+
+// One run of a job did not reach its target pane (gone, or not open and the
+// wake failed): told at once, with Retarget opening that job's editor.
+backend.on('scheduler.job_not_sent', (raw) => {
+  const ev = raw as SchedulerNotSentNotice
+  if (!ev?.id) return
+  announcements.noteSchedulerNotSent(ev)
 })
 
 // Workspace self-evolution: badges, the per-workspace panel and the
@@ -28632,6 +28653,18 @@ function paneIsCommander(p: ActivePane): boolean {
       @convenience-action="(action) => void onConvenienceAction(action)"
       @plugin-agent-action="(action) => void onPluginAgentUndo(action)"
       @pane-action="(action) => void onBackendRestartPaneAction(action)"
+      @scheduler-action="(action) => void onSchedulerRetarget(action)"
+    />
+
+    <!-- A not-sent notice's Retarget: the same editor the Schedule panel opens -->
+    <JobEditorModal
+      v-if="retargetJob"
+      :open="true"
+      :job="retargetJob"
+      :backend="backend"
+      @close="retargetJob = null"
+      @saved="retargetJob = null"
+      @removed="retargetJob = null"
     />
 
     <!-- Workspace self-evolution panel (opened from the sidebar heading and

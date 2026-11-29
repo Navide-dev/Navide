@@ -77,6 +77,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ 分格目前無法接收訊息（{hold}），訊息仍在排隊",
         "queued_long": "⚠️ 訊息已排隊超過 {minutes} 分鐘（{hold}）",
         "awaiting_kind": "⏸ 分格等待確認（{kind}）",
+        "schedule_not_sent": "⏰ 排程「{name}」這次沒有送出：{reason}。請到 Navide 的通知中心按「重新指定目標」，或在排程面板按「重新綁定」選一個分格。",
+        "schedule_reason_gone": "目標分格已不存在",
+        "schedule_reason_wake": "目標分格沒有開著，喚醒失敗（{code}）",
     },
     "en-US": {
         "received_busy": "Received; waiting for the pane to be free…",
@@ -149,6 +152,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ The pane cannot take messages right now ({hold}); the message is still queued",
         "queued_long": "⚠️ The message has been queued for over {minutes} min ({hold})",
         "awaiting_kind": "⏸ The pane is waiting for a confirmation ({kind})",
+        "schedule_not_sent": "⏰ Scheduled job \"{name}\" was not sent this time: {reason}. In Navide, press \"Retarget\" on its notice, or \"Rebind\" in the Schedule panel, to pick a pane.",
+        "schedule_reason_gone": "its target pane no longer exists",
+        "schedule_reason_wake": "its target pane is not open and could not be woken ({code})",
     },
     "ja-JP": {
         "received_busy": "受け取りました。pane が空くのを待っています…",
@@ -221,6 +227,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ pane は現在メッセージを受け取れません（{hold}）。メッセージは待機列に残っています",
         "queued_long": "⚠️ メッセージが {minutes} 分以上待機しています（{hold}）",
         "awaiting_kind": "⏸ pane が確認待ちです（{kind}）",
+        "schedule_not_sent": "⏰ スケジュール「{name}」は今回送信されませんでした：{reason}。Navide の通知で「対象を再指定」を押すか、スケジュールパネルの「再バインド」でペインを選んでください。",
+        "schedule_reason_gone": "対象ペインが存在しません",
+        "schedule_reason_wake": "対象ペインが開いておらず、起動できませんでした（{code}）",
     },
     "zh-CN": {
         "received_busy": "已收到，等分格空闲…",
@@ -293,6 +302,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ 分格目前无法接收消息（{hold}），消息仍在排队",
         "queued_long": "⚠️ 消息已排队超过 {minutes} 分钟（{hold}）",
         "awaiting_kind": "⏸ 分格等待确认（{kind}）",
+        "schedule_not_sent": "⏰ 调度“{name}”这次没有发出：{reason}。请在 Navide 的通知中心按“重新指定目标”，或在调度面板按“重新绑定”选择一个分格。",
+        "schedule_reason_gone": "目标分格已不存在",
+        "schedule_reason_wake": "目标分格没有打开，唤醒失败（{code}）",
     },
     "ko-KR": {
         "received_busy": "받았어요. pane이 비기를 기다리는 중…",
@@ -365,6 +377,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ pane이 지금 메시지를 받을 수 없어요 ({hold}). 메시지는 계속 대기 중이에요",
         "queued_long": "⚠️ 메시지가 {minutes}분 넘게 대기 중이에요 ({hold})",
         "awaiting_kind": "⏸ pane이 확인을 기다리는 중이에요 ({kind})",
+        "schedule_not_sent": "⏰ 예약 작업 \"{name}\"이(가) 이번에 전송되지 않았어요: {reason}. Navide 알림에서 \"대상 다시 지정\"을 누르거나 일정 패널의 \"다시 연결\"로 pane을 고르세요.",
+        "schedule_reason_gone": "대상 pane이 더 이상 없어요",
+        "schedule_reason_wake": "대상 pane이 열려 있지 않아 깨우지 못했어요 ({code})",
     },
     "es-ES": {
         "received_busy": "Recibido; esperando a que el pane quede libre…",
@@ -437,6 +452,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ El pane no puede recibir mensajes ahora ({hold}); el mensaje sigue en cola",
         "queued_long": "⚠️ El mensaje lleva más de {minutes} min en cola ({hold})",
         "awaiting_kind": "⏸ El pane espera una confirmación ({kind})",
+        "schedule_not_sent": "⏰ La tarea programada «{name}» no se envió esta vez: {reason}. En Navide, pulsa «Cambiar destino» en su aviso o «Volver a vincular» en el panel Programación para elegir un pane.",
+        "schedule_reason_gone": "su pane de destino ya no existe",
+        "schedule_reason_wake": "su pane de destino no está abierto y no se pudo despertar ({code})",
     },
     "fr-FR": {
         "received_busy": "Reçu ; en attente que le pane se libère…",
@@ -509,6 +527,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ Le pane ne peut pas recevoir de messages pour le moment ({hold}) ; le message reste en file",
         "queued_long": "⚠️ Le message est en file depuis plus de {minutes} min ({hold})",
         "awaiting_kind": "⏸ Le pane attend une confirmation ({kind})",
+        "schedule_not_sent": "⏰ La tâche planifiée « {name} » n’a pas été envoyée cette fois : {reason}. Dans Navide, appuyez sur « Changer de cible » dans sa notification, ou sur « Relier » dans le panneau Planification, pour choisir un pane.",
+        "schedule_reason_gone": "son pane cible n’existe plus",
+        "schedule_reason_wake": "son pane cible n’est pas ouvert et n’a pas pu être réveillé ({code})",
     },
     "de-DE": {
         "received_busy": "Erhalten; warte, bis das pane frei ist…",
@@ -581,6 +602,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ Das pane kann gerade keine Nachrichten annehmen ({hold}); die Nachricht bleibt in der Warteschlange",
         "queued_long": "⚠️ Die Nachricht wartet seit über {minutes} Min. ({hold})",
         "awaiting_kind": "⏸ Das pane wartet auf eine Bestätigung ({kind})",
+        "schedule_not_sent": "⏰ Der geplante Auftrag „{name}“ wurde diesmal nicht gesendet: {reason}. Tippen Sie in Navide in der Mitteilung auf „Ziel neu wählen“ oder im Zeitplan-Panel auf „Neu binden“, um einen Bereich zu wählen.",
+        "schedule_reason_gone": "sein Zielbereich existiert nicht mehr",
+        "schedule_reason_wake": "sein Zielbereich ist nicht geöffnet und konnte nicht geweckt werden ({code})",
     },
     "pt-BR": {
         "received_busy": "Recebido; aguardando o pane ficar livre…",
@@ -653,6 +677,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ O pane não pode receber mensagens agora ({hold}); a mensagem continua na fila",
         "queued_long": "⚠️ A mensagem está na fila há mais de {minutes} min ({hold})",
         "awaiting_kind": "⏸ O pane está aguardando uma confirmação ({kind})",
+        "schedule_not_sent": "⏰ A tarefa agendada “{name}” não foi enviada desta vez: {reason}. No Navide, toque em “Redefinir destino” no aviso ou em “Reatribuir” no painel Agendamento para escolher um pane.",
+        "schedule_reason_gone": "o pane de destino não existe mais",
+        "schedule_reason_wake": "o pane de destino não está aberto e não pôde ser despertado ({code})",
     },
     "ru-RU": {
         "received_busy": "Получено; ждём, пока pane освободится…",
@@ -725,6 +752,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ Pane сейчас не может принимать сообщения ({hold}); сообщение остаётся в очереди",
         "queued_long": "⚠️ Сообщение в очереди уже больше {minutes} мин ({hold})",
         "awaiting_kind": "⏸ Pane ждёт подтверждения ({kind})",
+        "schedule_not_sent": "⏰ Задание по расписанию «{name}» на этот раз не отправлено: {reason}. В Navide нажмите «Сменить цель» в уведомлении или «Переназначить» на панели «Расписание», чтобы выбрать панель.",
+        "schedule_reason_gone": "его целевой панели больше нет",
+        "schedule_reason_wake": "целевая панель не открыта, и её не удалось разбудить ({code})",
     },
     "vi-VN": {
         "received_busy": "Đã nhận; đang chờ pane rảnh…",
@@ -797,6 +827,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cannot_receive": "⚠️ Pane hiện không nhận được tin ({hold}); tin vẫn đang xếp hàng",
         "queued_long": "⚠️ Tin đã xếp hàng hơn {minutes} phút ({hold})",
         "awaiting_kind": "⏸ Pane đang chờ xác nhận ({kind})",
+        "schedule_not_sent": "⏰ Tác vụ theo lịch “{name}” lần này chưa được gửi: {reason}. Trong Navide, hãy bấm “Chọn lại đích” trên thông báo, hoặc “Gắn lại” trong bảng Lịch chạy, để chọn một pane.",
+        "schedule_reason_gone": "pane đích không còn",
+        "schedule_reason_wake": "pane đích chưa mở và không đánh thức được ({code})",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"

@@ -779,6 +779,10 @@ class LiveBridge:
         if not action.get("pane_id") and not action.get("pane_name"):
             return {"status": "skipped", "reason": SKIP_TARGET_GONE,
                     "detail": "its commander has no pane to send to"}
+        if action.get("pane_id"):
+            action, refused = await self._wake_unheld(action)
+            if refused is not None:
+                return refused
         answer = await mcp._send(
             mcp._Caller(kind="host"),
             "" if action.get("pane_id") else _qualified(action),
@@ -789,6 +793,76 @@ class LiveBridge:
             taint_detail=action.get(TAINT_KEY) or "",
         )
         return outcome_of_send(answer)
+
+    async def _wake_unheld(
+        self, action: dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Wake the target pane when no connected window holds it (the chat's wake).
+
+        After a crash or a reboot the workspace may be open in no window, so the
+        id names nothing live although its record still holds the conversation.
+        The record found under that exact id gives the session; the wake opens
+        the workspace and the pane onto that very session, and a pane it comes
+        back as under a new id is the same conversation, so the job follows it
+        (``state.rebound_from``). A name is never used. Returns the action to
+        send, and an outcome instead when the pane could not be woken; with no
+        record of the id the send path answers as it always has.
+        """
+        from . import agent_messaging, channels
+
+        pane_id = str(action.get("pane_id") or "")
+        workspace = str(action.get("workspace") or "")
+        held = agent_messaging.current(pane_id)
+        if not workspace or (held is not None and not getattr(held, "offline", False)):
+            return action, None
+        session_id = await asyncio.to_thread(_recorded_session, workspace, pane_id)
+        if not session_id:
+            return action, None
+        result = await channels.wake_pane(pane_id, workspace, session_id)
+        code = str(result.get("code") or "")
+        woken = str(result.get("pane_id") or "") if result.get("ok") else ""
+        if not woken and code == "session-open-elsewhere":
+            woken = await asyncio.to_thread(_sole_live_pane, workspace, session_id)
+        if not woken:
+            if code == "no-window":
+                return action, {"status": "skipped", "reason": SKIP_NO_WINDOW,
+                                "detail": "no Navide window is open to wake the target pane in"}
+            return action, {
+                "status": "skipped", "reason": SKIP_TARGET_GONE, "wake_code": code or "?",
+                "detail": f'target pane {pane_id} is not open and could not be woken ({code or "?"})',
+            }
+        if woken != pane_id:
+            log.info("scheduler: target %s woke as %s (session %s)", pane_id, woken, session_id)
+            await get_service().rebind_after_rebuild(pane_id, woken, session_id, session_id)
+        return {**action, "pane_id": woken}, None
+
+    async def notify_not_sent(self, job: dict[str, Any], outcome: dict[str, Any]) -> None:
+        """Tell the user at once that a run of ``job`` did not reach its target.
+
+        Every window gets ``scheduler.job_not_sent`` (its notice offers the job's
+        editor to point it at another pane), and the chats the job concerns get
+        the same through the channel manager.
+        """
+        from . import app
+        from .channels import get_manager
+        from .ipc import make_event
+
+        action = job.get("action") or {}
+        notice = {
+            "id": job.get("id"), "name": job.get("name") or job.get("id"),
+            "reason": outcome.get("reason") or "", "detail": outcome.get("detail") or "",
+            "wake_code": outcome.get("wake_code") or "",
+            "pane_id": action.get("pane_id") or "", "workspace": action.get("workspace") or "",
+        }
+        await app.broadcast(make_event("scheduler.job_not_sent", notice))
+        manager = get_manager()
+        if manager is not None:
+            owner = job.get("owner") or USER
+            await manager.notify_schedule_not_sent(
+                name=str(notice["name"]), target_pane_id=str(notice["pane_id"]),
+                workspace=str(notice["workspace"]), wake_code=str(notice["wake_code"]),
+                owner_pane_id=str(owner.get("pane_id") or "") if owner.get("kind") == "pane" else "",
+            )
 
     async def deliver_evolve(self, action: dict[str, Any], manual: bool) -> dict[str, Any]:
         """Start a workspace's self-evolution run; the evolve service answers
@@ -1060,6 +1134,36 @@ def _with_origin(job: dict[str, Any]) -> dict[str, Any]:
 def _qualified(action: dict[str, Any]) -> str:
     """``<workspace path>/<pane name>`` — the qualified form cli_send resolves."""
     return f"{str(action['workspace']).rstrip('/')}/{action['pane_name']}"
+
+
+def _recorded_session(workspace: str, pane_id: str) -> str:
+    """The session the workspace's own record of ``pane_id`` holds, else "".
+
+    Looked up by that exact id only (a closed pane's record counts: closing parks
+    a conversation, it does not end it); never by a pane name."""
+    from . import app
+
+    project = app.project_store.peek(workspace)
+    for record in reversed(project.panes if project else []):
+        if record.pane_id == pane_id and record.origin != "pipeline":
+            return (record.session_id or "").strip()
+    return ""
+
+
+def _sole_live_pane(workspace: str, session_id: str) -> str:
+    """The one open pane of ``workspace`` running ``session_id``, else "" (none, or more
+    than one: then which of them the job meant is not known)."""
+    from . import agent_messaging, app
+
+    project = app.project_store.peek(workspace)
+    live: set[str] = set()
+    for record in project.panes if project else []:
+        if (record.session_id or "").strip() != session_id or record.spawn_status == "removed":
+            continue
+        entry = agent_messaging.current(record.pane_id)
+        if entry is not None and entry.realized and not getattr(entry, "offline", False):
+            live.add(entry.pane_id)
+    return next(iter(live)) if len(live) == 1 else ""
 
 
 def outcome_of_send(answer: dict[str, Any]) -> dict[str, Any]:
@@ -1550,6 +1654,16 @@ class SchedulerService:
                 await self.bridge.notify_disabled(disabled)
             except Exception as err:  # noqa: BLE001 — the job is disabled either way
                 log.warning("scheduler: disabled-job notice failed: %s", err)
+        elif outcome.get("status") == "skipped" and outcome.get("reason") == SKIP_TARGET_GONE:
+            # Not silently: the run that missed its target is told at once, not
+            # only once the job stops after TARGET_GONE_DISABLE_AFTER of them.
+            job = await self.store.get_job(job_id)
+            notify = getattr(self.bridge, "notify_not_sent", None)
+            if job is not None and notify is not None:
+                try:
+                    await notify(job, outcome)
+                except Exception as err:  # noqa: BLE001 — the run is recorded either way
+                    log.warning("scheduler: not-sent notice failed: %s", err)
 
     async def _settle(
         self, job_id: str, started: int, outcome: dict[str, Any], manual: bool

@@ -8716,6 +8716,10 @@
     },
     "scheduler-disabled": "Scheduled job \"{name}\" was disabled: its target pane is gone",
     "scheduler-disabled-note": "Its target pane could not be found {n} runs in a row, so the job was disabled. In the Schedule panel, use \"Rebind\" to point it at a live pane, then enable it again.",
+    "scheduler-not-sent": "Scheduled job \"{name}\" was not sent this time: its target pane was not found",
+    "scheduler-not-sent-note": "Its target pane no longer exists, so this run was not sent. Press \"Retarget\" to pick a pane.",
+    "scheduler-not-sent-wake-note": "Its target pane is not open and could not be woken ({code}), so this run was not sent. Press \"Retarget\" to pick a pane, or open that pane first.",
+    "scheduler-retarget": "Retarget",
     "quota": {
       "status": {
         "detected": "{agent}: {source} has run out of quota",

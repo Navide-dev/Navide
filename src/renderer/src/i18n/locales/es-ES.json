@@ -8716,6 +8716,10 @@
     },
     "scheduler-disabled": "Se ha desactivado la tarea programada «{name}»: su pane de destino ya no existe",
     "scheduler-disabled-note": "No se encontró su pane de destino en {n} ejecuciones seguidas, así que la tarea se ha desactivado. En el panel Programación, usa «Volver a vincular» para apuntarla a un pane activo y vuelve a activarla.",
+    "scheduler-not-sent": "La tarea programada «{name}» no se envió esta vez: no se encontró su pane de destino",
+    "scheduler-not-sent-note": "Su pane de destino ya no existe, así que esta ejecución no se envió. Pulsa «Cambiar destino» para elegir un pane.",
+    "scheduler-not-sent-wake-note": "Su pane de destino no está abierto y no se pudo despertar ({code}), así que esta ejecución no se envió. Pulsa «Cambiar destino» para elegir un pane o abre antes ese pane.",
+    "scheduler-retarget": "Cambiar destino",
     "quota": {
       "status": {
         "detected": "{agent}: {source} se ha quedado sin cuota",
