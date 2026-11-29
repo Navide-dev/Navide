@@ -4542,6 +4542,35 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an account sign-in notice to %s failed: %s", b.platform, exc)
 
+    def bot_login_states(self) -> dict[str, tuple[str | None, str]]:
+        """``"platform:account"`` -> (identity_notice status, the bot's name) for every
+        running bot: needs-login once the platform refused its credential, ok when
+        ready, None while it is starting or recovering. Never the credential."""
+        from .. import identity_notice
+
+        out: dict[str, tuple[str | None, str]] = {}
+        accounts = self.store.accounts()
+        for (platform, account), adapter in self._adapters.items():
+            lifecycle = adapter.status.lifecycle
+            state = (identity_notice.NEEDS_LOGIN if lifecycle == "blocked"
+                     else identity_notice.OK if lifecycle == "ready" else None)
+            name = str(((accounts.get((platform, account)) or {}).get("config") or {}).get("name") or "")
+            out[f"{platform}:{account}"] = (state, name or adapter.status.identity or account)
+        return out
+
+    async def notify_identity(self, kind: str, status: str, *, label: str = "", platform: str = "",
+                              days: int | None = None) -> None:
+        """The main bot's direct chat, in the user's language: a sign-in lapsed
+        (identity_notice). States and names only."""
+        lang = prompt_skills.language(await self._ui_settings())
+        text = quick_menu.text(lang, f"identity_{kind}_{status.replace('-', '_')}",
+                               name=label, platform=platform, days=days if days is not None else "")
+        for b in self._owner_chats():
+            try:
+                await self.mirror.send(b.location(), redact.redact_text(text))
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: a sign-in notice to %s failed: %s", b.platform, exc)
+
     async def notify_mcp_endpoint_down(self) -> None:
         """The main bot's direct chat, in the user's language: Navide's own MCP
         endpoint stopped answering and the automatic MCP restart did not bring it

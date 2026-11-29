@@ -14708,6 +14708,13 @@ for _name, _commander_handler in commander_ws.HANDLERS.items():
     handler(_name)(_commander_handler)
 
 
+# ── Sign-in lapse notices (identity.*) ─────────────────────────────────────
+from . import identity_notice  # noqa: E402
+
+for _name, _identity_handler in identity_notice.HANDLERS.items():
+    handler(_name)(_identity_handler)
+
+
 # ── Voice input (voice.*) ───────────────────────────────────────────────────
 # Handlers live in voice_handlers; the sidecar and model in stt_service. Both
 # stay inert until one of these messages arrives.

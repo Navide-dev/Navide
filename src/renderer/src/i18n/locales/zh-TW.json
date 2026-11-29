@@ -301,6 +301,25 @@
     "ranges-load-failed": "無法載入位址範圍。",
     "ranges-save-failed": "無法儲存變更，請再試一次。"
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud 需要重新登入。裝置同步、市集發佈與分享暫停；本機的 CLI 分格和聊天室 bot 不受影響。",
+      "marketplace-expiring": "Navide 市集的開發者權杖將在 {days} 天內到期。重新登入 Navide Cloud 就會續期。",
+      "marketplace-expired": "Navide 市集的開發者權杖已過期，發佈暫停。重新登入 Navide Cloud 即可恢復。",
+      "marketplace-needs-login": "Navide 市集不再接受這台電腦的開發者權杖，需要重新登入 Navide Cloud。",
+      "cli-needs-login": "CLI 帳號「{name}」的登入已過期，需要重新登入。",
+      "bot-needs-login": "聊天室 bot「{name}」的 token 被拒絕，這個 bot 已停止收發。請重新設定 token。",
+      "sign-in-again": "重新登入"
+    },
+    "status": {
+      "signed-in": "已登入",
+      "needs-login": "需要重新登入",
+      "expired": "已過期",
+      "expiring": "即將到期",
+      "not-set": "未設定",
+      "signed-out": "未登入"
+    }
+  },
   "spawn": {
     "model": {
       "label": "模型",
@@ -7308,12 +7327,12 @@
       "first-pair-2": "兩邊都開啟帳號視窗。",
       "first-pair-3": "按配對，然後核對兩邊顯示的六位數是否相同。",
       "first-pair-title": "要連到另一台裝置",
-      "state-unconfigured": "尚未登入",
+      "state-unconfigured": "未登入",
       "state-connecting": "連線中…",
       "state-waiting-for-keychain": "等待鑰匙圈",
-      "state-connected": "已連線",
+      "state-connected": "已登入",
       "state-unreachable": "無法連上伺服器",
-      "state-unauthorized": "存取權杖遭拒",
+      "state-unauthorized": "需要重新登入",
       "policy": {
         "title": "誰可以對這台裝置上的分格下指令",
         "hint": "只作用於其他裝置送進來的訊息，這台裝置上的 agent 互傳不受影響。",
@@ -7874,7 +7893,7 @@
         "is-default": "使用中",
         "set-default": "切換到此帳號",
         "switching": "切換中…",
-        "not-signed-in": "尚未登入",
+        "not-signed-in": "未登入",
         "rename": "重新命名",
         "sign-in": "登入",
         "delete": "刪除",

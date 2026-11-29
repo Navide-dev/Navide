@@ -301,6 +301,25 @@
     "ranges-load-failed": "Não foi possível carregar os intervalos de endereços.",
     "ranges-save-failed": "Não foi possível salvar a alteração. Tente novamente."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "O Navide Cloud precisa que você entre de novo. A sincronização de dispositivos, a publicação no Marketplace e o compartilhamento estão pausados; seus painéis de CLI locais e os bots de chat não são afetados.",
+      "marketplace-expiring": "Seu token de desenvolvedor do Navide Marketplace expira em até {days} dias. Entrar de novo no Navide Cloud o renova.",
+      "marketplace-expired": "Seu token de desenvolvedor do Navide Marketplace expirou e a publicação está pausada. Entre de novo no Navide Cloud para retomar.",
+      "marketplace-needs-login": "O Navide Marketplace não aceita mais o token de desenvolvedor deste computador. Entre de novo no Navide Cloud.",
+      "cli-needs-login": "O login da conta de CLI \"{name}\" expirou. Entre de novo.",
+      "bot-needs-login": "O token do bot de chat \"{name}\" foi recusado, e o bot parou de enviar e receber. Defina o token de novo.",
+      "sign-in-again": "Entrar de novo"
+    },
+    "status": {
+      "signed-in": "Conectado",
+      "needs-login": "Precisa entrar de novo",
+      "expired": "Expirado",
+      "expiring": "Expira em breve",
+      "not-set": "Não definido",
+      "signed-out": "Não conectado"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Modelo",
@@ -7308,12 +7327,12 @@
       "first-pair-2": "Abra a janela da conta lá e aqui.",
       "first-pair-3": "Pressione “Parear” e confira se as duas telas mostram os mesmos seis dígitos.",
       "first-pair-title": "Para chegar a outro dispositivo",
-      "state-unconfigured": "Sem login",
+      "state-unconfigured": "Não conectado",
       "state-connecting": "Conectando…",
       "state-waiting-for-keychain": "Aguardando o chaveiro",
       "state-connected": "Conectado",
       "state-unreachable": "Não é possível acessar o servidor",
-      "state-unauthorized": "Token de acesso rejeitado",
+      "state-unauthorized": "Precisa entrar de novo",
       "policy": {
         "title": "Quem pode dar comandos aos panes deste dispositivo",
         "hint": "Aplica-se apenas a mensagens vindas de outros dispositivos. Os agents deste não são afetados.",
@@ -7874,7 +7893,7 @@
         "is-default": "Ativa",
         "set-default": "Trocar para esta conta",
         "switching": "Trocando…",
-        "not-signed-in": "Sem login",
+        "not-signed-in": "Não conectado",
         "rename": "Renomear",
         "sign-in": "Entrar",
         "delete": "Excluir",

@@ -301,6 +301,25 @@
     "ranges-load-failed": "No se pudieron cargar los rangos de direcciones.",
     "ranges-save-failed": "No se pudo guardar el cambio. Inténtalo de nuevo."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud necesita que vuelvas a iniciar sesión. La sincronización de dispositivos, la publicación en el Marketplace y el uso compartido están en pausa; tus paneles de CLI locales y los bots de chat no se ven afectados.",
+      "marketplace-expiring": "Tu token de desarrollador del Navide Marketplace caduca en {days} días como máximo. Volver a iniciar sesión en Navide Cloud lo renueva.",
+      "marketplace-expired": "Tu token de desarrollador del Navide Marketplace ha caducado y la publicación está en pausa. Vuelve a iniciar sesión en Navide Cloud para reanudarla.",
+      "marketplace-needs-login": "El Navide Marketplace ya no acepta el token de desarrollador de este equipo. Vuelve a iniciar sesión en Navide Cloud.",
+      "cli-needs-login": "El inicio de sesión de la cuenta de CLI «{name}» ha caducado. Vuelve a iniciar sesión.",
+      "bot-needs-login": "Se rechazó el token del bot de chat «{name}», así que dejó de enviar y recibir. Vuelve a configurar su token.",
+      "sign-in-again": "Volver a iniciar sesión"
+    },
+    "status": {
+      "signed-in": "Sesión iniciada",
+      "needs-login": "Hay que volver a iniciar sesión",
+      "expired": "Caducado",
+      "expiring": "Caduca pronto",
+      "not-set": "Sin configurar",
+      "signed-out": "Sin iniciar sesión"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Modelo",
@@ -7311,9 +7330,9 @@
       "state-unconfigured": "Sin iniciar sesión",
       "state-connecting": "Conectando…",
       "state-waiting-for-keychain": "Esperando al llavero",
-      "state-connected": "Conectado",
+      "state-connected": "Sesión iniciada",
       "state-unreachable": "No se puede acceder al servidor",
-      "state-unauthorized": "Token de acceso rechazado",
+      "state-unauthorized": "Hay que volver a iniciar sesión",
       "policy": {
         "title": "Quién puede dar órdenes a los panes de este dispositivo",
         "hint": "Solo se aplica a los mensajes que llegan de otros dispositivos. Los agents de este no se ven afectados.",
@@ -7874,7 +7893,7 @@
         "is-default": "Activa",
         "set-default": "Cambiar a esta cuenta",
         "switching": "Cambiando…",
-        "not-signed-in": "Sin sesión iniciada",
+        "not-signed-in": "Sin iniciar sesión",
         "rename": "Cambiar nombre",
         "sign-in": "Iniciar sesión",
         "delete": "Eliminar",

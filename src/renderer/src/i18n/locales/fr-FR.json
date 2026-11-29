@@ -301,6 +301,25 @@
     "ranges-load-failed": "Impossible de charger les plages d’adresses.",
     "ranges-save-failed": "Impossible d’enregistrer la modification. Réessayez."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud demande une nouvelle connexion. La synchronisation des appareils, la publication sur le Marketplace et le partage sont en pause ; vos panneaux CLI locaux et vos bots de chat ne sont pas touchés.",
+      "marketplace-expiring": "Votre jeton de développeur du Navide Marketplace expire dans {days} jours au plus. Se reconnecter à Navide Cloud le renouvelle.",
+      "marketplace-expired": "Votre jeton de développeur du Navide Marketplace a expiré et la publication est en pause. Reconnectez-vous à Navide Cloud pour la reprendre.",
+      "marketplace-needs-login": "Le Navide Marketplace n’accepte plus le jeton de développeur de cet ordinateur. Reconnectez-vous à Navide Cloud.",
+      "cli-needs-login": "La connexion du compte CLI « {name} » a expiré. Reconnectez-vous.",
+      "bot-needs-login": "Le jeton du bot de chat « {name} » a été refusé : ce bot n’envoie et ne reçoit plus rien. Redéfinissez son jeton.",
+      "sign-in-again": "Se reconnecter"
+    },
+    "status": {
+      "signed-in": "Connecté",
+      "needs-login": "Reconnexion nécessaire",
+      "expired": "Expiré",
+      "expiring": "Expire bientôt",
+      "not-set": "Non défini",
+      "signed-out": "Non connecté"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Modèle",
@@ -7313,7 +7332,7 @@
       "state-waiting-for-keychain": "En attente du trousseau",
       "state-connected": "Connecté",
       "state-unreachable": "Serveur injoignable",
-      "state-unauthorized": "Token d’accès refusé",
+      "state-unauthorized": "Reconnexion nécessaire",
       "policy": {
         "title": "Qui peut piloter les panes de cet appareil",
         "hint": "S’applique uniquement aux messages provenant d’autres appareils. Les agents de cet appareil ne sont pas concernés.",

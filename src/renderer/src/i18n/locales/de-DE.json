@@ -301,6 +301,25 @@
     "ranges-load-failed": "Die Adressbereiche konnten nicht geladen werden.",
     "ranges-save-failed": "Die Änderung konnte nicht gespeichert werden. Versuchen Sie es noch einmal."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud braucht eine neue Anmeldung. Gerätesynchronisierung, Veröffentlichen im Marketplace und Teilen sind pausiert; deine lokalen CLI-Bereiche und Chat-Bots sind nicht betroffen.",
+      "marketplace-expiring": "Dein Entwickler-Token für den Navide Marketplace läuft in höchstens {days} Tagen ab. Eine neue Anmeldung bei Navide Cloud verlängert es.",
+      "marketplace-expired": "Dein Entwickler-Token für den Navide Marketplace ist abgelaufen, das Veröffentlichen ist pausiert. Melde dich erneut bei Navide Cloud an, um fortzufahren.",
+      "marketplace-needs-login": "Der Navide Marketplace akzeptiert das Entwickler-Token dieses Computers nicht mehr. Melde dich erneut bei Navide Cloud an.",
+      "cli-needs-login": "Die Anmeldung des CLI-Kontos „{name}“ ist abgelaufen. Melde dich erneut an.",
+      "bot-needs-login": "Das Token des Chat-Bots „{name}“ wurde abgelehnt, der Bot sendet und empfängt nichts mehr. Lege sein Token neu fest.",
+      "sign-in-again": "Erneut anmelden"
+    },
+    "status": {
+      "signed-in": "Angemeldet",
+      "needs-login": "Neue Anmeldung nötig",
+      "expired": "Abgelaufen",
+      "expiring": "Läuft bald ab",
+      "not-set": "Nicht eingerichtet",
+      "signed-out": "Nicht angemeldet"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Modell",
@@ -7311,9 +7330,9 @@
       "state-unconfigured": "Nicht angemeldet",
       "state-connecting": "Verbindung wird hergestellt …",
       "state-waiting-for-keychain": "Warten auf Schlüsselbund",
-      "state-connected": "Verbunden",
+      "state-connected": "Angemeldet",
       "state-unreachable": "Server nicht erreichbar",
-      "state-unauthorized": "Zugriffstoken abgelehnt",
+      "state-unauthorized": "Neue Anmeldung nötig",
       "policy": {
         "title": "Wer Bereiche auf diesem Gerät steuern darf",
         "hint": "Gilt nur für Nachrichten, die von anderen Geräten eintreffen. Agents auf diesem Gerät sind nicht betroffen.",
