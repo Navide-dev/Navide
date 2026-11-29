@@ -55,6 +55,19 @@ export interface PaneCommanderMark {
   icon: string
   color: string
   state: CommanderState
+  /** The pane that opened this one: the commander's body, or a child for a grandchild. */
+  dispatcherPaneId: string
+  dispatcherName: string
+  /** The first 200 characters of the kickoff. */
+  task: string
+  openedAt: number
+}
+
+/** The dispatcher card a child pane's commander chip opens, at viewport x / y. */
+export interface DispatchCardAnchor {
+  paneId: string
+  x: number
+  y: number
 }
 
 export interface CommanderDetailData {
@@ -91,6 +104,9 @@ export function createCommanderStore() {
   /** The create dialog: open, and the pane it upgrades ('' = a new commander). */
   const createOpen = ref(false)
   const createPaneId = ref('')
+  /** The commander whose in-pane settings drawer is open; '' for none. */
+  const drawerId = ref('')
+  const dispatchCard = ref<DispatchCardAnchor | null>(null)
 
   let backend: CommanderBackend | null = null
   let offs: (() => void)[] = []
@@ -153,6 +169,7 @@ export function createCommanderStore() {
       const { [p.id]: _gone, ...keep } = trees.value
       trees.value = keep
       if (detailId.value === p.id) detailId.value = ''
+      if (drawerId.value === p.id) drawerId.value = ''
     }
   }
 
@@ -200,9 +217,17 @@ export function createCommanderStore() {
   const paneMarks = computed(() => {
     const out = new Map<string, PaneCommanderMark>()
     for (const c of commanders.value) {
-      for (const node of dispatchedNodes(trees.value[c.id])) {
+      const tree = trees.value[c.id]
+      const nodes = dispatchedNodes(tree)
+      const names = new Map<string, string>(nodes.map((n) => [n.pane_id, n.name]))
+      if (tree?.root.pane_id) names.set(tree.root.pane_id, tree.root.name)
+      for (const node of nodes) {
         if (!node.pane_id || node.closed_at) continue
-        out.set(node.pane_id, { commanderId: c.id, commanderName: c.name, icon: c.icon, color: c.color, state: node.state })
+        out.set(node.pane_id, {
+          commanderId: c.id, commanderName: c.name, icon: c.icon, color: c.color, state: node.state,
+          dispatcherPaneId: node.opened_by, dispatcherName: names.get(node.opened_by) ?? '',
+          task: node.task, openedAt: node.opened_at,
+        })
       }
     }
     return out
@@ -315,6 +340,28 @@ export function createCommanderStore() {
     detailId.value = id
   }
 
+  function openDrawer(id: string): void {
+    dispatchCard.value = null
+    drawerId.value = id
+  }
+
+  function openDispatchCard(paneId: string, at: { x: number; y: number }): void {
+    drawerId.value = ''
+    dispatchCard.value = { paneId, x: at.x, y: at.y }
+  }
+
+  function closeDispatchCard(): void {
+    dispatchCard.value = null
+  }
+
+  /** Replace the commander's memory file; null when refused (see opError). */
+  async function writeMemory(id: string, text: string): Promise<{ memory: string; masked: boolean } | null> {
+    const answer = await mutate('commander.memory_write', { id, text })
+    if (!answer) return null
+    applySummary(answer.commander)
+    return { memory: answer.memory, masked: answer.masked }
+  }
+
   function openCreate(paneId = ''): void {
     opError.value = ''
     createPaneId.value = paneId
@@ -322,11 +369,12 @@ export function createCommanderStore() {
   }
 
   return {
-    commanders, trees, loaded, listError, opError, busy, detailId, createOpen, createPaneId,
+    commanders, trees, loaded, listError, opError, busy, detailId, createOpen, createPaneId, drawerId, dispatchCard,
     paneMarks, bodyPanes, byId,
     swapPreview, swapCli,
     bind, unbind, refresh, loadTree,
     create, upgradePane, update, downgrade, archive, getDetail, openDetail, openCreate,
+    openDrawer, openDispatchCard, closeDispatchCard, writeMemory,
   }
 }
 

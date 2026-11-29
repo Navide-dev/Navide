@@ -193,6 +193,32 @@ async def commander_archive(session: Any, msg_id: str, msg_type: str, payload: d
         await broadcast_changed(c.id)
 
 
+async def commander_memory_write(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """Replace the commander's memory file with the drawer's edit. The store
+    masks anything credential-shaped and keeps the file 0600; the answer says
+    whether masking changed the text so the window can tell the user."""
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    commander_id = str(payload.get("id") or "")
+    text = payload.get("text")
+
+    def run() -> dict[str, Any]:
+        svc = _svc()
+        c = svc.store.get(commander_id)
+        if c.archived_at:
+            raise CommanderInvalid("commander is archived")
+        if not isinstance(text, str):
+            raise CommanderInvalid("memory_write needs a text string")
+        svc.store.write_memory(c.id, text)
+        memory = svc.store.read_memory(c.id)
+        return {"commander": svc.summary(c), "memory": memory, "masked": memory != text}
+
+    answer = await _run(session, msg_id, msg_type, run)
+    if answer is not None:
+        await session.send_json(make_response(msg_id, msg_type, answer))
+        await broadcast_changed(commander_id)
+
+
 HANDLERS = {
     "commander.list": commander_list,
     "commander.get": commander_get,
@@ -202,6 +228,7 @@ HANDLERS = {
     "commander.downgrade": commander_downgrade,
     "commander.update": commander_update,
     "commander.archive": commander_archive,
+    "commander.memory_write": commander_memory_write,
 }
 
 
