@@ -29,6 +29,9 @@ export interface Toast {
   action?: ToastAction
   /** A second button beside `action` (e.g. Copy next to Restore). */
   secondaryAction?: ToastAction
+  /** Set by a caller that wants one toast per subject: a later toast with the
+   *  same key replaces this one in place rather than stacking under it. */
+  key?: string
 }
 
 export interface ToastAction {
@@ -72,23 +75,38 @@ const promptValue = ref('')
 const dialogCheckbox = ref(false)
 let seq = 0
 const _toastTimers = new Map<number, ReturnType<typeof setTimeout>>()
+/** When each running timer started and how long it was set for, so a pause
+ *  can keep the time that is left. */
+const _toastArmed = new Map<number, { at: number; ms: number }>()
+/** Time left on a toast whose countdown is paused (pointer over it). */
+const _toastPaused = new Map<number, number>()
 const MAX_TOASTS = 6
+
+function clearToastTimer(id: number): void {
+  const h = _toastTimers.get(id)
+  if (h != null) { clearTimeout(h); _toastTimers.delete(id) }
+  _toastArmed.delete(id)
+}
+
+function armToast(id: number, ms: number): void {
+  clearToastTimer(id)
+  _toastTimers.set(id, setTimeout(() => { dismissToast(id) }, ms))
+  _toastArmed.set(id, { at: Date.now(), ms })
+}
 
 // ── Toast ─────────────────────────────────────────────────────────────────
 function toast(
   message: string,
-  opts: { type?: ToastType; duration?: number; variant?: ToastVariant; title?: string; icon?: string; action?: ToastAction; secondaryAction?: ToastAction } = {}
+  opts: { type?: ToastType; duration?: number; variant?: ToastVariant; title?: string; icon?: string; action?: ToastAction; secondaryAction?: ToastAction; key?: string } = {}
 ): void {
-  const id = ++seq
+  const existing = opts.key ? toasts.value.findIndex((t) => t.key === opts.key) : -1
+  const id = existing >= 0 ? toasts.value[existing].id : ++seq
   // Evict oldest toasts when the list is full to prevent unbounded growth.
-  if (toasts.value.length >= MAX_TOASTS) {
+  if (existing < 0 && toasts.value.length >= MAX_TOASTS) {
     const evicted = toasts.value.splice(0, toasts.value.length - MAX_TOASTS + 1)
-    for (const t of evicted) {
-      const h = _toastTimers.get(t.id)
-      if (h != null) { clearTimeout(h); _toastTimers.delete(t.id) }
-    }
+    for (const t of evicted) { clearToastTimer(t.id); _toastPaused.delete(t.id) }
   }
-  toasts.value.push({
+  const entry: Toast = {
     id,
     message,
     type: opts.type ?? 'info',
@@ -98,18 +116,37 @@ function toast(
     ...(opts.icon ? { icon: opts.icon } : {}),
     ...(opts.action ? { action: opts.action } : {}),
     ...(opts.secondaryAction ? { secondaryAction: opts.secondaryAction } : {}),
-  })
-  const duration = opts.duration ?? 4000
-  if (duration > 0) {
-    const h = setTimeout(() => { dismissToast(id) }, duration)
-    _toastTimers.set(id, h)
+    ...(opts.key ? { key: opts.key } : {}),
   }
+  if (existing >= 0) toasts.value.splice(existing, 1, entry)
+  else toasts.value.push(entry)
+  const duration = opts.duration ?? 4000
+  clearToastTimer(id)
+  if (duration <= 0) _toastPaused.delete(id)
+  else if (_toastPaused.has(id)) _toastPaused.set(id, duration) // still under the pointer
+  else armToast(id, duration)
 }
 
 function dismissToast(id: number): void {
-  const h = _toastTimers.get(id)
-  if (h != null) { clearTimeout(h); _toastTimers.delete(id) }
+  clearToastTimer(id)
+  _toastPaused.delete(id)
   toasts.value = toasts.value.filter((t) => t.id !== id)
+}
+
+/** Hold a toast's auto-dismiss countdown (the pointer is over it). */
+function pauseToast(id: number): void {
+  const armed = _toastArmed.get(id)
+  if (!armed) return
+  clearToastTimer(id)
+  _toastPaused.set(id, Math.max(0, armed.ms - (Date.now() - armed.at)))
+}
+
+/** Restart a paused countdown with the time it had left. */
+function resumeToast(id: number): void {
+  const left = _toastPaused.get(id)
+  if (left === undefined) return
+  _toastPaused.delete(id)
+  armToast(id, left)
 }
 
 /** Cancel-resolve any dialog currently on screen so its promise never hangs
@@ -215,6 +252,8 @@ export function useNotify() {
     dialogCheckbox,
     toast,
     dismissToast,
+    pauseToast,
+    resumeToast,
     alert,
     confirm,
     prompt,

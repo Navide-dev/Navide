@@ -494,9 +494,12 @@
     "push-badge-title-direct": "直接交給該 CLI，全程沒有經過分格的輸入框，你正在打的字不可能被一起送出",
     "expand-rail": "展開 CLI 互傳訊息",
     "leftover-cleared-title": "已清空輸入框・{pane}",
-    "leftover-cleared-body": "Navide 投遞訊息前清掉了輸入框裡中斷後留下的文字，免得它跟著一起送出。按「還原」會把它貼回輸入框，不會按 Enter。",
+    "leftover-cleared-title-count": "已清空輸入框 ×{count}・{pane}",
+    "leftover-cleared-body": "Navide 投遞訊息前清掉了輸入框裡中斷後留下的文字，免得它跟著一起送出。按「還原」會把它貼回輸入框，不會按 Enter；文字也保留在「訊息」面板。",
     "leftover-restore": "還原",
-    "leftover-copy": "複製"
+    "leftover-copy": "複製",
+    "leftover-delete": "刪除",
+    "leftover-section-title": "已清除的輸入框文字"
   },
   "shutdown": {
     "title": "正在關閉…",

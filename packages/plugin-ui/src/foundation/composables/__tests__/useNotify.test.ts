@@ -38,6 +38,46 @@ describe('useNotify', () => {
     }
   })
 
+  it('updates a toast with the same key in place instead of stacking a second one, and restarts its timer', () => {
+    vi.useFakeTimers()
+    try {
+      n.toast('one', { key: 'k', title: 'A (1)', duration: 1000 })
+      const id = n.toasts.value[0].id
+      vi.advanceTimersByTime(800)
+      n.toast('two', { key: 'k', title: 'A (2)', duration: 1000 })
+      expect(n.toasts.value).toHaveLength(1)
+      expect(n.toasts.value[0]).toMatchObject({ id, message: 'two', title: 'A (2)' })
+      vi.advanceTimersByTime(999)
+      expect(n.toasts.value).toHaveLength(1)
+      vi.advanceTimersByTime(1)
+      expect(n.toasts.value).toHaveLength(0)
+      n.toast('a', { key: 'x' })
+      n.toast('b', { key: 'y' })
+      expect(n.toasts.value).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('holds the countdown while paused (pointer over the toast) and resumes it with the time left', () => {
+    vi.useFakeTimers()
+    try {
+      n.toast('hover me', { duration: 1000 })
+      const id = n.toasts.value[0].id
+      vi.advanceTimersByTime(600)
+      n.pauseToast(id)
+      vi.advanceTimersByTime(10_000)
+      expect(n.toasts.value).toHaveLength(1)
+      n.resumeToast(id)
+      vi.advanceTimersByTime(399)
+      expect(n.toasts.value).toHaveLength(1)
+      vi.advanceTimersByTime(1)
+      expect(n.toasts.value).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('carries an opt-in action button and leaves it off a plain toast', () => {
     const run = vi.fn()
     n.toast('closed', { action: { label: 'Undo', run } })

@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Direkt an die CLI übergeben, ohne je das Eingabefeld des Bereichs zu erreichen, sodass nichts, was Sie gerade tippten, mit abgeschickt werden konnte",
     "expand-rail": "Nachrichten zwischen CLIs aufklappen",
     "leftover-cleared-title": "Eingabefeld geleert · {pane}",
-    "leftover-cleared-body": "Navide hat vor dem Zustellen einer Nachricht den Text geleert, den eine Unterbrechung im Eingabefeld hinterlassen hat, damit er nicht mitgesendet wird. „Wiederherstellen“ fügt ihn ohne Enter wieder ein.",
+    "leftover-cleared-title-count": "Eingabefeld geleert ×{count} · {pane}",
+    "leftover-cleared-body": "Navide hat vor dem Zustellen einer Nachricht den Text geleert, den eine Unterbrechung im Eingabefeld hinterlassen hat, damit er nicht mitgesendet wird. „Wiederherstellen“ fügt ihn ohne Enter wieder ein; der Text bleibt außerdem im Nachrichtenbereich erhalten.",
     "leftover-restore": "Wiederherstellen",
-    "leftover-copy": "Kopieren"
+    "leftover-copy": "Kopieren",
+    "leftover-delete": "Löschen",
+    "leftover-section-title": "Geleerter Eingabetext"
   },
   "shutdown": {
     "title": "Wird beendet …",

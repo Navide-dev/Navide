@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Transmis directement à la CLI sans jamais passer par la zone de saisie du pane : rien de ce que vous tapiez n’a pu être envoyé avec",
     "expand-rail": "Développer les messages entre CLI",
     "leftover-cleared-title": "Zone de saisie vidée · {pane}",
-    "leftover-cleared-body": "Navide a vidé le texte qu’une interruption avait laissé dans la zone de saisie avant de livrer un message, pour qu’il ne parte pas avec. « Restaurer » le recolle sans appuyer sur Entrée.",
+    "leftover-cleared-title-count": "Zone de saisie vidée ×{count} · {pane}",
+    "leftover-cleared-body": "Navide a vidé le texte qu’une interruption avait laissé dans la zone de saisie avant de livrer un message, pour qu’il ne parte pas avec. « Restaurer » le recolle sans appuyer sur Entrée ; le texte reste aussi dans le panneau des messages.",
     "leftover-restore": "Restaurer",
-    "leftover-copy": "Copier"
+    "leftover-copy": "Copier",
+    "leftover-delete": "Supprimer",
+    "leftover-section-title": "Texte vidé de la zone de saisie"
   },
   "shutdown": {
     "title": "Arrêt en cours…",
