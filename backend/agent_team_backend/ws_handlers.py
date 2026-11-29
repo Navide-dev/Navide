@@ -67,6 +67,7 @@ from .mcp_settings import (
 from .plan_index import resolve_plan_root
 from .stages_store import GraphNonLinearError, StoreNotFound, StoreRefused
 from .plan_provisioning import SPEC_FILENAME, TEMPLATE_FILENAME, ensure_plan_assets
+from .profiles_store import HomeOwnerError
 from .profiles_store import SUPPORTED_AGENT_KEYS as PROFILE_AGENT_KEYS
 from .skills_events import notify_skills_changed
 from .skills_store import (
@@ -2946,7 +2947,12 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
             return
         async with app.credential_vault.switch_lock(agent_key):
             active_id = app.cli_profiles_store.list()["defaults"].get(agent_key)
-            if active_id is None:
+            single = getattr(app.credential_vault, "claude_single_login", None)
+            if agent_key == "claude" and callable(single) and await vault_to_thread(single):
+                # One login per account: Default's login is in its own dir
+                # unless it owns ~/.claude — never another account's live one.
+                await vault_to_thread(app.credential_vault.clear_claude_login, "__default__")
+            elif active_id is None:
                 clear_fn = getattr(app.credential_vault, "clear_live", None)
                 if callable(clear_fn):
                     await vault_to_thread(clear_fn, agent_key)
@@ -3020,6 +3026,42 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
                 )
             )
             return
+        owns_home = getattr(app.credential_vault, "claude_owns_home", None)
+        if agent_key == "claude" and callable(owns_home) and await vault_to_thread(
+            owns_home, profile_id
+        ):
+            # This account's login IS ~/.claude. Hand the real home to the
+            # built-in Default first, so that login never belongs to no
+            # account; the store refuses the delete until it moved.
+            home_panes = _running_home_terminals(profile_id)
+            if home_panes:
+                await session.send_json(
+                    make_error(
+                        msg_id, msg_type, "HOME_LOGIN_IN_USE",
+                        f"{len(home_panes)} running claude pane(s) use this account's "
+                        "login in ~/.claude; close them before deleting it",
+                        {"count": len(home_panes), "agent_key": agent_key},
+                    )
+                )
+                return
+            from .claude_login_migration import release_claude_home
+
+            try:
+                await vault_to_thread(
+                    release_claude_home, app.credential_vault, app.cli_profiles_store, profile_id
+                )
+            except Exception as err:  # noqa: BLE001 — nothing is deleted then
+                app.log.warning(
+                    "moving ~/.claude away from claude/%s failed: %s", profile_id, type(err).__name__
+                )
+                await session.send_json(
+                    make_error(
+                        msg_id, msg_type, "HOME_OWNER_MOVE_FAILED",
+                        "this account's login in ~/.claude could not be handed to "
+                        "Default; the account was not deleted",
+                    )
+                )
+                return
         # Remove secrets the archived slot dir cannot carry (claude's slot
         # Keychain item + oauth-account.json) and any leftover login home,
         # BEFORE the store renames the slot dir away. Cleanup failures must
@@ -3039,6 +3081,11 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
                 make_error(msg_id, msg_type, "BAD_REQUEST", _profile_error(err))
             )
             return
+        except HomeOwnerError as err:
+            await session.send_json(
+                make_error(msg_id, msg_type, "HOME_OWNER", _profile_error(err))
+            )
+            return
     await _broadcast_profiles_changed("delete")
     await session.send_json(
         make_response(
@@ -3047,6 +3094,25 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
             {"profiles": doc["profiles"], "defaults": doc["defaults"]},
         )
     )
+
+
+def _running_home_terminals(profile_id: str) -> list[str]:
+    """Terminal ids of the live claude panes on the real ~/.claude login:
+    filed under ``profile_id``, or running on no account dir of their own."""
+    from . import app
+
+    running: list[str] = []
+    for tid, owner in list(app._PTY_OWNERS.items()):
+        lookup = getattr(getattr(owner, "terminals", None), "get", None)
+        term = lookup(tid) if callable(lookup) else None
+        if term is None or getattr(term, "closed", False) or term.agent_key != "claude":
+            continue
+        metadata = getattr(term, "metadata", {}) or {}
+        if metadata.get("login_profile_id"):
+            continue
+        if metadata.get("profile_id") == profile_id or not metadata.get(ACCOUNT_DIR_METADATA_KEY):
+            running.append(tid)
+    return running
 
 
 def _running_account_dir_terminals(profile_id: str) -> list[str]:

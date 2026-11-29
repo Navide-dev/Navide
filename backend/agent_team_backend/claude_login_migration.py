@@ -17,7 +17,9 @@ another went stale. Afterwards each account has exactly one login, in
    account, is kept and reported, never written over.
 3. Only once the one login reads back as written are the other copies
    removed — each backed up first to an owner-only file on this machine
-   (``<profiles_root>/claude/.login-backups``, deleted after 7 days).
+   (``<profiles_root>/claude/.login-backups``: never inside a synced
+   folder, excluded from Time Machine on macOS, deleted after 7 days by the
+   purge every app start runs).
 4. An account left without a usable login is told through the identity
    notice (window + chats, with a sign-in button).
 
@@ -28,6 +30,7 @@ the next startup retries what is left.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -103,62 +106,110 @@ def backup_dir(vault: CredentialVault) -> Path:
     return vault.slot_dir("claude", BACKUP_DIRNAME)
 
 
-def _exclude_from_backups(vault: CredentialVault, directory: Path) -> None:
-    """Keep the backup folder out of Time Machine: it must never leave this
-    machine. Best effort."""
-    if vault._is_macos:
-        try:
-            subprocess.run(
-                ["tmutil", "addexclusion", os.fspath(directory)],
-                capture_output=True, timeout=10, check=False,
-            )
-        except Exception as err:  # noqa: BLE001
-            log.warning("cannot exclude the login backups from Time Machine: %s", err)
+#: Folders a sync client uploads, relative to the home. A backup must never
+#: sit inside one, through a symlink or otherwise.
+_SYNCED_ROOTS = (
+    ("Library", "Mobile Documents"),  # iCloud Drive
+    ("Library", "CloudStorage"),      # Dropbox / OneDrive / Google Drive (File Provider)
+    ("Dropbox",),
+    ("OneDrive",),
+    ("Google Drive",),
+    ("iCloud Drive",),
+)
+
+
+class BackupNotLocal(RuntimeError):
+    """The backup folder could not be proven to stay on this machine."""
+
+
+def _tmutil(args: list[str]) -> tuple[int, str]:
+    """Run ``tmutil`` (macOS); tests replace this."""
+    done = subprocess.run(
+        ["tmutil", *args], capture_output=True, text=True, timeout=30, check=False,
+    )
+    return done.returncode, done.stdout or ""
+
+
+def _ensure_local_only(vault: CredentialVault, directory: Path) -> None:
+    """Prove the backup folder stays on this machine, or raise: not inside a
+    synced folder (its real path, so a symlink cannot hide one), and on
+    macOS excluded from Time Machine — checked every time, added when
+    missing, and checked again."""
+    real = Path(os.path.realpath(directory))
+    home = Path(os.path.realpath(vault._real_home))
+    for parts in _SYNCED_ROOTS:
+        synced = home.joinpath(*parts)
+        if real == synced or synced in real.parents:
+            raise BackupNotLocal(f"the login backups would sit in a synced folder ({'/'.join(parts)})")
+    if not vault._is_macos:
+        return
+
+    def excluded() -> bool:
+        rc, out = _tmutil(["isexcluded", os.fspath(real)])
+        return rc == 0 and "[Excluded]" in out
+
+    try:
+        if excluded():
+            return
+        _tmutil(["addexclusion", os.fspath(real)])
+        if excluded():
+            return
+    except Exception as err:  # noqa: BLE001
+        raise BackupNotLocal(f"tmutil failed: {type(err).__name__}") from None
+    raise BackupNotLocal("the login backups could not be excluded from Time Machine")
 
 
 def _backup(vault: CredentialVault, slot_id: str, source: str, creds: LiveCredentials) -> None:
-    """Save one copy before it is removed. Raises when it cannot be saved:
-    nothing is removed without its backup."""
+    """Save one copy before it is removed. Raises when it cannot be saved, or
+    when the folder cannot be proven local: nothing is removed without its
+    backup. The file name starts with its time (ns), so the purge never has
+    to open a backup to age it."""
     directory = backup_dir(vault)
-    fresh = not directory.exists()
     secret_files.make_private_dir(directory)
-    if fresh:
-        _exclude_from_backups(vault, directory)
+    _ensure_local_only(vault, directory)
     name = f"{time.time_ns()}-{slot_id}-{source}.json"
     _write_private(directory / name, json.dumps({
         "slot": slot_id,
         "source": source,
-        "savedAt": time.time(),
         "secret": creds.secret,
         "account": creds.account,
     }))
 
 
+def _saved_at(path: Path) -> float | None:
+    stamp = path.name.split("-", 1)[0]
+    if stamp.isdigit():
+        return int(stamp) / 1e9
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
 def purge_backups(vault: CredentialVault, *, now: float | None = None) -> int:
-    """Delete backups older than 7 days. Returns how many went."""
+    """Delete backups 7 days old or older; run at every app start. Safe to
+    repeat and to race: a missing folder or a file already gone is no error.
+    Never opens a backup. Returns how many went."""
     directory = backup_dir(vault)
-    if not directory.is_dir():
-        return 0
     now = time.time() if now is None else now
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return 0
     removed = 0
-    for path in directory.iterdir():
+    for path in entries:
         if path.is_symlink() or not path.is_file():
             continue
-        saved = None
-        data = _parse_json_dict(_read_private_text(path))
-        if data is not None and isinstance(data.get("savedAt"), (int, float)):
-            saved = float(data["savedAt"])
-        if saved is None:
-            try:
-                saved = path.stat().st_mtime
-            except OSError:
-                continue
-        if now - saved >= BACKUP_TTL_S:
-            try:
-                path.unlink()
-                removed += 1
-            except OSError as err:
-                log.warning("cannot remove an expired login backup: %s", err)
+        saved = _saved_at(path)
+        if saved is None or now - saved < BACKUP_TTL_S:
+            continue
+        try:
+            path.unlink()
+            removed += 1
+        except FileNotFoundError:
+            pass
+        except OSError as err:
+            log.warning("cannot remove an expired login backup: %s", type(err).__name__)
     return removed
 
 
@@ -277,7 +328,6 @@ def _consolidate(vault: CredentialVault, slot_id: str, now_ms: float) -> Account
 
 def migrate(vault: CredentialVault, store, *, now_ms: float | None = None) -> list[AccountResult]:
     """Blocking; call inside ``switch_lock("claude")``, off the event loop."""
-    purge_backups(vault)
     done = vault.slot_dir("claude", DONE_MARKER)
     if done.exists():
         return []
@@ -302,6 +352,38 @@ def migrate(vault: CredentialVault, store, *, now_ms: float | None = None) -> li
         except OSError as err:
             log.warning("cannot write the claude login migration marker: %s", err)
     return results
+
+
+def release_claude_home(vault: CredentialVault, store, slot_id: str) -> bool:
+    """Before ``slot_id`` is deleted: if it owns ``~/.claude``, give the real
+    home to the built-in Default so its login never belongs to no account.
+    Default's own login (its config dir) moves into ``~/.claude``; with none,
+    ``~/.claude`` is signed out and Default needs a sign-in. The leaving
+    account's login is backed up first. Raises on any failure — the caller
+    must then not delete the account. Returns True when ownership moved.
+    Blocking; call inside ``switch_lock("claude")``.
+
+    A crash before the owner is recorded leaves the account undeleted and a
+    retry writes the same login again; Default's old dir copy is removed only
+    after the owner is recorded (a crash in between leaves an unused copy).
+    """
+    if slot_id == DEFAULT_SLOT_ID or not vault.claude_owns_home(slot_id):
+        return False
+    default_dir = vault.account_dir_path(DEFAULT_SLOT_ID)  # gone once Default owns ~/.claude
+    leaving = vault.read_live("claude", strict=True)
+    default = vault.read_claude_dir_copy(DEFAULT_SLOT_ID, strict=True)
+    if leaving.secret is not None and leaving.secret != default.secret:
+        _backup(vault, slot_id, "home-on-delete", leaving)
+    if default.secret is not None:
+        vault.write_live("claude", default)
+        if vault.read_live("claude", strict=True).secret != default.secret:
+            raise RuntimeError("Default's login did not read back from ~/.claude")
+    else:
+        vault.clear_live("claude")
+    store.set_home_owner("claude", DEFAULT_SLOT_ID)
+    if default.secret is not None:
+        vault.remove_claude_dir_login_at(default_dir)
+    return True
 
 
 def _label(store, slot_id: str) -> str:
@@ -341,6 +423,10 @@ async def _announce_failure(failed: list[str]) -> None:
 
 async def run_at_startup(vault: CredentialVault, store) -> list[AccountResult]:
     """The app's startup hook. Never raises."""
+    try:
+        await asyncio.to_thread(purge_backups, vault)
+    except Exception as err:  # noqa: BLE001
+        log.warning("purging old claude login backups failed: %s", type(err).__name__)
     try:
         async with vault.switch_lock("claude"):
             results = await vault_to_thread(migrate, vault, store)

@@ -202,6 +202,11 @@ def _clean_name(name: str) -> str:
     return kept
 
 
+class HomeOwnerError(ValueError):
+    """The account's login lives in the real home: move the ownership
+    (``claude_login_migration.release_claude_home``) before deleting it."""
+
+
 class CliProfilesStore:
     """SQLite-backed registry of CLI account profiles (kv document, lazy dirs)."""
 
@@ -456,6 +461,12 @@ class CliProfilesStore:
             )
             if profile is None:
                 raise KeyError(f"profile not found: {profile_id}")
+            if doc["homeOwners"].get(str(profile.get("agentKey") or "")) == profile_id:
+                # Deleting it would leave the real home's login with no
+                # account: the ownership moves first, or nothing is deleted.
+                raise HomeOwnerError(
+                    f"profile {profile_id} owns the real home's login; move it first"
+                )
             doc["profiles"] = [p for p in doc["profiles"] if p.get("id") != profile_id]
             for key, value in list(doc["defaults"].items()):
                 if value == profile_id:

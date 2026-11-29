@@ -1975,6 +1975,15 @@ class CredentialVault:
             return self.read_live("claude", strict=strict)
         return self.read_claude_dir_copy(slot, strict=strict)
 
+    def clear_claude_login(self, slot_id: str | None) -> None:
+        """Sign the account out: remove its one login, wherever it lives. For
+        the home owner that is the live login (and its display account)."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        if self.claude_owns_home(slot):
+            self.clear_live("claude")
+        else:
+            self.remove_claude_dir_copy(slot)
+
     def claude_login_identity(self, slot_id: str | None) -> dict | None:
         """The display-only ``oauthAccount`` of the account's one login."""
         if self.claude_owns_home(slot_id):
@@ -1994,7 +2003,10 @@ class CredentialVault:
         return LiveCredentials(secret=secret, account=self.account_dir_identity(slot_id))
 
     def remove_claude_dir_copy(self, slot_id: str) -> None:
-        directory = self.account_dir_path(slot_id)
+        self.remove_claude_dir_login_at(self.account_dir_path(slot_id))
+
+    def remove_claude_dir_login_at(self, directory: Path) -> None:
+        """Remove the login Claude Code keeps for config dir ``directory``."""
         if self._is_macos:
             self._keychain_delete(legacy_claude_keychain_service(directory))
         (directory / ".credentials.json").unlink(missing_ok=True)

@@ -24,7 +24,7 @@ from agent_team_backend.credential_vault import (
     claude_login_freshness,
     legacy_claude_keychain_service,
 )
-from agent_team_backend.profiles_store import CliProfilesStore
+from agent_team_backend.profiles_store import CliProfilesStore, HomeOwnerError
 from tests.test_credential_vault import FakeSecurity
 
 DAY_MS = 24 * 3600 * 1000.0
@@ -43,12 +43,30 @@ def _login(tag: str, *, ends_in_days: float | None = 20, taken_days_ago: float =
     return json.dumps({"claudeAiOauth": oauth}, separators=(",", ":"))
 
 
+class FakeTmutil:
+    """Stands in for ``tmutil``: the Time Machine exclusion is a real system
+    setting, never touched by tests."""
+
+    def __init__(self, can_exclude: bool = True) -> None:
+        self.excluded: set[str] = set()
+        self.can_exclude = can_exclude
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args: list[str]) -> tuple[int, str]:
+        self.calls.append(list(args))
+        verb, path = args
+        if verb == "addexclusion" and self.can_exclude:
+            self.excluded.add(path)
+        if verb == "isexcluded":
+            return 0, ("[Excluded]    " if path in self.excluded else "[Included]    ") + path
+        return 0, ""
+
+
 @pytest.fixture(autouse=True)
-def _no_tmutil(monkeypatch):
-    """The Time Machine exclusion is a real system call: never in tests."""
-    calls: list[Path] = []
-    monkeypatch.setattr(mig, "_exclude_from_backups", lambda _vault, d: calls.append(d))
-    return calls
+def tm(monkeypatch) -> FakeTmutil:
+    fake = FakeTmutil()
+    monkeypatch.setattr(mig, "_tmutil", fake)
+    return fake
 
 
 def _account(email: str) -> dict:
@@ -365,3 +383,121 @@ def test_no_token_reaches_the_log(tmp_path: Path, caplog) -> None:
     with caplog.at_level("DEBUG"):
         asyncio.run(mig.run_at_startup(vault, store))
     assert "fake-rt-" not in caplog.text and "fake-at-" not in caplog.text
+
+
+# ---- backups stay on this machine ----
+
+
+def test_backup_folder_is_excluded_from_time_machine_before_any_write(tmp_path: Path, tm) -> None:
+    vault, store, sec = _setup(tmp_path)
+    b = _new(store, "B")
+    _put_dir(vault, sec, b, _login("b", ends_in_days=20), "b@example.com")
+    _put_slot(vault, sec, b, _login("old", ends_in_days=2), "b@example.com")
+    _run(vault, store)
+    real = os.path.realpath(mig.backup_dir(vault))
+    assert real in tm.excluded
+    assert ["addexclusion", real] in tm.calls
+
+
+def test_nothing_is_removed_when_the_backups_cannot_be_kept_local(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(mig, "_tmutil", FakeTmutil(can_exclude=False))
+    vault, store, sec = _setup(tmp_path)
+    b = _new(store, "B")
+    _put_dir(vault, sec, b, _login("b", ends_in_days=20), "b@example.com")
+    _put_slot(vault, sec, b, _login("old", ends_in_days=2), "b@example.com")
+    results = _run(vault, store)
+    assert results[b].action == mig.FAILED
+    assert sec.items[f"Navide CLI account claude-{b}"] == _login("old", ends_in_days=2)
+    assert list(mig.backup_dir(vault).iterdir()) == []
+
+
+def test_backups_never_land_in_a_synced_folder(tmp_path: Path) -> None:
+    vault, store, sec = _setup(tmp_path, platform="linux")
+    icloud = tmp_path / "home" / "Library" / "Mobile Documents" / "x"
+    icloud.mkdir(parents=True)
+    vault.slot_dir("claude", "").mkdir(parents=True, exist_ok=True)
+    os.symlink(icloud, mig.backup_dir(vault))
+    with pytest.raises(mig.BackupNotLocal):
+        mig._backup(vault, "b", "slot", LiveCredentials(secret=_login("b")))
+    assert list(icloud.iterdir()) == []
+
+
+def test_purge_runs_at_every_start_and_repeats_safely(tmp_path: Path) -> None:
+    vault, store, _ = _setup(tmp_path)
+    assert mig.purge_backups(vault) == 0  # no folder yet
+    mig._backup(vault, "b", "slot", LiveCredentials(secret=_login("b")))
+    old = mig.backup_dir(vault) / f"{int((time.time() - 8 * 24 * 3600) * 1e9)}-b-slot.json"
+    old.write_text("{}", encoding="utf-8")
+    vault.slot_dir("claude", mig.DONE_MARKER).touch()  # migration long done
+    asyncio.run(mig.run_at_startup(vault, store))
+    assert not old.exists()
+    assert len(list(mig.backup_dir(vault).iterdir())) == 1
+    assert mig.purge_backups(vault) == 0
+    assert mig.purge_backups(vault) == 0
+
+
+# ---- deleting the account that owns ~/.claude ----
+
+
+def _owner_setup(tmp_path: Path, *, default_login: bool):
+    vault, store, sec = _setup(tmp_path)
+    a = _new(store, "A")
+    store.set_default("claude", a)
+    _put_live(tmp_path, sec, _login("a"), "a@example.com")
+    if default_login:
+        _put_slot(vault, sec, DEFAULT_SLOT_ID, _login("def"), "def@example.com")
+    _run(vault, store)
+    assert store.get_home_owner("claude") == a
+    return vault, store, sec, a
+
+
+def test_the_home_owner_cannot_be_deleted_before_its_home_moves(tmp_path: Path) -> None:
+    vault, store, sec, a = _owner_setup(tmp_path, default_login=True)
+    with pytest.raises(HomeOwnerError):
+        store.delete(a)
+    assert store.get(a) is not None
+    assert sec.items[CLAUDE_LIVE_KEYCHAIN_SERVICE] == _login("a")
+
+
+def test_deleting_the_home_owner_hands_home_to_default_with_its_login(tmp_path: Path) -> None:
+    vault, store, sec, a = _owner_setup(tmp_path, default_login=True)
+    default_dir = vault.account_dir_path(DEFAULT_SLOT_ID)
+    assert mig.release_claude_home(vault, store, a) is True
+    assert store.get_home_owner("claude") == DEFAULT_SLOT_ID
+    assert vault.claude_config_dir(DEFAULT_SLOT_ID) == tmp_path / "home" / ".claude"
+    assert sec.items[CLAUDE_LIVE_KEYCHAIN_SERVICE] == _login("def")
+    live_json = json.loads((tmp_path / "home" / ".claude.json").read_text(encoding="utf-8"))
+    assert live_json["oauthAccount"] == _account("def@example.com")
+    assert legacy_claude_keychain_service(default_dir) not in sec.items
+    assert any("-home-on-delete" in p.name for p in mig.backup_dir(vault).iterdir())
+    store.delete(a)
+    assert store.get(a) is None
+    # Second call: nothing left to move.
+    assert mig.release_claude_home(vault, store, DEFAULT_SLOT_ID) is False
+
+
+def test_deleting_the_home_owner_without_a_default_login_signs_home_out(tmp_path: Path) -> None:
+    vault, store, sec, a = _owner_setup(tmp_path, default_login=False)
+    assert mig.release_claude_home(vault, store, a) is True
+    assert CLAUDE_LIVE_KEYCHAIN_SERVICE not in sec.items
+    assert "oauthAccount" not in json.loads((tmp_path / "home" / ".claude.json").read_text(encoding="utf-8"))
+    assert store.get_home_owner("claude") == DEFAULT_SLOT_ID
+    store.delete(a)
+
+
+def test_a_failed_move_keeps_the_owner_and_the_account(tmp_path: Path, monkeypatch) -> None:
+    vault, store, sec, a = _owner_setup(tmp_path, default_login=True)
+    monkeypatch.setattr(mig, "_tmutil", FakeTmutil(can_exclude=False))
+    with pytest.raises(mig.BackupNotLocal):
+        mig.release_claude_home(vault, store, a)
+    assert store.get_home_owner("claude") == a
+    assert sec.items[CLAUDE_LIVE_KEYCHAIN_SERVICE] == _login("a")
+    with pytest.raises(HomeOwnerError):
+        store.delete(a)
+
+
+def test_clearing_default_never_touches_the_home_owners_login(tmp_path: Path) -> None:
+    vault, store, sec, a = _owner_setup(tmp_path, default_login=True)
+    vault.clear_claude_login(DEFAULT_SLOT_ID)
+    assert sec.items[CLAUDE_LIVE_KEYCHAIN_SERVICE] == _login("a")
+    assert vault.read_claude_login(DEFAULT_SLOT_ID).secret is None
