@@ -293,3 +293,62 @@ def test_watcher_maps_the_store_journal_to_the_store(store) -> None:
         handler.on_modified(SimpleNamespace(is_directory=False, src_path=str(db.with_name(name))))
     # A journal of a file no reader claims is not mapped (nor queued).
     assert queued == [db, db]
+
+
+# ── Formatted-view steps (entries) ────────────────────────────────────────
+# Content shapes are pi-ai's (packages/ai/src/types.ts), which OpenClaw runs on:
+# toolCall {id, name, arguments}; toolResult {toolCallId, content, isError}.
+
+def test_tool_messages_and_mid_turn_words_become_steps(store) -> None:
+    from agent_team_backend.log_readers.base import tool_call_entry, tool_result_entry
+
+    db, con = store
+    _row(con, KEY, 0, {"type": "session"})
+    reader = openclaw.OpenclawLogReader()
+    seen: set[str] = set()
+    reader.parse_activity(db, seen)
+
+    _row(con, KEY, 1, _msg("user", "run it"), "user")
+    _row(con, KEY, 2, _msg("assistant", [
+        {"type": "thinking", "thinking": "hidden"},
+        {"type": "text", "text": "Let me look."},
+        {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}},
+        {"type": "toolCall", "id": "c2", "name": "read", "arguments": {"path": "x"}},
+    ], stopReason="toolUse"), "assistant")
+    _row(con, KEY, 3, _msg("toolResult", [{"type": "text", "text": "a.py"}, {"type": "image", "data": "iVBO", "mimeType": "image/png"}],
+                           toolCallId="c1", toolName="bash", isError=False), "toolResult")
+    _row(con, KEY, 4, _msg("toolResult", [{"type": "text", "text": "no such file"}],
+                           toolCallId="c2", toolName="read", isError=True), "toolResult")
+    _row(con, KEY, 5, _msg("assistant", [{"type": "text", "text": "done"}], stopReason="stop"), "assistant")
+    user, call, ok, failed, end = reader.parse_activity(db, seen)
+
+    assert user.entries == []
+    assert call.entries == [
+        {"kind": "text", "text": "Let me look."},
+        tool_call_entry("c1", "bash", {"command": "ls"}),
+        tool_call_entry("c2", "read", {"path": "x"}),
+    ]
+    assert ok.entries == [tool_result_entry("c1", "a.py\n[Image]")]
+    assert failed.entries == [tool_result_entry("c2", "no such file", is_error=True)]
+    assert end.event_type == "turn_complete" and end.text == "done" and end.entries == []
+
+
+def test_prompt_images_become_image_steps(store, tmp_path, monkeypatch) -> None:
+    import base64
+    from pathlib import Path
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    db, con = store
+    _row(con, KEY, 0, {"type": "session"})
+    reader = openclaw.OpenclawLogReader()
+    seen: set[str] = set()
+    reader.parse_activity(db, seen)
+    png = base64.b64encode(b"\x89PNG-claw").decode()
+    _row(con, KEY, 1, _msg("user", [
+        {"type": "text", "text": "look"},
+        {"type": "image", "data": png, "mimeType": "image/png"},
+    ]), "user")
+    (user,) = reader.parse_activity(db, seen)
+    assert user.detail == "user" and user.text == "look"
+    (image,) = user.entries
+    assert image["label"] == "[Image #1]" and Path(image["path"]).read_bytes() == b"\x89PNG-claw"
