@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
 import pytest
 
 from agent_team_backend.cli_vendors.kimi import KimiLogReader
-from agent_team_backend.log_readers.base import activity_high_water
+from agent_team_backend.log_readers.base import (
+    activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
+)
 
 _SID = "session_4d4a11fe-b08a-46df-9f86-685589531e65"
 
@@ -621,3 +627,59 @@ def test_parse_activity_resumes_after_an_append(fake_kimi_home: Path, monkeypatc
     assert_resumes(KimiLogReader, wire, [
         _prompt("second", time=4), _text_part("two", time=5), _usage(10, 0, 5, time=6),
     ], monkeypatch)
+
+
+# ---- Formatted-view steps (ActivityEvent.entries) --------------------------
+# Shapes follow kimi 0.39.0's wire records: context.append_loop_event carries
+# content.part {part: text|think}, tool.call {toolCallId, name, args} and
+# tool.result {toolCallId, result {output, isError}}; a prompt image is an
+# image_url part whose url is a data URL, or — above 4 KiB of base64 — a
+# `blobref:<mime>;<sha256>` naming raw bytes in the agent's blobs/ dir.
+
+
+def _loop(event: dict, time: int) -> dict:
+    return {"type": "context.append_loop_event", "event": event, "time": time}
+
+
+def test_parse_activity_records_steps_tools_and_images(
+    fake_kimi_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    png = b"\x89PNG\r\n\x1a\n" + b"3" * 8
+    small = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    wire = _session(fake_kimi_home, "/x")
+    digest = "f" * 64
+    (wire.parent / "blobs").mkdir(parents=True)
+    (wire.parent / "blobs" / digest).write_bytes(png)
+    _write_jsonl(wire, [
+        {"type": "turn.prompt", "time": 1, "input": [
+            {"type": "text", "text": "what are these"},
+            {"type": "image_url", "imageUrl": {"url": small}},
+            {"type": "image_url", "imageUrl": {"url": f"blobref:image/png;{digest}"}},
+            {"type": "image_url", "imageUrl": {"url": "blobref:image/png;../../escape"}},
+        ]},
+        _loop({"type": "content.part", "part": {"type": "think", "think": "hmm"}}, 2),
+        _loop({"type": "content.part", "part": {"type": "text", "text": "Let me look."}}, 3),
+        _loop({"type": "tool.call", "toolCallId": "c1", "name": "Shell", "args": {"command": "ls"}}, 4),
+        _loop({"type": "tool.result", "toolCallId": "c1", "result": {"output": "a.py"}}, 5),
+        _loop({"type": "tool.result", "toolCallId": "c2", "result": {"output": "denied", "isError": True}}, 6),
+        _loop({"type": "content.part", "part": {"type": "text", "text": "One file."}}, 7),
+        {"type": "turn.ended", "turnId": 0, "reason": "done", "time": 8},
+    ])
+    events = KimiLogReader().parse_activity(wire, set())
+    prompt = events[0].entries
+    assert prompt[0] == {"kind": "prompt", "text": "what are these"}
+    assert [e["label"] for e in prompt[1:]] == ["[Image #1]", "[Image #2]", "[Image #3]"]
+    assert Path(prompt[1]["path"]).read_bytes() == png
+    assert Path(prompt[2]["path"]).read_bytes() == png
+    assert "path" not in prompt[3]  # a ref outside blobs/ is shown as its label only
+    steps = [e.entries for e in events if e.detail == "loop"]
+    assert steps == [
+        [text_entry("Let me look.")],
+        [tool_call_entry("c1", "Shell", {"command": "ls"})],
+        [tool_result_entry("c1", "a.py")],
+        [tool_result_entry("c2", "denied", is_error=True)],
+        [text_entry("One file.")],
+    ]
+    done = [e for e in events if e.event_type == "turn_complete"]
+    assert [e.text for e in done] == ["One file."] and not done[0].entries

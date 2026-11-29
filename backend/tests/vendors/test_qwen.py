@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import os
 from pathlib import Path
 
 import pytest
 
 from agent_team_backend.log_readers.attribution import Attribution
 from agent_team_backend.log_readers.claude import encode_claude_cwd
-from agent_team_backend.log_readers.base import TokenUsage, activity_high_water
+from agent_team_backend.log_readers.base import (
+    TokenUsage,
+    activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
+)
 from agent_team_backend.log_readers.qwen import QwenLogReader
 
 _SID = "1f0b9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a1b"
@@ -716,7 +724,8 @@ def test_parse_activity_without_background_work_emits_no_background_events(
     _go_quiet(f, monkeypatch)
     events = reader.parse_activity(f, set())
     assert _qwen_bg_events(events) == []
-    assert [e.detail for e in events] == ["user", "assistant", "idle"]
+    # The tool_result line carries its output for the Formatted view only.
+    assert [e.detail for e in events] == ["user", "tool_result", "assistant", "idle"]
 
 
 def test_parse_activity_resumes_after_an_append(fake_qwen_root: Path, monkeypatch) -> None:
@@ -725,3 +734,60 @@ def test_parse_activity_resumes_after_an_append(fake_qwen_root: Path, monkeypatc
     f = _chat_file(fake_qwen_root)
     _write_jsonl(f, [_user("u1", text="first"), _assistant("a1")])
     assert_resumes(QwenLogReader, f, [_user("u2", text="second"), _assistant("a2")], monkeypatch)
+
+
+# ---- Formatted-view steps (ActivityEvent.entries) --------------------------
+# Shapes follow qwen-code's ChatRecordingService: an assistant record's
+# message.parts hold Gemini functionCall parts, a tool_result record holds
+# functionResponse parts plus toolCallResult {callId, status, ...}, and a
+# prompt's attached image is an inlineData part.
+
+
+def test_parse_activity_records_steps_tools_and_images(
+    fake_qwen_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    pixel = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 8).decode("ascii")
+    reader = QwenLogReader()
+    f = _chat_file(fake_qwen_root)
+    _write_jsonl(f, [
+        _rec("user", "u1", message={"role": "user", "parts": [
+            {"text": "what is this"},
+            {"inlineData": {"mimeType": "image/png", "data": pixel}},
+        ]}),
+        _rec("assistant", "a1", message={"role": "model", "parts": [
+            {"text": "Let me look."},
+            {"functionCall": {"id": "c1", "name": "run_shell_command", "args": {"command": "ls"}}},
+        ]}),
+        _rec("tool_result", "t1", toolCallResult={"callId": "c1", "status": "success"},
+             message={"role": "user", "parts": [
+                 {"functionResponse": {"id": "c1", "name": "run_shell_command",
+                                       "response": {"output": "a.py"}}},
+             ]}),
+        _rec("tool_result", "t2", toolCallResult={"callId": "c2", "status": "error"},
+             message={"role": "user", "parts": [
+                 {"functionResponse": {"id": "c2", "name": "read_file",
+                                       "response": {"error": "no such file"}}},
+             ]}),
+        _rec("assistant", "a2", message={"role": "model", "parts": [{"text": "One file."}]}),
+    ])
+    os.utime(f, (1, 1))  # quiet long enough to close the turn
+    events = reader.parse_activity(f, set())
+    prompt = events[0]
+    assert prompt.detail == "user" and prompt.entries[0] == {"kind": "prompt", "text": "what is this"}
+    image = prompt.entries[1]
+    assert image["kind"] == "image" and image["label"] == "[Image #1]"
+    assert Path(image["path"]).read_bytes().startswith(b"\x89PNG")
+    assert events[1].entries == [
+        text_entry("Let me look."),
+        tool_call_entry("c1", "run_shell_command", {"command": "ls"}),
+    ]
+    results = [e.entries for e in events if e.detail == "tool_result"]
+    assert results == [
+        [tool_result_entry("c1", "a.py")],
+        [tool_result_entry("c2", "no such file", is_error=True)],
+    ]
+    last = [e for e in events if e.detail == "assistant"][-1]
+    assert last.entries == [text_entry("One file.")]  # the reply; the view drops the echo
+    done = [e for e in events if e.event_type == "turn_complete"]
+    assert [e.text for e in done] == ["One file."]
