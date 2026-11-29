@@ -351,11 +351,15 @@ def test_the_promoted_login_is_plain_where_the_vault_wraps_its_own_files(tmp_pat
     here on every OS: on Windows CI the wrapped write failed the migration."""
     from agent_team_backend import credential_vault as cv
 
+    # The fake wrap replaces the platform's own rather than stacking on it:
+    # on Windows the real write_private would DPAPI-wrap the fake bytes too.
+    # write_private_plain (what the CLI's files go through) stays real, so on
+    # Windows the final assertion checks the shipped plain writer.
     magic = b"WRAPPED\0"
-    real_write, real_read = cv.secret_files.write_private, cv.secret_files.read_private
-    monkeypatch.setattr(cv.secret_files, "write_private", lambda path, data: real_write(path, magic + data))
+    real_plain = cv.secret_files.write_private_plain
+    monkeypatch.setattr(cv.secret_files, "write_private", lambda path, data: real_plain(path, magic + data))
     monkeypatch.setattr(cv.secret_files, "read_private",
-                        lambda path: (lambda raw: raw[len(magic):] if raw.startswith(magic) else raw)(real_read(path)))
+                        lambda path: (lambda raw: raw[len(magic):] if raw.startswith(magic) else raw)(path.read_bytes()))
     vault, store, _ = _setup(tmp_path, platform="linux")
     b = _new(store, "B")
     slot = vault.slot_dir("claude", b)
