@@ -1,0 +1,40 @@
+/**
+ * The input side of a CLI pane, for the Formatted view laid over its
+ * terminal. Formatted is another presentation of the same pane, never a second
+ * way in: everything here is the terminal's own path — keys go through xterm
+ * as typed input, text through the ⌘V / dictation paste, STOP through the
+ * terminal's interrupt, a drop and the context menu through the terminal's
+ * handlers. TerminalPane provides it; nothing else implements it.
+ */
+import type { InjectionKey, Ref } from 'vue'
+
+export interface PaneInputBridge {
+  readonly paneId: string
+  /** The pane's CLI ('claude', 'codex', …). */
+  readonly agentKey: Readonly<Ref<string>>
+  /** The terminal's display status (running, awaiting, idle, exited, …). */
+  readonly displayStatus: Readonly<Ref<string>>
+  /** Keys as if typed in the terminal (Enter is '\r', Esc '\x1b', arrows '\x1b[A'…). */
+  typeKeys(data: string): void
+  /** The newline chord (⇧↩) exactly as the terminal sends it for this CLI. */
+  typeNewline(): void
+  /** Text through the paste path (⌘V, dictation); `submit` presses Enter after
+   *  the paste is confirmed. False when the pane cannot take input now. */
+  insertText(text: string, opts?: { submit?: boolean }): boolean
+  /** STOP: the terminal's interrupt. */
+  interrupt(): Promise<boolean>
+  /** The unsent line the terminal tracked the person typing ('' when none). */
+  draftText(): string
+  /** The bottom of the screen, as the awaiting-prompt watcher reads it. */
+  readScreenTail(maxLines: number): string
+  /** The whole visible screen, frame rows included. */
+  readVisibleScreen(): string
+  /** A file, plan or CLI pane dropped on the view: the terminal's drop handler. */
+  drop(e: DragEvent): Promise<void>
+  /** The terminal's context menu, with the view's selected text. */
+  contextMenu(selection: string): void
+  /** Give the keyboard back to the terminal. */
+  focusTerminal(): void
+}
+
+export const paneInputKey: InjectionKey<PaneInputBridge> = Symbol('paneInput')

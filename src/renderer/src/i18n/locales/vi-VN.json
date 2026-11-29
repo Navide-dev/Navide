@@ -751,7 +751,15 @@
       "terminal-title": "Hiển thị terminal gốc",
       "rich-title": "Hiển thị câu trả lời của agent có định dạng",
       "unsupported": "Không dùng được chế độ định dạng cho ô này: Navide không đọc được nội dung các lượt của CLI này.",
-      "empty": "Hiển thị các câu trả lời kể từ khi mở cửa sổ này. Chuyển về Terminal để xem toàn bộ lịch sử.",
+      "empty": "Phiên này chưa có câu trả lời nào. Chúng sẽ hiện ở đây mỗi khi tác tử hoàn tất một lượt.",
+      "loading": "Đang tải cuộc trò chuyện…",
+      "reload": "Tải lại cuộc trò chuyện từ nhật ký của CLI",
+      "load-older": "Hiển thị các câu trả lời trước đó",
+      "unavailable": {
+        "no-session": "Ô này chưa có phiên nào Navide đọc được, nên chỉ hiện các câu trả lời từ giờ trở đi. Terminal có toàn bộ lịch sử.",
+        "file-missing": "Không tìm thấy tệp nhật ký của phiên này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Terminal có toàn bộ lịch sử.",
+        "failed": "Không đọc được nhật ký của CLI này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Hãy thử ↻ hoặc chuyển về Terminal."
+      },
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "you": "Bạn",

@@ -751,7 +751,15 @@
       "terminal-title": "Mostrar la terminal original",
       "rich-title": "Mostrar las respuestas del agente con formato",
       "unsupported": "La vista formateada no está disponible para este panel: Navide no puede leer el texto de los turnos de esta CLI.",
-      "empty": "Muestra las respuestas desde que se abrió esta ventana. Vuelve a Terminal para ver todo el historial.",
+      "empty": "Esta sesión aún no tiene respuestas. Aparecerán aquí a medida que el agente termine cada turno.",
+      "loading": "Cargando esta conversación…",
+      "reload": "Volver a cargar la conversación desde el registro de la CLI",
+      "load-older": "Mostrar respuestas anteriores",
+      "unavailable": {
+        "no-session": "Este panel aún no tiene una sesión que Navide pueda leer, así que solo se muestran las respuestas a partir de ahora. Terminal tiene todo el historial.",
+        "file-missing": "No se encontró el archivo de registro de esta sesión, así que solo se muestran las respuestas desde que se abrió esta ventana. Terminal tiene todo el historial.",
+        "failed": "No se pudo leer el registro de esta CLI, así que solo se muestran las respuestas desde que se abrió esta ventana. Prueba con ↻ o vuelve a Terminal."
+      },
       "copy": "Copiar",
       "copied": "Copiado",
       "you": "Tú",

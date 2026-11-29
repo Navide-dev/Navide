@@ -3,6 +3,7 @@
 // window, and a copy button per code block.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 
 // happy-dom's DOM breaks DOMPurify (renderMarkdown then fails closed to plain
@@ -14,6 +15,7 @@ vi.mock('../../lib/richTurns', async (importOriginal) => {
 
 import RichOutputView from '../RichOutputView.vue'
 import type { RichTurn } from '../../lib/richTurns'
+import { createRichTurns, richTurnsKey } from '../../composables/useRichTurns'
 
 let wrapper: VueWrapper | undefined
 
@@ -21,6 +23,21 @@ function view(turns: RichTurn[]): VueWrapper {
   wrapper = mount(RichOutputView, { props: { turns }, global: { plugins: [i18n] }, attachTo: document.body })
   return wrapper
 }
+
+/** The view wired to a real store whose `rich.history` answers with `send`. */
+function storeView(send: (type: string, payload: Record<string, unknown>) => Promise<unknown>) {
+  const store = createRichTurns({ on: (() => {}) as never, send: send as never }, { accepts: () => true })
+  wrapper = mount(
+    { components: { RichOutputView }, setup: () => ({ store }), template: '<RichOutputView :turns="store.turnsFor(\'p1\')" pane-id="p1" />' },
+    { global: { plugins: [i18n], provide: { [richTurnsKey as symbol]: store } }, attachTo: document.body }
+  )
+  return { w: wrapper, store }
+}
+
+const historyPage = (start: number, n: number) => ({
+  ok: true,
+  payload: { ok: true, start, total: start + n, turns: Array.from({ length: n }, (_, i) => ({ index: start + i, prompt: `p${start + i}`, reply: `r${start + i}` })) },
+})
 
 afterEach(() => {
   wrapper?.unmount()
@@ -32,8 +49,59 @@ afterEach(() => {
 describe('RichOutputView', () => {
   it('explains what it shows when there are no turns yet', () => {
     const w = view([])
-    expect(w.find('[data-testid="rich-empty"]').text()).toContain('since this window opened')
+    expect(w.find('[data-testid="rich-empty"]').text()).toContain('No replies in this session yet')
   })
+
+  it('reads the conversation back from the log as soon as it opens', async () => {
+    const send = vi.fn().mockResolvedValue(historyPage(0, 2))
+    const { w } = storeView(send)
+    expect(send).toHaveBeenCalledWith('rich.history', { pane_id: 'p1', limit: 50 })
+    await nextTick()
+    expect(w.find('[data-testid="rich-loading"]').exists()).toBe(true)
+    await flushPromises()
+    expect(w.findAll('[data-testid="rich-prompt"]').map((p) => p.text())).toEqual(['Youp0', 'Youp1'])
+    expect(w.find('[data-testid="rich-loading"]').exists()).toBe(false)
+  })
+
+  it('says why when the log cannot be read', async () => {
+    const { w } = storeView(vi.fn().mockResolvedValue({ ok: true, payload: { ok: false, error: 'file-missing' } }))
+    await flushPromises()
+    expect(w.find('[data-testid="rich-unavailable"]').text()).toContain("log file wasn't found")
+    expect(w.find('[data-testid="rich-empty"]').exists()).toBe(false)
+  })
+
+  it('reads the log again on ↻', async () => {
+    const send = vi.fn().mockResolvedValueOnce(historyPage(0, 1)).mockResolvedValueOnce(historyPage(0, 2))
+    const { w } = storeView(send)
+    await flushPromises()
+    await w.find('[data-testid="rich-reload"]').trigger('click')
+    await flushPromises()
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(w.findAll('[data-testid="rich-reply"]')).toHaveLength(2)
+  })
+
+  it('offers earlier replies only while the log holds some', async () => {
+    const send = vi.fn().mockResolvedValueOnce(historyPage(50, 50)).mockResolvedValueOnce(historyPage(0, 50))
+    const { w } = storeView(send)
+    await flushPromises()
+    await w.find('[data-testid="rich-load-older"]').trigger('click')
+    await flushPromises()
+    expect(send).toHaveBeenLastCalledWith('rich.history', { pane_id: 'p1', limit: 50, before: 50 })
+    expect(w.findAll('[data-testid="rich-reply"]')).toHaveLength(100)
+    expect(w.find('[data-testid="rich-load-older"]').exists()).toBe(false)
+  })
+
+  it.each(['zh-TW', 'en-US', 'ja-JP', 'zh-CN', 'ko-KR', 'es-ES', 'fr-FR', 'de-DE', 'pt-BR', 'ru-RU', 'vi-VN'] as const)(
+    'has every history string in %s',
+    (locale) => {
+      for (const key of [
+        'pane.rich.empty', 'pane.rich.loading', 'pane.rich.reload', 'pane.rich.load-older',
+        'pane.rich.unavailable.no-session', 'pane.rich.unavailable.file-missing', 'pane.rich.unavailable.failed',
+      ]) {
+        expect(i18n.global.t(key, {}, { locale }), `${key} missing in ${locale}`).not.toBe(key)
+      }
+    }
+  )
 
   it('shows the prompt as text and the reply as rendered Markdown', () => {
     const w = view([{ id: 1, prompt: '<b>hi</b>', reply: '## Result\n\n- **done**' }])

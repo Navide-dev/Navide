@@ -8121,6 +8121,22 @@ async def tokens_turns(session: "Session", msg_id: str, msg_type: str, payload: 
     await session.send_json(make_response(msg_id, msg_type, result))
 
 
+@handler("rich.history")
+async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import app
+
+    # A pane's recent turns read back from its CLI's own log, for the rich
+    # output view (contract: pane_id; before = the start of the page already
+    # shown, absent for the newest; errors are ok:false + error code).
+    before = payload.get("before")
+    result = await app.scan_session_history(
+        pane_id=str(payload.get("pane_id") or ""),
+        before=before if isinstance(before, int) and not isinstance(before, bool) else None,
+        limit=payload.get("limit") if isinstance(payload.get("limit"), int) else 50,
+    )
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
 @handler("tokens.reset")
 @outlives_requester
 async def tokens_reset(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
