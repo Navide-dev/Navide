@@ -11,6 +11,7 @@ vi.mock('./backend', async () => {
 
 import {
   PDF_RENDER_RESULT,
+  PRINT_EXPAND_CSS,
   PRINT_OPTIONS,
   handlePdfRenderRequest,
   parsePdfRenderRequest,
@@ -41,6 +42,7 @@ function fakeDeps(opts: { print?: () => Promise<Buffer>; load?: () => Promise<vo
     destroy: vi.fn(() => { win.destroyed = true }),
     loadURL: vi.fn(opts.load ?? (async () => undefined)),
     webContents: {
+      insertCSS: vi.fn(async () => 'key'),
       printToPDF: vi.fn(opts.print ?? (async () => Buffer.from('%PDF-1.7'))),
       setWindowOpenHandler: vi.fn(),
       on: vi.fn(),
@@ -126,6 +128,17 @@ describe('renderPdf', () => {
     expect(PRINT_OPTIONS).toMatchObject({ pageSize: 'A4', printBackground: true })
     expect(deps.writeFile).toHaveBeenCalledWith(PDF, Buffer.from('%PDF-1.7'))
     expect(win.destroy).toHaveBeenCalled()
+  })
+
+  it('expands every collapsed <details> before printing, with user-origin CSS', async () => {
+    const { deps, win } = fakeDeps()
+    await renderPdf(HTML, PDF, 1000, deps)
+    expect(win.webContents.insertCSS).toHaveBeenCalledWith(PRINT_EXPAND_CSS, { cssOrigin: 'user' })
+    expect(win.webContents.insertCSS.mock.invocationCallOrder[0])
+      .toBeGreaterThan(win.loadURL.mock.invocationCallOrder[0])
+    expect(win.webContents.insertCSS.mock.invocationCallOrder[0])
+      .toBeLessThan(win.webContents.printToPDF.mock.invocationCallOrder[0])
+    expect(PRINT_EXPAND_CSS).toMatch(/details::details-content\s*\{[^}]*content-visibility:\s*visible !important/)
   })
 
   it('cancels every other request while a page loads', async () => {
