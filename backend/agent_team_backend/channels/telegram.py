@@ -93,15 +93,15 @@ MISSED_NOTICE_EVERY_S = 3600.0
 # Added to the bot's "/" menu when missing (never replacing the user's own); every one
 # is handled by the channel manager.
 BOT_COMMANDS = [
-    {"command": "pending", "description": "列出等待確認的 pane"},
+    {"command": "pending", "description": "列出等待確認的分格"},
     {"command": "prompts", "description": "Prompt 技能清單"},
     {"command": "skills", "description": "技能清單"},
     {"command": "mcp", "description": "MCP server 清單"},
-    {"command": "status", "description": "pane 狀態"},
-    {"command": "stop", "description": "中斷 pane"},
-    {"command": "cancel", "description": "撤回還沒送進 pane 的訊息"},
-    {"command": "resume", "description": "恢復被中斷的 pane"},
-    {"command": "model", "description": "切換 pane 的模型"},
+    {"command": "status", "description": "分格狀態"},
+    {"command": "stop", "description": "中斷分格"},
+    {"command": "cancel", "description": "撤回還沒送進分格的訊息"},
+    {"command": "resume", "description": "恢復被中斷的分格"},
+    {"command": "model", "description": "切換分格的模型"},
     {"command": "account", "description": "切換 CLI 帳號"},
     {"command": "shipped", "description": "最近上線了什麼"},
 ]
@@ -135,15 +135,15 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "shipped": "最近リリースされた変更",
     },
     "zh-CN": {
-        "pending": "列出等待确认的 pane",
+        "pending": "列出等待确认的分格",
         "prompts": "Prompt 技能列表",
         "skills": "技能列表",
         "mcp": "MCP server 列表",
-        "status": "pane 状态",
-        "stop": "中断 pane",
-        "cancel": "撤回还没送进 pane 的消息",
-        "resume": "恢复被中断的 pane",
-        "model": "切换 pane 的模型",
+        "status": "分格状态",
+        "stop": "中断分格",
+        "cancel": "撤回还没送进分格的消息",
+        "resume": "恢复被中断的分格",
+        "model": "切换分格的模型",
         "account": "切换 CLI 账号",
         "shipped": "最近上线了什么",
     },
@@ -239,6 +239,71 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "shipped": "Những gì vừa được phát hành",
     },
 }
+# Errors shown in Navide's channel settings, in the Navide language; the English
+# original stays in brackets for lookup (mirror matches "not a forum").
+ERROR_STRINGS: dict[str, dict[str, str]] = {
+    "zh-TW": {
+        "topic_rights": "bot 需要是群組管理員並有「管理主題」權限 (not enough rights to create a topic)",
+        "not_forum": "這個群組沒有開啟主題功能 (the chat is not a forum)",
+        "conflict": "另一個程式也在用這個 bot（409 Conflict: another getUpdates consumer）",
+    },
+    "en-US": {
+        "topic_rights": "The bot must be a group admin with the “Manage topics” permission (not enough rights to create a topic)",
+        "not_forum": "Topics are not turned on in this group (the chat is not a forum)",
+        "conflict": "Another program is also using this bot (409 Conflict: another getUpdates consumer)",
+    },
+    "ja-JP": {
+        "topic_rights": "bot をグループの管理者にし、「トピックの管理」権限を付与してください (not enough rights to create a topic)",
+        "not_forum": "このグループではトピック機能がオンになっていません (the chat is not a forum)",
+        "conflict": "別のプログラムもこの bot を使っています（409 Conflict: another getUpdates consumer）",
+    },
+    "zh-CN": {
+        "topic_rights": "bot 需要是群组管理员并拥有“管理话题”权限 (not enough rights to create a topic)",
+        "not_forum": "这个群组没有开启话题功能 (the chat is not a forum)",
+        "conflict": "另一个程序也在用这个 bot（409 Conflict: another getUpdates consumer）",
+    },
+    "ko-KR": {
+        "topic_rights": "bot이 그룹 관리자이면서 '주제 관리' 권한이 있어야 해요 (not enough rights to create a topic)",
+        "not_forum": "이 그룹은 주제 기능이 켜져 있지 않아요 (the chat is not a forum)",
+        "conflict": "다른 프로그램도 이 bot을 사용하고 있어요 (409 Conflict: another getUpdates consumer)",
+    },
+    "es-ES": {
+        "topic_rights": "El bot debe ser administrador del grupo con el permiso «Gestionar temas» (not enough rights to create a topic)",
+        "not_forum": "Este grupo no tiene activados los temas (the chat is not a forum)",
+        "conflict": "Otro programa también está usando este bot (409 Conflict: another getUpdates consumer)",
+    },
+    "fr-FR": {
+        "topic_rights": "Le bot doit être administrateur du groupe avec le droit «\u00a0Gérer les sujets\u00a0» (not enough rights to create a topic)",
+        "not_forum": "Les sujets ne sont pas activés dans ce groupe (the chat is not a forum)",
+        "conflict": "Un autre programme utilise aussi ce bot (409 Conflict\u00a0: another getUpdates consumer)",
+    },
+    "de-DE": {
+        "topic_rights": "Der bot muss Gruppenadmin mit dem Recht „Themen verwalten“ sein (not enough rights to create a topic)",
+        "not_forum": "In dieser Gruppe sind Themen nicht aktiviert (the chat is not a forum)",
+        "conflict": "Ein anderes Programm verwendet diesen bot ebenfalls (409 Conflict: another getUpdates consumer)",
+    },
+    "pt-BR": {
+        "topic_rights": "O bot precisa ser administrador do grupo com a permissão “Gerenciar tópicos” (not enough rights to create a topic)",
+        "not_forum": "Os tópicos não estão ativados neste grupo (the chat is not a forum)",
+        "conflict": "Outro programa também está usando este bot (409 Conflict: another getUpdates consumer)",
+    },
+    "ru-RU": {
+        "topic_rights": "Bot должен быть администратором группы с правом «Управление темами» (not enough rights to create a topic)",
+        "not_forum": "В этой группе не включены темы (the chat is not a forum)",
+        "conflict": "Этот bot использует ещё одна программа (409 Conflict: another getUpdates consumer)",
+    },
+    "vi-VN": {
+        "topic_rights": "Bot cần là quản trị viên nhóm và có quyền “Quản lý chủ đề” (not enough rights to create a topic)",
+        "not_forum": "Nhóm này chưa bật tính năng chủ đề (the chat is not a forum)",
+        "conflict": "Một chương trình khác cũng đang dùng bot này (409 Conflict: another getUpdates consumer)",
+    },
+}
+
+
+def error_text(lang: str, key: str) -> str:
+    return ERROR_STRINGS.get(lang, ERROR_STRINGS["zh-TW"])[key]
+
+
 # Descriptions earlier builds registered: a command still carrying one is ours to update.
 _OLD_COMMAND_DESCRIPTIONS = {"menu": {"快速選單", "Prompt 與技能選單", "Prompts and skills menu", "プロンプトとスキルのメニュー"},
                              "prompts": {"Prompt 清單", "Prompt 列表"}}
@@ -415,7 +480,7 @@ class TelegramAdapter:
                 self.status.lifecycle = "recovering"
                 self.status.connected = False
                 self.status.reconnect_attempts = self._attempt
-                self.status.last_error = self._redact(_describe_failure(exc))
+                self.status.last_error = self._redact(_describe_failure(exc, await self._navide_language()))
                 delay = self._backoff(self._attempt, random.random())
                 log.info("telegram[%s]: poll failed (%s); retry in %.1fs", self.account,
                          self.status.last_error, delay)
@@ -449,12 +514,7 @@ class TelegramAdapter:
             current = await self._call("getMyCommands")
             if not isinstance(current, list):
                 return
-            lang = ""
-            if self.command_language is not None:
-                try:
-                    lang = await asyncio.to_thread(self.command_language)
-                except Exception as exc:  # noqa: BLE001 — the default wording still works
-                    log.info("telegram: reading the Navide language failed: %s", exc)
+            lang = await self._navide_language()
             ours = {c["command"]: c["description"] for c in bot_commands(lang)}
             updated = [
                 {**c, "description": ours[name]}
@@ -473,6 +533,16 @@ class TelegramAdapter:
                      ", ".join(c["command"] for c in missing) or "none")
         except Exception as exc:  # noqa: BLE001
             log.info("telegram: updating the bot's commands failed: %s", exc)
+
+    async def _navide_language(self) -> str:
+        """The Navide language from ``command_language``; "" (zh-TW) when unset or unreadable."""
+        if self.command_language is None:
+            return ""
+        try:
+            return await asyncio.to_thread(self.command_language)
+        except Exception as exc:  # noqa: BLE001 — the default wording still works
+            log.info("telegram: reading the Navide language failed: %s", exc)
+            return ""
 
     async def _get_me(self) -> dict[str, Any]:
         failures = 0
@@ -754,11 +824,9 @@ class TelegramAdapter:
         except ChannelSendError as exc:
             low = str(exc).lower()
             if "not enough rights" in low or "not_enough_rights" in low:
-                raise ChannelSendError(
-                    "bot 需要是群組管理員並有「管理主題」權限 (not enough rights to create a topic)"
-                ) from exc
+                raise ChannelSendError(error_text(await self._navide_language(), "topic_rights")) from exc
             if "not a forum" in low:
-                raise ChannelSendError("這個群組沒有開啟主題功能 (the chat is not a forum)") from exc
+                raise ChannelSendError(error_text(await self._navide_language(), "not_forum")) from exc
             raise
         thread = str(result.get("message_thread_id", ""))
         return Location(self.platform, self.account, str(chat_id), thread, result.get("name") or title)
@@ -1017,8 +1085,8 @@ def _describe_update(update: dict[str, Any]) -> str:
     return "other"
 
 
-def _describe_failure(exc: Exception) -> str:
+def _describe_failure(exc: Exception, lang: str = "") -> str:
     if isinstance(exc, TelegramApiError) and exc.code == 409:
-        return "另一個程式也在用這個 bot（409 Conflict: another getUpdates consumer）"
+        return error_text(lang, "conflict")
     # httpx's timeouts often carry no message: the class name alone, not "ConnectTimeout: ".
     return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__

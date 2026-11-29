@@ -1,0 +1,425 @@
+<script setup lang="ts">
+// The prompt the CLI is waiting on (permission, option menu, yes/no), as a
+// card in the Formatted view's dock. It reads the menu the way the chat relay
+// and cli_answer_prompt do (lib/paneAnswerKeys) and answers only with the keys
+// a person would press in Terminal, through the pane's own input
+// (paneInputKey). The person at the computer may pick any option, permanent
+// allows included, exactly as at the terminal. A prompt it cannot read shows
+// as the screen's own text, and the keyboard still reaches the CLI.
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { paneInputKey } from '../composables/usePaneInputBridge'
+import { awaitingPromptText, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
+import { readStartupPrompt } from '../lib/startupPrompts'
+import { claimLiveScreen } from '../lib/richLiveScreen'
+
+// The awaiting-prompt watcher's window and step gap (App.vue).
+const SCREEN_LINES = 25
+const STEP_GAP_MS = 60
+const POLL_MS = 250
+
+const ESC = '\x1b'
+const DOWN = '\x1b[B'
+const UP = '\x1b[A'
+// What each key sends when typed in the terminal.
+const KEYS: Record<string, string> = {
+  ArrowUp: UP,
+  ArrowDown: DOWN,
+  ArrowRight: '\x1b[C',
+  ArrowLeft: '\x1b[D',
+  Enter: '\r',
+  Escape: ESC,
+  Tab: '\t',
+  Backspace: '\x7f',
+}
+
+const bridge = inject(paneInputKey, null)
+const screen = ref('')
+const root = ref<HTMLElement | null>(null)
+const textInput = ref<HTMLInputElement | null>(null)
+const text = ref('')
+const editing = ref(-1)
+
+// The text row sits in the v-for, so its ref is set by function, not as an array.
+function setTextInput(el: unknown): void {
+  textInput.value = (el as HTMLInputElement | null) ?? null
+}
+
+const awaiting = computed(() => bridge?.displayStatus.value === 'awaiting')
+
+function read(): void {
+  if (!bridge || !awaiting.value) {
+    screen.value = ''
+    return
+  }
+  const now = bridge.readScreenTail(SCREEN_LINES)
+  if (now !== screen.value) screen.value = now
+}
+
+let timer: ReturnType<typeof setInterval> | null = null
+watch(
+  awaiting,
+  (on) => {
+    if (timer) clearInterval(timer)
+    timer = on ? setInterval(read, POLL_MS) : null
+    read()
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer)
+})
+
+type Row = { label: string; box: boolean; checked: boolean; freeText: boolean }
+type Prompt =
+  | { kind: 'menu'; heading: string; rows: Row[]; cursor: number; numbered: boolean; multi: boolean }
+  | { kind: 'yes-no'; text: string; yes: string; no: string }
+  | { kind: 'raw'; text: string }
+
+const prompt = computed<Prompt | null>(() => {
+  if (!bridge || !screen.value.trim()) return null
+  const agent = bridge.agentKey.value
+  const tail = withoutInvisible(awaitingPromptText(screen.value))
+  const menu = readMenu(screen.value)
+  if (menu.options.length) {
+    return {
+      kind: 'menu',
+      heading: withoutInvisible(menu.heading),
+      rows: menu.options.map((o) => ({ ...o, label: withoutInvisible(o.label) })),
+      cursor: menu.cursor,
+      numbered: true,
+      multi: menu.options.some((o) => o.box),
+    }
+  }
+  const startup = readStartupPrompt(agent, screen.value)
+  if (startup?.options.length) {
+    return {
+      kind: 'menu',
+      heading: withoutInvisible(startup.prompt),
+      rows: startup.options.map((label) => ({ label: withoutInvisible(label), box: false, checked: false, freeText: false })),
+      cursor: startup.options.indexOf(startup.cursorOn),
+      numbered: false,
+      multi: false,
+    }
+  }
+  // aider's "(Y)es/(N)o … [Yes]:" line takes y/n + Enter; grok's prompt the
+  // hotkey alone (lib/paneAnswerKeys).
+  if (agent === 'aider') return { kind: 'yes-no', text: tail, yes: 'y\r', no: 'n\r' }
+  if (agent === 'grok') return { kind: 'yes-no', text: tail, yes: 'y', no: 'n' }
+  return { kind: 'raw', text: tail }
+})
+
+// Shown raw, the prompt is the screen's own text: the live screen strip below
+// folds rather than show the same text twice, until the card shows something
+// else or goes away.
+let releaseScreen: (() => void) | null = null
+watch(
+  () => prompt.value?.kind === 'raw',
+  (raw) => {
+    if (raw && !releaseScreen && bridge) releaseScreen = claimLiveScreen(bridge.paneId)
+    else if (!raw && releaseScreen) {
+      releaseScreen()
+      releaseScreen = null
+    }
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => releaseScreen?.())
+
+// A new prompt takes the keyboard, as the terminal's menu had it — but only
+// from this pane (its input box, its terminal, its header) or from nowhere,
+// never from another pane or another part of the window. It goes after the
+// input box's own focus on mount (a macrotask, after every nextTick), so the
+// card wins while a prompt is up. When the prompt ends with the keyboard on
+// the card, the keyboard goes back to this pane's input box.
+const COMPOSER_INPUT = '[data-testid="rich-composer-input"]'
+const identity = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.heading + '\n' + prompt.value.rows.map((r) => r.label).join('\n') : prompt.value?.kind ?? ''))
+
+function paneEl(): HTMLElement | null {
+  return (root.value?.closest('.rich-view')?.parentElement as HTMLElement | null | undefined) ?? null
+}
+
+function takeKeyboard(): void {
+  const el = root.value
+  const pane = paneEl()
+  const active = document.activeElement as HTMLElement | null
+  if (!el || !pane) return
+  if (!active || active === document.body || pane.contains(active)) el.focus({ preventScroll: true })
+}
+
+watch(
+  identity,
+  (now, was) => {
+    if (now === was) return
+    if (!now) {
+      // Before the card leaves the DOM: did it hold the keyboard?
+      const el = root.value
+      const pane = paneEl()
+      if (el && pane && el.contains(document.activeElement)) {
+        void nextTick(() => (pane.querySelector(COMPOSER_INPUT) as HTMLElement | null)?.focus({ preventScroll: true }))
+      }
+      return
+    }
+    editing.value = -1
+    text.value = ''
+    setTimeout(takeKeyboard, 0)
+  },
+  { immediate: true }
+)
+
+function type(data: string): void {
+  bridge?.typeKeys(data)
+  setTimeout(read, STEP_GAP_MS)
+}
+
+/** A button answers the prompt the card shows, never one that replaced it
+ *  since the card last read the screen: then nothing is sent and the card
+ *  redraws. Keys typed on the card pass through as in Terminal, unchecked. */
+function sameAsShown(): boolean {
+  if (!bridge) return false
+  const now = bridge.readScreenTail(SCREEN_LINES)
+  const shown = screen.value
+  const same =
+    prompt.value?.kind === 'menu'
+      ? stillOnMenu(shown, bridge.displayStatus.value, now)
+      : bridge.displayStatus.value === 'awaiting' && awaitingPromptText(now) === awaitingPromptText(shown)
+  if (!same) read()
+  return same
+}
+
+function answer(data: string): void {
+  if (sameAsShown()) type(data)
+}
+
+/** Keys one at a time, each after the first only while the same menu is up. */
+async function typeSteps(steps: string[]): Promise<void> {
+  if (!bridge || !steps.length || !sameAsShown()) return
+  await writeAnswerSteps({
+    steps,
+    menu: screen.value,
+    read: () => ({ displayStatus: bridge.displayStatus.value, screen: bridge.readScreenTail(SCREEN_LINES) }),
+    write: async (data) => {
+      bridge.typeKeys(data)
+      return { ok: true }
+    },
+    gapMs: STEP_GAP_MS,
+  })
+  read()
+}
+
+function pick(i: number): void {
+  const p = prompt.value
+  if (p?.kind !== 'menu') return
+  if (p.rows[i].freeText) {
+    editing.value = i
+    void nextTick(() => textInput.value?.focus())
+    return
+  }
+  if (!p.numbered) {
+    // Unnumbered rows: the arrows to the row, then Enter.
+    void typeSteps([...moves(Math.max(p.cursor, 0), i), '\r'])
+    return
+  }
+  // On the text row a digit would be typed into it, so step off it first.
+  const off = p.multi && p.cursor >= 0 && p.rows[p.cursor].freeText ? [UP] : []
+  void typeSteps([...off, String(i + 1)])
+}
+
+function sendText(): void {
+  const p = prompt.value
+  const typed = typedText(text.value)
+  if (p?.kind !== 'menu' || editing.value < 0 || !typed || p.cursor < 0) return
+  const steps = [...moves(p.cursor, editing.value), typed]
+  // Typing into a multi-select's "Other" row ticks it; Submit sends the box.
+  if (!p.multi) steps.push('\r')
+  text.value = ''
+  editing.value = -1
+  root.value?.focus({ preventScroll: true })
+  void typeSteps(steps)
+}
+
+function submitBoxes(): void {
+  const p = prompt.value
+  if (p?.kind !== 'menu' || !p.multi || p.cursor < 0) return
+  const last = p.rows.reduce((at, r, i) => (r.box ? i : at), -1)
+  void typeSteps([...moves(p.cursor, last), DOWN, '\r'])
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  if (e.target === textInput.value) {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault()
+      sendText()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      editing.value = -1
+      root.value?.focus({ preventScroll: true })
+    }
+    e.stopPropagation()
+    return
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+  const data = e.key === 'Tab' && e.shiftKey ? '\x1b[Z' : KEYS[e.key] ?? (e.key.length === 1 ? e.key : '')
+  if (!data) return
+  e.preventDefault()
+  e.stopPropagation()
+  type(data)
+}
+</script>
+
+<template>
+  <div
+    v-if="prompt"
+    ref="root"
+    class="rich-prompt-card"
+    :class="`kind-${prompt.kind}`"
+    data-testid="rich-prompt-card"
+    tabindex="0"
+    role="group"
+    :aria-label="$t('pane.rich.prompt.title')"
+    @keydown="onKeydown"
+  >
+    <div class="rpc-title">{{ $t('pane.rich.prompt.title') }}</div>
+    <template v-if="prompt.kind === 'menu'">
+      <pre v-if="prompt.heading" class="rpc-text" data-testid="rich-prompt-heading">{{ prompt.heading }}</pre>
+      <div class="rpc-options" role="listbox">
+        <template v-for="(row, i) in prompt.rows" :key="i">
+          <button
+            type="button"
+            class="rpc-option"
+            :class="{ current: i === prompt.cursor }"
+            role="option"
+            :aria-selected="i === prompt.cursor"
+            tabindex="-1"
+            data-testid="rich-prompt-option"
+            @click="pick(i)"
+          >
+            <span v-if="prompt.numbered" class="rpc-num">{{ i + 1 }}</span>
+            <span v-if="row.box" class="rpc-box" aria-hidden="true">{{ row.checked ? '☑' : '☐' }}</span>
+            <span class="rpc-label">{{ row.label }}</span>
+          </button>
+          <div v-if="editing === i" class="rpc-text-row">
+            <input
+              :ref="setTextInput"
+              v-model="text"
+              class="rpc-input"
+              data-testid="rich-prompt-text"
+              :placeholder="$t('pane.rich.prompt.text-placeholder')"
+            />
+            <button type="button" class="rpc-btn primary" data-testid="rich-prompt-send-text" :disabled="!text.trim()" @click="sendText">
+              {{ $t('pane.rich.prompt.send-text') }}
+            </button>
+          </div>
+        </template>
+      </div>
+      <div v-if="prompt.multi" class="rpc-actions">
+        <button type="button" class="rpc-btn primary" data-testid="rich-prompt-submit" @click="submitBoxes">{{ $t('pane.rich.prompt.submit') }}</button>
+      </div>
+    </template>
+    <template v-else-if="prompt.kind === 'yes-no'">
+      <pre class="rpc-text">{{ prompt.text }}</pre>
+      <div class="rpc-actions">
+        <button type="button" class="rpc-btn primary" data-testid="rich-prompt-yes" @click="answer(prompt.yes)">{{ $t('pane.rich.prompt.yes') }}</button>
+        <button type="button" class="rpc-btn" data-testid="rich-prompt-no" @click="answer(prompt.no)">{{ $t('pane.rich.prompt.no') }}</button>
+      </div>
+    </template>
+    <template v-else>
+      <pre class="rpc-text raw" data-testid="rich-prompt-raw">{{ prompt.text }}</pre>
+      <p class="rpc-note">{{ $t('pane.rich.prompt.raw') }}</p>
+    </template>
+    <p class="rpc-hint">{{ $t('pane.rich.prompt.hint') }}</p>
+  </div>
+</template>
+
+<style scoped>
+.rich-prompt-card {
+  margin: 8px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-focus);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  outline: none;
+}
+.rich-prompt-card:focus-visible,
+.rich-prompt-card:focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-focus) 35%, transparent); }
+.rpc-title {
+  margin-bottom: 6px;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  color: var(--accent-fg);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rpc-text {
+  unicode-bidi: isolate;
+  margin: 0 0 8px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-primary);
+}
+.rpc-text.raw {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-inset, var(--bg-subtle));
+}
+.rpc-options { display: flex; flex-direction: column; gap: 4px; }
+.rpc-option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.rpc-option:hover { border-color: var(--accent-focus); }
+.rpc-option.current { border-color: var(--accent-focus); background: var(--bg-muted); }
+.rpc-num {
+  flex: none;
+  min-width: 18px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--text-secondary);
+}
+.rpc-box { flex: none; }
+.rpc-label { word-break: break-word; unicode-bidi: isolate; }
+.rpc-text-row { display: flex; gap: 6px; margin: 2px 0 4px 26px; }
+.rpc-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+}
+.rpc-actions { display: flex; gap: 6px; margin-top: 8px; }
+.rpc-btn {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+.rpc-btn.primary { border-color: var(--accent-focus); color: var(--accent-fg); }
+.rpc-btn:hover:not(:disabled) { border-color: var(--accent-focus); }
+.rpc-btn:disabled { opacity: 0.6; cursor: default; }
+.rpc-note,
+.rpc-hint {
+  margin: 6px 0 0;
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+}
+</style>

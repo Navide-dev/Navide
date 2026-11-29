@@ -17,11 +17,14 @@ import { ipcErrorMessage, usePluginInstallFlow } from '../composables/usePluginI
 import { revealInvisibleText as reveal } from '../../../shared/pluginAgentTools'
 import { testplaceDaysLeft } from '../lib/pluginSourceMark'
 import type { DeveloperPublicState } from '../../../shared/marketplaceDeveloper'
+import { useCloudSignInFollow } from '../composables/useCloudSignInFollow'
 import MarketplaceIcon from './MarketplaceIcon.vue'
 import PluginSourceBadge from './PluginSourceBadge.vue'
 import PluginTrustDialog from './PluginTrustDialog.vue'
 
 const { t } = useI18n()
+// 0.2.51: one Navide Cloud account; signing in happens in the account window.
+const emit = defineEmits<{ (e: 'open-account'): void }>()
 const notify = useNotify()
 const { installed, refresh: refreshInstalled } = usePluginInventory()
 const installFlow = usePluginInstallFlow()
@@ -78,18 +81,12 @@ async function refresh(): Promise<void> {
   }
 }
 
-async function signIn(): Promise<void> {
-  busy.value = true
-  error.value = ''
-  try {
-    account.value = (await window.agentTeam?.developer?.signIn('account')) ?? null
-  } catch (err) {
-    error.value = ipcErrorMessage(err)
-  } finally {
-    busy.value = false
-  }
-  await refresh()
-}
+// After a sign-in in the account window, the developer account follows Navide Cloud.
+useCloudSignInFollow((state) => {
+  const was = signedIn.value
+  account.value = state
+  if (!was && signedIn.value) void refresh()
+})
 
 async function join(): Promise<void> {
   const joinTest = window.agentTeam?.plugins?.testplaceJoin
@@ -147,8 +144,8 @@ onMounted(() => {
       <p class="tp-muted">{{ $t('testplace.intro') }}</p>
       <div v-if="account && !signedIn" class="tp-row">
         <p class="tp-notice">{{ $t('testplace.signInNeeded') }}</p>
-        <button class="nv-btn nv-btn--primary nv-btn--sm" :disabled="busy" @click="signIn">
-          {{ busy ? $t('marketplace-developer.account.waiting') : $t('marketplace-developer.account.sign-in') }}
+        <button class="nv-btn nv-btn--primary nv-btn--sm" data-testid="testplace-open-account" @click="emit('open-account')">
+          {{ $t('marketplace-developer.account.open-account') }}
         </button>
       </div>
       <form v-else-if="signedIn" class="tp-join" @submit.prevent="join">

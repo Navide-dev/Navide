@@ -47,13 +47,59 @@ from ..log_readers.base import (
     TurnCall,
     TurnUsage,
     activity_high_water,
+    image_entry,
     join_text_blocks,
+    prompt_entry,
     set_activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     turn_excerpt,
     user_prompt_text,
 )
 
+from .. import rich_images
+
 log = logging.getLogger("agent_team_backend.log_readers.codex")
+
+#: Rollout response items that are a tool call, and the ones that answer one.
+_TOOL_CALL_ITEMS = ("function_call", "custom_tool_call", "local_shell_call")
+_TOOL_OUTPUT_ITEMS = ("function_call_output", "custom_tool_call_output")
+
+
+def _tool_item_entry(payload: dict) -> dict | None:
+    """A rollout tool call or its output as a Formatted-view step."""
+    ptype = str(payload.get("type") or "")
+    call_id = str(payload.get("call_id") or payload.get("id") or "")
+    if ptype in _TOOL_CALL_ITEMS:
+        name = str(payload.get("name") or ("shell" if ptype == "local_shell_call" else ""))
+        args = payload.get("arguments", payload.get("input", payload.get("action")))
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                pass
+        return tool_call_entry(call_id, name, args)
+    if ptype in _TOOL_OUTPUT_ITEMS:
+        output = payload.get("output")
+        # A shell call's output is {"output", "metadata": {"exit_code", …}},
+        # inline or as a JSON string; a non-zero exit is the call failing.
+        meta = None
+        if isinstance(output, dict):
+            meta = output.get("metadata")
+            output = output.get("content") or output.get("output") or json.dumps(output)
+        elif isinstance(output, str):
+            try:
+                parsed = json.loads(output)
+                if isinstance(parsed, dict) and "output" in parsed:
+                    meta = parsed.get("metadata")
+                    output = str(parsed.get("output") or "")
+            except ValueError:
+                pass
+        exit_code = meta.get("exit_code") if isinstance(meta, dict) else None
+        failed = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code != 0
+        return tool_result_entry(call_id, str(output or ""), is_error=failed)
+    return None
 
 # Sentinel prefix for storing the file's prior cumulative totals inside the
 # per-file seen_keys set (avoids needing a separate state dict).
@@ -112,6 +158,27 @@ def _typed_prompt(payload: dict) -> str | None:
         for block in content
         if isinstance(block, dict) and block.get("type") == "text"
     )
+
+
+def _prompt_images(payload: dict) -> list[dict]:
+    """The images attached to a prompt record, as Formatted-view steps: a
+    `user_message`'s local_images (paths) and images (data URLs), or an
+    `item_completed` UserMessage's local_image / image blocks."""
+    paths: list[str] = []
+    if payload.get("type") == "user_message":
+        paths += [str(p) for p in payload.get("local_images") or [] if p]
+        paths += [rich_images.store_data_url(u) for u in payload.get("images") or [] if isinstance(u, str)]
+    else:
+        item = payload.get("item")
+        content = item.get("content") if isinstance(item, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "local_image" and block.get("path"):
+                paths.append(str(block["path"]))
+            elif block.get("type") == "image" and isinstance(block.get("image_url"), str):
+                paths.append(rich_images.store_data_url(block["image_url"]))
+    return [image_entry(f"[Image #{n}]", path) for n, path in enumerate(paths, 1)]
 
 
 def _read_cumulative(seen_keys: set[str]) -> tuple[int, int]:
@@ -809,6 +876,15 @@ class CodexLogReader(LogReader):
                             if text:
                                 last_text = text
                                 text_changed = True
+                        elif isinstance(payload, dict):
+                            step = _tool_item_entry(payload)
+                            if step is not None:
+                                out.append(ActivityEvent(
+                                    vendor="codex", event_type="agent_active",
+                                    cwd=cwd, session_id=session_id, file_path=str(path),
+                                    dedup_key=key, timestamp=ts,
+                                    detail=str(payload.get("type") or ""), entries=[step],
+                                ))
                     elif rtype == "event_msg":
                         payload = rec.get("payload") or {}
                         ptype = str(payload.get("type") or "") if isinstance(payload, dict) else ""
@@ -827,14 +903,23 @@ class CodexLogReader(LogReader):
                         # stubs, not typed prompts.
                         text = ""
                         detail = ptype
+                        entries: list[dict] = []
                         prompt = _typed_prompt(payload)
                         if prompt is not None:
                             detail = "user_message"
                             text = user_prompt_text(prompt)
+                            if text:
+                                entries = [prompt_entry(getattr(text, "full", "") or text)]
+                            entries += _prompt_images(payload)
+                        elif ptype == "agent_message" and str(payload.get("message") or "").strip():
+                            # The turn's last one is also its reply; the
+                            # Formatted view drops a step equal to the reply.
+                            entries = [text_entry(str(payload.get("message")))]
                         out.append(ActivityEvent(
                             vendor="codex", event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts, detail=detail, text=text,
+                            entries=entries,
                         ))
                         # task_complete is the turn's real end. token_count is
                         # NOT: it fires once per model call, i.e. after every

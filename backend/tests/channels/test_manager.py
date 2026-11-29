@@ -10,8 +10,9 @@ from typing import Any
 
 import pytest
 
+from agent_team_backend import prompt_skills
 from agent_team_backend.channels import manager as mgr_mod
-from agent_team_backend.channels import media
+from agent_team_backend.channels import media, notices
 from agent_team_backend.channels import relay as relay_mod
 from agent_team_backend.channels.base import AdapterStatus, Capabilities, InboundMessage, Location
 from agent_team_backend.channels.manager import (
@@ -403,7 +404,7 @@ async def test_cancel_reports_a_message_that_already_went_in(env: Env) -> None:
     await env.inbound("/cancel")
     # Not texts()[-1]: k1 now reads as delivered, so the pane's working status may follow.
     reply = next(t for t in env.tg.texts() if "已撤回" in t)
-    assert "已撤回 1 則" in reply and "1 則已經送進 pane" in reply
+    assert "已撤回 1 則" in reply and "1 則已經送進分格" in reply
 
 
 async def test_cancel_leaves_another_chats_messages_alone(env: Env) -> None:
@@ -450,7 +451,7 @@ async def test_without_buttons_the_busy_reply_says_what_to_type(env: Env) -> Non
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
     await env.inbound("while busy")
     assert env.tg.buttons == {}
-    assert env.tg.texts()[-1] == MSG_RECEIVED_BUSY + "\n可直接輸入：/cancel 撤回排隊中的訊息 · stop 中斷 pane"
+    assert env.tg.texts()[-1] == MSG_RECEIVED_BUSY + "\n可直接輸入：/cancel 撤回排隊中的訊息 · stop 中斷分格"
 
 
 async def test_without_buttons_the_stop_reply_says_how_to_resume(env: Env) -> None:
@@ -717,9 +718,9 @@ async def test_awaiting_posts_relay_prompt_once(env: Env) -> None:
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
     env.fake.kind = "question"
     env.fake.options = ["Keep", "Discard"]
-    await _until(lambda: any(t.startswith("⏸ pane 需要確認（question）") for t in env.tg.texts()))
+    await _until(lambda: any(t.startswith("⏸ 分格需要確認（question）") for t in env.tg.texts()))
     await asyncio.sleep(0.1)
-    assert sum(t.startswith("⏸ pane 需要確認") for t in env.tg.texts()) == 1
+    assert sum(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) == 1
 
 
 async def test_kill_switch_stops_everything(env: Env) -> None:
@@ -826,7 +827,7 @@ async def test_second_message_not_rearmed_after_unbind(env: Env) -> None:
 async def test_unbind_tells_the_chat_it_was_disconnected(env: Env) -> None:
     await env.m.unbind("pane-1", pane_name="api-refactor")
     await _until(lambda: any(t.startswith("🔌") for t in env.tg.texts()))
-    assert "🔌 這個聊天室已和 pane「api-refactor」中斷連接，之後的訊息不會再送進 pane。" in env.tg.texts()
+    assert "🔌 這個聊天室已和分格「api-refactor」中斷連接，之後的訊息不會再送進分格。" in env.tg.texts()
     assert env.store.bindings() == []
 
 
@@ -835,7 +836,7 @@ async def test_bind_tells_the_chat_which_pane_it_drives(env: Env) -> None:
     res = await env.m.bind("pane-2", "api-refactor", "telegram", "existing", "-100", "50")
     assert res["ok"] is True
     await _until(lambda: any(t.startswith("🔗") for t in env.tg.texts()))
-    assert "🔗 已連接 pane「api-refactor」，在這裡傳的訊息會送進這個 pane；傳 stop 可以中斷。" in env.tg.texts()
+    assert "🔗 已連接分格「api-refactor」，在這裡傳的訊息會送進這個分格；傳 stop 可以中斷。" in env.tg.texts()
 
 
 def _seen_dm(env: Env, chat_id: str, kind: str = "private") -> None:
@@ -844,7 +845,7 @@ def _seen_dm(env: Env, chat_id: str, kind: str = "private") -> None:
                                        "supports_topics": False}]
 
 
-async def _bound_text(env: Env, adapter: FakeAdapter, needle: str = "pane「api-refactor」") -> str:
+async def _bound_text(env: Env, adapter: FakeAdapter, needle: str = "分格「api-refactor」") -> str:
     await _until(lambda: any(needle in t for t in adapter.texts()))
     return next(t for t in adapter.texts() if needle in t)
 
@@ -969,7 +970,7 @@ async def test_a_chat_cannot_be_bound_to_a_cli_sign_in_pane(env: Env) -> None:
 async def test_unbind_on_close_says_the_pane_closed(env: Env) -> None:
     await env.m.unbind("pane-1", reason="closed", pane_name="api-refactor")
     await _until(lambda: any(t.startswith("🔌") for t in env.tg.texts()))
-    assert "🔌 pane「api-refactor」已關閉，這個聊天室已中斷連接。" in env.tg.texts()
+    assert "🔌 分格「api-refactor」已關閉，這個聊天室已中斷連接。" in env.tg.texts()
 
 
 async def test_unbind_of_an_unbound_pane_posts_nothing(env: Env) -> None:
@@ -1287,7 +1288,8 @@ async def _awaiting(env: Env, *, stale_off_config: bool = False) -> None:
         env.store.upsert_account("telegram", {"permission_relay": False})
     await env.inbound("go")
     env.fake.verdicts["k1"] = {"status": "delivered"}
-    await _until(lambda: MSG_WORKING in env.tg.texts())
+    working = notices.text(prompt_skills.language(env.fake.settings), "working")  # in the Navide language
+    await _until(lambda: working in env.tg.texts())
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
 
 
@@ -1312,16 +1314,16 @@ async def _until_relay_prompt(env: Env) -> None:
 
 async def test_stale_relay_off_config_is_ignored(env: Env) -> None:
     await _awaiting(env, stale_off_config=True)
-    await _until(lambda: any(t.startswith("⏸ pane 需要確認") for t in env.tg.texts()))
+    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()))
     assert env.m.relay._by_id != {}
-    assert "⏸ pane 等待確認（permission）" not in env.tg.texts()
+    assert "⏸ 分格等待確認（permission）" not in env.tg.texts()
 
 
 async def test_relay_on_prompt_buttons_and_yes(env: Env) -> None:
     import re
 
     await _awaiting(env)
-    await _until(lambda: any(t.startswith("⏸ pane 需要確認") for t in env.tg.texts()) and _relay_posted(env))
+    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) and _relay_posted(env))
     rid = _relay_id(env)
     assert re.fullmatch(r"[a-km-z]{5}", rid)
     text = next(t for t in env.tg.texts() if t.startswith("⏸"))
@@ -1484,10 +1486,10 @@ def _fail_relay_sends(env: Env, times: int) -> list[int]:
 async def test_failed_relay_prompt_is_resent_on_next_probe(env: Env) -> None:
     failed = _fail_relay_sends(env, 1)
     await _awaiting(env)
-    await _until(lambda: any(t.startswith("⏸ pane 需要確認") for t in env.tg.texts()))
+    await _until(lambda: any(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()))
     await asyncio.sleep(0.1)
     assert failed[0] == 1
-    assert sum(t.startswith("⏸ pane 需要確認") for t in env.tg.texts()) == 1
+    assert sum(t.startswith("⏸ 分格需要確認") for t in env.tg.texts()) == 1
     assert len(env.m.relay._by_id) == 1  # only the delivered prompt's id is answerable
 
 
@@ -1817,7 +1819,7 @@ async def test_bind_through_a_chosen_bot_and_the_chat_key_includes_it(env: Env) 
     # pane-1 holds this chat through bot A; through bot B it is a different location.
     res = await env.m.bind("pane-2", "ops", "telegram", "existing", "-100", "50", account="bot-b1")
     assert res["ok"] and res["binding"]["account"] == "bot-b1"
-    await _until(lambda: any("已連接 pane「ops」" in t for t in b.texts()))
+    await _until(lambda: any("已連接分格「ops」" in t for t in b.texts()))
     taken = await env.m.bind("pane-3", "x", "telegram", "existing", "-100", "50", account="bot-b1")
     assert not taken["ok"] and taken["holder_pane_id"] == "pane-2"
     missing = await env.m.bind("pane-3", "x", "telegram", "existing", "-100", "", account="bot-zz")
@@ -1989,7 +1991,7 @@ async def test_a_relay_prompt_that_cannot_be_settled_is_a_warning(env: Env, capl
     env.tg.fail_edits = True
     req = env.m.relay.create("pane-1", "permission", [], Location("telegram", "default", "-100", "50"))
     req.message_id = "77"
-    await env.m._settle_prompt(req, mgr_mod.MSG_RELAY_SUPERSEDED)
+    await env.m._settle_prompt(req, "relay_superseded")
     [record] = [r for r in caplog.records if "settling relay prompt" in r.getMessage()]
     assert record.levelno == logging.WARNING
 

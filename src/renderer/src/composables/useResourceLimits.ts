@@ -11,6 +11,11 @@
 import { ref, type Ref } from 'vue'
 
 import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+import {
+  RESOURCE_ALERTS_SETTING_KEY,
+  RESOURCE_MONITOR_SETTING_KEY,
+  RESOURCE_SNAPSHOT_SETTING_KEY,
+} from '../lib/resourceLevel'
 
 /** Test-runner worker cap; 0 is off. See resource_limits.TEST_WORKERS_KEY. */
 export const TEST_MAX_WORKERS_KEY = 'agentTeam.limits.testMaxWorkers'
@@ -34,9 +39,34 @@ export const FOCUSED_RECLAIM_MIN_HOURS = 1
 export const FOCUSED_RECLAIM_MAX_HOURS = 48
 export const FOCUSED_RECLAIM_ON_DEFAULT = 4
 
+/** Minutes a process a pane started may make no CPU progress before that pane
+ *  is told (never stopped); 0 is off. See resource_limits.STUCK_CHILD_TIMEOUT_KEY
+ *  — the defaults must match. */
+export const STUCK_CHILD_TIMEOUT_KEY = 'agentTeam.resources.stuckChildTimeout'
+export const STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES = 20
+export const STUCK_CHILD_TIMEOUT_MIN_MINUTES = 1
+export const STUCK_CHILD_TIMEOUT_MAX_MINUTES = 24 * 60
+
 /** Mark new panes so servers they leave behind can be listed; on unless
  *  explicitly off. See resource_limits.TRACK_DETACHED_KEY. */
 export const TRACK_DETACHED_KEY = 'agentTeam.limits.trackDetachedServers'
+
+/** Memory auto-reclaim of idle, finished panes (plan mac-1129_572d9a, S2); on
+ *  unless explicitly off. See auto_reclaim.py — the keys and defaults must match. */
+export const MEMORY_RECLAIM_KEY = 'agentTeam.resources.autoReclaim'
+export const MEMORY_RECLAIM_IDLE_KEY = 'agentTeam.resources.idleMinutes'
+export const MEMORY_RECLAIM_IDLE_DEFAULT = 10
+export const MEMORY_RECLAIM_IDLE_MIN = 1
+export const MEMORY_RECLAIM_IDLE_MAX = 24 * 60
+export const MEMORY_RECLAIM_MAX_KEY = 'agentTeam.resources.maxLiveClis'
+export const MEMORY_RECLAIM_MAX_DEFAULT = 40
+export const MEMORY_RECLAIM_MAX_MIN = 1
+export const MEMORY_RECLAIM_MAX_MAX = 500
+
+/** Hold heavy scheduled jobs while memory is critical and run them once it
+ *  recovers; on unless stored false. See scheduler.DEFER_HEAVY_KEY — the
+ *  backend treats anything but false as on, and so does this. */
+export const DEFER_HEAVY_JOBS_KEY = 'agentTeam.resources.deferHeavyJobs'
 
 /** An integer in [low, high] read from settings; anything else is `fallback`. */
 function readInt(key: string, fallback: number, low: number, high: number): number {
@@ -65,6 +95,11 @@ function intLimit(key: string, fallback: number, low: number, high: number): Int
 const testMaxWorkers = intLimit(TEST_MAX_WORKERS_KEY, 0, 0, TEST_MAX_WORKERS_MAX)
 const focusedReclaimHours = intLimit(FOCUSED_RECLAIM_KEY, 0, 0, FOCUSED_RECLAIM_MAX_HOURS)
 const evolveReclaimMinutes = intLimit(EVOLVE_RECLAIM_KEY, EVOLVE_RECLAIM_DEFAULT_MINUTES, 0, EVOLVE_RECLAIM_MAX_MINUTES)
+const memoryReclaimIdle = intLimit(MEMORY_RECLAIM_IDLE_KEY, MEMORY_RECLAIM_IDLE_DEFAULT, MEMORY_RECLAIM_IDLE_MIN, MEMORY_RECLAIM_IDLE_MAX)
+const memoryReclaimMax = intLimit(MEMORY_RECLAIM_MAX_KEY, MEMORY_RECLAIM_MAX_DEFAULT, MEMORY_RECLAIM_MAX_MIN, MEMORY_RECLAIM_MAX_MAX)
+const stuckChildTimeoutMinutes = intLimit(
+  STUCK_CHILD_TIMEOUT_KEY, STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES, 0, STUCK_CHILD_TIMEOUT_MAX_MINUTES,
+)
 
 function readTrackDetached(): boolean {
   const raw = settingsGet<unknown>(TRACK_DETACHED_KEY, true)
@@ -73,8 +108,36 @@ function readTrackDetached(): boolean {
 
 const trackDetached = ref(readTrackDetached())
 
+function readMemoryReclaim(): boolean {
+  const raw = settingsGet<unknown>(MEMORY_RECLAIM_KEY, true)
+  return !(raw === false || raw === 0 || raw === '0' || raw === 'false')
+}
+
+const memoryReclaim = ref(readMemoryReclaim())
+
+function readDeferHeavyJobs(): boolean {
+  return settingsGet<unknown>(DEFER_HEAVY_JOBS_KEY, true) !== false
+}
+
+const deferHeavyJobs = ref(readDeferHeavyJobs())
+
+/** Memory pressure monitor, its critical snapshot and its chat alert (plan
+ *  mac-1129_572d9a S1/S7/S5); each on unless stored false, as resource_monitor.py reads them. */
+const readOn = (key: string): boolean => settingsGet<unknown>(key, true) !== false
+const resourceMonitor = ref(readOn(RESOURCE_MONITOR_SETTING_KEY))
+const resourceSnapshot = ref(readOn(RESOURCE_SNAPSHOT_SETTING_KEY))
+const resourceAlerts = ref(readOn(RESOURCE_ALERTS_SETTING_KEY))
+const resourceSwitches: Array<[string, Ref<boolean>]> = [
+  [RESOURCE_MONITOR_SETTING_KEY, resourceMonitor],
+  [RESOURCE_SNAPSHOT_SETTING_KEY, resourceSnapshot],
+  [RESOURCE_ALERTS_SETTING_KEY, resourceAlerts],
+]
+
 onSettingsChanged((keys) => {
   if (keys.includes(TRACK_DETACHED_KEY)) trackDetached.value = readTrackDetached()
+  if (keys.includes(MEMORY_RECLAIM_KEY)) memoryReclaim.value = readMemoryReclaim()
+  if (keys.includes(DEFER_HEAVY_JOBS_KEY)) deferHeavyJobs.value = readDeferHeavyJobs()
+  for (const [key, value] of resourceSwitches) if (keys.includes(key)) value.value = readOn(key)
   for (const limit of limits) {
     if (keys.includes(limit.key)) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
   }
@@ -96,6 +159,10 @@ export function setEvolveReclaimMinutes(next: number): boolean {
   return setIntLimit(evolveReclaimMinutes, next)
 }
 
+export function setStuckChildTimeoutMinutes(next: number): boolean {
+  return setIntLimit(stuckChildTimeoutMinutes, next)
+}
+
 export function setFocusedReclaimHours(next: number): boolean {
   return setIntLimit(focusedReclaimHours, next)
 }
@@ -105,17 +172,63 @@ export function setTrackDetached(on: boolean): void {
   settingsSet(TRACK_DETACHED_KEY, on)
 }
 
+export function setMemoryReclaim(on: boolean): void {
+  memoryReclaim.value = on
+  settingsSet(MEMORY_RECLAIM_KEY, on)
+}
+
+export function setMemoryReclaimIdle(next: number): boolean {
+  return setIntLimit(memoryReclaimIdle, next)
+}
+
+export function setMemoryReclaimMax(next: number): boolean {
+  return setIntLimit(memoryReclaimMax, next)
+}
+
+export function setDeferHeavyJobs(on: boolean): void {
+  deferHeavyJobs.value = on
+  settingsSet(DEFER_HEAVY_JOBS_KEY, on)
+}
+
+function setSwitch(key: string, value: Ref<boolean>, on: boolean): void {
+  value.value = on
+  settingsSet(key, on)
+}
+
+export function setResourceMonitor(on: boolean): void {
+  setSwitch(RESOURCE_MONITOR_SETTING_KEY, resourceMonitor, on)
+}
+
+export function setResourceSnapshot(on: boolean): void {
+  setSwitch(RESOURCE_SNAPSHOT_SETTING_KEY, resourceSnapshot, on)
+}
+
+export function setResourceAlerts(on: boolean): void {
+  setSwitch(RESOURCE_ALERTS_SETTING_KEY, resourceAlerts, on)
+}
+
 export function useResourceLimits() {
   return {
     testMaxWorkers: testMaxWorkers.value,
     evolveReclaimMinutes: evolveReclaimMinutes.value,
     focusedReclaimHours: focusedReclaimHours.value,
+    stuckChildTimeoutMinutes: stuckChildTimeoutMinutes.value,
     trackDetached,
+    memoryReclaim,
+    memoryReclaimIdle: memoryReclaimIdle.value,
+    memoryReclaimMax: memoryReclaimMax.value,
+    deferHeavyJobs,
+    resourceMonitor,
+    resourceSnapshot,
+    resourceAlerts,
   }
 }
 
 /** Test hook: re-read every limit from the (reset) settings cache. */
 export function _resetResourceLimitsForTest(): void {
   trackDetached.value = readTrackDetached()
+  memoryReclaim.value = readMemoryReclaim()
+  deferHeavyJobs.value = readDeferHeavyJobs()
+  for (const [key, value] of resourceSwitches) value.value = readOn(key)
   for (const limit of limits) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
 }

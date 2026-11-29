@@ -7,8 +7,8 @@
  *   prompt  agent_active whose detail is a user-prompt detail (<= 500 chars)
  *   reply   turn_complete text: the turn's final assistant message
  *
- * Only turns seen since this window opened are known; the terminal keeps the
- * full history.
+ * Turns from before this window opened are read back from the same log on
+ * demand (`rich.history`, see mergeHistory); the terminal keeps everything.
  */
 import { Marked, type Tokens } from 'marked'
 import DOMPurify from 'dompurify'
@@ -36,22 +36,63 @@ export const RICH_OUTPUT_VENDORS: ReadonlySet<string> = new Set([
 
 /** Turns kept per pane; older ones stay in the terminal. */
 export const RICH_TURNS_MAX = 50
+/** Turns a pane may hold once earlier pages were read back on request. */
+export const RICH_HISTORY_MAX_TURNS = 300
 /** A longer reply is cut here and marked truncated. */
 export const RICH_TURN_MAX_CHARS = 100_000
 /** Per pane, all kept turns together; the oldest go first past this. */
 export const RICH_PANE_MAX_CHARS = 1_500_000
+/** Per turn, all its steps together (the backend's _HISTORY_STEPS_MAX_CHARS). */
+export const RICH_STEPS_MAX_CHARS = 120_000
 /** Code blocks longer than this are escaped but not highlighted. */
 export const RICH_HIGHLIGHT_MAX_CHARS = 20_000
 
 /** Same set as the backend's _USER_PROMPT_DETAILS. */
 const USER_PROMPT_DETAILS = new Set(['user', 'prompt', 'user_message'])
 
+/** One step of a turn between its prompt and its final reply, as the
+ *  backend's log readers record it (log_readers/base.py *_entry). */
+export type RichStep =
+  | { kind: 'text'; text: string; truncated?: boolean }
+  | { kind: 'tool_call'; id: string; name: string; input: string; truncated?: boolean }
+  | { kind: 'tool_result'; id: string; output: string; is_error?: boolean; truncated?: boolean }
+  /** `path`: the local file the image is in, when the log names or carries it. */
+  | { kind: 'image'; label: string; path?: string }
+
 export interface RichTurn {
   id: number
   prompt: string
+  /** The prompt in full when `prompt` (the 500-char copy) is cut. */
+  promptFull?: string
+  /** Tool calls and their output, mid-turn words, attached images. */
+  steps?: RichStep[]
+  /** Earliest steps left out to stay within RICH_STEPS_MAX_CHARS. */
+  stepsDropped?: number
   reply: string
   /** The reply was cut at RICH_TURN_MAX_CHARS; the terminal has all of it. */
   truncated?: boolean
+  /** Index of this turn in its session log, when it was read back from it
+   *  (`rich.history`); absent for a turn only seen live. */
+  seq?: number
+  /** When the turn's prompt was logged (its activity event's timestamp, the
+   *  history reply's started_at): with the prompt, the turn's identity across
+   *  the live stream and a read-back of the log. */
+  startedAt?: string
+  /** Set while the log watcher re-sends a turn already read back: how many of
+   *  its steps the re-sent ones have matched so far (see applyActivity). */
+  replayAt?: number
+}
+
+/** One turn as `rich.history` returns it. */
+export interface HistoryTurn {
+  index: number
+  prompt: string
+  prompt_full?: string
+  steps?: RichStep[]
+  steps_dropped?: number
+  reply: string
+  truncated?: boolean
+  started_at?: string
 }
 
 export interface ActivityLike {
@@ -59,6 +100,8 @@ export interface ActivityLike {
   event_type?: unknown
   detail?: unknown
   text?: unknown
+  entries?: unknown
+  timestamp?: unknown
 }
 
 let nextTurnId = 1
@@ -70,32 +113,289 @@ export function acceptsRichTurns(pane: { isLogin?: boolean } | undefined): boole
   return !!pane && !pane.isLogin
 }
 
-/** Fold one `agent.activity` event into the pane's turn list, in place.
- *  Returns true when the list changed. Events without text (hook events,
- *  tool calls) are ignored. */
-export function applyActivity(turns: RichTurn[], ev: ActivityLike): boolean {
+const STEP_KINDS = new Set(['text', 'tool_call', 'tool_result', 'image'])
+
+/** The steps an event carries, keeping only well-formed known kinds. */
+function stepsOf(entries: unknown): RichStep[] {
+  if (!Array.isArray(entries)) return []
+  return entries.filter(
+    (e): e is RichStep => !!e && typeof e === 'object' && STEP_KINDS.has(String((e as { kind?: unknown }).kind))
+  )
+}
+
+function stepSize(step: RichStep): number {
+  return Object.values(step).reduce<number>((n, v) => n + String(v).length, 0)
+}
+
+/** `steps` within RICH_STEPS_MAX_CHARS, keeping the latest; how many went. */
+function budgetSteps(steps: RichStep[]): { steps: RichStep[]; dropped: number } {
+  let size = 0
+  let at = steps.length
+  while (at > 0) {
+    size += stepSize(steps[at - 1])
+    if (size > RICH_STEPS_MAX_CHARS && at < steps.length) break
+    at--
+  }
+  return { steps: at ? steps.slice(at) : steps, dropped: at }
+}
+
+/** A turn's identity, or '' when its prompt carries no time to tell two
+ *  turns with the same prompt apart. */
+function turnKey(prompt: string, startedAt: string | undefined): string {
+  return startedAt && prompt ? `${startedAt}\n${prompt}` : ''
+}
+
+function sameStep(a: RichStep, b: RichStep): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** `steps` of a re-sent turn that `turn` does not hold yet. The watcher can
+ *  report events the read already folded in (it lags the file it watches):
+ *  each re-sent step is looked for from where the last one matched; the
+ *  first one the turn does not hold ends the replay. While the turn's
+ *  earliest steps were dropped to its budget, an unmatched step is taken to
+ *  be one of those. */
+function replaySteps(turn: RichTurn, steps: RichStep[]): RichStep[] {
+  const held = turn.steps ?? []
+  let at = turn.replayAt ?? 0
+  let skippedDropped = 0
+  for (let i = 0; i < steps.length; i++) {
+    const found = held.findIndex((s, j) => j >= at && sameStep(s, steps[i]))
+    if (found >= 0) {
+      at = found + 1
+    } else if (at === 0 && skippedDropped < (turn.stepsDropped ?? 0)) {
+      skippedDropped++
+    } else {
+      delete turn.replayAt
+      return steps.slice(i)
+    }
+  }
+  turn.replayAt = at
+  return []
+}
+
+function turnSize(t: RichTurn): number {
+  return t.prompt.length + t.reply.length + (t.promptFull?.length ?? 0) +
+    (t.steps ?? []).reduce((n, s) => n + stepSize(s), 0)
+}
+
+/** Fold one `agent.activity` event into the pane's turn list, in place —
+ *  the same fold the backend's _fold_history applies to a log read back.
+ *  Returns true when the list changed. A prompt opens a turn, steps (tool
+ *  calls, their output, mid-turn words) go into the open turn, the turn's
+ *  end fills its reply. Events with neither text nor steps are ignored. */
+export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RICH_TURNS_MAX): boolean {
   const raw = typeof ev.text === 'string' ? ev.text : ''
-  if (!raw.trim()) return false
-  const truncated = raw.length > RICH_TURN_MAX_CHARS
-  const text = truncated ? raw.slice(0, RICH_TURN_MAX_CHARS) : raw
+  const entries = Array.isArray(ev.entries) ? ev.entries : []
+  const steps = stepsOf(entries)
+  const isPrompt = ev.event_type === 'agent_active' && USER_PROMPT_DETAILS.has(String(ev.detail ?? '')) && !!raw.trim()
+  const startedAt = typeof ev.timestamp === 'string' ? ev.timestamp : ''
   const last = turns[turns.length - 1]
-  if (ev.event_type === 'agent_active' && USER_PROMPT_DETAILS.has(String(ev.detail ?? ''))) {
-    turns.push({ id: nextTurnId++, prompt: text, reply: '' })
-  } else if (ev.event_type === 'turn_complete') {
+  if (isPrompt) {
+    const prompt = raw.slice(0, RICH_TURN_MAX_CHARS)
+    const key = turnKey(prompt, startedAt)
+    const known = key ? turns.findIndex((t) => turnKey(t.prompt, t.startedAt) === key) : -1
+    if (known >= 0) {
+      // A turn the log read already holds, re-sent by the watcher: its
+      // steps and end follow and are matched against it, not added again.
+      turns[known] = { ...turns[known], replayAt: 0 }
+      return true
+    }
+    const turn: RichTurn = { id: nextTurnId++, prompt, reply: '' }
+    if (startedAt) turn.startedAt = startedAt
+    const full = entries.find((e) => (e as { kind?: unknown })?.kind === 'prompt') as { text?: unknown } | undefined
+    if (typeof full?.text === 'string' && full.text !== turn.prompt) turn.promptFull = full.text
+    const images = steps.filter((st) => st.kind === 'image')
+    if (images.length) turn.steps = images
+    turns.push(turn)
+  } else if (steps.length && last?.replayAt !== undefined) {
+    const replaying: RichTurn = { ...last }
+    const fresh = replaySteps(replaying, steps)
+    if (fresh.length) {
+      const { steps: kept, dropped } = budgetSteps([...(replaying.steps ?? []), ...fresh])
+      replaying.steps = kept
+      if (dropped) replaying.stepsDropped = (replaying.stepsDropped ?? 0) + dropped
+    } else if (replaying.replayAt === last.replayAt) {
+      return false
+    }
+    // Kept even when nothing shows yet: the next re-sent step is matched
+    // from here.
+    turns[turns.length - 1] = replaying
+  } else if (steps.length) {
+    const open = last && !last.reply ? last : null
+    const { steps: kept, dropped } = budgetSteps([...(open?.steps ?? []), ...steps])
+    const stepsDropped = (open?.stepsDropped ?? 0) + dropped
+    const next: RichTurn = open
+      ? { ...open, steps: kept }
+      : { id: nextTurnId++, prompt: '', reply: '', steps: kept }
+    if (stepsDropped) next.stepsDropped = stepsDropped
+    if (open) turns[turns.length - 1] = next
+    else turns.push(next)
+  } else if (ev.event_type === 'turn_complete' && raw.trim()) {
+    const truncated = raw.length > RICH_TURN_MAX_CHARS
+    const text = truncated ? raw.slice(0, RICH_TURN_MAX_CHARS) : raw
     // The same turn end can be reported twice (e.g. a resumed reader).
-    if (last && last.reply === text) return false
-    if (last && !last.reply) Object.assign(last, { reply: text, truncated })
-    else turns.push({ id: nextTurnId++, prompt: '', reply: text, truncated })
+    if (last && last.reply === text) {
+      if (last.replayAt !== undefined) {
+        const done: RichTurn = { ...last }
+        delete done.replayAt
+        turns[turns.length - 1] = done
+        return true
+      }
+      return false
+    }
+    if (last && (!last.reply || last.replayAt !== undefined)) {
+      // An open turn, or a re-sent one the read caught before its end.
+      const filled: RichTurn = { ...last, reply: text, truncated }
+      delete filled.replayAt
+      dropReplyEcho(filled)
+      turns[turns.length - 1] = filled
+    } else {
+      turns.push({ id: nextTurnId++, prompt: '', reply: text, truncated })
+    }
   } else {
     return false
   }
-  if (turns.length > RICH_TURNS_MAX) turns.splice(0, turns.length - RICH_TURNS_MAX)
-  let total = turns.reduce((n, t) => n + t.prompt.length + t.reply.length, 0)
-  while (total > RICH_PANE_MAX_CHARS && turns.length > 1) {
-    const dropped = turns.shift()!
-    total -= dropped.prompt.length + dropped.reply.length
-  }
+  trimTurns(turns, maxTurns)
   return true
+}
+
+/** A vendor that logs its final words as a step too (codex's last
+ *  agent_message) would show the reply twice: drop that last step. */
+function dropReplyEcho(turn: RichTurn): void {
+  const steps = turn.steps
+  const lastStep = steps?.[steps.length - 1]
+  if (lastStep?.kind === 'text' && lastStep.text === turn.reply) turn.steps = steps!.slice(0, -1)
+}
+
+/** Drop the oldest turns past `maxTurns` or past RICH_PANE_MAX_CHARS, in place. */
+function trimTurns(turns: RichTurn[], maxTurns: number): void {
+  if (turns.length > maxTurns) turns.splice(0, turns.length - maxTurns)
+  let total = turns.reduce((n, t) => n + turnSize(t), 0)
+  while (total > RICH_PANE_MAX_CHARS && turns.length > 1) {
+    total -= turnSize(turns.shift()!)
+  }
+}
+
+/** Whether a turn seen live and a turn read back from the log are the same
+ *  one. Either side may be a step behind: the read may predate the reply,
+ *  or the live view may not have seen the turn end yet. */
+function sameTurn(a: RichTurn, b: HistoryTurn): boolean {
+  if (a.prompt !== b.prompt) return false
+  // Both sides know when the prompt was logged: that decides it, so a newer
+  // turn with the same prompt ("continue") is never taken for this one.
+  if (a.startedAt && b.started_at) return a.startedAt === b.started_at
+  if (a.reply === b.reply) return true
+  return !!a.prompt && (!a.reply || !b.reply)
+}
+
+/** The pane's turns with one `rich.history` page merged in; a new array.
+ *
+ *  newest: the page replaces what the list held for that stretch of the log.
+ *  A turn already shown keeps its id (no re-render, nothing jumps), turns
+ *  seen live after the read stay after it, and earlier pages stay before it.
+ *  older: the page goes in front of the oldest turn read back so far. */
+export function mergeHistory(
+  current: readonly RichTurn[],
+  page: readonly HistoryTurn[],
+  mode: 'newest' | 'older',
+  maxTurns = RICH_TURNS_MAX
+): RichTurn[] {
+  if (mode === 'older') {
+    const first = current.find((t) => t.seq !== undefined)?.seq ?? Infinity
+    const older = page.filter((h) => h.index < first).map((h) => fromHistory(h))
+    const next = [...older, ...current]
+    trimTurns(next, maxTurns)
+    return next
+  }
+  const pageStart = page.length ? page[0].index : Infinity
+  const before = current.filter((t) => t.seq !== undefined && t.seq < pageStart)
+  const rest = current.filter((t) => !before.includes(t))
+  const used = new Set<RichTurn>()
+  let from = 0
+  const merged = page.map((h) => {
+    // In order and one-to-one, so a repeated prompt ("continue") pairs with
+    // its own turn rather than the first one like it.
+    for (let i = from; i < rest.length; i++) {
+      const t = rest[i]
+      if (t.seq === h.index || (t.seq === undefined && sameTurn(t, h))) {
+        used.add(t)
+        from = i + 1
+        const reply = h.reply || t.reply
+        const truncated = h.reply ? h.truncated : t.truncated
+        // The longer record of the turn's steps: the read may predate the
+        // latest ones, or the live view may have joined mid-turn.
+        const steps = (h.steps?.length ?? 0) >= (t.steps?.length ?? 0) ? h.steps : t.steps
+        if (
+          t.seq === h.index && t.reply === reply && t.prompt === h.prompt && t.truncated === truncated &&
+          (t.steps?.length ?? 0) === (steps?.length ?? 0)
+        ) return t
+        const merged: RichTurn = { ...t, prompt: h.prompt, reply, truncated, seq: h.index }
+        if (h.started_at) merged.startedAt = h.started_at
+        if (steps?.length) merged.steps = steps
+        if (h.prompt_full) merged.promptFull = h.prompt_full
+        if (h.steps_dropped) merged.stepsDropped = h.steps_dropped
+        return merged
+      }
+    }
+    return fromHistory(h)
+  })
+  // Unmatched live turns came in after the read; an unmatched turn read back
+  // earlier is superseded by this page. A live turn the page holds under the
+  // same identity is a copy the watcher re-sent after an earlier read.
+  const pageKeys = new Set(page.map((p) => turnKey(p.prompt, p.started_at)).filter(Boolean))
+  const live = rest.filter(
+    (t) => !used.has(t) && t.seq === undefined && !pageKeys.has(turnKey(t.prompt, t.startedAt))
+  )
+  const next = [...before, ...merged, ...live]
+  trimTurns(next, maxTurns)
+  return next
+}
+
+/** Whether a cut reply's full text can be asked for: the backend finds the
+ *  turn by its log index or by when its prompt was logged. */
+export function canLoadFullReply(turn: RichTurn): boolean {
+  return !!turn.truncated && (turn.seq !== undefined || (!!turn.startedAt && !!turn.prompt))
+}
+
+/** Characters per piece a full reply is rendered in, one piece at a time. */
+export const RICH_FULL_CHUNK_CHARS = 20_000
+
+/** `src` cut into pieces of about `target` characters, each one Markdown
+ *  that renders on its own: cuts fall on a blank line outside any code
+ *  fence, so no block is split (a block longer than `target` stays whole). */
+export function splitMarkdownChunks(src: string, target = RICH_FULL_CHUNK_CHARS): string[] {
+  const chunks: string[] = []
+  const lines = src.split('\n')
+  let fence = ''
+  let start = 0
+  let size = 0
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    size += line.length + 1
+    const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (mark) {
+      if (!fence) fence = mark
+      else if (mark[0] === fence[0] && mark.length >= fence.length && !line.trim().slice(mark.length).trim()) fence = ''
+    }
+    if (!fence && size >= target && !line.trim() && i + 1 < lines.length) {
+      chunks.push(lines.slice(start, i + 1).join('\n'))
+      start = i + 1
+      size = 0
+    }
+  }
+  chunks.push(lines.slice(start).join('\n'))
+  return chunks
+}
+
+function fromHistory(h: HistoryTurn): RichTurn {
+  const turn: RichTurn = { id: nextTurnId++, prompt: h.prompt, reply: h.reply, seq: h.index }
+  if (h.started_at) turn.startedAt = h.started_at
+  if (h.truncated) turn.truncated = true
+  if (h.prompt_full) turn.promptFull = h.prompt_full
+  if (h.steps?.length) turn.steps = h.steps
+  if (h.steps_dropped) turn.stepsDropped = h.steps_dropped
+  return turn
 }
 
 // ── Markdown ────────────────────────────────────────────────────────────────

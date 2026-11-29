@@ -34,7 +34,7 @@ export interface PaneInterruptFacts {
 const WORKING_STATUSES: readonly string[] = ['running', 'starting']
 
 export function interruptAdvisoriesFor(facts: PaneInterruptFacts): string[] {
-  const who = facts.name.trim() || '這個 pane'
+  const who = facts.name.trim() || '這個分格'
   const status = facts.status || ''
 
   if (!facts.sent) {

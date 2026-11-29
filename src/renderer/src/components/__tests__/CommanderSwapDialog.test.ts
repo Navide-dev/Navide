@@ -1,0 +1,101 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
+import { i18n } from '@navide/plugin-ui/foundation'
+import CommanderDetail from '../CommanderDetail.vue'
+import { resetCommandersForTest, useCommanders } from '../../composables/useCommanders'
+import { commanderSummary, fakeBackend, refusal, tree } from '../../composables/__tests__/commanderFixtures'
+import type { CommanderSwapPreview } from '../../lib/commander'
+
+const t = i18n.global.t
+let mounted: ReturnType<typeof mount> | null = null
+
+const PREVIEW: CommanderSwapPreview = {
+  commander_id: 'c1',
+  current: { agent_key: 'claude', account_id: '', model: '' },
+  carry: { name: 'Navide指揮', duty: true, memory_lines: 128, skills: ['verify', 'minimax-vision'], mcp: [], bindings: 3, dispatches: 4 },
+  left_behind: [{ kind: 'session', agent_key: 'claude', pane_id: 'body-1', has_session: true }],
+  body_live: true,
+  agents: [{ agent_key: 'claude', label: 'Claude Code' }, { agent_key: 'codex', label: 'Codex' }],
+  accounts: [{ id: 'acct-work', agent_key: 'claude', name: 'Work' }],
+}
+
+async function openSwap(swap: unknown) {
+  const summary = commanderSummary()
+  const backend = fakeBackend({
+    'commander.list': { commanders: [summary] },
+    'commander.tree': tree('c1', []),
+    'commander.get': { commander: summary, memory: '', tree: tree('c1', []) },
+    'commander.swap_preview': PREVIEW,
+    'commander.swap_cli': swap,
+  })
+  const store = useCommanders()
+  store.bind(backend)
+  await flushPromises()
+  store.openDetail('c1')
+  // The real Teleport: the stub re-creates its children on every render,
+  // which would remount the stateful dialog.
+  mounted = mount(CommanderDetail, {
+    props: { agentLabel: (k: string) => (k === 'codex' ? 'Codex' : 'Claude Code') },
+    global: { plugins: [i18n] },
+  })
+  const wrapper = new DOMWrapper(document.body)
+  await flushPromises()
+  await wrapper.find('[data-testid="commander-swap-open"]').trigger('click')
+  await flushPromises()
+  return { wrapper, backend, store }
+}
+
+describe('CommanderSwapDialog', () => {
+  afterEach(() => {
+    mounted?.unmount()
+    mounted = null
+    resetCommandersForTest()
+  })
+
+  it('lists what comes along and what stays behind, defaulting to another CLI', async () => {
+    const { wrapper } = await openSwap(undefined)
+    const carry = wrapper.find('[data-testid="commander-swap-carry"]').text()
+    expect(carry).toContain(t('commander.swap.carry-memory', { count: 128 }))
+    expect(carry).toContain(t('commander.swap.carry-bindings', { count: 3 }))
+    expect(carry).toContain(t('commander.swap.carry-dispatches', { count: 4 }))
+    expect(wrapper.find('[data-testid="commander-swap-left"]').text())
+      .toContain(t('commander.swap.left-session', { agent: 'Claude Code' }))
+    expect(wrapper.find('[data-agent="codex"]').attributes('aria-checked')).toBe('true')
+    // Codex runs on its own sign-in: no account to pick.
+    expect(wrapper.find('[data-testid="commander-swap-account"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('sends the chosen CLI, account id and old-pane choice, then reports the swap', async () => {
+    const swapped = commanderSummary({ agent_key: 'claude', account_id: 'acct-work' })
+    const { wrapper, backend } = await openSwap({
+      pane_id: 'p2', name: 'Navide指揮', old_body: 'put_away', handoff_truncated: false, commander: swapped,
+    })
+    await wrapper.find('[data-agent="claude"]').trigger('click')
+    await wrapper.find('[data-testid="commander-swap-account"]').setValue('acct-work')
+    await wrapper.find('[data-testid="commander-swap-retire"]').setValue(true)
+    await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(backend.sent.find((m) => m.type === 'commander.swap_cli')?.payload)
+      .toEqual({ id: 'c1', agent_key: 'claude', account_id: 'acct-work', retire_old: true })
+    expect(wrapper.find('[data-testid="commander-swap"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="commander-swap-notice"]').text())
+      .toContain(t('commander.swap.done', { agent: 'Claude Code', name: 'Navide指揮' }))
+  })
+
+  it('keeps the dialog open with the error when the swap was undone', async () => {
+    const { wrapper, store } = await openSwap(refusal('BAD_REQUEST', 'the swap was undone: boom'))
+    await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="commander-swap-error"]').text()).toContain('the swap was undone')
+    expect(store.byId('c1')?.agent_key).toBe('claude')
+  })
+
+  it('cannot submit the CLI and account the commander already has', async () => {
+    const { wrapper } = await openSwap(undefined)
+    await wrapper.find('[data-agent="claude"]').trigger('click')
+    expect(wrapper.find('[data-testid="commander-swap-submit"]').attributes('disabled')).toBeDefined()
+  })
+})

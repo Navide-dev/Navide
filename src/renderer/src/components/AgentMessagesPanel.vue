@@ -15,6 +15,7 @@ import {
   type AgentMessage,
   type MessageReason,
 } from '../composables/useAgentMessaging'
+import { leftoverStash } from '../lib/leftoverStash'
 
 const AGENT_LABELS = new Map(AGENT_SPECS.map((s) => [s.agentKey, s.label]))
 
@@ -25,6 +26,14 @@ const expandedId = ref<number | null>(null)
 
 // Newest first for the log list.
 const rows = computed(() => [...messaging.messages.value].reverse())
+
+// Prompts Navide cleared out of this window's input boxes before typing a
+// message (lib/leftoverStash.ts), newest first.
+const leftovers = computed(() => [...leftoverStash.entries.value].reverse())
+
+function copyLeftover(text: string): void {
+  void navigator.clipboard?.writeText(text).catch(() => {})
+}
 
 // Rows by uid, so a reply can name the message it answers without scanning the
 // whole log once per row.
@@ -115,6 +124,22 @@ function vendorOf(agentKey: string | undefined, handle: string): string | null {
     </div>
 
     <div v-if="messaging.paused.value" class="msg-paused">{{ $t('msg.paused-banner') }}</div>
+
+    <div v-if="leftovers.length > 0" class="msg-leftovers">
+      <div class="msg-leftovers-title">{{ $t('msg.leftover-section-title') }}</div>
+      <div v-for="e in leftovers" :key="e.id" class="msg-leftover" :data-leftover-id="e.id">
+        <div class="msg-meta">
+          <span class="msg-leftover-pane">{{ e.paneName }}</span>
+          <span class="msg-time">{{ fmtTime(e.at) }}</span>
+        </div>
+        <div class="msg-leftover-text">{{ e.text }}</div>
+        <span class="msg-acts">
+          <button class="msg-btn" data-act="leftover-restore" @click="leftoverStash.restore(e.id)">{{ $t('msg.leftover-restore') }}</button>
+          <button class="msg-btn" data-act="leftover-copy" @click="copyLeftover(e.text)">{{ $t('msg.leftover-copy') }}</button>
+          <button class="msg-btn" data-act="leftover-delete" @click="leftoverStash.remove(e.id)">{{ $t('msg.leftover-delete') }}</button>
+        </span>
+      </div>
+    </div>
 
     <div class="msg-list">
       <div v-if="rows.length === 0" class="msg-empty">{{ $t('msg.empty') }}</div>
@@ -273,6 +298,46 @@ function vendorOf(agentKey: string | undefined, handle: string): string | null {
   background: rgba(230, 160, 60, 0.15);
   color: #e8a54b;
   border-bottom: 1px solid rgba(230, 160, 60, 0.25);
+}
+
+.msg-leftovers {
+  flex: none;
+  /* Up to five per pane can pile up: scroll here rather than squeeze the log. */
+  max-height: 40%;
+  overflow-y: auto;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+  background: rgba(120, 160, 230, 0.06);
+}
+
+.msg-leftovers-title {
+  padding: 4px 10px 0;
+  font-size: var(--font-3xs);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.msg-leftover {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 10px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.1);
+}
+
+.msg-leftover:last-child { border-bottom: none; }
+
+.msg-leftover-pane {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.msg-leftover-text {
+  max-height: 4.5em;
+  overflow: hidden;
+  font-size: var(--font-2xs);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .msg-list {

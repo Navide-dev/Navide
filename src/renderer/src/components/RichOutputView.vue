@@ -2,53 +2,241 @@
 // The rich output view of a CLI pane: its recent turns with each reply's
 // Markdown rendered. Laid over the terminal as a sibling of .xterm-host, so
 // the terminal is never resized, redrawn or cleared by switching views.
-import { computed, nextTick, ref, watch } from 'vue'
+// Opening it reads the turns from before this window opened back from the
+// CLI's own log; what it already holds shows at once while that runs.
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
+import { renderMarkdown, isSafeLinkHref, canLoadFullReply, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
+import { richTurnsKey } from '../composables/useRichTurns'
+import { paneInputKey } from '../composables/usePaneInputBridge'
+import { richCopyText } from '../lib/richCopyText'
+import { inputText, toolCopyText } from '../lib/richSteps'
+import { interruptKeyBytes } from '../lib/richInterruptKeys'
+import RichInterruptBar from './RichInterruptBar.vue'
+import RichLiveStrip from './RichLiveStrip.vue'
+import RichComposer from './RichComposer.vue'
+import RichPromptCard from './RichPromptCard.vue'
+import RichTurnSteps from './RichTurnSteps.vue'
+import RichFullReply from './RichFullReply.vue'
 
-const props = defineProps<{ turns: readonly RichTurn[] }>()
+const props = defineProps<{
+  turns: readonly RichTurn[]
+  paneId?: string
+  /** The turn to open at, the one the terminal was showing; null opens at the bottom. */
+  anchorTurnId?: number | null
+}>()
 const { t } = useI18n()
+const store = inject(richTurnsKey, null)
 
 // Per turn, the reply it was last rendered from: a turn's reply is filled in
 // place when its turn ends, so the cache is checked against the text itself.
-const cache = new Map<number, { reply: string; out: RenderedMarkdown }>()
+// Module-wide, so switching back to this view renders nothing it has seen.
+const RENDER_CACHE_MAX = 600
+const cache = new Map<number, { reply: string; copy: string; out: RenderedMarkdown }>()
 
 const rendered = computed(() => {
   const copy = t('pane.rich.copy')
-  const live = new Set<number>()
-  const list = props.turns.map((turn) => {
-    live.add(turn.id)
+  return props.turns.map((turn) => {
     if (!turn.reply) return { turn, out: null }
     let hit = cache.get(turn.id)
-    if (!hit || hit.reply !== turn.reply) {
-      hit = { reply: turn.reply, out: renderMarkdown(turn.reply, { copy }) }
+    if (!hit || hit.reply !== turn.reply || hit.copy !== copy) {
+      hit = { reply: turn.reply, copy, out: renderMarkdown(turn.reply, { copy }) }
+      cache.set(turn.id, hit)
+      while (cache.size > RENDER_CACHE_MAX) cache.delete(cache.keys().next().value as number)
+    } else {
+      // Most recently used last, so the oldest unseen entries go first.
+      cache.delete(turn.id)
       cache.set(turn.id, hit)
     }
     return { turn, out: hit.out }
   })
-  for (const id of cache.keys()) if (!live.has(id)) cache.delete(id)
-  return list
+})
+
+const history = computed(() => (props.paneId && store ? store.historyFor(props.paneId) : null))
+const hasOlder = computed(() => !!props.paneId && !!store?.hasOlder(props.paneId))
+const unavailable = computed(() => {
+  const h = history.value
+  if (h?.status !== 'error') return ''
+  const code = ['no-session', 'file-missing'].includes(h.error) ? h.error : 'failed'
+  return t(`pane.rich.unavailable.${code}`)
 })
 
 const scroller = ref<HTMLElement | null>(null)
-let pinnedToBottom = true
+let pinnedToBottom = props.anchorTurnId == null
+// Held at the top until the person scrolls themselves, so turns read back
+// from the log above it do not carry it away.
+let anchor = props.anchorTurnId ?? null
+
+function turnSection(id: number): HTMLElement | null {
+  return scroller.value?.querySelector<HTMLElement>(`[data-turn-id="${id}"]`) ?? null
+}
+
+function releaseAnchor(): void {
+  anchor = null
+}
+
+// Set while an earlier page is merged in: the distance from the bottom to
+// keep, so the reply being read stays where it is as turns land above it.
+let keepFromBottom: number | null = null
 
 function onScroll(): void {
   const el = scroller.value
-  if (el) pinnedToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+  if (!el) return
+  pinnedToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+  if (el.scrollTop < 40 && hasOlder.value) void loadOlder()
 }
 
 watch(
   rendered,
   () => {
-    if (!pinnedToBottom) return
     void nextTick(() => {
       const el = scroller.value
-      if (el) el.scrollTop = el.scrollHeight
+      if (!el) return
+      const held = anchor !== null ? turnSection(anchor) : null
+      if (held) {
+        el.scrollTop = held.offsetTop
+      } else if (keepFromBottom !== null) {
+        el.scrollTop = el.scrollHeight - keepFromBottom
+        keepFromBottom = null
+      } else if (pinnedToBottom) {
+        el.scrollTop = el.scrollHeight
+      }
     })
   },
   { immediate: true }
 )
+
+/** A cut reply's full text once read back, '' while it is not. */
+function fullText(turn: RichTurn): string {
+  const full = store?.fullReplyFor(turn.id)
+  return full?.status === 'ready' ? full.text : ''
+}
+
+function fullState(turn: RichTurn): string {
+  return store?.fullReplyFor(turn.id)?.status ?? ''
+}
+
+function showFull(turn: RichTurn): void {
+  if (props.paneId) void store?.loadFull(props.paneId, turn)
+}
+
+function reload(): void {
+  if (props.paneId) void store?.load(props.paneId)
+}
+
+async function loadOlder(): Promise<void> {
+  const el = scroller.value
+  if (!props.paneId || !store || history.value?.busy) return
+  const before = props.turns
+  if (el) keepFromBottom = el.scrollHeight - el.scrollTop
+  await store.loadOlder(props.paneId)
+  // Nothing landed, so no render will consume it: scroll as usual again.
+  if (props.turns === before) keepFromBottom = null
+}
+
+onMounted(reload)
+
+defineExpose({
+  /** The turn at the top of the view, or null when it is at the bottom. */
+  topTurnId(): number | null {
+    const el = scroller.value
+    if (!el || pinnedToBottom) return null
+    const top = el.scrollTop
+    let id: number | null = null
+    for (const sec of el.querySelectorAll<HTMLElement>('[data-turn-id]')) {
+      if (sec.offsetTop + sec.offsetHeight > top) return Number(sec.dataset.turnId)
+      id = Number(sec.dataset.turnId)
+    }
+    return id
+  },
+})
+
+/** The selection as the terminal would copy it: list markers, numbers and
+ *  code as written, and a reply selected whole as its original Markdown. */
+function selectedText(): string {
+  const sel = window.getSelection()
+  const el = scroller.value
+  if (!sel || !sel.rangeCount || !el) return ''
+  const range = sel.getRangeAt(0)
+  if (!el.contains(range.commonAncestorContainer)) return sel.toString()
+  return richCopyText(range, el, rawFor)
+}
+
+/** The original text of a reply, a mid-turn step, a tool card or a tool's
+ *  input or output, for an element the selection covers whole. */
+function rawFor(node: HTMLElement): string | null {
+  const id = Number(node.closest<HTMLElement>('[data-turn-id]')?.dataset.turnId)
+  const turn = props.turns.find((t) => t.id === id)
+  if (!turn) return null
+  const step = (at: string | undefined) => (at === undefined ? undefined : turn.steps?.[Number(at)])
+  if (node.matches('.rich-reply')) {
+    // Shown whole after "show full reply": a whole copy is the whole reply.
+    if (node.dataset.full !== undefined) return fullText(turn) || turn.reply
+    if (node.dataset.step === undefined) return turn.reply
+    const s = step(node.dataset.step)
+    return s?.kind === 'text' ? s.text : null
+  }
+  const card = node.closest<HTMLElement>('.rich-tool')
+  if (!card) return null
+  const call = step(card.dataset.stepCall)
+  const result = step(card.dataset.stepResult)
+  const c = call?.kind === 'tool_call' ? call : undefined
+  const r = result?.kind === 'tool_result' ? result : undefined
+  if (node === card) return toolCopyText(c, r)
+  if (node.dataset.stepRaw === 'input') return c ? inputText(c.input) : null
+  if (node.dataset.stepRaw === 'output') return r?.output ?? null
+  return null
+}
+
+function onCopy(e: ClipboardEvent): void {
+  const text = selectedText()
+  if (!text || !e.clipboardData) return
+  e.preventDefault()
+  e.clipboardData.setData('text/plain', text)
+}
+
+/** The terminal's own menu (Copy with the selection, Paste), as on the terminal. */
+function onContextMenu(): void {
+  if (!input) return
+  const selection = selectedText()
+  // Paste lands where the terminal's would: its input line.
+  input.focusTerminal()
+  input.contextMenu(selection)
+}
+
+// Esc and Ctrl+C do here what they do in Terminal: the same bytes, typed.
+const input = inject(paneInputKey, null)
+function onKeydown(e: KeyboardEvent): void {
+  const bytes = interruptKeyBytes(e)
+  if (!bytes || !input) return
+  e.preventDefault()
+  input.typeKeys(bytes)
+}
+
+// A view opened while its pane was still being restored (--resume) asked
+// before the pane's session was tracked: read again once the pane is up.
+watch(
+  () => input?.displayStatus.value,
+  () => {
+    const h = history.value
+    if (h?.status === 'error' && h.error === 'no-session' && !h.busy) reload()
+  }
+)
+
+// The view covers the terminal, so a drop lands here: it goes in through the
+// input box, as a drop on the terminal goes in at its prompt.
+const composer = ref<InstanceType<typeof RichComposer> | null>(null)
+const dragOver = ref(false)
+function onDragOver(e: DragEvent): void {
+  if (!e.dataTransfer?.types.length) return
+  e.preventDefault()
+  dragOver.value = true
+}
+function onDrop(e: DragEvent): void {
+  e.preventDefault()
+  dragOver.value = false
+  composer.value?.drop(e)
+}
 
 /** Never navigate the window or open a new one: an http(s) link opens in the
  *  browser. True when the event was on a link. */
@@ -84,49 +272,196 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 </script>
 
 <template>
-  <div ref="scroller" class="rich-output" data-testid="rich-output" @scroll.passive="onScroll">
-    <p v-if="rendered.length === 0" class="rich-empty" data-testid="rich-empty">{{ $t('pane.rich.empty') }}</p>
-    <template v-else>
-      <p class="rich-note">{{ $t('pane.rich.empty') }}</p>
-      <section v-for="item in rendered" :key="item.turn.id" class="rich-turn">
-        <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
-          <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
-          <span class="rich-prompt-text">{{ item.turn.prompt }}</span>
-        </div>
-        <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
-        <div v-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" @auxclick="onAuxClick" v-html="item.out.html"></div>
-        <p v-if="item.turn.truncated" class="rich-truncated" data-testid="rich-truncated">{{ $t('pane.rich.truncated') }}</p>
-      </section>
-    </template>
+  <div
+    class="rich-view"
+    :class="{ 'drag-over': dragOver }"
+    data-testid="rich-view"
+    tabindex="-1"
+    @keydown="onKeydown"
+    @dragover="onDragOver"
+    @dragenter="onDragOver"
+    @dragleave="dragOver = false"
+    @drop="onDrop"
+  >
+    <!-- A row of its own above the turns, so it never covers one. -->
+    <div v-if="history" class="rich-bar">
+      <button
+        v-if="hasOlder"
+        type="button"
+        class="rich-bar-btn"
+        data-testid="rich-load-older"
+        :disabled="history.busy"
+        @click="loadOlder"
+      >{{ $t('pane.rich.load-older') }}</button>
+      <button
+        type="button"
+        class="rich-bar-btn rich-reload"
+        :class="{ spinning: history.busy }"
+        data-testid="rich-reload"
+        :disabled="history.busy"
+        :title="$t('pane.rich.reload')"
+        :aria-label="$t('pane.rich.reload')"
+        @click="reload"
+      >↻</button>
+    </div>
+    <div
+      ref="scroller"
+      class="rich-output"
+      data-testid="rich-output"
+      @scroll.passive="onScroll"
+      @wheel.passive="releaseAnchor"
+      @pointerdown="releaseAnchor"
+      @keydown="releaseAnchor"
+      @contextmenu.prevent="onContextMenu"
+      @copy="onCopy"
+    >
+      <template v-if="rendered.length === 0">
+        <p v-if="history?.status === 'loading'" class="rich-empty" data-testid="rich-loading">{{ $t('pane.rich.loading') }}</p>
+        <p v-else-if="unavailable" class="rich-empty" data-testid="rich-unavailable">{{ unavailable }}</p>
+        <p v-else class="rich-empty" data-testid="rich-empty">{{ $t('pane.rich.empty') }}</p>
+      </template>
+      <template v-else>
+        <p v-if="unavailable" class="rich-note" data-testid="rich-unavailable">{{ unavailable }}</p>
+        <section v-for="(item, i) in rendered" :key="item.turn.id" class="rich-turn" :data-turn-id="item.turn.id">
+          <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
+            <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
+            <span class="rich-prompt-text">{{ item.turn.promptFull || item.turn.prompt }}</span>
+          </div>
+          <!-- Live steps grow on the latest turn until its reply lands. -->
+          <RichTurnSteps
+            v-if="item.turn.steps?.length || item.turn.stepsDropped"
+            :steps="item.turn.steps ?? []"
+            :dropped="item.turn.stepsDropped"
+            :live="i === rendered.length - 1 && !item.turn.reply"
+          >
+            <template #text="{ out, at }">
+              <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
+              <div class="rich-reply" data-testid="rich-step-text" :data-step="at" @click="onClick($event, out)" @auxclick="onAuxClick" v-html="out.html"></div>
+            </template>
+          </RichTurnSteps>
+          <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
+          <RichFullReply
+            v-if="item.turn.truncated && fullText(item.turn)"
+            :text="fullText(item.turn)"
+            @piece-click="onClick"
+            @aux-click="onAuxClick"
+          />
+          <div v-else-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" @auxclick="onAuxClick" v-html="item.out.html"></div>
+          <p
+            v-if="item.turn.truncated && !fullText(item.turn)"
+            class="rich-truncated"
+            data-copy-skip
+            data-testid="rich-truncated"
+          >
+            <template v-if="paneId && canLoadFullReply(item.turn)">
+              <span>{{ $t(fullState(item.turn) === 'error' ? 'pane.rich.full.failed' : 'pane.rich.full.truncated') }}</span>
+              <button
+                type="button"
+                class="rich-full-btn"
+                data-testid="rich-show-full"
+                :disabled="fullState(item.turn) === 'loading'"
+                @click="showFull(item.turn)"
+              >{{ $t(fullState(item.turn) === 'loading' ? 'pane.rich.full.loading' : 'pane.rich.full.show') }}</button>
+            </template>
+            <template v-else>{{ $t('pane.rich.truncated') }}</template>
+          </p>
+        </section>
+      </template>
+    </div>
+    <!-- The pane's live, interactive part, under the transcript and never
+         scrolled away with it. Top to bottom: the prompt the CLI is waiting
+         on, the live screen strip (what the log does not carry), the input
+         box. Each is its own component, mounted here with one line, and every
+         one of them reaches the CLI only through paneInputKey. -->
+    <div class="rich-dock" data-testid="rich-dock">
+      <RichPromptCard />
+      <RichInterruptBar />
+      <RichLiveStrip />
+      <RichComposer ref="composer" />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.rich-output {
+.rich-view {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 2;
-  overflow-y: auto;
-  padding: 12px 16px 24px;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-base);
   color: var(--text-primary);
   font-size: var(--font-sm);
   line-height: 1.6;
+}
+.rich-view.drag-over { box-shadow: inset 0 0 0 2px var(--accent-focus); }
+.rich-output {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 24px;
   user-select: text;
 }
+.rich-dock {
+  flex: none;
+  max-height: 60%;
+  overflow-y: auto;
+}
+.rich-dock:empty { display: none; }
+.rich-view:focus { outline: none; }
 .rich-empty,
 .rich-note {
   color: var(--text-secondary);
   font-size: var(--font-xs);
 }
 .rich-note { margin: 0 0 12px; }
+.rich-bar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 4px 16px 0;
+}
+.rich-bar-btn {
+  height: 22px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: var(--font-2xs);
+  padding: 0 8px;
+  cursor: pointer;
+}
+.rich-bar-btn:hover:not(:disabled) { border-color: var(--accent-focus); color: var(--text-primary); }
+.rich-bar-btn:disabled { cursor: default; opacity: 0.7; }
+.rich-reload { width: 22px; padding: 0; font-size: var(--font-xs); }
+.rich-reload.spinning { animation: rich-spin 0.9s linear infinite; }
+@keyframes rich-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rich-reload.spinning { animation: none; } }
 .rich-truncated {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 4px 0 0;
   color: var(--text-secondary);
   font-size: var(--font-xs);
 }
+.rich-full-btn {
+  height: 22px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: var(--font-2xs);
+  padding: 0 8px;
+  cursor: pointer;
+}
+.rich-full-btn:hover:not(:disabled) { border-color: var(--accent-focus); }
+.rich-full-btn:disabled { cursor: default; opacity: 0.7; }
 .rich-turn {
   max-width: 880px;
   margin: 0 auto 20px;
@@ -201,6 +536,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-reply :deep(.rich-code-bar) {
   display: flex;
+  user-select: none;
   align-items: center;
   justify-content: space-between;
   padding: 2px 8px;

@@ -34,10 +34,16 @@ from ..log_readers.base import (
     LogReader,
     TokenUsage,
     activity_high_water,
+    image_entry,
+    prompt_entry,
     read_jsonl_tail,
     set_activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
+from .. import rich_images
 from ..log_readers.base import encode_claude_cwd
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import (
@@ -159,6 +165,68 @@ def _parts_text(rec: dict) -> str:
         p["text"] for p in parts
         if isinstance(p, dict) and isinstance(p.get("text"), str)
     )
+
+
+def _parts(rec: dict) -> list[dict]:
+    msg = rec.get("message")
+    parts = msg.get("parts") if isinstance(msg, dict) else None
+    return [p for p in parts if isinstance(p, dict)] if isinstance(parts, list) else []
+
+
+def _assistant_entries(rec: dict, reply: str) -> list[dict]:
+    """An assistant record's steps for the Formatted view: its words, joined
+    exactly as the turn's reply is, then the functionCall parts it makes.
+    The turn's last words are its reply too; the Formatted view drops a step
+    equal to the reply."""
+    entries: list[dict] = [text_entry(reply)] if reply else []
+    for p in _parts(rec):
+        call = p.get("functionCall")
+        if isinstance(call, dict):
+            entries.append(tool_call_entry(
+                str(call.get("id") or ""), str(call.get("name") or ""), call.get("args"),
+            ))
+    return entries
+
+
+def _tool_result_entries(rec: dict) -> list[dict]:
+    """A tool_result record's functionResponse parts. toolCallResult.status
+    "error" (or a response holding `error`) marks a failed call."""
+    result = rec.get("toolCallResult")
+    failed = isinstance(result, dict) and str(result.get("status") or "") == "error"
+    entries: list[dict] = []
+    for p in _parts(rec):
+        resp = p.get("functionResponse")
+        if not isinstance(resp, dict):
+            continue
+        response = resp.get("response")
+        output: object = ""
+        error = False
+        if isinstance(response, dict):
+            if "error" in response:
+                output, error = response.get("error"), True
+            else:
+                output = response.get("output", "")
+        if not isinstance(output, str):
+            output = json.dumps(output, ensure_ascii=False) if output is not None else ""
+        entries.append(tool_result_entry(
+            str(resp.get("id") or ""), output, is_error=failed or error,
+        ))
+    return entries
+
+
+def _prompt_entries(rec: dict, text: str) -> list[dict]:
+    """A real prompt in full, with the images attached to it (inlineData)."""
+    entries: list[dict] = [prompt_entry(getattr(text, "full", "") or text)] if text else []
+    images = 0
+    for p in _parts(rec):
+        data = p.get("inlineData")
+        if isinstance(data, dict) and str(data.get("mimeType") or "").startswith("image/"):
+            images += 1
+            entries.append(image_entry(
+                f"[Image #{images}]",
+                rich_images.store_inline(str(data.get("mimeType") or ""), data.get("data")),
+            ))
+    return entries
 
 
 def _read_sentinel(seen_keys: set[str], prefix: str) -> str:
@@ -501,6 +569,7 @@ class QwenLogReader(LogReader):
                         # User prompts live in message.parts[].text; join them so
                         # the frontend can name the pane from the first user text.
                         text = ""
+                        entries: list[dict] = []
                         if is_user_prompt:
                             # A new prompt closes the previous turn (if still open).
                             if state is not None and not state.get("flushed"):
@@ -509,6 +578,7 @@ class QwenLogReader(LogReader):
                             idx = (int(state["idx"]) + 1) if state is not None else 0
                             state = {"idx": idx, "flushed": False, "ts": ts}
                             text = user_prompt_text(_parts_text(rec))
+                            entries = _prompt_entries(rec, text)
                         else:
                             # An assistant record with no preceding prompt (a
                             # resumed session joined mid-turn) still opens a turn.
@@ -519,14 +589,23 @@ class QwenLogReader(LogReader):
                             reply = _parts_text(rec).strip()
                             if reply:
                                 last_text = _cap_text(reply)
+                            entries = _assistant_entries(rec, last_text if reply else "")
                         out.append(ActivityEvent(
                             vendor="qwen",
                             event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts,
-                            detail=str(rtype), text=text,
+                            detail=str(rtype), text=text, entries=entries,
                         ))
                     if rtype == "tool_result":
+                        results = _tool_result_entries(rec)
+                        if results:
+                            out.append(ActivityEvent(
+                                vendor="qwen", event_type="agent_active",
+                                cwd=cwd, session_id=session_id, file_path=str(path),
+                                dedup_key=key, timestamp=ts,
+                                detail="tool_result", entries=results,
+                            ))
                         started = _background_tasks_started(rec)
                         if started:
                             out.append(ActivityEvent(

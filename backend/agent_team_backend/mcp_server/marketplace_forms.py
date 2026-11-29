@@ -252,7 +252,8 @@ async def marketplace_developer_application_fill(
 async def marketplace_developer_status(ctx: Context) -> dict[str, Any]:
     """The user's Navide Marketplace developer standing, read through Navide.
 
-    Read-only. Returns {ok, signed_in: {account, publisher}, namespace,
+    Read-only. Returns {ok, signed_in: {account, publisher},
+    via_navide_cloud, publish_auto_renew, namespace,
     key_registered, application: {status, fields, field_sources, source,
     reason, submitted_at, decided_at} | null, members: {your_role, items:
     [{member_id, role, added_at}]} | null}. status is none, pending,
@@ -260,13 +261,17 @@ async def marketplace_developer_status(ctx: Context) -> dict[str, Any]:
     revoked. members lists who may publish under the signed-in namespace
     (role owner or publisher; null without a publisher sign-in); only the
     user changes it, in Settings > Navide Marketplace > Developer. Never
-    carries a token or key. NOT_SIGNED_IN means the user has
-    not signed in under Settings > Navide Marketplace > Developer.
+    carries a token or key. The developer account is the user's one Navide
+    Cloud account: Navide renews it in the background, so NOT_SIGNED_IN
+    means the user has not signed in to Navide Cloud (the account button in
+    the title bar), or Navide could not renew it through Navide Cloud yet.
+    publish_auto_renew is true once the user granted publishing rights; they
+    then follow the Navide Cloud account.
 
     next_step says what the user does next: "sign-in" (with NOT_SIGNED_IN),
     "apply" (marketplace_developer_application_open or _fill), "wait-for-review",
-    "register-key" (sign in as a publisher in Settings > Navide Marketplace >
-    Developer), "publish" (marketplace_publish_open or _fill), or null when
+    "register-key" (turn on publishing rights in Settings > Navide Marketplace >
+    Developer, a one-time confirm), "publish" (marketplace_publish_open or _fill), or null when
     the developer status was revoked; guide is the page that explains every
     step, to give the user.
     """

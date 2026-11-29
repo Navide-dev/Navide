@@ -3,6 +3,9 @@
 // window, and a copy button per code block.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick, ref } from 'vue'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { i18n } from '@navide/plugin-ui/foundation'
 
 // happy-dom's DOM breaks DOMPurify (renderMarkdown then fails closed to plain
@@ -14,6 +17,8 @@ vi.mock('../../lib/richTurns', async (importOriginal) => {
 
 import RichOutputView from '../RichOutputView.vue'
 import type { RichTurn } from '../../lib/richTurns'
+import { createRichTurns, richTurnsKey } from '../../composables/useRichTurns'
+import { paneInputKey } from '../../composables/usePaneInputBridge'
 
 let wrapper: VueWrapper | undefined
 
@@ -21,6 +26,21 @@ function view(turns: RichTurn[]): VueWrapper {
   wrapper = mount(RichOutputView, { props: { turns }, global: { plugins: [i18n] }, attachTo: document.body })
   return wrapper
 }
+
+/** The view wired to a real store whose `rich.history` answers with `send`. */
+function storeView(send: (type: string, payload: Record<string, unknown>) => Promise<unknown>) {
+  const store = createRichTurns({ on: (() => {}) as never, send: send as never }, { accepts: () => true })
+  wrapper = mount(
+    { components: { RichOutputView }, setup: () => ({ store }), template: '<RichOutputView :turns="store.turnsFor(\'p1\')" pane-id="p1" />' },
+    { global: { plugins: [i18n], provide: { [richTurnsKey as symbol]: store } }, attachTo: document.body }
+  )
+  return { w: wrapper, store }
+}
+
+const historyPage = (start: number, n: number) => ({
+  ok: true,
+  payload: { ok: true, start, total: start + n, turns: Array.from({ length: n }, (_, i) => ({ index: start + i, prompt: `p${start + i}`, reply: `r${start + i}` })) },
+})
 
 afterEach(() => {
   wrapper?.unmount()
@@ -32,8 +52,77 @@ afterEach(() => {
 describe('RichOutputView', () => {
   it('explains what it shows when there are no turns yet', () => {
     const w = view([])
-    expect(w.find('[data-testid="rich-empty"]').text()).toContain('since this window opened')
+    expect(w.find('[data-testid="rich-empty"]').text()).toContain('No replies in this session yet')
   })
+
+  it('reads the conversation back from the log as soon as it opens', async () => {
+    const send = vi.fn().mockResolvedValue(historyPage(0, 2))
+    const { w } = storeView(send)
+    expect(send).toHaveBeenCalledWith('rich.history', { pane_id: 'p1', limit: 50 })
+    await nextTick()
+    expect(w.find('[data-testid="rich-loading"]').exists()).toBe(true)
+    await flushPromises()
+    expect(w.findAll('[data-testid="rich-prompt"]').map((p) => p.text())).toEqual(['Youp0', 'Youp1'])
+    expect(w.find('[data-testid="rich-loading"]').exists()).toBe(false)
+  })
+
+  it('says why when the log cannot be read', async () => {
+    const { w } = storeView(vi.fn().mockResolvedValue({ ok: true, payload: { ok: false, error: 'file-missing' } }))
+    await flushPromises()
+    expect(w.find('[data-testid="rich-unavailable"]').text()).toContain("log file wasn't found")
+    expect(w.find('[data-testid="rich-empty"]').exists()).toBe(false)
+  })
+
+  it('reads the log again once a pane restored with --resume is up', async () => {
+    const send = vi.fn()
+      .mockResolvedValueOnce({ ok: true, payload: { ok: false, error: 'no-session' } })
+      .mockResolvedValueOnce(historyPage(0, 1))
+    const store = createRichTurns({ on: (() => {}) as never, send: send as never }, { accepts: () => true })
+    const displayStatus = ref('starting')
+    wrapper = mount(
+      { components: { RichOutputView }, setup: () => ({ store }), template: '<RichOutputView :turns="store.turnsFor(\'p1\')" pane-id="p1" />' },
+      { global: { plugins: [i18n], provide: { [richTurnsKey as symbol]: store, [paneInputKey as symbol]: { displayStatus, agentKey: ref('claude'), focusTerminal: () => {}, contextMenu: () => {}, readVisibleScreen: () => '', readScreenTail: () => '', draftText: () => '', readStyledScreen: () => [], onScreenChange: () => () => {}, cursorKeysApplication: () => false } } }, attachTo: document.body }
+    )
+    await flushPromises()
+    expect(wrapper.find('[data-testid="rich-unavailable"]').exists()).toBe(true)
+    displayStatus.value = 'running'
+    await flushPromises()
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(wrapper.findAll('[data-testid="rich-prompt"]')).toHaveLength(1)
+  })
+
+  it('reads the log again on ↻', async () => {
+    const send = vi.fn().mockResolvedValueOnce(historyPage(0, 1)).mockResolvedValueOnce(historyPage(0, 2))
+    const { w } = storeView(send)
+    await flushPromises()
+    await w.find('[data-testid="rich-reload"]').trigger('click')
+    await flushPromises()
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(w.findAll('[data-testid="rich-reply"]')).toHaveLength(2)
+  })
+
+  it('offers earlier replies only while the log holds some', async () => {
+    const send = vi.fn().mockResolvedValueOnce(historyPage(50, 50)).mockResolvedValueOnce(historyPage(0, 50))
+    const { w } = storeView(send)
+    await flushPromises()
+    await w.find('[data-testid="rich-load-older"]').trigger('click')
+    await flushPromises()
+    expect(send).toHaveBeenLastCalledWith('rich.history', { pane_id: 'p1', limit: 50, before: 50 })
+    expect(w.findAll('[data-testid="rich-reply"]')).toHaveLength(100)
+    expect(w.find('[data-testid="rich-load-older"]').exists()).toBe(false)
+  })
+
+  it.each(['zh-TW', 'en-US', 'ja-JP', 'zh-CN', 'ko-KR', 'es-ES', 'fr-FR', 'de-DE', 'pt-BR', 'ru-RU', 'vi-VN'] as const)(
+    'has every history string in %s',
+    (locale) => {
+      for (const key of [
+        'pane.rich.empty', 'pane.rich.loading', 'pane.rich.reload', 'pane.rich.load-older',
+        'pane.rich.unavailable.no-session', 'pane.rich.unavailable.file-missing', 'pane.rich.unavailable.failed',
+      ]) {
+        expect(i18n.global.t(key, {}, { locale }), `${key} missing in ${locale}`).not.toBe(key)
+      }
+    }
+  )
 
   it('shows the prompt as text and the reply as rendered Markdown', () => {
     const w = view([{ id: 1, prompt: '<b>hi</b>', reply: '## Result\n\n- **done**' }])
@@ -76,5 +165,80 @@ describe('RichOutputView', () => {
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith('echo "a < b"')
     expect(w.find('button.rich-copy').text()).toBe('Copied')
+  })
+
+  it('opens the terminal\'s own menu on right-click, with the selected text', async () => {
+    const contextMenu = vi.fn()
+    const focusTerminal = vi.fn()
+    wrapper = mount(RichOutputView, {
+      props: { turns: [{ id: 1, prompt: 'q', reply: 'line one\n\nline two' }] },
+      global: { plugins: [i18n], provide: { [paneInputKey as symbol]: { contextMenu, focusTerminal, agentKey: ref('claude'), displayStatus: ref('running'), readVisibleScreen: () => '', readScreenTail: () => '', draftText: () => '', readStyledScreen: () => [], onScreenChange: () => () => {}, cursorKeysApplication: () => false } } },
+      attachTo: document.body,
+    })
+    const reply = wrapper.find('[data-testid="rich-reply"]').element
+    const range = document.createRange()
+    range.selectNodeContents(reply)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    await wrapper.find('[data-testid="rich-output"]').trigger('contextmenu')
+    expect(focusTerminal).toHaveBeenCalled()
+    // Copy carries what the copy event would: the whole reply, as written.
+    expect(contextMenu).toHaveBeenCalledWith('line one\n\nline two')
+  })
+
+  it('opens at the anchored turn, holds it while history lands, and reports the top turn', async () => {
+    const offset = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      return Number(this.dataset.turnId ?? 0) * 100
+    })
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100)
+    try {
+      const turns = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1, prompt: `p${i}`, reply: `r${i}` }))
+      wrapper = mount(RichOutputView, { props: { turns: turns(5), anchorTurnId: 3 }, global: { plugins: [i18n] }, attachTo: document.body })
+      await nextTick()
+      await nextTick()
+      const el = wrapper.find('[data-testid="rich-output"]').element as HTMLElement
+      expect(el.scrollTop).toBe(300)
+      await wrapper.setProps({ turns: turns(6) })
+      await nextTick()
+      expect(el.scrollTop).toBe(300)
+      expect((wrapper.vm as unknown as { topTurnId(): number | null }).topTurnId()).toBe(3)
+    } finally {
+      offset.mockRestore()
+      height.mockRestore()
+    }
+  })
+
+  it('keeps a code block\'s Copy label out of a selection', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/RichOutputView.vue'), 'utf8')
+    expect(src).toMatch(/\.rich-code-bar\) \{[^}]*user-select: none/)
+  })
+
+  it('copies a list with its markers and numbers, as the terminal has it', async () => {
+    const md = '- alpha\n- beta\n\n1. one\n2. two'
+    wrapper = mount(RichOutputView, { props: { turns: [{ id: 7, prompt: 'q', reply: md }] }, global: { plugins: [i18n] }, attachTo: document.body })
+    const reply = wrapper.find('[data-testid="rich-reply"]').element
+    const sel = window.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(reply.querySelector('ol')!)
+    sel.removeAllRanges()
+    sel.addRange(range)
+    const data = new Map<string, string>()
+    // A new event per copy, as the browser sends: Vue stamps an event on its
+    // first dispatch and drops it on a second one when that stamp is not
+    // later than the listener's attach time (same millisecond as the mount).
+    const copy = (): ClipboardEvent => {
+      const ev = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent
+      Object.defineProperty(ev, 'clipboardData', { value: { setData: (k: string, v: string) => data.set(k, v) } })
+      reply.dispatchEvent(ev)
+      return ev
+    }
+    expect(copy().defaultPrevented).toBe(true)
+    expect(data.get('text/plain')).toBe('1. one\n2. two')
+    // The whole reply: its original Markdown.
+    range.selectNodeContents(reply)
+    sel.removeAllRanges()
+    sel.addRange(range)
+    expect(copy().defaultPrevented).toBe(true)
+    expect(data.get('text/plain')).toBe(md)
   })
 })

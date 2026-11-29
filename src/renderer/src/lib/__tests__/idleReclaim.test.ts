@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  autoReclaimBlockedBy,
   IDLE_RECLAIM_DEFAULT_MINUTES,
   IDLE_RECLAIM_MIN_MINUTES,
   IDLE_RECLAIM_NEVER,
@@ -351,5 +352,43 @@ describe('focusedReclaimBlockedBy', () => {
   it('leaves unfocused panes to the normal rule', () => {
     const pane = idleForHours({ lastTouchedAt: NOW - 3 * HOUR })
     expect(focusedReclaimBlockedBy(pane, THRESHOLD, 0, NOW)).toBe(reclaimBlockedBy(pane, THRESHOLD, NOW))
+  })
+})
+
+// Memory auto-reclaim (plan mac-1129_572d9a, S2): the backend decides when, the
+// window decides which. Every pane the user may still be using is kept, each
+// for its own reason, however long it has been quiet.
+describe('autoReclaimBlockedBy', () => {
+  const TEN = 10
+
+  it('takes a pane that is idle, done and quiet for longer than idleMinutes', () => {
+    expect(autoReclaimBlockedBy(idleForHours(), TEN, NOW)).toBeNull()
+  })
+
+  it.each([
+    ['working', { displayStatus: 'running' }, 'not-idle'],
+    ['waiting on the user to answer', { displayStatus: 'awaiting' }, 'not-idle'],
+    ['running a loop', { loopActive: true }, 'loop-active'],
+    ['focused', { focused: true }, 'focused'],
+    ['holding unsent input', { hasDraft: true }, 'has-draft'],
+    ['holding queued messages', { hasQueuedMessages: true }, 'has-queued-messages'],
+    ['still owing its parent a report', { spawnReportPending: true }, 'spawn-report-pending'],
+    ['watched by a pipeline stage', { stageWatched: true }, 'stage-watched'],
+    ['not resumable', { resumeSessionId: '' }, 'no-resume-id'],
+    ['already a card', { realized: false }, 'not-realized'],
+  ] as const)('keeps a pane %s', (_what, over, reason) => {
+    expect(autoReclaimBlockedBy(idleForHours(over), TEN, NOW)).toBe(reason)
+  })
+
+  it('keeps a pane touched within idleMinutes', () => {
+    const recent = idleForHours({ lastTouchedAt: NOW - 9 * 60_000 })
+    expect(autoReclaimBlockedBy(recent, TEN, NOW)).toBe('too-recent')
+    expect(autoReclaimBlockedBy(recent, 5, NOW)).toBeNull()
+  })
+
+  it('never treats a junk idleMinutes as zero', () => {
+    const recent = idleForHours({ lastTouchedAt: NOW - 30_000 })
+    expect(autoReclaimBlockedBy(recent, 0, NOW)).toBe('too-recent')
+    expect(autoReclaimBlockedBy(recent, Number.NaN, NOW)).toBe('too-recent')
   })
 })

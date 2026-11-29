@@ -49,11 +49,13 @@ def _denial(vendor: str) -> str:
     return json.dumps(guard_hooks.render(vendor, SimpleNamespace(action="deny", reason=_NO_ANSWER)))
 
 
-def hook_command(*, vendor: str, port_expr: str, url_path: str, headers: tuple[str, ...]) -> str:
+def hook_command(*, vendor: str, port_file: str, url_path: str, headers: tuple[str, ...]) -> str:
     """A hook that prints the backend's decision or, for any failure, a denial.
 
     `{}` is how the backend says no decision, so an empty answer can only mean
-    something went wrong. With `ENV` gone the hook steps aside.
+    something went wrong. With `ENV` gone the hook steps aside. `port_file` is
+    a shell word (a quoted path or a variable); the shell's own `read` loads
+    it, without the fork and exec a `$(cat ...)` cost on every tool call.
     """
     deny = f"printf %s {shlex.quote(_denial(vendor))}; exit 0"
     curl = " ".join([
@@ -62,7 +64,7 @@ def hook_command(*, vendor: str, port_expr: str, url_path: str, headers: tuple[s
     ])
     return "; ".join([
         f'[ "${{{ENV}}}" = 1 ] || exit 0',
-        f"PORT={port_expr}",
+        f"PORT=; {{ read -r PORT < {port_file}; }} 2>/dev/null",
         f'[ -n "$PORT" ] || {{ {deny}; }}',
         f"BODY=$({curl} 2>/dev/null) || {{ {deny}; }}",
         f'[ -n "$BODY" ] || {{ {deny}; }}',
@@ -83,7 +85,7 @@ def claude_settings(port_file: str) -> Path:
     settings = json.loads(base.read_text(encoding="utf-8")) if base.is_file() else {}
     command = hook_command(
         vendor="claude",
-        port_expr=f"$(cat {shlex.quote(port_file)} 2>/dev/null)",
+        port_file=shlex.quote(port_file),
         url_path="/hooks/claude/pretooluse",
         headers=(
             f"-H @{shlex.quote(str(hook_auth.header_file()))}",
@@ -108,7 +110,7 @@ def codex_hook_command() -> str:
     the regular hook holds and ask again in the user's ordinary panes."""
     return hook_command(
         vendor="codex",
-        port_expr='$(cat "$NAVIDE_CODEX_PORT_FILE" 2>/dev/null)',
+        port_file='"$NAVIDE_CODEX_PORT_FILE"',
         url_path="/hooks/codex/pretooluse",
         headers=('-H "@$NAVIDE_CODEX_AUTH_FILE"', '-H "X-Navide-Codex-Launch: $NAVIDE_CODEX_LAUNCH"'),
     )

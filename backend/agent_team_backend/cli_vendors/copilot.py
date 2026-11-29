@@ -139,10 +139,16 @@ from ..log_readers.base import (
     LogReader,
     TokenUsage,
     activity_high_water,
+    image_entry,
+    prompt_entry,
     read_jsonl_tail,
     set_activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
+from .. import rich_images
 
 log = logging.getLogger("agent_team_backend.log_readers.copilot")
 
@@ -282,6 +288,48 @@ def _write_cumulative(seen_keys: set[str], input_total: int, output_total: int) 
     for k in [k for k in seen_keys if k.startswith(_CUM_PREFIX)]:
         seen_keys.discard(k)
     seen_keys.add(f"{_CUM_PREFIX}in={input_total},out={output_total}")
+
+
+def _prompt_entries(data: dict, text: str) -> list[dict]:
+    """A user.message's prompt in full, with its image attachments: a `file`
+    one names a local path, a `blob` one carries base64 `data`."""
+    entries: list[dict] = [prompt_entry(getattr(text, "full", "") or text)] if text else []
+    for att in data.get("attachments") or []:
+        if not isinstance(att, dict) or not str(att.get("mimeType") or "").startswith("image/"):
+            continue
+        label = str(att.get("displayName") or "") or "[Image]"
+        if att.get("type") == "file" and att.get("path"):
+            entries.append(image_entry(label, str(att["path"])))
+        elif att.get("type") == "blob":
+            entries.append(image_entry(label, rich_images.store_inline(
+                str(att.get("mimeType") or ""), att.get("data"),
+            )))
+    return entries
+
+
+def _assistant_entries(data: dict) -> list[dict]:
+    """An assistant.message's words and the tools it requests. The turn's
+    last words are its reply too; the Formatted view drops a step equal to
+    the reply."""
+    entries: list[dict] = []
+    text = str(data.get("content") or "")
+    if text.strip():
+        entries.append(text_entry(text))
+    for req in data.get("toolRequests") or []:
+        if isinstance(req, dict):
+            entries.append(tool_call_entry(
+                str(req.get("toolCallId") or ""), str(req.get("name") or ""), req.get("arguments"),
+            ))
+    return entries
+
+
+def _tool_result_entries(data: dict) -> list[dict]:
+    """A tool.execution_complete's output, or its error when success is false."""
+    result = data.get("result") if isinstance(data.get("result"), dict) else {}
+    error = data.get("error") if isinstance(data.get("error"), dict) else {}
+    failed = data.get("success") is False
+    output = str(result.get("content") or "") or (str(error.get("message") or "") if failed else "")
+    return [tool_result_entry(str(data.get("toolCallId") or ""), output, is_error=failed)]
 
 
 def _read_last_text(seen_keys: set[str]) -> str:
@@ -963,11 +1011,12 @@ class CopilotLogReader(LogReader):
                     if rtype == "user.message":
                         # data.content holds the prompt verbatim; the frontend
                         # names the pane from the first user text.
+                        text = user_prompt_text(str(data.get("content") or ""))
                         out.append(ActivityEvent(
                             vendor="copilot", event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts, detail="user",
-                            text=user_prompt_text(str(data.get("content") or "")),
+                            text=text, entries=_prompt_entries(data, text),
                         ))
                     elif rtype == "assistant.message":
                         text = str(data.get("content") or "")
@@ -978,12 +1027,17 @@ class CopilotLogReader(LogReader):
                             vendor="copilot", event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts, detail="assistant",
+                            entries=_assistant_entries(data),
                         ))
                     elif rtype.startswith("tool."):
                         out.append(ActivityEvent(
                             vendor="copilot", event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts, detail=rtype,
+                            entries=(
+                                _tool_result_entries(data)
+                                if rtype == "tool.execution_complete" else []
+                            ),
                         ))
                     elif rtype == "assistant.turn_end":
                         out.append(ActivityEvent(

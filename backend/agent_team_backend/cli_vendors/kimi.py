@@ -15,6 +15,7 @@ session_id: the `session_<uuid>` directory name — the exact id accepted by
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -33,11 +34,17 @@ from ..log_readers.base import (
     LogReader,
     TokenUsage,
     activity_high_water,
+    image_entry,
     join_text_blocks,
+    prompt_entry,
     read_jsonl_tail,
     set_activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
+from .. import rich_images
 
 log = logging.getLogger("agent_team_backend.log_readers.kimi")
 
@@ -63,6 +70,64 @@ def _cap_text(text: str) -> str:
         return text
     half = _TEXT_MAX_CHARS // 2
     return f"{text[:half]}\n…\n{text[-half:]}"
+
+
+_BLOBREF = "blobref:"
+
+
+def _image_path(url: str, wire: Path) -> str:
+    """The local file of a prompt image: an inline data URL is cached; a
+    large one kimi wrote as ``blobref:<mime>;<hash>``, its raw bytes in the
+    agent's blobs/ dir beside wire.jsonl, is cached under its media type."""
+    if not url.startswith(_BLOBREF):
+        return rich_images.store_data_url(url)
+    mime, _, digest = url[len(_BLOBREF):].partition(";")
+    blob = wire.parent / "blobs" / digest
+    if not digest or "/" in digest or "\\" in digest:
+        return ""
+    try:
+        if blob.stat().st_size > rich_images.IMAGE_MAX_BYTES:
+            return ""
+        raw = blob.read_bytes()
+    except OSError:
+        return ""
+    return rich_images.store_inline(mime, base64.b64encode(raw).decode("ascii"))
+
+
+def _prompt_entries(parts: object, text: str, wire: Path) -> list[dict]:
+    """A turn.prompt in full, with its image_url parts."""
+    entries: list[dict] = [prompt_entry(getattr(text, "full", "") or text)] if text else []
+    images = 0
+    for part in parts if isinstance(parts, list) else []:
+        image = part.get("imageUrl") if isinstance(part, dict) and part.get("type") == "image_url" else None
+        if isinstance(image, dict):
+            images += 1
+            entries.append(image_entry(f"[Image #{images}]", _image_path(str(image.get("url") or ""), wire)))
+    return entries
+
+
+def _loop_entries(event: dict) -> list[dict]:
+    """A loop event's step: the agent's words (a content.part text, capped
+    as the turn's reply is), a tool.call or a tool.result."""
+    etype = event.get("type")
+    if etype == "content.part":
+        part = event.get("part")
+        if isinstance(part, dict) and part.get("type") == "text":
+            text = str(part.get("text") or "").strip()
+            return [text_entry(_cap_text(text))] if text else []
+    elif etype == "tool.call":
+        return [tool_call_entry(
+            str(event.get("toolCallId") or ""), str(event.get("name") or ""), event.get("args"),
+        )]
+    elif etype == "tool.result":
+        result = event.get("result") if isinstance(event.get("result"), dict) else {}
+        output = result.get("output")
+        if not isinstance(output, str):
+            output = json.dumps(output, ensure_ascii=False) if output is not None else ""
+        return [tool_result_entry(
+            str(event.get("toolCallId") or ""), output, is_error=bool(result.get("isError")),
+        )]
+    return []
 
 
 def _read_last_text(seen_keys: set[str]) -> str:
@@ -398,11 +463,12 @@ class KimiLogReader(LogReader):
                         state = {"idx": idx, "last_ms": tms, "flushed": False}
                         # The prompt's text blocks carry the user's words; the
                         # frontend names the pane from the first user text.
+                        text = user_prompt_text(join_text_blocks(rec.get("input"), "text"))
                         out.append(ActivityEvent(
                             vendor="kimi", event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts, detail="prompt",
-                            text=user_prompt_text(join_text_blocks(rec.get("input"), "text")),
+                            text=text, entries=_prompt_entries(rec.get("input"), text, path),
                         ))
                     elif rtype == "usage.record":
                         if state is not None and not state.get("flushed"):
@@ -434,6 +500,13 @@ class KimiLogReader(LogReader):
                                         state = {"idx": idx, "last_ms": tms, "flushed": False}
                                     if part.get("type") == "text":
                                         last_text = _cap_text(text)
+                        steps = _loop_entries(event) if isinstance(event, dict) else []
+                        if steps:
+                            out.append(ActivityEvent(
+                                vendor="kimi", event_type="agent_active",
+                                cwd=cwd, session_id=session_id, file_path=str(path),
+                                dedup_key=key, timestamp=ts, detail="loop", entries=steps,
+                            ))
                     elif rtype == "turn.ended":
                         # The turn's own end record (0.39.0+). A turn already
                         # flushed — by turn.cancel — is not completed twice.

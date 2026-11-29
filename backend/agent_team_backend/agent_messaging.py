@@ -267,6 +267,14 @@ FORGOTTEN_IDS_MAX = 512
 _FORGOTTEN: dict[str, None] = {}
 
 
+# unregistered pane_id -> the former ids that resolved to it then, oldest first.
+# A reloading window unregisters its panes before the rebuilt ones declare
+# their former ids, and each declares only the id it had last: without this,
+# the second reload of a pane rebuilt around a live PTY (A→B, then B→C)
+# lost A — the id the PTY, its session and its hooks still go by.
+_RETIRED_ALIASES: dict[str, list[str]] = {}
+
+
 def _remember_forgotten(pane_id: str) -> None:
     _FORGOTTEN.pop(pane_id, None)
     _FORGOTTEN[pane_id] = None
@@ -420,6 +428,10 @@ def add_aliases(pane_id: str, former_pane_ids: list[str], workspace_path: str) -
                 continue
             _ALIASES[key] = PaneAlias(pane_id=pane_id, workspace_path=workspace)
         _ALIASES[former] = PaneAlias(pane_id=pane_id, workspace_path=workspace)
+        # The ids that resolved to `former` until it was unregistered.
+        for key in _RETIRED_ALIASES.pop(former, []):
+            if key != pane_id and key not in _ALIASES and key not in _PANES:
+                _ALIASES[key] = PaneAlias(pane_id=pane_id, workspace_path=workspace)
         accepted.append(former)
     return accepted
 
@@ -470,11 +482,19 @@ def current(pane_id: str) -> RegisteredPane | None:
 
 
 def _forget_aliases_to(pane_id: str) -> None:
-    """Drop the former ids of a pane that is gone for good. Aliases *keyed* by
-    it are left alone: an id being unregistered right after something else
-    adopted it is exactly what a detach looks like."""
-    for key in [k for k, alias in _ALIASES.items() if alias.pane_id == pane_id]:
+    """Drop the former ids of a pane that is gone. Aliases *keyed* by it are
+    left alone: an id being unregistered right after something else adopted it
+    is exactly what a detach looks like. The dropped ones are kept aside, so a
+    pane that later declares ``pane_id`` as its own former id (a reload) takes
+    them over too (see add_aliases)."""
+    keys = [k for k, alias in _ALIASES.items() if alias.pane_id == pane_id]
+    for key in keys:
         _ALIASES.pop(key, None)
+    if keys:
+        _RETIRED_ALIASES.pop(pane_id, None)
+        _RETIRED_ALIASES[pane_id] = keys
+        while len(_RETIRED_ALIASES) > FORGOTTEN_IDS_MAX:
+            _RETIRED_ALIASES.pop(next(iter(_RETIRED_ALIASES)))
 
 
 def unregister(pane_id: str, owner: Any = None) -> bool:
@@ -1005,4 +1025,5 @@ def _reset_for_test() -> None:
     _PANES.clear()
     _OWNERS.clear()
     _ALIASES.clear()
+    _RETIRED_ALIASES.clear()
     _FORGOTTEN.clear()

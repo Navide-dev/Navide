@@ -57,6 +57,8 @@ const MEMBER_ID = /^[^\s/]{1,128}$/
 /** How long a staged package waits for Submit; after that the form says it
  * expired and the package is chosen again. */
 const STAGE_TTL_MS = 60 * 60 * 1000
+/** How long the status tool waits for the Navide Cloud sync before answering. */
+const STATUS_SYNC_WAIT_MS = 10_000
 
 function callResult(res: { status: number; body: unknown }, ok: (status: number) => boolean): DeveloperCallResult {
   if (ok(res.status)) return { ok: true, status: res.status, body: res.body }
@@ -185,10 +187,30 @@ export function createDeveloperQueryHandler(
         }
       }
     }
+    if (query.kind === 'developer-status') {
+      // 0.2.51: the developer account follows Navide Cloud, so bring it up to
+      // date here rather than only when the Developer page is opened.
+      // Bounded, so a slow Cloud link cannot outlast the tool's own wait.
+      await Promise.race([
+        account.syncCloudAccount().catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, STATUS_SYNC_WAIT_MS)),
+      ])
+    }
     const state = account.state()
     if (query.kind === 'developer-status') {
       if (!state.signedIn.account && !state.signedIn.publisher) {
-        return { ok: false, error: 'the user has not signed in as a developer in Navide', error_code: 'NOT_SIGNED_IN' }
+        const cloud = await account.cloudAccount()
+        return cloud
+          ? {
+              ok: false,
+              error: 'the user is signed in to Navide Cloud, but Navide could not get the Marketplace developer account through it right now; it retries on its own, or the user signs in to Navide Cloud again',
+              error_code: 'NOT_SIGNED_IN',
+            }
+          : {
+              ok: false,
+              error: 'the user has not signed in to Navide Cloud in Navide (the account button in the title bar); the Marketplace developer account follows that one sign-in',
+              error_code: 'NOT_SIGNED_IN',
+            }
       }
       const res = callResult(await account.application(), (s) => s === 200)
       if (!res.ok) return { ok: false, error: res.message || `the Registry answered ${res.status}`, error_code: errorCodeFor(res) }
@@ -199,6 +221,8 @@ export function createDeveloperQueryHandler(
         result: {
           kind: 'developer-status',
           signed_in: { account: state.signedIn.account, publisher: state.signedIn.publisher },
+          via_navide_cloud: state.cloudMemberId !== null,
+          publish_auto_renew: state.publishAutoRenew,
           namespace: state.namespace,
           key_registered: state.keyRegistered,
           key_conflict_fingerprint: state.keyConflictFingerprint,
@@ -243,7 +267,8 @@ export function registerDeveloperIpc(deps: DeveloperIpcDeps): {
   })
   // 0.2.43 #2b: reuse the Navide Cloud sign-in for the account scope; never opens a browser.
   on('developer:syncCloudAccount', (): Promise<DeveloperPublicState> => account.syncCloudAccount())
-  on('developer:signOut', (): DeveloperPublicState => account.signOut())
+  // Navide Cloud's sign-out calls this first, so the Registry revokes the tokens Navide holds.
+  on('developer:signOut', (): Promise<DeveloperPublicState> => account.signOut())
   on('developer:registerKey', (_event, raw): Promise<DeveloperPublicState> =>
     account.registerKey({ replace: asRecord(raw).replace === true }))
   on('developer:application', async (): Promise<DeveloperCallResult> =>

@@ -301,6 +301,25 @@
     "ranges-load-failed": "無法載入位址範圍。",
     "ranges-save-failed": "無法儲存變更，請再試一次。"
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud 需要重新登入。裝置同步、Navide 市集發佈與分享暫停；本機的 CLI 分格和聊天室 bot 不受影響。",
+      "marketplace-expiring": "Navide 市集的開發者權杖將在 {days} 天內到期。重新登入 Navide Cloud 就會續期。",
+      "marketplace-expired": "Navide 市集的開發者權杖已過期，發佈暫停。重新登入 Navide Cloud 即可恢復。",
+      "marketplace-needs-login": "Navide 市集不再接受這台電腦的開發者權杖，需要重新登入 Navide Cloud。",
+      "cli-needs-login": "CLI 帳號「{name}」的登入已過期，需要重新登入。",
+      "bot-needs-login": "聊天室 bot「{name}」的 token 被拒絕，這個 bot 已停止收發。請重新設定 token。",
+      "sign-in-again": "重新登入"
+    },
+    "status": {
+      "signed-in": "已登入",
+      "needs-login": "需要重新登入",
+      "expired": "已過期",
+      "expiring": "即將到期",
+      "not-set": "未設定",
+      "signed-out": "未登入"
+    }
+  },
   "spawn": {
     "model": {
       "label": "模型",
@@ -475,9 +494,12 @@
     "push-badge-title-direct": "直接交給該 CLI，全程沒有經過分格的輸入框，你正在打的字不可能被一起送出",
     "expand-rail": "展開 CLI 互傳訊息",
     "leftover-cleared-title": "已清空輸入框・{pane}",
-    "leftover-cleared-body": "Navide 投遞訊息前清掉了輸入框裡中斷後留下的文字，免得它跟著一起送出。按「還原」會把它貼回輸入框，不會按 Enter。",
+    "leftover-cleared-title-count": "已清空輸入框 ×{count}・{pane}",
+    "leftover-cleared-body": "Navide 投遞訊息前清掉了輸入框裡中斷後留下的文字，免得它跟著一起送出。按「還原」會把它貼回輸入框，不會按 Enter；文字也保留在「訊息」面板。",
     "leftover-restore": "還原",
-    "leftover-copy": "複製"
+    "leftover-copy": "複製",
+    "leftover-delete": "刪除",
+    "leftover-section-title": "已清除的輸入框文字"
   },
   "shutdown": {
     "title": "正在關閉…",
@@ -729,11 +751,71 @@
       "terminal-title": "顯示原始終端",
       "rich-title": "以美化格式顯示 agent 的回覆",
       "unsupported": "這個分格無法使用美化檢視：Navide 讀不到這個 CLI 的回合文字。",
-      "empty": "顯示這個視窗開啟後的回覆；切回終端可看完整歷史。",
+      "empty": "這個對話還沒有回覆；agent 每完成一輪，回覆就會出現在這裡。",
+      "loading": "正在載入這段對話…",
+      "reload": "從 CLI 的紀錄重新載入對話",
+      "load-older": "顯示更早的回覆",
+      "unavailable": {
+        "no-session": "這個分格還沒有 Navide 讀得到的對話，只會顯示接下來的回覆；完整歷史請切回終端。",
+        "file-missing": "找不到這段對話的紀錄檔，只會顯示這個視窗開啟後的回覆；完整歷史請切回終端。",
+        "failed": "讀不到這個 CLI 的紀錄，只會顯示這個視窗開啟後的回覆；可按 ↻ 重試，或切回終端看完整歷史。"
+      },
       "copy": "複製",
       "copied": "已複製",
       "you": "你",
-      "truncated": "…（內容過長已截斷，完整內容請切回終端）"
+      "truncated": "…（內容過長已截斷，完整內容請切回終端）",
+      "full": {
+        "truncated": "…（內容過長，先顯示前 10 萬字）",
+        "show": "顯示全文",
+        "loading": "正在讀取全文…",
+        "failed": "讀不到全文；可再按一次重試，或切回終端查看。",
+        "rendering": "正在顯示全文…（{done}/{total}）"
+      },
+      "interrupt": {
+        "running": "執行中…",
+        "hint": "Esc 中斷",
+        "stop": "中斷",
+        "stop-title": "中斷 agent，和側欄的 STOP 相同"
+      },
+      "input": {
+        "placeholder": "輸入要給 CLI 的內容：Enter 送出，⇧↩ 換行",
+        "label": "給 CLI 的輸入",
+        "closed": "這個分格的 CLI 已結束，無法輸入。"
+      },
+      "prompt": {
+        "title": "等你回答",
+        "hint": "點選項，或像在 Terminal 一樣用 ↑ ↓ 和 Enter 選。Esc 等於選「否」。",
+        "submit": "送出",
+        "text-placeholder": "輸入你的回答",
+        "send-text": "送出",
+        "yes": "是",
+        "no": "否",
+        "raw": "Navide 讀不出這個提示的選項，下面是 Terminal 畫面上的原文。你按的鍵照樣會送給 CLI。"
+      },
+      "live": {
+        "title": "即時畫面",
+        "keys-hint": "點一下即可像在終端一樣用方向鍵與 Enter 操作",
+        "open": "顯示即時畫面",
+        "expand": "顯示整個畫面",
+        "collapse": "縮小",
+        "dismiss": "收起，畫面有變化時再顯示"
+      },
+      "steps": {
+        "dropped": "這個回合較早的步驟已省略，以免畫面過重。Terminal 有完整內容。",
+        "show-earlier": "顯示較早的步驟（{count}）",
+        "tool": "工具",
+        "input": "參數",
+        "show-input": "顯示完整參數",
+        "hide-input": "收起參數",
+        "output": "輸出",
+        "error": "錯誤",
+        "no-output": "沒有輸出",
+        "show-all": "顯示全部",
+        "show-less": "收起",
+        "cut": "…（到此截斷，完整內容請看 Terminal）",
+        "running": "執行中…",
+        "image": "附圖"
+      }
     }
   },
   "action": {
@@ -1035,6 +1117,11 @@
       "evolve-reclaim": "回收逾時的自我進化分格",
       "evolve-reclaim-hint": "自我進化 run 超過時限卻沒回報時，等它閒置且超過這段時間後回收它的分格（變成點一下就能接續的卡片，不會關閉）。關掉就和以前一樣讓這類分格繼續開著。",
       "evolve-reclaim-value": "逾時後幾分鐘",
+      "stuck-child": "提示卡住的子程序",
+      "stuck-child-hint": "Agent 分格啟動的程序（dev server、瀏覽器腳本、測試）超過這段時間沒有 CPU 進展時，Navide 會通知啟動它的分格一次並附上 PID，讓它用自己記下的 PID 收掉。Navide 不會自己結束程序；監聽中的伺服器與 CLI 自己的輔助程序不算在內。",
+      "stuck-child-value": "幾分鐘沒有進展",
+      "defer-heavy-jobs": "記憶體危急時延後重排程工作",
+      "defer-heavy-jobs-hint": "標為重工作（policy.heavy）的排程在記憶體危急時先排隊，恢復後依序補跑，不會取消或丟棄。手動執行的、沒標為重工作的排程都不受影響。",
       "detached": "追蹤已關閉分格遺留的伺服器",
       "detached-hint": "新開的分格會帶一個不影響任何行為的 NAVIDE_PANE_MARK 變數。agent 在背景啟動的開發伺服器會繼承它，所以分格關掉後還能在這裡列出來。除非你按「停止」，否則不會停掉任何程序。",
       "detached-find": "尋找遺留的伺服器",
@@ -1047,7 +1134,17 @@
       "focused-reclaim-value": "多久未動（小時）",
       "spotlight": "Spotlight 索引",
       "spotlight-hint": "Spotlight 本來就會略過 node_modules 與 Navide 自己的隱藏資料夾，但會索引 repo 裡的建置輸出（dist、out、build）與額外的 worktree，agent 建置、跑測試時可能讓它一直忙碌。Navide 不會替你更改這項設定：請自行把這些資料夾加入 Spotlight 的搜尋隱私清單。",
-      "spotlight-open": "開啟 Spotlight 設定"
+      "spotlight-open": "開啟 Spotlight 設定",
+      "memory-reclaim": "記憶體吃緊時回收閒置分格",
+      "memory-reclaim-hint": "記憶體持續吃緊 2 分鐘，或同時執行的 CLI 超過下方上限時，Navide 會從閒置最久、已交差的分格開始回收——變成點一下就能接續的卡片，不會關閉。工作中、等你回答、聚焦中、有 loop 或排程、有未送出文字或排隊訊息的分格一律保留。",
+      "memory-reclaim-idle": "至少閒置（分鐘）",
+      "memory-reclaim-max": "同時執行的 CLI 上限",
+      "resource-monitor": "記憶體壓力監看",
+      "resource-monitor-hint": "每 15 秒讀取這台電腦的記憶體壓力、swap、負載與壓縮區，在狀態列顯示「正常／警告／危急」。只讀取，不會停止或回收任何東西。",
+      "resource-snapshot": "危急時留診斷快照",
+      "resource-snapshot-hint": "記憶體達到「危急」時，在 app 資料夾的 diagnostics/ 寫一份快照（前 30 名程序、程序與分格對照、swap、負載、排程佇列；不含訊息內容與金鑰），保留最近 10 份。",
+      "resource-alerts": "危急時 Telegram 告警",
+      "resource-alerts-hint": "記憶體達到「危急」時，由主 bot 傳訊息告訴你可用記憶體、swap 和佔最多記憶體的 5 個分格，附「回收閒置分格」按鈕（你按了才執行）。每 30 分鐘最多一則。"
     },
     "search": {
       "placeholder": "搜尋設定…",
@@ -1256,6 +1353,10 @@
         "general-scheduler-runs": {
           "title": "排程每日次數",
           "summary": "排程與 agent 排程每天執行幾次"
+        },
+        "local-accounts": {
+          "title": "本機帳號",
+          "summary": "一頁看完這台電腦上的 CLI 帳號、Git、聊天室 bot、Navide 外掛與 Webhook 金鑰：狀態與存放位置，金鑰不上雲。"
         }
       },
       "no-results": "找不到相符設定"
@@ -2235,7 +2336,8 @@
       "appLock": "App Lock",
       "keybindings": "快捷鍵",
       "updates": "更新",
-      "help": "說明"
+      "help": "說明",
+      "localAccounts": "本機帳號"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2408,7 @@
             "title": "搜尋索引不是全覆蓋",
             "text": "索引是一份人工維護的清單，<strong>{agents}、{layout}、{notifications}、{security}、{channels} 這五個分頁沒有任何條目</strong>，搜尋不到它們裡面的東西，得自己點進去。CLI Agents 的條目點下去會直接開啟某一家的設定抽屜（見「CLI Agent 與帳號」分頁）。"
           },
-          "h2": "二十七個分頁",
+          "h2": "二十八個分頁",
           "tabTable": {
             "group": "分組",
             "tab": "分頁",
@@ -2421,6 +2523,10 @@
             "help": {
               "what": "唯讀參考：用上方的主題頁籤切換本面板的每一篇說明",
               "more": "就是你現在看的這個分頁"
+            },
+            "localAccounts": {
+              "what": "一頁列出這台電腦保管的憑證：CLI 帳號、Git、聊天室 bot、Navide 外掛 secrets、Webhook 金鑰；只顯示名稱、狀態與存放位置",
+              "more": "各項旁的按鈕直接前往原本的管理頁"
             }
           },
           "note": "說明分頁自己沒有任何設定項：它只有一排<strong>主題頁籤</strong>，一個主題一頁，你現在看的就是其中的「設定與系統」。<strong>不是每個設定分頁各自有說明</strong>——全部集中在這裡。設定搜尋命中說明類條目時，會切到說明分頁<strong>並自動跳到對應主題</strong>；反過來，主視窗與原生選單都<strong>沒有</strong>直達說明分頁的入口，只能從設定進來。至於把整包設定搬到另一台機器，入口在 <strong>一般 ▸ 設定管理</strong>（見第 2 章），不在視窗底部。"
@@ -2906,7 +3012,7 @@
             "autoReclaim": "底下一行寫著目前的自動回收設定（開／關、幾分鐘），旁邊 <em>設定</em> 直接跳過去調。",
             "disk": "上方第三張卡 <strong>磁碟 · 本 app 佔用</strong> 與底下的 <strong>儲存空間</strong> 區段是同一份掃描（見下一節）；掃描只在按下 <em>掃描</em> 時才跑，開啟介面不會自動掃。"
           },
-          "note1": "數字是<strong>整棵行程樹</strong>一起算的。正在忙的分格按回收會被跳過並回報 <code>還在忙，這次略過回收。</code>；分格已經關掉則回報 <code>這個 pane 已經不在了。</code>",
+          "note1": "數字是<strong>整棵行程樹</strong>一起算的。正在忙的分格按回收會被跳過並回報 <code>還在忙，這次略過回收。</code>；分格已經關掉則回報 <code>這個分格已經不在了。</code>",
           "callout1": {
             "title": "記憶體是啟動地板，不是慢慢長出來的",
             "text": "一個閒著的 CLI 仍然抓著它啟動時要走的記憶體，<strong>常常是每個 200–300 MB</strong>。這是啟動成本，不會因為你「定期重啟它」而變少——重啟只是把同樣的地板重新付一次。真正能把記憶體拿回來的手段只有<strong>回收</strong>：結束那個行程，分格變成點一下就繼續的佔位卡，對話從 CLI 自己的 transcript 接回來（見本面板的「工作區與分格」分頁第 3 章）。"
@@ -5432,7 +5538,7 @@
             "loop": {
               "where": "標題列",
               "what": "送出提示技能。滑鼠停在上面一下，會浮出<strong>技能環</strong>（最多 5 個槽，技能太多或分格太窄時改成直列清單），每個槽都預覽它實際會送出的整段文字。<strong>只有標成「預設」的那個技能會進 ∞ 迴圈</strong>——每回合結束自動再送一次；其他技能是<strong>單次送出</strong>：送一次就結束，沒有 LOOP 徽章、不自動續跑、也沒有回合上限。",
-              "name": "<code>Loop — 將設定的 Loop 提示詞送入此 pane</code>"
+              "name": "<code>Loop — 將設定的 Loop 提示詞送入此分格</code>"
             },
             "loopActive": {
               "name": "<code>∞ Loop</code>（進行中徽章）",
@@ -6114,7 +6220,7 @@
             },
             "empty": {
               "sample": "中性灰",
-              "tooltip": "<code>未開啟 — 這個分組的 pane 都還沒還原</code> / <code>這個分組沒有 pane</code>"
+              "tooltip": "<code>未開啟 — 這個分組的分格都還沒還原</code> / <code>這個分組沒有分格</code>"
             }
           },
           "marks": {
@@ -6941,6 +7047,25 @@
         "manage-hint-unreachable": "組織網站暫時連不上，請稍後再試。",
         "reshare-hint": "擁有者在 teams.navide.dev 重新公開這台機器後，再走一次六碼配對",
         "rejoin-hint": "擁有者重新加入組織並公開這台機器後，再走一次六碼配對"
+      },
+      "account": {
+        "title": "Navide Cloud 帳號",
+        "state-signed-in": "已登入",
+        "state-offline": "已登入，目前無法連線",
+        "state-signed-out": "尚未登入",
+        "sign-in": "登入 Navide Cloud",
+        "manage": "管理帳號",
+        "hint": "雲端只有這一個帳號，登入一次就涵蓋下面所有服務。",
+        "service-sync": "裝置同步與配對",
+        "service-developer": "Navide 市集開發者與發佈",
+        "service-registry": "Registry 安裝與更新",
+        "service-share": "分享連結 · Testplace",
+        "included": "已包含",
+        "needs-sign-in": "登入後可用",
+        "dev-account": "開發者帳號已啟用",
+        "dev-publisher": "可發佈到 {namespace}",
+        "dev-pending": "正在用這個帳號啟用…",
+        "local-note": "CLI 帳號、聊天室 bot、Navide 外掛金鑰等本機憑證留在這台電腦，不會上傳到 Navide Cloud。"
       }
     },
     "sync": {
@@ -7308,12 +7433,12 @@
       "first-pair-2": "兩邊都開啟帳號視窗。",
       "first-pair-3": "按配對，然後核對兩邊顯示的六位數是否相同。",
       "first-pair-title": "要連到另一台裝置",
-      "state-unconfigured": "尚未登入",
+      "state-unconfigured": "未登入",
       "state-connecting": "連線中…",
       "state-waiting-for-keychain": "等待鑰匙圈",
-      "state-connected": "已連線",
+      "state-connected": "已登入",
       "state-unreachable": "無法連上伺服器",
-      "state-unauthorized": "存取權杖遭拒",
+      "state-unauthorized": "需要重新登入",
       "policy": {
         "title": "誰可以對這台裝置上的分格下指令",
         "hint": "只作用於其他裝置送進來的訊息，這台裝置上的 agent 互傳不受影響。",
@@ -7874,7 +7999,7 @@
         "is-default": "使用中",
         "set-default": "切換到此帳號",
         "switching": "切換中…",
-        "not-signed-in": "尚未登入",
+        "not-signed-in": "未登入",
         "rename": "重新命名",
         "sign-in": "登入",
         "delete": "刪除",
@@ -7976,6 +8101,57 @@
       "agent-total-hint": "所有由 agent 建立的排程加總。目標 CLI 額度用完時，那一次仍會略過。",
       "no-cap": "不限制",
       "save-failed": "排程設定沒有存成功"
+    },
+    "localAccounts": {
+      "notice": "這裡列出 Navide 在這台電腦上保管的帳號與金鑰。金鑰只存在這台電腦的鑰匙圈或加密檔，不會上傳到 Navide Cloud；本頁只顯示名稱與狀態，不顯示任何金鑰值。",
+      "loading": "讀取中…",
+      "unavailable": "目前讀不到這一項的狀態。",
+      "cli": {
+        "title": "CLI 帳號",
+        "empty": "還沒有登入任何 CLI 帳號。",
+        "open": "管理 CLI 帳號",
+        "default": "預設",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Git 帳號",
+        "empty": "還沒有加入 Git 帳號。",
+        "open": "管理 Git 帳號"
+      },
+      "bots": {
+        "title": "聊天室 bot",
+        "empty": "還沒有設定聊天室 bot。",
+        "open": "管理聊天室"
+      },
+      "plugins": {
+        "title": "Navide 外掛金鑰",
+        "empty": "沒有 Navide 外掛在這台電腦上保存金鑰。",
+        "open": "管理 Navide 外掛",
+        "count": "{count} 個金鑰"
+      },
+      "webhooks": {
+        "title": "Webhook 金鑰",
+        "empty": "還沒有建立 Webhook 觸發。",
+        "open": "管理 Webhook",
+        "count": "{count} 個觸發，{enabled} 個啟用中",
+        "rowTitle": "Webhook 觸發"
+      },
+      "state": {
+        "signedIn": "已登入",
+        "signedOut": "未登入",
+        "saved": "已儲存",
+        "connected": "已連線",
+        "stopped": "已停止",
+        "error": "連線錯誤",
+        "disabled": "已停用",
+        "enabled": "啟用中"
+      },
+      "storage": {
+        "keychain": "鑰匙圈 · 不上雲",
+        "dpapi": "Windows DPAPI · 不上雲",
+        "file": "本機檔（僅本人可讀）· 不上雲",
+        "safeStorage": "加密檔 · 不上雲"
+      }
     }
   },
   "label": {
@@ -8095,6 +8271,7 @@
     "auto-answers": "— LLM 自動回答所有 Agent 問題",
     "manual-confirm": "手動確認",
     "agents": "代理",
+    "commanders": "指揮",
     "pipeline": "流程",
     "explorer": "檔案",
     "git": "Git",
@@ -8539,6 +8716,10 @@
     },
     "scheduler-disabled": "排程「{name}」已停用：目標分格不存在",
     "scheduler-disabled-note": "連續 {n} 次到點都找不到目標分格，所以自動停用。到排程面板按「重新綁定」指向現有的分格，再重新啟用。",
+    "scheduler-not-sent": "排程「{name}」這次沒有送出：找不到目標分格",
+    "scheduler-not-sent-note": "目標分格已不存在，這次的內容沒有送出。按「重新指定目標」選一個分格。",
+    "scheduler-not-sent-wake-note": "目標分格沒有開著，喚醒失敗（{code}），這次的內容沒有送出。按「重新指定目標」選一個分格，或先開啟該分格。",
+    "scheduler-retarget": "重新指定目標",
     "quota": {
       "status": {
         "detected": "{agent}：{source} 額度已耗盡",
@@ -9588,6 +9769,7 @@
       "missed": "略過：錯過時段",
       "interrupted": "略過：執行中斷",
       "budget_global": "略過：agent 每日總量已滿",
+      "deferred_resource": "因資源延後：記憶體吃緊，恢復後補跑",
       "expired": "已過期：agent job 7 天未更新",
       "unknown": "略過",
       "empty": "略過：這段時間沒有上線",
@@ -10044,7 +10226,16 @@
           "desc": "各工作區 .agent-team 目錄中的其餘內容。"
         }
       }
-    }
+    },
+    "auto-reclaimed": "記憶體吃緊，已回收 {count} 個已交差的閒置分格：{names}。點一下卡片即可接續。",
+    "label": "記憶體",
+    "level": {
+      "normal": "正常",
+      "warning": "警告",
+      "critical": "危急"
+    },
+    "title-empty": "正在讀取記憶體狀態",
+    "machine-title": "這台電腦：可用 {available}／{total}，swap 已用 {swap}，負載 {load}"
   },
   "account": {
     "title": "Navide Cloud",
@@ -11952,7 +12143,7 @@
     },
     "account": {
       "title": "開發者帳號",
-      "desc": "用 Navide Cloud 帳號登入，就能申請開發者資格、上架 Navide 外掛並追蹤審核。登入憑證和簽章金鑰由 Navide 存在這台電腦的安全儲存區，agent 看不到。",
+      "desc": "開發者帳號就是你的 Navide Cloud 帳號：登入 Navide Cloud 就能申請開發者資格、上架 Navide 外掛並追蹤審核，不必另外登入。權杖和簽章金鑰只存在這台電腦的安全儲存區，agent 看不到。",
       "namespace": "命名空間",
       "no-namespace": "尚未取得（申請核准後發給）",
       "key": "簽章金鑰",
@@ -11962,11 +12153,12 @@
       "key-conflict": "Registry 上這個發佈者已經登記了另一把簽章金鑰（指紋 {fingerprint}），通常是你為 navide-plugin CLI 登記的那把。要從這個 Navide 上架得先換成這把；換之前 CLI 仍可照常上架。",
       "replace-key": "改用這個 Navide 的金鑰",
       "expires": "登入到期",
-      "sign-in": "用 Navide Cloud 登入",
-      "sign-in-publish": "以發佈者身分登入",
-      "via-cloud": "已沿用你的 Navide Cloud 帳號登入，不必另外用瀏覽器登入。",
-      "sign-out": "登出",
-      "waiting": "等待瀏覽器完成…"
+      "via-cloud": "已用 Navide Cloud 帳號，Navide 會在背景自動續期。",
+      "enable-publish": "啟用發佈權限",
+      "publish-auto-renew": "發佈權限已啟用，隨 Navide Cloud 帳號自動續期",
+      "sign-out-hint": "要登出，請登出 Navide Cloud，開發者帳號會一起登出。",
+      "cloud-needed": "尚未登入 Navide Cloud，登入後開發者帳號會自動啟用。",
+      "open-account": "登入 Navide Cloud"
     },
     "application": {
       "title": "開發者申請",
@@ -12863,5 +13055,215 @@
     "failing": "錯誤／額度用完",
     "enter-room": "進入這間房",
     "floor": "{n}F"
+  },
+  "commander": {
+    "list": {
+      "title": "指揮",
+      "new": "＋ 新增指揮",
+      "empty": "還沒有指揮。可以新增一個，或把正在對話的分格升級成指揮。",
+      "error": "讀不到指揮清單：{error}",
+      "sub-working": "{agent} · {count} 個分格工作中",
+      "sub-standby": "{agent} · 待命",
+      "sub-no-body": "{agent} · 沒有開啟的分格",
+      "unassigned": "未歸屬的分格",
+      "expand": "顯示派出的分格",
+      "collapse": "收起派出的分格"
+    },
+    "state": {
+      "working": "工作中",
+      "waiting": "等待回答",
+      "reported": "已回報",
+      "idle": "完成未回報",
+      "stalled": "疑似停住",
+      "gone": "已關閉"
+    },
+    "chip": {
+      "dispatched-by": "由 {name} 派工。點一下看派工者詳情。",
+      "state": "Navide 偵測：{state}",
+      "body": "指揮",
+      "body-tooltip": "這個分格是指揮「{name}」目前的身體。點一下開指揮設定。"
+    },
+    "detail": {
+      "aria": "指揮詳情",
+      "close": "關閉 (Esc)",
+      "duty-line": "職責：{duty}",
+      "duty-none": "還沒寫職責",
+      "workspace": "工作區 {name}",
+      "open-pane": "開啟對話分格",
+      "no-pane": "這個指揮目前沒有開啟的分格",
+      "standby": "待命",
+      "offline": "沒有分格",
+      "tab-overview": "總覽",
+      "tab-duty": "職責與記憶",
+      "tab-bindings": "綁定 {count}",
+      "tab-tree": "派工樹 {count}",
+      "tab-log": "紀錄",
+      "identity": "身份",
+      "cli": "底層 CLI",
+      "model": "模型",
+      "model-default": "帳號預設",
+      "account": "帳號",
+      "account-default": "CLI 預設",
+      "body": "目前分格",
+      "body-none": "沒有",
+      "skills": "Skills",
+      "mcp": "MCP",
+      "none": "無",
+      "memory": "長期記憶",
+      "memory-size": "{count} 行",
+      "memory-note": "存在 Navide，不跟 CLI 走",
+      "bindings-title": "綁定（掛在指揮，不掛分格）",
+      "bindings-empty": "還沒有綁定。轉給這個指揮的聊天室與排程會列在這裡。",
+      "binding-active": "啟用中",
+      "binding-paused": "已暫停",
+      "dispatch-title": "派工現況（Navide 偵測）",
+      "dispatch-none": "還沒有派工。",
+      "dispatch-note": "「疑似停住」：工作中的分格超過 {minutes} 分鐘沒有輸出。Navide 會通知指揮，不會停止或叫醒分格。",
+      "tree-empty": "還沒有派工。",
+      "go-pane": "前往分格",
+      "dispatched-by": "（{name} 派的）",
+      "task": "任務：{task}",
+      "stall-banner": "「{name}」超過 {minutes} 分鐘沒有輸出，Navide 已通知指揮。",
+      "duty-label": "職責",
+      "duty-placeholder": "這個指揮負責什麼",
+      "stall-minutes": "疑似停住提醒（分鐘）",
+      "save": "儲存",
+      "saved": "已儲存",
+      "memory-readonly": "長期記憶（唯讀）",
+      "memory-empty": "還沒有記憶。",
+      "log-empty": "還沒有派工紀錄。",
+      "log-opened": "開啟 {time}",
+      "log-closed": "關閉 {time}",
+      "log-open": "仍在進行",
+      "downgrade": "降回一般分格",
+      "downgrade-hint": "分格會保留，原本的聊天室與排程照原樣還給它。",
+      "archive": "封存",
+      "archive-hint": "綁定會暫停，不會刪除。",
+      "confirm-again": "再按一次確認"
+    },
+    "swap": {
+      "open": "換底層 CLI",
+      "open-hint": "讓這個指揮改用另一個 CLI 或帳號執行，名稱、職責、記憶與綁定都會帶過去。",
+      "title": "換底層 CLI · {name}",
+      "current": "目前：{agent} · {account}",
+      "loading": "載入中…",
+      "to": "換成",
+      "account": "帳號",
+      "account-live": "目前登入的帳號",
+      "account-note": "只有 Claude Code 能讓單一分格改用其他帳號；其他 CLI 使用目前登入的帳號。",
+      "carry": "會帶過去",
+      "carry-name": "名字與職責",
+      "carry-memory": "長期記憶 {count} 行",
+      "carry-skills": "Skills {count} 項",
+      "carry-bindings": "{count} 個綁定",
+      "carry-dispatches": "派工樹 {count} 個分格",
+      "left": "帶不走",
+      "left-session": "目前分格裡的 {agent} 對話（保留在舊分格，不會刪除）",
+      "left-none": "沒有：這個指揮還沒有分格",
+      "how": "交接方式",
+      "how-text": "Navide 用 {agent} 開新分格，注入職責與記憶，並把聊天室與排程轉到新分格。任何一步失敗都會整筆還原。",
+      "old": "舊分格之後",
+      "old-keep": "保留開著",
+      "old-retire": "收起（對話保留）",
+      "submit": "換成 {agent}",
+      "working": "切換中…",
+      "cancel": "取消",
+      "done": "已改用 {agent}，新分格「{name}」。",
+      "done-truncated": "記憶較長，完整內容已存成檔案給新分格讀取。",
+      "retire-failed": "舊分格沒能收起，確認完後請自行關閉。"
+    },
+    "create": {
+      "title": "建立 Navide bot",
+      "upgrade-title": "升級成指揮",
+      "name": "名稱",
+      "name-placeholder": "例：發版指揮",
+      "name-required": "請輸入名稱",
+      "icon": "圖示",
+      "color": "顏色",
+      "duty": "職責",
+      "workspace": "主工作區",
+      "cli": "底層 CLI",
+      "model": "模型",
+      "model-placeholder": "空白＝帳號預設",
+      "pane": "從現有分格升級",
+      "upgrade-note": "分格會繼續執行。它的 Telegram 綁定與排程會轉給指揮，降回一般分格時原樣還回去。",
+      "submit-create": "建立",
+      "submit-upgrade": "升級",
+      "cancel": "取消",
+      "avatar": "更換圖示與顏色",
+      "account": "帳號",
+      "account-default": "CLI 預設帳號",
+      "machine": "在哪台機器跑",
+      "machine-local": "本機（這台電腦）",
+      "machine-remote-next": "Navide Cloud 的其他裝置（下一版）",
+      "bindings": "綁定",
+      "bindings-later": "Telegram 對話與排程可以建立後再到 bot 的「綁定」分頁設定。",
+      "template": "範本",
+      "template-option": "範本：{name}",
+      "opening": "正在開出 bot 的分格…",
+      "body-timeout": "bot 的分格沒有及時開好。如果稍後開好了，可以在分格選單用「升級成指揮」接上。",
+      "body-failed": "分格已開好，但設成 bot 失敗（{error}）。可以在分格選單用「升級成指揮」重試。",
+      "body-ambiguous": "有不只一個新分格和這個 bot 同名，所以沒有接上任何一個。請在正確分格的選單用「升級成指揮」。",
+      "tpl": {
+        "blank": {
+          "label": "空白"
+        },
+        "release": {
+          "label": "發版指揮",
+          "name": "發版指揮",
+          "duty": "負責發版：盯 CI、隨時更新發版報告書，版本發佈後通知相關的人。",
+          "binding": "建議綁定：Telegram 對話、看門排程。"
+        },
+        "support": {
+          "label": "客服回覆 bot",
+          "name": "客服回覆 bot",
+          "duty": "替客戶訊息擬回覆草稿給人審，有急事就標出來；沒經核准不送出。",
+          "binding": "建議綁定：客服用的 Telegram 對話。"
+        },
+        "daily": {
+          "label": "每日報告",
+          "name": "每日報告",
+          "duty": "每天早上把昨天的進度、待辦和卡住的事整理成一份短報告。",
+          "binding": "建議綁定：早上的排程、Telegram 對話。"
+        }
+      }
+    },
+    "action": {
+      "upgrade": "升級成指揮",
+      "upgrade-tooltip": "把這個分格升級成指揮：身份、記憶與綁定存在 Navide，不跟分格走"
+    },
+    "identity": {
+      "memory": "記憶 {count}",
+      "chats": "聊天室 {count}",
+      "schedules": "排程 {count}",
+      "dispatched": "派出 {count} 個分格",
+      "settings": "指揮設定",
+      "tooltip": "指揮的身份：職責、記憶、綁定與派工。點一下開指揮設定。"
+    },
+    "drawer": {
+      "aria": "{name} 的指揮設定",
+      "title": "指揮設定 · {name}",
+      "subtitle": "從分格標頭的身份列打開",
+      "name": "名稱",
+      "memory": "記憶",
+      "memory-loading": "讀取中…",
+      "memory-local": "記憶只存在這台電腦（權限 0600），不納入雲端同步；貼進來的金鑰樣式字串會被遮罩。",
+      "memory-masked": "有內容看起來像金鑰或 token，已遮罩後才存檔。",
+      "kind-chat": "聊天室",
+      "kind-schedule": "排程"
+    },
+    "dispatch-card": {
+      "aria": "派工者詳情",
+      "dispatcher": "派工者",
+      "via-child": "指揮的子分格轉派",
+      "opened": "開出時間",
+      "task": "任務",
+      "no-task": "（沒有記錄任務文字）",
+      "focus-dispatcher": "切到派工者",
+      "open-commander": "指揮詳情"
+    },
+    "bot": {
+      "menu": "Navide bot"
+    }
   }
 }

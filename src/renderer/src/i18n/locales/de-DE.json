@@ -301,6 +301,25 @@
     "ranges-load-failed": "Die Adressbereiche konnten nicht geladen werden.",
     "ranges-save-failed": "Die Änderung konnte nicht gespeichert werden. Versuchen Sie es noch einmal."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud braucht eine neue Anmeldung. Gerätesynchronisierung, Veröffentlichen im Navide Marketplace und Teilen sind pausiert; deine lokalen CLI-Bereiche und Chat-Bots sind nicht betroffen.",
+      "marketplace-expiring": "Dein Entwickler-Token für den Navide Marketplace läuft in höchstens {days} Tagen ab. Eine neue Anmeldung bei Navide Cloud verlängert es.",
+      "marketplace-expired": "Dein Entwickler-Token für den Navide Marketplace ist abgelaufen, das Veröffentlichen ist pausiert. Melde dich erneut bei Navide Cloud an, um fortzufahren.",
+      "marketplace-needs-login": "Der Navide Marketplace akzeptiert das Entwickler-Token dieses Computers nicht mehr. Melde dich erneut bei Navide Cloud an.",
+      "cli-needs-login": "Die Anmeldung des CLI-Kontos „{name}“ ist abgelaufen. Melde dich erneut an.",
+      "bot-needs-login": "Das Token des Chat-Bots „{name}“ wurde abgelehnt, der Bot sendet und empfängt nichts mehr. Lege sein Token neu fest.",
+      "sign-in-again": "Erneut anmelden"
+    },
+    "status": {
+      "signed-in": "Angemeldet",
+      "needs-login": "Neue Anmeldung nötig",
+      "expired": "Abgelaufen",
+      "expiring": "Läuft bald ab",
+      "not-set": "Nicht eingerichtet",
+      "signed-out": "Nicht angemeldet"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Modell",
@@ -475,9 +494,12 @@
     "push-badge-title-direct": "Direkt an die CLI übergeben, ohne je das Eingabefeld des Bereichs zu erreichen, sodass nichts, was Sie gerade tippten, mit abgeschickt werden konnte",
     "expand-rail": "Nachrichten zwischen CLIs aufklappen",
     "leftover-cleared-title": "Eingabefeld geleert · {pane}",
-    "leftover-cleared-body": "Navide hat vor dem Zustellen einer Nachricht den Text geleert, den eine Unterbrechung im Eingabefeld hinterlassen hat, damit er nicht mitgesendet wird. „Wiederherstellen“ fügt ihn ohne Enter wieder ein.",
+    "leftover-cleared-title-count": "Eingabefeld geleert ×{count} · {pane}",
+    "leftover-cleared-body": "Navide hat vor dem Zustellen einer Nachricht den Text geleert, den eine Unterbrechung im Eingabefeld hinterlassen hat, damit er nicht mitgesendet wird. „Wiederherstellen“ fügt ihn ohne Enter wieder ein; der Text bleibt außerdem im Nachrichtenbereich erhalten.",
     "leftover-restore": "Wiederherstellen",
-    "leftover-copy": "Kopieren"
+    "leftover-copy": "Kopieren",
+    "leftover-delete": "Löschen",
+    "leftover-section-title": "Geleerter Eingabetext"
   },
   "shutdown": {
     "title": "Wird beendet …",
@@ -729,11 +751,71 @@
       "terminal-title": "Das unveränderte Terminal anzeigen",
       "rich-title": "Die Antworten des Agenten formatiert anzeigen",
       "unsupported": "Die formatierte Ansicht ist für diesen Bereich nicht verfügbar: Navide kann den Text der Runden dieser CLI nicht lesen.",
-      "empty": "Zeigt Antworten, seit dieses Fenster geöffnet wurde. Den vollständigen Verlauf siehst du im Terminal.",
+      "empty": "In dieser Sitzung gibt es noch keine Antworten. Sie erscheinen hier, sobald der Agent einen Durchgang abschließt.",
+      "loading": "Unterhaltung wird geladen …",
+      "reload": "Unterhaltung aus dem Protokoll der CLI neu laden",
+      "load-older": "Frühere Antworten anzeigen",
+      "unavailable": {
+        "no-session": "Für diesen Bereich gibt es noch keine Sitzung, die Navide lesen kann; hier erscheinen nur Antworten ab jetzt. Den vollständigen Verlauf siehst du im Terminal.",
+        "file-missing": "Die Protokolldatei dieser Sitzung wurde nicht gefunden; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Den vollständigen Verlauf siehst du im Terminal.",
+        "failed": "Das Protokoll dieser CLI ließ sich nicht lesen; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Versuche es mit ↻ erneut oder wechsle zum Terminal."
+      },
       "copy": "Kopieren",
       "copied": "Kopiert",
       "you": "Du",
-      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)"
+      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
+      "full": {
+        "truncated": "… (zu lang – die ersten 100.000 Zeichen werden angezeigt)",
+        "show": "Vollständige Antwort anzeigen",
+        "loading": "Vollständige Antwort wird geladen…",
+        "failed": "Die vollständige Antwort konnte nicht geladen werden. Erneut versuchen oder im Terminal ansehen.",
+        "rendering": "Vollständige Antwort wird angezeigt… ({done}/{total})"
+      },
+      "interrupt": {
+        "running": "Läuft…",
+        "hint": "Esc zum Unterbrechen",
+        "stop": "Stopp",
+        "stop-title": "Agent unterbrechen – wie STOP in der Seitenleiste"
+      },
+      "input": {
+        "placeholder": "Nachricht an die CLI – Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "label": "Eingabe für die CLI",
+        "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
+      },
+      "prompt": {
+        "title": "Wartet auf deine Antwort",
+        "hint": "Klicke eine Option an oder nutze ↑ ↓ und Enter wie im Terminal. Esc antwortet mit Nein.",
+        "submit": "Absenden",
+        "text-placeholder": "Antwort eingeben",
+        "send-text": "Senden",
+        "yes": "Ja",
+        "no": "Nein",
+        "raw": "Navide konnte diese Abfrage nicht als Optionen lesen, deshalb steht sie hier so wie im Terminal. Deine Tasten gehen weiterhin an die CLI."
+      },
+      "live": {
+        "title": "Live-Bildschirm",
+        "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden",
+        "open": "Live-Bildschirm zeigen",
+        "expand": "Ganzen Bildschirm zeigen",
+        "collapse": "Weniger zeigen",
+        "dismiss": "Ausblenden, bis sich der Bildschirm ändert"
+      },
+      "steps": {
+        "dropped": "Frühere Schritte dieses Durchgangs sind hier ausgelassen, damit die Ansicht schlank bleibt. Terminal enthält alle.",
+        "show-earlier": "Frühere Schritte anzeigen ({count})",
+        "tool": "Werkzeug",
+        "input": "Eingabe",
+        "show-input": "Vollständige Eingabe anzeigen",
+        "hide-input": "Eingabe ausblenden",
+        "output": "Ausgabe",
+        "error": "Fehler",
+        "no-output": "Keine Ausgabe",
+        "show-all": "Alles anzeigen",
+        "show-less": "Weniger anzeigen",
+        "cut": "…(hier gekürzt — Terminal enthält den vollständigen Text)",
+        "running": "Läuft…",
+        "image": "Angehängtes Bild"
+      }
     }
   },
   "action": {
@@ -1035,6 +1117,11 @@
       "evolve-reclaim": "Selbstentwicklungsbereiche nach Zeitüberschreitung freigeben",
       "evolve-reclaim-hint": "Wenn ein Selbstentwicklungslauf sein Zeitlimit ohne Bericht überschreitet, wird sein Bereich freigegeben (in eine Karte umgewandelt, die Sie mit einem Klick fortsetzen können – nie geschlossen), sobald er im Leerlauf ist und diese Zeit vergangen ist. Ausschalten, um solche Bereiche wie bisher weiterlaufen zu lassen.",
       "evolve-reclaim-value": "Minuten nach der Zeitüberschreitung",
+      "stuck-child": "Bereiche über hängende Prozesse informieren",
+      "stuck-child-hint": "Wenn ein Prozess, den ein Agent-Bereich gestartet hat (ein Dev-Server, ein Browser-Skript, ein Testlauf), so lange keinen CPU-Fortschritt macht, informiert Navide diesen Bereich einmal mit der PID, damit er ihn über die selbst notierte PID beendet. Navide beendet den Prozess nie selbst. Lauschende Server und die eigenen Hilfsprozesse der CLI sind ausgenommen.",
+      "stuck-child-value": "Minuten ohne Fortschritt",
+      "defer-heavy-jobs": "Schwere geplante Jobs bei kritischem Arbeitsspeicher verschieben",
+      "defer-heavy-jobs-hint": "Als schwer markierte geplante Jobs (policy.heavy) warten, solange der Arbeitsspeicher kritisch ist, und laufen danach der Reihe nach. Nichts wird abgebrochen oder verworfen. Von Hand gestartete und nicht markierte Jobs warten nie.",
       "detached": "Server verfolgen, die geschlossene Bereiche hinterlassen",
       "detached-hint": "Neue Bereiche erhalten eine wirkungslose Variable NAVIDE_PANE_MARK. Ein Dev-Server, den ein Agent im Hintergrund gestartet hat, erbt sie, sodass er nach dem Schließen seines Bereichs hier aufgelistet werden kann. Nichts wird beendet, solange Sie nicht auf „Beenden“ klicken.",
       "detached-find": "Zurückgebliebene Server suchen",
@@ -1047,7 +1134,17 @@
       "focused-reclaim-value": "Stunden unberührt",
       "spotlight": "Spotlight-Indizierung",
       "spotlight-hint": "Spotlight überspringt bereits node_modules und die versteckten Ordner von Navide, indiziert aber Build-Ausgaben (dist, out, build) und zusätzliche Worktrees in Ihren Repos, was Spotlight beschäftigt halten kann, während Agents bauen und testen. Navide ändert das nicht für Sie: Fügen Sie diese Ordner selbst zur Datenschutzliste der Spotlight-Suche hinzu.",
-      "spotlight-open": "Spotlight-Einstellungen öffnen"
+      "spotlight-open": "Spotlight-Einstellungen öffnen",
+      "memory-reclaim": "Untätige Bereiche bei Speicherknappheit zurückholen",
+      "memory-reclaim-hint": "Bleibt der Speicher 2 Minuten lang knapp oder laufen mehr CLIs als unten erlaubt, holt Navide fertige Bereiche zurück, die am längsten untätig sind – jeder wird zu einer Karte, die du mit einem Klick fortsetzt, nie geschlossen. Ein Bereich, der arbeitet, auf deine Antwort wartet, fokussiert ist, eine Schleife oder einen Zeitplan hat oder ungesendeten Text bzw. wartende Nachrichten hält, bleibt immer.",
+      "memory-reclaim-idle": "Mindestens untätig (Minuten)",
+      "memory-reclaim-max": "Höchstens gleichzeitig laufende CLIs",
+      "resource-monitor": "Speicherdruck überwachen",
+      "resource-monitor-hint": "Liest alle 15 Sekunden Speicherdruck, Swap, Last und komprimierten Speicher dieses Computers und zeigt Normal / Warnung / Kritisch in der Statusleiste. Nur lesend: Es wird nie etwas angehalten oder zurückgeholt.",
+      "resource-snapshot": "Diagnose-Snapshot bei kritischem Stand",
+      "resource-snapshot-hint": "Wird der Speicher kritisch, wird ein Snapshot nach diagnostics/ im App-Datenordner geschrieben (die 30 größten Prozesse, zu welchem Bereich sie gehören, Swap, Last, die Warteschlange des Planers; keine Nachrichtentexte oder Geheimnisse). Die neuesten 10 bleiben erhalten.",
+      "resource-alerts": "Telegram-Warnung bei kritischem Stand",
+      "resource-alerts-hint": "Wird der Speicher kritisch, nennt dir der Haupt-Bot freien Speicher, Swap und die 5 Bereiche mit dem meisten Speicher, mit einer Schaltfläche „Inaktive Bereiche zurückholen“, die nur auf deinen Tipp hin ausgeführt wird. Höchstens eine Warnung alle 30 Minuten."
     },
     "search": {
       "placeholder": "Einstellungen durchsuchen …",
@@ -1256,6 +1353,10 @@
         "general-scheduler-runs": {
           "title": "Tägliche Ausführungen im Zeitplan",
           "summary": "Wie oft geplante Aufträge und Agent-Aufträge pro Tag laufen"
+        },
+        "local-accounts": {
+          "title": "Lokale Konten",
+          "summary": "CLI-Konten, Git, Chat-Bots, Schlüssel der Navide-Plug-ins und Webhooks auf diesem Computer in einer Liste: Status und Speicherort. Schlüssel gehen nie in die Cloud."
         }
       },
       "no-results": "Keine passenden Einstellungen"
@@ -2235,7 +2336,8 @@
       "appLock": "App Lock",
       "keybindings": "Tastenkombinationen",
       "updates": "Aktualisierungen",
-      "help": "Hilfe"
+      "help": "Hilfe",
+      "localAccounts": "Lokale Konten"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2408,7 @@
             "title": "Der Suchindex ist nicht vollständig",
             "text": "Der Index ist eine von Hand gepflegte Liste, und <strong>die Tabs {agents}, {layout}, {notifications}, {security} und {channels} haben überhaupt keine Einträge</strong>, sodass sich darin nichts suchen lässt – Sie müssen sie selbst öffnen. Ein Eintrag unter „CLI-Agents“ öffnet direkt die Einstellungsleiste einer CLI (siehe das Thema „CLI-Agents und Konten“)."
           },
-          "h2": "Die siebenundzwanzig Tabs",
+          "h2": "Die achtundzwanzig Tabs",
           "tabTable": {
             "group": "Gruppe",
             "tab": "Tab",
@@ -2421,6 +2523,10 @@
             "help": {
               "what": "Reine Nachschlagereferenz: Die Themen-Tabs oben wechseln zwischen den Handbuchseiten",
               "more": "der Tab, den Sie gerade lesen"
+            },
+            "localAccounts": {
+              "what": "Eine Liste der Zugangsdaten auf diesem Computer: CLI-Konten, Git, Chat-Bots, Secrets der Navide-Plug-ins, Webhook-Schlüssel. Nur Namen, Status und Speicherort",
+              "more": "die Schaltfläche jeder Gruppe, die zur verwaltenden Seite führt"
             }
           },
           "note": "Der Tab „Hilfe“ enthält überhaupt keine Einstellungen: Er ist eine Reihe von <strong>Themen-Tabs</strong>, eine Seite pro Thema, und das Thema, das Sie gerade lesen, heißt „Einstellungen und System“. <strong>Die einzelnen Einstellungs-Tabs haben keine eigene Hilfe</strong> – alles steht hier. Wenn die Einstellungssuche einen Hilfeeintrag findet, wechselt sie zum Tab „Hilfe“ <strong>und springt zum passenden Thema</strong>; umgekehrt bieten weder das Hauptfenster noch die nativen Menüs einen direkten Zugang, die Einstellungen sind also der einzige Weg hinein. Das Übertragen aller Einstellungen auf einen anderen Rechner finden Sie unter <strong>Allgemein ▸ Einstellungsverwaltung</strong> (Abschnitt 2), nicht unten im Fenster."
@@ -6941,6 +7047,25 @@
         "manage-hint-unreachable": "die Organisationsseite ist gerade nicht erreichbar; versuche es gleich noch einmal.",
         "reshare-hint": "Sobald der Besitzer diesen Rechner auf teams.navide.dev wieder freigibt, erneut mit sechs Ziffern koppeln",
         "rejoin-hint": "Sobald der Besitzer wieder in der Organisation ist und diesen Rechner freigibt, erneut mit sechs Ziffern koppeln"
+      },
+      "account": {
+        "title": "Navide-Cloud-Konto",
+        "state-signed-in": "Angemeldet",
+        "state-offline": "Angemeldet, derzeit keine Verbindung",
+        "state-signed-out": "Nicht angemeldet",
+        "sign-in": "Bei Navide Cloud anmelden",
+        "manage": "Konto verwalten",
+        "hint": "Es gibt ein Cloud-Konto: Eine Anmeldung deckt alle Dienste unten ab.",
+        "service-sync": "Gerätesynchronisierung und Kopplung",
+        "service-developer": "Entwickler und Veröffentlichung im Navide Marketplace",
+        "service-registry": "Registry-Installationen und -Updates",
+        "service-share": "Freigabelinks · Testplace",
+        "included": "Enthalten",
+        "needs-sign-in": "Nach der Anmeldung verfügbar",
+        "dev-account": "Entwicklerkonto aktiv",
+        "dev-publisher": "Kann in {namespace} veröffentlichen",
+        "dev-pending": "Wird mit diesem Konto aktiviert …",
+        "local-note": "CLI-Konten, Chat-Bots, Schlüssel der Navide-Plug-ins und andere lokale Zugangsdaten bleiben auf diesem Computer und werden nie in Navide Cloud hochgeladen."
       }
     },
     "sync": {
@@ -7311,9 +7436,9 @@
       "state-unconfigured": "Nicht angemeldet",
       "state-connecting": "Verbindung wird hergestellt …",
       "state-waiting-for-keychain": "Warten auf Schlüsselbund",
-      "state-connected": "Verbunden",
+      "state-connected": "Angemeldet",
       "state-unreachable": "Server nicht erreichbar",
-      "state-unauthorized": "Zugriffstoken abgelehnt",
+      "state-unauthorized": "Neue Anmeldung nötig",
       "policy": {
         "title": "Wer Bereiche auf diesem Gerät steuern darf",
         "hint": "Gilt nur für Nachrichten, die von anderen Geräten eintreffen. Agents auf diesem Gerät sind nicht betroffen.",
@@ -7976,6 +8101,57 @@
       "agent-total-hint": "Alle von Agenten erstellten Aufträge zusammen. Ein Lauf, dessen Ziel-CLI kein Kontingent mehr hat, wird weiterhin übersprungen.",
       "no-cap": "Ohne Obergrenze",
       "save-failed": "Die Zeitplan-Einstellung konnte nicht gespeichert werden"
+    },
+    "localAccounts": {
+      "notice": "Das sind die Konten und Schlüssel, die Navide auf diesem Computer aufbewahrt. Schlüssel bleiben im Schlüsselbund oder in verschlüsselten Dateien dieses Computers und werden nie zu Navide Cloud hochgeladen. Diese Seite zeigt nur Namen und Status, nie einen Schlüssel.",
+      "loading": "Wird geladen…",
+      "unavailable": "Dieser Status kann gerade nicht gelesen werden.",
+      "cli": {
+        "title": "CLI-Konten",
+        "empty": "Noch kein CLI-Konto angemeldet.",
+        "open": "CLI-Konten verwalten",
+        "default": "Standard",
+        "apiKey": "API-Schlüssel"
+      },
+      "git": {
+        "title": "Git-Konten",
+        "empty": "Noch kein Git-Konto hinzugefügt.",
+        "open": "Git-Konten verwalten"
+      },
+      "bots": {
+        "title": "Chat-Bots",
+        "empty": "Noch kein Chat-Bot eingerichtet.",
+        "open": "Chat-Kanäle verwalten"
+      },
+      "plugins": {
+        "title": "Secrets der Navide-Plug-ins",
+        "empty": "Kein Navide-Plug-in speichert Secrets auf diesem Computer.",
+        "open": "Navide-Plugins verwalten",
+        "count": "1 Secret | {count} Secrets"
+      },
+      "webhooks": {
+        "title": "Webhook-Schlüssel",
+        "empty": "Noch kein Webhook-Trigger angelegt.",
+        "open": "Webhooks verwalten",
+        "count": "1 Trigger, {enabled} aktiv | {count} Trigger, {enabled} aktiv",
+        "rowTitle": "Webhook-Trigger"
+      },
+      "state": {
+        "signedIn": "Angemeldet",
+        "signedOut": "Abgemeldet",
+        "saved": "Gespeichert",
+        "connected": "Verbunden",
+        "stopped": "Gestoppt",
+        "error": "Verbindungsfehler",
+        "disabled": "Deaktiviert",
+        "enabled": "Aktiv"
+      },
+      "storage": {
+        "keychain": "Schlüsselbund · nicht in der Cloud",
+        "dpapi": "Windows DPAPI · nicht in der Cloud",
+        "file": "Nur für dich lesbare Datei · nicht in der Cloud",
+        "safeStorage": "Verschlüsselte Datei · nicht in der Cloud"
+      }
     }
   },
   "label": {
@@ -8095,6 +8271,7 @@
     "auto-answers": "– LLM beantwortet alle Fragen der Agents automatisch",
     "manual-confirm": "Manuell bestätigen",
     "agents": "Agents",
+    "commanders": "Commanders",
     "pipeline": "Pipeline",
     "explorer": "Explorer",
     "git": "Git",
@@ -8539,6 +8716,10 @@
     },
     "scheduler-disabled": "Geplanter Auftrag „{name}“ wurde deaktiviert: Sein Zielbereich existiert nicht mehr",
     "scheduler-disabled-note": "Sein Zielbereich wurde {n}-mal hintereinander nicht gefunden, daher wurde der Auftrag deaktiviert. Verwenden Sie im Zeitplan-Panel „Neu binden“, um ihn auf einen aktiven Bereich zu richten, und aktivieren Sie ihn dann wieder.",
+    "scheduler-not-sent": "Geplanter Auftrag „{name}“ wurde diesmal nicht gesendet: Sein Zielbereich wurde nicht gefunden",
+    "scheduler-not-sent-note": "Sein Zielbereich existiert nicht mehr, daher wurde dieser Lauf nicht gesendet. Tippen Sie auf „Ziel neu wählen“, um einen Bereich zu wählen.",
+    "scheduler-not-sent-wake-note": "Sein Zielbereich ist nicht geöffnet und konnte nicht geweckt werden ({code}), daher wurde dieser Lauf nicht gesendet. Tippen Sie auf „Ziel neu wählen“, um einen Bereich zu wählen, oder öffnen Sie zuerst diesen Bereich.",
+    "scheduler-retarget": "Ziel neu wählen",
     "quota": {
       "status": {
         "detected": "{agent}: Das Kontingent von {source} ist aufgebraucht",
@@ -9588,6 +9769,7 @@
       "missed": "Übersprungen: Termin verpasst",
       "interrupted": "Übersprungen: unterbrochen",
       "budget_global": "Übersprungen: Tageskontingent der Agents aufgebraucht",
+      "deferred_resource": "Verschoben: Arbeitsspeicher kritisch, läuft nach Erholung",
       "expired": "Abgelaufen: Agent-Auftrag seit 7 Tagen nicht erneuert",
       "unknown": "Übersprungen",
       "empty": "Übersprungen: nichts veröffentlicht",
@@ -10044,7 +10226,16 @@
           "desc": "Der Rest des .agent-team-Verzeichnisses jedes Arbeitsbereichs."
         }
       }
-    }
+    },
+    "auto-reclaimed": "Der Speicher wurde knapp, daher wurde {count} untätiger, fertiger Bereich zurückgeholt: {names}. Klicke auf seine Karte, um fortzufahren. | Der Speicher wurde knapp, daher wurden {count} untätige, fertige Bereiche zurückgeholt: {names}. Klicke auf eine Karte, um fortzufahren.",
+    "label": "Speicher",
+    "level": {
+      "normal": "Normal",
+      "warning": "Warnung",
+      "critical": "Kritisch"
+    },
+    "title-empty": "Speicherdruck wird gelesen",
+    "machine-title": "Dieser Computer: {available} von {total} frei, {swap} Swap belegt, Last {load}"
   },
   "account": {
     "title": "Navide Cloud",
@@ -11952,7 +12143,7 @@
     },
     "account": {
       "title": "Entwicklerkonto",
-      "desc": "Melden Sie sich mit Ihrem Navide Cloud-Konto an, um sich zu bewerben, Navide-Plug-ins zu veröffentlichen und deren Prüfung zu verfolgen. Navide bewahrt die Anmeldung und den Signaturschlüssel im sicheren Speicher dieses Computers auf; Agents sehen sie nie.",
+      "desc": "Ihr Entwicklerkonto ist Ihr Navide-Cloud-Konto: Nach der Anmeldung bei Navide Cloud können Sie den Entwicklerstatus beantragen, Navide-Plugins veröffentlichen und die Prüfung verfolgen – ohne separate Anmeldung. Tokens und der Signaturschlüssel bleiben im sicheren Speicher dieses Computers, für Agents unsichtbar.",
       "namespace": "Namespace",
       "no-namespace": "Noch keiner (wird bei Genehmigung Ihrer Bewerbung vergeben)",
       "key": "Signaturschlüssel",
@@ -11962,11 +12153,12 @@
       "key-conflict": "Die Registry hat für diesen Publisher bereits einen anderen Signaturschlüssel (Fingerabdruck {fingerprint}), meist den für das Kommandozeilen-Veröffentlichungswerkzeug registrierten. Zum Veröffentlichen aus diesem Navide muss er ersetzt werden; bis dahin veröffentlicht das Kommandozeilenwerkzeug weiter.",
       "replace-key": "Stattdessen den Schlüssel dieses Navide verwenden",
       "expires": "Anmeldung läuft ab",
-      "sign-in": "Mit Navide Cloud anmelden",
-      "sign-in-publish": "Als Herausgeber anmelden",
-      "via-cloud": "Über dein Navide-Cloud-Konto angemeldet; eine separate Anmeldung im Browser ist nicht nötig.",
-      "sign-out": "Abmelden",
-      "waiting": "Warten auf den Browser …"
+      "via-cloud": "Ihr Navide-Cloud-Konto wird verwendet; Navide erneuert es im Hintergrund.",
+      "enable-publish": "Veröffentlichungsrechte aktivieren",
+      "publish-auto-renew": "Veröffentlichungsrechte aktiv; sie erneuern sich mit Ihrem Navide-Cloud-Konto",
+      "sign-out-hint": "Zum Abmelden melden Sie sich bei Navide Cloud ab; das Entwicklerkonto wird mit abgemeldet.",
+      "cloud-needed": "Nicht bei Navide Cloud angemeldet. Das Entwicklerkonto wird nach der Anmeldung automatisch aktiviert.",
+      "open-account": "Bei Navide Cloud anmelden"
     },
     "application": {
       "title": "Entwicklerbewerbung",
@@ -12863,5 +13055,215 @@
     "failing": "Fehler / Kontingent leer",
     "enter-room": "Diesen Raum betreten",
     "floor": "{n}. OG"
+  },
+  "commander": {
+    "list": {
+      "title": "Commanders",
+      "new": "+ New commander",
+      "empty": "No commanders yet. Create one, or upgrade a pane you already talk to.",
+      "error": "Could not load commanders ({error})",
+      "sub-working": "{agent} · working panes {count}",
+      "sub-standby": "{agent} · standing by",
+      "sub-no-body": "{agent} · no pane open",
+      "unassigned": "Unassigned panes",
+      "expand": "Show dispatched panes",
+      "collapse": "Hide dispatched panes"
+    },
+    "state": {
+      "working": "Working",
+      "waiting": "Waiting for an answer",
+      "reported": "Reported",
+      "idle": "Done, not reported",
+      "stalled": "Possibly stalled",
+      "gone": "Closed"
+    },
+    "chip": {
+      "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",
+      "state": "Detected by Navide — {state}",
+      "body": "Commander",
+      "body-tooltip": "This pane is the current body of the commander {name}. Click for its settings."
+    },
+    "detail": {
+      "aria": "Commander details",
+      "close": "Close (Esc)",
+      "duty-line": "Duty — {duty}",
+      "duty-none": "No duty written yet",
+      "workspace": "Workspace {name}",
+      "open-pane": "Open conversation pane",
+      "no-pane": "This commander has no pane open right now",
+      "standby": "Standing by",
+      "offline": "No pane open",
+      "tab-overview": "Overview",
+      "tab-duty": "Duty and memory",
+      "tab-bindings": "Bindings {count}",
+      "tab-tree": "Dispatch tree {count}",
+      "tab-log": "Log",
+      "identity": "Identity",
+      "cli": "CLI",
+      "model": "Model",
+      "model-default": "Account default",
+      "account": "Account",
+      "account-default": "CLI default",
+      "body": "Current pane",
+      "body-none": "None",
+      "skills": "Skills",
+      "mcp": "MCP",
+      "none": "None",
+      "memory": "Long-term memory",
+      "memory-size": "Lines {count}",
+      "memory-note": "Stored in Navide, not with the CLI",
+      "bindings-title": "Bindings (on the commander, not a pane)",
+      "bindings-empty": "Nothing bound yet. Chats and schedules moved to this commander show up here.",
+      "binding-active": "Active",
+      "binding-paused": "Paused",
+      "dispatch-title": "Dispatches (detected by Navide)",
+      "dispatch-none": "Nothing dispatched yet.",
+      "dispatch-note": "Possibly stalled means a working pane has shown no output for over {minutes} min. Navide tells the commander, and does not stop or wake the pane.",
+      "tree-empty": "Nothing dispatched yet.",
+      "go-pane": "Go to pane",
+      "dispatched-by": "(dispatched by {name})",
+      "task": "Task — {task}",
+      "stall-banner": "“{name}” has shown no output for over {minutes} min. Navide has told the commander.",
+      "duty-label": "Duty",
+      "duty-placeholder": "What this commander is responsible for",
+      "stall-minutes": "Stall alert after (minutes)",
+      "save": "Save",
+      "saved": "Saved",
+      "memory-readonly": "Long-term memory (read-only)",
+      "memory-empty": "No memory yet.",
+      "log-empty": "No dispatch records yet.",
+      "log-opened": "Opened {time}",
+      "log-closed": "Closed {time}",
+      "log-open": "Still open",
+      "downgrade": "Back to a regular pane",
+      "downgrade-hint": "The pane stays open. Its chats and schedules go back to it as they were.",
+      "archive": "Archive",
+      "archive-hint": "Bindings are paused, not deleted.",
+      "confirm-again": "Click again to confirm"
+    },
+    "swap": {
+      "open": "Swap CLI",
+      "open-hint": "Run this commander on another CLI or account. Its name, duty, memory and bindings come along.",
+      "title": "Swap CLI · {name}",
+      "current": "Now: {agent} · {account}",
+      "loading": "Loading…",
+      "to": "Switch to",
+      "account": "Account",
+      "account-live": "Current sign-in",
+      "account-note": "Only Claude Code can run one pane on another account; other CLIs use their current sign-in.",
+      "carry": "Comes along",
+      "carry-name": "Name and duty",
+      "carry-memory": "Memory, {count} lines",
+      "carry-skills": "Skills, {count}",
+      "carry-bindings": "Bindings, {count}",
+      "carry-dispatches": "Dispatched panes, {count}",
+      "left": "Stays behind",
+      "left-session": "The {agent} conversation in the current pane (kept, not deleted)",
+      "left-none": "Nothing: this commander has no pane yet",
+      "how": "How it works",
+      "how-text": "Navide opens a {agent} pane, hands it the duty and memory, and moves chats and schedules to it. If any step fails, everything goes back as it was.",
+      "old": "Current pane afterwards",
+      "old-keep": "Keep it open",
+      "old-retire": "Put it away (conversation kept)",
+      "submit": "Switch to {agent}",
+      "working": "Switching…",
+      "cancel": "Cancel",
+      "done": "Now running on {agent} in “{name}”.",
+      "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
+      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+    },
+    "create": {
+      "title": "Create Navide bot",
+      "upgrade-title": "Upgrade to commander",
+      "name": "Name",
+      "name-placeholder": "e.g. Release commander",
+      "name-required": "Enter a name",
+      "icon": "Icon",
+      "color": "Colour",
+      "duty": "Duty",
+      "workspace": "Main workspace",
+      "cli": "CLI",
+      "model": "Model",
+      "model-placeholder": "Empty = the account's default",
+      "pane": "Upgrade an existing pane",
+      "upgrade-note": "The pane keeps running. Its Telegram binding and schedules move to the commander, and come back if you downgrade it.",
+      "submit-create": "Create",
+      "submit-upgrade": "Upgrade",
+      "cancel": "Cancel",
+      "avatar": "Change icon and colour",
+      "account": "Account",
+      "account-default": "The CLI's default account",
+      "machine": "Runs on",
+      "machine-local": "This computer",
+      "machine-remote-next": "Other devices on Navide Cloud (next version)",
+      "bindings": "Bindings",
+      "bindings-later": "Telegram chats and schedules can be set on the bot's Bindings tab after it is created.",
+      "template": "Template",
+      "template-option": "{name} template",
+      "opening": "Opening the bot's pane…",
+      "body-timeout": "The bot's pane did not open in time. If it opens later, use Upgrade to commander from its pane menu.",
+      "body-failed": "The pane opened, but making it a bot failed ({error}). Use Upgrade to commander from its pane menu to try again.",
+      "body-ambiguous": "More than one new pane is named after this bot, so none was made its body. Use Upgrade to commander from the right pane's menu.",
+      "tpl": {
+        "blank": {
+          "label": "Blank"
+        },
+        "release": {
+          "label": "Release commander",
+          "name": "Release commander",
+          "duty": "Runs releases. Watches CI, keeps the release report up to date and tells the team when a version ships.",
+          "binding": "Suggested bindings are a Telegram chat and a watchdog schedule."
+        },
+        "support": {
+          "label": "Support reply bot",
+          "name": "Support reply bot",
+          "duty": "Drafts replies to customer messages for a person to review and flags anything urgent. Never sends a reply without approval.",
+          "binding": "Suggested binding is the support Telegram chat."
+        },
+        "daily": {
+          "label": "Daily report",
+          "name": "Daily report",
+          "duty": "Every morning, sums up yesterday's progress, open items and anything stuck in one short report.",
+          "binding": "Suggested bindings are a morning schedule and a Telegram chat."
+        }
+      }
+    },
+    "action": {
+      "upgrade": "Upgrade to commander",
+      "upgrade-tooltip": "Make this pane a commander. Its identity, memory and bindings then live in Navide, not in this pane"
+    },
+    "identity": {
+      "memory": "Memory {count}",
+      "chats": "Chats {count}",
+      "schedules": "Schedules {count}",
+      "dispatched": "Dispatched panes {count}",
+      "settings": "Commander settings",
+      "tooltip": "The commander's identity — duty, memory, bindings and dispatches. Click for its settings."
+    },
+    "drawer": {
+      "aria": "Commander settings for {name}",
+      "title": "Commander settings · {name}",
+      "subtitle": "Opened from the identity row in the pane header",
+      "name": "Name",
+      "memory": "Memory",
+      "memory-loading": "Loading…",
+      "memory-local": "Memory stays on this computer (mode 0600) and is not part of cloud sync. Anything that looks like a key is masked.",
+      "memory-masked": "Something looked like a key or token, so it was masked before saving.",
+      "kind-chat": "Chat",
+      "kind-schedule": "Schedule"
+    },
+    "dispatch-card": {
+      "aria": "Who dispatched this pane",
+      "dispatcher": "Dispatched by",
+      "via-child": "passed on by one of the commander's panes",
+      "opened": "Opened",
+      "task": "Task",
+      "no-task": "(no task text recorded)",
+      "focus-dispatcher": "Go to dispatcher",
+      "open-commander": "Commander details"
+    },
+    "bot": {
+      "menu": "Navide bot"
+    }
   }
 }

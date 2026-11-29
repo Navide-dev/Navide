@@ -33,7 +33,7 @@ describe('ui.pane.create spawn-gate wiring', () => {
     expect(nameCheckIdx).toBeGreaterThan(-1)
     expect(spawnIdx).toBeGreaterThan(-1)
     expect(nameCheckIdx).toBeLessThan(spawnIdx)
-    expect(cmd).toContain('已被其他 pane 使用，請換一個名稱')
+    expect(cmd).toContain('已被其他分格使用，請換一個名稱')
   })
 
   it('does not require name — the collision check only runs when one was given', () => {
@@ -179,6 +179,6 @@ describe('spawn feedback is a system notice, not a message', () => {
     const spawn = block('async function spawnRequestedPane(', '\n/** The spawn-gate context')
     expect(spawn).toContain('const childName = pane?.messagingName ?? req.name')
     const turn = block('async function handleSpawnRequestsForTurn(', '\n/** Create the pane')
-    expect(turn).toContain('pane「${spawned.name}」已開啟')
+    expect(turn).toContain('分格「${spawned.name}」已開啟')
   })
 })

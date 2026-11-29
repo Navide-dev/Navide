@@ -63,7 +63,7 @@ def test_store_v4_gives_old_bindings_the_pre_mirror_replies_level(tmp_path) -> N
     with db.transaction() as cur:
         cur.execute("INSERT INTO channel_bindings VALUES ('p1','telegram','default','-1','5','t',9)")
     s = ChannelStore(db)
-    assert db.schema_version("channels") == 9
+    assert db.schema_version("channels") == 10
     assert s.bindings()[0].public() == {
         "pane_id": "p1", "platform": "telegram", "account": "default", "chat_id": "-1", "thread_id": "5",
         "title": "t", "verbosity": "replies", "parent_pane_id": "", "auto": False,
@@ -350,8 +350,8 @@ async def test_child_of_a_bound_pane_gets_an_auto_topic_and_is_two_way(env: Env)
     assert (child.auto, child.parent_pane_id, child.title, child.verbosity) == (True, "pane-1", "↳ tester", "standard")
     assert child.thread_id == "100" and child.chat_id == "-100"
     assert inherited == [("pane-2", "pane-1")]
-    await _until(lambda: "🤖 main 開了子視窗「tester」" in env.tg.texts())
-    await _until(lambda: _said(env, "這個話題連接子視窗「tester」"))
+    await _until(lambda: "🤖 main 開了子分格「tester」" in env.tg.texts())
+    await _until(lambda: _said(env, "這個話題連接子分格「tester」"))
     await env.m.mirror.sync_lineage()  # nothing new: no second topic
     assert [b.pane_id for b in env.store.bindings() if b.auto] == ["pane-2"]
     # Two-way: a message in the child's topic reaches the child pane.
@@ -613,7 +613,7 @@ async def test_stop_with_a_name_interrupts_only_that_child(env: Env) -> None:
     # The resume button resumes the bound pane, so a child's stop does not offer it.
     assert "⏹ 已送出中斷（tester）" not in env.tg.buttons
     await env.inbound("/stop ghost")
-    assert env.fake.interrupts == ["pane-2"] and "⚠️ 找不到子視窗「ghost」" in env.tg.texts()
+    assert env.fake.interrupts == ["pane-2"] and "⚠️ 找不到子分格「ghost」" in env.tg.texts()
     await env.inbound("/stop")
     assert env.fake.interrupts == ["pane-2", "pane-1"]
 
@@ -759,7 +759,7 @@ async def test_a_chat_without_topics_is_told_once_how_to_get_them(env: Env) -> N
     await env.m.mirror.sync_lineage()
     await _until(lambda: _said(env, "主題"))
     await env.m.wait_idle()
-    assert sum(mirror_mod.MSG_NO_TOPICS in t for t in env.tg.texts()) == 1
+    assert sum(mirror_mod.chat_text("zh-TW", "no_topics") in t for t in env.tg.texts()) == 1
 
 
 async def test_outbox_passes_a_reply_target_only_when_given() -> None:

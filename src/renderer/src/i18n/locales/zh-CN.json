@@ -174,10 +174,10 @@
       },
       "claude_skills-trust": {
         "name": "信任 Claude 技能文件夹",
-        "benefit": "新的 Claude 窗格直接进入输入框，不会先询问是否信任 Navide 的技能文件夹。",
-        "purpose": "Claude 窗格不会再要求信任 Navide 用来提供技能的文件夹",
-        "writes": "~/.claude.json（或账号自己 Claude 文件夹中的 .claude.json）：Navide 只添加一条信任记录 projects[<Navide 数据>/runtime/skills-views/claude].hasTrustDialogAccepted，对象是 Navide 自己建立、通过 --add-dir 交给每个 Claude 窗格的技能链接文件夹。不会信任其他任何文件夹，文件其他内容一律保留。写入时使用 Claude Code 自己的配置锁，只在记录不存在时写入，写入前先备份，关闭时只移除这一条记录",
-        "cost": "每个提供了技能的新 Claude 窗格，都会先针对 Navide 的技能文件夹询问“Adding a new directory”。"
+        "benefit": "新的 Claude 分格直接进入输入框，不会先询问是否信任 Navide 的技能文件夹。",
+        "purpose": "Claude 分格不会再要求信任 Navide 用来提供技能的文件夹",
+        "writes": "~/.claude.json（或账号自己 Claude 文件夹中的 .claude.json）：Navide 只添加一条信任记录 projects[<Navide 数据>/runtime/skills-views/claude].hasTrustDialogAccepted，对象是 Navide 自己建立、通过 --add-dir 交给每个 Claude 分格的技能链接文件夹。不会信任其他任何文件夹，文件其他内容一律保留。写入时使用 Claude Code 自己的配置锁，只在记录不存在时写入，写入前先备份，关闭时只移除这一条记录",
+        "cost": "每个提供了技能的新 Claude 分格，都会先针对 Navide 的技能文件夹询问“Adding a new directory”。"
       },
       "cursor_project-mcp": {
         "name": "Cursor 的 Navide MCP 工具",
@@ -300,6 +300,25 @@
     "ranges-label-required": "请填写名称。",
     "ranges-load-failed": "无法加载地址范围。",
     "ranges-save-failed": "无法保存变更，请再试一次。"
+  },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud 需要重新登录。设备同步、Navide 市场发布与分享已暂停；本机的 CLI 分格和聊天 bot 不受影响。",
+      "marketplace-expiring": "Navide 市场的开发者令牌将在 {days} 天内到期。重新登录 Navide Cloud 即可续期。",
+      "marketplace-expired": "Navide 市场的开发者令牌已过期，发布已暂停。重新登录 Navide Cloud 即可恢复。",
+      "marketplace-needs-login": "Navide 市场不再接受这台电脑的开发者令牌，需要重新登录 Navide Cloud。",
+      "cli-needs-login": "CLI 账号“{name}”的登录已过期，需要重新登录。",
+      "bot-needs-login": "聊天 bot“{name}”的 token 被拒绝，这个 bot 已停止收发。请重新设置 token。",
+      "sign-in-again": "重新登录"
+    },
+    "status": {
+      "signed-in": "已登录",
+      "needs-login": "需要重新登录",
+      "expired": "已过期",
+      "expiring": "即将到期",
+      "not-set": "未设置",
+      "signed-out": "未登录"
+    }
   },
   "spawn": {
     "model": {
@@ -475,9 +494,12 @@
     "push-badge-title-direct": "直接交给该 CLI，全程没有经过分格的输入框，你正在打的字不可能被一起送出",
     "expand-rail": "展开 CLI 互传消息",
     "leftover-cleared-title": "已清空输入框・{pane}",
-    "leftover-cleared-body": "Navide 投递消息前清掉了输入框里中断后留下的文字，以免它跟着一起发送。点「还原」会把它粘贴回输入框，不会按 Enter。",
+    "leftover-cleared-title-count": "已清空输入框 ×{count}・{pane}",
+    "leftover-cleared-body": "Navide 投递消息前清掉了输入框里中断后留下的文字，以免它跟着一起发送。点「还原」会把它粘贴回输入框，不会按 Enter；文字也保留在「消息」面板。",
     "leftover-restore": "还原",
-    "leftover-copy": "复制"
+    "leftover-copy": "复制",
+    "leftover-delete": "删除",
+    "leftover-section-title": "已清除的输入框文字"
   },
   "shutdown": {
     "title": "正在关闭…",
@@ -636,7 +658,7 @@
       "stop-ineffective": "STOP 未生效",
       "stop-ineffective-tooltip": "中断已发送到 CLI，但回合仍在运行（Ctrl-C 可能只清除了排队的输入）。再按一次 Interrupt 才能停止。",
       "bypass-off": "需审批",
-      "bypass-off-tooltip": "这个 CLI 启动时没有带跳过权限的参数，运行命令或修改文件前都会先询问。参数在窗格启动时就固定了：请检查“设置 → 权限略过”（全局开关与这个 CLI 的单独设置；自定义的启动命令会原样执行、不会加上参数），然后重建这个窗格。",
+      "bypass-off-tooltip": "这个 CLI 启动时没有带跳过权限的参数，运行命令或修改文件前都会先询问。参数在分格启动时就固定了：请检查“设置 → 权限略过”（全局开关与这个 CLI 的单独设置；自定义的启动命令会原样执行、不会加上参数），然后重建这个分格。",
       "bypass-on-tooltip": "启动时已带跳过权限的参数：不会弹出审批提问。",
       "rename-title-tooltip": "双击可重命名此分格",
       "auto-named-tooltip": "此名称由系统依这个 session 的第一句指令自动产生 — 只要你改过名，就不会再被自动命名",
@@ -680,7 +702,7 @@
       "stale-config-tooltip-skills": "这个分格打开后，发给此 CLI 的 skills 有变动。重建前它可能沿用旧的。点一下重建（接续对话）。",
       "stale-config-tooltip-both": "这个分格打开后，此 CLI 的 MCP server 和 skills 都有变动。重建前它会沿用旧的。点一下重建（接续对话）。",
       "update-available-badge": "有新版本",
-      "update-available-tooltip": "有新版本 {latest}（此窗格为 {version}）。点击到设置中更新。",
+      "update-available-tooltip": "有新版本 {latest}（此分格为 {version}）。点击到设置中更新。",
       "usage-limit-badge": "⛔ {time} 恢复",
       "usage-limit-badge-unknown": "⛔ 额度用完",
       "usage-limit-tooltip": "此 CLI 的额度已用完 — 预计 {time} 恢复。点击可清除",
@@ -728,12 +750,72 @@
       "rich": "美化",
       "terminal-title": "显示原始终端",
       "rich-title": "以美化格式显示 agent 的回复",
-      "unsupported": "此窗格无法使用美化视图：Navide 读不到这个 CLI 的回合文字。",
-      "empty": "显示此窗口打开后的回复；切回终端可查看完整历史。",
+      "unsupported": "此分格无法使用美化视图：Navide 读不到这个 CLI 的回合文字。",
+      "empty": "这个对话还没有回复；agent 每完成一轮，回复就会出现在这里。",
+      "loading": "正在加载这段对话…",
+      "reload": "从 CLI 的记录重新加载对话",
+      "load-older": "显示更早的回复",
+      "unavailable": {
+        "no-session": "这个分格还没有 Navide 读得到的对话，只会显示接下来的回复；完整历史请切回终端。",
+        "file-missing": "找不到这段对话的记录文件，只会显示此窗口打开后的回复；完整历史请切回终端。",
+        "failed": "读不到这个 CLI 的记录，只会显示此窗口打开后的回复；可点 ↻ 重试，或切回终端查看完整历史。"
+      },
       "copy": "复制",
       "copied": "已复制",
       "you": "你",
-      "truncated": "…（内容过长已截断，完整内容请切回终端）"
+      "truncated": "…（内容过长已截断，完整内容请切回终端）",
+      "full": {
+        "truncated": "…（内容过长，先显示前 10 万字）",
+        "show": "显示全文",
+        "loading": "正在读取全文…",
+        "failed": "读不到全文；可再点一次重试，或切回终端查看。",
+        "rendering": "正在显示全文…（{done}/{total}）"
+      },
+      "interrupt": {
+        "running": "运行中…",
+        "hint": "Esc 中断",
+        "stop": "中断",
+        "stop-title": "中断 agent，与侧栏的 STOP 相同"
+      },
+      "input": {
+        "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
+        "label": "给 CLI 的输入",
+        "closed": "这个窗格的 CLI 已结束，无法输入。"
+      },
+      "prompt": {
+        "title": "等你回答",
+        "hint": "点选项，或像在 Terminal 一样用 ↑ ↓ 和 Enter 选。Esc 等于选“否”。",
+        "submit": "提交",
+        "text-placeholder": "输入你的回答",
+        "send-text": "发送",
+        "yes": "是",
+        "no": "否",
+        "raw": "Navide 读不出这个提示的选项，下面是 Terminal 画面上的原文。你按的键照样会发给 CLI。"
+      },
+      "live": {
+        "title": "实时画面",
+        "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作",
+        "open": "显示实时画面",
+        "expand": "显示整个画面",
+        "collapse": "缩小",
+        "dismiss": "收起，画面有变化时再显示"
+      },
+      "steps": {
+        "dropped": "这个回合较早的步骤已省略，以免画面过重。Terminal 有完整内容。",
+        "show-earlier": "显示较早的步骤（{count}）",
+        "tool": "工具",
+        "input": "参数",
+        "show-input": "显示完整参数",
+        "hide-input": "收起参数",
+        "output": "输出",
+        "error": "错误",
+        "no-output": "没有输出",
+        "show-all": "显示全部",
+        "show-less": "收起",
+        "cut": "…（到此截断，完整内容请看 Terminal）",
+        "running": "执行中…",
+        "image": "附图"
+      }
     }
   },
   "action": {
@@ -1035,6 +1117,11 @@
       "evolve-reclaim": "回收超时的自我进化分格",
       "evolve-reclaim-hint": "自我进化 run 超过时限却没回报时，等它闲置且超过这段时间后回收它的分格（变成点一下就能接续的卡片，不会关闭）。关掉就和以前一样让这类分格继续开着。",
       "evolve-reclaim-value": "超时后几分钟",
+      "stuck-child": "提示卡住的子进程",
+      "stuck-child-hint": "Agent 分格启动的进程（dev server、浏览器脚本、测试）超过这段时间没有 CPU 进展时，Navide 会通知启动它的分格一次并附上 PID，让它用自己记下的 PID 结束。Navide 不会自己结束进程；正在监听的服务器和 CLI 自己的辅助进程不计在内。",
+      "stuck-child-value": "多少分钟没有进展",
+      "defer-heavy-jobs": "内存危急时延后重型计划任务",
+      "defer-heavy-jobs-hint": "标为重型（policy.heavy）的计划任务在内存危急时先排队，恢复后依次补跑，不会取消或丢弃。手动运行的、未标为重型的任务都不受影响。",
       "detached": "追踪已关闭分格遗留的服务器",
       "detached-hint": "新开的分格会带一个不影响任何行为的 NAVIDE_PANE_MARK 变量。agent 在背景启动的开发服务器会继承它，所以分格关掉后还能在这里列出来。除非你按“停止”，否则不会停掉任何进程。",
       "detached-find": "寻找遗留的服务器",
@@ -1047,7 +1134,17 @@
       "focused-reclaim-value": "多久未动（小时）",
       "spotlight": "Spotlight 索引",
       "spotlight-hint": "Spotlight 本来就会略过 node_modules 与 Navide 自己的隐藏文件夹，但会索引 repo 里的建置输出（dist、out、build）与额外的 worktree，agent 建置、跑测试时可能让它一直忙碌。Navide 不会替你更改这项设置：请自行把这些文件夹加入 Spotlight 的搜索隐私清单。",
-      "spotlight-open": "打开 Spotlight 设置"
+      "spotlight-open": "打开 Spotlight 设置",
+      "memory-reclaim": "内存吃紧时回收闲置分格",
+      "memory-reclaim-hint": "内存持续吃紧 2 分钟，或同时运行的 CLI 超过下方上限时，Navide 会从闲置最久、已完成的分格开始回收——变成点一下就能接续的卡片，不会关闭。工作中、等你回答、聚焦中、有 loop 或排程、有未发送文字或排队消息的分格一律保留。",
+      "memory-reclaim-idle": "至少闲置（分钟）",
+      "memory-reclaim-max": "同时运行的 CLI 上限",
+      "resource-monitor": "内存压力监看",
+      "resource-monitor-hint": "每 15 秒读取这台电脑的内存压力、swap、负载与压缩区，在状态栏显示“正常／警告／危急”。只读取，不会停止或回收任何东西。",
+      "resource-snapshot": "危急时留诊断快照",
+      "resource-snapshot-hint": "内存达到“危急”时，在 app 数据文件夹的 diagnostics/ 写一份快照（前 30 名进程、进程与分格对照、swap、负载、计划任务队列；不含消息内容与密钥），保留最近 10 份。",
+      "resource-alerts": "危急时 Telegram 告警",
+      "resource-alerts-hint": "内存达到“危急”时，由主 bot 发消息告诉你可用内存、swap 和占用内存最多的 5 个分格，附“回收闲置分格”按钮（你点了才执行）。每 30 分钟最多一条。"
     },
     "search": {
       "placeholder": "搜索设置…",
@@ -1256,6 +1353,10 @@
         "general-scheduler-runs": {
           "title": "调度每日次数",
           "summary": "调度工作与 agent 调度工作每天运行几次"
+        },
+        "local-accounts": {
+          "title": "本机账号",
+          "summary": "一页看完这台电脑上的 CLI 账号、Git、聊天 bot、Navide 插件与 Webhook 密钥：状态与存放位置，密钥不上云。"
         }
       },
       "no-results": "找不到相符设置"
@@ -2235,7 +2336,8 @@
       "appLock": "App Lock",
       "keybindings": "快捷键",
       "updates": "更新",
-      "help": "说明"
+      "help": "说明",
+      "localAccounts": "本机账号"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2408,7 @@
             "title": "搜索索引不是全覆盖",
             "text": "索引是一份人工维护的清单，<strong>{agents}、{layout}、{notifications}、{security}、{channels} 这五个标签页没有任何条目</strong>，搜索不到它们里面的东西，得自己点进去。CLI Agents 的条目点下去会直接打开某一家的设置抽屉（见“CLI Agent 与账号”标签页）。"
           },
-          "h2": "二十七个标签页",
+          "h2": "二十八个标签页",
           "tabTable": {
             "group": "分组",
             "tab": "标签页",
@@ -2421,6 +2523,10 @@
             "help": {
               "what": "唯读参考：用上方的主题页签切换本面板的每一篇说明",
               "more": "就是你现在看的这个标签页"
+            },
+            "localAccounts": {
+              "what": "一页列出这台电脑保管的凭据：CLI 账号、Git、聊天 bot、Navide 插件 secrets、Webhook 密钥；只显示名称、状态与存放位置",
+              "more": "各项旁的按钮直接前往原本的管理页"
             }
           },
           "note": "说明标签页自己没有任何设置项：它只有一排<strong>主题页签</strong>，一个主题一页，你现在看的就是其中的“设置与系统”。<strong>不是每个设置标签页各自有说明</strong>——全部集中在这里。设置搜索命中说明类条目时，会切到说明标签页<strong>并自动跳到对应主题</strong>；反过来，主窗口与原生菜单都<strong>没有</strong>直达说明标签页的入口，只能从设置进来。至于把整包设置搬到另一台机器，入口在 <strong>一般 ▸ 设置管理</strong>（见第 2 章），不在窗口底部。"
@@ -2906,7 +3012,7 @@
             "autoReclaim": "底下一行写着目前的自动回收设置（开／关、几分钟），旁边 <em>设置</em> 直接跳过去调。",
             "disk": "上方第三张卡 <strong>磁盘 · 本 app 占用</strong> 与底下的 <strong>保存空间</strong> 区段是同一份扫描（见下一节）；扫描只在按下 <em>扫描</em> 时才跑，打开界面不会自动扫。"
           },
-          "note1": "数字是<strong>整棵进程树</strong>一起算的。正在忙的分格按回收会被跳过并回报 <code>还在忙，这次略过回收。</code>；分格已经关掉则回报 <code>这个 pane 已经不在了。</code>",
+          "note1": "数字是<strong>整棵进程树</strong>一起算的。正在忙的分格按回收会被跳过并回报 <code>还在忙，这次略过回收。</code>；分格已经关掉则回报 <code>这个分格已经不在了。</code>",
           "callout1": {
             "title": "内存是启动地板，不是慢慢长出来的",
             "text": "一个闲着的 CLI 仍然抓着它启动时要走的内存，<strong>常常是每个 200–300 MB</strong>。这是启动成本，不会因为你“定期重启它”而变少——重启只是把同样的地板重新付一次。真正能把内存拿回来的手段只有<strong>回收</strong>：结束那个进程，分格变成点一下就继续的占位卡，对话从 CLI 自己的 transcript 接回来（见本面板的“工作区与分格”标签页第 3 章）。"
@@ -4704,7 +4810,7 @@
             "role": "最上面是 <strong>选择角色…</strong> 下拉——选一个默认角色。",
             "cliList": "下面的列表分成两个带标题的区块。<strong>{cli}</strong> 是写代码用的 CLI，未安装的会标示出来。<strong>{agents}</strong> 按名字列出你的常驻 Agent（OpenClaw、Hermes Agent）：已打开的点击后切换过去，已关闭的点击后接续原来的对话；另有一个<em>新建 …</em>，会先请你起名字。ACP Agent 也列在这一区。列表下方有一行提示：Grok Bot、dots 这类云端 Agent 以 Navide 插件的形式提供。",
             "terminal": "最下面是 <strong>Terminal</strong>（开一般终端，不挂 agent）与 <strong>启动 Agent…</strong>。",
-            "sshRemote": "在 <strong>设置 → 一般 → 实验功能 → 远程容器分格</strong> 打开后，<strong>终端</strong> 下方会多出 <strong>SSH Remote…</strong>：填写主机、用户、端口（默认 22）与私钥路径，最近连接只存在这台电脑。只记住私钥的路径，不会读取或复制私钥，SSH agent 转发保持关闭。点击“连接”会检查主机，然后打开一个在那台主机上运行 shell 的终端分格；连接中断时会自动重新连接。也可以在远程文件夹打开 Claude、Codex 或其他 CLI，使用它在那台主机上自己的登录（不参与账号切换与额度自动切换）；Navide 重启后会还原 SSH 窗格。"
+            "sshRemote": "在 <strong>设置 → 一般 → 实验功能 → 远程容器分格</strong> 打开后，<strong>终端</strong> 下方会多出 <strong>SSH Remote…</strong>：填写主机、用户、端口（默认 22）与私钥路径，最近连接只存在这台电脑。只记住私钥的路径，不会读取或复制私钥，SSH agent 转发保持关闭。点击“连接”会检查主机，然后打开一个在那台主机上运行 shell 的终端分格；连接中断时会自动重新连接。也可以在远程文件夹打开 Claude、Codex 或其他 CLI，使用它在那台主机上自己的登录（不参与账号切换与额度自动切换）；Navide 重启后会还原 SSH 分格。"
           },
           "p2": "<em>启动 Agent…</em> 开的是完整对话框，可以指定 agent 与角色、决定要不要加进舞台、要不要同时开终端，也可以贴一个 session id 直接接续旧对话。",
           "table": {
@@ -5432,7 +5538,7 @@
             "loop": {
               "where": "标题栏",
               "what": "送出提示技能。鼠标停在上面一下，会浮出<strong>技能环</strong>（最多 5 个槽，技能太多或分格太窄时改成直行清单），每个槽都预览它实际会送出的整段文字。<strong>只有标成“默认”的那个技能会进 ∞ 循环</strong>——每回合结束自动再送一次；其他技能是<strong>单次送出</strong>：送一次就结束，没有 LOOP 徽章、不自动续跑、也没有回合上限。",
-              "name": "<code>Loop — 将设置的 Loop 提示词送入此 pane</code>"
+              "name": "<code>Loop — 将设置的 Loop 提示词送入此分格</code>"
             },
             "loopActive": {
               "name": "<code>∞ Loop</code>（进行中徽章）",
@@ -6114,7 +6220,7 @@
             },
             "empty": {
               "sample": "中性灰",
-              "tooltip": "<code>未打开 — 这个分组的 pane 都还没还原</code> / <code>这个分组没有 pane</code>"
+              "tooltip": "<code>未打开 — 这个分组的分格都还没还原</code> / <code>这个分组没有分格</code>"
             }
           },
           "marks": {
@@ -6941,6 +7047,25 @@
         "manage-hint-unreachable": "组织网站暂时连不上，请稍后再试。",
         "reshare-hint": "所有者在 teams.navide.dev 重新公开这台机器后，再走一次六码配对",
         "rejoin-hint": "所有者重新加入组织并公开这台机器后，再走一次六码配对"
+      },
+      "account": {
+        "title": "Navide Cloud 账号",
+        "state-signed-in": "已登录",
+        "state-offline": "已登录，目前无法连接",
+        "state-signed-out": "尚未登录",
+        "sign-in": "登录 Navide Cloud",
+        "manage": "管理账号",
+        "hint": "云端只有这一个账号，登录一次就涵盖下面所有服务。",
+        "service-sync": "设备同步与配对",
+        "service-developer": "Navide 市场开发者与发布",
+        "service-registry": "Registry 安装与更新",
+        "service-share": "分享链接 · Testplace",
+        "included": "已包含",
+        "needs-sign-in": "登录后可用",
+        "dev-account": "开发者账号已启用",
+        "dev-publisher": "可发布到 {namespace}",
+        "dev-pending": "正在用这个账号启用…",
+        "local-note": "CLI 账号、聊天 bot、Navide 插件密钥等本机凭证留在这台电脑，不会上传到 Navide Cloud。"
       }
     },
     "sync": {
@@ -7308,12 +7433,12 @@
       "first-pair-2": "两边都打开账号窗口。",
       "first-pair-3": "按配对，然后核对两边显示的六位数是否相同。",
       "first-pair-title": "要连到另一台设备",
-      "state-unconfigured": "尚未登录",
+      "state-unconfigured": "未登录",
       "state-connecting": "连接中…",
       "state-waiting-for-keychain": "等待钥匙圈",
-      "state-connected": "已连接",
+      "state-connected": "已登录",
       "state-unreachable": "无法连上服务器",
-      "state-unauthorized": "访问令牌遭拒",
+      "state-unauthorized": "需要重新登录",
       "policy": {
         "title": "谁可以对这台设备上的分格下指令",
         "hint": "只作用于其他设备送进来的消息，这台设备上的 agent 互传不受影响。",
@@ -7810,9 +7935,9 @@
         "agent-login-confirm-cancel": "取消",
         "agent-login-confirm-ok": "打开登录",
         "agent-switch-done": "{time}：{agent} 把 {vendor} 从 {from} 切换到 {to}。理由：{reason}",
-        "agent-switch-pane-done": "{time}：{agent} 把窗格 {pane} 从 {from} 移到 {to}。当前登录的账号和其他窗格都没有改变。理由：{reason}",
-        "agent-switch-queued": "{agent} 正在把 {vendor} 切换到 {to}。会先等 {count} 个正在工作的窗格完成这一轮，之后自动完成切换。理由：{reason}",
-        "agent-switch-pane-queued": "{agent} 会在窗格 {pane} 这一轮结束后，把它移到 {to}。理由：{reason}",
+        "agent-switch-pane-done": "{time}：{agent} 把分格 {pane} 从 {from} 移到 {to}。当前登录的账号和其他分格都没有改变。理由：{reason}",
+        "agent-switch-queued": "{agent} 正在把 {vendor} 切换到 {to}。会先等 {count} 个正在工作的分格完成这一轮，之后自动完成切换。理由：{reason}",
+        "agent-switch-pane-queued": "{agent} 会在分格 {pane} 这一轮结束后，把它移到 {to}。理由：{reason}",
         "agent-switch-not-done": "{agent} 排队中的切换（{vendor} → {to}）没有执行（{status}）。",
         "switch-log-title": "账号切换记录",
         "switch-log-hint": "由 agent（cli_account_switch）或聊天按钮发起、未经此处点击的切换。保存 90 天。",
@@ -7823,9 +7948,9 @@
         "switch-log-col-account": "账号",
         "switch-log-col-status": "结果",
         "switch-log-col-reason": "理由",
-        "switch-log-pane": "窗格 {pane}",
+        "switch-log-pane": "分格 {pane}",
         "switch-log-status-switched": "已切换",
-        "switch-log-status-queued": "等待窗格空闲",
+        "switch-log-status-queued": "等待分格空闲",
         "switch-log-status-superseded": "被更新的请求取代",
         "switch-log-status-cancelled": "已取消",
         "switch-log-status-stale": "期间账号已变更，未切换",
@@ -7874,7 +7999,7 @@
         "is-default": "使用中",
         "set-default": "切换到此账号",
         "switching": "切换中…",
-        "not-signed-in": "尚未登录",
+        "not-signed-in": "未登录",
         "rename": "重命名",
         "sign-in": "登录",
         "delete": "删除",
@@ -7976,6 +8101,57 @@
       "agent-total-hint": "所有由 agent 创建的调度工作合计。目标 CLI 额度用完时，那一次仍会跳过。",
       "no-cap": "不限",
       "save-failed": "调度设置未能保存"
+    },
+    "localAccounts": {
+      "notice": "这里列出 Navide 在这台电脑上保管的账号与密钥。密钥只存在这台电脑的钥匙串或加密文件，不会上传到 Navide Cloud；本页只显示名称与状态，不显示任何密钥值。",
+      "loading": "读取中…",
+      "unavailable": "暂时读不到这一项的状态。",
+      "cli": {
+        "title": "CLI 账号",
+        "empty": "还没有登录任何 CLI 账号。",
+        "open": "管理 CLI 账号",
+        "default": "默认",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Git 账号",
+        "empty": "还没有添加 Git 账号。",
+        "open": "管理 Git 账号"
+      },
+      "bots": {
+        "title": "聊天 bot",
+        "empty": "还没有设置聊天 bot。",
+        "open": "管理聊天"
+      },
+      "plugins": {
+        "title": "Navide 插件密钥",
+        "empty": "没有 Navide 插件在这台电脑上保存密钥。",
+        "open": "管理 Navide 插件",
+        "count": "{count} 个密钥"
+      },
+      "webhooks": {
+        "title": "Webhook 密钥",
+        "empty": "还没有创建 Webhook 触发。",
+        "open": "管理 Webhook",
+        "count": "{count} 个触发，{enabled} 个启用中",
+        "rowTitle": "Webhook 触发"
+      },
+      "state": {
+        "signedIn": "已登录",
+        "signedOut": "未登录",
+        "saved": "已保存",
+        "connected": "已连接",
+        "stopped": "已停止",
+        "error": "连接错误",
+        "disabled": "已停用",
+        "enabled": "启用中"
+      },
+      "storage": {
+        "keychain": "钥匙串 · 不上云",
+        "dpapi": "Windows DPAPI · 不上云",
+        "file": "本机文件（仅本人可读）· 不上云",
+        "safeStorage": "加密文件 · 不上云"
+      }
     }
   },
   "label": {
@@ -8095,6 +8271,7 @@
     "auto-answers": "— LLM 自动回答所有 Agent 问题",
     "manual-confirm": "手动确认",
     "agents": "代理",
+    "commanders": "Commanders",
     "pipeline": "流程",
     "explorer": "文件",
     "git": "Git",
@@ -8539,6 +8716,10 @@
     },
     "scheduler-disabled": "调度“{name}”已禁用：目标分格不存在",
     "scheduler-disabled-note": "连续 {n} 次到点都找不到目标分格，所以自动禁用。到调度面板按“重新绑定”指向现有的分格，再重新激活。",
+    "scheduler-not-sent": "调度“{name}”这次没有发出：找不到目标分格",
+    "scheduler-not-sent-note": "目标分格已不存在，这次的内容没有发出。按“重新指定目标”选择一个分格。",
+    "scheduler-not-sent-wake-note": "目标分格没有打开，唤醒失败（{code}），这次的内容没有发出。按“重新指定目标”选择一个分格，或先打开该分格。",
+    "scheduler-retarget": "重新指定目标",
     "quota": {
       "status": {
         "detected": "{agent}：{source} 额度已耗尽",
@@ -8655,7 +8836,7 @@
       "retry-resume": "重试接续",
       "switch-back": "切回 {label}",
       "switch-refused": "账号切换被拒（{code}）：{message}",
-      "pane-not-switched": "窗格「{pane}」没有切换账号：它的凭据来自环境变量，请手动处理。",
+      "pane-not-switched": "分格「{pane}」没有切换账号：它的凭据来自环境变量，请手动处理。",
       "stuck": "{agent} 额度用完后的自动接续停住了（{reason}），已经 {minutes} 分钟没有处理，请切换账号。",
       "stuck-expired": "{agent} 停住的自动接续已到期结束（{reason}），下次额度用完会重新自动接续。",
       "confirm-new-conversation-title": "另开新对话？",
@@ -9119,10 +9300,10 @@
     "autoupdate-failed": "无法变更 {label} 的自动更新设置，设置维持不变。",
     "update-available": "有新版本 {version}",
     "update-to": "升级到 {version}",
-    "update-blocked-open": "Windows 上 {label} 窗格会一直占用程序文件：请先关闭所有 {label} 窗格再升级。打开的：{panes}",
+    "update-blocked-open": "Windows 上 {label} 分格会一直占用程序文件：请先关闭所有 {label} 分格再升级。打开的：{panes}",
     "update-npm-not-writable": "npm 的全局文件夹需要管理员权限。Navide 不会使用 sudo：请改用自己账号的 Node（例如 nvm），或把 npm prefix 设到主目录，再升级。",
     "update-blocked-running": "已有其他 CLI 更新在运行，请等它完成。",
-    "update-blocked-busy": "所有 {label} 窗格空闲后才能更新。未空闲：{panes}",
+    "update-blocked-busy": "所有 {label} 分格空闲后才能更新。未空闲：{panes}",
     "use-this": "改用这个",
     "remove": "移除",
     "autoupdate": "自动更新",
@@ -9588,6 +9769,7 @@
       "missed": "略过：错过时段",
       "interrupted": "略过：运行中断",
       "budget_global": "略过：agent 每日总量已满",
+      "deferred_resource": "因资源延后：内存吃紧，恢复后补跑",
       "expired": "已过期：agent job 7 天未更新",
       "unknown": "略过",
       "empty": "跳过：这段时间没有上线",
@@ -10044,7 +10226,16 @@
           "desc": "各工作区 .agent-team 目录中的其余内容。"
         }
       }
-    }
+    },
+    "auto-reclaimed": "内存吃紧，已回收 {count} 个已完成的闲置分格：{names}。点一下卡片即可接续。",
+    "label": "内存",
+    "level": {
+      "normal": "正常",
+      "warning": "警告",
+      "critical": "危急"
+    },
+    "title-empty": "正在读取内存状态",
+    "machine-title": "这台电脑：可用 {available}／{total}，swap 已用 {swap}，负载 {load}"
   },
   "account": {
     "title": "Navide Cloud",
@@ -11952,7 +12143,7 @@
     },
     "account": {
       "title": "开发者账号",
-      "desc": "用 Navide Cloud 账号登录，就能申请开发者资格、上架 Navide 插件并追踪审核。登录凭据和签章密钥由 Navide 存在这台电脑的安全保存区，agent 看不到。",
+      "desc": "开发者账号就是你的 Navide Cloud 账号：登录 Navide Cloud 就能申请开发者资格、上架 Navide 插件并跟踪审核，无需另外登录。令牌和签名密钥只保存在这台电脑的安全存储区，agent 看不到。",
       "namespace": "命名空间",
       "no-namespace": "尚未取得（申请核准后发给）",
       "key": "签章密钥",
@@ -11962,11 +12153,12 @@
       "key-conflict": "Registry 上这个发布者已经登记了另一把签章密钥（指纹 {fingerprint}），通常是你为 navide-plugin CLI 登记的那把。要从这个 Navide 上架得先换成这把；换之前 CLI 仍可照常上架。",
       "replace-key": "改用这个 Navide 的密钥",
       "expires": "登录到期",
-      "sign-in": "用 Navide Cloud 登录",
-      "sign-in-publish": "以发布者身分登录",
-      "via-cloud": "已沿用你的 Navide Cloud 账号登录，无需另外用浏览器登录。",
-      "sign-out": "退出登录",
-      "waiting": "等待浏览器完成…"
+      "via-cloud": "已使用 Navide Cloud 账号，Navide 会在后台自动续期。",
+      "enable-publish": "启用发布权限",
+      "publish-auto-renew": "发布权限已启用，随 Navide Cloud 账号自动续期",
+      "sign-out-hint": "要退出，请退出 Navide Cloud，开发者账号会一起退出。",
+      "cloud-needed": "尚未登录 Navide Cloud，登录后开发者账号会自动启用。",
+      "open-account": "登录 Navide Cloud"
     },
     "application": {
       "title": "开发者申请",
@@ -12543,7 +12735,7 @@
     },
     "settings": {
       "title": "模型擂台",
-      "hint": "同一个需求同时派给 2–4 个模型，各自在自己的 git worktree 和窗格里完成，做完后并排比较，再合并你选中的那一份。默认关闭。"
+      "hint": "同一个需求同时派给 2–4 个模型，各自在自己的 git worktree 和分格里完成，做完后并排比较，再合并你选中的那一份。默认关闭。"
     },
     "start": {
       "title": "发起比较",
@@ -12560,7 +12752,7 @@
       "add": "添加一个模型",
       "time-limit": "每格时限（分钟）",
       "budget": "每格费用上限（US$）",
-      "estimate": "将打开 {panes} 个窗格、{panes} 个 worktree。",
+      "estimate": "将打开 {panes} 个分格、{panes} 个 worktree。",
       "estimate-branches": "分支：arena/场次/模型，位于 .agent-team/worktrees/arena-场次/ 下。",
       "estimate-budget": "最多花费：全部到上限共 US$ {total}。",
       "starting": "启动中…",
@@ -12588,8 +12780,8 @@
     },
     "state": {
       "running": "运行中",
-      "no-pane": "没有窗格",
-      "pane-closed": "窗格已关闭",
+      "no-pane": "没有分格",
+      "pane-closed": "分格已关闭",
       "stopped-user": "你已停止",
       "stopped-time": "已停止：到达时限",
       "stopped-budget": "已停止：到达费用上限"
@@ -12656,7 +12848,7 @@
     },
     "cleanup": {
       "title": "清理",
-      "panes": "关闭擂台窗格",
+      "panes": "关闭擂台分格",
       "worktrees": "移除 worktree",
       "branches": "删除本地分支",
       "remote": "没有推送任何分支，所以不用删除远程分支。",
@@ -12752,15 +12944,15 @@
     "dir-placeholder": "~（主目录）或主机上的路径",
     "run-label": "打开",
     "run-terminal": "终端（登录 shell）",
-    "tools-note": "{cli} 在远程主机上可以使用 Navide 的工具（给其他窗格发消息、计划）。为此，Navide 会通过 SSH 连接把这个窗格专属的工具 token 发过去：在关闭回显的状态下输入，不会出现在命令行上。这个 token 只发给这个窗格，窗格关闭即失效。它不是账号凭据：任何密钥或登录信息都不会离开这台电脑。",
-    "no-tools-note": "{cli} 在远程主机上运行时没有 Navide 的工具：其他窗格的消息仍会以输入文字的方式送达，但它无法主动调用 Navide。",
-    "accounts-note": "请自行在远程主机上登录 {cli}。这个窗格不参与账号切换，也不参与额度自动切换。",
-    "resume-note": "断线重连或 Navide 重启后，会尝试接续这个窗格自己的对话，不会接到同一文件夹里的其他对话；接不回就开始新的对话。",
+    "tools-note": "{cli} 在远程主机上可以使用 Navide 的工具（给其他分格发消息、计划）。为此，Navide 会通过 SSH 连接把这个分格专属的工具 token 发过去：在关闭回显的状态下输入，不会出现在命令行上。这个 token 只发给这个分格，分格关闭即失效。它不是账号凭据：任何密钥或登录信息都不会离开这台电脑。",
+    "no-tools-note": "{cli} 在远程主机上运行时没有 Navide 的工具：其他分格的消息仍会以输入文字的方式送达，但它无法主动调用 Navide。",
+    "accounts-note": "请自行在远程主机上登录 {cli}。这个分格不参与账号切换，也不参与额度自动切换。",
+    "resume-note": "断线重连或 Navide 重启后，会尝试接续这个分格自己的对话，不会接到同一文件夹里的其他对话；接不回就开始新的对话。",
     "fresh-note": "断线重连或 Navide 重启后，{cli} 会开始新的对话。",
     "tmux-label": "在主机的 tmux 里运行",
-    "tmux-note": "主机有 tmux 时，这个窗格会在那里自己的 tmux 会话里运行：断线期间工作不会中断，断线重连或 Navide 重启后会接回原本的运行画面。接回之后，CLI 里的 Navide 工具要重启 CLI 才能用。关闭窗格时会结束那个会话。主机没有 tmux 时，窗格照常启动。",
+    "tmux-note": "主机有 tmux 时，这个分格会在那里自己的 tmux 会话里运行：断线期间工作不会中断，断线重连或 Navide 重启后会接回原本的运行画面。接回之后，CLI 里的 Navide 工具要重启 CLI 才能用。关闭分格时会结束那个会话。主机没有 tmux 时，分格照常启动。",
     "accounts-chip": "远程自行登录",
-    "accounts-chip-title": "已在 {host} 上登录。这个窗格不参与账号切换，也不参与额度自动切换。",
+    "accounts-chip-title": "已在 {host} 上登录。这个分格不参与账号切换，也不参与额度自动切换。",
     "no-tools-chip": "没有 Navide 工具",
     "no-tools-chip-title": "{cli} 在 {host} 上运行，没有 Navide 的工具。",
     "resume-missed": "无法接续上一段对话，已开始新的对话。",
@@ -12863,5 +13055,215 @@
     "failing": "错误／额度用完",
     "enter-room": "进入这个房间",
     "floor": "{n}F"
+  },
+  "commander": {
+    "list": {
+      "title": "指挥",
+      "new": "＋ 新建指挥",
+      "empty": "还没有指挥。可以新建一个，或把正在对话的分格升级为指挥。",
+      "error": "无法加载指挥列表：{error}",
+      "sub-working": "{agent} · {count} 个分格工作中",
+      "sub-standby": "{agent} · 待命",
+      "sub-no-body": "{agent} · 没有打开的分格",
+      "unassigned": "未归属的分格",
+      "expand": "显示派出的分格",
+      "collapse": "收起派出的分格"
+    },
+    "state": {
+      "working": "工作中",
+      "waiting": "等待回答",
+      "reported": "已汇报",
+      "idle": "已完成未汇报",
+      "stalled": "疑似卡住",
+      "gone": "已关闭"
+    },
+    "chip": {
+      "dispatched-by": "由 {name} 派工。点击查看派工者详情。",
+      "state": "Navide 检测：{state}",
+      "body": "指挥",
+      "body-tooltip": "这个分格是指挥“{name}”当前的身体。点击打开指挥设置。"
+    },
+    "detail": {
+      "aria": "指挥详情",
+      "close": "关闭 (Esc)",
+      "duty-line": "职责：{duty}",
+      "duty-none": "还没写职责",
+      "workspace": "工作区 {name}",
+      "open-pane": "打开对话分格",
+      "no-pane": "这个指挥目前没有打开的分格",
+      "standby": "待命",
+      "offline": "没有分格",
+      "tab-overview": "概览",
+      "tab-duty": "职责与记忆",
+      "tab-bindings": "绑定 {count}",
+      "tab-tree": "派工树 {count}",
+      "tab-log": "记录",
+      "identity": "身份",
+      "cli": "底层 CLI",
+      "model": "模型",
+      "model-default": "账号默认",
+      "account": "账号",
+      "account-default": "CLI 默认",
+      "body": "当前分格",
+      "body-none": "无",
+      "skills": "技能",
+      "mcp": "MCP",
+      "none": "无",
+      "memory": "长期记忆",
+      "memory-size": "{count} 行",
+      "memory-note": "存在 Navide 里，不随 CLI 走",
+      "bindings-title": "绑定（挂在指挥上，不挂在分格上）",
+      "bindings-empty": "还没有绑定。转给这个指挥的聊天室和调度会列在这里。",
+      "binding-active": "启用中",
+      "binding-paused": "已暂停",
+      "dispatch-title": "派工情况（Navide 检测）",
+      "dispatch-none": "还没有派工。",
+      "dispatch-note": "“疑似卡住”指工作中的分格超过 {minutes} 分钟没有输出。Navide 会通知指挥，不会停止或唤醒分格。",
+      "tree-empty": "还没有派工。",
+      "go-pane": "前往分格",
+      "dispatched-by": "（由 {name} 派出）",
+      "task": "任务：{task}",
+      "stall-banner": "“{name}”超过 {minutes} 分钟没有输出，Navide 已通知指挥。",
+      "duty-label": "职责",
+      "duty-placeholder": "这个指挥负责什么",
+      "stall-minutes": "疑似卡住提醒（分钟）",
+      "save": "保存",
+      "saved": "已保存",
+      "memory-readonly": "长期记忆（只读）",
+      "memory-empty": "还没有记忆。",
+      "log-empty": "还没有派工记录。",
+      "log-opened": "打开于 {time}",
+      "log-closed": "关闭于 {time}",
+      "log-open": "仍在进行",
+      "downgrade": "降回普通分格",
+      "downgrade-hint": "分格会保留，原本的聊天室和调度照原样还给它。",
+      "archive": "归档",
+      "archive-hint": "绑定会暂停，不会删除。",
+      "confirm-again": "再点一次确认"
+    },
+    "swap": {
+      "open": "更换底层 CLI",
+      "open-hint": "让这个指挥改用另一个 CLI 或账号运行，名称、职责、记忆和绑定都会带过去。",
+      "title": "更换底层 CLI · {name}",
+      "current": "当前：{agent} · {account}",
+      "loading": "加载中…",
+      "to": "换成",
+      "account": "账号",
+      "account-live": "当前登录的账号",
+      "account-note": "只有 Claude Code 能让单个分格改用其他账号；其他 CLI 使用当前登录的账号。",
+      "carry": "会带过去",
+      "carry-name": "名称和职责",
+      "carry-memory": "长期记忆 {count} 行",
+      "carry-skills": "技能 {count} 项",
+      "carry-bindings": "{count} 个绑定",
+      "carry-dispatches": "派出的分格 {count} 个",
+      "left": "带不走",
+      "left-session": "当前分格里的 {agent} 对话（保留在旧分格，不会删除）",
+      "left-none": "无：这个指挥还没有分格",
+      "how": "交接方式",
+      "how-text": "Navide 用 {agent} 打开新分格，注入职责和记忆，并把聊天室和调度转到新分格。任何一步失败都会全部还原。",
+      "old": "旧分格之后",
+      "old-keep": "保持打开",
+      "old-retire": "收起（保留对话）",
+      "submit": "换成 {agent}",
+      "working": "切换中…",
+      "cancel": "取消",
+      "done": "已改用 {agent}，新分格“{name}”。",
+      "done-truncated": "记忆较长，完整内容已存成文件供新分格读取。",
+      "retire-failed": "旧分格没能收起，确认完成后请自行关闭。"
+    },
+    "create": {
+      "title": "创建 Navide bot",
+      "upgrade-title": "升级为指挥",
+      "name": "名称",
+      "name-placeholder": "例：发版指挥",
+      "name-required": "请输入名称",
+      "icon": "图标",
+      "color": "颜色",
+      "duty": "职责",
+      "workspace": "主工作区",
+      "cli": "底层 CLI",
+      "model": "模型",
+      "model-placeholder": "留空＝账号默认",
+      "pane": "从现有分格升级",
+      "upgrade-note": "分格会继续运行。它的 Telegram 绑定和调度会转给指挥，降回普通分格时原样还回去。",
+      "submit-create": "创建",
+      "submit-upgrade": "升级",
+      "cancel": "取消",
+      "avatar": "更换图标和颜色",
+      "account": "账号",
+      "account-default": "CLI 默认账号",
+      "machine": "运行在",
+      "machine-local": "本机（这台电脑）",
+      "machine-remote-next": "Navide Cloud 上的其他设备（下一版）",
+      "bindings": "绑定",
+      "bindings-later": "Telegram 聊天和调度可以在创建后到 bot 的“绑定”标签页设置。",
+      "template": "模板",
+      "template-option": "模板：{name}",
+      "opening": "正在打开 bot 的分格…",
+      "body-timeout": "bot 的分格没有及时打开。如果稍后打开了，可以在分格菜单用“升级为指挥”接上。",
+      "body-failed": "分格已打开，但设为 bot 失败（{error}）。可以在分格菜单用“升级为指挥”重试。",
+      "body-ambiguous": "有不止一个新分格和这个 bot 同名，所以没有接上任何一个。请在正确分格的菜单用“升级为指挥”。",
+      "tpl": {
+        "blank": {
+          "label": "空白"
+        },
+        "release": {
+          "label": "发版指挥",
+          "name": "发版指挥",
+          "duty": "负责发版：盯 CI、随时更新发版报告，版本发布后通知团队。",
+          "binding": "建议绑定：Telegram 聊天、看门调度。"
+        },
+        "support": {
+          "label": "客服回复 bot",
+          "name": "客服回复 bot",
+          "duty": "为客户消息起草回复交给人审核，有急事就标出来；未经批准绝不发送。",
+          "binding": "建议绑定：客服用的 Telegram 聊天。"
+        },
+        "daily": {
+          "label": "每日报告",
+          "name": "每日报告",
+          "duty": "每天早上把昨天的进度、待办和卡住的事整理成一份简短报告。",
+          "binding": "建议绑定：早上的调度、Telegram 聊天。"
+        }
+      }
+    },
+    "action": {
+      "upgrade": "升级为指挥",
+      "upgrade-tooltip": "把这个分格升级为指挥：身份、记忆和绑定存在 Navide 里，不随分格走"
+    },
+    "identity": {
+      "memory": "记忆 {count}",
+      "chats": "聊天室 {count}",
+      "schedules": "调度 {count}",
+      "dispatched": "派出 {count} 个分格",
+      "settings": "指挥设置",
+      "tooltip": "指挥的身份：职责、记忆、绑定和派工。点击打开指挥设置。"
+    },
+    "drawer": {
+      "aria": "{name} 的指挥设置",
+      "title": "指挥设置 · {name}",
+      "subtitle": "从分格标题栏的身份行打开",
+      "name": "名称",
+      "memory": "记忆",
+      "memory-loading": "加载中…",
+      "memory-local": "记忆只存在这台电脑上（权限 0600），不参与云同步；看起来像密钥的内容会被遮盖。",
+      "memory-masked": "有内容看起来像密钥或 token，已遮盖后才保存。",
+      "kind-chat": "聊天室",
+      "kind-schedule": "调度"
+    },
+    "dispatch-card": {
+      "aria": "谁派出了这个分格",
+      "dispatcher": "派工者",
+      "via-child": "由指挥的子分格转派",
+      "opened": "打开时间",
+      "task": "任务",
+      "no-task": "（没有记录任务文字）",
+      "focus-dispatcher": "前往派工者",
+      "open-commander": "指挥详情"
+    },
+    "bot": {
+      "menu": "Navide bot"
+    }
   }
 }

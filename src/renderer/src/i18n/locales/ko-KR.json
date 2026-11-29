@@ -301,6 +301,25 @@
     "ranges-load-failed": "주소 범위를 불러오지 못했어요.",
     "ranges-save-failed": "변경 내용을 저장하지 못했어요. 다시 시도하세요."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud에 다시 로그인해야 합니다. 기기 동기화, Navide 마켓플레이스 게시, 공유가 일시 중지되었습니다. 로컬 CLI 창과 채팅 bot은 영향을 받지 않습니다.",
+      "marketplace-expiring": "Navide 마켓플레이스 개발자 토큰이 {days}일 안에 만료됩니다. Navide Cloud에 다시 로그인하면 갱신됩니다.",
+      "marketplace-expired": "Navide 마켓플레이스 개발자 토큰이 만료되어 게시가 중지되었습니다. Navide Cloud에 다시 로그인하면 다시 시작됩니다.",
+      "marketplace-needs-login": "Navide 마켓플레이스가 이 컴퓨터의 개발자 토큰을 더 이상 받지 않습니다. Navide Cloud에 다시 로그인하세요.",
+      "cli-needs-login": "CLI 계정 \"{name}\"의 로그인이 만료되었습니다. 다시 로그인하세요.",
+      "bot-needs-login": "채팅 bot \"{name}\"의 토큰이 거부되어 이 bot이 송수신을 멈췄습니다. 토큰을 다시 설정하세요.",
+      "sign-in-again": "다시 로그인"
+    },
+    "status": {
+      "signed-in": "로그인됨",
+      "needs-login": "다시 로그인 필요",
+      "expired": "만료됨",
+      "expiring": "곧 만료",
+      "not-set": "설정 안 됨",
+      "signed-out": "로그인 안 됨"
+    }
+  },
   "spawn": {
     "model": {
       "label": "모델",
@@ -475,9 +494,12 @@
     "push-badge-title-direct": "pane의 입력란을 거치지 않고 CLI에 바로 전달했어요. 그래서 입력 중이던 내용이 함께 제출되지 않아요",
     "expand-rail": "CLI 간 메시지 펼치기",
     "leftover-cleared-title": "입력창을 비웠습니다 · {pane}",
-    "leftover-cleared-body": "메시지를 전달하기 전에 중단으로 입력창에 남은 텍스트를 Navide가 지웠습니다(함께 전송되지 않도록). '복원'을 누르면 Enter 없이 입력창에 다시 붙여 넣습니다.",
+    "leftover-cleared-title-count": "입력창을 비웠습니다 ×{count} · {pane}",
+    "leftover-cleared-body": "메시지를 전달하기 전에 중단으로 입력창에 남은 텍스트를 Navide가 지웠습니다(함께 전송되지 않도록). '복원'을 누르면 Enter 없이 입력창에 다시 붙여 넣습니다. 텍스트는 '메시지' 패널에도 보관됩니다.",
     "leftover-restore": "복원",
-    "leftover-copy": "복사"
+    "leftover-copy": "복사",
+    "leftover-delete": "삭제",
+    "leftover-section-title": "지운 입력창 텍스트"
   },
   "shutdown": {
     "title": "종료하는 중…",
@@ -729,11 +751,71 @@
       "terminal-title": "원본 터미널 보기",
       "rich-title": "에이전트의 답변을 서식 있게 보기",
       "unsupported": "이 창에서는 서식 보기를 사용할 수 없습니다: Navide가 이 CLI의 턴 텍스트를 읽을 수 없습니다.",
-      "empty": "이 창을 연 뒤의 답변을 보여 줍니다. 전체 기록은 터미널로 돌아가서 볼 수 있습니다.",
+      "empty": "이 대화에는 아직 답변이 없습니다. 에이전트가 턴을 마칠 때마다 여기에 나타납니다.",
+      "loading": "이 대화를 불러오는 중…",
+      "reload": "CLI 로그에서 대화 다시 불러오기",
+      "load-older": "이전 답변 보기",
+      "unavailable": {
+        "no-session": "이 패널에는 아직 Navide가 읽을 수 있는 대화가 없어 앞으로의 답변만 보여 줍니다. 전체 기록은 터미널에서 볼 수 있습니다.",
+        "file-missing": "이 대화의 로그 파일을 찾지 못해 이 창을 연 뒤의 답변만 보여 줍니다. 전체 기록은 터미널에서 볼 수 있습니다.",
+        "failed": "이 CLI의 로그를 읽지 못해 이 창을 연 뒤의 답변만 보여 줍니다. ↻로 다시 시도하거나 터미널에서 전체 기록을 보세요."
+      },
       "copy": "복사",
       "copied": "복사됨",
       "you": "나",
-      "truncated": "…(너무 길어 잘렸습니다. 전체 답변은 터미널로 돌아가서 보세요)"
+      "truncated": "…(너무 길어 잘렸습니다. 전체 답변은 터미널로 돌아가서 보세요)",
+      "full": {
+        "truncated": "… (내용이 너무 길어 처음 10만 자만 표시합니다)",
+        "show": "전체 보기",
+        "loading": "전체 내용을 불러오는 중…",
+        "failed": "전체 내용을 불러오지 못했습니다. 다시 시도하거나 터미널로 전환해 확인하세요.",
+        "rendering": "전체 내용을 표시하는 중… ({done}/{total})"
+      },
+      "interrupt": {
+        "running": "실행 중…",
+        "hint": "Esc로 중단",
+        "stop": "중단",
+        "stop-title": "에이전트를 중단합니다(사이드바의 STOP과 동일)"
+      },
+      "input": {
+        "placeholder": "CLI에 보낼 메시지: Enter로 전송, ⇧↩로 줄바꿈",
+        "label": "CLI 입력",
+        "closed": "이 창의 CLI가 종료되어 입력할 수 없습니다."
+      },
+      "prompt": {
+        "title": "답변을 기다리는 중",
+        "hint": "옵션을 클릭하거나 Terminal에서처럼 ↑ ↓와 Enter로 고르세요. Esc는 '아니요'입니다.",
+        "submit": "제출",
+        "text-placeholder": "답변 입력",
+        "send-text": "보내기",
+        "yes": "예",
+        "no": "아니요",
+        "raw": "Navide가 이 프롬프트를 옵션으로 읽지 못해 Terminal 화면 그대로 보여 줍니다. 누르는 키는 그대로 CLI로 전달됩니다."
+      },
+      "live": {
+        "title": "실시간 화면",
+        "keys-hint": "클릭하면 터미널처럼 방향키와 Enter로 조작할 수 있습니다",
+        "open": "실시간 화면 보기",
+        "expand": "화면 전체 보기",
+        "collapse": "줄이기",
+        "dismiss": "숨기기(화면이 바뀌면 다시 표시)"
+      },
+      "steps": {
+        "dropped": "화면을 가볍게 유지하려고 이 턴의 이전 단계는 생략했습니다. Terminal에는 모두 남아 있습니다.",
+        "show-earlier": "이전 단계 보기 ({count})",
+        "tool": "도구",
+        "input": "입력",
+        "show-input": "전체 입력 보기",
+        "hide-input": "입력 접기",
+        "output": "출력",
+        "error": "오류",
+        "no-output": "출력 없음",
+        "show-all": "모두 보기",
+        "show-less": "접기",
+        "cut": "…(여기서 잘림 — 전체 내용은 Terminal에 있습니다)",
+        "running": "실행 중…",
+        "image": "첨부 이미지"
+      }
     }
   },
   "action": {
@@ -1035,6 +1117,11 @@
       "evolve-reclaim": "시간 초과된 자기 진화 pane 회수",
       "evolve-reclaim-hint": "자기 진화 실행이 보고 없이 시간 제한을 넘기면, 유휴 상태가 되고 이 시간이 지난 뒤 pane을 회수해요(한 번 클릭으로 재개할 수 있는 카드가 되며 닫히지는 않아요). 끄면 이전처럼 그런 pane을 계속 실행해 둬요.",
       "evolve-reclaim-value": "시간 초과 후 분",
+      "stuck-child": "멈춘 프로세스를 창에 알리기",
+      "stuck-child-hint": "에이전트 창이 시작한 프로세스(dev 서버, 브라우저 스크립트, 테스트)가 이 시간 동안 CPU 진행이 없으면 Navide가 그 창에 PID와 함께 한 번 알려, 기록해 둔 PID로 종료하게 합니다. Navide는 프로세스를 직접 종료하지 않습니다. 수신 대기 중인 서버와 CLI 자체 보조 프로세스는 제외됩니다.",
+      "stuck-child-value": "진행 없는 시간(분)",
+      "defer-heavy-jobs": "메모리가 위급할 때 무거운 예약 작업 연기",
+      "defer-heavy-jobs-hint": "무거운 작업(policy.heavy)으로 표시한 예약 작업은 메모리가 위급한 동안 대기했다가, 회복되면 순서대로 실행됩니다. 취소하거나 버리지 않습니다. 직접 실행한 작업과 표시하지 않은 작업은 대기하지 않습니다.",
       "detached": "닫힌 pane이 남긴 서버 추적",
       "detached-hint": "새 pane에 동작에 영향이 없는 NAVIDE_PANE_MARK 변수가 설정돼요. agent가 백그라운드에서 시작한 개발 서버가 이 변수를 물려받아서, pane이 사라진 뒤에도 여기에 표시할 수 있어요. 중지를 클릭하지 않으면 아무것도 중지하지 않아요.",
       "detached-find": "남은 서버 찾기",
@@ -1047,7 +1134,17 @@
       "focused-reclaim-value": "그대로 둔 시간(시간)",
       "spotlight": "Spotlight 색인",
       "spotlight-hint": "Spotlight는 이미 node_modules와 Navide의 숨김 폴더를 건너뛰지만, repo 안의 빌드 결과물(dist, out, build)과 추가 worktree는 색인해서 agent가 빌드하고 테스트하는 동안 계속 바쁠 수 있어요. Navide는 이 설정을 대신 바꾸지 않아요. 해당 폴더를 Spotlight의 검색 개인정보 보호 목록에 직접 추가하세요.",
-      "spotlight-open": "Spotlight 설정 열기"
+      "spotlight-open": "Spotlight 설정 열기",
+      "memory-reclaim": "메모리가 부족하면 유휴 패인 회수",
+      "memory-reclaim-hint": "메모리 부족이 2분간 이어지거나 동시에 실행 중인 CLI가 아래 상한을 넘으면, Navide가 작업을 마치고 가장 오래 유휴 상태인 패인부터 회수합니다. 패인은 닫히지 않고 클릭 한 번으로 이어서 할 수 있는 카드가 됩니다. 작업 중이거나, 답을 기다리거나, 포커스 중이거나, loop·예약 작업이 있거나, 보내지 않은 입력이나 대기 중인 메시지가 있는 패인은 항상 유지합니다.",
+      "memory-reclaim-idle": "최소 유휴 시간(분)",
+      "memory-reclaim-max": "동시에 실행할 CLI 상한",
+      "resource-monitor": "메모리 압박 모니터",
+      "resource-monitor-hint": "15초마다 이 컴퓨터의 메모리 압박, 스왑, 부하, 압축 메모리를 읽어 상태 표시줄에 \"정상/경고/위험\"을 표시합니다. 읽기만 하며 아무것도 중지하거나 회수하지 않습니다.",
+      "resource-snapshot": "위험할 때 진단 스냅샷 저장",
+      "resource-snapshot-hint": "메모리가 \"위험\"이 되면 앱 데이터 폴더의 diagnostics/에 스냅샷을 씁니다(상위 30개 프로세스, 프로세스와 pane 대응, 스왑, 부하, 예약 작업 대기열. 메시지 내용과 비밀 정보는 포함하지 않음). 최근 10개를 보관합니다.",
+      "resource-alerts": "위험할 때 Telegram 알림",
+      "resource-alerts-hint": "메모리가 \"위험\"이 되면 메인 bot이 사용 가능한 메모리, 스왑, 메모리를 가장 많이 쓰는 pane 5개를 알려 주고 \"유휴 pane 회수\" 버튼을 붙입니다(누를 때만 실행). 알림은 30분에 최대 1번입니다."
     },
     "search": {
       "placeholder": "설정 검색…",
@@ -1256,6 +1353,10 @@
         "general-scheduler-runs": {
           "title": "예약 하루 실행 횟수",
           "summary": "예약 작업과 agent 작업이 하루에 몇 번 실행되는지"
+        },
+        "local-accounts": {
+          "title": "로컬 계정",
+          "summary": "이 컴퓨터의 CLI 계정, Git, 채팅 bot, Navide 플러그인과 Webhook 키를 한 목록으로: 상태와 보관 위치. 키는 클라우드로 가지 않습니다."
         }
       },
       "no-results": "일치하는 설정이 없어요"
@@ -2235,7 +2336,8 @@
       "appLock": "App Lock",
       "keybindings": "단축키",
       "updates": "업데이트",
-      "help": "도움말"
+      "help": "도움말",
+      "localAccounts": "로컬 계정"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2408,7 @@
             "title": "검색 색인이 모든 항목을 다루지는 않아요",
             "text": "색인은 직접 관리하는 목록이라 <strong>{agents}, {layout}, {notifications}, {security}, {channels} 탭에는 항목이 전혀 없어서</strong> 그 안의 내용은 검색되지 않아요 — 직접 열어야 해요. CLI Agent 항목은 한 CLI의 설정 서랍을 바로 열어요(\"CLI Agent 및 계정\" 주제 참고)."
           },
-          "h2": "스물일곱 개 탭",
+          "h2": "스물여덟 개 탭",
           "tabTable": {
             "group": "그룹",
             "tab": "탭",
@@ -2421,6 +2523,10 @@
             "help": {
               "what": "읽기 전용 참조: 위쪽의 주제 탭으로 설명서 페이지를 전환해요",
               "more": "지금 읽고 있는 탭"
+            },
+            "localAccounts": {
+              "what": "이 컴퓨터가 보관하는 자격 증명 목록: CLI 계정, Git, 채팅 bot, Navide 플러그인 secrets, Webhook 키. 이름, 상태, 보관 위치만",
+              "more": "각 그룹의 버튼으로 관리 페이지 이동"
             }
           },
           "note": "도움말 탭에는 설정이 전혀 없어요. 주제마다 한 페이지씩 있는 <strong>주제 탭</strong> 줄이며, 지금 읽고 있는 것은 \"설정 &amp; 시스템\"이에요. <strong>각 설정 탭에는 자체 도움말이 없고</strong> 모든 도움말이 여기에 있어요. 설정 검색이 도움말 항목과 일치하면 도움말 탭으로 전환하고 <strong>해당 주제로 이동해요</strong>. 반대로 메인 창이나 기본 메뉴에는 여기로 바로 오는 입구가 없어서 설정을 통해서만 들어올 수 있어요. 전체 설정을 다른 컴퓨터로 옮기는 기능은 창 아래쪽이 아니라 <strong>일반 ▸ 설정 관리</strong>(2절)에 있어요."
@@ -6941,6 +7047,25 @@
         "manage-hint-unreachable": "지금은 조직 사이트에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
         "reshare-hint": "소유자가 teams.navide.dev에서 이 기기를 다시 공개하면 6자리 페어링을 다시 진행하세요",
         "rejoin-hint": "소유자가 조직에 다시 참여해 이 기기를 공개하면 6자리 페어링을 다시 진행하세요"
+      },
+      "account": {
+        "title": "Navide Cloud 계정",
+        "state-signed-in": "로그인됨",
+        "state-offline": "로그인됨, 지금은 연결할 수 없음",
+        "state-signed-out": "로그인 안 됨",
+        "sign-in": "Navide Cloud에 로그인",
+        "manage": "계정 관리",
+        "hint": "클라우드 계정은 이 하나뿐이며, 한 번 로그인하면 아래 모든 서비스가 포함됩니다.",
+        "service-sync": "기기 동기화와 페어링",
+        "service-developer": "Navide 마켓플레이스 개발자와 게시",
+        "service-registry": "Registry 설치와 업데이트",
+        "service-share": "공유 링크 · Testplace",
+        "included": "포함됨",
+        "needs-sign-in": "로그인 후 사용 가능",
+        "dev-account": "개발자 계정 켜짐",
+        "dev-publisher": "{namespace}에 게시 가능",
+        "dev-pending": "이 계정으로 켜는 중…",
+        "local-note": "CLI 계정, 채팅 bot, Navide 플러그인 키 같은 로컬 자격 증명은 이 컴퓨터에 남으며 Navide Cloud에 업로드되지 않습니다."
       }
     },
     "sync": {
@@ -7311,9 +7436,9 @@
       "state-unconfigured": "로그인 안 됨",
       "state-connecting": "연결하는 중…",
       "state-waiting-for-keychain": "키체인 대기 중",
-      "state-connected": "연결됨",
+      "state-connected": "로그인됨",
       "state-unreachable": "서버에 연결할 수 없음",
-      "state-unauthorized": "액세스 token 거부됨",
+      "state-unauthorized": "다시 로그인 필요",
       "policy": {
         "title": "이 기기의 pane에 명령할 수 있는 대상",
         "hint": "다른 기기에서 오는 메시지에만 적용돼요. 이 기기의 agent에는 영향이 없어요.",
@@ -7976,6 +8101,57 @@
       "agent-total-hint": "agent가 만든 모든 작업의 합계입니다. 대상 CLI의 할당량이 소진된 회차는 계속 건너뜁니다.",
       "no-cap": "제한 없음",
       "save-failed": "예약 설정을 저장하지 못했습니다"
+    },
+    "localAccounts": {
+      "notice": "Navide가 이 컴퓨터에 보관하는 계정과 키입니다. 키는 이 컴퓨터의 키체인이나 암호화된 파일에만 있고 Navide Cloud로 업로드되지 않습니다. 이 페이지는 이름과 상태만 보여 주며 키 값은 보여 주지 않습니다.",
+      "loading": "불러오는 중…",
+      "unavailable": "지금은 이 항목의 상태를 읽을 수 없습니다.",
+      "cli": {
+        "title": "CLI 계정",
+        "empty": "아직 로그인한 CLI 계정이 없습니다.",
+        "open": "CLI 계정 관리",
+        "default": "기본",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Git 계정",
+        "empty": "아직 Git 계정이 없습니다.",
+        "open": "Git 계정 관리"
+      },
+      "bots": {
+        "title": "채팅 bot",
+        "empty": "아직 설정된 채팅 bot이 없습니다.",
+        "open": "채팅 관리"
+      },
+      "plugins": {
+        "title": "Navide 플러그인 키",
+        "empty": "이 컴퓨터에 키를 보관한 Navide 플러그인이 없습니다.",
+        "open": "Navide 플러그인 관리",
+        "count": "키 {count}개"
+      },
+      "webhooks": {
+        "title": "Webhook 키",
+        "empty": "아직 Webhook 트리거가 없습니다.",
+        "open": "Webhook 관리",
+        "count": "트리거 {count}개, 사용 중 {enabled}개",
+        "rowTitle": "Webhook 트리거"
+      },
+      "state": {
+        "signedIn": "로그인됨",
+        "signedOut": "로그아웃됨",
+        "saved": "저장됨",
+        "connected": "연결됨",
+        "stopped": "중지됨",
+        "error": "연결 오류",
+        "disabled": "사용 안 함",
+        "enabled": "사용 중"
+      },
+      "storage": {
+        "keychain": "키체인 · 클라우드로 보내지 않음",
+        "dpapi": "Windows DPAPI · 클라우드로 보내지 않음",
+        "file": "본인만 읽는 파일 · 클라우드로 보내지 않음",
+        "safeStorage": "암호화 파일 · 클라우드로 보내지 않음"
+      }
     }
   },
   "label": {
@@ -8095,6 +8271,7 @@
     "auto-answers": "— LLM이 agent의 모든 질문에 자동 응답",
     "manual-confirm": "수동 확인",
     "agents": "Agent",
+    "commanders": "Commanders",
     "pipeline": "Pipeline",
     "explorer": "탐색기",
     "git": "Git",
@@ -8539,6 +8716,10 @@
     },
     "scheduler-disabled": "예약 작업 \"{name}\"이(가) 사용 중지되었어요: 대상 pane이 없어요",
     "scheduler-disabled-note": "대상 pane을 {n}회 연속 찾지 못해 작업을 사용 중지했어요. 일정 패널에서 \"다시 연결\"로 실행 중인 pane을 지정한 뒤 다시 사용 설정하세요.",
+    "scheduler-not-sent": "예약 작업 \"{name}\"이(가) 이번에 전송되지 않았어요: 대상 pane을 찾지 못했어요",
+    "scheduler-not-sent-note": "대상 pane이 더 이상 없어 이번 내용은 전송되지 않았어요. \"대상 다시 지정\"을 눌러 pane을 고르세요.",
+    "scheduler-not-sent-wake-note": "대상 pane이 열려 있지 않아 깨우지 못했어요 ({code}). 이번 내용은 전송되지 않았어요. \"대상 다시 지정\"으로 pane을 고르거나 먼저 그 pane을 여세요.",
+    "scheduler-retarget": "대상 다시 지정",
     "quota": {
       "status": {
         "detected": "{agent}: {source}의 할당량이 소진되었어요",
@@ -9588,6 +9769,7 @@
       "missed": "건너뜀: 시간 놓침",
       "interrupted": "건너뜀: 중단됨",
       "budget_global": "건너뜀: agent 일일 총량 소진",
+      "deferred_resource": "리소스로 연기됨: 메모리 부족, 회복되면 실행",
       "expired": "만료됨: agent 작업이 7일 동안 갱신되지 않음",
       "unknown": "건너뜀",
       "empty": "건너뜀: 배포 없음",
@@ -10044,7 +10226,16 @@
           "desc": "각 작업 영역의 .agent-team 디렉터리에 있는 나머지 항목이에요."
         }
       }
-    }
+    },
+    "auto-reclaimed": "메모리가 부족해 작업을 마친 유휴 패인 {count}개를 회수했습니다: {names}. 카드를 클릭하면 이어서 할 수 있습니다.",
+    "label": "메모리",
+    "level": {
+      "normal": "정상",
+      "warning": "경고",
+      "critical": "위험"
+    },
+    "title-empty": "메모리 상태를 읽는 중",
+    "machine-title": "이 컴퓨터: 사용 가능 {available}／{total}, 스왑 사용 {swap}, 부하 {load}"
   },
   "account": {
     "title": "Navide Cloud",
@@ -11952,7 +12143,7 @@
     },
     "account": {
       "title": "개발자 계정",
-      "desc": "Navide Cloud 계정으로 로그인해 신청하고, Navide 플러그인을 게시하고, 검토 상황을 확인하세요. Navide는 로그인 정보와 서명 키를 이 컴퓨터의 보안 저장소에 보관하며 agent는 절대 볼 수 없어요.",
+      "desc": "개발자 계정은 Navide Cloud 계정과 같습니다. Navide Cloud에 로그인하면 개발자 자격 신청, Navide 플러그인 게시, 심사 확인을 할 수 있으며 따로 로그인할 필요가 없습니다. 토큰과 서명 키는 이 컴퓨터의 보안 저장소에만 보관되며 에이전트는 볼 수 없습니다.",
       "namespace": "네임스페이스",
       "no-namespace": "아직 없음(신청이 승인되면 부여돼요)",
       "key": "서명 키",
@@ -11962,11 +12153,12 @@
       "key-conflict": "Registry에 이 게시자의 다른 서명 키(지문 {fingerprint})가 이미 등록되어 있어요. 대개 navide-plugin CLI용으로 등록한 키예요. 이 Navide에서 게시하려면 그 키를 바꿔야 하고, 바꾸기 전까지 CLI는 그대로 게시할 수 있어요.",
       "replace-key": "이 Navide의 키로 바꾸기",
       "expires": "로그인 만료",
-      "sign-in": "Navide Cloud로 로그인",
-      "sign-in-publish": "게시자로 로그인",
-      "via-cloud": "Navide Cloud 계정으로 로그인되었습니다. 브라우저에서 따로 로그인할 필요가 없습니다.",
-      "sign-out": "로그아웃",
-      "waiting": "브라우저를 기다리는 중…"
+      "via-cloud": "Navide Cloud 계정을 사용 중입니다. Navide가 백그라운드에서 자동으로 갱신합니다.",
+      "enable-publish": "게시 권한 켜기",
+      "publish-auto-renew": "게시 권한이 켜져 있으며 Navide Cloud 계정과 함께 자동 갱신됩니다",
+      "sign-out-hint": "로그아웃하려면 Navide Cloud에서 로그아웃하세요. 개발자 계정도 함께 로그아웃됩니다.",
+      "cloud-needed": "Navide Cloud에 로그인하지 않았습니다. 로그인하면 개발자 계정이 자동으로 켜집니다.",
+      "open-account": "Navide Cloud에 로그인"
     },
     "application": {
       "title": "개발자 신청",
@@ -12863,5 +13055,215 @@
     "failing": "오류 / 할당량 소진",
     "enter-room": "이 방으로 들어가기",
     "floor": "{n}층"
+  },
+  "commander": {
+    "list": {
+      "title": "커맨더",
+      "new": "+ 새 커맨더",
+      "empty": "아직 커맨더가 없어요. 새로 만들거나, 지금 대화 중인 pane을 커맨더로 업그레이드하세요.",
+      "error": "커맨더 목록을 불러오지 못했어요({error})",
+      "sub-working": "{agent} · 작업 중인 pane {count}",
+      "sub-standby": "{agent} · 대기 중",
+      "sub-no-body": "{agent} · 열린 pane 없음",
+      "unassigned": "소속 없는 pane",
+      "expand": "배정한 pane 보기",
+      "collapse": "배정한 pane 숨기기"
+    },
+    "state": {
+      "working": "작업 중",
+      "waiting": "답변 기다리는 중",
+      "reported": "보고함",
+      "idle": "완료, 보고 안 함",
+      "stalled": "멈췄을 수 있음",
+      "gone": "닫힘"
+    },
+    "chip": {
+      "dispatched-by": "{name}이(가) 배정했어요. 클릭하면 배정한 쪽을 볼 수 있어요.",
+      "state": "Navide 감지: {state}",
+      "body": "커맨더",
+      "body-tooltip": "이 pane은 커맨더 “{name}”의 현재 본체예요. 클릭하면 설정을 열어요."
+    },
+    "detail": {
+      "aria": "커맨더 상세",
+      "close": "닫기 (Esc)",
+      "duty-line": "역할: {duty}",
+      "duty-none": "아직 역할을 적지 않았어요",
+      "workspace": "작업 영역 {name}",
+      "open-pane": "대화 pane 열기",
+      "no-pane": "이 커맨더는 지금 열린 pane이 없어요",
+      "standby": "대기 중",
+      "offline": "pane 없음",
+      "tab-overview": "개요",
+      "tab-duty": "역할과 메모리",
+      "tab-bindings": "바인딩 {count}",
+      "tab-tree": "배정 트리 {count}",
+      "tab-log": "기록",
+      "identity": "신원",
+      "cli": "CLI",
+      "model": "모델",
+      "model-default": "계정 기본값",
+      "account": "계정",
+      "account-default": "CLI 기본값",
+      "body": "현재 pane",
+      "body-none": "없음",
+      "skills": "스킬",
+      "mcp": "MCP",
+      "none": "없음",
+      "memory": "장기 메모리",
+      "memory-size": "{count}줄",
+      "memory-note": "CLI가 아니라 Navide에 저장돼요",
+      "bindings-title": "바인딩(pane이 아니라 커맨더에 연결)",
+      "bindings-empty": "아직 바인딩이 없어요. 이 커맨더로 옮긴 채팅과 일정이 여기에 표시돼요.",
+      "binding-active": "사용 중",
+      "binding-paused": "일시 중지됨",
+      "dispatch-title": "배정 현황(Navide 감지)",
+      "dispatch-none": "아직 배정한 작업이 없어요.",
+      "dispatch-note": "‘멈췄을 수 있음’은 작업 중인 pane이 {minutes}분 넘게 출력이 없다는 뜻이에요. Navide는 커맨더에게 알리기만 하고, pane을 멈추거나 깨우지 않아요.",
+      "tree-empty": "아직 배정한 작업이 없어요.",
+      "go-pane": "pane으로 이동",
+      "dispatched-by": "({name}이(가) 배정)",
+      "task": "작업: {task}",
+      "stall-banner": "“{name}”이(가) {minutes}분 넘게 출력이 없어요. Navide가 커맨더에게 알렸어요.",
+      "duty-label": "역할",
+      "duty-placeholder": "이 커맨더가 맡는 일",
+      "stall-minutes": "멈춤 알림 기준(분)",
+      "save": "저장",
+      "saved": "저장됨",
+      "memory-readonly": "장기 메모리(읽기 전용)",
+      "memory-empty": "아직 메모리가 없어요.",
+      "log-empty": "아직 배정 기록이 없어요.",
+      "log-opened": "열림 {time}",
+      "log-closed": "닫힘 {time}",
+      "log-open": "진행 중",
+      "downgrade": "일반 pane으로 되돌리기",
+      "downgrade-hint": "pane은 열린 채로 남아요. 채팅과 일정은 원래대로 pane에 돌아가요.",
+      "archive": "보관",
+      "archive-hint": "바인딩은 일시 중지될 뿐 삭제되지 않아요.",
+      "confirm-again": "한 번 더 클릭해 확인"
+    },
+    "swap": {
+      "open": "CLI 바꾸기",
+      "open-hint": "이 커맨더를 다른 CLI나 계정으로 실행해요. 이름, 역할, 메모리, 바인딩이 함께 옮겨져요.",
+      "title": "CLI 바꾸기 · {name}",
+      "current": "현재: {agent} · {account}",
+      "loading": "불러오는 중…",
+      "to": "바꿀 대상",
+      "account": "계정",
+      "account-live": "현재 로그인한 계정",
+      "account-note": "pane 하나를 다른 계정으로 실행할 수 있는 것은 Claude Code뿐이에요. 다른 CLI는 현재 로그인한 계정을 사용해요.",
+      "carry": "함께 옮겨지는 것",
+      "carry-name": "이름과 역할",
+      "carry-memory": "메모리 {count}줄",
+      "carry-skills": "스킬 {count}개",
+      "carry-bindings": "바인딩 {count}개",
+      "carry-dispatches": "배정한 pane {count}개",
+      "left": "남는 것",
+      "left-session": "현재 pane에 있는 {agent} 대화(삭제하지 않고 남겨 둬요)",
+      "left-none": "없음: 이 커맨더는 아직 pane이 없어요",
+      "how": "진행 방식",
+      "how-text": "Navide가 {agent} pane을 열고 역할과 메모리를 전달한 뒤 채팅과 일정을 그쪽으로 옮겨요. 어느 단계든 실패하면 모두 원래대로 되돌려요.",
+      "old": "바꾼 뒤 현재 pane",
+      "old-keep": "열어 두기",
+      "old-retire": "치우기(대화는 남김)",
+      "submit": "{agent}(으)로 바꾸기",
+      "working": "바꾸는 중…",
+      "cancel": "취소",
+      "done": "이제 “{name}”에서 {agent}(으)로 실행 중이에요.",
+      "done-truncated": "메모리가 길어서 전체 내용을 파일로 저장해 새 pane이 읽을 수 있게 했어요.",
+      "retire-failed": "이전 pane을 치우지 못했어요. 확인이 끝나면 직접 닫아 주세요."
+    },
+    "create": {
+      "title": "Navide bot 만들기",
+      "upgrade-title": "커맨더로 업그레이드",
+      "name": "이름",
+      "name-placeholder": "예: 릴리스 커맨더",
+      "name-required": "이름을 입력하세요",
+      "icon": "아이콘",
+      "color": "색상",
+      "duty": "역할",
+      "workspace": "기본 작업 영역",
+      "cli": "CLI",
+      "model": "모델",
+      "model-placeholder": "비워 두면 계정 기본값",
+      "pane": "기존 pane 업그레이드",
+      "upgrade-note": "pane은 계속 실행돼요. Telegram 바인딩과 일정은 커맨더로 옮겨지고, 일반 pane으로 되돌리면 다시 돌아와요.",
+      "submit-create": "만들기",
+      "submit-upgrade": "업그레이드",
+      "cancel": "취소",
+      "avatar": "아이콘과 색상 바꾸기",
+      "account": "계정",
+      "account-default": "CLI 기본 계정",
+      "machine": "실행할 기기",
+      "machine-local": "이 컴퓨터",
+      "machine-remote-next": "Navide Cloud의 다른 기기(다음 버전)",
+      "bindings": "바인딩",
+      "bindings-later": "Telegram 채팅과 일정은 만든 뒤 bot의 ‘바인딩’ 탭에서 설정할 수 있어요.",
+      "template": "템플릿",
+      "template-option": "{name} 템플릿",
+      "opening": "bot의 pane을 여는 중…",
+      "body-timeout": "bot의 pane이 제시간에 열리지 않았어요. 나중에 열리면 그 pane 메뉴에서 ‘커맨더로 업그레이드’를 사용하세요.",
+      "body-failed": "pane은 열렸지만 bot으로 만들지 못했어요({error}). pane 메뉴에서 ‘커맨더로 업그레이드’로 다시 시도하세요.",
+      "body-ambiguous": "이 bot과 이름이 같은 새 pane이 여러 개라서 어느 것도 본체로 연결하지 않았어요. 올바른 pane 메뉴에서 ‘커맨더로 업그레이드’를 사용하세요.",
+      "tpl": {
+        "blank": {
+          "label": "빈 템플릿"
+        },
+        "release": {
+          "label": "릴리스 커맨더",
+          "name": "릴리스 커맨더",
+          "duty": "릴리스를 맡아요. CI를 지켜보고, 릴리스 보고서를 최신으로 유지하며, 버전이 배포되면 팀에 알려요.",
+          "binding": "추천 바인딩은 Telegram 채팅과 감시 일정이에요."
+        },
+        "support": {
+          "label": "고객 지원 답장 bot",
+          "name": "고객 지원 답장 bot",
+          "duty": "고객 메시지에 대한 답장 초안을 만들어 사람이 검토하게 하고, 급한 건은 표시해요. 승인 없이 답장을 보내지 않아요.",
+          "binding": "추천 바인딩은 고객 지원용 Telegram 채팅이에요."
+        },
+        "daily": {
+          "label": "일일 보고",
+          "name": "일일 보고",
+          "duty": "매일 아침 어제의 진행 상황, 남은 일, 막힌 일을 짧은 보고서 하나로 정리해요.",
+          "binding": "추천 바인딩은 아침 일정과 Telegram 채팅이에요."
+        }
+      }
+    },
+    "action": {
+      "upgrade": "커맨더로 업그레이드",
+      "upgrade-tooltip": "이 pane을 커맨더로 만들어요. 그러면 신원, 메모리, 바인딩이 이 pane이 아니라 Navide에 저장돼요"
+    },
+    "identity": {
+      "memory": "메모리 {count}",
+      "chats": "채팅 {count}",
+      "schedules": "일정 {count}",
+      "dispatched": "배정한 pane {count}",
+      "settings": "커맨더 설정",
+      "tooltip": "커맨더의 신원: 역할, 메모리, 바인딩, 배정. 클릭하면 설정을 열어요."
+    },
+    "drawer": {
+      "aria": "{name}의 커맨더 설정",
+      "title": "커맨더 설정 · {name}",
+      "subtitle": "pane 헤더의 신원 행에서 열었어요",
+      "name": "이름",
+      "memory": "메모리",
+      "memory-loading": "불러오는 중…",
+      "memory-local": "메모리는 이 컴퓨터에만 저장되고(모드 0600) 클라우드 동기화에 포함되지 않아요. 키처럼 보이는 내용은 가려져요.",
+      "memory-masked": "키나 token처럼 보이는 내용이 있어서 가린 뒤 저장했어요.",
+      "kind-chat": "채팅",
+      "kind-schedule": "일정"
+    },
+    "dispatch-card": {
+      "aria": "이 pane을 배정한 쪽",
+      "dispatcher": "배정한 쪽",
+      "via-child": "커맨더의 하위 pane이 전달해 배정",
+      "opened": "열린 시각",
+      "task": "작업",
+      "no-task": "(기록된 작업 내용 없음)",
+      "focus-dispatcher": "배정한 쪽으로 이동",
+      "open-commander": "커맨더 상세"
+    },
+    "bot": {
+      "menu": "Navide bot"
+    }
   }
 }

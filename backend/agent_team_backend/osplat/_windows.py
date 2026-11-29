@@ -1790,6 +1790,7 @@ class WindowsScripts:
         keep_body: bool = False,
         exit_zero: bool = False,
         env_header: tuple[str, str] | None = None,
+        bash_builtin: bool = False,  # POSIX only: PowerShell has no such path
     ) -> str:
         # System32's curl.exe by full path, never `curl` (a PowerShell alias
         # for Invoke-WebRequest, which takes none of these arguments) and never
@@ -1829,7 +1830,8 @@ class WindowsScripts:
         )
 
     def hook_rewake(
-        self, *, port_file: str, header_file: str, url_path: str, timeout_s: int
+        self, *, port_file: str, header_file: str, url_path: str, timeout_s: int,
+        bash_builtin: bool = False,  # POSIX only, as in hook_post_json
     ) -> str:
         # The body never passes through PowerShell's native-output capture:
         # that splits a multi-line body into object[] (which WriteLine printed

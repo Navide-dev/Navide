@@ -47,6 +47,7 @@ import { formatBytes } from './lib/formatBytes'
 import { formatCpuPercent, machineCpuShare, machineMemoryShare } from './lib/resourceSampling'
 import { cliRiskKey, useResourceUsage, type ResourceUsageWire } from './composables/useResourceUsage'
 import { channelsKey, useChannels, type ChannelAgentRequest } from './composables/useChannels'
+import { useCommanders } from './composables/useCommanders'
 import { guardKey, useGuard } from './composables/useGuard'
 import { agentConsoleKey, createAgentConsole } from './composables/useAgentConsole'
 import { createRichTurns, richTurnsKey } from './composables/useRichTurns'
@@ -135,6 +136,7 @@ import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
 import { isPaneMuted, setPaneMuted, useSystemNotify } from './composables/useSystemNotify'
+import { installIdentityNotices, reportIdentity, watchMarketplaceExpiry } from './lib/identityNotices'
 import { usePluginNotifyRefusals } from './composables/usePluginNotifyRefusals'
 import { useUpdater } from './composables/useUpdater'
 import { usePaneReorderDrag } from './composables/usePaneReorderDrag'
@@ -173,7 +175,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, type ReclaimCandidate } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, type ReclaimCandidate } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -251,6 +253,7 @@ import { acceptStartupTrust } from './lib/startupTrust'
 import { clearUpdatePrompt, updatePromptState, type UpdatePromptOutcome } from './lib/updatePrompt'
 import { claudeComposerText, clearLeftoverPrompt, composerOwner } from './lib/claudeComposer'
 import { leftoverToast } from './lib/leftoverToast'
+import { leftoverStash } from './lib/leftoverStash'
 import { quickClassify } from './lib/quick-classify'
 import type { DirLister } from '@navide/plugin-shell'
 import {
@@ -429,6 +432,7 @@ import {
   releaseAnnouncementId,
   useAnnouncements,
   type SchedulerDisabledNotice,
+  type SchedulerNotSentNotice,
 } from './composables/useAnnouncements'
 import { usePluginAgentRequests } from './composables/usePluginAgentRequests'
 import { PLUGIN_APPROVAL_RECOVER_EVENT, revealInvisibleText } from '../../shared/pluginAgentTools'
@@ -438,7 +442,9 @@ import type {
   EvolveAnnouncementAction,
   PaneRebuildAnnouncementAction,
   PluginAgentAnnouncementAction,
+  SchedulerRetargetAction,
 } from './composables/useAnnouncements'
+import type { SchedulerJob } from './lib/schedulerJobs'
 import { retroBeforeReclaim, useEvolve, type ReclaimRetroSource } from './composables/useEvolve'
 import { useShareNotices } from './composables/useShareNotices'
 import { usePluginRescanNotices } from './composables/usePluginRescanNotices'
@@ -548,11 +554,13 @@ const AccountFollowSwitchDialog = defineAsyncComponent(() => import('./component
 const PipelineManagerModal = defineAsyncComponent(() => import('./components/PipelineManagerModal.vue'))
 const AnnouncementsPanel = defineAsyncComponent(() => import('./components/AnnouncementsPanel.vue'))
 const EvolvePanel = defineAsyncComponent(() => import('./components/EvolvePanel.vue'))
+const JobEditorModal = defineAsyncComponent(() => import('./components/JobEditorModal.vue'))
 const ShippedLogPanel = defineAsyncComponent(() => import('./components/ShippedLogPanel.vue'))
 const ClockPanel = defineAsyncComponent(() => import('./components/ClockPanel.vue'))
 const NotifyPanel = defineAsyncComponent(() => import('./components/NotifyPanel.vue'))
 // Plan P2: the status bar's Navide plugins item and its Stop popover.
 const PluginStopStatusItem = defineAsyncComponent(() => import('./components/PluginStopStatusItem.vue'))
+const ResourceLevelStatusItem = defineAsyncComponent(() => import('./components/ResourceLevelStatusItem.vue'))
 
 const backend = useBackend()
 // Agent panes (spec kind 'agent'): identities, turn clock, schedules — read by
@@ -2938,7 +2946,7 @@ function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean
   pushCooldownUntil.delete(paneId)
   pushUnclearAt.delete(paneId)
   paneInjectedAt.delete(paneId)
-  leftoverStash.delete(paneId)
+  leftoverStash.clearPane(paneId)
   backend.send('agent_msg.unregister', { pane_id: paneId }).catch(() => { /* best effort */ })
   if (!opts.keepPersisted) dropPersistedMessagingName(paneId)
 }
@@ -3314,9 +3322,9 @@ const pushUnclearAt = new Map<string, number>()
  *  can be told apart: ours if typed after the person's last key. */
 const paneInjectedAt = new Map<string, number>()
 
-/** The last prompt injectText cleared out of each pane's input box, kept for
- *  the toast's Restore (lib/leftoverToast.ts). One per pane, newest wins. */
-const leftoverStash = new Map<string, string>()
+// Prompts injectText cleared out of a pane's input box are kept in
+// lib/leftoverStash.ts (toast and Messages panel); Restore types through here.
+leftoverStash.setRestorer((paneId, text) => !!paneRefs[paneId]?.insertText?.(text))
 
 function notePaneInjected(paneId: string): void {
   paneInjectedAt.set(paneId, Date.now())
@@ -3527,18 +3535,18 @@ async function handleSpawnRequestsForTurn(
     // sitting right there.
     const spawned = await spawnRequestedPane(parent, parentName, result)
     if (spawned.outcome === 'failed') {
-      sendSpawnFeedback(parentName, 'failed', `pane「${result.name}」啟動失敗`)
+      sendSpawnFeedback(parentName, 'failed', `分格「${result.name}」啟動失敗`)
     } else if (spawned.outcome === 'partial' && spawned.error) {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${spawned.name}」已開啟，但任務注入出錯：${spawned.error}`,
+        `分格「${spawned.name}」已開啟，但任務注入出錯：${spawned.error}`,
       )
     } else if (spawned.outcome === 'partial') {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${spawned.name}」已開啟，但任務注入失敗，請自行確認`,
+        `分格「${spawned.name}」已開啟，但任務注入失敗，請自行確認`,
       )
     }
   }
@@ -3621,7 +3629,7 @@ async function createRequestedPane(
   // Only these three are read, which is what lets a cross-workspace spawn hand
   // in a parent that lives in another workspace, with the child's workspace.
   parent: Pick<ActivePane, 'id' | 'workspacePath' | 'runGroupId'>,
-  req: { agentKey: string; name: string; model?: string; effort?: string; sessionId?: string; resumeSpawnedBy?: string; resumeRunGroupId?: string; runGroupId?: string; profileId?: string },
+  req: { agentKey: string; name: string; task?: string; model?: string; effort?: string; sessionId?: string; resumeSpawnedBy?: string; resumeRunGroupId?: string; runGroupId?: string; profileId?: string },
 ): Promise<string | null> {
   assertRequestedSpawnGroup(parent.workspacePath, req.runGroupId)
   const mcpCommand = mcpSpawnCommandOverride(req)
@@ -3700,6 +3708,9 @@ async function createRequestedPane(
     // pulls a resumed conversation back under the caller.
     spawned_by: resumeSpawnedBy,
     opened_by: parent.id,
+    // The kickoff, for a commander's dispatch record (the backend keeps its
+    // first 200 characters, masked). Not part of the pane record.
+    task: req.task ?? '',
     // A pinned pane's record keeps its pin, as a rebuild's does; without it the
     // backend files the pane under the live login and a restore reopens it there.
     ...(req.profileId ? { profile_id: req.profileId } : {}),
@@ -4499,7 +4510,7 @@ async function handleMcpSpawnRequest(ev: {
     return
   }
   if (!paneId) {
-    report({ ok: false, error: `pane「${gate.name}」建立失敗` })
+    report({ ok: false, error: `分格「${gate.name}」建立失敗` })
     return
   }
   // The pane exists and owns its handle, so answer now with its real identity
@@ -4574,14 +4585,14 @@ async function handleMcpSpawnRequest(ev: {
   })
     .then((ok) => {
       if (!ok) {
-        sendSpawnFeedback(parentName, 'partial', `pane「${childName}」已開啟，但任務注入失敗，請自行確認`)
+        sendSpawnFeedback(parentName, 'partial', `分格「${childName}」已開啟，但任務注入失敗，請自行確認`)
       }
     })
     .catch((err) => {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${childName}」已開啟，但任務注入出錯：${err instanceof Error ? err.message : String(err)}`,
+        `分格「${childName}」已開啟，但任務注入出錯：${err instanceof Error ? err.message : String(err)}`,
       )
     })
 }
@@ -4594,12 +4605,12 @@ function describeSpawnRefusal(reason: string, requestedName: string, requesterPa
   // Only rewrite an actual name collision. The gate checks the agent key first,
   // so a bad key on a retry would otherwise be reported as "you already have
   // that pane" and the real mistake would never surface.
-  if (!reason.includes('已被其他 pane 使用')) return reason
+  if (!reason.includes('已被其他分格使用')) return reason
   const holder = messaging.paneIdOf(requestedName)
   if (!holder) return reason
   const pane = panes.value.find((p) => p.id === holder)
   if (pane?.spawnedBy !== requesterPaneId) return reason
-  return `你已經開了一個叫「${requestedName}」的 pane，它正在執行中 — 不需要重開`
+  return `你已經開了一個叫「${requestedName}」的分格，它正在執行中 — 不需要重開`
 }
 
 /** Resolve a manual handle rename against collisions. Returns the handle to
@@ -5412,14 +5423,13 @@ async function injectText(
         onCleared: ({ text: cleared, owner, diagnostic }) => {
           recordDiagnostic({ level: 'warn', code: 'inject.cleared-leftover', message: diagnostic, paneId })
           if (owner !== 'restored') return
-          leftoverStash.set(paneId, cleared)
-          const toast = leftoverToast(target?.messagingName || target?.agentLabel || '', {
+          const count = leftoverStash.add(paneId, target?.messagingName || target?.agentLabel || '', cleared)
+          const toast = leftoverToast(paneId, target?.messagingName || target?.agentLabel || '', count, {
             restore: () => {
-              const kept = leftoverStash.get(paneId)
-              if (kept === undefined) return
-              if (paneRefs[paneId]?.insertText?.(kept)) leftoverStash.delete(paneId)
+              const kept = leftoverStash.latest(paneId)
+              if (kept) leftoverStash.restore(kept.id)
             },
-            copy: () => { void navigator.clipboard.writeText(leftoverStash.get(paneId) ?? cleared).catch(() => {}) },
+            copy: () => { void navigator.clipboard.writeText(leftoverStash.latest(paneId)?.text ?? cleared).catch(() => {}) },
           })
           notifyRestore.toast(toast.message, toast.opts)
         },
@@ -7217,6 +7227,7 @@ function startPaneHealthWatcher(paneId: string): void {
     watcher.baseline = bytes
     pane.loginExpired = true
     watcher.loginExpiredAt = Date.now()
+    reportPaneLogin(pane, 'needs-login')
     if (onAccountDirLoginExpired(pane)) return
     sysNotify.notifyPaneState(
       paneId,
@@ -7288,6 +7299,15 @@ function clearPaneLoginExpired(pane: ActivePane): void {
     w.loginExpiredAt = null
   }
   pane.loginExpired = false
+  reportPaneLogin(pane, 'ok')
+}
+
+/** The pane's account sign-in lapse, for the once-per-lapse notice (identity_notice). */
+function reportPaneLogin(pane: ActivePane, status: 'ok' | 'needs-login'): void {
+  if (!pane.agentKey) return
+  reportIdentity(backend, 'cli', `${pane.agentKey}:${pane.profileId || '__default__'}`, status, {
+    label: accountLabel(cliProfilesApi, pane.agentKey, pane.profileId || null, i18n.global.t),
+  })
 }
 
 // Panes with an in-flight continue injection, so a second click during the
@@ -10017,6 +10037,15 @@ async function flushPtyLostResumes(): Promise<void> {
 
 /** H3: a backend-restart row's Rebuild — the same resume as ⌘R, on the
  *  user's click only. */
+/** The job a not-sent notice's Retarget opened in the editor; null when closed. */
+const retargetJob = ref<SchedulerJob | null>(null)
+
+async function onSchedulerRetarget(action: SchedulerRetargetAction): Promise<void> {
+  closePopover()
+  const resp = await backend.send<{ ok?: boolean; jobs?: SchedulerJob[] }>('scheduler.list', {})
+  retargetJob.value = (resp.ok && resp.payload?.jobs?.find((job) => job.id === action.jobId)) || null
+}
+
 async function onBackendRestartPaneAction(action: PaneRebuildAnnouncementAction): Promise<void> {
   await rebuildPaneViaResume(action.paneId)
   announcements.dropBackendRestartPane(action.paneId)
@@ -12498,7 +12527,7 @@ registerCommand('ui.pane.create', async (args) => {
   if (a.name) {
     const name = normalizeMessagingName(a.name)
     if (name && gateCtx.isNameTaken(name)) {
-      throw new Error(`名稱「${name}」已被其他 pane 使用，請換一個名稱`)
+      throw new Error(`名稱「${name}」已被其他分格使用，請換一個名稱`)
     }
   }
   const runGroupId = resolveReadySpawnGroupId(runGroups.value, activeTab.value, runGroupsReady.value)
@@ -12600,6 +12629,30 @@ registerCommand('ui.pane.reclaim', async (args) => {
       detail: r.message ? `${reclaimRefusalReason(r.reason)}: ${r.message}` : reclaimRefusalReason(r.reason),
     })),
   }
+})
+// Memory auto-reclaim (backend auto_reclaim.py, plan mac-1129_572d9a S2). The
+// backend asks every window which of its panes are idle and done, picks the
+// oldest across all of them, and asks each window to reclaim its own share.
+// Both actions judge on autoReclaimBlockedBy, so the focused pane, one working
+// or awaiting an answer, one with unsent input or queued messages, a loop and a
+// pane still owed to a pipeline are never on the list.
+registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
+  const idleMinutes = Number((args as { idleMinutes?: unknown } | undefined)?.idleMinutes)
+  const now = Date.now()
+  return {
+    panes: panes.value
+      .filter((p) => autoReclaimBlockedBy(reclaimCandidate(p), idleMinutes, now) === null)
+      .map((p) => ({
+        paneId: p.id,
+        name: paneNotifyLabel(p) || p.id.slice(0, 8),
+        workspacePath: p.workspacePath,
+        lastTouchedAt: reclaimCandidate(p).lastTouchedAt,
+      })),
+  }
+})
+registerCommand('ui.pane.autoReclaim', async (args) => {
+  const a = (args as { idleMinutes?: unknown } | undefined) ?? {}
+  return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
 })
 // Where a pane sits: its tab group and its parent. Both halves are optional
 // and independent — pass only what should change; a key that is absent is
@@ -19275,6 +19328,14 @@ backend.on('scheduler.job_disabled', (raw) => {
   announcements.noteSchedulerDisabled(ev)
 })
 
+// One run of a job did not reach its target pane (gone, or not open and the
+// wake failed): told at once, with Retarget opening that job's editor.
+backend.on('scheduler.job_not_sent', (raw) => {
+  const ev = raw as SchedulerNotSentNotice
+  if (!ev?.id) return
+  announcements.noteSchedulerNotSent(ev)
+})
+
 // Workspace self-evolution: badges, the per-workspace panel and the
 // evolve.notice announcements. The buttons on those announcements reuse the
 // existing pane actions.
@@ -19800,6 +19861,21 @@ backend.on('cli_profiles.switch_login_failed', (raw) => {
     }),
     { type: 'error' }
   )
+})
+
+// Sign-in lapses (identity_notice): Navide Cloud, chat bots, the Marketplace
+// developer token and CLI accounts, each told once and cleared on recovery.
+const stopIdentityNotices = installIdentityNotices(backend, notifyRestore, i18n.global.t, (kind) => {
+  if (kind === 'cloud') openAccountModal()
+  else if (kind === 'marketplace') openSettingsAt('marketplace')
+  else if (kind === 'bot') openSettingsAt('channels')
+  else openSettingsAccounts()
+})
+const developerApi = window.agentTeam?.developer
+const stopMarketplaceExpiry = developerApi ? watchMarketplaceExpiry(backend, () => developerApi.state()) : null
+onUnmounted(() => {
+  stopIdentityNotices()
+  stopMarketplaceExpiry?.()
 })
 
 // Step two of a Claude Settings sign-in: the same own-folder login pane the
@@ -22522,6 +22598,37 @@ async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: Recl
     )
   }
   return reclaimed
+}
+
+/** How long the auto-reclaim notice stays up before it goes away by itself. */
+const AUTO_RECLAIM_TOAST_MS = 10_000
+
+/** The memory auto-reclaim's share in this window: the panes the backend
+ *  picked, each judged again here (the user may have focused or typed into one
+ *  since it was listed). Returns the names of the panes that went, and says so
+ *  in a notice that names them and dismisses itself; each stays a card the user
+ *  can click to resume. No retrospective turn first — that would make the pane
+ *  busy and hold its memory longer, which is the opposite of the point. */
+async function autoReclaimPanes(paneIds: string[], idleMinutes: number): Promise<string[]> {
+  const names: string[] = []
+  for (const paneId of paneIds) {
+    const pane = panes.value.find((p) => p.id === paneId)
+    if (!pane || autoReclaimBlockedBy(reclaimCandidate(pane), idleMinutes, Date.now()) !== null) continue
+    const name = paneNotifyLabel(pane) || paneId.slice(0, 8)
+    try {
+      if (await reclaimIdlePane(paneId)) names.push(name)
+    } catch (err) {
+      console.warn('[auto-reclaim] reclaim failed', paneId, err)
+    }
+  }
+  if (names.length) {
+    pipelineLog(`♻ memory auto-reclaim: ${names.length} idle pane(s) — ${names.join(', ')} — click to resume`)
+    notifyRestore.toast(
+      i18n.global.t('resource.auto-reclaimed', { count: names.length, names: names.join(', ') }, names.length),
+      { type: 'info', duration: AUTO_RECLAIM_TOAST_MS }
+    )
+  }
+  return names
 }
 
 /** The reclaimable count per workspace, for the sidebar's project menus.
@@ -25276,6 +25383,8 @@ function openArenaFromPane(paneId: string): void {
 // and pane headers. The menu is rendered once in this component; each surface only
 // raises an open request with the pane id and pointer coords.
 const paneCtxMenu = ref<{ paneId: string; x: number; y: number } | null>(null)
+// The menu's "Upgrade to commander" opens the dialog ControlPane mounts (0.2.51).
+const commanders = useCommanders()
 const paneCtxMenuEl = ref<HTMLElement | null>(null)
 // Whether the right-clicked pane is held narrower than its container by the
 // layout-mode cols cap (see lockCols). Offers "Fit to pane width" when true.
@@ -27185,6 +27294,7 @@ function paneIsCommander(p: ActivePane): boolean {
       @reclaim-now="() => void reclaimPanesNow()"
       @close="showSettings = false; settingsInitialTab = 'general'"
       @open-resource-manager="showSettings = false; settingsInitialTab = 'general'; openResourceManager()"
+      @open-account="openAccountModal"
       @reopen-onboarding="() => { showSettings = false; reopenOnboarding() }"
       @cli-login="onCliLoginSpawn"
     />
@@ -27582,6 +27692,7 @@ function paneIsCommander(p: ActivePane): boolean {
           @toggle-readback="togglePaneReadback(p.id)"
           @continue-resume="continueRestoredPane(p.id)"
           @user-resume="persistPaneStopped(p.id, false)"
+          :stop-pane="() => onInterrupt(p.id)"
           @pty-lost="onPanePtyLost(p.id)"
         />
         <RestoredPanePlaceholder
@@ -28074,6 +28185,13 @@ function paneIsCommander(p: ActivePane): boolean {
           class="pane-ctx-item"
           @click="openReconnectPicker(paneCtxMenu!.paneId); closePaneCtxMenu()"
         >{{ $t('reconnect.menu-item') }}</div>
+        <div
+          v-if="paneCtxView && paneCtxView.agentKey !== 'terminal' && !commanders.bodyPanes.value.has(paneCtxView.id)"
+          class="pane-ctx-item"
+          data-testid="ctx-commander-upgrade"
+          :title="$t('commander.action.upgrade-tooltip')"
+          @click="commanders.openCreate(paneCtxMenu!.paneId); closePaneCtxMenu()"
+        >{{ $t('commander.action.upgrade') }}</div>
         <template v-if="arenaEnabled && paneCtxView && paneCtxView.agentKey !== 'terminal'">
           <div class="pane-ctx-sep"></div>
           <div
@@ -28316,6 +28434,11 @@ function paneIsCommander(p: ActivePane): boolean {
           @click="togglePopover('backend')"
           @keydown.enter="togglePopover('backend')"
         ><span class="sb-dot" />MCP</span>
+        <ResourceLevelStatusItem
+          v-if="!isDetachedWindow"
+          :backend="backend"
+          @open="panes.length > 0 && togglePopover('resource')"
+        />
         <span
           v-if="panes.length > 0"
           class="sb-item sb-resource sb-clickable"
@@ -28530,6 +28653,18 @@ function paneIsCommander(p: ActivePane): boolean {
       @convenience-action="(action) => void onConvenienceAction(action)"
       @plugin-agent-action="(action) => void onPluginAgentUndo(action)"
       @pane-action="(action) => void onBackendRestartPaneAction(action)"
+      @scheduler-action="(action) => void onSchedulerRetarget(action)"
+    />
+
+    <!-- A not-sent notice's Retarget: the same editor the Schedule panel opens -->
+    <JobEditorModal
+      v-if="retargetJob"
+      :open="true"
+      :job="retargetJob"
+      :backend="backend"
+      @close="retargetJob = null"
+      @saved="retargetJob = null"
+      @removed="retargetJob = null"
     />
 
     <!-- Workspace self-evolution panel (opened from the sidebar heading and

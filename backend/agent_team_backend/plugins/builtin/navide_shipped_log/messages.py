@@ -69,7 +69,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "sensitive_count": "• 生产环境设置变更 {count} 条（详情请在 Navide 查看）",
         "omitted": "（另有 {count} 条较早的未列出）",
         "usage": "用法：/shipped [今天|昨天|7d|ISO 时间]",
-        "no_workspace": "⚠️ 这个聊天绑定的窗格没有工作区，无法查询上线记录",
+        "no_workspace": "⚠️ 这个聊天绑定的分格没有工作区，无法查询上线记录",
         "failed": "⚠️ 无法生成上线记录：{error}",
         "kind_detected": "检测到部署命令（待确认）：{rule}",
         "pending_detections": "• 另有 {count} 条检测到的部署命令待确认（请在 Navide 确认）",

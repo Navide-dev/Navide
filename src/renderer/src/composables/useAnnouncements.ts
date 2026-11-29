@@ -86,6 +86,7 @@ export type AnnouncementActionSpec =
   | ConvenienceAnnouncementAction
   | PluginAgentAnnouncementAction
   | PaneRebuildAnnouncementAction
+  | SchedulerRetargetAction
 
 /** H3: rebuild one pane a backend restart left ended — the same resume as ⌘R,
  *  only ever on the user's click. */
@@ -422,6 +423,47 @@ function noteSchedulerDisabled(notice: SchedulerDisabledNotice, at: number = Dat
   const id = schedulerAnnouncementId(notice.id, at)
   if (schedulerNotices.value.some((n) => schedulerAnnouncementId(n.notice.id, n.at) === id)) return
   schedulerNotices.value = [{ notice, at }, ...schedulerNotices.value]
+}
+
+/** What the backend's `scheduler.job_not_sent` event carries: one run of a job
+ *  did not reach its target pane (gone, or not open and the wake failed). */
+export interface SchedulerNotSentNotice {
+  id: string
+  name: string
+  reason: string
+  detail?: string
+  /** Why the wake failed; empty when the target was simply gone. */
+  wake_code?: string
+  pane_id?: string
+  workspace?: string
+}
+
+/** The one button on a not-sent row: open that job's editor to pick its pane. */
+export type SchedulerRetargetAction = { kind: 'scheduler-retarget'; jobId: string }
+
+/** Not-sent notices this window heard, newest first; not persisted. */
+const schedulerNotSent = ref<{ notice: SchedulerNotSentNotice; at: number }[]>([])
+
+function schedulerNotSentItems(): Announcement[] {
+  const t = i18n.global.t
+  return schedulerNotSent.value.map(({ notice, at }) => ({
+    id: `scheduler-not-sent:${notice.id}:${at}`,
+    kind: 'scheduler' as const,
+    title: t('announce.scheduler-not-sent', { name: notice.name }),
+    highlights: [],
+    note: notice.wake_code
+      ? t('announce.scheduler-not-sent-wake-note', { code: notice.wake_code })
+      : t('announce.scheduler-not-sent-note'),
+    createdAt: at,
+    read: false,
+    actions: [{ kind: 'scheduler-retarget' as const, jobId: notice.id }],
+  }))
+}
+
+/** Record a run that missed its target; a newer notice of the same job replaces the older. */
+function noteSchedulerNotSent(notice: SchedulerNotSentNotice, at: number = Date.now()): void {
+  if (!notice?.id) return
+  schedulerNotSent.value = [{ notice, at }, ...schedulerNotSent.value.filter((n) => n.notice.id !== notice.id)]
 }
 
 // ── Workspace self-evolution ────────────────────────────────────────────────
@@ -1304,6 +1346,7 @@ const items: ComputedRef<Announcement[]> = computed(() => {
     ...shareItems(),
     ...evolveItems(),
     ...schedulerItems(),
+    ...schedulerNotSentItems(),
     ...backendRestartItems(),
     ...backendItems(),
     ...updateItems(updateSource.value?.state.value ?? null),
@@ -1419,6 +1462,7 @@ export function useAnnouncements() {
     setUpdateSource,
     noteBackendUpgrade,
     noteSchedulerDisabled,
+    noteSchedulerNotSent,
     noteBackendRestart,
     dropBackendRestartPane,
     noteEvolveNotice,

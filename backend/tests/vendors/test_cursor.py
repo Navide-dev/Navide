@@ -608,3 +608,20 @@ def test_turns_are_unsupported_the_log_has_no_token_usage(tmp_path: Path) -> Non
     reader = CursorLogReader()
     assert reader.turns_method == "unsupported"
     assert reader.turns_for_session(tmp_path / "missing.db") == []
+
+
+def test_a_prompt_carries_its_full_text_for_the_formatted_view(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The prompt rides in full as a step; every other consumer still reads
+    the 500-char copy. Assistant blobs carry no steps: each one is the
+    turn's end here, and an event with steps is not read as a reply."""
+    reader = _reader_rooted_at(tmp_path, monkeypatch)
+    db = _make_store(tmp_path / ".cursor" / "chats", "8" * 32, _SID)
+    seen = _armed(reader, db)
+    long = "y" * 600
+    _append_blobs(db, "p", _user(f"<user_query>\n{long}\n</user_query>"), _assistant("done"))
+    events = reader.parse_activity(db, seen)
+    assert events[0].entries == [{"kind": "prompt", "text": long}]
+    assert events[0].text == long[:500]
+    assert events[1].event_type == "turn_complete" and events[1].entries == []

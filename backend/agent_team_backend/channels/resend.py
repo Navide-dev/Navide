@@ -19,7 +19,21 @@ from . import quick_menu
 CALLBACK_PREFIX = "nv7:"
 _CALLBACK_RE = re.compile(r"^nv7:([a-z0-9]{8})$")
 MAX_TOKENS = 64
-BUTTON_LABEL = "🔁 排回佇列"
+# The button's label in every Navide UI language.
+STRINGS: dict[str, dict[str, str]] = {
+    "zh-TW": {"button": "🔁 排回佇列"},
+    "en-US": {"button": "🔁 Requeue"},
+    "ja-JP": {"button": "🔁 キューに戻す"},
+    "zh-CN": {"button": "🔁 重新排队"},
+    "ko-KR": {"button": "🔁 다시 대기열에 넣기"},
+    "es-ES": {"button": "🔁 Volver a la cola"},
+    "fr-FR": {"button": "🔁 Remettre en file"},
+    "de-DE": {"button": "🔁 Erneut einreihen"},
+    "pt-BR": {"button": "🔁 Voltar para a fila"},
+    "ru-RU": {"button": "🔁 Вернуть в очередь"},
+    "vi-VN": {"button": "🔁 Xếp lại hàng"},
+}
+DEFAULT_LANGUAGE = "zh-TW"
 
 
 def parse_callback(data: str) -> str | None:
@@ -39,7 +53,7 @@ class ResendButtons:
     clock: Callable[[], float] = time.monotonic
     _tokens: dict[str, _Entry] = field(default_factory=dict)
 
-    def button(self, location_key: str, text: str) -> tuple[str, str]:
+    def button(self, location_key: str, text: str, lang: str = DEFAULT_LANGUAGE) -> tuple[str, str]:
         """(label, callback data) of a button that resends ``text`` in ``location_key``."""
         self._prune()
         while True:
@@ -47,7 +61,7 @@ class ResendButtons:
             if token not in self._tokens:
                 break
         self._tokens[token] = _Entry(location_key, text, self.clock())
-        return BUTTON_LABEL, CALLBACK_PREFIX + token
+        return STRINGS.get(lang, STRINGS[DEFAULT_LANGUAGE])["button"], CALLBACK_PREFIX + token
 
     def press(self, token: str, location_key: str) -> str | None:
         """The text to resend, once; None when expired, used or pressed elsewhere."""

@@ -150,6 +150,7 @@ import CredentialsPane from './CredentialsPane.vue'
 import PromptSkillsPane from './PromptSkillsPane.vue'
 import SyncSettings from './SyncSettings.vue'
 import CloudSubtabs, { type CloudSubtab } from './cloud/CloudSubtabs.vue'
+import CloudAccountCard from './cloud/CloudAccountCard.vue'
 import CloudInventorySection from './cloud/CloudInventorySection.vue'
 import CloudDevicesSection from './cloud/CloudDevicesSection.vue'
 import CloudOrgPeersSection from './cloud/CloudOrgPeersSection.vue'
@@ -164,6 +165,7 @@ import type { AgentIdentitySummary } from '../lib/agentIdentity'
 import SecurityPane from './settings/SecurityPane.vue'
 import AppLockPane from './settings/AppLockPane.vue'
 import WebhooksPane from './settings/WebhooksPane.vue'
+import LocalAccountsPane, { type LocalAccountsTarget } from './settings/LocalAccountsPane.vue'
 import NavideCloudMark from './NavideCloudMark.vue'
 import SettingsNavItem from './settings/SettingsNavItem.vue'
 import SettingsNavSubItem from './settings/SettingsNavSubItem.vue'
@@ -236,6 +238,7 @@ const emit = defineEmits<{
   (e: 'update:idleReclaimMinutes', v: string): void
   (e: 'reclaim-now'): void
   (e: 'open-resource-manager'): void
+  (e: 'open-account'): void
 }>()
 const confirmBeforeCloseModel = computed({
   get: () => props.confirmBeforeClose ?? true,
@@ -276,7 +279,7 @@ const reclaimNowSize = computed(() => formatBytes(props.reclaimableNowBytes ?? 0
 /** Active high-risk credential findings, shown as the nav badge. */
 const credentialsHighCount = ref(0)
 
-type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents'
+type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents'
 
 /** Topics inside the Help tab — read-only reference material, no settings. */
 type HelpTopic =
@@ -1215,6 +1218,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'webhook webhooks trigger http github hmac tunnel pipeline 觸發 外部 簽章',
   },
   {
+    id: 'local-accounts',
+    tab: 'localAccounts',
+    section: 'localAccounts',
+    title: t('settings.search.item.local-accounts.title'),
+    group: t('settings.nav.group.accountsAgents'),
+    summary: t('settings.search.item.local-accounts.summary'),
+    keywords: 'local accounts credentials keychain secrets tokens bot git cli webhook plugin 本機 帳號 憑證 鑰匙圈 金鑰 不上雲',
+  },
+  {
     id: 'app-lock',
     tab: 'appLock',
     section: 'appLock',
@@ -1506,6 +1518,24 @@ async function openSettingsSearchResult(item: SettingsSearchItem): Promise<void>
   requestAnimationFrame(() => {
     const target = document.querySelector<HTMLElement>(`[data-settings-section="${item.section}"]`)
     target?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  })
+}
+
+// Local accounts links each group to the page that already manages it.
+const LOCAL_ACCOUNTS_TARGETS: Readonly<Record<LocalAccountsTarget, { tab: Tab; section: string }>> = {
+  accounts: { tab: 'accounts', section: 'accounts' },
+  'cli-accounts': { tab: 'accounts', section: 'cli-accounts' },
+  channels: { tab: 'channels', section: 'channels' },
+  webhooks: { tab: 'webhooks', section: 'webhooks' },
+  extensions: { tab: 'extensions', section: 'extensions-bundled' },
+}
+async function openLocalAccountsTarget(target: LocalAccountsTarget): Promise<void> {
+  const { tab, section } = LOCAL_ACCOUNTS_TARGETS[target]
+  activeTab.value = tab
+  if (PLUGINS_SECTION_PAGE[section]) pluginsPage.value = PLUGINS_SECTION_PAGE[section]
+  await nextTick()
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>(`[data-settings-section="${section}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   })
 }
 
@@ -1910,6 +1940,9 @@ const settingsScopeNotes: Record<SettingsTab, { scope: SettingsScope; storage: k
   // Triggers, hashes and ciphertext stay in navide.db on this machine.
   webhooks: { scope: 'user', storage: 'app_data_dir' },
   accounts: { scope: 'userWorkspaceBindings', storage: 'safeStorage' },
+  // A read-only summary of the pages that keep local credentials; every
+  // secret stays in the Keychain or an encrypted / owner-only file here.
+  localAccounts: { scope: 'user', storage: 'safeStorage' },
   extensions: { scope: 'user', storage: 'mainProcess' },
   // Browsing the registry reads nothing of the user's, so this page has no
   // scope badge; the entry exists because the map covers every nav page.
@@ -3007,6 +3040,11 @@ watch(activeTab, (tab) => {
               <SettingsNavItem :label="$t('settings.nav.accounts')" :active="activeTab === 'accounts'" @select="activeTab = 'accounts'">
                 <template #icon>
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.2" r="2.6"/><path d="M3.3 13c0-2.5 2.1-4 4.7-4s4.7 1.5 4.7 4"/></svg>
+                </template>
+              </SettingsNavItem>
+              <SettingsNavItem :label="$t('settings.nav.localAccounts')" :active="activeTab === 'localAccounts'" data-testid="settings-nav-local-accounts" @select="activeTab = 'localAccounts'">
+                <template #icon>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3" width="11.6" height="7.6" rx="1.4"/><path d="M5.6 13.2h4.8M8 10.6v2.6"/><circle cx="6.6" cy="6.8" r="1.3"/><path d="M7.8 6.8h2.8M9.8 6.8v1"/></svg>
                 </template>
               </SettingsNavItem>
               <SettingsNavItem :label="$t('settings.nav.cliAgents')" :active="activeTab === 'cliAgents'" @select="activeTab = 'cliAgents'">
@@ -4475,6 +4513,8 @@ watch(activeTab, (tab) => {
         <div v-show="activeTab === 'cross-device'" class="s-body cross-device-body">
           <!-- A plain title like every other page; the mark stays on its sidebar row. -->
           <h1 class="s-page-title">{{ $t('settings.nav.crossDevice') }}</h1>
+          <!-- 0.2.51: one Navide Cloud account, and what it covers. -->
+          <CloudAccountCard class="cloud-account-top" :status="p2pStatus" @open-account="emit('open-account')" />
           <p v-show="cloudSubtab === 'sync'" class="s-page-intro">{{ $t('settings.sync.hint') }}</p>
           <CloudSubtabs v-model="cloudSubtab" :enabled="cloudSubtabsShown" :tabs="cloudTabs">
           <template #sync>
@@ -5035,6 +5075,11 @@ watch(activeTab, (tab) => {
           </div>
         </div>
 
+        <div v-show="activeTab === 'localAccounts'" class="s-body local-accounts-body" data-settings-section="localAccounts">
+          <h1 class="s-page-title">{{ $t('settings.nav.localAccounts') }}</h1>
+          <LocalAccountsPane v-if="activeTab === 'localAccounts'" :backend="props.backend" @open="openLocalAccountsTarget" />
+        </div>
+
         <!-- ── KEYBOARD SHORTCUTS TAB ────────────────────────────────────── -->
         <!-- ── HELP TAB (read-only reference: messaging + shortcuts) ─────── -->
         <!-- ── KEYBINDINGS TAB (editable; the Help tab keeps the read-only
@@ -5158,8 +5203,8 @@ watch(activeTab, (tab) => {
           </div>
           <div class="marketplace-scroll">
             <MarketplacePane v-show="marketplaceView === 'browse'" />
-            <MarketplaceDeveloperPanel v-if="marketplaceView === 'developer'" :backend="backend" />
-            <TestplacePane v-if="marketplaceView === 'testplace'" />
+            <MarketplaceDeveloperPanel v-if="marketplaceView === 'developer'" :backend="backend" @open-account="emit('open-account')" />
+            <TestplacePane v-if="marketplaceView === 'testplace'" @open-account="emit('open-account')" />
           </div>
         </div>
 
@@ -5578,6 +5623,7 @@ watch(activeTab, (tab) => {
   text-wrap: pretty;
 }
 .s-page-intro + .settings-section { margin-top: 0; }
+.cloud-account-top { margin-bottom: 14px; }
 /* Full-bleed pages: the intro takes the title's 22px gutter. */
 .s-body--bleed > .s-page-intro { margin: 0 22px var(--settings-head-gap); flex-shrink: 0; }
 /* The scope strip right under the header, then the toolbar one gap below. */
@@ -5936,6 +5982,7 @@ watch(activeTab, (tab) => {
    scroll, which the bare .s-body does not give. */
 .status-badges-body { overflow-y: auto; padding: 18px 22px; }
 .app-lock-body { overflow-y: auto; padding: 18px 22px; }
+.local-accounts-body { overflow-y: auto; padding: 18px 22px; }
 /* Same as the other padded tabs: without a modifier the bare .s-body is
    overflow:hidden with no gutter, which clips the shortcut list instead of
    scrolling it. */

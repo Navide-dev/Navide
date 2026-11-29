@@ -22,6 +22,7 @@ import { relativeTime } from '../lib/relativeTime'
 import PaneGitChip, { type PaneGit } from './PaneGitChip.vue'
 import { dockWindowLabelKey } from '../lib/dockWindow'
 import type { useBackend } from '../composables/useBackend'
+import { announceCloudSignIn } from '../composables/useCloudSignInFollow'
 
 const props = defineProps<{
   open: boolean
@@ -1286,6 +1287,8 @@ async function submit(): Promise<void> {
     // say so here rather than after the link has finished reconnecting.
     const account = (resp.payload as { account?: { emailVerified?: boolean } } | undefined)?.account
     if (account) { verifyPending.value = account.emailVerified !== true; resent.value = false }
+    // 0.2.51: pages that use the Navide Cloud account (Marketplace developer, Testplace) follow it now.
+    announceCloudSignIn()
     emit('changed')
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -1299,6 +1302,9 @@ async function signOut(): Promise<void> {
   busy.value = true
   error.value = ''
   try {
+    // 0.2.51 S2: the Marketplace developer tokens belong to this Navide Cloud
+    // account; revoke and forget them first (best effort, never blocks the sign-out).
+    await window.agentTeam?.developer?.signOut?.().catch(() => undefined)
     // A pasted token has no account to log out of; clearing it is the same act.
     const resp = signedIn.value
       ? await props.backend.send<{ status: LinkStatus }>('p2p.account.logout', {})

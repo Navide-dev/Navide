@@ -61,6 +61,7 @@ from .. import osplat
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import AccountSwitchSpec, Dep, PlatformInstall, McpServerConfig, McpValue, McpWiring, SkillsWiring, VendorSpec, simple_command_args
 from ..usage_common import _num, _snapshot, _window
+from .. import rich_images
 from ..log_readers.base import (
     ActivityEvent,
     IncrementalParseResult,
@@ -69,7 +70,10 @@ from ..log_readers.base import (
     TurnCall,
     TurnUsage,
     merge_prompt_excerpt,
+    image_entry,
     read_jsonl_tail,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
 
@@ -181,6 +185,68 @@ def _write_sentinel(seen_keys: set[str], prefix: str, value: Any) -> None:
     seen_keys.difference_update({k for k in seen_keys if k.startswith(prefix)})
     if value:
         seen_keys.add(f"{prefix}{json.dumps(value, sort_keys=True)}")
+
+
+def _tool_entry(update: dict) -> dict | None:
+    """An ACP tool record as a Formatted-view step: `tool_call` is the call
+    (``rawInput``; its name is ``_meta["x.ai/tool"].name``, else the title),
+    a `tool_call_update` that reached ``completed``/``failed`` its result.
+    An update still in progress is neither."""
+    call_id = str(update.get("toolCallId") or "")
+    if update.get("sessionUpdate") == "tool_call":
+        meta = update.get("_meta")
+        tool = meta.get("x.ai/tool") if isinstance(meta, dict) else None
+        name = tool.get("name") if isinstance(tool, dict) else ""
+        return tool_call_entry(call_id, str(name or update.get("title") or ""), update.get("rawInput"))
+    status = update.get("status")
+    if status not in ("completed", "failed"):
+        return None
+    raw = update.get("rawOutput")
+    exit_code = raw.get("exit_code") if isinstance(raw, dict) else None
+    failed = status == "failed" or (
+        isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code != 0
+    )
+    return tool_result_entry(call_id, _tool_output(update.get("content"), raw), is_error=failed)
+
+
+def _tool_output(content: object, raw: object) -> str:
+    """A tool result's text: the ACP ``content`` blocks (text, or a diff by
+    its path), else the CLI's own ``rawOutput`` as JSON."""
+    parts: list[str] = []
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict):
+            continue
+        inner = block.get("content")
+        if block.get("type") == "content" and isinstance(inner, dict) and inner.get("type") == "text":
+            parts.append(str(inner.get("text") or ""))
+        elif block.get("type") == "diff":
+            parts.append(f"Edited {block.get('path') or ''}".strip())
+    text = "\n".join(p for p in parts if p)
+    if text or raw is None:
+        return text
+    try:
+        return json.dumps(raw, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return str(raw)
+
+
+def _chunk_images(update: dict) -> list[str]:
+    """The local files of the ACP image blocks a prompt chunk carries
+    ({"type": "image", "data", "mimeType"} cached, or a file:// ``uri``)."""
+    content = update.get("content")
+    blocks = [content] if isinstance(content, dict) else content if isinstance(content, list) else []
+    paths: list[str] = []
+    for block in blocks:
+        if not isinstance(block, dict) or block.get("type") != "image":
+            continue
+        uri = str(block.get("uri") or "")
+        if isinstance(block.get("data"), str) and block.get("data"):
+            paths.append(rich_images.store_inline(str(block.get("mimeType") or ""), block["data"]))
+        elif uri.startswith("file://"):
+            paths.append(unquote(uri[len("file://"):]))
+        else:
+            paths.append("")
+    return paths
 
 
 class _Event:
@@ -524,8 +590,20 @@ class GrokLogReader(LogReader):
         pending = "" if rotated else str(_read_sentinel(seen_keys, _ACT_TEXT_PREFIX) or "")
 
         out: list[ActivityEvent] = []
+        # A prompt's images, numbered as the terminal shows them.
+        images = 0
         for offset, value in records:
             event = _Event(value)
+            if event.kind in ("tool_call", "tool_call_update"):
+                step = _tool_entry(event.update)
+                if step is not None:
+                    out.append(ActivityEvent(
+                        vendor="grok", event_type="agent_active",
+                        cwd=cwd, session_id=event.session_id, file_path=str(path),
+                        dedup_key=event.key("act", offset), timestamp=event.timestamp,
+                        detail=event.kind, entries=[step],
+                    ))
+                continue
             if event.kind == "agent_message_chunk":
                 text = _chunk_text(event.update)
                 if text:
@@ -543,12 +621,20 @@ class GrokLogReader(LogReader):
             if event.kind not in ("user_message_chunk", "agent_message_chunk"):
                 continue
             role = "user" if event.kind == "user_message_chunk" else "assistant"
+            entries: list[dict] = []
+            if role == "user":
+                for image in _chunk_images(event.update):
+                    images += 1
+                    entries.append(image_entry(f"[Image #{images}]", image))
+            else:
+                images = 0
             out.append(ActivityEvent(
                 vendor="grok", event_type="agent_active",
                 cwd=cwd, session_id=event.session_id, file_path=str(path),
                 dedup_key=event.key("act", offset), timestamp=event.timestamp,
                 detail=role,
                 text=user_prompt_text(_chunk_text(event.update)) if role == "user" else "",
+                entries=entries,
             ))
 
         _write_sentinel(seen_keys, _ACT_CURSOR_PREFIX, next_cursor)

@@ -2,13 +2,62 @@
  * Per-pane recent turns for the rich output view. One instance per window,
  * made in App.vue and provided under `richTurnsKey`; it listens to
  * `agent.activity` from the start so a pane switched to the rich view later
- * still shows the turns since the window opened.
+ * still shows the turns since the window opened, and reads what came before
+ * back from the CLI's own log (`rich.history`) when the view asks.
  */
-import { shallowReactive, shallowRef, type InjectionKey, type ShallowRef } from 'vue'
+import { reactive, shallowReactive, shallowRef, type InjectionKey, type ShallowRef } from 'vue'
 import type { useBackend } from './useBackend'
-import { applyActivity, type ActivityLike, type RichTurn } from '../lib/richTurns'
+import {
+  applyActivity,
+  mergeHistory,
+  RICH_HISTORY_MAX_TURNS,
+  RICH_TURNS_MAX,
+  type ActivityLike,
+  canLoadFullReply,
+  type HistoryTurn,
+  type RichTurn,
+} from '../lib/richTurns'
 
-type Backend = Pick<ReturnType<typeof useBackend>, 'on'>
+type Backend = Pick<ReturnType<typeof useBackend>, 'on'> & Partial<Pick<ReturnType<typeof useBackend>, 'send'>>
+
+/** Turns asked for per `rich.history` page. */
+export const RICH_HISTORY_PAGE = 50
+
+export interface RichHistoryState {
+  /** idle: never asked; loading: the first read is out; ready / error: the
+   *  last read's outcome (a later reload keeps showing the turns it has). */
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  /** The backend's error code when status is error (no-session, …). */
+  error: string
+  /** A read is out (first, reload or earlier page). */
+  busy: boolean
+}
+
+/** A cut reply's full text, read on request ("show full reply"). */
+export interface RichFullReplyState {
+  status: 'loading' | 'ready' | 'error'
+  /** The whole reply once status is ready. */
+  text: string
+  /** The backend's error code when status is error (turn-missing, …). */
+  error: string
+}
+
+/** Full replies held at once: they sit outside the per-pane budget, so only
+ *  the few last opened are kept; an older one shows cut again. */
+export const RICH_FULL_REPLIES_KEPT = 2
+
+interface FullReply {
+  ok?: boolean
+  error?: string
+  reply?: string
+}
+
+interface HistoryReply {
+  ok?: boolean
+  error?: string
+  start?: number
+  turns?: HistoryTurn[]
+}
 
 export interface RichTurnsOptions {
   /** Whether a pane's turns may be kept: false for a pane this window does
@@ -21,6 +70,21 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
   // forgotten) picks up the entry its next turn creates.
   const byPane = shallowReactive(new Map<string, ShallowRef<RichTurn[]>>())
   const none: Readonly<ShallowRef<RichTurn[]>> = shallowRef<RichTurn[]>([])
+  const history = shallowReactive(new Map<string, RichHistoryState>())
+  const idle: Readonly<RichHistoryState> = { status: 'idle', error: '', busy: false }
+  // Turns a pane may hold: grows as earlier pages are read back.
+  const maxTurns = new Map<string, number>()
+  // Bumped by forget, so a read that lands after it is dropped.
+  const generation = new Map<string, number>()
+
+  function stateFor(paneId: string): RichHistoryState {
+    let st = history.get(paneId)
+    if (!st) {
+      st = reactive<RichHistoryState>({ status: 'idle', error: '', busy: false })
+      history.set(paneId, st)
+    }
+    return st
+  }
 
   function refFor(paneId: string): ShallowRef<RichTurn[]> {
     let r = byPane.get(paneId)
@@ -34,19 +98,153 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
   backend.on('agent.activity', (raw) => {
     const ev = raw as ActivityLike | null
     const paneId = typeof ev?.pane_id === 'string' ? ev.pane_id : ''
-    if (!paneId || typeof ev?.text !== 'string' || !ev.text || !opts.accepts(paneId)) return
+    // Steps (tool calls, their output, mid-turn words) carry entries, not text.
+    const hasText = typeof ev?.text === 'string' && !!ev.text
+    const hasEntries = Array.isArray(ev?.entries) && ev.entries.length > 0
+    if (!paneId || !(hasText || hasEntries) || !opts.accepts(paneId)) return
     const r = refFor(paneId)
     // A new array per change: a view reads it through a computed, which only
     // notifies when the value it returns is a different one.
     const next = r.value.slice()
-    if (applyActivity(next, ev as ActivityLike)) r.value = next
+    if (applyActivity(next, ev as ActivityLike, maxTurns.get(paneId) ?? RICH_TURNS_MAX)) r.value = next
+    // The read went out before the pane's session was known (a pane restored
+    // with --resume is tracked only once its terminal.create lands): the log
+    // is readable now that it reports activity.
+    const st = history.get(paneId)
+    if (st?.status === 'error' && st.error === 'no-session' && !st.busy) void read(paneId, 'newest')
   })
+
+  /** Read a page of the pane's turns back from its CLI's log and merge it
+   *  in: the newest page, or the page before the oldest turn read so far.
+   *  The turns already shown stay up while it runs. */
+  async function read(paneId: string, mode: 'newest' | 'older'): Promise<void> {
+    if (!backend.send || !opts.accepts(paneId)) return
+    const st = stateFor(paneId)
+    if (st.busy) return
+    const before = mode === 'older' ? firstSeq(paneId) : undefined
+    if (mode === 'older' && !before) return
+    const gen = generation.get(paneId) ?? 0
+    st.busy = true
+    if (st.status === 'idle') st.status = 'loading'
+    try {
+      const resp = await backend.send<HistoryReply>('rich.history', {
+        pane_id: paneId,
+        limit: RICH_HISTORY_PAGE,
+        ...(before !== undefined ? { before } : {}),
+      })
+      if ((generation.get(paneId) ?? 0) !== gen) return
+      const body = resp.payload
+      if (!resp.ok || !body || body.ok === false || !Array.isArray(body.turns)) {
+        st.status = 'error'
+        st.error = body?.error || resp.error?.code || 'scan-failed'
+        return
+      }
+      let cap = maxTurns.get(paneId) ?? RICH_TURNS_MAX
+      if (mode === 'older') {
+        cap = Math.min(RICH_HISTORY_MAX_TURNS, cap + body.turns.length)
+        maxTurns.set(paneId, cap)
+      }
+      const r = refFor(paneId)
+      r.value = mergeHistory(r.value, body.turns, mode, cap)
+      st.status = 'ready'
+      st.error = ''
+    } catch {
+      if ((generation.get(paneId) ?? 0) !== gen) return
+      st.status = 'error'
+      st.error = 'scan-failed'
+    } finally {
+      if ((generation.get(paneId) ?? 0) === gen) st.busy = false
+    }
+  }
+
+  // Thumbnails by path, as data URLs ('' once a read failed), so a re-render
+  // or another turn showing the same image never reads it again.
+  const IMAGE_CACHE_MAX = 100
+  const images = new Map<string, Promise<string>>()
+  function imageUrl(path: string): Promise<string> {
+    let hit = images.get(path)
+    if (!hit) {
+      hit = backend.send
+        ? backend
+            .send<{ ok?: boolean; data_url?: string }>('rich.image', { path })
+            .then((resp) => (resp.ok && resp.payload?.ok && resp.payload.data_url) || '')
+            .catch(() => '')
+        : Promise.resolve('')
+      while (images.size >= IMAGE_CACHE_MAX) images.delete(images.keys().next().value as string)
+      images.set(path, hit)
+    }
+    return hit
+  }
+
+  // Full replies by turn id (ids are unique across panes), oldest first.
+  const fullReplies = shallowReactive(new Map<number, RichFullReplyState & { paneId: string }>())
+
+  /** Read one cut reply whole from the CLI's log (`rich.history` full). */
+  async function loadFull(paneId: string, turn: RichTurn): Promise<void> {
+    if (!backend.send || !opts.accepts(paneId) || !canLoadFullReply(turn)) return
+    const held = fullReplies.get(turn.id)
+    if (held && held.status !== 'error') return
+    const gen = generation.get(paneId) ?? 0
+    const st = reactive<RichFullReplyState & { paneId: string }>({ status: 'loading', text: '', error: '', paneId })
+    fullReplies.delete(turn.id)
+    fullReplies.set(turn.id, st)
+    try {
+      const resp = await backend.send<FullReply>('rich.history', {
+        pane_id: paneId,
+        full: true,
+        ...(turn.seq !== undefined ? { index: turn.seq } : {}),
+        ...(turn.startedAt ? { started_at: turn.startedAt } : {}),
+        prompt: turn.prompt,
+      })
+      if ((generation.get(paneId) ?? 0) !== gen || fullReplies.get(turn.id) !== st) return
+      const body = resp.payload
+      if (!resp.ok || !body || body.ok === false || typeof body.reply !== 'string') {
+        st.status = 'error'
+        st.error = body?.error || resp.error?.code || 'scan-failed'
+        return
+      }
+      st.text = body.reply
+      st.status = 'ready'
+      const ready = [...fullReplies].filter(([, v]) => v.status === 'ready')
+      for (const [id] of ready.slice(0, Math.max(0, ready.length - RICH_FULL_REPLIES_KEPT))) fullReplies.delete(id)
+    } catch {
+      if ((generation.get(paneId) ?? 0) !== gen || fullReplies.get(turn.id) !== st) return
+      st.status = 'error'
+      st.error = 'scan-failed'
+    }
+  }
+
+  /** Log index of the oldest turn read back, undefined when none was. */
+  function firstSeq(paneId: string): number | undefined {
+    return byPane.get(paneId)?.value.find((t) => t.seq !== undefined)?.seq
+  }
 
   return {
     turnsFor: (paneId: string): readonly RichTurn[] => (byPane.get(paneId) ?? none).value,
+    historyFor: (paneId: string): Readonly<RichHistoryState> => history.get(paneId) ?? idle,
+    /** Whether the log holds turns before the oldest one shown. */
+    hasOlder: (paneId: string): boolean => (firstSeq(paneId) ?? 0) > 0,
+    /** An attached image's thumbnail as a data URL, '' when it cannot be read
+     *  (read on this machine by the backend; it never leaves it). */
+    imageUrl,
+    /** Read the newest turns back from the log (the view opening, ↻). */
+    load: (paneId: string): Promise<void> => read(paneId, 'newest'),
+    /** Read the page before the oldest turn shown (scrolled to the top). */
+    loadOlder: (paneId: string): Promise<void> => read(paneId, 'older'),
+    /** A cut reply's full text as read on request, null when never asked
+     *  (or let go to keep only the last few). */
+    fullReplyFor: (turnId: number): Readonly<RichFullReplyState> | null => fullReplies.get(turnId) ?? null,
+    /** Read a cut reply whole ("show full reply"). */
+    loadFull,
     /** Drop a pane's turns when the window lets go of it (close, rebuild,
      *  reclaim, detach). */
-    forget: (paneId: string): void => void byPane.delete(paneId),
+    forget: (paneId: string): void => {
+      for (const [id, v] of [...fullReplies]) if (v.paneId === paneId) fullReplies.delete(id)
+      byPane.delete(paneId)
+      history.delete(paneId)
+      maxTurns.delete(paneId)
+      generation.set(paneId, (generation.get(paneId) ?? 0) + 1)
+    },
   }
 }
 

@@ -21,6 +21,8 @@ const PLURAL_KEYS = [
   'plans.share.days',
   'settings.credentials.banner-high',
   'settings.cliAgents.chip.accounts',
+  'settings.localAccounts.plugins.count',
+  'settings.localAccounts.webhooks.count',
   'settings.skills.delivery-auto',
   'time.ago-minutes',
   'time.ago-hours',
@@ -121,7 +123,8 @@ const PLURAL_KEYS = [
   'pluginDisclosure.scan.shell.dynamic',
   'pluginDisclosure.scan.code.eval.frontend',
   'pluginDisclosure.scan.code.eval.backend',
-  'pluginDisclosure.registry.secretFindings'
+  'pluginDisclosure.registry.secretFindings',
+  'resource.auto-reclaimed'
 ]
 
 function leaves(value: unknown, prefix = ''): Array<[string, string]> {

@@ -301,6 +301,25 @@
     "ranges-load-failed": "Không tải được các dải địa chỉ.",
     "ranges-save-failed": "Không lưu được thay đổi. Hãy thử lại."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud cần bạn đăng nhập lại. Đồng bộ thiết bị, xuất bản lên Navide Marketplace và chia sẻ đang tạm dừng; các khung CLI trên máy và bot chat không bị ảnh hưởng.",
+      "marketplace-expiring": "Token nhà phát triển Navide Marketplace của bạn sẽ hết hạn trong vòng {days} ngày. Đăng nhập lại Navide Cloud sẽ gia hạn nó.",
+      "marketplace-expired": "Token nhà phát triển Navide Marketplace của bạn đã hết hạn và việc xuất bản đang tạm dừng. Hãy đăng nhập lại Navide Cloud để tiếp tục.",
+      "marketplace-needs-login": "Navide Marketplace không còn chấp nhận token nhà phát triển của máy này. Hãy đăng nhập lại Navide Cloud.",
+      "cli-needs-login": "Đăng nhập của tài khoản CLI \"{name}\" đã hết hạn. Hãy đăng nhập lại.",
+      "bot-needs-login": "Token của bot chat \"{name}\" bị từ chối nên bot đã ngừng gửi và nhận. Hãy đặt lại token.",
+      "sign-in-again": "Đăng nhập lại"
+    },
+    "status": {
+      "signed-in": "Đã đăng nhập",
+      "needs-login": "Cần đăng nhập lại",
+      "expired": "Đã hết hạn",
+      "expiring": "Sắp hết hạn",
+      "not-set": "Chưa thiết lập",
+      "signed-out": "Chưa đăng nhập"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Chọn model",
@@ -475,9 +494,12 @@
     "push-badge-title-direct": "Được trao thẳng cho CLI mà không hề đi qua ô nhập của pane, nên những gì bạn đang gõ không thể bị gửi kèm",
     "expand-rail": "Mở rộng tin nhắn giữa các CLI",
     "leftover-cleared-title": "Đã xoá ô nhập · {pane}",
-    "leftover-cleared-body": "Trước khi gửi tin nhắn, Navide đã xoá đoạn văn bản mà lần ngắt để lại trong ô nhập để nó không bị gửi kèm. \"Khôi phục\" sẽ dán lại mà không nhấn Enter.",
+    "leftover-cleared-title-count": "Đã xoá ô nhập ×{count} · {pane}",
+    "leftover-cleared-body": "Trước khi gửi tin nhắn, Navide đã xoá đoạn văn bản mà lần ngắt để lại trong ô nhập để nó không bị gửi kèm. \"Khôi phục\" sẽ dán lại mà không nhấn Enter; văn bản cũng được giữ trong bảng tin nhắn.",
     "leftover-restore": "Khôi phục",
-    "leftover-copy": "Sao chép"
+    "leftover-copy": "Sao chép",
+    "leftover-delete": "Xoá",
+    "leftover-section-title": "Văn bản đã xoá khỏi ô nhập"
   },
   "shutdown": {
     "title": "Đang tắt…",
@@ -729,11 +751,71 @@
       "terminal-title": "Hiển thị terminal gốc",
       "rich-title": "Hiển thị câu trả lời của agent có định dạng",
       "unsupported": "Không dùng được chế độ định dạng cho ô này: Navide không đọc được nội dung các lượt của CLI này.",
-      "empty": "Hiển thị các câu trả lời kể từ khi mở cửa sổ này. Chuyển về Terminal để xem toàn bộ lịch sử.",
+      "empty": "Phiên này chưa có câu trả lời nào. Chúng sẽ hiện ở đây mỗi khi tác tử hoàn tất một lượt.",
+      "loading": "Đang tải cuộc trò chuyện…",
+      "reload": "Tải lại cuộc trò chuyện từ nhật ký của CLI",
+      "load-older": "Hiển thị các câu trả lời trước đó",
+      "unavailable": {
+        "no-session": "Ô này chưa có phiên nào Navide đọc được, nên chỉ hiện các câu trả lời từ giờ trở đi. Terminal có toàn bộ lịch sử.",
+        "file-missing": "Không tìm thấy tệp nhật ký của phiên này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Terminal có toàn bộ lịch sử.",
+        "failed": "Không đọc được nhật ký của CLI này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Hãy thử ↻ hoặc chuyển về Terminal."
+      },
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "you": "Bạn",
-      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)"
+      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "full": {
+        "truncated": "… (quá dài — đang hiển thị 100.000 ký tự đầu tiên)",
+        "show": "Hiện toàn bộ câu trả lời",
+        "loading": "Đang tải toàn bộ câu trả lời…",
+        "failed": "Không tải được toàn bộ câu trả lời. Hãy thử lại hoặc chuyển sang Terminal để xem.",
+        "rendering": "Đang hiển thị toàn bộ câu trả lời… ({done}/{total})"
+      },
+      "interrupt": {
+        "running": "Đang chạy…",
+        "hint": "Esc để ngắt",
+        "stop": "Dừng",
+        "stop-title": "Ngắt agent — giống STOP ở thanh bên"
+      },
+      "input": {
+        "placeholder": "Nhập cho CLI: Enter để gửi, ⇧↩ để xuống dòng",
+        "label": "Nhập cho CLI",
+        "closed": "CLI của ô này đã thoát; không thể nhập."
+      },
+      "prompt": {
+        "title": "Đang chờ bạn trả lời",
+        "hint": "Nhấn vào một lựa chọn, hoặc dùng ↑ ↓ và Enter như trong Terminal. Esc là chọn Không.",
+        "submit": "Gửi",
+        "text-placeholder": "Nhập câu trả lời",
+        "send-text": "Gửi",
+        "yes": "Có",
+        "no": "Không",
+        "raw": "Navide không đọc được lời nhắc này thành các lựa chọn, nên hiển thị nguyên văn như trên terminal. Phím bạn bấm vẫn được gửi tới CLI."
+      },
+      "live": {
+        "title": "Màn hình trực tiếp",
+        "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal",
+        "open": "Hiện màn hình trực tiếp",
+        "expand": "Hiện toàn bộ màn hình",
+        "collapse": "Thu gọn",
+        "dismiss": "Ẩn cho đến khi màn hình thay đổi"
+      },
+      "steps": {
+        "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ. Terminal vẫn có đầy đủ.",
+        "show-earlier": "Hiện các bước trước ({count})",
+        "tool": "Công cụ",
+        "input": "Đầu vào",
+        "show-input": "Hiện toàn bộ đầu vào",
+        "hide-input": "Ẩn đầu vào",
+        "output": "Đầu ra",
+        "error": "Lỗi",
+        "no-output": "Không có đầu ra",
+        "show-all": "Hiện tất cả",
+        "show-less": "Thu gọn",
+        "cut": "…(cắt tại đây — Terminal có toàn văn)",
+        "running": "Đang chạy…",
+        "image": "Ảnh đính kèm"
+      }
     }
   },
   "action": {
@@ -1035,6 +1117,11 @@
       "evolve-reclaim": "Thu hồi pane tự tiến hóa bị quá giờ",
       "evolve-reclaim-hint": "Khi một lượt tự tiến hóa vượt giới hạn thời gian mà không báo cáo, pane của nó sẽ được thu hồi (biến thành thẻ có thể tiếp tục bằng một cú nhấp, không bao giờ bị đóng) khi đã rảnh và đã qua khoảng thời gian này. Tắt để những pane đó tiếp tục chạy như trước.",
       "evolve-reclaim-value": "Số phút sau khi quá giờ",
+      "stuck-child": "Báo cho khung về tiến trình bị treo",
+      "stuck-child-hint": "Khi một tiến trình do khung agent khởi chạy (dev server, script trình duyệt, chạy test) không có tiến triển CPU trong khoảng thời gian này, Navide báo cho khung đó một lần kèm PID để nó dừng bằng PID đã ghi lại. Navide không bao giờ tự dừng tiến trình. Máy chủ đang lắng nghe và tiến trình phụ của chính CLI không được tính.",
+      "stuck-child-value": "Số phút không tiến triển",
+      "defer-heavy-jobs": "Hoãn tác vụ lịch nặng khi bộ nhớ ở mức nguy cấp",
+      "defer-heavy-jobs-hint": "Tác vụ lịch được đánh dấu nặng (policy.heavy) sẽ chờ khi bộ nhớ ở mức nguy cấp, rồi chạy lần lượt theo thứ tự khi hồi phục. Không có gì bị hủy hay bỏ. Tác vụ bạn chạy thủ công và tác vụ không đánh dấu không bao giờ phải chờ.",
       "detached": "Theo dõi các máy chủ do pane đã đóng để lại",
       "detached-hint": "Pane mới nhận biến NAVIDE_PANE_MARK không có tác dụng gì. Máy chủ dev mà agent khởi chạy ngầm sẽ kế thừa biến này, nên sau khi pane biến mất, máy chủ đó vẫn được liệt kê ở đây. Không có gì bị dừng trừ khi bạn nhấp Dừng.",
       "detached-find": "Tìm máy chủ còn sót",
@@ -1047,7 +1134,17 @@
       "focused-reclaim-value": "Số giờ không ai đụng tới",
       "spotlight": "Lập chỉ mục Spotlight",
       "spotlight-hint": "Spotlight vốn đã bỏ qua node_modules và các thư mục ẩn của Navide, nhưng vẫn lập chỉ mục đầu ra build (dist, out, build) và các worktree phụ trong repo của bạn, có thể khiến nó bận khi agent build và chạy test. Navide không tự thay đổi điều này: hãy tự thêm các thư mục đó vào danh sách quyền riêng tư tìm kiếm của Spotlight.",
-      "spotlight-open": "Mở cài đặt Spotlight"
+      "spotlight-open": "Mở cài đặt Spotlight",
+      "memory-reclaim": "Thu hồi các ô rảnh khi bộ nhớ sắp cạn",
+      "memory-reclaim-hint": "Khi bộ nhớ căng suốt 2 phút, hoặc số CLI đang chạy vượt giới hạn bên dưới, Navide thu hồi các ô đã xong việc và rảnh lâu nhất trước — mỗi ô thành một thẻ bạn tiếp tục chỉ bằng một cú nhấp, không bao giờ bị đóng. Ô đang làm việc, đang chờ bạn trả lời, đang được chọn, có loop hoặc lịch chạy, hoặc còn văn bản chưa gửi hay tin nhắn đang chờ luôn được giữ lại.",
+      "memory-reclaim-idle": "Rảnh ít nhất (phút)",
+      "memory-reclaim-max": "Số CLI chạy cùng lúc tối đa",
+      "resource-monitor": "Theo dõi áp lực bộ nhớ",
+      "resource-monitor-hint": "Cứ 15 giây đọc áp lực bộ nhớ, swap, tải và vùng nén của máy tính này, rồi hiển thị Bình thường / Cảnh báo / Nguy cấp trên thanh trạng thái. Chỉ đọc: không bao giờ dừng hay thu hồi gì.",
+      "resource-snapshot": "Ảnh chụp chẩn đoán khi nguy cấp",
+      "resource-snapshot-hint": "Khi bộ nhớ chuyển sang Nguy cấp, ghi một ảnh chụp vào diagnostics/ trong thư mục dữ liệu của ứng dụng (30 tiến trình lớn nhất, tiến trình thuộc pane nào, swap, tải, hàng đợi lịch chạy; không có nội dung tin nhắn hay khóa bí mật). Giữ 10 bản mới nhất.",
+      "resource-alerts": "Cảnh báo Telegram khi nguy cấp",
+      "resource-alerts-hint": "Khi bộ nhớ chuyển sang Nguy cấp, bot chính báo cho bạn bộ nhớ còn trống, swap và 5 pane dùng nhiều bộ nhớ nhất, kèm nút \"Thu hồi pane nhàn rỗi\" chỉ chạy khi bạn bấm. Tối đa một cảnh báo mỗi 30 phút."
     },
     "search": {
       "placeholder": "Tìm cài đặt…",
@@ -1256,6 +1353,10 @@
         "general-scheduler-runs": {
           "title": "Số lần chạy mỗi ngày của lịch",
           "summary": "Số lần mỗi ngày các tác vụ theo lịch và tác vụ agent được chạy"
+        },
+        "local-accounts": {
+          "title": "Tài khoản cục bộ",
+          "summary": "Tài khoản CLI, Git, bot chat, khóa plugin Navide và webhook trên máy này trong một danh sách: trạng thái và nơi lưu. Khóa không bao giờ lên đám mây."
         }
       },
       "no-results": "Không có cài đặt phù hợp"
@@ -2235,7 +2336,8 @@
       "appLock": "App Lock",
       "keybindings": "Phím tắt",
       "updates": "Cập nhật",
-      "help": "Trợ giúp"
+      "help": "Trợ giúp",
+      "localAccounts": "Tài khoản cục bộ"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2408,7 @@
             "title": "Chỉ mục tìm kiếm chưa đầy đủ",
             "text": "Chỉ mục là một danh sách được duy trì thủ công, và <strong>các tab {agents}, {layout}, {notifications}, {security} và {channels} hoàn toàn không có mục nào</strong>, nên không tìm được gì bên trong các tab này — bạn phải tự mở. Một mục CLI agent sẽ mở thẳng ngăn cài đặt của một CLI (xem chủ đề “CLI agent và tài khoản”)."
           },
-          "h2": "Hai mươi bảy tab",
+          "h2": "Hai mươi tám tab",
           "tabTable": {
             "group": "Nhóm",
             "tab": "Tab",
@@ -2421,6 +2523,10 @@
             "help": {
               "what": "Tài liệu tham khảo chỉ đọc: các tab chủ đề ở phía trên dùng để chuyển giữa các trang hướng dẫn",
               "more": "chính tab bạn đang đọc"
+            },
+            "localAccounts": {
+              "what": "Danh sách thông tin xác thực máy này giữ: tài khoản CLI, Git, bot chat, secrets plugin Navide, khóa webhook. Chỉ tên, trạng thái và nơi lưu",
+              "more": "nút của mỗi nhóm mở trang quản lý nhóm đó"
             }
           },
           "note": "Tab Trợ giúp không chứa cài đặt nào: đó là một dãy <strong>tab chủ đề</strong>, mỗi chủ đề một trang, và trang bạn đang đọc là “Cài đặt và hệ thống”. <strong>Từng tab cài đặt không có phần trợ giúp riêng</strong> — tất cả đều nằm ở đây. Khi ô tìm kiếm cài đặt khớp với một mục trợ giúp, nó sẽ chuyển sang tab Trợ giúp <strong>và nhảy tới chủ đề tương ứng</strong>; theo chiều ngược lại, cả cửa sổ chính lẫn menu hệ thống đều không có lối vào trực tiếp, nên cài đặt là đường duy nhất để vào. Việc chuyển toàn bộ cài đặt sang máy khác nằm ở <strong>Chung ▸ Quản lý cài đặt</strong> (mục 2), không phải ở cuối cửa sổ."
@@ -6941,6 +7047,25 @@
         "manage-hint-unreachable": "hiện không kết nối được trang tổ chức; hãy thử lại sau ít phút.",
         "reshare-hint": "Khi chủ máy chia sẻ lại máy này trên teams.navide.dev, hãy ghép đôi lại bằng sáu chữ số",
         "rejoin-hint": "Khi chủ máy quay lại tổ chức và chia sẻ máy này, hãy ghép đôi lại bằng sáu chữ số"
+      },
+      "account": {
+        "title": "Tài khoản Navide Cloud",
+        "state-signed-in": "Đã đăng nhập",
+        "state-offline": "Đã đăng nhập, hiện không kết nối được",
+        "state-signed-out": "Chưa đăng nhập",
+        "sign-in": "Đăng nhập Navide Cloud",
+        "manage": "Quản lý tài khoản",
+        "hint": "Chỉ có một tài khoản đám mây: đăng nhập một lần là dùng được mọi dịch vụ bên dưới.",
+        "service-sync": "Đồng bộ và ghép nối thiết bị",
+        "service-developer": "Nhà phát triển và phát hành trên Navide Marketplace",
+        "service-registry": "Cài đặt và cập nhật từ Registry",
+        "service-share": "Liên kết chia sẻ · Testplace",
+        "included": "Đã bao gồm",
+        "needs-sign-in": "Dùng được sau khi đăng nhập",
+        "dev-account": "Tài khoản nhà phát triển đã bật",
+        "dev-publisher": "Có thể phát hành vào {namespace}",
+        "dev-pending": "Đang bật bằng tài khoản này…",
+        "local-note": "Tài khoản CLI, bot trò chuyện, khóa plugin Navide và các thông tin xác thực cục bộ khác ở lại máy này; không bao giờ tải lên Navide Cloud."
       }
     },
     "sync": {
@@ -7311,9 +7436,9 @@
       "state-unconfigured": "Chưa đăng nhập",
       "state-connecting": "Đang kết nối…",
       "state-waiting-for-keychain": "Đang chờ Keychain",
-      "state-connected": "Đã kết nối",
+      "state-connected": "Đã đăng nhập",
       "state-unreachable": "Không kết nối được máy chủ",
-      "state-unauthorized": "Token truy cập bị từ chối",
+      "state-unauthorized": "Cần đăng nhập lại",
       "policy": {
         "title": "Ai được ra lệnh cho các pane trên thiết bị này",
         "hint": "Chỉ áp dụng cho tin nhắn đến từ thiết bị khác. Agent trên thiết bị này không bị ảnh hưởng.",
@@ -7976,6 +8101,57 @@
       "agent-total-hint": "Cộng dồn mọi tác vụ do agent tạo. Lần chạy mà CLI đích đã hết hạn mức vẫn bị bỏ qua.",
       "no-cap": "Không đặt mức trần",
       "save-failed": "Không lưu được cài đặt lịch chạy"
+    },
+    "localAccounts": {
+      "notice": "Đây là các tài khoản và khóa Navide giữ trên máy này. Khóa chỉ nằm trong chuỗi khóa hoặc tệp mã hóa của máy này và không bao giờ được tải lên Navide Cloud. Trang này chỉ hiện tên và trạng thái, không bao giờ hiện giá trị khóa.",
+      "loading": "Đang tải…",
+      "unavailable": "Hiện không đọc được trạng thái này.",
+      "cli": {
+        "title": "Tài khoản CLI",
+        "empty": "Chưa đăng nhập tài khoản CLI nào.",
+        "open": "Quản lý tài khoản CLI",
+        "default": "Mặc định",
+        "apiKey": "khóa API"
+      },
+      "git": {
+        "title": "Tài khoản Git",
+        "empty": "Chưa thêm tài khoản Git nào.",
+        "open": "Quản lý tài khoản Git"
+      },
+      "bots": {
+        "title": "Bot chat",
+        "empty": "Chưa thiết lập bot chat nào.",
+        "open": "Quản lý kênh chat"
+      },
+      "plugins": {
+        "title": "Secrets plugin Navide",
+        "empty": "Không plugin Navide nào lưu secrets trên máy này.",
+        "open": "Quản lý plugin Navide",
+        "count": "{count} khóa"
+      },
+      "webhooks": {
+        "title": "Khóa webhook",
+        "empty": "Chưa tạo trình kích hoạt webhook nào.",
+        "open": "Quản lý webhook",
+        "count": "{count} trình kích hoạt, {enabled} đang bật",
+        "rowTitle": "Trình kích hoạt webhook"
+      },
+      "state": {
+        "signedIn": "Đã đăng nhập",
+        "signedOut": "Chưa đăng nhập",
+        "saved": "Đã lưu",
+        "connected": "Đã kết nối",
+        "stopped": "Đã dừng",
+        "error": "Lỗi kết nối",
+        "disabled": "Đã tắt",
+        "enabled": "Đang bật"
+      },
+      "storage": {
+        "keychain": "Chuỗi khóa · không lên đám mây",
+        "dpapi": "Windows DPAPI · không lên đám mây",
+        "file": "Tệp chỉ chủ sở hữu đọc · không lên đám mây",
+        "safeStorage": "Tệp mã hóa · không lên đám mây"
+      }
     }
   },
   "label": {
@@ -8095,6 +8271,7 @@
     "auto-answers": "— LLM tự động trả lời mọi câu hỏi của agent",
     "manual-confirm": "Xác nhận thủ công",
     "agents": "Agent",
+    "commanders": "Commanders",
     "pipeline": "Pipeline",
     "explorer": "Trình khám phá",
     "git": "Git",
@@ -8539,6 +8716,10 @@
     },
     "scheduler-disabled": "Tác vụ theo lịch “{name}” đã bị tắt: pane đích không còn",
     "scheduler-disabled-note": "Không tìm thấy pane đích {n} lần chạy liên tiếp, nên tác vụ đã bị tắt. Trong bảng Lịch chạy, hãy dùng “Gắn lại” để trỏ nó tới một pane đang chạy, rồi bật lại.",
+    "scheduler-not-sent": "Tác vụ theo lịch “{name}” lần này chưa được gửi: không tìm thấy pane đích",
+    "scheduler-not-sent-note": "Pane đích không còn nên lần chạy này chưa được gửi. Bấm “Chọn lại đích” để chọn một pane.",
+    "scheduler-not-sent-wake-note": "Pane đích chưa mở và không đánh thức được ({code}) nên lần chạy này chưa được gửi. Bấm “Chọn lại đích” để chọn một pane, hoặc mở pane đó trước.",
+    "scheduler-retarget": "Chọn lại đích",
     "quota": {
       "status": {
         "detected": "{agent}: {source} đã hết hạn mức",
@@ -9588,6 +9769,7 @@
       "missed": "Đã bỏ qua: lỡ khung giờ",
       "interrupted": "Đã bỏ qua: bị gián đoạn",
       "budget_global": "Đã bỏ qua: tổng số lần chạy trong ngày của agent đã hết",
+      "deferred_resource": "Đã hoãn: bộ nhớ ở mức nguy cấp, sẽ chạy khi hồi phục",
       "expired": "Đã hết hạn: tác vụ của agent không được gia hạn trong 7 ngày",
       "unknown": "Đã bỏ qua",
       "empty": "Bỏ qua: không có phát hành",
@@ -10044,7 +10226,16 @@
           "desc": "Phần còn lại trong thư mục .agent-team của mỗi workspace."
         }
       }
-    }
+    },
+    "auto-reclaimed": "Bộ nhớ sắp cạn nên đã thu hồi {count} ô đã xong việc và đang rảnh: {names}. Nhấp vào thẻ để tiếp tục.",
+    "label": "Bộ nhớ",
+    "level": {
+      "normal": "Bình thường",
+      "warning": "Cảnh báo",
+      "critical": "Nguy cấp"
+    },
+    "title-empty": "Đang đọc tình trạng bộ nhớ",
+    "machine-title": "Máy tính này: còn trống {available}/{total}, swap đã dùng {swap}, tải {load}"
   },
   "account": {
     "title": "Navide Cloud",
@@ -11952,7 +12143,7 @@
     },
     "account": {
       "title": "Tài khoản nhà phát triển",
-      "desc": "Đăng nhập bằng tài khoản Navide Cloud để nộp đơn, phát hành plugin Navide và theo dõi việc xem xét. Navide giữ thông tin đăng nhập và khóa ký trong kho lưu trữ an toàn của máy tính này; agent không bao giờ thấy chúng.",
+      "desc": "Tài khoản nhà phát triển chính là tài khoản Navide Cloud của bạn: đăng nhập Navide Cloud là có thể đăng ký tư cách nhà phát triển, phát hành plugin Navide và theo dõi xét duyệt, không cần đăng nhập riêng. Token và khóa ký chỉ nằm trong kho bảo mật của máy này, agent không thấy được.",
       "namespace": "Không gian tên",
       "no-namespace": "Chưa có (được cấp khi đơn của bạn được duyệt)",
       "key": "Khóa ký",
@@ -11962,11 +12153,12 @@
       "key-conflict": "Registry đã có một khóa ký khác cho nhà phát hành này (vân tay {fingerprint}), thường là khóa bạn đã đăng ký cho công cụ xuất bản dòng lệnh. Để xuất bản từ Navide này cần thay khóa đó; công cụ dòng lệnh vẫn xuất bản được cho tới khi bạn thay.",
       "replace-key": "Dùng khóa của Navide này thay thế",
       "expires": "Phiên đăng nhập hết hạn",
-      "sign-in": "Đăng nhập bằng Navide Cloud",
-      "sign-in-publish": "Đăng nhập với tư cách nhà phát hành",
-      "via-cloud": "Đã đăng nhập bằng tài khoản Navide Cloud của bạn; không cần đăng nhập riêng trên trình duyệt.",
-      "sign-out": "Đăng xuất",
-      "waiting": "Đang chờ trình duyệt…"
+      "via-cloud": "Đang dùng tài khoản Navide Cloud; Navide tự gia hạn trong nền.",
+      "enable-publish": "Bật quyền phát hành",
+      "publish-auto-renew": "Quyền phát hành đã bật và tự gia hạn theo tài khoản Navide Cloud",
+      "sign-out-hint": "Để đăng xuất, hãy đăng xuất Navide Cloud; tài khoản nhà phát triển sẽ đăng xuất theo.",
+      "cloud-needed": "Chưa đăng nhập Navide Cloud. Tài khoản nhà phát triển sẽ tự bật khi bạn đăng nhập.",
+      "open-account": "Đăng nhập Navide Cloud"
     },
     "application": {
       "title": "Đơn đăng ký nhà phát triển",
@@ -12863,5 +13055,215 @@
     "failing": "Lỗi / hết hạn mức",
     "enter-room": "Vào phòng này",
     "floor": "Tầng {n}"
+  },
+  "commander": {
+    "list": {
+      "title": "Commanders",
+      "new": "+ New commander",
+      "empty": "No commanders yet. Create one, or upgrade a pane you already talk to.",
+      "error": "Could not load commanders ({error})",
+      "sub-working": "{agent} · working panes {count}",
+      "sub-standby": "{agent} · standing by",
+      "sub-no-body": "{agent} · no pane open",
+      "unassigned": "Unassigned panes",
+      "expand": "Show dispatched panes",
+      "collapse": "Hide dispatched panes"
+    },
+    "state": {
+      "working": "Working",
+      "waiting": "Waiting for an answer",
+      "reported": "Reported",
+      "idle": "Done, not reported",
+      "stalled": "Possibly stalled",
+      "gone": "Closed"
+    },
+    "chip": {
+      "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",
+      "state": "Detected by Navide — {state}",
+      "body": "Commander",
+      "body-tooltip": "This pane is the current body of the commander {name}. Click for its settings."
+    },
+    "detail": {
+      "aria": "Commander details",
+      "close": "Close (Esc)",
+      "duty-line": "Duty — {duty}",
+      "duty-none": "No duty written yet",
+      "workspace": "Workspace {name}",
+      "open-pane": "Open conversation pane",
+      "no-pane": "This commander has no pane open right now",
+      "standby": "Standing by",
+      "offline": "No pane open",
+      "tab-overview": "Overview",
+      "tab-duty": "Duty and memory",
+      "tab-bindings": "Bindings {count}",
+      "tab-tree": "Dispatch tree {count}",
+      "tab-log": "Log",
+      "identity": "Identity",
+      "cli": "CLI",
+      "model": "Model",
+      "model-default": "Account default",
+      "account": "Account",
+      "account-default": "CLI default",
+      "body": "Current pane",
+      "body-none": "None",
+      "skills": "Skills",
+      "mcp": "MCP",
+      "none": "None",
+      "memory": "Long-term memory",
+      "memory-size": "Lines {count}",
+      "memory-note": "Stored in Navide, not with the CLI",
+      "bindings-title": "Bindings (on the commander, not a pane)",
+      "bindings-empty": "Nothing bound yet. Chats and schedules moved to this commander show up here.",
+      "binding-active": "Active",
+      "binding-paused": "Paused",
+      "dispatch-title": "Dispatches (detected by Navide)",
+      "dispatch-none": "Nothing dispatched yet.",
+      "dispatch-note": "Possibly stalled means a working pane has shown no output for over {minutes} min. Navide tells the commander, and does not stop or wake the pane.",
+      "tree-empty": "Nothing dispatched yet.",
+      "go-pane": "Go to pane",
+      "dispatched-by": "(dispatched by {name})",
+      "task": "Task — {task}",
+      "stall-banner": "“{name}” has shown no output for over {minutes} min. Navide has told the commander.",
+      "duty-label": "Duty",
+      "duty-placeholder": "What this commander is responsible for",
+      "stall-minutes": "Stall alert after (minutes)",
+      "save": "Save",
+      "saved": "Saved",
+      "memory-readonly": "Long-term memory (read-only)",
+      "memory-empty": "No memory yet.",
+      "log-empty": "No dispatch records yet.",
+      "log-opened": "Opened {time}",
+      "log-closed": "Closed {time}",
+      "log-open": "Still open",
+      "downgrade": "Back to a regular pane",
+      "downgrade-hint": "The pane stays open. Its chats and schedules go back to it as they were.",
+      "archive": "Archive",
+      "archive-hint": "Bindings are paused, not deleted.",
+      "confirm-again": "Click again to confirm"
+    },
+    "swap": {
+      "open": "Swap CLI",
+      "open-hint": "Run this commander on another CLI or account. Its name, duty, memory and bindings come along.",
+      "title": "Swap CLI · {name}",
+      "current": "Now: {agent} · {account}",
+      "loading": "Loading…",
+      "to": "Switch to",
+      "account": "Account",
+      "account-live": "Current sign-in",
+      "account-note": "Only Claude Code can run one pane on another account; other CLIs use their current sign-in.",
+      "carry": "Comes along",
+      "carry-name": "Name and duty",
+      "carry-memory": "Memory, {count} lines",
+      "carry-skills": "Skills, {count}",
+      "carry-bindings": "Bindings, {count}",
+      "carry-dispatches": "Dispatched panes, {count}",
+      "left": "Stays behind",
+      "left-session": "The {agent} conversation in the current pane (kept, not deleted)",
+      "left-none": "Nothing: this commander has no pane yet",
+      "how": "How it works",
+      "how-text": "Navide opens a {agent} pane, hands it the duty and memory, and moves chats and schedules to it. If any step fails, everything goes back as it was.",
+      "old": "Current pane afterwards",
+      "old-keep": "Keep it open",
+      "old-retire": "Put it away (conversation kept)",
+      "submit": "Switch to {agent}",
+      "working": "Switching…",
+      "cancel": "Cancel",
+      "done": "Now running on {agent} in “{name}”.",
+      "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
+      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+    },
+    "create": {
+      "title": "Create Navide bot",
+      "upgrade-title": "Upgrade to commander",
+      "name": "Name",
+      "name-placeholder": "e.g. Release commander",
+      "name-required": "Enter a name",
+      "icon": "Icon",
+      "color": "Colour",
+      "duty": "Duty",
+      "workspace": "Main workspace",
+      "cli": "CLI",
+      "model": "Model",
+      "model-placeholder": "Empty = the account's default",
+      "pane": "Upgrade an existing pane",
+      "upgrade-note": "The pane keeps running. Its Telegram binding and schedules move to the commander, and come back if you downgrade it.",
+      "submit-create": "Create",
+      "submit-upgrade": "Upgrade",
+      "cancel": "Cancel",
+      "avatar": "Change icon and colour",
+      "account": "Account",
+      "account-default": "The CLI's default account",
+      "machine": "Runs on",
+      "machine-local": "This computer",
+      "machine-remote-next": "Other devices on Navide Cloud (next version)",
+      "bindings": "Bindings",
+      "bindings-later": "Telegram chats and schedules can be set on the bot's Bindings tab after it is created.",
+      "template": "Template",
+      "template-option": "{name} template",
+      "opening": "Opening the bot's pane…",
+      "body-timeout": "The bot's pane did not open in time. If it opens later, use Upgrade to commander from its pane menu.",
+      "body-failed": "The pane opened, but making it a bot failed ({error}). Use Upgrade to commander from its pane menu to try again.",
+      "body-ambiguous": "More than one new pane is named after this bot, so none was made its body. Use Upgrade to commander from the right pane's menu.",
+      "tpl": {
+        "blank": {
+          "label": "Blank"
+        },
+        "release": {
+          "label": "Release commander",
+          "name": "Release commander",
+          "duty": "Runs releases. Watches CI, keeps the release report up to date and tells the team when a version ships.",
+          "binding": "Suggested bindings are a Telegram chat and a watchdog schedule."
+        },
+        "support": {
+          "label": "Support reply bot",
+          "name": "Support reply bot",
+          "duty": "Drafts replies to customer messages for a person to review and flags anything urgent. Never sends a reply without approval.",
+          "binding": "Suggested binding is the support Telegram chat."
+        },
+        "daily": {
+          "label": "Daily report",
+          "name": "Daily report",
+          "duty": "Every morning, sums up yesterday's progress, open items and anything stuck in one short report.",
+          "binding": "Suggested bindings are a morning schedule and a Telegram chat."
+        }
+      }
+    },
+    "action": {
+      "upgrade": "Upgrade to commander",
+      "upgrade-tooltip": "Make this pane a commander. Its identity, memory and bindings then live in Navide, not in this pane"
+    },
+    "identity": {
+      "memory": "Memory {count}",
+      "chats": "Chats {count}",
+      "schedules": "Schedules {count}",
+      "dispatched": "Dispatched panes {count}",
+      "settings": "Commander settings",
+      "tooltip": "The commander's identity — duty, memory, bindings and dispatches. Click for its settings."
+    },
+    "drawer": {
+      "aria": "Commander settings for {name}",
+      "title": "Commander settings · {name}",
+      "subtitle": "Opened from the identity row in the pane header",
+      "name": "Name",
+      "memory": "Memory",
+      "memory-loading": "Loading…",
+      "memory-local": "Memory stays on this computer (mode 0600) and is not part of cloud sync. Anything that looks like a key is masked.",
+      "memory-masked": "Something looked like a key or token, so it was masked before saving.",
+      "kind-chat": "Chat",
+      "kind-schedule": "Schedule"
+    },
+    "dispatch-card": {
+      "aria": "Who dispatched this pane",
+      "dispatcher": "Dispatched by",
+      "via-child": "passed on by one of the commander's panes",
+      "opened": "Opened",
+      "task": "Task",
+      "no-task": "(no task text recorded)",
+      "focus-dispatcher": "Go to dispatcher",
+      "open-commander": "Commander details"
+    },
+    "bot": {
+      "menu": "Navide bot"
+    }
   }
 }

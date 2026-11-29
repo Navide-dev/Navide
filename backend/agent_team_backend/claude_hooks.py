@@ -164,6 +164,7 @@ def _build_curl_command(port_file: str, event_kind: str, endpoint: str = "claude
         event=event_kind,
         timeout_s=_STOP_TIMEOUT_S if keeps_body else 2,
         keep_body=keeps_body,
+        bash_builtin=True,
     )
 
 
@@ -201,6 +202,7 @@ def _build_guard_command(port_file: str, endpoint: str = "claude") -> str:
         timeout_s=_GUARD_CURL_TIMEOUT_S,
         keep_body=True,
         env_header=(guard_hooks.PANE_TOKEN_HEADER, guard_hooks.PANE_TOKEN_ENV),
+        bash_builtin=True,
     )
 
 
@@ -380,6 +382,7 @@ def _build_rewake_command(port_file: str) -> str:
         header_file=str(hook_auth.header_file()),
         url_path="/hooks/claude/rewake",
         timeout_s=_REWAKE_CURL_TIMEOUT_S,
+        bash_builtin=True,
     )
 
 

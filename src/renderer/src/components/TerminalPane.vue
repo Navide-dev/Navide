@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useTerminal, type ClipboardFailureReason } from '@navide/terminal'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { terminalFontSize, useTerminal, type ClipboardFailureReason } from '@navide/terminal'
 import { agentProfileFor, REMOTE_AGENT_KEY } from '@navide/plugin-shell'
 import { useNotify, useTheme } from '@navide/plugin-ui/foundation'
 import type { TerminalDockPort } from '@navide/terminal'
@@ -28,12 +28,16 @@ import UsageBadge from './UsageBadge.vue'
 import PaneChannelButton from './PaneChannelButton.vue'
 import PaneGuardBadge from './PaneGuardBadge.vue'
 import CliRiskPill from './CliRiskPill.vue'
+import { useCommanders } from '../composables/useCommanders'
+import { commanderStateClass } from '../lib/commanderView'
 import { cliRiskKey } from '../composables/useResourceUsage'
 import type { CliRiskAnalysisSpawn } from '../lib/cliRiskAnalysisPrompt'
 import RestoredPanePlaceholder from './RestoredPanePlaceholder.vue'
 import AgentControlPanel from './agent/AgentControlPanel.vue'
 import RichOutputView from './RichOutputView.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
+import { paneInputKey } from '../composables/usePaneInputBridge'
+import { locateTurnRows, rowForTurnIndex, turnIndexAtRow } from '../lib/richScrollAnchor'
 import { RICH_OUTPUT_VENDORS } from '../lib/richTurns'
 import { agentConsoleKey } from '../composables/useAgentConsole'
 import type { AgentPaneInfo } from '../lib/agentIdentity'
@@ -107,6 +111,8 @@ interface Props {
   /** Badge click: App.vue reconnects the pane (idle-only same-session rebuild).
    *  A callback, not an emit — the emits list is past what vue-tsc infers. */
   reconnectMcp?: () => void
+  /** The sidebar's STOP for this pane (App.vue's interrupt), for the Formatted view. */
+  stopPane?: () => void
   /** The agent CLI's non-zero exit code, shown as a badge while the pane is
    *  exited; null for a clean exit or a pane that never exited. */
   exitCode?: number | null
@@ -199,6 +205,19 @@ interface Props {
 
 const props = defineProps<Props>()
 const cliRisk = inject(cliRiskKey, null)
+// The commander that dispatched this pane, with Navide's detected state (0.2.51).
+const commanders = useCommanders()
+const commanderMark = computed(() => commanders.paneMarks.value.get(props.paneId) ?? null)
+// The commander this pane is the body of (second batch): a chip and an
+// identity row that open its settings drawer.
+const commanderBody = computed(() => {
+  const id = commanders.bodyPanes.value.get(props.paneId)
+  return id ? commanders.byId(id) : null
+})
+function openDispatchCard(ev: MouseEvent): void {
+  const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+  commanders.openDispatchCard(props.paneId, { x: r.left, y: r.bottom + 4 })
+}
 const emit = defineEmits<{
   (e: 'set-focus', ev?: MouseEvent): void
   (e: 'minimize'): void
@@ -570,6 +589,55 @@ watch(
   }
 )
 onBeforeUnmount(() => richHeaderObserver?.disconnect())
+// Switching views keeps the reader on the same turn: Formatted opens at the
+// turn the terminal shows, and the terminal scrolls to the turn Formatted
+// showed. Pre-flush, so the view is still mounted when it is switched off.
+const richViewRef = ref<{ topTurnId(): number | null } | null>(null)
+const richAnchorTurnId = ref<number | null>(null)
+function richTurnRows(): (number | null)[] {
+  return locateTurnRows(terminal.readBufferLines(), richTurnList.value.map((t) => t.prompt))
+}
+watch(
+  () => richMode.value && richSupported.value,
+  (on, was) => {
+    const turns = richTurnList.value
+    if (on) {
+      const view = terminal.viewport()
+      const rows = view.atBottom ? [] : richTurnRows()
+      // Above every turn found: the earliest one is the nearest.
+      const at = rows.length ? Math.max(turnIndexAtRow(rows, view.top), rows.findIndex((r) => r !== null)) : -1
+      richAnchorTurnId.value = at >= 0 ? turns[at].id : null
+    } else if (was) {
+      const id = richViewRef.value?.topTurnId() ?? null
+      if (id === null) return terminal.scrollToBottom()
+      const row = rowForTurnIndex(richTurnRows(), turns.findIndex((t) => t.id === id))
+      if (row !== null) terminal.scrollToRow(row)
+    }
+  },
+  { flush: 'pre' }
+)
+// The Formatted view's way in: this terminal's own input paths, nothing new.
+provide(paneInputKey, {
+  paneId: props.paneId,
+  agentKey: computed(() => props.agentKey ?? ''),
+  displayStatus: computed(() => String(displayStatus.value ?? '')),
+  typeKeys: (data) => terminal.typeKeys(data),
+  typeNewline: () => terminal.typeNewline(),
+  insertText: (text, opts) => terminal.insertText(text, opts),
+  interrupt: () => terminal.interrupt(),
+  stop: () => props.stopPane?.(),
+  draftText: () => terminal.draftText(),
+  readScreenTail: (maxLines) => terminal.readScreenTail(maxLines),
+  readVisibleScreen: () => terminal.readVisibleScreen(),
+  readStyledScreen: () => terminal.readStyledScreenRows(),
+  onScreenChange: (listener) => terminal.onScreenChange(listener),
+  cursorKeysApplication: () => terminal.cursorKeysApplication(),
+  fontSize: terminalFontSize,
+  saveClipboardImage: async (image) => (await props.terminalPort.saveClipboardImage?.(image)) ?? null,
+  drop: (e) => onTerminalDrop(e),
+  contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
+  focusTerminal: () => terminal.focus(),
+})
 
 // ── Agent pane ───────────────────────────────────────────────────────────────
 const agentConsole = inject(agentConsoleKey, null)
@@ -687,6 +755,24 @@ const agentSubLine = computed(() => {
   parts.push(clock?.endedAt != null
     ? t('agentPane.header.last-done', { time: formatLoopTime(clock.endedAt) })
     : t('agentPane.header.never-done'))
+  return parts.join(' · ')
+})
+
+/** Duty · memory · bindings · dispatched panes, for the body's identity row. */
+const commanderIdentityLine = computed(() => {
+  const c = commanderBody.value
+  if (!c) return ''
+  const t = i18n.global.t
+  const parts: string[] = []
+  const duty = c.duty.split('\n').find((l) => l.trim())?.trim()
+  if (duty) parts.push(duty)
+  parts.push(t('commander.identity.memory', { count: c.memory_lines ?? 0 }))
+  const chats = c.bindings.filter((b) => b.kind === 'channel_binding').length
+  const jobs = c.bindings.filter((b) => b.kind === 'scheduler_job').length
+  if (chats) parts.push(t('commander.identity.chats', { count: chats }))
+  if (jobs) parts.push(t('commander.identity.schedules', { count: jobs }))
+  const dispatched = Object.values(c.dispatch_counts).reduce((a, b) => a + b, 0)
+  parts.push(t('commander.identity.dispatched', { count: dispatched }))
   return parts.join(' · ')
 })
 
@@ -1036,6 +1122,37 @@ onMounted(() => {
           class="auto-name-mark"
           :title="$t('pane.terminal.auto-named-tooltip')"
         >◦</span>
+        <span
+          v-if="commanderBody && !commanderMark"
+          v-truncate
+          class="commander-chip commander-body-chip"
+          role="button"
+          data-testid="commander-body-chip"
+          :title="$t('commander.chip.body-tooltip', { name: commanderBody.name })"
+          @click.stop="commanders.openDrawer(commanderBody.id)"
+          @dblclick.stop
+        >{{ commanderBody.icon || '◎' }} {{ $t('commander.chip.body') }}</span>
+        <template v-if="commanderMark">
+          <span
+            v-truncate
+            class="commander-chip"
+            role="button"
+            data-testid="commander-chip"
+            :title="$t('commander.chip.dispatched-by', { name: commanderMark.commanderName })"
+            @click.stop="openDispatchCard"
+            @dblclick.stop
+          >{{ commanderMark.icon || '◎' }} {{ commanderMark.commanderName }}</span>
+          <span
+            v-truncate
+            class="cmd-state-chip commander-state-chip"
+            :class="commanderStateClass(commanderMark.state)"
+            role="button"
+            data-testid="commander-state-chip"
+            :title="$t('commander.chip.state', { state: $t(`commander.state.${commanderMark.state}`) })"
+            @click.stop="commanders.openDetail(commanderMark.commanderId)"
+            @dblclick.stop
+          >{{ $t(`commander.state.${commanderMark.state}`) }}</span>
+        </template>
         <span v-if="agentView" class="agent-vendor" data-testid="agent-vendor" v-truncate>{{ agentVendorLine }}</span>
         <span
           v-if="remote"
@@ -1274,6 +1391,16 @@ onMounted(() => {
       <div v-else-if="sshRemote" class="header-sub" data-testid="ssh-sub" v-truncate>{{ $t('sshRemote.sub', { target: sshLabel }) }}</div>
       <div v-else-if="remote" class="header-sub" data-testid="remote-sub" v-truncate>{{ $t('remoteDevcontainer.sub', { cli: remoteCliLabel, host: remote.host, container: remote.container }) }}</div>
       <div v-else-if="subtitle" class="header-sub" v-truncate>{{ subtitle }}</div>
+      <div
+        v-if="commanderBody"
+        v-truncate
+        class="header-sub commander-identity"
+        role="button"
+        data-testid="commander-identity"
+        :title="$t('commander.identity.tooltip')"
+        @click.stop="commanders.openDrawer(commanderBody.id)"
+        @dblclick.stop
+      ><span v-truncate class="commander-identity-text">{{ commanderIdentityLine }}</span><span class="commander-identity-settings">⚙ {{ $t('commander.identity.settings') }}</span></div>
     </header>
     <div
       ref="containerRef"
@@ -1290,8 +1417,11 @@ onMounted(() => {
     <!-- Sibling of .xterm-host, never inside it (xterm owns that subtree). -->
     <RichOutputView
       v-if="richMode && richSupported"
+      ref="richViewRef"
+      :anchor-turn-id="richAnchorTurnId"
       :style="{ top: richTop + 'px' }"
       :turns="richTurnList"
+      :pane-id="paneId"
       @mousedown.left="emit('set-focus')"
     />
     <!-- Sibling of .xterm-host, never inside it (xterm owns that subtree). -->
@@ -1582,6 +1712,61 @@ onMounted(() => {
   min-width: 0;
   outline: none;
 }
+.commander-chip {
+  /* Gives way before the pane name and the buttons do. Flex shrinks items in
+     proportion to factor × width, so an ordinary factor would still wrap the
+     title; this one takes nearly all of the shortfall, down to the ◎ mark. */
+  min-width: 26px;
+  max-width: 140px;
+  flex-shrink: 1000;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-3xs);
+  color: var(--done-fg);
+  background: color-mix(in srgb, var(--done-fg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--done-fg) 45%, transparent);
+  border-radius: 999px;
+  padding: 1px 7px;
+  cursor: pointer;
+}
+.commander-state-chip {
+  min-width: 0;
+  max-width: 96px;
+  flex-shrink: 2000;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--font-3xs);
+  padding: 1px 7px;
+  line-height: normal;
+  cursor: pointer;
+}
+/* The chips are extra: a header with no room for them drops them rather than
+   squeeze the title or the buttons. The state goes first, then the commander;
+   both stay in the sidebar row and the commander's detail. */
+@container cli-pane-header (max-width: 640px) {
+  .commander-state-chip { display: none; }
+}
+@container cli-pane-header (max-width: 520px) {
+  .commander-chip { display: none; }
+}
+.commander-identity {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  color: var(--done-fg);
+  cursor: pointer;
+}
+.commander-identity-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.commander-identity-settings {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.commander-identity:hover .commander-identity-settings { color: var(--text-primary); }
 .commander-inline {
   font-size: var(--font-3xs);
   font-weight: 600;

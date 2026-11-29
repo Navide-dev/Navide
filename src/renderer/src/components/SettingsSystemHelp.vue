@@ -45,7 +45,7 @@ interface StageRow {
   stageSpan?: number
 }
 
-// ── 1 · The twenty-seven tabs ───────────────────────────────────────────────
+// ── 1 · The twenty-eight tabs ───────────────────────────────────────────────
 const tabs: TabRow[] = [
   { key: 'general', groupKey: 'settings.nav.group.general', groupSpan: 8, navKey: 'settings.nav.general' },
   { key: 'appearance', navKey: 'settings.nav.appearance' },
@@ -55,7 +55,8 @@ const tabs: TabRow[] = [
   { key: 'notifications', navKey: 'settings.nav.notifications' },
   { key: 'voice', navKey: 'settings.nav.voice' },
   { key: 'appLock', navKey: 'settings.nav.appLock' },
-  { key: 'accounts', groupKey: 'settings.nav.group.accountsAgents', groupSpan: 7, navKey: 'settings.nav.accounts' },
+  { key: 'accounts', groupKey: 'settings.nav.group.accountsAgents', groupSpan: 8, navKey: 'settings.nav.accounts' },
+  { key: 'localAccounts', navKey: 'settings.nav.localAccounts' },
   { key: 'cliAgents', navKey: 'settings.nav.cliAgents' },
   { key: 'agents', navKey: 'settings.nav.agents' },
   { key: 'analyzer', navKey: 'settings.nav.analyzer' },
@@ -356,7 +357,7 @@ const navLegend = computed(() => mockLegend('nav', ['search', 'groups', 'active'
 const resourceLegend = computed(() => mockLegend('resource', ['totals', 'rows', 'actions']))
 
 // The nav exactly as SettingsModal.vue renders it: five groups,
-// twenty-seven pages, in this order. Labels come from the same `settings.nav.*`
+// twenty-eight pages, in this order. Labels come from the same `settings.nav.*`
 // keys the real nav reads, so renaming a page renames it here.
 //
 // Drawing this is what caught the prose claiming four groups and sixteen
@@ -380,6 +381,7 @@ const settingsGroups = computed(() => [
     title: t('settings.nav.group.accountsAgents'),
     items: [
       { label: t('settings.nav.accounts') },
+      { label: t('settings.nav.localAccounts') },
       { label: t('settings.nav.cliAgents') },
       { label: t('settings.nav.agents') },
       { label: t('settings.nav.analyzer') },

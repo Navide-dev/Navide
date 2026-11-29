@@ -26,6 +26,14 @@ to change in Settings → Scheduler), a periodic job disables itself
 AGENT_EXPIRE_MS after it was last saved or enabled unless the user keeps it,
 and a finished once job is deleted AGENT_ONCE_KEEP_MS after it ran.
 
+A job marked ``policy.heavy`` is deferred, not skipped, while the machine's
+memory is critical (resource_monitor): its slot waits with ``deferred_at`` set
+and a "deferred_resource" run row, and once the level drops the deferred jobs
+run one after another in the order they were deferred. Only scheduled runs
+wait; a run the user (or an agent) starts by hand never does, and an unmarked
+job keeps running as it always has. ``agentTeam.resources.deferHeavyJobs``
+(default on) turns this off.
+
 It runs only while the backend runs. Slots missed while Navide was closed are
 caught up at most once per job (``catch_up: "once"``) or dropped (``"skip"``).
 
@@ -53,7 +61,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import plugin_host_events
+from . import plugin_host_events, resource_limits, resource_monitor
 from .scheduler_store import SchedulerStore
 
 log = logging.getLogger(__name__)
@@ -103,6 +111,15 @@ SKIP_INTERRUPTED = "interrupted"
 SKIP_BUDGET_GLOBAL = "budget_global"
 #: An agent-owned periodic job disabled because it expired.
 SKIP_EXPIRED = "expired"
+#: A commander-targeted job whose commander's body is not in the job's workspace.
+SKIP_COMMANDER_WORKSPACE_MISMATCH = "commander_workspace_mismatch"
+#: A heavy job's slot held back while memory is critical; it runs once the
+#: level drops. Not an error, and unlike the others the slot is not given up.
+SKIP_DEFERRED_RESOURCE = "deferred_resource"
+#: ui_settings key; default on (missing or anything but false means on).
+DEFER_HEAVY_KEY = "agentTeam.resources.deferHeavyJobs"
+#: Refusal code for a pane scheduling outside its own workspace (same as the MCP tool's).
+CROSS_WORKSPACE = "SCHEDULER_CROSS_WORKSPACE"
 #: A pane-id target that is gone (unknown-pane-id, never target-offline) this
 #: many runs in a row disables the job and tells its owner — or the user — once.
 #: A skip is still not an error; this is the one skip that stops a job.
@@ -321,7 +338,14 @@ def _normalize_action(raw: Any) -> dict[str, Any]:
         if not isinstance(value, str) or not value.strip() or "/" in value or len(value) > 256:
             raise JobInvalid(f"action.{key} must be a pane id / name without '/'")
         action[key] = value.strip()
-    if "pane_id" not in action and "pane_name" not in action:
+    commander_id = raw.get("commander_id")
+    if commander_id is not None and commander_id != "":
+        # Sent to the commander's current body at run time (0.2.51).
+        if not isinstance(commander_id, str) or not commander_id.strip() or "/" in commander_id \
+                or len(commander_id) > 64:
+            raise JobInvalid("action.commander_id must be a commander id")
+        action["commander_id"] = commander_id.strip()
+    if "pane_id" not in action and "pane_name" not in action and "commander_id" not in action:
         raise JobInvalid("action needs pane_id or pane_name")
     action["text"] = _require_str(raw, "text", "action.text", limit=_MAX_TEXT)
     return action
@@ -345,7 +369,23 @@ def _normalize_policy(raw: Any, previous: dict[str, Any] | None) -> dict[str, An
         policy.pop("max_runs_per_day", None)
     if raw.get("timeout_s") is not None:
         policy["timeout_s"] = _int(raw["timeout_s"], "policy.timeout_s", 60, 86400)
+    if raw.get("heavy") is not None:
+        if not isinstance(raw["heavy"], bool):
+            raise JobInvalid("policy.heavy must be true or false")
+        if raw["heavy"]:
+            policy["heavy"] = True
+        else:
+            policy.pop("heavy", None)
     return policy
+
+
+def is_heavy(job: dict[str, Any]) -> bool:
+    """Only an explicit ``policy.heavy: true`` makes a job heavy."""
+    return (job.get("policy") or {}).get("heavy") is True
+
+
+def defer_heavy_enabled() -> bool:
+    return resource_limits.current().get(DEFER_HEAVY_KEY) is not False
 
 
 def _initial_state() -> dict[str, Any]:
@@ -703,6 +743,9 @@ class LiveBridge:
         from . import agent_messaging
         from .usage_service import service
 
+        action = await asyncio.to_thread(commander_target, action)
+        if action.get(_WORKSPACE_MISMATCH):
+            return False
         entry = None
         if action.get("pane_id"):
             entry = agent_messaging.current(action["pane_id"])
@@ -729,6 +772,17 @@ class LiveBridge:
         """Send through cli_send's path with open_target=True; map its answer."""
         from .mcp_server import server as mcp
 
+        action = await asyncio.to_thread(commander_target, action)
+        if action.get(_WORKSPACE_MISMATCH):
+            return {"status": "skipped", "reason": SKIP_COMMANDER_WORKSPACE_MISMATCH,
+                    "detail": "its commander's pane is not in this job's workspace"}
+        if not action.get("pane_id") and not action.get("pane_name"):
+            return {"status": "skipped", "reason": SKIP_TARGET_GONE,
+                    "detail": "its commander has no pane to send to"}
+        if action.get("pane_id"):
+            action, refused = await self._wake_unheld(action)
+            if refused is not None:
+                return refused
         answer = await mcp._send(
             mcp._Caller(kind="host"),
             "" if action.get("pane_id") else _qualified(action),
@@ -739,6 +793,76 @@ class LiveBridge:
             taint_detail=action.get(TAINT_KEY) or "",
         )
         return outcome_of_send(answer)
+
+    async def _wake_unheld(
+        self, action: dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Wake the target pane when no connected window holds it (the chat's wake).
+
+        After a crash or a reboot the workspace may be open in no window, so the
+        id names nothing live although its record still holds the conversation.
+        The record found under that exact id gives the session; the wake opens
+        the workspace and the pane onto that very session, and a pane it comes
+        back as under a new id is the same conversation, so the job follows it
+        (``state.rebound_from``). A name is never used. Returns the action to
+        send, and an outcome instead when the pane could not be woken; with no
+        record of the id the send path answers as it always has.
+        """
+        from . import agent_messaging, channels
+
+        pane_id = str(action.get("pane_id") or "")
+        workspace = str(action.get("workspace") or "")
+        held = agent_messaging.current(pane_id)
+        if not workspace or (held is not None and not getattr(held, "offline", False)):
+            return action, None
+        session_id = await asyncio.to_thread(_recorded_session, workspace, pane_id)
+        if not session_id:
+            return action, None
+        result = await channels.wake_pane(pane_id, workspace, session_id)
+        code = str(result.get("code") or "")
+        woken = str(result.get("pane_id") or "") if result.get("ok") else ""
+        if not woken and code == "session-open-elsewhere":
+            woken = await asyncio.to_thread(_sole_live_pane, workspace, session_id)
+        if not woken:
+            if code == "no-window":
+                return action, {"status": "skipped", "reason": SKIP_NO_WINDOW,
+                                "detail": "no Navide window is open to wake the target pane in"}
+            return action, {
+                "status": "skipped", "reason": SKIP_TARGET_GONE, "wake_code": code or "?",
+                "detail": f'target pane {pane_id} is not open and could not be woken ({code or "?"})',
+            }
+        if woken != pane_id:
+            log.info("scheduler: target %s woke as %s (session %s)", pane_id, woken, session_id)
+            await get_service().rebind_after_rebuild(pane_id, woken, session_id, session_id)
+        return {**action, "pane_id": woken}, None
+
+    async def notify_not_sent(self, job: dict[str, Any], outcome: dict[str, Any]) -> None:
+        """Tell the user at once that a run of ``job`` did not reach its target.
+
+        Every window gets ``scheduler.job_not_sent`` (its notice offers the job's
+        editor to point it at another pane), and the chats the job concerns get
+        the same through the channel manager.
+        """
+        from . import app
+        from .channels import get_manager
+        from .ipc import make_event
+
+        action = job.get("action") or {}
+        notice = {
+            "id": job.get("id"), "name": job.get("name") or job.get("id"),
+            "reason": outcome.get("reason") or "", "detail": outcome.get("detail") or "",
+            "wake_code": outcome.get("wake_code") or "",
+            "pane_id": action.get("pane_id") or "", "workspace": action.get("workspace") or "",
+        }
+        await app.broadcast(make_event("scheduler.job_not_sent", notice))
+        manager = get_manager()
+        if manager is not None:
+            owner = job.get("owner") or USER
+            await manager.notify_schedule_not_sent(
+                name=str(notice["name"]), target_pane_id=str(notice["pane_id"]),
+                workspace=str(notice["workspace"]), wake_code=str(notice["wake_code"]),
+                owner_pane_id=str(owner.get("pane_id") or "") if owner.get("kind") == "pane" else "",
+            )
 
     async def deliver_evolve(self, action: dict[str, Any], manual: bool) -> dict[str, Any]:
         """Start a workspace's self-evolution run; the evolve service answers
@@ -817,6 +941,177 @@ class LiveBridge:
         }))
 
 
+# ── commanders (0.2.51) ────────────────────────────────────────────────────
+
+
+async def _commander_scope(
+    actor: dict[str, Any], action: dict[str, Any], existing: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """A pane may aim a job only at a commander of its own workspace (the rule
+    the MCP tool keeps for pane targets). The user and Navide are not limited;
+    an action saved unchanged is not checked again."""
+    commander_id = action.get("commander_id")
+    if actor.get("kind") != "pane" or not commander_id:
+        return None
+    if existing is not None and existing.get("action") == action:
+        return None
+    own = str(actor.get("workspace") or "")
+    if await asyncio.to_thread(commander_in_workspace, commander_id, own):
+        return None
+    return {
+        "ok": False, "code": CROSS_WORKSPACE,
+        "error": f'a pane may only schedule commanders of its own workspace ("{own}") — '
+        "ask the user, or a pane in that workspace, to schedule it",
+    }
+
+
+#: commander_migrations.kind of a job moved onto a commander.
+COMMANDER_MIGRATION_KIND = "scheduler_job"
+#: state key: disabled because its commander was archived (enabled again on resume).
+_COMMANDER_PAUSED = "commander_paused"
+
+
+def _commander_body(commander_id: str) -> Any:
+    """The commander's current body, else its latest one; None when unknown."""
+    from . import commander_service
+
+    try:
+        service = commander_service.current()
+        body = service.body(commander_id)
+        if body is None:
+            bodies = service.store.bodies(commander_id)
+            body = bodies[-1] if bodies else None
+        return body
+    except Exception as err:  # noqa: BLE001 — the stored pane target still applies
+        log.warning("scheduler: commander %s unreadable: %s", commander_id, err)
+        return None
+
+
+#: Set (never stored) on an action whose commander's body is in another workspace.
+_WORKSPACE_MISMATCH = "_commander_workspace_mismatch"
+
+
+def _same_workspace(a: str, b: str) -> bool:
+    from . import agent_messaging
+
+    return bool(a) and agent_messaging._normalize_workspace(a) == agent_messaging._normalize_workspace(b)
+
+
+def commander_target(action: dict[str, Any]) -> dict[str, Any]:
+    """The action aimed at its commander's body by pane id; an action without a
+    commander, or whose commander has no body, comes back unchanged. A body in
+    another workspace than the job's is never sent to: the action comes back
+    marked, for the run to be skipped. Blocking."""
+    commander_id = action.get("commander_id")
+    if not commander_id:
+        return action
+    body = _commander_body(commander_id)
+    if body is None or not body.pane_id:
+        return action
+    if not _same_workspace(str(body.workspace or ""), str(action.get("workspace") or "")):
+        return {**action, _WORKSPACE_MISMATCH: True}
+    out = {k: v for k, v in action.items() if k not in ("pane_id", "pane_name")}
+    out["pane_id"] = body.pane_id
+    return out
+
+
+def commander_in_workspace(commander_id: str, workspace: str) -> bool:
+    """Does the commander list ``workspace`` among its workspaces? Blocking."""
+    from . import commander_service
+
+    try:
+        commander = commander_service.current().store.get(commander_id)
+    except Exception:  # noqa: BLE001 — unknown or unreadable: not provably the caller's
+        return False
+    return any(_same_workspace(str(w), workspace) for w in commander.workspaces or [])
+
+
+def _aims_at(action: dict[str, Any], pane: Any) -> bool:
+    if action.get("kind") != "message" or action.get("commander_id"):
+        return False
+    from . import agent_messaging
+
+    if action.get("pane_id"):
+        live = agent_messaging.current(action["pane_id"])
+        return action["pane_id"] == pane.pane_id or (live is not None and live.pane_id == pane.pane_id)
+    return bool(action.get("pane_name")) and action.get("pane_name") == pane.name \
+        and str(action.get("workspace") or "").rstrip("/") == str(pane.workspace_path or "").rstrip("/")
+
+
+class CommanderJobs:
+    """The commander_service Migrator for scheduler jobs. Its callbacks run on a
+    worker thread and write the store directly; ``changed`` tells the windows."""
+
+    def __init__(self, store: SchedulerStore, changed: Callable[[], None], clock: Callable[[], float]) -> None:
+        self.store = store
+        self._changed = changed
+        self._clock = clock
+
+    def upgrade(self, commander_id: str, pane_id: str) -> list[tuple[str, dict[str, Any]]]:
+        """Jobs aimed at ``pane_id`` (by id or by name) now go to the commander."""
+        from . import agent_messaging
+
+        pane = agent_messaging.current(pane_id)
+        if pane is None:
+            pane = type("Pane", (), {"pane_id": pane_id, "name": "", "workspace_path": ""})()
+        moved: list[tuple[str, dict[str, Any]]] = []
+        for job in self.store._list_jobs():
+            action = job.get("action") or {}
+            if is_system(job.get("owner")) or not _aims_at(action, pane):
+                continue
+            if self.store._set_action(job["id"], {**action, "commander_id": commander_id}):
+                moved.append((job["id"], dict(action)))
+        if moved:
+            log.info("scheduler: %d job(s) of pane %s now go to commander %s", len(moved), pane_id, commander_id)
+            self._changed()
+        return moved
+
+    def restore(self, commander_id: str, job_id: str, before: dict[str, Any], pane_id: str) -> None:
+        """The job's original action, onto the body's current pane id. A job
+        whose target was changed meanwhile is left as it is now."""
+        job = self.store._get_job(job_id)
+        if job is None or (job.get("action") or {}).get("commander_id") != commander_id:
+            return
+        action = dict(before)
+        if action.get("pane_id") and pane_id:
+            action["pane_id"] = pane_id
+        self.store._set_action(job_id, action)
+        state = dict(job.get("state") or {})
+        if state.pop(_COMMANDER_PAUSED, None):
+            self._resume(job, state)
+        self._changed()
+
+    def set_paused(self, commander_id: str, paused: bool) -> None:
+        """Archived: its enabled jobs are disabled, never deleted; resumed: only
+        those come back."""
+        changed = False
+        now_ms = int(self._clock() * 1000)
+        for job in self.store._list_jobs():
+            if (job.get("action") or {}).get("commander_id") != commander_id:
+                continue
+            state = dict(job.get("state") or {})
+            if paused and job["enabled"]:
+                state[_COMMANDER_PAUSED] = True
+                changed |= self.store._set_enabled(job["id"], False, state, now_ms, None, None)
+            elif not paused and state.pop(_COMMANDER_PAUSED, None):
+                self._resume(job, state)
+                changed = True
+        if changed:
+            self._changed()
+
+    def _resume(self, job: dict[str, Any], state: dict[str, Any]) -> None:
+        now_ms = int(self._clock() * 1000)
+        state["next_run_at"] = next_run_after(job["schedule"], now_ms)
+        self.store._set_enabled(job["id"], True, state, now_ms, None, None)
+
+    def summaries(self, commander_id: str) -> list[dict[str, Any]]:
+        return [{"kind": COMMANDER_MIGRATION_KIND, "ref_id": job["id"], "label": job["name"],
+                 "target": (job.get("action") or {}).get("pane_id") or (job.get("action") or {}).get("pane_name") or "",
+                 "paused": bool((job.get("state") or {}).get(_COMMANDER_PAUSED))}
+                for job in self.store._list_jobs()
+                if (job.get("action") or {}).get("commander_id") == commander_id]
+
+
 #: Carries "scheduled by <agent>" from a job to LiveBridge.deliver; never stored.
 TAINT_KEY = "_guard_taint_detail"
 
@@ -839,6 +1134,36 @@ def _with_origin(job: dict[str, Any]) -> dict[str, Any]:
 def _qualified(action: dict[str, Any]) -> str:
     """``<workspace path>/<pane name>`` — the qualified form cli_send resolves."""
     return f"{str(action['workspace']).rstrip('/')}/{action['pane_name']}"
+
+
+def _recorded_session(workspace: str, pane_id: str) -> str:
+    """The session the workspace's own record of ``pane_id`` holds, else "".
+
+    Looked up by that exact id only (a closed pane's record counts: closing parks
+    a conversation, it does not end it); never by a pane name."""
+    from . import app
+
+    project = app.project_store.peek(workspace)
+    for record in reversed(project.panes if project else []):
+        if record.pane_id == pane_id and record.origin != "pipeline":
+            return (record.session_id or "").strip()
+    return ""
+
+
+def _sole_live_pane(workspace: str, session_id: str) -> str:
+    """The one open pane of ``workspace`` running ``session_id``, else "" (none, or more
+    than one: then which of them the job meant is not known)."""
+    from . import agent_messaging, app
+
+    project = app.project_store.peek(workspace)
+    live: set[str] = set()
+    for record in project.panes if project else []:
+        if (record.session_id or "").strip() != session_id or record.spawn_status == "removed":
+            continue
+        entry = agent_messaging.current(record.pane_id)
+        if entry is not None and entry.realized and not getattr(entry, "offline", False):
+            live.add(entry.pane_id)
+    return next(iter(live)) if len(live) == 1 else ""
 
 
 def outcome_of_send(answer: dict[str, Any]) -> dict[str, Any]:
@@ -910,6 +1235,8 @@ class SchedulerService:
         self._runs: dict[str, tuple[asyncio.Task, bool]] = {}
         self._ticking = False
         self._settings: dict[str, int | None] | None = None
+        self._drain_task: asyncio.Task | None = None
+        self._level_unsubscribe: Callable[[], None] | None = None
 
     def now_ms(self) -> int:
         return int(self.clock() * 1000)
@@ -946,9 +1273,40 @@ class SchedulerService:
             self._catch_up_pending = {job["id"] for job in overdue}
             self._catch_up_task = asyncio.create_task(self._catch_up([j["id"] for j in overdue]))
         self._task = asyncio.create_task(self._run())
+        self._register_commander_hooks()
+        # A level change only wakes the loop; tick starts the replay.
+        self._level_unsubscribe = resource_monitor.add_listener(lambda *_args: self.wake())
+
+    def _register_commander_hooks(self) -> None:
+        from . import commander_service
+
+        loop = asyncio.get_running_loop()
+
+        def changed() -> None:
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._changed()))
+
+        self._commander_jobs = CommanderJobs(self.store, changed, self.clock)
+        commander_service.register_migrator(commander_service.Migrator(
+            kind=COMMANDER_MIGRATION_KIND, upgrade=self._commander_jobs.upgrade,
+            restore=self._commander_jobs.restore, set_paused=self._commander_jobs.set_paused))
+        commander_service.register_binding_summary(self._commander_jobs.summaries)
+
+    def _unregister_commander_hooks(self) -> None:
+        from . import commander_service
+
+        jobs = getattr(self, "_commander_jobs", None)
+        if jobs is not None:
+            commander_service.unregister_migrator(COMMANDER_MIGRATION_KIND)
+            commander_service.unregister_binding_summary(jobs.summaries)
+            self._commander_jobs = None
 
     async def close(self) -> None:
-        tasks = [t for t in (self._task, self._catch_up_task) if t is not None]
+        self._unregister_commander_hooks()
+        if self._level_unsubscribe is not None:
+            self._level_unsubscribe()
+            self._level_unsubscribe = None
+        tasks = [t for t in (self._task, self._catch_up_task, self._drain_task) if t is not None]
         tasks += [task for task, _manual in self._runs.values()]
         for task in tasks:
             task.cancel()
@@ -957,7 +1315,7 @@ class SchedulerService:
                 await task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
-        self._task = self._catch_up_task = None
+        self._task = self._catch_up_task = self._drain_task = None
         self._runs.clear()
 
     async def _run(self) -> None:
@@ -1006,6 +1364,7 @@ class SchedulerService:
         try:
             now = self.now_ms()
             nearest: int | None = None
+            deferred = False
 
             def consider(at: int) -> None:
                 nonlocal nearest
@@ -1025,6 +1384,10 @@ class SchedulerService:
                     continue
                 if not job["enabled"] or job["id"] in self._catch_up_pending:
                     continue
+                if state.get("deferred_at") is not None:
+                    # Held for the replay, which runs these in deferral order.
+                    deferred = True
+                    continue
                 backoff = state.get("backoff_until")
                 if backoff is not None and now < backoff:
                     consider(backoff)
@@ -1036,6 +1399,8 @@ class SchedulerService:
                     consider(due)
                     continue
                 await self._fire(job, now)
+            if deferred and not self._deferring() and (self._drain_task is None or self._drain_task.done()):
+                self._drain_task = asyncio.create_task(self._drain_deferred())
             if nearest is None:
                 return MAX_SLEEP_S
             return max(MIN_SLEEP_S, min(MAX_SLEEP_S, (nearest - now) / 1000))
@@ -1164,7 +1529,61 @@ class SchedulerService:
             )
         return None
 
+    def _deferring(self) -> bool:
+        return defer_heavy_enabled() and resource_monitor.current_level() == resource_monitor.CRITICAL
+
+    async def _defer(self, job: dict[str, Any], now: int) -> None:
+        """Hold a heavy job's slot: next_run_at stays, deferred_at marks it for
+        the replay. A slot already deferred keeps its place and its one row."""
+        async with self._lock:
+            fresh = await self.store.get_job(job["id"])
+            if fresh is None or fresh["state"].get("running_at") is not None:
+                return
+            state = fresh["state"]
+            if state.get("deferred_at") is not None:
+                return
+            state["deferred_at"] = now
+            state["last_status"] = "skipped"
+            state["last_skip_reason"] = SKIP_DEFERRED_RESOURCE
+            await self.store.set_state(job["id"], state)
+            await self.store.append_run(job["id"], {
+                "started_at": now, "ended_at": now, "status": "skipped",
+                "reason": SKIP_DEFERRED_RESOURCE,
+                "detail": "memory is critical; runs once it recovers",
+            })
+        await self._changed()
+
+    async def _drain_deferred(self) -> None:
+        """Run the deferred jobs one at a time, oldest deferral first. A level
+        that turns critical again stops the replay; the rest keep their place."""
+        try:
+            jobs = [j for j in await self.store.list_jobs() if j["state"].get("deferred_at") is not None]
+            jobs.sort(key=lambda j: j["state"]["deferred_at"])
+            for job in jobs:
+                if self._deferring():
+                    return
+                fresh = await self.store.get_job(job["id"])
+                if fresh is None or fresh["state"].get("deferred_at") is None:
+                    continue
+                held = fresh["state"]["deferred_at"]
+                if fresh["enabled"] and fresh["state"].get("running_at") is None:
+                    # Starting or skipping the slot clears deferred_at itself.
+                    task = await self._fire(fresh, self.now_ms())
+                    if task is not None:
+                        await asyncio.shield(task)
+                async with self._lock:
+                    # Disabled, removed from the slot by an edit, or never started.
+                    left = await self.store.get_job(job["id"])
+                    if left is not None and left["state"].get("deferred_at") == held:
+                        left["state"]["deferred_at"] = None
+                        await self.store.set_state(job["id"], left["state"])
+        finally:
+            self.wake()
+
     async def _fire(self, job: dict[str, Any], now: int) -> asyncio.Task | None:
+        if is_heavy(job) and self._deferring():
+            await self._defer(job, now)
+            return None
         reason = await self._gate(job, now)
         if reason is not None:
             async with self._lock:
@@ -1191,6 +1610,8 @@ class SchedulerService:
             if not manual and (not job["enabled"] or due is None or due > started):
                 return None
             job["state"]["running_at"] = started
+            if not manual:
+                job["state"]["deferred_at"] = None
             # Written before anything is dispatched: this is the reentry lock.
             await self.store.set_state(job_id, job["state"])
             if count:
@@ -1233,6 +1654,16 @@ class SchedulerService:
                 await self.bridge.notify_disabled(disabled)
             except Exception as err:  # noqa: BLE001 — the job is disabled either way
                 log.warning("scheduler: disabled-job notice failed: %s", err)
+        elif outcome.get("status") == "skipped" and outcome.get("reason") == SKIP_TARGET_GONE:
+            # Not silently: the run that missed its target is told at once, not
+            # only once the job stops after TARGET_GONE_DISABLE_AFTER of them.
+            job = await self.store.get_job(job_id)
+            notify = getattr(self.bridge, "notify_not_sent", None)
+            if job is not None and notify is not None:
+                try:
+                    await notify(job, outcome)
+                except Exception as err:  # noqa: BLE001 — the run is recorded either way
+                    log.warning("scheduler: not-sent notice failed: %s", err)
 
     async def _settle(
         self, job_id: str, started: int, outcome: dict[str, Any], manual: bool
@@ -1309,6 +1740,7 @@ class SchedulerService:
         state = job["state"]
         state["last_status"] = "skipped"
         state["last_skip_reason"] = reason
+        state["deferred_at"] = None
         state["next_run_at"] = next_run_after(job["schedule"], now)
         if job["schedule"]["kind"] == "once":
             await self.store.set_enabled(job["id"], False, state, now)
@@ -1364,6 +1796,9 @@ class SchedulerService:
                     return _not_owner(existing)
             now = self.now_ms()
             job = normalize_job(raw, existing, now)
+            refusal = await _commander_scope(actor, job["action"], existing)
+            if refusal is not None:
+                return refusal
             # Checked when saved, so a misspelt pipeline is refused now rather
             # than failing at its first run; an action saved unchanged is not
             # checked again (the pipeline may have been deleted since).

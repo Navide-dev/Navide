@@ -26,9 +26,12 @@ def test_keys_match() -> None:
     assert _ts_const("TEST_MAX_WORKERS_KEY") == repr(resource_limits.TEST_WORKERS_KEY)
     assert _ts_const("EVOLVE_RECLAIM_KEY") == repr(resource_limits.EVOLVE_RECLAIM_KEY)
     assert _ts_const("TRACK_DETACHED_KEY") == repr(resource_limits.TRACK_DETACHED_KEY)
+    assert _ts_const("STUCK_CHILD_TIMEOUT_KEY") == repr(resource_limits.STUCK_CHILD_TIMEOUT_KEY)
 
 
 def test_defaults_and_bounds_match() -> None:
     assert int(_ts_const("TEST_MAX_WORKERS_MAX")) == resource_limits.TEST_WORKERS_MAX
     assert int(_ts_const("EVOLVE_RECLAIM_DEFAULT_MINUTES")) == resource_limits.EVOLVE_RECLAIM_DEFAULT_MINUTES
     assert eval(_ts_const("EVOLVE_RECLAIM_MAX_MINUTES")) == resource_limits.EVOLVE_RECLAIM_MAX_MINUTES  # noqa: S307 — a literal product
+    assert int(_ts_const("STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES")) == resource_limits.STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES
+    assert eval(_ts_const("STUCK_CHILD_TIMEOUT_MAX_MINUTES")) == resource_limits.STUCK_CHILD_TIMEOUT_MAX_MINUTES  # noqa: S307 — a literal product

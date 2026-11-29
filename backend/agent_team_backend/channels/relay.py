@@ -77,6 +77,181 @@ _FREE_TEXT_RE = re.compile(
 # What cli_answer_prompt says of a menu it cannot answer (the chat relay can).
 COMPUTER_ONLY = "這題需要在電腦上操作（多選／自由輸入）"
 
+# What a relay prompt and its answers say in the chat, in every Navide UI language.
+# "yes" / "no" stay as typed: they are what parse_answer reads.
+STRINGS: dict[str, dict[str, str]] = {
+    "zh-TW": {
+        "allow": "允許", "deny": "拒絕", "option": "選項 {n}", "sep": "、",
+        "with_free": "（含自由輸入）", "free": "（自由輸入）",
+        "invalid_hint": "⚠️ 請回覆有效的選項編號：{hint}", "invalid": "⚠️ 請回覆有效的選項編號",
+        "prompt_head": "⏸ 分格需要確認（{kind}）",
+        "reply_yes_no": "回覆 yes {id} / no {id}",
+        "reply_no_local": "回覆 no {id}（這個動作需要在電腦前允許）",
+        "reply_no_permanent": "回覆 no {id}（允許會永久放行，請在電腦前操作）",
+        "hint_multi": "可複選，回覆 <編號,編號> {id}（例如 {example} {id}）",
+        "hint_multi_free": "；自由輸入：回覆 {free} {id} <你的文字>（可與其他編號並列，如 1,{free}）",
+        "hint_single": "回覆 <選項編號> {id}",
+        "hint_single_free": "；自由輸入：回覆 {free} {id} <你的文字>",
+        "hint_no_computer": "回覆 no {id}（允許請在電腦前操作）",
+        "submit": "送出",
+    },
+    "en-US": {
+        "allow": "Allow", "deny": "Deny", "option": "Option {n}", "sep": ", ",
+        "with_free": " (with free text)", "free": " (free text)",
+        "invalid_hint": "⚠️ Reply with a valid option number: {hint}", "invalid": "⚠️ Reply with a valid option number",
+        "prompt_head": "⏸ The pane needs a confirmation ({kind})",
+        "reply_yes_no": "Reply yes {id} / no {id}",
+        "reply_no_local": "Reply no {id} (allowing this action has to be done at the computer)",
+        "reply_no_permanent": "Reply no {id} (allowing would permit it permanently; do it at the computer)",
+        "hint_multi": "Several allowed: reply <number,number> {id} (e.g. {example} {id})",
+        "hint_multi_free": "; free text: reply {free} {id} <your text> (can go with other numbers, e.g. 1,{free})",
+        "hint_single": "Reply <option number> {id}",
+        "hint_single_free": "; free text: reply {free} {id} <your text>",
+        "hint_no_computer": "Reply no {id} (to allow, use the computer)",
+        "submit": "Submit",
+    },
+    "ja-JP": {
+        "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "sep": "、",
+        "with_free": "（自由入力あり）", "free": "（自由入力）",
+        "invalid_hint": "⚠️ 有効な選択肢の番号で返信してください：{hint}", "invalid": "⚠️ 有効な選択肢の番号で返信してください",
+        "prompt_head": "⏸ pane が確認を求めています（{kind}）",
+        "reply_yes_no": "返信 yes {id} / no {id}",
+        "reply_no_local": "返信 no {id}（この操作の許可はコンピューターの前で行ってください）",
+        "reply_no_permanent": "返信 no {id}（許可すると恒久的に許可されます。コンピューターの前で操作してください）",
+        "hint_multi": "複数選択可：返信 <番号,番号> {id}（例：{example} {id}）",
+        "hint_multi_free": "。自由入力：返信 {free} {id} <テキスト>（ほかの番号と並べられます。例：1,{free}）",
+        "hint_single": "返信 <選択肢の番号> {id}",
+        "hint_single_free": "。自由入力：返信 {free} {id} <テキスト>",
+        "hint_no_computer": "返信 no {id}（許可はコンピューターの前で行ってください）",
+        "submit": "送信",
+    },
+    "zh-CN": {
+        "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "sep": "、",
+        "with_free": "（含自由输入）", "free": "（自由输入）",
+        "invalid_hint": "⚠️ 请回复有效的选项编号：{hint}", "invalid": "⚠️ 请回复有效的选项编号",
+        "prompt_head": "⏸ 分格需要确认（{kind}）",
+        "reply_yes_no": "回复 yes {id} / no {id}",
+        "reply_no_local": "回复 no {id}（这个操作需要在电脑前允许）",
+        "reply_no_permanent": "回复 no {id}（允许会永久放行，请在电脑前操作）",
+        "hint_multi": "可多选，回复 <编号,编号> {id}（例如 {example} {id}）",
+        "hint_multi_free": "；自由输入：回复 {free} {id} <你的文字>（可与其他编号并列，如 1,{free}）",
+        "hint_single": "回复 <选项编号> {id}",
+        "hint_single_free": "；自由输入：回复 {free} {id} <你的文字>",
+        "hint_no_computer": "回复 no {id}（允许请在电脑前操作）",
+        "submit": "发送",
+    },
+    "ko-KR": {
+        "allow": "허용", "deny": "거부", "option": "옵션 {n}", "sep": ", ",
+        "with_free": " (직접 입력 포함)", "free": " (직접 입력)",
+        "invalid_hint": "⚠️ 유효한 옵션 번호로 답해 주세요: {hint}", "invalid": "⚠️ 유효한 옵션 번호로 답해 주세요",
+        "prompt_head": "⏸ pane이 확인을 기다려요 ({kind})",
+        "reply_yes_no": "답장 yes {id} / no {id}",
+        "reply_no_local": "답장 no {id} (이 작업의 허용은 컴퓨터 앞에서 해야 해요)",
+        "reply_no_permanent": "답장 no {id} (허용하면 영구적으로 허용돼요. 컴퓨터 앞에서 조작하세요)",
+        "hint_multi": "여러 개 선택 가능: 답장 <번호,번호> {id} (예: {example} {id})",
+        "hint_multi_free": "; 직접 입력: 답장 {free} {id} <내용> (다른 번호와 함께 쓸 수 있어요. 예: 1,{free})",
+        "hint_single": "답장 <옵션 번호> {id}",
+        "hint_single_free": "; 직접 입력: 답장 {free} {id} <내용>",
+        "hint_no_computer": "답장 no {id} (허용은 컴퓨터 앞에서 하세요)",
+        "submit": "보내기",
+    },
+    "es-ES": {
+        "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "sep": ", ",
+        "with_free": " (con texto libre)", "free": " (texto libre)",
+        "invalid_hint": "⚠️ Responde con un número de opción válido: {hint}", "invalid": "⚠️ Responde con un número de opción válido",
+        "prompt_head": "⏸ El pane necesita una confirmación ({kind})",
+        "reply_yes_no": "Responde yes {id} / no {id}",
+        "reply_no_local": "Responde no {id} (para permitir esta acción hay que estar en el ordenador)",
+        "reply_no_permanent": "Responde no {id} (permitirlo lo autoriza de forma permanente; hazlo desde el ordenador)",
+        "hint_multi": "Puedes marcar varias: responde <número,número> {id} (p. ej., {example} {id})",
+        "hint_multi_free": "; texto libre: responde {free} {id} <tu texto> (puede ir con otros números, p. ej., 1,{free})",
+        "hint_single": "Responde <número de opción> {id}",
+        "hint_single_free": "; texto libre: responde {free} {id} <tu texto>",
+        "hint_no_computer": "Responde no {id} (para permitirlo, usa el ordenador)",
+        "submit": "Enviar",
+    },
+    "fr-FR": {
+        "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "sep": ", ",
+        "with_free": " (avec texte libre)", "free": " (texte libre)",
+        "invalid_hint": "⚠️ Répondez avec un numéro d’option valide\u00a0: {hint}", "invalid": "⚠️ Répondez avec un numéro d’option valide",
+        "prompt_head": "⏸ Le pane demande une confirmation ({kind})",
+        "reply_yes_no": "Répondez yes {id} / no {id}",
+        "reply_no_local": "Répondez no {id} (autoriser cette action doit se faire depuis l’ordinateur)",
+        "reply_no_permanent": "Répondez no {id} (autoriser l’accorderait de façon permanente\u00a0; faites-le depuis l’ordinateur)",
+        "hint_multi": "Plusieurs choix possibles\u00a0: répondez <numéro,numéro> {id} (par ex. {example} {id})",
+        "hint_multi_free": "\u00a0; texte libre\u00a0: répondez {free} {id} <votre texte> (combinable avec d’autres numéros, par ex. 1,{free})",
+        "hint_single": "Répondez <numéro d’option> {id}",
+        "hint_single_free": "\u00a0; texte libre\u00a0: répondez {free} {id} <votre texte>",
+        "hint_no_computer": "Répondez no {id} (pour autoriser, utilisez l’ordinateur)",
+        "submit": "Envoyer",
+    },
+    "de-DE": {
+        "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "sep": ", ",
+        "with_free": " (mit Freitext)", "free": " (Freitext)",
+        "invalid_hint": "⚠️ Antworte mit einer gültigen Optionsnummer: {hint}", "invalid": "⚠️ Antworte mit einer gültigen Optionsnummer",
+        "prompt_head": "⏸ Das pane braucht eine Bestätigung ({kind})",
+        "reply_yes_no": "Antworte yes {id} / no {id}",
+        "reply_no_local": "Antworte no {id} (diese Aktion kann nur am Computer erlaubt werden)",
+        "reply_no_permanent": "Antworte no {id} (Erlauben würde es dauerhaft freigeben; bitte am Computer bedienen)",
+        "hint_multi": "Mehrfachauswahl: antworte <Nummer,Nummer> {id} (z. B. {example} {id})",
+        "hint_multi_free": "; Freitext: antworte {free} {id} <dein Text> (auch zusammen mit anderen Nummern, z. B. 1,{free})",
+        "hint_single": "Antworte <Optionsnummer> {id}",
+        "hint_single_free": "; Freitext: antworte {free} {id} <dein Text>",
+        "hint_no_computer": "Antworte no {id} (zum Erlauben den Computer verwenden)",
+        "submit": "Senden",
+    },
+    "pt-BR": {
+        "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "sep": ", ",
+        "with_free": " (com texto livre)", "free": " (texto livre)",
+        "invalid_hint": "⚠️ Responda com um número de opção válido: {hint}", "invalid": "⚠️ Responda com um número de opção válido",
+        "prompt_head": "⏸ O pane precisa de uma confirmação ({kind})",
+        "reply_yes_no": "Responda yes {id} / no {id}",
+        "reply_no_local": "Responda no {id} (permitir esta ação precisa ser feito no computador)",
+        "reply_no_permanent": "Responda no {id} (permitir liberaria de forma permanente; faça isso no computador)",
+        "hint_multi": "Pode marcar várias: responda <número,número> {id} (ex.: {example} {id})",
+        "hint_multi_free": "; texto livre: responda {free} {id} <seu texto> (pode ir com outros números, ex.: 1,{free})",
+        "hint_single": "Responda <número da opção> {id}",
+        "hint_single_free": "; texto livre: responda {free} {id} <seu texto>",
+        "hint_no_computer": "Responda no {id} (para permitir, use o computador)",
+        "submit": "Enviar",
+    },
+    "ru-RU": {
+        "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "sep": ", ",
+        "with_free": " (со свободным вводом)", "free": " (свободный ввод)",
+        "invalid_hint": "⚠️ Ответьте допустимым номером варианта: {hint}", "invalid": "⚠️ Ответьте допустимым номером варианта",
+        "prompt_head": "⏸ Pane ждёт подтверждения ({kind})",
+        "reply_yes_no": "Ответьте yes {id} / no {id}",
+        "reply_no_local": "Ответьте no {id} (разрешить это действие можно только за компьютером)",
+        "reply_no_permanent": "Ответьте no {id} (разрешение будет постоянным; сделайте это за компьютером)",
+        "hint_multi": "Можно выбрать несколько: ответьте <номер,номер> {id} (например, {example} {id})",
+        "hint_multi_free": "; свободный ввод: ответьте {free} {id} <ваш текст> (можно вместе с другими номерами, например 1,{free})",
+        "hint_single": "Ответьте <номер варианта> {id}",
+        "hint_single_free": "; свободный ввод: ответьте {free} {id} <ваш текст>",
+        "hint_no_computer": "Ответьте no {id} (чтобы разрешить, используйте компьютер)",
+        "submit": "Отправить",
+    },
+    "vi-VN": {
+        "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "sep": ", ",
+        "with_free": " (kèm nhập tự do)", "free": " (nhập tự do)",
+        "invalid_hint": "⚠️ Hãy trả lời bằng số lựa chọn hợp lệ: {hint}", "invalid": "⚠️ Hãy trả lời bằng số lựa chọn hợp lệ",
+        "prompt_head": "⏸ Pane cần xác nhận ({kind})",
+        "reply_yes_no": "Trả lời yes {id} / no {id}",
+        "reply_no_local": "Trả lời no {id} (muốn cho phép thao tác này phải làm tại máy tính)",
+        "reply_no_permanent": "Trả lời no {id} (cho phép sẽ mở vĩnh viễn; hãy thao tác tại máy tính)",
+        "hint_multi": "Có thể chọn nhiều: trả lời <số,số> {id} (ví dụ {example} {id})",
+        "hint_multi_free": "; nhập tự do: trả lời {free} {id} <nội dung> (có thể kèm số khác, như 1,{free})",
+        "hint_single": "Trả lời <số lựa chọn> {id}",
+        "hint_single_free": "; nhập tự do: trả lời {free} {id} <nội dung>",
+        "hint_no_computer": "Trả lời no {id} (muốn cho phép hãy dùng máy tính)",
+        "submit": "Gửi",
+    },
+}
+DEFAULT_LANGUAGE = "zh-TW"
+
+
+def text(lang: str, key: str, **kw: Any) -> str:
+    return STRINGS.get(lang, STRINGS[DEFAULT_LANGUAGE])[key].format(**kw)
+
 
 def new_request_id() -> str:
     return "".join(secrets.choice(ID_ALPHABET) for _ in range(ID_LENGTH))
@@ -266,57 +441,57 @@ def answer_payload(request: RelayRequest, choice: str, text: str = "") -> dict[s
     return {"kind": "question", "option": numbers[0], **({"text": text} if text else {})}
 
 
-def describe_answer(answer: dict[str, Any]) -> str:
+def describe_answer(answer: dict[str, Any], lang: str = DEFAULT_LANGUAGE) -> str:
     if answer["kind"] == "permission":
-        return "允許" if answer["choice"] == "allow" else "拒絕"
+        return text(lang, "allow" if answer["choice"] == "allow" else "deny")
     if answer["kind"] == "multi":
-        picked = "、".join(str(n) for n in answer["options"])
-        return f"選項 {picked}" + ("（含自由輸入）" if answer.get("text") else "")
-    return f"選項 {answer['option']}" + ("（自由輸入）" if answer.get("text") else "")
+        picked = text(lang, "sep").join(str(n) for n in answer["options"])
+        return text(lang, "option", n=picked) + (text(lang, "with_free") if answer.get("text") else "")
+    return text(lang, "option", n=answer["option"]) + (text(lang, "free") if answer.get("text") else "")
 
 
-def invalid_reply(request: RelayRequest) -> str:
+def invalid_reply(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
     """What a question answer that did not fit is told."""
     if request.multi or _free_text_option(request):
-        return f"⚠️ 請回覆有效的選項編號：{answer_hint(request)}"
-    return "⚠️ 請回覆有效的選項編號"
+        return text(lang, "invalid_hint", hint=answer_hint(request, lang))
+    return text(lang, "invalid")
 
 
-def prompt_text(request: RelayRequest, prompt: str) -> str:
-    lines = [f"⏸ pane 需要確認（{request.kind}）"]
+def prompt_text(request: RelayRequest, prompt: str, lang: str = DEFAULT_LANGUAGE) -> str:
+    lines = [text(lang, "prompt_head", kind=request.kind)]
     if prompt.strip():
         lines.append(prompt.strip())
     if request.kind == "question":
         for i, opt in _offered(request):
             lines.append(f"{i}. {opt}")
-        lines.append(answer_hint(request))
+        lines.append(answer_hint(request, lang))
     elif _allow_offered(request):
-        lines.append(f"回覆 yes {request.id} / no {request.id}")
+        lines.append(text(lang, "reply_yes_no", id=request.id))
     elif request.local_only:
-        lines.append(f"回覆 no {request.id}（這個動作需要在電腦前允許）")
+        lines.append(text(lang, "reply_no_local", id=request.id))
     else:
-        lines.append(f"回覆 no {request.id}（允許會永久放行，請在電腦前操作）")
+        lines.append(text(lang, "reply_no_permanent", id=request.id))
     return "\n".join(lines)
 
 
-def answer_hint(request: RelayRequest) -> str:
+def answer_hint(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
     """How to answer ``request`` from chat, in one line."""
     if request.kind == "question":
         free = _free_text_option(request)
         if request.multi:
             boxes = [i for i, _ in _offered(request) if i != free]
             example = ",".join(str(i) for i in boxes[:2]) or "1"
-            hint = f"可複選，回覆 <編號,編號> {request.id}（例如 {example} {request.id}）"
+            hint = text(lang, "hint_multi", id=request.id, example=example)
             if free:
-                hint += f"；自由輸入：回覆 {free} {request.id} <你的文字>（可與其他編號並列，如 1,{free}）"
+                hint += text(lang, "hint_multi_free", free=free, id=request.id)
             return hint
-        hint = f"回覆 <選項編號> {request.id}"
+        hint = text(lang, "hint_single", id=request.id)
         if free:
-            hint += f"；自由輸入：回覆 {free} {request.id} <你的文字>"
+            hint += text(lang, "hint_single_free", free=free, id=request.id)
         return hint
     if _allow_offered(request):
-        return f"回覆 yes {request.id} / no {request.id}"
-    return f"回覆 no {request.id}（允許請在電腦前操作）"
+        return text(lang, "reply_yes_no", id=request.id)
+    return text(lang, "hint_no_computer", id=request.id)
 
 
 def is_pending_command(body: str, identity: str = "") -> bool:
@@ -334,7 +509,7 @@ def is_pending_command(body: str, identity: str = "") -> bool:
 HELD_PROMPT_MAX = 300
 
 
-def held_text(request: RelayRequest) -> str:
+def held_text(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
     """The prompt, its options and how to answer, for a warning that may be read
     long after the prompt message itself scrolled away."""
     prompt = request.prompt.strip()
@@ -343,14 +518,14 @@ def held_text(request: RelayRequest) -> str:
     lines = [prompt] if prompt else []
     if request.kind == "question":
         lines += [f"{i}. {opt}" for i, opt in _offered(request)]
-    lines.append(answer_hint(request))
+    lines.append(answer_hint(request, lang))
     return "\n".join(lines)
 
 
-def buttons_for(request: RelayRequest) -> list[tuple[str, str]]:
+def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
     if request.kind == "permission":
-        deny = ("拒絕", f"{CALLBACK_PREFIX}{request.id}:n")
-        return [("允許", f"{CALLBACK_PREFIX}{request.id}:y"), deny] if _allow_offered(request) else [deny]
+        deny = (text(lang, "deny"), f"{CALLBACK_PREFIX}{request.id}:n")
+        return [(text(lang, "allow"), f"{CALLBACK_PREFIX}{request.id}:y"), deny] if _allow_offered(request) else [deny]
     if request.multi:
         return []  # without toggle_buttons, several boxes are picked with a typed list
     # A free-text row needs its text, which a button cannot carry.
@@ -358,12 +533,12 @@ def buttons_for(request: RelayRequest) -> list[tuple[str, str]]:
             if not is_free_text(opt)]
 
 
-def toggle_buttons(request: RelayRequest) -> list[tuple[str, str]]:
-    """A multi-select question's buttons: one per box, ticked or not, then 送出.
+def toggle_buttons(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
+    """A multi-select question's buttons: one per box, ticked or not, then submit.
     The free-text row needs its text, which a button cannot carry."""
     boxes = [(f"{'✓' if i in request.ticked else '☐'} {i}. {_MULTI_SELECT_RE.sub('', opt, count=1).strip()}"[:40],
               f"{CALLBACK_PREFIX}{request.id}:t{i}") for i, opt in _offered(request) if not is_free_text(opt)]
-    return [*boxes, ("送出", f"{CALLBACK_PREFIX}{request.id}:s")]
+    return [*boxes, (text(lang, "submit"), f"{CALLBACK_PREFIX}{request.id}:s")]
 
 
 def toggle(request: RelayRequest, n: int) -> bool:

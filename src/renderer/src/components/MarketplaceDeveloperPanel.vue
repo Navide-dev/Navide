@@ -25,6 +25,7 @@ import {
   submitMarketplaceForm,
 } from '../composables/useMarketplaceForms'
 import { ipcErrorMessage } from '../composables/usePluginInstallFlow'
+import { useCloudSignInFollow } from '../composables/useCloudSignInFollow'
 import { DEVELOPER_APPLICATION_FIELDS, revealInvisibleText } from '../../../shared/pluginAgentTools'
 import { diffDisclosure, type DisclosureDiff, type ManifestDisclosure } from '../../../shared/pluginDisclosure'
 import type {
@@ -49,6 +50,9 @@ import TestplaceInviteForm from './TestplaceInviteForm.vue'
 import TestplaceManager from './TestplaceManager.vue'
 
 const props = defineProps<{ backend: ReturnType<typeof useBackend> }>()
+// 0.2.51: the developer account is the Navide Cloud account; signing in or
+// out happens in the account window, which the parent opens.
+const emit = defineEmits<{ (e: 'open-account'): void }>()
 const { t, locale } = useI18n()
 const notify = useNotify()
 
@@ -220,11 +224,6 @@ function memberMessage(result: DeveloperCallResult): string {
 
 async function signIn(scope: 'account' | 'publish'): Promise<void> {
   const next = await run(`sign-in-${scope}`, () => api().signIn(scope))
-  if (next) await refresh()
-}
-
-async function signOut(): Promise<void> {
-  const next = await run('sign-out', () => api().signOut())
   if (next) await refresh()
 }
 
@@ -401,12 +400,20 @@ function versionStatus(row: DeveloperVersionRow): string {
   return t(`marketplace-developer.versions.status.${row.status ?? 'pending'}`)
 }
 
-// 0.2.43 #2b: a Navide Cloud sign-in doubles as the developer account sign-in
-// (no browser). Only on opening the page, so a Sign Out here stays signed out.
+// 0.2.43 #2b / 0.2.51: the developer account follows the Navide Cloud sign-in.
+// The main process keeps it in step in the background; opening the page only
+// brings it up to date sooner.
 async function syncCloudAccount(): Promise<void> {
   if (typeof api().syncCloudAccount !== 'function') return
   await run('refresh', () => api().syncCloudAccount())
 }
+
+// After a sign-in in the account window, pick the developer account up as soon as Cloud connects.
+useCloudSignInFollow((next) => {
+  const was = !!state.value && (state.value.signedIn.account || state.value.signedIn.publisher)
+  state.value = next
+  if (!was && (next.signedIn.account || next.signedIn.publisher)) void refresh()
+})
 
 onMounted(() => {
   void syncCloudAccount().then(refresh)
@@ -443,7 +450,7 @@ onMounted(() => {
       <h2 class="dev-title">{{ $t('marketplace-developer.account.title') }}</h2>
       <p class="dev-muted">{{ $t('marketplace-developer.account.desc') }}</p>
       <template v-if="state && (state.signedIn.account || state.signedIn.publisher)">
-        <p v-if="state.cloudMemberId" class="dev-muted" data-testid="developer-via-cloud">{{ $t('marketplace-developer.account.via-cloud') }}</p>
+        <p class="dev-muted" data-testid="developer-via-cloud">{{ $t('marketplace-developer.account.via-cloud') }}</p>
         <dl class="dev-facts">
           <dt>{{ $t('marketplace-developer.account.namespace') }}</dt>
           <dd>{{ state.namespace ?? $t('marketplace-developer.account.no-namespace') }}</dd>
@@ -464,20 +471,24 @@ onMounted(() => {
           <dd>{{ state.tokenExpiresAt.publisher ?? state.tokenExpiresAt.account ?? '—' }}</dd>
         </dl>
         <div class="dev-actions">
-          <button v-if="!state.signedIn.publisher" class="nv-btn nv-btn--primary nv-btn--sm" :disabled="busy !== null" @click="signIn('publish')">
-            {{ $t('marketplace-developer.account.sign-in-publish') }}
+          <!-- Publishing rights: one native confirm, then they follow the Navide Cloud account. -->
+          <button v-if="!state.signedIn.publisher" class="nv-btn nv-btn--primary nv-btn--sm" data-testid="developer-enable-publish" :disabled="busy !== null" @click="signIn('publish')">
+            {{ $t('marketplace-developer.account.enable-publish') }}
           </button>
-          <button class="nv-btn nv-btn--ghost nv-btn--sm" :disabled="busy !== null" @click="signOut">{{ $t('marketplace-developer.account.sign-out') }}</button>
+          <span v-else-if="state.publishAutoRenew" class="dev-chip" data-testid="developer-publish-auto-renew">{{ $t('marketplace-developer.account.publish-auto-renew') }}</span>
+        </div>
+        <p class="dev-muted" data-testid="developer-sign-out-hint">{{ $t('marketplace-developer.account.sign-out-hint') }}</p>
+      </template>
+      <template v-else>
+        <!-- The Registry refused the kept token (401): the shared identity wording. -->
+        <p v-if="state?.reauthRequired" class="dev-chip" data-testid="developer-needs-login">{{ $t('identity.status.needs-login') }}</p>
+        <p class="dev-muted" data-testid="developer-cloud-needed">{{ $t('marketplace-developer.account.cloud-needed') }}</p>
+        <div class="dev-actions">
+          <button class="nv-btn nv-btn--primary nv-btn--sm" data-testid="developer-open-account" @click="emit('open-account')">
+            {{ $t('marketplace-developer.account.open-account') }}
+          </button>
         </div>
       </template>
-      <div v-else class="dev-actions">
-        <button class="nv-btn nv-btn--primary nv-btn--sm" :disabled="busy !== null" @click="signIn('account')">
-          {{ busy === 'sign-in-account' ? $t('marketplace-developer.account.waiting') : $t('marketplace-developer.account.sign-in') }}
-        </button>
-        <button class="nv-btn nv-btn--sm" :disabled="busy !== null" @click="signIn('publish')">
-          {{ $t('marketplace-developer.account.sign-in-publish') }}
-        </button>
-      </div>
     </section>
 
     <section v-if="members" class="dev-section" data-testid="developer-members" :aria-label="$t('marketplace-developer.members.title')">

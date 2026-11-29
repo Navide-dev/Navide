@@ -110,6 +110,63 @@ class ActivityEvent:
     text: str = ""             # assistant message text for this turn, when the
                                # vendor log carries it; "" when unavailable
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
+    #: What this record shows the user, for the Formatted view: the steps of
+    #: a turn between its prompt and its final reply (see the *_entry helpers
+    #: below). Display only — no consumer judges a turn by them.
+    entries: list[dict[str, Any]] = field(default_factory=list, repr=False)
+
+
+#: Caps for an entry's text: a step's own words, a tool's input, its output.
+ENTRY_TEXT_MAX_CHARS = 20_000
+ENTRY_INPUT_MAX_CHARS = 2_000
+ENTRY_OUTPUT_MAX_CHARS = 8_000
+
+
+def _capped(text: str, cap: int) -> tuple[str, bool]:
+    return (text[:cap], True) if len(text) > cap else (text, False)
+
+
+def prompt_entry(text: str) -> dict[str, Any]:
+    """The user's prompt in full (FULL_PROMPT_MAX_CHARS), where `text` keeps
+    the 500-char copy every other consumer reads."""
+    return {"kind": "prompt", "text": text[:FULL_PROMPT_MAX_CHARS]}
+
+
+def text_entry(text: str) -> dict[str, Any]:
+    """Words the agent wrote mid-turn (not its final reply)."""
+    body, cut = _capped(text, ENTRY_TEXT_MAX_CHARS)
+    return {"kind": "text", "text": body, **({"truncated": True} if cut else {})}
+
+
+def tool_call_entry(call_id: str, name: str, tool_input: Any) -> dict[str, Any]:
+    """A tool the agent called; its input as the log records it, capped."""
+    if isinstance(tool_input, str):
+        shown = tool_input
+    else:
+        try:
+            shown = json.dumps(tool_input, ensure_ascii=False, indent=2)
+        except (TypeError, ValueError):
+            shown = str(tool_input)
+    body, cut = _capped(shown, ENTRY_INPUT_MAX_CHARS)
+    return {"kind": "tool_call", "id": str(call_id or ""), "name": str(name or ""),
+            "input": body, **({"truncated": True} if cut else {})}
+
+
+def tool_result_entry(call_id: str, output: str, *, is_error: bool = False) -> dict[str, Any]:
+    """What a tool call returned, capped; `id` pairs it with its call."""
+    body, cut = _capped(output, ENTRY_OUTPUT_MAX_CHARS)
+    return {"kind": "tool_result", "id": str(call_id or ""), "output": body,
+            **({"is_error": True} if is_error else {}), **({"truncated": True} if cut else {})}
+
+
+def image_entry(label: str, path: str = "") -> dict[str, Any]:
+    """An image attached to a prompt, as the placeholder the terminal shows;
+    `path` is the local file it is in, when the log names or carries it."""
+    if not path:
+        return {"kind": "image", "label": label}
+    from ..rich_images import remember
+
+    return {"kind": "image", "label": label, "path": remember(path)}
 
 
 def join_text_blocks(content: Any, block_type: str) -> str:

@@ -301,6 +301,25 @@
     "ranges-load-failed": "アドレス範囲を読み込めませんでした。",
     "ranges-save-failed": "変更を保存できませんでした。もう一度お試しください。"
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud に再ログインが必要です。デバイス同期、Navide マーケットプレイスへの公開、共有は一時停止中です。ローカルの CLI ペインとチャット bot には影響しません。",
+      "marketplace-expiring": "Navide マーケットプレイスの開発者トークンは {days} 日以内に期限切れになります。Navide Cloud に再ログインすると更新されます。",
+      "marketplace-expired": "Navide マーケットプレイスの開発者トークンの期限が切れ、公開が止まっています。Navide Cloud に再ログインすると再開します。",
+      "marketplace-needs-login": "Navide マーケットプレイスがこのコンピューターの開発者トークンを受け付けなくなりました。Navide Cloud に再ログインしてください。",
+      "cli-needs-login": "CLI アカウント「{name}」のログインの期限が切れました。再ログインしてください。",
+      "bot-needs-login": "チャット bot「{name}」のトークンが拒否され、この bot は送受信を止めました。トークンを設定し直してください。",
+      "sign-in-again": "再ログイン"
+    },
+    "status": {
+      "signed-in": "ログイン済み",
+      "needs-login": "再ログインが必要",
+      "expired": "期限切れ",
+      "expiring": "まもなく期限切れ",
+      "not-set": "未設定",
+      "signed-out": "未ログイン"
+    }
+  },
   "spawn": {
     "model": {
       "label": "モデル",
@@ -475,9 +494,12 @@
     "push-badge-title-direct": "ペインの入力欄を経由せず CLI に直接渡したため、入力途中の内容が一緒に送信されることはありません",
     "expand-rail": "CLI 間メッセージを展開",
     "leftover-cleared-title": "入力欄をクリアしました・{pane}",
-    "leftover-cleared-body": "メッセージを届ける前に、中断で入力欄に残ったテキストを Navide がクリアしました（一緒に送信されないように）。「元に戻す」で Enter を押さずに入力欄へ戻します。",
+    "leftover-cleared-title-count": "入力欄をクリアしました ×{count}・{pane}",
+    "leftover-cleared-body": "メッセージを届ける前に、中断で入力欄に残ったテキストを Navide がクリアしました（一緒に送信されないように）。「元に戻す」で Enter を押さずに入力欄へ戻します。テキストは「メッセージ」パネルにも残ります。",
     "leftover-restore": "元に戻す",
-    "leftover-copy": "コピー"
+    "leftover-copy": "コピー",
+    "leftover-delete": "削除",
+    "leftover-section-title": "クリアした入力欄のテキスト"
   },
   "shutdown": {
     "title": "終了中…",
@@ -729,11 +751,71 @@
       "terminal-title": "元のターミナルを表示",
       "rich-title": "エージェントの返答を整形して表示",
       "unsupported": "このペインでは整形表示を使えません：Navide はこの CLI のターンのテキストを読み取れません。",
-      "empty": "このウィンドウを開いてからの返答を表示します。全履歴はターミナルに戻すと見られます。",
+      "empty": "この会話にはまだ返答がありません。エージェントがターンを終えるたびにここに表示されます。",
+      "loading": "この会話を読み込んでいます…",
+      "reload": "CLI のログから会話を読み込み直す",
+      "load-older": "以前の返答を表示",
+      "unavailable": {
+        "no-session": "このペインには Navide が読める会話がまだないため、これからの返答だけを表示します。全履歴はターミナルで見られます。",
+        "file-missing": "この会話のログファイルが見つからないため、このウィンドウを開いてからの返答だけを表示します。全履歴はターミナルで見られます。",
+        "failed": "この CLI のログを読めなかったため、このウィンドウを開いてからの返答だけを表示します。↻ で再試行するか、ターミナルで全履歴を見てください。"
+      },
       "copy": "コピー",
       "copied": "コピーしました",
       "you": "あなた",
-      "truncated": "…（長すぎるため省略しました。全文はターミナルに戻すと見られます）"
+      "truncated": "…（長すぎるため省略しました。全文はターミナルに戻すと見られます）",
+      "full": {
+        "truncated": "…（長すぎるため、最初の 10 万文字を表示しています）",
+        "show": "全文を表示",
+        "loading": "全文を読み込み中…",
+        "failed": "全文を読み込めませんでした。もう一度お試しいただくか、ターミナルに切り替えてご確認ください。",
+        "rendering": "全文を表示中…（{done}/{total}）"
+      },
+      "interrupt": {
+        "running": "実行中…",
+        "hint": "Esc で中断",
+        "stop": "中断",
+        "stop-title": "エージェントを中断します（サイドバーの STOP と同じ）"
+      },
+      "input": {
+        "placeholder": "CLI へのメッセージ：Enter で送信、⇧↩ で改行",
+        "label": "CLI への入力",
+        "closed": "このペインの CLI は終了しているため、入力できません。"
+      },
+      "prompt": {
+        "title": "回答を待っています",
+        "hint": "選択肢をクリックするか、Terminal と同じく ↑ ↓ と Enter で選びます。Esc は「いいえ」です。",
+        "submit": "送信",
+        "text-placeholder": "回答を入力",
+        "send-text": "送信",
+        "yes": "はい",
+        "no": "いいえ",
+        "raw": "Navide はこのプロンプトを選択肢として読み取れませんでした。Terminal の表示どおりに示します。キー入力はそのまま CLI に届きます。"
+      },
+      "live": {
+        "title": "ライブ画面",
+        "keys-hint": "クリックすると、ターミナルと同じく矢印キーと Enter で操作できます",
+        "open": "ライブ画面を表示",
+        "expand": "画面全体を表示",
+        "collapse": "縮小",
+        "dismiss": "閉じる（画面が変わると再表示）"
+      },
+      "steps": {
+        "dropped": "このターンの前半のステップは表示を軽くするため省略しました。Terminal にはすべて残っています。",
+        "show-earlier": "前のステップを表示（{count}）",
+        "tool": "ツール",
+        "input": "入力",
+        "show-input": "入力をすべて表示",
+        "hide-input": "入力を閉じる",
+        "output": "出力",
+        "error": "エラー",
+        "no-output": "出力なし",
+        "show-all": "すべて表示",
+        "show-less": "折りたたむ",
+        "cut": "…（ここで省略 — 全文は Terminal にあります）",
+        "running": "実行中…",
+        "image": "添付画像"
+      }
     }
   },
   "action": {
@@ -1035,6 +1117,11 @@
       "evolve-reclaim": "タイムアウトした自己進化ペインを回収",
       "evolve-reclaim-hint": "自己進化の実行が制限時間を過ぎても報告しない場合、アイドルになりこの時間が経過した時点でそのペインを回収します（ワンクリックで再開できるカードになり、閉じられはしません）。オフにすると、従来どおりそのようなペインを開いたままにします。",
       "evolve-reclaim-value": "タイムアウト後の分数",
+      "stuck-child": "停止したプロセスをペインに知らせる",
+      "stuck-child-hint": "エージェントのペインが起動したプロセス（dev サーバー、ブラウザースクリプト、テスト）がこの時間 CPU の進捗を示さないと、Navide は起動したペインに PID 付きで一度だけ知らせ、記録した PID で止めてもらいます。Navide 自身はプロセスを止めません。待ち受け中のサーバーと CLI 自身の補助プロセスは対象外です。",
+      "stuck-child-value": "進捗のない分数",
+      "defer-heavy-jobs": "メモリ逼迫時は重いスケジュールジョブを延期",
+      "defer-heavy-jobs-hint": "重いジョブ（policy.heavy）としてマークしたスケジュールは、メモリが逼迫している間は待機し、回復後に順番に実行されます。キャンセルや破棄はしません。手動実行したジョブとマークのないジョブは待機しません。",
       "detached": "閉じたペインが残したサーバーを追跡",
       "detached-hint": "新しいペインには動作に影響しない NAVIDE_PANE_MARK 変数が付きます。エージェントがバックグラウンドで起動した開発サーバーはこれを引き継ぐため、ペインが閉じた後もここに一覧表示できます。「停止」を押さない限り、何も停止されません。",
       "detached-find": "残ったサーバーを探す",
@@ -1047,7 +1134,17 @@
       "focused-reclaim-value": "操作がない時間（時間）",
       "spotlight": "Spotlight のインデックス",
       "spotlight-hint": "Spotlight は node_modules と Navide 自身の隠しフォルダーをもともとスキップしますが、リポジトリ内のビルド出力（dist、out、build）や追加の worktree はインデックスするため、エージェントがビルドやテストをしている間ずっと負荷がかかることがあります。Navide はこの設定を変更しません。これらのフォルダーは、Spotlight の検索プライバシーリストにご自身で追加してください。",
-      "spotlight-open": "Spotlight 設定を開く"
+      "spotlight-open": "Spotlight 設定を開く",
+      "memory-reclaim": "メモリ逼迫時にアイドルペインを回収",
+      "memory-reclaim-hint": "メモリの逼迫が 2 分続くか、同時に動く CLI が下の上限を超えると、Navide は作業を終えて最も長くアイドルなペインから回収します。ペインは閉じられず、ワンクリックで再開できるカードになります。作業中・回答待ち・フォーカス中・loop やスケジュールあり・未送信の入力やキュー中のメッセージがあるペインは常に残します。",
+      "memory-reclaim-idle": "アイドル時間の下限（分）",
+      "memory-reclaim-max": "同時に動かす CLI の上限",
+      "resource-monitor": "メモリ圧迫の監視",
+      "resource-monitor-hint": "15 秒ごとにこのコンピュータのメモリ圧迫、スワップ、負荷、圧縮メモリを読み取り、ステータスバーに「正常／警告／危険」を表示します。読み取るだけで、何も停止・回収しません。",
+      "resource-snapshot": "危険時に診断スナップショットを保存",
+      "resource-snapshot-hint": "メモリが「危険」になったとき、アプリのデータフォルダの diagnostics/ にスナップショットを書き出します（上位 30 プロセス、プロセスとペインの対応、スワップ、負荷、スケジュールの待ち行列。メッセージ本文や秘密情報は含みません）。最新 10 件を保持します。",
+      "resource-alerts": "危険時に Telegram で通知",
+      "resource-alerts-hint": "メモリが「危険」になったとき、メイン bot が空きメモリ、スワップ、メモリを多く使っている 5 つのペインを知らせ、「アイドルのペインを回収」ボタンを付けます（押したときだけ実行）。通知は 30 分に 1 回までです。"
     },
     "search": {
       "placeholder": "設定を検索…",
@@ -1256,6 +1353,10 @@
         "general-scheduler-runs": {
           "title": "スケジュールの 1 日の実行回数",
           "summary": "スケジュールジョブと agent のジョブを 1 日に何回実行するか"
+        },
+        "local-accounts": {
+          "title": "ローカルアカウント",
+          "summary": "このコンピューターの CLI アカウント、Git、チャット bot、Navide プラグインと Webhook のキーを一覧表示：状態と保存場所。キーはクラウドに送られません。"
         }
       },
       "no-results": "一致する設定はありません"
@@ -2235,7 +2336,8 @@
       "appLock": "App Lock",
       "keybindings": "ショートカット",
       "updates": "更新",
-      "help": "ヘルプ"
+      "help": "ヘルプ",
+      "localAccounts": "ローカルアカウント"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2408,7 @@
             "title": "すべての設定を検索できるわけではありません",
             "text": "検索インデックスは手作業で管理する一覧です。<strong>「{agents}」「{layout}」「{notifications}」「{security}」「{channels}」の各タブには登録項目がありません</strong>。そのため、これらのタブ内の設定は検索できず、タブを直接開く必要があります。CLI エージェントの項目をクリックすると、いずれかの CLI の設定ドロワーが直接開きます（「CLI エージェントとアカウント」を参照）。"
           },
-          "h2": "27 個のタブ",
+          "h2": "28 個のタブ",
           "tabTable": {
             "group": "グループ",
             "tab": "タブ",
@@ -2421,6 +2523,10 @@
             "help": {
               "what": "閲覧用のリファレンスです。上部のトピックタブでマニュアルのページを切り替えます",
               "more": "現在読んでいるタブ"
+            },
+            "localAccounts": {
+              "what": "このコンピューターが保管する認証情報の一覧：CLI アカウント、Git、チャット bot、Navide プラグインの secrets、Webhook キー。名前・状態・保存場所のみ",
+              "more": "各グループのボタンから管理ページへ"
             }
           },
           "note": "「ヘルプ」タブには設定項目はありません。<strong>トピックタブ</strong>が横に並び、トピックごとに 1 ページあります。現在のページは「設定とシステム」です。<strong>個々の設定タブに専用のヘルプはなく</strong>、すべてここにまとめられています。設定の検索でヘルプ項目に一致すると、「ヘルプ」タブに切り替わり、<strong>対応するトピックに移動します</strong>。メインウィンドウやネイティブメニューから直接開く項目はないため、設定から開いてください。設定一式を別のマシンに移す機能は、ウィンドウ下部ではなく、<strong>一般 ▸ 設定管理</strong>（セクション 2）にあります。"
@@ -6941,6 +7047,25 @@
         "manage-hint-unreachable": "組織サイトに今は接続できません。しばらくしてからもう一度お試しください。",
         "reshare-hint": "所有者が teams.navide.dev でこのマシンを再び公開したら、もう一度 6 桁でペアリングしてください",
         "rejoin-hint": "所有者が組織に戻ってこのマシンを公開したら、もう一度 6 桁でペアリングしてください"
+      },
+      "account": {
+        "title": "Navide Cloud アカウント",
+        "state-signed-in": "サインイン済み",
+        "state-offline": "サインイン済み（現在接続できません）",
+        "state-signed-out": "未サインイン",
+        "sign-in": "Navide Cloud にサインイン",
+        "manage": "アカウントを管理",
+        "hint": "クラウドのアカウントはこの 1 つだけです。1 回サインインすれば下のすべてのサービスが使えます。",
+        "service-sync": "デバイス同期とペアリング",
+        "service-developer": "Navide マーケットプレイスの開発者と公開",
+        "service-registry": "Registry のインストールと更新",
+        "service-share": "共有リンク · Testplace",
+        "included": "含まれています",
+        "needs-sign-in": "サインイン後に利用可能",
+        "dev-account": "開発者アカウント有効",
+        "dev-publisher": "{namespace} に公開可能",
+        "dev-pending": "このアカウントで有効化中…",
+        "local-note": "CLI アカウント、チャット bot、Navide プラグインの鍵などのローカル認証情報はこのコンピューターに残り、Navide Cloud にはアップロードされません。"
       }
     },
     "sync": {
@@ -7311,9 +7436,9 @@
       "state-unconfigured": "未ログイン",
       "state-connecting": "接続中…",
       "state-waiting-for-keychain": "キーチェーンの応答待ち",
-      "state-connected": "接続済み",
+      "state-connected": "ログイン済み",
       "state-unreachable": "サーバーに接続できません",
-      "state-unauthorized": "アクセストークンが拒否されました",
+      "state-unauthorized": "再ログインが必要",
       "policy": {
         "title": "このデバイスのペインに指示を送れる相手",
         "hint": "他のデバイスから届くメッセージにのみ適用されます。このデバイス上のエージェントには影響しません。",
@@ -7976,6 +8101,57 @@
       "agent-total-hint": "agent が作成したすべてのジョブの合計です。対象 CLI のクォータが尽きている回は引き続きスキップされます。",
       "no-cap": "無制限",
       "save-failed": "スケジュールの設定を保存できませんでした"
+    },
+    "localAccounts": {
+      "notice": "Navide がこのコンピューターに保管しているアカウントとキーです。キーはこのコンピューターのキーチェーンまたは暗号化ファイルにのみ保存され、Navide Cloud にはアップロードされません。このページは名前と状態だけを表示し、キーの値は表示しません。",
+      "loading": "読み込み中…",
+      "unavailable": "現在この項目の状態を読み取れません。",
+      "cli": {
+        "title": "CLI アカウント",
+        "empty": "まだ CLI アカウントにサインインしていません。",
+        "open": "CLI アカウントを管理",
+        "default": "既定",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Git アカウント",
+        "empty": "Git アカウントはまだありません。",
+        "open": "Git アカウントを管理"
+      },
+      "bots": {
+        "title": "チャット bot",
+        "empty": "チャット bot はまだ設定されていません。",
+        "open": "チャットを管理"
+      },
+      "plugins": {
+        "title": "Navide プラグインのキー",
+        "empty": "このコンピューターにキーを保存している Navide プラグインはありません。",
+        "open": "Navide プラグインを管理",
+        "count": "{count} 個のキー"
+      },
+      "webhooks": {
+        "title": "Webhook キー",
+        "empty": "Webhook トリガーはまだありません。",
+        "open": "Webhook を管理",
+        "count": "トリガー {count} 個、有効 {enabled} 個",
+        "rowTitle": "Webhook トリガー"
+      },
+      "state": {
+        "signedIn": "サインイン済み",
+        "signedOut": "未サインイン",
+        "saved": "保存済み",
+        "connected": "接続中",
+        "stopped": "停止",
+        "error": "接続エラー",
+        "disabled": "無効",
+        "enabled": "有効"
+      },
+      "storage": {
+        "keychain": "キーチェーン · クラウドに送らない",
+        "dpapi": "Windows DPAPI · クラウドに送らない",
+        "file": "本人のみ読めるファイル · クラウドに送らない",
+        "safeStorage": "暗号化ファイル · クラウドに送らない"
+      }
     }
   },
   "label": {
@@ -8095,6 +8271,7 @@
     "auto-answers": "— エージェントからのすべての質問に LLM が自動回答",
     "manual-confirm": "手動で確認",
     "agents": "エージェント",
+    "commanders": "Commanders",
     "pipeline": "パイプライン",
     "explorer": "エクスプローラー",
     "git": "Git",
@@ -8539,6 +8716,10 @@
     },
     "scheduler-disabled": "スケジュール「{name}」を停止しました：対象ペインが存在しません",
     "scheduler-disabled-note": "対象ペインが {n} 回続けて見つからなかったため、自動的に停止しました。スケジュールパネルの「再バインド」で既存のペインを指定してから、再度有効にしてください。",
+    "scheduler-not-sent": "スケジュール「{name}」は今回送信されませんでした：対象ペインが見つかりません",
+    "scheduler-not-sent-note": "対象ペインが存在しないため、今回の内容は送信されませんでした。「対象を再指定」でペインを選んでください。",
+    "scheduler-not-sent-wake-note": "対象ペインが開いておらず、起動できませんでした（{code}）。今回の内容は送信されていません。「対象を再指定」でペインを選ぶか、先にそのペインを開いてください。",
+    "scheduler-retarget": "対象を再指定",
     "quota": {
       "status": {
         "detected": "{agent}：{source} の利用枠を使い切りました",
@@ -9588,6 +9769,7 @@
       "missed": "スキップ：時刻を逃した",
       "interrupted": "スキップ：中断",
       "budget_global": "スキップ：agent の 1 日の合計に到達",
+      "deferred_resource": "リソースのため延期：メモリが逼迫、回復後に実行",
       "expired": "期限切れ：agent のジョブが 7 日間更新されていません",
       "unknown": "スキップ",
       "empty": "スキップ：リリースなし",
@@ -10044,7 +10226,16 @@
           "desc": "各ワークスペースの .agent-team ディレクトリにあるその他の項目。"
         }
       }
-    }
+    },
+    "auto-reclaimed": "メモリが逼迫したため、作業を終えたアイドル状態のペイン {count} 個を回収しました：{names}。カードをクリックすると再開できます。",
+    "label": "メモリ",
+    "level": {
+      "normal": "正常",
+      "warning": "警告",
+      "critical": "危険"
+    },
+    "title-empty": "メモリの状態を読み取り中",
+    "machine-title": "このコンピュータ：空き {available}／{total}、スワップ使用 {swap}、負荷 {load}"
   },
   "account": {
     "title": "Navide Cloud",
@@ -11952,7 +12143,7 @@
     },
     "account": {
       "title": "開発者アカウント",
-      "desc": "Navide Cloud アカウントでサインインすると、開発者の申請、Navide プラグインの公開、審査状況の確認ができます。サインイン情報と署名鍵は Navide がこのコンピューターの安全な保存領域に保管し、エージェントには見えません。",
+      "desc": "開発者アカウントは Navide Cloud アカウントそのものです。Navide Cloud にサインインすれば、開発者資格の申請、Navide プラグインの公開、審査の確認ができ、別のサインインは不要です。トークンと署名鍵はこのコンピューターの安全な保管領域にだけ保存され、エージェントからは見えません。",
       "namespace": "名前空間",
       "no-namespace": "まだありません（申請が承認されると付与されます）",
       "key": "署名鍵",
@@ -11962,11 +12153,12 @@
       "key-conflict": "Registry にはこのパブリッシャーの別の署名鍵（フィンガープリント {fingerprint}）がすでに登録されています。多くは navide-plugin CLI 用に登録した鍵です。この Navide から公開するにはその鍵を置き換える必要があります。置き換えるまで CLI からの公開はそのまま使えます。",
       "replace-key": "この Navide の鍵に置き換える",
       "expires": "サインインの期限",
-      "sign-in": "Navide Cloud でサインイン",
-      "sign-in-publish": "公開者としてサインイン",
-      "via-cloud": "Navide Cloud アカウントでサインイン済みです。ブラウザーで別途サインインする必要はありません。",
-      "sign-out": "サインアウト",
-      "waiting": "ブラウザーでの操作を待っています…"
+      "via-cloud": "Navide Cloud アカウントを使用中です。Navide がバックグラウンドで自動更新します。",
+      "enable-publish": "公開権限を有効にする",
+      "publish-auto-renew": "公開権限は有効です。Navide Cloud アカウントとともに自動更新されます",
+      "sign-out-hint": "サインアウトするには Navide Cloud からサインアウトしてください。開発者アカウントも一緒にサインアウトします。",
+      "cloud-needed": "Navide Cloud にサインインしていません。サインインすると開発者アカウントが自動で有効になります。",
+      "open-account": "Navide Cloud にサインイン"
     },
     "application": {
       "title": "開発者の申請",
@@ -12863,5 +13055,215 @@
     "failing": "エラー／クォータ切れ",
     "enter-room": "この部屋に入る",
     "floor": "{n}F"
+  },
+  "commander": {
+    "list": {
+      "title": "コマンダー",
+      "new": "＋ 新しいコマンダー",
+      "empty": "コマンダーはまだありません。新しく作るか、いま会話しているペインをコマンダーにアップグレードしてください。",
+      "error": "コマンダーを読み込めませんでした（{error}）",
+      "sub-working": "{agent} · 作業中のペイン {count}",
+      "sub-standby": "{agent} · 待機中",
+      "sub-no-body": "{agent} · 開いているペインなし",
+      "unassigned": "所属のないペイン",
+      "expand": "割り当てたペインを表示",
+      "collapse": "割り当てたペインを隠す"
+    },
+    "state": {
+      "working": "作業中",
+      "waiting": "回答待ち",
+      "reported": "報告済み",
+      "idle": "完了・未報告",
+      "stalled": "停止している可能性",
+      "gone": "閉じた"
+    },
+    "chip": {
+      "dispatched-by": "{name} が割り当てました。クリックすると割り当て元を表示します。",
+      "state": "Navide が検出：{state}",
+      "body": "コマンダー",
+      "body-tooltip": "このペインはコマンダー「{name}」の現在の本体です。クリックすると設定を開きます。"
+    },
+    "detail": {
+      "aria": "コマンダーの詳細",
+      "close": "閉じる (Esc)",
+      "duty-line": "役割：{duty}",
+      "duty-none": "役割はまだ書かれていません",
+      "workspace": "ワークスペース {name}",
+      "open-pane": "会話ペインを開く",
+      "no-pane": "このコマンダーはいま開いているペインがありません",
+      "standby": "待機中",
+      "offline": "ペインなし",
+      "tab-overview": "概要",
+      "tab-duty": "役割とメモリ",
+      "tab-bindings": "紐付け {count}",
+      "tab-tree": "割り当てツリー {count}",
+      "tab-log": "ログ",
+      "identity": "アイデンティティ",
+      "cli": "CLI",
+      "model": "モデル",
+      "model-default": "アカウントの既定",
+      "account": "アカウント",
+      "account-default": "CLI の既定",
+      "body": "現在のペイン",
+      "body-none": "なし",
+      "skills": "スキル",
+      "mcp": "MCP",
+      "none": "なし",
+      "memory": "長期メモリ",
+      "memory-size": "{count} 行",
+      "memory-note": "CLI ではなく Navide に保存されます",
+      "bindings-title": "紐付け（ペインではなくコマンダーに付きます）",
+      "bindings-empty": "紐付けはまだありません。このコマンダーに移したチャットとスケジュールがここに表示されます。",
+      "binding-active": "有効",
+      "binding-paused": "一時停止中",
+      "dispatch-title": "割り当て状況（Navide が検出）",
+      "dispatch-none": "まだ何も割り当てていません。",
+      "dispatch-note": "「停止している可能性」は、作業中のペインが {minutes} 分以上出力していないことを表します。Navide はコマンダーに知らせますが、ペインを止めたり起こしたりはしません。",
+      "tree-empty": "まだ何も割り当てていません。",
+      "go-pane": "ペインへ移動",
+      "dispatched-by": "（{name} が割り当て）",
+      "task": "タスク：{task}",
+      "stall-banner": "「{name}」が {minutes} 分以上出力していません。Navide がコマンダーに知らせました。",
+      "duty-label": "役割",
+      "duty-placeholder": "このコマンダーが担当すること",
+      "stall-minutes": "停止の通知までの時間（分）",
+      "save": "保存",
+      "saved": "保存しました",
+      "memory-readonly": "長期メモリ（読み取り専用）",
+      "memory-empty": "メモリはまだありません。",
+      "log-empty": "割り当ての記録はまだありません。",
+      "log-opened": "開始 {time}",
+      "log-closed": "終了 {time}",
+      "log-open": "進行中",
+      "downgrade": "通常のペインに戻す",
+      "downgrade-hint": "ペインは開いたままです。チャットとスケジュールは元どおりペインに戻ります。",
+      "archive": "アーカイブ",
+      "archive-hint": "紐付けは一時停止され、削除はされません。",
+      "confirm-again": "もう一度クリックして確定"
+    },
+    "swap": {
+      "open": "CLI を切り替え",
+      "open-hint": "このコマンダーを別の CLI やアカウントで動かします。名前、役割、メモリ、紐付けは引き継がれます。",
+      "title": "CLI を切り替え · {name}",
+      "current": "現在：{agent} · {account}",
+      "loading": "読み込み中…",
+      "to": "切り替え先",
+      "account": "アカウント",
+      "account-live": "現在サインイン中のアカウント",
+      "account-note": "1 つのペインを別のアカウントで動かせるのは Claude Code だけです。ほかの CLI は現在サインイン中のアカウントを使います。",
+      "carry": "引き継ぐもの",
+      "carry-name": "名前と役割",
+      "carry-memory": "メモリ {count} 行",
+      "carry-skills": "スキル {count} 件",
+      "carry-bindings": "紐付け {count} 件",
+      "carry-dispatches": "割り当てたペイン {count} 件",
+      "left": "引き継がないもの",
+      "left-session": "現在のペインにある {agent} の会話（削除せずに残します）",
+      "left-none": "なし：このコマンダーにはまだペインがありません",
+      "how": "切り替えの流れ",
+      "how-text": "Navide は {agent} のペインを開き、役割とメモリを渡して、チャットとスケジュールをそちらへ移します。途中で失敗した場合は、すべて元に戻します。",
+      "old": "切り替え後の現在のペイン",
+      "old-keep": "開いたままにする",
+      "old-retire": "片付ける（会話は残す）",
+      "submit": "{agent} に切り替え",
+      "working": "切り替え中…",
+      "cancel": "キャンセル",
+      "done": "「{name}」で {agent} に切り替えました。",
+      "done-truncated": "メモリが長かったため、全文をファイルに保存し、新しいペインが読めるようにしました。",
+      "retire-failed": "古いペインを片付けられませんでした。確認が済んだら手動で閉じてください。"
+    },
+    "create": {
+      "title": "Navide bot を作成",
+      "upgrade-title": "コマンダーにアップグレード",
+      "name": "名前",
+      "name-placeholder": "例：リリースコマンダー",
+      "name-required": "名前を入力してください",
+      "icon": "アイコン",
+      "color": "色",
+      "duty": "役割",
+      "workspace": "メインのワークスペース",
+      "cli": "CLI",
+      "model": "モデル",
+      "model-placeholder": "空欄＝アカウントの既定",
+      "pane": "既存のペインをアップグレード",
+      "upgrade-note": "ペインは動作を続けます。Telegram の紐付けとスケジュールはコマンダーに移り、通常のペインに戻すと元に戻ります。",
+      "submit-create": "作成",
+      "submit-upgrade": "アップグレード",
+      "cancel": "キャンセル",
+      "avatar": "アイコンと色を変更",
+      "account": "アカウント",
+      "account-default": "CLI の既定のアカウント",
+      "machine": "実行するマシン",
+      "machine-local": "このコンピューター",
+      "machine-remote-next": "Navide Cloud 上のほかのデバイス（次のバージョン）",
+      "bindings": "紐付け",
+      "bindings-later": "Telegram のチャットとスケジュールは、作成後に bot の「紐付け」タブで設定できます。",
+      "template": "テンプレート",
+      "template-option": "テンプレート：{name}",
+      "opening": "bot のペインを開いています…",
+      "body-timeout": "bot のペインが時間内に開きませんでした。あとで開いたら、そのペインのメニューから「コマンダーにアップグレード」を使ってください。",
+      "body-failed": "ペインは開きましたが、bot にできませんでした（{error}）。ペインのメニューから「コマンダーにアップグレード」で再試行してください。",
+      "body-ambiguous": "この bot と同じ名前の新しいペインが複数あるため、どれも本体にしませんでした。正しいペインのメニューから「コマンダーにアップグレード」を使ってください。",
+      "tpl": {
+        "blank": {
+          "label": "空白"
+        },
+        "release": {
+          "label": "リリースコマンダー",
+          "name": "リリースコマンダー",
+          "duty": "リリースを担当します。CI を見守り、リリースレポートを最新に保ち、バージョンを公開したらチームに知らせます。",
+          "binding": "おすすめの紐付けは Telegram のチャットと見張り用のスケジュールです。"
+        },
+        "support": {
+          "label": "サポート返信 bot",
+          "name": "サポート返信 bot",
+          "duty": "お客様からのメッセージに返信の下書きを作って人の確認に回し、急ぎのものには印を付けます。承認なしに返信を送ることはありません。",
+          "binding": "おすすめの紐付けはサポート用の Telegram チャットです。"
+        },
+        "daily": {
+          "label": "日報",
+          "name": "日報",
+          "duty": "毎朝、前日の進捗、未完了の項目、止まっていることを短いレポートにまとめます。",
+          "binding": "おすすめの紐付けは朝のスケジュールと Telegram のチャットです。"
+        }
+      }
+    },
+    "action": {
+      "upgrade": "コマンダーにアップグレード",
+      "upgrade-tooltip": "このペインをコマンダーにします。アイデンティティ、メモリ、紐付けはこのペインではなく Navide に保存されます"
+    },
+    "identity": {
+      "memory": "メモリ {count}",
+      "chats": "チャット {count}",
+      "schedules": "スケジュール {count}",
+      "dispatched": "割り当てたペイン {count}",
+      "settings": "コマンダーの設定",
+      "tooltip": "コマンダーのアイデンティティ：役割、メモリ、紐付け、割り当て。クリックすると設定を開きます。"
+    },
+    "drawer": {
+      "aria": "{name} のコマンダー設定",
+      "title": "コマンダーの設定 · {name}",
+      "subtitle": "ペインのヘッダーにあるアイデンティティ行から開きました",
+      "name": "名前",
+      "memory": "メモリ",
+      "memory-loading": "読み込み中…",
+      "memory-local": "メモリはこのコンピューターにだけ保存され（モード 0600）、クラウド同期の対象外です。キーのように見える内容は伏せ字になります。",
+      "memory-masked": "キーまたは token のように見える内容があったため、伏せ字にしてから保存しました。",
+      "kind-chat": "チャット",
+      "kind-schedule": "スケジュール"
+    },
+    "dispatch-card": {
+      "aria": "このペインを割り当てたのは誰か",
+      "dispatcher": "割り当て元",
+      "via-child": "コマンダーの子ペインが引き継いで割り当て",
+      "opened": "開いた日時",
+      "task": "タスク",
+      "no-task": "（タスクの文章は記録されていません）",
+      "focus-dispatcher": "割り当て元へ移動",
+      "open-commander": "コマンダーの詳細"
+    },
+    "bot": {
+      "menu": "Navide bot"
+    }
   }
 }

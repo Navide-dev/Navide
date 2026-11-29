@@ -12,6 +12,7 @@ schema and its token-column semantics against 1.0.78 (schema_version 6).
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -21,7 +22,12 @@ from pathlib import Path
 import pytest
 
 from agent_team_backend.log_readers.attribution import Attribution
-from agent_team_backend.log_readers.base import TokenUsage
+from agent_team_backend.log_readers.base import (
+    TokenUsage,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
+)
 from agent_team_backend.cli_vendors.copilot import (
     CopilotLogReader,
     _metrics_totals,
@@ -1167,3 +1173,59 @@ def test_parse_activity_resumes_after_an_append(fake_copilot_root: Path, monkeyp
         _user("second", eid="ev-u2"), _assistant("two", eid="ev-a2"),
         _event("assistant.turn_end", {"turnId": "1"}, eid="ev-te2"),
     ], monkeypatch)
+
+
+# ---- Formatted-view steps (ActivityEvent.entries) --------------------------
+# Shapes follow the 1.0.81 SDK's session-events schema: assistant.message
+# toolRequests [{toolCallId, name, arguments}], tool.execution_complete
+# {toolCallId, success, result {content}, error {message}}, and user.message
+# attachments of type "file" (a path) or "blob" (base64 data).
+
+
+def test_parse_activity_records_steps_tools_and_images(
+    fake_copilot_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"\x89PNG\r\n\x1a\n")
+    pixel = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"1" * 8).decode("ascii")
+    reader = CopilotLogReader()
+    user = _user("what is this")
+    user["data"]["attachments"] = [
+        {"type": "file", "path": str(shot), "displayName": "shot.png", "mimeType": "image/png"},
+        {"type": "blob", "mimeType": "image/png", "data": pixel, "displayName": "pasted"},
+        {"type": "file", "path": str(tmp_path / "notes.md"), "displayName": "notes.md"},
+    ]
+    mid = _assistant("Let me look.", eid="ev-a1")
+    mid["data"]["toolRequests"] = [
+        {"toolCallId": "c1", "name": "bash", "arguments": {"command": "ls"}},
+    ]
+    f = _write_session(fake_copilot_root, events=[
+        _session_start(),
+        user,
+        mid,
+        _event("tool.execution_start", {"toolCallId": "c1", "toolName": "bash"}, eid="ev-t1"),
+        _event("tool.execution_complete", {
+            "toolCallId": "c1", "success": True, "result": {"content": "a.py"},
+        }, eid="ev-t2"),
+        _event("tool.execution_complete", {
+            "toolCallId": "c2", "success": False, "error": {"message": "denied"},
+        }, eid="ev-t3"),
+        _assistant("One file.", eid="ev-a2"),
+        _event("assistant.turn_end", {"turnId": "0"}, eid="ev-te"),
+    ])
+    events = reader.parse_activity(f, set())
+    prompt = events[0].entries
+    assert prompt[0] == {"kind": "prompt", "text": "what is this"}
+    assert prompt[1] == {"kind": "image", "label": "shot.png", "path": str(shot)}
+    assert prompt[2]["label"] == "pasted" and Path(prompt[2]["path"]).read_bytes().startswith(b"\x89PNG")
+    assert len(prompt) == 3  # a non-image attachment is not an image step
+    assert events[1].entries == [
+        text_entry("Let me look."), tool_call_entry("c1", "bash", {"command": "ls"}),
+    ]
+    assert events[2].entries == []  # the start record: the request already showed the call
+    assert events[3].entries == [tool_result_entry("c1", "a.py")]
+    assert events[4].entries == [tool_result_entry("c2", "denied", is_error=True)]
+    assert events[5].entries == [text_entry("One file.")]
+    assert events[-1].event_type == "turn_complete" and events[-1].text == "One file."
+    assert not events[-1].entries

@@ -16,6 +16,10 @@ export interface DeveloperPublicState {
   /** 0.2.43 #2b: the Navide Cloud member these tokens came from through the
    *  Cloud sign-in (no browser); null after a browser sign-in or when signed out. */
   cloudMemberId: string | null
+  /** 0.2.51: the Registry refused a kept token; signing in to Navide Cloud again renews it. */
+  reauthRequired: boolean
+  /** 0.2.51: publishing rights were granted once and follow the Navide Cloud account. */
+  publishAutoRenew: boolean
 }
 
 /** A Registry call's outcome as the renderer sees it. */

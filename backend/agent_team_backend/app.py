@@ -16,6 +16,7 @@ import signal
 import subprocess
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ from uvicorn.protocols.utils import ClientDisconnected
 
 from . import __version__
 from . import agent_messaging
+from . import auto_reclaim
 from . import hook_auth
 from . import hook_drain
 from . import guard_fail_closed, guard_hooks
@@ -1232,6 +1234,7 @@ def _schedule_pane_unregister(pane_id: str) -> None:
     def _fire() -> None:
         _PENDING_UNREGISTERS.pop(pane_id, None)
         attribution.unregister_pane(pane_id)
+        forget_pane_live_sessions(pane_id)
 
     _PENDING_UNREGISTERS[pane_id] = asyncio.get_running_loop().call_later(
         _UNREGISTER_GRACE_SEC, _fire
@@ -1330,6 +1333,7 @@ _OWNERLESS_SWEEP_INTERVAL_SEC = 5 * 60.0
 _OWNERLESS_SINCE: dict[str, float] = {}
 _ownerless_sweeper_task: "asyncio.Task[None] | None" = None
 _mem_probe_task: "asyncio.Task[None] | None" = None
+_auto_reclaim_task: "asyncio.Task[None] | None" = None
 _dev_time_sweeper_task: "asyncio.Task[None] | None" = None
 _plugin_audit_task: "asyncio.Task[None] | None" = None
 _session_archive_task: "asyncio.Task[None] | None" = None
@@ -1996,6 +2000,10 @@ async def _on_log_activity(event: ActivityEvent) -> None:
             # user-record agent_active events for pane naming. Bounded but
             # generous — see _ACTIVITY_TEXT_MAX_CHARS.
             "text": _cap_activity_text(event.text),
+            # The record's steps for the Formatted view (tool calls and their
+            # output, mid-turn words, the prompt in full); each already capped
+            # by the reader (log_readers.base *_entry).
+            "entries": event.entries,
         }))
         if await run_in_db_thread(dev_time_store.agent_event,
             attributed.workspace_path, pane_id,
@@ -2245,7 +2253,7 @@ def pane_token_total(pane_id: str) -> dict[str, int] | None:
     found = False
     total = _empty_totals()
     for state in list(_live_scans.values()):
-        if pane_id and pane_id in state["panes"]:
+        if _holds_pane(state, pane_id):
             found = True
             for key, value in (state.get("totals") or {}).items():
                 if isinstance(value, int):
@@ -2263,12 +2271,30 @@ def refresh_live_scans(workspace_path: str) -> None:
         _schedule_live_scan(key, only_if_changed=True)
 
 
+def _holds_pane(state: dict[str, Any], pane_id: str) -> bool:
+    """Whether a tracked session belongs to ``pane_id``. The registry holds the
+    id the PTY was created under; a pane rebuilt around that PTY (window
+    reload, detach) asks by its newer id, which the alias resolves to."""
+    return bool(pane_id) and (
+        pane_id in state["panes"]
+        or any(_current_pane_id(p) == pane_id for p in state["panes"])
+    )
+
+
 def forget_pane_live_sessions(pane_id: str) -> None:
     """Release a closed pane's claim on its sessions. The tally survives while
     another pane still holds the session — a restored pane resumes the same
     log under a new id, and dropping the numbers per pane is what made one
-    session read as several."""
+    session read as several.
+
+    A pane whose CLI is still running keeps its claim: a reloading window
+    unregisters its panes, and the rebuilt ones reattach to the live PTYs
+    without a terminal.create to track the session again — dropping it here
+    left the reattached pane's tally, Turn Stats and rich history with no
+    session. The claim goes when the PTY itself ends (_schedule_pane_unregister)."""
     if not pane_id:
+        return
+    if _TERMINALS is not None and _TERMINALS.live_session_ids_for_pane(pane_id):
         return
     for key in list(_live_scans):
         state = _live_scans[key]
@@ -2303,7 +2329,7 @@ async def scan_session_turns(
     found = next(
         (
             (key, state) for key, state in _live_scans.items()
-            if (pane_id and pane_id in state["panes"])
+            if _holds_pane(state, pane_id)
             or (not pane_id and session_id and state["session_id"] == session_id)
         ),
         None,
@@ -2365,6 +2391,218 @@ async def scan_session_turns(
         "scanned_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
     })
     return reply
+
+
+#: A history reply longer than this is cut and marked truncated (the rich
+#: view's own per-reply cap, RICH_TURN_MAX_CHARS).
+_HISTORY_REPLY_MAX_CHARS = 100_000
+#: Per turn, all its steps together (tool calls, their output, mid-turn words).
+_HISTORY_STEPS_MAX_CHARS = 120_000
+#: Turns one `rich.history` page may carry.
+_HISTORY_PAGE_MAX = 100
+#: Folded session logs kept in memory, one entry per (file, mtime, size).
+_HISTORY_CACHE_LIMIT = 8
+_history_cache: "OrderedDict[tuple[str, int, int, str], list[dict[str, Any]]]" = OrderedDict()
+_history_cache_lock = threading.Lock()
+
+
+def _fold_history(
+    events: list[Any], reply_max: int | None = _HISTORY_REPLY_MAX_CHARS,
+) -> list[dict[str, Any]]:
+    """A session's activity events folded into prompt + final-reply turns,
+    oldest first — the same fold the rich view applies to the live
+    `agent.activity` stream (richTurns.applyActivity), so a turn read back
+    from the log and the same turn seen live compare equal. ``reply_max``
+    None keeps every reply whole (one turn's full text, read on request)."""
+    turns: list[dict[str, Any]] = []
+    for ev in events:
+        text = str(ev.text or "")
+        entries = list(getattr(ev, "entries", None) or [])
+        is_prompt = ev.event_type == "agent_active" and ev.detail in _USER_PROMPT_DETAILS and text.strip()
+        if entries and not is_prompt:
+            if not turns or turns[-1]["reply"]:
+                turns.append({"prompt": "", "reply": "", "started_at": ev.timestamp or "", "ended_at": ""})
+            turns[-1].setdefault("steps", []).extend(entries)
+            continue
+        if not text.strip():
+            continue
+        if is_prompt:
+            turn = {"prompt": text, "reply": "", "started_at": ev.timestamp or "", "ended_at": ""}
+            full = next((e.get("text") for e in entries if e.get("kind") == "prompt"), "")
+            if full and full != text:
+                turn["prompt_full"] = full
+            images = [e for e in entries if e.get("kind") == "image"]
+            if images:
+                turn["steps"] = images
+            turns.append(turn)
+        elif ev.event_type == "turn_complete":
+            last = turns[-1] if turns else None
+            if last is not None and last["reply"] == text:
+                continue
+            if last is not None and not last["reply"]:
+                last["reply"] = text
+                last["ended_at"] = ev.timestamp or ""
+                _drop_reply_echo(last)
+            else:
+                turns.append({"prompt": "", "reply": text, "started_at": "", "ended_at": ev.timestamp or ""})
+    for turn in turns:
+        if reply_max is not None and len(turn["reply"]) > reply_max:
+            turn["reply"] = turn["reply"][:reply_max]
+            turn["truncated"] = True
+        steps = turn.get("steps")
+        if steps:
+            # A tool-heavy turn keeps its latest steps within the budget; the
+            # terminal still has every one of them.
+            size = 0
+            kept = []
+            for step in reversed(steps):
+                size += sum(len(str(v)) for v in step.values())
+                if size > _HISTORY_STEPS_MAX_CHARS and kept:
+                    turn["steps_dropped"] = len(steps) - len(kept)
+                    break
+                kept.append(step)
+            turn["steps"] = kept[::-1]
+    return turns
+
+
+def _drop_reply_echo(turn: dict[str, Any]) -> None:
+    """A vendor that logs its final words as a step too (codex's last
+    agent_message) would show the reply twice: drop that last step."""
+    steps = turn.get("steps")
+    if steps and steps[-1].get("kind") == "text" and steps[-1].get("text") == turn["reply"]:
+        steps.pop()
+
+
+def _find_history_turn(
+    turns: list[dict[str, Any]], index: int | None, started_at: str, prompt: str,
+) -> int | None:
+    """The turn a full-reply request names: ``index`` when the turn there is
+    the one ``started_at`` and ``prompt`` describe (a turn read back carries
+    its index), else the latest turn with that identity (a turn only seen
+    live knows just when its prompt was logged)."""
+    def matches(turn: dict[str, Any]) -> bool:
+        return (not started_at or turn["started_at"] == started_at) and (not prompt or turn["prompt"] == prompt)
+
+    if index is not None and 0 <= index < len(turns) and matches(turns[index]):
+        return index
+    if not started_at:
+        return None
+    return next((i for i in range(len(turns) - 1, -1, -1) if matches(turns[i])), None)
+
+
+async def scan_session_history(
+    *, pane_id: str, before: int | None = None, limit: int = 50,
+    full: bool = False, index: int | None = None, started_at: str = "", prompt: str = "",
+) -> dict[str, Any]:
+    """A pane's recent turns read back from its CLI's own conversation log,
+    for `rich.history` (the rich output view's backfill after a window opens).
+
+    The pane resolves to its session through the live-scan registry, exactly
+    as `tokens.turns` does; a restored pane is registered at terminal.create
+    with the session id it resumes. The events are the reader's own
+    parse_activity replayed from the top with a throwaway dedup set — nothing
+    is recorded or checkpointed. Runs on the live-scan pool, cached on the
+    file's (mtime, size).
+
+    Paged from the newest end: ``before`` is an absolute turn index (the
+    reply's ``start`` of the page already shown), None for the newest page.
+
+    ``full``: one turn's reply whole, for the view's "show full reply" on a
+    reply cut at _HISTORY_REPLY_MAX_CHARS — the turn named by ``index``
+    and/or ``started_at`` + ``prompt`` (see _find_history_turn). Read
+    uncached and sent once; nothing keeps it here.
+    """
+    from . import login_panes
+
+    if not pane_id:
+        return {"ok": False, "error": "no-session"}
+    if login_panes.is_login_pane(pane_id):
+        # A sign-in pane's replies can quote its sign-in.
+        return {"ok": False, "error": "login-pane"}
+    found = next(
+        ((key, state) for key, state in _live_scans.items() if _holds_pane(state, pane_id)),
+        None,
+    )
+    if found is None:
+        return {"ok": False, "error": "no-session"}
+    (workspace_path, _session_key), state = found
+    if any(login_panes.is_login_pane(p) for p in state["panes"]):
+        return {"ok": False, "error": "login-pane"}
+    vendor = state["vendor"]
+    session_id = state["session_id"]
+    session_file = state["session_file"]
+    reader = next((r for r in _readers if r.vendor == vendor), None)
+    if reader is None:
+        return {"ok": False, "error": "unknown-vendor", "detail": vendor}
+    limit = max(1, min(int(limit or 50), _HISTORY_PAGE_MAX))
+
+    def _events(path: Path) -> list[Any]:
+        events = reader.parse_activity(path, set())
+        # One store for every session (grok, opencode, …): its events name
+        # their session, so keep this one's. A one-file-per-session log may
+        # name it differently (codex: the rollout's file stem, not its id) —
+        # the resolved file is this session's own, so it is taken whole.
+        if session_id and any(a.session_id == session_id for a in events):
+            events = [a for a in events if a.session_id == session_id]
+        return events
+
+    def _scan_full() -> dict[str, Any] | None:
+        path = _resolve_session_log(reader, workspace_path, session_id, session_file)
+        if path is None:
+            raise FileNotFoundError(session_id)
+        turns = _fold_history(_events(path), reply_max=None)
+        at = _find_history_turn(turns, index, started_at, prompt)
+        return None if at is None else {"index": at, "reply": turns[at]["reply"]}
+
+    if full:
+        try:
+            found_turn = await asyncio.get_running_loop().run_in_executor(_live_scan_pool, _scan_full)
+        except FileNotFoundError:
+            return {"ok": False, "error": "file-missing", "detail": session_id}
+        except Exception as err:  # noqa: BLE001 — reported to the caller, never fatal
+            log.warning("full reply read failed for session=%s: %s", session_id, err)
+            return {"ok": False, "error": "scan-failed", "detail": str(err)}
+        if found_turn is None:
+            return {"ok": False, "error": "turn-missing"}
+        return {"ok": True, "pane_id": pane_id, "session_id": session_id, **found_turn}
+
+    def _scan() -> list[dict[str, Any]]:
+        path = _resolve_session_log(reader, workspace_path, session_id, session_file)
+        if path is None:
+            raise FileNotFoundError(session_id)
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size, session_id)
+        with _history_cache_lock:
+            hit = _history_cache.get(key)
+            if hit is not None:
+                _history_cache.move_to_end(key)
+                return hit
+        turns = _fold_history(_events(path))
+        with _history_cache_lock:
+            _history_cache[key] = turns
+            while len(_history_cache) > _HISTORY_CACHE_LIMIT:
+                _history_cache.popitem(last=False)
+        return turns
+
+    try:
+        turns = await asyncio.get_running_loop().run_in_executor(_live_scan_pool, _scan)
+    except FileNotFoundError:
+        return {"ok": False, "error": "file-missing", "detail": session_id}
+    except Exception as err:  # noqa: BLE001 — reported to the caller, never fatal
+        log.warning("history scan failed for session=%s: %s", session_id, err)
+        return {"ok": False, "error": "scan-failed", "detail": str(err)}
+    total = len(turns)
+    end = total if before is None else max(0, min(int(before), total))
+    start = max(0, end - limit)
+    return {
+        "ok": True,
+        "pane_id": pane_id,
+        "vendor": vendor,
+        "session_id": session_id,
+        "total": total,
+        "start": start,
+        "turns": [dict(t, index=start + i) for i, t in enumerate(turns[start:end])],
+    }
 
 
 def account_periods(
@@ -2827,6 +3065,14 @@ async def _start_log_watcher() -> None:
         await asyncio.to_thread(push_delivery.sweep_runtime_files)
     except Exception as err:  # noqa: BLE001
         log.warning("push watch-file sweep failed: %s", err)
+    # The Formatted view's image cache (rich_images) stays within
+    # its size cap across restarts too.
+    try:
+        from . import rich_images
+
+        await asyncio.to_thread(rich_images.prune)
+    except Exception as err:  # noqa: BLE001
+        log.warning("rich image cache prune failed: %s", err)
 
     # One-time data protection on a version upgrade: back up the persisted JSON
     # stores and forward-migrate their schema. Idempotent and best-effort —
@@ -2896,6 +3142,10 @@ async def _start_log_watcher() -> None:
     global _mem_probe_task
     _mem_probe_task = asyncio.create_task(mem_probe.probe_loop())
 
+    # Reclaim idle, finished panes while memory stays short (plan mac-1129_572d9a, S2).
+    global _auto_reclaim_task
+    _auto_reclaim_task = auto_reclaim.start()
+
     # Close dev-time intervals nobody is beating any more (see DevTimeStore).
     global _dev_time_sweeper_task
     _dev_time_sweeper_task = asyncio.create_task(dev_time_store.stale_sweeper(
@@ -2962,6 +3212,24 @@ async def _start_log_watcher() -> None:
     except Exception as err:  # noqa: BLE001
         log.warning("evolve startup failed: %s", err)
 
+    # Commander stall notices: reads each commander's dispatch tree once a
+    # minute and tells the commander; never wakes or interrupts a pane.
+    from . import commander_watch
+
+    try:
+        await commander_watch.startup()
+    except Exception as err:  # noqa: BLE001
+        log.warning("commander watch startup failed: %s", err)
+
+    # Stuck-child notices: tells an agent pane about a process it started that
+    # has made no CPU progress for resources.stuckChildTimeout; never kills.
+    from . import stuck_child_watch
+
+    try:
+        await stuck_child_watch.startup()
+    except Exception as err:  # noqa: BLE001
+        log.warning("stuck-child watch startup failed: %s", err)
+
     # Name a frozen backend the moment it freezes: a daemon thread logs the
     # loop thread's stack when the loop stops turning (issue #24), instead of
     # the freeze being reproducible only under sample(1).
@@ -3021,6 +3289,18 @@ async def _start_log_watcher() -> None:
     await channels.start()
     # An automatic quota switch is recorded and told to the chats (failover_notice).
     failover_notice.install()
+    # Sign-in lapses (Navide Cloud, chat bots, Marketplace, CLI) are told once (identity_notice).
+    from . import identity_notice
+
+    identity_notice.start()
+    # A main process that stops beating (macOS suspended it) is told once (app_heartbeat).
+    from . import app_heartbeat
+
+    app_heartbeat.start()
+    # Machine memory pressure as normal / warning / critical (resource_monitor).
+    from . import resource_monitor
+
+    resource_monitor.start()
     # Plugin `agents.*` events (metadata only); the Host routes them by grant.
     plugin_host_events.start(asyncio.get_running_loop())
 
@@ -3120,6 +3400,8 @@ async def _stop_log_watcher() -> None:
             _ownerless_sweeper_task.cancel()
         if _mem_probe_task is not None:
             _mem_probe_task.cancel()
+        if _auto_reclaim_task is not None:
+            _auto_reclaim_task.cancel()
         if _dev_time_sweeper_task is not None:
             _dev_time_sweeper_task.cancel()
         if _session_archive_task is not None:
@@ -3139,6 +3421,12 @@ async def _stop_log_watcher() -> None:
         from . import evolve_service
 
         await evolve_service.shutdown()
+        from . import commander_watch
+
+        await commander_watch.shutdown()
+        from . import stuck_child_watch
+
+        await stuck_child_watch.shutdown()
         from . import voice_handlers
 
         await voice_handlers.shutdown()
@@ -3171,6 +3459,15 @@ async def _stop_log_watcher() -> None:
         if _credential_watcher is not None:
             _credential_watcher.stop()
         failover_notice.uninstall()
+        from . import identity_notice
+
+        await identity_notice.stop()
+        from . import app_heartbeat
+
+        await app_heartbeat.stop()
+        from . import resource_monitor
+
+        await resource_monitor.stop()
         await channels.stop()
         await server_link.stop()
     finally:
@@ -3280,6 +3577,19 @@ async def health() -> dict[str, Any]:
     except Exception as err:  # noqa: BLE001 — fail open
         log.debug("health diagnostics unavailable: %s", err)
     return body
+
+
+@app.post("/app/heartbeat")
+async def app_heartbeat_route(request: Request) -> dict[str, bool]:
+    """The main process is running (app_heartbeat). Its host token only: a
+    beat from anyone else could hide a suspended window."""
+    auth = request.headers.get("authorization", "")
+    if not host_session_token_matches(auth.removeprefix("Bearer ")):
+        raise HTTPException(status_code=403, detail="missing or invalid token")
+    from . import app_heartbeat
+
+    app_heartbeat.beat()
+    return {"ok": True}
 
 
 # Font mimes served inline (specimen @font-face fetch, /fs/page subresources).

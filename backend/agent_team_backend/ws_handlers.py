@@ -795,7 +795,9 @@ async def host_cloud_identity(
 ) -> None:
     """The Navide Cloud account the server link is signed in as, for the
     Marketplace developer sign-in in the main process (Host-authenticated).
-    ``identity`` is null when there is no signed-in link."""
+    ``identity`` is null when there is no signed-in link; ``signedOut`` is
+    true only when no Cloud token is stored at all (offline is not signed
+    out), so the main process can forget the Registry tokens it exchanged."""
     if not session.host_authenticated:
         await session.send_json(
             make_error(msg_id, msg_type, "UNAUTHORIZED", "Host session is not authenticated")
@@ -803,7 +805,11 @@ async def host_cloud_identity(
         return
     from . import server_link
 
-    await session.send_json(make_response(msg_id, msg_type, {"identity": server_link.cloud_identity()}))
+    identity = server_link.cloud_identity()
+    signed_out = identity is None and await asyncio.to_thread(server_link.cloud_signed_out)
+    await session.send_json(
+        make_response(msg_id, msg_type, {"identity": identity, "signedOut": signed_out})
+    )
 
 
 @handler("host.cloud.registry_assertion")
@@ -8115,6 +8121,39 @@ async def tokens_turns(session: "Session", msg_id: str, msg_type: str, payload: 
     await session.send_json(make_response(msg_id, msg_type, result))
 
 
+@handler("rich.history")
+async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import app
+
+    # A pane's recent turns read back from its CLI's own log, for the rich
+    # output view (contract: pane_id; before = the start of the page already
+    # shown, absent for the newest; full: true + index and/or started_at and
+    # prompt = one turn's reply whole; errors are ok:false + error code).
+    before = payload.get("before")
+    index = payload.get("index")
+    result = await app.scan_session_history(
+        pane_id=str(payload.get("pane_id") or ""),
+        before=before if isinstance(before, int) and not isinstance(before, bool) else None,
+        limit=payload.get("limit") if isinstance(payload.get("limit"), int) else 50,
+        full=payload.get("full") is True,
+        index=index if isinstance(index, int) and not isinstance(index, bool) else None,
+        started_at=str(payload.get("started_at") or ""),
+        prompt=str(payload.get("prompt") or ""),
+    )
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
+@handler("rich.image")
+async def rich_image(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import rich_images
+
+    # An image a prompt in a CLI log attached, for the Formatted view's
+    # thumbnail (contract: path, as an image step named it; only a path a
+    # log reader named is read; errors are ok:false + error code).
+    result = await asyncio.to_thread(rich_images.read, str(payload.get("path") or ""))
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
 @handler("tokens.reset")
 @outlives_requester
 async def tokens_reset(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
@@ -12749,6 +12788,17 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
+    # A pane another pane opened (cli_open_agent or a bare-line SPAWN block):
+    # a commander's dispatch when the opener is one's. Bookkeeping only.
+    opener = str(payload.get("opened_by") or "")
+    if opener and payload.get("origin") == "mcp" and not previous_pane_id:
+        from .mcp_server import commander_tools
+
+        try:
+            await run_in_db_thread(commander_tools.note_dispatch, opener, str(payload["pane_id"]),
+                                   str(payload.get("task") or ""))
+        except Exception:  # noqa: BLE001 — the spawn is recorded either way
+            log.exception("manual_pane.spawn: commander dispatch not recorded")
     if previous_session_id:
         from . import scheduler
 
@@ -14688,6 +14738,34 @@ from . import webhook_ws  # noqa: E402
 
 for _name, _webhook_handler in webhook_ws.HANDLERS.items():
     handler(_name)(_webhook_handler)
+
+
+# ── Commanders (commander.*) ───────────────────────────────────────────────
+from . import commander_ws  # noqa: E402
+
+for _name, _commander_handler in commander_ws.HANDLERS.items():
+    handler(_name)(_commander_handler)
+
+
+# ── Local accounts (local_accounts.*) ───────────────────────────────────────
+from . import local_accounts  # noqa: E402
+
+for _name, _local_accounts_handler in local_accounts.HANDLERS.items():
+    handler(_name)(_local_accounts_handler)
+
+
+# ── Machine memory pressure (resource.*) ────────────────────────────────────
+from . import resource_monitor  # noqa: E402
+
+for _name, _resource_handler in resource_monitor.HANDLERS.items():
+    handler(_name)(_resource_handler)
+
+
+# ── Sign-in lapse notices (identity.*) ─────────────────────────────────────
+from . import identity_notice  # noqa: E402
+
+for _name, _identity_handler in identity_notice.HANDLERS.items():
+    handler(_name)(_identity_handler)
 
 
 # ── Voice input (voice.*) ───────────────────────────────────────────────────

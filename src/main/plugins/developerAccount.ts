@@ -19,6 +19,14 @@
 // a native confirm dialog from this process, which no renderer or agent can
 // click. Anything missing (no Cloud sign-in, a self-hosted server, a Registry
 // or server without the endpoint) falls back to the browser flow unchanged.
+//
+// 0.2.51 (one Navide Cloud account): the developer account is no separate
+// sign-in. syncCloudAccount runs in the background (app start, a timer, the
+// status tool), exchanges or renews the account token through Navide Cloud
+// when it is missing or close to expiry, renews the publisher token for the
+// namespace the user once granted in the native confirm, and, when Navide
+// Cloud is signed out, revokes and forgets the tokens it exchanged. A 401 from
+// the Registry drops that token and marks the state as needing a new sign-in.
 import { createHash, createPrivateKey, randomBytes, sign as signDigest, timingSafeEqual } from 'crypto'
 import { createServer } from 'http'
 import type { DeveloperPublicState, DeveloperTokenScope, DeveloperVault } from './developerVault'
@@ -28,6 +36,9 @@ import { CAPABILITY_DENIED_DOC_URL, developerPagesBase, trustedDocUrl } from '..
 
 export const DEVELOPER_LOGIN_TIMEOUT_MS = 5 * 60_000
 export const DEVELOPER_LOGIN_LABEL = 'Navide app'
+/** Renew a Registry token this long before it expires (they last about 30 days),
+ *  so exchanges happen only near expiry (the server rate-limits assertions). */
+export const DEVELOPER_RENEW_BEFORE_MS = 3 * 24 * 60 * 60_000
 
 export type DeveloperSignInScope = 'account' | 'publish'
 
@@ -51,6 +62,9 @@ export type CloudAssertionResult =
  *  signed in, and an assertion for the Registry. Never the Cloud token. */
 export interface DeveloperCloudBridge {
   identity(): Promise<{ memberId: string; name: string } | null>
+  /** True only when the backend answered that no Navide Cloud account is
+   *  signed in; false when it cannot tell (offline, not ready). */
+  signedOut?(): Promise<boolean>
   assertion(request: { scope: DeveloperSignInScope; namespace: string | null; challenge: string }): Promise<CloudAssertionResult>
 }
 
@@ -71,12 +85,20 @@ export interface DeveloperAccountDeps {
   cloud?: DeveloperCloudBridge
   /** A main-process native dialog; absent: publishing rights always go through the browser. */
   confirmPublish?: (request: PublishConfirmRequest) => Promise<string | null>
+  now?: () => number
 }
 
 /** The Cloud path cannot be used here; the caller falls back to the browser. */
 class CloudUnavailable extends Error {}
 
-const NOT_SIGNED_IN = { detail: { code: 'NOT_SIGNED_IN', message: 'sign in as a developer under Settings > Navide Marketplace > Developer' } }
+/** The Registry refused an exchange outright. */
+class ExchangeRefused extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message)
+  }
+}
+
+const NOT_SIGNED_IN = { detail: { code: 'NOT_SIGNED_IN', message: 'sign in to Navide Cloud (the account button in the title bar); the Marketplace developer account follows it' } }
 // Registry tokens and PEM keys: never echoed in an error a caller can show or log.
 const SECRET_TEXT = /\bnv[a-z]_[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*KEY-----[\s\S]*?(?:-----END [A-Z ]*KEY-----|$)/g
 
@@ -180,9 +202,33 @@ export class DeveloperAccount {
     return this.deps.vault.state(this.base())
   }
 
-  signOut(): DeveloperPublicState {
-    this.deps.vault.signOut(this.base())
+  /** Revoke the kept tokens at the Registry (best effort: a Registry without
+   *  the endpoint, or offline, still signs out here), then forget them. */
+  async signOut(): Promise<DeveloperPublicState> {
+    const base = this.base()
+    for (const scope of ['account', 'publisher'] as const) {
+      const token = await this.deps.vault.token(base, scope).catch(() => null)
+      if (!token) continue
+      await this.fetchImpl(`${base}/api/cli/token/revoke`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => null)
+    }
+    this.deps.vault.signOut(base)
     return this.state()
+  }
+
+  /** The signed-in Navide Cloud account (id and name only), or null. */
+  async cloudAccount(): Promise<{ memberId: string; name: string } | null> {
+    return this.deps.cloud ? this.deps.cloud.identity().catch(() => null) : null
+  }
+
+  /** Whether `scope` has a token that is not about to expire. */
+  private fresh(scope: DeveloperTokenScope): boolean {
+    const state = this.state()
+    if (!state.signedIn[scope]) return false
+    const at = Date.parse(state.tokenExpiresAt[scope] ?? '')
+    return !Number.isFinite(at) || at - (this.deps.now ?? Date.now)() > DEVELOPER_RENEW_BEFORE_MS
   }
 
   /** Sign in: through the Navide Cloud account when it can be used, else
@@ -200,10 +246,11 @@ export class DeveloperAccount {
     return this.signingIn
   }
 
-  /** The account-scope sign-in through Navide Cloud, without a browser or a
-   *  click (an account token proves only who it is). Never opens a browser:
-   *  when the Cloud path is unavailable it returns the state unchanged. Also
-   *  forgets tokens left by a different Cloud member. */
+  /** Keep the developer account in step with Navide Cloud, without a browser
+   *  or a click: the account token (it proves only who it is) when missing or
+   *  near expiry, the publisher token for the namespace the user granted once,
+   *  and nothing left behind once Navide Cloud is signed out or another member
+   *  signed in. When the Cloud path is unavailable it returns the state unchanged. */
   syncCloudAccount(): Promise<DeveloperPublicState> {
     if (this.signingIn) return this.signingIn
     this.signingIn = this.runCloudAccountSync().finally(() => {
@@ -213,24 +260,63 @@ export class DeveloperAccount {
   }
 
   private async runCloudAccountSync(): Promise<DeveloperPublicState> {
+    const cloud = this.deps.cloud
+    if (!cloud) return this.state()
+    const base = this.base()
+    const identity = await cloud.identity().catch(() => null)
+    if (!identity) {
+      // S2: Navide Cloud signed out, so every kept token goes too (a browser
+      // sign-in's as well). Offline or not ready is not signed out: the backend must say so.
+      const kept = this.deps.vault.hasToken(base, 'account') || this.deps.vault.hasToken(base, 'publisher')
+      const signedOut = kept && cloud.signedOut ? await cloud.signedOut().catch(() => false) : false
+      if (signedOut) return this.signOut()
+      return this.state()
+    }
     try {
-      const identity = await this.cloudIdentity()
-      const state = this.state()
-      if (state.signedIn.account || state.signedIn.publisher) return state
-      await this.cloudExchange('account', null, identity.memberId)
+      await this.forgetOtherMember(identity.memberId)
+      if (!this.fresh('account') && !this.fresh('publisher')) await this.cloudExchange('account', null, identity.memberId)
+      await this.renewPublisher(identity.memberId)
     } catch (error) {
       if (!(error instanceof CloudUnavailable)) throw error
     }
     return this.state()
   }
 
+  /** Decision 2: after the one native confirm, the publisher token for that
+   *  namespace follows the Cloud account. S6: only a publisher token still kept
+   *  here, for this same Cloud member, is extended; never new publishing rights. */
+  private async renewPublisher(memberId: string): Promise<void> {
+    const base = this.base()
+    const grant = this.deps.vault.publishGrant(base)
+    if (!grant || this.fresh('publisher')) return
+    if (!this.deps.vault.hasToken(base, 'publisher') || grant.memberId !== memberId || this.deps.vault.cloudMember(base) !== memberId) {
+      this.deps.vault.setPublishGrant(base, null)
+      return
+    }
+    try {
+      await this.cloudExchange('publish', grant.namespace, memberId)
+    } catch (error) {
+      // Refused for this account (removed from the namespace, rights taken
+      // back): the next publish asks again rather than retrying forever.
+      if (error instanceof ExchangeRefused && (error.status === 401 || error.status === 403)) {
+        this.deps.vault.setPublishGrant(base, null)
+      }
+      throw error
+    }
+  }
+
+  /** S2: tokens exchanged for another Cloud account, or from a browser
+   *  sign-in this Navide cannot tie to one, are not this account's. */
+  private async forgetOtherMember(memberId: string): Promise<void> {
+    const base = this.base()
+    const kept = this.deps.vault.hasToken(base, 'account') || this.deps.vault.hasToken(base, 'publisher')
+    if (kept && this.deps.vault.cloudMember(base) !== memberId) await this.signOut()
+  }
+
   private async cloudIdentity(): Promise<{ memberId: string; name: string }> {
     const identity = this.deps.cloud ? await this.deps.cloud.identity().catch(() => null) : null
     if (!identity) throw new CloudUnavailable('not signed in to Navide Cloud')
-    const base = this.base()
-    const kept = this.deps.vault.cloudMember(base)
-    // Tokens exchanged for another Cloud account are not this account's.
-    if (kept && kept !== identity.memberId) this.deps.vault.signOut(base)
+    await this.forgetOtherMember(identity.memberId)
     return identity
   }
 
@@ -259,6 +345,7 @@ export class DeveloperAccount {
     if (!namespace) throw new Error('publishing rights were not granted')
     if (!namespaces.includes(namespace)) throw new Error('that namespace was not offered')
     await this.cloudExchange('publish', namespace, identity.memberId)
+    this.deps.vault.setPublishGrant(this.base(), { namespace, memberId: identity.memberId })
     return this.state()
   }
 
@@ -286,7 +373,7 @@ export class DeveloperAccount {
     if (response.status === 404 && scope === 'account') throw new CloudUnavailable('the Registry has no Cloud sign-in')
     if (response.status === 401 && code?.startsWith('ASSERTION_')) throw new CloudUnavailable(`the Registry refused the assertion (${code})`)
     if (response.status !== 200 || typeof body.token !== 'string') {
-      throw new Error(`sign-in failed (${response.status}${code ? ` ${code}` : ''}): ${message}`)
+      throw new ExchangeRefused(response.status, `sign-in failed (${response.status}${code ? ` ${code}` : ''}): ${message}`)
     }
     await this.keepSignIn(base, body)
     this.deps.vault.setCloudMember(base, memberId)
@@ -408,7 +495,12 @@ export class DeveloperAccount {
     if (!path.startsWith('/')) throw new Error('a Registry path starts with /')
     const base = this.base()
     // An account-scoped call may use the publisher token: both name the same account.
-    const token = (await this.deps.vault.token(base, auth)) ?? (auth === 'account' ? await this.deps.vault.token(base, 'publisher') : null)
+    let used: DeveloperTokenScope = auth
+    let token = await this.deps.vault.token(base, auth)
+    if (!token && auth === 'account') {
+      used = 'publisher'
+      token = await this.deps.vault.token(base, 'publisher')
+    }
     if (!token) return null
     const headers: Record<string, string> = { ...(init.headers ?? {}), Authorization: `Bearer ${token}` }
     let body = init.body
@@ -416,7 +508,10 @@ export class DeveloperAccount {
       headers['Content-Type'] = 'application/json'
       body = JSON.stringify(init.json)
     }
-    return this.fetchImpl(`${base}${path}`, { method: init.method ?? 'GET', headers, body })
+    const response = await this.fetchImpl(`${base}${path}`, { method: init.method ?? 'GET', headers, body })
+    // S3: a revoked or expired token signs nobody in; say so instead of "signed in".
+    if (response.status === 401) this.deps.vault.dropToken(base, used)
+    return response
   }
 
   application(): Promise<DeveloperRegistryResponse> {

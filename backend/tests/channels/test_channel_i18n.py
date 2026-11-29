@@ -9,7 +9,9 @@ import unicodedata
 import pytest
 
 from agent_team_backend import prompt_skills as ps
-from agent_team_backend.channels import account_menu, held, inbound, media, model_menu, quick_menu, status_card, telegram, wake
+from agent_team_backend.channels import (
+    account_menu, held, inbound, media, mirror, model_menu, notices, quick_menu, relay, resend, status_card, telegram, wake,
+)
 
 _SEED = ps.load_seed()
 TABLES: dict[str, dict[str, dict[str, str]]] = {
@@ -20,8 +22,13 @@ TABLES: dict[str, dict[str, dict[str, str]]] = {
     "model_menu": model_menu.STRINGS,
     "account_menu": account_menu.STRINGS,
     "media": media.STRINGS,
+    "mirror": mirror.STRINGS,
     "status_card": status_card.STRINGS,
+    "notices": notices.STRINGS,
+    "relay": relay.STRINGS,
+    "resend": resend.STRINGS,
     "telegram": telegram.BOT_COMMAND_DESCRIPTIONS,
+    "telegram_errors": telegram.ERROR_STRINGS,
     "seed": {lang: {"name": _SEED["name"][lang], "description": _SEED["description"][lang]}
              for lang in _SEED["name"]},
 }
@@ -84,6 +91,15 @@ def test_each_language_renders_with_its_own_text() -> None:
     for lang in ps.LANGUAGES:
         assert wake.text(lang, "button") == wake.STRINGS[lang]["button"]
         assert quick_menu.text(lang, "mcp_on") == quick_menu.STRINGS[lang]["mcp_on"]
+    # A turn typed at the computer is named in the chat's language, a chat sender as is.
+    assert mirror.result_text(mirror.SRC_LOCAL, "x", lang="en-US") == "✅ Done · 🖥 Computer\nx"
+    assert mirror.result_text("💬 alice", "x", lang="ja-JP") == "✅ 完了 · 💬 alice\nx"
+    assert mirror.summarize("ok", "en-US") == "ok\nSee the full text in Navide"
+    assert mirror.status_word("awaiting", "en-US") == "⚠️ Awaiting confirmation"
+    assert mirror.source_chat("", "ja-JP") == "💬 チャット"
+    # An error keeps the English original it can be looked up and matched by.
+    for lang in ps.LANGUAGES:
+        assert "(the chat is not a forum)" in telegram.error_text(lang, "not_forum")
     # An unknown language still falls back to zh-TW.
     assert wake.text("it-IT", "button") == wake.STRINGS["zh-TW"]["button"]
     assert ps.language({"agent-team:language": "it-IT"}) == "zh-TW"

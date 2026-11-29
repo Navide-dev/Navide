@@ -158,3 +158,22 @@ exclusive_listener_option: int = (
     _socket.SO_EXCLUSIVEADDRUSE if platform_id == "win32" else _socket.SO_REUSEADDR  # type: ignore[attr-defined]
 )
 __all__ += ["exclusive_listener_option"]
+
+from . import memory_pressure as _memory_pressure  # noqa: E402
+
+#: () -> this machine's memory pressure, available memory, swap, compressor and
+#: load as a dict (None where the platform cannot say); see `memory_pressure`.
+read_memory_pressure = {
+    "darwin": _memory_pressure.read_darwin,
+    "linux": _memory_pressure.read_linux,
+    "win32": _memory_pressure.read_windows,
+}[platform_id]
+
+#: () -> every visible process as {pid, ppid, rss_bytes, name} (executable
+#: name only), for the critical-level diagnostic snapshot. One subprocess.
+list_processes = {
+    "darwin": _memory_pressure.list_processes_posix,
+    "linux": _memory_pressure.list_processes_posix,
+    "win32": _memory_pressure.list_processes_windows,
+}[platform_id]
+__all__ += ["list_processes", "read_memory_pressure"]

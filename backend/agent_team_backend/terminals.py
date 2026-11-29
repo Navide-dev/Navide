@@ -335,6 +335,13 @@ _INPUT_BLOCK_NOTIFY_MS = 500
 # can widen it: the CLI's SIGTERM handler is what flushes the transcript, and
 # on a loaded runner that flush can outlast a hard-coded window.
 _KILL_ESCALATION_GRACE_S = 1.0
+# kill_all sends SIGTERM in waves of this many sessions. Every CLI runs its
+# exit hooks on SIGTERM, and a hundred at once forked ~1000 hook shells in the
+# same second (the 2026-11-29 shutdown stall). The next wave goes out as soon
+# as the previous one has exited, or after the gap — whichever comes first —
+# so a quit with up to one wave of panes is not slowed down at all.
+_SHUTDOWN_WAVE_SIZE = 16
+_SHUTDOWN_WAVE_GAP_S = 0.25
 # How long _escalate_kill's post-SIGKILL `proc.wait` can hold the reap.
 _REAP_CONFIRM_S = 1.0
 # Slack on top of the bounded work wait_until_reaped() covers: two executor
@@ -462,6 +469,33 @@ def _same_process(recorded: str, current: str) -> bool:
         and bool(current)
         and " ".join(recorded.split()) == " ".join(current.split())
     )
+
+
+def _fg_group_in_session(fg_pgid: int, session_leader: int) -> bool:
+    """Whether `fg_pgid` is still a process group inside the pane's session.
+
+    Job control moves the CLI into a group of its own (the tty's foreground
+    group), so the PTY child's group does not cover it and the SIGKILL
+    escalation has to name that group too. The group id was read from the tty
+    before the grace; checking that its leader still belongs to the session
+    the PTY child leads keeps a recycled id from ever being signalled. A
+    kernel call, no `ps`: the escalation must work when `ps` does not."""
+    getsid = getattr(os, "getsid", None)
+    if getsid is None or fg_pgid <= 0 or fg_pgid == session_leader:
+        return False
+    try:
+        return getsid(fg_pgid) == session_leader
+    except OSError:
+        return False
+
+
+def _kill_fg_group(fg_pgid: int, session_leader: int) -> None:
+    """SIGKILL the CLI's foreground group, if it is still in the session."""
+    if _fg_group_in_session(fg_pgid, session_leader):
+        try:
+            osplat.process_tree.kill_group(fg_pgid, force=True)
+        except (ProcessLookupError, PermissionError):
+            pass
 
 
 def _kill_breakaway(pids: dict[int, str]) -> None:
@@ -834,6 +868,10 @@ class TerminalService:
             for s in self._sessions.values()
             if not s.closed and s.metadata.get("pane_mark")
         }
+
+    def live_sessions(self) -> list[TerminalSession]:
+        """Every session whose child is still running (event loop only)."""
+        return [s for s in self._sessions.values() if not s.closed]
 
     def list_session_ids(self) -> list[str]:
         """Ids of all live (not closed) sessions."""
@@ -1292,7 +1330,8 @@ class TerminalService:
         # after a grace period and only then drop its crash-recovery record.
         self._loop.create_task(
             self._escalate_kill(
-                session, pgid, _KILL_ESCALATION_GRACE_S, descendants=descendants
+                session, pgid, _KILL_ESCALATION_GRACE_S, descendants=descendants,
+                fg_pgid=fg_pgid,
             )
         )
 
@@ -1421,6 +1460,7 @@ class TerminalService:
             await self._escalate_kill(
                 session, pgid, _KILL_ESCALATION_GRACE_S,
                 descendants=descendants, reaped=done,
+                fg_pgid=fg_pgid if fg_pgid != pgid else 0,
             )
         finally:
             # Also the failure release: _escalate_kill sets the event the
@@ -1453,6 +1493,7 @@ class TerminalService:
         grace: float = 1.0,
         descendants: dict[int, str] | None = None,
         reaped: asyncio.Event | None = None,
+        fg_pgid: int = 0,
     ) -> None:
         deadline = self._loop.time() + grace
         # ASYNC110 suppressed: bounded poll (<= grace) with awaited sleeps —
@@ -1468,6 +1509,11 @@ class TerminalService:
             int((self._loop.time() - (deadline - grace)) * 1000), grace,
             escalated,
         )
+        # The CLI's own group first: once the PTY child is SIGKILLed, a CLI
+        # still in its SIGTERM hooks is adopted by launchd and nothing that
+        # follows can attribute it to this pane any more. Checked even when
+        # the PTY child already exited — the group outlives it if the CLI did.
+        _kill_fg_group(fg_pgid, session.proc.pid)
         if escalated:
             try:
                 osplat.process_tree.kill_group(pgid, force=True)
@@ -1625,7 +1671,7 @@ class TerminalService:
             await asyncio.gather(snapshot_task, return_exceptions=True)
             if self._snapshot_task is snapshot_task:
                 self._snapshot_task = None
-        targets: list[tuple[TerminalSession, int]] = []
+        targets: list[tuple[TerminalSession, int, int]] = []
         breakaway: dict[int, str] = {}
         # One shared ps snapshot for every session's descendant sweep. The
         # previous per-session snapshot (a full `ps -Ao` each, 5s budget)
@@ -1640,25 +1686,41 @@ class TerminalService:
             for pid in _walk_descendants(children, session.proc.pid):
                 breakaway[pid] = snap[pid][2]
             try:
-                targets.append((session, osplat.process_tree.group_of(session.proc.pid)))
+                pgid = osplat.process_tree.group_of(session.proc.pid)
             except ProcessLookupError:
                 # Child already gone — still close so the session is removed
                 # and its registry entry is dropped.
                 self._close(session, reason="shutdown")
-        for session, pgid in targets:
-            session.pending_close_reason = "shutdown"
-            try:
-                osplat.process_tree.kill_group(pgid, force=False)
-            except (ProcessLookupError, PermissionError):
-                pass
+                continue
             # Job control puts the CLI in its own group; the shell's pgid does
-            # not reach it. See the same guard in kill().
+            # not reach it. See the same guard in kill(). Read once, while the
+            # master is open: the SIGKILL round below needs it too.
             fg_pgid = session.handle.foreground_group()
-            if fg_pgid > 0 and fg_pgid != pgid:
-                try:
-                    osplat.process_tree.kill_group(fg_pgid, force=False)
-                except (ProcessLookupError, PermissionError):
-                    pass
+            targets.append((session, pgid, fg_pgid if fg_pgid != pgid else 0))
+        # SIGTERM in waves (see _SHUTDOWN_WAVE_SIZE): each wave's CLIs run
+        # their exit hooks before the next wave starts, unless the wave is
+        # slower than the gap. Sessions already signalled keep their grace
+        # running meanwhile; the deadline counts from the last wave.
+        for start in range(0, len(targets), _SHUTDOWN_WAVE_SIZE):
+            wave = targets[start:start + _SHUTDOWN_WAVE_SIZE]
+            if start:
+                gap_end = self._loop.time() + _SHUTDOWN_WAVE_GAP_S
+                previous = targets[start - _SHUTDOWN_WAVE_SIZE:start]
+                # ASYNC110 suppressed: bounded poll with awaited sleeps.
+                while (  # noqa: ASYNC110
+                    any(s.proc.poll() is None for s, _, _ in previous)
+                    and self._loop.time() < gap_end
+                ):
+                    await asyncio.sleep(0.05)
+            for session, pgid, fg_pgid in wave:
+                session.pending_close_reason = "shutdown"
+                for target in (pgid, fg_pgid):
+                    if target <= 0:
+                        continue
+                    try:
+                        osplat.process_tree.kill_group(target, force=False)
+                    except (ProcessLookupError, PermissionError):
+                        pass
         # A vendor that declared a grace asked for it because its SIGTERM
         # handler needs that long to finish — and quitting the app is when
         # every one of its panes runs that handler at once, against the same
@@ -1667,7 +1729,7 @@ class TerminalService:
         # The poll below waits on all targets together, so widening this costs
         # the LARGEST declared grace once, not one per pane.
         effective = grace
-        for session, _pgid in targets:
+        for session, _pgid, _fg in targets:
             spec = self._shutdown_spec(session)
             if spec is not None and spec.graceful:
                 effective = max(effective, spec.grace_s)
@@ -1680,22 +1742,35 @@ class TerminalService:
         deadline = self._loop.time() + effective
         # ASYNC110 suppressed: bounded poll with awaited sleeps, as above.
         while (  # noqa: ASYNC110
-            any(s.proc.poll() is None for s, _ in targets)
+            any(s.proc.poll() is None for s, _, _ in targets)
             and self._loop.time() < deadline
         ):
             await asyncio.sleep(0.05)
-        for session, pgid in targets:
+        # SIGKILL every survivor before waiting on any of them. The CLI's own
+        # group goes first: SIGKILLing only the PTY child's group left a CLI
+        # still in its hooks to launchd (28 of them on 2026-11-29). The wait
+        # is one shared bound, not a blocking 1s per survivor on the loop —
+        # that serial wait is what kept the same shutdown from ever reaching
+        # the breakaway sweep below.
+        survivors = []
+        for session, pgid, fg_pgid in targets:
+            _kill_fg_group(fg_pgid, session.proc.pid)
             if session.proc.poll() is None:
                 try:
                     osplat.process_tree.kill_group(pgid, force=True)
                 except (ProcessLookupError, PermissionError):
                     pass
-                try:
-                    # Reap immediately (SIGKILL is not trappable) so _close's
-                    # death-confirmed unregister drops the registry entry.
-                    session.proc.wait(timeout=1.0)
-                except subprocess.TimeoutExpired:
-                    pass
+                survivors.append(session)
+        # Reap (SIGKILL is not trappable) so _close's death-confirmed
+        # unregister drops the registry entries.
+        reap_end = self._loop.time() + _REAP_CONFIRM_S
+        # ASYNC110 suppressed: bounded poll with awaited sleeps, as above.
+        while (  # noqa: ASYNC110
+            any(s.proc.poll() is None for s in survivors)
+            and self._loop.time() < reap_end
+        ):
+            await asyncio.sleep(0.05)
+        for session, _pgid, _fg in targets:
             self._close(session, reason="shutdown")
         # An EOF close still waiting for its child may yet queue a sweep and a
         # registry write; let it settle first. Unfinished tasks only (see
