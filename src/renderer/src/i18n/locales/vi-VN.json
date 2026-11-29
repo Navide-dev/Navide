@@ -764,6 +764,12 @@
       "copied": "Đã sao chép",
       "you": "Bạn",
       "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "interrupt": {
+        "running": "Đang chạy…",
+        "hint": "Esc để ngắt",
+        "stop": "Dừng",
+        "stop-title": "Ngắt agent — giống STOP ở thanh bên"
+      },
       "input": {
         "placeholder": "Nhập cho CLI: Enter để gửi, ⇧↩ để xuống dòng",
         "label": "Nhập cho CLI",

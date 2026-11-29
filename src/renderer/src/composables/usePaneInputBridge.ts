@@ -24,6 +24,9 @@ export interface PaneInputBridge {
   insertText(text: string, opts?: { submit?: boolean }): boolean
   /** STOP: the terminal's interrupt. */
   interrupt(): Promise<boolean>
+  /** The sidebar's STOP button exactly: App's interrupt, which also stops the
+   *  pane's loop and keeps the STOP badge across a restart. */
+  stop(): void
   /** The unsent line the terminal tracked the person typing ('' when none). */
   draftText(): string
   /** The bottom of the screen, as the awaiting-prompt watcher reads it. */
