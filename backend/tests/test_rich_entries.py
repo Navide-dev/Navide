@@ -122,7 +122,7 @@ def test_codex_prompt_images_point_at_local_files(tmp_path: Path, set_home, monk
 
 
 def test_rich_image_reads_only_a_path_a_reader_named(tmp_path: Path) -> None:
-    from agent_team_backend.log_readers import rich_images
+    from agent_team_backend import rich_images
     from agent_team_backend.log_readers.base import image_entry
 
     named = tmp_path / "a.png"
@@ -220,7 +220,7 @@ def _cached(tmp_path: Path, n: int, size: int, age: float) -> Path:
 def test_rich_image_cache_drops_the_least_recently_used_past_its_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent_team_backend.log_readers import rich_images
+    from agent_team_backend import rich_images
 
     monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
     old, mid, new = (_cached(tmp_path, n, 100, age) for n, age in ((1, 300), (2, 200), (3, 100)))
@@ -234,7 +234,7 @@ def test_rich_image_cache_drops_the_least_recently_used_past_its_cap(
 def test_rich_image_cache_stays_under_its_cap_as_images_are_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent_team_backend.log_readers import rich_images
+    from agent_team_backend import rich_images
 
     monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(rich_images, "CACHE_MAX_BYTES", 250)
@@ -246,7 +246,7 @@ def test_rich_image_cache_stays_under_its_cap_as_images_are_written(
 def test_a_pruned_image_reads_as_missing_so_the_view_shows_its_label(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent_team_backend.log_readers import rich_images
+    from agent_team_backend import rich_images
     from agent_team_backend.log_readers.base import image_entry
 
     monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
@@ -259,7 +259,7 @@ def test_a_pruned_image_reads_as_missing_so_the_view_shows_its_label(
 def test_rich_image_prune_clears_a_temp_file_a_killed_write_left(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent_team_backend.log_readers import rich_images
+    from agent_team_backend import rich_images
 
     monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
     # A rename keeps the mtime: one temp file two hours old, one seconds old.
@@ -269,7 +269,7 @@ def test_rich_image_prune_clears_a_temp_file_a_killed_write_left(
 
 
 def test_rich_image_prune_without_a_cache_is_a_no_op(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from agent_team_backend.log_readers import rich_images
+    from agent_team_backend import rich_images
 
     monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "nothing"))
     assert rich_images.prune() == 0

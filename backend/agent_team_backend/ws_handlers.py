@@ -8145,7 +8145,7 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
 
 @handler("rich.image")
 async def rich_image(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from .log_readers import rich_images
+    from . import rich_images
 
     # An image a prompt in a CLI log attached, for the Formatted view's
     # thumbnail (contract: path, as an image step named it; only a path a
