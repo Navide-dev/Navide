@@ -42,6 +42,7 @@ export interface ScreenTheme {
 /** The subset of xterm's IBufferCell read here. */
 export interface CellLike {
   getChars(): string
+  getCode(): number
   getWidth(): number
   isFgDefault(): boolean
   isFgPalette(): boolean
@@ -68,7 +69,7 @@ export interface ScreenSource {
   rows: number
   cols: number
   buffer: { active: { baseY: number; getLine(y: number): LineLike | undefined } }
-  options: { theme?: ScreenTheme }
+  options: { theme?: ScreenTheme; minimumContrastRatio?: number }
 }
 
 const ANSI_KEYS = [
@@ -112,7 +113,79 @@ function bgOf(cell: CellLike, theme: ScreenTheme): string | null {
   return null
 }
 
-function styleOf(cell: CellLike, theme: ScreenTheme): string {
+// ── Minimum contrast, as xterm draws it (common/Color.ts rgba.ensureContrastRatio,
+// DomRendererRowFactory._applyMinimumContrast): a foreground too close to its
+// background is darkened or lightened 10% a step until the ratio is met.
+
+type Rgb = [number, number, number]
+
+function parseHex(css: string | undefined): Rgb | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(css ?? '')
+  if (!m) return null
+  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1]
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+}
+
+function luminance([r, g, b]: Rgb): number {
+  const lin = (v: number): number => {
+    const s = v / 255
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  }
+  return lin(r) * 0.2126 + lin(g) * 0.7152 + lin(b) * 0.0722
+}
+
+function contrast(a: number, b: number): number {
+  return a < b ? (b + 0.05) / (a + 0.05) : (a + 0.05) / (b + 0.05)
+}
+
+function reduce(bg: Rgb, fg: Rgb, ratio: number): Rgb {
+  let [r, g, b] = fg
+  const bgL = luminance(bg)
+  while (contrast(luminance([r, g, b]), bgL) < ratio && (r > 0 || g > 0 || b > 0)) {
+    r -= Math.max(0, Math.ceil(r * 0.1))
+    g -= Math.max(0, Math.ceil(g * 0.1))
+    b -= Math.max(0, Math.ceil(b * 0.1))
+  }
+  return [r, g, b]
+}
+
+function increase(bg: Rgb, fg: Rgb, ratio: number): Rgb {
+  let [r, g, b] = fg
+  const bgL = luminance(bg)
+  while (contrast(luminance([r, g, b]), bgL) < ratio && (r < 255 || g < 255 || b < 255)) {
+    r = Math.min(255, r + Math.ceil((255 - r) * 0.1))
+    g = Math.min(255, g + Math.ceil((255 - g) * 0.1))
+    b = Math.min(255, b + Math.ceil((255 - b) * 0.1))
+  }
+  return [r, g, b]
+}
+
+/** The foreground xterm draws for this pair, or null when it already meets `ratio`. */
+export function ensureContrast(bgCss: string, fgCss: string, ratio: number): string | null {
+  const bg = parseHex(bgCss)
+  const fg = parseHex(fgCss)
+  if (!bg || !fg) return null
+  const bgL = luminance(bg)
+  const fgL = luminance(fg)
+  if (contrast(bgL, fgL) >= ratio) return null
+  const [first, second] = fgL < bgL ? [reduce, increase] : [increase, reduce]
+  let out = first(bg, fg, ratio)
+  const outRatio = contrast(bgL, luminance(out))
+  if (outRatio < ratio) {
+    const other = second(bg, fg, ratio)
+    if (contrast(bgL, luminance(other)) >= outRatio) out = other
+  }
+  return `#${out.map(hex2).join('')}`
+}
+
+/** Box-drawing, block and Powerline glyphs are drawn as shapes, not held to the ratio. */
+function exemptFromContrast(code: number): boolean {
+  return (code >= 0x2500 && code <= 0x259f) || (code >= 0xe0a4 && code <= 0xe0d6)
+}
+
+const contrastCache = new Map<string, string | null>()
+
+function styleOf(cell: CellLike, theme: ScreenTheme, minContrast: number): string {
   let fg = fgOf(cell, theme)
   let bg = bgOf(cell, theme)
   if (cell.isInverse()) {
@@ -120,20 +193,33 @@ function styleOf(cell: CellLike, theme: ScreenTheme): string {
     fg = bg ?? theme.background ?? 'transparent'
     bg = f
   }
+  if (minContrast > 1 && !exemptFromContrast(cell.getCode())) {
+    const ratio = minContrast / (cell.isDim() ? 2 : 1)
+    const fgCss = fg ?? theme.foreground ?? ''
+    const bgCss = bg ?? theme.background ?? ''
+    const key = `${bgCss}|${fgCss}|${ratio}`
+    let adjusted = contrastCache.get(key)
+    if (adjusted === undefined) {
+      adjusted = ensureContrast(bgCss, fgCss, ratio)
+      if (contrastCache.size > 512) contrastCache.clear()
+      contrastCache.set(key, adjusted)
+    }
+    if (adjusted) fg = adjusted
+  }
   const parts: string[] = []
   if (cell.isInvisible()) parts.push('visibility:hidden')
   if (fg) parts.push(`color:${fg}`)
   if (bg) parts.push(`background:${bg}`)
   if (cell.isBold()) parts.push('font-weight:bold')
   if (cell.isItalic()) parts.push('font-style:italic')
-  if (cell.isDim()) parts.push('opacity:0.6')
+  if (cell.isDim()) parts.push('opacity:0.5')
   const lines = [cell.isUnderline() ? 'underline' : '', cell.isStrikethrough() ? 'line-through' : ''].filter(Boolean)
   if (lines.length) parts.push(`text-decoration:${lines.join(' ')}`)
   return parts.join(';')
 }
 
 /** One buffer line as styled runs, trailing default-styled blanks dropped. */
-export function styledRow(line: LineLike | undefined, cols: number, theme: ScreenTheme): ScreenRow {
+export function styledRow(line: LineLike | undefined, cols: number, theme: ScreenTheme, minContrast = 1): ScreenRow {
   const runs: ScreenRun[] = []
   if (line) {
     let cell: CellLike | undefined
@@ -143,7 +229,7 @@ export function styledRow(line: LineLike | undefined, cols: number, theme: Scree
       // A wide character's second cell has width 0 and no text of its own.
       if (cell.getWidth() === 0) continue
       const text = cell.getChars() || ' '
-      const style = styleOf(cell, theme)
+      const style = styleOf(cell, theme, minContrast)
       const last = runs[runs.length - 1]
       if (last && last.style === style) last.text += text
       else runs.push({ text, style })
@@ -164,8 +250,9 @@ export function styledRow(line: LineLike | undefined, cols: number, theme: Scree
 export function readStyledScreen(term: ScreenSource): ScreenRow[] {
   const buffer = term.buffer.active
   const theme = term.options.theme ?? {}
+  const minContrast = term.options.minimumContrastRatio ?? 1
   const rows: ScreenRow[] = []
-  for (let r = 0; r < term.rows; r++) rows.push(styledRow(buffer.getLine(buffer.baseY + r), term.cols, theme))
+  for (let r = 0; r < term.rows; r++) rows.push(styledRow(buffer.getLine(buffer.baseY + r), term.cols, theme, minContrast))
   return rows
 }
 

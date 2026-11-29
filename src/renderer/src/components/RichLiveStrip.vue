@@ -11,6 +11,8 @@ import { readXtermTheme } from '@navide/plugin-ui'
 import { trimScreenRows, type ScreenRow } from '@navide/terminal'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { liveScreenShownElsewhere, presentLiveScreen, trimScreen } from '../lib/richLiveScreen'
+import { stripKeyAction } from '../lib/liveScreenKeys'
+import { readMenu } from '../lib/paneAnswerKeys'
 
 const bridge = inject(paneInputKey, null)
 
@@ -21,6 +23,8 @@ const SETTLE_QUIET_MS = 600
 /** …and the longest it may keep repainting before whatever is there counts as resting. */
 const SETTLE_MAX_MS = 3000
 const COMPACT_ROWS = 10
+/** The prompt card's window for reading a menu (RichPromptCard SCREEN_LINES). */
+const MENU_LINES = 25
 const LINE_HEIGHT = 1.2
 
 const status = computed(() => bridge?.displayStatus.value ?? '')
@@ -28,6 +32,8 @@ const agentKey = computed(() => bridge?.agentKey.value ?? '')
 const fontSize = computed(() => bridge?.fontSize.value ?? 13)
 
 const screenText = ref('')
+/** A menu (/model, a picker) is on the idle screen: open even if it was there at rest. */
+const menuOnScreen = ref(false)
 const rows = shallowRef<ScreenRow[]>([])
 const theme = shallowRef(readXtermTheme())
 /** The idle screen with nothing new on it; anything else on an idle screen is shown. */
@@ -42,7 +48,7 @@ const visible = computed(() => {
   if (opened.value) return true
   // The prompt card is showing this screen raw already: do not show it twice.
   if (bridge && liveScreenShownElsewhere(bridge.paneId)) return false
-  if (live.value) return true
+  if (live.value || menuOnScreen.value) return true
   return resting.value !== null && screenText.value !== resting.value
 })
 const view = computed(() => presentLiveScreen(screenText.value, agentKey.value))
@@ -80,6 +86,7 @@ function onScroll(): void {
 function read(): void {
   if (!bridge) return
   screenText.value = trimScreen(bridge.readVisibleScreen())
+  menuOnScreen.value = !live.value && readMenu(bridge.readScreenTail(MENU_LINES)).options.length > 0
   if (settleUntil) settle()
   // Styled rows only while shown: a hidden strip pays for one text read.
   if (!visible.value) return
@@ -127,28 +134,28 @@ function dismiss(): void {
   bridge?.focusTerminal()
 }
 
-/** A key as the terminal would send it, or null for one left to the page (⌘C…). */
-function keyData(e: KeyboardEvent): string | null {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return null
-  const arrow = { ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D' }[e.key]
-  if (arrow) return (bridge?.cursorKeysApplication() ? '\x1bO' : '\x1b[') + arrow
-  switch (e.key) {
-    case 'Enter': return '\r'
-    case 'Escape': return '\x1b'
-    case 'Tab': return e.shiftKey ? '\x1b[Z' : '\t'
-    case 'Backspace': return '\x7f'
-    case 'PageUp': return '\x1b[5~'
-    case 'PageDown': return '\x1b[6~'
-  }
-  return e.key.length === 1 ? e.key : null
-}
+const isMac = /Mac/i.test(typeof navigator === 'undefined' ? '' : navigator.platform || '')
 
 function onKeydown(e: KeyboardEvent): void {
-  const data = keyData(e)
-  if (data === null || !bridge) return
+  if (!bridge) return
+  const action = stripKeyAction(e, {
+    isMac,
+    isAgentPane: !!agentKey.value && agentKey.value !== 'terminal',
+    appCursorKeys: bridge.cursorKeysApplication(),
+  })
+  if (!action) return
   e.preventDefault()
   e.stopPropagation()
-  bridge.typeKeys(data)
+  if (action.kind === 'newline') bridge.typeNewline()
+  else bridge.typeKeys(action.data)
+}
+
+/** ⌘V (Ctrl+V off macOS) on the strip: the terminal's paste path. */
+function onPaste(e: ClipboardEvent): void {
+  const text = e.clipboardData?.getData('text/plain') ?? ''
+  if (!bridge || !text) return
+  e.preventDefault()
+  bridge.insertText(text)
 }
 
 const screenStyle = computed(() => {
@@ -216,6 +223,7 @@ const screenStyle = computed(() => {
       :style="screenStyle"
       @scroll.passive="onScroll"
       @keydown="onKeydown"
+      @paste="onPaste"
     >
       <div v-for="(row, i) in rows" :key="i" v-memo="[row.sig]" class="rich-live-row"><span
         v-for="(run, j) in row.runs" :key="j" :style="run.style">{{ run.text }}</span><template v-if="!row.runs.length">&#8203;</template></div>
