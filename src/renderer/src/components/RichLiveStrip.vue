@@ -34,6 +34,8 @@ const fontSize = computed(() => bridge?.fontSize.value ?? 13)
 const screenText = ref('')
 /** A menu (/model, a picker) is on the idle screen: open even if it was there at rest. */
 const menuOnScreen = ref(false)
+/** The screen the person folded the strip on: a menu on it stays folded. */
+const dismissedOn = ref<string | null>(null)
 const rows = shallowRef<ScreenRow[]>([])
 const theme = shallowRef(readXtermTheme())
 /** The idle screen with nothing new on it; anything else on an idle screen is shown. */
@@ -48,7 +50,8 @@ const visible = computed(() => {
   if (opened.value) return true
   // The prompt card is showing this screen raw already: do not show it twice.
   if (bridge && liveScreenShownElsewhere(bridge.paneId)) return false
-  if (live.value || menuOnScreen.value) return true
+  if (live.value) return true
+  if (menuOnScreen.value && screenText.value !== dismissedOn.value) return true
   return resting.value !== null && screenText.value !== resting.value
 })
 const view = computed(() => presentLiveScreen(screenText.value, agentKey.value))
@@ -129,6 +132,7 @@ onBeforeUnmount(() => {
 /** Fold what is on the idle screen now; the next change opens the strip again. */
 function dismiss(): void {
   resting.value = screenText.value
+  dismissedOn.value = screenText.value
   opened.value = false
   expanded.value = false
   bridge?.focusTerminal()

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { paletteColor, readStyledScreen, styledRow, trimScreenRows, type CellLike, type LineLike, type ScreenSource } from '../liveScreenRows'
+import { ensureContrast, paletteColor, readStyledScreen, styledRow, trimScreenRows, type CellLike, type LineLike, type ScreenSource } from '../liveScreenRows'
 
 interface FakeCell {
   ch: string
@@ -15,6 +15,7 @@ interface FakeCell {
 function cell(c: FakeCell): CellLike {
   return {
     getChars: () => c.ch,
+    getCode: () => c.ch.codePointAt(0) ?? 0,
     getWidth: () => c.width ?? 1,
     isFgDefault: () => c.fg === undefined,
     isFgPalette: () => typeof c.fg === 'number',
@@ -97,5 +98,39 @@ describe('paletteColor', () => {
     expect(paletteColor(196, theme)).toBe('#ff0000')
     expect(paletteColor(232, theme)).toBe('#080808')
     expect(paletteColor(4, {})).toBe('#3465a4')
+  })
+})
+
+describe('minimum contrast, as xterm draws it', () => {
+  it('leaves a readable pair alone', () => {
+    expect(ensureContrast('#0d1117', '#e6edf3', 7)).toBeNull()
+  })
+
+  it('lifts a dim grey on a dark background until it reads', () => {
+    const out = ensureContrast('#0d1117', '#3a3a3a', 7)
+    expect(out).not.toBeNull()
+    expect(out).not.toBe('#3a3a3a')
+  })
+
+  it('matches xterm for a known pair (10% steps toward white)', () => {
+    // xterm: increaseLuminance(#000000, #444444, 7) → steps of ceil((255-v)*0.1)
+    let v = 0x44
+    const lum = (x: number): number => { const s = x / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4) }
+    while ((lum(v) + 0.05) / 0.05 < 7) v = Math.min(255, v + Math.ceil((255 - v) * 0.1))
+    const hex = v.toString(16).padStart(2, '0')
+    expect(ensureContrast('#000000', '#444444', 7)).toBe(`#${hex}${hex}${hex}`)
+  })
+
+  it('applies to a row read with a minimum ratio, but not to box-drawing glyphs', () => {
+    const dark = { foreground: '#e6edf3', background: '#000000', black: '#111111' }
+    const row = styledRow(line([{ ch: 'a', fg: 0 }, { ch: '─', fg: 0 }]), 2, dark, 7)
+    expect(row.runs[0].style).not.toBe('color:#111111')
+    expect(row.runs[1].style).toBe('color:#111111')
+  })
+
+  it('halves the ratio for dim cells, as xterm does', () => {
+    const t = { foreground: '#777777', background: '#000000' }
+    expect(styledRow(line([{ ch: 'a', dim: true }]), 1, t, 7).runs[0].style).toBe('opacity:0.5')
+    expect(styledRow(line([{ ch: 'a' }]), 1, t, 7).runs[0].style).not.toBe('')
   })
 })

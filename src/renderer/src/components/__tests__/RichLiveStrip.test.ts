@@ -26,7 +26,10 @@ function makeBridge(status = 'idle') {
     displayStatus,
     fontSize: ref(14),
     typeKeys: vi.fn(),
+    typeNewline: vi.fn(),
+    insertText: vi.fn(() => true),
     readVisibleScreen: () => state.screen,
+    readScreenTail: () => state.screen,
     readStyledScreen: () => rowsOf(state.screen),
     onScreenChange: (l: () => void) => { state.listeners.push(l); return () => { state.listeners = state.listeners.filter((x) => x !== l) } },
     cursorKeysApplication: () => state.app,
@@ -125,6 +128,52 @@ describe('RichLiveStrip', () => {
     await screen.trigger('keydown', { key: 'ArrowUp' })
     await screen.trigger('keydown', { key: 'c', metaKey: true })
     expect((bridge.typeKeys as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual(['\x1b[B', '\r', '2', '\x1b[Z', '\x1bOA'])
+  })
+
+  it('sends ⌃C as the terminal does, and keeps it from the view-level interrupt key', async () => {
+    const { bridge } = makeBridge('running')
+    const w = mountStrip(bridge)
+    await nextTick()
+    const outer = vi.fn()
+    w.element.parentElement?.addEventListener('keydown', outer)
+    const screen = w.find('[data-testid="rich-live-screen"]')
+    await screen.trigger('keydown', { key: 'c', code: 'KeyC', ctrlKey: true })
+    await screen.trigger('keydown', { key: '1', code: 'Digit1', ctrlKey: true })
+    expect((bridge.typeKeys as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual(['\x03'])
+    // ⌃C stopped at the strip; Ctrl+1 passed on to the App.
+    expect(outer).toHaveBeenCalledTimes(1)
+    await screen.trigger('keydown', { key: 'Enter', shiftKey: true })
+    expect(bridge.typeNewline).toHaveBeenCalledTimes(1)
+  })
+
+  it('pastes through the terminal paste path', async () => {
+    const { bridge } = makeBridge('running')
+    const w = mountStrip(bridge)
+    await nextTick()
+    const e = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(e, 'clipboardData', { value: { getData: () => 'hello' } })
+    w.find('[data-testid="rich-live-screen"]').element.dispatchEvent(e)
+    expect(bridge.insertText).toHaveBeenCalledWith('hello')
+  })
+
+  it('opens for a menu on the idle screen even when it was there at rest', async () => {
+    const { bridge, state } = makeBridge('idle')
+    state.screen = ['Select model', '', '❯ 1. Default', '  2. Opus', '  3. Haiku', '', 'Enter to confirm · Esc to exit'].join('\n')
+    const w = mountStrip(bridge)
+    await nextTick()
+    expect(strip(w).exists()).toBe(true)
+  })
+
+  it('keeps the bottom of the screen (the CLI\'s queued messages) in view while running', async () => {
+    const { bridge, paint } = makeBridge('running')
+    const w = mountStrip(bridge)
+    await nextTick()
+    const rows = Array.from({ length: 40 }, (_, i) => `line ${i}`)
+    await paint([...rows, '✻ Working…', '  ⎿ queued: also run the linter', '> '].join('\n'))
+    await nextTick()
+    const el = w.find('[data-testid="rich-live-screen"]').element as HTMLElement
+    expect(el.textContent).toContain('queued: also run the linter')
+    expect(el.scrollTop).toBe(el.scrollHeight)
   })
 
   it('folds while the prompt card shows the same screen raw', async () => {
