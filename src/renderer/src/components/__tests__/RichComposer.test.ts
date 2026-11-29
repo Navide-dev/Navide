@@ -2,7 +2,7 @@
 // The Formatted input box: every key reaches the CLI as the terminal sends it,
 // through paneInputKey only, and the box echoes the CLI's input line.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import RichComposer from '../RichComposer.vue'
@@ -31,6 +31,7 @@ function fakeBridge(over: Partial<PaneInputBridge> & { agent?: string; status?: 
     onScreenChange: vi.fn(() => () => {}),
     cursorKeysApplication: vi.fn(() => false),
     fontSize: ref(13),
+    saveClipboardImage: vi.fn(async () => '/data/clip-1.png'),
     drop: vi.fn(async () => {}),
     contextMenu: vi.fn(),
     focusTerminal: vi.fn(),
@@ -61,6 +62,7 @@ async function press(key: string, mods: KeyboardEventInit = {}) {
 }
 
 afterEach(() => {
+  delete (window as { agentTeam?: unknown }).agentTeam
   wrapper?.unmount()
   wrapper = undefined
   vi.useRealTimers()
@@ -149,6 +151,27 @@ describe('RichComposer', () => {
     expect(input().value).toBe('the previous prompt')
   })
 
+  it('reads a Codex line back too, and never its placeholder', async () => {
+    vi.useFakeTimers()
+    let screen = '› Ask Codex to do anything\n\n  ? for shortcuts'
+    const { bridge } = fakeBridge({ agent: 'codex', readVisibleScreen: vi.fn(() => screen) })
+    composer(bridge)
+    await type('draft')
+    screen = '› draft\n\n  ? for shortcuts'
+    await press('c', { ctrlKey: true })
+    screen = '› Explain this codebase\n\n  ? for shortcuts'
+    vi.advanceTimersByTime(500)
+    await nextTick()
+    // Ctrl+C emptied the line: the box empties too, it does not take the
+    // example prompt an empty composer shows.
+    expect(input().value).toBe('')
+    await press('ArrowUp')
+    screen = '› the last prompt\n\n  ? for shortcuts'
+    vi.advanceTimersByTime(500)
+    await nextTick()
+    expect(input().value).toBe('the last prompt')
+  })
+
   it('forwards Tab and Esc as the terminal does', async () => {
     const { bridge, sent } = fakeBridge({ agent: 'codex' })
     composer(bridge)
@@ -190,5 +213,42 @@ describe('RichComposer', () => {
     const { bridge } = fakeBridge({ status: 'exited' })
     composer(bridge)
     expect(input().disabled).toBe(true)
+  })
+
+  it('pastes a screenshot as the path the terminal would paste', async () => {
+    const { bridge, sent } = fakeBridge()
+    composer(bridge)
+    await type('see ')
+    const image = new File(['x'], 'shot.png', { type: 'image/png' })
+    const ev = new Event('paste', { cancelable: true }) as ClipboardEvent
+    Object.defineProperty(ev, 'clipboardData', {
+      value: { getData: () => '', items: [{ kind: 'file', type: 'image/png', getAsFile: () => image }] },
+    })
+    input().dispatchEvent(ev)
+    await flushPromises()
+    expect(bridge.saveClipboardImage).toHaveBeenCalledWith(image)
+    expect(sent.slice(-1)).toEqual(['<PASTE:/data/clip-1.png>'])
+    expect(input().value).toBe('see /data/clip-1.png')
+  })
+
+  it('types dropped files in as escaped paths, like a drop on the terminal', async () => {
+    ;(window as { agentTeam?: unknown }).agentTeam = { getPathForFile: (f: File) => `/Users/me/${f.name}` }
+    const { bridge, sent } = fakeBridge()
+    const w = composer(bridge)
+    const files = [new File(['a'], 'my shot.png'), new File(['b'], 'b.txt')]
+    const dt = { types: ['Files'], items: files.map((f) => ({ kind: 'file', getAsFile: () => f })), files, getData: () => '' }
+    ;(w.vm as unknown as { drop(e: DragEvent): void }).drop({ dataTransfer: dt } as unknown as DragEvent)
+    await flushPromises()
+    expect(sent).toEqual(['<PASTE:/Users/me/my\\ shot.png /Users/me/b.txt>'])
+    expect(bridge.drop).not.toHaveBeenCalled()
+    expect(input().value).toBe('/Users/me/my\\ shot.png /Users/me/b.txt')
+  })
+
+  it('hands a dropped plan to the terminal drop handler', async () => {
+    const { bridge } = fakeBridge()
+    const w = composer(bridge)
+    const e = { dataTransfer: { types: ['application/x-plan-ref'], getData: () => '' } } as unknown as DragEvent
+    ;(w.vm as unknown as { drop(e: DragEvent): void }).drop(e)
+    expect(bridge.drop).toHaveBeenCalledWith(e)
   })
 })

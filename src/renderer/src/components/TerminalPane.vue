@@ -605,6 +605,7 @@ provide(paneInputKey, {
   onScreenChange: (listener) => terminal.onScreenChange(listener),
   cursorKeysApplication: () => terminal.cursorKeysApplication(),
   fontSize: terminalFontSize,
+  saveClipboardImage: async (image) => (await props.terminalPort.saveClipboardImage?.(image)) ?? null,
   drop: (e) => onTerminalDrop(e),
   contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
   focusTerminal: () => terminal.focus(),
