@@ -69,9 +69,14 @@ from ..log_readers.base import (
     IncrementalParseResult,
     LogReader,
     TokenUsage,
+    image_entry,
     join_text_blocks,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
+from .. import rich_images
 from .base import Dep, ExtensionsSpec, VendorSpec, simple_command_args
 from ..usage_common import _epoch_to_iso, _num
 
@@ -382,17 +387,40 @@ class OpenclawLogReader(LogReader):
         role = str(message.get("role") or role or "")
         common = dict(vendor="openclaw", cwd="", session_id=key, file_path=str(path),
                       dedup_key=f"seq:{sid}:{seq}", timestamp=_timestamp(event, message))
+        content = message.get("content")
+        blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
         if role == "user":
-            text = user_prompt_text(_text(message.get("content")))
-            return ActivityEvent(event_type="agent_active", detail="user", text=text, **common) if text else None
+            text = user_prompt_text(_text(content))
+            images = [
+                image_entry(f"[Image #{n}]", rich_images.store_inline(str(b.get("mimeType") or ""), b.get("data")))
+                for n, b in enumerate((b for b in blocks if b.get("type") == "image"), 1)
+            ]
+            return ActivityEvent(event_type="agent_active", detail="user", text=text,
+                                 entries=images, **common) if text else None
         if role == "assistant":
             stop = message.get("stopReason")
             if stop and stop != "toolUse":
                 return ActivityEvent(event_type="turn_complete", detail=str(stop),
-                                     text=_cap_text(_text(message.get("content"))), **common)
-            return ActivityEvent(event_type="agent_active", detail="assistant", **common)
+                                     text=_cap_text(_text(content)), **common)
+            # Mid-turn (pi-ai AssistantMessage): its words and toolCall blocks.
+            entries: list[dict] = []
+            for block in blocks:
+                if block.get("type") == "text" and str(block.get("text") or "").strip():
+                    entries.append(text_entry(str(block["text"])))
+                elif block.get("type") == "toolCall":
+                    entries.append(tool_call_entry(
+                        str(block.get("id") or ""), str(block.get("name") or ""), block.get("arguments"),
+                    ))
+            return ActivityEvent(event_type="agent_active", detail="assistant", entries=entries, **common)
         if role in ("toolResult", "tool"):
-            return ActivityEvent(event_type="agent_active", detail="tool", **common)
+            # pi-ai ToolResultMessage: {toolCallId, content: text|image blocks, isError}.
+            output = "\n".join(
+                str(b.get("text") or "") if b.get("type") == "text" else "[Image]"
+                for b in blocks if b.get("type") in ("text", "image")
+            ) if blocks else (content if isinstance(content, str) else "")
+            return ActivityEvent(event_type="agent_active", detail="tool", entries=[tool_result_entry(
+                str(message.get("toolCallId") or ""), output, is_error=message.get("isError") is True,
+            )], **common)
         return None
 
     # ── marker binding / resume ─────────────────────────────────────────────

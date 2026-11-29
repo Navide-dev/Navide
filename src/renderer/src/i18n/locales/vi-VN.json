@@ -764,6 +764,13 @@
       "copied": "Đã sao chép",
       "you": "Bạn",
       "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "full": {
+        "truncated": "… (quá dài — đang hiển thị 100.000 ký tự đầu tiên)",
+        "show": "Hiện toàn bộ câu trả lời",
+        "loading": "Đang tải toàn bộ câu trả lời…",
+        "failed": "Không tải được toàn bộ câu trả lời. Hãy thử lại hoặc chuyển sang Terminal để xem.",
+        "rendering": "Đang hiển thị toàn bộ câu trả lời… ({done}/{total})"
+      },
       "interrupt": {
         "running": "Đang chạy…",
         "hint": "Esc để ngắt",

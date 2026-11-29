@@ -164,7 +164,7 @@ def image_entry(label: str, path: str = "") -> dict[str, Any]:
     `path` is the local file it is in, when the log names or carries it."""
     if not path:
         return {"kind": "image", "label": label}
-    from .rich_images import remember
+    from ..rich_images import remember
 
     return {"kind": "image", "label": label, "path": remember(path)}
 

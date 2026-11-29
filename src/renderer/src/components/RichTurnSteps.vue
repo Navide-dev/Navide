@@ -124,7 +124,16 @@ function toggle(set: Set<string>, key: string): void {
           <pre class="rich-tool-pre" data-step-raw="input">{{ inputText(item.call.input) }}</pre>
           <p v-if="item.call.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
         </div>
-        <template v-if="item.result">
+        <!-- Nothing readable came back: say so, with nothing to open. -->
+        <div
+          v-if="item.result && !item.result.output.trim()"
+          class="rich-tool-result-head is-empty"
+          data-testid="rich-tool-result"
+        >
+          <span class="rich-tool-label">{{ item.result.is_error ? t('pane.rich.steps.error') : t('pane.rich.steps.output') }}</span>
+          <span class="rich-tool-summary">{{ t('pane.rich.steps.no-output') }}</span>
+        </div>
+        <template v-else-if="item.result">
           <button
             type="button"
             class="rich-tool-result-head"
@@ -247,6 +256,7 @@ function toggle(set: Set<string>, key: string): void {
 .rich-tool-result-head { border-top: 1px solid var(--border-muted); color: var(--text-secondary); }
 .rich-tool-head:hover,
 .rich-tool-result-head:hover { background: var(--bg-muted); }
+.rich-tool-result-head.is-empty { cursor: default; background: none; }
 .rich-tool-head:focus-visible,
 .rich-tool-result-head:focus-visible { outline: 1px solid var(--accent-focus); outline-offset: -1px; }
 .rich-tool-caret {

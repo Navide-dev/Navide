@@ -46,10 +46,12 @@ NON_VENDOR_AGENT_KEYS = {"terminal"}
 # contract (safe direction: it imports no vendor); kilo→opencode is the
 # single allowed vendor→vendor edge (reader class inheritance).
 # `osplat` is a leaf (it imports nothing vendor-side), so reaching the
-# platform seam from a vendor cannot form a cycle.
+# platform seam from a vendor cannot form a cycle. `rich_images` (the
+# Formatted view's image cache, `from .. import rich_images`) is a leaf too:
+# the standard library plus applog, imported lazily.
 ALLOWED_LOCAL_IMPORTS = {
-    "base", "_protocols", "applog", "log_readers.base", "osplat", "skills_store",
-    "usage_common",
+    "base", "_protocols", "applog", "log_readers.base", "osplat", "rich_images",
+    "skills_store", "usage_common",
 }
 VENDOR_IMPORT_EXEMPTIONS = {"kilo": {"opencode"}}
 # psutil is a leaf (codex reads CODEX_HOME off running processes to keep a

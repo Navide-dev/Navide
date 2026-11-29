@@ -58,8 +58,13 @@ from ..log_readers.base import (
     ActivityEvent,
     LogReader,
     TokenUsage,
+    image_entry,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
+from .. import rich_images
 
 log = logging.getLogger("agent_team_backend.log_readers.antigravity")
 
@@ -137,6 +142,22 @@ _F_META_END_TS = (8, 7, 6)  # end, then start — first one present wins
 _F_USER_TEXT = (2,)
 _F_REPLY_TEXT = (1, 8)
 _F_THINKING_TEXT = (3,)
+
+# Tool steps, for the Formatted view (established the same way; ~9.8k calls).
+# An assistant payload repeats field 7 once per tool it calls: 1 = call id,
+# 2 = tool name, 3 = its arguments as JSON. The step that runs one names the
+# call id at step_payload 5.4.1 and keeps what the tool returned in one
+# submessage of its own, whose field number depends on the tool — so its
+# output is read as the longest clean string in that submessage. A failed
+# step (status 6 or 7) carries field 31 instead, with the error at 31.3. An
+# MCP tool's images ride at 47.6: 1 = media type, 2 = the raw bytes.
+_F_TOOL_CALL = 7
+_F_CALL_ID, _F_CALL_NAME, _F_CALL_ARGS = 1, 2, 3
+_F_RESULT_REF = (5, 4, 1)
+_F_ERROR, _F_ERROR_TEXT = 31, 3
+_F_MCP_RESULT, _F_MCP_IMAGE = 47, 6
+# Step payload fields that are bookkeeping, not a tool's own output.
+_F_NOT_OUTPUT = frozenset({1, 4, 5, 31, 56, 133, 147, 148})
 
 
 def _varint(buf: bytes, i: int) -> tuple[int | None, int]:
@@ -227,6 +248,70 @@ def _pb_text(payload: bytes, outer: int, inner: tuple[int, ...]) -> str:
             if text.strip():
                 return text.strip()
     return ""
+
+
+def _clean_text(val: object) -> str:
+    """`val` as text when it is a clean string ("" for protobuf framing)."""
+    if not isinstance(val, bytes):
+        return ""
+    try:
+        text = val.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+    return "" if any(ch < " " and ch not in "\t\n\r" for ch in text) else text
+
+
+def _tool_calls(payload: bytes) -> list[dict]:
+    """The tools an assistant step calls, as Formatted-view steps."""
+    steps = []
+    for f, wire, call in _pb_scan(_pb_bytes(payload, _F_ASSISTANT_PAYLOAD)):
+        if f != _F_TOOL_CALL or wire != 2 or not isinstance(call, bytes):
+            continue
+        name = _clean_text(_pb_bytes(call, _F_CALL_NAME))
+        if not name:
+            continue
+        args: object = _clean_text(_pb_bytes(call, _F_CALL_ARGS))
+        try:
+            args = json.loads(str(args))
+        except ValueError:
+            pass
+        steps.append(tool_call_entry(_clean_text(_pb_bytes(call, _F_CALL_ID)), name, args))
+    return steps
+
+
+def _tool_result(payload: bytes) -> list[dict]:
+    """The step that ran a tool call, as its result and images ([] for a
+    step that answers no call)."""
+    ref = payload
+    for field in _F_RESULT_REF:
+        ref = _pb_bytes(ref, field)
+    call_id = _clean_text(ref)
+    if not call_id:
+        return []
+    error = _pb_bytes(payload, _F_ERROR)
+    if error:
+        return [tool_result_entry(call_id, _clean_text(_pb_bytes(error, _F_ERROR_TEXT)), is_error=True)]
+    output = ""
+    images = []
+    for f, wire, sub in _pb_scan(payload):
+        if f in _F_NOT_OUTPUT or wire != 2 or not isinstance(sub, bytes):
+            continue
+        for f2, wire2, val in _pb_scan(sub):
+            if wire2 != 2:
+                continue
+            if f == _F_MCP_RESULT and f2 == _F_MCP_IMAGE and isinstance(val, bytes):
+                media = _clean_text(_pb_bytes(val, 1))
+                raw = _pb_bytes(val, 2)
+                if raw:
+                    images.append(rich_images.store_inline(media, base64.b64encode(raw).decode("ascii")))
+                continue
+            text = _clean_text(val)
+            if len(text.strip()) > len(output):
+                output = text.strip()
+    return [
+        tool_result_entry(call_id, output),
+        *(image_entry(f"[Image #{n}]", path) for n, path in enumerate(images, 1)),
+    ]
 
 
 def _step_timestamp(metadata: bytes) -> str:
@@ -448,7 +533,7 @@ class AntigravityLogReader(LogReader):
     ) -> list[ActivityEvent]:
         idx, step_type, status, metadata, payload = row
 
-        def make(event_type: str, detail: str, text: str = "") -> ActivityEvent:
+        def make(event_type: str, detail: str, text: str = "", entries: list[dict] | None = None) -> ActivityEvent:
             return ActivityEvent(
                 vendor="antigravity",
                 event_type=event_type,
@@ -459,6 +544,7 @@ class AntigravityLogReader(LogReader):
                 timestamp=_step_timestamp(metadata),
                 detail=detail,
                 text=text,
+                entries=entries or [],
             )
 
         if step_type == _STEP_USER:
@@ -492,10 +578,16 @@ class AntigravityLogReader(LogReader):
             thinking = _pb_text(
                 payload, _F_ASSISTANT_PAYLOAD, _F_THINKING_TEXT
             )
+            # An unfinished step is read again once it is done: its steps
+            # are taken then, once.
+            steps: list[dict] = []
+            if status == _STATUS_DONE:
+                steps = ([text_entry(reply)] if reply else []) + _tool_calls(payload)
             return [make(
-                "agent_active", "assistant:thinking" if thinking else "assistant"
+                "agent_active", "assistant:thinking" if thinking else "assistant",
+                entries=steps,
             )]
-        return [make("agent_active", f"step-{step_type}")]
+        return [make("agent_active", f"step-{step_type}", entries=_tool_result(payload))]
 
 
 # ---- attribution/watch hooks ----------------------------------------------

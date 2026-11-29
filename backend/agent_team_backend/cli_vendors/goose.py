@@ -54,8 +54,13 @@ from ..log_readers.base import (
     IncrementalParseResult,
     LogReader,
     TokenUsage,
+    image_entry,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
+from .. import rich_images
 
 log = logging.getLogger("agent_team_backend.log_readers.goose")
 
@@ -121,6 +126,42 @@ def _json(raw):  # noqa: ANN001, ANN202
 def _blocks(raw) -> list[dict]:  # noqa: ANN001
     parsed = _json(raw)
     return [b for b in parsed if isinstance(b, dict)] if isinstance(parsed, list) else []
+
+
+def _request_entries(blocks: list[dict]) -> list[dict]:
+    """A tool-calling assistant row's steps: its words, then each
+    toolRequest ({id, toolCall: {status, value: {name, arguments}}|{status:
+    "error", error}})."""
+    out: list[dict] = []
+    for block in blocks:
+        if block.get("type") == "text" and str(block.get("text") or "").strip():
+            out.append(text_entry(str(block["text"])))
+        elif block.get("type") == "toolRequest":
+            call = block.get("toolCall") if isinstance(block.get("toolCall"), dict) else {}
+            value = call.get("value") if isinstance(call.get("value"), dict) else {}
+            shown = value.get("arguments") if call.get("status") == "success" else call.get("error")
+            out.append(tool_call_entry(str(block.get("id") or ""), str(value.get("name") or ""), shown))
+    return out
+
+
+def _response_entry(block: dict) -> dict:
+    """A toolResponse ({id, toolResult: {status: "success", value:
+    CallToolResult {content, isError} | [content]} | {status: "error",
+    error}}) as its result step."""
+    result = block.get("toolResult") if isinstance(block.get("toolResult"), dict) else {}
+    call_id = str(block.get("id") or "")
+    if result.get("status") == "error":
+        return tool_result_entry(call_id, str(result.get("error") or ""), is_error=True)
+    value = result.get("value")
+    content = value.get("content") if isinstance(value, dict) else value
+    parts: list[str] = []
+    for item in content if isinstance(content, list) else []:
+        if isinstance(item, dict) and item.get("type") == "text":
+            parts.append(str(item.get("text") or ""))
+        elif isinstance(item, dict) and item.get("type") == "image":
+            parts.append("[Image]")
+    failed = isinstance(value, dict) and value.get("isError") is True
+    return tool_result_entry(call_id, "\n".join(p for p in parts if p), is_error=failed)
 
 
 def _text_of(blocks: list[dict]) -> str:
@@ -293,7 +334,7 @@ class GooseLogReader(LogReader):
         meta = meta if isinstance(meta, dict) else {}
         kinds = {str(b.get("type") or "") for b in blocks}
 
-        def make(event_type: str, detail: str, text: str = "") -> ActivityEvent:
+        def make(event_type: str, detail: str, text: str = "", entries: list[dict] | None = None) -> ActivityEvent:
             return ActivityEvent(
                 vendor=self.vendor,
                 event_type=event_type,
@@ -304,13 +345,15 @@ class GooseLogReader(LogReader):
                 timestamp=_epoch_to_iso(_int(created)) or "",
                 detail=detail,
                 text=text,
+                entries=entries or [],
             )
 
         if role == "assistant":
             tool = next((b for b in blocks if b.get("type") == "toolRequest"), None)
             if tool is not None:
                 call = ((tool.get("toolCall") or {}).get("value") or {})
-                return make("agent_active", f"tool:{call.get('name') or 'unknown'}")
+                return make("agent_active", f"tool:{call.get('name') or 'unknown'}",
+                            entries=_request_entries(blocks))
             if "actionRequired" in kinds:
                 return make("agent_active", "assistant:action-required")
             text = _text_of(blocks)
@@ -322,14 +365,21 @@ class GooseLogReader(LogReader):
             return make("agent_active", "assistant")
         if role == "user":
             if "toolResponse" in kinds:
-                return make("agent_active", "tool:result")
+                return make("agent_active", "tool:result", entries=[
+                    _response_entry(b) for b in blocks if b.get("type") == "toolResponse"
+                ])
             if "actionRequired" in kinds:
                 return make("agent_active", "user:action-response")
             # turnContext rows are the CLI's own injected context, not typed.
             if meta.get("turnContext") or meta.get("userVisible") is False:
                 return make("agent_active", "user:context")
             # "user" is the cross-end contract detail panes are named from.
-            return make("agent_active", "user", user_prompt_text(_text_of(blocks)))
+            return make("agent_active", "user", user_prompt_text(_text_of(blocks)), [
+                image_entry(f"[Image #{n}]", rich_images.store_inline(
+                    str(b.get("mimeType") or ""), b.get("data"),
+                ))
+                for n, b in enumerate((b for b in blocks if b.get("type") == "image"), 1)
+            ])
         return make("agent_active", str(role or "message"))
 
     def find_sessions_by_marker(self, markers: Iterable[str]) -> dict[str, tuple[str, str]]:

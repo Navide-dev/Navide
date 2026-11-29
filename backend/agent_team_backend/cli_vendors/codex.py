@@ -58,7 +58,7 @@ from ..log_readers.base import (
     user_prompt_text,
 )
 
-from ..log_readers import rich_images
+from .. import rich_images
 
 log = logging.getLogger("agent_team_backend.log_readers.codex")
 

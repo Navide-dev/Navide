@@ -2406,11 +2406,14 @@ _history_cache: "OrderedDict[tuple[str, int, int, str], list[dict[str, Any]]]" =
 _history_cache_lock = threading.Lock()
 
 
-def _fold_history(events: list[Any]) -> list[dict[str, Any]]:
+def _fold_history(
+    events: list[Any], reply_max: int | None = _HISTORY_REPLY_MAX_CHARS,
+) -> list[dict[str, Any]]:
     """A session's activity events folded into prompt + final-reply turns,
     oldest first — the same fold the rich view applies to the live
     `agent.activity` stream (richTurns.applyActivity), so a turn read back
-    from the log and the same turn seen live compare equal."""
+    from the log and the same turn seen live compare equal. ``reply_max``
+    None keeps every reply whole (one turn's full text, read on request)."""
     turns: list[dict[str, Any]] = []
     for ev in events:
         text = str(ev.text or "")
@@ -2443,8 +2446,8 @@ def _fold_history(events: list[Any]) -> list[dict[str, Any]]:
             else:
                 turns.append({"prompt": "", "reply": text, "started_at": "", "ended_at": ev.timestamp or ""})
     for turn in turns:
-        if len(turn["reply"]) > _HISTORY_REPLY_MAX_CHARS:
-            turn["reply"] = turn["reply"][:_HISTORY_REPLY_MAX_CHARS]
+        if reply_max is not None and len(turn["reply"]) > reply_max:
+            turn["reply"] = turn["reply"][:reply_max]
             turn["truncated"] = True
         steps = turn.get("steps")
         if steps:
@@ -2470,8 +2473,26 @@ def _drop_reply_echo(turn: dict[str, Any]) -> None:
         steps.pop()
 
 
+def _find_history_turn(
+    turns: list[dict[str, Any]], index: int | None, started_at: str, prompt: str,
+) -> int | None:
+    """The turn a full-reply request names: ``index`` when the turn there is
+    the one ``started_at`` and ``prompt`` describe (a turn read back carries
+    its index), else the latest turn with that identity (a turn only seen
+    live knows just when its prompt was logged)."""
+    def matches(turn: dict[str, Any]) -> bool:
+        return (not started_at or turn["started_at"] == started_at) and (not prompt or turn["prompt"] == prompt)
+
+    if index is not None and 0 <= index < len(turns) and matches(turns[index]):
+        return index
+    if not started_at:
+        return None
+    return next((i for i in range(len(turns) - 1, -1, -1) if matches(turns[i])), None)
+
+
 async def scan_session_history(
     *, pane_id: str, before: int | None = None, limit: int = 50,
+    full: bool = False, index: int | None = None, started_at: str = "", prompt: str = "",
 ) -> dict[str, Any]:
     """A pane's recent turns read back from its CLI's own conversation log,
     for `rich.history` (the rich output view's backfill after a window opens).
@@ -2485,6 +2506,11 @@ async def scan_session_history(
 
     Paged from the newest end: ``before`` is an absolute turn index (the
     reply's ``start`` of the page already shown), None for the newest page.
+
+    ``full``: one turn's reply whole, for the view's "show full reply" on a
+    reply cut at _HISTORY_REPLY_MAX_CHARS — the turn named by ``index``
+    and/or ``started_at`` + ``prompt`` (see _find_history_turn). Read
+    uncached and sent once; nothing keeps it here.
     """
     from . import login_panes
 
@@ -2510,6 +2536,36 @@ async def scan_session_history(
         return {"ok": False, "error": "unknown-vendor", "detail": vendor}
     limit = max(1, min(int(limit or 50), _HISTORY_PAGE_MAX))
 
+    def _events(path: Path) -> list[Any]:
+        events = reader.parse_activity(path, set())
+        # One store for every session (grok, opencode, …): its events name
+        # their session, so keep this one's. A one-file-per-session log may
+        # name it differently (codex: the rollout's file stem, not its id) —
+        # the resolved file is this session's own, so it is taken whole.
+        if session_id and any(a.session_id == session_id for a in events):
+            events = [a for a in events if a.session_id == session_id]
+        return events
+
+    def _scan_full() -> dict[str, Any] | None:
+        path = _resolve_session_log(reader, workspace_path, session_id, session_file)
+        if path is None:
+            raise FileNotFoundError(session_id)
+        turns = _fold_history(_events(path), reply_max=None)
+        at = _find_history_turn(turns, index, started_at, prompt)
+        return None if at is None else {"index": at, "reply": turns[at]["reply"]}
+
+    if full:
+        try:
+            found_turn = await asyncio.get_running_loop().run_in_executor(_live_scan_pool, _scan_full)
+        except FileNotFoundError:
+            return {"ok": False, "error": "file-missing", "detail": session_id}
+        except Exception as err:  # noqa: BLE001 — reported to the caller, never fatal
+            log.warning("full reply read failed for session=%s: %s", session_id, err)
+            return {"ok": False, "error": "scan-failed", "detail": str(err)}
+        if found_turn is None:
+            return {"ok": False, "error": "turn-missing"}
+        return {"ok": True, "pane_id": pane_id, "session_id": session_id, **found_turn}
+
     def _scan() -> list[dict[str, Any]]:
         path = _resolve_session_log(reader, workspace_path, session_id, session_file)
         if path is None:
@@ -2521,14 +2577,7 @@ async def scan_session_history(
             if hit is not None:
                 _history_cache.move_to_end(key)
                 return hit
-        events = reader.parse_activity(path, set())
-        # One store for every session (grok, opencode, …): its events name
-        # their session, so keep this one's. A one-file-per-session log may
-        # name it differently (codex: the rollout's file stem, not its id) —
-        # the resolved file is this session's own, so it is taken whole.
-        if session_id and any(a.session_id == session_id for a in events):
-            events = [a for a in events if a.session_id == session_id]
-        turns = _fold_history(events)
+        turns = _fold_history(_events(path))
         with _history_cache_lock:
             _history_cache[key] = turns
             while len(_history_cache) > _HISTORY_CACHE_LIMIT:
@@ -3016,10 +3065,10 @@ async def _start_log_watcher() -> None:
         await asyncio.to_thread(push_delivery.sweep_runtime_files)
     except Exception as err:  # noqa: BLE001
         log.warning("push watch-file sweep failed: %s", err)
-    # The Formatted view's image cache (log_readers.rich_images) stays within
+    # The Formatted view's image cache (rich_images) stays within
     # its size cap across restarts too.
     try:
-        from .log_readers import rich_images
+        from . import rich_images
 
         await asyncio.to_thread(rich_images.prune)
     except Exception as err:  # noqa: BLE001

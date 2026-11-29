@@ -9,6 +9,7 @@ openclaw-hermes-0-2-40_a50148); no real data or keys.
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 from pathlib import Path
@@ -246,3 +247,80 @@ def test_only_state_db_is_a_session_source(store) -> None:
     assert reader.session_id_from_path(db) == "state"
     assert reader.session_id_from_path(db.parent / "config.yaml") == ""
     assert reader.parse_activity(db.parent / "other.db", set()) == []
+
+
+# ── Formatted-view steps (entries) ────────────────────────────────────────
+
+def _store_with_call_ids(db, con):
+    """The column a current Hermes store has (persistence/sqlite/_schema_ddl.py)."""
+    con.execute("ALTER TABLE messages ADD COLUMN tool_call_id TEXT")
+    con.commit()
+
+
+def _tool_row(con, sid, call_id, content, ts):
+    con.execute(
+        "INSERT INTO messages(session_id, role, content, tool_call_id, timestamp) VALUES (?, 'tool', ?, ?, ?)",
+        (sid, content, call_id, ts),
+    )
+    con.commit()
+
+
+def test_tool_rows_and_mid_turn_words_become_steps(store) -> None:
+    from agent_team_backend.log_readers.base import tool_call_entry, tool_result_entry
+
+    db, con = store
+    _store_with_call_ids(db, con)
+    _session(con, "local-1", NAME)
+    reader = hermes.HermesLogReader()
+    seen: set[str] = set()
+    reader.parse_activity(db, seen)
+
+    calls = [
+        {"id": "c1", "type": "function", "function": {"name": "terminal", "arguments": '{"command": "ls"}'}},
+        {"id": "c2", "type": "function", "function": {"name": "read_file", "arguments": "not json"}},
+    ]
+    _message(con, "local-1", "user", "do the thing", ts=1001)
+    _message(con, "local-1", "assistant", "Let me look.", finish="tool_calls", tool_calls=json.dumps(calls), ts=1002)
+    _tool_row(con, "local-1", "c1", '{"output": "a.py", "exit_code": 0}', 1003)
+    _tool_row(con, "local-1", "c2", '{"error": "no such file"}', 1004)
+    _message(con, "local-1", "assistant", "done", finish="stop", ts=1005)
+    user, call, ok, failed, end = reader.parse_activity(db, seen)
+
+    assert user.entries == []
+    assert call.entries == [
+        {"kind": "text", "text": "Let me look."},
+        tool_call_entry("c1", "terminal", {"command": "ls"}),
+        tool_call_entry("c2", "read_file", "not json"),
+    ]
+    assert ok.entries == [tool_result_entry("c1", '{"output": "a.py", "exit_code": 0}')]
+    assert failed.entries == [tool_result_entry("c2", '{"error": "no such file"}', is_error=True)]
+    assert end.event_type == "turn_complete" and end.text == "done" and end.entries == []
+
+
+def test_a_store_without_tool_call_id_still_reads_its_results(store) -> None:
+    db, con = store
+    _session(con, "local-1", NAME)
+    reader = hermes.HermesLogReader()
+    seen: set[str] = set()
+    reader.parse_activity(db, seen)
+    _message(con, "local-1", "tool", "\x00json:" + json.dumps([{"type": "text", "text": "result"}]), ts=1003)
+    (tool,) = reader.parse_activity(db, seen)
+    assert tool.entries == [{"kind": "tool_result", "id": "", "output": "result"}]
+
+
+def test_prompt_image_lines_become_image_steps(store, tmp_path) -> None:
+    db, con = store
+    _session(con, "local-1", NAME)
+    reader = hermes.HermesLogReader()
+    seen: set[str] = set()
+    reader.parse_activity(db, seen)
+    shot = tmp_path / "native-inputs" / "ab12" / "shot.png"
+    _message(con, "local-1", "user",
+             f"what is this?\n[screenshot]\n[Image attached at: {shot}]\n[Image attached: https://example.com/a.png]",
+             ts=1001)
+    (user,) = reader.parse_activity(db, seen)
+    assert user.detail == "user" and user.text.startswith("what is this?")
+    assert user.entries == [
+        {"kind": "image", "label": "[Image #1]", "path": str(shot)},
+        {"kind": "image", "label": "[Image #2]"},
+    ]

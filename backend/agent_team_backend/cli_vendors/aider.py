@@ -57,8 +57,11 @@ from ..log_readers.base import (
     LogReader,
     TokenUsage,
     activity_high_water,
+    image_entry,
     set_activity_high_water,
     tail_anchor,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
 
@@ -80,6 +83,17 @@ _TOKENS_RE = re.compile(
     r"^>\s*Tokens:\s*([\d.,]+k?)\s+sent,\s*([\d.,]+k?)\s+received",
     re.IGNORECASE,
 )
+
+# Fixed-format tool lines aider writes as `> ` quotes (aider 0.86.2: the
+# coder's handle_shell_commands / apply_updates, the /paste and /add
+# commands). Neither the shell command's output nor its exit status reaches
+# the history file, and an error line is quoted exactly like any other, so
+# these are the only tool steps the file can show.
+_RUNNING_RE = re.compile(r"^> Running (.+?)\s*$")
+_APPLIED_EDIT_RE = re.compile(r"^> Applied edit to (.+?)\s*$")
+_CLIPBOARD_IMAGE_RE = re.compile(r"^> Added clipboard image to the chat: (.+?)\s*$")
+_ADDED_FILE_RE = re.compile(r"^> Added (.+?) to the chat\s*$")
+_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 
 # Tail window for locating the last section header (marker scan / session id).
 # An active section larger than this triggers a full-file fallback read.
@@ -167,6 +181,25 @@ def _parse_count(s: str) -> int:
         return max(0, int(float(s) * mult))
     except ValueError:
         return 0
+
+
+def _tool_steps(line: str, call_id: str, root: Path) -> list[dict]:
+    """A history line's steps for the Formatted view ([] for most lines).
+    `root` is where aider resolves the relative paths it prints."""
+    m = _RUNNING_RE.match(line)
+    if m:
+        return [tool_call_entry(call_id, "shell", m[1])]
+    m = _APPLIED_EDIT_RE.match(line)
+    if m:
+        return [tool_call_entry(call_id, "edit", m[1]),
+                tool_result_entry(call_id, f"Applied edit to {m[1]}")]
+    m = _CLIPBOARD_IMAGE_RE.match(line)
+    if m:
+        return [image_entry("[Image #1]", m[1])]
+    m = _ADDED_FILE_RE.match(line)
+    if m and m[1].lower().endswith(_IMAGE_SUFFIXES):
+        return [image_entry(f"[{m[1]}]", str(root / m[1]))]
+    return []
 
 
 def _cap_text(text: str) -> str:
@@ -507,7 +540,7 @@ class AiderLogReader(LogReader):
         section = ""
         pending = _read_pending_text(seen_keys)
         prev_prompt = False
-        emitted_output = False
+        output_event: ActivityEvent | None = None
         try:
             fh = path.open(encoding="utf-8", errors="ignore")
         except OSError:
@@ -577,9 +610,12 @@ class AiderLogReader(LogReader):
                 if is_new:
                     if not line.startswith(">"):
                         pending = _cap_text(pending + line + "\n")
-                    if not emitted_output:
-                        out.append(_event("agent_active", key, "output"))
-                        emitted_output = True
+                    if output_event is None:
+                        output_event = _event("agent_active", key, "output")
+                        out.append(output_event)
+                    # Steps ride the batch's one output event, so the turn
+                    # is judged by the same events as before.
+                    output_event.entries += _tool_steps(line, key, path.parent)
 
         set_activity_high_water(seen_keys, last_line)
         _write_pending_text(seen_keys, pending)

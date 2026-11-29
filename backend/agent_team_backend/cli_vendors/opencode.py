@@ -75,8 +75,13 @@ from ..log_readers.base import (
     IncrementalParseResult,
     LogReader,
     TokenUsage,
+    image_entry,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
+from .. import rich_images
 
 log = logging.getLogger("agent_team_backend.log_readers.opencode")
 
@@ -198,6 +203,23 @@ ORDER BY m.rowid
 LIMIT ?
 """
 
+# The parts of one message before a part, for the Formatted-view steps a
+# `step-finish` closes: parts are UPDATEd in place while they stream (a tool
+# part goes pending → running → completed), so a part's own activity event
+# saw it unfinished, and only the step's end sees it whole.
+_STEP_PARTS_SQL = "SELECT data FROM part WHERE message_id = ? AND rowid < ? ORDER BY rowid"
+# One message's parts up to a part, to number a prompt's images.
+_PROMPT_PARTS_SQL = "SELECT data FROM part WHERE message_id = ? AND rowid <= ? ORDER BY rowid"
+
+# The row before an OpenCode 2 message in its session: when it is an
+# assistant step, the step that row's arrival closed.
+_V2_PREV_STEP_SQL = """
+SELECT type, data FROM session_message
+WHERE session_id = ? AND seq < ? AND type IN ('assistant', 'user', 'idle')
+ORDER BY seq DESC
+LIMIT 1
+"""
+
 # The last assistant step before a turn's `idle` marker carries its reply.
 _V2_TURN_TEXT_SQL = """
 SELECT data FROM session_message
@@ -235,6 +257,9 @@ _CONDITIONAL_READS = frozenset({
     _V2_ANCHOR_SQL,
     _TURN_TEXT_SQL,
     _V2_TURN_TEXT_SQL,
+    _STEP_PARTS_SQL,
+    _PROMPT_PARTS_SQL,
+    _V2_PREV_STEP_SQL,
     "SELECT COALESCE(MAX(rowid), 0) FROM message",
     "SELECT COALESCE(MAX(rowid), 0) FROM session_message",
 })
@@ -264,6 +289,82 @@ def _int(v) -> int:  # noqa: ANN001
         return max(0, int(v))
     except (TypeError, ValueError):
         return 0
+
+
+def _image_file(mime: str, url: str) -> str:
+    """The local file of an image a prompt attached: a data URL cached, a
+    file:// URL as its path ("" for anything else)."""
+    if not str(mime or "").lower().startswith("image/"):
+        return ""
+    url = str(url or "")
+    if url.startswith("data:"):
+        return rich_images.store_data_url(url)
+    if url.startswith("file://"):
+        from urllib.parse import unquote, urlparse
+
+        return unquote(urlparse(url).path)
+    return ""
+
+
+def _tool_part_entries(part: dict) -> list[dict]:
+    """A 1.x tool part ({callID, tool, state: {status, input, output|error}})
+    as its call and, once it has finished, its result."""
+    state = part.get("state") if isinstance(part.get("state"), dict) else {}
+    call_id = str(part.get("callID") or "")
+    out = [tool_call_entry(call_id, str(part.get("tool") or ""), state.get("input"))]
+    status = state.get("status")
+    if status == "completed":
+        out.append(tool_result_entry(call_id, str(state.get("output") or "")))
+    elif status == "error":
+        out.append(tool_result_entry(call_id, str(state.get("error") or ""), is_error=True))
+    return out
+
+
+def _v2_tool_output(content: object) -> str:
+    """An OpenCode 2 tool result's content blocks as text: text blocks, and a
+    file block by its name or uri."""
+    parts: list[str] = []
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text":
+            parts.append(str(block.get("text") or ""))
+        elif block.get("type") == "file":
+            parts.append(f"[{block.get('name') or block.get('uri') or 'file'}]")
+    return "\n".join(p for p in parts if p)
+
+
+def _v2_step_entries(data: dict) -> list[dict]:
+    """An OpenCode 2 assistant step's content as Formatted-view steps: its
+    words and its tools ({id, name, state: {status, input, content|error}})."""
+    out: list[dict] = []
+    for block in data.get("content") if isinstance(data.get("content"), list) else []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text" and str(block.get("text") or "").strip():
+            out.append(text_entry(str(block["text"])))
+        elif block.get("type") == "tool":
+            state = block.get("state") if isinstance(block.get("state"), dict) else {}
+            call_id = str(block.get("id") or "")
+            out.append(tool_call_entry(call_id, str(block.get("name") or ""), state.get("input")))
+            if state.get("status") == "completed":
+                out.append(tool_result_entry(call_id, _v2_tool_output(state.get("content"))))
+            elif state.get("status") == "error":
+                error = state.get("error")
+                message = error.get("message") if isinstance(error, dict) else error
+                shown = _v2_tool_output(state.get("content")) or str(message or json.dumps(error))
+                out.append(tool_result_entry(call_id, shown, is_error=True))
+    return out
+
+
+def _v2_prompt_images(data: dict) -> list[dict]:
+    """An OpenCode 2 prompt's attached images (data.files: {data, mime})."""
+    paths = [
+        rich_images.store_inline(str(f.get("mime") or ""), f.get("data"))
+        for f in data.get("files") or []
+        if isinstance(f, dict) and str(f.get("mime") or "").lower().startswith("image/")
+    ]
+    return [image_entry(f"[Image #{n}]", path) for n, path in enumerate(paths, 1)]
 
 
 def _json_obj(raw) -> dict:  # noqa: ANN001
@@ -731,7 +832,7 @@ class OpencodeLogReader(LogReader):
         row_id, session_id, msg_type, seq, data_json, directory, parent_id, created_ms = row
         data = _json_obj(data_json)
 
-        def make(event_type: str, detail: str, text: str = "") -> ActivityEvent:
+        def make(event_type: str, detail: str, text: str = "", entries: list[dict] | None = None) -> ActivityEvent:
             return ActivityEvent(
                 vendor=self.vendor,
                 event_type=event_type,
@@ -742,6 +843,7 @@ class OpencodeLogReader(LogReader):
                 timestamp=_epoch_to_iso(_int(created_ms) / 1000) or "",
                 detail=detail,
                 text=text,
+                entries=entries or [],
             )
 
         if msg_type == "idle":
@@ -756,10 +858,24 @@ class OpencodeLogReader(LogReader):
             return [make(
                 "agent_active", "user",
                 user_prompt_text(str(data.get("text") or "")),
+                _v2_prompt_images(data),
             )]
         if msg_type == "assistant":
-            return [make("agent_active", "assistant")]
+            # A new step means the one before it in this turn has finished
+            # (its row is UPDATEd in place until then): its words and tools.
+            # The turn's last step is its reply, which `idle` carries.
+            return [make("agent_active", "assistant", entries=self._v2_closed_step(
+                path, str(session_id or ""), _int(seq),
+            ))]
         return [make("agent_active", str(msg_type or "message"))]
+
+    def _v2_closed_step(self, path: Path, session_id: str, seq: int) -> list[dict]:
+        """The steps of the assistant step just before `seq`, when the row
+        before it in the session is one."""
+        rows = self._query(path, _V2_PREV_STEP_SQL, (session_id, seq))
+        if not rows or rows[0][0] != "assistant":
+            return []
+        return _v2_step_entries(_json_obj(rows[0][1]))
 
     def _v2_turn_reply_text(self, path: Path, session_id: str, idle_seq: int) -> str:
         """The text of the last assistant step before a turn's `idle`."""
@@ -795,7 +911,7 @@ class OpencodeLogReader(LogReader):
         part_type = str(part.get("type") or "")
         role = str(_json_obj(msg_json).get("role") or "")
 
-        def make(event_type: str, detail: str, text: str = "") -> ActivityEvent:
+        def make(event_type: str, detail: str, text: str = "", entries: list[dict] | None = None) -> ActivityEvent:
             return ActivityEvent(
                 vendor=self.vendor,  # kilo inherits this reader unchanged
                 event_type=event_type,
@@ -806,13 +922,18 @@ class OpencodeLogReader(LogReader):
                 timestamp=_epoch_to_iso(_int(created_ms) / 1000) or "",
                 detail=detail,
                 text=text,
+                entries=entries or [],
             )
 
         if part_type == "step-finish":
             reason = str(part.get("reason") or "")
             # "tool-calls" is a pause to run something, not the end of a turn.
+            # It carries the step's words and tools: only now are they whole.
             if reason != "stop":
-                return [make("agent_active", f"step-finish:{reason or 'unknown'}")]
+                return [make(
+                    "agent_active", f"step-finish:{reason or 'unknown'}",
+                    entries=self._step_entries(path, str(message_id or ""), int(row_id)),
+                )]
             if parent_id:
                 # A subagent finished. Its parent is still working, and both
                 # share a directory, so calling this a turn end would hand the
@@ -830,11 +951,38 @@ class OpencodeLogReader(LogReader):
                 "agent_active", "user",
                 user_prompt_text(str(part.get("text") or "")),
             )]
+        if part_type == "file" and role == "user":
+            # An attached file rides after the prompt's text part.
+            return [make("agent_active", "file", entries=self._prompt_image(
+                path, str(message_id or ""), int(row_id),
+            ))]
         if part_type == "reasoning":
             return [make("agent_active", "assistant:thinking")]
         if part_type == "text":
             return [make("agent_active", "assistant")]
         return [make("agent_active", part_type or "part")]
+
+    def _step_entries(self, path: Path, message_id: str, row_id: int) -> list[dict]:
+        """The words and tools of the step a `step-finish` part closes: the
+        message's parts after its previous step-finish."""
+        parts = [_json_obj(d) for (d,) in self._query(path, _STEP_PARTS_SQL, (message_id, row_id)) or []]
+        starts = [i for i, p in enumerate(parts) if p.get("type") == "step-finish"]
+        out: list[dict] = []
+        for part in parts[starts[-1] + 1 if starts else 0:]:
+            if part.get("type") == "text" and str(part.get("text") or "").strip() and not part.get("synthetic"):
+                out.append(text_entry(str(part["text"])))
+            elif part.get("type") == "tool":
+                out += _tool_part_entries(part)
+        return out
+
+    def _prompt_image(self, path: Path, message_id: str, row_id: int) -> list[dict]:
+        """A user file part as its image step, numbered within its prompt."""
+        parts = [_json_obj(d) for (d,) in self._query(path, _PROMPT_PARTS_SQL, (message_id, row_id)) or []]
+        images = [p for p in parts if p.get("type") == "file" and str(p.get("mime") or "").lower().startswith("image/")]
+        if not parts or not images or images[-1] is not parts[-1]:
+            return []
+        last = images[-1]
+        return [image_entry(f"[Image #{len(images)}]", _image_file(str(last.get("mime") or ""), str(last.get("url") or "")))]
 
     def find_sessions_by_marker(
         self, markers: Iterable[str]

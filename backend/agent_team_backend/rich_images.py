@@ -51,7 +51,7 @@ def remember(path: str) -> str:
 
 
 def _cache_dir() -> Path:
-    from ..applog import app_data_dir
+    from .applog import app_data_dir
 
     return app_data_dir() / "rich-images"
 
