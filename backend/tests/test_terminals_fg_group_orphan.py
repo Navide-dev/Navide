@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import subprocess
 import sys
 import time
 from typing import Any
@@ -153,9 +154,20 @@ async def test_kill_escalation_sigkills_the_foreground_group(monkeypatch) -> Non
 
 def test_foreground_group_check_refuses_a_group_outside_the_session() -> None:
     # This test process's own group belongs to pytest's session, not to a
-    # pane's: it must never be treated as a pane's CLI group.
-    assert not terminals._fg_group_in_session(os.getpgrp(), session_leader=1)
-    assert not terminals._fg_group_in_session(0, session_leader=os.getsid(0))
+    # pane's: it must never be treated as a pane's CLI group. The pane is a
+    # child that leads a session of its own, as a PTY child does. (Not
+    # session_leader=1: a macOS CI runner's pytest really is in launchd's
+    # session 1.)
+    pane = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True
+    )
+    try:
+        assert os.getsid(pane.pid) == pane.pid
+        assert not terminals._fg_group_in_session(os.getpgrp(), session_leader=pane.pid)
+        assert not terminals._fg_group_in_session(0, session_leader=os.getsid(0))
+    finally:
+        pane.kill()
+        pane.wait()
 
 
 @pytest.mark.asyncio

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from agent_team_backend import app
+from agent_team_backend import osplat
 from agent_team_backend.cli_vendors.claude import ClaudeLogReader
 from agent_team_backend.cli_vendors.codex import CodexLogReader
 from agent_team_backend.log_readers.base import (
@@ -83,7 +84,9 @@ def test_claude_marks_attached_images_and_failed_tools(tmp_path: Path, monkeypat
     cached = Path(image["path"])
     assert cached.parent == tmp_path / "data" / "rich-images"
     assert cached.read_bytes() == base64.b64decode("iVBO")
-    assert cached.stat().st_mode & 0o077 == 0
+    # NTFS ignores mode bits; privacy there is the user-profile ACL.
+    if osplat.paths.enforces_posix_modes():
+        assert cached.stat().st_mode & 0o077 == 0
     assert reader.parse_activity(path, set())[0].entries == events[0].entries
     assert events[1].entries == [{"kind": "tool_result", "id": "tu9", "output": "boom", "is_error": True}]
 

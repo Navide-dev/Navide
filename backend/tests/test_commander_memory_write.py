@@ -6,6 +6,8 @@ from __future__ import annotations
 import os
 import stat
 
+from agent_team_backend import osplat
+
 from .test_commander_ws import call, env  # noqa: F401 - env is a fixture
 
 
@@ -32,7 +34,9 @@ async def test_writes_the_file_masked_and_0600(env):  # noqa: F811
     assert payload["commander"]["memory_lines"] == 2
     assert svc.store.read_memory(c.id) == payload["memory"]
     path = svc.store.memory_path(c.id)
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    # NTFS ignores mode bits; privacy there is the user-profile ACL.
+    if osplat.paths.enforces_posix_modes():
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert events[-1]["type"] == "commander.changed" and events[-1]["payload"]["id"] == c.id
 
 

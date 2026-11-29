@@ -300,9 +300,12 @@ def _image_file(mime: str, url: str) -> str:
     if url.startswith("data:"):
         return rich_images.store_data_url(url)
     if url.startswith("file://"):
-        from urllib.parse import unquote, urlparse
+        from urllib.parse import urlparse
+        from urllib.request import url2pathname
 
-        return unquote(urlparse(url).path)
+        # url2pathname, not unquote: on Windows the URL path is "/C:/Users/…",
+        # which only url2pathname turns back into "C:\Users\…".
+        return url2pathname(urlparse(url).path)
     return ""
 
 
