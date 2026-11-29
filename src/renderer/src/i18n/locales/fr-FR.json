@@ -9705,7 +9705,7 @@
       "missed": "Ignorée : créneau manqué",
       "interrupted": "Ignorée : interrompue",
       "budget_global": "Ignorée : total quotidien des agents épuisé",
-      "deferred_resource": "Reportée : mémoire critique, s'exécute dès le retour à la normale",
+      "deferred_resource": "Reportée : mémoire critique, s'exécute dès le retour à la normale",
       "expired": "Expirée : tâche d’agent non renouvelée depuis 7 jours",
       "unknown": "Ignorée",
       "empty": "Ignoré : rien mis en production",
@@ -10163,7 +10163,7 @@
         }
       }
     },
-    "auto-reclaimed": "La mémoire manquait : {count} volet inactif qui avait terminé a été récupéré : {names}. Cliquez sur sa carte pour reprendre. | La mémoire manquait : {count} volets inactifs qui avaient terminé ont été récupérés : {names}. Cliquez sur une carte pour reprendre.",
+    "auto-reclaimed": "La mémoire manquait : {count} volet inactif qui avait terminé a été récupéré : {names}. Cliquez sur sa carte pour reprendre. | La mémoire manquait : {count} volets inactifs qui avaient terminé ont été récupérés : {names}. Cliquez sur une carte pour reprendre.",
     "label": "Mémoire",
     "level": {
       "normal": "Normale",

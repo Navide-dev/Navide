@@ -123,7 +123,8 @@ const PLURAL_KEYS = [
   'pluginDisclosure.scan.shell.dynamic',
   'pluginDisclosure.scan.code.eval.frontend',
   'pluginDisclosure.scan.code.eval.backend',
-  'pluginDisclosure.registry.secretFindings'
+  'pluginDisclosure.registry.secretFindings',
+  'resource.auto-reclaimed'
 ]
 
 function leaves(value: unknown, prefix = ''): Array<[string, string]> {
