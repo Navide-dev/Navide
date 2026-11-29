@@ -23,6 +23,7 @@ function fakeBridge(over: Partial<PaneInputBridge> & { agent?: string; status?: 
     typeNewline: vi.fn(() => void sent.push('<NL>')),
     insertText: vi.fn((t: string) => (sent.push(`<PASTE:${t}>`), true)),
     interrupt: vi.fn(async () => true),
+    stop: vi.fn(),
     draftText: vi.fn(() => ''),
     readScreenTail: vi.fn(() => ''),
     readVisibleScreen: vi.fn(() => ''),
