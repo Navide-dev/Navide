@@ -28,6 +28,7 @@ from agent_team_backend.cli_vendors import codex as codex_vendor
 from agent_team_backend.cli_vendors import cursor as cursor_vendor
 from agent_team_backend.cli_vendors import qwen as qwen_vendor
 from agent_team_backend.profiles_store import CliProfilesStore
+from tests.claude_legacy_hot import claude_hot  # noqa: F401 — fixture
 
 
 def _isolated_store(tmp_path: Path) -> CliProfilesStore:
@@ -3854,6 +3855,7 @@ def _prompt_setup(tmp_path, monkeypatch):
     return app, store, vault, pa, pc
 
 
+@pytest.mark.usefixtures("claude_hot")
 @pytest.mark.asyncio
 async def test_switching_back_from_the_account_prompt_restores_and_never_corrupts_the_slot(
     tmp_path, monkeypatch, _isolated_convenience_gate
@@ -3889,6 +3891,7 @@ async def test_switching_back_from_the_account_prompt_restores_and_never_corrupt
     assert vault.read_live("claude").secret == _SEC_C
 
 
+@pytest.mark.usefixtures("claude_hot")
 @pytest.mark.asyncio
 async def test_switching_back_restores_the_slot_when_it_is_still_the_active_account(
     tmp_path, monkeypatch, _isolated_convenience_gate
@@ -4061,6 +4064,7 @@ def test_an_outside_per_provider_login_is_registered_in_a_profile_of_its_scope(
     assert json.loads(vault.read_slot("opencode", po, scope="anthropic").secret)["access"] == "A"
 
 
+@pytest.mark.usefixtures("claude_hot")
 @pytest.mark.asyncio
 async def test_the_same_unidentified_outside_login_never_multiplies_profiles(
     tmp_path, monkeypatch, _isolated_convenience_gate
@@ -4113,6 +4117,7 @@ async def test_the_account_prompt_carries_a_fingerprint_never_the_secret(
     assert "tokB" not in prompt["detail"] and "rB" not in prompt["detail"]
 
 
+@pytest.mark.usefixtures("claude_hot")
 @pytest.mark.asyncio
 async def test_a_stale_switch_back_never_overwrites_a_newer_outside_login(
     tmp_path, monkeypatch, _isolated_convenience_gate
@@ -4140,6 +4145,7 @@ async def test_a_stale_switch_back_never_overwrites_a_newer_outside_login(
     assert store.list()["defaults"]["claude"] == pb
 
 
+@pytest.mark.usefixtures("claude_hot")
 @pytest.mark.asyncio
 async def test_a_switch_back_without_the_prompts_fingerprint_is_refused(
     tmp_path, monkeypatch, _isolated_convenience_gate
@@ -4156,6 +4162,7 @@ async def test_a_switch_back_without_the_prompts_fingerprint_is_refused(
     assert vault.read_live("claude").secret == _SEC_B
 
 
+@pytest.mark.usefixtures("claude_hot")
 @pytest.mark.asyncio
 async def test_switching_back_keeps_the_unknown_live_login_in_its_own_profile(
     tmp_path, monkeypatch, _isolated_convenience_gate
@@ -4190,6 +4197,7 @@ async def test_switching_back_keeps_the_unknown_live_login_in_its_own_profile(
     assert [e["action"] for e in _isolated_convenience_gate.history()] == ["repair"]
 
 
+@pytest.mark.usefixtures("claude_hot")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("guard", ["login", "rate"])
 async def test_switching_back_obeys_the_normal_switch_guards(

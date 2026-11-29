@@ -2582,6 +2582,9 @@ def _profile_account_view() -> dict:
                 dirs[sid] = {"signedIn": signed_in, "email": email}
                 if signed_in:
                     rows[sid] = {"email": email or rows[sid].get("email"), "signedIn": True}
+                elif sid == active and not claude_switch_dirs.is_home(app.credential_vault, sid):
+                    # The live login is the ~/.claude owner's, not this account's.
+                    rows[sid] = app.credential_vault.identity(agent_key, sid)
             account_dirs[agent_key] = dirs
         identities[agent_key] = rows
         dupes = {

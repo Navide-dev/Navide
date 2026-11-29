@@ -189,8 +189,10 @@ def _credential_facts(created: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("agent", "inherited", "expected"),
     [
+        # Plan fb667e scheme A: the home owner (the built-in Default) runs on
+        # the real ~/.claude, so the spawn strips any CLAUDE_CONFIG_DIR.
         ("claude", {}, {
-            "credentialEnvInjected": [], "envRemove": None, "portableSlot": False,
+            "credentialEnvInjected": [], "envRemove": ["CLAUDE_CONFIG_DIR"], "portableSlot": False,
             "metadata": {"launch_profile_id": "__default__", "profile_scope": None,
                          "auth_scope": "claude", "credential_source": "vault",
                          "credential_env": []},
@@ -199,7 +201,7 @@ def _credential_facts(created: dict[str, Any]) -> dict[str, Any]:
         # pane by Navide: the spawn leaves it to the PTY's inheritance and
         # records nothing about it here.
         ("claude", {"ANTHROPIC_API_KEY": "inherited"}, {
-            "credentialEnvInjected": [], "envRemove": None, "portableSlot": False,
+            "credentialEnvInjected": [], "envRemove": ["CLAUDE_CONFIG_DIR"], "portableSlot": False,
             "metadata": {"launch_profile_id": "__default__", "profile_scope": None,
                          "auth_scope": "claude", "credential_source": "vault",
                          "credential_env": []},
