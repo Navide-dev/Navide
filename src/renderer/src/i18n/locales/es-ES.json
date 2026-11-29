@@ -763,7 +763,12 @@
       "copy": "Copiar",
       "copied": "Copiado",
       "you": "Tú",
-      "truncated": "…(recortado: vuelve a Terminal para ver la respuesta completa)"
+      "truncated": "…(recortado: vuelve a Terminal para ver la respuesta completa)",
+      "input": {
+        "placeholder": "Mensaje para la CLI: Intro envía, ⇧↩ añade una línea",
+        "label": "Entrada para la CLI",
+        "closed": "La CLI de este panel ha terminado; no se puede escribir."
+      }
     }
   },
   "action": {
