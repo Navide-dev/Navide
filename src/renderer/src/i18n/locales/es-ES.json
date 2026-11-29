@@ -303,7 +303,7 @@
   },
   "identity": {
     "notice": {
-      "cloud-needs-login": "Navide Cloud necesita que vuelvas a iniciar sesión. La sincronización de dispositivos, la publicación en el Marketplace y el uso compartido están en pausa; tus paneles de CLI locales y los bots de chat no se ven afectados.",
+      "cloud-needs-login": "Navide Cloud necesita que vuelvas a iniciar sesión. La sincronización de dispositivos, la publicación en el Navide Marketplace y el uso compartido están en pausa; tus paneles de CLI locales y los bots de chat no se ven afectados.",
       "marketplace-expiring": "Tu token de desarrollador del Navide Marketplace caduca en {days} días como máximo. Volver a iniciar sesión en Navide Cloud lo renueva.",
       "marketplace-expired": "Tu token de desarrollador del Navide Marketplace ha caducado y la publicación está en pausa. Vuelve a iniciar sesión en Navide Cloud para reanudarla.",
       "marketplace-needs-login": "El Navide Marketplace ya no acepta el token de desarrollador de este equipo. Vuelve a iniciar sesión en Navide Cloud.",
@@ -6979,7 +6979,7 @@
         "manage": "Gestionar cuenta",
         "hint": "Hay una sola cuenta en la nube: iniciar sesión una vez cubre todos los servicios de abajo.",
         "service-sync": "Sincronización y emparejamiento de dispositivos",
-        "service-developer": "Desarrollador y publicación en Marketplace",
+        "service-developer": "Desarrollador y publicación en el Navide Marketplace",
         "service-registry": "Instalaciones y actualizaciones de Registry",
         "service-share": "Enlaces compartidos · Testplace",
         "included": "Incluido",
@@ -8033,7 +8033,7 @@
         "empty": "Aún no hay ninguna cuenta de CLI con sesión iniciada.",
         "open": "Gestionar cuentas de CLI",
         "default": "Predeterminada",
-        "apiKey": "API key"
+        "apiKey": "clave de API"
       },
       "git": {
         "title": "Cuentas de Git",
@@ -8049,7 +8049,7 @@
         "title": "Secrets de plugins",
         "empty": "Ningún plugin guarda secrets en este equipo.",
         "open": "Gestionar plugins de Navide",
-        "count": "1 secret | {count} secrets"
+        "count": "1 secreto | {count} secretos"
       },
       "webhooks": {
         "title": "Claves de webhooks",

@@ -303,7 +303,7 @@
   },
   "identity": {
     "notice": {
-      "cloud-needs-login": "Navide Cloud 需要重新登入。裝置同步、市集發佈與分享暫停；本機的 CLI 分格和聊天室 bot 不受影響。",
+      "cloud-needs-login": "Navide Cloud 需要重新登入。裝置同步、Navide 市集發佈與分享暫停；本機的 CLI 分格和聊天室 bot 不受影響。",
       "marketplace-expiring": "Navide 市集的開發者權杖將在 {days} 天內到期。重新登入 Navide Cloud 就會續期。",
       "marketplace-expired": "Navide 市集的開發者權杖已過期，發佈暫停。重新登入 Navide Cloud 即可恢復。",
       "marketplace-needs-login": "Navide 市集不再接受這台電腦的開發者權杖，需要重新登入 Navide Cloud。",
@@ -1278,7 +1278,7 @@
         },
         "local-accounts": {
           "title": "本機帳號",
-          "summary": "一頁看完這台電腦上的 CLI 帳號、Git、聊天室 bot、外掛與 Webhook 金鑰：狀態與存放位置，金鑰不上雲。"
+          "summary": "一頁看完這台電腦上的 CLI 帳號、Git、聊天室 bot、Navide 外掛與 Webhook 金鑰：狀態與存放位置，金鑰不上雲。"
         }
       },
       "no-results": "找不到相符設定"
@@ -2447,7 +2447,7 @@
               "more": "就是你現在看的這個分頁"
             },
             "localAccounts": {
-              "what": "一頁列出這台電腦保管的憑證：CLI 帳號、Git、聊天室 bot、外掛 secrets、Webhook 金鑰；只顯示名稱、狀態與存放位置",
+              "what": "一頁列出這台電腦保管的憑證：CLI 帳號、Git、聊天室 bot、Navide 外掛 secrets、Webhook 金鑰；只顯示名稱、狀態與存放位置",
               "more": "各項旁的按鈕直接前往原本的管理頁"
             }
           },
@@ -6979,7 +6979,7 @@
         "manage": "管理帳號",
         "hint": "雲端只有這一個帳號，登入一次就涵蓋下面所有服務。",
         "service-sync": "裝置同步與配對",
-        "service-developer": "市集開發者與發佈",
+        "service-developer": "Navide 市集開發者與發佈",
         "service-registry": "Registry 安裝與更新",
         "service-share": "分享連結 · Testplace",
         "included": "已包含",
@@ -6987,7 +6987,7 @@
         "dev-account": "開發者帳號已啟用",
         "dev-publisher": "可發佈到 {namespace}",
         "dev-pending": "正在用這個帳號啟用…",
-        "local-note": "CLI 帳號、聊天室 bot、外掛金鑰等本機憑證留在這台電腦，不會上傳到 Navide Cloud。"
+        "local-note": "CLI 帳號、聊天室 bot、Navide 外掛金鑰等本機憑證留在這台電腦，不會上傳到 Navide Cloud。"
       }
     },
     "sync": {
@@ -8046,8 +8046,8 @@
         "open": "管理聊天室"
       },
       "plugins": {
-        "title": "外掛金鑰",
-        "empty": "沒有外掛在這台電腦上保存金鑰。",
+        "title": "Navide 外掛金鑰",
+        "empty": "沒有 Navide 外掛在這台電腦上保存金鑰。",
         "open": "管理 Navide 外掛",
         "count": "{count} 個金鑰"
       },

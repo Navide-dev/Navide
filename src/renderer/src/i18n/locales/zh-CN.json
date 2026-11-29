@@ -303,7 +303,7 @@
   },
   "identity": {
     "notice": {
-      "cloud-needs-login": "Navide Cloud 需要重新登录。设备同步、市场发布与分享已暂停；本机的 CLI 分格和聊天 bot 不受影响。",
+      "cloud-needs-login": "Navide Cloud 需要重新登录。设备同步、Navide 市场发布与分享已暂停；本机的 CLI 分格和聊天 bot 不受影响。",
       "marketplace-expiring": "Navide 市场的开发者令牌将在 {days} 天内到期。重新登录 Navide Cloud 即可续期。",
       "marketplace-expired": "Navide 市场的开发者令牌已过期，发布已暂停。重新登录 Navide Cloud 即可恢复。",
       "marketplace-needs-login": "Navide 市场不再接受这台电脑的开发者令牌，需要重新登录 Navide Cloud。",
@@ -1278,7 +1278,7 @@
         },
         "local-accounts": {
           "title": "本机账号",
-          "summary": "一页看完这台电脑上的 CLI 账号、Git、聊天 bot、插件与 Webhook 密钥：状态与存放位置，密钥不上云。"
+          "summary": "一页看完这台电脑上的 CLI 账号、Git、聊天 bot、Navide 插件与 Webhook 密钥：状态与存放位置，密钥不上云。"
         }
       },
       "no-results": "找不到相符设置"
@@ -2447,7 +2447,7 @@
               "more": "就是你现在看的这个标签页"
             },
             "localAccounts": {
-              "what": "一页列出这台电脑保管的凭据：CLI 账号、Git、聊天 bot、插件 secrets、Webhook 密钥；只显示名称、状态与存放位置",
+              "what": "一页列出这台电脑保管的凭据：CLI 账号、Git、聊天 bot、Navide 插件 secrets、Webhook 密钥；只显示名称、状态与存放位置",
               "more": "各项旁的按钮直接前往原本的管理页"
             }
           },
@@ -6979,7 +6979,7 @@
         "manage": "管理账号",
         "hint": "云端只有这一个账号，登录一次就涵盖下面所有服务。",
         "service-sync": "设备同步与配对",
-        "service-developer": "市场开发者与发布",
+        "service-developer": "Navide 市场开发者与发布",
         "service-registry": "Registry 安装与更新",
         "service-share": "分享链接 · Testplace",
         "included": "已包含",
@@ -6987,7 +6987,7 @@
         "dev-account": "开发者账号已启用",
         "dev-publisher": "可发布到 {namespace}",
         "dev-pending": "正在用这个账号启用…",
-        "local-note": "CLI 账号、聊天 bot、插件密钥等本机凭证留在这台电脑，不会上传到 Navide Cloud。"
+        "local-note": "CLI 账号、聊天 bot、Navide 插件密钥等本机凭证留在这台电脑，不会上传到 Navide Cloud。"
       }
     },
     "sync": {
@@ -8046,8 +8046,8 @@
         "open": "管理聊天"
       },
       "plugins": {
-        "title": "插件密钥",
-        "empty": "没有插件在这台电脑上保存密钥。",
+        "title": "Navide 插件密钥",
+        "empty": "没有 Navide 插件在这台电脑上保存密钥。",
         "open": "管理 Navide 插件",
         "count": "{count} 个密钥"
       },

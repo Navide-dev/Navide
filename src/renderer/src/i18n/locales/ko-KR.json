@@ -303,7 +303,7 @@
   },
   "identity": {
     "notice": {
-      "cloud-needs-login": "Navide Cloud에 다시 로그인해야 합니다. 기기 동기화, 마켓플레이스 게시, 공유가 일시 중지되었습니다. 로컬 CLI 창과 채팅 bot은 영향을 받지 않습니다.",
+      "cloud-needs-login": "Navide Cloud에 다시 로그인해야 합니다. 기기 동기화, Navide 마켓플레이스 게시, 공유가 일시 중지되었습니다. 로컬 CLI 창과 채팅 bot은 영향을 받지 않습니다.",
       "marketplace-expiring": "Navide 마켓플레이스 개발자 토큰이 {days}일 안에 만료됩니다. Navide Cloud에 다시 로그인하면 갱신됩니다.",
       "marketplace-expired": "Navide 마켓플레이스 개발자 토큰이 만료되어 게시가 중지되었습니다. Navide Cloud에 다시 로그인하면 다시 시작됩니다.",
       "marketplace-needs-login": "Navide 마켓플레이스가 이 컴퓨터의 개발자 토큰을 더 이상 받지 않습니다. Navide Cloud에 다시 로그인하세요.",
@@ -1278,7 +1278,7 @@
         },
         "local-accounts": {
           "title": "로컬 계정",
-          "summary": "이 컴퓨터의 CLI 계정, Git, 채팅 bot, 플러그인과 Webhook 키를 한 목록으로: 상태와 보관 위치. 키는 클라우드로 가지 않습니다."
+          "summary": "이 컴퓨터의 CLI 계정, Git, 채팅 bot, Navide 플러그인과 Webhook 키를 한 목록으로: 상태와 보관 위치. 키는 클라우드로 가지 않습니다."
         }
       },
       "no-results": "일치하는 설정이 없어요"
@@ -2447,7 +2447,7 @@
               "more": "지금 읽고 있는 탭"
             },
             "localAccounts": {
-              "what": "이 컴퓨터가 보관하는 자격 증명 목록: CLI 계정, Git, 채팅 bot, 플러그인 secrets, Webhook 키. 이름, 상태, 보관 위치만",
+              "what": "이 컴퓨터가 보관하는 자격 증명 목록: CLI 계정, Git, 채팅 bot, Navide 플러그인 secrets, Webhook 키. 이름, 상태, 보관 위치만",
               "more": "각 그룹의 버튼으로 관리 페이지 이동"
             }
           },
@@ -6979,7 +6979,7 @@
         "manage": "계정 관리",
         "hint": "클라우드 계정은 이 하나뿐이며, 한 번 로그인하면 아래 모든 서비스가 포함됩니다.",
         "service-sync": "기기 동기화와 페어링",
-        "service-developer": "마켓 개발자와 게시",
+        "service-developer": "Navide 마켓플레이스 개발자와 게시",
         "service-registry": "Registry 설치와 업데이트",
         "service-share": "공유 링크 · Testplace",
         "included": "포함됨",
@@ -6987,7 +6987,7 @@
         "dev-account": "개발자 계정 켜짐",
         "dev-publisher": "{namespace}에 게시 가능",
         "dev-pending": "이 계정으로 켜는 중…",
-        "local-note": "CLI 계정, 채팅 bot, 플러그인 키 같은 로컬 자격 증명은 이 컴퓨터에 남으며 Navide Cloud에 업로드되지 않습니다."
+        "local-note": "CLI 계정, 채팅 bot, Navide 플러그인 키 같은 로컬 자격 증명은 이 컴퓨터에 남으며 Navide Cloud에 업로드되지 않습니다."
       }
     },
     "sync": {
@@ -8046,8 +8046,8 @@
         "open": "채팅 관리"
       },
       "plugins": {
-        "title": "플러그인 키",
-        "empty": "이 컴퓨터에 키를 보관한 플러그인이 없습니다.",
+        "title": "Navide 플러그인 키",
+        "empty": "이 컴퓨터에 키를 보관한 Navide 플러그인이 없습니다.",
         "open": "Navide 플러그인 관리",
         "count": "키 {count}개"
       },

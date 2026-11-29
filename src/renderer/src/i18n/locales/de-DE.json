@@ -303,7 +303,7 @@
   },
   "identity": {
     "notice": {
-      "cloud-needs-login": "Navide Cloud braucht eine neue Anmeldung. Gerätesynchronisierung, Veröffentlichen im Marketplace und Teilen sind pausiert; deine lokalen CLI-Bereiche und Chat-Bots sind nicht betroffen.",
+      "cloud-needs-login": "Navide Cloud braucht eine neue Anmeldung. Gerätesynchronisierung, Veröffentlichen im Navide Marketplace und Teilen sind pausiert; deine lokalen CLI-Bereiche und Chat-Bots sind nicht betroffen.",
       "marketplace-expiring": "Dein Entwickler-Token für den Navide Marketplace läuft in höchstens {days} Tagen ab. Eine neue Anmeldung bei Navide Cloud verlängert es.",
       "marketplace-expired": "Dein Entwickler-Token für den Navide Marketplace ist abgelaufen, das Veröffentlichen ist pausiert. Melde dich erneut bei Navide Cloud an, um fortzufahren.",
       "marketplace-needs-login": "Der Navide Marketplace akzeptiert das Entwickler-Token dieses Computers nicht mehr. Melde dich erneut bei Navide Cloud an.",
@@ -1278,7 +1278,7 @@
         },
         "local-accounts": {
           "title": "Lokale Konten",
-          "summary": "CLI-Konten, Git, Chat-Bots, Plugin- und Webhook-Schlüssel auf diesem Computer in einer Liste: Status und Speicherort. Schlüssel gehen nie in die Cloud."
+          "summary": "CLI-Konten, Git, Chat-Bots, Schlüssel der Navide-Plug-ins und Webhooks auf diesem Computer in einer Liste: Status und Speicherort. Schlüssel gehen nie in die Cloud."
         }
       },
       "no-results": "Keine passenden Einstellungen"
@@ -2447,7 +2447,7 @@
               "more": "der Tab, den Sie gerade lesen"
             },
             "localAccounts": {
-              "what": "Eine Liste der Zugangsdaten auf diesem Computer: CLI-Konten, Git, Chat-Bots, Plugin-Secrets, Webhook-Schlüssel. Nur Namen, Status und Speicherort",
+              "what": "Eine Liste der Zugangsdaten auf diesem Computer: CLI-Konten, Git, Chat-Bots, Secrets der Navide-Plug-ins, Webhook-Schlüssel. Nur Namen, Status und Speicherort",
               "more": "die Schaltfläche jeder Gruppe, die zur verwaltenden Seite führt"
             }
           },
@@ -6979,7 +6979,7 @@
         "manage": "Konto verwalten",
         "hint": "Es gibt ein Cloud-Konto: Eine Anmeldung deckt alle Dienste unten ab.",
         "service-sync": "Gerätesynchronisierung und Kopplung",
-        "service-developer": "Marketplace-Entwickler und Veröffentlichung",
+        "service-developer": "Entwickler und Veröffentlichung im Navide Marketplace",
         "service-registry": "Registry-Installationen und -Updates",
         "service-share": "Freigabelinks · Testplace",
         "included": "Enthalten",
@@ -6987,7 +6987,7 @@
         "dev-account": "Entwicklerkonto aktiv",
         "dev-publisher": "Kann in {namespace} veröffentlichen",
         "dev-pending": "Wird mit diesem Konto aktiviert …",
-        "local-note": "CLI-Konten, Chat-Bots, Plugin-Schlüssel und andere lokale Zugangsdaten bleiben auf diesem Computer und werden nie in Navide Cloud hochgeladen."
+        "local-note": "CLI-Konten, Chat-Bots, Schlüssel der Navide-Plug-ins und andere lokale Zugangsdaten bleiben auf diesem Computer und werden nie in Navide Cloud hochgeladen."
       }
     },
     "sync": {
@@ -8033,7 +8033,7 @@
         "empty": "Noch kein CLI-Konto angemeldet.",
         "open": "CLI-Konten verwalten",
         "default": "Standard",
-        "apiKey": "API key"
+        "apiKey": "API-Schlüssel"
       },
       "git": {
         "title": "Git-Konten",
@@ -8046,8 +8046,8 @@
         "open": "Chat-Kanäle verwalten"
       },
       "plugins": {
-        "title": "Plugin-Secrets",
-        "empty": "Kein Plugin speichert Secrets auf diesem Computer.",
+        "title": "Secrets der Navide-Plug-ins",
+        "empty": "Kein Navide-Plug-in speichert Secrets auf diesem Computer.",
         "open": "Navide-Plugins verwalten",
         "count": "1 Secret | {count} Secrets"
       },

@@ -303,7 +303,7 @@
   },
   "identity": {
     "notice": {
-      "cloud-needs-login": "Navide Cloud cần bạn đăng nhập lại. Đồng bộ thiết bị, xuất bản lên Marketplace và chia sẻ đang tạm dừng; các khung CLI trên máy và bot chat không bị ảnh hưởng.",
+      "cloud-needs-login": "Navide Cloud cần bạn đăng nhập lại. Đồng bộ thiết bị, xuất bản lên Navide Marketplace và chia sẻ đang tạm dừng; các khung CLI trên máy và bot chat không bị ảnh hưởng.",
       "marketplace-expiring": "Token nhà phát triển Navide Marketplace của bạn sẽ hết hạn trong vòng {days} ngày. Đăng nhập lại Navide Cloud sẽ gia hạn nó.",
       "marketplace-expired": "Token nhà phát triển Navide Marketplace của bạn đã hết hạn và việc xuất bản đang tạm dừng. Hãy đăng nhập lại Navide Cloud để tiếp tục.",
       "marketplace-needs-login": "Navide Marketplace không còn chấp nhận token nhà phát triển của máy này. Hãy đăng nhập lại Navide Cloud.",
@@ -1278,7 +1278,7 @@
         },
         "local-accounts": {
           "title": "Tài khoản cục bộ",
-          "summary": "Tài khoản CLI, Git, bot chat, khóa plugin và webhook trên máy này trong một danh sách: trạng thái và nơi lưu. Khóa không bao giờ lên đám mây."
+          "summary": "Tài khoản CLI, Git, bot chat, khóa plugin Navide và webhook trên máy này trong một danh sách: trạng thái và nơi lưu. Khóa không bao giờ lên đám mây."
         }
       },
       "no-results": "Không có cài đặt phù hợp"
@@ -2447,7 +2447,7 @@
               "more": "chính tab bạn đang đọc"
             },
             "localAccounts": {
-              "what": "Danh sách thông tin xác thực máy này giữ: tài khoản CLI, Git, bot chat, secrets plugin, khóa webhook. Chỉ tên, trạng thái và nơi lưu",
+              "what": "Danh sách thông tin xác thực máy này giữ: tài khoản CLI, Git, bot chat, secrets plugin Navide, khóa webhook. Chỉ tên, trạng thái và nơi lưu",
               "more": "nút của mỗi nhóm mở trang quản lý nhóm đó"
             }
           },
@@ -6979,7 +6979,7 @@
         "manage": "Quản lý tài khoản",
         "hint": "Chỉ có một tài khoản đám mây: đăng nhập một lần là dùng được mọi dịch vụ bên dưới.",
         "service-sync": "Đồng bộ và ghép nối thiết bị",
-        "service-developer": "Nhà phát triển và phát hành trên Marketplace",
+        "service-developer": "Nhà phát triển và phát hành trên Navide Marketplace",
         "service-registry": "Cài đặt và cập nhật từ Registry",
         "service-share": "Liên kết chia sẻ · Testplace",
         "included": "Đã bao gồm",
@@ -6987,7 +6987,7 @@
         "dev-account": "Tài khoản nhà phát triển đã bật",
         "dev-publisher": "Có thể phát hành vào {namespace}",
         "dev-pending": "Đang bật bằng tài khoản này…",
-        "local-note": "Tài khoản CLI, bot trò chuyện, khóa plugin và các thông tin xác thực cục bộ khác ở lại máy này; không bao giờ tải lên Navide Cloud."
+        "local-note": "Tài khoản CLI, bot trò chuyện, khóa plugin Navide và các thông tin xác thực cục bộ khác ở lại máy này; không bao giờ tải lên Navide Cloud."
       }
     },
     "sync": {
@@ -8033,7 +8033,7 @@
         "empty": "Chưa đăng nhập tài khoản CLI nào.",
         "open": "Quản lý tài khoản CLI",
         "default": "Mặc định",
-        "apiKey": "API key"
+        "apiKey": "khóa API"
       },
       "git": {
         "title": "Tài khoản Git",
@@ -8046,8 +8046,8 @@
         "open": "Quản lý kênh chat"
       },
       "plugins": {
-        "title": "Secrets plugin",
-        "empty": "Không plugin nào lưu secrets trên máy này.",
+        "title": "Secrets plugin Navide",
+        "empty": "Không plugin Navide nào lưu secrets trên máy này.",
         "open": "Quản lý plugin Navide",
         "count": "{count} khóa"
       },
