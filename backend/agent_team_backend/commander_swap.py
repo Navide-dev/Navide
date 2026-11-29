@@ -46,6 +46,10 @@ HANDOFF_FILE = "handoff.md"
 #: Agent keys that are not an agent CLI and can never be a commander's body.
 _NOT_A_CLI = frozenset({"terminal"})
 
+#: The most used CLIs lead the picker (the order cli_profiles ships); the rest
+#: follow alphabetically, so swapping off Claude Code preselects Codex.
+_AGENT_ORDER = {"claude": 0, "codex": 1}
+
 #: Commanders with a swap in flight; a second request is refused, not queued.
 _IN_FLIGHT: set[str] = set()
 
@@ -106,7 +110,8 @@ def preview(
         },
         "left_behind": left_behind,
         "body_live": body is not None and svc._pane(body.pane_id) is not None,
-        "agents": [{"agent_key": k, "label": v} for k, v in sorted(vendors().items())],
+        "agents": [{"agent_key": k, "label": v}
+                   for k, v in sorted(vendors().items(), key=lambda kv: (_AGENT_ORDER.get(kv[0], 99), kv[0]))],
         "accounts": accounts(),
     }
 

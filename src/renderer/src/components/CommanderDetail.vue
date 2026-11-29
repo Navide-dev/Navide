@@ -405,7 +405,7 @@ const counts = computed(() =>
 .cd-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cd-name { font-size: var(--font-lg); font-weight: 700; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cd-duty { color: var(--text-secondary); font-size: var(--font-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cd-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
+.cd-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 .cd-btn { background: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 5px 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
 .cd-btn:hover:not(:disabled) { background: var(--bg-muted); }
 .cd-btn:disabled { opacity: 0.5; cursor: default; }
