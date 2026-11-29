@@ -18,12 +18,16 @@ import os
 import shutil
 import time
 
+import json
+
 import pytest
+
 
 from agent_team_backend import app
 from agent_team_backend import guard_hooks, ws_handlers
 from agent_team_backend.credential_vault import CredentialVault
 from agent_team_backend.profiles_store import CliProfilesStore
+from tests.claude_legacy_hot import claude_hot  # noqa: F401 — fixture
 
 
 class FakeWebSocket:
@@ -114,6 +118,10 @@ class FakeVault:
         self.cleared_live: list[str] = []
         self.slot_secrets: dict[tuple[str, str], str | None] = {}
         self.slot_writes: list[tuple[str, str, str | None]] = []
+        # Claude accounts whose own config dir holds a login (plan fb667e,
+        # scheme A): claude_switch_dirs reads these through the vault's own
+        # layout calls below.
+        self.claude_dir_logins: set[str] = set()
 
     def clear_live(self, agent_key: str) -> None:
         self.cleared_live.append(agent_key)
@@ -164,6 +172,13 @@ class FakeVault:
 
     def account_dir_identity(self, slot_id: str) -> dict | None:
         return None
+
+    def claude_signed_in(self, slot_id: str) -> bool:
+        return slot_id in self.claude_dir_logins
+
+    def claude_owns_home(self, slot_id: str) -> bool:
+        # No home owner recorded: the built-in Default owns ~/.claude.
+        return slot_id == "__default__"
 
     # Claude slot snapshots — the switch reads the slot about to become live to
     # decide whether it can authenticate. Empty by default, so tests that do
@@ -346,7 +361,10 @@ async def test_cli_profiles_list_includes_identities(
     # signedIn requires an actual live credential secret, not just the
     # display-only oauthAccount.
     (home / ".claude").mkdir(exist_ok=True)
-    (home / ".claude" / ".credentials.json").write_text('{"tok": 1}', encoding="utf-8")
+    # A usable login (both tokens; fake values built at run time): the owner's
+    # row is judged by claude_login_usable.
+    login = {"claudeAiOauth": {"accessToken": "at-" + "fake", "refreshToken": "rt-" + "fake"}}
+    (home / ".claude" / ".credentials.json").write_text(json.dumps(login), encoding="utf-8")
     profile = store.create(agent_key="claude", name="Work")
     store.set_default("claude", profile["id"])
     session = _session()
@@ -356,12 +374,18 @@ async def test_cli_profiles_list_includes_identities(
     })
 
     identities = session.websocket.sent[0]["payload"]["identities"]  # type: ignore[attr-defined]
-    # Active managed profile: secret and email both from the live state.
-    assert identities["claude"][profile["id"]] == {
-        "email": "live@example.com", "signedIn": True,
+    # Plan fb667e scheme A: the live login belongs to the ~/.claude owner
+    # (Default), not to the active account, whose own dir is still empty — so
+    # its row must not borrow the live identity.
+    assert identities["claude"][profile["id"]] == {"email": None, "signedIn": False}
+    # Plan fb667e scheme A: the built-in Default owns the real ~/.claude, so
+    # the live login there is its own — its row reads signed in even though
+    # its swap slot is empty, and accountDirs lists it.
+    assert identities["claude"]["__default__"] == {"email": None, "signedIn": True}
+    assert session.websocket.sent[0]["payload"]["accountDirs"]["claude"] == {  # type: ignore[attr-defined]
+        "__default__": {"signedIn": True, "email": None},
+        profile["id"]: {"signedIn": False, "email": None},
     }
-    # The built-in Default's slot is empty -> not signed in.
-    assert identities["claude"]["__default__"] == {"email": None, "signedIn": False}
     assert identities["kimi"] == {"__default__": {"email": None, "signedIn": False}}
 
 
@@ -902,6 +926,7 @@ async def test_cli_profiles_list_carries_name_is_custom(
 # ---- cli_profiles.set_default credential swap semantics ----
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_set_default_swaps_credentials_via_vault(
     store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault
 ) -> None:
@@ -973,13 +998,41 @@ async def test_set_default_refused_while_agent_panes_running(
     assert events == []
 
 
-async def test_set_default_claude_not_gated_by_running_panes(
+async def test_set_default_claude_gated_by_running_following_panes(
     store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault
 ) -> None:
-    """claude is a hot-swap agent: it re-reads its credential source on every
-    request, so live panes neither block the switch nor get restarted. The
-    broadcast must NOT carry forced — that flag is what makes windows rebuild
-    their panes."""
+    """Plan fb667e scheme A: a claude switch restarts the panes that follow the
+    active account onto the target's own dir, so a live one holds the switch
+    (PANES_RUNNING) like any restart agent — nothing moved, nothing killed."""
+    session = _session()
+    profile = store.create(agent_key="claude", name="Work")
+    t1 = _register_running_terminal(session, "t1", "claude")
+
+    await app.handle_message(session, {
+        "id": "hs1",
+        "type": "cli_profiles.set_default",
+        "payload": {"agent_key": "claude", "profile_id": profile["id"]},
+    })
+
+    response = session.websocket.sent[0]  # type: ignore[attr-defined]
+    assert response["ok"] is False
+    assert response["error"]["code"] == "PANES_RUNNING"
+    assert response["error"]["details"] == {"count": 1}
+    assert session.terminals.killed == []  # type: ignore[attr-defined]
+    assert t1.proc.poll() is None
+    assert vault.switch_calls == []
+    assert store.list()["defaults"]["claude"] is None
+    assert events == []
+
+
+@pytest.mark.usefixtures("claude_hot")
+async def test_set_default_hot_swap_agent_not_gated_by_running_panes(
+    store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault
+) -> None:
+    """Legacy hot-swap machinery (claude on its pre-0.2.51 declaration): a
+    hot-swap agent re-reads its credential source on every request, so live
+    panes neither block the switch nor get restarted. The broadcast must NOT
+    carry forced — that flag is what makes windows rebuild their panes."""
     session = _session()
     profile = store.create(agent_key="claude", name="Work")
     t1 = _register_running_terminal(session, "t1", "claude")
@@ -1020,9 +1073,8 @@ async def test_set_default_claude_announces_the_new_account_before_any_poll(
     )
     session = _session()
     profile = store.create(agent_key="claude", name="Work")
-    vault.slot_secrets[("claude", profile["id"])] = _claude_slot_secret(
-        "good", "rt-work", 4_102_444_800_000
-    )
+    # Plan fb667e scheme A: the account's own dir holds a login.
+    vault.claude_dir_logins.add(profile["id"])
 
     await app.handle_message(session, {
         "id": "an1",
@@ -1030,7 +1082,7 @@ async def test_set_default_claude_announces_the_new_account_before_any_poll(
         "payload": {"agent_key": "claude", "profile_id": profile["id"]},
     })
 
-    # A usable slot needs no sign-in, so the announcement promises a read.
+    # A signed-in dir needs no sign-in, so the announcement promises a read.
     assert announced == [(profile["id"], True)]
     # The announcement requests the refresh itself — asking twice would be a
     # second wake for the same cycle.
@@ -1098,11 +1150,36 @@ async def test_set_default_non_claude_only_asks_for_a_refresh(
     assert refreshed == [True]
 
 
-async def test_set_default_claude_broadcast_never_forced(
+async def test_set_default_claude_forced_broadcast_restarts_panes(
     store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault
 ) -> None:
-    """Even an explicit force=true must not set the restart flag for a hot-swap
-    agent: restarting its panes would throw away CLI state for nothing."""
+    """Plan fb667e scheme A: force=true is what brings claude's following panes
+    back on the target account's dir, so the broadcast carries forced — and
+    still no credential moves."""
+    session = _session()
+    profile = store.create(agent_key="claude", name="Work")
+    _register_running_terminal(session, "t1", "claude")
+
+    await app.handle_message(session, {
+        "id": "hs2",
+        "type": "cli_profiles.set_default",
+        "payload": {"agent_key": "claude", "profile_id": profile["id"], "force": True},
+    })
+
+    assert session.websocket.sent[0]["ok"] is True  # type: ignore[attr-defined]
+    changed = next(e["payload"] for e in events if e["type"] == "cli_profiles.changed")
+    assert changed["forced"] is True
+    assert vault.switch_calls == []
+    assert session.terminals.killed == []  # type: ignore[attr-defined]
+
+
+@pytest.mark.usefixtures("claude_hot")
+async def test_set_default_hot_swap_agent_broadcast_never_forced(
+    store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault
+) -> None:
+    """Legacy hot-swap machinery (claude on its pre-0.2.51 declaration): even
+    an explicit force=true must not set the restart flag for a hot-swap agent:
+    restarting its panes would throw away CLI state for nothing."""
     session = _session()
     profile = store.create(agent_key="claude", name="Work")
     _register_running_terminal(session, "t1", "claude")
@@ -1118,6 +1195,7 @@ async def test_set_default_claude_broadcast_never_forced(
     assert changed["forced"] is False
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_set_default_rate_limited_after_burst(
     store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault
 ) -> None:
@@ -1300,6 +1378,7 @@ async def test_set_default_login_in_progress_refused(
     assert store.list()["defaults"]["claude"] is None
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_set_default_harvests_pending_login_before_restore(
     store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault
 ) -> None:
@@ -1366,7 +1445,9 @@ async def test_set_default_swap_failure_keeps_old_default(
 # ---- terminal.create: accounts share the real home (no env isolation) ----
 
 
-@pytest.mark.parametrize("agent_key", ["claude", "kimi", "grok"])
+# claude left this set in 0.2.51 (plan fb667e, scheme A): every claude pane
+# runs on one account's own dir — see the claude tests right below.
+@pytest.mark.parametrize("agent_key", ["kimi", "grok"])
 async def test_terminal_create_active_account_gets_no_profile_env(
     store: CliProfilesStore,
     spawn_stubs: FakeAttribution,
@@ -1402,11 +1483,48 @@ async def test_terminal_create_active_account_gets_no_profile_env(
     assert not real_vault.profile_home_path(agent_key, profile["id"]).exists()
 
 
+async def test_terminal_create_claude_active_account_runs_on_its_own_dir(
+    store: CliProfilesStore,
+    spawn_stubs: FakeAttribution,
+    real_vault: CredentialVault,
+) -> None:
+    """Plan fb667e scheme A: a fresh claude pane follows the active managed
+    account onto that account's own config dir (CLAUDE_CONFIG_DIR), with the
+    API-key overrides removed; the legacy profile home is never created."""
+    from agent_team_backend.profiles_store import CLAUDE_ENV_OVERRIDES
+
+    profile = store.create(agent_key="claude", name="Work")
+    store.set_default("claude", profile["id"])
+    session = _session()
+
+    await app.handle_message(session, {
+        "id": "m2c",
+        "type": "terminal.create",
+        "payload": {
+            "pane_id": "claude-pane",
+            "agent_key": "claude",
+            "command": "claude",
+            "cwd": "/ws",
+            "metadata": {"workspace_path": "/ws"},
+        },
+    })
+
+    created = session.terminals.created[0]  # type: ignore[attr-defined]
+    assert _env_without_guard_token(created["env"]) == {
+        "CLAUDE_CONFIG_DIR": str(real_vault.account_dir_path(profile["id"])),
+    }
+    assert created["env_remove"] == list(CLAUDE_ENV_OVERRIDES)
+    assert created["metadata"]["credential_source"] == "vault"
+    assert not real_vault.profile_home_path("claude", profile["id"]).exists()
+
+
 async def test_terminal_create_without_profile_is_unchanged(
     store: CliProfilesStore, spawn_stubs: FakeAttribution
 ) -> None:
     """Hard regression gate: no active account (built-in default) must spawn
-    with the exact pre-profile arguments — no env, no env_remove, no metadata."""
+    with the exact pre-profile arguments — no env. Plan fb667e scheme A: the
+    Default owns the real ~/.claude, so the spawn removes any inherited
+    CLAUDE_CONFIG_DIR and records the account the pane runs on."""
     session = _session()
 
     await app.handle_message(session, {
@@ -1423,8 +1541,11 @@ async def test_terminal_create_without_profile_is_unchanged(
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
     assert _env_without_guard_token(created["env"]) is None
-    assert created["env_remove"] is None
-    assert "profile_id" not in created["metadata"]
+    # The home owner runs with no CLAUDE_CONFIG_DIR; a key inherited from the
+    # shell is left alone, as in 0.2.50 (vault.claude_spawn_env).
+    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR"]
+    assert created["metadata"]["profile_id"] == "__default__"
+    assert created["metadata"]["credential_source"] == "vault"
 
 
 async def test_terminal_create_codex_active_account_uses_real_home_source(
@@ -1466,12 +1587,15 @@ async def test_terminal_create_codex_active_account_uses_real_home_source(
 # ---- terminal.create: the profile pin is bookkeeping only ----
 
 
-async def test_terminal_create_pinned_profile_gets_no_profile_env(
+async def test_terminal_create_signed_out_pin_follows_the_active_account(
     store: CliProfilesStore, spawn_stubs: FakeAttribution, real_vault: CredentialVault
 ) -> None:
-    """A recorded pin (restore metadata profile_id) is account bookkeeping
-    only: it never relocates the pane's config home or touches the env —
-    whatever pin a pane carries, it runs on the live credentials."""
+    """Plan fb667e scheme A: a recorded pin (restore metadata profile_id)
+    whose account dir holds no login does not fix the pane — it follows the
+    active account onto that account's own dir, and the pinned account gets
+    neither a profile home nor an account dir."""
+    from agent_team_backend.profiles_store import CLAUDE_ENV_OVERRIDES
+
     profile_a = store.create(agent_key="claude", name="A")
     profile_b = store.create(agent_key="claude", name="B")
     store.set_default("claude", profile_b["id"])  # active account is B
@@ -1490,18 +1614,29 @@ async def test_terminal_create_pinned_profile_gets_no_profile_env(
     })
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
-    assert _env_without_guard_token(created["env"]) is None
-    assert created["env_remove"] is None
+    assert _env_without_guard_token(created["env"]) == {
+        "CLAUDE_CONFIG_DIR": str(real_vault.account_dir_path(profile_b["id"])),
+    }
+    assert created["env_remove"] == list(CLAUDE_ENV_OVERRIDES)
+    assert created["metadata"]["credential_source"] == "vault"
     assert not real_vault.profile_home_path("claude", profile_a["id"]).exists()
+    assert not real_vault.account_dir_path(profile_a["id"]).exists()
 
 
 async def test_terminal_create_pinned_default_stays_on_real_home(
     store: CliProfilesStore, spawn_stubs: FakeAttribution, real_vault: CredentialVault
 ) -> None:
     """A pane pinned to the unmanaged Default ("__default__") runs on the real
-    home like every other pane, also while a managed account is active."""
+    home, also while a managed account is active. Plan fb667e scheme A: the
+    Default owns ~/.claude, so a pin there is fixed once that dir holds a
+    login, and the spawn strips any CLAUDE_CONFIG_DIR instead of setting one."""
     profile = store.create(agent_key="claude", name="Work")
     store.set_default("claude", profile["id"])  # active managed account
+    # The Default's login, in the real ~/.claude (file mode on linux).
+    live = real_vault._real_home / ".claude"
+    live.mkdir(parents=True, exist_ok=True)
+    login = {"claudeAiOauth": {"accessToken": "at-" + "fake", "refreshToken": "rt-" + "fake"}}
+    (live / ".credentials.json").write_text(json.dumps(login), encoding="utf-8")
     session = _session()
 
     await app.handle_message(session, {
@@ -1518,7 +1653,10 @@ async def test_terminal_create_pinned_default_stays_on_real_home(
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
     assert _env_without_guard_token(created["env"]) is None
-    assert created["env_remove"] is None
+    # The home owner runs with no CLAUDE_CONFIG_DIR; a key inherited from the
+    # shell is left alone, as in 0.2.50 (vault.claude_spawn_env).
+    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR"]
+    assert created["metadata"]["credential_source"] == "account-dir"
 
 
 def test_profile_pin_for_spawn_resolves_active_default(
@@ -1765,6 +1903,10 @@ def test_sanitize_inherited_cli_env_drops_home_relocations(
 
 
 # ---- pre-switch token refresh (claude only) ----
+# These judge needsLogin from the slot snapshot about to go live — the
+# credential-moving switch. claude no longer moves credentials (plan fb667e,
+# scheme A; see test_claude_switch_restart.py), so they run claude on the
+# legacy hot declaration (claude_hot) to keep that judgement covered.
 
 
 def _claude_slot_secret(access: str, refresh: str, expires_at: int) -> str:
@@ -1777,6 +1919,7 @@ def _claude_slot_secret(access: str, refresh: str, expires_at: int) -> str:
     })
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_set_default_reports_needs_login_for_an_empty_slot(
     store: CliProfilesStore,
     events: list[dict[str, Any]],
@@ -1800,6 +1943,7 @@ async def test_set_default_reports_needs_login_for_an_empty_slot(
     assert sent["payload"]["needsLoginReason"] == "signed-out"
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_set_default_does_not_ask_login_for_an_expired_but_refreshable_snapshot(
     store: CliProfilesStore,
     events: list[dict[str, Any]],
@@ -1836,6 +1980,7 @@ async def test_set_default_does_not_ask_login_for_an_expired_but_refreshable_sna
     )["claudeAiOauth"]["accessToken"] == "dead"
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_set_default_reports_needs_login_for_an_expired_snapshot_without_refresh_token(
     store: CliProfilesStore,
     events: list[dict[str, Any]],
@@ -1864,6 +2009,7 @@ async def test_set_default_reports_needs_login_for_an_expired_snapshot_without_r
     assert vault.slot_writes == []
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_set_default_reports_needs_login_for_a_wiped_snapshot(
     store: CliProfilesStore,
     events: list[dict[str, Any]],
@@ -1891,6 +2037,7 @@ async def test_set_default_reports_needs_login_for_a_wiped_snapshot(
     assert sent["payload"]["needsLoginReason"] == "signed-out"
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_set_default_reports_no_login_needed_for_a_usable_slot(
     store: CliProfilesStore,
     events: list[dict[str, Any]],

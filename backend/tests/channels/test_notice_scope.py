@@ -104,3 +104,35 @@ async def test_an_unresponsive_app_notice_reaches_only_the_main_bot(env: Env) ->
     await env.m.notify_app_unresponsive(3)
     text = quick_menu.text("zh-TW", "app_unresponsive", minutes=3)
     assert _told(env.tg, token, client, text=text) == [("default", ME)]
+
+
+def _interrupted_text(pane: str, to: str) -> str:
+    row = am.AccountRow(id="", label=am.mask_email(to), builtin=False)
+    return am.text("zh-TW", "switch_interrupted", pane=pane, to=row.name("zh-TW"))
+
+
+async def test_an_interrupted_switch_reaches_the_direct_chats_of_either_pane_id(env: Env) -> None:
+    # Plan fb667e: the restarted pane's id before and after the restart; a
+    # direct chat bound to either one hears it once, the other panes' do not.
+    token, client = await _bots(env)
+    told = await env.m.notify_switch_interrupted(pane_ids=["token-cmd", "client-cmd"], pane="Builder",
+                                                 to_label="Home")
+    text = _interrupted_text("Builder", "Home")
+    assert told == 2
+    assert sorted(_told(env.tg, token, client, text=text)) == [("bot-client", "99"), ("bot-token", ME)]
+
+
+async def test_an_interrupted_switch_never_reaches_a_group_chat(env: Env) -> None:
+    token, client = await _bots(env)
+    env.store.bind("nav-cmd", Location("telegram", "default", "-100", "50", "api"), verbosity="full")
+    assert await env.m.notify_switch_interrupted(pane_ids=["nav-cmd"], pane="Nav", to_label="Home") == 0
+    assert _told(env.tg, token, client, text=_interrupted_text("Nav", "Home")) == []
+
+
+async def test_an_interrupted_switch_follows_a_binding_not_yet_rekeyed(env: Env) -> None:
+    token, client = await _bots(env)
+    env.fake.aliases["token-cmd"] = "token-new"  # the binding still names the old id
+    told = await env.m.notify_switch_interrupted(pane_ids=["token-new", ""], pane="FX", to_label="Home")
+    assert told == 1
+    assert _told(env.tg, token, client, text=_interrupted_text("FX", "Home")) == [("bot-token", ME)]
+    assert await env.m.notify_switch_interrupted(pane_ids=["", "nobody"], pane="FX", to_label="Home") == 0

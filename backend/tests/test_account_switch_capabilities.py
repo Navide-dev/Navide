@@ -119,9 +119,11 @@ def test_auth_scope_for_is_canonical_per_pool() -> None:
 
 
 def test_original_five_keep_their_switch_method() -> None:
-    """The methods the shipped vault relied on: only claude re-reads its
-    credential in a running process; the others load it at startup."""
-    assert VENDORS["claude"].account_switch.method == "hot"
+    """The methods the shipped vault relied on. claude moved to a restart in
+    0.2.51 (plan fb667e, scheme A): each account keeps one login in its own
+    config dir and a switch restarts the pane there; the others load their
+    credential at startup."""
+    assert VENDORS["claude"].account_switch.method == "restart"
     for key in ("codex", "kimi", "grok"):
         assert VENDORS[key].account_switch.method == "restart", key
         assert VENDORS[key].account_switch.store == "file", key

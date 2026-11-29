@@ -1845,17 +1845,16 @@ SPEC = VendorSpec(
     live_file=(".claude", ".credentials.json"),
     slot_file=".credentials.json",
     profile_home_secret_file=(".credentials.json",),
-    # The one CLI that re-reads its credential per request: a swap of the
-    # live Keychain item (file elsewhere) takes effect in running panes
-    # without a restart. The vault's HOT_SWAP path has shipped and been used
-    # on real accounts, but the Claude Code version of that acceptance was
-    # never recorded, so the evidence stays "source" until an A -> B -> A
-    # round-trip is logged against a named version. No ``expires_at``: the
-    # stored ``expiresAt`` is the ACCESS token's, which Claude Code refreshes
-    # on its own — reporting it would mark a valid parked account expired.
+    # One login per account, in the account's own config dir (plan fb667e,
+    # scheme A): a switch moves no credential. It re-points the pane at the
+    # target account's dir (claude_switch_dirs) and restarts it with
+    # ``--resume``, like every other restart vendor. The evidence stays
+    # "source" until an A -> B -> A round-trip is logged against a named
+    # version. No ``expires_at``: the stored ``expiresAt`` is the ACCESS
+    # token's, which Claude Code refreshes on its own.
     account_switch=AccountSwitchSpec(
         auth_scope="claude",
-        method="hot",
+        method="restart",
         store="keychain",
         evidence="source",
         verified_version="2.1.278",
@@ -1876,7 +1875,7 @@ SPEC = VendorSpec(
             "ANTHROPIC_BASE_URL",
         ),
         resume="native",
-        todo="hot swap shipped and used on real accounts; record an A -> B -> A round-trip against 2.1.278",
+        todo="restart switch onto the account's own config dir; record an A -> B -> A round-trip against 2.1.278",
     ),
     # login_home_secret_file stays None: claude's login-home secret lives in
     # a path-hashed Keychain item, not a peekable file (see credential_vault).

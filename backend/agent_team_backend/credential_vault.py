@@ -1527,7 +1527,7 @@ class CredentialVault:
             # One login per account: the sign-in lands where the account runs
             # (``claude_config_dir``) and Claude Code keeps it there — no
             # login home, nothing for Navide to harvest, copy or put live.
-            return self.claude_spawn_env(slot_id)
+            return self.claude_spawn_env(slot_id, login=True)
         home = self.login_home_path(agent_key, slot_id)
         secret_files.make_private_dir(home)  # the home will hold fresh secrets
         home_str = canonical_path_str(home)
@@ -1947,13 +1947,22 @@ class CredentialVault:
             return CLAUDE_LIVE_KEYCHAIN_SERVICE
         return legacy_claude_keychain_service(self.claude_config_dir(slot_id))
 
-    def claude_spawn_env(self, slot_id: str | None) -> tuple[dict[str, str], list[str]]:
+    def claude_spawn_env(
+        self, slot_id: str | None, *, login: bool = False
+    ) -> tuple[dict[str, str], list[str]]:
         """``(env_set, env_remove)`` running claude on the account's one
         login. The home owner runs with ``CLAUDE_CONFIG_DIR`` removed (set,
         it would point Claude Code at a path-hashed Keychain item that holds
-        nothing); every other account on its own dir, prepared first."""
+        nothing); every other account on its own dir, prepared first.
+
+        A regular pane in the real ``~/.claude`` keeps an API key or auth
+        token it inherits from the user's shell, exactly as a live pane did
+        before (0.2.50): someone who runs claude on a key with no Navide
+        account must keep doing so. Only a sign-in (``login``) and a Navide
+        account's own dir drop them, so they cannot outrank that login — an
+        API key account's dir names its key through its own settings."""
         if self.claude_owns_home(slot_id):
-            return {}, ["CLAUDE_CONFIG_DIR", *CLAUDE_ENV_OVERRIDES]
+            return {}, ["CLAUDE_CONFIG_DIR", *(CLAUDE_ENV_OVERRIDES if login else ())]
         directory = self.prepare_account_dir(slot_id or DEFAULT_SLOT_ID)
         return {"CLAUDE_CONFIG_DIR": os.fspath(directory)}, list(CLAUDE_ENV_OVERRIDES)
 

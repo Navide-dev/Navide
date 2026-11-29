@@ -175,6 +175,11 @@ OPEN_TRANSACTION_STATES = frozenset({"awaiting-confirmation", "preparing", "wait
 
 DEFAULT_SLOT_ID = "__default__"
 
+#: Agents whose switch moves no credential (plan fb667e, scheme A): each
+#: account keeps one login in its own config dir, and the switch only changes
+#: the default its following panes restart on (claude_switch_dirs).
+CONFIG_DIR_SWITCH_AGENTS = frozenset({"claude"})
+
 
 class FailoverRefused(Exception):
     """A request the authority declines. ``code`` is the WS error code."""
@@ -1842,6 +1847,12 @@ class QuotaFailoverService:
 
         if held_from_auto_switch(slot_id):
             return "api-key-auto-off"
+        if agent_key in CONFIG_DIR_SWITCH_AGENTS:
+            from . import claude_switch_dirs
+
+            if slot_id != DEFAULT_SLOT_ID and _running_login_terminals(agent_key, slot_id):
+                return "login-pending"
+            return "ok" if claude_switch_dirs.signed_in(app.credential_vault, slot_id) else "signed-out"
         if slot_id != DEFAULT_SLOT_ID:
             try:
                 # A running sign-in pane for the slot means its credential is
@@ -2465,7 +2476,8 @@ class QuotaFailoverService:
                 if _running_login_terminals(tx.agent_key, tx.to_slot_id):
                     self._fail(tx, incident, "cancelled", "login-pending", now)
                     return
-                if await vault_to_thread(login_pending, vault, tx.agent_key, tx.to_slot_id):
+                if tx.agent_key not in CONFIG_DIR_SWITCH_AGENTS and await vault_to_thread(
+                        login_pending, vault, tx.agent_key, tx.to_slot_id):
                     try:
                         await vault_to_thread(
                             functools.partial(
@@ -2480,7 +2492,8 @@ class QuotaFailoverService:
             # sign-in against the live store (a vendor with no login isolation)
             # replaces it, and capturing THAT into the outgoing slot would
             # destroy the outgoing account's only copy.
-            drift = await vault_to_thread(
+            moves_credentials = tx.agent_key not in CONFIG_DIR_SWITCH_AGENTS
+            drift = "none" if not moves_credentials else await vault_to_thread(
                 live_drift, vault, tx.agent_key, tx.from_slot_id,
                 scope_of(tx.agent_key, self._profile(tx.agent_key, tx.from_slot_id)),
             )
@@ -2548,11 +2561,12 @@ class QuotaFailoverService:
                 self._fail(tx, incident, "failed", "audit-write-failed", now, str(err))
                 return
             try:
-                await vault_to_thread(
-                    functools.partial(
-                        vault.switch, tx.agent_key, tx.from_slot_id, tx.to_slot_id, **switch_kwargs
+                if moves_credentials:
+                    await vault_to_thread(
+                        functools.partial(
+                            vault.switch, tx.agent_key, tx.from_slot_id, tx.to_slot_id, **switch_kwargs
+                        )
                     )
-                )
             except Exception as err:  # noqa: BLE001 — switch() rolled the live state back
                 # The vault refuses a credential store it cannot account for
                 # (copilot storeTokenPlaintext) before any write — name that
