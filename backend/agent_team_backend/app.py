@@ -3038,6 +3038,16 @@ async def _reclaim_orphan_codex_homes() -> None:
         )
 
 
+def _start_pty_preload() -> threading.Thread:
+    """Load the PTY library off the loop before the first pane needs it: a
+    cold `import winpty` inside spawn stalled the loop 2-4s on Windows."""
+    thread = threading.Thread(
+        target=osplat.terminal_backend.preload, name="pty-preload", daemon=True
+    )
+    thread.start()
+    return thread
+
+
 @app.on_event("startup")
 async def _start_log_watcher() -> None:
     _sanitize_inherited_cli_env()
@@ -3244,6 +3254,7 @@ async def _start_log_watcher() -> None:
     # loop thread's stack when the loop stops turning (issue #24), instead of
     # the freeze being reproducible only under sample(1).
     loop_watchdog.start(asyncio.get_running_loop())
+    _start_pty_preload()
     # Exceptions nobody retrieved (a create_task without a done-callback)
     # reached only stderr; record them in the error ledger as well.
     error_ledger.install_loop_handler(asyncio.get_running_loop())
