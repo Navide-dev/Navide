@@ -40,7 +40,8 @@ from . import account_menu, held, inbound, media, model_menu, notices, pdf, plug
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
-    CHILD_SUMMARY_CHARS, MSG_SUMMARY_TAIL, Mirror, normalize_verbosity, result_text, source_chat, status_word, summarize,
+    CHILD_SUMMARY_CHARS, MSG_SUMMARY_TAIL, SRC_LOCAL, Mirror, normalize_verbosity, result_text, source_chat, status_word,
+    summarize,
 )
 from .base import ChannelAdapter, InboundMessage, Location, MediaTooLarge, is_shared_sender
 from .pairing import LinkInvites, SenderGate, normalize_code, parse_link_code
@@ -1983,7 +1984,7 @@ class ChannelManager:
             if _chat_msg_bodies(text):
                 log.warning("channels: %s addressed a chat in an MSG block but is not connected to one", pane_id)
             return
-        pending = self._pending_for(pane_id, route, self._turn_source.pop(pane_id, "") or "🖥 本機")
+        pending = self._pending_for(pane_id, route, self._turn_source.pop(pane_id, "") or SRC_LOCAL)
         if pending.silent and not _chat_msg_bodies(text):
             return  # an MSG block addressed to the chat is posted at any level
         self._spawn(self._send_reply(pending, text))
@@ -2053,8 +2054,9 @@ class ChannelManager:
         attached as a file, where the platform takes files."""
         body, full = self._for_chat(pending.loc, body), self._for_chat(pending.loc, full)
         raw = body
-        empty = notices.text(await self._lang(), "empty_reply")
-        body = result_text(pending.source, body or empty, pending.child) if pending.source else body
+        reply_lang = await self._lang()
+        empty = notices.text(reply_lang, "empty_reply")
+        body = result_text(pending.source, body or empty, pending.child, reply_lang) if pending.source else body
         chunks = chunk_for(pending.loc.platform, redact.redact_text(body)) or [empty]
         whole = full.strip() if len(full.strip()) > CHILD_SUMMARY_CHARS else ""
         if not full and len(chunks) > LONG_REPLY_MAX_CHUNKS:
