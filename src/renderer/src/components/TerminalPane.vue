@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
-import { useTerminal, type ClipboardFailureReason } from '@navide/terminal'
+import { terminalFontSize, useTerminal, type ClipboardFailureReason } from '@navide/terminal'
 import { agentProfileFor, REMOTE_AGENT_KEY } from '@navide/plugin-shell'
 import { useNotify, useTheme } from '@navide/plugin-ui/foundation'
 import type { TerminalDockPort } from '@navide/terminal'
@@ -37,6 +37,7 @@ import AgentControlPanel from './agent/AgentControlPanel.vue'
 import RichOutputView from './RichOutputView.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
+import { locateTurnRows, rowForTurnIndex, turnIndexAtRow } from '../lib/richScrollAnchor'
 import { RICH_OUTPUT_VENDORS } from '../lib/richTurns'
 import { agentConsoleKey } from '../composables/useAgentConsole'
 import type { AgentPaneInfo } from '../lib/agentIdentity'
@@ -588,6 +589,33 @@ watch(
   }
 )
 onBeforeUnmount(() => richHeaderObserver?.disconnect())
+// Switching views keeps the reader on the same turn: Formatted opens at the
+// turn the terminal shows, and the terminal scrolls to the turn Formatted
+// showed. Pre-flush, so the view is still mounted when it is switched off.
+const richViewRef = ref<{ topTurnId(): number | null } | null>(null)
+const richAnchorTurnId = ref<number | null>(null)
+function richTurnRows(): (number | null)[] {
+  return locateTurnRows(terminal.readBufferLines(), richTurnList.value.map((t) => t.prompt))
+}
+watch(
+  () => richMode.value && richSupported.value,
+  (on, was) => {
+    const turns = richTurnList.value
+    if (on) {
+      const view = terminal.viewport()
+      const rows = view.atBottom ? [] : richTurnRows()
+      // Above every turn found: the earliest one is the nearest.
+      const at = rows.length ? Math.max(turnIndexAtRow(rows, view.top), rows.findIndex((r) => r !== null)) : -1
+      richAnchorTurnId.value = at >= 0 ? turns[at].id : null
+    } else if (was) {
+      const id = richViewRef.value?.topTurnId() ?? null
+      if (id === null) return terminal.scrollToBottom()
+      const row = rowForTurnIndex(richTurnRows(), turns.findIndex((t) => t.id === id))
+      if (row !== null) terminal.scrollToRow(row)
+    }
+  },
+  { flush: 'pre' }
+)
 // The Formatted view's way in: this terminal's own input paths, nothing new.
 provide(paneInputKey, {
   paneId: props.paneId,
@@ -601,6 +629,11 @@ provide(paneInputKey, {
   draftText: () => terminal.draftText(),
   readScreenTail: (maxLines) => terminal.readScreenTail(maxLines),
   readVisibleScreen: () => terminal.readVisibleScreen(),
+  readStyledScreen: () => terminal.readStyledScreenRows(),
+  onScreenChange: (listener) => terminal.onScreenChange(listener),
+  cursorKeysApplication: () => terminal.cursorKeysApplication(),
+  fontSize: terminalFontSize,
+  saveClipboardImage: async (image) => (await props.terminalPort.saveClipboardImage?.(image)) ?? null,
   drop: (e) => onTerminalDrop(e),
   contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
   focusTerminal: () => terminal.focus(),
@@ -1380,6 +1413,8 @@ onMounted(() => {
     <!-- Sibling of .xterm-host, never inside it (xterm owns that subtree). -->
     <RichOutputView
       v-if="richMode && richSupported"
+      ref="richViewRef"
+      :anchor-turn-id="richAnchorTurnId"
       :style="{ top: richTop + 'px' }"
       :turns="richTurnList"
       :pane-id="paneId"

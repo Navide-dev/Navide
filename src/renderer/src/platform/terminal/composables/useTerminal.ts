@@ -18,6 +18,7 @@ import {
   type MentionCandidate,
 } from '../lib/cliContext'
 import { extractClipboardImage } from '../lib/clipboardImage'
+import { readStyledScreen, type ScreenRow, type ScreenSource } from '../lib/liveScreenRows'
 import { stopWebglCursorBlink } from '../lib/webglCursorBlink'
 import { createThrottledDiag, diagLog } from '../lib/diagLog'
 import { TERMINAL_CREATE_TIMEOUT_MS, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, terminalCrashKey } from '../lib/terminalLifecycle'
@@ -1409,6 +1410,18 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   /** The whole visible screen with its frame rows — see serializeVisibleScreen. */
   function readVisibleScreen(): string {
     return serializeVisibleScreen(term)
+  }
+
+  /** The visible screen as styled rows (colours and attributes as drawn). */
+  function readStyledScreenRows(): ScreenRow[] {
+    return readStyledScreen(term as unknown as ScreenSource)
+  }
+
+  /** Called after each parsed write, resize and scroll, until the returned
+   *  function is called. Listeners coalesce themselves; READ-ONLY. */
+  function onScreenChange(listener: () => void): () => void {
+    const subs = [term.onWriteParsed(listener), term.onResize(listener), term.onScroll(listener)]
+    return () => subs.forEach((s) => s.dispose())
   }
 
   /** Cursor-row text up to the cursor column. Used by the pane-drop handler
@@ -3834,6 +3847,11 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     readRenderedText,
     readScreenTail,
     readVisibleScreen,
+    readStyledScreenRows,
+    onScreenChange,
+    /** Whether the CLI asked for application cursor keys (DECCKM): arrows are
+     *  then sent as ESC O A… rather than ESC [ A…, as xterm itself does. */
+    cursorKeysApplication: (): boolean => term.modes.applicationCursorKeysMode,
     readLineBeforeCursor,
     updateXtermTheme,
     isAltBuffer,
@@ -3843,6 +3861,24 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     rendererKind,
     optionSelectHint,
     getSelection: () => term.getSelection(),
+    /** The Formatted view's scroll correspondence: the buffer's lines (wrapped
+     *  rows joined, each with the row it starts on), where the viewport is,
+     *  and a scroll to a row. Scrolling only — the buffer is never touched. */
+    readBufferLines: (): { row: number; text: string }[] => {
+      const buf = term.buffer.active
+      const lines: { row: number; text: string }[] = []
+      for (let i = 0; i < buf.length; i++) {
+        const line = buf.getLine(i)
+        if (!line) continue
+        const text = line.translateToString(true)
+        if (line.isWrapped && lines.length) lines[lines.length - 1].text += text
+        else lines.push({ row: i, text })
+      }
+      return lines
+    },
+    viewport: () => ({ top: term.buffer.active.viewportY, atBottom: term.buffer.active.viewportY >= term.buffer.active.baseY }),
+    scrollToRow: (row: number) => term.scrollToLine(row),
+    scrollToBottom: () => term.scrollToBottom(),
     /** Keys the person typed on another surface of this pane (the Formatted
      *  view), fed through xterm as user input: they take term.onData's exact
      *  path — draft tracking, the stdin gate, the transport guard. */

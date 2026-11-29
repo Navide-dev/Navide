@@ -8,7 +8,8 @@
  * typed. Keys whose effect only the CLI knows — history, Tab completion, Esc,
  * Ctrl chords — are sent and the box is read back from the screen afterwards.
  */
-import { claudeComposerText, boxHoldsUserDraft, unwrapComposer } from './claudeComposer'
+import { boxHoldsUserDraft } from './claudeComposer'
+import { readComposerLine } from './richComposerReaders'
 
 export interface KeyLike {
   key: string
@@ -106,31 +107,19 @@ export function caretMoveKeys(from: number, to: number): string {
   return (to > from ? ARROW_RIGHT : ARROW_LEFT).repeat(Math.abs(to - from))
 }
 
-/** Widest row of a screen: the terminal's columns as far as the box is concerned. */
-function screenCols(screen: string): number {
-  let cols = 0
-  for (const row of screen.split('\n')) cols = Math.max(cols, Array.from(row).length)
-  return cols
-}
-
-/** The CLI's input line as the screen shows it, when this CLI's box can be
- *  read (Claude Code today); null when it cannot. */
+/** The CLI's input line as the screen shows it, when a reader for this CLI
+ *  recognizes it (lib/richComposerReaders.ts); null when none can. */
 export function readComposerBox(agentKey: string, screen: string): string | null {
-  if (agentKey !== 'claude') return null
-  const box = claudeComposerText(screen)
-  return box === null ? null : unwrapComposer(box, screenCols(screen))
+  return readComposerLine(agentKey, screen)
 }
 
 /** What the box starts with when the view opens: the half-written line the
- *  terminal tracked the person typing. Claude Code's box holds the whole of it
- *  (the tracker keeps only the last 100 chars of the current line), so it is
- *  taken from the screen when the screen shows that same draft — never an
- *  empty box's suggested prompt, which reads like text on a plain read. */
+ *  terminal tracked the person typing. The CLI's own input line holds the
+ *  whole of it (the tracker keeps only the last 100 chars of the current
+ *  line), so it is taken from the screen when the screen shows that same
+ *  draft — never an empty line's placeholder or suggested prompt. */
 export function seedDraft(agentKey: string, screen: string, draft: string): string {
   if (!draft) return ''
-  if (agentKey === 'claude') {
-    const box = claudeComposerText(screen)
-    if (box && boxHoldsUserDraft(box, draft)) return unwrapComposer(box, screenCols(screen))
-  }
-  return draft
+  const box = readComposerLine(agentKey, screen)
+  return box && boxHoldsUserDraft(box, draft) ? box : draft
 }

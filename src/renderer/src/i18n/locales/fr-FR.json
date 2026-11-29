@@ -785,6 +785,14 @@
         "no": "Non",
         "raw": "Navide n'a pas pu lire cette invite comme des options : la voici telle que le terminal l'affiche. Vos touches sont toujours transmises à la CLI."
       },
+      "live": {
+        "title": "Écran en direct",
+        "keys-hint": "Cliquez pour utiliser les flèches et Entrée comme dans le terminal",
+        "open": "Afficher l’écran en direct",
+        "expand": "Afficher tout l’écran",
+        "collapse": "Réduire",
+        "dismiss": "Masquer jusqu’au prochain changement d’écran"
+      },
       "steps": {
         "dropped": "Les étapes précédentes de ce tour sont omises ici pour alléger la vue. Terminal les contient toutes.",
         "show-earlier": "Afficher les étapes précédentes ({count})",

@@ -29,6 +29,11 @@ function bridge(status: string) {
     draftText: () => '',
     readScreenTail: () => '',
     readVisibleScreen: () => '',
+    readStyledScreen: () => [],
+    onScreenChange: () => () => {},
+    cursorKeysApplication: () => false,
+    fontSize: ref(13),
+    saveClipboardImage: vi.fn(async () => null),
     drop: vi.fn(async () => {}),
     contextMenu: vi.fn(),
     focusTerminal: vi.fn(),
@@ -107,6 +112,25 @@ describe('RichOutputView interrupt', () => {
     displayStatus.value = 'awaiting'
     await nextTick()
     expect(w.find('[data-testid="rich-interrupt"]').exists()).toBe(false)
+  })
+
+  it('still takes drops alongside its keys: a plan goes to the terminal drop handler', async () => {
+    const { w, b } = view('idle')
+    const root = w.find('[data-testid="rich-view"]')
+    const dataTransfer = { types: ['application/x-plan-ref'], getData: () => '' }
+    const over = new Event('dragover', { bubbles: true, cancelable: true })
+    Object.defineProperty(over, 'dataTransfer', { value: dataTransfer })
+    root.element.dispatchEvent(over)
+    await nextTick()
+    expect(root.classes()).toContain('drag-over')
+    const drop = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
+    root.element.dispatchEvent(drop)
+    await nextTick()
+    expect(root.classes()).not.toContain('drag-over')
+    expect(b.drop).toHaveBeenCalledTimes(1)
+    root.element.dispatchEvent(key({ key: 'Escape' }))
+    expect(b.typeKeys).toHaveBeenCalledWith('\x1b')
   })
 
   it('does nothing without a pane bridge', () => {

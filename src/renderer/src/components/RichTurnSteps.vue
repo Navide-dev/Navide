@@ -19,7 +19,7 @@ const props = defineProps<{
   /** The turn is still running: a call with no output yet is in progress. */
   live?: boolean
 }>()
-defineSlots<{ text(props: { out: RenderedMarkdown }): unknown }>()
+defineSlots<{ text(props: { out: RenderedMarkdown; at: number }): unknown }>()
 const { t } = useI18n()
 
 // Mid-turn words by their text, module-wide so a step seen once — in this
@@ -57,7 +57,7 @@ function toggle(set: Set<string>, key: string): void {
 
 <template>
   <div class="rich-steps" data-testid="rich-steps">
-    <p v-if="dropped" class="rich-steps-note" data-testid="rich-steps-dropped">{{ t('pane.rich.steps.dropped') }}</p>
+    <p v-if="dropped" class="rich-steps-note" data-testid="rich-steps-dropped" data-copy-skip>{{ t('pane.rich.steps.dropped') }}</p>
     <button
       v-if="hidden"
       type="button"
@@ -67,19 +67,21 @@ function toggle(set: Set<string>, key: string): void {
     >{{ t('pane.rich.steps.show-earlier', { count: hidden }) }}</button>
     <template v-for="item in shown" :key="item.key">
       <div v-if="item.kind === 'text'" class="rich-step rich-step-words">
-        <slot name="text" :out="markdown(item.step.text)" />
-        <p v-if="item.step.truncated" class="rich-step-cut">{{ t('pane.rich.steps.cut') }}</p>
+        <slot name="text" :out="markdown(item.step.text)" :at="item.at" />
+        <p v-if="item.step.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
       </div>
       <div v-else-if="item.kind === 'image'" class="rich-step rich-step-image" data-testid="rich-step-image">
-        <span class="rich-step-image-icon" aria-hidden="true">▣</span>
+        <span class="rich-step-image-icon" aria-hidden="true" data-copy-skip>▣</span>
         <span>{{ item.label }}</span>
-        <span class="rich-step-dim">{{ t('pane.rich.steps.image') }}</span>
+        <span class="rich-step-dim" data-copy-skip>{{ t('pane.rich.steps.image') }}</span>
       </div>
       <div
         v-else
         class="rich-step rich-tool"
         :class="{ 'is-error': item.result?.is_error, 'is-running': live && item.call && !item.result }"
         data-testid="rich-tool"
+        :data-step-call="item.callAt"
+        :data-step-result="item.resultAt"
       >
         <button
           v-if="item.call"
@@ -96,9 +98,9 @@ function toggle(set: Set<string>, key: string): void {
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
         </button>
         <div v-if="item.call && openInput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-input">
-          <div class="rich-tool-label">{{ t('pane.rich.steps.input') }}</div>
-          <pre class="rich-tool-pre">{{ item.call.input }}</pre>
-          <p v-if="item.call.truncated" class="rich-step-cut">{{ t('pane.rich.steps.cut') }}</p>
+          <div class="rich-tool-label" data-copy-skip>{{ t('pane.rich.steps.input') }}</div>
+          <pre class="rich-tool-pre" data-step-raw="input">{{ item.call.input }}</pre>
+          <p v-if="item.call.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
         </div>
         <template v-if="item.result">
           <button
@@ -113,7 +115,7 @@ function toggle(set: Set<string>, key: string): void {
             <span class="rich-tool-summary">{{ firstLine(item.result.output) || t('pane.rich.steps.no-output') }}</span>
           </button>
           <div v-if="openOutput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-output">
-            <pre class="rich-tool-pre">{{ fullOutput.has(item.key) ? item.result.output : clipOutput(item.result.output).text }}</pre>
+            <pre class="rich-tool-pre" data-step-raw="output">{{ fullOutput.has(item.key) ? item.result.output : clipOutput(item.result.output).text }}</pre>
             <button
               v-if="clipOutput(item.result.output).clipped"
               type="button"
@@ -124,6 +126,7 @@ function toggle(set: Set<string>, key: string): void {
             <p
               v-if="item.result.truncated && (fullOutput.has(item.key) || !clipOutput(item.result.output).clipped)"
               class="rich-step-cut"
+              data-copy-skip
             >{{ t('pane.rich.steps.cut') }}</p>
           </div>
         </template>
@@ -139,6 +142,8 @@ function toggle(set: Set<string>, key: string): void {
   gap: 6px;
   margin-bottom: 10px;
 }
+/* The view's own words: never part of a selection (richCopyText skips them too). */
+.rich-steps [data-copy-skip] { user-select: none; }
 .rich-steps-note,
 .rich-step-cut {
   margin: 0;

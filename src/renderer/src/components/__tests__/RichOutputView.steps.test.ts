@@ -129,4 +129,54 @@ describe('RichOutputView steps', () => {
     await more.trigger('click')
     expect(w.findAll('[data-testid="rich-step-text"]')).toHaveLength(STEPS_WINDOW + 25)
   })
+
+  it("copies steps as written: a step's Markdown, a tool's input and output, no labels", async () => {
+    const w = view([toolTurn()])
+    await w.findAll('[data-testid="rich-tool-call"]')[0].trigger('click')
+    await w.findAll('[data-testid="rich-tool-result"]')[0].trigger('click')
+    const copy = (node: Node): string | undefined => {
+      const sel = window.getSelection()!
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      sel.removeAllRanges()
+      sel.addRange(range)
+      const data = new Map<string, string>()
+      const ev = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent
+      Object.defineProperty(ev, 'clipboardData', { value: { setData: (k: string, v: string) => data.set(k, v) } })
+      ;(node as HTMLElement).dispatchEvent(ev)
+      return data.get('text/plain')
+    }
+    expect(copy(w.find('[data-testid="rich-step-text"]').element)).toBe('Let me **look**.')
+    expect(copy(w.find('[data-testid="rich-tool-input"]').element)).toBe('{\n  "command": "ls -la"\n}')
+    expect(copy(w.find('[data-testid="rich-tool-output"]').element)).toBe('total 0\nfile.txt')
+    expect(copy(w.findAll('[data-testid="rich-tool"]')[0].element)).toBe('Bash\n{\n  "command": "ls -la"\n}\ntotal 0\nfile.txt')
+    // The whole turn: the reply stays the reply, steps keep their own text.
+    const all = copy(w.find('.rich-turn').element)!
+    expect(all).toContain('Let me **look**.')
+    expect(all).toContain('Done.')
+    expect(all).not.toMatch(/Input|Output|Error/)
+  })
+
+  it("holds the anchored turn in place while the latest turn's steps grow", async () => {
+    const offset = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      return Number(this.dataset.turnId ?? 0) * 100
+    })
+    try {
+      const turns = (n: number): RichTurn[] => [
+        { id: 1, prompt: 'a', reply: 'ra' },
+        { id: 2, prompt: 'b', reply: 'rb' },
+        { id: 3, prompt: 'c', reply: '', steps: Array.from({ length: n }, (_, i) => ({ kind: 'text' as const, text: `s${i}` })) },
+      ]
+      wrapper = mount(RichOutputView, { props: { turns: turns(1), anchorTurnId: 2 }, global: { plugins: [i18n] }, attachTo: document.body })
+      await nextTick()
+      await nextTick()
+      const el = wrapper.find('[data-testid="rich-output"]').element as HTMLElement
+      expect(el.scrollTop).toBe(200)
+      await wrapper.setProps({ turns: turns(5) })
+      await nextTick()
+      expect(el.scrollTop).toBe(200)
+    } finally {
+      offset.mockRestore()
+    }
+  })
 })

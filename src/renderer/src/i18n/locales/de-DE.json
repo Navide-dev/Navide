@@ -785,6 +785,14 @@
         "no": "Nein",
         "raw": "Navide konnte diese Abfrage nicht als Optionen lesen, deshalb steht sie hier so wie im Terminal. Deine Tasten gehen weiterhin an die CLI."
       },
+      "live": {
+        "title": "Live-Bildschirm",
+        "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden",
+        "open": "Live-Bildschirm zeigen",
+        "expand": "Ganzen Bildschirm zeigen",
+        "collapse": "Weniger zeigen",
+        "dismiss": "Ausblenden, bis sich der Bildschirm ändert"
+      },
       "steps": {
         "dropped": "Frühere Schritte dieses Durchgangs sind hier ausgelassen, damit die Ansicht schlank bleibt. Terminal enthält alle.",
         "show-earlier": "Frühere Schritte anzeigen ({count})",

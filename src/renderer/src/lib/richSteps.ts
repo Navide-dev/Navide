@@ -9,9 +9,11 @@ type TextStep = Extract<RichStep, { kind: 'text' }>
 type CallStep = Extract<RichStep, { kind: 'tool_call' }>
 type ResultStep = Extract<RichStep, { kind: 'tool_result' }>
 
+/** `at`, `callAt`, `resultAt`: the step's index in the turn's steps, so the
+ *  view can find a step's original text again (copying, see richCopyText). */
 export type StepItem =
-  | { key: string; kind: 'text'; step: TextStep }
-  | { key: string; kind: 'tool'; call?: CallStep; result?: ResultStep }
+  | { key: string; kind: 'text'; step: TextStep; at: number }
+  | { key: string; kind: 'tool'; call?: CallStep; callAt?: number; result?: ResultStep; resultAt?: number }
   | { key: string; kind: 'image'; label: string }
 
 /** The steps in order, each result folded into the card of the call it
@@ -20,19 +22,20 @@ export function groupSteps(steps: readonly RichStep[]): StepItem[] {
   const items: StepItem[] = []
   const open = new Map<string, Extract<StepItem, { kind: 'tool' }>>()
   steps.forEach((step, i) => {
-    if (step.kind === 'text') items.push({ key: `x${i}`, kind: 'text', step })
+    if (step.kind === 'text') items.push({ key: `x${i}`, kind: 'text', step, at: i })
     else if (step.kind === 'image') items.push({ key: `i${i}`, kind: 'image', label: step.label })
     else if (step.kind === 'tool_call') {
-      const item = { key: step.id ? `t:${step.id}` : `t${i}`, kind: 'tool' as const, call: step }
+      const item: Extract<StepItem, { kind: 'tool' }> = { key: step.id ? `t:${step.id}` : `t${i}`, kind: 'tool', call: step, callAt: i }
       if (step.id && !open.has(step.id)) open.set(step.id, item)
       items.push(item)
     } else {
       const card = step.id ? open.get(step.id) : undefined
       if (card && !card.result) {
         card.result = step
+        card.resultAt = i
         open.delete(step.id)
       } else {
-        items.push({ key: `r${i}`, kind: 'tool', result: step })
+        items.push({ key: `r${i}`, kind: 'tool', result: step, resultAt: i })
       }
     }
   })
@@ -93,6 +96,12 @@ export function clipOutput(output: string): { text: string; clipped: boolean } {
   const lines = text.split('\n')
   if (lines.length > OUTPUT_CLIP_LINES) text = lines.slice(0, OUTPUT_CLIP_LINES).join('\n')
   return { text, clipped: text.length < output.length }
+}
+
+/** A tool card as copied whole: its name, its input and its output, as
+ *  written — none of the view's own labels. */
+export function toolCopyText(call?: CallStep, result?: ResultStep): string {
+  return [call?.name, call?.input, result?.output].filter((s) => s && s.trim()).join('\n')
 }
 
 /** Items a turn shows before "show earlier steps": the latest ones. */
