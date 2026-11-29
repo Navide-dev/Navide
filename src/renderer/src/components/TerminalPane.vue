@@ -598,6 +598,7 @@ provide(paneInputKey, {
   draftText: () => terminal.draftText(),
   readScreenTail: (maxLines) => terminal.readScreenTail(maxLines),
   readVisibleScreen: () => terminal.readVisibleScreen(),
+  saveClipboardImage: async (image) => (await props.terminalPort.saveClipboardImage?.(image)) ?? null,
   drop: (e) => onTerminalDrop(e),
   contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
   focusTerminal: () => terminal.focus(),

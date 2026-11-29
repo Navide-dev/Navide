@@ -93,7 +93,8 @@ describe('TerminalPane – rich output toggle', () => {
 
   it('gives the formatted view this terminal\'s own input paths', async () => {
     const showContextMenu = vi.fn()
-    const pane = mountPane({ agentKey: 'claude', terminalPort: { ...createTerminalDockStub(), showContextMenu } })
+    const saveClipboardImage = vi.fn(async () => '/data/clip.png')
+    const pane = mountPane({ agentKey: 'claude', terminalPort: { ...createTerminalDockStub(), showContextMenu, saveClipboardImage } })
     wrapper = pane.wrapper
     await wrapper.find('[data-testid="rich-toggle-rich"]').trigger('click')
     const view = wrapper.findComponent(RichOutputView)
@@ -117,6 +118,9 @@ describe('TerminalPane – rich output toggle', () => {
     expect(showContextMenu).toHaveBeenCalledWith('picked text')
     bridge.focusTerminal()
     expect(terminalMocks.focus).toHaveBeenCalled()
+    const image = new File(['x'], 'x.png', { type: 'image/png' })
+    expect(await bridge.saveClipboardImage(image)).toBe('/data/clip.png')
+    expect(saveClipboardImage).toHaveBeenCalledWith(image)
     // The dock the interactive parts mount in sits under the transcript.
     expect(wrapper.find('[data-testid="rich-view"] > [data-testid="rich-dock"]').exists()).toBe(true)
   })

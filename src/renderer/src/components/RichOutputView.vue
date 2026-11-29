@@ -94,6 +94,21 @@ async function loadOlder(): Promise<void> {
 
 onMounted(reload)
 
+// The view covers the terminal, so a drop lands here: it goes in through the
+// input box, as a drop on the terminal goes in at its prompt.
+const composer = ref<InstanceType<typeof RichComposer> | null>(null)
+const dragOver = ref(false)
+function onDragOver(e: DragEvent): void {
+  if (!e.dataTransfer?.types.length) return
+  e.preventDefault()
+  dragOver.value = true
+}
+function onDrop(e: DragEvent): void {
+  e.preventDefault()
+  dragOver.value = false
+  composer.value?.drop(e)
+}
+
 /** Never navigate the window or open a new one: an http(s) link opens in the
  *  browser. True when the event was on a link. */
 function openLink(e: MouseEvent): boolean {
@@ -128,7 +143,15 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 </script>
 
 <template>
-  <div class="rich-view" data-testid="rich-view">
+  <div
+    class="rich-view"
+    :class="{ 'drag-over': dragOver }"
+    data-testid="rich-view"
+    @dragover="onDragOver"
+    @dragenter="onDragOver"
+    @dragleave="dragOver = false"
+    @drop="onDrop"
+  >
     <div ref="scroller" class="rich-output" data-testid="rich-output" @scroll.passive="onScroll">
       <div v-if="history" class="rich-bar">
         <button
@@ -174,7 +197,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
          box. Each is its own component, mounted here with one line, and every
          one of them reaches the CLI only through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
-      <RichComposer />
+      <RichComposer ref="composer" />
     </div>
   </div>
 </template>
@@ -193,6 +216,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   font-size: var(--font-sm);
   line-height: 1.6;
 }
+.rich-view.drag-over { box-shadow: inset 0 0 0 2px var(--accent-focus); }
 .rich-output {
   position: relative;
   flex: 1 1 auto;

@@ -29,6 +29,9 @@ export interface PaneInputBridge {
   readScreenTail(maxLines: number): string
   /** The whole visible screen, frame rows included. */
   readVisibleScreen(): string
+  /** A pasted screenshot written out the way the terminal's ⌘V writes it;
+   *  the path to paste, or null when it could not be saved. */
+  saveClipboardImage(image: File): Promise<string | null>
   /** A file, plan or CLI pane dropped on the view: the terminal's drop handler. */
   drop(e: DragEvent): Promise<void>
   /** The terminal's context menu, with the view's selected text. */
