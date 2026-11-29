@@ -3030,6 +3030,10 @@ async def _start_log_watcher() -> None:
     await channels.start()
     # An automatic quota switch is recorded and told to the chats (failover_notice).
     failover_notice.install()
+    # Sign-in lapses (Navide Cloud, chat bots, Marketplace, CLI) are told once (identity_notice).
+    from . import identity_notice
+
+    identity_notice.start()
     # Plugin `agents.*` events (metadata only); the Host routes them by grant.
     plugin_host_events.start(asyncio.get_running_loop())
 
@@ -3183,6 +3187,9 @@ async def _stop_log_watcher() -> None:
         if _credential_watcher is not None:
             _credential_watcher.stop()
         failover_notice.uninstall()
+        from . import identity_notice
+
+        await identity_notice.stop()
         await channels.stop()
         await server_link.stop()
     finally:

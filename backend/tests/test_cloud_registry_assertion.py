@@ -160,10 +160,26 @@ async def test_identity_only_while_authenticated(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(server_link, "_link", link)
     session = _session(host=True)
     await ws_handlers.host_cloud_identity(session, "1", "host.cloud.identity", {})
-    assert _sent(session)[-1]["payload"] == {"identity": {"memberId": "m_1", "name": "Neo"}}
+    monkeypatch.setattr(server_link, "cloud_signed_out", lambda: False)
+    assert _sent(session)[-1]["payload"] == {"identity": {"memberId": "m_1", "name": "Neo"}, "signedOut": False}
     link._authenticated = False
     await ws_handlers.host_cloud_identity(session, "2", "host.cloud.identity", {})
-    assert _sent(session)[-1]["payload"] == {"identity": None}
+    # Offline with a token still stored: not signed out.
+    assert _sent(session)[-1]["payload"] == {"identity": None, "signedOut": False}
+
+
+@pytest.mark.asyncio
+async def test_identity_says_signed_out_only_without_a_stored_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """0.2.51: the main process forgets the Registry tokens it exchanged
+    through Navide Cloud only on a real sign-out, never while offline."""
+    monkeypatch.setattr(server_link, "_link", None)
+    session = _session(host=True)
+    monkeypatch.setattr(server_link, "_signed_out", lambda: True)
+    await ws_handlers.host_cloud_identity(session, "1", "host.cloud.identity", {})
+    assert _sent(session)[-1]["payload"] == {"identity": None, "signedOut": True}
+    monkeypatch.setattr(server_link, "_signed_out", lambda: False)
+    await ws_handlers.host_cloud_identity(session, "2", "host.cloud.identity", {})
+    assert _sent(session)[-1]["payload"] == {"identity": None, "signedOut": False}
 
 
 # ---- host.cloud.org_assertion (organisation site handoff) -------------------

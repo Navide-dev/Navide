@@ -92,6 +92,72 @@ describe('MarketplaceDeveloperPanel', () => {
     expect(wrapper.find('[data-testid="developer-via-cloud"]').text()).toBe(i18n.global.t('marketplace-developer.account.via-cloud'))
   })
 
+  it('0.2.51: offers no separate Marketplace sign-in, only the Navide Cloud account window', async () => {
+    const signIn = vi.fn()
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = {
+      developer: {
+        syncCloudAccount: vi.fn(async () => state),
+        state: vi.fn(async () => state),
+        signIn,
+        application: vi.fn(async () => ({ ok: false, status: 401, code: null, message: '' })),
+        versions: vi.fn(async () => ({ ok: false, status: 401, code: null, message: '' })),
+      },
+    }
+    closeMarketplaceForm()
+    wrapper = mount(MarketplaceDeveloperPanel, { props: { backend: createMockBackend('connected').backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="developer-cloud-needed"]').text()).toBe(i18n.global.t('marketplace-developer.account.cloud-needed'))
+    expect(wrapper.find('[data-testid="developer-enable-publish"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="developer-open-account"]').trigger('click')
+    expect(wrapper.emitted('open-account')).toHaveLength(1)
+    expect(signIn).not.toHaveBeenCalled()
+  })
+
+  it('0.2.51: says to sign in to Navide Cloud again after the Registry refused the kept token', async () => {
+    const refused = { ...state, reauthRequired: true, publishAutoRenew: false }
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = {
+      developer: {
+        syncCloudAccount: vi.fn(async () => refused),
+        state: vi.fn(async () => refused),
+        application: vi.fn(async () => ({ ok: false, status: 401, code: null, message: '' })),
+        versions: vi.fn(async () => ({ ok: false, status: 401, code: null, message: '' })),
+      },
+    }
+    closeMarketplaceForm()
+    wrapper = mount(MarketplaceDeveloperPanel, { props: { backend: createMockBackend('connected').backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="developer-cloud-needed"]').text()).toBe(i18n.global.t('marketplace-developer.account.reauth'))
+  })
+
+  it('0.2.51: publishing rights are one confirm, then follow the Cloud account; no sign-out here', async () => {
+    const account: Record<string, unknown> = { ...state, signedIn: { account: true, publisher: false }, cloudMemberId: 'm_1', reauthRequired: false, publishAutoRenew: false }
+    const publisher = { ...account, signedIn: { account: true, publisher: true }, namespace: 'acme', publishAutoRenew: true }
+    const signIn = vi.fn(async (_scope: string) => publisher)
+    const current = { value: account }
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = {
+      developer: {
+        syncCloudAccount: vi.fn(async () => current.value),
+        state: vi.fn(async () => current.value),
+        signIn: vi.fn(async (scope: string) => {
+          current.value = publisher
+          return signIn(scope)
+        }),
+        application: vi.fn(async () => ({ ok: false, status: 404, code: null, message: '' })),
+        versions: vi.fn(async () => ({ ok: true, status: 200, body: { items: [] } })),
+        members: vi.fn(async () => ({ ok: true, status: 200, body: { your_role: 'owner', items: [] } })),
+      },
+    }
+    closeMarketplaceForm()
+    wrapper = mount(MarketplaceDeveloperPanel, { props: { backend: createMockBackend('connected').backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(i18n.global.t('marketplace-developer.account.sign-in'))
+    expect(wrapper.find('[data-testid="developer-sign-out-hint"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="developer-enable-publish"]').trigger('click')
+    await flushPromises()
+    expect(signIn).toHaveBeenCalledWith('publish')
+    expect(wrapper.find('[data-testid="developer-publish-auto-renew"]').exists()).toBe(true)
+  })
+
   describe('entry card (plan v2_8714c5 b1)', () => {
     async function mountWith(signedIn: boolean, status: string | null, keyRegistered = false): Promise<VueWrapper> {
       const openExternal = vi.fn().mockResolvedValue({ ok: true })

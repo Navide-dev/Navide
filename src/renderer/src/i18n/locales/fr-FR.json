@@ -301,6 +301,25 @@
     "ranges-load-failed": "Impossible de charger les plages d’adresses.",
     "ranges-save-failed": "Impossible d’enregistrer la modification. Réessayez."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud demande une nouvelle connexion. La synchronisation des appareils, la publication sur le Marketplace et le partage sont en pause ; vos panneaux CLI locaux et vos bots de chat ne sont pas touchés.",
+      "marketplace-expiring": "Votre jeton de développeur du Navide Marketplace expire dans {days} jours au plus. Se reconnecter à Navide Cloud le renouvelle.",
+      "marketplace-expired": "Votre jeton de développeur du Navide Marketplace a expiré et la publication est en pause. Reconnectez-vous à Navide Cloud pour la reprendre.",
+      "marketplace-needs-login": "Le Navide Marketplace n’accepte plus le jeton de développeur de cet ordinateur. Reconnectez-vous à Navide Cloud.",
+      "cli-needs-login": "La connexion du compte CLI « {name} » a expiré. Reconnectez-vous.",
+      "bot-needs-login": "Le jeton du bot de chat « {name} » a été refusé : ce bot n’envoie et ne reçoit plus rien. Redéfinissez son jeton.",
+      "sign-in-again": "Se reconnecter"
+    },
+    "status": {
+      "signed-in": "Connecté",
+      "needs-login": "Reconnexion nécessaire",
+      "expired": "Expiré",
+      "expiring": "Expire bientôt",
+      "not-set": "Non défini",
+      "signed-out": "Non connecté"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Modèle",
@@ -6950,6 +6969,27 @@
         "manage-hint-unreachable": "le site de l’organisation est injoignable pour le moment ; réessayez dans un instant.",
         "reshare-hint": "Quand son propriétaire la partage de nouveau sur teams.navide.dev, appairez-la à nouveau avec six chiffres",
         "rejoin-hint": "Quand son propriétaire a rejoint l’organisation et partage cette machine, appairez-la à nouveau avec six chiffres"
+      },
+      "account": {
+        "title": "Compte Navide Cloud",
+        "state-signed-in": "Connecté",
+        "state-offline": "Connecté, connexion impossible pour le moment",
+        "state-reauth": "Reconnexion requise",
+        "state-signed-out": "Non connecté",
+        "sign-in": "Se connecter à Navide Cloud",
+        "manage": "Gérer le compte",
+        "hint": "Il n'y a qu'un compte cloud : une seule connexion couvre tous les services ci-dessous.",
+        "service-sync": "Synchronisation et appairage des appareils",
+        "service-developer": "Développeur et publication Marketplace",
+        "service-registry": "Installations et mises à jour Registry",
+        "service-share": "Liens de partage · Testplace",
+        "included": "Inclus",
+        "needs-sign-in": "Disponible après connexion",
+        "dev-account": "Compte développeur actif",
+        "dev-publisher": "Peut publier dans {namespace}",
+        "dev-reauth": "Reconnexion requise",
+        "dev-pending": "Activation avec ce compte…",
+        "local-note": "Les comptes CLI, bots de discussion, clés de plugins et autres identifiants locaux restent sur cet ordinateur ; ils ne sont jamais envoyés à Navide Cloud."
       }
     },
     "sync": {
@@ -7322,7 +7362,7 @@
       "state-waiting-for-keychain": "En attente du trousseau",
       "state-connected": "Connecté",
       "state-unreachable": "Serveur injoignable",
-      "state-unauthorized": "Token d’accès refusé",
+      "state-unauthorized": "Reconnexion nécessaire",
       "policy": {
         "title": "Qui peut piloter les panes de cet appareil",
         "hint": "S’applique uniquement aux messages provenant d’autres appareils. Les agents de cet appareil ne sont pas concernés.",
@@ -12013,7 +12053,7 @@
     },
     "account": {
       "title": "Compte développeur",
-      "desc": "Connectez-vous avec votre compte Navide Cloud pour faire une demande, publier des plugins Navide et suivre leur examen. Navide conserve la connexion et la clé de signature dans le stockage sécurisé de cet ordinateur ; les agents ne les voient jamais.",
+      "desc": "Votre compte développeur est votre compte Navide Cloud : une fois connecté à Navide Cloud, vous pouvez demander le statut de développeur, publier des plugins Navide et suivre leur examen, sans connexion séparée. Les jetons et la clé de signature restent dans le stockage sécurisé de cet ordinateur, hors de portée des agents.",
       "namespace": "Espace de noms",
       "no-namespace": "Aucun pour l’instant (attribué à l’approbation de votre demande)",
       "key": "Clé de signature",
@@ -12024,10 +12064,14 @@
       "replace-key": "Utiliser la clé de ce Navide à la place",
       "expires": "La connexion expire",
       "sign-in": "Se connecter avec Navide Cloud",
-      "sign-in-publish": "Se connecter en tant qu’éditeur",
-      "via-cloud": "Connecté via votre compte Navide Cloud ; aucune connexion séparée dans le navigateur n'est nécessaire.",
-      "sign-out": "Se déconnecter",
-      "waiting": "En attente du navigateur…"
+      "via-cloud": "Votre compte Navide Cloud est utilisé ; Navide le renouvelle en arrière-plan.",
+      "waiting": "En attente du navigateur…",
+      "enable-publish": "Activer les droits de publication",
+      "publish-auto-renew": "Droits de publication actifs ; ils se renouvellent avec votre compte Navide Cloud",
+      "sign-out-hint": "Pour vous déconnecter, déconnectez-vous de Navide Cloud ; le compte développeur se déconnecte avec lui.",
+      "cloud-needed": "Votre compte développeur est votre compte Navide Cloud. Il s'active tout seul dès que vous vous connectez à Navide Cloud ; il n'y a pas de connexion séparée.",
+      "reauth": "Le Navide Marketplace n'accepte plus la connexion conservée sur cet ordinateur. Reconnectez-vous à Navide Cloud.",
+      "open-account": "Se connecter à Navide Cloud"
     },
     "application": {
       "title": "Demande de compte développeur",
@@ -12947,8 +12991,10 @@
       "gone": "Closed"
     },
     "chip": {
-      "dispatched-by": "Dispatched by {name}. Click for the commander's details.",
-      "state": "Detected by Navide — {state}"
+      "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",
+      "state": "Detected by Navide — {state}",
+      "body": "Commander",
+      "body-tooltip": "This pane is the current body of the commander {name}. Click for its settings."
     },
     "detail": {
       "aria": "Commander details",
@@ -13008,6 +13054,37 @@
       "archive-hint": "Bindings are paused, not deleted.",
       "confirm-again": "Click again to confirm"
     },
+    "swap": {
+      "open": "Swap CLI",
+      "open-hint": "Run this commander on another CLI or account. Its name, duty, memory and bindings come along.",
+      "title": "Swap CLI · {name}",
+      "current": "Now: {agent} · {account}",
+      "loading": "Loading…",
+      "to": "Switch to",
+      "account": "Account",
+      "account-live": "Current sign-in",
+      "account-note": "Only Claude Code can run one pane on another account; other CLIs use their current sign-in.",
+      "carry": "Comes along",
+      "carry-name": "Name and duty",
+      "carry-memory": "Memory, {count} lines",
+      "carry-skills": "Skills, {count}",
+      "carry-bindings": "Bindings, {count}",
+      "carry-dispatches": "Dispatched panes, {count}",
+      "left": "Stays behind",
+      "left-session": "The {agent} conversation in the current pane (kept, not deleted)",
+      "left-none": "Nothing: this commander has no pane yet",
+      "how": "How it works",
+      "how-text": "Navide opens a {agent} pane, hands it the duty and memory, and moves chats and schedules to it. If any step fails, everything goes back as it was.",
+      "old": "Current pane afterwards",
+      "old-keep": "Keep it open",
+      "old-retire": "Put it away (conversation kept)",
+      "submit": "Switch to {agent}",
+      "working": "Switching…",
+      "cancel": "Cancel",
+      "done": "Now running on {agent} in “{name}”.",
+      "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
+      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+    },
     "create": {
       "title": "New commander",
       "upgrade-title": "Upgrade to commander",
@@ -13032,6 +13109,36 @@
     "action": {
       "upgrade": "Upgrade to commander",
       "upgrade-tooltip": "Make this pane a commander. Its identity, memory and bindings then live in Navide, not in this pane"
+    },
+    "identity": {
+      "memory": "Memory {count}",
+      "chats": "Chats {count}",
+      "schedules": "Schedules {count}",
+      "dispatched": "Dispatched panes {count}",
+      "settings": "Commander settings",
+      "tooltip": "The commander's identity — duty, memory, bindings and dispatches. Click for its settings."
+    },
+    "drawer": {
+      "aria": "Commander settings for {name}",
+      "title": "Commander settings · {name}",
+      "subtitle": "Opened from the identity row in the pane header",
+      "name": "Name",
+      "memory": "Memory",
+      "memory-loading": "Loading…",
+      "memory-local": "Memory stays on this computer (mode 0600) and is not part of cloud sync. Anything that looks like a key is masked.",
+      "memory-masked": "Something looked like a key or token, so it was masked before saving.",
+      "kind-chat": "Chat",
+      "kind-schedule": "Schedule"
+    },
+    "dispatch-card": {
+      "aria": "Who dispatched this pane",
+      "dispatcher": "Dispatched by",
+      "via-child": "passed on by one of the commander's panes",
+      "opened": "Opened",
+      "task": "Task",
+      "no-task": "(no task text recorded)",
+      "focus-dispatcher": "Go to dispatcher",
+      "open-commander": "Commander details"
     }
   }
 }

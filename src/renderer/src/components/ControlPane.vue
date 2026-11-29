@@ -44,6 +44,8 @@ import PaneGuardIcon from './PaneGuardIcon.vue'
 import CommanderList from './CommanderList.vue'
 import CommanderDetail from './CommanderDetail.vue'
 import CommanderCreateDialog from './CommanderCreateDialog.vue'
+import CommanderDrawer from './CommanderDrawer.vue'
+import CommanderDispatchCard from './CommanderDispatchCard.vue'
 import { useCommanders } from '../composables/useCommanders'
 import { commanderStateClass } from '../lib/commanderView'
 import FolderIcon from './FolderIcon.vue'
@@ -5077,6 +5079,8 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
       </div>
     </Teleport>
     <CommanderDetail :agent-label="agentTypeLabel" :pane-name="commanderPaneName" @focus-pane="focusCommanderPane" />
+    <CommanderDrawer />
+    <CommanderDispatchCard :pane-name="commanderPaneName" @focus-pane="focusCommanderPane" />
     <CommanderCreateDialog
       :agent-specs="manualAgentSpecs"
       :panes="commanderCreatePanes"

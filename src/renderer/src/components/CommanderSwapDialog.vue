@@ -1,0 +1,182 @@
+<script setup lang="ts">
+// "Swap CLI" for a commander (0.2.51, second batch): pick a CLI and an account,
+// see what comes along and what stays with the old pane, then move the
+// commander onto a new body. The backend does the move and undoes all of it
+// when any step fails (commander_swap.py). Only an account id is ever sent.
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useCommanders } from '../composables/useCommanders'
+import type { CommanderSummary, CommanderSwapPreview, CommanderSwapResult } from '../lib/commander'
+
+const props = defineProps<{
+  commander: CommanderSummary
+  agentLabel: (agentKey: string) => string
+}>()
+const emit = defineEmits<{
+  (e: 'close'): void
+  (e: 'done', result: CommanderSwapResult): void
+}>()
+
+const { t } = useI18n()
+const store = useCommanders()
+
+const preview = ref<CommanderSwapPreview | null>(null)
+const loading = ref(true)
+const agentKey = ref('')
+const accountId = ref('')
+const retireOld = ref(false)
+/** The one CLI that can run a single pane on an account other than its live
+ *  sign-in (cli_open_agent's account rule); the rest use their sign-in. */
+const ACCOUNT_AGENT = 'claude'
+
+onMounted(async () => {
+  store.opError.value = ''
+  const answer = await store.swapPreview(props.commander.id)
+  preview.value = answer
+  loading.value = false
+  if (!answer) return
+  const others = answer.agents.filter((a) => a.agent_key !== answer.current.agent_key)
+  agentKey.value = others[0]?.agent_key ?? answer.current.agent_key
+})
+
+const label = (key: string): string =>
+  preview.value?.agents.find((a) => a.agent_key === key)?.label || props.agentLabel(key) || key
+
+const accounts = computed(() =>
+  agentKey.value === ACCOUNT_AGENT ? (preview.value?.accounts ?? []).filter((a) => a.agent_key === agentKey.value) : [],
+)
+const currentAccount = computed(() => {
+  const id = preview.value?.current.account_id ?? ''
+  return id ? (preview.value?.accounts.find((a) => a.id === id)?.name || id) : t('commander.swap.account-live')
+})
+const unchanged = computed(() =>
+  !!preview.value && agentKey.value === preview.value.current.agent_key && accountId.value === preview.value.current.account_id,
+)
+const canSubmit = computed(() => !!preview.value && !!agentKey.value && !unchanged.value && !store.busy.value)
+
+function pick(key: string): void {
+  agentKey.value = key
+  if (key !== ACCOUNT_AGENT) accountId.value = ''
+}
+
+async function submit(): Promise<void> {
+  if (!canSubmit.value) return
+  const result = await store.swapCli(props.commander.id, agentKey.value, accountId.value, retireOld.value)
+  if (result) emit('done', result)
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') return
+  // The detail modal behind this closes on Escape too; only this one should.
+  e.preventDefault()
+  e.stopPropagation()
+  if (!store.busy.value) emit('close')
+}
+</script>
+
+<template>
+  <div class="cs-backdrop" data-testid="commander-swap" @keydown="onKeydown" @click.self="!store.busy.value && emit('close')">
+    <div class="cs-dialog" role="dialog" aria-modal="true" :aria-label="t('commander.swap.title', { name: commander.name })" tabindex="-1">
+      <h2 class="cs-title">{{ t('commander.swap.title', { name: commander.name }) }}</h2>
+      <p class="cs-sub">{{ t('commander.swap.current', { agent: label(commander.agent_key), account: currentAccount }) }}</p>
+
+      <p v-if="loading" class="cs-muted">{{ t('commander.swap.loading') }}</p>
+      <template v-else-if="preview">
+        <section class="cs-section">
+          <h3>{{ t('commander.swap.to') }}</h3>
+          <div class="cs-chips" role="radiogroup">
+            <button
+              v-for="a in preview.agents"
+              :key="a.agent_key"
+              type="button"
+              role="radio"
+              class="cs-chip"
+              :class="{ active: agentKey === a.agent_key }"
+              :aria-checked="agentKey === a.agent_key"
+              :data-agent="a.agent_key"
+              @click="pick(a.agent_key)"
+            >{{ a.label }}</button>
+          </div>
+          <div class="cs-row">
+            <label class="cs-label" for="cs-account">{{ t('commander.swap.account') }}</label>
+            <select id="cs-account" v-model="accountId" class="cs-select" :disabled="!accounts.length" data-testid="commander-swap-account">
+              <option value="">{{ t('commander.swap.account-live') }}</option>
+              <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name || a.id }}</option>
+            </select>
+          </div>
+          <p v-if="agentKey !== ACCOUNT_AGENT" class="cs-muted">{{ t('commander.swap.account-note') }}</p>
+        </section>
+
+        <section class="cs-section">
+          <h3>{{ t('commander.swap.carry') }}</h3>
+          <ul class="cs-list" data-testid="commander-swap-carry">
+            <li><span class="cs-ok" aria-hidden="true">✔</span>{{ t('commander.swap.carry-name') }}</li>
+            <li><span class="cs-ok" aria-hidden="true">✔</span>{{ t('commander.swap.carry-memory', { count: preview.carry.memory_lines }) }}</li>
+            <li><span class="cs-ok" aria-hidden="true">✔</span>{{ t('commander.swap.carry-skills', { count: preview.carry.skills.length }) }}</li>
+            <li><span class="cs-ok" aria-hidden="true">✔</span>{{ t('commander.swap.carry-bindings', { count: preview.carry.bindings }) }}</li>
+            <li><span class="cs-ok" aria-hidden="true">✔</span>{{ t('commander.swap.carry-dispatches', { count: preview.carry.dispatches }) }}</li>
+          </ul>
+        </section>
+
+        <section class="cs-section">
+          <h3>{{ t('commander.swap.left') }}</h3>
+          <ul class="cs-list" data-testid="commander-swap-left">
+            <li v-for="l in preview.left_behind" :key="l.pane_id"><span class="cs-warn" aria-hidden="true">⚠</span>{{ t('commander.swap.left-session', { agent: label(l.agent_key) }) }}</li>
+            <li v-if="!preview.left_behind.length" class="cs-muted">{{ t('commander.swap.left-none') }}</li>
+          </ul>
+        </section>
+
+        <section class="cs-section">
+          <h3>{{ t('commander.swap.how') }}</h3>
+          <p class="cs-text">{{ t('commander.swap.how-text', { agent: label(agentKey) }) }}</p>
+          <div v-if="preview.left_behind.length" class="cs-radios" role="radiogroup" :aria-label="t('commander.swap.old')">
+            <span class="cs-label">{{ t('commander.swap.old') }}</span>
+            <label><input v-model="retireOld" type="radio" :value="false" /> {{ t('commander.swap.old-keep') }}</label>
+            <label><input v-model="retireOld" type="radio" :value="true" data-testid="commander-swap-retire" /> {{ t('commander.swap.old-retire') }}</label>
+          </div>
+        </section>
+      </template>
+
+      <p v-if="store.opError.value" class="cs-error" data-testid="commander-swap-error">{{ store.opError.value }}</p>
+
+      <footer class="cs-foot">
+        <button type="button" class="cs-btn" :disabled="store.busy.value" @click="emit('close')">{{ t('commander.swap.cancel') }}</button>
+        <button
+          type="button"
+          class="cs-btn cs-btn--primary"
+          data-testid="commander-swap-submit"
+          :disabled="!canSubmit"
+          @click="submit"
+        >{{ store.busy.value ? t('commander.swap.working') : t('commander.swap.submit', { agent: label(agentKey) }) }}</button>
+      </footer>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.cs-backdrop { position: absolute; inset: 0; z-index: 2; background: color-mix(in srgb, var(--bg-base) 60%, transparent); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.cs-dialog { width: min(560px, 100%); max-height: 100%; overflow: auto; background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 18px 20px; box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.35)); outline: none; }
+.cs-title { margin: 0; font-size: var(--font-md); font-weight: 700; color: var(--text-bright); }
+.cs-sub { margin: 4px 0 0; font-size: var(--font-xs); color: var(--text-secondary); }
+.cs-section { margin-top: 14px; }
+.cs-section h3 { margin: 0 0 8px; font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary); }
+.cs-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 112px; overflow: auto; }
+.cs-chip { background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: 999px; padding: 3px 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
+.cs-chip.active { border-color: var(--accent-fg); background: var(--accent-subtle); color: var(--accent-fg); }
+.cs-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.cs-label { font-size: var(--font-xs); color: var(--text-secondary); white-space: nowrap; }
+.cs-select { min-width: 0; flex: 1; background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 4px 8px; font: inherit; font-size: var(--font-xs); }
+.cs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--font-xs); color: var(--text-primary); }
+.cs-list li { display: flex; align-items: center; gap: 6px; }
+.cs-ok { color: var(--success-fg); }
+.cs-warn { color: var(--attention-fg, var(--warning-fg)); }
+.cs-text { margin: 0; font-size: var(--font-xs); color: var(--text-primary); line-height: var(--lh-base); }
+.cs-radios { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; font-size: var(--font-xs); color: var(--text-primary); }
+.cs-radios label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.cs-muted { margin: 6px 0 0; color: var(--text-muted); font-size: var(--font-2xs); }
+.cs-error { margin: 12px 0 0; color: var(--danger-fg); font-size: var(--font-xs); }
+.cs-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.cs-btn { background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 5px 14px; font-size: var(--font-xs); cursor: pointer; }
+.cs-btn:disabled { opacity: 0.5; cursor: default; }
+.cs-btn--primary { background: var(--accent-emphasis); border-color: var(--accent-emphasis); color: var(--text-on-emphasis); }
+</style>

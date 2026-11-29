@@ -795,7 +795,9 @@ async def host_cloud_identity(
 ) -> None:
     """The Navide Cloud account the server link is signed in as, for the
     Marketplace developer sign-in in the main process (Host-authenticated).
-    ``identity`` is null when there is no signed-in link."""
+    ``identity`` is null when there is no signed-in link; ``signedOut`` is
+    true only when no Cloud token is stored at all (offline is not signed
+    out), so the main process can forget the Registry tokens it exchanged."""
     if not session.host_authenticated:
         await session.send_json(
             make_error(msg_id, msg_type, "UNAUTHORIZED", "Host session is not authenticated")
@@ -803,7 +805,11 @@ async def host_cloud_identity(
         return
     from . import server_link
 
-    await session.send_json(make_response(msg_id, msg_type, {"identity": server_link.cloud_identity()}))
+    identity = server_link.cloud_identity()
+    signed_out = identity is None and await asyncio.to_thread(server_link.cloud_signed_out)
+    await session.send_json(
+        make_response(msg_id, msg_type, {"identity": identity, "signedOut": signed_out})
+    )
 
 
 @handler("host.cloud.registry_assertion")
@@ -14713,6 +14719,13 @@ from . import local_accounts  # noqa: E402
 
 for _name, _local_accounts_handler in local_accounts.HANDLERS.items():
     handler(_name)(_local_accounts_handler)
+
+
+# ── Sign-in lapse notices (identity.*) ─────────────────────────────────────
+from . import identity_notice  # noqa: E402
+
+for _name, _identity_handler in identity_notice.HANDLERS.items():
+    handler(_name)(_identity_handler)
 
 
 # ── Voice input (voice.*) ───────────────────────────────────────────────────

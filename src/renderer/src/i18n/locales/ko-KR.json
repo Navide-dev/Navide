@@ -301,6 +301,25 @@
     "ranges-load-failed": "주소 범위를 불러오지 못했어요.",
     "ranges-save-failed": "변경 내용을 저장하지 못했어요. 다시 시도하세요."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud에 다시 로그인해야 합니다. 기기 동기화, 마켓플레이스 게시, 공유가 일시 중지되었습니다. 로컬 CLI 창과 채팅 bot은 영향을 받지 않습니다.",
+      "marketplace-expiring": "Navide 마켓플레이스 개발자 토큰이 {days}일 안에 만료됩니다. Navide Cloud에 다시 로그인하면 갱신됩니다.",
+      "marketplace-expired": "Navide 마켓플레이스 개발자 토큰이 만료되어 게시가 중지되었습니다. Navide Cloud에 다시 로그인하면 다시 시작됩니다.",
+      "marketplace-needs-login": "Navide 마켓플레이스가 이 컴퓨터의 개발자 토큰을 더 이상 받지 않습니다. Navide Cloud에 다시 로그인하세요.",
+      "cli-needs-login": "CLI 계정 \"{name}\"의 로그인이 만료되었습니다. 다시 로그인하세요.",
+      "bot-needs-login": "채팅 bot \"{name}\"의 토큰이 거부되어 이 bot이 송수신을 멈췄습니다. 토큰을 다시 설정하세요.",
+      "sign-in-again": "다시 로그인"
+    },
+    "status": {
+      "signed-in": "로그인됨",
+      "needs-login": "다시 로그인 필요",
+      "expired": "만료됨",
+      "expiring": "곧 만료",
+      "not-set": "설정 안 됨",
+      "signed-out": "로그인 안 됨"
+    }
+  },
   "spawn": {
     "model": {
       "label": "모델",
@@ -6950,6 +6969,27 @@
         "manage-hint-unreachable": "지금은 조직 사이트에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
         "reshare-hint": "소유자가 teams.navide.dev에서 이 기기를 다시 공개하면 6자리 페어링을 다시 진행하세요",
         "rejoin-hint": "소유자가 조직에 다시 참여해 이 기기를 공개하면 6자리 페어링을 다시 진행하세요"
+      },
+      "account": {
+        "title": "Navide Cloud 계정",
+        "state-signed-in": "로그인됨",
+        "state-offline": "로그인됨, 지금은 연결할 수 없음",
+        "state-reauth": "다시 로그인 필요",
+        "state-signed-out": "로그인 안 됨",
+        "sign-in": "Navide Cloud에 로그인",
+        "manage": "계정 관리",
+        "hint": "클라우드 계정은 이 하나뿐이며, 한 번 로그인하면 아래 모든 서비스가 포함됩니다.",
+        "service-sync": "기기 동기화와 페어링",
+        "service-developer": "마켓 개발자와 게시",
+        "service-registry": "Registry 설치와 업데이트",
+        "service-share": "공유 링크 · Testplace",
+        "included": "포함됨",
+        "needs-sign-in": "로그인 후 사용 가능",
+        "dev-account": "개발자 계정 켜짐",
+        "dev-publisher": "{namespace}에 게시 가능",
+        "dev-reauth": "다시 로그인 필요",
+        "dev-pending": "이 계정으로 켜는 중…",
+        "local-note": "CLI 계정, 채팅 bot, 플러그인 키 같은 로컬 자격 증명은 이 컴퓨터에 남으며 Navide Cloud에 업로드되지 않습니다."
       }
     },
     "sync": {
@@ -7320,9 +7360,9 @@
       "state-unconfigured": "로그인 안 됨",
       "state-connecting": "연결하는 중…",
       "state-waiting-for-keychain": "키체인 대기 중",
-      "state-connected": "연결됨",
+      "state-connected": "로그인됨",
       "state-unreachable": "서버에 연결할 수 없음",
-      "state-unauthorized": "액세스 token 거부됨",
+      "state-unauthorized": "다시 로그인 필요",
       "policy": {
         "title": "이 기기의 pane에 명령할 수 있는 대상",
         "hint": "다른 기기에서 오는 메시지에만 적용돼요. 이 기기의 agent에는 영향이 없어요.",
@@ -12013,7 +12053,7 @@
     },
     "account": {
       "title": "개발자 계정",
-      "desc": "Navide Cloud 계정으로 로그인해 신청하고, Navide 플러그인을 게시하고, 검토 상황을 확인하세요. Navide는 로그인 정보와 서명 키를 이 컴퓨터의 보안 저장소에 보관하며 agent는 절대 볼 수 없어요.",
+      "desc": "개발자 계정은 Navide Cloud 계정과 같습니다. Navide Cloud에 로그인하면 개발자 자격 신청, Navide 플러그인 게시, 심사 확인을 할 수 있으며 따로 로그인할 필요가 없습니다. 토큰과 서명 키는 이 컴퓨터의 보안 저장소에만 보관되며 에이전트는 볼 수 없습니다.",
       "namespace": "네임스페이스",
       "no-namespace": "아직 없음(신청이 승인되면 부여돼요)",
       "key": "서명 키",
@@ -12024,10 +12064,14 @@
       "replace-key": "이 Navide의 키로 바꾸기",
       "expires": "로그인 만료",
       "sign-in": "Navide Cloud로 로그인",
-      "sign-in-publish": "게시자로 로그인",
-      "via-cloud": "Navide Cloud 계정으로 로그인되었습니다. 브라우저에서 따로 로그인할 필요가 없습니다.",
-      "sign-out": "로그아웃",
-      "waiting": "브라우저를 기다리는 중…"
+      "via-cloud": "Navide Cloud 계정을 사용 중입니다. Navide가 백그라운드에서 자동으로 갱신합니다.",
+      "waiting": "브라우저를 기다리는 중…",
+      "enable-publish": "게시 권한 켜기",
+      "publish-auto-renew": "게시 권한이 켜져 있으며 Navide Cloud 계정과 함께 자동 갱신됩니다",
+      "sign-out-hint": "로그아웃하려면 Navide Cloud에서 로그아웃하세요. 개발자 계정도 함께 로그아웃됩니다.",
+      "cloud-needed": "개발자 계정은 Navide Cloud 계정입니다. Navide Cloud에 로그인하면 자동으로 켜지며 따로 로그인할 필요가 없습니다.",
+      "reauth": "Navide Marketplace가 이 컴퓨터에 저장된 로그인을 더 이상 받지 않습니다. Navide Cloud에 다시 로그인하세요.",
+      "open-account": "Navide Cloud에 로그인"
     },
     "application": {
       "title": "개발자 신청",
@@ -12947,8 +12991,10 @@
       "gone": "Closed"
     },
     "chip": {
-      "dispatched-by": "Dispatched by {name}. Click for the commander's details.",
-      "state": "Detected by Navide — {state}"
+      "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",
+      "state": "Detected by Navide — {state}",
+      "body": "Commander",
+      "body-tooltip": "This pane is the current body of the commander {name}. Click for its settings."
     },
     "detail": {
       "aria": "Commander details",
@@ -13008,6 +13054,37 @@
       "archive-hint": "Bindings are paused, not deleted.",
       "confirm-again": "Click again to confirm"
     },
+    "swap": {
+      "open": "Swap CLI",
+      "open-hint": "Run this commander on another CLI or account. Its name, duty, memory and bindings come along.",
+      "title": "Swap CLI · {name}",
+      "current": "Now: {agent} · {account}",
+      "loading": "Loading…",
+      "to": "Switch to",
+      "account": "Account",
+      "account-live": "Current sign-in",
+      "account-note": "Only Claude Code can run one pane on another account; other CLIs use their current sign-in.",
+      "carry": "Comes along",
+      "carry-name": "Name and duty",
+      "carry-memory": "Memory, {count} lines",
+      "carry-skills": "Skills, {count}",
+      "carry-bindings": "Bindings, {count}",
+      "carry-dispatches": "Dispatched panes, {count}",
+      "left": "Stays behind",
+      "left-session": "The {agent} conversation in the current pane (kept, not deleted)",
+      "left-none": "Nothing: this commander has no pane yet",
+      "how": "How it works",
+      "how-text": "Navide opens a {agent} pane, hands it the duty and memory, and moves chats and schedules to it. If any step fails, everything goes back as it was.",
+      "old": "Current pane afterwards",
+      "old-keep": "Keep it open",
+      "old-retire": "Put it away (conversation kept)",
+      "submit": "Switch to {agent}",
+      "working": "Switching…",
+      "cancel": "Cancel",
+      "done": "Now running on {agent} in “{name}”.",
+      "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
+      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+    },
     "create": {
       "title": "New commander",
       "upgrade-title": "Upgrade to commander",
@@ -13032,6 +13109,36 @@
     "action": {
       "upgrade": "Upgrade to commander",
       "upgrade-tooltip": "Make this pane a commander. Its identity, memory and bindings then live in Navide, not in this pane"
+    },
+    "identity": {
+      "memory": "Memory {count}",
+      "chats": "Chats {count}",
+      "schedules": "Schedules {count}",
+      "dispatched": "Dispatched panes {count}",
+      "settings": "Commander settings",
+      "tooltip": "The commander's identity — duty, memory, bindings and dispatches. Click for its settings."
+    },
+    "drawer": {
+      "aria": "Commander settings for {name}",
+      "title": "Commander settings · {name}",
+      "subtitle": "Opened from the identity row in the pane header",
+      "name": "Name",
+      "memory": "Memory",
+      "memory-loading": "Loading…",
+      "memory-local": "Memory stays on this computer (mode 0600) and is not part of cloud sync. Anything that looks like a key is masked.",
+      "memory-masked": "Something looked like a key or token, so it was masked before saving.",
+      "kind-chat": "Chat",
+      "kind-schedule": "Schedule"
+    },
+    "dispatch-card": {
+      "aria": "Who dispatched this pane",
+      "dispatcher": "Dispatched by",
+      "via-child": "passed on by one of the commander's panes",
+      "opened": "Opened",
+      "task": "Task",
+      "no-task": "(no task text recorded)",
+      "focus-dispatcher": "Go to dispatcher",
+      "open-commander": "Commander details"
     }
   }
 }

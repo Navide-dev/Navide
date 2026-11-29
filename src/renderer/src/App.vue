@@ -136,6 +136,7 @@ import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
 import { isPaneMuted, setPaneMuted, useSystemNotify } from './composables/useSystemNotify'
+import { installIdentityNotices, reportIdentity, watchMarketplaceExpiry } from './lib/identityNotices'
 import { usePluginNotifyRefusals } from './composables/usePluginNotifyRefusals'
 import { useUpdater } from './composables/useUpdater'
 import { usePaneReorderDrag } from './composables/usePaneReorderDrag'
@@ -7221,6 +7222,7 @@ function startPaneHealthWatcher(paneId: string): void {
     watcher.baseline = bytes
     pane.loginExpired = true
     watcher.loginExpiredAt = Date.now()
+    reportPaneLogin(pane, 'needs-login')
     if (onAccountDirLoginExpired(pane)) return
     sysNotify.notifyPaneState(
       paneId,
@@ -7292,6 +7294,15 @@ function clearPaneLoginExpired(pane: ActivePane): void {
     w.loginExpiredAt = null
   }
   pane.loginExpired = false
+  reportPaneLogin(pane, 'ok')
+}
+
+/** The pane's account sign-in lapse, for the once-per-lapse notice (identity_notice). */
+function reportPaneLogin(pane: ActivePane, status: 'ok' | 'needs-login'): void {
+  if (!pane.agentKey) return
+  reportIdentity(backend, 'cli', `${pane.agentKey}:${pane.profileId || '__default__'}`, status, {
+    label: accountLabel(cliProfilesApi, pane.agentKey, pane.profileId || null, i18n.global.t),
+  })
 }
 
 // Panes with an in-flight continue injection, so a second click during the
@@ -19806,6 +19817,21 @@ backend.on('cli_profiles.switch_login_failed', (raw) => {
   )
 })
 
+// Sign-in lapses (identity_notice): Navide Cloud, chat bots, the Marketplace
+// developer token and CLI accounts, each told once and cleared on recovery.
+const stopIdentityNotices = installIdentityNotices(backend, notifyRestore, i18n.global.t, (kind) => {
+  if (kind === 'cloud') openAccountModal()
+  else if (kind === 'marketplace') openSettingsAt('marketplace')
+  else if (kind === 'bot') openSettingsAt('channels')
+  else openSettingsAccounts()
+})
+const developerApi = window.agentTeam?.developer
+const stopMarketplaceExpiry = developerApi ? watchMarketplaceExpiry(backend, () => developerApi.state()) : null
+onUnmounted(() => {
+  stopIdentityNotices()
+  stopMarketplaceExpiry?.()
+})
+
 // Step two of a Claude Settings sign-in: the same own-folder login pane the
 // account badge opens. Only once it is open is the user told to authorize
 // once more and the one-time reminder spent; a pane that does not open says
@@ -27191,6 +27217,7 @@ function paneIsCommander(p: ActivePane): boolean {
       @reclaim-now="() => void reclaimPanesNow()"
       @close="showSettings = false; settingsInitialTab = 'general'"
       @open-resource-manager="showSettings = false; settingsInitialTab = 'general'; openResourceManager()"
+      @open-account="openAccountModal"
       @reopen-onboarding="() => { showSettings = false; reopenOnboarding() }"
       @cli-login="onCliLoginSpawn"
     />

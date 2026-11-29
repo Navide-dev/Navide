@@ -301,6 +301,25 @@
     "ranges-load-failed": "无法加载地址范围。",
     "ranges-save-failed": "无法保存变更，请再试一次。"
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud 需要重新登录。设备同步、市场发布与分享已暂停；本机的 CLI 分格和聊天 bot 不受影响。",
+      "marketplace-expiring": "Navide 市场的开发者令牌将在 {days} 天内到期。重新登录 Navide Cloud 即可续期。",
+      "marketplace-expired": "Navide 市场的开发者令牌已过期，发布已暂停。重新登录 Navide Cloud 即可恢复。",
+      "marketplace-needs-login": "Navide 市场不再接受这台电脑的开发者令牌，需要重新登录 Navide Cloud。",
+      "cli-needs-login": "CLI 账号“{name}”的登录已过期，需要重新登录。",
+      "bot-needs-login": "聊天 bot“{name}”的 token 被拒绝，这个 bot 已停止收发。请重新设置 token。",
+      "sign-in-again": "重新登录"
+    },
+    "status": {
+      "signed-in": "已登录",
+      "needs-login": "需要重新登录",
+      "expired": "已过期",
+      "expiring": "即将到期",
+      "not-set": "未设置",
+      "signed-out": "未登录"
+    }
+  },
   "spawn": {
     "model": {
       "label": "模型",
@@ -6950,6 +6969,27 @@
         "manage-hint-unreachable": "组织网站暂时连不上，请稍后再试。",
         "reshare-hint": "所有者在 teams.navide.dev 重新公开这台机器后，再走一次六码配对",
         "rejoin-hint": "所有者重新加入组织并公开这台机器后，再走一次六码配对"
+      },
+      "account": {
+        "title": "Navide Cloud 账号",
+        "state-signed-in": "已登录",
+        "state-offline": "已登录，目前无法连接",
+        "state-reauth": "需要重新登录",
+        "state-signed-out": "尚未登录",
+        "sign-in": "登录 Navide Cloud",
+        "manage": "管理账号",
+        "hint": "云端只有这一个账号，登录一次就涵盖下面所有服务。",
+        "service-sync": "设备同步与配对",
+        "service-developer": "市场开发者与发布",
+        "service-registry": "Registry 安装与更新",
+        "service-share": "分享链接 · Testplace",
+        "included": "已包含",
+        "needs-sign-in": "登录后可用",
+        "dev-account": "开发者账号已启用",
+        "dev-publisher": "可发布到 {namespace}",
+        "dev-reauth": "需要重新登录",
+        "dev-pending": "正在用这个账号启用…",
+        "local-note": "CLI 账号、聊天 bot、插件密钥等本机凭证留在这台电脑，不会上传到 Navide Cloud。"
       }
     },
     "sync": {
@@ -7317,12 +7357,12 @@
       "first-pair-2": "两边都打开账号窗口。",
       "first-pair-3": "按配对，然后核对两边显示的六位数是否相同。",
       "first-pair-title": "要连到另一台设备",
-      "state-unconfigured": "尚未登录",
+      "state-unconfigured": "未登录",
       "state-connecting": "连接中…",
       "state-waiting-for-keychain": "等待钥匙圈",
-      "state-connected": "已连接",
+      "state-connected": "已登录",
       "state-unreachable": "无法连上服务器",
-      "state-unauthorized": "访问令牌遭拒",
+      "state-unauthorized": "需要重新登录",
       "policy": {
         "title": "谁可以对这台设备上的分格下指令",
         "hint": "只作用于其他设备送进来的消息，这台设备上的 agent 互传不受影响。",
@@ -7883,7 +7923,7 @@
         "is-default": "使用中",
         "set-default": "切换到此账号",
         "switching": "切换中…",
-        "not-signed-in": "尚未登录",
+        "not-signed-in": "未登录",
         "rename": "重命名",
         "sign-in": "登录",
         "delete": "删除",
@@ -12013,7 +12053,7 @@
     },
     "account": {
       "title": "开发者账号",
-      "desc": "用 Navide Cloud 账号登录，就能申请开发者资格、上架 Navide 插件并追踪审核。登录凭据和签章密钥由 Navide 存在这台电脑的安全保存区，agent 看不到。",
+      "desc": "开发者账号就是你的 Navide Cloud 账号：登录 Navide Cloud 就能申请开发者资格、上架 Navide 插件并跟踪审核，无需另外登录。令牌和签名密钥只保存在这台电脑的安全存储区，agent 看不到。",
       "namespace": "命名空间",
       "no-namespace": "尚未取得（申请核准后发给）",
       "key": "签章密钥",
@@ -12024,10 +12064,14 @@
       "replace-key": "改用这个 Navide 的密钥",
       "expires": "登录到期",
       "sign-in": "用 Navide Cloud 登录",
-      "sign-in-publish": "以发布者身分登录",
-      "via-cloud": "已沿用你的 Navide Cloud 账号登录，无需另外用浏览器登录。",
-      "sign-out": "退出登录",
-      "waiting": "等待浏览器完成…"
+      "via-cloud": "已使用 Navide Cloud 账号，Navide 会在后台自动续期。",
+      "waiting": "等待浏览器完成…",
+      "enable-publish": "启用发布权限",
+      "publish-auto-renew": "发布权限已启用，随 Navide Cloud 账号自动续期",
+      "sign-out-hint": "要退出，请退出 Navide Cloud，开发者账号会一起退出。",
+      "cloud-needed": "开发者账号就是 Navide Cloud 账号。登录 Navide Cloud 后会自动启用，无需另外登录。",
+      "reauth": "Navide Marketplace 已不再接受这台电脑保存的登录，请重新登录 Navide Cloud。",
+      "open-account": "登录 Navide Cloud"
     },
     "application": {
       "title": "开发者申请",
@@ -12947,8 +12991,10 @@
       "gone": "Closed"
     },
     "chip": {
-      "dispatched-by": "Dispatched by {name}. Click for the commander's details.",
-      "state": "Detected by Navide — {state}"
+      "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",
+      "state": "Detected by Navide — {state}",
+      "body": "Commander",
+      "body-tooltip": "This pane is the current body of the commander {name}. Click for its settings."
     },
     "detail": {
       "aria": "Commander details",
@@ -13008,6 +13054,37 @@
       "archive-hint": "Bindings are paused, not deleted.",
       "confirm-again": "Click again to confirm"
     },
+    "swap": {
+      "open": "Swap CLI",
+      "open-hint": "Run this commander on another CLI or account. Its name, duty, memory and bindings come along.",
+      "title": "Swap CLI · {name}",
+      "current": "Now: {agent} · {account}",
+      "loading": "Loading…",
+      "to": "Switch to",
+      "account": "Account",
+      "account-live": "Current sign-in",
+      "account-note": "Only Claude Code can run one pane on another account; other CLIs use their current sign-in.",
+      "carry": "Comes along",
+      "carry-name": "Name and duty",
+      "carry-memory": "Memory, {count} lines",
+      "carry-skills": "Skills, {count}",
+      "carry-bindings": "Bindings, {count}",
+      "carry-dispatches": "Dispatched panes, {count}",
+      "left": "Stays behind",
+      "left-session": "The {agent} conversation in the current pane (kept, not deleted)",
+      "left-none": "Nothing: this commander has no pane yet",
+      "how": "How it works",
+      "how-text": "Navide opens a {agent} pane, hands it the duty and memory, and moves chats and schedules to it. If any step fails, everything goes back as it was.",
+      "old": "Current pane afterwards",
+      "old-keep": "Keep it open",
+      "old-retire": "Put it away (conversation kept)",
+      "submit": "Switch to {agent}",
+      "working": "Switching…",
+      "cancel": "Cancel",
+      "done": "Now running on {agent} in “{name}”.",
+      "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
+      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+    },
     "create": {
       "title": "New commander",
       "upgrade-title": "Upgrade to commander",
@@ -13032,6 +13109,36 @@
     "action": {
       "upgrade": "Upgrade to commander",
       "upgrade-tooltip": "Make this pane a commander. Its identity, memory and bindings then live in Navide, not in this pane"
+    },
+    "identity": {
+      "memory": "Memory {count}",
+      "chats": "Chats {count}",
+      "schedules": "Schedules {count}",
+      "dispatched": "Dispatched panes {count}",
+      "settings": "Commander settings",
+      "tooltip": "The commander's identity — duty, memory, bindings and dispatches. Click for its settings."
+    },
+    "drawer": {
+      "aria": "Commander settings for {name}",
+      "title": "Commander settings · {name}",
+      "subtitle": "Opened from the identity row in the pane header",
+      "name": "Name",
+      "memory": "Memory",
+      "memory-loading": "Loading…",
+      "memory-local": "Memory stays on this computer (mode 0600) and is not part of cloud sync. Anything that looks like a key is masked.",
+      "memory-masked": "Something looked like a key or token, so it was masked before saving.",
+      "kind-chat": "Chat",
+      "kind-schedule": "Schedule"
+    },
+    "dispatch-card": {
+      "aria": "Who dispatched this pane",
+      "dispatcher": "Dispatched by",
+      "via-child": "passed on by one of the commander's panes",
+      "opened": "Opened",
+      "task": "Task",
+      "no-task": "(no task text recorded)",
+      "focus-dispatcher": "Go to dispatcher",
+      "open-commander": "Commander details"
     }
   }
 }

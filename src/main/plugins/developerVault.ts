@@ -42,6 +42,13 @@ interface StoredDeveloper {
   /** 0.2.43 #2b: the Navide Cloud member the tokens were exchanged for through
    *  the Cloud sign-in; null after a browser sign-in (the member is not known). */
   cloudMemberId?: string | null
+  /** 0.2.51: the namespace the user granted publishing rights for in the
+   *  native confirm, and the Cloud member who granted it. While it stands, a
+   *  publisher token for that namespace is renewed through the same Cloud
+   *  account without asking again (the user's decision 2). */
+  publishGrant?: { namespace: string; memberId: string } | null
+  /** 0.2.51: the Registry refused a kept token (401); cleared by the next saved token. */
+  reauthRequired?: boolean
 }
 
 interface VaultDoc {
@@ -100,6 +107,8 @@ export class DeveloperVault {
       keyRegistered: fingerprint !== null && entry.registeredFingerprint === fingerprint,
       keyConflictFingerprint: entry.conflictingFingerprint ?? null,
       cloudMemberId: entry.account || entry.publisher ? entry.cloudMemberId ?? null : null,
+      reauthRequired: entry.reauthRequired === true,
+      publishAutoRenew: !!entry.publishGrant,
     }
   }
 
@@ -124,6 +133,33 @@ export class DeveloperVault {
     this.update(registry, (entry) => {
       entry[scope] = { tokenEnc, expiresAt }
       if (scope === 'publisher') entry.namespace = namespace
+      entry.reauthRequired = false
+    })
+  }
+
+  /** 0.2.51 S3: the Registry answered 401 to this token, so it no longer
+   *  signs anyone in; the signing key, namespace and publish grant stay. */
+  dropToken(registry: string, scope: DeveloperTokenScope): void {
+    this.update(registry, (entry) => {
+      delete entry[scope]
+      // S6: only a publisher token that is still kept is renewed; this one asks again.
+      if (scope === 'publisher') entry.publishGrant = null
+      entry.reauthRequired = true
+    })
+  }
+
+  /** Whether any token is kept for `scope`, expired or not. */
+  hasToken(registry: string, scope: DeveloperTokenScope): boolean {
+    return !!this.read().registries[normalizeRegistry(registry)]?.[scope]
+  }
+
+  publishGrant(registry: string): { namespace: string; memberId: string } | null {
+    return this.read().registries[normalizeRegistry(registry)]?.publishGrant ?? null
+  }
+
+  setPublishGrant(registry: string, grant: { namespace: string; memberId: string } | null): void {
+    this.update(registry, (entry) => {
+      entry.publishGrant = grant
     })
   }
 
@@ -188,6 +224,8 @@ export class DeveloperVault {
       delete entry.publisher
       entry.namespace = null
       entry.cloudMemberId = null
+      entry.publishGrant = null
+      entry.reauthRequired = false
     })
   }
 

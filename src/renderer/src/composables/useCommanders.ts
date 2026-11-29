@@ -16,11 +16,15 @@ import type {
   CommanderMessageType,
   CommanderState,
   CommanderSummary,
+  CommanderSwapPreview,
+  CommanderSwapResult,
   CommanderTree,
   CommanderTreeNode,
 } from '../lib/commander'
 
 const RPC_TIMEOUT_MS = 15_000
+/** commander.swap_cli opens a pane and waits for it to come up. */
+const SWAP_TIMEOUT_MS = 120_000
 /** Detected states change without an event (a pane goes quiet), so the trees
  *  are re-read on this interval while anything is listed. */
 const TREE_POLL_MS = 30_000
@@ -51,6 +55,19 @@ export interface PaneCommanderMark {
   icon: string
   color: string
   state: CommanderState
+  /** The pane that opened this one: the commander's body, or a child for a grandchild. */
+  dispatcherPaneId: string
+  dispatcherName: string
+  /** The first 200 characters of the kickoff. */
+  task: string
+  openedAt: number
+}
+
+/** The dispatcher card a child pane's commander chip opens, at viewport x / y. */
+export interface DispatchCardAnchor {
+  paneId: string
+  x: number
+  y: number
 }
 
 export interface CommanderDetailData {
@@ -87,6 +104,9 @@ export function createCommanderStore() {
   /** The create dialog: open, and the pane it upgrades ('' = a new commander). */
   const createOpen = ref(false)
   const createPaneId = ref('')
+  /** The commander whose in-pane settings drawer is open; '' for none. */
+  const drawerId = ref('')
+  const dispatchCard = ref<DispatchCardAnchor | null>(null)
 
   let backend: CommanderBackend | null = null
   let offs: (() => void)[] = []
@@ -149,6 +169,7 @@ export function createCommanderStore() {
       const { [p.id]: _gone, ...keep } = trees.value
       trees.value = keep
       if (detailId.value === p.id) detailId.value = ''
+      if (drawerId.value === p.id) drawerId.value = ''
     }
   }
 
@@ -196,9 +217,17 @@ export function createCommanderStore() {
   const paneMarks = computed(() => {
     const out = new Map<string, PaneCommanderMark>()
     for (const c of commanders.value) {
-      for (const node of dispatchedNodes(trees.value[c.id])) {
+      const tree = trees.value[c.id]
+      const nodes = dispatchedNodes(tree)
+      const names = new Map<string, string>(nodes.map((n) => [n.pane_id, n.name]))
+      if (tree?.root.pane_id) names.set(tree.root.pane_id, tree.root.name)
+      for (const node of nodes) {
         if (!node.pane_id || node.closed_at) continue
-        out.set(node.pane_id, { commanderId: c.id, commanderName: c.name, icon: c.icon, color: c.color, state: node.state })
+        out.set(node.pane_id, {
+          commanderId: c.id, commanderName: c.name, icon: c.icon, color: c.color, state: node.state,
+          dispatcherPaneId: node.opened_by, dispatcherName: names.get(node.opened_by) ?? '',
+          task: node.task, openedAt: node.opened_at,
+        })
       }
     }
     return out
@@ -262,6 +291,40 @@ export function createCommanderStore() {
     return !!answer
   }
 
+  /** What swapping this commander's CLI carries over; null when it failed. */
+  async function swapPreview(id: string): Promise<CommanderSwapPreview | null> {
+    try {
+      return await call('commander.swap_preview', { id })
+    } catch (err) {
+      opError.value = err instanceof Error ? err.message : String(err)
+      return null
+    }
+  }
+
+  /** Move the commander onto a new body on another CLI / account. Opening the
+   *  new pane can take a while, so this waits longer than the other calls. */
+  async function swapCli(id: string, agentKey: string, accountId: string, retireOld: boolean): Promise<CommanderSwapResult | null> {
+    if (!backend) return null
+    opError.value = ''
+    busy.value = true
+    try {
+      const resp = await backend.send<CommanderSwapResult>(
+        'commander.swap_cli', { id, agent_key: agentKey, account_id: accountId, retire_old: retireOld }, SWAP_TIMEOUT_MS,
+      )
+      if (!resp.ok || !resp.payload) {
+        opError.value = resp.error?.message || 'commander.swap_cli failed'
+        return null
+      }
+      applySummary(resp.payload.commander)
+      return resp.payload
+    } catch (err) {
+      opError.value = err instanceof Error ? err.message : String(err)
+      return null
+    } finally {
+      busy.value = false
+    }
+  }
+
   async function getDetail(id: string): Promise<CommanderDetailData | null> {
     try {
       const answer = await call('commander.get', { id })
@@ -277,6 +340,28 @@ export function createCommanderStore() {
     detailId.value = id
   }
 
+  function openDrawer(id: string): void {
+    dispatchCard.value = null
+    drawerId.value = id
+  }
+
+  function openDispatchCard(paneId: string, at: { x: number; y: number }): void {
+    drawerId.value = ''
+    dispatchCard.value = { paneId, x: at.x, y: at.y }
+  }
+
+  function closeDispatchCard(): void {
+    dispatchCard.value = null
+  }
+
+  /** Replace the commander's memory file; null when refused (see opError). */
+  async function writeMemory(id: string, text: string): Promise<{ memory: string; masked: boolean } | null> {
+    const answer = await mutate('commander.memory_write', { id, text })
+    if (!answer) return null
+    applySummary(answer.commander)
+    return { memory: answer.memory, masked: answer.masked }
+  }
+
   function openCreate(paneId = ''): void {
     opError.value = ''
     createPaneId.value = paneId
@@ -284,10 +369,12 @@ export function createCommanderStore() {
   }
 
   return {
-    commanders, trees, loaded, listError, opError, busy, detailId, createOpen, createPaneId,
+    commanders, trees, loaded, listError, opError, busy, detailId, createOpen, createPaneId, drawerId, dispatchCard,
     paneMarks, bodyPanes, byId,
+    swapPreview, swapCli,
     bind, unbind, refresh, loadTree,
     create, upgradePane, update, downgrade, archive, getDetail, openDetail, openCreate,
+    openDrawer, openDispatchCard, closeDispatchCard, writeMemory,
   }
 }
 

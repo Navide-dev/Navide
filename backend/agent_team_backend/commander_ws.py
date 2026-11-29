@@ -193,6 +193,32 @@ async def commander_archive(session: Any, msg_id: str, msg_type: str, payload: d
         await broadcast_changed(c.id)
 
 
+async def commander_memory_write(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """Replace the commander's memory file with the drawer's edit. The store
+    masks anything credential-shaped and keeps the file 0600; the answer says
+    whether masking changed the text so the window can tell the user."""
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    commander_id = str(payload.get("id") or "")
+    text = payload.get("text")
+
+    def run() -> dict[str, Any]:
+        svc = _svc()
+        c = svc.store.get(commander_id)
+        if c.archived_at:
+            raise CommanderInvalid("commander is archived")
+        if not isinstance(text, str):
+            raise CommanderInvalid("memory_write needs a text string")
+        svc.store.write_memory(c.id, text)
+        memory = svc.store.read_memory(c.id)
+        return {"commander": svc.summary(c), "memory": memory, "masked": memory != text}
+
+    answer = await _run(session, msg_id, msg_type, run)
+    if answer is not None:
+        await session.send_json(make_response(msg_id, msg_type, answer))
+        await broadcast_changed(commander_id)
+
+
 HANDLERS = {
     "commander.list": commander_list,
     "commander.get": commander_get,
@@ -202,4 +228,48 @@ HANDLERS = {
     "commander.downgrade": commander_downgrade,
     "commander.update": commander_update,
     "commander.archive": commander_archive,
+    "commander.memory_write": commander_memory_write,
 }
+
+
+# ── swap the underlying CLI (second batch; see commander_swap) ──────────────
+
+
+async def commander_swap_preview(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    from . import commander_swap
+
+    answer = await _run(session, msg_id, msg_type, commander_swap.preview, _svc(), str(payload.get("id") or ""))
+    if answer is not None:
+        await session.send_json(make_response(msg_id, msg_type, answer))
+
+
+async def commander_swap_cli(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """Open a body on another CLI / account and move the commander onto it.
+    Nothing changes when it fails: the answer is the error."""
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    from . import commander_swap
+
+    commander_id = str(payload.get("id") or "")
+    try:
+        result = await commander_swap.swap(
+            _svc(), commander_id, agent_key=str(payload.get("agent_key") or ""),
+            account_id=str(payload.get("account_id") or ""), retire_old=payload.get("retire_old") is True,
+        )
+    except CommanderNotFound:
+        await session.send_json(make_error(msg_id, msg_type, "NOT_FOUND", "no such commander"))
+        return
+    except CommanderInvalid as err:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", str(err)))
+        return
+    summary = await asyncio.to_thread(lambda: _svc().summary(_svc().store.get(commander_id)))
+    await session.send_json(make_response(msg_id, msg_type, {**result, "commander": summary}))
+    await broadcast_changed(commander_id)
+
+
+HANDLERS.update({
+    "commander.swap_preview": commander_swap_preview,
+    "commander.swap_cli": commander_swap_cli,
+})

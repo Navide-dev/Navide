@@ -10691,6 +10691,16 @@ export class FrontendPluginManager {
     return { memberId: record.memberId, name: typeof record.name === 'string' ? record.name : '' }
   }
 
+  /** 0.2.51: true only when the backend says no Navide Cloud token is stored
+   *  (a real sign-out); false when it cannot tell (not ready, offline). */
+  async requestCloudSignedOut(): Promise<boolean> {
+    const client = this.wsClient
+    if (!client || !this.hostSessionRegistered) return false
+    const response = await client.send('host.cloud.identity', {}, 15_000)
+    const payload = response.ok ? response.payload as { identity?: unknown; signedOut?: unknown } | undefined : undefined
+    return payload?.signedOut === true && !payload.identity
+  }
+
   /** 0.2.43 #2b: a short-lived Registry assertion for the signed-in Cloud
    *  account, bound to `challenge`. The backend keeps the Cloud token; only
    *  the assertion crosses. Errors carry the server's code (AUTH_REQUIRED,

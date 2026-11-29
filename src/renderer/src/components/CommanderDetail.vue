@@ -8,7 +8,8 @@ import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { dispatchedNodes, useCommanders, type CommanderDetailData } from '../composables/useCommanders'
 import { useDialogFocus } from '../composables/useDialogFocus'
-import { COMMANDER_STATES, type CommanderTreeNode } from '../lib/commander'
+import CommanderSwapDialog from './CommanderSwapDialog.vue'
+import { COMMANDER_STATES, type CommanderSwapResult, type CommanderTreeNode } from '../lib/commander'
 import { commanderStateClass, formatCommanderTime, workspaceName } from '../lib/commanderView'
 
 const props = defineProps<{
@@ -40,6 +41,9 @@ const confirming = ref<'' | 'downgrade' | 'archive'>('')
 const dutyDraft = ref<string | null>(null)
 const stallDraft = ref<number | null>(null)
 const saved = ref(false)
+/** The "Swap CLI" dialog, and what the last swap reported. */
+const swapOpen = ref(false)
+const swapNotice = ref('')
 
 async function load(): Promise<void> {
   const id = store.detailId.value
@@ -56,6 +60,8 @@ watch(() => store.detailId.value, (id, previous) => {
     dutyDraft.value = null
     stallDraft.value = null
     saved.value = false
+    swapOpen.value = false
+    swapNotice.value = ''
   }
   if (id) void load()
 }, { immediate: true })
@@ -118,6 +124,15 @@ async function act(kind: 'downgrade' | 'archive'): Promise<void> {
   confirming.value = ''
   const ok = kind === 'downgrade' ? await store.downgrade(c.id) : await store.archive(c.id)
   if (ok) close()
+}
+
+function onSwapped(result: CommanderSwapResult): void {
+  swapOpen.value = false
+  const notes = [t('commander.swap.done', { agent: props.agentLabel(result.commander.agent_key), name: result.name })]
+  if (result.handoff_truncated) notes.push(t('commander.swap.done-truncated'))
+  if (result.old_body === 'put_away_failed') notes.push(t('commander.swap.retire-failed'))
+  swapNotice.value = notes.join(' ')
+  void load()
 }
 
 // ── Duty tab ─────────────────────────────────────────────────────────────────
@@ -210,6 +225,13 @@ const counts = computed(() =>
             @click="act('archive')"
           >{{ confirming === 'archive' ? t('commander.detail.confirm-again') : t('commander.detail.archive') }}</button>
           <button
+            class="cd-btn"
+            data-testid="commander-swap-open"
+            :disabled="store.busy.value"
+            :title="t('commander.swap.open-hint')"
+            @click="swapOpen = true; swapNotice = ''"
+          >{{ t('commander.swap.open') }}</button>
+          <button
             class="cd-btn cd-btn--primary"
             data-testid="commander-open-pane"
             :disabled="!commander.body_live"
@@ -219,7 +241,8 @@ const counts = computed(() =>
           <button class="cd-close" :title="t('commander.detail.close')" :aria-label="t('commander.detail.close')" @click="close">✕</button>
         </div>
       </header>
-      <div v-if="store.opError.value" class="cd-error">{{ store.opError.value }}</div>
+      <div v-if="store.opError.value && !swapOpen" class="cd-error">{{ store.opError.value }}</div>
+      <div v-if="swapNotice" class="cd-notice" data-testid="commander-swap-notice">{{ swapNotice }}</div>
 
       <nav class="cd-tabs" role="tablist">
         <button v-for="name in (['overview', 'duty', 'bindings', 'tree', 'log'] as const)" :key="name"
@@ -347,6 +370,13 @@ const counts = computed(() =>
           <p v-else class="cd-muted">{{ t('commander.detail.log-empty') }}</p>
         </section>
       </div>
+      <CommanderSwapDialog
+        v-if="swapOpen"
+        :commander="commander"
+        :agent-label="agentLabel"
+        @close="swapOpen = false"
+        @done="onSwapped"
+      />
     </div>
   </Teleport>
 </template>
@@ -383,6 +413,7 @@ const counts = computed(() =>
 .cd-btn--primary:hover:not(:disabled) { background: var(--accent-emphasis); filter: brightness(1.08); }
 .cd-close { background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: var(--font-md); padding: 2px 6px; }
 .cd-error { color: var(--danger-fg); font-size: var(--font-xs); padding: 0 20px 6px; }
+.cd-notice { color: var(--success-fg); font-size: var(--font-xs); padding: 0 20px 6px; }
 .cd-tabs { display: flex; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--border-muted); overflow-x: auto; }
 .cd-tabs button { white-space: nowrap; flex-shrink: 0; background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-secondary); padding: 8px 12px; font-size: var(--font-sm); cursor: pointer; }
 .cd-tabs button.active { color: var(--text-bright); border-bottom-color: var(--accent-fg); }

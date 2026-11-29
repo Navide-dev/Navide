@@ -301,6 +301,25 @@
     "ranges-load-failed": "Không tải được các dải địa chỉ.",
     "ranges-save-failed": "Không lưu được thay đổi. Hãy thử lại."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud cần bạn đăng nhập lại. Đồng bộ thiết bị, xuất bản lên Marketplace và chia sẻ đang tạm dừng; các khung CLI trên máy và bot chat không bị ảnh hưởng.",
+      "marketplace-expiring": "Token nhà phát triển Navide Marketplace của bạn sẽ hết hạn trong vòng {days} ngày. Đăng nhập lại Navide Cloud sẽ gia hạn nó.",
+      "marketplace-expired": "Token nhà phát triển Navide Marketplace của bạn đã hết hạn và việc xuất bản đang tạm dừng. Hãy đăng nhập lại Navide Cloud để tiếp tục.",
+      "marketplace-needs-login": "Navide Marketplace không còn chấp nhận token nhà phát triển của máy này. Hãy đăng nhập lại Navide Cloud.",
+      "cli-needs-login": "Đăng nhập của tài khoản CLI \"{name}\" đã hết hạn. Hãy đăng nhập lại.",
+      "bot-needs-login": "Token của bot chat \"{name}\" bị từ chối nên bot đã ngừng gửi và nhận. Hãy đặt lại token.",
+      "sign-in-again": "Đăng nhập lại"
+    },
+    "status": {
+      "signed-in": "Đã đăng nhập",
+      "needs-login": "Cần đăng nhập lại",
+      "expired": "Đã hết hạn",
+      "expiring": "Sắp hết hạn",
+      "not-set": "Chưa thiết lập",
+      "signed-out": "Chưa đăng nhập"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Chọn model",
@@ -6950,6 +6969,27 @@
         "manage-hint-unreachable": "hiện không kết nối được trang tổ chức; hãy thử lại sau ít phút.",
         "reshare-hint": "Khi chủ máy chia sẻ lại máy này trên teams.navide.dev, hãy ghép đôi lại bằng sáu chữ số",
         "rejoin-hint": "Khi chủ máy quay lại tổ chức và chia sẻ máy này, hãy ghép đôi lại bằng sáu chữ số"
+      },
+      "account": {
+        "title": "Tài khoản Navide Cloud",
+        "state-signed-in": "Đã đăng nhập",
+        "state-offline": "Đã đăng nhập, hiện không kết nối được",
+        "state-reauth": "Cần đăng nhập lại",
+        "state-signed-out": "Chưa đăng nhập",
+        "sign-in": "Đăng nhập Navide Cloud",
+        "manage": "Quản lý tài khoản",
+        "hint": "Chỉ có một tài khoản đám mây: đăng nhập một lần là dùng được mọi dịch vụ bên dưới.",
+        "service-sync": "Đồng bộ và ghép nối thiết bị",
+        "service-developer": "Nhà phát triển và phát hành trên Marketplace",
+        "service-registry": "Cài đặt và cập nhật từ Registry",
+        "service-share": "Liên kết chia sẻ · Testplace",
+        "included": "Đã bao gồm",
+        "needs-sign-in": "Dùng được sau khi đăng nhập",
+        "dev-account": "Tài khoản nhà phát triển đã bật",
+        "dev-publisher": "Có thể phát hành vào {namespace}",
+        "dev-reauth": "Cần đăng nhập lại",
+        "dev-pending": "Đang bật bằng tài khoản này…",
+        "local-note": "Tài khoản CLI, bot trò chuyện, khóa plugin và các thông tin xác thực cục bộ khác ở lại máy này; không bao giờ tải lên Navide Cloud."
       }
     },
     "sync": {
@@ -7320,9 +7360,9 @@
       "state-unconfigured": "Chưa đăng nhập",
       "state-connecting": "Đang kết nối…",
       "state-waiting-for-keychain": "Đang chờ Keychain",
-      "state-connected": "Đã kết nối",
+      "state-connected": "Đã đăng nhập",
       "state-unreachable": "Không kết nối được máy chủ",
-      "state-unauthorized": "Token truy cập bị từ chối",
+      "state-unauthorized": "Cần đăng nhập lại",
       "policy": {
         "title": "Ai được ra lệnh cho các pane trên thiết bị này",
         "hint": "Chỉ áp dụng cho tin nhắn đến từ thiết bị khác. Agent trên thiết bị này không bị ảnh hưởng.",
@@ -12013,7 +12053,7 @@
     },
     "account": {
       "title": "Tài khoản nhà phát triển",
-      "desc": "Đăng nhập bằng tài khoản Navide Cloud để nộp đơn, phát hành plugin Navide và theo dõi việc xem xét. Navide giữ thông tin đăng nhập và khóa ký trong kho lưu trữ an toàn của máy tính này; agent không bao giờ thấy chúng.",
+      "desc": "Tài khoản nhà phát triển chính là tài khoản Navide Cloud của bạn: đăng nhập Navide Cloud là có thể đăng ký tư cách nhà phát triển, phát hành plugin Navide và theo dõi xét duyệt, không cần đăng nhập riêng. Token và khóa ký chỉ nằm trong kho bảo mật của máy này, agent không thấy được.",
       "namespace": "Không gian tên",
       "no-namespace": "Chưa có (được cấp khi đơn của bạn được duyệt)",
       "key": "Khóa ký",
@@ -12024,10 +12064,14 @@
       "replace-key": "Dùng khóa của Navide này thay thế",
       "expires": "Phiên đăng nhập hết hạn",
       "sign-in": "Đăng nhập bằng Navide Cloud",
-      "sign-in-publish": "Đăng nhập với tư cách nhà phát hành",
-      "via-cloud": "Đã đăng nhập bằng tài khoản Navide Cloud của bạn; không cần đăng nhập riêng trên trình duyệt.",
-      "sign-out": "Đăng xuất",
-      "waiting": "Đang chờ trình duyệt…"
+      "via-cloud": "Đang dùng tài khoản Navide Cloud; Navide tự gia hạn trong nền.",
+      "waiting": "Đang chờ trình duyệt…",
+      "enable-publish": "Bật quyền phát hành",
+      "publish-auto-renew": "Quyền phát hành đã bật và tự gia hạn theo tài khoản Navide Cloud",
+      "sign-out-hint": "Để đăng xuất, hãy đăng xuất Navide Cloud; tài khoản nhà phát triển sẽ đăng xuất theo.",
+      "cloud-needed": "Tài khoản nhà phát triển là tài khoản Navide Cloud. Nó tự bật khi bạn đăng nhập Navide Cloud; không có đăng nhập riêng.",
+      "reauth": "Navide Marketplace không còn chấp nhận phiên đăng nhập lưu trên máy này. Hãy đăng nhập lại Navide Cloud.",
+      "open-account": "Đăng nhập Navide Cloud"
     },
     "application": {
       "title": "Đơn đăng ký nhà phát triển",
@@ -12947,8 +12991,10 @@
       "gone": "Closed"
     },
     "chip": {
-      "dispatched-by": "Dispatched by {name}. Click for the commander's details.",
-      "state": "Detected by Navide — {state}"
+      "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",
+      "state": "Detected by Navide — {state}",
+      "body": "Commander",
+      "body-tooltip": "This pane is the current body of the commander {name}. Click for its settings."
     },
     "detail": {
       "aria": "Commander details",
@@ -13008,6 +13054,37 @@
       "archive-hint": "Bindings are paused, not deleted.",
       "confirm-again": "Click again to confirm"
     },
+    "swap": {
+      "open": "Swap CLI",
+      "open-hint": "Run this commander on another CLI or account. Its name, duty, memory and bindings come along.",
+      "title": "Swap CLI · {name}",
+      "current": "Now: {agent} · {account}",
+      "loading": "Loading…",
+      "to": "Switch to",
+      "account": "Account",
+      "account-live": "Current sign-in",
+      "account-note": "Only Claude Code can run one pane on another account; other CLIs use their current sign-in.",
+      "carry": "Comes along",
+      "carry-name": "Name and duty",
+      "carry-memory": "Memory, {count} lines",
+      "carry-skills": "Skills, {count}",
+      "carry-bindings": "Bindings, {count}",
+      "carry-dispatches": "Dispatched panes, {count}",
+      "left": "Stays behind",
+      "left-session": "The {agent} conversation in the current pane (kept, not deleted)",
+      "left-none": "Nothing: this commander has no pane yet",
+      "how": "How it works",
+      "how-text": "Navide opens a {agent} pane, hands it the duty and memory, and moves chats and schedules to it. If any step fails, everything goes back as it was.",
+      "old": "Current pane afterwards",
+      "old-keep": "Keep it open",
+      "old-retire": "Put it away (conversation kept)",
+      "submit": "Switch to {agent}",
+      "working": "Switching…",
+      "cancel": "Cancel",
+      "done": "Now running on {agent} in “{name}”.",
+      "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
+      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+    },
     "create": {
       "title": "New commander",
       "upgrade-title": "Upgrade to commander",
@@ -13032,6 +13109,36 @@
     "action": {
       "upgrade": "Upgrade to commander",
       "upgrade-tooltip": "Make this pane a commander. Its identity, memory and bindings then live in Navide, not in this pane"
+    },
+    "identity": {
+      "memory": "Memory {count}",
+      "chats": "Chats {count}",
+      "schedules": "Schedules {count}",
+      "dispatched": "Dispatched panes {count}",
+      "settings": "Commander settings",
+      "tooltip": "The commander's identity — duty, memory, bindings and dispatches. Click for its settings."
+    },
+    "drawer": {
+      "aria": "Commander settings for {name}",
+      "title": "Commander settings · {name}",
+      "subtitle": "Opened from the identity row in the pane header",
+      "name": "Name",
+      "memory": "Memory",
+      "memory-loading": "Loading…",
+      "memory-local": "Memory stays on this computer (mode 0600) and is not part of cloud sync. Anything that looks like a key is masked.",
+      "memory-masked": "Something looked like a key or token, so it was masked before saving.",
+      "kind-chat": "Chat",
+      "kind-schedule": "Schedule"
+    },
+    "dispatch-card": {
+      "aria": "Who dispatched this pane",
+      "dispatcher": "Dispatched by",
+      "via-child": "passed on by one of the commander's panes",
+      "opened": "Opened",
+      "task": "Task",
+      "no-task": "(no task text recorded)",
+      "focus-dispatcher": "Go to dispatcher",
+      "open-commander": "Commander details"
     }
   }
 }

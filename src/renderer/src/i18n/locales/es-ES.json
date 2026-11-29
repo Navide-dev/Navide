@@ -301,6 +301,25 @@
     "ranges-load-failed": "No se pudieron cargar los rangos de direcciones.",
     "ranges-save-failed": "No se pudo guardar el cambio. Inténtalo de nuevo."
   },
+  "identity": {
+    "notice": {
+      "cloud-needs-login": "Navide Cloud necesita que vuelvas a iniciar sesión. La sincronización de dispositivos, la publicación en el Marketplace y el uso compartido están en pausa; tus paneles de CLI locales y los bots de chat no se ven afectados.",
+      "marketplace-expiring": "Tu token de desarrollador del Navide Marketplace caduca en {days} días como máximo. Volver a iniciar sesión en Navide Cloud lo renueva.",
+      "marketplace-expired": "Tu token de desarrollador del Navide Marketplace ha caducado y la publicación está en pausa. Vuelve a iniciar sesión en Navide Cloud para reanudarla.",
+      "marketplace-needs-login": "El Navide Marketplace ya no acepta el token de desarrollador de este equipo. Vuelve a iniciar sesión en Navide Cloud.",
+      "cli-needs-login": "El inicio de sesión de la cuenta de CLI «{name}» ha caducado. Vuelve a iniciar sesión.",
+      "bot-needs-login": "Se rechazó el token del bot de chat «{name}», así que dejó de enviar y recibir. Vuelve a configurar su token.",
+      "sign-in-again": "Volver a iniciar sesión"
+    },
+    "status": {
+      "signed-in": "Sesión iniciada",
+      "needs-login": "Hay que volver a iniciar sesión",
+      "expired": "Caducado",
+      "expiring": "Caduca pronto",
+      "not-set": "Sin configurar",
+      "signed-out": "Sin iniciar sesión"
+    }
+  },
   "spawn": {
     "model": {
       "label": "Modelo",
@@ -6950,6 +6969,27 @@
         "manage-hint-unreachable": "ahora no se puede conectar con el sitio de la organización; inténtalo de nuevo en un momento.",
         "reshare-hint": "Cuando su propietario vuelva a compartir esta máquina en teams.navide.dev, empareja de nuevo con seis dígitos",
         "rejoin-hint": "Cuando su propietario vuelva a la organización y comparta esta máquina, empareja de nuevo con seis dígitos"
+      },
+      "account": {
+        "title": "Cuenta de Navide Cloud",
+        "state-signed-in": "Sesión iniciada",
+        "state-offline": "Sesión iniciada, sin conexión ahora mismo",
+        "state-reauth": "Vuelve a iniciar sesión",
+        "state-signed-out": "Sin sesión",
+        "sign-in": "Iniciar sesión en Navide Cloud",
+        "manage": "Gestionar cuenta",
+        "hint": "Hay una sola cuenta en la nube: iniciar sesión una vez cubre todos los servicios de abajo.",
+        "service-sync": "Sincronización y emparejamiento de dispositivos",
+        "service-developer": "Desarrollador y publicación en Marketplace",
+        "service-registry": "Instalaciones y actualizaciones de Registry",
+        "service-share": "Enlaces compartidos · Testplace",
+        "included": "Incluido",
+        "needs-sign-in": "Disponible tras iniciar sesión",
+        "dev-account": "Cuenta de desarrollador activa",
+        "dev-publisher": "Puede publicar en {namespace}",
+        "dev-reauth": "Vuelve a iniciar sesión",
+        "dev-pending": "Activando con esta cuenta…",
+        "local-note": "Las cuentas de CLI, bots de chat, claves de plugins y demás credenciales locales se quedan en este ordenador; nunca se suben a Navide Cloud."
       }
     },
     "sync": {
@@ -7320,9 +7360,9 @@
       "state-unconfigured": "Sin iniciar sesión",
       "state-connecting": "Conectando…",
       "state-waiting-for-keychain": "Esperando al llavero",
-      "state-connected": "Conectado",
+      "state-connected": "Sesión iniciada",
       "state-unreachable": "No se puede acceder al servidor",
-      "state-unauthorized": "Token de acceso rechazado",
+      "state-unauthorized": "Hay que volver a iniciar sesión",
       "policy": {
         "title": "Quién puede dar órdenes a los panes de este dispositivo",
         "hint": "Solo se aplica a los mensajes que llegan de otros dispositivos. Los agents de este no se ven afectados.",
@@ -7883,7 +7923,7 @@
         "is-default": "Activa",
         "set-default": "Cambiar a esta cuenta",
         "switching": "Cambiando…",
-        "not-signed-in": "Sin sesión iniciada",
+        "not-signed-in": "Sin iniciar sesión",
         "rename": "Cambiar nombre",
         "sign-in": "Iniciar sesión",
         "delete": "Eliminar",
@@ -12013,7 +12053,7 @@
     },
     "account": {
       "title": "Cuenta de desarrollador",
-      "desc": "Inicia sesión con tu cuenta de Navide Cloud para solicitar acceso, publicar complementos de Navide y seguir su revisión. Navide guarda el inicio de sesión y la clave de firma en el almacenamiento seguro de este ordenador; los agents nunca los ven.",
+      "desc": "Tu cuenta de desarrollador es tu cuenta de Navide Cloud: al iniciar sesión en Navide Cloud puedes solicitar el estado de desarrollador, publicar plugins de Navide y seguir su revisión, sin otro inicio de sesión. Los tokens y la clave de firma se guardan en el almacenamiento seguro de este ordenador, fuera del alcance de los agentes.",
       "namespace": "Espacio de nombres",
       "no-namespace": "Aún ninguno (se concede cuando se aprueba tu solicitud)",
       "key": "Clave de firma",
@@ -12024,10 +12064,14 @@
       "replace-key": "Usar la clave de este Navide en su lugar",
       "expires": "El inicio de sesión caduca",
       "sign-in": "Iniciar sesión con Navide Cloud",
-      "sign-in-publish": "Iniciar sesión como editor",
-      "via-cloud": "Sesión iniciada con tu cuenta de Navide Cloud; no hace falta iniciar sesión aparte en el navegador.",
-      "sign-out": "Cerrar sesión",
-      "waiting": "Esperando al navegador…"
+      "via-cloud": "Usando tu cuenta de Navide Cloud; Navide la renueva en segundo plano.",
+      "waiting": "Esperando al navegador…",
+      "enable-publish": "Activar permisos de publicación",
+      "publish-auto-renew": "Permisos de publicación activos; se renuevan con tu cuenta de Navide Cloud",
+      "sign-out-hint": "Para cerrar sesión, ciérrala en Navide Cloud; la cuenta de desarrollador se cierra con ella.",
+      "cloud-needed": "Tu cuenta de desarrollador es tu cuenta de Navide Cloud. Se activa sola al iniciar sesión en Navide Cloud; no hay un inicio de sesión aparte.",
+      "reauth": "Navide Marketplace ya no acepta la sesión guardada en este ordenador. Vuelve a iniciar sesión en Navide Cloud.",
+      "open-account": "Iniciar sesión en Navide Cloud"
     },
     "application": {
       "title": "Solicitud de desarrollador",
@@ -12947,8 +12991,10 @@
       "gone": "Closed"
     },
     "chip": {
-      "dispatched-by": "Dispatched by {name}. Click for the commander's details.",
-      "state": "Detected by Navide — {state}"
+      "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",
+      "state": "Detected by Navide — {state}",
+      "body": "Commander",
+      "body-tooltip": "This pane is the current body of the commander {name}. Click for its settings."
     },
     "detail": {
       "aria": "Commander details",
@@ -13008,6 +13054,37 @@
       "archive-hint": "Bindings are paused, not deleted.",
       "confirm-again": "Click again to confirm"
     },
+    "swap": {
+      "open": "Swap CLI",
+      "open-hint": "Run this commander on another CLI or account. Its name, duty, memory and bindings come along.",
+      "title": "Swap CLI · {name}",
+      "current": "Now: {agent} · {account}",
+      "loading": "Loading…",
+      "to": "Switch to",
+      "account": "Account",
+      "account-live": "Current sign-in",
+      "account-note": "Only Claude Code can run one pane on another account; other CLIs use their current sign-in.",
+      "carry": "Comes along",
+      "carry-name": "Name and duty",
+      "carry-memory": "Memory, {count} lines",
+      "carry-skills": "Skills, {count}",
+      "carry-bindings": "Bindings, {count}",
+      "carry-dispatches": "Dispatched panes, {count}",
+      "left": "Stays behind",
+      "left-session": "The {agent} conversation in the current pane (kept, not deleted)",
+      "left-none": "Nothing: this commander has no pane yet",
+      "how": "How it works",
+      "how-text": "Navide opens a {agent} pane, hands it the duty and memory, and moves chats and schedules to it. If any step fails, everything goes back as it was.",
+      "old": "Current pane afterwards",
+      "old-keep": "Keep it open",
+      "old-retire": "Put it away (conversation kept)",
+      "submit": "Switch to {agent}",
+      "working": "Switching…",
+      "cancel": "Cancel",
+      "done": "Now running on {agent} in “{name}”.",
+      "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
+      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+    },
     "create": {
       "title": "New commander",
       "upgrade-title": "Upgrade to commander",
@@ -13032,6 +13109,36 @@
     "action": {
       "upgrade": "Upgrade to commander",
       "upgrade-tooltip": "Make this pane a commander. Its identity, memory and bindings then live in Navide, not in this pane"
+    },
+    "identity": {
+      "memory": "Memory {count}",
+      "chats": "Chats {count}",
+      "schedules": "Schedules {count}",
+      "dispatched": "Dispatched panes {count}",
+      "settings": "Commander settings",
+      "tooltip": "The commander's identity — duty, memory, bindings and dispatches. Click for its settings."
+    },
+    "drawer": {
+      "aria": "Commander settings for {name}",
+      "title": "Commander settings · {name}",
+      "subtitle": "Opened from the identity row in the pane header",
+      "name": "Name",
+      "memory": "Memory",
+      "memory-loading": "Loading…",
+      "memory-local": "Memory stays on this computer (mode 0600) and is not part of cloud sync. Anything that looks like a key is masked.",
+      "memory-masked": "Something looked like a key or token, so it was masked before saving.",
+      "kind-chat": "Chat",
+      "kind-schedule": "Schedule"
+    },
+    "dispatch-card": {
+      "aria": "Who dispatched this pane",
+      "dispatcher": "Dispatched by",
+      "via-child": "passed on by one of the commander's panes",
+      "opened": "Opened",
+      "task": "Task",
+      "no-task": "(no task text recorded)",
+      "focus-dispatcher": "Go to dispatcher",
+      "open-commander": "Commander details"
     }
   }
 }
