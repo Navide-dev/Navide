@@ -56,7 +56,8 @@ export type RichStep =
   | { kind: 'text'; text: string; truncated?: boolean }
   | { kind: 'tool_call'; id: string; name: string; input: string; truncated?: boolean }
   | { kind: 'tool_result'; id: string; output: string; is_error?: boolean; truncated?: boolean }
-  | { kind: 'image'; label: string }
+  /** `path`: the local file the image is in, when the log names or carries it. */
+  | { kind: 'image'; label: string; path?: string }
 
 export interface RichTurn {
   id: number
@@ -73,6 +74,13 @@ export interface RichTurn {
   /** Index of this turn in its session log, when it was read back from it
    *  (`rich.history`); absent for a turn only seen live. */
   seq?: number
+  /** When the turn's prompt was logged (its activity event's timestamp, the
+   *  history reply's started_at): with the prompt, the turn's identity across
+   *  the live stream and a read-back of the log. */
+  startedAt?: string
+  /** Set while the log watcher re-sends a turn already read back: how many of
+   *  its steps the re-sent ones have matched so far (see applyActivity). */
+  replayAt?: number
 }
 
 /** One turn as `rich.history` returns it. */
@@ -84,6 +92,7 @@ export interface HistoryTurn {
   steps_dropped?: number
   reply: string
   truncated?: boolean
+  started_at?: string
 }
 
 export interface ActivityLike {
@@ -92,6 +101,7 @@ export interface ActivityLike {
   detail?: unknown
   text?: unknown
   entries?: unknown
+  timestamp?: unknown
 }
 
 let nextTurnId = 1
@@ -129,6 +139,41 @@ function budgetSteps(steps: RichStep[]): { steps: RichStep[]; dropped: number } 
   return { steps: at ? steps.slice(at) : steps, dropped: at }
 }
 
+/** A turn's identity, or '' when its prompt carries no time to tell two
+ *  turns with the same prompt apart. */
+function turnKey(prompt: string, startedAt: string | undefined): string {
+  return startedAt && prompt ? `${startedAt}\n${prompt}` : ''
+}
+
+function sameStep(a: RichStep, b: RichStep): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** `steps` of a re-sent turn that `turn` does not hold yet. The watcher can
+ *  report events the read already folded in (it lags the file it watches):
+ *  each re-sent step is looked for from where the last one matched; the
+ *  first one the turn does not hold ends the replay. While the turn's
+ *  earliest steps were dropped to its budget, an unmatched step is taken to
+ *  be one of those. */
+function replaySteps(turn: RichTurn, steps: RichStep[]): RichStep[] {
+  const held = turn.steps ?? []
+  let at = turn.replayAt ?? 0
+  let skippedDropped = 0
+  for (let i = 0; i < steps.length; i++) {
+    const found = held.findIndex((s, j) => j >= at && sameStep(s, steps[i]))
+    if (found >= 0) {
+      at = found + 1
+    } else if (at === 0 && skippedDropped < (turn.stepsDropped ?? 0)) {
+      skippedDropped++
+    } else {
+      delete turn.replayAt
+      return steps.slice(i)
+    }
+  }
+  turn.replayAt = at
+  return []
+}
+
 function turnSize(t: RichTurn): number {
   return t.prompt.length + t.reply.length + (t.promptFull?.length ?? 0) +
     (t.steps ?? []).reduce((n, s) => n + stepSize(s), 0)
@@ -144,14 +189,38 @@ export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RI
   const entries = Array.isArray(ev.entries) ? ev.entries : []
   const steps = stepsOf(entries)
   const isPrompt = ev.event_type === 'agent_active' && USER_PROMPT_DETAILS.has(String(ev.detail ?? '')) && !!raw.trim()
+  const startedAt = typeof ev.timestamp === 'string' ? ev.timestamp : ''
   const last = turns[turns.length - 1]
   if (isPrompt) {
-    const turn: RichTurn = { id: nextTurnId++, prompt: raw.slice(0, RICH_TURN_MAX_CHARS), reply: '' }
+    const prompt = raw.slice(0, RICH_TURN_MAX_CHARS)
+    const key = turnKey(prompt, startedAt)
+    const known = key ? turns.findIndex((t) => turnKey(t.prompt, t.startedAt) === key) : -1
+    if (known >= 0) {
+      // A turn the log read already holds, re-sent by the watcher: its
+      // steps and end follow and are matched against it, not added again.
+      turns[known] = { ...turns[known], replayAt: 0 }
+      return true
+    }
+    const turn: RichTurn = { id: nextTurnId++, prompt, reply: '' }
+    if (startedAt) turn.startedAt = startedAt
     const full = entries.find((e) => (e as { kind?: unknown })?.kind === 'prompt') as { text?: unknown } | undefined
     if (typeof full?.text === 'string' && full.text !== turn.prompt) turn.promptFull = full.text
     const images = steps.filter((st) => st.kind === 'image')
     if (images.length) turn.steps = images
     turns.push(turn)
+  } else if (steps.length && last?.replayAt !== undefined) {
+    const replaying: RichTurn = { ...last }
+    const fresh = replaySteps(replaying, steps)
+    if (fresh.length) {
+      const { steps: kept, dropped } = budgetSteps([...(replaying.steps ?? []), ...fresh])
+      replaying.steps = kept
+      if (dropped) replaying.stepsDropped = (replaying.stepsDropped ?? 0) + dropped
+    } else if (replaying.replayAt === last.replayAt) {
+      return false
+    }
+    // Kept even when nothing shows yet: the next re-sent step is matched
+    // from here.
+    turns[turns.length - 1] = replaying
   } else if (steps.length) {
     const open = last && !last.reply ? last : null
     const { steps: kept, dropped } = budgetSteps([...(open?.steps ?? []), ...steps])
@@ -166,9 +235,19 @@ export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RI
     const truncated = raw.length > RICH_TURN_MAX_CHARS
     const text = truncated ? raw.slice(0, RICH_TURN_MAX_CHARS) : raw
     // The same turn end can be reported twice (e.g. a resumed reader).
-    if (last && last.reply === text) return false
-    if (last && !last.reply) {
+    if (last && last.reply === text) {
+      if (last.replayAt !== undefined) {
+        const done: RichTurn = { ...last }
+        delete done.replayAt
+        turns[turns.length - 1] = done
+        return true
+      }
+      return false
+    }
+    if (last && (!last.reply || last.replayAt !== undefined)) {
+      // An open turn, or a re-sent one the read caught before its end.
       const filled: RichTurn = { ...last, reply: text, truncated }
+      delete filled.replayAt
       dropReplyEcho(filled)
       turns[turns.length - 1] = filled
     } else {
@@ -203,6 +282,9 @@ function trimTurns(turns: RichTurn[], maxTurns: number): void {
  *  or the live view may not have seen the turn end yet. */
 function sameTurn(a: RichTurn, b: HistoryTurn): boolean {
   if (a.prompt !== b.prompt) return false
+  // Both sides know when the prompt was logged: that decides it, so a newer
+  // turn with the same prompt ("continue") is never taken for this one.
+  if (a.startedAt && b.started_at) return a.startedAt === b.started_at
   if (a.reply === b.reply) return true
   return !!a.prompt && (!a.reply || !b.reply)
 }
@@ -249,6 +331,7 @@ export function mergeHistory(
           (t.steps?.length ?? 0) === (steps?.length ?? 0)
         ) return t
         const merged: RichTurn = { ...t, prompt: h.prompt, reply, truncated, seq: h.index }
+        if (h.started_at) merged.startedAt = h.started_at
         if (steps?.length) merged.steps = steps
         if (h.prompt_full) merged.promptFull = h.prompt_full
         if (h.steps_dropped) merged.stepsDropped = h.steps_dropped
@@ -258,8 +341,12 @@ export function mergeHistory(
     return fromHistory(h)
   })
   // Unmatched live turns came in after the read; an unmatched turn read back
-  // earlier is superseded by this page.
-  const live = rest.filter((t) => !used.has(t) && t.seq === undefined)
+  // earlier is superseded by this page. A live turn the page holds under the
+  // same identity is a copy the watcher re-sent after an earlier read.
+  const pageKeys = new Set(page.map((p) => turnKey(p.prompt, p.started_at)).filter(Boolean))
+  const live = rest.filter(
+    (t) => !used.has(t) && t.seq === undefined && !pageKeys.has(turnKey(t.prompt, t.startedAt))
+  )
   const next = [...before, ...merged, ...live]
   trimTurns(next, maxTurns)
   return next
@@ -267,6 +354,7 @@ export function mergeHistory(
 
 function fromHistory(h: HistoryTurn): RichTurn {
   const turn: RichTurn = { id: nextTurnId++, prompt: h.prompt, reply: h.reply, seq: h.index }
+  if (h.started_at) turn.startedAt = h.started_at
   if (h.truncated) turn.truncated = true
   if (h.prompt_full) turn.promptFull = h.prompt_full
   if (h.steps?.length) turn.steps = h.steps

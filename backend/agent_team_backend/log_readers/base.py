@@ -159,9 +159,14 @@ def tool_result_entry(call_id: str, output: str, *, is_error: bool = False) -> d
             **({"is_error": True} if is_error else {}), **({"truncated": True} if cut else {})}
 
 
-def image_entry(label: str) -> dict[str, Any]:
-    """An image attached to a prompt, as the placeholder the terminal shows."""
-    return {"kind": "image", "label": label}
+def image_entry(label: str, path: str = "") -> dict[str, Any]:
+    """An image attached to a prompt, as the placeholder the terminal shows;
+    `path` is the local file it is in, when the log names or carries it."""
+    if not path:
+        return {"kind": "image", "label": label}
+    from .rich_images import remember
+
+    return {"kind": "image", "label": label, "path": remember(path)}
 
 
 def join_text_blocks(content: Any, block_type: str) -> str:

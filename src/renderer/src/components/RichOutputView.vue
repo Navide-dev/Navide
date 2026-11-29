@@ -196,6 +196,16 @@ function onKeydown(e: KeyboardEvent): void {
   input.typeKeys(bytes)
 }
 
+// A view opened while its pane was still being restored (--resume) asked
+// before the pane's session was tracked: read again once the pane is up.
+watch(
+  () => input?.displayStatus.value,
+  () => {
+    const h = history.value
+    if (h?.status === 'error' && h.error === 'no-session' && !h.busy) reload()
+  }
+)
+
 // The view covers the terminal, so a drop lands here: it goes in through the
 // input box, as a drop on the terminal goes in at its prompt.
 const composer = ref<InstanceType<typeof RichComposer> | null>(null)
@@ -256,6 +266,27 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
     @dragleave="dragOver = false"
     @drop="onDrop"
   >
+    <!-- A row of its own above the turns, so it never covers one. -->
+    <div v-if="history" class="rich-bar">
+      <button
+        v-if="hasOlder"
+        type="button"
+        class="rich-bar-btn"
+        data-testid="rich-load-older"
+        :disabled="history.busy"
+        @click="loadOlder"
+      >{{ $t('pane.rich.load-older') }}</button>
+      <button
+        type="button"
+        class="rich-bar-btn rich-reload"
+        :class="{ spinning: history.busy }"
+        data-testid="rich-reload"
+        :disabled="history.busy"
+        :title="$t('pane.rich.reload')"
+        :aria-label="$t('pane.rich.reload')"
+        @click="reload"
+      >↻</button>
+    </div>
     <div
       ref="scroller"
       class="rich-output"
@@ -267,26 +298,6 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       @contextmenu.prevent="onContextMenu"
       @copy="onCopy"
     >
-      <div v-if="history" class="rich-bar">
-        <button
-          v-if="hasOlder"
-          type="button"
-          class="rich-bar-btn"
-          data-testid="rich-load-older"
-          :disabled="history.busy"
-          @click="loadOlder"
-        >{{ $t('pane.rich.load-older') }}</button>
-        <button
-          type="button"
-          class="rich-bar-btn rich-reload"
-          :class="{ spinning: history.busy }"
-          data-testid="rich-reload"
-          :disabled="history.busy"
-          :title="$t('pane.rich.reload')"
-          :aria-label="$t('pane.rich.reload')"
-          @click="reload"
-        >↻</button>
-      </div>
       <template v-if="rendered.length === 0">
         <p v-if="history?.status === 'loading'" class="rich-empty" data-testid="rich-loading">{{ $t('pane.rich.loading') }}</p>
         <p v-else-if="unavailable" class="rich-empty" data-testid="rich-unavailable">{{ unavailable }}</p>
@@ -368,14 +379,11 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-note { margin: 0 0 12px; }
 .rich-bar {
-  position: sticky;
-  top: -12px;
-  z-index: 1;
+  flex: none;
   display: flex;
   justify-content: flex-end;
   gap: 6px;
-  height: 0;
-  overflow: visible;
+  padding: 4px 16px 0;
 }
 .rich-bar-btn {
   height: 22px;

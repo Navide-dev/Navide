@@ -83,3 +83,68 @@ describe('mergeHistory', () => {
     expect(next[0].truncated).toBe(true)
   })
 })
+
+// The watcher lags the file it watches: a turn the read already folded in
+// can be re-sent live right after it. The prompt's logged time plus its text
+// is the turn's identity on both sides.
+describe('history read racing the live stream', () => {
+  const T0 = '2026-11-29T10:00:00.000Z'
+  const T1 = '2026-11-29T10:05:00.000Z'
+  const call = { kind: 'tool_call' as const, id: 'c1', name: 'Bash', input: 'ls' }
+  const out = { kind: 'tool_result' as const, id: 'c1', output: 'a.txt' }
+  const read = (): HistoryTurn => ({ index: 0, prompt: 'go', reply: 'done', started_at: T0, steps: [call, out] })
+
+  function resend(turns: RichTurn[], at = T0): void {
+    applyActivity(turns, { event_type: 'agent_active', detail: 'user', text: 'go', timestamp: at })
+    applyActivity(turns, { event_type: 'agent_active', entries: [call] })
+    applyActivity(turns, { event_type: 'agent_active', entries: [out] })
+    applyActivity(turns, { event_type: 'turn_complete', text: 'done' })
+  }
+
+  it('a turn re-sent after the read shows once, steps not doubled', () => {
+    const turns = mergeHistory([], [read()], 'newest')
+    resend(turns)
+    expect(turns).toHaveLength(1)
+    expect(turns[0].steps).toEqual([call, out])
+    expect(turns[0].replayAt).toBeUndefined()
+  })
+
+  it('a re-sent turn the read caught mid-turn picks up what came after', () => {
+    const turns = mergeHistory([], [{ index: 0, prompt: 'go', reply: '', started_at: T0, steps: [call] }], 'newest')
+    resend(turns)
+    expect(turns).toHaveLength(1)
+    expect(turns[0].steps).toEqual([call, out])
+    expect(turns[0].reply).toBe('done')
+  })
+
+  it('↻ clears a copy an earlier build left behind', () => {
+    const turns = mergeHistory([], [read()], 'newest')
+    // What the list looked like before the fix: the re-sent turn as a second one.
+    turns.push({ id: 9999, prompt: 'go', reply: 'done', startedAt: T0 })
+    const next = mergeHistory(turns, [read()], 'newest')
+    expect(next.map((t) => t.prompt)).toEqual(['go'])
+  })
+
+  it('a newer turn with the same prompt is not eaten', () => {
+    const turns = mergeHistory([], [read()], 'newest')
+    resend(turns, T1)
+    expect(turns.map((t) => [t.prompt, t.startedAt])).toEqual([['go', T0], ['go', T1]])
+    const next = mergeHistory(turns, [read()], 'newest')
+    expect(next.map((t) => [t.seq, t.startedAt])).toEqual([[0, T0], [undefined, T1]])
+  })
+
+  it('a live turn with the same prompt but another time is not paired with the read', () => {
+    const turns: RichTurn[] = []
+    applyActivity(turns, { event_type: 'agent_active', detail: 'user', text: 'go', timestamp: T1 })
+    const next = mergeHistory(turns, [read()], 'newest')
+    expect(next.map((t) => [t.seq, t.startedAt])).toEqual([[0, T0], [undefined, T1]])
+  })
+
+  it('new steps after a replayed turn ended open a turn of their own', () => {
+    const turns = mergeHistory([], [read()], 'newest')
+    resend(turns)
+    applyActivity(turns, { event_type: 'agent_active', entries: [{ kind: 'text', text: 'later' }] })
+    expect(turns).toHaveLength(2)
+    expect(turns[0].steps).toEqual([call, out])
+  })
+})

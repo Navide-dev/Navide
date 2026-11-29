@@ -8137,6 +8137,17 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
     await session.send_json(make_response(msg_id, msg_type, result))
 
 
+@handler("rich.image")
+async def rich_image(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from .log_readers import rich_images
+
+    # An image a prompt in a CLI log attached, for the Formatted view's
+    # thumbnail (contract: path, as an image step named it; only a path a
+    # log reader named is read; errors are ok:false + error code).
+    result = await asyncio.to_thread(rich_images.read, str(payload.get("path") or ""))
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
 @handler("tokens.reset")
 @outlives_requester
 async def tokens_reset(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:

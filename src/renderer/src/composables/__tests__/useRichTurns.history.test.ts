@@ -57,6 +57,19 @@ describe('createRichTurns – history', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  it('reads again once a pane that had no session yet reports activity (--resume restore)', async () => {
+    const send = vi.fn()
+      .mockResolvedValueOnce({ ok: true, payload: { ok: false, error: 'no-session' } })
+      .mockResolvedValueOnce(page(0, 2))
+    const { store, emit } = make(send)
+    await store.load('p1')
+    expect(store.historyFor('p1')).toMatchObject({ status: 'error', error: 'no-session' })
+    emit({ pane_id: 'p1', event_type: 'agent_active', detail: 'user', text: 'p2' })
+    await vi.waitFor(() => expect(store.historyFor('p1').status).toBe('ready'))
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(store.turnsFor('p1').map((t) => t.prompt)).toEqual(['p0', 'p1', 'p2'])
+  })
+
   it('reports the backend\'s reason and keeps the live turns', async () => {
     const send = vi.fn().mockResolvedValue({ ok: true, payload: { ok: false, error: 'no-session' } })
     const { store, emit } = make(send)

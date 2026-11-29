@@ -14,7 +14,7 @@ type ResultStep = Extract<RichStep, { kind: 'tool_result' }>
 export type StepItem =
   | { key: string; kind: 'text'; step: TextStep; at: number }
   | { key: string; kind: 'tool'; call?: CallStep; callAt?: number; result?: ResultStep; resultAt?: number }
-  | { key: string; kind: 'image'; label: string }
+  | { key: string; kind: 'image'; label: string; path?: string }
 
 /** The steps in order, each result folded into the card of the call it
  *  answers (by id); a result whose call is not here gets a card of its own. */
@@ -23,7 +23,7 @@ export function groupSteps(steps: readonly RichStep[]): StepItem[] {
   const open = new Map<string, Extract<StepItem, { kind: 'tool' }>>()
   steps.forEach((step, i) => {
     if (step.kind === 'text') items.push({ key: `x${i}`, kind: 'text', step, at: i })
-    else if (step.kind === 'image') items.push({ key: `i${i}`, kind: 'image', label: step.label })
+    else if (step.kind === 'image') items.push({ key: `i${i}`, kind: 'image', label: step.label, ...(step.path ? { path: step.path } : {}) })
     else if (step.kind === 'tool_call') {
       const item: Extract<StepItem, { kind: 'tool' }> = { key: step.id ? `t:${step.id}` : `t${i}`, kind: 'tool', call: step, callAt: i }
       if (step.id && !open.has(step.id)) open.set(step.id, item)

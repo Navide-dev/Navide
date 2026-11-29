@@ -3,7 +3,7 @@
 // output folded, errors marked, images, the full prompt, dropped steps, and
 // steps growing live on the running turn.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 
@@ -16,6 +16,7 @@ vi.mock('../../lib/richTurns', async (importOriginal) => {
 import RichOutputView from '../RichOutputView.vue'
 import { STEPS_WINDOW } from '../../lib/richSteps'
 import type { RichStep, RichTurn } from '../../lib/richTurns'
+import { createRichTurns, richTurnsKey } from '../../composables/useRichTurns'
 
 let wrapper: VueWrapper | undefined
 afterEach(() => {
@@ -90,6 +91,29 @@ describe('RichOutputView steps', () => {
     expect(w.find('.rich-prompt-text').text()).toBe('the whole long prompt')
     expect(w.find('[data-testid="rich-step-image"]').text()).toContain('[Image #1]')
     expect(w.find('[data-testid="rich-steps-dropped"]').text()).toContain('Earlier steps')
+  })
+
+  it('shows an attached image as a thumbnail read through the store, the label when it cannot be read', async () => {
+    const send = vi.fn(async (_type: string, payload: Record<string, unknown>) =>
+      payload.path === '/tmp/a.png'
+        ? { ok: true, payload: { ok: true, data_url: 'data:image/png;base64,iVBO' } }
+        : { ok: true, payload: { ok: false, error: 'file-missing' } })
+    const store = createRichTurns({ on: (() => {}) as never, send: send as never }, { accepts: () => true })
+    wrapper = mount(RichOutputView, {
+      props: { turns: [{ id: 1, prompt: 'look', reply: '', steps: [
+        { kind: 'image', label: '[Image #1]', path: '/tmp/a.png' },
+        { kind: 'image', label: '[Image #2]', path: '/tmp/gone.png' },
+        { kind: 'image', label: '[Image #3]' },
+      ] }] },
+      global: { plugins: [i18n], provide: { [richTurnsKey as symbol]: store } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const images = wrapper.findAll('[data-testid="rich-step-image"]')
+    expect(images.map((i) => i.find('[data-testid="rich-step-thumb"]').exists())).toEqual([true, false, false])
+    expect(images[0].find('img').attributes('src')).toBe('data:image/png;base64,iVBO')
+    expect(images.map((i) => i.text())).toEqual(expect.arrayContaining([expect.stringContaining('[Image #2]')]))
+    expect(send).toHaveBeenCalledTimes(2)
   })
 
   it('grows steps live on the running turn and marks a call with no output yet', async () => {
