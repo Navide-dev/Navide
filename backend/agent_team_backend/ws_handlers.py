@@ -14714,6 +14714,13 @@ for _name, _commander_handler in commander_ws.HANDLERS.items():
     handler(_name)(_commander_handler)
 
 
+# ── Local accounts (local_accounts.*) ───────────────────────────────────────
+from . import local_accounts  # noqa: E402
+
+for _name, _local_accounts_handler in local_accounts.HANDLERS.items():
+    handler(_name)(_local_accounts_handler)
+
+
 # ── Sign-in lapse notices (identity.*) ─────────────────────────────────────
 from . import identity_notice  # noqa: E402
 

@@ -1275,6 +1275,10 @@
         "general-scheduler-runs": {
           "title": "Scheduler daily runs",
           "summary": "How many times scheduled jobs and agent jobs run each day"
+        },
+        "local-accounts": {
+          "title": "Local accounts",
+          "summary": "CLI accounts, Git, chat bots, plugin and webhook keys on this computer in one list: state and where each is kept. Keys never go to the cloud."
         }
       },
       "no-results": "No matching settings"
@@ -2254,7 +2258,8 @@
       "appLock": "App Lock",
       "keybindings": "Shortcuts",
       "updates": "Updates",
-      "help": "Help"
+      "help": "Help",
+      "localAccounts": "Local accounts"
     },
     "help": {
       "settingsSystem": {
@@ -2325,7 +2330,7 @@
             "title": "The search index is not exhaustive",
             "text": "The index is a hand-maintained list, and <strong>the {agents}, {layout}, {notifications}, {security} and {channels} tabs have no entries at all</strong>, so nothing inside them is searchable — you have to open them yourself. A CLI Agents entry opens one CLI's settings drawer directly (see the \"CLI Agents & Accounts\" topic)."
           },
-          "h2": "The twenty-seven tabs",
+          "h2": "The twenty-eight tabs",
           "tabTable": {
             "group": "Group",
             "tab": "Tab",
@@ -2440,6 +2445,10 @@
             "help": {
               "what": "Read-only reference: the topic tabs along the top switch between the manual pages",
               "more": "the tab you are reading right now"
+            },
+            "localAccounts": {
+              "what": "One list of the credentials this computer keeps: CLI accounts, Git, chat bots, plugin secrets, webhook keys. Names, states and storage only",
+              "more": "the button by each group, which opens the page that manages it"
             }
           },
           "note": "The Help tab holds no settings at all: it is a row of <strong>topic tabs</strong>, one page per topic, and the one you are reading is \"Settings &amp; System\". <strong>Individual settings tabs do not carry help of their own</strong> — all of it lives here. When settings search matches a help entry it switches to the Help tab <strong>and jumps to the matching topic</strong>; in the other direction, neither the main window nor the native menus has an entry point straight to it, so settings is the only way in. Moving the whole set of settings to another machine lives in <strong>General ▸ Settings management</strong> (section 2), not at the bottom of the window."
@@ -8014,6 +8023,57 @@
       "agent-total-hint": "All jobs created by agents, added together. A run whose target CLI is out of quota is still skipped.",
       "no-cap": "No cap",
       "save-failed": "Couldn't save the scheduler setting"
+    },
+    "localAccounts": {
+      "notice": "These are the accounts and keys Navide keeps on this computer. Keys stay in this computer's keychain or encrypted files and are never uploaded to Navide Cloud. This page shows names and states only, never a key.",
+      "loading": "Loading…",
+      "unavailable": "This status cannot be read right now.",
+      "cli": {
+        "title": "CLI accounts",
+        "empty": "No CLI account is signed in yet.",
+        "open": "Manage CLI accounts",
+        "default": "Default",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Git accounts",
+        "empty": "No Git account added yet.",
+        "open": "Manage Git accounts"
+      },
+      "bots": {
+        "title": "Chat bots",
+        "empty": "No chat bot set up yet.",
+        "open": "Manage chat channels"
+      },
+      "plugins": {
+        "title": "Plugin secrets",
+        "empty": "No plugin keeps secrets on this computer.",
+        "open": "Manage Navide plugins",
+        "count": "1 secret | {count} secrets"
+      },
+      "webhooks": {
+        "title": "Webhook keys",
+        "empty": "No webhook trigger created yet.",
+        "open": "Manage webhooks",
+        "count": "1 trigger, {enabled} enabled | {count} triggers, {enabled} enabled",
+        "rowTitle": "Webhook triggers"
+      },
+      "state": {
+        "signedIn": "Signed in",
+        "signedOut": "Signed out",
+        "saved": "Saved",
+        "connected": "Connected",
+        "stopped": "Stopped",
+        "error": "Connection error",
+        "disabled": "Disabled",
+        "enabled": "Enabled"
+      },
+      "storage": {
+        "keychain": "Keychain · not in the cloud",
+        "dpapi": "Windows DPAPI · not in the cloud",
+        "file": "Owner-only file · not in the cloud",
+        "safeStorage": "Encrypted file · not in the cloud"
+      }
     }
   },
   "label": {

@@ -1275,6 +1275,10 @@
         "general-scheduler-runs": {
           "title": "Ejecuciones diarias del programador",
           "summary": "Cuántas veces al día se ejecutan las tareas programadas y las de agents"
+        },
+        "local-accounts": {
+          "title": "Cuentas locales",
+          "summary": "Cuentas de CLI, Git, bots de chat y claves de plugins y webhooks de este equipo en una lista: estado y dónde se guarda cada una. Las claves nunca van a la nube."
         }
       },
       "no-results": "No hay ajustes que coincidan"
@@ -2254,7 +2258,8 @@
       "appLock": "App Lock",
       "keybindings": "Atajos",
       "updates": "Actualizaciones",
-      "help": "Ayuda"
+      "help": "Ayuda",
+      "localAccounts": "Cuentas locales"
     },
     "help": {
       "settingsSystem": {
@@ -2325,7 +2330,7 @@
             "title": "El índice de búsqueda no es exhaustivo",
             "text": "El índice es una lista mantenida a mano, y <strong>las pestañas {agents}, {layout}, {notifications}, {security} y {channels} no tienen ninguna entrada</strong>, así que nada de su contenido se puede buscar: tienes que abrirlas tú. Una entrada de CLI Agents abre directamente el panel lateral de ajustes de una CLI (consulta el tema «Agents de CLI y cuentas»)."
           },
-          "h2": "Las veintisiete pestañas",
+          "h2": "Las veintiocho pestañas",
           "tabTable": {
             "group": "Grupo",
             "tab": "Pestaña",
@@ -2440,6 +2445,10 @@
             "help": {
               "what": "Referencia de solo lectura: las pestañas de temas de la parte superior cambian entre las páginas del manual",
               "more": "la pestaña que estás leyendo ahora"
+            },
+            "localAccounts": {
+              "what": "Una lista de las credenciales que guarda este equipo: cuentas de CLI, Git, bots de chat, secrets de plugins, claves de webhooks. Solo nombres, estados y ubicación",
+              "more": "el botón de cada grupo, que abre la página que lo gestiona"
             }
           },
           "note": "La pestaña Ayuda no contiene ningún ajuste: es una fila de <strong>pestañas de temas</strong>, una página por tema, y la que estás leyendo es «Ajustes y sistema». <strong>Las pestañas de ajustes no tienen ayuda propia</strong>: toda está aquí. Cuando la búsqueda de ajustes encuentra una entrada de la ayuda, cambia a la pestaña Ayuda <strong>y salta al tema correspondiente</strong>; en sentido contrario, ni la ventana principal ni los menús nativos tienen un acceso directo, así que los ajustes son la única entrada. Trasladar todos los ajustes a otra máquina está en <strong>General ▸ Gestión de ajustes</strong> (sección 2), no en la parte inferior de la ventana."
@@ -8014,6 +8023,57 @@
       "agent-total-hint": "Todas las tareas creadas por agents, sumadas. Una ejecución cuya CLI de destino no tiene cuota se sigue omitiendo.",
       "no-cap": "Sin tope",
       "save-failed": "No se pudo guardar el ajuste del programador"
+    },
+    "localAccounts": {
+      "notice": "Estas son las cuentas y claves que Navide guarda en este equipo. Las claves se quedan en el llavero o en archivos cifrados de este equipo y nunca se suben a Navide Cloud. Esta página solo muestra nombres y estados, nunca una clave.",
+      "loading": "Cargando…",
+      "unavailable": "No se puede leer este estado ahora.",
+      "cli": {
+        "title": "Cuentas de CLI",
+        "empty": "Aún no hay ninguna cuenta de CLI con sesión iniciada.",
+        "open": "Gestionar cuentas de CLI",
+        "default": "Predeterminada",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Cuentas de Git",
+        "empty": "Aún no hay cuentas de Git.",
+        "open": "Gestionar cuentas de Git"
+      },
+      "bots": {
+        "title": "Bots de chat",
+        "empty": "Aún no hay bots de chat configurados.",
+        "open": "Gestionar canales de chat"
+      },
+      "plugins": {
+        "title": "Secrets de plugins",
+        "empty": "Ningún plugin guarda secrets en este equipo.",
+        "open": "Gestionar plugins de Navide",
+        "count": "1 secret | {count} secrets"
+      },
+      "webhooks": {
+        "title": "Claves de webhooks",
+        "empty": "Aún no hay disparadores de webhook.",
+        "open": "Gestionar webhooks",
+        "count": "1 disparador, {enabled} activo(s) | {count} disparadores, {enabled} activo(s)",
+        "rowTitle": "Disparadores de webhook"
+      },
+      "state": {
+        "signedIn": "Sesión iniciada",
+        "signedOut": "Sin sesión",
+        "saved": "Guardado",
+        "connected": "Conectado",
+        "stopped": "Detenido",
+        "error": "Error de conexión",
+        "disabled": "Desactivado",
+        "enabled": "Activo"
+      },
+      "storage": {
+        "keychain": "Llavero · no va a la nube",
+        "dpapi": "Windows DPAPI · no va a la nube",
+        "file": "Archivo solo del propietario · no va a la nube",
+        "safeStorage": "Archivo cifrado · no va a la nube"
+      }
     }
   },
   "label": {

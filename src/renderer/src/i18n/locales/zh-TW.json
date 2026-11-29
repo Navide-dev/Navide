@@ -1275,6 +1275,10 @@
         "general-scheduler-runs": {
           "title": "排程每日次數",
           "summary": "排程與 agent 排程每天執行幾次"
+        },
+        "local-accounts": {
+          "title": "本機帳號",
+          "summary": "一頁看完這台電腦上的 CLI 帳號、Git、聊天室 bot、外掛與 Webhook 金鑰：狀態與存放位置，金鑰不上雲。"
         }
       },
       "no-results": "找不到相符設定"
@@ -2254,7 +2258,8 @@
       "appLock": "App Lock",
       "keybindings": "快捷鍵",
       "updates": "更新",
-      "help": "說明"
+      "help": "說明",
+      "localAccounts": "本機帳號"
     },
     "help": {
       "settingsSystem": {
@@ -2325,7 +2330,7 @@
             "title": "搜尋索引不是全覆蓋",
             "text": "索引是一份人工維護的清單，<strong>{agents}、{layout}、{notifications}、{security}、{channels} 這五個分頁沒有任何條目</strong>，搜尋不到它們裡面的東西，得自己點進去。CLI Agents 的條目點下去會直接開啟某一家的設定抽屜（見「CLI Agent 與帳號」分頁）。"
           },
-          "h2": "二十七個分頁",
+          "h2": "二十八個分頁",
           "tabTable": {
             "group": "分組",
             "tab": "分頁",
@@ -2440,6 +2445,10 @@
             "help": {
               "what": "唯讀參考：用上方的主題頁籤切換本面板的每一篇說明",
               "more": "就是你現在看的這個分頁"
+            },
+            "localAccounts": {
+              "what": "一頁列出這台電腦保管的憑證：CLI 帳號、Git、聊天室 bot、外掛 secrets、Webhook 金鑰；只顯示名稱、狀態與存放位置",
+              "more": "各項旁的按鈕直接前往原本的管理頁"
             }
           },
           "note": "說明分頁自己沒有任何設定項：它只有一排<strong>主題頁籤</strong>，一個主題一頁，你現在看的就是其中的「設定與系統」。<strong>不是每個設定分頁各自有說明</strong>——全部集中在這裡。設定搜尋命中說明類條目時，會切到說明分頁<strong>並自動跳到對應主題</strong>；反過來，主視窗與原生選單都<strong>沒有</strong>直達說明分頁的入口，只能從設定進來。至於把整包設定搬到另一台機器，入口在 <strong>一般 ▸ 設定管理</strong>（見第 2 章），不在視窗底部。"
@@ -8014,6 +8023,57 @@
       "agent-total-hint": "所有由 agent 建立的排程加總。目標 CLI 額度用完時，那一次仍會略過。",
       "no-cap": "不限制",
       "save-failed": "排程設定沒有存成功"
+    },
+    "localAccounts": {
+      "notice": "這裡列出 Navide 在這台電腦上保管的帳號與金鑰。金鑰只存在這台電腦的鑰匙圈或加密檔，不會上傳到 Navide Cloud；本頁只顯示名稱與狀態，不顯示任何金鑰值。",
+      "loading": "讀取中…",
+      "unavailable": "目前讀不到這一項的狀態。",
+      "cli": {
+        "title": "CLI 帳號",
+        "empty": "還沒有登入任何 CLI 帳號。",
+        "open": "管理 CLI 帳號",
+        "default": "預設",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Git 帳號",
+        "empty": "還沒有加入 Git 帳號。",
+        "open": "管理 Git 帳號"
+      },
+      "bots": {
+        "title": "聊天室 bot",
+        "empty": "還沒有設定聊天室 bot。",
+        "open": "管理聊天室"
+      },
+      "plugins": {
+        "title": "外掛金鑰",
+        "empty": "沒有外掛在這台電腦上保存金鑰。",
+        "open": "管理 Navide 外掛",
+        "count": "{count} 個金鑰"
+      },
+      "webhooks": {
+        "title": "Webhook 金鑰",
+        "empty": "還沒有建立 Webhook 觸發。",
+        "open": "管理 Webhook",
+        "count": "{count} 個觸發，{enabled} 個啟用中",
+        "rowTitle": "Webhook 觸發"
+      },
+      "state": {
+        "signedIn": "已登入",
+        "signedOut": "未登入",
+        "saved": "已儲存",
+        "connected": "已連線",
+        "stopped": "已停止",
+        "error": "連線錯誤",
+        "disabled": "已停用",
+        "enabled": "啟用中"
+      },
+      "storage": {
+        "keychain": "鑰匙圈 · 不上雲",
+        "dpapi": "Windows DPAPI · 不上雲",
+        "file": "本機檔（僅本人可讀）· 不上雲",
+        "safeStorage": "加密檔 · 不上雲"
+      }
     }
   },
   "label": {

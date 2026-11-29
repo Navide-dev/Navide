@@ -1275,6 +1275,10 @@
         "general-scheduler-runs": {
           "title": "Exécutions quotidiennes du planificateur",
           "summary": "Combien de fois par jour s’exécutent les tâches planifiées et celles des agents"
+        },
+        "local-accounts": {
+          "title": "Comptes locaux",
+          "summary": "Comptes CLI, Git, bots de discussion, clés de plugins et de webhooks de cet ordinateur dans une liste : état et emplacement. Les clés ne vont jamais dans le cloud."
         }
       },
       "no-results": "Aucun paramètre correspondant"
@@ -2254,7 +2258,8 @@
       "appLock": "App Lock",
       "keybindings": "Raccourcis",
       "updates": "Mises à jour",
-      "help": "Aide"
+      "help": "Aide",
+      "localAccounts": "Comptes locaux"
     },
     "help": {
       "settingsSystem": {
@@ -2325,7 +2330,7 @@
             "title": "L’index de recherche n’est pas exhaustif",
             "text": "L’index est une liste tenue à la main, et <strong>les onglets {agents}, {layout}, {notifications}, {security} et {channels} n’y ont aucune entrée</strong> : rien de ce qu’ils contiennent n’est donc trouvable, il faut les ouvrir vous-même. Une entrée CLI Agents ouvre directement le panneau de réglages d’une CLI (voir la rubrique « Agents CLI et comptes »)."
           },
-          "h2": "Les vingt-sept onglets",
+          "h2": "Les vingt-huit onglets",
           "tabTable": {
             "group": "Groupe",
             "tab": "Onglet",
@@ -2440,6 +2445,10 @@
             "help": {
               "what": "Référence en lecture seule : les onglets de rubriques en haut permettent de passer d’une page du manuel à l’autre",
               "more": "l’onglet que vous êtes en train de lire"
+            },
+            "localAccounts": {
+              "what": "Une liste des identifiants gardés par cet ordinateur : comptes CLI, Git, bots de discussion, secrets de plugins, clés de webhooks. Noms, états et emplacement seulement",
+              "more": "le bouton de chaque groupe, qui ouvre la page qui le gère"
             }
           },
           "note": "L’onglet Aide ne contient aucun paramètre : c’est une rangée d’<strong>onglets de rubriques</strong>, une page par rubrique, et celle que vous lisez est « Paramètres et système ». <strong>Les onglets de paramètres n’ont pas d’aide propre</strong> : tout se trouve ici. Lorsque la recherche des paramètres trouve une entrée de l’aide, elle bascule sur l’onglet Aide <strong>et ouvre la rubrique correspondante</strong> ; dans l’autre sens, ni la fenêtre principale ni les menus natifs n’y donnent un accès direct, les paramètres sont donc le seul point d’entrée. Le transfert de l’ensemble des paramètres vers une autre machine se trouve dans <strong>Général ▸ Gestion des paramètres</strong> (section 2), et non en bas de la fenêtre."
@@ -8014,6 +8023,57 @@
       "agent-total-hint": "Toutes les tâches créées par des agents, additionnées. Une exécution dont la CLI cible n’a plus de quota reste ignorée.",
       "no-cap": "Sans plafond",
       "save-failed": "Impossible d’enregistrer le réglage du planificateur"
+    },
+    "localAccounts": {
+      "notice": "Voici les comptes et clés que Navide garde sur cet ordinateur. Les clés restent dans le trousseau ou des fichiers chiffrés de cet ordinateur et ne sont jamais envoyées à Navide Cloud. Cette page affiche seulement des noms et des états, jamais une clé.",
+      "loading": "Chargement…",
+      "unavailable": "Cet état est illisible pour le moment.",
+      "cli": {
+        "title": "Comptes CLI",
+        "empty": "Aucun compte CLI connecté pour l'instant.",
+        "open": "Gérer les comptes CLI",
+        "default": "Par défaut",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Comptes Git",
+        "empty": "Aucun compte Git ajouté.",
+        "open": "Gérer les comptes Git"
+      },
+      "bots": {
+        "title": "Bots de discussion",
+        "empty": "Aucun bot de discussion configuré.",
+        "open": "Gérer les messageries"
+      },
+      "plugins": {
+        "title": "Secrets de plugins",
+        "empty": "Aucun plugin ne garde de secrets sur cet ordinateur.",
+        "open": "Gérer les plugins Navide",
+        "count": "1 secret | {count} secrets"
+      },
+      "webhooks": {
+        "title": "Clés de webhooks",
+        "empty": "Aucun déclencheur de webhook créé.",
+        "open": "Gérer les webhooks",
+        "count": "1 déclencheur, {enabled} actif | {count} déclencheurs, {enabled} actifs",
+        "rowTitle": "Déclencheurs de webhook"
+      },
+      "state": {
+        "signedIn": "Connecté",
+        "signedOut": "Déconnecté",
+        "saved": "Enregistré",
+        "connected": "Connecté",
+        "stopped": "Arrêté",
+        "error": "Erreur de connexion",
+        "disabled": "Désactivé",
+        "enabled": "Actif"
+      },
+      "storage": {
+        "keychain": "Trousseau · pas dans le cloud",
+        "dpapi": "Windows DPAPI · pas dans le cloud",
+        "file": "Fichier réservé au propriétaire · pas dans le cloud",
+        "safeStorage": "Fichier chiffré · pas dans le cloud"
+      }
     }
   },
   "label": {
