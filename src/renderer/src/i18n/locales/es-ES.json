@@ -2128,7 +2128,13 @@
       "default-editor-custom-command": "Comando personalizado",
       "default-editor-custom-command-hint": "Marcadores: {'{'}file{'}'}, {'{'}dir{'}'}, {'{'}line{'}'}, {'{'}workspace{'}'}. Se ejecuta directamente, no a través de una shell.",
       "default-editor-custom-command-empty": "Escribe un comando; hasta entonces, Navide sigue abriendo los archivos en el Mini-IDE.",
-      "default-editor-preset": "Preajuste"
+      "default-editor-preset": "Preajuste",
+      "resource-monitor": "Monitor de presión de memoria",
+      "resource-monitor-hint": "Lee cada 15 segundos la presión de memoria, el swap, la carga y la memoria comprimida de este ordenador y muestra Normal / Aviso / Crítico en la barra de estado. Solo lee: nunca detiene ni recupera nada.",
+      "resource-snapshot": "Instantánea de diagnóstico en estado crítico",
+      "resource-snapshot-hint": "Cuando la memoria pasa a Crítico, escribe una instantánea en diagnostics/ dentro de la carpeta de datos de la app (los 30 procesos principales, a qué panel pertenece cada uno, swap, carga y la cola del programador; sin texto de mensajes ni secretos). Se conservan las 10 más recientes.",
+      "resource-alerts": "Alerta de Telegram en estado crítico",
+      "resource-alerts-hint": "Cuando la memoria pasa a Crítico, el bot principal te indica la memoria disponible, el swap y los 5 paneles que más memoria usan, con un botón «Recuperar paneles inactivos» que solo actúa si lo pulsas. Como mucho una alerta cada 30 minutos."
     },
     "appearance": {
       "language": "Idioma",
@@ -10143,7 +10149,15 @@
           "desc": "El resto del directorio .agent-team de cada área de trabajo."
         }
       }
-    }
+    },
+    "label": "Memoria",
+    "level": {
+      "normal": "Normal",
+      "warning": "Aviso",
+      "critical": "Crítico"
+    },
+    "title-empty": "Leyendo la presión de memoria",
+    "machine-title": "Este ordenador: {available} de {total} disponibles, {swap} de swap en uso, carga {load}"
   },
   "account": {
     "title": "Navide Cloud",

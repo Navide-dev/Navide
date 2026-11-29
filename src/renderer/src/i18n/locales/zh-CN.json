@@ -2128,7 +2128,13 @@
       "default-editor-custom-command": "自订命令",
       "default-editor-custom-command-hint": "可用占位符：{'{'}file{'}'}、{'{'}dir{'}'}、{'{'}line{'}'}、{'{'}工作区{'}'}。直接运行，不经 shell。",
       "default-editor-custom-command-empty": "请输入命令 — 在此之前 Navide 仍会用 Mini-IDE 开档。",
-      "default-editor-preset": "快选模板"
+      "default-editor-preset": "快选模板",
+      "resource-monitor": "内存压力监看",
+      "resource-monitor-hint": "每 15 秒读取这台电脑的内存压力、swap、负载与压缩区，在状态栏显示“正常／警告／危急”。只读取，不会停止或回收任何东西。",
+      "resource-snapshot": "危急时留诊断快照",
+      "resource-snapshot-hint": "内存达到“危急”时，在 app 数据文件夹的 diagnostics/ 写一份快照（前 30 名进程、进程与分格对照、swap、负载、计划任务队列；不含消息内容与密钥），保留最近 10 份。",
+      "resource-alerts": "危急时 Telegram 告警",
+      "resource-alerts-hint": "内存达到“危急”时，由主 bot 发消息告诉你可用内存、swap 和占用内存最多的 5 个分格，附“回收闲置分格”按钮（你点了才执行）。每 30 分钟最多一条。"
     },
     "appearance": {
       "language": "语言",
@@ -10143,7 +10149,15 @@
           "desc": "各工作区 .agent-team 目录中的其余内容。"
         }
       }
-    }
+    },
+    "label": "内存",
+    "level": {
+      "normal": "正常",
+      "warning": "警告",
+      "critical": "危急"
+    },
+    "title-empty": "正在读取内存状态",
+    "machine-title": "这台电脑：可用 {available}／{total}，swap 已用 {swap}，负载 {load}"
   },
   "account": {
     "title": "Navide Cloud",

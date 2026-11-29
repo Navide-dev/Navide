@@ -2128,7 +2128,13 @@
       "default-editor-custom-command": "自訂命令",
       "default-editor-custom-command-hint": "可用佔位符：{'{'}file{'}'}、{'{'}dir{'}'}、{'{'}line{'}'}、{'{'}工作區{'}'}。直接執行，不經 shell。",
       "default-editor-custom-command-empty": "請輸入命令 — 在此之前 Navide 仍會用 Mini-IDE 開檔。",
-      "default-editor-preset": "快選範本"
+      "default-editor-preset": "快選範本",
+      "resource-monitor": "記憶體壓力監看",
+      "resource-monitor-hint": "每 15 秒讀取這台電腦的記憶體壓力、swap、負載與壓縮區，在狀態列顯示「正常／警告／危急」。只讀取，不會停止或回收任何東西。",
+      "resource-snapshot": "危急時留診斷快照",
+      "resource-snapshot-hint": "記憶體達到「危急」時，在 app 資料夾的 diagnostics/ 寫一份快照（前 30 名程序、程序與分格對照、swap、負載、排程佇列；不含訊息內容與金鑰），保留最近 10 份。",
+      "resource-alerts": "危急時 Telegram 告警",
+      "resource-alerts-hint": "記憶體達到「危急」時，由主 bot 傳訊息告訴你可用記憶體、swap 和佔最多記憶體的 5 個分格，附「回收閒置分格」按鈕（你按了才執行）。每 30 分鐘最多一則。"
     },
     "appearance": {
       "language": "語言",
@@ -10143,7 +10149,15 @@
           "desc": "各工作區 .agent-team 目錄中的其餘內容。"
         }
       }
-    }
+    },
+    "label": "記憶體",
+    "level": {
+      "normal": "正常",
+      "warning": "警告",
+      "critical": "危急"
+    },
+    "title-empty": "正在讀取記憶體狀態",
+    "machine-title": "這台電腦：可用 {available}／{total}，swap 已用 {swap}，負載 {load}"
   },
   "account": {
     "title": "Navide Cloud",

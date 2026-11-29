@@ -555,6 +555,7 @@ const ClockPanel = defineAsyncComponent(() => import('./components/ClockPanel.vu
 const NotifyPanel = defineAsyncComponent(() => import('./components/NotifyPanel.vue'))
 // Plan P2: the status bar's Navide plugins item and its Stop popover.
 const PluginStopStatusItem = defineAsyncComponent(() => import('./components/PluginStopStatusItem.vue'))
+const ResourceLevelStatusItem = defineAsyncComponent(() => import('./components/ResourceLevelStatusItem.vue'))
 
 const backend = useBackend()
 // Agent panes (spec kind 'agent'): identities, turn clock, schedules — read by
@@ -28356,6 +28357,11 @@ function paneIsCommander(p: ActivePane): boolean {
           @click="togglePopover('backend')"
           @keydown.enter="togglePopover('backend')"
         ><span class="sb-dot" />MCP</span>
+        <ResourceLevelStatusItem
+          v-if="!isDetachedWindow"
+          :backend="backend"
+          @open="panes.length > 0 && togglePopover('resource')"
+        />
         <span
           v-if="panes.length > 0"
           class="sb-item sb-resource sb-clickable"

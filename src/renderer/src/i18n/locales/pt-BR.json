@@ -2128,7 +2128,13 @@
       "default-editor-custom-command": "Comando personalizado",
       "default-editor-custom-command-hint": "Marcadores: {'{'}file{'}'}, {'{'}dir{'}'}, {'{'}line{'}'}, {'{'}workspace{'}'}. Executado diretamente, não por um shell.",
       "default-editor-custom-command-empty": "Digite um comando; até lá, o Navide continua abrindo os arquivos no Mini-IDE.",
-      "default-editor-preset": "Predefinição"
+      "default-editor-preset": "Predefinição",
+      "resource-monitor": "Monitor de pressão de memória",
+      "resource-monitor-hint": "Lê a cada 15 segundos a pressão de memória, o swap, a carga e a memória comprimida deste computador e mostra Normal / Alerta / Crítico na barra de status. Só lê: nunca para nem recupera nada.",
+      "resource-snapshot": "Snapshot de diagnóstico em estado crítico",
+      "resource-snapshot-hint": "Quando a memória fica Crítica, grava um snapshot em diagnostics/ na pasta de dados do app (os 30 maiores processos, a qual painel cada um pertence, swap, carga e a fila do agendador; sem texto de mensagens nem segredos). Os 10 mais recentes são mantidos.",
+      "resource-alerts": "Alerta no Telegram em estado crítico",
+      "resource-alerts-hint": "Quando a memória fica Crítica, o bot principal informa a memória disponível, o swap e os 5 painéis que mais usam memória, com um botão \"Recuperar painéis ociosos\" que só age se você tocar nele. No máximo um alerta a cada 30 minutos."
     },
     "appearance": {
       "language": "Idioma",
@@ -10143,7 +10149,15 @@
           "desc": "O restante do diretório .agent-team de cada workspace."
         }
       }
-    }
+    },
+    "label": "Memória",
+    "level": {
+      "normal": "Normal",
+      "warning": "Alerta",
+      "critical": "Crítico"
+    },
+    "title-empty": "Lendo a pressão de memória",
+    "machine-title": "Este computador: {available} de {total} disponíveis, {swap} de swap em uso, carga {load}"
   },
   "account": {
     "title": "Navide Cloud",

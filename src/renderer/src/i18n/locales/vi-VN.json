@@ -2128,7 +2128,13 @@
       "default-editor-custom-command": "Lệnh tùy chỉnh",
       "default-editor-custom-command-hint": "Phần giữ chỗ: {'{'}file{'}'}, {'{'}dir{'}'}, {'{'}line{'}'}, {'{'}workspace{'}'}. Chạy trực tiếp, không qua shell.",
       "default-editor-custom-command-empty": "Hãy nhập một lệnh — trước đó Navide vẫn mở tệp trong Mini-IDE.",
-      "default-editor-preset": "Thiết lập sẵn"
+      "default-editor-preset": "Thiết lập sẵn",
+      "resource-monitor": "Theo dõi áp lực bộ nhớ",
+      "resource-monitor-hint": "Cứ 15 giây đọc áp lực bộ nhớ, swap, tải và vùng nén của máy tính này, rồi hiển thị Bình thường / Cảnh báo / Nguy cấp trên thanh trạng thái. Chỉ đọc: không bao giờ dừng hay thu hồi gì.",
+      "resource-snapshot": "Ảnh chụp chẩn đoán khi nguy cấp",
+      "resource-snapshot-hint": "Khi bộ nhớ chuyển sang Nguy cấp, ghi một ảnh chụp vào diagnostics/ trong thư mục dữ liệu của ứng dụng (30 tiến trình lớn nhất, tiến trình thuộc pane nào, swap, tải, hàng đợi lịch chạy; không có nội dung tin nhắn hay khóa bí mật). Giữ 10 bản mới nhất.",
+      "resource-alerts": "Cảnh báo Telegram khi nguy cấp",
+      "resource-alerts-hint": "Khi bộ nhớ chuyển sang Nguy cấp, bot chính báo cho bạn bộ nhớ còn trống, swap và 5 pane dùng nhiều bộ nhớ nhất, kèm nút \"Thu hồi pane nhàn rỗi\" chỉ chạy khi bạn bấm. Tối đa một cảnh báo mỗi 30 phút."
     },
     "appearance": {
       "language": "Ngôn ngữ",
@@ -10143,7 +10149,15 @@
           "desc": "Phần còn lại trong thư mục .agent-team của mỗi workspace."
         }
       }
-    }
+    },
+    "label": "Bộ nhớ",
+    "level": {
+      "normal": "Bình thường",
+      "warning": "Cảnh báo",
+      "critical": "Nguy cấp"
+    },
+    "title-empty": "Đang đọc tình trạng bộ nhớ",
+    "machine-title": "Máy tính này: còn trống {available}/{total}, swap đã dùng {swap}, tải {load}"
   },
   "account": {
     "title": "Navide Cloud",

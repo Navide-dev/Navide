@@ -77,6 +77,9 @@ UNLINK_WORDS = {"/unlink"}
 UNLINK_CONFIRM_CALLBACK = "nv4:unlink-yes"
 UNLINK_CONFIRM_WORDS = {"/unlink_confirm"}
 UNLINK_KEEP_CALLBACK = "nv4:unlink-keep"
+# The critical-memory notice's button (resource_monitor, S5): reclaim the idle panes. Pressed
+# only; nothing is reclaimed unless the user presses it.
+RESOURCE_RECLAIM_CALLBACK = "nv4:res-reclaim"
 # The queue-full notice's two buttons: switch the pane to an account with quota left
 # (the quota failover's own ranking) so what is queued goes out, or show the pane.
 QUEUE_SWITCH_CALLBACK = "nv4:qswitch"
@@ -2379,6 +2382,10 @@ class ChannelManager:
             msg = dataclasses.replace(msg, text=text, callback_data="", attachments=[],
                                       reply_to_text="", reply_to_sender_id="", reply_to_self=False)
         wake_pressed = msg.callback_data == WAKE_CALLBACK
+        if msg.callback_data == RESOURCE_RECLAIM_CALLBACK:
+            self._not_to_pane(msg, "a reclaim-idle-panes button")
+            await self._resource_reclaim_press(msg)
+            return
         if msg.callback_data == UNLINK_KEEP_CALLBACK:
             self._not_to_pane(msg, "an unlink kept")
             await self._reply(msg, wake.text(prompt_skills.language(await self._ui_settings()), "unlink_kept"))
@@ -4589,11 +4596,60 @@ class ChannelManager:
         A notice about no one pane: _owner_chats."""
         lang = prompt_skills.language(await self._ui_settings())
         text = quick_menu.text(lang, "app_unresponsive", minutes=minutes)
+        panes = await self._reclaimable_lines()
+        if panes:
+            text += "\n\n" + quick_menu.text(lang, "app_unresponsive_reclaimable", panes=panes)
         for b in self._owner_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an unresponsive-app notice to %s failed: %s", b.platform, exc)
+
+    async def _reclaimable_lines(self) -> str:
+        """The panes the user could reclaim to free memory, one line each; "" when none."""
+        from .. import resource_monitor
+
+        try:
+            rows = await asyncio.to_thread(resource_monitor.reclaimable_panes)
+        except Exception as exc:  # noqa: BLE001 — the notice goes out without the list
+            log.warning("channels: listing reclaimable panes failed: %s", exc)
+            return ""
+        return _pane_lines(rows[:10])
+
+    async def notify_resource_critical(self, sample: dict[str, Any], panes: list[dict[str, Any]]) -> None:
+        """The main bot's direct chats, in the user's language: the machine is about to run
+        out of memory (resource_monitor, S5). The heaviest panes, and a button that reclaims
+        the idle ones only when pressed. A notice about no one pane: _owner_chats."""
+        lang = prompt_skills.language(await self._ui_settings())
+        text = quick_menu.text(
+            lang, "resource_critical",
+            available=_size(sample.get("available_bytes")), total=_size(sample.get("total_bytes")),
+            swap=_size(sample.get("swap_used_bytes")),
+            load="-" if sample.get("load1") is None else f"{sample['load1']:.0f}",
+            panes=_pane_lines(panes) or "-",
+        )
+        buttons = [(quick_menu.text(lang, "resource_reclaim_button"), RESOURCE_RECLAIM_CALLBACK)]
+        for b in self._owner_chats():
+            try:
+                await self.mirror.send(b.location(), redact.redact_text(text), buttons=buttons)
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: a critical-memory notice to %s failed: %s", b.platform, exc)
+
+    async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
+        from .. import resource_monitor
+
+        lang = prompt_skills.language(await self._ui_settings())
+        result = await resource_monitor.reclaim_idle(f"chat:{msg.platform}")
+        names = [str(n) for n in result.get("reclaimed") or []]
+        if result.get("ok") and names:
+            text = quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names))
+        elif result.get("ok"):
+            text = quick_menu.text(lang, "resource_reclaim_none")
+        elif result.get("error") == "unavailable":
+            text = quick_menu.text(lang, "resource_reclaim_unavailable")
+        else:
+            text = quick_menu.text(lang, "resource_reclaim_failed", error=str(result.get("error") or "?"))
+        await self._reply(msg, text)
 
     async def notify_mcp_never_connected(self, pane: str, pane_id: str = "", workspace_path: str = "",
                                          parent_pane_id: str = "") -> None:
@@ -5391,3 +5447,16 @@ def _mask_secret(secret: dict[str, Any]) -> str:
         if isinstance(value, str) and value:
             return f"{value[:4]}…{value[-4:]}" if len(value) > 12 else "••••"
     return ""
+
+
+def _size(n: Any) -> str:
+    """Bytes as a short GB/MB figure for a chat line; "-" when unknown."""
+    if not isinstance(n, int) or n < 0:
+        return "-"
+    if n >= 1 << 30:
+        return f"{n / (1 << 30):.1f} GB"
+    return f"{n / (1 << 20):.0f} MB"
+
+
+def _pane_lines(rows: list[dict[str, Any]]) -> str:
+    return "\n".join(f"• {r.get('name') or r.get('pane_id')} {_size(r.get('bytes'))}" for r in rows)

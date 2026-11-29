@@ -2128,7 +2128,13 @@
       "default-editor-custom-command": "Commande personnalisée",
       "default-editor-custom-command-hint": "Espaces réservés : {'{'}file{'}'}, {'{'}dir{'}'}, {'{'}line{'}'}, {'{'}workspace{'}'}. Exécutée directement, sans passer par un shell.",
       "default-editor-custom-command-empty": "Saisissez une commande – en attendant, Navide continue d’ouvrir les fichiers dans le Mini-IDE.",
-      "default-editor-preset": "Préréglage"
+      "default-editor-preset": "Préréglage",
+      "resource-monitor": "Surveillance de la pression mémoire",
+      "resource-monitor-hint": "Lit toutes les 15 secondes la pression mémoire, le swap, la charge et la mémoire compressée de cet ordinateur et affiche Normale / Alerte / Critique dans la barre d’état. Lecture seule : rien n’est jamais arrêté ni récupéré.",
+      "resource-snapshot": "Instantané de diagnostic en cas critique",
+      "resource-snapshot-hint": "Quand la mémoire passe à Critique, écrit un instantané dans diagnostics/ du dossier de données de l’app (les 30 premiers processus, le panneau de chacun, le swap, la charge, la file du planificateur ; ni texte de message ni secret). Les 10 plus récents sont conservés.",
+      "resource-alerts": "Alerte Telegram en cas critique",
+      "resource-alerts-hint": "Quand la mémoire passe à Critique, le bot principal vous indique la mémoire disponible, le swap et les 5 panneaux qui en utilisent le plus, avec un bouton « Récupérer les panneaux inactifs » qui n’agit que si vous appuyez dessus. Au plus une alerte toutes les 30 minutes."
     },
     "appearance": {
       "language": "Langue",
@@ -10143,7 +10149,15 @@
           "desc": "Le reste du répertoire .agent-team de chaque espace de travail."
         }
       }
-    }
+    },
+    "label": "Mémoire",
+    "level": {
+      "normal": "Normale",
+      "warning": "Alerte",
+      "critical": "Critique"
+    },
+    "title-empty": "Lecture de la pression mémoire",
+    "machine-title": "Cet ordinateur : {available} disponibles sur {total}, {swap} de swap utilisés, charge {load}"
   },
   "account": {
     "title": "Navide Cloud",

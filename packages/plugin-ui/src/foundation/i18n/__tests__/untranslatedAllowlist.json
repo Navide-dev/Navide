@@ -364,7 +364,8 @@
     "commander.swap.done",
     "commander.swap.done-truncated",
     "commander.swap.retire-failed",
-    "commander.create.body-ambiguous"
+    "commander.create.body-ambiguous",
+    "resource.level.normal"
   ],
   "fr-FR": [
     "account.title",
@@ -1164,7 +1165,8 @@
     "commander.swap.done",
     "commander.swap.done-truncated",
     "commander.swap.retire-failed",
-    "commander.create.body-ambiguous"
+    "commander.create.body-ambiguous",
+    "resource.level.normal"
   ],
   "pt-BR": [
     "account.title",
@@ -1546,7 +1548,8 @@
     "commander.swap.done",
     "commander.swap.done-truncated",
     "commander.swap.retire-failed",
-    "commander.create.body-ambiguous"
+    "commander.create.body-ambiguous",
+    "resource.level.normal"
   ],
   "ru-RU": [
     "account.title",

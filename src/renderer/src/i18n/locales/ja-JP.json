@@ -2128,7 +2128,13 @@
       "default-editor-custom-command": "カスタムコマンド",
       "default-editor-custom-command-hint": "プレースホルダー：{'{'}file{'}'}、{'{'}dir{'}'}、{'{'}line{'}'}、{'{'}workspace{'}'}。シェルを介さず直接実行します。",
       "default-editor-custom-command-empty": "コマンドを入力してください。入力するまでは Mini-IDE でファイルを開きます。",
-      "default-editor-preset": "プリセット"
+      "default-editor-preset": "プリセット",
+      "resource-monitor": "メモリ圧迫の監視",
+      "resource-monitor-hint": "15 秒ごとにこのコンピュータのメモリ圧迫、スワップ、負荷、圧縮メモリを読み取り、ステータスバーに「正常／警告／危険」を表示します。読み取るだけで、何も停止・回収しません。",
+      "resource-snapshot": "危険時に診断スナップショットを保存",
+      "resource-snapshot-hint": "メモリが「危険」になったとき、アプリのデータフォルダの diagnostics/ にスナップショットを書き出します（上位 30 プロセス、プロセスとペインの対応、スワップ、負荷、スケジュールの待ち行列。メッセージ本文や秘密情報は含みません）。最新 10 件を保持します。",
+      "resource-alerts": "危険時に Telegram で通知",
+      "resource-alerts-hint": "メモリが「危険」になったとき、メイン bot が空きメモリ、スワップ、メモリを多く使っている 5 つのペインを知らせ、「アイドルのペインを回収」ボタンを付けます（押したときだけ実行）。通知は 30 分に 1 回までです。"
     },
     "appearance": {
       "language": "言語",
@@ -10143,7 +10149,15 @@
           "desc": "各ワークスペースの .agent-team ディレクトリにあるその他の項目。"
         }
       }
-    }
+    },
+    "label": "メモリ",
+    "level": {
+      "normal": "正常",
+      "warning": "警告",
+      "critical": "危険"
+    },
+    "title-empty": "メモリの状態を読み取り中",
+    "machine-title": "このコンピュータ：空き {available}／{total}、スワップ使用 {swap}、負荷 {load}"
   },
   "account": {
     "title": "Navide Cloud",

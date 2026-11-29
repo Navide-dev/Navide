@@ -15,6 +15,11 @@ import { useSettings } from '../composables/useSettings'
 import { usePairingState } from '../composables/usePairingState'
 import { settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import {
+  RESOURCE_ALERTS_SETTING_KEY,
+  RESOURCE_MONITOR_SETTING_KEY,
+  RESOURCE_SNAPSHOT_SETTING_KEY,
+} from '../lib/resourceLevel'
+import {
   cliPermissionKey,
   parseCliPermissionMode,
   type CliPermissionMode
@@ -1756,6 +1761,12 @@ const resumeInterruptedOnLaunchModel = ref(
 function onResumeInterruptedOnLaunchChange(): void {
   settingsSet(RESUME_INTERRUPTED_ON_LAUNCH_SETTING_KEY, resumeInterruptedOnLaunchModel.value)
 }
+
+// Machine memory pressure (plan mac-1129_572d9a S1/S5/S7): the backend reads
+// these keys each 15 s; each is on unless set to false.
+const resourceMonitorModel = ref(settingsGet<unknown>(RESOURCE_MONITOR_SETTING_KEY, true) !== false)
+const resourceSnapshotModel = ref(settingsGet<unknown>(RESOURCE_SNAPSHOT_SETTING_KEY, true) !== false)
+const resourceAlertsModel = ref(settingsGet<unknown>(RESOURCE_ALERTS_SETTING_KEY, true) !== false)
 
 // Background notifications for CLI done / needs-input: the OS notification and
 // the sound are separate toggles so either can be muted on its own. The models
@@ -4199,6 +4210,51 @@ watch(activeTab, (tab) => {
                     v-model="resumeInterruptedOnLaunchModel"
                     :aria-label="$t('settings.general.resume-interrupted-on-launch')"
                     @update:modelValue="onResumeInterruptedOnLaunchChange"
+                  />
+                </template>
+              </SettingRow>
+
+              <SettingRow
+                data-settings-section="general-resource-monitor"
+                :title="$t('settings.general.resource-monitor')"
+                :description="$t('settings.general.resource-monitor-hint')"
+                fold-description
+              >
+                <template #control>
+                  <ToggleSwitch
+                    v-model="resourceMonitorModel"
+                    :aria-label="$t('settings.general.resource-monitor')"
+                    @update:modelValue="settingsSet(RESOURCE_MONITOR_SETTING_KEY, resourceMonitorModel)"
+                  />
+                </template>
+              </SettingRow>
+
+              <SettingRow
+                data-settings-section="general-resource-snapshot"
+                :title="$t('settings.general.resource-snapshot')"
+                :description="$t('settings.general.resource-snapshot-hint')"
+                fold-description
+              >
+                <template #control>
+                  <ToggleSwitch
+                    v-model="resourceSnapshotModel"
+                    :aria-label="$t('settings.general.resource-snapshot')"
+                    @update:modelValue="settingsSet(RESOURCE_SNAPSHOT_SETTING_KEY, resourceSnapshotModel)"
+                  />
+                </template>
+              </SettingRow>
+
+              <SettingRow
+                data-settings-section="general-resource-alerts"
+                :title="$t('settings.general.resource-alerts')"
+                :description="$t('settings.general.resource-alerts-hint')"
+                fold-description
+              >
+                <template #control>
+                  <ToggleSwitch
+                    v-model="resourceAlertsModel"
+                    :aria-label="$t('settings.general.resource-alerts')"
+                    @update:modelValue="settingsSet(RESOURCE_ALERTS_SETTING_KEY, resourceAlertsModel)"
                   />
                 </template>
               </SettingRow>

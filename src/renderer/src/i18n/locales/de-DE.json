@@ -2128,7 +2128,13 @@
       "default-editor-custom-command": "Eigener Befehl",
       "default-editor-custom-command-hint": "Platzhalter: {'{'}file{'}'}, {'{'}dir{'}'}, {'{'}line{'}'}, {'{'}workspace{'}'}. Wird direkt ausgeführt, nicht über eine Shell.",
       "default-editor-custom-command-empty": "Geben Sie einen Befehl ein – bis dahin öffnet Navide Dateien weiterhin in der Mini-IDE.",
-      "default-editor-preset": "Vorlage"
+      "default-editor-preset": "Vorlage",
+      "resource-monitor": "Speicherdruck überwachen",
+      "resource-monitor-hint": "Liest alle 15 Sekunden Speicherdruck, Swap, Last und komprimierten Speicher dieses Computers und zeigt Normal / Warnung / Kritisch in der Statusleiste. Nur lesend: Es wird nie etwas angehalten oder zurückgeholt.",
+      "resource-snapshot": "Diagnose-Snapshot bei kritischem Stand",
+      "resource-snapshot-hint": "Wird der Speicher kritisch, wird ein Snapshot nach diagnostics/ im App-Datenordner geschrieben (die 30 größten Prozesse, zu welchem Bereich sie gehören, Swap, Last, die Warteschlange des Planers; keine Nachrichtentexte oder Geheimnisse). Die neuesten 10 bleiben erhalten.",
+      "resource-alerts": "Telegram-Warnung bei kritischem Stand",
+      "resource-alerts-hint": "Wird der Speicher kritisch, nennt dir der Haupt-Bot freien Speicher, Swap und die 5 Bereiche mit dem meisten Speicher, mit einer Schaltfläche „Inaktive Bereiche zurückholen“, die nur auf deinen Tipp hin ausgeführt wird. Höchstens eine Warnung alle 30 Minuten."
     },
     "appearance": {
       "language": "Sprache",
@@ -10143,7 +10149,15 @@
           "desc": "Der Rest des .agent-team-Verzeichnisses jedes Arbeitsbereichs."
         }
       }
-    }
+    },
+    "label": "Speicher",
+    "level": {
+      "normal": "Normal",
+      "warning": "Warnung",
+      "critical": "Kritisch"
+    },
+    "title-empty": "Speicherdruck wird gelesen",
+    "machine-title": "Dieser Computer: {available} von {total} frei, {swap} Swap belegt, Last {load}"
   },
   "account": {
     "title": "Navide Cloud",
