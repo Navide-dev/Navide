@@ -205,16 +205,22 @@ describe('RichOutputView', () => {
     sel.removeAllRanges()
     sel.addRange(range)
     const data = new Map<string, string>()
-    const ev = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent
-    Object.defineProperty(ev, 'clipboardData', { value: { setData: (k: string, v: string) => data.set(k, v) } })
-    reply.dispatchEvent(ev)
-    expect(ev.defaultPrevented).toBe(true)
+    // A new event per copy, as the browser sends: Vue stamps an event on its
+    // first dispatch and drops it on a second one when that stamp is not
+    // later than the listener's attach time (same millisecond as the mount).
+    const copy = (): ClipboardEvent => {
+      const ev = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent
+      Object.defineProperty(ev, 'clipboardData', { value: { setData: (k: string, v: string) => data.set(k, v) } })
+      reply.dispatchEvent(ev)
+      return ev
+    }
+    expect(copy().defaultPrevented).toBe(true)
     expect(data.get('text/plain')).toBe('1. one\n2. two')
     // The whole reply: its original Markdown.
     range.selectNodeContents(reply)
     sel.removeAllRanges()
     sel.addRange(range)
-    reply.dispatchEvent(ev)
+    expect(copy().defaultPrevented).toBe(true)
     expect(data.get('text/plain')).toBe(md)
   })
 })
