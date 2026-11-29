@@ -1067,7 +1067,7 @@ class TestScripts:
 
         def fire(command):
             calls.unlink(missing_ok=True)
-            proc = subprocess.run(["/bin/sh", "-c", command], input="{}", capture_output=True, text=True, env=env)
+            proc = subprocess.run(_posix_paths.shell_command(command), input="{}", capture_output=True, text=True, env=env)
             return proc, calls.read_text() if calls.exists() else ""
 
         port_file.write_text("50831")  # the backend writes it without a newline
