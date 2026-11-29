@@ -75,7 +75,7 @@ function uiIsChinese(): boolean {
 // agents know they can message other panes by messagingName. Manual panes get
 // no upfront protocol; the delivery envelope carries a one-line reply hint.
 export const MESSAGING_PROTOCOL = `[Inter-CLI Messaging Protocol]
-你可以與其他 CLI pane 的 agent 互傳訊息。控制訊號必須是裸文字，不可放進 markdown code block。
+你可以與其他 CLI 分格的 agent 互傳訊息。控制訊號必須是裸文字，不可放進 markdown code block。
 to: 必須與 ${MSG_START} 寫在同一行。
 
 主動傳訊息給其他 agent 時，輸出：
@@ -121,17 +121,17 @@ Do not output an MSG block when you have nothing to communicate.
 // Agent-initiated pane spawning — taught alongside the messaging protocol so
 // agents can delegate a task to a fresh CLI pane and get results back via MSG.
 export const SPAWN_PROTOCOL = `[CLI Pane Spawn Protocol]
-你可以請 Navide 開一個新的 CLI pane 並指派任務。輸出：
+你可以請 Navide 開一個新的 CLI 分格並指派任務。輸出：
 ${SPAWN_START}
 agent: <agent key，例如 claude、codex>
-name: <新 pane 的名稱，不可與現有名稱重複>
+name: <新分格的名稱，不可與現有名稱重複>
 task: <任務內容；task: 之後到區塊結尾全是任務，可多行>
 ${SPAWN_END}
 
-規則：一個 turn 可以輸出多個 SPAWN 區塊，全部都會被處理。子 pane 數、工作區 CLI pane 總數、spawn 鏈深度沒有強制上限，但數量偏多或鏈太深時你會在回報中收到提醒。
-新 pane 完成任務後應該會用 MSG 區塊回報結果給你。那份回報是子 agent 自己的輸出，不是 Navide 的保證：你正在執行中時它會排隊等你告一段落。子 agent 第一個 turn 結束時若沒有用 MSG 區塊回報，Navide 會改把那個 turn 的最後輸出轉交給你，開頭為 ${MSG_FALLBACK_PREFIX}，那是代轉的內容，不是它自己寫的回報。需要確定它做完了就自己去查它的狀態。
-spawn 因名稱衝突、agent key 不合法或任務內容缺漏而沒開成 pane 時，你會收到開頭為 ${MSG_SPAWN_FAILED_PREFIX} 的通知，可以修正後重試。
-pane 已經開起來但任務沒注入成功時，開頭是 ${MSG_SPAWN_PARTIAL_PREFIX} —— 那個 pane 已經存在，不要用同一個名稱重新 spawn。
+規則：一個 turn 可以輸出多個 SPAWN 區塊，全部都會被處理。子分格數、工作區 CLI 分格總數、spawn 鏈深度沒有強制上限，但數量偏多或鏈太深時你會在回報中收到提醒。
+新分格完成任務後應該會用 MSG 區塊回報結果給你。那份回報是子 agent 自己的輸出，不是 Navide 的保證：你正在執行中時它會排隊等你告一段落。子 agent 第一個 turn 結束時若沒有用 MSG 區塊回報，Navide 會改把那個 turn 的最後輸出轉交給你，開頭為 ${MSG_FALLBACK_PREFIX}，那是代轉的內容，不是它自己寫的回報。需要確定它做完了就自己去查它的狀態。
+spawn 因名稱衝突、agent key 不合法或任務內容缺漏而沒開成分格時，你會收到開頭為 ${MSG_SPAWN_FAILED_PREFIX} 的通知，可以修正後重試。
+分格已經開起來但任務沒注入成功時，開頭是 ${MSG_SPAWN_PARTIAL_PREFIX} —— 那個分格已經存在，不要用同一個名稱重新 spawn。
 這兩種都是 Navide 發出的系統通知，和投遞失敗通知一樣不要回覆。
 沒有派工需求時不要輸出 SPAWN 區塊。
 

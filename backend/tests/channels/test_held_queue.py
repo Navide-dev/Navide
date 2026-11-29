@@ -38,7 +38,7 @@ async def test_a_message_while_awaiting_is_kept_not_refused(env: Env) -> None:
     assert len(kept) == 1
     assert "第 1 則" in kept[0] and "/status" in kept[0]
     assert "Allow Bash(npm run build)?" in kept[0]  # the prompt is still quoted
-    assert not any(t.startswith("⚠️ pane 正在等確認") for t in env.tg.texts())
+    assert not any(t.startswith("⚠️ 分格正在等確認") for t in env.tg.texts())
     assert ASK not in _texts_into_pane(env)
 
 
@@ -94,7 +94,7 @@ async def test_past_its_ttl_it_is_dropped_and_the_chat_told(clocked) -> None:
 async def test_a_bare_yes_with_no_live_prompt_is_not_kept(env: Env) -> None:
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
     await env.inbound("yes")
-    assert any(t.startswith("⚠️ pane 正在等確認") for t in env.tg.texts())
+    assert any(t.startswith("⚠️ 分格正在等確認") for t in env.tg.texts())
     assert not env.m._prompt_held.get("pane-1")
     _idle(env)
     await env.inbound("next")
@@ -125,7 +125,7 @@ async def test_the_keep_is_bounded(env: Env, monkeypatch) -> None:
 async def test_a_pane_gone_while_awaiting_tells_the_chat(env: Env) -> None:
     await _held_one(env)
     env.fake.gone.add("pane-1")
-    await _until(lambda: any(t.startswith("⚠️ pane 已不在線上") and ASK in t for t in env.tg.texts()))
+    await _until(lambda: any(t.startswith("⚠️ 分格已不在線上") and ASK in t for t in env.tg.texts()))
     assert ASK not in _texts_into_pane(env)
 
 

@@ -26,6 +26,7 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
+from .. import prompt_skills
 from ..db_executor import run_in_db_thread
 from . import redact
 from .base import Location
@@ -52,14 +53,9 @@ NO_TOPIC_RETRY_S = 30 * 60.0  # a chat that is not a forum may turn topics on la
 DEFAULT_RATE_PER_MIN = 60
 DEFAULT_BURST = 5
 
-MSG_CHILD_OPENED = "🤖 {parent} 開了子視窗「{child}」"
-MSG_NO_TOPICS = ("💡 這個群組沒有開啟「主題」功能，子視窗的訊息會以「↳ 色塊 名稱」標在這裡。"
-                 "到群組設定開啟「主題」（Topics）後，之後開的子視窗會各有一個話題。")
-MSG_CHILD_TOPIC = "🔗 這個話題連接子視窗「{child}」（{parent} 開的），在這裡傳的訊息會送進該 pane；傳 stop 可以中斷。"
 MSG_CHILD_CLOSED = "🔌 ↳ {child} 已關閉，話題已釋放"
-MSG_CHILD_GONE = "🔌 子視窗「{child}」已關閉。"
+MSG_CHILD_GONE = "🔌 子分格「{child}」已關閉。"
 MSG_ROUTED = "✔ 已轉給 {child}"
-MSG_NO_CHILD = "⚠️ 找不到子視窗「{name}」"
 MSG_STOPPED = "⏹ 已送出中斷（{name}）"
 MSG_SUMMARY_TAIL = "\n完整內容請在 Navide 查看"
 MSG_LOCAL_NOTICE = "🖥 本機下了新指令"
@@ -67,6 +63,92 @@ MSG_PROMPT_CUT = "…\n（完整內容請在 Navide 查看）"
 MSG_IMAGES = "🖼 圖片 ×{n}"
 # A pasted image's marker in the prompt text ("[Image #5]"), Claude Code's and Codex's alike.
 _IMAGE_MARKER = re.compile(r"\[Image #\d+\][ \t]*")
+
+STRINGS: dict[str, dict[str, str]] = {
+    "zh-TW": {
+        "child_opened": "🤖 {parent} 開了子分格「{child}」",
+        "no_topics": "💡 這個群組沒有開啟「主題」功能，子分格的訊息會以「↳ 色塊 名稱」標在這裡。"
+                     "到群組設定開啟「主題」（Topics）後，之後開的子分格會各有一個話題。",
+        "child_topic": "🔗 這個話題連接子分格「{child}」（{parent} 開的），在這裡傳的訊息會送進該分格；傳 stop 可以中斷。",
+        "no_child": "⚠️ 找不到子分格「{name}」",
+    },
+    "en-US": {
+        "child_opened": "🤖 {parent} opened a child pane \"{child}\"",
+        "no_topics": "💡 Topics are off in this group, so child panes' messages are marked here with \"↳ colour name\". "
+                     "Turn on Topics in the group settings and each child pane opened after that gets its own topic.",
+        "child_topic": "🔗 This topic is linked to the child pane \"{child}\" (opened by {parent}); what you send here goes into that pane. Send stop to interrupt it.",
+        "no_child": "⚠️ No child pane named \"{name}\"",
+    },
+    "ja-JP": {
+        "child_opened": "🤖 {parent} が子ペイン「{child}」を開きました",
+        "no_topics": "💡 このグループは「トピック」機能がオフなので、子ペインのメッセージはここに「↳ 色 名前」付きで表示されます。"
+                     "グループ設定で「トピック」（Topics）をオンにすると、その後に開く子ペインにはそれぞれトピックができます。",
+        "child_topic": "🔗 このトピックは子ペイン「{child}」（{parent} が開いたもの）につながっています。ここで送ったメッセージはそのペインに届きます。stop を送ると中断できます。",
+        "no_child": "⚠️ 子ペイン「{name}」が見つかりません",
+    },
+    "zh-CN": {
+        "child_opened": "🤖 {parent} 开了子分格“{child}”",
+        "no_topics": "💡 这个群组没有开启“话题”功能，子分格的消息会以“↳ 色块 名称”标在这里。"
+                     "到群组设置开启“话题”（Topics）后，之后开的子分格会各有一个话题。",
+        "child_topic": "🔗 这个话题连接子分格“{child}”（{parent} 开的），在这里发的消息会送进该分格；发送 stop 可以中断。",
+        "no_child": "⚠️ 找不到子分格“{name}”",
+    },
+    "ko-KR": {
+        "child_opened": "🤖 {parent}이(가) 하위 창 \"{child}\"을(를) 열었습니다",
+        "no_topics": "💡 이 그룹은 주제(Topics) 기능이 꺼져 있어 하위 창의 메시지가 여기에 \"↳ 색 이름\"으로 표시됩니다. "
+                     "그룹 설정에서 주제를 켜면 이후에 열리는 하위 창마다 주제가 하나씩 생깁니다.",
+        "child_topic": "🔗 이 주제는 하위 창 \"{child}\"({parent}이(가) 연 창)에 연결되어 있습니다. 여기서 보낸 메시지는 그 창으로 전달되며, stop을 보내면 중단할 수 있습니다.",
+        "no_child": "⚠️ 하위 창 \"{name}\"을(를) 찾을 수 없습니다",
+    },
+    "es-ES": {
+        "child_opened": "🤖 {parent} abrió el panel hijo «{child}»",
+        "no_topics": "💡 Este grupo no tiene activados los temas, así que los mensajes de los paneles hijos se marcan aquí con «↳ color nombre». "
+                     "Activa los temas (Topics) en los ajustes del grupo y cada panel hijo que se abra después tendrá su propio tema.",
+        "child_topic": "🔗 Este tema está vinculado al panel hijo «{child}» (abierto por {parent}); lo que envíes aquí llega a ese panel. Envía stop para interrumpirlo.",
+        "no_child": "⚠️ No hay ningún panel hijo llamado «{name}»",
+    },
+    "fr-FR": {
+        "child_opened": "🤖 {parent} a ouvert le panneau enfant «\u00a0{child}\u00a0»",
+        "no_topics": "💡 Les sujets sont désactivés dans ce groupe, donc les messages des panneaux enfants sont marqués ici par «\u00a0↳ couleur nom\u00a0». "
+                     "Activez les sujets (Topics) dans les paramètres du groupe et chaque panneau enfant ouvert ensuite aura son propre sujet.",
+        "child_topic": "🔗 Ce sujet est relié au panneau enfant «\u00a0{child}\u00a0» (ouvert par {parent}). Ce que vous envoyez ici arrive dans ce panneau. Envoyez stop pour l’interrompre.",
+        "no_child": "⚠️ Aucun panneau enfant nommé «\u00a0{name}\u00a0»",
+    },
+    "de-DE": {
+        "child_opened": "🤖 {parent} hat den Unterbereich „{child}“ geöffnet",
+        "no_topics": "💡 In dieser Gruppe sind Themen ausgeschaltet, daher werden Nachrichten der Unterbereiche hier mit „↳ Farbe Name“ markiert. "
+                     "Schalten Sie Themen (Topics) in den Gruppeneinstellungen ein, dann bekommt jeder danach geöffnete Unterbereich ein eigenes Thema.",
+        "child_topic": "🔗 Dieses Thema ist mit dem Unterbereich „{child}“ verbunden (von {parent} geöffnet). Was Sie hier senden, geht an diesen Bereich. Senden Sie stop, um ihn zu unterbrechen.",
+        "no_child": "⚠️ Kein Unterbereich namens „{name}“ gefunden",
+    },
+    "pt-BR": {
+        "child_opened": "🤖 {parent} abriu o painel filho \"{child}\"",
+        "no_topics": "💡 Este grupo está com os tópicos desativados, então as mensagens dos painéis filhos aparecem aqui marcadas com \"↳ cor nome\". "
+                     "Ative os tópicos (Topics) nas configurações do grupo e cada painel filho aberto depois disso terá seu próprio tópico.",
+        "child_topic": "🔗 Este tópico está ligado ao painel filho \"{child}\" (aberto por {parent}); o que você enviar aqui vai para esse painel. Envie stop para interrompê-lo.",
+        "no_child": "⚠️ Nenhum painel filho chamado \"{name}\"",
+    },
+    "ru-RU": {
+        "child_opened": "🤖 {parent} открыл дочернюю панель «{child}»",
+        "no_topics": "💡 В этой группе выключены темы, поэтому сообщения дочерних панелей отмечаются здесь как «↳ цвет имя». "
+                     "Включите темы (Topics) в настройках группы, и у каждой дочерней панели, открытой после этого, будет своя тема.",
+        "child_topic": "🔗 Эта тема связана с дочерней панелью «{child}» (её открыл {parent}); всё, что вы отправите здесь, попадёт в эту панель. Отправьте stop, чтобы прервать её.",
+        "no_child": "⚠️ Дочерняя панель «{name}» не найдена",
+    },
+    "vi-VN": {
+        "child_opened": "🤖 {parent} đã mở khung con \"{child}\"",
+        "no_topics": "💡 Nhóm này chưa bật Chủ đề, nên tin nhắn của các khung con được đánh dấu ở đây bằng \"↳ màu tên\". "
+                     "Bật Chủ đề (Topics) trong cài đặt nhóm thì mỗi khung con mở sau đó sẽ có một chủ đề riêng.",
+        "child_topic": "🔗 Chủ đề này được liên kết với khung con \"{child}\" (do {parent} mở); tin bạn gửi ở đây sẽ vào khung đó. Gửi stop để ngắt.",
+        "no_child": "⚠️ Không tìm thấy khung con \"{name}\"",
+    },
+}
+DEFAULT_LANGUAGE = "zh-TW"
+
+
+def chat_text(lang: str, key: str, **kw: Any) -> str:
+    return STRINGS.get(lang, STRINGS[DEFAULT_LANGUAGE])[key].format(**kw)
+
 
 _LEVEL = {"replies": 0, "minimal": 1, "standard": 2, "full": 3}
 _STATUS_WORDS = {
@@ -698,7 +780,8 @@ class Mirror:
         adapter = self.m._adapters.get((root.platform, root.account))
         if adapter is None:
             return
-        opened = MSG_CHILD_OPENED.format(parent=parent["name"], child=cname)
+        lang = prompt_skills.language(await self.m._ui_settings())
+        opened = chat_text(lang, "child_opened", parent=parent["name"], child=cname)
         chat = f"{root.platform}:{root.account}:{root.chat_id}"
         now = self.m._clock()
         if adapter.capabilities.threads and adapter.capabilities.create_location \
@@ -719,7 +802,7 @@ class Mirror:
                     if chat not in self._told_no_topics:
                         # Once a backend run: the chat learns why its children share it.
                         self._told_no_topics.add(chat)
-                        self.post(root.location(), MSG_NO_TOPICS, root.pane_id)
+                        self.post(root.location(), chat_text(lang, "no_topics"), root.pane_id)
                     log.warning("channels: child topic for %s failed: %s; children of this chat use "
                                 "prefixed messages; topics are tried again in %d minutes",
                                 cname, exc, NO_TOPIC_RETRY_S // 60)
@@ -730,7 +813,7 @@ class Mirror:
                 await self.m._changed()
                 if shows(root.verbosity, "standard"):
                     self.post(root.location(), opened, root.pane_id)
-                self.post(loc, MSG_CHILD_TOPIC.format(child=cname, parent=parent["name"]), cid)
+                self.post(loc, chat_text(lang, "child_topic", child=cname, parent=parent["name"]), cid)
                 return
         if shows(root.verbosity, "standard"):
             self.post(root.location(), opened, root.pane_id)
@@ -791,7 +874,7 @@ class Mirror:
         if cmd == "stop":
             target = match_name(arg, kids + ([directory[pane_id]] if pane_id in directory else []))
             if target is None:
-                await self.m._reply(msg, MSG_NO_CHILD.format(name=arg))
+                await self.m._reply(msg, chat_text(prompt_skills.language(await self.m._ui_settings()), "no_child", name=arg))
                 return True
             await self.m._interrupt(msg, str(target["pane_id"]), MSG_STOPPED.format(name=target["name"]))
             return True

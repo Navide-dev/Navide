@@ -3530,18 +3530,18 @@ async function handleSpawnRequestsForTurn(
     // sitting right there.
     const spawned = await spawnRequestedPane(parent, parentName, result)
     if (spawned.outcome === 'failed') {
-      sendSpawnFeedback(parentName, 'failed', `pane「${result.name}」啟動失敗`)
+      sendSpawnFeedback(parentName, 'failed', `分格「${result.name}」啟動失敗`)
     } else if (spawned.outcome === 'partial' && spawned.error) {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${spawned.name}」已開啟，但任務注入出錯：${spawned.error}`,
+        `分格「${spawned.name}」已開啟，但任務注入出錯：${spawned.error}`,
       )
     } else if (spawned.outcome === 'partial') {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${spawned.name}」已開啟，但任務注入失敗，請自行確認`,
+        `分格「${spawned.name}」已開啟，但任務注入失敗，請自行確認`,
       )
     }
   }
@@ -4505,7 +4505,7 @@ async function handleMcpSpawnRequest(ev: {
     return
   }
   if (!paneId) {
-    report({ ok: false, error: `pane「${gate.name}」建立失敗` })
+    report({ ok: false, error: `分格「${gate.name}」建立失敗` })
     return
   }
   // The pane exists and owns its handle, so answer now with its real identity
@@ -4580,14 +4580,14 @@ async function handleMcpSpawnRequest(ev: {
   })
     .then((ok) => {
       if (!ok) {
-        sendSpawnFeedback(parentName, 'partial', `pane「${childName}」已開啟，但任務注入失敗，請自行確認`)
+        sendSpawnFeedback(parentName, 'partial', `分格「${childName}」已開啟，但任務注入失敗，請自行確認`)
       }
     })
     .catch((err) => {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${childName}」已開啟，但任務注入出錯：${err instanceof Error ? err.message : String(err)}`,
+        `分格「${childName}」已開啟，但任務注入出錯：${err instanceof Error ? err.message : String(err)}`,
       )
     })
 }
@@ -4600,12 +4600,12 @@ function describeSpawnRefusal(reason: string, requestedName: string, requesterPa
   // Only rewrite an actual name collision. The gate checks the agent key first,
   // so a bad key on a retry would otherwise be reported as "you already have
   // that pane" and the real mistake would never surface.
-  if (!reason.includes('已被其他 pane 使用')) return reason
+  if (!reason.includes('已被其他分格使用')) return reason
   const holder = messaging.paneIdOf(requestedName)
   if (!holder) return reason
   const pane = panes.value.find((p) => p.id === holder)
   if (pane?.spawnedBy !== requesterPaneId) return reason
-  return `你已經開了一個叫「${requestedName}」的 pane，它正在執行中 — 不需要重開`
+  return `你已經開了一個叫「${requestedName}」的分格，它正在執行中 — 不需要重開`
 }
 
 /** Resolve a manual handle rename against collisions. Returns the handle to
@@ -12513,7 +12513,7 @@ registerCommand('ui.pane.create', async (args) => {
   if (a.name) {
     const name = normalizeMessagingName(a.name)
     if (name && gateCtx.isNameTaken(name)) {
-      throw new Error(`名稱「${name}」已被其他 pane 使用，請換一個名稱`)
+      throw new Error(`名稱「${name}」已被其他分格使用，請換一個名稱`)
     }
   }
   const runGroupId = resolveReadySpawnGroupId(runGroups.value, activeTab.value, runGroupsReady.value)

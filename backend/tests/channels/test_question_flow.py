@@ -140,9 +140,9 @@ async def test_an_unanswerable_vendor_gets_a_notice_without_buttons(env: Env) ->
 
     env.m._seams.awaiting_info = info
     await _awaiting(env)
-    await _until(lambda: any("pane 在等確認，請在電腦上回答" in t for t, _ in sent))
+    await _until(lambda: any("分格在等確認，請在電腦上回答" in t for t, _ in sent))
     notice = next((t, b) for t, b in sent if "請在電腦上回答" in t)
-    assert notice == ("pane 在等確認，請在電腦上回答", None)
+    assert notice == ("分格在等確認，請在電腦上回答", None)
     assert env.m.relay._by_id == {}
 
 
