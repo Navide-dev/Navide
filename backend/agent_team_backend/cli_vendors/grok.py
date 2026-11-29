@@ -61,7 +61,7 @@ from .. import osplat
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import AccountSwitchSpec, Dep, PlatformInstall, McpServerConfig, McpValue, McpWiring, SkillsWiring, VendorSpec, simple_command_args
 from ..usage_common import _num, _snapshot, _window
-from ..log_readers import rich_images
+from .. import rich_images
 from ..log_readers.base import (
     ActivityEvent,
     IncrementalParseResult,

@@ -76,7 +76,7 @@ from ..log_readers.base import (
     tool_result_entry,
     user_prompt_text,
 )
-from ..log_readers import rich_images
+from .. import rich_images
 from .base import Dep, ExtensionsSpec, VendorSpec, simple_command_args
 from ..usage_common import _epoch_to_iso, _num
 

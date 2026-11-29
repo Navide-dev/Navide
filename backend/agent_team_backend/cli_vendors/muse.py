@@ -136,7 +136,7 @@ from ..log_readers.base import (
     tool_result_entry,
     user_prompt_text,
 )
-from ..log_readers import rich_images
+from .. import rich_images
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import (
     PlatformInstall,
