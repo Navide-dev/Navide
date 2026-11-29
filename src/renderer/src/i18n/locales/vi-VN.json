@@ -1060,6 +1060,8 @@
       "stuck-child": "Báo cho khung về tiến trình bị treo",
       "stuck-child-hint": "Khi một tiến trình do khung agent khởi chạy (dev server, script trình duyệt, chạy test) không có tiến triển CPU trong khoảng thời gian này, Navide báo cho khung đó một lần kèm PID để nó dừng bằng PID đã ghi lại. Navide không bao giờ tự dừng tiến trình. Máy chủ đang lắng nghe và tiến trình phụ của chính CLI không được tính.",
       "stuck-child-value": "Số phút không tiến triển",
+      "defer-heavy-jobs": "Hoãn tác vụ lịch nặng khi bộ nhớ ở mức nguy cấp",
+      "defer-heavy-jobs-hint": "Tác vụ lịch được đánh dấu nặng (policy.heavy) sẽ chờ khi bộ nhớ ở mức nguy cấp, rồi chạy lần lượt theo thứ tự khi hồi phục. Không có gì bị hủy hay bỏ. Tác vụ bạn chạy thủ công và tác vụ không đánh dấu không bao giờ phải chờ.",
       "detached": "Theo dõi các máy chủ do pane đã đóng để lại",
       "detached-hint": "Pane mới nhận biến NAVIDE_PANE_MARK không có tác dụng gì. Máy chủ dev mà agent khởi chạy ngầm sẽ kế thừa biến này, nên sau khi pane biến mất, máy chủ đó vẫn được liệt kê ở đây. Không có gì bị dừng trừ khi bạn nhấp Dừng.",
       "detached-find": "Tìm máy chủ còn sót",

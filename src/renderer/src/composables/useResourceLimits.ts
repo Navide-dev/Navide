@@ -58,6 +58,11 @@ export const MEMORY_RECLAIM_MAX_DEFAULT = 40
 export const MEMORY_RECLAIM_MAX_MIN = 1
 export const MEMORY_RECLAIM_MAX_MAX = 500
 
+/** Hold heavy scheduled jobs while memory is critical and run them once it
+ *  recovers; on unless stored false. See scheduler.DEFER_HEAVY_KEY — the
+ *  backend treats anything but false as on, and so does this. */
+export const DEFER_HEAVY_JOBS_KEY = 'agentTeam.resources.deferHeavyJobs'
+
 /** An integer in [low, high] read from settings; anything else is `fallback`. */
 function readInt(key: string, fallback: number, low: number, high: number): number {
   const raw = settingsGet<unknown>(key, fallback)
@@ -105,9 +110,16 @@ function readMemoryReclaim(): boolean {
 
 const memoryReclaim = ref(readMemoryReclaim())
 
+function readDeferHeavyJobs(): boolean {
+  return settingsGet<unknown>(DEFER_HEAVY_JOBS_KEY, true) !== false
+}
+
+const deferHeavyJobs = ref(readDeferHeavyJobs())
+
 onSettingsChanged((keys) => {
   if (keys.includes(TRACK_DETACHED_KEY)) trackDetached.value = readTrackDetached()
   if (keys.includes(MEMORY_RECLAIM_KEY)) memoryReclaim.value = readMemoryReclaim()
+  if (keys.includes(DEFER_HEAVY_JOBS_KEY)) deferHeavyJobs.value = readDeferHeavyJobs()
   for (const limit of limits) {
     if (keys.includes(limit.key)) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
   }
@@ -155,6 +167,11 @@ export function setMemoryReclaimMax(next: number): boolean {
   return setIntLimit(memoryReclaimMax, next)
 }
 
+export function setDeferHeavyJobs(on: boolean): void {
+  deferHeavyJobs.value = on
+  settingsSet(DEFER_HEAVY_JOBS_KEY, on)
+}
+
 export function useResourceLimits() {
   return {
     testMaxWorkers: testMaxWorkers.value,
@@ -165,6 +182,7 @@ export function useResourceLimits() {
     memoryReclaim,
     memoryReclaimIdle: memoryReclaimIdle.value,
     memoryReclaimMax: memoryReclaimMax.value,
+    deferHeavyJobs,
   }
 }
 
@@ -172,5 +190,6 @@ export function useResourceLimits() {
 export function _resetResourceLimitsForTest(): void {
   trackDetached.value = readTrackDetached()
   memoryReclaim.value = readMemoryReclaim()
+  deferHeavyJobs.value = readDeferHeavyJobs()
   for (const limit of limits) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
 }

@@ -1060,6 +1060,8 @@
       "stuck-child": "Signaler aux volets les processus bloqués",
       "stuck-child-hint": "Quand un processus lancé par un volet d'agent (un serveur de développement, un script de navigateur, des tests) ne progresse pas en CPU pendant cette durée, Navide prévient ce volet une fois, avec le PID, pour qu'il l'arrête avec le PID qu'il a noté. Navide n'arrête jamais le processus lui-même. Les serveurs en écoute et les auxiliaires du CLI sont exclus.",
       "stuck-child-value": "Minutes sans progression",
+      "defer-heavy-jobs": "Reporter les tâches planifiées lourdes quand la mémoire est critique",
+      "defer-heavy-jobs-hint": "Les tâches planifiées marquées lourdes (policy.heavy) attendent tant que la mémoire est critique, puis s'exécutent l'une après l'autre, dans l'ordre, au retour à la normale. Rien n'est annulé ni abandonné. Les tâches lancées à la main et celles non marquées n'attendent jamais.",
       "detached": "Suivre les serveurs laissés par les panes fermés",
       "detached-hint": "Les nouveaux panes reçoivent une variable inerte NAVIDE_PANE_MARK. Un serveur de développement lancé en arrière-plan par un agent en hérite, ce qui permet de le lister ici une fois son pane disparu. Rien n’est arrêté tant que vous ne cliquez pas sur « Arrêter ».",
       "detached-find": "Rechercher les serveurs restants",

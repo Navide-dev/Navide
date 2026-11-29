@@ -1060,6 +1060,8 @@
       "stuck-child": "Tell panes about stuck processes",
       "stuck-child-hint": "When a process an agent pane started (a dev server, a browser script, a test run) makes no CPU progress for this long, Navide tells that pane once, with the PID, so it can stop it with the PID it recorded. Navide never stops the process itself. Listening servers and the CLI's own helpers are left out.",
       "stuck-child-value": "Minutes without progress",
+      "defer-heavy-jobs": "Defer heavy scheduled jobs when memory is critical",
+      "defer-heavy-jobs-hint": "Scheduled jobs marked heavy (policy.heavy) wait while the machine's memory is critical, then run one after another, in order, once it recovers. Nothing is cancelled or dropped. Jobs you run by hand and jobs not marked heavy are never held.",
       "detached": "Keep track of servers closed panes leave behind",
       "detached-hint": "New panes get an inert NAVIDE_PANE_MARK variable. A dev server an agent started in the background inherits it, so after its pane is gone it can be listed here. Nothing is stopped unless you click Stop.",
       "detached-find": "Find Leftover Servers",

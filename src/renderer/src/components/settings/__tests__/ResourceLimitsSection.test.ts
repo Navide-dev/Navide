@@ -16,6 +16,7 @@ import { __resetSettingsForTest } from '@navide/plugin-ui/shared/testing'
 import ResourceLimitsSection from '../ResourceLimitsSection.vue'
 import { createMockBackend } from '../../../composables/__tests__/mockBackend'
 import {
+  DEFER_HEAVY_JOBS_KEY,
   EVOLVE_RECLAIM_KEY,
   FOCUSED_RECLAIM_KEY,
   MEMORY_RECLAIM_IDLE_KEY,
@@ -175,6 +176,29 @@ describe('Resource limits — stuck child-process notice', () => {
   })
 })
 
+describe('Resource limits — defer heavy scheduled jobs', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  it('is on by default and writes nothing', () => {
+    const w = mountSection()
+    expect(w.get('[data-testid="limit-defer-heavy-jobs-toggle"]').attributes('aria-checked')).toBe('true')
+    expect(settingsGet(DEFER_HEAVY_JOBS_KEY, 'unset')).toBe('unset')
+  })
+
+  it('switching it off stores false, and back on stores true', async () => {
+    const w = mountSection()
+    const toggle = w.get('[data-testid="limit-defer-heavy-jobs-toggle"]')
+    await toggle.trigger('click')
+    expect(settingsGet(DEFER_HEAVY_JOBS_KEY, true)).toBe(false)
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await toggle.trigger('click')
+    expect(settingsGet(DEFER_HEAVY_JOBS_KEY, false)).toBe(true)
+  })
+})
+
 describe('Resource limits — servers left behind by closed panes', () => {
   beforeEach(() => {
     __resetSettingsForTest()
@@ -322,6 +346,8 @@ describe('Resource limits — placement', () => {
       'settings.limits.stuck-child',
       'settings.limits.stuck-child-hint',
       'settings.limits.stuck-child-value',
+      'settings.limits.defer-heavy-jobs',
+      'settings.limits.defer-heavy-jobs-hint',
       'settings.limits.focused-reclaim',
       'settings.limits.focused-reclaim-hint',
       'settings.limits.focused-reclaim-value',
