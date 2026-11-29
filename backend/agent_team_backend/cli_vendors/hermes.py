@@ -73,7 +73,11 @@ from ..log_readers.base import (
     IncrementalParseResult,
     LogReader,
     TokenUsage,
+    image_entry,
     join_text_blocks,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
 from .base import Dep, ExtensionsSpec, VendorRuntimeContext, VendorSpec, simple_command_args
@@ -142,6 +146,74 @@ def _message_text(content: Any) -> str:
         if isinstance(blocks, list):
             return join_text_blocks(blocks, "text")
     return content
+
+
+# Hermes keeps structured content as this prefix + JSON
+# (persistence/conversation/messages.py CONTENT_JSON_PREFIX).
+_CONTENT_JSON_PREFIX = "\x00json:"
+# A user row names an attached image on a line of its own: a local copy
+# (`[Image attached at: <path>]`) or a remote one (`[Image attached: <url>]`)
+# — agent/image_replay.py.
+_IMAGE_HINT = re.compile(r"^\[Image attached(?P<local> at)?: (?P<ref>.+)\]$", re.MULTILINE)
+
+
+def _entry_text(content: Any) -> str:
+    """A row's content as the text a step shows: plain text, or the text
+    blocks of structured content."""
+    if isinstance(content, str) and content.startswith(_CONTENT_JSON_PREFIX):
+        try:
+            value = json.loads(content[len(_CONTENT_JSON_PREFIX):])
+        except ValueError:
+            return content
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            return join_text_blocks(value, "text")
+        return json.dumps(value, ensure_ascii=False)
+    return _message_text(content)
+
+
+def _tool_call_entries(tool_calls: Any) -> list[dict]:
+    """messages.tool_calls (OpenAI shape, JSON text: [{id, function: {name,
+    arguments}}]) as call steps."""
+    try:
+        calls = json.loads(tool_calls) if isinstance(tool_calls, str) else tool_calls
+    except ValueError:
+        return []
+    out: list[dict] = []
+    for call in calls if isinstance(calls, list) else []:
+        if not isinstance(call, dict):
+            continue
+        fn = call.get("function") if isinstance(call.get("function"), dict) else {}
+        args = fn.get("arguments")
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                pass
+        out.append(tool_call_entry(str(call.get("id") or ""), str(fn.get("name") or call.get("name") or ""), args))
+    return out
+
+
+def _tool_row_entry(call_id: Any, content: Any) -> dict:
+    """A `tool` row as its result step. Hermes returns a failed call as
+    `{"error": ...}` (tools/registry.py tool_error)."""
+    text = _entry_text(content)
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    failed = isinstance(parsed, dict) and bool(parsed.get("error"))
+    return tool_result_entry(str(call_id or ""), text, is_error=failed)
+
+
+def _prompt_images(content: Any) -> list[dict]:
+    """The images a user row names, local copies with their path."""
+    found = _IMAGE_HINT.finditer(_entry_text(content))
+    return [
+        image_entry(f"[Image #{n}]", m.group("ref").strip() if m.group("local") else "")
+        for n, m in enumerate(found, 1)
+    ]
 
 
 def session_name(title: Any) -> str:
@@ -352,9 +424,13 @@ class HermesLogReader(LogReader):
                 # First sight, or the store was replaced: history, not activity.
                 remember(top)
                 return []
+            # tool_call_id pairs a result with its call; a store without
+            # the column still reads, its results unpaired.
+            columns = {row[1] for row in con.execute("PRAGMA table_info(messages)")}
+            call_id = "tool_call_id" if "tool_call_id" in columns else "NULL"
             rows = con.execute(
-                "SELECT id, session_id, role, content, tool_calls, timestamp, finish_reason "
-                "FROM messages WHERE id > ? ORDER BY id LIMIT ?",
+                "SELECT id, session_id, role, content, tool_calls, timestamp, finish_reason, "
+                f"{call_id} FROM messages WHERE id > ? ORDER BY id LIMIT ?",
                 (int(prev), _MAX_ROWS_PER_PASS),
             ).fetchall()
             sessions = self._sessions(con, (str(r[1]) for r in rows))
@@ -366,7 +442,7 @@ class HermesLogReader(LogReader):
 
         out: list[ActivityEvent] = []
         watermark = int(prev)
-        for index, (row_id, sid, role, content, tool_calls, stamp, finish) in enumerate(rows):
+        for index, (row_id, sid, role, content, tool_calls, stamp, finish, tool_call_id) in enumerate(rows):
             final = role == "assistant" and bool(finish) and finish != "tool_calls" and not tool_calls
             if (role == "assistant" and not finish and not tool_calls
                     and index == len(rows) - 1):
@@ -380,12 +456,21 @@ class HermesLogReader(LogReader):
             if role == "user":
                 text = user_prompt_text(_message_text(content))
                 if text:
-                    out.append(ActivityEvent(event_type="agent_active", detail="user", text=text, **common))
+                    out.append(ActivityEvent(event_type="agent_active", detail="user", text=text,
+                                             entries=_prompt_images(content), **common))
             elif final:
                 out.append(ActivityEvent(event_type="turn_complete", detail=str(finish),
                                          text=_cap_text(_message_text(content)), **common))
-            elif role in ("assistant", "tool"):
-                out.append(ActivityEvent(event_type="agent_active", detail=str(role), **common))
+            elif role == "assistant":
+                # Mid-turn: the words before a tool call, and the calls.
+                words = _entry_text(content)
+                entries = [text_entry(words)] if words.strip() else []
+                entries += _tool_call_entries(tool_calls)
+                out.append(ActivityEvent(event_type="agent_active", detail=str(role),
+                                         entries=entries, **common))
+            elif role == "tool":
+                out.append(ActivityEvent(event_type="agent_active", detail=str(role),
+                                         entries=[_tool_row_entry(tool_call_id, content)], **common))
         remember(watermark)
         return out
 
