@@ -60,8 +60,8 @@ describe('the restore funnel', () => {
     expect(restored).toContain('formerPaneIds: [saved.pane_id],')
   })
 
-  it('is the only spawn path that does so', () => {
-    expect(appSource.match(/formerPaneIds: \[/g)).toHaveLength(1)
+  it('is one of exactly two spawn paths that do so (the other: rebuildPaneViaResume)', () => {
+    expect(appSource.match(/formerPaneIds: \[/g)).toHaveLength(2)
   })
 
   it('is what every restore call site goes through', () => {
@@ -69,15 +69,24 @@ describe('the restore funnel', () => {
   })
 })
 
-describe('a rebuild claims no former identity', () => {
-  // Rebuild kills the CLI and starts another one, which is spawned with the new
-  // pane id in its own /plan-mcp URL. There is no process left holding the old
-  // id, so aliasing it would name a pane nobody is asking about.
-  for (const name of ['rebuildPaneViaResume', 'rebuildPaneClean']) {
-    it(`${name} does not`, () => {
-      const body = block(`async function ${name}(`, '\n  } finally {')
-      expect(body).toContain('replacePaneId: paneId')
-      expect(body).not.toContain('formerPaneIds')
-    })
-  }
+describe('a rebuild and its former identity', () => {
+  // 0.2.51 (plan fb667e): an account switch now restarts claude panes through
+  // rebuildPaneViaResume, so a rebuild is routine — and the senders that knew
+  // the pane (cli_send, the commander's dispatches) still hold its old id. The
+  // resumed conversation is the same pane to them, so the old id aliases the
+  // replacement. Covered end to end in switchRestartIdentity.test.ts and
+  // backend/tests/test_switch_restart_identity_handoff.py.
+  it('rebuildPaneViaResume hands the old id to the replacement', () => {
+    const body = block('async function rebuildPaneViaResume(', '\n  } finally {')
+    expect(body).toContain('replacePaneId: paneId')
+    expect(body).toContain('formerPaneIds: [paneId],')
+  })
+
+  // A clean rebuild starts a new conversation: nobody addressing the old one
+  // is asking about it, so it claims no former identity.
+  it('rebuildPaneClean does not', () => {
+    const body = block('async function rebuildPaneClean(', '\n  } finally {')
+    expect(body).toContain('replacePaneId: paneId')
+    expect(body).not.toContain('formerPaneIds')
+  })
 })

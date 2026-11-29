@@ -48,6 +48,7 @@ function harness(sessionOnDisk: boolean | undefined) {
     isPaneMuted: () => false,
     accountFollow: { has: () => false, remove: vi.fn(), add: vi.fn() },
     messagingHoldKey: () => null,
+    messaging: { handOverQueue: vi.fn(), unregisterPane: vi.fn() },
     onKill: vi.fn(async () => {}),
     spawnPane: vi.fn(async () => {
       panes.value.push({ id: 'new', pinnedSessionId: 'sid-new', profileId: 'acct-b' })

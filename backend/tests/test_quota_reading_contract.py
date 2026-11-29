@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from agent_team_backend import quota_failover as qf
-from tests.test_quota_failover import _claude_two_accounts, h, snap, window  # noqa: F401
+from tests.claude_legacy_hot import claude_hot  # noqa: F401 — fixture
+from tests.test_quota_failover import _claude_two_accounts, _ready, _restarted_pane, h, snap, window  # noqa: F401
 
 
 _SHARED_READINGS = json.loads((Path(__file__).resolve().parents[2] / "tests/fixtures/quota-reading-contract.json")
@@ -41,6 +42,7 @@ async def test_untrusted_report_cannot_veto_a_healthy_slot(h):
     assert slot not in h.service._ledger_vetoes("codex", [slot])
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_missing_weekly_window_cannot_confirm_switched_claude_account(h):
     await h.service.set_policy("auto")
     target = await _claude_two_accounts(h)
@@ -130,6 +132,7 @@ async def test_untrusted_report_cannot_close_or_chain_trusted_recovery(h):
 
 
 @pytest.mark.parametrize("change", ["epoch", "slot"])
+@pytest.mark.usefixtures("claude_hot")
 async def test_old_transaction_cannot_be_confirmed_after_manual_account_change(h, change):
     await h.service.set_policy("auto")
     target = await _claude_two_accounts(h)
@@ -148,6 +151,7 @@ async def test_old_transaction_cannot_be_confirmed_after_manual_account_change(h
     assert incident.state == "settling"
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_automatic_hot_switch_rebinds_history_before_next_exhaustion(h):
     await h.service.set_policy("auto")
     target = await _claude_two_accounts(h)
@@ -167,3 +171,69 @@ async def test_automatic_hot_switch_rebinds_history_before_next_exhaustion(h):
     second, _ = await h.service.report(h.report_payload("claude", "pane", idempotency_key="new-slot"))
     assert second.outgoing_slot_id == target
     assert len(h.vault.switch_calls) == 1
+
+
+# ── the same contract on claude's own switch (0.2.51: restart, plan fb667e) ──
+# The tests above pin the hot-swap contract through ``claude_hot``; these run
+# it on the restart switch claude ships with, so the move cannot have dropped
+# the settle confirmation, the stale-switch guard or the history rebind.
+
+async def _claude_restart_committed(h):
+    await h.service.set_policy("auto")
+    target = await _claude_two_accounts(h)
+    owner = h.session()
+    h.pane(owner, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", target)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    tx = h.service.transactions[incident.transaction_ids[0]]
+    assert tx.switch_mode == "restart" and h.vault.switch_calls == []
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    assert tx.state == "committed" and incident.state == "settling"
+    return incident, tx, owner, target
+
+
+async def _settle_restart(h, tx, owner):
+    _restarted_pane(h, owner, tx, "pane-1", "t1-new")
+    # The replacement's terminal.create pins the pane's history to the account
+    # it launches on (ws_handlers' history_pin, the default the switch set).
+    h.history.pin("pane-1", h.store.list()["defaults"]["claude"], ts=h.clock.now())
+    await h.service.settle({"transaction_id": tx.id, "pane_id": "pane-1", "outcome": "resumed",
+                            "session_id": "sess-1", "term_id": "t1-new"})
+
+
+async def test_restart_switch_missing_weekly_window_cannot_confirm_claude_account(h):
+    incident, tx, owner, target = await _claude_restart_committed(h)
+    await _settle_restart(h, tx, owner)
+    h.clock.advance(5)
+    h.service.observe_usage("claude", target, snap("claude", [window("session", 5, 3600)],
+                                                   fetched_at=h.clock.now()))
+    assert incident.state == "settling"
+    h.clock.advance(5)
+    h.service.observe_usage("claude", target, snap("claude", [window("session", 5, 3600), window("weekly", 5, 86400)],
+                                                   fetched_at=h.clock.now()))
+    assert incident.state == "ready" and incident.reason == "quota-confirmed"
+
+
+@pytest.mark.parametrize("change", ["epoch", "slot"])
+async def test_restart_switch_old_transaction_cannot_be_confirmed_after_manual_account_change(h, change):
+    incident, tx, owner, target = await _claude_restart_committed(h)
+    await _settle_restart(h, tx, owner)
+    if change == "epoch":
+        h.service._bump_epoch("claude")
+    else:
+        h.store.set_default("claude", None)
+    h.clock.advance(5)
+    h.service.observe_usage("claude", target, snap("claude", [window("session", 5, 3600), window("weekly", 5, 86400)],
+                                                   fetched_at=h.clock.now()))
+    assert incident.state == "settling"
+
+
+async def test_restart_switch_moves_history_and_next_exhaustion_leaves_the_target(h):
+    incident, tx, owner, target = await _claude_restart_committed(h)
+    assert h.store.list()["defaults"]["claude"] == target
+    await _settle_restart(h, tx, owner)
+    h.clock.advance(5)
+    h.exhausted_reading("claude", target)
+    second, _ = await h.service.report(h.report_payload("claude", "pane-1", idempotency_key="new-slot"))
+    assert second.outgoing_slot_id == target

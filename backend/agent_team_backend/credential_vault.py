@@ -2035,7 +2035,10 @@ class CredentialVault:
         if self._is_macos:
             self._keychain_write(self.claude_login_service(slot), creds.secret)
         else:
-            _write_private(directory / ".credentials.json", creds.secret)
+            # Plain, owner-only: Claude Code reads this file itself. The
+            # vault's own wrapped format (DPAPI on Windows) would leave the
+            # CLI — and read_claude_dir_copy — with bytes it cannot parse.
+            _write_live_file(directory / ".credentials.json", creds.secret)
         if creds.account is not None:
             path = directory / ".claude.json"
             data = _parse_json_dict(_read_text(path)) or {}

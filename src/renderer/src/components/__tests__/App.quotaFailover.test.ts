@@ -121,10 +121,13 @@ describe('quota failover wiring: commit', () => {
   it('keeps the pane\'s scrollback through the restart: serialized before the kill, replayed into the replacement', () => {
     const restart = functionBody('quotaRestartPane')
     expect(restart).toContain('preserveScrollback: true')
-    // Only the quota restart and the API key takeover (reopenOnKey) ask for it;
-    // an ordinary rebuild still relies on the CLI's own resume reprint
-    // (unchanged behaviour).
-    expect(appSource.match(/preserveScrollback: true/g)).toHaveLength(2)
+    // Only the quota restart, the API key takeover (reopenOnKey) and the
+    // deferred claude account-switch restart (0.2.51, plan fb667e: a claude
+    // switch restarts the pane and keeps its history) ask for it; an ordinary
+    // rebuild still relies on the CLI's own resume reprint (unchanged).
+    expect(appSource.match(/preserveScrollback: true/g)).toHaveLength(3)
+    expect(functionBody('restartAgentPanes'))
+      .toContain('...(agentKey === FOLLOW_SWITCH_AGENT ? { preserveScrollback: true } : {}),')
     const rebuild = functionBody('rebuildPaneViaResume')
     const serialized = rebuild.indexOf('serializeScrollback')
     const killed = rebuild.indexOf('await onKill(paneId, { markRemoved: false, force: true, keepInList: true })')
@@ -137,7 +140,9 @@ describe('quota failover wiring: commit', () => {
     // The capture awaits xterm's parser; the pane is re-judged before the kill
     // so work or typing that started during the wait stops the restart.
     expect(rebuild).toContain('scrollbackHandoff = (await serialize?.()) ?? \'\'')
-    const rejudged = rebuild.indexOf("if (messagingHoldKey(paneId) !== null) return 'busy'", serialized)
+    // A forced restart (forceWhenRunning: the switch the user forced) is the
+    // one caller that does not stop here.
+    const rejudged = rebuild.indexOf("if (!opts?.forceWhenRunning && messagingHoldKey(paneId) !== null) return 'busy'", serialized)
     expect(rejudged).toBeGreaterThan(serialized)
     expect(rejudged).toBeLessThan(killed)
     // No term.clear anywhere on this path, and the handoff is display only.
