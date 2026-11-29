@@ -10,7 +10,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef
 import { readXtermTheme } from '@navide/plugin-ui'
 import { trimScreenRows, type ScreenRow } from '@navide/terminal'
 import { paneInputKey } from '../composables/usePaneInputBridge'
-import { presentLiveScreen, trimScreen } from '../lib/richLiveScreen'
+import { liveScreenShownElsewhere, presentLiveScreen, trimScreen } from '../lib/richLiveScreen'
 
 const bridge = inject(paneInputKey, null)
 
@@ -39,7 +39,10 @@ const opened = ref(false)
 const live = computed(() => LIVE_STATUSES.has(status.value))
 const visible = computed(() => {
   if (!screenText.value) return false
-  if (live.value || opened.value) return true
+  if (opened.value) return true
+  // The prompt card is showing this screen raw already: do not show it twice.
+  if (bridge && liveScreenShownElsewhere(bridge.paneId)) return false
+  if (live.value) return true
   return resting.value !== null && screenText.value !== resting.value
 })
 const view = computed(() => presentLiveScreen(screenText.value, agentKey.value))

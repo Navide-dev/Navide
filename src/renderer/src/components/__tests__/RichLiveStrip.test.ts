@@ -6,6 +6,7 @@ import { i18n } from '@navide/plugin-ui/foundation'
 import type { ScreenRow } from '@navide/terminal'
 import RichLiveStrip from '../RichLiveStrip.vue'
 import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInputBridge'
+import { claimLiveScreen } from '../../lib/richLiveScreen'
 
 // The live screen strip: the terminal screen as drawn, shown only while there
 // is something on it the transcript does not have.
@@ -124,6 +125,23 @@ describe('RichLiveStrip', () => {
     await screen.trigger('keydown', { key: 'ArrowUp' })
     await screen.trigger('keydown', { key: 'c', metaKey: true })
     expect((bridge.typeKeys as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual(['\x1b[B', '\r', '2', '\x1b[Z', '\x1bOA'])
+  })
+
+  it('folds while the prompt card shows the same screen raw', async () => {
+    const { bridge } = makeBridge('awaiting')
+    const w = mountStrip(bridge)
+    await nextTick()
+    expect(strip(w).exists()).toBe(true)
+    const release = claimLiveScreen('pane-1')
+    await nextTick()
+    expect(strip(w).exists()).toBe(false)
+    expect(w.find('[data-testid="rich-live"]').exists()).toBe(true)
+    const other = claimLiveScreen('pane-2')
+    release()
+    release()
+    await nextTick()
+    expect(strip(w).exists()).toBe(true)
+    other()
   })
 
   it('stops listening when unmounted', () => {
