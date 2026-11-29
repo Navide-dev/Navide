@@ -136,7 +136,7 @@ def test_rich_image_reads_only_a_path_a_reader_named(tmp_path: Path) -> None:
     assert rich_images.read(str(named)) == {"ok": True, "data_url": "data:image/png;base64," + base64.b64encode(b"\x89PNG").decode()}
     assert rich_images.read(str(other)) == {"ok": False, "error": "unknown-image"}
     secret = tmp_path / "id_rsa"
-    secret.write_text("x")
+    secret.write_text("x", encoding="utf-8")
     image_entry("[Image #2]", str(secret))
     assert rich_images.read(str(secret)) == {"ok": False, "error": "not-an-image"}
 
