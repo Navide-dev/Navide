@@ -869,6 +869,10 @@ class TerminalService:
             if not s.closed and s.metadata.get("pane_mark")
         }
 
+    def live_sessions(self) -> list[TerminalSession]:
+        """Every session whose child is still running (event loop only)."""
+        return [s for s in self._sessions.values() if not s.closed]
+
     def list_session_ids(self) -> list[str]:
         """Ids of all live (not closed) sessions."""
         return [s.id for s in self._sessions.values() if not s.closed]

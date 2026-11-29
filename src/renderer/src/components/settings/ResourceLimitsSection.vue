@@ -14,7 +14,11 @@ import {
   setFocusedReclaimHours,
   setEvolveReclaimMinutes,
   setTestMaxWorkers,
+  setStuckChildTimeoutMinutes,
   setTrackDetached,
+  STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES,
+  STUCK_CHILD_TIMEOUT_MAX_MINUTES,
+  STUCK_CHILD_TIMEOUT_MIN_MINUTES,
   TEST_MAX_WORKERS_MAX,
   TEST_MAX_WORKERS_MIN,
   TEST_MAX_WORKERS_ON_DEFAULT,
@@ -35,7 +39,8 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, trackDetached } = useResourceLimits()
+const { testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached } =
+  useResourceLimits()
 
 function onTestWorkersToggle(on: boolean): void {
   setTestMaxWorkers(on ? TEST_MAX_WORKERS_ON_DEFAULT : 0)
@@ -129,6 +134,19 @@ function onEvolveReclaimValue(event: Event): void {
   // 0 means never, which the switch expresses; the field only takes a grace.
   if (next < EVOLVE_RECLAIM_MIN_MINUTES || !setEvolveReclaimMinutes(next)) {
     input.value = String(evolveReclaimMinutes.value)
+  }
+}
+
+function onStuckChildToggle(on: boolean): void {
+  setStuckChildTimeoutMinutes(on ? STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES : 0)
+}
+
+function onStuckChildValue(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const next = Number(input.value)
+  // 0 means off, which the switch expresses; the field only takes a timeout.
+  if (next < STUCK_CHILD_TIMEOUT_MIN_MINUTES || !setStuckChildTimeoutMinutes(next)) {
+    input.value = String(stuckChildTimeoutMinutes.value)
   }
 }
 </script>
@@ -228,6 +246,37 @@ function onEvolveReclaimValue(event: Event): void {
             :value="evolveReclaimMinutes"
             data-testid="limit-evolve-reclaim-value"
             @change="onEvolveReclaimValue"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-stuck-child"
+        :title="t('settings.limits.stuck-child')"
+        :description="t('settings.limits.stuck-child-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="stuckChildTimeoutMinutes > 0"
+            :aria-label="t('settings.limits.stuck-child')"
+            data-testid="limit-stuck-child-toggle"
+            @update:model-value="onStuckChildToggle"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        v-if="stuckChildTimeoutMinutes > 0"
+        data-settings-section="limits-stuck-child-value"
+        :title="t('settings.limits.stuck-child-value')"
+      >
+        <template #control>
+          <input
+            type="number"
+            :min="STUCK_CHILD_TIMEOUT_MIN_MINUTES"
+            :max="STUCK_CHILD_TIMEOUT_MAX_MINUTES"
+            :value="stuckChildTimeoutMinutes"
+            data-testid="limit-stuck-child-value"
+            @change="onStuckChildValue"
           />
         </template>
       </SettingRow>
