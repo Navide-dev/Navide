@@ -784,6 +784,14 @@
         "yes": "Có",
         "no": "Không",
         "raw": "Navide không đọc được lời nhắc này thành các lựa chọn, nên hiển thị nguyên văn như trên terminal. Phím bạn bấm vẫn được gửi tới CLI."
+      },
+      "live": {
+        "title": "Màn hình trực tiếp",
+        "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal",
+        "open": "Hiện màn hình trực tiếp",
+        "expand": "Hiện toàn bộ màn hình",
+        "collapse": "Thu gọn",
+        "dismiss": "Ẩn cho đến khi màn hình thay đổi"
       }
     }
   },

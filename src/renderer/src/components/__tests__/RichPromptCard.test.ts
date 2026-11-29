@@ -8,6 +8,7 @@ import { nextTick, ref } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import RichPromptCard from '../RichPromptCard.vue'
 import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInputBridge'
+import { liveScreenShownElsewhere } from '../../lib/richLiveScreen'
 
 const PERMISSION = [
   'Bash command',
@@ -219,5 +220,27 @@ describe('RichPromptCard', () => {
     expect(w.find('[data-testid="rich-prompt-raw"]').text()).toContain('Allow execution of: make?')
     await w.find('[data-testid="rich-prompt-card"]').trigger('keydown', { key: 'Enter' })
     expect(typed).toEqual(['\r'])
+  })
+
+  it('claims the live screen while it shows the screen raw, so the strip does not repeat it', async () => {
+    const { w, state, displayStatus } = card('gemini', 'Allow execution of: make?\n  ● Allow once\n  ○ Deny')
+    await nextTick()
+    expect(liveScreenShownElsewhere('p1')).toBe(true)
+    state.screen = PERMISSION
+    await settle()
+    expect(liveScreenShownElsewhere('p1')).toBe(false)
+    state.screen = 'Allow execution of: make?'
+    await settle()
+    expect(liveScreenShownElsewhere('p1')).toBe(true)
+    displayStatus.value = 'running'
+    await settle()
+    expect(liveScreenShownElsewhere('p1')).toBe(false)
+    state.screen = 'Allow execution of: make?'
+    displayStatus.value = 'awaiting'
+    await settle()
+    expect(liveScreenShownElsewhere('p1')).toBe(true)
+    w.unmount()
+    wrapper = undefined
+    expect(liveScreenShownElsewhere('p1')).toBe(false)
   })
 })

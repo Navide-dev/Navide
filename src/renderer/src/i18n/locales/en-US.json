@@ -784,6 +784,14 @@
         "yes": "Yes",
         "no": "No",
         "raw": "Navide couldn't read this prompt as options, so here it is as the terminal shows it. Your keys still go to the CLI."
+      },
+      "live": {
+        "title": "Live screen",
+        "keys-hint": "Click it to use arrow keys and Enter, as in the terminal",
+        "open": "Show the live screen",
+        "expand": "Show the whole screen",
+        "collapse": "Show less",
+        "dismiss": "Hide until the screen changes"
       }
     }
   },

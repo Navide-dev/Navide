@@ -10,6 +10,7 @@ import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { awaitingPromptText, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
 import { readStartupPrompt } from '../lib/startupPrompts'
+import { claimLiveScreen } from '../lib/richLiveScreen'
 
 // The awaiting-prompt watcher's window and step gap (App.vue).
 const SCREEN_LINES = 25
@@ -106,6 +107,23 @@ const prompt = computed<Prompt | null>(() => {
   if (agent === 'grok') return { kind: 'yes-no', text: tail, yes: 'y', no: 'n' }
   return { kind: 'raw', text: tail }
 })
+
+// Shown raw, the prompt is the screen's own text: the live screen strip below
+// folds rather than show the same text twice, until the card shows something
+// else or goes away.
+let releaseScreen: (() => void) | null = null
+watch(
+  () => prompt.value?.kind === 'raw',
+  (raw) => {
+    if (raw && !releaseScreen && bridge) releaseScreen = claimLiveScreen(bridge.paneId)
+    else if (!raw && releaseScreen) {
+      releaseScreen()
+      releaseScreen = null
+    }
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => releaseScreen?.())
 
 // A new prompt takes the keyboard, as the terminal's menu had it — but only
 // from this pane (its input box, its terminal, its header) or from nowhere,

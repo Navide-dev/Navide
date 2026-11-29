@@ -11,6 +11,7 @@ import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
 import RichInterruptBar from './RichInterruptBar.vue'
+import RichLiveStrip from './RichLiveStrip.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
 
@@ -214,6 +215,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
     <div class="rich-dock" data-testid="rich-dock">
       <RichPromptCard />
       <RichInterruptBar />
+      <RichLiveStrip />
       <RichComposer ref="composer" />
     </div>
   </div>
