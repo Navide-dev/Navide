@@ -29,6 +29,10 @@ export const PRINT_OPTIONS: PrintToPDFOptions = {
   printBackground: true,
   margins: { top: MARGIN_IN, bottom: MARGIN_IN, left: MARGIN_IN, right: MARGIN_IN },
 }
+// Paper cannot be clicked open, so every collapsed <details> prints expanded. User-origin
+// !important outranks the page's own rules; the file itself is left untouched.
+export const PRINT_EXPAND_CSS =
+  'details::details-content { content-visibility: visible !important; display: block !important; }'
 
 export type PdfRenderResponse =
   | { ok: true; bytes: number }
@@ -84,6 +88,7 @@ export interface PdfWindow {
   isDestroyed(): boolean
   destroy(): void
   webContents: {
+    insertCSS(css: string, options: { cssOrigin: 'user' }): Promise<string>
     printToPDF(options: PrintToPDFOptions): Promise<Buffer>
     setWindowOpenHandler(handler: () => { action: 'deny' }): void
     on(event: 'will-navigate' | 'will-redirect', listener: (event: { preventDefault(): void }) => void): void
@@ -168,6 +173,7 @@ async function renderOne(
     })
     const printed = (async () => {
       await window.loadURL(url)
+      await window.webContents.insertCSS(PRINT_EXPAND_CSS, { cssOrigin: 'user' })
       return window.webContents.printToPDF(PRINT_OPTIONS)
     })()
     const data = await Promise.race([printed, expired])
