@@ -29,9 +29,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import sys
 from typing import Any
 
+from . import osplat
 from .credential_vault import DEFAULT_SLOT_ID
 from .ipc import make_error, make_response
 from .profiles_store import SUPPORTED_AGENT_KEYS
@@ -40,7 +40,8 @@ log = logging.getLogger(__name__)
 
 
 def _is_macos() -> bool:
-    return sys.platform == "darwin"
+    # Where the Keychain backs the vault (credential_vault, webhook_keystore).
+    return osplat.platform_id == "darwin"
 
 
 # A run this long of token characters is not a name or an email anyone
