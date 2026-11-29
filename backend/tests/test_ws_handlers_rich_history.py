@@ -138,6 +138,56 @@ async def test_a_long_reply_is_cut_and_marked(reader: _Reader, tmp_path: Path) -
     assert turn["truncated"] is True
 
 
+async def test_full_returns_one_cut_reply_whole_on_the_live_scan_worker(
+    reader: _Reader, tmp_path: Path,
+) -> None:
+    long = "x" * (app._HISTORY_REPLY_MAX_CHARS + 5)
+    reader.events = [
+        _ev("agent_active", "short", "user"), _ev("turn_complete", "r0"),
+        _ev("agent_active", "long", "user"), _ev("turn_complete", long),
+    ]
+    _bind(tmp_path, "pane-a", "sess-1")
+    await _call(pane_id="pane-a")  # the page cache holds the cut copy
+    frame = await _call(pane_id="pane-a", full=True, index=1, prompt="long")
+    assert frame["type"] == "rich.history.result"
+    assert frame["payload"] == {"ok": True, "pane_id": "pane-a", "session_id": "sess-1", "index": 1, "reply": long}
+    assert all(t.startswith("tokens-live-scan") for t in reader.threads)
+    # Read uncached every time: nothing whole is kept between requests.
+    await _call(pane_id="pane-a", full=True, index=1)
+    assert len(reader.threads) == 3
+    # The cut page is unchanged by a full read.
+    page = (await _call(pane_id="pane-a"))["payload"]["turns"]
+    assert len(page[1]["reply"]) == app._HISTORY_REPLY_MAX_CHARS
+
+
+async def test_full_finds_a_live_turn_by_when_its_prompt_was_logged(
+    reader: _Reader, tmp_path: Path,
+) -> None:
+    long = "y" * (app._HISTORY_REPLY_MAX_CHARS + 1)
+    first = _ev("agent_active", "same", "user")
+    second = _ev("agent_active", "same", "user")
+    second.timestamp = "2026-11-29T00:00:05Z"
+    reader.events = [first, _ev("turn_complete", "early"), second, _ev("turn_complete", long)]
+    _bind(tmp_path, "pane-a", "sess-1")
+    reply = (await _call(pane_id="pane-a", full=True, started_at="2026-11-29T00:00:05Z", prompt="same"))["payload"]
+    assert (reply["index"], reply["reply"]) == (1, long)
+    # An index that no longer names that turn falls back to the identity.
+    reply = (await _call(pane_id="pane-a", full=True, index=0, started_at="2026-11-29T00:00:05Z", prompt="same"))["payload"]
+    assert reply["index"] == 1
+    assert (await _call(pane_id="pane-a", full=True, started_at="2026-01-01T00:00:00Z"))["payload"] == {
+        "ok": False, "error": "turn-missing",
+    }
+    assert (await _call(pane_id="pane-a", full=True))["payload"] == {"ok": False, "error": "turn-missing"}
+
+
+async def test_full_on_a_sign_in_pane_is_refused(reader: _Reader, tmp_path: Path) -> None:
+    reader.events = [_ev("turn_complete", "token: hunter2")]
+    _bind(tmp_path, "pane-login", "sess-1")
+    login_panes.note("pane-login", {"login_pane": True})
+    assert (await _call(pane_id="pane-login", full=True, index=0))["payload"] == {"ok": False, "error": "login-pane"}
+    assert reader.threads == []
+
+
 async def test_a_shared_store_keeps_only_this_sessions_events(reader: _Reader, tmp_path: Path) -> None:
     reader.events = [
         _ev("turn_complete", "mine", session_id="sess-1"),

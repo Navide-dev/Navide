@@ -764,6 +764,13 @@
       "copied": "已复制",
       "you": "你",
       "truncated": "…（内容过长已截断，完整内容请切回终端）",
+      "full": {
+        "truncated": "…（内容过长，先显示前 10 万字）",
+        "show": "显示全文",
+        "loading": "正在读取全文…",
+        "failed": "读不到全文；可再点一次重试，或切回终端查看。",
+        "rendering": "正在显示全文…（{done}/{total}）"
+      },
       "interrupt": {
         "running": "运行中…",
         "hint": "Esc 中断",

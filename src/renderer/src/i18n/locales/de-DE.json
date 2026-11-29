@@ -764,6 +764,13 @@
       "copied": "Kopiert",
       "you": "Du",
       "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
+      "full": {
+        "truncated": "… (zu lang – die ersten 100.000 Zeichen werden angezeigt)",
+        "show": "Vollständige Antwort anzeigen",
+        "loading": "Vollständige Antwort wird geladen…",
+        "failed": "Die vollständige Antwort konnte nicht geladen werden. Erneut versuchen oder im Terminal ansehen.",
+        "rendering": "Vollständige Antwort wird angezeigt… ({done}/{total})"
+      },
       "interrupt": {
         "running": "Läuft…",
         "hint": "Esc zum Unterbrechen",

@@ -6,7 +6,7 @@
 // CLI's own log; what it already holds shows at once while that runs.
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
+import { renderMarkdown, isSafeLinkHref, canLoadFullReply, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { richCopyText } from '../lib/richCopyText'
@@ -17,6 +17,7 @@ import RichLiveStrip from './RichLiveStrip.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
 import RichTurnSteps from './RichTurnSteps.vue'
+import RichFullReply from './RichFullReply.vue'
 
 const props = defineProps<{
   turns: readonly RichTurn[]
@@ -105,6 +106,20 @@ watch(
   { immediate: true }
 )
 
+/** A cut reply's full text once read back, '' while it is not. */
+function fullText(turn: RichTurn): string {
+  const full = store?.fullReplyFor(turn.id)
+  return full?.status === 'ready' ? full.text : ''
+}
+
+function fullState(turn: RichTurn): string {
+  return store?.fullReplyFor(turn.id)?.status ?? ''
+}
+
+function showFull(turn: RichTurn): void {
+  if (props.paneId) void store?.loadFull(props.paneId, turn)
+}
+
 function reload(): void {
   if (props.paneId) void store?.load(props.paneId)
 }
@@ -155,6 +170,8 @@ function rawFor(node: HTMLElement): string | null {
   if (!turn) return null
   const step = (at: string | undefined) => (at === undefined ? undefined : turn.steps?.[Number(at)])
   if (node.matches('.rich-reply')) {
+    // Shown whole after "show full reply": a whole copy is the whole reply.
+    if (node.dataset.full !== undefined) return fullText(turn) || turn.reply
     if (node.dataset.step === undefined) return turn.reply
     const s = step(node.dataset.step)
     return s?.kind === 'text' ? s.text : null
@@ -323,8 +340,31 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
             </template>
           </RichTurnSteps>
           <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
-          <div v-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" @auxclick="onAuxClick" v-html="item.out.html"></div>
-          <p v-if="item.turn.truncated" class="rich-truncated" data-testid="rich-truncated">{{ $t('pane.rich.truncated') }}</p>
+          <RichFullReply
+            v-if="item.turn.truncated && fullText(item.turn)"
+            :text="fullText(item.turn)"
+            @piece-click="onClick"
+            @aux-click="onAuxClick"
+          />
+          <div v-else-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" @auxclick="onAuxClick" v-html="item.out.html"></div>
+          <p
+            v-if="item.turn.truncated && !fullText(item.turn)"
+            class="rich-truncated"
+            data-copy-skip
+            data-testid="rich-truncated"
+          >
+            <template v-if="paneId && canLoadFullReply(item.turn)">
+              <span>{{ $t(fullState(item.turn) === 'error' ? 'pane.rich.full.failed' : 'pane.rich.full.truncated') }}</span>
+              <button
+                type="button"
+                class="rich-full-btn"
+                data-testid="rich-show-full"
+                :disabled="fullState(item.turn) === 'loading'"
+                @click="showFull(item.turn)"
+              >{{ $t(fullState(item.turn) === 'loading' ? 'pane.rich.full.loading' : 'pane.rich.full.show') }}</button>
+            </template>
+            <template v-else>{{ $t('pane.rich.truncated') }}</template>
+          </p>
         </section>
       </template>
     </div>
@@ -402,10 +442,26 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 @keyframes rich-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rich-reload.spinning { animation: none; } }
 .rich-truncated {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 4px 0 0;
   color: var(--text-secondary);
   font-size: var(--font-xs);
 }
+.rich-full-btn {
+  height: 22px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: var(--font-2xs);
+  padding: 0 8px;
+  cursor: pointer;
+}
+.rich-full-btn:hover:not(:disabled) { border-color: var(--accent-focus); }
+.rich-full-btn:disabled { cursor: default; opacity: 0.7; }
 .rich-turn {
   max-width: 880px;
   margin: 0 auto 20px;

@@ -764,6 +764,13 @@
       "copied": "Copiado",
       "you": "Você",
       "truncated": "…(cortado aqui: volte ao Terminal para ver a resposta completa)",
+      "full": {
+        "truncated": "… (longo demais — mostrando os primeiros 100.000 caracteres)",
+        "show": "Mostrar resposta completa",
+        "loading": "Carregando a resposta completa…",
+        "failed": "Não foi possível carregar a resposta completa. Tente de novo ou mude para o Terminal para vê-la.",
+        "rendering": "Mostrando a resposta completa… ({done}/{total})"
+      },
       "interrupt": {
         "running": "Trabalhando…",
         "hint": "Esc para interromper",
