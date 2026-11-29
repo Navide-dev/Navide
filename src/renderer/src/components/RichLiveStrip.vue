@@ -13,6 +13,7 @@ import { paneInputKey } from '../composables/usePaneInputBridge'
 import { liveScreenShownElsewhere, presentLiveScreen, trimScreen } from '../lib/richLiveScreen'
 import { stripKeyAction } from '../lib/liveScreenKeys'
 import { readMenu } from '../lib/paneAnswerKeys'
+import { extractClipboardImage } from '../platform/terminal/lib/clipboardImage'
 
 const bridge = inject(paneInputKey, null)
 
@@ -154,22 +155,36 @@ function onKeydown(e: KeyboardEvent): void {
   else bridge.typeKeys(action.data)
 }
 
-/** ⌘V (Ctrl+V off macOS) on the strip: the terminal's paste path. */
+/** ⌘V (Ctrl+V off macOS) on the strip: the terminal's paste path — text as
+ *  is, a screenshot written out and its path pasted (lib/clipboardImage.ts). */
 function onPaste(e: ClipboardEvent): void {
-  const text = e.clipboardData?.getData('text/plain') ?? ''
-  if (!bridge || !text) return
+  if (!bridge) return
   e.preventDefault()
-  bridge.insertText(text)
+  const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n')
+  if (text) {
+    bridge.insertText(text)
+    return
+  }
+  const image = extractClipboardImage(e.clipboardData)
+  if (!image) return
+  void bridge.saveClipboardImage(image).then((path) => {
+    if (path) bridge.insertText(path)
+  })
 }
 
+// Rows sit on a whole-pixel grid and the screen has no vertical padding, so a
+// window of COMPACT_ROWS rows scrolled to the bottom starts on a row edge: the
+// top visible row is whole, as in the terminal, never cut by the bar.
+const rowPx = computed(() => Math.ceil(fontSize.value * LINE_HEIGHT))
 const screenStyle = computed(() => {
-  const size = fontSize.value
+  const row = rowPx.value
   return {
-    fontSize: `${size}px`,
-    lineHeight: String(LINE_HEIGHT),
+    fontSize: `${fontSize.value}px`,
+    lineHeight: `${row}px`,
+    '--rich-live-row': `${row}px`,
     color: theme.value.foreground,
     background: theme.value.background,
-    maxHeight: expanded.value ? 'none' : `${Math.ceil(size * LINE_HEIGHT * COMPACT_ROWS) + 12}px`,
+    maxHeight: expanded.value ? 'none' : `${row * COMPACT_ROWS}px`,
   }
 })
 </script>
@@ -267,12 +282,17 @@ const screenStyle = computed(() => {
 .rich-live-btn:hover { border-color: var(--border-default); color: var(--text-primary); }
 .rich-live-screen {
   overflow: auto;
-  padding: 6px 12px;
+  /* No vertical padding: it would shift the row grid off the window's edge. */
+  padding: 0 12px;
+  scroll-snap-type: y proximity;
   font-family: Menlo, Monaco, "Courier New", monospace;
   white-space: pre;
   user-select: text;
   outline: none;
 }
+/* A horizontal scrollbar would take height from the window and cut a row;
+   a screen wider than the strip still scrolls sideways by trackpad. */
+.rich-live-screen::-webkit-scrollbar:horizontal { height: 0; }
 .rich-live-screen:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-focus); }
-.rich-live-row { min-height: 1.2em; }
+.rich-live-row { height: var(--rich-live-row); scroll-snap-align: start; }
 </style>

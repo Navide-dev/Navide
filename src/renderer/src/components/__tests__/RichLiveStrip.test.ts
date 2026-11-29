@@ -193,6 +193,31 @@ describe('RichLiveStrip', () => {
     other()
   })
 
+  it('sizes the window to whole rows, so the top visible row is never cut', async () => {
+    const { bridge } = makeBridge('running')
+    const w = mountStrip(bridge)
+    await nextTick()
+    const el = w.find('[data-testid="rich-live-screen"]').element as HTMLElement
+    // 14px × 1.2 → 17px rows on a whole-pixel grid; 10 rows, no vertical padding.
+    expect(el.style.lineHeight).toBe('17px')
+    expect(el.style.getPropertyValue('--rich-live-row')).toBe('17px')
+    expect(el.style.maxHeight).toBe('170px')
+  })
+
+  it('pastes a screenshot as the terminal does: saved, then its path', async () => {
+    const { bridge } = makeBridge('running')
+    ;(bridge as unknown as { saveClipboardImage: unknown }).saveClipboardImage = vi.fn(async () => '/data/clip-1.png')
+    const w = mountStrip(bridge)
+    await nextTick()
+    const file = new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' })
+    const e = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(e, 'clipboardData', {
+      value: { getData: () => '', items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }], files: [file], types: ['Files'] },
+    })
+    w.find('[data-testid="rich-live-screen"]').element.dispatchEvent(e)
+    await vi.waitFor(() => expect(bridge.insertText).toHaveBeenCalledWith('/data/clip-1.png'))
+  })
+
   it('stops listening when unmounted', () => {
     const { bridge, state } = makeBridge('running')
     mountStrip(bridge).unmount()
