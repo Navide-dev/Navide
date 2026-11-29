@@ -49,8 +49,13 @@ PINNED = {
     "CredentialVault.read_live": "8796ab7fcdb80bb5c3a3df80c50c5e79da71b083f74e38d868a30ac4faf602b5",
     "CredentialVault.write_live": "99c2d40e831a559a12df8fbdbaac8093250e1ad8388b496915bdd36e59e53a10",
     "CredentialVault._app_secret_suffix": "d8c96ee22d696df809fc0a930702a9ff25ebf475623206ffcc0e44b3bf2be6c8",
-    "CredentialVault.read_slot": "6f77b5285aaa76bbaca78b88684aa28bba5eb3017c1f55a0792f41052780c658",
-    "CredentialVault.write_slot": "af404431b2e9cbb22a7e944947627b9b0a9eb502d4e43c6638f11aed4d2693d4",
+    # Re-pinned 2026-11-30 (user-approved 0.2.51 "one login per claude
+    # account", 40ceb22eb): with `claude_single_login()` on, a claude slot read
+    # returns the account's own CLI login and a claude slot write is a no-op.
+    # Both are early returns ahead of the unchanged Keychain/file paths; every
+    # other vendor, and claude with single login off, take the old code.
+    "CredentialVault.read_slot": "c004d040b625c9d1d39a8632a34fbaf55f94b07245e5e88bd007917a89f52523",
+    "CredentialVault.write_slot": "82628a31008efeca491ec5c659631fa39a1e7176f2b5c2c8deff3ea22e1607d9",
 }
 
 #: The owner-only file writer slots use off macOS (and on macOS for files), as

@@ -32,6 +32,7 @@ from agent_team_backend.credential_vault import LiveCredentials
 from agent_team_backend.db import Database
 from agent_team_backend.profiles_store import CliProfilesStore
 from agent_team_backend.quota_failover import QuotaFailoverService
+from tests.claude_legacy_hot import claude_hot  # noqa: F401 — fixture
 
 
 async def test_scoped_login_watch_harvests_completed_login(rig, monkeypatch):
@@ -165,6 +166,7 @@ async def test_login_lock_timeout_responds_without_snapshot_or_pty(rig, monkeypa
         lock.release()
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_manual_hot_switch_announces_only_proven_vault_panes(rig):
     first, second = session(), session()
     old = active_account(rig, "claude")
@@ -209,6 +211,7 @@ async def test_manual_hot_switch_announces_only_proven_vault_panes(rig):
     assert [row["profileId"] for row in changed["hotSwitchedPanes"]] == [None, None]
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_manual_hot_broadcast_drops_rows_overtaken_by_another_window(rig, monkeypatch):
     first, second = session(), session()
     old = active_account(rig, "claude")
@@ -583,6 +586,7 @@ def _tokens(secret: str | None) -> str:
 
 
 @pytest.mark.parametrize("agent_key", ["claude", "codex"])
+@pytest.mark.usefixtures("claude_hot")
 async def test_a_refreshed_token_of_the_same_account_still_switches_and_is_kept(rig, agent_key: str) -> None:
     """The CLI refreshed A's OAuth tokens since the last switch: the live
     credential differs byte-for-byte from A's slot, but it is still A. A
@@ -607,6 +611,7 @@ async def test_a_refreshed_token_of_the_same_account_still_switches_and_is_kept(
 
 
 @pytest.mark.parametrize("agent_key", ["claude", "codex"])
+@pytest.mark.usefixtures("claude_hot")
 async def test_a_different_live_identity_does_not_block_a_manual_switch(rig, agent_key: str) -> None:
     """Someone signed in as C against the live store while the record still
     says A: a manual switch to (non-empty) B still goes through — the user's
@@ -645,6 +650,7 @@ def _failover_proposal(agent_key: str, a: str, b: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("agent_key", ["claude", "codex"])
+@pytest.mark.usefixtures("claude_hot")
 async def test_failover_route_also_switches_after_a_same_account_refresh(rig, agent_key: str) -> None:
     """The second entry point (quota_failover.switch) must agree with the
     manual route: a refreshed A is still A — switch to B, keep the refreshed
@@ -661,6 +667,7 @@ async def test_failover_route_also_switches_after_a_same_account_refresh(rig, ag
 
 
 @pytest.mark.parametrize("agent_key", ["claude", "codex"])
+@pytest.mark.usefixtures("claude_hot")
 async def test_failover_route_refuses_a_different_live_identity_and_leaves_a_untouched(rig, agent_key: str) -> None:
     s = session()
     a, b = _seed_identity_accounts(rig, agent_key, identity_secret(agent_key, "c", 1))
@@ -719,6 +726,7 @@ async def test_codex_same_email_but_another_account_id_is_drift(rig) -> None:
     assert rig.store.list()["defaults"]["codex"] == b
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_claude_refresh_within_the_same_organisation_still_switches(rig) -> None:
     s = session()
     a, b = _seed_identity_accounts(rig, "claude", identity_secret("claude", "a", 2, account_id="org-A"))
@@ -730,6 +738,7 @@ async def test_claude_refresh_within_the_same_organisation_still_switches(rig) -
     assert _tokens(rig.vault.read_live("claude").secret) == "at-b-1"
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_claude_same_email_in_another_organisation_is_drift(rig) -> None:
     s = session()
     a, b = _seed_identity_accounts(rig, "claude", identity_secret("claude", "a", 2, account_id="org-TEAM"))

@@ -31,6 +31,7 @@ from pydantic import ValidationError
 
 from . import (
     agent_messaging,
+    claude_switch_dirs,
     confirm_token,
     device_trust,
     executions_service,
@@ -67,6 +68,7 @@ from .mcp_settings import (
 from .plan_index import resolve_plan_root
 from .stages_store import GraphNonLinearError, StoreNotFound, StoreRefused
 from .plan_provisioning import SPEC_FILENAME, TEMPLATE_FILENAME, ensure_plan_assets
+from .profiles_store import HomeOwnerError
 from .profiles_store import SUPPORTED_AGENT_KEYS as PROFILE_AGENT_KEYS
 from .skills_events import notify_skills_changed
 from .skills_store import (
@@ -2563,17 +2565,26 @@ def _profile_account_view() -> dict:
             # Accounts that signed in inside their own config dir: their row
             # shows that login — the one their panes run on — whatever the
             # swap slot still holds.
+            # Judged the way the spawn judges it (claude_switch_dirs), so the
+            # window's "follows / fixed" reading of a pin matches the backend's.
             dirs: dict[str, dict] = {}
             for sid in slot_ids:
-                if sid == DEFAULT_SLOT_ID:
+                signed_in = claude_switch_dirs.signed_in(app.credential_vault, sid)
+                if sid == DEFAULT_SLOT_ID and not signed_in:
                     continue
-                signed_in = app.credential_vault.account_dir_signed_in(sid)
-                account = app.credential_vault.account_dir_identity(sid) if signed_in else None
+                account = (
+                    app.credential_vault.account_dir_identity(sid)
+                    if signed_in and not claude_switch_dirs.is_home(app.credential_vault, sid)
+                    and sid != DEFAULT_SLOT_ID else None
+                )
                 email = account.get("emailAddress") if isinstance(account, dict) else None
                 email = email if isinstance(email, str) and email else None
                 dirs[sid] = {"signedIn": signed_in, "email": email}
                 if signed_in:
                     rows[sid] = {"email": email or rows[sid].get("email"), "signedIn": True}
+                elif sid == active and not claude_switch_dirs.is_home(app.credential_vault, sid):
+                    # The live login is the ~/.claude owner's, not this account's.
+                    rows[sid] = app.credential_vault.identity(agent_key, sid)
             account_dirs[agent_key] = dirs
         identities[agent_key] = rows
         dupes = {
@@ -2687,6 +2698,34 @@ def _account_dir_for_spawn(
         return ""
     vault.prepare_account_dir(slot)
     return slot
+
+
+def _claude_spawn_slot(payload_profile_id: object, *, login: bool = False) -> tuple[str, bool]:
+    """``(slot, fixed)`` for a regular claude pane (plan fb667e, scheme A):
+    every pane runs on one account's own dir (claude_switch_dirs). A pin whose
+    account is signed in fixes the pane there — an account switch leaves it
+    alone. Anything else follows the active account: an API key account chosen
+    for new panes, else the default, which a switch re-points it to. A sign-in
+    pane (``login``) runs in the dir of the account it signs in. Blocking
+    (directory I/O and, on macOS, a Keychain presence check)."""
+    from . import api_key_accounts, app
+
+    vault = app.credential_vault
+    pin = str(payload_profile_id or "")
+    if pin and (pin == DEFAULT_SLOT_ID or (app.cli_profiles_store.get(pin) or {}).get("agentKey") == "claude"):
+        if login or claude_switch_dirs.signed_in(vault, pin):
+            return pin, not login
+    if login:
+        # A sign-in with no account named (the "live" login) signs the active
+        # account in — inside that account's own dir, never into ~/.claude
+        # unless the active account owns it: another owner's login lives there.
+        active = app.cli_profiles_store.get_default_profile("claude")
+        return (active["id"] if active else DEFAULT_SLOT_ID), False
+    key_slot = api_key_accounts.pane_default_slot("claude")
+    if key_slot:
+        return key_slot, True
+    active = app.cli_profiles_store.get_default_profile("claude")
+    return (active["id"] if active else DEFAULT_SLOT_ID), False
 
 
 def _profile_pin_for_bookkeeping(
@@ -2946,7 +2985,12 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
             return
         async with app.credential_vault.switch_lock(agent_key):
             active_id = app.cli_profiles_store.list()["defaults"].get(agent_key)
-            if active_id is None:
+            single = getattr(app.credential_vault, "claude_single_login", None)
+            if agent_key == "claude" and callable(single) and await vault_to_thread(single):
+                # One login per account: Default's login is in its own dir
+                # unless it owns ~/.claude — never another account's live one.
+                await vault_to_thread(app.credential_vault.clear_claude_login, "__default__")
+            elif active_id is None:
                 clear_fn = getattr(app.credential_vault, "clear_live", None)
                 if callable(clear_fn):
                     await vault_to_thread(clear_fn, agent_key)
@@ -3020,6 +3064,42 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
                 )
             )
             return
+        owns_home = getattr(app.credential_vault, "claude_owns_home", None)
+        if agent_key == "claude" and callable(owns_home) and await vault_to_thread(
+            owns_home, profile_id
+        ):
+            # This account's login IS ~/.claude. Hand the real home to the
+            # built-in Default first, so that login never belongs to no
+            # account; the store refuses the delete until it moved.
+            home_panes = _running_home_terminals(profile_id)
+            if home_panes:
+                await session.send_json(
+                    make_error(
+                        msg_id, msg_type, "HOME_LOGIN_IN_USE",
+                        f"{len(home_panes)} running claude pane(s) use this account's "
+                        "login in ~/.claude; close them before deleting it",
+                        {"count": len(home_panes), "agent_key": agent_key},
+                    )
+                )
+                return
+            from .claude_login_migration import release_claude_home
+
+            try:
+                await vault_to_thread(
+                    release_claude_home, app.credential_vault, app.cli_profiles_store, profile_id
+                )
+            except Exception as err:  # noqa: BLE001 — nothing is deleted then
+                app.log.warning(
+                    "moving ~/.claude away from claude/%s failed: %s", profile_id, type(err).__name__
+                )
+                await session.send_json(
+                    make_error(
+                        msg_id, msg_type, "HOME_OWNER_MOVE_FAILED",
+                        "this account's login in ~/.claude could not be handed to "
+                        "Default; the account was not deleted",
+                    )
+                )
+                return
         # Remove secrets the archived slot dir cannot carry (claude's slot
         # Keychain item + oauth-account.json) and any leftover login home,
         # BEFORE the store renames the slot dir away. Cleanup failures must
@@ -3039,6 +3119,11 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
                 make_error(msg_id, msg_type, "BAD_REQUEST", _profile_error(err))
             )
             return
+        except HomeOwnerError as err:
+            await session.send_json(
+                make_error(msg_id, msg_type, "HOME_OWNER", _profile_error(err))
+            )
+            return
     await _broadcast_profiles_changed("delete")
     await session.send_json(
         make_response(
@@ -3047,6 +3132,25 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
             {"profiles": doc["profiles"], "defaults": doc["defaults"]},
         )
     )
+
+
+def _running_home_terminals(profile_id: str) -> list[str]:
+    """Terminal ids of the live claude panes on the real ~/.claude login:
+    filed under ``profile_id``, or running on no account dir of their own."""
+    from . import app
+
+    running: list[str] = []
+    for tid, owner in list(app._PTY_OWNERS.items()):
+        lookup = getattr(getattr(owner, "terminals", None), "get", None)
+        term = lookup(tid) if callable(lookup) else None
+        if term is None or getattr(term, "closed", False) or term.agent_key != "claude":
+            continue
+        metadata = getattr(term, "metadata", {}) or {}
+        if metadata.get("login_profile_id"):
+            continue
+        if metadata.get("profile_id") == profile_id or not metadata.get(ACCOUNT_DIR_METADATA_KEY):
+            running.append(tid)
+    return running
 
 
 def _running_account_dir_terminals(profile_id: str) -> list[str]:
@@ -3145,7 +3249,29 @@ def _running_login_terminals(agent_key: str, profile_id: str) -> list[tuple[str,
 # .agent-team/plans/cli-claude-hot-swap_abd651.html. codex caches auth in
 # memory (AuthManager::auth_cached) and reloads only on 401 recovery; kimi and
 # grok are unaudited. Add an agent here only with the same kind of evidence.
-HOT_SWAP_AGENTS = frozenset({"claude"})
+# claude left this set in 0.2.51 (plan fb667e, scheme A): each account keeps
+# one login in its own config dir, so a switch re-points and restarts its
+# panes instead of swapping the live credential under them.
+HOT_SWAP_AGENTS: frozenset[str] = frozenset()
+
+
+def _switch_reaches(term: Any) -> bool:
+    """Whether an account switch moves this pane: a claude pane fixed to its
+    account's own dir (``credential_source`` "account-dir") stays put."""
+    return str(term.metadata.get("credential_source") or "") != "account-dir"
+
+
+def _running_switch_terminals(agent_key: str) -> list[str]:
+    """``_running_regular_terminals`` minus the panes a switch does not move."""
+    from . import app
+
+    out: list[str] = []
+    for tid in _running_regular_terminals(agent_key):
+        owner = app._PTY_OWNERS.get(tid)
+        term = owner.terminals.get(tid) if owner is not None else None
+        if term is not None and _switch_reaches(term):
+            out.append(tid)
+    return out
 
 # Switching accounts is a manual, deliberate action. These bounds exist so it
 # stays one: without the quiescence gate a hot-swap agent has no friction left,
@@ -3267,6 +3393,38 @@ async def cli_profiles_account_dir_expired(
         await _broadcast_profiles_changed("account_dir_expired")
 
 
+@handler("cli_profiles.switch_interrupted")
+async def cli_profiles_switch_interrupted(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """A window restarted a pane mid-turn for an account switch (plan fb667e):
+    tell the pane's bound direct chats. The window already shows its own toast
+    and pane badge. ``pane_id`` is the restarted pane, ``previous_pane_id`` the
+    id it had before; ``profile_id`` the account it now runs on."""
+    from . import app
+    from .account_switch_verify import _account_label
+    from .channels import get_manager
+
+    pane_ids = [str(payload.get(k) or "") for k in ("pane_id", "previous_pane_id")]
+    if not any(pane_ids):
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "pane_id is required"))
+        return
+    agent_key = str(payload.get("agent_key") or "claude")
+    profile_id = str(payload.get("profile_id") or DEFAULT_SLOT_ID)
+    told = 0
+    manager = get_manager()
+    if manager is not None:
+        try:
+            told = await manager.notify_switch_interrupted(
+                pane_ids=pane_ids, pane=str(payload.get("pane_name") or "")[:80],
+                to_label=_account_label(app, agent_key, profile_id),
+                to_builtin=profile_id == DEFAULT_SLOT_ID,
+            )
+        except Exception:  # noqa: BLE001 — a notice never fails the caller
+            app.log.exception("account switch: interrupted-turn chat notice failed")
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "told": told}))
+
+
 @handler("cli_profiles.set_pane_default")
 async def cli_profiles_set_pane_default(
     session: "Session", msg_id: str, msg_type: str, payload: dict
@@ -3355,7 +3513,12 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
 
     Hot-swap agents skip the quiescence gate and never get the restart
     broadcast: their CLI re-reads the credential source every request, so live
-    panes land on the new account by themselves."""
+    panes land on the new account by themselves.
+
+    A config-dir agent (claude, ``quota_failover.CONFIG_DIR_SWITCH_AGENTS``)
+    moves no credential at all: the default changes, and the forced restart
+    brings its following panes back on the target account's own dir with
+    ``--resume``. ``needsLogin`` then says whether that dir holds a login."""
     from . import app
 
     agent_key = str(payload.get("agent_key") or "")
@@ -3483,7 +3646,10 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
         # about one live login. It carries that login's fingerprint and is
         # refused once another login is live, so a stale prompt never
         # overwrites, or captures into a slot, a login it did not name.
-        restore_live = bool(payload.get("restore_live"))
+        # A config-dir agent has no live login to restore over: its "switch
+        # back" is the plain switch.
+        moves_credentials = agent_key not in quota_failover.CONFIG_DIR_SWITCH_AGENTS
+        restore_live = bool(payload.get("restore_live")) and moves_credentials
         prompt_live: str | None = None
         prompt_kw: dict[str, Any] = {}
         if restore_live:
@@ -3586,7 +3752,7 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
         # Hot-swap agents re-read their credential source every request, so
         # their panes need neither the gate nor a restart.
         if agent_key not in HOT_SWAP_AGENTS and not payload.get("force"):
-            running_count = len(_running_regular_terminals(agent_key))
+            running_count = len(_running_switch_terminals(agent_key))
             if running_count:
                 await session.send_json(
                     make_error(
@@ -3612,142 +3778,151 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
                 )
             )
             return
-        # A started, unharvested sign-in for the target must land in its slot
-        # BEFORE restore() — restoring the still-empty slot would sign the
-        # live state out and the next capture() would erase the completed
-        # login. ``login_pending`` covers both the isolated login home and a
-        # non-isolated sign-in's parked pre-login snapshot (the vault then
-        # parks the new credential and puts the outgoing one back live).
-        if profile_id is not None and await vault_to_thread(
-            quota_failover.login_pending, app.credential_vault, agent_key, profile_id
-        ):
-            try:
-                await vault_to_thread(
-                    functools.partial(
-                        app.credential_vault.harvest_login_home, agent_key, profile_id,
-                        scope=switch_scope,
-                    )
-                )
-            except Exception as err:  # noqa: BLE001 — credentials untouched, refuse cleanly
-                await session.send_json(
-                    make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
-                )
-                return
-
-        if restore_over_live and prompt_live is not None:
-            # Keep the live login before it is replaced: the profile holding
-            # it becomes the outgoing account (one registered for it when
-            # none does), so the switch below captures it there.
-            from .usage_service import _follow_live_account
-
-            try:
-                live_email = await vault_to_thread(
-                    lambda: app.credential_vault.identity(agent_key, strict=True, **prompt_kw).get("email")
-                )
-            except Exception as err:  # noqa: BLE001 — nothing moved; refuse cleanly
-                await session.send_json(
-                    make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
-                )
-                return
-            followed = await vault_to_thread(
-                _follow_live_account, agent_key, profile_id or DEFAULT_SLOT_ID,
-                live_email or None, switch_scope,
-            )
-            if followed is None:
-                await session.send_json(
-                    make_error(
-                        msg_id, msg_type, "PROFILE_SWAP_FAILED",
-                        f"the live {agent_key} login could not be kept in a profile; nothing was switched",
-                    )
-                )
-                return
-            current_id = None if followed == DEFAULT_SLOT_ID else followed
-        # Nobody is signed in: there is nothing to capture, only the slot to
-        # bring back.
-        restore_only = restore_over_live and prompt_live is None
-
-        # Judged BEFORE the swap, while the slot still holds what will become
-        # live: an empty or dead-token slot signs the CLI out, and the caller
-        # opens a sign-in instead of leaving the user at a "not logged in"
-        # prompt they have to resolve by hand.
-        login_reason = await vault_to_thread(
-            _slot_login_reason, agent_key, profile_id or DEFAULT_SLOT_ID
-        )
-
-        # Is the live credential still the outgoing account's? switch()
-        # begins by capturing live into the outgoing slot; if a sign-in
-        # against the live store (a vendor with no login isolation) already
-        # replaced it, that capture would overwrite the outgoing account's
-        # only copy with someone else's credential. When the target slot is
-        # empty the live credential can only be the target's fresh sign-in:
-        # park it there and bring nothing else live. Otherwise the user's
-        # pick wins: a manual switch is never refused for drift (the
-        # reconcile gate belongs to the quota failover transaction alone),
-        # so the risk is logged and reported as ``warning``.
-        drift = "none" if restore_only else await vault_to_thread(
-            quota_failover.live_drift, app.credential_vault, agent_key,
-            current_id or DEFAULT_SLOT_ID, scope_from,
-        )
         adopted = False
         warning = None
-        target_slot = profile_id or DEFAULT_SLOT_ID
-        if drift == "drifted":
-            target_empty = await vault_to_thread(
-                lambda: app.credential_vault.read_slot(
-                    agent_key, target_slot, **({"scope": switch_scope} if switch_scope else {})
-                ).secret is None
-            )
-            if not target_empty:
-                warning = "live-drift"
-        elif drift == "unverifiable":
-            warning = "live-drift-unverified"
-        if warning is not None:
-            app.log.warning(
-                "manual %s switch %s -> %s: %s; the live credential is captured into "
-                "the outgoing slot as-is", agent_key, current_id or DEFAULT_SLOT_ID,
-                target_slot, warning,
-            )
-        if drift == "drifted" and warning is None:
-            try:
-                await vault_to_thread(
-                    functools.partial(
-                        app.credential_vault.capture, agent_key, target_slot,
-                        **({"scope": switch_scope} if switch_scope else {}),
-                    )
-                )
-            except Exception as err:  # noqa: BLE001 — nothing moved; refuse cleanly
-                await session.send_json(
-                    make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
-                )
-                return
-            adopted = True
-            login_reason = None
+        if not moves_credentials:
+            # Nothing to harvest, capture or restore: the target's login is
+            # already where its panes will run.
+            login_reason = None if await vault_to_thread(
+                claude_switch_dirs.signed_in, app.credential_vault, profile_id or DEFAULT_SLOT_ID,
+            ) else "signed-out"
         else:
-            try:
-                if restore_only:
-                    await vault_to_thread(functools.partial(
-                        app.credential_vault.restore, agent_key,
-                        profile_id or DEFAULT_SLOT_ID, **prompt_kw,
-                    ))
-                else:
+            # A started, unharvested sign-in for the target must land in its slot
+            # BEFORE restore() — restoring the still-empty slot would sign the
+            # live state out and the next capture() would erase the completed
+            # login. ``login_pending`` covers both the isolated login home and a
+            # non-isolated sign-in's parked pre-login snapshot (the vault then
+            # parks the new credential and puts the outgoing one back live).
+            if profile_id is not None and await vault_to_thread(
+                quota_failover.login_pending, app.credential_vault, agent_key, profile_id
+            ):
+                try:
                     await vault_to_thread(
                         functools.partial(
-                            app.credential_vault.switch,
-                            agent_key,
-                            current_id or DEFAULT_SLOT_ID,
-                            profile_id or DEFAULT_SLOT_ID,
+                            app.credential_vault.harvest_login_home, agent_key, profile_id,
                             scope=switch_scope,
                         )
                     )
-            except Exception as err:  # noqa: BLE001 — switch() already rolled the live state back
-                if restore_live:
-                    _record_switch_back(agent_key, f"failed: {err}")
-                await session.send_json(
-                    make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
+                except Exception as err:  # noqa: BLE001 — credentials untouched, refuse cleanly
+                    await session.send_json(
+                        make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
+                    )
+                    return
+
+            if restore_over_live and prompt_live is not None:
+                # Keep the live login before it is replaced: the profile holding
+                # it becomes the outgoing account (one registered for it when
+                # none does), so the switch below captures it there.
+                from .usage_service import _follow_live_account
+
+                try:
+                    live_email = await vault_to_thread(
+                        lambda: app.credential_vault.identity(agent_key, strict=True, **prompt_kw).get("email")
+                    )
+                except Exception as err:  # noqa: BLE001 — nothing moved; refuse cleanly
+                    await session.send_json(
+                        make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
+                    )
+                    return
+                followed = await vault_to_thread(
+                    _follow_live_account, agent_key, profile_id or DEFAULT_SLOT_ID,
+                    live_email or None, switch_scope,
                 )
-                return
-        if restore_live:
-            _record_switch_back(agent_key, "")
+                if followed is None:
+                    await session.send_json(
+                        make_error(
+                            msg_id, msg_type, "PROFILE_SWAP_FAILED",
+                            f"the live {agent_key} login could not be kept in a profile; nothing was switched",
+                        )
+                    )
+                    return
+                current_id = None if followed == DEFAULT_SLOT_ID else followed
+            # Nobody is signed in: there is nothing to capture, only the slot to
+            # bring back.
+            restore_only = restore_over_live and prompt_live is None
+
+            # Judged BEFORE the swap, while the slot still holds what will become
+            # live: an empty or dead-token slot signs the CLI out, and the caller
+            # opens a sign-in instead of leaving the user at a "not logged in"
+            # prompt they have to resolve by hand.
+            login_reason = await vault_to_thread(
+                _slot_login_reason, agent_key, profile_id or DEFAULT_SLOT_ID
+            )
+
+            # Is the live credential still the outgoing account's? switch()
+            # begins by capturing live into the outgoing slot; if a sign-in
+            # against the live store (a vendor with no login isolation) already
+            # replaced it, that capture would overwrite the outgoing account's
+            # only copy with someone else's credential. When the target slot is
+            # empty the live credential can only be the target's fresh sign-in:
+            # park it there and bring nothing else live. Otherwise the user's
+            # pick wins: a manual switch is never refused for drift (the
+            # reconcile gate belongs to the quota failover transaction alone),
+            # so the risk is logged and reported as ``warning``.
+            drift = "none" if restore_only else await vault_to_thread(
+                quota_failover.live_drift, app.credential_vault, agent_key,
+                current_id or DEFAULT_SLOT_ID, scope_from,
+            )
+            adopted = False
+            warning = None
+            target_slot = profile_id or DEFAULT_SLOT_ID
+            if drift == "drifted":
+                target_empty = await vault_to_thread(
+                    lambda: app.credential_vault.read_slot(
+                        agent_key, target_slot, **({"scope": switch_scope} if switch_scope else {})
+                    ).secret is None
+                )
+                if not target_empty:
+                    warning = "live-drift"
+            elif drift == "unverifiable":
+                warning = "live-drift-unverified"
+            if warning is not None:
+                app.log.warning(
+                    "manual %s switch %s -> %s: %s; the live credential is captured into "
+                    "the outgoing slot as-is", agent_key, current_id or DEFAULT_SLOT_ID,
+                    target_slot, warning,
+                )
+            if drift == "drifted" and warning is None:
+                try:
+                    await vault_to_thread(
+                        functools.partial(
+                            app.credential_vault.capture, agent_key, target_slot,
+                            **({"scope": switch_scope} if switch_scope else {}),
+                        )
+                    )
+                except Exception as err:  # noqa: BLE001 — nothing moved; refuse cleanly
+                    await session.send_json(
+                        make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
+                    )
+                    return
+                adopted = True
+                login_reason = None
+            else:
+                try:
+                    if restore_only:
+                        await vault_to_thread(functools.partial(
+                            app.credential_vault.restore, agent_key,
+                            profile_id or DEFAULT_SLOT_ID, **prompt_kw,
+                        ))
+                    else:
+                        await vault_to_thread(
+                            functools.partial(
+                                app.credential_vault.switch,
+                                agent_key,
+                                current_id or DEFAULT_SLOT_ID,
+                                profile_id or DEFAULT_SLOT_ID,
+                                scope=switch_scope,
+                            )
+                        )
+                except Exception as err:  # noqa: BLE001 — switch() already rolled the live state back
+                    if restore_live:
+                        _record_switch_back(agent_key, f"failed: {err}")
+                    await session.send_json(
+                        make_error(msg_id, msg_type, "PROFILE_SWAP_FAILED", _profile_error(err))
+                    )
+                    return
+            if restore_live:
+                _record_switch_back(agent_key, "")
 
         # The credentials moved — count it, whatever happens to the bookkeeping
         # below (a persisted-default failure still leaves the new account live).
@@ -3802,7 +3977,8 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
     # Read-only post-switch check (account_switch_verify): tell the user when
     # the restored login turns out unable to sign in. Skipped when the reply
     # already asked for a sign-in or the live login was adopted as-is.
-    if agent_key == "claude" and login_reason is None and not adopted:
+    if (agent_key == "claude" and agent_key not in quota_failover.CONFIG_DIR_SWITCH_AGENTS
+            and login_reason is None and not adopted):
         _start_switch_login_check(agent_key, profile_id or DEFAULT_SLOT_ID)
     # The usage badges read the active account's credentials — force the poller
     # to re-fetch now so the badge reflects the switch immediately.
@@ -9608,10 +9784,42 @@ async def _terminal_create_impl(
     # an account switch (which swaps only the live credential) never reaches
     # it. ``account_dir_login`` is the sign-in that puts the login there.
     account_dir_slot = ""
+    account_dir_fixed = False
     resume_fallback_id = ""
     account_dir_unshared: list[str] = []
-    if agent_key == "claude" and not login_profile_id:
-        account_dir_login = bool(payload.get("account_dir_login"))
+    if agent_key == "claude" and not login_profile_id and not payload.get("account_dir_login"):
+        # Scheme A (plan fb667e): one login per account, in its own dir. The
+        # pane runs there; the real ~/.claude gets no CLAUDE_CONFIG_DIR at all.
+        vault = app.credential_vault
+        claude_slot, account_dir_fixed = await vault_to_thread(functools.partial(
+            _claude_spawn_slot, metadata.get("profile_id"), login=is_login,
+        ))
+        try:
+            dir_set, dir_remove = await vault_to_thread(claude_switch_dirs.spawn_env, vault, claude_slot)
+            claude_home = await vault_to_thread(claude_switch_dirs.is_home, vault, claude_slot)
+        except Exception as err:  # noqa: BLE001 — the dir could not be prepared
+            app.log.warning("claude account dir %s unavailable; using ~/.claude: %s", claude_slot, err)
+            dir_set, dir_remove, claude_home, account_dir_fixed = {}, [], True, False
+        env.update(dir_set)
+        env_remove = list(env_remove or []) + dir_remove
+        metadata["profile_id"] = claude_slot
+        if not claude_home:
+            account_dir_slot = claude_slot
+            metadata[ACCOUNT_DIR_METADATA_KEY] = claude_slot
+            payload["command"], resume_fallback_id, account_dir_unshared = await vault_to_thread(
+                functools.partial(
+                    _claude_account_dir_check, vault, claude_slot, payload.get("command"),
+                    str(metadata.get("workspace_path") or payload.get("cwd") or ""),
+                )
+            )
+            if resume_fallback_id:
+                app.log.warning(
+                    "claude resume %s is not reachable from account dir %s; "
+                    "starting a new conversation with a handoff prompt",
+                    resume_fallback_id, claude_slot,
+                )
+    elif agent_key == "claude" and not login_profile_id:
+        account_dir_login = True
         try:
             account_dir_slot = await vault_to_thread(functools.partial(
                 _account_dir_for_spawn, agent_key, metadata.get("profile_id"),
@@ -9633,6 +9841,7 @@ async def _terminal_create_impl(
             ))
             return
         if account_dir_slot:
+            account_dir_fixed = True
             dir_set, dir_remove = app.credential_vault.account_dir_spawn_env(account_dir_slot)
             env.update(dir_set)
             env_remove = list(env_remove or []) + dir_remove
@@ -10055,7 +10264,7 @@ async def _terminal_create_impl(
             )
             provenance = quota_failover.pane_auth_scope(
                 agent_key, launch_profile, env=env, env_remove=env_remove or (),
-                account_dir=bool(account_dir_slot),
+                account_dir=account_dir_fixed,
             )
             metadata["launch_profile_id"] = provenance["profileId"]
             metadata["profile_scope"] = provenance["scope"]

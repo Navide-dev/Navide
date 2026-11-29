@@ -29,9 +29,12 @@ export const SPEC = {
   // always carries both, separated only by " · ". Tolerant of any whitespace
   // run between words (a narrow pane hard-wraps mid-phrase); a trailing
   // boundary after /login keeps "/login-helper" / "/login2" below the
-  // threshold.
+  // threshold. The same instruction follows the two other dead-login errors:
+  // "Login reached its time limit" (the login's absolute refresh limit passed,
+  // so it cannot be renewed) and "OAuth token revoked".
   loginExpired: {
-    pattern: /login\s+expired.{0,40}?please run\s+\/login(?:\s|$)/i,
+    pattern:
+      /(?:login\s+expired|login\s+reached\s+its\s+time\s+limit|oauth\s+token\s+(?:has\s+been\s+)?revoked).{0,40}?please run\s+\/login(?:\s|$)/i,
     loginCommand: '/login',
   },
   // Restore-pin self-heals: the turn event's attributed id is adopted directly.

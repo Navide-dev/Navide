@@ -66,12 +66,34 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: (15 min, then every 2 h) and expires after 6 h or at its window's reset
 #: (_watch_stuck / _stuck_due / add_stuck_listener). Detection, ranking, the
 #: budget, the swap and the audit row are unchanged.
+#: usage_service was updated deliberately in 0.2.51 for dead claude logins
+#: (user-authorized 2026-11-30, bug c): poll_once gives an account whose own
+#: config dir login ended an "expired" reading without booting a CLI
+#: (_claude_dead_account_dirs, _dead_dir_snapshot), and every kept claude
+#: reading goes through _tell_claude_login, which marks a dead account dir
+#: and raises (or, on an ok read, clears) the identity notice. Readings,
+#: cooldowns, failover input and the cache are as before.
+#: usage_service was updated deliberately in 0.2.51 for one login per claude
+#: account (plan plan_fb667e scheme A, user-approved 2026-11-30): a claude
+#: sign-in lands in the account's own login, so start_login_watch hands it to
+#: the account-dir watch, and _account_dir_login_watch asks the vault for the
+#: account's one login (claude_signed_in / claude_login_identity — ~/.claude
+#: for its owner). Only the sign-in watches changed; polling, readings and
+#: failover input are as before.
+#: quota_failover was updated deliberately in 0.2.51 for one login per claude
+#: account (plan fb667e, scheme A, user-approved 2026-11-30): claude joins
+#: CONFIG_DIR_SWITCH_AGENTS, whose switch moves no credential — _login_state
+#: reads the target account's own dir (claude_switch_dirs.signed_in), and
+#: _commit skips live_drift, the login-home harvest and vault.switch for those
+#: agents, then persists the default and bumps the epoch as before. Detection,
+#: ranking, the budget, the restart/resume transaction and the audit row are
+#: unchanged; every other vendor's swap is untouched.
 MAIN_DIGESTS = {
     "usage_service": (
-        "369f00219e0f4f05dac97a777b1218b9c1cca147c309bd859fc61605ebe3e247", D7_LOGIN_FUNCTIONS,
+        "dddb6c9eafefa53639ec87e5d592dcac5b79ffe10ee34ab2d828ddc6b7b1236f", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "ea8e535f881c448f310233c169919c9a25be1d3739fc45952f2f97fc57e5eebf", frozenset(),
+        "1a20ab2a901c7b4505bf9eeef4470bbb1aecd534796d66df1137ec2079a1748f", frozenset(),
     ),
 }
 

@@ -344,6 +344,12 @@ def _login_pane_running(agent_key: str, profile_id: str) -> bool:
         return False
 
 
+async def _dead_dir_snapshot() -> dict:
+    """The reading of an account whose own dir holds a dead login: nothing to
+    ask the CLI, the answer is already known."""
+    return _snapshot("claude", "expired", error="the login in this account's folder has ended")
+
+
 def _active_profile_id(agent_key: str) -> str | None:
     store = _get_profiles_store()
     if store is None:
@@ -700,6 +706,13 @@ async def sweep_pending_login_homes() -> None:
 def start_login_watch(agent_key: str, profile_id: str) -> None:
     """Begin the harvest watch for one profile's login home (idempotent while
     a watch for the same profile is still running)."""
+    vault = _get_credential_vault()
+    single = getattr(vault, "claude_single_login", None)
+    if agent_key == "claude" and callable(single) and single():
+        # One login per account: the sign-in lands in the account's own dir
+        # and there is no login home to harvest — watch that login instead.
+        start_account_dir_login_watch(profile_id)
+        return
     key = (agent_key, profile_id)
     task = _login_watches.get(key)
     if task is not None and not task.done():
@@ -760,8 +773,13 @@ async def _account_dir_login_watch(profile_id: str) -> None:
         if vault is None:
             continue
         try:
-            signed_in = await vault_to_thread(vault.account_dir_signed_in, profile_id)
-            identity = await vault_to_thread(vault.account_dir_identity, profile_id)
+            if callable(getattr(vault, "claude_signed_in", None)):
+                # The account's one login: ~/.claude for its owner.
+                signed_in = await vault_to_thread(vault.claude_signed_in, profile_id)
+                identity = await vault_to_thread(vault.claude_login_identity, profile_id)
+            else:
+                signed_in = await vault_to_thread(vault.account_dir_signed_in, profile_id)
+                identity = await vault_to_thread(vault.account_dir_identity, profile_id)
         except Exception:  # noqa: BLE001 — retry on the next tick
             continue
         # The Keychain item can appear a moment before Claude Code records
@@ -1351,6 +1369,58 @@ class UsageService:
 
         return await asyncio.to_thread(_lookup)
 
+    async def _claude_dead_account_dirs(self, slot_ids: list[str]) -> list[str]:
+        """The ``slot_ids`` whose own config dir holds a login that can no
+        longer sign in (``account_dir_login_state`` "ended"). A failed lookup
+        reads as none."""
+        vault = _get_credential_vault()
+        state_of = getattr(vault, "account_dir_login_state", None)
+        if not callable(state_of):
+            return []
+
+        def _lookup() -> list[str]:
+            dead: list[str] = []
+            for slot_id in slot_ids:
+                if slot_id == "__default__":
+                    continue
+                try:
+                    if state_of(slot_id) == "ended":
+                        dead.append(slot_id)
+                except Exception as err:  # noqa: BLE001 — one account must not sink the rest
+                    log.warning("claude account dir state failed for %s: %s", slot_id, err)
+            return dead
+
+        return await asyncio.to_thread(_lookup)
+
+    async def _tell_claude_login(self, slot_id: str, snap: dict, *, account_dir: bool) -> None:
+        """A read that found the account's login dead tells the user once
+        (identity_notice, the same notice a pane's "Login expired" raises) and,
+        for an account dir, stops new panes from opening on it; a good read
+        clears that notice. Best effort."""
+        status = snap.get("status")
+        if status not in ("ok", "expired"):
+            return
+        try:
+            from . import identity_notice
+
+            subject = f"claude:{slot_id}"
+            if status == "ok":
+                await identity_notice.report("cli", subject, identity_notice.OK)
+                return
+            if account_dir:
+                vault = _get_credential_vault()
+                mark = getattr(vault, "mark_account_dir_expired", None)
+                if callable(mark):
+                    await asyncio.to_thread(mark, slot_id)
+            store = _get_profiles_store()
+            profile = store.get(slot_id) if store is not None and slot_id != "__default__" else None
+            label = str(profile.get("name") or "") if profile else ""
+            if slot_id == "__default__":
+                label = "Default"
+            await identity_notice.report("cli", subject, identity_notice.NEEDS_LOGIN, label or slot_id)
+        except Exception as err:  # noqa: BLE001 — telling must not break polling
+            log.warning("usage: login notice for claude account %s failed: %s", slot_id, err)
+
     async def _read_account_dir(self, directory: Path) -> dict:
         async with self._account_dir_read_lock:
             return await fetch_claude_account_dir(directory)
@@ -1392,6 +1462,12 @@ class UsageService:
             # time — each read boots a whole Claude Code.
             for slot_id, directory in await self._claude_account_dirs(parked_slots):
                 claude_coros[slot_id] = functools.partial(self._read_account_dir, directory)
+            # An account whose own dir holds a dead login is not skipped in
+            # silence: its badge reads expired and the user is told.
+            for slot_id in await self._claude_dead_account_dirs(
+                [s for s in parked_slots if s not in claude_coros]
+            ):
+                claude_coros[slot_id] = _dead_dir_snapshot
             parked_slots = [s for s in parked_slots if s not in claude_coros]
             if self._switch_epoch == switch_epoch:
                 break
@@ -1492,6 +1568,7 @@ class UsageService:
                 continue
             cache_changed = self._record_claude_snapshot(slot_id, snap) or cache_changed
             self._notify_failover("claude", slot_id, snap)
+            await self._tell_claude_login(slot_id, snap, account_dir=slot_id != claude_active)
             if slot_id == claude_active and len(claude_tasks) > 1:
                 # The badges follow `usage.changed`, which otherwise waits for
                 # every parked read (each a whole Claude Code boot): publish the

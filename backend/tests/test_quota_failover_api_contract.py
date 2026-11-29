@@ -36,6 +36,7 @@ from agent_team_backend.quota_failover import (
     DEFAULT_SLOT_ID,
     QuotaFailoverService,
 )
+from tests.claude_legacy_hot import claude_hot  # noqa: F401 — fixture
 
 T0 = 1_800_000_000.0  # fixed epoch the fake clock starts at
 
@@ -99,6 +100,14 @@ class FakeVault:
 
     def switch_lock(self, agent_key: str) -> asyncio.Lock:
         return self._locks.setdefault(agent_key, asyncio.Lock())
+
+    # The vault's one-login claude layout (plan fb667e): the built-in Default
+    # owns ~/.claude; a slot a test emptied stands for a dir with no login.
+    def claude_owns_home(self, slot_id: str | None) -> bool:
+        return (slot_id or "__default__") == "__default__"
+
+    def claude_signed_in(self, slot_id: str | None) -> bool:
+        return self.slot_secrets.get(("claude", slot_id or "__default__"), "login") is not None
 
     def switch(self, agent_key: str, from_slot_id: str, to_slot_id: str,
                scope: str | None = None) -> None:
@@ -308,6 +317,7 @@ async def test_policy_defaults_to_notify_and_persists_across_a_backend_restart(r
 
 # ── automatic hot switch on the real registry ────────────────────────────────
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_registry_claude_auto_switches_once_and_budget_counts_one(rig) -> None:
     s = session()
     a, b = two_accounts(rig, "claude", secret=CLAUDE_OK_SECRET)
@@ -342,6 +352,7 @@ async def test_registry_claude_auto_switches_once_and_budget_counts_one(rig) -> 
     assert ("epoch", "claude", b) in rig.announced
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_manual_choice_from_two_windows_swaps_once_and_costs_no_auto_budget(rig) -> None:
     """notify: both windows report the same exhaustion into one incident; the
     announcement's button pressed in each window moves credentials once."""
@@ -373,6 +384,7 @@ async def test_manual_choice_from_two_windows_swaps_once_and_costs_no_auto_budge
     assert state["budget"]["claude"]["used"] == 0
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_stale_epoch_after_a_manual_switch_and_malformed_proposals_are_refused(rig) -> None:
     s = session()
     a, b = two_accounts(rig, "claude", secret=CLAUDE_OK_SECRET)
@@ -425,6 +437,7 @@ async def test_untrusted_or_wrong_signal_reports_never_switch(rig) -> None:
     assert ok(await call(s, "quota_failover.get_state", {}, msg_id="st"))["budget"]["claude"]["used"] == 0
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_swap_failure_stops_the_automatic_run_without_trying_the_next_candidate(rig) -> None:
     s = session()
     a, b = two_accounts(rig, "claude", secret=CLAUDE_OK_SECRET)
@@ -616,6 +629,7 @@ async def _report_waiting_for_switch_lock(rig, s):
                 lock.release()
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_auto_turned_off_while_the_switch_lock_is_held_does_not_swap(rig) -> None:
     """The window between deciding and moving credentials: a hot switch that
     is waiting for the agent's switch lock must re-check the policy once it
@@ -645,6 +659,7 @@ async def test_auto_turned_off_while_the_switch_lock_is_held_does_not_swap(rig) 
     assert ok(await call(s, "quota_failover.get_state", {}, msg_id="st"))["budget"]["claude"]["used"] == 0
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_switch_waiting_for_the_lock_proceeds_when_nothing_changed(rig) -> None:
     """The twin of the test above: waiting for the lock is not itself a
     refusal. With the policy untouched the swap runs once the lock frees."""
@@ -682,6 +697,7 @@ def incident_state(s: app.Session, rig: SimpleNamespace, incident_id: str) -> st
     return rig.service.incidents[incident_id].state
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_only_a_fresh_positive_reading_of_the_target_after_the_commit_settles(rig) -> None:
     s, a, b, tx = await _committed_claude(rig)
     inc = tx["incidentId"]
@@ -715,6 +731,7 @@ async def test_only_a_fresh_positive_reading_of_the_target_after_the_commit_sett
     assert rig.vault.switch_calls == [("claude", a, b, None)]  # settling never switches again
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_target_also_exhausted_or_no_evidence_in_time_stops_and_never_retries(rig) -> None:
     s, a, b, tx = await _committed_claude(rig)
     inc = tx["incidentId"]
@@ -753,6 +770,7 @@ def find_recent_transaction(state: dict[str, Any], tx_id: str) -> dict[str, Any]
     return next((row for row in state["recentTransactions"] if row["id"] == tx_id), None)
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_terminal_states_reach_the_renderer_through_get_state_and_the_changed_event(rig) -> None:
     """ready / notify-stopped close the incident; the window still has to
     show the announcement and offer the manual switch-back, so both the
@@ -804,6 +822,7 @@ def claude_secret(tag: str) -> str:
     }})
 
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_partial_commit_never_lets_a_later_switch_capture_live_b_into_slot_a(rig, monkeypatch) -> None:
     """Credentials moved A -> B but persisting the default failed: the store
     still says A while B is live. Whatever is asked next — the failover
@@ -931,6 +950,7 @@ async def test_partial_commit_never_lets_a_later_switch_capture_live_b_into_slot
 
 # ── deadlines fire from the event loop itself ─────────────────────────────────
 
+@pytest.mark.usefixtures("claude_hot")
 async def test_deadlines_fire_without_polling_or_a_renderer(rig, monkeypatch) -> None:
     """The prepare and settle deadlines are ``loop.call_later`` timers armed
     by the handlers themselves: nothing polls, no usage reading and no

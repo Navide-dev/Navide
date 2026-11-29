@@ -48,7 +48,7 @@ LAPSES = (NEEDS_LOGIN, EXPIRED, EXPIRING)
 KIND_LAPSES = {
     "cloud": (NEEDS_LOGIN,),
     "marketplace": (EXPIRING, EXPIRED, NEEDS_LOGIN),
-    "cli": (NEEDS_LOGIN,),
+    "cli": (NEEDS_LOGIN, EXPIRING),
     "bot": (NEEDS_LOGIN,),
 }
 
@@ -79,7 +79,8 @@ def _load() -> dict[str, str]:
     if _notified is None:
         try:
             raw = json.loads(_state_path().read_text(encoding="utf-8"))
-            _notified = {str(k): str(v) for k, v in raw.items() if v in LAPSES} if isinstance(raw, dict) else {}
+            _notified = ({str(k): str(v) for k, v in raw.items() if str(v).split("@", 1)[0] in LAPSES}
+                         if isinstance(raw, dict) else {})
         except (OSError, ValueError):
             _notified = {}
     return _notified
@@ -98,9 +99,11 @@ def _save(notified: dict[str, str]) -> None:
         log.warning("identity notices: could not save the notified list: %s", err)
 
 
-def _transition(key: str, status: str) -> str | None:
-    """``"notify"`` for a new lapse (or a different one), ``"clear"`` for a
+def _transition(key: str, status: str, stage: str = "") -> str | None:
+    """``"notify"`` for a new lapse (or a different one, or a later ``stage``
+    of the same one: the 2-day reminder after the 7-day one), ``"clear"`` for a
     recovery of a told lapse, None when nothing changed."""
+    told = f"{status}@{stage}" if stage else status
     with _lock:
         notified = _load()
         before = notified.get(key)
@@ -110,9 +113,9 @@ def _transition(key: str, status: str) -> str | None:
             del notified[key]
             _save(notified)
             return "clear"
-        if before == status:
+        if before == told:
             return None
-        notified[key] = status
+        notified[key] = told
         _save(notified)
         return "notify"
 
@@ -124,13 +127,15 @@ def _mask(label: str) -> str:
     return _TOKEN_SHAPE.sub("***", redact.mask_emails(redact.redact_text(str(label or "").strip())))[:LABEL_MAX]
 
 
-async def report(kind: str, subject: str, status: str, label: str = "", *, days: int | None = None) -> str | None:
+async def report(kind: str, subject: str, status: str, label: str = "", *, days: int | None = None,
+                 stage: str = "") -> str | None:
     """Record ``kind``/``subject`` as ``status``; tell the windows and the chats
-    on a new lapse, clear on a recovery. Returns what happened."""
+    on a new lapse (or a new ``stage`` of it), clear on a recovery. Returns
+    what happened."""
     if kind not in KIND_LAPSES or status not in (OK, *KIND_LAPSES[kind]):
         raise ValueError(f"unknown identity notice {kind!r}/{status!r}")
     key = f"{kind}:{subject}"
-    change = _transition(key, status)
+    change = _transition(key, status, stage)
     if change is None:
         return None
     from . import app
@@ -156,10 +161,49 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
         manager = get_manager()
         if manager is not None:
             await manager.notify_identity(kind, status, label=name, platform=subject.split(":", 1)[0],
-                                          days=payload.get("days"))
+                                          days=payload.get("days"), relogin=_relogin_target(kind, subject))
     except Exception as err:  # noqa: BLE001
         log.warning("identity notices: the chat notice failed: %s", err)
     return change
+
+
+def _relogin_target(kind: str, subject: str) -> tuple[str, str] | None:
+    """(agent, profile id) a CLI account's notice can offer a sign-in for:
+    ``cli`` subjects are ``<agent>:<profile id>[:<part>]``. None for the
+    built-in Default account, which signs in from Settings."""
+    if kind != "cli":
+        return None
+    agent, _, rest = subject.partition(":")
+    profile_id = rest.split(":", 1)[0]
+    if not agent or not profile_id or profile_id == "__default__":
+        return None
+    return agent, profile_id
+
+
+SIGN_IN_REQUESTED_EVENT = "identity.sign_in_requested"
+
+
+async def request_sign_in(agent: str, profile_id: str) -> bool:
+    """A chat notice's "sign in again" was pressed: ask ONE Navide main window
+    to open that account's sign-in (the same pane Settings → Accounts opens).
+    False when the account is unknown or no main window is open."""
+    from . import app
+    from .ipc import make_event
+
+    store = getattr(app, "cli_profiles_store", None)
+    profile = store.get(profile_id) if store is not None else None
+    if profile is None or profile.get("agentKey") != agent:
+        return False
+    windows = [s for s in list(app._SESSIONS) if not s.dead and app.is_main_window(s)]
+    if not windows:
+        return False
+    event = make_event(SIGN_IN_REQUESTED_EVENT, {"agentKey": agent, "profileId": profile_id})
+    try:
+        await windows[0].send_json(event)
+    except Exception as err:  # noqa: BLE001
+        log.warning("identity notices: the sign-in request failed: %s", err)
+        return False
+    return True
 
 
 # ── What is read here: the Cloud link and the chat bots ─────────────────────
@@ -185,6 +229,10 @@ async def check_once() -> None:
     status = cloud_status()
     if status is not None:
         await report("cloud", "account", status)
+    # A claude login nearing its hard limit (read every 30 minutes, timestamps only).
+    from . import claude_login_expiry
+
+    await claude_login_expiry.check()
     from .channels import get_manager
 
     manager = get_manager()

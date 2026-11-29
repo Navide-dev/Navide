@@ -45,6 +45,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -159,6 +160,10 @@ _PRE_LOGIN_SNAPSHOT_FILE = ".pre-login-live.json"
 # home (``PROFILE_HOME_DIRNAME``) on purpose: the legacy promotion and the
 # login harvest read that home and may delete its Keychain item.
 ACCOUNT_DIR_DIRNAME = "config-dir"
+
+# Beside the config dir, in the slot dir: the change stamp of a config-dir
+# login a pane reported expired (``mark_account_dir_expired``). Not a secret.
+_ACCOUNT_DIR_EXPIRED_FILE = ".config-dir-expired"
 
 # Entries of ~/.claude an account dir shares with the real home by symlink, so
 # sessions, settings (Navide's hooks) and the user's skills follow the user,
@@ -308,6 +313,54 @@ def _claude_credential_is_wiped(secret: str | None) -> bool:
     return not (oauth.get("accessToken") or oauth.get("refreshToken"))
 
 
+def _finite_ms(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def claude_login_ends_at(secret: str | None) -> float | None:
+    """Epoch-ms end of a claude login (``refreshTokenExpiresAt``): the hard
+    limit no renewal moves. None when the credential does not carry it. Only
+    the timestamp leaves this function."""
+    data = _parse_json_dict(secret)
+    oauth = data.get("claudeAiOauth") if data else None
+    return _finite_ms(oauth.get("refreshTokenExpiresAt")) if isinstance(oauth, dict) else None
+
+
+def claude_login_usable(secret: str | None, *, now_ms: float | None = None) -> bool:
+    """Whether a claude credential can still sign in: both tokens present, no
+    ``loginEnded`` recorded by Claude Code (it writes ``"time_limit"`` when the
+    hard limit passed), and the hard limit not passed."""
+    data = _parse_json_dict(secret)
+    oauth = data.get("claudeAiOauth") if data else None
+    if not isinstance(oauth, dict) or not oauth.get("accessToken") or not oauth.get("refreshToken"):
+        return False
+    if oauth.get("loginEnded"):
+        return False
+    ends = _finite_ms(oauth.get("refreshTokenExpiresAt"))
+    now = time.time() * 1000 if now_ms is None else now_ms
+    return ends is None or ends > now
+
+
+def claude_login_freshness(secret: str | None) -> tuple[float, float] | None:
+    """How new a claude login is, as a sortable key: its hard sign-in limit
+    (``claude_login_ends_at``; 0 when absent), then its access-token expiry
+    (``expiresAt`` — set when the token was obtained, so it orders two logins
+    by when they were taken). None when neither is readable: nothing can be
+    proven then. Says nothing about whether the login is usable
+    (``claude_login_usable`` does)."""
+    data = _parse_json_dict(secret)
+    oauth = data.get("claudeAiOauth") if data else None
+    if not isinstance(oauth, dict):
+        return None
+    ends = claude_login_ends_at(secret)
+    taken = _finite_ms(oauth.get("expiresAt"))
+    if ends is None and taken is None:
+        return None
+    return (ends or 0.0, taken or 0.0)
+
+
 class CredentialVaultError(RuntimeError):
     """A credential read/write against the live location or a slot failed."""
 
@@ -452,6 +505,7 @@ class CredentialVault:
         security_runner: SecurityRunner | None = None,
         platform: str | None = None,
         stores=None,
+        home_owner: Callable[[str], str] | None = None,
     ) -> None:
         self._root = Path(canonical_path_str(root or default_profiles_root()))
         self._real_home = Path(real_home or Path.home())
@@ -459,9 +513,9 @@ class CredentialVault:
         self._platform = platform or sys.platform
         self._switch_locks: dict[str, asyncio.Lock] = {}
         self.stores = stores
-        # Account dirs whose login a pane reported expired, keyed to the
-        # login's change stamp at that moment (see mark_account_dir_expired).
-        self._expired_dir_logins: dict[str, str] = {}
+        # ``CliProfilesStore.get_home_owner``: which slot's login lives in the
+        # real home. None (tests, tools) = the built-in Default, as before.
+        self.home_owner = home_owner
 
     def switch_lock(self, agent_key: str) -> asyncio.Lock:
         """Per-agent lock serializing credential swaps and opportunistic
@@ -950,6 +1004,10 @@ class CredentialVault:
         self, agent_key: str, slot_id: str, *, scope: str | None = None
     ) -> LiveCredentials:
         slot = self.slot_dir(agent_key, slot_id)
+        if agent_key == "claude" and self.claude_single_login():
+            # One login per account: the "slot" is that login, wherever the
+            # account's CLI keeps it. Navide holds no copy of its own.
+            return self.read_claude_login(slot_id)
         if agent_key == "claude":
             if self._is_macos:
                 secret = self._keychain_read(self._slot_service(agent_key, slot_id))
@@ -991,6 +1049,8 @@ class CredentialVault:
         account owns the live location, a parked account its slot snapshot.
         Read-only: never captures, restores, switches, or writes credentials.
         """
+        if self.claude_single_login():
+            return self.read_claude_login(slot_id)
         return self.read_live("claude") if active else self.read_slot("claude", slot_id)
 
     def write_slot(
@@ -1002,6 +1062,12 @@ class CredentialVault:
         scope: str | None = None,
     ) -> None:
         slot = self.slot_dir(agent_key, slot_id)
+        if agent_key == "claude" and self.claude_single_login():
+            # No Navide copy of a claude login exists any more: Claude Code
+            # keeps the account's one login in its own dir. A caller still
+            # mirroring into a slot (switch capture, harvests) changes nothing.
+            log.info("claude slot %s is not written: one login per account", slot_id)
+            return
         if agent_key == "claude":
             # A wiped credential holds no token to store, and writing it would
             # replace the account's only surviving refresh token with empty
@@ -1165,7 +1231,12 @@ class CredentialVault:
     def restore(self, agent_key: str, slot_id: str, *, scope: str | None = None) -> None:
         """Make ``slot_id`` the active account: its slot content becomes the
         live credentials, and an empty slot clears them (the CLI then prompts
-        a fresh login)."""
+        a fresh login). A claude account never moves its login into the live
+        location once each account keeps its own (``claude_single_login``):
+        a no-op, so a switch cannot overwrite the home owner's login."""
+        if agent_key == "claude" and self.claude_single_login():
+            log.info("claude login of %s not restored to live: one login per account", slot_id)
+            return
         self.write_live(agent_key, self.read_slot(agent_key, slot_id, scope=scope), scope=scope)
         self._sign_in_pending_live_marker(agent_key, slot_id).unlink(missing_ok=True)
 
@@ -1238,6 +1309,8 @@ class CredentialVault:
         claude credential whose tokens were wiped counts as nothing.
         Returns True when something was harvested."""
         self.require_store_mutation(agent_key)
+        if agent_key == "claude" and self.claude_single_login():
+            return False
         if not self.slot_is_empty(agent_key, slot_id, scope=scope):
             return False
         creds = self.read_live(agent_key, scope=scope)
@@ -1450,14 +1523,14 @@ class CredentialVault:
                 json.dumps({"secret": live.secret, "scope": scope}),
             )
             return {}, []
+        if agent_key == "claude":
+            # One login per account: the sign-in lands where the account runs
+            # (``claude_config_dir``) and Claude Code keeps it there — no
+            # login home, nothing for Navide to harvest, copy or put live.
+            return self.claude_spawn_env(slot_id, login=True)
         home = self.login_home_path(agent_key, slot_id)
         secret_files.make_private_dir(home)  # the home will hold fresh secrets
         home_str = canonical_path_str(home)
-        if agent_key == "claude":
-            # Claude derives its Keychain item name from the literal
-            # CLAUDE_CONFIG_DIR string; the canonical path here must match the
-            # one harvest_login_home hashes later, byte for byte.
-            return {"CLAUDE_CONFIG_DIR": home_str}, list(CLAUDE_ENV_OVERRIDES)
         if spec is not None and spec.login_home_env is not None:
             return {spec.login_home_env: home_str}, []
         # grok: HOME shim; its .grok dir lives one level in.
@@ -1561,6 +1634,11 @@ class CredentialVault:
         home = self.login_home_path(agent_key, slot_id)
         if not home.is_dir():
             return False
+        if agent_key == "claude" and self.claude_single_login():
+            # A login home left from before one login per account is folded
+            # into the account's login by the startup migration, which
+            # compares the copies; harvesting it into a slot would not count.
+            return False
         if self._login_home_is_stale(agent_key, slot_id, home):
             log.info("discarding stale %s login home for slot %s", agent_key, slot_id)
             if agent_key == "claude" and self._is_macos:
@@ -1617,9 +1695,11 @@ class CredentialVault:
     def account_dir_path(self, slot_id: str) -> Path:
         """The claude account's own ``CLAUDE_CONFIG_DIR``. Byte-for-byte
         stable: Claude Code names the Keychain item after a hash of this exact
-        string. The built-in Default account is the real ``~/.claude`` and has
-        none."""
-        if not slot_id or slot_id == DEFAULT_SLOT_ID:
+        string. The built-in Default account has one only once another
+        account owns the real ``~/.claude`` (see ``claude_home_owner``)."""
+        if not slot_id or (
+            slot_id == DEFAULT_SLOT_ID and self.claude_home_owner() == DEFAULT_SLOT_ID
+        ):
             raise ValueError("the Default account uses the real ~/.claude")
         return Path(canonical_path_str(self.slot_dir("claude", slot_id) / ACCOUNT_DIR_DIRNAME))
 
@@ -1659,37 +1739,65 @@ class CredentialVault:
         except OSError:
             return False, None
 
+    def _account_dir_expired_marker(self, slot_id: str) -> Path:
+        return self.slot_dir("claude", slot_id) / _ACCOUNT_DIR_EXPIRED_FILE
+
+    def _account_dir_expired_stamp(self, slot_id: str) -> str | None:
+        raw = _read_private_text(self._account_dir_expired_marker(slot_id))
+        return (raw.strip() or None) if raw is not None else None
+
+    def account_dir_secret(self, slot_id: str) -> str | None:
+        """The login Claude Code keeps in the account's own config dir: its
+        path-hashed Keychain item on macOS, ``.credentials.json`` elsewhere.
+        None when the dir or its login does not exist. Read only to judge the
+        login's state and end time; never logged or copied."""
+        directory = self.account_dir_path(slot_id)
+        if not directory.is_dir():
+            return None
+        if self._is_macos:
+            return self._keychain_read(legacy_claude_keychain_service(directory))
+        return _read_text(directory / ".credentials.json")
+
+    def account_dir_login_state(self, slot_id: str) -> str:
+        """``"absent"`` (no login in the dir), ``"ended"`` (Claude Code emptied
+        its tokens, recorded ``loginEnded``, or its hard limit passed) or
+        ``"signed-in"``. Blocking (``security`` on macOS)."""
+        present, _ = self._account_dir_login_stamp(slot_id)
+        if not present:
+            return "absent"
+        return "signed-in" if claude_login_usable(self.account_dir_secret(slot_id)) else "ended"
+
     def account_dir_signed_in(self, slot_id: str) -> bool:
-        """Whether the account has signed in inside its own config dir. A
-        presence check only: Claude Code owns the credential and refreshes it,
-        so Navide never reads it. A login a pane reported expired does not
-        count until it changes — a new sign-in rewrites it. Blocking (a
-        ``security`` call on macOS)."""
+        """Whether the account's own config dir holds a login that can still
+        sign in. A dead one (see ``account_dir_login_state``) does not count,
+        and neither does one a pane reported expired, until it changes — a new
+        sign-in rewrites it. The mark survives a restart. Blocking."""
         if self.is_api_key_slot("claude", slot_id):
             return True
         present, stamp = self._account_dir_login_stamp(slot_id)
         if not present:
             return False
-        expired_at = self._expired_dir_logins.get(slot_id)
-        if expired_at is None:
-            return True
-        if stamp is not None and stamp != expired_at:
-            self._expired_dir_logins.pop(slot_id, None)
-            return True
-        return False
+        expired_at = self._account_dir_expired_stamp(slot_id)
+        if expired_at is not None:
+            if stamp is None or stamp == expired_at:
+                return False
+            self._account_dir_expired_marker(slot_id).unlink(missing_ok=True)
+        return claude_login_usable(self.account_dir_secret(slot_id))
 
     def mark_account_dir_expired(self, slot_id: str) -> bool:
-        """A pane on this account dir reported its login expired. Claude Code
-        empties the tokens in place after ``invalid_grant`` and the item stays,
-        so presence alone would keep sending panes to a dead login. Until the
+        """A pane on this account dir reported its login expired. Until the
         login changes the dir no longer counts as signed in, and panes fall
         back to the live credential. Returns False when no change stamp can be
-        read — nothing could ever clear the mark, so none is set. In memory:
-        a restart re-learns it from the next pane that hits it."""
+        read — nothing could ever clear the mark, so none is set. Kept in the
+        slot dir, so a restart does not send panes back to the dead login."""
         present, stamp = self._account_dir_login_stamp(slot_id)
         if not present or stamp is None:
             return False
-        self._expired_dir_logins[slot_id] = stamp
+        try:
+            _write_private(self._account_dir_expired_marker(slot_id), stamp)
+        except (OSError, CredentialVaultError) as err:
+            log.warning("cannot record the expired config-dir login of %s: %s", slot_id, err)
+            return False
         return True
 
     def account_dir_identity(self, slot_id: str) -> dict | None:
@@ -1755,6 +1863,187 @@ class CredentialVault:
             {"CLAUDE_CONFIG_DIR": os.fspath(self.account_dir_path(slot_id))},
             list(CLAUDE_ENV_OVERRIDES),
         )
+
+    # ---- one login per claude account ----
+    #
+    # Every claude account keeps exactly one login, in its own config dir, and
+    # Claude Code refreshes it there. One account — recorded in the profiles
+    # store — owns the real ``~/.claude``; every other one, the built-in
+    # Default included once it is not the owner, has ``account_dir_path``.
+
+    def claude_single_login_marker(self) -> Path:
+        return self._root / "claude" / ".single-login"
+
+    def claude_single_login(self) -> bool:
+        """Set by ``claude_login_migration`` once the home owner is recorded:
+        from then on no claude login is copied into a slot or into the live
+        location — each account's one login stays where its CLI keeps it."""
+        return self.claude_single_login_marker().exists()
+
+    def read_claude_login_home(self, slot_id: str, *, strict: bool = False) -> LiveCredentials:
+        """A login left in the account's pre-migration login home (an
+        unfinished or unharvested sign-in), for the migration to compare."""
+        home = self.login_home_path("claude", slot_id)
+        if not home.is_dir():
+            return LiveCredentials()
+        secret = None
+        if self._is_macos:
+            secret = self._keychain_read(legacy_claude_keychain_service(home), strict=strict)
+        if secret is None:
+            secret = _read_text(home / ".credentials.json")
+        parsed = _parse_json_dict(_read_text(home / ".claude.json"))
+        account = parsed.get("oauthAccount") if parsed else None
+        return LiveCredentials(secret=secret, account=account if isinstance(account, dict) else None)
+
+    def remove_claude_login_home(self, slot_id: str) -> None:
+        home = self.login_home_path("claude", slot_id)
+        if self._is_macos:
+            self._keychain_delete(legacy_claude_keychain_service(home))
+        shutil.rmtree(home, ignore_errors=True)
+
+    def read_claude_slot_copy(self, slot_id: str, *, strict: bool = False) -> LiveCredentials:
+        """The Navide slot copy of a claude login (pre-migration storage),
+        whatever ``claude_single_login`` says."""
+        slot = self.slot_dir("claude", slot_id)
+        if self._is_macos:
+            secret = self._keychain_read(self._slot_service("claude", slot_id), strict=strict)
+        else:
+            secret = _read_private_text(slot / _SLOT_FILES["claude"])
+        parsed = _parse_json_dict(_read_private_text(slot / _OAUTH_ACCOUNT_SLOT_FILE))
+        return LiveCredentials(secret=secret, account=parsed)
+
+    def remove_claude_slot_copy(self, slot_id: str) -> None:
+        """Delete the Navide slot copy of a claude login (its display
+        account file stays: it names the account, it holds no secret)."""
+        if self._is_macos:
+            self._keychain_delete(self._slot_service("claude", slot_id))
+        (self.slot_dir("claude", slot_id) / _SLOT_FILES["claude"]).unlink(missing_ok=True)
+        self._sign_in_pending_live_marker("claude", slot_id).unlink(missing_ok=True)
+
+    def claude_home_owner(self) -> str:
+        """The slot id whose login lives in the real ``~/.claude``."""
+        if self.home_owner is None:
+            return DEFAULT_SLOT_ID
+        return self.home_owner("claude") or DEFAULT_SLOT_ID
+
+    def claude_owns_home(self, slot_id: str | None) -> bool:
+        return (slot_id or DEFAULT_SLOT_ID) == self.claude_home_owner()
+
+    def claude_config_dir(self, slot_id: str | None) -> Path:
+        """The one directory a claude account's login lives in: the real
+        ``~/.claude`` for the home owner, its own config dir otherwise. The
+        only answer to "where does this account run" — spawn, sign-in and the
+        migration all ask it."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        if self.claude_owns_home(slot):
+            return self._real_home / ".claude"
+        return self.account_dir_path(slot)
+
+    def claude_login_service(self, slot_id: str | None) -> str:
+        """The Keychain item Claude Code keeps this account's login in. The
+        real home's item has no path suffix — Claude Code adds one whenever
+        ``CLAUDE_CONFIG_DIR`` is set, even to ``~/.claude``."""
+        if self.claude_owns_home(slot_id):
+            return CLAUDE_LIVE_KEYCHAIN_SERVICE
+        return legacy_claude_keychain_service(self.claude_config_dir(slot_id))
+
+    def claude_spawn_env(
+        self, slot_id: str | None, *, login: bool = False
+    ) -> tuple[dict[str, str], list[str]]:
+        """``(env_set, env_remove)`` running claude on the account's one
+        login. The home owner runs with ``CLAUDE_CONFIG_DIR`` removed (set,
+        it would point Claude Code at a path-hashed Keychain item that holds
+        nothing); every other account on its own dir, prepared first.
+
+        A regular pane in the real ``~/.claude`` keeps an API key or auth
+        token it inherits from the user's shell, exactly as a live pane did
+        before (0.2.50): someone who runs claude on a key with no Navide
+        account must keep doing so. Only a sign-in (``login``) and a Navide
+        account's own dir drop them, so they cannot outrank that login — an
+        API key account's dir names its key through its own settings."""
+        if self.claude_owns_home(slot_id):
+            return {}, ["CLAUDE_CONFIG_DIR", *(CLAUDE_ENV_OVERRIDES if login else ())]
+        directory = self.prepare_account_dir(slot_id or DEFAULT_SLOT_ID)
+        return {"CLAUDE_CONFIG_DIR": os.fspath(directory)}, list(CLAUDE_ENV_OVERRIDES)
+
+    def claude_signed_in(self, slot_id: str | None) -> bool:
+        """Whether the account's one login can be used: present, not emptied
+        by Claude Code after a refused refresh, not past its hard sign-in
+        limit. Blocking (a ``security`` call on macOS)."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        if not self.claude_owns_home(slot):
+            return self.account_dir_signed_in(slot)
+        return claude_login_usable(self.read_live("claude").secret)
+
+    def read_claude_login(self, slot_id: str | None, *, strict: bool = False) -> LiveCredentials:
+        """The account's one login and display account. Read only by the
+        startup migration, which has to compare copies; nothing else reads a
+        token Claude Code owns."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        if self.claude_owns_home(slot):
+            return self.read_live("claude", strict=strict)
+        return self.read_claude_dir_copy(slot, strict=strict)
+
+    def clear_claude_login(self, slot_id: str | None) -> None:
+        """Sign the account out: remove its one login, wherever it lives. For
+        the home owner that is the live login (and its display account)."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        if self.claude_owns_home(slot):
+            self.clear_live("claude")
+        else:
+            self.remove_claude_dir_copy(slot)
+
+    def claude_login_identity(self, slot_id: str | None) -> dict | None:
+        """The display-only ``oauthAccount`` of the account's one login."""
+        if self.claude_owns_home(slot_id):
+            return self._read_live_oauth_account()
+        return self.account_dir_identity(slot_id or DEFAULT_SLOT_ID)
+
+    def read_claude_dir_copy(self, slot_id: str, *, strict: bool = False) -> LiveCredentials:
+        """The login inside ``account_dir_path(slot_id)``, whoever owns the
+        real home — the home owner's old config dir still holds one until the
+        migration clears it."""
+        directory = self.account_dir_path(slot_id)
+        secret = None
+        if self._is_macos:
+            secret = self._keychain_read(legacy_claude_keychain_service(directory), strict=strict)
+        if secret is None:
+            secret = _read_text(directory / ".credentials.json")
+        return LiveCredentials(secret=secret, account=self.account_dir_identity(slot_id))
+
+    def remove_claude_dir_copy(self, slot_id: str) -> None:
+        self.remove_claude_dir_login_at(self.account_dir_path(slot_id))
+
+    def remove_claude_dir_login_at(self, directory: Path) -> None:
+        """Remove the login Claude Code keeps for config dir ``directory``."""
+        if self._is_macos:
+            self._keychain_delete(legacy_claude_keychain_service(directory))
+        (directory / ".credentials.json").unlink(missing_ok=True)
+
+    def write_claude_login(self, slot_id: str | None, creds: LiveCredentials) -> None:
+        """Put a login where the account's CLI reads it (startup migration
+        only: Claude Code writes its own logins). The display account goes
+        into that dir's ``.claude.json``; every other key there is kept."""
+        slot = slot_id or DEFAULT_SLOT_ID
+        if creds.secret is None or _claude_credential_is_wiped(creds.secret):
+            raise CredentialVaultError("refusing to write an empty claude login")
+        if self.claude_owns_home(slot):
+            account = creds.account if creds.account is not None else self._read_live_oauth_account()
+            self.write_live("claude", LiveCredentials(secret=creds.secret, account=account))
+            return
+        directory = self.prepare_account_dir(slot)
+        if self._is_macos:
+            self._keychain_write(self.claude_login_service(slot), creds.secret)
+        else:
+            # Plain, owner-only: Claude Code reads this file itself. The
+            # vault's own wrapped format (DPAPI on Windows) would leave the
+            # CLI — and read_claude_dir_copy — with bytes it cannot parse.
+            _write_live_file(directory / ".credentials.json", creds.secret)
+        if creds.account is not None:
+            path = directory / ".claude.json"
+            data = _parse_json_dict(_read_text(path)) or {}
+            data["oauthAccount"] = creds.account
+            _write_live_file(path, json.dumps(data, indent=2))
 
     # ---- legacy persistent isolated homes ----
 

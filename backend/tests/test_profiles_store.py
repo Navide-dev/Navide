@@ -382,6 +382,7 @@ def test_corrupt_registry_starts_empty(tmp_path: Path) -> None:
         "defaultNames": {},
         "paneDefaults": {},
         "slotOrder": {},
+        "homeOwners": {},
     }
 
 

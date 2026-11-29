@@ -12626,10 +12626,10 @@ async def cli_account_switch(
     still has some. The switch happens directly: the user is not asked. It
     is the same switch the user's own click in Settings → Accounts makes.
 
-    What it changes: the CLI's LIVE login, which every pane of that CLI not
-    pinned to an account runs on. claude switches hot: no pane restarts, and
-    running claude panes use the new account from their next request. Other
-    CLIs restart their panes on the new login; a pane that is working, in
+    What it changes: the account every pane of that CLI not pinned to an
+    account runs on. Those panes restart on the new account and resume their
+    conversation (claude moves no login: its panes reopen inside the new
+    account's own folder); a pane that is working, in
     any Navide window, is never interrupted for it — the switch waits until every such pane is
     idle, then completes on its own (status "queued", below). claude panes
     running inside an account's own folder (cli_get_status `account.runs_on`

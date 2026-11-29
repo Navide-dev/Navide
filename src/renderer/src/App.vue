@@ -136,7 +136,7 @@ import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
 import { isPaneMuted, setPaneMuted, useSystemNotify } from './composables/useSystemNotify'
-import { installIdentityNotices, reportIdentity, watchMarketplaceExpiry } from './lib/identityNotices'
+import { cliNoticeAccount, installIdentityNotices, reportIdentity, watchMarketplaceExpiry } from './lib/identityNotices'
 import { usePluginNotifyRefusals } from './composables/usePluginNotifyRefusals'
 import { useUpdater } from './composables/useUpdater'
 import { usePaneReorderDrag } from './composables/usePaneReorderDrag'
@@ -485,6 +485,8 @@ import {
   type QuotaTarget,
   type QuotaTargetInput,
 } from './lib/accountFollowSwitch'
+import { restartPaneForAccountSwitch, switchMovesPane } from './lib/accountSwitchRestart'
+import { markSwitchInterrupted } from './composables/useSwitchInterrupted'
 import {
   accountFollowKey,
   accountPinKey,
@@ -10288,7 +10290,12 @@ async function rebuildPaneViaResume(
     }
     // A rebuild onto a named account (a quota move, fixing the pane) puts the
     // pane on that account: it no longer follows.
-    const explicitPin = opts?.quotaCommit?.toSlotId ?? (opts?.profileId || undefined)
+    // A claude pane that follows the active account keeps following through a
+    // quota switch: the default it follows is the target now (plan fb667e).
+    const quotaPin = opts?.quotaCommit && !(snap.following && snap.agentKey === FOLLOW_SWITCH_AGENT)
+      ? opts.quotaCommit.toSlotId
+      : undefined
+    const explicitPin = quotaPin ?? (opts?.profileId || undefined)
     try { localStorage.removeItem(`terminal-scroll:${sessionId}`) } catch {}
     // Taken from the live xterm now, not from the stored snapshot: the exit
     // that follows the kill discards that snapshot, and its periodic save can
@@ -10300,11 +10307,15 @@ async function rebuildPaneViaResume(
     if (opts?.preserveScrollback) {
       const serialize = paneRef?.serializeScrollback as (() => Promise<string>) | undefined
       scrollbackHandoff = (await serialize?.()) ?? ''
-      if (messagingHoldKey(paneId) !== null) return 'busy'
+      if (!opts?.forceWhenRunning && messagingHoldKey(paneId) !== null) return 'busy'
     }
     // Preserve layout order: keep the old pane as a dummy to avoid layout
     // reflow, then swap the replacement pane into its slot.
     if (explicitPin) accountFollow.remove(paneId)
+    // onKill fails every message still queued for the pane: park them under a
+    // key of their own across the kill, and give them to the replacement.
+    const queueHold = `rebuild-hold:${paneId}`
+    messaging.handOverQueue(paneId, queueHold)
     await onKill(paneId, { markRemoved: false, force: true, keepInList: true })
     const newId = await spawnPane({
       agentKey: snap.agentKey,
@@ -10329,10 +10340,15 @@ async function rebuildPaneViaResume(
       model: snap.model,
       effort: snap.effort,
       replacePaneId: paneId, // Atomic swap to prevent layout shift
+      // The old id keeps reaching the pane (cli_send, the commander's
+      // dispatches), as it does across a restore.
+      formerPaneIds: [paneId],
       scrollbackHandoff: scrollbackHandoff || undefined,
       quotaTransactionId: opts?.quotaCommit?.transactionId,
       quotaOriginalPaneId: opts?.quotaOriginalPaneId,
     })
+    if (newId) messaging.handOverQueue(queueHold, newId)
+    else messaging.unregisterPane(queueHold)
     if (newId) {
       // A rebuild retires the old pane id exactly like a restore does, so the
       // in-memory lineage has to follow. The backend does its own re-key off
@@ -10565,7 +10581,7 @@ async function restartAgentPanes(agentKey: string, opts?: { unattended?: boolean
   let batch = panes.value.filter((p) => {
     const paneRef = paneRefs[p.id]
     const status = (paneRef?.displayStatus ?? paneRef?.status) as string | undefined
-    return paneNeedsAccountRestart(p, agentKey, status)
+    return paneNeedsAccountRestart(p, agentKey, status) && switchMovesPane(p.id, agentKey, (id) => accountFollow.has(id))
   })
   // A switch nobody clicked (cli_account_switch, a chat button) never stops a
   // turn: a pane at work is restarted once it is idle (plan agent-0-2-42_3f728e).
@@ -10575,7 +10591,10 @@ async function restartAgentPanes(agentKey: string, opts?: { unattended?: boolean
         key: `restart:${p.id}`,
         waiting: () => (accountSwitchBusy(p.id) ? 1 : 0),
         run: async () => {
-          const failure = await rebuildPaneViaResume(p.id, { suppressBusyToast: true })
+          const failure = await rebuildPaneViaResume(p.id, {
+            suppressBusyToast: true,
+            ...(agentKey === FOLLOW_SWITCH_AGENT ? { preserveScrollback: true } : {}),
+          })
           return failure === 'busy' ? { status: 'queued' } : { status: failure ? 'refused' : 'restarted' }
         },
         settle: (outcome) => pipelineLog(`⟳ account-switch deferred restart ${p.id.slice(0, 8)}: ${outcome.status}`),
@@ -10600,7 +10619,11 @@ async function restartAgentPanes(agentKey: string, opts?: { unattended?: boolean
   }
   await runAccountRestartBatch(
     ids,
-    (id) => rebuildPaneViaResume(id, { suppressBusyToast: true, forceWhenRunning: true }),
+    (id) => restartPaneForAccountSwitch(id, agentKey, {
+      running: (paneId) => countPanesBusyForRebuild([paneId]) > 0,
+      rebuild: rebuildPaneViaResume,
+      interrupted: (newPaneId, previousPaneId) => announceSwitchInterrupted(agentKey, newPaneId, previousPaneId),
+    }),
     pipelineLog,
     (failed, total) =>
       notifyRestore.toast(
@@ -10608,6 +10631,25 @@ async function restartAgentPanes(agentKey: string, opts?: { unattended?: boolean
         { type: 'error' }
       )
   )
+}
+
+/** A forced switch cut a running turn off (plan fb667e): badge the pane,
+ *  toast, and have the backend tell the pane's bound chats. */
+function announceSwitchInterrupted(agentKey: string, paneId: string, previousPaneId: string): void {
+  const pane = panes.value.find((p) => p.id === paneId)
+  const name = pane ? (pane.messagingName || pane.customName || pane.autoName || pane.agentLabel) : ''
+  const profileId = cliProfilesApi.defaultProfileId(agentKey)
+  const account = accountLabel(cliProfilesApi, agentKey, profileId, i18n.global.t)
+  markSwitchInterrupted(paneId, account)
+  notifyRestore.toast(i18n.global.t('cli-account.switch-interrupted', { pane: name, account }), { type: 'error' })
+  pipelineLog(`⚠ account-switch restart interrupted a running turn in ${previousPaneId.slice(0, 8)} → ${paneId.slice(0, 8)}`)
+  void sendQuiet('cli_profiles.switch_interrupted', {
+    pane_id: paneId,
+    previous_pane_id: previousPaneId,
+    pane_name: name,
+    agent_key: agentKey,
+    profile_id: profileId ?? '__default__',
+  })
 }
 
 // ── Follow switch (agentTeam.accounts.followSwitch, default off) ────────────
@@ -19865,11 +19907,25 @@ backend.on('cli_profiles.switch_login_failed', (raw) => {
 
 // Sign-in lapses (identity_notice): Navide Cloud, chat bots, the Marketplace
 // developer token and CLI accounts, each told once and cleared on recovery.
-const stopIdentityNotices = installIdentityNotices(backend, notifyRestore, i18n.global.t, (kind) => {
+const stopIdentityNotices = installIdentityNotices(backend, notifyRestore, i18n.global.t, (kind, notice) => {
   if (kind === 'cloud') openAccountModal()
   else if (kind === 'marketplace') openSettingsAt('marketplace')
   else if (kind === 'bot') openSettingsAt('channels')
-  else openSettingsAccounts()
+  else openCliSignIn(cliNoticeAccount(notice.key))
+})
+/** Sign a CLI account in again: the same sign-in pane Settings → Accounts
+ *  opens for it. Without a named managed account, Settings → Accounts. */
+function openCliSignIn(account: { agentKey: string; profileId: string } | null): void {
+  if (account && cliProfilesApi.profilesForAgent(account.agentKey).some((p) => p.id === account.profileId)) {
+    void onCliLoginSpawn(account.agentKey, account.profileId)
+  } else {
+    openSettingsAccounts()
+  }
+}
+// The "sign in again" button of a chat notice (identity_notice.request_sign_in).
+backend.on('identity.sign_in_requested', (raw) => {
+  const ev = raw as { agentKey?: string; profileId?: string }
+  if (ev?.agentKey && ev.profileId) openCliSignIn({ agentKey: ev.agentKey, profileId: ev.profileId })
 })
 const developerApi = window.agentTeam?.developer
 const stopMarketplaceExpiry = developerApi ? watchMarketplaceExpiry(backend, () => developerApi.state()) : null

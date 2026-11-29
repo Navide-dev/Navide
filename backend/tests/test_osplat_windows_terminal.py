@@ -1122,3 +1122,50 @@ class TestOwnGroup:
 
         monkeypatch.setattr(_windows.process_tree, "kill_tree", gone)
         assert _windows.process_tree.end_own_group(4242) is None
+
+
+# ---- preload ---------------------------------------------------------------
+
+
+class TestPreload:
+    """A cold `import winpty` inside `spawn` stalled the event loop 2-4s when
+    the first pane opened (0.2.51 VM, loop_watchdog). `preload` does that
+    import up front, on the thread the backend starts it on."""
+
+    def test_imports_winpty(self, monkeypatch):
+        import builtins
+
+        # winpty is imported lazily, so it is usually not in sys.modules yet:
+        # a bare delitem(raising=False) records nothing, and the stub that
+        # fake_import plants below would outlive this test — every later spawn
+        # on the same worker then imports a winpty without PTY. setitem first
+        # so teardown restores the entry exactly (removed if it was absent).
+        monkeypatch.setitem(sys.modules, "winpty", None)
+        monkeypatch.delitem(sys.modules, "winpty")
+        module = types.ModuleType("winpty")
+        imported: list[str] = []
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == "winpty":
+                imported.append(name)
+                sys.modules["winpty"] = module
+                return module
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", fake_import)
+        _windows.terminal_backend.preload()
+        assert imported == ["winpty"]
+        assert sys.modules["winpty"] is module
+
+    def test_the_stub_winpty_does_not_outlive_its_test(self):
+        # Runs after test_imports_winpty (definition order): the stub must be
+        # gone, so a real spawn on this worker still gets the real pywinpty.
+        loaded = sys.modules.get("winpty")
+        assert loaded is None or hasattr(loaded, "PTY")
+
+    def test_a_failed_import_is_logged_not_raised(self, monkeypatch, caplog):
+        monkeypatch.setitem(sys.modules, "winpty", None)  # import -> ImportError
+        with caplog.at_level("WARNING", logger=_windows.log.name):
+            _windows.terminal_backend.preload()
+        assert "winpty preload failed" in caplog.text
