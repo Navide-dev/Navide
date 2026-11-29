@@ -146,6 +146,27 @@ describe('RichComposer', () => {
     expect(input().value).toBe('the previous prompt')
   })
 
+  it('reads a Codex line back too, and never its placeholder', async () => {
+    vi.useFakeTimers()
+    let screen = '› Ask Codex to do anything\n\n  ? for shortcuts'
+    const { bridge } = fakeBridge({ agent: 'codex', readVisibleScreen: vi.fn(() => screen) })
+    composer(bridge)
+    await type('draft')
+    screen = '› draft\n\n  ? for shortcuts'
+    await press('c', { ctrlKey: true })
+    screen = '› Explain this codebase\n\n  ? for shortcuts'
+    vi.advanceTimersByTime(500)
+    await nextTick()
+    // Ctrl+C emptied the line: the box empties too, it does not take the
+    // example prompt an empty composer shows.
+    expect(input().value).toBe('')
+    await press('ArrowUp')
+    screen = '› the last prompt\n\n  ? for shortcuts'
+    vi.advanceTimersByTime(500)
+    await nextTick()
+    expect(input().value).toBe('the last prompt')
+  })
+
   it('forwards Tab and Esc as the terminal does', async () => {
     const { bridge, sent } = fakeBridge({ agent: 'codex' })
     composer(bridge)
