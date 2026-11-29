@@ -54,13 +54,7 @@ NO_TOPIC_RETRY_S = 30 * 60.0  # a chat that is not a forum may turn topics on la
 DEFAULT_RATE_PER_MIN = 60
 DEFAULT_BURST = 5
 
-MSG_CHILD_CLOSED = "🔌 ↳ {child} 已關閉，話題已釋放"
 MSG_CHILD_GONE = "🔌 子分格「{child}」已關閉。"
-MSG_ROUTED = "✔ 已轉給 {child}"
-MSG_SUMMARY_TAIL = "\n完整內容請在 Navide 查看"
-MSG_LOCAL_NOTICE = "🖥 本機下了新指令"
-MSG_PROMPT_CUT = "…\n（完整內容請在 Navide 查看）"
-MSG_IMAGES = "🖼 圖片 ×{n}"
 # A pasted image's marker in the prompt text ("[Image #5]"), Claude Code's and Codex's alike.
 _IMAGE_MARKER = re.compile(r"\[Image #\d+\][ \t]*")
 
@@ -74,6 +68,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 本機",
         "done": "✅ 完成 · {source}",
         "stopped": "⏹ 已送出中斷（{name}）",
+        "child_closed": "🔌 ↳ {child} 已關閉，話題已釋放",
+        "routed": "✔ 已轉給 {child}",
+        "summary_tail": "\n完整內容請在 Navide 查看",
+        "prompt_cut": "…\n（完整內容請在 Navide 查看）",
+        "local_notice": "🖥 本機下了新指令",
+        "you": "🖥 你：{text}",
+        "images": "🖼 圖片 ×{n}",
+        "status_running": "🔄 執行中",
+        "status_awaiting": "⚠️ 等確認",
+        "status_idle": "💤 閒置",
+        "status_ended": "⏹ 已結束",
+        "status_error": "❗ 錯誤",
+        "chat_sender": "聊天室",
     },
     "en-US": {
         "child_opened": "🤖 {parent} opened a child pane \"{child}\"",
@@ -84,6 +91,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 Computer",
         "done": "✅ Done · {source}",
         "stopped": "⏹ Interrupt sent ({name})",
+        "child_closed": "🔌 ↳ {child} closed; its topic is released",
+        "routed": "✔ Forwarded to {child}",
+        "summary_tail": "\nSee the full text in Navide",
+        "prompt_cut": "…\n(See the full text in Navide)",
+        "local_notice": "🖥 A new prompt was typed at the computer",
+        "you": "🖥 You: {text}",
+        "images": "🖼 Images ×{n}",
+        "status_running": "🔄 Running",
+        "status_awaiting": "⚠️ Awaiting confirmation",
+        "status_idle": "💤 Idle",
+        "status_ended": "⏹ Ended",
+        "status_error": "❗ Error",
+        "chat_sender": "chat",
     },
     "ja-JP": {
         "child_opened": "🤖 {parent} が子ペイン「{child}」を開きました",
@@ -94,6 +114,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 コンピューター",
         "done": "✅ 完了 · {source}",
         "stopped": "⏹ 中断を送りました（{name}）",
+        "child_closed": "🔌 ↳ {child} が閉じられ、トピックを解放しました",
+        "routed": "✔ {child} に転送しました",
+        "summary_tail": "\n全文は Navide で確認してください",
+        "prompt_cut": "…\n（全文は Navide で確認してください）",
+        "local_notice": "🖥 コンピューターで新しい指示が入力されました",
+        "you": "🖥 あなた：{text}",
+        "images": "🖼 画像 ×{n}",
+        "status_running": "🔄 実行中",
+        "status_awaiting": "⚠️ 確認待ち",
+        "status_idle": "💤 待機中",
+        "status_ended": "⏹ 終了",
+        "status_error": "❗ エラー",
+        "chat_sender": "チャット",
     },
     "zh-CN": {
         "child_opened": "🤖 {parent} 开了子分格“{child}”",
@@ -104,6 +137,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 本机",
         "done": "✅ 完成 · {source}",
         "stopped": "⏹ 已发送中断（{name}）",
+        "child_closed": "🔌 ↳ {child} 已关闭，话题已释放",
+        "routed": "✔ 已转给 {child}",
+        "summary_tail": "\n完整内容请在 Navide 查看",
+        "prompt_cut": "…\n（完整内容请在 Navide 查看）",
+        "local_notice": "🖥 本机下了新指令",
+        "you": "🖥 你：{text}",
+        "images": "🖼 图片 ×{n}",
+        "status_running": "🔄 运行中",
+        "status_awaiting": "⚠️ 等确认",
+        "status_idle": "💤 空闲",
+        "status_ended": "⏹ 已结束",
+        "status_error": "❗ 错误",
+        "chat_sender": "聊天",
     },
     "ko-KR": {
         "child_opened": "🤖 {parent}이(가) 하위 창 \"{child}\"을(를) 열었습니다",
@@ -114,6 +160,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 컴퓨터",
         "done": "✅ 완료 · {source}",
         "stopped": "⏹ 중단을 보냈어요 ({name})",
+        "child_closed": "🔌 ↳ {child} 닫힘, 토픽을 해제했어요",
+        "routed": "✔ {child}에 전달했어요",
+        "summary_tail": "\n전체 내용은 Navide에서 확인하세요",
+        "prompt_cut": "…\n(전체 내용은 Navide에서 확인하세요)",
+        "local_notice": "🖥 컴퓨터에서 새 지시를 입력했어요",
+        "you": "🖥 나: {text}",
+        "images": "🖼 이미지 ×{n}",
+        "status_running": "🔄 실행 중",
+        "status_awaiting": "⚠️ 확인 대기",
+        "status_idle": "💤 유휴",
+        "status_ended": "⏹ 종료됨",
+        "status_error": "❗ 오류",
+        "chat_sender": "채팅",
     },
     "es-ES": {
         "child_opened": "🤖 {parent} abrió el panel hijo «{child}»",
@@ -124,6 +183,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 Ordenador",
         "done": "✅ Listo · {source}",
         "stopped": "⏹ Interrupción enviada ({name})",
+        "child_closed": "🔌 ↳ {child} se cerró; su tema quedó libre",
+        "routed": "✔ Reenviado a {child}",
+        "summary_tail": "\nConsulta el texto completo en Navide",
+        "prompt_cut": "…\n(Consulta el texto completo en Navide)",
+        "local_notice": "🖥 Se escribió una nueva instrucción en el ordenador",
+        "you": "🖥 Tú: {text}",
+        "images": "🖼 Imágenes ×{n}",
+        "status_running": "🔄 En ejecución",
+        "status_awaiting": "⚠️ Esperando confirmación",
+        "status_idle": "💤 Inactivo",
+        "status_ended": "⏹ Terminado",
+        "status_error": "❗ Error",
+        "chat_sender": "chat",
     },
     "fr-FR": {
         "child_opened": "🤖 {parent} a ouvert le panneau enfant «\u00a0{child}\u00a0»",
@@ -134,6 +206,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 Ordinateur",
         "done": "✅ Terminé · {source}",
         "stopped": "⏹ Interruption envoyée ({name})",
+        "child_closed": "🔌 ↳ {child} est fermé\u00a0; son sujet est libéré",
+        "routed": "✔ Transmis à {child}",
+        "summary_tail": "\nConsultez le texte complet dans Navide",
+        "prompt_cut": "…\n(Consultez le texte complet dans Navide)",
+        "local_notice": "🖥 Une nouvelle instruction a été saisie sur l’ordinateur",
+        "you": "🖥 Vous\u00a0: {text}",
+        "images": "🖼 Images ×{n}",
+        "status_running": "🔄 En cours",
+        "status_awaiting": "⚠️ En attente de confirmation",
+        "status_idle": "💤 Inactif",
+        "status_ended": "⏹ Terminé",
+        "status_error": "❗ Erreur",
+        "chat_sender": "chat",
     },
     "de-DE": {
         "child_opened": "🤖 {parent} hat den Unterbereich „{child}“ geöffnet",
@@ -144,6 +229,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 Computer",
         "done": "✅ Fertig · {source}",
         "stopped": "⏹ Unterbrechung gesendet ({name})",
+        "child_closed": "🔌 ↳ {child} wurde geschlossen; sein Thema ist freigegeben",
+        "routed": "✔ An {child} weitergeleitet",
+        "summary_tail": "\nDen vollständigen Text findest du in Navide",
+        "prompt_cut": "…\n(Den vollständigen Text findest du in Navide)",
+        "local_notice": "🖥 Am Computer wurde eine neue Anweisung eingegeben",
+        "you": "🖥 Du: {text}",
+        "images": "🖼 Bilder ×{n}",
+        "status_running": "🔄 Läuft",
+        "status_awaiting": "⚠️ Wartet auf Bestätigung",
+        "status_idle": "💤 Untätig",
+        "status_ended": "⏹ Beendet",
+        "status_error": "❗ Fehler",
+        "chat_sender": "Chat",
     },
     "pt-BR": {
         "child_opened": "🤖 {parent} abriu o painel filho \"{child}\"",
@@ -154,6 +252,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 Computador",
         "done": "✅ Pronto · {source}",
         "stopped": "⏹ Interrupção enviada ({name})",
+        "child_closed": "🔌 ↳ {child} foi fechado; o tópico foi liberado",
+        "routed": "✔ Encaminhado para {child}",
+        "summary_tail": "\nVeja o texto completo no Navide",
+        "prompt_cut": "…\n(Veja o texto completo no Navide)",
+        "local_notice": "🖥 Uma nova instrução foi digitada no computador",
+        "you": "🖥 Você: {text}",
+        "images": "🖼 Imagens ×{n}",
+        "status_running": "🔄 Em execução",
+        "status_awaiting": "⚠️ Aguardando confirmação",
+        "status_idle": "💤 Ocioso",
+        "status_ended": "⏹ Encerrado",
+        "status_error": "❗ Erro",
+        "chat_sender": "chat",
     },
     "ru-RU": {
         "child_opened": "🤖 {parent} открыл дочернюю панель «{child}»",
@@ -164,6 +275,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 Компьютер",
         "done": "✅ Готово · {source}",
         "stopped": "⏹ Прерывание отправлено ({name})",
+        "child_closed": "🔌 ↳ {child} закрыт; тема освобождена",
+        "routed": "✔ Передано в {child}",
+        "summary_tail": "\nПолный текст — в Navide",
+        "prompt_cut": "…\n(Полный текст — в Navide)",
+        "local_notice": "🖥 На компьютере введена новая команда",
+        "you": "🖥 Вы: {text}",
+        "images": "🖼 Изображения ×{n}",
+        "status_running": "🔄 Выполняется",
+        "status_awaiting": "⚠️ Ждёт подтверждения",
+        "status_idle": "💤 Простаивает",
+        "status_ended": "⏹ Завершён",
+        "status_error": "❗ Ошибка",
+        "chat_sender": "чат",
     },
     "vi-VN": {
         "child_opened": "🤖 {parent} đã mở khung con \"{child}\"",
@@ -174,6 +298,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "src_local": "🖥 Máy tính",
         "done": "✅ Xong · {source}",
         "stopped": "⏹ Đã gửi lệnh ngắt ({name})",
+        "child_closed": "🔌 ↳ {child} đã đóng; chủ đề đã được giải phóng",
+        "routed": "✔ Đã chuyển cho {child}",
+        "summary_tail": "\nXem toàn bộ nội dung trong Navide",
+        "prompt_cut": "…\n(Xem toàn bộ nội dung trong Navide)",
+        "local_notice": "🖥 Có lệnh mới được nhập trên máy tính",
+        "you": "🖥 Bạn: {text}",
+        "images": "🖼 Hình ảnh ×{n}",
+        "status_running": "🔄 Đang chạy",
+        "status_awaiting": "⚠️ Chờ xác nhận",
+        "status_idle": "💤 Rảnh",
+        "status_ended": "⏹ Đã kết thúc",
+        "status_error": "❗ Lỗi",
+        "chat_sender": "cuộc trò chuyện",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"
@@ -184,9 +321,9 @@ def chat_text(lang: str, key: str, **kw: Any) -> str:
 
 
 _LEVEL = {"replies": 0, "minimal": 1, "standard": 2, "full": 3}
-_STATUS_WORDS = {
-    "running": "🔄 執行中", "starting": "🔄 執行中", "awaiting": "⚠️ 等確認",
-    "idle": "💤 閒置", "exited": "⏹ 已結束", "stopped": "⏹ 已結束", "error": "❗ 錯誤",
+_STATUS_WORDS = {  # display status -> its STRINGS key
+    "running": "status_running", "starting": "status_running", "awaiting": "status_awaiting",
+    "idle": "status_idle", "exited": "status_ended", "stopped": "status_ended", "error": "status_error",
 }
 _PLATFORM_PREFIXES = tuple(f"{p}:" for p in PLATFORMS)
 
@@ -204,8 +341,8 @@ def shows(verbosity: str, needed: str) -> bool:
     return _LEVEL.get(verbosity, _LEVEL[DEFAULT_VERBOSITY]) >= _LEVEL[needed]
 
 
-def source_chat(sender: str) -> str:
-    return f"💬 {sender or '聊天室'}"
+def source_chat(sender: str, lang: str = DEFAULT_LANGUAGE) -> str:
+    return f"💬 {sender or chat_text(lang, 'chat_sender')}"
 
 
 def source_pane(name: str) -> str:
@@ -216,13 +353,13 @@ def source_pane(name: str) -> str:
 CHILD_COLOURS = ("🟦", "🟩", "🟧", "🟪", "🟥", "🟨", "🟫", "⬛")
 
 
-def _image_label(text: str) -> str:
+def _image_label(text: str, lang: str = DEFAULT_LANGUAGE) -> str:
     """Pasted-image markers folded into one label after the typed text."""
     n = len(_IMAGE_MARKER.findall(text))
     if not n:
         return text
     rest = _IMAGE_MARKER.sub("", text).strip()
-    label = MSG_IMAGES.format(n=n)
+    label = chat_text(lang, "images", n=n)
     return f"{rest} {label}" if rest else label
 
 
@@ -238,24 +375,25 @@ def result_text(source: str, text: str, child: str = "", lang: str = DEFAULT_LAN
     return f"{head}\n{text}" if text else head
 
 
-def summarize(text: str) -> str:
+def summarize(text: str, lang: str = DEFAULT_LANGUAGE) -> str:
     text = text.strip()
+    tail = chat_text(lang, "summary_tail")
     if len(text) <= CHILD_SUMMARY_CHARS:
-        return text + MSG_SUMMARY_TAIL if text else text
-    return text[:CHILD_SUMMARY_CHARS].rstrip() + "…" + MSG_SUMMARY_TAIL
+        return text + tail if text else text
+    return text[:CHILD_SUMMARY_CHARS].rstrip() + "…" + tail
 
 
-def status_word(display_status: str) -> str:
-    return _STATUS_WORDS.get(display_status or "", "💤 閒置")
+def status_word(display_status: str, lang: str = DEFAULT_LANGUAGE) -> str:
+    return chat_text(lang, _STATUS_WORDS.get(display_status or "", "status_idle"))
 
 
-def format_tree(root: dict[str, Any], nested: list[tuple[int, dict[str, Any]]]) -> str:
+def format_tree(root: dict[str, Any], nested: list[tuple[int, dict[str, Any]]], lang: str = DEFAULT_LANGUAGE) -> str:
     """``📋 root  status`` then one ├─/└─ line per descendant (depth-indented)."""
-    lines = [f"📋 {root['name']}　{status_word(root.get('display_status', ''))}"]
+    lines = [f"📋 {root['name']}　{status_word(root.get('display_status', ''), lang)}"]
     for i, (depth, pane) in enumerate(nested):
         last = i == len(nested) - 1
         indent = "　" * (depth - 1)
-        lines.append(f"{indent}{'└─' if last else '├─'} ↳ {pane['name']}　{status_word(pane.get('display_status', ''))}")
+        lines.append(f"{indent}{'└─' if last else '├─'} ↳ {pane['name']}　{status_word(pane.get('display_status', ''), lang)}")
     return "\n".join(lines)
 
 
@@ -650,11 +788,13 @@ class Mirror:
             return
         verbosity = route.binding.verbosity
         self.m._begin_run(pane_id, route, SRC_LOCAL)
+        lang = self.m.chat_lang  # sync path: the language last read, not a settings read on the loop
         if shows(verbosity, "full"):
-            more = MSG_PROMPT_CUT if len(snippet) >= LOCAL_PROMPT_MAX else ""
-            self.post(route.binding.location(), self.label(route, f"🖥 你：{_image_label(snippet)}{more}"), pane_id)
+            more = chat_text(lang, "prompt_cut") if len(snippet) >= LOCAL_PROMPT_MAX else ""
+            said = chat_text(lang, "you", text=_image_label(snippet, lang) + more)
+            self.post(route.binding.location(), self.label(route, said), pane_id)
         elif shows(verbosity, "standard"):
-            self.post(route.binding.location(), self.label(route, MSG_LOCAL_NOTICE), pane_id)
+            self.post(route.binding.location(), self.label(route, chat_text(lang, "local_notice")), pane_id)
 
     def on_message_rows(self, rows: list[dict[str, Any]]) -> None:
         """Message-log rows a window appended: pane-to-pane messages (sync, cheap)."""
@@ -869,10 +1009,11 @@ class Mirror:
         if binding is None or not binding.auto or self.m._seams.resolve_pane(pane_id):
             return
         self._seen_children.discard(pane_id)
+        lang = prompt_skills.language(await self.m._ui_settings())
         await self.m.unbind(pane_id, reason="closed", pane_name=binding.title.removeprefix("↳ "))
         parent = next((x for x in self.m.store.bindings() if x.pane_id == binding.parent_pane_id), None)
         if parent is not None and shows(parent.verbosity, "standard"):
-            self.post(parent.location(), MSG_CHILD_CLOSED.format(child=binding.title.removeprefix("↳ ")),
+            self.post(parent.location(), chat_text(lang, "child_closed", child=binding.title.removeprefix("↳ ")),
                       parent.pane_id)
 
     async def release_children(self, pane_id: str) -> None:
@@ -897,7 +1038,7 @@ class Mirror:
         if cmd == "status":
             root = directory.get(pane_id) or {"name": binding.title or pane_id, "display_status": ""}
             nested = self.descendants(pane_id, directory)
-            tree = format_tree(root, nested)
+            tree = format_tree(root, nested, prompt_skills.language(await self.m._ui_settings()))
             cards = await self.m.status_cards([{"pane_id": pane_id, **root}, *(p for _, p in nested)],
                                               Location(msg.platform, msg.account, msg.chat_id, msg.thread_id))
             await self.m._reply(msg, "\n".join([tree, *await self.m.status_details(pane_id), *([cards] if cards else [])]),
@@ -932,7 +1073,7 @@ class Mirror:
         if await self.m._held_by_prompt(forwarded, str(child["pane_id"]), binding):
             return  # not routed yet: kept until the child's prompt clears, and the chat told
         await self.m._deliver(forwarded, binding, str(child["pane_id"]))
-        await self.m._reply(msg, MSG_ROUTED.format(child=child["name"]))
+        await self.m._reply(msg, chat_text(prompt_skills.language(await self.m._ui_settings()), "routed", child=child["name"]))
 
     def rename_pane(self, old: str, new: str) -> None:
         self.owners.rename(old, new)
