@@ -1078,7 +1078,13 @@
       "memory-reclaim": "Untätige Bereiche bei Speicherknappheit zurückholen",
       "memory-reclaim-hint": "Bleibt der Speicher 2 Minuten lang knapp oder laufen mehr CLIs als unten erlaubt, holt Navide fertige Bereiche zurück, die am längsten untätig sind – jeder wird zu einer Karte, die du mit einem Klick fortsetzt, nie geschlossen. Ein Bereich, der arbeitet, auf deine Antwort wartet, fokussiert ist, eine Schleife oder einen Zeitplan hat oder ungesendeten Text bzw. wartende Nachrichten hält, bleibt immer.",
       "memory-reclaim-idle": "Mindestens untätig (Minuten)",
-      "memory-reclaim-max": "Höchstens gleichzeitig laufende CLIs"
+      "memory-reclaim-max": "Höchstens gleichzeitig laufende CLIs",
+      "resource-monitor": "Speicherdruck überwachen",
+      "resource-monitor-hint": "Liest alle 15 Sekunden Speicherdruck, Swap, Last und komprimierten Speicher dieses Computers und zeigt Normal / Warnung / Kritisch in der Statusleiste. Nur lesend: Es wird nie etwas angehalten oder zurückgeholt.",
+      "resource-snapshot": "Diagnose-Snapshot bei kritischem Stand",
+      "resource-snapshot-hint": "Wird der Speicher kritisch, wird ein Snapshot nach diagnostics/ im App-Datenordner geschrieben (die 30 größten Prozesse, zu welchem Bereich sie gehören, Swap, Last, die Warteschlange des Planers; keine Nachrichtentexte oder Geheimnisse). Die neuesten 10 bleiben erhalten.",
+      "resource-alerts": "Telegram-Warnung bei kritischem Stand",
+      "resource-alerts-hint": "Wird der Speicher kritisch, nennt dir der Haupt-Bot freien Speicher, Swap und die 5 Bereiche mit dem meisten Speicher, mit einer Schaltfläche „Inaktive Bereiche zurückholen“, die nur auf deinen Tipp hin ausgeführt wird. Höchstens eine Warnung alle 30 Minuten."
     },
     "search": {
       "placeholder": "Einstellungen durchsuchen …",
@@ -10157,7 +10163,15 @@
         }
       }
     },
-    "auto-reclaimed": "Der Speicher wurde knapp, daher wurde {count} untätiger, fertiger Bereich zurückgeholt: {names}. Klicke auf seine Karte, um fortzufahren. | Der Speicher wurde knapp, daher wurden {count} untätige, fertige Bereiche zurückgeholt: {names}. Klicke auf eine Karte, um fortzufahren."
+    "auto-reclaimed": "Der Speicher wurde knapp, daher wurde {count} untätiger, fertiger Bereich zurückgeholt: {names}. Klicke auf seine Karte, um fortzufahren. | Der Speicher wurde knapp, daher wurden {count} untätige, fertige Bereiche zurückgeholt: {names}. Klicke auf eine Karte, um fortzufahren.",
+    "label": "Speicher",
+    "level": {
+      "normal": "Normal",
+      "warning": "Warnung",
+      "critical": "Kritisch"
+    },
+    "title-empty": "Speicherdruck wird gelesen",
+    "machine-title": "Dieser Computer: {available} von {total} frei, {swap} Swap belegt, Last {load}"
   },
   "account": {
     "title": "Navide Cloud",

@@ -3053,6 +3053,10 @@ async def _start_log_watcher() -> None:
     from . import app_heartbeat
 
     app_heartbeat.start()
+    # Machine memory pressure as normal / warning / critical (resource_monitor).
+    from . import resource_monitor
+
+    resource_monitor.start()
     # Plugin `agents.*` events (metadata only); the Host routes them by grant.
     plugin_host_events.start(asyncio.get_running_loop())
 
@@ -3217,6 +3221,9 @@ async def _stop_log_watcher() -> None:
         from . import app_heartbeat
 
         await app_heartbeat.stop()
+        from . import resource_monitor
+
+        await resource_monitor.stop()
         await channels.stop()
         await server_link.stop()
     finally:

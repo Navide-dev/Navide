@@ -11,6 +11,11 @@
 import { ref, type Ref } from 'vue'
 
 import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
+import {
+  RESOURCE_ALERTS_SETTING_KEY,
+  RESOURCE_MONITOR_SETTING_KEY,
+  RESOURCE_SNAPSHOT_SETTING_KEY,
+} from '../lib/resourceLevel'
 
 /** Test-runner worker cap; 0 is off. See resource_limits.TEST_WORKERS_KEY. */
 export const TEST_MAX_WORKERS_KEY = 'agentTeam.limits.testMaxWorkers'
@@ -116,10 +121,23 @@ function readDeferHeavyJobs(): boolean {
 
 const deferHeavyJobs = ref(readDeferHeavyJobs())
 
+/** Memory pressure monitor, its critical snapshot and its chat alert (plan
+ *  mac-1129_572d9a S1/S7/S5); each on unless stored false, as resource_monitor.py reads them. */
+const readOn = (key: string): boolean => settingsGet<unknown>(key, true) !== false
+const resourceMonitor = ref(readOn(RESOURCE_MONITOR_SETTING_KEY))
+const resourceSnapshot = ref(readOn(RESOURCE_SNAPSHOT_SETTING_KEY))
+const resourceAlerts = ref(readOn(RESOURCE_ALERTS_SETTING_KEY))
+const resourceSwitches: Array<[string, Ref<boolean>]> = [
+  [RESOURCE_MONITOR_SETTING_KEY, resourceMonitor],
+  [RESOURCE_SNAPSHOT_SETTING_KEY, resourceSnapshot],
+  [RESOURCE_ALERTS_SETTING_KEY, resourceAlerts],
+]
+
 onSettingsChanged((keys) => {
   if (keys.includes(TRACK_DETACHED_KEY)) trackDetached.value = readTrackDetached()
   if (keys.includes(MEMORY_RECLAIM_KEY)) memoryReclaim.value = readMemoryReclaim()
   if (keys.includes(DEFER_HEAVY_JOBS_KEY)) deferHeavyJobs.value = readDeferHeavyJobs()
+  for (const [key, value] of resourceSwitches) if (keys.includes(key)) value.value = readOn(key)
   for (const limit of limits) {
     if (keys.includes(limit.key)) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
   }
@@ -172,6 +190,23 @@ export function setDeferHeavyJobs(on: boolean): void {
   settingsSet(DEFER_HEAVY_JOBS_KEY, on)
 }
 
+function setSwitch(key: string, value: Ref<boolean>, on: boolean): void {
+  value.value = on
+  settingsSet(key, on)
+}
+
+export function setResourceMonitor(on: boolean): void {
+  setSwitch(RESOURCE_MONITOR_SETTING_KEY, resourceMonitor, on)
+}
+
+export function setResourceSnapshot(on: boolean): void {
+  setSwitch(RESOURCE_SNAPSHOT_SETTING_KEY, resourceSnapshot, on)
+}
+
+export function setResourceAlerts(on: boolean): void {
+  setSwitch(RESOURCE_ALERTS_SETTING_KEY, resourceAlerts, on)
+}
+
 export function useResourceLimits() {
   return {
     testMaxWorkers: testMaxWorkers.value,
@@ -183,6 +218,9 @@ export function useResourceLimits() {
     memoryReclaimIdle: memoryReclaimIdle.value,
     memoryReclaimMax: memoryReclaimMax.value,
     deferHeavyJobs,
+    resourceMonitor,
+    resourceSnapshot,
+    resourceAlerts,
   }
 }
 
@@ -191,5 +229,6 @@ export function _resetResourceLimitsForTest(): void {
   trackDetached.value = readTrackDetached()
   memoryReclaim.value = readMemoryReclaim()
   deferHeavyJobs.value = readDeferHeavyJobs()
+  for (const [key, value] of resourceSwitches) value.value = readOn(key)
   for (const limit of limits) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
 }

@@ -1078,7 +1078,13 @@
       "memory-reclaim": "Recuperar paneles inactivos cuando falta memoria",
       "memory-reclaim-hint": "Si la memoria sigue escasa durante 2 minutos, o hay más CLI en marcha que el límite de abajo, Navide recupera los paneles terminados que llevan más tiempo inactivos: cada uno pasa a ser una tarjeta que reanudas con un clic, nunca se cierra. Un panel que está trabajando, espera tu respuesta, tiene el foco, ejecuta un bucle o una programación, o guarda texto sin enviar o mensajes en cola se conserva siempre.",
       "memory-reclaim-idle": "Inactivo al menos (minutos)",
-      "memory-reclaim-max": "Máximo de CLI en marcha a la vez"
+      "memory-reclaim-max": "Máximo de CLI en marcha a la vez",
+      "resource-monitor": "Monitor de presión de memoria",
+      "resource-monitor-hint": "Lee cada 15 segundos la presión de memoria, el swap, la carga y la memoria comprimida de este ordenador y muestra Normal / Aviso / Crítico en la barra de estado. Solo lee: nunca detiene ni recupera nada.",
+      "resource-snapshot": "Instantánea de diagnóstico en estado crítico",
+      "resource-snapshot-hint": "Cuando la memoria pasa a Crítico, escribe una instantánea en diagnostics/ dentro de la carpeta de datos de la app (los 30 procesos principales, a qué panel pertenece cada uno, swap, carga y la cola del programador; sin texto de mensajes ni secretos). Se conservan las 10 más recientes.",
+      "resource-alerts": "Alerta de Telegram en estado crítico",
+      "resource-alerts-hint": "Cuando la memoria pasa a Crítico, el bot principal te indica la memoria disponible, el swap y los 5 paneles que más memoria usan, con un botón «Recuperar paneles inactivos» que solo actúa si lo pulsas. Como mucho una alerta cada 30 minutos."
     },
     "search": {
       "placeholder": "Buscar en los ajustes…",
@@ -10157,7 +10163,15 @@
         }
       }
     },
-    "auto-reclaimed": "La memoria escaseaba, así que se recuperó {count} panel inactivo que ya había terminado: {names}. Haz clic en su tarjeta para continuar. | La memoria escaseaba, así que se recuperaron {count} paneles inactivos que ya habían terminado: {names}. Haz clic en una tarjeta para continuar."
+    "auto-reclaimed": "La memoria escaseaba, así que se recuperó {count} panel inactivo que ya había terminado: {names}. Haz clic en su tarjeta para continuar. | La memoria escaseaba, así que se recuperaron {count} paneles inactivos que ya habían terminado: {names}. Haz clic en una tarjeta para continuar.",
+    "label": "Memoria",
+    "level": {
+      "normal": "Normal",
+      "warning": "Aviso",
+      "critical": "Crítico"
+    },
+    "title-empty": "Leyendo la presión de memoria",
+    "machine-title": "Este ordenador: {available} de {total} disponibles, {swap} de swap en uso, carga {load}"
   },
   "account": {
     "title": "Navide Cloud",

@@ -27,6 +27,11 @@ import {
   TEST_MAX_WORKERS_KEY,
   _resetResourceLimitsForTest,
 } from '../../../composables/useResourceLimits'
+import {
+  RESOURCE_ALERTS_SETTING_KEY,
+  RESOURCE_MONITOR_SETTING_KEY,
+  RESOURCE_SNAPSHOT_SETTING_KEY,
+} from '../../../lib/resourceLevel'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -367,5 +372,41 @@ describe('Resource limits — placement', () => {
     ]) {
       expect(i18n.global.te(key, locale), `${locale}: ${key}`).toBe(true)
     }
+  })
+})
+
+describe('Resource limits — memory pressure monitor, snapshot and alert', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  const SWITCHES = [
+    ['resource-monitor', RESOURCE_MONITOR_SETTING_KEY],
+    ['resource-snapshot', RESOURCE_SNAPSHOT_SETTING_KEY],
+    ['resource-alerts', RESOURCE_ALERTS_SETTING_KEY],
+  ] as const
+
+  it.each(SWITCHES)('%s is on by default and writes nothing', (name, key) => {
+    const w = mountSection()
+    expect(w.get(`[data-testid="limit-${name}-toggle"]`).attributes('aria-checked')).toBe('true')
+    expect(settingsGet(key, 'unset')).toBe('unset')
+  })
+
+  it.each(SWITCHES)('%s switched off stores false, and back on stores true', async (name, key) => {
+    const w = mountSection()
+    const toggle = w.get(`[data-testid="limit-${name}-toggle"]`)
+    await toggle.trigger('click')
+    expect(settingsGet(key, true)).toBe(false)
+    await toggle.trigger('click')
+    expect(settingsGet(key, false)).toBe(true)
+  })
+
+  it('uses the keys resource_monitor.py reads, all under agentTeam.resources', () => {
+    const backend = readFileSync(resolve(here, '../../../../../../backend/agent_team_backend/resource_monitor.py'), 'utf8')
+    expect(backend).toContain(`MONITOR_KEY = "${RESOURCE_MONITOR_SETTING_KEY}"`)
+    expect(backend).toContain(`SNAPSHOT_KEY = "${RESOURCE_SNAPSHOT_SETTING_KEY}"`)
+    expect(backend).toContain(`ALERTS_KEY = "${RESOURCE_ALERTS_SETTING_KEY}"`)
+    for (const [, key] of SWITCHES) expect(key.startsWith('agentTeam.resources.')).toBe(true)
   })
 })

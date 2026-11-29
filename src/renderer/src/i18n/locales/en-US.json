@@ -1078,7 +1078,13 @@
       "memory-reclaim": "Reclaim idle panes when memory runs short",
       "memory-reclaim-hint": "When memory stays tight for 2 minutes, or more CLIs are running than the limit below, Navide reclaims finished panes that have sat idle the longest — each becomes a card you resume with one click, never closed. A pane that is working, waiting for your answer, focused, running a loop or a schedule, or holding unsent text or queued messages is always kept.",
       "memory-reclaim-idle": "Idle for at least (minutes)",
-      "memory-reclaim-max": "Most CLIs running at once"
+      "memory-reclaim-max": "Most CLIs running at once",
+      "resource-monitor": "Memory pressure monitor",
+      "resource-monitor-hint": "Reads this computer's memory pressure, swap, load and compressor every 15 seconds and shows Normal / Warning / Critical in the status bar. Read-only: it never stops or reclaims anything.",
+      "resource-snapshot": "Diagnostic snapshot when critical",
+      "resource-snapshot-hint": "When memory turns Critical, writes a snapshot to diagnostics/ in the app data folder (top 30 processes, which pane each belongs to, swap, load, the scheduler queue; no message text or secrets). The newest 10 are kept.",
+      "resource-alerts": "Telegram alert when critical",
+      "resource-alerts-hint": "When memory turns Critical, the main bot tells you the available memory, swap and the 5 panes using the most memory, with a \"Reclaim idle panes\" button that runs only when you press it. At most one alert every 30 minutes."
     },
     "search": {
       "placeholder": "Search settings…",
@@ -10157,7 +10163,15 @@
         }
       }
     },
-    "auto-reclaimed": "Memory was running short, so {count} idle pane that had finished was reclaimed: {names}. Click its card to resume. | Memory was running short, so {count} idle panes that had finished were reclaimed: {names}. Click a card to resume."
+    "auto-reclaimed": "Memory was running short, so {count} idle pane that had finished was reclaimed: {names}. Click its card to resume. | Memory was running short, so {count} idle panes that had finished were reclaimed: {names}. Click a card to resume.",
+    "label": "Memory",
+    "level": {
+      "normal": "Normal",
+      "warning": "Warning",
+      "critical": "Critical"
+    },
+    "title-empty": "Reading memory pressure",
+    "machine-title": "This computer: {available} of {total} available, {swap} of swap used, load {load}"
   },
   "account": {
     "title": "Navide Cloud",

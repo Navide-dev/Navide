@@ -16,6 +16,9 @@ import {
   MEMORY_RECLAIM_MAX_MAX,
   MEMORY_RECLAIM_MAX_MIN,
   setDeferHeavyJobs,
+  setResourceAlerts,
+  setResourceMonitor,
+  setResourceSnapshot,
   setFocusedReclaimHours,
   setMemoryReclaim,
   setMemoryReclaimIdle,
@@ -49,7 +52,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const {
   testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached, deferHeavyJobs,
-  memoryReclaim, memoryReclaimIdle, memoryReclaimMax,
+  memoryReclaim, memoryReclaimIdle, memoryReclaimMax, resourceMonitor, resourceSnapshot, resourceAlerts,
 } = useResourceLimits()
 
 // Memory auto-reclaim: an out-of-range entry is not stored; the field goes back.
@@ -205,6 +208,51 @@ function onStuckChildValue(event: Event): void {
             :value="testMaxWorkers"
             data-testid="limit-test-workers-value"
             @change="onTestWorkersValue"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-resource-monitor"
+        :title="t('settings.limits.resource-monitor')"
+        :description="t('settings.limits.resource-monitor-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="resourceMonitor"
+            :aria-label="t('settings.limits.resource-monitor')"
+            data-testid="limit-resource-monitor-toggle"
+            @update:model-value="setResourceMonitor"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-resource-snapshot"
+        :title="t('settings.limits.resource-snapshot')"
+        :description="t('settings.limits.resource-snapshot-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="resourceSnapshot"
+            :aria-label="t('settings.limits.resource-snapshot')"
+            data-testid="limit-resource-snapshot-toggle"
+            @update:model-value="setResourceSnapshot"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-resource-alerts"
+        :title="t('settings.limits.resource-alerts')"
+        :description="t('settings.limits.resource-alerts-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="resourceAlerts"
+            :aria-label="t('settings.limits.resource-alerts')"
+            data-testid="limit-resource-alerts-toggle"
+            @update:model-value="setResourceAlerts"
           />
         </template>
       </SettingRow>

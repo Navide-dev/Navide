@@ -1078,7 +1078,13 @@
       "memory-reclaim": "메모리가 부족하면 유휴 패인 회수",
       "memory-reclaim-hint": "메모리 부족이 2분간 이어지거나 동시에 실행 중인 CLI가 아래 상한을 넘으면, Navide가 작업을 마치고 가장 오래 유휴 상태인 패인부터 회수합니다. 패인은 닫히지 않고 클릭 한 번으로 이어서 할 수 있는 카드가 됩니다. 작업 중이거나, 답을 기다리거나, 포커스 중이거나, loop·예약 작업이 있거나, 보내지 않은 입력이나 대기 중인 메시지가 있는 패인은 항상 유지합니다.",
       "memory-reclaim-idle": "최소 유휴 시간(분)",
-      "memory-reclaim-max": "동시에 실행할 CLI 상한"
+      "memory-reclaim-max": "동시에 실행할 CLI 상한",
+      "resource-monitor": "메모리 압박 모니터",
+      "resource-monitor-hint": "15초마다 이 컴퓨터의 메모리 압박, 스왑, 부하, 압축 메모리를 읽어 상태 표시줄에 \"정상/경고/위험\"을 표시합니다. 읽기만 하며 아무것도 중지하거나 회수하지 않습니다.",
+      "resource-snapshot": "위험할 때 진단 스냅샷 저장",
+      "resource-snapshot-hint": "메모리가 \"위험\"이 되면 앱 데이터 폴더의 diagnostics/에 스냅샷을 씁니다(상위 30개 프로세스, 프로세스와 pane 대응, 스왑, 부하, 예약 작업 대기열. 메시지 내용과 비밀 정보는 포함하지 않음). 최근 10개를 보관합니다.",
+      "resource-alerts": "위험할 때 Telegram 알림",
+      "resource-alerts-hint": "메모리가 \"위험\"이 되면 메인 bot이 사용 가능한 메모리, 스왑, 메모리를 가장 많이 쓰는 pane 5개를 알려 주고 \"유휴 pane 회수\" 버튼을 붙입니다(누를 때만 실행). 알림은 30분에 최대 1번입니다."
     },
     "search": {
       "placeholder": "설정 검색…",
@@ -10157,7 +10163,15 @@
         }
       }
     },
-    "auto-reclaimed": "메모리가 부족해 작업을 마친 유휴 패인 {count}개를 회수했습니다: {names}. 카드를 클릭하면 이어서 할 수 있습니다."
+    "auto-reclaimed": "메모리가 부족해 작업을 마친 유휴 패인 {count}개를 회수했습니다: {names}. 카드를 클릭하면 이어서 할 수 있습니다.",
+    "label": "메모리",
+    "level": {
+      "normal": "정상",
+      "warning": "경고",
+      "critical": "위험"
+    },
+    "title-empty": "메모리 상태를 읽는 중",
+    "machine-title": "이 컴퓨터: 사용 가능 {available}／{total}, 스왑 사용 {swap}, 부하 {load}"
   },
   "account": {
     "title": "Navide Cloud",

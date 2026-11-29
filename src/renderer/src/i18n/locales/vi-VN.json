@@ -1078,7 +1078,13 @@
       "memory-reclaim": "Thu hồi các ô rảnh khi bộ nhớ sắp cạn",
       "memory-reclaim-hint": "Khi bộ nhớ căng suốt 2 phút, hoặc số CLI đang chạy vượt giới hạn bên dưới, Navide thu hồi các ô đã xong việc và rảnh lâu nhất trước — mỗi ô thành một thẻ bạn tiếp tục chỉ bằng một cú nhấp, không bao giờ bị đóng. Ô đang làm việc, đang chờ bạn trả lời, đang được chọn, có loop hoặc lịch chạy, hoặc còn văn bản chưa gửi hay tin nhắn đang chờ luôn được giữ lại.",
       "memory-reclaim-idle": "Rảnh ít nhất (phút)",
-      "memory-reclaim-max": "Số CLI chạy cùng lúc tối đa"
+      "memory-reclaim-max": "Số CLI chạy cùng lúc tối đa",
+      "resource-monitor": "Theo dõi áp lực bộ nhớ",
+      "resource-monitor-hint": "Cứ 15 giây đọc áp lực bộ nhớ, swap, tải và vùng nén của máy tính này, rồi hiển thị Bình thường / Cảnh báo / Nguy cấp trên thanh trạng thái. Chỉ đọc: không bao giờ dừng hay thu hồi gì.",
+      "resource-snapshot": "Ảnh chụp chẩn đoán khi nguy cấp",
+      "resource-snapshot-hint": "Khi bộ nhớ chuyển sang Nguy cấp, ghi một ảnh chụp vào diagnostics/ trong thư mục dữ liệu của ứng dụng (30 tiến trình lớn nhất, tiến trình thuộc pane nào, swap, tải, hàng đợi lịch chạy; không có nội dung tin nhắn hay khóa bí mật). Giữ 10 bản mới nhất.",
+      "resource-alerts": "Cảnh báo Telegram khi nguy cấp",
+      "resource-alerts-hint": "Khi bộ nhớ chuyển sang Nguy cấp, bot chính báo cho bạn bộ nhớ còn trống, swap và 5 pane dùng nhiều bộ nhớ nhất, kèm nút \"Thu hồi pane nhàn rỗi\" chỉ chạy khi bạn bấm. Tối đa một cảnh báo mỗi 30 phút."
     },
     "search": {
       "placeholder": "Tìm cài đặt…",
@@ -10157,7 +10163,15 @@
         }
       }
     },
-    "auto-reclaimed": "Bộ nhớ sắp cạn nên đã thu hồi {count} ô đã xong việc và đang rảnh: {names}. Nhấp vào thẻ để tiếp tục."
+    "auto-reclaimed": "Bộ nhớ sắp cạn nên đã thu hồi {count} ô đã xong việc và đang rảnh: {names}. Nhấp vào thẻ để tiếp tục.",
+    "label": "Bộ nhớ",
+    "level": {
+      "normal": "Bình thường",
+      "warning": "Cảnh báo",
+      "critical": "Nguy cấp"
+    },
+    "title-empty": "Đang đọc tình trạng bộ nhớ",
+    "machine-title": "Máy tính này: còn trống {available}/{total}, swap đã dùng {swap}, tải {load}"
   },
   "account": {
     "title": "Navide Cloud",

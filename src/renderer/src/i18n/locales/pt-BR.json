@@ -1078,7 +1078,13 @@
       "memory-reclaim": "Recuperar painéis ociosos quando a memória estiver acabando",
       "memory-reclaim-hint": "Quando a memória fica apertada por 2 minutos, ou há mais CLIs rodando que o limite abaixo, o Navide recupera os painéis já terminados que estão ociosos há mais tempo — cada um vira um cartão que você retoma com um clique, nunca é fechado. Um painel que está trabalhando, esperando sua resposta, em foco, com loop ou agendamento, ou com texto não enviado ou mensagens na fila é sempre mantido.",
       "memory-reclaim-idle": "Ocioso há pelo menos (minutos)",
-      "memory-reclaim-max": "Máximo de CLIs rodando ao mesmo tempo"
+      "memory-reclaim-max": "Máximo de CLIs rodando ao mesmo tempo",
+      "resource-monitor": "Monitor de pressão de memória",
+      "resource-monitor-hint": "Lê a cada 15 segundos a pressão de memória, o swap, a carga e a memória comprimida deste computador e mostra Normal / Alerta / Crítico na barra de status. Só lê: nunca para nem recupera nada.",
+      "resource-snapshot": "Snapshot de diagnóstico em estado crítico",
+      "resource-snapshot-hint": "Quando a memória fica Crítica, grava um snapshot em diagnostics/ na pasta de dados do app (os 30 maiores processos, a qual painel cada um pertence, swap, carga e a fila do agendador; sem texto de mensagens nem segredos). Os 10 mais recentes são mantidos.",
+      "resource-alerts": "Alerta no Telegram em estado crítico",
+      "resource-alerts-hint": "Quando a memória fica Crítica, o bot principal informa a memória disponível, o swap e os 5 painéis que mais usam memória, com um botão \"Recuperar painéis ociosos\" que só age se você tocar nele. No máximo um alerta a cada 30 minutos."
     },
     "search": {
       "placeholder": "Pesquisar configurações…",
@@ -10157,7 +10163,15 @@
         }
       }
     },
-    "auto-reclaimed": "A memória estava acabando, então {count} painel ocioso que já tinha terminado foi recuperado: {names}. Clique no cartão para retomar. | A memória estava acabando, então {count} painéis ociosos que já tinham terminado foram recuperados: {names}. Clique em um cartão para retomar."
+    "auto-reclaimed": "A memória estava acabando, então {count} painel ocioso que já tinha terminado foi recuperado: {names}. Clique no cartão para retomar. | A memória estava acabando, então {count} painéis ociosos que já tinham terminado foram recuperados: {names}. Clique em um cartão para retomar.",
+    "label": "Memória",
+    "level": {
+      "normal": "Normal",
+      "warning": "Alerta",
+      "critical": "Crítico"
+    },
+    "title-empty": "Lendo a pressão de memória",
+    "machine-title": "Este computador: {available} de {total} disponíveis, {swap} de swap em uso, carga {load}"
   },
   "account": {
     "title": "Navide Cloud",

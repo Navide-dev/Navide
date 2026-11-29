@@ -1078,7 +1078,13 @@
       "memory-reclaim": "内存吃紧时回收闲置分格",
       "memory-reclaim-hint": "内存持续吃紧 2 分钟，或同时运行的 CLI 超过下方上限时，Navide 会从闲置最久、已完成的分格开始回收——变成点一下就能接续的卡片，不会关闭。工作中、等你回答、聚焦中、有 loop 或排程、有未发送文字或排队消息的分格一律保留。",
       "memory-reclaim-idle": "至少闲置（分钟）",
-      "memory-reclaim-max": "同时运行的 CLI 上限"
+      "memory-reclaim-max": "同时运行的 CLI 上限",
+      "resource-monitor": "内存压力监看",
+      "resource-monitor-hint": "每 15 秒读取这台电脑的内存压力、swap、负载与压缩区，在状态栏显示“正常／警告／危急”。只读取，不会停止或回收任何东西。",
+      "resource-snapshot": "危急时留诊断快照",
+      "resource-snapshot-hint": "内存达到“危急”时，在 app 数据文件夹的 diagnostics/ 写一份快照（前 30 名进程、进程与分格对照、swap、负载、计划任务队列；不含消息内容与密钥），保留最近 10 份。",
+      "resource-alerts": "危急时 Telegram 告警",
+      "resource-alerts-hint": "内存达到“危急”时，由主 bot 发消息告诉你可用内存、swap 和占用内存最多的 5 个分格，附“回收闲置分格”按钮（你点了才执行）。每 30 分钟最多一条。"
     },
     "search": {
       "placeholder": "搜索设置…",
@@ -10157,7 +10163,15 @@
         }
       }
     },
-    "auto-reclaimed": "内存吃紧，已回收 {count} 个已完成的闲置分格：{names}。点一下卡片即可接续。"
+    "auto-reclaimed": "内存吃紧，已回收 {count} 个已完成的闲置分格：{names}。点一下卡片即可接续。",
+    "label": "内存",
+    "level": {
+      "normal": "正常",
+      "warning": "警告",
+      "critical": "危急"
+    },
+    "title-empty": "正在读取内存状态",
+    "machine-title": "这台电脑：可用 {available}／{total}，swap 已用 {swap}，负载 {load}"
   },
   "account": {
     "title": "Navide Cloud",
