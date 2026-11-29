@@ -4583,6 +4583,18 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an MCP endpoint notice to %s failed: %s", b.platform, exc)
 
+    async def notify_app_unresponsive(self, minutes: int) -> None:
+        """The main bot's direct chat, in the user's language: the app's main
+        process stopped beating, most likely suspended by macOS (app_heartbeat).
+        A notice about no one pane: _owner_chats."""
+        lang = prompt_skills.language(await self._ui_settings())
+        text = quick_menu.text(lang, "app_unresponsive", minutes=minutes)
+        for b in self._owner_chats():
+            try:
+                await self.mirror.send(b.location(), redact.redact_text(text))
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: an unresponsive-app notice to %s failed: %s", b.platform, exc)
+
     async def notify_mcp_never_connected(self, pane: str, pane_id: str = "", workspace_path: str = "",
                                          parent_pane_id: str = "") -> None:
         """Each bound direct chat of the pane, its workspace or the pane that opened it

@@ -58,7 +58,7 @@ def test_both_shells_are_written_on_every_platform(tmp_path) -> None:
 
     handler = _document(tmp_path)["hooks"]["notification"][0]
     assert handler["bash"] == handler["command"]
-    assert handler["bash"].startswith("PORT=$(cat /tmp/port-file 2>/dev/null); ")
+    assert handler["bash"].startswith("PORT=; { read -r PORT < /tmp/port-file; } 2>/dev/null; ")
     # `curl` alone is a PowerShell alias for Invoke-WebRequest; `@` starts a splat.
     assert handler["powershell"].startswith(
         "$PORT = $null; try { $PORT = [IO.File]::ReadAllLines('/tmp/port-file') } catch {}; "
