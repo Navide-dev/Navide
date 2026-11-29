@@ -128,10 +128,15 @@ from ..log_readers.base import (
     LogReader,
     TokenUsage,
     activity_high_water,
+    image_entry,
     read_jsonl_tail,
     set_activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
+from ..log_readers import rich_images
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import (
     PlatformInstall,
@@ -274,6 +279,66 @@ def _payload_record(rec: dict) -> dict | None:
     payload = rec.get("payload")
     record = payload.get("record") if isinstance(payload, dict) else None
     return record if isinstance(record, dict) else None
+
+
+def _failed_tool_call(rec: dict) -> str:
+    """The call id of a ``tool_batch.effect.terminal`` record whose tool
+    failed or was cancelled ("" for any other record)."""
+    if rec.get("payload_type") != "tool_batch.effect.terminal":
+        return ""
+    record = _payload_record(rec) or {}
+    outcome = record.get("outcome")
+    if not isinstance(outcome, dict):
+        return ""
+    completion = outcome.get("task_completion")
+    terminal = completion.get("terminal") if isinstance(completion, dict) else None
+    status = terminal.get("kind") if isinstance(terminal, dict) else None
+    if outcome.get("kind") == "failed" or status in ("failed", "cancelled"):
+        return str(record.get("call_id") or "")
+    return ""
+
+
+def _event_steps(event: dict, failed: set[str]) -> list[dict]:
+    """A run event's steps for the Formatted view: the agent's words, the
+    tools it calls, what they return (``failed``: the call ids this read saw
+    fail), and the images a tool hands the model."""
+    kind = event.get("kind")
+    if kind == "assistant_message_committed" and str(event.get("text") or "").strip():
+        # The turn's last one is also its reply; the Formatted view drops a
+        # step equal to the reply.
+        return [text_entry(str(event["text"]))]
+    if kind == "assistant_tool_calls_committed":
+        steps = []
+        for call in event.get("tool_calls") or []:
+            if not isinstance(call, dict):
+                continue
+            args = call.get("args")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    pass
+            steps.append(tool_call_entry(
+                str(call.get("call_id") or call.get("id") or ""), str(call.get("name") or ""), args,
+            ))
+        return steps
+    if kind == "tool_result_batch_committed":
+        return [
+            tool_result_entry(
+                str(result.get("tool_call_id") or ""), str(result.get("text") or ""),
+                is_error=str(result.get("tool_call_id") or "") in failed,
+            )
+            for result in event.get("results") or []
+            if isinstance(result, dict)
+        ]
+    if kind == "tool_result_model_visible_content":
+        paths = [
+            rich_images.store_inline(str(block.get("media_type") or ""), block.get("base64_data"))
+            for block in event.get("content") or []
+            if isinstance(block, dict) and block.get("kind") == "image"
+        ]
+        return [image_entry(f"[Image #{n}]", path) for n, path in enumerate(paths, 1)]
+    return []
 
 
 def _turn_prompt(rec: dict) -> str | None:
@@ -569,6 +634,7 @@ class MuseLogReader(LogReader):
         cwd = self.cwd_from_file(path)
         session_id = self.session_id_from_path(path)
         last_text = _read_sentinel(seen_keys, _TEXT_PREFIX)
+        failed_calls: set[str] = set()
 
         try:
             fh = ActivityLines(self, path, seen_keys)
@@ -625,6 +691,11 @@ class MuseLogReader(LogReader):
                         ))
                         continue
 
+                    failed_call = _failed_tool_call(rec)
+                    if failed_call:
+                        failed_calls.add(failed_call)
+                        continue
+
                     event = _run_event(rec)
                     if event is None:
                         continue
@@ -635,11 +706,15 @@ class MuseLogReader(LogReader):
                         if reply:
                             last_text = _cap_text(reply)
 
-                    if kind in _ACTIVE_EVENT_KINDS:
+                    # Steps ride an event of their own when their record is
+                    # not an activity kind: display only, the turn is
+                    # judged as before.
+                    steps = _event_steps(event, failed_calls)
+                    if kind in _ACTIVE_EVENT_KINDS or steps:
                         out.append(ActivityEvent(
                             vendor="muse", event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
-                            dedup_key=key, timestamp=ts, detail=kind,
+                            dedup_key=key, timestamp=ts, detail=kind, entries=steps,
                         ))
 
                     if kind == "terminal":
