@@ -179,6 +179,41 @@ describe('CommanderCreateDialog – Create Navide bot', () => {
     expect(store.detailId.value).toBe('c9')
   })
 
+  it('does not take a same-named pane on another CLI or in another workspace as the body', async () => {
+    const { store, backend, w } = setup({ 'commander.upgrade_pane': { commander: commanderSummary({ id: 'c9' }) } }, { bodyTimeoutMs: 700 })
+    store.openCreate()
+    await flushPromises()
+    setValue('commander-create-name', 'Bot')
+    q('commander-create-submit')!.click()
+    await w.setProps({ panes: [
+      SHELL_PANE,
+      { id: 'other-cli', name: 'Bot', agentKey: 'aider', workspacePath: WS },
+      { id: 'other-ws', name: 'Bot', agentKey: 'claude', workspacePath: '/elsewhere' },
+    ] })
+    await new Promise((r) => setTimeout(r, 1_300))
+    await flushPromises()
+    expect(backend.sent.some((s) => s.type === 'commander.upgrade_pane')).toBe(false)
+    expect(q('commander-create-open-error')?.textContent).toBe(t('commander.create.body-timeout'))
+  })
+
+  it('upgrades nothing when more than one new pane could be the body', async () => {
+    const { store, backend, w } = setup({ 'commander.upgrade_pane': { commander: commanderSummary({ id: 'c9' }) } })
+    store.openCreate()
+    await flushPromises()
+    setValue('commander-create-name', 'Bot')
+    q('commander-create-submit')!.click()
+    await w.setProps({ panes: [
+      SHELL_PANE,
+      { id: 'b1', name: 'Bot', agentKey: 'claude', workspacePath: WS },
+      { id: 'b2', name: 'Bot', agentKey: 'claude', workspacePath: WS },
+    ] })
+    await new Promise((r) => setTimeout(r, 700))
+    await flushPromises()
+    expect(backend.sent.some((s) => s.type === 'commander.upgrade_pane')).toBe(false)
+    expect(q('commander-create-open-error')?.textContent).toBe(t('commander.create.body-ambiguous'))
+    expect(store.createOpen.value).toBe(true)
+  })
+
   it('says so when the body pane never shows up', async () => {
     const { store, w } = setup({}, { bodyTimeoutMs: 300 })
     store.openCreate()
