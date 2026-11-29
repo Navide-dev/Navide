@@ -6965,7 +6965,6 @@
         "title": "Navide Cloud account",
         "state-signed-in": "Signed in",
         "state-offline": "Signed in, cannot connect right now",
-        "state-reauth": "Sign in again",
         "state-signed-out": "Not signed in",
         "sign-in": "Sign in to Navide Cloud",
         "manage": "Manage account",
@@ -6978,7 +6977,6 @@
         "needs-sign-in": "Available after sign-in",
         "dev-account": "Developer account on",
         "dev-publisher": "Can publish to {namespace}",
-        "dev-reauth": "Sign in again",
         "dev-pending": "Turning on with this account…",
         "local-note": "CLI accounts, chat bots, plugin keys and other local credentials stay on this computer; they are never uploaded to Navide Cloud."
       }
@@ -12003,14 +12001,11 @@
       "key-conflict": "The Registry already has a different signing key for this publisher (fingerprint {fingerprint}), most likely the one you registered for the command-line publishing tool. Publishing from this Navide needs that key replaced; the command-line tool keeps publishing until you do.",
       "replace-key": "Use this Navide's key instead",
       "expires": "Sign-in expires",
-      "sign-in": "Sign In with Navide Cloud",
       "via-cloud": "Using your Navide Cloud account; Navide renews it in the background.",
-      "waiting": "Waiting for the browser…",
       "enable-publish": "Turn on publishing rights",
       "publish-auto-renew": "Publishing rights on; they renew with your Navide Cloud account",
       "sign-out-hint": "To sign out, sign out of Navide Cloud; the developer account signs out with it.",
-      "cloud-needed": "Your developer account is your Navide Cloud account. It turns on by itself once you sign in to Navide Cloud; there is no separate sign-in.",
-      "reauth": "The Navide Marketplace no longer accepts the sign-in kept on this computer. Sign in to Navide Cloud again.",
+      "cloud-needed": "Not signed in to Navide Cloud. The developer account turns on once you sign in.",
       "open-account": "Sign in to Navide Cloud"
     },
     "application": {

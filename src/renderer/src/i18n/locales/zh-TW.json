@@ -6965,7 +6965,6 @@
         "title": "Navide Cloud 帳號",
         "state-signed-in": "已登入",
         "state-offline": "已登入，目前無法連線",
-        "state-reauth": "需要重新登入",
         "state-signed-out": "尚未登入",
         "sign-in": "登入 Navide Cloud",
         "manage": "管理帳號",
@@ -6978,7 +6977,6 @@
         "needs-sign-in": "登入後可用",
         "dev-account": "開發者帳號已啟用",
         "dev-publisher": "可發佈到 {namespace}",
-        "dev-reauth": "需要重新登入",
         "dev-pending": "正在用這個帳號啟用…",
         "local-note": "CLI 帳號、聊天室 bot、外掛金鑰等本機憑證留在這台電腦，不會上傳到 Navide Cloud。"
       }
@@ -12003,14 +12001,11 @@
       "key-conflict": "Registry 上這個發佈者已經登記了另一把簽章金鑰（指紋 {fingerprint}），通常是你為 navide-plugin CLI 登記的那把。要從這個 Navide 上架得先換成這把；換之前 CLI 仍可照常上架。",
       "replace-key": "改用這個 Navide 的金鑰",
       "expires": "登入到期",
-      "sign-in": "用 Navide Cloud 登入",
       "via-cloud": "已用 Navide Cloud 帳號，Navide 會在背景自動續期。",
-      "waiting": "等待瀏覽器完成…",
       "enable-publish": "啟用發佈權限",
       "publish-auto-renew": "發佈權限已啟用，隨 Navide Cloud 帳號自動續期",
       "sign-out-hint": "要登出，請登出 Navide Cloud，開發者帳號會一起登出。",
-      "cloud-needed": "開發者帳號就是 Navide Cloud 帳號。登入 Navide Cloud 後會自動啟用，不必另外登入。",
-      "reauth": "Navide Marketplace 已不接受這台電腦保存的登入，請重新登入 Navide Cloud。",
+      "cloud-needed": "尚未登入 Navide Cloud，登入後開發者帳號會自動啟用。",
       "open-account": "登入 Navide Cloud"
     },
     "application": {

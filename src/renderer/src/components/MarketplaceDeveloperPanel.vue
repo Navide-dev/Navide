@@ -25,6 +25,7 @@ import {
   submitMarketplaceForm,
 } from '../composables/useMarketplaceForms'
 import { ipcErrorMessage } from '../composables/usePluginInstallFlow'
+import { useCloudSignInFollow } from '../composables/useCloudSignInFollow'
 import { DEVELOPER_APPLICATION_FIELDS, revealInvisibleText } from '../../../shared/pluginAgentTools'
 import { diffDisclosure, type DisclosureDiff, type ManifestDisclosure } from '../../../shared/pluginDisclosure'
 import type {
@@ -407,6 +408,13 @@ async function syncCloudAccount(): Promise<void> {
   await run('refresh', () => api().syncCloudAccount())
 }
 
+// After a sign-in in the account window, pick the developer account up as soon as Cloud connects.
+useCloudSignInFollow((next) => {
+  const was = !!state.value && (state.value.signedIn.account || state.value.signedIn.publisher)
+  state.value = next
+  if (!was && (next.signedIn.account || next.signedIn.publisher)) void refresh()
+})
+
 onMounted(() => {
   void syncCloudAccount().then(refresh)
   if (developerTestplaceFocus.value) void nextTick(() => testplaceSection.value?.scrollIntoView?.({ block: 'start' }))
@@ -472,9 +480,9 @@ onMounted(() => {
         <p class="dev-muted" data-testid="developer-sign-out-hint">{{ $t('marketplace-developer.account.sign-out-hint') }}</p>
       </template>
       <template v-else>
-        <p class="dev-muted" data-testid="developer-cloud-needed">
-          {{ state?.reauthRequired ? $t('marketplace-developer.account.reauth') : $t('marketplace-developer.account.cloud-needed') }}
-        </p>
+        <!-- The Registry refused the kept token (401): the shared identity wording. -->
+        <p v-if="state?.reauthRequired" class="dev-chip" data-testid="developer-needs-login">{{ $t('identity.status.needs-login') }}</p>
+        <p class="dev-muted" data-testid="developer-cloud-needed">{{ $t('marketplace-developer.account.cloud-needed') }}</p>
         <div class="dev-actions">
           <button class="nv-btn nv-btn--primary nv-btn--sm" data-testid="developer-open-account" @click="emit('open-account')">
             {{ $t('marketplace-developer.account.open-account') }}

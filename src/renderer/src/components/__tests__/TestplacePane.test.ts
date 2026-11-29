@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import TestplacePane from '../TestplacePane.vue'
+import { announceCloudSignIn } from '../../composables/useCloudSignInFollow'
 
 const signedIn = (account: boolean) => ({
   registry: 'http://127.0.0.1:8787',
@@ -67,6 +68,25 @@ describe('TestplacePane (W5b)', () => {
     expect(wrapper.text()).toContain('To join a test, sign in with your Navide Cloud account first.')
     expect(wrapper.find('#tp-join-code').exists()).toBe(false)
     expect(plugins.testplaceList).not.toHaveBeenCalled()
+  })
+
+  it('0.2.51: signs in through the one Navide Cloud account window, with no second sign-in flow', async () => {
+    const { plugins, developer } = mockApi()
+    developer.state.mockResolvedValue(signedIn(false))
+    const syncCloudAccount = vi.fn().mockResolvedValue(signedIn(true))
+    ;(developer as Record<string, unknown>).syncCloudAccount = syncCloudAccount
+    wrapper = mount(TestplacePane, { global: { plugins: [i18n] } })
+    await flushPromises()
+    await wrapper.get('[data-testid="testplace-open-account"]').trigger('click')
+    expect(wrapper.emitted('open-account')).toHaveLength(1)
+    expect(developer.signIn).not.toHaveBeenCalled()
+    // The account window announces the sign-in; the pane follows the Cloud account.
+    developer.state.mockResolvedValue(signedIn(true))
+    announceCloudSignIn()
+    await flushPromises()
+    expect(syncCloudAccount).toHaveBeenCalledTimes(1)
+    expect(plugins.testplaceList).toHaveBeenCalled()
+    expect(wrapper.find('#tp-join-code').exists()).toBe(true)
   })
 
   it('lists a joined test with how it was joined, its review, expiry and reminder', async () => {

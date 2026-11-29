@@ -5163,7 +5163,7 @@ watch(activeTab, (tab) => {
           <div class="marketplace-scroll">
             <MarketplacePane v-show="marketplaceView === 'browse'" />
             <MarketplaceDeveloperPanel v-if="marketplaceView === 'developer'" :backend="backend" @open-account="emit('open-account')" />
-            <TestplacePane v-if="marketplaceView === 'testplace'" />
+            <TestplacePane v-if="marketplaceView === 'testplace'" @open-account="emit('open-account')" />
           </div>
         </div>
 
