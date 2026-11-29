@@ -792,6 +792,22 @@
         "expand": "顯示整個畫面",
         "collapse": "縮小",
         "dismiss": "收起，畫面有變化時再顯示"
+      },
+      "steps": {
+        "dropped": "這個回合較早的步驟已省略，以免畫面過重。Terminal 有完整內容。",
+        "show-earlier": "顯示較早的步驟（{count}）",
+        "tool": "工具",
+        "input": "參數",
+        "show-input": "顯示完整參數",
+        "hide-input": "收起參數",
+        "output": "輸出",
+        "error": "錯誤",
+        "no-output": "沒有輸出",
+        "show-all": "顯示全部",
+        "show-less": "收起",
+        "cut": "…（到此截斷，完整內容請看 Terminal）",
+        "running": "執行中…",
+        "image": "附圖"
       }
     }
   },

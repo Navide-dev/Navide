@@ -792,6 +792,22 @@
         "expand": "Afficher tout l’écran",
         "collapse": "Réduire",
         "dismiss": "Masquer jusqu’au prochain changement d’écran"
+      },
+      "steps": {
+        "dropped": "Les étapes précédentes de ce tour sont omises ici pour alléger la vue. Terminal les contient toutes.",
+        "show-earlier": "Afficher les étapes précédentes ({count})",
+        "tool": "Outil",
+        "input": "Entrée",
+        "show-input": "Afficher l’entrée complète",
+        "hide-input": "Masquer l’entrée",
+        "output": "Sortie",
+        "error": "Erreur",
+        "no-output": "Aucune sortie",
+        "show-all": "Tout afficher",
+        "show-less": "Afficher moins",
+        "cut": "…(coupé ici — Terminal contient le texte complet)",
+        "running": "En cours…",
+        "image": "Image jointe"
       }
     }
   },

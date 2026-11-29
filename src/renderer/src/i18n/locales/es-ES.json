@@ -792,6 +792,22 @@
         "expand": "Mostrar toda la pantalla",
         "collapse": "Mostrar menos",
         "dismiss": "Ocultar hasta que cambie la pantalla"
+      },
+      "steps": {
+        "dropped": "Los pasos anteriores de este turno se omiten aquí para aligerar la vista. Terminal los tiene todos.",
+        "show-earlier": "Mostrar pasos anteriores ({count})",
+        "tool": "Herramienta",
+        "input": "Entrada",
+        "show-input": "Mostrar la entrada completa",
+        "hide-input": "Ocultar la entrada",
+        "output": "Salida",
+        "error": "Error de la herramienta",
+        "no-output": "Sin salida",
+        "show-all": "Mostrar todo",
+        "show-less": "Mostrar menos",
+        "cut": "…(recortado aquí — Terminal tiene el texto completo)",
+        "running": "Ejecutando…",
+        "image": "Imagen adjunta"
       }
     }
   },

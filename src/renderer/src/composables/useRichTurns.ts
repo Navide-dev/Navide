@@ -78,7 +78,10 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
   backend.on('agent.activity', (raw) => {
     const ev = raw as ActivityLike | null
     const paneId = typeof ev?.pane_id === 'string' ? ev.pane_id : ''
-    if (!paneId || typeof ev?.text !== 'string' || !ev.text || !opts.accepts(paneId)) return
+    // Steps (tool calls, their output, mid-turn words) carry entries, not text.
+    const hasText = typeof ev?.text === 'string' && !!ev.text
+    const hasEntries = Array.isArray(ev?.entries) && ev.entries.length > 0
+    if (!paneId || !(hasText || hasEntries) || !opts.accepts(paneId)) return
     const r = refFor(paneId)
     // A new array per change: a view reads it through a computed, which only
     // notifies when the value it returns is a different one.

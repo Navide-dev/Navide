@@ -8,7 +8,7 @@
  */
 
 /** Elements whose text is the view's own, never the conversation's. */
-const SKIP = '.rich-code-bar, .rich-prompt-who, .rich-bar, button'
+const SKIP = '.rich-code-bar, .rich-prompt-who, .rich-bar, button, [data-copy-skip]'
 const BLOCKS = new Set(['P', 'PRE', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'TABLE', 'TR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'DIV', 'SECTION'])
 
 /** Original text for an element the selection covers whole, or null to

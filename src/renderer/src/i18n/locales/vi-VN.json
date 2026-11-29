@@ -792,6 +792,22 @@
         "expand": "Hiện toàn bộ màn hình",
         "collapse": "Thu gọn",
         "dismiss": "Ẩn cho đến khi màn hình thay đổi"
+      },
+      "steps": {
+        "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ. Terminal vẫn có đầy đủ.",
+        "show-earlier": "Hiện các bước trước ({count})",
+        "tool": "Công cụ",
+        "input": "Đầu vào",
+        "show-input": "Hiện toàn bộ đầu vào",
+        "hide-input": "Ẩn đầu vào",
+        "output": "Đầu ra",
+        "error": "Lỗi",
+        "no-output": "Không có đầu ra",
+        "show-all": "Hiện tất cả",
+        "show-less": "Thu gọn",
+        "cut": "…(cắt tại đây — Terminal có toàn văn)",
+        "running": "Đang chạy…",
+        "image": "Ảnh đính kèm"
       }
     }
   },

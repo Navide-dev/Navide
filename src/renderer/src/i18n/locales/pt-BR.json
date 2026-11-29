@@ -792,6 +792,22 @@
         "expand": "Mostrar a tela inteira",
         "collapse": "Mostrar menos",
         "dismiss": "Ocultar até a tela mudar"
+      },
+      "steps": {
+        "dropped": "As etapas anteriores deste turno foram omitidas aqui para deixar a visualização leve. O Terminal tem todas.",
+        "show-earlier": "Mostrar etapas anteriores ({count})",
+        "tool": "Ferramenta",
+        "input": "Entrada",
+        "show-input": "Mostrar a entrada completa",
+        "hide-input": "Ocultar a entrada",
+        "output": "Saída",
+        "error": "Erro",
+        "no-output": "Sem saída",
+        "show-all": "Mostrar tudo",
+        "show-less": "Mostrar menos",
+        "cut": "…(cortado aqui — o Terminal tem o texto completo)",
+        "running": "Executando…",
+        "image": "Imagem anexada"
       }
     }
   },

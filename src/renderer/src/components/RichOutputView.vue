@@ -10,11 +10,13 @@ import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } 
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { richCopyText } from '../lib/richCopyText'
+import { inputText, toolCopyText } from '../lib/richSteps'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
 import RichInterruptBar from './RichInterruptBar.vue'
 import RichLiveStrip from './RichLiveStrip.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
+import RichTurnSteps from './RichTurnSteps.vue'
 
 const props = defineProps<{
   turns: readonly RichTurn[]
@@ -142,11 +144,31 @@ function selectedText(): string {
   if (!sel || !sel.rangeCount || !el) return ''
   const range = sel.getRangeAt(0)
   if (!el.contains(range.commonAncestorContainer)) return sel.toString()
-  return richCopyText(range, el, (node) => {
-    if (!node.matches('.rich-reply')) return null
-    const id = Number(node.closest<HTMLElement>('[data-turn-id]')?.dataset.turnId)
-    return props.turns.find((t) => t.id === id)?.reply ?? null
-  })
+  return richCopyText(range, el, rawFor)
+}
+
+/** The original text of a reply, a mid-turn step, a tool card or a tool's
+ *  input or output, for an element the selection covers whole. */
+function rawFor(node: HTMLElement): string | null {
+  const id = Number(node.closest<HTMLElement>('[data-turn-id]')?.dataset.turnId)
+  const turn = props.turns.find((t) => t.id === id)
+  if (!turn) return null
+  const step = (at: string | undefined) => (at === undefined ? undefined : turn.steps?.[Number(at)])
+  if (node.matches('.rich-reply')) {
+    if (node.dataset.step === undefined) return turn.reply
+    const s = step(node.dataset.step)
+    return s?.kind === 'text' ? s.text : null
+  }
+  const card = node.closest<HTMLElement>('.rich-tool')
+  if (!card) return null
+  const call = step(card.dataset.stepCall)
+  const result = step(card.dataset.stepResult)
+  const c = call?.kind === 'tool_call' ? call : undefined
+  const r = result?.kind === 'tool_result' ? result : undefined
+  if (node === card) return toolCopyText(c, r)
+  if (node.dataset.stepRaw === 'input') return c ? inputText(c.input) : null
+  if (node.dataset.stepRaw === 'output') return r?.output ?? null
+  return null
 }
 
 function onCopy(e: ClipboardEvent): void {
@@ -272,11 +294,23 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       </template>
       <template v-else>
         <p v-if="unavailable" class="rich-note" data-testid="rich-unavailable">{{ unavailable }}</p>
-        <section v-for="item in rendered" :key="item.turn.id" class="rich-turn" :data-turn-id="item.turn.id">
+        <section v-for="(item, i) in rendered" :key="item.turn.id" class="rich-turn" :data-turn-id="item.turn.id">
           <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
             <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
-            <span class="rich-prompt-text">{{ item.turn.prompt }}</span>
+            <span class="rich-prompt-text">{{ item.turn.promptFull || item.turn.prompt }}</span>
           </div>
+          <!-- Live steps grow on the latest turn until its reply lands. -->
+          <RichTurnSteps
+            v-if="item.turn.steps?.length || item.turn.stepsDropped"
+            :steps="item.turn.steps ?? []"
+            :dropped="item.turn.stepsDropped"
+            :live="i === rendered.length - 1 && !item.turn.reply"
+          >
+            <template #text="{ out, at }">
+              <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
+              <div class="rich-reply" data-testid="rich-step-text" :data-step="at" @click="onClick($event, out)" @auxclick="onAuxClick" v-html="out.html"></div>
+            </template>
+          </RichTurnSteps>
           <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
           <div v-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" @auxclick="onAuxClick" v-html="item.out.html"></div>
           <p v-if="item.turn.truncated" class="rich-truncated" data-testid="rich-truncated">{{ $t('pane.rich.truncated') }}</p>
