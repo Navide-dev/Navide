@@ -1066,7 +1066,11 @@
       "focused-reclaim-value": "Horas sin tocar",
       "spotlight": "Indexación de Spotlight",
       "spotlight-hint": "Spotlight ya omite node_modules y las carpetas ocultas de Navide, pero indexa la salida de compilación (dist, out, build) y los worktrees adicionales de tus repos, lo que puede mantenerlo ocupado mientras los agents compilan y prueban. Navide no cambia esto por ti: añade tú esas carpetas a la lista de privacidad de búsqueda de Spotlight.",
-      "spotlight-open": "Abrir ajustes de Spotlight"
+      "spotlight-open": "Abrir ajustes de Spotlight",
+      "memory-reclaim": "Recuperar paneles inactivos cuando falta memoria",
+      "memory-reclaim-hint": "Si la memoria sigue escasa durante 2 minutos, o hay más CLI en marcha que el límite de abajo, Navide recupera los paneles terminados que llevan más tiempo inactivos: cada uno pasa a ser una tarjeta que reanudas con un clic, nunca se cierra. Un panel que está trabajando, espera tu respuesta, tiene el foco, ejecuta un bucle o una programación, o guarda texto sin enviar o mensajes en cola se conserva siempre.",
+      "memory-reclaim-idle": "Inactivo al menos (minutos)",
+      "memory-reclaim-max": "Máximo de CLI en marcha a la vez"
     },
     "search": {
       "placeholder": "Buscar en los ajustes…",
@@ -10143,7 +10147,8 @@
           "desc": "El resto del directorio .agent-team de cada área de trabajo."
         }
       }
-    }
+    },
+    "auto-reclaimed": "La memoria escaseaba, así que se recuperó {count} panel inactivo que ya había terminado: {names}. Haz clic en su tarjeta para continuar. | La memoria escaseaba, así que se recuperaron {count} paneles inactivos que ya habían terminado: {names}. Haz clic en una tarjeta para continuar."
   },
   "account": {
     "title": "Navide Cloud",

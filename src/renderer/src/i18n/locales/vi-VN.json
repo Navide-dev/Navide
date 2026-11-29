@@ -1066,7 +1066,11 @@
       "focused-reclaim-value": "Số giờ không ai đụng tới",
       "spotlight": "Lập chỉ mục Spotlight",
       "spotlight-hint": "Spotlight vốn đã bỏ qua node_modules và các thư mục ẩn của Navide, nhưng vẫn lập chỉ mục đầu ra build (dist, out, build) và các worktree phụ trong repo của bạn, có thể khiến nó bận khi agent build và chạy test. Navide không tự thay đổi điều này: hãy tự thêm các thư mục đó vào danh sách quyền riêng tư tìm kiếm của Spotlight.",
-      "spotlight-open": "Mở cài đặt Spotlight"
+      "spotlight-open": "Mở cài đặt Spotlight",
+      "memory-reclaim": "Thu hồi các ô rảnh khi bộ nhớ sắp cạn",
+      "memory-reclaim-hint": "Khi bộ nhớ căng suốt 2 phút, hoặc số CLI đang chạy vượt giới hạn bên dưới, Navide thu hồi các ô đã xong việc và rảnh lâu nhất trước — mỗi ô thành một thẻ bạn tiếp tục chỉ bằng một cú nhấp, không bao giờ bị đóng. Ô đang làm việc, đang chờ bạn trả lời, đang được chọn, có loop hoặc lịch chạy, hoặc còn văn bản chưa gửi hay tin nhắn đang chờ luôn được giữ lại.",
+      "memory-reclaim-idle": "Rảnh ít nhất (phút)",
+      "memory-reclaim-max": "Số CLI chạy cùng lúc tối đa"
     },
     "search": {
       "placeholder": "Tìm cài đặt…",
@@ -10143,7 +10147,8 @@
           "desc": "Phần còn lại trong thư mục .agent-team của mỗi workspace."
         }
       }
-    }
+    },
+    "auto-reclaimed": "Bộ nhớ sắp cạn nên đã thu hồi {count} ô đã xong việc và đang rảnh: {names}. Nhấp vào thẻ để tiếp tục."
   },
   "account": {
     "title": "Navide Cloud",

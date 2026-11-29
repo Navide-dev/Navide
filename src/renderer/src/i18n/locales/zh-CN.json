@@ -1066,7 +1066,11 @@
       "focused-reclaim-value": "多久未动（小时）",
       "spotlight": "Spotlight 索引",
       "spotlight-hint": "Spotlight 本来就会略过 node_modules 与 Navide 自己的隐藏文件夹，但会索引 repo 里的建置输出（dist、out、build）与额外的 worktree，agent 建置、跑测试时可能让它一直忙碌。Navide 不会替你更改这项设置：请自行把这些文件夹加入 Spotlight 的搜索隐私清单。",
-      "spotlight-open": "打开 Spotlight 设置"
+      "spotlight-open": "打开 Spotlight 设置",
+      "memory-reclaim": "内存吃紧时回收闲置分格",
+      "memory-reclaim-hint": "内存持续吃紧 2 分钟，或同时运行的 CLI 超过下方上限时，Navide 会从闲置最久、已完成的分格开始回收——变成点一下就能接续的卡片，不会关闭。工作中、等你回答、聚焦中、有 loop 或排程、有未发送文字或排队消息的分格一律保留。",
+      "memory-reclaim-idle": "至少闲置（分钟）",
+      "memory-reclaim-max": "同时运行的 CLI 上限"
     },
     "search": {
       "placeholder": "搜索设置…",
@@ -10143,7 +10147,8 @@
           "desc": "各工作区 .agent-team 目录中的其余内容。"
         }
       }
-    }
+    },
+    "auto-reclaimed": "内存吃紧，已回收 {count} 个已完成的闲置分格：{names}。点一下卡片即可接续。"
   },
   "account": {
     "title": "Navide Cloud",

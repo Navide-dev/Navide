@@ -223,3 +223,14 @@ export function idleReclaimThresholdMs(stored: string): number {
     : IDLE_RECLAIM_DEFAULT_MINUTES
   return minutes * 60_000
 }
+
+/** Guard for the memory auto-reclaim (plan mac-1129_572d9a, S2).
+ *
+ *  The backend decides when memory is short enough to act; this decides which
+ *  panes may go, on the same terms as the timed sweep with the user's
+ *  idleMinutes as the threshold. The focused pane is always kept. Anything but
+ *  a positive number of minutes reads as one minute, never as "now". */
+export function autoReclaimBlockedBy(pane: ReclaimCandidate, idleMinutes: number, now: number): ReclaimBlock | null {
+  const minutes = Number.isFinite(idleMinutes) && idleMinutes >= 1 ? idleMinutes : 1
+  return reclaimBlockedBy(pane, minutes * 60_000, now)
+}
