@@ -4887,6 +4887,33 @@ class ChannelManager:
                 told += 1
         return told
 
+    async def notify_switch_interrupted(self, *, pane_ids: list[str], pane: str, to_label: str,
+                                        to_builtin: bool = False) -> int:
+        """An account switch restarted a pane in the middle of a turn (plan fb667e,
+        scheme A): once per bound direct chat of that pane, text only. ``pane_ids``
+        names the pane before and after its restart, so a binding not yet re-keyed
+        still matches. Returns the chats told."""
+        lang = prompt_skills.language(await self._ui_settings())
+        to_row = account_menu.AccountRow(id="", label=account_menu.mask_email(to_label), builtin=to_builtin)
+        body = account_menu.text(lang, "switch_interrupted", pane=pane, to=to_row.name(lang))
+        named = {pid for pid in pane_ids if pid}
+        told = 0
+        seen: set[str] = set()
+        for b in self.store.bindings():
+            loc = b.location()
+            if loc.key() in seen or self._chat_kind(b) != "direct":
+                continue
+            bound = self._seams.resolve_pane(b.pane_id)
+            if not ((bound and bound in named) or b.pane_id in named):
+                continue
+            seen.add(loc.key())
+            adapter = self._adapters.get((loc.platform, loc.account))
+            if adapter is None:
+                continue
+            if await self._notice(adapter, loc, redact.redact_text(body)):
+                told += 1
+        return told
+
     async def notify_share_created(self, link: dict[str, Any]) -> None:
         chat_id = str(link.get("chatId") or "")
         targets = self._share_targets(str(link.get("paneId") or ""), chat_id)

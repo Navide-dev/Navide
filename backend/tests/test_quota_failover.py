@@ -22,6 +22,7 @@ from agent_team_backend.log_readers.attribution import Attribution
 from agent_team_backend.pane_account_history import PaneAccountHistory
 from agent_team_backend.profiles_store import CliProfilesStore
 from agent_team_backend.quota_ledger import QuotaLedger
+from tests.claude_legacy_hot import claude_hot  # noqa: F401 — fixture
 
 
 NOW = 1_800_000_000.0  # 2027-01-15T08:00:00Z
@@ -256,7 +257,8 @@ def test_capabilities_cover_every_registry_vendor_and_fail_closed() -> None:
         assert cap["switchMode"] in ("hot", "restart", "manual", "unsupported")
         if not cap["supported"]:
             assert cap["switchMode"] == "unsupported", key
-    assert caps["claude"]["switchMode"] == "hot"
+    # Plan fb667e (scheme A): claude restarts onto the account's own dir.
+    assert caps["claude"]["switchMode"] == "restart"
     assert caps["codex"]["switchMode"] == "restart"
     # No vendor inherits another's behaviour: a key that declares nothing is
     # unsupported (and an unknown key is too, rather than defaulting to any).
@@ -671,6 +673,7 @@ async def _claude_two_accounts(h: Harness) -> str:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_auto_hot_switch_swaps_once_across_windows_and_counts_budget(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -760,6 +763,7 @@ async def test_auto_refuses_a_target_that_cannot_sign_in(h: Harness) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_auto_budget_refuses_the_fourth_swap_and_the_ten_minute_gap(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -789,6 +793,7 @@ async def test_auto_budget_refuses_the_fourth_swap_and_the_ten_minute_gap(h: Har
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_swap_failure_stops_the_run_and_counts_nothing(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -806,6 +811,7 @@ async def test_swap_failure_stops_the_run_and_counts_nothing(h: Harness) -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_a_credential_store_the_vault_cannot_account_for_stops_without_retry(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -830,6 +836,7 @@ async def test_a_credential_store_the_vault_cannot_account_for_stops_without_ret
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_metadata_failure_after_the_swap_is_partial_visible_and_counted(
     h: Harness, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -853,6 +860,7 @@ async def test_metadata_failure_after_the_swap_is_partial_visible_and_counted(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_a_partial_swap_blocks_every_switch_until_reconciled(
     h: Harness, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -955,6 +963,7 @@ async def test_an_interrupted_swap_needs_the_live_slot_named_to_reconcile(h: Har
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_changed_events_carry_the_final_incident_state(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -983,6 +992,7 @@ async def test_changed_events_carry_the_final_incident_state(h: Harness) -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_audit_write_failure_pauses_automatic_switching(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -1256,6 +1266,7 @@ async def test_policy_change_while_waiting_for_the_lock_is_honoured(h: Harness) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_turning_auto_off_while_the_commit_waits_for_the_lock_settles_the_incident(h: Harness) -> None:
     # Reported by the API contract suite: the transaction was cancelled by the
     # policy change but the incident kept saying "switching" with no open
@@ -1399,6 +1410,7 @@ async def test_manual_switch_lists_env_credential_panes_untouched(h: Harness) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_auto_hot_switch_moves_vault_panes_and_names_env_panes(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -1419,6 +1431,7 @@ async def test_auto_hot_switch_moves_vault_panes_and_names_env_panes(h: Harness)
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_auto_still_refuses_when_every_pane_is_on_an_env_credential(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -1680,6 +1693,7 @@ def test_a_stale_confirmed_reading_ranks_as_stale_headroom() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_settling_accepts_a_reading_with_a_confirmed_absent_window(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -1700,6 +1714,7 @@ async def test_settling_accepts_a_reading_with_a_confirmed_absent_window(h: Harn
 # ── settling ────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_settling_needs_a_positive_reading_of_the_target_after_the_commit(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -1727,6 +1742,7 @@ async def test_settling_needs_a_positive_reading_of_the_target_after_the_commit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_target_exhausted_after_the_switch_stops_the_run(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -1750,6 +1766,7 @@ async def test_target_exhausted_after_the_switch_stops_the_run(h: Harness) -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_settle_timeout_reports_switched_but_unconfirmed(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -1797,6 +1814,7 @@ async def test_turn_complete_evidence_requires_membership_lineage_and_resume(h: 
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_hot_turn_complete_evidence_uses_the_backends_turn_start_pairing(h: Harness) -> None:
     await h.service.set_policy("auto")
     b = await _claude_two_accounts(h)
@@ -1993,6 +2011,7 @@ async def _call(session: app.Session, msg_type: str, payload: dict[str, Any]) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
 async def test_ws_handlers_dispatch_and_map_refusals(h: Harness) -> None:
     s = h.session()
     got = await _call(s, "quota_failover.get_state", {})

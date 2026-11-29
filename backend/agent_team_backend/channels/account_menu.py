@@ -80,6 +80,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ {agent} 額度用完後的自動接續停住了（{reason}），已經 {minutes} 分鐘沒有處理。請到 Navide 視窗切換帳號；{expires} 後會自動結束這次接續。",
         "failover_stuck_expired": "⌛ {agent} 停住的自動接續已到期結束（{reason}）。下次額度用完時會重新嘗試自動接續。",
         "switch_back": "↩ 改回 {to}",
+        "switch_interrupted": "⚠️ 切換帳號時，分格「{pane}」正在進行的那一輪被中斷了。分格已換到 {to} 並接回原本的對話，請到 Navide 視窗確認要不要繼續。",
     },
     "en-US": {
         "open": "🔁 Switch account",
@@ -113,6 +114,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ Automatic continuation for {agent} stopped after the quota ran out ({reason}) and has waited {minutes} min. Switch accounts in the Navide window; this run ends on its own in {expires}.",
         "failover_stuck_expired": "⌛ The stopped continuation for {agent} expired ({reason}). The next time the quota runs out, Navide tries to continue automatically again.",
         "switch_back": "↩ Switch back to {to}",
+        "switch_interrupted": "⚠️ Switching accounts interrupted the turn pane \"{pane}\" was running. The pane now runs on {to} and resumed its conversation; check it in the Navide window and continue if needed.",
     },
     "ja-JP": {
         "open": "🔁 アカウント切替",
@@ -146,6 +148,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ {agent} のクォータ切れ後の自動継続が止まったまま {minutes} 分経過しました（{reason}）。Navide のウィンドウでアカウントを切り替えてください。{expires} 後にこの継続は自動で終了します。",
         "failover_stuck_expired": "⌛ 止まっていた {agent} の自動継続は期限切れで終了しました（{reason}）。次にクォータが切れたときは、改めて自動継続を試みます。",
         "switch_back": "↩ {to} に戻す",
+        "switch_interrupted": "⚠️ アカウントの切り替えで、ペイン「{pane}」で実行中だったターンが中断されました。ペインは {to} に切り替わり、元の会話を再開しています。Navide のウィンドウで確認し、必要なら続けてください。",
     },
     "zh-CN": {
         "open": "🔁 切换账号",
@@ -179,6 +182,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ {agent} 额度用完后的自动接续停住了（{reason}），已经 {minutes} 分钟没有处理。请到 Navide 窗口切换账号；{expires} 后会自动结束这次接续。",
         "failover_stuck_expired": "⌛ {agent} 停住的自动接续已到期结束（{reason}）。下次额度用完时会重新尝试自动接续。",
         "switch_back": "↩ 改回 {to}",
+        "switch_interrupted": "⚠️ 切换账号时，窗格「{pane}」正在进行的那一轮被中断了。窗格已换到 {to} 并接回原来的对话，请到 Navide 窗口确认是否继续。",
     },
     "ko-KR": {
         "open": "🔁 계정 전환",
@@ -212,6 +216,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ {agent} 할당량 소진 후 자동 이어가기가 멈춘 지 {minutes}분이 지났습니다({reason}). Navide 창에서 계정을 전환하세요. {expires} 후 이번 이어가기는 자동으로 종료됩니다.",
         "failover_stuck_expired": "⌛ 멈춰 있던 {agent} 자동 이어가기가 만료되어 종료됐습니다({reason}). 다음에 할당량이 소진되면 다시 자동으로 이어가기를 시도합니다.",
         "switch_back": "↩ {to}(으)로 되돌리기",
+        "switch_interrupted": "⚠️ 계정을 전환하면서 pane \"{pane}\"에서 진행 중이던 턴이 중단됐습니다. pane은 {to}(으)로 바뀌어 원래 대화를 이어받았습니다. Navide 창에서 확인하고 필요하면 계속하세요.",
     },
     "es-ES": {
         "open": "🔁 Cambiar cuenta",
@@ -245,6 +250,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ La continuación automática de {agent} se detuvo al agotarse la cuota ({reason}) y lleva {minutes} min esperando. Cambia de cuenta en la ventana de Navide; este intento termina solo en {expires}.",
         "failover_stuck_expired": "⌛ La continuación detenida de {agent} caducó ({reason}). La próxima vez que se agote la cuota, Navide volverá a intentar continuar automáticamente.",
         "switch_back": "↩ Volver a {to}",
+        "switch_interrupted": "⚠️ El cambio de cuenta interrumpió el turno que ejecutaba el panel \"{pane}\". El panel ahora usa {to} y retomó su conversación; revísalo en la ventana de Navide y continúa si hace falta.",
     },
     "fr-FR": {
         "open": "🔁 Changer de compte",
@@ -278,6 +284,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ La reprise automatique de {agent} s'est arrêtée après l'épuisement du quota ({reason}) et attend depuis {minutes} min. Changez de compte dans la fenêtre Navide ; cette tentative se termine seule dans {expires}.",
         "failover_stuck_expired": "⌛ La reprise arrêtée de {agent} a expiré ({reason}). La prochaine fois que le quota sera épuisé, Navide réessaiera de reprendre automatiquement.",
         "switch_back": "↩ Revenir à {to}",
+        "switch_interrupted": "⚠️ Le changement de compte a interrompu le tour en cours du volet « {pane} ». Le volet utilise maintenant {to} et a repris sa conversation ; vérifiez-le dans la fenêtre Navide et continuez si besoin.",
     },
     "de-DE": {
         "open": "🔁 Konto wechseln",
@@ -311,6 +318,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ Die automatische Fortsetzung für {agent} ist nach dem aufgebrauchten Kontingent stehen geblieben ({reason}) und wartet seit {minutes} Min. Wechsle das Konto im Navide-Fenster; dieser Versuch endet von selbst in {expires}.",
         "failover_stuck_expired": "⌛ Die stehengebliebene Fortsetzung für {agent} ist abgelaufen ({reason}). Wenn das Kontingent das nächste Mal aufgebraucht ist, versucht Navide wieder automatisch fortzusetzen.",
         "switch_back": "↩ Zurück zu {to}",
+        "switch_interrupted": "⚠️ Der Kontowechsel hat den laufenden Durchgang im Bereich „{pane}“ unterbrochen. Der Bereich läuft jetzt mit {to} und hat sein Gespräch fortgesetzt; prüfe ihn im Navide-Fenster und mach bei Bedarf weiter.",
     },
     "pt-BR": {
         "open": "🔁 Trocar conta",
@@ -344,6 +352,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ A continuação automática do {agent} parou depois que a cota acabou ({reason}) e está esperando há {minutes} min. Troque de conta na janela do Navide; esta tentativa termina sozinha em {expires}.",
         "failover_stuck_expired": "⌛ A continuação parada do {agent} expirou ({reason}). Na próxima vez que a cota acabar, o Navide tentará continuar automaticamente de novo.",
         "switch_back": "↩ Voltar para {to}",
+        "switch_interrupted": "⚠️ A troca de conta interrompeu o turno que o painel \"{pane}\" estava executando. O painel agora usa {to} e retomou a conversa; confira na janela do Navide e continue se precisar.",
     },
     "ru-RU": {
         "open": "🔁 Сменить аккаунт",
@@ -377,6 +386,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ Автоматическое продолжение для {agent} остановилось после исчерпания квоты ({reason}) и ждёт уже {minutes} мин. Переключите аккаунт в окне Navide; эта попытка завершится сама через {expires}.",
         "failover_stuck_expired": "⌛ Остановленное продолжение для {agent} истекло ({reason}). Когда квота закончится в следующий раз, Navide снова попробует продолжить автоматически.",
         "switch_back": "↩ Вернуть {to}",
+        "switch_interrupted": "⚠️ Переключение аккаунта прервало ход, который выполняла панель «{pane}». Панель теперь работает на {to} и продолжила свой разговор; проверьте её в окне Navide и продолжите при необходимости.",
     },
     "vi-VN": {
         "open": "🔁 Đổi tài khoản",
@@ -410,6 +420,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck": "⏸ Việc tự động tiếp tục cho {agent} đã dừng sau khi hết hạn mức ({reason}) và đã chờ {minutes} phút. Hãy đổi tài khoản trong cửa sổ Navide; lượt này sẽ tự kết thúc sau {expires}.",
         "failover_stuck_expired": "⌛ Lượt tiếp tục bị dừng của {agent} đã hết hạn ({reason}). Lần tới khi hết hạn mức, Navide sẽ thử tự động tiếp tục lại.",
         "switch_back": "↩ Đổi lại {to}",
+        "switch_interrupted": "⚠️ Việc chuyển tài khoản đã làm gián đoạn lượt đang chạy trong pane \"{pane}\". Pane giờ chạy trên {to} và đã tiếp tục cuộc trò chuyện cũ; hãy kiểm tra trong cửa sổ Navide và tiếp tục nếu cần.",
     },
 }
 

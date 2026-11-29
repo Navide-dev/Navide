@@ -121,14 +121,14 @@ async def test_fresh_pane_follows_the_live_credential_despite_the_pane_default(
 async def test_fresh_pane_follows_the_live_credential_when_the_live_owner_has_a_dir(
     store: CliProfilesStore, spawn_stubs: FakeAttribution, real_vault: CredentialVault
 ) -> None:
-    """The live owner having signed in inside its own dir no longer files new
-    panes there: they stay on the live credential, so a switch reaches them."""
+    """Scheme A (plan fb667e): an unpinned pane runs in the active account's
+    own dir, and still follows it — a switch re-points and restarts it."""
     live = store.create(agent_key="claude", name="A")
     store.set_default("claude", live["id"])
     _sign_in_dir(real_vault, live["id"])
     created = await _spawn(_session())
-    assert "CLAUDE_CONFIG_DIR" not in (created["env"] or {})
-    assert "account_dir_profile_id" not in created["metadata"]
+    assert created["env"]["CLAUDE_CONFIG_DIR"] == str(real_vault.account_dir_path(live["id"]))
+    assert created["metadata"]["account_dir_profile_id"] == live["id"]
     assert created["metadata"]["credential_source"] == "vault"
 
 
@@ -140,7 +140,8 @@ async def test_pane_default_without_a_dir_login_files_the_pane_under_the_live_ow
     store.set_default("claude", live["id"])
     store.set_pane_default("claude", chosen["id"])
     created = await _spawn(_session())
-    assert "CLAUDE_CONFIG_DIR" not in (created["env"] or {})
+    # Scheme A: the active account's own dir, not the chosen pane default's.
+    assert created["env"]["CLAUDE_CONFIG_DIR"] == str(real_vault.account_dir_path(live["id"]))
     assert created["metadata"]["profile_id"] == live["id"]
 
 

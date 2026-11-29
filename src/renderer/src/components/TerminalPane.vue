@@ -43,6 +43,7 @@ import { agentConsoleKey } from '../composables/useAgentConsole'
 import type { AgentPaneInfo } from '../lib/agentIdentity'
 import { SSH_MCP_CLIS, SSH_TERMINAL, sshTargetLabel, type SshRemoteTarget } from '../composables/useSshRemotePrefs'
 import { useSshReconnect } from '../composables/useSshReconnect'
+import { clearSwitchInterrupted, switchInterruptedMark } from '../composables/useSwitchInterrupted'
 import { formatClock } from '../lib/schedulerJobs'
 import {
   REMOTE_AGENT_LABELS,
@@ -445,6 +446,9 @@ const statusTooltipKey = computed<string>(() => {
 // A plain finished turn is NOT an interruption; showing it there would put a
 // button under every pane after every reply. The first keystroke retires it for
 // good (the user took over), as does an active loop (already driving the pane).
+// An account switch restarted this pane mid-turn (plan fb667e); dismissed by a click.
+const switchInterrupted = computed(() => switchInterruptedMark(props.paneId))
+
 const showContinueButton = computed<boolean>(
   () =>
     !!props.continueAvailable &&
@@ -1209,6 +1213,13 @@ onMounted(() => {
           @click.stop="emit('fix-login')"
         >{{ $t('pane.terminal.login-expired-badge') }}</span>
         <span
+          v-if="switchInterrupted"
+          class="switch-interrupted-inline"
+          role="button"
+          :title="$t('pane.terminal.switch-interrupted-tooltip', { account: switchInterrupted.account })"
+          @click.stop="clearSwitchInterrupted(paneId)"
+        >{{ $t('pane.terminal.switch-interrupted-badge') }}</span>
+        <span
           v-if="mcpNeverConnected"
           class="mcp-never-connected-inline"
           role="button"
@@ -1851,6 +1862,22 @@ onMounted(() => {
   cursor: pointer;
 }
 .login-expired-inline:hover {
+  border-color: var(--attention-fg);
+}
+.switch-interrupted-inline {
+  font-size: var(--font-3xs);
+  font-weight: 600;
+  color: var(--attention-fg);
+  background: var(--attention-subtle);
+  border: 1px solid var(--attention-muted);
+  border-radius: var(--radius-xs);
+  padding: 1px 6px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.switch-interrupted-inline:hover {
   border-color: var(--attention-fg);
 }
 .mcp-never-connected-inline {
