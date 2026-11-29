@@ -2977,6 +2977,15 @@ async def _start_log_watcher() -> None:
     except Exception as err:  # noqa: BLE001
         log.warning("commander watch startup failed: %s", err)
 
+    # Stuck-child notices: tells an agent pane about a process it started that
+    # has made no CPU progress for resources.stuckChildTimeout; never kills.
+    from . import stuck_child_watch
+
+    try:
+        await stuck_child_watch.startup()
+    except Exception as err:  # noqa: BLE001
+        log.warning("stuck-child watch startup failed: %s", err)
+
     # Name a frozen backend the moment it freezes: a daemon thread logs the
     # loop thread's stack when the loop stops turning (issue #24), instead of
     # the freeze being reproducible only under sample(1).
@@ -3167,6 +3176,9 @@ async def _stop_log_watcher() -> None:
         from . import commander_watch
 
         await commander_watch.shutdown()
+        from . import stuck_child_watch
+
+        await stuck_child_watch.shutdown()
         from . import voice_handlers
 
         await voice_handlers.shutdown()

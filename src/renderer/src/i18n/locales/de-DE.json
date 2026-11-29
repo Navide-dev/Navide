@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Direkt an die CLI übergeben, ohne je das Eingabefeld des Bereichs zu erreichen, sodass nichts, was Sie gerade tippten, mit abgeschickt werden konnte",
     "expand-rail": "Nachrichten zwischen CLIs aufklappen",
     "leftover-cleared-title": "Eingabefeld geleert · {pane}",
-    "leftover-cleared-body": "Navide hat vor dem Zustellen einer Nachricht den Text geleert, den eine Unterbrechung im Eingabefeld hinterlassen hat, damit er nicht mitgesendet wird. „Wiederherstellen“ fügt ihn ohne Enter wieder ein.",
+    "leftover-cleared-title-count": "Eingabefeld geleert ×{count} · {pane}",
+    "leftover-cleared-body": "Navide hat vor dem Zustellen einer Nachricht den Text geleert, den eine Unterbrechung im Eingabefeld hinterlassen hat, damit er nicht mitgesendet wird. „Wiederherstellen“ fügt ihn ohne Enter wieder ein; der Text bleibt außerdem im Nachrichtenbereich erhalten.",
     "leftover-restore": "Wiederherstellen",
-    "leftover-copy": "Kopieren"
+    "leftover-copy": "Kopieren",
+    "leftover-delete": "Löschen",
+    "leftover-section-title": "Geleerter Eingabetext"
   },
   "shutdown": {
     "title": "Wird beendet …",
@@ -1054,6 +1057,9 @@
       "evolve-reclaim": "Selbstentwicklungsbereiche nach Zeitüberschreitung freigeben",
       "evolve-reclaim-hint": "Wenn ein Selbstentwicklungslauf sein Zeitlimit ohne Bericht überschreitet, wird sein Bereich freigegeben (in eine Karte umgewandelt, die Sie mit einem Klick fortsetzen können – nie geschlossen), sobald er im Leerlauf ist und diese Zeit vergangen ist. Ausschalten, um solche Bereiche wie bisher weiterlaufen zu lassen.",
       "evolve-reclaim-value": "Minuten nach der Zeitüberschreitung",
+      "stuck-child": "Bereiche über hängende Prozesse informieren",
+      "stuck-child-hint": "Wenn ein Prozess, den ein Agent-Bereich gestartet hat (ein Dev-Server, ein Browser-Skript, ein Testlauf), so lange keinen CPU-Fortschritt macht, informiert Navide diesen Bereich einmal mit der PID, damit er ihn über die selbst notierte PID beendet. Navide beendet den Prozess nie selbst. Lauschende Server und die eigenen Hilfsprozesse der CLI sind ausgenommen.",
+      "stuck-child-value": "Minuten ohne Fortschritt",
       "detached": "Server verfolgen, die geschlossene Bereiche hinterlassen",
       "detached-hint": "Neue Bereiche erhalten eine wirkungslose Variable NAVIDE_PANE_MARK. Ein Dev-Server, den ein Agent im Hintergrund gestartet hat, erbt sie, sodass er nach dem Schließen seines Bereichs hier aufgelistet werden kann. Nichts wird beendet, solange Sie nicht auf „Beenden“ klicken.",
       "detached-find": "Zurückgebliebene Server suchen",
@@ -9691,6 +9697,7 @@
       "missed": "Übersprungen: Termin verpasst",
       "interrupted": "Übersprungen: unterbrochen",
       "budget_global": "Übersprungen: Tageskontingent der Agents aufgebraucht",
+      "deferred_resource": "Verschoben: Arbeitsspeicher kritisch, läuft nach Erholung",
       "expired": "Abgelaufen: Agent-Auftrag seit 7 Tagen nicht erneuert",
       "unknown": "Übersprungen",
       "empty": "Übersprungen: nichts veröffentlicht",

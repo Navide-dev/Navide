@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Entregue diretamente à CLI sem passar pela caixa de entrada do pane; por isso, nada do que você estava digitando poderia ser enviado junto",
     "expand-rail": "Expandir mensagens entre CLIs",
     "leftover-cleared-title": "Campo de entrada limpo · {pane}",
-    "leftover-cleared-body": "O Navide limpou o texto que uma interrupção deixou no campo de entrada antes de entregar uma mensagem, para que ele não fosse enviado junto. \"Restaurar\" o cola de volta sem pressionar Enter.",
+    "leftover-cleared-title-count": "Campo de entrada limpo ×{count} · {pane}",
+    "leftover-cleared-body": "O Navide limpou o texto que uma interrupção deixou no campo de entrada antes de entregar uma mensagem, para que ele não fosse enviado junto. \"Restaurar\" o cola de volta sem pressionar Enter; o texto também fica guardado no painel de mensagens.",
     "leftover-restore": "Restaurar",
-    "leftover-copy": "Copiar"
+    "leftover-copy": "Copiar",
+    "leftover-delete": "Excluir",
+    "leftover-section-title": "Texto apagado do campo de entrada"
   },
   "shutdown": {
     "title": "Encerrando…",
@@ -1054,6 +1057,9 @@
       "evolve-reclaim": "Liberar os panes de autoevolução que excederem o tempo",
       "evolve-reclaim-hint": "Quando uma execução de autoevolução passa do limite de tempo sem informar resultado, o pane dela é liberado (vira um cartão que você retoma com um clique; nunca é fechado) assim que fica ocioso e esse tempo passa. Desative para deixar esses panes em execução, como antes.",
       "evolve-reclaim-value": "Minutos após o tempo limite",
+      "stuck-child": "Avisar os painéis sobre processos travados",
+      "stuck-child-hint": "Quando um processo iniciado por um painel de agente (um servidor de desenvolvimento, um script de navegador, um teste) não avança em CPU por esse tempo, o Navide avisa esse painel uma vez, com o PID, para que ele o encerre pelo PID que anotou. O Navide nunca encerra o processo por conta própria. Servidores em escuta e auxiliares do próprio CLI ficam de fora.",
+      "stuck-child-value": "Minutos sem avanço",
       "detached": "Acompanhar os servidores deixados por panes fechados",
       "detached-hint": "Os novos panes recebem uma variável inerte NAVIDE_PANE_MARK. Um servidor de desenvolvimento que um agent iniciou em segundo plano a herda, então, depois que o pane dele some, ele pode ser listado aqui. Nada é parado a menos que você clique em “Parar”.",
       "detached-find": "Encontrar servidores remanescentes",
@@ -9691,6 +9697,7 @@
       "missed": "Ignorada: horário perdido",
       "interrupted": "Ignorada: interrompida",
       "budget_global": "Ignorada: o total diário dos agents se esgotou",
+      "deferred_resource": "Adiada: memória crítica, roda quando se recuperar",
       "expired": "Expirada: tarefa de agent não renovada em 7 dias",
       "unknown": "Ignorada",
       "empty": "Pulado: nada publicado",

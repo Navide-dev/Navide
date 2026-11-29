@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Được trao thẳng cho CLI mà không hề đi qua ô nhập của pane, nên những gì bạn đang gõ không thể bị gửi kèm",
     "expand-rail": "Mở rộng tin nhắn giữa các CLI",
     "leftover-cleared-title": "Đã xoá ô nhập · {pane}",
-    "leftover-cleared-body": "Trước khi gửi tin nhắn, Navide đã xoá đoạn văn bản mà lần ngắt để lại trong ô nhập để nó không bị gửi kèm. \"Khôi phục\" sẽ dán lại mà không nhấn Enter.",
+    "leftover-cleared-title-count": "Đã xoá ô nhập ×{count} · {pane}",
+    "leftover-cleared-body": "Trước khi gửi tin nhắn, Navide đã xoá đoạn văn bản mà lần ngắt để lại trong ô nhập để nó không bị gửi kèm. \"Khôi phục\" sẽ dán lại mà không nhấn Enter; văn bản cũng được giữ trong bảng tin nhắn.",
     "leftover-restore": "Khôi phục",
-    "leftover-copy": "Sao chép"
+    "leftover-copy": "Sao chép",
+    "leftover-delete": "Xoá",
+    "leftover-section-title": "Văn bản đã xoá khỏi ô nhập"
   },
   "shutdown": {
     "title": "Đang tắt…",
@@ -1054,6 +1057,9 @@
       "evolve-reclaim": "Thu hồi pane tự tiến hóa bị quá giờ",
       "evolve-reclaim-hint": "Khi một lượt tự tiến hóa vượt giới hạn thời gian mà không báo cáo, pane của nó sẽ được thu hồi (biến thành thẻ có thể tiếp tục bằng một cú nhấp, không bao giờ bị đóng) khi đã rảnh và đã qua khoảng thời gian này. Tắt để những pane đó tiếp tục chạy như trước.",
       "evolve-reclaim-value": "Số phút sau khi quá giờ",
+      "stuck-child": "Báo cho khung về tiến trình bị treo",
+      "stuck-child-hint": "Khi một tiến trình do khung agent khởi chạy (dev server, script trình duyệt, chạy test) không có tiến triển CPU trong khoảng thời gian này, Navide báo cho khung đó một lần kèm PID để nó dừng bằng PID đã ghi lại. Navide không bao giờ tự dừng tiến trình. Máy chủ đang lắng nghe và tiến trình phụ của chính CLI không được tính.",
+      "stuck-child-value": "Số phút không tiến triển",
       "detached": "Theo dõi các máy chủ do pane đã đóng để lại",
       "detached-hint": "Pane mới nhận biến NAVIDE_PANE_MARK không có tác dụng gì. Máy chủ dev mà agent khởi chạy ngầm sẽ kế thừa biến này, nên sau khi pane biến mất, máy chủ đó vẫn được liệt kê ở đây. Không có gì bị dừng trừ khi bạn nhấp Dừng.",
       "detached-find": "Tìm máy chủ còn sót",
@@ -9691,6 +9697,7 @@
       "missed": "Đã bỏ qua: lỡ khung giờ",
       "interrupted": "Đã bỏ qua: bị gián đoạn",
       "budget_global": "Đã bỏ qua: tổng số lần chạy trong ngày của agent đã hết",
+      "deferred_resource": "Đã hoãn: bộ nhớ ở mức nguy cấp, sẽ chạy khi hồi phục",
       "expired": "Đã hết hạn: tác vụ của agent không được gia hạn trong 7 ngày",
       "unknown": "Đã bỏ qua",
       "empty": "Bỏ qua: không có phát hành",

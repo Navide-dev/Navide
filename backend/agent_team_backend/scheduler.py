@@ -26,6 +26,14 @@ to change in Settings → Scheduler), a periodic job disables itself
 AGENT_EXPIRE_MS after it was last saved or enabled unless the user keeps it,
 and a finished once job is deleted AGENT_ONCE_KEEP_MS after it ran.
 
+A job marked ``policy.heavy`` is deferred, not skipped, while the machine's
+memory is critical (resource_monitor): its slot waits with ``deferred_at`` set
+and a "deferred_resource" run row, and once the level drops the deferred jobs
+run one after another in the order they were deferred. Only scheduled runs
+wait; a run the user (or an agent) starts by hand never does, and an unmarked
+job keeps running as it always has. ``agentTeam.resources.deferHeavyJobs``
+(default on) turns this off.
+
 It runs only while the backend runs. Slots missed while Navide was closed are
 caught up at most once per job (``catch_up: "once"``) or dropped (``"skip"``).
 
@@ -53,7 +61,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import plugin_host_events
+from . import plugin_host_events, resource_limits, resource_monitor
 from .scheduler_store import SchedulerStore
 
 log = logging.getLogger(__name__)
@@ -105,6 +113,11 @@ SKIP_BUDGET_GLOBAL = "budget_global"
 SKIP_EXPIRED = "expired"
 #: A commander-targeted job whose commander's body is not in the job's workspace.
 SKIP_COMMANDER_WORKSPACE_MISMATCH = "commander_workspace_mismatch"
+#: A heavy job's slot held back while memory is critical; it runs once the
+#: level drops. Not an error, and unlike the others the slot is not given up.
+SKIP_DEFERRED_RESOURCE = "deferred_resource"
+#: ui_settings key; default on (missing or anything but false means on).
+DEFER_HEAVY_KEY = "agentTeam.resources.deferHeavyJobs"
 #: Refusal code for a pane scheduling outside its own workspace (same as the MCP tool's).
 CROSS_WORKSPACE = "SCHEDULER_CROSS_WORKSPACE"
 #: A pane-id target that is gone (unknown-pane-id, never target-offline) this
@@ -356,7 +369,23 @@ def _normalize_policy(raw: Any, previous: dict[str, Any] | None) -> dict[str, An
         policy.pop("max_runs_per_day", None)
     if raw.get("timeout_s") is not None:
         policy["timeout_s"] = _int(raw["timeout_s"], "policy.timeout_s", 60, 86400)
+    if raw.get("heavy") is not None:
+        if not isinstance(raw["heavy"], bool):
+            raise JobInvalid("policy.heavy must be true or false")
+        if raw["heavy"]:
+            policy["heavy"] = True
+        else:
+            policy.pop("heavy", None)
     return policy
+
+
+def is_heavy(job: dict[str, Any]) -> bool:
+    """Only an explicit ``policy.heavy: true`` makes a job heavy."""
+    return (job.get("policy") or {}).get("heavy") is True
+
+
+def defer_heavy_enabled() -> bool:
+    return resource_limits.current().get(DEFER_HEAVY_KEY) is not False
 
 
 def _initial_state() -> dict[str, Any]:
@@ -1102,6 +1131,8 @@ class SchedulerService:
         self._runs: dict[str, tuple[asyncio.Task, bool]] = {}
         self._ticking = False
         self._settings: dict[str, int | None] | None = None
+        self._drain_task: asyncio.Task | None = None
+        self._level_unsubscribe: Callable[[], None] | None = None
 
     def now_ms(self) -> int:
         return int(self.clock() * 1000)
@@ -1139,6 +1170,8 @@ class SchedulerService:
             self._catch_up_task = asyncio.create_task(self._catch_up([j["id"] for j in overdue]))
         self._task = asyncio.create_task(self._run())
         self._register_commander_hooks()
+        # A level change only wakes the loop; tick starts the replay.
+        self._level_unsubscribe = resource_monitor.add_listener(lambda *_args: self.wake())
 
     def _register_commander_hooks(self) -> None:
         from . import commander_service
@@ -1166,7 +1199,10 @@ class SchedulerService:
 
     async def close(self) -> None:
         self._unregister_commander_hooks()
-        tasks = [t for t in (self._task, self._catch_up_task) if t is not None]
+        if self._level_unsubscribe is not None:
+            self._level_unsubscribe()
+            self._level_unsubscribe = None
+        tasks = [t for t in (self._task, self._catch_up_task, self._drain_task) if t is not None]
         tasks += [task for task, _manual in self._runs.values()]
         for task in tasks:
             task.cancel()
@@ -1175,7 +1211,7 @@ class SchedulerService:
                 await task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
-        self._task = self._catch_up_task = None
+        self._task = self._catch_up_task = self._drain_task = None
         self._runs.clear()
 
     async def _run(self) -> None:
@@ -1224,6 +1260,7 @@ class SchedulerService:
         try:
             now = self.now_ms()
             nearest: int | None = None
+            deferred = False
 
             def consider(at: int) -> None:
                 nonlocal nearest
@@ -1243,6 +1280,10 @@ class SchedulerService:
                     continue
                 if not job["enabled"] or job["id"] in self._catch_up_pending:
                     continue
+                if state.get("deferred_at") is not None:
+                    # Held for the replay, which runs these in deferral order.
+                    deferred = True
+                    continue
                 backoff = state.get("backoff_until")
                 if backoff is not None and now < backoff:
                     consider(backoff)
@@ -1254,6 +1295,8 @@ class SchedulerService:
                     consider(due)
                     continue
                 await self._fire(job, now)
+            if deferred and not self._deferring() and (self._drain_task is None or self._drain_task.done()):
+                self._drain_task = asyncio.create_task(self._drain_deferred())
             if nearest is None:
                 return MAX_SLEEP_S
             return max(MIN_SLEEP_S, min(MAX_SLEEP_S, (nearest - now) / 1000))
@@ -1382,7 +1425,61 @@ class SchedulerService:
             )
         return None
 
+    def _deferring(self) -> bool:
+        return defer_heavy_enabled() and resource_monitor.current_level() == resource_monitor.CRITICAL
+
+    async def _defer(self, job: dict[str, Any], now: int) -> None:
+        """Hold a heavy job's slot: next_run_at stays, deferred_at marks it for
+        the replay. A slot already deferred keeps its place and its one row."""
+        async with self._lock:
+            fresh = await self.store.get_job(job["id"])
+            if fresh is None or fresh["state"].get("running_at") is not None:
+                return
+            state = fresh["state"]
+            if state.get("deferred_at") is not None:
+                return
+            state["deferred_at"] = now
+            state["last_status"] = "skipped"
+            state["last_skip_reason"] = SKIP_DEFERRED_RESOURCE
+            await self.store.set_state(job["id"], state)
+            await self.store.append_run(job["id"], {
+                "started_at": now, "ended_at": now, "status": "skipped",
+                "reason": SKIP_DEFERRED_RESOURCE,
+                "detail": "memory is critical; runs once it recovers",
+            })
+        await self._changed()
+
+    async def _drain_deferred(self) -> None:
+        """Run the deferred jobs one at a time, oldest deferral first. A level
+        that turns critical again stops the replay; the rest keep their place."""
+        try:
+            jobs = [j for j in await self.store.list_jobs() if j["state"].get("deferred_at") is not None]
+            jobs.sort(key=lambda j: j["state"]["deferred_at"])
+            for job in jobs:
+                if self._deferring():
+                    return
+                fresh = await self.store.get_job(job["id"])
+                if fresh is None or fresh["state"].get("deferred_at") is None:
+                    continue
+                held = fresh["state"]["deferred_at"]
+                if fresh["enabled"] and fresh["state"].get("running_at") is None:
+                    # Starting or skipping the slot clears deferred_at itself.
+                    task = await self._fire(fresh, self.now_ms())
+                    if task is not None:
+                        await asyncio.shield(task)
+                async with self._lock:
+                    # Disabled, removed from the slot by an edit, or never started.
+                    left = await self.store.get_job(job["id"])
+                    if left is not None and left["state"].get("deferred_at") == held:
+                        left["state"]["deferred_at"] = None
+                        await self.store.set_state(job["id"], left["state"])
+        finally:
+            self.wake()
+
     async def _fire(self, job: dict[str, Any], now: int) -> asyncio.Task | None:
+        if is_heavy(job) and self._deferring():
+            await self._defer(job, now)
+            return None
         reason = await self._gate(job, now)
         if reason is not None:
             async with self._lock:
@@ -1409,6 +1506,8 @@ class SchedulerService:
             if not manual and (not job["enabled"] or due is None or due > started):
                 return None
             job["state"]["running_at"] = started
+            if not manual:
+                job["state"]["deferred_at"] = None
             # Written before anything is dispatched: this is the reentry lock.
             await self.store.set_state(job_id, job["state"])
             if count:
@@ -1527,6 +1626,7 @@ class SchedulerService:
         state = job["state"]
         state["last_status"] = "skipped"
         state["last_skip_reason"] = reason
+        state["deferred_at"] = None
         state["next_run_at"] = next_run_after(job["schedule"], now)
         if job["schedule"]["kind"] == "once":
             await self.store.set_enabled(job["id"], False, state, now)

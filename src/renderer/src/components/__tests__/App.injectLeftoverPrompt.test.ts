@@ -12,7 +12,8 @@ import { transformWithEsbuild } from 'vite'
 import * as injectEcho from '../../lib/injectEcho'
 import * as injectChunkSend from '../../lib/injectChunkSend'
 import { clearLeftoverPrompt } from '../../lib/claudeComposer'
-import { leftoverToast } from '../../lib/leftoverToast'
+import { leftoverToast, LEFTOVER_TOAST_MS } from '../../lib/leftoverToast'
+import { leftoverStash, LEFTOVER_PER_PANE } from '../../lib/leftoverStash'
 import { composerClearKeys } from '../../lib/cliCoordination'
 
 const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
@@ -45,7 +46,7 @@ const ENVELOPE = '[Navide MSG] from: Navide指揮 run the release dry run'
 const COLS = 72
 const MESSAGE = '[Navide] from Navide指揮: the CI run is green'
 
-async function run(opts: { agentKey: string; box: string; draft?: string; lastSubmitted?: string; injectedAt?: number; writeText?: (t: string) => Promise<void> }) {
+async function run(opts: { agentKey: string; box: string; times?: number; draft?: string; lastSubmitted?: string; injectedAt?: number; writeText?: (t: string) => Promise<void> }) {
   const writes: string[] = []
   let screen = withBox(opts.box)
   const backend = {
@@ -59,9 +60,10 @@ async function run(opts: { agentKey: string; box: string; draft?: string; lastSu
     }),
   }
   const recordDiagnostic = vi.fn()
-  const insertText = vi.fn(() => true)
+  const insertText = vi.fn((_text: string) => true)
   const toast = vi.fn()
-  const leftoverStash = new Map<string, string>()
+  leftoverStash.reset()
+  leftoverStash.setRestorer((paneId, text) => paneId === 'p1' && insertText(text))
   const ref = {
     sessionId: 's1',
     displayStatus: 'idle',
@@ -109,8 +111,11 @@ async function run(opts: { agentKey: string; box: string; draft?: string; lastSu
     paneTurnCompleteAt: new Map(),
     paneLastActiveAt: new Map(),
   })
-  await injectText('s1', MESSAGE, 'agent-msg', true)
-  return { writes, recordDiagnostic, toast, insertText, leftoverStash }
+  for (let i = 0; i < (opts.times ?? 1); i++) {
+    screen = withBox(opts.box)
+    await injectText('s1', MESSAGE, 'agent-msg', true)
+  }
+  return { writes, recordDiagnostic, toast, insertText }
 }
 
 describe('injectText into a Claude Code box that already holds text', () => {
@@ -132,12 +137,34 @@ describe('injectText into a Claude Code box that already holds text', () => {
     const r = await run({ agentKey: 'claude', box: RESTORED })
     expect(r.toast).toHaveBeenCalledOnce()
     const [, opts] = r.toast.mock.calls[0] as [string, { duration: number; action: { run: () => void }; secondaryAction: { run: () => void } }]
-    expect(opts.duration).toBe(0)
-    expect(r.leftoverStash.get('p1')).toBe(RESTORED)
+    expect(leftoverStash.latest('p1')?.text).toBe(RESTORED)
     opts.action.run()
     expect(r.insertText).toHaveBeenCalledWith(RESTORED)
     expect(r.writes).not.toContain('\r')
-    expect(r.leftoverStash.has('p1')).toBe(false)
+    expect(leftoverStash.entries.value).toHaveLength(0)
+  })
+
+  it('hides the toast by itself after about 15 seconds; the text stays in the stash', async () => {
+    const r = await run({ agentKey: 'claude', box: RESTORED })
+    const [, opts] = r.toast.mock.calls[0] as [string, { duration: number }]
+    expect(opts.duration).toBe(LEFTOVER_TOAST_MS)
+    expect(LEFTOVER_TOAST_MS).toBe(15_000)
+    expect(leftoverStash.entries.value.map((e) => [e.paneId, e.paneName, e.text])).toEqual([['p1', 'worker', RESTORED]])
+  })
+
+  it('a second clear in the same pane updates its one toast (same key, a count) rather than stacking', async () => {
+    const r = await run({ agentKey: 'claude', box: RESTORED, times: 2 })
+    expect(r.toast).toHaveBeenCalledTimes(2)
+    const [, first] = r.toast.mock.calls[0] as [string, { key: string; title: string }]
+    const [, second] = r.toast.mock.calls[1] as [string, { key: string; title: string }]
+    expect(second.key).toBe(first.key)
+    expect(first.title).not.toContain('2')
+    expect(second.title).toContain('2')
+  })
+
+  it(`keeps the newest ${LEFTOVER_PER_PANE} cleared prompts per pane`, async () => {
+    await run({ agentKey: 'claude', box: RESTORED, times: LEFTOVER_PER_PANE + 2 })
+    expect(leftoverStash.entries.value).toHaveLength(LEFTOVER_PER_PANE)
   })
 
   it('Restore puts back the prompt as submitted, a line break at the box\'s right edge included', async () => {
@@ -145,7 +172,7 @@ describe('injectText into a Claude Code box that already holds text', () => {
     // break reads as Claude Code's own wrap.
     const submitted = `${'word '.repeat(13)}edge\nsecond line`
     const r = await run({ agentKey: 'claude', box: submitted, lastSubmitted: submitted })
-    expect(r.leftoverStash.get('p1')).toBe(submitted)
+    expect(leftoverStash.latest('p1')?.text).toBe(submitted)
     const [, opts] = r.toast.mock.calls[0] as [string, { action: { run: () => void } }]
     opts.action.run()
     expect(r.insertText).toHaveBeenCalledWith(submitted)
@@ -165,7 +192,7 @@ describe('injectText into a Claude Code box that already holds text', () => {
     expect(r.writes.indexOf(MESSAGE)).toBeGreaterThan(0)
     expect(r.recordDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ code: 'inject.cleared-leftover' }))
     expect(r.toast).not.toHaveBeenCalled()
-    expect(r.leftoverStash.size).toBe(0)
+    expect(leftoverStash.entries.value).toHaveLength(0)
   })
 
   it('clears a collapsed paste Navide typed after the last key, without a toast', async () => {

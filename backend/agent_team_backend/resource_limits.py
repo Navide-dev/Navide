@@ -83,6 +83,20 @@ def evolve_timeout_reclaim_minutes(settings: Mapping[str, Any]) -> int:
     return EVOLVE_RECLAIM_DEFAULT_MINUTES if value is None else value
 
 
+# Tell a pane about a process it started that has made no CPU progress for
+# this many minutes (stuck_child_watch). 0 is off. The default is on: the
+# notice is one message per process, and Navide never stops the process.
+STUCK_CHILD_TIMEOUT_KEY = "agentTeam.resources.stuckChildTimeout"
+STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES = 20
+STUCK_CHILD_TIMEOUT_MAX_MINUTES = 24 * 60
+
+
+def stuck_child_timeout_minutes(settings: Mapping[str, Any]) -> int:
+    """Minutes without progress before a pane is told, or 0 for never."""
+    value = _int_setting(settings, STUCK_CHILD_TIMEOUT_KEY, low=0, high=STUCK_CHILD_TIMEOUT_MAX_MINUTES)
+    return STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES if value is None else value
+
+
 # Mark each new pane's environment so a server it leaves behind can be listed
 # (detached_servers). On by default: the marker is one inert variable, and the
 # list is only ever built when the user asks for it.

@@ -18,12 +18,12 @@ REPLAY_MAX_AGE_S = 24 * 3600.0  # an unsettled message older than this is report
 
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
-        "login_held": "📥 已收下（第 {n} 則）：這個 pane 的 {agent} 目前回報登入過期，訊息已排隊，恢復登入後會自動送進去",
-        "login_full": "⚠️ 這個 pane 的 {agent} 回報登入過期，已排隊 {max} 則、沒有空位，這則沒有收下；請在電腦上重新登入後再傳",
+        "login_held": "📥 已收下（第 {n} 則）：這個分格的 {agent} 目前回報登入過期，訊息已排隊，恢復登入後會自動送進去",
+        "login_full": "⚠️ 這個分格的 {agent} 回報登入過期，已排隊 {max} 則、沒有空位，這則沒有收下；請在電腦上重新登入後再傳",
         "sent": "↪ 登入已恢復，已補送：{items}",
         "sent_anyway": "↪ 排隊超過 {minutes} 分鐘，已直接送出，CLI 可能需要重新登入：{items}",
-        "gone": "⚠️ pane 已不在線上，等登入恢復時排隊的這 {count} 則沒有送出：{items}。請重送",
-        "revoked": "⚠️ 這個聊天室已不再連接這個 pane，或傳送者已不在允許清單，排隊的這 {count} 則沒有送出：{items}",
+        "gone": "⚠️ 分格已不在線上，等登入恢復時排隊的這 {count} 則沒有送出：{items}。請重送",
+        "revoked": "⚠️ 這個聊天室已不再連接這個分格，或傳送者已不在允許清單，排隊的這 {count} 則沒有送出：{items}",
         "updates_missed": "⚠️ 有 {count} 則訊息沒有經過 Navide 就被取走了，可能有另一個程式在用這個 bot 的 token，或 Navide 超過 24 小時沒有連線。剛才傳的訊息如果沒有回應，請重傳",
         "unsupported": "⚠️ 這類訊息（{kind}）不支援，沒有送進分格",
     },
@@ -48,14 +48,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "unsupported": "⚠️ この種類のメッセージ（{kind}）には対応していないため、pane に送っていません",
     },
     "zh-CN": {
-        "login_held": "📥 已收下（第 {n} 条）：这个 pane 的 {agent} 目前报告登录已过期，消息已排队，重新登录后会自动发送",
-        "login_full": "⚠️ 这个 pane 的 {agent} 报告登录已过期，已排队 {max} 条、没有空位，这条没有收下；请在电脑上重新登录后再发",
+        "login_held": "📥 已收下（第 {n} 条）：这个分格的 {agent} 目前报告登录已过期，消息已排队，重新登录后会自动发送",
+        "login_full": "⚠️ 这个分格的 {agent} 报告登录已过期，已排队 {max} 条、没有空位，这条没有收下；请在电脑上重新登录后再发",
         "sent": "↪ 已重新登录，已补发：{items}",
         "sent_anyway": "↪ 排队超过 {minutes} 分钟，已直接发送，CLI 可能需要重新登录：{items}",
-        "gone": "⚠️ pane 已不在线，等待登录恢复时排队的这 {count} 条没有发送：{items}。请重发",
-        "revoked": "⚠️ 这个聊天室已不再连接这个 pane，或发送者已不在允许列表，排队的这 {count} 条没有发送：{items}",
+        "gone": "⚠️ 分格已不在线，等待登录恢复时排队的这 {count} 条没有发送：{items}。请重发",
+        "revoked": "⚠️ 这个聊天室已不再连接这个分格，或发送者已不在允许列表，排队的这 {count} 条没有发送：{items}",
         "updates_missed": "⚠️ 有 {count} 条消息没有经过 Navide 就被取走了，可能有另一个程序在用这个 bot 的 token，或 Navide 超过 24 小时没有连线。刚才发的消息如果没有回应，请重发",
-        "unsupported": "⚠️ 这类消息（{kind}）不支持，没有发送到 pane",
+        "unsupported": "⚠️ 这类消息（{kind}）不支持，没有发送到分格",
     },
     "ko-KR": {
         "login_held": "📥 받았어요({n}번째): 이 pane의 {agent}이(가) 로그인 만료를 알리고 있어요. 메시지는 대기열에 넣었고, 다시 로그인하면 자동으로 보낼게요",

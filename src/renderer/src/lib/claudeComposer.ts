@@ -174,11 +174,15 @@ export async function clearLeftoverPrompt(deps: {
   }
   await deps.sleep(150) // let the box repaint before it is read again
   if (claudeComposerText(deps.readScreen()) === box) return 'unchanged'
+  // A restored prompt is the person's own text and may hold anything: the
+  // diagnostic log gets its length only. One of our envelopes is quoted.
   const preview = box.replace(/\s+/g, ' ').slice(0, 60)
   deps.onCleared({
     text: owner === 'restored' ? restoredText(box, deps.cols, deps.lastSubmitted()) : unwrapComposer(box, deps.cols),
     owner,
-    diagnostic: `cleared ${box.length} chars (${owner}) left in the input box before typing: "${preview}${box.length > 60 ? '…' : ''}"`,
+    diagnostic: owner === 'restored'
+      ? `cleared ${box.length} chars (${owner}) left in the input box before typing`
+      : `cleared ${box.length} chars (${owner}) left in the input box before typing: "${preview}${box.length > 60 ? '…' : ''}"`,
   })
   return 'cleared'
 }

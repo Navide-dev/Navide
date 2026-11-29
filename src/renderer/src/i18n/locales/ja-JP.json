@@ -494,9 +494,12 @@
     "push-badge-title-direct": "ペインの入力欄を経由せず CLI に直接渡したため、入力途中の内容が一緒に送信されることはありません",
     "expand-rail": "CLI 間メッセージを展開",
     "leftover-cleared-title": "入力欄をクリアしました・{pane}",
-    "leftover-cleared-body": "メッセージを届ける前に、中断で入力欄に残ったテキストを Navide がクリアしました（一緒に送信されないように）。「元に戻す」で Enter を押さずに入力欄へ戻します。",
+    "leftover-cleared-title-count": "入力欄をクリアしました ×{count}・{pane}",
+    "leftover-cleared-body": "メッセージを届ける前に、中断で入力欄に残ったテキストを Navide がクリアしました（一緒に送信されないように）。「元に戻す」で Enter を押さずに入力欄へ戻します。テキストは「メッセージ」パネルにも残ります。",
     "leftover-restore": "元に戻す",
-    "leftover-copy": "コピー"
+    "leftover-copy": "コピー",
+    "leftover-delete": "削除",
+    "leftover-section-title": "クリアした入力欄のテキスト"
   },
   "shutdown": {
     "title": "終了中…",
@@ -1054,6 +1057,9 @@
       "evolve-reclaim": "タイムアウトした自己進化ペインを回収",
       "evolve-reclaim-hint": "自己進化の実行が制限時間を過ぎても報告しない場合、アイドルになりこの時間が経過した時点でそのペインを回収します（ワンクリックで再開できるカードになり、閉じられはしません）。オフにすると、従来どおりそのようなペインを開いたままにします。",
       "evolve-reclaim-value": "タイムアウト後の分数",
+      "stuck-child": "停止したプロセスをペインに知らせる",
+      "stuck-child-hint": "エージェントのペインが起動したプロセス（dev サーバー、ブラウザースクリプト、テスト）がこの時間 CPU の進捗を示さないと、Navide は起動したペインに PID 付きで一度だけ知らせ、記録した PID で止めてもらいます。Navide 自身はプロセスを止めません。待ち受け中のサーバーと CLI 自身の補助プロセスは対象外です。",
+      "stuck-child-value": "進捗のない分数",
       "detached": "閉じたペインが残したサーバーを追跡",
       "detached-hint": "新しいペインには動作に影響しない NAVIDE_PANE_MARK 変数が付きます。エージェントがバックグラウンドで起動した開発サーバーはこれを引き継ぐため、ペインが閉じた後もここに一覧表示できます。「停止」を押さない限り、何も停止されません。",
       "detached-find": "残ったサーバーを探す",
@@ -9691,6 +9697,7 @@
       "missed": "スキップ：時刻を逃した",
       "interrupted": "スキップ：中断",
       "budget_global": "スキップ：agent の 1 日の合計に到達",
+      "deferred_resource": "リソースのため延期：メモリが逼迫、回復後に実行",
       "expired": "期限切れ：agent のジョブが 7 日間更新されていません",
       "unknown": "スキップ",
       "empty": "スキップ：リリースなし",

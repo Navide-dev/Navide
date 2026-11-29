@@ -253,6 +253,7 @@ import { acceptStartupTrust } from './lib/startupTrust'
 import { clearUpdatePrompt, updatePromptState, type UpdatePromptOutcome } from './lib/updatePrompt'
 import { claudeComposerText, clearLeftoverPrompt, composerOwner } from './lib/claudeComposer'
 import { leftoverToast } from './lib/leftoverToast'
+import { leftoverStash } from './lib/leftoverStash'
 import { quickClassify } from './lib/quick-classify'
 import type { DirLister } from '@navide/plugin-shell'
 import {
@@ -2940,7 +2941,7 @@ function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean
   pushCooldownUntil.delete(paneId)
   pushUnclearAt.delete(paneId)
   paneInjectedAt.delete(paneId)
-  leftoverStash.delete(paneId)
+  leftoverStash.clearPane(paneId)
   backend.send('agent_msg.unregister', { pane_id: paneId }).catch(() => { /* best effort */ })
   if (!opts.keepPersisted) dropPersistedMessagingName(paneId)
 }
@@ -3316,9 +3317,9 @@ const pushUnclearAt = new Map<string, number>()
  *  can be told apart: ours if typed after the person's last key. */
 const paneInjectedAt = new Map<string, number>()
 
-/** The last prompt injectText cleared out of each pane's input box, kept for
- *  the toast's Restore (lib/leftoverToast.ts). One per pane, newest wins. */
-const leftoverStash = new Map<string, string>()
+// Prompts injectText cleared out of a pane's input box are kept in
+// lib/leftoverStash.ts (toast and Messages panel); Restore types through here.
+leftoverStash.setRestorer((paneId, text) => !!paneRefs[paneId]?.insertText?.(text))
 
 function notePaneInjected(paneId: string): void {
   paneInjectedAt.set(paneId, Date.now())
@@ -3529,18 +3530,18 @@ async function handleSpawnRequestsForTurn(
     // sitting right there.
     const spawned = await spawnRequestedPane(parent, parentName, result)
     if (spawned.outcome === 'failed') {
-      sendSpawnFeedback(parentName, 'failed', `pane「${result.name}」啟動失敗`)
+      sendSpawnFeedback(parentName, 'failed', `分格「${result.name}」啟動失敗`)
     } else if (spawned.outcome === 'partial' && spawned.error) {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${spawned.name}」已開啟，但任務注入出錯：${spawned.error}`,
+        `分格「${spawned.name}」已開啟，但任務注入出錯：${spawned.error}`,
       )
     } else if (spawned.outcome === 'partial') {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${spawned.name}」已開啟，但任務注入失敗，請自行確認`,
+        `分格「${spawned.name}」已開啟，但任務注入失敗，請自行確認`,
       )
     }
   }
@@ -4504,7 +4505,7 @@ async function handleMcpSpawnRequest(ev: {
     return
   }
   if (!paneId) {
-    report({ ok: false, error: `pane「${gate.name}」建立失敗` })
+    report({ ok: false, error: `分格「${gate.name}」建立失敗` })
     return
   }
   // The pane exists and owns its handle, so answer now with its real identity
@@ -4579,14 +4580,14 @@ async function handleMcpSpawnRequest(ev: {
   })
     .then((ok) => {
       if (!ok) {
-        sendSpawnFeedback(parentName, 'partial', `pane「${childName}」已開啟，但任務注入失敗，請自行確認`)
+        sendSpawnFeedback(parentName, 'partial', `分格「${childName}」已開啟，但任務注入失敗，請自行確認`)
       }
     })
     .catch((err) => {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${childName}」已開啟，但任務注入出錯：${err instanceof Error ? err.message : String(err)}`,
+        `分格「${childName}」已開啟，但任務注入出錯：${err instanceof Error ? err.message : String(err)}`,
       )
     })
 }
@@ -4599,12 +4600,12 @@ function describeSpawnRefusal(reason: string, requestedName: string, requesterPa
   // Only rewrite an actual name collision. The gate checks the agent key first,
   // so a bad key on a retry would otherwise be reported as "you already have
   // that pane" and the real mistake would never surface.
-  if (!reason.includes('已被其他 pane 使用')) return reason
+  if (!reason.includes('已被其他分格使用')) return reason
   const holder = messaging.paneIdOf(requestedName)
   if (!holder) return reason
   const pane = panes.value.find((p) => p.id === holder)
   if (pane?.spawnedBy !== requesterPaneId) return reason
-  return `你已經開了一個叫「${requestedName}」的 pane，它正在執行中 — 不需要重開`
+  return `你已經開了一個叫「${requestedName}」的分格，它正在執行中 — 不需要重開`
 }
 
 /** Resolve a manual handle rename against collisions. Returns the handle to
@@ -5417,14 +5418,13 @@ async function injectText(
         onCleared: ({ text: cleared, owner, diagnostic }) => {
           recordDiagnostic({ level: 'warn', code: 'inject.cleared-leftover', message: diagnostic, paneId })
           if (owner !== 'restored') return
-          leftoverStash.set(paneId, cleared)
-          const toast = leftoverToast(target?.messagingName || target?.agentLabel || '', {
+          const count = leftoverStash.add(paneId, target?.messagingName || target?.agentLabel || '', cleared)
+          const toast = leftoverToast(paneId, target?.messagingName || target?.agentLabel || '', count, {
             restore: () => {
-              const kept = leftoverStash.get(paneId)
-              if (kept === undefined) return
-              if (paneRefs[paneId]?.insertText?.(kept)) leftoverStash.delete(paneId)
+              const kept = leftoverStash.latest(paneId)
+              if (kept) leftoverStash.restore(kept.id)
             },
-            copy: () => { void navigator.clipboard.writeText(leftoverStash.get(paneId) ?? cleared).catch(() => {}) },
+            copy: () => { void navigator.clipboard.writeText(leftoverStash.latest(paneId)?.text ?? cleared).catch(() => {}) },
           })
           notifyRestore.toast(toast.message, toast.opts)
         },
@@ -12513,7 +12513,7 @@ registerCommand('ui.pane.create', async (args) => {
   if (a.name) {
     const name = normalizeMessagingName(a.name)
     if (name && gateCtx.isNameTaken(name)) {
-      throw new Error(`名稱「${name}」已被其他 pane 使用，請換一個名稱`)
+      throw new Error(`名稱「${name}」已被其他分格使用，請換一個名稱`)
     }
   }
   const runGroupId = resolveReadySpawnGroupId(runGroups.value, activeTab.value, runGroupsReady.value)
