@@ -756,14 +756,19 @@
       "reload": "Recharger la conversation depuis le journal de la CLI",
       "load-older": "Afficher les réponses précédentes",
       "unavailable": {
-        "no-session": "Ce panneau n’a pas encore de session que Navide peut lire : seules les réponses à venir s’affichent ici. Le Terminal a tout l’historique.",
-        "file-missing": "Le fichier journal de cette session est introuvable : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Le Terminal a tout l’historique.",
-        "failed": "Impossible de lire le journal de cette CLI : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Réessayez avec ↻ ou revenez au Terminal."
+        "no-session": "Ce panneau n’a pas encore de session que Navide peut lire : seules les réponses à venir s’affichent ici. Le Terminal a tout l’historique.",
+        "file-missing": "Le fichier journal de cette session est introuvable : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Le Terminal a tout l’historique.",
+        "failed": "Impossible de lire le journal de cette CLI : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Réessayez avec ↻ ou revenez au Terminal."
       },
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
       "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
+      "input": {
+        "placeholder": "Message pour la CLI : Entrée envoie, ⇧↩ ajoute une ligne",
+        "label": "Saisie pour la CLI",
+        "closed": "La CLI de ce panneau est terminée ; impossible de saisir."
+      },
       "live": {
         "title": "Écran en direct",
         "keys-hint": "Cliquez pour utiliser les flèches et Entrée comme dans le terminal",

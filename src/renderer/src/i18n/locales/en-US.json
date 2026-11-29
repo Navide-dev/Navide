@@ -764,6 +764,11 @@
       "copied": "Copied",
       "you": "You",
       "truncated": "…(cut here — switch back to Terminal for the full reply)",
+      "input": {
+        "placeholder": "Message the CLI — Enter sends, ⇧↩ adds a line",
+        "label": "Input to the CLI",
+        "closed": "This pane's CLI has exited; there is nothing to type into."
+      },
       "live": {
         "title": "Live screen",
         "keys-hint": "Click it to use arrow keys and Enter, as in the terminal",

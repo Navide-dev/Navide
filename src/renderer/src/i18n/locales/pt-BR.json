@@ -764,6 +764,11 @@
       "copied": "Copiado",
       "you": "Você",
       "truncated": "…(cortado aqui: volte ao Terminal para ver a resposta completa)",
+      "input": {
+        "placeholder": "Mensagem para a CLI: Enter envia, ⇧↩ adiciona uma linha",
+        "label": "Entrada para a CLI",
+        "closed": "A CLI deste painel foi encerrada; não é possível digitar."
+      },
       "live": {
         "title": "Tela ao vivo",
         "keys-hint": "Clique para usar as setas e Enter como no terminal",

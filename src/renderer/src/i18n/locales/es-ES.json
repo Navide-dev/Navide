@@ -764,6 +764,11 @@
       "copied": "Copiado",
       "you": "Tú",
       "truncated": "…(recortado: vuelve a Terminal para ver la respuesta completa)",
+      "input": {
+        "placeholder": "Mensaje para la CLI: Intro envía, ⇧↩ añade una línea",
+        "label": "Entrada para la CLI",
+        "closed": "La CLI de este panel ha terminado; no se puede escribir."
+      },
       "live": {
         "title": "Pantalla en vivo",
         "keys-hint": "Haz clic para usar las flechas y Enter como en la terminal",

@@ -764,6 +764,11 @@
       "copied": "已复制",
       "you": "你",
       "truncated": "…（内容过长已截断，完整内容请切回终端）",
+      "input": {
+        "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
+        "label": "给 CLI 的输入",
+        "closed": "这个窗格的 CLI 已结束，无法输入。"
+      },
       "live": {
         "title": "实时画面",
         "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作",
