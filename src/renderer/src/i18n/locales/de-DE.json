@@ -1074,7 +1074,11 @@
       "focused-reclaim-value": "Stunden unberührt",
       "spotlight": "Spotlight-Indizierung",
       "spotlight-hint": "Spotlight überspringt bereits node_modules und die versteckten Ordner von Navide, indiziert aber Build-Ausgaben (dist, out, build) und zusätzliche Worktrees in Ihren Repos, was Spotlight beschäftigt halten kann, während Agents bauen und testen. Navide ändert das nicht für Sie: Fügen Sie diese Ordner selbst zur Datenschutzliste der Spotlight-Suche hinzu.",
-      "spotlight-open": "Spotlight-Einstellungen öffnen"
+      "spotlight-open": "Spotlight-Einstellungen öffnen",
+      "memory-reclaim": "Untätige Bereiche bei Speicherknappheit zurückholen",
+      "memory-reclaim-hint": "Bleibt der Speicher 2 Minuten lang knapp oder laufen mehr CLIs als unten erlaubt, holt Navide fertige Bereiche zurück, die am längsten untätig sind – jeder wird zu einer Karte, die du mit einem Klick fortsetzt, nie geschlossen. Ein Bereich, der arbeitet, auf deine Antwort wartet, fokussiert ist, eine Schleife oder einen Zeitplan hat oder ungesendeten Text bzw. wartende Nachrichten hält, bleibt immer.",
+      "memory-reclaim-idle": "Mindestens untätig (Minuten)",
+      "memory-reclaim-max": "Höchstens gleichzeitig laufende CLIs"
     },
     "search": {
       "placeholder": "Einstellungen durchsuchen …",
@@ -10152,7 +10156,8 @@
           "desc": "Der Rest des .agent-team-Verzeichnisses jedes Arbeitsbereichs."
         }
       }
-    }
+    },
+    "auto-reclaimed": "Der Speicher wurde knapp, daher wurde {count} untätiger, fertiger Bereich zurückgeholt: {names}. Klicke auf seine Karte, um fortzufahren. | Der Speicher wurde knapp, daher wurden {count} untätige, fertige Bereiche zurückgeholt: {names}. Klicke auf eine Karte, um fortzufahren."
   },
   "account": {
     "title": "Navide Cloud",

@@ -11,8 +11,15 @@ import {
   FOCUSED_RECLAIM_MAX_HOURS,
   FOCUSED_RECLAIM_MIN_HOURS,
   FOCUSED_RECLAIM_ON_DEFAULT,
+  MEMORY_RECLAIM_IDLE_MAX,
+  MEMORY_RECLAIM_IDLE_MIN,
+  MEMORY_RECLAIM_MAX_MAX,
+  MEMORY_RECLAIM_MAX_MIN,
   setDeferHeavyJobs,
   setFocusedReclaimHours,
+  setMemoryReclaim,
+  setMemoryReclaimIdle,
+  setMemoryReclaimMax,
   setEvolveReclaimMinutes,
   setTestMaxWorkers,
   setStuckChildTimeoutMinutes,
@@ -42,7 +49,19 @@ const props = defineProps<{
 const { t } = useI18n()
 const {
   testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached, deferHeavyJobs,
+  memoryReclaim, memoryReclaimIdle, memoryReclaimMax,
 } = useResourceLimits()
+
+// Memory auto-reclaim: an out-of-range entry is not stored; the field goes back.
+function onMemoryReclaimIdle(event: Event): void {
+  const input = event.target as HTMLInputElement
+  if (!setMemoryReclaimIdle(Number(input.value))) input.value = String(memoryReclaimIdle.value)
+}
+
+function onMemoryReclaimMax(event: Event): void {
+  const input = event.target as HTMLInputElement
+  if (!setMemoryReclaimMax(Number(input.value))) input.value = String(memoryReclaimMax.value)
+}
 
 function onTestWorkersToggle(on: boolean): void {
   setTestMaxWorkers(on ? TEST_MAX_WORKERS_ON_DEFAULT : 0)
@@ -186,6 +205,53 @@ function onStuckChildValue(event: Event): void {
             :value="testMaxWorkers"
             data-testid="limit-test-workers-value"
             @change="onTestWorkersValue"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-memory-reclaim"
+        :title="t('settings.limits.memory-reclaim')"
+        :description="t('settings.limits.memory-reclaim-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="memoryReclaim"
+            :aria-label="t('settings.limits.memory-reclaim')"
+            data-testid="limit-memory-reclaim-toggle"
+            @update:model-value="setMemoryReclaim"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        v-if="memoryReclaim"
+        data-settings-section="limits-memory-reclaim-idle"
+        :title="t('settings.limits.memory-reclaim-idle')"
+      >
+        <template #control>
+          <input
+            type="number"
+            :min="MEMORY_RECLAIM_IDLE_MIN"
+            :max="MEMORY_RECLAIM_IDLE_MAX"
+            :value="memoryReclaimIdle"
+            data-testid="limit-memory-reclaim-idle"
+            @change="onMemoryReclaimIdle"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        v-if="memoryReclaim"
+        data-settings-section="limits-memory-reclaim-max"
+        :title="t('settings.limits.memory-reclaim-max')"
+      >
+        <template #control>
+          <input
+            type="number"
+            :min="MEMORY_RECLAIM_MAX_MIN"
+            :max="MEMORY_RECLAIM_MAX_MAX"
+            :value="memoryReclaimMax"
+            data-testid="limit-memory-reclaim-max"
+            @change="onMemoryReclaimMax"
           />
         </template>
       </SettingRow>

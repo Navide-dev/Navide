@@ -1074,7 +1074,11 @@
       "focused-reclaim-value": "操作がない時間（時間）",
       "spotlight": "Spotlight のインデックス",
       "spotlight-hint": "Spotlight は node_modules と Navide 自身の隠しフォルダーをもともとスキップしますが、リポジトリ内のビルド出力（dist、out、build）や追加の worktree はインデックスするため、エージェントがビルドやテストをしている間ずっと負荷がかかることがあります。Navide はこの設定を変更しません。これらのフォルダーは、Spotlight の検索プライバシーリストにご自身で追加してください。",
-      "spotlight-open": "Spotlight 設定を開く"
+      "spotlight-open": "Spotlight 設定を開く",
+      "memory-reclaim": "メモリ逼迫時にアイドルペインを回収",
+      "memory-reclaim-hint": "メモリの逼迫が 2 分続くか、同時に動く CLI が下の上限を超えると、Navide は作業を終えて最も長くアイドルなペインから回収します。ペインは閉じられず、ワンクリックで再開できるカードになります。作業中・回答待ち・フォーカス中・loop やスケジュールあり・未送信の入力やキュー中のメッセージがあるペインは常に残します。",
+      "memory-reclaim-idle": "アイドル時間の下限（分）",
+      "memory-reclaim-max": "同時に動かす CLI の上限"
     },
     "search": {
       "placeholder": "設定を検索…",
@@ -10152,7 +10156,8 @@
           "desc": "各ワークスペースの .agent-team ディレクトリにあるその他の項目。"
         }
       }
-    }
+    },
+    "auto-reclaimed": "メモリが逼迫したため、作業を終えたアイドル状態のペイン {count} 個を回収しました：{names}。カードをクリックすると再開できます。"
   },
   "account": {
     "title": "Navide Cloud",

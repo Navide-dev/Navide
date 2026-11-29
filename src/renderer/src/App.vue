@@ -175,7 +175,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, type ReclaimCandidate } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, type ReclaimCandidate } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -12616,6 +12616,30 @@ registerCommand('ui.pane.reclaim', async (args) => {
     })),
   }
 })
+// Memory auto-reclaim (backend auto_reclaim.py, plan mac-1129_572d9a S2). The
+// backend asks every window which of its panes are idle and done, picks the
+// oldest across all of them, and asks each window to reclaim its own share.
+// Both actions judge on autoReclaimBlockedBy, so the focused pane, one working
+// or awaiting an answer, one with unsent input or queued messages, a loop and a
+// pane still owed to a pipeline are never on the list.
+registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
+  const idleMinutes = Number((args as { idleMinutes?: unknown } | undefined)?.idleMinutes)
+  const now = Date.now()
+  return {
+    panes: panes.value
+      .filter((p) => autoReclaimBlockedBy(reclaimCandidate(p), idleMinutes, now) === null)
+      .map((p) => ({
+        paneId: p.id,
+        name: paneNotifyLabel(p) || p.id.slice(0, 8),
+        workspacePath: p.workspacePath,
+        lastTouchedAt: reclaimCandidate(p).lastTouchedAt,
+      })),
+  }
+})
+registerCommand('ui.pane.autoReclaim', async (args) => {
+  const a = (args as { idleMinutes?: unknown } | undefined) ?? {}
+  return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
+})
 // Where a pane sits: its tab group and its parent. Both halves are optional
 // and independent — pass only what should change; a key that is absent is
 // left alone, and '' is a real value for each (the ungrouped 手動 tab, and
@@ -22552,6 +22576,37 @@ async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: Recl
     )
   }
   return reclaimed
+}
+
+/** How long the auto-reclaim notice stays up before it goes away by itself. */
+const AUTO_RECLAIM_TOAST_MS = 10_000
+
+/** The memory auto-reclaim's share in this window: the panes the backend
+ *  picked, each judged again here (the user may have focused or typed into one
+ *  since it was listed). Returns the names of the panes that went, and says so
+ *  in a notice that names them and dismisses itself; each stays a card the user
+ *  can click to resume. No retrospective turn first — that would make the pane
+ *  busy and hold its memory longer, which is the opposite of the point. */
+async function autoReclaimPanes(paneIds: string[], idleMinutes: number): Promise<string[]> {
+  const names: string[] = []
+  for (const paneId of paneIds) {
+    const pane = panes.value.find((p) => p.id === paneId)
+    if (!pane || autoReclaimBlockedBy(reclaimCandidate(pane), idleMinutes, Date.now()) !== null) continue
+    const name = paneNotifyLabel(pane) || paneId.slice(0, 8)
+    try {
+      if (await reclaimIdlePane(paneId)) names.push(name)
+    } catch (err) {
+      console.warn('[auto-reclaim] reclaim failed', paneId, err)
+    }
+  }
+  if (names.length) {
+    pipelineLog(`♻ memory auto-reclaim: ${names.length} idle pane(s) — ${names.join(', ')} — click to resume`)
+    notifyRestore.toast(
+      i18n.global.t('resource.auto-reclaimed', { count: names.length, names: names.join(', ') }, names.length),
+      { type: 'info', duration: AUTO_RECLAIM_TOAST_MS }
+    )
+  }
+  return names
 }
 
 /** The reclaimable count per workspace, for the sidebar's project menus.

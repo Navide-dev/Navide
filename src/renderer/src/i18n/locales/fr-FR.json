@@ -1074,7 +1074,11 @@
       "focused-reclaim-value": "Heures sans activité",
       "spotlight": "Indexation Spotlight",
       "spotlight-hint": "Spotlight ignore déjà node_modules et les dossiers cachés de Navide, mais indexe les sorties de build (dist, out, build) et les worktrees supplémentaires de vos repos, ce qui peut l’occuper pendant que les agents compilent et testent. Navide ne modifie pas cela pour vous : ajoutez vous-même ces dossiers à la liste de confidentialité de la recherche Spotlight.",
-      "spotlight-open": "Ouvrir les réglages de Spotlight"
+      "spotlight-open": "Ouvrir les réglages de Spotlight",
+      "memory-reclaim": "Récupérer les volets inactifs quand la mémoire manque",
+      "memory-reclaim-hint": "Quand la mémoire reste tendue pendant 2 minutes, ou que plus de CLI tournent que la limite ci-dessous, Navide récupère les volets terminés restés inactifs le plus longtemps — chacun devient une carte que vous reprenez d'un clic, jamais fermée. Un volet qui travaille, attend votre réponse, a le focus, exécute une boucle ou une planification, ou contient du texte non envoyé ou des messages en attente est toujours conservé.",
+      "memory-reclaim-idle": "Inactif depuis au moins (minutes)",
+      "memory-reclaim-max": "Nombre maximal de CLI en même temps"
     },
     "search": {
       "placeholder": "Rechercher dans les paramètres…",
@@ -10152,7 +10156,8 @@
           "desc": "Le reste du répertoire .agent-team de chaque espace de travail."
         }
       }
-    }
+    },
+    "auto-reclaimed": "La mémoire manquait : {count} volet inactif qui avait terminé a été récupéré : {names}. Cliquez sur sa carte pour reprendre. | La mémoire manquait : {count} volets inactifs qui avaient terminé ont été récupérés : {names}. Cliquez sur une carte pour reprendre."
   },
   "account": {
     "title": "Navide Cloud",

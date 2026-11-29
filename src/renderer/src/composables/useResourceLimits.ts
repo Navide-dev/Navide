@@ -46,6 +46,18 @@ export const STUCK_CHILD_TIMEOUT_MAX_MINUTES = 24 * 60
  *  explicitly off. See resource_limits.TRACK_DETACHED_KEY. */
 export const TRACK_DETACHED_KEY = 'agentTeam.limits.trackDetachedServers'
 
+/** Memory auto-reclaim of idle, finished panes (plan mac-1129_572d9a, S2); on
+ *  unless explicitly off. See auto_reclaim.py — the keys and defaults must match. */
+export const MEMORY_RECLAIM_KEY = 'agentTeam.resources.autoReclaim'
+export const MEMORY_RECLAIM_IDLE_KEY = 'agentTeam.resources.idleMinutes'
+export const MEMORY_RECLAIM_IDLE_DEFAULT = 10
+export const MEMORY_RECLAIM_IDLE_MIN = 1
+export const MEMORY_RECLAIM_IDLE_MAX = 24 * 60
+export const MEMORY_RECLAIM_MAX_KEY = 'agentTeam.resources.maxLiveClis'
+export const MEMORY_RECLAIM_MAX_DEFAULT = 40
+export const MEMORY_RECLAIM_MAX_MIN = 1
+export const MEMORY_RECLAIM_MAX_MAX = 500
+
 /** Hold heavy scheduled jobs while memory is critical and run them once it
  *  recovers; on unless stored false. See scheduler.DEFER_HEAVY_KEY — the
  *  backend treats anything but false as on, and so does this. */
@@ -78,6 +90,8 @@ function intLimit(key: string, fallback: number, low: number, high: number): Int
 const testMaxWorkers = intLimit(TEST_MAX_WORKERS_KEY, 0, 0, TEST_MAX_WORKERS_MAX)
 const focusedReclaimHours = intLimit(FOCUSED_RECLAIM_KEY, 0, 0, FOCUSED_RECLAIM_MAX_HOURS)
 const evolveReclaimMinutes = intLimit(EVOLVE_RECLAIM_KEY, EVOLVE_RECLAIM_DEFAULT_MINUTES, 0, EVOLVE_RECLAIM_MAX_MINUTES)
+const memoryReclaimIdle = intLimit(MEMORY_RECLAIM_IDLE_KEY, MEMORY_RECLAIM_IDLE_DEFAULT, MEMORY_RECLAIM_IDLE_MIN, MEMORY_RECLAIM_IDLE_MAX)
+const memoryReclaimMax = intLimit(MEMORY_RECLAIM_MAX_KEY, MEMORY_RECLAIM_MAX_DEFAULT, MEMORY_RECLAIM_MAX_MIN, MEMORY_RECLAIM_MAX_MAX)
 const stuckChildTimeoutMinutes = intLimit(
   STUCK_CHILD_TIMEOUT_KEY, STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES, 0, STUCK_CHILD_TIMEOUT_MAX_MINUTES,
 )
@@ -89,6 +103,13 @@ function readTrackDetached(): boolean {
 
 const trackDetached = ref(readTrackDetached())
 
+function readMemoryReclaim(): boolean {
+  const raw = settingsGet<unknown>(MEMORY_RECLAIM_KEY, true)
+  return !(raw === false || raw === 0 || raw === '0' || raw === 'false')
+}
+
+const memoryReclaim = ref(readMemoryReclaim())
+
 function readDeferHeavyJobs(): boolean {
   return settingsGet<unknown>(DEFER_HEAVY_JOBS_KEY, true) !== false
 }
@@ -97,6 +118,7 @@ const deferHeavyJobs = ref(readDeferHeavyJobs())
 
 onSettingsChanged((keys) => {
   if (keys.includes(TRACK_DETACHED_KEY)) trackDetached.value = readTrackDetached()
+  if (keys.includes(MEMORY_RECLAIM_KEY)) memoryReclaim.value = readMemoryReclaim()
   if (keys.includes(DEFER_HEAVY_JOBS_KEY)) deferHeavyJobs.value = readDeferHeavyJobs()
   for (const limit of limits) {
     if (keys.includes(limit.key)) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
@@ -132,6 +154,19 @@ export function setTrackDetached(on: boolean): void {
   settingsSet(TRACK_DETACHED_KEY, on)
 }
 
+export function setMemoryReclaim(on: boolean): void {
+  memoryReclaim.value = on
+  settingsSet(MEMORY_RECLAIM_KEY, on)
+}
+
+export function setMemoryReclaimIdle(next: number): boolean {
+  return setIntLimit(memoryReclaimIdle, next)
+}
+
+export function setMemoryReclaimMax(next: number): boolean {
+  return setIntLimit(memoryReclaimMax, next)
+}
+
 export function setDeferHeavyJobs(on: boolean): void {
   deferHeavyJobs.value = on
   settingsSet(DEFER_HEAVY_JOBS_KEY, on)
@@ -144,6 +179,9 @@ export function useResourceLimits() {
     focusedReclaimHours: focusedReclaimHours.value,
     stuckChildTimeoutMinutes: stuckChildTimeoutMinutes.value,
     trackDetached,
+    memoryReclaim,
+    memoryReclaimIdle: memoryReclaimIdle.value,
+    memoryReclaimMax: memoryReclaimMax.value,
     deferHeavyJobs,
   }
 }
@@ -151,6 +189,7 @@ export function useResourceLimits() {
 /** Test hook: re-read every limit from the (reset) settings cache. */
 export function _resetResourceLimitsForTest(): void {
   trackDetached.value = readTrackDetached()
+  memoryReclaim.value = readMemoryReclaim()
   deferHeavyJobs.value = readDeferHeavyJobs()
   for (const limit of limits) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
 }

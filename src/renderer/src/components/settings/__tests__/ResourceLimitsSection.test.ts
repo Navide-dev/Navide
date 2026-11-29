@@ -19,6 +19,9 @@ import {
   DEFER_HEAVY_JOBS_KEY,
   EVOLVE_RECLAIM_KEY,
   FOCUSED_RECLAIM_KEY,
+  MEMORY_RECLAIM_IDLE_KEY,
+  MEMORY_RECLAIM_KEY,
+  MEMORY_RECLAIM_MAX_KEY,
   STUCK_CHILD_TIMEOUT_KEY,
   TRACK_DETACHED_KEY,
   TEST_MAX_WORKERS_KEY,
@@ -100,6 +103,47 @@ describe('Resource limits — evolve timeout reclaim', () => {
     await input.setValue('90')
     await input.trigger('change')
     expect(settingsGet(EVOLVE_RECLAIM_KEY, 0)).toBe(90)
+  })
+})
+
+// Memory auto-reclaim (plan mac-1129_572d9a, S2): on by default, and each value
+// lands under the key backend auto_reclaim.py reads.
+describe('Resource limits — memory auto-reclaim', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  it('is on at 10 minutes and 40 CLIs by default without writing anything', () => {
+    const w = mountSection()
+    expect(w.get('[data-testid="limit-memory-reclaim-toggle"]').attributes('aria-checked')).toBe('true')
+    expect((w.get('[data-testid="limit-memory-reclaim-idle"]').element as HTMLInputElement).value).toBe('10')
+    expect((w.get('[data-testid="limit-memory-reclaim-max"]').element as HTMLInputElement).value).toBe('40')
+    expect(settingsGet(MEMORY_RECLAIM_KEY, 'unset')).toBe('unset')
+  })
+
+  it('switching it off stores false and hides the values', async () => {
+    const w = mountSection()
+    await w.get('[data-testid="limit-memory-reclaim-toggle"]').trigger('click')
+    expect(settingsGet(MEMORY_RECLAIM_KEY, true)).toBe(false)
+    expect(w.find('[data-testid="limit-memory-reclaim-idle"]').exists()).toBe(false)
+    expect(w.find('[data-testid="limit-memory-reclaim-max"]').exists()).toBe(false)
+  })
+
+  it('stores changed minutes and limit, and ignores an out-of-range one', async () => {
+    const w = mountSection()
+    const idle = w.get('[data-testid="limit-memory-reclaim-idle"]')
+    await idle.setValue('25')
+    await idle.trigger('change')
+    const max = w.get('[data-testid="limit-memory-reclaim-max"]')
+    await max.setValue('12')
+    await max.trigger('change')
+    expect(settingsGet(MEMORY_RECLAIM_IDLE_KEY, 0)).toBe(25)
+    expect(settingsGet(MEMORY_RECLAIM_MAX_KEY, 0)).toBe(12)
+    await max.setValue('0')
+    await max.trigger('change')
+    expect(settingsGet(MEMORY_RECLAIM_MAX_KEY, 0)).toBe(12)
+    expect((max.element as HTMLInputElement).value).toBe('12')
   })
 })
 
@@ -307,6 +351,11 @@ describe('Resource limits — placement', () => {
       'settings.limits.focused-reclaim',
       'settings.limits.focused-reclaim-hint',
       'settings.limits.focused-reclaim-value',
+      'settings.limits.memory-reclaim',
+      'settings.limits.memory-reclaim-hint',
+      'settings.limits.memory-reclaim-idle',
+      'settings.limits.memory-reclaim-max',
+      'resource.auto-reclaimed',
       'settings.limits.spotlight',
       'settings.limits.spotlight-hint',
       'settings.limits.spotlight-open',
