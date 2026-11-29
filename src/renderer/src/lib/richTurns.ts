@@ -352,6 +352,42 @@ export function mergeHistory(
   return next
 }
 
+/** Whether a cut reply's full text can be asked for: the backend finds the
+ *  turn by its log index or by when its prompt was logged. */
+export function canLoadFullReply(turn: RichTurn): boolean {
+  return !!turn.truncated && (turn.seq !== undefined || (!!turn.startedAt && !!turn.prompt))
+}
+
+/** Characters per piece a full reply is rendered in, one piece at a time. */
+export const RICH_FULL_CHUNK_CHARS = 20_000
+
+/** `src` cut into pieces of about `target` characters, each one Markdown
+ *  that renders on its own: cuts fall on a blank line outside any code
+ *  fence, so no block is split (a block longer than `target` stays whole). */
+export function splitMarkdownChunks(src: string, target = RICH_FULL_CHUNK_CHARS): string[] {
+  const chunks: string[] = []
+  const lines = src.split('\n')
+  let fence = ''
+  let start = 0
+  let size = 0
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    size += line.length + 1
+    const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (mark) {
+      if (!fence) fence = mark
+      else if (mark[0] === fence[0] && mark.length >= fence.length && !line.trim().slice(mark.length).trim()) fence = ''
+    }
+    if (!fence && size >= target && !line.trim() && i + 1 < lines.length) {
+      chunks.push(lines.slice(start, i + 1).join('\n'))
+      start = i + 1
+      size = 0
+    }
+  }
+  chunks.push(lines.slice(start).join('\n'))
+  return chunks
+}
+
 function fromHistory(h: HistoryTurn): RichTurn {
   const turn: RichTurn = { id: nextTurnId++, prompt: h.prompt, reply: h.reply, seq: h.index }
   if (h.started_at) turn.startedAt = h.started_at

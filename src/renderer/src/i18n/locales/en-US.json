@@ -764,6 +764,13 @@
       "copied": "Copied",
       "you": "You",
       "truncated": "…(cut here — switch back to Terminal for the full reply)",
+      "full": {
+        "truncated": "… (too long — showing the first 100,000 characters)",
+        "show": "Show full reply",
+        "loading": "Loading full reply…",
+        "failed": "Couldn't load the full reply. Try again, or switch to Terminal to see it.",
+        "rendering": "Showing full reply… ({done}/{total})"
+      },
       "interrupt": {
         "running": "Working…",
         "hint": "Esc to interrupt",
