@@ -359,11 +359,11 @@ cli_read_incoming(uid="", limit=5, include_delivered=false, peek=false)
 沒有順利完成的 spawn 請求會以相同方式，回報給提出請求的那個分格：
 
 ```
-[Navide MSG] spawn failed — 名稱「reviewer」已被其他 pane 使用，請換一個名稱
+[Navide MSG] spawn failed — 名稱「reviewer」已被其他分格使用，請換一個名稱
 ```
 
 ```
-[Navide MSG] spawn partial — pane「reviewer」已開啟，但任務注入失敗，請自行確認
+[Navide MSG] spawn partial — 分格「reviewer」已開啟，但任務注入失敗，請自行確認
 ```
 
 這兩個前綴刻意不同，因為它們要求的是相反的反應。`spawn failed` 表示沒有建立任何
@@ -421,7 +421,7 @@ task: Review the diff on this branch and report blocking issues.
   的那份回報：
 
 ```
-[Navide MSG] fallback report — 這個 pane 的 turn 結束時沒有輸出 ---MSG-START--- 區塊，以下是它這個 turn 的最後輸出，由 Navide 代為轉交，不是它自己寫的回報：
+[Navide MSG] fallback report — 這個分格的 turn 結束時沒有輸出 ---MSG-START--- 區塊，以下是它這個 turn 的最後輸出，由 Navide 代為轉交，不是它自己寫的回報：
 …
 ```
 
@@ -443,7 +443,7 @@ task: Review the diff on this branch and report blocking issues.
 子分格回報完、工作結束後，母分格可以釋放它的資源，又不從使用者手上拿走它：
 
 ```
-cli_reclaim_agent(target="<子 Pane 名稱>")
+cli_reclaim_agent(target="<子分格名稱>")
 ```
 
 它吃跟 `cli_close_agent` 一樣的 `target` / `pane_id`，送到持有那個子分格的視窗。要一次
@@ -921,6 +921,6 @@ Telegram bot 的 `getUpdates` 只允許一個收訊者。不要把同一個 bot 
 
 Telegram 為每個 bot 的 update 依序編號，所以有訊息沒送到 Navide 時（被其他程式確認走，或 Navide 離線超過 24 小時），Navide 會發現跳號，每次都寫進 log，並計入 bot 的狀態（`missed_updates`、`last_missed_at`）。只有在上一則 update 是 24 小時內收到的（超過一週沒有 update 時，Telegram 會隨機挑下一個編號），而且同一個 bot 一小時內還沒提醒過時，才會告訴這個 bot 綁定的每個聊天室有幾則被取走，讓傳送者知道要重傳。
 
-### 訊息送進 pane 之前都會保留
+### 訊息送進分格之前都會保留
 
-聊天訊息在 bot 向平台確認之前就先寫進 Navide 的資料庫，直到送進 pane，或已經告訴聊天室它的結果，才會刪除。中途 Navide 重啟或當掉，下次啟動後會補送；超過一天的則改為告訴聊天室沒有送出。pane 的 CLI 回報登入過期時，聊天室的訊息會排隊（每個 pane 最多 20 則），並告訴聊天室；CLI 重新登入後依序送進去。排隊超過 10 分鐘的訊息會直接送出，並告訴聊天室 CLI 可能需要重新登入。後端 log 會記錄每一則收到的 update（種類、聊天室的雜湊值與訊息編號，不含內容）以及是否交給了 pane。
+聊天訊息在 bot 向平台確認之前就先寫進 Navide 的資料庫，直到送進分格，或已經告訴聊天室它的結果，才會刪除。中途 Navide 重啟或當掉，下次啟動後會補送；超過一天的則改為告訴聊天室沒有送出。分格的 CLI 回報登入過期時，聊天室的訊息會排隊（每個分格最多 20 則），並告訴聊天室；CLI 重新登入後依序送進去。排隊超過 10 分鐘的訊息會直接送出，並告訴聊天室 CLI 可能需要重新登入。後端 log 會記錄每一則收到的 update（種類、聊天室的雜湊值與訊息編號，不含內容）以及是否交給了分格。

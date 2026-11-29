@@ -139,7 +139,9 @@ describe('clearLeftoverPrompt', () => {
     expect(h.writes).toEqual(composerClearKeys(RESTORED, 72))
     expect(h.onCleared).toHaveBeenCalledOnce()
     expect(h.onCleared.mock.calls[0][0]).toMatchObject({ text: RESTORED, owner: 'restored' })
-    expect(h.onCleared.mock.calls[0][0].diagnostic).toContain('Run the release dry run')
+    // The person's text stays out of the diagnostic log.
+    expect(h.onCleared.mock.calls[0][0].diagnostic).not.toContain('Run the release dry run')
+    expect(h.onCleared.mock.calls[0][0].diagnostic).toContain(`cleared ${RESTORED.length} chars`)
   })
 
   it('hands over the prompt the person submitted when the box holds it, line break at the edge kept', async () => {

@@ -309,3 +309,26 @@ def test_the_resource_strings_exist_in_every_language(lang: str) -> None:
     assert "N" in quick_menu.text(lang, "resource_reclaimed", count=2, names="N")
     assert "E" in quick_menu.text(lang, "resource_reclaim_failed", error="E")
     assert "P" in quick_menu.text(lang, "app_unresponsive_reclaimable", panes="P")
+
+
+def test_the_reclaim_button_counts_only_from_the_main_bots_direct_chats() -> None:
+    from types import SimpleNamespace
+
+    from agent_team_backend.channels import manager as manager_mod
+    from agent_team_backend.channels.base import Location
+
+    owner_loc = Location("telegram", manager_mod.DEFAULT_ACCOUNT, "100", "")
+    fake = SimpleNamespace(_owner_chats=lambda: [SimpleNamespace(location=lambda: owner_loc)])
+
+    def msg(account: str, chat: str) -> Any:
+        return SimpleNamespace(account=account,
+                               location_key=lambda: Location("telegram", account, chat, "").key())
+
+    check = manager_mod.ChannelManager._from_owner_chat
+    assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "100")) is True
+    assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "200")) is False  # another chat
+    assert check(fake, msg("client-bot", "100")) is False  # another bot
+
+
+def test_without_r2_no_pane_is_offered_for_reclaim() -> None:
+    assert rm.reclaimable_panes() == []

@@ -430,11 +430,11 @@ A spawn request that does not work out is reported the same way, to the pane
 that asked for it:
 
 ```
-[Navide MSG] spawn failed — 名稱「reviewer」已被其他 pane 使用，請換一個名稱
+[Navide MSG] spawn failed — 名稱「reviewer」已被其他分格使用，請換一個名稱
 ```
 
 ```
-[Navide MSG] spawn partial — pane「reviewer」已開啟，但任務注入失敗，請自行確認
+[Navide MSG] spawn partial — 分格「reviewer」已開啟，但任務注入失敗，請自行確認
 ```
 
 The two prefixes are deliberately different because they call for opposite
@@ -502,7 +502,7 @@ the child ends after its task went in, one of two things happens.
   never be mistaken for the report that was asked for:
 
 ```
-[Navide MSG] fallback report — 這個 pane 的 turn 結束時沒有輸出 ---MSG-START--- 區塊，以下是它這個 turn 的最後輸出，由 Navide 代為轉交，不是它自己寫的回報：
+[Navide MSG] fallback report — 這個分格的 turn 結束時沒有輸出 ---MSG-START--- 區塊，以下是它這個 turn 的最後輸出，由 Navide 代為轉交，不是它自己寫的回報：
 …
 ```
 

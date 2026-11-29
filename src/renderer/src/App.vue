@@ -175,7 +175,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, type ReclaimCandidate } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, type ReclaimCandidate } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -253,6 +253,7 @@ import { acceptStartupTrust } from './lib/startupTrust'
 import { clearUpdatePrompt, updatePromptState, type UpdatePromptOutcome } from './lib/updatePrompt'
 import { claudeComposerText, clearLeftoverPrompt, composerOwner } from './lib/claudeComposer'
 import { leftoverToast } from './lib/leftoverToast'
+import { leftoverStash } from './lib/leftoverStash'
 import { quickClassify } from './lib/quick-classify'
 import type { DirLister } from '@navide/plugin-shell'
 import {
@@ -2941,7 +2942,7 @@ function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean
   pushCooldownUntil.delete(paneId)
   pushUnclearAt.delete(paneId)
   paneInjectedAt.delete(paneId)
-  leftoverStash.delete(paneId)
+  leftoverStash.clearPane(paneId)
   backend.send('agent_msg.unregister', { pane_id: paneId }).catch(() => { /* best effort */ })
   if (!opts.keepPersisted) dropPersistedMessagingName(paneId)
 }
@@ -3317,9 +3318,9 @@ const pushUnclearAt = new Map<string, number>()
  *  can be told apart: ours if typed after the person's last key. */
 const paneInjectedAt = new Map<string, number>()
 
-/** The last prompt injectText cleared out of each pane's input box, kept for
- *  the toast's Restore (lib/leftoverToast.ts). One per pane, newest wins. */
-const leftoverStash = new Map<string, string>()
+// Prompts injectText cleared out of a pane's input box are kept in
+// lib/leftoverStash.ts (toast and Messages panel); Restore types through here.
+leftoverStash.setRestorer((paneId, text) => !!paneRefs[paneId]?.insertText?.(text))
 
 function notePaneInjected(paneId: string): void {
   paneInjectedAt.set(paneId, Date.now())
@@ -3530,18 +3531,18 @@ async function handleSpawnRequestsForTurn(
     // sitting right there.
     const spawned = await spawnRequestedPane(parent, parentName, result)
     if (spawned.outcome === 'failed') {
-      sendSpawnFeedback(parentName, 'failed', `pane「${result.name}」啟動失敗`)
+      sendSpawnFeedback(parentName, 'failed', `分格「${result.name}」啟動失敗`)
     } else if (spawned.outcome === 'partial' && spawned.error) {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${spawned.name}」已開啟，但任務注入出錯：${spawned.error}`,
+        `分格「${spawned.name}」已開啟，但任務注入出錯：${spawned.error}`,
       )
     } else if (spawned.outcome === 'partial') {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${spawned.name}」已開啟，但任務注入失敗，請自行確認`,
+        `分格「${spawned.name}」已開啟，但任務注入失敗，請自行確認`,
       )
     }
   }
@@ -4505,7 +4506,7 @@ async function handleMcpSpawnRequest(ev: {
     return
   }
   if (!paneId) {
-    report({ ok: false, error: `pane「${gate.name}」建立失敗` })
+    report({ ok: false, error: `分格「${gate.name}」建立失敗` })
     return
   }
   // The pane exists and owns its handle, so answer now with its real identity
@@ -4580,14 +4581,14 @@ async function handleMcpSpawnRequest(ev: {
   })
     .then((ok) => {
       if (!ok) {
-        sendSpawnFeedback(parentName, 'partial', `pane「${childName}」已開啟，但任務注入失敗，請自行確認`)
+        sendSpawnFeedback(parentName, 'partial', `分格「${childName}」已開啟，但任務注入失敗，請自行確認`)
       }
     })
     .catch((err) => {
       sendSpawnFeedback(
         parentName,
         'partial',
-        `pane「${childName}」已開啟，但任務注入出錯：${err instanceof Error ? err.message : String(err)}`,
+        `分格「${childName}」已開啟，但任務注入出錯：${err instanceof Error ? err.message : String(err)}`,
       )
     })
 }
@@ -4600,12 +4601,12 @@ function describeSpawnRefusal(reason: string, requestedName: string, requesterPa
   // Only rewrite an actual name collision. The gate checks the agent key first,
   // so a bad key on a retry would otherwise be reported as "you already have
   // that pane" and the real mistake would never surface.
-  if (!reason.includes('已被其他 pane 使用')) return reason
+  if (!reason.includes('已被其他分格使用')) return reason
   const holder = messaging.paneIdOf(requestedName)
   if (!holder) return reason
   const pane = panes.value.find((p) => p.id === holder)
   if (pane?.spawnedBy !== requesterPaneId) return reason
-  return `你已經開了一個叫「${requestedName}」的 pane，它正在執行中 — 不需要重開`
+  return `你已經開了一個叫「${requestedName}」的分格，它正在執行中 — 不需要重開`
 }
 
 /** Resolve a manual handle rename against collisions. Returns the handle to
@@ -5418,14 +5419,13 @@ async function injectText(
         onCleared: ({ text: cleared, owner, diagnostic }) => {
           recordDiagnostic({ level: 'warn', code: 'inject.cleared-leftover', message: diagnostic, paneId })
           if (owner !== 'restored') return
-          leftoverStash.set(paneId, cleared)
-          const toast = leftoverToast(target?.messagingName || target?.agentLabel || '', {
+          const count = leftoverStash.add(paneId, target?.messagingName || target?.agentLabel || '', cleared)
+          const toast = leftoverToast(paneId, target?.messagingName || target?.agentLabel || '', count, {
             restore: () => {
-              const kept = leftoverStash.get(paneId)
-              if (kept === undefined) return
-              if (paneRefs[paneId]?.insertText?.(kept)) leftoverStash.delete(paneId)
+              const kept = leftoverStash.latest(paneId)
+              if (kept) leftoverStash.restore(kept.id)
             },
-            copy: () => { void navigator.clipboard.writeText(leftoverStash.get(paneId) ?? cleared).catch(() => {}) },
+            copy: () => { void navigator.clipboard.writeText(leftoverStash.latest(paneId)?.text ?? cleared).catch(() => {}) },
           })
           notifyRestore.toast(toast.message, toast.opts)
         },
@@ -12514,7 +12514,7 @@ registerCommand('ui.pane.create', async (args) => {
   if (a.name) {
     const name = normalizeMessagingName(a.name)
     if (name && gateCtx.isNameTaken(name)) {
-      throw new Error(`名稱「${name}」已被其他 pane 使用，請換一個名稱`)
+      throw new Error(`名稱「${name}」已被其他分格使用，請換一個名稱`)
     }
   }
   const runGroupId = resolveReadySpawnGroupId(runGroups.value, activeTab.value, runGroupsReady.value)
@@ -12616,6 +12616,30 @@ registerCommand('ui.pane.reclaim', async (args) => {
       detail: r.message ? `${reclaimRefusalReason(r.reason)}: ${r.message}` : reclaimRefusalReason(r.reason),
     })),
   }
+})
+// Memory auto-reclaim (backend auto_reclaim.py, plan mac-1129_572d9a S2). The
+// backend asks every window which of its panes are idle and done, picks the
+// oldest across all of them, and asks each window to reclaim its own share.
+// Both actions judge on autoReclaimBlockedBy, so the focused pane, one working
+// or awaiting an answer, one with unsent input or queued messages, a loop and a
+// pane still owed to a pipeline are never on the list.
+registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
+  const idleMinutes = Number((args as { idleMinutes?: unknown } | undefined)?.idleMinutes)
+  const now = Date.now()
+  return {
+    panes: panes.value
+      .filter((p) => autoReclaimBlockedBy(reclaimCandidate(p), idleMinutes, now) === null)
+      .map((p) => ({
+        paneId: p.id,
+        name: paneNotifyLabel(p) || p.id.slice(0, 8),
+        workspacePath: p.workspacePath,
+        lastTouchedAt: reclaimCandidate(p).lastTouchedAt,
+      })),
+  }
+})
+registerCommand('ui.pane.autoReclaim', async (args) => {
+  const a = (args as { idleMinutes?: unknown } | undefined) ?? {}
+  return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
 })
 // Where a pane sits: its tab group and its parent. Both halves are optional
 // and independent — pass only what should change; a key that is absent is
@@ -22553,6 +22577,37 @@ async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: Recl
     )
   }
   return reclaimed
+}
+
+/** How long the auto-reclaim notice stays up before it goes away by itself. */
+const AUTO_RECLAIM_TOAST_MS = 10_000
+
+/** The memory auto-reclaim's share in this window: the panes the backend
+ *  picked, each judged again here (the user may have focused or typed into one
+ *  since it was listed). Returns the names of the panes that went, and says so
+ *  in a notice that names them and dismisses itself; each stays a card the user
+ *  can click to resume. No retrospective turn first — that would make the pane
+ *  busy and hold its memory longer, which is the opposite of the point. */
+async function autoReclaimPanes(paneIds: string[], idleMinutes: number): Promise<string[]> {
+  const names: string[] = []
+  for (const paneId of paneIds) {
+    const pane = panes.value.find((p) => p.id === paneId)
+    if (!pane || autoReclaimBlockedBy(reclaimCandidate(pane), idleMinutes, Date.now()) !== null) continue
+    const name = paneNotifyLabel(pane) || paneId.slice(0, 8)
+    try {
+      if (await reclaimIdlePane(paneId)) names.push(name)
+    } catch (err) {
+      console.warn('[auto-reclaim] reclaim failed', paneId, err)
+    }
+  }
+  if (names.length) {
+    pipelineLog(`♻ memory auto-reclaim: ${names.length} idle pane(s) — ${names.join(', ')} — click to resume`)
+    notifyRestore.toast(
+      i18n.global.t('resource.auto-reclaimed', { count: names.length, names: names.join(', ') }, names.length),
+      { type: 'info', duration: AUTO_RECLAIM_TOAST_MS }
+    )
+  }
+  return names
 }
 
 /** The reclaimable count per workspace, for the sidebar's project menus.

@@ -676,7 +676,7 @@ async def test_our_command_with_an_old_description_is_updated_in_place(api: Fake
     commands = api.calls_of("setMyCommands")[0]["commands"]
     assert [c["command"] for c in commands] == [c["command"] for c in old]
     assert commands[0] == {"command": "deploy", "description": "my own"}
-    assert next(c for c in commands if c["command"] == "pending")["description"] == "列出等待確認的 pane"
+    assert next(c for c in commands if c["command"] == "pending")["description"] == "列出等待確認的分格"
 
 
 @pytest.mark.parametrize("description", ["快速選單", "Prompt 與技能選單", "Prompts and skills menu", "プロンプトとスキルのメニュー"])

@@ -11,10 +11,25 @@ import {
   FOCUSED_RECLAIM_MAX_HOURS,
   FOCUSED_RECLAIM_MIN_HOURS,
   FOCUSED_RECLAIM_ON_DEFAULT,
+  MEMORY_RECLAIM_IDLE_MAX,
+  MEMORY_RECLAIM_IDLE_MIN,
+  MEMORY_RECLAIM_MAX_MAX,
+  MEMORY_RECLAIM_MAX_MIN,
+  setDeferHeavyJobs,
+  setResourceAlerts,
+  setResourceMonitor,
+  setResourceSnapshot,
   setFocusedReclaimHours,
+  setMemoryReclaim,
+  setMemoryReclaimIdle,
+  setMemoryReclaimMax,
   setEvolveReclaimMinutes,
   setTestMaxWorkers,
+  setStuckChildTimeoutMinutes,
   setTrackDetached,
+  STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES,
+  STUCK_CHILD_TIMEOUT_MAX_MINUTES,
+  STUCK_CHILD_TIMEOUT_MIN_MINUTES,
   TEST_MAX_WORKERS_MAX,
   TEST_MAX_WORKERS_MIN,
   TEST_MAX_WORKERS_ON_DEFAULT,
@@ -35,7 +50,21 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, trackDetached } = useResourceLimits()
+const {
+  testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached, deferHeavyJobs,
+  memoryReclaim, memoryReclaimIdle, memoryReclaimMax, resourceMonitor, resourceSnapshot, resourceAlerts,
+} = useResourceLimits()
+
+// Memory auto-reclaim: an out-of-range entry is not stored; the field goes back.
+function onMemoryReclaimIdle(event: Event): void {
+  const input = event.target as HTMLInputElement
+  if (!setMemoryReclaimIdle(Number(input.value))) input.value = String(memoryReclaimIdle.value)
+}
+
+function onMemoryReclaimMax(event: Event): void {
+  const input = event.target as HTMLInputElement
+  if (!setMemoryReclaimMax(Number(input.value))) input.value = String(memoryReclaimMax.value)
+}
 
 function onTestWorkersToggle(on: boolean): void {
   setTestMaxWorkers(on ? TEST_MAX_WORKERS_ON_DEFAULT : 0)
@@ -131,6 +160,19 @@ function onEvolveReclaimValue(event: Event): void {
     input.value = String(evolveReclaimMinutes.value)
   }
 }
+
+function onStuckChildToggle(on: boolean): void {
+  setStuckChildTimeoutMinutes(on ? STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES : 0)
+}
+
+function onStuckChildValue(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const next = Number(input.value)
+  // 0 means off, which the switch expresses; the field only takes a timeout.
+  if (next < STUCK_CHILD_TIMEOUT_MIN_MINUTES || !setStuckChildTimeoutMinutes(next)) {
+    input.value = String(stuckChildTimeoutMinutes.value)
+  }
+}
 </script>
 
 <template>
@@ -166,6 +208,98 @@ function onEvolveReclaimValue(event: Event): void {
             :value="testMaxWorkers"
             data-testid="limit-test-workers-value"
             @change="onTestWorkersValue"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-resource-monitor"
+        :title="t('settings.limits.resource-monitor')"
+        :description="t('settings.limits.resource-monitor-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="resourceMonitor"
+            :aria-label="t('settings.limits.resource-monitor')"
+            data-testid="limit-resource-monitor-toggle"
+            @update:model-value="setResourceMonitor"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-resource-snapshot"
+        :title="t('settings.limits.resource-snapshot')"
+        :description="t('settings.limits.resource-snapshot-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="resourceSnapshot"
+            :aria-label="t('settings.limits.resource-snapshot')"
+            data-testid="limit-resource-snapshot-toggle"
+            @update:model-value="setResourceSnapshot"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-resource-alerts"
+        :title="t('settings.limits.resource-alerts')"
+        :description="t('settings.limits.resource-alerts-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="resourceAlerts"
+            :aria-label="t('settings.limits.resource-alerts')"
+            data-testid="limit-resource-alerts-toggle"
+            @update:model-value="setResourceAlerts"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-memory-reclaim"
+        :title="t('settings.limits.memory-reclaim')"
+        :description="t('settings.limits.memory-reclaim-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="memoryReclaim"
+            :aria-label="t('settings.limits.memory-reclaim')"
+            data-testid="limit-memory-reclaim-toggle"
+            @update:model-value="setMemoryReclaim"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        v-if="memoryReclaim"
+        data-settings-section="limits-memory-reclaim-idle"
+        :title="t('settings.limits.memory-reclaim-idle')"
+      >
+        <template #control>
+          <input
+            type="number"
+            :min="MEMORY_RECLAIM_IDLE_MIN"
+            :max="MEMORY_RECLAIM_IDLE_MAX"
+            :value="memoryReclaimIdle"
+            data-testid="limit-memory-reclaim-idle"
+            @change="onMemoryReclaimIdle"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        v-if="memoryReclaim"
+        data-settings-section="limits-memory-reclaim-max"
+        :title="t('settings.limits.memory-reclaim-max')"
+      >
+        <template #control>
+          <input
+            type="number"
+            :min="MEMORY_RECLAIM_MAX_MIN"
+            :max="MEMORY_RECLAIM_MAX_MAX"
+            :value="memoryReclaimMax"
+            data-testid="limit-memory-reclaim-max"
+            @change="onMemoryReclaimMax"
           />
         </template>
       </SettingRow>
@@ -228,6 +362,52 @@ function onEvolveReclaimValue(event: Event): void {
             :value="evolveReclaimMinutes"
             data-testid="limit-evolve-reclaim-value"
             @change="onEvolveReclaimValue"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-stuck-child"
+        :title="t('settings.limits.stuck-child')"
+        :description="t('settings.limits.stuck-child-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="stuckChildTimeoutMinutes > 0"
+            :aria-label="t('settings.limits.stuck-child')"
+            data-testid="limit-stuck-child-toggle"
+            @update:model-value="onStuckChildToggle"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        v-if="stuckChildTimeoutMinutes > 0"
+        data-settings-section="limits-stuck-child-value"
+        :title="t('settings.limits.stuck-child-value')"
+      >
+        <template #control>
+          <input
+            type="number"
+            :min="STUCK_CHILD_TIMEOUT_MIN_MINUTES"
+            :max="STUCK_CHILD_TIMEOUT_MAX_MINUTES"
+            :value="stuckChildTimeoutMinutes"
+            data-testid="limit-stuck-child-value"
+            @change="onStuckChildValue"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-defer-heavy-jobs"
+        :title="t('settings.limits.defer-heavy-jobs')"
+        :description="t('settings.limits.defer-heavy-jobs-hint')"
+        fold-description
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="deferHeavyJobs"
+            :aria-label="t('settings.limits.defer-heavy-jobs')"
+            data-testid="limit-defer-heavy-jobs-toggle"
+            @update:model-value="setDeferHeavyJobs"
           />
         </template>
       </SettingRow>

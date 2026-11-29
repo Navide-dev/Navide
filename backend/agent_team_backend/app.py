@@ -29,6 +29,7 @@ from uvicorn.protocols.utils import ClientDisconnected
 
 from . import __version__
 from . import agent_messaging
+from . import auto_reclaim
 from . import hook_auth
 from . import hook_drain
 from . import guard_fail_closed, guard_hooks
@@ -1330,6 +1331,7 @@ _OWNERLESS_SWEEP_INTERVAL_SEC = 5 * 60.0
 _OWNERLESS_SINCE: dict[str, float] = {}
 _ownerless_sweeper_task: "asyncio.Task[None] | None" = None
 _mem_probe_task: "asyncio.Task[None] | None" = None
+_auto_reclaim_task: "asyncio.Task[None] | None" = None
 _dev_time_sweeper_task: "asyncio.Task[None] | None" = None
 _plugin_audit_task: "asyncio.Task[None] | None" = None
 _session_archive_task: "asyncio.Task[None] | None" = None
@@ -2896,6 +2898,10 @@ async def _start_log_watcher() -> None:
     global _mem_probe_task
     _mem_probe_task = asyncio.create_task(mem_probe.probe_loop())
 
+    # Reclaim idle, finished panes while memory stays short (plan mac-1129_572d9a, S2).
+    global _auto_reclaim_task
+    _auto_reclaim_task = auto_reclaim.start()
+
     # Close dev-time intervals nobody is beating any more (see DevTimeStore).
     global _dev_time_sweeper_task
     _dev_time_sweeper_task = asyncio.create_task(dev_time_store.stale_sweeper(
@@ -2970,6 +2976,15 @@ async def _start_log_watcher() -> None:
         await commander_watch.startup()
     except Exception as err:  # noqa: BLE001
         log.warning("commander watch startup failed: %s", err)
+
+    # Stuck-child notices: tells an agent pane about a process it started that
+    # has made no CPU progress for resources.stuckChildTimeout; never kills.
+    from . import stuck_child_watch
+
+    try:
+        await stuck_child_watch.startup()
+    except Exception as err:  # noqa: BLE001
+        log.warning("stuck-child watch startup failed: %s", err)
 
     # Name a frozen backend the moment it freezes: a daemon thread logs the
     # loop thread's stack when the loop stops turning (issue #24), instead of
@@ -3141,6 +3156,8 @@ async def _stop_log_watcher() -> None:
             _ownerless_sweeper_task.cancel()
         if _mem_probe_task is not None:
             _mem_probe_task.cancel()
+        if _auto_reclaim_task is not None:
+            _auto_reclaim_task.cancel()
         if _dev_time_sweeper_task is not None:
             _dev_time_sweeper_task.cancel()
         if _session_archive_task is not None:
@@ -3163,6 +3180,9 @@ async def _stop_log_watcher() -> None:
         from . import commander_watch
 
         await commander_watch.shutdown()
+        from . import stuck_child_watch
+
+        await stuck_child_watch.shutdown()
         from . import voice_handlers
 
         await voice_handlers.shutdown()

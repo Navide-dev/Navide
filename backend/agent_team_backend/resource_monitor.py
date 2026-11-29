@@ -30,8 +30,7 @@ Interface for the other 0.2.51 branches (R2, R3):
   one it answers ``{ok: False, error: "unavailable"}``.
 - ``set_reclaimable(fn)``: R2 registers which panes it would reclaim,
   ``fn() -> [{pane_id, name, bytes}]``; ``reclaimable_panes()`` lists them
-  (heaviest first) for the chat notices. Until R2 registers one, the idle
-  panes (not busy; idle, exited or stopped) are listed.
+  (heaviest first) for the chat notices; [] until R2 registers one.
 - ``pane_usage()`` -> every live pane with its memory, heaviest first.
 
 Window messages:
@@ -70,7 +69,7 @@ LEVELS = (NORMAL, WARNING, CRITICAL)
 #: ui_settings keys; each defaults to on (missing means on).
 MONITOR_KEY = "agentTeam.resources.monitor"
 SNAPSHOT_KEY = "agentTeam.resources.snapshot"
-ALERTS_KEY = "agentTeam.channels.resourceAlerts"
+ALERTS_KEY = "agentTeam.resources.alerts"
 
 #: How often the machine is read.
 INTERVAL_S = 15.0
@@ -225,23 +224,13 @@ def pane_usage() -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: -r["bytes"])
 
 
-#: Panes that are not doing anything: what is listed as reclaimable until R2
-#: registers its own rule (which also leaves pinned, scheduled and focused panes alone).
-_IDLE_STATUSES = frozenset({"idle", "exited", "stopped"})
-
-
-def _idle_panes() -> list[dict[str, Any]]:
-    return [
-        {"pane_id": r["pane_id"], "name": r["name"], "bytes": r["bytes"]}
-        for r in pane_usage()
-        if not r["busy"] and (r["display_status"] in _IDLE_STATUSES or not r["display_status"])
-    ]
-
-
 def reclaimable_panes() -> list[dict[str, Any]]:
-    """The panes the chat notices offer to reclaim, heaviest first. Blocking."""
+    """The panes the chat notices offer to reclaim (R2's rule), heaviest first; [] until
+    R2 registers one. Blocking."""
+    if _reclaimable is None:
+        return []
     try:
-        rows = list(_reclaimable() if _reclaimable is not None else _idle_panes())
+        rows = list(_reclaimable())
     except Exception as err:  # noqa: BLE001 — a notice goes out without the list
         log.warning("resource monitor: listing reclaimable panes failed: %s", err)
         return []

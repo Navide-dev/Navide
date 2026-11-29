@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Handed straight to the CLI without ever reaching the pane's input box, so nothing you were typing could be submitted with it",
     "expand-rail": "Expand inter-CLI messages",
     "leftover-cleared-title": "Input box cleared · {pane}",
-    "leftover-cleared-body": "Navide cleared the text an interrupt left in the input box before delivering a message, so it would not be sent along. Restore puts it back without pressing Enter.",
+    "leftover-cleared-title-count": "Input box cleared ×{count} · {pane}",
+    "leftover-cleared-body": "Navide cleared the text an interrupt left in the input box before delivering a message, so it would not be sent along. Restore puts it back without pressing Enter; the text is also kept in the Messages panel.",
     "leftover-restore": "Restore",
-    "leftover-copy": "Copy"
+    "leftover-copy": "Copy",
+    "leftover-delete": "Delete",
+    "leftover-section-title": "Cleared input text"
   },
   "shutdown": {
     "title": "Shutting down…",
@@ -1054,6 +1057,11 @@
       "evolve-reclaim": "Reclaim self-evolution panes that time out",
       "evolve-reclaim-hint": "When a self-evolution run passes its time limit without reporting, its pane is reclaimed (turned into a card you can resume with one click, never closed) once it is idle and this long has passed. Turn off to leave such panes running, as before.",
       "evolve-reclaim-value": "Minutes after the timeout",
+      "stuck-child": "Tell panes about stuck processes",
+      "stuck-child-hint": "When a process an agent pane started (a dev server, a browser script, a test run) makes no CPU progress for this long, Navide tells that pane once, with the PID, so it can stop it with the PID it recorded. Navide never stops the process itself. Listening servers and the CLI's own helpers are left out.",
+      "stuck-child-value": "Minutes without progress",
+      "defer-heavy-jobs": "Defer heavy scheduled jobs when memory is critical",
+      "defer-heavy-jobs-hint": "Scheduled jobs marked heavy (policy.heavy) wait while the machine's memory is critical, then run one after another, in order, once it recovers. Nothing is cancelled or dropped. Jobs you run by hand and jobs not marked heavy are never held.",
       "detached": "Keep track of servers closed panes leave behind",
       "detached-hint": "New panes get an inert NAVIDE_PANE_MARK variable. A dev server an agent started in the background inherits it, so after its pane is gone it can be listed here. Nothing is stopped unless you click Stop.",
       "detached-find": "Find Leftover Servers",
@@ -1066,7 +1074,17 @@
       "focused-reclaim-value": "Hours untouched",
       "spotlight": "Spotlight indexing",
       "spotlight-hint": "Spotlight already skips node_modules and Navide's own hidden folders, but it indexes build output (dist, out, build) and extra worktrees in your repos, which can keep it busy while agents build and test. Navide does not change this for you: add those folders under Spotlight's search privacy list yourself.",
-      "spotlight-open": "Open Spotlight Settings"
+      "spotlight-open": "Open Spotlight Settings",
+      "memory-reclaim": "Reclaim idle panes when memory runs short",
+      "memory-reclaim-hint": "When memory stays tight for 2 minutes, or more CLIs are running than the limit below, Navide reclaims finished panes that have sat idle the longest — each becomes a card you resume with one click, never closed. A pane that is working, waiting for your answer, focused, running a loop or a schedule, or holding unsent text or queued messages is always kept.",
+      "memory-reclaim-idle": "Idle for at least (minutes)",
+      "memory-reclaim-max": "Most CLIs running at once",
+      "resource-monitor": "Memory pressure monitor",
+      "resource-monitor-hint": "Reads this computer's memory pressure, swap, load and compressor every 15 seconds and shows Normal / Warning / Critical in the status bar. Read-only: it never stops or reclaims anything.",
+      "resource-snapshot": "Diagnostic snapshot when critical",
+      "resource-snapshot-hint": "When memory turns Critical, writes a snapshot to diagnostics/ in the app data folder (top 30 processes, which pane each belongs to, swap, load, the scheduler queue; no message text or secrets). The newest 10 are kept.",
+      "resource-alerts": "Telegram alert when critical",
+      "resource-alerts-hint": "When memory turns Critical, the main bot tells you the available memory, swap and the 5 panes using the most memory, with a \"Reclaim idle panes\" button that runs only when you press it. At most one alert every 30 minutes."
     },
     "search": {
       "placeholder": "Search settings…",
@@ -2128,13 +2146,7 @@
       "default-editor-custom-command": "Custom command",
       "default-editor-custom-command-hint": "Placeholders: {'{'}file{'}'}, {'{'}dir{'}'}, {'{'}line{'}'}, {'{'}workspace{'}'}. Run directly, not through a shell.",
       "default-editor-custom-command-empty": "Enter a command — until then Navide keeps opening files in the Mini-IDE.",
-      "default-editor-preset": "Preset",
-      "resource-monitor": "Memory pressure monitor",
-      "resource-monitor-hint": "Reads this computer's memory pressure, swap, load and compressor every 15 seconds and shows Normal / Warning / Critical in the status bar. Read-only: it never stops or reclaims anything.",
-      "resource-snapshot": "Diagnostic snapshot when critical",
-      "resource-snapshot-hint": "When memory turns Critical, writes a snapshot to diagnostics/ in the app data folder (top 30 processes, which pane each belongs to, swap, load, the scheduler queue; no message text or secrets). The newest 10 are kept.",
-      "resource-alerts": "Telegram alert when critical",
-      "resource-alerts-hint": "When memory turns Critical, the main bot tells you the available memory, swap and the 5 panes using the most memory, with a \"Reclaim idle panes\" button that runs only when you press it. At most one alert every 30 minutes."
+      "default-editor-preset": "Preset"
     },
     "appearance": {
       "language": "Language",
@@ -9693,6 +9705,7 @@
       "missed": "Skipped: missed slot",
       "interrupted": "Skipped: interrupted",
       "budget_global": "Skipped: agents' daily total used up",
+      "deferred_resource": "Deferred: memory is critical, runs once it recovers",
       "expired": "Expired: agent job not renewed in 7 days",
       "unknown": "Skipped",
       "empty": "Skipped: nothing shipped",
@@ -10150,6 +10163,7 @@
         }
       }
     },
+    "auto-reclaimed": "Memory was running short, so {count} idle pane that had finished was reclaimed: {names}. Click its card to resume. | Memory was running short, so {count} idle panes that had finished were reclaimed: {names}. Click a card to resume.",
     "label": "Memory",
     "level": {
       "normal": "Normal",

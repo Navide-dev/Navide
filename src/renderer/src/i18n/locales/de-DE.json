@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Direkt an die CLI übergeben, ohne je das Eingabefeld des Bereichs zu erreichen, sodass nichts, was Sie gerade tippten, mit abgeschickt werden konnte",
     "expand-rail": "Nachrichten zwischen CLIs aufklappen",
     "leftover-cleared-title": "Eingabefeld geleert · {pane}",
-    "leftover-cleared-body": "Navide hat vor dem Zustellen einer Nachricht den Text geleert, den eine Unterbrechung im Eingabefeld hinterlassen hat, damit er nicht mitgesendet wird. „Wiederherstellen“ fügt ihn ohne Enter wieder ein.",
+    "leftover-cleared-title-count": "Eingabefeld geleert ×{count} · {pane}",
+    "leftover-cleared-body": "Navide hat vor dem Zustellen einer Nachricht den Text geleert, den eine Unterbrechung im Eingabefeld hinterlassen hat, damit er nicht mitgesendet wird. „Wiederherstellen“ fügt ihn ohne Enter wieder ein; der Text bleibt außerdem im Nachrichtenbereich erhalten.",
     "leftover-restore": "Wiederherstellen",
-    "leftover-copy": "Kopieren"
+    "leftover-copy": "Kopieren",
+    "leftover-delete": "Löschen",
+    "leftover-section-title": "Geleerter Eingabetext"
   },
   "shutdown": {
     "title": "Wird beendet …",
@@ -1054,6 +1057,11 @@
       "evolve-reclaim": "Selbstentwicklungsbereiche nach Zeitüberschreitung freigeben",
       "evolve-reclaim-hint": "Wenn ein Selbstentwicklungslauf sein Zeitlimit ohne Bericht überschreitet, wird sein Bereich freigegeben (in eine Karte umgewandelt, die Sie mit einem Klick fortsetzen können – nie geschlossen), sobald er im Leerlauf ist und diese Zeit vergangen ist. Ausschalten, um solche Bereiche wie bisher weiterlaufen zu lassen.",
       "evolve-reclaim-value": "Minuten nach der Zeitüberschreitung",
+      "stuck-child": "Bereiche über hängende Prozesse informieren",
+      "stuck-child-hint": "Wenn ein Prozess, den ein Agent-Bereich gestartet hat (ein Dev-Server, ein Browser-Skript, ein Testlauf), so lange keinen CPU-Fortschritt macht, informiert Navide diesen Bereich einmal mit der PID, damit er ihn über die selbst notierte PID beendet. Navide beendet den Prozess nie selbst. Lauschende Server und die eigenen Hilfsprozesse der CLI sind ausgenommen.",
+      "stuck-child-value": "Minuten ohne Fortschritt",
+      "defer-heavy-jobs": "Schwere geplante Jobs bei kritischem Arbeitsspeicher verschieben",
+      "defer-heavy-jobs-hint": "Als schwer markierte geplante Jobs (policy.heavy) warten, solange der Arbeitsspeicher kritisch ist, und laufen danach der Reihe nach. Nichts wird abgebrochen oder verworfen. Von Hand gestartete und nicht markierte Jobs warten nie.",
       "detached": "Server verfolgen, die geschlossene Bereiche hinterlassen",
       "detached-hint": "Neue Bereiche erhalten eine wirkungslose Variable NAVIDE_PANE_MARK. Ein Dev-Server, den ein Agent im Hintergrund gestartet hat, erbt sie, sodass er nach dem Schließen seines Bereichs hier aufgelistet werden kann. Nichts wird beendet, solange Sie nicht auf „Beenden“ klicken.",
       "detached-find": "Zurückgebliebene Server suchen",
@@ -1066,7 +1074,17 @@
       "focused-reclaim-value": "Stunden unberührt",
       "spotlight": "Spotlight-Indizierung",
       "spotlight-hint": "Spotlight überspringt bereits node_modules und die versteckten Ordner von Navide, indiziert aber Build-Ausgaben (dist, out, build) und zusätzliche Worktrees in Ihren Repos, was Spotlight beschäftigt halten kann, während Agents bauen und testen. Navide ändert das nicht für Sie: Fügen Sie diese Ordner selbst zur Datenschutzliste der Spotlight-Suche hinzu.",
-      "spotlight-open": "Spotlight-Einstellungen öffnen"
+      "spotlight-open": "Spotlight-Einstellungen öffnen",
+      "memory-reclaim": "Untätige Bereiche bei Speicherknappheit zurückholen",
+      "memory-reclaim-hint": "Bleibt der Speicher 2 Minuten lang knapp oder laufen mehr CLIs als unten erlaubt, holt Navide fertige Bereiche zurück, die am längsten untätig sind – jeder wird zu einer Karte, die du mit einem Klick fortsetzt, nie geschlossen. Ein Bereich, der arbeitet, auf deine Antwort wartet, fokussiert ist, eine Schleife oder einen Zeitplan hat oder ungesendeten Text bzw. wartende Nachrichten hält, bleibt immer.",
+      "memory-reclaim-idle": "Mindestens untätig (Minuten)",
+      "memory-reclaim-max": "Höchstens gleichzeitig laufende CLIs",
+      "resource-monitor": "Speicherdruck überwachen",
+      "resource-monitor-hint": "Liest alle 15 Sekunden Speicherdruck, Swap, Last und komprimierten Speicher dieses Computers und zeigt Normal / Warnung / Kritisch in der Statusleiste. Nur lesend: Es wird nie etwas angehalten oder zurückgeholt.",
+      "resource-snapshot": "Diagnose-Snapshot bei kritischem Stand",
+      "resource-snapshot-hint": "Wird der Speicher kritisch, wird ein Snapshot nach diagnostics/ im App-Datenordner geschrieben (die 30 größten Prozesse, zu welchem Bereich sie gehören, Swap, Last, die Warteschlange des Planers; keine Nachrichtentexte oder Geheimnisse). Die neuesten 10 bleiben erhalten.",
+      "resource-alerts": "Telegram-Warnung bei kritischem Stand",
+      "resource-alerts-hint": "Wird der Speicher kritisch, nennt dir der Haupt-Bot freien Speicher, Swap und die 5 Bereiche mit dem meisten Speicher, mit einer Schaltfläche „Inaktive Bereiche zurückholen“, die nur auf deinen Tipp hin ausgeführt wird. Höchstens eine Warnung alle 30 Minuten."
     },
     "search": {
       "placeholder": "Einstellungen durchsuchen …",
@@ -2128,13 +2146,7 @@
       "default-editor-custom-command": "Eigener Befehl",
       "default-editor-custom-command-hint": "Platzhalter: {'{'}file{'}'}, {'{'}dir{'}'}, {'{'}line{'}'}, {'{'}workspace{'}'}. Wird direkt ausgeführt, nicht über eine Shell.",
       "default-editor-custom-command-empty": "Geben Sie einen Befehl ein – bis dahin öffnet Navide Dateien weiterhin in der Mini-IDE.",
-      "default-editor-preset": "Vorlage",
-      "resource-monitor": "Speicherdruck überwachen",
-      "resource-monitor-hint": "Liest alle 15 Sekunden Speicherdruck, Swap, Last und komprimierten Speicher dieses Computers und zeigt Normal / Warnung / Kritisch in der Statusleiste. Nur lesend: Es wird nie etwas angehalten oder zurückgeholt.",
-      "resource-snapshot": "Diagnose-Snapshot bei kritischem Stand",
-      "resource-snapshot-hint": "Wird der Speicher kritisch, wird ein Snapshot nach diagnostics/ im App-Datenordner geschrieben (die 30 größten Prozesse, zu welchem Bereich sie gehören, Swap, Last, die Warteschlange des Planers; keine Nachrichtentexte oder Geheimnisse). Die neuesten 10 bleiben erhalten.",
-      "resource-alerts": "Telegram-Warnung bei kritischem Stand",
-      "resource-alerts-hint": "Wird der Speicher kritisch, nennt dir der Haupt-Bot freien Speicher, Swap und die 5 Bereiche mit dem meisten Speicher, mit einer Schaltfläche „Inaktive Bereiche zurückholen“, die nur auf deinen Tipp hin ausgeführt wird. Höchstens eine Warnung alle 30 Minuten."
+      "default-editor-preset": "Vorlage"
     },
     "appearance": {
       "language": "Sprache",
@@ -9693,6 +9705,7 @@
       "missed": "Übersprungen: Termin verpasst",
       "interrupted": "Übersprungen: unterbrochen",
       "budget_global": "Übersprungen: Tageskontingent der Agents aufgebraucht",
+      "deferred_resource": "Verschoben: Arbeitsspeicher kritisch, läuft nach Erholung",
       "expired": "Abgelaufen: Agent-Auftrag seit 7 Tagen nicht erneuert",
       "unknown": "Übersprungen",
       "empty": "Übersprungen: nichts veröffentlicht",
@@ -10150,6 +10163,7 @@
         }
       }
     },
+    "auto-reclaimed": "Der Speicher wurde knapp, daher wurde {count} untätiger, fertiger Bereich zurückgeholt: {names}. Klicke auf seine Karte, um fortzufahren. | Der Speicher wurde knapp, daher wurden {count} untätige, fertige Bereiche zurückgeholt: {names}. Klicke auf eine Karte, um fortzufahren.",
     "label": "Speicher",
     "level": {
       "normal": "Normal",

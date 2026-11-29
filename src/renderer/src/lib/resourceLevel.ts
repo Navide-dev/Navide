@@ -4,7 +4,7 @@
 
 export const RESOURCE_MONITOR_SETTING_KEY = 'agentTeam.resources.monitor'
 export const RESOURCE_SNAPSHOT_SETTING_KEY = 'agentTeam.resources.snapshot'
-export const RESOURCE_ALERTS_SETTING_KEY = 'agentTeam.channels.resourceAlerts'
+export const RESOURCE_ALERTS_SETTING_KEY = 'agentTeam.resources.alerts'
 
 export type ResourceLevel = 'normal' | 'warning' | 'critical'
 

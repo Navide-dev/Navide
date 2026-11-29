@@ -494,9 +494,12 @@
     "push-badge-title-direct": "ペインの入力欄を経由せず CLI に直接渡したため、入力途中の内容が一緒に送信されることはありません",
     "expand-rail": "CLI 間メッセージを展開",
     "leftover-cleared-title": "入力欄をクリアしました・{pane}",
-    "leftover-cleared-body": "メッセージを届ける前に、中断で入力欄に残ったテキストを Navide がクリアしました（一緒に送信されないように）。「元に戻す」で Enter を押さずに入力欄へ戻します。",
+    "leftover-cleared-title-count": "入力欄をクリアしました ×{count}・{pane}",
+    "leftover-cleared-body": "メッセージを届ける前に、中断で入力欄に残ったテキストを Navide がクリアしました（一緒に送信されないように）。「元に戻す」で Enter を押さずに入力欄へ戻します。テキストは「メッセージ」パネルにも残ります。",
     "leftover-restore": "元に戻す",
-    "leftover-copy": "コピー"
+    "leftover-copy": "コピー",
+    "leftover-delete": "削除",
+    "leftover-section-title": "クリアした入力欄のテキスト"
   },
   "shutdown": {
     "title": "終了中…",
@@ -1054,6 +1057,11 @@
       "evolve-reclaim": "タイムアウトした自己進化ペインを回収",
       "evolve-reclaim-hint": "自己進化の実行が制限時間を過ぎても報告しない場合、アイドルになりこの時間が経過した時点でそのペインを回収します（ワンクリックで再開できるカードになり、閉じられはしません）。オフにすると、従来どおりそのようなペインを開いたままにします。",
       "evolve-reclaim-value": "タイムアウト後の分数",
+      "stuck-child": "停止したプロセスをペインに知らせる",
+      "stuck-child-hint": "エージェントのペインが起動したプロセス（dev サーバー、ブラウザースクリプト、テスト）がこの時間 CPU の進捗を示さないと、Navide は起動したペインに PID 付きで一度だけ知らせ、記録した PID で止めてもらいます。Navide 自身はプロセスを止めません。待ち受け中のサーバーと CLI 自身の補助プロセスは対象外です。",
+      "stuck-child-value": "進捗のない分数",
+      "defer-heavy-jobs": "メモリ逼迫時は重いスケジュールジョブを延期",
+      "defer-heavy-jobs-hint": "重いジョブ（policy.heavy）としてマークしたスケジュールは、メモリが逼迫している間は待機し、回復後に順番に実行されます。キャンセルや破棄はしません。手動実行したジョブとマークのないジョブは待機しません。",
       "detached": "閉じたペインが残したサーバーを追跡",
       "detached-hint": "新しいペインには動作に影響しない NAVIDE_PANE_MARK 変数が付きます。エージェントがバックグラウンドで起動した開発サーバーはこれを引き継ぐため、ペインが閉じた後もここに一覧表示できます。「停止」を押さない限り、何も停止されません。",
       "detached-find": "残ったサーバーを探す",
@@ -1066,7 +1074,17 @@
       "focused-reclaim-value": "操作がない時間（時間）",
       "spotlight": "Spotlight のインデックス",
       "spotlight-hint": "Spotlight は node_modules と Navide 自身の隠しフォルダーをもともとスキップしますが、リポジトリ内のビルド出力（dist、out、build）や追加の worktree はインデックスするため、エージェントがビルドやテストをしている間ずっと負荷がかかることがあります。Navide はこの設定を変更しません。これらのフォルダーは、Spotlight の検索プライバシーリストにご自身で追加してください。",
-      "spotlight-open": "Spotlight 設定を開く"
+      "spotlight-open": "Spotlight 設定を開く",
+      "memory-reclaim": "メモリ逼迫時にアイドルペインを回収",
+      "memory-reclaim-hint": "メモリの逼迫が 2 分続くか、同時に動く CLI が下の上限を超えると、Navide は作業を終えて最も長くアイドルなペインから回収します。ペインは閉じられず、ワンクリックで再開できるカードになります。作業中・回答待ち・フォーカス中・loop やスケジュールあり・未送信の入力やキュー中のメッセージがあるペインは常に残します。",
+      "memory-reclaim-idle": "アイドル時間の下限（分）",
+      "memory-reclaim-max": "同時に動かす CLI の上限",
+      "resource-monitor": "メモリ圧迫の監視",
+      "resource-monitor-hint": "15 秒ごとにこのコンピュータのメモリ圧迫、スワップ、負荷、圧縮メモリを読み取り、ステータスバーに「正常／警告／危険」を表示します。読み取るだけで、何も停止・回収しません。",
+      "resource-snapshot": "危険時に診断スナップショットを保存",
+      "resource-snapshot-hint": "メモリが「危険」になったとき、アプリのデータフォルダの diagnostics/ にスナップショットを書き出します（上位 30 プロセス、プロセスとペインの対応、スワップ、負荷、スケジュールの待ち行列。メッセージ本文や秘密情報は含みません）。最新 10 件を保持します。",
+      "resource-alerts": "危険時に Telegram で通知",
+      "resource-alerts-hint": "メモリが「危険」になったとき、メイン bot が空きメモリ、スワップ、メモリを多く使っている 5 つのペインを知らせ、「アイドルのペインを回収」ボタンを付けます（押したときだけ実行）。通知は 30 分に 1 回までです。"
     },
     "search": {
       "placeholder": "設定を検索…",
@@ -2128,13 +2146,7 @@
       "default-editor-custom-command": "カスタムコマンド",
       "default-editor-custom-command-hint": "プレースホルダー：{'{'}file{'}'}、{'{'}dir{'}'}、{'{'}line{'}'}、{'{'}workspace{'}'}。シェルを介さず直接実行します。",
       "default-editor-custom-command-empty": "コマンドを入力してください。入力するまでは Mini-IDE でファイルを開きます。",
-      "default-editor-preset": "プリセット",
-      "resource-monitor": "メモリ圧迫の監視",
-      "resource-monitor-hint": "15 秒ごとにこのコンピュータのメモリ圧迫、スワップ、負荷、圧縮メモリを読み取り、ステータスバーに「正常／警告／危険」を表示します。読み取るだけで、何も停止・回収しません。",
-      "resource-snapshot": "危険時に診断スナップショットを保存",
-      "resource-snapshot-hint": "メモリが「危険」になったとき、アプリのデータフォルダの diagnostics/ にスナップショットを書き出します（上位 30 プロセス、プロセスとペインの対応、スワップ、負荷、スケジュールの待ち行列。メッセージ本文や秘密情報は含みません）。最新 10 件を保持します。",
-      "resource-alerts": "危険時に Telegram で通知",
-      "resource-alerts-hint": "メモリが「危険」になったとき、メイン bot が空きメモリ、スワップ、メモリを多く使っている 5 つのペインを知らせ、「アイドルのペインを回収」ボタンを付けます（押したときだけ実行）。通知は 30 分に 1 回までです。"
+      "default-editor-preset": "プリセット"
     },
     "appearance": {
       "language": "言語",
@@ -9693,6 +9705,7 @@
       "missed": "スキップ：時刻を逃した",
       "interrupted": "スキップ：中断",
       "budget_global": "スキップ：agent の 1 日の合計に到達",
+      "deferred_resource": "リソースのため延期：メモリが逼迫、回復後に実行",
       "expired": "期限切れ：agent のジョブが 7 日間更新されていません",
       "unknown": "スキップ",
       "empty": "スキップ：リリースなし",
@@ -10150,6 +10163,7 @@
         }
       }
     },
+    "auto-reclaimed": "メモリが逼迫したため、作業を終えたアイドル状態のペイン {count} 個を回収しました：{names}。カードをクリックすると再開できます。",
     "label": "メモリ",
     "level": {
       "normal": "正常",

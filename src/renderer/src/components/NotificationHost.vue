@@ -3,7 +3,7 @@ import { nextTick, ref, watch } from 'vue'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import { useDialogFocus } from '../composables/useDialogFocus'
 
-const { toasts, dialog, promptValue, dialogCheckbox, dismissToast, resolveDialog } = useNotify()
+const { toasts, dialog, promptValue, dialogCheckbox, dismissToast, pauseToast, resumeToast, resolveDialog } = useNotify()
 
 const toastIcon = { success: '✓', error: '✕', info: 'ℹ' } as const
 
@@ -34,6 +34,8 @@ watch(dialog, async (d) => {
           class="toast"
           :class="[t.type, t.variant, { titled: !!t.title }]"
           @click="dismissToast(t.id)"
+          @mouseenter="pauseToast(t.id)"
+          @mouseleave="resumeToast(t.id)"
         >
           <template v-if="t.title">
             <!-- A variant's band carries its source glyph; a plain titled

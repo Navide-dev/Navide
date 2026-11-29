@@ -494,9 +494,12 @@
     "push-badge-title-direct": "直接交給該 CLI，全程沒有經過分格的輸入框，你正在打的字不可能被一起送出",
     "expand-rail": "展開 CLI 互傳訊息",
     "leftover-cleared-title": "已清空輸入框・{pane}",
-    "leftover-cleared-body": "Navide 投遞訊息前清掉了輸入框裡中斷後留下的文字，免得它跟著一起送出。按「還原」會把它貼回輸入框，不會按 Enter。",
+    "leftover-cleared-title-count": "已清空輸入框 ×{count}・{pane}",
+    "leftover-cleared-body": "Navide 投遞訊息前清掉了輸入框裡中斷後留下的文字，免得它跟著一起送出。按「還原」會把它貼回輸入框，不會按 Enter；文字也保留在「訊息」面板。",
     "leftover-restore": "還原",
-    "leftover-copy": "複製"
+    "leftover-copy": "複製",
+    "leftover-delete": "刪除",
+    "leftover-section-title": "已清除的輸入框文字"
   },
   "shutdown": {
     "title": "正在關閉…",
@@ -1054,6 +1057,11 @@
       "evolve-reclaim": "回收逾時的自我進化分格",
       "evolve-reclaim-hint": "自我進化 run 超過時限卻沒回報時，等它閒置且超過這段時間後回收它的分格（變成點一下就能接續的卡片，不會關閉）。關掉就和以前一樣讓這類分格繼續開著。",
       "evolve-reclaim-value": "逾時後幾分鐘",
+      "stuck-child": "提示卡住的子程序",
+      "stuck-child-hint": "Agent 分格啟動的程序（dev server、瀏覽器腳本、測試）超過這段時間沒有 CPU 進展時，Navide 會通知啟動它的分格一次並附上 PID，讓它用自己記下的 PID 收掉。Navide 不會自己結束程序；監聽中的伺服器與 CLI 自己的輔助程序不算在內。",
+      "stuck-child-value": "幾分鐘沒有進展",
+      "defer-heavy-jobs": "記憶體危急時延後重排程工作",
+      "defer-heavy-jobs-hint": "標為重工作（policy.heavy）的排程在記憶體危急時先排隊，恢復後依序補跑，不會取消或丟棄。手動執行的、沒標為重工作的排程都不受影響。",
       "detached": "追蹤已關閉分格遺留的伺服器",
       "detached-hint": "新開的分格會帶一個不影響任何行為的 NAVIDE_PANE_MARK 變數。agent 在背景啟動的開發伺服器會繼承它，所以分格關掉後還能在這裡列出來。除非你按「停止」，否則不會停掉任何程序。",
       "detached-find": "尋找遺留的伺服器",
@@ -1066,7 +1074,17 @@
       "focused-reclaim-value": "多久未動（小時）",
       "spotlight": "Spotlight 索引",
       "spotlight-hint": "Spotlight 本來就會略過 node_modules 與 Navide 自己的隱藏資料夾，但會索引 repo 裡的建置輸出（dist、out、build）與額外的 worktree，agent 建置、跑測試時可能讓它一直忙碌。Navide 不會替你更改這項設定：請自行把這些資料夾加入 Spotlight 的搜尋隱私清單。",
-      "spotlight-open": "開啟 Spotlight 設定"
+      "spotlight-open": "開啟 Spotlight 設定",
+      "memory-reclaim": "記憶體吃緊時回收閒置分格",
+      "memory-reclaim-hint": "記憶體持續吃緊 2 分鐘，或同時執行的 CLI 超過下方上限時，Navide 會從閒置最久、已交差的分格開始回收——變成點一下就能接續的卡片，不會關閉。工作中、等你回答、聚焦中、有 loop 或排程、有未送出文字或排隊訊息的分格一律保留。",
+      "memory-reclaim-idle": "至少閒置（分鐘）",
+      "memory-reclaim-max": "同時執行的 CLI 上限",
+      "resource-monitor": "記憶體壓力監看",
+      "resource-monitor-hint": "每 15 秒讀取這台電腦的記憶體壓力、swap、負載與壓縮區，在狀態列顯示「正常／警告／危急」。只讀取，不會停止或回收任何東西。",
+      "resource-snapshot": "危急時留診斷快照",
+      "resource-snapshot-hint": "記憶體達到「危急」時，在 app 資料夾的 diagnostics/ 寫一份快照（前 30 名程序、程序與分格對照、swap、負載、排程佇列；不含訊息內容與金鑰），保留最近 10 份。",
+      "resource-alerts": "危急時 Telegram 告警",
+      "resource-alerts-hint": "記憶體達到「危急」時，由主 bot 傳訊息告訴你可用記憶體、swap 和佔最多記憶體的 5 個分格，附「回收閒置分格」按鈕（你按了才執行）。每 30 分鐘最多一則。"
     },
     "search": {
       "placeholder": "搜尋設定…",
@@ -2128,13 +2146,7 @@
       "default-editor-custom-command": "自訂命令",
       "default-editor-custom-command-hint": "可用佔位符：{'{'}file{'}'}、{'{'}dir{'}'}、{'{'}line{'}'}、{'{'}工作區{'}'}。直接執行，不經 shell。",
       "default-editor-custom-command-empty": "請輸入命令 — 在此之前 Navide 仍會用 Mini-IDE 開檔。",
-      "default-editor-preset": "快選範本",
-      "resource-monitor": "記憶體壓力監看",
-      "resource-monitor-hint": "每 15 秒讀取這台電腦的記憶體壓力、swap、負載與壓縮區，在狀態列顯示「正常／警告／危急」。只讀取，不會停止或回收任何東西。",
-      "resource-snapshot": "危急時留診斷快照",
-      "resource-snapshot-hint": "記憶體達到「危急」時，在 app 資料夾的 diagnostics/ 寫一份快照（前 30 名程序、程序與分格對照、swap、負載、排程佇列；不含訊息內容與金鑰），保留最近 10 份。",
-      "resource-alerts": "危急時 Telegram 告警",
-      "resource-alerts-hint": "記憶體達到「危急」時，由主 bot 傳訊息告訴你可用記憶體、swap 和佔最多記憶體的 5 個分格，附「回收閒置分格」按鈕（你按了才執行）。每 30 分鐘最多一則。"
+      "default-editor-preset": "快選範本"
     },
     "appearance": {
       "language": "語言",
@@ -2940,7 +2952,7 @@
             "autoReclaim": "底下一行寫著目前的自動回收設定（開／關、幾分鐘），旁邊 <em>設定</em> 直接跳過去調。",
             "disk": "上方第三張卡 <strong>磁碟 · 本 app 佔用</strong> 與底下的 <strong>儲存空間</strong> 區段是同一份掃描（見下一節）；掃描只在按下 <em>掃描</em> 時才跑，開啟介面不會自動掃。"
           },
-          "note1": "數字是<strong>整棵行程樹</strong>一起算的。正在忙的分格按回收會被跳過並回報 <code>還在忙，這次略過回收。</code>；分格已經關掉則回報 <code>這個 pane 已經不在了。</code>",
+          "note1": "數字是<strong>整棵行程樹</strong>一起算的。正在忙的分格按回收會被跳過並回報 <code>還在忙，這次略過回收。</code>；分格已經關掉則回報 <code>這個分格已經不在了。</code>",
           "callout1": {
             "title": "記憶體是啟動地板，不是慢慢長出來的",
             "text": "一個閒著的 CLI 仍然抓著它啟動時要走的記憶體，<strong>常常是每個 200–300 MB</strong>。這是啟動成本，不會因為你「定期重啟它」而變少——重啟只是把同樣的地板重新付一次。真正能把記憶體拿回來的手段只有<strong>回收</strong>：結束那個行程，分格變成點一下就繼續的佔位卡，對話從 CLI 自己的 transcript 接回來（見本面板的「工作區與分格」分頁第 3 章）。"
@@ -5466,7 +5478,7 @@
             "loop": {
               "where": "標題列",
               "what": "送出提示技能。滑鼠停在上面一下，會浮出<strong>技能環</strong>（最多 5 個槽，技能太多或分格太窄時改成直列清單），每個槽都預覽它實際會送出的整段文字。<strong>只有標成「預設」的那個技能會進 ∞ 迴圈</strong>——每回合結束自動再送一次；其他技能是<strong>單次送出</strong>：送一次就結束，沒有 LOOP 徽章、不自動續跑、也沒有回合上限。",
-              "name": "<code>Loop — 將設定的 Loop 提示詞送入此 pane</code>"
+              "name": "<code>Loop — 將設定的 Loop 提示詞送入此分格</code>"
             },
             "loopActive": {
               "name": "<code>∞ Loop</code>（進行中徽章）",
@@ -6148,7 +6160,7 @@
             },
             "empty": {
               "sample": "中性灰",
-              "tooltip": "<code>未開啟 — 這個分組的 pane 都還沒還原</code> / <code>這個分組沒有 pane</code>"
+              "tooltip": "<code>未開啟 — 這個分組的分格都還沒還原</code> / <code>這個分組沒有分格</code>"
             }
           },
           "marks": {
@@ -9693,6 +9705,7 @@
       "missed": "略過：錯過時段",
       "interrupted": "略過：執行中斷",
       "budget_global": "略過：agent 每日總量已滿",
+      "deferred_resource": "因資源延後：記憶體吃緊，恢復後補跑",
       "expired": "已過期：agent job 7 天未更新",
       "unknown": "略過",
       "empty": "略過：這段時間沒有上線",
@@ -10150,6 +10163,7 @@
         }
       }
     },
+    "auto-reclaimed": "記憶體吃緊，已回收 {count} 個已交差的閒置分格：{names}。點一下卡片即可接續。",
     "label": "記憶體",
     "level": {
       "normal": "正常",

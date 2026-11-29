@@ -144,17 +144,17 @@ REPLY_QUOTE_NAME_MAX_CHARS = 64
 # Fixed wording: an untrusted author's display name is attacker-controlled text too.
 REPLY_QUOTE_OMITTED = "[Replying to a message from a sender who is not allowed here; quote omitted]"
 
-MSG_RECEIVED_BUSY = "已收到，等 pane 空檔…"
-MSG_WORKING = "⏳ pane 處理中…"
-MSG_NOT_BOUND = "此主題尚未連接 pane"
+MSG_RECEIVED_BUSY = "已收到，等分格空檔…"
+MSG_WORKING = "⏳ 分格處理中…"
+MSG_NOT_BOUND = "此主題尚未連接分格"
 MSG_INTERRUPTED = "⏹ 已送出中斷"
 MSG_INTERRUPTED_QUEUED = "（還有 {n} 則在排隊；傳 /cancel 撤回）"
-MSG_CANCELLED = "↩️ 已撤回 {n} 則還沒送進 pane 的訊息"
-MSG_CANCEL_NONE = "沒有可以撤回的訊息（已經送進 pane 的不能撤回）"
-MSG_CANCEL_LATE = "；{n} 則已經送進 pane，來不及撤回"
-MSG_CANCEL_UNSURE = "；{n} 則視窗沒有回應，可能仍會送進 pane"
-MSG_RESUMED = "▶️ 已恢復，排隊中的訊息會繼續送進 pane"
-MSG_NOT_STOPPED = "pane 沒有停住，不需要恢復"
+MSG_CANCELLED = "↩️ 已撤回 {n} 則還沒送進分格的訊息"
+MSG_CANCEL_NONE = "沒有可以撤回的訊息（已經送進分格的不能撤回）"
+MSG_CANCEL_LATE = "；{n} 則已經送進分格，來不及撤回"
+MSG_CANCEL_UNSURE = "；{n} 則視窗沒有回應，可能仍會送進分格"
+MSG_RESUMED = "▶️ 已恢復，排隊中的訊息會繼續送進分格"
+MSG_NOT_STOPPED = "分格沒有停住，不需要恢復"
 RESUME_BUTTONS = [("▶️ 繼續", RESUME_CALLBACK)]
 # A pane that is not online but can be woken onto its own conversation.
 WAKE_BUTTONS = [("▶️ 喚醒", WAKE_CALLBACK), ("✖️ 取消連線", UNLINK_CALLBACK)]
@@ -162,28 +162,28 @@ WAKE_BUTTONS = [("▶️ 喚醒", WAKE_CALLBACK), ("✖️ 取消連線", UNLINK
 MENU_MOVED_BUTTONS = [("💬 Prompts", PROMPTS_CALLBACK), ("🧩 Skills", SKILLS_CALLBACK), ("🔌 MCP", MCP_CALLBACK)]
 # Where a platform has no buttons, the reply names the commands they stand for.
 MSG_TYPED_HINT = "可直接輸入：{commands}"
-BUSY_BUTTONS = [("↩️ 撤回排隊中的訊息", CANCEL_CALLBACK), ("⏹ 中斷 pane", STOP_CALLBACK)]
+BUSY_BUTTONS = [("↩️ 撤回排隊中的訊息", CANCEL_CALLBACK), ("⏹ 中斷分格", STOP_CALLBACK)]
 QUEUE_FULL_BUTTONS = [("🔄 切換帳號並送出", QUEUE_SWITCH_CALLBACK), ("🔎 查看分格", STATUS_CALLBACK)]
-MSG_UNBOUND = "🔌 這個聊天室已和 pane「{name}」中斷連接，之後的訊息不會再送進 pane。"
-MSG_BOUND = "🔗 已連接 pane「{name}」，在這裡傳的訊息會送進這個 pane；傳 stop 可以中斷。"
-MSG_BOUND_NEEDS_APPROVAL = "⚠️ 已連接 pane「{name}」，但這個聊天室的傳送者要先核准，訊息才會送進 pane。{how}"
+MSG_UNBOUND = "🔌 這個聊天室已和分格「{name}」中斷連接，之後的訊息不會再送進分格。"
+MSG_BOUND = "🔗 已連接分格「{name}」，在這裡傳的訊息會送進這個分格；傳 stop 可以中斷。"
+MSG_BOUND_NEEDS_APPROVAL = "⚠️ 已連接分格「{name}」，但這個聊天室的傳送者要先核准，訊息才會送進分格。{how}"
 MSG_APPROVE_CODE = "請在 Navide 的 Settings → Channels 核准配對碼：{code}"
 MSG_APPROVE_SEND_FIRST = "請先私訊這個 bot 任一則訊息取得配對碼，再到 Navide 的 Settings → Channels 核准。"
-MSG_CHAT_TAKEN = "這個聊天室已連接到另一個 pane，請先在那個 pane 解除連接"
-MSG_LOGIN_PANE = "這個 pane 正在登入 CLI 帳號，畫面上有授權網址或代碼，不能連接到聊天室"
-MSG_UNBOUND_CLOSED = "🔌 pane「{name}」已關閉，這個聊天室已中斷連接。"
-MSG_QUEUE_FULL = "⚠️ 這個 pane 已有太多訊息在排隊，請稍後再傳"
+MSG_CHAT_TAKEN = "這個聊天室已連接到另一個分格，請先在那個分格解除連接"
+MSG_LOGIN_PANE = "這個分格正在登入 CLI 帳號，畫面上有授權網址或代碼，不能連接到聊天室"
+MSG_UNBOUND_CLOSED = "🔌 分格「{name}」已關閉，這個聊天室已中斷連接。"
+MSG_QUEUE_FULL = "⚠️ 這個分格已有太多訊息在排隊，請稍後再傳"
 MSG_NOT_DELIVERED = "⚠️ 訊息沒有送進分格「{name}」（{reason}）"
 MSG_RESEND_EXPIRED = "⚠️ 這個排回佇列按鈕已失效，請重新傳送訊息"
 MSG_QUEUE_OVERFLOW = "⚠️ 分格「{name}」的排隊已滿，這則先放進候補佇列，不會丟掉；分格空出來就會送進去"
 MSG_SWITCH_NO_HEADROOM = "⚠️ 沒有還有額度的帳號可以切換，排隊中的訊息會等分格空出來再送"
-MSG_CHAT_RATE = "⚠️ 1 分鐘內傳了超過 {max} 則，這則沒有送進 pane，請 {wait} 秒後重送"
-MSG_EMPTY_REPLY = "（pane 回合結束，沒有文字輸出）"
+MSG_CHAT_RATE = "⚠️ 1 分鐘內傳了超過 {max} 則，這則沒有送進分格，請 {wait} 秒後重送"
+MSG_EMPTY_REPLY = "（分格回合結束，沒有文字輸出）"
 MSG_READING_REPLY = "✅ 完成，正在送出回覆…"
 MSG_STILL_RUNNING = "⏳ 仍在執行，完成時會再回覆"
 MSG_USAGE_LIMIT = "⚠️ {agent} 額度已用完，{reset} 重置"
 MSG_USAGE_LIMIT_NO_RESET = "⚠️ {agent} 額度已用完（重置時間未知）"
-MSG_USAGE_LIMIT_MENU = "pane 停在額度選單：1 停下等重置／2 原地等待，重置後自動繼續／3 改用 usage credits"
+MSG_USAGE_LIMIT_MENU = "分格停在額度選單：1 停下等重置／2 原地等待，重置後自動繼續／3 改用 usage credits"
 MSG_USAGE_LIMIT_KEPT = "這則請求先保留，重置後的回覆會照樣送到這裡"
 # Claude Code's limit menu, read off the pane's screen (whitespace collapsed). The window's
 # awaiting detector does not match it (its footer says "confirm", not "select"), and widening
@@ -197,16 +197,16 @@ MSG_RELAY_PROMPT_CHANGED = "⚠️ 畫面上的確認已經換了，這個回覆
 MSG_RELAY_DONE_LOCALLY = "✔ 已在電腦上處理"
 MSG_RELAY_SUPERSEDED = "↪ 已被新的確認取代"
 MSG_RELAY_TURN_ENDED = "✔ 回合已結束，不需要再確認"
-MSG_RELAY_PANE_GONE = "⚠️ pane 已離線，這個確認已失效"
+MSG_RELAY_PANE_GONE = "⚠️ 分格已離線，這個確認已失效"
 MSG_RELAY_ANSWERED_IN_CHAT = "✅ 已在聊天室回答："  # + the answer
 MSG_RELAY_PERMANENT = "⚠️ 這個選項會永久放行，請在電腦前操作"
 MSG_RELAY_NONE_TICKED = "⚠️ 請先勾選至少一個選項，再按「送出」"
 MSG_RELAY_NEEDS_LOCAL = "⚠️ 這個動作需要在電腦前確認"
-MSG_AWAITING_LOCAL = "pane 在等確認，請在電腦上回答"
-MSG_PENDING_NONE = "目前沒有等待確認的 pane"
+MSG_AWAITING_LOCAL = "分格在等確認，請在電腦上回答"
+MSG_PENDING_NONE = "目前沒有等待確認的分格"
 MSG_PENDING_RELISTED = "↓ 已重新列在下方"
-MSG_HELD_BY_PROMPT = "⚠️ pane 正在等確認，這則訊息沒有送出。{how}"
-MSG_LINKED = "✅ 已連結 Navide。回到 Navide 在 pane 的聊天按鈕選這個聊天室即可。"
+MSG_HELD_BY_PROMPT = "⚠️ 分格正在等確認，這則訊息沒有送出。{how}"
+MSG_LINKED = "✅ 已連結 Navide。回到 Navide 在分格的聊天按鈕選這個聊天室即可。"
 MSG_LINK_FAILED = "⚠️ 連結失敗，請回到 Navide 重新取得代碼"
 MSG_LINK_PENDING = "⏳ 已收到代碼，請回到 Navide 核准這個連結（配對碼：{code}）"
 MSG_LINK_DM_ONLY = "⚠️ 這個代碼只能在和 bot 的私訊裡使用，已失效，請回到 Navide 重新取得代碼"
@@ -2384,7 +2384,10 @@ class ChannelManager:
         wake_pressed = msg.callback_data == WAKE_CALLBACK
         if msg.callback_data == RESOURCE_RECLAIM_CALLBACK:
             self._not_to_pane(msg, "a reclaim-idle-panes button")
-            await self._resource_reclaim_press(msg)
+            # The notice goes to the main bot's direct chats only (_owner_chats): a press from
+            # anywhere else is not one of ours and reclaims nothing.
+            if self._from_owner_chat(msg):
+                await self._resource_reclaim_press(msg)
             return
         if msg.callback_data == UNLINK_KEEP_CALLBACK:
             self._not_to_pane(msg, "an unlink kept")
@@ -3516,7 +3519,7 @@ class ChannelManager:
         if not result.get("ok"):
             log.warning("channels: %s -> pane %s: not delivered: %s", _loc_log(msg), pane_id,
                         result.get("error") or "unknown")
-            await self._reply(msg, f"⚠️ 無法送達 pane：{result.get('error') or 'unknown'}")
+            await self._reply(msg, f"⚠️ 無法送達分格：{result.get('error') or 'unknown'}")
             return False
         sends.append(now)
         msg_key = str(result.get("msg_key") or "")
@@ -4635,6 +4638,12 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a critical-memory notice to %s failed: %s", b.platform, exc)
 
+    def _from_owner_chat(self, msg: InboundMessage) -> bool:
+        """Whether ``msg`` came from one of the main bot's direct chats (_owner_chats)."""
+        return msg.account == DEFAULT_ACCOUNT and msg.location_key() in {
+            b.location().key() for b in self._owner_chats()
+        }
+
     async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
         from .. import resource_monitor
 
@@ -4843,7 +4852,7 @@ class ChannelManager:
                         held_notice = True
                         # A pane a person stopped holds its queue on purpose; the chat can lift it.
                         stopped = self._seams.pane_state(pane_id).get("display_status") == "stopped"
-                        await self._notice(adapter, pending.loc, f"⚠️ pane 目前無法接收訊息（{hold}），訊息仍在排隊",
+                        await self._notice(adapter, pending.loc, f"⚠️ 分格目前無法接收訊息（{hold}），訊息仍在排隊",
                                            buttons=RESUME_BUTTONS if stopped else None)
                     elif age >= HELD_NOTICE_AFTER_S:
                         held_notice = True
@@ -5099,7 +5108,7 @@ class ChannelManager:
             await self._send_awaiting(pane_id, loc, prompt, who + MSG_AWAITING_LOCAL)
             return
         if not self._relay_enabled(loc.platform, loc.account):
-            await self._notice(adapter, loc, f"{who}⏸ pane 等待確認（{kind}）")
+            await self._notice(adapter, loc, f"{who}⏸ 分格等待確認（{kind}）")
             self._awaiting_shown[pane_id] = _Shown(prompt)
             return
         self._retire_relay(pane_id, MSG_RELAY_SUPERSEDED)  # one live request per pane

@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Entregue diretamente à CLI sem passar pela caixa de entrada do pane; por isso, nada do que você estava digitando poderia ser enviado junto",
     "expand-rail": "Expandir mensagens entre CLIs",
     "leftover-cleared-title": "Campo de entrada limpo · {pane}",
-    "leftover-cleared-body": "O Navide limpou o texto que uma interrupção deixou no campo de entrada antes de entregar uma mensagem, para que ele não fosse enviado junto. \"Restaurar\" o cola de volta sem pressionar Enter.",
+    "leftover-cleared-title-count": "Campo de entrada limpo ×{count} · {pane}",
+    "leftover-cleared-body": "O Navide limpou o texto que uma interrupção deixou no campo de entrada antes de entregar uma mensagem, para que ele não fosse enviado junto. \"Restaurar\" o cola de volta sem pressionar Enter; o texto também fica guardado no painel de mensagens.",
     "leftover-restore": "Restaurar",
-    "leftover-copy": "Copiar"
+    "leftover-copy": "Copiar",
+    "leftover-delete": "Excluir",
+    "leftover-section-title": "Texto apagado do campo de entrada"
   },
   "shutdown": {
     "title": "Encerrando…",
@@ -1054,6 +1057,11 @@
       "evolve-reclaim": "Liberar os panes de autoevolução que excederem o tempo",
       "evolve-reclaim-hint": "Quando uma execução de autoevolução passa do limite de tempo sem informar resultado, o pane dela é liberado (vira um cartão que você retoma com um clique; nunca é fechado) assim que fica ocioso e esse tempo passa. Desative para deixar esses panes em execução, como antes.",
       "evolve-reclaim-value": "Minutos após o tempo limite",
+      "stuck-child": "Avisar os painéis sobre processos travados",
+      "stuck-child-hint": "Quando um processo iniciado por um painel de agente (um servidor de desenvolvimento, um script de navegador, um teste) não avança em CPU por esse tempo, o Navide avisa esse painel uma vez, com o PID, para que ele o encerre pelo PID que anotou. O Navide nunca encerra o processo por conta própria. Servidores em escuta e auxiliares do próprio CLI ficam de fora.",
+      "stuck-child-value": "Minutos sem avanço",
+      "defer-heavy-jobs": "Adiar tarefas agendadas pesadas com memória crítica",
+      "defer-heavy-jobs-hint": "Tarefas agendadas marcadas como pesadas (policy.heavy) esperam enquanto a memória está crítica e depois rodam uma após a outra, em ordem, quando ela se recupera. Nada é cancelado ou descartado. Tarefas executadas manualmente e as não marcadas nunca esperam.",
       "detached": "Acompanhar os servidores deixados por panes fechados",
       "detached-hint": "Os novos panes recebem uma variável inerte NAVIDE_PANE_MARK. Um servidor de desenvolvimento que um agent iniciou em segundo plano a herda, então, depois que o pane dele some, ele pode ser listado aqui. Nada é parado a menos que você clique em “Parar”.",
       "detached-find": "Encontrar servidores remanescentes",
@@ -1066,7 +1074,17 @@
       "focused-reclaim-value": "Horas sem uso",
       "spotlight": "Indexação do Spotlight",
       "spotlight-hint": "O Spotlight já ignora node_modules e as pastas ocultas do próprio Navide, mas indexa a saída de build (dist, out, build) e worktrees extras dos seus repos, o que pode mantê-lo ocupado enquanto os agents compilam e testam. O Navide não altera isso por você: adicione essas pastas você mesmo à lista de privacidade da busca do Spotlight.",
-      "spotlight-open": "Abrir configurações do Spotlight"
+      "spotlight-open": "Abrir configurações do Spotlight",
+      "memory-reclaim": "Recuperar painéis ociosos quando a memória estiver acabando",
+      "memory-reclaim-hint": "Quando a memória fica apertada por 2 minutos, ou há mais CLIs rodando que o limite abaixo, o Navide recupera os painéis já terminados que estão ociosos há mais tempo — cada um vira um cartão que você retoma com um clique, nunca é fechado. Um painel que está trabalhando, esperando sua resposta, em foco, com loop ou agendamento, ou com texto não enviado ou mensagens na fila é sempre mantido.",
+      "memory-reclaim-idle": "Ocioso há pelo menos (minutos)",
+      "memory-reclaim-max": "Máximo de CLIs rodando ao mesmo tempo",
+      "resource-monitor": "Monitor de pressão de memória",
+      "resource-monitor-hint": "Lê a cada 15 segundos a pressão de memória, o swap, a carga e a memória comprimida deste computador e mostra Normal / Alerta / Crítico na barra de status. Só lê: nunca para nem recupera nada.",
+      "resource-snapshot": "Snapshot de diagnóstico em estado crítico",
+      "resource-snapshot-hint": "Quando a memória fica Crítica, grava um snapshot em diagnostics/ na pasta de dados do app (os 30 maiores processos, a qual painel cada um pertence, swap, carga e a fila do agendador; sem texto de mensagens nem segredos). Os 10 mais recentes são mantidos.",
+      "resource-alerts": "Alerta no Telegram em estado crítico",
+      "resource-alerts-hint": "Quando a memória fica Crítica, o bot principal informa a memória disponível, o swap e os 5 painéis que mais usam memória, com um botão \"Recuperar painéis ociosos\" que só age se você tocar nele. No máximo um alerta a cada 30 minutos."
     },
     "search": {
       "placeholder": "Pesquisar configurações…",
@@ -2128,13 +2146,7 @@
       "default-editor-custom-command": "Comando personalizado",
       "default-editor-custom-command-hint": "Marcadores: {'{'}file{'}'}, {'{'}dir{'}'}, {'{'}line{'}'}, {'{'}workspace{'}'}. Executado diretamente, não por um shell.",
       "default-editor-custom-command-empty": "Digite um comando; até lá, o Navide continua abrindo os arquivos no Mini-IDE.",
-      "default-editor-preset": "Predefinição",
-      "resource-monitor": "Monitor de pressão de memória",
-      "resource-monitor-hint": "Lê a cada 15 segundos a pressão de memória, o swap, a carga e a memória comprimida deste computador e mostra Normal / Alerta / Crítico na barra de status. Só lê: nunca para nem recupera nada.",
-      "resource-snapshot": "Snapshot de diagnóstico em estado crítico",
-      "resource-snapshot-hint": "Quando a memória fica Crítica, grava um snapshot em diagnostics/ na pasta de dados do app (os 30 maiores processos, a qual painel cada um pertence, swap, carga e a fila do agendador; sem texto de mensagens nem segredos). Os 10 mais recentes são mantidos.",
-      "resource-alerts": "Alerta no Telegram em estado crítico",
-      "resource-alerts-hint": "Quando a memória fica Crítica, o bot principal informa a memória disponível, o swap e os 5 painéis que mais usam memória, com um botão \"Recuperar painéis ociosos\" que só age se você tocar nele. No máximo um alerta a cada 30 minutos."
+      "default-editor-preset": "Predefinição"
     },
     "appearance": {
       "language": "Idioma",
@@ -9693,6 +9705,7 @@
       "missed": "Ignorada: horário perdido",
       "interrupted": "Ignorada: interrompida",
       "budget_global": "Ignorada: o total diário dos agents se esgotou",
+      "deferred_resource": "Adiada: memória crítica, roda quando se recuperar",
       "expired": "Expirada: tarefa de agent não renovada em 7 dias",
       "unknown": "Ignorada",
       "empty": "Pulado: nada publicado",
@@ -10150,6 +10163,7 @@
         }
       }
     },
+    "auto-reclaimed": "A memória estava acabando, então {count} painel ocioso que já tinha terminado foi recuperado: {names}. Clique no cartão para retomar. | A memória estava acabando, então {count} painéis ociosos que já tinham terminado foram recuperados: {names}. Clique em um cartão para retomar.",
     "label": "Memória",
     "level": {
       "normal": "Normal",

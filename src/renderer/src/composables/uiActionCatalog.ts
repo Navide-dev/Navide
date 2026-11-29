@@ -39,6 +39,8 @@ export const UI_ACTION_SPECS: Readonly<Record<string, UiActionSpec>> = {
   'ui.layout.setMode': { args: '{mode}', summary: 'Change the pane layout mode' },
   'ui.messaging.readIncoming': { args: '{paneId, uids?, limit?, includeDelivered?, reserve?, maxChars?}', summary: "Read the calling pane's own queued mail" },
   'ui.messaging.settleRead': { args: '{paneId, uids, ok?}', summary: 'Settle a reservation taken by ui.messaging.readIncoming' },
+  'ui.pane.autoReclaim': { args: '{paneId (one id or an array), idleMinutes}', summary: "Memory auto-reclaim's share in this window: reclaim these idle, finished panes, each judged again" },
+  'ui.pane.autoReclaimCandidates': { args: '{idleMinutes}', summary: 'Panes the memory auto-reclaim may take here: idle at least idleMinutes and every reclaim guard passed' },
   'ui.pane.close': { args: '{paneId}', summary: 'Kill a pane' },
   'ui.pane.create': { args: '{agent, name?, task?}', summary: "Spawn a pane in the window's open workspace" },
   'ui.pane.focus': { args: '{paneId}', summary: 'Reveal and focus a pane, switching tab if needed' },
@@ -94,6 +96,7 @@ const OTHER_DEDICATED_TOOLS: Readonly<Record<string, string>> = {
  *  is telling the user, not forbidding anything. uiActionCatalog.test.ts scans
  *  the source so a new close or reset cannot arrive unclassified. */
 export const DESTRUCTIVE_ACTIONS: ReadonlySet<string> = new Set([
+  'ui.pane.autoReclaim',
   'ui.pane.close',
   'ui.pane.reclaim',
   'ui.pipeline.abort',

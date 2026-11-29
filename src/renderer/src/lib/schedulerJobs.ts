@@ -46,6 +46,8 @@ export type SkipReason =
   | 'interrupted'
   | 'budget_global'
   | 'expired'
+  /** A heavy job held while memory is critical; it runs once the level drops. */
+  | 'deferred_resource'
 
 export interface JobState {
   next_run_at?: number | null
