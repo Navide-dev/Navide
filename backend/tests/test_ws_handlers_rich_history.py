@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import app, login_panes
+from agent_team_backend import agent_messaging, app, login_panes
 from agent_team_backend.cli_vendors.claude import ClaudeLogReader
 from agent_team_backend.cli_vendors.codex import CodexLogReader
 from agent_team_backend.log_readers.base import ActivityEvent, LogReader
@@ -172,6 +172,23 @@ async def test_error_codes(reader: _Reader, tmp_path: Path) -> None:
     }
 
 
+async def test_a_pane_rebuilt_around_its_pty_is_found_by_its_new_id(
+    reader: _Reader, tmp_path: Path,
+) -> None:
+    # A window reload rebuilds the pane around the live PTY under a new id;
+    # the registry still names the id the PTY was created under.
+    reader.events = [_ev("turn_complete", "before the reload")]
+    _bind(tmp_path, "pane-old", "sess-1")
+    agent_messaging._reset_for_test()
+    try:
+        agent_messaging.add_aliases("pane-new", ["pane-old"], str(tmp_path))
+        reply = (await _call(pane_id="pane-new"))["payload"]
+    finally:
+        agent_messaging._reset_for_test()
+    assert reply["ok"] is True
+    assert [t["reply"] for t in reply["turns"]] == ["before the reload"]
+
+
 async def test_a_sign_in_pane_is_refused(reader: _Reader, tmp_path: Path) -> None:
     reader.events = [_ev("turn_complete", "token: hunter2")]
     _bind(tmp_path, "pane-login", "sess-1")
@@ -231,3 +248,75 @@ async def test_a_real_codex_rollout_comes_back_as_turns(
     reply = (await _call(pane_id="pane-x"))["payload"]
     assert reply["ok"] is True
     assert [(t["prompt"], t["reply"]) for t in reply["turns"]] == [("Explain the diff", "It renames `foo`.")]
+
+
+
+class _Terms:
+    """Stands in for the app's TerminalService: which panes still run a PTY."""
+
+    def __init__(self, live: set[str]) -> None:
+        self.live = live
+
+    def live_session_ids_for_pane(self, pane_id: str) -> list[str]:
+        return ["tid"] if pane_id in self.live else []
+
+
+async def test_a_window_reload_keeps_the_session_of_a_pane_whose_cli_still_runs(
+    reader: _Reader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Reload: the old window unregisters its panes (forget_pane_activity),
+    # then the rebuilt pane reattaches to the live PTY under a new id —
+    # there is no terminal.create to track the session again.
+    reader.events = [_ev("turn_complete", "still here")]
+    _bind(tmp_path, "pane-old", "sess-1")
+    monkeypatch.setattr(app, "_TERMINALS", _Terms({"pane-old"}))
+    agent_messaging._reset_for_test()
+    try:
+        app.forget_pane_live_sessions("pane-old")
+        assert app._live_scans, "a pane whose CLI still runs keeps its session"
+        agent_messaging.add_aliases("pane-new", ["pane-old"], str(tmp_path))
+        reply = (await _call(pane_id="pane-new"))["payload"]
+        assert [t["reply"] for t in reply["turns"]] == ["still here"]
+        # Turn Stats and the pane's tally find it by the new id too.
+        assert (await app.scan_session_turns(pane_id="pane-new"))["ok"] is True
+        assert app.pane_token_total("pane-new") is not None
+    finally:
+        agent_messaging._reset_for_test()
+
+
+async def test_the_session_is_released_once_the_pty_has_ended(
+    reader: _Reader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _bind(tmp_path, "pane-a", "sess-1")
+    monkeypatch.setattr(app, "_TERMINALS", _Terms(set()))
+    app.forget_pane_live_sessions("pane-a")
+    assert app._live_scans == {}
+    assert (await _call(pane_id="pane-a"))["payload"] == {"ok": False, "error": "no-session"}
+
+
+async def test_a_pty_exit_releases_the_claim_after_the_grace_period(
+    reader: _Reader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _bind(tmp_path, "pane-a", "sess-1")
+    monkeypatch.setattr(app, "_TERMINALS", _Terms(set()))
+    monkeypatch.setattr(app, "_UNREGISTER_GRACE_SEC", 0.0)
+    monkeypatch.setattr(app.attribution, "unregister_pane", lambda _pane_id: None)
+    app._schedule_pane_unregister("pane-a")
+    import asyncio
+    await asyncio.sleep(0.01)
+    assert app._live_scans == {}
+
+
+async def test_a_sign_in_pane_rebuilt_under_a_new_id_is_still_refused(
+    reader: _Reader, tmp_path: Path,
+) -> None:
+    reader.events = [_ev("turn_complete", "token: hunter2")]
+    _bind(tmp_path, "pane-old", "sess-1")
+    login_panes.note("pane-old", {"login_pane": True})
+    agent_messaging._reset_for_test()
+    try:
+        agent_messaging.add_aliases("pane-new", ["pane-old"], str(tmp_path))
+        assert (await _call(pane_id="pane-new"))["payload"] == {"ok": False, "error": "login-pane"}
+    finally:
+        agent_messaging._reset_for_test()
+    assert reader.threads == []
