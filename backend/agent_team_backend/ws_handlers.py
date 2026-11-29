@@ -14721,6 +14721,13 @@ for _name, _local_accounts_handler in local_accounts.HANDLERS.items():
     handler(_name)(_local_accounts_handler)
 
 
+# ── Machine memory pressure (resource.*) ────────────────────────────────────
+from . import resource_monitor  # noqa: E402
+
+for _name, _resource_handler in resource_monitor.HANDLERS.items():
+    handler(_name)(_resource_handler)
+
+
 # ── Sign-in lapse notices (identity.*) ─────────────────────────────────────
 from . import identity_notice  # noqa: E402
 
