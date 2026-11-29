@@ -221,3 +221,69 @@ def test_identity_tells_goose_from_the_migration_tool():
     assert re.search(dep.identity_regex, " 1.55.0\n")
     assert not re.search(dep.identity_regex, "goose version: v3.24.1\n")
     assert re.search(dep.version_regex, " 1.55.0\n").group(1) == "1.55.0"
+
+
+# ── Formatted-view steps (entries) ────────────────────────────────────────
+
+def test_tool_rows_carry_their_words_calls_and_results(db):
+    from agent_team_backend.log_readers.base import tool_call_entry, tool_result_entry
+
+    path, con = db
+    reader = GooseLogReader()
+    seen: set[str] = set()
+    _session(con, "20261020_1")
+    reader.parse_activity(path, seen)
+    _message(con, "20261020_1", "user", _text("run it"))
+    _message(con, "20261020_1", "assistant", [
+        {"type": "thinking", "thinking": "hidden"},
+        {"type": "text", "text": "Checking."},
+        {"type": "toolRequest", "id": "c1", "toolCall": {"status": "success", "value": {"name": "shell", "arguments": {"command": "ls"}}}},
+        {"type": "toolRequest", "id": "c2", "toolCall": {"status": "error", "error": "bad arguments"}},
+    ])
+    _message(con, "20261020_1", "user", [
+        # rmcp CallToolResult, and the older bare content list.
+        {"type": "toolResponse", "id": "c1", "toolResult": {"status": "success", "value": {
+            "content": [{"type": "text", "text": "a.py"}, {"type": "image", "data": "iVBO", "mimeType": "image/png"}],
+            "isError": False}}},
+        {"type": "toolResponse", "id": "c2", "toolResult": {"status": "error", "error": "bad arguments"}},
+        {"type": "toolResponse", "id": "c3", "toolResult": {"status": "success", "value": [{"type": "text", "text": "old"}]}},
+        {"type": "toolResponse", "id": "c4", "toolResult": {"status": "success", "value": {
+            "content": [{"type": "text", "text": "exit 1"}], "isError": True}}},
+    ])
+    _message(con, "20261020_1", "assistant", _text("Done."))
+    events = reader.parse_activity(path, seen)
+    user, call, result, end = events
+    assert user.entries == []
+    assert call.entries == [
+        {"kind": "text", "text": "Checking."},
+        tool_call_entry("c1", "shell", {"command": "ls"}),
+        tool_call_entry("c2", "", "bad arguments"),
+    ]
+    assert result.entries == [
+        tool_result_entry("c1", "a.py\n[Image]"),
+        tool_result_entry("c2", "bad arguments", is_error=True),
+        tool_result_entry("c3", "old"),
+        tool_result_entry("c4", "exit 1", is_error=True),
+    ]
+    assert end.event_type == "turn_complete" and end.text == "Done." and end.entries == []
+
+
+def test_prompt_images_become_image_steps(db, tmp_path, monkeypatch):
+    import base64
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    path, con = db
+    reader = GooseLogReader()
+    seen: set[str] = set()
+    _session(con, "20261020_1")
+    reader.parse_activity(path, seen)
+    png = base64.b64encode(b"\x89PNG-goose").decode()
+    _message(con, "20261020_1", "user", _text("look") + [
+        {"type": "image", "data": png, "mimeType": "image/png"},
+        {"type": "image", "data": "not base64!", "mimeType": "image/png"},
+    ])
+    (user,) = reader.parse_activity(path, seen)
+    assert user.detail == "user" and user.text == "look"
+    first, second = user.entries
+    assert first["label"] == "[Image #1]" and Path(first["path"]).read_bytes() == b"\x89PNG-goose"
+    assert second == {"kind": "image", "label": "[Image #2]"}
