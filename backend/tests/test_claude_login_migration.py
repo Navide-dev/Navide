@@ -345,6 +345,28 @@ def test_file_platform(tmp_path: Path) -> None:
     assert not (slot / _SLOT_FILES["claude"]).exists()
 
 
+def test_the_promoted_login_is_plain_where_the_vault_wraps_its_own_files(tmp_path: Path, monkeypatch) -> None:
+    """Windows wraps the vault's own files (DPAPI); the account dir's
+    ``.credentials.json`` is Claude Code's, so it must stay plain. Simulated
+    here on every OS: on Windows CI the wrapped write failed the migration."""
+    from agent_team_backend import credential_vault as cv
+
+    magic = b"WRAPPED\0"
+    real_write, real_read = cv.secret_files.write_private, cv.secret_files.read_private
+    monkeypatch.setattr(cv.secret_files, "write_private", lambda path, data: real_write(path, magic + data))
+    monkeypatch.setattr(cv.secret_files, "read_private",
+                        lambda path: (lambda raw: raw[len(magic):] if raw.startswith(magic) else raw)(real_read(path)))
+    vault, store, _ = _setup(tmp_path, platform="linux")
+    b = _new(store, "B")
+    slot = vault.slot_dir("claude", b)
+    slot.mkdir(parents=True)
+    cv._write_private(slot / cv._SLOT_FILES["claude"], _login("b"))
+    assert (slot / cv._SLOT_FILES["claude"]).read_bytes().startswith(magic)
+    results = _run(vault, store)
+    assert results[b].action == mig.PROMOTED
+    assert (vault.account_dir_path(b) / ".credentials.json").read_text(encoding="utf-8") == _login("b")
+
+
 def test_startup_hook_never_raises_and_tells_accounts_needing_login(tmp_path: Path, monkeypatch) -> None:
     vault, store, sec = _setup(tmp_path)
     b = _new(store, "B")

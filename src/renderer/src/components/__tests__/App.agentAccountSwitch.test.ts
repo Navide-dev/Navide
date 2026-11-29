@@ -10,6 +10,7 @@ import { runAgentPaneAccountSwitch } from '../../lib/agentPaneAccountSwitch'
 import { createAccountSwitchQueue } from '../../lib/accountSwitchQueue'
 import { createCliAccountSwitchHandler, type SetDefaultResult } from '../../composables/useCliProfiles'
 import { revealInvisibleText } from '../../../../shared/pluginAgentTools'
+import { restartPaneForAccountSwitch, switchMovesPane } from '../../lib/accountSwitchRestart'
 
 // Plan agent-0-2-42_3f728e: App.vue's ui.accounts.switch (MCP
 // cli_account_switch, the Telegram account button) is the user's own click
@@ -89,8 +90,12 @@ function harness(opts: { panesRunning?: boolean } = {}) {
     paneAccountFixed: () => true,
     followDirSignedIn: () => true,
     FOLLOW_SWITCH_AGENT: 'claude',
+    switchMovesPane,
+    restartPaneForAccountSwitch,
+    countPanesBusyForRebuild: (ids: string[]) => ids.filter((id) => status[id] === 'running').length,
+    announceSwitchInterrupted: vi.fn(),
     rebuildPaneViaResume,
-    accountFollow: { add: vi.fn(), remove: vi.fn() },
+    accountFollow: { add: vi.fn(), remove: vi.fn(), has: () => false },
     backend: {
       send: vi.fn(async (type: string, payload: Record<string, unknown>) =>
         type === 'account_switch.busy_panes'
@@ -259,6 +264,10 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     const h = harness()
     h.status.w1 = 'running'
     await h.restartAgentPanes('codex')
-    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', { suppressBusyToast: true, forceWhenRunning: true })
+    // Unchanged for a vendor other than claude: forced, no scrollback carry and
+    // no continue offer; onReplaced only learns the replacement's id (0.2.51).
+    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', {
+      suppressBusyToast: true, forceWhenRunning: true, onReplaced: expect.any(Function),
+    })
   })
 })

@@ -242,7 +242,10 @@ async def test_kill_reaches_the_cli_in_its_own_foreground_group(tmp_path, monkey
 
     # Still bounded by the (widened) escalation grace, so this stays a check
     # that SIGTERM landed before the SIGKILL that would have hidden its absence.
-    for _ in range(500):
+    # Wait the whole grace, not half of it: a loaded runner (0.2.51 CI, Linux,
+    # 4 workers) took longer than 5s to run the probe's handler, and the
+    # marker can only come from SIGTERM however long the wait.
+    for _ in range(int(terminals._KILL_ESCALATION_GRACE_S * 100)):
         await asyncio.sleep(0.01)
         if marker.exists():
             break

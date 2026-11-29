@@ -1135,7 +1135,13 @@ class TestPreload:
     def test_imports_winpty(self, monkeypatch):
         import builtins
 
-        monkeypatch.delitem(sys.modules, "winpty", raising=False)
+        # winpty is imported lazily, so it is usually not in sys.modules yet:
+        # a bare delitem(raising=False) records nothing, and the stub that
+        # fake_import plants below would outlive this test — every later spawn
+        # on the same worker then imports a winpty without PTY. setitem first
+        # so teardown restores the entry exactly (removed if it was absent).
+        monkeypatch.setitem(sys.modules, "winpty", None)
+        monkeypatch.delitem(sys.modules, "winpty")
         module = types.ModuleType("winpty")
         imported: list[str] = []
         real_import = builtins.__import__
@@ -1151,6 +1157,12 @@ class TestPreload:
         _windows.terminal_backend.preload()
         assert imported == ["winpty"]
         assert sys.modules["winpty"] is module
+
+    def test_the_stub_winpty_does_not_outlive_its_test(self):
+        # Runs after test_imports_winpty (definition order): the stub must be
+        # gone, so a real spawn on this worker still gets the real pywinpty.
+        loaded = sys.modules.get("winpty")
+        assert loaded is None or hasattr(loaded, "PTY")
 
     def test_a_failed_import_is_logged_not_raised(self, monkeypatch, caplog):
         monkeypatch.setitem(sys.modules, "winpty", None)  # import -> ImportError
