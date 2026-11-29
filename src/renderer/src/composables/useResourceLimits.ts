@@ -34,6 +34,14 @@ export const FOCUSED_RECLAIM_MIN_HOURS = 1
 export const FOCUSED_RECLAIM_MAX_HOURS = 48
 export const FOCUSED_RECLAIM_ON_DEFAULT = 4
 
+/** Minutes a process a pane started may make no CPU progress before that pane
+ *  is told (never stopped); 0 is off. See resource_limits.STUCK_CHILD_TIMEOUT_KEY
+ *  — the defaults must match. */
+export const STUCK_CHILD_TIMEOUT_KEY = 'agentTeam.resources.stuckChildTimeout'
+export const STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES = 20
+export const STUCK_CHILD_TIMEOUT_MIN_MINUTES = 1
+export const STUCK_CHILD_TIMEOUT_MAX_MINUTES = 24 * 60
+
 /** Mark new panes so servers they leave behind can be listed; on unless
  *  explicitly off. See resource_limits.TRACK_DETACHED_KEY. */
 export const TRACK_DETACHED_KEY = 'agentTeam.limits.trackDetachedServers'
@@ -65,6 +73,9 @@ function intLimit(key: string, fallback: number, low: number, high: number): Int
 const testMaxWorkers = intLimit(TEST_MAX_WORKERS_KEY, 0, 0, TEST_MAX_WORKERS_MAX)
 const focusedReclaimHours = intLimit(FOCUSED_RECLAIM_KEY, 0, 0, FOCUSED_RECLAIM_MAX_HOURS)
 const evolveReclaimMinutes = intLimit(EVOLVE_RECLAIM_KEY, EVOLVE_RECLAIM_DEFAULT_MINUTES, 0, EVOLVE_RECLAIM_MAX_MINUTES)
+const stuckChildTimeoutMinutes = intLimit(
+  STUCK_CHILD_TIMEOUT_KEY, STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES, 0, STUCK_CHILD_TIMEOUT_MAX_MINUTES,
+)
 
 function readTrackDetached(): boolean {
   const raw = settingsGet<unknown>(TRACK_DETACHED_KEY, true)
@@ -96,6 +107,10 @@ export function setEvolveReclaimMinutes(next: number): boolean {
   return setIntLimit(evolveReclaimMinutes, next)
 }
 
+export function setStuckChildTimeoutMinutes(next: number): boolean {
+  return setIntLimit(stuckChildTimeoutMinutes, next)
+}
+
 export function setFocusedReclaimHours(next: number): boolean {
   return setIntLimit(focusedReclaimHours, next)
 }
@@ -110,6 +125,7 @@ export function useResourceLimits() {
     testMaxWorkers: testMaxWorkers.value,
     evolveReclaimMinutes: evolveReclaimMinutes.value,
     focusedReclaimHours: focusedReclaimHours.value,
+    stuckChildTimeoutMinutes: stuckChildTimeoutMinutes.value,
     trackDetached,
   }
 }

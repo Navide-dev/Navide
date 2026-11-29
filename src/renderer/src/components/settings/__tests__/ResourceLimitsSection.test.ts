@@ -18,6 +18,7 @@ import { createMockBackend } from '../../../composables/__tests__/mockBackend'
 import {
   EVOLVE_RECLAIM_KEY,
   FOCUSED_RECLAIM_KEY,
+  STUCK_CHILD_TIMEOUT_KEY,
   TRACK_DETACHED_KEY,
   TEST_MAX_WORKERS_KEY,
   _resetResourceLimitsForTest,
@@ -98,6 +99,35 @@ describe('Resource limits — evolve timeout reclaim', () => {
     await input.setValue('90')
     await input.trigger('change')
     expect(settingsGet(EVOLVE_RECLAIM_KEY, 0)).toBe(90)
+  })
+})
+
+describe('Resource limits — stuck child-process notice', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  it('is on at 20 minutes by default without writing anything', () => {
+    const w = mountSection()
+    expect(w.get('[data-testid="limit-stuck-child-toggle"]').attributes('aria-checked')).toBe('true')
+    expect((w.get('[data-testid="limit-stuck-child-value"]').element as HTMLInputElement).value).toBe('20')
+    expect(settingsGet(STUCK_CHILD_TIMEOUT_KEY, 'unset')).toBe('unset')
+  })
+
+  it('switching it off stores 0, which the backend reads as off', async () => {
+    const w = mountSection()
+    await w.get('[data-testid="limit-stuck-child-toggle"]').trigger('click')
+    expect(settingsGet(STUCK_CHILD_TIMEOUT_KEY, -1)).toBe(0)
+    expect(w.find('[data-testid="limit-stuck-child-value"]').exists()).toBe(false)
+  })
+
+  it('stores a changed timeout', async () => {
+    const w = mountSection()
+    const input = w.get('[data-testid="limit-stuck-child-value"]')
+    await input.setValue('45')
+    await input.trigger('change')
+    expect(settingsGet(STUCK_CHILD_TIMEOUT_KEY, 0)).toBe(45)
   })
 })
 
@@ -245,6 +275,9 @@ describe('Resource limits — placement', () => {
       'settings.limits.evolve-reclaim',
       'settings.limits.evolve-reclaim-hint',
       'settings.limits.evolve-reclaim-value',
+      'settings.limits.stuck-child',
+      'settings.limits.stuck-child-hint',
+      'settings.limits.stuck-child-value',
       'settings.limits.focused-reclaim',
       'settings.limits.focused-reclaim-hint',
       'settings.limits.focused-reclaim-value',
