@@ -10,6 +10,7 @@ import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } 
 import { richTurnsKey } from '../composables/useRichTurns'
 import RichLiveStrip from './RichLiveStrip.vue'
 import RichComposer from './RichComposer.vue'
+import RichPromptCard from './RichPromptCard.vue'
 
 const props = defineProps<{ turns: readonly RichTurn[]; paneId?: string }>()
 const { t } = useI18n()
@@ -175,6 +176,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
          box. Each is its own component, mounted here with one line, and every
          one of them reaches the CLI only through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
+      <RichPromptCard />
       <RichLiveStrip />
       <RichComposer />
     </div>

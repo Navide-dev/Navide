@@ -769,6 +769,16 @@
         "label": "Input to the CLI",
         "closed": "This pane's CLI has exited; there is nothing to type into."
       },
+      "prompt": {
+        "title": "Waiting for your answer",
+        "hint": "Click an option, or use ↑ ↓ and Enter as in Terminal. Esc answers No.",
+        "submit": "Submit",
+        "text-placeholder": "Type your answer",
+        "send-text": "Send",
+        "yes": "Yes",
+        "no": "No",
+        "raw": "Navide couldn't read this prompt as options, so here it is as the terminal shows it. Your keys still go to the CLI."
+      },
       "live": {
         "title": "Live screen",
         "keys-hint": "Click it to use arrow keys and Enter, as in the terminal",

@@ -769,6 +769,16 @@
         "label": "Nhập cho CLI",
         "closed": "CLI của ô này đã thoát; không thể nhập."
       },
+      "prompt": {
+        "title": "Đang chờ bạn trả lời",
+        "hint": "Nhấn vào một lựa chọn, hoặc dùng ↑ ↓ và Enter như trong Terminal. Esc là chọn Không.",
+        "submit": "Gửi",
+        "text-placeholder": "Nhập câu trả lời",
+        "send-text": "Gửi",
+        "yes": "Có",
+        "no": "Không",
+        "raw": "Navide không đọc được lời nhắc này thành các lựa chọn, nên hiển thị nguyên văn như trên terminal. Phím bạn bấm vẫn được gửi tới CLI."
+      },
       "live": {
         "title": "Màn hình trực tiếp",
         "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal",

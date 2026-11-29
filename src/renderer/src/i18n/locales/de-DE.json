@@ -769,6 +769,16 @@
         "label": "Eingabe für die CLI",
         "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
       },
+      "prompt": {
+        "title": "Wartet auf deine Antwort",
+        "hint": "Klicke eine Option an oder nutze ↑ ↓ und Enter wie im Terminal. Esc antwortet mit Nein.",
+        "submit": "Absenden",
+        "text-placeholder": "Antwort eingeben",
+        "send-text": "Senden",
+        "yes": "Ja",
+        "no": "Nein",
+        "raw": "Navide konnte diese Abfrage nicht als Optionen lesen, deshalb steht sie hier so wie im Terminal. Deine Tasten gehen weiterhin an die CLI."
+      },
       "live": {
         "title": "Live-Bildschirm",
         "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden",
