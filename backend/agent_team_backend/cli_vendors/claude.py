@@ -62,9 +62,14 @@ from ..log_readers.base import (
     TurnCall,
     TurnUsage,
     activity_high_water,
+    image_entry,
     join_text_blocks,
     merge_prompt_excerpt,
+    prompt_entry,
     set_activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
 
@@ -77,6 +82,62 @@ from ..log_readers.base import encode_claude_cwd  # noqa: F401
 def _assistant_text(msg: dict) -> str:
     """Join the text blocks of an assistant message ("" when none)."""
     return join_text_blocks(msg.get("content"), "text")
+
+
+def _assistant_entries(msg: dict) -> list[dict]:
+    """A mid-turn assistant record's steps for the Formatted view: its words
+    and the tools it calls. The final reply (end_turn) is the turn's text,
+    not a step."""
+    if str(msg.get("stop_reason") or "") == "end_turn":
+        return []
+    entries: list[dict] = []
+    for block in msg.get("content") or []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text" and str(block.get("text") or "").strip():
+            entries.append(text_entry(str(block["text"])))
+        elif block.get("type") == "tool_use":
+            entries.append(tool_call_entry(
+                str(block.get("id") or ""), str(block.get("name") or ""), block.get("input"),
+            ))
+    return entries
+
+
+def _tool_result_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text") or ""))
+            elif isinstance(block, dict) and block.get("type") == "image":
+                parts.append("[Image]")
+        return "\n".join(p for p in parts if p)
+    return ""
+
+
+def _user_entries(content: object, prompt: str) -> list[dict]:
+    """A user record's steps: the prompt in full with its images, or the
+    results of the tools the agent called."""
+    entries: list[dict] = []
+    if prompt:
+        entries.append(prompt_entry(getattr(prompt, "full", "") or prompt))
+    if isinstance(content, list):
+        images = 0
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_result":
+                entries.append(tool_result_entry(
+                    str(block.get("tool_use_id") or ""),
+                    _tool_result_text(block.get("content")),
+                    is_error=bool(block.get("is_error")),
+                ))
+            elif block.get("type") == "image" and prompt:
+                images += 1
+                entries.append(image_entry(f"[Image #{images}]"))
+    return entries
 
 
 def _has_pasted_images(content: object) -> bool:
@@ -733,7 +794,7 @@ class ClaudeLogReader(LogReader):
                             event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts,
-                            detail="assistant",
+                            detail="assistant", entries=_assistant_entries(msg),
                         ))
                         # AskUserQuestion parks the turn on the user without ending
                         # it, so it produces no turn_complete. Emit a distinct
@@ -773,6 +834,7 @@ class ClaudeLogReader(LogReader):
                         # carry their text so the frontend can name the pane.
                         # tool_result lists / command wrappers stay text-less.
                         text = ""
+                        entries: list[dict] = []
                         # A compaction summary is written as a plain-string user
                         # record but nobody typed it, and an idle compaction has
                         # no turn after it: as prompt text it opened a chat run
@@ -787,12 +849,13 @@ class ClaudeLogReader(LogReader):
                                 text = user_prompt_text(content)
                             elif _has_pasted_images(content):
                                 text = user_prompt_text(join_text_blocks(content, "text"))
+                            entries = _user_entries(content, text)
                         out.append(ActivityEvent(
                             vendor="claude",
                             event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts,
-                            detail=str(rtype), text=text,
+                            detail=str(rtype), text=text, entries=entries,
                         ))
                         msg = rec.get("message")
                         if rtype == "user" and isinstance(msg, dict) and _is_interrupt_record(msg.get("content")):

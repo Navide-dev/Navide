@@ -764,10 +764,26 @@
       "copied": "コピーしました",
       "you": "あなた",
       "truncated": "…（長すぎるため省略しました。全文はターミナルに戻すと見られます）",
+      "interrupt": {
+        "running": "実行中…",
+        "hint": "Esc で中断",
+        "stop": "中断",
+        "stop-title": "エージェントを中断します（サイドバーの STOP と同じ）"
+      },
       "input": {
         "placeholder": "CLI へのメッセージ：Enter で送信、⇧↩ で改行",
         "label": "CLI への入力",
         "closed": "このペインの CLI は終了しているため、入力できません。"
+      },
+      "prompt": {
+        "title": "回答を待っています",
+        "hint": "選択肢をクリックするか、Terminal と同じく ↑ ↓ と Enter で選びます。Esc は「いいえ」です。",
+        "submit": "送信",
+        "text-placeholder": "回答を入力",
+        "send-text": "送信",
+        "yes": "はい",
+        "no": "いいえ",
+        "raw": "Navide はこのプロンプトを選択肢として読み取れませんでした。Terminal の表示どおりに示します。キー入力はそのまま CLI に届きます。"
       }
     }
   },

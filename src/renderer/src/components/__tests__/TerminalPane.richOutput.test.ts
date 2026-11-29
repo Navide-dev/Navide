@@ -94,7 +94,8 @@ describe('TerminalPane – rich output toggle', () => {
   it('gives the formatted view this terminal\'s own input paths', async () => {
     const showContextMenu = vi.fn()
     const saveClipboardImage = vi.fn(async () => '/data/clip.png')
-    const pane = mountPane({ agentKey: 'claude', terminalPort: { ...createTerminalDockStub(), showContextMenu, saveClipboardImage } })
+    const stopPane = vi.fn()
+    const pane = mountPane({ agentKey: 'claude', stopPane, terminalPort: { ...createTerminalDockStub(), showContextMenu, saveClipboardImage } })
     wrapper = pane.wrapper
     await wrapper.find('[data-testid="rich-toggle-rich"]').trigger('click')
     const view = wrapper.findComponent(RichOutputView)
@@ -110,6 +111,9 @@ describe('TerminalPane – rich output toggle', () => {
     expect(terminalMocks.insertText).toHaveBeenCalledWith('hi', { submit: true })
     await bridge.interrupt()
     expect(terminalMocks.interrupt).toHaveBeenCalled()
+    // STOP in the view is the sidebar's: App.vue passes it in as stopPane.
+    bridge.stop()
+    expect(stopPane).toHaveBeenCalledTimes(1)
     expect(bridge.draftText()).toBe('half typed')
     expect(bridge.readScreenTail(30)).toBe('tail')
     expect(terminalMocks.readScreenTail).toHaveBeenCalledWith(30)

@@ -8,7 +8,11 @@ import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
 import { richTurnsKey } from '../composables/useRichTurns'
+import { paneInputKey } from '../composables/usePaneInputBridge'
+import { interruptKeyBytes } from '../lib/richInterruptKeys'
+import RichInterruptBar from './RichInterruptBar.vue'
 import RichComposer from './RichComposer.vue'
+import RichPromptCard from './RichPromptCard.vue'
 
 const props = defineProps<{ turns: readonly RichTurn[]; paneId?: string }>()
 const { t } = useI18n()
@@ -94,6 +98,15 @@ async function loadOlder(): Promise<void> {
 
 onMounted(reload)
 
+// Esc and Ctrl+C do here what they do in Terminal: the same bytes, typed.
+const input = inject(paneInputKey, null)
+function onKeydown(e: KeyboardEvent): void {
+  const bytes = interruptKeyBytes(e)
+  if (!bytes || !input) return
+  e.preventDefault()
+  input.typeKeys(bytes)
+}
+
 // The view covers the terminal, so a drop lands here: it goes in through the
 // input box, as a drop on the terminal goes in at its prompt.
 const composer = ref<InstanceType<typeof RichComposer> | null>(null)
@@ -147,6 +160,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
     class="rich-view"
     :class="{ 'drag-over': dragOver }"
     data-testid="rich-view"
+    tabindex="-1"
+    @keydown="onKeydown"
     @dragover="onDragOver"
     @dragenter="onDragOver"
     @dragleave="dragOver = false"
@@ -197,6 +212,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
          box. Each is its own component, mounted here with one line, and every
          one of them reaches the CLI only through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
+      <RichPromptCard />
+      <RichInterruptBar />
       <RichComposer ref="composer" />
     </div>
   </div>
@@ -231,6 +248,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   overflow-y: auto;
 }
 .rich-dock:empty { display: none; }
+.rich-view:focus { outline: none; }
 .rich-empty,
 .rich-note {
   color: var(--text-secondary);
