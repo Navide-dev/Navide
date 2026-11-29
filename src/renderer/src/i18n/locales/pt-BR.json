@@ -1256,6 +1256,10 @@
         "general-scheduler-runs": {
           "title": "Execuções diárias do agendador",
           "summary": "Quantas vezes por dia as tarefas agendadas e as de agents são executadas"
+        },
+        "local-accounts": {
+          "title": "Contas locais",
+          "summary": "Contas de CLI, Git, bots de chat e chaves de plugins e webhooks deste computador em uma lista: estado e onde cada uma fica. As chaves nunca vão para a nuvem."
         }
       },
       "no-results": "Nenhuma configuração correspondente"
@@ -2235,7 +2239,8 @@
       "appLock": "App Lock",
       "keybindings": "Atalhos",
       "updates": "Atualizações",
-      "help": "Ajuda"
+      "help": "Ajuda",
+      "localAccounts": "Contas locais"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2311,7 @@
             "title": "O índice de pesquisa não é completo",
             "text": "O índice é uma lista mantida à mão, e <strong>as guias {agents}, {layout}, {notifications}, {security} e {channels} não têm nenhuma entrada</strong>, então nada dentro delas pode ser pesquisado: é preciso abri-las manualmente. Uma entrada de Agents de CLI abre diretamente o painel lateral de configurações de uma CLI (veja o tópico “Agents de CLI e contas”)."
           },
-          "h2": "As vinte e sete guias",
+          "h2": "As vinte e oito guias",
           "tabTable": {
             "group": "Grupo",
             "tab": "Guia",
@@ -2421,6 +2426,10 @@
             "help": {
               "what": "Referência somente leitura: as guias de tópicos no topo alternam entre as páginas do manual",
               "more": "a guia que você está lendo agora"
+            },
+            "localAccounts": {
+              "what": "Uma lista das credenciais guardadas neste computador: contas de CLI, Git, bots de chat, secrets de plugins, chaves de webhooks. Só nomes, estados e local",
+              "more": "o botão de cada grupo, que abre a página que o gerencia"
             }
           },
           "note": "A guia Ajuda não tem nenhuma configuração: é uma fileira de <strong>guias de tópicos</strong>, uma página por tópico, e a que você está lendo é “Configurações e sistema”. <strong>As guias de configurações não têm ajuda própria</strong>: tudo fica aqui. Quando a pesquisa de configurações encontra uma entrada da ajuda, ela muda para a guia Ajuda <strong>e vai direto para o tópico correspondente</strong>; no sentido contrário, nem a janela principal nem os menus nativos têm um acesso direto, então as configurações são a única porta de entrada. Para levar todas as configurações para outra máquina, use <strong>Geral ▸ Gerenciamento de configurações</strong> (seção 2), e não a parte inferior da janela."
@@ -7976,6 +7985,57 @@
       "agent-total-hint": "Todas as tarefas criadas por agents, somadas. Uma execução cujo CLI de destino está sem cota continua sendo pulada.",
       "no-cap": "Sem teto",
       "save-failed": "Não foi possível salvar a configuração do agendador"
+    },
+    "localAccounts": {
+      "notice": "Estas são as contas e chaves que o Navide guarda neste computador. As chaves ficam nas chaves do sistema ou em arquivos criptografados deste computador e nunca são enviadas ao Navide Cloud. Esta página mostra só nomes e estados, nunca uma chave.",
+      "loading": "Carregando…",
+      "unavailable": "Não é possível ler este estado agora.",
+      "cli": {
+        "title": "Contas de CLI",
+        "empty": "Nenhuma conta de CLI conectada ainda.",
+        "open": "Gerenciar contas de CLI",
+        "default": "Padrão",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Contas do Git",
+        "empty": "Nenhuma conta do Git adicionada.",
+        "open": "Gerenciar contas do Git"
+      },
+      "bots": {
+        "title": "Bots de chat",
+        "empty": "Nenhum bot de chat configurado.",
+        "open": "Gerenciar canais de chat"
+      },
+      "plugins": {
+        "title": "Secrets de plugins",
+        "empty": "Nenhum plugin guarda secrets neste computador.",
+        "open": "Gerenciar plugins do Navide",
+        "count": "1 secret | {count} secrets"
+      },
+      "webhooks": {
+        "title": "Chaves de webhooks",
+        "empty": "Nenhum gatilho de webhook criado.",
+        "open": "Gerenciar webhooks",
+        "count": "1 gatilho, {enabled} ativo | {count} gatilhos, {enabled} ativos",
+        "rowTitle": "Gatilhos de webhook"
+      },
+      "state": {
+        "signedIn": "Conectado",
+        "signedOut": "Desconectado",
+        "saved": "Salvo",
+        "connected": "Conectado",
+        "stopped": "Parado",
+        "error": "Erro de conexão",
+        "disabled": "Desativado",
+        "enabled": "Ativo"
+      },
+      "storage": {
+        "keychain": "Chaves do sistema · fora da nuvem",
+        "dpapi": "Windows DPAPI · fora da nuvem",
+        "file": "Arquivo só do dono · fora da nuvem",
+        "safeStorage": "Arquivo criptografado · fora da nuvem"
+      }
     }
   },
   "label": {

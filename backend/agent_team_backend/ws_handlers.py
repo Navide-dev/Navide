@@ -14708,6 +14708,13 @@ for _name, _commander_handler in commander_ws.HANDLERS.items():
     handler(_name)(_commander_handler)
 
 
+# ── Local accounts (local_accounts.*) ───────────────────────────────────────
+from . import local_accounts  # noqa: E402
+
+for _name, _local_accounts_handler in local_accounts.HANDLERS.items():
+    handler(_name)(_local_accounts_handler)
+
+
 # ── Voice input (voice.*) ───────────────────────────────────────────────────
 # Handlers live in voice_handlers; the sidecar and model in stt_service. Both
 # stay inert until one of these messages arrives.

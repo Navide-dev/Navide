@@ -1256,6 +1256,10 @@
         "general-scheduler-runs": {
           "title": "예약 하루 실행 횟수",
           "summary": "예약 작업과 agent 작업이 하루에 몇 번 실행되는지"
+        },
+        "local-accounts": {
+          "title": "로컬 계정",
+          "summary": "이 컴퓨터의 CLI 계정, Git, 채팅 bot, 플러그인과 Webhook 키를 한 목록으로: 상태와 보관 위치. 키는 클라우드로 가지 않습니다."
         }
       },
       "no-results": "일치하는 설정이 없어요"
@@ -2235,7 +2239,8 @@
       "appLock": "App Lock",
       "keybindings": "단축키",
       "updates": "업데이트",
-      "help": "도움말"
+      "help": "도움말",
+      "localAccounts": "로컬 계정"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2311,7 @@
             "title": "검색 색인이 모든 항목을 다루지는 않아요",
             "text": "색인은 직접 관리하는 목록이라 <strong>{agents}, {layout}, {notifications}, {security}, {channels} 탭에는 항목이 전혀 없어서</strong> 그 안의 내용은 검색되지 않아요 — 직접 열어야 해요. CLI Agent 항목은 한 CLI의 설정 서랍을 바로 열어요(\"CLI Agent 및 계정\" 주제 참고)."
           },
-          "h2": "스물일곱 개 탭",
+          "h2": "스물여덟 개 탭",
           "tabTable": {
             "group": "그룹",
             "tab": "탭",
@@ -2421,6 +2426,10 @@
             "help": {
               "what": "읽기 전용 참조: 위쪽의 주제 탭으로 설명서 페이지를 전환해요",
               "more": "지금 읽고 있는 탭"
+            },
+            "localAccounts": {
+              "what": "이 컴퓨터가 보관하는 자격 증명 목록: CLI 계정, Git, 채팅 bot, 플러그인 secrets, Webhook 키. 이름, 상태, 보관 위치만",
+              "more": "각 그룹의 버튼으로 관리 페이지 이동"
             }
           },
           "note": "도움말 탭에는 설정이 전혀 없어요. 주제마다 한 페이지씩 있는 <strong>주제 탭</strong> 줄이며, 지금 읽고 있는 것은 \"설정 &amp; 시스템\"이에요. <strong>각 설정 탭에는 자체 도움말이 없고</strong> 모든 도움말이 여기에 있어요. 설정 검색이 도움말 항목과 일치하면 도움말 탭으로 전환하고 <strong>해당 주제로 이동해요</strong>. 반대로 메인 창이나 기본 메뉴에는 여기로 바로 오는 입구가 없어서 설정을 통해서만 들어올 수 있어요. 전체 설정을 다른 컴퓨터로 옮기는 기능은 창 아래쪽이 아니라 <strong>일반 ▸ 설정 관리</strong>(2절)에 있어요."
@@ -7976,6 +7985,57 @@
       "agent-total-hint": "agent가 만든 모든 작업의 합계입니다. 대상 CLI의 할당량이 소진된 회차는 계속 건너뜁니다.",
       "no-cap": "제한 없음",
       "save-failed": "예약 설정을 저장하지 못했습니다"
+    },
+    "localAccounts": {
+      "notice": "Navide가 이 컴퓨터에 보관하는 계정과 키입니다. 키는 이 컴퓨터의 키체인이나 암호화된 파일에만 있고 Navide Cloud로 업로드되지 않습니다. 이 페이지는 이름과 상태만 보여 주며 키 값은 보여 주지 않습니다.",
+      "loading": "불러오는 중…",
+      "unavailable": "지금은 이 항목의 상태를 읽을 수 없습니다.",
+      "cli": {
+        "title": "CLI 계정",
+        "empty": "아직 로그인한 CLI 계정이 없습니다.",
+        "open": "CLI 계정 관리",
+        "default": "기본",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Git 계정",
+        "empty": "아직 Git 계정이 없습니다.",
+        "open": "Git 계정 관리"
+      },
+      "bots": {
+        "title": "채팅 bot",
+        "empty": "아직 설정된 채팅 bot이 없습니다.",
+        "open": "채팅 관리"
+      },
+      "plugins": {
+        "title": "플러그인 키",
+        "empty": "이 컴퓨터에 키를 보관한 플러그인이 없습니다.",
+        "open": "Navide 플러그인 관리",
+        "count": "키 {count}개"
+      },
+      "webhooks": {
+        "title": "Webhook 키",
+        "empty": "아직 Webhook 트리거가 없습니다.",
+        "open": "Webhook 관리",
+        "count": "트리거 {count}개, 사용 중 {enabled}개",
+        "rowTitle": "Webhook 트리거"
+      },
+      "state": {
+        "signedIn": "로그인됨",
+        "signedOut": "로그아웃됨",
+        "saved": "저장됨",
+        "connected": "연결됨",
+        "stopped": "중지됨",
+        "error": "연결 오류",
+        "disabled": "사용 안 함",
+        "enabled": "사용 중"
+      },
+      "storage": {
+        "keychain": "키체인 · 클라우드로 보내지 않음",
+        "dpapi": "Windows DPAPI · 클라우드로 보내지 않음",
+        "file": "본인만 읽는 파일 · 클라우드로 보내지 않음",
+        "safeStorage": "암호화 파일 · 클라우드로 보내지 않음"
+      }
     }
   },
   "label": {

@@ -1256,6 +1256,10 @@
         "general-scheduler-runs": {
           "title": "调度每日次数",
           "summary": "调度工作与 agent 调度工作每天运行几次"
+        },
+        "local-accounts": {
+          "title": "本机账号",
+          "summary": "一页看完这台电脑上的 CLI 账号、Git、聊天 bot、插件与 Webhook 密钥：状态与存放位置，密钥不上云。"
         }
       },
       "no-results": "找不到相符设置"
@@ -2235,7 +2239,8 @@
       "appLock": "App Lock",
       "keybindings": "快捷键",
       "updates": "更新",
-      "help": "说明"
+      "help": "说明",
+      "localAccounts": "本机账号"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2311,7 @@
             "title": "搜索索引不是全覆盖",
             "text": "索引是一份人工维护的清单，<strong>{agents}、{layout}、{notifications}、{security}、{channels} 这五个标签页没有任何条目</strong>，搜索不到它们里面的东西，得自己点进去。CLI Agents 的条目点下去会直接打开某一家的设置抽屉（见“CLI Agent 与账号”标签页）。"
           },
-          "h2": "二十七个标签页",
+          "h2": "二十八个标签页",
           "tabTable": {
             "group": "分组",
             "tab": "标签页",
@@ -2421,6 +2426,10 @@
             "help": {
               "what": "唯读参考：用上方的主题页签切换本面板的每一篇说明",
               "more": "就是你现在看的这个标签页"
+            },
+            "localAccounts": {
+              "what": "一页列出这台电脑保管的凭据：CLI 账号、Git、聊天 bot、插件 secrets、Webhook 密钥；只显示名称、状态与存放位置",
+              "more": "各项旁的按钮直接前往原本的管理页"
             }
           },
           "note": "说明标签页自己没有任何设置项：它只有一排<strong>主题页签</strong>，一个主题一页，你现在看的就是其中的“设置与系统”。<strong>不是每个设置标签页各自有说明</strong>——全部集中在这里。设置搜索命中说明类条目时，会切到说明标签页<strong>并自动跳到对应主题</strong>；反过来，主窗口与原生菜单都<strong>没有</strong>直达说明标签页的入口，只能从设置进来。至于把整包设置搬到另一台机器，入口在 <strong>一般 ▸ 设置管理</strong>（见第 2 章），不在窗口底部。"
@@ -7976,6 +7985,57 @@
       "agent-total-hint": "所有由 agent 创建的调度工作合计。目标 CLI 额度用完时，那一次仍会跳过。",
       "no-cap": "不限",
       "save-failed": "调度设置未能保存"
+    },
+    "localAccounts": {
+      "notice": "这里列出 Navide 在这台电脑上保管的账号与密钥。密钥只存在这台电脑的钥匙串或加密文件，不会上传到 Navide Cloud；本页只显示名称与状态，不显示任何密钥值。",
+      "loading": "读取中…",
+      "unavailable": "暂时读不到这一项的状态。",
+      "cli": {
+        "title": "CLI 账号",
+        "empty": "还没有登录任何 CLI 账号。",
+        "open": "管理 CLI 账号",
+        "default": "默认",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Git 账号",
+        "empty": "还没有添加 Git 账号。",
+        "open": "管理 Git 账号"
+      },
+      "bots": {
+        "title": "聊天 bot",
+        "empty": "还没有设置聊天 bot。",
+        "open": "管理聊天"
+      },
+      "plugins": {
+        "title": "插件密钥",
+        "empty": "没有插件在这台电脑上保存密钥。",
+        "open": "管理 Navide 插件",
+        "count": "{count} 个密钥"
+      },
+      "webhooks": {
+        "title": "Webhook 密钥",
+        "empty": "还没有创建 Webhook 触发。",
+        "open": "管理 Webhook",
+        "count": "{count} 个触发，{enabled} 个启用中",
+        "rowTitle": "Webhook 触发"
+      },
+      "state": {
+        "signedIn": "已登录",
+        "signedOut": "未登录",
+        "saved": "已保存",
+        "connected": "已连接",
+        "stopped": "已停止",
+        "error": "连接错误",
+        "disabled": "已停用",
+        "enabled": "启用中"
+      },
+      "storage": {
+        "keychain": "钥匙串 · 不上云",
+        "dpapi": "Windows DPAPI · 不上云",
+        "file": "本机文件（仅本人可读）· 不上云",
+        "safeStorage": "加密文件 · 不上云"
+      }
     }
   },
   "label": {

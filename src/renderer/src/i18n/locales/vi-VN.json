@@ -1256,6 +1256,10 @@
         "general-scheduler-runs": {
           "title": "Số lần chạy mỗi ngày của lịch",
           "summary": "Số lần mỗi ngày các tác vụ theo lịch và tác vụ agent được chạy"
+        },
+        "local-accounts": {
+          "title": "Tài khoản cục bộ",
+          "summary": "Tài khoản CLI, Git, bot chat, khóa plugin và webhook trên máy này trong một danh sách: trạng thái và nơi lưu. Khóa không bao giờ lên đám mây."
         }
       },
       "no-results": "Không có cài đặt phù hợp"
@@ -2235,7 +2239,8 @@
       "appLock": "App Lock",
       "keybindings": "Phím tắt",
       "updates": "Cập nhật",
-      "help": "Trợ giúp"
+      "help": "Trợ giúp",
+      "localAccounts": "Tài khoản cục bộ"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2311,7 @@
             "title": "Chỉ mục tìm kiếm chưa đầy đủ",
             "text": "Chỉ mục là một danh sách được duy trì thủ công, và <strong>các tab {agents}, {layout}, {notifications}, {security} và {channels} hoàn toàn không có mục nào</strong>, nên không tìm được gì bên trong các tab này — bạn phải tự mở. Một mục CLI agent sẽ mở thẳng ngăn cài đặt của một CLI (xem chủ đề “CLI agent và tài khoản”)."
           },
-          "h2": "Hai mươi bảy tab",
+          "h2": "Hai mươi tám tab",
           "tabTable": {
             "group": "Nhóm",
             "tab": "Tab",
@@ -2421,6 +2426,10 @@
             "help": {
               "what": "Tài liệu tham khảo chỉ đọc: các tab chủ đề ở phía trên dùng để chuyển giữa các trang hướng dẫn",
               "more": "chính tab bạn đang đọc"
+            },
+            "localAccounts": {
+              "what": "Danh sách thông tin xác thực máy này giữ: tài khoản CLI, Git, bot chat, secrets plugin, khóa webhook. Chỉ tên, trạng thái và nơi lưu",
+              "more": "nút của mỗi nhóm mở trang quản lý nhóm đó"
             }
           },
           "note": "Tab Trợ giúp không chứa cài đặt nào: đó là một dãy <strong>tab chủ đề</strong>, mỗi chủ đề một trang, và trang bạn đang đọc là “Cài đặt và hệ thống”. <strong>Từng tab cài đặt không có phần trợ giúp riêng</strong> — tất cả đều nằm ở đây. Khi ô tìm kiếm cài đặt khớp với một mục trợ giúp, nó sẽ chuyển sang tab Trợ giúp <strong>và nhảy tới chủ đề tương ứng</strong>; theo chiều ngược lại, cả cửa sổ chính lẫn menu hệ thống đều không có lối vào trực tiếp, nên cài đặt là đường duy nhất để vào. Việc chuyển toàn bộ cài đặt sang máy khác nằm ở <strong>Chung ▸ Quản lý cài đặt</strong> (mục 2), không phải ở cuối cửa sổ."
@@ -7976,6 +7985,57 @@
       "agent-total-hint": "Cộng dồn mọi tác vụ do agent tạo. Lần chạy mà CLI đích đã hết hạn mức vẫn bị bỏ qua.",
       "no-cap": "Không đặt mức trần",
       "save-failed": "Không lưu được cài đặt lịch chạy"
+    },
+    "localAccounts": {
+      "notice": "Đây là các tài khoản và khóa Navide giữ trên máy này. Khóa chỉ nằm trong chuỗi khóa hoặc tệp mã hóa của máy này và không bao giờ được tải lên Navide Cloud. Trang này chỉ hiện tên và trạng thái, không bao giờ hiện giá trị khóa.",
+      "loading": "Đang tải…",
+      "unavailable": "Hiện không đọc được trạng thái này.",
+      "cli": {
+        "title": "Tài khoản CLI",
+        "empty": "Chưa đăng nhập tài khoản CLI nào.",
+        "open": "Quản lý tài khoản CLI",
+        "default": "Mặc định",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Tài khoản Git",
+        "empty": "Chưa thêm tài khoản Git nào.",
+        "open": "Quản lý tài khoản Git"
+      },
+      "bots": {
+        "title": "Bot chat",
+        "empty": "Chưa thiết lập bot chat nào.",
+        "open": "Quản lý kênh chat"
+      },
+      "plugins": {
+        "title": "Secrets plugin",
+        "empty": "Không plugin nào lưu secrets trên máy này.",
+        "open": "Quản lý plugin Navide",
+        "count": "{count} khóa"
+      },
+      "webhooks": {
+        "title": "Khóa webhook",
+        "empty": "Chưa tạo trình kích hoạt webhook nào.",
+        "open": "Quản lý webhook",
+        "count": "{count} trình kích hoạt, {enabled} đang bật",
+        "rowTitle": "Trình kích hoạt webhook"
+      },
+      "state": {
+        "signedIn": "Đã đăng nhập",
+        "signedOut": "Chưa đăng nhập",
+        "saved": "Đã lưu",
+        "connected": "Đã kết nối",
+        "stopped": "Đã dừng",
+        "error": "Lỗi kết nối",
+        "disabled": "Đã tắt",
+        "enabled": "Đang bật"
+      },
+      "storage": {
+        "keychain": "Chuỗi khóa · không lên đám mây",
+        "dpapi": "Windows DPAPI · không lên đám mây",
+        "file": "Tệp chỉ chủ sở hữu đọc · không lên đám mây",
+        "safeStorage": "Tệp mã hóa · không lên đám mây"
+      }
     }
   },
   "label": {

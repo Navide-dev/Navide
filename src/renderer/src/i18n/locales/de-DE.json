@@ -1256,6 +1256,10 @@
         "general-scheduler-runs": {
           "title": "Tägliche Ausführungen im Zeitplan",
           "summary": "Wie oft geplante Aufträge und Agent-Aufträge pro Tag laufen"
+        },
+        "local-accounts": {
+          "title": "Lokale Konten",
+          "summary": "CLI-Konten, Git, Chat-Bots, Plugin- und Webhook-Schlüssel auf diesem Computer in einer Liste: Status und Speicherort. Schlüssel gehen nie in die Cloud."
         }
       },
       "no-results": "Keine passenden Einstellungen"
@@ -2235,7 +2239,8 @@
       "appLock": "App Lock",
       "keybindings": "Tastenkombinationen",
       "updates": "Aktualisierungen",
-      "help": "Hilfe"
+      "help": "Hilfe",
+      "localAccounts": "Lokale Konten"
     },
     "help": {
       "settingsSystem": {
@@ -2306,7 +2311,7 @@
             "title": "Der Suchindex ist nicht vollständig",
             "text": "Der Index ist eine von Hand gepflegte Liste, und <strong>die Tabs {agents}, {layout}, {notifications}, {security} und {channels} haben überhaupt keine Einträge</strong>, sodass sich darin nichts suchen lässt – Sie müssen sie selbst öffnen. Ein Eintrag unter „CLI-Agents“ öffnet direkt die Einstellungsleiste einer CLI (siehe das Thema „CLI-Agents und Konten“)."
           },
-          "h2": "Die siebenundzwanzig Tabs",
+          "h2": "Die achtundzwanzig Tabs",
           "tabTable": {
             "group": "Gruppe",
             "tab": "Tab",
@@ -2421,6 +2426,10 @@
             "help": {
               "what": "Reine Nachschlagereferenz: Die Themen-Tabs oben wechseln zwischen den Handbuchseiten",
               "more": "der Tab, den Sie gerade lesen"
+            },
+            "localAccounts": {
+              "what": "Eine Liste der Zugangsdaten auf diesem Computer: CLI-Konten, Git, Chat-Bots, Plugin-Secrets, Webhook-Schlüssel. Nur Namen, Status und Speicherort",
+              "more": "die Schaltfläche jeder Gruppe, die zur verwaltenden Seite führt"
             }
           },
           "note": "Der Tab „Hilfe“ enthält überhaupt keine Einstellungen: Er ist eine Reihe von <strong>Themen-Tabs</strong>, eine Seite pro Thema, und das Thema, das Sie gerade lesen, heißt „Einstellungen und System“. <strong>Die einzelnen Einstellungs-Tabs haben keine eigene Hilfe</strong> – alles steht hier. Wenn die Einstellungssuche einen Hilfeeintrag findet, wechselt sie zum Tab „Hilfe“ <strong>und springt zum passenden Thema</strong>; umgekehrt bieten weder das Hauptfenster noch die nativen Menüs einen direkten Zugang, die Einstellungen sind also der einzige Weg hinein. Das Übertragen aller Einstellungen auf einen anderen Rechner finden Sie unter <strong>Allgemein ▸ Einstellungsverwaltung</strong> (Abschnitt 2), nicht unten im Fenster."
@@ -7976,6 +7985,57 @@
       "agent-total-hint": "Alle von Agenten erstellten Aufträge zusammen. Ein Lauf, dessen Ziel-CLI kein Kontingent mehr hat, wird weiterhin übersprungen.",
       "no-cap": "Ohne Obergrenze",
       "save-failed": "Die Zeitplan-Einstellung konnte nicht gespeichert werden"
+    },
+    "localAccounts": {
+      "notice": "Das sind die Konten und Schlüssel, die Navide auf diesem Computer aufbewahrt. Schlüssel bleiben im Schlüsselbund oder in verschlüsselten Dateien dieses Computers und werden nie zu Navide Cloud hochgeladen. Diese Seite zeigt nur Namen und Status, nie einen Schlüssel.",
+      "loading": "Wird geladen…",
+      "unavailable": "Dieser Status kann gerade nicht gelesen werden.",
+      "cli": {
+        "title": "CLI-Konten",
+        "empty": "Noch kein CLI-Konto angemeldet.",
+        "open": "CLI-Konten verwalten",
+        "default": "Standard",
+        "apiKey": "API key"
+      },
+      "git": {
+        "title": "Git-Konten",
+        "empty": "Noch kein Git-Konto hinzugefügt.",
+        "open": "Git-Konten verwalten"
+      },
+      "bots": {
+        "title": "Chat-Bots",
+        "empty": "Noch kein Chat-Bot eingerichtet.",
+        "open": "Chat-Kanäle verwalten"
+      },
+      "plugins": {
+        "title": "Plugin-Secrets",
+        "empty": "Kein Plugin speichert Secrets auf diesem Computer.",
+        "open": "Navide-Plugins verwalten",
+        "count": "1 Secret | {count} Secrets"
+      },
+      "webhooks": {
+        "title": "Webhook-Schlüssel",
+        "empty": "Noch kein Webhook-Trigger angelegt.",
+        "open": "Webhooks verwalten",
+        "count": "1 Trigger, {enabled} aktiv | {count} Trigger, {enabled} aktiv",
+        "rowTitle": "Webhook-Trigger"
+      },
+      "state": {
+        "signedIn": "Angemeldet",
+        "signedOut": "Abgemeldet",
+        "saved": "Gespeichert",
+        "connected": "Verbunden",
+        "stopped": "Gestoppt",
+        "error": "Verbindungsfehler",
+        "disabled": "Deaktiviert",
+        "enabled": "Aktiv"
+      },
+      "storage": {
+        "keychain": "Schlüsselbund · nicht in der Cloud",
+        "dpapi": "Windows DPAPI · nicht in der Cloud",
+        "file": "Nur für dich lesbare Datei · nicht in der Cloud",
+        "safeStorage": "Verschlüsselte Datei · nicht in der Cloud"
+      }
     }
   },
   "label": {
