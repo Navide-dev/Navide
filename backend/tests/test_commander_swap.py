@@ -228,7 +228,7 @@ async def test_long_memory_goes_to_a_private_handoff_file(tmp_path, bindings):
     # NTFS ignores mode bits; privacy there is the user-profile ACL.
     if osplat.paths.enforces_posix_modes():
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert "note 0\n" in path.read_text() and str(path) in panes.opened[0]["task"]
+    assert "note 0\n" in path.read_text(encoding="utf-8") and str(path) in panes.opened[0]["task"]
     assert len(panes.opened[0]["task"]) < 5000
 
 
