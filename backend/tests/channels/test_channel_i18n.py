@@ -93,6 +93,9 @@ def test_each_language_renders_with_its_own_text() -> None:
     # A turn typed at the computer is named in the chat's language, a chat sender as is.
     assert mirror.result_text(mirror.SRC_LOCAL, "x", lang="en-US") == "✅ Done · 🖥 Computer\nx"
     assert mirror.result_text("💬 alice", "x", lang="ja-JP") == "✅ 完了 · 💬 alice\nx"
+    assert mirror.summarize("ok", "en-US") == "ok\nSee the full text in Navide"
+    assert mirror.status_word("awaiting", "en-US") == "⚠️ Awaiting confirmation"
+    assert mirror.source_chat("", "ja-JP") == "💬 チャット"
     # An unknown language still falls back to zh-TW.
     assert wake.text("it-IT", "button") == wake.STRINGS["zh-TW"]["button"]
     assert ps.language({"agent-team:language": "it-IT"}) == "zh-TW"

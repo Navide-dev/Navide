@@ -40,8 +40,7 @@ from . import account_menu, held, inbound, media, model_menu, notices, pdf, plug
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
-    CHILD_SUMMARY_CHARS, MSG_SUMMARY_TAIL, SRC_LOCAL, Mirror, normalize_verbosity, result_text, source_chat, status_word,
-    summarize,
+    CHILD_SUMMARY_CHARS, SRC_LOCAL, Mirror, chat_text, normalize_verbosity, result_text, source_chat, status_word, summarize,
 )
 from .base import ChannelAdapter, InboundMessage, Location, MediaTooLarge, is_shared_sender
 from .pairing import LinkInvites, SenderGate, normalize_code, parse_link_code
@@ -619,6 +618,8 @@ class ChannelManager:
         self._awaiting_shown: dict[str, _Shown] = {}
         self._awaiting_busy: set[str] = set()  # panes whose prompt is being read or relayed
         self._turn_source: dict[str, str] = {}
+        # The Navide language as last read, for the few sync paths that cannot await a read.
+        self.chat_lang = prompt_skills.DEFAULT_LANGUAGE
         self._wake_limits = wake.WakeLimits(clock=clock)
         # location -> (kept at, message): what reached a pane that was not online, for its wake
         self._wake_kept: dict[str, list[tuple[float, InboundMessage]]] = {}
@@ -644,6 +645,7 @@ class ChannelManager:
         self._started_at = self._clock()
         # No conversion outlives a backend: whatever is there was left by a crash.
         await asyncio.to_thread(pdf.clear, self._seams.pdf_root())
+        await self._lang()  # warm chat_lang for the sync paths
         if self._status_task is None:
             self._status_task = asyncio.create_task(self._status_watch(), name="channels-status")
         self._adopt_lost_kept()
@@ -2040,7 +2042,7 @@ class ChannelManager:
         # Only an MSG block to the chat sends files; elsewhere the lines are dropped, not posted.
         body = media.split_attachments(strip_msg_markers(text))[0]
         if pending.summary and not bodies:
-            await self._post_reply(pending, summarize(body), full=body)
+            await self._post_reply(pending, summarize(body, await self._lang()), full=body)
         else:
             await self._post_reply(pending, body)
         if bodies and paths:
@@ -2068,7 +2070,7 @@ class ChannelManager:
             lang = prompt_skills.language(await self._ui_settings())
             notice = media.text(lang, "long.attached")
             if full:
-                preview = body.removesuffix(MSG_SUMMARY_TAIL) + "\n" + notice
+                preview = body.removesuffix(chat_text(reply_lang, "summary_tail")) + "\n" + notice
                 chunks = chunk_for(pending.loc.platform, redact.redact_text(preview))
             else:
                 # The first chunk, cut until it and the notice fit in one message.
@@ -3006,7 +3008,8 @@ class ChannelManager:
                 return {}
 
         infos = await asyncio.gather(*(one(str(r["pane_id"])) for r in rows))
-        return status_card.render(lang, list(zip(rows, infos)), status_word, group=self._kind_at(loc) != "direct")
+        return status_card.render(lang, list(zip(rows, infos)), lambda s: status_word(s, lang),
+                                  group=self._kind_at(loc) != "direct")
 
     async def _list_pending(self, msg: InboundMessage) -> None:
         """/pending: send this chat's waiting prompts again, each with its buttons. The new
@@ -3572,7 +3575,7 @@ class ChannelManager:
             self._pending[pane_id] = pending
         # The chat's own message comes back as the pane's prompt and its result carries this source.
         self.mirror.echo.remember(pane_id, body)
-        pending.source = pending.source or source_chat(msg.sender_name)
+        pending.source = pending.source or source_chat(msg.sender_name, await self._lang())
         pending.owner = pane_id
         if pane_id != binding.pane_id:
             route = self.mirror.route(pane_id)
@@ -3683,7 +3686,8 @@ class ChannelManager:
 
     async def _lang(self) -> str:
         """The Navide UI language, which every chat-side text follows."""
-        return prompt_skills.language(await self._ui_settings())
+        self.chat_lang = prompt_skills.language(await self._ui_settings())
+        return self.chat_lang
 
     async def _ui_settings(self) -> dict[str, Any]:
         try:
