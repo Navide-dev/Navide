@@ -612,3 +612,67 @@ def test_a_pure_1x_db_is_still_read_without_a_disclosure(data_dir: Path) -> None
     con.close()
     assert OpencodeLogReader()._schema(data_dir / "opencode.db") == "v1"
     assert opencode_mod.read_problem("opencode") is None
+
+
+# ── Formatted-view steps (entries) ─────────────────────────────────────────
+
+def test_a_finished_step_rides_on_the_next_step_and_the_reply_stays_the_reply(data_dir: Path) -> None:
+    from agent_team_backend.log_readers.base import tool_call_entry, tool_result_entry
+
+    reader = OpencodeLogReader()
+    db = _Db(data_dir / "opencode.db")
+    db.session(_SID, "/ws")
+    seen: set[str] = set()
+    reader.parse_activity(db.path, seen)
+
+    db.user(_SID, "run it")
+    step = db.assistant(_SID, text="Let me look.")
+    db.update(step, {"content": [
+        {"type": "text", "text": "Let me look."},
+        {"type": "reasoning", "text": "hidden"},
+        {"type": "tool", "id": "c1", "name": "bash", "time": {"created": _NOW_MS},
+         "state": {"status": "completed", "input": {"command": "ls"},
+                   "content": [{"type": "text", "text": "a.py"}, {"type": "file", "uri": "file:///ws/b.png", "mime": "image/png"}]}},
+        {"type": "tool", "id": "c2", "name": "read", "time": {"created": _NOW_MS},
+         "state": {"status": "error", "input": {"path": "x"}, "error": {"type": "unknown", "message": "no such file"}}},
+        {"type": "tool", "id": "c3", "name": "bash", "time": {"created": _NOW_MS},
+         "state": {"status": "streaming", "input": "{\"comm"}},
+    ]})
+    db.assistant(_SID, text="Done.", tokens=_tokens())
+    db.idle(_SID)
+    events = reader.parse_activity(db.path, seen)
+
+    user, first, second, end = events
+    assert user.entries == [] and first.entries == []  # nothing before the first step
+    assert second.entries == [
+        {"kind": "text", "text": "Let me look."},
+        tool_call_entry("c1", "bash", {"command": "ls"}),
+        tool_result_entry("c1", "a.py\n[file:///ws/b.png]"),
+        tool_call_entry("c2", "read", {"path": "x"}),
+        tool_result_entry("c2", "no such file", is_error=True),
+        tool_call_entry("c3", "bash", "{\"comm"),
+    ]
+    assert end.event_type == "turn_complete" and end.text == "Done." and end.entries == []
+
+
+def test_v2_prompt_images_become_image_steps(data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import base64
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    reader = OpencodeLogReader()
+    db = _Db(data_dir / "opencode.db")
+    db.session(_SID, "/ws")
+    seen: set[str] = set()
+    reader.parse_activity(db.path, seen)
+
+    png = base64.b64encode(b"\x89PNG-v2").decode()
+    db.message(_SID, "user", {"text": "look", "files": [
+        {"data": png, "mime": "image/png", "source": {"type": "inline"}, "name": "clip.png"},
+        {"data": base64.b64encode(b"notes").decode(), "mime": "text/plain", "source": {"type": "inline"}},
+    ], "agents": [], "skills": []})
+    (user,) = reader.parse_activity(db.path, seen)
+
+    assert user.detail == "user" and user.text == "look"
+    (image,) = user.entries
+    assert image["label"] == "[Image #1]"
+    assert Path(image["path"]).read_bytes() == b"\x89PNG-v2"

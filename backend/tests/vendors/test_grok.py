@@ -566,3 +566,79 @@ def test_turns_filter_on_session_id(_grok_home: Path) -> None:
     ])
     assert [t.total for t in reader.turns_for_session(path, SID)] == [11]
     assert [t.total for t in reader.turns_for_session(path, "other-session")] == [108]
+
+
+# ── Formatted-view steps (entries) ──────────────────────────────────────────
+
+def _tool_call(n: int, call_id: str, name: str, raw_input: dict) -> dict:
+    return _record("tool_call", n, toolCallId=call_id, title=f"{name} title", rawInput=raw_input,
+                   _meta={"x.ai/tool": {"version": 1, "name": name, "kind": "execute"}})
+
+
+def _tool_done(n: int, call_id: str, status: str = "completed", **fields) -> dict:
+    return _record("tool_call_update", n, toolCallId=call_id, status=status, **fields)
+
+
+def test_tool_calls_and_results_become_steps(_grok_home: Path) -> None:
+    from agent_team_backend.log_readers.base import tool_call_entry, tool_result_entry
+
+    text = {"type": "content", "content": {"type": "text", "text": "a.py"}}
+    path = _write(_grok_home, [
+        _user(1, "run it"),
+        _agent(2, "Let me look. "),
+        _tool_call(3, "c1", "Bash", {"command": "ls"}),
+        # An in-progress update (richer input, no status) is not a result.
+        _record("tool_call_update", 4, toolCallId="c1", title="ls", rawInput={"command": "ls"}),
+        _tool_done(5, "c1", content=[text], rawOutput={"type": "Bash", "exit_code": 0}),
+        _tool_call(6, "c2", "Bash", {"command": "false"}),
+        _tool_done(7, "c2", content=[text], rawOutput={"type": "Bash", "exit_code": 1}),
+        _tool_call(8, "c3", "SearchReplace", {"path": "a.py"}),
+        _tool_done(9, "c3", content=[{"type": "diff", "path": "/ws/a.py", "oldText": "a", "newText": "b"}]),
+        _tool_call(10, "c4", "ListDir", {"path": "."}),
+        _tool_done(11, "c4", rawOutput={"type": "ListDir", "Content": {"content": "x"}}),
+        _tool_call(12, "c5", "MCP", {}),
+        _tool_done(13, "c5", status="failed"),
+        _agent(14, "Done."),
+        _turn(15),
+    ])
+    events = GrokLogReader().parse_activity(path, set())
+    steps = [s for e in events for s in e.entries]
+    assert steps == [
+        tool_call_entry("c1", "Bash", {"command": "ls"}),
+        tool_result_entry("c1", "a.py"),
+        tool_call_entry("c2", "Bash", {"command": "false"}),
+        tool_result_entry("c2", "a.py", is_error=True),
+        tool_call_entry("c3", "SearchReplace", {"path": "a.py"}),
+        tool_result_entry("c3", "Edited /ws/a.py"),
+        tool_call_entry("c4", "ListDir", {"path": "."}),
+        tool_result_entry("c4", json.dumps({"type": "ListDir", "Content": {"content": "x"}})),
+        tool_call_entry("c5", "MCP", {}),
+        tool_result_entry("c5", "", is_error=True),
+    ]
+    tool_events = [e for e in events if e.entries]
+    assert all(e.event_type == "agent_active" and e.detail.startswith("tool_call") for e in tool_events)
+    assert len({e.dedup_key for e in events}) == len(events)
+    # The reply is still the turn's text, untouched by the steps.
+    assert events[-1].event_type == "turn_complete" and events[-1].text == "Let me look. Done."
+    assert events[-1].entries == []
+
+
+def test_prompt_image_chunks_become_image_steps(_grok_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import base64
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"\x89PNG")
+    png = base64.b64encode(b"\x89PNG-acp").decode()
+    path = _write(_grok_home, [
+        _user(1, "look"),
+        _record("user_message_chunk", 2, content={"type": "image", "mimeType": "image/png", "data": png}),
+        _record("user_message_chunk", 3, content={"type": "image", "mimeType": "image/png", "uri": f"file://{shot}"}),
+        _agent(4, "Nice."),
+        _turn(5),
+    ])
+    events = GrokLogReader().parse_activity(path, set())
+    images = [s for e in events for s in e.entries]
+    assert [i["label"] for i in images] == ["[Image #1]", "[Image #2]"]
+    assert Path(images[0]["path"]).read_bytes() == b"\x89PNG-acp"
+    assert images[1]["path"] == str(shot)

@@ -65,13 +65,61 @@ from ..log_readers.base import (
     LogReader,
     TokenUsage,
     activity_high_water,
+    image_entry,
     join_text_blocks,
+    prompt_entry,
     read_jsonl_tail,
     set_activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     user_prompt_text,
 )
+from ..log_readers import rich_images
 
 log = logging.getLogger("agent_team_backend.log_readers.pi")
+
+
+def _image_steps(content: object) -> list[dict]:
+    """The base64 `image` blocks of a message, as Formatted-view steps."""
+    if not isinstance(content, list):
+        return []
+    paths = [
+        rich_images.store_inline(str(block.get("mimeType") or ""), block.get("data"))
+        for block in content
+        if isinstance(block, dict) and block.get("type") == "image"
+    ]
+    return [image_entry(f"[Image #{n}]", path) for n, path in enumerate(paths, 1)]
+
+
+def _assistant_steps(msg: dict) -> list[dict]:
+    """An assistant message's steps: the tools it calls and, when it stops
+    to call them (stopReason "toolUse"), its words. Any other stopReason
+    ends the turn, so its words are the reply, not a step."""
+    mid_turn = str(msg.get("stopReason") or "") == "toolUse"
+    entries: list[dict] = []
+    for block in msg.get("content") or []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text" and mid_turn and str(block.get("text") or "").strip():
+            entries.append(text_entry(str(block["text"])))
+        elif block.get("type") == "toolCall":
+            entries.append(tool_call_entry(
+                str(block.get("id") or ""), str(block.get("name") or ""), block.get("arguments"),
+            ))
+    return entries
+
+
+def _tool_result_steps(msg: dict) -> list[dict]:
+    """A `toolResult` message: what the tool returned, and its images."""
+    content = msg.get("content")
+    return [
+        tool_result_entry(
+            str(msg.get("toolCallId") or ""), join_text_blocks(content, "text"),
+            is_error=bool(msg.get("isError")),
+        ),
+        *_image_steps(content),
+    ]
 
 # Rewrites re-read the WHOLE file, so the dedup window must cover far more
 # than the append-tail case other vendors need (qwen keeps 64).
@@ -440,8 +488,9 @@ class PiLogReader(LogReader):
         only parses the ---MSG-START--- protocol out of a turn_complete that
         has text, and Pi has no MCP support to offer the alternative route.
 
-        Non-message entries (tool results, compaction, branch summaries) are
-        not user-visible activity."""
+        A tool result also emits `agent_active`, carrying its step for the
+        Formatted view; it leaves the turn state alone. Non-message entries
+        (compaction, branch summaries) are not user-visible activity."""
         out: list[ActivityEvent] = []
         header = self._header(path)
         session_id = str(header.get("id") or "") or self._fallback_id(path)
@@ -506,10 +555,19 @@ class PiLogReader(LogReader):
                         continue
                     msg = rec.get("message")
                     role = str(msg.get("role") or "") if isinstance(msg, dict) else ""
-                    if role in ("user", "assistant"):
+                    if role == "toolResult":
+                        # Display only: the turn state is untouched.
+                        out.append(ActivityEvent(
+                            vendor="pi", event_type="agent_active",
+                            cwd=cwd, session_id=session_id, file_path=str(path),
+                            dedup_key=key, timestamp=str(rec.get("timestamp") or ""),
+                            detail=role, entries=_tool_result_steps(msg),
+                        ))
+                    elif role in ("user", "assistant"):
                         # User message content is either a plain string or text
                         # blocks; carry it so the frontend can name the pane.
                         text = ""
+                        entries: list[dict] = []
                         entry_ts = str(rec.get("timestamp") or "")
                         if role == "user":
                             # A new message closes the previous turn (if open).
@@ -521,6 +579,9 @@ class PiLogReader(LogReader):
                             text = user_prompt_text(
                                 join_text_blocks(msg.get("content"), "text")
                             )
+                            if text:
+                                entries = [prompt_entry(getattr(text, "full", "") or text)]
+                            entries += _image_steps(msg.get("content"))
                         else:
                             # An assistant entry with no preceding user message (a
                             # resumed session joined mid-turn) still opens a turn.
@@ -531,13 +592,14 @@ class PiLogReader(LogReader):
                             reply = join_text_blocks(msg.get("content"), "text").strip()
                             if reply:
                                 last_text = _cap_text(reply)
+                            entries = _assistant_steps(msg)
                         out.append(ActivityEvent(
                             vendor="pi",
                             event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key,
                             timestamp=str(rec.get("timestamp") or ""),
-                            detail=role, text=text,
+                            detail=role, text=text, entries=entries,
                         ))
 
                 # The latest turn has no following message; flush it once the file

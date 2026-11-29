@@ -388,9 +388,9 @@ def test_legacy_checkpoint_suppresses_first_rewrite_only(
 # ─────────────────────────── activity ────────────────────────────────────────
 
 def test_parse_activity_user_and_assistant_only(fake_pi_root: Path) -> None:
-    """user/assistant messages are activity; the header, compaction records
-    and non-user/assistant roles are not. Pi logs carry no end-of-turn
-    signal, so no turn_complete is ever emitted."""
+    """user/assistant messages are activity, and a tool result carries its
+    Formatted-view step; the header and compaction records are not. Pi logs
+    carry no end-of-turn signal, so no turn_complete is ever emitted."""
     reader = PiLogReader()
     f = _session_file(fake_pi_root)
     _write_jsonl(f, [
@@ -405,6 +405,7 @@ def test_parse_activity_user_and_assistant_only(fake_pi_root: Path) -> None:
     assert [(e.event_type, e.detail) for e in events] == [
         ("agent_active", "user"),
         ("agent_active", "assistant"),
+        ("agent_active", "toolResult"),
     ]
     assert all(e.session_id == _SID and e.cwd == _CWD for e in events)
 

@@ -222,3 +222,91 @@ def test_both_vendors_override_the_inert_base(reader_cls) -> None:
     # messaging gate open. Kilo gets the override by inheritance, so this also
     # guards against the fork drifting into its own (missing) implementation.
     assert reader_cls.parse_activity is not LogReader.parse_activity
+
+
+# ── Formatted-view steps (entries) ─────────────────────────────────────────
+
+# A tool part as opencode leaves it once the call has finished: the row was
+# UPDATEd in place from pending/running, so only the step's end sees this.
+def _tool(call_id: str, name: str, status: str, **state) -> dict:
+    return {"type": "tool", "callID": call_id, "tool": name,
+            "state": {"status": status, "input": {"command": "ls"}, **state}}
+
+
+def test_a_tool_step_carries_its_words_calls_and_results(tmp_path: Path, monkeypatch) -> None:
+    from agent_team_backend.log_readers.base import tool_call_entry, tool_result_entry
+
+    turn = [
+        {"role": "user", "message_id": "m_u", "data": {"type": "text", "text": "run it"}},
+        {"message_id": "m_a", "data": {"type": "step-start"}},
+        {"message_id": "m_a", "data": {"type": "text", "text": "Let me look."}},
+        {"message_id": "m_a", "data": _tool("c1", "bash", "completed", output="a.py")},
+        {"message_id": "m_a", "data": _tool("c2", "read", "error", error="no such file")},
+        {"message_id": "m_a", "data": {"type": "step-finish", "reason": "tool-calls"}},
+        {"message_id": "m_b", "data": {"type": "step-start"}},
+        {"message_id": "m_b", "data": {"type": "text", "text": "Done."}},
+        {"message_id": "m_b", "data": {"type": "step-finish", "reason": "stop"}},
+    ]
+    reader, db = _reader_rooted_at(tmp_path, monkeypatch, turn)
+    events = reader.parse_activity(db, {"opencode_part::0"})
+    pause = next(e for e in events if e.detail == "step-finish:tool-calls")
+    assert pause.entries == [
+        {"kind": "text", "text": "Let me look."},
+        tool_call_entry("c1", "bash", {"command": "ls"}),
+        tool_result_entry("c1", "a.py"),
+        tool_call_entry("c2", "read", {"command": "ls"}),
+        tool_result_entry("c2", "no such file", is_error=True),
+    ]
+    # The turn end keeps only its reply: the fold reads a turn_complete with
+    # steps as a step, not as the reply.
+    end = events[-1]
+    assert end.event_type == "turn_complete" and end.text == "Done." and end.entries == []
+    # Every other event is unchanged.
+    assert [e.entries for e in events if e is not pause] == [[]] * (len(events) - 1)
+
+
+def test_a_tool_still_running_at_its_step_end_shows_its_call_only(tmp_path: Path, monkeypatch) -> None:
+    turn = [
+        {"message_id": "m_a", "data": _tool("c1", "bash", "running")},
+        {"message_id": "m_a", "data": {"type": "step-finish", "reason": "tool-calls"}},
+    ]
+    reader, db = _reader_rooted_at(tmp_path, monkeypatch, turn)
+    events = reader.parse_activity(db, {"opencode_part::0"})
+    assert [s["kind"] for s in events[-1].entries] == ["tool_call"]
+
+
+def test_a_second_step_in_one_message_reports_only_its_own_parts(tmp_path: Path, monkeypatch) -> None:
+    turn = [
+        {"message_id": "m_a", "data": _tool("c1", "bash", "completed", output="one")},
+        {"message_id": "m_a", "data": {"type": "step-finish", "reason": "tool-calls"}},
+        {"message_id": "m_a", "data": _tool("c2", "bash", "completed", output="two")},
+        {"message_id": "m_a", "data": {"type": "step-finish", "reason": "tool-calls"}},
+    ]
+    reader, db = _reader_rooted_at(tmp_path, monkeypatch, turn)
+    events = reader.parse_activity(db, {"opencode_part::0"})
+    assert [[s["id"] for s in e.entries] for e in events if e.entries] == [["c1", "c1"], ["c2", "c2"]]
+
+
+def test_prompt_images_become_image_steps(tmp_path: Path, monkeypatch) -> None:
+    import base64
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    shot = tmp_path / "shot one.png"
+    shot.write_bytes(b"\x89PNG")
+    png = base64.b64encode(b"\x89PNG-inline").decode()
+    turn = [
+        {"role": "user", "message_id": "m_u", "data": {"type": "text", "text": "look"}},
+        {"role": "user", "message_id": "m_u", "data": {
+            "type": "file", "mime": "image/png", "filename": "clip.png", "url": f"data:image/png;base64,{png}"}},
+        {"role": "user", "message_id": "m_u", "data": {
+            "type": "file", "mime": "text/plain", "filename": "a.txt", "url": "file:///ws/a.txt"}},
+        {"role": "user", "message_id": "m_u", "data": {
+            "type": "file", "mime": "image/png", "filename": "shot.png", "url": "file://" + str(shot).replace(" ", "%20")}},
+    ]
+    reader, db = _reader_rooted_at(tmp_path, monkeypatch, turn)
+    events = reader.parse_activity(db, {"opencode_part::0"})
+    images = [s for e in events for s in e.entries]
+    assert [i["label"] for i in images] == ["[Image #1]", "[Image #2]"]
+    assert Path(images[0]["path"]).read_bytes() == b"\x89PNG-inline"
+    assert Path(images[0]["path"]).parent == tmp_path / "data" / "rich-images"
+    assert images[1]["path"] == str(shot)
