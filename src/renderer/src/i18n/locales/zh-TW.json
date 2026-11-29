@@ -763,7 +763,13 @@
       "copy": "複製",
       "copied": "已複製",
       "you": "你",
-      "truncated": "…（內容過長已截斷，完整內容請切回終端）"
+      "truncated": "…（內容過長已截斷，完整內容請切回終端）",
+      "interrupt": {
+        "running": "執行中…",
+        "hint": "Esc 中斷",
+        "stop": "中斷",
+        "stop-title": "中斷 agent，和側欄的 STOP 相同"
+      }
     }
   },
   "action": {

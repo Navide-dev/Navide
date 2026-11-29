@@ -763,7 +763,13 @@
       "copy": "Copy",
       "copied": "Copied",
       "you": "You",
-      "truncated": "…(cut here — switch back to Terminal for the full reply)"
+      "truncated": "…(cut here — switch back to Terminal for the full reply)",
+      "interrupt": {
+        "running": "Working…",
+        "hint": "Esc to interrupt",
+        "stop": "Stop",
+        "stop-title": "Interrupt the agent — the same as STOP in the sidebar"
+      }
     }
   },
   "action": {

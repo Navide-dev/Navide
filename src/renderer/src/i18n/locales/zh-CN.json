@@ -763,7 +763,13 @@
       "copy": "复制",
       "copied": "已复制",
       "you": "你",
-      "truncated": "…（内容过长已截断，完整内容请切回终端）"
+      "truncated": "…（内容过长已截断，完整内容请切回终端）",
+      "interrupt": {
+        "running": "运行中…",
+        "hint": "Esc 中断",
+        "stop": "中断",
+        "stop-title": "中断 agent，与侧栏的 STOP 相同"
+      }
     }
   },
   "action": {

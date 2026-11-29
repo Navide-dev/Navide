@@ -763,7 +763,13 @@
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
-      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)"
+      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
+      "interrupt": {
+        "running": "En cours…",
+        "hint": "Échap pour interrompre",
+        "stop": "Arrêter",
+        "stop-title": "Interrompt l’agent — comme STOP dans la barre latérale"
+      }
     }
   },
   "action": {

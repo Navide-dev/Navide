@@ -763,7 +763,13 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "you": "Du",
-      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)"
+      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
+      "interrupt": {
+        "running": "Läuft…",
+        "hint": "Esc zum Unterbrechen",
+        "stop": "Stopp",
+        "stop-title": "Agent unterbrechen – wie STOP in der Seitenleiste"
+      }
     }
   },
   "action": {

@@ -763,7 +763,13 @@
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "you": "Bạn",
-      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)"
+      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "interrupt": {
+        "running": "Đang chạy…",
+        "hint": "Esc để ngắt",
+        "stop": "Dừng",
+        "stop-title": "Ngắt agent — giống STOP ở thanh bên"
+      }
     }
   },
   "action": {
