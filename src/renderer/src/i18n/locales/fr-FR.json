@@ -13081,7 +13081,7 @@
       "retire-failed": "The old pane could not be put away; close it yourself when you are done."
     },
     "create": {
-      "title": "New commander",
+      "title": "Create Navide bot",
       "upgrade-title": "Upgrade to commander",
       "name": "Name",
       "name-placeholder": "e.g. Release commander",
@@ -13093,13 +13093,47 @@
       "cli": "CLI",
       "model": "Model",
       "model-placeholder": "Empty = the account's default",
-      "stall": "Stall alert after (minutes)",
       "pane": "Upgrade an existing pane",
-      "pane-none": "No pane (a new commander)",
       "upgrade-note": "The pane keeps running. Its Telegram binding and schedules move to the commander, and come back if you downgrade it.",
       "submit-create": "Create",
       "submit-upgrade": "Upgrade",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "avatar": "Change icon and colour",
+      "account": "Account",
+      "account-default": "The CLI's default account",
+      "machine": "Runs on",
+      "machine-local": "This computer",
+      "machine-remote-next": "Other devices on Navide Cloud (next version)",
+      "bindings": "Bindings",
+      "bindings-later": "Telegram chats and schedules can be set on the bot's Bindings tab after it is created.",
+      "template": "Template",
+      "template-option": "{name} template",
+      "opening": "Opening the bot's pane…",
+      "body-timeout": "The bot's pane did not open in time. If it opens later, use Upgrade to commander from its pane menu.",
+      "body-failed": "The pane opened, but making it a bot failed ({error}). Use Upgrade to commander from its pane menu to try again.",
+      "tpl": {
+        "blank": {
+          "label": "Blank"
+        },
+        "release": {
+          "label": "Release commander",
+          "name": "Release commander",
+          "duty": "Runs releases. Watches CI, keeps the release report up to date and tells the team when a version ships.",
+          "binding": "Suggested bindings are a Telegram chat and a watchdog schedule."
+        },
+        "support": {
+          "label": "Support reply bot",
+          "name": "Support reply bot",
+          "duty": "Drafts replies to customer messages for a person to review and flags anything urgent. Never sends a reply without approval.",
+          "binding": "Suggested binding is the support Telegram chat."
+        },
+        "daily": {
+          "label": "Daily report",
+          "name": "Daily report",
+          "duty": "Every morning, sums up yesterday's progress, open items and anything stuck in one short report.",
+          "binding": "Suggested bindings are a morning schedule and a Telegram chat."
+        }
+      }
     },
     "action": {
       "upgrade": "Upgrade to commander",
@@ -13134,6 +13168,9 @@
       "no-task": "(no task text recorded)",
       "focus-dispatcher": "Go to dispatcher",
       "open-commander": "Commander details"
+    },
+    "bot": {
+      "menu": "Navide bot"
     }
   }
 }
