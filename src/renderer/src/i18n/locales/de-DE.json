@@ -751,7 +751,15 @@
       "terminal-title": "Das unveränderte Terminal anzeigen",
       "rich-title": "Die Antworten des Agenten formatiert anzeigen",
       "unsupported": "Die formatierte Ansicht ist für diesen Bereich nicht verfügbar: Navide kann den Text der Runden dieser CLI nicht lesen.",
-      "empty": "Zeigt Antworten, seit dieses Fenster geöffnet wurde. Den vollständigen Verlauf siehst du im Terminal.",
+      "empty": "In dieser Sitzung gibt es noch keine Antworten. Sie erscheinen hier, sobald der Agent einen Durchgang abschließt.",
+      "loading": "Unterhaltung wird geladen …",
+      "reload": "Unterhaltung aus dem Protokoll der CLI neu laden",
+      "load-older": "Frühere Antworten anzeigen",
+      "unavailable": {
+        "no-session": "Für diesen Bereich gibt es noch keine Sitzung, die Navide lesen kann; hier erscheinen nur Antworten ab jetzt. Den vollständigen Verlauf siehst du im Terminal.",
+        "file-missing": "Die Protokolldatei dieser Sitzung wurde nicht gefunden; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Den vollständigen Verlauf siehst du im Terminal.",
+        "failed": "Das Protokoll dieser CLI ließ sich nicht lesen; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Versuche es mit ↻ erneut oder wechsle zum Terminal."
+      },
       "copy": "Kopieren",
       "copied": "Kopiert",
       "you": "Du",

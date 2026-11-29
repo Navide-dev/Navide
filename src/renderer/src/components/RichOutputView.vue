@@ -2,53 +2,96 @@
 // The rich output view of a CLI pane: its recent turns with each reply's
 // Markdown rendered. Laid over the terminal as a sibling of .xterm-host, so
 // the terminal is never resized, redrawn or cleared by switching views.
-import { computed, nextTick, ref, watch } from 'vue'
+// Opening it reads the turns from before this window opened back from the
+// CLI's own log; what it already holds shows at once while that runs.
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
+import { richTurnsKey } from '../composables/useRichTurns'
 
-const props = defineProps<{ turns: readonly RichTurn[] }>()
+const props = defineProps<{ turns: readonly RichTurn[]; paneId?: string }>()
 const { t } = useI18n()
+const store = inject(richTurnsKey, null)
 
 // Per turn, the reply it was last rendered from: a turn's reply is filled in
 // place when its turn ends, so the cache is checked against the text itself.
-const cache = new Map<number, { reply: string; out: RenderedMarkdown }>()
+// Module-wide, so switching back to this view renders nothing it has seen.
+const RENDER_CACHE_MAX = 600
+const cache = new Map<number, { reply: string; copy: string; out: RenderedMarkdown }>()
 
 const rendered = computed(() => {
   const copy = t('pane.rich.copy')
-  const live = new Set<number>()
-  const list = props.turns.map((turn) => {
-    live.add(turn.id)
+  return props.turns.map((turn) => {
     if (!turn.reply) return { turn, out: null }
     let hit = cache.get(turn.id)
-    if (!hit || hit.reply !== turn.reply) {
-      hit = { reply: turn.reply, out: renderMarkdown(turn.reply, { copy }) }
+    if (!hit || hit.reply !== turn.reply || hit.copy !== copy) {
+      hit = { reply: turn.reply, copy, out: renderMarkdown(turn.reply, { copy }) }
+      cache.set(turn.id, hit)
+      while (cache.size > RENDER_CACHE_MAX) cache.delete(cache.keys().next().value as number)
+    } else {
+      // Most recently used last, so the oldest unseen entries go first.
+      cache.delete(turn.id)
       cache.set(turn.id, hit)
     }
     return { turn, out: hit.out }
   })
-  for (const id of cache.keys()) if (!live.has(id)) cache.delete(id)
-  return list
+})
+
+const history = computed(() => (props.paneId && store ? store.historyFor(props.paneId) : null))
+const hasOlder = computed(() => !!props.paneId && !!store?.hasOlder(props.paneId))
+const unavailable = computed(() => {
+  const h = history.value
+  if (h?.status !== 'error') return ''
+  const code = ['no-session', 'file-missing'].includes(h.error) ? h.error : 'failed'
+  return t(`pane.rich.unavailable.${code}`)
 })
 
 const scroller = ref<HTMLElement | null>(null)
 let pinnedToBottom = true
 
+// Set while an earlier page is merged in: the distance from the bottom to
+// keep, so the reply being read stays where it is as turns land above it.
+let keepFromBottom: number | null = null
+
 function onScroll(): void {
   const el = scroller.value
-  if (el) pinnedToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+  if (!el) return
+  pinnedToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+  if (el.scrollTop < 40 && hasOlder.value) void loadOlder()
 }
 
 watch(
   rendered,
   () => {
-    if (!pinnedToBottom) return
     void nextTick(() => {
       const el = scroller.value
-      if (el) el.scrollTop = el.scrollHeight
+      if (!el) return
+      if (keepFromBottom !== null) {
+        el.scrollTop = el.scrollHeight - keepFromBottom
+        keepFromBottom = null
+      } else if (pinnedToBottom) {
+        el.scrollTop = el.scrollHeight
+      }
     })
   },
   { immediate: true }
 )
+
+function reload(): void {
+  if (props.paneId) void store?.load(props.paneId)
+}
+
+async function loadOlder(): Promise<void> {
+  const el = scroller.value
+  if (!props.paneId || !store || history.value?.busy) return
+  const before = props.turns
+  if (el) keepFromBottom = el.scrollHeight - el.scrollTop
+  await store.loadOlder(props.paneId)
+  // Nothing landed, so no render will consume it: scroll as usual again.
+  if (props.turns === before) keepFromBottom = null
+}
+
+onMounted(reload)
 
 /** Never navigate the window or open a new one: an http(s) link opens in the
  *  browser. True when the event was on a link. */
@@ -85,9 +128,33 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 
 <template>
   <div ref="scroller" class="rich-output" data-testid="rich-output" @scroll.passive="onScroll">
-    <p v-if="rendered.length === 0" class="rich-empty" data-testid="rich-empty">{{ $t('pane.rich.empty') }}</p>
+    <div v-if="history" class="rich-bar">
+      <button
+        v-if="hasOlder"
+        type="button"
+        class="rich-bar-btn"
+        data-testid="rich-load-older"
+        :disabled="history.busy"
+        @click="loadOlder"
+      >{{ $t('pane.rich.load-older') }}</button>
+      <button
+        type="button"
+        class="rich-bar-btn rich-reload"
+        :class="{ spinning: history.busy }"
+        data-testid="rich-reload"
+        :disabled="history.busy"
+        :title="$t('pane.rich.reload')"
+        :aria-label="$t('pane.rich.reload')"
+        @click="reload"
+      >↻</button>
+    </div>
+    <template v-if="rendered.length === 0">
+      <p v-if="history?.status === 'loading'" class="rich-empty" data-testid="rich-loading">{{ $t('pane.rich.loading') }}</p>
+      <p v-else-if="unavailable" class="rich-empty" data-testid="rich-unavailable">{{ unavailable }}</p>
+      <p v-else class="rich-empty" data-testid="rich-empty">{{ $t('pane.rich.empty') }}</p>
+    </template>
     <template v-else>
-      <p class="rich-note">{{ $t('pane.rich.empty') }}</p>
+      <p v-if="unavailable" class="rich-note" data-testid="rich-unavailable">{{ unavailable }}</p>
       <section v-for="item in rendered" :key="item.turn.id" class="rich-turn">
         <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
           <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
@@ -122,6 +189,32 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   font-size: var(--font-xs);
 }
 .rich-note { margin: 0 0 12px; }
+.rich-bar {
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 0;
+  overflow: visible;
+}
+.rich-bar-btn {
+  height: 22px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: var(--font-2xs);
+  padding: 0 8px;
+  cursor: pointer;
+}
+.rich-bar-btn:hover:not(:disabled) { border-color: var(--accent-focus); color: var(--text-primary); }
+.rich-bar-btn:disabled { cursor: default; opacity: 0.7; }
+.rich-reload { width: 22px; padding: 0; font-size: var(--font-xs); }
+.rich-reload.spinning { animation: rich-spin 0.9s linear infinite; }
+@keyframes rich-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rich-reload.spinning { animation: none; } }
 .rich-truncated {
   margin: 4px 0 0;
   color: var(--text-secondary);

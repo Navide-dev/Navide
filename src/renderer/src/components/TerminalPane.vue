@@ -1362,6 +1362,7 @@ onMounted(() => {
       v-if="richMode && richSupported"
       :style="{ top: richTop + 'px' }"
       :turns="richTurnList"
+      :pane-id="paneId"
       @mousedown.left="emit('set-focus')"
     />
     <!-- Sibling of .xterm-host, never inside it (xterm owns that subtree). -->

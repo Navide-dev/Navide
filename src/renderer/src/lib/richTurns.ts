@@ -7,8 +7,8 @@
  *   prompt  agent_active whose detail is a user-prompt detail (<= 500 chars)
  *   reply   turn_complete text: the turn's final assistant message
  *
- * Only turns seen since this window opened are known; the terminal keeps the
- * full history.
+ * Turns from before this window opened are read back from the same log on
+ * demand (`rich.history`, see mergeHistory); the terminal keeps everything.
  */
 import { Marked, type Tokens } from 'marked'
 import DOMPurify from 'dompurify'
@@ -36,6 +36,8 @@ export const RICH_OUTPUT_VENDORS: ReadonlySet<string> = new Set([
 
 /** Turns kept per pane; older ones stay in the terminal. */
 export const RICH_TURNS_MAX = 50
+/** Turns a pane may hold once earlier pages were read back on request. */
+export const RICH_HISTORY_MAX_TURNS = 300
 /** A longer reply is cut here and marked truncated. */
 export const RICH_TURN_MAX_CHARS = 100_000
 /** Per pane, all kept turns together; the oldest go first past this. */
@@ -51,6 +53,17 @@ export interface RichTurn {
   prompt: string
   reply: string
   /** The reply was cut at RICH_TURN_MAX_CHARS; the terminal has all of it. */
+  truncated?: boolean
+  /** Index of this turn in its session log, when it was read back from it
+   *  (`rich.history`); absent for a turn only seen live. */
+  seq?: number
+}
+
+/** One turn as `rich.history` returns it. */
+export interface HistoryTurn {
+  index: number
+  prompt: string
+  reply: string
   truncated?: boolean
 }
 
@@ -73,7 +86,7 @@ export function acceptsRichTurns(pane: { isLogin?: boolean } | undefined): boole
 /** Fold one `agent.activity` event into the pane's turn list, in place.
  *  Returns true when the list changed. Events without text (hook events,
  *  tool calls) are ignored. */
-export function applyActivity(turns: RichTurn[], ev: ActivityLike): boolean {
+export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RICH_TURNS_MAX): boolean {
   const raw = typeof ev.text === 'string' ? ev.text : ''
   if (!raw.trim()) return false
   const truncated = raw.length > RICH_TURN_MAX_CHARS
@@ -89,13 +102,81 @@ export function applyActivity(turns: RichTurn[], ev: ActivityLike): boolean {
   } else {
     return false
   }
-  if (turns.length > RICH_TURNS_MAX) turns.splice(0, turns.length - RICH_TURNS_MAX)
+  trimTurns(turns, maxTurns)
+  return true
+}
+
+/** Drop the oldest turns past `maxTurns` or past RICH_PANE_MAX_CHARS, in place. */
+function trimTurns(turns: RichTurn[], maxTurns: number): void {
+  if (turns.length > maxTurns) turns.splice(0, turns.length - maxTurns)
   let total = turns.reduce((n, t) => n + t.prompt.length + t.reply.length, 0)
   while (total > RICH_PANE_MAX_CHARS && turns.length > 1) {
     const dropped = turns.shift()!
     total -= dropped.prompt.length + dropped.reply.length
   }
-  return true
+}
+
+/** Whether a turn seen live and a turn read back from the log are the same
+ *  one. Either side may be a step behind: the read may predate the reply,
+ *  or the live view may not have seen the turn end yet. */
+function sameTurn(a: RichTurn, b: HistoryTurn): boolean {
+  if (a.prompt !== b.prompt) return false
+  if (a.reply === b.reply) return true
+  return !!a.prompt && (!a.reply || !b.reply)
+}
+
+/** The pane's turns with one `rich.history` page merged in; a new array.
+ *
+ *  newest: the page replaces what the list held for that stretch of the log.
+ *  A turn already shown keeps its id (no re-render, nothing jumps), turns
+ *  seen live after the read stay after it, and earlier pages stay before it.
+ *  older: the page goes in front of the oldest turn read back so far. */
+export function mergeHistory(
+  current: readonly RichTurn[],
+  page: readonly HistoryTurn[],
+  mode: 'newest' | 'older',
+  maxTurns = RICH_TURNS_MAX
+): RichTurn[] {
+  if (mode === 'older') {
+    const first = current.find((t) => t.seq !== undefined)?.seq ?? Infinity
+    const older = page.filter((h) => h.index < first).map((h) => fromHistory(h))
+    const next = [...older, ...current]
+    trimTurns(next, maxTurns)
+    return next
+  }
+  const pageStart = page.length ? page[0].index : Infinity
+  const before = current.filter((t) => t.seq !== undefined && t.seq < pageStart)
+  const rest = current.filter((t) => !before.includes(t))
+  const used = new Set<RichTurn>()
+  let from = 0
+  const merged = page.map((h) => {
+    // In order and one-to-one, so a repeated prompt ("continue") pairs with
+    // its own turn rather than the first one like it.
+    for (let i = from; i < rest.length; i++) {
+      const t = rest[i]
+      if (t.seq === h.index || (t.seq === undefined && sameTurn(t, h))) {
+        used.add(t)
+        from = i + 1
+        const reply = h.reply || t.reply
+        const truncated = h.reply ? h.truncated : t.truncated
+        if (t.seq === h.index && t.reply === reply && t.prompt === h.prompt && t.truncated === truncated) return t
+        return { ...t, prompt: h.prompt, reply, truncated, seq: h.index }
+      }
+    }
+    return fromHistory(h)
+  })
+  // Unmatched live turns came in after the read; an unmatched turn read back
+  // earlier is superseded by this page.
+  const live = rest.filter((t) => !used.has(t) && t.seq === undefined)
+  const next = [...before, ...merged, ...live]
+  trimTurns(next, maxTurns)
+  return next
+}
+
+function fromHistory(h: HistoryTurn): RichTurn {
+  const turn: RichTurn = { id: nextTurnId++, prompt: h.prompt, reply: h.reply, seq: h.index }
+  if (h.truncated) turn.truncated = true
+  return turn
 }
 
 // ── Markdown ────────────────────────────────────────────────────────────────

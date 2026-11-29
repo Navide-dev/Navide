@@ -1,0 +1,233 @@
+"""rich.history: a pane's recent turns read back from its CLI's own log.
+
+The rich output view only sees `agent.activity` from the moment its window
+opened; this is how it fills in what came before. Pinned here: the pane
+resolves through the live-scan registry (same as tokens.turns), the fold is
+the frontend's (prompt + final reply per turn), paging from the newest end,
+the error codes, that a sign-in pane is refused, that the parse runs on the
+live-scan worker, and that real Claude and Codex logs come back as turns.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from agent_team_backend import app, login_panes
+from agent_team_backend.cli_vendors.claude import ClaudeLogReader
+from agent_team_backend.cli_vendors.codex import CodexLogReader
+from agent_team_backend.log_readers.base import ActivityEvent, LogReader
+
+
+class FakeWebSocket:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    async def send_json(self, payload: dict[str, Any]) -> None:
+        self.sent.append(payload)
+
+
+def _ev(event_type: str, text: str, detail: str = "", session_id: str = "sess-1") -> ActivityEvent:
+    return ActivityEvent(
+        vendor="fake", event_type=event_type, cwd="", session_id=session_id,
+        file_path="", dedup_key="", timestamp="2026-11-29T00:00:00Z", detail=detail, text=text,
+    )
+
+
+class _Reader(LogReader):
+    vendor = "fake"
+
+    def __init__(self) -> None:
+        self.events: list[ActivityEvent] = []
+        self.threads: list[str] = []
+
+    def project_dirs(self) -> list[Path]:
+        return []
+
+    def session_files(self) -> list[Path]:
+        return []
+
+    def parse_session_file(self, path: Path, seen_keys: set[str]) -> list:
+        return []
+
+    def parse_activity(self, path: Path, seen_keys: set[str]) -> list[ActivityEvent]:
+        assert not seen_keys  # replayed from the top, never the watcher's set
+        self.threads.append(threading.current_thread().name)
+        return list(self.events)
+
+
+@pytest.fixture()
+def reader(monkeypatch: pytest.MonkeyPatch) -> _Reader:
+    fake = _Reader()
+    monkeypatch.setattr(app, "_readers", [fake])
+    monkeypatch.setattr(app, "_live_scans", {})
+    app._history_cache.clear()
+    login_panes._reset_for_test()
+    return fake
+
+
+def _bind(tmp_path: Path, pane_id: str, session_id: str, *, vendor: str = "fake",
+          session_file: str | None = None) -> Path:
+    log = tmp_path / f"{session_id}.jsonl"
+    if session_file is None:
+        log.write_text("{}\n", encoding="utf-8")
+    app._live_scans[(str(tmp_path), session_id)] = {
+        "vendor": vendor, "session_id": session_id,
+        "session_file": str(log) if session_file is None else session_file,
+        "identity": "", "size": -1, "mtime": -1.0, "cursor": {},
+        "totals": {"input": 0, "output": 0, "calls": 0}, "panes": {pane_id},
+    }
+    return log
+
+
+async def _call(**payload: Any) -> dict[str, Any]:
+    session = app.Session(FakeWebSocket())  # type: ignore[arg-type]
+    await app.handle_message(session, {"id": "m1", "type": "rich.history", "payload": payload})
+    return session.websocket.sent[-1]  # type: ignore[attr-defined]
+
+
+async def test_turns_fold_like_the_live_view_and_run_on_the_live_scan_worker(
+    reader: _Reader, tmp_path: Path,
+) -> None:
+    reader.events = [
+        _ev("agent_active", "first", "user"),
+        _ev("agent_active", "", "tool_use"),          # no text: ignored
+        _ev("turn_complete", "reply one"),
+        _ev("turn_complete", "reply one"),            # a turn end seen twice
+        _ev("turn_complete", "reply without prompt"),
+        _ev("agent_active", "second", "prompt"),      # still running
+    ]
+    _bind(tmp_path, "pane-a", "sess-1")
+    frame = await _call(pane_id="pane-a")
+    assert frame["type"] == "rich.history.result"
+    reply = frame["payload"]
+    assert reply["ok"] is True
+    assert (reply["pane_id"], reply["vendor"], reply["session_id"]) == ("pane-a", "fake", "sess-1")
+    assert (reply["total"], reply["start"]) == (3, 0)
+    assert [(t["index"], t["prompt"], t["reply"]) for t in reply["turns"]] == [
+        (0, "first", "reply one"),
+        (1, "", "reply without prompt"),
+        (2, "second", ""),
+    ]
+    assert reader.threads and all(t.startswith("tokens-live-scan") for t in reader.threads)
+
+
+async def test_pages_from_the_newest_end(reader: _Reader, tmp_path: Path) -> None:
+    for n in range(7):
+        reader.events += [_ev("agent_active", f"p{n}", "user"), _ev("turn_complete", f"r{n}")]
+    _bind(tmp_path, "pane-a", "sess-1")
+    newest = (await _call(pane_id="pane-a", limit=3))["payload"]
+    assert (newest["total"], newest["start"]) == (7, 4)
+    assert [t["prompt"] for t in newest["turns"]] == ["p4", "p5", "p6"]
+    older = (await _call(pane_id="pane-a", limit=3, before=4))["payload"]
+    assert older["start"] == 1
+    assert [t["index"] for t in older["turns"]] == [1, 2, 3]
+    oldest = (await _call(pane_id="pane-a", limit=3, before=1))["payload"]
+    assert (oldest["start"], [t["prompt"] for t in oldest["turns"]]) == (0, ["p0"])
+
+
+async def test_a_long_reply_is_cut_and_marked(reader: _Reader, tmp_path: Path) -> None:
+    reader.events = [_ev("turn_complete", "x" * (app._HISTORY_REPLY_MAX_CHARS + 5))]
+    _bind(tmp_path, "pane-a", "sess-1")
+    turn = (await _call(pane_id="pane-a"))["payload"]["turns"][0]
+    assert len(turn["reply"]) == app._HISTORY_REPLY_MAX_CHARS
+    assert turn["truncated"] is True
+
+
+async def test_a_shared_store_keeps_only_this_sessions_events(reader: _Reader, tmp_path: Path) -> None:
+    reader.events = [
+        _ev("turn_complete", "mine", session_id="sess-1"),
+        _ev("turn_complete", "someone else's", session_id="sess-2"),
+    ]
+    _bind(tmp_path, "pane-a", "sess-1")
+    turns = (await _call(pane_id="pane-a"))["payload"]["turns"]
+    assert [t["reply"] for t in turns] == ["mine"]
+
+
+async def test_an_unchanged_log_is_read_once(reader: _Reader, tmp_path: Path) -> None:
+    reader.events = [_ev("turn_complete", "r")]
+    log = _bind(tmp_path, "pane-a", "sess-1")
+    await _call(pane_id="pane-a")
+    await _call(pane_id="pane-a")
+    assert len(reader.threads) == 1
+    log.write_text("{}\n{}\n", encoding="utf-8")  # it grew: read again
+    await _call(pane_id="pane-a")
+    assert len(reader.threads) == 2
+
+
+async def test_error_codes(reader: _Reader, tmp_path: Path) -> None:
+    assert (await _call())["payload"] == {"ok": False, "error": "no-session"}
+    assert (await _call(pane_id="nope"))["payload"] == {"ok": False, "error": "no-session"}
+    _bind(tmp_path, "pane-gone", "sess-gone", session_file=str(tmp_path / "missing.jsonl"))
+    assert (await _call(pane_id="pane-gone"))["payload"] == {
+        "ok": False, "error": "file-missing", "detail": "sess-gone",
+    }
+    _bind(tmp_path, "pane-x", "sess-x", vendor="other")
+    assert (await _call(pane_id="pane-x"))["payload"] == {
+        "ok": False, "error": "unknown-vendor", "detail": "other",
+    }
+
+
+async def test_a_sign_in_pane_is_refused(reader: _Reader, tmp_path: Path) -> None:
+    reader.events = [_ev("turn_complete", "token: hunter2")]
+    _bind(tmp_path, "pane-login", "sess-1")
+    login_panes.note("pane-login", {"login_pane": True})
+    assert (await _call(pane_id="pane-login"))["payload"] == {"ok": False, "error": "login-pane"}
+    assert reader.threads == []
+
+
+def _write_jsonl(path: Path, records: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+
+
+async def test_a_real_claude_transcript_comes_back_as_turns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(app, "_readers", [ClaudeLogReader()])
+    monkeypatch.setattr(app, "_live_scans", {})
+    app._history_cache.clear()
+    session = tmp_path / "projects" / "-tmp-demo" / "abc-123.jsonl"
+    _write_jsonl(session, [
+        {"type": "user", "timestamp": "2026-11-29T01:00:00Z", "message": {"content": "Fix the login bug"}},
+        {"type": "assistant", "timestamp": "2026-11-29T01:00:05Z",
+         "message": {"stop_reason": "end_turn", "content": [{"type": "text", "text": "## Fixed\n\nDone."}]}},
+    ])
+    app._live_scans[(str(tmp_path), "abc-123")] = {
+        "vendor": "claude", "session_id": "abc-123", "session_file": str(session),
+        "panes": {"pane-c"},
+    }
+    reply = (await _call(pane_id="pane-c"))["payload"]
+    assert reply["ok"] is True
+    assert [(t["prompt"], t["reply"]) for t in reply["turns"]] == [("Fix the login bug", "## Fixed\n\nDone.")]
+
+
+async def test_a_real_codex_rollout_comes_back_as_turns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, set_home,
+) -> None:
+    set_home(tmp_path)
+    monkeypatch.setattr(app, "_readers", [CodexLogReader()])
+    monkeypatch.setattr(app, "_live_scans", {})
+    app._history_cache.clear()
+    rollout = tmp_path / ".codex" / "sessions" / "2026" / "11" / "29" / "rollout-2026-11-29-0199a.jsonl"
+    _write_jsonl(rollout, [
+        {"timestamp": "2026-11-29T01:00:00Z", "type": "session_meta", "payload": {"id": "0199a", "cwd": "/tmp/demo"}},
+        {"timestamp": "2026-11-29T01:00:01Z", "type": "event_msg",
+         "payload": {"type": "user_message", "message": "Explain the diff"}},
+        {"timestamp": "2026-11-29T01:00:09Z", "type": "event_msg",
+         "payload": {"type": "task_complete", "turn_id": "u", "last_agent_message": "It renames `foo`."}},
+    ])
+    # Registered under the rollout's real id, while its events carry the
+    # file stem: the resolved file is this session's own and is taken whole.
+    app._live_scans[(str(tmp_path), "0199a")] = {
+        "vendor": "codex", "session_id": "0199a", "session_file": str(rollout),
+        "panes": {"pane-x"},
+    }
+    reply = (await _call(pane_id="pane-x"))["payload"]
+    assert reply["ok"] is True
+    assert [(t["prompt"], t["reply"]) for t in reply["turns"]] == [("Explain the diff", "It renames `foo`.")]

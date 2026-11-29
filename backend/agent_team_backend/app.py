@@ -16,6 +16,7 @@ import signal
 import subprocess
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -2367,6 +2368,128 @@ async def scan_session_turns(
         "scanned_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
     })
     return reply
+
+
+#: A history reply longer than this is cut and marked truncated (the rich
+#: view's own per-reply cap, RICH_TURN_MAX_CHARS).
+_HISTORY_REPLY_MAX_CHARS = 100_000
+#: Turns one `rich.history` page may carry.
+_HISTORY_PAGE_MAX = 100
+#: Folded session logs kept in memory, one entry per (file, mtime, size).
+_HISTORY_CACHE_LIMIT = 8
+_history_cache: "OrderedDict[tuple[str, int, int, str], list[dict[str, Any]]]" = OrderedDict()
+_history_cache_lock = threading.Lock()
+
+
+def _fold_history(events: list[Any]) -> list[dict[str, Any]]:
+    """A session's activity events folded into prompt + final-reply turns,
+    oldest first — the same fold the rich view applies to the live
+    `agent.activity` stream (richTurns.applyActivity), so a turn read back
+    from the log and the same turn seen live compare equal."""
+    turns: list[dict[str, Any]] = []
+    for ev in events:
+        text = str(ev.text or "")
+        if not text.strip():
+            continue
+        if ev.event_type == "agent_active" and ev.detail in _USER_PROMPT_DETAILS:
+            turns.append({"prompt": text, "reply": "", "started_at": ev.timestamp or "", "ended_at": ""})
+        elif ev.event_type == "turn_complete":
+            last = turns[-1] if turns else None
+            if last is not None and last["reply"] == text:
+                continue
+            if last is not None and not last["reply"]:
+                last["reply"] = text
+                last["ended_at"] = ev.timestamp or ""
+            else:
+                turns.append({"prompt": "", "reply": text, "started_at": "", "ended_at": ev.timestamp or ""})
+    for turn in turns:
+        if len(turn["reply"]) > _HISTORY_REPLY_MAX_CHARS:
+            turn["reply"] = turn["reply"][:_HISTORY_REPLY_MAX_CHARS]
+            turn["truncated"] = True
+    return turns
+
+
+async def scan_session_history(
+    *, pane_id: str, before: int | None = None, limit: int = 50,
+) -> dict[str, Any]:
+    """A pane's recent turns read back from its CLI's own conversation log,
+    for `rich.history` (the rich output view's backfill after a window opens).
+
+    The pane resolves to its session through the live-scan registry, exactly
+    as `tokens.turns` does; a restored pane is registered at terminal.create
+    with the session id it resumes. The events are the reader's own
+    parse_activity replayed from the top with a throwaway dedup set — nothing
+    is recorded or checkpointed. Runs on the live-scan pool, cached on the
+    file's (mtime, size).
+
+    Paged from the newest end: ``before`` is an absolute turn index (the
+    reply's ``start`` of the page already shown), None for the newest page.
+    """
+    from . import login_panes
+
+    if not pane_id:
+        return {"ok": False, "error": "no-session"}
+    if login_panes.is_login_pane(pane_id):
+        # A sign-in pane's replies can quote its sign-in.
+        return {"ok": False, "error": "login-pane"}
+    found = next(
+        ((key, state) for key, state in _live_scans.items() if pane_id in state["panes"]),
+        None,
+    )
+    if found is None:
+        return {"ok": False, "error": "no-session"}
+    (workspace_path, _session_key), state = found
+    vendor = state["vendor"]
+    session_id = state["session_id"]
+    reader = next((r for r in _readers if r.vendor == vendor), None)
+    if reader is None:
+        return {"ok": False, "error": "unknown-vendor", "detail": vendor}
+    limit = max(1, min(int(limit or 50), _HISTORY_PAGE_MAX))
+
+    def _scan() -> list[dict[str, Any]]:
+        path = _resolve_session_log(reader, workspace_path, session_id, state["session_file"])
+        if path is None:
+            raise FileNotFoundError(session_id)
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size, session_id)
+        with _history_cache_lock:
+            hit = _history_cache.get(key)
+            if hit is not None:
+                _history_cache.move_to_end(key)
+                return hit
+        events = reader.parse_activity(path, set())
+        # One store for every session (grok, opencode, …): its events name
+        # their session, so keep this one's. A one-file-per-session log may
+        # name it differently (codex: the rollout's file stem, not its id) —
+        # the resolved file is this session's own, so it is taken whole.
+        if session_id and any(a.session_id == session_id for a in events):
+            events = [a for a in events if a.session_id == session_id]
+        turns = _fold_history(events)
+        with _history_cache_lock:
+            _history_cache[key] = turns
+            while len(_history_cache) > _HISTORY_CACHE_LIMIT:
+                _history_cache.popitem(last=False)
+        return turns
+
+    try:
+        turns = await asyncio.get_running_loop().run_in_executor(_live_scan_pool, _scan)
+    except FileNotFoundError:
+        return {"ok": False, "error": "file-missing", "detail": session_id}
+    except Exception as err:  # noqa: BLE001 — reported to the caller, never fatal
+        log.warning("history scan failed for session=%s: %s", session_id, err)
+        return {"ok": False, "error": "scan-failed", "detail": str(err)}
+    total = len(turns)
+    end = total if before is None else max(0, min(int(before), total))
+    start = max(0, end - limit)
+    return {
+        "ok": True,
+        "pane_id": pane_id,
+        "vendor": vendor,
+        "session_id": session_id,
+        "total": total,
+        "start": start,
+        "turns": [dict(t, index=start + i) for i, t in enumerate(turns[start:end])],
+    }
 
 
 def account_periods(

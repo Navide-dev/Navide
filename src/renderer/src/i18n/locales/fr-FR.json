@@ -751,7 +751,15 @@
       "terminal-title": "Afficher le terminal brut",
       "rich-title": "Afficher les réponses de l’agent mises en forme",
       "unsupported": "La vue mise en forme n’est pas disponible pour ce panneau : Navide ne peut pas lire le texte des échanges de cette CLI.",
-      "empty": "Affiche les réponses depuis l’ouverture de cette fenêtre. Revenez au Terminal pour tout l’historique.",
+      "empty": "Aucune réponse dans cette session pour l’instant. Elles s’affichent ici à mesure que l’agent termine chaque tour.",
+      "loading": "Chargement de cette conversation…",
+      "reload": "Recharger la conversation depuis le journal de la CLI",
+      "load-older": "Afficher les réponses précédentes",
+      "unavailable": {
+        "no-session": "Ce panneau n’a pas encore de session que Navide peut lire : seules les réponses à venir s’affichent ici. Le Terminal a tout l’historique.",
+        "file-missing": "Le fichier journal de cette session est introuvable : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Le Terminal a tout l’historique.",
+        "failed": "Impossible de lire le journal de cette CLI : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Réessayez avec ↻ ou revenez au Terminal."
+      },
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
