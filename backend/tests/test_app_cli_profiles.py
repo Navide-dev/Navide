@@ -22,7 +22,6 @@ import json
 
 import pytest
 
-from agent_team_backend.credential_vault import CLAUDE_ENV_OVERRIDES
 
 from agent_team_backend import app
 from agent_team_backend import guard_hooks, ws_handlers
@@ -1542,9 +1541,9 @@ async def test_terminal_create_without_profile_is_unchanged(
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
     assert _env_without_guard_token(created["env"]) is None
-    # The home owner runs with no CLAUDE_CONFIG_DIR and no API-key override
-    # (vault.claude_spawn_env).
-    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR", *CLAUDE_ENV_OVERRIDES]
+    # The home owner runs with no CLAUDE_CONFIG_DIR; a key inherited from the
+    # shell is left alone, as in 0.2.50 (vault.claude_spawn_env).
+    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR"]
     assert created["metadata"]["profile_id"] == "__default__"
     assert created["metadata"]["credential_source"] == "vault"
 
@@ -1654,9 +1653,9 @@ async def test_terminal_create_pinned_default_stays_on_real_home(
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
     assert _env_without_guard_token(created["env"]) is None
-    # The home owner runs with no CLAUDE_CONFIG_DIR and no API-key override
-    # (vault.claude_spawn_env).
-    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR", *CLAUDE_ENV_OVERRIDES]
+    # The home owner runs with no CLAUDE_CONFIG_DIR; a key inherited from the
+    # shell is left alone, as in 0.2.50 (vault.claude_spawn_env).
+    assert created["env_remove"] == ["CLAUDE_CONFIG_DIR"]
     assert created["metadata"]["credential_source"] == "account-dir"
 
 
