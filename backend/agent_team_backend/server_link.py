@@ -5738,6 +5738,12 @@ def cloud_identity() -> dict[str, str] | None:
     return {"memberId": link.member_id, "name": link.display_name}
 
 
+def cloud_signed_out() -> bool:
+    """Whether no Navide Cloud token is stored (a locked keychain is "cannot
+    tell", not signed out). Blocking: it reads the token store."""
+    return _signed_out()
+
+
 async def registry_assertion(
     *, scope: str, namespace: str | None, challenge: str
 ) -> dict[str, Any] | None:

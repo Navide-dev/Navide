@@ -27217,6 +27217,7 @@ function paneIsCommander(p: ActivePane): boolean {
       @reclaim-now="() => void reclaimPanesNow()"
       @close="showSettings = false; settingsInitialTab = 'general'"
       @open-resource-manager="showSettings = false; settingsInitialTab = 'general'; openResourceManager()"
+      @open-account="openAccountModal"
       @reopen-onboarding="() => { showSettings = false; reopenOnboarding() }"
       @cli-login="onCliLoginSpawn"
     />

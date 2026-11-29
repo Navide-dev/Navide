@@ -6960,6 +6960,27 @@
         "manage-hint-unreachable": "le site de l’organisation est injoignable pour le moment ; réessayez dans un instant.",
         "reshare-hint": "Quand son propriétaire la partage de nouveau sur teams.navide.dev, appairez-la à nouveau avec six chiffres",
         "rejoin-hint": "Quand son propriétaire a rejoint l’organisation et partage cette machine, appairez-la à nouveau avec six chiffres"
+      },
+      "account": {
+        "title": "Compte Navide Cloud",
+        "state-signed-in": "Connecté",
+        "state-offline": "Connecté, connexion impossible pour le moment",
+        "state-reauth": "Reconnexion requise",
+        "state-signed-out": "Non connecté",
+        "sign-in": "Se connecter à Navide Cloud",
+        "manage": "Gérer le compte",
+        "hint": "Il n'y a qu'un compte cloud : une seule connexion couvre tous les services ci-dessous.",
+        "service-sync": "Synchronisation et appairage des appareils",
+        "service-developer": "Développeur et publication Marketplace",
+        "service-registry": "Installations et mises à jour Registry",
+        "service-share": "Liens de partage · Testplace",
+        "included": "Inclus",
+        "needs-sign-in": "Disponible après connexion",
+        "dev-account": "Compte développeur actif",
+        "dev-publisher": "Peut publier dans {namespace}",
+        "dev-reauth": "Reconnexion requise",
+        "dev-pending": "Activation avec ce compte…",
+        "local-note": "Les comptes CLI, bots de discussion, clés de plugins et autres identifiants locaux restent sur cet ordinateur ; ils ne sont jamais envoyés à Navide Cloud."
       }
     },
     "sync": {
@@ -11972,7 +11993,7 @@
     },
     "account": {
       "title": "Compte développeur",
-      "desc": "Connectez-vous avec votre compte Navide Cloud pour faire une demande, publier des plugins Navide et suivre leur examen. Navide conserve la connexion et la clé de signature dans le stockage sécurisé de cet ordinateur ; les agents ne les voient jamais.",
+      "desc": "Votre compte développeur est votre compte Navide Cloud : une fois connecté à Navide Cloud, vous pouvez demander le statut de développeur, publier des plugins Navide et suivre leur examen, sans connexion séparée. Les jetons et la clé de signature restent dans le stockage sécurisé de cet ordinateur, hors de portée des agents.",
       "namespace": "Espace de noms",
       "no-namespace": "Aucun pour l’instant (attribué à l’approbation de votre demande)",
       "key": "Clé de signature",
@@ -11983,10 +12004,14 @@
       "replace-key": "Utiliser la clé de ce Navide à la place",
       "expires": "La connexion expire",
       "sign-in": "Se connecter avec Navide Cloud",
-      "sign-in-publish": "Se connecter en tant qu’éditeur",
-      "via-cloud": "Connecté via votre compte Navide Cloud ; aucune connexion séparée dans le navigateur n'est nécessaire.",
-      "sign-out": "Se déconnecter",
-      "waiting": "En attente du navigateur…"
+      "via-cloud": "Votre compte Navide Cloud est utilisé ; Navide le renouvelle en arrière-plan.",
+      "waiting": "En attente du navigateur…",
+      "enable-publish": "Activer les droits de publication",
+      "publish-auto-renew": "Droits de publication actifs ; ils se renouvellent avec votre compte Navide Cloud",
+      "sign-out-hint": "Pour vous déconnecter, déconnectez-vous de Navide Cloud ; le compte développeur se déconnecte avec lui.",
+      "cloud-needed": "Votre compte développeur est votre compte Navide Cloud. Il s'active tout seul dès que vous vous connectez à Navide Cloud ; il n'y a pas de connexion séparée.",
+      "reauth": "Le Navide Marketplace n'accepte plus la connexion conservée sur cet ordinateur. Reconnectez-vous à Navide Cloud.",
+      "open-account": "Se connecter à Navide Cloud"
     },
     "application": {
       "title": "Demande de compte développeur",

@@ -1299,6 +1299,9 @@ async function signOut(): Promise<void> {
   busy.value = true
   error.value = ''
   try {
+    // 0.2.51 S2: the Marketplace developer tokens belong to this Navide Cloud
+    // account; revoke and forget them first (best effort, never blocks the sign-out).
+    await window.agentTeam?.developer?.signOut?.().catch(() => undefined)
     // A pasted token has no account to log out of; clearing it is the same act.
     const resp = signedIn.value
       ? await props.backend.send<{ status: LinkStatus }>('p2p.account.logout', {})

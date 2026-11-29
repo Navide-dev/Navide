@@ -89,8 +89,9 @@ describe('SettingsModal Navide Cloud page', () => {
   const body = () => new DOMWrapper(document.querySelector('.cross-device-body') as Element)
   /** The page's top-level elements, as main renders them: title, the sync
    *  intro (moved from under the sync card to the page's one intro spot under
-   *  the title), sync settings, rules. */
-  const MAIN_PAGE = ['H1', 'P', 'SYNC-SETTINGS-STUB', 'SETTINGS-SECTION-STUB']
+   *  the title), sync settings, rules; 0.2.51 puts the Navide Cloud account
+   *  card under the title. */
+  const MAIN_PAGE = ['H1', 'CLOUD-ACCOUNT-CARD-STUB', 'P', 'SYNC-SETTINGS-STUB', 'SETTINGS-SECTION-STUB']
   const topLevel = () => Array.from(body().element.children).map((el) => el.tagName)
   const subtabs = () => wrapper!.findComponent(CloudSubtabs)
   const count = (b: ReturnType<typeof backend>, type: string) => b.send.mock.calls.filter(([t]) => t === type).length

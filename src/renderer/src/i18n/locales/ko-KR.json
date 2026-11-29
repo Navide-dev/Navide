@@ -6960,6 +6960,27 @@
         "manage-hint-unreachable": "지금은 조직 사이트에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
         "reshare-hint": "소유자가 teams.navide.dev에서 이 기기를 다시 공개하면 6자리 페어링을 다시 진행하세요",
         "rejoin-hint": "소유자가 조직에 다시 참여해 이 기기를 공개하면 6자리 페어링을 다시 진행하세요"
+      },
+      "account": {
+        "title": "Navide Cloud 계정",
+        "state-signed-in": "로그인됨",
+        "state-offline": "로그인됨, 지금은 연결할 수 없음",
+        "state-reauth": "다시 로그인 필요",
+        "state-signed-out": "로그인 안 됨",
+        "sign-in": "Navide Cloud에 로그인",
+        "manage": "계정 관리",
+        "hint": "클라우드 계정은 이 하나뿐이며, 한 번 로그인하면 아래 모든 서비스가 포함됩니다.",
+        "service-sync": "기기 동기화와 페어링",
+        "service-developer": "마켓 개발자와 게시",
+        "service-registry": "Registry 설치와 업데이트",
+        "service-share": "공유 링크 · Testplace",
+        "included": "포함됨",
+        "needs-sign-in": "로그인 후 사용 가능",
+        "dev-account": "개발자 계정 켜짐",
+        "dev-publisher": "{namespace}에 게시 가능",
+        "dev-reauth": "다시 로그인 필요",
+        "dev-pending": "이 계정으로 켜는 중…",
+        "local-note": "CLI 계정, 채팅 bot, 플러그인 키 같은 로컬 자격 증명은 이 컴퓨터에 남으며 Navide Cloud에 업로드되지 않습니다."
       }
     },
     "sync": {
@@ -11972,7 +11993,7 @@
     },
     "account": {
       "title": "개발자 계정",
-      "desc": "Navide Cloud 계정으로 로그인해 신청하고, Navide 플러그인을 게시하고, 검토 상황을 확인하세요. Navide는 로그인 정보와 서명 키를 이 컴퓨터의 보안 저장소에 보관하며 agent는 절대 볼 수 없어요.",
+      "desc": "개발자 계정은 Navide Cloud 계정과 같습니다. Navide Cloud에 로그인하면 개발자 자격 신청, Navide 플러그인 게시, 심사 확인을 할 수 있으며 따로 로그인할 필요가 없습니다. 토큰과 서명 키는 이 컴퓨터의 보안 저장소에만 보관되며 에이전트는 볼 수 없습니다.",
       "namespace": "네임스페이스",
       "no-namespace": "아직 없음(신청이 승인되면 부여돼요)",
       "key": "서명 키",
@@ -11983,10 +12004,14 @@
       "replace-key": "이 Navide의 키로 바꾸기",
       "expires": "로그인 만료",
       "sign-in": "Navide Cloud로 로그인",
-      "sign-in-publish": "게시자로 로그인",
-      "via-cloud": "Navide Cloud 계정으로 로그인되었습니다. 브라우저에서 따로 로그인할 필요가 없습니다.",
-      "sign-out": "로그아웃",
-      "waiting": "브라우저를 기다리는 중…"
+      "via-cloud": "Navide Cloud 계정을 사용 중입니다. Navide가 백그라운드에서 자동으로 갱신합니다.",
+      "waiting": "브라우저를 기다리는 중…",
+      "enable-publish": "게시 권한 켜기",
+      "publish-auto-renew": "게시 권한이 켜져 있으며 Navide Cloud 계정과 함께 자동 갱신됩니다",
+      "sign-out-hint": "로그아웃하려면 Navide Cloud에서 로그아웃하세요. 개발자 계정도 함께 로그아웃됩니다.",
+      "cloud-needed": "개발자 계정은 Navide Cloud 계정입니다. Navide Cloud에 로그인하면 자동으로 켜지며 따로 로그인할 필요가 없습니다.",
+      "reauth": "Navide Marketplace가 이 컴퓨터에 저장된 로그인을 더 이상 받지 않습니다. Navide Cloud에 다시 로그인하세요.",
+      "open-account": "Navide Cloud에 로그인"
     },
     "application": {
       "title": "개발자 신청",
