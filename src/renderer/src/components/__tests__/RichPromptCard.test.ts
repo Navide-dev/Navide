@@ -157,6 +157,22 @@ describe('RichPromptCard', () => {
     expect(typed).toEqual(['\x1b[B'])
   })
 
+  it('sends nothing when another prompt replaced the one on the card, and redraws', async () => {
+    const { w, typed, state } = card('claude', PERMISSION)
+    await nextTick()
+    state.screen = PERMISSION.replace('rm -rf build', 'git push --force')
+    await w.findAll('[data-testid="rich-prompt-option"]')[0].trigger('click')
+    await settle()
+    expect(typed).toEqual([])
+    expect(w.find('[data-testid="rich-prompt-heading"]').text()).toContain('git push --force')
+  })
+
+  it('drops bidi and zero-width characters from what it shows', async () => {
+    const { w } = card('claude', PERMISSION.replace('2. Yes, and', '2. Yes‮, and​'))
+    await nextTick()
+    expect(w.findAll('.rpc-label')[1].text()).toBe("Yes, and don't ask again for rm commands in this project")
+  })
+
   it('answers aider\'s yes/no line with y or n and Enter', async () => {
     const { w, typed } = card('aider', 'Add file to the chat? (Y)es/(N)o [Yes]:')
     await nextTick()

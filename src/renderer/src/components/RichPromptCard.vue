@@ -8,7 +8,7 @@
 // as the screen's own text, and the keyboard still reaches the CLI.
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { paneInputKey } from '../composables/usePaneInputBridge'
-import { awaitingPromptText, moves, readMenu, typedText, writeAnswerSteps } from '../lib/paneAnswerKeys'
+import { awaitingPromptText, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
 import { readStartupPrompt } from '../lib/startupPrompts'
 
 // The awaiting-prompt watcher's window and step gap (App.vue).
@@ -77,13 +77,13 @@ type Prompt =
 const prompt = computed<Prompt | null>(() => {
   if (!bridge || !screen.value.trim()) return null
   const agent = bridge.agentKey.value
-  const tail = awaitingPromptText(screen.value)
+  const tail = withoutInvisible(awaitingPromptText(screen.value))
   const menu = readMenu(screen.value)
   if (menu.options.length) {
     return {
       kind: 'menu',
-      heading: menu.heading,
-      rows: menu.options,
+      heading: withoutInvisible(menu.heading),
+      rows: menu.options.map((o) => ({ ...o, label: withoutInvisible(o.label) })),
       cursor: menu.cursor,
       numbered: true,
       multi: menu.options.some((o) => o.box),
@@ -93,8 +93,8 @@ const prompt = computed<Prompt | null>(() => {
   if (startup?.options.length) {
     return {
       kind: 'menu',
-      heading: startup.prompt,
-      rows: startup.options.map((label) => ({ label, box: false, checked: false, freeText: false })),
+      heading: withoutInvisible(startup.prompt),
+      rows: startup.options.map((label) => ({ label: withoutInvisible(label), box: false, checked: false, freeText: false })),
       cursor: startup.options.indexOf(startup.cursorOn),
       numbered: false,
       multi: false,
@@ -126,12 +126,31 @@ function type(data: string): void {
   setTimeout(read, STEP_GAP_MS)
 }
 
+/** A button answers the prompt the card shows, never one that replaced it
+ *  since the card last read the screen: then nothing is sent and the card
+ *  redraws. Keys typed on the card pass through as in Terminal, unchecked. */
+function sameAsShown(): boolean {
+  if (!bridge) return false
+  const now = bridge.readScreenTail(SCREEN_LINES)
+  const shown = screen.value
+  const same =
+    prompt.value?.kind === 'menu'
+      ? stillOnMenu(shown, bridge.displayStatus.value, now)
+      : bridge.displayStatus.value === 'awaiting' && awaitingPromptText(now) === awaitingPromptText(shown)
+  if (!same) read()
+  return same
+}
+
+function answer(data: string): void {
+  if (sameAsShown()) type(data)
+}
+
 /** Keys one at a time, each after the first only while the same menu is up. */
 async function typeSteps(steps: string[]): Promise<void> {
-  if (!bridge || !steps.length) return
+  if (!bridge || !steps.length || !sameAsShown()) return
   await writeAnswerSteps({
     steps,
-    menu: bridge.readScreenTail(SCREEN_LINES),
+    menu: screen.value,
     read: () => ({ displayStatus: bridge.displayStatus.value, screen: bridge.readScreenTail(SCREEN_LINES) }),
     write: async (data) => {
       bridge.typeKeys(data)
@@ -254,8 +273,8 @@ function onKeydown(e: KeyboardEvent): void {
     <template v-else-if="prompt.kind === 'yes-no'">
       <pre class="rpc-text">{{ prompt.text }}</pre>
       <div class="rpc-actions">
-        <button type="button" class="rpc-btn primary" data-testid="rich-prompt-yes" @click="type(prompt.yes)">{{ $t('pane.rich.prompt.yes') }}</button>
-        <button type="button" class="rpc-btn" data-testid="rich-prompt-no" @click="type(prompt.no)">{{ $t('pane.rich.prompt.no') }}</button>
+        <button type="button" class="rpc-btn primary" data-testid="rich-prompt-yes" @click="answer(prompt.yes)">{{ $t('pane.rich.prompt.yes') }}</button>
+        <button type="button" class="rpc-btn" data-testid="rich-prompt-no" @click="answer(prompt.no)">{{ $t('pane.rich.prompt.no') }}</button>
       </div>
     </template>
     <template v-else>
@@ -286,6 +305,7 @@ function onKeydown(e: KeyboardEvent): void {
   letter-spacing: 0.04em;
 }
 .rpc-text {
+  unicode-bidi: isolate;
   margin: 0 0 8px;
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--font-xs);
@@ -324,7 +344,7 @@ function onKeydown(e: KeyboardEvent): void {
   color: var(--text-secondary);
 }
 .rpc-box { flex: none; }
-.rpc-label { word-break: break-word; }
+.rpc-label { word-break: break-word; unicode-bidi: isolate; }
 .rpc-text-row { display: flex; gap: 6px; margin: 2px 0 4px 26px; }
 .rpc-input {
   flex: 1 1 auto;

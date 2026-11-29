@@ -168,6 +168,12 @@ export function readMenu(screen: string): {
 // backend/agent_team_backend/channels/relay.py.
 const INVISIBLE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
 
+/** Text without bidi controls and zero-width characters, for showing a
+ *  prompt's words as they read (a label can't be made to look like another). */
+export function withoutInvisible(text: string): string {
+  return text.replace(INVISIBLE, '')
+}
+
 /** Free text as it is typed into a pane: one line (U+2028 / U+2029 too), no
  *  control or invisible characters. Never shortened: the pane gets all of it. */
 export function typedText(text: string): string {
