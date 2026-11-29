@@ -308,6 +308,7 @@
       "marketplace-expired": "Tu token de desarrollador del Navide Marketplace ha caducado y la publicación está en pausa. Vuelve a iniciar sesión en Navide Cloud para reanudarla.",
       "marketplace-needs-login": "El Navide Marketplace ya no acepta el token de desarrollador de este equipo. Vuelve a iniciar sesión en Navide Cloud.",
       "cli-needs-login": "El inicio de sesión de la cuenta de CLI «{name}» ha caducado. Vuelve a iniciar sesión.",
+      "cli-expiring": "El inicio de sesión de la cuenta de CLI «{name}» termina en {days} días y no se puede renovar más allá. Vuelve a iniciar sesión antes.",
       "bot-needs-login": "Se rechazó el token del bot de chat «{name}», así que dejó de enviar y recibir. Vuelve a configurar su token.",
       "sign-in-again": "Volver a iniciar sesión"
     },

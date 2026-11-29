@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DeveloperPublicState } from '../../../../shared/marketplaceDeveloper'
 import {
+  cliNoticeAccount,
   installIdentityNotices,
   marketplaceStatus,
   watchMarketplaceExpiry,
@@ -126,10 +127,21 @@ describe('installIdentityNotices', () => {
     backend.handlers.get('identity.notice')!({ key: 'bot:telegram:default', kind: 'bot', status: 'needs-login', label: 'Main' })
     expect(notify.toast).toHaveBeenCalledWith('identity.notice.bot-needs-login:Main', expect.objectContaining({ duration: 0, type: 'error' }))
     notify.list[0].action!.run()
-    expect(open).toHaveBeenCalledWith('bot')
+    expect(open).toHaveBeenCalledWith('bot', expect.objectContaining({ key: 'bot:telegram:default' }))
 
     backend.handlers.get('identity.notice_cleared')!({ key: 'bot:telegram:default' })
     expect(notify.list).toEqual([])
+  })
+
+  it('shows a CLI login nearing its end as info, naming the days left', () => {
+    const backend = fakeBackend()
+    const notify = fakeNotify()
+    const open = vi.fn()
+    installIdentityNotices(backend, notify, t, open)
+    backend.handlers.get('identity.notice')!({ key: 'cli:claude:p-1:expiry', kind: 'cli', status: 'expiring', label: 'Work', days: 7 })
+    expect(notify.toast).toHaveBeenCalledWith('identity.notice.cli-expiring:Work', expect.objectContaining({ duration: 0, type: 'info' }))
+    notify.list[0].action!.run()
+    expect(open).toHaveBeenCalledWith('cli', expect.objectContaining({ key: 'cli:claude:p-1:expiry' }))
   })
 
   it('replaces the toast when the same thing lapses differently', () => {
@@ -146,5 +158,18 @@ describe('installIdentityNotices', () => {
     const stop = installIdentityNotices(backend, fakeNotify(), t, vi.fn())
     stop()
     expect(backend.handlers.size).toBe(0)
+  })
+})
+
+describe('cliNoticeAccount', () => {
+  it('names the managed CLI account a notice is about', () => {
+    expect(cliNoticeAccount('cli:claude:p-1:expiry')).toEqual({ agentKey: 'claude', profileId: 'p-1' })
+    expect(cliNoticeAccount('cli:claude:p-1')).toEqual({ agentKey: 'claude', profileId: 'p-1' })
+  })
+
+  it('names nothing for the Default account or another kind', () => {
+    expect(cliNoticeAccount('cli:claude:__default__:expiry')).toBeNull()
+    expect(cliNoticeAccount('bot:telegram:default')).toBeNull()
+    expect(cliNoticeAccount('cli:claude')).toBeNull()
   })
 })

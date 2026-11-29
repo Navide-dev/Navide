@@ -80,6 +80,9 @@ UNLINK_KEEP_CALLBACK = "nv4:unlink-keep"
 # The critical-memory notice's button (resource_monitor, S5): reclaim the idle panes. Pressed
 # only; nothing is reclaimed unless the user presses it.
 RESOURCE_RECLAIM_CALLBACK = "nv4:res-reclaim"
+# A CLI account's sign-in notice's button (identity_notice): ask the Navide window to open that
+# account's sign-in. Pressed only; "<prefix><agent>:<profile id>".
+RELOGIN_CALLBACK_PREFIX = "nv4:relogin:"
 # The queue-full notice's two buttons: switch the pane to an account with quota left
 # (the quota failover's own ranking) so what is queued goes out, or show the pane.
 QUEUE_SWITCH_CALLBACK = "nv4:qswitch"
@@ -2420,6 +2423,12 @@ class ChannelManager:
             if self._from_owner_chat(msg):
                 await self._resource_reclaim_press(msg)
             return
+        if msg.callback_data.startswith(RELOGIN_CALLBACK_PREFIX):
+            self._not_to_pane(msg, "a sign-in-again button")
+            # Sent to the main bot's direct chats only, like the reclaim button.
+            if self._from_owner_chat(msg):
+                await self._relogin_press(msg, msg.callback_data[len(RELOGIN_CALLBACK_PREFIX):])
+            return
         if msg.callback_data == UNLINK_KEEP_CALLBACK:
             self._not_to_pane(msg, "an unlink kept")
             await self._reply(msg, wake.text(prompt_skills.language(await self._ui_settings()), "unlink_kept"))
@@ -4649,15 +4658,24 @@ class ChannelManager:
         return out
 
     async def notify_identity(self, kind: str, status: str, *, label: str = "", platform: str = "",
-                              days: int | None = None) -> None:
+                              days: int | None = None, relogin: tuple[str, str] | None = None) -> None:
         """The main bot's direct chat, in the user's language: a sign-in lapsed
-        (identity_notice). States and names only."""
+        (identity_notice). States and names only. ``relogin`` (agent, profile id)
+        adds a button that opens that account's sign-in in the Navide window."""
         lang = prompt_skills.language(await self._ui_settings())
         text = quick_menu.text(lang, f"identity_{kind}_{status.replace('-', '_')}",
                                name=label, platform=platform, days=days if days is not None else "")
+        buttons = None
+        if relogin is not None:
+            data = f"{RELOGIN_CALLBACK_PREFIX}{relogin[0]}:{relogin[1]}"
+            if len(data.encode("utf-8")) <= 64:  # Telegram's callback_data limit
+                buttons = [(quick_menu.text(lang, "identity_relogin_button"), data)]
         for b in self._owner_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
+                if buttons:
+                    await self.mirror.send(b.location(), redact.redact_text(text), buttons=buttons)
+                else:
+                    await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a sign-in notice to %s failed: %s", b.platform, exc)
 
@@ -4723,6 +4741,17 @@ class ChannelManager:
         return msg.account == DEFAULT_ACCOUNT and msg.location_key() in {
             b.location().key() for b in self._owner_chats()
         }
+
+    async def _relogin_press(self, msg: InboundMessage, target: str) -> None:
+        """Open the sign-in of the account a notice named, in the Navide window
+        (identity_notice.request_sign_in). The user finishes it in the browser."""
+        from .. import identity_notice
+
+        lang = prompt_skills.language(await self._ui_settings())
+        agent, _, profile_id = target.partition(":")
+        opened = await identity_notice.request_sign_in(agent, profile_id) if agent and profile_id else False
+        await self._reply(msg, quick_menu.text(
+            lang, "identity_relogin_started" if opened else "identity_relogin_no_window"))
 
     async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
         from .. import resource_monitor

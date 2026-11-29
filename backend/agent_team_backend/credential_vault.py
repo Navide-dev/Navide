@@ -45,6 +45,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -159,6 +160,10 @@ _PRE_LOGIN_SNAPSHOT_FILE = ".pre-login-live.json"
 # home (``PROFILE_HOME_DIRNAME``) on purpose: the legacy promotion and the
 # login harvest read that home and may delete its Keychain item.
 ACCOUNT_DIR_DIRNAME = "config-dir"
+
+# Beside the config dir, in the slot dir: the change stamp of a config-dir
+# login a pane reported expired (``mark_account_dir_expired``). Not a secret.
+_ACCOUNT_DIR_EXPIRED_FILE = ".config-dir-expired"
 
 # Entries of ~/.claude an account dir shares with the real home by symlink, so
 # sessions, settings (Navide's hooks) and the user's skills follow the user,
@@ -306,6 +311,36 @@ def _claude_credential_is_wiped(secret: str | None) -> bool:
     if not isinstance(oauth, dict):
         return False
     return not (oauth.get("accessToken") or oauth.get("refreshToken"))
+
+
+def _finite_ms(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def claude_login_ends_at(secret: str | None) -> float | None:
+    """Epoch-ms end of a claude login (``refreshTokenExpiresAt``): the hard
+    limit no renewal moves. None when the credential does not carry it. Only
+    the timestamp leaves this function."""
+    data = _parse_json_dict(secret)
+    oauth = data.get("claudeAiOauth") if data else None
+    return _finite_ms(oauth.get("refreshTokenExpiresAt")) if isinstance(oauth, dict) else None
+
+
+def claude_login_usable(secret: str | None, *, now_ms: float | None = None) -> bool:
+    """Whether a claude credential can still sign in: both tokens present, no
+    ``loginEnded`` recorded by Claude Code (it writes ``"time_limit"`` when the
+    hard limit passed), and the hard limit not passed."""
+    data = _parse_json_dict(secret)
+    oauth = data.get("claudeAiOauth") if data else None
+    if not isinstance(oauth, dict) or not oauth.get("accessToken") or not oauth.get("refreshToken"):
+        return False
+    if oauth.get("loginEnded"):
+        return False
+    ends = _finite_ms(oauth.get("refreshTokenExpiresAt"))
+    now = time.time() * 1000 if now_ms is None else now_ms
+    return ends is None or ends > now
 
 
 class CredentialVaultError(RuntimeError):
@@ -459,9 +494,6 @@ class CredentialVault:
         self._platform = platform or sys.platform
         self._switch_locks: dict[str, asyncio.Lock] = {}
         self.stores = stores
-        # Account dirs whose login a pane reported expired, keyed to the
-        # login's change stamp at that moment (see mark_account_dir_expired).
-        self._expired_dir_logins: dict[str, str] = {}
 
     def switch_lock(self, agent_key: str) -> asyncio.Lock:
         """Per-agent lock serializing credential swaps and opportunistic
@@ -1659,37 +1691,65 @@ class CredentialVault:
         except OSError:
             return False, None
 
+    def _account_dir_expired_marker(self, slot_id: str) -> Path:
+        return self.slot_dir("claude", slot_id) / _ACCOUNT_DIR_EXPIRED_FILE
+
+    def _account_dir_expired_stamp(self, slot_id: str) -> str | None:
+        raw = _read_private_text(self._account_dir_expired_marker(slot_id))
+        return (raw.strip() or None) if raw is not None else None
+
+    def account_dir_secret(self, slot_id: str) -> str | None:
+        """The login Claude Code keeps in the account's own config dir: its
+        path-hashed Keychain item on macOS, ``.credentials.json`` elsewhere.
+        None when the dir or its login does not exist. Read only to judge the
+        login's state and end time; never logged or copied."""
+        directory = self.account_dir_path(slot_id)
+        if not directory.is_dir():
+            return None
+        if self._is_macos:
+            return self._keychain_read(legacy_claude_keychain_service(directory))
+        return _read_text(directory / ".credentials.json")
+
+    def account_dir_login_state(self, slot_id: str) -> str:
+        """``"absent"`` (no login in the dir), ``"ended"`` (Claude Code emptied
+        its tokens, recorded ``loginEnded``, or its hard limit passed) or
+        ``"signed-in"``. Blocking (``security`` on macOS)."""
+        present, _ = self._account_dir_login_stamp(slot_id)
+        if not present:
+            return "absent"
+        return "signed-in" if claude_login_usable(self.account_dir_secret(slot_id)) else "ended"
+
     def account_dir_signed_in(self, slot_id: str) -> bool:
-        """Whether the account has signed in inside its own config dir. A
-        presence check only: Claude Code owns the credential and refreshes it,
-        so Navide never reads it. A login a pane reported expired does not
-        count until it changes — a new sign-in rewrites it. Blocking (a
-        ``security`` call on macOS)."""
+        """Whether the account's own config dir holds a login that can still
+        sign in. A dead one (see ``account_dir_login_state``) does not count,
+        and neither does one a pane reported expired, until it changes — a new
+        sign-in rewrites it. The mark survives a restart. Blocking."""
         if self.is_api_key_slot("claude", slot_id):
             return True
         present, stamp = self._account_dir_login_stamp(slot_id)
         if not present:
             return False
-        expired_at = self._expired_dir_logins.get(slot_id)
-        if expired_at is None:
-            return True
-        if stamp is not None and stamp != expired_at:
-            self._expired_dir_logins.pop(slot_id, None)
-            return True
-        return False
+        expired_at = self._account_dir_expired_stamp(slot_id)
+        if expired_at is not None:
+            if stamp is None or stamp == expired_at:
+                return False
+            self._account_dir_expired_marker(slot_id).unlink(missing_ok=True)
+        return claude_login_usable(self.account_dir_secret(slot_id))
 
     def mark_account_dir_expired(self, slot_id: str) -> bool:
-        """A pane on this account dir reported its login expired. Claude Code
-        empties the tokens in place after ``invalid_grant`` and the item stays,
-        so presence alone would keep sending panes to a dead login. Until the
+        """A pane on this account dir reported its login expired. Until the
         login changes the dir no longer counts as signed in, and panes fall
         back to the live credential. Returns False when no change stamp can be
-        read — nothing could ever clear the mark, so none is set. In memory:
-        a restart re-learns it from the next pane that hits it."""
+        read — nothing could ever clear the mark, so none is set. Kept in the
+        slot dir, so a restart does not send panes back to the dead login."""
         present, stamp = self._account_dir_login_stamp(slot_id)
         if not present or stamp is None:
             return False
-        self._expired_dir_logins[slot_id] = stamp
+        try:
+            _write_private(self._account_dir_expired_marker(slot_id), stamp)
+        except (OSError, CredentialVaultError) as err:
+            log.warning("cannot record the expired config-dir login of %s: %s", slot_id, err)
+            return False
         return True
 
     def account_dir_identity(self, slot_id: str) -> dict | None:

@@ -1,7 +1,8 @@
 """Per-account CLAUDE_CONFIG_DIR: each claude account signs in once inside its
-own config dir and Claude Code keeps that login itself. Navide only prepares
-the directory and points panes at it — it never reads, copies or writes the
-token. Fake ``security`` runner and tmp homes only."""
+own config dir and Claude Code keeps that login itself. Navide prepares the
+directory, points panes at it and reads the login only to judge whether it
+can still sign in — it never copies or writes the token. Fake ``security``
+runner, tmp homes and fake tokens built at run time only."""
 
 from __future__ import annotations
 
@@ -17,6 +18,13 @@ from agent_team_backend.credential_vault import (
     legacy_claude_keychain_service,
 )
 from tests.test_credential_vault import FakeSecurity
+
+
+def _login(**extra) -> str:
+    """A fake claude login JSON, its token values built at run time."""
+    oauth = {"accessToken": "at-" + "fake", "refreshToken": "rt-" + "fake", "expiresAt": 2_000_000_000_000}
+    oauth.update(extra)
+    return json.dumps({"claudeAiOauth": oauth})
 
 
 def _vault(tmp_path: Path, platform: str = "darwin") -> tuple[CredentialVault, FakeSecurity]:
@@ -116,18 +124,35 @@ def test_prepare_keeps_the_accounts_own_config_and_resyncs_mcp(tmp_path: Path) -
     assert after["mcpServers"] == {"a": {}, "b": {}}
 
 
-def test_signed_in_checks_presence_without_reading_the_secret(tmp_path: Path) -> None:
+def test_signed_in_needs_a_login_that_can_still_sign_in(tmp_path: Path) -> None:
     vault, sec = _vault(tmp_path)
     _real_claude(tmp_path)
     assert vault.account_dir_signed_in("p1") is False  # no dir yet
     directory = vault.prepare_account_dir("p1")
     assert vault.account_dir_signed_in("p1") is False
-    sec.items[legacy_claude_keychain_service(directory)] = '{"claudeAiOauth": {}}'
-    sec.calls.clear()
+    service = legacy_claude_keychain_service(directory)
+    sec.items[service] = _login()
     assert vault.account_dir_signed_in("p1") is True
-    assert sec.calls, "expected a Keychain lookup"
-    for call in sec.calls:
-        assert "-g" not in call and "-w" not in call
+    assert vault.account_dir_login_state("p1") == "signed-in"
+    # Presence alone no longer counts: an empty wrapper holds no login.
+    sec.items[service] = '{"claudeAiOauth": {}}'
+    assert vault.account_dir_signed_in("p1") is False
+    assert vault.account_dir_login_state("p1") == "ended"
+
+
+def test_a_login_that_reached_its_time_limit_does_not_count(tmp_path: Path) -> None:
+    """Claude Code records loginEnded once the login's hard limit passed; the
+    tokens may still be there, and the item certainly is."""
+    vault, sec = _vault(tmp_path)
+    _real_claude(tmp_path)
+    service = legacy_claude_keychain_service(vault.prepare_account_dir("p1"))
+    sec.items[service] = _login(loginEnded="time_limit")
+    assert vault.account_dir_signed_in("p1") is False
+    assert vault.account_dir_login_state("p1") == "ended"
+    sec.items[service] = _login(refreshTokenExpiresAt=1_000)  # limit long past
+    assert vault.account_dir_signed_in("p1") is False
+    sec.items[service] = _login(refreshTokenExpiresAt=4_000_000_000_000)
+    assert vault.account_dir_signed_in("p1") is True
 
 
 def test_signed_in_on_file_platforms(tmp_path: Path) -> None:
@@ -136,6 +161,8 @@ def test_signed_in_on_file_platforms(tmp_path: Path) -> None:
     directory = vault.prepare_account_dir("p1")
     assert vault.account_dir_signed_in("p1") is False
     (directory / ".credentials.json").write_text("{}", encoding="utf-8")
+    assert vault.account_dir_signed_in("p1") is False
+    (directory / ".credentials.json").write_text(_login(), encoding="utf-8")
     assert vault.account_dir_signed_in("p1") is True
 
 
@@ -213,11 +240,9 @@ class _StampedSecurity(FakeSecurity):
 
 
 def test_an_expired_dir_login_stops_counting_until_the_account_signs_in_again(tmp_path: Path) -> None:
-    """Claude Code empties the tokens in place after invalid_grant; the item
-    still exists, so a presence check alone kept reporting the account signed
-    in and its panes kept opening on a dead login. Once a pane reports it
-    expired, the dir stops counting — until the item changes, which is what a
-    new sign-in does. The password is never read."""
+    """A pane reported the dir's login expired (a revoked token can look
+    intact): the dir stops counting until the item changes, which is what a
+    new sign-in does — and the mark survives a restart."""
     sec = _StampedSecurity()
     vault = CredentialVault(
         root=tmp_path / "root", real_home=tmp_path / "home",
@@ -226,19 +251,23 @@ def test_an_expired_dir_login_stops_counting_until_the_account_signs_in_again(tm
     _real_claude(tmp_path)
     directory = vault.prepare_account_dir("p1")
     service = legacy_claude_keychain_service(directory)
-    sec.items[service] = '{"claudeAiOauth": {"accessToken": "", "refreshToken": ""}}'
+    sec.items[service] = _login()
     sec.stamps[service] = "20261008010000Z"
     assert vault.account_dir_signed_in("p1") is True
 
     vault.mark_account_dir_expired("p1")
     assert vault.account_dir_signed_in("p1") is False
+    restarted = CredentialVault(
+        root=tmp_path / "root", real_home=tmp_path / "home",
+        security_runner=sec, platform="darwin",
+    )
+    assert restarted.account_dir_signed_in("p1") is False
 
     sec.stamps[service] = "20261008020000Z"  # signed in again: the item changed
+    assert restarted.account_dir_signed_in("p1") is True
     assert vault.account_dir_signed_in("p1") is True
     vault.mark_account_dir_expired("p1")
     assert vault.account_dir_signed_in("p1") is False
-    for call in sec.calls:
-        assert "-g" not in call and "-w" not in call
 
 
 def test_an_expired_dir_login_on_file_platforms_clears_when_the_file_changes(tmp_path: Path) -> None:
@@ -246,7 +275,7 @@ def test_an_expired_dir_login_on_file_platforms_clears_when_the_file_changes(tmp
     _real_claude(tmp_path)
     directory = vault.prepare_account_dir("p1")
     creds = directory / ".credentials.json"
-    creds.write_text("{}", encoding="utf-8")
+    creds.write_text(_login(), encoding="utf-8")
     os.utime(creds, ns=(1_000_000_000, 1_000_000_000))
     vault.mark_account_dir_expired("p1")
     assert vault.account_dir_signed_in("p1") is False

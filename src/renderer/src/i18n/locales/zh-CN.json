@@ -308,6 +308,7 @@
       "marketplace-expired": "Navide 市场的开发者令牌已过期，发布已暂停。重新登录 Navide Cloud 即可恢复。",
       "marketplace-needs-login": "Navide 市场不再接受这台电脑的开发者令牌，需要重新登录 Navide Cloud。",
       "cli-needs-login": "CLI 账号“{name}”的登录已过期，需要重新登录。",
+      "cli-expiring": "CLI 账号“{name}”的登录将在 {days} 天内到期，到期后无法续期。请在到期前重新登录。",
       "bot-needs-login": "聊天 bot“{name}”的 token 被拒绝，这个 bot 已停止收发。请重新设置 token。",
       "sign-in-again": "重新登录"
     },

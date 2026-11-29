@@ -3717,6 +3717,74 @@ async def test_a_parked_account_with_its_own_config_dir_is_measured_live(
     assert payload["accounts"]["claude"][active["id"]]["windows"][0]["usedPercent"] == 10
 
 
+class _DeadDirVault(_AccountDirVault):
+    """Account dirs, some holding a login that can no longer sign in."""
+
+    def __init__(self, slots, signed_in_dirs, ended_dirs):
+        super().__init__(slots, signed_in_dirs)
+        self.ended_dirs = set(ended_dirs)
+        self.marked: list[str] = []
+
+    def account_dir_login_state(self, slot_id: str) -> str:
+        if slot_id in self.signed_in_dirs:
+            return "signed-in"
+        return "ended" if slot_id in self.ended_dirs else "absent"
+
+    def mark_account_dir_expired(self, slot_id: str) -> bool:
+        self.marked.append(slot_id)
+        return True
+
+
+async def test_a_dead_account_login_is_reported_not_skipped(tmp_path, monkeypatch):
+    """0.2.51 bug (c): an account whose own dir login ended, and one whose
+    /usage read says its login is dead, both read expired and the user is
+    told once (identity_notice) instead of a silent "no readable windows". A
+    good read clears that notice."""
+    from agent_team_backend import identity_notice
+
+    store = _isolated_store(tmp_path)
+    active = store.create(agent_key="claude", name="Active")
+    ended = store.create(agent_key="claude", name="Ended")
+    dying = store.create(agent_key="claude", name="Dying")
+    store.set_default("claude", active["id"])
+    vault = _DeadDirVault({}, {dying["id"]}, {ended["id"]})
+    monkeypatch.setattr(us, "_get_profiles_store", lambda: store)
+    monkeypatch.setattr(us, "_get_credential_vault", lambda: vault)
+
+    async def fake_claude(home):
+        return us._snapshot("claude", "ok", windows=[us._window("session", "Session", 10, None)])
+
+    read_dirs: list[Path] = []
+
+    async def fake_dir(directory):
+        read_dirs.append(directory)
+        return us._snapshot("claude", "expired", error="this login reached its time limit")
+
+    told: list[tuple] = []
+
+    async def report(kind, subject, status, label="", **kw):
+        told.append((kind, subject, status, label))
+
+    monkeypatch.setattr(us, "fetch_claude", fake_claude)
+    monkeypatch.setattr(us, "fetch_claude_account_dir", fake_dir)
+    monkeypatch.setattr(identity_notice, "report", report)
+    _stub_non_claude_fetchers(monkeypatch)
+
+    svc = us.UsageService(cache_path=tmp_path / "usage-cache.json")
+    payload = await svc.poll_once(tmp_path)
+
+    rows = payload["accounts"]["claude"]
+    assert rows[ended["id"]]["status"] == "expired"
+    assert rows[dying["id"]]["status"] == "expired"
+    assert read_dirs == [Path("/account-dirs") / dying["id"]]  # no CLI boot for a known-dead dir
+    assert sorted(vault.marked) == sorted([ended["id"], dying["id"]])
+    assert sorted(told) == sorted([
+        ("cli", f"claude:{active['id']}", "ok", ""),
+        ("cli", f"claude:{ended['id']}", "needs-login", "Ended"),
+        ("cli", f"claude:{dying['id']}", "needs-login", "Dying"),
+    ])
+
+
 class _IdentityVault(_RecordingVault):
     def __init__(self, root: Path, live: str, slot: str) -> None:
         super().__init__(root=root)

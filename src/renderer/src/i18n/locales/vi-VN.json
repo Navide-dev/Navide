@@ -308,6 +308,7 @@
       "marketplace-expired": "Token nhà phát triển Navide Marketplace của bạn đã hết hạn và việc xuất bản đang tạm dừng. Hãy đăng nhập lại Navide Cloud để tiếp tục.",
       "marketplace-needs-login": "Navide Marketplace không còn chấp nhận token nhà phát triển của máy này. Hãy đăng nhập lại Navide Cloud.",
       "cli-needs-login": "Đăng nhập của tài khoản CLI \"{name}\" đã hết hạn. Hãy đăng nhập lại.",
+      "cli-expiring": "Đăng nhập của tài khoản CLI \"{name}\" sẽ hết hạn trong {days} ngày và không thể gia hạn sau đó. Hãy đăng nhập lại trước khi hết hạn.",
       "bot-needs-login": "Token của bot chat \"{name}\" bị từ chối nên bot đã ngừng gửi và nhận. Hãy đặt lại token.",
       "sign-in-again": "Đăng nhập lại"
     },
