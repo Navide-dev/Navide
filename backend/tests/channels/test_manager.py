@@ -10,8 +10,9 @@ from typing import Any
 
 import pytest
 
+from agent_team_backend import prompt_skills
 from agent_team_backend.channels import manager as mgr_mod
-from agent_team_backend.channels import media
+from agent_team_backend.channels import media, notices
 from agent_team_backend.channels import relay as relay_mod
 from agent_team_backend.channels.base import AdapterStatus, Capabilities, InboundMessage, Location
 from agent_team_backend.channels.manager import (
@@ -1287,7 +1288,8 @@ async def _awaiting(env: Env, *, stale_off_config: bool = False) -> None:
         env.store.upsert_account("telegram", {"permission_relay": False})
     await env.inbound("go")
     env.fake.verdicts["k1"] = {"status": "delivered"}
-    await _until(lambda: MSG_WORKING in env.tg.texts())
+    working = notices.text(prompt_skills.language(env.fake.settings), "working")  # in the Navide language
+    await _until(lambda: working in env.tg.texts())
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
 
 
@@ -1989,7 +1991,7 @@ async def test_a_relay_prompt_that_cannot_be_settled_is_a_warning(env: Env, capl
     env.tg.fail_edits = True
     req = env.m.relay.create("pane-1", "permission", [], Location("telegram", "default", "-100", "50"))
     req.message_id = "77"
-    await env.m._settle_prompt(req, mgr_mod.MSG_RELAY_SUPERSEDED)
+    await env.m._settle_prompt(req, "relay_superseded")
     [record] = [r for r in caplog.records if "settling relay prompt" in r.getMessage()]
     assert record.levelno == logging.WARNING
 
