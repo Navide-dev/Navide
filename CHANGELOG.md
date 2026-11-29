@@ -2,6 +2,39 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Navide bot / commanders (0.2.51): a commander is a pane that carries a name, a duty and its own memory, and keeps track of the panes it dispatches. The sidebar has a new **Commanders** tab right after Agents (⌘6 / Ctrl+Alt+6, a movable view) listing each commander with its dispatch tree and detected state, plus the panes no commander owns; a detail view covers the overview, duty and memory, bindings, dispatch tree and log, and downgrade and archive ask for a second click. The + menu gets **Navide bot** as its first entry, and it, the tab's "+ New commander" and the pane menu's **Upgrade to commander** all open one Create Navide bot dialog: avatar and name, duty, CLI, model, reasoning effort, account, workspace, bindings and a template (blank, release commander, support reply bot, daily report — templates only prefill the name and duty and create no binding, schedule or credential). Pane headers name the dispatching commander and the pane's state; a child pane's chip opens a card with its dispatcher, task, open time and state.
+- Commander settings and memory (0.2.51): a commander's own pane has a settings drawer for its name, duty, stall minutes, memory file (view and edit), a bindings summary and downgrade. Memory is kept on this computer only, in an owner-only file, with anything credential-shaped masked.
+- Stall notices (0.2.51): when a dispatched pane (grandchildren included) stalls, or sits idle without reporting for longer than the commander's stall minutes, the commander is told once per episode, and so is each chat bound to it. A later stall is told again. Nothing is woken or interrupted.
+- Swap CLI (0.2.51): a commander's detail page can move it to another CLI and account in one step. The dialog shows what comes along (name, duty, memory, skills, bindings, dispatches) and what stays with the old pane (its CLI conversation). The swap lands whole or not at all; the old pane is kept or put away, its conversation is never deleted, and no model, effort or pane setting is pinned.
+- Commanders in channels, the scheduler and MCP (0.2.51): chat bindings and scheduled messages can target a commander and follow its current pane; archiving a commander pauses them and resuming restores them. New read-only MCP tools `commander_list`, `commander_get` and `commander_tree`, and `commander_memory_append` for a commander's own pane; `cli_whoami` gains a `commander` key saying whether the pane is a commander or a worker and who dispatched it. Panes opened with `cli_open_agent` or a SPAWN block are recorded under their commander. Creating, upgrading and binding commanders stay in the window, not on MCP.
+- Local accounts (0.2.51): a read-only Settings page lists the credentials Navide keeps on this machine — CLI accounts, Git accounts, chat bots, plugin secrets and webhook keys — with each one's state and where it is kept (Keychain, DPAPI, an encrypted or owner-only file, never the cloud), and links to the page that manages each group. No secret is shown and nothing is edited there.
+- Sign-in lapse notices (0.2.51): when the Navide Cloud link, the Navide Marketplace developer sign-in, a CLI pane's login or a chat bot's token lapses, Navide says so once: a toast in the window with **Sign in again**, and a message to the main bot's direct chat (Telegram included) with account names masked. A repeat says nothing and a recovery clears it. It only notifies; nothing is paused, retried or signed out. All 11 languages.
+
+### Changed
+
+- One Navide Cloud account (0.2.51): the Navide Marketplace developer account and Testplace no longer have their own sign-in; they follow your Navide Cloud account. Their tokens renew in the background before they expire, renewal never grants new publishing rights (turning publishing on is a one-time confirmation), and signing out of Navide Cloud revokes and forgets them. The Navide Cloud page opens with an account card showing its status and the services it covers; the Developer page says it uses your Navide Cloud account. All 11 languages.
+- Sign-in wording: Navide Cloud and CLI account states now read Signed in / Needs sign-in again / Not signed in everywhere, in all 11 languages.
+- Hooks: each Navide hook starts one process fewer per tool call (it reads the backend port without forking `cat`). Codex's hooks keep their text so you are not asked to approve them again.
+
+### Fixed
+
+- Orphaned CLIs and shutdown (0.2.51): on macOS a CLI that was still running its exit hooks when a pane closed could outlive Navide; on 2026-11-29 a shutdown stall left 28 Claude CLIs (about 8.5 GB) running. Closing now ends the CLI's own process group as well, and quitting with many panes stops them in waves of 16 instead of all at once, so a hundred CLIs no longer start their exit hooks in the same second. Quits with up to 16 panes are unchanged.
+- Suspended window (0.2.51): when macOS suspends Navide's main process (it happened under swap exhaustion and froze the window for hours while the backend kept running), the backend now notices within about two minutes, logs it and tells the main bot's direct chat once, with what to try. Nothing is killed.
+- Telegram PDFs: plan sections inside collapsed blocks came out empty in the PDF sent to chat channels; they are now printed expanded.
+- Commanders and workspaces (0.2.51): a scheduled job that targets a commander is accepted from a pane only inside that commander's workspaces, and a run never reaches a commander pane in another workspace. Creating a Navide bot upgrades only the pane its dialog opened, never another pane that happened to open under the same name meanwhile.
+- Commander tracking: a dispatched pane whose window rebuilt it keeps its commander chip and its place in the dispatch tree, and the commanders list no longer shows an error for a moment right after the window connects.
+- Tests: two backend tests that could miss a broadcast on a slow Windows disk now wait for it.
+
+### Known limitations
+
+- Commanders (0.2.51): when you rebind a chat or job yourself, your binding wins over the commander's. An archived commander's bindings are paused, not routed, until you resume it. A Navide bot runs on this computer only; other Navide Cloud devices are listed but disabled. Commander memory stays on this computer and is not synced.
+- Commander UI: written in zh-TW and en-US; the other languages show English for now.
+- One Navide Cloud account: until the Navide Marketplace side of the new sign-in is live, the developer account keeps the previous behaviour.
+
 ## [0.2.50] — 2026-11-28
 
 ### Added
