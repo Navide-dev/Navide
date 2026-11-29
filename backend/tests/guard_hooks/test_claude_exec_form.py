@@ -147,22 +147,28 @@ def test_a_changed_probe_reinstalls_and_an_unchanged_one_does_not(monkeypatch) -
 
 
 def test_the_posix_guard_hook_is_unchanged(monkeypatch, tmp_path) -> None:
-    # Pinned to the text earlier builds wrote: the exec form is Windows-only.
+    # The exec form is Windows-only. Under bash the request now goes through
+    # /dev/tcp (test_hook_bash_builtin); every other shell still runs the
+    # curl line earlier builds wrote, pinned here as the command's tail.
     if osplat.platform_id == "win32" or osplat.paths.resolve_program("curl") is None:
         pytest.skip("pins the POSIX curl rendering")
     header = hook_auth.header_file()
     _version(monkeypatch, (2, 1, 287))
-    assert claude_hooks.guard_hook_entry("/tmp/port-file") == {
-        "type": "command",
-        "command": (
-            "# agent-team-hook kind=guard\n"
-            "PORT=; { read -r PORT < /tmp/port-file; } 2>/dev/null; [ -n \"$PORT\" ] && curl -fsS -m 9 -X POST "
-            "-H 'Content-Type: application/json' -H 'X-Agent-Team-Event: pre_tool_use' "
-            f"-H @{header} -H \"X-Navide-Pane-Token: $NAVIDE_GUARD_PANE_TOKEN\" "
-            "--data-binary @- \"http://127.0.0.1:$PORT/hooks/claude/pretooluse\" || true"
-        ),
-        "timeout": 10,
-    }
+    entry = claude_hooks.guard_hook_entry("/tmp/port-file")
+    assert set(entry) == {"type", "command", "timeout"}
+    assert (entry["type"], entry["timeout"]) == ("command", 10)
+    command = entry["command"]
+    assert command.startswith(
+        "# agent-team-hook kind=guard\n"
+        "PORT=; { read -r PORT < /tmp/port-file; } 2>/dev/null; if "
+    )
+    assert "3<>\"/dev/tcp/127.0.0.1/$PORT\"" in command
+    assert command.endswith(
+        "; fi; [ -n \"$PORT\" ] && curl -fsS -m 9 -X POST "
+        "-H 'Content-Type: application/json' -H 'X-Agent-Team-Event: pre_tool_use' "
+        f"-H @{header} -H \"X-Navide-Pane-Token: $NAVIDE_GUARD_PANE_TOKEN\" "
+        "--data-binary @- \"http://127.0.0.1:$PORT/hooks/claude/pretooluse\" || true"
+    )
 
 
 # ── executed for real: Windows only ──────────────────────────────────────────
