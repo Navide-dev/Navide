@@ -177,29 +177,47 @@ async def test_kill_all_sends_sigterm_in_waves(monkeypatch) -> None:
     The sweep sends SIGTERM in waves and starts the next one as soon as the
     previous wave has exited."""
     monkeypatch.setattr(terminals, "_SHUTDOWN_WAVE_SIZE", 2)
+    # Far past a loaded runner's SIGTERM-to-exit time: a wave must start
+    # because the previous one exited, never because the gap ran out.
+    monkeypatch.setattr(terminals, "_SHUTDOWN_WAVE_GAP_S", 10.0)
     svc = TerminalService(_collect([]))
     sessions = [
         svc.create(pane_id=f"p{i}", agent_key=None, command=["sleep", "30"], cwd="/")
         for i in range(5)
     ]
-    roots = {s.proc.pid for s in sessions}
-    exited_at_term: list[int] = []
-    real = osplat.process_tree.kill_group
+    roots = {s.proc.pid: i for i, s in enumerate(sessions)}
+    # Per SIGTERM: which sessions had exited, and how many times kill_all had
+    # yielded to the loop. Counting exits alone cannot tell "same wave" from
+    # "next wave": sleep dies on SIGTERM at once, so the first session of a
+    # wave may already be reaped when the second one is signalled.
+    exited: list[set[int]] = []
+    yields: list[int] = []
+    sleeps = 0
+    real_kill = osplat.process_tree.kill_group
+    real_sleep = asyncio.sleep
 
     def recording(gid: int, *, force: bool) -> None:
         if not force and gid in roots:
-            exited_at_term.append(sum(s.proc.poll() is not None for s in sessions))
-        real(gid, force=force)
+            exited.append({i for i, s in enumerate(sessions) if s.proc.poll() is not None})
+            yields.append(sleeps)
+        real_kill(gid, force=force)
+
+    async def counting_sleep(delay: float, *args: Any, **kwargs: Any) -> Any:
+        nonlocal sleeps
+        sleeps += 1
+        return await real_sleep(delay, *args, **kwargs)
 
     monkeypatch.setattr(osplat.process_tree, "kill_group", recording)
+    monkeypatch.setattr(terminals.asyncio, "sleep", counting_sleep)
     await svc.kill_all(grace=2.0)
     assert all(s.proc.poll() is not None for s in sessions)
-    assert len(exited_at_term) == 5
-    # Wave 1 (2 sessions) goes out at once; wave 2 only after wave 1 exited,
-    # wave 3 only after wave 2 exited.
-    assert exited_at_term[:2] == [0, 0]
-    assert min(exited_at_term[2:4]) >= 2
-    assert exited_at_term[4] >= 4
+    assert len(exited) == 5
+    # Each wave goes out back to back, with no wait inside it...
+    assert yields[0] == yields[1] and yields[2] == yields[3]
+    # ...and only once the previous wave has exited.
+    assert exited[0] == set() and exited[1] <= {0}
+    assert {0, 1} <= exited[2] and exited[3] <= {0, 1, 2}
+    assert {0, 1, 2, 3} <= exited[4]
 
 
 @pytest.mark.asyncio
