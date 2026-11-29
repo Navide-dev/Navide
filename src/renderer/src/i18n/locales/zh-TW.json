@@ -13081,7 +13081,7 @@
       "retire-failed": "舊分格沒能收起，確認完後請自行關閉。"
     },
     "create": {
-      "title": "新增指揮",
+      "title": "建立 Navide bot",
       "upgrade-title": "升級成指揮",
       "name": "名稱",
       "name-placeholder": "例：發版指揮",
@@ -13093,13 +13093,47 @@
       "cli": "底層 CLI",
       "model": "模型",
       "model-placeholder": "空白＝帳號預設",
-      "stall": "疑似停住提醒（分鐘）",
       "pane": "從現有分格升級",
-      "pane-none": "不使用分格（新指揮）",
       "upgrade-note": "分格會繼續執行。它的 Telegram 綁定與排程會轉給指揮，降回一般分格時原樣還回去。",
       "submit-create": "建立",
       "submit-upgrade": "升級",
-      "cancel": "取消"
+      "cancel": "取消",
+      "avatar": "更換圖示與顏色",
+      "account": "帳號",
+      "account-default": "CLI 預設帳號",
+      "machine": "在哪台機器跑",
+      "machine-local": "本機（這台電腦）",
+      "machine-remote-next": "Navide Cloud 的其他裝置（下一版）",
+      "bindings": "綁定",
+      "bindings-later": "Telegram 對話與排程可以建立後再到 bot 的「綁定」分頁設定。",
+      "template": "範本",
+      "template-option": "範本：{name}",
+      "opening": "正在開出 bot 的分格…",
+      "body-timeout": "bot 的分格沒有及時開好。如果稍後開好了，可以在分格選單用「升級成指揮」接上。",
+      "body-failed": "分格已開好，但設成 bot 失敗（{error}）。可以在分格選單用「升級成指揮」重試。",
+      "tpl": {
+        "blank": {
+          "label": "空白"
+        },
+        "release": {
+          "label": "發版指揮",
+          "name": "發版指揮",
+          "duty": "負責發版：盯 CI、隨時更新發版報告書，版本發佈後通知相關的人。",
+          "binding": "建議綁定：Telegram 對話、看門排程。"
+        },
+        "support": {
+          "label": "客服回覆 bot",
+          "name": "客服回覆 bot",
+          "duty": "替客戶訊息擬回覆草稿給人審，有急事就標出來；沒經核准不送出。",
+          "binding": "建議綁定：客服用的 Telegram 對話。"
+        },
+        "daily": {
+          "label": "每日報告",
+          "name": "每日報告",
+          "duty": "每天早上把昨天的進度、待辦和卡住的事整理成一份短報告。",
+          "binding": "建議綁定：早上的排程、Telegram 對話。"
+        }
+      }
     },
     "action": {
       "upgrade": "升級成指揮",
@@ -13134,6 +13168,9 @@
       "no-task": "（沒有記錄任務文字）",
       "focus-dispatcher": "切到派工者",
       "open-commander": "指揮詳情"
+    },
+    "bot": {
+      "menu": "Navide bot"
     }
   }
 }

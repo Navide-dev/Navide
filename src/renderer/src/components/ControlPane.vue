@@ -43,7 +43,7 @@ import PaneChannelIcon from './PaneChannelIcon.vue'
 import PaneGuardIcon from './PaneGuardIcon.vue'
 import CommanderList from './CommanderList.vue'
 import CommanderDetail from './CommanderDetail.vue'
-import CommanderCreateDialog from './CommanderCreateDialog.vue'
+import CommanderCreateDialog, { type CommanderCreateAccount } from './CommanderCreateDialog.vue'
 import CommanderDrawer from './CommanderDrawer.vue'
 import CommanderDispatchCard from './CommanderDispatchCard.vue'
 import { useCommanders } from '../composables/useCommanders'
@@ -2942,6 +2942,24 @@ function openArenaFromMenu(panel: boolean): void {
   else emit('arena-start', ws)
 }
 
+/** The workspace whose ＋ menu opened the Create Navide bot dialog; '' when
+ *  another entry opened it (the dialog then defaults to this window's). */
+const botWorkspace = ref('')
+watch(() => commanders.createOpen.value, (open) => { if (!open) botWorkspace.value = '' })
+
+function openBotFromMenu(): void {
+  const ws = addMenuWorkspace.value
+  addMenuOpen.value = false
+  commanders.openCreate()
+  botWorkspace.value = ws
+}
+
+/** The CLI accounts the Create Navide bot dialog offers, by id and name only. */
+async function loadBotAccounts(): Promise<CommanderCreateAccount[]> {
+  const resp = await props.backend?.send<{ profiles?: { id: string; agentKey: string; name: string }[] }>('cli_profiles.list', {})
+  return (resp?.ok ? resp.payload?.profiles ?? [] : []).map((p) => ({ id: p.id, agentKey: p.agentKey, name: p.name }))
+}
+
 function openSpawnCardFromMenu(): void {
   spawnGroupOverride.value = addMenuGroup.value
   addMenuOpen.value = false
@@ -4621,6 +4639,13 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         </template>
       </div>
       <div v-if="addMenuOpen" ref="addMenuEl" class="ws-add-menu" :style="addMenuStyle" @click.stop>
+        <!-- Navide bot (0.2.51): opens the Create Navide bot dialog, the same
+             one the Commanders tab's "＋ New commander" opens. -->
+        <button class="ws-add-opt ws-add-bot" data-testid="add-menu-navide-bot" @click="openBotFromMenu">
+          <span class="ws-add-ck" aria-hidden="true">◎</span>
+          <span class="ws-add-lb" v-truncate>{{ $t('commander.bot.menu') }}</span>
+        </button>
+        <div class="ws-add-div"></div>
         <select v-model="pickedRole" class="ws-add-role">
           <option value="">{{ $t('label.select-role') }}</option>
           <option v-for="r in roles" :key="r.key" :value="r.key">{{ r.label }}</option>
@@ -5084,7 +5109,9 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
     <CommanderCreateDialog
       :agent-specs="manualAgentSpecs"
       :panes="commanderCreatePanes"
-      :default-workspace="workspace || workspacePath"
+      :default-workspace="botWorkspace || workspace || workspacePath"
+      :load-accounts="loadBotAccounts"
+      @spawn="emit('spawn', $event)"
     />
   </aside>
 </template>
