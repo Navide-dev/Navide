@@ -5,7 +5,11 @@
 // sees what they wrote (lib/richComposerKeys.ts). Nothing here has a way to
 // the CLI of its own.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { CLI_CONTEXT_MIME, PANE_ID_MIME } from '@navide/terminal'
 import { paneInputKey } from '../composables/usePaneInputBridge'
+import { escapeDraggedPath, extractDropPaths, stabilizeDroppedPaths } from '../lib/drop'
+import { isPlanDrag } from '../lib/planDrag'
+import { extractClipboardImage } from '../platform/terminal/lib/clipboardImage'
 import {
   caretMoveKeys,
   codePointIndex,
@@ -36,6 +40,7 @@ let lastDraft = ''
 
 /** ms after a CLI-decided key before its input line is read back. */
 const RESYNC_DELAYS_MS = [120, 400]
+const DROP_RESYNC_DELAYS_MS = [300, 1000, 2500]
 const DRAFT_POLL_MS = 500
 const LOCAL_QUIET_MS = 1000
 
@@ -100,9 +105,9 @@ function readBox(): string | null {
 /** After a key only the CLI knows the effect of (history, completion, Esc,
  *  Ctrl chords): take its line back from the screen once it changed. A CLI
  *  whose box cannot be read keeps the local echo. */
-function resyncAfter(before: string | null): void {
+function resyncAfter(before: string | null, delays = RESYNC_DELAYS_MS): void {
   if (before === null) return
-  for (const ms of RESYNC_DELAYS_MS) {
+  for (const ms of delays) {
     setTimeout(() => {
       const now = readBox()
       if (now !== null && now !== before && now !== text.value) adopt(now)
@@ -213,18 +218,53 @@ function onCompositionEnd(e: CompositionEvent): void {
   }
 }
 
-function onPaste(e: ClipboardEvent): void {
-  e.preventDefault()
-  if (!bridge || closed.value) return
-  // W2: an image or file on the clipboard is handled here, before the text.
-  const pasted = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n')
-  if (!pasted) return
+/** Text that reaches the CLI through the terminal's paste path (⌘V,
+ *  dropped paths, a saved screenshot's path), at the box's caret. */
+function pasteText(pasted: string): void {
+  if (!bridge || closed.value || !pasted) return
   takeSelection()
-  // The terminal's ⌘V path, bracketed paste included.
   if (!bridge.insertText(pasted)) return
   lastLocalAt = Date.now()
   replaceLocal(pasted)
 }
+
+function onPaste(e: ClipboardEvent): void {
+  e.preventDefault()
+  if (!bridge || closed.value) return
+  const pasted = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n')
+  if (pasted) {
+    pasteText(pasted)
+    return
+  }
+  // A screenshot is pixels with no text: written out and its path pasted,
+  // unquoted, as the terminal's ⌘V does (lib/clipboardImage.ts).
+  const image = extractClipboardImage(e.clipboardData)
+  if (!image) return
+  void bridge.saveClipboardImage(image).then((path) => {
+    if (path) pasteText(path)
+  })
+}
+
+/** A drop anywhere on the Formatted view. Files go in as the terminal pastes
+ *  them (escaped paths, separated by spaces); a plan or a CLI pane goes to the
+ *  terminal's own drop handler, and the box reads the line back after it. */
+function drop(e: DragEvent): void {
+  if (!bridge || closed.value) return
+  const types = e.dataTransfer?.types ?? []
+  if (isPlanDrag(types) || types.includes(CLI_CONTEXT_MIME) || types.includes(PANE_ID_MIME)) {
+    moveCli(selection().s)
+    const before = readBox()
+    // App resolves a plan's path or a pane's output before typing it.
+    void bridge.drop(e).then(() => resyncAfter(before, DROP_RESYNC_DELAYS_MS))
+    return
+  }
+  // Read now: the DataTransfer is unreadable once this handler awaits.
+  const dropped = extractDropPaths(e)
+  if (!dropped.length) return
+  void stabilizeDroppedPaths(dropped).then((paths) => pasteText(paths.map(escapeDraggedPath).join(' ')))
+}
+
+defineExpose({ drop })
 
 // Text that reaches the CLI's line from elsewhere while this view is open —
 // dictation types into the terminal — shows up here too.
@@ -251,7 +291,6 @@ onBeforeUnmount(() => clearInterval(poll))
 
 <template>
   <div v-if="bridge" class="rich-composer" data-testid="rich-composer">
-    <!-- W2: drop on the box goes to the terminal's drop handler. -->
     <textarea
       ref="box"
       v-model="text"
