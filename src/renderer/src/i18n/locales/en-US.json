@@ -764,6 +764,12 @@
       "copied": "Copied",
       "you": "You",
       "truncated": "…(cut here — switch back to Terminal for the full reply)",
+      "interrupt": {
+        "running": "Working…",
+        "hint": "Esc to interrupt",
+        "stop": "Stop",
+        "stop-title": "Interrupt the agent — the same as STOP in the sidebar"
+      },
       "input": {
         "placeholder": "Message the CLI — Enter sends, ⇧↩ adds a line",
         "label": "Input to the CLI",

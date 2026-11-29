@@ -764,6 +764,12 @@
       "copied": "복사됨",
       "you": "나",
       "truncated": "…(너무 길어 잘렸습니다. 전체 답변은 터미널로 돌아가서 보세요)",
+      "interrupt": {
+        "running": "실행 중…",
+        "hint": "Esc로 중단",
+        "stop": "중단",
+        "stop-title": "에이전트를 중단합니다(사이드바의 STOP과 동일)"
+      },
       "input": {
         "placeholder": "CLI에 보낼 메시지: Enter로 전송, ⇧↩로 줄바꿈",
         "label": "CLI 입력",

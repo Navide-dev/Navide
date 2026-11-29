@@ -764,6 +764,12 @@
       "copied": "Copié",
       "you": "Vous",
       "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
+      "interrupt": {
+        "running": "En cours…",
+        "hint": "Échap pour interrompre",
+        "stop": "Arrêter",
+        "stop-title": "Interrompt l’agent — comme STOP dans la barre latérale"
+      },
       "input": {
         "placeholder": "Message pour la CLI : Entrée envoie, ⇧↩ ajoute une ligne",
         "label": "Saisie pour la CLI",

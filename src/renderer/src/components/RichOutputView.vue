@@ -8,6 +8,9 @@ import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
 import { richTurnsKey } from '../composables/useRichTurns'
+import { paneInputKey } from '../composables/usePaneInputBridge'
+import { interruptKeyBytes } from '../lib/richInterruptKeys'
+import RichInterruptBar from './RichInterruptBar.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
 
@@ -95,6 +98,15 @@ async function loadOlder(): Promise<void> {
 
 onMounted(reload)
 
+// Esc and Ctrl+C do here what they do in Terminal: the same bytes, typed.
+const input = inject(paneInputKey, null)
+function onKeydown(e: KeyboardEvent): void {
+  const bytes = interruptKeyBytes(e)
+  if (!bytes || !input) return
+  e.preventDefault()
+  input.typeKeys(bytes)
+}
+
 /** Never navigate the window or open a new one: an http(s) link opens in the
  *  browser. True when the event was on a link. */
 function openLink(e: MouseEvent): boolean {
@@ -129,7 +141,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 </script>
 
 <template>
-  <div class="rich-view" data-testid="rich-view">
+  <div class="rich-view" data-testid="rich-view" tabindex="-1" @keydown="onKeydown">
     <div ref="scroller" class="rich-output" data-testid="rich-output" @scroll.passive="onScroll">
       <div v-if="history" class="rich-bar">
         <button
@@ -176,6 +188,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
          one of them reaches the CLI only through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
       <RichPromptCard />
+      <RichInterruptBar />
       <RichComposer />
     </div>
   </div>
@@ -209,6 +222,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   overflow-y: auto;
 }
 .rich-dock:empty { display: none; }
+.rich-view:focus { outline: none; }
 .rich-empty,
 .rich-note {
   color: var(--text-secondary);

@@ -764,6 +764,12 @@
       "copied": "Kopiert",
       "you": "Du",
       "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
+      "interrupt": {
+        "running": "Läuft…",
+        "hint": "Esc zum Unterbrechen",
+        "stop": "Stopp",
+        "stop-title": "Agent unterbrechen – wie STOP in der Seitenleiste"
+      },
       "input": {
         "placeholder": "Nachricht an die CLI – Enter sendet, ⇧↩ fügt eine Zeile ein",
         "label": "Eingabe für die CLI",
