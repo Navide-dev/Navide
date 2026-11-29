@@ -1234,6 +1234,7 @@ def _schedule_pane_unregister(pane_id: str) -> None:
     def _fire() -> None:
         _PENDING_UNREGISTERS.pop(pane_id, None)
         attribution.unregister_pane(pane_id)
+        forget_pane_live_sessions(pane_id)
 
     _PENDING_UNREGISTERS[pane_id] = asyncio.get_running_loop().call_later(
         _UNREGISTER_GRACE_SEC, _fire
@@ -1999,6 +2000,10 @@ async def _on_log_activity(event: ActivityEvent) -> None:
             # user-record agent_active events for pane naming. Bounded but
             # generous — see _ACTIVITY_TEXT_MAX_CHARS.
             "text": _cap_activity_text(event.text),
+            # The record's steps for the Formatted view (tool calls and their
+            # output, mid-turn words, the prompt in full); each already capped
+            # by the reader (log_readers.base *_entry).
+            "entries": event.entries,
         }))
         if await run_in_db_thread(dev_time_store.agent_event,
             attributed.workspace_path, pane_id,
@@ -2248,7 +2253,7 @@ def pane_token_total(pane_id: str) -> dict[str, int] | None:
     found = False
     total = _empty_totals()
     for state in list(_live_scans.values()):
-        if pane_id and pane_id in state["panes"]:
+        if _holds_pane(state, pane_id):
             found = True
             for key, value in (state.get("totals") or {}).items():
                 if isinstance(value, int):
@@ -2266,12 +2271,30 @@ def refresh_live_scans(workspace_path: str) -> None:
         _schedule_live_scan(key, only_if_changed=True)
 
 
+def _holds_pane(state: dict[str, Any], pane_id: str) -> bool:
+    """Whether a tracked session belongs to ``pane_id``. The registry holds the
+    id the PTY was created under; a pane rebuilt around that PTY (window
+    reload, detach) asks by its newer id, which the alias resolves to."""
+    return bool(pane_id) and (
+        pane_id in state["panes"]
+        or any(_current_pane_id(p) == pane_id for p in state["panes"])
+    )
+
+
 def forget_pane_live_sessions(pane_id: str) -> None:
     """Release a closed pane's claim on its sessions. The tally survives while
     another pane still holds the session — a restored pane resumes the same
     log under a new id, and dropping the numbers per pane is what made one
-    session read as several."""
+    session read as several.
+
+    A pane whose CLI is still running keeps its claim: a reloading window
+    unregisters its panes, and the rebuilt ones reattach to the live PTYs
+    without a terminal.create to track the session again — dropping it here
+    left the reattached pane's tally, Turn Stats and rich history with no
+    session. The claim goes when the PTY itself ends (_schedule_pane_unregister)."""
     if not pane_id:
+        return
+    if _TERMINALS is not None and _TERMINALS.live_session_ids_for_pane(pane_id):
         return
     for key in list(_live_scans):
         state = _live_scans[key]
@@ -2306,7 +2329,7 @@ async def scan_session_turns(
     found = next(
         (
             (key, state) for key, state in _live_scans.items()
-            if (pane_id and pane_id in state["panes"])
+            if _holds_pane(state, pane_id)
             or (not pane_id and session_id and state["session_id"] == session_id)
         ),
         None,
@@ -2373,6 +2396,8 @@ async def scan_session_turns(
 #: A history reply longer than this is cut and marked truncated (the rich
 #: view's own per-reply cap, RICH_TURN_MAX_CHARS).
 _HISTORY_REPLY_MAX_CHARS = 100_000
+#: Per turn, all its steps together (tool calls, their output, mid-turn words).
+_HISTORY_STEPS_MAX_CHARS = 120_000
 #: Turns one `rich.history` page may carry.
 _HISTORY_PAGE_MAX = 100
 #: Folded session logs kept in memory, one entry per (file, mtime, size).
@@ -2389,10 +2414,24 @@ def _fold_history(events: list[Any]) -> list[dict[str, Any]]:
     turns: list[dict[str, Any]] = []
     for ev in events:
         text = str(ev.text or "")
+        entries = list(getattr(ev, "entries", None) or [])
+        is_prompt = ev.event_type == "agent_active" and ev.detail in _USER_PROMPT_DETAILS and text.strip()
+        if entries and not is_prompt:
+            if not turns or turns[-1]["reply"]:
+                turns.append({"prompt": "", "reply": "", "started_at": ev.timestamp or "", "ended_at": ""})
+            turns[-1].setdefault("steps", []).extend(entries)
+            continue
         if not text.strip():
             continue
-        if ev.event_type == "agent_active" and ev.detail in _USER_PROMPT_DETAILS:
-            turns.append({"prompt": text, "reply": "", "started_at": ev.timestamp or "", "ended_at": ""})
+        if is_prompt:
+            turn = {"prompt": text, "reply": "", "started_at": ev.timestamp or "", "ended_at": ""}
+            full = next((e.get("text") for e in entries if e.get("kind") == "prompt"), "")
+            if full and full != text:
+                turn["prompt_full"] = full
+            images = [e for e in entries if e.get("kind") == "image"]
+            if images:
+                turn["steps"] = images
+            turns.append(turn)
         elif ev.event_type == "turn_complete":
             last = turns[-1] if turns else None
             if last is not None and last["reply"] == text:
@@ -2400,13 +2439,35 @@ def _fold_history(events: list[Any]) -> list[dict[str, Any]]:
             if last is not None and not last["reply"]:
                 last["reply"] = text
                 last["ended_at"] = ev.timestamp or ""
+                _drop_reply_echo(last)
             else:
                 turns.append({"prompt": "", "reply": text, "started_at": "", "ended_at": ev.timestamp or ""})
     for turn in turns:
         if len(turn["reply"]) > _HISTORY_REPLY_MAX_CHARS:
             turn["reply"] = turn["reply"][:_HISTORY_REPLY_MAX_CHARS]
             turn["truncated"] = True
+        steps = turn.get("steps")
+        if steps:
+            # A tool-heavy turn keeps its latest steps within the budget; the
+            # terminal still has every one of them.
+            size = 0
+            kept = []
+            for step in reversed(steps):
+                size += sum(len(str(v)) for v in step.values())
+                if size > _HISTORY_STEPS_MAX_CHARS and kept:
+                    turn["steps_dropped"] = len(steps) - len(kept)
+                    break
+                kept.append(step)
+            turn["steps"] = kept[::-1]
     return turns
+
+
+def _drop_reply_echo(turn: dict[str, Any]) -> None:
+    """A vendor that logs its final words as a step too (codex's last
+    agent_message) would show the reply twice: drop that last step."""
+    steps = turn.get("steps")
+    if steps and steps[-1].get("kind") == "text" and steps[-1].get("text") == turn["reply"]:
+        steps.pop()
 
 
 async def scan_session_history(
@@ -2433,21 +2494,24 @@ async def scan_session_history(
         # A sign-in pane's replies can quote its sign-in.
         return {"ok": False, "error": "login-pane"}
     found = next(
-        ((key, state) for key, state in _live_scans.items() if pane_id in state["panes"]),
+        ((key, state) for key, state in _live_scans.items() if _holds_pane(state, pane_id)),
         None,
     )
     if found is None:
         return {"ok": False, "error": "no-session"}
     (workspace_path, _session_key), state = found
+    if any(login_panes.is_login_pane(p) for p in state["panes"]):
+        return {"ok": False, "error": "login-pane"}
     vendor = state["vendor"]
     session_id = state["session_id"]
+    session_file = state["session_file"]
     reader = next((r for r in _readers if r.vendor == vendor), None)
     if reader is None:
         return {"ok": False, "error": "unknown-vendor", "detail": vendor}
     limit = max(1, min(int(limit or 50), _HISTORY_PAGE_MAX))
 
     def _scan() -> list[dict[str, Any]]:
-        path = _resolve_session_log(reader, workspace_path, session_id, state["session_file"])
+        path = _resolve_session_log(reader, workspace_path, session_id, session_file)
         if path is None:
             raise FileNotFoundError(session_id)
         st = path.stat()

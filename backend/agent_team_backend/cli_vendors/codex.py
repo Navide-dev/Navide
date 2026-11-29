@@ -48,12 +48,48 @@ from ..log_readers.base import (
     TurnUsage,
     activity_high_water,
     join_text_blocks,
+    prompt_entry,
     set_activity_high_water,
+    text_entry,
+    tool_call_entry,
+    tool_result_entry,
     turn_excerpt,
     user_prompt_text,
 )
 
 log = logging.getLogger("agent_team_backend.log_readers.codex")
+
+#: Rollout response items that are a tool call, and the ones that answer one.
+_TOOL_CALL_ITEMS = ("function_call", "custom_tool_call", "local_shell_call")
+_TOOL_OUTPUT_ITEMS = ("function_call_output", "custom_tool_call_output")
+
+
+def _tool_item_entry(payload: dict) -> dict | None:
+    """A rollout tool call or its output as a Formatted-view step."""
+    ptype = str(payload.get("type") or "")
+    call_id = str(payload.get("call_id") or payload.get("id") or "")
+    if ptype in _TOOL_CALL_ITEMS:
+        name = str(payload.get("name") or ("shell" if ptype == "local_shell_call" else ""))
+        args = payload.get("arguments", payload.get("input", payload.get("action")))
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                pass
+        return tool_call_entry(call_id, name, args)
+    if ptype in _TOOL_OUTPUT_ITEMS:
+        output = payload.get("output")
+        if isinstance(output, dict):
+            output = output.get("content") or output.get("output") or json.dumps(output)
+        elif isinstance(output, str):
+            try:
+                parsed = json.loads(output)
+                if isinstance(parsed, dict) and "output" in parsed:
+                    output = str(parsed.get("output") or "")
+            except ValueError:
+                pass
+        return tool_result_entry(call_id, str(output or ""))
+    return None
 
 # Sentinel prefix for storing the file's prior cumulative totals inside the
 # per-file seen_keys set (avoids needing a separate state dict).
@@ -809,6 +845,15 @@ class CodexLogReader(LogReader):
                             if text:
                                 last_text = text
                                 text_changed = True
+                        elif isinstance(payload, dict):
+                            step = _tool_item_entry(payload)
+                            if step is not None:
+                                out.append(ActivityEvent(
+                                    vendor="codex", event_type="agent_active",
+                                    cwd=cwd, session_id=session_id, file_path=str(path),
+                                    dedup_key=key, timestamp=ts,
+                                    detail=str(payload.get("type") or ""), entries=[step],
+                                ))
                     elif rtype == "event_msg":
                         payload = rec.get("payload") or {}
                         ptype = str(payload.get("type") or "") if isinstance(payload, dict) else ""
@@ -827,14 +872,22 @@ class CodexLogReader(LogReader):
                         # stubs, not typed prompts.
                         text = ""
                         detail = ptype
+                        entries: list[dict] = []
                         prompt = _typed_prompt(payload)
                         if prompt is not None:
                             detail = "user_message"
                             text = user_prompt_text(prompt)
+                            if text:
+                                entries = [prompt_entry(getattr(text, "full", "") or text)]
+                        elif ptype == "agent_message" and str(payload.get("message") or "").strip():
+                            # The turn's last one is also its reply; the
+                            # Formatted view drops a step equal to the reply.
+                            entries = [text_entry(str(payload.get("message")))]
                         out.append(ActivityEvent(
                             vendor="codex", event_type="agent_active",
                             cwd=cwd, session_id=session_id, file_path=str(path),
                             dedup_key=key, timestamp=ts, detail=detail, text=text,
+                            entries=entries,
                         ))
                         # task_complete is the turn's real end. token_count is
                         # NOT: it fires once per model call, i.e. after every

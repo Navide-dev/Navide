@@ -111,6 +111,8 @@ interface Props {
   /** Badge click: App.vue reconnects the pane (idle-only same-session rebuild).
    *  A callback, not an emit — the emits list is past what vue-tsc infers. */
   reconnectMcp?: () => void
+  /** The sidebar's STOP for this pane (App.vue's interrupt), for the Formatted view. */
+  stopPane?: () => void
   /** The agent CLI's non-zero exit code, shown as a badge while the pane is
    *  exited; null for a clean exit or a pane that never exited. */
   exitCode?: number | null
@@ -623,9 +625,11 @@ provide(paneInputKey, {
   typeNewline: () => terminal.typeNewline(),
   insertText: (text, opts) => terminal.insertText(text, opts),
   interrupt: () => terminal.interrupt(),
+  stop: () => props.stopPane?.(),
   draftText: () => terminal.draftText(),
   readScreenTail: (maxLines) => terminal.readScreenTail(maxLines),
   readVisibleScreen: () => terminal.readVisibleScreen(),
+  saveClipboardImage: async (image) => (await props.terminalPort.saveClipboardImage?.(image)) ?? null,
   drop: (e) => onTerminalDrop(e),
   contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
   focusTerminal: () => terminal.focus(),

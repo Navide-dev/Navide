@@ -27671,6 +27671,7 @@ function paneIsCommander(p: ActivePane): boolean {
           @toggle-readback="togglePaneReadback(p.id)"
           @continue-resume="continueRestoredPane(p.id)"
           @user-resume="persistPaneStopped(p.id, false)"
+          :stop-pane="() => onInterrupt(p.id)"
           @pty-lost="onPanePtyLost(p.id)"
         />
         <RestoredPanePlaceholder

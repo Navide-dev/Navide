@@ -23,12 +23,18 @@ export interface PaneInputBridge {
   insertText(text: string, opts?: { submit?: boolean }): boolean
   /** STOP: the terminal's interrupt. */
   interrupt(): Promise<boolean>
+  /** The sidebar's STOP button exactly: App's interrupt, which also stops the
+   *  pane's loop and keeps the STOP badge across a restart. */
+  stop(): void
   /** The unsent line the terminal tracked the person typing ('' when none). */
   draftText(): string
   /** The bottom of the screen, as the awaiting-prompt watcher reads it. */
   readScreenTail(maxLines: number): string
   /** The whole visible screen, frame rows included. */
   readVisibleScreen(): string
+  /** A pasted screenshot written out the way the terminal's ⌘V writes it;
+   *  the path to paste, or null when it could not be saved. */
+  saveClipboardImage(image: File): Promise<string | null>
   /** A file, plan or CLI pane dropped on the view: the terminal's drop handler. */
   drop(e: DragEvent): Promise<void>
   /** The terminal's context menu, with the view's selected text. */
