@@ -132,6 +132,25 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     }
   }
 
+  // Thumbnails by path, as data URLs ('' once a read failed), so a re-render
+  // or another turn showing the same image never reads it again.
+  const IMAGE_CACHE_MAX = 100
+  const images = new Map<string, Promise<string>>()
+  function imageUrl(path: string): Promise<string> {
+    let hit = images.get(path)
+    if (!hit) {
+      hit = backend.send
+        ? backend
+            .send<{ ok?: boolean; data_url?: string }>('rich.image', { path })
+            .then((resp) => (resp.ok && resp.payload?.ok && resp.payload.data_url) || '')
+            .catch(() => '')
+        : Promise.resolve('')
+      while (images.size >= IMAGE_CACHE_MAX) images.delete(images.keys().next().value as string)
+      images.set(path, hit)
+    }
+    return hit
+  }
+
   /** Log index of the oldest turn read back, undefined when none was. */
   function firstSeq(paneId: string): number | undefined {
     return byPane.get(paneId)?.value.find((t) => t.seq !== undefined)?.seq
@@ -142,6 +161,9 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     historyFor: (paneId: string): Readonly<RichHistoryState> => history.get(paneId) ?? idle,
     /** Whether the log holds turns before the oldest one shown. */
     hasOlder: (paneId: string): boolean => (firstSeq(paneId) ?? 0) > 0,
+    /** An attached image's thumbnail as a data URL, '' when it cannot be read
+     *  (read on this machine by the backend; it never leaves it). */
+    imageUrl,
     /** Read the newest turns back from the log (the view opening, ↻). */
     load: (paneId: string): Promise<void> => read(paneId, 'newest'),
     /** Read the page before the oldest turn shown (scrolled to the top). */

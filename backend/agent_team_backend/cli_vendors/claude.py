@@ -73,6 +73,8 @@ from ..log_readers.base import (
     user_prompt_text,
 )
 
+from ..log_readers import rich_images
+
 log = logging.getLogger("agent_team_backend.log_readers.claude")
 
 
@@ -117,6 +119,13 @@ def _tool_result_text(content: object) -> str:
     return ""
 
 
+def _image_path(source: object) -> str:
+    """The local file of a pasted image block: its inline base64, cached."""
+    if isinstance(source, dict) and source.get("type") == "base64":
+        return rich_images.store_inline(str(source.get("media_type") or ""), source.get("data"))
+    return ""
+
+
 def _user_entries(content: object, prompt: str) -> list[dict]:
     """A user record's steps: the prompt in full with its images, or the
     results of the tools the agent called."""
@@ -136,7 +145,7 @@ def _user_entries(content: object, prompt: str) -> list[dict]:
                 ))
             elif block.get("type") == "image" and prompt:
                 images += 1
-                entries.append(image_entry(f"[Image #{images}]"))
+                entries.append(image_entry(f"[Image #{images}]", _image_path(block.get("source"))))
     return entries
 
 

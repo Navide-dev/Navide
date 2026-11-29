@@ -56,7 +56,8 @@ export type RichStep =
   | { kind: 'text'; text: string; truncated?: boolean }
   | { kind: 'tool_call'; id: string; name: string; input: string; truncated?: boolean }
   | { kind: 'tool_result'; id: string; output: string; is_error?: boolean; truncated?: boolean }
-  | { kind: 'image'; label: string }
+  /** `path`: the local file the image is in, when the log names or carries it. */
+  | { kind: 'image'; label: string; path?: string }
 
 export interface RichTurn {
   id: number

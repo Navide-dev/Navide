@@ -47,6 +47,7 @@ from ..log_readers.base import (
     TurnCall,
     TurnUsage,
     activity_high_water,
+    image_entry,
     join_text_blocks,
     prompt_entry,
     set_activity_high_water,
@@ -56,6 +57,8 @@ from ..log_readers.base import (
     turn_excerpt,
     user_prompt_text,
 )
+
+from ..log_readers import rich_images
 
 log = logging.getLogger("agent_team_backend.log_readers.codex")
 
@@ -155,6 +158,27 @@ def _typed_prompt(payload: dict) -> str | None:
         for block in content
         if isinstance(block, dict) and block.get("type") == "text"
     )
+
+
+def _prompt_images(payload: dict) -> list[dict]:
+    """The images attached to a prompt record, as Formatted-view steps: a
+    `user_message`'s local_images (paths) and images (data URLs), or an
+    `item_completed` UserMessage's local_image / image blocks."""
+    paths: list[str] = []
+    if payload.get("type") == "user_message":
+        paths += [str(p) for p in payload.get("local_images") or [] if p]
+        paths += [rich_images.store_data_url(u) for u in payload.get("images") or [] if isinstance(u, str)]
+    else:
+        item = payload.get("item")
+        content = item.get("content") if isinstance(item, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "local_image" and block.get("path"):
+                paths.append(str(block["path"]))
+            elif block.get("type") == "image" and isinstance(block.get("image_url"), str):
+                paths.append(rich_images.store_data_url(block["image_url"]))
+    return [image_entry(f"[Image #{n}]", path) for n, path in enumerate(paths, 1)]
 
 
 def _read_cumulative(seen_keys: set[str]) -> tuple[int, int]:
@@ -886,6 +910,7 @@ class CodexLogReader(LogReader):
                             text = user_prompt_text(prompt)
                             if text:
                                 entries = [prompt_entry(getattr(text, "full", "") or text)]
+                            entries += _prompt_images(payload)
                         elif ptype == "agent_message" and str(payload.get("message") or "").strip():
                             # The turn's last one is also its reply; the
                             # Formatted view drops a step equal to the reply.

@@ -4,6 +4,7 @@ read back folds them into turns (app._fold_history)."""
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
@@ -74,9 +75,67 @@ def test_claude_marks_attached_images_and_failed_tools(tmp_path: Path, monkeypat
             {"type": "tool_result", "tool_use_id": "tu9", "is_error": True, "content": [{"type": "text", "text": "boom"}]},
         ]}},
     ])
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    events = reader.parse_activity(path, set())
+    image = next(e for e in events[0].entries if e["kind"] == "image")
+    assert image["label"] == "[Image #1]"
+    # The inline image is written to this machine's data dir, once, private.
+    cached = Path(image["path"])
+    assert cached.parent == tmp_path / "data" / "rich-images"
+    assert cached.read_bytes() == base64.b64decode("iVBO")
+    assert cached.stat().st_mode & 0o077 == 0
+    assert reader.parse_activity(path, set())[0].entries == events[0].entries
+    assert events[1].entries == [{"kind": "tool_result", "id": "tu9", "output": "boom", "is_error": True}]
+
+
+def test_claude_image_without_inline_data_keeps_its_label(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    reader, path = _claude_session(tmp_path, monkeypatch, [
+        {"type": "user", "timestamp": "t1", "message": {"content": [
+            {"type": "text", "text": "What is this?"},
+            {"type": "image", "source": {"type": "url", "url": "https://example.com/a.png"}},
+        ]}},
+    ])
     events = reader.parse_activity(path, set())
     assert {"kind": "image", "label": "[Image #1]"} in events[0].entries
-    assert events[1].entries == [{"kind": "tool_result", "id": "tu9", "output": "boom", "is_error": True}]
+
+
+def test_codex_prompt_images_point_at_local_files(tmp_path: Path, set_home, monkeypatch: pytest.MonkeyPatch) -> None:
+    set_home(tmp_path)
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"\x89PNG")
+    rollout = tmp_path / ".codex" / "sessions" / "2026" / "11" / "29" / "rollout-img.jsonl"
+    _write_jsonl(rollout, [
+        {"timestamp": "t0", "type": "event_msg", "payload": {
+            "type": "user_message", "message": "Look", "local_images": [str(shot)],
+            "images": ["data:image/png;base64,iVBO"]}},
+        {"timestamp": "t1", "type": "event_msg", "payload": {"type": "item_completed", "item": {
+            "type": "UserMessage", "content": [
+                {"type": "text", "text": "And this"}, {"type": "local_image", "path": str(shot)}]}}},
+    ])
+    events = CodexLogReader().parse_activity(rollout, set())
+    images = [[s for s in e.entries if s["kind"] == "image"] for e in events if e.detail == "user_message"]
+    assert [i["label"] for i in images[0]] == ["[Image #1]", "[Image #2]"]
+    assert images[0][0]["path"] == str(shot)
+    assert Path(images[0][1]["path"]).parent == tmp_path / "data" / "rich-images"
+    assert images[1] == [{"kind": "image", "label": "[Image #1]", "path": str(shot)}]
+
+
+def test_rich_image_reads_only_a_path_a_reader_named(tmp_path: Path) -> None:
+    from agent_team_backend.log_readers import rich_images
+    from agent_team_backend.log_readers.base import image_entry
+
+    named = tmp_path / "a.png"
+    named.write_bytes(b"\x89PNG")
+    other = tmp_path / "b.png"
+    other.write_bytes(b"\x89PNG")
+    image_entry("[Image #1]", str(named))
+    assert rich_images.read(str(named)) == {"ok": True, "data_url": "data:image/png;base64," + base64.b64encode(b"\x89PNG").decode()}
+    assert rich_images.read(str(other)) == {"ok": False, "error": "unknown-image"}
+    secret = tmp_path / "id_rsa"
+    secret.write_text("x")
+    image_entry("[Image #2]", str(secret))
+    assert rich_images.read(str(secret)) == {"ok": False, "error": "not-an-image"}
 
 
 def test_a_long_tool_output_is_cut_and_marked() -> None:

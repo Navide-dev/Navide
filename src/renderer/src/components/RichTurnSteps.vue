@@ -7,10 +7,11 @@
 // latest STEPS_WINDOW items first, and folded bodies are not rendered at all.
 // Mid-turn words go back to the parent through the #text slot, so they share
 // the reply's styles, link handling and copy buttons.
-import { computed, reactive, ref } from 'vue'
+import { computed, inject, reactive, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { renderMarkdown, type RenderedMarkdown, type RichStep } from '../lib/richTurns'
 import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, toolSummary } from '../lib/richSteps'
+import { richTurnsKey } from '../composables/useRichTurns'
 
 const props = defineProps<{
   steps: readonly RichStep[]
@@ -45,6 +46,19 @@ const showAll = ref(false)
 const hidden = computed(() => (showAll.value ? 0 : Math.max(0, items.value.length - STEPS_WINDOW)))
 const shown = computed(() => (hidden.value ? items.value.slice(hidden.value) : items.value))
 
+// Attached images: a thumbnail when the log named or carried the file, read
+// on this machine through the backend; the label alone otherwise, as before.
+const store = inject(richTurnsKey, null)
+const thumbs = reactive(new Map<string, string>())
+watchEffect(() => {
+  for (const item of shown.value) {
+    const path = item.kind === 'image' ? item.path : undefined
+    if (!path || !store || thumbs.has(path)) continue
+    thumbs.set(path, '')
+    void store.imageUrl(path).then((url) => thumbs.set(path, url))
+  }
+})
+
 // What the user opened, by item key: a call's input, a result, its full text.
 const openInput = reactive(new Set<string>())
 const openOutput = reactive(new Set<string>())
@@ -71,7 +85,15 @@ function toggle(set: Set<string>, key: string): void {
         <p v-if="item.step.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
       </div>
       <div v-else-if="item.kind === 'image'" class="rich-step rich-step-image" data-testid="rich-step-image">
-        <span class="rich-step-image-icon" aria-hidden="true" data-copy-skip>▣</span>
+        <img
+          v-if="item.path && thumbs.get(item.path)"
+          class="rich-step-thumb"
+          :src="thumbs.get(item.path)"
+          :alt="item.label"
+          data-testid="rich-step-thumb"
+          data-copy-skip
+        />
+        <span v-else class="rich-step-image-icon" aria-hidden="true" data-copy-skip>▣</span>
         <span>{{ item.label }}</span>
         <span class="rich-step-dim" data-copy-skip>{{ t('pane.rich.steps.image') }}</span>
       </div>
@@ -185,6 +207,13 @@ function toggle(set: Set<string>, key: string): void {
   font-size: var(--font-xs);
 }
 .rich-step-image-icon { color: var(--accent-fg); }
+.rich-step-thumb {
+  display: block;
+  max-width: 160px;
+  max-height: 96px;
+  border-radius: var(--radius-xs);
+  object-fit: contain;
+}
 .rich-step-dim { color: var(--text-secondary); }
 .rich-tool {
   border: 1px solid var(--border-muted);
