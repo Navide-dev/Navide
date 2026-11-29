@@ -706,6 +706,13 @@ async def sweep_pending_login_homes() -> None:
 def start_login_watch(agent_key: str, profile_id: str) -> None:
     """Begin the harvest watch for one profile's login home (idempotent while
     a watch for the same profile is still running)."""
+    vault = _get_credential_vault()
+    single = getattr(vault, "claude_single_login", None)
+    if agent_key == "claude" and callable(single) and single():
+        # One login per account: the sign-in lands in the account's own dir
+        # and there is no login home to harvest — watch that login instead.
+        start_account_dir_login_watch(profile_id)
+        return
     key = (agent_key, profile_id)
     task = _login_watches.get(key)
     if task is not None and not task.done():
@@ -766,8 +773,13 @@ async def _account_dir_login_watch(profile_id: str) -> None:
         if vault is None:
             continue
         try:
-            signed_in = await vault_to_thread(vault.account_dir_signed_in, profile_id)
-            identity = await vault_to_thread(vault.account_dir_identity, profile_id)
+            if callable(getattr(vault, "claude_signed_in", None)):
+                # The account's one login: ~/.claude for its owner.
+                signed_in = await vault_to_thread(vault.claude_signed_in, profile_id)
+                identity = await vault_to_thread(vault.claude_login_identity, profile_id)
+            else:
+                signed_in = await vault_to_thread(vault.account_dir_signed_in, profile_id)
+                identity = await vault_to_thread(vault.account_dir_identity, profile_id)
         except Exception:  # noqa: BLE001 — retry on the next tick
             continue
         # The Keychain item can appear a moment before Claude Code records

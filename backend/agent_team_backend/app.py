@@ -270,7 +270,10 @@ codex_home_manager = CodexHomeManager()
 cli_profiles_store = CliProfilesStore(db=database)
 from .credential_store import CredentialStores, active_store_metadata, managed_watch_path
 
-credential_vault = CredentialVault(stores=CredentialStores(database, active_store_metadata))
+credential_vault = CredentialVault(
+    stores=CredentialStores(database, active_store_metadata),
+    home_owner=cli_profiles_store.get_home_owner,
+)
 mcp_manager = MCPManager()
 plugin_host = PluginHost()
 mcp_settings_store = MCPSettingsStore()
@@ -3105,9 +3108,16 @@ async def _start_log_watcher() -> None:
     # isolated homes into their slots (+ the live location for the active
     # account). Idempotent; background task — credential I/O must never block
     # startup.
-    asyncio.create_task(
-        credential_vault.promote_profile_home_secrets(cli_profiles_store)
-    )
+    # Then, once: one login per claude account (claude_login_migration) —
+    # after the promotion, which may still fill a slot the migration folds
+    # in. Never raises; a failure is logged, announced and retried next start.
+    async def _promote_then_single_login() -> None:
+        await credential_vault.promote_profile_home_secrets(cli_profiles_store)
+        from .claude_login_migration import run_at_startup
+
+        await run_at_startup(credential_vault, cli_profiles_store)
+
+    asyncio.create_task(_promote_then_single_login())
 
     # One-time: erase what the removed portable-credential feature left on a
     # machine that used it. No vault call where it was never used.

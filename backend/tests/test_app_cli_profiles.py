@@ -1576,16 +1576,17 @@ async def _create_login_pane(agent_key: str, profile_id: str) -> app.Session:
 async def test_terminal_create_login_profile_isolates_claude(
     store: CliProfilesStore, spawn_stubs: FakeAttribution, real_vault: CredentialVault
 ) -> None:
-    """A login pane runs claude inside the profile's login home (fresh state →
-    the CLI prompts its own sign-in) with API overrides dropped; the live
-    credentials and every other pane stay on the active account."""
+    """A login pane runs claude inside the account's own config dir — where
+    its one login lives — with API overrides dropped; the live credentials
+    and every other pane stay on the active account."""
     profile = store.create(agent_key="claude", name="Second")
 
     session = await _create_login_pane("claude", profile["id"])
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
-    login_home = real_vault.login_home_path("claude", profile["id"])
+    login_home = real_vault.account_dir_path(profile["id"])
     assert created["env"]["CLAUDE_CONFIG_DIR"] == str(login_home)
+    assert not real_vault.login_home_path("claude", profile["id"]).exists()
     # The pane is marked as a LOGIN pane so switch guards and the harvest
     # gate can tell it apart from regular panes.
     assert created["metadata"]["login_profile_id"] == profile["id"]

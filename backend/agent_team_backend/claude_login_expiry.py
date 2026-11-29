@@ -61,13 +61,13 @@ def expiry_stage(ends_at_ms: float | None, now_ms: float) -> tuple[str, int] | N
 
 def login_ends(vault: Any, store: Any) -> dict[str, tuple[str, float | None]]:
     """``{profile id: (name, end ms or None)}`` for every claude account that
-    holds a usable login: the active one's live login, any other's own config
-    dir, or its slot when it has no dir login. Blocking (Keychain reads)."""
+    holds a usable login, read from its one login (``read_claude_login``:
+    ``~/.claude`` for the home owner, its own config dir for any other).
+    Blocking (Keychain reads)."""
     from . import api_key_accounts
     from .credential_vault import DEFAULT_SLOT_ID, claude_login_ends_at, claude_login_usable
 
     doc = store.list()
-    active = doc.get("defaults", {}).get("claude") or DEFAULT_SLOT_ID
     accounts = [(DEFAULT_SLOT_ID, "Default")] + [
         (str(p["id"]), str(p.get("name") or p["id"]))
         for p in doc.get("profiles", [])
@@ -76,14 +76,7 @@ def login_ends(vault: Any, store: Any) -> dict[str, tuple[str, float | None]]:
     found: dict[str, tuple[str, float | None]] = {}
     for slot_id, name in accounts:
         try:
-            if slot_id == active:
-                secret = vault.read_live("claude").secret
-            elif slot_id == DEFAULT_SLOT_ID:
-                secret = vault.read_slot("claude", slot_id).secret
-            else:
-                secret = vault.account_dir_secret(slot_id)
-                if not claude_login_usable(secret):
-                    secret = vault.read_slot("claude", slot_id).secret
+            secret = vault.read_claude_login(slot_id).secret
         except Exception as err:  # noqa: BLE001 — one account must not stop the rest
             log.warning("claude login end of %s unreadable: %s", slot_id, type(err).__name__)
             continue

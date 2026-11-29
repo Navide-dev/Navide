@@ -948,11 +948,14 @@ def test_mac_harvest_login_home_drops_obsolete_profile_home_copy(tmp_path: Path)
 def test_login_spawn_env_per_agent(tmp_path: Path) -> None:
     vault = _file_vault(tmp_path)
 
+    # claude signs in straight into the account's own config dir (one login
+    # per account) — no login home.
     env_set, env_remove = vault.login_spawn_env("claude", "slot1")
-    home = vault.login_home_path("claude", "slot1")
+    home = vault.account_dir_path("slot1")
     assert env_set == {"CLAUDE_CONFIG_DIR": str(home)}
     assert env_remove == ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]
-    # The home will hold fresh secrets — private regardless of umask.
+    assert not vault.login_home_path("claude", "slot1").exists()
+    # The dir will hold fresh secrets — private regardless of umask.
     if osplat.paths.enforces_posix_modes():  # NTFS has no mode bits
         assert stat.S_IMODE(os.stat(home).st_mode) == 0o700
 

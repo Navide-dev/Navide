@@ -27,18 +27,15 @@ def _login(ends: float | None, **extra: Any) -> str:
 
 
 class Vault:
-    def __init__(self, live: str | None, slots: dict[str, str | None], dirs: dict[str, str | None]) -> None:
-        self.live, self.slots, self.dirs = live, slots, dirs
+    """One login per account: the home owner's in ``live``, the others' in
+    their own dirs. No slot copies exist to fall back on."""
+
+    def __init__(self, live: str | None, dirs: dict[str, str | None], owner: str = "a10") -> None:
+        self.live, self.dirs, self.owner = live, dirs, owner
         self.writes = 0
 
-    def read_live(self, agent: str, **_: Any) -> LiveCredentials:
-        return LiveCredentials(secret=self.live)
-
-    def read_slot(self, agent: str, slot_id: str, **_: Any) -> LiveCredentials:
-        return LiveCredentials(secret=self.slots.get(slot_id))
-
-    def account_dir_secret(self, slot_id: str) -> str | None:
-        return self.dirs.get(slot_id)
+    def read_claude_login(self, slot_id: str, **_: Any) -> LiveCredentials:
+        return LiveCredentials(secret=self.live if slot_id == self.owner else self.dirs.get(slot_id))
 
 
 def _store(active: str, profiles: list[dict[str, Any]]) -> SimpleNamespace:
@@ -69,15 +66,14 @@ def test_expiry_stage_without_an_end_is_nothing():
 def test_each_account_is_read_where_it_runs():
     vault = Vault(
         live=_login(NOW + 20 * DAY),
-        slots={"a13": _login(NOW + 1 * DAY), "a5": _login(NOW + 5 * DAY), DEFAULT_SLOT_ID: None},
-        dirs={"a13": _login(NOW + 6 * DAY), "a5": _login(None, loginEnded="time_limit")},
+        dirs={"a13": _login(NOW + 6 * DAY), "a5": _login(None, loginEnded="time_limit"), DEFAULT_SLOT_ID: None},
     )
     ends = claude_login_expiry.login_ends(vault, _store("a10", PROFILES))
     assert ends == {
         DEFAULT_SLOT_ID: ("Default", None),
-        "a10": ("Account 10", NOW + 20 * DAY),  # the active account: live
-        "a13": ("Account 13", NOW + 6 * DAY),   # its own dir wins over the slot
-        "a5": ("Account 5", NOW + 5 * DAY),     # dir ended: the slot is what it has
+        "a10": ("Account 10", NOW + 20 * DAY),  # the home owner: ~/.claude
+        "a13": ("Account 13", NOW + 6 * DAY),   # its own dir
+        "a5": ("Account 5", None),              # its one login ended: nothing to fall back on
     }
 
 
@@ -97,8 +93,7 @@ def told(monkeypatch):
 def test_check_tells_each_account_its_stage(told, monkeypatch):
     vault = Vault(
         live=_login(NOW + 6.5 * DAY),
-        slots={DEFAULT_SLOT_ID: None},
-        dirs={"a13": _login(NOW + 1.5 * DAY), "a5": _login(NOW + 40 * DAY)},
+        dirs={DEFAULT_SLOT_ID: None, "a13": _login(NOW + 1.5 * DAY), "a5": _login(NOW + 40 * DAY)},
     )
     monkeypatch.setattr(app, "credential_vault", vault, raising=False)
     monkeypatch.setattr(app, "cli_profiles_store", _store("a10", PROFILES), raising=False)
@@ -113,7 +108,7 @@ def test_check_tells_each_account_its_stage(told, monkeypatch):
 
 
 def test_check_is_off_outside_the_packaged_app_and_throttled(told, monkeypatch):
-    vault = Vault(live=_login(NOW + DAY), slots={}, dirs={})
+    vault = Vault(live=_login(NOW + DAY), dirs={})
     monkeypatch.setattr(app, "credential_vault", vault, raising=False)
     monkeypatch.setattr(app, "cli_profiles_store", _store("a10", PROFILES[:1]), raising=False)
     monkeypatch.delenv("NAVIDE_LOGIN_EXPIRY", raising=False)
@@ -129,7 +124,7 @@ def test_check_is_off_outside_the_packaged_app_and_throttled(told, monkeypatch):
 
 def test_no_token_reaches_a_notice(told, monkeypatch):
     secret = _login(NOW + DAY)
-    vault = Vault(live=secret, slots={}, dirs={})
+    vault = Vault(live=secret, dirs={})
     monkeypatch.setattr(app, "credential_vault", vault, raising=False)
     monkeypatch.setattr(app, "cli_profiles_store", _store("a10", PROFILES[:1]), raising=False)
     asyncio.run(claude_login_expiry.check(now_ms=NOW, force=True))
