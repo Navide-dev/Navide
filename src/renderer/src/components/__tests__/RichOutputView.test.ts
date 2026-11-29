@@ -73,6 +73,24 @@ describe('RichOutputView', () => {
     expect(w.find('[data-testid="rich-empty"]').exists()).toBe(false)
   })
 
+  it('reads the log again once a pane restored with --resume is up', async () => {
+    const send = vi.fn()
+      .mockResolvedValueOnce({ ok: true, payload: { ok: false, error: 'no-session' } })
+      .mockResolvedValueOnce(historyPage(0, 1))
+    const store = createRichTurns({ on: (() => {}) as never, send: send as never }, { accepts: () => true })
+    const displayStatus = ref('starting')
+    wrapper = mount(
+      { components: { RichOutputView }, setup: () => ({ store }), template: '<RichOutputView :turns="store.turnsFor(\'p1\')" pane-id="p1" />' },
+      { global: { plugins: [i18n], provide: { [richTurnsKey as symbol]: store, [paneInputKey as symbol]: { displayStatus, agentKey: ref('claude'), focusTerminal: () => {}, contextMenu: () => {}, readVisibleScreen: () => '', readScreenTail: () => '', draftText: () => '', readStyledScreen: () => [], onScreenChange: () => () => {}, cursorKeysApplication: () => false } } }, attachTo: document.body }
+    )
+    await flushPromises()
+    expect(wrapper.find('[data-testid="rich-unavailable"]').exists()).toBe(true)
+    displayStatus.value = 'running'
+    await flushPromises()
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(wrapper.findAll('[data-testid="rich-prompt"]')).toHaveLength(1)
+  })
+
   it('reads the log again on ↻', async () => {
     const send = vi.fn().mockResolvedValueOnce(historyPage(0, 1)).mockResolvedValueOnce(historyPage(0, 2))
     const { w } = storeView(send)

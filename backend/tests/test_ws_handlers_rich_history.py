@@ -284,6 +284,33 @@ async def test_a_window_reload_keeps_the_session_of_a_pane_whose_cli_still_runs(
         agent_messaging._reset_for_test()
 
 
+async def test_a_second_reload_still_finds_the_session_of_a_pane_whose_cli_still_runs(
+    reader: _Reader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each reload unregisters the pane before the rebuilt one declares the id
+    # it had last: A→B, then B is unregistered and C declares only B. The
+    # PTY, its session and its hooks still go by A.
+    reader.events = [_ev("turn_complete", "still here")]
+    _bind(tmp_path, "pane-a", "sess-1")
+    monkeypatch.setattr(app, "_TERMINALS", _Terms({"pane-a"}))
+    ws = str(tmp_path)
+    agent_messaging._reset_for_test()
+    try:
+        agent_messaging.register("pane-a", "a", ws, "claude")
+        agent_messaging.unregister("pane-a")
+        agent_messaging.register("pane-b", "b", ws, "claude")
+        agent_messaging.add_aliases("pane-b", ["pane-a"], ws)
+        agent_messaging.unregister("pane-b")
+        app.forget_pane_live_sessions("pane-b")
+        agent_messaging.register("pane-c", "c", ws, "claude")
+        agent_messaging.add_aliases("pane-c", ["pane-b"], ws)
+        assert agent_messaging.resolve_alias("pane-a") == "pane-c"
+        reply = (await _call(pane_id="pane-c"))["payload"]
+        assert [t["reply"] for t in reply["turns"]] == ["still here"]
+    finally:
+        agent_messaging._reset_for_test()
+
+
 async def test_the_session_is_released_once_the_pty_has_ended(
     reader: _Reader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

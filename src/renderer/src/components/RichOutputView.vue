@@ -196,6 +196,16 @@ function onKeydown(e: KeyboardEvent): void {
   input.typeKeys(bytes)
 }
 
+// A view opened while its pane was still being restored (--resume) asked
+// before the pane's session was tracked: read again once the pane is up.
+watch(
+  () => input?.displayStatus.value,
+  () => {
+    const h = history.value
+    if (h?.status === 'error' && h.error === 'no-session' && !h.busy) reload()
+  }
+)
+
 // The view covers the terminal, so a drop lands here: it goes in through the
 // input box, as a drop on the terminal goes in at its prompt.
 const composer = ref<InstanceType<typeof RichComposer> | null>(null)

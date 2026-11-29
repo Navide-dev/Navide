@@ -87,6 +87,11 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     // notifies when the value it returns is a different one.
     const next = r.value.slice()
     if (applyActivity(next, ev as ActivityLike, maxTurns.get(paneId) ?? RICH_TURNS_MAX)) r.value = next
+    // The read went out before the pane's session was known (a pane restored
+    // with --resume is tracked only once its terminal.create lands): the log
+    // is readable now that it reports activity.
+    const st = history.get(paneId)
+    if (st?.status === 'error' && st.error === 'no-session' && !st.busy) void read(paneId, 'newest')
   })
 
   /** Read a page of the pane's turns back from its CLI's log and merge it
