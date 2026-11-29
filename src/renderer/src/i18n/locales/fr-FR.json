@@ -9687,6 +9687,7 @@
       "missed": "Ignorée : créneau manqué",
       "interrupted": "Ignorée : interrompue",
       "budget_global": "Ignorée : total quotidien des agents épuisé",
+      "deferred_resource": "Reportée : mémoire critique, s'exécute dès le retour à la normale",
       "expired": "Expirée : tâche d’agent non renouvelée depuis 7 jours",
       "unknown": "Ignorée",
       "empty": "Ignoré : rien mis en production",

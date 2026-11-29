@@ -9687,6 +9687,7 @@
       "missed": "Omitida: franja perdida",
       "interrupted": "Omitida: interrumpida",
       "budget_global": "Omitida: total diario de los agents agotado",
+      "deferred_resource": "Aplazada: memoria crítica, se ejecuta al recuperarse",
       "expired": "Caducada: tarea de agent no renovada en 7 días",
       "unknown": "Omitida",
       "empty": "Omitido: no se publicó nada",
