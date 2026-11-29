@@ -16,6 +16,7 @@ import hashlib
 import os
 import re
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 
@@ -23,6 +24,10 @@ from pathlib import Path
 IMAGE_MAX_BYTES = 10 * 1024 * 1024
 #: Paths the readers named, the only ones `rich.image` will read.
 _KNOWN_MAX = 2000
+#: The cache of inline images, all together; the least recently used go
+#: first past this (prune). A pruned image the log still carries is written
+#: again the next time the log is read.
+CACHE_MAX_BYTES = 500 * 1024 * 1024
 
 _TYPES = {
     "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg",
@@ -65,17 +70,75 @@ def store_inline(media_type: str, data: str) -> str:
         return ""
     folder = _cache_dir()
     path = folder / f"{hashlib.sha256(raw).hexdigest()}.{ext}"
+    written = False
     try:
-        if not path.exists():
+        if path.exists():
+            _touch(path)
+        else:
             folder.mkdir(parents=True, exist_ok=True, mode=0o700)
             tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "wb") as fh:
                 fh.write(raw)
             os.replace(tmp, path)
+            written = True
     except OSError:
         return ""
+    if written:
+        prune()
     return str(path)
+
+
+def _touch(path: Path) -> None:
+    """Mark a cached image used now (its mtime is the cache's use clock:
+    atime is not kept on every volume)."""
+    try:
+        os.utime(path)
+    except OSError:
+        pass
+
+
+def prune(max_bytes: int | None = None) -> int:
+    """Keep the cache within ``max_bytes`` (CACHE_MAX_BYTES), dropping the
+    least recently used images first, and any temp file a killed write left.
+    Run at startup and after each new image. Returns the bytes freed."""
+    limit = CACHE_MAX_BYTES if max_bytes is None else max_bytes
+    folder = _cache_dir()
+    entries: list[tuple[float, int, Path]] = []
+    freed = 0
+    try:
+        listing = list(os.scandir(folder))
+    except OSError:
+        return 0
+    for entry in listing:
+        try:
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            st = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        path = Path(entry.path)
+        if path.suffix == ".tmp":
+            # A write in flight is seconds old; one a killed backend left is not.
+            if st.st_mtime < time.time() - 3600:
+                try:
+                    path.unlink()
+                    freed += st.st_size
+                except OSError:
+                    pass
+            continue
+        entries.append((st.st_mtime, st.st_size, path))
+    total = sum(size for _, size, _ in entries)
+    for _, size, path in sorted(entries, key=lambda e: e[0]):
+        if total <= limit:
+            break
+        try:
+            path.unlink()
+        except OSError:
+            continue
+        total -= size
+        freed += size
+    return freed
 
 
 def store_data_url(url: str) -> str:
@@ -100,4 +163,6 @@ def read(path: str) -> dict:
         raw = p.read_bytes()
     except OSError:
         return {"ok": False, "error": "file-missing"}
+    if p.parent == _cache_dir():
+        _touch(p)
     return {"ok": True, "data_url": f"data:{media};base64,{base64.b64encode(raw).decode('ascii')}"}

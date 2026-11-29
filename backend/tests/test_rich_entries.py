@@ -201,3 +201,75 @@ def test_the_fold_keeps_a_turns_latest_steps_within_its_budget(monkeypatch: pyte
     turn = app._fold_history(events)[0]
     assert [s["text"][0] for s in turn["steps"]] == ["3", "4"]
     assert turn["steps_dropped"] == 3
+
+
+def _cached(tmp_path: Path, n: int, size: int, age: float) -> Path:
+    """One image in the cache, last used ``age`` seconds ago."""
+    import os
+    import time
+
+    folder = tmp_path / "data" / "rich-images"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{n:064x}.png"
+    path.write_bytes(b"x" * size)
+    when = time.time() - age
+    os.utime(path, (when, when))
+    return path
+
+
+def test_rich_image_cache_drops_the_least_recently_used_past_its_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend.log_readers import rich_images
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    old, mid, new = (_cached(tmp_path, n, 100, age) for n, age in ((1, 300), (2, 200), (3, 100)))
+    # Reading an image counts as using it: the oldest one is now the newest.
+    rich_images.remember(str(old))
+    assert rich_images.read(str(old))["ok"] is True
+    assert rich_images.prune(max_bytes=200) == 100
+    assert old.exists() and new.exists() and not mid.exists()
+
+
+def test_rich_image_cache_stays_under_its_cap_as_images_are_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend.log_readers import rich_images
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(rich_images, "CACHE_MAX_BYTES", 250)
+    stale = _cached(tmp_path, 9, 200, 1000)
+    path = Path(rich_images.store_inline("image/png", base64.b64encode(b"y" * 100).decode()))
+    assert path.exists() and not stale.exists()
+
+
+def test_a_pruned_image_reads_as_missing_so_the_view_shows_its_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend.log_readers import rich_images
+    from agent_team_backend.log_readers.base import image_entry
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    entry = image_entry("[Image #1]", rich_images.store_inline("image/png", "iVBO"))
+    assert rich_images.read(entry["path"])["ok"] is True
+    rich_images.prune(max_bytes=0)
+    assert rich_images.read(entry["path"]) == {"ok": False, "error": "file-missing"}
+
+
+def test_rich_image_prune_clears_a_temp_file_a_killed_write_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend.log_readers import rich_images
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "data"))
+    # A rename keeps the mtime: one temp file two hours old, one seconds old.
+    left, fresh = (p.rename(p.with_suffix(".1.tmp")) for p in (_cached(tmp_path, 1, 10, 7200), _cached(tmp_path, 2, 10, 5)))
+    rich_images.prune()
+    assert not left.exists() and fresh.exists()
+
+
+def test_rich_image_prune_without_a_cache_is_a_no_op(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.log_readers import rich_images
+
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path / "nothing"))
+    assert rich_images.prune() == 0

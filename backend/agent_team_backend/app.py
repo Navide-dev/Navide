@@ -3016,6 +3016,14 @@ async def _start_log_watcher() -> None:
         await asyncio.to_thread(push_delivery.sweep_runtime_files)
     except Exception as err:  # noqa: BLE001
         log.warning("push watch-file sweep failed: %s", err)
+    # The Formatted view's image cache (log_readers.rich_images) stays within
+    # its size cap across restarts too.
+    try:
+        from .log_readers import rich_images
+
+        await asyncio.to_thread(rich_images.prune)
+    except Exception as err:  # noqa: BLE001
+        log.warning("rich image cache prune failed: %s", err)
 
     # One-time data protection on a version upgrade: back up the persisted JSON
     # stores and forward-migrate their schema. Idempotent and best-effort —
