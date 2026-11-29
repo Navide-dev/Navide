@@ -9,7 +9,9 @@ import unicodedata
 import pytest
 
 from agent_team_backend import prompt_skills as ps
-from agent_team_backend.channels import account_menu, held, inbound, media, mirror, model_menu, quick_menu, status_card, telegram, wake
+from agent_team_backend.channels import (
+    account_menu, held, inbound, media, mirror, model_menu, notices, quick_menu, relay, resend, status_card, telegram, wake,
+)
 
 _SEED = ps.load_seed()
 TABLES: dict[str, dict[str, dict[str, str]]] = {
@@ -22,6 +24,9 @@ TABLES: dict[str, dict[str, dict[str, str]]] = {
     "media": media.STRINGS,
     "mirror": mirror.STRINGS,
     "status_card": status_card.STRINGS,
+    "notices": notices.STRINGS,
+    "relay": relay.STRINGS,
+    "resend": resend.STRINGS,
     "telegram": telegram.BOT_COMMAND_DESCRIPTIONS,
     "seed": {lang: {"name": _SEED["name"][lang], "description": _SEED["description"][lang]}
              for lang in _SEED["name"]},

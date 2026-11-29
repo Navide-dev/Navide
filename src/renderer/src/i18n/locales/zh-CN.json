@@ -1058,7 +1058,7 @@
       "evolve-reclaim-hint": "自我进化 run 超过时限却没回报时，等它闲置且超过这段时间后回收它的分格（变成点一下就能接续的卡片，不会关闭）。关掉就和以前一样让这类分格继续开着。",
       "evolve-reclaim-value": "超时后几分钟",
       "stuck-child": "提示卡住的子进程",
-      "stuck-child-hint": "Agent 窗格启动的进程（dev server、浏览器脚本、测试）超过这段时间没有 CPU 进展时，Navide 会通知启动它的窗格一次并附上 PID，让它用自己记下的 PID 结束。Navide 不会自己结束进程；正在监听的服务器和 CLI 自己的辅助进程不计在内。",
+      "stuck-child-hint": "Agent 分格启动的进程（dev server、浏览器脚本、测试）超过这段时间没有 CPU 进展时，Navide 会通知启动它的分格一次并附上 PID，让它用自己记下的 PID 结束。Navide 不会自己结束进程；正在监听的服务器和 CLI 自己的辅助进程不计在内。",
       "stuck-child-value": "多少分钟没有进展",
       "defer-heavy-jobs": "内存危急时延后重型计划任务",
       "defer-heavy-jobs-hint": "标为重型（policy.heavy）的计划任务在内存危急时先排队，恢复后依次补跑，不会取消或丢弃。手动运行的、未标为重型的任务都不受影响。",
