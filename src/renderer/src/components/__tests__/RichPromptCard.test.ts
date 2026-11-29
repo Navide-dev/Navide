@@ -121,6 +121,20 @@ describe('RichPromptCard', () => {
     expect(document.activeElement).toBe(w.find('[data-testid="rich-prompt-card"]').element)
   })
 
+  it('takes the keyboard when the view opens on a prompt, unless another field has it', async () => {
+    const { w } = card('claude', PERMISSION)
+    await settle()
+    expect(document.activeElement).toBe(w.find('[data-testid="rich-prompt-card"]').element)
+    w.unmount()
+    const field = document.createElement('input')
+    document.body.appendChild(field)
+    field.focus()
+    card('claude', PERMISSION)
+    await settle()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
   it('ticks boxes with their digit and submits a multi-select from its last box', async () => {
     const { w, typed } = card('claude', MULTI)
     await nextTick()

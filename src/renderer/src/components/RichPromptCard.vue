@@ -108,18 +108,25 @@ const prompt = computed<Prompt | null>(() => {
 })
 
 // A new prompt takes the keyboard, as the terminal had it, unless the person
-// is typing somewhere else outside this view.
+// is typing in another field outside this view.
 const identity = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.heading + '\n' + prompt.value.rows.map((r) => r.label).join('\n') : prompt.value?.kind ?? ''))
-watch(identity, (now, was) => {
-  if (!now || now === was) return
-  editing.value = -1
-  text.value = ''
-  void nextTick(() => {
-    const el = root.value
-    const active = document.activeElement as HTMLElement | null
-    if (el && (!active || active === document.body || active.closest('.rich-view'))) el.focus({ preventScroll: true })
-  })
-})
+watch(
+  identity,
+  (now, was) => {
+    if (!now || now === was) return
+    editing.value = -1
+    text.value = ''
+    void nextTick(() => {
+      const el = root.value
+      const active = document.activeElement as HTMLElement | null
+      const typingElsewhere =
+        !!active && !active.closest('.rich-view') && !active.classList.contains('xterm-helper-textarea') &&
+        (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))
+      if (el && !typingElsewhere) el.focus({ preventScroll: true })
+    })
+  },
+  { immediate: true }
+)
 
 function type(data: string): void {
   bridge?.typeKeys(data)
