@@ -763,7 +763,12 @@
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "you": "Bạn",
-      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)"
+      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "input": {
+        "placeholder": "Nhập cho CLI: Enter để gửi, ⇧↩ để xuống dòng",
+        "label": "Nhập cho CLI",
+        "closed": "CLI của ô này đã thoát; không thể nhập."
+      }
     }
   },
   "action": {

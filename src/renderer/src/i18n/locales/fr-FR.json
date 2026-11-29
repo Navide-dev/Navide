@@ -763,7 +763,12 @@
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
-      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)"
+      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
+      "input": {
+        "placeholder": "Message pour la CLI : Entrée envoie, ⇧↩ ajoute une ligne",
+        "label": "Saisie pour la CLI",
+        "closed": "La CLI de ce panneau est terminée ; impossible de saisir."
+      }
     }
   },
   "action": {

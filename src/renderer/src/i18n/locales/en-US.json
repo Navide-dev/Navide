@@ -763,7 +763,12 @@
       "copy": "Copy",
       "copied": "Copied",
       "you": "You",
-      "truncated": "…(cut here — switch back to Terminal for the full reply)"
+      "truncated": "…(cut here — switch back to Terminal for the full reply)",
+      "input": {
+        "placeholder": "Message the CLI — Enter sends, ⇧↩ adds a line",
+        "label": "Input to the CLI",
+        "closed": "This pane's CLI has exited; there is nothing to type into."
+      }
     }
   },
   "action": {
