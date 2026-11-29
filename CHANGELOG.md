@@ -18,6 +18,17 @@ All notable released changes to Navide will be documented in this file. The form
 - Automatic reclaim of idle panes (0.2.51): when memory has stayed at warning or worse for 2 minutes, or more CLIs are running than the limit (40 by default), Navide reclaims the idle panes that have been idle longest — two a round until memory is back to normal. A pane is only taken when it has been idle for 10 minutes (adjustable), is not working, waiting for an answer, focused, looping, held by a pipeline or targeted by an enabled schedule, and has no draft or queued messages. A reclaimed pane stays as a click-to-resume card and nothing is killed; a notice that closes itself names the panes. All 11 languages.
 - Deferring heavy scheduled jobs (0.2.51): a scheduled job marked heavy (`policy.heavy`, opt-in) that comes due while memory is critical waits instead of running, and shows as deferred in the job list; once memory recovers, the held jobs run one at a time in the order they were held. Nothing is cancelled or dropped, Run now is never held, and unmarked jobs behave as before.
 - Settings → General → Resource limits (0.2.51): switches for the memory monitor, the diagnostic snapshot, chat resource alerts, automatic reclaim (with its idle minutes and CLI limit), deferring heavy jobs and stuck child-process notices (with its minutes). All are on by default. All 11 languages.
+- Formatted view works like Terminal (0.2.51): the Formatted view is now only a nicer way to show the same pane — everything you can do in Terminal works there too. All 11 languages.
+- Formatted view, history (0.2.51): it reads the pane's earlier turns back from the CLI's own log, so it is no longer blank after a restart, a window reload or a pane reopened with `--resume`. Older replies load page by page, and a reload button reads them again.
+- Formatted view, input box (0.2.51): type into the CLI from the Formatted view exactly as in the terminal — Enter, newline chords, Tab, Esc, history arrows, Ctrl keys and input methods. For Claude Code, Codex, Qwen Code and Aider the box reads the CLI's input line back, so it shows what the CLI really has.
+- Formatted view, paste and drop (0.2.51): a pasted screenshot and dropped files go in as they do in the terminal.
+- Formatted view, prompt cards (0.2.51): when the CLI asks for permission, shows an option menu or a yes/no question, a card shows it, and each button presses the same keys you would press in Terminal.
+- Formatted view, interrupt (0.2.51): Esc and Ctrl+C work as in the terminal, and a bar shows the running state with a Stop button that is the sidebar's STOP.
+- Formatted view, live screen strip (0.2.51): what only the terminal screen shows — the spinner and status line, slash-command output, menus such as `/model`, error screens — appears above the input as the terminal draws it, with the same colours and keys.
+- Formatted view, scrolling, right-click and copy (0.2.51): switching between Terminal and Formatted keeps you on the same turn. Right-click opens the terminal's own menu, and copying keeps list markers, numbers and code as written.
+- Formatted view, tool steps (0.2.51): each turn shows its mid-turn words and tool calls, with each call's input and result (errors marked, long output folded behind "show all"). Claude Code and Codex had them; 14 more CLIs now do too: Qwen Code, Copilot, Droid, Kimi, Cursor, Pi, Muse, Antigravity, Aider, opencode (and Kilo), Grok, Goose, Hermes and OpenClaw.
+- Formatted view, full replies (0.2.51): a reply cut at 100,000 characters now offers **Show full reply**, which reads that turn back whole.
+- Formatted view, images (0.2.51): an image attached in Claude Code or Codex shows as a thumbnail when the log carries it. Thumbnails are cached on this computer only, up to 500 MB, and the least recently used are removed first.
 
 ### Changed
 
@@ -36,16 +47,21 @@ All notable released changes to Navide will be documented in this file. The form
 - Commanders and workspaces (0.2.51): a scheduled job that targets a commander is accepted from a pane only inside that commander's workspaces, and a run never reaches a commander pane in another workspace. Creating a Navide bot upgrades only the pane its dialog opened, never another pane that happened to open under the same name meanwhile.
 - Commander tracking: a dispatched pane whose window rebuilt it keeps its commander chip and its place in the dispatch tree, and the commanders list no longer shows an error for a moment right after the window connects.
 - Translations: plural forms and French spacing in the new commander, local accounts and resource strings.
+- Turn Stats: THIS SESSION lost its count after a window reload, and Turn Stats said there was no session; a reloaded pane now keeps its session.
+- Telegram and other chat channels: notices and status words that were always in Traditional Chinese now follow Navide's language, in all 11 languages. Telegram bot errors in Settings → Channels are translated too, with the English original kept in brackets.
+- Formatted view: a turn no longer shows twice right after its history is read back, and a Codex tool call that exits with an error is marked as one.
 - Tests: two backend tests that could miss a broadcast on a slow Windows disk now wait for it.
 
 ### Known limitations
 
 - Commanders (0.2.51): when you rebind a chat or job yourself, your binding wins over the commander's. An archived commander's bindings are paused, not routed, until you resume it. A Navide bot runs on this computer only; other Navide Cloud devices are listed but disabled. Commander memory stays on this computer and is not synced.
-- Commander UI: written in zh-TW and en-US; the other languages show English for now.
+- Commander UI: written in zh-TW, zh-CN, ja-JP, ko-KR and en-US; the other languages show English for now.
 - One Navide Cloud account: until the Navide Marketplace side of the new sign-in is live, the developer account keeps the previous behaviour.
 - Input box cleared: the kept text is cleared when its pane moves to another window.
 - Automatic reclaim: there is no way to pin a pane so it is never reclaimed; Navide has no pinning yet.
 - Hooks: under shells other than bash (dash, zsh, ksh) the hooks still start `curl`.
+- Formatted view: Aider's command output and exit codes are not in its log, so they do not show as steps. Cursor's tool steps, and Copilot in its session-store mode, show only in the live screen strip. Reading the input line back is not yet available for the other 11 CLIs; it will be added once real samples of their screens are collected.
+- Chat channels: right after you switch Navide's language, the first mirrored local prompt may still use the previous language.
 
 ## [0.2.50] — 2026-11-28
 
