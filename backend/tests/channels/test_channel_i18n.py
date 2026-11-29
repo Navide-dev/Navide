@@ -28,6 +28,7 @@ TABLES: dict[str, dict[str, dict[str, str]]] = {
     "relay": relay.STRINGS,
     "resend": resend.STRINGS,
     "telegram": telegram.BOT_COMMAND_DESCRIPTIONS,
+    "telegram_errors": telegram.ERROR_STRINGS,
     "seed": {lang: {"name": _SEED["name"][lang], "description": _SEED["description"][lang]}
              for lang in _SEED["name"]},
 }
@@ -96,6 +97,9 @@ def test_each_language_renders_with_its_own_text() -> None:
     assert mirror.summarize("ok", "en-US") == "ok\nSee the full text in Navide"
     assert mirror.status_word("awaiting", "en-US") == "⚠️ Awaiting confirmation"
     assert mirror.source_chat("", "ja-JP") == "💬 チャット"
+    # An error keeps the English original it can be looked up and matched by.
+    for lang in ps.LANGUAGES:
+        assert "(the chat is not a forum)" in telegram.error_text(lang, "not_forum")
     # An unknown language still falls back to zh-TW.
     assert wake.text("it-IT", "button") == wake.STRINGS["zh-TW"]["button"]
     assert ps.language({"agent-team:language": "it-IT"}) == "zh-TW"
