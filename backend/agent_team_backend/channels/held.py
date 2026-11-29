@@ -13,12 +13,12 @@ HELD_TTL_S = REQUEST_TTL_S  # a kept message older than this is dropped, never s
 
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
-        "held": "📥 已收下（第 {n} 則）：pane 正在等確認，確認解除後會自動送出（{minutes} 分鐘內有效）。也可以傳 /status 立刻看狀態",
-        "held_full": "⚠️ pane 正在等確認，已收下 {max} 則、沒有空位，這則沒有收下；請稍後再傳",
+        "held": "📥 已收下（第 {n} 則）：分格正在等確認，確認解除後會自動送出（{minutes} 分鐘內有效）。也可以傳 /status 立刻看狀態",
+        "held_full": "⚠️ 分格正在等確認，已收下 {max} 則、沒有空位，這則沒有收下；請稍後再傳",
         "sent": "↪ 已補送（確認前傳的）：{items}",
         "expired": "⌛ 等確認超過 {minutes} 分鐘，這些已取消、沒有送出：{items}",
-        "gone": "⚠️ pane 已不在線上，等確認時收下的這 {count} 則沒有送出：{items}。請重送",
-        "revoked": "⚠️ 這個聊天室已不再連接這個 pane，或傳送者已不在允許清單，等確認時收下的這 {count} 則沒有送出：{items}",
+        "gone": "⚠️ 分格已不在線上，等確認時收下的這 {count} 則沒有送出：{items}。請重送",
+        "revoked": "⚠️ 這個聊天室已不再連接這個分格，或傳送者已不在允許清單，等確認時收下的這 {count} 則沒有送出：{items}",
         "status_awaiting": "⏸ 等確認 {minutes} 分鐘",
         "status_held": "📥 待補送 {count} 則",
         "status_last": "最後輸出：{text}",
@@ -46,12 +46,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "status_last": "最後の出力：{text}",
     },
     "zh-CN": {
-        "held": "📥 已收下（第 {n} 条）：pane 正在等确认，确认解除后会自动发送（{minutes} 分钟内有效）。也可以发 /status 立即查看状态",
-        "held_full": "⚠️ pane 正在等确认，已收下 {max} 条、没有空位，这条没有收下；请稍后再发",
+        "held": "📥 已收下（第 {n} 条）：分格正在等确认，确认解除后会自动发送（{minutes} 分钟内有效）。也可以发 /status 立即查看状态",
+        "held_full": "⚠️ 分格正在等确认，已收下 {max} 条、没有空位，这条没有收下；请稍后再发",
         "sent": "↪ 已补发（确认前发的）：{items}",
         "expired": "⌛ 等确认超过 {minutes} 分钟，这些已取消、没有发送：{items}",
-        "gone": "⚠️ pane 已不在线，等确认时收下的这 {count} 条没有发送：{items}。请重发",
-        "revoked": "⚠️ 这个聊天室已不再连接这个 pane，或发送者已不在允许列表，等确认时收下的这 {count} 条没有发送：{items}",
+        "gone": "⚠️ 分格已不在线，等确认时收下的这 {count} 条没有发送：{items}。请重发",
+        "revoked": "⚠️ 这个聊天室已不再连接这个分格，或发送者已不在允许列表，等确认时收下的这 {count} 条没有发送：{items}",
         "status_awaiting": "⏸ 等确认 {minutes} 分钟",
         "status_held": "📥 待补发 {count} 条",
         "status_last": "最后输出：{text}",

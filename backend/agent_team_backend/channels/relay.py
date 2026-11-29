@@ -283,7 +283,7 @@ def invalid_reply(request: RelayRequest) -> str:
 
 
 def prompt_text(request: RelayRequest, prompt: str) -> str:
-    lines = [f"⏸ pane 需要確認（{request.kind}）"]
+    lines = [f"⏸ 分格需要確認（{request.kind}）"]
     if prompt.strip():
         lines.append(prompt.strip())
     if request.kind == "question":

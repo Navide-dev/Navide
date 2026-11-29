@@ -423,11 +423,11 @@ cli_read_incoming(uid="", limit=5, include_delivered=false, peek=false)
 うまくいかなかった Spawn Request も、同じ方法で要求元の Pane に報告されます。
 
 ```
-[Navide MSG] spawn failed — 名稱「reviewer」已被其他 pane 使用，請換一個名稱
+[Navide MSG] spawn failed — 名稱「reviewer」已被其他分格使用，請換一個名稱
 ```
 
 ```
-[Navide MSG] spawn partial — pane「reviewer」已開啟，但任務注入失敗，請自行確認
+[Navide MSG] spawn partial — 分格「reviewer」已開啟，但任務注入失敗，請自行確認
 ```
 
 この 2 つの Prefix が意図的に異なるのは、求められる対応が正反対だからです。
@@ -495,7 +495,7 @@ Pane から `cli_open_agent(workspace_path=...)` を呼ぶと、そのプロジ�
   と決して取り違えられないようラベルが付きます。
 
 ```
-[Navide MSG] fallback report — 這個 pane 的 turn 結束時沒有輸出 ---MSG-START--- 區塊，以下是它這個 turn 的最後輸出，由 Navide 代為轉交，不是它自己寫的回報：
+[Navide MSG] fallback report — 這個分格的 turn 結束時沒有輸出 ---MSG-START--- 區塊，以下是它這個 turn 的最後輸出，由 Navide 代為轉交，不是它自己寫的回報：
 …
 ```
 

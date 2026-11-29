@@ -146,7 +146,7 @@ describe('evaluateSpawnRequest', () => {
     expect(above.ok).toBe(true)
     if (above.ok) {
       expect(above.advisories?.length).toBeGreaterThan(0)
-      expect(above.advisories?.some((a) => a.includes('子 pane'))).toBe(true)
+      expect(above.advisories?.some((a) => a.includes('子分格'))).toBe(true)
     }
   })
 
@@ -159,7 +159,7 @@ describe('evaluateSpawnRequest', () => {
     expect(above.ok).toBe(true)
     if (above.ok) {
       expect(above.advisories?.length).toBeGreaterThan(0)
-      expect(above.advisories?.some((a) => a.includes('CLI pane'))).toBe(true)
+      expect(above.advisories?.some((a) => a.includes('CLI 分格'))).toBe(true)
     }
   })
 
@@ -239,8 +239,8 @@ describe('evaluateTurnSpawns', () => {
     if (second.ok) expect(second.advisories).toBeUndefined()
     if (third.ok) {
       expect(third.advisories?.length).toBeGreaterThan(0)
-      expect(third.advisories?.some((a) => a.includes('子 pane'))).toBe(true)
-      expect(third.advisories?.some((a) => a.includes('CLI pane'))).toBe(true)
+      expect(third.advisories?.some((a) => a.includes('子分格'))).toBe(true)
+      expect(third.advisories?.some((a) => a.includes('CLI 分格'))).toBe(true)
     }
   })
 
@@ -260,7 +260,7 @@ describe('evaluateTurnSpawns', () => {
     expect(results[1].ok).toBe(true)
     if (results[1].ok) {
       expect(
-        results[1].advisories?.some((a) => a.includes(`第 ${SPAWN_ADVISORY_CHILDREN_PER_PARENT + 1} 個子 pane`)),
+        results[1].advisories?.some((a) => a.includes(`第 ${SPAWN_ADVISORY_CHILDREN_PER_PARENT + 1} 個子分格`)),
       ).toBe(true)
     }
   })
@@ -303,7 +303,7 @@ describe('evaluateTurnSpawns — names claimed within the turn', () => {
 
     expect(results[0].ok).toBe(true)
     expect(results[1].ok).toBe(false)
-    expect(results[1].ok === false && results[1].reason).toContain('已被其他 pane 使用')
+    expect(results[1].ok === false && results[1].reason).toContain('已被其他分格使用')
   })
 
   it('a rejected block does not claim its name', () => {

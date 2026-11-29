@@ -35,7 +35,7 @@ const BUSY_STATUSES: readonly string[] = ['running', 'starting', 'awaiting']
 
 export function closeAdvisoriesFor(facts: PaneCloseFacts): string[] {
   const advisories: string[] = []
-  const who = facts.name.trim() || '這個 pane'
+  const who = facts.name.trim() || '這個分格'
 
   if (facts.status && BUSY_STATUSES.includes(facts.status)) {
     advisories.push(
@@ -45,13 +45,13 @@ export function closeAdvisoriesFor(facts: PaneCloseFacts): string[] {
   }
   if (facts.queuedMessages > 0) {
     advisories.push(
-      `還有 ${facts.queuedMessages} 則訊息排隊等著送進「${who}」，隨著 pane 一起消失了；` +
+      `還有 ${facts.queuedMessages} 則訊息排隊等著送進「${who}」，隨著分格一起消失了；` +
         `寄件方會收到 pane-closed 而不是自己的回覆`,
     )
   }
   if (facts.childCount > 0) {
     advisories.push(
-      `「${who}」開出的 ${facts.childCount} 個子 pane 仍在執行，但它們回報的對象已經不在了`,
+      `「${who}」開出的 ${facts.childCount} 個子分格仍在執行，但它們回報的對象已經不在了`,
     )
   }
   return advisories

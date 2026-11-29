@@ -72,17 +72,17 @@ export function spawnAdvisoriesFor(
   if (ctx.parentDepth >= SPAWN_ADVISORY_DEPTH) {
     advisories.push(
       `spawn 鏈深度即將達到 ${ctx.parentDepth + 1}（建議值 ${SPAWN_ADVISORY_DEPTH}）：鏈太深時，` +
-        `孫代 pane 的產出很難回溯到最初的請求者，追蹤與除錯會變困難`,
+        `孫代分格的產出很難回溯到最初的請求者，追蹤與除錯會變困難`,
     )
   }
   if (ctx.parentChildCount >= SPAWN_ADVISORY_CHILDREN_PER_PARENT) {
     advisories.push(
-      `此 pane 即將啟動第 ${ctx.parentChildCount + 1} 個子 pane（建議值 ${SPAWN_ADVISORY_CHILDREN_PER_PARENT}）`,
+      `此分格即將啟動第 ${ctx.parentChildCount + 1} 個子分格（建議值 ${SPAWN_ADVISORY_CHILDREN_PER_PARENT}）`,
     )
   }
   if (ctx.cliPaneCount >= SPAWN_ADVISORY_CLI_PANES) {
     advisories.push(
-      `此工作區已有 ${ctx.cliPaneCount} 個 CLI pane（建議值 ${SPAWN_ADVISORY_CLI_PANES}）；` +
+      `此工作區已有 ${ctx.cliPaneCount} 個 CLI 分格（建議值 ${SPAWN_ADVISORY_CLI_PANES}）；` +
         `每個約佔用 250–500MB 記憶體，數量偏多時請留意系統負載`,
     )
   }
@@ -180,10 +180,10 @@ export function evaluateSpawnRequest(
   // "/" separates <folder>/<pane> in an address: a name holding one would read
   // as a pane of another project (review #546).
   if (name.includes('/')) {
-    return { ok: false, reason: `名稱「${name}」含有「/」，它是位址中資料夾與 pane 的分隔符，請換一個名稱` }
+    return { ok: false, reason: `名稱「${name}」含有「/」，它是位址中資料夾與分格的分隔符，請換一個名稱` }
   }
   if (ctx.isNameTaken(name)) {
-    return { ok: false, reason: `名稱「${name}」已被其他 pane 使用，請換一個名稱` }
+    return { ok: false, reason: `名稱「${name}」已被其他分格使用，請換一個名稱` }
   }
   // A fresh pane with nothing to do is a mistake. A RESUMED one is not — the
   // conversation already has its context, and the caller may only want it

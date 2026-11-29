@@ -618,7 +618,7 @@ export function renderFallbackReport(turnText: string): string {
       ? `…${points.slice(points.length - FALLBACK_REPORT_CHARS).join('')}`
       : body
   return (
-    `${MSG_FALLBACK_PREFIX} — 這個 pane 的 turn 結束時沒有輸出 ${MSG_START} 區塊，` +
+    `${MSG_FALLBACK_PREFIX} — 這個分格的 turn 結束時沒有輸出 ${MSG_START} 區塊，` +
     `以下是它這個 turn 的最後輸出，由 Navide 代為轉交，不是它自己寫的回報：\n\n${tail}`
   )
 }
@@ -642,9 +642,9 @@ export function renderInterruptedChildrenNotice(
   )
   const when = cause === 'backend-restart' ? 'Navide 的後端重新啟動時' : 'Navide 重新啟動時'
   return (
-    `${MSG_INTERRUPTED_PREFIX} — ${when}，你派出的以下 pane 正在工作中，回合被中斷：\n` +
+    `${MSG_INTERRUPTED_PREFIX} — ${when}，你派出的以下分格正在工作中，回合被中斷：\n` +
     `${lines.join('\n')}\n\n` +
-    `已接回的 pane 沒有自動續跑。要它繼續，用 cli_send 叫它繼續；也可以改派或重派。` +
+    `已接回的分格沒有自動續跑。要它繼續，用 cli_send 叫它繼續；也可以改派或重派。` +
     `它被叫繼續之後，回合結束時仍會回報給你。`
   )
 }
