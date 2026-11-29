@@ -12005,7 +12005,7 @@
       "enable-publish": "Включить права на публикацию",
       "publish-auto-renew": "Права на публикацию включены и продлеваются вместе с аккаунтом Navide Cloud",
       "sign-out-hint": "Чтобы выйти, выйдите из Navide Cloud — аккаунт разработчика выйдет вместе с ним.",
-      "cloud-needed": "Ваш аккаунт разработчика — это аккаунт Navide Cloud. Он включается сам после входа в Navide Cloud; отдельного входа нет.",
+      "cloud-needed": "Вход в Navide Cloud не выполнен. Аккаунт разработчика включится после входа.",
       "open-account": "Войти в Navide Cloud"
     },
     "application": {

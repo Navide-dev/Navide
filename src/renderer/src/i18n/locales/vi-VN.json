@@ -12005,7 +12005,7 @@
       "enable-publish": "Bật quyền phát hành",
       "publish-auto-renew": "Quyền phát hành đã bật và tự gia hạn theo tài khoản Navide Cloud",
       "sign-out-hint": "Để đăng xuất, hãy đăng xuất Navide Cloud; tài khoản nhà phát triển sẽ đăng xuất theo.",
-      "cloud-needed": "Tài khoản nhà phát triển là tài khoản Navide Cloud. Nó tự bật khi bạn đăng nhập Navide Cloud; không có đăng nhập riêng.",
+      "cloud-needed": "Chưa đăng nhập Navide Cloud. Tài khoản nhà phát triển sẽ tự bật khi bạn đăng nhập.",
       "open-account": "Đăng nhập Navide Cloud"
     },
     "application": {

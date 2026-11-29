@@ -12005,7 +12005,7 @@
       "enable-publish": "Activar permisos de publicación",
       "publish-auto-renew": "Permisos de publicación activos; se renuevan con tu cuenta de Navide Cloud",
       "sign-out-hint": "Para cerrar sesión, ciérrala en Navide Cloud; la cuenta de desarrollador se cierra con ella.",
-      "cloud-needed": "Tu cuenta de desarrollador es tu cuenta de Navide Cloud. Se activa sola al iniciar sesión en Navide Cloud; no hay un inicio de sesión aparte.",
+      "cloud-needed": "Sin sesión en Navide Cloud. La cuenta de desarrollador se activa al iniciar sesión.",
       "open-account": "Iniciar sesión en Navide Cloud"
     },
     "application": {

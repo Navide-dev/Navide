@@ -12005,7 +12005,7 @@
       "enable-publish": "启用发布权限",
       "publish-auto-renew": "发布权限已启用，随 Navide Cloud 账号自动续期",
       "sign-out-hint": "要退出，请退出 Navide Cloud，开发者账号会一起退出。",
-      "cloud-needed": "开发者账号就是 Navide Cloud 账号。登录 Navide Cloud 后会自动启用，无需另外登录。",
+      "cloud-needed": "尚未登录 Navide Cloud，登录后开发者账号会自动启用。",
       "open-account": "登录 Navide Cloud"
     },
     "application": {

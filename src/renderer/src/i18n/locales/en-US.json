@@ -12005,7 +12005,7 @@
       "enable-publish": "Turn on publishing rights",
       "publish-auto-renew": "Publishing rights on; they renew with your Navide Cloud account",
       "sign-out-hint": "To sign out, sign out of Navide Cloud; the developer account signs out with it.",
-      "cloud-needed": "Your developer account is your Navide Cloud account. It turns on by itself once you sign in to Navide Cloud; there is no separate sign-in.",
+      "cloud-needed": "Not signed in to Navide Cloud. The developer account turns on once you sign in.",
       "open-account": "Sign in to Navide Cloud"
     },
     "application": {

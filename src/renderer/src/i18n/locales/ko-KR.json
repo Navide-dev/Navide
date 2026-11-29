@@ -12005,7 +12005,7 @@
       "enable-publish": "게시 권한 켜기",
       "publish-auto-renew": "게시 권한이 켜져 있으며 Navide Cloud 계정과 함께 자동 갱신됩니다",
       "sign-out-hint": "로그아웃하려면 Navide Cloud에서 로그아웃하세요. 개발자 계정도 함께 로그아웃됩니다.",
-      "cloud-needed": "개발자 계정은 Navide Cloud 계정입니다. Navide Cloud에 로그인하면 자동으로 켜지며 따로 로그인할 필요가 없습니다.",
+      "cloud-needed": "Navide Cloud에 로그인하지 않았습니다. 로그인하면 개발자 계정이 자동으로 켜집니다.",
       "open-account": "Navide Cloud에 로그인"
     },
     "application": {

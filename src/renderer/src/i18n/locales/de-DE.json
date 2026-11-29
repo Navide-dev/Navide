@@ -12005,7 +12005,7 @@
       "enable-publish": "Veröffentlichungsrechte aktivieren",
       "publish-auto-renew": "Veröffentlichungsrechte aktiv; sie erneuern sich mit Ihrem Navide-Cloud-Konto",
       "sign-out-hint": "Zum Abmelden melden Sie sich bei Navide Cloud ab; das Entwicklerkonto wird mit abgemeldet.",
-      "cloud-needed": "Ihr Entwicklerkonto ist Ihr Navide-Cloud-Konto. Es wird nach der Anmeldung bei Navide Cloud automatisch aktiviert; eine separate Anmeldung gibt es nicht.",
+      "cloud-needed": "Nicht bei Navide Cloud angemeldet. Das Entwicklerkonto wird nach der Anmeldung automatisch aktiviert.",
       "open-account": "Bei Navide Cloud anmelden"
     },
     "application": {

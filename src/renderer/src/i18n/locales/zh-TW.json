@@ -12005,7 +12005,7 @@
       "enable-publish": "啟用發佈權限",
       "publish-auto-renew": "發佈權限已啟用，隨 Navide Cloud 帳號自動續期",
       "sign-out-hint": "要登出，請登出 Navide Cloud，開發者帳號會一起登出。",
-      "cloud-needed": "開發者帳號就是 Navide Cloud 帳號。登入 Navide Cloud 後會自動啟用，不必另外登入。",
+      "cloud-needed": "尚未登入 Navide Cloud，登入後開發者帳號會自動啟用。",
       "open-account": "登入 Navide Cloud"
     },
     "application": {

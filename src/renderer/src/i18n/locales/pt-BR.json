@@ -12005,7 +12005,7 @@
       "enable-publish": "Ativar permissão de publicação",
       "publish-auto-renew": "Permissão de publicação ativa; ela é renovada com sua conta Navide Cloud",
       "sign-out-hint": "Para sair, saia do Navide Cloud; a conta de desenvolvedor sai junto.",
-      "cloud-needed": "Sua conta de desenvolvedor é sua conta Navide Cloud. Ela é ativada sozinha quando você entra no Navide Cloud; não há login separado.",
+      "cloud-needed": "Você não entrou no Navide Cloud. A conta de desenvolvedor é ativada assim que você entrar.",
       "open-account": "Entrar no Navide Cloud"
     },
     "application": {

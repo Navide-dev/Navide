@@ -12005,7 +12005,7 @@
       "enable-publish": "Activer les droits de publication",
       "publish-auto-renew": "Droits de publication actifs ; ils se renouvellent avec votre compte Navide Cloud",
       "sign-out-hint": "Pour vous déconnecter, déconnectez-vous de Navide Cloud ; le compte développeur se déconnecte avec lui.",
-      "cloud-needed": "Votre compte développeur est votre compte Navide Cloud. Il s'active tout seul dès que vous vous connectez à Navide Cloud ; il n'y a pas de connexion séparée.",
+      "cloud-needed": "Non connecté à Navide Cloud. Le compte développeur s'active dès que vous vous connectez.",
       "open-account": "Se connecter à Navide Cloud"
     },
     "application": {

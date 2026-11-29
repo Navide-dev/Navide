@@ -12005,7 +12005,7 @@
       "enable-publish": "公開権限を有効にする",
       "publish-auto-renew": "公開権限は有効です。Navide Cloud アカウントとともに自動更新されます",
       "sign-out-hint": "サインアウトするには Navide Cloud からサインアウトしてください。開発者アカウントも一緒にサインアウトします。",
-      "cloud-needed": "開発者アカウントは Navide Cloud アカウントです。Navide Cloud にサインインすると自動で有効になり、別のサインインは不要です。",
+      "cloud-needed": "Navide Cloud にサインインしていません。サインインすると開発者アカウントが自動で有効になります。",
       "open-account": "Navide Cloud にサインイン"
     },
     "application": {
