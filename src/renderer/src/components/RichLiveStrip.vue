@@ -200,8 +200,8 @@ const screenStyle = computed(() => {
     :data-status="status"
   >
     <div class="rich-live-bar">
-      <span class="rich-live-title">{{ $t('pane.rich.live.title') }}</span>
-      <span class="rich-live-hint">{{ $t('pane.rich.live.keys-hint') }}</span>
+      <span class="rich-live-title" :title="$t('pane.rich.live.title')">{{ $t('pane.rich.live.title') }}</span>
+      <span class="rich-live-hint" :title="$t('pane.rich.live.keys-hint')">{{ $t('pane.rich.live.keys-hint') }}</span>
       <button
         v-if="!visible"
         type="button"
@@ -264,8 +264,9 @@ const screenStyle = computed(() => {
   color: var(--text-secondary);
   font-size: var(--font-2xs);
 }
-.rich-live-title { font-weight: 600; }
-.rich-live-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }
+/* One line in every language: the hint gives way first, then the title. */
+.rich-live-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rich-live-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }
 .rich-live-btn {
   flex: none;
   width: 20px;
