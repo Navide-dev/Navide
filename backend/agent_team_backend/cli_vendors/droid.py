@@ -50,7 +50,7 @@ from pathlib import Path
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import AccountSwitchSpec, Dep, PlatformInstall, VendorSpec, command_text
 from ..osplat import platform_id as _platform_id
-from ..log_readers import rich_images
+from .. import rich_images
 from ..log_readers.base import (
     ActivityLines,
     ActivityEvent,
