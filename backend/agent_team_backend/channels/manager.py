@@ -4590,6 +4590,37 @@ class ChannelManager:
                 log.warning("channels: a shipped-log digest to %s failed: %s", b.platform, exc)
         return sent
 
+    async def notify_schedule_not_sent(self, *, name: str, target_pane_id: str, workspace: str,
+                                       wake_code: str = "", owner_pane_id: str = "") -> int:
+        """A scheduled message that did not reach its pane (scheduler.LiveBridge.notify_not_sent),
+        in the user's language: to the chats bound to the target pane (a parked binding still
+        names it) and to the owner's — its pane's chats, or the main bot's direct chats when
+        the user owns the job. Returns how many chats it reached."""
+        lang = prompt_skills.language(await self._ui_settings())
+        reason = (notices.text(lang, "schedule_reason_wake", code=wake_code) if wake_code
+                  else notices.text(lang, "schedule_reason_gone"))
+        text = notices.text(lang, "schedule_not_sent", name=name, reason=reason)
+        panes = {p for p in (target_pane_id, owner_pane_id) if p}
+        chats = [b for b in self.store.bindings()
+                 if b.pane_id in panes or (self._seams.resolve_pane(b.pane_id) or "") in panes]
+        if not owner_pane_id:
+            chats += self._owner_chats()
+        seen: set[str] = set()
+        sent = 0
+        for b in chats:
+            chat = b.location().key()
+            if chat in seen:
+                continue
+            seen.add(chat)
+            try:
+                await self.mirror.send(b.location(), redact.redact_text(text))
+                sent += 1
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: a schedule not-sent notice to %s failed: %s", b.platform, exc)
+        log.info("channels: schedule %r not sent to %s (%s); told %d chat(s) of %s",
+                 name, target_pane_id, wake_code or "gone", sent, workspace)
+        return sent
+
     async def notify_account_needs_login(self, account: str) -> None:
         """The main bot's direct chat, in the user's language: the claude
         account just switched in cannot sign in (account_switch_verify)."""

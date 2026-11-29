@@ -8716,6 +8716,10 @@
     },
     "scheduler-disabled": "Tác vụ theo lịch “{name}” đã bị tắt: pane đích không còn",
     "scheduler-disabled-note": "Không tìm thấy pane đích {n} lần chạy liên tiếp, nên tác vụ đã bị tắt. Trong bảng Lịch chạy, hãy dùng “Gắn lại” để trỏ nó tới một pane đang chạy, rồi bật lại.",
+    "scheduler-not-sent": "Tác vụ theo lịch “{name}” lần này chưa được gửi: không tìm thấy pane đích",
+    "scheduler-not-sent-note": "Pane đích không còn nên lần chạy này chưa được gửi. Bấm “Chọn lại đích” để chọn một pane.",
+    "scheduler-not-sent-wake-note": "Pane đích chưa mở và không đánh thức được ({code}) nên lần chạy này chưa được gửi. Bấm “Chọn lại đích” để chọn một pane, hoặc mở pane đó trước.",
+    "scheduler-retarget": "Chọn lại đích",
     "quota": {
       "status": {
         "detected": "{agent}: {source} đã hết hạn mức",

@@ -228,6 +228,20 @@ describe('useAnnouncements', () => {
     expect(a.unreadCount.value).toBe(before)
   })
 
+  it('a scheduled run that missed its pane is one row per job, with Retarget', async () => {
+    store.set(READ_IDS_KEY, [])
+    const { useAnnouncements, i18n } = await load()
+    const a = useAnnouncements()
+    const gone = { id: 'j-ns', name: 'weekly', reason: 'target_gone', pane_id: 'p-1' }
+    a.noteSchedulerNotSent(gone, 1_800_000_000_000)
+    a.noteSchedulerNotSent({ ...gone, wake_code: 'quota' }, 1_800_000_060_000)
+    const rows = a.items.value.filter((i) => i.id.startsWith('scheduler-not-sent:j-ns:'))
+    expect(rows).toHaveLength(1)
+    expect(rows[0].title).toBe(i18n.global.t('announce.scheduler-not-sent', { name: 'weekly' }))
+    expect(rows[0].note).toBe(i18n.global.t('announce.scheduler-not-sent-wake-note', { code: 'quota' }))
+    expect(rows[0].actions).toEqual([{ kind: 'scheduler-retarget', jobId: 'j-ns' }])
+  })
+
   describe('quota incidents', () => {
     const T0 = Date.parse('2026-09-21T10:00:00.000Z')
 

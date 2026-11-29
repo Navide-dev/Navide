@@ -8716,6 +8716,10 @@
     },
     "scheduler-disabled": "La tâche planifiée « {name} » a été désactivée : son pane cible n’existe plus",
     "scheduler-disabled-note": "Son pane cible est resté introuvable {n} exécutions de suite, la tâche a donc été désactivée. Dans le panneau Planification, utilisez « Relier » pour la diriger vers un pane actif, puis réactivez-la.",
+    "scheduler-not-sent": "La tâche planifiée « {name} » n’a pas été envoyée cette fois : son pane cible est introuvable",
+    "scheduler-not-sent-note": "Son pane cible n’existe plus, cette exécution n’a donc pas été envoyée. Appuyez sur « Changer de cible » pour choisir un pane.",
+    "scheduler-not-sent-wake-note": "Son pane cible n’est pas ouvert et n’a pas pu être réveillé ({code}), cette exécution n’a donc pas été envoyée. Appuyez sur « Changer de cible » pour choisir un pane, ou ouvrez d’abord ce pane.",
+    "scheduler-retarget": "Changer de cible",
     "quota": {
       "status": {
         "detected": "{agent} : le quota de {source} est épuisé",

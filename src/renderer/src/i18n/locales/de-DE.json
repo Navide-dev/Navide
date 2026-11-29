@@ -8716,6 +8716,10 @@
     },
     "scheduler-disabled": "Geplanter Auftrag „{name}“ wurde deaktiviert: Sein Zielbereich existiert nicht mehr",
     "scheduler-disabled-note": "Sein Zielbereich wurde {n}-mal hintereinander nicht gefunden, daher wurde der Auftrag deaktiviert. Verwenden Sie im Zeitplan-Panel „Neu binden“, um ihn auf einen aktiven Bereich zu richten, und aktivieren Sie ihn dann wieder.",
+    "scheduler-not-sent": "Geplanter Auftrag „{name}“ wurde diesmal nicht gesendet: Sein Zielbereich wurde nicht gefunden",
+    "scheduler-not-sent-note": "Sein Zielbereich existiert nicht mehr, daher wurde dieser Lauf nicht gesendet. Tippen Sie auf „Ziel neu wählen“, um einen Bereich zu wählen.",
+    "scheduler-not-sent-wake-note": "Sein Zielbereich ist nicht geöffnet und konnte nicht geweckt werden ({code}), daher wurde dieser Lauf nicht gesendet. Tippen Sie auf „Ziel neu wählen“, um einen Bereich zu wählen, oder öffnen Sie zuerst diesen Bereich.",
+    "scheduler-retarget": "Ziel neu wählen",
     "quota": {
       "status": {
         "detected": "{agent}: Das Kontingent von {source} ist aufgebraucht",
