@@ -21,6 +21,8 @@ const PLURAL_KEYS = [
   'plans.share.days',
   'settings.credentials.banner-high',
   'settings.cliAgents.chip.accounts',
+  'settings.localAccounts.plugins.count',
+  'settings.localAccounts.webhooks.count',
   'settings.skills.delivery-auto',
   'time.ago-minutes',
   'time.ago-hours',

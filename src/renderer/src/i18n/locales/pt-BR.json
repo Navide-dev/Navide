@@ -303,7 +303,7 @@
   },
   "identity": {
     "notice": {
-      "cloud-needs-login": "O Navide Cloud precisa que você entre de novo. A sincronização de dispositivos, a publicação no Marketplace e o compartilhamento estão pausados; seus painéis de CLI locais e os bots de chat não são afetados.",
+      "cloud-needs-login": "O Navide Cloud precisa que você entre de novo. A sincronização de dispositivos, a publicação no Navide Marketplace e o compartilhamento estão pausados; seus painéis de CLI locais e os bots de chat não são afetados.",
       "marketplace-expiring": "Seu token de desenvolvedor do Navide Marketplace expira em até {days} dias. Entrar de novo no Navide Cloud o renova.",
       "marketplace-expired": "Seu token de desenvolvedor do Navide Marketplace expirou e a publicação está pausada. Entre de novo no Navide Cloud para retomar.",
       "marketplace-needs-login": "O Navide Marketplace não aceita mais o token de desenvolvedor deste computador. Entre de novo no Navide Cloud.",
@@ -1278,7 +1278,7 @@
         },
         "local-accounts": {
           "title": "Contas locais",
-          "summary": "Contas de CLI, Git, bots de chat e chaves de plugins e webhooks deste computador em uma lista: estado e onde cada uma fica. As chaves nunca vão para a nuvem."
+          "summary": "Contas de CLI, Git, bots de chat e chaves de plug-ins do Navide e de webhooks deste computador em uma lista: estado e onde cada uma fica. As chaves nunca vão para a nuvem."
         }
       },
       "no-results": "Nenhuma configuração correspondente"
@@ -2447,7 +2447,7 @@
               "more": "a guia que você está lendo agora"
             },
             "localAccounts": {
-              "what": "Uma lista das credenciais guardadas neste computador: contas de CLI, Git, bots de chat, secrets de plugins, chaves de webhooks. Só nomes, estados e local",
+              "what": "Uma lista das credenciais guardadas neste computador: contas de CLI, Git, bots de chat, secrets de plug-ins do Navide, chaves de webhooks. Só nomes, estados e local",
               "more": "o botão de cada grupo, que abre a página que o gerencia"
             }
           },
@@ -6979,7 +6979,7 @@
         "manage": "Gerenciar conta",
         "hint": "Existe uma única conta na nuvem: entrar uma vez cobre todos os serviços abaixo.",
         "service-sync": "Sincronização e pareamento de dispositivos",
-        "service-developer": "Desenvolvedor e publicação no Marketplace",
+        "service-developer": "Desenvolvedor e publicação no Navide Marketplace",
         "service-registry": "Instalações e atualizações do Registry",
         "service-share": "Links de compartilhamento · Testplace",
         "included": "Incluído",
@@ -6987,7 +6987,7 @@
         "dev-account": "Conta de desenvolvedor ativa",
         "dev-publisher": "Pode publicar em {namespace}",
         "dev-pending": "Ativando com esta conta…",
-        "local-note": "Contas de CLI, bots de chat, chaves de plugins e outras credenciais locais ficam neste computador; nunca são enviadas ao Navide Cloud."
+        "local-note": "Contas de CLI, bots de chat, chaves de plug-ins do Navide e outras credenciais locais ficam neste computador; nunca são enviadas ao Navide Cloud."
       }
     },
     "sync": {
@@ -8033,7 +8033,7 @@
         "empty": "Nenhuma conta de CLI conectada ainda.",
         "open": "Gerenciar contas de CLI",
         "default": "Padrão",
-        "apiKey": "API key"
+        "apiKey": "chave de API"
       },
       "git": {
         "title": "Contas do Git",
@@ -8046,10 +8046,10 @@
         "open": "Gerenciar canais de chat"
       },
       "plugins": {
-        "title": "Secrets de plugins",
-        "empty": "Nenhum plugin guarda secrets neste computador.",
+        "title": "Secrets de plug-ins do Navide",
+        "empty": "Nenhum plug-in do Navide guarda secrets neste computador.",
         "open": "Gerenciar plugins do Navide",
-        "count": "1 secret | {count} secrets"
+        "count": "1 segredo | {count} segredos"
       },
       "webhooks": {
         "title": "Chaves de webhooks",

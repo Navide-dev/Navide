@@ -303,7 +303,7 @@
   },
   "identity": {
     "notice": {
-      "cloud-needs-login": "Navide Cloud demande une nouvelle connexion. La synchronisation des appareils, la publication sur le Marketplace et le partage sont en pause ; vos panneaux CLI locaux et vos bots de chat ne sont pas touchés.",
+      "cloud-needs-login": "Navide Cloud demande une nouvelle connexion. La synchronisation des appareils, la publication sur le Navide Marketplace et le partage sont en pause ; vos panneaux CLI locaux et vos bots de chat ne sont pas touchés.",
       "marketplace-expiring": "Votre jeton de développeur du Navide Marketplace expire dans {days} jours au plus. Se reconnecter à Navide Cloud le renouvelle.",
       "marketplace-expired": "Votre jeton de développeur du Navide Marketplace a expiré et la publication est en pause. Reconnectez-vous à Navide Cloud pour la reprendre.",
       "marketplace-needs-login": "Le Navide Marketplace n’accepte plus le jeton de développeur de cet ordinateur. Reconnectez-vous à Navide Cloud.",
@@ -1278,7 +1278,7 @@
         },
         "local-accounts": {
           "title": "Comptes locaux",
-          "summary": "Comptes CLI, Git, bots de discussion, clés de plugins et de webhooks de cet ordinateur dans une liste : état et emplacement. Les clés ne vont jamais dans le cloud."
+          "summary": "Comptes CLI, Git, bots de discussion, clés des plugins Navide et des webhooks de cet ordinateur dans une liste : état et emplacement. Les clés ne vont jamais dans le cloud."
         }
       },
       "no-results": "Aucun paramètre correspondant"
@@ -2447,7 +2447,7 @@
               "more": "l’onglet que vous êtes en train de lire"
             },
             "localAccounts": {
-              "what": "Une liste des identifiants gardés par cet ordinateur : comptes CLI, Git, bots de discussion, secrets de plugins, clés de webhooks. Noms, états et emplacement seulement",
+              "what": "Une liste des identifiants gardés par cet ordinateur : comptes CLI, Git, bots de discussion, secrets des plugins Navide, clés de webhooks. Noms, états et emplacement seulement",
               "more": "le bouton de chaque groupe, qui ouvre la page qui le gère"
             }
           },
@@ -6977,9 +6977,9 @@
         "state-signed-out": "Non connecté",
         "sign-in": "Se connecter à Navide Cloud",
         "manage": "Gérer le compte",
-        "hint": "Il n'y a qu'un compte cloud : une seule connexion couvre tous les services ci-dessous.",
+        "hint": "Il n'y a qu'un compte cloud : une seule connexion couvre tous les services ci-dessous.",
         "service-sync": "Synchronisation et appairage des appareils",
-        "service-developer": "Développeur et publication Marketplace",
+        "service-developer": "Développeur et publication sur le Navide Marketplace",
         "service-registry": "Installations et mises à jour Registry",
         "service-share": "Liens de partage · Testplace",
         "included": "Inclus",
@@ -6987,7 +6987,7 @@
         "dev-account": "Compte développeur actif",
         "dev-publisher": "Peut publier dans {namespace}",
         "dev-pending": "Activation avec ce compte…",
-        "local-note": "Les comptes CLI, bots de discussion, clés de plugins et autres identifiants locaux restent sur cet ordinateur ; ils ne sont jamais envoyés à Navide Cloud."
+        "local-note": "Les comptes CLI, bots de discussion, clés des plugins Navide et autres identifiants locaux restent sur cet ordinateur ; ils ne sont jamais envoyés à Navide Cloud."
       }
     },
     "sync": {
@@ -8033,7 +8033,7 @@
         "empty": "Aucun compte CLI connecté pour l'instant.",
         "open": "Gérer les comptes CLI",
         "default": "Par défaut",
-        "apiKey": "API key"
+        "apiKey": "clé API"
       },
       "git": {
         "title": "Comptes Git",
@@ -8046,8 +8046,8 @@
         "open": "Gérer les messageries"
       },
       "plugins": {
-        "title": "Secrets de plugins",
-        "empty": "Aucun plugin ne garde de secrets sur cet ordinateur.",
+        "title": "Secrets des plugins Navide",
+        "empty": "Aucun plugin Navide ne garde de secrets sur cet ordinateur.",
         "open": "Gérer les plugins Navide",
         "count": "1 secret | {count} secrets"
       },
@@ -12051,7 +12051,7 @@
     },
     "account": {
       "title": "Compte développeur",
-      "desc": "Votre compte développeur est votre compte Navide Cloud : une fois connecté à Navide Cloud, vous pouvez demander le statut de développeur, publier des plugins Navide et suivre leur examen, sans connexion séparée. Les jetons et la clé de signature restent dans le stockage sécurisé de cet ordinateur, hors de portée des agents.",
+      "desc": "Votre compte développeur est votre compte Navide Cloud : une fois connecté à Navide Cloud, vous pouvez demander le statut de développeur, publier des plugins Navide et suivre leur examen, sans connexion séparée. Les jetons et la clé de signature restent dans le stockage sécurisé de cet ordinateur, hors de portée des agents.",
       "namespace": "Espace de noms",
       "no-namespace": "Aucun pour l’instant (attribué à l’approbation de votre demande)",
       "key": "Clé de signature",
@@ -12061,10 +12061,10 @@
       "key-conflict": "Le Registry a déjà une autre clé de signature pour cet éditeur (empreinte {fingerprint}), le plus souvent celle enregistrée pour l'outil de publication en ligne de commande. Publier depuis ce Navide demande de la remplacer ; l'outil en ligne de commande continue de publier jusque-là.",
       "replace-key": "Utiliser la clé de ce Navide à la place",
       "expires": "La connexion expire",
-      "via-cloud": "Votre compte Navide Cloud est utilisé ; Navide le renouvelle en arrière-plan.",
+      "via-cloud": "Votre compte Navide Cloud est utilisé ; Navide le renouvelle en arrière-plan.",
       "enable-publish": "Activer les droits de publication",
-      "publish-auto-renew": "Droits de publication actifs ; ils se renouvellent avec votre compte Navide Cloud",
-      "sign-out-hint": "Pour vous déconnecter, déconnectez-vous de Navide Cloud ; le compte développeur se déconnecte avec lui.",
+      "publish-auto-renew": "Droits de publication actifs ; ils se renouvellent avec votre compte Navide Cloud",
+      "sign-out-hint": "Pour vous déconnecter, déconnectez-vous de Navide Cloud ; le compte développeur se déconnecte avec lui.",
       "cloud-needed": "Non connecté à Navide Cloud. Le compte développeur s'active dès que vous vous connectez.",
       "open-account": "Se connecter à Navide Cloud"
     },
@@ -13053,12 +13053,12 @@
       "open": "Swap CLI",
       "open-hint": "Run this commander on another CLI or account. Its name, duty, memory and bindings come along.",
       "title": "Swap CLI · {name}",
-      "current": "Now: {agent} · {account}",
+      "current": "Actuellement : {agent} · {account}",
       "loading": "Loading…",
       "to": "Switch to",
       "account": "Account",
       "account-live": "Current sign-in",
-      "account-note": "Only Claude Code can run one pane on another account; other CLIs use their current sign-in.",
+      "account-note": "Seul Claude Code peut faire tourner un panneau sur un autre compte ; les autres CLI utilisent leur connexion actuelle.",
       "carry": "Comes along",
       "carry-name": "Name and duty",
       "carry-memory": "Memory, {count} lines",
@@ -13067,7 +13067,7 @@
       "carry-dispatches": "Dispatched panes, {count}",
       "left": "Stays behind",
       "left-session": "The {agent} conversation in the current pane (kept, not deleted)",
-      "left-none": "Nothing: this commander has no pane yet",
+      "left-none": "Rien : ce commandant n'a pas encore de panneau",
       "how": "How it works",
       "how-text": "Navide opens a {agent} pane, hands it the duty and memory, and moves chats and schedules to it. If any step fails, everything goes back as it was.",
       "old": "Current pane afterwards",
@@ -13077,8 +13077,8 @@
       "working": "Switching…",
       "cancel": "Cancel",
       "done": "Now running on {agent} in “{name}”.",
-      "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
-      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+      "done-truncated": "La mémoire était longue ; le texte complet a été enregistré pour que le nouveau panneau le lise.",
+      "retire-failed": "L'ancien panneau n'a pas pu être rangé ; fermez-le vous-même une fois terminé."
     },
     "create": {
       "title": "Create Navide bot",
