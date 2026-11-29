@@ -156,7 +156,7 @@ def test_the_posix_guard_hook_is_unchanged(monkeypatch, tmp_path) -> None:
         "type": "command",
         "command": (
             "# agent-team-hook kind=guard\n"
-            "PORT=$(cat /tmp/port-file 2>/dev/null); [ -n \"$PORT\" ] && curl -fsS -m 9 -X POST "
+            "PORT=; { read -r PORT < /tmp/port-file; } 2>/dev/null; [ -n \"$PORT\" ] && curl -fsS -m 9 -X POST "
             "-H 'Content-Type: application/json' -H 'X-Agent-Team-Event: pre_tool_use' "
             f"-H @{header} -H \"X-Navide-Pane-Token: $NAVIDE_GUARD_PANE_TOKEN\" "
             "--data-binary @- \"http://127.0.0.1:$PORT/hooks/claude/pretooluse\" || true"

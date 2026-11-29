@@ -97,3 +97,10 @@ async def test_a_stopped_continuation_reaches_only_the_named_panes_chats(env: En
     assert await env.m.notify_failover_stuck(agent_key="claude", pane_ids=[], reason="x", minutes=15,
                                              expires_in="1h", final=False) == 0
     assert client.sent == [] and token.sent == []
+
+
+async def test_an_unresponsive_app_notice_reaches_only_the_main_bot(env: Env) -> None:
+    token, client = await _bots(env)
+    await env.m.notify_app_unresponsive(3)
+    text = quick_menu.text("zh-TW", "app_unresponsive", minutes=3)
+    assert _told(env.tg, token, client, text=text) == [("default", ME)]

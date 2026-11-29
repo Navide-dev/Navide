@@ -139,6 +139,7 @@ import { stabilizeDroppedPaths, pruneDroppedFiles, saveClipboardImage } from './
 import { watchBackendExit } from './backend-crash'
 import { createBackendAutoRestart } from './backend-autorestart'
 import { createMcpHealthMonitor, createMcpProber } from './mcp-health'
+import { startAppHeartbeat } from './app-heartbeat'
 import {
   CliBufferRelay,
   CLI_BUFFER_REPLY_CHANNEL,
@@ -1033,6 +1034,10 @@ const mcpHealth = createMcpHealthMonitor({
   },
 })
 mcpHealth.start()
+// Tells the backend this process is running; it notices when macOS suspends it.
+startAppHeartbeat(() => backend && !backendBusy
+  ? { host: backend.host, port: backend.port, hostSessionToken: backend.hostSessionToken }
+  : null)
 function fromMainWindow(event: IpcMainInvokeEvent): boolean {
   const win = BrowserWindow.fromWebContents(event.sender)
   return !!win && mainWindows.has(win)

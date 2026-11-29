@@ -12,7 +12,9 @@ from __future__ import annotations
 import ast
 import os
 import re
+import shlex
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -1031,9 +1033,55 @@ class TestScripts:
             timeout_s=4,
             keep_body=True,
         )
-        assert command.startswith("PORT=$(cat /tmp/navide.port 2>/dev/null); ")
+        assert command.startswith("PORT=; { read -r PORT < /tmp/navide.port; } 2>/dev/null; ")
         assert "-o /dev/null" not in command  # the Stop hook's answer is read
         assert command.endswith('"http://127.0.0.1:$PORT/hooks/claude" || true')
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="runs the hook under /bin/sh")
+    def test_posix_hooks_read_the_port_without_spawning_cat(self, tmp_path, monkeypatch):
+        # Every hook fires once per tool call in every pane; a `$(cat ...)`
+        # costs a fork plus an exec each time. The port is read with the
+        # shell's own `read`, and the result is the same: the port from the
+        # file, an inherited $PORT never leaking in, no stderr when the file
+        # is missing, and exit 0 when the backend is down.
+        from agent_team_backend.osplat import _posix_paths
+
+        shims = tmp_path / "shims"
+        shims.mkdir()
+        calls = tmp_path / "calls"
+        for name in ("cat", "curl"):
+            shim = shims / name
+            shim.write_text(f'#!/bin/sh\necho "{name} $*" >> {shlex.quote(str(calls))}\n')
+            shim.chmod(0o755)
+        monkeypatch.setattr(_posix_paths, "resolve_program", lambda name, *, path=None: "/usr/bin/curl")
+        port_file = tmp_path / "port"
+        post = _posix_paths.scripts.hook_post_json(
+            port_file=str(port_file), header_file="/tmp/h", url_path="/hooks/claude",
+            event="stop", timeout_s=4, keep_body=True,
+        )
+        rewake = _posix_paths.scripts.hook_rewake(
+            port_file=str(port_file), header_file="/tmp/h", url_path="/hooks/claude/rewake",
+            timeout_s=1860,
+        )
+        env = {"PATH": f"{shims}:/usr/bin:/bin", "PORT": "9999"}
+
+        def fire(command):
+            calls.unlink(missing_ok=True)
+            proc = subprocess.run(["/bin/sh", "-c", command], input="{}", capture_output=True, text=True, env=env)
+            return proc, calls.read_text() if calls.exists() else ""
+
+        port_file.write_text("50831")  # the backend writes it without a newline
+        for command in (post, rewake):
+            proc, seen = fire(command)
+            assert "cat" not in seen.split()
+            assert "http://127.0.0.1:50831/hooks/claude" in seen
+
+        port_file.unlink()
+        for command in (post, rewake):
+            proc, seen = fire(command)
+            assert seen == ""
+            assert proc.returncode == 0
+            assert proc.stderr == ""
 
     def test_posix_exit_zero_swallows_a_failed_curl(self):
         from agent_team_backend.osplat import _posix_paths
@@ -1062,7 +1110,7 @@ class TestScripts:
             timeout_s=2,
         )
         assert "curl -fsS" not in command
-        assert command.startswith("PORT=$(cat /tmp/navide.port 2>/dev/null); ")
+        assert command.startswith("PORT=; { read -r PORT < /tmp/navide.port; } 2>/dev/null; ")
         assert "python3 -c " in command
         assert command.endswith("/tmp/hook.header 2 >/dev/null || true")
 
@@ -1091,7 +1139,7 @@ class TestScripts:
             keep_body=True,
         )
         assert command == (
-            "PORT=$(cat /tmp/navide.port 2>/dev/null); "
+            "PORT=; { read -r PORT < /tmp/navide.port; } 2>/dev/null; "
             '[ -n "$PORT" ] && curl -fsS -m 4 -X POST '
             "-H 'Content-Type: application/json' "
             "-H 'X-Agent-Team-Event: stop' "
@@ -1108,7 +1156,7 @@ class TestScripts:
             exit_zero=True,
         )
         assert discarded == (
-            "PORT=$(cat /tmp/navide.port 2>/dev/null); "
+            "PORT=; { read -r PORT < /tmp/navide.port; } 2>/dev/null; "
             '[ -n "$PORT" ] && curl -fsS -m 2 -o /dev/null -X POST '
             "-H 'Content-Type: application/json' "
             "-H 'X-Agent-Team-Event: notification' "
@@ -1273,7 +1321,7 @@ class TestScripts:
             timeout_s=1860,
         )
         assert command == (
-            "PORT=$(cat /tmp/navide.port 2>/dev/null); "
+            "PORT=; { read -r PORT < /tmp/navide.port; } 2>/dev/null; "
             '[ -n "$PORT" ] || exit 0\n'
             "BODY=$(curl -fsS -m 1860 -X POST "
             "-H 'Content-Type: application/json' "

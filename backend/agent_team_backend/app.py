@@ -3034,6 +3034,10 @@ async def _start_log_watcher() -> None:
     from . import identity_notice
 
     identity_notice.start()
+    # A main process that stops beating (macOS suspended it) is told once (app_heartbeat).
+    from . import app_heartbeat
+
+    app_heartbeat.start()
     # Plugin `agents.*` events (metadata only); the Host routes them by grant.
     plugin_host_events.start(asyncio.get_running_loop())
 
@@ -3190,6 +3194,9 @@ async def _stop_log_watcher() -> None:
         from . import identity_notice
 
         await identity_notice.stop()
+        from . import app_heartbeat
+
+        await app_heartbeat.stop()
         await channels.stop()
         await server_link.stop()
     finally:
@@ -3299,6 +3306,19 @@ async def health() -> dict[str, Any]:
     except Exception as err:  # noqa: BLE001 — fail open
         log.debug("health diagnostics unavailable: %s", err)
     return body
+
+
+@app.post("/app/heartbeat")
+async def app_heartbeat_route(request: Request) -> dict[str, bool]:
+    """The main process is running (app_heartbeat). Its host token only: a
+    beat from anyone else could hide a suspended window."""
+    auth = request.headers.get("authorization", "")
+    if not host_session_token_matches(auth.removeprefix("Bearer ")):
+        raise HTTPException(status_code=403, detail="missing or invalid token")
+    from . import app_heartbeat
+
+    app_heartbeat.beat()
+    return {"ok": True}
 
 
 # Font mimes served inline (specimen @font-face fetch, /fs/page subresources).

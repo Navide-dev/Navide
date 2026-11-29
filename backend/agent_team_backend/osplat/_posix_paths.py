@@ -320,6 +320,17 @@ _PY_POST_ENV_HEADER = _PY_POST.replace(
 )
 
 
+def _read_port(port_file: str) -> str:
+    """Load the backend port into $PORT with the shell's own `read`.
+
+    Every hook fires once per tool call in every pane, and `$(cat ...)` cost
+    a fork plus an exec each time. Same result: the file has a single line, an
+    inherited $PORT is cleared first, and a missing or unreadable file leaves
+    it empty with nothing on stderr. The braces keep it in this shell.
+    """
+    return f"PORT=; {{ read -r PORT < {shlex.quote(port_file)}; }} 2>/dev/null"
+
+
 class PosixScripts:
     """sh, for every shell a POSIX box opens and for Claude Code's default.
 
@@ -382,10 +393,7 @@ class PosixScripts:
             header_file=header_file, url_path=url_path, event=event, timeout_s=timeout_s,
             discard=not keep_body, env_header=env_header,
         )
-        return (
-            f"PORT=$(cat {shlex.quote(port_file)} 2>/dev/null); "
-            f'[ -n "$PORT" ] && {post}{tail}'
-        )
+        return f'{_read_port(port_file)}; [ -n "$PORT" ] && {post}{tail}'
 
     def hook_rewake(
         self, *, port_file: str, header_file: str, url_path: str, timeout_s: int
@@ -395,7 +403,7 @@ class PosixScripts:
             discard=False,
         )
         return (
-            f"PORT=$(cat {shlex.quote(port_file)} 2>/dev/null); "
+            f"{_read_port(port_file)}; "
             f'[ -n "$PORT" ] || exit 0\n'
             f"BODY=$({post} || true)\n"
             f'[ -n "$BODY" ] || exit 0\n'
