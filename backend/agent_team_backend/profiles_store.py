@@ -177,6 +177,11 @@ def _empty_doc() -> dict[str, Any]:
         # the built-in Default as "__default__". Automatic switching tries
         # accounts in this order; absent = the quota-based ranking.
         "slotOrder": {},
+        # The slot whose login lives in the agent's real home (claude:
+        # ``~/.claude``); every other account signs in inside its own config
+        # dir. Absent = the built-in Default, the layout before one login per
+        # account. Set once by ``claude_login_migration``.
+        "homeOwners": {},
     }
 
 
@@ -195,6 +200,11 @@ def _clean_name(name: str) -> str:
     if len(kept) > MAX_NAME_LENGTH:
         raise ValueError(f"account name is longer than {MAX_NAME_LENGTH} characters")
     return kept
+
+
+class HomeOwnerError(ValueError):
+    """The account's login lives in the real home: move the ownership
+    (``claude_login_migration.release_claude_home``) before deleting it."""
 
 
 class CliProfilesStore:
@@ -256,6 +266,12 @@ class CliProfilesStore:
                     ids = list(dict.fromkeys(str(v) for v in value if isinstance(v, str) and v))
                     if ids:
                         doc["slotOrder"][key] = ids
+        home_owners = data.get("homeOwners")
+        if isinstance(home_owners, dict):
+            for key in SUPPORTED_AGENT_KEYS:
+                value = home_owners.get(key)
+                if isinstance(value, str) and value:
+                    doc["homeOwners"][key] = value
         return doc
 
     def _import_legacy(self, cur: Any, data: Any) -> None:
@@ -303,6 +319,7 @@ class CliProfilesStore:
             "defaultNames": doc["defaultNames"],
             "paneDefaults": doc["paneDefaults"],
             "slotOrder": doc["slotOrder"],
+            "homeOwners": doc["homeOwners"],
         }
 
     def get(self, profile_id: str) -> dict[str, Any] | None:
@@ -444,6 +461,12 @@ class CliProfilesStore:
             )
             if profile is None:
                 raise KeyError(f"profile not found: {profile_id}")
+            if doc["homeOwners"].get(str(profile.get("agentKey") or "")) == profile_id:
+                # Deleting it would leave the real home's login with no
+                # account: the ownership moves first, or nothing is deleted.
+                raise HomeOwnerError(
+                    f"profile {profile_id} owns the real home's login; move it first"
+                )
             doc["profiles"] = [p for p in doc["profiles"] if p.get("id") != profile_id]
             for key, value in list(doc["defaults"].items()):
                 if value == profile_id:
@@ -599,6 +622,26 @@ class CliProfilesStore:
                 doc["paneDefaults"].pop(agent_key, None)
             self._write(doc)
             return doc["paneDefaults"]
+
+    def get_home_owner(self, agent_key: str) -> str:
+        """The slot id whose login lives in ``agent_key``'s real home; the
+        built-in Default (``__default__``) when none was recorded."""
+        return self._read()["homeOwners"].get(agent_key) or DEFAULT_SLOT_ID
+
+    def set_home_owner(self, agent_key: str, slot_id: str) -> dict[str, str]:
+        """Record which account's login lives in the real home. ``slot_id``
+        is ``__default__`` or a profile of that agent. Returns every owner."""
+        self._validate_agent_key(agent_key)
+        with self._lock:
+            doc = self._read()
+            if slot_id != DEFAULT_SLOT_ID and not any(
+                p.get("id") == slot_id and p.get("agentKey") == agent_key
+                for p in doc["profiles"]
+            ):
+                raise KeyError(f"profile not found: {slot_id}")
+            doc["homeOwners"][agent_key] = slot_id
+            self._write(doc)
+            return doc["homeOwners"]
 
     def set_slot_order(self, agent_key: str, slot_ids: list[str]) -> dict[str, list[str]]:
         """Rank ``agent_key``'s accounts for automatic switching. Every id

@@ -1576,16 +1576,17 @@ async def _create_login_pane(agent_key: str, profile_id: str) -> app.Session:
 async def test_terminal_create_login_profile_isolates_claude(
     store: CliProfilesStore, spawn_stubs: FakeAttribution, real_vault: CredentialVault
 ) -> None:
-    """A login pane runs claude inside the profile's login home (fresh state →
-    the CLI prompts its own sign-in) with API overrides dropped; the live
-    credentials and every other pane stay on the active account."""
+    """A login pane runs claude inside the account's own config dir — where
+    its one login lives — with API overrides dropped; the live credentials
+    and every other pane stay on the active account."""
     profile = store.create(agent_key="claude", name="Second")
 
     session = await _create_login_pane("claude", profile["id"])
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
-    login_home = real_vault.login_home_path("claude", profile["id"])
+    login_home = real_vault.account_dir_path(profile["id"])
     assert created["env"]["CLAUDE_CONFIG_DIR"] == str(login_home)
+    assert not real_vault.login_home_path("claude", profile["id"]).exists()
     # The pane is marked as a LOGIN pane so switch guards and the harvest
     # gate can tell it apart from regular panes.
     assert created["metadata"]["login_profile_id"] == profile["id"]
@@ -2012,3 +2013,88 @@ async def test_profiles_changed_survives_the_requester_disconnecting(
     changed = [e for e in window.websocket.sent if e["type"] == "cli_profiles.changed"]  # type: ignore[attr-defined]
     assert len(changed) == 1
     assert [p["name"] for p in changed[0]["payload"]["profiles"]] == ["New"]
+
+
+def _single_login_owner(store: CliProfilesStore, real_vault: CredentialVault, home: Path) -> str:
+    """Account A owns ~/.claude (one login per account, file platform);
+    Default has its own login in its own dir."""
+    real_vault.home_owner = store.get_home_owner
+    owner = store.create(agent_key="claude", name="A")
+    store.set_home_owner("claude", owner["id"])
+    real_vault.claude_single_login_marker().parent.mkdir(parents=True, exist_ok=True)
+    real_vault.claude_single_login_marker().touch()
+    (home / ".claude").mkdir(parents=True, exist_ok=True)
+    import json
+
+    def fake(tag: str) -> str:
+        return json.dumps({"claudeAiOauth": {"accessToken": tag + "-x", "refreshToken": tag + "-y"}})
+
+    (home / ".claude" / ".credentials.json").write_text(fake("a"), encoding="utf-8")
+    default_dir = real_vault.prepare_account_dir("__default__")
+    (default_dir / ".credentials.json").write_text(fake("d"), encoding="utf-8")
+    return str(owner["id"])
+
+
+async def test_cli_profiles_delete_home_owner_hands_home_to_default(
+    store: CliProfilesStore, events: list[dict[str, Any]], real_vault: CredentialVault,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deleting the account whose login is ~/.claude first gives the real
+    home to Default (its own login moves in), so that login never belongs to
+    no account; then the account goes."""
+    from agent_team_backend import claude_login_migration
+
+    monkeypatch.setattr(claude_login_migration, "_tmutil", lambda args: (0, "[Excluded]"))
+    home = tmp_path / "home"
+    owner_id = _single_login_owner(store, real_vault, home)
+    session = _session()
+    await app.handle_message(session, {
+        "id": "x_owner", "type": "cli_profiles.delete", "payload": {"id": owner_id},
+    })
+    response = session.websocket.sent[0]  # type: ignore[attr-defined]
+    assert response["ok"] is True
+    assert store.get(owner_id) is None
+    assert store.get_home_owner("claude") == "__default__"
+    import json
+
+    moved = json.loads((home / ".claude" / ".credentials.json").read_text(encoding="utf-8"))
+    assert moved["claudeAiOauth"]["accessToken"] == "d-" + "x"
+
+
+async def test_cli_profiles_delete_home_owner_refused_when_the_move_fails(
+    store: CliProfilesStore, events: list[dict[str, Any]], real_vault: CredentialVault,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend import claude_login_migration
+
+    def broken(*_a, **_k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(claude_login_migration, "release_claude_home", broken)
+    owner_id = _single_login_owner(store, real_vault, tmp_path / "home")
+    session = _session()
+    await app.handle_message(session, {
+        "id": "x_owner2", "type": "cli_profiles.delete", "payload": {"id": owner_id},
+    })
+    response = session.websocket.sent[0]  # type: ignore[attr-defined]
+    assert response["ok"] is False
+    assert response["error"]["code"] == "HOME_OWNER_MOVE_FAILED"
+    assert store.get(owner_id) is not None
+    assert store.get_home_owner("claude") == owner_id
+
+
+async def test_cli_profiles_delete_default_keeps_the_home_owners_login(
+    store: CliProfilesStore, events: list[dict[str, Any]], real_vault: CredentialVault,
+    tmp_path: Path,
+) -> None:
+    """Signing Default out with no active account must clear Default's own
+    login, not the live one another account owns."""
+    home = tmp_path / "home"
+    _single_login_owner(store, real_vault, home)
+    session = _session()
+    await app.handle_message(session, {
+        "id": "x_def", "type": "cli_profiles.delete", "payload": {"agent_key": "claude", "id": None},
+    })
+    assert session.websocket.sent[0]["ok"] is True  # type: ignore[attr-defined]
+    assert (home / ".claude" / ".credentials.json").is_file()
+    assert not (real_vault.account_dir_path("__default__") / ".credentials.json").exists()
