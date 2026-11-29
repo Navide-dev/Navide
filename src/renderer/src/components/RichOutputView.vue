@@ -127,62 +127,83 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 </script>
 
 <template>
-  <div ref="scroller" class="rich-output" data-testid="rich-output" @scroll.passive="onScroll">
-    <div v-if="history" class="rich-bar">
-      <button
-        v-if="hasOlder"
-        type="button"
-        class="rich-bar-btn"
-        data-testid="rich-load-older"
-        :disabled="history.busy"
-        @click="loadOlder"
-      >{{ $t('pane.rich.load-older') }}</button>
-      <button
-        type="button"
-        class="rich-bar-btn rich-reload"
-        :class="{ spinning: history.busy }"
-        data-testid="rich-reload"
-        :disabled="history.busy"
-        :title="$t('pane.rich.reload')"
-        :aria-label="$t('pane.rich.reload')"
-        @click="reload"
-      >↻</button>
+  <div class="rich-view" data-testid="rich-view">
+    <div ref="scroller" class="rich-output" data-testid="rich-output" @scroll.passive="onScroll">
+      <div v-if="history" class="rich-bar">
+        <button
+          v-if="hasOlder"
+          type="button"
+          class="rich-bar-btn"
+          data-testid="rich-load-older"
+          :disabled="history.busy"
+          @click="loadOlder"
+        >{{ $t('pane.rich.load-older') }}</button>
+        <button
+          type="button"
+          class="rich-bar-btn rich-reload"
+          :class="{ spinning: history.busy }"
+          data-testid="rich-reload"
+          :disabled="history.busy"
+          :title="$t('pane.rich.reload')"
+          :aria-label="$t('pane.rich.reload')"
+          @click="reload"
+        >↻</button>
+      </div>
+      <template v-if="rendered.length === 0">
+        <p v-if="history?.status === 'loading'" class="rich-empty" data-testid="rich-loading">{{ $t('pane.rich.loading') }}</p>
+        <p v-else-if="unavailable" class="rich-empty" data-testid="rich-unavailable">{{ unavailable }}</p>
+        <p v-else class="rich-empty" data-testid="rich-empty">{{ $t('pane.rich.empty') }}</p>
+      </template>
+      <template v-else>
+        <p v-if="unavailable" class="rich-note" data-testid="rich-unavailable">{{ unavailable }}</p>
+        <section v-for="item in rendered" :key="item.turn.id" class="rich-turn">
+          <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
+            <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
+            <span class="rich-prompt-text">{{ item.turn.prompt }}</span>
+          </div>
+          <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
+          <div v-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" @auxclick="onAuxClick" v-html="item.out.html"></div>
+          <p v-if="item.turn.truncated" class="rich-truncated" data-testid="rich-truncated">{{ $t('pane.rich.truncated') }}</p>
+        </section>
+      </template>
     </div>
-    <template v-if="rendered.length === 0">
-      <p v-if="history?.status === 'loading'" class="rich-empty" data-testid="rich-loading">{{ $t('pane.rich.loading') }}</p>
-      <p v-else-if="unavailable" class="rich-empty" data-testid="rich-unavailable">{{ unavailable }}</p>
-      <p v-else class="rich-empty" data-testid="rich-empty">{{ $t('pane.rich.empty') }}</p>
-    </template>
-    <template v-else>
-      <p v-if="unavailable" class="rich-note" data-testid="rich-unavailable">{{ unavailable }}</p>
-      <section v-for="item in rendered" :key="item.turn.id" class="rich-turn">
-        <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
-          <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
-          <span class="rich-prompt-text">{{ item.turn.prompt }}</span>
-        </div>
-        <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
-        <div v-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" @auxclick="onAuxClick" v-html="item.out.html"></div>
-        <p v-if="item.turn.truncated" class="rich-truncated" data-testid="rich-truncated">{{ $t('pane.rich.truncated') }}</p>
-      </section>
-    </template>
+    <!-- The pane's live, interactive part, under the transcript and never
+         scrolled away with it. Top to bottom: the prompt the CLI is waiting
+         on, the live screen strip (what the log does not carry), the input
+         box. Each is its own component, mounted here with one line, and every
+         one of them reaches the CLI only through paneInputKey. -->
+    <div class="rich-dock" data-testid="rich-dock"></div>
   </div>
 </template>
 
 <style scoped>
-.rich-output {
+.rich-view {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 2;
-  overflow-y: auto;
-  padding: 12px 16px 24px;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-base);
   color: var(--text-primary);
   font-size: var(--font-sm);
   line-height: 1.6;
+}
+.rich-output {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 24px;
   user-select: text;
 }
+.rich-dock {
+  flex: none;
+  max-height: 60%;
+  overflow-y: auto;
+}
+.rich-dock:empty { display: none; }
 .rich-empty,
 .rich-note {
   color: var(--text-secondary);

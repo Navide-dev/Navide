@@ -3843,6 +3843,15 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     rendererKind,
     optionSelectHint,
     getSelection: () => term.getSelection(),
+    /** Keys the person typed on another surface of this pane (the Formatted
+     *  view), fed through xterm as user input: they take term.onData's exact
+     *  path — draft tracking, the stdin gate, the transport guard. */
+    typeKeys: (data: string) => term.input(data, true),
+    /** The newline chord (⇧↩) as the key handler sends it for this CLI. */
+    typeNewline: () => {
+      appendPrompt('\n')
+      void pasteText(encodeShiftEnter(agentProfile(activeAgentKey)), HUMAN_KEY)
+    },
     /** True while the CLI has mouse reporting on, so xterm forwards clicks to it. */
     isMouseTracking: () => term.modes.mouseTrackingMode !== 'none',
     setDisableStdin: (disabled: boolean) => {

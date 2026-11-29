@@ -4,13 +4,19 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import TerminalPane from '../TerminalPane.vue'
 import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
 import { createRichTurns, richTurnsKey } from '../../composables/useRichTurns'
+import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInputBridge'
+import RichOutputView from '../RichOutputView.vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 
 // The "Terminal | Formatted" toggle: the formatted view is laid over the
 // terminal, which stays mounted and is never cleared. Same useTerminal mock
 // as TerminalPane.bypassBadge.test.ts.
 
-const terminalMocks = vi.hoisted(() => ({ clear: vi.fn(), fit: vi.fn() }))
+const terminalMocks = vi.hoisted(() => ({
+  clear: vi.fn(), fit: vi.fn(), typeKeys: vi.fn(), typeNewline: vi.fn(), insertText: vi.fn(() => true),
+  interrupt: vi.fn(async () => true), draftText: vi.fn(() => 'half typed'), readScreenTail: vi.fn(() => 'tail'),
+  readVisibleScreen: vi.fn(() => 'screen'), focus: vi.fn(),
+}))
 
 vi.mock('@navide/terminal', async (importOriginal) => {
   const { ref } = await import('vue')
@@ -21,6 +27,14 @@ vi.mock('@navide/terminal', async (importOriginal) => {
       mount: vi.fn(),
       clear: terminalMocks.clear,
       fit: terminalMocks.fit,
+      typeKeys: terminalMocks.typeKeys,
+      typeNewline: terminalMocks.typeNewline,
+      insertText: terminalMocks.insertText,
+      interrupt: terminalMocks.interrupt,
+      draftText: terminalMocks.draftText,
+      readScreenTail: terminalMocks.readScreenTail,
+      readVisibleScreen: terminalMocks.readVisibleScreen,
+      focus: terminalMocks.focus,
       stopIneffective: { value: false },
       pasteText: vi.fn(),
       updateXtermTheme: vi.fn(),
@@ -75,6 +89,36 @@ describe('TerminalPane – rich output toggle', () => {
     expect(wrapper.find('[data-testid="rich-output"]').exists()).toBe(false)
     expect(terminalMocks.clear).not.toHaveBeenCalled()
     expect(terminalMocks.fit).not.toHaveBeenCalled()
+  })
+
+  it('gives the formatted view this terminal\'s own input paths', async () => {
+    const showContextMenu = vi.fn()
+    const pane = mountPane({ agentKey: 'claude', terminalPort: { ...createTerminalDockStub(), showContextMenu } })
+    wrapper = pane.wrapper
+    await wrapper.find('[data-testid="rich-toggle-rich"]').trigger('click')
+    const view = wrapper.findComponent(RichOutputView)
+    const bridge = (view.vm.$ as unknown as { provides: Record<symbol, PaneInputBridge> }).provides[paneInputKey as symbol]
+    expect(bridge.paneId).toBe('pane-1')
+    expect(bridge.agentKey.value).toBe('claude')
+    expect(bridge.displayStatus.value).toBe('running')
+    bridge.typeKeys('\x1b')
+    expect(terminalMocks.typeKeys).toHaveBeenCalledWith('\x1b')
+    bridge.typeNewline()
+    expect(terminalMocks.typeNewline).toHaveBeenCalled()
+    expect(bridge.insertText('hi', { submit: true })).toBe(true)
+    expect(terminalMocks.insertText).toHaveBeenCalledWith('hi', { submit: true })
+    await bridge.interrupt()
+    expect(terminalMocks.interrupt).toHaveBeenCalled()
+    expect(bridge.draftText()).toBe('half typed')
+    expect(bridge.readScreenTail(30)).toBe('tail')
+    expect(terminalMocks.readScreenTail).toHaveBeenCalledWith(30)
+    expect(bridge.readVisibleScreen()).toBe('screen')
+    bridge.contextMenu('picked text')
+    expect(showContextMenu).toHaveBeenCalledWith('picked text')
+    bridge.focusTerminal()
+    expect(terminalMocks.focus).toHaveBeenCalled()
+    // The dock the interactive parts mount in sits under the transcript.
+    expect(wrapper.find('[data-testid="rich-view"] > [data-testid="rich-dock"]').exists()).toBe(true)
   })
 
   it('updates an open view as the pane\'s turn goes on', async () => {

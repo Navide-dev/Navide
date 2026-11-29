@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useTerminal, type ClipboardFailureReason } from '@navide/terminal'
 import { agentProfileFor, REMOTE_AGENT_KEY } from '@navide/plugin-shell'
 import { useNotify, useTheme } from '@navide/plugin-ui/foundation'
@@ -36,6 +36,7 @@ import RestoredPanePlaceholder from './RestoredPanePlaceholder.vue'
 import AgentControlPanel from './agent/AgentControlPanel.vue'
 import RichOutputView from './RichOutputView.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
+import { paneInputKey } from '../composables/usePaneInputBridge'
 import { RICH_OUTPUT_VENDORS } from '../lib/richTurns'
 import { agentConsoleKey } from '../composables/useAgentConsole'
 import type { AgentPaneInfo } from '../lib/agentIdentity'
@@ -585,6 +586,22 @@ watch(
   }
 )
 onBeforeUnmount(() => richHeaderObserver?.disconnect())
+// The Formatted view's way in: this terminal's own input paths, nothing new.
+provide(paneInputKey, {
+  paneId: props.paneId,
+  agentKey: computed(() => props.agentKey ?? ''),
+  displayStatus: computed(() => String(displayStatus.value ?? '')),
+  typeKeys: (data) => terminal.typeKeys(data),
+  typeNewline: () => terminal.typeNewline(),
+  insertText: (text, opts) => terminal.insertText(text, opts),
+  interrupt: () => terminal.interrupt(),
+  draftText: () => terminal.draftText(),
+  readScreenTail: (maxLines) => terminal.readScreenTail(maxLines),
+  readVisibleScreen: () => terminal.readVisibleScreen(),
+  drop: (e) => onTerminalDrop(e),
+  contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
+  focusTerminal: () => terminal.focus(),
+})
 
 // ── Agent pane ───────────────────────────────────────────────────────────────
 const agentConsole = inject(agentConsoleKey, null)
