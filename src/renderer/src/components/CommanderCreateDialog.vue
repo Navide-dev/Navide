@@ -151,6 +151,7 @@ function fields() {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const trimSlash = (path: string) => path.replace(/\/+$/, '')
 
 /** Spawn the body pane, wait for it to show up, then upgrade it. The backend
  *  learns of a pane a moment after the window lists it, so a refused upgrade
@@ -171,16 +172,30 @@ async function createWithBody(): Promise<void> {
     profileId: f.account_id || undefined,
   })
   const deadline = Date.now() + props.bodyTimeoutMs
+  const ws = trimSlash(workspace.value)
   let made = null
+  let ambiguous = false
   while (Date.now() < deadline) {
-    const body = props.panes.find((p) => !before.has(p.id) && p.name === f.name)
-    if (body) {
-      made = await store.upgradePane(body.id, f)
+    // Only a new pane that matches everything this spawn asked for can be its
+    // body: another pane opened meanwhile under the same name (by an agent,
+    // say) must never be the one promoted.
+    const bodies = props.panes.filter((p) => !before.has(p.id) && p.name === f.name
+      && p.agentKey === f.agent_key && trimSlash(p.workspacePath) === ws)
+    if (bodies.length > 1) {
+      ambiguous = true
+      break
+    }
+    if (bodies.length === 1) {
+      made = await store.upgradePane(bodies[0].id, f)
       if (made) break
     }
     await sleep(UPGRADE_RETRY_MS)
   }
   opening.value = false
+  if (ambiguous) {
+    openError.value = t('commander.create.body-ambiguous')
+    return
+  }
   if (!made) {
     openError.value = store.opError.value
       ? t('commander.create.body-failed', { error: store.opError.value })

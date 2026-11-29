@@ -363,7 +363,8 @@
     "commander.swap.cancel",
     "commander.swap.done",
     "commander.swap.done-truncated",
-    "commander.swap.retire-failed"
+    "commander.swap.retire-failed",
+    "commander.create.body-ambiguous"
   ],
   "fr-FR": [
     "account.title",
@@ -796,7 +797,8 @@
     "commander.swap.working",
     "commander.swap.cancel",
     "commander.swap.done",
-    "settings.localAccounts.plugins.count"
+    "settings.localAccounts.plugins.count",
+    "commander.create.body-ambiguous"
   ],
   "de-DE": [
     "account.title",
@@ -1161,7 +1163,8 @@
     "commander.swap.cancel",
     "commander.swap.done",
     "commander.swap.done-truncated",
-    "commander.swap.retire-failed"
+    "commander.swap.retire-failed",
+    "commander.create.body-ambiguous"
   ],
   "pt-BR": [
     "account.title",
@@ -1542,7 +1545,8 @@
     "commander.swap.cancel",
     "commander.swap.done",
     "commander.swap.done-truncated",
-    "commander.swap.retire-failed"
+    "commander.swap.retire-failed",
+    "commander.create.body-ambiguous"
   ],
   "ru-RU": [
     "account.title",
@@ -1826,7 +1830,8 @@
     "commander.swap.cancel",
     "commander.swap.done",
     "commander.swap.done-truncated",
-    "commander.swap.retire-failed"
+    "commander.swap.retire-failed",
+    "commander.create.body-ambiguous"
   ],
   "vi-VN": [
     "account.title",
@@ -2157,7 +2162,8 @@
     "commander.swap.cancel",
     "commander.swap.done",
     "commander.swap.done-truncated",
-    "commander.swap.retire-failed"
+    "commander.swap.retire-failed",
+    "commander.create.body-ambiguous"
   ],
   "ja-JP": [
     "commander.chip.body",
@@ -2220,7 +2226,8 @@
     "commander.create.tpl.daily.label",
     "commander.create.tpl.daily.name",
     "commander.create.tpl.daily.duty",
-    "commander.create.tpl.daily.binding"
+    "commander.create.tpl.daily.binding",
+    "commander.create.body-ambiguous"
   ],
   "ko-KR": [
     "commander.chip.body",
@@ -2283,7 +2290,8 @@
     "commander.create.tpl.daily.label",
     "commander.create.tpl.daily.name",
     "commander.create.tpl.daily.duty",
-    "commander.create.tpl.daily.binding"
+    "commander.create.tpl.daily.binding",
+    "commander.create.body-ambiguous"
   ],
   "zh-CN": [
     "commander.chip.body",
@@ -2347,7 +2355,8 @@
     "commander.create.tpl.daily.label",
     "commander.create.tpl.daily.name",
     "commander.create.tpl.daily.duty",
-    "commander.create.tpl.daily.binding"
+    "commander.create.tpl.daily.binding",
+    "commander.create.body-ambiguous"
   ],
   "zh-TW": [
     "sshRemote.dialog-title",

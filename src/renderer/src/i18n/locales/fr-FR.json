@@ -13111,6 +13111,7 @@
       "opening": "Opening the bot's pane…",
       "body-timeout": "The bot's pane did not open in time. If it opens later, use Upgrade to commander from its pane menu.",
       "body-failed": "The pane opened, but making it a bot failed ({error}). Use Upgrade to commander from its pane menu to try again.",
+      "body-ambiguous": "More than one new pane is named after this bot, so none was made its body. Use Upgrade to commander from the right pane's menu.",
       "tpl": {
         "blank": {
           "label": "Blank"
