@@ -756,9 +756,9 @@
       "reload": "Recharger la conversation depuis le journal de la CLI",
       "load-older": "Afficher les réponses précédentes",
       "unavailable": {
-        "no-session": "Ce panneau n’a pas encore de session que Navide peut lire : seules les réponses à venir s’affichent ici. Le Terminal a tout l’historique.",
-        "file-missing": "Le fichier journal de cette session est introuvable : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Le Terminal a tout l’historique.",
-        "failed": "Impossible de lire le journal de cette CLI : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Réessayez avec ↻ ou revenez au Terminal."
+        "no-session": "Ce panneau n’a pas encore de session que Navide peut lire : seules les réponses à venir s’affichent ici. Le Terminal a tout l’historique.",
+        "file-missing": "Le fichier journal de cette session est introuvable : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Le Terminal a tout l’historique.",
+        "failed": "Impossible de lire le journal de cette CLI : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Réessayez avec ↻ ou revenez au Terminal."
       },
       "copy": "Copier",
       "copied": "Copié",
