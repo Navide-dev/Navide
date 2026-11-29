@@ -769,6 +769,11 @@
         "hint": "Esc zum Unterbrechen",
         "stop": "Stopp",
         "stop-title": "Agent unterbrechen – wie STOP in der Seitenleiste"
+      },
+      "input": {
+        "placeholder": "Nachricht an die CLI – Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "label": "Eingabe für die CLI",
+        "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
       }
     }
   },

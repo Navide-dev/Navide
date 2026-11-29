@@ -769,6 +769,11 @@
         "hint": "Esc 中断",
         "stop": "中断",
         "stop-title": "中断 agent，与侧栏的 STOP 相同"
+      },
+      "input": {
+        "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
+        "label": "给 CLI 的输入",
+        "closed": "这个窗格的 CLI 已结束，无法输入。"
       }
     }
   },

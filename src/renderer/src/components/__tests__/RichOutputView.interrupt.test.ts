@@ -86,6 +86,15 @@ describe('RichOutputView interrupt', () => {
     expect(b.typeKeys).toHaveBeenCalledWith('\x1b')
   })
 
+  it('sends Esc once when the input box has it: the composer forwards it itself', () => {
+    const { w, b } = view('running')
+    const box = w.find('[data-testid="rich-composer"] textarea').element as HTMLElement
+    box.dispatchEvent(key({ key: 'Escape' }))
+    box.dispatchEvent(key({ key: 'c', ctrlKey: true }))
+    const sent = b.typeKeys.mock.calls.map((c) => c[0]).filter((k) => k === '\x1b' || k === '\x03')
+    expect(sent).toEqual(['\x1b', '\x03'])
+  })
+
   it('shows the Stop bar only while running, and Stop is the sidebar STOP', async () => {
     const { w, b, displayStatus } = view('idle')
     expect(w.find('[data-testid="rich-interrupt"]').exists()).toBe(false)

@@ -11,6 +11,7 @@ import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
 import RichInterruptBar from './RichInterruptBar.vue'
+import RichComposer from './RichComposer.vue'
 
 const props = defineProps<{ turns: readonly RichTurn[]; paneId?: string }>()
 const { t } = useI18n()
@@ -184,7 +185,10 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
          on, the live screen strip (what the log does not carry), the input
          box. Each is its own component, mounted here with one line, and every
          one of them reaches the CLI only through paneInputKey. -->
-    <div class="rich-dock" data-testid="rich-dock"><RichInterruptBar /></div>
+    <div class="rich-dock" data-testid="rich-dock">
+      <RichInterruptBar />
+      <RichComposer />
+    </div>
   </div>
 </template>
 

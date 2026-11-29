@@ -769,6 +769,11 @@
         "hint": "Esc để ngắt",
         "stop": "Dừng",
         "stop-title": "Ngắt agent — giống STOP ở thanh bên"
+      },
+      "input": {
+        "placeholder": "Nhập cho CLI: Enter để gửi, ⇧↩ để xuống dòng",
+        "label": "Nhập cho CLI",
+        "closed": "CLI của ô này đã thoát; không thể nhập."
       }
     }
   },
