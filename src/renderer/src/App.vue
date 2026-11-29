@@ -253,6 +253,7 @@ import { acceptStartupTrust } from './lib/startupTrust'
 import { clearUpdatePrompt, updatePromptState, type UpdatePromptOutcome } from './lib/updatePrompt'
 import { claudeComposerText, clearLeftoverPrompt, composerOwner } from './lib/claudeComposer'
 import { leftoverToast } from './lib/leftoverToast'
+import { leftoverStash } from './lib/leftoverStash'
 import { quickClassify } from './lib/quick-classify'
 import type { DirLister } from '@navide/plugin-shell'
 import {
@@ -2940,7 +2941,7 @@ function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean
   pushCooldownUntil.delete(paneId)
   pushUnclearAt.delete(paneId)
   paneInjectedAt.delete(paneId)
-  leftoverStash.delete(paneId)
+  leftoverStash.clearPane(paneId)
   backend.send('agent_msg.unregister', { pane_id: paneId }).catch(() => { /* best effort */ })
   if (!opts.keepPersisted) dropPersistedMessagingName(paneId)
 }
@@ -3316,9 +3317,9 @@ const pushUnclearAt = new Map<string, number>()
  *  can be told apart: ours if typed after the person's last key. */
 const paneInjectedAt = new Map<string, number>()
 
-/** The last prompt injectText cleared out of each pane's input box, kept for
- *  the toast's Restore (lib/leftoverToast.ts). One per pane, newest wins. */
-const leftoverStash = new Map<string, string>()
+// Prompts injectText cleared out of a pane's input box are kept in
+// lib/leftoverStash.ts (toast and Messages panel); Restore types through here.
+leftoverStash.setRestorer((paneId, text) => !!paneRefs[paneId]?.insertText?.(text))
 
 function notePaneInjected(paneId: string): void {
   paneInjectedAt.set(paneId, Date.now())
@@ -5417,14 +5418,13 @@ async function injectText(
         onCleared: ({ text: cleared, owner, diagnostic }) => {
           recordDiagnostic({ level: 'warn', code: 'inject.cleared-leftover', message: diagnostic, paneId })
           if (owner !== 'restored') return
-          leftoverStash.set(paneId, cleared)
-          const toast = leftoverToast(target?.messagingName || target?.agentLabel || '', {
+          const count = leftoverStash.add(paneId, target?.messagingName || target?.agentLabel || '', cleared)
+          const toast = leftoverToast(paneId, target?.messagingName || target?.agentLabel || '', count, {
             restore: () => {
-              const kept = leftoverStash.get(paneId)
-              if (kept === undefined) return
-              if (paneRefs[paneId]?.insertText?.(kept)) leftoverStash.delete(paneId)
+              const kept = leftoverStash.latest(paneId)
+              if (kept) leftoverStash.restore(kept.id)
             },
-            copy: () => { void navigator.clipboard.writeText(leftoverStash.get(paneId) ?? cleared).catch(() => {}) },
+            copy: () => { void navigator.clipboard.writeText(leftoverStash.latest(paneId)?.text ?? cleared).catch(() => {}) },
           })
           notifyRestore.toast(toast.message, toast.opts)
         },

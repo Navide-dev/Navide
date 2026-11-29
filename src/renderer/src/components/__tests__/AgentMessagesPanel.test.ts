@@ -2,10 +2,11 @@
 // AgentMessagesPanel (the right-rail "Messages" tab) — the inter-CLI delivery
 // log. The panel reads the useAgentMessaging singleton directly, so every
 // assertion goes through the real composable rather than a stubbed prop.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import AgentMessagesPanel from '../AgentMessagesPanel.vue'
+import { leftoverStash } from '../../lib/leftoverStash'
 import {
   useAgentMessaging,
   _resetMessagingForTest,
@@ -428,5 +429,67 @@ describe('AgentMessagesPanel', () => {
 
     release()
     await flushPromises()
+  })
+
+  describe('cleared input box text', () => {
+    beforeEach(() => leftoverStash.reset())
+    afterEach(() => leftoverStash.reset())
+
+    const leftoverIds = (w: VueWrapper) => w.findAll('[data-leftover-id]').map((el) => el.attributes('data-leftover-id'))
+
+    it('shows no section while nothing has been cleared', () => {
+      wrapper = mountPanel()
+      expect(wrapper.find('.msg-leftovers').exists()).toBe(false)
+    })
+
+    it('lists the prompts Navide cleared, newest first, with the pane they came from', () => {
+      leftoverStash.add('p1', 'alpha', 'first prompt')
+      leftoverStash.add('p2', 'beta', 'second prompt')
+      wrapper = mountPanel()
+      const section = wrapper.get('.msg-leftovers')
+      expect(section.text()).toContain(i18n.global.t('msg.leftover-section-title'))
+      const rows = wrapper.findAll('[data-leftover-id]')
+      expect(rows.map((r) => r.get('.msg-leftover-pane').text())).toEqual(['beta', 'alpha'])
+      expect(rows[0].get('.msg-leftover-text').text()).toBe('second prompt')
+    })
+
+    it('Restore pastes the text back into its pane and drops the row', async () => {
+      const typed: [string, string][] = []
+      leftoverStash.setRestorer((paneId, text) => { typed.push([paneId, text]); return true })
+      leftoverStash.add('p1', 'alpha', 'keep me')
+      wrapper = mountPanel()
+      await wrapper.get('[data-act=leftover-restore]').trigger('click')
+      expect(typed).toEqual([['p1', 'keep me']])
+      expect(leftoverIds(wrapper)).toEqual([])
+    })
+
+    it('keeps the row when the pane could not take the paste', async () => {
+      leftoverStash.setRestorer(() => false)
+      leftoverStash.add('p1', 'alpha', 'keep me')
+      wrapper = mountPanel()
+      await wrapper.get('[data-act=leftover-restore]').trigger('click')
+      expect(leftoverIds(wrapper)).toHaveLength(1)
+    })
+
+    it('Copy puts the text on the clipboard and keeps the row; Delete drops it', async () => {
+      const writeText = vi.fn(async () => {})
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+      leftoverStash.add('p1', 'alpha', 'copy me')
+      wrapper = mountPanel()
+      await wrapper.get('[data-act=leftover-copy]').trigger('click')
+      expect(writeText).toHaveBeenCalledWith('copy me')
+      expect(leftoverIds(wrapper)).toHaveLength(1)
+      await wrapper.get('[data-act=leftover-delete]').trigger('click')
+      expect(leftoverIds(wrapper)).toEqual([])
+    })
+
+    it('drops a pane\'s rows when the pane closes', async () => {
+      leftoverStash.add('p1', 'alpha', 'one')
+      leftoverStash.add('p2', 'beta', 'two')
+      wrapper = mountPanel()
+      leftoverStash.clearPane('p1')
+      await flushPromises()
+      expect(wrapper.findAll('.msg-leftover-pane').map((r) => r.text())).toEqual(['beta'])
+    })
   })
 })

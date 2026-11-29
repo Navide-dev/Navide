@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Se entregó directamente a la CLI sin pasar por el cuadro de entrada del pane, así que nada de lo que estuvieras escribiendo pudo enviarse con él",
     "expand-rail": "Desplegar los mensajes entre CLI",
     "leftover-cleared-title": "Campo de entrada vaciado · {pane}",
-    "leftover-cleared-body": "Navide vació el texto que una interrupción dejó en el campo de entrada antes de entregar un mensaje, para que no se enviara con él. «Restaurar» lo vuelve a pegar sin pulsar Enter.",
+    "leftover-cleared-title-count": "Campo de entrada vaciado ×{count} · {pane}",
+    "leftover-cleared-body": "Navide vació el texto que una interrupción dejó en el campo de entrada antes de entregar un mensaje, para que no se enviara con él. «Restaurar» lo vuelve a pegar sin pulsar Enter; el texto también se guarda en el panel de mensajes.",
     "leftover-restore": "Restaurar",
-    "leftover-copy": "Copiar"
+    "leftover-copy": "Copiar",
+    "leftover-delete": "Eliminar",
+    "leftover-section-title": "Texto borrado del campo de entrada"
   },
   "shutdown": {
     "title": "Cerrando…",

@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Được trao thẳng cho CLI mà không hề đi qua ô nhập của pane, nên những gì bạn đang gõ không thể bị gửi kèm",
     "expand-rail": "Mở rộng tin nhắn giữa các CLI",
     "leftover-cleared-title": "Đã xoá ô nhập · {pane}",
-    "leftover-cleared-body": "Trước khi gửi tin nhắn, Navide đã xoá đoạn văn bản mà lần ngắt để lại trong ô nhập để nó không bị gửi kèm. \"Khôi phục\" sẽ dán lại mà không nhấn Enter.",
+    "leftover-cleared-title-count": "Đã xoá ô nhập ×{count} · {pane}",
+    "leftover-cleared-body": "Trước khi gửi tin nhắn, Navide đã xoá đoạn văn bản mà lần ngắt để lại trong ô nhập để nó không bị gửi kèm. \"Khôi phục\" sẽ dán lại mà không nhấn Enter; văn bản cũng được giữ trong bảng tin nhắn.",
     "leftover-restore": "Khôi phục",
-    "leftover-copy": "Sao chép"
+    "leftover-copy": "Sao chép",
+    "leftover-delete": "Xoá",
+    "leftover-section-title": "Văn bản đã xoá khỏi ô nhập"
   },
   "shutdown": {
     "title": "Đang tắt…",

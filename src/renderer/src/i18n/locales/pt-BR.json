@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Entregue diretamente à CLI sem passar pela caixa de entrada do pane; por isso, nada do que você estava digitando poderia ser enviado junto",
     "expand-rail": "Expandir mensagens entre CLIs",
     "leftover-cleared-title": "Campo de entrada limpo · {pane}",
-    "leftover-cleared-body": "O Navide limpou o texto que uma interrupção deixou no campo de entrada antes de entregar uma mensagem, para que ele não fosse enviado junto. \"Restaurar\" o cola de volta sem pressionar Enter.",
+    "leftover-cleared-title-count": "Campo de entrada limpo ×{count} · {pane}",
+    "leftover-cleared-body": "O Navide limpou o texto que uma interrupção deixou no campo de entrada antes de entregar uma mensagem, para que ele não fosse enviado junto. \"Restaurar\" o cola de volta sem pressionar Enter; o texto também fica guardado no painel de mensagens.",
     "leftover-restore": "Restaurar",
-    "leftover-copy": "Copiar"
+    "leftover-copy": "Copiar",
+    "leftover-delete": "Excluir",
+    "leftover-section-title": "Texto apagado do campo de entrada"
   },
   "shutdown": {
     "title": "Encerrando…",

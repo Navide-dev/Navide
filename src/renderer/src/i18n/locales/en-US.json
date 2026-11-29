@@ -494,9 +494,12 @@
     "push-badge-title-direct": "Handed straight to the CLI without ever reaching the pane's input box, so nothing you were typing could be submitted with it",
     "expand-rail": "Expand inter-CLI messages",
     "leftover-cleared-title": "Input box cleared · {pane}",
-    "leftover-cleared-body": "Navide cleared the text an interrupt left in the input box before delivering a message, so it would not be sent along. Restore puts it back without pressing Enter.",
+    "leftover-cleared-title-count": "Input box cleared ×{count} · {pane}",
+    "leftover-cleared-body": "Navide cleared the text an interrupt left in the input box before delivering a message, so it would not be sent along. Restore puts it back without pressing Enter; the text is also kept in the Messages panel.",
     "leftover-restore": "Restore",
-    "leftover-copy": "Copy"
+    "leftover-copy": "Copy",
+    "leftover-delete": "Delete",
+    "leftover-section-title": "Cleared input text"
   },
   "shutdown": {
     "title": "Shutting down…",
