@@ -115,6 +115,20 @@ def test_codex_records_tool_calls_their_output_and_mid_turn_words(tmp_path: Path
     assert [s["kind"] for s in turn["steps"]] == ["text", "tool_call", "tool_result"]
 
 
+@pytest.mark.parametrize("output, is_error", [
+    (json.dumps({"output": "zsh: command not found: foo", "metadata": {"exit_code": 127}}), True),
+    ({"output": "boom", "metadata": {"exit_code": 1}}, True),
+    (json.dumps({"output": "ok", "metadata": {"exit_code": 0}}), False),
+    (json.dumps({"output": "no metadata"}), False),
+])
+def test_codex_marks_a_non_zero_exit_as_an_error(output, is_error) -> None:
+    from agent_team_backend.cli_vendors.codex import _tool_item_entry
+
+    entry = _tool_item_entry({"type": "function_call_output", "call_id": "c1", "output": output})
+    assert entry is not None and entry["kind"] == "tool_result"
+    assert entry.get("is_error", False) is is_error
+
+
 def test_the_fold_keeps_a_turns_latest_steps_within_its_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     from agent_team_backend.log_readers.base import ActivityEvent
 

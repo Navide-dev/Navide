@@ -79,16 +79,23 @@ def _tool_item_entry(payload: dict) -> dict | None:
         return tool_call_entry(call_id, name, args)
     if ptype in _TOOL_OUTPUT_ITEMS:
         output = payload.get("output")
+        # A shell call's output is {"output", "metadata": {"exit_code", …}},
+        # inline or as a JSON string; a non-zero exit is the call failing.
+        meta = None
         if isinstance(output, dict):
+            meta = output.get("metadata")
             output = output.get("content") or output.get("output") or json.dumps(output)
         elif isinstance(output, str):
             try:
                 parsed = json.loads(output)
                 if isinstance(parsed, dict) and "output" in parsed:
+                    meta = parsed.get("metadata")
                     output = str(parsed.get("output") or "")
             except ValueError:
                 pass
-        return tool_result_entry(call_id, str(output or ""))
+        exit_code = meta.get("exit_code") if isinstance(meta, dict) else None
+        failed = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code != 0
+        return tool_result_entry(call_id, str(output or ""), is_error=failed)
     return None
 
 # Sentinel prefix for storing the file's prior cumulative totals inside the
