@@ -763,7 +763,17 @@
       "copy": "Copiar",
       "copied": "Copiado",
       "you": "Você",
-      "truncated": "…(cortado aqui: volte ao Terminal para ver a resposta completa)"
+      "truncated": "…(cortado aqui: volte ao Terminal para ver a resposta completa)",
+      "prompt": {
+        "title": "Aguardando sua resposta",
+        "hint": "Clique em uma opção ou use ↑ ↓ e Enter como no Terminal. Esc responde Não.",
+        "submit": "Enviar",
+        "text-placeholder": "Digite sua resposta",
+        "send-text": "Enviar",
+        "yes": "Sim",
+        "no": "Não",
+        "raw": "O Navide não conseguiu ler este aviso como opções, então ele aparece como no terminal. Suas teclas continuam indo para a CLI."
+      }
     }
   },
   "action": {

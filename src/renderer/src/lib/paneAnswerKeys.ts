@@ -142,13 +142,35 @@ function parseMenu(screen: string): { options: string[]; cursor: number; heading
 
 const isFreeText = (option: string) => FREE_TEXT.test(option.replace(CHECKBOX, ''))
 
+/** The menu at the bottom of the screen, as the answers above read it, for a
+ *  person answering it in the Formatted view (components/RichPromptCard.vue):
+ *  each option with whether it is a box, ticked, or the free-text row, and the
+ *  row the cursor is on (-1: none). */
+export function readMenu(screen: string): {
+  options: { label: string; box: boolean; checked: boolean; freeText: boolean }[]
+  cursor: number
+  heading: string
+} {
+  const { options, cursor, heading } = parseMenu(screen)
+  return {
+    options: options.map((o) => ({
+      label: CHECKBOX.test(o) ? o.replace(CHECKBOX, '').trim() : o,
+      box: CHECKBOX.test(o),
+      checked: CHECKED.test(o),
+      freeText: isFreeText(o),
+    })),
+    cursor,
+    heading,
+  }
+}
+
 // Bidi controls and zero-width characters. Keep in sync with _INVISIBLE_RE in
 // backend/agent_team_backend/channels/relay.py.
 const INVISIBLE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
 
 /** Free text as it is typed into a pane: one line (U+2028 / U+2029 too), no
  *  control or invisible characters. Never shortened: the pane gets all of it. */
-function typedText(text: string): string {
+export function typedText(text: string): string {
   return text
     .replace(INVISIBLE, '')
     // eslint-disable-next-line no-control-regex
@@ -159,7 +181,7 @@ function typedText(text: string): string {
 }
 
 /** Arrow presses that move the cursor from row `from` to row `to`. */
-function moves(from: number, to: number): string[] {
+export function moves(from: number, to: number): string[] {
   return Array<string>(Math.abs(to - from)).fill(to > from ? DOWN : UP)
 }
 

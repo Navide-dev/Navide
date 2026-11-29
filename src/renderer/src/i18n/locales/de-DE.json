@@ -763,7 +763,17 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "you": "Du",
-      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)"
+      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
+      "prompt": {
+        "title": "Wartet auf deine Antwort",
+        "hint": "Klicke eine Option an oder nutze ↑ ↓ und Enter wie im Terminal. Esc antwortet mit Nein.",
+        "submit": "Absenden",
+        "text-placeholder": "Antwort eingeben",
+        "send-text": "Senden",
+        "yes": "Ja",
+        "no": "Nein",
+        "raw": "Navide konnte diese Abfrage nicht als Optionen lesen, deshalb steht sie hier so wie im Terminal. Deine Tasten gehen weiterhin an die CLI."
+      }
     }
   },
   "action": {

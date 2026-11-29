@@ -763,7 +763,17 @@
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "you": "Bạn",
-      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)"
+      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "prompt": {
+        "title": "Đang chờ bạn trả lời",
+        "hint": "Nhấn vào một lựa chọn, hoặc dùng ↑ ↓ và Enter như trong Terminal. Esc là chọn Không.",
+        "submit": "Gửi",
+        "text-placeholder": "Nhập câu trả lời",
+        "send-text": "Gửi",
+        "yes": "Có",
+        "no": "Không",
+        "raw": "Navide không đọc được lời nhắc này thành các lựa chọn, nên hiển thị nguyên văn như trên terminal. Phím bạn bấm vẫn được gửi tới CLI."
+      }
     }
   },
   "action": {

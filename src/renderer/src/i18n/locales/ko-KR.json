@@ -763,7 +763,17 @@
       "copy": "복사",
       "copied": "복사됨",
       "you": "나",
-      "truncated": "…(너무 길어 잘렸습니다. 전체 답변은 터미널로 돌아가서 보세요)"
+      "truncated": "…(너무 길어 잘렸습니다. 전체 답변은 터미널로 돌아가서 보세요)",
+      "prompt": {
+        "title": "답변을 기다리는 중",
+        "hint": "옵션을 클릭하거나 Terminal에서처럼 ↑ ↓와 Enter로 고르세요. Esc는 '아니요'입니다.",
+        "submit": "제출",
+        "text-placeholder": "답변 입력",
+        "send-text": "보내기",
+        "yes": "예",
+        "no": "아니요",
+        "raw": "Navide가 이 프롬프트를 옵션으로 읽지 못해 Terminal 화면 그대로 보여 줍니다. 누르는 키는 그대로 CLI로 전달됩니다."
+      }
     }
   },
   "action": {

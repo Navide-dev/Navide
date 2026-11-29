@@ -763,7 +763,17 @@
       "copy": "Copy",
       "copied": "Copied",
       "you": "You",
-      "truncated": "…(cut here — switch back to Terminal for the full reply)"
+      "truncated": "…(cut here — switch back to Terminal for the full reply)",
+      "prompt": {
+        "title": "Waiting for your answer",
+        "hint": "Click an option, or use ↑ ↓ and Enter as in Terminal. Esc answers No.",
+        "submit": "Submit",
+        "text-placeholder": "Type your answer",
+        "send-text": "Send",
+        "yes": "Yes",
+        "no": "No",
+        "raw": "Navide couldn't read this prompt as options, so here it is as the terminal shows it. Your keys still go to the CLI."
+      }
     }
   },
   "action": {

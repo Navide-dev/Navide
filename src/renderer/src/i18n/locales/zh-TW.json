@@ -763,7 +763,17 @@
       "copy": "複製",
       "copied": "已複製",
       "you": "你",
-      "truncated": "…（內容過長已截斷，完整內容請切回終端）"
+      "truncated": "…（內容過長已截斷，完整內容請切回終端）",
+      "prompt": {
+        "title": "等你回答",
+        "hint": "點選項，或像在 Terminal 一樣用 ↑ ↓ 和 Enter 選。Esc 等於選「否」。",
+        "submit": "送出",
+        "text-placeholder": "輸入你的回答",
+        "send-text": "送出",
+        "yes": "是",
+        "no": "否",
+        "raw": "Navide 讀不出這個提示的選項，下面是 Terminal 畫面上的原文。你按的鍵照樣會送給 CLI。"
+      }
     }
   },
   "action": {

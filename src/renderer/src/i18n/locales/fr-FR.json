@@ -763,7 +763,17 @@
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
-      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)"
+      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
+      "prompt": {
+        "title": "En attente de votre réponse",
+        "hint": "Cliquez sur une option, ou utilisez ↑ ↓ et Entrée comme dans le Terminal. Échap répond Non.",
+        "submit": "Valider",
+        "text-placeholder": "Saisissez votre réponse",
+        "send-text": "Envoyer",
+        "yes": "Oui",
+        "no": "Non",
+        "raw": "Navide n'a pas pu lire cette invite comme des options : la voici telle que le terminal l'affiche. Vos touches sont toujours transmises à la CLI."
+      }
     }
   },
   "action": {
