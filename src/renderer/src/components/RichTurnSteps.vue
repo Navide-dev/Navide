@@ -10,7 +10,7 @@
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { renderMarkdown, type RenderedMarkdown, type RichStep } from '../lib/richTurns'
-import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, toolSummary } from '../lib/richSteps'
+import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, toolSummary } from '../lib/richSteps'
 
 const props = defineProps<{
   steps: readonly RichStep[]
@@ -99,7 +99,7 @@ function toggle(set: Set<string>, key: string): void {
         </button>
         <div v-if="item.call && openInput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-input">
           <div class="rich-tool-label" data-copy-skip>{{ t('pane.rich.steps.input') }}</div>
-          <pre class="rich-tool-pre" data-step-raw="input">{{ item.call.input }}</pre>
+          <pre class="rich-tool-pre" data-step-raw="input">{{ inputText(item.call.input) }}</pre>
           <p v-if="item.call.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
         </div>
         <template v-if="item.result">

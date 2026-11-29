@@ -10,7 +10,7 @@ import { renderMarkdown, isSafeLinkHref, type RenderedMarkdown, type RichTurn } 
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { richCopyText } from '../lib/richCopyText'
-import { toolCopyText } from '../lib/richSteps'
+import { inputText, toolCopyText } from '../lib/richSteps'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
 import RichInterruptBar from './RichInterruptBar.vue'
 import RichLiveStrip from './RichLiveStrip.vue'
@@ -166,7 +166,7 @@ function rawFor(node: HTMLElement): string | null {
   const c = call?.kind === 'tool_call' ? call : undefined
   const r = result?.kind === 'tool_result' ? result : undefined
   if (node === card) return toolCopyText(c, r)
-  if (node.dataset.stepRaw === 'input') return c?.input ?? null
+  if (node.dataset.stepRaw === 'input') return c ? inputText(c.input) : null
   if (node.dataset.stepRaw === 'output') return r?.output ?? null
   return null
 }

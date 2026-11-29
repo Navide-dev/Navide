@@ -81,6 +81,21 @@ export function toolSummary(input: string): string {
   return oneLine(JSON.stringify(args))
 }
 
+/** A call's input as the full view shows it: the text itself when the input
+ *  is one multi-line string (a patch, a script), else the input as logged. */
+export function inputText(input: string): string {
+  try {
+    const parsed: unknown = JSON.parse(input)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const values = Object.values(parsed)
+      if (values.length === 1 && typeof values[0] === 'string' && values[0].includes('\n')) return values[0]
+    }
+  } catch {
+    /* not JSON: shown as it is */
+  }
+  return input
+}
+
 /** The first line with something on it, for a collapsed result's header. */
 export function firstLine(output: string): string {
   const line = output.split('\n').find((l) => l.trim()) ?? ''
@@ -101,7 +116,7 @@ export function clipOutput(output: string): { text: string; clipped: boolean } {
 /** A tool card as copied whole: its name, its input and its output, as
  *  written — none of the view's own labels. */
 export function toolCopyText(call?: CallStep, result?: ResultStep): string {
-  return [call?.name, call?.input, result?.output].filter((s) => s && s.trim()).join('\n')
+  return [call?.name, call && inputText(call.input), result?.output].filter((s) => s && s.trim()).join('\n')
 }
 
 /** Items a turn shows before "show earlier steps": the latest ones. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OUTPUT_CLIP_LINES, SUMMARY_MAX_CHARS, clipOutput, firstLine, groupSteps, toolSummary } from '../richSteps'
+import { OUTPUT_CLIP_LINES, SUMMARY_MAX_CHARS, clipOutput, firstLine, groupSteps, inputText, toolSummary } from '../richSteps'
 import type { RichStep } from '../richTurns'
 
 describe('groupSteps', () => {
@@ -74,5 +74,14 @@ describe('output', () => {
     expect(clip.clipped).toBe(true)
     expect(clip.text.split('\n')).toHaveLength(OUTPUT_CLIP_LINES)
     expect(clipOutput('short')).toEqual({ text: 'short', clipped: false })
+  })
+})
+
+describe('inputText', () => {
+  it('shows a lone multi-line string as itself, anything else as logged', () => {
+    expect(inputText('{"input":"*** Begin Patch\\n+x\\n*** End Patch"}')).toBe('*** Begin Patch\n+x\n*** End Patch')
+    expect(inputText('{"command":"ls"}')).toBe('{"command":"ls"}')
+    expect(inputText('{"a":"x\\ny","b":1}')).toBe('{"a":"x\\ny","b":1}')
+    expect(inputText('not json')).toBe('not json')
   })
 })
