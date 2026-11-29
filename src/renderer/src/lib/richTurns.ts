@@ -42,15 +42,31 @@ export const RICH_HISTORY_MAX_TURNS = 300
 export const RICH_TURN_MAX_CHARS = 100_000
 /** Per pane, all kept turns together; the oldest go first past this. */
 export const RICH_PANE_MAX_CHARS = 1_500_000
+/** Per turn, all its steps together (the backend's _HISTORY_STEPS_MAX_CHARS). */
+export const RICH_STEPS_MAX_CHARS = 120_000
 /** Code blocks longer than this are escaped but not highlighted. */
 export const RICH_HIGHLIGHT_MAX_CHARS = 20_000
 
 /** Same set as the backend's _USER_PROMPT_DETAILS. */
 const USER_PROMPT_DETAILS = new Set(['user', 'prompt', 'user_message'])
 
+/** One step of a turn between its prompt and its final reply, as the
+ *  backend's log readers record it (log_readers/base.py *_entry). */
+export type RichStep =
+  | { kind: 'text'; text: string; truncated?: boolean }
+  | { kind: 'tool_call'; id: string; name: string; input: string; truncated?: boolean }
+  | { kind: 'tool_result'; id: string; output: string; is_error?: boolean; truncated?: boolean }
+  | { kind: 'image'; label: string }
+
 export interface RichTurn {
   id: number
   prompt: string
+  /** The prompt in full when `prompt` (the 500-char copy) is cut. */
+  promptFull?: string
+  /** Tool calls and their output, mid-turn words, attached images. */
+  steps?: RichStep[]
+  /** Earliest steps left out to stay within RICH_STEPS_MAX_CHARS. */
+  stepsDropped?: number
   reply: string
   /** The reply was cut at RICH_TURN_MAX_CHARS; the terminal has all of it. */
   truncated?: boolean
@@ -63,6 +79,9 @@ export interface RichTurn {
 export interface HistoryTurn {
   index: number
   prompt: string
+  prompt_full?: string
+  steps?: RichStep[]
+  steps_dropped?: number
   reply: string
   truncated?: boolean
 }
@@ -72,6 +91,7 @@ export interface ActivityLike {
   event_type?: unknown
   detail?: unknown
   text?: unknown
+  entries?: unknown
 }
 
 let nextTurnId = 1
@@ -83,22 +103,77 @@ export function acceptsRichTurns(pane: { isLogin?: boolean } | undefined): boole
   return !!pane && !pane.isLogin
 }
 
-/** Fold one `agent.activity` event into the pane's turn list, in place.
- *  Returns true when the list changed. Events without text (hook events,
- *  tool calls) are ignored. */
+const STEP_KINDS = new Set(['text', 'tool_call', 'tool_result', 'image'])
+
+/** The steps an event carries, keeping only well-formed known kinds. */
+function stepsOf(entries: unknown): RichStep[] {
+  if (!Array.isArray(entries)) return []
+  return entries.filter(
+    (e): e is RichStep => !!e && typeof e === 'object' && STEP_KINDS.has(String((e as { kind?: unknown }).kind))
+  )
+}
+
+function stepSize(step: RichStep): number {
+  return Object.values(step).reduce<number>((n, v) => n + String(v).length, 0)
+}
+
+/** `steps` within RICH_STEPS_MAX_CHARS, keeping the latest; how many went. */
+function budgetSteps(steps: RichStep[]): { steps: RichStep[]; dropped: number } {
+  let size = 0
+  let at = steps.length
+  while (at > 0) {
+    size += stepSize(steps[at - 1])
+    if (size > RICH_STEPS_MAX_CHARS && at < steps.length) break
+    at--
+  }
+  return { steps: at ? steps.slice(at) : steps, dropped: at }
+}
+
+function turnSize(t: RichTurn): number {
+  return t.prompt.length + t.reply.length + (t.promptFull?.length ?? 0) +
+    (t.steps ?? []).reduce((n, s) => n + stepSize(s), 0)
+}
+
+/** Fold one `agent.activity` event into the pane's turn list, in place —
+ *  the same fold the backend's _fold_history applies to a log read back.
+ *  Returns true when the list changed. A prompt opens a turn, steps (tool
+ *  calls, their output, mid-turn words) go into the open turn, the turn's
+ *  end fills its reply. Events with neither text nor steps are ignored. */
 export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RICH_TURNS_MAX): boolean {
   const raw = typeof ev.text === 'string' ? ev.text : ''
-  if (!raw.trim()) return false
-  const truncated = raw.length > RICH_TURN_MAX_CHARS
-  const text = truncated ? raw.slice(0, RICH_TURN_MAX_CHARS) : raw
+  const entries = Array.isArray(ev.entries) ? ev.entries : []
+  const steps = stepsOf(entries)
+  const isPrompt = ev.event_type === 'agent_active' && USER_PROMPT_DETAILS.has(String(ev.detail ?? '')) && !!raw.trim()
   const last = turns[turns.length - 1]
-  if (ev.event_type === 'agent_active' && USER_PROMPT_DETAILS.has(String(ev.detail ?? ''))) {
-    turns.push({ id: nextTurnId++, prompt: text, reply: '' })
-  } else if (ev.event_type === 'turn_complete') {
+  if (isPrompt) {
+    const turn: RichTurn = { id: nextTurnId++, prompt: raw.slice(0, RICH_TURN_MAX_CHARS), reply: '' }
+    const full = entries.find((e) => (e as { kind?: unknown })?.kind === 'prompt') as { text?: unknown } | undefined
+    if (typeof full?.text === 'string' && full.text !== turn.prompt) turn.promptFull = full.text
+    const images = steps.filter((st) => st.kind === 'image')
+    if (images.length) turn.steps = images
+    turns.push(turn)
+  } else if (steps.length) {
+    const open = last && !last.reply ? last : null
+    const { steps: kept, dropped } = budgetSteps([...(open?.steps ?? []), ...steps])
+    const stepsDropped = (open?.stepsDropped ?? 0) + dropped
+    const next: RichTurn = open
+      ? { ...open, steps: kept }
+      : { id: nextTurnId++, prompt: '', reply: '', steps: kept }
+    if (stepsDropped) next.stepsDropped = stepsDropped
+    if (open) turns[turns.length - 1] = next
+    else turns.push(next)
+  } else if (ev.event_type === 'turn_complete' && raw.trim()) {
+    const truncated = raw.length > RICH_TURN_MAX_CHARS
+    const text = truncated ? raw.slice(0, RICH_TURN_MAX_CHARS) : raw
     // The same turn end can be reported twice (e.g. a resumed reader).
     if (last && last.reply === text) return false
-    if (last && !last.reply) Object.assign(last, { reply: text, truncated })
-    else turns.push({ id: nextTurnId++, prompt: '', reply: text, truncated })
+    if (last && !last.reply) {
+      const filled: RichTurn = { ...last, reply: text, truncated }
+      dropReplyEcho(filled)
+      turns[turns.length - 1] = filled
+    } else {
+      turns.push({ id: nextTurnId++, prompt: '', reply: text, truncated })
+    }
   } else {
     return false
   }
@@ -106,13 +181,20 @@ export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RI
   return true
 }
 
+/** A vendor that logs its final words as a step too (codex's last
+ *  agent_message) would show the reply twice: drop that last step. */
+function dropReplyEcho(turn: RichTurn): void {
+  const steps = turn.steps
+  const lastStep = steps?.[steps.length - 1]
+  if (lastStep?.kind === 'text' && lastStep.text === turn.reply) turn.steps = steps!.slice(0, -1)
+}
+
 /** Drop the oldest turns past `maxTurns` or past RICH_PANE_MAX_CHARS, in place. */
 function trimTurns(turns: RichTurn[], maxTurns: number): void {
   if (turns.length > maxTurns) turns.splice(0, turns.length - maxTurns)
-  let total = turns.reduce((n, t) => n + t.prompt.length + t.reply.length, 0)
+  let total = turns.reduce((n, t) => n + turnSize(t), 0)
   while (total > RICH_PANE_MAX_CHARS && turns.length > 1) {
-    const dropped = turns.shift()!
-    total -= dropped.prompt.length + dropped.reply.length
+    total -= turnSize(turns.shift()!)
   }
 }
 
@@ -159,8 +241,18 @@ export function mergeHistory(
         from = i + 1
         const reply = h.reply || t.reply
         const truncated = h.reply ? h.truncated : t.truncated
-        if (t.seq === h.index && t.reply === reply && t.prompt === h.prompt && t.truncated === truncated) return t
-        return { ...t, prompt: h.prompt, reply, truncated, seq: h.index }
+        // The longer record of the turn's steps: the read may predate the
+        // latest ones, or the live view may have joined mid-turn.
+        const steps = (h.steps?.length ?? 0) >= (t.steps?.length ?? 0) ? h.steps : t.steps
+        if (
+          t.seq === h.index && t.reply === reply && t.prompt === h.prompt && t.truncated === truncated &&
+          (t.steps?.length ?? 0) === (steps?.length ?? 0)
+        ) return t
+        const merged: RichTurn = { ...t, prompt: h.prompt, reply, truncated, seq: h.index }
+        if (steps?.length) merged.steps = steps
+        if (h.prompt_full) merged.promptFull = h.prompt_full
+        if (h.steps_dropped) merged.stepsDropped = h.steps_dropped
+        return merged
       }
     }
     return fromHistory(h)
@@ -176,6 +268,9 @@ export function mergeHistory(
 function fromHistory(h: HistoryTurn): RichTurn {
   const turn: RichTurn = { id: nextTurnId++, prompt: h.prompt, reply: h.reply, seq: h.index }
   if (h.truncated) turn.truncated = true
+  if (h.prompt_full) turn.promptFull = h.prompt_full
+  if (h.steps?.length) turn.steps = h.steps
+  if (h.steps_dropped) turn.stepsDropped = h.steps_dropped
   return turn
 }
 

@@ -2000,6 +2000,10 @@ async def _on_log_activity(event: ActivityEvent) -> None:
             # user-record agent_active events for pane naming. Bounded but
             # generous — see _ACTIVITY_TEXT_MAX_CHARS.
             "text": _cap_activity_text(event.text),
+            # The record's steps for the Formatted view (tool calls and their
+            # output, mid-turn words, the prompt in full); each already capped
+            # by the reader (log_readers.base *_entry).
+            "entries": event.entries,
         }))
         if await run_in_db_thread(dev_time_store.agent_event,
             attributed.workspace_path, pane_id,
@@ -2392,6 +2396,8 @@ async def scan_session_turns(
 #: A history reply longer than this is cut and marked truncated (the rich
 #: view's own per-reply cap, RICH_TURN_MAX_CHARS).
 _HISTORY_REPLY_MAX_CHARS = 100_000
+#: Per turn, all its steps together (tool calls, their output, mid-turn words).
+_HISTORY_STEPS_MAX_CHARS = 120_000
 #: Turns one `rich.history` page may carry.
 _HISTORY_PAGE_MAX = 100
 #: Folded session logs kept in memory, one entry per (file, mtime, size).
@@ -2408,10 +2414,24 @@ def _fold_history(events: list[Any]) -> list[dict[str, Any]]:
     turns: list[dict[str, Any]] = []
     for ev in events:
         text = str(ev.text or "")
+        entries = list(getattr(ev, "entries", None) or [])
+        is_prompt = ev.event_type == "agent_active" and ev.detail in _USER_PROMPT_DETAILS and text.strip()
+        if entries and not is_prompt:
+            if not turns or turns[-1]["reply"]:
+                turns.append({"prompt": "", "reply": "", "started_at": ev.timestamp or "", "ended_at": ""})
+            turns[-1].setdefault("steps", []).extend(entries)
+            continue
         if not text.strip():
             continue
-        if ev.event_type == "agent_active" and ev.detail in _USER_PROMPT_DETAILS:
-            turns.append({"prompt": text, "reply": "", "started_at": ev.timestamp or "", "ended_at": ""})
+        if is_prompt:
+            turn = {"prompt": text, "reply": "", "started_at": ev.timestamp or "", "ended_at": ""}
+            full = next((e.get("text") for e in entries if e.get("kind") == "prompt"), "")
+            if full and full != text:
+                turn["prompt_full"] = full
+            images = [e for e in entries if e.get("kind") == "image"]
+            if images:
+                turn["steps"] = images
+            turns.append(turn)
         elif ev.event_type == "turn_complete":
             last = turns[-1] if turns else None
             if last is not None and last["reply"] == text:
@@ -2419,13 +2439,35 @@ def _fold_history(events: list[Any]) -> list[dict[str, Any]]:
             if last is not None and not last["reply"]:
                 last["reply"] = text
                 last["ended_at"] = ev.timestamp or ""
+                _drop_reply_echo(last)
             else:
                 turns.append({"prompt": "", "reply": text, "started_at": "", "ended_at": ev.timestamp or ""})
     for turn in turns:
         if len(turn["reply"]) > _HISTORY_REPLY_MAX_CHARS:
             turn["reply"] = turn["reply"][:_HISTORY_REPLY_MAX_CHARS]
             turn["truncated"] = True
+        steps = turn.get("steps")
+        if steps:
+            # A tool-heavy turn keeps its latest steps within the budget; the
+            # terminal still has every one of them.
+            size = 0
+            kept = []
+            for step in reversed(steps):
+                size += sum(len(str(v)) for v in step.values())
+                if size > _HISTORY_STEPS_MAX_CHARS and kept:
+                    turn["steps_dropped"] = len(steps) - len(kept)
+                    break
+                kept.append(step)
+            turn["steps"] = kept[::-1]
     return turns
+
+
+def _drop_reply_echo(turn: dict[str, Any]) -> None:
+    """A vendor that logs its final words as a step too (codex's last
+    agent_message) would show the reply twice: drop that last step."""
+    steps = turn.get("steps")
+    if steps and steps[-1].get("kind") == "text" and steps[-1].get("text") == turn["reply"]:
+        steps.pop()
 
 
 async def scan_session_history(
