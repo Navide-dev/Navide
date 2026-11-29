@@ -331,6 +331,53 @@ def _read_port(port_file: str) -> str:
     return f"PORT=; {{ read -r PORT < {shlex.quote(port_file)}; }} 2>/dev/null"
 
 
+#: Bodies above this go through curl even under bash. A body the socket
+#: buffers take whole cannot block the write on a backend that accepted the
+#: connection but stopped reading; only the reads have a timeout (`read -t`).
+_BUILTIN_MAX_BODY = 65536
+#: True only in bash (an array, so it cannot arrive through the environment).
+_IS_BASH = '[ -n "${BASH_VERSINFO-}" ]'
+
+
+def _bash_exchange(
+    *, header_file: str, url_path: str, event: str, timeout_s: int, keep_body: bool,
+    env_header: tuple[str, str] | None,
+) -> str:
+    """The request in bash builtins alone, over its /dev/tcp redirection.
+
+    Runs after `$B` holds the payload, read with `LC_ALL=C` so `${#B}` counts
+    bytes. Succeeds whenever the connection opened; on a 2xx the response body
+    lands in `$R` when `keep_body`, so a refusal or a non-2xx leaves it empty,
+    as `curl -f` leaves stdout. Every read waits at most `timeout_s`. Fails
+    only when the connection cannot be opened (a refused port, or a bash built
+    without network redirections), which the caller hands to curl. 127.0.0.1
+    only; the auth header is read out of `header_file` when it fires and goes
+    through builtins, never into an argument `ps` shows.
+    """
+    extra = (
+        f'[ -n "${{{env_header[1]}-}}" ] && A="${{A}}{env_header[0]}: ${env_header[1]}"$\'\\r\\n\'; '
+        if env_header else ""
+    )
+    body = (
+        f"while IFS= read -r -t {timeout_s} L <&3; do case $L in $'\\r'|'') break;; esac; done; "
+        f"IFS= read -r -d '' -t {timeout_s} R <&3; "
+        if keep_body else ""
+    )
+    return (
+        "{ A=; "
+        f"{{ while IFS= read -r L || [ -n \"$L\" ]; do A=\"$A$L\"$'\\r\\n'; done < {shlex.quote(header_file)}; }} 2>/dev/null; "
+        f"{extra}"
+        "printf 'POST %s HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n"
+        "Content-Type: application/json\\r\\nX-Agent-Team-Event: %s\\r\\n%sContent-Length: %d\\r\\n\\r\\n%s' "
+        f"{shlex.quote(url_path)} {shlex.quote(event)} \"$A\" \"${{#B}}\" \"$B\" >&3; "
+        f"S=; read -r -t {timeout_s} S <&3; case $S in 'HTTP/1.'?' 2'*) {body}:;; esac; :; "
+        "} 2>/dev/null 3<>\"/dev/tcp/127.0.0.1/$PORT\""
+    )
+
+
+_READ_BODY = f"LC_ALL=C; B=; IFS= read -r -d '' B; R=; [ ${{#B}} -le {_BUILTIN_MAX_BODY} ]"
+
+
 class PosixScripts:
     """sh, for every shell a POSIX box opens and for Claude Code's default.
 
@@ -383,6 +430,7 @@ class PosixScripts:
         keep_body: bool = False,
         exit_zero: bool = False,
         env_header: tuple[str, str] | None = None,
+        bash_builtin: bool = False,
     ) -> str:
         tail = ' >/dev/null 2>&1; exit 0' if exit_zero else " || true"
         if exit_zero and keep_body:
@@ -393,19 +441,52 @@ class PosixScripts:
             header_file=header_file, url_path=url_path, event=event, timeout_s=timeout_s,
             discard=not keep_body, env_header=env_header,
         )
-        return f'{_read_port(port_file)}; [ -n "$PORT" ] && {post}{tail}'
+        line = f'{_read_port(port_file)}; [ -n "$PORT" ] && {post}{tail}'
+        if not bash_builtin:
+            return line
+        # Under bash the request needs no process at all (plan mac-1129_572d9a,
+        # S8): only the shell the CLI starts, where curl was one more exec per
+        # hook. Any other shell runs `line`, unchanged. A connection that
+        # cannot be opened, or a body too big to buffer, still goes to curl.
+        exchange = _bash_exchange(
+            header_file=header_file, url_path=url_path, event=event, timeout_s=timeout_s,
+            keep_body=keep_body, env_header=env_header,
+        )
+        done = '{ printf %s "$R"; exit 0; }' if keep_body else "exit 0"
+        return (
+            f'{_read_port(port_file)}; if [ -n "$PORT" ] && {_IS_BASH}; then '
+            f"{_READ_BODY} && {exchange} && {done}; "
+            f'printf %s "$B" | {post}{tail}; exit 0; fi; '
+            f'[ -n "$PORT" ] && {post}{tail}'
+        )
 
     def hook_rewake(
-        self, *, port_file: str, header_file: str, url_path: str, timeout_s: int
+        self, *, port_file: str, header_file: str, url_path: str, timeout_s: int,
+        bash_builtin: bool = False,
     ) -> str:
         post = self._post(
             header_file=header_file, url_path=url_path, event="rewake", timeout_s=timeout_s,
             discard=False,
         )
+        fetch = f"BODY=$({post} || true)"
+        if bash_builtin:
+            # One parked bash per idle pane instead of bash, a $( ) subshell
+            # and curl; see hook_post_json.
+            exchange = _bash_exchange(
+                header_file=header_file, url_path=url_path, event="rewake", timeout_s=timeout_s,
+                keep_body=True, env_header=None,
+            )
+            # `${R%...}` drops the trailing newlines `$( )` drops, so a body of
+            # blank lines still wakes nobody.
+            fetch = (
+                f"if {_IS_BASH}; then {_READ_BODY} && {exchange} && "
+                "BODY=${R%\"${R##*[!$'\\n']}\"} || "
+                f'BODY=$(printf %s "$B" | {post} || true); else {fetch}; fi'
+            )
         return (
             f"{_read_port(port_file)}; "
             f'[ -n "$PORT" ] || exit 0\n'
-            f"BODY=$({post} || true)\n"
+            f"{fetch}\n"
             f'[ -n "$BODY" ] || exit 0\n'
             f"printf '%s\\n' \"$BODY\" >&2\n"
             f"exit 2"

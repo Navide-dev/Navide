@@ -838,6 +838,7 @@ class Scripts(Protocol):
         keep_body: bool = False,
         exit_zero: bool = False,
         env_header: tuple[str, str] | None = None,
+        bash_builtin: bool = False,
     ) -> str:
         """A one-liner that POSTs the hook's stdin JSON to the running backend.
 
@@ -857,11 +858,17 @@ class Scripts(Protocol):
         with that variable's value as the hook sees it when it fires, so a
         value only the CLI's own process tree carries (Navide's per-pane guard
         token) reaches the backend; unset, the value is empty.
+
+        `bash_builtin` (POSIX) sends the request with bash's own /dev/tcp when
+        the hook runs under bash, so it costs no process beyond that shell;
+        any other shell, and a connection bash cannot open, still use curl.
+        Only for a CLI that does not trust a hook by its text.
         """
         ...
 
     def hook_rewake(
-        self, *, port_file: str, header_file: str, url_path: str, timeout_s: int
+        self, *, port_file: str, header_file: str, url_path: str, timeout_s: int,
+        bash_builtin: bool = False,
     ) -> str:
         """The parked-waiter variant: the body goes to stderr and exit 2 wakes the agent.
 
