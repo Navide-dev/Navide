@@ -774,6 +774,16 @@
         "placeholder": "Mensaje para la CLI: Intro envía, ⇧↩ añade una línea",
         "label": "Entrada para la CLI",
         "closed": "La CLI de este panel ha terminado; no se puede escribir."
+      },
+      "prompt": {
+        "title": "Esperando tu respuesta",
+        "hint": "Haz clic en una opción o usa ↑ ↓ y Enter como en Terminal. Esc responde No.",
+        "submit": "Enviar",
+        "text-placeholder": "Escribe tu respuesta",
+        "send-text": "Enviar",
+        "yes": "Sí",
+        "no": "No",
+        "raw": "Navide no pudo leer este aviso como opciones, así que se muestra tal como aparece en la terminal. Tus teclas siguen llegando a la CLI."
       }
     }
   },
