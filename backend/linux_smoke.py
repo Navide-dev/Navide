@@ -192,7 +192,8 @@ def health() -> str:
     server = uvicorn.Server(
         uvicorn.Config(fastapi_app, host="127.0.0.1", port=port, log_level="error")
     )
-    threading.Thread(target=server.run, daemon=True).start()
+    serving = threading.Thread(target=server.run, daemon=True)
+    serving.start()
     deadline = time.time() + 45
     last: Exception | None = None
     try:
@@ -207,6 +208,10 @@ def health() -> str:
                 time.sleep(0.5)
     finally:
         server.should_exit = True
+        # Wait for the lifespan shutdown (watchers, MCP clients) to finish on
+        # the server thread; returning early let interpreter shutdown race
+        # those threads for stderr and abort with exit 134 (0.2.51 dry run).
+        serving.join(timeout=60)
     raise AssertionError(f"never became healthy: {last}")
 
 
@@ -234,7 +239,15 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    code = 1
     try:
-        raise SystemExit(main())
+        code = main()
+    except BaseException:  # noqa: BLE001 - os._exit below would hide it
+        traceback.print_exc()
     finally:
         shutil.rmtree(_SANDBOX, ignore_errors=True)
+        # Exit explicitly instead of through interpreter shutdown: any backend
+        # daemon thread still writing to stderr then would abort the process.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
