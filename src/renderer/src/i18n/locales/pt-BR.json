@@ -9693,6 +9693,7 @@
       "missed": "Ignorada: horário perdido",
       "interrupted": "Ignorada: interrompida",
       "budget_global": "Ignorada: o total diário dos agents se esgotou",
+      "deferred_resource": "Adiada: memória crítica, roda quando se recuperar",
       "expired": "Expirada: tarefa de agent não renovada em 7 dias",
       "unknown": "Ignorada",
       "empty": "Pulado: nada publicado",

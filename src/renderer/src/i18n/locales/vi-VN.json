@@ -9693,6 +9693,7 @@
       "missed": "Đã bỏ qua: lỡ khung giờ",
       "interrupted": "Đã bỏ qua: bị gián đoạn",
       "budget_global": "Đã bỏ qua: tổng số lần chạy trong ngày của agent đã hết",
+      "deferred_resource": "Đã hoãn: bộ nhớ ở mức nguy cấp, sẽ chạy khi hồi phục",
       "expired": "Đã hết hạn: tác vụ của agent không được gia hạn trong 7 ngày",
       "unknown": "Đã bỏ qua",
       "empty": "Bỏ qua: không có phát hành",

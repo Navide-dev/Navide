@@ -9693,6 +9693,7 @@
       "missed": "건너뜀: 시간 놓침",
       "interrupted": "건너뜀: 중단됨",
       "budget_global": "건너뜀: agent 일일 총량 소진",
+      "deferred_resource": "리소스로 연기됨: 메모리 부족, 회복되면 실행",
       "expired": "만료됨: agent 작업이 7일 동안 갱신되지 않음",
       "unknown": "건너뜀",
       "empty": "건너뜀: 배포 없음",

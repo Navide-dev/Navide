@@ -9693,6 +9693,7 @@
       "missed": "スキップ：時刻を逃した",
       "interrupted": "スキップ：中断",
       "budget_global": "スキップ：agent の 1 日の合計に到達",
+      "deferred_resource": "リソースのため延期：メモリが逼迫、回復後に実行",
       "expired": "期限切れ：agent のジョブが 7 日間更新されていません",
       "unknown": "スキップ",
       "empty": "スキップ：リリースなし",

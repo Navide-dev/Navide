@@ -9693,6 +9693,7 @@
       "missed": "略過：錯過時段",
       "interrupted": "略過：執行中斷",
       "budget_global": "略過：agent 每日總量已滿",
+      "deferred_resource": "因資源延後：記憶體吃緊，恢復後補跑",
       "expired": "已過期：agent job 7 天未更新",
       "unknown": "略過",
       "empty": "略過：這段時間沒有上線",

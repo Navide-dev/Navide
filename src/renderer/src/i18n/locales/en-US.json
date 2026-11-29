@@ -9693,6 +9693,7 @@
       "missed": "Skipped: missed slot",
       "interrupted": "Skipped: interrupted",
       "budget_global": "Skipped: agents' daily total used up",
+      "deferred_resource": "Deferred: memory is critical, runs once it recovers",
       "expired": "Expired: agent job not renewed in 7 days",
       "unknown": "Skipped",
       "empty": "Skipped: nothing shipped",

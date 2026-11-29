@@ -199,7 +199,9 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.51 commanders (previous pin 803b62d5…): the cli_whoami
 #: description documents the `commander` key. No other existing tool changed;
 #: the new commander_* tools are COMMANDER_CORE_TOOLS below.
-MAIN_TOOLS_LIST_SHA256 = "781428280ce2b5863cdd26424897dad15bb779e7995b3eb3a97ce84cfd179a83"
+#: Re-pinned for 0.2.51 heavy-job deferral (previous pin 78142828…): the
+#: scheduler_upsert description documents policy.heavy. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "1d371b4719ae99070dd2c4239161afb7d5dd383fc1f1881af413dfc848a49145"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -480,7 +482,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.48 scheduler settings (previous pin 2b8d853f…).
 #: Re-pinned with MAIN for 0.2.49 kickoff verdicts (previous pin 300c1463…).
 #: Re-pinned with MAIN for 0.2.51 commanders (previous pin 6eeaee6e…).
-ACP_ON_TOOLS_LIST_SHA256 = "3809ace644c1a6c3d8f002e01fe48b455e6394c1adc71bcb8fbadac0def42653"
+#: Re-pinned with MAIN for 0.2.51 heavy-job deferral (previous pin 3809ace6…).
+ACP_ON_TOOLS_LIST_SHA256 = "aec7501061d99b7f5afa2581fc74cb8013ae19534647ab39dffb4b87c9a0acf1"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
