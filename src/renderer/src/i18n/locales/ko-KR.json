@@ -784,6 +784,22 @@
         "yes": "예",
         "no": "아니요",
         "raw": "Navide가 이 프롬프트를 옵션으로 읽지 못해 Terminal 화면 그대로 보여 줍니다. 누르는 키는 그대로 CLI로 전달됩니다."
+      },
+      "steps": {
+        "dropped": "화면을 가볍게 유지하려고 이 턴의 이전 단계는 생략했습니다. Terminal에는 모두 남아 있습니다.",
+        "show-earlier": "이전 단계 보기 ({count})",
+        "tool": "도구",
+        "input": "입력",
+        "show-input": "전체 입력 보기",
+        "hide-input": "입력 접기",
+        "output": "출력",
+        "error": "오류",
+        "no-output": "출력 없음",
+        "show-all": "모두 보기",
+        "show-less": "접기",
+        "cut": "…(여기서 잘림 — 전체 내용은 Terminal에 있습니다)",
+        "running": "실행 중…",
+        "image": "첨부 이미지"
       }
     }
   },

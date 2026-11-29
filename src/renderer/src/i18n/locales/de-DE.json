@@ -784,6 +784,22 @@
         "yes": "Ja",
         "no": "Nein",
         "raw": "Navide konnte diese Abfrage nicht als Optionen lesen, deshalb steht sie hier so wie im Terminal. Deine Tasten gehen weiterhin an die CLI."
+      },
+      "steps": {
+        "dropped": "Frühere Schritte dieses Durchgangs sind hier ausgelassen, damit die Ansicht schlank bleibt. Terminal enthält alle.",
+        "show-earlier": "Frühere Schritte anzeigen ({count})",
+        "tool": "Werkzeug",
+        "input": "Eingabe",
+        "show-input": "Vollständige Eingabe anzeigen",
+        "hide-input": "Eingabe ausblenden",
+        "output": "Ausgabe",
+        "error": "Fehler",
+        "no-output": "Keine Ausgabe",
+        "show-all": "Alles anzeigen",
+        "show-less": "Weniger anzeigen",
+        "cut": "…(hier gekürzt — Terminal enthält den vollständigen Text)",
+        "running": "Läuft…",
+        "image": "Angehängtes Bild"
       }
     }
   },

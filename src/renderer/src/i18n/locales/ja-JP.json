@@ -784,6 +784,22 @@
         "yes": "はい",
         "no": "いいえ",
         "raw": "Navide はこのプロンプトを選択肢として読み取れませんでした。Terminal の表示どおりに示します。キー入力はそのまま CLI に届きます。"
+      },
+      "steps": {
+        "dropped": "このターンの前半のステップは表示を軽くするため省略しました。Terminal にはすべて残っています。",
+        "show-earlier": "前のステップを表示（{count}）",
+        "tool": "ツール",
+        "input": "入力",
+        "show-input": "入力をすべて表示",
+        "hide-input": "入力を閉じる",
+        "output": "出力",
+        "error": "エラー",
+        "no-output": "出力なし",
+        "show-all": "すべて表示",
+        "show-less": "折りたたむ",
+        "cut": "…（ここで省略 — 全文は Terminal にあります）",
+        "running": "実行中…",
+        "image": "添付画像"
       }
     }
   },

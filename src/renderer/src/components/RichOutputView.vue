@@ -13,6 +13,7 @@ import { interruptKeyBytes } from '../lib/richInterruptKeys'
 import RichInterruptBar from './RichInterruptBar.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
+import RichTurnSteps from './RichTurnSteps.vue'
 
 const props = defineProps<{ turns: readonly RichTurn[]; paneId?: string }>()
 const { t } = useI18n()
@@ -170,11 +171,23 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       </template>
       <template v-else>
         <p v-if="unavailable" class="rich-note" data-testid="rich-unavailable">{{ unavailable }}</p>
-        <section v-for="item in rendered" :key="item.turn.id" class="rich-turn">
+        <section v-for="(item, i) in rendered" :key="item.turn.id" class="rich-turn">
           <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
             <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
-            <span class="rich-prompt-text">{{ item.turn.prompt }}</span>
+            <span class="rich-prompt-text">{{ item.turn.promptFull || item.turn.prompt }}</span>
           </div>
+          <!-- Live steps grow on the latest turn until its reply lands. -->
+          <RichTurnSteps
+            v-if="item.turn.steps?.length || item.turn.stepsDropped"
+            :steps="item.turn.steps ?? []"
+            :dropped="item.turn.stepsDropped"
+            :live="i === rendered.length - 1 && !item.turn.reply"
+          >
+            <template #text="{ out }">
+              <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
+              <div class="rich-reply" data-testid="rich-step-text" @click="onClick($event, out)" @auxclick="onAuxClick" v-html="out.html"></div>
+            </template>
+          </RichTurnSteps>
           <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
           <div v-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" @auxclick="onAuxClick" v-html="item.out.html"></div>
           <p v-if="item.turn.truncated" class="rich-truncated" data-testid="rich-truncated">{{ $t('pane.rich.truncated') }}</p>

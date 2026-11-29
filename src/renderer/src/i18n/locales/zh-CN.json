@@ -784,6 +784,22 @@
         "yes": "是",
         "no": "否",
         "raw": "Navide 读不出这个提示的选项，下面是 Terminal 画面上的原文。你按的键照样会发给 CLI。"
+      },
+      "steps": {
+        "dropped": "这个回合较早的步骤已省略，以免画面过重。Terminal 有完整内容。",
+        "show-earlier": "显示较早的步骤（{count}）",
+        "tool": "工具",
+        "input": "参数",
+        "show-input": "显示完整参数",
+        "hide-input": "收起参数",
+        "output": "输出",
+        "error": "错误",
+        "no-output": "没有输出",
+        "show-all": "显示全部",
+        "show-less": "收起",
+        "cut": "…（到此截断，完整内容请看 Terminal）",
+        "running": "执行中…",
+        "image": "附图"
       }
     }
   },

@@ -784,6 +784,22 @@
         "yes": "Yes",
         "no": "No",
         "raw": "Navide couldn't read this prompt as options, so here it is as the terminal shows it. Your keys still go to the CLI."
+      },
+      "steps": {
+        "dropped": "Earlier steps of this turn were left out here to keep it light. Terminal has them all.",
+        "show-earlier": "Show earlier steps ({count})",
+        "tool": "Tool",
+        "input": "Input",
+        "show-input": "Show the full input",
+        "hide-input": "Hide the input",
+        "output": "Output",
+        "error": "Error",
+        "no-output": "No output",
+        "show-all": "Show all of it",
+        "show-less": "Show less",
+        "cut": "…(cut here — Terminal has the full text)",
+        "running": "Running…",
+        "image": "Attached image"
       }
     }
   },

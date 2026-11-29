@@ -784,6 +784,22 @@
         "yes": "Có",
         "no": "Không",
         "raw": "Navide không đọc được lời nhắc này thành các lựa chọn, nên hiển thị nguyên văn như trên terminal. Phím bạn bấm vẫn được gửi tới CLI."
+      },
+      "steps": {
+        "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ. Terminal vẫn có đầy đủ.",
+        "show-earlier": "Hiện các bước trước ({count})",
+        "tool": "Công cụ",
+        "input": "Đầu vào",
+        "show-input": "Hiện toàn bộ đầu vào",
+        "hide-input": "Ẩn đầu vào",
+        "output": "Đầu ra",
+        "error": "Lỗi",
+        "no-output": "Không có đầu ra",
+        "show-all": "Hiện tất cả",
+        "show-less": "Thu gọn",
+        "cut": "…(cắt tại đây — Terminal có toàn văn)",
+        "running": "Đang chạy…",
+        "image": "Ảnh đính kèm"
       }
     }
   },
