@@ -767,6 +767,7 @@
       "live": {
         "title": "Écran en direct",
         "keys-hint": "Cliquez pour utiliser les flèches et Entrée comme dans le terminal",
+        "open": "Afficher l’écran en direct",
         "expand": "Afficher tout l’écran",
         "collapse": "Réduire",
         "dismiss": "Masquer jusqu’au prochain changement d’écran"

@@ -53,12 +53,20 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const strip = (w: VueWrapper) => w.find('[data-testid="rich-live"]')
+const strip = (w: VueWrapper) => w.find('[data-testid="rich-live"][data-open="true"]')
 
 describe('RichLiveStrip', () => {
-  it('stays collapsed on a resting idle screen', () => {
+  it('folds to its bar on a resting idle screen, and opens by hand', async () => {
     const { bridge } = makeBridge('idle')
-    expect(strip(mountStrip(bridge)).exists()).toBe(false)
+    const w = mountStrip(bridge)
+    await nextTick()
+    expect(w.find('[data-testid="rich-live"]').exists()).toBe(true)
+    expect(strip(w).exists()).toBe(false)
+    expect(w.find('[data-testid="rich-live-screen"]').exists()).toBe(false)
+    await w.find('[data-testid="rich-live-open"]').trigger('click')
+    expect(w.find('[data-testid="rich-live-screen"]').text()).toContain('? for shortcuts')
+    await w.find('[data-testid="rich-live-dismiss"]').trigger('click')
+    expect(strip(w).exists()).toBe(false)
   })
 
   it('shows the screen while the CLI is running, and updates with each paint', async () => {

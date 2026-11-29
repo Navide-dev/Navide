@@ -767,6 +767,7 @@
       "live": {
         "title": "Live-Bildschirm",
         "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden",
+        "open": "Live-Bildschirm zeigen",
         "expand": "Ganzen Bildschirm zeigen",
         "collapse": "Weniger zeigen",
         "dismiss": "Ausblenden, bis sich der Bildschirm ändert"

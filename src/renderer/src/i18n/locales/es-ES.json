@@ -767,6 +767,7 @@
       "live": {
         "title": "Pantalla en vivo",
         "keys-hint": "Haz clic para usar las flechas y Enter como en la terminal",
+        "open": "Mostrar la pantalla en vivo",
         "expand": "Mostrar toda la pantalla",
         "collapse": "Mostrar menos",
         "dismiss": "Ocultar hasta que cambie la pantalla"

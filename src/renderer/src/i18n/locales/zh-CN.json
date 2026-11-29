@@ -767,6 +767,7 @@
       "live": {
         "title": "实时画面",
         "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作",
+        "open": "显示实时画面",
         "expand": "显示整个画面",
         "collapse": "缩小",
         "dismiss": "收起，画面有变化时再显示"

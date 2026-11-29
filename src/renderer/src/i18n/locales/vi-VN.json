@@ -767,6 +767,7 @@
       "live": {
         "title": "Màn hình trực tiếp",
         "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal",
+        "open": "Hiện màn hình trực tiếp",
         "expand": "Hiện toàn bộ màn hình",
         "collapse": "Thu gọn",
         "dismiss": "Ẩn cho đến khi màn hình thay đổi"

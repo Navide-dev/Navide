@@ -4,7 +4,8 @@
 // such as /model, error screens — the part a CLI's log never carries. Read
 // from xterm's own buffer on each parsed write (one read per frame), shown
 // only while there is something to show, and keys typed into it go to the CLI
-// exactly as typed in the terminal.
+// exactly as typed in the terminal. On a resting idle screen it folds to its
+// title bar, which opens it by hand.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { readXtermTheme } from '@navide/plugin-ui'
 import { trimScreenRows, type ScreenRow } from '@navide/terminal'
@@ -32,11 +33,13 @@ const theme = shallowRef(readXtermTheme())
 /** The idle screen with nothing new on it; anything else on an idle screen is shown. */
 const resting = ref<string | null>(null)
 const expanded = ref(false)
+/** Opened by hand from the folded bar, until dismissed. */
+const opened = ref(false)
 
 const live = computed(() => LIVE_STATUSES.has(status.value))
 const visible = computed(() => {
   if (!screenText.value) return false
-  if (live.value) return true
+  if (live.value || opened.value) return true
   return resting.value !== null && screenText.value !== resting.value
 })
 const view = computed(() => presentLiveScreen(screenText.value, agentKey.value))
@@ -113,9 +116,10 @@ onBeforeUnmount(() => {
   endSettle()
 })
 
-/** Hide what is on the idle screen now; the next change shows the strip again. */
+/** Fold what is on the idle screen now; the next change opens the strip again. */
 function dismiss(): void {
   resting.value = screenText.value
+  opened.value = false
   expanded.value = false
   bridge?.focusTerminal()
 }
@@ -158,17 +162,28 @@ const screenStyle = computed(() => {
 
 <template>
   <div
-    v-if="bridge && visible"
+    v-if="bridge && screenText"
     class="rich-live"
-    :class="{ expanded }"
+    :class="{ expanded, folded: !visible }"
     data-testid="rich-live"
     :data-kind="view.kind"
+    :data-open="visible"
     :data-status="status"
   >
     <div class="rich-live-bar">
       <span class="rich-live-title">{{ $t('pane.rich.live.title') }}</span>
       <span class="rich-live-hint">{{ $t('pane.rich.live.keys-hint') }}</span>
       <button
+        v-if="!visible"
+        type="button"
+        class="rich-live-btn"
+        data-testid="rich-live-open"
+        :title="$t('pane.rich.live.open')"
+        :aria-label="$t('pane.rich.live.open')"
+        @click="opened = true"
+      >▴</button>
+      <button
+        v-if="visible"
         type="button"
         class="rich-live-btn"
         data-testid="rich-live-expand"
@@ -178,7 +193,7 @@ const screenStyle = computed(() => {
         @click="expanded = !expanded"
       >{{ expanded ? '▾' : '▴' }}</button>
       <button
-        v-if="!live"
+        v-if="visible && !live"
         type="button"
         class="rich-live-btn"
         data-testid="rich-live-dismiss"
@@ -188,6 +203,7 @@ const screenStyle = computed(() => {
       >×</button>
     </div>
     <div
+      v-if="visible"
       ref="scroller"
       class="rich-live-screen"
       data-testid="rich-live-screen"

@@ -767,6 +767,7 @@
       "live": {
         "title": "Tela ao vivo",
         "keys-hint": "Clique para usar as setas e Enter como no terminal",
+        "open": "Mostrar a tela ao vivo",
         "expand": "Mostrar a tela inteira",
         "collapse": "Mostrar menos",
         "dismiss": "Ocultar até a tela mudar"

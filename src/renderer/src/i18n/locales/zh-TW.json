@@ -767,6 +767,7 @@
       "live": {
         "title": "即時畫面",
         "keys-hint": "點一下即可像在終端一樣用方向鍵與 Enter 操作",
+        "open": "顯示即時畫面",
         "expand": "顯示整個畫面",
         "collapse": "縮小",
         "dismiss": "收起，畫面有變化時再顯示"
