@@ -768,6 +768,16 @@
         "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
         "label": "给 CLI 的输入",
         "closed": "这个窗格的 CLI 已结束，无法输入。"
+      },
+      "prompt": {
+        "title": "等你回答",
+        "hint": "点选项，或像在 Terminal 一样用 ↑ ↓ 和 Enter 选。Esc 等于选“否”。",
+        "submit": "提交",
+        "text-placeholder": "输入你的回答",
+        "send-text": "发送",
+        "yes": "是",
+        "no": "否",
+        "raw": "Navide 读不出这个提示的选项，下面是 Terminal 画面上的原文。你按的键照样会发给 CLI。"
       }
     }
   },

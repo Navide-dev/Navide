@@ -365,7 +365,8 @@
     "commander.swap.done-truncated",
     "commander.swap.retire-failed",
     "commander.create.body-ambiguous",
-    "resource.level.normal"
+    "resource.level.normal",
+    "pane.rich.prompt.no"
   ],
   "fr-FR": [
     "account.title",

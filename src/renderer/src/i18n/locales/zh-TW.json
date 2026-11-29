@@ -768,6 +768,16 @@
         "placeholder": "輸入要給 CLI 的內容：Enter 送出，⇧↩ 換行",
         "label": "給 CLI 的輸入",
         "closed": "這個分格的 CLI 已結束，無法輸入。"
+      },
+      "prompt": {
+        "title": "等你回答",
+        "hint": "點選項，或像在 Terminal 一樣用 ↑ ↓ 和 Enter 選。Esc 等於選「否」。",
+        "submit": "送出",
+        "text-placeholder": "輸入你的回答",
+        "send-text": "送出",
+        "yes": "是",
+        "no": "否",
+        "raw": "Navide 讀不出這個提示的選項，下面是 Terminal 畫面上的原文。你按的鍵照樣會送給 CLI。"
       }
     }
   },
