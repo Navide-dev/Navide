@@ -107,23 +107,43 @@ const prompt = computed<Prompt | null>(() => {
   return { kind: 'raw', text: tail }
 })
 
-// A new prompt takes the keyboard, as the terminal had it, unless the person
-// is typing in another field outside this view.
+// A new prompt takes the keyboard, as the terminal's menu had it — but only
+// from this pane (its input box, its terminal, its header) or from nowhere,
+// never from another pane or another part of the window. It goes after the
+// input box's own focus on mount (a macrotask, after every nextTick), so the
+// card wins while a prompt is up. When the prompt ends with the keyboard on
+// the card, the keyboard goes back to this pane's input box.
+const COMPOSER_INPUT = '[data-testid="rich-composer-input"]'
 const identity = computed(() => (prompt.value?.kind === 'menu' ? prompt.value.heading + '\n' + prompt.value.rows.map((r) => r.label).join('\n') : prompt.value?.kind ?? ''))
+
+function paneEl(): HTMLElement | null {
+  return (root.value?.closest('.rich-view')?.parentElement as HTMLElement | null | undefined) ?? null
+}
+
+function takeKeyboard(): void {
+  const el = root.value
+  const pane = paneEl()
+  const active = document.activeElement as HTMLElement | null
+  if (!el || !pane) return
+  if (!active || active === document.body || pane.contains(active)) el.focus({ preventScroll: true })
+}
+
 watch(
   identity,
   (now, was) => {
-    if (!now || now === was) return
+    if (now === was) return
+    if (!now) {
+      // Before the card leaves the DOM: did it hold the keyboard?
+      const el = root.value
+      const pane = paneEl()
+      if (el && pane && el.contains(document.activeElement)) {
+        void nextTick(() => (pane.querySelector(COMPOSER_INPUT) as HTMLElement | null)?.focus({ preventScroll: true }))
+      }
+      return
+    }
     editing.value = -1
     text.value = ''
-    void nextTick(() => {
-      const el = root.value
-      const active = document.activeElement as HTMLElement | null
-      const typingElsewhere =
-        !!active && !active.closest('.rich-view') && !active.classList.contains('xterm-helper-textarea') &&
-        (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))
-      if (el && !typingElsewhere) el.focus({ preventScroll: true })
-    })
+    setTimeout(takeKeyboard, 0)
   },
   { immediate: true }
 )

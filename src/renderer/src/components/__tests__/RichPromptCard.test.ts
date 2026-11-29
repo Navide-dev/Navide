@@ -40,10 +40,16 @@ function card(agent: string, screen: string, status = 'awaiting') {
     typeKeys: (data: string) => typed.push(data),
     readScreenTail: () => state.screen,
   } as unknown as PaneInputBridge
-  wrapper = mount(RichPromptCard, {
-    global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } },
-    attachTo: document.body,
-  })
+  // The card as RichOutputView docks it: inside one pane's .rich-view, above
+  // that pane's input box.
+  wrapper = mount(
+    {
+      components: { RichPromptCard },
+      template:
+        '<div class="pane"><div class="rich-view"><RichPromptCard /><textarea data-testid="rich-composer-input"></textarea></div></div>',
+    },
+    { global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge } }, attachTo: document.body }
+  )
   return { w: wrapper, typed, state, displayStatus }
 }
 
@@ -114,25 +120,36 @@ describe('RichPromptCard', () => {
     expect(w.findAll('[data-testid="rich-prompt-option"]')[1].classes()).toContain('current')
   })
 
-  it('takes the keyboard when a prompt appears', async () => {
+  it('takes the keyboard from its own input box when a prompt appears, and gives it back after', async () => {
     const { w, displayStatus } = card('claude', PERMISSION, 'running')
+    const composer = w.find('[data-testid="rich-composer-input"]').element as HTMLElement
+    composer.focus()
     displayStatus.value = 'awaiting'
+    await settle()
+    expect(document.activeElement).toBe(w.find('[data-testid="rich-prompt-card"]').element)
+    displayStatus.value = 'running'
+    await settle()
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('takes the keyboard when the view opens on a prompt, even after the input box focused itself', async () => {
+    const { w } = card('claude', PERMISSION)
+    ;(w.find('[data-testid="rich-composer-input"]').element as HTMLElement).focus()
     await settle()
     expect(document.activeElement).toBe(w.find('[data-testid="rich-prompt-card"]').element)
   })
 
-  it('takes the keyboard when the view opens on a prompt, unless another field has it', async () => {
-    const { w } = card('claude', PERMISSION)
+  it('never takes the keyboard from another pane or another part of the window', async () => {
+    const other = document.createElement('textarea')
+    other.className = 'xterm-helper-textarea'
+    document.body.appendChild(other)
+    other.focus()
+    const { w, displayStatus } = card('claude', PERMISSION, 'running')
+    displayStatus.value = 'awaiting'
     await settle()
-    expect(document.activeElement).toBe(w.find('[data-testid="rich-prompt-card"]').element)
-    w.unmount()
-    const field = document.createElement('input')
-    document.body.appendChild(field)
-    field.focus()
-    card('claude', PERMISSION)
-    await settle()
-    expect(document.activeElement).toBe(field)
-    field.remove()
+    expect(document.activeElement).toBe(other)
+    expect(w.find('[data-testid="rich-prompt-card"]').exists()).toBe(true)
+    other.remove()
   })
 
   it('ticks boxes with their digit and submits a multi-select from its last box', async () => {

@@ -764,6 +764,11 @@
       "copied": "Kopiert",
       "you": "Du",
       "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
+      "input": {
+        "placeholder": "Nachricht an die CLI – Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "label": "Eingabe für die CLI",
+        "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
+      },
       "prompt": {
         "title": "Wartet auf deine Antwort",
         "hint": "Klicke eine Option an oder nutze ↑ ↓ und Enter wie im Terminal. Esc antwortet mit Nein.",

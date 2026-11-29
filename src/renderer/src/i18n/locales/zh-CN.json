@@ -764,6 +764,11 @@
       "copied": "已复制",
       "you": "你",
       "truncated": "…（内容过长已截断，完整内容请切回终端）",
+      "input": {
+        "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
+        "label": "给 CLI 的输入",
+        "closed": "这个窗格的 CLI 已结束，无法输入。"
+      },
       "prompt": {
         "title": "等你回答",
         "hint": "点选项，或像在 Terminal 一样用 ↑ ↓ 和 Enter 选。Esc 等于选“否”。",

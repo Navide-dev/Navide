@@ -764,6 +764,11 @@
       "copied": "Đã sao chép",
       "you": "Bạn",
       "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "input": {
+        "placeholder": "Nhập cho CLI: Enter để gửi, ⇧↩ để xuống dòng",
+        "label": "Nhập cho CLI",
+        "closed": "CLI của ô này đã thoát; không thể nhập."
+      },
       "prompt": {
         "title": "Đang chờ bạn trả lời",
         "hint": "Nhấn vào một lựa chọn, hoặc dùng ↑ ↓ và Enter như trong Terminal. Esc là chọn Không.",
