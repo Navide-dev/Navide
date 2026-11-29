@@ -1009,6 +1009,15 @@ class WindowsTerminalBackend:
     def parse_command(self, command: str) -> list[str]:
         return _split_command_line(command)
 
+    def preload(self) -> None:
+        # The first `import winpty` loads the extension and its DLLs, which
+        # took 2-4s on a cold arm64 VM; inside `spawn` that ran on the event
+        # loop and stalled the whole backend when the first pane opened.
+        try:
+            import winpty  # noqa: F401
+        except Exception as exc:  # noqa: BLE001 — spawn reports it again
+            log.warning("winpty preload failed: %s", exc)
+
     def self_check_conpty(self) -> tuple[bool, str]:
         # Real ConPTY, not a mock: spawn `cmd /c exit 0` and require a clean
         # exit. pywinpty does not create the pseudoconsole itself — conpty.dll

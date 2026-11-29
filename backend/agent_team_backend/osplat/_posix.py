@@ -464,6 +464,10 @@ class PosixTerminalBackend:
     def parse_command(self, command: str) -> list[str]:
         return shlex.split(command)
 
+    def preload(self) -> None:
+        # `pty` and `subprocess` are stdlib modules already imported here.
+        return None
+
     def self_check_conpty(self) -> tuple[bool, str]:
         # The pty comes from the kernel via `pty.openpty`; there is no bundled
         # console host to lose, so nothing to check.

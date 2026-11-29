@@ -659,6 +659,16 @@ class TerminalBackend(Protocol):
         """Split a command-line string into argv the way this platform's shell would."""
         ...
 
+    def preload(self) -> None:
+        """Import what the first `spawn` would otherwise import cold.
+
+        Called once on a background thread at backend startup, so loading
+        native DLLs (Windows: pywinpty / conpty) does not stall the event
+        loop when the first pane opens. Never raises; a failure is logged
+        and `spawn` reports it as before. POSIX has nothing to load.
+        """
+        ...
+
     def self_check_conpty(self) -> tuple[bool, str]:
         """Prove a real pseudo-terminal can be opened here, for CI to gate on.
 
