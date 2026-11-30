@@ -10,6 +10,7 @@ Windows box; CI runs the same suite there against the real modules.
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 import subprocess
 import sys
@@ -1132,7 +1133,7 @@ class TestPreload:
     the first pane opened (0.2.51 VM, loop_watchdog). `preload` does that
     import up front, on the thread the backend starts it on."""
 
-    def test_imports_winpty(self, monkeypatch):
+    def test_imports_winpty(self, monkeypatch, caplog):
         import builtins
 
         # winpty is imported lazily, so it is usually not in sys.modules yet:
@@ -1154,9 +1155,12 @@ class TestPreload:
             return real_import(name, *args, **kwargs)
 
         monkeypatch.setattr(builtins, "__import__", fake_import)
-        _windows.terminal_backend.preload()
+        with caplog.at_level("INFO", logger=_windows.log.name):
+            _windows.terminal_backend.preload()
         assert imported == ["winpty"]
         assert sys.modules["winpty"] is module
+        # The VM check reads this line to prove the preload ran, and how long.
+        assert re.search(r"winpty preloaded in \d+\.\d\ds", caplog.text)
 
     def test_the_stub_winpty_does_not_outlive_its_test(self):
         # Runs after test_imports_winpty (definition order): the stub must be
@@ -1169,3 +1173,4 @@ class TestPreload:
         with caplog.at_level("WARNING", logger=_windows.log.name):
             _windows.terminal_backend.preload()
         assert "winpty preload failed" in caplog.text
+        assert "winpty preloaded" not in caplog.text

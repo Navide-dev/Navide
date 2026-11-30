@@ -3254,7 +3254,6 @@ async def _start_log_watcher() -> None:
     # loop thread's stack when the loop stops turning (issue #24), instead of
     # the freeze being reproducible only under sample(1).
     loop_watchdog.start(asyncio.get_running_loop())
-    _start_pty_preload()
     # Exceptions nobody retrieved (a create_task without a done-callback)
     # reached only stderr; record them in the error ledger as well.
     error_ledger.install_loop_handler(asyncio.get_running_loop())
@@ -3410,6 +3409,10 @@ async def _start_log_watcher() -> None:
         await asyncio.to_thread(mcp_server_wiring.write_claude_config_for_current_port)
     except Exception as err:  # noqa: BLE001
         log.warning("claude mcp-config refresh failed: %s", err)
+    # Last, after every startup thread is up: the first load of the PTY DLLs
+    # holds the Windows loader lock, and a thread started on the loop meanwhile
+    # (the watchers' Observer.start) waited on it — 2.9s on a cold upgrade.
+    _start_pty_preload()
 
 
 @app.on_event("shutdown")
