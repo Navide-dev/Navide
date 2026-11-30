@@ -186,7 +186,7 @@ describe('ControlPane – the ＋ menu', () => {
   it('drops the Agents block, heading included, when none of its agents is enabled', async () => {
     wrapper = mountWith()
     await openMenu(wrapper)
-    expect(wrapper.findAll('.ws-add-sec').map((h) => h.text())).toEqual(['label.add-menu-cli'])
+    expect(wrapper.findAll('.ws-add-scroll .ws-add-sec').map((h) => h.text())).toEqual(['label.add-menu-cli'])
   })
 
   it('caps the menu at the room on its side of the button', async () => {

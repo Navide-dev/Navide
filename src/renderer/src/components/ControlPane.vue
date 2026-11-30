@@ -4640,11 +4640,14 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         </template>
       </div>
       <div v-if="addMenuOpen" ref="addMenuEl" class="ws-add-menu" :style="addMenuStyle" @click.stop>
-        <!-- Navide bot (0.2.51): opens the Create Navide bot dialog, the same
-             one the Commanders tab's "＋ New commander" opens. -->
-        <button class="ws-add-opt ws-add-bot" data-testid="add-menu-navide-bot" @click="openBotFromMenu">
-          <span class="ws-add-ck" aria-hidden="true">◎</span>
-          <span class="ws-add-lb" v-truncate>{{ $t('commander.bot.menu') }}</span>
+        <!-- Navide bot (0.2.51): its own block above the CLIs, heading and entry
+             styled like the CLI / Agents blocks. Opens the Create Navide bot
+             dialog, the same one the Commanders tab's "＋ New commander" opens.
+             The role picker below stays with the CLIs it applies to. -->
+        <div class="ws-add-sec" data-section="bot">{{ $t('commander.bot.menu') }}</div>
+        <button class="ws-add-opt" data-section="bot" data-testid="add-menu-navide-bot" @click="openBotFromMenu">
+          <span class="ws-add-ck" aria-hidden="true"></span>
+          <span class="ws-add-lb" v-truncate>{{ $t('commander.create.title') }}…</span>
         </button>
         <div class="ws-add-div"></div>
         <select v-model="pickedRole" class="ws-add-role">
