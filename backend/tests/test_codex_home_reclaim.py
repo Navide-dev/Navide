@@ -254,6 +254,9 @@ class FakeTerminals:
         self.fail_spawn = fail_spawn
         self.killed: list[tuple[str, bool]] = []
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def create(self, **kwargs: Any) -> Any:
         if self.fail_spawn:
             raise RuntimeError("spawn failed")

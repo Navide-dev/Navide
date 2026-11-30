@@ -36,6 +36,9 @@ class FakeTerminals:
         self.created: list[dict[str, Any]] = []
         self.killed: list[tuple[str, bool]] = []
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def create(self, **kwargs: Any) -> SimpleNamespace:
         self.created.append(kwargs)
         return SimpleNamespace(

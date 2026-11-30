@@ -295,6 +295,9 @@ class FakeTerminals:
         self.registry: dict[str, SimpleNamespace] = {}
         self.created: list[dict[str, Any]] = []
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def create(self, **kwargs: Any) -> SimpleNamespace:
         self.created.append(kwargs)
         return SimpleNamespace(id=f"term-{len(self.created)}", pane_id=kwargs["pane_id"],

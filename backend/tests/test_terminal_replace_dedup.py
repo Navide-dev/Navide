@@ -36,6 +36,9 @@ class FakeTerminals:
         self.reap_result = True
         self.live = live or []
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def create(self, **kwargs: Any) -> SimpleNamespace:
         self.created.append(kwargs)
         return SimpleNamespace(

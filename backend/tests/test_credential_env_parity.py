@@ -94,6 +94,9 @@ class FakeTerminals:
         self.created: list[dict[str, Any]] = []
         self.sessions: dict[str, SimpleNamespace] = {}
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def create(self, **kwargs: Any) -> SimpleNamespace:
         self.created.append(kwargs)
         term = SimpleNamespace(
