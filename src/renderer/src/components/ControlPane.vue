@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import type { PaneArgContext } from '@navide/plugin-shell'
 import { extractDropPaths, stabilizeDroppedPaths } from '../lib/drop'
 import { PANE_BATCH_MIME } from '@navide/terminal'
@@ -87,6 +87,7 @@ import {
   supportsModel,
 } from '@navide/plugin-shell'
 import { modelRefusalMessage } from '../lib/agentSpawnGate'
+import { ADD_MENU_SIDE_GAP, addMenuLayout, addMenuNavTarget, agentMark, partitionRoster, splitAgentLabel, type NavKey } from '../lib/addMenuRoster'
 import { useDisabledBuiltins } from '../composables/useDisabledBuiltins'
 import { ACP_MENU_ENTRIES, useAcpPrefs } from '../composables/useAcpPrefs'
 import { useArenaPrefs } from '../composables/useArenaPrefs'
@@ -2756,30 +2757,30 @@ function wsMenuAction(kind: WorkspaceActionKind): void {
 }
 // Fixed, not absolute: the pane list scrolls under `overflow-y: auto`, which
 // would clip a menu positioned inside it.
-const addMenuAnchor = ref<{ top: number; bottom: number; right: number; floor: number } | null>(null)
+const addMenuAnchor = ref<{ top: number; bottom: number; left: number; width: number; floor: number } | null>(null)
 /** Tallest the ＋ menu gets: the roster scroller's cap (`.ws-add-scroll`,
- *  546px: the rows plus the CLI and Agents headings) plus the fixed
- *  furniture around it — role picker, two dividers, the Terminal and
- *  Manual-spawn buttons, and the menu's own padding. Only
- *  used to decide whether the menu opens downwards or flips up, so it has to
- *  track that CSS cap; leaving it at the old 300 would have let a menu open
- *  downwards into a gap it no longer fits in. */
-const ADD_MENU_MAX_H = 644
-/** The ＋ menu's width, tracking `.ws-add-menu`'s CSS width. Wide enough for
- *  the longest "<label> — not installed" row (ru-RU's Kimi Code CLI row is
- *  ~276px of bold system-font text plus 36px of check mark and padding); at
- *  200px eight English rows lost their suffix. Used to keep the menu's left
- *  edge inside the window: the menu hangs leftwards from the button, and the
- *  narrowest sidebar (200px) is narrower than the menu. */
+ *  600px: the search box, the CLI grid with every entry shown and the Agents
+ *  block) plus the fixed furniture around it — the Navide bot card, two
+ *  dividers, the Terminal and Manual-spawn buttons, and the menu's own
+ *  padding. Only used to decide whether the menu opens downwards or flips up,
+ *  so it has to track that CSS cap; leaving it at the old 300 would have let a
+ *  menu open downwards into a gap it no longer fits in. */
+const ADD_MENU_MAX_H = 740
+/** The menu's width when the sidebar has no measurable width (no layout). */
 const ADD_MENU_W = 320
+
+/** Width and column count, from the sidebar the menu was opened in: it fills
+ *  the sidebar less a gap either side, so it never covers the sidebar's edge
+ *  or the pane area next to it (addMenuLayout). */
+const addMenuGeometry = computed(() =>
+  addMenuLayout(addMenuAnchor.value?.width || ADD_MENU_W + 2 * ADD_MENU_SIDE_GAP)
+)
 
 const addMenuStyle = computed(() => {
   const a = addMenuAnchor.value
   if (!a) return {}
-  // Right-aligned with the button, unless that would push the left edge past
-  // an 8px margin; then it slides right just enough. A window narrower than
-  // the menu is handled by the CSS max-width (and v-truncate on the rows).
-  const right = `${Math.max(8, Math.min(a.right, window.innerWidth - ADD_MENU_W - 8))}px`
+  const left = `${a.left + ADD_MENU_SIDE_GAP}px`
+  const width = `${addMenuGeometry.value.width}px`
   // Flip upwards when there is not enough room below the button. "Below"
   // ends at the sidebar's bottom edge, not the window's: the status bar under
   // it sits on top of the menu.
@@ -2792,8 +2793,8 @@ const addMenuStyle = computed(() => {
   // window that had room for the whole list.
   const maxHeight = `${Math.max(0, (up ? a.top : below) - 24)}px`
   return up
-    ? { bottom: `${window.innerHeight - a.top + 4}px`, right, maxHeight }
-    : { top: `${a.bottom + 4}px`, right, maxHeight }
+    ? { bottom: `${window.innerHeight - a.top + 4}px`, left, width, maxHeight }
+    : { top: `${a.bottom + 4}px`, left, width, maxHeight }
 })
 
 function toggleAddMenu(ev: MouseEvent, wsPath = '', groupId = ''): void {
@@ -2802,12 +2803,76 @@ function toggleAddMenu(ev: MouseEvent, wsPath = '', groupId = ''): void {
     addMenuOpen.value = false
     return
   }
-  const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
-  const floor = (ev.currentTarget as HTMLElement).closest('.sidebar')?.getBoundingClientRect().bottom || window.innerHeight
-  addMenuAnchor.value = { top: r.top, bottom: r.bottom, right: window.innerWidth - r.right, floor }
+  const button = ev.currentTarget as HTMLElement
+  const r = button.getBoundingClientRect()
+  const sidebar = button.closest('.sidebar')?.getBoundingClientRect()
+  const floor = sidebar?.bottom || window.innerHeight
+  addMenuAnchor.value = { top: r.top, bottom: r.bottom, left: sidebar?.left ?? 0, width: sidebar?.width ?? 0, floor }
+  addMenuReturnFocus = button
+  addMenuQuery.value = ''
+  addMenuShowMissing.value = false
   addMenuWorkspace.value = wsPath
   addMenuGroup.value = groupId
   addMenuOpen.value = true
+}
+
+// ── ＋ menu, CLI grid (plan_0946ef, "C＋D") ─────────────────────────────────
+/** The search box's text; filters the CLI grid only. */
+const addMenuQuery = ref('')
+/** Whether the CLIs that are not installed are listed (a search lists them anyway). */
+const addMenuShowMissing = ref(false)
+/** Where focus goes back to when Escape closes the menu. */
+let addMenuReturnFocus: HTMLElement | null = null
+const addMenuRoster = computed(() =>
+  partitionRoster(addMenuCliSpecs.value, missingClis.value, addMenuQuery.value)
+)
+/** The not-installed count for the "More" toggle, regardless of the search. */
+const addMenuMissingCount = computed(() =>
+  addMenuCliSpecs.value.filter((s) => missingClis.value.has(s.agentKey)).length
+)
+const addMenuSearching = computed(() => addMenuQuery.value.trim() !== '')
+/** The tiles on show: installed first; the missing ones while expanded or searching. */
+const addMenuTiles = computed(() =>
+  addMenuShowMissing.value || addMenuSearching.value
+    ? [...addMenuRoster.value.installed, ...addMenuRoster.value.missing]
+    : addMenuRoster.value.installed
+)
+const addMenuListId = `ws-add-cli-${useId()}`
+
+
+/** Enter in the search box opens the first match, as a click on it would.
+ *  Not while an IME is composing: that Enter commits the composition. */
+function onAddMenuSearchEnter(ev: KeyboardEvent): void {
+  if (ev.isComposing) return
+  ev.preventDefault()
+  const first = addMenuTiles.value[0]
+  if (first) spawnAs(first.agentKey)
+}
+
+/** Arrow keys, Home and End inside the menu (addMenuNavTarget has the rules).
+ *  Left/Right/Home/End in the search box stay with the caret. */
+function navigateAddMenu(ev: KeyboardEvent): void {
+  const menu = addMenuEl.value
+  const active = document.activeElement as HTMLElement | null
+  if (!menu || !active || !menu.contains(active) || ev.isComposing) return
+  const key = ev.key as NavKey
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
+  const inSearch = active.classList.contains('ws-add-search-in')
+  if (inSearch && key !== 'ArrowUp' && key !== 'ArrowDown') return
+  const items = Array.from(menu.querySelectorAll<HTMLElement>(
+    '.ws-add-botcard, .ws-add-search-in, .ws-add-tile, .ws-add-opt'
+  ))
+  const to = addMenuNavTarget(
+    items.map((el) => (el.classList.contains('ws-add-tile') ? 'cell' : 'row')),
+    items.indexOf(active),
+    key,
+    addMenuGeometry.value.columns
+  )
+  ev.preventDefault()
+  if (to >= 0) {
+    items[to].focus()
+    items[to].scrollIntoView?.({ block: 'nearest' })
+  }
 }
 
 /** Pick a CLI from the menu and open it. This is a one-off: pickedAgent stays
@@ -2969,7 +3034,15 @@ function openSpawnCardFromMenu(): void {
 }
 
 function onAddMenuKeydown(ev: KeyboardEvent): void {
-  if (ev.key === 'Escape') addMenuOpen.value = false
+  if (ev.key === 'Escape') {
+    // Hand focus back to ＋ only if it was in the menu: Escape from elsewhere
+    // must not pull focus across the window.
+    const inMenu = !!addMenuEl.value?.contains(document.activeElement)
+    addMenuOpen.value = false
+    if (inMenu) addMenuReturnFocus?.focus()
+    return
+  }
+  navigateAddMenu(ev)
 }
 
 function onSpawnModalKeydown(ev: KeyboardEvent): void {
@@ -2986,6 +3059,12 @@ function closeAddMenu(): void {
   addMenuOpen.value = false
 }
 const addMenuEl = ref<HTMLElement | null>(null)
+/** The search box takes focus once the menu is on screen, so typing filters
+ *  straight away and the arrow keys have somewhere to start. A macrotask, not
+ *  nextTick: the click that opened the menu is still settling focus on ＋. */
+watch(addMenuEl, (el) => {
+  if (el) window.setTimeout(() => el.querySelector<HTMLInputElement>('.ws-add-search-in')?.focus(), 0)
+})
 /** Scroll inside the menu (its capped list) is not the page moving. */
 function onAddMenuScroll(e: Event): void {
   if (e.target instanceof Node && addMenuEl.value?.contains(e.target)) return
@@ -4642,15 +4721,18 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         </template>
       </div>
       <div v-if="addMenuOpen" ref="addMenuEl" class="ws-add-menu" :style="addMenuStyle" @click.stop>
-        <!-- Navide bot (0.2.51): its own block above the CLIs, heading and entry
-             styled like the CLI / Agents blocks. Opens the Create Navide bot
-             dialog, the same one the Commanders tab's "＋ New commander" opens.
-             The menu has no role picker: a pane opens with no role and gets
-             one from its own header after. -->
-        <div class="ws-add-sec" data-section="bot">{{ $t('commander.bot.menu') }}</div>
-        <button class="ws-add-opt" data-section="bot" data-testid="add-menu-navide-bot" @click="openBotFromMenu">
-          <span class="ws-add-ck" aria-hidden="true"></span>
-          <span class="ws-add-lb" v-truncate>{{ $t('commander.create.title') }}…</span>
+        <!-- Navide bot (0.2.51): a card at the top of the menu (plan_0946ef,
+             "C＋D"). Opens the Create Navide bot dialog, the same one the
+             Commanders tab's "＋ New commander" opens. The menu has no role
+             picker: a pane opens with no role and gets one from its own header
+             after. -->
+        <button class="ws-add-botcard" data-section="bot" data-testid="add-menu-navide-bot" @click="openBotFromMenu">
+          <span class="ws-add-botcard-ic" aria-hidden="true">N</span>
+          <span class="ws-add-botcard-txt">
+            <span class="ws-add-botcard-t" v-truncate>{{ $t('commander.create.title') }}…</span>
+            <span class="ws-add-botcard-s" v-truncate>{{ $t('label.add-menu-bot-hint') }}</span>
+          </span>
+          <span class="ws-add-botcard-go" aria-hidden="true">›</span>
         </button>
         <div class="ws-add-div"></div>
         <div class="ws-add-scroll">
@@ -4666,19 +4748,61 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           >
             <div v-if="sec.specs.length" class="ws-add-sec" :data-section="sec.id">{{ sec.label }}</div>
             <template v-if="sec.id === 'cli'">
-            <button
-              v-for="spec in sec.specs"
-              :key="spec.agentKey"
-              class="ws-add-opt"
-              :class="{ on: spec.agentKey === pickedAgent }"
-              :data-section="sec.id"
-              @click="spawnAs(spec.agentKey)"
-            >
-              <span class="ws-add-ck">{{ spec.agentKey === pickedAgent ? '✓' : '' }}</span>
-              <span class="ws-add-lb" v-truncate>
-                {{ missingClis.has(spec.agentKey) ? $t('label.agent-not-installed', { label: spec.label }) : spec.label }}
-              </span>
-            </button>
+              <!-- Search, then the installed CLIs as a grid of tiles (two
+                   columns once the menu is 300px wide), then a toggle for the
+                   ones that are not installed; a search lists both. -->
+              <div class="ws-add-search">
+                <span class="ws-add-search-ic" aria-hidden="true">⌕</span>
+                <input
+                  v-model="addMenuQuery"
+                  class="ws-add-search-in"
+                  type="search"
+                  :placeholder="$t('label.add-menu-search')"
+                  :aria-label="$t('label.add-menu-search')"
+                  :aria-controls="addMenuListId"
+                  @keydown.enter.exact="onAddMenuSearchEnter"
+                />
+              </div>
+              <div
+                :id="addMenuListId"
+                class="ws-add-grid"
+                :class="{ 'ws-add-grid--two': addMenuGeometry.columns === 2 }"
+                role="listbox"
+                :aria-label="sec.label"
+              >
+                <button
+                  v-for="spec in addMenuTiles"
+                  :key="spec.agentKey"
+                  class="ws-add-tile"
+                  :class="{ on: spec.agentKey === pickedAgent, missing: missingClis.has(spec.agentKey) }"
+                  role="option"
+                  :aria-selected="spec.agentKey === pickedAgent"
+                  :data-section="sec.id"
+                  :data-agent="spec.agentKey"
+                  @click="spawnAs(spec.agentKey)"
+                >
+                  <span class="ws-add-mark" :style="{ background: agentMark(spec.agentKey, spec.label).color }" aria-hidden="true">{{ agentMark(spec.agentKey, spec.label).text }}</span>
+                  <span class="ws-add-tile-txt">
+                    <span class="ws-add-tile-n" v-truncate>{{ splitAgentLabel(spec.label).name }}</span>
+                    <span v-if="missingClis.has(spec.agentKey) || splitAgentLabel(spec.label).vendor" class="ws-add-tile-v" v-truncate>{{ missingClis.has(spec.agentKey) ? $t('label.add-menu-not-installed') : splitAgentLabel(spec.label).vendor }}</span>
+                  </span>
+                  <span class="ws-add-ck" aria-hidden="true">{{ spec.agentKey === pickedAgent ? '✓' : '' }}</span>
+                </button>
+              </div>
+              <div v-if="addMenuSearching && !addMenuTiles.length" class="ws-add-empty" role="status">
+                {{ $t('label.add-menu-no-match', { query: addMenuQuery.trim() }) }}
+              </div>
+              <button
+                v-if="addMenuMissingCount && !addMenuSearching"
+                class="ws-add-opt ws-add-missing-toggle"
+                data-section="cli"
+                :aria-expanded="addMenuShowMissing"
+                :aria-controls="addMenuListId"
+                @click="addMenuShowMissing = !addMenuShowMissing"
+              >
+                <span class="ws-add-ck ws-add-chev" :class="{ open: addMenuShowMissing }" aria-hidden="true">›</span>
+                <span class="ws-add-lb" v-truncate>{{ $t(addMenuShowMissing ? 'label.add-menu-less' : 'label.add-menu-more', { n: addMenuMissingCount }) }}</span>
+              </button>
             </template>
             <template v-else-if="sec.specs.length">
               <!-- Agents are listed by identity, not vendor: open → switch to
@@ -6897,10 +7021,10 @@ button.icon-btn.muted:hover {
 .ws-add-menu {
   position: fixed;
   z-index: 60;
-  /* ADD_MENU_W in the script tracks this. */
-  width: 320px;
+  /* Left edge and width are set inline from the sidebar (addMenuStyle). */
+  box-sizing: border-box;
   max-width: calc(100vw - 16px);
-  padding: 5px 0;
+  padding: 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-elevated, var(--bg-secondary));
@@ -6917,13 +7041,14 @@ button.icon-btn.muted:hover {
 /* Tall enough for the whole roster, capped against the viewport so a short
  * window still gets a menu that fits. 200px was set when ten vendors was the
  * whole list; at fourteen it cut the last four off with nothing on screen
- * saying so, and they read as unsupported. Each row is ~24px (12px text +
- * 3px padding either side), so 480px carries twenty, and 546px adds the
- * two section headings (~24px, and ~31px with the divider above Agents). The
- * viewport cap is no longer a guessed 45vh: the menu's own max-height is the
- * room it has, and this box shrinks into it (never below three rows). */
+ * saying so, and they read as unsupported. With every CLI shown (the "More"
+ * toggle open) in two columns, each tile row is ~44px, so ten rows plus the
+ * search box, the toggle, the Agents rows and both headings take ~580px. One
+ * column (a narrow sidebar) scrolls instead, with the affordance below.
+ * The viewport cap is no longer a guessed 45vh: the menu's own max-height is
+ * the room it has, and this box shrinks into it (never below three rows). */
 .ws-add-scroll {
-  max-height: min(546px, 100vh);
+  max-height: min(600px, 100vh);
   flex-shrink: 1;
   min-height: 72px;
   overflow-y: auto;
@@ -6956,8 +7081,11 @@ button.icon-btn.muted:hover {
   text-align: left;
   cursor: pointer;
 }
+.ws-add-opt { border-radius: var(--radius-sm); }
 .ws-add-opt:hover { background: var(--bg-hover, rgb(255 255 255 / 7%)); }
-.ws-add-opt.on { color: var(--text-bright); font-weight: 600; }
+.ws-add-opt:focus-visible,
+.ws-add-botcard:focus-visible,
+.ws-add-tile:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 1px; }
 .ws-add-ck { flex: none; width: 10px; font-size: var(--font-3xs); }
 .ws-add-lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-add-more { color: var(--text-secondary); padding-left: 26px; }
@@ -6980,6 +7108,58 @@ button.icon-btn.muted:hover {
 .ws-add-hint { padding: 4px 8px 2px 26px; color: var(--text-secondary); font-size: var(--font-3xs); line-height: 1.35; }
 .ws-add-exp { color: var(--text-secondary); font-size: var(--font-3xs); }
 .ws-add-kbd { margin-left: auto; padding-left: 8px; color: var(--text-secondary); font-size: var(--font-3xs); }
+
+/* Navide bot: a card at the top of the ＋ menu. */
+.ws-add-botcard {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, #8b5cf6 35%, transparent); border-radius: var(--radius-md);
+  background: linear-gradient(135deg, color-mix(in srgb, #6366f1 14%, transparent), color-mix(in srgb, #a855f7 10%, transparent));
+  color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
+}
+.ws-add-botcard:hover { border-color: #8b5cf6; }
+.ws-add-botcard-ic {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+  border-radius: var(--radius-sm); background: linear-gradient(135deg, #6366f1, #a855f7); color: #fff; font-weight: 800; font-size: var(--font-sm);
+}
+.ws-add-botcard-txt { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.ws-add-botcard-t { color: var(--text-bright); font-size: var(--font-sm); font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-add-botcard-s { color: var(--text-secondary); font-size: var(--font-3xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-add-botcard-go { flex: none; color: var(--text-secondary); font-size: var(--font-md); }
+/* CLI search box. */
+.ws-add-search {
+  display: flex; align-items: center; gap: 6px; margin: 2px 2px 6px; padding: 3px 8px;
+  border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-base);
+}
+.ws-add-search:focus-within { border-color: var(--accent-focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-focus) 25%, transparent); }
+.ws-add-search-ic { color: var(--text-secondary); font-size: var(--font-sm); line-height: 1; }
+.ws-add-search-in { flex: 1; min-width: 0; padding: 0; border: none; outline: none; background: none; color: var(--text-primary); font: inherit; font-size: var(--font-xs); }
+.ws-add-search-in::-webkit-search-cancel-button { cursor: pointer; }
+/* CLI grid: one column, two once the menu is 300px wide (addMenuLayout). */
+.ws-add-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 0 2px 2px; }
+.ws-add-grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ws-add-tile {
+  position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px;
+  border: 1px solid var(--border-muted); border-radius: var(--radius-md); background: none;
+  color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
+}
+.ws-add-tile:hover { border-color: var(--accent-muted); background: var(--bg-hover, rgb(255 255 255 / 7%)); }
+.ws-add-tile.on { border-color: var(--accent-fg); background: color-mix(in srgb, var(--accent-fg) 10%, transparent); }
+.ws-add-tile .ws-add-ck { position: absolute; top: 3px; right: 6px; width: auto; color: var(--accent-fg); font-weight: 700; }
+.ws-add-mark {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  border-radius: var(--radius-sm); color: #fff; font-size: var(--font-3xs); font-weight: 700; letter-spacing: -0.02em;
+}
+.ws-add-tile.missing .ws-add-mark { opacity: 0.4; filter: grayscale(0.6); }
+.ws-add-tile.missing .ws-add-tile-n { color: var(--text-secondary); font-weight: 400; }
+.ws-add-tile-txt { display: flex; flex-direction: column; min-width: 0; }
+/* Room for the ✓ in the corner, on the one tile that has it. */
+.ws-add-tile.on .ws-add-tile-txt { padding-right: 8px; }
+.ws-add-tile-n { font-size: var(--font-xs); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-add-tile-v { color: var(--text-secondary); font-size: var(--font-3xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-add-empty { padding: 4px 8px; color: var(--text-secondary); font-size: var(--font-2xs); }
+.ws-add-missing-toggle { color: var(--text-secondary); margin-top: 2px; }
+.ws-add-chev { display: inline-block; transition: transform 0.12s; font-size: var(--font-xs); }
+.ws-add-chev.open { transform: rotate(90deg); }
 
 /* Right-click menu on a workspace heading. Fixed at the pointer, same reason
    the ＋ menu is fixed: the pane list scrolls. */

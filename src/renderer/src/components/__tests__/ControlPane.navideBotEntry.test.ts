@@ -58,22 +58,23 @@ describe('ControlPane – Navide bot in the ＋ menu', () => {
     _resetRegistry()
   })
 
-  it('is the first block of the menu, its own heading above the CLIs', async () => {
+  it('is a card at the top of the menu, above the CLIs', async () => {
+    // plan_0946ef ("C＋D"): the heading-plus-row became one card.
     wrapper = mountPane()
     await wrapper.find('.ws-add').trigger('click')
-    const [heading, entry] = Array.from(wrapper.find('.ws-add-menu').element.children) as HTMLElement[]
-    expect(heading.classList.contains('ws-add-sec')).toBe(true)
-    expect(heading.dataset.section).toBe('bot')
-    expect(heading.textContent).toContain('commander.bot.menu')
-    expect(entry.dataset.testid).toBe('add-menu-navide-bot')
-    expect(entry.className).toBe('ws-add-opt')
-    expect(entry.textContent).toContain('commander.create.title')
+    const card = wrapper.find('.ws-add-menu').element.firstElementChild as HTMLElement
+    expect(card.tagName).toBe('BUTTON')
+    expect(card.dataset.testid).toBe('add-menu-navide-bot')
+    expect(card.dataset.section).toBe('bot')
+    expect(card.classList.contains('ws-add-botcard')).toBe(true)
+    expect(card.textContent).toContain('commander.create.title')
+    expect(card.textContent).toContain('label.add-menu-bot-hint')
     // A divider, then straight into the CLI block: the menu has no role picker.
-    expect(entry.nextElementSibling?.classList.contains('ws-add-div')).toBe(true)
-    expect(entry.nextElementSibling?.nextElementSibling?.classList.contains('ws-add-scroll')).toBe(true)
+    expect(card.nextElementSibling?.classList.contains('ws-add-div')).toBe(true)
+    expect(card.nextElementSibling?.nextElementSibling?.classList.contains('ws-add-scroll')).toBe(true)
     // Every existing entry is still there, below it.
     expect(wrapper.find('.ws-add-menu select').exists()).toBe(false)
-    expect(wrapper.findAll('.ws-add-scroll .ws-add-opt').map((o) => o.text())).toEqual(['✓Claude Code'])
+    expect(wrapper.findAll('.ws-add-tile .ws-add-tile-n').map((o) => o.text())).toEqual(['Claude Code'])
     expect(wrapper.find('.ws-add-card').exists()).toBe(true)
   })
 

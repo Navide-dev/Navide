@@ -61,9 +61,14 @@ async function openMenu(wrapper: VueWrapper): Promise<void> {
   await wrapper.find('.ws-add').trigger('click')
 }
 
+/** The roster's rows; the CLI grid's tiles each count as one row (by name,
+ *  with ✓ on the default), and the search box above them is left out. */
 function menuRows(wrapper: VueWrapper): string[] {
-  return wrapper.findAll('.ws-add-scroll > *').map((el) =>
-    el.classes().includes('ws-add-sec') ? `# ${el.text()}` : `${el.attributes('data-section')}: ${el.text()}`,
+  return wrapper.findAll('.ws-add-scroll > *').flatMap((el) =>
+    el.classes().includes('ws-add-search') ? []
+      : el.classes().includes('ws-add-grid')
+        ? el.findAll('.ws-add-tile').map((t) => `cli: ${t.find('.ws-add-ck').text()}${t.find('.ws-add-tile-n').text()}`)
+        : el.classes().includes('ws-add-sec') ? [`# ${el.text()}`] : [`${el.attributes('data-section')}: ${el.text()}`],
   )
 }
 
