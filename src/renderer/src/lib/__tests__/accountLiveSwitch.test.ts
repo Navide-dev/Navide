@@ -90,6 +90,12 @@ describe('isAccountFixed', () => {
     expect(isAccountFixed('__default__', false, signed)).toBe(false)
     expect(isAccountFixed(undefined, false, signed)).toBe(false)
   })
+
+  it('fixes a pane to the built-in Default once Default has a signed-in folder (scheme A)', () => {
+    const withDefault = (id: string) => id === 'work' || id === '__default__'
+    expect(isAccountFixed('__default__', false, withDefault)).toBe(true)
+    expect(isAccountFixed('__default__', true, withDefault)).toBe(false)
+  })
 })
 
 describe('restoreSpawnPin: a restore decides the pin only once the account dirs are known', () => {
@@ -119,6 +125,12 @@ describe('restoreSpawnPin: a restore decides the pin only once the account dirs 
     expect(await restoreSpawnPin('old', true, g.signed, g.gate)).toBeUndefined()
     expect(g.gate.load).toHaveBeenCalledTimes(1)
     expect(g.gate.disclose).not.toHaveBeenCalled()
+  })
+
+  it('waits for a pane saved on the built-in Default too: since 0.2.51 Default has a folder (VM retest)', async () => {
+    const g = gate(['__default__'])
+    expect(await restoreSpawnPin('__default__', true, g.signed, g.gate)).toBeUndefined()
+    expect(g.gate.load).toHaveBeenCalledTimes(1)
   })
 
   it('once loaded, decides exactly as accountSpawnPin and does not load again', async () => {

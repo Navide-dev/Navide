@@ -133,7 +133,7 @@ export async function restoreSpawnPin(
   dirSignedIn: (id: string) => boolean,
   gate: AccountDirsGate,
 ): Promise<string | undefined> {
-  if (pin && pin !== DEFAULT_SLOT_ID && following && !gate.loaded()) {
+  if (pin && following && !gate.loaded()) {
     await gate.load()
     if (!gate.loaded()) gate.disclose(pin)
   }
@@ -147,7 +147,7 @@ export function isAccountFixed(
   following: boolean,
   dirSignedIn: (id: string) => boolean,
 ): boolean {
-  return !following && !!pin && pin !== DEFAULT_SLOT_ID && dirSignedIn(pin)
+  return !following && !!pin && dirSignedIn(pin)
 }
 
 /**

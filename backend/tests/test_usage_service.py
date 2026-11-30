@@ -3718,6 +3718,55 @@ async def test_a_parked_account_with_its_own_config_dir_is_measured_live(
     assert payload["accounts"]["claude"][active["id"]]["windows"][0]["usedPercent"] == 10
 
 
+class _HomeOwnerVault(_AccountDirVault):
+    """Scheme A (plan fb667e): one account owns the real ~/.claude."""
+
+    def __init__(self, slots, signed_in_dirs, owner: str):
+        super().__init__(slots, signed_in_dirs)
+        self.owner = owner
+
+    def claude_home_owner(self) -> str:
+        return self.owner
+
+
+async def test_each_account_is_measured_where_its_one_login_lives(tmp_path, monkeypatch):
+    """VM retest 0.2.51: after the migration Account B owns ~/.claude while the
+    built-in Default is active and runs in its own folder. The ~/.claude
+    reading is B's, never the active account's, and Default is read from its
+    own folder — so failover has a current figure for every candidate."""
+    store = _isolated_store(tmp_path)
+    owner = store.create(agent_key="claude", name="B")
+    other = store.create(agent_key="claude", name="C")
+    store.set_default("claude", None)
+    vault = _HomeOwnerVault({}, {"__default__", other["id"]}, owner["id"])
+    monkeypatch.setattr(us, "_get_profiles_store", lambda: store)
+    monkeypatch.setattr(us, "_get_credential_vault", lambda: vault)
+
+    async def fake_claude(home):
+        return us._snapshot("claude", "ok", windows=[us._window("session", "Session", 10, None)])
+
+    read_dirs: list[Path] = []
+
+    async def fake_dir(directory):
+        read_dirs.append(directory)
+        used = 30 if directory.name == "__default__" else 50
+        return us._snapshot("claude", "ok", windows=[us._window("session", "Session", used, None)])
+
+    monkeypatch.setattr(us, "fetch_claude", fake_claude)
+    monkeypatch.setattr(us, "fetch_claude_account_dir", fake_dir)
+    _stub_non_claude_fetchers(monkeypatch)
+
+    svc = us.UsageService(cache_path=tmp_path / "usage-cache.json")
+    payload = await svc.poll_once(tmp_path)
+
+    rows = payload["accounts"]["claude"]
+    assert sorted(read_dirs) == sorted([Path("/account-dirs") / "__default__", Path("/account-dirs") / other["id"]])
+    assert rows[owner["id"]]["windows"][0]["usedPercent"] == 10
+    assert rows["__default__"]["windows"][0]["usedPercent"] == 30
+    assert rows[other["id"]]["windows"][0]["usedPercent"] == 50
+    assert all(rows[s]["stale"] is False for s in (owner["id"], "__default__", other["id"]))
+
+
 class _DeadDirVault(_AccountDirVault):
     """Account dirs, some holding a login that can no longer sign in."""
 

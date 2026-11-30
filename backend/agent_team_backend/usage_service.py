@@ -304,6 +304,21 @@ def _get_credential_vault():
         return None
 
 
+def _claude_home_owner(fallback: str) -> str:
+    """The claude account whose login lives in the real ``~/.claude`` — the
+    one a read of that home measures — or ``fallback`` for a vault that
+    keeps no owner. Blocking (the account store is a file)."""
+    owner_of = getattr(_get_credential_vault(), "claude_home_owner", None)
+    if not callable(owner_of):
+        return fallback
+    try:
+        owner = owner_of()
+        return owner if isinstance(owner, str) and owner else fallback
+    except Exception as err:  # noqa: BLE001 — measure as before rather than not at all
+        log.warning("claude ~/.claude owner lookup failed: %s", err)
+        return fallback
+
+
 # ── Login watch ─────────────────────────────────────────────────────────────
 # A login pane just spawned into a profile's isolated login home. Poll that
 # home on a short interval so the account row flips to signed-in the moment
@@ -1356,7 +1371,7 @@ class UsageService:
         def _lookup() -> list[tuple[str, Path]]:
             found: list[tuple[str, Path]] = []
             for slot_id in slot_ids:
-                if slot_id == "__default__":
+                if slot_id == "__default__" and _claude_home_owner("__default__") == slot_id:
                     continue
                 if is_api_key_slot is not None and is_api_key_slot("claude", slot_id):
                     continue  # Reading /usage there would boot a CLI on the key.
@@ -1381,7 +1396,7 @@ class UsageService:
         def _lookup() -> list[str]:
             dead: list[str] = []
             for slot_id in slot_ids:
-                if slot_id == "__default__":
+                if slot_id == "__default__" and _claude_home_owner("__default__") == slot_id:
                     continue
                 try:
                     if state_of(slot_id) == "ended":
@@ -1455,8 +1470,12 @@ class UsageService:
                 claude_active = "__default__"
             else:
                 claude_active, credentials = claude_accounts
-                parked_slots = [s for s in credentials if s != claude_active]
-            claude_coros = {claude_active: lambda: fetch_claude(home)}
+            # The real ~/.claude holds one account's login (plan fb667e,
+            # scheme A): its owner's, which need not be the active account.
+            claude_home = await asyncio.to_thread(_claude_home_owner, claude_active)
+            if claude_accounts is not None:
+                parked_slots = [s for s in credentials if s != claude_home]
+            claude_coros = {claude_home: lambda: fetch_claude(home)}
             # A parked account that signed in inside its own config dir is not
             # parked for measuring: its /usage read runs on that dir. One at a
             # time — each read boots a whole Claude Code.
@@ -1568,8 +1587,8 @@ class UsageService:
                 continue
             cache_changed = self._record_claude_snapshot(slot_id, snap) or cache_changed
             self._notify_failover("claude", slot_id, snap)
-            await self._tell_claude_login(slot_id, snap, account_dir=slot_id != claude_active)
-            if slot_id == claude_active and len(claude_tasks) > 1:
+            await self._tell_claude_login(slot_id, snap, account_dir=slot_id != claude_home)
+            if slot_id == claude_home and len(claude_tasks) > 1:
                 # The badges follow `usage.changed`, which otherwise waits for
                 # every parked read (each a whole Claude Code boot): publish the
                 # active account's figure the moment it lands.
