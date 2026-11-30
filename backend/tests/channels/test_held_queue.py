@@ -160,7 +160,9 @@ async def test_status_text_follows_the_navide_language(env: Env) -> None:
 
 async def test_status_never_shows_a_piece_of_a_secret_cut_at_the_limit(env: Env, monkeypatch) -> None:
     monkeypatch.setattr(redact._filter, "_secrets", set())
-    secret = secrets.token_hex(16)  # built at run time, never a real credential
+    # Built at run time, never a real credential. Only uppercase letters the
+    # status never holds in a row, so a 6-character piece in it can only be a leak.
+    secret = "".join(secrets.choice("JKQVWXZ") for _ in range(32))
     redact.add_secret(secret)
     # Raw, the secret straddles the status cut: a cut before redaction would leave its head.
     head = "w" * (mgr_mod.STATUS_LAST_CHARS - 15)

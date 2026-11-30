@@ -29,9 +29,15 @@ async def call() -> dict[str, Any]:
     return session.sent[-1]
 
 
+# The secret uses only uppercase letters the answer never holds in a row (no
+# hex, no digits, no timestamp or key name can form a 4-letter run of them), so
+# a 4-character piece found in the answer or the log can only be a leak.
+SECRET_ALPHABET = "JKQVWXZ"
+
+
 def fake_token(prefix: str) -> str:
     # Built at run time so no token-shaped literal sits in the repository.
-    return prefix + "-" + secrets.token_hex(16)
+    return prefix + "-" + "".join(secrets.choice(SECRET_ALPHABET) for _ in range(32))
 
 
 class Profiles:
