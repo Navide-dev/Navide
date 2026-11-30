@@ -4807,8 +4807,8 @@
           "h1": "새 pane 열기",
           "p1": "입구는 <strong>＋</strong> 버튼이에요. 사이드바의 작업 영역 헤더 행과 모든 그룹 헤더 행에 하나씩 있어요(차이는 새 pane이 어느 그룹에 들어가느냐뿐이에요). 누르면 작은 메뉴가 열려요:",
           "addMenu": {
-            "bot": "맨 위는 <strong>Navide bot</strong> 블록이며, <em>Navide bot 만들기…</em>를 누르면 만들기 대화 상자가 열려요. 메뉴에는 역할 드롭다운이 없어요. pane은 역할 없이 열리고, 헤더의 <strong>역할 ▾</strong>에서 역할을 정해요.",
-            "cliList": "그 아래 목록은 제목이 붙은 두 블록으로 나뉘어요. <strong>{cli}</strong>에는 코딩용 CLI가 있고, 설치되지 않은 것은 따로 표시돼요. <strong>{agents}</strong>에는 상주 에이전트(OpenClaw, Hermes Agent)가 이름으로 나열되는데, 열려 있는 것을 고르면 그쪽으로 전환되고 닫힌 것을 고르면 이전 대화를 이어서 열어요. 이름을 먼저 입력받는 <em>새로 만들기 …</em> 항목도 있고, ACP 에이전트도 여기에 표시돼요. 목록 아래에는 Grok Bot, dots 같은 클라우드 에이전트는 Navide 플러그인으로 제공된다는 안내가 있어요.",
+            "bot": "맨 위는 <strong>Navide bot</strong> 카드 <em>Navide bot 만들기…</em>이며, 누르면 만들기 대화 상자가 열려요. 메뉴에는 역할 드롭다운이 없어요. pane은 역할 없이 열리고, 헤더의 <strong>역할 ▾</strong>에서 역할을 정해요.",
+            "cliList": "그 아래 <strong>{cli}</strong>에는 먼저 검색 상자가 있고, 코딩용 CLI가 타일로 나열돼요. 사이드바가 넓으면 두 열, 좁으면 한 열이에요. 설치된 CLI가 먼저 나오고, 설치되지 않은 것은 <em>더 보기</em> 안에 있으며, 검색하면 둘 다 표시돼요. 화살표 키로 타일 사이를 이동하고, 검색 상자에서 Enter를 누르면 첫 번째 결과가 열리며, Esc로 메뉴를 닫아요. <strong>{agents}</strong>에는 상주 에이전트(OpenClaw, Hermes Agent)가 이름으로 나열되는데, 열려 있는 것을 고르면 그쪽으로 전환되고 닫힌 것을 고르면 이전 대화를 이어서 열어요. 이름을 먼저 입력받는 <em>새로 만들기 …</em> 항목도 있고, ACP 에이전트도 여기에 표시돼요. 목록 아래에는 Grok Bot, dots 같은 클라우드 에이전트는 Navide 플러그인으로 제공된다는 안내가 있어요.",
             "terminal": "맨 아래에 <strong>터미널</strong>(agent가 없는 일반 터미널)과 <strong>수동 생성…</strong>이 있어요.",
             "sshRemote": "<strong>설정 → 일반 → 실험 기능 → 원격 컨테이너 pane</strong>을 켜면 <strong>터미널</strong> 아래에 <strong>SSH Remote…</strong>가 나타나요. 호스트, 사용자, 포트(기본 22), 개인 키 경로를 입력하고, 최근 연결은 이 컴퓨터에만 저장돼요. 키는 경로만 저장하고 읽거나 복사하지 않으며, SSH agent 전달은 꺼진 상태로 유지돼요. 연결을 누르면 호스트를 확인하고 그곳에서 셸이 실행되는 터미널 pane을 열어요. 연결이 끊기면 pane이 알아서 다시 연결해요. 원격 폴더에서 Claude, Codex 등 다른 CLI를 열 수도 있으며, 그 호스트에서의 자체 로그인을 사용합니다(계정 전환과 할당량 자동 전환에는 참여하지 않음). SSH 패널은 다시 시작한 뒤 복원됩니다."
           },
@@ -8329,7 +8329,7 @@
     "restart-preserved": "기존 pipeline.log는 보존돼요(이벤트가 계속 추가돼요). 프로젝트 데이터베이스(navide.db)의 단계 기록은 대기 상태로 초기화돼요.",
     "pin": "고정",
     "unpin": "고정 해제",
-    "empty-stage-lead": "이 탭에서 작업을 시작하려면 agent를 여세요. 사이드바에서 CLI와 역할을 선택하세요.",
+    "empty-stage-lead": "이 탭에서 작업을 시작하려면 agent를 여세요. CLI는 사이드바에서 선택하고, 역할은 pane 헤더에서 정할 수 있어요.",
     "set-workspace-pipeline": "먼저 왼쪽에서 작업 영역과 (pipeline의 경우) 작업 설명을 설정하세요.",
     "agent-history": "Agent 기록",
     "search-history": "기록 검색…",

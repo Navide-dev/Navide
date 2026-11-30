@@ -4807,8 +4807,8 @@
           "h1": "Opening a new pane",
           "p1": "The entry point is the <strong>＋</strong> button — there is one on the sidebar's workspace header row and one on every group header row (the only difference is which group the new pane lands in). Pressing it opens a small menu:",
           "addMenu": {
-            "bot": "At the top is the <strong>Navide bot</strong> block; <em>Create Navide bot…</em> opens the dialog for a new one. The menu has no role picker: a pane opens with no role, and the <strong>Role ▾</strong> chip in its header sets one.",
-            "cliList": "Below it the list is split into two headed blocks. <strong>{cli}</strong> holds the coding CLIs, with the ones that are not installed marked as such. <strong>{agents}</strong> lists your standing agents (OpenClaw, Hermes Agent) by name — picking an open one switches to it, picking a closed one resumes it — plus a <em>New …</em> entry that asks for a name first; ACP agents are listed there too. A note under the list points out that cloud agents such as Grok Bot and dots come as Navide plugins.",
+            "bot": "At the top is the <strong>Navide bot</strong> card, <em>Create Navide bot…</em>, which opens the dialog for a new one. The menu has no role picker: a pane opens with no role, and the <strong>Role ▾</strong> chip in its header sets one.",
+            "cliList": "Below it, <strong>{cli}</strong> starts with a search box, then shows the coding CLIs as tiles — two columns when the sidebar is wide enough, one when it is narrow. Installed CLIs come first; the ones that are not installed wait behind <em>More</em>, and a search lists both. The arrow keys move between tiles, Enter in the search box opens the first match, and Esc closes the menu. <strong>{agents}</strong> lists your standing agents (OpenClaw, Hermes Agent) by name — picking an open one switches to it, picking a closed one resumes it — plus a <em>New …</em> entry that asks for a name first; ACP agents are listed there too. A note under the list points out that cloud agents such as Grok Bot and dots come as Navide plugins.",
             "terminal": "At the bottom are <strong>Terminal</strong> (a plain terminal with no agent attached) and <strong>Manual spawn…</strong>.",
             "sshRemote": "With <strong>Settings → General → Experimental features → Remote container panes</strong> on, <strong>SSH Remote…</strong> appears below <strong>Terminal</strong>. It takes a host, user, port (22 by default) and a private key path, and keeps recent connections on this computer. Only the key's path is saved; the key is never read or copied, and SSH agent forwarding stays off. Connect checks the host and opens a terminal pane whose shell runs there; if the connection drops, the pane reconnects on its own. It can also open Claude, Codex or another CLI in a remote folder, using its own sign-in on that host (no account switching or quota failover), and SSH panes are restored after a restart."
           },
@@ -8329,7 +8329,7 @@
     "restart-preserved": "Existing pipeline.log is preserved (events keep appending). The stage records in the project database (navide.db) will be reset to pending.",
     "pin": "Pin",
     "unpin": "Unpin",
-    "empty-stage-lead": "Open an agent to start working in this tab. Pick its CLI and role in the sidebar.",
+    "empty-stage-lead": "Open an agent to start working in this tab. Pick its CLI in the sidebar; its role can be set from the pane header.",
     "set-workspace-pipeline": "Set workspace + (for pipeline) task description on the left first.",
     "agent-history": "Agent History",
     "search-history": "Search history…",
