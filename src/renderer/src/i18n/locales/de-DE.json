@@ -4807,8 +4807,8 @@
           "h1": "Einen neuen Bereich öffnen",
           "p1": "Der Einstieg ist die Schaltfläche <strong>＋</strong> – es gibt eine in der Arbeitsbereichs-Kopfzeile der Seitenleiste und eine in jeder Gruppen-Kopfzeile (der einzige Unterschied ist, in welcher Gruppe der neue Bereich landet). Ein Klick öffnet ein kleines Menü:",
           "addMenu": {
-            "bot": "Oben steht der Block <strong>Navide bot</strong>; <em>Create Navide bot…</em> öffnet den Dialog für einen neuen. Das Menü hat keine Rollenauswahl: Ein Bereich öffnet sich ohne Rolle, die Rolle setzen Sie über <strong>Rolle ▾</strong> in seiner Kopfzeile.",
-            "cliList": "Darunter ist die Liste in zwei Blöcke mit Überschrift geteilt. <strong>{cli}</strong> enthält die Coding-CLIs; nicht installierte sind entsprechend markiert. <strong>{agents}</strong> listet Ihre dauerhaften Agents (OpenClaw, Hermes Agent) nach Namen auf – ein geöffneter wird angezeigt, ein geschlossener setzt sein Gespräch fort – dazu einen Eintrag <em>Neu …</em>, der zuerst nach einem Namen fragt; ACP-Agents stehen ebenfalls dort. Ein Hinweis unter der Liste erklärt, dass Cloud-Agents wie Grok Bot und dots als Navide-Plug-ins kommen.",
+            "bot": "Oben steht die Karte <strong>Navide bot</strong> – <em>Navide bot erstellen…</em> öffnet den Dialog für einen neuen. Das Menü hat keine Rollenauswahl: Ein Bereich öffnet sich ohne Rolle, die Rolle setzen Sie über <strong>Rolle ▾</strong> in seiner Kopfzeile.",
+            "cliList": "Darunter beginnt <strong>{cli}</strong> mit einem Suchfeld und zeigt die Coding-CLIs als Kacheln – zweispaltig, wenn die Seitenleiste breit genug ist, sonst einspaltig. Installierte CLIs stehen vorn; nicht installierte warten hinter <em>Mehr</em>, und eine Suche zeigt beide. Mit den Pfeiltasten wechseln Sie zwischen Kacheln, Enter im Suchfeld öffnet den ersten Treffer, Esc schließt das Menü. <strong>{agents}</strong> listet Ihre dauerhaften Agents (OpenClaw, Hermes Agent) nach Namen auf – ein geöffneter wird angezeigt, ein geschlossener setzt sein Gespräch fort – dazu einen Eintrag <em>Neu …</em>, der zuerst nach einem Namen fragt; ACP-Agents stehen ebenfalls dort. Ein Hinweis unter der Liste erklärt, dass Cloud-Agents wie Grok Bot und dots als Navide-Plug-ins kommen.",
             "terminal": "Unten stehen <strong>Terminal</strong> (ein einfaches Terminal ohne Agent) und <strong>Manuell starten</strong>.",
             "sshRemote": "Mit <strong>Einstellungen → Allgemein → Experimentelle Funktionen → Remote-Container-Bereiche</strong> erscheint unter <strong>Terminal</strong> der Eintrag <strong>SSH Remote…</strong>. Er fragt Host, Benutzer, Port (standardmäßig 22) und den Pfad zum privaten Schlüssel ab und speichert letzte Verbindungen nur auf diesem Computer. Gespeichert wird nur der Schlüsselpfad; der Schlüssel wird nie gelesen oder kopiert, und die SSH-Agent-Weiterleitung bleibt aus. Verbinden prüft den Host und öffnet einen Terminalbereich, dessen Shell dort läuft; reißt die Verbindung ab, verbindet er sich von selbst neu. Es kann auch Claude, Codex oder eine andere CLI in einem entfernten Ordner öffnen, mit deren eigener Anmeldung auf dem Host (ohne Kontowechsel und automatischen Kontingentwechsel); SSH-Bereiche werden nach einem Neustart wiederhergestellt."
           },
@@ -8329,7 +8329,7 @@
     "restart-preserved": "Die vorhandene pipeline.log bleibt erhalten (Ereignisse werden weiter angehängt). Die Stufeneinträge in der Projektdatenbank (navide.db) werden auf „ausstehend“ zurückgesetzt.",
     "pin": "Anheften",
     "unpin": "Lösen",
-    "empty-stage-lead": "Öffnen Sie einen Agent, um in diesem Tab zu arbeiten. Wählen Sie seine CLI und Rolle in der Seitenleiste.",
+    "empty-stage-lead": "Öffnen Sie einen Agent, um in diesem Tab zu arbeiten. Wählen Sie seine CLI in der Seitenleiste; die Rolle legen Sie in der Kopfzeile des Bereichs fest.",
     "set-workspace-pipeline": "Legen Sie zuerst links den Arbeitsbereich und (für Pipelines) die Aufgabenbeschreibung fest.",
     "agent-history": "Agent-Verlauf",
     "search-history": "Verlauf durchsuchen …",
@@ -13180,7 +13180,7 @@
       "retire-failed": "The old pane could not be put away; close it yourself when you are done."
     },
     "create": {
-      "title": "Create Navide bot",
+      "title": "Navide bot erstellen",
       "upgrade-title": "Upgrade to commander",
       "name": "Name",
       "name-placeholder": "e.g. Release commander",

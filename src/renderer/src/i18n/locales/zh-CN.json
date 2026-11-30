@@ -4807,8 +4807,8 @@
           "h1": "开一个新分格",
           "p1": "入口是 <strong>＋</strong> 按钮，侧栏的工作区标题栏和每个群组标题栏上各有一颗（差别只在新分格落在哪个群组）。按下去会开一个小菜单：",
           "addMenu": {
-            "bot": "最上面是 <strong>Navide bot</strong> 区块，<em>创建 Navide bot…</em> 会打开创建对话框。菜单没有角色下拉：分格开出来时没有角色，要用分格标题栏的 <strong>角色 ▾</strong> 设置。",
-            "cliList": "下面的列表分成两个带标题的区块。<strong>{cli}</strong> 是写代码用的 CLI，未安装的会标示出来。<strong>{agents}</strong> 按名字列出你的常驻 Agent（OpenClaw、Hermes Agent）：已打开的点击后切换过去，已关闭的点击后接续原来的对话；另有一个<em>新建 …</em>，会先请你起名字。ACP Agent 也列在这一区。列表下方有一行提示：Grok Bot、dots 这类云端 Agent 以 Navide 插件的形式提供。",
+            "bot": "最上面是 <strong>Navide bot</strong> 卡片<em>创建 Navide bot…</em>，点击后会打开创建对话框。菜单没有角色下拉：分格开出来时没有角色，要用分格标题栏的 <strong>角色 ▾</strong> 设置。",
+            "cliList": "下面的 <strong>{cli}</strong> 先是搜索框，接着把写代码用的 CLI 排成格子：侧栏够宽时两栏，窄时一栏。已安装的排在前面，未安装的收在<em>更多</em>里，搜索时两者都会列出。方向键可以在格子间移动，在搜索框按 Enter 会打开第一个结果，按 Esc 关闭菜单。<strong>{agents}</strong> 按名字列出你的常驻 Agent（OpenClaw、Hermes Agent）：已打开的点击后切换过去，已关闭的点击后接续原来的对话；另有一个<em>新建 …</em>，会先请你起名字。ACP Agent 也列在这一区。列表下方有一行提示：Grok Bot、dots 这类云端 Agent 以 Navide 插件的形式提供。",
             "terminal": "最下面是 <strong>Terminal</strong>（开一般终端，不挂 agent）与 <strong>启动 Agent…</strong>。",
             "sshRemote": "在 <strong>设置 → 一般 → 实验功能 → 远程容器分格</strong> 打开后，<strong>终端</strong> 下方会多出 <strong>SSH Remote…</strong>：填写主机、用户、端口（默认 22）与私钥路径，最近连接只存在这台电脑。只记住私钥的路径，不会读取或复制私钥，SSH agent 转发保持关闭。点击“连接”会检查主机，然后打开一个在那台主机上运行 shell 的终端分格；连接中断时会自动重新连接。也可以在远程文件夹打开 Claude、Codex 或其他 CLI，使用它在那台主机上自己的登录（不参与账号切换与额度自动切换）；Navide 重启后会还原 SSH 分格。"
           },
@@ -8329,7 +8329,7 @@
     "restart-preserved": "现有 pipeline.log 保留（事件持续附加）。项目数据库（navide.db）中的阶段记录将重设为待运行。",
     "pin": "固定",
     "unpin": "取消固定",
-    "empty-stage-lead": "打开一个 Agent，就能在这个标签页开始工作。CLI 与角色在左侧选择。",
+    "empty-stage-lead": "打开一个 Agent，就能在这个标签页开始工作。CLI 在左侧选择，角色可在分格标题栏设置。",
     "set-workspace-pipeline": "请先在左侧设置工作区 + （流程所需的）任务描述。",
     "agent-history": "Agent 历史记录",
     "search-history": "搜索历史记录…",
