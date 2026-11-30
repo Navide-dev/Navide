@@ -85,7 +85,8 @@ describe('public plugin packages', () => {
     // publishConfig.provenance needs a CI runner; the local path opts out.
     expect(source).toContain('--provenance=false')
     expect(source).toContain('test-fixtures')
-  })
+    // Spawns git and bash, which can take over 5s on a loaded Windows runner.
+  }, 30_000)
 
   it('publish the Python plugin SDK at its API_VERSION, from a token-free script and an inactive draft', () => {
     const pyproject = readFileSync('packages/plugin-sdk-python/pyproject.toml', 'utf8')
