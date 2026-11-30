@@ -28,7 +28,7 @@ import UsageBadge from './UsageBadge.vue'
 import PaneChannelButton from './PaneChannelButton.vue'
 import PaneGuardBadge from './PaneGuardBadge.vue'
 import CliRiskPill from './CliRiskPill.vue'
-import { useCommanders } from '../composables/useCommanders'
+import { dispatchedNodes, useCommanders } from '../composables/useCommanders'
 import { commanderStateClass } from '../lib/commanderView'
 import { cliRiskKey } from '../composables/useResourceUsage'
 import type { CliRiskAnalysisSpawn } from '../lib/cliRiskAnalysisPrompt'
@@ -775,7 +775,9 @@ const commanderIdentityLine = computed(() => {
   const jobs = c.bindings.filter((b) => b.kind === 'scheduler_job').length
   if (chats) parts.push(t('commander.identity.chats', { count: chats }))
   if (jobs) parts.push(t('commander.identity.schedules', { count: jobs }))
-  const dispatched = Object.values(c.dispatch_counts).reduce((a, b) => a + b, 0)
+  // The tree, like the sidebar and the dispatch tree: dispatch_counts is only
+  // as fresh as the last summary, and a new dispatch sends none.
+  const dispatched = dispatchedNodes(commanders.trees.value[c.id]).filter((n) => !n.closed_at).length
   parts.push(t('commander.identity.dispatched', { count: dispatched }))
   return parts.join(' · ')
 })
