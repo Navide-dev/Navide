@@ -107,7 +107,7 @@ Founder Dogfooding を Customer Validation と表現してはなりません。F
 - Workspace ごとの State、Run Event、Handoff、対応する Token Summary は `.agent-team/` に保存されます。
 - Navide は Editor、Diff、Terminal、Diagnostics、Git、Test、Review Surface を提供します。
 - Navide は Local-first で、Navide Account を必要としません。
-- Navide は Apple silicon 上の macOS 13+、Linux x64、x64 および Arm 版 Windows をサポートします。各リリースでは Developer ID 証明書で署名し Apple の Notarization を受けた macOS 向けダウンロード、Windows x64 と Arm64 のインストーラー、Linux x64 パッケージ、および Source Installation を提供します。Windows ビルドはまだコード署名されていません。
+- Navide は Apple silicon 上の macOS 13+、Windows 10 22H2（ビルド 19045）以降または Windows 11（x64 / Arm）、glibc 2.35 以降の Linux x64（Ubuntu 22.04+、Debian 12+、Fedora 36+） をサポートします。各リリースでは Developer ID 証明書で署名し Apple の Notarization を受けた macOS 向けダウンロード、Windows x64 と Arm64 のインストーラー、Linux x64 パッケージ、および Source Installation を提供します。Windows ビルドはまだコード署名されていません。
 - Navide の創設者は Navide 開発の主要環境として利用しています。
 
 ## ラベルが必要な方向性の主張

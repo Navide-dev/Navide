@@ -2,7 +2,7 @@
 
 [English](../en-US/getting-started.md) | 繁體中文 | [日本語](../ja-JP/getting-started.md) | [文件中心](README.md)
 
-Navide 支援配備 Apple 晶片且執行 macOS 13 以上版本的 Mac，以及 Linux x64 與 x64／Arm 版 Windows。[最新的 GitHub Release](https://github.com/Navide-dev/Navide/releases/latest) 提供 macOS 的 DMG 與 ZIP 下載（已經 Developer ID 簽章與 Apple Notarization）、Windows x64 與 Arm64 的 NSIS 安裝程式，以及 Linux x64 的 AppImage 與 `.deb`。GitHub 下載很慢或失敗時，同一批檔案也由 dl.navide.dev 鏡像提供——README 的下載清單先連到鏡像，每個檔案旁另有「GitHub」連結，navide.dev 官網在鏡像可達時會自動改用它。
+Navide 支援配備 Apple 晶片且執行 macOS 13 以上版本的 Mac、Windows 10 22H2（組建 19045）以上或 Windows 11（x64／Arm），以及 glibc 2.35 以上的 Linux x64（Ubuntu 22.04+、Debian 12+、Fedora 36+）。[最新的 GitHub Release](https://github.com/Navide-dev/Navide/releases/latest) 提供 macOS 的 DMG 與 ZIP 下載（已經 Developer ID 簽章與 Apple Notarization）、Windows x64 與 Arm64 的 NSIS 安裝程式，以及 Linux x64 的 AppImage 與 `.deb`。GitHub 下載很慢或失敗時，同一批檔案也由 dl.navide.dev 鏡像提供——README 的下載清單先連到鏡像，每個檔案旁另有「GitHub」連結，navide.dev 官網在鏡像可達時會自動改用它。
 
 若要在 macOS 安裝，請下載 DMG、將 Navide 複製到「應用程式」，接著正常開啟即可，無需繞過 Gatekeeper。
 
@@ -21,7 +21,7 @@ x64 提供兩種套件：
 
 ## 從原始碼安裝的前置需求
 
-- 配備 Apple 晶片的 macOS 13+、Linux x64，或 x64／Arm 版 Windows
+- 配備 Apple 晶片的 macOS 13+、Windows 10 22H2（組建 19045）以上或 Windows 11（x64／Arm），或 glibc 2.35 以上的 Linux x64（Ubuntu 22.04+、Debian 12+、Fedora 36+）
 - Bun（版本固定於 `.bun-version`），用於日常開發。pnpm 10.x 搭配 Node.js 22 仍可使用，`./release.sh` 與 `./build.sh` 也使用它；完整的 `bun run test:run` 中有一個測試需要 pnpm 10.x（見「開發檢查」）
 - Python 3.12+
 - uv 0.11+

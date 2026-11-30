@@ -153,7 +153,7 @@ Local-first は常に完全オフラインという意味ではありません�
 
 ## Navide を試す
 
-Navide は Apple silicon 上の macOS 13 以降、Linux x64、x64 および Arm 版 Windows をサポートします。v0.2.50 では Developer ID で署名され Apple の Notarization を通過した macOS 版に加え、Windows x64 と Arm64 の Installer、および Linux x64 Package を提供しています。
+Navide は Apple silicon 上の macOS 13 以降、Windows 10 22H2（ビルド 19045）以降または Windows 11（x64 / Arm）、glibc 2.35 以降の Linux x64（Ubuntu 22.04+、Debian 12+、Fedora 36+） をサポートします。v0.2.50 では Developer ID で署名され Apple の Notarization を通過した macOS 版に加え、Windows x64 と Arm64 の Installer、および Linux x64 Package を提供しています。
 
 - [DMG をダウンロード](https://dl.navide.dev/releases/v0.2.50/Navide-0.2.50-arm64.dmg) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.50/Navide-0.2.50-arm64.dmg))
 - [ZIP をダウンロード](https://dl.navide.dev/releases/v0.2.50/Navide-0.2.50-arm64.zip) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.50/Navide-0.2.50-arm64.zip))
