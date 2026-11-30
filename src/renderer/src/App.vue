@@ -13947,7 +13947,9 @@ async function agentPaneAccountSwitch(args: Record<string, unknown>, callerPaneI
         name: pane.messagingName || pane.customName || id,
         isLogin: !!pane.isLogin,
         fixed,
-        profileId: fixed ? (pane.profileId ?? null) : cliProfilesApi.defaultProfileId(pane.agentKey),
+        // The account it runs on now: a following pane until its restart
+        // lands is still on the one it spawned on.
+        profileId: pane.profileId ?? cliProfilesApi.defaultProfileId(pane.agentKey),
       }
     },
     dirSignedIn: followDirSignedIn,

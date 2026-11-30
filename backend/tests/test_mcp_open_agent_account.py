@@ -46,7 +46,7 @@ class _Vault:
     def __init__(self, signed_in: set[str]) -> None:
         self.signed_in = signed_in
 
-    def account_dir_signed_in(self, slot_id: str) -> bool:
+    def claude_signed_in(self, slot_id: str) -> bool:
         return slot_id in self.signed_in
 
     def __getattr__(self, name: str) -> Any:
@@ -89,6 +89,18 @@ class _Terminals:
         tid = f"t-{pane_id}"
         metadata = {ACCOUNT_DIR_METADATA_KEY: account_dir} if account_dir else {}
         self.owner.terminals[tid] = SimpleNamespace(pane_id=pane_id, closed=False, metadata=metadata)
+        self.owners[tid] = self.owner
+
+    def add_claude(self, pane_id: str, account: str, *, fixed: bool) -> None:
+        """A claude pane as scheme A spawns it: in its account's folder, fixed
+        there or following the active account (plan fb667e)."""
+        tid = f"t-{pane_id}"
+        metadata = {
+            ACCOUNT_DIR_METADATA_KEY: account, "profile_id": account,
+            "credential_source": "account-dir" if fixed else "vault",
+        }
+        self.owner.terminals[tid] = SimpleNamespace(
+            pane_id=pane_id, closed=False, agent_key="claude", metadata=metadata)
         self.owners[tid] = self.owner
 
 
@@ -247,3 +259,28 @@ async def test_an_account_not_signed_in_inside_its_folder_needs_the_user(world: 
     assert result["error_code"] == "needs-user"
     assert "cli_account_sign_in" in result["error"]
     assert world.events == []
+
+
+@pytest.mark.asyncio
+async def test_the_default_account_with_a_signed_in_folder_opens_the_pane_there(world: SimpleNamespace) -> None:
+    # Plan fb667e, scheme A: once another account owns ~/.claude, Default has
+    # its own folder and is chosen like any account.
+    world.vault.signed_in.add("__default__")
+
+    result = await _open(world, _ctx("pa"), account="__default__")
+
+    assert world.events[-1]["payload"]["profile_id"] == "__default__"
+    assert result["account"]["fixed"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_following_pane_in_an_account_folder_hands_down_no_pin(world: SimpleNamespace) -> None:
+    # Every scheme A claude pane runs in some account's folder; only a pane
+    # fixed there hands it down, a following one opens a following child.
+    agent_messaging.register("pf", "follows", "/ws/alpha", agent_key="claude")
+    world.terminals.add_claude("pf", "__default__", fixed=False)
+
+    result = await _open(world, _ctx("pf"))
+
+    assert "profile_id" not in world.events[-1]["payload"]
+    assert "account" not in result

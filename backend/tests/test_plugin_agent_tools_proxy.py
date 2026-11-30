@@ -201,7 +201,11 @@ pytestmark = pytest.mark.asyncio
 #: the new commander_* tools are COMMANDER_CORE_TOOLS below.
 #: Re-pinned for 0.2.51 heavy-job deferral (previous pin 78142828…): the
 #: scheduler_upsert description documents policy.heavy. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "1d371b4719ae99070dd2c4239161afb7d5dd383fc1f1881af413dfc848a49145"
+#: Re-pinned for 0.2.51 one login per claude account (previous pin 1d371b47…):
+#: the cli_get_status description says which account a claude pane runs on and
+#: whether it follows, and cli_open_agent's that the built-in Default can be
+#: chosen once it has a folder of its own. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "1d9f4fc584090e65e00a560f5441f032248c1dcf1d3f2896d1d0c9733a684430"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -483,7 +487,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.49 kickoff verdicts (previous pin 300c1463…).
 #: Re-pinned with MAIN for 0.2.51 commanders (previous pin 6eeaee6e…).
 #: Re-pinned with MAIN for 0.2.51 heavy-job deferral (previous pin 3809ace6…).
-ACP_ON_TOOLS_LIST_SHA256 = "aec7501061d99b7f5afa2581fc74cb8013ae19534647ab39dffb4b87c9a0acf1"
+#: Re-pinned with MAIN for 0.2.51 one login per claude account (previous pin aec75010…).
+ACP_ON_TOOLS_LIST_SHA256 = "6c99e94e07c6c39a4d714da7b695e8619531b235407d91b0d9cba9e12f1f66de"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

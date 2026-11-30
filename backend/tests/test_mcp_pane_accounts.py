@@ -152,3 +152,40 @@ async def test_accounts_list_adds_panes_and_reads_the_store_once(world: _FakePro
 
     narrowed = await plan_mcp.cli_accounts_list(_ctx(), agent="codex")
     assert [row["paneId"] for row in narrowed["panes"]] == ["pc"]
+
+
+def _scheme_a_term(pane_id: str, account: str, *, home: bool, fixed: bool) -> SimpleNamespace:
+    """A claude terminal as scheme A spawns it (plan fb667e): ``profile_id``
+    is the account whose folder it runs in, the account-dir key only off
+    ~/.claude, ``credential_source`` "account-dir" only when fixed there."""
+    metadata: dict[str, Any] = {"profile_id": account,
+                                "credential_source": "account-dir" if fixed else "vault"}
+    if not home:
+        metadata[ACCOUNT_DIR_METADATA_KEY] = account
+    return SimpleNamespace(pane_id=pane_id, closed=False, agent_key="claude", metadata=metadata)
+
+
+@pytest.mark.parametrize(
+    ("account", "home", "fixed", "runs_on"),
+    [
+        # VM retest 0.2.51: a following pane in the home owner's ~/.claude
+        # (Account 14 owns it, Account 13 is active) runs on Account 14.
+        ("a14", True, False, "live"),
+        # ...and one in the built-in Default's own folder runs on Default,
+        # following, not "account-dir".
+        ("__default__", False, False, "live"),
+        # A pane fixed to an account stays "account-dir", ~/.claude or not.
+        ("a14", True, True, "account-dir"),
+        ("__default__", False, True, "account-dir"),
+    ],
+)
+def test_a_claude_pane_reports_the_account_whose_folder_it_runs_in(
+    world: _FakeProfilesStore, monkeypatch: pytest.MonkeyPatch,
+    account: str, home: bool, fixed: bool, runs_on: str,
+) -> None:
+    owner = _owner(t9=_scheme_a_term("ps", account, home=home, fixed=fixed))
+    monkeypatch.setattr(backend_app, "_PTY_OWNERS", {"t9": owner})
+
+    assert pane_accounts.pane_status_account("ps", "claude") == {
+        "profile_id": account, "runs_on": runs_on, "live_profile_id": "a13", "pin": "unknown",
+    }

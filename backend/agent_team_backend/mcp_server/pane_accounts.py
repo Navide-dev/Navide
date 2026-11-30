@@ -3,9 +3,9 @@
 Read-only: it reads what the backend already holds and changes nothing. Three
 facts, all existing state:
 
-  - the live terminal's ``account_dir_profile_id`` metadata, which the spawn
-    sets (and only the spawn) when the pane runs in a claude account's own
-    config dir (CLAUDE_CONFIG_DIR) instead of the vendor's live credential;
+  - the live terminal's metadata, which the spawn sets (and only the spawn):
+    for claude the account whose folder the pane runs in (``profile_id``) and
+    whether it is fixed there (``credential_source`` "account-dir");
   - the pane's bookkeeping pin (pane_account_history), the account it was
     filed under at spawn or by a failover re-bind;
   - the vendor's active account in the account store, which is whose
@@ -22,9 +22,13 @@ from typing import Any
 DEFAULT_ACCOUNT_ID = "__default__"
 
 
-def _account_dir_profile(pane_id: str) -> str:
-    """The claude account whose own config dir ``pane_id``'s live terminal
-    runs in, or "" when it runs on the live credential (or has no terminal)."""
+def _account_dir_profile(pane_id: str) -> tuple[str, bool]:
+    """``(account, fixed)`` for ``pane_id``'s live terminal: the claude account
+    whose folder it runs in (plan fb667e, scheme A: every claude pane runs in
+    one, the real ~/.claude for the account that owns it — the spawn records
+    it as ``profile_id``), and whether the pane is fixed there (an account
+    switch does not reach it). ``("", False)`` for a pane on a vendor's live
+    credential, or with no terminal."""
     from agent_team_backend import app
     from agent_team_backend.ws_handlers import ACCOUNT_DIR_METADATA_KEY
 
@@ -33,8 +37,13 @@ def _account_dir_profile(pane_id: str) -> str:
         term = lookup(tid) if callable(lookup) else None
         if term is None or getattr(term, "closed", False) or getattr(term, "pane_id", None) != pane_id:
             continue
-        return str(getattr(term, "metadata", {}).get(ACCOUNT_DIR_METADATA_KEY) or "")
-    return ""
+        metadata = getattr(term, "metadata", {}) or {}
+        in_dir = str(metadata.get(ACCOUNT_DIR_METADATA_KEY) or "")
+        if getattr(term, "agent_key", "") == "claude" and not metadata.get("login_profile_id"):
+            fixed = str(metadata.get("credential_source") or "") == "account-dir"
+            return str(metadata.get("profile_id") or in_dir), fixed
+        return in_dir, bool(in_dir)
+    return "", False
 
 
 def _live_profile(doc: dict[str, Any], agent_key: str) -> str:
@@ -51,10 +60,10 @@ def pane_account(pane_id: str, agent_key: str, doc: dict[str, Any]) -> dict[str,
     if agent_key not in SUPPORTED_AGENT_KEYS:
         return None
     live = _live_profile(doc, agent_key)
-    account_dir = _account_dir_profile(pane_id)
+    account_dir, fixed = _account_dir_profile(pane_id)
     return {
         "profile_id": account_dir or live,
-        "runs_on": "account-dir" if account_dir else "live",
+        "runs_on": "account-dir" if fixed else "live",
         "live_profile_id": live,
         "pin": app.pane_account_history.current_profile(pane_id),
     }

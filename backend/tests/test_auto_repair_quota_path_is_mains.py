@@ -88,9 +88,16 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: agents, then persists the default and bumps the epoch as before. Detection,
 #: ranking, the budget, the restart/resume transaction and the audit row are
 #: unchanged; every other vendor's swap is untouched.
+#: usage_service was updated deliberately again in 0.2.51 (VM retest of plan
+#: fb667e): each claude account's quota is read where its one login lives —
+#: the real ~/.claude for its owner (claude_home_owner), which need not be the
+#: active account, and its own config dir for every other account, the
+#: built-in Default included once another account owns ~/.claude. Before,
+#: the ~/.claude reading was filed under the active account and Default was
+#: never read, so failover had no figure for its candidates.
 MAIN_DIGESTS = {
     "usage_service": (
-        "dddb6c9eafefa53639ec87e5d592dcac5b79ffe10ee34ab2d828ddc6b7b1236f", D7_LOGIN_FUNCTIONS,
+        "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
         "1a20ab2a901c7b4505bf9eeef4470bbb1aecd534796d66df1137ec2079a1748f", frozenset(),

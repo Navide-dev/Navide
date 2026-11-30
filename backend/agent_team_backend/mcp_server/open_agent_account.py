@@ -46,18 +46,20 @@ def _refusal(error_code: str, error: str) -> dict[str, Any]:
 
 
 def _account_dir_of(pane_id: str) -> str:
-    """The claude account whose own folder ``pane_id``'s live terminal runs
-    in, or "" when it runs on the live login."""
-    from agent_team_backend import app
-    from agent_team_backend.ws_handlers import ACCOUNT_DIR_METADATA_KEY
+    """The claude account ``pane_id``'s live terminal is fixed to, or "" when
+    it follows the active account (pane_accounts reads both)."""
+    from agent_team_backend.mcp_server.pane_accounts import _account_dir_profile
 
-    for tid, owner in list(app._PTY_OWNERS.items()):  # noqa: SLF001
-        lookup = getattr(getattr(owner, "terminals", None), "get", None)
-        term = lookup(tid) if callable(lookup) else None
-        if term is None or getattr(term, "closed", False) or getattr(term, "pane_id", None) != pane_id:
-            continue
-        return str(getattr(term, "metadata", {}).get(ACCOUNT_DIR_METADATA_KEY) or "")
-    return ""
+    account, fixed = _account_dir_profile(pane_id)
+    return account if fixed else ""
+
+
+def _signed_in(slot_id: str) -> bool:
+    """Whether the account's one login can be used, wherever it lives (its
+    own folder, or the real ~/.claude for the account that owns it)."""
+    from agent_team_backend import app, claude_switch_dirs
+
+    return claude_switch_dirs.signed_in(app.credential_vault, slot_id)
 
 
 def resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key: str) -> Resolved | dict[str, Any]:
@@ -72,7 +74,7 @@ def resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key:
         parent = _account_dir_of(caller_pane_id)
         if not parent:
             return Resolved(INHERIT)
-        if not app.credential_vault.account_dir_signed_in(parent):
+        if not _signed_in(parent):
             return Resolved(INHERIT, advisory=(
                 f"inherit-account-dir-signed-out: the account you run on ({parent}) is no longer "
                 "signed in inside its own folder, so the new pane runs on the live login instead"
@@ -86,9 +88,12 @@ def resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key:
     if asked == DEFAULT_ACCOUNT_ID:
         if live == DEFAULT_ACCOUNT_ID:
             return Resolved(asked)
+        if agent_key == FOLDER_AGENT and _signed_in(asked):
+            # Plan fb667e, scheme A: the Default account has a folder of its own.
+            return Resolved(asked, pin=asked)
         return _refusal("unsupported", (
-            "the built-in Default account has no folder of its own, so a pane can only run on it "
-            "while it is the live login; switch to it with cli_account_switch, or pass another account"
+            "the built-in Default account has no signed-in folder of its own, so a pane can only run "
+            "on it while it is the live login; switch to it with cli_account_switch, or pass another account"
         ))
     row = next((r for r in doc.get("profiles") or [] if r.get("id") == asked), None)
     if row is None:
@@ -106,7 +111,7 @@ def resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key:
         # The live login already is that account: a pin would only stop the
         # pane following a later switch, which nobody asked for.
         return Resolved(asked)
-    if not app.credential_vault.account_dir_signed_in(asked):
+    if not _signed_in(asked):
         return _refusal("needs-user", (
             f'account "{asked}" has not signed in inside its own folder yet; sign it in with '
             'cli_account_sign_in(mode="folder") (the user completes it), then open the pane'
