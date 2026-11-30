@@ -13077,12 +13077,12 @@
       "collapse": "Hide dispatched panes"
     },
     "state": {
-      "working": "Working",
-      "waiting": "Waiting for an answer",
-      "reported": "Reported",
-      "idle": "Done, not reported",
-      "stalled": "Possibly stalled",
-      "gone": "Closed"
+      "working": "Работает",
+      "waiting": "Ждёт ответа",
+      "reported": "Отчитался",
+      "idle": "Готово, без отчёта",
+      "stalled": "Возможно, завис",
+      "gone": "Закрыт"
     },
     "chip": {
       "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",

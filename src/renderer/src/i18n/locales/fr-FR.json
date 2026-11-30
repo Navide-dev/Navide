@@ -13077,12 +13077,12 @@
       "collapse": "Hide dispatched panes"
     },
     "state": {
-      "working": "Working",
-      "waiting": "Waiting for an answer",
-      "reported": "Reported",
-      "idle": "Done, not reported",
-      "stalled": "Possibly stalled",
-      "gone": "Closed"
+      "working": "En cours",
+      "waiting": "En attente de réponse",
+      "reported": "Rapport envoyé",
+      "idle": "Terminé, sans rapport",
+      "stalled": "Peut-être bloqué",
+      "gone": "Fermé"
     },
     "chip": {
       "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",

@@ -13077,12 +13077,12 @@
       "collapse": "Hide dispatched panes"
     },
     "state": {
-      "working": "Working",
-      "waiting": "Waiting for an answer",
-      "reported": "Reported",
-      "idle": "Done, not reported",
-      "stalled": "Possibly stalled",
-      "gone": "Closed"
+      "working": "Đang làm việc",
+      "waiting": "Đang chờ trả lời",
+      "reported": "Đã báo cáo",
+      "idle": "Xong, chưa báo cáo",
+      "stalled": "Có thể bị treo",
+      "gone": "Đã đóng"
     },
     "chip": {
       "dispatched-by": "Dispatched by {name}. Click for who dispatched it.",
