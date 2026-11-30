@@ -7837,6 +7837,8 @@ button.icon-btn.muted:hover {
    --status-badge-bg/-fg inline and win the var() fallback. */
 .state {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: var(--font-3xs);
   text-transform: uppercase;
   padding: 2px 6px;
