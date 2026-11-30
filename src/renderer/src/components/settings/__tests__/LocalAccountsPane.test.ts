@@ -4,9 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import LocalAccountsPane, { type LocalAccountsStatus } from '../LocalAccountsPane.vue'
 
-// Built at run time so no token-shaped literal sits in the repository.
+// Built at run time so no token-shaped literal sits in the repository. The
+// secret uses only uppercase letters the pane never renders in a row (no hex,
+// no digits, no i18n key or scoped-style hash can form a 4-letter run of them),
+// so a 4-character piece found in the HTML can only be a leak, never chance.
+const SECRET_ALPHABET = 'JKQVWXZ'
 const fakeToken = (prefix: string) =>
-  prefix + '-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+  prefix + '-' + Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => SECRET_ALPHABET[b % SECRET_ALPHABET.length]).join('')
 
 const pieces = (token: string) => {
   const secret = token.split('-')[1]
