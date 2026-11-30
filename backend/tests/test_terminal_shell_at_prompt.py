@@ -4,6 +4,7 @@ prompt, or is a program it started in front of the tty?"""
 from __future__ import annotations
 
 import os
+import select
 import sys
 import time
 import types
@@ -18,6 +19,22 @@ def _manager_with(session) -> TerminalService:
     mgr = TerminalService.__new__(TerminalService)
     mgr._sessions = {"s1": session}
     return mgr
+
+
+def _reap_pty_child(pid: int, master: int) -> None:
+    """Reap an already-SIGKILLed PTY child, bounded. macOS holds a killed
+    session leader in exit (`ps` shows `?Es`) while its tty still holds output
+    nobody read, so a blocking waitpid behind an open, undrained master never
+    returns (CI run 46360329763: >120 s in the finally below). Closing the
+    master first releases it — the order the product's own close takes
+    (TerminalService: handle.close() before the bounded proc.wait)."""
+    os.close(master)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return
+        time.sleep(0.05)
+    pytest.fail(f"PTY child {pid} not reaped within 10 s of SIGKILL and closing the master")
 
 
 def _session(fg: int, pid: int = 4242, closed: bool = False):
@@ -82,8 +99,32 @@ def test_real_pty_foreground_child_reads_busy(monkeypatch):
         assert settle(False)
     finally:
         os.kill(pid, signal.SIGKILL)
-        os.waitpid(pid, 0)
-        os.close(master)
+        _reap_pty_child(pid, master)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY")
+def test_a_killed_pty_child_with_unread_output_is_reaped_in_bounded_time():
+    """The shape that hung CI: the shell's prompt is still unread on the
+    master when it is killed. A plain waitpid(pid, 0) here waits forever on
+    macOS; the cleanup the real-PTY tests share must not."""
+    import pty
+    import signal
+
+    pid, master = pty.fork()
+    if pid == 0:
+        os.execv("/bin/sh", ["/bin/sh", "-i"])
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:  # the prompt is out, never read
+        if select.select([master], [], [], 0.05)[0]:
+            break
+    else:
+        os.kill(pid, signal.SIGKILL)
+        _reap_pty_child(pid, master)
+        pytest.fail("the interactive shell printed nothing within 10 s")
+    os.kill(pid, signal.SIGKILL)
+    started = time.monotonic()
+    _reap_pty_child(pid, master)
+    assert time.monotonic() - started < 10
 
 
 def test_unknown_where_the_platform_cannot_see_the_foreground(monkeypatch):
@@ -184,5 +225,4 @@ def test_real_helper_tree_reads_at_prompt_at_once_and_holds_a_password_prompt(mo
         except OSError:
             pass
         os.killpg(pid, signal.SIGKILL)
-        os.waitpid(pid, 0)
-        os.close(master)
+        _reap_pty_child(pid, master)

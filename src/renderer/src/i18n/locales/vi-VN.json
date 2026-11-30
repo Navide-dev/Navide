@@ -4807,8 +4807,8 @@
           "h1": "Mở pane mới",
           "p1": "Điểm vào là nút <strong>＋</strong> — có một nút ở hàng tiêu đề workspace trên thanh bên và một nút ở mỗi hàng tiêu đề nhóm (khác nhau duy nhất ở chỗ pane mới rơi vào nhóm nào). Nhấn nút sẽ mở một menu nhỏ:",
           "addMenu": {
-            "bot": "Trên cùng là khối <strong>Navide bot</strong>; <em>Create Navide bot…</em> mở hộp thoại tạo mới. Menu không có danh sách chọn vai trò: pane mở ra không có vai trò, đặt vai trò bằng <strong>Vai trò ▾</strong> trên thanh tiêu đề của pane.",
-            "cliList": "Bên dưới, danh sách chia thành hai khối có tiêu đề. <strong>{cli}</strong> gồm các CLI lập trình, CLI nào chưa cài sẽ được đánh dấu. <strong>{agents}</strong> liệt kê các agent thường trực của bạn (OpenClaw, Hermes Agent) theo tên: chọn agent đang mở sẽ chuyển sang nó, chọn agent đã đóng sẽ tiếp tục cuộc trò chuyện cũ. Còn có mục <em>Mới …</em> hỏi tên trước, và các agent ACP cũng nằm ở khối này. Một ghi chú dưới danh sách cho biết các agent đám mây như Grok Bot và dots được cung cấp dưới dạng plugin Navide.",
+            "bot": "Trên cùng là thẻ <strong>Navide bot</strong>: <em>Tạo Navide bot…</em> mở hộp thoại tạo mới. Menu không có danh sách chọn vai trò: pane mở ra không có vai trò, đặt vai trò bằng <strong>Vai trò ▾</strong> trên thanh tiêu đề của pane.",
+            "cliList": "Bên dưới, <strong>{cli}</strong> bắt đầu bằng ô tìm kiếm, rồi hiển thị các CLI lập trình dạng ô — hai cột khi thanh bên đủ rộng, một cột khi hẹp. CLI đã cài đứng trước; CLI chưa cài nằm trong <em>Thêm</em>, và khi tìm kiếm thì cả hai đều hiện. Phím mũi tên di chuyển giữa các ô, Enter trong ô tìm kiếm mở kết quả đầu tiên, Esc đóng menu. <strong>{agents}</strong> liệt kê các agent thường trực của bạn (OpenClaw, Hermes Agent) theo tên: chọn agent đang mở sẽ chuyển sang nó, chọn agent đã đóng sẽ tiếp tục cuộc trò chuyện cũ. Còn có mục <em>Mới …</em> hỏi tên trước, và các agent ACP cũng nằm ở khối này. Một ghi chú dưới danh sách cho biết các agent đám mây như Grok Bot và dots được cung cấp dưới dạng plugin Navide.",
             "terminal": "Dưới cùng là <strong>Terminal</strong> (một terminal thường, không gắn agent) và <strong>Khởi chạy thủ công…</strong>.",
             "sshRemote": "Khi bật <strong>Cài đặt → Chung → Tính năng thử nghiệm → Pane container từ xa</strong>, <strong>SSH Remote…</strong> sẽ xuất hiện bên dưới <strong>Terminal</strong>. Bạn nhập máy chủ, người dùng, cổng (mặc định 22) và đường dẫn khóa riêng, và các kết nối gần đây chỉ lưu trên máy này. Chỉ lưu đường dẫn khóa; khóa không bao giờ bị đọc hay sao chép, và chuyển tiếp SSH agent vẫn tắt. Kết nối sẽ kiểm tra máy chủ rồi mở một pane terminal chạy shell trên máy đó; nếu mất kết nối, pane sẽ tự kết nối lại. Cũng có thể mở Claude, Codex hoặc CLI khác trong một thư mục từ xa, dùng đăng nhập riêng trên máy chủ đó (không tham gia chuyển tài khoản hay tự động chuyển khi hết hạn mức); các ô SSH được khôi phục sau khi khởi động lại."
           },
@@ -8233,6 +8233,12 @@
     "agent-not-installed": "{label} — chưa cài",
     "add-menu-cli": "CLI",
     "add-menu-agents": "Agent",
+    "add-menu-bot-hint": "Tác tử thường trực điều phối các khung của bạn",
+    "add-menu-search": "Tìm CLI…",
+    "add-menu-not-installed": "Chưa cài đặt",
+    "add-menu-no-match": "Không có CLI nào khớp với “{query}”",
+    "add-menu-more": "Thêm ({n} chưa cài đặt)",
+    "add-menu-less": "Thu gọn ({n} chưa cài đặt)",
     "add-menu-acp": "{label} (ACP)",
     "select-role": "Chọn vai trò…",
     "set-workspace-first": "Hãy đặt đường dẫn workspace trước",
@@ -8323,7 +8329,7 @@
     "restart-preserved": "Tệp pipeline.log hiện có được giữ lại (sự kiện tiếp tục được ghi thêm). Bản ghi giai đoạn trong cơ sở dữ liệu dự án (navide.db) sẽ được đặt lại về trạng thái chờ.",
     "pin": "Ghim",
     "unpin": "Bỏ ghim",
-    "empty-stage-lead": "Mở một agent để bắt đầu làm việc trong tab này. Chọn CLI và vai trò của nó ở thanh bên.",
+    "empty-stage-lead": "Mở một agent để bắt đầu làm việc trong tab này. Chọn CLI ở thanh bên; vai trò đặt trên thanh tiêu đề của pane.",
     "set-workspace-pipeline": "Hãy đặt workspace + (với pipeline) mô tả tác vụ ở bên trái trước.",
     "agent-history": "Lịch sử agent",
     "search-history": "Tìm trong lịch sử…",
@@ -13174,7 +13180,7 @@
       "retire-failed": "The old pane could not be put away; close it yourself when you are done."
     },
     "create": {
-      "title": "Create Navide bot",
+      "title": "Tạo Navide bot",
       "upgrade-title": "Upgrade to commander",
       "name": "Name",
       "name-placeholder": "e.g. Release commander",

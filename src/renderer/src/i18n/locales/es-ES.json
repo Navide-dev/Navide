@@ -4807,8 +4807,8 @@
           "h1": "Abrir un pane nuevo",
           "p1": "El punto de entrada es el botón <strong>＋</strong>: hay uno en la fila de cabecera del área de trabajo de la barra lateral y otro en cada fila de cabecera de grupo (la única diferencia es en qué grupo cae el pane nuevo). Al pulsarlo se abre un pequeño menú:",
           "addMenu": {
-            "bot": "Arriba está el bloque <strong>Navide bot</strong>; <em>Create Navide bot…</em> abre el diálogo para crear uno. El menú no tiene selector de rol: el pane se abre sin rol y se le asigna uno con <strong>Rol ▾</strong> en su cabecera.",
-            "cliList": "Debajo, la lista se divide en dos bloques con encabezado. <strong>{cli}</strong> reúne las CLI de programación y marca las que no están instaladas. <strong>{agents}</strong> muestra tus agentes permanentes (OpenClaw, Hermes Agent) por nombre: si eliges uno abierto, cambias a él; si eliges uno cerrado, se reanuda su conversación. También hay una entrada <em>Nuevo …</em> que primero pide un nombre, y los agentes ACP aparecen en este bloque. Una nota bajo la lista indica que los agentes en la nube, como Grok Bot y dots, se ofrecen como complementos de Navide.",
+            "bot": "Arriba está la tarjeta <strong>Navide bot</strong>: <em>Crear Navide bot…</em> abre el diálogo para crear uno. El menú no tiene selector de rol: el pane se abre sin rol y se le asigna uno con <strong>Rol ▾</strong> en su cabecera.",
+            "cliList": "Debajo, <strong>{cli}</strong> empieza con un cuadro de búsqueda y muestra las CLI de programación como mosaicos: en dos columnas si la barra lateral es lo bastante ancha, en una si es estrecha. Las CLI instaladas van primero; las que no lo están esperan tras <em>Más</em>, y una búsqueda muestra ambas. Las flechas mueven entre mosaicos, Intro en el cuadro de búsqueda abre el primer resultado y Esc cierra el menú. <strong>{agents}</strong> muestra tus agentes permanentes (OpenClaw, Hermes Agent) por nombre: si eliges uno abierto, cambias a él; si eliges uno cerrado, se reanuda su conversación. También hay una entrada <em>Nuevo …</em> que primero pide un nombre, y los agentes ACP aparecen en este bloque. Una nota bajo la lista indica que los agentes en la nube, como Grok Bot y dots, se ofrecen como complementos de Navide.",
             "terminal": "Abajo están <strong>Terminal</strong> (un terminal normal sin agent) y <strong>Creación manual…</strong>.",
             "sshRemote": "Con <strong>Ajustes → General → Funciones experimentales → Panes de contenedor remoto</strong> activado, aparece <strong>SSH Remote…</strong> debajo de <strong>Terminal</strong>. Pide host, usuario, puerto (22 por defecto) y la ruta de la clave privada, y guarda las conexiones recientes solo en este equipo. Solo se guarda la ruta de la clave; nunca se lee ni se copia, y el reenvío del agente SSH sigue desactivado. Conectar comprueba el host y abre un pane de terminal cuyo shell se ejecuta allí; si la conexión se corta, el pane se reconecta solo. También puede abrir Claude, Codex u otra CLI en una carpeta remota, con su propio inicio de sesión en ese host (sin cambio de cuenta ni cambio automático por cuota); los paneles SSH se restauran tras reiniciar."
           },
@@ -8233,6 +8233,12 @@
     "agent-not-installed": "{label}: no instalado",
     "add-menu-cli": "CLI",
     "add-menu-agents": "Agents",
+    "add-menu-bot-hint": "Un agente permanente que dirige tus paneles",
+    "add-menu-search": "Buscar CLI…",
+    "add-menu-not-installed": "No instalada",
+    "add-menu-no-match": "Ninguna CLI coincide con «{query}»",
+    "add-menu-more": "Más ({n} sin instalar)",
+    "add-menu-less": "Menos ({n} sin instalar)",
     "add-menu-acp": "{label} (ACP)",
     "select-role": "Seleccionar rol…",
     "set-workspace-first": "Define primero la ruta del área de trabajo",
@@ -8323,7 +8329,7 @@
     "restart-preserved": "El archivo pipeline.log existente se conserva (se siguen añadiendo eventos). Los registros de etapas de la base de datos del proyecto (navide.db) se restablecerán a pendiente.",
     "pin": "Fijar",
     "unpin": "Dejar de fijar",
-    "empty-stage-lead": "Abre un agent para empezar a trabajar en esta pestaña. Elige su CLI y su rol en la barra lateral.",
+    "empty-stage-lead": "Abre un agent para empezar a trabajar en esta pestaña. Elige su CLI en la barra lateral; su rol se asigna en la cabecera del pane.",
     "set-workspace-pipeline": "Define primero a la izquierda el área de trabajo y (para la pipeline) la descripción de la tarea.",
     "agent-history": "Historial de agents",
     "search-history": "Buscar en el historial…",
@@ -13174,7 +13180,7 @@
       "retire-failed": "The old pane could not be put away; close it yourself when you are done."
     },
     "create": {
-      "title": "Create Navide bot",
+      "title": "Crear Navide bot",
       "upgrade-title": "Upgrade to commander",
       "name": "Name",
       "name-placeholder": "e.g. Release commander",

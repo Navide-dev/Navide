@@ -4807,8 +4807,8 @@
           "h1": "Ouvrir un nouveau pane",
           "p1": "Le point d’entrée est le bouton <strong>＋</strong> – il y en a un sur la ligne d’en-tête de l’espace de travail dans la barre latérale et un sur chaque ligne d’en-tête de groupe (la seule différence est le groupe dans lequel arrive le nouveau pane). Il ouvre un petit menu :",
           "addMenu": {
-            "bot": "En haut se trouve le bloc <strong>Navide bot</strong> ; <em>Create Navide bot…</em> ouvre la boîte de dialogue de création. Le menu n’a pas de sélecteur de rôle : le pane s’ouvre sans rôle, et <strong>Rôle ▾</strong> dans son en-tête lui en attribue un.",
-            "cliList": "En dessous, la liste est divisée en deux blocs titrés. <strong>{cli}</strong> regroupe les CLI de développement ; ceux qui ne sont pas installés sont signalés. <strong>{agents}</strong> affiche vos agents permanents (OpenClaw, Hermes Agent) par leur nom : choisir un agent ouvert vous y amène, choisir un agent fermé reprend sa conversation. Une entrée <em>Nouveau …</em> demande d’abord un nom, et les agents ACP figurent aussi dans ce bloc. Une note sous la liste rappelle que les agents cloud comme Grok Bot et dots sont fournis sous forme de plugins Navide.",
+            "bot": "En haut se trouve la carte <strong>Navide bot</strong> : <em>Créer un Navide bot…</em> ouvre la boîte de dialogue de création. Le menu n’a pas de sélecteur de rôle : le pane s’ouvre sans rôle, et <strong>Rôle ▾</strong> dans son en-tête lui en attribue un.",
+            "cliList": "En dessous, <strong>{cli}</strong> commence par un champ de recherche, puis présente les CLI de développement en tuiles — sur deux colonnes si la barre latérale est assez large, sur une sinon. Les CLI installées viennent d’abord ; celles qui ne le sont pas attendent derrière <em>Plus</em>, et une recherche affiche les deux. Les flèches font passer d’une tuile à l’autre, Entrée dans le champ de recherche ouvre le premier résultat, et Échap ferme le menu. <strong>{agents}</strong> affiche vos agents permanents (OpenClaw, Hermes Agent) par leur nom : choisir un agent ouvert vous y amène, choisir un agent fermé reprend sa conversation. Une entrée <em>Nouveau …</em> demande d’abord un nom, et les agents ACP figurent aussi dans ce bloc. Une note sous la liste rappelle que les agents cloud comme Grok Bot et dots sont fournis sous forme de plugins Navide.",
             "terminal": "En bas, <strong>Terminal</strong> (un simple terminal sans agent associé) et <strong>Lancement manuel…</strong>.",
             "sshRemote": "Avec <strong>Réglages → Général → Fonctions expérimentales → Panes de conteneur distant</strong> activé, <strong>SSH Remote…</strong> apparaît sous <strong>Terminal</strong>. Il demande l’hôte, l’utilisateur, le port (22 par défaut) et le chemin de la clé privée, et garde les connexions récentes sur cet ordinateur. Seul le chemin de la clé est enregistré ; la clé n’est jamais lue ni copiée, et le transfert de l’agent SSH reste désactivé. Se connecter vérifie l’hôte et ouvre un pane de terminal dont le shell s’exécute là-bas ; si la connexion tombe, le pane se reconnecte tout seul. Il peut aussi ouvrir Claude, Codex ou une autre CLI dans un dossier distant, avec sa propre connexion sur cet hôte (sans changement de compte ni basculement automatique de quota) ; les volets SSH sont restaurés après un redémarrage."
           },
@@ -8233,6 +8233,12 @@
     "agent-not-installed": "{label} – non installé",
     "add-menu-cli": "CLI",
     "add-menu-agents": "Agents",
+    "add-menu-bot-hint": "Un agent permanent qui pilote vos volets",
+    "add-menu-search": "Rechercher une CLI…",
+    "add-menu-not-installed": "Non installée",
+    "add-menu-no-match": "Aucune CLI ne correspond à « {query} »",
+    "add-menu-more": "Plus ({n} non installées)",
+    "add-menu-less": "Moins ({n} non installées)",
     "add-menu-acp": "{label} (ACP)",
     "select-role": "Sélectionner un rôle…",
     "set-workspace-first": "Définissez d’abord le chemin de l’espace de travail",
@@ -8323,7 +8329,7 @@
     "restart-preserved": "Le fichier pipeline.log existant est conservé (les événements continuent de s’y ajouter). Les enregistrements des étapes dans la base de données du projet (navide.db) seront remis à l’état « en attente ».",
     "pin": "Épingler",
     "unpin": "Désépingler",
-    "empty-stage-lead": "Ouvrez un agent pour commencer à travailler dans cet onglet. Choisissez sa CLI et son rôle dans la barre latérale.",
+    "empty-stage-lead": "Ouvrez un agent pour commencer à travailler dans cet onglet. Choisissez sa CLI dans la barre latérale ; son rôle se définit dans l’en-tête du pane.",
     "set-workspace-pipeline": "Définissez d’abord à gauche l’espace de travail et (pour un pipeline) la description de la tâche.",
     "agent-history": "Historique des agents",
     "search-history": "Rechercher dans l’historique…",
@@ -13174,7 +13180,7 @@
       "retire-failed": "L'ancien panneau n'a pas pu être rangé ; fermez-le vous-même une fois terminé."
     },
     "create": {
-      "title": "Create Navide bot",
+      "title": "Créer un Navide bot",
       "upgrade-title": "Upgrade to commander",
       "name": "Name",
       "name-placeholder": "e.g. Release commander",

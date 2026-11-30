@@ -122,7 +122,7 @@ describe('ControlPane – the run-group row', () => {
     wrapper = mountWith()
     // Second group, so a pass-through of "the active tab" could not produce it.
     await wrapper.findAll('.ws-grp-add')[1].trigger('click')
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[1].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[1].trigger('click')
     const payload = wrapper.emitted('spawn')?.[0]?.[0] as Record<string, unknown>
     expect(payload.agentKey).toBe('codex')
     expect(payload.runGroupId).toBe('g2')
@@ -143,7 +143,7 @@ describe('ControlPane – the run-group row', () => {
     // the active tab says, which is App.vue's call, not the sidebar's.
     wrapper = mountWith()
     await wrapper.find('.ws-add').trigger('click')
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[1].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[1].trigger('click')
     const payload = wrapper.emitted('spawn')?.[0]?.[0] as Record<string, unknown>
     expect(payload.runGroupId).toBeUndefined()
   })
@@ -152,9 +152,9 @@ describe('ControlPane – the run-group row', () => {
     // The override is one-shot, like the workspace override beside it.
     wrapper = mountWith()
     await wrapper.findAll('.ws-grp-add')[1].trigger('click')
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[0].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[0].trigger('click')
     await wrapper.find('.ws-add').trigger('click')
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[0].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[0].trigger('click')
     const second = wrapper.emitted('spawn')?.[1]?.[0] as Record<string, unknown>
     expect(second.runGroupId).toBeUndefined()
   })
