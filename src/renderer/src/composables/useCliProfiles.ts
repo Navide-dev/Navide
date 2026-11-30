@@ -588,10 +588,13 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
     return identities.value[agentKey]?.[profileId ?? DEFAULT_SLOT_ID] ?? null
   }
 
-  /** The account's sign-in inside its own config dir, or null when it has
-   *  none (every non-claude row, and the built-in Default). */
+  /** The account's one login as the backend's spawn judges it
+   *  (claude_switch_dirs.signed_in), or null when it has none (every
+   *  non-claude row). The built-in Default counts too, by its slot id: since
+   *  the scheme A migration it has a folder of its own, and the backend fixes
+   *  a pane pinned to it once it is signed in there. */
   function accountDirFor(agentKey: string, profileId: string | null | undefined): CliAccountDir | null {
-    if (!profileId || profileId === DEFAULT_SLOT_ID) return null
+    if (!profileId) return null
     return accountDirs.value[agentKey]?.[profileId] ?? null
   }
 

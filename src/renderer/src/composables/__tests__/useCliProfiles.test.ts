@@ -1025,6 +1025,33 @@ describe('useCliProfiles – claude accounts with their own config dir', () => {
     scope.stop()
   })
 
+  it('reads the built-in Default promoted into its own folder as the backend does', async () => {
+    // After the scheme A migration the backend lists __default__ once its own
+    // login is usable (claude_switch_dirs.signed_in) and fixes a pane pinned
+    // to it — the window must read the same, or it calls Default unsigned.
+    const mock = createMockBackend('connected')
+    mock.setResponse('cli_profiles.list', {
+      profiles: [profile('p2', 'claude', 'VM-B')],
+      defaults: { claude: 'p2' },
+      supported_agents: SUPPORTED,
+      accountDirs: { claude: { __default__: { signedIn: true, email: null }, p2: { signedIn: true, email: null } } },
+    })
+    const { result, scope } = withScope(() => useCliProfiles(mock.backend))
+    await flush()
+
+    expect(result.accountDirFor('claude', '__default__')?.signedIn).toBe(true)
+    expect(result.accountDirFor('claude', null)).toBe(null)
+
+    // A 0.2.50 pane on Default that followed the active account restores
+    // following (no pin, so the backend puts it on the active VM-B); one the
+    // user fixed keeps its Default pin.
+    const dirSignedIn = (id: string) => result.accountDirFor('claude', id)?.signedIn === true
+    const gate = { loaded: () => result.loaded.value, load: () => result.ensureLoaded(), disclose: vi.fn() }
+    expect(await restoreSpawnPin('__default__', true, dirSignedIn, gate)).toBeUndefined()
+    expect(await restoreSpawnPin('__default__', false, dirSignedIn, gate)).toBe('__default__')
+    scope.stop()
+  })
+
   it('setPaneDefault sends the choice and adopts the returned map', async () => {
     const mock = createMockBackend('connected')
     mock.setResponse('cli_profiles.list', { profiles: [], defaults: {}, supported_agents: SUPPORTED })
