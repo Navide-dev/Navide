@@ -91,7 +91,7 @@ DEPS: list[Dep] = [
             # The LTS MSI installs machine-wide and asks for elevation, so
             # the UAC prompt needs a terminal the user can see.
             "win32": PlatformInstall(
-                "winget install --id OpenJS.NodeJS.LTS -e", ("winget",), needs_terminal=True
+                "winget install --id OpenJS.NodeJS.LTS -e --source winget", ("winget",), needs_terminal=True
             ),
         }),
     Dep("pnpm", "pnpm", "Package manager", "foundation",
@@ -108,7 +108,7 @@ DEPS: list[Dep] = [
             # first-run winget from stopping at a prompt nobody can answer
             # when the command runs inline with its output captured.
             "win32": PlatformInstall(
-                "winget install --id pnpm.pnpm -e "
+                "winget install --id pnpm.pnpm -e --source winget "
                 "--accept-source-agreements --accept-package-agreements",
                 ("winget",),
             ),
@@ -125,7 +125,7 @@ DEPS: list[Dep] = [
         install_cmds={
             "darwin": PlatformInstall("brew install python3", ("brew",)),
             "win32": PlatformInstall(
-                "winget install --id Python.Python.3.12 -e", ("winget",), needs_terminal=True
+                "winget install --id Python.Python.3.12 -e --source winget", ("winget",), needs_terminal=True
             ),
         }),
     Dep("uv", "uv", "Python package and environment manager", "foundation",
@@ -138,7 +138,7 @@ DEPS: list[Dep] = [
                 "curl -LsSf https://astral.sh/uv/install.sh | sh", ("curl",)
             ),
             "win32": PlatformInstall(
-                "winget install --id astral-sh.uv -e "
+                "winget install --id astral-sh.uv -e --source winget "
                 "--accept-source-agreements --accept-package-agreements",
                 ("winget",),
             ),
@@ -163,7 +163,7 @@ DEPS: list[Dep] = [
             ),
             # OllamaSetup.exe is a GUI installer that also starts the app.
             "win32": PlatformInstall(
-                "winget install --id Ollama.Ollama -e", ("winget",), needs_terminal=True
+                "winget install --id Ollama.Ollama -e --source winget", ("winget",), needs_terminal=True
             ),
         }),
 ]
