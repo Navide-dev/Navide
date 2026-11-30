@@ -42,6 +42,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -205,6 +206,35 @@ _CLAUDE_SEED_KEYS = (
     "projects",
     "mcpServers",
     "bypassPermissionsModeAccepted",
+    "customApiKeyResponses",
+    "hasAcknowledgedCostThreshold",
+    "hasIdeOnboardingBeenShown",
+    "shiftEnterKeyBindingInstalled",
+    "autoUpdates",
+)
+# How each user-level key is merged into an account dir that already has a
+# ``.claude.json`` (every spawn): a decision the user already made in the real
+# one reaches the dir, and none the dir made itself is overwritten. Booleans
+# are "seen / accepted" flags, so true wins; anything else fills only a key the
+# dir lacks. ``mcpServers`` is not here: the real list replaces the dir's.
+_CLAUDE_FLAG_KEYS = frozenset({
+    "hasCompletedOnboarding",
+    "bypassPermissionsModeAccepted",
+    "hasAcknowledgedCostThreshold",
+    "hasIdeOnboardingBeenShown",
+    "shiftEnterKeyBindingInstalled",
+})
+# Per-project fields merged the same way into a project the dir already knows
+# (trust, tool approvals, project MCP choices). Lists are unioned.
+_CLAUDE_PROJECT_KEYS = (
+    "hasTrustDialogAccepted",
+    "hasCompletedProjectOnboarding",
+    "allowedTools",
+    "mcpServers",
+    "enabledMcpjsonServers",
+    "disabledMcpjsonServers",
+    "hasClaudeMdExternalIncludesApproved",
+    "hasClaudeMdExternalIncludesWarningShown",
 )
 
 # Where each CLI writes its secret inside an isolated login home, relative to
@@ -467,6 +497,91 @@ def _shares(entry: Path, target: Path) -> bool:
         return os.path.samefile(entry, target) or entry.read_bytes() == target.read_bytes()
     except OSError:
         return False
+
+
+def _version_key(value: object) -> tuple[int, ...]:
+    parts = re.findall(r"\d+", value) if isinstance(value, str) else []
+    return tuple(int(p) for p in parts)
+
+
+def _merge_value(name: str, ours: object, theirs: object, *, flags: frozenset[str]) -> object:
+    if isinstance(ours, list) and isinstance(theirs, list):
+        return ours + [item for item in theirs if item not in ours]
+    if name in flags:
+        return ours is True or theirs is True
+    return ours
+
+
+def _merge_claude_user_state(current: dict, real: dict) -> dict:
+    """``current`` (an account dir's ``.claude.json``) with the user-level
+    state of the real ``~/.claude.json`` folded in, idempotently: only the
+    keys in ``_CLAUDE_SEED_KEYS`` (never ``oauthAccount``, ``userID`` or any
+    key field), a value the dir lacks is filled, a flag the user accepted is
+    accepted, a list gains what it lacks, and a value the dir set itself
+    stays. ``mcpServers`` follows the real file."""
+    merged = dict(current)
+    for key in _CLAUDE_SEED_KEYS:
+        if key not in real:
+            continue
+        theirs = real[key]
+        if key not in merged or key == "mcpServers":
+            merged[key] = theirs
+        elif key == "customApiKeyResponses":
+            merged[key] = _merge_api_key_responses(merged[key], theirs)
+        elif key == "projects":
+            merged[key] = _merge_projects(merged[key], theirs)
+        elif key == "lastOnboardingVersion":
+            if _version_key(theirs) > _version_key(merged[key]):
+                merged[key] = theirs
+        else:
+            merged[key] = _merge_value(key, merged[key], theirs, flags=_CLAUDE_FLAG_KEYS)
+    return merged
+
+
+def _merge_api_key_responses(ours: object, theirs: object) -> object:
+    """The user's answers to "use this API key?" (key-suffix hashes, as Claude
+    Code stores them): a hash the dir already answered keeps its answer."""
+    if not isinstance(ours, dict) or not isinstance(theirs, dict):
+        return ours
+    answered = {
+        item for name in ("approved", "rejected")
+        for item in (ours.get(name) if isinstance(ours.get(name), list) else [])
+    }
+    merged = dict(ours)
+    for name in ("approved", "rejected"):
+        new = [item for item in (theirs.get(name) or []) if item not in answered] \
+            if isinstance(theirs.get(name), list) else []
+        if new:
+            merged[name] = list(merged.get(name) or []) + new
+    return merged
+
+
+def _merge_projects(ours: object, theirs: object) -> object:
+    """A project the dir has never seen is copied whole, as the first seed
+    does; one it knows gains the trust and approval fields it lacks."""
+    if not isinstance(ours, dict) or not isinstance(theirs, dict):
+        return ours
+    merged = dict(ours)
+    flags = frozenset(k for k in _CLAUDE_PROJECT_KEYS if k.startswith("has"))
+    for path, entry in theirs.items():
+        mine = merged.get(path)
+        if not isinstance(entry, dict):
+            continue
+        if not isinstance(mine, dict):
+            merged[path] = entry
+            continue
+        project = dict(mine)
+        for key in _CLAUDE_PROJECT_KEYS:
+            if key not in entry:
+                continue
+            if key not in project:
+                project[key] = entry[key]
+            elif isinstance(project[key], dict) and isinstance(entry[key], dict):
+                project[key] = {**entry[key], **project[key]}
+            else:
+                project[key] = _merge_value(key, project[key], entry[key], flags=flags)
+        merged[path] = project
+    return merged
 
 
 def _create_junction(target: Path, link: Path) -> None:
@@ -1863,15 +1978,15 @@ class CredentialVault:
                 log.warning("cannot seed %s: %s", path, err)
             return
         current = _parse_json_dict(raw)
-        if current is None or "mcpServers" not in real:
+        if current is None:
             return
-        if current.get("mcpServers") == real["mcpServers"]:
+        merged = _merge_claude_user_state(current, real)
+        if merged == current:
             return
-        current["mcpServers"] = real["mcpServers"]
         try:
-            _write_live_file(path, json.dumps(current, indent=2))
+            _write_live_file(path, json.dumps(merged, indent=2))
         except OSError as err:
-            log.warning("cannot sync MCP servers into %s: %s", path, err)
+            log.warning("cannot sync the user's Claude Code state into %s: %s", path, err)
 
     def account_dir_spawn_env(self, slot_id: str) -> tuple[dict[str, str], list[str]]:
         """``(env_set, env_remove)`` that runs claude on the account's own

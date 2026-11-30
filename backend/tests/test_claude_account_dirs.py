@@ -109,6 +109,89 @@ def test_seed_copies_settings_but_never_identity_or_keys(tmp_path: Path) -> None
     assert not (directory / ".claude.json").is_symlink()
 
 
+def _key_tail(n: int) -> str:
+    # Claude Code keeps only a key's tail here; built at run time, no key-shaped literal.
+    return "".join(["tail", "-", str(n), "x" * 8])
+
+
+def test_user_state_reaches_an_existing_account_dir(tmp_path: Path) -> None:
+    """0.2.51 VM (Linux): a Default dir seeded before the user answered the
+    custom API key prompt stopped on "Detected a custom API key", default No.
+    Every spawn folds the real file's user-level answers in."""
+    vault, _ = _vault(tmp_path)
+    _real_claude(tmp_path)
+    real_json = tmp_path / "home" / ".claude.json"
+    real_json.write_text(json.dumps({"theme": "dark"}), encoding="utf-8")
+    directory = vault.prepare_account_dir("p1")
+    real_json.write_text(json.dumps({
+        "customApiKeyResponses": {"approved": [_key_tail(1)], "rejected": []},
+        "bypassPermissionsModeAccepted": True,
+        "projects": {"/w": {"hasTrustDialogAccepted": True, "allowedTools": ["Bash(ls:*)"]}},
+        "oauthAccount": {"emailAddress": "real@example.com"},
+        "userID": "u1",
+    }), encoding="utf-8")
+    vault.prepare_account_dir("p1")
+    after = json.loads((directory / ".claude.json").read_text(encoding="utf-8"))
+    assert after["customApiKeyResponses"]["approved"] == [_key_tail(1)]
+    assert after["bypassPermissionsModeAccepted"] is True
+    assert after["projects"]["/w"]["hasTrustDialogAccepted"] is True
+    assert after["projects"]["/w"]["allowedTools"] == ["Bash(ls:*)"]
+    assert "oauthAccount" not in after
+    assert "userID" not in after
+
+
+def test_merging_never_overwrites_what_the_account_dir_decided(tmp_path: Path) -> None:
+    vault, _ = _vault(tmp_path)
+    _real_claude(tmp_path)
+    real_json = tmp_path / "home" / ".claude.json"
+    real_json.write_text("{}", encoding="utf-8")
+    directory = vault.prepare_account_dir("p1")
+    own = {
+        "oauthAccount": {"emailAddress": "b@example.com"},
+        "theme": "light",
+        "customApiKeyResponses": {"approved": [], "rejected": [_key_tail(1)]},
+        "projects": {"/w": {"hasTrustDialogAccepted": False, "allowedTools": ["Read"], "lastSessionId": "s-own"}},
+    }
+    (directory / ".claude.json").write_text(json.dumps(own), encoding="utf-8")
+    real_json.write_text(json.dumps({
+        "theme": "dark",
+        "customApiKeyResponses": {"approved": [_key_tail(1), _key_tail(2)], "rejected": []},
+        "projects": {
+            "/w": {"hasTrustDialogAccepted": True, "allowedTools": ["Read", "Edit"], "lastSessionId": "s-home"},
+            "/v": {"hasTrustDialogAccepted": True},
+        },
+        "oauthAccount": {"emailAddress": "real@example.com"},
+    }), encoding="utf-8")
+    vault.prepare_account_dir("p1")
+    first = (directory / ".claude.json").read_text(encoding="utf-8")
+    after = json.loads(first)
+    assert after["oauthAccount"] == {"emailAddress": "b@example.com"}
+    assert after["theme"] == "light"
+    # The dir said no to tail 1: it stays no; tail 2 is new to the dir.
+    assert after["customApiKeyResponses"] == {"approved": [_key_tail(2)], "rejected": [_key_tail(1)]}
+    assert after["projects"]["/w"] == {
+        "hasTrustDialogAccepted": True, "allowedTools": ["Read", "Edit"], "lastSessionId": "s-own",
+    }
+    assert after["projects"]["/v"] == {"hasTrustDialogAccepted": True}
+    # Idempotent: a second spawn changes nothing.
+    vault.prepare_account_dir("p1")
+    assert (directory / ".claude.json").read_text(encoding="utf-8") == first
+
+
+def test_a_newer_onboarding_version_wins(tmp_path: Path) -> None:
+    vault, _ = _vault(tmp_path)
+    _real_claude(tmp_path)
+    real_json = tmp_path / "home" / ".claude.json"
+    real_json.write_text(json.dumps({"lastOnboardingVersion": "2.1.9"}), encoding="utf-8")
+    directory = vault.prepare_account_dir("p1")
+    real_json.write_text(json.dumps({"lastOnboardingVersion": "2.1.10"}), encoding="utf-8")
+    vault.prepare_account_dir("p1")
+    assert json.loads((directory / ".claude.json").read_text(encoding="utf-8"))["lastOnboardingVersion"] == "2.1.10"
+    real_json.write_text(json.dumps({"lastOnboardingVersion": "2.0.1"}), encoding="utf-8")
+    vault.prepare_account_dir("p1")
+    assert json.loads((directory / ".claude.json").read_text(encoding="utf-8"))["lastOnboardingVersion"] == "2.1.10"
+
+
 def test_prepare_keeps_the_accounts_own_config_and_resyncs_mcp(tmp_path: Path) -> None:
     vault, _ = _vault(tmp_path)
     _real_claude(tmp_path)
