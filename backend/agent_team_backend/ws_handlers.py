@@ -260,9 +260,15 @@ async def window_prove(session: "Session", msg_id: str, msg_type: str, payload: 
             make_error(msg_id, msg_type, "UNAUTHORIZED", "window proof refused")
         )
         return
+    was_main = app.is_main_window(session)
     session.window_challenge = ""
     session.navide_window = True
     await session.send_json(make_response(msg_id, msg_type, {"proved": True}))
+    if not was_main and app.is_main_window(session):
+        # The proof is signed by the main process, so it usually lands after
+        # ui.invoke.ready: this is then the step that makes a main window, and
+        # the lapses told before it (ui_invoke_ready) are replayed here.
+        await identity_notice.replay(session)
 
 
 @handler("diagnostics.record")

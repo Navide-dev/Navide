@@ -393,7 +393,7 @@ import {
 } from './lib/loopFailoverResume'
 import { isLoopSkill, resolvePromptSkill } from './lib/promptSkills'
 import { usePromptSkills } from './composables/usePromptSkills'
-import { loginCommandFor, matchLoginExpired, turnClearsLoginExpired } from './lib/cliLoginExpired'
+import { countLoginExpired, loginCommandFor, matchLoginExpired, turnClearsLoginExpired } from './lib/cliLoginExpired'
 import { loginPaneExitAction, loginPaneRestartable } from './lib/loginPaneLifecycle'
 import { QUOTA_READING_VETO, detectUsageLimit, isDismissedUsageLimit, loopEstimate, quotaExhaustedPayload, usageLimitDue } from './lib/cliUsageLimit'
 import {
@@ -6813,6 +6813,10 @@ interface PaneHealthWatcher {
   /** Wall-clock ms the login-expired badge last lit; null while unlit. A turn
    *  that ends after it with real text clears the badge (turnClearsLoginExpired). */
   loginExpiredAt: number | null
+  /** How many expired-login messages the rendered screen held at the last
+   *  poll (countLoginExpired); null until first read. One more than that is a
+   *  new message even when the PTY stream lost its letters (Windows ConPTY). */
+  loginScreenHits: number | null
 }
 const paneHealthWatchers = new Map<string, PaneHealthWatcher>()
 // Panes with an in-flight fix-login injection, so a second badge click can't
@@ -6820,6 +6824,12 @@ const paneHealthWatchers = new Map<string, PaneHealthWatcher>()
 const loginFixInFlight = new Set<string>()
 const PANE_HEALTH_POLL_MS = 5000
 const PANE_HEALTH_TAIL_CHARS = 2000
+
+/** Expired-login messages on the pane's rendered screen (countLoginExpired). */
+function loginScreenHits(pane: ActivePane, ref: NonNullable<(typeof paneRefs)[string]>): number {
+  const read = ref.readVisibleScreen as (() => string) | undefined
+  return read ? countLoginExpired(pane.agentKey, read()) : 0
+}
 
 function stopPaneHealthWatcher(paneId: string): void {
   const watcher = paneHealthWatchers.get(paneId)
@@ -7183,6 +7193,7 @@ function startPaneHealthWatcher(paneId: string): void {
     limitProfileId: null,
     warmedUp: false,
     loginExpiredAt: null,
+    loginScreenHits: null,
   }
   watcher.timer = window.setInterval(() => {
     const pane = panes.value.find((p) => p.id === paneId)
@@ -7210,6 +7221,7 @@ function startPaneHealthWatcher(paneId: string): void {
       if (bytes > watcher.baseline) {
         watcher.baseline = bytes
         watcher.limitBaseline = bytes
+        watcher.loginScreenHits = loginScreenHits(pane, ref)
         return
       }
       watcher.warmedUp = true
@@ -7217,6 +7229,9 @@ function startPaneHealthWatcher(paneId: string): void {
     const buf = ((ref.cleanBuffer as unknown as string) ?? '')
     checkPaneUsageLimit(pane, buf, bytes, watcher)
     if (loginCommandFor(pane.agentKey) == null) return
+    const screenHits = loginScreenHits(pane, ref)
+    const screenRose = watcher.loginScreenHits !== null && screenHits > watcher.loginScreenHits
+    watcher.loginScreenHits = screenHits
     if (pane.loginExpired) {
       // Badge already lit: keep consuming output so the same (repainted) error
       // text can't instantly re-light the badge after a fix-login clears it.
@@ -7224,7 +7239,9 @@ function startPaneHealthWatcher(paneId: string): void {
       return
     }
     const tail = unseenTail(buf, bytes, watcher.baseline, PANE_HEALTH_TAIL_CHARS)
-    if (!matchLoginExpired(pane.agentKey, tail)) return
+    // The stream alone misses the message on Windows, where ConPTY drops the
+    // letters a repaint did not change (countLoginExpired); the screen has them.
+    if (!matchLoginExpired(pane.agentKey, tail) && !screenRose) return
     // Consume the matched region so a later poll can't re-match the same text.
     watcher.baseline = bytes
     pane.loginExpired = true
