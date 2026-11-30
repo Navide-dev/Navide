@@ -2,9 +2,8 @@
 // A floating menu: an optional picker row at the top, the list of options with
 // a ✓ column, and plain entries pinned under a divider at the foot.
 //
-// Mirrors ControlPane.vue's `.ws-add-menu` (:3392) — the role `<select>`, the
-// `.ws-add-div` hairlines, `.ws-add-opt` rows whose ✓ marks the remembered
-// agent, and the two `.ws-add-more` entries (Terminal and Manual spawn) that
+// Mirrors ControlPane.vue's `.ws-add-menu` (:3392) — the `.ws-add-div`
+// hairlines, `.ws-add-opt` rows whose ✓ marks the remembered agent, and the two `.ws-add-more` entries (Terminal and Manual spawn) that
 // sit below the scrolling list rather than inside it.
 defineProps<{
   /** Text shown in the picker row; omit for a menu with no picker. */

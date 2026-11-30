@@ -58,7 +58,7 @@ describe('ControlPane – Navide bot in the ＋ menu', () => {
     _resetRegistry()
   })
 
-  it('is the first block of the menu, its own heading above the role picker and the CLIs', async () => {
+  it('is the first block of the menu, its own heading above the CLIs', async () => {
     wrapper = mountPane()
     await wrapper.find('.ws-add').trigger('click')
     const [heading, entry] = Array.from(wrapper.find('.ws-add-menu').element.children) as HTMLElement[]
@@ -68,11 +68,11 @@ describe('ControlPane – Navide bot in the ＋ menu', () => {
     expect(entry.dataset.testid).toBe('add-menu-navide-bot')
     expect(entry.className).toBe('ws-add-opt')
     expect(entry.textContent).toContain('commander.create.title')
-    // The role picker stays between the bot block and the CLIs it applies to.
+    // A divider, then straight into the CLI block: the menu has no role picker.
     expect(entry.nextElementSibling?.classList.contains('ws-add-div')).toBe(true)
-    expect(entry.nextElementSibling?.nextElementSibling?.classList.contains('ws-add-role')).toBe(true)
+    expect(entry.nextElementSibling?.nextElementSibling?.classList.contains('ws-add-scroll')).toBe(true)
     // Every existing entry is still there, below it.
-    expect(wrapper.find('.ws-add-role').exists()).toBe(true)
+    expect(wrapper.find('.ws-add-menu select').exists()).toBe(false)
     expect(wrapper.findAll('.ws-add-scroll .ws-add-opt').map((o) => o.text())).toEqual(['✓Claude Code'])
     expect(wrapper.find('.ws-add-card').exists()).toBe(true)
   })

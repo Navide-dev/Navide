@@ -735,7 +735,8 @@
         "unlimited": "Không giới hạn lượt",
         "is-default": "★ Skill mặc định",
         "send-once": "Gửi một lần"
-      }
+      },
+      "role-picker-tooltip": "Vai trò của pane này — chọn một vai trò để chèn prompt của nó vào CLI đang chạy"
     },
     "prep": {
       "starting": "đang khởi động CLI",
@@ -3787,10 +3788,6 @@
           "menu": {
             "caption": "Menu mở ra khi nhấp ＋ trên hàng workspace hoặc nhóm. Được vẽ bằng HTML nên theo chủ đề màu bạn đang dùng.",
             "legend": {
-              "role": {
-                "label": "Bộ chọn vai trò",
-                "text": "Chọn vai trò trước, rồi chọn CLI; chỉ dẫn của vai trò được đưa vào khi pane đã sẵn sàng. Để trống thì mở pane không có vai trò."
-              },
               "pick": {
                 "label": "Danh sách CLI",
                 "text": "Dấu ✓ đánh dấu CLI bạn dùng gần nhất, cũng là CLI mà ＋ sẽ mở lần sau. Thứ tự ở đây là thứ tự của Ctrl+1…9."
@@ -3957,7 +3954,7 @@
           "p3": "Tab <strong>Vai trò</strong> của <strong>cửa sổ Pipeline Manager</strong> (menu Cửa sổ ▸ Pipeline Manager). Danh sách vai trò nằm bên trái, bốn trường nằm bên phải. Bạn có thể thêm, xóa, khôi phục mặc định và xuất / nhập JSON.",
           "note": "Sửa một vai trò không ảnh hưởng đến các pane đang chạy — trình sửa có ghi ngay bên dưới: “Thay đổi chỉ áp dụng cho các lần khởi chạy mới”. Cửa sổ Cài đặt chỉ đọc cùng danh sách vai trò; nó không có trình sửa riêng.",
           "h3": "Vai trò được áp dụng thế nào khi mở pane",
-          "p4": "Đầu menu + và hộp thoại Khởi chạy thủ công đều có danh sách thả xuống <strong>Chọn vai trò…</strong>; cả hai dùng chung một lựa chọn. Khởi chạy thủ công còn có thể mở rộng phần xem trước bản tóm tắt và toàn bộ prompt của vai trò.",
+          "p4": "Hộp thoại Khởi chạy thủ công có danh sách thả xuống <strong>Chọn vai trò…</strong>, và còn có thể mở rộng phần xem trước bản tóm tắt và toàn bộ prompt của vai trò. Pane mở từ menu + bắt đầu không có vai trò; sau đó dùng <strong>Vai trò ▾</strong> trên thanh tiêu đề của pane để đặt hoặc đổi vai trò, prompt của vai trò sẽ được chèn vào CLI đang chạy.",
           "p5": "Cơ chế rất đơn giản: <strong>prompt hệ thống của vai trò được dán vào ô nhập của CLI như thể bạn đã gõ nó, rồi nhấn Enter</strong>. Không cờ nào bị đổi và không tệp cấu hình nào được ghi. Thứ thực sự được dán là prompt của vai trò cộng với một hậu tố chờ cố định (yêu cầu agent trả lời “sẵn sàng, đang chờ nhiệm vụ” rồi dừng), cùng dấu session của pane.",
           "p6": "Trong giai đoạn này, trạng thái của pane là <strong>đang nạp vai trò</strong>. Trước khi đưa vào, Navide tự đóng hộp thoại tin cậy lúc khởi động của CLI (bằng cách gửi một lần Enter) và chờ màn hình ổn định.",
           "callout": {
@@ -3965,7 +3962,7 @@
             "text": "Terminal thường mở từ menu + không có vai trò. Lý do nằm ở câu phía trên: vai trò là văn bản được gõ vào dấu nhắc của CLI, còn shell thì chỉ lặp lại văn bản đó."
           },
           "h4": "Áp dụng lại vai trò",
-          "p7": "<em>Áp dụng lại vai trò</em> trong menu ngữ cảnh của pane chỉ dùng được khi pane đang chạy và đã khởi chạy cùng một vai trò. Nó <strong>dán lại prompt của vai trò một lần nữa</strong> — không khởi động lại CLI, không đặt lại cuộc hội thoại.",
+          "p7": "<em>Áp dụng lại vai trò</em> trong menu ngữ cảnh của pane chỉ dùng được khi pane đang chạy và có vai trò — vai trò lúc khởi chạy hoặc vai trò đặt sau đó trên thanh tiêu đề. Nó <strong>dán lại prompt của vai trò một lần nữa</strong> — không khởi động lại CLI, không đặt lại cuộc hội thoại.",
           "p8": "Có hai điểm khác so với lần đưa vào đầu tiên: lần này chỉ dán <strong>riêng prompt của vai trò</strong>, không kèm hậu tố chờ hay dấu session; và nếu pane có prompt khởi động, prompt đó sẽ tự được gửi lại sau 3 giây."
         },
         "s4": {
@@ -4810,7 +4807,7 @@
           "h1": "Mở pane mới",
           "p1": "Điểm vào là nút <strong>＋</strong> — có một nút ở hàng tiêu đề workspace trên thanh bên và một nút ở mỗi hàng tiêu đề nhóm (khác nhau duy nhất ở chỗ pane mới rơi vào nhóm nào). Nhấn nút sẽ mở một menu nhỏ:",
           "addMenu": {
-            "role": "Trên cùng là danh sách thả xuống <strong>Chọn vai trò…</strong> — chọn một vai trò có sẵn.",
+            "bot": "Trên cùng là khối <strong>Navide bot</strong>; <em>Create Navide bot…</em> mở hộp thoại tạo mới. Menu không có danh sách chọn vai trò: pane mở ra không có vai trò, đặt vai trò bằng <strong>Vai trò ▾</strong> trên thanh tiêu đề của pane.",
             "cliList": "Bên dưới, danh sách chia thành hai khối có tiêu đề. <strong>{cli}</strong> gồm các CLI lập trình, CLI nào chưa cài sẽ được đánh dấu. <strong>{agents}</strong> liệt kê các agent thường trực của bạn (OpenClaw, Hermes Agent) theo tên: chọn agent đang mở sẽ chuyển sang nó, chọn agent đã đóng sẽ tiếp tục cuộc trò chuyện cũ. Còn có mục <em>Mới …</em> hỏi tên trước, và các agent ACP cũng nằm ở khối này. Một ghi chú dưới danh sách cho biết các agent đám mây như Grok Bot và dots được cung cấp dưới dạng plugin Navide.",
             "terminal": "Dưới cùng là <strong>Terminal</strong> (một terminal thường, không gắn agent) và <strong>Khởi chạy thủ công…</strong>.",
             "sshRemote": "Khi bật <strong>Cài đặt → Chung → Tính năng thử nghiệm → Pane container từ xa</strong>, <strong>SSH Remote…</strong> sẽ xuất hiện bên dưới <strong>Terminal</strong>. Bạn nhập máy chủ, người dùng, cổng (mặc định 22) và đường dẫn khóa riêng, và các kết nối gần đây chỉ lưu trên máy này. Chỉ lưu đường dẫn khóa; khóa không bao giờ bị đọc hay sao chép, và chuyển tiếp SSH agent vẫn tắt. Kết nối sẽ kiểm tra máy chủ rồi mở một pane terminal chạy shell trên máy đó; nếu mất kết nối, pane sẽ tự kết nối lại. Cũng có thể mở Claude, Codex hoặc CLI khác trong một thư mục từ xa, dùng đăng nhập riêng trên máy chủ đó (không tham gia chuyển tài khoản hay tự động chuyển khi hết hạn mức); các ô SSH được khôi phục sau khi khởi động lại."
@@ -5448,7 +5445,7 @@
             "openAgent": {
               "name": "<code>Mở agent</code> (theo sau là tên CLI đang chọn)",
               "where": "Đầu phải hàng workspace",
-              "what": "Điểm vào chính để mở pane mới. Nó mở danh sách vai trò, danh sách CLI, cùng Terminal / Mở thủ công. Khi chưa đặt đường dẫn workspace, nút hiện <code>Hãy đặt đường dẫn workspace trước</code> và không nhấn được."
+              "what": "Điểm vào chính để mở pane mới. Nó mở danh sách CLI, cùng Terminal / Mở thủ công. Khi chưa đặt đường dẫn workspace, nút hiện <code>Hãy đặt đường dẫn workspace trước</code> và không nhấn được."
             },
             "newGroup": {
               "where": "Bảng bật ra của dải màu ở mép trái ngoài cùng thanh bên",
