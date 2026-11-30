@@ -102,8 +102,14 @@ function toast(
   const existing = opts.key ? toasts.value.findIndex((t) => t.key === opts.key) : -1
   const id = existing >= 0 ? toasts.value[existing].id : ++seq
   // Evict oldest toasts when the list is full to prevent unbounded growth.
+  // Timed toasts go first: a sticky one (duration 0) waits for the user or
+  // its owner, such as a sign-in lapse, and a burst of passing notices must
+  // not push it out.
   if (existing < 0 && toasts.value.length >= MAX_TOASTS) {
-    const evicted = toasts.value.splice(0, toasts.value.length - MAX_TOASTS + 1)
+    const timed = (t: Toast): boolean => _toastArmed.has(t.id) || _toastPaused.has(t.id)
+    const order = [...toasts.value.filter(timed), ...toasts.value.filter((t) => !timed(t))]
+    const evicted = new Set(order.slice(0, toasts.value.length - MAX_TOASTS + 1))
+    toasts.value = toasts.value.filter((t) => !evicted.has(t))
     for (const t of evicted) { clearToastTimer(t.id); _toastPaused.delete(t.id) }
   }
   const entry: Toast = {

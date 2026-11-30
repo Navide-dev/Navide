@@ -278,6 +278,17 @@ class Paths(Protocol):
         """
         ...
 
+    def shared_link_methods(self, *, is_dir: bool) -> tuple[str, ...]:
+        """How an entry can be shared between two CLI homes, best first.
+
+        ``"symlink"`` wherever `symlinks_available` holds (always on POSIX).
+        On Windows without that privilege: ``("junction",)`` for a directory
+        (needs no privilege) and ``("hardlink", "copy")`` for a file (an NTFS
+        hardlink needs none either; a copy, reconciled on every spawn, is what
+        is left when the two homes sit on different volumes).
+        """
+        ...
+
     def shell_command(self, command: str) -> list[str]:
         """argv that runs `command` through the platform's shell.
 

@@ -330,3 +330,30 @@ def test_a_cli_notice_carries_a_sign_in_button(monkeypatch):
     assert sent[0]["text"] == quick_menu.text("en-US", "identity_cli_expiring", name="Work", platform="claude", days=7)
     assert sent[0]["buttons"] == [(quick_menu.text("en-US", "identity_relogin_button"),
                                    manager_mod.RELOGIN_CALLBACK_PREFIX + "claude:p-1")]
+
+
+def test_a_lapse_told_before_any_window_was_ready_reaches_the_first_one(wired):
+    """The startup login migration tells needs-login before the window has
+    connected (0.2.51 VM, Windows): the window that becomes ready next gets
+    it, once; a cleared lapse is not replayed; a window already ready is not
+    told again on a later focus."""
+    from agent_team_backend import ws_handlers
+
+    async def run() -> list[dict[str, Any]]:
+        await identity_notice.report("cli", "claude:p-1", "needs-login", "Work")
+        await identity_notice.report("cli", "claude:p-2", "needs-login", "Home")
+        await identity_notice.report("cli", "claude:p-2", "ok")
+        got: list[dict[str, Any]] = []
+
+        async def send_json(msg: dict[str, Any]) -> None:
+            got.append(msg)
+
+        window = SimpleNamespace(send_json=send_json, ui_bus_ready=False, ui_focused_at=0, navide_window=True)
+        await ws_handlers.ui_invoke_ready(window, "0", "ui.invoke.ready", {})
+        await ws_handlers.ui_invoke_ready(window, "1", "ui.invoke.ready", {"focused": True})
+        return got
+
+    got = asyncio.run(run())
+    notices = [m for m in got if m.get("type") == identity_notice.EVENT]
+    assert [n["payload"]["key"] for n in notices] == ["cli:claude:p-1"]
+    assert notices[0]["payload"]["status"] == "needs-login"

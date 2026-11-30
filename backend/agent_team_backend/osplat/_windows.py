@@ -1573,6 +1573,11 @@ class WindowsDiscoveryLayout(WindowsLayout):
             _symlinks_available = _probe_symlinks()
         return _symlinks_available
 
+    def shared_link_methods(self, *, is_dir: bool) -> tuple[str, ...]:
+        if self.symlinks_available():
+            return ("symlink",)
+        return ("junction",) if is_dir else ("hardlink", "copy")
+
     def shell_command(self, command: str) -> list[str]:
         return ["cmd.exe", "/d", "/s", "/c", command]
 
