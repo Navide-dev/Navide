@@ -1159,6 +1159,7 @@ onMounted(() => {
         />
         <span
           v-else
+          v-truncate
           class="title"
           :title="$t('pane.terminal.rename-title-tooltip')"
           @dblclick.stop="startTitleEdit"
@@ -1774,6 +1775,10 @@ onMounted(() => {
   text-overflow: ellipsis;
 }
 .title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-bright);
   font-weight: 600;
 }
@@ -2181,6 +2186,8 @@ onMounted(() => {
  * paints correctly with no settings loaded at all. */
 .status {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: var(--font-3xs);
   text-transform: uppercase;
   padding: 2px 8px;
