@@ -31,6 +31,9 @@ class FakeTerminals:
         self.killed: list[tuple[str, bool]] = []
         self._sessions: dict[str, SimpleNamespace] = {}
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def create(self, **kwargs: Any) -> SimpleNamespace:
         term = SimpleNamespace(
             id=f"term-{len(self.created) + 1}",
@@ -289,6 +292,34 @@ async def test_handler_cancellation_before_commit_rolls_back(
     assert session.terminals.killed == [("term-1", True)]  # type: ignore[attr-defined]
     assert attribution.unregistered == ["pane-1"]
     assert "term-1" not in app._PTY_OWNERS
+
+@pytest.mark.asyncio
+async def test_cancel_while_the_spawn_runs_off_loop_still_kills_the_child() -> None:
+    """Windows spawns on a worker thread, so terminal.create.cancel can land
+    mid-spawn. Its rollback finds no term_id yet and is spent by the time the
+    child exists — the create itself has to put that child down."""
+    session = make_session()
+    real_create_async = session.terminals.create_async  # type: ignore[attr-defined]
+    spawning = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_create_async(**kwargs: Any) -> Any:
+        spawning.set()
+        await release.wait()
+        return await real_create_async(**kwargs)
+
+    session.terminals.create_async = slow_create_async  # type: ignore[attr-defined]
+    create_task = asyncio.create_task(app.handle_message(session, create_message()))
+    await asyncio.wait_for(spawning.wait(), timeout=2)
+
+    await app.handle_message(session, cancel_message())
+    release.set()
+    await asyncio.wait_for(create_task, timeout=2)
+
+    assert session.terminals.killed == [("term-1", True)]  # type: ignore[attr-defined]
+    assert "term-1" not in app._PTY_OWNERS
+    codes = [(m.get("error") or {}).get("code") for m in session.websocket.sent]  # type: ignore[attr-defined]
+    assert "CREATE_CANCELLED" in codes
 
 @pytest.mark.asyncio
 async def test_repeated_cancel_is_idempotent() -> None:

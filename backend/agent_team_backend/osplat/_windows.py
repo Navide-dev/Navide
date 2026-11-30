@@ -1005,6 +1005,7 @@ class WindowsTerminalBackend:
 
     helper_waits_for_child: bool = True
     reports_foreground: bool = False
+    spawn_blocks: bool = True
 
     def parse_command(self, command: str) -> list[str]:
         return _split_command_line(command)

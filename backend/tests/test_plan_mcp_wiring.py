@@ -603,6 +603,9 @@ class FakeTerminals:
     def __init__(self) -> None:
         self.created: list[dict[str, Any]] = []
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def create(self, **kwargs: Any) -> SimpleNamespace:
         self.created.append(kwargs)
         return SimpleNamespace(

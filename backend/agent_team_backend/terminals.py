@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import codecs
 import errno
+import functools
 import logging
 import os
 import re
@@ -140,6 +141,23 @@ class _InputBlock:
     timer: asyncio.TimerHandle | None = None  # pending _INPUT_BLOCK_NOTIFY_MS check
     notified: bool = False      # terminal.input_blocked was sent
     drained: int = 0            # bytes the PTY accepted during the episode
+
+
+@dataclass
+class _SpawnPlan:
+    """What create() resolved before the spawn, carried to the session after it."""
+    pane_id: str
+    agent_key: str | None
+    logical_argv: list[str]
+    argv: list[str]
+    cwd: str
+    cols: int
+    rows: int
+    env: dict[str, str]
+    metadata: dict[str, Any] | None
+    output_log_file: str
+    risk_context: VendorRuntimeContext | None
+    started_monotonic: float
 
 
 @dataclass
@@ -638,6 +656,87 @@ class TerminalService:
         output_log_file: str = "",
         spawn_command: str | list[str] | None = None,
     ) -> TerminalSession:
+        plan = self._plan_spawn(
+            pane_id=pane_id, agent_key=agent_key, command=command, cwd=cwd,
+            cols=cols, rows=rows, env=env, env_remove=env_remove,
+            metadata=metadata, output_log_file=output_log_file,
+            spawn_command=spawn_command,
+        )
+        # The platform seam owns the PTY and the child's session/controlling
+        # terminal (POSIX: openpty + setsid + claim the ctty; Windows: ConPTY
+        # in a kill-on-close job). Nothing is left open if it raises.
+        handle = osplat.terminal_backend.spawn(
+            plan.argv, cwd=plan.cwd, env=plan.env, rows=plan.rows, cols=plan.cols
+        )
+        return self._adopt_spawn(plan, handle)
+
+    async def create_async(
+        self,
+        *,
+        pane_id: str,
+        agent_key: str | None,
+        command: str | list[str],
+        cwd: str,
+        cols: int = 100,
+        rows: int = 30,
+        env: dict[str, str] | None = None,
+        env_remove: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        output_log_file: str = "",
+        spawn_command: str | list[str] | None = None,
+    ) -> TerminalSession:
+        """create() for a caller on the event loop.
+
+        Where the platform's spawn can block for seconds (ConPTY start on
+        Windows: 3.3s on a cold arm64 VM, with the loop frozen for every
+        window), it runs on a worker thread; elsewhere it stays inline and
+        this is exactly create(). A caller cancelled mid-spawn does not leak
+        the child: the spawn is left to finish and its handle is torn down.
+        """
+        plan = self._plan_spawn(
+            pane_id=pane_id, agent_key=agent_key, command=command, cwd=cwd,
+            cols=cols, rows=rows, env=env, env_remove=env_remove,
+            metadata=metadata, output_log_file=output_log_file,
+            spawn_command=spawn_command,
+        )
+        backend = osplat.terminal_backend
+        spawn = functools.partial(
+            backend.spawn, plan.argv, cwd=plan.cwd, env=plan.env, rows=plan.rows, cols=plan.cols
+        )
+        if not getattr(backend, "spawn_blocks", False):
+            return self._adopt_spawn(plan, spawn())
+        future = asyncio.get_running_loop().run_in_executor(None, spawn)
+        try:
+            handle = await asyncio.shield(future)
+        except asyncio.CancelledError:
+            future.add_done_callback(self._abort_abandoned_spawn)
+            raise
+        return self._adopt_spawn(plan, handle)
+
+    def _abort_abandoned_spawn(self, future: asyncio.Future[Any]) -> None:
+        """Tear down a spawn whose caller was cancelled while it ran."""
+        if future.cancelled() or future.exception() is not None:
+            return  # nothing was started, or spawn already cleaned up after itself
+        try:
+            self._abort_failed_create(future.result(), registry_future=None)
+        except Exception as err:  # noqa: BLE001 — a done-callback must not raise
+            log.warning("cleanup of an abandoned spawn failed: %s", err)
+
+    def _plan_spawn(
+        self,
+        *,
+        pane_id: str,
+        agent_key: str | None,
+        command: str | list[str],
+        cwd: str,
+        cols: int,
+        rows: int,
+        env: dict[str, str] | None,
+        env_remove: list[str] | None,
+        metadata: dict[str, Any] | None,
+        output_log_file: str,
+        spawn_command: str | list[str] | None,
+    ) -> _SpawnPlan:
         logical_argv = self._resolve_command(command)
         argv = self._resolve_command(spawn_command) if spawn_command is not None else logical_argv
         if not os.path.isdir(cwd):
@@ -675,13 +774,24 @@ class TerminalService:
         except ValueError:
             risk_context = None
 
-        started_monotonic = time.monotonic()
-        # The platform seam owns the PTY and the child's session/controlling
-        # terminal (POSIX: openpty + setsid + claim the ctty; Windows: ConPTY
-        # in a kill-on-close job). Nothing is left open if it raises.
-        handle = osplat.terminal_backend.spawn(
-            argv, cwd=cwd, env=final_env, rows=rows, cols=cols
+        return _SpawnPlan(
+            pane_id=pane_id,
+            agent_key=agent_key,
+            logical_argv=logical_argv,
+            argv=argv,
+            cwd=cwd,
+            cols=cols,
+            rows=rows,
+            env=final_env,
+            metadata=metadata,
+            output_log_file=output_log_file,
+            risk_context=risk_context,
+            started_monotonic=time.monotonic(),
         )
+
+    def _adopt_spawn(self, plan: _SpawnPlan, handle: spec.TerminalHandle) -> TerminalSession:
+        """Register a spawned child as a session; undo the spawn if that fails."""
+        pane_id, argv, output_log_file = plan.pane_id, plan.argv, plan.output_log_file
         proc = handle.proc
         # Record the child so a future backend start can reap it if this
         # process dies without running its shutdown sweep. register runs a ps
@@ -718,15 +828,15 @@ class TerminalService:
             session = TerminalSession(
                 id=str(uuid4()),
                 pane_id=pane_id,
-                agent_key=agent_key,
-                command=logical_argv,
-                cwd=cwd,
+                agent_key=plan.agent_key,
+                command=plan.logical_argv,
+                cwd=plan.cwd,
                 handle=handle,
                 proc=proc,
-                started_monotonic=started_monotonic,
-                metadata=metadata or {},
+                started_monotonic=plan.started_monotonic,
+                metadata=plan.metadata or {},
                 output_log_fp=log_fp,
-                risk_context=risk_context,
+                risk_context=plan.risk_context,
             )
             self._sessions[session.id] = session
             # A sign-in pane stays one after its PTY exits (login_panes).

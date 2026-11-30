@@ -29,6 +29,9 @@ class FakeWebSocket:
 
 
 class FakeTerminals:
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def create(self, **kwargs: Any) -> SimpleNamespace:
         return SimpleNamespace(
             id="term-1",
@@ -198,6 +201,9 @@ async def test_a_dock_cli_dying_during_its_create_retires_the_previous_record(
     )
 
     class DyingTerminals(FakeTerminals):
+        async def create_async(self, **kwargs: Any) -> Any:
+            return self.create(**kwargs)
+
         def create(self, **kwargs: Any) -> SimpleNamespace:
             term = super().create(**kwargs)
             term.closed = True
