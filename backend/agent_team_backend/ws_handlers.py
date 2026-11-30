@@ -13198,6 +13198,32 @@ async def pane_set_run_group(session: "Session", msg_id: str, msg_type: str, pay
     )
 
 
+@handler("pane.set_role")
+async def pane_set_role(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """Set or clear the role of an open pane (the pane header's role picker).
+    "" as role clears it."""
+    from . import app
+
+    project = await run_in_db_thread(app.project_store.set_pane_role,
+        payload["workspace_path"],
+        pane_id=payload["pane_id"],
+        role=str(payload.get("role") or ""),
+    )
+    if project is None:
+        await session.send_json(
+            make_error(
+                msg_id,
+                msg_type,
+                "PANE_NOT_FOUND",
+                f"no pane record for {payload['pane_id']!r} in this workspace",
+            )
+        )
+        return
+    await session.send_json(
+        make_response(msg_id, msg_type, app._project_payload(project))
+    )
+
+
 @handler("pane.set_parent")
 async def pane_set_parent(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Re-parent a pane in the project record — the lineage half of moving a

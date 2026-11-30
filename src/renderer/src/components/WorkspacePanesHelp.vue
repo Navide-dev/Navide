@@ -340,7 +340,7 @@ const prose = computed(() => ({
       <h3 class="wph-h3">{{ $t('settings.help.workspace.s3.h1') }}</h3>
       <p class="wph-p" v-html="$t('settings.help.workspace.s3.p1')"></p>
       <ul class="wph-list">
-        <li v-html="$t('settings.help.workspace.s3.addMenu.role')"></li>
+        <li v-html="$t('settings.help.workspace.s3.addMenu.bot')"></li>
         <li v-html="$t('settings.help.workspace.s3.addMenu.cliList', prose)"></li>
         <li v-html="$t('settings.help.workspace.s3.addMenu.terminal')"></li>
         <li v-html="$t('settings.help.workspace.s3.addMenu.sshRemote')"></li>

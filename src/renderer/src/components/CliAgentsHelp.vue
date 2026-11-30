@@ -201,7 +201,7 @@ function sample(key: string): string {
   return t(`settings.help.cliAgents.mock.sample.${key}`)
 }
 
-const menuLegend = computed(() => mockLegend('menu', ['role', 'pick', 'missing']))
+const menuLegend = computed(() => mockLegend('menu', ['pick', 'missing']))
 const installLegend = computed(() => mockLegend('install', ['steps', 'chain', 'command']))
 const settingsLegend = computed(() => mockLegend('settings', ['grip', 'toggle', 'launch', 'perm']))
 const usageLegend = computed(() => mockLegend('usage', ['windows', 'reset', 'accounts']))
@@ -315,7 +315,6 @@ const installChain = computed(() => [sample('chain1'), sample('chain2'), sample(
         :legend="menuLegend"
       >
         <MockMenu
-          :select="$t('label.select-role')"
           :items="menuItems"
           :footer="menuFooter"
         />

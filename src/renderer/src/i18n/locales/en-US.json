@@ -735,7 +735,8 @@
         "unlimited": "No turn cap",
         "is-default": "★ Default skill",
         "send-once": "Sends once"
-      }
+      },
+      "role-picker-tooltip": "Role of this pane — pick one to inject its prompt into the running CLI"
     },
     "prep": {
       "starting": "starting CLI",
@@ -3787,10 +3788,6 @@
           "menu": {
             "caption": "The menu the ＋ on a workspace or group row opens. Drawn in HTML, so it follows whichever theme you use.",
             "legend": {
-              "role": {
-                "label": "Role picker",
-                "text": "Pick the role first, then the CLI; the role's instructions are injected once the pane is up. Leaving it empty opens a pane with no role."
-              },
               "pick": {
                 "label": "CLI list",
                 "text": "The ✓ marks the one you used last, which is what ＋ opens next time. The order here is the order of Ctrl+1…9."
@@ -3957,7 +3954,7 @@
           "p3": "The <strong>Roles</strong> tab of the <strong>Pipeline Manager window</strong> (menu Window ▸ Pipeline Manager). The role list is on the left, the four fields on the right. You can add, delete, reset to defaults, and export / import JSON.",
           "note": "Editing a role does not affect panes already running — the editor says so right underneath: \"Changes apply to new spawns only\". The Settings window only reads the same role list; it has no editor of its own.",
           "h3": "How a role is applied when a pane opens",
-          "p4": "The top of the + menu and the Manual spawn dialog each have a <strong>Select role…</strong> dropdown; both share one selection. Manual spawn can also expand a preview of the role's summary and full prompt.",
+          "p4": "The Manual spawn dialog has a <strong>Select role…</strong> dropdown, and can also expand a preview of the role's summary and full prompt. A pane opened from the + menu starts with no role; the <strong>Role ▾</strong> chip in its header sets or changes the role later and injects the role prompt into the running CLI.",
           "p5": "The mechanism is plain: <strong>the role's system prompt is pasted into the CLI's input box as if you typed it, then Enter is pressed</strong>. No flag is changed and no config file is written. What is actually pasted is the role prompt plus a fixed standby suffix (asking the agent to reply \"ready, awaiting task\" and stop), plus the pane's session marker.",
           "p6": "During this stage the pane status reads <strong>injecting role</strong>. Before injecting, Navide automatically dismisses the CLI's startup trust dialog (by sending one Enter) and waits for the screen to settle.",
           "callout": {
@@ -3965,7 +3962,7 @@
             "text": "A plain terminal opened from the + menu carries no role. The reason is the sentence above: a role is text typed into the CLI prompt, and a shell would just echo it back."
           },
           "h4": "Reapply role",
-          "p7": "<em>Reapply Role</em> in the pane's context menu is only enabled while the pane is running and was spawned with a role. It <strong>pastes the role prompt once more</strong> — no CLI restart, no conversation reset.",
+          "p7": "<em>Reapply Role</em> in the pane's context menu is only enabled while the pane is running and has a role — the one it was spawned with, or one set later from its header. It <strong>pastes the role prompt once more</strong> — no CLI restart, no conversation reset.",
           "p8": "Two differences from the first injection: this time the <strong>bare role prompt</strong> is pasted, without the standby suffix or the session marker; and if the pane has a kickoff prompt, it is sent again automatically 3 seconds later."
         },
         "s4": {
@@ -4810,7 +4807,7 @@
           "h1": "Opening a new pane",
           "p1": "The entry point is the <strong>＋</strong> button — there is one on the sidebar's workspace header row and one on every group header row (the only difference is which group the new pane lands in). Pressing it opens a small menu:",
           "addMenu": {
-            "role": "At the top is the <strong>Select role…</strong> dropdown — pick a preset role.",
+            "bot": "At the top is the <strong>Navide bot</strong> block; <em>Create Navide bot…</em> opens the dialog for a new one. The menu has no role picker: a pane opens with no role, and the <strong>Role ▾</strong> chip in its header sets one.",
             "cliList": "Below it the list is split into two headed blocks. <strong>{cli}</strong> holds the coding CLIs, with the ones that are not installed marked as such. <strong>{agents}</strong> lists your standing agents (OpenClaw, Hermes Agent) by name — picking an open one switches to it, picking a closed one resumes it — plus a <em>New …</em> entry that asks for a name first; ACP agents are listed there too. A note under the list points out that cloud agents such as Grok Bot and dots come as Navide plugins.",
             "terminal": "At the bottom are <strong>Terminal</strong> (a plain terminal with no agent attached) and <strong>Manual spawn…</strong>.",
             "sshRemote": "With <strong>Settings → General → Experimental features → Remote container panes</strong> on, <strong>SSH Remote…</strong> appears below <strong>Terminal</strong>. It takes a host, user, port (22 by default) and a private key path, and keeps recent connections on this computer. Only the key's path is saved; the key is never read or copied, and SSH agent forwarding stays off. Connect checks the host and opens a terminal pane whose shell runs there; if the connection drops, the pane reconnects on its own. It can also open Claude, Codex or another CLI in a remote folder, using its own sign-in on that host (no account switching or quota failover), and SSH panes are restored after a restart."
@@ -5448,7 +5445,7 @@
             "openAgent": {
               "name": "<code>Open Agent</code> (followed by the currently selected CLI's name)",
               "where": "Far right of the workspace row",
-              "what": "The main entry point for a new pane. It opens the Role dropdown plus the CLI list plus Terminal / Manual spawn. While the workspace path is unset it reads <code>Set workspace path first</code> and cannot be pressed."
+              "what": "The main entry point for a new pane. It opens the CLI list plus Terminal / Manual spawn. While the workspace path is unset it reads <code>Set workspace path first</code> and cannot be pressed."
             },
             "newGroup": {
               "where": "The flyout on the sidebar's far-left colored rail",

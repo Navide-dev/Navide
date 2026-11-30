@@ -89,6 +89,11 @@ async function openMenu(wrapper: VueWrapper): Promise<void> {
   await wrapper.find('.ws-add').trigger('click')
 }
 
+/** The Manual spawn dialog's role select: the second control on its pick row. */
+async function pickRoleInDialog(wrapper: VueWrapper, roleKey: string): Promise<void> {
+  await wrapper.findAll('.spawn-pick-row select')[1].setValue(roleKey)
+}
+
 describe('ControlPane – the ＋ menu', () => {
   let wrapper: VueWrapper
   afterEach(() => wrapper?.unmount())
@@ -270,11 +275,14 @@ describe('ControlPane – the ＋ menu', () => {
   })
 
   it('starts a plain shell without the picked role', async () => {
-    // The role is injected into a CLI's prompt. A shell would print it, so this
-    // cannot go through spawnAs, which sends whatever the role select holds.
+    // The role is injected into a CLI's prompt. A shell would print it, so a
+    // role left picked in the Manual spawn dialog must not reach it.
     wrapper = mountWith()
     await openMenu(wrapper)
-    await wrapper.find('.ws-add-role').setValue('reviewer')
+    await wrapper.find('.ws-add-card').trigger('click')
+    await pickRoleInDialog(wrapper, 'reviewer')
+    await wrapper.find('.spawn-modal-close').trigger('click')
+    await openMenu(wrapper)
     await wrapper.find('.ws-add-term').trigger('click')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({
       agentKey: 'terminal',
@@ -367,11 +375,26 @@ describe('ControlPane – the ＋ menu', () => {
     expect((wrapper.find('.spawn-card-body select').element as HTMLSelectElement).value).toBe('claude')
   })
 
-  it('carries the role the menu has selected', async () => {
+  it('has no role picker: a CLI opened from the menu starts with no role', async () => {
+    // Roles are set from the pane header after it opens. A role left picked in
+    // the Manual spawn dialog stays there and does not ride along unseen.
     wrapper = mountWith()
     await openMenu(wrapper)
-    await wrapper.find('.ws-add-role').setValue('reviewer')
+    expect(wrapper.find('.ws-add-menu select').exists()).toBe(false)
+    await wrapper.find('.ws-add-card').trigger('click')
+    await pickRoleInDialog(wrapper, 'reviewer')
+    await wrapper.find('.spawn-modal-close').trigger('click')
+    await openMenu(wrapper)
     await wrapper.findAll('.ws-add-scroll .ws-add-opt')[0].trigger('click')
+    expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({ roleKey: '' })
+  })
+
+  it('still carries the role picked in the Manual spawn dialog', async () => {
+    wrapper = mountWith()
+    await openMenu(wrapper)
+    await wrapper.find('.ws-add-card').trigger('click')
+    await pickRoleInDialog(wrapper, 'reviewer')
+    await wrapper.find('.spawn-card-body button.primary').trigger('click')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({ roleKey: 'reviewer' })
   })
 
