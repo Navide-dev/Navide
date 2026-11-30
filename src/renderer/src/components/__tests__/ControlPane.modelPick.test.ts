@@ -243,7 +243,7 @@ describe('ControlPane – the spawn dialog\'s model pick', () => {
     await wrapper.find('.spawn-modal-backdrop').trigger('click')
     await wrapper.find('.ws-add').trigger('click')
     const option = wrapper
-      .findAll('.ws-add-scroll .ws-add-opt')
+      .findAll('.ws-add-tile')
       .find((o) => o.text().includes('ModelOnlyCLI'))
     await option?.trigger('click')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({
@@ -293,7 +293,7 @@ describe('ControlPane – the spawn dialog\'s model pick', () => {
       wrapper = mountWith()
       await wrapper.find('.ws-add').trigger('click')
       const option = wrapper
-        .findAll('.ws-add-scroll .ws-add-opt')
+        .findAll('.ws-add-tile')
         .find((o) => o.text().includes('LaunchCLI'))
       await option?.trigger('click')
       const payload = wrapper.emitted('spawn')?.[0]?.[0] as Record<string, unknown>

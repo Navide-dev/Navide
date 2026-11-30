@@ -89,6 +89,11 @@ async function openMenu(wrapper: VueWrapper): Promise<void> {
   await wrapper.find('.ws-add').trigger('click')
 }
 
+/** The CLI tiles' names, in the order the grid shows them. */
+function tileNames(wrapper: VueWrapper): string[] {
+  return wrapper.findAll('.ws-add-tile').map((t) => t.find('.ws-add-tile-n').text())
+}
+
 /** The Manual spawn dialog's role select: the second control on its pick row. */
 async function pickRoleInDialog(wrapper: VueWrapper, roleKey: string): Promise<void> {
   await wrapper.findAll('.spawn-pick-row select')[1].setValue(roleKey)
@@ -101,9 +106,10 @@ describe('ControlPane – the ＋ menu', () => {
   it('lists every manual-spawn CLI, with the current one ticked', async () => {
     wrapper = mountWith()
     await openMenu(wrapper)
-    const opts = wrapper.findAll('.ws-add-scroll .ws-add-opt')
-    expect(opts.map((o) => o.text())).toEqual(['✓Claude Code', 'Codex'])
-    expect(opts[0].classes()).toContain('on')
+    const tiles = wrapper.findAll('.ws-add-tile')
+    expect(tileNames(wrapper)).toEqual(['Claude Code', 'Codex'])
+    expect(tiles.map((t) => t.find('.ws-add-ck').text())).toEqual(['✓', ''])
+    expect(tiles[0].classes()).toContain('on')
   })
 
   it('splits the roster into a CLI block and an Agents block, each under its heading', async () => {
@@ -120,12 +126,15 @@ describe('ControlPane – the ＋ menu', () => {
     })
     await openMenu(wrapper)
     const rows = wrapper.findAll('.ws-add-scroll > *').map((el) =>
-      el.classes().includes('ws-add-sec') ? `# ${el.text()}` : `${el.attributes('data-section')}: ${el.text()}`
+      el.classes().includes('ws-add-sec') ? `# ${el.text()}`
+        : el.classes().includes('ws-add-search') ? 'search'
+          : el.classes().includes('ws-add-grid') ? `grid: ${el.findAll('.ws-add-tile-n').map((n) => n.text()).join(', ')}`
+            : `${el.attributes('data-section')}: ${el.text()}`
     )
     expect(rows).toEqual([
       '# label.add-menu-cli',
-      'cli: Claude Code',
-      'cli: Devin CLI',
+      'search',
+      'grid: Claude Code, Devin CLI',
       '# label.add-menu-agents',
       // Agents are named before they open: each vendor offers "new agent"
       // (plan agent-0-2-40_78e071, figure 3); there are no identities yet.
@@ -194,6 +203,12 @@ describe('ControlPane – the ＋ menu', () => {
     expect(wrapper.findAll('.ws-add-scroll .ws-add-sec').map((h) => h.text())).toEqual(['label.add-menu-cli'])
   })
 
+  /** Give the sidebar (the component's root) a measured box, as layout would. */
+  function sidebarAt(w: VueWrapper, left: number, width: number): void {
+    w.element.getBoundingClientRect = () =>
+      ({ top: 0, bottom: window.innerHeight, left, right: left + width, width, height: window.innerHeight, x: left, y: 0, toJSON: () => ({}) }) as DOMRect
+  }
+
   it('caps the menu at the room on its side of the button', async () => {
     // The scroller shrinks into the menu's max-height instead of a fixed 45vh,
     // which cut the last entry off in a 900px window that had room for it.
@@ -206,27 +221,37 @@ describe('ControlPane – the ＋ menu', () => {
     expect(style.maxHeight).toBe(`${window.innerHeight - 120 - 24}px`)
   })
 
-  it('keeps the widened menu inside the window when the button sits near the left edge', async () => {
-    // The menu hangs leftwards from the button and is wider than the narrowest
-    // sidebar; right-aligned there, its left edge would leave the window.
+  it('fills the sidebar less 8px either side, so it never covers the pane area', async () => {
+    // plan_0946ef: a 460px menu hung from the button spilled out of a 360px
+    // sidebar over the panes. It now takes its left edge and width from the
+    // sidebar it was opened in.
     wrapper = mountWith()
-    const add = wrapper.find('.ws-add')
-    add.element.getBoundingClientRect = () =>
-      ({ top: 100, bottom: 120, left: 170, right: 190, width: 20, height: 20, x: 170, y: 100, toJSON: () => ({}) }) as DOMRect
-    await add.trigger('click')
+    sidebarAt(wrapper, 40, 360)
+    await openMenu(wrapper)
     const style = (wrapper.find('.ws-add-menu').element as HTMLElement).style
-    expect(style.right).toBe(`${window.innerWidth - 320 - 8}px`)
+    expect(style.left).toBe('48px')
+    expect(style.width).toBe('344px')
+    expect(style.right).toBe('')
   })
 
-  it('stays right-aligned with the button when there is room on its left', async () => {
+  it('shows the CLIs in two columns in a wide sidebar and one in a narrow one', async () => {
     wrapper = mountWith()
-    const add = wrapper.find('.ws-add')
-    const right = 600
-    add.element.getBoundingClientRect = () =>
-      ({ top: 100, bottom: 120, left: right - 20, right, width: 20, height: 20, x: right - 20, y: 100, toJSON: () => ({}) }) as DOMRect
-    await add.trigger('click')
-    const style = (wrapper.find('.ws-add-menu').element as HTMLElement).style
-    expect(style.right).toBe(`${window.innerWidth - right}px`)
+    sidebarAt(wrapper, 0, 360)
+    await openMenu(wrapper)
+    expect(wrapper.find('.ws-add-grid').classes()).toContain('ws-add-grid--two')
+    await openMenu(wrapper) // closes it
+
+    sidebarAt(wrapper, 0, 270)
+    await openMenu(wrapper)
+    expect((wrapper.find('.ws-add-menu').element as HTMLElement).style.width).toBe('254px')
+    expect(wrapper.find('.ws-add-grid').classes()).not.toContain('ws-add-grid--two')
+  })
+
+  it('stops widening at 460px in a very wide sidebar', async () => {
+    wrapper = mountWith()
+    sidebarAt(wrapper, 0, 900)
+    await openMenu(wrapper)
+    expect((wrapper.find('.ws-add-menu').element as HTMLElement).style.width).toBe('460px')
   })
 
   it('opens with an icon rather than a text glyph', async () => {
@@ -297,8 +322,7 @@ describe('ControlPane – the ＋ menu', () => {
     await openMenu(wrapper)
     await wrapper.find('.ws-add-term').trigger('click')
     await openMenu(wrapper)
-    const opts = wrapper.findAll('.ws-add-scroll .ws-add-opt')
-    expect(opts[0].classes()).toContain('on')
+    expect(wrapper.findAll('.ws-add-tile')[0].classes()).toContain('on')
   })
 
   it('starts the shell in the workspace whose heading was clicked', async () => {
@@ -323,18 +347,18 @@ describe('ControlPane – the ＋ menu', () => {
   it('opens the CLI that was clicked, not the one the card had', async () => {
     wrapper = mountWith()
     await openMenu(wrapper)
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[1].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[1].trigger('click')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({ agentKey: 'codex' })
   })
 
   it('leaves the menu default alone when a menu pick opens another CLI', async () => {
     wrapper = mountWith()
     await openMenu(wrapper)
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[1].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[1].trigger('click')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({ agentKey: 'codex' })
     // The ✓ still marks claude, and the dialog still opens on claude.
     await openMenu(wrapper)
-    const checks = wrapper.findAll('.ws-add-scroll .ws-add-opt .ws-add-ck')
+    const checks = wrapper.findAll('.ws-add-tile .ws-add-ck')
     expect(checks[0].text()).toBe('✓')
     expect(checks[1].text()).toBe('')
     await wrapper.find('.ws-add-card').trigger('click')
@@ -348,10 +372,10 @@ describe('ControlPane – the ＋ menu', () => {
     await wrapper.find('.spawn-card-body select').setValue('codex')
     // The ✓ still marks claude, and ＋ still opens claude.
     await openMenu(wrapper)
-    const checks = wrapper.findAll('.ws-add-scroll .ws-add-opt .ws-add-ck')
+    const checks = wrapper.findAll('.ws-add-tile .ws-add-ck')
     expect(checks[0].text()).toBe('✓')
     expect(checks[1].text()).toBe('')
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[0].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[0].trigger('click')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({ agentKey: 'claude' })
   })
 
@@ -385,7 +409,7 @@ describe('ControlPane – the ＋ menu', () => {
     await pickRoleInDialog(wrapper, 'reviewer')
     await wrapper.find('.spawn-modal-close').trigger('click')
     await openMenu(wrapper)
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[0].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[0].trigger('click')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({ roleKey: '' })
   })
 
@@ -403,7 +427,10 @@ describe('ControlPane – the ＋ menu', () => {
     wrapper = mountWith({ backend: backendWithMissing(['codex']) })
     await new Promise((r) => setTimeout(r, 0)) // let the status fetch settle
     await openMenu(wrapper)
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[1].trigger('click')
+    await new Promise((r) => setTimeout(r, 0))
+    // Not installed, so it sits behind the "More" toggle.
+    await wrapper.find('.ws-add-missing-toggle').trigger('click')
+    await wrapper.find('.ws-add-tile[data-agent="codex"]').trigger('click')
     await new Promise((r) => setTimeout(r, 0))
     expect(wrapper.emitted('spawn')).toBeUndefined()
     expect(wrapper.emitted('install-cli')?.[0]?.[0]).toMatchObject({ agentKey: 'codex' })
@@ -425,7 +452,7 @@ describe('ControlPane – the ＋ menu', () => {
     const adds = wrapper.findAll('.ws-add')
     expect(adds).toHaveLength(2)
     await adds[1].trigger('click')
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[0].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[0].trigger('click')
     expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({
       workspacePath: '/Users/me/Desktop/Other'
     })
@@ -445,7 +472,7 @@ describe('ControlPane – the ＋ menu', () => {
     })
     const adds = wrapper.findAll('.ws-add')
     await adds[1].trigger('click')
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[0].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[0].trigger('click')
     // Now spawn from the dialog instead.
     await adds[0].trigger('click')
     await wrapper.find('.ws-add-card').trigger('click')
@@ -500,7 +527,7 @@ describe('ControlPane – the ＋ menu', () => {
   it('closes after a spawn', async () => {
     wrapper = mountWith()
     await openMenu(wrapper)
-    await wrapper.findAll('.ws-add-scroll .ws-add-opt')[0].trigger('click')
+    await wrapper.findAll('.ws-add-tile')[0].trigger('click')
     expect(wrapper.find('.ws-add-menu').exists()).toBe(false)
   })
 
@@ -576,6 +603,207 @@ describe('ControlPane – the ＋ menu', () => {
   })
 })
 
+// ── the CLI grid: order, More, search, keyboard, a11y (plan_0946ef, "C＋D") ──
+describe('ControlPane – the ＋ menu CLI grid', () => {
+  let wrapper: VueWrapper
+  afterEach(() => wrapper?.unmount())
+
+  const roster = [
+    { agentKey: 'claude', label: 'Claude Code (Anthropic)' },
+    { agentKey: 'codex', label: 'Codex CLI (OpenAI)' },
+    { agentKey: 'kimi', label: 'Kimi Code CLI (Moonshot AI)' },
+    { agentKey: 'opencode', label: 'OpenCode (Anomaly)' },
+    { agentKey: 'copilot', label: 'GitHub Copilot CLI' },
+    { agentKey: 'terminal', label: 'Terminal' }
+  ]
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+
+  /** Mounted with codex and kimi missing, a 360px sidebar, and the menu open. */
+  async function openGrid(width = 360): Promise<void> {
+    wrapper = mountWith({ agentSpecs: roster, backend: backendWithMissing(['codex', 'kimi']) })
+    wrapper.element.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 800, left: 0, right: width, width, height: 800, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+    await settle()
+    await openMenu(wrapper)
+    await settle()
+  }
+  const press = async (key: string): Promise<void> => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    await wrapper.vm.$nextTick()
+  }
+  const focused = (): string =>
+    (document.activeElement as HTMLElement | null)?.dataset.agent ??
+    (document.activeElement as HTMLElement | null)?.className ?? ''
+
+  it('lists installed CLIs first and keeps the rest behind More', async () => {
+    await openGrid()
+    expect(tileNames(wrapper)).toEqual(['Claude Code', 'OpenCode', 'GitHub Copilot CLI'])
+    const more = wrapper.find('.ws-add-missing-toggle')
+    expect(more.text()).toContain('label.add-menu-more')
+    expect(more.attributes('aria-expanded')).toBe('false')
+
+    await more.trigger('click')
+    expect(tileNames(wrapper)).toEqual(['Claude Code', 'OpenCode', 'GitHub Copilot CLI', 'Codex CLI', 'Kimi Code CLI'])
+    expect(more.attributes('aria-expanded')).toBe('true')
+    expect(more.text()).toContain('label.add-menu-less')
+    // A missing CLI says so in place of its vendor.
+    expect(wrapper.find('.ws-add-tile[data-agent="codex"]').classes()).toContain('missing')
+    expect(wrapper.find('.ws-add-tile[data-agent="codex"] .ws-add-tile-v').text()).toBe('label.add-menu-not-installed')
+    expect(wrapper.find('.ws-add-tile[data-agent="claude"] .ws-add-tile-v').text()).toBe('Anthropic')
+  })
+
+  it('collapses More again the next time the menu opens', async () => {
+    await openGrid()
+    await wrapper.find('.ws-add-missing-toggle').trigger('click')
+    await openMenu(wrapper)
+    await openMenu(wrapper)
+    expect(tileNames(wrapper)).toHaveLength(3)
+  })
+
+  it('has no More toggle when every CLI is installed', async () => {
+    wrapper = mountWith({ agentSpecs: roster })
+    await settle()
+    await openMenu(wrapper)
+    expect(wrapper.find('.ws-add-missing-toggle').exists()).toBe(false)
+    expect(tileNames(wrapper)).toHaveLength(5)
+  })
+
+  it('filters the grid as you type, installed or not, and hides More meanwhile', async () => {
+    await openGrid()
+    await wrapper.find('.ws-add-search-in').setValue('co')
+    expect(tileNames(wrapper)).toEqual(['Claude Code', 'OpenCode', 'GitHub Copilot CLI', 'Codex CLI', 'Kimi Code CLI'])
+    await wrapper.find('.ws-add-search-in').setValue('open')
+    // "Codex CLI (OpenAI)" matches on its vendor; installed first all the same.
+    expect(tileNames(wrapper)).toEqual(['OpenCode', 'Codex CLI'])
+    expect(wrapper.find('.ws-add-missing-toggle').exists()).toBe(false)
+    await wrapper.find('.ws-add-search-in').setValue('zzz')
+    expect(tileNames(wrapper)).toEqual([])
+    expect(wrapper.find('.ws-add-empty').text()).toBe('label.add-menu-no-match')
+  })
+
+  it('starts the search fresh each time the menu opens', async () => {
+    await openGrid()
+    await wrapper.find('.ws-add-search-in').setValue('open')
+    await openMenu(wrapper)
+    await openMenu(wrapper)
+    expect((wrapper.find('.ws-add-search-in').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('opens the first match on Enter in the search box', async () => {
+    await openGrid()
+    const search = wrapper.find('.ws-add-search-in')
+    await search.setValue('copilot')
+    await search.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('spawn')?.[0]?.[0]).toMatchObject({ agentKey: 'copilot' })
+    expect(wrapper.find('.ws-add-menu').exists()).toBe(false)
+  })
+
+  it('does nothing on Enter when nothing matches, or while an IME is composing', async () => {
+    await openGrid()
+    const search = wrapper.find('.ws-add-search-in')
+    await search.setValue('zzz')
+    await search.trigger('keydown', { key: 'Enter' })
+    await search.setValue('copilot')
+    await search.trigger('keydown', { key: 'Enter', isComposing: true })
+    expect(wrapper.emitted('spawn')).toBeUndefined()
+    expect(wrapper.find('.ws-add-menu').exists()).toBe(true)
+  })
+
+  it('puts focus in the search box when it opens', async () => {
+    await openGrid()
+    expect(document.activeElement).toBe(wrapper.find('.ws-add-search-in').element)
+  })
+
+  it('moves through the grid with the arrow keys, two columns wide', async () => {
+    await openGrid()
+    // search → first tile → right → down (short last row: lands on its only tile)
+    await press('ArrowDown')
+    expect(focused()).toBe('claude')
+    await press('ArrowRight')
+    expect(focused()).toBe('opencode')
+    await press('ArrowLeft')
+    expect(focused()).toBe('claude')
+    await press('ArrowDown')
+    expect(focused()).toBe('copilot')
+    // out of the grid onto More, and back into its last tile
+    await press('ArrowDown')
+    expect(focused()).toContain('ws-add-missing-toggle')
+    await press('ArrowUp')
+    expect(focused()).toBe('copilot')
+    // up the first column and out to the search box
+    await press('ArrowUp')
+    expect(focused()).toBe('claude')
+    await press('ArrowUp')
+    expect(focused()).toContain('ws-add-search-in')
+  })
+
+  it('moves one tile per ↓ in a single column, and ←→ stay put', async () => {
+    await openGrid(270)
+    await press('ArrowDown')
+    await press('ArrowDown')
+    expect(focused()).toBe('opencode')
+    await press('ArrowRight')
+    expect(focused()).toBe('opencode')
+  })
+
+  it('leaves ←→ to the caret while typing in the search box', async () => {
+    await openGrid()
+    const ev = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })
+    document.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(focused()).toContain('ws-add-search-in')
+  })
+
+  it('Home and End jump to the first and last entry', async () => {
+    await openGrid()
+    await press('ArrowDown')
+    await press('End')
+    expect(focused()).toContain('ws-add-card')
+    await press('Home')
+    expect(focused()).toContain('ws-add-botcard')
+  })
+
+  it('gives focus back to ＋ when Escape closes it', async () => {
+    await openGrid()
+    await press('ArrowDown')
+    await press('Escape')
+    expect(wrapper.find('.ws-add-menu').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.find('.ws-add').element)
+  })
+
+  it('opens a tile with Enter, as a native button does', async () => {
+    // Enter and Space on a focused <button> fire click; the tiles are buttons
+    // so that needs no handler of their own.
+    await openGrid()
+    expect(wrapper.find('.ws-add-tile').element.tagName).toBe('BUTTON')
+  })
+
+  it('exposes the grid as a listbox whose options say which one is the default', async () => {
+    await openGrid()
+    const list = wrapper.find('.ws-add-grid')
+    expect(list.attributes('role')).toBe('listbox')
+    expect(list.attributes('aria-label')).toBe('label.add-menu-cli')
+    const opts = list.findAll('[role="option"]')
+    expect(opts).toHaveLength(3)
+    expect(opts.map((o) => o.attributes('aria-selected'))).toEqual(['true', 'false', 'false'])
+    // The search box and the More toggle both point at the list they change.
+    const id = list.attributes('id')
+    expect(id).toBeTruthy()
+    expect(wrapper.find('.ws-add-search-in').attributes('aria-controls')).toBe(id)
+    expect(wrapper.find('.ws-add-missing-toggle').attributes('aria-controls')).toBe(id)
+    expect(wrapper.find('.ws-add-search-in').attributes('aria-label')).toBe('label.add-menu-search')
+    // Decoration stays out of the accessible name.
+    expect(wrapper.find('.ws-add-mark').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.find('.ws-add-tile .ws-add-ck').attributes('aria-hidden')).toBe('true')
+  })
+
+  it('announces an empty search result', async () => {
+    await openGrid()
+    await wrapper.find('.ws-add-search-in').setValue('zzz')
+    expect(wrapper.find('.ws-add-empty').attributes('role')).toBe('status')
+  })
+})
+
 // ── the roster has to FIT, not merely render ────────────────────────────────
 //
 // This file already says it above: rendered is not the same as visible. The ＋
@@ -592,19 +820,28 @@ const COMPONENT_SRC = readFileSync(
   'utf-8'
 )
 
-/** Height of one `.ws-add-opt`: 12px text (--font-xs) plus 3px padding either
- *  side. Rounded up on purpose — overestimating a row makes the required cap
- *  larger, which fails safe; underestimating would let a too-short cap pass. */
+/** Height of one `.ws-add-opt` row (Agents, the More toggle): 12px text
+ *  (--font-xs) plus 3px padding either side. Rounded up on purpose —
+ *  overestimating a row makes the required cap larger, which fails safe;
+ *  underestimating would let a too-short cap pass. */
 const ROW_PX = 24
+
+/** One row of CLI tiles: two text lines (~28px) plus 6px padding either side,
+ *  a 1px border either side and the 4px grid gap, rounded up. */
+const TILE_ROW_PX = 46
+
+/** The search box: one line of text, 3px padding and a border either side, and
+ *  8px of margin, rounded up. */
+const SEARCH_PX = 34
 
 /** A `.ws-add-sec` heading (CLI, Agents): ~15px text plus 9px padding, and the
  *  second one adds a divider with 9px more space above it — 24 + 31, rounded up
  *  to 28 each. */
 const HEADING_PX = 28
 
-/** Everything in the menu that is not the scroller: its own padding, the role
- *  picker, two dividers, and the Terminal + Manual-spawn buttons. */
-const FURNITURE_PX = 80
+/** Everything in the menu that is not the scroller: its own padding, the
+ *  Navide bot card, two dividers, and the Terminal + Manual-spawn buttons. */
+const FURNITURE_PX = 140
 
 function scrollerCapPx(): number {
   const m = COMPONENT_SRC.match(/\.ws-add-scroll\s*\{[\s\S]*?max-height:\s*min\((\d+)px/)
@@ -619,8 +856,13 @@ function flipThresholdPx(): number {
 }
 
 describe('ControlPane – the ＋ menu fits its roster', () => {
-  it('the scroller is tall enough to show every CLI at once', () => {
-    const needed = CLI_AGENT_SPECS.length * ROW_PX + 2 * HEADING_PX
+  it('the scroller is tall enough to show every CLI at once in two columns', () => {
+    // The worst case: More open (or a search matching everything), so every
+    // CLI is a tile, plus the Agents block under its heading. One column (a
+    // sidebar under 316px) scrolls instead, with the affordance tested below.
+    const clis = CLI_AGENT_SPECS.filter((s) => s.kind !== 'agent').length
+    const agents = CLI_AGENT_SPECS.length - clis
+    const needed = Math.ceil(clis / 2) * TILE_ROW_PX + SEARCH_PX + ROW_PX + agents * ROW_PX + 2 * HEADING_PX
     expect(scrollerCapPx()).toBeGreaterThanOrEqual(needed)
   })
 
