@@ -41,6 +41,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Input box cleared notice: the card now closes itself after 15 seconds (hovering holds it), and one pane shows one card with a count instead of stacking them. The cleared text is kept in this window's Messages panel (newest 5 per pane) with Restore (pasted back without pressing Enter), Copy and Delete until the pane closes; it is never saved to disk or sent anywhere, and the diagnostic log no longer records it. All 11 languages.
 - Wording: zh-TW and zh-CN now call a pane 分格 (a child pane 子分格) in chat notices, Telegram messages and the messages agents see; 視窗 is kept for Navide windows. Telegram's child-pane notices are now in all 11 languages.
 - Swap CLI: the CLI list leads with Claude Code and Codex, so swapping off Claude Code preselects Codex, and the detail page's buttons wrap at narrow widths.
+- Docs (0.2.51): the README and the getting-started and product-positioning guides, in English, zh-TW and ja-JP, now state the minimum system versions: macOS 13 or newer on Apple silicon; Windows 10 22H2 (build 19045) or newer, or Windows 11, on x64 or Arm; and Linux x64 with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+).
 
 ### Fixed
 
@@ -66,6 +67,7 @@ All notable released changes to Navide will be documented in this file. The form
 - One Navide Cloud account: until the Navide Marketplace side of the new sign-in is live, the developer account keeps the previous behaviour.
 - Claude accounts: when you force an account switch yourself, a turn that is still running is cut off; Navide marks the pane and tells you (and its bound chats). The first-start tidy-up judges whether a login is valid on this computer only, so a login that was revoked elsewhere is found only when it is used. Codex logins carry no expiry date, so Navide cannot remind you before they end.
 - Input box cleared: the kept text is cleared when its pane moves to another window.
+- Linux: Navide currently needs glibc 2.35 or newer, because the bundled backend is built against it, so Debian 11, RHEL and Rocky Linux 9, and Ubuntu 20.04 are not supported. Lowering this floor will be looked at later.
 - Automatic reclaim: there is no way to pin a pane so it is never reclaimed; Navide has no pinning yet.
 - Hooks: under shells other than bash (dash, zsh, ksh) the hooks still start `curl`.
 - Formatted view: Aider's command output and exit codes are not in its log, so they do not show as steps. Cursor's tool steps, and Copilot in its session-store mode, show only in the live screen strip. Reading the input line back is not yet available for the other 11 CLIs; it will be added once real samples of their screens are collected.

@@ -2,7 +2,7 @@
 
 [English](../en-US/getting-started.md) | [繁體中文](../zh-TW/getting-started.md) | 日本語 | [ドキュメント](README.md)
 
-Navide は Apple silicon 上の macOS 13 以降、Linux x64、x64 および Arm 版 Windows をサポートします。[最新の GitHub Release](https://github.com/Navide-dev/Navide/releases/latest) では、Developer ID で署名され Apple の Notarization を通過した macOS 向けの DMG と ZIP、Windows x64 および Arm64 向けの NSIS Installer、Linux x64 向けの AppImage と `.deb` を提供しています。GitHub からのダウンロードが遅い、または失敗する場合は、同じファイルを dl.navide.dev のミラーからも配信しています。README のダウンロード一覧は最初にミラーへリンクし、各ファイルの隣に「GitHub」リンクがあり、navide.dev はミラーに到達できるとき自動的にそちらへ切り替えます。
+Navide は Apple silicon 上の macOS 13 以降、Windows 10 22H2（ビルド 19045）以降または Windows 11（x64 / Arm）、glibc 2.35 以降の Linux x64（Ubuntu 22.04+、Debian 12+、Fedora 36+） をサポートします。[最新の GitHub Release](https://github.com/Navide-dev/Navide/releases/latest) では、Developer ID で署名され Apple の Notarization を通過した macOS 向けの DMG と ZIP、Windows x64 および Arm64 向けの NSIS Installer、Linux x64 向けの AppImage と `.deb` を提供しています。GitHub からのダウンロードが遅い、または失敗する場合は、同じファイルを dl.navide.dev のミラーからも配信しています。README のダウンロード一覧は最初にミラーへリンクし、各ファイルの隣に「GitHub」リンクがあり、navide.dev はミラーに到達できるとき自動的にそちらへ切り替えます。
 
 macOS にインストールするには、DMG をダウンロードして Navide を Applications にコピーし、そのまま開きます。Gatekeeper の回避は不要です。
 
@@ -21,7 +21,7 @@ x64 向けに 2 種類のパッケージを配布しています。
 
 ## Source からインストールするために必要なもの
 
-- Apple silicon 上の macOS 13+、Linux x64、または x64 / Arm 版 Windows
+- Apple silicon 上の macOS 13+、Windows 10 22H2（ビルド 19045）以降または Windows 11（x64 / Arm）、または glibc 2.35 以降の Linux x64（Ubuntu 22.04+、Debian 12+、Fedora 36+）
 - Bun（バージョンは `.bun-version` で固定）。日常の開発に使います。pnpm 10.x と Node.js 22 も引き続き使え、`./release.sh` と `./build.sh` はこちらを使います。完全な `bun run test:run` に含まれる 1 つのテストは pnpm 10.x を必要とします（「開発チェック」を参照）
 - Python 3.12+
 - uv 0.11+

@@ -107,7 +107,7 @@ Navide
 - Workspace 狀態、Run Event、Handoff 與相容 Token 摘要儲存在 `.agent-team/`。
 - Navide 提供 Editor、Diff、Terminal、Diagnostics、Git、Tests 與 Review 介面。
 - Navide 採用 Local-first，而且不要求建立 Navide 帳號。
-- Navide 支援 Apple 晶片的 macOS 13 以上、Linux x64 與 x64／Arm 版 Windows。各版本提供以 Developer ID 憑證簽章並經 Apple 公證的 macOS 下載版本、Windows x64 與 Arm64 安裝程式與 Linux x64 套件，以及原始碼安裝方式；Windows 版尚未程式碼簽章。
+- Navide 支援 Apple 晶片的 macOS 13 以上、Windows 10 22H2（組建 19045）以上或 Windows 11（x64／Arm），以及 glibc 2.35 以上的 Linux x64（Ubuntu 22.04+、Debian 12+、Fedora 36+）。各版本提供以 Developer ID 憑證簽章並經 Apple 公證的 macOS 下載版本、Windows x64 與 Arm64 安裝程式與 Linux x64 套件，以及原始碼安裝方式；Windows 版尚未程式碼簽章。
 - Navide 創辦人使用它作為開發 Navide 的主要環境。
 
 ## 必須標示為方向的主張
