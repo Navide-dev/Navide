@@ -1159,6 +1159,7 @@ onMounted(() => {
         />
         <span
           v-else
+          v-truncate
           class="title"
           :title="$t('pane.terminal.rename-title-tooltip')"
           @dblclick.stop="startTitleEdit"
