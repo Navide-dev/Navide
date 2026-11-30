@@ -52,6 +52,9 @@ class FakeTerminals:
         self.killed: list[str] = []
         self.registry: dict[str, SimpleNamespace] = {}
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def create(self, **kwargs: Any) -> SimpleNamespace:
         self.created.append(kwargs)
         return SimpleNamespace(

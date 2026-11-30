@@ -665,6 +665,12 @@ class TerminalBackend(Protocol):
     #: program it started (tcgetpgrp). False on Windows, whose handle reports
     #: the child's own pid whatever runs in front.
     reports_foreground: bool = False
+    #: Whether `spawn` can block for seconds, so a caller on the event loop
+    #: runs it on a worker thread (TerminalService.create_async). True on
+    #: Windows, where starting a ConPTY child took 3.3s on a cold arm64 VM
+    #: with the DLLs already loaded; POSIX openpty + fork returns in
+    #: milliseconds and stays inline.
+    spawn_blocks: bool = False
 
     def parse_command(self, command: str) -> list[str]:
         """Split a command-line string into argv the way this platform's shell would."""

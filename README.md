@@ -153,7 +153,7 @@ Read [Privacy and Data Flows](docs/en-US/privacy.md) and the [Security Policy](S
 
 ## Try Navide
 
-Navide supports macOS 13+ on Apple silicon, Linux x64, and Windows on x64 or Arm. The v0.2.50 release ships macOS builds signed with a Developer ID certificate and notarized by Apple, plus Windows x64 and Arm64 installers and Linux x64 packages:
+Navide supports macOS 13+ on Apple silicon, Windows 10 22H2 (build 19045) or later, including Windows 11, on x64 or Arm, and Linux x64 with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+). The v0.2.50 release ships macOS builds signed with a Developer ID certificate and notarized by Apple, plus Windows x64 and Arm64 installers and Linux x64 packages:
 
 - [Download DMG](https://dl.navide.dev/releases/v0.2.50/Navide-0.2.50-arm64.dmg) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.50/Navide-0.2.50-arm64.dmg))
 - [Download ZIP](https://dl.navide.dev/releases/v0.2.50/Navide-0.2.50-arm64.zip) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.50/Navide-0.2.50-arm64.zip))

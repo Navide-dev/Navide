@@ -357,3 +357,33 @@ def test_a_lapse_told_before_any_window_was_ready_reaches_the_first_one(wired):
     notices = [m for m in got if m.get("type") == identity_notice.EVENT]
     assert [n["payload"]["key"] for n in notices] == ["cli:claude:p-1"]
     assert notices[0]["payload"]["status"] == "needs-login"
+
+
+def test_a_window_proven_after_it_announced_ready_still_gets_the_replay(wired, monkeypatch):
+    """The renderer sends ui.invoke.ready as soon as the socket connects, but
+    window.prove only after the main process has signed the challenge, so on
+    the 0.2.51 Windows VM the proof came second and no replay was sent: the
+    session became a main window in window_prove, not in ui_invoke_ready."""
+    from agent_team_backend import app, ws_handlers
+
+    monkeypatch.setattr(app, "navide_window_proof_matches", lambda challenge, proof: True)
+
+    async def run() -> list[dict[str, Any]]:
+        await identity_notice.report("cli", "claude:p-1", "needs-login", "Work")
+        got: list[dict[str, Any]] = []
+
+        async def send_json(msg: dict[str, Any]) -> None:
+            got.append(msg)
+
+        window = SimpleNamespace(send_json=send_json, ui_bus_ready=False, ui_focused_at=0,
+                                 navide_window=False, window_challenge="nonce")
+        await ws_handlers.ui_invoke_ready(window, "0", "ui.invoke.ready", {})
+        assert not [m for m in got if m.get("type") == identity_notice.EVENT]
+        await ws_handlers.window_prove(window, "1", "window.prove", {"proof": "signed"})
+        await ws_handlers.ui_invoke_ready(window, "2", "ui.invoke.ready", {"focused": True})
+        return got
+
+    got = asyncio.run(run())
+    notices = [m for m in got if m.get("type") == identity_notice.EVENT]
+    assert [n["payload"]["key"] for n in notices] == ["cli:claude:p-1"]
+    assert notices[0]["payload"]["status"] == "needs-login"

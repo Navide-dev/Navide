@@ -2,7 +2,7 @@
 
 English | [繁體中文](../zh-TW/getting-started.md) | [日本語](../ja-JP/getting-started.md) | [Documentation](README.md)
 
-Navide supports macOS 13 or newer on Apple silicon, Linux x64, and Windows on x64 or Arm. The [latest GitHub release](https://github.com/Navide-dev/Navide/releases/latest) provides DMG and ZIP downloads for macOS, signed with a Developer ID certificate and notarized by Apple, NSIS installers for Windows x64 and Arm64, and an AppImage and a `.deb` for Linux x64. If a GitHub download stalls or fails, the same files are served from the dl.navide.dev mirror — the README's download list links the mirror first, with a *GitHub* link beside every file, and navide.dev switches to it automatically when it is reachable.
+Navide supports macOS 13 or newer on Apple silicon, Windows 10 22H2 (build 19045) or later, including Windows 11, on x64 or Arm, and Linux x64 with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+). The [latest GitHub release](https://github.com/Navide-dev/Navide/releases/latest) provides DMG and ZIP downloads for macOS, signed with a Developer ID certificate and notarized by Apple, NSIS installers for Windows x64 and Arm64, and an AppImage and a `.deb` for Linux x64. If a GitHub download stalls or fails, the same files are served from the dl.navide.dev mirror — the README's download list links the mirror first, with a *GitHub* link beside every file, and navide.dev switches to it automatically when it is reachable.
 
 To install on macOS, download the DMG and copy Navide to Applications, then open it normally — no Gatekeeper workaround is needed.
 
@@ -21,7 +21,7 @@ Two packages are published for x64:
 
 ## What you need to install from source
 
-- macOS 13+ on Apple silicon, Linux x64, or Windows on x64 or Arm
+- macOS 13+ on Apple silicon, Windows 10 22H2 (build 19045)+ or Windows 11 on x64 or Arm, or Linux x64 with glibc 2.35+ (Ubuntu 22.04+, Debian 12+, Fedora 36+)
 - Bun (the version pinned in `.bun-version`) for daily development. pnpm 10.x with Node.js 22 still works, is used by `./release.sh` and `./build.sh`, and is needed for one test in the full `bun run test:run` (see “Development checks”)
 - Python 3.12+
 - uv 0.11+

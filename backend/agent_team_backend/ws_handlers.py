@@ -260,9 +260,15 @@ async def window_prove(session: "Session", msg_id: str, msg_type: str, payload: 
             make_error(msg_id, msg_type, "UNAUTHORIZED", "window proof refused")
         )
         return
+    was_main = app.is_main_window(session)
     session.window_challenge = ""
     session.navide_window = True
     await session.send_json(make_response(msg_id, msg_type, {"proved": True}))
+    if not was_main and app.is_main_window(session):
+        # The proof is signed by the main process, so it usually lands after
+        # ui.invoke.ready: this is then the step that makes a main window, and
+        # the lapses told before it (ui_invoke_ready) are replayed here.
+        await identity_notice.replay(session)
 
 
 @handler("diagnostics.record")
@@ -10172,8 +10178,12 @@ async def _terminal_create_impl(
                     resume_dedup_id,
                 )
                 raise _TerminalCreateReapTimeout(stale.id)
-    def _spawn_and_claim(spawn_command=None) -> Any:
-        term = session.terminals.create(
+    async def _spawn_and_claim(spawn_command=None) -> Any:
+        # Awaited: on Windows the ConPTY spawn runs on a worker thread (it
+        # held the loop 3.3s on a cold VM), so a terminal.create.cancel can
+        # land while it runs. That cancel's rollback found no term_id yet and
+        # is already spent, so this create must put the child down itself.
+        term = await session.terminals.create_async(
             pane_id=payload["pane_id"],
             agent_key=agent_key,
             command=payload["command"],
@@ -10186,6 +10196,9 @@ async def _terminal_create_impl(
             output_log_file=payload.get("output_log_file") or "",
             **({"spawn_command": spawn_command} if spawn_command is not None else {}),
         )
+        if transaction["cancelled"]:
+            await session.terminals.kill(term.id, force=True)
+            raise _TerminalCreateCancelled
         transaction["term_id"] = term.id
         # Claim immediately. A CLI can die while attribution registration is
         # still running; its terminal.exit must still reach this renderer.
@@ -10299,7 +10312,7 @@ async def _terminal_create_impl(
                     raise quota_failover.FailoverRefused("CREDENTIAL_STORE_UNVERIFIED", "this login command cannot verify its credential store")
                 if wrapped is not None:
                     env.update(launch.env)
-                term = _spawn_and_claim(wrapped)
+                term = await _spawn_and_claim(wrapped)
                 metadata["credential_launch_term_id"] = term.id
                 term.metadata.update(metadata)
                 try:
@@ -10367,7 +10380,7 @@ async def _terminal_create_impl(
                 metadata["quota_transaction_id"] = quota_tx_id
                 metadata["quota_original_pane_id"] = quota_pane_id
             if term is None:
-                term = _spawn_and_claim()
+                term = await _spawn_and_claim()
             if managed_path:
                 term.metadata.update(metadata)
             if quota_tx_id:
@@ -10388,7 +10401,7 @@ async def _terminal_create_impl(
             finally:
                 switch_lock.release()
     else:
-        term = _spawn_and_claim()
+        term = await _spawn_and_claim()
     # What became of the window's own env settings. Only now is the answer
     # final: `env` is written by six later sources and `env_remove` (applied
     # last of all, in terminals.spawn) can still delete a key that survived

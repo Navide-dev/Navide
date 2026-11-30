@@ -107,7 +107,7 @@ Founder dogfooding must never be described as customer validation. Future direct
 - Workspace-scoped state, run events, handoffs, and compatible token summaries are stored under `.agent-team/`.
 - Navide provides editor, Diff, terminal, diagnostics, Git, test, and review surfaces.
 - Navide is local-first and does not require a Navide account.
-- Navide supports macOS 13+ on Apple silicon, Linux x64, and Windows on x64 or Arm. Releases provide macOS downloads signed with a Developer ID certificate and notarized by Apple, Windows x64 and Arm64 installers, and Linux x64 packages, alongside source installation; the Windows builds are not code-signed.
+- Navide supports macOS 13+ on Apple silicon, Windows 10 22H2 (build 19045) or later, including Windows 11, on x64 or Arm, and Linux x64 with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+). Releases provide macOS downloads signed with a Developer ID certificate and notarized by Apple, Windows x64 and Arm64 installers, and Linux x64 packages, alongside source installation; the Windows builds are not code-signed.
 - Navide's founder uses it as the primary environment for developing Navide.
 
 ## Directional claims that require a label

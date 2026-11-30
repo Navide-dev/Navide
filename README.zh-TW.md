@@ -153,7 +153,7 @@ Local-first 不代表所有情況都完全離線。使用外部 Agent CLI、雲�
 
 ## 試用 Navide
 
-Navide 支援配備 Apple 晶片且執行 macOS 13 以上版本的 Mac、Linux x64，以及 x64／Arm 版 Windows。v0.2.50 提供經 Developer ID 簽章並通過 Apple Notarization 的 macOS 版本，以及 Windows x64 與 Arm64 安裝程式與 Linux x64 套件：
+Navide 支援配備 Apple 晶片且執行 macOS 13 以上版本的 Mac、Windows 10 22H2（組建 19045）以上或 Windows 11（x64／Arm），以及 glibc 2.35 以上的 Linux x64（Ubuntu 22.04+、Debian 12+、Fedora 36+）。v0.2.50 提供經 Developer ID 簽章並通過 Apple Notarization 的 macOS 版本，以及 Windows x64 與 Arm64 安裝程式與 Linux x64 套件：
 
 - [下載 DMG](https://dl.navide.dev/releases/v0.2.50/Navide-0.2.50-arm64.dmg) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.50/Navide-0.2.50-arm64.dmg))
 - [下載 ZIP](https://dl.navide.dev/releases/v0.2.50/Navide-0.2.50-arm64.zip) ([GitHub](https://github.com/Navide-dev/Navide/releases/download/v0.2.50/Navide-0.2.50-arm64.zip))

@@ -18,6 +18,19 @@ export function matchLoginExpired(agentKey: string, tail: string): boolean {
   return spec !== undefined && spec.pattern.test(tail.replace(/\s+/g, ' '))
 }
 
+/** How many times agentKey's login-expired message appears in `text`, read
+ *  from the pane's RENDERED screen. Windows ConPTY repaints only the cells
+ *  that changed and steps over the rest with a cursor move, so a letter that
+ *  matched the previous frame never reaches the PTY stream: "its" arrives as
+ *  "it" + `ESC[1C` and the clean buffer reads "it time limit" (0.2.51 VM).
+ *  The screen still holds every letter. Always 0 for CLIs without a spec. */
+export function countLoginExpired(agentKey: string, text: string): number {
+  const spec = loginExpiredSpecFor(agentKey)
+  if (spec === undefined) return 0
+  const flags = spec.pattern.flags.includes('g') ? spec.pattern.flags : `${spec.pattern.flags}g`
+  return text.replace(/\s+/g, ' ').match(new RegExp(spec.pattern.source, flags))?.length ?? 0
+}
+
 /** The login command to send into agentKey's pane, or null when the CLI has
  *  no loginExpired spec. */
 export function loginCommandFor(agentKey: string): string | null {

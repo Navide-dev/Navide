@@ -460,6 +460,7 @@ class PosixTerminalBackend:
 
     helper_waits_for_child: bool = False
     reports_foreground: bool = True
+    spawn_blocks: bool = False
 
     def parse_command(self, command: str) -> list[str]:
         return shlex.split(command)
