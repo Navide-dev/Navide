@@ -65,13 +65,9 @@ export function planAgentPaneAccountSwitch(
   if (!pane || pane.isLogin || pane.agentKey !== agentKey) {
     return { kind: 'refused', code: 'unknown-pane', message: `no ${agentKey} pane "${paneId}" in this window` }
   }
-  if (profileId === DEFAULT_SLOT_ID) {
-    return {
-      kind: 'refused', code: 'unsupported',
-      message: 'the built-in Default account has no folder of its own, so one pane cannot be moved onto it',
-    }
-  }
-  if (deps.accounts.findProfile(profileId)?.agentKey !== agentKey) {
+  // The built-in Default has a folder of its own too (plan fb667e, scheme A):
+  // it is moved onto like any account once it has signed in there.
+  if (profileId !== DEFAULT_SLOT_ID && deps.accounts.findProfile(profileId)?.agentKey !== agentKey) {
     return { kind: 'refused', code: 'unknown-profile', message: `no ${agentKey} account "${profileId}" in Settings → Accounts` }
   }
   if (pane.fixed && pane.profileId === profileId) {

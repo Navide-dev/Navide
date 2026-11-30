@@ -254,6 +254,10 @@ def symlinks_available() -> bool:
     return True
 
 
+def shared_link_methods(*, is_dir: bool) -> tuple[str, ...]:
+    return ("symlink",)
+
+
 def lstat_for_identity(path: Path, scandir_stat: os.stat_result) -> os.stat_result:
     return scandir_stat
 

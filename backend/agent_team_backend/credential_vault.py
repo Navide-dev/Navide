@@ -42,6 +42,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -188,6 +189,9 @@ CLAUDE_SHARED_ENTRIES: tuple[tuple[str, bool], ...] = (
     ("keybindings.json", False),
 )
 _CLAUDE_ALWAYS_SHARED = frozenset({"projects", "settings.json"})
+# Shared files the CLI only appends to: two copies that drifted apart are
+# merged line by line instead of one replacing the other.
+_CLAUDE_APPEND_ONLY = frozenset({"history.jsonl"})
 
 # Top-level ``~/.claude.json`` keys copied into a new account dir's own
 # ``.claude.json`` so its first pane skips onboarding and keeps folder trust
@@ -202,6 +206,35 @@ _CLAUDE_SEED_KEYS = (
     "projects",
     "mcpServers",
     "bypassPermissionsModeAccepted",
+    "customApiKeyResponses",
+    "hasAcknowledgedCostThreshold",
+    "hasIdeOnboardingBeenShown",
+    "shiftEnterKeyBindingInstalled",
+    "autoUpdates",
+)
+# How each user-level key is merged into an account dir that already has a
+# ``.claude.json`` (every spawn): a decision the user already made in the real
+# one reaches the dir, and none the dir made itself is overwritten. Booleans
+# are "seen / accepted" flags, so true wins; anything else fills only a key the
+# dir lacks. ``mcpServers`` is not here: the real list replaces the dir's.
+_CLAUDE_FLAG_KEYS = frozenset({
+    "hasCompletedOnboarding",
+    "bypassPermissionsModeAccepted",
+    "hasAcknowledgedCostThreshold",
+    "hasIdeOnboardingBeenShown",
+    "shiftEnterKeyBindingInstalled",
+})
+# Per-project fields merged the same way into a project the dir already knows
+# (trust, tool approvals, project MCP choices). Lists are unioned.
+_CLAUDE_PROJECT_KEYS = (
+    "hasTrustDialogAccepted",
+    "hasCompletedProjectOnboarding",
+    "allowedTools",
+    "mcpServers",
+    "enabledMcpjsonServers",
+    "disabledMcpjsonServers",
+    "hasClaudeMdExternalIncludesApproved",
+    "hasClaudeMdExternalIncludesWarningShown",
 )
 
 # Where each CLI writes its secret inside an isolated login home, relative to
@@ -449,6 +482,106 @@ def _is_link(path: Path) -> bool:
     """A symlink or a Windows directory junction (``is_symlink`` is False for
     a junction)."""
     return path.is_symlink() or os.path.isjunction(path)
+
+
+def _shares(entry: Path, target: Path) -> bool:
+    """Whether an account-dir entry shows the real-home ``target``: a link,
+    the same file (hardlink), an identical copy, or nothing on either side."""
+    if _is_link(entry):
+        return True
+    try:
+        if not entry.exists():
+            return not target.exists()
+        if not entry.is_file() or not target.is_file():
+            return False
+        return os.path.samefile(entry, target) or entry.read_bytes() == target.read_bytes()
+    except OSError:
+        return False
+
+
+def _version_key(value: object) -> tuple[int, ...]:
+    parts = re.findall(r"\d+", value) if isinstance(value, str) else []
+    return tuple(int(p) for p in parts)
+
+
+def _merge_value(name: str, ours: object, theirs: object, *, flags: frozenset[str]) -> object:
+    if isinstance(ours, list) and isinstance(theirs, list):
+        return ours + [item for item in theirs if item not in ours]
+    if name in flags:
+        return ours is True or theirs is True
+    return ours
+
+
+def _merge_claude_user_state(current: dict, real: dict) -> dict:
+    """``current`` (an account dir's ``.claude.json``) with the user-level
+    state of the real ``~/.claude.json`` folded in, idempotently: only the
+    keys in ``_CLAUDE_SEED_KEYS`` (never ``oauthAccount``, ``userID`` or any
+    key field), a value the dir lacks is filled, a flag the user accepted is
+    accepted, a list gains what it lacks, and a value the dir set itself
+    stays. ``mcpServers`` follows the real file."""
+    merged = dict(current)
+    for key in _CLAUDE_SEED_KEYS:
+        if key not in real:
+            continue
+        theirs = real[key]
+        if key not in merged or key == "mcpServers":
+            merged[key] = theirs
+        elif key == "customApiKeyResponses":
+            merged[key] = _merge_api_key_responses(merged[key], theirs)
+        elif key == "projects":
+            merged[key] = _merge_projects(merged[key], theirs)
+        elif key == "lastOnboardingVersion":
+            if _version_key(theirs) > _version_key(merged[key]):
+                merged[key] = theirs
+        else:
+            merged[key] = _merge_value(key, merged[key], theirs, flags=_CLAUDE_FLAG_KEYS)
+    return merged
+
+
+def _merge_api_key_responses(ours: object, theirs: object) -> object:
+    """The user's answers to "use this API key?" (key-suffix hashes, as Claude
+    Code stores them): a hash the dir already answered keeps its answer."""
+    if not isinstance(ours, dict) or not isinstance(theirs, dict):
+        return ours
+    answered = {
+        item for name in ("approved", "rejected")
+        for item in (ours.get(name) if isinstance(ours.get(name), list) else [])
+    }
+    merged = dict(ours)
+    for name in ("approved", "rejected"):
+        new = [item for item in (theirs.get(name) or []) if item not in answered] \
+            if isinstance(theirs.get(name), list) else []
+        if new:
+            merged[name] = list(merged.get(name) or []) + new
+    return merged
+
+
+def _merge_projects(ours: object, theirs: object) -> object:
+    """A project the dir has never seen is copied whole, as the first seed
+    does; one it knows gains the trust and approval fields it lacks."""
+    if not isinstance(ours, dict) or not isinstance(theirs, dict):
+        return ours
+    merged = dict(ours)
+    flags = frozenset(k for k in _CLAUDE_PROJECT_KEYS if k.startswith("has"))
+    for path, entry in theirs.items():
+        mine = merged.get(path)
+        if not isinstance(entry, dict):
+            continue
+        if not isinstance(mine, dict):
+            merged[path] = entry
+            continue
+        project = dict(mine)
+        for key in _CLAUDE_PROJECT_KEYS:
+            if key not in entry:
+                continue
+            if key not in project:
+                project[key] = entry[key]
+            elif isinstance(project[key], dict) and isinstance(entry[key], dict):
+                project[key] = {**entry[key], **project[key]}
+            else:
+                project[key] = _merge_value(key, project[key], entry[key], flags=flags)
+        merged[path] = project
+    return merged
 
 
 def _create_junction(target: Path, link: Path) -> None:
@@ -1845,15 +1978,15 @@ class CredentialVault:
                 log.warning("cannot seed %s: %s", path, err)
             return
         current = _parse_json_dict(raw)
-        if current is None or "mcpServers" not in real:
+        if current is None:
             return
-        if current.get("mcpServers") == real["mcpServers"]:
+        merged = _merge_claude_user_state(current, real)
+        if merged == current:
             return
-        current["mcpServers"] = real["mcpServers"]
         try:
-            _write_live_file(path, json.dumps(current, indent=2))
+            _write_live_file(path, json.dumps(merged, indent=2))
         except OSError as err:
-            log.warning("cannot sync MCP servers into %s: %s", path, err)
+            log.warning("cannot sync the user's Claude Code state into %s: %s", path, err)
 
     def account_dir_spawn_env(self, slot_id: str) -> tuple[dict[str, str], list[str]]:
         """``(env_set, env_remove)`` that runs claude on the account's own
@@ -2179,8 +2312,15 @@ class CredentialVault:
         into the real home first (see ``_migrate_dir``/``_migrate_file``) and,
         only if fully drained, replaced with the symlink. Every IO path is
         guarded — a failure only logs and lets the spawn proceed against the
-        isolated home, never raising."""
-        method = self._link_method(is_dir=is_dir)
+        isolated home, never raising.
+
+        Where a file cannot be symlinked (Windows without Developer Mode) it
+        is shared by hardlink or copy instead (``_share_file``)."""
+        methods = osplat.paths.shared_link_methods(is_dir=is_dir)
+        if methods and methods[0] in ("hardlink", "copy"):
+            self._share_file(dst, target, methods)
+            return
+        method = methods[0] if methods else None
         try:
             if _is_link(dst):
                 if _link_target(os.readlink(dst)) == os.fspath(target):
@@ -2224,26 +2364,74 @@ class CredentialVault:
             log.warning("cannot link beside %s (%s): %s", dst, method, err)
             return False
 
-    def _symlinks_available(self) -> bool:
-        return osplat.paths.symlinks_available()
+    def _share_file(self, dst: Path, target: Path, methods: tuple[str, ...]) -> None:
+        """Share a file without a symlink: one inode by hardlink, else a copy.
 
-    def _link_method(self, *, is_dir: bool) -> str | None:
-        """How a shared entry can be linked here: a symlink, a directory
-        junction (Windows, needs no privilege, directories only), or None."""
-        if self._symlinks_available():
-            return "symlink"
-        if is_dir and self._platform == "win32":
-            return "junction"
-        return None
+        Run on every spawn, so it also heals what the CLI did meanwhile: a
+        copy it wrote to, or a hardlink an atomic save replaced, is folded
+        back into the real home first (``_reconcile_file``). A real file the
+        account dir made before the real home had one moves there. A working
+        symlink (Developer Mode on earlier) is kept. Never raises."""
+        try:
+            if _is_link(dst):
+                if _link_target(os.readlink(dst)) == os.fspath(target):
+                    return
+                dst.unlink()
+            if not target.exists():
+                if not dst.exists() or not self._migrate_file(dst, target):
+                    return  # nothing to share yet, or kept in place
+            elif dst.exists():
+                if os.path.samefile(dst, target):
+                    return
+                self._reconcile_file(dst, target)
+            for method in methods:
+                try:
+                    if method == "hardlink":
+                        os.link(target, dst)
+                    else:
+                        shutil.copy2(target, dst)
+                    return
+                except OSError as err:
+                    log.warning("cannot share %s -> %s by %s: %s", dst, target, method, err)
+            log.warning("cannot share %s -> %s; left unshared", dst, target)
+        except OSError as err:
+            log.warning("shared-home file %s -> %s failed: %s", dst, target, err)
+
+    def _reconcile_file(self, dst: Path, target: Path) -> None:
+        """Fold a drifted account-dir copy into the real home, then take it
+        away so the shared file can replace it. An append-only file gains the
+        lines it lacks; any other file takes the newer copy, written into the
+        real one in place so every hardlink to it keeps sharing. An older copy
+        that differs is quarantined beside it as ``<name>.unmerged``."""
+        ours, theirs = dst.read_bytes(), target.read_bytes()
+        if ours != theirs and dst.name in _CLAUDE_APPEND_ONLY:
+            known = set(theirs.splitlines())
+            extra = [line for line in ours.splitlines() if line and line not in known]
+            if extra:
+                with target.open("ab") as fh:
+                    if theirs and not theirs.endswith(b"\n"):
+                        fh.write(b"\n")
+                    fh.write(b"\n".join(extra) + b"\n")
+                self._announce_claude_home("changed", target, f"merged from {dst}")
+        elif ours != theirs and dst.stat().st_mtime > target.stat().st_mtime:
+            with target.open("r+b") as fh:
+                fh.write(ours)
+                fh.truncate()
+            self._announce_claude_home("changed", target, f"updated from {dst}")
+        elif ours != theirs:
+            dst.replace(dst.with_name(dst.name + ".unmerged"))
+            return
+        dst.unlink()
 
     def account_dir_unshared(self, slot_id: str) -> list[str]:
         """The always-shared entries of the account dir that are not linked to
         the real home (sessions or Navide's settings stay per account)."""
         directory = self.account_dir_path(slot_id)
         api_key = self.is_api_key_slot("claude", slot_id)
+        real = self._real_home / ".claude"
         return [
             name for name in sorted(_CLAUDE_ALWAYS_SHARED)
-            if not (api_key and name == "settings.json") and not _is_link(directory / name)
+            if not (api_key and name == "settings.json") and not _shares(directory / name, real / name)
         ]
 
     # ---- one-time promotion of legacy profile-home credentials ----

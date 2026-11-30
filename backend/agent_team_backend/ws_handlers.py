@@ -13501,6 +13501,21 @@ async def executions_remove(session: "Session", msg_id: str, msg_type: str, payl
 # the target pane runs it through the existing injection queue.
 
 
+async def _commander_follow_rebuild(pane_id: str, former_pane_ids: list[str]) -> None:
+    """A pane re-registered under a new id: a commander body (or dispatch)
+    filed under an old one moves onto it, and every main window gets the new
+    summary. Without the broadcast the window keeps the old body id: the pane
+    drops into "unassigned" and loses its identity row until a full reload."""
+    from . import commander_service, commander_ws
+
+    try:
+        moved = await run_in_db_thread(commander_service.current().follow_former_ids, pane_id, former_pane_ids)
+        for commander_id in moved:
+            await commander_ws.broadcast_changed(commander_id)
+    except Exception:  # noqa: BLE001 — the register is answered either way
+        log.exception("agent_msg.register: commander body not re-keyed")
+
+
 @handler("agent_msg.register")
 async def agent_msg_register(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     pane_id = str(payload.get("pane_id") or "")
@@ -13544,6 +13559,8 @@ async def agent_msg_register(session: "Session", msg_id: str, msg_type: str, pay
     # answered as the pane it is actually attached to.
     former_pane_ids = [str(x) for x in (payload.get("former_pane_ids") or [])]
     aliased = agent_messaging.add_aliases(pane_id, former_pane_ids, workspace_path)
+    if aliased:
+        await _commander_follow_rebuild(pane_id, aliased)
     # A register is also how a rename and a post-reconnect re-mirror arrive, so
     # this is the single point where the remote roster learns about all three.
     server_link.roster_changed()
@@ -13787,6 +13804,9 @@ async def ui_invoke_ready(session: "Session", msg_id: str, msg_type: str, payloa
     every (re)connect, and again with focused true whenever it gains focus,
     so app.unicast_any can hand a global UI action to a window that will
     answer it, preferring the one the user touched last."""
+    from . import app
+
+    was_ready = app.is_main_window(session)
     session.ui_bus_ready = True
     window_id = payload.get("window_id")
     if isinstance(window_id, str) and _WINDOW_ID.fullmatch(window_id):
@@ -13797,6 +13817,10 @@ async def ui_invoke_ready(session: "Session", msg_id: str, msg_type: str, payloa
     if payload.get("focused"):
         session.ui_focused_at = next(_UI_FOCUS_SEQ)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
+    if not was_ready and app.is_main_window(session):
+        # A sign-in lapse told before this window was ready (the startup login
+        # migration's needs-login) would otherwise never reach it.
+        await identity_notice.replay(session)
 
 
 @handler("agent_msg.list")

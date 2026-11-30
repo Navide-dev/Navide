@@ -62,12 +62,33 @@ describe('planAgentPaneAccountSwitch', () => {
     [{ agentKey: 'codex', profileId: 'c1', paneId: 'coder' }, 'unsupported'],
     [{ agentKey: 'claude', profileId: 'a14', paneId: 'missing' }, 'unknown-pane'],
     [{ agentKey: 'claude', profileId: 'a14', paneId: 'login' }, 'unknown-pane'],
-    [{ agentKey: 'claude', profileId: '__default__', paneId: 'follower' }, 'unsupported'],
+    // The built-in Default needs a signed-in folder like any account.
+    [{ agentKey: 'claude', profileId: '__default__', paneId: 'follower' }, 'needs-user'],
     [{ agentKey: 'claude', profileId: 'c1', paneId: 'follower' }, 'unknown-profile'],
     [{ agentKey: 'claude', profileId: 'a14', paneId: 'fixed' }, 'already-active'],
     [{ agentKey: 'claude', profileId: 'a13', paneId: 'fixed' }, 'needs-user'],
   ])('refuses %j with %s', (req, code) => {
     expect(planAgentPaneAccountSwitch(req, deps())).toMatchObject({ kind: 'refused', code })
+  })
+})
+
+describe('the built-in Default once it has a folder of its own (plan fb667e, scheme A)', () => {
+  const withDefaultDir = () => deps({ dirSignedIn: (id) => id === 'a14' || id === '__default__' })
+
+  it('moves a pane onto Default, as onto any account', () => {
+    expect(planAgentPaneAccountSwitch({ agentKey: 'claude', profileId: '__default__', paneId: 'fixed' }, withDefaultDir()))
+      .toEqual({ kind: 'move', agentKey: 'claude', paneId: 'fixed', paneName: 'fixed', targetId: '__default__', fromId: 'a14' })
+  })
+
+  it('reports the account a pane on Default leaves as Default', async () => {
+    const d = deps({
+      pane: (id) => (id === 'onDefault'
+        ? { agentKey: 'claude', name: 'm1', isLogin: false, fixed: false, profileId: '__default__' }
+        : panes[id]),
+    })
+    const out = await runAgentPaneAccountSwitch({ agentKey: 'claude', profileId: 'a14', paneId: 'onDefault' }, d)
+    expect(out).toMatchObject({ status: 'switched-pane', to: 'Account 14', fromProfileId: '__default__' })
+    expect(out.from).not.toBe('Account 13')
   })
 })
 

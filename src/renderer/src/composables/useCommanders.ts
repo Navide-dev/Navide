@@ -125,7 +125,15 @@ export function createCommanderStore() {
   async function loadTree(id: string): Promise<void> {
     try {
       const tree = await call('commander.tree', { id })
-      if (tree) trees.value = { ...trees.value, [id]: tree }
+      if (!tree) return
+      trees.value = { ...trees.value, [id]: tree }
+      // The tree's root follows the body onto a re-keyed pane; a summary that
+      // still names the old id is stale (a missed commander.changed).
+      const body = byId(id)?.body
+      if (body && tree.root.pane_id && body.pane_id !== tree.root.pane_id) {
+        const answer = await call('commander.get', { id })
+        if (answer) applySummary(answer.commander)
+      }
     } catch {
       // A tree that fails to load keeps its last copy; the list still shows.
     }

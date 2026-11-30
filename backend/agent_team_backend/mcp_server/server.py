@@ -1409,9 +1409,10 @@ async def cli_open_agent(
     on the live login. "active" always asks for that old behaviour. An
     account id (from cli_accounts_list) opens a claude pane in that
     account's folder; the account must exist ("unknown-profile"), belong to
-    `agent` ("vendor-mismatch"), be a claude account other than the built-in
-    Default ("unsupported" — other CLIs run every pane on their live login)
-    and have signed in inside its own folder ("needs-user": the user signs it
+    `agent` ("vendor-mismatch"), be a claude account ("unsupported" — other
+    CLIs run every pane on their live login; the built-in Default only once it
+    has a folder of its own) and have signed in inside its own folder
+    ("needs-user": the user signs it
     in through cli_account_sign_in with mode "folder"). Naming the live
     account is the same as "active". This never switches the live login and
     never moves another pane. When you passed `account`, or the pane opened
@@ -4491,18 +4492,20 @@ async def cli_get_status(target: str, ctx: Context, pane_id: str = "") -> dict[s
     stale, …}. It is a CACHED read — nothing is refreshed on this call, which
     cli_wait_idle polls every second — so `fetchedAt` / `stale` say how old it
     is, and cli_usage or the window's own refresh is where a fresh number
-    comes from. For claude it is the ACTIVE account's snapshot: the login a
-    pane whose `account.runs_on` is "live" runs on. A pane in an account's
-    own folder spends that account's quota instead, which cli_usage reports
-    under `accounts.claude[<account.profile_id>]`. Absent when Navide has no
+    comes from. For claude it is the ACTIVE account's snapshot: the account
+    a pane whose `account.runs_on` is "live" follows. Each claude account's
+    own quota, the one a pane spends, is what cli_usage reports under
+    `accounts.claude[<account.profile_id>]`. Absent when Navide has no
     snapshot for that vendor at all.
 
     `account` is the account this pane runs on now, for a vendor Navide keeps
-    accounts for: {profile_id, runs_on, live_profile_id, pin}. `runs_on`
-    "account-dir" means it runs inside that claude account's own folder
-    (CLAUDE_CONFIG_DIR), so an account switch does not move it; "live" means
-    it runs on the vendor's live login, `live_profile_id`, and so follows
-    every switch. `pin` is the account the pane is filed under for
+    accounts for: {profile_id, runs_on, live_profile_id, pin}. For claude,
+    `profile_id` is the account whose folder the pane runs in (the real
+    ~/.claude for the account that owns it). `runs_on` "account-dir" means
+    the pane is fixed to that account, so an account switch does not move it;
+    "live" means it follows the vendor's active account, `live_profile_id`,
+    and is moved by every switch (`profile_id` names where it runs until that
+    restart lands). `pin` is the account the pane is filed under for
     bookkeeping (the backend's side of `ui.profileId`, "unknown" when none
     was recorded) and can lag behind a switch. Absent for a vendor without
     accounts.
@@ -12639,8 +12642,8 @@ async def cli_account_switch(
     "switch only this pane" does: that pane reopens on its conversation inside
     `profile_id`'s own folder and stays there; the live login and every other
     pane are left alone. The account must have signed in inside its own
-    folder ("needs-user" otherwise: cli_account_sign_in with mode "folder"),
-    and the built-in Default has no folder ("unsupported"). A pane that is
+    folder ("needs-user" otherwise: cli_account_sign_in with mode "folder");
+    the built-in Default counts once it has a folder of its own. A pane that is
     working is moved once its turn ends — so asking to move your OWN pane
     always comes back "queued", and you are reopened on the new account after
     this turn. A pane not in your window, or not running `agent`, is

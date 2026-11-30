@@ -26,10 +26,13 @@ describe('claude.account_dir_notice', () => {
 
   it('toasts the resume fallback only when the backend names one', () => {
     expect(handler()).toMatch(/if \(ev\.resume_fallback_session_id\) \{\s*if \(pane\) markResumeFallback\(pane, ev\.resume_fallback_session_id\)\s*notifyRestore\.toast\(\s*i18n\.global\.t\('cli-account-dir\.resume-fallback'/)
+    expect(handler()).toMatch(/key: `cli-account-dir\.resume-fallback:\$\{ev\.pane_id \?\? ''\}`/)
   })
 
   it('toasts the Developer Mode hint only for unshared entries', () => {
     expect(handler()).toMatch(/if \(\(ev\.unshared \?\? \[\]\)\.length > 0\) \{\s*notifyRestore\.toast\(\s*i18n\.global\.t\('cli-account-dir\.links-unavailable'/)
+    // One keyed toast: it never stacks over the sign-in notices.
+    expect(handler()).toMatch(/key: 'cli-account-dir\.links-unavailable'/)
   })
 
   it.each(LOCALES)('%s has both sentences with the label', (locale) => {

@@ -6,6 +6,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import type { Ref } from 'vue'
 import TerminalPane from '../TerminalPane.vue'
+import { i18n } from '@navide/plugin-ui/foundation'
 import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
 import { resetCommandersForTest, useCommanders } from '../../composables/useCommanders'
 import { commanderSummary, fakeBackend, node, tree } from '../../composables/__tests__/commanderFixtures'
@@ -63,6 +64,22 @@ describe('TerminalPane – commander in-pane (second batch)', () => {
     expect(identity.exists()).toBe(true)
     expect(identity.text()).toContain('Navide App development and releases')
     expect(identity.text()).toContain('commander.identity.settings')
+  })
+
+  it('counts dispatched panes from the dispatch tree, not the summary snapshot', async () => {
+    // The summary's dispatch_counts are all zero (it predates the dispatches);
+    // the tree, which the sidebar and the dispatch tree read, has two open ones.
+    useCommanders().bind(fakeBackend({
+      'commander.list': { commanders: [commanderSummary()] },
+      'commander.tree': tree('c1', [
+        node('dev', 'waiting', { children: [node('test', 'stalled', { opened_by: 'dev' })] }),
+        node('done', 'gone', { closed_at: 200 }),
+      ]),
+    }))
+    await flushPromises()
+    wrapper = mountPane('body-1')
+    const text = wrapper.find('[data-testid="commander-identity"]').text()
+    expect(text).toContain(i18n.global.t('commander.identity.dispatched', { count: 2 }))
   })
 
   it('puts the body chip right after the title', async () => {

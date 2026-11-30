@@ -294,6 +294,9 @@ class LinuxLayout(LinuxPaths):
     def symlinks_available(self) -> bool:
         return _posix_paths.symlinks_available()
 
+    def shared_link_methods(self, *, is_dir: bool) -> tuple[str, ...]:
+        return _posix_paths.shared_link_methods(is_dir=is_dir)
+
     def lstat_for_identity(self, path: Path, scandir_stat: os.stat_result) -> os.stat_result:
         return _posix_paths.lstat_for_identity(path, scandir_stat)
 

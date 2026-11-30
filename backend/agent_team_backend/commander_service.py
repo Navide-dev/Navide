@@ -325,6 +325,25 @@ class CommanderService:
         if stored_id != pane_id:
             self.store.update_body_pane(stored_id, pane_id)
 
+    def follow_former_ids(self, pane_id: str, former_ids: list[str]) -> list[str]:
+        """A window rebuilt a pane under *pane_id* and declared the ids it had
+        before (rebuild, reload resume, account-switch restart). Bodies and open
+        dispatches still filed under a former id move onto *pane_id* now, not at
+        the next read. Returns the commanders whose body or dispatches moved."""
+        moved: list[str] = []
+        for former in former_ids:
+            if not former or former == pane_id:
+                continue
+            commander_id = self.store.commander_of_body(former)
+            d = self.store.dispatch_of(former)
+            if not commander_id and d is None:
+                continue
+            self.store.update_body_pane(former, pane_id)
+            for cid in (commander_id, d.commander_id if d is not None else ""):
+                if cid and cid not in moved:
+                    moved.append(cid)
+        return moved
+
     def commander_of(self, pane_id: str) -> str:
         """The active commander *pane_id* is the body of, or dispatched work
         of, under any of its alias ids; "" when none."""
