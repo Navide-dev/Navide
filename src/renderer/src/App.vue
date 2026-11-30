@@ -9614,6 +9614,46 @@ async function onReinject(paneId: string): Promise<void> {
   syncViews()
 }
 
+/** The pane header's role picker: set or clear the role of an open CLI pane.
+ *  Persists it (pane.set_role) so a restore re-injects it, then injects the
+ *  new role's prompt into the running CLI — the same pure role send as
+ *  onReinject, without its kickoff step. "" clears the role; nothing is sent,
+ *  since a CLI cannot be told to forget a prompt it already read. */
+async function onSetRole(paneId: string, roleKey: RoleKey): Promise<void> {
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane || pane.roleKey === roleKey) return
+  pane.roleKey = roleKey
+  const ws = pane.workspacePath || currentWorkspace.value
+  if (ws) {
+    const resp = await sendQuiet('pane.set_role', { workspace_path: ws, pane_id: pane.id, role: roleKey })
+    if (resp !== null) {
+      const histEntry = spawnHistory.value.find((e) => e.paneId === pane.id)
+      if (histEntry) {
+        histEntry.roleKey = roleKey
+        histEntry.roleLabel = roleLabel(roleKey)
+        spawnHistory.value = [...spawnHistory.value] // trigger save
+      }
+    }
+  }
+  // A placeholder injects whatever role it holds when it realizes.
+  if (!pane.realized) { syncViews(); return }
+  if (pane.injectionTimer !== null) {
+    window.clearTimeout(pane.injectionTimer)
+    pane.injectionTimer = null
+  }
+  const role = roleKey ? rolesApi.find(roleKey) : undefined
+  if (!role) {
+    pane.injectionStatus = roleKey ? 'failed' : 'skipped'
+    syncViews()
+    return
+  }
+  pane.injectionStatus = 'scheduled'
+  syncViews()
+  const ok = await injectPane(paneId, role.system_prompt, `role:${role.label}`)
+  pane.injectionStatus = ok ? 'sent' : 'failed'
+  syncViews()
+}
+
 /**
  * ⌘W's close: kill the focused pane, asking first.
  *
@@ -27732,6 +27772,9 @@ function paneIsCommander(p: ActivePane): boolean {
           :ssh-resume-missed="!!p.sshResumeMissed"
           :ssh-resume-missed-dismiss="() => { p.sshResumeMissed = false }"
           :ssh-reconnect="() => reconnectSshPane(p.id)"
+          :role-key="p.roleKey"
+          :roles="rolesApi.roles.value"
+          :set-role="p.origin === 'pipeline' ? undefined : (key: string) => onSetRole(p.id, key)"
           @set-focus="(ev) => onSetFocus(p.id, ev, stageSurfaceOrderedIds)"
           @first-output="onPaneFirstOutput(p.id)"
           @minimize="minimizePane(p.id)"

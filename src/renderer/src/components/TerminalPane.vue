@@ -41,6 +41,7 @@ import { locateTurnRows, rowForTurnIndex, turnIndexAtRow } from '../lib/richScro
 import { RICH_OUTPUT_VENDORS } from '../lib/richTurns'
 import { agentConsoleKey } from '../composables/useAgentConsole'
 import type { AgentPaneInfo } from '../lib/agentIdentity'
+import type { Role } from '../data/roles'
 import { SSH_MCP_CLIS, SSH_TERMINAL, sshTargetLabel, type SshRemoteTarget } from '../composables/useSshRemotePrefs'
 import { useSshReconnect } from '../composables/useSshReconnect'
 import { clearSwitchInterrupted, switchInterruptedMark } from '../composables/useSwitchInterrupted'
@@ -202,6 +203,14 @@ interface Props {
   sshExitCode?: number | null
   /** Checks the host and respawns the pane: null on success, else the reason. */
   sshReconnect?: () => Promise<string | null>
+  /** The pane's role ('' = none) and the roles registry, for the header's
+   *  role picker. */
+  roleKey?: string
+  roles?: Role[]
+  /** Role picker pick: App.vue sets, persists and injects the role ('' clears
+   *  it). Undefined hides the picker. A callback, not an emit, for the reason
+   *  given at openCliUpdate. */
+  setRole?: (roleKey: string) => void
 }
 
 const props = defineProps<Props>()
@@ -650,6 +659,37 @@ const agentConsole = inject(agentConsoleKey, null)
 const agentView = computed<AgentPaneInfo | undefined>(
   () => props.agent ?? agentConsole?.paneInfo(props.paneId, props.agentKey, props.title)
 )
+
+// ── Role picker ──────────────────────────────────────────────────────────────
+// Sets or changes the role of an open CLI pane. Never offered on a shell pane:
+// the role prompt would be typed in as a command line.
+const rolePickerShown = computed(
+  () => !!props.setRole && !!props.agentKey && props.agentKey !== 'terminal' && !agentView.value
+)
+const roleLabel = computed(
+  () => props.roles?.find((r) => r.key === props.roleKey)?.label ?? props.roleKey
+)
+const roleChipRef = ref<HTMLElement | null>(null)
+const roleMenuPos = ref<{ left: number; top: number } | null>(null)
+function onRoleMenuOutside(): void { closeRoleMenu() }
+function onRoleMenuKey(e: KeyboardEvent): void { if (e.key === 'Escape') closeRoleMenu() }
+function closeRoleMenu(): void {
+  roleMenuPos.value = null
+  document.removeEventListener('mousedown', onRoleMenuOutside)
+  document.removeEventListener('keydown', onRoleMenuKey)
+}
+function toggleRoleMenu(): void {
+  if (roleMenuPos.value) { closeRoleMenu(); return }
+  const r = roleChipRef.value?.getBoundingClientRect()
+  roleMenuPos.value = { left: r?.left ?? 0, top: (r?.bottom ?? 0) + 4 }
+  document.addEventListener('mousedown', onRoleMenuOutside)
+  document.addEventListener('keydown', onRoleMenuKey)
+}
+function pickRole(key: string): void {
+  closeRoleMenu()
+  if (key !== (props.roleKey ?? '')) props.setRole?.(key)
+}
+onBeforeUnmount(closeRoleMenu)
 /** Panes narrower than this start with the control panel folded (decision 1). */
 const AGENT_PANEL_FOLD_BELOW_PX = 720
 const agentPanelCollapsed = ref(false)
@@ -1128,6 +1168,42 @@ onMounted(() => {
           class="auto-name-mark"
           :title="$t('pane.terminal.auto-named-tooltip')"
         >◦</span>
+        <span
+          v-if="rolePickerShown"
+          ref="roleChipRef"
+          v-truncate
+          class="role-chip"
+          :class="{ 'role-chip--empty': !roleKey }"
+          role="button"
+          aria-haspopup="menu"
+          :aria-expanded="roleMenuPos ? 'true' : 'false'"
+          data-testid="role-chip"
+          :title="$t('pane.terminal.role-picker-tooltip')"
+          @click.stop="toggleRoleMenu"
+          @dblclick.stop
+        >{{ roleKey ? roleLabel : $t('pipelineEditor.inspector.role') }} ▾</span>
+        <Teleport to="body">
+          <div
+            v-if="roleMenuPos"
+            class="role-menu"
+            role="menu"
+            data-testid="role-menu"
+            :style="{ left: `${roleMenuPos.left}px`, top: `${roleMenuPos.top}px` }"
+            @mousedown.stop
+          >
+            <button
+              v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? [])]"
+              :key="opt.key || '__none'"
+              type="button"
+              class="role-menu-item"
+              :class="{ current: opt.key === (roleKey ?? '') }"
+              role="menuitemradio"
+              :aria-checked="opt.key === (roleKey ?? '') ? 'true' : 'false'"
+              :data-role-key="opt.key"
+              @click.stop="pickRole(opt.key)"
+            >{{ opt.label }}</button>
+          </div>
+        </Teleport>
         <span
           v-if="commanderBody && !commanderMark"
           v-truncate
@@ -1743,6 +1819,50 @@ onMounted(() => {
   padding: 1px 7px;
   cursor: pointer;
 }
+.role-chip {
+  /* Gives way like the commander chip: the title and buttons keep their room. */
+  min-width: 26px;
+  max-width: 120px;
+  flex-shrink: 1000;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-3xs);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  padding: 1px 7px;
+  cursor: pointer;
+}
+.role-chip:hover { color: var(--text-primary); background: var(--bg-muted); }
+.role-chip--empty { color: var(--text-tertiary, var(--text-secondary)); border-style: dashed; }
+.role-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+}
+.role-menu-item {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  padding: 4px 8px;
+  font-size: var(--font-xs);
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.role-menu-item:hover { background: var(--bg-muted); }
+.role-menu-item.current { color: var(--accent-fg, var(--text-primary)); font-weight: 600; }
 .commander-state-chip {
   min-width: 0;
   max-width: 96px;

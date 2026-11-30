@@ -735,7 +735,8 @@
         "unlimited": "Pas de limite de tours",
         "is-default": "★ Skill par défaut",
         "send-once": "Envoyé une fois"
-      }
+      },
+      "role-picker-tooltip": "Rôle de ce pane : choisissez-en un pour injecter son prompt dans la CLI en cours"
     },
     "prep": {
       "starting": "démarrage de la CLI",
@@ -3787,10 +3788,6 @@
           "menu": {
             "caption": "Le menu qu’ouvre le ＋ d’une ligne d’espace de travail ou de groupe. Dessiné en HTML, il suit donc le thème que vous utilisez.",
             "legend": {
-              "role": {
-                "label": "Sélecteur de rôle",
-                "text": "Choisissez d’abord le rôle, puis la CLI ; les instructions du rôle sont injectées une fois le pane prêt. Si vous le laissez vide, le pane s’ouvre sans rôle."
-              },
               "pick": {
                 "label": "Liste des CLI",
                 "text": "Le ✓ marque la dernière utilisée, celle que ＋ ouvrira la prochaine fois. L’ordre ici est celui de Ctrl+1…9."
@@ -3957,7 +3954,7 @@
           "p3": "Dans l’onglet <strong>Rôles</strong> de la <strong>fenêtre Pipeline Manager</strong> (menu Fenêtre ▸ Pipeline Manager). La liste des rôles est à gauche, les quatre champs à droite. Vous pouvez ajouter, supprimer, rétablir les valeurs par défaut, et exporter / importer du JSON.",
           "note": "Modifier un rôle n’affecte pas les panes déjà en cours ; l’éditeur le précise juste en dessous : « Les modifications ne s’appliquent qu’aux nouveaux lancements ». La fenêtre des paramètres se contente de lire la même liste de rôles ; elle n’a pas d’éditeur propre.",
           "h3": "Comment un rôle est appliqué à l’ouverture d’un pane",
-          "p4": "Le haut du menu + et la boîte de dialogue Lancer manuellement comportent chacun une liste déroulante <strong>Sélectionner un rôle…</strong> ; les deux partagent la même sélection. Lancer manuellement peut aussi déplier un aperçu du résumé et du prompt complet du rôle.",
+          "p4": "La boîte de dialogue Lancer manuellement comporte une liste déroulante <strong>Sélectionner un rôle…</strong> et peut aussi déplier un aperçu du résumé et du prompt complet du rôle. Un pane ouvert depuis le menu + démarre sans rôle ; le contrôle <strong>Rôle ▾</strong> de son en-tête définit ou change le rôle par la suite et injecte son prompt dans la CLI en cours d’exécution.",
           "p5": "Le mécanisme est simple : <strong>le prompt système du rôle est collé dans le champ de saisie de la CLI comme si vous l’aviez tapé, puis Entrée est pressé</strong>. Aucune option n’est modifiée et aucun fichier de configuration n’est écrit. Ce qui est réellement collé, c’est le prompt du rôle plus un suffixe d’attente fixe (qui demande à l’agent de répondre « prêt, en attente d’une tâche » et de s’arrêter), ainsi que le marqueur de session du pane.",
           "p6": "Pendant cette étape, l’état du pane indique <strong>injection du rôle</strong>. Avant l’injection, Navide ferme automatiquement la boîte de dialogue de confiance affichée au démarrage de la CLI (en envoyant un Entrée) et attend que l’écran se stabilise.",
           "callout": {
@@ -3965,7 +3962,7 @@
             "text": "Un terminal simple ouvert depuis le menu + n’a pas de rôle. La raison tient à la phrase ci-dessus : un rôle est un texte saisi au prompt de la CLI, et un shell se contenterait de le renvoyer."
           },
           "h4": "Réappliquer le rôle",
-          "p7": "<em>Réappliquer le rôle</em>, dans le menu contextuel du pane, n’est actif que lorsque le pane est en cours d’exécution et a été lancé avec un rôle. Il <strong>colle de nouveau le prompt du rôle</strong> : sans redémarrer la CLI ni réinitialiser la conversation.",
+          "p7": "<em>Réappliquer le rôle</em>, dans le menu contextuel du pane, n’est actif que lorsque le pane est en cours d’exécution et a un rôle : celui donné au lancement ou un rôle défini ensuite depuis son en-tête. Il <strong>colle de nouveau le prompt du rôle</strong> : sans redémarrer la CLI ni réinitialiser la conversation.",
           "p8": "Deux différences avec la première injection : cette fois, c’est <strong>le prompt du rôle seul</strong> qui est collé, sans suffixe d’attente ni marqueur de session ; et si le pane a un prompt de démarrage, il est renvoyé automatiquement 3 secondes plus tard."
         },
         "s4": {
@@ -4810,7 +4807,7 @@
           "h1": "Ouvrir un nouveau pane",
           "p1": "Le point d’entrée est le bouton <strong>＋</strong> – il y en a un sur la ligne d’en-tête de l’espace de travail dans la barre latérale et un sur chaque ligne d’en-tête de groupe (la seule différence est le groupe dans lequel arrive le nouveau pane). Il ouvre un petit menu :",
           "addMenu": {
-            "role": "En haut, la liste déroulante <strong>Sélectionner un rôle…</strong> – choisissez un rôle prédéfini.",
+            "bot": "En haut se trouve le bloc <strong>Navide bot</strong> ; <em>Create Navide bot…</em> ouvre la boîte de dialogue de création. Le menu n’a pas de sélecteur de rôle : le pane s’ouvre sans rôle, et <strong>Rôle ▾</strong> dans son en-tête lui en attribue un.",
             "cliList": "En dessous, la liste est divisée en deux blocs titrés. <strong>{cli}</strong> regroupe les CLI de développement ; ceux qui ne sont pas installés sont signalés. <strong>{agents}</strong> affiche vos agents permanents (OpenClaw, Hermes Agent) par leur nom : choisir un agent ouvert vous y amène, choisir un agent fermé reprend sa conversation. Une entrée <em>Nouveau …</em> demande d’abord un nom, et les agents ACP figurent aussi dans ce bloc. Une note sous la liste rappelle que les agents cloud comme Grok Bot et dots sont fournis sous forme de plugins Navide.",
             "terminal": "En bas, <strong>Terminal</strong> (un simple terminal sans agent associé) et <strong>Lancement manuel…</strong>.",
             "sshRemote": "Avec <strong>Réglages → Général → Fonctions expérimentales → Panes de conteneur distant</strong> activé, <strong>SSH Remote…</strong> apparaît sous <strong>Terminal</strong>. Il demande l’hôte, l’utilisateur, le port (22 par défaut) et le chemin de la clé privée, et garde les connexions récentes sur cet ordinateur. Seul le chemin de la clé est enregistré ; la clé n’est jamais lue ni copiée, et le transfert de l’agent SSH reste désactivé. Se connecter vérifie l’hôte et ouvre un pane de terminal dont le shell s’exécute là-bas ; si la connexion tombe, le pane se reconnecte tout seul. Il peut aussi ouvrir Claude, Codex ou une autre CLI dans un dossier distant, avec sa propre connexion sur cet hôte (sans changement de compte ni basculement automatique de quota) ; les volets SSH sont restaurés après un redémarrage."
@@ -5448,7 +5445,7 @@
             "openAgent": {
               "name": "<code>Ouvrir un agent</code> (suivi du nom de la CLI actuellement sélectionnée)",
               "where": "Extrême droite de la ligne d’espace de travail",
-              "what": "Le principal point d’entrée pour un nouveau pane. Il ouvre la liste déroulante des rôles, plus la liste des CLI, plus Terminal / Lancement manuel. Tant que le chemin de l’espace de travail n’est pas défini, il affiche <code>Définissez d’abord le chemin de l’espace de travail</code> et ne peut pas être utilisé."
+              "what": "Le principal point d’entrée pour un nouveau pane. Il ouvre la liste des CLI, plus Terminal / Lancement manuel. Tant que le chemin de l’espace de travail n’est pas défini, il affiche <code>Définissez d’abord le chemin de l’espace de travail</code> et ne peut pas être utilisé."
             },
             "newGroup": {
               "where": "Le menu flottant de la barre colorée à l’extrême gauche de la barre latérale",

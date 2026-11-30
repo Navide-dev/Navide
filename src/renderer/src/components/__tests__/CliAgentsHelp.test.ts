@@ -75,9 +75,10 @@ describe('CliAgentsHelp', () => {
 
     const figures = wrapper.findAll('.mk-fig')
     expect(figures).toHaveLength(4)
-    // Three marked regions per picture; the settings one also marks the
-    // launch-override accordion, which the list and permission rows sit around.
-    expect(figures.map((f) => f.findAll('.mk-fig-legend li').length)).toEqual([3, 3, 4, 3])
+    // Three marked regions per picture, except the + menu, which has no role
+    // picker any more; the settings one also marks the launch-override
+    // accordion, which the list and permission rows sit around.
+    expect(figures.map((f) => f.findAll('.mk-fig-legend li').length)).toEqual([2, 3, 4, 3])
     // + menu, install dialog, settings rows, quota bars — one per figure.
     expect(figures.map((f) => f.findAll('.mk-menu').length)).toEqual([1, 0, 0, 0])
     expect(figures.map((f) => f.findAll('.mk-dlg').length)).toEqual([0, 1, 0, 0])

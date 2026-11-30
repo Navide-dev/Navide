@@ -735,7 +735,8 @@
         "unlimited": "Sem limite de turnos",
         "is-default": "★ Skill padrão",
         "send-once": "Enviada uma vez"
-      }
+      },
+      "role-picker-tooltip": "Papel deste pane: escolha um para injetar o prompt dele na CLI em execução"
     },
     "prep": {
       "starting": "iniciando a CLI",
@@ -3787,10 +3788,6 @@
           "menu": {
             "caption": "O menu que o ＋ na linha de um workspace ou grupo abre. Desenhado em HTML, então segue o tema que você estiver usando.",
             "legend": {
-              "role": {
-                "label": "Seletor de papel",
-                "text": "Escolha primeiro o papel e depois a CLI; as instruções do papel são injetadas quando o pane está pronto. Deixar em branco abre um pane sem papel."
-              },
               "pick": {
                 "label": "Lista de CLIs",
                 "text": "O ✓ marca a última que você usou, que é a que o ＋ abre na próxima vez. A ordem aqui é a ordem de Ctrl+1…9."
@@ -3957,7 +3954,7 @@
           "p3": "Na guia <strong>Papéis</strong> da <strong>janela do Pipeline Manager</strong> (menu Janela ▸ Pipeline Manager). A lista de papéis fica à esquerda, e os quatro campos, à direita. Você pode adicionar, excluir, restaurar os padrões e exportar / importar JSON.",
           "note": "Editar um papel não afeta os panes que já estão em execução; o editor diz isso logo abaixo: “As alterações valem só para novas inicializações”. A janela de configurações apenas lê a mesma lista de papéis; ela não tem editor próprio.",
           "h3": "Como um papel é aplicado quando um pane abre",
-          "p4": "O topo do menu + e a caixa de diálogo Iniciar manualmente têm cada um uma lista suspensa <strong>Selecionar papel…</strong>; as duas compartilham a mesma seleção. Iniciar manualmente também pode expandir uma visualização do resumo e do prompt completo do papel.",
+          "p4": "A caixa de diálogo Iniciar manualmente tem uma lista suspensa <strong>Selecionar papel…</strong> e também pode expandir uma visualização do resumo e do prompt completo do papel. Um pane aberto pelo menu + começa sem papel; o controle <strong>Papel ▾</strong> no cabeçalho dele define ou troca o papel depois e injeta o prompt na CLI em execução.",
           "p5": "O mecanismo é simples: <strong>o prompt do sistema do papel é colado na caixa de entrada da CLI como se você o tivesse digitado, e então Enter é pressionado</strong>. Nenhuma flag é alterada e nenhum arquivo de configuração é gravado. O que é colado de fato é o prompt do papel mais um sufixo fixo de espera (que pede ao agent que responda “pronto, aguardando tarefa” e pare), além do marcador de session do pane.",
           "p6": "Durante essa etapa, o status do pane é <strong>injetando o papel</strong>. Antes de injetar, o Navide fecha automaticamente a caixa de diálogo de confiança da inicialização da CLI (enviando um Enter) e espera a tela se estabilizar.",
           "callout": {
@@ -3965,7 +3962,7 @@
             "text": "Um terminal simples aberto pelo menu + não tem papel. O motivo é a frase acima: um papel é um texto digitado no prompt da CLI, e um shell apenas o repetiria."
           },
           "h4": "Reaplicar papel",
-          "p7": "<em>Reaplicar papel</em>, no menu de contexto do pane, só fica ativo enquanto o pane está em execução e foi iniciado com um papel. Ele <strong>cola o prompt do papel mais uma vez</strong>: sem reiniciar a CLI e sem reiniciar a conversa.",
+          "p7": "<em>Reaplicar papel</em>, no menu de contexto do pane, só fica ativo enquanto o pane está em execução e tem um papel: o que recebeu ao iniciar ou um definido depois pelo cabeçalho. Ele <strong>cola o prompt do papel mais uma vez</strong>: sem reiniciar a CLI e sem reiniciar a conversa.",
           "p8": "Duas diferenças em relação à primeira injeção: desta vez é colado <strong>só o prompt do papel</strong>, sem o sufixo de espera nem o marcador de session; e, se o pane tiver um prompt inicial, ele é enviado de novo automaticamente 3 segundos depois."
         },
         "s4": {
@@ -4810,7 +4807,7 @@
           "h1": "Abrir um novo pane",
           "p1": "O ponto de entrada é o botão <strong>＋</strong>: há um na linha de cabeçalho do workspace na barra lateral e um em cada linha de cabeçalho de grupo (a única diferença é em qual grupo o novo pane cai). Clicar nele abre um pequeno menu:",
           "addMenu": {
-            "role": "No topo fica o menu suspenso <strong>Selecionar papel…</strong>: escolha um papel predefinido.",
+            "bot": "No topo fica o bloco <strong>Navide bot</strong>; <em>Create Navide bot…</em> abre a caixa de diálogo para criar um. O menu não tem seletor de papel: o pane abre sem papel, e <strong>Papel ▾</strong> no cabeçalho dele define um.",
             "cliList": "Abaixo, a lista se divide em dois blocos com título. <strong>{cli}</strong> reúne as CLIs de programação, marcando as que não estão instaladas. <strong>{agents}</strong> mostra seus agentes permanentes (OpenClaw, Hermes Agent) pelo nome: escolher um que está aberto leva até ele, escolher um fechado retoma a conversa dele. Há também uma entrada <em>Novo …</em> que pede um nome primeiro, e os agentes ACP aparecem nesse bloco. Uma nota sob a lista avisa que agentes na nuvem, como Grok Bot e dots, vêm como plug-ins do Navide.",
             "terminal": "Embaixo ficam <strong>Terminal</strong> (um terminal comum sem agent) e <strong>Iniciar manualmente…</strong>.",
             "sshRemote": "Com <strong>Configurações → Geral → Recursos experimentais → Panes de contêiner remoto</strong> ligado, <strong>SSH Remote…</strong> aparece abaixo de <strong>Terminal</strong>. Ele pede host, usuário, porta (22 por padrão) e o caminho da chave privada, e guarda as conexões recentes só neste computador. Só o caminho da chave é salvo; a chave nunca é lida nem copiada, e o encaminhamento do agente SSH continua desligado. Conectar verifica o host e abre um pane de terminal cujo shell roda lá; se a conexão cair, o pane se reconecta sozinho. Também pode abrir o Claude, o Codex ou outra CLI numa pasta remota, com o próprio login nesse host (sem troca de conta nem troca automática por cota); os painéis SSH são restaurados depois de reiniciar."
@@ -5448,7 +5445,7 @@
             "openAgent": {
               "name": "<code>Abrir agent</code> (seguido do nome da CLI selecionada no momento)",
               "where": "Extremidade direita da linha de workspace",
-              "what": "O principal ponto de entrada para um novo pane. Abre o menu suspenso de papéis mais a lista de CLIs mais Terminal / Iniciar manualmente. Enquanto o caminho do workspace não está definido, mostra <code>Defina primeiro o caminho do workspace</code> e não pode ser clicado."
+              "what": "O principal ponto de entrada para um novo pane. Abre a lista de CLIs mais Terminal / Iniciar manualmente. Enquanto o caminho do workspace não está definido, mostra <code>Defina primeiro o caminho do workspace</code> e não pode ser clicado."
             },
             "newGroup": {
               "where": "O painel suspenso da faixa colorida na extremidade esquerda da barra lateral",

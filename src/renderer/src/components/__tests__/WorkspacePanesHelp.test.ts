@@ -33,7 +33,8 @@ const QUOTED_LABELS: ReadonlyArray<{ key: string; params?: Record<string, string
   { key: 'action.reveal-in-finder' },
   { key: 'action.copy-path' },
   { key: 'label.all-workspaces' },             // workspace-rail flyout
-  { key: 'label.select-role' },                // ＋ menu
+  { key: 'commander.bot.menu' },               // ＋ menu
+  { key: 'commander.create.title' },
   { key: 'label.manual-spawn' },
   { key: 'action.focus' },                     // pane context menu
   { key: 'action.rename' },

@@ -2200,7 +2200,9 @@ const spawnWorkspaceOverride = ref<string>('')
  *  active tab points". */
 const spawnGroupOverride = ref<string>('')
 
-function emitSpawn(agentKey: string, customName?: string): void {
+/** `roleKey` is '' for a ＋ menu pick: the menu has no role picker, so its
+ *  panes open with no role and get one from their own header after. */
+function emitSpawn(agentKey: string, customName?: string, roleKey: RoleKey = pickedRole.value): void {
   // The dialog's fields are the pick only while the dialog is open and is
   // showing THIS agent. Every other entry point (the ＋ menu, the heading
   // button) spawns without the dialog ever rendering, so it takes the vendor's
@@ -2215,7 +2217,7 @@ function emitSpawn(agentKey: string, customName?: string): void {
       : storedModelDefault(agentKey)
   emit('spawn', {
     agentKey,
-    roleKey: pickedRole.value,
+    roleKey,
     stageId: '',
     workspacePath: spawnWorkspaceOverride.value || workspacePath.value,
     runGroupId: spawnGroupOverride.value || undefined,
@@ -2234,9 +2236,9 @@ const pickedAgentLabel = computed(
 )
 
 // ── The ＋ menu on this window's workspace heading ────────────────────────────
-// The default CLI and role for a one-click spawn: it reads pickedAgent/pickedRole,
-// which is what its ✓ marks. Picking another CLI from the menu opens it once
-// without moving the default. The Manual spawn dialog keeps its own CLI pick
+// The default CLI for a one-click spawn: it reads pickedAgent, which is what
+// its ✓ marks, and opens with no role. Picking another CLI from the menu opens
+// it once without moving the default. The Manual spawn dialog keeps its own CLI pick
 // (modalAgent) instead — it is where you go to run something other than the
 // default, and doing so must not reset the default either.
 const addMenuOpen = ref<boolean>(false)
@@ -2816,7 +2818,7 @@ function spawnAs(agentKey: string): void {
   spawnWorkspaceOverride.value = addMenuWorkspace.value
   spawnGroupOverride.value = addMenuGroup.value
   addMenuOpen.value = false
-  spawn(agentKey)
+  spawn(agentKey, '')
 }
 
 // ── ＋ menu, Agents block (plan agent-0-2-40_78e071, figure 3) ───────────────
@@ -2906,7 +2908,7 @@ function spawnNewAgent(agentKey: string): void {
   spawnWorkspaceOverride.value = addMenuWorkspace.value
   spawnGroupOverride.value = addMenuGroup.value
   addMenuOpen.value = false
-  emitSpawn(agentKey, name)
+  emitSpawn(agentKey, name, '')
 }
 
 /** The plain-shell spec, kept out of manualAgentSpecs because the agent
@@ -3045,26 +3047,26 @@ onUnmounted(() => {
   document.removeEventListener('scroll', onAddMenuScroll, true)
 })
 
-function spawn(agentKey: string = activeSpawnAgent.value): void {
+function spawn(agentKey: string = activeSpawnAgent.value, roleKey: RoleKey = pickedRole.value): void {
   if (!canSpawn.value) return
   // Spawning a CLI we know is missing only produces a pane that dies with 127.
   // Offer the guided install instead of that dead end — but re-detect first,
   // since the cached status may predate an install the user just finished.
   if (missingClis.value.has(agentKey)) {
-    void spawnOrOfferInstall(agentKey)
+    void spawnOrOfferInstall(agentKey, roleKey)
     return
   }
-  emitSpawn(agentKey)
+  emitSpawn(agentKey, undefined, roleKey)
 }
 
-async function spawnOrOfferInstall(agentKey: string): Promise<void> {
+async function spawnOrOfferInstall(agentKey: string, roleKey: RoleKey): Promise<void> {
   cliStatusFetchedAt = 0
   // Offer the install only on a miss the re-detect just confirmed. A failed
   // re-detect leaves the old badge, which may be the very false miss being
   // re-checked; the pane's own exit 127 still catches a real absence.
   const confirmed = await refreshCliStatus()
   if (!confirmed || !missingClis.value.has(agentKey)) {
-    emitSpawn(agentKey)
+    emitSpawn(agentKey, undefined, roleKey)
     return
   }
   const spec = manualAgentSpecs.value.find((s) => s.agentKey === agentKey)
@@ -4640,17 +4642,16 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         </template>
       </div>
       <div v-if="addMenuOpen" ref="addMenuEl" class="ws-add-menu" :style="addMenuStyle" @click.stop>
-        <!-- Navide bot (0.2.51): opens the Create Navide bot dialog, the same
-             one the Commanders tab's "＋ New commander" opens. -->
-        <button class="ws-add-opt ws-add-bot" data-testid="add-menu-navide-bot" @click="openBotFromMenu">
-          <span class="ws-add-ck" aria-hidden="true">◎</span>
-          <span class="ws-add-lb" v-truncate>{{ $t('commander.bot.menu') }}</span>
+        <!-- Navide bot (0.2.51): its own block above the CLIs, heading and entry
+             styled like the CLI / Agents blocks. Opens the Create Navide bot
+             dialog, the same one the Commanders tab's "＋ New commander" opens.
+             The menu has no role picker: a pane opens with no role and gets
+             one from its own header after. -->
+        <div class="ws-add-sec" data-section="bot">{{ $t('commander.bot.menu') }}</div>
+        <button class="ws-add-opt" data-section="bot" data-testid="add-menu-navide-bot" @click="openBotFromMenu">
+          <span class="ws-add-ck" aria-hidden="true"></span>
+          <span class="ws-add-lb" v-truncate>{{ $t('commander.create.title') }}…</span>
         </button>
-        <div class="ws-add-div"></div>
-        <select v-model="pickedRole" class="ws-add-role">
-          <option value="">{{ $t('label.select-role') }}</option>
-          <option v-for="r in roles" :key="r.key" :value="r.key">{{ r.label }}</option>
-        </select>
         <div class="ws-add-div"></div>
         <div class="ws-add-scroll">
           <!-- Two blocks, each under its own heading: coding CLIs, then general
@@ -6912,11 +6913,6 @@ button.icon-btn.muted:hover {
   flex-direction: column;
 }
 .ws-add-menu > * { flex-shrink: 0; }
-.ws-add-role {
-  width: calc(100% - 12px);
-  margin: 2px 6px 4px;
-  font-size: 11.5px;
-}
 .ws-add-div { height: 1px; margin: 6px 0; background: var(--border-muted); }
 /* Tall enough for the whole roster, capped against the viewport so a short
  * window still gets a menu that fits. 200px was set when ten vendors was the

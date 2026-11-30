@@ -735,7 +735,8 @@
         "unlimited": "Unbegrenzte Runden",
         "is-default": "★ Standard-Skill",
         "send-once": "Wird einmal gesendet"
-      }
+      },
+      "role-picker-tooltip": "Rolle dieses Bereichs – eine Auswahl fügt ihren Prompt in die laufende CLI ein"
     },
     "prep": {
       "starting": "CLI wird gestartet",
@@ -3787,10 +3788,6 @@
           "menu": {
             "caption": "Das Menü, das das ＋ in einer Arbeitsbereichs- oder Gruppenzeile öffnet. In HTML gezeichnet, folgt also dem Design, das Sie verwenden.",
             "legend": {
-              "role": {
-                "label": "Rollenauswahl",
-                "text": "Wählen Sie zuerst die Rolle, dann die CLI; die Anweisungen der Rolle werden eingefügt, sobald der Bereich bereit ist. Bleibt die Auswahl leer, öffnet sich ein Bereich ohne Rolle."
-              },
               "pick": {
                 "label": "CLI-Liste",
                 "text": "Das ✓ markiert die zuletzt verwendete CLI, die ＋ beim nächsten Mal öffnet. Die Reihenfolge hier ist die Reihenfolge von Ctrl+1…9."
@@ -3957,7 +3954,7 @@
           "p3": "Im Tab <strong>Rollen</strong> des <strong>Fensters „Pipeline Manager“</strong> (Menü Fenster ▸ Pipeline Manager). Links steht die Rollenliste, rechts die vier Felder. Sie können hinzufügen, löschen, auf Standard zurücksetzen und JSON exportieren / importieren.",
           "note": "Das Bearbeiten einer Rolle wirkt sich nicht auf bereits laufende Bereiche aus – der Editor sagt es direkt darunter: „Änderungen gelten nur für neu gestartete Bereiche“. Das Einstellungsfenster liest nur dieselbe Rollenliste; einen eigenen Editor hat es nicht.",
           "h3": "Wie eine Rolle beim Öffnen eines Bereichs angewendet wird",
-          "p4": "Oben im +-Menü und im Dialog „Manuell starten“ gibt es jeweils ein Dropdown <strong>Rolle auswählen …</strong>; beide teilen sich eine Auswahl. „Manuell starten“ kann außerdem eine Vorschau mit der Zusammenfassung und dem vollständigen Prompt der Rolle aufklappen.",
+          "p4": "Der Dialog „Manuell starten“ hat ein Dropdown <strong>Rolle auswählen …</strong> und kann außerdem eine Vorschau mit der Zusammenfassung und dem vollständigen Prompt der Rolle aufklappen. Ein Bereich, der über das +-Menü geöffnet wird, startet ohne Rolle; über <strong>Rolle ▾</strong> in seiner Kopfzeile lässt sich die Rolle später setzen oder ändern, und ihr Prompt wird in die laufende CLI eingefügt.",
           "p5": "Der Mechanismus ist schlicht: <strong>Der System-Prompt der Rolle wird in das Eingabefeld der CLI eingefügt, als hätten Sie ihn getippt, dann wird Enter gedrückt</strong>. Kein Flag wird geändert und keine Konfigurationsdatei geschrieben. Tatsächlich eingefügt werden der Rollen-Prompt plus ein fester Bereitschaftszusatz (der den Agent bittet, mit „bereit, warte auf Aufgabe“ zu antworten und anzuhalten) sowie die Session-Markierung des Bereichs.",
           "p6": "Während dieser Phase lautet der Status des Bereichs <strong>Rolle wird eingebunden</strong>. Vor dem Einbinden schließt Navide automatisch den Vertrauensdialog der CLI beim Start (mit einem einzelnen Enter) und wartet, bis sich der Bildschirm beruhigt hat.",
           "callout": {
@@ -3965,7 +3962,7 @@
             "text": "Ein über das +-Menü geöffnetes einfaches Terminal hat keine Rolle. Der Grund steht im Satz oben: Eine Rolle ist Text, der am Prompt der CLI eingegeben wird, und eine Shell würde ihn nur zurückgeben."
           },
           "h4": "Rolle erneut anwenden",
-          "p7": "<em>Rolle erneut anwenden</em> im Kontextmenü des Bereichs ist nur aktiv, solange der Bereich läuft und mit einer Rolle gestartet wurde. Es <strong>fügt den Rollen-Prompt noch einmal ein</strong> – kein Neustart der CLI, kein Zurücksetzen des Gesprächs.",
+          "p7": "<em>Rolle erneut anwenden</em> im Kontextmenü des Bereichs ist nur aktiv, solange der Bereich läuft und eine Rolle hat – die beim Start mitgegebene oder eine später in der Kopfzeile gesetzte. Es <strong>fügt den Rollen-Prompt noch einmal ein</strong> – kein Neustart der CLI, kein Zurücksetzen des Gesprächs.",
           "p8": "Zwei Unterschiede zum ersten Einfügen: Diesmal wird der <strong>reine Rollen-Prompt</strong> eingefügt, ohne Bereitschaftszusatz und ohne Session-Markierung; und hat der Bereich einen Start-Prompt, wird dieser 3 Sekunden später automatisch erneut gesendet."
         },
         "s4": {
@@ -4810,7 +4807,7 @@
           "h1": "Einen neuen Bereich öffnen",
           "p1": "Der Einstieg ist die Schaltfläche <strong>＋</strong> – es gibt eine in der Arbeitsbereichs-Kopfzeile der Seitenleiste und eine in jeder Gruppen-Kopfzeile (der einzige Unterschied ist, in welcher Gruppe der neue Bereich landet). Ein Klick öffnet ein kleines Menü:",
           "addMenu": {
-            "role": "Oben befindet sich das Dropdown <strong>Rolle auswählen …</strong> – wählen Sie eine vordefinierte Rolle.",
+            "bot": "Oben steht der Block <strong>Navide bot</strong>; <em>Create Navide bot…</em> öffnet den Dialog für einen neuen. Das Menü hat keine Rollenauswahl: Ein Bereich öffnet sich ohne Rolle, die Rolle setzen Sie über <strong>Rolle ▾</strong> in seiner Kopfzeile.",
             "cliList": "Darunter ist die Liste in zwei Blöcke mit Überschrift geteilt. <strong>{cli}</strong> enthält die Coding-CLIs; nicht installierte sind entsprechend markiert. <strong>{agents}</strong> listet Ihre dauerhaften Agents (OpenClaw, Hermes Agent) nach Namen auf – ein geöffneter wird angezeigt, ein geschlossener setzt sein Gespräch fort – dazu einen Eintrag <em>Neu …</em>, der zuerst nach einem Namen fragt; ACP-Agents stehen ebenfalls dort. Ein Hinweis unter der Liste erklärt, dass Cloud-Agents wie Grok Bot und dots als Navide-Plug-ins kommen.",
             "terminal": "Unten stehen <strong>Terminal</strong> (ein einfaches Terminal ohne Agent) und <strong>Manuell starten</strong>.",
             "sshRemote": "Mit <strong>Einstellungen → Allgemein → Experimentelle Funktionen → Remote-Container-Bereiche</strong> erscheint unter <strong>Terminal</strong> der Eintrag <strong>SSH Remote…</strong>. Er fragt Host, Benutzer, Port (standardmäßig 22) und den Pfad zum privaten Schlüssel ab und speichert letzte Verbindungen nur auf diesem Computer. Gespeichert wird nur der Schlüsselpfad; der Schlüssel wird nie gelesen oder kopiert, und die SSH-Agent-Weiterleitung bleibt aus. Verbinden prüft den Host und öffnet einen Terminalbereich, dessen Shell dort läuft; reißt die Verbindung ab, verbindet er sich von selbst neu. Es kann auch Claude, Codex oder eine andere CLI in einem entfernten Ordner öffnen, mit deren eigener Anmeldung auf dem Host (ohne Kontowechsel und automatischen Kontingentwechsel); SSH-Bereiche werden nach einem Neustart wiederhergestellt."
@@ -5448,7 +5445,7 @@
             "openAgent": {
               "name": "<code>Agent öffnen</code> (gefolgt vom Namen der aktuell ausgewählten CLI)",
               "where": "Ganz rechts in der Arbeitsbereichszeile",
-              "what": "Der Haupteinstieg für einen neuen Bereich. Öffnet das Rollen-Dropdown sowie die CLI-Liste und Terminal / Manuell starten. Solange der Arbeitsbereichspfad nicht gesetzt ist, lautet die Beschriftung <code>Zuerst Arbeitsbereichspfad festlegen</code>, und die Schaltfläche ist nicht klickbar."
+              "what": "Der Haupteinstieg für einen neuen Bereich. Öffnet die CLI-Liste sowie Terminal / Manuell starten. Solange der Arbeitsbereichspfad nicht gesetzt ist, lautet die Beschriftung <code>Zuerst Arbeitsbereichspfad festlegen</code>, und die Schaltfläche ist nicht klickbar."
             },
             "newGroup": {
               "where": "Das Flyout an der farbigen Leiste ganz links in der Seitenleiste",

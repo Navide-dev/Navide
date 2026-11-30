@@ -1459,6 +1459,28 @@ class ProjectStore:
             self.save(project)
         return project
 
+    def set_pane_role(
+        self,
+        workspace_path: str,
+        *,
+        pane_id: str,
+        role: str,
+    ) -> Project | None:
+        """Set or clear the role of an open pane, so a restore re-injects it.
+
+        An empty role clears it. Returns None when no record matches pane_id,
+        for the same reason as set_pane_run_group: the frontend must be able
+        to tell a miss from a write that landed.
+        """
+        with self._save_lock:
+            project = self.load_or_create(workspace_path)
+            pane = next((p for p in project.panes if p.pane_id == pane_id), None)
+            if pane is None:
+                return None
+            pane.role = role
+            self.save(project)
+        return project
+
     def set_pane_parent(
         self,
         workspace_path: str,
