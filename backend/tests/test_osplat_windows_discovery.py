@@ -75,6 +75,14 @@ class TestOtherDiscoveryAnswers:
         assert win.symlinks_available() is False
         assert calls == [1]
 
+    def test_shared_link_methods_fall_back_without_symlinks(self, win, monkeypatch) -> None:
+        monkeypatch.setattr(_windows, "_symlinks_available", False)
+        assert win.shared_link_methods(is_dir=True) == ("junction",)
+        assert win.shared_link_methods(is_dir=False) == ("hardlink", "copy")
+        monkeypatch.setattr(_windows, "_symlinks_available", True)
+        assert win.shared_link_methods(is_dir=False) == ("symlink",)
+        assert _posix_paths.shared_link_methods(is_dir=False) == ("symlink",)
+
 
 class TestWindowsScheduler:
     async def test_lists_every_kind_as_unsupported_without_spawning(self, monkeypatch) -> None:

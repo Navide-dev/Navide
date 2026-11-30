@@ -19786,13 +19786,15 @@ backend.on('claude.account_dir_notice', (raw) => {
     if (pane) markResumeFallback(pane, ev.resume_fallback_session_id)
     notifyRestore.toast(
       i18n.global.t('cli-account-dir.resume-fallback', { label }),
-      { type: 'info', duration: 10000 }
+      { type: 'info', duration: 10000, key: `cli-account-dir.resume-fallback:${ev.pane_id ?? ''}` }
     )
   }
+  // Keyed: a later account's notice replaces this one instead of stacking
+  // more toasts over the sign-in notices (identityNotices.ts).
   if ((ev.unshared ?? []).length > 0) {
     notifyRestore.toast(
       i18n.global.t('cli-account-dir.links-unavailable', { label }),
-      { type: 'error', duration: 12000 }
+      { type: 'error', duration: 12000, key: 'cli-account-dir.links-unavailable' }
     )
   }
 })

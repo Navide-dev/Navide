@@ -13804,6 +13804,9 @@ async def ui_invoke_ready(session: "Session", msg_id: str, msg_type: str, payloa
     every (re)connect, and again with focused true whenever it gains focus,
     so app.unicast_any can hand a global UI action to a window that will
     answer it, preferring the one the user touched last."""
+    from . import app
+
+    was_ready = app.is_main_window(session)
     session.ui_bus_ready = True
     window_id = payload.get("window_id")
     if isinstance(window_id, str) and _WINDOW_ID.fullmatch(window_id):
@@ -13814,6 +13817,10 @@ async def ui_invoke_ready(session: "Session", msg_id: str, msg_type: str, payloa
     if payload.get("focused"):
         session.ui_focused_at = next(_UI_FOCUS_SEQ)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
+    if not was_ready and app.is_main_window(session):
+        # A sign-in lapse told before this window was ready (the startup login
+        # migration's needs-login) would otherwise never reach it.
+        await identity_notice.replay(session)
 
 
 @handler("agent_msg.list")

@@ -173,6 +173,15 @@ describe('useNotify', () => {
     expect(messages).toEqual(['toast-1', 'toast-2', 'toast-3', 'toast-4', 'toast-5', 'toast-6'])
   })
 
+  it('evicts timed toasts before a sticky one', () => {
+    n.toast('sign in again', { duration: 0 })
+    for (let i = 0; i < 7; i++) {
+      n.toast(`toast-${i}`)
+    }
+    const messages = n.toasts.value.map((t) => t.message)
+    expect(messages).toEqual(['sign in again', 'toast-2', 'toast-3', 'toast-4', 'toast-5', 'toast-6'])
+  })
+
   it('clears timer when dismissing a toast so auto-dismiss does not re-fire', () => {
     vi.useFakeTimers()
     try {

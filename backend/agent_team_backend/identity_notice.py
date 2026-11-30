@@ -65,6 +65,10 @@ _TOKEN_SHAPE = re.compile(r"(?=[\w:.\-]*\d)(?=[\w:.\-]*[A-Za-z])[\w:.\-]{24,}")
 
 _lock = threading.Lock()
 _notified: dict[str, str] | None = None
+#: The window events of this run's open lapses, by key: a lapse told before
+#: any main window was ready (the startup login migration) is told to each
+#: window once it is (``replay``).
+_shown: dict[str, dict[str, Any]] = {}
 _task: asyncio.Task | None = None
 
 
@@ -142,6 +146,7 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
     from .ipc import make_event
 
     if change == "clear":
+        _shown.pop(key, None)
         try:
             await app.broadcast_main_windows(make_event(CLEARED_EVENT, {"key": key, "kind": kind}))
         except Exception as err:  # noqa: BLE001 — a notice must never reach the caller
@@ -151,6 +156,7 @@ async def report(kind: str, subject: str, status: str, label: str = "", *, days:
     payload: dict[str, Any] = {"key": key, "kind": kind, "status": status, "label": name}
     if days is not None:
         payload["days"] = max(0, int(days))
+    _shown[key] = payload
     try:
         await app.broadcast_main_windows(make_event(EVENT, payload))
     except Exception as err:  # noqa: BLE001
@@ -304,6 +310,19 @@ async def handle_report(session: Any, msg_id: str, msg_type: str, payload: dict)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "change": change}))
 
 
+async def replay(session: Any) -> None:
+    """Tell a main window that just became ready every lapse this run already
+    told (the window replaces a notice it still shows). Never raises."""
+    from .ipc import make_event
+
+    for payload in list(_shown.values()):
+        try:
+            await session.send_json(make_event(EVENT, payload))
+        except Exception as err:  # noqa: BLE001
+            log.warning("identity notices: the replay failed: %s", err)
+            return
+
+
 HANDLERS = {"identity.report": handle_report}
 
 
@@ -311,3 +330,4 @@ def _reset_for_tests() -> None:
     global _notified, _task
     _notified = None
     _task = None
+    _shown.clear()
