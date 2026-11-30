@@ -500,3 +500,22 @@ describe('a lit login-expired badge lets go once the pane is signed in again', (
     expect(block.indexOf('clearPaneLoginExpired(pane)')).toBeGreaterThan(loop)
   })
 })
+
+// 0.2.51 Windows VM: ConPTY dropped a letter of "Login reached its time limit"
+// from the PTY stream (lib/__tests__/cliLoginExpired.conpty.test.ts), so the
+// login half also reads the rendered screen and lights on a NEW message there.
+describe('the login half reads the rendered screen as well as the stream', () => {
+  it('lights on a rise of the screen count, recorded through warm-up and while lit', () => {
+    const body = paneHealthWatcherBody()
+    const warm = body.indexOf('watcher.loginScreenHits = loginScreenHits(pane, ref)')
+    expect(warm).toBeGreaterThan(-1)
+    expect(warm).toBeLessThan(body.indexOf('watcher.warmedUp = true'))
+    const rose = body.indexOf('screenHits > watcher.loginScreenHits')
+    const lit = body.indexOf('if (pane.loginExpired) {')
+    expect(rose).toBeGreaterThan(-1)
+    // Counted before the lit branch returns, so a badge cleared by hand does
+    // not re-light on the same message still on screen.
+    expect(rose).toBeLessThan(lit)
+    expect(body).toContain('if (!matchLoginExpired(pane.agentKey, tail) && !screenRose) return')
+  })
+})
