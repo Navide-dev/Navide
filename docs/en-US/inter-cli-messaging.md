@@ -1126,12 +1126,32 @@ quiet. At 80 % of the budget the chat says so; once it is spent only
 user picked) every ten messages or 2,000 unsummarised tokens, through
 `group_summary`.
 
+The commander mostly listens. Navide computes the signals that call for it —
+someone has to state a position or take a task, arguments repeat, members talk
+over each other, 80 % of the budget, drift from the summary, or the user telling
+the commander directly — and appends them to the commander's packet; with none,
+it passes. Its tools are `group_moderate_start` (a topic and a speaking order),
+`group_moderate_next`, `group_moderate_converge`, `group_moderate_end` (a
+conclusion of at most 300 characters, merged into the summary) and
+`group_intervene`, and every call leaves "🎙 指揮：<action>｜理由：<reason>" in
+the chat. During a segment only the member whose turn it is receives anything
+(the topic, the summary and the segment's messages), answers are cut at the
+segment's word limit, and after its rounds or 80 % of its budget (40 % of what
+is left of the hour) the commander is asked for the conclusion; then the chat
+returns to free discussion. A chat can hold many segments, each keeping its
+topic, order and conclusion. When the commander goes offline the chat says so,
+pauses a running segment, and either returns to free discussion or asks the
+user to pick another commander; a commander record that comes back in another
+pane is followed there. None of these tools changes a member's permissions,
+account or mode.
+
 | Concern | File |
 |---|---|
 | Storage (chats, members, messages, deliveries, segments) | `backend/agent_team_backend/group_chat_store.py` |
 | Who receives what, packets, answers, budget, summary | `backend/agent_team_backend/group_chat_engine.py` |
 | The window's `group_chat.*` messages, runtime wiring | `backend/agent_team_backend/group_chat_ws.py` |
-| The member tools (`group_*`) | `backend/agent_team_backend/mcp_server/group_chat_tools.py` |
+| The member and commander tools (`group_*`) | `backend/agent_team_backend/mcp_server/group_chat_tools.py` |
+| When the commander should step in | `backend/agent_team_backend/group_chat_signals.py` |
 
 ---
 

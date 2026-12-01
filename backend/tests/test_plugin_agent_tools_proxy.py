@@ -222,7 +222,9 @@ SET_MODEL_CORE_TOOLS = frozenset({"cli_set_model"})
 #: The commander tools (0.2.51, commander_tools.py), registered after it.
 COMMANDER_CORE_TOOLS = frozenset({"commander_list", "commander_get", "commander_tree", "commander_memory_append"})
 #: The group chat tools (0.2.52, group_chat_tools.py), registered after them.
-GROUP_CHAT_CORE_TOOLS = frozenset({"group_list", "group_read", "group_say", "group_pass", "group_summary"})
+GROUP_CHAT_CORE_TOOLS = frozenset({"group_list", "group_read", "group_say", "group_pass", "group_summary",
+                                   "group_moderate_start", "group_moderate_next", "group_moderate_converge",
+                                   "group_moderate_end", "group_intervene"})
 #: Core tools added after that digest by plan mcp_614482 (read-only failover state and accounts, account sign-in).
 ACCOUNT_CORE_TOOLS = frozenset({"cli_failover_state", "cli_accounts_list", "cli_account_sign_in", "cli_account_switch"})
 #: Core tools added after that digest by plan mcp-navide-0-2-27 W3 (developer forms, marketplace_forms.py).

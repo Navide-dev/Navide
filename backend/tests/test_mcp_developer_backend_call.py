@@ -143,7 +143,9 @@ def test_the_tool_is_registered_last() -> None:
     names = [tool.name for tool in core.server._tool_manager.list_tools()]  # noqa: SLF001
     core_names = [name for name in names if not name.startswith(("plan_", "skills_", "ship_log_"))]
     # 0.2.51's commander tools (commander_tools.py) are registered after these.
-    assert core_names[-12:-9] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
-    assert core_names[-9:-5] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
+    assert core_names[-17:-14] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
+    assert core_names[-14:-10] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
     # 0.2.52's group chat tools (group_chat_tools.py) come after those.
-    assert core_names[-5:] == ["group_list", "group_read", "group_say", "group_pass", "group_summary"]
+    assert core_names[-10:] == ["group_list", "group_read", "group_say", "group_pass", "group_summary",
+                                "group_moderate_start", "group_moderate_next", "group_moderate_converge",
+                                "group_moderate_end", "group_intervene"]

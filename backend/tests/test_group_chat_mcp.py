@@ -97,3 +97,18 @@ async def test_a_rebuilt_pane_keeps_speaking(eng: Any) -> None:
     got = await group_chat_tools.group_say(cid, "still here", _ctx("p1b"))
     assert got["ok"] is True
     assert [m.pane_id for m in eng.store.members(cid)] == ["p1b", "p2"]
+
+
+async def test_only_the_commander_moderates(eng: Any, captured: list[dict[str, Any]]) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2"], commander_kind="pane", commander_ref="p1").id
+    refused = await group_chat_tools.group_moderate_start(cid, "誰接", ["alpha"], "r", _ctx("p2"))
+    assert refused["ok"] is False and refused["error_code"] == "group-chat-refused"
+    started = await group_chat_tools.group_moderate_start(cid, "誰接", ["beta"], "有人問", _ctx("p1"))
+    assert started["ok"] is True
+    deliveries = [e["payload"] for e in captured if e.get("type") == "agent_msg.deliver"]
+    assert deliveries[-1]["target_pane_id"] == "p2" and "主題：誰接" in deliveries[-1]["content"]
+    assert (await group_chat_tools.group_moderate_converge(cid, "夠了", _ctx("p1")))["state"] == "closing"
+    ended = await group_chat_tools.group_moderate_end(cid, "beta 接", "完成", _ctx("p1"))
+    assert ended["ok"] is True and eng.store.segments(cid)[0].state == "ended"
+    assert (await group_chat_tools.group_intervene(cid, "請精簡", "重複", _ctx("p1")))["ok"] is True
+    assert (await group_chat_tools.group_intervene(cid, "請精簡", "重複", _ctx("p2")))["ok"] is False

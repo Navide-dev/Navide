@@ -11,7 +11,9 @@ Events, sent to every main window:
 - ``group_chat.message`` ``{chat_id, message}`` - a new message in a chat;
 - ``group_chat.changed`` ``{chat_id, chat}`` - settings, members, summary,
   budget or segment changed; ``chat`` is None once deleted;
-- ``group_chat.budget_spent`` ``{chat_id}`` - the hourly budget ran out.
+- ``group_chat.budget_spent`` ``{chat_id}`` - the hourly budget ran out;
+- ``group_chat.commander_offline`` ``{chat_id}`` - the commander went offline
+  in a chat set to ask the user for another one.
 """
 
 from __future__ import annotations
@@ -326,6 +328,22 @@ async def group_chat_post(session: Any, msg_id: str, msg_type: str, payload: dic
         await eng.emit_changed(msg.chat_id)
 
 
+async def group_chat_converge(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """The user's "converge now": posted as the user's own words, which reach the commander."""
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    eng = engine()
+    chat_id = str(payload.get("id") or "")
+
+    async def run() -> bool:
+        await eng.user_asks_converge(chat_id)
+        return True
+
+    if await _guard(session, msg_id, msg_type, run()) is not None:
+        await session.send_json(make_response(msg_id, msg_type, {"id": chat_id}))
+        await eng.emit_changed(chat_id)
+
+
 HANDLERS = {
     "group_chat.list": group_chat_list,
     "group_chat.get": group_chat_get,
@@ -334,4 +352,5 @@ HANDLERS = {
     "group_chat.delete": group_chat_delete,
     "group_chat.members": group_chat_members,
     "group_chat.post": group_chat_post,
+    "group_chat.converge": group_chat_converge,
 }
