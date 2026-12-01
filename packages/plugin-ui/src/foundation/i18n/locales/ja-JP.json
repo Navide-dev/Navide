@@ -533,6 +533,7 @@
         "workbench_action_focusPipeline": "パイプラインにフォーカス",
         "workbench_action_focusPreview": "プレビューパネルにフォーカス",
         "workbench_action_startModelArena": "モデルアリーナを開始",
+        "workbench_action_startMultiAnswer": "複数に質問",
         "workbench_action_focusPreviousGroup": "前のグループにフォーカス",
         "workbench_action_focusPreviousPane": "前のペインにフォーカス",
         "workbench_action_focusSourceControl": "ソース管理にフォーカス",

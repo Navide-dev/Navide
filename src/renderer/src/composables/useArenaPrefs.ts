@@ -27,6 +27,28 @@ export function setArenaEnabled(on: boolean): void {
   settingsSet(ARENA_EXPERIMENTAL_KEY, on)
 }
 
+// Answer mode ("Ask several", plan c2c210): one question to 2-4 panes, no
+// git. On by default (user, 2026-12-01); off, its entries (pane header button,
+// ＋ menu, pane right-click, ⌥⌘M) disappear. Independent of the code arena's
+// experimental switch above.
+export const MULTI_ANSWER_KEY = 'multiAnswerEnabled'
+
+function loadMulti(): boolean {
+  return settingsGet<boolean>(MULTI_ANSWER_KEY, true) !== false
+}
+
+const multiAnswerEnabled = ref<boolean>(loadMulti())
+
+onSettingsChanged((keys) => {
+  if (keys.includes(MULTI_ANSWER_KEY)) multiAnswerEnabled.value = loadMulti()
+})
+
+export function setMultiAnswerEnabled(on: boolean): void {
+  if (multiAnswerEnabled.value === on) return
+  multiAnswerEnabled.value = on
+  settingsSet(MULTI_ANSWER_KEY, on)
+}
+
 export function useArenaPrefs() {
-  return { arenaEnabled }
+  return { arenaEnabled, multiAnswerEnabled }
 }

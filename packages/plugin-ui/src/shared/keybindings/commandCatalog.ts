@@ -317,6 +317,7 @@ export const COMMAND_IDS: readonly string[] = [
   'workbench.action.spawnAgent',
   'workbench.action.splitEditor',
   'workbench.action.startModelArena',
+  'workbench.action.startMultiAnswer',
   'workbench.action.toggleAIChat',
   'workbench.action.toggleSidebar',
   'workbench.action.toggleZenMode',

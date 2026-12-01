@@ -533,6 +533,7 @@
         "workbench_action_focusPipeline": "聚焦 Pipeline",
         "workbench_action_focusPreview": "聚焦预览面板",
         "workbench_action_startModelArena": "发起模型擂台",
+        "workbench_action_startMultiAnswer": "一题多答",
         "workbench_action_focusPreviousGroup": "聚焦上一个编辑器群组",
         "workbench_action_focusPreviousPane": "聚焦上一个分格",
         "workbench_action_focusSourceControl": "聚焦源代码控制",

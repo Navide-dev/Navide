@@ -533,6 +533,7 @@
         "workbench_action_focusPipeline": "Pipeline fokussieren",
         "workbench_action_focusPreview": "Vorschaubereich fokussieren",
         "workbench_action_startModelArena": "Modell-Arena starten",
+        "workbench_action_startMultiAnswer": "Mehrere fragen",
         "workbench_action_focusPreviousGroup": "Vorherige Gruppe fokussieren",
         "workbench_action_focusPreviousPane": "Vorherigen Bereich fokussieren",
         "workbench_action_focusSourceControl": "Quellcodeverwaltung fokussieren",

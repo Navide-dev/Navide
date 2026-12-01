@@ -20,6 +20,13 @@ the rest of ``.agent-team``). A record holds the task, model ids, branch
 names, paths and the user's ratings -- never environment values or
 credentials.
 
+Answer mode (``mode: "answer"``, plan c2c210): the same lineup gets one
+question instead of a coding task. Nothing here touches git: no worktree, no
+branch, and a candidate may be a pane the user already had open. The panes
+are typed into by the window; arena_answers.py takes each one's reply off its
+turn end and files it here, with its tokens (from the cost ledger, against a
+baseline read when the question went in) and its time.
+
 Renderer-only: these are ws request types, not MCP tools.
 """
 
@@ -78,6 +85,11 @@ _SLUG_RE = re.compile(r"[^a-z0-9.-]+")
 _SLUG_OK_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,47}$")
 _SHA_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 _STOPPED = ("", "user", "time", "budget")
+MODES = ("code", "answer")
+#: An answer-mode candidate: waiting for its pane / question, the question is
+#: in and the pane is working, the reply is filed, or no reply will come.
+ANSWER_STATUSES = ("queued", "answering", "done", "failed")
+_PANE_ID_MAX = 200
 
 
 class ArenaError(ValueError):
@@ -156,6 +168,10 @@ def _check_record(run: Any, ws: str, run_id: str) -> dict[str, Any]:
         raise bad("id")
     if run.get("workspace") != ws:
         raise bad("workspace")
+    if run.get("mode", "code") == "answer":
+        return _check_answer_record(run, bad)
+    if run.get("mode", "code") != "code":
+        raise bad("mode")
     if not isinstance(run.get("base_sha"), str) or not _SHA_RE.match(run["base_sha"]):
         raise bad("base")
     cands = run.get("candidates")
@@ -179,6 +195,41 @@ def _check_record(run: Any, ws: str, run_id: str) -> dict[str, Any]:
         value = run.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
             raise bad(key)
+    return run
+
+
+def _check_answer_record(run: dict[str, Any], bad: Callable[[str], ArenaError]) -> dict[str, Any]:
+    """An answer run names no path or branch, so there is nothing for git to
+    be led by; what is checked is that every field the window acts on (a pane
+    id it focuses, a status it shows) has the type start_answer_run gave it."""
+    cands = run.get("candidates")
+    if not isinstance(cands, list) or not MIN_CANDIDATES <= len(cands) <= MAX_CANDIDATES:
+        raise bad("candidates")
+    for index, cand in enumerate(cands):
+        if not isinstance(cand, dict) or cand.get("id") != CANDIDATE_IDS[index]:
+            raise bad("candidate id")
+        pane = cand.get("pane_id", "")
+        if not isinstance(pane, str) or len(pane) > _PANE_ID_MAX:
+            raise bad("pane id")
+        if cand.get("status") not in ANSWER_STATUSES or not isinstance(cand.get("answer", ""), str):
+            raise bad("candidate state")
+        if cand.get("stopped", "") not in _STOPPED or not isinstance(cand.get("owned"), bool):
+            raise bad("candidate state")
+    for key in ("created_at", "time_limit_min", "budget_usd"):
+        value = run.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise bad(key)
+    return run
+
+
+def is_answer_run(run: dict[str, Any]) -> bool:
+    return run.get("mode") == "answer"
+
+
+def _code_run(run: dict[str, Any]) -> dict[str, Any]:
+    """Refuse git work on an answer run: it has no worktree to work on."""
+    if is_answer_run(run):
+        raise ArenaError("an answer-mode run has no code to compare or merge")
     return run
 
 
@@ -386,6 +437,86 @@ async def start_run(
     return run
 
 
+def _clean_answer_candidates(raw: Any) -> list[dict[str, Any]]:
+    """The answer lineup: a CLI (with an optional model) for a pane the window
+    opens for this run, or ``pane_id`` for a pane already open, which the run
+    borrows and never closes."""
+    if not isinstance(raw, list):
+        raise ArenaError("candidates must be a list")
+    picked: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ArenaError("each candidate needs an agent")
+        agent = str(item.get("agent") or "").strip()
+        pane = str(item.get("pane_id") or "").strip()[:_PANE_ID_MAX]
+        if not agent or agent == "terminal":
+            raise ArenaError("each candidate needs a CLI agent")
+        if pane:
+            if pane in seen:
+                raise ArenaError("the same pane is picked twice")
+            seen.add(pane)
+        picked.append({
+            "agent": agent,
+            "model": str(item.get("model") or "").strip(),
+            "effort": str(item.get("effort") or "").strip(),
+            "account": str(item.get("account") or "").strip(),
+            "pane_id": pane,
+            "owned": not pane,
+        })
+    if not MIN_CANDIDATES <= len(picked) <= MAX_CANDIDATES:
+        raise ArenaError(f"pick {MIN_CANDIDATES}-{MAX_CANDIDATES} answerers")
+    return picked
+
+
+def start_answer_run(
+    workspace: str,
+    question: str,
+    candidates: Any,
+    *,
+    time_limit_min: float = DEFAULT_TIME_LIMIT_MIN,
+    budget_usd: float = DEFAULT_BUDGET_USD,
+    source_pane_id: str = "",
+) -> dict[str, Any]:
+    """Record an answer run. No git: the workspace need not be a repository."""
+    ws = _norm_ws(workspace)
+    question = (question or "").strip()
+    if not question:
+        raise ArenaError("question is required")
+    picked = _clean_answer_candidates(candidates)
+    run_id = secrets.token_hex(2)
+    while _record_path(ws, run_id).exists():
+        run_id = secrets.token_hex(2)
+    run = {
+        "id": run_id,
+        "mode": "answer",
+        "workspace": ws,
+        "task": question,
+        "source_pane_id": str(source_pane_id or "")[:_PANE_ID_MAX],
+        "time_limit_min": max(0.0, float(time_limit_min or 0)),
+        "budget_usd": max(0.0, float(budget_usd or 0)),
+        "created_at": time.time(),
+        "state": "running",
+        "candidates": [
+            {
+                **c, "id": CANDIDATE_IDS[index], "status": "queued", "answer": "", "error": "",
+                "tokens_base": 0, "tokens": 0, "started_at": 0.0, "finished_at": 0.0,
+                "stopped": "", "rating": 0, "adopted": False,
+            }
+            for index, c in enumerate(picked)
+        ],
+        "merge": None,
+    }
+    save_run(run)
+    return run
+
+
+def settle_answer_state(run: dict[str, Any]) -> None:
+    """A running answer run is "answered" once no candidate is still out."""
+    if run.get("state") == "running" and all(c["status"] in ("done", "failed") for c in run["candidates"]):
+        run["state"] = "answered"
+
+
 def update_candidate(workspace: str, run_id: str, cid: str, fields: dict[str, Any]) -> dict[str, Any]:
     run = load_run(workspace, run_id)
     cand = _candidate(run, cid)
@@ -493,8 +624,56 @@ def _spend(cost_ledger: Any, worktree: str) -> dict[str, Any]:
     return {"usd": round(usd, 4), "tokens": tokens, "unpriced_calls": unpriced, "available": True}
 
 
+def pane_tokens(cost_ledger: Any, pane_id: str) -> int | None:
+    """Every token the ledger has filed under one pane; None when it cannot say."""
+    if not pane_id or cost_ledger is None or not getattr(cost_ledger, "enabled", False):
+        return None
+    try:
+        report = cost_ledger.report("pane", pane=pane_id)
+    except ValueError:
+        return None
+    return sum(
+        int(group.get(k) or 0)
+        for group in report.get("groups", [])
+        for k in ("input", "output", "cache_read", "cache_write_5m", "cache_write_1h")
+    )
+
+
+def _answer_status(run: dict[str, Any], cost_ledger: Any) -> dict[str, Any]:
+    """Per candidate: its tokens since the question went in (the ledger lags
+    the turn end, so a done candidate's count can still grow on a later poll)
+    and its time, finished or so far."""
+    now = time.time()
+    elapsed = now - float(run.get("created_at") or now)
+    limit_s = float(run.get("time_limit_min") or 0) * 60
+    rows = []
+    changed = False
+    for cand in run["candidates"]:
+        started = float(cand.get("started_at") or 0)
+        if cand["status"] in ("answering", "done") and cand.get("pane_id"):
+            total = pane_tokens(cost_ledger, cand["pane_id"])
+            if total is not None:
+                spent = max(0, total - int(cand.get("tokens_base") or 0))
+                if spent != cand.get("tokens"):
+                    cand["tokens"] = spent
+                    changed = True
+        end = float(cand.get("finished_at") or 0) or now
+        rows.append({
+            "id": cand["id"],
+            "status": cand["status"],
+            "tokens": int(cand.get("tokens") or 0),
+            "elapsed_s": round(end - started, 1) if started else 0.0,
+            "over_time": bool(limit_s) and cand["status"] in ("queued", "answering") and elapsed >= limit_s,
+        })
+    if changed:
+        save_run(run)
+    return {"run": run, "elapsed_s": round(elapsed, 1), "candidates": rows}
+
+
 async def run_status(workspace: str, run_id: str, cost_ledger: Any) -> dict[str, Any]:
     run = load_run(workspace, run_id)
+    if is_answer_run(run):
+        return await asyncio.to_thread(_answer_status, run, cost_ledger)
     patterns = protected_patterns(run["workspace"])
     elapsed = time.time() - float(run.get("created_at") or time.time())
     limit_s = float(run.get("time_limit_min") or 0) * 60
@@ -517,7 +696,7 @@ async def run_status(workspace: str, run_id: str, cost_ledger: Any) -> dict[str,
 
 
 async def compare(workspace: str, run_id: str) -> dict[str, Any]:
-    run = load_run(workspace, run_id)
+    run = _code_run(load_run(workspace, run_id))
     patterns = protected_patterns(run["workspace"])
     per: dict[str, list[dict[str, Any]]] = {}
     for cand in run["candidates"]:
@@ -535,7 +714,7 @@ async def compare(workspace: str, run_id: str) -> dict[str, Any]:
 
 
 async def file_diff(workspace: str, run_id: str, cid: str, path: str) -> dict[str, Any]:
-    run = load_run(workspace, run_id)
+    run = _code_run(load_run(workspace, run_id))
     cand = _candidate(run, cid)
     wt = _worktree(run, cand["worktree"])
     if wt is None:
@@ -565,7 +744,7 @@ async def _commit_worktree(wt: str, message: str) -> None:
 async def merge_preview(workspace: str, run_id: str) -> dict[str, Any]:
     """What a merge would land on: the main checkout's branch and cleanliness,
     and the commits the base branch gained since the run started."""
-    run = load_run(workspace, run_id)
+    run = _code_run(load_run(workspace, run_id))
     ws = run["workspace"]
     _, branch_out, _ = await _git(["symbolic-ref", "--quiet", "--short", "HEAD"], ws)
     _, dirty, _ = await _git(["status", "--porcelain", "--untracked-files=no"], ws)
@@ -617,7 +796,7 @@ async def merge(
 ) -> dict[str, Any]:
     if mode not in MERGE_MODES:
         raise ArenaError(f"mode must be one of {', '.join(MERGE_MODES)}")
-    run = load_run(workspace, run_id)
+    run = _code_run(load_run(workspace, run_id))
     ws = run["workspace"]
     for cand in run["candidates"]:
         if _worktree(run, cand["worktree"]):
@@ -661,6 +840,13 @@ async def cleanup(workspace: str, run_id: str, *, worktrees: bool = True, branch
     """Remove the run's worktrees and local branches. ``keep_branch`` survives
     (the branch a "keep branch only" merge left for later)."""
     run = load_run(workspace, run_id)
+    if is_answer_run(run):
+        # Nothing on disk but the record; closing the panes is the window's.
+        if run.get("state") in ("running", "answered"):
+            run["state"] = "closed"
+        run["cleaned"] = {"worktrees": False, "branches": False, "at": time.time()}
+        save_run(run)
+        return {"ok": True, "removed": [], "errors": [], "run": run}
     ws = run["workspace"]
     removed: list[str] = []
     errors: list[str] = []
@@ -724,6 +910,13 @@ def _rid(payload: dict) -> str:
 
 async def ws_start(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     async def work() -> dict[str, Any]:
+        if payload.get("mode") == "answer":
+            return {"run": start_answer_run(
+                _ws(payload), str(payload.get("task") or ""), payload.get("candidates"),
+                time_limit_min=float(payload.get("time_limit_min", DEFAULT_TIME_LIMIT_MIN) or 0),
+                budget_usd=float(payload.get("budget_usd", DEFAULT_BUDGET_USD) or 0),
+                source_pane_id=str(payload.get("source_pane_id") or ""),
+            )}
         run = await start_run(
             _ws(payload), str(payload.get("task") or ""), payload.get("candidates"),
             base=str(payload.get("base") or ""),
@@ -803,7 +996,33 @@ async def ws_cleanup(session: "Session", msg_id: str, msg_type: str, payload: di
     await _answer(session, msg_id, msg_type, work)
 
 
+async def ws_answer_arm(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import app, arena_answers
+
+    async def work() -> dict[str, Any]:
+        # On the loop, not a thread: arm() remembers the loop the answers are
+        # filed on.
+        return {"run": arena_answers.arm(
+            _ws(payload), _rid(payload), str(payload.get("candidate") or ""),
+            str(payload.get("pane_id") or ""), getattr(app, "cost_ledger", None),
+        )}
+    await _answer(session, msg_id, msg_type, work)
+
+
+async def ws_answer_fail(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import arena_answers
+
+    async def work() -> dict[str, Any]:
+        return {"run": arena_answers.fail(
+            _ws(payload), _rid(payload), str(payload.get("candidate") or ""),
+            str(payload.get("reason") or ""), str(payload.get("stopped") or ""),
+        )}
+    await _answer(session, msg_id, msg_type, work)
+
+
 MESSAGE_HANDLERS: dict[str, Callable[..., Any]] = {
+    "arena.answer_arm": ws_answer_arm,
+    "arena.answer_fail": ws_answer_fail,
     "arena.start": ws_start,
     "arena.list": ws_list,
     "arena.update": ws_update,

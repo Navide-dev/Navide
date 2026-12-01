@@ -69,7 +69,7 @@ import {
   usePushChannelPrefs,
 } from '../composables/usePushChannelPrefs'
 import { setAcpEnabled, useAcpPrefs } from '../composables/useAcpPrefs'
-import { setArenaEnabled, useArenaPrefs } from '../composables/useArenaPrefs'
+import { setArenaEnabled, setMultiAnswerEnabled, useArenaPrefs } from '../composables/useArenaPrefs'
 import { setRemoteDevcontainerEnabled, useRemoteDevcontainerPrefs } from '../composables/useRemoteDevcontainerPrefs'
 import { cliAgentRowChips } from '../lib/cliAgentRow'
 import { modelRefusalMessage } from '../lib/agentSpawnGate'
@@ -764,7 +764,11 @@ function toggleCliAgent(k: string): void {
 // stale copy until reload.
 const { pushDisabled } = usePushChannelPrefs()
 const { acpEnabled } = useAcpPrefs()
-const { arenaEnabled } = useArenaPrefs()
+const { arenaEnabled, multiAnswerEnabled } = useArenaPrefs()
+const multiAnswerEnabledModel = computed<boolean>({
+  get: () => multiAnswerEnabled.value,
+  set: (v) => setMultiAnswerEnabled(v),
+})
 const arenaEnabledModel = computed<boolean>({
   get: () => arenaEnabled.value,
   set: (v) => setArenaEnabled(v),
@@ -4484,6 +4488,16 @@ watch(activeTab, (tab) => {
                (composables/useArenaPrefs.ts). -->
           <SettingsSection :label="$t('settings.section.experimental')">
             <SettingsCard data-settings-section="general-experimental">
+              <!-- Ask several (the arena's answer mode): on by default, not
+                   experimental; off hides its four entries. -->
+              <SettingRow
+                :title="$t('arena.answer.settings-title')"
+                :description="$t('arena.answer.settings-hint')"
+              >
+                <template #control>
+                  <ToggleSwitch v-model="multiAnswerEnabledModel" data-testid="multi-answer-enabled" :aria-label="$t('arena.answer.settings-title')" />
+                </template>
+              </SettingRow>
               <SettingRow
                 :title="`${$t('arena.settings.title')} ${$t('arena.experimental')}`"
                 :description="$t('arena.settings.hint')"

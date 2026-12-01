@@ -533,6 +533,7 @@
         "workbench_action_focusPipeline": "Pipeline에 포커스",
         "workbench_action_focusPreview": "미리보기 패널에 포커스",
         "workbench_action_startModelArena": "모델 아레나 시작",
+        "workbench_action_startMultiAnswer": "여러 곳에 질문",
         "workbench_action_focusPreviousGroup": "이전 그룹에 포커스",
         "workbench_action_focusPreviousPane": "이전 pane에 포커스",
         "workbench_action_focusSourceControl": "소스 제어에 포커스",

@@ -38,6 +38,8 @@ export interface ArenaCandidate extends ArenaCandidateInput {
 
 export interface ArenaRun {
   id: string
+  /** Absent on code runs recorded before answer mode existed. */
+  mode?: 'code'
   workspace: string
   task: string
   base_sha: string
@@ -172,4 +174,113 @@ export function defaultMixPicks(
     picks[f.path] = adopted && f.by[adopted] ? adopted : (candidateIds.find((id) => f.by[id]) ?? '')
   }
   return picks
+}
+
+// ── Answer mode (plan c2c210) ──────────────────────────────────────────────
+// One question to 2-4 panes, no git: arena.py records the run, arena_answers.py
+// files each pane's reply off its turn end, and the window types the question
+// in and shows the answers side by side.
+
+export type ArenaMode = 'code' | 'answer'
+export type ArenaAnswerStatus = 'queued' | 'answering' | 'done' | 'failed'
+export const ARENA_ANSWER_DEFAULT_TIME_LIMIT_MIN = 15
+
+/** A lineup row in the start dialog's answer mode: a new pane for `agent`
+ *  (and `model`), or `paneId`, a pane already open that the run borrows. */
+export interface ArenaAnswerInput {
+  agent: string
+  model: string
+  paneId?: string
+}
+
+export interface ArenaAnswerCandidate {
+  id: string
+  agent: string
+  model: string
+  effort?: string
+  account?: string
+  pane_id: string
+  /** Opened for this run (true) or borrowed from the user (false). */
+  owned: boolean
+  status: ArenaAnswerStatus
+  answer: string
+  error: string
+  tokens: number
+  started_at: number
+  finished_at: number
+  stopped: string
+  rating: number
+  adopted: boolean
+}
+
+export interface ArenaAnswerRun {
+  id: string
+  mode: 'answer'
+  workspace: string
+  task: string
+  source_pane_id: string
+  time_limit_min: number
+  budget_usd: number
+  created_at: number
+  state: 'running' | 'answered' | 'closed'
+  candidates: ArenaAnswerCandidate[]
+}
+
+export interface ArenaAnswerRowStatus {
+  id: string
+  status: ArenaAnswerStatus
+  tokens: number
+  elapsed_s: number
+  over_time: boolean
+}
+
+export interface ArenaAnswerStatusReply {
+  run: ArenaAnswerRun
+  elapsed_s: number
+  candidates: ArenaAnswerRowStatus[]
+}
+
+export function isAnswerRun(run: { mode?: string } | null | undefined): run is ArenaAnswerRun {
+  return run?.mode === 'answer'
+}
+
+/** arena.list mixes both modes; the window keeps them apart. */
+export function splitArenaRuns(runs: readonly (ArenaRun | ArenaAnswerRun)[]): { code: ArenaRun[]; answer: ArenaAnswerRun[] } {
+  const code: ArenaRun[] = []
+  const answer: ArenaAnswerRun[] = []
+  for (const run of runs) {
+    if (isAnswerRun(run)) answer.push(run)
+    else code.push(run as ArenaRun)
+  }
+  return { code, answer }
+}
+
+/** The pane title for an answerer the run opened. */
+export function answerPaneName(runId: string, cand: Pick<ArenaAnswerCandidate, 'id' | 'agent' | 'model'>): string {
+  const label = (cand.model || cand.agent).toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'cli'
+  return `ask-${runId}-${cand.id}-${label}`
+}
+
+/** How far the run is: finished candidates (done or failed) of all. */
+export function answerProgress(run: ArenaAnswerRun): { finished: number; done: number; total: number } {
+  const done = run.candidates.filter((c) => c.status === 'done').length
+  const failed = run.candidates.filter((c) => c.status === 'failed').length
+  return { finished: done + failed, done, total: run.candidates.length }
+}
+
+/** The first `lines` lines of an answer for its card, and whether more follow. */
+export function answerPreview(text: string, lines = 12): { text: string; more: boolean } {
+  const all = text.replace(/\s+$/, '').split('\n')
+  return { text: all.slice(0, lines).join('\n'), more: all.length > lines }
+}
+
+/** Candidates still out past the run's time limit, with their pane. */
+export function answersOverTime(status: ArenaAnswerStatusReply): { id: string; paneId: string; owned: boolean }[] {
+  const out: { id: string; paneId: string; owned: boolean }[] = []
+  for (const row of status.candidates) {
+    if (!row.over_time) continue
+    const cand = status.run.candidates.find((c) => c.id === row.id)
+    if (cand && (cand.status === 'queued' || cand.status === 'answering')) out.push({ id: cand.id, paneId: cand.pane_id, owned: cand.owned })
+  }
+  return out
 }

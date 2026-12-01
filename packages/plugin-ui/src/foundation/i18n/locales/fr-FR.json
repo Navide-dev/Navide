@@ -533,6 +533,7 @@
         "workbench_action_focusPipeline": "Focus sur le pipeline",
         "workbench_action_focusPreview": "Focus sur le panneau d’aperçu",
         "workbench_action_startModelArena": "Lancer l’arène de modèles",
+        "workbench_action_startMultiAnswer": "Demander à plusieurs",
         "workbench_action_focusPreviousGroup": "Focus sur le groupe précédent",
         "workbench_action_focusPreviousPane": "Focus sur le pane précédent",
         "workbench_action_focusSourceControl": "Focus sur le contrôle de code source",

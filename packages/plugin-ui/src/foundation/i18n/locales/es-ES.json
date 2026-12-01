@@ -533,6 +533,7 @@
         "workbench_action_focusPipeline": "Enfocar pipeline",
         "workbench_action_focusPreview": "Enfocar panel de vista previa",
         "workbench_action_startModelArena": "Iniciar arena de modelos",
+        "workbench_action_startMultiAnswer": "Preguntar a varios",
         "workbench_action_focusPreviousGroup": "Enfocar grupo anterior",
         "workbench_action_focusPreviousPane": "Enfocar pane anterior",
         "workbench_action_focusSourceControl": "Enfocar control de código fuente",

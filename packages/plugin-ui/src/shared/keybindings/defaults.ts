@@ -210,6 +210,9 @@ export const defaults: KeybindingRule[] = [
   // Model arena (experimental). A no-op while Settings → General →
   // Experimental features → Model arena is off.
   { key: 'cmd+alt+a',   command: 'workbench.action.startModelArena' },
+  // Ask several (the arena's answer mode, on by default): one question to 2-4
+  // panes, side by side. Starts from the focused pane's last question.
+  { key: 'cmd+alt+m',   command: 'workbench.action.startMultiAnswer' },
   // cmd+shift+p is the command palette and cmd+shift+l is taken by
   // selectHighlights/addSelectionToChat, so Plans lives on cmd+shift+d.
   { key: 'cmd+shift+d', command: 'workbench.action.openPlans' },
