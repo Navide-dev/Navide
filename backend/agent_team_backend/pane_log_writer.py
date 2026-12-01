@@ -22,7 +22,7 @@ import logging
 import queue
 import threading
 import time
-from typing import IO
+from typing import IO, Callable
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +30,16 @@ log = logging.getLogger(__name__)
 FLUSH_WITHIN_S = 0.25
 
 _CLOSE = object()
+
+
+class _Cleaned:
+    """Raw text whose cleaning runs on the writer thread, just before the write."""
+
+    __slots__ = ("raw", "clean")
+
+    def __init__(self, raw: str, clean: Callable[[str], str]) -> None:
+        self.raw = raw
+        self.clean = clean
 
 
 class PaneLogWriter:
@@ -41,6 +51,16 @@ class PaneLogWriter:
     def write(self, fp: IO[str], text: str) -> None:
         if text:
             self._put(fp, text)
+
+    def write_cleaned(self, fp: IO[str], raw: str, clean: Callable[[str], str]) -> None:
+        """Write ``clean(raw)``, computing it on the writer thread.
+
+        For terminals' ANSI/TUI-chrome stripping, a set of regexes over every
+        flushed payload that sat in the event loop's stall stacks. Same order
+        and same result as ``write(fp, clean(raw))``; an empty result writes
+        nothing, and a failure is logged and skipped as before."""
+        if raw:
+            self._put(fp, _Cleaned(raw, clean))
 
     def close(self, fp: IO[str]) -> None:
         """Close ``fp`` once everything written to it so far is in."""
@@ -85,8 +105,10 @@ class PaneLogWriter:
                         pass
                 else:
                     try:
-                        fp.write(item)  # type: ignore[arg-type]
-                        dirty[id(fp)] = fp
+                        text = item.clean(item.raw) if isinstance(item, _Cleaned) else item
+                        if text:
+                            fp.write(text)  # type: ignore[arg-type]
+                            dirty[id(fp)] = fp
                     except Exception as err:  # noqa: BLE001
                         log.warning("output log write failed: %s", err)
                 if dirty and (self._queue.empty() or time.monotonic() - last_flush >= FLUSH_WITHIN_S):
