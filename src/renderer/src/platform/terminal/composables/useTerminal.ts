@@ -3364,6 +3364,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // Use the stable CLI session id as the reattach key when provided, so the
     // lookup below survives a reload (paneId does not).
     if (opts.resumeKey) persistKey = opts.resumeKey
+    if (opts.reattachPtyId) rememberSessionId(opts.reattachPtyId)
     isSignInPane = !!(opts.isLogin || opts.loginProfileId)
     // Snapshot the pane's previous PTY id NOW — tryReattach clears it when the
     // PTY is gone. Passed to terminal.create as replaces_terminal_id so the

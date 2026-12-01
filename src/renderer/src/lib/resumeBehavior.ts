@@ -150,9 +150,11 @@ export function noteColdRestore(
   }
 }
 
-/** Pending placeholders of one workspace paired with the PTY id this window
- *  remembers for them; those with none have nothing to reattach to. Whether
- *  the PTY still runs is the backend's to say (terminal.alive). */
+/** Pending placeholders of one workspace that a reload may take back, each
+ *  with its launch session id and the PTY id this window remembers for it ('' =
+ *  none). A missing hint does not drop a pane: the backend matches it to its
+ *  live terminal by pane id and session id (terminal.alive). `describe` returns
+ *  null for a pane a reload must leave alone. */
 export function liveReattachCandidates<P extends {
   id: string
   workspacePath: string
@@ -161,13 +163,16 @@ export function liveReattachCandidates<P extends {
 }>(
   panes: readonly P[],
   workspacePath: string,
-  ptyIdFor: (pane: P) => string,
-): { paneId: string; ptyId: string }[] {
+  describe: (pane: P) => { sessionId: string; ptyId: string } | null,
+): { paneId: string; sessionId: string; ptyId: string }[] {
   const pending = new Set(pendingRestorePaneIds(panes, workspacePath))
-  return panes
-    .filter((pane) => pending.has(pane.id))
-    .map((pane) => ({ paneId: pane.id, ptyId: ptyIdFor(pane) }))
-    .filter((c) => c.ptyId !== '')
+  const out: { paneId: string; sessionId: string; ptyId: string }[] = []
+  for (const pane of panes) {
+    if (!pending.has(pane.id)) continue
+    const d = describe(pane)
+    if (d) out.push({ paneId: pane.id, sessionId: d.sessionId, ptyId: d.ptyId })
+  }
+  return out
 }
 
 /** Whether a saved pane is left for the user to open after a restart, whatever
