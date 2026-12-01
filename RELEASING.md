@@ -192,7 +192,7 @@ generated notes (`scripts/release-download-table.mjs`). If you replace the
 notes by hand, put the table back on top:
 
 ```bash
-gh release view vX.Y.Z --json body --jq .body > notes.md   # after editing notes.md
+gh release view vX.Y.Z --json body --jq .body > notes.md   # then edit notes.md
 node scripts/release-download-table.mjs vX.Y.Z --into notes.md
 gh release edit vX.Y.Z --notes-file notes.md
 ```
