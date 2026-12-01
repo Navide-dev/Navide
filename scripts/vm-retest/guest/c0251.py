@@ -132,10 +132,16 @@ elif phase == "sched":
     for _ in range(6): time.sleep(1.5); cc.ev("[...document.querySelectorAll('button')].find(b=>/Skip for Now/.test(b.textContent))?.click()")
     r = ext_("cli_open_agent", {"agent": "claude", "name": "s1", "task": "SCHEDPREP reply with ok", "workspace_path": w2}); say("open s1", json.dumps(r, ensure_ascii=False)[:250])
     time.sleep(20); s1 = r.get("pane_id") or pid_of("s1", w2); say("s1", s1)
-    murl = pane_url(pid_of("m1")) or next(json.loads(f.read_text())["mcpServers"]["navide"]["url"] for f in (data_dir() / "plan-mcp-panes").glob("*.json") if s1 not in f.read_text()); say("caller url pane", murl.split("pane=")[1][:36]); wl = mcp(murl, "window_list", {}); say("window_list", json.dumps(wl, ensure_ascii=False)[:800])
-    wid = None
-    for w in (wl.get("windows") or []):
-        if any(w2 == (x.get("path") if isinstance(x, dict) else x) for x in (w.get("workspaces") or [])): wid = w.get("window_id") or w.get("id")
+    murl = pane_url(pid_of("m1")) or next(json.loads(f.read_text())["mcpServers"]["navide"]["url"] for f in (data_dir() / "plan-mcp-panes").glob("*.json") if s1 not in f.read_text()); say("caller url pane", murl.split("pane=")[1][:36])
+    # A window opened seconds ago can answer window_list with no workspaces yet (or not answer): ask again until it
+    # names ws2, for up to 60 s, so the precondition does not fail on that timing alone.
+    wid = None; t_wl = time.time()
+    while wid is None and time.time() - t_wl < 60:
+        wl = mcp(murl, "window_list", {})
+        for w in (wl.get("windows") or []):
+            if any(w2 == (x.get("path") if isinstance(x, dict) else x) for x in (w.get("workspaces") or [])): wid = w.get("window_id") or w.get("id")
+        if wid is None: time.sleep(5)
+    say("window_list", json.dumps(wl, ensure_ascii=False)[:800], "after", round(time.time() - t_wl), "s")
     say("ws2 window", wid); wc = mcp(murl, "window_close", {"window_id": wid}); say("window_close", json.dumps(wc, ensure_ascii=False)[:500])
     time.sleep(5); gone = main_page(w2) is None; say("ws2 window gone", gone)
     n = secrets.token_hex(3); L0 = len(stublog())
