@@ -6640,7 +6640,7 @@ app.whenReady().then(async () => {
   // boot overlay and connects once the backend is ready (broadcastBackendChanged);
   // it already tolerates a not-yet-ready backend (same path as a restart).
   const backendSpawnStartedAt = Date.now()
-  backendStarting = startBackend(
+  const initialStart: Promise<void> = startBackend(
     readHealthCheckTimeoutSec(healthTimeoutPath()) * 1000,
     approvedBackendPluginCatalog()
   )
@@ -6663,10 +6663,17 @@ app.whenReady().then(async () => {
       backendLastError = String(err)
       broadcastBackendChanged()
     })
+    // Settled is no longer starting: left set, quit logged `starting=yes` for
+    // a backend that had been up for hours, and a backend that later died kept
+    // quit off its native fast path. Only our own marker is cleared.
+    .finally(() => {
+      if (backendStarting === initialStart) backendStarting = null
+    })
+  backendStarting = initialStart
   // Warm Plans storage only once that start has settled: its per-workspace
   // partition clone must not compete for the libuv threadpool with the spawn's
   // login-shell PATH probe.
-  void backendStarting.then(warmPlansStorage)
+  void initialStart.then(warmPlansStorage)
 
   // Open any folders requested at launch: queued open-file events (macOS cold
   // launch from a Quick Action) plus CLI path args on a packaged build. Dev runs

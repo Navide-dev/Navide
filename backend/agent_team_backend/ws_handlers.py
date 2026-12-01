@@ -13621,6 +13621,9 @@ async def agent_msg_register(session: "Session", msg_id: str, msg_type: str, pay
     aliased = agent_messaging.add_aliases(pane_id, former_pane_ids, workspace_path)
     if aliased:
         await _commander_follow_rebuild(pane_id, aliased)
+        from .mcp_server import wiring as mcp_server_wiring
+
+        await asyncio.to_thread(mcp_server_wiring.rebind_spawn_configs, pane_id, aliased)
     # A register is also how a rename and a post-reconnect re-mirror arrive, so
     # this is the single point where the remote roster learns about all three.
     server_link.roster_changed()
