@@ -162,3 +162,32 @@ def test_changed_mark_is_read_from_the_head(transcript: Path, monkeypatch: pytes
     events = reader.parse_activity(transcript, set())
     assert len(events) == 2000
     assert meter.bytes == transcript.stat().st_size
+
+
+def test_a_one_shot_walk_leaves_the_watchers_resume_point(
+    transcript: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Formatted view opening (rich.history) walks the same file on the
+    same reader with a fresh bag while a turn is still being written. That walk
+    reached past the watcher's mark and replaced its resume point, so the
+    watcher's next walk read the whole transcript again: 3.9 s instead of 3 ms
+    on a 703 MB one (2026-12-01)."""
+    reader = ClaudeLogReader()
+    seen: set[str] = set()
+    reader.parse_activity(transcript, seen)
+
+    first = _line(2001)
+    with transcript.open("a", encoding="utf-8", newline="") as fh:
+        fh.write(first)
+    reader.parse_activity(transcript, set())  # the view's read, ahead of the watcher
+
+    later = _line(2002, end=True)
+    with transcript.open("a", encoding="utf-8", newline="") as fh:
+        fh.write(later)
+    expected = _fresh(transcript, seen)
+    meter = _ReadMeter(monkeypatch)
+    events = reader.parse_activity(transcript, seen)
+
+    assert _keys(events) == expected
+    assert ("turn_complete", "turn:2002") in _keys(events)
+    assert meter.bytes <= len((first + later).encode()) + 1

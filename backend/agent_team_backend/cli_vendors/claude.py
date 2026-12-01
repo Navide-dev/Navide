@@ -66,6 +66,8 @@ from ..log_readers.base import (
     join_text_blocks,
     merge_prompt_excerpt,
     prompt_entry,
+    remember_resume_point,
+    resume_offset,
     set_activity_high_water,
     text_entry,
     tool_call_entry,
@@ -357,10 +359,11 @@ class ClaudeLogReader(LogReader):
 
     def __init__(self) -> None:
         super().__init__()
-        # path -> (high-water line, byte offset just past it, inode): where
-        # parse_activity picks a file up again. Memory only; a miss reads
-        # from the head, exactly as before.
-        self._activity_resume: dict[str, tuple[int, int, int]] = {}
+        # path -> {high-water line: (byte offset just past it, inode)}: where
+        # parse_activity picks a file up again (log_readers.base
+        # remember_resume_point). Memory only; a miss reads from the head,
+        # exactly as before.
+        self._activity_resume: dict[str, dict[int, tuple[int, int]]] = {}
 
     def _default_root(self) -> Path | None:
         return claude_projects_root()
@@ -739,13 +742,13 @@ class ClaudeLogReader(LogReader):
         # is still the file (same inode, not shorter, a line end right before).
         first_line, offset = 1, 0
         resume_key = str(path)
-        resume = self._activity_resume.get(resume_key)
-        if resume is not None and resume[0] == high_water and resume[2] == inode:
+        resume = resume_offset(self._activity_resume, resume_key, high_water, inode)
+        if resume is not None:
             try:
-                if os.fstat(fh.fileno()).st_size >= resume[1] > 0:
-                    fh.seek(resume[1] - 1)
+                if os.fstat(fh.fileno()).st_size >= resume > 0:
+                    fh.seek(resume - 1)
                     if fh.read(1) == b"\n":
-                        first_line, offset = high_water + 1, resume[1]
+                        first_line, offset = high_water + 1, resume
                 fh.seek(offset)
             except OSError:
                 first_line, offset = 1, 0
@@ -900,9 +903,7 @@ class ClaudeLogReader(LogReader):
         finally:
             set_activity_high_water(seen_keys, last_line)
             if resume_at is not None:
-                self._activity_resume[resume_key] = (last_line, resume_at, inode)
-            else:
-                self._activity_resume.pop(resume_key, None)
+                remember_resume_point(self._activity_resume, resume_key, last_line, resume_at, inode)
         return out
 
 

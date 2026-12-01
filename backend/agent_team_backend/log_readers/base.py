@@ -474,14 +474,40 @@ def set_activity_high_water(seen_keys: set[str], line_no: int) -> None:
     seen_keys.add(f"{_ACTIVITY_HW_PREFIX}{line_no}")
 
 
+#: Resume points kept per file. One reader serves the watcher's walks and
+#: one-shot walks with a fresh bag (rich.history, a turn breakdown), and a
+#: one-shot walk mid-turn ends past the watcher's mark. Each point is a fact
+#: about the file — where line N ends in this inode — so a walk adds its point
+#: rather than replacing the others, and the watcher's next walk still finds
+#: its own. (One point per file sent the watcher back to line 1 whenever the
+#: Formatted view opened on a pane mid-turn: 3.9 s on a 703 MB transcript.)
+_RESUME_POINTS_PER_FILE = 4
+
+
+def resume_offset(store: dict, key: str, high_water: int, inode: int) -> int | None:
+    """Byte offset just past line ``high_water`` of ``key``'s file, when a walk
+    of this inode recorded one; the caller still checks the file against it."""
+    point = store.get(key, {}).get(high_water)
+    return point[0] if point is not None and point[1] == inode else None
+
+
+def remember_resume_point(store: dict, key: str, line: int, end: int, inode: int) -> None:
+    """Record where line ``line`` of ``key``'s file ends, keeping the newest few."""
+    points = store.setdefault(key, {})
+    points.pop(line, None)
+    points[line] = (end, inode)
+    while len(points) > _RESUME_POINTS_PER_FILE:
+        del points[next(iter(points))]
+
+
 class ActivityLines:
     """The lines of a transcript for one parse_activity walk, as ``(line_no, text)``,
     starting after the high-water line when the last walk of this file stopped there.
 
     The mark skips parsing, not reading: a walk from line 1 read the whole file on
     every append, so a long conversation made the serial log reader fall minutes
-    behind. A walk resumes from the byte after the mark's line only when the
-    reader's last walk of this path ended at that line, the file is the same inode,
+    behind. A walk resumes from the byte after the mark's line only when one of
+    the reader's recent walks of this path ended at that line, the file is the same inode,
     is not shorter than that offset, and has a line end just before it; anything
     else (truncated, replaced, a rewound or fresh bag, another reader) reads from
     line 1 as before. Decoding is strict UTF-8, as the text-mode read was.
@@ -492,20 +518,20 @@ class ActivityLines:
     """
 
     def __init__(self, reader: object, path: Path, seen_keys: set[str]) -> None:
-        self._store: dict[str, tuple[int, int, int]] = reader.__dict__.setdefault(
+        self._store: dict[str, dict[int, tuple[int, int]]] = reader.__dict__.setdefault(
             "_activity_line_resume", {})
         self._key = str(path)
         self._fh = path.open("rb")
         self._inode = os.fstat(self._fh.fileno()).st_ino
         high_water = activity_high_water(seen_keys)
         self._first, offset = 1, 0
-        resume = self._store.get(self._key)
-        if resume is not None and resume[0] == high_water and resume[2] == self._inode:
+        resume = resume_offset(self._store, self._key, high_water, self._inode)
+        if resume is not None:
             try:
-                if os.fstat(self._fh.fileno()).st_size >= resume[1] > 0:
-                    self._fh.seek(resume[1] - 1)
+                if os.fstat(self._fh.fileno()).st_size >= resume > 0:
+                    self._fh.seek(resume - 1)
                     if self._fh.read(1) == b"\n":
-                        self._first, offset = high_water + 1, resume[1]
+                        self._first, offset = high_water + 1, resume
                 self._fh.seek(offset)
             except OSError:
                 self._first, offset = 1, 0
@@ -531,10 +557,8 @@ class ActivityLines:
     def save(self, last_line: int) -> None:
         """Remember where the walk that set the mark to ``last_line`` can be picked up."""
         end = self._ends.get(last_line)
-        if end is None:
-            self._store.pop(self._key, None)
-        else:
-            self._store[self._key] = (last_line, end, self._inode)
+        if end is not None:
+            remember_resume_point(self._store, self._key, last_line, end, self._inode)
 
 
 def rewind_past_eof_mark(path: Path, seen_keys: set[str]) -> bool:
