@@ -20,6 +20,7 @@ Synchronous: every caller on the event loop goes through ``to_thread``.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 import uuid
@@ -143,6 +144,20 @@ class GroupSegment:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+# ── text ───────────────────────────────────────────────────────────────────
+
+# Every line break Python's str.splitlines knows.
+_BREAKS_RE = re.compile(r"[\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029]+")
+
+
+def one_line(text: str) -> str:
+    """``text`` on a single line. Every message in a packet is exactly one line
+    that starts with ``#<seq> <sender>：``, so neither a member's text nor a
+    pane or chat name may carry a line break: it could forge a line that reads
+    as the user's or someone else's message."""
+    return _BREAKS_RE.sub(" ", text or "").strip()
 
 
 # ── token estimate ─────────────────────────────────────────────────────────
@@ -592,9 +607,11 @@ class GroupChatStore:
             return [_segment(_row(r, cur)) for r in rows]
 
     def update_segment(self, segment_id: str, **changes: Any) -> GroupSegment:
-        allowed = {"round", "turn", "state", "conclusion", "ended_at"}
+        allowed = {"round", "turn", "state", "conclusion", "ended_at", "order"}
         if set(changes) - allowed:
             raise GroupChatInvalid(f"cannot change {', '.join(sorted(set(changes) - allowed))}")
+        if "order" in changes:
+            changes["speaking_order"] = json.dumps(list(changes.pop("order")))
         if "state" in changes:
             _check_choice(changes["state"], "state", SEGMENT_STATES)
         if "conclusion" in changes:
@@ -609,5 +626,5 @@ class GroupChatStore:
 __all__ = [
     "COMMANDER_KINDS", "DEFAULT_BUDGET_PER_HOUR", "DEFAULT_MAX_ROUNDS", "KINDS", "MEMBER_MODES",
     "OFFLINE_POLICIES", "USER_SENDER", "GroupChat", "GroupChatInvalid", "GroupChatNotFound", "GroupChatStore",
-    "GroupMember", "GroupMessage", "GroupSegment", "estimate_tokens",
+    "GroupMember", "GroupMessage", "GroupSegment", "estimate_tokens", "one_line",
 ]

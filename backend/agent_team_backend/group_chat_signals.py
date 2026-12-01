@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Iterable
 
-from .group_chat_store import USER_SENDER, GroupMessage
+from .group_chat_store import USER_SENDER, GroupMessage, one_line
 
 #: Two messages this similar (character bigram Jaccard) say the same thing.
 REPEAT_SIMILARITY = 0.6
@@ -101,7 +101,7 @@ def compute(
                 and newest.created_at - m.created_at <= SAME_SENDER_WINDOW_S]
         burst = [m for m in members if newest.created_at - m.created_at <= CROSSTALK_WINDOW_S]
         if len(same) >= 2:
-            out.append(Signal("crosstalk", f"{newest.sender_name or newest.sender} 短時間內連續發言"))
+            out.append(Signal("crosstalk", f"{one_line(newest.sender_name or newest.sender)} 短時間內連續發言"))
         elif len({m.sender for m in burst}) >= CROSSTALK_BURST:
             out.append(Signal("crosstalk", f"{CROSSTALK_WINDOW_S} 秒內有 {len(burst)} 則搶著回應"))
 
