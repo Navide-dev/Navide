@@ -25209,6 +25209,9 @@ function openTurnStats(): void {
 // per worktree, and a candidate over its time or budget is interrupted.
 const { arenaEnabled, multiAnswerEnabled } = useArenaPrefs()
 const arenaRuns = ref<ArenaRun[]>([])
+// Declared before the immediate watcher below: loadArenaRuns writes it
+// synchronously on the no-workspace path during setup.
+const answerRuns = ref<ArenaAnswerRun[]>([])
 const arenaStartOpen = ref(false)
 const arenaStartWorkspace = ref('')
 const arenaPrefill = ref<ArenaPrefill | null>(null)
@@ -25511,8 +25514,8 @@ registerCommand('workbench.action.startModelArena', () => openArenaStart(undefin
 // pane is idle, and the pane is never interrupted or closed by the run. Each
 // answerer is armed (arena.answer_arm) once its question is in; the backend
 // files the reply from the pane's next turn end and says so with
-// arena.answer_update.
-const answerRuns = ref<ArenaAnswerRun[]>([])
+// arena.answer_update. (answerRuns is declared with arenaRuns above, before the
+// immediate watcher that fills both.)
 const answerBoardOpen = ref(false)
 const answerBoardRunId = ref('')
 const answerStatus = ref<ArenaAnswerStatusReply | null>(null)
