@@ -1,0 +1,16 @@
+{
+  "_about": "Facts host/replay-verdicts.py needs that an old results.jsonl row does not carry. Key: <collect dir>|<phase>|<at>. Every entry names its source in the 0.2.51 evidence folder (.agent-team/manual/2026-11-30/vm-0.2.51).",
+  "collect-post-mac|post-check|19:59:27": {"install": "fresh", "source": "RESULT.md post-release smoke: macOS fresh install column"},
+  "collect-post-win|post-check|04:00:03": {"install": "fresh", "source": "RESULT.md post-release smoke: Windows fresh install column"},
+  "collect-post-mac2|post-check|20:03:41": {"install": "update", "note": "old post.py waited for the 'Not now' button only; the modal had just 'Got It'. Fixed in post.py before the mac5 run; the row keeps no modal text, so it cannot be re-judged", "source": "RESULT.md: 更正前面的誤判"},
+  "collect-post-mac3|post-check|20:15:17": {"install": "update", "note": "same detection bug as mac2; RESULT.md says this run's screenshot shows the modal", "source": "RESULT.md: 更正前面的誤判"},
+  "collect-post-mac4|post-check|20:20:31": {"install": "update", "note": "the modal was closed by the account check's Escape in the earlier aftertour step", "source": "RESULT.md: 更正前面的誤判"},
+  "collect-post-mac2|post-accounts|20:03:46": {"tour": "STEP 3 OF 6", "source": "collect-post-mac2/shots/post-accounts-mac-update.png (tour bubble, Settings closed)"},
+  "collect-post-mac3|post-accounts|20:15:22": {"tour": "STEP 3 OF 6", "source": "collect-post-mac3/shots/post-accounts-mac-update2.png (tour bubble, Settings closed)"},
+  "collect-post-mac4|post-accounts|20:20:36": {"tour": "STEP 3 OF 6", "source": "collect-post-mac4/shots/post-accounts-mac-update3.png (tour bubble, Settings closed)"},
+  "collect-post-mac5|post-accounts|20:23:17": {"tour": "STEP 3 OF 6", "source": "collect-post-mac5/shots/post-accounts-mac-update4.png (tour bubble, Settings closed)"},
+  "collect-rc-mac|acct-delete|01:53:13": {"resp": "HOME_LOGIN_IN_USE: 2 running claude pane(s) use this account's login", "source": "rc-mac-acct-*.log 01:53:08 delete B"},
+  "collect-rc3-mac|ui3-commander|11:00:25": {"old_live": false, "source": "RESULT.md 第三次乾跑說明: old record gone, 7b127e17 -> 3cc77e95"},
+  "collect-rc3-win|ui3-commander|19:02:02": {"old_live": false, "source": "RESULT.md 第三次乾跑說明: old record gone, 12969867 -> d489b1be"},
+  "collect-rc3-linux|ui3-commander|11:26:53": {"old_live": false, "source": "RESULT.md 第三次乾跑說明: old record gone, 39522f76 -> 74c3a461"}
+}

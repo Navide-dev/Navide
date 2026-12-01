@@ -4,12 +4,18 @@ ROOT = pathlib.Path(sys.argv[1]); PHASE = sys.argv[2]; WIN = os.name == "nt"
 STATE = ROOT / "state.json"; RESULTS = ROOT / "results.jsonl"; SHOTS = ROOT / "shots"; SHOTS.mkdir(exist_ok=True)
 state = json.loads(STATE.read_text()) if STATE.exists() else {}
 fails = 0
-def rec(item, ok, detail=""):
+# ok: truthy = PASS, falsy = FAIL, None = SKIP (the check could not run; `reason` says why). "pass" stays a bool for
+# PASS/FAIL and is null for SKIP; "status" is the one to read.
+def rec(item, ok, detail="", reason=""):
     global fails
-    fails += 0 if ok else 1
-    line = {"phase": PHASE, "item": item, "pass": bool(ok), "detail": str(detail)[:900], "at": time.strftime("%H:%M:%S")}
+    status = "SKIP" if ok is None else ("PASS" if ok else "FAIL")
+    fails += status == "FAIL"
+    line = {"phase": PHASE, "item": item, "status": status, "pass": None if ok is None else bool(ok), "reason": reason,
+            "detail": str(detail)[:900], "at": time.strftime("%H:%M:%S")}
     with RESULTS.open("a", encoding="utf-8") as f: f.write(json.dumps(line, ensure_ascii=False) + "\n")
-    print(("PASS " if ok else "FAIL ") + item + " :: " + str(detail)[:300], flush=True)
+    print(status + " " + item + (" [" + reason + "]" if reason else "") + " :: " + str(detail)[:300], flush=True)
+def rec_v(item, verdict, detail=""):  # verdict: (status, reason) from verdicts.py
+    s, why = verdict; rec(item, None if s == "SKIP" else s == "PASS", detail, why)
 class WS:
     def __init__(self, host, port, path):
         self.s = socket.create_connection((host, port), 20); self.s.settimeout(60); self.buf = b""

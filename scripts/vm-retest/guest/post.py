@@ -2,11 +2,15 @@
 #   check     version (preload + sidebar), What's New modal (shown? which version?), close it with a mouse click
 #   accounts  Settings -> Accounts opens (cards listed)
 #   update    (on 0.2.50) Settings -> Updates -> Check -> Download -> Restart to Install, all by mouse
+# env: INSTALL=fresh|update (which path this round is: a fresh install never shows What's New, by design),
+#      WANT=<version under test> (default 0.2.51), TAG=<screenshot suffix>
 import base64, json, os, sys, time
 ROOTP, MYPHASE = sys.argv[1:3]
 sys.argv = [sys.argv[0], ROOTP, "wm", "state"]
 exec(open(ROOTP + "/lineage.py", encoding="utf-8").read().split('if phase == "setup":')[0])
 PHASE = "post-" + MYPHASE
+sys.path.insert(0, ROOTP); import verdicts as V
+WANT = os.environ.get("WANT", "0.2.51"); INSTALL = os.environ.get("INSTALL")
 def say(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
 def pg():
     t = main_page(ws) or main_page()
@@ -35,13 +39,14 @@ NAV = lambda rx: "[...document.querySelectorAll('.settings-nav-item, .settings-n
 c = pg()
 if MYPHASE == "check":
     v = c.ev("window.agentTeam && window.agentTeam.version"); side = c.ev("(document.body.innerText.match(/v0\\.2\\.\\d+/)||[])[0]||null")
-    rec("version: preload reports 0.2.51", v == "0.2.51", f"preload={v} sidebar={side}")
+    rec(f"version: preload reports {WANT}", v == WANT, f"preload={v} sidebar={side}")
     wn = wait(lambda: c.ev("(()=>{const m=[...document.querySelectorAll('.modal')].find(e=>/What.s New · v|新版更新 · v/.test(e.innerText||'')); return m? m.innerText.slice(0,400):null})()"), 20)
     say("whatsnew", json.dumps(wn, ensure_ascii=False))
     snap(c, f"post-whatsnew-{os.environ.get('TAG','x')}")
     seen = c.ev("(()=>{try{return JSON.stringify(Object.keys(localStorage).filter(k=>/whatsNew/i.test(k)).map(k=>[k,localStorage.getItem(k)]))}catch(e){return String(e)}})()")
     say("lastSeen", seen)
-    rec("What's New modal shown with the 0.2.51 entry", bool(wn) and "v0.2.51" in (wn or ""), json.dumps({"modal": (wn or "")[:300], "lastSeen": seen}, ensure_ascii=False))
+    rec_v(f"What's New modal shown with the {WANT} entry (update) / not shown (fresh install)", V.whats_new(wn or "", INSTALL, WANT),
+          json.dumps({"install": INSTALL, "modal": (wn or "")[:300], "lastSeen": seen}, ensure_ascii=False))
     if wn: click(c, "document.querySelector('[data-testid=whats-new-not-now]') || " + BTN("^(Got It|知道了|了解)"), "whats-new close"); time.sleep(1)
 elif MYPHASE == "accounts":
     c.ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
@@ -49,8 +54,8 @@ elif MYPHASE == "accounts":
     click(c, NAV("^(Accounts|帳號)"), "accounts nav"); time.sleep(3)
     info = c.ev("JSON.stringify({cards: document.querySelectorAll('.cli-card').length, text: (document.querySelector('.s-body:not([style*=\"display: none\"])')||document.body).innerText.slice(0,300)})")
     say("accounts", info); snap(c, f"post-accounts-{os.environ.get('TAG','x')}")
-    d = json.loads(info)
-    rec("Settings -> Accounts opens and lists account cards", d["cards"] > 0, info[:400])
+    d = json.loads(info); d["tour"] = V.tour_step(c.ev("document.body.innerText"))
+    rec_v("Settings -> Accounts opens and lists account cards", V.accounts_page(d["cards"], d["tour"]), json.dumps(d, ensure_ascii=False)[:400])
     click(c, BTN("^(Close|關閉|×|✕)$"), "close settings")
 elif MYPHASE == "update":
     say("version before", c.ev("window.agentTeam.version"))
@@ -64,7 +69,7 @@ elif MYPHASE == "update":
     ready = wait(lambda: center(c, BTN("^(Restart to Install|重新啟動以安裝)")), 600, 5)
     say("download ready", bool(ready), c.ev("(document.body.innerText.match(/(Update downloaded[^\\n]*|Downloading update[^\\n]*)/)||[])[0]||null"))
     snap(c, "post-update-ready")
-    rec("auto update: 0.2.50 finds, downloads and offers to install 0.2.51", bool(ready) and "0.2.51" in (st or ""), f"check={st} ready={bool(ready)}")
+    rec(f"auto update: the old build finds, downloads and offers to install {WANT}", bool(ready) and WANT in (st or ""), f"check={st} ready={bool(ready)}")
     if ready:
         say("install clicked at", time.strftime("%H:%M:%S")); click(c, BTN("^(Restart to Install|重新啟動以安裝)"), "restart to install")
 elif MYPHASE == "aftertour":
@@ -78,5 +83,5 @@ elif MYPHASE == "aftertour":
     wn = wait(lambda: c.ev("(()=>{const m=[...document.querySelectorAll('.modal')].find(e=>/What.s New · v|新版更新 · v/.test(e.innerText||'')); return m? m.innerText.slice(0,400):null})()"), 60, 1)
     say("whatsnew after skip", round(time.time() - t1, 1), json.dumps(wn, ensure_ascii=False))
     snap(c, "post-whatsnew-after-tour")
-    rec("What's New (after the welcome tour is skipped) shows the 0.2.51 entry", bool(wn) and "v0.2.51" in (wn or ""), json.dumps({"tour": tour, "whatsnew_during_tour": wn0, "modal": (wn or "")[:300]}, ensure_ascii=False))
+    rec(f"What's New (after the welcome tour is skipped) shows the {WANT} entry", bool(wn) and f"v{WANT}" in (wn or ""), json.dumps({"tour": tour, "whatsnew_during_tour": wn0, "modal": (wn or "")[:300]}, ensure_ascii=False))
     if wn: click(c, "document.querySelector('[data-testid=whats-new-not-now]') || " + BTN("^(Got It|知道了|了解)"), "whats-new close"); time.sleep(1)
