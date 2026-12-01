@@ -237,7 +237,10 @@ async def create_remote_pane(
     cwd = str(payload.get("cwd") or "")
     if not os.path.isdir(cwd):
         cwd = rd.default_cwd()
-    term = session.terminals.create(
+    # Awaited: on Windows the ConPTY spawn runs on a worker thread. A
+    # terminal.create.cancel landing meanwhile found no term_id to roll back,
+    # so the child is put down here, as _spawn_and_claim does.
+    term = await session.terminals.create_async(
         pane_id=pane_id,
         agent_key=agent_key,
         command=argv,
@@ -247,6 +250,11 @@ async def create_remote_pane(
         env_remove=rd.spawn_env_remove(os.environ),
         metadata=metadata,
     )
+    if transaction["cancelled"]:
+        from .ws_handlers import _TerminalCreateCancelled
+
+        await session.terminals.kill(term.id, force=True)
+        raise _TerminalCreateCancelled
     transaction["term_id"] = term.id
     app._PTY_OWNERS[term.id] = session
     feeder = rd.TokenFeeder(
@@ -418,7 +426,10 @@ async def create_ssh_pane(
     cwd = str(payload.get("cwd") or "")
     if not os.path.isdir(cwd):
         cwd = rd.default_cwd()
-    term = session.terminals.create(
+    # Awaited: on Windows the ConPTY spawn runs on a worker thread. A
+    # terminal.create.cancel landing meanwhile found no term_id to roll back,
+    # so the child is put down here, as _spawn_and_claim does.
+    term = await session.terminals.create_async(
         pane_id=pane_id,
         agent_key=agent_key,
         command=argv,
@@ -428,6 +439,11 @@ async def create_ssh_pane(
         env_remove=rd.spawn_env_remove(os.environ),
         metadata=metadata,
     )
+    if transaction["cancelled"]:
+        from .ws_handlers import _TerminalCreateCancelled
+
+        await session.terminals.kill(term.id, force=True)
+        raise _TerminalCreateCancelled
     transaction["term_id"] = term.id
     app._PTY_OWNERS[term.id] = session
     if spec["cli"] in remote_ssh.MCP_CLIS:

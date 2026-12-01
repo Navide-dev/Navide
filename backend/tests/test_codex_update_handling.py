@@ -241,6 +241,9 @@ class _RunTerminals:
         self.terms[term.id] = term
         return term
 
+    async def create_async(self, **kwargs: Any) -> SimpleNamespace:
+        return self.create(**kwargs)
+
     def get(self, tid: str) -> SimpleNamespace | None:
         return self.terms.get(tid)
 

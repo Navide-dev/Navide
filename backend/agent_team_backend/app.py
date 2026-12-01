@@ -38,6 +38,7 @@ from .guard import runtime as guard_runtime
 from . import ws_auth
 from . import error_ledger
 from . import launch_id
+from . import startup_timing
 from . import loop_watchdog
 from . import mem_probe
 from . import osplat
@@ -3038,6 +3039,31 @@ async def _reclaim_orphan_codex_homes() -> None:
         )
 
 
+# Default-executor threads started before the preload: enough for the burst a
+# window's connect sends meanwhile (onboarding.status_quick, workspace reads,
+# the first pane's spawn), each of which would otherwise start a new one.
+_PRELOAD_WARM_DEFAULT_THREADS = 4
+
+
+def _warm_threads_for_preload(loop: asyncio.AbstractEventLoop) -> None:
+    """Start the pool threads the loop hands work to, before the PTY preload.
+
+    The preload's first load of the PTY DLLs holds the Windows loader lock, and
+    a new thread cannot start until it is released. A pool starts its threads
+    lazily, inside submit, on the loop thread, which waits for each to start:
+    onboarding.status's first submit stalled the loop 5.3s that way. Threads
+    started here are idle and reused, so no submit during the preload has to
+    start one. The work itself, and where it runs, is unchanged.
+    """
+    release = threading.Event()
+    # Each task holds its thread until every submit is in, so each submit
+    # starts a thread of its own instead of reusing the one before.
+    loop.run_in_executor(ws_handlers._ONBOARDING_EXECUTOR, release.wait)
+    for _ in range(_PRELOAD_WARM_DEFAULT_THREADS):
+        loop.run_in_executor(None, release.wait)
+    release.set()
+
+
 def _start_pty_preload() -> threading.Thread:
     """Load the PTY library off the loop before the first pane needs it: a
     cold `import winpty` inside spawn stalled the loop 2-4s on Windows."""
@@ -3050,6 +3076,7 @@ def _start_pty_preload() -> threading.Thread:
 
 @app.on_event("startup")
 async def _start_log_watcher() -> None:
+    startup_timing.mark("server start")
     _sanitize_inherited_cli_env()
     # Before any client connects: every spawn record stamps this launch, and the
     # renderer's 'auto' resume scope compares against the one before it.
@@ -3412,6 +3439,8 @@ async def _start_log_watcher() -> None:
     # Last, after every startup thread is up: the first load of the PTY DLLs
     # holds the Windows loader lock, and a thread started on the loop meanwhile
     # (the watchers' Observer.start) waited on it — 2.9s on a cold upgrade.
+    startup_timing.mark("startup hook")
+    _warm_threads_for_preload(asyncio.get_running_loop())
     _start_pty_preload()
 
 

@@ -11,8 +11,9 @@ export const DEFAULT_HEALTH_CHECK_TIMEOUT_SEC = 45
 // Linux ships the backend as a PyInstaller onefile inside an AppImage: the
 // first launch unpacks through the FUSE mount and imports cold, measured at up
 // to 44s on an arm64 VM — right at the 45s default. Windows gets the same
-// headroom: a fresh install's first launch unpacks the PyInstaller backend into
-// _MEI while Defender scans every new file, measured at up to 58.75s on a
+// headroom: the backend is a PyInstaller onedir build there and unpacks
+// nothing, but the first launch after an install or upgrade loads every new
+// file of it cold (Defender is the suspect), measured at 56-58.75s on a
 // Windows 11 arm64 VM, past the 45s default. macOS stays at 45s.
 export const EXTENDED_DEFAULT_HEALTH_CHECK_TIMEOUT_SEC = 120
 
