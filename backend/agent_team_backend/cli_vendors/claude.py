@@ -357,6 +357,10 @@ class ClaudeLogReader(LogReader):
     #: lines rather than replaying it (log_readers.base).
     activity_resumes_by_line: bool = True
 
+    #: parse_activity reads a byte ``span`` on request, so rich.history reads
+    #: a long transcript back from its end (app.scan_session_history).
+    activity_spans: bool = True
+
     def __init__(self) -> None:
         super().__init__()
         # path -> {high-water line: (byte offset just past it, inode)}: where
@@ -713,13 +717,19 @@ class ClaudeLogReader(LogReader):
         return out
 
     def parse_activity(
-        self, path: Path, seen_keys: set[str]
+        self, path: Path, seen_keys: set[str], *, span: tuple[int, int] | None = None,
     ) -> list[ActivityEvent]:
         """Emit `agent_active` for every tool_use/text content, and
         `turn_complete` when an assistant turn ends with stop_reason=end_turn.
 
         Dedup keys are line-relative (file_lineno) so a streaming line that
         gets appended-to won't re-fire.
+
+        ``span`` (start, end): a one-shot read of the lines that start in that
+        byte range, ``start`` being a line start — rich.history reading a long
+        transcript from its end. Lines are numbered from 1 at ``start``, so the
+        walk neither uses nor records a resume point (it would name the wrong
+        line); ``seen_keys`` is a fresh bag.
         """
         out: list[ActivityEvent] = []
         cwd = self.cwd_from_file(path)
@@ -742,7 +752,12 @@ class ClaudeLogReader(LogReader):
         # is still the file (same inode, not shorter, a line end right before).
         first_line, offset = 1, 0
         resume_key = str(path)
-        resume = resume_offset(self._activity_resume, resume_key, high_water, inode)
+        if span is not None:
+            resume = None
+            offset = span[0]
+            fh.seek(offset)
+        else:
+            resume = resume_offset(self._activity_resume, resume_key, high_water, inode)
         if resume is not None:
             try:
                 if os.fstat(fh.fileno()).st_size >= resume > 0:
@@ -759,6 +774,8 @@ class ClaudeLogReader(LogReader):
         try:
             with fh:
                 for line_no, raw_bytes in enumerate(fh, first_line):
+                    if span is not None and offset >= span[1]:
+                        break
                     offset += len(raw_bytes)
                     if line_no == high_water and raw_bytes.endswith(b"\n"):
                         resume_at = offset
@@ -902,7 +919,7 @@ class ClaudeLogReader(LogReader):
                             ))
         finally:
             set_activity_high_water(seen_keys, last_line)
-            if resume_at is not None:
+            if resume_at is not None and span is None:
                 remember_resume_point(self._activity_resume, resume_key, last_line, resume_at, inode)
         return out
 

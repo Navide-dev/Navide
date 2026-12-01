@@ -2404,28 +2404,39 @@ _HISTORY_REPLY_MAX_CHARS = 100_000
 _HISTORY_STEPS_MAX_CHARS = 120_000
 #: Turns one `rich.history` page may carry.
 _HISTORY_PAGE_MAX = 100
-#: Folded session logs kept in memory, one entry per (file, mtime, size).
+#: Folded session logs (pages, for a log read from its end) kept in memory,
+#: one entry per (file, mtime, size[, before, limit]).
 _HISTORY_CACHE_LIMIT = 8
-_history_cache: "OrderedDict[tuple[str, int, int, str], list[dict[str, Any]]]" = OrderedDict()
+_history_cache: "OrderedDict[tuple, Any]" = OrderedDict()
 _history_cache_lock = threading.Lock()
+
+
+def _is_history_prompt(ev: Any) -> bool:
+    """A person's prompt: it always opens a turn of its own in _fold_history."""
+    return bool(ev.event_type == "agent_active" and ev.detail in _USER_PROMPT_DETAILS and str(ev.text or "").strip())
 
 
 def _fold_history(
     events: list[Any], reply_max: int | None = _HISTORY_REPLY_MAX_CHARS,
+    begins: list[int] | None = None,
 ) -> list[dict[str, Any]]:
     """A session's activity events folded into prompt + final-reply turns,
     oldest first — the same fold the rich view applies to the live
     `agent.activity` stream (richTurns.applyActivity), so a turn read back
     from the log and the same turn seen live compare equal. ``reply_max``
-    None keeps every reply whole (one turn's full text, read on request)."""
+    None keeps every reply whole (one turn's full text, read on request).
+    ``begins``, when given, gets the position in ``events`` of the event
+    that opened each turn."""
     turns: list[dict[str, Any]] = []
-    for ev in events:
+    for at, ev in enumerate(events):
         text = str(ev.text or "")
         entries = list(getattr(ev, "entries", None) or [])
-        is_prompt = ev.event_type == "agent_active" and ev.detail in _USER_PROMPT_DETAILS and text.strip()
+        is_prompt = _is_history_prompt(ev)
         if entries and not is_prompt:
             if not turns or turns[-1]["reply"]:
                 turns.append({"prompt": "", "reply": "", "started_at": ev.timestamp or "", "ended_at": ""})
+                if begins is not None:
+                    begins.append(at)
             turns[-1].setdefault("steps", []).extend(entries)
             continue
         if not text.strip():
@@ -2439,6 +2450,8 @@ def _fold_history(
             if images:
                 turn["steps"] = images
             turns.append(turn)
+            if begins is not None:
+                begins.append(at)
         elif ev.event_type == "turn_complete":
             last = turns[-1] if turns else None
             if last is not None and last["reply"] == text:
@@ -2449,6 +2462,8 @@ def _fold_history(
                 _drop_reply_echo(last)
             else:
                 turns.append({"prompt": "", "reply": text, "started_at": "", "ended_at": ev.timestamp or ""})
+                if begins is not None:
+                    begins.append(at)
     for turn in turns:
         if reply_max is not None and len(turn["reply"]) > reply_max:
             turn["reply"] = turn["reply"][:reply_max]
@@ -2494,6 +2509,59 @@ def _find_history_turn(
     return next((i for i in range(len(turns) - 1, -1, -1) if matches(turns[i])), None)
 
 
+#: rich.history's own worker, so a read never queues the token live scans
+#: behind it on _live_scan_pool.
+_history_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="rich-history")
+#: A reader whose parse_activity takes a byte ``span`` (Claude) is read back
+#: from the end of its log: the first window, and the factor it grows by until
+#: it holds a page of turns. Read whole, a 703 MB transcript took 40 s and
+#: 1.5 GB on every switch to Formatted (2026-12-01). Such a log's turns are
+#: indexed by the byte offset of the line that opened them, which stays put as
+#: the log grows; any other log keeps the turn's position from the top.
+_HISTORY_TAIL_BYTES = 1 << 20
+_HISTORY_TAIL_GROWTH = 4
+
+
+def _line_start_at_or_after(fh: Any, pos: int) -> int:
+    """The first line start at or after ``pos`` in a binary file (its size
+    when no line starts there)."""
+    if pos <= 0:
+        return 0
+    fh.seek(pos - 1)
+    at = pos - 1
+    while True:
+        chunk = fh.read(1 << 16)
+        if not chunk:
+            return at
+        nl = chunk.find(b"\n")
+        if nl >= 0:
+            return at + nl + 1
+        at += len(chunk)
+
+
+def _line_starts(fh: Any, start: int, end: int) -> list[int]:
+    """Byte offset of each line starting in [start, end), ``start`` first."""
+    out = [start]
+    fh.seek(start)
+    pos = start
+    while pos < end:
+        chunk = fh.read(min(1 << 20, end - pos))
+        if not chunk:
+            break
+        nl = chunk.find(b"\n")
+        while nl >= 0:
+            out.append(pos + nl + 1)
+            nl = chunk.find(b"\n", nl + 1)
+        pos += len(chunk)
+    return out
+
+
+def _event_line(ev: Any) -> int:
+    """The line an event came from, counted in its walk: every key a span
+    walk emits ends in ``:<line>``."""
+    return int(str(ev.dedup_key).rsplit(":", 1)[1])
+
+
 async def scan_session_history(
     *, pane_id: str, before: int | None = None, limit: int = 50,
     full: bool = False, index: int | None = None, started_at: str = "", prompt: str = "",
@@ -2504,12 +2572,16 @@ async def scan_session_history(
     The pane resolves to its session through the live-scan registry, exactly
     as `tokens.turns` does; a restored pane is registered at terminal.create
     with the session id it resumes. The events are the reader's own
-    parse_activity replayed from the top with a throwaway dedup set — nothing
-    is recorded or checkpointed. Runs on the live-scan pool, cached on the
+    parse_activity replayed with a throwaway dedup set — nothing is recorded
+    or checkpointed. Runs on its own worker (_history_pool), cached on the
     file's (mtime, size).
 
-    Paged from the newest end: ``before`` is an absolute turn index (the
-    reply's ``start`` of the page already shown), None for the newest page.
+    Paged from the newest end: ``before`` is the ``index`` of the oldest turn
+    already shown, None for the newest page; ``has_older`` says whether the
+    log holds turns before the page. A reader with ``activity_spans`` (Claude)
+    is read back from the end, only as far as a page needs, and its ``index``
+    is the byte offset of the line that opened the turn; any other log is
+    read whole and indexes a turn by its position from the top.
 
     ``full``: one turn's reply whole, for the view's "show full reply" on a
     reply cut at _HISTORY_REPLY_MAX_CHARS — the turn named by ``index``
@@ -2540,8 +2612,13 @@ async def scan_session_history(
         return {"ok": False, "error": "unknown-vendor", "detail": vendor}
     limit = max(1, min(int(limit or 50), _HISTORY_PAGE_MAX))
 
-    def _events(path: Path) -> list[Any]:
-        events = reader.parse_activity(path, set())
+    spans = bool(getattr(reader, "activity_spans", False))
+
+    def _events(path: Path, span: tuple[int, int] | None = None) -> list[Any]:
+        if span is None:
+            events = reader.parse_activity(path, set())
+        else:
+            events = reader.parse_activity(path, set(), span=span)
         # One store for every session (grok, opencode, …): its events name
         # their session, so keep this one's. A one-file-per-session log may
         # name it differently (codex: the rollout's file stem, not its id) —
@@ -2550,17 +2627,84 @@ async def scan_session_history(
             events = [a for a in events if a.session_id == session_id]
         return events
 
+    def _fold_span(
+        path: Path, fh: Any, start: int, end: int, *, reply_max: int | None, cut: bool,
+    ) -> list[dict[str, Any]]:
+        """The turns of the lines starting in [start, end), each indexed by the
+        byte offset of the line that opened it. ``cut``: the span starts
+        mid-log, so what precedes its first prompt (the end of an earlier
+        turn) is left out — a prompt always opens a turn of its own, so the
+        fold from there is the whole log's fold from there."""
+        events = _events(path, (start, end))
+        lines = _line_starts(fh, start, end)
+        at = [lines[_event_line(e) - 1] for e in events]
+        if cut:
+            first = next((i for i, e in enumerate(events) if _is_history_prompt(e)), len(events))
+            events, at = events[first:], at[first:]
+        begins: list[int] = []
+        turns = _fold_history(events, reply_max, begins)
+        for turn, begin in zip(turns, begins):
+            turn["index"] = at[begin]
+        return turns
+
+    def _tail(
+        path: Path, fh: Any, end: int, *, reply_max: int | None,
+        enough: Callable[[list[dict[str, Any]]], bool],
+    ) -> tuple[list[dict[str, Any]], int]:
+        """The turns of the log before byte ``end``, read in windows that grow
+        back from it until ``enough`` says so or the head is reached; with the
+        window's start (0: the whole log up to ``end``)."""
+        width = _HISTORY_TAIL_BYTES
+        while True:
+            start = _line_start_at_or_after(fh, end - width)
+            turns = _fold_span(path, fh, start, end, reply_max=reply_max, cut=start > 0) if start < end else []
+            if start == 0 or enough(turns):
+                return turns, start
+            width *= _HISTORY_TAIL_GROWTH
+
+    def _matches(turn: dict[str, Any]) -> bool:
+        return (not started_at or turn["started_at"] == started_at) and (not prompt or turn["prompt"] == prompt)
+
+    def _span_full(path: Path) -> dict[str, Any] | None:
+        """_find_history_turn's choice, read from the log's end: the turn
+        that opens at byte ``index`` when it is the one named, else the
+        latest with that identity."""
+        with path.open("rb") as fh:
+            size = os.fstat(fh.fileno()).st_size
+            if index is not None and 0 <= index < size and _line_start_at_or_after(fh, index) == index:
+                width = _HISTORY_TAIL_BYTES
+                while True:
+                    end = min(size, index + width)
+                    turns = _fold_span(path, fh, index, end, reply_max=None, cut=False)
+                    # A later turn has opened (or the log ends): this one is whole.
+                    if len(turns) > 1 or end >= size:
+                        if turns and turns[0]["index"] == index and _matches(turns[0]):
+                            return {"index": index, "reply": turns[0]["reply"]}
+                        break
+                    width *= _HISTORY_TAIL_GROWTH
+            if not started_at:
+                return None
+
+            def latest(turns: list[dict[str, Any]]) -> dict[str, Any] | None:
+                return next((t for t in reversed(turns) if _matches(t)), None)
+
+            turns, _start = _tail(path, fh, size, reply_max=None, enough=lambda ts: latest(ts) is not None)
+            hit = latest(turns)
+            return None if hit is None else {"index": hit["index"], "reply": hit["reply"]}
+
     def _scan_full() -> dict[str, Any] | None:
         path = _resolve_session_log(reader, workspace_path, session_id, session_file)
         if path is None:
             raise FileNotFoundError(session_id)
+        if spans:
+            return _span_full(path)
         turns = _fold_history(_events(path), reply_max=None)
         at = _find_history_turn(turns, index, started_at, prompt)
         return None if at is None else {"index": at, "reply": turns[at]["reply"]}
 
     if full:
         try:
-            found_turn = await asyncio.get_running_loop().run_in_executor(_live_scan_pool, _scan_full)
+            found_turn = await asyncio.get_running_loop().run_in_executor(_history_pool, _scan_full)
         except FileNotFoundError:
             return {"ok": False, "error": "file-missing", "detail": session_id}
         except Exception as err:  # noqa: BLE001 — reported to the caller, never fatal
@@ -2570,43 +2714,58 @@ async def scan_session_history(
             return {"ok": False, "error": "turn-missing"}
         return {"ok": True, "pane_id": pane_id, "session_id": session_id, **found_turn}
 
-    def _scan() -> list[dict[str, Any]]:
-        path = _resolve_session_log(reader, workspace_path, session_id, session_file)
-        if path is None:
-            raise FileNotFoundError(session_id)
-        st = path.stat()
-        key = (str(path), st.st_mtime_ns, st.st_size, session_id)
+    def _cached(key: tuple, make: Callable[[], Any]) -> Any:
         with _history_cache_lock:
             hit = _history_cache.get(key)
             if hit is not None:
                 _history_cache.move_to_end(key)
                 return hit
-        turns = _fold_history(_events(path))
+        value = make()
         with _history_cache_lock:
-            _history_cache[key] = turns
+            _history_cache[key] = value
             while len(_history_cache) > _HISTORY_CACHE_LIMIT:
                 _history_cache.popitem(last=False)
-        return turns
+        return value
+
+    def _scan() -> dict[str, Any]:
+        path = _resolve_session_log(reader, workspace_path, session_id, session_file)
+        if path is None:
+            raise FileNotFoundError(session_id)
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size, session_id)
+        if spans:
+            def page() -> dict[str, Any]:
+                end = st.st_size if before is None else max(0, min(int(before), st.st_size))
+                with path.open("rb") as fh:
+                    turns, start = _tail(
+                        path, fh, end, reply_max=_HISTORY_REPLY_MAX_CHARS, enough=lambda ts: len(ts) >= limit,
+                    )
+                shown = turns[-limit:]
+                return {
+                    "start": shown[0]["index"] if shown else end,
+                    "has_older": start > 0 or len(turns) > limit,
+                    "turns": shown,
+                }
+            return _cached((*key, before, limit), page)
+        turns = _cached(key, lambda: _fold_history(_events(path)))
+        total = len(turns)
+        end = total if before is None else max(0, min(int(before), total))
+        start = max(0, end - limit)
+        return {
+            "total": total,
+            "start": start,
+            "has_older": start > 0,
+            "turns": [dict(t, index=start + i) for i, t in enumerate(turns[start:end])],
+        }
 
     try:
-        turns = await asyncio.get_running_loop().run_in_executor(_live_scan_pool, _scan)
+        page = await asyncio.get_running_loop().run_in_executor(_history_pool, _scan)
     except FileNotFoundError:
         return {"ok": False, "error": "file-missing", "detail": session_id}
     except Exception as err:  # noqa: BLE001 — reported to the caller, never fatal
         log.warning("history scan failed for session=%s: %s", session_id, err)
         return {"ok": False, "error": "scan-failed", "detail": str(err)}
-    total = len(turns)
-    end = total if before is None else max(0, min(int(before), total))
-    start = max(0, end - limit)
-    return {
-        "ok": True,
-        "pane_id": pane_id,
-        "vendor": vendor,
-        "session_id": session_id,
-        "total": total,
-        "start": start,
-        "turns": [dict(t, index=start + i) for i, t in enumerate(turns[start:end])],
-    }
+    return {"ok": True, "pane_id": pane_id, "vendor": vendor, "session_id": session_id, **page}
 
 
 def account_periods(
