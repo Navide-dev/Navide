@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accountName, createAnswerQueue, sharedAccountRows, stopAnswerer, answerPaneName, answerPreview, answerProgress, answersOverTime, arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, splitArenaRuns, type ArenaAnswerCandidate, type ArenaAnswerRun, type ArenaRun, type ArenaStatus } from '../arena'
+import { accountName, answerDiff, answerVotes, reviewPromptText, createAnswerQueue, sharedAccountRows, stopAnswerer, answerPaneName, answerPreview, answerProgress, answersOverTime, arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, splitArenaRuns, type ArenaAnswerCandidate, type ArenaAnswerRun, type ArenaRun, type ArenaStatus } from '../arena'
 
 function status(overrides: Partial<ArenaStatus['candidates'][number]>[], stopped: string[] = []): ArenaStatus {
   const ids = ['A', 'B', 'C'].slice(0, overrides.length)
@@ -148,5 +148,37 @@ describe('stopping an answerer (batch 1 review)', () => {
     order.length = 0
     await stopAnswerer({ runId: 'r1', cid: 'B', queue, fail: async () => { order.push('fail') } })
     expect(order).toEqual(['fail', 'withdraw'])
+  })
+})
+
+describe('compare, vote, merge helpers (P3)', () => {
+  it('diffs two answers line by line, keeping common lines', () => {
+    expect(answerDiff('a\nb\nc\n', 'a\nB\nc\nd')).toEqual([
+      { kind: 'same', text: 'a' },
+      { kind: 'del', text: 'b' },
+      { kind: 'add', text: 'B' },
+      { kind: 'same', text: 'c' },
+      { kind: 'add', text: 'd' },
+    ])
+    expect(answerDiff('x', 'x')).toEqual([{ kind: 'same', text: 'x' }])
+  })
+
+  it('counts the user vote and finished judges only', () => {
+    const run = {
+      id: 'r', mode: 'answer', workspace: '/w', task: 'q', source_pane_id: '', time_limit_min: 15, budget_usd: 3,
+      created_at: 0, state: 'answered',
+      candidates: [
+        { id: 'A', vote: true, status: 'done', answer: 'one', model: '', agent: 'claude' },
+        { id: 'B', vote: false, status: 'done', answer: 'two', model: '', agent: 'codex' },
+        { id: 'C', status: 'failed', answer: '', model: '', agent: 'codex' },
+      ],
+      judges: [
+        { id: 'J1', status: 'done', vote: 'B' },
+        { id: 'J2', status: 'done', vote: 'B' },
+        { id: 'J3', status: 'answering', vote: '' },
+      ],
+    } as unknown as ArenaAnswerRun
+    expect(answerVotes(run)).toEqual({ A: { user: true, judges: 0 }, B: { user: false, judges: 2 }, C: { user: false, judges: 0 } })
+    expect(reviewPromptText(run, 'keep A')).toBe('q\n\none\n\ntwo\n\nkeep A')
   })
 })

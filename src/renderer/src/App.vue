@@ -246,8 +246,9 @@ import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
 import type { RemoteOpenRequest } from './components/RemoteDevcontainerDialog.vue'
 import { SSH_TERMINAL, newSshTmuxSession, sshFailureReason, sshTargetFields, sshTargetLabel, sshTmuxSessionField, type SshRemoteTarget } from './composables/useSshRemotePrefs'
-import { answerPaneName, answersOverTime, createAnswerQueue, stopAnswerer, arenaPaneName, candidatesToStop, splitArenaRuns, type ArenaAnswerRun, type ArenaAnswerStatusReply, type ArenaEstimate, type ArenaRun, type ArenaStatus } from './lib/arena'
+import { answerPaneName, answerSlot, answersOverTime, createAnswerQueue, stopAnswerer, type ArenaAnswerExtra, type ArenaCompareRow, arenaPaneName, candidatesToStop, splitArenaRuns, type ArenaAnswerRun, type ArenaAnswerStatusReply, type ArenaEstimate, type ArenaRun, type ArenaStatus } from './lib/arena'
 import type { ArenaOpenPane, ArenaPrefill, ArenaStartRequest } from './components/ArenaStartDialog.vue'
+import type { ArenaPick } from './components/ArenaAnswererPicker.vue'
 import { injectStandaloneTask, standaloneKickoffVerdict, type StandaloneKickoffEvidence, type StandaloneTaskInjectionDeps } from './lib/standalonePaneTask'
 import { acceptStartupTrust } from './lib/startupTrust'
 import { clearUpdatePrompt, updatePromptState, type UpdatePromptOutcome } from './lib/updatePrompt'
@@ -25652,7 +25653,7 @@ async function startAnswerRun(req: ArenaStartRequest): Promise<void> {
 
 async function stopAnswerCandidate(runId: string, cid: string, reason: 'user' | 'time' = 'user'): Promise<void> {
   const run = answerRuns.value.find((r) => r.id === runId)
-  const cand = run?.candidates.find((c) => c.id === cid)
+  const cand = run ? answerSlot(run, cid) : undefined
   if (!run || !cand) return
   const owned = !!cand.pane_id && answerOwnedPanes.has(cand.pane_id) && answerPaneLive(cand.pane_id)
   await stopAnswerer({
@@ -25663,6 +25664,77 @@ async function stopAnswerCandidate(runId: string, cid: string, reason: 'user' | 
     interrupt: owned ? () => onInterrupt(cand.pane_id, { by: 'user' }) : undefined,
   })
   await loadArenaRuns()
+  void pollArena()
+}
+
+// ── Ask several, P3: votes, the compare table, a judge, a merger ──────────
+const answerReviewError = ref('')
+
+async function voteAnswer(runId: string, cid: string, on: boolean): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  if (!run) return
+  await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: cid, vote: on })
+  await loadArenaRuns()
+  void pollArena()
+}
+
+async function saveAnswerCompare(runId: string, rows: ArenaCompareRow[]): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  if (!run) return
+  await sendQuiet('arena.answer_compare_save', { workspace_path: run.workspace, run_id: run.id, rows })
+  await loadArenaRuns()
+  void pollArena()
+}
+
+/** Put `text` in front of one answerer (a judge or a merger here): a pane
+ *  opened for it, or a borrowed one through the message queue, then arm it
+ *  once the text is in — the same rule as the answerers' own question. */
+async function deliverToAnswerer(run: ArenaAnswerRun, sid: string, slot: ArenaAnswerExtra, text: string): Promise<void> {
+  if (slot.owned) {
+    const paneId = await createStandaloneRequestedPane(run.workspace, {
+      agentKey: slot.agent,
+      name: answerPaneName(run.id, { id: sid, agent: slot.agent, model: slot.model }),
+      task: '',
+      model: slot.model || undefined,
+    })
+    if (!paneId) return failAnswer(run, sid, i18n.global.t('arena.answer.pane-failed'))
+    answerOwnedPanes.add(paneId)
+    await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: sid, pane_id: paneId })
+    const ok = await injectStandaloneTask(paneId, text, 'arena-review', standaloneTaskDeps()).catch(() => false)
+    return ok ? armAnswer(run, sid, paneId) : failAnswer(run, sid, i18n.global.t('arena.answer.send-failed'))
+  }
+  const to = messaging.nameOf(slot.pane_id)
+  if (!to || !answerPaneLive(slot.pane_id)) return failAnswer(run, sid, i18n.global.t('arena.answer.pane-gone'))
+  const msg = messaging.sendMessage(NOTICE_SENDER, to, text, { includeReplyHint: false })
+  answerQueue.track(run.id, sid, msg.id)
+  const status = await messageSettled(msg.id, Math.max(1, run.time_limit_min || 15) * 60_000)
+  answerQueue.settle(run.id, sid)
+  return status === 'delivered'
+    ? armAnswer(run, sid, slot.pane_id)
+    : failAnswer(run, sid, i18n.global.t('arena.answer.send-failed'))
+}
+
+async function askAnswerReview(runId: string, kind: 'judge' | 'merge', pick: ArenaPick, instruction = ''): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  if (!run) return
+  answerReviewError.value = ''
+  const reply = await sendQuiet<{ ok: boolean; run?: ArenaAnswerRun; slot?: string; prompt?: string; error?: string }>(`arena.${kind}_start`, {
+    workspace_path: run.workspace,
+    run_id: run.id,
+    agent: pick.agent,
+    model: pick.model,
+    pane_id: pick.paneId,
+    instruction,
+  }, 30_000)
+  const fresh = reply?.run
+  const slot = fresh && reply?.slot ? answerSlot(fresh, reply.slot) : undefined
+  if (!reply?.ok || !fresh || !slot || !reply.prompt || !('kind' in slot)) {
+    answerReviewError.value = reply?.error || i18n.global.t('arena.answer.review-failed')
+    return
+  }
+  await loadArenaRuns()
+  void pollArena()
+  await deliverToAnswerer(fresh, slot.id, slot, reply.prompt)
   void pollArena()
 }
 
@@ -27217,6 +27289,14 @@ function paneIsCommander(p: ActivePane): boolean {
     @stop="(rid, cid) => void stopAnswerCandidate(rid, cid)"
     @stop-all="(rid) => void stopAnswerRun(rid)"
     @adopt="(rid, cid, text) => void adoptAnswer(rid, cid, text)"
+    :agent-specs="enabledAgentSpecs"
+    :open-panes="answerOpenPanes"
+    :estimate="estimateAnswers"
+    :error="answerReviewError"
+    @vote="(rid, cid, on) => void voteAnswer(rid, cid, on)"
+    @save-compare="(rid, rows) => void saveAnswerCompare(rid, rows)"
+    @judge="(rid, pick) => void askAnswerReview(rid, 'judge', pick)"
+    @merge="(rid, pick, text) => void askAnswerReview(rid, 'merge', pick, text)"
   />
   <ArenaPanel
     v-if="arenaPanelOpen"

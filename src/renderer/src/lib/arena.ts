@@ -256,6 +256,38 @@ export interface ArenaAnswerCandidate {
   stopped: string
   rating: number
   adopted: boolean
+  /** The user's own thumbs-up (P3). */
+  vote?: boolean
+}
+
+/** A judge (J1…) or merger (M1…): one more answerer on the run (P3). */
+export interface ArenaAnswerExtra {
+  id: string
+  kind: 'judge' | 'merge'
+  agent: string
+  model: string
+  pane_id: string
+  owned: boolean
+  status: ArenaAnswerStatus
+  answer: string
+  error: string
+  tokens: number
+  started_at: number
+  finished_at: number
+  stopped: string
+  est_tokens?: number
+  /** Judge: the answer order it was shown, its pick and why. */
+  order?: string[]
+  vote?: string
+  reason?: string
+  /** Merger: the user's instruction and the answers it was given. */
+  instruction?: string
+  sources?: string[]
+}
+
+export interface ArenaCompareRow {
+  label: string
+  cells: Record<string, string>
 }
 
 export interface ArenaAnswerRun {
@@ -269,6 +301,9 @@ export interface ArenaAnswerRun {
   created_at: number
   state: 'running' | 'answered' | 'closed'
   candidates: ArenaAnswerCandidate[]
+  judges?: ArenaAnswerExtra[]
+  merges?: ArenaAnswerExtra[]
+  compare_rows?: ArenaCompareRow[]
 }
 
 export interface ArenaAnswerRowStatus {
@@ -283,6 +318,7 @@ export interface ArenaAnswerStatusReply {
   run: ArenaAnswerRun
   elapsed_s: number
   candidates: ArenaAnswerRowStatus[]
+  extras?: { id: string; status: ArenaAnswerStatus; tokens: number; elapsed_s: number }[]
 }
 
 export function isAnswerRun(run: { mode?: string } | null | undefined): run is ArenaAnswerRun {
@@ -367,4 +403,68 @@ export async function stopAnswerer(opts: {
   if (opts.interrupt) await opts.interrupt()
   await opts.fail()
   opts.queue.withdraw(opts.runId, opts.cid)
+}
+
+// ── Compare, vote, merge (P3) ──────────────────────────────────────────────
+
+export type AnswerDiffKind = 'same' | 'add' | 'del'
+/** Lines a diff of two answers compares at most per side; past it the rest
+ *  of each answer is shown as removed / added rather than aligned. */
+export const ANSWER_DIFF_MAX_LINES = 1500
+
+/** A line diff of two answers (left → right), longest common subsequence. */
+export function answerDiff(left: string, right: string): { kind: AnswerDiffKind; text: string }[] {
+  const a = left.replace(/\s+$/, '').split('\n')
+  const b = right.replace(/\s+$/, '').split('\n')
+  const ha = a.slice(0, ANSWER_DIFF_MAX_LINES)
+  const hb = b.slice(0, ANSWER_DIFF_MAX_LINES)
+  const n = ha.length
+  const m = hb.length
+  // lcs[i][j]: common lines of ha[i..] and hb[j..], one flat array.
+  const lcs = new Uint16Array((n + 1) * (m + 1))
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i * (m + 1) + j] = ha[i] === hb[j]
+        ? lcs[(i + 1) * (m + 1) + j + 1] + 1
+        : Math.max(lcs[(i + 1) * (m + 1) + j], lcs[i * (m + 1) + j + 1])
+    }
+  }
+  const out: { kind: AnswerDiffKind; text: string }[] = []
+  let i = 0
+  let j = 0
+  while (i < n && j < m) {
+    if (ha[i] === hb[j]) {
+      out.push({ kind: 'same', text: ha[i] })
+      i++
+      j++
+    } else if (lcs[(i + 1) * (m + 1) + j] >= lcs[i * (m + 1) + j + 1]) {
+      out.push({ kind: 'del', text: ha[i++] })
+    } else {
+      out.push({ kind: 'add', text: hb[j++] })
+    }
+  }
+  for (; i < a.length; i++) out.push({ kind: 'del', text: a[i] })
+  for (; j < b.length; j++) out.push({ kind: 'add', text: b[j] })
+  return out
+}
+
+/** Votes per answerer: the user's thumbs-up and the finished judges' picks. */
+export function answerVotes(run: ArenaAnswerRun): Record<string, { user: boolean; judges: number }> {
+  const out: Record<string, { user: boolean; judges: number }> = {}
+  for (const c of run.candidates) out[c.id] = { user: !!c.vote, judges: 0 }
+  for (const j of run.judges ?? []) {
+    if (j.status === 'done' && j.vote && out[j.vote]) out[j.vote].judges++
+  }
+  return out
+}
+
+/** About how long a judge's or merger's prompt is: the question and every
+ *  finished answer (and the instruction), for the estimate. */
+export function reviewPromptText(run: ArenaAnswerRun, instruction = ''): string {
+  return [run.task, ...run.candidates.filter((c) => c.status === 'done').map((c) => c.answer), instruction].join('\n\n')
+}
+
+/** An answerer, judge or merger of the run by id. */
+export function answerSlot(run: ArenaAnswerRun, id: string): ArenaAnswerCandidate | ArenaAnswerExtra | undefined {
+  return run.candidates.find((c) => c.id === id) ?? run.judges?.find((j) => j.id === id) ?? run.merges?.find((m) => m.id === id)
 }
