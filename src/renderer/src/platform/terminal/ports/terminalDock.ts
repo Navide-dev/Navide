@@ -16,6 +16,10 @@ export interface TerminalSpawnOptions {
   isResume?: boolean
   restoreMode?: 'memory-resume' | 'fresh'
   skipReattach?: boolean
+  /** The spawn exists only to take back a PTY that kept running across a
+   *  window reload. When that PTY is gone it stops in the error state rather
+   *  than creating a new one: the pane was the user's to leave closed. */
+  reattachOnly?: boolean
   /** The persistence key the pane's previous PTY id was stored under, when
    *  it is not this spawn's own key — a restore regenerates the pane id, and a
    *  vendor with no launch-pinned session id has no resumeKey to carry over.

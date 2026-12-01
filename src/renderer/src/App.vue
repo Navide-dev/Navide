@@ -328,7 +328,8 @@ import {
   createWorkspaceRestoreSession,
   explicitRestoreDecision,
   interruptedRestoreTargetIds,
-  liveInThisLaunchIds,
+  liveReattachCandidates,
+  noteColdRestore,
   normalizeAutoResumeOnReconnect,
   normalizeResumeInterruptedOnLaunch,
   opensOnlyOnRequest,
@@ -8691,6 +8692,9 @@ interface SpawnInternal {
   sshResume?: boolean
   /** Runtime-only restore marker kept on replacement panes until first output. */
   restoring?: boolean
+  /** Take back a PTY that kept running across a window reload, or stop: never
+   *  create one (TerminalSpawnOptions.reattachOnly). */
+  reattachOnly?: boolean
 }
 
 // Vendors whose fresh panes get an `at-pane:` session marker (declared per
@@ -9071,6 +9075,7 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
       isResume: opts.isResume,
       restoreMode: opts.restoreMode,
       skipReattach: opts.restoreMode === 'fresh',
+      reattachOnly: opts.reattachOnly,
       // A restore's new pane id never stored a PTY id; the former one did.
       // Without it a fresh restore of a pane with no pinned session id (codex
       // before its first turn, a terminal) left the old CLI running.
@@ -14598,6 +14603,8 @@ interface RestoredPaneSpawnOptions {
   preserveSessionPointer?: boolean
   replacePaneId?: string
   restoring?: boolean
+  /** See SpawnInternal.reattachOnly. */
+  reattachOnly?: boolean
   /** Check replacement ownership before its new record is persisted. */
   shouldPersist?: (paneId: string) => boolean
 }
@@ -14678,6 +14685,7 @@ async function spawnRestoredPane(opts: RestoredPaneSpawnOptions): Promise<Restor
     formerPaneIds: [saved.pane_id],
     replacePaneId: opts.replacePaneId,
     restoring: opts.restoring,
+    reattachOnly: opts.reattachOnly,
     // The backend's record of a remote pane: it goes back to its container,
     // or to its SSH host, resuming the CLI's own remote session.
     remote: savedRemoteTarget(saved),
@@ -15706,6 +15714,40 @@ function restoreSessionScopeTargets(session: RestoreSession, trigger: RestoreSes
   })
 }
 
+/** Workspaces this page has run a cold restore for. A second one in the same
+ *  page (the workspace closed and opened again) is not a reload, whatever
+ *  sessionStorage remembers. */
+const coldRestoredThisPage = new Set<string>()
+
+/** Take back, after a window reload, the placeholders whose PTY the backend
+ *  still runs. The backend is asked first (terminal.alive) and the realize is
+ *  reattach-only, so a pane whose CLI is gone stays a placeholder and no CLI
+ *  is ever started here. */
+async function reattachLivePanes(workspacePath: string): Promise<void> {
+  const candidates = liveReattachCandidates(panes.value, workspacePath, (pane) => {
+    const saved = pane.deferredRestore?.saved
+    if (!saved || opensOnlyOnRequest(saved)) return ''
+    // The key the pane's spawn stored its PTY id under: its pinned session id
+    // (useTerminal persistKey). A pane spawned without one has nothing to find.
+    const sessionId = normalizeResumeSessionId(saved.agent, (saved.session_id ?? '').trim())
+    if (!sessionId) return ''
+    try { return localStorage.getItem(`terminal-pty:${sessionId}`) ?? '' } catch { return '' }
+  })
+  if (candidates.length === 0) return
+  const resp = await sendQuiet<{ alive?: string[] }>('terminal.alive', {
+    terminal_session_ids: [...new Set(candidates.map((c) => c.ptyId))],
+  })
+  const alive = new Set(resp?.alive ?? [])
+  const live = candidates.filter((c) => alive.has(c.ptyId)).map((c) => c.paneId)
+  if (live.length === 0) return
+  for (const id of live) scheduledRestoreIds.add(id)
+  try {
+    await runWithConcurrency(live, COLD_RESTORE_STARTING_LIMIT, (id) => realizeRestoredPane(id, true, { liveReattach: true }))
+  } finally {
+    for (const id of live) scheduledRestoreIds.delete(id)
+  }
+}
+
 async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?: ColdRestoreBatch): Promise<void> {
   // A UI trigger means the workspace on screen — an active tab and a Grid page
   // are properties of what is being looked at. A cold trigger names its own.
@@ -15716,23 +15758,21 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
     (pane) => !pane.realized && pane.deferredRestore?.workspacePath === session.workspacePath,
   )?.deferredRestore?.batch
   if (!batch) return
-  // A window reload, not a relaunch: the backend kept running, so a
-  // placeholder stamped with THIS launch still has its CLI. It reattaches to
-  // that PTY whatever the scope or resume behavior says — left parked it showed
-  // a live CLI as "Click to resume" and parked every message sent to it.
+  // A window reload, not a relaunch: the backend kept running, and so did every
+  // CLI in it. The placeholders the reload rebuilt are either those CLIs, to be
+  // taken back, or panes the user had left closed, which stay closed — no scope
+  // pick, no interrupted-pane resume, no question. Running the restore again
+  // resumed a true placeholder on every reload (the default 'single' scope),
+  // while a live CLI outside the pick showed "Click to resume".
   if (trigger === 'cold') {
-    const live = liveInThisLaunchIds(
-      panes.value, session.workspacePath, settingsGet<unknown>(CURRENT_LAUNCH_ID_SETTING_KEY, ''),
-    ).filter((id) => !restoreOpensOnlyOnRequest(id))
-    if (live.length > 0) {
-      for (const id of live) scheduledRestoreIds.add(id)
-      try {
-        await runWithConcurrency(live, COLD_RESTORE_STARTING_LIMIT, (id) => realizeRestoredPane(id, true, { liveReattach: true }))
-      } finally {
-        for (const id of live) scheduledRestoreIds.delete(id)
-      }
-      // Every placeholder was live: nothing is left to ask the user about.
-      if (pendingRestorePaneIds(panes.value, session.workspacePath).length === 0) return
+    const firstThisPage = !coldRestoredThisPage.has(session.workspacePath)
+    coldRestoredThisPage.add(session.workspacePath)
+    let storage: Storage | null = null
+    try { storage = sessionStorage } catch { /* unavailable: a first open */ }
+    const reload = noteColdRestore(storage, session.workspacePath, settingsGet<unknown>(CURRENT_LAUNCH_ID_SETTING_KEY, ''))
+    if (reload && firstThisPage) {
+      await reattachLivePanes(session.workspacePath)
+      return
     }
   }
   const decision = await restoreSessionDecision(session, batch)
@@ -16118,6 +16158,7 @@ async function performRealizeRestoredPane(
       preserveSessionPointer: forceFresh && canResume !== false,
       replacePaneId: paneId,
       restoring: true,
+      reattachOnly: opts?.liveReattach,
       shouldPersist: (newPaneId) =>
         isLocalWorkspace(batch.workspacePath) && panes.value.some((p) => p.id === newPaneId),
     })

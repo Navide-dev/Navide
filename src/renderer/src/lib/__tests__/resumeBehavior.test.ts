@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  COLD_RESTORE_LAUNCH_STORAGE_KEY,
   CURRENT_LAUNCH_ID_SETTING_KEY,
   createWorkspaceRestoreSession,
-  liveInThisLaunchIds,
+  liveReattachCandidates,
+  noteColdRestore,
   explicitRestoreDecision,
   normalizeAutoResumeOnReconnect,
   normalizeResumeBehavior,
@@ -112,43 +114,64 @@ describe('restoreScopeTargetIds', () => {
   })
 })
 
-describe('liveInThisLaunchIds', () => {
-  // A window reload keeps the backend, so a placeholder stamped with the
-  // CURRENT launch still has its CLI running. The scope pick (keyed on the
-  // previous launch) never names it, which is how a reload of a restored
-  // window turned live panes into "Click to resume" placeholders.
-  const placeholder = (id: string, launch: string, ws = '/ws') => ({
-    id, workspacePath: ws, realized: false, deferredRestore: { saved: { last_live_launch: launch } },
-  })
+describe('noteColdRestore', () => {
+  // sessionStorage survives a window reload and nothing else, so a cold restore
+  // the same window already ran in THIS launch means the reload case: the
+  // backend kept every CLI, and true placeholders must stay placeholders.
+  const memory = (): Pick<Storage, 'getItem' | 'setItem'> & { data: Map<string, string> } => {
+    const data = new Map<string, string>()
+    return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => { data.set(k, v) } }
+  }
 
   it('reads the backend launch id key', () => {
     expect(CURRENT_LAUNCH_ID_SETTING_KEY).toBe('agentTeam.launchId')
   })
 
-  it('names the placeholders live in this launch that no scope picks', () => {
-    const panes = [placeholder('m1', 'NOW'), placeholder('m2', 'NOW'), placeholder('old', 'PREV')]
-    const pending = pendingRestorePaneIds(panes, '/ws')
-    const auto = restoreScopeTargetIds({
-      scope: 'auto', pendingPaneIds: pending, activeTabPaneIds: pending, gridPagePaneIds: pending,
-      minimizedPaneIds: new Set(), liveAtLastLaunchIds: new Set(['old']),
-    })
-    expect(auto).toEqual(['old'])
-    expect(liveInThisLaunchIds(panes, '/ws', 'NOW')).toEqual(['m1', 'm2'])
+  it('is a first open, then a reload, within one launch', () => {
+    const store = memory()
+    expect(noteColdRestore(store, '/ws', 'L1')).toBe(false)
+    expect(noteColdRestore(store, '/ws', 'L1')).toBe(true)
   })
 
-  it('leaves realized panes, other workspaces and unstamped records alone', () => {
-    const panes = [
-      { ...placeholder('open', 'NOW'), realized: true },
-      placeholder('other', 'NOW', '/elsewhere'),
-      placeholder('blank', ''),
-      { id: 'nodeferred', workspacePath: '/ws', realized: false },
-    ]
-    expect(liveInThisLaunchIds(panes, '/ws', 'NOW')).toEqual([])
+  it('keeps workspaces apart and starts over in a new launch', () => {
+    const store = memory()
+    noteColdRestore(store, '/ws', 'L1')
+    expect(noteColdRestore(store, '/other', 'L1')).toBe(false)
+    expect(noteColdRestore(store, '/ws', 'L2')).toBe(false)
+    expect(noteColdRestore(store, '/ws', 'L2')).toBe(true)
+    expect(noteColdRestore(store, '/other', 'L2')).toBe(false)
   })
 
-  it('names nothing while the launch id is unknown', () => {
-    expect(liveInThisLaunchIds([placeholder('m1', '')], '/ws', '')).toEqual([])
-    expect(liveInThisLaunchIds([placeholder('m1', 'NOW')], '/ws', undefined)).toEqual([])
+  it('treats an unknown launch or unusable storage as a first open', () => {
+    const store = memory()
+    expect(noteColdRestore(store, '/ws', '')).toBe(false)
+    expect(noteColdRestore(store, '/ws', '')).toBe(false)
+    expect(store.data.size).toBe(0)
+    expect(noteColdRestore(null, '/ws', 'L1')).toBe(false)
+    const broken = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
+    expect(noteColdRestore(broken, '/ws', 'L1')).toBe(false)
+    const garbage = memory()
+    garbage.data.set(COLD_RESTORE_LAUNCH_STORAGE_KEY, '{not json')
+    expect(noteColdRestore(garbage, '/ws', 'L1')).toBe(false)
+    expect(noteColdRestore(garbage, '/ws', 'L1')).toBe(true)
+  })
+})
+
+describe('liveReattachCandidates', () => {
+  const placeholder = (id: string, ws = '/ws') => ({ id, workspacePath: ws, realized: false, deferredRestore: {} })
+  const ptys: Record<string, string> = { m1: 'pty-1', m2: '', m3: 'pty-3' }
+
+  it('pairs each pending placeholder with the PTY id its window remembers', () => {
+    const panes = [placeholder('m1'), placeholder('m2'), placeholder('m3')]
+    expect(liveReattachCandidates(panes, '/ws', (p) => ptys[p.id] ?? '')).toEqual([
+      { paneId: 'm1', ptyId: 'pty-1' },
+      { paneId: 'm3', ptyId: 'pty-3' },
+    ])
+  })
+
+  it('skips realized panes and other workspaces', () => {
+    const panes = [{ ...placeholder('m1'), realized: true }, placeholder('m3', '/elsewhere')]
+    expect(liveReattachCandidates(panes, '/ws', (p) => ptys[p.id] ?? '')).toEqual([])
   })
 })
 
