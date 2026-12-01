@@ -19,7 +19,8 @@ describe('a pane whose Navide tools never connected', () => {
     const body = handler('mcp.never_connected')
     expect(body).toContain('pane.mcpNeverConnected = true')
     expect(body).toContain("'pane.terminal.mcp-never-connected-title'")
-    expect(body).toContain('notifyRestore.toast(')
+    // One toast per pane (key mcp:<paneId>); its shape is mcpToast.test.ts's.
+    expect(body).toContain('showMcpToast(notifyRestore, paneId,')
     expect(body).toContain('sysNotify.notifyPaneState(')
   })
 
@@ -53,7 +54,10 @@ describe('a pane whose Navide tools never connected', () => {
     const fn = appSource.slice(at, appSource.indexOf('\n}\n', at))
     const inPlace = fn.indexOf("if (pane?.agentKey === 'claude' && messagingHoldKey(paneId) === null)")
     expect(inPlace).toBeGreaterThan(fn.indexOf("displayStatus !== 'idle'"))
-    expect(fn).toContain("if (await injectPane(paneId, MCP_RECONNECT_COMMAND, 'mcp-reconnect', true)) return")
+    const injected = fn.indexOf("if (await injectPane(paneId, MCP_RECONNECT_COMMAND, 'mcp-reconnect', true)) {")
+    expect(injected).toBeGreaterThan(inPlace)
+    // A reconnect that went in takes the pane's toast and attention down.
+    expect(fn.slice(injected)).toMatch(/^[^\n]*\n\s*mcpReconnected\(paneId\)\n\s*return\n/)
     expect(fn.indexOf('rebuildPaneViaResume')).toBeGreaterThan(inPlace)
   })
 
