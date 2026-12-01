@@ -94,7 +94,9 @@ SET_MODEL_TOOLS = ["cli_set_model"]
 #: Registered after it: 0.2.51's commander tools (mcp_server/commander_tools.py).
 COMMANDER_TOOLS = ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
 #: Registered after them: 0.2.52's group chat tools (mcp_server/group_chat_tools.py).
-GROUP_CHAT_TOOLS = ["group_list", "group_read", "group_say", "group_pass", "group_summary"]
+GROUP_CHAT_TOOLS = ["group_list", "group_read", "group_say", "group_pass", "group_summary",
+                    "group_moderate_start", "group_moderate_next", "group_moderate_converge",
+                    "group_moderate_end", "group_intervene"]
 #: Tools the built-in Navide plugins install at startup (navide.plans, navide.skills,
 #: navide.shipped-log).
 PLUGIN_PREFIXES = ("plan_", "skills_", "ship_log_")

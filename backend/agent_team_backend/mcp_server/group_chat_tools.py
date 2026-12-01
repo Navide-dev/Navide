@@ -177,3 +177,101 @@ async def group_summary(chat_id: str, text: str, ctx: Context) -> dict[str, Any]
     except GroupChatInvalid as err:
         return _refused(err)
     return {"ok": True, "seq": msg.seq}
+
+
+# ── the commander's tools ──────────────────────────────────────────────────
+#
+# Only the chat's commander (its commander record's current pane, or the member
+# the user made this chat's commander) can call these; every call leaves a
+# "🎙 指揮：<action>｜理由：<reason>" line in the chat. None of them changes a
+# member's permissions, account or mode: they decide who speaks next, nothing
+# else.
+
+
+async def _commander_call(ctx: Context, chat_id: str, run: Any) -> dict[str, Any]:
+    me, error = _me(ctx)
+    if error:
+        return error
+    eng = group_chat_ws.engine()
+    try:
+        await asyncio.to_thread(eng.store.get, chat_id)
+    except GroupChatNotFound:
+        return {"ok": False, "error_code": "group-chat-not-found", "error": f"no group chat {chat_id!r}"}
+    try:
+        return {"ok": True, **(await run(eng, me))}
+    except GroupChatInvalid as err:
+        return _refused(err)
+
+
+@core.server.tool()
+async def group_moderate_start(
+    chat_id: str, topic: str, order: list[str], reason: str, ctx: Context, word_limit: int = 150,
+    max_rounds: int = 0,
+) -> dict[str, Any]:
+    """Commander only: open a moderated segment in your group chat.
+
+    Use it when the members need to state a position one by one, split work, or
+    pick between proposals. `order` is the speaking order, member names (or
+    pane ids). Navide then hands the floor to one member at a time — only that
+    member receives the topic, the summary and this segment's messages — and
+    cuts each answer at `word_limit` characters. After `max_rounds` rounds (0 =
+    the chat's setting) or 80 % of the segment's budget (40 % of what is left of
+    the hour) you are asked for the conclusion. `reason` is shown in the chat.
+    Returns {ok, segment_id} or {ok: false, error_code?, error}.
+    """
+    async def run(eng: Any, me: str) -> dict[str, Any]:
+        seg = await eng.start_segment(chat_id, me, topic=topic or "", order=list(order or []), reason=reason or "",
+                                      word_limit=int(word_limit or 0), max_rounds=int(max_rounds or 0))
+        return {"segment_id": seg.id}
+
+    return await _commander_call(ctx, chat_id, run)
+
+
+@core.server.tool()
+async def group_moderate_next(chat_id: str, reason: str, ctx: Context) -> dict[str, Any]:
+    """Commander only: skip the member whose turn it is and give the floor to the next.
+    Returns {ok, turn, round} or {ok: false, error_code?, error}."""
+    async def run(eng: Any, me: str) -> dict[str, Any]:
+        seg = await eng.next_turn(chat_id, me, reason or "")
+        return {"turn": seg.turn, "round": seg.round}
+
+    return await _commander_call(ctx, chat_id, run)
+
+
+@core.server.tool()
+async def group_moderate_converge(chat_id: str, reason: str, ctx: Context) -> dict[str, Any]:
+    """Commander only: stop handing out the floor and converge. Navide then
+    sends you this segment's messages to write the conclusion with
+    group_moderate_end. Returns {ok, state} or {ok: false, error_code?, error}."""
+    async def run(eng: Any, me: str) -> dict[str, Any]:
+        seg = await eng.converge(chat_id, me, reason or "")
+        return {"state": seg.state}
+
+    return await _commander_call(ctx, chat_id, run)
+
+
+@core.server.tool()
+async def group_moderate_end(chat_id: str, conclusion: str, reason: str, ctx: Context) -> dict[str, Any]:
+    """Commander only: close the moderated segment with its conclusion (at most
+    300 characters; longer is cut). The conclusion is posted, merged into the
+    rolling summary, and the chat returns to free discussion.
+    Returns {ok, seq} or {ok: false, error_code?, error}."""
+    async def run(eng: Any, me: str) -> dict[str, Any]:
+        msg = await eng.end_segment(chat_id, me, conclusion or "", reason or "")
+        return {"seq": msg.seq}
+
+    return await _commander_call(ctx, chat_id, run)
+
+
+@core.server.tool()
+async def group_intervene(chat_id: str, action: str, reason: str, ctx: Context) -> dict[str, Any]:
+    """Commander only: a lighter intervention than a segment — ask for shorter
+    messages, ask one member to hold off for now — posted to the chat as
+    "🎙 指揮：<action>｜理由：<reason>". It is a note to the members, not a
+    switch: it changes no one's permissions, account or mode.
+    Returns {ok, seq} or {ok: false, error_code?, error}."""
+    async def run(eng: Any, me: str) -> dict[str, Any]:
+        msg = await eng.intervene(chat_id, me, action or "", reason or "")
+        return {"seq": msg.seq}
+
+    return await _commander_call(ctx, chat_id, run)

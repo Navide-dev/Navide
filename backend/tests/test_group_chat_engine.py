@@ -368,3 +368,150 @@ async def test_a_writer_answering_a_summary_request_otherwise_ends_the_request(e
     assert st.pending["p1"].kind == "summary" and st.summary_requested_at is not None
     await engine.say(cid, "p1", "I'd rather talk")
     assert st.summary_requested_at is None
+
+
+# ── batch 3: commander, moderated segments, presence ────────────────────────
+
+
+def led(engine: GroupChatEngine, **kw: Any) -> str:
+    return engine.store.create(name="team", members=["p1", "p2", "p3"], commander_kind="pane", commander_ref="p1",
+                               now=1_000_000, **kw).id
+
+
+async def free_all(engine: GroupChatEngine, cid: str) -> None:
+    engine._st(cid).pending.clear()
+    engine._st(cid).dirty.clear()
+
+
+async def test_only_the_commander_gets_its_notes_and_the_signals(engine, fake):
+    cid = led(engine)
+    await engine.post_user(cid, "U2 剩下的誰接？")
+    await settle()
+    lead, other = fake.to("p1")[0], fake.to("p2")[0]
+    assert "指揮提示" in lead and "需要大家表態" in lead and "group_moderate_start" in lead
+    assert "指揮提示" not in other
+
+
+async def test_a_commander_in_mention_mode_still_hears_a_signal(engine, fake):
+    cid = led(engine)
+    engine.store.set_member(cid, "p1", mode="mention")
+    await engine.post_user(cid, "hello")
+    await settle()
+    assert fake.to("p1") == []
+    await free_all(engine, cid)
+    await engine.post_user(cid, "要不要先做後端？")
+    await settle()
+    assert len(fake.to("p1")) == 1
+
+
+async def test_a_segment_hands_the_floor_one_member_at_a_time(engine, fake):
+    cid = led(engine)
+    with pytest.raises(GroupChatInvalid):
+        await engine.start_segment(cid, "p2", topic="誰接 U2", order=["beta"], reason="x")
+    seg = await engine.start_segment(cid, "p1", topic="誰接 U2", order=["beta", "@gamma"], reason="有人問誰接",
+                                     word_limit=20, max_rounds=1)
+    await settle()
+    notice = [x for x in engine.store.messages(cid) if x.kind == "moderation"][0]
+    assert notice.text.startswith("🎙 指揮：開主持段「誰接 U2」") and "理由：有人問誰接" in notice.text
+    assert len(fake.to("p2")) == 1 and "主題：誰接 U2" in fake.to("p2")[0] and fake.to("p3") == []
+    with pytest.raises(GroupChatInvalid):
+        await engine.say(cid, "p3", "我插話")
+    await engine.say(cid, "p2", "我接，" + "字" * 40)
+    await settle()
+    said = [x for x in engine.store.messages(cid) if x.sender == "p2"][0]
+    assert said.segment_id == seg.id and said.text.endswith(TRUNCATED_MARK)
+    assert len(fake.to("p3")) == 1 and "我接" in fake.to("p3")[0]
+    await engine.pass_(cid, "p3")
+    await settle()
+    # One round only: the commander is asked to conclude.
+    assert engine.store.active_segment(cid).state == "closing"
+    assert any("主持段收斂" in t for t in fake.to("p1"))
+    await engine.end_segment(cid, "p1", "beta 接 U2", "輪數到頂")
+    await settle()
+    assert engine.store.active_segment(cid) is None
+    assert engine.store.segments(cid)[0].conclusion == "beta 接 U2"
+    assert "【結論】誰接 U2：beta 接 U2" in engine.store.get(cid).summary
+    # Free discussion again: the conclusion reaches the members.
+    assert any("beta 接 U2" in t for t in fake.to("p3")[1:])
+
+
+async def test_the_user_during_a_segment_reaches_the_commander_only(engine, fake):
+    cid = led(engine)
+    await engine.start_segment(cid, "p1", topic="t", order=["beta", "gamma"], reason="r")
+    await settle()
+    fake.sent.clear()
+    await engine.post_user(cid, "現在開始收斂")
+    await settle()
+    assert [p for p, _ in fake.sent] == ["p1"]
+
+
+async def test_a_segment_converges_at_80_percent_of_its_budget(engine, fake):
+    cid = led(engine, budget_per_hour=10_000)
+    seg = await engine.start_segment(cid, "p1", topic="t", order=["beta", "gamma"], reason="r", max_rounds=9)
+    await settle()
+    engine.store.record_delivery(cid, "p2", int(seg.budget_tokens * 0.8), segment_id=seg.id, now=int(fake.now))
+    await engine.say(cid, "p2", "ok")
+    await settle()
+    assert engine.store.active_segment(cid).state == "closing"
+    assert any("主持段用量已到" in x.text for x in engine.store.messages(cid) if x.kind == "moderation")
+
+
+async def test_the_commander_can_skip_converge_and_intervene_on_record(engine, fake):
+    cid = led(engine)
+    await engine.start_segment(cid, "p1", topic="t", order=["beta", "gamma"], reason="r")
+    await settle()
+    await engine.next_turn(cid, "p1", "beta 在忙")
+    await settle()
+    assert len(fake.to("p3")) == 1
+    await engine.converge(cid, "p1", "使用者要求")
+    await engine.end_segment(cid, "p1", "結論", "完成")
+    await settle()
+    await free_all(engine, cid)
+    fake.sent.clear()
+    await engine.intervene(cid, "p1", "請精簡到三行", "論點重複")
+    await settle()
+    lines = [x.text for x in engine.store.messages(cid) if x.kind == "moderation"]
+    assert "🎙 指揮：略過 beta，換下一位｜理由：beta 在忙" in lines
+    assert "🎙 指揮：請精簡到三行｜理由：論點重複" in lines
+    assert sorted(p for p, _ in fake.sent) == ["p2", "p3"]
+    with pytest.raises(GroupChatInvalid):
+        await engine.intervene(cid, "p2", "x", "y")
+
+
+async def test_commander_offline_pauses_the_segment_and_coming_back_resumes_it(engine, fake):
+    cid = led(engine)
+    await engine.start_segment(cid, "p1", topic="t", order=["beta", "gamma"], reason="r")
+    await settle()
+    await engine.tick()  # first look: online, nothing said
+    fake.panes["p1"]["online"] = False
+    await engine.tick()
+    texts = [x.text for x in engine.store.messages(cid) if x.kind == "system"]
+    assert "指揮離線。" in texts and "回到自由討論。" in texts
+    assert engine.store.active_segment(cid).state == "paused"
+    # Paused: free discussion rules again.
+    await engine.say(cid, "p3", "自由發言")
+    await free_all(engine, cid)
+    fake.sent.clear()
+    fake.panes["p1"]["online"] = True
+    await engine.tick()
+    await settle()
+    assert engine.store.active_segment(cid).state == "active"
+    assert [p for p, _ in fake.sent] == ["p2"]
+
+
+async def test_ask_policy_tells_the_window(engine, fake):
+    cid = led(engine, offline_policy="ask")
+    await engine.tick()
+    fake.panes["p1"]["online"] = False
+    await engine.tick()
+    assert any(e["type"] == "group_chat.commander_offline" for e in fake.events)
+
+
+async def test_a_commander_record_follows_its_body_to_a_new_pane(engine, fake):
+    cid = engine.store.create(name="team", members=["p1", "p2"], commander_kind="commander", commander_ref="c1",
+                              now=1_000_000).id
+    fake.commanders["c1"] = "p1"
+    assert (await engine.view(cid))["commander_pane"] == "p1"
+    fake.commanders["c1"] = "p2"
+    assert (await engine.view(cid))["commander_pane"] == "p2"
+    await engine.start_segment(cid, "p2", topic="t", order=["alpha"], reason="r")
