@@ -13275,5 +13275,84 @@
     "bot": {
       "menu": "Navide bot"
     }
+  },
+  "groupChat": {
+    "list": {
+      "title": "Trò chuyện nhóm",
+      "new": "＋ Cuộc trò chuyện mới",
+      "empty": "Chưa có cuộc trò chuyện nhóm nào. Tạo một cuộc để vài khung cùng thảo luận ở một chỗ.",
+      "error": "Không tải được trò chuyện nhóm: {error}",
+      "sub": "{count} thành viên · do {name} điều phối",
+      "sub-free": "{count} thành viên · thảo luận tự do",
+      "sub-commander-offline": "{count} thành viên · người điều phối ngoại tuyến"
+    },
+    "commander": {
+      "title": "Người điều phối",
+      "none": "Không có người điều phối",
+      "offline": "{name} (ngoại tuyến)"
+    },
+    "quiet": "Yên lặng",
+    "usage": {
+      "label": "Mức dùng {pct}%",
+      "title": "Đã dùng {used}/{total} token trong giờ này"
+    },
+    "segment": {
+      "tag": "Đang điều phối"
+    },
+    "panel": {
+      "members": "{count} thành viên",
+      "commander": "Người điều phối: {name}",
+      "close": "Đóng"
+    },
+    "member": {
+      "focus": "Chuyển đến khung này",
+      "mention-only": "Chỉ nhận tin nhắc tên bằng {'@'}",
+      "mode-all": "Mọi tin nhắn",
+      "mode-mention": "Chỉ khi được {'@'}",
+      "used": "Đã dùng {tokens} token"
+    },
+    "settings": {
+      "title": "Cài đặt cuộc trò chuyện",
+      "commander": "Người điều phối",
+      "budget": "Ngân sách mỗi giờ (token)",
+      "offline": "Khi người điều phối ngoại tuyến",
+      "modes": "Mỗi thành viên nhận gì",
+      "delete": "Xóa cuộc trò chuyện",
+      "delete-confirm": "Tin nhắn của cuộc trò chuyện sẽ bị xóa. Các khung thành viên không bị ảnh hưởng.",
+      "cancel": "Hủy",
+      "save": "Lưu"
+    },
+    "offline": {
+      "free": "Quay lại thảo luận tự do",
+      "ask": "Nhắc tôi chọn người điều phối khác"
+    },
+    "thread": {
+      "you": "Bạn",
+      "system": "Hệ thống",
+      "summary": "Tóm tắt",
+      "empty": "Chưa có tin nhắn. Hãy nói gì đó hoặc {'@'} một thành viên.",
+      "pass": "{name} không có gì thêm",
+      "summary-updated": "{name} đã cập nhật tóm tắt"
+    },
+    "composer": {
+      "placeholder": "Nhắn vào cuộc trò chuyện, {'@'} để nhắc tên (Enter gửi, Shift+Enter xuống dòng)",
+      "send": "Gửi"
+    },
+    "create": {
+      "title": "Cuộc trò chuyện nhóm mới",
+      "name": "Tên cuộc trò chuyện",
+      "name-placeholder": "vd: thảo luận thiết kế 0.2.52",
+      "name-required": "Nhập tên cuộc trò chuyện",
+      "members": "Thành viên (tham gia theo thứ tự bạn đánh dấu)",
+      "no-panes": "Không có khung nào đang mở để thêm.",
+      "commander": "Người điều phối",
+      "commander-first": "{name} (thành viên đầu tiên)",
+      "commander-hint": "Người điều phối thường chỉ lắng nghe, khi cần thì điều phối một đoạn (chủ đề và thứ tự phát biểu), xong lại quay về thảo luận tự do.",
+      "no-commander-hint": "Không có người điều phối thì cuộc trò chuyện luôn là thảo luận tự do giữa các thành viên.",
+      "budget": "Ngân sách mỗi giờ (token)",
+      "rounds": "Số vòng mỗi đoạn điều phối",
+      "cancel": "Hủy",
+      "submit": "Tạo"
+    }
   }
 }

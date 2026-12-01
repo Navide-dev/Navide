@@ -13275,5 +13275,84 @@
     "bot": {
       "menu": "Navide bot"
     }
+  },
+  "groupChat": {
+    "list": {
+      "title": "グループチャット",
+      "new": "＋ 新規チャット",
+      "empty": "グループチャットはまだありません。作成すると、複数のペインが一か所で自由に話し合えます。",
+      "error": "グループチャットを読み込めません：{error}",
+      "sub": "メンバー {count} 人 · 指揮 {name}",
+      "sub-free": "メンバー {count} 人 · 自由討論",
+      "sub-commander-offline": "メンバー {count} 人 · 指揮オフライン"
+    },
+    "commander": {
+      "title": "指揮",
+      "none": "指揮なし",
+      "offline": "{name}（オフライン）"
+    },
+    "quiet": "静か",
+    "usage": {
+      "label": "使用量 {pct}%",
+      "title": "この 1 時間で {used}／{total} tokens 使用"
+    },
+    "segment": {
+      "tag": "司会中"
+    },
+    "panel": {
+      "members": "メンバー {count} 人",
+      "commander": "指揮：{name}",
+      "close": "閉じる"
+    },
+    "member": {
+      "focus": "このペインへ移動",
+      "mention-only": "{'@'} メンションのみ受信",
+      "mode-all": "すべてのメッセージ",
+      "mode-mention": "{'@'} メンションのみ",
+      "used": "{tokens} tokens 使用"
+    },
+    "settings": {
+      "title": "チャット設定",
+      "commander": "指揮",
+      "budget": "1 時間あたりの予算（tokens）",
+      "offline": "指揮がオフラインのとき",
+      "modes": "メンバーの受信方法",
+      "delete": "チャットを削除",
+      "delete-confirm": "メッセージ履歴も削除されます。メンバーのペインには影響しません。",
+      "cancel": "キャンセル",
+      "save": "保存"
+    },
+    "offline": {
+      "free": "自由討論に戻る",
+      "ask": "別の指揮を選ぶよう知らせる"
+    },
+    "thread": {
+      "you": "あなた",
+      "system": "システム",
+      "summary": "要約",
+      "empty": "まだメッセージはありません。話しかけるか、{'@'} でメンバーを指名してください。",
+      "pass": "{name} は発言を見送りました",
+      "summary-updated": "{name} が要約を更新しました"
+    },
+    "composer": {
+      "placeholder": "メッセージを入力、{'@'} でメンバーを指名（Enter で送信、Shift+Enter で改行）",
+      "send": "送信"
+    },
+    "create": {
+      "title": "新規グループチャット",
+      "name": "チャット名",
+      "name-placeholder": "例：0.2.52 設計の相談",
+      "name-required": "チャット名を入力してください",
+      "members": "メンバー（チェックした順に参加）",
+      "no-panes": "追加できるペインがありません。",
+      "commander": "指揮",
+      "commander-first": "{name}（最初のメンバー）",
+      "commander-hint": "指揮はふだん見守り、必要なときに司会（テーマと発言順）を入れ、終わると自由討論に戻ります。",
+      "no-commander-hint": "指揮がいない場合、チャットはずっとメンバー同士の自由討論です。",
+      "budget": "1 時間あたりの予算（tokens）",
+      "rounds": "司会のラウンド数",
+      "cancel": "キャンセル",
+      "submit": "作成"
+    }
   }
 }

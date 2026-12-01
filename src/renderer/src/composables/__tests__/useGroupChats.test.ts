@@ -1,0 +1,86 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { createGroupChatStore, resetGroupChatsForTest } from '../useGroupChats'
+import { completeMention, mentionQuery, budgetRatio } from '../../lib/groupChat'
+import { chatView, message } from './groupChatFixtures'
+import { fakeBackend } from './commanderFixtures'
+
+function backend() {
+  return fakeBackend({
+    'group_chat.list': { chats: [chatView()] },
+    'group_chat.get': { chat: chatView(), messages: [message(1)], segments: [] },
+    'group_chat.post': (p: Record<string, unknown>) => ({ message: message(2, { sender: 'user', sender_name: '', text: String(p.text) }) }),
+    'group_chat.delete': { id: 'g1' },
+  })
+}
+
+describe('useGroupChats', () => {
+  afterEach(() => resetGroupChatsForTest())
+
+  it('lists the chats once bound and loads the thread when one opens', async () => {
+    const store = createGroupChatStore()
+    const be = backend()
+    store.bind(be)
+    await flushPromises()
+    expect(store.chats.value.map((c) => c.id)).toEqual(['g1'])
+    store.open('g1')
+    await flushPromises()
+    expect(store.current.value?.name).toBe('team')
+    expect(store.thread.value.map((m) => m.seq)).toEqual([1])
+    store.unbind()
+  })
+
+  it('appends live messages for the open chat only, once each', async () => {
+    const store = createGroupChatStore()
+    const be = backend()
+    store.bind(be)
+    store.open('g1')
+    await flushPromises()
+    be.emit('group_chat.message', { chat_id: 'g1', message: message(3) })
+    be.emit('group_chat.message', { chat_id: 'g1', message: message(3) })
+    be.emit('group_chat.message', { chat_id: 'other', message: message(9) })
+    expect(store.thread.value.map((m) => m.seq)).toEqual([1, 3])
+    store.unbind()
+  })
+
+  it('posts the user message and shows it right away', async () => {
+    const store = createGroupChatStore()
+    const be = backend()
+    store.bind(be)
+    store.open('g1')
+    await flushPromises()
+    expect(await store.post('g1', '  hello @beta ')).toBe(true)
+    expect(be.sent.find((s) => s.type === 'group_chat.post')?.payload).toEqual({ id: 'g1', text: 'hello @beta' })
+    expect(store.thread.value.at(-1)?.sender).toBe('user')
+    expect(await store.post('g1', '   ')).toBe(false)
+    store.unbind()
+  })
+
+  it('drops a deleted chat and closes its panel', async () => {
+    const store = createGroupChatStore()
+    const be = backend()
+    store.bind(be)
+    store.open('g1')
+    await flushPromises()
+    be.emit('group_chat.changed', { chat_id: 'g1', chat: null })
+    expect(store.chats.value).toEqual([])
+    expect(store.openId.value).toBe('')
+    store.unbind()
+  })
+})
+
+describe('groupChat helpers', () => {
+  it('finds and completes the @handle being typed', () => {
+    expect(mentionQuery('hi @be')).toBe('be')
+    expect(mentionQuery('@')).toBe('')
+    expect(mentionQuery('mail a@b')).toBeNull()
+    expect(mentionQuery('hi @beta done')).toBeNull()
+    expect(completeMention('hi @be', 'beta')).toBe('hi @beta ')
+  })
+
+  it('reports usage as a 0..1 ratio', () => {
+    expect(budgetRatio({ used_last_hour: 40_000, budget_per_hour: 50_000 })).toBe(0.8)
+    expect(budgetRatio({ used_last_hour: 90_000, budget_per_hour: 50_000 })).toBe(1)
+  })
+})

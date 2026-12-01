@@ -13275,5 +13275,84 @@
     "bot": {
       "menu": "Navide bot"
     }
+  },
+  "groupChat": {
+    "list": {
+      "title": "群组频道",
+      "new": "＋ 新建频道",
+      "empty": "还没有群组频道。新建一个，让几个分格在同一处自由讨论。",
+      "error": "读取群组频道失败：{error}",
+      "sub": "{count} 位成员 · 指挥 {name}",
+      "sub-free": "{count} 位成员 · 自由讨论",
+      "sub-commander-offline": "{count} 位成员 · 指挥离线"
+    },
+    "commander": {
+      "title": "指挥",
+      "none": "不设指挥",
+      "offline": "{name}（离线）"
+    },
+    "quiet": "已安静",
+    "usage": {
+      "label": "用量 {pct}%",
+      "title": "本小时已用 {used}／{total} tokens"
+    },
+    "segment": {
+      "tag": "主持中"
+    },
+    "panel": {
+      "members": "{count} 位成员",
+      "commander": "指挥：{name}",
+      "close": "关闭"
+    },
+    "member": {
+      "focus": "切到这个分格",
+      "mention-only": "只收 {'@'} 点名的消息",
+      "mode-all": "收所有消息",
+      "mode-mention": "只收 {'@'} 点名",
+      "used": "已用 {tokens} tokens"
+    },
+    "settings": {
+      "title": "频道设置",
+      "commander": "指挥",
+      "budget": "每小时预算（tokens）",
+      "offline": "指挥离线时",
+      "modes": "成员收信方式",
+      "delete": "删除频道",
+      "delete-confirm": "删除后消息记录一并移除，成员分格不受影响。",
+      "cancel": "取消",
+      "save": "保存"
+    },
+    "offline": {
+      "free": "回到自由讨论",
+      "ask": "请我另选指挥"
+    },
+    "thread": {
+      "you": "你",
+      "system": "系统",
+      "summary": "摘要",
+      "empty": "还没有消息。说点什么，或用 {'@'} 点名成员。",
+      "pass": "{name} 选择不发言",
+      "summary-updated": "{name} 更新了摘要"
+    },
+    "composer": {
+      "placeholder": "输入消息，用 {'@'} 点名成员（Enter 发送，Shift+Enter 换行）",
+      "send": "发送"
+    },
+    "create": {
+      "title": "新建群组频道",
+      "name": "频道名称",
+      "name-placeholder": "例如：0.2.52 设计讨论",
+      "name-required": "请输入频道名称",
+      "members": "成员（按勾选顺序加入）",
+      "no-panes": "目前没有可以加入的分格。",
+      "commander": "指挥",
+      "commander-first": "{name}（第一位成员）",
+      "commander-hint": "指挥平时只观察，需要时插入一段主持（主题＋发言顺序），结束后回到自由讨论。",
+      "no-commander-hint": "没有指挥时，频道一直是成员之间的自由讨论。",
+      "budget": "每小时预算（tokens）",
+      "rounds": "主持轮数上限",
+      "cancel": "取消",
+      "submit": "创建"
+    }
   }
 }
