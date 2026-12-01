@@ -62,7 +62,7 @@ async def _scheduler_jobs_naming(workspace_path: str, name: str) -> list[str]:
 
 
 @core.server.tool()
-async def cli_rename_pane(target: str, new_name: str, ctx: Context, pane_id: str = "") -> dict[str, Any]:
+async def cli_rename_pane(target: core.PaneAddress, new_name: str, ctx: Context, pane_id: str = "") -> dict[str, Any]:
     """Rename a CLI pane: its title and the name other panes address it by.
 
     The same rename as double-clicking the pane's title: the same checks
