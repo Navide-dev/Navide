@@ -172,3 +172,87 @@ async def test_a_reply_to_another_message_is_quoted_as_before(pdf_env: Env, ws: 
     await _reply(pdf_env, m, f"---ATTACH--- {ws}/out/chart.png")
     await _reply_to(pdf_env, "unknown", "hm", quoted="hello")
     assert pdf_env.fake.delivered[-1][1] == "[Replying to navide_bot]\n> hello\nhm"
+
+
+# ── first-figure preview (plan_dc6ac2 A4) ─────────────────────────────────────
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"figure"
+_FIGURE = '<div class="rb-block" data-block-id="chain" data-block-type="flow"><svg></svg></div>'
+
+
+class PreviewHost(Host):
+    def __init__(self, preview: bytes | None = PNG) -> None:
+        super().__init__()
+        self.preview = preview
+        self.preview_paths: list[Path | None] = []
+
+    async def __call__(self, html_path: Path, pdf_path: Path, timeout_ms: int,
+                       preview_path: Path | None = None) -> dict[str, Any]:
+        self.preview_paths.append(preview_path)
+        answer = await super().__call__(html_path, pdf_path, timeout_ms)
+        if preview_path is not None and self.preview is not None:
+            preview_path.write_bytes(self.preview)
+            return {**answer, "preview": True}
+        return answer
+
+
+def _figure_plan(ws: Path) -> Path:
+    f = _plan(ws)
+    f.write_text(f.read_text("utf-8").replace("報告", f"報告{_FIGURE}"), "utf-8")
+    return f
+
+
+@pytest.fixture
+def photo_env(media_env: Env, tmp_path: Path) -> Env:
+    media_env.host = PreviewHost()
+    media_env.m._seams = dataclasses.replace(media_env.m._seams, pdf_root=lambda: tmp_path / "channels-pdf",
+                                             render_pdf=lambda *a, **k: media_env.host(*a, **k))
+    media_env.photos = []
+
+    async def send_photo(loc, fh, filename: str) -> list[str]:
+        media_env.photos.append((fh.read(), filename))
+        return ["p1"]
+
+    media_env.tg.send_photo = send_photo
+    return media_env
+
+
+async def test_a_report_with_a_figure_sends_its_preview_after_the_pdf(photo_env: Env, ws: Path,
+                                                                      tmp_path: Path) -> None:
+    m = Media(photo_env.tg)
+    await _reply(photo_env, m, f"---ATTACH--- {_figure_plan(ws)}")
+    assert m.files[0][1:] == (PDF, "channel-communication-upgrade_37afb4.pdf")
+    assert photo_env.photos == [(PNG, "channel-communication-upgrade_37afb4.png")]
+    assert photo_env.host.preview_paths[0].name == pdf.PREVIEW_NAME
+    assert list((tmp_path / "channels-pdf").iterdir()) == []
+
+
+async def test_a_report_without_a_figure_asks_for_no_preview(photo_env: Env, ws: Path) -> None:
+    m = Media(photo_env.tg)
+    await _reply(photo_env, m, f"---ATTACH--- {_plan(ws)}")
+    assert len(m.files) == 1 and photo_env.photos == []
+    assert photo_env.host.preview_paths == [None]
+
+
+@pytest.mark.parametrize("preview", [None, b"not a png"])
+async def test_no_usable_preview_still_sends_the_pdf(photo_env: Env, ws: Path, preview: bytes | None) -> None:
+    photo_env.host.preview = preview
+    m = Media(photo_env.tg)
+    await _reply(photo_env, m, f"---ATTACH--- {_figure_plan(ws)}")
+    assert len(m.files) == 1 and photo_env.photos == []
+
+
+async def test_a_failed_preview_upload_keeps_the_pdf(photo_env: Env, ws: Path) -> None:
+    async def broken(loc, fh, filename: str) -> list[str]:
+        raise RuntimeError("sendPhoto refused")
+
+    photo_env.tg.send_photo = broken
+    m = Media(photo_env.tg)
+    await _reply(photo_env, m, f"---ATTACH--- {_figure_plan(ws)}")
+    assert m.files[0][2] == "channel-communication-upgrade_37afb4.pdf"
+
+
+async def test_a_chat_without_photos_asks_for_no_preview(pdf_env: Env, ws: Path) -> None:
+    m = Media(pdf_env.tg)
+    await _reply(pdf_env, m, f"---ATTACH--- {_figure_plan(ws)}")
+    assert len(m.files) == 1 and len(pdf_env.host.calls) == 1

@@ -334,7 +334,7 @@ class Seams:
     # () -> where HTML attachments are printed to PDF (channels.pdf)
     pdf_root: Callable[[], Path] = lambda: _default_pdf_root()
     # (html_path, pdf_path, timeout_ms) -> {ok, error_code?}: the Host prints a PDF
-    render_pdf: Callable[[Path, Path, int], Awaitable[dict[str, Any]]] = pdf.request_host
+    render_pdf: Callable[..., Awaitable[dict[str, Any]]] = pdf.request_host
     # pane_id -> {until: ms | None, buffer: str}: the pane's usage-limit reading and screen
     # tail, via the UI probe; read-only, never a quota fetch
     limit_info: Callable[[str], Awaitable[dict[str, Any]]] = lambda _pane_id: _no_limit()
@@ -3497,8 +3497,10 @@ class ChannelManager:
             if remaining <= 0:
                 failure = "budget"
             else:
+                send_photo = getattr(adapter, "send_photo", None)
                 async with pdf.converted(data, self._seams.pdf_root(), self._seams.render_pdf,
-                                         min(pdf.TIMEOUT_S, remaining)) as result:
+                                         min(pdf.TIMEOUT_S, remaining),
+                                         preview=callable(send_photo)) as result:
                     failure = result.failure
                     if result.path is not None and limit and result.size > limit:
                         failure = "too_large"
@@ -3506,8 +3508,11 @@ class ChannelManager:
                         fd = os.open(result.path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
                         with os.fdopen(fd, "rb") as fh:
                             # The adapter reads the PDF before the context removes it.
-                            return await adapter.send_file(loc, fh, f"{path.stem}.pdf", caption=self._caption_for(
-                                loc, report.caption(card.sent_as("pdf", result.size, result.pages), lang))), card.title
+                            ids = await adapter.send_file(loc, fh, f"{path.stem}.pdf", caption=self._caption_for(
+                                loc, report.caption(card.sent_as("pdf", result.size, result.pages), lang)))
+                        if result.preview is not None and callable(send_photo):
+                            ids = ids + await self._send_preview(send_photo, loc, result.preview, path.stem)
+                        return ids, card.title
             opened.fh.seek(0)
             card = card.sent_as(kind, opened.size, failure=failure)
         else:
@@ -3519,6 +3524,18 @@ class ChannelManager:
         # The adapter reads the file already open: a swap after the check cannot change it.
         return await adapter.send_file(loc, opened.fh, path.name,
                                        caption=self._caption_for(loc, report.caption(card, lang))), card.title
+
+    async def _send_preview(self, send_photo: Callable[..., Awaitable[list[str]]], loc: Location,
+                            preview: Path, stem: str) -> list[str]:
+        """Post the report's first figure as an inline image after its PDF; the PDF
+        already went, so a failure here is only logged."""
+        try:
+            fd = os.open(preview, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+            with os.fdopen(fd, "rb") as fh:
+                return await send_photo(loc, fh, f"{stem}.png")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("channels: sending a report preview to %s failed: %s", loc.key(), redact.redact_text(str(exc)))
+            return []
 
     def _quote_trusted(self, msg: InboundMessage) -> bool:
         """The replied-to message may be quoted into the pane (see ``_with_reply_quote``)."""

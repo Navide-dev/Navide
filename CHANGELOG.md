@@ -2,6 +2,12 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Report figures from data (0.2.52): agents can put charts into a plan as data instead of hand-written SVG. `plan_create` takes an optional `template` (`investigation`, `proposal`, `release`) and `blocks`, and three new MCP tools — `plan_set_block`, `plan_remove_block` and `plan_check_blocks` — change one figure by id or validate figures without writing; invalid data writes nothing and says which field to fix. The Plans plugin (1.2.0 or later) renders them; without it these calls fail clearly instead of dropping the figures. The workspace plan spec moves to v3 with the report-block rules, and a workspace's `_spec.md` is upgraded only when it is an unedited copy an earlier Navide provisioned. When a report with a figure is sent to Telegram as a PDF, its first figure also arrives as an inline image, so the chat shows it without opening the PDF.
+
 ## [0.2.51] — 2026-12-01
 
 ### Added
