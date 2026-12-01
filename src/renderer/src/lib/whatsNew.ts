@@ -137,6 +137,10 @@ export const WHATS_NEW_CHROME = {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     version: '0.2.51',
+    videos: [
+      { url: 'https://youtu.be/n1NNKBRgR6s', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/u0CUutvy8Pc', kind: 'shorts' },
+    ],
     title: {
       'zh-TW': 'Navide bot 指揮上線、美化檢視跟終端一樣好用，記憶體吃緊時自動自救',
       'en-US': 'Navide Bot Commanders, a Formatted View That Works Like Terminal, and Self-Rescue When Memory Runs Short',
