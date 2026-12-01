@@ -114,6 +114,13 @@ def test_a_rebuilt_pane_keeps_its_seat(store):
     assert store.get(chat.id).commander_ref == "p1b"
 
 
+def test_a_rebuilt_pane_keeps_its_place_in_every_segment(store):
+    chat = store.create(name="A", members=["p1", "p2"], commander_kind="pane", commander_ref="p1")
+    seg = store.start_segment(chat.id, topic="t", order=["p2", "p1"])
+    store.rename_member("p2", "p2b")
+    assert store.segment(seg.id).order == ["p2b", "p1"]
+
+
 def test_everything_survives_a_reopen(tmp_path):
     path = tmp_path / "navide.db"
     first = GroupChatStore(Database(path))

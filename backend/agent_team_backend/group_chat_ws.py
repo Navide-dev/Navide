@@ -203,7 +203,7 @@ async def group_chat_get(session: Any, msg_id: str, msg_type: str, payload: dict
                                            limit=max(1, min(int(payload.get("limit") or 200), 1000)))
         segments = await asyncio.to_thread(eng.store.segments, chat_id)
         return {"chat": view, "messages": [m.to_dict() for m in messages],
-                "segments": [s.to_dict() for s in segments]}
+                "segments": [eng.segment_view(s) for s in segments]}
 
     answer = await _guard(session, msg_id, msg_type, run())
     if answer is not None:

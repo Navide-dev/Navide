@@ -92,7 +92,10 @@ function showSegment(id: string): void {
   void nextTick(() => document.getElementById(`gcp-seg-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
 }
 
-const orderNames = (seg: GroupSegment): string => seg.order.map((p) => names.value.get(p) || p).join(' → ')
+/** A speaker no longer in the member list keeps the name it last spoke under. */
+const spokenNames = computed(() => new Map(store.thread.value.filter((m) => m.sender && m.sender_name).map((m) => [m.sender, m.sender_name])))
+const orderNames = (seg: GroupSegment): string =>
+  seg.order.map((p) => names.value.get(p) || spokenNames.value.get(p) || p).join(' → ')
 const segment = computed(() => (chat.value?.segment && chat.value.segment.state !== 'ended' ? chat.value.segment : null))
 const segmentState = computed(() => {
   const seg = segment.value
