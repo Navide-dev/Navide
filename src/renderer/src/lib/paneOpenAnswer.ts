@@ -32,6 +32,22 @@ export function paneOpenAnswer(opts: {
   return { realized, reason, paneId: opts.paneId, launchedSessionId: opts.launchedSessionId ?? null }
 }
 
+/** Wait out a realize still running for `pane`: under its own id, or under the placeholder id
+ *  it replaced (a restore keys its realize by the placeholder). A restore marks the pane
+ *  realized and registers it before it records the session it launched it on — it still
+ *  awaits the backend's record in between — so an answer read in that gap carries no
+ *  session, and a wake that requires the saved conversation refuses a pane that has it.
+ *  Never rejects: a failed realize is answered from the pane as it stands. */
+export async function realizeSettled(
+  pane: { id: string; formerPaneIds?: readonly string[] },
+  inFlight: (id: string) => Promise<unknown> | undefined,
+): Promise<void> {
+  for (const id of [pane.id, ...(pane.formerPaneIds ?? [])]) {
+    const pending = inFlight(id)
+    if (pending) await pending.catch(() => undefined)
+  }
+}
+
 /** A pane as far as "who runs which conversation" goes: a realized pane's own session, or
  *  the session a placeholder would be restored onto (normalized either way). */
 export interface SessionHolder {

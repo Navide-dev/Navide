@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, sessionHeldElsewhere } from '../paneOpenAnswer'
+import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, realizeSettled, sessionHeldElsewhere } from '../paneOpenAnswer'
 
 describe('joinedRealizeOutcome', () => {
   it('turns a restore that opened fresh into a refusal for a caller that requires the saved conversation', () => {
@@ -90,5 +90,63 @@ describe('WakeClaims', () => {
     claims.settle('first', 'opened')
     claims.settle('second', 'session-open-elsewhere') // refused before it claimed anything
     expect(claims.holds('claude:sess-1')).toBe(true)
+  })
+})
+
+describe('realizeSettled (ui.pane.open on a pane a live reattach is still realizing)', () => {
+  // VM 0.2.52 (Windows arm64): a scheduled job's wake reopened the workspace, the window
+  // reattached the still-running CLI under a new pane id, and ui.pane.open landed while
+  // that realize still awaited the backend's record: realized, but no launched session
+  // recorded yet. The wake read a mismatch for the very conversation it asked for.
+  type Pane = { id: string; formerPaneIds?: string[]; launchedSessionId?: string }
+
+  function reattach(launchedOn: string | Error) {
+    const pane: Pane = { id: 'new-id', formerPaneIds: ['old-id'] }
+    let finish!: () => void
+    const realizing = new Promise<string>((resolve, reject) => {
+      finish = () => {
+        if (launchedOn instanceof Error) return reject(launchedOn)
+        pane.launchedSessionId = launchedOn
+        resolve('opened')
+      }
+    })
+    const inFlight = new Map<string, Promise<unknown>>([['old-id', realizing]])
+    return { pane, finish, inFlight }
+  }
+
+  async function answer(pane: Pane, inFlight: Map<string, Promise<unknown>>) {
+    await realizeSettled(pane, (id) => inFlight.get(id))
+    return paneOpenAnswer({ paneId: pane.id, reason: 'already-open', realized: true, requireResume: true,
+      launchedSessionId: pane.launchedSessionId })
+  }
+
+  it('answered without waiting, the reattached pane carries no session (the regression)', () => {
+    const { pane } = reattach('sess-1')
+    expect(paneOpenAnswer({ paneId: pane.id, reason: 'already-open', realized: true, requireResume: true,
+      launchedSessionId: pane.launchedSessionId }).launchedSessionId).toBeNull()
+  })
+
+  it('waits for the realize keyed by the replaced placeholder id and answers its session', async () => {
+    const { pane, finish, inFlight } = reattach('sess-1')
+    const answered = answer(pane, inFlight)
+    finish()
+    expect(await answered).toEqual({ realized: true, reason: 'already-open', paneId: 'new-id',
+      launchedSessionId: 'sess-1' })
+  })
+
+  it('still reports a fresh launch, so a wake for the saved conversation keeps refusing it', async () => {
+    const { pane, finish, inFlight } = reattach('')
+    const answered = answer(pane, inFlight)
+    finish()
+    expect((await answered).launchedSessionId).toBe('')
+  })
+
+  it('does not throw when the realize fails, and does not wait when none runs', async () => {
+    const failed = reattach(new Error('spawn failed'))
+    const answered = answer(failed.pane, failed.inFlight)
+    failed.finish()
+    expect((await answered).launchedSessionId).toBeNull()
+    const settled: Pane = { id: 'p', launchedSessionId: 'sess-2' }
+    expect((await answer(settled, new Map())).launchedSessionId).toBe('sess-2')
   })
 })

@@ -349,7 +349,7 @@ import {
 } from './lib/resumeBehavior'
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
 import { requestAgentPush } from './lib/agentPushRequest'
-import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, sessionHeldElsewhere, type SessionHolder } from './lib/paneOpenAnswer'
+import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, realizeSettled, sessionHeldElsewhere, type SessionHolder } from './lib/paneOpenAnswer'
 import { flushSettingsOnExit, initSettingsBackend, onSettingsChanged, settingsGet, settingsRemove, settingsSet } from '@navide/plugin-ui/shared'
 import { cliPermissionKey, launchBypassState, parseCliPermissionMode, skipPermissionFlagFor } from '@navide/plugin-shell'
 import { chooseLaunchCommand, cliCommandKey, cliEnvKey, spawnEnvOverride, type LaunchCommandSource } from '@navide/plugin-shell'
@@ -12860,6 +12860,9 @@ registerCommand('ui.pane.open', async (args) => {
   if (!pane) throw new Error(`unknown pane ${paneId}`)
   const required = requireResume === true
   if (pane.realized) {
+    // A live reattach (window reopened, CLI kept running) can be mid-realize here: answered
+    // before it records the launched session, a chat's wake read a mismatch and gave up.
+    await realizeSettled(pane, (id) => restoringPanePromises.get(id))
     return paneOpenAnswer({ paneId, reason: 'already-open', realized: true, requireResume: required,
       launchedSessionId: pane.launchedSessionId })
   }
