@@ -10130,11 +10130,19 @@ async function reconnectPaneMcp(paneId: string): Promise<void> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (pane?.agentKey === 'claude' && messagingHoldKey(paneId) === null) {
     if (await injectPane(paneId, MCP_RECONNECT_COMMAND, 'mcp-reconnect', true)) {
-      dismissMcpToast(notifyRestore, paneId)
+      mcpReconnected(paneId)
       return
     }
   }
-  if (await rebuildPaneViaResume(paneId, { freshWhenNoTranscript: true }) === undefined) dismissMcpToast(notifyRestore, paneId)
+  if (await rebuildPaneViaResume(paneId, { freshWhenNoTranscript: true }) === undefined) mcpReconnected(paneId)
+}
+
+/** A pane's Navide tools are back (or the user's reconnect went in): its toast
+ *  goes, and so does the attention it raised — only that; an unseen done
+ *  keeps its badge. */
+function mcpReconnected(paneId: string): void {
+  dismissMcpToast(notifyRestore, paneId)
+  sysNotify.clearAttention(paneId)
 }
 
 /** Claude Code's in-place reconnect of Navide's server (wiring SERVER_NAME). */
@@ -19395,8 +19403,7 @@ backend.on('mcp.connected', (raw) => {
   const ev = raw as { pane_id?: string }
   const pane = panes.value.find((p) => p.id === ev?.pane_id)
   if (!pane) return
-  dismissMcpToast(notifyRestore, pane.id)
-  if (pane.mcpNeverConnected) sysNotify.markActive(pane.id)
+  mcpReconnected(pane.id)
   pane.mcpNeverConnected = false
 })
 

@@ -170,6 +170,37 @@ describe('Dock badge pending state — clear rules', () => {
     sys.forgetPane('badge-forget')
   })
 
+  it('clearAttention (tools reconnected) keeps an unseen done badge', () => {
+    const sys = useSystemNotify()
+    setWindowFocus(false)
+    const before = sys.pendingCount.value
+    sys.notifyPaneState('badge-mcp', 'done', 't', 'b')
+    sys.notifyPaneState('badge-mcp', 'attention', 'disconnected', 'b')
+    expect(notify).toHaveBeenCalledTimes(2)
+    sys.clearAttention('badge-mcp')
+    expect(sys.pendingCount.value).toBe(before + 1)
+    // Seeing the pane still clears it: the done was pending, not lost.
+    setWindowFocus(true)
+    sys.markSeen('badge-mcp')
+    expect(sys.pendingCount.value).toBe(before)
+    setWindowFocus(false)
+    sys.forgetPane('badge-mcp')
+  })
+
+  it('clearAttention drops an attention-only pane and re-arms its next attention', () => {
+    const sys = useSystemNotify()
+    setWindowFocus(false)
+    const before = sys.pendingCount.value
+    sys.notifyPaneState('badge-att', 'attention', 'disconnected', 'b')
+    sys.clearAttention('badge-att')
+    expect(sys.pendingCount.value).toBe(before)
+    sys.notifyPaneState('badge-att', 'attention', 'disconnected', 'b')
+    expect(notify).toHaveBeenCalledTimes(2)
+    sys.clearAttention('badge-never') // never pending: a no-op
+    expect(sys.pendingCount.value).toBe(before + 1)
+    sys.forgetPane('badge-att')
+  })
+
   it('forgetPane on a pane that was never pending is a no-op', () => {
     const sys = useSystemNotify()
     const before = sys.pendingCount.value
