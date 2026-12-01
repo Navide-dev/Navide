@@ -29,7 +29,7 @@ if half == "pre":
     say("=== DRIVER")
     for p in ("defaults", "setup", "bearer", "github", "form", "codex", "reset", "keystore", "cmdline"): run("drv.py", root, p)
     r = [json.loads(l) for l in open("results.jsonl", encoding="utf-8-sig")]
-    say(len(r), sum(x["pass"] for x in r)); [say(" FAIL", x["item"]) for x in r if not x["pass"]]
+    say(len(r), sum(x["pass"] is True for x in r)); [say(" " + x.get("status", "FAIL"), x["item"], x.get("reason", "")) for x in r if x["pass"] is not True]
     say("=== 0s"); touch("stub.log.instant"); y("adopt", "sw"); y("setup", "sw")
     for n in ("run1-0s", "run2-0s"): say(pick(y("go", "sw", "webhook", "done", n), "FAIL", "ends"))
     y("abort", "wa"); y("mcp", "wa", "pipeline_reset")
