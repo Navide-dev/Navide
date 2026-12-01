@@ -198,7 +198,7 @@ async def group_chat_get(session: Any, msg_id: str, msg_type: str, payload: dict
     async def run() -> dict[str, Any]:
         view = await eng.view(chat_id)
         messages = await asyncio.to_thread(eng.store.messages, chat_id, after_seq=int(payload.get("after_seq") or 0),
-                                           limit=min(int(payload.get("limit") or 200), 1000))
+                                           limit=max(1, min(int(payload.get("limit") or 200), 1000)))
         segments = await asyncio.to_thread(eng.store.segments, chat_id)
         return {"chat": view, "messages": [m.to_dict() for m in messages],
                 "segments": [s.to_dict() for s in segments]}

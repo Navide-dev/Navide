@@ -37,8 +37,9 @@ async def _member_chat(chat_id: str, pane_id: str) -> dict[str, Any] | None:
     """An error answer unless ``pane_id`` is a member of ``chat_id``."""
     eng = group_chat_ws.engine()
     try:
-        members = await asyncio.to_thread(eng.store.members, chat_id)
         await asyncio.to_thread(eng.store.get, chat_id)
+        # Followed through aliases: a pane rebuilt under a new id keeps its seat.
+        members = await eng.members(chat_id)
     except GroupChatNotFound:
         return {"ok": False, "error_code": "group-chat-not-found", "error": f"no group chat {chat_id!r}"}
     if pane_id not in [m.pane_id for m in members]:

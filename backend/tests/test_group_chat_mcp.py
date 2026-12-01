@@ -88,3 +88,12 @@ async def test_only_the_writer_updates_the_summary(eng: Any) -> None:
     assert refused["ok"] is False
     assert (await group_chat_tools.group_summary(cid, "摘要", _ctx("p1")))["ok"] is True
     assert eng.store.get(cid).summary == "摘要"
+
+
+async def test_a_rebuilt_pane_keeps_speaking(eng: Any) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2"]).id
+    agent_messaging.register("p1b", "alpha", "/ws/alpha", agent_key="claude")
+    agent_messaging.add_aliases("p1b", ["p1"], "/ws/alpha")
+    got = await group_chat_tools.group_say(cid, "still here", _ctx("p1b"))
+    assert got["ok"] is True
+    assert [m.pane_id for m in eng.store.members(cid)] == ["p1b", "p2"]

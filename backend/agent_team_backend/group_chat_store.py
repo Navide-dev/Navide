@@ -500,17 +500,32 @@ class GroupChatStore:
     # ── deliveries / budget ──
 
     def record_delivery(self, chat_id: str, pane_id: str, tokens: int, *, segment_id: str = "",
-                        now: int | None = None) -> None:
+                        now: int | None = None) -> int:
+        """Bill a packet to the chat; returns the row id (for undo_delivery)."""
         now = int(time.time()) if now is None else now
         with self.db.transaction() as cur:
             cur.execute("INSERT INTO group_chat_deliveries (chat_id, pane_id, tokens, segment_id, created_at)"
                         " VALUES (?, ?, ?, ?, ?)", (chat_id, pane_id, int(tokens), segment_id, now))
+            row_id = int(cur.lastrowid or 0)
             if segment_id:
                 cur.execute("UPDATE group_chat_segments SET used_tokens = used_tokens + ? WHERE id = ?",
                             (int(tokens), segment_id))
             # Rows older than a day are no use to an hourly budget.
             cur.execute("DELETE FROM group_chat_deliveries WHERE chat_id = ? AND created_at < ?",
                         (chat_id, now - 86_400))
+        return row_id
+
+    def undo_delivery(self, row_id: int) -> None:
+        """A packet that never reached its pane is not billed."""
+        with self.db.transaction() as cur:
+            row = cur.execute("SELECT tokens, segment_id FROM group_chat_deliveries WHERE rowid = ?",
+                              (int(row_id),)).fetchone()
+            if row is None:
+                return
+            cur.execute("DELETE FROM group_chat_deliveries WHERE rowid = ?", (int(row_id),))
+            if row[1]:
+                cur.execute("UPDATE group_chat_segments SET used_tokens = MAX(0, used_tokens - ?) WHERE id = ?",
+                            (int(row[0]), row[1]))
 
     def used_last_hour(self, chat_id: str, *, now: int | None = None) -> int:
         now = int(time.time()) if now is None else now
