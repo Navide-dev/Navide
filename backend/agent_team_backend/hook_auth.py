@@ -25,6 +25,7 @@ import secrets
 import threading
 from pathlib import Path
 
+from . import stat_cache
 from .applog import app_data_dir
 from .osplat import secret_files
 
@@ -49,6 +50,13 @@ def header_file() -> Path:
 
 
 def _read(path: Path) -> str:
+    """The stored value, reused while the file is unchanged (inode, size,
+    mtime, mode — so a widened mode is seen and hardened again). Every hook
+    request asks, on the event loop."""
+    return stat_cache.load("hook_auth", path, lambda: _read_file(path))
+
+
+def _read_file(path: Path) -> str:
     try:
         line = path.read_text(encoding="utf-8").strip()
     except OSError:
@@ -75,8 +83,10 @@ def _write(path: Path, value: str) -> None:
 def token() -> str:
     """The value a hook must present. Created on first use, kept on disk.
 
-    Uncached on purpose: tests isolate ``AGENT_TEAM_DATA_DIR`` per test, and a
-    process-wide cache would carry one test's secret into the next.
+    Not cached by process: tests isolate ``AGENT_TEAM_DATA_DIR`` per test, and
+    a process-wide cache would carry one test's secret into the next. The read
+    is memoised per file instead (``_read``), so a different data directory, or
+    a rewritten file, is read afresh.
     """
     path = app_data_dir() / FILENAME
     existing = _read(path)
