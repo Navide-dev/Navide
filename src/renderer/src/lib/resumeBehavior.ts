@@ -119,29 +119,55 @@ export function wasLiveAtLastLaunch(saved: { last_live_launch?: string }, previo
     saved.last_live_launch === previousLaunchId
 }
 
-/** Placeholders of one workspace whose CLI is still running in THIS backend:
- *  stamped with the current launch, which a CLI exit and an idle reclaim
- *  clear. Only a window reload produces them — the renderer rebuilt every pane
- *  as a placeholder while the backend kept the PTYs — so they reattach whatever
- *  the restore scope picks. Nothing while the launch id is unknown. */
-export function liveInThisLaunchIds(
-  panes: readonly {
-    id: string
-    workspacePath: string
-    realized?: boolean
-    deferredRestore?: { saved: { last_live_launch?: string } }
-  }[],
+/** sessionStorage key: per workspace, the launch in which this window last ran
+ *  a cold restore. sessionStorage outlives a window reload and nothing else. */
+export const COLD_RESTORE_LAUNCH_STORAGE_KEY = 'agentTeam.coldRestoreLaunch'
+
+/** Record a cold restore of `workspacePath` in this launch; true when this
+ *  window already ran one in the same launch — a reload. A reload kept the
+ *  backend and every CLI in it: the placeholders it rebuilt are either CLIs to
+ *  take back or panes the user had left closed, never a restore to run again.
+ *  An unknown launch or unusable storage reads as a first open (the restore
+ *  behaves as it always did). */
+export function noteColdRestore(
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null,
   workspacePath: string,
-  currentLaunchId: unknown,
-): string[] {
-  if (typeof currentLaunchId !== 'string' || currentLaunchId === '') return []
+  launchId: unknown,
+): boolean {
+  if (!storage || typeof launchId !== 'string' || launchId === '') return false
+  try {
+    let seen: Record<string, unknown> = {}
+    try {
+      const parsed: unknown = JSON.parse(storage.getItem(COLD_RESTORE_LAUNCH_STORAGE_KEY) ?? '{}')
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) seen = parsed as Record<string, unknown>
+    } catch { /* unreadable record: start a new one */ }
+    if (seen[workspacePath] === launchId) return true
+    seen[workspacePath] = launchId
+    storage.setItem(COLD_RESTORE_LAUNCH_STORAGE_KEY, JSON.stringify(seen))
+    return false
+  } catch {
+    return false
+  }
+}
+
+/** Pending placeholders of one workspace paired with the PTY id this window
+ *  remembers for them; those with none have nothing to reattach to. Whether
+ *  the PTY still runs is the backend's to say (terminal.alive). */
+export function liveReattachCandidates<P extends {
+  id: string
+  workspacePath: string
+  realized?: boolean
+  deferredRestore?: unknown
+}>(
+  panes: readonly P[],
+  workspacePath: string,
+  ptyIdFor: (pane: P) => string,
+): { paneId: string; ptyId: string }[] {
+  const pending = new Set(pendingRestorePaneIds(panes, workspacePath))
   return panes
-    .filter((pane) =>
-      pane.workspacePath === workspacePath &&
-      !pane.realized &&
-      pane.deferredRestore?.saved.last_live_launch === currentLaunchId
-    )
-    .map((pane) => pane.id)
+    .filter((pane) => pending.has(pane.id))
+    .map((pane) => ({ paneId: pane.id, ptyId: ptyIdFor(pane) }))
+    .filter((c) => c.ptyId !== '')
 }
 
 /** Whether a saved pane is left for the user to open after a restart, whatever

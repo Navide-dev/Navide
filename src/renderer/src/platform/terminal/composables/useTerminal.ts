@@ -3383,6 +3383,14 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       startingStartedAt.value = null
       return
     }
+    if (opts.reattachOnly) {
+      if (activeCreateGeneration === createGeneration) activeCreateGeneration = null
+      startingStartedAt.value = null
+      status.value = 'error'
+      error.value = 'The CLI this pane was reattaching to is no longer running.'
+      term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
+      return
+    }
     if (activeCreateGeneration !== createGeneration || isDisposed) return
     // Park the spawn and create the PTY only once the container is measurable, so
     // the CLI paints at the real width. Visible panes create immediately; a

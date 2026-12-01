@@ -11429,6 +11429,25 @@ async def terminal_reattach(session: "Session", msg_id: str, msg_type: str, payl
     )
 
 
+@handler("terminal.alive")
+async def terminal_alive(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    # Which of these PTYs are still running. A read, unlike terminal.reattach:
+    # nothing is claimed and nothing is redrawn. A reloaded window asks first so
+    # that it takes back only CLIs that exist and never starts one in their place.
+    ids = payload.get("terminal_session_ids") if isinstance(payload, dict) else None
+    if not isinstance(ids, list):
+        await session.send_json(
+            make_error(msg_id, msg_type, "BAD_REQUEST", "terminal.alive needs terminal_session_ids")
+        )
+        return
+    stored_sessions = session.terminals._sessions  # noqa: SLF001
+    alive = [
+        tid for tid in (str(x) for x in ids)
+        if (stored := stored_sessions.get(tid)) is not None and not stored.closed
+    ]
+    await session.send_json(make_response(msg_id, msg_type, {"alive": alive}))
+
+
 @handler("terminal.redraw")
 async def terminal_redraw(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     # One-shot SIGWINCH nudge so a TUI repaints cleanly after a resize

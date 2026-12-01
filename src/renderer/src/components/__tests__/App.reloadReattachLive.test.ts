@@ -20,20 +20,33 @@ function fn(name: string): string {
   return appSource.slice(start, end)
 }
 
-describe('reload reattaches panes live in this launch', () => {
-  it('reattaches them on the cold trigger before the restore decision is asked', () => {
+describe('a window reload takes back only the CLIs still running', () => {
+  it('on a reload it reattaches live panes and returns before any scope pick', () => {
     const body = fn('advanceRestoreSession')
-    const live = body.indexOf('liveInThisLaunchIds(')
-    expect(live).toBeGreaterThan(-1)
-    expect(body.slice(live - 400, live)).toContain("trigger === 'cold'")
+    const reload = body.indexOf('noteColdRestore(')
+    expect(reload).toBeGreaterThan(-1)
+    expect(body.slice(reload - 400, reload)).toContain("trigger === 'cold'")
     expect(body).toContain('CURRENT_LAUNCH_ID_SETTING_KEY')
-    expect(body).toMatch(/realizeRestoredPane\(id, true, \{ liveReattach: true \}\)/)
-    expect(live).toBeLessThan(body.indexOf('restoreSessionDecision('))
+    const branch = body.slice(reload, body.indexOf('restoreSessionDecision('))
+    // The scope pick, the interrupted-pane resume and the modal all come after
+    // this early return: a reload never opens a true placeholder.
+    expect(branch).toMatch(/await reattachLivePanes\(session\.workspacePath\)\s*\n\s*return/)
   })
 
-  it('a live reattach resumes regardless of the session decision and probe', () => {
+  it('asks the backend which PTYs are alive, then reattaches only those', () => {
+    const body = fn('reattachLivePanes')
+    expect(body).toContain('liveReattachCandidates(')
+    expect(body).toContain("'terminal.alive'")
+    expect(body).toMatch(/realizeRestoredPane\(id, true, \{ liveReattach: true \}\)/)
+    expect(body.indexOf("'terminal.alive'")).toBeLessThan(body.indexOf('realizeRestoredPane('))
+  })
+
+  it('a live reattach is reattach-only: it never starts a CLI of its own', () => {
     const body = fn('performRealizeRestoredPane')
     expect(body).toMatch(/opts\?\.liveReattach\s*\n?\s*\? 'resume'/)
     expect(body).toMatch(/const canResume = opts\?\.liveReattach && sessionId\s*\n?\s*\? true/)
+    expect(body).toMatch(/reattachOnly: opts\?\.liveReattach/)
+    expect(fn('spawnRestoredPane')).toContain('reattachOnly: opts.reattachOnly')
+    expect(fn('spawnPane')).toMatch(/reattachOnly: opts\.reattachOnly/)
   })
 })
