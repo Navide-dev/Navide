@@ -13289,7 +13289,7 @@
     "commander": {
       "title": "Leitung",
       "none": "Keine Leitung",
-      "offline": "{name} (offline)"
+      "offline": "{name} (nicht verbunden)"
     },
     "quiet": "Ruhig",
     "usage": {
@@ -13328,7 +13328,7 @@
     },
     "thread": {
       "you": "Du",
-      "system": "System",
+      "system": "Systemhinweis",
       "summary": "Zusammenfassung",
       "empty": "Noch keine Nachrichten. Schreib etwas oder erwähne ein Mitglied mit {'@'}.",
       "pass": "{name} hat nichts hinzuzufügen",

@@ -13281,7 +13281,7 @@
       "title": "Discussions de groupe",
       "new": "＋ Nouvelle discussion",
       "empty": "Aucune discussion de groupe. Créez-en une pour que plusieurs panneaux échangent au même endroit.",
-      "error": "Impossible de charger les discussions de groupe : {error}",
+      "error": "Impossible de charger les discussions de groupe : {error}",
       "sub": "{count} membres · animée par {name}",
       "sub-free": "{count} membres · discussion libre",
       "sub-commander-offline": "{count} membres · animateur hors ligne"
@@ -13301,7 +13301,7 @@
     },
     "panel": {
       "members": "{count} membres",
-      "commander": "Animateur : {name}",
+      "commander": "Animateur : {name}",
       "close": "Fermer"
     },
     "member": {
