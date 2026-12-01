@@ -305,6 +305,11 @@ async def handle(session: "Session", msg_id: str, msg_type: str, payload: dict) 
         if msg_type in _WRITES:
             # Commits on the db thread: a slow fsync must not stall the loop.
             result = await run_in_db_thread(_dispatch, msg_type, payload or {})
+        elif msg_type == "guard.taint.list":
+            # Polled by the window: the read goes to the db thread, the id
+            # mapping (pane registry) stays on the loop.
+            stored = await run_in_db_thread(runtime.store().taint_list)
+            result = {"ok": True, "panes": taint.list_tainted(stored)}
         else:
             result = _dispatch(msg_type, payload or {})
     except ConfirmationRequired as exc:
