@@ -467,6 +467,14 @@ class GroupChatStore:
             cur.execute("UPDATE group_chats SET commander_ref = ? WHERE commander_kind = 'pane'"
                         " AND commander_ref = ?", (pane_id, former))
             cur.execute("UPDATE group_chats SET summary_writer = ? WHERE summary_writer = ?", (pane_id, former))
+            # Segments name speakers by pane id too, and the alias that maps the
+            # old id lives only in memory: rewrite them now, while it is known.
+            rows = cur.execute("SELECT id, speaking_order FROM group_chat_segments WHERE speaking_order LIKE ?",
+                               (f"%{former}%",)).fetchall()
+            for seg_id, raw in rows:
+                order = [pane_id if p == former else p for p in json.loads(raw or "[]")]
+                cur.execute("UPDATE group_chat_segments SET speaking_order = ? WHERE id = ?",
+                            (json.dumps(list(dict.fromkeys(order))), seg_id))
             return moved
 
     # ── messages ──

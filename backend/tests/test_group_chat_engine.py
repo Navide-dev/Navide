@@ -655,3 +655,20 @@ async def test_one_failing_chat_does_not_stop_the_tick(engine, fake, monkeypatch
     fake.panes["p1"]["online"] = False
     await engine.tick()
     assert any(x.text == "指揮離線。" for x in engine.store.messages(good))
+
+
+async def test_a_closed_member_keeps_the_name_it_last_spoke_under(engine, fake):
+    cid = led(engine)
+    await engine.say(cid, "p1", "我來接")
+    del fake.panes["p1"]
+    view = await engine.view(cid)
+    lead = next(m for m in view["members"] if m["pane_id"] == "p1")
+    assert lead["name"] == "alpha" and lead["online"] is False and view["commander_online"] is False
+
+
+async def test_the_window_sees_the_order_under_current_pane_ids(engine, fake):
+    cid = led(engine)
+    await engine.start_segment(cid, "p1", topic="t", order=["beta", "gamma"], reason="r")
+    fake.aliases["p2"] = "p2b"
+    view = await engine.view(cid)
+    assert view["segment"]["order"] == ["p2b", "p3"]

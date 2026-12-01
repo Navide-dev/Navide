@@ -263,13 +263,16 @@ class GroupChatEngine:
         st = self._st(chat_id)
         commander = self.commander_pane(chat)
         seg = await self._db(self.store.active_segment, chat_id)
+        # A member whose pane is closed keeps the name it last spoke under.
+        known = {m.sender: m.sender_name for m in await self._db(self.store.messages, chat_id, limit=500)
+                 if m.sender and m.sender_name}
         return {
             **chat.to_dict(),
             "commander_pane": commander,
             "commander_online": bool(commander and (self.seams.pane(commander) or {}).get("online")),
             "members": [{
                 **m.to_dict(),
-                "name": self._name(m.pane_id),
+                "name": self._name(m.pane_id) or known.get(m.pane_id, ""),
                 "online": bool((self.seams.pane(m.pane_id) or {}).get("online")),
                 "agent_key": (self.seams.pane(m.pane_id) or {}).get("agent_key", ""),
                 "busy": m.pane_id in st.pending,
@@ -277,8 +280,13 @@ class GroupChatEngine:
             } for m in members],
             "used_last_hour": used,
             "quiet": await self._quiet(chat_id),
-            "segment": seg.to_dict() if seg else None,
+            "segment": self.segment_view(seg) if seg else None,
         }
+
+    def segment_view(self, seg: GroupSegment) -> dict[str, Any]:
+        """A segment as the window shows it: its order under the members' current
+        pane ids (a rebuilt pane is followed before the segment next moves)."""
+        return {**seg.to_dict(), "order": [self.seams.alias(p) or p for p in seg.order]}
 
     async def _quiet(self, chat_id: str) -> bool:
         recent = await self._db(self.store.messages, chat_id, limit=50)
