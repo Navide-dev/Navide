@@ -97,6 +97,8 @@ COMMANDER_TOOLS = ["commander_list", "commander_get", "commander_tree", "command
 GROUP_CHAT_TOOLS = ["group_list", "group_read", "group_say", "group_pass", "group_summary",
                     "group_moderate_start", "group_moderate_next", "group_moderate_converge",
                     "group_moderate_end", "group_intervene"]
+#: Registered after them: 0.2.52's Ask several (mcp_server/arena_tools.py).
+ARENA_TOOLS = ["cli_multi_ask"]
 #: Tools the built-in Navide plugins install at startup (navide.plans, navide.skills,
 #: navide.shipped-log).
 PLUGIN_PREFIXES = ("plan_", "skills_", "ship_log_")
@@ -117,7 +119,7 @@ def test_the_existing_tools_are_exactly_mains_and_the_share_tools_come_after() -
     # onto the same server; those are left out by their known prefixes, and
     # anything else that is not main's must make this fail.
     tools = [t for t in _tools() if t["name"] in core or not t["name"].startswith(PLUGIN_PREFIXES)]
-    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS
+    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS
     existing = [t for t in tools if t["name"] not in added]
     assert json.loads(json.dumps(existing, sort_keys=True)) == baseline
     assert [t["name"] for t in tools[-len(added):]] == added

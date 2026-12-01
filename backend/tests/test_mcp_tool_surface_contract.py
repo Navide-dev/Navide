@@ -42,6 +42,7 @@ MCP_TOOLS = [
     "cli_list_sessions",
     "cli_list_targets",
     "cli_message_log",
+    "cli_multi_ask",
     "cli_open_agent",
     "cli_pending_incoming",
     "cli_permission_settings",

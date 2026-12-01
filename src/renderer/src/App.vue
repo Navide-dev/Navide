@@ -25598,58 +25598,85 @@ async function startAnswerRun(req: ArenaStartRequest): Promise<void> {
     arenaStartOpen.value = false
     await loadArenaRuns()
     openAnswerBoard(run.id)
-    const limitMs = Math.max(1, run.time_limit_min || 15) * 60_000
-    // Open the new panes one after another (as the code arena does), then
-    // type the question into all of them together.
-    const opened: { id: string; paneId: string }[] = []
-    for (const cand of run.candidates) {
-      if (!cand.owned) continue
-      const paneId = await createStandaloneRequestedPane(run.workspace, {
-        agentKey: cand.agent,
-        name: answerPaneName(run.id, cand),
-        task: '',
-        model: cand.model || undefined,
-        // The account the user picked (or took from the estimate's advice);
-        // the default slot opens like any new pane.
-        profileId: cand.account && cand.account !== '__default__' ? cand.account : undefined,
-      })
-      if (!paneId) {
-        await failAnswer(run, cand.id, i18n.global.t('arena.answer.pane-failed'))
-        continue
-      }
-      answerOwnedPanes.add(paneId)
-      opened.push({ id: cand.id, paneId })
-      await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: cand.id, pane_id: paneId })
-    }
-    for (const { id, paneId } of opened) {
-      void injectStandaloneTask(paneId, run.task, 'arena-answer', standaloneTaskDeps())
-        .catch(() => false)
-        .then((ok) => (ok ? armAnswer(run, id, paneId) : failAnswer(run, id, i18n.global.t('arena.answer.send-failed'))))
-    }
-    for (const cand of run.candidates) {
-      if (cand.owned) continue
-      const to = messaging.nameOf(cand.pane_id)
-      if (!to || !answerPaneLive(cand.pane_id)) {
-        await failAnswer(run, cand.id, i18n.global.t('arena.answer.pane-gone'))
-        continue
-      }
-      const msg = messaging.sendMessage(NOTICE_SENDER, to, run.task, { includeReplyHint: false })
-      answerQueue.track(run.id, cand.id, msg.id)
-      // A stop records its reason first; the backend keeps the first reason,
-      // so a "send failed" for a question the stop took back changes nothing.
-      void messageSettled(msg.id, limitMs).then((status) => {
-        answerQueue.settle(run.id, cand.id)
-        return status === 'delivered'
-          ? armAnswer(run, cand.id, cand.pane_id)
-          : failAnswer(run, cand.id, i18n.global.t('arena.answer.send-failed'))
-      })
-    }
+    await dispatchAnswerRun(run, NOTICE_SENDER)
   } catch (err) {
     arenaStartError.value = err instanceof Error ? err.message : String(err)
   } finally {
     arenaStartBusy.value = false
   }
 }
+
+/** Type a fresh run's question into its answerers: open the new panes one
+ *  after another (as the code arena does), type into all of them together,
+ *  and queue it for the borrowed ones under `sender` — Navide for the
+ *  dialog, the asking pane's own name for cli_multi_ask. Each answerer is
+ *  armed once its question is in. */
+async function dispatchAnswerRun(run: ArenaAnswerRun, sender: string): Promise<void> {
+  const limitMs = Math.max(1, run.time_limit_min || 15) * 60_000
+  // Open the new panes one after another (as the code arena does), then
+  // type the question into all of them together.
+  const opened: { id: string; paneId: string }[] = []
+  for (const cand of run.candidates) {
+    if (!cand.owned) continue
+    const paneId = await createStandaloneRequestedPane(run.workspace, {
+      agentKey: cand.agent,
+      name: answerPaneName(run.id, cand),
+      task: '',
+      model: cand.model || undefined,
+      // The account the user picked (or took from the estimate's advice);
+      // the default slot opens like any new pane.
+      profileId: cand.account && cand.account !== '__default__' ? cand.account : undefined,
+    })
+    if (!paneId) {
+      await failAnswer(run, cand.id, i18n.global.t('arena.answer.pane-failed'))
+      continue
+    }
+    answerOwnedPanes.add(paneId)
+    opened.push({ id: cand.id, paneId })
+    await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: cand.id, pane_id: paneId })
+  }
+  for (const { id, paneId } of opened) {
+    void injectStandaloneTask(paneId, run.task, 'arena-answer', standaloneTaskDeps())
+      .catch(() => false)
+      .then((ok) => (ok ? armAnswer(run, id, paneId) : failAnswer(run, id, i18n.global.t('arena.answer.send-failed'))))
+  }
+  for (const cand of run.candidates) {
+    if (cand.owned) continue
+    const to = messaging.nameOf(cand.pane_id)
+    if (!to || !answerPaneLive(cand.pane_id)) {
+      await failAnswer(run, cand.id, i18n.global.t('arena.answer.pane-gone'))
+      continue
+    }
+    const msg = messaging.sendMessage(sender, to, run.task, { includeReplyHint: false })
+    answerQueue.track(run.id, cand.id, msg.id)
+    // A stop records its reason first; the backend keeps the first reason,
+    // so a "send failed" for a question the stop took back changes nothing.
+    void messageSettled(msg.id, limitMs).then((status) => {
+      answerQueue.settle(run.id, cand.id)
+      return status === 'delivered'
+        ? armAnswer(run, cand.id, cand.pane_id)
+        : failAnswer(run, cand.id, i18n.global.t('arena.answer.send-failed'))
+    })
+  }
+}
+
+// cli_multi_ask's run, started by the backend for a pane of this window: the
+// same typing as the dialog's, under the asking pane's name. Reached through
+// that tool only (ui_invoke refuses it, server.py _DEDICATED_CLOSE_ACTIONS).
+registerCommand('ui.arena.dispatchAnswerRun', async (args) => {
+  const a = (args ?? {}) as { workspace_path?: string; run_id?: string; sender?: string }
+  if (!multiAnswerEnabled.value) throw new Error('Ask several is switched off in Settings')
+  if (!a.workspace_path || !a.run_id || !a.sender) throw new Error('ui.arena.dispatchAnswerRun requires workspace_path, run_id and sender')
+  const listed = await sendQuiet<{ ok: boolean; runs?: (ArenaRun | ArenaAnswerRun)[] }>('arena.list', { workspace_path: a.workspace_path })
+  const run = splitArenaRuns(listed?.ok ? (listed.runs ?? []) : []).answer.find((r) => r.id === a.run_id)
+  // Only a run nobody has typed into yet: a second dispatch would ask twice.
+  if (!run || run.state !== 'running' || run.candidates.some((c) => c.status !== 'queued' || (c.owned && c.pane_id))) {
+    throw new Error(`no fresh Ask several run ${a.run_id}`)
+  }
+  if (normWs(run.workspace) === normWs(currentWorkspace.value)) void loadArenaRuns()
+  void dispatchAnswerRun(run, a.sender)
+  return { dispatched: true }
+})
 
 async function stopAnswerCandidate(runId: string, cid: string, reason: 'user' | 'time' = 'user'): Promise<void> {
   const run = answerRuns.value.find((r) => r.id === runId)

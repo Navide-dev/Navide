@@ -79,7 +79,7 @@ export const CORE_TOOL_NAMES = [
   'cli_answer_prompt', 'cli_cancel_message', 'cli_check_message', 'cli_close_agent', 'cli_extensions_list',
   'cli_failover_state',
   'cli_get_status', 'cli_inbox_summary', 'cli_interrupt', 'cli_list_sessions', 'cli_list_targets',
-  'cli_message_log', 'cli_open_agent', 'cli_pending_incoming', 'cli_permission_settings', 'cli_place_pane',
+  'cli_message_log', 'cli_multi_ask', 'cli_open_agent', 'cli_pending_incoming', 'cli_permission_settings', 'cli_place_pane',
   'cli_read_incoming', 'cli_read_log', 'cli_reclaim_agent', 'cli_rename_pane', 'cli_send', 'cli_send_and_wait', 'cli_set_model', 'cli_token_stats',
   'cli_usage', 'cli_wait_idle', 'cli_whoami',
   'channels_bind', 'channels_bindings', 'channels_bot_add_fill', 'channels_bot_add_open', 'channels_bot_remove_request',
