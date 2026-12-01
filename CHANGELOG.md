@@ -23,7 +23,7 @@ All notable released changes to Navide will be documented in this file. The form
 ### Fixed
 
 - Formatted view: file paths now open like a ⌘-click in the terminal (plan view, or the mini IDE at the line), URLs inside code are clickable, a bare URL ends before full-width punctuation and CJK text instead of opening a broken page, and the inter-CLI protocol lines (`---MSG-START---`, `---ATTACH---`, `---MSG-END---`) stay on their own lines.
-- Windows cold start (0.2.52): the first start after an install or update spent about 30 seconds while Defender checked the backend's native files one by one. The installer now checks them in the background right after installing, and the first start of each version does it alongside the backend; the files are only mapped, never run. On a test VM the backend reached its first log line in 1.5 s instead of 21.7 s.
+- Windows cold start (0.2.52): the first start after an install or update spent about 30 seconds while Defender checked the backend's native files one by one. The installer now checks them in the background right after installing, and the first start of each version does it alongside the backend; the files are only mapped, never run. In a test run of the same prewarm on a VM (on 0.2.51, not yet a packaged 0.2.52 build), the backend reached its first log line in 1.5 s instead of 21.7 s.
 - Windows: the setup wizard could stall Navide for about 5 seconds while the terminal library loaded; it no longer does. Starting an install, a dev container pane or an SSH pane no longer blocks the backend while the process is created.
 
 ### Known limitations
