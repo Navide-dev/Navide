@@ -50,6 +50,20 @@ describe('public plugin packages', () => {
     }
   })
 
+  it('list one SHA-256 per npm tarball in the guide, which the stage script compares with the staged bytes', () => {
+    // Only packing proves a sum right, so scripts/stage-plugin-packages-release.sh
+    // refuses a guide whose sums differ from the tarballs it staged. This test
+    // keeps the block it compares with in the shape that check reads.
+    const guide = readFileSync('docs/en-US/build-for-navide.md', 'utf8')
+    const listed = [...guide.matchAll(/^[0-9a-f]{64} {2}(navide-plugin-(?:contracts|sdk|ui)-\d+\.\d+\.\d+\.tgz)$/gm)].map(
+      (m) => m[1],
+    )
+    expect(listed.sort()).toEqual(
+      ['contracts', 'sdk', 'ui'].map((name) => `navide-plugin-${name}-${PLUGIN_PACKAGES_VERSION}.tgz`),
+    )
+    expect(readFileSync('scripts/stage-plugin-packages-release.sh', 'utf8')).toContain('GUIDE=docs/en-US/build-for-navide.md')
+  })
+
   it('carry the publication metadata npm shows and ship only dist (and the CLI)', () => {
     for (const name of names) {
       const manifest = manifests[name]

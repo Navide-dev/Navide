@@ -67,7 +67,7 @@ the template names the release it came from). After that
 release's SHA-256 sums, to compare with `shasum -a 256` on a downloaded file:
 
 ```text
-41dc9055cc3e0777d0babd179d2345306160188a70e816a2771109e6e61cbfc7  navide-plugin-contracts-1.0.3.tgz
+2c7352c4840777ad7a244ee2a72f447233a65a168fe084ef0b28fe46a7c6b118  navide-plugin-contracts-1.0.3.tgz
 d03f671ee07abd7f62ca7351da880069360b5561dbfc80333b0c94bdf3464a4f  navide-plugin-sdk-1.0.3.tgz
 b6fa52bdc9c289dc01c5ad377c005542ae5aa8f65772b2f4ff27d3c25d5bf452  navide-plugin-ui-1.0.3.tgz
 ```

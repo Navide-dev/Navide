@@ -56,6 +56,21 @@ done
 
 (cd "$OUT" && shasum -a 256 -- *.tgz *.whl *.tar.gz > SHA256SUMS)
 
+# The guide publishes the npm tarballs' sums for users to compare downloads
+# with. They are written when the version is bumped, so any later change to a
+# package's source changes its tarball and leaves the guide wrong; refuse to
+# stage a release whose guide does not match the bytes staged here.
+GUIDE=docs/en-US/build-for-navide.md
+TGZ_RE="^[0-9a-f]{64}  navide-plugin-(contracts|sdk|ui)-${VERSION//./\\.}\\.tgz\$"
+if ! diff <(grep -E "$TGZ_RE" "$OUT/SHA256SUMS" | sort) <(grep -E "$TGZ_RE" "$GUIDE" | sort) > /dev/null; then
+  echo "$GUIDE does not list the SHA-256 sums of the staged $VERSION tarballs." >&2
+  echo "Staged:" >&2
+  grep -E "$TGZ_RE" "$OUT/SHA256SUMS" | sort >&2
+  echo "In $GUIDE:" >&2
+  grep -E "$TGZ_RE" "$GUIDE" | sort >&2 || true
+  exit 1
+fi
+
 {
   echo "The public Navide plugin packages, $VERSION (Python SDK $PY_VERSION)."
   echo
