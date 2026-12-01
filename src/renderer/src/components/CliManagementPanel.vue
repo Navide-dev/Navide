@@ -16,6 +16,7 @@ import type {
   AutoupdatePolicy, CliHealthEntry, CliUpdateRecord, MaintenanceAction, OnboardDep, UpdateGate,
 } from '../composables/useOnboarding'
 import InstallTerminal from './InstallTerminal.vue'
+import { useRunOwners } from '../composables/useRunOwners'
 
 const CliInstallDialog = defineAsyncComponent(() => import('./CliInstallDialog.vue'))
 
@@ -46,6 +47,8 @@ const { t } = useI18n()
 const onboarding = props.onboarding
 const { cliDeps, cliHealth, loading, maintaining, run: activeRun, runBusy, runFallback } = onboarding
 const message = ref('')
+/** Each row's maintenance terminal sits under it; a run's key is `<agent>:<action>`. */
+const terminals = useRunOwners(activeRun, runFallback, (current) => current.key.split(':')[0])
 /** Dep id whose guided install dialog is open ('' = none). */
 const installTarget = ref('')
 const panelRef = ref<HTMLElement | null>(null)
@@ -332,10 +335,15 @@ function formatTime(value: string): string {
       <p v-if="npmNotWritable(dep)" class="cm-gate" data-testid="cli-update-npm-not-writable">
         {{ $t('cli-manage.update-npm-not-writable') }}
       </p>
+      <!-- The maintenance command this row started (running or last run). -->
+      <InstallTerminal
+        v-if="terminals.hasTerminal(dep.id)"
+        class="cm-terminal"
+        :onboarding="onboarding"
+        :follows="terminals.follows(dep.id)"
+        @close="terminals.release(dep.id)"
+      />
     </div>
-
-    <!-- The maintenance command running (or last run) from this panel. -->
-    <InstallTerminal v-if="activeRun || runFallback" class="cm-terminal" :onboarding="onboarding" />
 
     <p class="cm-footnote">{{ $t('cli-manage.footnote') }}</p>
 

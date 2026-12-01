@@ -215,6 +215,8 @@ describe('CliManagementPanel', () => {
     // In the embedded terminal, not an external one.
     expect(opened).toEqual([])
     expect(wrapper!.get('[data-testid="install-terminal"]').text()).toContain('claude update')
+    // Under the row that started it, not shared at the bottom of the panel.
+    expect(wrapper!.find('.cm-row[data-agent-key="claude"] [data-testid="install-terminal"]').exists()).toBe(true)
     // One command at a time: every other maintenance button waits for it.
     const actions = wrapper!.findAll('.cm-actions button')
     expect(actions.length).toBeGreaterThan(0)
