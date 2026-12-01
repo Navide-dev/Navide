@@ -40,7 +40,13 @@ RECOVERY_SETTLE_S of a long loop stall — a reconnect into a server that is
 still failing spends a try and fixes nothing (2026-11-26: 85 panes at load
 88). Every judgement is logged as an ``event=`` line in backend.log (it used
 to reach only the window and the chat), and a pane that comes back after an
-automatic try is logged and announced as auto-reconnected.
+automatic try is logged as auto-reconnected.
+
+Only the window hears about a flagged pane straight away (badge, toast). The
+bound chats are told only once every automatic try has failed
+(sweep_given_up): a phone notice is for something the user has to do, and a
+pane Navide brings back by itself is not (2026-12-01). A respawned CLI starts
+with a clean record (cli_started).
 """
 
 from __future__ import annotations
@@ -102,8 +108,28 @@ _last_long_stall: tuple[float, float] | None = None
 #: Pane id -> (automatic reconnects typed in, monotonic time of the last one),
 #: for the episode it is flagged in now.
 _auto_tries: dict[str, tuple[int, float]] = {}
+#: Pane ids whose automatic reconnects all failed, already handed to the
+#: give-up notice in this episode.
+_gave_up: set[str] = set()
 #: Set by note_stall() to wake run() before its regular interval.
 _wake: asyncio.Event | None = None
+
+
+def cli_started(pane_id: str) -> None:
+    """A new CLI process was spawned for ``pane_id`` (a resume, a rebuild, an
+    account-switch restart). What the previous process did on /plan-mcp says
+    nothing about this one: forget it, so the new CLI is judged from scratch
+    (never-connected, with its full grace) rather than as "disconnected" by a
+    stream its predecessor closed long ago (2026-11-30/12-01: five chat
+    notices, each 3-25 s after a restart, none after a stall). A pane flagged
+    before the restart is queued for take_cleared(), so its badge goes."""
+    for i in [pane_id, *agent_messaging.former_ids(pane_id)]:
+        if i in _reported or i in _reported_dropped:
+            _cleared.append(i)
+        for table in (_last_seen, _up_since, _open_streams, _closed_at, _auto_tries):
+            table.pop(i, None)
+        for reported in (_reported, _reported_dropped, _gave_up):
+            reported.discard(i)
 
 
 def record_connect(pane_id: str) -> None:
@@ -288,6 +314,33 @@ def due_reconnects(now: float | None = None) -> list[agent_messaging.RegisteredP
     return due
 
 
+def sweep_given_up(now: float | None = None) -> list[tuple[agent_messaging.RegisteredPane, str]]:
+    """Flagged panes whose AUTO_RECONNECT_MAX_TRIES automatic reconnects have
+    all been typed in, the last one AUTO_RECONNECT_RETRY_S ago, and that are
+    still flagged: the user has to act now. Each (entry, state) is returned
+    once per episode. Run before due_reconnects(), which forgets the tries of
+    panes no longer flagged."""
+    now = time.monotonic() if now is None else now
+    flagged: set[str] = set()
+    newly: list[tuple[agent_messaging.RegisteredPane, str]] = []
+    for entry in agent_messaging.list_panes():
+        current = state(entry.pane_id, now)
+        if not current:
+            continue
+        flagged.add(entry.pane_id)
+        tries, last = _auto_tries.get(entry.pane_id, (0, 0.0))
+        if tries < AUTO_RECONNECT_MAX_TRIES or now - last < AUTO_RECONNECT_RETRY_S:
+            continue
+        if entry.pane_id in _gave_up:
+            continue
+        _gave_up.add(entry.pane_id)
+        newly.append((entry, current))
+        log.warning("mcp connect watch: event=pane_auto_reconnect_gave_up pane=%s name=%r state=%s tries=%d",
+                    entry.pane_id, entry.name, current, tries)
+    _gave_up.intersection_update(flagged)
+    return newly
+
+
 def note_reconnect_sent(pane_id: str, now: float | None = None) -> None:
     """The window typed an automatic reconnect into ``pane_id``."""
     now = time.monotonic() if now is None else now
@@ -312,14 +365,16 @@ async def run(
     notify_cleared: Callable[[str], Awaitable[None]] | None = None,
     notify_dropped: Callable[[agent_messaging.RegisteredPane], Awaitable[None]] | None = None,
     reconnect: Callable[[agent_messaging.RegisteredPane], Awaitable[bool]] | None = None,
-    notify_auto_reconnected: Callable[[str], Awaitable[None]] | None = None,
+    notify_given_up: Callable[[agent_messaging.RegisteredPane, str], Awaitable[None]] | None = None,
 ) -> None:
     """Sweep every SWEEP_INTERVAL_S: hand each newly flagged pane to
     ``notify`` (never connected) or ``notify_dropped`` (disconnected), each
-    flagged pane that has since connected to ``notify_cleared``, and each one
-    due_reconnects() offers to ``reconnect`` (True: it was typed in). A long
-    loop stall (note_stall) brings the next sweep forward to just after the
-    shortened grace."""
+    flagged pane that has since connected to ``notify_cleared``, each one
+    due_reconnects() offers to ``reconnect`` (True: it was typed in), and each
+    one whose automatic reconnects all failed to ``notify_given_up`` with its
+    state — the only point at which the user has to act. A long loop stall
+    (note_stall) brings the next sweep forward to just after the shortened
+    grace."""
     global _wake
     _wake = asyncio.Event()
     while True:
@@ -351,11 +406,13 @@ async def run(
                     await notify_cleared(pane_id)
                 except Exception as err:  # noqa: BLE001
                     log.warning("mcp connect watch: cleared notice for %s failed: %s", pane_id, err)
-            if tries and notify_auto_reconnected is not None:
-                try:
-                    await notify_auto_reconnected(pane_id)
-                except Exception as err:  # noqa: BLE001
-                    log.warning("mcp connect watch: auto-reconnected notice for %s failed: %s", pane_id, err)
+        for entry, flagged_state in sweep_given_up():
+            if notify_given_up is None:
+                continue
+            try:
+                await notify_given_up(entry, flagged_state)
+            except Exception as err:  # noqa: BLE001
+                log.warning("mcp connect watch: give-up notice for %s failed: %s", entry.pane_id, err)
         if reconnect is not None:
             # Together, not one by one: a window that does not answer costs
             # each request its full timeout, and 65 panes dropped at once.
@@ -371,6 +428,8 @@ async def _reconnect_one(
             note_reconnect_sent(entry.pane_id)
             log.info("mcp connect watch: event=pane_auto_reconnect_sent pane=%s try=%d",
                      entry.pane_id, auto_tries(entry.pane_id))
+        else:
+            log.info("mcp connect watch: event=pane_auto_reconnect_not_sent pane=%s", entry.pane_id)
     except Exception as err:  # noqa: BLE001 — the loop must survive a failed try
         log.warning("mcp connect watch: reconnect of %s failed: %s", entry.pane_id, err)
 
@@ -379,6 +438,7 @@ def _reset_for_test() -> None:
     global _last_long_stall
     _last_long_stall = None
     _auto_tries.clear()
+    _gave_up.clear()
     _open_streams.clear()
     _closed_at.clear()
     _reported_dropped.clear()

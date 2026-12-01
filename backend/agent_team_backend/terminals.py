@@ -868,6 +868,12 @@ class TerminalService:
             # Pull the next refresh forward so this session isn't blind for a
             # full interval (the loop then ticks fast while it is young).
             self._snapshot_wakeup.set()
+        if pane_id:
+            # A new CLI for this pane: what the previous one did on /plan-mcp
+            # must not be held against it.
+            from . import mcp_connect_watch
+
+            mcp_connect_watch.cli_started(pane_id)
         log.info(
             "terminal session created id=%s pane=%s pid=%s cmd=%s",
             session.id,

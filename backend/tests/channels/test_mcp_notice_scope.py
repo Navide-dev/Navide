@@ -66,17 +66,17 @@ def _entry(pane_id: str) -> agent_messaging.RegisteredPane:
 
 async def test_never_connected_reaches_only_the_panes_workspace(wired) -> None:
     app, sent, events = wired
-    await app._notify_mcp_never_connected(_entry("org-cmd"))
+    await app._notify_mcp_gave_up(_entry("org-cmd"), "never-connected")
 
     assert [chat for chat, _ in sent] == ["org-chat"]
     assert "Org指揮" in sent[0][1]
-    # The window still badges and toasts the pane, chat or no chat.
-    assert events[0]["type"] == "mcp.never_connected"
+    # The window is told when the pane is flagged, not again on giving up.
+    assert events == []
 
 
 async def test_disconnected_reaches_only_the_panes_workspace(wired) -> None:
     app, sent, _ = wired
-    await app._notify_mcp_disconnected(_entry("client"))
+    await app._notify_mcp_gave_up(_entry("client"), "disconnected")
 
     assert [chat for chat, _ in sent] == ["client-chat"]
     assert "/mcp reconnect navide" in sent[0][1]
@@ -86,10 +86,9 @@ async def test_no_chat_in_the_workspace_means_no_chat_notice(wired, monkeypatch)
     app, sent, events = wired
     entry = agent_messaging.RegisteredPane(pane_id="lonely", name="x", workspace_path="/ws/nobody",
                                            agent_key="claude")
-    await app._notify_mcp_never_connected(entry)
+    await app._notify_mcp_gave_up(entry, "never-connected")
 
     assert sent == []
-    assert events[0]["type"] == "mcp.never_connected"
 
 
 async def test_the_pane_that_opened_it_hears_too_but_not_its_workspace(wired) -> None:
@@ -98,6 +97,6 @@ async def test_the_pane_that_opened_it_hears_too_but_not_its_workspace(wired) ->
     app, sent, _ = wired
     entry = agent_messaging.RegisteredPane(pane_id="child", name="Org指揮", workspace_path="/ws/b",
                                            agent_key="claude", spawned_by="nav-cmd")
-    await app._notify_mcp_never_connected(entry)
+    await app._notify_mcp_gave_up(entry, "never-connected")
 
     assert [chat for chat, _ in sent] == ["nav-chat"]
