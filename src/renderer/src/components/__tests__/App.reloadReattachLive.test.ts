@@ -60,4 +60,25 @@ describe('a window reload takes back only the CLIs still running', () => {
     expect(fn('spawnRestoredPane')).toContain('reattachPtyId: opts.reattachPtyId')
     expect(fn('spawnPane')).toMatch(/reattachPtyId: opts\.reattachPtyId/)
   })
+
+  it('a workspace first opened empty in this page still counts its reload', () => {
+    // A brand-new workspace has no project, so no cold restore runs when it
+    // first opens and nothing recorded the launch: the first reload then read
+    // as a first open, and only the pane realized by focus came back (VM r4,
+    // Linux and macOS). A CLI started fresh in this page records it instead.
+    const body = fn('spawnPane')
+    const note = body.indexOf('noteFreshSpawn(opts.workspacePath)')
+    expect(note).toBeGreaterThan(-1)
+    // A restore realize (it carries the placeholder's former id) must not:
+    // on a reload the focused pane realizes before the cold restore decides.
+    expect(body.slice(note - 200, note)).toContain('!opts.formerPaneIds?.length')
+    const helper = fn('noteFreshSpawn')
+    expect(helper).toContain('spawnedFreshThisPage.add(workspacePath)')
+    expect(helper).toContain('noteColdRestore(')
+    expect(helper).toContain('CURRENT_LAUNCH_ID_SETTING_KEY')
+    // Closing and reopening that workspace in the same page is not a reload.
+    expect(fn('advanceRestoreSession')).toMatch(
+      /const firstThisPage = !coldRestoredThisPage\.has\(session\.workspacePath\) &&\s*!spawnedFreshThisPage\.has\(session\.workspacePath\)/,
+    )
+  })
 })
