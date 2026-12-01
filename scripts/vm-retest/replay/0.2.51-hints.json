@@ -12,5 +12,9 @@
   "collect-rc-mac|acct-delete|01:53:13": {"resp": "HOME_LOGIN_IN_USE: 2 running claude pane(s) use this account's login", "source": "rc-mac-acct-*.log 01:53:08 delete B"},
   "collect-rc3-mac|ui3-commander|11:00:25": {"old_live": false, "source": "RESULT.md 第三次乾跑說明: old record gone, 7b127e17 -> 3cc77e95"},
   "collect-rc3-win|ui3-commander|19:02:02": {"old_live": false, "source": "RESULT.md 第三次乾跑說明: old record gone, 12969867 -> d489b1be"},
-  "collect-rc3-linux|ui3-commander|11:26:53": {"old_live": false, "source": "RESULT.md 第三次乾跑說明: old record gone, 39522f76 -> 74c3a461"}
+  "collect-rc3-linux|ui3-commander|11:26:53": {"old_live": false, "source": "RESULT.md 第三次乾跑說明: old record gone, 39522f76 -> 74c3a461"},
+  "collect-win|c0251-watchdog|03:22:05": {"since": "2026-11-30 03:16:36", "source": "collect-win/backend-win.log: the only start, the dry-run build"},
+  "collect-rc-win|acct-smoke|10:04:25": {"since": "2026-11-30 09:57:58", "source": "collect-rc-win/backend-rc.log: first start after the upgrade (backend-0250.log ends before it)"},
+  "collect-rc-win|c0251-watchdog|10:05:04": {"since": "2026-11-30 09:57:58", "source": "collect-rc-win/backend-rc.log: first start after the upgrade"},
+  "collect-rc3-win|acct-smoke|19:02:52": {"since": "2026-11-30 18:40:19", "source": "collect-rc3-win/backend-rc.log: first start after the upgrade"}
 }

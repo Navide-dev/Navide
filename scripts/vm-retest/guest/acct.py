@@ -6,7 +6,11 @@
 #   switch    b: m1 B -> Default -> B through cli_profiles.set_default force+unattended: name kept, --resume, restart
 #   refuse    e1: deleting B (owner of ~/.claude, active, m1 on it) is refused
 #   expiredtx d2a: the CLI prints "Login reached its time limit · Please run /login": pane badge
-#   failover  c: auto policy, /usage says Default full and B has headroom, CLI prints the session-limit line
+#   oauthstub STUB_AUTH=oauth: drop ANTHROPIC_API_KEY from ~/.claude/settings.json "env" (ANTHROPIC_BASE_URL stays: it
+#             routes to the stub), so each pane's CLI sends its account's own fake login and the stub can tell them
+#             apart; STUB_AUTH=api-key puts the key back. Run it after migrate, before failover.
+#   failover  c: auto policy, /usage says Default full and B has headroom, CLI prints the session-limit line; then the
+#             next request must carry the new account's login (stub "auth" fingerprint vs the ones seed recorded)
 #   expiredus d2b: /usage of the current account says the login is dead: re-login notice with its button -> login pane
 #   delete    e2: m1 off B, delete B: ownership goes to Default, Default's login in ~/.claude (SKIP if B is still in use)
 #   paneswitch b: cli_account_switch m1 -> VM-B -> Default; records each pane's account before the switch for fromcheck
@@ -14,7 +18,9 @@
 #             This is the path that interrupts a turn by design; set_default / the usage badge do not (0.2.51 R1).
 #   convcheck b: after the switch back to Default the next request carries the pre-switch conversation
 # Results are PASS / FAIL / SKIP with a reason (verdicts.py). MIGRATE_WAIT (s, default 120) bounds the wait for the
-# startup migration before migrate judges it.
+# startup migration before migrate judges it. smoke counts loop_watchdog stalls only from the build under test:
+# WANT=<version> (its "starting backend" line) or WATCHDOG_SINCE="YYYY-MM-DD HH:MM:SS" (dry-run builds report the
+# old version, so give the upgrade time).
 import base64, json, os, re, secrets, sqlite3, subprocess, sys, time, uuid, pathlib
 ROOTP, phase = sys.argv[1:3]; MYPHASE = phase
 sys.argv = [sys.argv[0], ROOTP, "wm", "state"]
@@ -88,11 +94,12 @@ def m1_account(): st = status(); return (st.get("account") or {}), st
 
 if phase == "seed":
     say("version", page().ev("window.agentTeam && window.agentTeam.version"))
-    write_live(cred(), acct("vm-a@example.invalid", "VM A"))
+    ca, cb = cred(), cred(); ast["fp"] = {"__default__": V.cred_fp(ca["claudeAiOauth"]["accessToken"])}
+    write_live(ca, acct("vm-a@example.invalid", "VM A"))
     b = B(); r = b.call("cli_profiles.create", agent_key="claude", name="VM-B")["payload"]; ast["B"] = r["profile"]["id"]; say("created B", ast["B"])
     r = b.call("cli_profiles.create", agent_key="claude", name="VM-C")["payload"]; ast["C"] = r["profile"]["id"]; say("created C", ast["C"]); save()
     sw = set_default(ast["B"]); time.sleep(5)
-    write_live(cred(), acct("vm-b@example.invalid", "VM B"))
+    write_live(cb, acct("vm-b@example.invalid", "VM B")); ast["fp"][ast["B"]] = V.cred_fp(cb["claudeAiOauth"]["accessToken"]); save()
     write_slot(ast["C"], cred(dead=True), acct("vm-c@example.invalid", "VM C"))
     doc = profiles_doc(); say("doc defaults", doc.get("defaults"), "profiles", [(p.get("id"), p.get("name")) for p in doc.get("profiles", [])])
     dslot = PROF / "__default__"
@@ -149,8 +156,15 @@ elif phase == "expiredtx":
     badge = wait_for(lambda: page().ev("(()=>{const e=document.querySelector('.login-expired-inline'); return e?e.innerText.trim():null})()"), 40, 3)
     snap("acct-d2a-login-expired-badge"); RULES.unlink(missing_ok=True)
     rec("d2a: 'Login reached its time limit · Please run /login' in the pane shows the Login expired badge", bool(badge), f"badge={badge}")
+elif phase == "oauthstub":
+    sp = HOME / ".claude/settings.json"; sd = json.loads(sp.read_text()); env = sd.setdefault("env", {})
+    if os.environ.get("STUB_AUTH", "oauth") == "oauth": env.pop("ANTHROPIC_API_KEY", None)
+    else: env["ANTHROPIC_API_KEY"] = "stub-" + "key-for-local-test"  # the same fake key guest-setup.py builds
+    sp.write_text(json.dumps(sd)); say("settings env", sorted(env), "fingerprints", sorted(ast.get("fp", {})))
+    if "ANTHROPIC_BASE_URL" not in env: say("WARNING ANTHROPIC_BASE_URL missing: the CLI would leave the stub")
 elif phase == "failover":
     a0, _ = m1_account(); say("m1 account", a0)
+    if a0.get("runs_on") == "account-dir": say("NOTE m1 is fixed to its account: failover leaves it by design")
     r = B().call("quota_failover.set_policy", mode="auto"); say("policy", json.dumps(r.get("payload"), ensure_ascii=False)[:300])
     full = os.environ.get("FULL", "__default__"); free = "home" if full == "__default__" else "__default__"; usage(full, 100); usage(free, 8); say("usage full", full, "free", free)
     B().call("usage.refresh"); time.sleep(40)
@@ -160,8 +174,16 @@ elif phase == "failover":
     fs = external(B(), "cli_failover_state", {}); sl = B().call("account_switch_log.list", limit=3).get("payload")
     snap("acct-c-failover"); RULES.unlink(missing_ok=True)
     say("failover state", json.dumps(fs, ensure_ascii=False)[:700]); say("switch log", json.dumps(sl, ensure_ascii=False)[:500])
-    rec_v("c: session-limit line + full /usage moves m1 to the account with headroom (auto policy)", V.failover(moved, json.dumps(fs, ensure_ascii=False)),
-          json.dumps({"from": a0, "to": moved, "state": fs, "log": sl}, ensure_ascii=False)[:850])
+    rec_v("c: session-limit line + full /usage moves m1 to the account with headroom (auto policy)",
+          V.failover(moved, json.dumps(fs, ensure_ascii=False), a0.get("runs_on")), json.dumps({"from": a0, "to": moved, "state": fs, "log": sl}, ensure_ascii=False)[:850])
+    if moved:
+        n2 = secrets.token_hex(3); t1 = time.time(); send_m1(f"after-failover-{n2} reply"); wait_idle(t1, 90)
+        auths = [json.loads(l).get("auth") for l in (ROOT / "stub.log").read_text("utf-8", "replace").splitlines() if f"after-failover-{n2}" in l]
+        fps = ast.get("fp", {}); want, was = fps.get(moved.get("profile_id")), fps.get(a0.get("profile_id"))
+        rec_v("c: after the failover m1's requests carry the new account's login (stub auth fingerprint)", V.failover_token(auths[0] if auths else None, want, was),
+              json.dumps({"auth": auths[:1], "want": want, "was": was, "to": moved.get("profile_id")}, ensure_ascii=False))
+    else:
+        rec("c: after the failover m1's requests carry the new account's login (stub auth fingerprint)", None, "", "no failover happened")
     B().call("quota_failover.set_policy", mode="notify"); usage("__default__", 8)
 elif phase == "expiredus":
     a0, _ = m1_account(); key = "home" if (ast.get("owner_now") or ast["B"]) == (a0.get("profile_id") or a0.get("profileId")) else "__default__"
@@ -262,8 +284,7 @@ elif phase == "smoke":
     st = wait_for(lambda: (lambda s: s if (s.get("last_activity") or {}).get("type") == "turn_complete" else None)(external(B(), "cli_get_status", {"target": f"wm/{n}", "workspace_path": ws})), 90, 4)
     grew = (ROOT / "stub.log").stat().st_size > L0; snap("smoke-claude-pane")
     rec("smoke (RC after upgrade): claude pane opens, kickoff sent, stub answered, turn completes", bool(r.get("ok")) and r.get("kickoff") == "sent" and grew and bool(st), json.dumps({"open": r, "turn_s": round(time.time() - t0, 1), "account": (st or {}).get("account")}, ensure_ascii=False)[:600])
-    wd = [l[:200] for l in blog().splitlines() if "loop_watchdog" in l]
-    rec("smoke: backend.log has no loop_watchdog", not wd, json.dumps(wd[:3]))
+    rec_v("smoke: no event-loop stall from the build under test", V.watchdog(blog() or None, os.environ.get("WATCHDOG_SINCE"), os.environ.get("WANT")))
     h = page().ev("JSON.stringify({wn:!!document.querySelector('[data-testid*=whats-new], .whats-new, [class*=whats-new]'), title: document.title})"); say("whats new now", h)
 elif phase == "pin":
     a, st = m1_account(); doc = profiles_doc(); say("m1 account", a, "paneDefaults", json.dumps(doc.get("paneDefaults"), ensure_ascii=False)[:300])

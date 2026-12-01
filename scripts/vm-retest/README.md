@@ -221,6 +221,21 @@ Every row in `results.jsonl` has a `status`:
   A SKIP never stands in for a product failure. When a precondition the product owns is missing (the add menu does
   not open), that is one FAIL and only the items that need it are SKIP.
 
+Two checks need to be told about the round:
+
+- **Event-loop stalls** (`acct.py smoke`, `c0251.py watchdog`): `backend.log` keeps growing across installs, so the
+  old build's stalls sit in the same file. Only lines from the build under test count: set `WANT=<version>` (its
+  `starting backend` line) or, for a dry-run build that still reports the old version, `WATCHDOG_SINCE="YYYY-MM-DD
+  HH:MM:SS"` (the upgrade time). Each stall in the reason carries its stack summary (the deepest Navide frame and
+  where the loop thread waited), so different root causes stay apart.
+- **Failover's last step** (`acct.py failover`): `stub.py` logs which credential each request carried, as a
+  fingerprint (`bearer:<fp>` or `api-key:<fp>`, never the value), and `acct.py seed` records the fingerprints of the
+  fake logins it builds at run time. Run `acct.py oauthstub` (`STUB_AUTH=oauth`) before `failover`: it drops
+  `ANTHROPIC_API_KEY` from `~/.claude/settings.json` so each pane's CLI sends its own account's login, and keeps
+  `ANTHROPIC_BASE_URL`, which routes to the stub. `STUB_AUTH=api-key` restores the key. Navide only sees a pane's
+  launch environment, not `settings.json`, so this mode changes what the CLI sends, not how Navide classifies the
+  pane. A pane fixed to its account (`runs_on=account-dir`) is left alone by failover by design; the check says so.
+
 The rules live in `guest/verdicts.py` as functions of what a driver observed; `tests/test_verdicts.py` holds the
 0.2.51 cases (`python3 -m unittest discover -s scripts/vm-retest/tests`). To re-judge an old round without a VM:
 
