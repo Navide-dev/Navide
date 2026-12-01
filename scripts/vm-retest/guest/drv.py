@@ -74,19 +74,23 @@ class Cdp:
     def ev(self, js):
         r = self.call("Runtime.evaluate", expression=js, returnByValue=True, awaitPromise=True)
         return r.get("result", {}).get("value")
+def app_windows():
+    """The app's own windows. Since 0.2.52 a hidden ?terminal_owner=1 page (no window.agentTeam UI API) can be the
+    first page, so "the first page" is no longer a window that can open a workspace or take a screenshot."""
+    all_ = pages(); return [t for t in all_ if "window=main" in t["url"]] or [t for t in all_ if "terminal_owner" not in t["url"]] or all_
 def main_page(ws=""):
     all_ = pages(); key = urllib.parse.quote(ws, safe="") if ws else ""
     for t in all_:
         if ws and (ws in t["url"] or key in t["url"] or urllib.parse.quote(ws) in t["url"]): return t
-    return all_[0] if not ws else None
+    return app_windows()[0] if not ws else None
 def shot(name, ws=""):
     t = main_page(ws)
-    if t is None: t = pages()[0]
+    if t is None: t = app_windows()[0]
     c = Cdp(t); c.call("Page.enable"); r = c.call("Page.captureScreenshot", format="png"); (SHOTS / f"{name}.png").write_bytes(base64.b64decode(r["data"]))
 def open_ws(ws):
     os.makedirs(ws, exist_ok=True)
     if main_page(ws) is None:
-        print("open", Cdp(pages()[0]).ev(f"window.agentTeam.openMainWindow({{workspace_path:{json.dumps(ws)}}}).then(r=>JSON.stringify(r))"), flush=True)
+        print("open", Cdp(app_windows()[0]).ev(f"window.agentTeam.openMainWindow({{workspace_path:{json.dumps(ws)}}}).then(r=>JSON.stringify(r))"), flush=True)
     end = time.time() + 40
     while time.time() < end and main_page(ws) is None: time.sleep(1)
     t = main_page(ws)

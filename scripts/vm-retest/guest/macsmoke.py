@@ -11,7 +11,7 @@ PHASE = "macsmoke"
 FORWARD = r"^(Next|Continue|Finish|Get Started|Done|Start|Start Using Navide|Open Navide|Let's Go|Go)$"
 def main_wizard_page():
     ps = [p for p in pages() if "window=main" in p["url"]]
-    return ps[0] if ps else pages()[0]
+    return ps[0] if ps else app_windows()[0]
 def view(c):
     return json.loads(c.ev("JSON.stringify({h:[...document.querySelectorAll('h1,h2,h3')].map(e=>e.innerText.trim()).filter(Boolean).slice(0,8),"
                            "b:[...document.querySelectorAll('button')].filter(e=>e.offsetParent).map(e=>e.innerText.trim()).filter(Boolean).slice(0,40),"
