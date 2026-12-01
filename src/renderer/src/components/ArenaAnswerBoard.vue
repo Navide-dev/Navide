@@ -162,9 +162,11 @@ const estText = (e: ArenaEstimate | null): string => {
 }
 const canReview = computed(() => done.value.length >= 2)
 function askJudge(): void {
+  adoptedFrom.value = ''
   if (run.value && canReview.value) emit('judge', run.value.id, { ...judgePick.value })
 }
 function askMerge(): void {
+  adoptedFrom.value = ''
   if (run.value && canReview.value) emit('merge', run.value.id, { ...mergePick.value }, instruction.value.trim())
 }
 function voteLabel(j: ArenaAnswerExtra): string {
@@ -180,6 +182,8 @@ function extraStatusKey(x: ArenaAnswerExtra): string {
 const adopting = ref<{ id: string; text: string } | null>(null)
 const adoptDest = ref<AdoptDest>('copy')
 const adoptPick = ref<ArenaPick>({ agent: '', model: '', paneId: '' })
+// The answer last sent on: a refused adopt shows `error` on its card.
+const adoptedFrom = ref('')
 const sourceLive = computed(() => !!props.sourcePane && props.sourcePane.id === run.value?.source_pane_id)
 const destinations = computed<AdoptDest[]>(() => [
   'copy',
@@ -200,6 +204,7 @@ function confirmAdopt(): void {
   if (!run.value || !a) return
   emit('adopt', run.value.id, a.id, a.text, adoptDest.value, adoptDest.value === 'new-pane' ? { ...adoptPick.value } : null)
   copied.value = a.id
+  adoptedFrom.value = a.id
   window.setTimeout(() => { if (copied.value === a.id) copied.value = '' }, 2000)
   adopting.value = null
   if (adoptDest.value !== 'code-arena' && (props.releasable?.length ?? 0) > 0) openCleanup()
@@ -321,6 +326,7 @@ useDialogFocus(root)
                   </button>
                 </span>
               </footer>
+              <p v-if="error && adoptedFrom === cand.id" class="err card-err" role="alert" data-testid="arena-answer-adopt-error">{{ error }}</p>
             </article>
           </div>
 
@@ -543,6 +549,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
 .text { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 12.5px; line-height: 1.5; }
 .err { margin: 0; color: var(--danger-fg, #cf222e); font-size: 12px; }
+.card-err { padding: 0 10px 8px; white-space: pre-wrap; word-break: break-word; }
 .muted { color: var(--text-secondary); font-size: 12px; margin: 0; }
 .cf { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border-default); flex-wrap: wrap; }
 .acts { display: inline-flex; gap: 4px; }
