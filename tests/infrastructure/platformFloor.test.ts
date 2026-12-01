@@ -184,7 +184,8 @@ describe('check-platform-floor CLI', () => {
     const root = tree({ 'Contents/MacOS/App': macho([buildVersion(1, packed(13, 0))]), 'Contents/Frameworks/x.dylib': macho([buildVersion(1, packed(14, 0))]) })
     const result = run('macos', root)
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain('Contents/Frameworks/x.dylib: needs macOS 14.0.0, above the supported 13.0')
+    // The script names files in the host's own path form (backslashes on Windows).
+    expect(result.stderr).toContain(`${join('Contents', 'Frameworks', 'x.dylib')}: needs macOS 14.0.0, above the supported 13.0`)
   })
 
   it('fails a Windows tree with a binary above 10.0', () => {
