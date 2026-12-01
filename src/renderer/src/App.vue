@@ -246,7 +246,7 @@ import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
 import type { RemoteOpenRequest } from './components/RemoteDevcontainerDialog.vue'
 import { SSH_TERMINAL, newSshTmuxSession, sshFailureReason, sshTargetFields, sshTargetLabel, sshTmuxSessionField, type SshRemoteTarget } from './composables/useSshRemotePrefs'
-import { answerPaneName, answersOverTime, arenaPaneName, candidatesToStop, splitArenaRuns, type ArenaAnswerRun, type ArenaAnswerStatusReply, type ArenaEstimate, type ArenaRun, type ArenaStatus } from './lib/arena'
+import { answerPaneName, answersOverTime, createAnswerQueue, stopAnswerer, arenaPaneName, candidatesToStop, splitArenaRuns, type ArenaAnswerRun, type ArenaAnswerStatusReply, type ArenaEstimate, type ArenaRun, type ArenaStatus } from './lib/arena'
 import type { ArenaOpenPane, ArenaPrefill, ArenaStartRequest } from './components/ArenaStartDialog.vue'
 import { injectStandaloneTask, standaloneKickoffVerdict, type StandaloneKickoffEvidence, type StandaloneTaskInjectionDeps } from './lib/standalonePaneTask'
 import { acceptStartupTrust } from './lib/startupTrust'
@@ -25510,6 +25510,8 @@ const answerStatus = ref<ArenaAnswerStatusReply | null>(null)
 /** Panes this window opened for an answer run: the only ones a stop may
  *  interrupt (the record's own `owned` flag sits in the repository). */
 const answerOwnedPanes = new Set<string>()
+/** Questions still queued for borrowed panes, so a stop can take them back. */
+const answerQueue = createAnswerQueue((id) => messaging.cancelMessage(id))
 
 const answerOpenPanes = computed<ArenaOpenPane[]>(() =>
   panes.value
@@ -25631,9 +25633,15 @@ async function startAnswerRun(req: ArenaStartRequest): Promise<void> {
         continue
       }
       const msg = messaging.sendMessage(NOTICE_SENDER, to, run.task, { includeReplyHint: false })
-      void messageSettled(msg.id, limitMs).then((status) => (status === 'delivered'
-        ? armAnswer(run, cand.id, cand.pane_id)
-        : failAnswer(run, cand.id, i18n.global.t('arena.answer.send-failed'))))
+      answerQueue.track(run.id, cand.id, msg.id)
+      // A stop records its reason first; the backend keeps the first reason,
+      // so a "send failed" for a question the stop took back changes nothing.
+      void messageSettled(msg.id, limitMs).then((status) => {
+        answerQueue.settle(run.id, cand.id)
+        return status === 'delivered'
+          ? armAnswer(run, cand.id, cand.pane_id)
+          : failAnswer(run, cand.id, i18n.global.t('arena.answer.send-failed'))
+      })
     }
   } catch (err) {
     arenaStartError.value = err instanceof Error ? err.message : String(err)
@@ -25646,8 +25654,14 @@ async function stopAnswerCandidate(runId: string, cid: string, reason: 'user' | 
   const run = answerRuns.value.find((r) => r.id === runId)
   const cand = run?.candidates.find((c) => c.id === cid)
   if (!run || !cand) return
-  if (cand.pane_id && answerOwnedPanes.has(cand.pane_id) && answerPaneLive(cand.pane_id)) await onInterrupt(cand.pane_id, { by: 'user' })
-  await failAnswer(run, cid, i18n.global.t(`arena.state.stopped-${reason}`), reason)
+  const owned = !!cand.pane_id && answerOwnedPanes.has(cand.pane_id) && answerPaneLive(cand.pane_id)
+  await stopAnswerer({
+    runId,
+    cid,
+    queue: answerQueue,
+    fail: () => failAnswer(run, cid, i18n.global.t(`arena.state.stopped-${reason}`), reason),
+    interrupt: owned ? () => onInterrupt(cand.pane_id, { by: 'user' }) : undefined,
+  })
   await loadArenaRuns()
   void pollArena()
 }

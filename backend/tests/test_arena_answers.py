@@ -178,3 +178,87 @@ def test_code_mode_unchanged_does_not_touch_git_in_answer_mode(tmp_path: Path) -
     arena.start_answer_run(str(repo), "q", THREE)
     after = subprocess.run(["git", "worktree", "list"], cwd=repo, check=True, capture_output=True, text=True).stdout
     assert before == after
+
+
+# ── review fixes (batch 1 review, 2026-12-01) ────────────────────────────────
+
+def test_a_late_failure_does_not_overwrite_the_stop_reason(ws: Path, _clean: FakeLedger) -> None:
+    run = arena.start_answer_run(str(ws), "q", THREE)
+    arena_answers.fail(str(ws), run["id"], "C", "stopped by you", stopped="user")
+    # The queued question's arm is refused, and the window reports that too.
+    with pytest.raises(arena.ArenaError):
+        arena_answers.arm(str(ws), run["id"], "C", "pane-mine", _clean)
+    arena_answers.fail(str(ws), run["id"], "C", "arm failed")
+    cand = arena.load_run(str(ws), run["id"])["candidates"][2]
+    assert (cand["status"], cand["stopped"], cand["error"]) == ("failed", "user", "stopped by you")
+
+
+async def _until_done(ws: Path, run_id: str) -> None:
+    import asyncio
+
+    for _ in range(200):
+        if arena.load_run(str(ws), run_id)["candidates"][0]["status"] == "done":
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("answer not filed")
+
+
+@pytest.mark.asyncio
+async def test_tokens_are_fixed_once_the_settle_window_has_passed(ws: Path, _clean: FakeLedger) -> None:
+    run = arena.start_answer_run(str(ws), "q", THREE[:2])
+    _clean.tokens = {"p-a": 100}
+    arena_answers.arm(str(ws), run["id"], "A", "p-a", _clean)
+    _clean.tokens["p-a"] = 150
+    arena_answers.on_hook_reply("p-a", "answer", False)
+    await _until_done(ws, run["id"])
+    _clean.tokens["p-a"] = 170  # the ledger catching up on the answer's own calls
+    status = await arena.run_status(str(ws), run["id"], _clean)
+    assert status["candidates"][0]["tokens"] == 70
+    saved = arena.load_run(str(ws), run["id"])
+    saved["candidates"][0]["finished_at"] -= arena.TOKEN_SETTLE_GRACE_S + 1
+    arena.save_run(saved)
+    _clean.tokens["p-a"] = 5000  # the user's later work in the same pane
+    status = await arena.run_status(str(ws), run["id"], _clean)
+    assert status["candidates"][0]["tokens"] == 70
+
+
+@pytest.mark.asyncio
+async def test_closing_the_run_unarms_it_and_no_reply_is_filed_into_it(ws: Path, _clean: FakeLedger) -> None:
+    run = arena.start_answer_run(str(ws), "q", THREE[:2])
+    arena_answers.arm(str(ws), run["id"], "A", "p-a", _clean)
+    arena_answers.arm(str(ws), run["id"], "B", "p-b", _clean)
+    await arena.cleanup(str(ws), run["id"])
+    assert arena_answers.armed_panes() == {}
+    arena_answers.on_hook_reply("p-a", "after close", False)
+    assert arena.load_run(str(ws), run["id"])["candidates"][0]["answer"] == ""
+    # A reply already on its way when the run closed is dropped too.
+    run2 = arena.start_answer_run(str(ws), "q", THREE[:2])
+    arena_answers.arm(str(ws), run2["id"], "A", "p-a", _clean)
+    armed = arena_answers._armed["p-a"]
+    closed = arena.load_run(str(ws), run2["id"])
+    closed["state"] = "closed"
+    arena.save_run(closed)
+    assert arena_answers._settle_record("p-a", armed, "late", "") is None
+
+
+@pytest.mark.asyncio
+async def test_record_and_ledger_work_runs_off_the_loop(ws: Path, _clean: FakeLedger, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    threaded: list[str] = []
+    real = asyncio.to_thread
+
+    async def spy(fn: Any, *args: Any, **kwargs: Any) -> Any:
+        threaded.append(fn.__name__)
+        return await real(fn, *args, **kwargs)
+
+    monkeypatch.setattr(arena_answers.asyncio, "to_thread", spy)
+    run = arena.start_answer_run(str(ws), "q", THREE[:2])
+    await arena_answers.arm_async(str(ws), run["id"], "A", "p-a", _clean)
+    arena_answers.on_hook_reply("p-a", "threaded answer", False)
+    for _ in range(100):
+        if arena.load_run(str(ws), run["id"])["candidates"][0]["status"] == "done":
+            break
+        await asyncio.sleep(0.01)
+    assert arena.load_run(str(ws), run["id"])["candidates"][0]["answer"] == "threaded answer"
+    assert threaded == ["_arm_record", "_settle_record"]

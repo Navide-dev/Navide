@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accountName, sharedAccountRows, answerPaneName, answerPreview, answerProgress, answersOverTime, arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, splitArenaRuns, type ArenaAnswerCandidate, type ArenaAnswerRun, type ArenaRun, type ArenaStatus } from '../arena'
+import { accountName, createAnswerQueue, sharedAccountRows, stopAnswerer, answerPaneName, answerPreview, answerProgress, answersOverTime, arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, splitArenaRuns, type ArenaAnswerCandidate, type ArenaAnswerRun, type ArenaRun, type ArenaStatus } from '../arena'
 
 function status(overrides: Partial<ArenaStatus['candidates'][number]>[], stopped: string[] = []): ArenaStatus {
   const ids = ['A', 'B', 'C'].slice(0, overrides.length)
@@ -120,5 +120,33 @@ describe('arena answer estimate helpers', () => {
     const row = { accounts: [{ slot_id: '__default__', name: '' }, { slot_id: 'spare', name: 'Spare' }] }
     expect(accountName(row, 'spare', 'Default')).toBe('Spare')
     expect(accountName(row, '__default__', 'Default')).toBe('Default')
+  })
+})
+
+describe('stopping an answerer (batch 1 review)', () => {
+  it('takes back a question still queued for a borrowed pane, once', () => {
+    const cancelled: number[] = []
+    const q = createAnswerQueue((id) => { cancelled.push(id); return true })
+    q.track('r1', 'A', 7)
+    q.track('r1', 'B', 8)
+    q.settle('r1', 'B') // B's question went in: nothing to take back
+    expect(q.withdraw('r1', 'A')).toBe(true)
+    expect(q.withdraw('r1', 'A')).toBe(false)
+    expect(q.withdraw('r1', 'B')).toBe(false)
+    expect(cancelled).toEqual([7])
+  })
+
+  it('records the stop before it takes the question back, after interrupting a pane the run opened', async () => {
+    const order: string[] = []
+    const queue = { withdraw: () => { order.push('withdraw'); return true } }
+    await stopAnswerer({
+      runId: 'r1', cid: 'A', queue,
+      fail: async () => { order.push('fail') },
+      interrupt: async () => { order.push('interrupt') },
+    })
+    expect(order).toEqual(['interrupt', 'fail', 'withdraw'])
+    order.length = 0
+    await stopAnswerer({ runId: 'r1', cid: 'B', queue, fail: async () => { order.push('fail') } })
+    expect(order).toEqual(['fail', 'withdraw'])
   })
 })

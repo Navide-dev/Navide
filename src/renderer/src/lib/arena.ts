@@ -329,3 +329,42 @@ export function answersOverTime(status: ArenaAnswerStatusReply): { id: string; p
   }
   return out
 }
+
+/** Questions queued for borrowed answerer panes that have not gone in yet,
+ *  by run and candidate, so a stop can take them back before the pane frees
+ *  up and starts on a question nobody is waiting for. */
+export function createAnswerQueue(cancel: (msgId: number) => boolean) {
+  const pending = new Map<string, number>()
+  const key = (runId: string, cid: string) => `${runId}:${cid}`
+  return {
+    track(runId: string, cid: string, msgId: number): void {
+      pending.set(key(runId, cid), msgId)
+    },
+    /** The message went in, failed or was cancelled: nothing to take back. */
+    settle(runId: string, cid: string): void {
+      pending.delete(key(runId, cid))
+    },
+    /** Cancel the question if it is still queued; whether one was. */
+    withdraw(runId: string, cid: string): boolean {
+      const id = pending.get(key(runId, cid))
+      if (id === undefined) return false
+      pending.delete(key(runId, cid))
+      return cancel(id)
+    },
+  }
+}
+
+/** Stop one answerer: interrupt its pane when the run opened it, record the
+ *  stop — before anything else, so the stop's reason is the one kept — and
+ *  then take back a question still queued for it. */
+export async function stopAnswerer(opts: {
+  runId: string
+  cid: string
+  queue: Pick<ReturnType<typeof createAnswerQueue>, 'withdraw'>
+  fail: () => Promise<unknown>
+  interrupt?: () => Promise<unknown>
+}): Promise<void> {
+  if (opts.interrupt) await opts.interrupt()
+  await opts.fail()
+  opts.queue.withdraw(opts.runId, opts.cid)
+}

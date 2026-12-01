@@ -43,6 +43,7 @@ import secrets
 import shutil
 import stat
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
@@ -90,6 +91,14 @@ MODES = ("code", "answer")
 #: in and the pane is working, the reply is filed, or no reply will come.
 ANSWER_STATUSES = ("queued", "answering", "done", "failed")
 _PANE_ID_MAX = 200
+#: After an answer is filed, its token count may still grow this long: the
+#: ledger records a turn's calls a little after the turn ends. Then it is
+#: fixed, so later work in the same pane is not counted as this answer.
+TOKEN_SETTLE_GRACE_S = 120.0
+#: Answer runs are read, changed and written back from several places at once
+#: (the status poll, a filed answer, an arm, a stop), each in a worker thread:
+#: every such read-modify-write of an answer record holds this lock.
+answer_lock = threading.RLock()
 
 
 class ArenaError(ValueError):
@@ -529,6 +538,11 @@ def settle_answer_state(run: dict[str, Any]) -> None:
 
 
 def update_candidate(workspace: str, run_id: str, cid: str, fields: dict[str, Any]) -> dict[str, Any]:
+    with answer_lock:
+        return _update_candidate(workspace, run_id, cid, fields)
+
+
+def _update_candidate(workspace: str, run_id: str, cid: str, fields: dict[str, Any]) -> dict[str, Any]:
     run = load_run(workspace, run_id)
     cand = _candidate(run, cid)
     if "pane_id" in fields:
@@ -650,6 +664,11 @@ def pane_tokens(cost_ledger: Any, pane_id: str) -> int | None:
     )
 
 
+def _answer_status_locked(workspace: str, run_id: str, cost_ledger: Any) -> dict[str, Any]:
+    with answer_lock:
+        return _answer_status(load_run(workspace, run_id), cost_ledger)
+
+
 def _answer_status(run: dict[str, Any], cost_ledger: Any) -> dict[str, Any]:
     """Per candidate: its tokens since the question went in (the ledger lags
     the turn end, so a done candidate's count can still grow on a later poll)
@@ -661,7 +680,10 @@ def _answer_status(run: dict[str, Any], cost_ledger: Any) -> dict[str, Any]:
     changed = False
     for cand in run["candidates"]:
         started = float(cand.get("started_at") or 0)
-        if cand["status"] in ("answering", "done") and cand.get("pane_id"):
+        finished = float(cand.get("finished_at") or 0)
+        settling = cand["status"] == "answering" or (
+            cand["status"] == "done" and now - finished <= TOKEN_SETTLE_GRACE_S)
+        if settling and cand.get("pane_id"):
             total = pane_tokens(cost_ledger, cand["pane_id"])
             if total is not None:
                 spent = max(0, total - int(cand.get("tokens_base") or 0))
@@ -684,7 +706,7 @@ def _answer_status(run: dict[str, Any], cost_ledger: Any) -> dict[str, Any]:
 async def run_status(workspace: str, run_id: str, cost_ledger: Any) -> dict[str, Any]:
     run = load_run(workspace, run_id)
     if is_answer_run(run):
-        return await asyncio.to_thread(_answer_status, run, cost_ledger)
+        return await asyncio.to_thread(_answer_status_locked, workspace, run_id, cost_ledger)
     patterns = protected_patterns(run["workspace"])
     elapsed = time.time() - float(run.get("created_at") or time.time())
     limit_s = float(run.get("time_limit_min") or 0) * 60
@@ -852,11 +874,17 @@ async def cleanup(workspace: str, run_id: str, *, worktrees: bool = True, branch
     (the branch a "keep branch only" merge left for later)."""
     run = load_run(workspace, run_id)
     if is_answer_run(run):
+        from . import arena_answers
+
         # Nothing on disk but the record; closing the panes is the window's.
-        if run.get("state") in ("running", "answered"):
-            run["state"] = "closed"
-        run["cleaned"] = {"worktrees": False, "branches": False, "at": time.time()}
-        save_run(run)
+        # No reply is filed into a closed run.
+        arena_answers.unarm_run(run["workspace"], run_id)
+        with answer_lock:
+            run = load_run(workspace, run_id)
+            if run.get("state") in ("running", "answered"):
+                run["state"] = "closed"
+            run["cleaned"] = {"worktrees": False, "branches": False, "at": time.time()}
+            save_run(run)
         return {"ok": True, "removed": [], "errors": [], "run": run}
     ws = run["workspace"]
     removed: list[str] = []
@@ -1011,9 +1039,7 @@ async def ws_answer_arm(session: "Session", msg_id: str, msg_type: str, payload:
     from . import app, arena_answers
 
     async def work() -> dict[str, Any]:
-        # On the loop, not a thread: arm() remembers the loop the answers are
-        # filed on.
-        return {"run": arena_answers.arm(
+        return {"run": await arena_answers.arm_async(
             _ws(payload), _rid(payload), str(payload.get("candidate") or ""),
             str(payload.get("pane_id") or ""), getattr(app, "cost_ledger", None),
         )}
@@ -1024,8 +1050,8 @@ async def ws_answer_fail(session: "Session", msg_id: str, msg_type: str, payload
     from . import arena_answers
 
     async def work() -> dict[str, Any]:
-        return {"run": arena_answers.fail(
-            _ws(payload), _rid(payload), str(payload.get("candidate") or ""),
+        return {"run": await asyncio.to_thread(
+            arena_answers.fail, _ws(payload), _rid(payload), str(payload.get("candidate") or ""),
             str(payload.get("reason") or ""), str(payload.get("stopped") or ""),
         )}
     await _answer(session, msg_id, msg_type, work)

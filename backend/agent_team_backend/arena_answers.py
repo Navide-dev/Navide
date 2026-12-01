@@ -15,6 +15,10 @@ that never reports a turn end is failed by the window at the run's time limit.
 
 Armed candidates live in this process only. After a backend restart an
 answering candidate stays "answering" until the window fails it at the limit.
+
+Record and ledger work (the run's JSON file, the cost ledger's SQL) runs in a
+worker thread, as the code arena's does; only the bookkeeping of which pane is
+armed stays on the event loop.
 """
 
 from __future__ import annotations
@@ -64,8 +68,25 @@ def _answer_run(workspace: str, run_id: str) -> dict[str, Any]:
 
 
 def arm(workspace: str, run_id: str, cid: str, pane_id: str, cost_ledger: Any) -> dict[str, Any]:
-    """The question is in ``pane_id``: its next turn end is this candidate's answer."""
-    global _loop
+    """The question is in ``pane_id``: its next turn end is this candidate's
+    answer. Blocking (file and ledger reads); the ws handler uses arm_async."""
+    run, wall = _arm_record(workspace, run_id, cid, pane_id, cost_ledger)
+    _register(run, cid, pane_id.strip(), wall)
+    return run
+
+
+async def arm_async(workspace: str, run_id: str, cid: str, pane_id: str, cost_ledger: Any) -> dict[str, Any]:
+    run, wall = await asyncio.to_thread(_arm_record, workspace, run_id, cid, pane_id, cost_ledger)
+    _register(run, cid, pane_id.strip(), wall)
+    return run
+
+
+def _arm_record(workspace: str, run_id: str, cid: str, pane_id: str, cost_ledger: Any) -> tuple[dict[str, Any], float]:
+    with arena.answer_lock:
+        return _arm_record_unlocked(workspace, run_id, cid, pane_id, cost_ledger)
+
+
+def _arm_record_unlocked(workspace: str, run_id: str, cid: str, pane_id: str, cost_ledger: Any) -> tuple[dict[str, Any], float]:
     pane_id = (pane_id or "").strip()
     if not pane_id:
         raise ArenaError("pane_id is required")
@@ -79,32 +100,51 @@ def arm(workspace: str, run_id: str, cid: str, pane_id: str, cost_ledger: Any) -
     now = time.time()
     cand.update(pane_id=pane_id, status="answering", started_at=now, tokens_base=base or 0, tokens=0, error="")
     arena.save_run(run)
-    for other, armed in list(_armed.items()):
-        if armed.workspace == run["workspace"] and armed.run_id == run_id and armed.cid == cid:
-            _armed.pop(other, None)
-    _armed[pane_id] = _Armed(run["workspace"], run_id, cid, now)
+    return run, now
+
+
+def _register(run: dict[str, Any], cid: str, pane_id: str, wall: float) -> None:
+    global _loop
+    _unarm(run["workspace"], run["id"], cid)
+    _armed[pane_id] = _Armed(run["workspace"], run["id"], cid, wall)
     try:
         _loop = asyncio.get_running_loop()
     except RuntimeError:
         pass
     _ensure_listening()
-    return run
 
 
 def fail(workspace: str, run_id: str, cid: str, reason: str, stopped: str = "") -> dict[str, Any]:
-    """No answer will come: the pane failed to open, closed, or was stopped."""
+    with arena.answer_lock:
+        return _fail(workspace, run_id, cid, reason, stopped)
+
+
+def _fail(workspace: str, run_id: str, cid: str, reason: str, stopped: str) -> dict[str, Any]:
+    """No answer will come: the pane failed to open, closed, or was stopped.
+
+    The first reason stands: a candidate already finished (answered, or
+    failed — say stopped by the user) is left as it is, so a late failure
+    report (an arm the stop made pointless) cannot overwrite why it ended."""
     run = _answer_run(workspace, run_id)
     cand = arena._candidate(run, cid)
     if stopped not in arena._STOPPED:
         raise ArenaError("invalid stop reason")
-    if cand["status"] != "done":
-        cand.update(status="failed", error=(reason or "")[:_ERROR_MAX], finished_at=time.time())
-        if stopped:
-            cand["stopped"] = stopped
     _unarm(run["workspace"], run_id, cid)
+    if cand["status"] in ("done", "failed"):
+        return run
+    cand.update(status="failed", error=(reason or "")[:_ERROR_MAX], finished_at=time.time())
+    if stopped:
+        cand["stopped"] = stopped
     arena.settle_answer_state(run)
     arena.save_run(run)
     return run
+
+
+def unarm_run(workspace: str, run_id: str) -> None:
+    """Forget every armed answerer of a run (the run was closed)."""
+    for pane, armed in list(_armed.items()):
+        if armed.workspace == workspace and armed.run_id == run_id:
+            _armed.pop(pane, None)
 
 
 def _unarm(workspace: str, run_id: str, cid: str) -> None:
@@ -132,17 +172,50 @@ def _broadcast(run: dict[str, Any], cid: str) -> None:
 
 
 def _settle(pane_id: str, *, text: str = "", error: str = "") -> None:
+    """A turn end (or the pane's close) for an armed pane. Unarmed here, on the
+    loop, so a second report for the same pane finds nothing; the record work
+    then runs in a thread (synchronously when no loop has armed anything, as
+    in tests)."""
     armed = _armed.pop(pane_id, None)
     if armed is None:
         return
+    loop = _loop
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+    if loop is None or running is not loop:
+        run = _settle_record(pane_id, armed, text, error)
+        if run is not None:
+            _broadcast(run, armed.cid)
+        return
+    loop.create_task(_settle_async(pane_id, armed, text, error))
+
+
+async def _settle_async(pane_id: str, armed: _Armed, text: str, error: str) -> None:
+    try:
+        run = await asyncio.to_thread(_settle_record, pane_id, armed, text, error)
+    except Exception:  # noqa: BLE001
+        log.exception("arena answer for pane %s not filed", pane_id)
+        return
+    if run is not None:
+        _broadcast(run, armed.cid)
+
+
+def _settle_record(pane_id: str, armed: _Armed, text: str, error: str) -> dict[str, Any] | None:
+    with arena.answer_lock:
+        return _settle_record_unlocked(pane_id, armed, text, error)
+
+
+def _settle_record_unlocked(pane_id: str, armed: _Armed, text: str, error: str) -> dict[str, Any] | None:
     try:
         run = _answer_run(armed.workspace, armed.run_id)
         cand = arena._candidate(run, armed.cid)
     except ArenaError as err:
         log.info("arena answer for pane %s dropped: %s", pane_id, err)
-        return
-    if cand["status"] != "answering" or cand["pane_id"] != pane_id:
-        return
+        return None
+    if run.get("state") == "closed" or cand["status"] != "answering" or cand["pane_id"] != pane_id:
+        return None
     now = time.time()
     if error:
         cand.update(status="failed", error=error[:_ERROR_MAX], finished_at=now)
@@ -155,7 +228,7 @@ def _settle(pane_id: str, *, text: str = "", error: str = "") -> None:
         cand.update(status="done", answer=text, finished_at=now)
     arena.settle_answer_state(run)
     arena.save_run(run)
-    _broadcast(run, armed.cid)
+    return run
 
 
 def _on_loop(fn: Any, *args: Any) -> None:
@@ -195,11 +268,20 @@ def on_pane_activity(pane_id: str, entry: dict[str, Any] | None) -> None:
 
 def on_hook_reply(pane_id: str, text: str, log_ended: bool) -> None:
     """app.hook_reply_listeners: a Claude Stop hook's copy of the turn's final
-    text. The pane only had the question delivered while idle, so the first
-    hook after the arm ends the turn that answered it. Never raises."""
+    text. Never raises.
+
+    A hook carries no time of its own: it is now. What makes the first hook
+    after the arm the answer is the arm's own rule — the window arms only
+    once the question was delivered, which the message queue does only to an
+    idle pane or through the Stop hook that ended the previous turn. So no
+    turn that began before the question can end after the arm. A turn-start
+    comparison would not hold that line: a question handed over by a blocked
+    Stop hook continues the turn that was already running, and its answer
+    would be refused. Arming before delivery (on enqueue) would break this
+    rule and must not be done."""
     try:
         armed = _armed.get(pane_id)
-        if armed is None or not text.strip() or time.time() < armed.armed_wall:
+        if armed is None or not text.strip():
             return
         _on_loop(_settle_safe, pane_id, text, "")
     except Exception:  # noqa: BLE001
