@@ -16,8 +16,9 @@ import type { PlansBridgePort } from './plansBridge'
  */
 export const FIRST_PARTY_BACKEND_PLUGINS: ReadonlyMap<string, { readonly bridgePorts: readonly PlansBridgePort[] }> =
   new Map([
-    // Plans keeps its own launch spec (plansBackendActivation); its ports here
-    // are the same PLANS_BACKEND_BRIDGE_PORTS.
+    // Plans keeps its own launch spec (plansBackendActivation: allowlists from
+    // its manifest, legacy tables when it declares none); its ports here are
+    // the same PLANS_BACKEND_BRIDGE_PORTS.
     ['navide.plans', { bridgePorts: Object.freeze(['filesystem'] as const) }],
     ['navide.browser', { bridgePorts: Object.freeze(['web'] as const) }],
   ])

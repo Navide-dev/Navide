@@ -2052,9 +2052,10 @@ const applyPluginActivationChange = ({
   if (activation?.backend) {
     // Every package backend not on the first-party list is third-party native
     // code: its allowlists come from its manifest and it is launched only
-    // through the sandboxed third-party admission gate. Plans retains its
-    // explicit allowlist; the other first-party backends (the browser) take
-    // theirs from the manifest and the first-party list, outside the gate.
+    // through the sandboxed third-party admission gate. Plans takes its
+    // allowlists from its manifest (legacy tables when it declares none); the
+    // other first-party backends (the browser) take theirs from the manifest
+    // and the first-party list, outside the gate.
     const backend: BackendPluginLaunchSpec | null = activation.pluginId === 'navide.plans'
       ? plansBackendActivation(activation)
       : isFirstPartyBackendPlugin(activation.pluginId)

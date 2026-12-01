@@ -157,6 +157,7 @@ import {
 import {
   isThirdPartyLaunchSpec,
   NativeBackendRefusal,
+  readInstalledManifestV2,
   type NativeBackendStatus,
   type PackageAgentsPort,
   type PackageAgentNotifyPort,
@@ -202,7 +203,7 @@ import type { MiniIdeLegacyPreferences } from './miniIdeLegacyPreferences'
 import type { FilePickerHost, FilePickerInvocation } from '../filePicker'
 import { PluginActivationSelector } from './pluginActivationSelector'
 import { apiVersionProblem } from './pluginEngineCompat'
-import { compareSemver } from './pluginManifestV2'
+import { compareSemver, type PluginManifestV2 } from './pluginManifestV2'
 import {
   PluginFrameBindingRegistry,
   type PluginFrameBinding,
@@ -15686,8 +15687,10 @@ export function hasCompletePlansContributions(
   )
 }
 
-/** Methods exposed by the first-party Plans Backend Wire child. The list is
- *  Host-owned and intentionally narrower than the backend implementation. */
+/** Legacy compatibility table: the methods of a Plans package whose manifest
+ *  declares no `backend.methods` (Plans 1.1.x / 1.2.0). A package that declares
+ *  them is projected from its manifest instead ({@link plansBackendActivation}).
+ *  Remove in 0.2.54. */
 export const PLANS_BACKEND_METHODS = [
   'plans.resolve_root',
   'plans.list',
@@ -15717,10 +15720,15 @@ export const PLANS_BACKEND_METHODS = [
   'plans.promote',
   'plans.rename',
   'plans.delete',
+  'plans.set_block',
+  'plans.remove_block',
+  'plans.check_blocks',
 ] as const
 
-/** MCP-facing package adapter methods. Destructive document deletion is not
- *  an agent tool, even though the manual UI can use the same package child. */
+/** Legacy compatibility table: the MCP-facing methods of a Plans package whose
+ *  manifest declares no agent tools. Destructive document deletion is not an
+ *  agent method, even though the manual UI can use the same package child.
+ *  Remove in 0.2.54. */
 export const PLANS_AGENT_BACKEND_METHODS = [
   'plans.list',
   'plans.list_docs',
@@ -15730,6 +15738,9 @@ export const PLANS_AGENT_BACKEND_METHODS = [
   'plans.update_todo',
   'plans.add_note',
   'plans.add_todo',
+  'plans.set_block',
+  'plans.remove_block',
+  'plans.check_blocks',
 ] as const
 
 export const PLANS_BACKEND_EVENTS = ['plans.changed'] as const
@@ -15752,10 +15763,51 @@ export function bundledPlansV2Dir(source: OfficialPluginArtifactSource): string 
   return officialPluginArtifactPackageDir(source, PLANS_PLUGIN_ID, currentPluginHostTarget())
 }
 
+/** The method, agent-method and event allowlists of one Plans package. A
+ *  manifest that declares `backend.methods` is authoritative: its methods and
+ *  events are the allowlists, and the agent methods are the methods of its
+ *  declared agent tools, or, while it declares none, the legacy agent table
+ *  narrowed to the methods it declares (never wider than before). A manifest
+ *  without that declaration (or one that cannot be read) gets the legacy
+ *  tables. */
+export function plansBackendAllowlists(
+  manifest: PluginManifestV2 | null,
+): { methods: string[]; agentMethods: string[]; events: string[] } {
+  const declared = manifest?.backend?.methods
+  if (!manifest?.backend || !declared?.length) {
+    return {
+      methods: [...PLANS_BACKEND_METHODS],
+      agentMethods: [...PLANS_AGENT_BACKEND_METHODS],
+      events: [...PLANS_BACKEND_EVENTS],
+    }
+  }
+  const tools = (manifest.backend as { agentTools?: ReadonlyArray<{ method?: unknown }> }).agentTools
+  const agentMethods = Array.isArray(tools) && tools.length > 0
+    ? tools.flatMap((tool) => (typeof tool.method === 'string' ? [tool.method] : []))
+    : (PLANS_AGENT_BACKEND_METHODS as readonly string[])
+  return {
+    methods: [...declared],
+    agentMethods: [...new Set(agentMethods)].filter((method) => declared.includes(method)),
+    events: [...(manifest.backend.events ?? [])],
+  }
+}
+
+function readPlansManifest(packageDir: string): PluginManifestV2 | null {
+  try {
+    return readInstalledManifestV2(packageDir)
+  } catch {
+    return null
+  }
+}
+
+/** The Plans launch spec: allowlists from {@link plansBackendAllowlists}; the
+ *  bridge port stays Host-given by plugin id, never taken from the manifest. */
 export function plansBackendActivation(
   activation: PluginActivationCatalogEntry,
+  manifest: PluginManifestV2 | null = readPlansManifest(activation.packageDir),
 ): BackendPluginLaunchSpec | null {
   if (activation.pluginId !== PLANS_PLUGIN_ID || !activation.backend) return null
+  const allowlists = plansBackendAllowlists(manifest?.id === PLANS_PLUGIN_ID ? manifest : null)
   return {
     pluginId: activation.pluginId,
     packageVersion: activation.packageVersion,
@@ -15763,9 +15815,9 @@ export function plansBackendActivation(
     entryFile: activation.backend.entryFile,
     protocolVersion: activation.backend.protocolVersion,
     activation: activation.backend.activation,
-    approvedMethods: [...PLANS_BACKEND_METHODS],
-    agentMethods: [...PLANS_AGENT_BACKEND_METHODS],
-    approvedEvents: [...PLANS_BACKEND_EVENTS],
+    approvedMethods: allowlists.methods,
+    agentMethods: allowlists.agentMethods,
+    approvedEvents: allowlists.events,
     approvedBridgePorts: [...PLANS_BACKEND_BRIDGE_PORTS],
   }
 }

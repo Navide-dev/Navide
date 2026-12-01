@@ -118,7 +118,8 @@ schema. As of 0.2.39:
   `marketplace/registry/registry/manifest_v2.py`).
 - `backend.methods` and `backend.events`: the manifest schema (`backendNames`
   in `plugin-manifest-v2.schema.json`) and the Registry
-  (`_V2_BACKEND_NAME_RE`) still accept upper-case letters, so a camelCase
+  (`_V2_BACKEND_NAME_RE`) still accept upper-case letters (and, since 0.2.52,
+  underscores, so snake_case names such as `plans.list_docs` can be declared), so a camelCase
   method no tool names, such as `devmap.setStatus`, passes publishing and
   install and is then refused when the backend activates. Closing that gap in
   the schema is a separate change.
