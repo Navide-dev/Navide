@@ -117,6 +117,39 @@ describe('markdownToHtml', () => {
     expect(html).not.toContain('<img')
     expect(html).toContain('<a href="https://example.com/a.png"')
   })
+  it('ends a bare URL before the full-width punctuation and CJK after it', () => {
+    const { html } = markdownToHtml('見 https://navide.dev/docs，請看', labels)
+    expect(html).toContain('<a href="https://navide.dev/docs" rel="noopener noreferrer">https://navide.dev/docs</a>，請看')
+    expect(html).not.toContain('%EF%BC%8C')
+  })
+
+  it('makes an http(s) URL inside code clickable', () => {
+    const doc = new DOMParser().parseFromString(markdownToHtml('run `curl https://example.com/api`', labels).html, 'text/html')
+    const a = doc.querySelector('code a')
+    expect(a?.getAttribute('href')).toBe('https://example.com/api')
+    expect(doc.querySelector('code')?.textContent).toBe('curl https://example.com/api')
+  })
+
+  it('makes the path after ---ATTACH--- clickable', () => {
+    const doc = new DOMParser().parseFromString(markdownToHtml('done\n---ATTACH--- /Users/a/out/v1/short.mp4\n---MSG-END---', labels).html, 'text/html')
+    const path = doc.querySelector<HTMLElement>('.rich-path')
+    expect(path?.dataset.path).toBe('/Users/a/out/v1/short.mp4')
+    expect(path?.textContent).toBe('/Users/a/out/v1/short.mp4')
+  })
+
+  it('puts each protocol line on a line of its own, other soft breaks unchanged', () => {
+    const src = '---MSG-START--- to: Navide指揮 re: k1\nline one\nline two\n---ATTACH--- /tmp/a.png\n---MSG-END---'
+    const doc = new DOMParser().parseFromString(markdownToHtml(src, labels).html, 'text/html')
+    const paras = [...doc.querySelectorAll('p')].map((p) => p.textContent)
+    expect(paras).toEqual(['---MSG-START--- to: Navide指揮 re: k1', 'line one\nline two', '---ATTACH--- /tmp/a.png', '---MSG-END---'])
+  })
+
+  it('leaves protocol lines inside a code fence as written', () => {
+    const src = '```\n---MSG-START--- to: x\n---MSG-END---\n```'
+    const doc = new DOMParser().parseFromString(markdownToHtml(src, labels).html, 'text/html')
+    expect(doc.querySelector('pre code')?.textContent).toBe('---MSG-START--- to: x\n---MSG-END---')
+    expect(doc.querySelectorAll('p')).toHaveLength(0)
+  })
 })
 
 describe('isSafeLinkHref', () => {

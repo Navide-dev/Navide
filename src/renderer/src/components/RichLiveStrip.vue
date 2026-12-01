@@ -15,6 +15,7 @@ import { liveScreenShownElsewhere, presentLiveScreen, trimScreen } from '../lib/
 import { stripKeyAction } from '../lib/liveScreenKeys'
 import { readMenu } from '../lib/paneAnswerKeys'
 import { extractClipboardImage } from '../platform/terminal/lib/clipboardImage'
+import RichLinkText from './RichLinkText.vue'
 
 const bridge = inject(paneInputKey, null)
 
@@ -246,7 +247,7 @@ const screenStyle = computed(() => {
       @paste="onPaste"
     >
       <div v-for="(row, i) in rows" :key="i" v-memo="[row.sig]" class="rich-live-row"><span
-        v-for="(run, j) in row.runs" :key="j" :style="run.style">{{ run.text }}</span><template v-if="!row.runs.length">&#8203;</template></div>
+        v-for="(run, j) in row.runs" :key="j" :style="run.style"><RichLinkText :text="run.text" /></span><template v-if="!row.runs.length">&#8203;</template></div>
     </div>
   </div>
 </template>
