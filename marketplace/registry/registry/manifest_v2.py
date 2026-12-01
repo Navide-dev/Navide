@@ -16,9 +16,10 @@ _V2_CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 PACKAGE_ID_BODY_PATTERN = r"[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+"
 PACKAGE_ID_RE = re.compile(rf"^{PACKAGE_ID_BODY_PATTERN}$")
 _V2_DISPLAY_TEXT_RE = r"^[^\r\n<>]+$"
-# Main's rule, unchanged (the App loads installed packages with it);
-# agentTools[].method has the stricter supervisor rule. Pinned by test_backend_name_rule.py.
-_V2_BACKEND_NAME_RE = re.compile(r"^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$")
+# The App's rule (main's plus `_` since 0.2.52, for snake_case names such as
+# plans.list_docs); agentTools[].method has the stricter supervisor rule.
+# Pinned by test_backend_name_rule.py.
+_V2_BACKEND_NAME_RE = re.compile(r"^[a-z][a-zA-Z0-9_]*(\.[a-z][a-zA-Z0-9_]*)+$")
 # Command rules: the App's, word for word (parseCommands, packages/plugin-contracts).
 _V2_COMMAND_NAME_RE = re.compile(r"^[a-z][a-zA-Z0-9]*$")
 _V2_COMMAND_TARGET_KEY_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")

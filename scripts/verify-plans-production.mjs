@@ -30,7 +30,6 @@ function regularFile(path) {
   return readFileSync(path)
 }
 
-regularFile(join(repositoryRoot, 'dist-plugins/plans/index.html'))
 regularFile(join(packageDirectory, 'frontend/left/index.html'))
 regularFile(join(packageDirectory, 'frontend/window/index.html'))
 const manifest = JSON.parse(regularFile(join(packageDirectory, 'manifest.json')).toString('utf8'))

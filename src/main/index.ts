@@ -28,7 +28,7 @@ import { DEVELOPER_DOC_URLS } from '../shared/marketplaceDeveloper'
 import { parsePluginCommandTarget, type PluginCommandRunResult } from '../shared/pluginCommands'
 import { createWorkspaceFolder } from './workspace-create'
 import type { NewWorkspaceResult } from '../shared/workspaceCreate'
-import { openNoopPluginView, openFsProbePluginView, openMiniIdePluginView, devMiniIdePluginDescriptor, openPlansPluginView, devPlansPluginDescriptor, devPlansV2PluginBundle, registerBundledMiniIde, bundledMiniIdeDir, officialPluginArtifactPackageDir, registerBundledPlans, plansFactoryPackageSummary, hasCompletePlansContributions, createPluginBackendChildEnvironment, frontendPluginManager } from './plugins/frontendPluginManager'
+import { openNoopPluginView, openFsProbePluginView, openMiniIdePluginView, devMiniIdePluginDescriptor, openPlansPluginView, devPlansV2PluginBundle, registerBundledMiniIde, bundledMiniIdeDir, officialPluginArtifactPackageDir, registerBundledPlans, plansFactoryPackageSummary, hasCompletePlansContributions, createPluginBackendChildEnvironment, frontendPluginManager } from './plugins/frontendPluginManager'
 import { createWindowCloseCoordinator } from './plugins/windowCloseCoordinator'
 import { editorOpenParamsForAbsolutePath } from './plugins/editorNativeCapability'
 import { createQuitCancelReset, createQuitCancelWatch } from './quit-cancel-watch'
@@ -2052,9 +2052,10 @@ const applyPluginActivationChange = ({
   if (activation?.backend) {
     // Every package backend not on the first-party list is third-party native
     // code: its allowlists come from its manifest and it is launched only
-    // through the sandboxed third-party admission gate. Plans retains its
-    // explicit allowlist; the other first-party backends (the browser) take
-    // theirs from the manifest and the first-party list, outside the gate.
+    // through the sandboxed third-party admission gate. Plans takes its
+    // allowlists from its manifest (legacy tables when it declares none); the
+    // other first-party backends (the browser) take theirs from the manifest
+    // and the first-party list, outside the gate.
     const backend: BackendPluginLaunchSpec | null = activation.pluginId === 'navide.plans'
       ? plansBackendActivation(activation)
       : isFirstPartyBackendPlugin(activation.pluginId)
@@ -6491,14 +6492,9 @@ app.whenReady().then(async () => {
       }
     }
     if (!devPlansV2Registered) {
-      const devPlansDescriptor = devPlansPluginDescriptor()
-      if (existsSync(devPlansDescriptor.entryFile)) {
-        frontendPluginManager.registerDeveloperDescriptor(devPlansDescriptor)
-      } else {
-        console.warn(
-          '[main] AGENT_TEAM_PLUGIN_DEV=1 but Plans dev bundle is missing — run `bun run build:plans`'
-        )
-      }
+      console.warn(
+        '[main] AGENT_TEAM_PLUGIN_DEV=1 but the Plans v2 dev package is missing — run `node scripts/stage-official-plugin-artifacts.mjs`'
+      )
     }
     const explicitPackageDir = process.env['AGENT_TEAM_PLUGIN_DEV_PATH']
     // Review MED-1 on #428: the root-signed takedown list applies here too.

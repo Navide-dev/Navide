@@ -882,8 +882,9 @@ every other rule above applies to them, and turning it off takes all of them
 offline at once. The third-party switch does not reach them.
 
 `backend.methods` and `backend.events` declare the package-local names the
-Host forwards (1–64 methods, 1–32 events, dotted lower-camel names such as
-`files.search`). A name that is not declared is refused before it reaches the
+Host forwards (1–64 methods, 1–32 events, dotted names such as
+`files.search` or `files.index_progress`; underscores are accepted since
+0.2.52, so a package that declares one needs `engines.navide` `>=0.2.52`). A name that is not declared is refused before it reaches the
 child. A third-party backend that declares no methods is never started.
 
 A third-party child with no call, subscription or bridge traffic for 10

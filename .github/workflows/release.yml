@@ -132,9 +132,8 @@ jobs:
         shell: bash
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           # The packaged Plans backend is what electron-builder is about to sign
           # into the release. Verify it before the expensive sign/notarize leg:
           # a build that produced no backend ships a release whose Plans starts
@@ -166,8 +165,8 @@ jobs:
         run: |
           app_path="$(find dist-release -maxdepth 2 -name '*.app' -type d -print -quit)"
           test -n "${app_path}"
-          test ! -e "${app_path}/Contents/Resources/plugins/plans/backend/navide-plans"
-          test ! -e "${app_path}/Contents/Resources/plugins/plans/backend/navide-plans-go"
+          # The legacy frontend-only Plans copy is no longer shipped (0.2.52)…
+          test ! -e "${app_path}/Contents/Resources/plugins/plans"
           # …and the exact selected v2 factory package carries its arm64 backend.
           artifact_version="$(node -p "/'navide\\.plans': '([^']+)'/.exec(require('fs').readFileSync('src/main/plugins/officialPluginVersions.ts', 'utf8'))[1]")"
           browser_version="$(node -p "/'navide\\.browser': '([^']+)'/.exec(require('fs').readFileSync('src/main/plugins/officialPluginVersions.ts', 'utf8'))[1]")"
@@ -345,9 +344,8 @@ jobs:
         shell: bash
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           node scripts/verify-plans-production.mjs
           # No signing on Linux: neither AppImage nor deb has a Gatekeeper or
           # SmartScreen equivalent, so there is no certificate to provision and
@@ -553,9 +551,8 @@ jobs:
         shell: bash
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           node scripts/verify-plans-production.mjs
           # No signing on Linux: neither AppImage nor deb has a Gatekeeper or
           # SmartScreen equivalent, so there is no certificate to provision and
@@ -789,9 +786,8 @@ jobs:
       - name: Build application
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           node scripts/verify-plans-production.mjs
           # Always unsigned here: CI never holds a Windows signing credential.
           # The installer is signed afterwards on the release manager's Mac
@@ -969,9 +965,8 @@ jobs:
       - name: Build application
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           node scripts/verify-plans-production.mjs
           # Always unsigned, like the x64 build: signing happens locally.
           # electron-builder runs under Node on Windows: under Bun it hangs after

@@ -42,7 +42,6 @@ describe.skipIf(isWindows())('production Plans CI fixture exclusion', () => {
 
   function check(contamination?: 'extra' | 'replacement', fixtures = true): ReturnType<typeof spawnSync> {
     const root = fixture()
-    file(root, 'dist-plugins/plans/index.html', '<html>Legacy</html>')
     const staged = stagedPlans()
     file(root, `${staged}/frontend/left/index.html`, '<html>Plans</html>')
     file(root, `${staged}/frontend/window/index.html`, '<html>Plans window</html>')
@@ -101,7 +100,6 @@ describe('production Plans verifier on a Windows build', () => {
 
   function verifyWindowsBuild(entry: string, executable: string): ReturnType<typeof spawnSync> {
     const root = fixture()
-    file(root, 'dist-plugins/plans/index.html', '<html>Legacy</html>')
     // The preloaded platform makes the verifier read a win32 target.
     const staged = stagedPlans(`win32-${process.arch}`)
     file(root, `${staged}/frontend/left/index.html`, '<html>Plans</html>')

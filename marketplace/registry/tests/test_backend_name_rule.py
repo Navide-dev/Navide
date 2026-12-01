@@ -1,6 +1,7 @@
 """Guard for package-local backend names at publish. backend.methods and
-backend.events keep main's rule, which the App also loads installed packages
-with, so a package without agent tools is unchanged. backend.agentTools[].method
+backend.events take main's rule plus `_` (0.2.52), the rule the App also loads
+installed packages with: every name main accepted is unchanged, and snake_case
+names the supervisor serves (plans.list_docs) can be declared. backend.agentTools[].method
 must also be a name the App's backend supervisor accepts at activation
 (isMethodName in src/main/plugins/pluginBackendSupervisor.ts). The TypeScript
 twin is src/main/plugins/pluginBackendNameRule.test.ts."""
@@ -26,10 +27,17 @@ NAMES = [
 
 #: main's backend.methods / backend.events rule (origin/main 99c9ea32d), pinned.
 MAIN_BACKEND_NAME = re.compile(r"^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$")
+#: 0.2.52: main's rule plus `_`.
+BACKEND_NAME = re.compile(r"^[a-z][a-zA-Z0-9_]*(\.[a-z][a-zA-Z0-9_]*)+$")
 
 
-def _main_accepts(name: str) -> bool:
-    return MAIN_BACKEND_NAME.fullmatch(name) is not None
+def _backend_name_accepts(name: str) -> bool:
+    return BACKEND_NAME.fullmatch(name) is not None
+
+
+@pytest.mark.parametrize("name", [n for n in NAMES if MAIN_BACKEND_NAME.fullmatch(n)], ids=repr)
+def test_every_name_main_accepted_is_still_accepted(name: str) -> None:
+    assert BACKEND_NAME.fullmatch(name) is not None
 
 
 def _supervisor_accepts(name: str) -> bool:
@@ -61,12 +69,12 @@ def _accepts(manifest: dict) -> bool:
 
 
 @pytest.mark.parametrize("name", NAMES, ids=repr)
-def test_backend_methods_keep_the_main_rule(name: str) -> None:
-    assert _accepts(_manifest([name])) is _main_accepts(name)
+def test_backend_methods_take_main_rule_plus_underscore(name: str) -> None:
+    assert _accepts(_manifest([name])) is _backend_name_accepts(name)
 
 
 @pytest.mark.parametrize("name", [n for n in NAMES if n], ids=repr)
 def test_agent_tool_methods_match_the_supervisor(name: str) -> None:
-    # The method must also be declared (main's rule), so declare it beside a valid one.
-    expected = _supervisor_accepts(name) and _main_accepts(name)
+    # The method must also be declared (the backend name rule), so declare it beside a valid one.
+    expected = _supervisor_accepts(name) and _backend_name_accepts(name)
     assert _accepts(_manifest(["files.search", name] if name != "files.search" else [name], name)) is expected

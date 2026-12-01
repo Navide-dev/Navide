@@ -484,7 +484,7 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "type": "string", "maxLength": 128, "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)+$" },
+      "items": { "type": "string", "maxLength": 128, "pattern": "^[a-z][a-zA-Z0-9_]*(\\.[a-z][a-zA-Z0-9_]*)+$" },
       "description": "Package-local backend method or event names. The Host forwards only declared names."
     },
     "viewId": {

@@ -217,7 +217,7 @@ declared; it is declared now.
 | Path | Why |
 |---|---|
 | `backend/navide_plugin_sdk` and `packages/plugin-sdk-python/` | The public Python SDK, published to PyPI from the Navide repository like the npm packages. |
-| `src/renderer/plugins/plans/`, `vite.plans.config.ts`, `NAVIDE_PLANS_RECOVERY=legacy` | The legacy recovery view the Host keeps. |
+| `NAVIDE_PLANS_RECOVERY=legacy` (the App's own Plans window and pane) | The legacy recovery view the Host keeps. The frontend-only bundle (`src/renderer/plugins/plans/`, `vite.plans.config.ts`, `resources/plugins/plans`) was removed in 0.2.52. |
 | `registerBundledPlans` (`src/main/plugins/frontendPluginManager.ts`, called from `src/main/index.ts`), `src/main/plugins/plansBridge.ts`, `plansStorage*.ts`, `plansDirectories.ts` | Host loading of the bundled copy, the Plans bridge and plan storage. |
 | `src/main/plugins/officialPluginVersions.ts` (`navide.plans` entry), `scripts/stage-official-plugin-artifacts.mjs`, `scripts/publish-first-party-plugins.sh`, the `release.yml` installer checks | Pin, stage and check the installer's copy. |
 

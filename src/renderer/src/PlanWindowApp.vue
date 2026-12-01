@@ -10,7 +10,7 @@
 import { computed, onBeforeMount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useBackend } from './composables/useBackend'
-import { resolvePlanRoot as resolvePlanRootOperation } from '../plugins/plans/resolvePlanRoot'
+import { resolvePlanRoot as resolvePlanRootOperation } from './resolvePlanRoot'
 import { createHostKeybindingsPort, createHostTerminalDockPort } from './composables/hostSurfacePorts'
 import { createHostSettingsPort } from './composables/hostSettingsPort'
 import { initSettingsBackend, onSettingsChanged, seedSettings, settingsGet } from '@navide/plugin-ui/shared'

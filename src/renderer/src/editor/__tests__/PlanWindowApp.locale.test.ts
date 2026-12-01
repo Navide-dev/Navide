@@ -30,7 +30,7 @@ vi.mock('../../composables/useBackend', () => ({
   }),
 }))
 
-vi.mock('../../plugins/plans/resolvePlanRoot', () => ({
+vi.mock('../../resolvePlanRoot', () => ({
   resolvePlanRoot: vi.fn(async () => '/tmp/demo-ws'),
 }))
 

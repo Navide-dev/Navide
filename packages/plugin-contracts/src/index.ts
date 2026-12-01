@@ -949,16 +949,17 @@ function checkAgentToolFields(tool: Record<string, unknown>, label: string): voi
 /** Most package-local methods / events one backend may declare. */
 export const MAX_BACKEND_METHODS = 64
 export const MAX_BACKEND_EVENTS = 32
-// Main's rule, unchanged: an installed package without agent tools loads as
-// before. agentTools[].method has the stricter AGENT_TOOL_METHOD_PATTERN.
-// Pinned by pluginBackendNameRule.test.ts.
-const BACKEND_NAME_PATTERN = /^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/
+// Main's rule plus `_` (0.2.52), so a package can declare the snake_case
+// names the backend supervisor serves (plans.list_docs); every name main
+// accepted is still accepted. agentTools[].method has the stricter
+// AGENT_TOOL_METHOD_PATTERN. Pinned by pluginBackendNameRule.test.ts.
+const BACKEND_NAME_PATTERN = /^[a-z][a-zA-Z0-9_]*(\.[a-z][a-zA-Z0-9_]*)+$/
 
 function backendNameList(value: unknown, label: string, maxItems: number): string[] {
   const names = uniqueStringArray(value, label, 1, maxItems)
   for (const name of names) {
     if (name.length > 128 || !BACKEND_NAME_PATTERN.test(name)) {
-      fail(`${label} contains an invalid name ${JSON.stringify(name)}; a name is dot-separated segments that each start with a lower-case letter followed by letters or digits, for example files.search`)
+      fail(`${label} contains an invalid name ${JSON.stringify(name)}; a name is dot-separated segments that each start with a lower-case letter followed by letters, digits or underscores, for example files.search or files.index_progress`)
     }
   }
   return names

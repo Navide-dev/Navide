@@ -94,10 +94,7 @@ import { PUBLIC_GIT_METHODS, gitRequestTimeoutMs, publicGitRequest } from './git
 import { GIT_ACCOUNT_PUBLIC_METHODS } from './gitAccountCapability'
 import { agentsOperation } from './agentsCapability'
 import { PUBLIC_ISSUE_METHODS, issueRequest } from './issueCapability'
-import {
-  MINI_IDE_PLUGIN_REQUIRES,
-  PLANS_PLUGIN_REQUIRES,
-} from '../../shared/pluginCapabilities'
+import { MINI_IDE_PLUGIN_REQUIRES } from '../../shared/pluginCapabilities'
 import {
   buildActivationCatalog,
   loadPluginDir,
@@ -157,6 +154,7 @@ import {
 import {
   isThirdPartyLaunchSpec,
   NativeBackendRefusal,
+  readInstalledManifestV2,
   type NativeBackendStatus,
   type PackageAgentsPort,
   type PackageAgentNotifyPort,
@@ -202,7 +200,7 @@ import type { MiniIdeLegacyPreferences } from './miniIdeLegacyPreferences'
 import type { FilePickerHost, FilePickerInvocation } from '../filePicker'
 import { PluginActivationSelector } from './pluginActivationSelector'
 import { apiVersionProblem } from './pluginEngineCompat'
-import { compareSemver } from './pluginManifestV2'
+import { compareSemver, type PluginManifestV2 } from './pluginManifestV2'
 import {
   PluginFrameBindingRegistry,
   type PluginFrameBinding,
@@ -15686,8 +15684,10 @@ export function hasCompletePlansContributions(
   )
 }
 
-/** Methods exposed by the first-party Plans Backend Wire child. The list is
- *  Host-owned and intentionally narrower than the backend implementation. */
+/** Legacy compatibility table: the methods of a Plans package whose manifest
+ *  declares no `backend.methods` (Plans 1.1.x / 1.2.0). A package that declares
+ *  them is projected from its manifest instead ({@link plansBackendActivation}).
+ *  Remove in 0.2.54. */
 export const PLANS_BACKEND_METHODS = [
   'plans.resolve_root',
   'plans.list',
@@ -15717,10 +15717,15 @@ export const PLANS_BACKEND_METHODS = [
   'plans.promote',
   'plans.rename',
   'plans.delete',
+  'plans.set_block',
+  'plans.remove_block',
+  'plans.check_blocks',
 ] as const
 
-/** MCP-facing package adapter methods. Destructive document deletion is not
- *  an agent tool, even though the manual UI can use the same package child. */
+/** Legacy compatibility table: the MCP-facing methods of a Plans package whose
+ *  manifest declares no agent tools. Destructive document deletion is not an
+ *  agent method, even though the manual UI can use the same package child.
+ *  Remove in 0.2.54. */
 export const PLANS_AGENT_BACKEND_METHODS = [
   'plans.list',
   'plans.list_docs',
@@ -15730,32 +15735,65 @@ export const PLANS_AGENT_BACKEND_METHODS = [
   'plans.update_todo',
   'plans.add_note',
   'plans.add_todo',
+  'plans.set_block',
+  'plans.remove_block',
+  'plans.check_blocks',
 ] as const
 
 export const PLANS_BACKEND_EVENTS = ['plans.changed'] as const
 export const PLANS_BACKEND_BRIDGE_PORTS = ['filesystem'] as const
 
-/** Directory of the bundled Plans copy: `resources/plugins/plans` inside the
- *  app package (shipped via electron-builder `extraResources`), or the local
- *  `dist-plugins/plans` build output when running unpackaged. Mirrors
- *  {@link bundledMiniIdeDir}. */
-export function bundledPlansDir(source: BundledMiniIdeSource): string {
-  return source.isPackaged
-    ? join(source.resourcesPath, 'plugins', 'plans')
-    : join(source.devRoot ?? join(__dirname, '../..'), 'dist-plugins', 'plans')
-}
-
 /** Directory of the production combined Plans package selected by explicit App
- *  version and host target. The old `dist-plugins/plans` bundle remains a
- *  separate rollback adapter. */
+ *  version and host target. */
 export function bundledPlansV2Dir(source: OfficialPluginArtifactSource): string {
   return officialPluginArtifactPackageDir(source, PLANS_PLUGIN_ID, currentPluginHostTarget())
 }
 
+/** The method, agent-method and event allowlists of one Plans package. A
+ *  manifest that declares `backend.methods` is authoritative: its methods and
+ *  events are the allowlists, and the agent methods are the methods of its
+ *  declared agent tools, or, while it declares none, the legacy agent table
+ *  narrowed to the methods it declares (never wider than before). A manifest
+ *  without that declaration (or one that cannot be read) gets the legacy
+ *  tables. */
+export function plansBackendAllowlists(
+  manifest: PluginManifestV2 | null,
+): { methods: string[]; agentMethods: string[]; events: string[] } {
+  const declared = manifest?.backend?.methods
+  if (!manifest?.backend || !declared?.length) {
+    return {
+      methods: [...PLANS_BACKEND_METHODS],
+      agentMethods: [...PLANS_AGENT_BACKEND_METHODS],
+      events: [...PLANS_BACKEND_EVENTS],
+    }
+  }
+  const tools = (manifest.backend as { agentTools?: ReadonlyArray<{ method?: unknown }> }).agentTools
+  const agentMethods = Array.isArray(tools) && tools.length > 0
+    ? tools.flatMap((tool) => (typeof tool.method === 'string' ? [tool.method] : []))
+    : (PLANS_AGENT_BACKEND_METHODS as readonly string[])
+  return {
+    methods: [...declared],
+    agentMethods: [...new Set(agentMethods)].filter((method) => declared.includes(method)),
+    events: [...(manifest.backend.events ?? [])],
+  }
+}
+
+function readPlansManifest(packageDir: string): PluginManifestV2 | null {
+  try {
+    return readInstalledManifestV2(packageDir)
+  } catch {
+    return null
+  }
+}
+
+/** The Plans launch spec: allowlists from {@link plansBackendAllowlists}; the
+ *  bridge port stays Host-given by plugin id, never taken from the manifest. */
 export function plansBackendActivation(
   activation: PluginActivationCatalogEntry,
+  manifest: PluginManifestV2 | null = readPlansManifest(activation.packageDir),
 ): BackendPluginLaunchSpec | null {
   if (activation.pluginId !== PLANS_PLUGIN_ID || !activation.backend) return null
+  const allowlists = plansBackendAllowlists(manifest?.id === PLANS_PLUGIN_ID ? manifest : null)
   return {
     pluginId: activation.pluginId,
     packageVersion: activation.packageVersion,
@@ -15763,9 +15801,9 @@ export function plansBackendActivation(
     entryFile: activation.backend.entryFile,
     protocolVersion: activation.backend.protocolVersion,
     activation: activation.backend.activation,
-    approvedMethods: [...PLANS_BACKEND_METHODS],
-    agentMethods: [...PLANS_AGENT_BACKEND_METHODS],
-    approvedEvents: [...PLANS_BACKEND_EVENTS],
+    approvedMethods: allowlists.methods,
+    agentMethods: allowlists.agentMethods,
+    approvedEvents: allowlists.events,
     approvedBridgePorts: [...PLANS_BACKEND_BRIDGE_PORTS],
   }
 }
@@ -15796,11 +15834,10 @@ export function plansFactoryPackageSummary(
 
 /**
  * Register the app-bundled combined Plans package at startup. The v2 package
- * is selected as one descriptor/backend tuple; the old frontend-only bundle
- * is retained only as an explicit fallback while the migration is available.
- * A missing dir, invalid manifest, spoofed id, missing entry, or missing
- * packaged backend returns `registered: false` for the v2 candidate and lets
- * the legacy adapter be considered.
+ * is selected as one descriptor/backend tuple. A missing dir, invalid
+ * manifest, spoofed id, missing entry, or missing packaged backend returns
+ * `registered: false`, and the caller enters Plans legacy recovery (the App's
+ * own Plans window); the old frontend-only bundle is gone (0.2.52).
  */
 export function registerBundledPlans(
   manager: FrontendPluginManager,
@@ -15876,32 +15913,23 @@ export function registerBundledPlans(
       : { registered: false, reason: `${v2Dir}: production view contribution is incomplete` }
   }
 
-  const legacyDir = bundledPlansDir(source)
-  const legacy = loadPluginDir(legacyDir)
-  if (!legacy.descriptor) {
-    return {
-      registered: false,
-      reason: `${v2Dir}: ${v2.error ?? 'invalid v2 package'}; ${legacyDir}: ${legacy.error ?? 'invalid plugin dir'}`,
-    }
+  return {
+    registered: false,
+    reason: `${v2Dir}: ${
+      !v2.descriptor
+        ? v2.error ?? 'invalid v2 package'
+        : v2.descriptor.id !== PLANS_PLUGIN_ID
+          ? `manifest id '${v2.descriptor.id}' is not '${PLANS_PLUGIN_ID}'`
+          : 'packaged backend activation is missing'
+    }`,
   }
-  if (legacy.descriptor.id !== PLANS_PLUGIN_ID) {
-    return {
-      registered: false,
-      reason: `${legacyDir}: manifest id '${legacy.descriptor.id}' is not '${PLANS_PLUGIN_ID}'`,
-    }
-  }
-  if (!existsSync(legacy.descriptor.entryFile)) {
-    return { registered: false, reason: `${legacyDir}: entry file missing (${legacy.descriptor.entryFile})` }
-  }
-  manager.registerBuiltin(legacy.descriptor)
-  return { registered: true }
 }
 
 /** Build the entry query PlanWindowApp reads from `window.location.search`:
  *  `workspace_path`, the backend `http_url` (resolved by the plans
  *  capabilityBackend shim), the optional `rel_path` of a plan to auto-open,
  *  the current `theme` id so the plugin paints with the app theme before its
- *  first settings reconcile (zero-flash; see plugins/plans/mount.ts), and the
+ *  first settings reconcile (zero-flash; see the Plans package mount), and the
  *  validated Host `locale`.
  *  `workspace_display_name` carries the workspace's user-set alias for the
  *  window title; blank/absent means "no alias" and the view falls back to
@@ -15931,28 +15959,9 @@ export function plansQuery(
   return qs ? `?${qs}` : ''
 }
 
-/**
- * Dev-only Plans descriptor pointing at the LOCAL build output
- * (`dist-plugins/plans/`, produced by `bun run build:plans`). Registered at
- * startup only under `AGENT_TEAM_PLUGIN_DEV=1`, mirroring
- * {@link devMiniIdePluginDescriptor}. The bundle is built separately
- * (vite.plans.config.ts) with the `useBackend` → capabilityBackend alias, so it
- * is not served by the electron-vite dev server: `devUrl` is empty and it
- * always loadFiles. `plans` grants only the `plans.changed` live-refresh event.
- */
-export function devPlansPluginDescriptor(): PluginLaunchDescriptor {
-  return {
-    id: PLANS_PLUGIN_ID,
-    requires: [...PLANS_PLUGIN_REQUIRES],
-    devUrl: '',
-    // __dirname is out/main in dev, so ../../ is the repo root.
-    entryFile: join(__dirname, '../../dist-plugins/plans/index.html'),
-  }
-}
-
 /** Dev descriptor for the combined package selected by the plugin's explicit
- * bundled version (see officialPluginVersions.ts). The legacy descriptor above
- * is intentionally preserved for rollback tests and manual fallback checks. */
+ * bundled version (see officialPluginVersions.ts). Registered at startup only
+ * under `AGENT_TEAM_PLUGIN_DEV=1`. */
 export function devPlansV2PluginBundle(
   artifactVersion: string,
   devRoot?: string,
@@ -16079,7 +16088,7 @@ function devServerOrigin(descriptor: PluginLaunchDescriptor): string | null {
  * `official-artifacts/factory-resources/navide.git/<version>/universal/package/`
  * during unpackaged dev lookup).
  * Registered at startup only under `AGENT_TEAM_PLUGIN_DEV=1`, mirroring
- * {@link devPlansPluginDescriptor}. The bundle is built separately
+ * {@link devPlansV2PluginBundle}. The bundle is built separately
  * (in Navide-dev/navide-git) with the package-local capability
  * backend, so it
  * is not served by the electron-vite dev server: `devUrl` is empty and it
