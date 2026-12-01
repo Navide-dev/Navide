@@ -351,7 +351,7 @@ import {
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
 import { requestAgentPush } from './lib/agentPushRequest'
 import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, realizeSettled, sessionHeldElsewhere, type SessionHolder } from './lib/paneOpenAnswer'
-import { flushSettingsOnExit, initSettingsBackend, onSettingsChanged, settingsGet, settingsRemove, settingsSet } from '@navide/plugin-ui/shared'
+import { flushSettingsOnExit, initSettingsBackend, onSettingsChanged, settingsGet, settingsReady, settingsRemove, settingsSet } from '@navide/plugin-ui/shared'
 import { cliPermissionKey, launchBypassState, parseCliPermissionMode, skipPermissionFlagFor } from '@navide/plugin-shell'
 import { chooseLaunchCommand, cliCommandKey, cliEnvKey, spawnEnvOverride, type LaunchCommandSource } from '@navide/plugin-shell'
 import { useLayoutStore } from './layout/useLayoutStore'
@@ -8695,6 +8695,8 @@ interface SpawnInternal {
   /** Take back a PTY that kept running across a window reload, or stop: never
    *  create one (TerminalSpawnOptions.reattachOnly). */
   reattachOnly?: boolean
+  /** The PTY the backend matched to this pane (TerminalSpawnOptions.reattachPtyId). */
+  reattachPtyId?: string
 }
 
 // Vendors whose fresh panes get an `at-pane:` session marker (declared per
@@ -9076,6 +9078,7 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
       restoreMode: opts.restoreMode,
       skipReattach: opts.restoreMode === 'fresh',
       reattachOnly: opts.reattachOnly,
+      reattachPtyId: opts.reattachPtyId,
       // A restore's new pane id never stored a PTY id; the former one did.
       // Without it a fresh restore of a pane with no pinned session id (codex
       // before its first turn, a terminal) left the old CLI running.
@@ -14605,6 +14608,8 @@ interface RestoredPaneSpawnOptions {
   restoring?: boolean
   /** See SpawnInternal.reattachOnly. */
   reattachOnly?: boolean
+  /** See SpawnInternal.reattachPtyId. */
+  reattachPtyId?: string
   /** Check replacement ownership before its new record is persisted. */
   shouldPersist?: (paneId: string) => boolean
 }
@@ -14686,6 +14691,7 @@ async function spawnRestoredPane(opts: RestoredPaneSpawnOptions): Promise<Restor
     replacePaneId: opts.replacePaneId,
     restoring: opts.restoring,
     reattachOnly: opts.reattachOnly,
+    reattachPtyId: opts.reattachPtyId,
     // The backend's record of a remote pane: it goes back to its container,
     // or to its SSH host, resuming the CLI's own remote session.
     remote: savedRemoteTarget(saved),
@@ -15726,25 +15732,37 @@ const coldRestoredThisPage = new Set<string>()
 async function reattachLivePanes(workspacePath: string): Promise<void> {
   const candidates = liveReattachCandidates(panes.value, workspacePath, (pane) => {
     const saved = pane.deferredRestore?.saved
-    if (!saved || opensOnlyOnRequest(saved)) return ''
-    // The key the pane's spawn stored its PTY id under: its pinned session id
-    // (useTerminal persistKey). A pane spawned without one has nothing to find.
+    if (!saved || opensOnlyOnRequest(saved)) return null
+    // Reattach goes through the pane's launch session id (the spawn's
+    // resumeKey); a pane spawned without one has nothing to resume under.
     const sessionId = normalizeResumeSessionId(saved.agent, (saved.session_id ?? '').trim())
-    if (!sessionId) return ''
-    try { return localStorage.getItem(`terminal-pty:${sessionId}`) ?? '' } catch { return '' }
+    if (!sessionId) return null
+    // Only a hint: the key may be gone while the PTY is not.
+    let ptyId = ''
+    try { ptyId = localStorage.getItem(`terminal-pty:${sessionId}`) ?? '' } catch { /* none */ }
+    return { sessionId, ptyId }
   })
   if (candidates.length === 0) return
-  const resp = await sendQuiet<{ alive?: string[] }>('terminal.alive', {
-    terminal_session_ids: [...new Set(candidates.map((c) => c.ptyId))],
+  const resp = await sendQuiet<{ panes?: Record<string, string> }>('terminal.alive', {
+    workspace_path: workspacePath,
+    panes: candidates.map((c) => {
+      const saved = panes.value.find((p) => p.id === c.paneId)?.deferredRestore?.saved
+      return { pane_id: c.paneId, session_id: c.sessionId, agent_key: saved?.agent ?? '', pty_id: c.ptyId }
+    }),
   })
-  const alive = new Set(resp?.alive ?? [])
-  const live = candidates.filter((c) => alive.has(c.ptyId)).map((c) => c.paneId)
+  const owned = resp?.panes ?? {}
+  const live = candidates
+    .filter((c) => typeof owned[c.paneId] === 'string' && owned[c.paneId] !== '')
+    .map((c) => ({ paneId: c.paneId, ptyId: owned[c.paneId] }))
   if (live.length === 0) return
-  for (const id of live) scheduledRestoreIds.add(id)
+  for (const { paneId } of live) scheduledRestoreIds.add(paneId)
   try {
-    await runWithConcurrency(live, COLD_RESTORE_STARTING_LIMIT, (id) => realizeRestoredPane(id, true, { liveReattach: true }))
+    await runWithConcurrency(live.map((l) => l.paneId), COLD_RESTORE_STARTING_LIMIT, (id) => {
+      const { paneId, ptyId } = live.find((l) => l.paneId === id)!
+      return realizeRestoredPane(paneId, true, { liveReattach: true, livePtyId: ptyId })
+    })
   } finally {
-    for (const id of live) scheduledRestoreIds.delete(id)
+    for (const { paneId } of live) scheduledRestoreIds.delete(paneId)
   }
 }
 
@@ -15767,6 +15785,10 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
   if (trigger === 'cold') {
     const firstThisPage = !coldRestoredThisPage.has(session.workspacePath)
     coldRestoredThisPage.add(session.workspacePath)
+    // The boot snapshot of the settings predates the backend's launch-id
+    // rotation; only the reconciled cache names THIS launch. Read earlier, the
+    // first open recorded the previous (or no) launch and no reload matched.
+    await settingsReady().catch(() => { /* a failed snapshot: read what is cached */ })
     let storage: Storage | null = null
     try { storage = sessionStorage } catch { /* unavailable: a first open */ }
     const reload = noteColdRestore(storage, session.workspacePath, settingsGet<unknown>(CURRENT_LAUNCH_ID_SETTING_KEY, ''))
@@ -15969,7 +15991,7 @@ type RealizeOutcome =
 async function realizeRestoredPane(
   paneId: string,
   aggregateReconnect = false,
-  opts?: { explicit?: boolean; requireResume?: boolean; liveReattach?: boolean },
+  opts?: { explicit?: boolean; requireResume?: boolean; liveReattach?: boolean; livePtyId?: string },
 ): Promise<RealizeOutcome> {
   const pending = restoringPanePromises.get(paneId)
   if (pending) return pending.then((outcome) => joinedRealizeOutcome(outcome, opts?.requireResume === true))
@@ -15991,7 +16013,7 @@ async function realizeRestoredPane(
 async function performRealizeRestoredPane(
   paneId: string,
   aggregateReconnect = false,
-  opts?: { explicit?: boolean; requireResume?: boolean; liveReattach?: boolean },
+  opts?: { explicit?: boolean; requireResume?: boolean; liveReattach?: boolean; livePtyId?: string },
 ): Promise<RealizeOutcome> {
   const placeholder = panes.value.find((p) => p.id === paneId)
   const deferred = placeholder?.deferredRestore
@@ -16159,6 +16181,7 @@ async function performRealizeRestoredPane(
       replacePaneId: paneId,
       restoring: true,
       reattachOnly: opts?.liveReattach,
+      reattachPtyId: opts?.livePtyId,
       shouldPersist: (newPaneId) =>
         isLocalWorkspace(batch.workspacePath) && panes.value.some((p) => p.id === newPaneId),
     })

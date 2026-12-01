@@ -20,6 +20,10 @@ export interface TerminalSpawnOptions {
    *  window reload. When that PTY is gone it stops in the error state rather
    *  than creating a new one: the pane was the user's to leave closed. */
   reattachOnly?: boolean
+  /** The PTY the backend says is this pane's (terminal.alive), recorded under
+   *  this spawn's key before the reattach looks for one: the window may hold
+   *  no key for a PTY that outlived the key it was stored under. */
+  reattachPtyId?: string
   /** The persistence key the pane's previous PTY id was stored under, when
    *  it is not this spawn's own key — a restore regenerates the pane id, and a
    *  vendor with no launch-pinned session id has no resumeKey to carry over.

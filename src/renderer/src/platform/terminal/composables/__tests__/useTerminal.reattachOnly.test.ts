@@ -86,4 +86,16 @@ describe('useTerminal — a reattach-only spawn', () => {
     expect(result.sessionId.value).toBe('sess-old')
     scope.stop()
   })
+
+  it('reattaches the PTY the backend named even when the window kept no key for it', async () => {
+    const { mock, result, scope } = pane({ alive: ['sess-live'], dead: [], logs: {} })
+    localStorage.removeItem(PTY_KEY)
+    await result.spawn({ command: 'claude --resume sess-key', cwd: '/ws', resumeKey: 'sess-key', isResume: true, reattachOnly: true, reattachPtyId: 'sess-live' })
+    const reattach = mock.sent.find((s) => s.type === 'terminal.reattach')
+    expect((reattach?.payload as { terminal_session_ids?: string[] })?.terminal_session_ids).toEqual(['sess-live'])
+    expect(mock.sent.some((s) => s.type === 'terminal.create')).toBe(false)
+    expect(result.sessionId.value).toBe('sess-live')
+    expect(localStorage.getItem(PTY_KEY)).toBe('sess-live')
+    scope.stop()
+  })
 })

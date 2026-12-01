@@ -158,20 +158,27 @@ describe('noteColdRestore', () => {
 })
 
 describe('liveReattachCandidates', () => {
+  // The backend decides which of these still has a CLI (terminal.alive). A
+  // missing `terminal-pty:` hint must not drop a pane: on macOS a reload found
+  // none for two live panes and left them as placeholders.
   const placeholder = (id: string, ws = '/ws') => ({ id, workspacePath: ws, realized: false, deferredRestore: {} })
-  const ptys: Record<string, string> = { m1: 'pty-1', m2: '', m3: 'pty-3' }
+  const described: Record<string, { sessionId: string; ptyId: string } | null> = {
+    m1: { sessionId: 'S1', ptyId: 'pty-1' },
+    m2: { sessionId: 'S2', ptyId: '' },
+    ssh: null,
+  }
 
-  it('pairs each pending placeholder with the PTY id its window remembers', () => {
-    const panes = [placeholder('m1'), placeholder('m2'), placeholder('m3')]
-    expect(liveReattachCandidates(panes, '/ws', (p) => ptys[p.id] ?? '')).toEqual([
-      { paneId: 'm1', ptyId: 'pty-1' },
-      { paneId: 'm3', ptyId: 'pty-3' },
+  it('lists every pending placeholder it can describe, with or without a PTY hint', () => {
+    const panes = [placeholder('m1'), placeholder('m2'), placeholder('ssh')]
+    expect(liveReattachCandidates(panes, '/ws', (p) => described[p.id] ?? null)).toEqual([
+      { paneId: 'm1', sessionId: 'S1', ptyId: 'pty-1' },
+      { paneId: 'm2', sessionId: 'S2', ptyId: '' },
     ])
   })
 
   it('skips realized panes and other workspaces', () => {
-    const panes = [{ ...placeholder('m1'), realized: true }, placeholder('m3', '/elsewhere')]
-    expect(liveReattachCandidates(panes, '/ws', (p) => ptys[p.id] ?? '')).toEqual([])
+    const panes = [{ ...placeholder('m1'), realized: true }, placeholder('m2', '/elsewhere')]
+    expect(liveReattachCandidates(panes, '/ws', (p) => described[p.id] ?? null)).toEqual([])
   })
 })
 
