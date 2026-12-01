@@ -166,6 +166,7 @@
      "type": "string"
     },
     "to": {
+     "default": "",
      "title": "To",
      "type": "string"
     },
@@ -176,7 +177,6 @@
     }
    },
    "required": [
-    "to",
     "text"
    ],
    "title": "cli_sendArguments",
@@ -299,13 +299,11 @@
      "type": "integer"
     },
     "target": {
+     "default": "",
      "title": "Target",
      "type": "string"
     }
    },
-   "required": [
-    "target"
-   ],
    "title": "cli_read_logArguments",
    "type": "object"
   }
@@ -321,13 +319,11 @@
      "type": "string"
     },
     "target": {
+     "default": "",
      "title": "Target",
      "type": "string"
     }
    },
-   "required": [
-    "target"
-   ],
    "title": "cli_get_statusArguments",
    "type": "object"
   }
@@ -343,6 +339,7 @@
      "type": "string"
     },
     "target": {
+     "default": "",
      "title": "Target",
      "type": "string"
     },
@@ -352,9 +349,6 @@
      "type": "number"
     }
    },
-   "required": [
-    "target"
-   ],
    "title": "cli_wait_idleArguments",
    "type": "object"
   }
@@ -370,13 +364,11 @@
      "type": "string"
     },
     "target": {
+     "default": "",
      "title": "Target",
      "type": "string"
     }
    },
-   "required": [
-    "target"
-   ],
    "title": "cli_interruptArguments",
    "type": "object"
   }
@@ -400,12 +392,12 @@
      "type": "string"
     },
     "target": {
+     "default": "",
      "title": "Target",
      "type": "string"
     }
    },
    "required": [
-    "target",
     "answer",
     "prompt_fingerprint"
    ],
@@ -448,13 +440,11 @@
      "title": "Spawned By"
     },
     "target": {
+     "default": "",
      "title": "Target",
      "type": "string"
     }
    },
-   "required": [
-    "target"
-   ],
    "title": "cli_place_paneArguments",
    "type": "object"
   }
@@ -484,12 +474,12 @@
      "type": "number"
     },
     "to": {
+     "default": "",
      "title": "To",
      "type": "string"
     }
    },
    "required": [
-    "to",
     "text"
    ],
    "title": "cli_send_and_waitArguments",
@@ -960,13 +950,11 @@
      "type": "string"
     },
     "target": {
+     "default": "",
      "title": "Target",
      "type": "string"
     }
    },
-   "required": [
-    "target"
-   ],
    "title": "cli_close_agentArguments",
    "type": "object"
   }
@@ -982,13 +970,11 @@
      "type": "string"
     },
     "target": {
+     "default": "",
      "title": "Target",
      "type": "string"
     }
    },
-   "required": [
-    "target"
-   ],
    "title": "cli_reclaim_agentArguments",
    "type": "object"
   }

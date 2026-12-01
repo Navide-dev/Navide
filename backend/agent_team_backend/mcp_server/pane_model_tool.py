@@ -43,7 +43,7 @@ def _audit(
 
 @core.server.tool()
 async def cli_set_model(
-    target: str, model: str, ctx: Context, effort: str = "", pane_id: str = "",
+    target: core.PaneAddress, model: str, ctx: Context, effort: str = "", pane_id: str = "",
 ) -> dict[str, Any]:
     """Switch the model of a CLI pane that is already running.
 
