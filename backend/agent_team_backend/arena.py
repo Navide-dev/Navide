@@ -91,6 +91,10 @@ MODES = ("code", "answer")
 #: in and the pane is working, the reply is filed, or no reply will come.
 ANSWER_STATUSES = ("queued", "answering", "done", "failed")
 _PANE_ID_MAX = 200
+#: Judges and mergers one answer run keeps (re-runs keep the earlier ones).
+MAX_EXTRAS = 10
+MAX_COMPARE_ROWS = 30
+_COMPARE_CELL_MAX = 500
 #: After an answer is filed, its token count may still grow this long: the
 #: ledger records a turn's calls a little after the turn ends. Then it is
 #: fixed, so later work in the same pane is not counted as this answer.
@@ -228,7 +232,33 @@ def _check_answer_record(run: dict[str, Any], bad: Callable[[str], ArenaError]) 
         value = run.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
             raise bad(key)
+    for kind, prefix in (("judges", "J"), ("merges", "M")):
+        extras = run.get(kind, [])
+        if not isinstance(extras, list) or len(extras) > MAX_EXTRAS:
+            raise bad(kind)
+        for index, extra in enumerate(extras):
+            if not isinstance(extra, dict) or extra.get("id") != f"{prefix}{index + 1}":
+                raise bad(f"{kind} id")
+            pane = extra.get("pane_id", "")
+            if not isinstance(pane, str) or len(pane) > _PANE_ID_MAX or not isinstance(extra.get("owned"), bool):
+                raise bad(f"{kind} pane")
+            if extra.get("status") not in ANSWER_STATUSES or not isinstance(extra.get("answer", ""), str):
+                raise bad(f"{kind} state")
+            if kind == "judges" and extra.get("vote", "") not in ("", *CANDIDATE_IDS[:len(cands)]):
+                raise bad("judge vote")
+    rows = run.get("compare_rows", [])
+    if not isinstance(rows, list) or len(rows) > MAX_COMPARE_ROWS or not all(isinstance(r, dict) for r in rows):
+        raise bad("compare rows")
     return run
+
+
+def answer_slot(run: dict[str, Any], sid: str) -> dict[str, Any]:
+    """An answer run's answerer (A-D), judge (J1…) or merger (M1…)."""
+    pool = run["judges"] if sid.startswith("J") else run["merges"] if sid.startswith("M") else run["candidates"]
+    for slot in pool if isinstance(pool, list) else []:
+        if slot.get("id") == sid:
+            return slot
+    raise ArenaError(f"no answerer {sid}")
 
 
 def is_answer_run(run: dict[str, Any]) -> bool:
@@ -454,6 +484,26 @@ def _non_negative_int(value: Any) -> int:
     return int(number) if math.isfinite(number) and number > 0 else 0
 
 
+def _clean_answerer(item: Any) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise ArenaError("each candidate needs an agent")
+    agent = str(item.get("agent") or "").strip()
+    pane = str(item.get("pane_id") or "").strip()[:_PANE_ID_MAX]
+    if not agent or agent == "terminal":
+        raise ArenaError("each candidate needs a CLI agent")
+    return {
+        "agent": agent,
+        "model": str(item.get("model") or "").strip(),
+        "effort": str(item.get("effort") or "").strip(),
+        "account": str(item.get("account") or "").strip(),
+        # The dialog's estimate when the question went out, shown beside
+        # the actual count on the card.
+        "est_tokens": _non_negative_int(item.get("est_tokens")),
+        "pane_id": pane,
+        "owned": not pane,
+    }
+
+
 def _clean_answer_candidates(raw: Any) -> list[dict[str, Any]]:
     """The answer lineup: a CLI (with an optional model) for a pane the window
     opens for this run, or ``pane_id`` for a pane already open, which the run
@@ -463,27 +513,13 @@ def _clean_answer_candidates(raw: Any) -> list[dict[str, Any]]:
     picked: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in raw:
-        if not isinstance(item, dict):
-            raise ArenaError("each candidate needs an agent")
-        agent = str(item.get("agent") or "").strip()
-        pane = str(item.get("pane_id") or "").strip()[:_PANE_ID_MAX]
-        if not agent or agent == "terminal":
-            raise ArenaError("each candidate needs a CLI agent")
+        answerer = _clean_answerer(item)
+        pane = answerer["pane_id"]
         if pane:
             if pane in seen:
                 raise ArenaError("the same pane is picked twice")
             seen.add(pane)
-        picked.append({
-            "agent": agent,
-            "model": str(item.get("model") or "").strip(),
-            "effort": str(item.get("effort") or "").strip(),
-            "account": str(item.get("account") or "").strip(),
-            # The dialog's estimate when the question went out, shown beside
-            # the actual count on the card.
-            "est_tokens": _non_negative_int(item.get("est_tokens")),
-            "pane_id": pane,
-            "owned": not pane,
-        })
+        picked.append(answerer)
     if not MIN_CANDIDATES <= len(picked) <= MAX_CANDIDATES:
         raise ArenaError(f"pick {MIN_CANDIDATES}-{MAX_CANDIDATES} answerers")
     return picked
@@ -521,13 +557,47 @@ def start_answer_run(
             {
                 **c, "id": CANDIDATE_IDS[index], "status": "queued", "answer": "", "error": "",
                 "tokens_base": 0, "tokens": 0, "started_at": 0.0, "finished_at": 0.0,
-                "stopped": "", "rating": 0, "adopted": False,
+                "stopped": "", "rating": 0, "adopted": False, "vote": False,
             }
             for index, c in enumerate(picked)
         ],
+        "judges": [],
+        "merges": [],
+        "compare_rows": [],
         "merge": None,
     }
     save_run(run)
+    return run
+
+
+def new_answer_slot(raw: Any, sid: str, kind: str) -> dict[str, Any]:
+    """A judge or merger entry: one answerer, shaped like a candidate."""
+    item = _clean_answerer(raw)
+    return {
+        **item, "id": sid, "kind": kind, "status": "queued", "answer": "", "error": "",
+        "tokens_base": 0, "tokens": 0, "started_at": 0.0, "finished_at": 0.0, "stopped": "",
+    }
+
+
+def save_compare_rows(workspace: str, run_id: str, rows: Any) -> dict[str, Any]:
+    """The compare table's user rows: a label and one note per answer."""
+    if not isinstance(rows, list) or len(rows) > MAX_COMPARE_ROWS:
+        raise ArenaError(f"at most {MAX_COMPARE_ROWS} rows")
+    with answer_lock:
+        run = load_run(workspace, run_id)
+        if not is_answer_run(run):
+            raise ArenaError("not an answer-mode run")
+        ids = [c["id"] for c in run["candidates"]]
+        clean = []
+        for row in rows:
+            row = row if isinstance(row, dict) else {}
+            cells = row.get("cells") if isinstance(row.get("cells"), dict) else {}
+            clean.append({
+                "label": str(row.get("label") or "")[:_COMPARE_CELL_MAX],
+                "cells": {cid: str(cells.get(cid) or "")[:_COMPARE_CELL_MAX] for cid in ids},
+            })
+        run["compare_rows"] = clean
+        save_run(run)
     return run
 
 
@@ -544,7 +614,7 @@ def update_candidate(workspace: str, run_id: str, cid: str, fields: dict[str, An
 
 def _update_candidate(workspace: str, run_id: str, cid: str, fields: dict[str, Any]) -> dict[str, Any]:
     run = load_run(workspace, run_id)
-    cand = _candidate(run, cid)
+    cand = answer_slot(run, cid) if is_answer_run(run) else _candidate(run, cid)
     if "pane_id" in fields:
         cand["pane_id"] = str(fields["pane_id"] or "")
     if "stopped" in fields:
@@ -554,6 +624,8 @@ def _update_candidate(workspace: str, run_id: str, cid: str, fields: dict[str, A
         cand["stopped"] = stopped
     if "rating" in fields:
         cand["rating"] = max(0, min(5, int(fields["rating"] or 0)))
+    if "vote" in fields:
+        cand["vote"] = bool(fields["vote"])
     if "adopted" in fields:
         adopted = bool(fields["adopted"])
         if adopted:
@@ -680,16 +752,8 @@ def _answer_status(run: dict[str, Any], cost_ledger: Any) -> dict[str, Any]:
     changed = False
     for cand in run["candidates"]:
         started = float(cand.get("started_at") or 0)
-        finished = float(cand.get("finished_at") or 0)
-        settling = cand["status"] == "answering" or (
-            cand["status"] == "done" and now - finished <= TOKEN_SETTLE_GRACE_S)
-        if settling and cand.get("pane_id"):
-            total = pane_tokens(cost_ledger, cand["pane_id"])
-            if total is not None:
-                spent = max(0, total - int(cand.get("tokens_base") or 0))
-                if spent != cand.get("tokens"):
-                    cand["tokens"] = spent
-                    changed = True
+        if _settle_tokens(cand, cost_ledger, now):
+            changed = True
         end = float(cand.get("finished_at") or 0) or now
         rows.append({
             "id": cand["id"],
@@ -698,9 +762,36 @@ def _answer_status(run: dict[str, Any], cost_ledger: Any) -> dict[str, Any]:
             "elapsed_s": round(end - started, 1) if started else 0.0,
             "over_time": bool(limit_s) and cand["status"] in ("queued", "answering") and elapsed >= limit_s,
         })
+    extras = []
+    for slot in [*run.get("judges", []), *run.get("merges", [])]:
+        if _settle_tokens(slot, cost_ledger, now):
+            changed = True
+        started = float(slot.get("started_at") or 0)
+        end = float(slot.get("finished_at") or 0) or now
+        extras.append({"id": slot["id"], "status": slot["status"], "tokens": int(slot.get("tokens") or 0),
+                       "elapsed_s": round(end - started, 1) if started else 0.0})
     if changed:
         save_run(run)
-    return {"run": run, "elapsed_s": round(elapsed, 1), "candidates": rows}
+    return {"run": run, "elapsed_s": round(elapsed, 1), "candidates": rows, "extras": extras}
+
+
+def _settle_tokens(slot: dict[str, Any], cost_ledger: Any, now: float) -> bool:
+    """Bring one answerer's token count up to the ledger while it may still
+    move (answering, or within TOKEN_SETTLE_GRACE_S of its answer); whether
+    it changed."""
+    finished = float(slot.get("finished_at") or 0)
+    settling = slot["status"] == "answering" or (
+        slot["status"] == "done" and now - finished <= TOKEN_SETTLE_GRACE_S)
+    if not settling or not slot.get("pane_id"):
+        return False
+    total = pane_tokens(cost_ledger, slot["pane_id"])
+    if total is None:
+        return False
+    spent = max(0, total - int(slot.get("tokens_base") or 0))
+    if spent == slot.get("tokens"):
+        return False
+    slot["tokens"] = spent
+    return True
 
 
 async def run_status(workspace: str, run_id: str, cost_ledger: Any) -> dict[str, Any]:
@@ -975,7 +1066,7 @@ async def ws_list(session: "Session", msg_id: str, msg_type: str, payload: dict)
 
 async def ws_update(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     async def work() -> dict[str, Any]:
-        fields = {k: payload[k] for k in ("pane_id", "stopped", "rating", "adopted") if k in payload}
+        fields = {k: payload[k] for k in ("pane_id", "stopped", "rating", "adopted", "vote") if k in payload}
         return {"run": update_candidate(_ws(payload), _rid(payload), str(payload.get("candidate") or ""), fields)}
     await _answer(session, msg_id, msg_type, work)
 
@@ -1078,7 +1169,41 @@ async def ws_estimate(session: "Session", msg_id: str, msg_type: str, payload: d
     await _answer(session, msg_id, msg_type, work)
 
 
+def _answerer(payload: dict) -> dict[str, Any]:
+    return {k: payload.get(k) for k in ("agent", "model", "account", "pane_id", "est_tokens")}
+
+
+async def ws_judge_start(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """Ask several: add a judge to the run; the answer carries the prompt the
+    window types into the judge's pane (then arms it like an answerer)."""
+    from . import arena_review
+
+    async def work() -> dict[str, Any]:
+        return await asyncio.to_thread(arena_review.start_judge, _ws(payload), _rid(payload), _answerer(payload))
+    await _answer(session, msg_id, msg_type, work)
+
+
+async def ws_merge_start(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import arena_review
+
+    async def work() -> dict[str, Any]:
+        return await asyncio.to_thread(
+            arena_review.start_merge, _ws(payload), _rid(payload), _answerer(payload),
+            str(payload.get("instruction") or ""),
+        )
+    await _answer(session, msg_id, msg_type, work)
+
+
+async def ws_compare_save(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    async def work() -> dict[str, Any]:
+        return {"run": await asyncio.to_thread(save_compare_rows, _ws(payload), _rid(payload), payload.get("rows"))}
+    await _answer(session, msg_id, msg_type, work)
+
+
 MESSAGE_HANDLERS: dict[str, Callable[..., Any]] = {
+    "arena.judge_start": ws_judge_start,
+    "arena.merge_start": ws_merge_start,
+    "arena.answer_compare_save": ws_compare_save,
     "arena.estimate": ws_estimate,
     "arena.answer_arm": ws_answer_arm,
     "arena.answer_fail": ws_answer_fail,

@@ -91,7 +91,7 @@ def _arm_record_unlocked(workspace: str, run_id: str, cid: str, pane_id: str, co
     if not pane_id:
         raise ArenaError("pane_id is required")
     run = _answer_run(workspace, run_id)
-    cand = arena._candidate(run, cid)
+    cand = arena.answer_slot(run, cid)
     if cand["status"] in ("done", "failed"):
         raise ArenaError(f"candidate {cid} already finished")
     if not cand["owned"] and cand["pane_id"] and cand["pane_id"] != pane_id:
@@ -126,7 +126,7 @@ def _fail(workspace: str, run_id: str, cid: str, reason: str, stopped: str) -> d
     failed — say stopped by the user) is left as it is, so a late failure
     report (an arm the stop made pointless) cannot overwrite why it ended."""
     run = _answer_run(workspace, run_id)
-    cand = arena._candidate(run, cid)
+    cand = arena.answer_slot(run, cid)
     if stopped not in arena._STOPPED:
         raise ArenaError("invalid stop reason")
     _unarm(run["workspace"], run_id, cid)
@@ -210,7 +210,7 @@ def _settle_record(pane_id: str, armed: _Armed, text: str, error: str) -> dict[s
 def _settle_record_unlocked(pane_id: str, armed: _Armed, text: str, error: str) -> dict[str, Any] | None:
     try:
         run = _answer_run(armed.workspace, armed.run_id)
-        cand = arena._candidate(run, armed.cid)
+        cand = arena.answer_slot(run, armed.cid)
     except ArenaError as err:
         log.info("arena answer for pane %s dropped: %s", pane_id, err)
         return None
@@ -226,6 +226,10 @@ def _settle_record_unlocked(pane_id: str, armed: _Armed, text: str, error: str) 
         if total is not None:
             cand["tokens"] = max(0, total - int(cand.get("tokens_base") or 0))
         cand.update(status="done", answer=text, finished_at=now)
+        if cand.get("kind") == "judge":
+            from . import arena_review
+
+            cand["vote"], cand["reason"] = arena_review.parse_vote(text, cand.get("order") or [])
     arena.settle_answer_state(run)
     arena.save_run(run)
     return run
