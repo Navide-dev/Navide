@@ -1,0 +1,278 @@
+"""group_chat_engine: who receives what, packet caps, PASS, answers from a
+turn's text, quiet, budget and the rolling summary — over fake seams."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from agent_team_backend.db import Database
+from agent_team_backend.group_chat_engine import (
+    PACKET_MAX_TOKENS,
+    QUIET_AFTER_S,
+    REPLY_MAX_CHARS,
+    SUMMARY_EVERY_MESSAGES,
+    SUMMARY_TIMEOUT_S,
+    TRUNCATED_MARK,
+    GroupChatEngine,
+    Seams,
+    is_pass,
+    mentions,
+)
+from agent_team_backend.group_chat_store import GroupChatInvalid, GroupChatStore, estimate_tokens
+
+
+class Fake:
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+        self.sent: list[tuple[str, str]] = []
+        self.events: list[dict[str, Any]] = []
+        self.panes: dict[str, dict[str, Any]] = {}
+        self.aliases: dict[str, str] = {}
+        self.status = "delivered"
+        self.commanders: dict[str, str] = {}
+        self.release = asyncio.Event()
+
+    async def deliver(self, pane_id: str, text: str, from_display: str) -> dict[str, Any]:
+        self.sent.append((pane_id, text))
+        return {"ok": True, "msg_key": f"k{len(self.sent)}", "pane_id": pane_id}
+
+    async def delivered(self, msg_key: str, timeout: float) -> str:
+        if self.status == "hold":
+            # Still queued in the window: answered once the test releases it.
+            await self.release.wait()
+            return "delivered"
+        return self.status
+
+    def seams(self) -> Seams:
+        async def emit(event: dict[str, Any]) -> None:
+            self.events.append(event)
+
+        return Seams(
+            deliver=self.deliver, delivered=self.delivered, pane=lambda p: self.panes.get(p),
+            alias=lambda p: self.aliases.get(p, ""), commander_pane=lambda c: self.commanders.get(c, ""),
+            emit=emit, clock=lambda: self.now,
+        )
+
+    def to(self, pane_id: str) -> list[str]:
+        return [text for p, text in self.sent if p == pane_id]
+
+
+@pytest.fixture
+def fake() -> Fake:
+    f = Fake()
+    for pane, name in (("p1", "alpha"), ("p2", "beta"), ("p3", "gamma")):
+        f.panes[pane] = {"name": name, "online": True, "agent_key": "claude"}
+    return f
+
+
+@pytest.fixture
+def engine(tmp_path, fake) -> GroupChatEngine:
+    return GroupChatEngine(GroupChatStore(Database(tmp_path / "navide.db")), fake.seams())
+
+
+async def settle() -> None:
+    # The engine reads and writes through asyncio.to_thread: give it real time.
+    for _ in range(10):
+        await asyncio.sleep(0.01)
+
+
+def chat(engine: GroupChatEngine, **kw: Any) -> str:
+    return engine.store.create(name="team", members=["p1", "p2", "p3"], now=1_000_000, **kw).id
+
+
+async def test_a_user_message_reaches_every_member(engine, fake):
+    cid = chat(engine)
+    await engine.post_user(cid, "大家早")
+    await settle()
+    assert sorted(p for p, _ in fake.sent) == ["p1", "p2", "p3"]
+    assert "大家早" in fake.to("p1")[0] and "group_say" in fake.to("p1")[0]
+
+
+async def test_a_member_still_busy_gets_one_combined_packet_after_answering(engine, fake):
+    cid = chat(engine)
+    await engine.post_user(cid, "first")
+    await settle()
+    await engine.post_user(cid, "second")
+    await engine.post_user(cid, "third")
+    await settle()
+    assert len(fake.to("p1")) == 1  # still working on "first"
+    await engine.pass_(cid, "p1")
+    await settle()
+    combined = fake.to("p1")[1]
+    assert "second" in combined and "third" in combined and "first" not in combined
+
+
+async def test_mention_only_members_and_pass_demotion(engine, fake):
+    cid = chat(engine)
+    engine.store.set_member(cid, "p2", mode="mention")
+    engine.store.set_member(cid, "p3", pass_streak=3)
+    await engine.post_user(cid, "anyone?")
+    await settle()
+    assert [p for p, _ in fake.sent] == ["p1"]
+    await engine.pass_(cid, "p1")
+    await engine.post_user(cid, "@beta and @gamma please")
+    await settle()
+    assert sorted(p for p, _ in fake.sent[1:]) == ["p1", "p2", "p3"]
+
+
+async def test_mentions_match_whole_handles_only():
+    assert mentions("hi @beta!", "beta") and mentions("@Beta", "beta")
+    assert not mentions("hi @betamax", "beta") and not mentions("beta", "beta")
+
+
+async def test_say_cuts_long_text_resets_passes_and_reaches_the_others(engine, fake):
+    cid = chat(engine)
+    engine.store.set_member(cid, "p1", pass_streak=2)
+    msg = await engine.say(cid, "p1", "x" * (REPLY_MAX_CHARS + 50))
+    await settle()
+    assert msg.text.endswith(TRUNCATED_MARK) and len(msg.text) == REPLY_MAX_CHARS + len(TRUNCATED_MARK)
+    assert next(m for m in engine.store.members(cid) if m.pane_id == "p1").pass_streak == 0
+    assert sorted(p for p, _ in fake.sent) == ["p2", "p3"]
+
+
+async def test_no_two_unprompted_posts_in_a_row(engine, fake):
+    cid = chat(engine)
+    await engine.say(cid, "p1", "idea one")
+    with pytest.raises(GroupChatInvalid):
+        await engine.say(cid, "p1", "idea two")
+    with pytest.raises(GroupChatInvalid):
+        await engine.say(cid, "p9", "not a member")
+
+
+async def test_pass_is_one_line_and_never_fans_out(engine, fake):
+    cid = chat(engine)
+    assert is_pass("PASS") and is_pass(" pass. ") and not is_pass("pass the salt please")
+    msg = await engine.say(cid, "p1", "PASS")
+    await settle()
+    assert msg.kind == "pass" and fake.sent == []
+    assert next(m for m in engine.store.members(cid) if m.pane_id == "p1").pass_streak == 1
+
+
+async def test_every_packet_stays_under_the_cap(engine, fake):
+    cid = chat(engine)
+    engine.store.set_summary(cid, "摘" * 2000, 0)
+    for i in range(40):
+        engine.store.append(cid, kind="message", sender="p2", sender_name="beta", text=f"{i} " + "字" * 280)
+    await engine.post_user(cid, "@alpha 看一下")
+    await settle()
+    assert fake.sent and all(estimate_tokens(text) <= PACKET_MAX_TOKENS for _, text in fake.sent)
+    packet = fake.to("p3")[0]
+    assert "@alpha 看一下" in packet and "已併入摘要" in packet
+    # p1 writes the summary first; its chat packet waits for that.
+    assert "摘要請求" in fake.to("p1")[0]
+
+
+async def test_a_turns_text_is_the_answer_only_after_delivery(engine, fake):
+    cid = chat(engine)
+    fake.status = "hold"
+    await engine.post_user(cid, "question")
+    await settle()
+    # Not delivered yet: a turn ending now is the pane's earlier work.
+    engine.on_hook_reply("p1", "unrelated earlier answer", False)
+    await settle()
+    assert all(m.text != "unrelated earlier answer" for m in engine.store.messages(cid))
+    fake.now += 5
+    fake.release.set()
+    await settle()
+    fake.now += 5
+    engine.on_hook_reply("p1", "my answer", False)
+    await settle()
+    assert [m.text for m in engine.store.messages(cid) if m.sender == "p1"] == ["my answer"]
+    # The log's copy of the same turn comes later: not posted twice.
+    engine.on_pane_activity("p1", {"event_type": "turn_complete", "text": "my answer", "event_wall": fake.now})
+    await settle()
+    assert [m.text for m in engine.store.messages(cid) if m.sender == "p1"] == ["my answer"]
+
+
+async def test_a_tool_answer_wins_over_the_turns_text(engine, fake):
+    cid = chat(engine)
+    await engine.post_user(cid, "question")
+    await settle()
+    await engine.say(cid, "p1", "via the tool")
+    fake.now += 5
+    engine.on_hook_reply("p1", "Posted my answer to the chat.", False)
+    await settle()
+    assert [m.text for m in engine.store.messages(cid) if m.sender == "p1"] == ["via the tool"]
+
+
+async def test_a_text_pass_from_the_turn_counts_as_pass(engine, fake):
+    cid = chat(engine)
+    await engine.post_user(cid, "question")
+    await settle()
+    fake.now += 1
+    engine.on_pane_activity("p1", {"event_type": "turn_complete", "text": "PASS", "event_wall": fake.now})
+    await settle()
+    assert [m.kind for m in engine.store.messages(cid) if m.sender == "p1"] == ["pass"]
+
+
+async def test_a_quiet_chat_sends_nothing_that_piled_up(engine, fake):
+    cid = chat(engine)
+    await engine.post_user(cid, "first")
+    await settle()
+    engine.store.append(cid, kind="message", sender="p2", sender_name="beta", text="late", now=int(fake.now))
+    engine._st(cid).dirty.add("p1")
+    fake.now += QUIET_AFTER_S + 1
+    await engine.pass_(cid, "p1")
+    await settle()
+    assert len(fake.to("p1")) == 1
+    assert (await engine.view(cid))["quiet"] is True
+
+
+async def test_budget_warns_then_lets_only_mentions_through(engine, fake):
+    cid = chat(engine, budget_per_hour=1_000)
+    engine.store.record_delivery(cid, "p1", 850, now=int(fake.now))
+    await engine.post_user(cid, "hello")
+    await settle()
+    assert any("80%" in m.text for m in engine.store.messages(cid) if m.kind == "system")
+    for p in ("p1", "p2", "p3"):
+        await engine.pass_(cid, p)
+    fake.sent.clear()
+    await engine.post_user(cid, "@gamma only you")
+    await settle()
+    assert [p for p, _ in fake.sent] == ["p3"]
+    assert any(e["type"] == "group_chat.budget_spent" for e in fake.events)
+
+
+async def test_summary_is_requested_and_written_by_the_writer(engine, fake):
+    cid = chat(engine)
+    for i in range(SUMMARY_EVERY_MESSAGES - 1):
+        engine.store.append(cid, kind="message", sender="p2", sender_name="beta", text=f"point {i}")
+    await engine.post_user(cid, "one more")
+    await settle()
+    # No commander: the first member writes it; it was busy, so it is asked once free.
+    await engine.pass_(cid, "p1")
+    await engine.post_user(cid, "and another")
+    await settle()
+    asks = [t for t in fake.to("p1") if "摘要請求" in t]
+    assert len(asks) == 1
+    with pytest.raises(GroupChatInvalid):
+        await engine.write_summary(cid, "p2", "not mine to write")
+    await engine.write_summary(cid, "p1", "大家在討論要點" + "長" * 900)
+    got = engine.store.get(cid)
+    assert got.summary.startswith("大家在討論要點") and estimate_tokens(got.summary) <= 400
+    assert got.summary_seq >= SUMMARY_EVERY_MESSAGES
+
+
+async def test_a_summary_that_never_comes_keeps_the_old_one(engine, fake):
+    cid = chat(engine)
+    engine.store.set_summary(cid, "old summary", 0)
+    st = engine._st(cid)
+    st.summary_requested_at = fake.now
+    fake.now += SUMMARY_TIMEOUT_S + 1
+    await engine.tick()
+    assert engine.store.get(cid).summary == "old summary"
+    assert any("摘要更新失敗" in m.text for m in engine.store.messages(cid))
+
+
+async def test_an_offline_member_is_skipped_and_a_rebuilt_pane_keeps_its_seat(engine, fake):
+    cid = chat(engine)
+    fake.panes["p2"]["online"] = False
+    fake.aliases["p3"] = "p3b"
+    fake.panes["p3b"] = {"name": "gamma", "online": True, "agent_key": "claude"}
+    await engine.post_user(cid, "hi")
+    await settle()
+    assert sorted(p for p, _ in fake.sent) == ["p1", "p3b"]
+    assert [m.pane_id for m in engine.store.members(cid)] == ["p1", "p2", "p3b"]

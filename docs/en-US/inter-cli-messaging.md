@@ -1099,6 +1099,40 @@ from this table, or `rejected` when another device's pane policy refused it.
 - Handles change as panes are renamed, so an agent should re-read the `@`
   completion list rather than remembering an address from earlier in a session.
 
+## Group chats
+
+A group chat (0.2.52) is a thread several panes share, set up by the user in
+the window: members in join order, an optional commander (a commander record,
+followed across its bodies, or a member who moderates that chat only; the first
+member by default), an hourly token budget and a rolling summary. It is free
+discussion between the members, not a single-topic thread. It relays only: it
+never grants, revokes or changes a member's permissions, account or mode.
+
+Every packet goes through the same delivery path as `cli_send`
+(`_dispatch_delivery`), so the idle gate, the queue, the per-pair rate limit,
+the message log and Navide Guard apply unchanged. A packet is the chat rules,
+the summary and the messages the member has not seen, capped at 1,500 tokens.
+Members answer with `group_say` (one message per packet, at most 300
+characters, never two unprompted posts in a row) or `group_pass`; a member that
+just answers in text is heard from the Stop hook's `last_assistant_message` or
+the log's turn end, but only after its packet was reported delivered.
+
+Who receives a message: an @-mention always; a member in "mention" mode
+nothing else; a member with three passes in a row only mentions and new
+summaries; a member still working on its previous packet gets the new messages
+together when it answers. After ten minutes without new content the chat goes
+quiet. At 80 % of the budget the chat says so; once it is spent only
+@-mentions go out. The summary is rewritten by the commander (or the member the
+user picked) every ten messages or 2,000 unsummarised tokens, through
+`group_summary`.
+
+| Concern | File |
+|---|---|
+| Storage (chats, members, messages, deliveries, segments) | `backend/agent_team_backend/group_chat_store.py` |
+| Who receives what, packets, answers, budget, summary | `backend/agent_team_backend/group_chat_engine.py` |
+| The window's `group_chat.*` messages, runtime wiring | `backend/agent_team_backend/group_chat_ws.py` |
+| The member tools (`group_*`) | `backend/agent_team_backend/mcp_server/group_chat_tools.py` |
+
 ---
 
 ## Where this lives

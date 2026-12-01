@@ -13067,3 +13067,5 @@ from . import pane_model_tool as _pane_model_tool  # noqa: E402,F401
 # Registered after it (0.2.51): the read-only commander_* tools and a
 # commander's own memory note.
 from . import commander_tools as _commander_tools  # noqa: E402,F401
+# Registered after it (0.2.52): the group_* tools a member pane speaks with.
+from . import group_chat_tools as _group_chat_tools  # noqa: E402,F401

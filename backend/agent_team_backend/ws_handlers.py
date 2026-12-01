@@ -15037,6 +15037,13 @@ for _name, _commander_handler in commander_ws.HANDLERS.items():
     handler(_name)(_commander_handler)
 
 
+# ── Group chats (group_chat.*) ─────────────────────────────────────────────
+from . import group_chat_ws  # noqa: E402
+
+for _name, _group_chat_handler in group_chat_ws.HANDLERS.items():
+    handler(_name)(_group_chat_handler)
+
+
 # ── Local accounts (local_accounts.*) ───────────────────────────────────────
 from . import local_accounts  # noqa: E402
 
