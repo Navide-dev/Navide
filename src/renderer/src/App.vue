@@ -8787,6 +8787,20 @@ async function sendSessionMarkerBootstrap(pane: ActivePane, tag: string): Promis
   }
 }
 
+/** Workspaces in which this page started a CLI outside a restore. */
+const spawnedFreshThisPage = new Set<string>()
+
+/** Record that this window has `workspacePath` open in this launch, so its
+ *  next reload reads as one. A workspace opened with no project runs no cold
+ *  restore, and that restore was the only other place this was recorded. */
+function noteFreshSpawn(workspacePath: string): void {
+  if (!workspacePath || !isLocalWorkspace(workspacePath)) return
+  spawnedFreshThisPage.add(workspacePath)
+  let storage: Storage | null = null
+  try { storage = sessionStorage } catch { return }
+  noteColdRestore(storage, workspacePath, settingsGet<unknown>(CURRENT_LAUNCH_ID_SETTING_KEY, ''))
+}
+
 async function spawnPane(opts: SpawnInternal): Promise<string | null> {
   const spec = paneAgentSpec(opts.agentKey)
   if (!spec) return null
@@ -8959,6 +8973,10 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
   } else {
     panes.value.push(pane)
   }
+  // A restore realize carries the placeholder's former id and is no proof the
+  // workspace was open here before: on a reload the focused pane realizes
+  // before the cold restore decides whether it is a reload.
+  if (!opts.formerPaneIds?.length) noteFreshSpawn(opts.workspacePath)
 
   // Inter-CLI messaging: give every CLI pane an addressable name (restored
   // panes carry their previous name via preferredMessagingName).
@@ -15783,7 +15801,8 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
   // resumed a true placeholder on every reload (the default 'single' scope),
   // while a live CLI outside the pick showed "Click to resume".
   if (trigger === 'cold') {
-    const firstThisPage = !coldRestoredThisPage.has(session.workspacePath)
+    const firstThisPage = !coldRestoredThisPage.has(session.workspacePath) &&
+      !spawnedFreshThisPage.has(session.workspacePath)
     coldRestoredThisPage.add(session.workspacePath)
     // The boot snapshot of the settings predates the backend's launch-id
     // rotation; only the reconciled cache names THIS launch. Read earlier, the
