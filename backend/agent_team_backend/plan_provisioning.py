@@ -102,7 +102,9 @@ def ensure_plan_assets(workspace_path: str) -> bool:
                 content = content.replace(
                     _WORKSPACE_NAME_PLACEHOLDER, Path(workspace_path).name
                 )
-            target.write_text(content, encoding="utf-8")
+            # newline="\n": byte-for-byte the bundled file on every platform
+            # (Windows text mode would write CRLF).
+            target.write_text(content, encoding="utf-8", newline="\n")
         return (plans_dir / SPEC_FILENAME).is_file()
     except OSError:
         logger.warning(

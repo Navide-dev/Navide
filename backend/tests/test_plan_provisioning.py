@@ -147,6 +147,32 @@ def test_the_previous_spec_fixture_is_a_superseded_spec():
     assert hashlib.sha256(_PREVIOUS_SPEC).hexdigest() in plan_provisioning._SUPERSEDED_SPEC_SHA256  # noqa: SLF001
 
 
+@pytest.mark.parametrize("windows_text_mode", [False, True])
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_written_assets_are_byte_for_byte_the_bundled_ones(tmp_path, monkeypatch, windows_text_mode, upgrade):
+    if windows_text_mode:
+        # What Windows text mode does to a write without newline="\n", on any host.
+        real = Path.write_text
+
+        def text_mode(self, data, encoding=None, errors=None, newline=None):
+            if newline is None:
+                data = data.replace("\n", "\r\n")
+            return real(self, data, encoding=encoding, errors=errors, newline=newline)
+
+        monkeypatch.setattr(Path, "write_text", text_mode)
+    plans = _plans_dir(tmp_path)
+    if upgrade:
+        plans.mkdir(parents=True)
+        (plans / SPEC_FILENAME).write_bytes(_PREVIOUS_SPEC.replace(b"\n", b"\r\n"))
+
+    assert ensure_plan_assets(str(tmp_path)) is True
+
+    assets = _BUNDLED_SPEC.parent
+    assert (plans / SPEC_FILENAME).read_bytes() == _BUNDLED_SPEC.read_bytes()
+    template = (assets / TEMPLATE_FILENAME).read_bytes().replace(b"{{WORKSPACE_NAME}}", tmp_path.name.encode())
+    assert (plans / TEMPLATE_FILENAME).read_bytes() == template
+
+
 @pytest.mark.parametrize("crlf", [False, True])
 def test_an_unedited_earlier_spec_is_upgraded(tmp_path, crlf):
     old = _PREVIOUS_SPEC
