@@ -761,6 +761,9 @@ PLATFORM_BRANCH_ALLOWLIST = {
     "cli_vendors/claude.py",
     "cli_vendors/cursor.py",
     "credential_vault.py",
+    # --prewarm runs before any other import and must not import osplat:
+    # importing it loads the very native files prewarm is there to map first.
+    "prewarm.py",
     "proc_rusage.py",
     "process_memory.py",
 }
