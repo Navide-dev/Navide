@@ -12915,7 +12915,22 @@
         "answering": "Đang trả lời",
         "done": "Xong",
         "failed": "Thất bại"
-      }
+      },
+      "quota-unknown": "Chưa rõ hạn mức",
+      "quota-exhausted": "Hết hạn mức",
+      "quota-used": "Đã dùng {pct}% hạn mức",
+      "account": "Tài khoản",
+      "account-current": "Tài khoản hiện tại",
+      "account-default": "Tài khoản mặc định",
+      "suggest-account": "Gợi ý: dùng {name}",
+      "shared-account": "Dùng chung tài khoản với ô khác",
+      "row-estimate": "≈ {tokens} token · {usd}",
+      "budget": "Ngân sách cho câu hỏi này (US$)",
+      "estimate-total": "Ước tính: ≈ {tokens} token, tổng {usd}",
+      "estimate-unpriced": "({n} ô chưa có giá)",
+      "over-budget": "Ước tính vượt ngân sách {usd}. Bạn vẫn gửi được; bớt ô hoặc chọn mô hình rẻ hơn sẽ giảm chi phí.",
+      "estimate-note": "Đây là ước tính: câu hỏi cộng chi phí cố định thường lệ của mỗi CLI, đầu ra theo mức trung bình trước đây của mô hình.",
+      "card-estimate": "ước tính {tokens}"
     }
   },
   "remoteDevcontainer": {

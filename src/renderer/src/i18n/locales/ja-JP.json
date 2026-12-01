@@ -12915,7 +12915,22 @@
         "answering": "回答中",
         "done": "完了",
         "failed": "失敗"
-      }
+      },
+      "quota-unknown": "使用量不明",
+      "quota-exhausted": "使用量の上限に達しています",
+      "quota-used": "使用量 {pct}%",
+      "account": "アカウント",
+      "account-current": "現在のアカウント",
+      "account-default": "既定のアカウント",
+      "suggest-account": "おすすめ：{name} を使う",
+      "shared-account": "ほかの回答者と同じアカウントです",
+      "row-estimate": "約 {tokens} トークン · {usd}",
+      "budget": "この質問の予算（US$）",
+      "estimate-total": "見積もり：約 {tokens} トークン、合計 {usd}",
+      "estimate-unpriced": "（{n} 個は価格情報なし）",
+      "over-budget": "見積もりが予算 {usd} を超えています。このまま送信できます。回答者を減らすか、安いモデルにすると下がります。",
+      "estimate-note": "見積もりです：質問と各 CLI の通常のオーバーヘッド、出力はこのモデルのこれまでの平均。",
+      "card-estimate": "見積もり {tokens}"
     }
   },
   "remoteDevcontainer": {

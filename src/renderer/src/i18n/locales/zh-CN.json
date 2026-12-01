@@ -12915,7 +12915,22 @@
         "answering": "回答中",
         "done": "完成",
         "failed": "失败"
-      }
+      },
+      "quota-unknown": "额度未知",
+      "quota-exhausted": "额度已用完",
+      "quota-used": "额度已用 {pct}%",
+      "account": "账号",
+      "account-current": "当前账号",
+      "account-default": "默认账号",
+      "suggest-account": "建议改用 {name}",
+      "shared-account": "和另一个回答者共用同一个账号",
+      "row-estimate": "约 {tokens} token · {usd}",
+      "budget": "这道题的预算（US$）",
+      "estimate-total": "预估：约 {tokens} token，共 {usd}",
+      "estimate-unpriced": "（{n} 格没有价格数据）",
+      "over-budget": "预估超过预算 {usd}。仍然可以发送；建议少选一格或换成更便宜的模型。",
+      "estimate-note": "这是估算：题目加上各 CLI 平常的固定开销，输出用这个模型过去的平均值。",
+      "card-estimate": "预估 {tokens}"
     }
   },
   "remoteDevcontainer": {

@@ -12915,7 +12915,22 @@
         "answering": "Respondendo",
         "done": "Concluída",
         "failed": "Falhou"
-      }
+      },
+      "quota-unknown": "Cota desconhecida",
+      "quota-exhausted": "Cota esgotada",
+      "quota-used": "Cota {pct}% usada",
+      "account": "Conta",
+      "account-current": "Conta atual",
+      "account-default": "Conta padrão",
+      "suggest-account": "Sugestão: usar {name}",
+      "shared-account": "Divide a conta com outro painel",
+      "row-estimate": "≈ {tokens} tokens · {usd}",
+      "budget": "Orçamento para esta pergunta (US$)",
+      "estimate-total": "Estimativa: ≈ {tokens} tokens, {usd} no total",
+      "estimate-unpriced": "({n} sem preço)",
+      "over-budget": "A estimativa passa do orçamento de {usd}. Você ainda pode enviar; menos painéis ou um modelo mais barato a reduziriam.",
+      "estimate-note": "É uma estimativa: a pergunta mais o custo fixo usual de cada CLI, e a saída média do modelo até agora.",
+      "card-estimate": "estimado {tokens}"
     }
   },
   "remoteDevcontainer": {

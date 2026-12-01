@@ -437,6 +437,14 @@ async def start_run(
     return run
 
 
+def _non_negative_int(value: Any) -> int:
+    try:
+        number = float(value or 0)
+    except (TypeError, ValueError):
+        return 0
+    return int(number) if math.isfinite(number) and number > 0 else 0
+
+
 def _clean_answer_candidates(raw: Any) -> list[dict[str, Any]]:
     """The answer lineup: a CLI (with an optional model) for a pane the window
     opens for this run, or ``pane_id`` for a pane already open, which the run
@@ -461,6 +469,9 @@ def _clean_answer_candidates(raw: Any) -> list[dict[str, Any]]:
             "model": str(item.get("model") or "").strip(),
             "effort": str(item.get("effort") or "").strip(),
             "account": str(item.get("account") or "").strip(),
+            # The dialog's estimate when the question went out, shown beside
+            # the actual count on the card.
+            "est_tokens": _non_negative_int(item.get("est_tokens")),
             "pane_id": pane,
             "owned": not pane,
         })
@@ -1020,7 +1031,29 @@ async def ws_answer_fail(session: "Session", msg_id: str, msg_type: str, payload
     await _answer(session, msg_id, msg_type, work)
 
 
+async def ws_estimate(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """Ask several: tokens, price and account quota per answerer before the
+    question is sent (arena_estimate.py). Read only."""
+    from . import app, arena_estimate
+    from .usage_service import service
+
+    async def work() -> dict[str, Any]:
+        doc = await asyncio.to_thread(app.cli_profiles_store.list)
+        return await arena_estimate.estimate(
+            str(payload.get("task") or ""), payload.get("candidates"),
+            budget_usd=float(payload.get("budget_usd") or 0),
+            cost_ledger=getattr(app, "cost_ledger", None),
+            profiles_doc=doc,
+            account_snapshots=service.account_snapshots,
+            live_snapshots=service.snapshots,
+            failover=getattr(app, "quota_failover", None),
+            now=time.time(),
+        )
+    await _answer(session, msg_id, msg_type, work)
+
+
 MESSAGE_HANDLERS: dict[str, Callable[..., Any]] = {
+    "arena.estimate": ws_estimate,
     "arena.answer_arm": ws_answer_arm,
     "arena.answer_fail": ws_answer_fail,
     "arena.start": ws_start,

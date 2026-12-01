@@ -12915,7 +12915,22 @@
         "answering": "Отвечает",
         "done": "Готово",
         "failed": "Ошибка"
-      }
+      },
+      "quota-unknown": "Квота неизвестна",
+      "quota-exhausted": "Квота исчерпана",
+      "quota-used": "Квота использована на {pct}%",
+      "account": "Аккаунт",
+      "account-current": "Текущий аккаунт",
+      "account-default": "Аккаунт по умолчанию",
+      "suggest-account": "Совет: взять {name}",
+      "shared-account": "Общий аккаунт с другим отвечающим",
+      "row-estimate": "≈ {tokens} токенов · {usd}",
+      "budget": "Бюджет на этот вопрос (US$)",
+      "estimate-total": "Оценка: ≈ {tokens} токенов, всего {usd}",
+      "estimate-unpriced": "({n} без цены)",
+      "over-budget": "Оценка выше бюджета {usd}. Отправить всё равно можно; меньше отвечающих или более дешёвая модель снизят её.",
+      "estimate-note": "Это оценка: вопрос плюс обычные накладные расходы каждой CLI, а вывод — по среднему этой модели.",
+      "card-estimate": "оценка {tokens}"
     }
   },
   "remoteDevcontainer": {

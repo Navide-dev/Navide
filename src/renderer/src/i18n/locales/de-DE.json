@@ -12915,7 +12915,22 @@
         "answering": "Antwortet",
         "done": "Fertig",
         "failed": "Fehlgeschlagen"
-      }
+      },
+      "quota-unknown": "Kontingent unbekannt",
+      "quota-exhausted": "Kontingent aufgebraucht",
+      "quota-used": "Kontingent zu {pct} % genutzt",
+      "account": "Konto",
+      "account-current": "Aktuelles Konto",
+      "account-default": "Standardkonto",
+      "suggest-account": "Empfehlung: {name} verwenden",
+      "shared-account": "Teilt ein Konto mit einem anderen Antwortenden",
+      "row-estimate": "≈ {tokens} Tokens · {usd}",
+      "budget": "Budget für diese Frage (US$)",
+      "estimate-total": "Schätzung: ≈ {tokens} Tokens, insgesamt {usd}",
+      "estimate-unpriced": "({n} ohne Preis)",
+      "over-budget": "Die Schätzung liegt über dem Budget von {usd}. Senden geht trotzdem; weniger Antwortende oder ein günstigeres Modell senken sie.",
+      "estimate-note": "Eine Schätzung: die Frage plus der übliche Grundaufwand jeder CLI, die Ausgabe nach dem bisherigen Durchschnitt des Modells.",
+      "card-estimate": "geschätzt {tokens}"
     }
   },
   "remoteDevcontainer": {

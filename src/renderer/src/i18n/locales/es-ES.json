@@ -12915,7 +12915,22 @@
         "answering": "Respondiendo",
         "done": "Lista",
         "failed": "Fallida"
-      }
+      },
+      "quota-unknown": "Cuota desconocida",
+      "quota-exhausted": "Cuota agotada",
+      "quota-used": "Cuota usada al {pct} %",
+      "account": "Cuenta",
+      "account-current": "Cuenta actual",
+      "account-default": "Cuenta predeterminada",
+      "suggest-account": "Sugerencia: usar {name}",
+      "shared-account": "Comparte cuenta con otro panel",
+      "row-estimate": "≈ {tokens} tokens · {usd}",
+      "budget": "Presupuesto para esta pregunta (US$)",
+      "estimate-total": "Estimación: ≈ {tokens} tokens, {usd} en total",
+      "estimate-unpriced": "({n} sin precio)",
+      "over-budget": "La estimación supera el presupuesto de {usd}. Puedes enviarla igualmente; menos paneles o un modelo más barato la reducirían.",
+      "estimate-note": "Es una estimación: la pregunta más la carga habitual de cada CLI, y la salida media de ese modelo hasta ahora.",
+      "card-estimate": "estimado {tokens}"
     }
   },
   "remoteDevcontainer": {

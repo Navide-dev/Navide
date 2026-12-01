@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answerPaneName, answerPreview, answerProgress, answersOverTime, arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, splitArenaRuns, type ArenaAnswerCandidate, type ArenaAnswerRun, type ArenaRun, type ArenaStatus } from '../arena'
+import { accountName, sharedAccountRows, answerPaneName, answerPreview, answerProgress, answersOverTime, arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, splitArenaRuns, type ArenaAnswerCandidate, type ArenaAnswerRun, type ArenaRun, type ArenaStatus } from '../arena'
 
 function status(overrides: Partial<ArenaStatus['candidates'][number]>[], stopped: string[] = []): ArenaStatus {
   const ids = ['A', 'B', 'C'].slice(0, overrides.length)
@@ -103,5 +103,22 @@ describe('arena answer mode (Ask several)', () => {
       { id: 'A', paneId: 'p-A', owned: true },
       { id: 'C', paneId: 'p-C', owned: false },
     ])
+  })
+})
+
+describe('arena answer estimate helpers', () => {
+  it('flags rows that draw on the same account of the same CLI', () => {
+    expect(sharedAccountRows([
+      { agent: 'claude', account: '__default__' },
+      { agent: 'codex', account: '__default__' },
+      { agent: 'claude', account: '__default__' },
+      { agent: 'claude', account: 'spare' },
+    ])).toEqual([0, 2])
+  })
+
+  it('names an account slot, falling back for an unnamed one', () => {
+    const row = { accounts: [{ slot_id: '__default__', name: '' }, { slot_id: 'spare', name: 'Spare' }] }
+    expect(accountName(row, 'spare', 'Default')).toBe('Spare')
+    expect(accountName(row, '__default__', 'Default')).toBe('Default')
   })
 })

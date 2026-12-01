@@ -246,7 +246,7 @@ import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
 import type { RemoteOpenRequest } from './components/RemoteDevcontainerDialog.vue'
 import { SSH_TERMINAL, newSshTmuxSession, sshFailureReason, sshTargetFields, sshTargetLabel, sshTmuxSessionField, type SshRemoteTarget } from './composables/useSshRemotePrefs'
-import { answerPaneName, answersOverTime, arenaPaneName, candidatesToStop, splitArenaRuns, type ArenaAnswerRun, type ArenaAnswerStatusReply, type ArenaRun, type ArenaStatus } from './lib/arena'
+import { answerPaneName, answersOverTime, arenaPaneName, candidatesToStop, splitArenaRuns, type ArenaAnswerRun, type ArenaAnswerStatusReply, type ArenaEstimate, type ArenaRun, type ArenaStatus } from './lib/arena'
 import type { ArenaOpenPane, ArenaPrefill, ArenaStartRequest } from './components/ArenaStartDialog.vue'
 import { injectStandaloneTask, standaloneKickoffVerdict, type StandaloneKickoffEvidence, type StandaloneTaskInjectionDeps } from './lib/standalonePaneTask'
 import { acceptStartupTrust } from './lib/startupTrust'
@@ -25517,6 +25517,12 @@ const answerOpenPanes = computed<ArenaOpenPane[]>(() =>
     .map((p) => ({ id: p.id, name: messaging.nameOf(p.id) || p.customName || p.autoName || p.agentKey, agentKey: p.agentKey, model: p.model || '' }))
 )
 
+/** arena.estimate for the start dialog (advice only; null on failure). */
+async function estimateAnswers(payload: Record<string, unknown>): Promise<ArenaEstimate | null> {
+  const reply = await sendQuiet<ArenaEstimate & { ok: boolean }>('arena.estimate', payload, 30_000)
+  return reply?.ok ? reply : null
+}
+
 function answerPaneLive(paneId: string): boolean {
   return !!paneId && panes.value.some((p) => p.id === paneId)
 }
@@ -25578,7 +25584,7 @@ async function startAnswerRun(req: ArenaStartRequest): Promise<void> {
       time_limit_min: req.timeLimitMin,
       budget_usd: req.budgetUsd,
       source_pane_id: req.sourcePaneId,
-      candidates: req.answerers.map((a) => ({ agent: a.agent, model: a.model, pane_id: a.paneId || '' })),
+      candidates: req.answerers.map((a) => ({ agent: a.agent, model: a.model, pane_id: a.paneId || '', account: a.account || '', est_tokens: a.estTokens || 0 })),
     }, 30_000)
     const run = resp.payload?.run
     if (!resp.ok || !resp.payload?.ok || !run) {
@@ -25600,6 +25606,9 @@ async function startAnswerRun(req: ArenaStartRequest): Promise<void> {
         name: answerPaneName(run.id, cand),
         task: '',
         model: cand.model || undefined,
+        // The account the user picked (or took from the estimate's advice);
+        // the default slot opens like any new pane.
+        profileId: cand.account && cand.account !== '__default__' ? cand.account : undefined,
       })
       if (!paneId) {
         await failAnswer(run, cand.id, i18n.global.t('arena.answer.pane-failed'))
@@ -27177,6 +27186,7 @@ function paneIsCommander(p: ActivePane): boolean {
     :code-enabled="arenaEnabled"
     :answer-enabled="multiAnswerEnabled"
     :open-panes="answerOpenPanes"
+    :estimate="estimateAnswers"
     @start="startArena"
     @cancel="arenaStartOpen = false"
   />

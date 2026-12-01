@@ -12915,7 +12915,22 @@
         "answering": "Answering",
         "done": "Done",
         "failed": "Failed"
-      }
+      },
+      "quota-unknown": "Quota unknown",
+      "quota-exhausted": "Quota used up",
+      "quota-used": "Quota {pct}% used",
+      "account": "Account",
+      "account-current": "Current account",
+      "account-default": "Default account",
+      "suggest-account": "Suggested: use {name}",
+      "shared-account": "Shares an account with another answerer",
+      "row-estimate": "≈ {tokens} tokens · {usd}",
+      "budget": "Budget for this question (US$)",
+      "estimate-total": "Estimate: ≈ {tokens} tokens, {usd} in total",
+      "estimate-unpriced": "({n} without a price)",
+      "over-budget": "The estimate is above the budget of {usd}. You can still send; fewer answerers or a cheaper model would bring it down.",
+      "estimate-note": "An estimate: the question plus each CLI's usual overhead, and the model's average output so far.",
+      "card-estimate": "estimated {tokens}"
     }
   },
   "remoteDevcontainer": {

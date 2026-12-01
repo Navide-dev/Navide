@@ -12915,7 +12915,22 @@
         "answering": "Réponse en cours",
         "done": "Terminée",
         "failed": "Échec"
-      }
+      },
+      "quota-unknown": "Quota inconnu",
+      "quota-exhausted": "Quota épuisé",
+      "quota-used": "Quota utilisé à {pct} %",
+      "account": "Compte",
+      "account-current": "Compte actuel",
+      "account-default": "Compte par défaut",
+      "suggest-account": "Conseil : utiliser {name}",
+      "shared-account": "Partage un compte avec un autre répondant",
+      "row-estimate": "≈ {tokens} jetons · {usd}",
+      "budget": "Budget pour cette question (US$)",
+      "estimate-total": "Estimation : ≈ {tokens} jetons, {usd} au total",
+      "estimate-unpriced": "({n} sans prix)",
+      "over-budget": "L'estimation dépasse le budget de {usd}. Vous pouvez quand même envoyer ; moins de répondants ou un modèle moins cher la feraient baisser.",
+      "estimate-note": "Une estimation : la question plus la charge habituelle de chaque CLI, et la sortie moyenne du modèle jusqu'ici.",
+      "card-estimate": "estimé {tokens}"
     }
   },
   "remoteDevcontainer": {

@@ -4,7 +4,8 @@
 // candidate) and hands back `busy` / `error`. Two modes: code (experimental,
 // one worktree per model) and answer ("Ask several", one question to 2-4
 // panes, no git; an answerer may be a pane that is already open).
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { i18n } from '@navide/plugin-ui/foundation'
 import type { AgentSpec } from '@navide/plugin-shell'
 import { supportsModel } from '@navide/plugin-shell'
 import { useDialogFocus } from '../composables/useDialogFocus'
@@ -15,8 +16,11 @@ import {
   ARENA_MIN_CANDIDATES,
   ARENA_MODEL_SUGGESTIONS,
   ARENA_ANSWER_DEFAULT_TIME_LIMIT_MIN,
+  accountName,
   defaultArenaLineup,
+  sharedAccountRows,
   type ArenaAnswerInput,
+  type ArenaEstimate,
   type ArenaCandidateInput,
   type ArenaMode,
 } from '../lib/arena'
@@ -63,9 +67,12 @@ const props = defineProps<{
   codeEnabled?: boolean
   answerEnabled?: boolean
   openPanes?: readonly ArenaOpenPane[]
+  /** arena.estimate for the answer lineup; null when the backend could not say. */
+  estimate?: (payload: Record<string, unknown>) => Promise<ArenaEstimate | null>
 }>()
 const emit = defineEmits<{ start: [req: ArenaStartRequest]; cancel: [] }>()
 
+const t = (key: string, params?: Record<string, unknown>): string => i18n.global.t(key, params ?? {})
 const specs = computed(() => props.agentSpecs.filter((s) => s.agentKey !== 'terminal' && supportsModel(s)))
 
 const task = ref('')
@@ -92,7 +99,7 @@ function reset(): void {
   const seed = props.prefill?.agent
   if (seed && rows.length) rows[0] = { agent: seed, model: props.prefill?.model ?? '' }
   lineup.value = rows
-  answerers.value = rows.map((r) => ({ ...r, paneId: '' }))
+  answerers.value = rows.map((r) => ({ ...r, paneId: '', account: '' }))
 }
 
 watch(mode, (m) => {
@@ -103,11 +110,52 @@ watch(mode, (m) => {
 function pickPane(row: ArenaAnswerInput, paneId: string): void {
   row.paneId = paneId
   const pane = panes.value.find((p) => p.id === paneId)
+  row.account = ''
   if (pane) {
     row.agent = pane.agentKey
     row.model = pane.model
   }
 }
+// ── Estimate (answer mode, P2): advice only — nothing here stops a send ──
+const est = ref<ArenaEstimate | null>(null)
+let estTimer = 0
+let estSeq = 0
+async function runEstimate(): Promise<void> {
+  const seq = ++estSeq
+  const reply = await props.estimate?.({
+    task: task.value,
+    budget_usd: Number(budgetUsd.value) || 0,
+    candidates: answerers.value.map((r) => ({ agent: r.agent, model: r.model, account: r.account || '' })),
+  }) ?? null
+  if (seq === estSeq) est.value = reply
+}
+watch([mode, task, answerers, budgetUsd, () => props.open], () => {
+  window.clearTimeout(estTimer)
+  if (mode.value !== 'answer' || !props.estimate || !props.open) {
+    est.value = null
+    return
+  }
+  estTimer = window.setTimeout(() => { void runEstimate() }, 400)
+}, { deep: true, immediate: true })
+onBeforeUnmount(() => window.clearTimeout(estTimer))
+
+const estRow = (i: number) => est.value?.candidates[i] ?? null
+const shared = computed(() => new Set(est.value ? sharedAccountRows(est.value.candidates) : []))
+function quotaText(i: number): string {
+  const q = estRow(i)?.quota
+  if (!q || q.used_pct === null) return t('arena.answer.quota-unknown')
+  return t(q.exhausted ? 'arena.answer.quota-exhausted' : 'arena.answer.quota-used', { pct: Math.round(q.used_pct) })
+}
+function suggestName(i: number): string {
+  const row = estRow(i)
+  return row?.suggest_account ? accountName(row, row.suggest_account, t('arena.answer.account-default')) : ''
+}
+function takeSuggestion(i: number): void {
+  const row = estRow(i)
+  if (row?.suggest_account) answerers.value[i].account = row.suggest_account
+}
+const fmtUsd = (n: number | null | undefined): string => (n == null ? '—' : `US$ ${n.toFixed(n < 0.1 ? 3 : 2)}`)
+
 const takenPanes = computed(() => new Set(answerers.value.map((r) => r.paneId).filter(Boolean)))
 const newPaneCount = computed(() => answerers.value.filter((r) => !r.paneId).length)
 
@@ -121,7 +169,7 @@ function addRow(): void {
   const rows = mode.value === 'answer' ? answerers.value : lineup.value
   if (rows.length >= ARENA_MAX_CANDIDATES) return
   const first = specs.value[0]?.agentKey ?? 'claude'
-  if (mode.value === 'answer') answerers.value.push({ agent: first, model: '', paneId: '' })
+  if (mode.value === 'answer') answerers.value.push({ agent: first, model: '', paneId: '', account: '' })
   else lineup.value.push({ agent: first, model: '' })
 }
 function removeRow(i: number): void {
@@ -145,7 +193,16 @@ function submit(): void {
   emit('start', {
     mode: mode.value,
     answerers: mode.value === 'answer'
-      ? answerers.value.map((r) => ({ agent: r.agent, model: r.paneId ? r.model : r.model.trim(), paneId: r.paneId || '' }))
+      ? answerers.value.map((r, i) => {
+        const e = estRow(i)
+        return {
+          agent: r.agent,
+          model: r.paneId ? r.model : r.model.trim(),
+          paneId: r.paneId || '',
+          account: r.paneId ? '' : (r.account || ''),
+          estTokens: e ? e.input_tokens + e.output_tokens : 0,
+        }
+      })
       : [],
     sourcePaneId: props.prefill?.sourcePaneId ?? '',
     workspace: props.workspace,
@@ -212,6 +269,27 @@ function submit(): void {
             </template>
             <span v-else class="borrowed" v-truncate>{{ labelOf(row.agent) }}{{ row.model ? ` · ${row.model}` : '' }} · {{ $t('arena.answer.borrowed') }}</span>
             <button class="ghost" :disabled="answerers.length <= ARENA_MIN_CANDIDATES" :aria-label="$t('arena.start.remove')" @click="removeRow(i)">−</button>
+            <div v-if="estRow(i)" class="quota" :class="`lv-${estRow(i)!.quota.level}`" data-testid="arena-answerer-quota">
+              <select
+                v-if="!row.paneId && estRow(i)!.accounts.length > 1"
+                v-model="row.account"
+                :aria-label="$t('arena.answer.account')"
+                data-testid="arena-answerer-account"
+              >
+                <option value="">{{ $t('arena.answer.account-current') }}</option>
+                <option v-for="a in estRow(i)!.accounts" :key="a.slot_id" :value="a.slot_id">{{ a.name || $t('arena.answer.account-default') }}</option>
+              </select>
+              <span class="meter"><i :style="{ width: `${estRow(i)!.quota.used_pct ?? 0}%` }"></i></span>
+              <span class="qt">{{ quotaText(i) }}</span>
+              <button
+                v-if="!row.paneId && estRow(i)!.suggest_account"
+                class="ghost small"
+                data-testid="arena-answerer-suggest"
+                @click="takeSuggestion(i)"
+              >{{ $t('arena.answer.suggest-account', { name: suggestName(i) }) }}</button>
+              <span v-if="shared.has(i)" class="qt shared">{{ $t('arena.answer.shared-account') }}</span>
+              <span class="cost">{{ $t('arena.answer.row-estimate', { tokens: (estRow(i)!.input_tokens + estRow(i)!.output_tokens).toLocaleString(), usd: fmtUsd(estRow(i)!.usd) }) }}</span>
+            </div>
           </div>
           <button v-if="answerers.length < ARENA_MAX_CANDIDATES" class="ghost add" @click="addRow">＋ {{ $t('arena.answer.add') }}</button>
         </div>
@@ -256,13 +334,19 @@ function submit(): void {
             <input v-model.number="timeLimitMin" type="number" min="0" step="5" />
           </label>
           <label class="field">
-            <span class="lb">{{ $t('arena.start.budget') }}</span>
+            <span class="lb">{{ mode === 'answer' ? $t('arena.answer.budget') : $t('arena.start.budget') }}</span>
             <input v-model.number="budgetUsd" type="number" min="0" step="0.5" />
           </label>
         </div>
 
         <div v-if="mode === 'answer'" class="estimate" data-testid="arena-estimate">
           <div>{{ $t('arena.answer.estimate', { n: rowCount, fresh: newPaneCount }) }}</div>
+          <div v-if="est" data-testid="arena-estimate-total">
+            {{ $t('arena.answer.estimate-total', { tokens: est.total_tokens.toLocaleString(), usd: fmtUsd(est.total_usd) }) }}
+            <span v-if="est.unpriced" class="muted">{{ $t('arena.answer.estimate-unpriced', { n: est.unpriced }) }}</span>
+          </div>
+          <div v-if="est?.over_budget" class="warn" role="status" data-testid="arena-estimate-over">{{ $t('arena.answer.over-budget', { usd: fmtUsd(est.budget_usd) }) }}</div>
+          <div class="muted">{{ $t('arena.answer.estimate-note') }}</div>
           <div class="muted">{{ $t('arena.answer.estimate-nogit') }}</div>
         </div>
         <div v-else class="estimate" data-testid="arena-estimate">
@@ -329,6 +413,18 @@ textarea { resize: vertical; }
 .cand { display: grid; grid-template-columns: 18px 160px 1fr 28px; gap: 6px; align-items: center; margin-bottom: 6px; }
 .cid { font-weight: 700; font-size: 12px; color: var(--text-secondary); text-align: center; }
 .cand.ans { grid-template-columns: 18px 150px 120px 1fr 28px; }
+.quota { grid-column: 2 / 6; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); }
+.quota select { padding: 2px 6px; font-size: 11.5px; }
+.quota .meter { width: 72px; height: 5px; border-radius: 3px; background: var(--border-default); overflow: hidden; }
+.quota .meter i { display: block; height: 100%; background: var(--success-fg, #1a7f37); }
+.quota.lv-warn .meter i { background: var(--attention-fg, #bf8700); }
+.quota.lv-warn .qt { color: var(--attention-fg, #bf8700); }
+.quota.lv-danger .meter i { background: var(--danger-fg, #cf222e); }
+.quota.lv-danger .qt { color: var(--danger-fg, #cf222e); }
+.quota .shared { color: var(--attention-fg, #bf8700); }
+.quota .cost { margin-left: auto; }
+button.small { min-height: 22px; padding: 0 8px; font-size: 11.5px; }
+.warn { color: var(--attention-fg, #bf8700); }
 .borrowed { grid-column: 3 / 5; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
 .modes { display: inline-flex; gap: 0; margin: 10px 0 0; border: 1px solid var(--border-default); border-radius: var(--radius-sm); overflow: hidden; }
 .modes button { border: 0; border-radius: 0; min-height: 28px; background: transparent; }

@@ -111,7 +111,10 @@ useDialogFocus(root)
                 </button>
               </div>
               <footer class="cf">
-                <span class="muted">{{ $t('arena.answer.card-meta', { tokens: tokensOf(cand).toLocaleString(), t: formatElapsed(elapsedOf(cand)) }) }}</span>
+                <span class="muted">
+                  {{ $t('arena.answer.card-meta', { tokens: tokensOf(cand).toLocaleString(), t: formatElapsed(elapsedOf(cand)) }) }}
+                  <template v-if="cand.est_tokens">· {{ $t('arena.answer.card-estimate', { tokens: cand.est_tokens.toLocaleString() }) }}</template>
+                </span>
                 <span class="acts">
                   <button v-if="cand.pane_id && paneAlive(cand.pane_id)" class="ghost small" @click="emit('focus-pane', cand.pane_id)">{{ $t('arena.answer.show-pane') }}</button>
                   <button v-if="cand.status === 'queued' || cand.status === 'answering'" class="ghost small" @click="emit('stop', run.id, cand.id)">{{ $t('arena.action.stop') }}</button>

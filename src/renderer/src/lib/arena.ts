@@ -191,6 +191,50 @@ export interface ArenaAnswerInput {
   agent: string
   model: string
   paneId?: string
+  /** Account slot a new pane opens under ('' = the CLI's current one). */
+  account?: string
+  /** The estimate's tokens for this row when the question went out. */
+  estTokens?: number
+}
+
+/** arena.estimate (arena_estimate.py): per answerer and in total. Advice only. */
+export type ArenaQuotaLevel = 'ok' | 'warn' | 'danger' | 'unknown'
+export interface ArenaEstimateRow {
+  index: number
+  agent: string
+  model: string
+  account: string
+  input_tokens: number
+  output_tokens: number
+  from_history: boolean
+  usd: number | null
+  quota: { used_pct: number | null; level: ArenaQuotaLevel; exhausted: boolean }
+  suggest_account: string | null
+  accounts: { slot_id: string; name: string }[]
+}
+export interface ArenaEstimate {
+  candidates: ArenaEstimateRow[]
+  total_tokens: number
+  total_usd: number | null
+  unpriced: number
+  budget_usd: number
+  over_budget: boolean
+}
+
+/** Rows that share one account of one CLI with another row: they draw on the
+ *  same quota at the same moment. Indexes into `rows`. */
+export function sharedAccountRows(rows: readonly { agent: string; account: string }[]): number[] {
+  const seen = new Map<string, number[]>()
+  rows.forEach((r, i) => {
+    const key = `${r.agent}\u0000${r.account}`
+    seen.set(key, [...(seen.get(key) ?? []), i])
+  })
+  return [...seen.values()].filter((ids) => ids.length > 1).flat().sort((a, b) => a - b)
+}
+
+/** An account's display name in the estimate's list ('' slot names fall back). */
+export function accountName(row: Pick<ArenaEstimateRow, 'accounts'>, slotId: string, fallback: string): string {
+  return row.accounts.find((a) => a.slot_id === slotId)?.name || fallback
 }
 
 export interface ArenaAnswerCandidate {
@@ -199,6 +243,7 @@ export interface ArenaAnswerCandidate {
   model: string
   effort?: string
   account?: string
+  est_tokens?: number
   pane_id: string
   /** Opened for this run (true) or borrowed from the user (false). */
   owned: boolean

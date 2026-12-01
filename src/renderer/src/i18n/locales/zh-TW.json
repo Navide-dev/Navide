@@ -12915,7 +12915,22 @@
         "answering": "回答中",
         "done": "完成",
         "failed": "失敗"
-      }
+      },
+      "quota-unknown": "額度未知",
+      "quota-exhausted": "額度已用完",
+      "quota-used": "額度已用 {pct}%",
+      "account": "帳號",
+      "account-current": "目前帳號",
+      "account-default": "預設帳號",
+      "suggest-account": "建議改用 {name}",
+      "shared-account": "和另一個回答者共用同一個帳號",
+      "row-estimate": "約 {tokens} token · {usd}",
+      "budget": "這題的預算（US$）",
+      "estimate-total": "預估：約 {tokens} token，共 {usd}",
+      "estimate-unpriced": "（{n} 格沒有價格資料）",
+      "over-budget": "預估超過預算 {usd}。仍然可以送出；建議少選一格或換成較便宜的模型。",
+      "estimate-note": "這是估算：題目加上各 CLI 平常的固定開銷，輸出用這個模型過去的平均值。",
+      "card-estimate": "預估 {tokens}"
     }
   },
   "remoteDevcontainer": {
