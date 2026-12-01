@@ -178,7 +178,7 @@ def test_run_argv_windows_carries_the_native_exit_code(monkeypatch: pytest.Monke
     assert argv[-2] == "-Command"
     assert "-NoExit" not in argv  # the run must end for its exit code to arrive
     script = argv[-1]
-    assert script.startswith("winget install --id OpenJS.NodeJS.LTS -e\n")
+    assert script.split("\n")[1] == "winget install --id OpenJS.NodeJS.LTS -e"
     assert "exit $navideCode" in script and script.endswith("exit 1")
 
 
@@ -188,7 +188,7 @@ def test_run_argv_windows_trusts_success_over_a_stale_exit_code(monkeypatch: pyt
     # exit 0. So success ($?) is judged before the native code is consulted.
     monkeypatch.setattr(ob.osplat, "platform_id", "win32")
     script = ob.run_argv("irm https://x.ai/cli/install.ps1 | iex")[-1]
-    tail = script.split("\n")[1:]
+    tail = script.split("\n")[2:]
     assert tail == [
         "$navideOk = $?; $navideCode = $LASTEXITCODE",
         "if ($navideOk) { exit 0 }",
@@ -202,7 +202,7 @@ def test_run_argv_windows_calls_a_quoted_binary(monkeypatch: pytest.MonkeyPatch)
     # it as a string and fails on the argument after it.
     monkeypatch.setattr(ob.osplat, "platform_id", "win32")
     script = ob.run_argv("'C:\\npm\\claude.cmd' update")[-1]
-    assert script.startswith("& 'C:\\npm\\claude.cmd' update\n")
+    assert script.split("\n")[1] == "& 'C:\\npm\\claude.cmd' update"
 
 
 def test_run_argv_windows_bypasses_the_execution_policy_for_this_process(
@@ -217,6 +217,55 @@ def test_run_argv_windows_bypasses_the_execution_policy_for_this_process(
     i = argv.index("-ExecutionPolicy")
     assert argv[i + 1] == "Bypass"
     assert i < argv.index("-Command")  # after -Command it would be script text
+
+
+def test_run_argv_windows_switches_its_console_to_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
+    # zh-TW Windows PowerShell 5.1 leaves the console on code page 950, and
+    # winget's UTF-8 Chinese output came out garbled in the install terminal.
+    monkeypatch.setattr(ob.osplat, "platform_id", "win32")
+    head = ob.run_argv("winget install --id OpenJS.NodeJS.LTS -e")[-1].split("\n")[0]
+    assert head == (
+        "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+        "$OutputEncoding = [Console]::OutputEncoding"
+    )
+
+
+@pytest.mark.parametrize("url", [
+    "https://x.ai/cli/install.ps1",
+    "'https://cursor.com/install?win32=true'",
+])
+def test_run_argv_windows_reads_an_irm_iex_installer_as_utf8(
+    monkeypatch: pytest.MonkeyPatch, url: str,
+) -> None:
+    # Invoke-RestMethod decodes a charset-less body as ISO-8859-1, so the
+    # script's own non-ASCII output was garbled before it ever ran.
+    monkeypatch.setattr(ob.osplat, "platform_id", "win32")
+    line = ob.run_argv(f"irm {url} | iex")[-1].split("\n")[1]
+    assert line == (
+        "iex ([Text.Encoding]::UTF8.GetString("
+        f"(Invoke-WebRequest -UseBasicParsing -Uri {url}).RawContentStream.ToArray()"
+        ").TrimStart([char]0xFEFF))"
+    )
+
+
+@pytest.mark.parametrize("command", [
+    'powershell -ExecutionPolicy ByPass -c "irm https://aider.chat/install.ps1 | iex"',
+    "irm https://x.ai/cli/install.ps1 | iex; claude --version",
+    "irm https://x.ai/cli/install.ps1",
+    "npm install -g @openai/codex",
+])
+def test_run_argv_windows_leaves_other_commands_as_written(
+    monkeypatch: pytest.MonkeyPatch, command: str,
+) -> None:
+    monkeypatch.setattr(ob.osplat, "platform_id", "win32")
+    assert ob.run_argv(command)[-1].split("\n")[1] == command
+
+
+def test_run_argv_posix_has_no_utf8_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ob.osplat, "platform_id", "darwin")
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    cmd = "irm https://x.ai/cli/install.ps1 | iex"
+    assert ob.run_argv(cmd) == ["/bin/zsh", "-ilc", cmd]
 
 
 # ── real PTY: exit code and kill ─────────────────────────────────────────────

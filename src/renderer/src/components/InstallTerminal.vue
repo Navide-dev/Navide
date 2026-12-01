@@ -6,6 +6,10 @@
  * (live output, keyboard input for sudo and prompts, the exit code) and, when
  * the PTY could not start, the external-terminal fallback. The run itself is
  * owned by the composable, so this component can mount after output began.
+ *
+ * A surface with one terminal per card passes `follows`: a run that does not
+ * belong to this card freezes the screen on the last run it did follow, so a
+ * failed install stays readable under its card while another card installs.
  */
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
@@ -13,16 +17,38 @@ import '@xterm/xterm/css/xterm.css'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { useI18n } from 'vue-i18n'
-import type { useOnboarding } from '../composables/useOnboarding'
+import type { ActiveRun, useOnboarding } from '../composables/useOnboarding'
 
 const props = defineProps<{
   onboarding: ReturnType<typeof useOnboarding>
+  /** Whether `run` is this terminal's to show; every run when omitted. */
+  follows?: (run: ActiveRun) => boolean
 }>()
+
+const emit = defineEmits<{ (e: 'close'): void }>()
 
 const { t } = useI18n()
 const host = ref<HTMLElement | null>(null)
-const run = computed(() => props.onboarding.run.value)
-const fallback = computed(() => props.onboarding.runFallback.value)
+const followed = (current: ActiveRun | null): boolean =>
+  !!current && (!props.follows || props.follows(current))
+/** False once a run this terminal does not follow has taken over. */
+const live = ref(followed(props.onboarding.run.value) || !props.onboarding.run.value)
+/** The run on screen: the current one while live, the last followed one after. */
+const shown = ref<ActiveRun | null>(live.value ? props.onboarding.run.value : null)
+watch(() => props.onboarding.run.value, (current) => {
+  if (current && !followed(current)) {
+    if (live.value) {
+      live.value = false
+      detachOutput?.()
+      detachOutput = null
+    }
+    return
+  }
+  live.value = true
+  shown.value = current
+}, { flush: 'sync' })
+const run = computed(() => shown.value)
+const fallback = computed(() => (live.value ? props.onboarding.runFallback.value : null))
 
 let terminal: Terminal | null = null
 let fitAddon: FitAddon | null = null
@@ -46,7 +72,7 @@ const failed = computed(() => {
 })
 
 function fit(): void {
-  if (!terminal || !fitAddon) return
+  if (!terminal || !fitAddon || !live.value) return
   try {
     fitAddon.fit()
   } catch {
@@ -71,7 +97,9 @@ function ensureTerminal(): Terminal | null {
   fitAddon = new FitAddon()
   terminal.loadAddon(fitAddon)
   terminal.open(host.value)
-  terminal.onData((data) => props.onboarding.runInput(data))
+  terminal.onData((data) => {
+    if (live.value) props.onboarding.runInput(data)
+  })
   resizeObserver = new ResizeObserver(() => fit())
   resizeObserver.observe(host.value)
   return terminal
@@ -102,6 +130,12 @@ function teardown(): void {
 }
 
 onMounted(bind)
+
+/** Close: a live run is dismissed for every view; a frozen one only here. */
+function close(): void {
+  if (live.value) props.onboarding.dismissRun()
+  else emit('close')
+}
 
 watch(() => run.value?.runId, (id, previous) => {
   if (id === previous) return
@@ -144,7 +178,7 @@ onUnmounted(teardown)
           data-testid="install-terminal-status"
         >{{ statusText }}</span>
         <button
-          v-if="run.state !== 'exited'"
+          v-if="run.state !== 'exited' && live"
           type="button"
           class="it-btn it-cancel"
           data-testid="install-terminal-cancel"
@@ -156,7 +190,7 @@ onUnmounted(teardown)
           type="button"
           class="it-btn"
           data-testid="install-terminal-close"
-          @click="onboarding.dismissRun()"
+          @click="close"
         >{{ t('install-terminal.close') }}</button>
       </footer>
     </template>

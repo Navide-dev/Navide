@@ -681,6 +681,82 @@ describe('OnboardingWizard', () => {
     expect(text).toContain('npm install -g @anthropic-ai/claude-code')
   })
 
+  describe('one install terminal per card', () => {
+    /** Two CLIs with nothing to install first. */
+    function twoClis(installed: Set<string> = new Set()): OnboardStatus {
+      const cli = (id: string) => dep({
+        id, group: 'agent_cli', optional: true, status: installed.has(id) ? 'ok' : 'missing',
+      })
+      return status({ deps: [cli('claude'), cli('codex')] })
+    }
+
+    /** The card each install terminal sits under, by title. */
+    function terminalOwners(w: VueWrapper): string[] {
+      return w.findAll('[data-testid="install-terminal"]').map((t) => {
+        const card = t.element.previousElementSibling as HTMLElement
+        return card.querySelector('.oc-title')?.textContent?.trim() ?? ''
+      })
+    }
+
+    async function installFrom(w: VueWrapper, title: string): Promise<void> {
+      const card = w.findAll('.oc-card').find((c) => c.find('.oc-title').text() === title)!
+      if (!card.classes('expanded')) await card.get('.oc-head').trigger('click')
+      await installButton(w).trigger('click')
+      await flushPromises()
+    }
+
+    it('shows the terminal under the card that started it, not at the bottom', async () => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', twoClis())
+      withRunsExiting(mock, { exitCode: () => 1 })
+      wrapper = await open(mock)
+
+      await installFrom(wrapper, 'codex')
+
+      expect(terminalOwners(wrapper)).toEqual(['codex'])
+    })
+
+    it('keeps a failed card\'s terminal when another card starts installing', async () => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', twoClis())
+      withRunsExiting(mock, {
+        exitCode: (id) => (id === 'claude' ? 1 : 0),
+        statusFor: (installed) => twoClis(installed),
+      })
+      wrapper = await open(mock)
+
+      await installFrom(wrapper, 'claude')
+      await installFrom(wrapper, 'codex')
+
+      expect(terminalOwners(wrapper)).toEqual(['claude', 'codex'])
+      const statuses = wrapper.findAll('[data-testid="install-terminal-status"]').map((s) => s.text())
+      expect(statuses).toEqual([
+        i18n.global.t('install-terminal.exited-fail', { code: 1 }),
+        i18n.global.t('install-terminal.exited-ok'),
+      ])
+
+      // Closing the held one leaves the live one alone.
+      await wrapper.findAll('[data-testid="install-terminal-close"]')[0].trigger('click')
+      expect(terminalOwners(wrapper)).toEqual(['codex'])
+    })
+
+    it('folds a successful card\'s terminal away when another card starts installing', async () => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', twoClis())
+      withRunsExiting(mock, {
+        exitCode: (id) => (id === 'claude' ? 0 : 1),
+        statusFor: (installed) => twoClis(installed),
+      })
+      wrapper = await open(mock)
+
+      await installFrom(wrapper, 'claude')
+      expect(terminalOwners(wrapper)).toEqual(['claude'])
+      await installFrom(wrapper, 'codex')
+
+      expect(terminalOwners(wrapper)).toEqual(['codex'])
+    })
+  })
+
   it('shows the install terminal and locks Skip and Next while a command runs', async () => {
     const mock = createMockBackend('connected')
     mock.setResponse('onboarding.status', status())

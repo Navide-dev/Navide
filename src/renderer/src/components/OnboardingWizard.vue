@@ -8,6 +8,7 @@ import { usePermissions, PERMISSION_KEYS } from '../composables/usePermissions'
 import OnboardingStepCard from './OnboardingStepCard.vue'
 import OnboardingPreview from './OnboardingPreview.vue'
 import InstallTerminal from './InstallTerminal.vue'
+import { useRunOwners } from '../composables/useRunOwners'
 import { useSettings } from '../composables/useSettings'
 import { AVAILABLE_UI_LOCALES, isBetaUiLocale } from '@navide/plugin-ui/foundation'
 
@@ -70,6 +71,8 @@ function manualBlockers(dep: OnboardDep): ManualPrerequisite[] {
 
 /** The card whose Install ran last: shared prerequisites report only there. */
 const installOwner = ref('')
+/** Each card's install terminal sits under it, prerequisites included. */
+const terminals = useRunOwners(ob.run, ob.runFallback, () => installOwner.value)
 
 /**
  * The failure to show on `dep`'s card: its own, or a prerequisite's. Homebrew
@@ -328,9 +331,8 @@ async function saveComplete(): Promise<boolean> {
 
         <!-- Agents -->
         <template v-if="current === 'agents'">
+          <template v-for="d in ob.cliDeps.value" :key="d.id">
           <OnboardingStepCard
-            v-for="d in ob.cliDeps.value"
-            :key="d.id"
             :title="d.label"
             :description="d.description"
             :meta="d.version"
@@ -384,6 +386,15 @@ async function saveComplete(): Promise<boolean> {
               </button>
             </template>
           </OnboardingStepCard>
+          <!-- The install this card started: live output, prompts, exit code. -->
+          <InstallTerminal
+            v-if="terminals.hasTerminal(d.id)"
+            class="ob-install-terminal"
+            :onboarding="ob"
+            :follows="terminals.follows(d.id)"
+            @close="terminals.release(d.id)"
+          />
+          </template>
 
         </template>
 
@@ -448,12 +459,6 @@ async function saveComplete(): Promise<boolean> {
         </template>
 
         <!-- Install log -->
-        <!-- The running (or last) command: live output, prompts, exit code. -->
-        <InstallTerminal
-          v-if="ob.run.value || ob.runFallback.value"
-          class="ob-install-terminal"
-          :onboarding="ob"
-        />
         <div v-if="ob.logLines.value.length" ref="logEl" class="ob-log">
           <div v-for="(l, i) in ob.logLines.value" :key="i" class="ob-log-line">{{ l }}</div>
         </div>
@@ -710,7 +715,7 @@ async function saveComplete(): Promise<boolean> {
 }
 
 .ob-install-terminal {
-  margin-top: 20px;
+  margin: 8px 0 12px;
 }
 .ob-log {
   margin-top: 20px;
