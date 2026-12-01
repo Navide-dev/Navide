@@ -12891,7 +12891,7 @@
       "collapse": "Collapse",
       "card-meta": "{tokens} tokens · {t}",
       "show-pane": "Go to pane",
-      "adopt": "Use this one (copy)",
+      "adopt": "Use this one…",
       "copied": "Copied",
       "empty": "No Ask several runs in this workspace yet.",
       "pane-failed": "The pane did not open",
@@ -12955,7 +12955,33 @@
       "merge-instruction": "What the merge should do, e.g. keep A and add C's rollback steps",
       "merge-go": "Merge",
       "merge-with": "Instruction: {text}",
-      "review-failed": "Could not ask that pane."
+      "review-failed": "Could not ask that pane.",
+      "cleanup": "Wrap up",
+      "cleanup-title": "Release the panes this run opened?",
+      "cleanup-hint": "Only panes opened for this run are listed; panes you lent to it stay open. The run's record is kept and can be reopened.",
+      "cleanup-none": "No pane opened for this run is still open.",
+      "cleanup-later": "Not now",
+      "cleanup-go": "Release and close the run",
+      "adopt-title": "Use answer {id}",
+      "adopt-where": "Where it goes",
+      "adopt-confirm": "Use it",
+      "adopt-failed": "That did not work; nothing was sent.",
+      "carry-on": "Carry on from this question and the answer chosen for it:",
+      "vote-invalid": "void: it named an answer this run does not have",
+      "dest": {
+        "copy": "Copy",
+        "source": "Send back to the pane that asked",
+        "new-pane": "Carry on in a pane",
+        "plan": "Save as a plan",
+        "code-arena": "Turn into a code arena"
+      },
+      "dest-hint": {
+        "copy": "The answer is copied to the clipboard.",
+        "source": "Queued for the pane the question came from, as its next instruction; it goes in when that pane is free.",
+        "new-pane": "A new pane (or one you pick) starts from the question and this answer.",
+        "plan": "A draft plan holding the question and this answer, in this workspace's plans.",
+        "code-arena": "Opens the model arena with the question and this answer as the task."
+      }
     }
   },
   "remoteDevcontainer": {

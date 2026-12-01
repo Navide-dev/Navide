@@ -258,6 +258,7 @@ export interface ArenaAnswerCandidate {
   adopted: boolean
   /** The user's own thumbs-up (P3). */
   vote?: boolean
+  adopted_to?: AdoptDest
 }
 
 /** A judge (J1…) or merger (M1…): one more answerer on the run (P3). */
@@ -280,6 +281,10 @@ export interface ArenaAnswerExtra {
   order?: string[]
   vote?: string
   reason?: string
+  /** Set when the recorded vote named no answer of the run: that vote is void. */
+  vote_invalid?: string
+  adopted?: boolean
+  adopted_to?: AdoptDest
   /** Merger: the user's instruction and the answers it was given. */
   instruction?: string
   sources?: string[]
@@ -467,4 +472,32 @@ export function reviewPromptText(run: ArenaAnswerRun, instruction = ''): string 
 /** An answerer, judge or merger of the run by id. */
 export function answerSlot(run: ArenaAnswerRun, id: string): ArenaAnswerCandidate | ArenaAnswerExtra | undefined {
   return run.candidates.find((c) => c.id === id) ?? run.judges?.find((j) => j.id === id) ?? run.merges?.find((m) => m.id === id)
+}
+
+// ── Adopt and clean up (P4) ────────────────────────────────────────────────
+
+/** Where "Use this one" sends an answer. */
+export type AdoptDest = 'copy' | 'source' | 'new-pane' | 'plan' | 'code-arena'
+
+/** The opening task of a pane that carries on from an adopted answer. */
+export function carryOnTask(question: string, answer: string, intro: string): string {
+  return `${intro}\n\n${question.trim()}\n\n${answer.trim()}`
+}
+
+/** Panes this run opened that are still open, and may be released: only an
+ *  answerer the run opened itself (owned) whose pane still carries the name
+ *  the run gave it — the record's own flags sit in the repository, so the
+ *  name, which only the window sets, is what vouches for the pane. A pane
+ *  the user lent is never in the list. */
+export function releasablePanes(
+  run: ArenaAnswerRun,
+  nameOf: (paneId: string) => string | null | undefined,
+): { id: string; paneId: string; name: string }[] {
+  const out: { id: string; paneId: string; name: string }[] = []
+  for (const slot of [...run.candidates, ...(run.judges ?? []), ...(run.merges ?? [])]) {
+    if (!slot.owned || !slot.pane_id) continue
+    const name = nameOf(slot.pane_id)
+    if (name && name.startsWith(`ask-${run.id}-${slot.id}-`)) out.push({ id: slot.id, paneId: slot.pane_id, name })
+  }
+  return out
 }

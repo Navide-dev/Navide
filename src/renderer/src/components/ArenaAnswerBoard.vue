@@ -21,6 +21,7 @@ import {
   type ArenaAnswerStatusReply,
   type ArenaCompareRow,
   type ArenaEstimate,
+  type AdoptDest,
 } from '../lib/arena'
 
 const props = defineProps<{
@@ -36,6 +37,10 @@ const props = defineProps<{
   estimate?: (payload: Record<string, unknown>) => Promise<ArenaEstimate | null>
   /** Why the last judge / merge request was refused ('' = none). */
   error?: string
+  /** The code arena is switched on: "turn into a code arena" is offered. */
+  codeEnabled?: boolean
+  /** Panes this run opened that are still open (lib/arena releasablePanes). */
+  releasable?: readonly { id: string; paneId: string; name: string }[]
 }>()
 const emit = defineEmits<{
   close: []
@@ -43,8 +48,10 @@ const emit = defineEmits<{
   'focus-pane': [paneId: string]
   stop: [runId: string, candidate: string]
   'stop-all': [runId: string]
-  /** "Use this one": P1 copies it; the full set of destinations comes later. */
-  adopt: [runId: string, candidate: string, text: string]
+  /** "Use this one" to a destination; `pick` names the pane for 'new-pane'. */
+  adopt: [runId: string, candidate: string, text: string, dest: AdoptDest, pick: ArenaPick | null]
+  /** Release these panes the run opened, and close the run. */
+  cleanup: [runId: string, paneIds: string[]]
   /** The user's thumbs-up on an answer, on or off. */
   vote: [runId: string, candidate: string, on: boolean]
   'save-compare': [runId: string, rows: ArenaCompareRow[]]
@@ -167,11 +174,45 @@ function extraStatusKey(x: ArenaAnswerExtra): string {
   return `arena.answer.status.${x.status}`
 }
 
-async function adopt(cand: ArenaAnswerCandidate | ArenaAnswerExtra): Promise<void> {
+// ── Adopt (P4): pick a destination, see what goes, confirm ──────────────
+const adopting = ref<{ id: string; text: string } | null>(null)
+const adoptDest = ref<AdoptDest>('copy')
+const adoptPick = ref<ArenaPick>({ agent: '', model: '', paneId: '' })
+const sourceLive = computed(() => !!run.value?.source_pane_id && props.paneAlive(run.value.source_pane_id))
+const destinations = computed<AdoptDest[]>(() => [
+  'copy',
+  ...(sourceLive.value ? ['source' as const] : []),
+  'new-pane',
+  'plan',
+  ...(props.codeEnabled ? ['code-arena' as const] : []),
+])
+function adopt(cand: ArenaAnswerCandidate | ArenaAnswerExtra): void {
   if (!run.value || !cand.answer) return
-  emit('adopt', run.value.id, cand.id, cand.answer)
-  copied.value = cand.id
-  window.setTimeout(() => { if (copied.value === cand.id) copied.value = '' }, 2000)
+  adopting.value = { id: cand.id, text: cand.answer }
+  adoptDest.value = sourceLive.value ? 'source' : 'copy'
+  adoptPick.value = { agent: firstAgent.value, model: '', paneId: '' }
+}
+function confirmAdopt(): void {
+  const a = adopting.value
+  if (!run.value || !a) return
+  emit('adopt', run.value.id, a.id, a.text, adoptDest.value, adoptDest.value === 'new-pane' ? { ...adoptPick.value } : null)
+  copied.value = a.id
+  window.setTimeout(() => { if (copied.value === a.id) copied.value = '' }, 2000)
+  adopting.value = null
+  if (adoptDest.value !== 'code-arena' && (props.releasable?.length ?? 0) > 0) openCleanup()
+}
+
+// ── Clean up (P4): release the panes this run opened ────────────────────
+const cleanupOpen = ref(false)
+const releasePick = ref<Record<string, boolean>>({})
+function openCleanup(): void {
+  releasePick.value = Object.fromEntries((props.releasable ?? []).map((r) => [r.paneId, true]))
+  cleanupOpen.value = true
+}
+function confirmCleanup(): void {
+  if (!run.value) return
+  emit('cleanup', run.value.id, Object.entries(releasePick.value).filter(([, on]) => on).map(([id]) => id))
+  cleanupOpen.value = false
 }
 
 const root = ref<HTMLElement | null>(null)
@@ -187,8 +228,38 @@ useDialogFocus(root)
           <select v-if="runs.length > 1" :value="runId" :aria-label="$t('arena.panel.run')" @change="emit('select-run', ($event.target as HTMLSelectElement).value)">
             <option v-for="r in runs" :key="r.id" :value="r.id">{{ r.id }} · {{ r.task.slice(0, 40) }}</option>
           </select>
+          <button v-if="run && run.state !== 'closed'" class="ghost small" data-testid="arena-answer-cleanup" @click="openCleanup">{{ $t('arena.answer.cleanup') }}</button>
           <button class="x" :aria-label="$t('action.close')" @click="emit('close')">✕</button>
         </header>
+
+        <section v-if="run && adopting" class="adopt" data-testid="arena-answer-adopt-panel">
+          <h3>{{ $t('arena.answer.adopt-title', { id: adopting.id }) }}</h3>
+          <pre class="preview">{{ adopting.text }}</pre>
+          <div class="dests" role="radiogroup" :aria-label="$t('arena.answer.adopt-where')">
+            <label v-for="d in destinations" :key="d" :data-testid="`arena-adopt-${d}`">
+              <input v-model="adoptDest" type="radio" :value="d" /> {{ $t(`arena.answer.dest.${d}`) }}
+            </label>
+          </div>
+          <ArenaAnswererPicker v-if="adoptDest === 'new-pane'" v-model="adoptPick" :agent-specs="agentSpecs ?? []" :open-panes="openPanes ?? []" id-prefix="arena-adopt" />
+          <p class="muted">{{ $t(`arena.answer.dest-hint.${adoptDest}`) }}</p>
+          <div class="row-acts">
+            <button class="ghost" @click="adopting = null">{{ $t('action.cancel') }}</button>
+            <button class="ghost primary" data-testid="arena-adopt-confirm" @click="confirmAdopt">{{ $t('arena.answer.adopt-confirm') }}</button>
+          </div>
+        </section>
+
+        <section v-if="run && cleanupOpen" class="adopt" data-testid="arena-answer-cleanup-panel">
+          <h3>{{ $t('arena.answer.cleanup-title') }}</h3>
+          <p class="muted">{{ $t('arena.answer.cleanup-hint') }}</p>
+          <label v-for="r in releasable ?? []" :key="r.paneId" class="rel">
+            <input v-model="releasePick[r.paneId]" type="checkbox" /> {{ r.id }} · <span v-truncate class="rel-name">{{ r.name }}</span>
+          </label>
+          <p v-if="!(releasable ?? []).length" class="muted">{{ $t('arena.answer.cleanup-none') }}</p>
+          <div class="row-acts">
+            <button class="ghost" @click="cleanupOpen = false">{{ $t('arena.answer.cleanup-later') }}</button>
+            <button class="ghost primary" data-testid="arena-cleanup-confirm" @click="confirmCleanup">{{ $t('arena.answer.cleanup-go') }}</button>
+          </div>
+        </section>
 
         <template v-if="run">
           <nav class="tabs" role="tablist">
@@ -319,6 +390,7 @@ useDialogFocus(root)
                 <strong>{{ j.id }}</strong> · {{ labelOf(j) }} · {{ $t(extraStatusKey(j)) }}
                 <template v-if="j.status === 'done'">
                   · <span class="pick">{{ j.vote ? $t('arena.answer.judge-picked', { who: voteLabel(j) }) : $t('arena.answer.judge-no-pick') }}</span>
+                  <span v-if="j.vote_invalid" class="err" data-testid="arena-judge-vote-invalid"> · {{ $t('arena.answer.vote-invalid') }}</span>
                   <p class="reason">{{ j.reason }}</p>
                 </template>
                 <p v-else-if="j.status === 'failed'" class="err">{{ j.error }}</p>
@@ -413,6 +485,13 @@ button.small { min-height: 24px; padding: 0 8px; }
 .q { font-size: 13px; white-space: pre-wrap; max-height: 5.5em; overflow: auto; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
 .state { font-weight: 600; }
+.adopt { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-subtle); }
+.adopt h3 { margin: 0; font-size: 13px; }
+.adopt .preview { margin: 0; max-height: 22vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 12px; padding: 6px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-base); }
+.dests { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; }
+.rel { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
+.rel-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.primary { background: var(--accent-emphasis, var(--accent-focus)); border-color: transparent; color: var(--text-on-emphasis); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-default); }
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; }
 .tabs button.on { border-bottom-color: var(--accent-fg, currentColor); font-weight: 600; }

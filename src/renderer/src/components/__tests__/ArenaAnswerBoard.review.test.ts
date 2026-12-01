@@ -19,7 +19,10 @@ function run(): ArenaAnswerRun {
     id: 'r1', mode: 'answer', workspace: '/w', task: 'Which DB?', source_pane_id: '', time_limit_min: 15, budget_usd: 3,
     created_at: 0, state: 'answered',
     candidates: [cand('A', 'Postgres\nwith pgvector'), cand('B', 'Postgres\nwith SQLite cache', true)],
-    judges: [{ id: 'J1', kind: 'judge', agent: 'codex', model: '', pane_id: 'p-j', owned: true, status: 'done', answer: 'VOTE: 1', error: '', tokens: 0, started_at: 0, finished_at: 0, stopped: '', vote: 'A', reason: 'Simpler.' }],
+    judges: [
+      { id: 'J1', kind: 'judge', agent: 'codex', model: '', pane_id: 'p-j', owned: true, status: 'done', answer: 'VOTE: 1', error: '', tokens: 0, started_at: 0, finished_at: 0, stopped: '', vote: 'A', reason: 'Simpler.' },
+      { id: 'J2', kind: 'judge', agent: 'codex', model: '', pane_id: 'p-k', owned: true, status: 'done', answer: '', error: '', tokens: 0, started_at: 0, finished_at: 0, stopped: '', vote: '', reason: '', vote_invalid: 'void' },
+    ],
     merges: [{ id: 'M1', kind: 'merge', agent: 'claude', model: '', pane_id: 'p-m', owned: true, status: 'done', answer: '[A] Postgres [B] cache', error: '', tokens: 0, started_at: 0, finished_at: 0, stopped: '', instruction: 'Take A' }],
     compare_rows: [{ label: 'Cost', cells: { A: 'low', B: 'lower' } }],
   }
@@ -29,10 +32,10 @@ describe('ArenaAnswerBoard – compare, judge, merge', () => {
   let wrapper: VueWrapper
   afterEach(() => wrapper?.unmount())
 
-  function mountBoard(): VueWrapper {
+  function mountBoard(extra: Record<string, unknown> = {}): VueWrapper {
     wrapper = mount(ArenaAnswerBoard as never, {
       attachTo: document.body,
-      props: { open: true, runs: [run()], runId: 'r1', status: null, paneAlive: () => true, agentSpecs: specs, openPanes: [] } as never,
+      props: { open: true, runs: [run()], runId: 'r1', status: null, paneAlive: () => true, agentSpecs: specs, openPanes: [], ...extra } as never,
       global: { mocks: { $t: (k: string, a?: Record<string, unknown>) => (a?.who ? `${k}:${a.who}` : k) }, directives: { truncate: {} } },
     })
     return wrapper
@@ -79,5 +82,46 @@ describe('ArenaAnswerBoard – compare, judge, merge', () => {
     await flushPromises()
     q<HTMLButtonElement>('[data-testid="arena-answer-merge-go"]')!.click()
     expect(wrapper.emitted('merge')?.[0]).toEqual(['r1', { agent: 'claude', model: '', paneId: '' }, 'Keep A, add the cache'])
+  })
+
+  it('marks a void judge vote and keeps the rest of the run on screen', async () => {
+    mountBoard()
+    q<HTMLButtonElement>('[data-testid="arena-answer-tab-compare"]')!.click()
+    await flushPromises()
+    expect(document.querySelectorAll('[data-testid="arena-judge-vote-invalid"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-testid="arena-answer-judge-row"]')).toHaveLength(2)
+  })
+
+  it('shows what will be sent, offers "send back" only with a live source pane, then emits the destination', async () => {
+    const r = { ...run(), source_pane_id: 'p-src' }
+    mountBoard({ runs: [r], paneAlive: (id: string) => id !== 'p-src' })
+    document.querySelectorAll<HTMLButtonElement>('[data-testid="arena-answer-adopt"]')[0].click()
+    await flushPromises()
+    expect(q('[data-testid="arena-answer-adopt-panel"] .preview')!.textContent).toBe('Postgres\nwith pgvector')
+    expect(q('[data-testid="arena-adopt-source"]')).toBeNull()
+    q<HTMLInputElement>('[data-testid="arena-adopt-plan"] input')!.click()
+    await flushPromises()
+    q<HTMLButtonElement>('[data-testid="arena-adopt-confirm"]')!.click()
+    expect(wrapper.emitted('adopt')?.[0]).toEqual(['r1', 'A', 'Postgres\nwith pgvector', 'plan', null])
+    wrapper.unmount()
+    mountBoard({ runs: [r], paneAlive: () => true })
+    document.querySelectorAll<HTMLButtonElement>('[data-testid="arena-answer-adopt"]')[0].click()
+    await flushPromises()
+    expect(q<HTMLInputElement>('[data-testid="arena-adopt-source"] input')!.checked).toBe(true)
+  })
+
+  it('after adopting, offers to release the panes the run opened, and emits the ones kept ticked', async () => {
+    const releasable = [{ id: 'A', paneId: 'p-A', name: 'ask-r1-A-m' }, { id: 'J1', paneId: 'p-j', name: 'ask-r1-J1-c' }]
+    mountBoard({ releasable })
+    document.querySelectorAll<HTMLButtonElement>('[data-testid="arena-answer-adopt"]')[1].click()
+    await flushPromises()
+    q<HTMLButtonElement>('[data-testid="arena-adopt-confirm"]')!.click()
+    await flushPromises()
+    const boxes = document.querySelectorAll<HTMLInputElement>('[data-testid="arena-answer-cleanup-panel"] input[type="checkbox"]')
+    expect(boxes).toHaveLength(2)
+    boxes[1].click()
+    await flushPromises()
+    q<HTMLButtonElement>('[data-testid="arena-cleanup-confirm"]')!.click()
+    expect(wrapper.emitted('cleanup')?.[0]).toEqual(['r1', ['p-A']])
   })
 })

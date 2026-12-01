@@ -246,7 +246,7 @@ import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
 import type { RemoteOpenRequest } from './components/RemoteDevcontainerDialog.vue'
 import { SSH_TERMINAL, newSshTmuxSession, sshFailureReason, sshTargetFields, sshTargetLabel, sshTmuxSessionField, type SshRemoteTarget } from './composables/useSshRemotePrefs'
-import { answerPaneName, answerSlot, answersOverTime, createAnswerQueue, stopAnswerer, type ArenaAnswerExtra, type ArenaCompareRow, arenaPaneName, candidatesToStop, splitArenaRuns, type ArenaAnswerRun, type ArenaAnswerStatusReply, type ArenaEstimate, type ArenaRun, type ArenaStatus } from './lib/arena'
+import { answerPaneName, answerSlot, answersOverTime, carryOnTask, createAnswerQueue, releasablePanes, stopAnswerer, type AdoptDest, type ArenaAnswerExtra, type ArenaCompareRow, arenaPaneName, candidatesToStop, splitArenaRuns, type ArenaAnswerRun, type ArenaAnswerStatusReply, type ArenaEstimate, type ArenaRun, type ArenaStatus } from './lib/arena'
 import type { ArenaOpenPane, ArenaPrefill, ArenaStartRequest } from './components/ArenaStartDialog.vue'
 import type { ArenaPick } from './components/ArenaAnswererPicker.vue'
 import { injectStandaloneTask, standaloneKickoffVerdict, type StandaloneKickoffEvidence, type StandaloneTaskInjectionDeps } from './lib/standalonePaneTask'
@@ -25747,12 +25747,75 @@ async function stopAnswerRun(runId: string): Promise<void> {
 
 /** "Use this one", first cut: the answer goes to the clipboard and the run
  *  records which one was taken. */
-async function adoptAnswer(runId: string, cid: string, text: string): Promise<void> {
+/** "Use this one" (P4): the answer goes where the user chose on the board,
+ *  after seeing it there. Back to the source pane and into a borrowed pane it
+ *  goes through the message queue, like any message: queued, never typed
+ *  over a busy pane, never interrupting it. */
+async function adoptAnswer(runId: string, cid: string, text: string, dest: AdoptDest, pick: ArenaPick | null): Promise<void> {
   const run = answerRuns.value.find((r) => r.id === runId)
-  void navigator.clipboard.writeText(text).catch(() => {})
-  if (run) await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: cid, adopted: true })
+  if (!run) return
+  answerReviewError.value = ''
+  const t = i18n.global.t
+  const queue = (paneId: string, body: string): boolean => {
+    const to = messaging.nameOf(paneId)
+    if (!to || !answerPaneLive(paneId)) return false
+    messaging.sendMessage(NOTICE_SENDER, to, body, { includeReplyHint: false })
+    return true
+  }
+  let ok = true
+  if (dest === 'copy') {
+    await navigator.clipboard.writeText(text).catch(() => { ok = false })
+  } else if (dest === 'source') {
+    ok = queue(run.source_pane_id, text)
+  } else if (dest === 'new-pane') {
+    const task = carryOnTask(run.task, text, t('arena.answer.carry-on'))
+    if (pick?.paneId) {
+      ok = queue(pick.paneId, task)
+    } else {
+      ok = !!await createStandaloneRequestedPane(run.workspace, {
+        agentKey: pick?.agent || 'claude',
+        name: `ask-${run.id}-next`,
+        task,
+        model: pick?.model || undefined,
+      })
+    }
+  } else if (dest === 'plan') {
+    const reply = await sendQuiet<{ ok: boolean; rel_path?: string; error?: string }>('arena.answer_save_plan', {
+      workspace_path: run.workspace, run_id: run.id, candidate: cid,
+    }, 60_000)
+    ok = !!reply?.ok
+    if (!ok) answerReviewError.value = reply?.error || t('arena.answer.adopt-failed')
+  } else if (dest === 'code-arena') {
+    answerBoardOpen.value = false
+    openArenaStart(run.workspace, { mode: 'code', task: carryOnTask(run.task, text, t('arena.answer.carry-on')) })
+  }
+  if (!ok) {
+    answerReviewError.value ||= t('arena.answer.adopt-failed')
+    return
+  }
+  await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: cid, adopted: true, adopted_to: dest })
   await loadArenaRuns()
+  void pollArena()
 }
+
+/** The board's clean-up: release the panes this run opened (the same guarded
+ *  reclaim the status bar uses; a pane busy or being typed in is refused) and
+ *  close the run. Borrowed panes are never in the list. */
+async function cleanupAnswerRun(runId: string, paneIds: string[]): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  if (!run) return
+  const allowed = new Set(releasablePanes(run, (id) => messaging.nameOf(id)).map((r) => r.paneId))
+  const targets = paneIds.filter((id) => allowed.has(id))
+  if (targets.length) await reclaimPanesNow(targets, true)
+  await sendQuiet('arena.cleanup', { workspace_path: run.workspace, run_id: run.id })
+  await loadArenaRuns()
+  void pollArena()
+}
+
+const answerReleasable = computed(() => {
+  const run = answerRuns.value.find((r) => r.id === answerBoardRunId.value)
+  return run ? releasablePanes(run, (id) => (answerPaneLive(id) ? messaging.nameOf(id) : null)) : []
+})
 
 async function pollAnswerRuns(): Promise<void> {
   for (const run of answerRuns.value) {
@@ -27288,7 +27351,10 @@ function paneIsCommander(p: ActivePane): boolean {
     @focus-pane="(id) => { answerBoardOpen = false; selectPane(id, { userInitiated: true }) }"
     @stop="(rid, cid) => void stopAnswerCandidate(rid, cid)"
     @stop-all="(rid) => void stopAnswerRun(rid)"
-    @adopt="(rid, cid, text) => void adoptAnswer(rid, cid, text)"
+    @adopt="(rid, cid, text, dest, pick) => void adoptAnswer(rid, cid, text, dest, pick)"
+    @cleanup="(rid, ids) => void cleanupAnswerRun(rid, ids)"
+    :code-enabled="arenaEnabled"
+    :releasable="answerReleasable"
     :agent-specs="enabledAgentSpecs"
     :open-panes="answerOpenPanes"
     :estimate="estimateAnswers"

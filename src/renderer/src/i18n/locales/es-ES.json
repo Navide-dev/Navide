@@ -12891,7 +12891,7 @@
       "collapse": "Contraer",
       "card-meta": "{tokens} tokens · {t}",
       "show-pane": "Ir al panel",
-      "adopt": "Usar esta (copiar)",
+      "adopt": "Usar esta…",
       "copied": "Copiada",
       "empty": "Todavía no hay ejecuciones en este espacio de trabajo.",
       "pane-failed": "El panel no se abrió",
@@ -12955,7 +12955,33 @@
       "merge-instruction": "Qué debe hacer la combinación, p. ej. partir de A y añadir los pasos de reversión de C",
       "merge-go": "Combinar",
       "merge-with": "Indicación: {text}",
-      "review-failed": "No se pudo encargar a ese panel."
+      "review-failed": "No se pudo encargar a ese panel.",
+      "cleanup": "Cerrar",
+      "cleanup-title": "¿Liberar los paneles abiertos para esta ronda?",
+      "cleanup-hint": "Solo aparecen los paneles abiertos para esta ronda; los que prestaste siguen abiertos. El registro se conserva y puede reabrirse.",
+      "cleanup-none": "Ya no queda abierto ningún panel de esta ronda.",
+      "cleanup-later": "Ahora no",
+      "cleanup-go": "Liberar y cerrar la ronda",
+      "adopt-title": "Usar la respuesta {id}",
+      "adopt-where": "A dónde va",
+      "adopt-confirm": "Usarla",
+      "adopt-failed": "No funcionó; no se envió nada.",
+      "carry-on": "Continúa a partir de esta pregunta y la respuesta elegida:",
+      "vote-invalid": "anulado: apunta a una respuesta que esta ronda no tiene",
+      "dest": {
+        "copy": "Copiar",
+        "source": "Devolver al panel que preguntó",
+        "new-pane": "Continuar en un panel",
+        "plan": "Guardar como plan",
+        "code-arena": "Pasar a una arena de código"
+      },
+      "dest-hint": {
+        "copy": "La respuesta se copia al portapapeles.",
+        "source": "Queda en cola como siguiente instrucción del panel que preguntó; entra cuando el panel esté libre.",
+        "new-pane": "Un panel nuevo (o el que elijas) empieza con la pregunta y esta respuesta.",
+        "plan": "Un borrador de plan con la pregunta y esta respuesta en este espacio de trabajo.",
+        "code-arena": "Abre la arena de modelos con la pregunta y esta respuesta como tarea."
+      }
     }
   },
   "remoteDevcontainer": {

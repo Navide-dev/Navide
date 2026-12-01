@@ -94,6 +94,9 @@ _PANE_ID_MAX = 200
 #: Judges and mergers one answer run keeps (re-runs keep the earlier ones).
 MAX_EXTRAS = 10
 MAX_COMPARE_ROWS = 30
+#: Where an adopted answer went (P4): copied, sent back to the pane the
+#: question came from, a new pane carrying on, a plan, or a code arena.
+ADOPT_DESTINATIONS = ("", "copy", "source", "new-pane", "plan", "code-arena")
 _COMPARE_CELL_MAX = 500
 #: After an answer is filed, its token count may still grow this long: the
 #: ledger records a turn's calls a little after the turn ends. Then it is
@@ -245,7 +248,10 @@ def _check_answer_record(run: dict[str, Any], bad: Callable[[str], ArenaError]) 
             if extra.get("status") not in ANSWER_STATUSES or not isinstance(extra.get("answer", ""), str):
                 raise bad(f"{kind} state")
             if kind == "judges" and extra.get("vote", "") not in ("", *CANDIDATE_IDS[:len(cands)]):
-                raise bad("judge vote")
+                # One bad vote is not a reason to hide the whole run: that
+                # vote alone is void, and says why.
+                extra["vote"] = ""
+                extra["vote_invalid"] = "the vote names an answer this run does not have"
     rows = run.get("compare_rows", [])
     if not isinstance(rows, list) or len(rows) > MAX_COMPARE_ROWS or not all(isinstance(r, dict) for r in rows):
         raise bad("compare rows")
@@ -629,9 +635,14 @@ def _update_candidate(workspace: str, run_id: str, cid: str, fields: dict[str, A
     if "adopted" in fields:
         adopted = bool(fields["adopted"])
         if adopted:
-            for other in run["candidates"]:
+            for other in [*run["candidates"], *run.get("merges", []), *run.get("judges", [])]:
                 other["adopted"] = False
         cand["adopted"] = adopted
+    if "adopted_to" in fields:
+        dest = str(fields["adopted_to"] or "")
+        if dest not in ADOPT_DESTINATIONS:
+            raise ArenaError("invalid destination")
+        cand["adopted_to"] = dest
     save_run(run)
     return run
 
@@ -1066,7 +1077,7 @@ async def ws_list(session: "Session", msg_id: str, msg_type: str, payload: dict)
 
 async def ws_update(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     async def work() -> dict[str, Any]:
-        fields = {k: payload[k] for k in ("pane_id", "stopped", "rating", "adopted", "vote") if k in payload}
+        fields = {k: payload[k] for k in ("pane_id", "stopped", "rating", "adopted", "adopted_to", "vote") if k in payload}
         return {"run": update_candidate(_ws(payload), _rid(payload), str(payload.get("candidate") or ""), fields)}
     await _answer(session, msg_id, msg_type, work)
 
@@ -1200,7 +1211,16 @@ async def ws_compare_save(session: "Session", msg_id: str, msg_type: str, payloa
     await _answer(session, msg_id, msg_type, work)
 
 
+async def ws_save_plan(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import arena_review
+
+    async def work() -> dict[str, Any]:
+        return await arena_review.save_answer_plan(_ws(payload), _rid(payload), str(payload.get("candidate") or ""))
+    await _answer(session, msg_id, msg_type, work)
+
+
 MESSAGE_HANDLERS: dict[str, Callable[..., Any]] = {
+    "arena.answer_save_plan": ws_save_plan,
     "arena.judge_start": ws_judge_start,
     "arena.merge_start": ws_merge_start,
     "arena.answer_compare_save": ws_compare_save,
