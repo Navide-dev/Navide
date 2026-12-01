@@ -27,6 +27,8 @@ import sql from 'highlight.js/lib/languages/sql'
 import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
+import { findUrlMatches } from '@navide/plugin-ui'
+import { linkifyHtml } from './richLinks'
 
 /** Vendors whose log reader emits turn_complete with the turn's text. */
 export const RICH_OUTPUT_VENDORS: ReadonlySet<string> = new Set([
@@ -435,6 +437,31 @@ export interface RenderLabels {
 
 /** Markdown to HTML. The renderer itself is the first line of defense: raw
  *  HTML is escaped, only http(s) links survive, images load nothing. */
+// The inter-CLI protocol lines (---MSG-START--- to: …, ---ATTACH--- <path>,
+// ---MSG-END---), written one per line and meant to be read that way.
+const PROTOCOL_LINE_RE = /^---(?:MSG-START|MSG-END|ATTACH)---/
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/
+
+/** Each protocol line as a paragraph of its own, outside code fences, so
+ *  Markdown's soft breaks do not join them into one line. */
+export function separateProtocolLines(src: string): string {
+  if (!src.includes('---')) return src
+  const lines = src.split('\n')
+  const out: string[] = []
+  let fence = ''
+  for (const line of lines) {
+    const f = line.match(FENCE_RE)?.[1]
+    if (f && (!fence || (f[0] === fence[0] && f.length >= fence.length))) fence = fence ? '' : f
+    if (!fence && PROTOCOL_LINE_RE.test(line)) {
+      if (out.length && out[out.length - 1].trim() !== '') out.push('')
+      out.push(line, '')
+      continue
+    }
+    out.push(line)
+  }
+  return out.join('\n')
+}
+
 export function markdownToHtml(src: string, labels: RenderLabels): RenderedMarkdown {
   const codes: string[] = []
   const md = new Marked({ gfm: true, breaks: false, async: false })
@@ -458,7 +485,15 @@ export function markdownToHtml(src: string, labels: RenderLabels): RenderedMarkd
           `</div><pre><code class="hljs">${body}</code></pre></div>`
         )
       },
-      link({ href, title, tokens }: Tokens.Link): string {
+      link({ href, title, tokens, raw, text }: Tokens.Link): string {
+        // A bare URL marked linked itself runs on into the full-width
+        // punctuation and CJK after it: cut it where the terminal would.
+        if (raw === text) {
+          const u = findUrlMatches(raw)[0]
+          if (u && u.index === 0 && u.text.length < raw.length) {
+            return `<a href="${escapeHtml(u.href)}" rel="noopener noreferrer">${escapeHtml(u.text)}</a>${escapeHtml(raw.slice(u.text.length))}`
+          }
+        }
         const inner = this.parser.parseInline(tokens)
         if (!isSafeLinkHref(href)) return inner
         const t = title ? ` title="${escapeHtml(title)}"` : ''
@@ -471,7 +506,7 @@ export function markdownToHtml(src: string, labels: RenderLabels): RenderedMarkd
       },
     },
   })
-  return { html: md.parse(src) as string, codes }
+  return { html: linkifyHtml(md.parse(separateProtocolLines(src)) as string), codes }
 }
 
 /** Second line of defense over markdownToHtml's output. */

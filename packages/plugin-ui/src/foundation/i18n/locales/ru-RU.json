@@ -533,6 +533,7 @@
         "workbench_action_focusPipeline": "Перейти к pipeline",
         "workbench_action_focusPreview": "Перейти к панели предпросмотра",
         "workbench_action_startModelArena": "Запустить арену моделей",
+        "workbench_action_startMultiAnswer": "Спросить нескольких",
         "workbench_action_focusPreviousGroup": "Перейти к предыдущей группе",
         "workbench_action_focusPreviousPane": "Перейти к предыдущей панели",
         "workbench_action_focusSourceControl": "Перейти к системе контроля версий",

@@ -13,6 +13,7 @@ import {
   needsLoginShellPath,
 } from '../shared/osplat'
 import { packagedBackendBinary } from './backend-binary'
+import { prewarmBackendOnce } from './backend-prewarm'
 import { registerPendingBackend, releasePendingBackend } from './backend-pending'
 import { persistentBackendTmpDir, prepareBackendTmpDir } from './backend-tmpdir'
 import { defaultHealthCheckTimeoutSec } from './health-timeout'
@@ -431,6 +432,11 @@ export async function startBackend(
     // executable suffix. Without `.exe` the packaged Windows app looks for a
     // file that is not there and never starts its backend at all.
     const binaryPath = packagedBackendBinary(process.resourcesPath, isWindows())
+    // Windows: get Defender's first-load check of the backend's native files
+    // going alongside the backend, once per version (see backend-prewarm.ts).
+    if (isWindows()) {
+      prewarmBackendOnce(binaryPath, join(app.getPath('userData'), 'backend-prewarm-version'), app.getVersion())
+    }
     // A temp directory under the data dir, which no OS temp cleaner sweeps
     // (see backend-tmpdir.ts): the onedir backend unpacks nothing, but its own
     // temp files and any single-file build still land here.

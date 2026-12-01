@@ -26,7 +26,9 @@ Nothing here talks to a real model, chat service or account:
 | `host/load-sampler.sh`, `host/load-supervisor.sh` | VM host | Record the host load; pause and resume the VM around load spikes |
 | `host/collect.sh` | VM host | Copy the evidence out before the revert |
 | `host/macos-base.sh`, `host/macos-up.sh`, `host/macos-smoke.sh` | VM host | macOS: build the clean tart base once; install the dmg and start the app; one timed smoke round |
+| `host/replay-verdicts.py` | anywhere | Re-judge an earlier round's `results.jsonl` with the current rules, no VM |
 | `guest/` | guest (`~/wh`) | The test scripts. Python 3.12 standard library only, plus PowerShell on Windows |
+| `replay/`, `tests/` | anywhere | Hints for replaying a round; unit tests of `guest/verdicts.py` |
 
 The guest working folder is always `~/wh` (`%USERPROFILE%\wh` on Windows).
 
@@ -197,8 +199,53 @@ on Windows:
 | `winhold.py hold <port>` / `release` (Windows), `holdport.py <port>` (Linux) | Hold the webhook port across an app start. The listener retries, and binds once the port is released; the next webhook completes. |
 | `slowhook.py`, `quitapp.py`, `quitdlg.ps1`, `extcheck.ps1`, `obwalk.py`, `shot.py`, `evjs.py`, `rlog.py`, `stubq.py`, `ck.py`, `bystat.py` | Helpers used by the items above (see each file's header). |
 
-`totals.py` (run by `collect.sh`) prints the round totals: results passed, CLI launches and how many used bypass,
-watchdog stalls, kickoffs injected and never submitted, and webhook runs by final state.
+`totals.py` (run by `collect.sh`) prints the round totals: PASS / FAIL / SKIP counts, CLI launches and how many used
+bypass, watchdog stalls, kickoffs injected and never submitted, webhook runs by final state, and the failed and
+skipped items.
+
+## Release checks since 0.2.51 (`acct.py`, `ui3.py`, `post.py`, `c0251.py`)
+
+Same calling convention (`<script> <root> <phase>`, after `macsmoke.py` left workspace `wm` with pane `m1`); each
+file's header lists its phases and environment variables. `acct.py` covers the Claude account items with fake
+logins built at run time, `ui3.py` the new-pane menu, role chip and commander rebuild, `post.py` the post-release
+smoke of the published build (set `INSTALL=fresh` or `INSTALL=update`), `c0251.py` the 0.2.51 feature items.
+
+## Results: PASS, FAIL, SKIP
+
+Every row in `results.jsonl` has a `status`:
+
+- `PASS` / `FAIL`: the check ran and the feature did / did not do its job.
+- `SKIP`: the check could not exercise the feature, and `reason` says why: a fresh install never shows What's New;
+  the welcome tour covers the window so Settings cannot open; the pane was already on the account it was asked to
+  switch to; nothing was running to interrupt; an account still in use cannot be deleted (that is its own check).
+  A SKIP never stands in for a product failure. When a precondition the product owns is missing (the add menu does
+  not open), that is one FAIL and only the items that need it are SKIP.
+
+Two checks need to be told about the round:
+
+- **Event-loop stalls** (`acct.py smoke`, `c0251.py watchdog`): `backend.log` keeps growing across installs, so the
+  old build's stalls sit in the same file. Only lines from the build under test count: set `WANT=<version>` (its
+  `starting backend` line) or, for a dry-run build that still reports the old version, `WATCHDOG_SINCE="YYYY-MM-DD
+  HH:MM:SS"` (the upgrade time). Each stall in the reason carries its stack summary (the deepest Navide frame and
+  where the loop thread waited), so different root causes stay apart.
+- **Failover's last step** (`acct.py failover`): `stub.py` logs which credential each request carried, as a
+  fingerprint (`bearer:<fp>` or `api-key:<fp>`, never the value), and `acct.py seed` records the fingerprints of the
+  fake logins it builds at run time. Run `acct.py oauthstub` (`STUB_AUTH=oauth`) before `failover`: it drops
+  `ANTHROPIC_API_KEY` from `~/.claude/settings.json` so each pane's CLI sends its own account's login, and keeps
+  `ANTHROPIC_BASE_URL`, which routes to the stub. `STUB_AUTH=api-key` restores the key. Navide only sees a pane's
+  launch environment, not `settings.json`, so this mode changes what the CLI sends, not how Navide classifies the
+  pane. A pane fixed to its account (`runs_on=account-dir`) is left alone by failover by design; the check says so.
+
+The rules live in `guest/verdicts.py` as functions of what a driver observed; `tests/test_verdicts.py` holds the
+0.2.51 cases (`python3 -m unittest discover -s scripts/vm-retest/tests`). To re-judge an old round without a VM:
+
+```bash
+python3 scripts/vm-retest/host/replay-verdicts.py <evidence folder> scripts/vm-retest/replay/0.2.51-hints.json
+```
+
+It reads every `collect-*/results.jsonl`, rebuilds what each verdict needs (the pane's account before each switch,
+the request ids), and prints old -> new for every row that failed or changes. Facts a row does not carry come from
+the hints file, each with its source. Rows written before 0.2.52 have no `status`; `pass` decides them.
 
 ## House rules for whoever runs it
 

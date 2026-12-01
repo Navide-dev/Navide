@@ -27,7 +27,7 @@ vi.mock('../../composables/useBackend', () => ({
   }),
 }))
 
-vi.mock('../../plugins/plans/resolvePlanRoot', () => ({
+vi.mock('../../resolvePlanRoot', () => ({
   resolvePlanRoot: vi.fn(async () => '/Users/dev/projects/agent-team'),
 }))
 

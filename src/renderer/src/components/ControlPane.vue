@@ -44,6 +44,10 @@ import PaneGuardIcon from './PaneGuardIcon.vue'
 import CommanderList from './CommanderList.vue'
 import CommanderDetail from './CommanderDetail.vue'
 import CommanderCreateDialog, { type CommanderCreateAccount } from './CommanderCreateDialog.vue'
+import GroupChatList from './GroupChatList.vue'
+import GroupChatPanel from './GroupChatPanel.vue'
+import GroupChatCreateDialog from './GroupChatCreateDialog.vue'
+import { useGroupChats } from '../composables/useGroupChats'
 import CommanderDrawer from './CommanderDrawer.vue'
 import CommanderDispatchCard from './CommanderDispatchCard.vue'
 import { useCommanders } from '../composables/useCommanders'
@@ -476,6 +480,8 @@ interface Props {
   /** Model arena runs recorded for the workspace on screen (experimental);
    *  the ＋ menu's Compare block offers to reopen them when there are any. */
   arenaRuns?: number
+  /** "Ask several" runs recorded for the workspace on screen (answer mode). */
+  answerRuns?: number
 }
 
 const props = defineProps<Props>()
@@ -1234,6 +1240,9 @@ const emit = defineEmits<{
   /** Model arena (experimental): open the start dialog / the run view for a workspace. */
   (e: 'arena-start', workspacePath: string): void
   (e: 'arena-panel', workspacePath: string): void
+  /** Ask several (arena answer mode): the start dialog / the answer board. */
+  (e: 'multi-answer', workspacePath: string): void
+  (e: 'answer-board', workspacePath: string): void
   (e: 'update:collapsed', v: boolean): void
   /** The header's mode switch. App owns the value so it can persist it and so
    *  the stage agrees with the list about which panes are on screen. */
@@ -1838,6 +1847,17 @@ function commanderPaneName(paneId: string): string {
 function focusCommanderPane(paneId: string): void {
   emit('focus-pane', paneId)
   commanders.detailId.value = ''
+}
+
+// ── Group chats (0.2.52) ──────────────────────────────────────────────────────
+// Listed under the commanders in the same tab; the panel and the create dialog
+// are modals. This main-window component hands the shared store the backend.
+const groupChats = useGroupChats()
+watch(() => props.backend, (b) => { if (b && typeof b.on === 'function') groupChats.bind(b) }, { immediate: true })
+const groupChatPanes = computed(() => props.panes.map((p) => ({ id: p.id, name: p.agentLabel, agentKey: p.agentKey })))
+function focusGroupChatPane(paneId: string): void {
+  emit('focus-pane', paneId)
+  groupChats.close()
 }
 
 // ── Pipeline two-layer navigation ─────────────────────────────────────────────
@@ -2999,14 +3019,22 @@ function openTerminalFromMenu(): void {
 }
 
 // ── ＋ menu, Compare block (Settings → General → Experimental features) ──────
-const { arenaEnabled } = useArenaPrefs()
+const { arenaEnabled, multiAnswerEnabled } = useArenaPrefs()
 const arenaShortcut = formatKeySpec('cmd+alt+a')
+const multiAnswerShortcut = formatKeySpec('cmd+alt+m')
 
 function openArenaFromMenu(panel: boolean): void {
   const ws = addMenuWorkspace.value || workspacePath.value
   addMenuOpen.value = false
   if (panel) emit('arena-panel', ws)
   else emit('arena-start', ws)
+}
+
+function openMultiAnswerFromMenu(board: boolean): void {
+  const ws = addMenuWorkspace.value || workspacePath.value
+  addMenuOpen.value = false
+  if (board) emit('answer-board', ws)
+  else emit('multi-answer', ws)
 }
 
 /** The workspace whose ＋ menu opened the Create Navide bot dialog; '' when
@@ -3912,12 +3940,14 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
     </div><!-- end pipeline tab · list view -->
 
     <!-- ── Agents tab ────────────────────────────────────────────────────── -->
-    <CommanderList
-      v-if="visibleTabIds.has('commanders') && sidebarTab === 'commanders'"
-      :panes="commanderListPanes"
-      :agent-label="agentTypeLabel"
-      @focus-pane="focusCommanderPane"
-    />
+    <template v-if="visibleTabIds.has('commanders') && sidebarTab === 'commanders'">
+      <CommanderList
+        :panes="commanderListPanes"
+        :agent-label="agentTypeLabel"
+        @focus-pane="focusCommanderPane"
+      />
+      <GroupChatList />
+    </template>
     <div v-if="visibleTabIds.has('agents') && sidebarTab === 'agents'" class="agents-split">
     <div class="part-bottom">
 
@@ -4878,8 +4908,19 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         </button>
         <!-- Model arena (experimental): its own block, styled exactly like the
              CLI / Agents headings and entries; absent while the switch is off. -->
-        <template v-if="arenaEnabled">
+        <template v-if="arenaEnabled || multiAnswerEnabled">
           <div class="ws-add-sec" data-section="compare">{{ $t('arena.menu.section') }}</div>
+          <template v-if="multiAnswerEnabled">
+            <button class="ws-add-opt ws-add-more ws-add-arena" data-testid="add-menu-multi-answer" @click="openMultiAnswerFromMenu(false)">
+              <span class="ws-add-lb" v-truncate>{{ $t('arena.answer.menu') }}</span>
+              <span class="ws-add-kbd">{{ multiAnswerShortcut }}</span>
+            </button>
+            <button v-if="answerRuns" class="ws-add-opt ws-add-more" data-testid="add-menu-answer-runs" @click="openMultiAnswerFromMenu(true)">
+              <span class="ws-add-lb" v-truncate>{{ $t('arena.answer.menu-runs', { n: answerRuns }) }}</span>
+            </button>
+            <div class="ws-add-hint">{{ $t('arena.answer.menu-hint') }}</div>
+          </template>
+          <template v-if="arenaEnabled">
           <button class="ws-add-opt ws-add-more ws-add-arena" data-testid="add-menu-arena" @click="openArenaFromMenu(false)">
             <span class="ws-add-lb" v-truncate>{{ $t('arena.menu.start') }} <span class="ws-add-exp">{{ $t('arena.experimental') }}</span></span>
             <span class="ws-add-kbd">{{ arenaShortcut }}</span>
@@ -4888,6 +4929,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             <span class="ws-add-lb" v-truncate>{{ $t('arena.menu.runs', { n: arenaRuns }) }}</span>
           </button>
           <div class="ws-add-hint">{{ $t('arena.menu.hint') }}</div>
+          </template>
         </template>
         <div class="ws-add-div"></div>
         <!-- A plain shell. Not in the list above: that list scrolls once there
@@ -5239,6 +5281,8 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
       :load-accounts="loadBotAccounts"
       @spawn="emit('spawn', $event)"
     />
+    <GroupChatPanel @focus-pane="focusGroupChatPane" />
+    <GroupChatCreateDialog :panes="groupChatPanes" :default-workspace="workspace || workspacePath" />
   </aside>
 </template>
 

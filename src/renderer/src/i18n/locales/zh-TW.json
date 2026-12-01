@@ -720,7 +720,7 @@
       "mcp-never-connected-title": "Navide 工具未連線：{name}",
       "mcp-never-connected-body": "分格「{name}」開了 3 分鐘，Navide 工具還沒連上。",
       "mcp-disconnected-title": "Navide 工具連線中斷：{name}",
-      "mcp-disconnected-body": "分格「{name}」的 Navide 工具連線斷了，CLI 已停止重試。",
+      "mcp-disconnected-body": "分格「{name}」的 Navide 工具連線斷了，Navide 正在自動重新連線。若一直沒有恢復，請按「重連」。",
       "mcp-reconnect": "重連",
       "mcp-reconnect-busy": "分格忙碌中，等它閒置再按「重連」（重連會結束 CLI 的背景程序）",
       "parked-overdue-body": "給「{name}」的訊息已停放 10 分鐘：這個分格還沒開啟，訊息要等它開啟才會送進去。（{excerpt}）",
@@ -5142,7 +5142,10 @@
             "plan_update_stage": "推進階段：草稿 → 審查中 → 已核准 → 進行中 → 已完成",
             "plan_update_todo": "更新單一待辦的狀態",
             "plan_add_note": "寫入發現或決策的紀錄",
-            "plan_add_todo": "在既有計畫裡新增一項待辦"
+            "plan_add_todo": "在既有計畫裡新增一項待辦",
+            "plan_set_block": "依 id 新增或取代一張圖（圖表、流程、時間軸…）",
+            "plan_remove_block": "依 id 移除一張圖",
+            "plan_check_blocks": "只驗證圖的資料，不寫入"
           },
           "note1": "計畫是 agent 用這些工具寫出來的 HTML，你在 Navide 的「計畫」視圖裡閱讀與核准。agent 只有在階段推進到「已核准」之後才會開始寫程式。",
           "h2": "工作區、Pipeline 編排與設定",
@@ -12861,6 +12864,124 @@
       "remote": "沒有推送任何分支，所以不用刪遠端分支。",
       "go": "清理",
       "done": "已移除 {n} 項。"
+    },
+    "answer": {
+      "title": "一題多答",
+      "mode": "模式",
+      "mode-answer": "問答",
+      "mode-code": "寫碼",
+      "subtitle": "同一個問題一次問 2–4 個分格（可以是不同模型或不同帳號），各自作答，答案並排出現。",
+      "question": "問題",
+      "question-placeholder": "想讓每個分格回答什麼…",
+      "answerers": "回答者（{min}–{max} 個）",
+      "pane": "回答者分格",
+      "new-pane": "開新分格",
+      "borrowed": "已開的分格",
+      "add": "加一個回答者",
+      "estimate": "會問 {n} 個分格，其中 {fresh} 個是新開的。",
+      "estimate-nogit": "問答模式不碰 git，也不開 worktree。",
+      "go": "送出問題",
+      "board-title": "一題多答",
+      "progress": "{done}／{total} 完成",
+      "total-tokens": "累計 {n} token",
+      "no-answer": "沒有收到答案",
+      "waiting": "回答中…",
+      "queued-hint": "排隊中：分格空下來就送出",
+      "expand": "展開全文",
+      "collapse": "收合",
+      "card-meta": "{tokens} token · {t}",
+      "show-pane": "到分格看",
+      "adopt": "採用這份…",
+      "copied": "已複製",
+      "empty": "這個工作區還沒有一題多答紀錄。",
+      "pane-failed": "分格沒有開成功",
+      "send-failed": "問題沒有送進分格",
+      "pane-gone": "這個分格已經關閉",
+      "ctx": "問多個…",
+      "header-button": "問多個",
+      "header-tooltip": "把這個分格最後一則提問同時問 2–4 個分格，答案並排比較",
+      "menu": "一題多答…",
+      "menu-runs": "一題多答紀錄（{n}）",
+      "menu-hint": "同一個問題問 2–4 個分格，答案並排比較",
+      "settings-title": "一題多答",
+      "settings-hint": "同一個問題同時問 2–4 個分格（不同模型或帳號都可以），答案並排比較。入口：分格標頭的「問多個」、＋選單、分格右鍵、⌥⌘M。預設開啟。",
+      "run-state": {
+        "running": "進行中",
+        "answered": "已全部回覆",
+        "closed": "已結束"
+      },
+      "status": {
+        "queued": "排隊中",
+        "answering": "回答中",
+        "done": "完成",
+        "failed": "失敗"
+      },
+      "quota-unknown": "額度未知",
+      "quota-exhausted": "額度已用完",
+      "quota-used": "額度已用 {pct}%",
+      "account": "帳號",
+      "account-current": "目前帳號",
+      "account-default": "預設帳號",
+      "suggest-account": "建議改用 {name}",
+      "shared-account": "和另一個回答者共用同一個帳號",
+      "row-estimate": "約 {tokens} token · {usd}",
+      "budget": "這題的預算（US$）",
+      "estimate-total": "預估：約 {tokens} token，共 {usd}",
+      "estimate-unpriced": "（{n} 格沒有價格資料）",
+      "over-budget": "預估超過預算 {usd}。仍然可以送出；建議少選一格或換成較便宜的模型。",
+      "estimate-note": "這是估算：題目加上各 CLI 平常的固定開銷，輸出用這個模型過去的平均值。",
+      "card-estimate": "預估 {tokens}",
+      "tab-answers": "答案",
+      "tab-compare": "比較",
+      "tab-merge": "合併",
+      "judge-votes": "評審 {n} 票",
+      "vote": "投這份一票",
+      "need-two": "比較、評審和合併至少要有兩份完成的答案。",
+      "diff-left": "左邊的答案",
+      "diff-right": "右邊的答案",
+      "table": "比較表",
+      "row-label": "差異點",
+      "row-add": "加一列",
+      "row-save": "儲存比較表",
+      "time": "耗時",
+      "votes": "票數",
+      "judge-title": "請評審投票",
+      "judge-hint": "評審分格會讀完所有完成的答案（看不到是誰寫的、順序隨機），挑一份並寫理由。",
+      "extra-estimate": "額外花費約 {what}",
+      "judge-go": "請評審投票",
+      "judge-picked": "選了 {who}",
+      "judge-no-pick": "沒有選出答案",
+      "merge-hint": "指定一個分格讀完全部答案，寫成一份合併版，並標出每一段取自哪一份。舊的合併版會保留。",
+      "merge-instruction": "合併指示，例如：以 A 為主，補上 C 的回滾步驟",
+      "merge-go": "合併",
+      "merge-with": "指示：{text}",
+      "review-failed": "無法交給這個分格。",
+      "cleanup": "收尾",
+      "cleanup-title": "要釋放這場新開的分格嗎？",
+      "cleanup-hint": "只列出為這場新開的分格；你借給它的分格不會被關閉。這場的紀錄會保留，之後可以重新打開。",
+      "cleanup-none": "為這場新開的分格都已經不在了。",
+      "cleanup-later": "先不要",
+      "cleanup-go": "釋放並結束這場",
+      "adopt-title": "採用答案 {id}",
+      "adopt-where": "送去哪裡",
+      "adopt-confirm": "確認採用",
+      "adopt-failed": "沒有成功，什麼都沒送出。",
+      "carry-on": "請接著處理這個問題與為它選定的答案：",
+      "vote-invalid": "作廢：指向這場沒有的答案",
+      "dest": {
+        "copy": "複製",
+        "source": "送回發問的分格",
+        "new-pane": "開新分格接續",
+        "plan": "存進 plan",
+        "code-arena": "轉成寫碼擂台"
+      },
+      "dest-hint": {
+        "copy": "答案會複製到剪貼簿。",
+        "source": "排進發問分格的佇列，當作它的下一步指示；等那個分格空下來才送進去。",
+        "new-pane": "開一個新分格（或你選的分格），以題目和這份答案開場。",
+        "plan": "在這個工作區建立一份草稿 plan，內容是題目和這份答案。",
+        "code-arena": "打開模型擂台，用題目和這份答案當作任務。"
+      }
     }
   },
   "remoteDevcontainer": {
@@ -13271,6 +13392,105 @@
     },
     "bot": {
       "menu": "Navide bot"
+    }
+  },
+  "planSave": {
+    "host-unavailable": "存成 plan 需要桌面版的 Navide 外掛 Plans，這裡連不到它（例如 dev web）。請在桌面版 Navide 開啟後再試一次。",
+    "host-timeout": "Navide 外掛 Plans 沒有及時回應，plan 沒有存成。請再試一次。",
+    "backend-unavailable": "Navide 外掛 Plans 還沒準備好，plan 沒有存成。請在桌面版 Navide 打開 Plan 視圖後再試一次。",
+    "plugin-disabled": "Navide 外掛 Plans 已停用。請到設定啟用後再試一次。",
+    "failed": "plan 沒有存成：{detail}"
+  },
+  "groupChat": {
+    "list": {
+      "title": "群組頻道",
+      "new": "＋ 新增頻道",
+      "empty": "還沒有群組頻道。新增一個，讓幾個分格在同一處自由討論。",
+      "error": "讀不到群組頻道：{error}",
+      "sub": "{count} 位成員 · 指揮 {name}",
+      "sub-free": "{count} 位成員 · 自由討論",
+      "sub-commander-offline": "{count} 位成員 · 指揮離線"
+    },
+    "commander": {
+      "title": "指揮",
+      "none": "不設指揮",
+      "offline": "{name}（離線）"
+    },
+    "quiet": "已安靜",
+    "usage": {
+      "label": "用量 {pct}%",
+      "title": "本小時已用 {used}／{total} tokens"
+    },
+    "segment": {
+      "tag": "主持中",
+      "banner": "主持中：{topic}",
+      "paused": "已暫停（指揮離線）",
+      "closing": "收斂中，等指揮寫結論",
+      "round": "第 {round}／{max} 輪",
+      "turn": "輪到 {name}",
+      "usage": "段用量 {pct}%",
+      "converge": "請指揮收斂",
+      "list": "主持段",
+      "order": "順序：{names}",
+      "lines": "{count} 則發言",
+      "conclusion": "結論",
+      "save-plan": "存成 plan",
+      "saved": "已存成 plan：{path}（可在 Plan 視圖打開）"
+    },
+    "panel": {
+      "members": "{count} 位成員",
+      "commander": "指揮：{name}",
+      "close": "關閉"
+    },
+    "member": {
+      "focus": "切到這個分格",
+      "mention-only": "只收 {'@'} 點名的訊息",
+      "mode-all": "收所有訊息",
+      "mode-mention": "只收 {'@'} 點名",
+      "used": "已用 {tokens} tokens"
+    },
+    "settings": {
+      "title": "頻道設定",
+      "commander": "指揮",
+      "budget": "每小時預算（tokens）",
+      "offline": "指揮離線時",
+      "modes": "成員收訊方式",
+      "delete": "刪除頻道",
+      "delete-confirm": "刪除後訊息紀錄一併移除，成員分格不受影響。",
+      "cancel": "取消",
+      "save": "儲存"
+    },
+    "offline": {
+      "free": "回到自由討論",
+      "ask": "請我另選指揮"
+    },
+    "thread": {
+      "you": "你",
+      "system": "系統",
+      "summary": "摘要",
+      "empty": "還沒有訊息。說點什麼，或用 {'@'} 點名成員。",
+      "pass": "{name} 選擇不發言",
+      "summary-updated": "{name} 更新了摘要"
+    },
+    "composer": {
+      "placeholder": "輸入訊息，用 {'@'} 點名成員（Enter 送出，Shift+Enter 換行）",
+      "send": "送出"
+    },
+    "create": {
+      "title": "新增群組頻道",
+      "name": "頻道名稱",
+      "name-placeholder": "例如：0.2.52 設計討論",
+      "name-required": "請輸入頻道名稱",
+      "members": "成員（依勾選順序加入）",
+      "no-panes": "目前沒有可以加入的分格。",
+      "commander": "指揮",
+      "commander-first": "{name}（第一位成員）",
+      "commander-hint": "指揮平常只觀察，需要時插入一段主持（主題＋發言順序），結束後回到自由討論。",
+      "no-commander-hint": "沒有指揮時，頻道一直是成員之間的自由討論。",
+      "budget": "每小時預算（tokens）",
+      "rounds": "主持輪數上限",
+      "cancel": "取消",
+      "submit": "建立"
     }
   }
 }

@@ -16,8 +16,12 @@ vi.mock('electron', () => ({
     },
     getPath: (name: string) => `/fake/${name}`,
     getAppPath: () => '/fake/app',
+    getVersion: () => '0.0.0-test',
   },
 }))
+
+// Windows only, on the packaged path: never start a real --prewarm here.
+vi.mock('./backend-prewarm', () => ({ prewarmBackendOnce: vi.fn(() => false) }))
 
 const killProcessTree = vi.hoisted(() => vi.fn())
 vi.mock('./process-tree', () => ({ killProcessTree }))

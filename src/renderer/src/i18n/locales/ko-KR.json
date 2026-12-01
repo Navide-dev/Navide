@@ -720,7 +720,7 @@
       "mcp-never-connected-title": "Navide 도구 미연결: {name}",
       "mcp-never-connected-body": "창 \"{name}\"이(가) 3분째 실행 중이지만 Navide 도구에 연결되지 않았습니다.",
       "mcp-disconnected-title": "Navide 도구 연결 끊김: {name}",
-      "mcp-disconnected-body": "창 \"{name}\"의 Navide 도구 연결이 끊겼고 CLI가 재시도를 멈췄습니다.",
+      "mcp-disconnected-body": "창 \"{name}\"의 Navide 도구 연결이 끊겼습니다. Navide가 자동으로 다시 연결하고 있습니다. 복구되지 않으면 \"다시 연결\"을 누르세요.",
       "mcp-reconnect": "다시 연결",
       "mcp-reconnect-busy": "창이 작업 중입니다. 유휴 상태가 되면 \"다시 연결\"을 누르세요(다시 연결하면 CLI의 백그라운드 프로세스가 종료됩니다)",
       "parked-overdue-body": "\"{name}\"에게 보낸 메시지가 10분째 대기 중입니다. 그 창이 아직 열리지 않았으며, 열리면 메시지가 전달됩니다. ({excerpt})",
@@ -5142,7 +5142,10 @@
             "plan_update_stage": "단계 진행: 초안 → 검토 중 → 승인됨 → 진행 중 → 완료",
             "plan_update_todo": "할 일 하나의 상태 업데이트",
             "plan_add_note": "발견 사항이나 결정 기록",
-            "plan_add_todo": "기존 계획에 할 일 추가"
+            "plan_add_todo": "기존 계획에 할 일 추가",
+            "plan_set_block": "id로 그림(차트, 흐름도, 타임라인 등)을 추가하거나 교체",
+            "plan_remove_block": "id로 그림 하나를 삭제",
+            "plan_check_blocks": "쓰지 않고 그림 데이터만 검증"
           },
           "note1": "계획은 agent가 이 도구로 작성하는 HTML이에요. 사용자는 Navide의 계획 보기에서 읽고 승인해요. agent는 단계가 \"승인됨\"으로 넘어간 뒤에야 코드를 쓰기 시작해요.",
           "h2": "작업 영역, pipeline 오케스트레이션 및 설정",
@@ -12861,6 +12864,124 @@
       "remote": "아무것도 푸시하지 않았으므로 원격 브랜치를 삭제할 필요가 없습니다.",
       "go": "정리",
       "done": "{n}개 항목을 제거했습니다."
+    },
+    "answer": {
+      "title": "여러 곳에 질문",
+      "mode": "모드",
+      "mode-answer": "질문",
+      "mode-code": "코드",
+      "subtitle": "같은 질문을 2–4개 패널(다른 모델·계정도 가능)에 한 번에 보내고, 답변을 나란히 비교합니다.",
+      "question": "질문",
+      "question-placeholder": "각 패널이 답할 내용…",
+      "answerers": "답변자 ({min}–{max})",
+      "pane": "답변 패널",
+      "new-pane": "새 패널",
+      "borrowed": "열린 패널",
+      "add": "답변자 추가",
+      "estimate": "패널 {n}개에 질문합니다({fresh}개는 새로 엽니다).",
+      "estimate-nogit": "질문 모드는 git을 건드리지 않고 worktree도 만들지 않습니다.",
+      "go": "질문 보내기",
+      "board-title": "여러 곳에 질문",
+      "progress": "{done}/{total} 완료",
+      "total-tokens": "총 {n} 토큰",
+      "no-answer": "답변을 받지 못했습니다",
+      "waiting": "답변 중…",
+      "queued-hint": "대기 중: 패널이 비면 보냅니다",
+      "expand": "전체 보기",
+      "collapse": "접기",
+      "card-meta": "{tokens} 토큰 · {t}",
+      "show-pane": "패널로 이동",
+      "adopt": "이 답변 사용…",
+      "copied": "복사됨",
+      "empty": "이 워크스페이스에는 아직 기록이 없습니다.",
+      "pane-failed": "패널을 열지 못했습니다",
+      "send-failed": "질문이 패널에 전달되지 않았습니다",
+      "pane-gone": "이 패널은 닫혔습니다",
+      "ctx": "여러 곳에 질문…",
+      "header-button": "여러 곳에 질문",
+      "header-tooltip": "이 패널의 마지막 질문을 2–4개 패널에 보내 답변을 나란히 비교",
+      "menu": "여러 곳에 질문…",
+      "menu-runs": "여러 곳에 질문 기록({n})",
+      "menu-hint": "같은 질문을 2–4개 패널에 보내 답변을 나란히 비교",
+      "settings-title": "여러 곳에 질문",
+      "settings-hint": "같은 질문을 2–4개 패널(다른 모델·계정도 가능)에 동시에 보내 답변을 나란히 비교합니다. 진입점: 패널 헤더의 「여러 곳에 질문」, ＋ 메뉴, 패널 우클릭, ⌥⌘M. 기본으로 켜져 있습니다.",
+      "run-state": {
+        "running": "진행 중",
+        "answered": "모두 답변함",
+        "closed": "종료됨"
+      },
+      "status": {
+        "queued": "대기 중",
+        "answering": "답변 중",
+        "done": "완료",
+        "failed": "실패"
+      },
+      "quota-unknown": "사용량 알 수 없음",
+      "quota-exhausted": "사용량 소진",
+      "quota-used": "사용량 {pct}%",
+      "account": "계정",
+      "account-current": "현재 계정",
+      "account-default": "기본 계정",
+      "suggest-account": "추천: {name} 사용",
+      "shared-account": "다른 답변자와 같은 계정을 씁니다",
+      "row-estimate": "약 {tokens} 토큰 · {usd}",
+      "budget": "이 질문의 예산(US$)",
+      "estimate-total": "예상: 약 {tokens} 토큰, 합계 {usd}",
+      "estimate-unpriced": "({n}개는 가격 정보 없음)",
+      "over-budget": "예상치가 예산 {usd}을 넘습니다. 그래도 보낼 수 있으며, 답변자를 줄이거나 더 저렴한 모델을 쓰면 낮아집니다.",
+      "estimate-note": "추정치입니다: 질문과 각 CLI의 평소 고정 비용, 출력은 이 모델의 지금까지 평균입니다.",
+      "card-estimate": "예상 {tokens}",
+      "tab-answers": "답변",
+      "tab-compare": "비교",
+      "tab-merge": "병합",
+      "judge-votes": "심사 {n}표",
+      "vote": "이 답변에 투표",
+      "need-two": "비교·심사·병합에는 완료된 답변이 두 개 이상 필요합니다.",
+      "diff-left": "왼쪽 답변",
+      "diff-right": "오른쪽 답변",
+      "table": "비교표",
+      "row-label": "차이점",
+      "row-add": "행 추가",
+      "row-save": "비교표 저장",
+      "time": "소요 시간",
+      "votes": "득표",
+      "judge-title": "심사 요청",
+      "judge-hint": "심사 패널은 완료된 답변을 작성자를 가리고 무작위 순서로 읽은 뒤 하나를 골라 이유를 씁니다.",
+      "extra-estimate": "추가 비용 약 {what}",
+      "judge-go": "심사 요청하기",
+      "judge-picked": "{who} 선택",
+      "judge-no-pick": "고른 답변 없음",
+      "merge-hint": "패널 하나가 모든 답변을 읽고 출처를 표시하며 하나로 합칩니다. 이전 버전은 남습니다.",
+      "merge-instruction": "병합 지시(예: A를 기준으로 C의 롤백 단계를 추가)",
+      "merge-go": "병합",
+      "merge-with": "지시: {text}",
+      "review-failed": "이 패널에 맡기지 못했습니다.",
+      "cleanup": "정리",
+      "cleanup-title": "이번에 연 패널을 해제할까요?",
+      "cleanup-hint": "이번을 위해 연 패널만 표시합니다. 빌려준 패널은 닫지 않습니다. 기록은 남고 나중에 다시 열 수 있습니다.",
+      "cleanup-none": "이번에 연 패널이 더 이상 없습니다.",
+      "cleanup-later": "나중에",
+      "cleanup-go": "해제하고 종료",
+      "adopt-title": "답변 {id} 사용",
+      "adopt-where": "보낼 곳",
+      "adopt-confirm": "사용하기",
+      "adopt-failed": "실패했습니다. 아무것도 보내지 않았습니다.",
+      "carry-on": "이 질문과 선택된 답변에서 이어서 진행해 주세요:",
+      "vote-invalid": "무효: 이번에 없는 답변을 가리킵니다",
+      "dest": {
+        "copy": "복사",
+        "source": "질문한 패널로 돌려보내기",
+        "new-pane": "패널에서 이어가기",
+        "plan": "plan으로 저장",
+        "code-arena": "코드 대결로 넘기기"
+      },
+      "dest-hint": {
+        "copy": "답변을 클립보드에 복사합니다.",
+        "source": "질문한 패널의 다음 지시로 대기열에 넣고, 패널이 비면 보냅니다.",
+        "new-pane": "새 패널(또는 고른 패널)이 질문과 이 답변으로 시작합니다.",
+        "plan": "이 워크스페이스에 질문과 이 답변을 담은 초안 plan을 만듭니다.",
+        "code-arena": "질문과 이 답변을 작업으로 모델 대결을 엽니다."
+      }
     }
   },
   "remoteDevcontainer": {
@@ -13271,6 +13392,105 @@
     },
     "bot": {
       "menu": "Navide bot"
+    }
+  },
+  "planSave": {
+    "host-unavailable": "plan으로 저장하려면 데스크톱 앱의 Navide 플러그인 Plans가 필요한데, 여기서는 연결할 수 없어요(예: dev web). 데스크톱 Navide를 연 다음 다시 시도해 주세요.",
+    "host-timeout": "Navide 플러그인 Plans가 제때 응답하지 않아 plan이 저장되지 않았어요. 다시 시도해 주세요.",
+    "backend-unavailable": "Navide 플러그인 Plans가 아직 준비되지 않아 plan이 저장되지 않았어요. 데스크톱 Navide에서 Plan 보기를 연 다음 다시 시도해 주세요.",
+    "plugin-disabled": "Navide 플러그인 Plans가 사용 안 함 상태예요. 설정에서 사용으로 바꾼 다음 다시 시도해 주세요.",
+    "failed": "plan이 저장되지 않았어요: {detail}"
+  },
+  "groupChat": {
+    "list": {
+      "title": "그룹 채팅",
+      "new": "＋ 새 채팅",
+      "empty": "아직 그룹 채팅이 없습니다. 하나 만들면 여러 패널이 한곳에서 자유롭게 논의할 수 있습니다.",
+      "error": "그룹 채팅을 불러올 수 없습니다: {error}",
+      "sub": "멤버 {count}명 · 지휘 {name}",
+      "sub-free": "멤버 {count}명 · 자유 토론",
+      "sub-commander-offline": "멤버 {count}명 · 지휘 오프라인"
+    },
+    "commander": {
+      "title": "지휘",
+      "none": "지휘 없음",
+      "offline": "{name} (오프라인)"
+    },
+    "quiet": "조용함",
+    "usage": {
+      "label": "사용량 {pct}%",
+      "title": "이번 시간 {used}/{total} tokens 사용"
+    },
+    "segment": {
+      "tag": "진행 중",
+      "banner": "진행 중: {topic}",
+      "paused": "일시 중지 (지휘 오프라인)",
+      "closing": "정리 중, 지휘의 결론을 기다리는 중",
+      "round": "{max}라운드 중 {round}라운드",
+      "turn": "{name} 차례",
+      "usage": "구간 사용량 {pct}%",
+      "converge": "지휘에게 정리 요청",
+      "list": "진행 구간",
+      "order": "순서: {names}",
+      "lines": "발언 {count}개",
+      "conclusion": "결론",
+      "save-plan": "plan으로 저장",
+      "saved": "plan으로 저장됨: {path} (Plan 보기에서 열 수 있음)"
+    },
+    "panel": {
+      "members": "멤버 {count}명",
+      "commander": "지휘: {name}",
+      "close": "닫기"
+    },
+    "member": {
+      "focus": "이 패널로 이동",
+      "mention-only": "{'@'} 멘션만 받음",
+      "mode-all": "모든 메시지",
+      "mode-mention": "{'@'} 멘션만",
+      "used": "{tokens} tokens 사용"
+    },
+    "settings": {
+      "title": "채팅 설정",
+      "commander": "지휘",
+      "budget": "시간당 예산 (tokens)",
+      "offline": "지휘가 오프라인일 때",
+      "modes": "멤버별 수신 방식",
+      "delete": "채팅 삭제",
+      "delete-confirm": "메시지 기록도 함께 삭제됩니다. 멤버 패널에는 영향이 없습니다.",
+      "cancel": "취소",
+      "save": "저장"
+    },
+    "offline": {
+      "free": "자유 토론으로 돌아가기",
+      "ask": "다른 지휘를 고르도록 알리기"
+    },
+    "thread": {
+      "you": "나",
+      "system": "시스템",
+      "summary": "요약",
+      "empty": "아직 메시지가 없습니다. 말을 걸거나 {'@'}로 멤버를 지명하세요.",
+      "pass": "{name} 님은 이번에 발언하지 않습니다",
+      "summary-updated": "{name} 님이 요약을 업데이트했습니다"
+    },
+    "composer": {
+      "placeholder": "메시지 입력, {'@'}로 멤버 지명 (Enter 보내기, Shift+Enter 줄바꿈)",
+      "send": "보내기"
+    },
+    "create": {
+      "title": "새 그룹 채팅",
+      "name": "채팅 이름",
+      "name-placeholder": "예: 0.2.52 설계 논의",
+      "name-required": "채팅 이름을 입력하세요",
+      "members": "멤버 (체크한 순서대로 참여)",
+      "no-panes": "추가할 수 있는 패널이 없습니다.",
+      "commander": "지휘",
+      "commander-first": "{name} (첫 번째 멤버)",
+      "commander-hint": "지휘는 평소에 지켜보다가 필요할 때 진행(주제와 발언 순서)을 넣고, 끝나면 자유 토론으로 돌아갑니다.",
+      "no-commander-hint": "지휘가 없으면 채팅은 계속 멤버 간 자유 토론입니다.",
+      "budget": "시간당 예산 (tokens)",
+      "rounds": "진행 라운드 수",
+      "cancel": "취소",
+      "submit": "만들기"
     }
   }
 }

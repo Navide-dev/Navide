@@ -57,6 +57,30 @@ describe('createRichTurns – history', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  it('follows has_older when turns are indexed by byte offset (a log read from its end)', async () => {
+    const at = (offsets: number[], hasOlder: boolean) => ({
+      ok: true,
+      payload: { ok: true, start: offsets[0], has_older: hasOlder, turns: offsets.map((o) => ({ index: o, prompt: `p${o}`, reply: `r${o}` })) },
+    })
+    const send = vi.fn()
+      .mockResolvedValueOnce(at([4096, 5120], true))
+      .mockResolvedValueOnce(at([700, 2048], false))
+      .mockResolvedValueOnce(at([5120, 6000], true))
+    const { store } = make(send)
+    await store.load('p1')
+    expect(store.hasOlder('p1')).toBe(true)
+    await store.loadOlder('p1')
+    expect(send).toHaveBeenLastCalledWith('rich.history', { pane_id: 'p1', limit: 50, before: 4096 })
+    // The log's first turn opens at byte 700: nothing before it.
+    expect(store.hasOlder('p1')).toBe(false)
+    // A newer page read later does not speak for what lies before the oldest.
+    await store.load('p1')
+    expect(store.turnsFor('p1').map((t) => t.seq)).toEqual([700, 2048, 4096, 5120, 6000])
+    expect(store.hasOlder('p1')).toBe(false)
+    await store.loadOlder('p1')
+    expect(send).toHaveBeenCalledTimes(3)
+  })
+
   it('reads again once a pane that had no session yet reports activity (--resume restore)', async () => {
     const send = vi.fn()
       .mockResolvedValueOnce({ ok: true, payload: { ok: false, error: 'no-session' } })

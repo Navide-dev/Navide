@@ -48,6 +48,9 @@ export interface PaneInputBridge {
   drop(e: DragEvent): Promise<void>
   /** The terminal's context menu, with the view's selected text. */
   contextMenu(selection: string): void
+  /** A file path clicked in the view, opened as the terminal's ⌘-click
+   *  opens it: a plan in the plan view, else the mini-IDE (with ':line'). */
+  openPath(raw: string): void
   /** Give the keyboard back to the terminal. */
   focusTerminal(): void
 }

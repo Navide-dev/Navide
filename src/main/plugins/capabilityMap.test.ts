@@ -31,8 +31,8 @@ const EXPECTED_EXPLICIT: Readonly<Record<string, string>> = {
   'chat.review_stop': 'ai.review.stop',
   'chat.analyzer_models': 'analyzer.models',
   'ui.settings_set': 'ui.settings.set',
-  // Settings read — used by the Plans plugin shim (src/renderer/plugins/plans/
-  // capabilityBackend.ts) for theme sync; not part of the mini-IDE shim surface.
+  // Settings read — used by the former Plans plugin shim (removed in 0.2.52)
+  // for theme sync; not part of the mini-IDE shim surface.
   'ui.settings_get': 'ui.settings.get',
 }
 

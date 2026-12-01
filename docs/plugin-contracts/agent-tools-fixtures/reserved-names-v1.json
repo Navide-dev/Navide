@@ -7,6 +7,7 @@
     "credentials_",
     "evolve_",
     "git_",
+    "group_",
     "marketplace_",
     "mcp_",
     "memory_",
@@ -44,6 +45,7 @@
     "cli_list_sessions",
     "cli_list_targets",
     "cli_message_log",
+    "cli_multi_ask",
     "cli_open_agent",
     "cli_pending_incoming",
     "cli_permission_settings",
@@ -84,6 +86,16 @@
     "credentials_list",
     "evolve_report",
     "evolve_retro",
+    "group_intervene",
+    "group_list",
+    "group_moderate_converge",
+    "group_moderate_end",
+    "group_moderate_next",
+    "group_moderate_start",
+    "group_pass",
+    "group_read",
+    "group_say",
+    "group_summary",
     "marketplace_detail",
     "marketplace_developer_application_fill",
     "marketplace_developer_application_open",
@@ -118,9 +130,12 @@
     "pipeline_status",
     "plan_add_note",
     "plan_add_todo",
+    "plan_check_blocks",
     "plan_create",
     "plan_list",
     "plan_read",
+    "plan_remove_block",
+    "plan_set_block",
     "plan_update_stage",
     "plan_update_todo",
     "plugins_developer_backend_call",
@@ -172,5 +187,19 @@
     "workspace_list",
     "workspace_open",
     "workspace_switch"
-  ]
+  ],
+  "firstPartyCoreToolNames": {
+    "navide.plans": [
+      "plan_list",
+      "plan_read",
+      "plan_create",
+      "plan_update_stage",
+      "plan_update_todo",
+      "plan_add_note",
+      "plan_add_todo",
+      "plan_set_block",
+      "plan_remove_block",
+      "plan_check_blocks"
+    ]
+  }
 }

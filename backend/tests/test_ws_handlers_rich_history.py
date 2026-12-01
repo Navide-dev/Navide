@@ -4,8 +4,9 @@ The rich output view only sees `agent.activity` from the moment its window
 opened; this is how it fills in what came before. Pinned here: the pane
 resolves through the live-scan registry (same as tokens.turns), the fold is
 the frontend's (prompt + final reply per turn), paging from the newest end,
-the error codes, that a sign-in pane is refused, that the parse runs on the
-live-scan worker, and that real Claude and Codex logs come back as turns.
+the error codes, that a sign-in pane is refused, that the parse runs on its
+own worker (never queueing the token live scans), and that real Claude and
+Codex logs come back as turns.
 """
 
 from __future__ import annotations
@@ -90,7 +91,7 @@ async def _call(**payload: Any) -> dict[str, Any]:
     return session.websocket.sent[-1]  # type: ignore[attr-defined]
 
 
-async def test_turns_fold_like_the_live_view_and_run_on_the_live_scan_worker(
+async def test_turns_fold_like_the_live_view_and_run_on_the_history_worker(
     reader: _Reader, tmp_path: Path,
 ) -> None:
     reader.events = [
@@ -113,7 +114,7 @@ async def test_turns_fold_like_the_live_view_and_run_on_the_live_scan_worker(
         (1, "", "reply without prompt"),
         (2, "second", ""),
     ]
-    assert reader.threads and all(t.startswith("tokens-live-scan") for t in reader.threads)
+    assert reader.threads and all(t.startswith("rich-history") for t in reader.threads)
 
 
 async def test_pages_from_the_newest_end(reader: _Reader, tmp_path: Path) -> None:
@@ -138,7 +139,7 @@ async def test_a_long_reply_is_cut_and_marked(reader: _Reader, tmp_path: Path) -
     assert turn["truncated"] is True
 
 
-async def test_full_returns_one_cut_reply_whole_on_the_live_scan_worker(
+async def test_full_returns_one_cut_reply_whole_on_the_history_worker(
     reader: _Reader, tmp_path: Path,
 ) -> None:
     long = "x" * (app._HISTORY_REPLY_MAX_CHARS + 5)
@@ -151,7 +152,7 @@ async def test_full_returns_one_cut_reply_whole_on_the_live_scan_worker(
     frame = await _call(pane_id="pane-a", full=True, index=1, prompt="long")
     assert frame["type"] == "rich.history.result"
     assert frame["payload"] == {"ok": True, "pane_id": "pane-a", "session_id": "sess-1", "index": 1, "reply": long}
-    assert all(t.startswith("tokens-live-scan") for t in reader.threads)
+    assert all(t.startswith("rich-history") for t in reader.threads)
     # Read uncached every time: nothing whole is kept between requests.
     await _call(pane_id="pane-a", full=True, index=1)
     assert len(reader.threads) == 3

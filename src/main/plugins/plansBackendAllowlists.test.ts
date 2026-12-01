@@ -1,0 +1,109 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import {
+  PLANS_AGENT_BACKEND_METHODS,
+  PLANS_BACKEND_EVENTS,
+  PLANS_BACKEND_METHODS,
+  plansBackendActivation,
+  plansBackendAllowlists,
+} from './frontendPluginManager'
+import type { PluginManifestV2 } from './pluginManifestV2'
+import { parseInstalledManifest } from './pluginManifest'
+import type { PluginActivationCatalogEntry } from './installedPlugins'
+
+function manifest(backend: Record<string, unknown>, id = 'navide.plans'): PluginManifestV2 {
+  return {
+    schemaVersion: 2, apiVersion: '^1.0.0', id, name: 'Plans', version: '1.2.1', publisher: 'navide',
+    engines: { navide: '>=0.2.52' }, permissions: { system: ['fs', 'ui'] },
+    marketplace: { description: 'Plans.', license: 'MIT' },
+    backend: { entry: 'backend/navide-plans', protocolVersion: 1, activation: 'startup', ...backend },
+  } as unknown as PluginManifestV2
+}
+
+function activation(packageDir: string, pluginId = 'navide.plans'): PluginActivationCatalogEntry {
+  return {
+    pluginId,
+    packageVersion: '1.2.1',
+    packageDir,
+    views: [],
+    backend: { entryFile: join(packageDir, 'backend/navide-plans'), protocolVersion: 1, activation: 'startup' },
+  }
+}
+
+describe('Plans backend allowlists', () => {
+  it('uses the legacy tables when the manifest declares no methods', () => {
+    for (const declared of [null, manifest({})]) {
+      const lists = plansBackendAllowlists(declared)
+      expect(lists.methods).toEqual([...PLANS_BACKEND_METHODS])
+      expect(lists.agentMethods).toEqual([...PLANS_AGENT_BACKEND_METHODS])
+      expect(lists.events).toEqual([...PLANS_BACKEND_EVENTS])
+    }
+  })
+
+  it('keeps the legacy tables at 31 methods and 11 agent methods, never plans.delete for agents', () => {
+    expect(PLANS_BACKEND_METHODS).toHaveLength(31)
+    expect(PLANS_AGENT_BACKEND_METHODS).toHaveLength(11)
+    expect(PLANS_AGENT_BACKEND_METHODS).not.toContain('plans.delete')
+    for (const method of PLANS_AGENT_BACKEND_METHODS) expect(PLANS_BACKEND_METHODS).toContain(method)
+  })
+
+  it('takes methods and events from a manifest that declares them', () => {
+    const lists = plansBackendAllowlists(manifest({
+      methods: ['plans.list', 'plans.read', 'plans.delete', 'plans.future_method'],
+      events: ['plans.changed', 'plans.other'],
+    }))
+    expect(lists.methods).toEqual(['plans.list', 'plans.read', 'plans.delete', 'plans.future_method'])
+    expect(lists.events).toEqual(['plans.changed', 'plans.other'])
+    // No agent tools declared: the legacy agent table, narrowed to what is declared.
+    expect(lists.agentMethods).toEqual(['plans.list', 'plans.read'])
+  })
+
+  it('takes agent methods from declared agent tools, only when the method is declared', () => {
+    const lists = plansBackendAllowlists(manifest({
+      methods: ['plans.list', 'plans.delete'],
+      agentTools: [
+        { name: 'plans_list', method: 'plans.list' },
+        { name: 'plans_list_again', method: 'plans.list' },
+        { name: 'plans_ghost', method: 'plans.ghost' },
+      ],
+    }))
+    expect(lists.agentMethods).toEqual(['plans.list'])
+  })
+
+  it('projects the launch spec from the installed manifest, with the Host-given bridge port', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'plans-allowlists-'))
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest({ methods: ['plans.list', 'plans.list_docs'] })))
+    const spec = plansBackendActivation(activation(dir))
+    expect(spec?.approvedMethods).toEqual(['plans.list', 'plans.list_docs'])
+    expect(spec?.agentMethods).toEqual(['plans.list', 'plans.list_docs'])
+    expect(spec?.approvedEvents).toEqual([])
+    expect(spec?.approvedBridgePorts).toEqual(['filesystem'])
+  })
+
+  it('falls back to the legacy tables when the manifest cannot be read or is not Plans', () => {
+    const missing = plansBackendActivation(activation(join(tmpdir(), 'plans-allowlists-missing-dir')))
+    expect(missing?.approvedMethods).toEqual([...PLANS_BACKEND_METHODS])
+    const other = plansBackendActivation(activation('/nowhere'), manifest({ methods: ['plans.list'] }, 'acme.plans'))
+    expect(other?.approvedMethods).toEqual([...PLANS_BACKEND_METHODS])
+  })
+
+  it('refuses any id other than Plans', () => {
+    expect(plansBackendActivation(activation('/nowhere', 'acme.plans'), null)).toBeNull()
+  })
+})
+
+describe('the Plans package manifest (tests/fixtures/navide-plans, a copy of the package)', () => {
+  it('is accepted with its plan_* agent tools, and its agent methods come from them', () => {
+    const parsed = parseInstalledManifest(JSON.parse(readFileSync('tests/fixtures/navide-plans/manifest.json', 'utf8')))
+    const lists = plansBackendAllowlists(parsed as PluginManifestV2)
+    expect(lists.methods).toEqual([...PLANS_BACKEND_METHODS])
+    expect(lists.events).toEqual([...PLANS_BACKEND_EVENTS])
+    expect(lists.agentMethods).toEqual([
+      'plans.list', 'plans.read', 'plans.create', 'plans.update_stage', 'plans.update_todo',
+      'plans.add_note', 'plans.add_todo', 'plans.set_block', 'plans.remove_block', 'plans.check_blocks',
+    ])
+    expect(lists.agentMethods).not.toContain('plans.delete')
+  })
+})

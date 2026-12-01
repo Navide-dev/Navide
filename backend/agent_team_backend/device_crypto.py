@@ -58,6 +58,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import (
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from agent_team_backend import stat_cache
 from agent_team_backend.applog import app_data_dir
 from agent_team_backend.osplat import secret_files
 
@@ -129,9 +130,12 @@ def _load_private() -> X25519PrivateKey:
 
 def private_key() -> X25519PrivateKey:
     """Serialised because two connections authenticating at once would
-    otherwise race to create the file and one of them would win silently."""
+    otherwise race to create the file and one of them would win silently.
+
+    Reused while the key file is unchanged (see stat_cache): the snapshot the
+    account view polls read and parsed it on every call."""
     with _lock:
-        return _load_private()
+        return stat_cache.load("device_crypto", keys_path(), _load_private)
 
 
 def public_key() -> str:

@@ -720,7 +720,7 @@
       "mcp-never-connected-title": "Navide ツール未接続：{name}",
       "mcp-never-connected-body": "ペイン「{name}」が起動して 3 分たちましたが、Navide ツールに接続できていません。",
       "mcp-disconnected-title": "Navide ツールの接続が切れました：{name}",
-      "mcp-disconnected-body": "ペイン「{name}」の Navide ツールへの接続が切れ、CLI は再試行をやめました。",
+      "mcp-disconnected-body": "ペイン「{name}」の Navide ツールへの接続が切れました。Navide が自動で再接続しています。復旧しない場合は「再接続」を押してください。",
       "mcp-reconnect": "再接続",
       "mcp-reconnect-busy": "ペインは作業中です。アイドルになってから「再接続」を押してください（再接続すると CLI のバックグラウンド処理は終了します）",
       "parked-overdue-body": "「{name}」宛てのメッセージが 10 分間保留されています。このペインはまだ開かれておらず、開くと送信されます。（{excerpt}）",
@@ -5142,7 +5142,10 @@
             "plan_update_stage": "段階を進めます：下書き → レビュー中 → 承認済み → 作業中 → 完了",
             "plan_update_todo": "1 つのタスクの状態を更新します",
             "plan_add_note": "調査結果や判断を記録します",
-            "plan_add_todo": "既存のプランにタスクを追加します"
+            "plan_add_todo": "既存のプランにタスクを追加します",
+            "plan_set_block": "id を指定して図（グラフ・フロー・タイムラインなど）を追加または置き換え",
+            "plan_remove_block": "id を指定して図を削除",
+            "plan_check_blocks": "書き込まずに図のデータを検証"
           },
           "note1": "プランは、これらのツールでエージェントが書く HTML 文書です。ユーザーは Navide のプランビューで読み、承認します。エージェントがコードを書き始めるのは、「承認済み」に進んでからです。",
           "h2": "ワークスペース、パイプラインの制御と設定",
@@ -12861,6 +12864,124 @@
       "remote": "何もプッシュしていないので、リモートブランチの削除は不要です。",
       "go": "後片付け",
       "done": "{n} 件を削除しました。"
+    },
+    "answer": {
+      "title": "複数に質問",
+      "mode": "モード",
+      "mode-answer": "質問",
+      "mode-code": "コード",
+      "subtitle": "同じ質問を 2〜4 個のペイン（別モデル・別アカウントも可）に一度に送り、回答を並べて比較します。",
+      "question": "質問",
+      "question-placeholder": "各ペインに答えてほしいこと…",
+      "answerers": "回答者（{min}〜{max}）",
+      "pane": "回答するペイン",
+      "new-pane": "新しいペイン",
+      "borrowed": "開いているペイン",
+      "add": "回答者を追加",
+      "estimate": "{n} 個のペインに質問します（うち {fresh} 個は新規）。",
+      "estimate-nogit": "質問モードは git に触れず、worktree も作りません。",
+      "go": "質問する",
+      "board-title": "複数に質問",
+      "progress": "{done}／{total} 完了",
+      "total-tokens": "合計 {n} トークン",
+      "no-answer": "回答がありません",
+      "waiting": "回答中…",
+      "queued-hint": "待機中：ペインが空いたら送信",
+      "expand": "全文を表示",
+      "collapse": "折りたたむ",
+      "card-meta": "{tokens} トークン · {t}",
+      "show-pane": "ペインを表示",
+      "adopt": "これを採用…",
+      "copied": "コピーしました",
+      "empty": "このワークスペースにはまだ記録がありません。",
+      "pane-failed": "ペインを開けませんでした",
+      "send-failed": "質問がペインに届きませんでした",
+      "pane-gone": "このペインは閉じられています",
+      "ctx": "複数に質問…",
+      "header-button": "複数に質問",
+      "header-tooltip": "このペインの最後の質問を 2〜4 個のペインに送り、回答を並べて比較",
+      "menu": "複数に質問…",
+      "menu-runs": "複数に質問の記録（{n}）",
+      "menu-hint": "同じ質問を 2〜4 個のペインに送り、回答を並べて比較",
+      "settings-title": "複数に質問",
+      "settings-hint": "同じ質問を 2〜4 個のペイン（別モデル・別アカウントも可）に同時に送り、回答を並べて比較します。入口：ペインヘッダーの「複数に質問」、＋メニュー、ペインの右クリック、⌥⌘M。既定でオン。",
+      "run-state": {
+        "running": "実行中",
+        "answered": "全員回答済み",
+        "closed": "終了"
+      },
+      "status": {
+        "queued": "待機中",
+        "answering": "回答中",
+        "done": "完了",
+        "failed": "失敗"
+      },
+      "quota-unknown": "使用量不明",
+      "quota-exhausted": "使用量の上限に達しています",
+      "quota-used": "使用量 {pct}%",
+      "account": "アカウント",
+      "account-current": "現在のアカウント",
+      "account-default": "既定のアカウント",
+      "suggest-account": "おすすめ：{name} を使う",
+      "shared-account": "ほかの回答者と同じアカウントです",
+      "row-estimate": "約 {tokens} トークン · {usd}",
+      "budget": "この質問の予算（US$）",
+      "estimate-total": "見積もり：約 {tokens} トークン、合計 {usd}",
+      "estimate-unpriced": "（{n} 個は価格情報なし）",
+      "over-budget": "見積もりが予算 {usd} を超えています。このまま送信できます。回答者を減らすか、安いモデルにすると下がります。",
+      "estimate-note": "見積もりです：質問と各 CLI の通常のオーバーヘッド、出力はこのモデルのこれまでの平均。",
+      "card-estimate": "見積もり {tokens}",
+      "tab-answers": "回答",
+      "tab-compare": "比較",
+      "tab-merge": "統合",
+      "judge-votes": "審査 {n} 票",
+      "vote": "この回答に投票",
+      "need-two": "比較・審査・統合には完了した回答が 2 つ以上必要です。",
+      "diff-left": "左の回答",
+      "diff-right": "右の回答",
+      "table": "比較表",
+      "row-label": "違い",
+      "row-add": "行を追加",
+      "row-save": "比較表を保存",
+      "time": "所要時間",
+      "votes": "票数",
+      "judge-title": "審査を依頼",
+      "judge-hint": "審査ペインは完了した回答を作者を伏せ順不同で読み、1 つを選んで理由を書きます。",
+      "extra-estimate": "追加コスト 約 {what}",
+      "judge-go": "審査を依頼する",
+      "judge-picked": "{who} を選択",
+      "judge-no-pick": "回答を選びませんでした",
+      "merge-hint": "1 つのペインがすべての回答を読み、出典を示しながら 1 つにまとめます。以前の版は残ります。",
+      "merge-instruction": "統合の指示（例：A を軸に C のロールバック手順を加える）",
+      "merge-go": "統合する",
+      "merge-with": "指示：{text}",
+      "review-failed": "このペインに依頼できませんでした。",
+      "cleanup": "後片付け",
+      "cleanup-title": "この回で開いたペインを解放しますか？",
+      "cleanup-hint": "この回のために開いたペインだけを表示します。貸したペインは閉じません。記録は残り、あとで開き直せます。",
+      "cleanup-none": "この回で開いたペインはもう残っていません。",
+      "cleanup-later": "今はしない",
+      "cleanup-go": "解放してこの回を終える",
+      "adopt-title": "回答 {id} を採用",
+      "adopt-where": "送り先",
+      "adopt-confirm": "採用する",
+      "adopt-failed": "うまくいきませんでした。何も送っていません。",
+      "carry-on": "この質問と、選ばれた回答の続きをお願いします：",
+      "vote-invalid": "無効：この回にない回答を指しています",
+      "dest": {
+        "copy": "コピー",
+        "source": "質問したペインへ戻す",
+        "new-pane": "ペインで続ける",
+        "plan": "plan に保存",
+        "code-arena": "コードの競技に回す"
+      },
+      "dest-hint": {
+        "copy": "回答をクリップボードにコピーします。",
+        "source": "質問元ペインの次の指示として待ち行列に入れ、ペインが空いたら送ります。",
+        "new-pane": "新しいペイン（または選んだペイン）が質問とこの回答から始めます。",
+        "plan": "このワークスペースに、質問とこの回答を載せた下書きの plan を作ります。",
+        "code-arena": "質問とこの回答をタスクとしてモデルアリーナを開きます。"
+      }
     }
   },
   "remoteDevcontainer": {
@@ -13271,6 +13392,105 @@
     },
     "bot": {
       "menu": "Navide bot"
+    }
+  },
+  "planSave": {
+    "host-unavailable": "plan として保存するには、デスクトップ版の Navide プラグイン Plans が必要ですが、ここからは接続できません（dev web など）。デスクトップ版 Navide を開いてから、もう一度お試しください。",
+    "host-timeout": "Navide プラグイン Plans が時間内に応答しなかったため、plan は保存されていません。もう一度お試しください。",
+    "backend-unavailable": "Navide プラグイン Plans の準備がまだできていないため、plan は保存されていません。デスクトップ版 Navide で Plan ビューを開いてから、もう一度お試しください。",
+    "plugin-disabled": "Navide プラグイン Plans は無効になっています。設定で有効にしてから、もう一度お試しください。",
+    "failed": "plan は保存されていません：{detail}"
+  },
+  "groupChat": {
+    "list": {
+      "title": "グループチャット",
+      "new": "＋ 新規チャット",
+      "empty": "グループチャットはまだありません。作成すると、複数のペインが一か所で自由に話し合えます。",
+      "error": "グループチャットを読み込めません：{error}",
+      "sub": "メンバー {count} 人 · 指揮 {name}",
+      "sub-free": "メンバー {count} 人 · 自由討論",
+      "sub-commander-offline": "メンバー {count} 人 · 指揮オフライン"
+    },
+    "commander": {
+      "title": "指揮",
+      "none": "指揮なし",
+      "offline": "{name}（オフライン）"
+    },
+    "quiet": "静か",
+    "usage": {
+      "label": "使用量 {pct}%",
+      "title": "この 1 時間で {used}／{total} tokens 使用"
+    },
+    "segment": {
+      "tag": "司会中",
+      "banner": "司会中：{topic}",
+      "paused": "一時停止（指揮オフライン）",
+      "closing": "まとめ中。指揮の結論待ち",
+      "round": "第 {round}／{max} ラウンド",
+      "turn": "{name} の番",
+      "usage": "区間の使用量 {pct}%",
+      "converge": "指揮にまとめを依頼",
+      "list": "司会区間",
+      "order": "順番：{names}",
+      "lines": "発言 {count} 件",
+      "conclusion": "結論",
+      "save-plan": "plan として保存",
+      "saved": "plan に保存しました：{path}（Plan ビューで開けます）"
+    },
+    "panel": {
+      "members": "メンバー {count} 人",
+      "commander": "指揮：{name}",
+      "close": "閉じる"
+    },
+    "member": {
+      "focus": "このペインへ移動",
+      "mention-only": "{'@'} メンションのみ受信",
+      "mode-all": "すべてのメッセージ",
+      "mode-mention": "{'@'} メンションのみ",
+      "used": "{tokens} tokens 使用"
+    },
+    "settings": {
+      "title": "チャット設定",
+      "commander": "指揮",
+      "budget": "1 時間あたりの予算（tokens）",
+      "offline": "指揮がオフラインのとき",
+      "modes": "メンバーの受信方法",
+      "delete": "チャットを削除",
+      "delete-confirm": "メッセージ履歴も削除されます。メンバーのペインには影響しません。",
+      "cancel": "キャンセル",
+      "save": "保存"
+    },
+    "offline": {
+      "free": "自由討論に戻る",
+      "ask": "別の指揮を選ぶよう知らせる"
+    },
+    "thread": {
+      "you": "あなた",
+      "system": "システム",
+      "summary": "要約",
+      "empty": "まだメッセージはありません。話しかけるか、{'@'} でメンバーを指名してください。",
+      "pass": "{name} は発言を見送りました",
+      "summary-updated": "{name} が要約を更新しました"
+    },
+    "composer": {
+      "placeholder": "メッセージを入力、{'@'} でメンバーを指名（Enter で送信、Shift+Enter で改行）",
+      "send": "送信"
+    },
+    "create": {
+      "title": "新規グループチャット",
+      "name": "チャット名",
+      "name-placeholder": "例：0.2.52 設計の相談",
+      "name-required": "チャット名を入力してください",
+      "members": "メンバー（チェックした順に参加）",
+      "no-panes": "追加できるペインがありません。",
+      "commander": "指揮",
+      "commander-first": "{name}（最初のメンバー）",
+      "commander-hint": "指揮はふだん見守り、必要なときに司会（テーマと発言順）を入れ、終わると自由討論に戻ります。",
+      "no-commander-hint": "指揮がいない場合、チャットはずっとメンバー同士の自由討論です。",
+      "budget": "1 時間あたりの予算（tokens）",
+      "rounds": "司会のラウンド数",
+      "cancel": "キャンセル",
+      "submit": "作成"
     }
   }
 }

@@ -1544,6 +1544,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   let _cmdKeyUp: ((e: KeyboardEvent) => void) | null = null
   let _cmdClickHandler: ((e: MouseEvent) => void) | null = null
   let _linkProviderDisposer: (() => void) | null = null
+  let _openPathLink: ((raw: string) => void) | null = null
   let _filePickerCloser: (() => void) | null = null
   let _mousePosTracker: ((e: MouseEvent) => void) | null = null
   let _pasteHandler: ((e: ClipboardEvent) => void) | null = null
@@ -2052,6 +2053,58 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     })
     _filePickerCloser = filePicker.close
 
+    // A clicked path: the first candidate that exists opens (an HTML report
+    // in the plan view), else the file picker searches for its name. Shared
+    // by ⌘-click here and a click in the Formatted view (openPathLink).
+    const openFilePicker = (request: { candidates: string[]; fallback: string }): void => {
+      const wsPath = opts?.workspacePath
+      const statOk = async (abs: string | undefined): Promise<boolean> => {
+        if (!abs) return false
+        try {
+          const r = await terminalPort.statPath(abs, 1500)
+          return !!(r.ok && r.payload?.exists)
+        } catch { return false }
+      }
+      void (async () => {
+        const home = await fetchHomeDir(terminalPort)
+        const resolveAbs = (fp: string): string | undefined => {
+          const expanded = expandHomePath(fp, home)
+          return expanded.startsWith('/') || /^[A-Za-z]:[\\/]/.test(expanded)
+            ? expanded
+            : wsPath ? `${wsPath}/${expanded.replace(/^\.\//, '')}` : undefined
+        }
+        const absList = request.candidates.map((c) => resolveAbs(splitTerminalLinkSuffix(c).filepath))
+        const stats = await Promise.all(absList.map(statOk))
+        const okIdx = stats.findIndex(Boolean)
+        if (okIdx >= 0) {
+          const reportRoute = htmlReportRoute(absList[okIdx]!, wsPath)
+          if (reportRoute && terminalPort.openPlan) {
+            void terminalPort.openPlan({ workspacePath: reportRoute.workspace_path, relPath: reportRoute.rel_path })
+            return
+          }
+        }
+        const chosenRaw = okIdx >= 0 ? request.candidates[okIdx] : request.fallback
+        const { filepath, line: lineNum } = splitTerminalLinkSuffix(chosenRaw)
+        if (!filepath) return
+        const basename = filepath.split(/[\\/]/).filter(Boolean).pop() ?? filepath
+        filePicker.open({
+          initialQuery: basename,
+          lineNum,
+          preferredAbsPath: okIdx >= 0 ? absList[okIdx] : undefined,
+          displayText: filepath,
+        })
+      })()
+    }
+    _openPathLink = (raw) => {
+      const workspacePath = opts?.workspacePath
+      const planRel = extractPlanDocRelPath(raw)
+      if (planRel && workspacePath && terminalPort.openPlan) {
+        void terminalPort.openPlan({ workspacePath, relPath: planRel })
+        return
+      }
+      if (splitTerminalLinkSuffix(raw).filepath) openFilePicker({ candidates: [raw], fallback: raw })
+    }
+
     const links = installTerminalLinks({
       terminal: term,
       element: el,
@@ -2063,45 +2116,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       openPlan: terminalPort.openPlan
         ? ({ workspacePath, relPath }) => terminalPort.openPlan!({ workspacePath: workspacePath!, relPath })
         : undefined,
-      openFilePicker: (request) => {
-        const wsPath = opts?.workspacePath
-        const statOk = async (abs: string | undefined): Promise<boolean> => {
-          if (!abs) return false
-          try {
-            const r = await terminalPort.statPath(abs, 1500)
-            return !!(r.ok && r.payload?.exists)
-          } catch { return false }
-        }
-        void (async () => {
-          const home = await fetchHomeDir(terminalPort)
-          const resolveAbs = (fp: string): string | undefined => {
-            const expanded = expandHomePath(fp, home)
-            return expanded.startsWith('/') || /^[A-Za-z]:[\\/]/.test(expanded)
-              ? expanded
-              : wsPath ? `${wsPath}/${expanded.replace(/^\.\//, '')}` : undefined
-          }
-          const absList = request.candidates.map((c) => resolveAbs(splitTerminalLinkSuffix(c).filepath))
-          const stats = await Promise.all(absList.map(statOk))
-          const okIdx = stats.findIndex(Boolean)
-          if (okIdx >= 0) {
-            const reportRoute = htmlReportRoute(absList[okIdx]!, wsPath)
-            if (reportRoute && terminalPort.openPlan) {
-              void terminalPort.openPlan({ workspacePath: reportRoute.workspace_path, relPath: reportRoute.rel_path })
-              return
-            }
-          }
-          const chosenRaw = okIdx >= 0 ? request.candidates[okIdx] : request.fallback
-          const { filepath, line: lineNum } = splitTerminalLinkSuffix(chosenRaw)
-          if (!filepath) return
-          const basename = filepath.split(/[\\/]/).filter(Boolean).pop() ?? filepath
-          filePicker.open({
-            initialQuery: basename,
-            lineNum,
-            preferredAbsPath: okIdx >= 0 ? absList[okIdx] : undefined,
-            displayText: filepath,
-          })
-        })()
-      },
+      openFilePicker,
     })
     _cmdClickHandler = links.handler
     _linkProviderDisposer = links.dispose
@@ -3744,6 +3759,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     if (mountedEl && _cmdClickHandler) mountedEl.removeEventListener('mousedown', _cmdClickHandler, { capture: true })
     _linkProviderDisposer?.()
     _linkProviderDisposer = null
+    _openPathLink = null
     if (mountedEl && _pasteHandler) mountedEl.removeEventListener('paste', _pasteHandler, true)
     _selectionDisposer.dispose()
     _cancelSelectionPush()
@@ -3782,6 +3798,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   return {
     mount,
     spawn,
+    /** A file path as ⌘-click on it would open it (Formatted view clicks). */
+    openPathLink: (raw: string): void => _openPathLink?.(raw),
     serializeScrollback,
     tryReattach,
     attachedOutputLogFile,

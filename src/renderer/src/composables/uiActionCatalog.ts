@@ -34,6 +34,7 @@ interface UiActionSpec {
 
 export const UI_ACTION_SPECS: Readonly<Record<string, UiActionSpec>> = {
   'ui.actions.describe': { args: '{prefix?}', summary: 'Describe the registered actions, optionally only the ids starting with prefix' },
+  'ui.arena.dispatchAnswerRun': { args: '{workspace_path, run_id, sender}', summary: 'Type a cli_multi_ask run\'s question into its answerer panes', dedicatedTool: 'cli_multi_ask' },
   'ui.diagnostics.read': { args: '{sinceSeq?, paneId?, limit?}', summary: 'Read the window diagnostics behind ui_diagnostics' },
   'ui.groupPeers': { args: '{paneId}', summary: 'List the panes a group broadcast from paneId would reach' },
   'ui.layout.setMode': { args: '{mode}', summary: 'Change the pane layout mode' },

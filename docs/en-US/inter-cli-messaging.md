@@ -1099,6 +1099,96 @@ from this table, or `rejected` when another device's pane policy refused it.
 - Handles change as panes are renamed, so an agent should re-read the `@`
   completion list rather than remembering an address from earlier in a session.
 
+## Group chats
+
+A group chat (0.2.52) is a thread several panes share, set up by the user in
+the window: members in join order, an optional commander (a commander record,
+followed across its bodies, or a member who moderates that chat only; the first
+member by default), an hourly token budget and a rolling summary. It is free
+discussion between the members, not a single-topic thread. It relays only: it
+never grants, revokes or changes a member's permissions, account or mode.
+
+Every packet goes through the same delivery path as `cli_send`
+(`_dispatch_delivery`), so the idle gate, the queue, the per-pair rate limit,
+the message log and Navide Guard apply unchanged. A packet is the chat rules,
+the summary and the messages the member has not seen, capped at 1,500 tokens.
+Members answer with `group_say` (one message per packet, at most 300
+characters, never two unprompted posts in a row) or `group_pass`; a member that
+just answers in text is heard from the Stop hook's `last_assistant_message` or
+the log's turn end, but only after its packet was reported delivered.
+
+Who receives a message: an @-mention always; a member in "mention" mode
+nothing else; a member with three passes in a row only mentions and new
+summaries; a member still working on its previous packet gets the new messages
+together when it answers. After ten minutes without new content the chat goes
+quiet. At 80 % of the budget the chat says so; once it is spent only
+@-mentions go out. The summary is rewritten by the commander (or the member the
+user picked) every ten messages or 2,000 unsummarised tokens, through
+`group_summary`.
+
+The commander mostly listens. Navide computes the signals that call for it —
+someone has to state a position or take a task, arguments repeat, members talk
+over each other, 80 % of the budget, drift from the summary, or the user telling
+the commander directly — and appends them to the commander's packet; with none,
+it passes. Its tools are `group_moderate_start` (a topic and a speaking order),
+`group_moderate_next`, `group_moderate_converge`, `group_moderate_end` (a
+conclusion of at most 300 characters, merged into the summary) and
+`group_intervene`, and every call leaves "🎙 指揮：<action>｜理由：<reason>" in
+the chat. During a segment only the member whose turn it is receives anything
+(the topic, the summary and the segment's messages), answers are cut at the
+segment's word limit, and after its rounds or 80 % of its budget (40 % of what
+is left of the hour) the commander is asked for the conclusion; then the chat
+returns to free discussion. A chat can hold many segments, each keeping its
+topic, order and conclusion. When the commander goes offline the chat says so,
+pauses a running segment, and either returns to free discussion or asks the
+user to pick another commander; a commander record that comes back in another
+pane is followed there. None of these tools changes a member's permissions,
+account or mode.
+
+| Concern | File |
+|---|---|
+| Storage (chats, members, messages, deliveries, segments) | `backend/agent_team_backend/group_chat_store.py` |
+| Who receives what, packets, answers, budget, summary | `backend/agent_team_backend/group_chat_engine.py` |
+| The window's `group_chat.*` messages, runtime wiring | `backend/agent_team_backend/group_chat_ws.py` |
+| The member and commander tools (`group_*`) | `backend/agent_team_backend/mcp_server/group_chat_tools.py` |
+| When the commander should step in | `backend/agent_team_backend/group_chat_signals.py` |
+
+## Ask several (`cli_multi_ask`)
+
+Ask several (0.2.52) is the model arena's answer mode: one question to 2-4
+panes, answers side by side, no git. The user starts it from a pane header
+("Ask several"), the ＋ menu, a pane's right-click menu or ⌥⌘M; a pane starts
+it with `cli_multi_ask`. Each answerer is a pane opened for the question, or a
+pane of the caller's own workspace that is borrowed: the question reaches a
+borrowed pane through the same queue as `cli_send` — held until the pane is
+idle, never typed over a busy one — and the run never interrupts or closes it.
+The answerers do not see each other's answers.
+
+A pane asks as itself. `cli_multi_ask` records the run with the caller as its
+source, its own window types the question in (`ui.arena.dispatchAnswerRun`,
+which `ui_invoke` refuses), a borrowed pane receives it from the caller's
+messaging name, and only the caller's own runs can be read back with
+`run_id`. The caller cannot name itself: it is mid-turn while it waits, so its
+own question would never go in. `wait_s` (up to 30 minutes) waits for every
+answer; `budget_usd` refuses when the estimate is above it. An answer is
+taken from the answerer's next turn end once its question was reported
+delivered — the Stop hook's `last_assistant_message`, or the log's turn end.
+
+On the answer board the user compares two answers line by line, fills a
+comparison table, votes, asks a judge pane (which sees the answers without
+their authors, in a random order, and ends with `VOTE: <n>`), asks a merger
+pane for a combined version, and sends the chosen answer on: back to the pane
+that asked (queued, after the user sees it), to a pane carrying on, into a
+draft plan, or into a code arena.
+
+| Concern | File |
+|---|---|
+| Runs, records, status, the window's `arena.*` messages | `backend/agent_team_backend/arena.py` |
+| Taking each answer off the pane's turn end | `backend/agent_team_backend/arena_answers.py` |
+| Judge and merger prompts, votes, saving as a plan | `backend/agent_team_backend/arena_review.py` |
+| The estimate before sending | `backend/agent_team_backend/arena_estimate.py` |
+| `cli_multi_ask` | `backend/agent_team_backend/mcp_server/arena_tools.py` |
+
 ---
 
 ## Where this lives

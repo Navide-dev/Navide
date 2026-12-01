@@ -50,7 +50,7 @@ def agent_tool_view_id(method: Any) -> str | None:
 #: Prefixes no plugin may derive. ``navide_`` is reserved on top of the design list (impersonation), and so
 #: are the prefixes the built-in packages derive (``git_``, ``plans_``, ``miniide_``).
 RESERVED_TOOL_PREFIXES = (
-    "channels_", "cli_", "commander_", "credentials_", "evolve_", "git_", "marketplace_", "mcp_", "memory_", "miniide_", "navide_", "pipeline_",
+    "channels_", "cli_", "commander_", "credentials_", "evolve_", "git_", "group_", "marketplace_", "mcp_", "memory_", "miniide_", "navide_", "pipeline_",
     "plan_", "plans_", "plugins_", "preview_", "prompt_", "role_", "scheduler_", "share_", "ship_", "skills_", "stage_", "ui_",
     "window_", "workspace_",
 )
@@ -63,7 +63,7 @@ CORE_TOOL_NAMES = (
     "cli_answer_prompt", "cli_cancel_message", "cli_check_message", "cli_close_agent", "cli_extensions_list",
     "cli_failover_state",
     "cli_get_status", "cli_inbox_summary", "cli_interrupt", "cli_list_sessions", "cli_list_targets",
-    "cli_message_log", "cli_open_agent", "cli_pending_incoming", "cli_permission_settings", "cli_place_pane",
+    "cli_message_log", "cli_multi_ask", "cli_open_agent", "cli_pending_incoming", "cli_permission_settings", "cli_place_pane",
     "cli_read_incoming", "cli_read_log", "cli_reclaim_agent", "cli_rename_pane", "cli_send", "cli_send_and_wait", "cli_set_model", "cli_token_stats",
     "cli_usage", "cli_wait_idle", "cli_whoami",
     "channels_bind", "channels_bindings", "channels_bot_add_fill", "channels_bot_add_open", "channels_bot_remove_request",
@@ -72,6 +72,8 @@ CORE_TOOL_NAMES = (
     "channels_status", "channels_unbind",
     "commander_get", "commander_list", "commander_memory_append", "commander_tree",
     "credentials_findings", "credentials_list", "evolve_report", "evolve_retro",
+    "group_intervene", "group_list", "group_moderate_converge", "group_moderate_end",
+    "group_moderate_next", "group_moderate_start", "group_pass", "group_read", "group_say", "group_summary",
     "marketplace_detail",
     "marketplace_developer_application_fill", "marketplace_developer_application_open",
     "marketplace_developer_status", "marketplace_open", "marketplace_publish_fill", "marketplace_publish_open",
@@ -81,8 +83,9 @@ CORE_TOOL_NAMES = (
     "marketplace_testplace_invite_fill", "marketplace_testplace_invite_open", "mcp_list", "memory_list",
     "pipeline_abort", "pipeline_define", "pipeline_gate", "pipeline_graph", "pipeline_import_n8n",
     "pipeline_list", "pipeline_next", "pipeline_reset", "pipeline_restart", "pipeline_restart_from",
-    "pipeline_resume", "pipeline_start", "pipeline_status", "plan_add_note", "plan_add_todo", "plan_create",
-    "plan_list", "plan_read", "plan_update_stage", "plan_update_todo",
+    "pipeline_resume", "pipeline_start", "pipeline_status", "plan_add_note", "plan_add_todo",
+    "plan_check_blocks", "plan_create", "plan_list", "plan_read", "plan_remove_block", "plan_set_block",
+    "plan_update_stage", "plan_update_todo",
     "plugins_developer_backend_call", "plugins_developer_mode_open",
     "plugins_disable", "plugins_disable_all", "plugins_enable",
     "plugins_install_file_fill", "plugins_install_file_open",
@@ -121,6 +124,32 @@ class AgentToolValidationError(TypedDict):
     list: NotRequired[Literal["contributes"]]
 
 
+#: The core tool names a first-party package may declare as its own agent
+#: tools: the names it owned before it left the App (0.2.52). Only an id in the
+#: reserved ``navide.*`` namespace, which no third-party package can carry, can
+#: be listed, so the prefix and core-name rules stay unchanged for every other
+#: package. Until the core stops serving these names itself, the core keeps them
+#: in tools/list and the package's declaration is the source of their schema.
+FIRST_PARTY_CORE_TOOL_NAMES: dict[str, tuple[str, ...]] = {
+    "navide.plans": (
+        "plan_list",
+        "plan_read",
+        "plan_create",
+        "plan_update_stage",
+        "plan_update_todo",
+        "plan_add_note",
+        "plan_add_todo",
+        "plan_set_block",
+        "plan_remove_block",
+        "plan_check_blocks",
+    ),
+}
+
+
+def _is_first_party_core_tool_name(name: str, plugin_id: str) -> bool:
+    return plugin_id.startswith("navide.") and name in FIRST_PARTY_CORE_TOOL_NAMES.get(plugin_id, ())
+
+
 def derive_agent_tool_prefix(plugin_id: Any) -> str | None:
     """The last dot segment of the id without hyphens, when it matches ``^[a-z][a-z0-9]{1,15}$``."""
     if not isinstance(plugin_id, str):
@@ -137,6 +166,8 @@ def validate_agent_tool_name(name: Any, plugin_id: Any) -> str | None:
     # fullmatch, not match + $: Python's $ also matches before a trailing newline.
     if not isinstance(name, str) or not AGENT_TOOL_NAME_PATTERN.fullmatch(name):
         return "AGENT_TOOL_NAME_INVALID"
+    if isinstance(plugin_id, str) and _is_first_party_core_tool_name(name, plugin_id):
+        return None
     if name.split("_", 1)[0] != prefix:
         return "AGENT_TOOL_PREFIX_MISMATCH"
     if f"{prefix}_" in RESERVED_TOOL_PREFIXES:

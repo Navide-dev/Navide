@@ -48,6 +48,20 @@ _MUTATING_PLAN_METHODS = frozenset({
     "plans.add_note",
     "plans.add_todo",
 })
+# Report-block methods exist only in the Plans plugin (1.2.0+); there is no
+# local fallback for them, so a Host that cannot route one is an error.
+_BLOCK_PLAN_METHODS = frozenset({
+    "plans.set_block",
+    "plans.remove_block",
+    "plans.check_blocks",
+})
+#: Raised when a report-block call cannot reach the Plans plugin's backend.
+BLOCKS_NEED_PLUGIN_MESSAGE = (
+    "PLUGIN_TOOL_UNAVAILABLE: report blocks and templates need the Plans plugin "
+    "1.2.0 or later running in the Navide app; nothing was written. Open Navide "
+    "(update the Plans plugin if it is older) and retry, or create the plan "
+    "without template/blocks."
+)
 # Failures that mean no Host session can serve the call. They stay failures
 # (no local fallback without the Host's disposition); the hint tells the
 # agent what the user has to do. Codes are passed through unchanged.
@@ -167,7 +181,7 @@ async def _host_agent_plan_call(
     else:
         message = error
     if (
-        name in _READ_ONLY_PLAN_METHODS | _MUTATING_PLAN_METHODS and
+        name in _READ_ONLY_PLAN_METHODS | _MUTATING_PLAN_METHODS | _BLOCK_PLAN_METHODS and
         response.get("recoveryDisposition") == _LEGACY_SAFE_BEFORE_DISPATCH
     ):
         if not isinstance(error, dict) or not isinstance(error.get("code"), str):
@@ -760,6 +774,8 @@ async def plan_create(
     ctx: Context,
     workspace_path: str = "",
     stage: str = "draft",
+    template: str = "",
+    blocks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Create a new plan document in the workspace's .agent-team/plans/ directory.
 
@@ -788,19 +804,32 @@ async def plan_create(
     not match any pane's workspace — the plan is on disk but Navide's plan
     view will not find it; re-create it under the warned-about workspace.
 
+    Figures: put charts in as data, never hand-written SVG. `template` is
+    "investigation", "proposal" or "release" (or empty): it lays out the
+    report's sections with a figure slot right after the header. `blocks` is
+    a list of report blocks, each {"id", "type", "section", ...} with type one
+    of kpi, flow, timeline, line, bars, cards, shots, evidence, callout; the
+    Plans plugin renders them to static HTML/SVG. Invalid blocks write nothing
+    and return {ok: false, errors: [{path, message, fix}], warnings} — fix the
+    named field and retry (plan_check_blocks validates without writing).
+    template/blocks need the Plans plugin 1.2.0+.
+
     workspace_path defaults to your own pane's workspace, which is where the
     user can open the plan — pass it only to create a plan in another project.
     """
     caller = resolve_caller(ctx)
     workspace_path = await caller_workspace(caller, workspace_path)
-    routed = await _host_agent_plan_call(
-        caller,
-        workspace_path,
-        "plans.create",
-        {"name": name, "overview": overview, "todos": todos, "stage": stage},
-    )
+    arguments: dict[str, Any] = {"name": name, "overview": overview, "todos": todos, "stage": stage}
+    if template:
+        arguments["template"] = template
+    if blocks is not None:
+        arguments["blocks"] = blocks
+    routed = await _host_agent_plan_call(caller, workspace_path, "plans.create", arguments)
     if routed is not _NO_HOST_ROUTE:
         return routed
+    if template or blocks is not None:
+        # The local fallback cannot render figures; never drop them silently.
+        raise FsError(BLOCKS_NEED_PLUGIN_MESSAGE, code="PLUGIN_TOOL_UNAVAILABLE")
     result = await asyncio.to_thread(
         _create_plan_sync, workspace_path, name, overview, todos, stage
     )
@@ -970,6 +999,80 @@ async def plan_add_todo(
     )
 
 
+async def _block_call(
+    caller: Caller, workspace_path: str, name: str, arguments: dict[str, Any]
+) -> dict[str, Any]:
+    routed = await _host_agent_plan_call(caller, workspace_path, name, arguments)
+    if routed is _NO_HOST_ROUTE:
+        raise FsError(BLOCKS_NEED_PLUGIN_MESSAGE, code="PLUGIN_TOOL_UNAVAILABLE")
+    return routed
+
+
+async def plan_set_block(
+    rel_path: str,
+    block: dict[str, Any],
+    ctx: Context,
+    after: str = "",
+    workspace_path: str = "",
+) -> dict[str, Any]:
+    """Add or replace one report block (a figure) in a plan, by its id.
+
+    `block` is {"id": "<kebab-case>", "type": ..., "section": ..., ...} with
+    type one of kpi, flow, timeline, line, bars, cards, shots, evidence,
+    callout. A block whose id already exists is replaced in place; a new one
+    goes after the block named by `after` (end of its section when omitted).
+    The Plans plugin re-renders the figure; never edit the rendered HTML.
+    Returns {ok: true, rel_path, block_id, warnings}, or {ok: false, errors:
+    [{path, message, fix}], warnings} with nothing written when the block is
+    invalid. Needs the Plans plugin 1.2.0+.
+
+    workspace_path defaults to your own pane's workspace; pass it only to
+    update another project's plan.
+    """
+    caller = resolve_caller(ctx)
+    workspace_path = await caller_workspace(caller, workspace_path)
+    return await _block_call(
+        caller, workspace_path, "plans.set_block",
+        {"rel_path": rel_path, "block": block, "after": after},
+    )
+
+
+async def plan_remove_block(
+    rel_path: str, block_id: str, ctx: Context, workspace_path: str = ""
+) -> dict[str, Any]:
+    """Remove one report block from a plan by its id.
+
+    Returns {ok: true, rel_path, removed} — removed is false when no block had
+    that id (nothing is written then). Needs the Plans plugin 1.2.0+.
+
+    workspace_path defaults to your own pane's workspace; pass it only to
+    update another project's plan.
+    """
+    caller = resolve_caller(ctx)
+    workspace_path = await caller_workspace(caller, workspace_path)
+    return await _block_call(
+        caller, workspace_path, "plans.remove_block",
+        {"rel_path": rel_path, "block_id": block_id},
+    )
+
+
+async def plan_check_blocks(
+    blocks: list[dict[str, Any]], ctx: Context, template: str = "", workspace_path: str = ""
+) -> dict[str, Any]:
+    """Validate report blocks without writing anything.
+
+    `template` ("investigation", "proposal", "release" or empty) adds that
+    template's expectations. Returns {ok, errors: [{path, message, fix}],
+    warnings: [{code, ...}]}; warning codes include no-top-figure,
+    long-paragraph and evidence-open. Needs the Plans plugin 1.2.0+.
+    """
+    caller = resolve_caller(ctx)
+    workspace_path = await caller_workspace(caller, workspace_path)
+    return await _block_call(
+        caller, workspace_path, "plans.check_blocks",
+        {"blocks": blocks, "template": template},
+    )
+
 
 # ── installation onto the core MCP server ───────────────────────────────────
 
@@ -982,6 +1085,9 @@ PLAN_TOOLS = (
     plan_update_todo,
     plan_add_note,
     plan_add_todo,
+    plan_set_block,
+    plan_remove_block,
+    plan_check_blocks,
 )
 
 

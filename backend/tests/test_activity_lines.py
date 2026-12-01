@@ -151,3 +151,26 @@ def test_resume_points_are_per_reader(path: Path, monkeypatch: pytest.MonkeyPatc
     meter = _ReadMeter(monkeypatch)
     _walk(_Reader(), path, set(seen))
     assert meter.bytes == path.stat().st_size
+
+
+def test_a_one_shot_walk_leaves_the_watchers_resume_point(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A walk with a fresh bag on the same reader (a history read, a turn
+    breakdown) that reached past the watcher's mark replaced its resume point,
+    sending the watcher's next walk back to line 1."""
+    path = tmp_path / "t.jsonl"
+    # newline="\n": Windows text mode would write "\r\n", two bytes the bound below does not count.
+    path.write_text("".join(f"line {i}\n" for i in range(1, 2001)), encoding="utf-8", newline="\n")
+    reader = _Reader()
+    seen: set[str] = set()
+    _walk(reader, path, seen)
+
+    with path.open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write("line 2001\n")
+    _walk(reader, path, set())
+    with path.open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write("line 2002\n")
+    meter = _ReadMeter(monkeypatch)
+    assert _walk(reader, path, seen) == [(2001, "line 2001"), (2002, "line 2002")]
+    assert meter.bytes <= len("line 2001\nline 2002\n") + 1

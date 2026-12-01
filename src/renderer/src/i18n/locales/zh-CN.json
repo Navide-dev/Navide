@@ -720,7 +720,7 @@
       "mcp-never-connected-title": "Navide 工具未连接：{name}",
       "mcp-never-connected-body": "分格“{name}”已开启 3 分钟，Navide 工具还没连上。",
       "mcp-disconnected-title": "Navide 工具连接中断：{name}",
-      "mcp-disconnected-body": "分格“{name}”的 Navide 工具连接已断开，CLI 已停止重试。",
+      "mcp-disconnected-body": "分格“{name}”的 Navide 工具连接已断开，Navide 正在自动重新连接。如果一直没有恢复，请点“重连”。",
       "mcp-reconnect": "重连",
       "mcp-reconnect-busy": "分格忙碌中，等它空闲再点“重连”（重连会结束 CLI 的后台进程）",
       "parked-overdue-body": "给“{name}”的消息已停放 10 分钟：这个分格还没打开，消息要等它打开才会送进去。（{excerpt}）",
@@ -5142,7 +5142,10 @@
             "plan_update_stage": "推高级段：草稿 → 审查中 → 已核准 → 进行中 → 已完成",
             "plan_update_todo": "更新单一待办的状态",
             "plan_add_note": "写入发现或决策的记录",
-            "plan_add_todo": "在既有计划里添加一项待办"
+            "plan_add_todo": "在既有计划里添加一项待办",
+            "plan_set_block": "按 id 新增或替换一张图（图表、流程、时间轴…）",
+            "plan_remove_block": "按 id 移除一张图",
+            "plan_check_blocks": "只校验图的数据，不写入"
           },
           "note1": "计划是 agent 用这些工具写出来的 HTML，你在 Navide 的“计划”视图里阅读与核准。agent 只有在阶段推进到“已核准”之后才会开始写程序。",
           "h2": "工作区、Pipeline 编排与设置",
@@ -12861,6 +12864,124 @@
       "remote": "没有推送任何分支，所以不用删除远程分支。",
       "go": "清理",
       "done": "已移除 {n} 项。"
+    },
+    "answer": {
+      "title": "一题多答",
+      "mode": "模式",
+      "mode-answer": "问答",
+      "mode-code": "写代码",
+      "subtitle": "同一个问题一次问 2–4 个窗格（可以是不同模型或不同账号），各自作答，答案并排显示。",
+      "question": "问题",
+      "question-placeholder": "想让每个窗格回答什么…",
+      "answerers": "回答者（{min}–{max} 个）",
+      "pane": "回答者窗格",
+      "new-pane": "新开窗格",
+      "borrowed": "已打开的窗格",
+      "add": "加一个回答者",
+      "estimate": "会问 {n} 个窗格，其中 {fresh} 个是新开的。",
+      "estimate-nogit": "问答模式不碰 git，也不创建 worktree。",
+      "go": "发送问题",
+      "board-title": "一题多答",
+      "progress": "{done}／{total} 完成",
+      "total-tokens": "累计 {n} token",
+      "no-answer": "没有收到答案",
+      "waiting": "回答中…",
+      "queued-hint": "排队中：窗格空闲后发送",
+      "expand": "展开全文",
+      "collapse": "收起",
+      "card-meta": "{tokens} token · {t}",
+      "show-pane": "到窗格查看",
+      "adopt": "采用这份…",
+      "copied": "已复制",
+      "empty": "这个工作区还没有一题多答记录。",
+      "pane-failed": "窗格没有打开成功",
+      "send-failed": "问题没有送进窗格",
+      "pane-gone": "这个窗格已经关闭",
+      "ctx": "问多个…",
+      "header-button": "问多个",
+      "header-tooltip": "把这个窗格最后一条提问同时问 2–4 个窗格，答案并排比较",
+      "menu": "一题多答…",
+      "menu-runs": "一题多答记录（{n}）",
+      "menu-hint": "同一个问题问 2–4 个窗格，答案并排比较",
+      "settings-title": "一题多答",
+      "settings-hint": "同一个问题同时问 2–4 个窗格（不同模型或账号都可以），答案并排比较。入口：窗格标题栏的「问多个」、＋菜单、窗格右键、⌥⌘M。默认开启。",
+      "run-state": {
+        "running": "进行中",
+        "answered": "已全部回复",
+        "closed": "已结束"
+      },
+      "status": {
+        "queued": "排队中",
+        "answering": "回答中",
+        "done": "完成",
+        "failed": "失败"
+      },
+      "quota-unknown": "额度未知",
+      "quota-exhausted": "额度已用完",
+      "quota-used": "额度已用 {pct}%",
+      "account": "账号",
+      "account-current": "当前账号",
+      "account-default": "默认账号",
+      "suggest-account": "建议改用 {name}",
+      "shared-account": "和另一个回答者共用同一个账号",
+      "row-estimate": "约 {tokens} token · {usd}",
+      "budget": "这道题的预算（US$）",
+      "estimate-total": "预估：约 {tokens} token，共 {usd}",
+      "estimate-unpriced": "（{n} 格没有价格数据）",
+      "over-budget": "预估超过预算 {usd}。仍然可以发送；建议少选一格或换成更便宜的模型。",
+      "estimate-note": "这是估算：题目加上各 CLI 平常的固定开销，输出用这个模型过去的平均值。",
+      "card-estimate": "预估 {tokens}",
+      "tab-answers": "答案",
+      "tab-compare": "比较",
+      "tab-merge": "合并",
+      "judge-votes": "评审 {n} 票",
+      "vote": "投这份一票",
+      "need-two": "比较、评审和合并至少需要两份完成的答案。",
+      "diff-left": "左边的答案",
+      "diff-right": "右边的答案",
+      "table": "比较表",
+      "row-label": "差异点",
+      "row-add": "加一行",
+      "row-save": "保存比较表",
+      "time": "耗时",
+      "votes": "票数",
+      "judge-title": "请评审投票",
+      "judge-hint": "评审窗格会读完所有完成的答案（看不到作者、顺序随机），挑一份并写理由。",
+      "extra-estimate": "额外花费约 {what}",
+      "judge-go": "请评审投票",
+      "judge-picked": "选了 {who}",
+      "judge-no-pick": "没有选出答案",
+      "merge-hint": "指定一个窗格读完全部答案，写成一份合并版，并标出每一段取自哪一份。旧的合并版会保留。",
+      "merge-instruction": "合并指示，例如：以 A 为主，补上 C 的回滚步骤",
+      "merge-go": "合并",
+      "merge-with": "指示：{text}",
+      "review-failed": "无法交给这个窗格。",
+      "cleanup": "收尾",
+      "cleanup-title": "要释放这场新开的窗格吗？",
+      "cleanup-hint": "只列出为这场新开的窗格；你借给它的窗格不会被关闭。这场的记录会保留，之后可以重新打开。",
+      "cleanup-none": "为这场新开的窗格都已经不在了。",
+      "cleanup-later": "先不要",
+      "cleanup-go": "释放并结束这场",
+      "adopt-title": "采用答案 {id}",
+      "adopt-where": "发送到哪里",
+      "adopt-confirm": "确认采用",
+      "adopt-failed": "没有成功，什么都没发送。",
+      "carry-on": "请接着处理这个问题与为它选定的答案：",
+      "vote-invalid": "作废：指向这场没有的答案",
+      "dest": {
+        "copy": "复制",
+        "source": "发回提问的窗格",
+        "new-pane": "新开窗格接续",
+        "plan": "存进 plan",
+        "code-arena": "转成写代码擂台"
+      },
+      "dest-hint": {
+        "copy": "答案会复制到剪贴板。",
+        "source": "排进提问窗格的队列，作为它的下一步指示；等那个窗格空闲才发送。",
+        "new-pane": "打开一个新窗格（或你选的窗格），以题目和这份答案开场。",
+        "plan": "在这个工作区创建一份草稿 plan，内容是题目和这份答案。",
+        "code-arena": "打开模型擂台，用题目和这份答案作为任务。"
+      }
     }
   },
   "remoteDevcontainer": {
@@ -13271,6 +13392,105 @@
     },
     "bot": {
       "menu": "Navide bot"
+    }
+  },
+  "planSave": {
+    "host-unavailable": "存成 plan 需要桌面版的 Navide 插件 Plans，这里连不到它（例如 dev web）。请在桌面版 Navide 中打开后再试一次。",
+    "host-timeout": "Navide 插件 Plans 没有及时响应，plan 没有存成。请再试一次。",
+    "backend-unavailable": "Navide 插件 Plans 还没准备好，plan 没有存成。请在桌面版 Navide 打开 Plan 视图后再试一次。",
+    "plugin-disabled": "Navide 插件 Plans 已禁用。请到设置中启用后再试一次。",
+    "failed": "plan 没有存成：{detail}"
+  },
+  "groupChat": {
+    "list": {
+      "title": "群组频道",
+      "new": "＋ 新建频道",
+      "empty": "还没有群组频道。新建一个，让几个分格在同一处自由讨论。",
+      "error": "读取群组频道失败：{error}",
+      "sub": "{count} 位成员 · 指挥 {name}",
+      "sub-free": "{count} 位成员 · 自由讨论",
+      "sub-commander-offline": "{count} 位成员 · 指挥离线"
+    },
+    "commander": {
+      "title": "指挥",
+      "none": "不设指挥",
+      "offline": "{name}（离线）"
+    },
+    "quiet": "已安静",
+    "usage": {
+      "label": "用量 {pct}%",
+      "title": "本小时已用 {used}／{total} tokens"
+    },
+    "segment": {
+      "tag": "主持中",
+      "banner": "主持中：{topic}",
+      "paused": "已暂停（指挥离线）",
+      "closing": "收敛中，等指挥写结论",
+      "round": "第 {round}／{max} 轮",
+      "turn": "轮到 {name}",
+      "usage": "段用量 {pct}%",
+      "converge": "请指挥收敛",
+      "list": "主持段",
+      "order": "顺序：{names}",
+      "lines": "{count} 条发言",
+      "conclusion": "结论",
+      "save-plan": "存成 plan",
+      "saved": "已存成 plan：{path}（可在 Plan 视图打开）"
+    },
+    "panel": {
+      "members": "{count} 位成员",
+      "commander": "指挥：{name}",
+      "close": "关闭"
+    },
+    "member": {
+      "focus": "切到这个分格",
+      "mention-only": "只收 {'@'} 点名的消息",
+      "mode-all": "收所有消息",
+      "mode-mention": "只收 {'@'} 点名",
+      "used": "已用 {tokens} tokens"
+    },
+    "settings": {
+      "title": "频道设置",
+      "commander": "指挥",
+      "budget": "每小时预算（tokens）",
+      "offline": "指挥离线时",
+      "modes": "成员收信方式",
+      "delete": "删除频道",
+      "delete-confirm": "删除后消息记录一并移除，成员分格不受影响。",
+      "cancel": "取消",
+      "save": "保存"
+    },
+    "offline": {
+      "free": "回到自由讨论",
+      "ask": "请我另选指挥"
+    },
+    "thread": {
+      "you": "你",
+      "system": "系统",
+      "summary": "摘要",
+      "empty": "还没有消息。说点什么，或用 {'@'} 点名成员。",
+      "pass": "{name} 选择不发言",
+      "summary-updated": "{name} 更新了摘要"
+    },
+    "composer": {
+      "placeholder": "输入消息，用 {'@'} 点名成员（Enter 发送，Shift+Enter 换行）",
+      "send": "发送"
+    },
+    "create": {
+      "title": "新建群组频道",
+      "name": "频道名称",
+      "name-placeholder": "例如：0.2.52 设计讨论",
+      "name-required": "请输入频道名称",
+      "members": "成员（按勾选顺序加入）",
+      "no-panes": "目前没有可以加入的分格。",
+      "commander": "指挥",
+      "commander-first": "{name}（第一位成员）",
+      "commander-hint": "指挥平时只观察，需要时插入一段主持（主题＋发言顺序），结束后回到自由讨论。",
+      "no-commander-hint": "没有指挥时，频道一直是成员之间的自由讨论。",
+      "budget": "每小时预算（tokens）",
+      "rounds": "主持轮数上限",
+      "cancel": "取消",
+      "submit": "创建"
     }
   }
 }

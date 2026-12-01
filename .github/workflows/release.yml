@@ -132,9 +132,8 @@ jobs:
         shell: bash
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           # The packaged Plans backend is what electron-builder is about to sign
           # into the release. Verify it before the expensive sign/notarize leg:
           # a build that produced no backend ships a release whose Plans starts
@@ -166,8 +165,8 @@ jobs:
         run: |
           app_path="$(find dist-release -maxdepth 2 -name '*.app' -type d -print -quit)"
           test -n "${app_path}"
-          test ! -e "${app_path}/Contents/Resources/plugins/plans/backend/navide-plans"
-          test ! -e "${app_path}/Contents/Resources/plugins/plans/backend/navide-plans-go"
+          # The legacy frontend-only Plans copy is no longer shipped (0.2.52)…
+          test ! -e "${app_path}/Contents/Resources/plugins/plans"
           # …and the exact selected v2 factory package carries its arm64 backend.
           artifact_version="$(node -p "/'navide\\.plans': '([^']+)'/.exec(require('fs').readFileSync('src/main/plugins/officialPluginVersions.ts', 'utf8'))[1]")"
           browser_version="$(node -p "/'navide\\.browser': '([^']+)'/.exec(require('fs').readFileSync('src/main/plugins/officialPluginVersions.ts', 'utf8'))[1]")"
@@ -187,6 +186,8 @@ jobs:
           spctl --assess --type execute --verbose=2 "${app_path}"
           # The notarization ticket is stapled to the app.
           stapler validate "${app_path}"
+          # No Mach-O inside may ask for a newer macOS than the documented floor.
+          node scripts/check-platform-floor.mjs macos "${app_path}"
 
       - name: Repackage macOS update zip (preserve framework symlinks)
         # electron-builder 26.15.0's zip target flattens the Electron Framework
@@ -345,9 +346,8 @@ jobs:
         shell: bash
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           node scripts/verify-plans-production.mjs
           # No signing on Linux: neither AppImage nor deb has a Gatekeeper or
           # SmartScreen equivalent, so there is no certificate to provision and
@@ -380,6 +380,8 @@ jobs:
           browser_version="$(node -p "/'navide\\.browser': '([^']+)'/.exec(require('fs').readFileSync('src/main/plugins/officialPluginVersions.ts', 'utf8'))[1]")"
           test -x "${work}/squashfs-root/resources/official-artifacts/navide.plans/${artifact_version}/linux-x64/package/backend/navide-plans"
           test -x "${work}/squashfs-root/resources/official-artifacts/navide.browser/${browser_version}/linux-x64/package/backend/navide-browser"
+          # No ELF inside may need a newer glibc than the documented floor.
+          node scripts/check-platform-floor.mjs linux "${work}/squashfs-root"
           rm -rf "${work}"
 
       - name: Attach installers to the workflow run
@@ -553,9 +555,8 @@ jobs:
         shell: bash
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           node scripts/verify-plans-production.mjs
           # No signing on Linux: neither AppImage nor deb has a Gatekeeper or
           # SmartScreen equivalent, so there is no certificate to provision and
@@ -590,6 +591,8 @@ jobs:
           browser_version="$(node -p "/'navide\\.browser': '([^']+)'/.exec(require('fs').readFileSync('src/main/plugins/officialPluginVersions.ts', 'utf8'))[1]")"
           test -x "${work}/squashfs-root/resources/official-artifacts/navide.plans/${artifact_version}/linux-arm64/package/backend/navide-plans"
           test -x "${work}/squashfs-root/resources/official-artifacts/navide.browser/${browser_version}/linux-arm64/package/backend/navide-browser"
+          # No check-platform-floor here: this unpublished build runs on
+          # ubuntu-24.04-arm (glibc 2.39), above the x64 floor of 2.35.
           rm -rf "${work}"
 
       - name: Attach installers to the workflow run
@@ -789,9 +792,8 @@ jobs:
       - name: Build application
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           node scripts/verify-plans-production.mjs
           # Always unsigned here: CI never holds a Windows signing credential.
           # The installer is signed afterwards on the release manager's Mac
@@ -826,6 +828,8 @@ jobs:
           browser_version="$(node -p "/'navide\\.browser': '([^']+)'/.exec(require('fs').readFileSync('src/main/plugins/officialPluginVersions.ts', 'utf8'))[1]")"
           test -f "dist-release/win-unpacked/resources/official-artifacts/navide.plans/${artifact_version}/win32-x64/package/backend/navide-plans.exe"
           test -f "dist-release/win-unpacked/resources/official-artifacts/navide.browser/${browser_version}/win32-x64/package/backend/navide-browser.exe"
+          # No PE inside may ask for a newer Windows than the documented floor.
+          node scripts/check-platform-floor.mjs windows dist-release/win-unpacked
 
       - name: Attach installers to the workflow run
         # Every run, including a workflow_dispatch dry run: this is how a
@@ -887,6 +891,11 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+          # windows-11-arm sometimes checks out on D:. setup-bun caches bun.exe
+          # with a relative path, so a cache hit extracts it under D: while the
+          # action then looks for C:\Users\runneradmin\.bun\bin\bun.exe and fails
+          # (v0.2.51, run 46474192061). A fresh download every run avoids it.
+          no-cache: true
 
       - name: Set up Node.js
         # Only for the plain `node scripts/...` and `node -p` steps below, which
@@ -969,9 +978,8 @@ jobs:
       - name: Build application
         run: |
           bun run build
-          test -f dist-plugins/plans/index.html
-          test ! -e dist-plugins/plans/backend/navide-plans
-          test ! -e dist-plugins/plans/backend/navide-plans-go
+          # The legacy frontend-only Plans copy is no longer built (0.2.52).
+          test ! -e dist-plugins/plans
           node scripts/verify-plans-production.mjs
           # Always unsigned, like the x64 build: signing happens locally.
           # electron-builder runs under Node on Windows: under Bun it hangs after
@@ -1012,6 +1020,8 @@ jobs:
             dist-release/win-arm64-unpacked/resources/bin/agent_team_backend/agent_team_backend.exe \
             "${plans_backend}" \
             "${browser_backend}"
+          # No PE inside may ask for a newer Windows than the documented floor.
+          node scripts/check-platform-floor.mjs windows dist-release/win-arm64-unpacked
 
       - name: Fetch the x64 update manifest
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

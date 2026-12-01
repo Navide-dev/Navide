@@ -771,7 +771,7 @@ workspace.
 
 | Tool field | Required | Rule |
 |---|---|---|
-| `name` | yes | `^[a-z][a-z0-9]{1,15}_[a-z0-9_]{1,40}$`, unique in the package, and starting with the prefix derived from the plugin id: its last dot segment with every `-` removed (`nerdtechnic.dev-map` → `devmap_`). A prefix that cannot be derived, a reserved prefix (`cli_`, `plan_`, `navide_`, `window_`, the built-in packages' `git_`, `plans_`, `miniide_`, ... see the contract) and every core tool name are refused. `window_` was reserved in 0.2.28 for the core window tools (`window_list`, `window_focus`, ...): a plugin whose id ends in `.window` can no longer derive an agent tool prefix; `commander_` was reserved in 0.2.51 the same way for the core `commander_*` tools |
+| `name` | yes | `^[a-z][a-z0-9]{1,15}_[a-z0-9_]{1,40}$`, unique in the package, and starting with the prefix derived from the plugin id: its last dot segment with every `-` removed (`nerdtechnic.dev-map` → `devmap_`). A prefix that cannot be derived, a reserved prefix (`cli_`, `plan_`, `navide_`, `window_`, the built-in packages' `git_`, `plans_`, `miniide_`, ... see the contract) and every core tool name are refused. `window_` was reserved in 0.2.28 for the core window tools (`window_list`, `window_focus`, ...): a plugin whose id ends in `.window` can no longer derive an agent tool prefix; `commander_` was reserved in 0.2.51 the same way for the core `commander_*` tools, and `group_` in 0.2.52 for the core `group_*` tools |
 | `method` | yes | One of `backend.methods`, the Host forwards the call to it. It must also be a name the backend supervisor accepts (`isMethodName` in `src/main/plugins/pluginBackendSupervisor.ts`): lower-case dotted segments such as `devmap.read` or `devmap.block.status`. A camelCase method (`devmap.setStatus`) passes the `backend.methods` pattern but is refused at activation, so a tool naming one is refused at install and publish |
 | `risk` | yes | `read` or `write`; shown wherever the tool is disclosed, and `write` makes the package high risk |
 | `title`, `description` | yes | Non-empty plain text with no control characters, no U+2028/U+2029, no `<` or `>`, and no invisible character (bidi controls, zero-width and other format characters, variation selectors, tag characters; see the contract); no length limit apart from the 1 MiB stability cap on `description` |
@@ -780,6 +780,23 @@ workspace.
 
 A package with any invalid tool is refused at install and at publish, exactly
 like a schema error.
+
+**First-party core tool names (0.2.52).** One narrow exception to the name
+rules: a package whose id is in the reserved `navide.*` namespace may declare
+the core tool names it owned before it left the App, and only those (pinned
+per id in `reserved-names-v1.json`, `firstPartyCoreToolNames`; today
+`navide.plans` and `plan_list`, `plan_read`, `plan_create`,
+`plan_update_stage`, `plan_update_todo`, `plan_add_note`, `plan_add_todo`,
+`plan_set_block`, `plan_remove_block`, `plan_check_blocks`). Why: Plans moved
+out of the App, and its manifest should be the one source of its tools'
+schemas, but agents, skills and users' own instructions already call these
+tools by their `plan_*` names, so renaming them to the derived `plans_*` would
+break every caller. Why it stays narrow: no third-party package can carry a
+`navide.*` id, so the reserved-prefix and core-name rules are unchanged for
+everyone else, and impersonation stays impossible. In 0.2.52 the core still
+serves the ten tools (a shell that forwards to the package) and does not list
+the package's declaration a second time, so tools/list is unchanged; a test
+keeps the shell's input schemas equal to the declaration.
 
 **View-served tools (`contributes.agentTools`, 0.2.39).** A package without a
 native backend, which is also the only kind that runs on Windows, declares its
@@ -882,8 +899,9 @@ every other rule above applies to them, and turning it off takes all of them
 offline at once. The third-party switch does not reach them.
 
 `backend.methods` and `backend.events` declare the package-local names the
-Host forwards (1–64 methods, 1–32 events, dotted lower-camel names such as
-`files.search`). A name that is not declared is refused before it reaches the
+Host forwards (1–64 methods, 1–32 events, dotted names such as
+`files.search` or `files.index_progress`; underscores are accepted since
+0.2.52, so a package that declares one needs `engines.navide` `>=0.2.52`). A name that is not declared is refused before it reaches the
 child. A third-party backend that declares no methods is never started.
 
 A third-party child with no call, subscription or bridge traffic for 10

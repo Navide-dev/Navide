@@ -141,6 +141,12 @@ server = NavideMCP(
         "plan_add_note. Always edit through these tools — writing the HTML "
         "yourself corrupts the plan-meta island Navide reads.\n"
         "\n"
+        "Figures: put charts and diagrams in as data, not hand-written SVG — "
+        "plan_create takes `template` (investigation, proposal, release) and "
+        "`blocks`; plan_set_block / plan_remove_block change one figure by id, "
+        "and plan_check_blocks validates blocks without writing. The Plans "
+        "plugin renders them. Start a report with a figure.\n"
+        "\n"
         "Talking to other CLI panes: you can send an instruction to another "
         "CLI agent Navide is running — in this workspace or in another "
         "workspace window — with cli_send. Call cli_list_targets first to see "
@@ -690,23 +696,33 @@ def _pane_cwd(pane_id: str) -> str:
     Not the workspace: a pane opened in a linked worktree runs there, and its
     branch is the worktree's, not the workspace checkout's.
     """
+    return _pane_cwds().get(pane_id, "")
+
+
+def _pane_cwds() -> dict[str, str]:
+    """Every live pane's cwd (see _pane_cwd), in one pass over the terminal
+    sessions, so a roster of N panes costs one scan rather than N."""
     from agent_team_backend import app as _app
 
     # Read the service only if it exists: get_terminals() would create one, and
     # a roster read has no business starting the terminal service.
     service = getattr(_app, "_TERMINALS", None)
     sessions = list(getattr(service, "_sessions", {}).values())
+    cwds: dict[str, str] = {}
     for session in sessions:
-        if getattr(session, "pane_id", "") == pane_id and not getattr(session, "closed", True):
-            return str(getattr(session, "cwd", "") or "")
-    return ""
+        if not getattr(session, "closed", True):
+            # The first live session of a pane wins, as the per-pane scan did.
+            cwds.setdefault(getattr(session, "pane_id", ""), str(getattr(session, "cwd", "") or ""))
+    return cwds
 
 
-async def pane_git(pane_id: str, workspace_path: str) -> dict[str, Any] | None:
+async def pane_git(
+    pane_id: str, workspace_path: str, cwds: dict[str, str] | None = None
+) -> dict[str, Any] | None:
     """The pane's git snapshot, or None outside a repository or on a slow read."""
     from agent_team_backend import git_service
 
-    path = _pane_cwd(pane_id) or workspace_path
+    path = (_pane_cwds() if cwds is None else cwds).get(pane_id, "") or workspace_path
     try:
         snapshot = await asyncio.wait_for(
             git_service.pane_git_snapshots.get(path), _PANE_GIT_WAIT_S
@@ -716,19 +732,24 @@ async def pane_git(pane_id: str, workspace_path: str) -> dict[str, Any] | None:
     return snapshot if snapshot.get("worktreeRoot") else None
 
 
-def pane_git_cached(pane_id: str, workspace_path: str) -> dict[str, Any] | None:
+def pane_git_cached(
+    pane_id: str, workspace_path: str, cwds: dict[str, str] | None = None
+) -> dict[str, Any] | None:
     """The pane's last git snapshot without waiting (see PaneGitSnapshots.peek),
-    or None outside a repository or before the first one is computed."""
+    or None outside a repository or before the first one is computed. Pass
+    ``cwds`` (from _pane_cwds) when asking for many panes at once."""
     from agent_team_backend import git_service
 
-    snapshot = git_service.pane_git_snapshots.peek(_pane_cwd(pane_id) or workspace_path)
+    path = (_pane_cwds() if cwds is None else cwds).get(pane_id, "") or workspace_path
+    snapshot = git_service.pane_git_snapshots.peek(path)
     return snapshot if snapshot is not None and snapshot.get("worktreeRoot") else None
 
 
 async def _with_git(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Add `git` to each local target view that has one, in place."""
+    cwds = _pane_cwds()
     snapshots = await asyncio.gather(
-        *(pane_git(view["pane_id"], view["workspace_path"]) for view in views)
+        *(pane_git(view["pane_id"], view["workspace_path"], cwds) for view in views)
     )
     for view, snapshot in zip(views, snapshots):
         if snapshot is not None:
@@ -6617,6 +6638,9 @@ _DEDICATED_CLOSE_ACTIONS = {
     # Typing /model or rebuilding a pane; cli_set_model checks the pane is
     # idle and records the switch, which a raw invoke would skip.
     "ui.pane.setModel": "cli_set_model",
+    # Types a question into panes for a run cli_multi_ask started; cli_multi_ask is
+    # what checks the caller asks as itself, in its own workspace.
+    "ui.arena.dispatchAnswerRun": "cli_multi_ask",
 }
 
 
@@ -13061,3 +13085,6 @@ from . import pane_model_tool as _pane_model_tool  # noqa: E402,F401
 # Registered after it (0.2.51): the read-only commander_* tools and a
 # commander's own memory note.
 from . import commander_tools as _commander_tools  # noqa: E402,F401
+# Registered after it (0.2.52): the group_* tools a member pane speaks with.
+from . import group_chat_tools as _group_chat_tools  # noqa: E402,F401
+from . import arena_tools as _arena_tools  # noqa: E402,F401

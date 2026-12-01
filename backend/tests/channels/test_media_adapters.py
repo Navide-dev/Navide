@@ -188,6 +188,19 @@ async def test_telegram_send_error_is_a_send_error(tmp_path: Path) -> None:
         await _send_file(ad, Location("telegram", "default", "42"), f, "a.txt")
 
 
+async def test_telegram_sends_a_report_preview_as_an_inline_photo(tmp_path: Path) -> None:
+    f = tmp_path / "preview.png"
+    f.write_bytes(b"\x89PNG")
+    rec = Recorder({"/sendPhoto": httpx.Response(200, json={"ok": True, "result": {"message_id": 78}})})
+    ad = TelegramAdapter(TOKEN, base_url="https://tg.test")
+    ad._media_transport = rec.transport()
+    with f.open("rb") as fh:
+        ids = await ad.send_photo(Location("telegram", "default", "-100", "50"), fh, "report.png")
+    body = _form(rec.requests[0])
+    assert ids == ["78"] and b'name="message_thread_id"\r\n\r\n50' in body
+    assert b'name="photo"; filename="report.png"' in body and b'name="caption"' not in body
+
+
 # --- Discord ------------------------------------------------------------------------
 
 

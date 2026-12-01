@@ -243,6 +243,9 @@ class _Terms:
         self.term = _Term()
         return self.term
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
     def write(self, _tid: str, text: str) -> None:
         self.written.append(text)
 

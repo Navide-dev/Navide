@@ -720,7 +720,7 @@
       "mcp-never-connected-title": "Navide tools not connected: {name}",
       "mcp-never-connected-body": "Pane \"{name}\" has been up for 3 minutes and its Navide tools never connected.",
       "mcp-disconnected-title": "Navide tools disconnected: {name}",
-      "mcp-disconnected-body": "Pane \"{name}\" lost its connection to the Navide tools and its CLI stopped retrying.",
+      "mcp-disconnected-body": "Pane \"{name}\" lost its connection to the Navide tools. Navide is reconnecting it automatically. If it does not come back, press Reconnect.",
       "mcp-reconnect": "Reconnect",
       "mcp-reconnect-busy": "The pane is busy — press Reconnect once it is idle (reconnecting ends the CLI's background processes)",
       "parked-overdue-body": "A message for \"{name}\" has been parked for 10 minutes: that pane is not open yet, and the message goes in once it is. ({excerpt})",
@@ -5142,7 +5142,10 @@
             "plan_update_stage": "Advance the stage: Draft → In Review → Approved → In Progress → Done",
             "plan_update_todo": "Update the status of a single todo",
             "plan_add_note": "Record a finding or a decision",
-            "plan_add_todo": "Add a todo to an existing plan"
+            "plan_add_todo": "Add a todo to an existing plan",
+            "plan_set_block": "Add or replace one figure (chart, flow, timeline…) by id",
+            "plan_remove_block": "Remove one figure by id",
+            "plan_check_blocks": "Check figure data without writing"
           },
           "note1": "Plans are HTML the agent writes with these tools; you read and approve them in Navide's Plans view. The agent only starts writing code once the stage has advanced to \"Approved\".",
           "h2": "Workspace, pipeline orchestration and settings",
@@ -12861,6 +12864,124 @@
       "remote": "Nothing was pushed, so there is no remote branch to delete.",
       "go": "Clean up",
       "done": "Removed {n} items."
+    },
+    "answer": {
+      "title": "Ask several",
+      "mode": "Mode",
+      "mode-answer": "Ask",
+      "mode-code": "Code",
+      "subtitle": "One question to 2–4 panes at once — different models or accounts. Each answers on its own and the answers appear side by side.",
+      "question": "Question",
+      "question-placeholder": "What do you want every pane to answer…",
+      "answerers": "Answerers ({min}–{max})",
+      "pane": "Answerer pane",
+      "new-pane": "New pane",
+      "borrowed": "Open pane",
+      "add": "Add an answerer",
+      "estimate": "Asks {n} panes; {fresh} of them are opened for this.",
+      "estimate-nogit": "Ask mode does not touch git or create worktrees.",
+      "go": "Ask",
+      "board-title": "Ask several",
+      "progress": "{done} of {total} finished",
+      "total-tokens": "{n} tokens in total",
+      "no-answer": "No answer came back",
+      "waiting": "Answering…",
+      "queued-hint": "Queued: sent once the pane is free",
+      "expand": "Show all",
+      "collapse": "Collapse",
+      "card-meta": "{tokens} tokens · {t}",
+      "show-pane": "Go to pane",
+      "adopt": "Use this one…",
+      "copied": "Copied",
+      "empty": "No Ask several runs in this workspace yet.",
+      "pane-failed": "The pane did not open",
+      "send-failed": "The question did not reach the pane",
+      "pane-gone": "That pane is closed",
+      "ctx": "Ask several…",
+      "header-button": "Ask several",
+      "header-tooltip": "Ask this pane's last question to 2–4 panes and compare the answers side by side",
+      "menu": "Ask several…",
+      "menu-runs": "Ask several runs ({n})",
+      "menu-hint": "One question to 2–4 panes, answers side by side",
+      "settings-title": "Ask several",
+      "settings-hint": "Send one question to 2–4 panes at once (different models or accounts) and compare the answers side by side. Entries: the pane header's Ask several button, the ＋ menu, the pane right-click menu and ⌥⌘M. On by default.",
+      "run-state": {
+        "running": "Running",
+        "answered": "Answered",
+        "closed": "Closed"
+      },
+      "status": {
+        "queued": "Queued",
+        "answering": "Answering",
+        "done": "Done",
+        "failed": "Failed"
+      },
+      "quota-unknown": "Quota unknown",
+      "quota-exhausted": "Quota used up",
+      "quota-used": "Quota {pct}% used",
+      "account": "Account",
+      "account-current": "Current account",
+      "account-default": "Default account",
+      "suggest-account": "Suggested: use {name}",
+      "shared-account": "Shares an account with another answerer",
+      "row-estimate": "≈ {tokens} tokens · {usd}",
+      "budget": "Budget for this question (US$)",
+      "estimate-total": "Estimate: ≈ {tokens} tokens, {usd} in total",
+      "estimate-unpriced": "({n} without a price)",
+      "over-budget": "The estimate is above the budget of {usd}. You can still send; fewer answerers or a cheaper model would bring it down.",
+      "estimate-note": "An estimate: the question plus each CLI's usual overhead, and the model's average output so far.",
+      "card-estimate": "estimated {tokens}",
+      "tab-answers": "Answers",
+      "tab-compare": "Compare",
+      "tab-merge": "Merge",
+      "judge-votes": "{n} judge votes",
+      "vote": "Vote for this answer",
+      "need-two": "Comparing, judging and merging need at least two finished answers.",
+      "diff-left": "Left answer",
+      "diff-right": "Right answer",
+      "table": "Comparison table",
+      "row-label": "Difference",
+      "row-add": "Add a row",
+      "row-save": "Save table",
+      "time": "Time",
+      "votes": "Votes",
+      "judge-title": "Ask a judge",
+      "judge-hint": "A judge pane reads the finished answers without their authors, in a random order, and picks one with a reason.",
+      "extra-estimate": "Extra cost ≈ {what}",
+      "judge-go": "Ask the judge",
+      "judge-picked": "Picked {who}",
+      "judge-no-pick": "Named no answer",
+      "merge-hint": "One pane reads every finished answer and writes one combined version, marking which part came from which answer. Earlier versions are kept.",
+      "merge-instruction": "What the merge should do, e.g. keep A and add C's rollback steps",
+      "merge-go": "Merge",
+      "merge-with": "Instruction: {text}",
+      "review-failed": "Could not ask that pane.",
+      "cleanup": "Wrap up",
+      "cleanup-title": "Release the panes this run opened?",
+      "cleanup-hint": "Only panes opened for this run are listed; panes you lent to it stay open. The run's record is kept and can be reopened.",
+      "cleanup-none": "No pane opened for this run is still open.",
+      "cleanup-later": "Not now",
+      "cleanup-go": "Release and close the run",
+      "adopt-title": "Use answer {id}",
+      "adopt-where": "Where it goes",
+      "adopt-confirm": "Use it",
+      "adopt-failed": "That did not work; nothing was sent.",
+      "carry-on": "Carry on from this question and the answer chosen for it:",
+      "vote-invalid": "void: it named an answer this run does not have",
+      "dest": {
+        "copy": "Copy",
+        "source": "Send back to the pane that asked",
+        "new-pane": "Carry on in a pane",
+        "plan": "Save as a plan",
+        "code-arena": "Turn into a code arena"
+      },
+      "dest-hint": {
+        "copy": "The answer is copied to the clipboard.",
+        "source": "Queued for the pane the question came from, as its next instruction; it goes in when that pane is free.",
+        "new-pane": "A new pane (or one you pick) starts from the question and this answer.",
+        "plan": "A draft plan holding the question and this answer, in this workspace's plans.",
+        "code-arena": "Opens the model arena with the question and this answer as the task."
+      }
     }
   },
   "remoteDevcontainer": {
@@ -13271,6 +13392,105 @@
     },
     "bot": {
       "menu": "Navide bot"
+    }
+  },
+  "planSave": {
+    "host-unavailable": "Saving as a plan needs Plans, the Navide plugin in the desktop app, which cannot be reached here (for example in dev web). Open the Navide desktop app and try again.",
+    "host-timeout": "The Navide plugin Plans did not answer in time, so the plan was not saved. Try again.",
+    "backend-unavailable": "The Navide plugin Plans is not ready yet, so the plan was not saved. Open the Plan view in the Navide desktop app and try again.",
+    "plugin-disabled": "The Navide plugin Plans is disabled. Enable it in Settings, then try again.",
+    "failed": "The plan was not saved: {detail}"
+  },
+  "groupChat": {
+    "list": {
+      "title": "Group chats",
+      "new": "＋ New chat",
+      "empty": "No group chats yet. Create one so a few panes can talk things through in one place.",
+      "error": "Couldn't load group chats: {error}",
+      "sub": "{count} members · led by {name}",
+      "sub-free": "{count} members · free discussion",
+      "sub-commander-offline": "{count} members · commander offline"
+    },
+    "commander": {
+      "title": "Commander",
+      "none": "No commander",
+      "offline": "{name} (offline)"
+    },
+    "quiet": "Quiet",
+    "usage": {
+      "label": "Usage {pct}%",
+      "title": "{used} of {total} tokens used this hour"
+    },
+    "segment": {
+      "tag": "Moderating",
+      "banner": "Moderating: {topic}",
+      "paused": "Paused (commander offline)",
+      "closing": "Converging, waiting for the conclusion",
+      "round": "Round {round} of {max}",
+      "turn": "{name}'s turn",
+      "usage": "Segment usage {pct}%",
+      "converge": "Ask the commander to converge",
+      "list": "Segments",
+      "order": "Order: {names}",
+      "lines": "{count} messages",
+      "conclusion": "Conclusion",
+      "save-plan": "Save as plan",
+      "saved": "Saved as plan: {path} (open it in the Plan view)"
+    },
+    "panel": {
+      "members": "{count} members",
+      "commander": "Commander: {name}",
+      "close": "Close"
+    },
+    "member": {
+      "focus": "Go to this pane",
+      "mention-only": "Receives {'@'}-mentions only",
+      "mode-all": "Every message",
+      "mode-mention": "{'@'}-mentions only",
+      "used": "{tokens} tokens used"
+    },
+    "settings": {
+      "title": "Chat settings",
+      "commander": "Commander",
+      "budget": "Hourly budget (tokens)",
+      "offline": "When the commander is offline",
+      "modes": "What each member receives",
+      "delete": "Delete chat",
+      "delete-confirm": "This removes the chat's messages. The member panes are not affected.",
+      "cancel": "Cancel",
+      "save": "Save"
+    },
+    "offline": {
+      "free": "Return to free discussion",
+      "ask": "Ask me to pick another commander"
+    },
+    "thread": {
+      "you": "You",
+      "system": "System",
+      "summary": "Summary",
+      "empty": "No messages yet. Say something, or {'@'}-mention a member.",
+      "pass": "{name} has nothing to add",
+      "summary-updated": "{name} updated the summary"
+    },
+    "composer": {
+      "placeholder": "Message the chat, {'@'} to mention a member (Enter to send, Shift+Enter for a new line)",
+      "send": "Send"
+    },
+    "create": {
+      "title": "New group chat",
+      "name": "Chat name",
+      "name-placeholder": "e.g. 0.2.52 design talk",
+      "name-required": "Enter a chat name",
+      "members": "Members (joined in the order you tick them)",
+      "no-panes": "No panes are open to add.",
+      "commander": "Commander",
+      "commander-first": "{name} (first member)",
+      "commander-hint": "The commander mostly listens, and steps in to moderate a segment (a topic and a speaking order) when it helps, then hands back to free discussion.",
+      "no-commander-hint": "Without a commander the chat stays a free discussion between the members.",
+      "budget": "Hourly budget (tokens)",
+      "rounds": "Rounds per moderated segment",
+      "cancel": "Cancel",
+      "submit": "Create"
     }
   }
 }

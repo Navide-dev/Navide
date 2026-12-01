@@ -63,6 +63,10 @@ const lastKindByPane = new Map<string, NotifyKind>()
 // on markSeen (user switched to the pane), markActive (new turn superseded the
 // pending state), and forgetPane.
 const pendingPanes = ref(new Set<string>())
+// Which kinds each pending pane is waiting on, so clearAttention can drop an
+// attention while an unseen done keeps its badge. Kept in step with
+// pendingPanes.
+const pendingKinds = new Map<string, Set<NotifyKind>>()
 // Panes the user muted (pane context menu / header badge). A muted pane never
 // reaches the OS notification or the sound, but still counts toward the Dock
 // badge — like the global toggles, mute means "don't interrupt me", not "don't
@@ -104,6 +108,9 @@ function notifyPaneState(
 ): void {
   bindFocusListeners()
   pendingPanes.value.add(paneId)
+  const kinds = pendingKinds.get(paneId) ?? new Set<NotifyKind>()
+  kinds.add(kind)
+  pendingKinds.set(paneId, kinds)
   // Muted panes and the disabled toggle both short-circuit before dedup is
   // recorded, so unmuting / re-enabling lets the very next signal through
   // instead of treating it as a repeat.
@@ -128,6 +135,20 @@ function notifyPaneState(
 function markActive(paneId: string): void {
   lastKindByPane.delete(paneId)
   pendingPanes.value.delete(paneId)
+  pendingKinds.delete(paneId)
+}
+
+/** The condition behind a pane's attention is over (its Navide tools
+ *  connected again): drop that attention and its dedup record, so the next
+ *  one notifies again. An unseen done stays pending, badge and all. */
+function clearAttention(paneId: string): void {
+  if (lastKindByPane.get(paneId) === 'attention') lastKindByPane.delete(paneId)
+  const kinds = pendingKinds.get(paneId)
+  if (!kinds?.delete('attention')) return
+  if (kinds.size === 0) {
+    pendingKinds.delete(paneId)
+    pendingPanes.value.delete(paneId)
+  }
 }
 
 /** The user switched to this pane: clear its Dock badge pending state.
@@ -137,6 +158,7 @@ function markSeen(paneId: string): void {
   bindFocusListeners()
   if (!appFocused.value) return
   pendingPanes.value.delete(paneId)
+  pendingKinds.delete(paneId)
 }
 
 /** A pane's process is gone: drop its dedup and pending state. Mute is NOT
@@ -146,6 +168,7 @@ function markSeen(paneId: string): void {
 function forgetPane(paneId: string): void {
   lastKindByPane.delete(paneId)
   pendingPanes.value.delete(paneId)
+  pendingKinds.delete(paneId)
 }
 
 const pendingCount = computed(() => pendingPanes.value.size)
@@ -160,6 +183,7 @@ export function useSystemNotify() {
     setPaneMuted,
     notifyPaneState,
     markActive,
+    clearAttention,
     markSeen,
     forgetPane,
   }

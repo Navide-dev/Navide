@@ -56,6 +56,8 @@ interface HistoryReply {
   ok?: boolean
   error?: string
   start?: number
+  /** Whether the log holds turns before this page. */
+  has_older?: boolean
   turns?: HistoryTurn[]
 }
 
@@ -76,6 +78,10 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
   const maxTurns = new Map<string, number>()
   // Bumped by forget, so a read that lands after it is dropped.
   const generation = new Map<string, number>()
+  // Whether the log holds turns before the oldest one read back, as the read
+  // that brought that turn said. A log read from its end indexes turns by
+  // byte offset, so the oldest index being above 0 does not mean more.
+  const olderLeft = shallowReactive(new Map<string, boolean>())
 
   function stateFor(paneId: string): RichHistoryState {
     let st = history.get(paneId)
@@ -122,7 +128,7 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     const st = stateFor(paneId)
     if (st.busy) return
     const before = mode === 'older' ? firstSeq(paneId) : undefined
-    if (mode === 'older' && !before) return
+    if (mode === 'older' && (!before || olderLeft.get(paneId) === false)) return
     const gen = generation.get(paneId) ?? 0
     st.busy = true
     if (st.status === 'idle') st.status = 'loading'
@@ -145,6 +151,9 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
         maxTurns.set(paneId, cap)
       }
       const r = refFor(paneId)
+      const pageFirst = body.turns[0]?.index
+      const earlier = r.value.some((t) => t.seq !== undefined && (pageFirst === undefined || t.seq < pageFirst))
+      if (typeof body.has_older === 'boolean' && (mode === 'older' || !earlier)) olderLeft.set(paneId, body.has_older)
       r.value = mergeHistory(r.value, body.turns, mode, cap)
       st.status = 'ready'
       st.error = ''
@@ -223,7 +232,10 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     turnsFor: (paneId: string): readonly RichTurn[] => (byPane.get(paneId) ?? none).value,
     historyFor: (paneId: string): Readonly<RichHistoryState> => history.get(paneId) ?? idle,
     /** Whether the log holds turns before the oldest one shown. */
-    hasOlder: (paneId: string): boolean => (firstSeq(paneId) ?? 0) > 0,
+    hasOlder: (paneId: string): boolean => {
+      const first = firstSeq(paneId)
+      return first !== undefined && (olderLeft.get(paneId) ?? first > 0)
+    },
     /** An attached image's thumbnail as a data URL, '' when it cannot be read
      *  (read on this machine by the backend; it never leaves it). */
     imageUrl,
@@ -243,6 +255,7 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
       byPane.delete(paneId)
       history.delete(paneId)
       maxTurns.delete(paneId)
+      olderLeft.delete(paneId)
       generation.set(paneId, (generation.get(paneId) ?? 0) + 1)
     },
   }

@@ -118,7 +118,8 @@ schema. As of 0.2.39:
   `marketplace/registry/registry/manifest_v2.py`).
 - `backend.methods` and `backend.events`: the manifest schema (`backendNames`
   in `plugin-manifest-v2.schema.json`) and the Registry
-  (`_V2_BACKEND_NAME_RE`) still accept upper-case letters, so a camelCase
+  (`_V2_BACKEND_NAME_RE`) still accept upper-case letters (and, since 0.2.52,
+  underscores, so snake_case names such as `plans.list_docs` can be declared), so a camelCase
   method no tool names, such as `devmap.setStatus`, passes publishing and
   install and is then refused when the backend activates. Closing that gap in
   the schema is a separate change.
@@ -155,8 +156,8 @@ served by one of its views ([2.9](#29-view-served-tools-contributesagenttools)).
 
 A derived prefix in this list is refused (`AGENT_TOOL_PREFIX_RESERVED`):
 
-`channels_` `cli_` `commander_` `credentials_` `evolve_` `git_` `marketplace_`
-`mcp_` `memory_` `miniide_` `navide_` `pipeline_` `plan_` `plans_` `plugins_`
+`channels_` `cli_` `commander_` `credentials_` `evolve_` `git_` `group_`
+`marketplace_` `mcp_` `memory_` `miniide_` `navide_` `pipeline_` `plan_` `plans_` `plugins_`
 `preview_` `prompt_` `role_` `scheduler_` `share_` `ship_` `skills_` `stage_` `ui_`
 `window_` `workspace_`
 
@@ -166,6 +167,9 @@ tool cannot read as first-party.
 
 `commander_` holds the core `commander_*` tools (0.2.51: read-only commander
 views and a commander's own memory note).
+
+`group_` holds the core `group_*` tools (0.2.52: a member pane speaking in the
+group chats it belongs to).
 
 `ship_` holds the `ship_log_*` tools of the built-in `navide.shipped-log`
 backend plugin (0.2.44; `ship_log_config_register` and `ship_log_config_list`
@@ -177,6 +181,18 @@ names: `mcp_server/server.py` plus the plan and skills tools the built-in
 packages install). `test_every_live_core_tool_is_reserved` fails when a core
 tool exists that is neither listed nor under a reserved prefix; adding a core
 tool means adding it there (or giving it a reserved prefix).
+
+One narrow exception (0.2.52): a package whose id is in the reserved
+`navide.*` namespace may declare, as its own tools, the core tool names it
+owned before it left the App. They are pinned per id in
+`reserved-names-v1.json` (`firstPartyCoreToolNames`); today only
+`navide.plans` and its ten `plan_*` tools. No third-party package can carry a
+`navide.*` id (`isReservedPluginId`), so the prefix and core-name rules above
+are unchanged for every other package, and a `navide.*` package gets nothing
+beyond its own listed names (`navide.plans` still cannot declare `plans_*`
+or any other core name). While the core still serves those names itself it
+keeps them in tools/list and does not list the package's copies a second
+time; the declaration is the source of their schema.
 
 ### 2.4 Text rules
 

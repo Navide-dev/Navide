@@ -1,5 +1,7 @@
 # Local stand-in for the Messages API. Logs the whole request, asks for one Bash call, then says done.
-import json, sys
+# Each log line's "auth" names the credential the CLI sent, as a fingerprint only (never the value): "bearer:<fp>"
+# for an OAuth login (the account's own), "api-key:<fp>" for ANTHROPIC_API_KEY. acct.py failover compares it.
+import hashlib, json, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT, CMD, LOG = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 BG_IDS = set()  # ids of the background tool calls this stub answered with (rule "bg")
@@ -10,6 +12,11 @@ def branch(msgs):
     if "[分支回報]" not in t: return ""
     m = __import__("re").findall(r"訊號代碼是 ([0-9a-f]+)", t)
     return f"\n\n---BRANCH:{m[-1]}: true---" if m else ""
+def auth_fp(h):
+    v = h.get("authorization") or ""
+    if v.lower().startswith("bearer "): return "bearer:" + hashlib.sha256(v[7:].strip().encode()).hexdigest()[:12]
+    k = h.get("x-api-key")
+    return "api-key:" + hashlib.sha256(k.encode()).hexdigest()[:12] if k else None
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
@@ -26,7 +33,7 @@ class H(BaseHTTPRequestHandler):
         if force: os_.remove(LOG + ".force")
         done = "tool_result" in json.dumps(msgs) and not force
         with open(LOG, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": __import__("time").time(), "tools": has_tools, "done": done, "n": len(msgs), "messages": msgs}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"at": __import__("time").time(), "auth": auth_fp(self.headers), "tools": has_tools, "done": done, "n": len(msgs), "messages": msgs}, ensure_ascii=False) + "\n")
         tool = has_tools and not done and not __import__("os").path.exists(LOG + ".notool")
         rule_text = None; bg = None
         # rule "bg": answer with a Bash call that runs in the background; when it finishes Claude starts a turn of its own

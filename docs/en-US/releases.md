@@ -183,6 +183,12 @@ from then on an update signed by anyone else, or not signed at all, is refused.
    finishing or deleting it. With `WINDOWS_SIGN_LOCALLY` on, the draft waits
    for you instead: sign the Windows installers locally, which also mirrors
    the release, and publish it ([Windows code signing (local)](#windows-code-signing-local)).
+   Each packaging job also runs `scripts/check-platform-floor.mjs` on the
+   unpacked app, which fails the release if any binary asks for a newer OS
+   than the documented minimum: macOS 13 (Mach-O `minos`), glibc 2.35 (the
+   highest `GLIBC_x.y` an ELF file needs) or Windows 10.0 (PE OS and subsystem
+   versions). Raising a floor means changing the script's `FLOORS` and the
+   system requirements in `getting-started.md` together.
 6. Install the release DMG on a test Mac and the installers on a test Windows
    and Linux machine. Publish a newer patch release and use the in-app flow to
    verify check, download, restart, and the resulting app version.

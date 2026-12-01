@@ -29,6 +29,8 @@ import { isPublishDeepLink, parseDeepLink, type DeepLinkExtensionTarget, type De
 import { installMarketplaceFormListeners, restorePendingForms, showDeveloperPage, showMarketplaceForm } from './composables/useMarketplaceForms'
 import { buildWorkspaceGroups } from './lib/workspaceGroups'
 import { workspaceAliasKey } from './lib/workspaceAlias'
+import { planSaveErrorText } from './lib/planSaveError'
+import { dismissMcpToast, showMcpToast } from './lib/mcpToast'
 import { createStageWidthCap, type CappablePane } from './lib/stageWidthCap'
 import { buildPaneLineage, effectiveParents, lineageHandoff, rekeyChildren, withDescendants } from './lib/paneLineage'
 import { pluginWindowWithoutBackendText } from './lib/pluginWindowWithoutBackend'
@@ -246,8 +248,9 @@ import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
 import type { RemoteOpenRequest } from './components/RemoteDevcontainerDialog.vue'
 import { SSH_TERMINAL, newSshTmuxSession, sshFailureReason, sshTargetFields, sshTargetLabel, sshTmuxSessionField, type SshRemoteTarget } from './composables/useSshRemotePrefs'
-import { arenaPaneName, candidatesToStop, type ArenaRun, type ArenaStatus } from './lib/arena'
-import type { ArenaPrefill, ArenaStartRequest } from './components/ArenaStartDialog.vue'
+import { answerPaneName, answerSlot, answersOverTime, carryOnTask, createAnswerQueue, releasablePanes, stopAnswerer, type AdoptDest, type ArenaAnswerExtra, type ArenaCompareRow, arenaPaneName, candidatesToStop, splitArenaRuns, type ArenaAnswerRun, type ArenaAnswerStatusReply, type ArenaEstimate, type ArenaRun, type ArenaStatus } from './lib/arena'
+import type { ArenaOpenPane, ArenaPrefill, ArenaStartRequest } from './components/ArenaStartDialog.vue'
+import type { ArenaPick } from './components/ArenaAnswererPicker.vue'
 import { injectStandaloneTask, standaloneKickoffVerdict, type StandaloneKickoffEvidence, type StandaloneTaskInjectionDeps } from './lib/standalonePaneTask'
 import { acceptStartupTrust } from './lib/startupTrust'
 import { clearUpdatePrompt, updatePromptState, type UpdatePromptOutcome } from './lib/updatePrompt'
@@ -552,6 +555,7 @@ const ArenaStartDialog = defineAsyncComponent(() => import('./components/ArenaSt
 const RemoteDevcontainerDialog = defineAsyncComponent(() => import('./components/RemoteDevcontainerDialog.vue'))
 const SshRemoteDialog = defineAsyncComponent(() => import('./components/SshRemoteDialog.vue'))
 const ArenaPanel = defineAsyncComponent(() => import('./components/ArenaPanel.vue'))
+const ArenaAnswerBoard = defineAsyncComponent(() => import('./components/ArenaAnswerBoard.vue'))
 const AccountFollowSwitchDialog = defineAsyncComponent(() => import('./components/AccountFollowSwitchDialog.vue'))
 const PipelineManagerModal = defineAsyncComponent(() => import('./components/PipelineManagerModal.vue'))
 const AnnouncementsPanel = defineAsyncComponent(() => import('./components/AnnouncementsPanel.vue'))
@@ -10125,9 +10129,20 @@ async function reconnectPaneMcp(paneId: string): Promise<void> {
   }
   const pane = panes.value.find((p) => p.id === paneId)
   if (pane?.agentKey === 'claude' && messagingHoldKey(paneId) === null) {
-    if (await injectPane(paneId, MCP_RECONNECT_COMMAND, 'mcp-reconnect', true)) return
+    if (await injectPane(paneId, MCP_RECONNECT_COMMAND, 'mcp-reconnect', true)) {
+      mcpReconnected(paneId)
+      return
+    }
   }
-  await rebuildPaneViaResume(paneId, { freshWhenNoTranscript: true })
+  if (await rebuildPaneViaResume(paneId, { freshWhenNoTranscript: true }) === undefined) mcpReconnected(paneId)
+}
+
+/** A pane's Navide tools are back (or the user's reconnect went in): its toast
+ *  goes, and so does the attention it raised — only that; an unseen done
+ *  keeps its badge. */
+function mcpReconnected(paneId: string): void {
+  dismissMcpToast(notifyRestore, paneId)
+  sysNotify.clearAttention(paneId)
 }
 
 /** Claude Code's in-place reconnect of Navide's server (wiring SERVER_NAME). */
@@ -19345,12 +19360,8 @@ backend.on('mcp.never_connected', (raw) => {
   const name = ev.name || pane.messagingName || pane.agentLabel
   const title = i18n.global.t('pane.terminal.mcp-never-connected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-never-connected-body', { name })
-  notifyRestore.toast(body, {
-    type: 'error',
-    title,
-    duration: 15000,
-    action: { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } },
-  })
+  showMcpToast(notifyRestore, paneId, title, body,
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 
@@ -19365,12 +19376,8 @@ backend.on('mcp.disconnected', (raw) => {
   const name = ev.name || pane.messagingName || pane.agentLabel
   const title = i18n.global.t('pane.terminal.mcp-disconnected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-disconnected-body', { name })
-  notifyRestore.toast(body, {
-    type: 'error',
-    title,
-    duration: 15000,
-    action: { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } },
-  })
+  showMcpToast(notifyRestore, paneId, title, body,
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 
@@ -19390,11 +19397,14 @@ backend.on('agent_msg.parked_overdue', (raw) => {
   })
 })
 
-// That pane reached the server after all (a manual /mcp, a rebuild).
+// That pane reached the server after all (a manual /mcp, a rebuild): its
+// toast and the attention it raised go at once.
 backend.on('mcp.connected', (raw) => {
   const ev = raw as { pane_id?: string }
   const pane = panes.value.find((p) => p.id === ev?.pane_id)
-  if (pane) pane.mcpNeverConnected = false
+  if (!pane) return
+  mcpReconnected(pane.id)
+  pane.mcpNeverConnected = false
 })
 
 // A sending window withdrew a message before it went in. Every window sees the
@@ -25197,7 +25207,7 @@ function openTurnStats(): void {
 // candidate's worktree as the pane's folder, and the task is typed into all of
 // them at once. Limits are enforced here: arena.status reads the cost ledger
 // per worktree, and a candidate over its time or budget is interrupted.
-const { arenaEnabled } = useArenaPrefs()
+const { arenaEnabled, multiAnswerEnabled } = useArenaPrefs()
 const arenaRuns = ref<ArenaRun[]>([])
 const arenaStartOpen = ref(false)
 const arenaStartWorkspace = ref('')
@@ -25218,17 +25228,21 @@ function arenaPaneLive(paneId: string, worktree: string): boolean {
 }
 
 async function loadArenaRuns(): Promise<void> {
-  if (!arenaEnabled.value || !currentWorkspace.value) {
+  if ((!arenaEnabled.value && !multiAnswerEnabled.value) || !currentWorkspace.value) {
     arenaRuns.value = []
+    answerRuns.value = []
     return
   }
-  const resp = await sendQuiet<{ ok: boolean; runs?: ArenaRun[] }>('arena.list', { workspace_path: currentWorkspace.value })
-  arenaRuns.value = resp?.ok ? (resp.runs ?? []) : []
+  const resp = await sendQuiet<{ ok: boolean; runs?: (ArenaRun | ArenaAnswerRun)[] }>('arena.list', { workspace_path: currentWorkspace.value })
+  const split = splitArenaRuns(resp?.ok ? (resp.runs ?? []) : [])
+  arenaRuns.value = arenaEnabled.value ? split.code : []
+  answerRuns.value = multiAnswerEnabled.value ? split.answer : []
 }
-watch([arenaEnabled, currentWorkspace], () => { void loadArenaRuns() }, { immediate: true })
+watch([arenaEnabled, multiAnswerEnabled, currentWorkspace], () => { void loadArenaRuns() }, { immediate: true })
 
 function openArenaStart(workspace?: string, prefill?: ArenaPrefill): void {
-  if (!arenaEnabled.value) return
+  const wantsAnswer = prefill?.mode === 'answer'
+  if (wantsAnswer ? !multiAnswerEnabled.value : !arenaEnabled.value) return
   arenaStartWorkspace.value = workspace || currentWorkspace.value
   arenaPrefill.value = prefill ?? null
   arenaStartError.value = ''
@@ -25398,6 +25412,7 @@ function arenaKickoff(run: ArenaRun): string {
 }
 
 async function startArena(req: ArenaStartRequest): Promise<void> {
+  if (req.mode === 'answer') return startAnswerRun(req)
   arenaStartBusy.value = true
   arenaStartError.value = ''
   try {
@@ -25467,9 +25482,10 @@ async function stopArenaRun(runId: string): Promise<void> {
 
 let arenaPolling = false
 async function pollArena(): Promise<void> {
-  if (arenaPolling || !arenaEnabled.value) return
+  if (arenaPolling || (!arenaEnabled.value && !multiAnswerEnabled.value)) return
   arenaPolling = true
   try {
+    await pollAnswerRuns()
     for (const run of arenaRuns.value) {
       const watched = run.id === arenaPanelRunId.value && arenaPanelOpen.value
       const live = run.state === 'running' && run.candidates.some((c) => !c.stopped && c.pane_id && arenaPaneLive(c.pane_id, c.worktree))
@@ -25486,7 +25502,395 @@ async function pollArena(): Promise<void> {
 const arenaPollTimer = window.setInterval(() => { void pollArena() }, ARENA_POLL_MS)
 onUnmounted(() => window.clearInterval(arenaPollTimer))
 
-registerCommand('workbench.action.startModelArena', () => openArenaStart())
+registerCommand('workbench.action.startModelArena', () => openArenaStart(undefined, { mode: 'code' }))
+
+// ── Ask several (arena answer mode, plan c2c210) ────────────────────────────
+// One question to 2-4 panes, no git. New answerers are opened here like code
+// candidates (cwd = the workspace); a pane the user picks is borrowed: the
+// question goes through the ordinary message queue, so it waits until that
+// pane is idle, and the pane is never interrupted or closed by the run. Each
+// answerer is armed (arena.answer_arm) once its question is in; the backend
+// files the reply from the pane's next turn end and says so with
+// arena.answer_update.
+const answerRuns = ref<ArenaAnswerRun[]>([])
+const answerBoardOpen = ref(false)
+const answerBoardRunId = ref('')
+const answerStatus = ref<ArenaAnswerStatusReply | null>(null)
+/** Panes this window opened for an answer run: the only ones a stop may
+ *  interrupt (the record's own `owned` flag sits in the repository). */
+const answerOwnedPanes = new Set<string>()
+/** Questions still queued for borrowed panes, so a stop can take them back. */
+const answerQueue = createAnswerQueue((id) => messaging.cancelMessage(id))
+
+const answerOpenPanes = computed<ArenaOpenPane[]>(() =>
+  panes.value
+    .filter((p) => normWs(p.workspacePath) === normWs(currentWorkspace.value) && p.agentKey !== 'terminal')
+    .map((p) => ({ id: p.id, name: messaging.nameOf(p.id) || p.customName || p.autoName || p.agentKey, agentKey: p.agentKey, model: p.model || '' }))
+)
+
+/** arena.estimate for the start dialog (advice only; null on failure). */
+async function estimateAnswers(payload: Record<string, unknown>): Promise<ArenaEstimate | null> {
+  const reply = await sendQuiet<ArenaEstimate & { ok: boolean }>('arena.estimate', payload, 30_000)
+  return reply?.ok ? reply : null
+}
+
+function answerPaneLive(paneId: string): boolean {
+  return !!paneId && panes.value.some((p) => p.id === paneId)
+}
+
+function openAnswerBoard(runId?: string): void {
+  if (!multiAnswerEnabled.value) return
+  answerBoardRunId.value = runId || answerRuns.value[0]?.id || ''
+  answerStatus.value = null
+  answerBoardOpen.value = true
+  void pollArena()
+}
+
+/** The question a pane was last asked by the user: its last submitted prompt
+ *  unless that was an injected message, else its kickoff task. */
+function lastQuestionOf(paneId: string): string {
+  const pane = panes.value.find((p) => p.id === paneId)
+  const typed = ((paneRefs[paneId]?.lastSubmittedPrompt as (() => string) | undefined)?.() ?? '').trim()
+  if (typed && !isInjectedMessageText(typed)) return typed
+  return pane?.kickoffPrompt || ''
+}
+
+/** "Ask several" from a pane (header button, right-click, ⌥⌘M on the
+ *  focused pane) or from nowhere (＋ menu). */
+function openMultiAnswer(paneId?: string, workspace?: string): void {
+  const pane = paneId ? panes.value.find((p) => p.id === paneId) : undefined
+  openArenaStart(workspace || currentWorkspace.value, pane
+    ? { mode: 'answer', task: lastQuestionOf(pane.id), agent: pane.agentKey === 'terminal' ? undefined : pane.agentKey, model: pane.model || '', sourcePaneId: pane.id }
+    : { mode: 'answer' })
+}
+
+async function failAnswer(run: ArenaAnswerRun, cid: string, reason: string, stopped = ''): Promise<void> {
+  await sendQuiet('arena.answer_fail', { workspace_path: run.workspace, run_id: run.id, candidate: cid, reason, stopped })
+}
+
+async function armAnswer(run: ArenaAnswerRun, cid: string, paneId: string): Promise<void> {
+  const resp = await sendQuiet<{ ok: boolean; error?: string }>('arena.answer_arm', { workspace_path: run.workspace, run_id: run.id, candidate: cid, pane_id: paneId })
+  if (!resp?.ok) await failAnswer(run, cid, resp?.error || 'arm failed')
+}
+
+/** Wait for a queued message to go in; its final status. */
+async function messageSettled(msgId: number, limitMs: number): Promise<string> {
+  const until = Date.now() + limitMs
+  for (;;) {
+    const status = messaging.messages.value.find((m) => m.id === msgId)?.status ?? 'failed'
+    if (status === 'delivered' || status === 'failed' || status === 'cancelled') return status
+    if (Date.now() > until) return 'timeout'
+    await new Promise((resolve) => window.setTimeout(resolve, 500))
+  }
+}
+
+async function startAnswerRun(req: ArenaStartRequest): Promise<void> {
+  arenaStartBusy.value = true
+  arenaStartError.value = ''
+  try {
+    const resp = await backend.send<{ ok: boolean; run?: ArenaAnswerRun; error?: string }>('arena.start', {
+      mode: 'answer',
+      workspace_path: req.workspace,
+      task: req.task,
+      time_limit_min: req.timeLimitMin,
+      budget_usd: req.budgetUsd,
+      source_pane_id: req.sourcePaneId,
+      candidates: req.answerers.map((a) => ({ agent: a.agent, model: a.model, pane_id: a.paneId || '', account: a.account || '', est_tokens: a.estTokens || 0 })),
+    }, 30_000)
+    const run = resp.payload?.run
+    if (!resp.ok || !resp.payload?.ok || !run) {
+      const err = resp.payload?.error || resp.error
+      arenaStartError.value = (typeof err === 'string' ? err : err?.message) || i18n.global.t('arena.start.failed')
+      return
+    }
+    arenaStartOpen.value = false
+    await loadArenaRuns()
+    openAnswerBoard(run.id)
+    await dispatchAnswerRun(run, NOTICE_SENDER)
+  } catch (err) {
+    arenaStartError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    arenaStartBusy.value = false
+  }
+}
+
+/** Type a fresh run's question into its answerers: open the new panes one
+ *  after another (as the code arena does), type into all of them together,
+ *  and queue it for the borrowed ones under `sender` — Navide for the
+ *  dialog, the asking pane's own name for cli_multi_ask. Each answerer is
+ *  armed once its question is in. */
+async function dispatchAnswerRun(run: ArenaAnswerRun, sender: string): Promise<void> {
+  const limitMs = Math.max(1, run.time_limit_min || 15) * 60_000
+  // Open the new panes one after another (as the code arena does), then
+  // type the question into all of them together.
+  const opened: { id: string; paneId: string }[] = []
+  for (const cand of run.candidates) {
+    if (!cand.owned) continue
+    const paneId = await createStandaloneRequestedPane(run.workspace, {
+      agentKey: cand.agent,
+      name: answerPaneName(run.id, cand),
+      task: '',
+      model: cand.model || undefined,
+      // The account the user picked (or took from the estimate's advice);
+      // the default slot opens like any new pane.
+      profileId: cand.account && cand.account !== '__default__' ? cand.account : undefined,
+    })
+    if (!paneId) {
+      await failAnswer(run, cand.id, i18n.global.t('arena.answer.pane-failed'))
+      continue
+    }
+    answerOwnedPanes.add(paneId)
+    opened.push({ id: cand.id, paneId })
+    await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: cand.id, pane_id: paneId })
+  }
+  for (const { id, paneId } of opened) {
+    void injectStandaloneTask(paneId, run.task, 'arena-answer', standaloneTaskDeps())
+      .catch(() => false)
+      .then((ok) => (ok ? armAnswer(run, id, paneId) : failAnswer(run, id, i18n.global.t('arena.answer.send-failed'))))
+  }
+  for (const cand of run.candidates) {
+    if (cand.owned) continue
+    const to = messaging.nameOf(cand.pane_id)
+    if (!to || !answerPaneLive(cand.pane_id)) {
+      await failAnswer(run, cand.id, i18n.global.t('arena.answer.pane-gone'))
+      continue
+    }
+    const msg = messaging.sendMessage(sender, to, run.task, { includeReplyHint: false })
+    answerQueue.track(run.id, cand.id, msg.id)
+    // A stop records its reason first; the backend keeps the first reason,
+    // so a "send failed" for a question the stop took back changes nothing.
+    void messageSettled(msg.id, limitMs).then((status) => {
+      answerQueue.settle(run.id, cand.id)
+      return status === 'delivered'
+        ? armAnswer(run, cand.id, cand.pane_id)
+        : failAnswer(run, cand.id, i18n.global.t('arena.answer.send-failed'))
+    })
+  }
+}
+
+// cli_multi_ask's run, started by the backend for a pane of this window: the
+// same typing as the dialog's, under the asking pane's name. Reached through
+// that tool only (ui_invoke refuses it, server.py _DEDICATED_CLOSE_ACTIONS).
+registerCommand('ui.arena.dispatchAnswerRun', async (args) => {
+  const a = (args ?? {}) as { workspace_path?: string; run_id?: string; sender?: string }
+  if (!multiAnswerEnabled.value) throw new Error('Ask several is switched off in Settings')
+  if (!a.workspace_path || !a.run_id || !a.sender) throw new Error('ui.arena.dispatchAnswerRun requires workspace_path, run_id and sender')
+  const listed = await sendQuiet<{ ok: boolean; runs?: (ArenaRun | ArenaAnswerRun)[] }>('arena.list', { workspace_path: a.workspace_path })
+  const run = splitArenaRuns(listed?.ok ? (listed.runs ?? []) : []).answer.find((r) => r.id === a.run_id)
+  // Only a run nobody has typed into yet: a second dispatch would ask twice.
+  if (!run || run.state !== 'running' || run.candidates.some((c) => c.status !== 'queued' || (c.owned && c.pane_id))) {
+    throw new Error(`no fresh Ask several run ${a.run_id}`)
+  }
+  if (normWs(run.workspace) === normWs(currentWorkspace.value)) void loadArenaRuns()
+  void dispatchAnswerRun(run, a.sender)
+  return { dispatched: true }
+})
+
+async function stopAnswerCandidate(runId: string, cid: string, reason: 'user' | 'time' = 'user'): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  const cand = run ? answerSlot(run, cid) : undefined
+  if (!run || !cand) return
+  const owned = !!cand.pane_id && answerOwnedPanes.has(cand.pane_id) && answerPaneLive(cand.pane_id)
+  await stopAnswerer({
+    runId,
+    cid,
+    queue: answerQueue,
+    fail: () => failAnswer(run, cid, i18n.global.t(`arena.state.stopped-${reason}`), reason),
+    interrupt: owned ? () => onInterrupt(cand.pane_id, { by: 'user' }) : undefined,
+  })
+  await loadArenaRuns()
+  void pollArena()
+}
+
+// ── Ask several, P3: votes, the compare table, a judge, a merger ──────────
+const answerReviewError = ref('')
+
+async function voteAnswer(runId: string, cid: string, on: boolean): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  if (!run) return
+  await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: cid, vote: on })
+  await loadArenaRuns()
+  void pollArena()
+}
+
+async function saveAnswerCompare(runId: string, rows: ArenaCompareRow[]): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  if (!run) return
+  await sendQuiet('arena.answer_compare_save', { workspace_path: run.workspace, run_id: run.id, rows })
+  await loadArenaRuns()
+  void pollArena()
+}
+
+/** Put `text` in front of one answerer (a judge or a merger here): a pane
+ *  opened for it, or a borrowed one through the message queue, then arm it
+ *  once the text is in — the same rule as the answerers' own question. */
+async function deliverToAnswerer(run: ArenaAnswerRun, sid: string, slot: ArenaAnswerExtra, text: string): Promise<void> {
+  if (slot.owned) {
+    const paneId = await createStandaloneRequestedPane(run.workspace, {
+      agentKey: slot.agent,
+      name: answerPaneName(run.id, { id: sid, agent: slot.agent, model: slot.model }),
+      task: '',
+      model: slot.model || undefined,
+    })
+    if (!paneId) return failAnswer(run, sid, i18n.global.t('arena.answer.pane-failed'))
+    answerOwnedPanes.add(paneId)
+    await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: sid, pane_id: paneId })
+    const ok = await injectStandaloneTask(paneId, text, 'arena-review', standaloneTaskDeps()).catch(() => false)
+    return ok ? armAnswer(run, sid, paneId) : failAnswer(run, sid, i18n.global.t('arena.answer.send-failed'))
+  }
+  const to = messaging.nameOf(slot.pane_id)
+  if (!to || !answerPaneLive(slot.pane_id)) return failAnswer(run, sid, i18n.global.t('arena.answer.pane-gone'))
+  const msg = messaging.sendMessage(NOTICE_SENDER, to, text, { includeReplyHint: false })
+  answerQueue.track(run.id, sid, msg.id)
+  const status = await messageSettled(msg.id, Math.max(1, run.time_limit_min || 15) * 60_000)
+  answerQueue.settle(run.id, sid)
+  return status === 'delivered'
+    ? armAnswer(run, sid, slot.pane_id)
+    : failAnswer(run, sid, i18n.global.t('arena.answer.send-failed'))
+}
+
+async function askAnswerReview(runId: string, kind: 'judge' | 'merge', pick: ArenaPick, instruction = ''): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  if (!run) return
+  answerReviewError.value = ''
+  const reply = await sendQuiet<{ ok: boolean; run?: ArenaAnswerRun; slot?: string; prompt?: string; error?: string }>(`arena.${kind}_start`, {
+    workspace_path: run.workspace,
+    run_id: run.id,
+    agent: pick.agent,
+    model: pick.model,
+    pane_id: pick.paneId,
+    instruction,
+  }, 30_000)
+  const fresh = reply?.run
+  const slot = fresh && reply?.slot ? answerSlot(fresh, reply.slot) : undefined
+  if (!reply?.ok || !fresh || !slot || !reply.prompt || !('kind' in slot)) {
+    answerReviewError.value = reply?.error || i18n.global.t('arena.answer.review-failed')
+    return
+  }
+  await loadArenaRuns()
+  void pollArena()
+  await deliverToAnswerer(fresh, slot.id, slot, reply.prompt)
+  void pollArena()
+}
+
+async function stopAnswerRun(runId: string): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  for (const cand of run?.candidates ?? []) {
+    if (cand.status === 'queued' || cand.status === 'answering') await stopAnswerCandidate(runId, cand.id)
+  }
+}
+
+/** "Use this one", first cut: the answer goes to the clipboard and the run
+ *  records which one was taken. */
+/** "Use this one" (P4): the answer goes where the user chose on the board,
+ *  after seeing it there. Back to the source pane and into a borrowed pane it
+ *  goes through the message queue, like any message: queued, never typed
+ *  over a busy pane, never interrupting it. */
+async function adoptAnswer(runId: string, cid: string, text: string, dest: AdoptDest, pick: ArenaPick | null): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  if (!run) return
+  answerReviewError.value = ''
+  const t = i18n.global.t
+  const queue = (paneId: string, body: string): boolean => {
+    const to = messaging.nameOf(paneId)
+    if (!to || !answerPaneLive(paneId)) return false
+    messaging.sendMessage(NOTICE_SENDER, to, body, { includeReplyHint: false })
+    return true
+  }
+  let ok = true
+  if (dest === 'copy') {
+    await navigator.clipboard.writeText(text).catch(() => { ok = false })
+  } else if (dest === 'source') {
+    // The record sits in the repository: its source pane is taken only when
+    // it is a pane of this run's own workspace (the board showed its name).
+    ok = answerSourcePane(run) !== null && queue(run.source_pane_id, text)
+  } else if (dest === 'new-pane') {
+    const task = carryOnTask(run.task, text, t('arena.answer.carry-on'))
+    if (pick?.paneId) {
+      ok = queue(pick.paneId, task)
+    } else {
+      ok = !!await createStandaloneRequestedPane(run.workspace, {
+        agentKey: pick?.agent || 'claude',
+        name: `ask-${run.id}-next`,
+        task,
+        model: pick?.model || undefined,
+      })
+    }
+  } else if (dest === 'plan') {
+    const reply = await sendQuiet<{ ok: boolean; rel_path?: string; error?: string; error_code?: string }>('arena.answer_save_plan', {
+      workspace_path: run.workspace, run_id: run.id, candidate: cid,
+    }, 60_000)
+    ok = !!reply?.ok
+    if (!ok) {
+      answerReviewError.value = reply?.error_code
+        ? planSaveErrorText(t, reply.error_code, reply.error || '')
+        : reply?.error || t('arena.answer.adopt-failed')
+    }
+  } else if (dest === 'code-arena') {
+    answerBoardOpen.value = false
+    openArenaStart(run.workspace, { mode: 'code', task: carryOnTask(run.task, text, t('arena.answer.carry-on')) })
+  }
+  if (!ok) {
+    answerReviewError.value ||= t('arena.answer.adopt-failed')
+    return
+  }
+  await sendQuiet('arena.update', { workspace_path: run.workspace, run_id: run.id, candidate: cid, adopted: true, adopted_to: dest })
+  await loadArenaRuns()
+  void pollArena()
+}
+
+/** The board's clean-up: release the panes this run opened (the same guarded
+ *  reclaim the status bar uses; a pane busy or being typed in is refused) and
+ *  close the run. Borrowed panes are never in the list. */
+async function cleanupAnswerRun(runId: string, paneIds: string[]): Promise<void> {
+  const run = answerRuns.value.find((r) => r.id === runId)
+  if (!run) return
+  const allowed = new Set(releasablePanes(run, (id) => messaging.nameOf(id)).map((r) => r.paneId))
+  const targets = paneIds.filter((id) => allowed.has(id))
+  if (targets.length) await reclaimPanesNow(targets, true)
+  await sendQuiet('arena.cleanup', { workspace_path: run.workspace, run_id: run.id })
+  await loadArenaRuns()
+  void pollArena()
+}
+
+/** The pane a run's question came from, when it is still open in the run's
+ *  own workspace: {id, name}; null otherwise. */
+function answerSourcePane(run: ArenaAnswerRun): { id: string; name: string } | null {
+  const pane = panes.value.find((p) => p.id === run.source_pane_id)
+  if (!pane || normWs(pane.workspacePath) !== normWs(run.workspace)) return null
+  return { id: pane.id, name: messaging.nameOf(pane.id) || pane.customName || pane.autoName || pane.agentKey }
+}
+
+const answerSource = computed(() => {
+  const run = answerRuns.value.find((r) => r.id === answerBoardRunId.value)
+  return run ? answerSourcePane(run) : null
+})
+
+const answerReleasable = computed(() => {
+  const run = answerRuns.value.find((r) => r.id === answerBoardRunId.value)
+  return run ? releasablePanes(run, (id) => (answerPaneLive(id) ? messaging.nameOf(id) : null)) : []
+})
+
+async function pollAnswerRuns(): Promise<void> {
+  for (const run of answerRuns.value) {
+    const watched = answerBoardOpen.value && run.id === answerBoardRunId.value
+    if (!watched && run.state !== 'running') continue
+    const status = await sendQuiet<ArenaAnswerStatusReply & { ok: boolean }>('arena.status', { workspace_path: run.workspace, run_id: run.id })
+    if (!status?.ok) continue
+    if (watched) answerStatus.value = status
+    for (const hit of answersOverTime(status)) await stopAnswerCandidate(run.id, hit.id, 'time')
+  }
+}
+
+backend.on('arena.answer_update', (raw) => {
+  const ev = raw as { workspace_path?: string; run_id?: string; run?: ArenaAnswerRun }
+  if (!ev?.run || normWs(ev.workspace_path || '') !== normWs(currentWorkspace.value)) return
+  const at = answerRuns.value.findIndex((r) => r.id === ev.run_id)
+  if (at >= 0) answerRuns.value.splice(at, 1, ev.run)
+  if (answerBoardOpen.value && answerBoardRunId.value === ev.run_id) void pollArena()
+})
+
+registerCommand('workbench.action.startMultiAnswer', () => openMultiAnswer(focusPaneId.value || undefined))
 
 /** Right-click → "Compare this task across models…": the pane's CLI and model
  *  pre-picked as candidate A, its kickoff task (if it had one) as the task. */
@@ -26982,8 +27386,38 @@ function paneIsCommander(p: ActivePane): boolean {
     :prefill="arenaPrefill"
     :busy="arenaStartBusy"
     :error="arenaStartError"
+    :code-enabled="arenaEnabled"
+    :answer-enabled="multiAnswerEnabled"
+    :open-panes="answerOpenPanes"
+    :estimate="estimateAnswers"
     @start="startArena"
     @cancel="arenaStartOpen = false"
+  />
+  <ArenaAnswerBoard
+    v-if="answerBoardOpen"
+    :open="answerBoardOpen"
+    :runs="answerRuns"
+    :run-id="answerBoardRunId"
+    :status="answerStatus"
+    :pane-alive="answerPaneLive"
+    @close="answerBoardOpen = false"
+    @select-run="(id) => { answerBoardRunId = id; answerStatus = null; void pollArena() }"
+    @focus-pane="(id) => { answerBoardOpen = false; selectPane(id, { userInitiated: true }) }"
+    @stop="(rid, cid) => void stopAnswerCandidate(rid, cid)"
+    @stop-all="(rid) => void stopAnswerRun(rid)"
+    @adopt="(rid, cid, text, dest, pick) => void adoptAnswer(rid, cid, text, dest, pick)"
+    @cleanup="(rid, ids) => void cleanupAnswerRun(rid, ids)"
+    :code-enabled="arenaEnabled"
+    :releasable="answerReleasable"
+    :source-pane="answerSource"
+    :agent-specs="enabledAgentSpecs"
+    :open-panes="answerOpenPanes"
+    :estimate="estimateAnswers"
+    :error="answerReviewError"
+    @vote="(rid, cid, on) => void voteAnswer(rid, cid, on)"
+    @save-compare="(rid, rows) => void saveAnswerCompare(rid, rows)"
+    @judge="(rid, pick) => void askAnswerReview(rid, 'judge', pick)"
+    @merge="(rid, pick, text) => void askAnswerReview(rid, 'merge', pick, text)"
   />
   <ArenaPanel
     v-if="arenaPanelOpen"
@@ -27303,8 +27737,11 @@ function paneIsCommander(p: ActivePane): boolean {
       @rename-workspace="onRenameWorkspace"
       @install-cli="(p) => void promptCliInstall(p.agentKey, p.label, undefined, true)"
       :arena-runs="arenaEnabled ? arenaRuns.length : 0"
+      :answer-runs="multiAnswerEnabled ? answerRuns.length : 0"
       @arena-start="(ws) => openArenaStart(ws)"
       @arena-panel="() => openArenaPanel()"
+      @multi-answer="(ws) => openMultiAnswer(undefined, ws)"
+      @answer-board="() => openAnswerBoard()"
       :collapsed="leftPanelCollapsed"
       :views="shellLayout.slots.left.views"
       @update:collapsed="setLeftCollapsed"
@@ -27790,6 +28227,7 @@ function paneIsCommander(p: ActivePane): boolean {
           :ssh-resume-missed-dismiss="() => { p.sshResumeMissed = false }"
           :ssh-reconnect="() => reconnectSshPane(p.id)"
           :role-key="p.roleKey"
+          :ask-several="multiAnswerEnabled && p.agentKey !== 'terminal' ? () => openMultiAnswer(p.id) : undefined"
           :roles="rolesApi.roles.value"
           :set-role="p.origin === 'pipeline' ? undefined : (key: string) => onSetRole(p.id, key)"
           @set-focus="(ev) => onSetFocus(p.id, ev, stageSurfaceOrderedIds)"
@@ -28312,9 +28750,16 @@ function paneIsCommander(p: ActivePane): boolean {
           :title="$t('commander.action.upgrade-tooltip')"
           @click="commanders.openCreate(paneCtxMenu!.paneId); closePaneCtxMenu()"
         >{{ $t('commander.action.upgrade') }}</div>
-        <template v-if="arenaEnabled && paneCtxView && paneCtxView.agentKey !== 'terminal'">
+        <template v-if="(arenaEnabled || multiAnswerEnabled) && paneCtxView && paneCtxView.agentKey !== 'terminal'">
           <div class="pane-ctx-sep"></div>
           <div
+            v-if="multiAnswerEnabled"
+            class="pane-ctx-item"
+            data-testid="ctx-multi-answer"
+            @click="openMultiAnswer(paneCtxMenu!.paneId); closePaneCtxMenu()"
+          >{{ $t('arena.answer.ctx') }}</div>
+          <div
+            v-if="arenaEnabled"
             class="pane-ctx-item"
             data-testid="ctx-arena"
             @click="openArenaFromPane(paneCtxMenu!.paneId); closePaneCtxMenu()"

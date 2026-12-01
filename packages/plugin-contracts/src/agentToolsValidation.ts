@@ -38,7 +38,7 @@ export function agentToolViewId(method: unknown): string | null {
 /** Prefixes no plugin may derive. `navide_` is reserved on top of the design list (impersonation), and so
  *  are the prefixes the built-in packages derive (`git_`, `plans_`, `miniide_`). */
 export const RESERVED_TOOL_PREFIXES = [
-  'channels_', 'cli_', 'commander_', 'credentials_', 'evolve_', 'git_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
+  'channels_', 'cli_', 'commander_', 'credentials_', 'evolve_', 'git_', 'group_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
   'plan_', 'plans_', 'plugins_', 'preview_', 'prompt_', 'role_', 'scheduler_', 'share_', 'ship_', 'skills_', 'stage_', 'ui_',
   'window_', 'workspace_',
 ] as const
@@ -51,7 +51,7 @@ export const CORE_TOOL_NAMES = [
   'cli_answer_prompt', 'cli_cancel_message', 'cli_check_message', 'cli_close_agent', 'cli_extensions_list',
   'cli_failover_state',
   'cli_get_status', 'cli_inbox_summary', 'cli_interrupt', 'cli_list_sessions', 'cli_list_targets',
-  'cli_message_log', 'cli_open_agent', 'cli_pending_incoming', 'cli_permission_settings', 'cli_place_pane',
+  'cli_message_log', 'cli_multi_ask', 'cli_open_agent', 'cli_pending_incoming', 'cli_permission_settings', 'cli_place_pane',
   'cli_read_incoming', 'cli_read_log', 'cli_reclaim_agent', 'cli_rename_pane', 'cli_send', 'cli_send_and_wait', 'cli_set_model', 'cli_token_stats',
   'cli_usage', 'cli_wait_idle', 'cli_whoami',
   'channels_bind', 'channels_bindings', 'channels_bot_add_fill', 'channels_bot_add_open', 'channels_bot_remove_request',
@@ -60,6 +60,8 @@ export const CORE_TOOL_NAMES = [
   'channels_status', 'channels_unbind',
   'commander_get', 'commander_list', 'commander_memory_append', 'commander_tree',
   'credentials_findings', 'credentials_list', 'evolve_report', 'evolve_retro',
+  'group_intervene', 'group_list', 'group_moderate_converge', 'group_moderate_end',
+  'group_moderate_next', 'group_moderate_start', 'group_pass', 'group_read', 'group_say', 'group_summary',
   'marketplace_detail',
   'marketplace_developer_application_fill', 'marketplace_developer_application_open',
   'marketplace_developer_status', 'marketplace_open', 'marketplace_publish_fill', 'marketplace_publish_open',
@@ -69,8 +71,8 @@ export const CORE_TOOL_NAMES = [
   'marketplace_testplace_invite_fill', 'marketplace_testplace_invite_open', 'mcp_list', 'memory_list',
   'pipeline_abort', 'pipeline_define', 'pipeline_gate', 'pipeline_graph', 'pipeline_import_n8n',
   'pipeline_list', 'pipeline_next', 'pipeline_reset', 'pipeline_restart', 'pipeline_restart_from',
-  'pipeline_resume', 'pipeline_start', 'pipeline_status', 'plan_add_note', 'plan_add_todo', 'plan_create',
-  'plan_list', 'plan_read', 'plan_update_stage', 'plan_update_todo',
+  'pipeline_resume', 'pipeline_start', 'pipeline_status', 'plan_add_note', 'plan_add_todo', 'plan_check_blocks',
+  'plan_create', 'plan_list', 'plan_read', 'plan_remove_block', 'plan_set_block', 'plan_update_stage', 'plan_update_todo',
   'plugins_developer_backend_call', 'plugins_developer_mode_open',
   'plugins_disable', 'plugins_disable_all', 'plugins_enable',
   'plugins_install_file_fill', 'plugins_install_file_open',
@@ -87,6 +89,34 @@ export const CORE_TOOL_NAMES = [
   'workspace_close',
   'workspace_list', 'workspace_open', 'workspace_switch',
 ] as const
+
+/**
+ * The core tool names a first-party package may declare as its own agent
+ * tools: the names it owned before it left the App (0.2.52). Only an id in the
+ * reserved `navide.*` namespace, which no third-party package can carry
+ * (isReservedPluginId), can be listed, so the prefix and core-name rules stay
+ * unchanged for every other package. Until the core stops serving these names
+ * itself, the core keeps them in tools/list and the package's declaration is
+ * the source of their schema (docs/en-US/plugin-development-v2.md).
+ */
+export const FIRST_PARTY_CORE_TOOL_NAMES: Readonly<Record<string, readonly string[]>> = {
+  'navide.plans': [
+    'plan_list',
+    'plan_read',
+    'plan_create',
+    'plan_update_stage',
+    'plan_update_todo',
+    'plan_add_note',
+    'plan_add_todo',
+    'plan_set_block',
+    'plan_remove_block',
+    'plan_check_blocks',
+  ],
+}
+
+function isFirstPartyCoreToolName(name: string, pluginId: string): boolean {
+  return pluginId.startsWith('navide.') && (FIRST_PARTY_CORE_TOOL_NAMES[pluginId]?.includes(name) ?? false)
+}
 
 export type AgentToolNameError =
   | 'AGENT_TOOL_PREFIX_UNDERIVABLE'
@@ -136,6 +166,7 @@ export function validateAgentToolName(name: unknown, pluginId: unknown): AgentTo
   const prefix = deriveAgentToolPrefix(pluginId)
   if (prefix === null) return 'AGENT_TOOL_PREFIX_UNDERIVABLE'
   if (typeof name !== 'string' || !AGENT_TOOL_NAME_PATTERN.test(name)) return 'AGENT_TOOL_NAME_INVALID'
+  if (typeof pluginId === 'string' && isFirstPartyCoreToolName(name, pluginId)) return null
   if (name.slice(0, name.indexOf('_')) !== prefix) return 'AGENT_TOOL_PREFIX_MISMATCH'
   if ((RESERVED_TOOL_PREFIXES as readonly string[]).includes(`${prefix}_`)) return 'AGENT_TOOL_PREFIX_RESERVED'
   if ((CORE_TOOL_NAMES as readonly string[]).includes(name)) return 'AGENT_TOOL_NAME_RESERVED'

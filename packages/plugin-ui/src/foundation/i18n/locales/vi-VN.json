@@ -533,6 +533,7 @@
         "workbench_action_focusPipeline": "Chuyển tới pipeline",
         "workbench_action_focusPreview": "Chuyển tới bảng xem trước",
         "workbench_action_startModelArena": "Bắt đầu đấu trường mô hình",
+        "workbench_action_startMultiAnswer": "Hỏi nhiều nơi",
         "workbench_action_focusPreviousGroup": "Chuyển tới nhóm trước",
         "workbench_action_focusPreviousPane": "Chuyển tới pane trước",
         "workbench_action_focusSourceControl": "Chuyển tới quản lý mã nguồn",

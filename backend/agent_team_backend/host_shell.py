@@ -920,7 +920,8 @@ async def run_allowlisted(
         argv = validate_argv(args, allowed_executables)
     except ValueError as exc:
         return 126, b"", str(exc).encode("utf-8")
-    launch = _launch_argv(argv, env)
+    # PATH resolution stats every PATH entry: off the loop.
+    launch = await asyncio.to_thread(_launch_argv, argv, env)
     if launch is None:
         return 127, b"", f"{argv[0]} not found".encode()
     if argv[0] not in HOST_SHELL_EXECUTABLE_ALLOWLIST and launch[0] != argv[0] and launch[0].lower().endswith("cmd.exe"):
@@ -1040,7 +1041,7 @@ async def run_allowlisted_capped(
         argv = validate_argv(args)
     except ValueError as exc:
         return 126, b"", str(exc).encode("utf-8"), False
-    launch = _launch_argv(argv, env)
+    launch = await asyncio.to_thread(_launch_argv, argv, env)
     if launch is None:
         return 127, b"", f"{argv[0]} not found".encode(), False
     process: asyncio.subprocess.Process | None = None

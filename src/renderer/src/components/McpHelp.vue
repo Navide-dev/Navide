@@ -27,6 +27,9 @@ const planTools = [
   'plan_update_todo',
   'plan_add_note',
   'plan_add_todo',
+  'plan_set_block',
+  'plan_remove_block',
+  'plan_check_blocks',
 ] as const
 
 const cliTools = [

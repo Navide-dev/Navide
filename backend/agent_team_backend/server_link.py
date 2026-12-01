@@ -3055,14 +3055,26 @@ class ServerLink:
         # itself. Same reason the local row's `online` is taken from the link
         # rather than from presence below — for this one device, the server is
         # not the better-informed party.
-        unopened_here = {
-            entry.pane_id for entry in agent_messaging.list_panes() if not entry.realized
-        }
+        registry = agent_messaging.list_panes()
+        unopened_here = {entry.pane_id for entry in registry if not entry.realized}
         # Likewise which window an embedded AI panel lives in: the server drops
         # the keys, the registry has them.
-        panels_here = {
-            entry.pane_id: entry for entry in agent_messaging.list_panes() if entry.surface
-        }
+        panels_here = {entry.pane_id: entry for entry in registry if entry.surface}
+        # Per-device lookups below, indexed once instead of rescanning the
+        # directory and the remote roster for every device.
+        directory_members: dict[str, str] = {}
+        for raw in self._directory or []:
+            directory_members.setdefault(
+                str(raw.get("deviceId") or ""), str(raw.get("hostMemberId") or raw.get("memberId") or "")
+            )
+        sign_keys = remote_roster.sign_public_keys()
+
+        def member_id_of(device_id: str) -> str:
+            # _member_id_for, answered from the index.
+            if device_id in directory_members:
+                return directory_members[device_id]
+            found = self._org_peer(device_id)
+            return found[1]["memberId"] if found else ""
 
         def entry(device_id: str, device_name: str) -> dict[str, Any]:
             row = devices.get(device_id)
@@ -3156,7 +3168,7 @@ class ServerLink:
             # attributed to this account — pairing on sight is for your own
             # machines, and anyone else's still has to knock first.
             org_found = self._org_peer(device_id)
-            advertised = remote_roster.sign_public_key_for(device_id) or (
+            advertised = sign_keys.get(device_id, "") or (
                 org_found[1]["signPublicKey"] if org_found else ""
             )
             row["canTrust"] = (
@@ -3172,7 +3184,7 @@ class ServerLink:
                 and bool(advertised)
                 and (
                     # This account's own machine…
-                    (bool(self._own_member) and self._member_id_for(device_id) == self._own_member)
+                    (bool(self._own_member) and member_id_of(device_id) == self._own_member)
                     # …or one a live organisation grant makes reachable.
                     # Pairing it lands in the member ring all the same: see
                     # _own_device, which still reads only the account.

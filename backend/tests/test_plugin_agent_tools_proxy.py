@@ -221,6 +221,12 @@ DEVELOPER_BACKEND_CORE_TOOLS = frozenset({"plugins_developer_backend_call"})
 SET_MODEL_CORE_TOOLS = frozenset({"cli_set_model"})
 #: The commander tools (0.2.51, commander_tools.py), registered after it.
 COMMANDER_CORE_TOOLS = frozenset({"commander_list", "commander_get", "commander_tree", "commander_memory_append"})
+#: The group chat tools (0.2.52, group_chat_tools.py), registered after them.
+GROUP_CHAT_CORE_TOOLS = frozenset({"group_list", "group_read", "group_say", "group_pass", "group_summary",
+                                   "group_moderate_start", "group_moderate_next", "group_moderate_converge",
+                                   "group_moderate_end", "group_intervene"})
+#: Ask several (0.2.52, arena_tools.py), registered after the group chat tools.
+ARENA_CORE_TOOLS = frozenset({"cli_multi_ask"})
 #: Core tools added after that digest by plan mcp_614482 (read-only failover state and accounts, account sign-in).
 ACCOUNT_CORE_TOOLS = frozenset({"cli_failover_state", "cli_accounts_list", "cli_account_sign_in", "cli_account_switch"})
 #: Core tools added after that digest by plan mcp-navide-0-2-27 W3 (developer forms, marketplace_forms.py).
@@ -259,7 +265,10 @@ CHANNEL_CORE_TOOLS = frozenset({
 #: Re-pinned in 0.2.32 (previous pin 4c9bc609…) when skills_prepare_install's
 #: description gained the navide:<name> source for skills shipped with Navide.
 #: No other plan_* or skills_* tool changed.
-MAIN_PLAN_SKILLS_TOOLS_SHA256 = "2db42581d9594d109e5d31d6458a050cf6d1005e2efe6f098e16c526d794b4d7"
+#: Re-pinned in 0.2.52 (previous pin 2db42581…) for report blocks: plan_create
+#: gained optional template/blocks (and its description says so), and
+#: plan_set_block, plan_remove_block and plan_check_blocks were added.
+MAIN_PLAN_SKILLS_TOOLS_SHA256 = "a704c7a1b56d314168499367735e56160e7fcfd7e35e86386de75be70533179a"
 #: The same for the ship_log_* tools the built-in Shipped Log package
 #: (navide.shipped-log) installs, new in 0.2.44. Re-pinned in 0.2.46 (previous
 #: pin 6b200031…) for the full version: ship_log_config_register and
@@ -452,7 +461,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
     module_only = [t for t in json.loads(pristine) if t["name"] not in builtin]
     added = (B2C_CORE_TOOLS | ACCOUNT_CORE_TOOLS | FORM_CORE_TOOLS | TESTPLACE_CORE_TOOLS | W1_CORE_TOOLS
              | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
-             | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS)
+             | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
+             | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -498,7 +508,8 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
         builtin = await _builtin_package_tool_names()
         added = (B2C_CORE_TOOLS | ACCOUNT_CORE_TOOLS | FORM_CORE_TOOLS | TESTPLACE_CORE_TOOLS | W1_CORE_TOOLS
                  | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
-                 | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS)
+                 | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
+                 | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()
