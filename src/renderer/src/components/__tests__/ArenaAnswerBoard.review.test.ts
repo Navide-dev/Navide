@@ -94,7 +94,8 @@ describe('ArenaAnswerBoard – compare, judge, merge', () => {
 
   it('shows what will be sent, offers "send back" only with a live source pane, then emits the destination', async () => {
     const r = { ...run(), source_pane_id: 'p-src' }
-    mountBoard({ runs: [r], paneAlive: (id: string) => id !== 'p-src' })
+    // No source pane resolved by the window (closed, or not of this workspace).
+    mountBoard({ runs: [r], sourcePane: null })
     document.querySelectorAll<HTMLButtonElement>('[data-testid="arena-answer-adopt"]')[0].click()
     await flushPromises()
     expect(q('[data-testid="arena-answer-adopt-panel"] .preview')!.textContent).toBe('Postgres\nwith pgvector')
@@ -104,10 +105,14 @@ describe('ArenaAnswerBoard – compare, judge, merge', () => {
     q<HTMLButtonElement>('[data-testid="arena-adopt-confirm"]')!.click()
     expect(wrapper.emitted('adopt')?.[0]).toEqual(['r1', 'A', 'Postgres\nwith pgvector', 'plan', null])
     wrapper.unmount()
-    mountBoard({ runs: [r], paneAlive: () => true })
+    mountBoard({ runs: [r], sourcePane: { id: 'p-src', name: 'asker' } })
     document.querySelectorAll<HTMLButtonElement>('[data-testid="arena-answer-adopt"]')[0].click()
     await flushPromises()
-    expect(q<HTMLInputElement>('[data-testid="arena-adopt-source"] input')!.checked).toBe(true)
+    // Offered with the pane's name, never pre-selected: copying is the default.
+    const source = q('[data-testid="arena-adopt-source"]')!
+    expect(source.textContent).toContain('asker')
+    expect(source.querySelector<HTMLInputElement>('input')!.checked).toBe(false)
+    expect(q<HTMLInputElement>('[data-testid="arena-adopt-copy"] input')!.checked).toBe(true)
   })
 
   it('after adopting, offers to release the panes the run opened, and emits the ones kept ticked', async () => {

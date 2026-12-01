@@ -25766,7 +25766,9 @@ async function adoptAnswer(runId: string, cid: string, text: string, dest: Adopt
   if (dest === 'copy') {
     await navigator.clipboard.writeText(text).catch(() => { ok = false })
   } else if (dest === 'source') {
-    ok = queue(run.source_pane_id, text)
+    // The record sits in the repository: its source pane is taken only when
+    // it is a pane of this run's own workspace (the board showed its name).
+    ok = answerSourcePane(run) !== null && queue(run.source_pane_id, text)
   } else if (dest === 'new-pane') {
     const task = carryOnTask(run.task, text, t('arena.answer.carry-on'))
     if (pick?.paneId) {
@@ -25811,6 +25813,19 @@ async function cleanupAnswerRun(runId: string, paneIds: string[]): Promise<void>
   await loadArenaRuns()
   void pollArena()
 }
+
+/** The pane a run's question came from, when it is still open in the run's
+ *  own workspace: {id, name}; null otherwise. */
+function answerSourcePane(run: ArenaAnswerRun): { id: string; name: string } | null {
+  const pane = panes.value.find((p) => p.id === run.source_pane_id)
+  if (!pane || normWs(pane.workspacePath) !== normWs(run.workspace)) return null
+  return { id: pane.id, name: messaging.nameOf(pane.id) || pane.customName || pane.autoName || pane.agentKey }
+}
+
+const answerSource = computed(() => {
+  const run = answerRuns.value.find((r) => r.id === answerBoardRunId.value)
+  return run ? answerSourcePane(run) : null
+})
 
 const answerReleasable = computed(() => {
   const run = answerRuns.value.find((r) => r.id === answerBoardRunId.value)
@@ -27355,6 +27370,7 @@ function paneIsCommander(p: ActivePane): boolean {
     @cleanup="(rid, ids) => void cleanupAnswerRun(rid, ids)"
     :code-enabled="arenaEnabled"
     :releasable="answerReleasable"
+    :source-pane="answerSource"
     :agent-specs="enabledAgentSpecs"
     :open-panes="answerOpenPanes"
     :estimate="estimateAnswers"

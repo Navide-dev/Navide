@@ -235,6 +235,9 @@ def _check_answer_record(run: dict[str, Any], bad: Callable[[str], ArenaError]) 
         value = run.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
             raise bad(key)
+    source = run.get("source_pane_id", "")
+    if not isinstance(source, str) or len(source) > _PANE_ID_MAX:
+        raise bad("source pane")
     for kind, prefix in (("judges", "J"), ("merges", "M")):
         extras = run.get(kind, [])
         if not isinstance(extras, list) or len(extras) > MAX_EXTRAS:

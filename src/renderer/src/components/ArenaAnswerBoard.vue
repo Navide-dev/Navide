@@ -41,6 +41,8 @@ const props = defineProps<{
   codeEnabled?: boolean
   /** Panes this run opened that are still open (lib/arena releasablePanes). */
   releasable?: readonly { id: string; paneId: string; name: string }[]
+  /** The open pane of this run's workspace the question came from, or null. */
+  sourcePane?: { id: string; name: string } | null
 }>()
 const emit = defineEmits<{
   close: []
@@ -178,7 +180,7 @@ function extraStatusKey(x: ArenaAnswerExtra): string {
 const adopting = ref<{ id: string; text: string } | null>(null)
 const adoptDest = ref<AdoptDest>('copy')
 const adoptPick = ref<ArenaPick>({ agent: '', model: '', paneId: '' })
-const sourceLive = computed(() => !!run.value?.source_pane_id && props.paneAlive(run.value.source_pane_id))
+const sourceLive = computed(() => !!props.sourcePane && props.sourcePane.id === run.value?.source_pane_id)
 const destinations = computed<AdoptDest[]>(() => [
   'copy',
   ...(sourceLive.value ? ['source' as const] : []),
@@ -189,7 +191,8 @@ const destinations = computed<AdoptDest[]>(() => [
 function adopt(cand: ArenaAnswerCandidate | ArenaAnswerExtra): void {
   if (!run.value || !cand.answer) return
   adopting.value = { id: cand.id, text: cand.answer }
-  adoptDest.value = sourceLive.value ? 'source' : 'copy'
+  // Nothing goes to another pane unless the user picks it, seeing its name.
+  adoptDest.value = 'copy'
   adoptPick.value = { agent: firstAgent.value, model: '', paneId: '' }
 }
 function confirmAdopt(): void {
@@ -237,7 +240,7 @@ useDialogFocus(root)
           <pre class="preview">{{ adopting.text }}</pre>
           <div class="dests" role="radiogroup" :aria-label="$t('arena.answer.adopt-where')">
             <label v-for="d in destinations" :key="d" :data-testid="`arena-adopt-${d}`">
-              <input v-model="adoptDest" type="radio" :value="d" /> {{ $t(`arena.answer.dest.${d}`) }}
+              <input v-model="adoptDest" type="radio" :value="d" /> {{ $t(`arena.answer.dest.${d}`) }}<template v-if="d === 'source' && sourcePane">（{{ sourcePane.name }}）</template>
             </label>
           </div>
           <ArenaAnswererPicker v-if="adoptDest === 'new-pane'" v-model="adoptPick" :agent-specs="agentSpecs ?? []" :open-panes="openPanes ?? []" id-prefix="arena-adopt" />
