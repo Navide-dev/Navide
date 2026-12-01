@@ -324,9 +324,11 @@ import {
   RESUME_INTERRUPTED_ON_LAUNCH_SETTING_KEY,
   RESTORE_SCOPE_SETTING_KEY,
   PREVIOUS_LAUNCH_ID_SETTING_KEY,
+  CURRENT_LAUNCH_ID_SETTING_KEY,
   createWorkspaceRestoreSession,
   explicitRestoreDecision,
   interruptedRestoreTargetIds,
+  liveInThisLaunchIds,
   normalizeAutoResumeOnReconnect,
   normalizeResumeInterruptedOnLaunch,
   opensOnlyOnRequest,
@@ -15711,6 +15713,25 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
     (pane) => !pane.realized && pane.deferredRestore?.workspacePath === session.workspacePath,
   )?.deferredRestore?.batch
   if (!batch) return
+  // A window reload, not a relaunch: the backend kept running, so a
+  // placeholder stamped with THIS launch still has its CLI. It reattaches to
+  // that PTY whatever the scope or resume behavior says — left parked it showed
+  // a live CLI as "Click to resume" and parked every message sent to it.
+  if (trigger === 'cold') {
+    const live = liveInThisLaunchIds(
+      panes.value, session.workspacePath, settingsGet<unknown>(CURRENT_LAUNCH_ID_SETTING_KEY, ''),
+    ).filter((id) => !restoreOpensOnlyOnRequest(id))
+    if (live.length > 0) {
+      for (const id of live) scheduledRestoreIds.add(id)
+      try {
+        await runWithConcurrency(live, COLD_RESTORE_STARTING_LIMIT, (id) => realizeRestoredPane(id, true, { liveReattach: true }))
+      } finally {
+        for (const id of live) scheduledRestoreIds.delete(id)
+      }
+      // Every placeholder was live: nothing is left to ask the user about.
+      if (pendingRestorePaneIds(panes.value, session.workspacePath).length === 0) return
+    }
+  }
   const decision = await restoreSessionDecision(session, batch)
   if (
     decision === 'cancelled' ||
@@ -15905,7 +15926,7 @@ type RealizeOutcome =
 async function realizeRestoredPane(
   paneId: string,
   aggregateReconnect = false,
-  opts?: { explicit?: boolean; requireResume?: boolean },
+  opts?: { explicit?: boolean; requireResume?: boolean; liveReattach?: boolean },
 ): Promise<RealizeOutcome> {
   const pending = restoringPanePromises.get(paneId)
   if (pending) return pending.then((outcome) => joinedRealizeOutcome(outcome, opts?.requireResume === true))
@@ -15927,7 +15948,7 @@ async function realizeRestoredPane(
 async function performRealizeRestoredPane(
   paneId: string,
   aggregateReconnect = false,
-  opts?: { explicit?: boolean; requireResume?: boolean },
+  opts?: { explicit?: boolean; requireResume?: boolean; liveReattach?: boolean },
 ): Promise<RealizeOutcome> {
   const placeholder = panes.value.find((p) => p.id === paneId)
   const deferred = placeholder?.deferredRestore
@@ -15987,15 +16008,24 @@ async function performRealizeRestoredPane(
   syncViews()
 
   try {
-    const decision = opts?.explicit
-      ? explicitRestoreDecision(session)
-      : await restoreSessionDecision(session, batch, true)
+    // A live reattach takes back a CLI that is still running: no decision to
+    // make, and a fresh start would replace it.
+    const decision = opts?.liveReattach
+      ? 'resume'
+      : opts?.explicit
+        ? explicitRestoreDecision(session)
+        : await restoreSessionDecision(session, batch, true)
     if (decision === 'cancelled') return 'cancelled'
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     const forceFresh = decision === 'fresh'
     const spec = agentSpecs.find((s) => s.agentKey === saved.agent)
     const skipFlag = skipFlagFor(saved.agent, spec)
-    const canResume = await canResumeSession(saved.agent, batch.workspacePath, sessionId, { timeoutMs: 2500 })
+    // A live CLI's session may have no transcript on disk yet (no turn ended);
+    // the probe would then preserve the placeholder or repoint it to another
+    // conversation. The spawn reattaches by the saved session id first.
+    const canResume = opts?.liveReattach && sessionId
+      ? true
+      : await canResumeSession(saved.agent, batch.workspacePath, sessionId, { timeoutMs: 2500 })
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     if (!forceFresh && shouldPreserveMissingSessionOnRestore(saved.agent, sessionId, canResume === true)) {
       const unavailable = canResume === false ? 'restore.session-unavailable' : 'restore.session-unknown'
