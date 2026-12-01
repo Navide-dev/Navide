@@ -4,7 +4,16 @@ import argparse
 import logging
 import sys
 
-from . import startup_timing
+from .prewarm import PREWARM_FLAG, main as prewarm_main
+
+# The installer (after an install or update) and the app (before the first
+# start of a new version) run this to get Defender's first-load check of the
+# native files done ahead of time; see prewarm. Before every other import:
+# importing the backend maps those files one by one, which is the cost.
+if len(sys.argv) > 1 and sys.argv[1] == PREWARM_FLAG:
+    raise SystemExit(prewarm_main())
+
+from . import startup_timing  # noqa: E402
 from .git_askpass_helper import ASKPASS_FLAG, main as askpass_main
 from .credential_path_helper import HELPER_FLAG, main as credential_path_main
 from .agent_tool_result_worker import WORKER_FLAG as RESULT_WORKER_FLAG, main as result_worker_main
