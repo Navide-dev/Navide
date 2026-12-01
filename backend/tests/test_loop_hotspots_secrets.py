@@ -13,7 +13,7 @@ import stat
 
 import pytest
 
-from agent_team_backend import device_crypto, hook_auth, stat_cache
+from agent_team_backend import device_crypto, hook_auth, osplat, stat_cache
 from agent_team_backend.applog import app_data_dir
 from agent_team_backend.osplat import secret_files
 
@@ -51,6 +51,7 @@ def test_hook_token_is_read_once_per_file_version(monkeypatch) -> None:
     assert hook_auth.token() == replacement
 
 
+@pytest.mark.skipif(osplat.platform_id == "win32", reason="POSIX modes")
 def test_hook_file_widened_after_caching_is_hardened_again() -> None:
     hook_auth.token()
     hook_auth.token()

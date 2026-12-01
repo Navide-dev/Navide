@@ -3479,9 +3479,15 @@ class TestGitProcLimit:
             asyncio.create_task(git_service._run(["git", "status"], "."))
             for _ in range(8)
         ]
-        # Let all tasks start and settle behind the semaphore.
-        for _ in range(20):
-            await asyncio.sleep(0)
+        # Let all tasks start and settle behind the semaphore. Resolving the
+        # program on PATH runs in a worker thread (host_shell), so wait for the
+        # slots to fill rather than for a fixed number of loop turns.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 5
+        while in_flight < git_service._GIT_PROC_LIMIT and loop.time() < deadline:
+            await asyncio.sleep(0.01)
+        # Room for a task past the cap to have started, were it not held back.
+        await asyncio.sleep(0.05)
         assert peak <= git_service._GIT_PROC_LIMIT
         # The limit is fully utilized; the other tasks are queued, not running.
         assert in_flight == git_service._GIT_PROC_LIMIT
