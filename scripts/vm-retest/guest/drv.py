@@ -242,11 +242,23 @@ def phase_keystore():
         except OSError: skipped.append(p.name); return False
     skipped = []; leak = [str(p) for p in d.rglob("*") if has(p)]
     rec("secret not in clear in data dir", not leak, {"leak": leak[:5], "unreadable_while_running": skipped[:8]})
+def run_panes():
+    """Pane ids the webhook runs of wa / wg / wf spawned (their pipeline.log stage_spawn events)."""
+    ids = set()
+    for w in ("wa", "wg", "wf"):
+        for f in (ROOT / w / ".agent-team" / "runs").glob("*/pipeline.log"):
+            for l in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                if '"stage_spawn"' in l and "{" in l:
+                    try: ids.add(str(json.loads(l[l.find("{"):]).get("pane_id")))
+                    except ValueError: pass
+    return ids
 def phase_cmdline():
-    logs = sorted(pathlib.Path(state["data_dir"]).rglob("*.log"), key=lambda p: p.stat().st_mtime); hits = []
+    # Only the run panes count: panes a person or another check opened in the same app (cli_open_agent, a
+    # commander) may launch with bypass on purpose, and the app's logs hold every launch since the install.
+    logs = sorted(pathlib.Path(state["data_dir"]).rglob("*.log"), key=lambda p: p.stat().st_mtime); hits = []; mine = run_panes()
     for l in logs:
         for line in l.read_text(encoding="utf-8", errors="replace").splitlines():
-            if "terminal session created" in line and "claude" in line.lower(): hits.append(line)
+            if "terminal session created" in line and "claude" in line.lower() and any(f"pane={i}" in line for i in mine): hits.append(line)
     rec("pane launches found in log", bool(hits), f"{len(hits)} lines")
     bad = [h for h in hits if "dangerously" in h or "bypassPermissions" in h]
     rec("no launch used bypass", hits and not bad, (bad or hits)[-1][-420:] if hits else "")
