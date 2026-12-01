@@ -43,7 +43,15 @@ _SUPERSEDED_SPEC_SHA256 = frozenset({
 })
 
 
+#: Larger than any spec ever shipped; a bigger file is not one of them.
+_SPEC_MAX_BYTES = 64 * 1024
+
+
 def _superseded_spec(path: Path) -> bool:
+    # Only a plain small file can be a spec we shipped: never follow a symlink
+    # (the upgrade would write through it) or read an unbounded file.
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > _SPEC_MAX_BYTES:
+        return False
     # Hashed with LF line ends, so a copy checked out with CRLF still matches.
     data = path.read_bytes().replace(b"\r\n", b"\n")
     return hashlib.sha256(data).hexdigest() in _SUPERSEDED_SPEC_SHA256

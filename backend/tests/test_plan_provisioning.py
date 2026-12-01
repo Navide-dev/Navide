@@ -156,3 +156,15 @@ def test_an_edited_earlier_spec_is_left_alone(tmp_path):
     assert ensure_plan_assets(str(tmp_path)) is True
 
     assert (plans / SPEC_FILENAME).read_bytes() == edited
+
+
+def test_a_symlinked_earlier_spec_is_never_written_through(tmp_path):
+    outside = tmp_path / "outside.md"
+    outside.write_bytes(_earlier_specs()[0])
+    plans = _plans_dir(tmp_path / "ws")
+    plans.mkdir(parents=True)
+    (plans / SPEC_FILENAME).symlink_to(outside)
+
+    assert ensure_plan_assets(str(tmp_path / "ws")) is True
+
+    assert outside.read_bytes() == _earlier_specs()[0]
