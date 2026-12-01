@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { useGroupChats } from '../composables/useGroupChats'
 import { useDialogFocus } from '../composables/useDialogFocus'
+import GroupChatMessage from './GroupChatMessage.vue'
 import {
   USER_SENDER,
   budgetRatio,
@@ -20,6 +21,7 @@ import {
   type GroupMemberMode,
   type GroupMessage,
   type GroupOfflinePolicy,
+  type GroupSegment,
 } from '../lib/groupChat'
 
 const emit = defineEmits<{ (e: 'focus-pane', paneId: string): void }>()
@@ -47,9 +49,80 @@ function senderName(m: GroupMessage): string {
   return m.sender_name || names.value.get(m.sender) || m.sender
 }
 
-function time(m: GroupMessage): string {
-  const d = new Date(m.created_at * 1000)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+// ── moderated segments ──
+// The thread groups each segment's lines into one block, in the place the
+// segment began: foldable, with its topic, order and conclusion card.
+type ThreadItem =
+  | { type: 'msg'; m: GroupMessage }
+  | { type: 'seg'; seg: GroupSegment; lines: GroupMessage[]; conclusion: GroupMessage | null }
+
+const items = computed<ThreadItem[]>(() => {
+  const segs = new Map(store.segments.value.map((s) => [s.id, s]))
+  const out: ThreadItem[] = []
+  const blocks = new Map<string, Extract<ThreadItem, { type: 'seg' }>>()
+  for (const m of store.thread.value) {
+    const seg = m.segment_id ? segs.get(m.segment_id) : undefined
+    if (!seg) {
+      out.push({ type: 'msg', m })
+      continue
+    }
+    let block = blocks.get(seg.id)
+    if (!block) {
+      block = { type: 'seg', seg, lines: [], conclusion: null }
+      blocks.set(seg.id, block)
+      out.push(block)
+    }
+    if (m.kind === 'conclusion') block.conclusion = m
+    else block.lines.push(m)
+  }
+  return out
+})
+
+/** Folded segment blocks; an ended one starts folded (its conclusion stays visible). */
+const unfolded = ref(new Set<string>())
+const folded = (seg: GroupSegment): boolean => seg.state === 'ended' && !unfolded.value.has(seg.id)
+function toggleSegment(id: string): void {
+  const next = new Set(unfolded.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  unfolded.value = next
+}
+function showSegment(id: string): void {
+  unfolded.value = new Set([...unfolded.value, id])
+  void nextTick(() => document.getElementById(`gcp-seg-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+}
+
+const orderNames = (seg: GroupSegment): string => seg.order.map((p) => names.value.get(p) || p).join(' → ')
+const segment = computed(() => (chat.value?.segment && chat.value.segment.state !== 'ended' ? chat.value.segment : null))
+const segmentState = computed(() => {
+  const seg = segment.value
+  if (!seg) return ''
+  if (seg.state === 'paused') return t('groupChat.segment.paused')
+  if (seg.state === 'closing') return t('groupChat.segment.closing')
+  return t('groupChat.segment.turn', { name: names.value.get(seg.order[seg.turn] ?? '') || '—' })
+})
+const segmentPct = computed(() => {
+  const seg = segment.value
+  return seg && seg.budget_tokens ? Math.min(100, Math.round((seg.used_tokens / seg.budget_tokens) * 100)) : 0
+})
+
+async function askConverge(): Promise<void> {
+  const c = chat.value
+  if (c) await store.askConverge(c.id)
+}
+
+const saved = ref<Record<string, string>>({})
+const saving = ref('')
+async function savePlan(seg: GroupSegment): Promise<void> {
+  const c = chat.value
+  if (!c || saving.value) return
+  saving.value = seg.id
+  try {
+    const path = await store.saveConclusion(c.id, seg.id)
+    if (path) saved.value = { ...saved.value, [seg.id]: path }
+  } finally {
+    saving.value = ''
+  }
 }
 
 const usagePct = computed(() => (chat.value ? Math.round(budgetRatio(chat.value) * 100) : 0))
@@ -210,6 +283,36 @@ async function removeChat(): Promise<void> {
           </button>
         </div>
 
+        <div v-if="segment" class="gcp-banner" :class="`is-${segment.state}`" data-testid="group-chat-segment-banner">
+          <span class="gcp-banner-icon" aria-hidden="true">🎙</span>
+          <div class="gcp-banner-text">
+            <span class="gcp-banner-topic" v-truncate>{{ t('groupChat.segment.banner', { topic: segment.topic }) }}</span>
+            <span class="gcp-banner-meta">
+              {{ segmentState }} · {{ t('groupChat.segment.round', { round: Math.min(segment.round, segment.max_rounds), max: segment.max_rounds }) }}
+              · {{ t('groupChat.segment.usage', { pct: segmentPct }) }}
+            </span>
+          </div>
+          <button
+            v-if="segment.state === 'active' && chat.commander_online"
+            type="button"
+            class="gcp-btn"
+            :disabled="store.busy.value"
+            data-testid="group-chat-converge"
+            @click="askConverge"
+          >{{ t('groupChat.segment.converge') }}</button>
+        </div>
+        <div v-if="store.segments.value.length" class="gcp-seglist" data-testid="group-chat-segments">
+          <span class="gcp-lb">{{ t('groupChat.segment.list') }}</span>
+          <button
+            v-for="s in store.segments.value"
+            :key="s.id"
+            type="button"
+            class="gcp-segchip"
+            :class="`is-${s.state}`"
+            @click="showSegment(s.id)"
+          ><span v-truncate>{{ s.topic }}</span></button>
+        </div>
+
         <section v-if="settingsOpen" class="gcp-settings" data-testid="group-chat-settings-panel">
           <div class="gcp-two">
             <label class="gcp-field">
@@ -264,30 +367,35 @@ async function removeChat(): Promise<void> {
 
         <ol ref="threadEl" class="gcp-thread" data-testid="group-chat-thread">
           <li v-if="!store.thread.value.length" class="gcp-empty">{{ t('groupChat.thread.empty') }}</li>
-          <li
-            v-for="m in store.thread.value"
-            :key="m.seq"
-            class="gcp-msg"
-            :class="[`kind-${m.kind}`, { mine: m.sender === USER_SENDER }]"
-            :data-kind="m.kind"
-          >
-            <template v-if="m.kind === 'pass'">
-              <span class="gcp-pass">{{ t('groupChat.thread.pass', { name: senderName(m) }) }}</span>
-            </template>
-            <template v-else-if="m.kind === 'system'">
-              <span class="gcp-system">{{ m.text }}</span>
-            </template>
-            <template v-else-if="m.kind === 'summary'">
-              <span class="gcp-system">{{ t('groupChat.thread.summary-updated', { name: senderName(m) }) }}</span>
-            </template>
-            <template v-else>
-              <div class="gcp-msg-head">
-                <span class="gcp-who">{{ senderName(m) }}</span>
-                <span class="gcp-time">{{ time(m) }}</span>
+          <template v-for="item in items" :key="item.type === 'msg' ? `m${item.m.seq}` : `s${item.seg.id}`">
+            <GroupChatMessage v-if="item.type === 'msg'" :message="item.m" :who="senderName(item.m)" />
+            <li v-else :id="`gcp-seg-${item.seg.id}`" class="gcp-seg" :class="`is-${item.seg.state}`" data-testid="group-chat-segment">
+              <button type="button" class="gcp-seg-head" :aria-expanded="!folded(item.seg)" @click="toggleSegment(item.seg.id)">
+                <span aria-hidden="true">{{ folded(item.seg) ? '▸' : '▾' }} 🎙</span>
+                <span class="gcp-seg-topic" v-truncate>{{ item.seg.topic }}</span>
+                <span class="gcp-seg-meta">{{ t('groupChat.segment.lines', { count: item.lines.filter((l) => l.kind === 'message').length }) }}</span>
+              </button>
+              <p class="gcp-seg-order">{{ t('groupChat.segment.order', { names: orderNames(item.seg) }) }}</p>
+              <ol v-if="!folded(item.seg)" class="gcp-seg-lines">
+                <GroupChatMessage v-for="l in item.lines" :key="l.seq" :message="l" :who="senderName(l)" />
+              </ol>
+              <div v-if="item.conclusion" class="gcp-conclusion" data-testid="group-chat-conclusion">
+                <span class="gcp-lb">{{ t('groupChat.segment.conclusion') }}</span>
+                <p>{{ item.conclusion.text }}</p>
+                <div class="gcp-conclusion-actions">
+                  <span v-if="saved[item.seg.id]" class="gcp-hint" data-testid="group-chat-saved">{{ t('groupChat.segment.saved', { path: saved[item.seg.id] }) }}</span>
+                  <button
+                    v-else
+                    type="button"
+                    class="gcp-btn"
+                    :disabled="saving === item.seg.id"
+                    data-testid="group-chat-save-plan"
+                    @click="savePlan(item.seg)"
+                  >{{ t('groupChat.segment.save-plan') }}</button>
+                </div>
               </div>
-              <div class="gcp-body">{{ m.text }}</div>
-            </template>
-          </li>
+            </li>
+          </template>
         </ol>
 
         <p v-if="store.opError.value" class="gcp-err">{{ store.opError.value }}</p>
@@ -358,17 +466,25 @@ async function removeChat(): Promise<void> {
 .gcp-summary p { margin: 2px 0 0; font-size: var(--font-xs); color: var(--text-secondary); line-height: var(--lh-base); white-space: pre-wrap; }
 .gcp-thread { list-style: none; margin: 0; padding: 10px 12px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .gcp-empty { color: var(--text-muted); font-size: var(--font-xs); text-align: center; padding: 24px 0; }
-.gcp-msg { display: flex; flex-direction: column; gap: 2px; max-width: 88%; }
-.gcp-msg.mine { align-self: flex-end; }
-.gcp-msg.kind-pass, .gcp-msg.kind-system, .gcp-msg.kind-summary { align-self: center; max-width: 100%; }
-.gcp-msg-head { display: flex; gap: 8px; align-items: baseline; }
-.gcp-who { font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary); }
-.gcp-time { font-size: var(--font-3xs); color: var(--text-muted); }
-.gcp-body { padding: 7px 10px; border-radius: var(--radius-md); background: var(--bg-muted); color: var(--text-bright); font-size: var(--font-xs); line-height: var(--lh-base); white-space: pre-wrap; word-break: break-word; }
-.gcp-msg.mine .gcp-body { background: var(--accent-subtle); }
-.gcp-msg.kind-moderation .gcp-body, .gcp-msg.kind-conclusion .gcp-body { border: 1px solid var(--done-fg); background: color-mix(in srgb, var(--done-fg) 10%, transparent); }
-.gcp-pass { font-size: var(--font-2xs); color: var(--text-muted); }
-.gcp-system { font-size: var(--font-2xs); color: var(--text-secondary); padding: 2px 10px; border-radius: 999px; background: var(--bg-subtle); border: 1px solid var(--border-muted); }
+.gcp-banner { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-muted); background: color-mix(in srgb, var(--done-fg) 8%, var(--bg-subtle)); }
+.gcp-banner.is-paused { background: var(--attention-subtle); }
+.gcp-banner-icon { font-size: var(--font-md); }
+.gcp-banner-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.gcp-banner-topic { font-size: var(--font-xs); font-weight: 600; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gcp-banner-meta { font-size: var(--font-2xs); color: var(--text-secondary); }
+.gcp-seglist { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border-muted); }
+.gcp-segchip { max-width: 200px; display: inline-flex; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border-default); background: var(--bg-subtle); color: var(--text-primary); font-size: var(--font-2xs); cursor: pointer; }
+.gcp-segchip > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gcp-segchip.is-active, .gcp-segchip.is-closing { border-color: var(--done-fg); color: var(--done-fg); }
+.gcp-seg { list-style: none; align-self: stretch; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--done-fg) 45%, var(--border-muted)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--done-fg) 5%, transparent); }
+.gcp-seg-head { display: flex; align-items: center; gap: 8px; border: none; background: none; padding: 0; cursor: pointer; color: var(--text-bright); font-size: var(--font-xs); font-weight: 600; text-align: left; min-width: 0; }
+.gcp-seg-topic { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gcp-seg-meta { font-size: var(--font-2xs); color: var(--text-muted); font-weight: 400; flex-shrink: 0; }
+.gcp-seg-order { margin: 0; font-size: var(--font-2xs); color: var(--text-secondary); }
+.gcp-seg-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.gcp-conclusion { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: var(--radius-md); border: 1px solid var(--done-fg); background: var(--bg-elevated, var(--bg-secondary)); }
+.gcp-conclusion p { margin: 0; font-size: var(--font-xs); color: var(--text-bright); line-height: var(--lh-base); white-space: pre-wrap; }
+.gcp-conclusion-actions { display: flex; justify-content: flex-end; }
 .gcp-err { margin: 0; padding: 4px 12px; color: var(--danger-fg); font-size: var(--font-2xs); }
 .gcp-composer { position: relative; display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px; border-top: 1px solid var(--border-muted); }
 .gcp-composer textarea { resize: none; flex: 1; }

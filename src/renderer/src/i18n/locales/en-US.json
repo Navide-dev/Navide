@@ -13364,7 +13364,20 @@
       "title": "{used} of {total} tokens used this hour"
     },
     "segment": {
-      "tag": "Moderating"
+      "tag": "Moderating",
+      "banner": "Moderating: {topic}",
+      "paused": "Paused (commander offline)",
+      "closing": "Converging, waiting for the conclusion",
+      "round": "Round {round} of {max}",
+      "turn": "{name}'s turn",
+      "usage": "Segment usage {pct}%",
+      "converge": "Ask the commander to converge",
+      "list": "Segments",
+      "order": "Order: {names}",
+      "lines": "{count} messages",
+      "conclusion": "Conclusion",
+      "save-plan": "Save as plan",
+      "saved": "Saved as plan: {path} (open it in the Plan view)"
     },
     "panel": {
       "members": "{count} members",

@@ -13364,7 +13364,20 @@
       "title": "{used} de {total} tokens usados esta hora"
     },
     "segment": {
-      "tag": "Moderando"
+      "tag": "Moderando",
+      "banner": "Moderando: {topic}",
+      "paused": "En pausa (coordinador sin conexión)",
+      "closing": "Cerrando, a la espera de la conclusión",
+      "round": "Ronda {round} de {max}",
+      "turn": "Turno de {name}",
+      "usage": "Uso del tramo {pct} %",
+      "converge": "Pedir al coordinador que cierre",
+      "list": "Tramos",
+      "order": "Orden: {names}",
+      "lines": "{count} mensajes",
+      "conclusion": "Conclusión",
+      "save-plan": "Guardar como plan",
+      "saved": "Guardado como plan: {path} (ábrelo en la vista Plan)"
     },
     "panel": {
       "members": "{count} miembros",

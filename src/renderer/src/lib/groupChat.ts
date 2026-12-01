@@ -108,6 +108,8 @@ export interface GroupChatMessages {
     response: { chat: GroupChatView }
   }
   'group_chat.post': { request: { id: string; text: string }; response: { message: GroupMessage } }
+  'group_chat.converge': { request: { id: string }; response: { id: string } }
+  'group_chat.save_conclusion': { request: { id: string; segment_id: string }; response: { rel_path: string } }
 }
 export type GroupChatMessageType = keyof GroupChatMessages
 
@@ -115,6 +117,7 @@ export interface GroupChatEvents {
   'group_chat.message': { chat_id: string; message: GroupMessage }
   'group_chat.changed': { chat_id: string; chat: GroupChatView | null }
   'group_chat.budget_spent': { chat_id: string }
+  'group_chat.commander_offline': { chat_id: string }
 }
 
 /** Fraction of the hourly budget used, 0..1. */

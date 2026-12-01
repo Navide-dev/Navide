@@ -13364,7 +13364,20 @@
       "title": "Đã dùng {used}/{total} token trong giờ này"
     },
     "segment": {
-      "tag": "Đang điều phối"
+      "tag": "Đang điều phối",
+      "banner": "Đang điều phối: {topic}",
+      "paused": "Tạm dừng (người điều phối ngoại tuyến)",
+      "closing": "Đang chốt, chờ kết luận",
+      "round": "Vòng {round}/{max}",
+      "turn": "Đến lượt {name}",
+      "usage": "Mức dùng của đoạn {pct}%",
+      "converge": "Nhờ người điều phối chốt lại",
+      "list": "Các đoạn điều phối",
+      "order": "Thứ tự: {names}",
+      "lines": "{count} tin nhắn",
+      "conclusion": "Kết luận",
+      "save-plan": "Lưu thành plan",
+      "saved": "Đã lưu thành plan: {path} (mở trong khung Plan)"
     },
     "panel": {
       "members": "{count} thành viên",

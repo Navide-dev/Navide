@@ -13364,7 +13364,20 @@
       "title": "この 1 時間で {used}／{total} tokens 使用"
     },
     "segment": {
-      "tag": "司会中"
+      "tag": "司会中",
+      "banner": "司会中：{topic}",
+      "paused": "一時停止（指揮オフライン）",
+      "closing": "まとめ中。指揮の結論待ち",
+      "round": "第 {round}／{max} ラウンド",
+      "turn": "{name} の番",
+      "usage": "区間の使用量 {pct}%",
+      "converge": "指揮にまとめを依頼",
+      "list": "司会区間",
+      "order": "順番：{names}",
+      "lines": "発言 {count} 件",
+      "conclusion": "結論",
+      "save-plan": "plan として保存",
+      "saved": "plan に保存しました：{path}（Plan ビューで開けます）"
     },
     "panel": {
       "members": "メンバー {count} 人",
