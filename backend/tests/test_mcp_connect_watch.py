@@ -158,7 +158,7 @@ def test_the_chat_notice_exists_in_every_language(lang: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_notifier_tells_the_windows_and_the_chats(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_notifier_tells_the_windows_only(monkeypatch: pytest.MonkeyPatch) -> None:
     from agent_team_backend import app
     from agent_team_backend import channels
 
@@ -183,6 +183,11 @@ async def test_the_notifier_tells_the_windows_and_the_chats(monkeypatch: pytest.
 
     assert events[0]["type"] == "mcp.never_connected"
     assert events[0]["payload"] == {"pane_id": "p9", "name": "n9", "workspace_path": "/ws", "agent_key": "claude"}
+    # The chats wait until Navide's automatic reconnects have all failed.
+    assert chats == []
+
+    await app._notify_mcp_gave_up(entry, watch.STATE_NEVER_CONNECTED)
+
     assert chats == ["n9"]
     assert scopes == [("p9", "/ws", "")]
 
@@ -318,7 +323,7 @@ async def test_the_endpoint_counts_a_pane_get_as_its_stream(monkeypatch: pytest.
 
 
 @pytest.mark.asyncio
-async def test_the_disconnect_notifier_tells_the_windows_and_the_chats(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_disconnect_notifier_tells_the_windows_only(monkeypatch: pytest.MonkeyPatch) -> None:
     from agent_team_backend import app
     from agent_team_backend import channels
 
@@ -343,6 +348,10 @@ async def test_the_disconnect_notifier_tells_the_windows_and_the_chats(monkeypat
 
     assert events[0]["type"] == "mcp.disconnected"
     assert events[0]["payload"]["pane_id"] == "p9"
+    assert chats == []
+
+    await app._notify_mcp_gave_up(entry, watch.STATE_DISCONNECTED)
+
     assert chats == ["n9"]
     assert scopes == [("p9", "/ws", "")]
 
@@ -600,7 +609,7 @@ def test_a_disconnect_is_written_to_the_backend_log(caplog: pytest.LogCaptureFix
 
 
 @pytest.mark.asyncio
-async def test_a_pane_back_after_an_automatic_try_is_logged_and_announced(
+async def test_a_pane_back_after_an_automatic_try_is_logged(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
     import asyncio
@@ -614,30 +623,132 @@ async def test_a_pane_back_after_an_automatic_try_is_logged_and_announced(
     monkeypatch.setattr(watch, "due_reconnects", lambda: [])
     monkeypatch.setattr(watch, "take_cleared", lambda: next(rounds, []))
     cleared: list[str] = []
-    announced: list[str] = []
 
-    async def ignore(e: Any) -> None:
+    async def ignore(*_a: Any) -> None:
         pass
 
     async def on_cleared(pane_id: str) -> None:
         cleared.append(pane_id)
 
-    async def on_auto(pane_id: str) -> None:
-        announced.append(pane_id)
-
     with caplog.at_level(logging.INFO, logger="agent_team_backend.mcp_connect_watch"):
-        task = asyncio.create_task(watch.run(ignore, on_cleared, ignore, None, on_auto))
+        task = asyncio.create_task(watch.run(ignore, on_cleared, ignore, None, ignore))
         for _ in range(10):
             await asyncio.sleep(0)
         task.cancel()
-    assert cleared == ["p9"] and announced == ["p9"]
+    assert cleared == ["p9"]
     assert "event=pane_auto_reconnected pane=p9 tries=1" in caplog.text
 
 
 @pytest.mark.parametrize("lang", ["zh-TW", "en-US", "ja-JP", "zh-CN", "ko-KR", "es-ES", "fr-FR", "de-DE",
                                   "pt-BR", "ru-RU", "vi-VN"])
-def test_the_auto_reconnected_notice_exists_in_every_language(lang: str) -> None:
+def test_the_give_up_notices_say_the_automatic_tries_failed(lang: str) -> None:
     from agent_team_backend.channels import quick_menu
 
-    assert "Pane-X" in quick_menu.text(lang, "mcp_auto_reconnected", pane="Pane-X")
+    for key in ("mcp_never_connected", "mcp_disconnected"):
+        text = quick_menu.text(lang, key, pane="Pane-X")
+        assert "Pane-X" in text and str(watch.AUTO_RECONNECT_MAX_TRIES) in text
     assert quick_menu.text(lang, "mcp_endpoint_down")
+
+
+# ── 2026-12-01: restarts were reported as drops; chats only when the user must act ──
+# Five chat notices in two days ("lost its connection ... the backend was
+# stalled"), each 3-25 s after a pane's CLI was respawned, none after a stall:
+# the new CLI was judged by the stream its predecessor had closed long before.
+
+
+def test_a_restarted_cli_is_not_judged_by_its_predecessors_stream() -> None:
+    _connected_with_stream()
+    watch.stream_closed("p1", now=0.0)
+    # 1132 s later the pane's CLI is respawned (claude --resume) ...
+    watch.cli_started("p1")
+
+    # ... and 25 s after that it has not connected yet: that is starting, not a drop.
+    assert watch.sweep_dropped(now=1157.0) == []
+    assert watch.state("p1", now=1157.0) == ""
+    # It is judged like any new CLI: flagged only after the never-connected grace.
+    watch.sweep(now=1132.0)
+    assert watch.state("p1", now=1132.0 + watch.NEVER_CONNECTED_AFTER_S - 1) == ""
+    assert watch.state("p1", now=1132.0 + watch.NEVER_CONNECTED_AFTER_S + 1) == watch.STATE_NEVER_CONNECTED
+
+
+def test_a_restart_under_a_new_id_forgets_the_former_ids_stream_too() -> None:
+    _connected_with_stream("old")
+    watch.stream_closed("old", now=0.0)
+    agent_messaging.unregister("old")
+    _pane("new")
+    agent_messaging.add_aliases("new", ["old"], "/ws")
+
+    watch.cli_started("new")
+
+    assert watch.sweep_dropped(now=5432.0) == []
+
+
+def test_a_pane_flagged_before_its_restart_loses_its_badge() -> None:
+    _dropped_pane()
+    assert watch.sweep_dropped(now=1000.0 + 91) != []
+
+    watch.cli_started("p1")
+
+    assert watch.take_cleared() == ["p1"]
+
+
+def test_the_chats_hear_only_once_every_automatic_try_failed() -> None:
+    _dropped_pane()
+    t = 1000.0 + 91
+    for _ in range(watch.AUTO_RECONNECT_MAX_TRIES):
+        assert watch.sweep_given_up(now=t) == []
+        assert [e.pane_id for e in watch.due_reconnects(now=t)] == ["p1"]
+        watch.note_reconnect_sent("p1", now=t)
+        t += watch.AUTO_RECONNECT_RETRY_S
+    # The last try gets its full interval to work before the user is told.
+    assert watch.sweep_given_up(now=t - 1) == []
+
+    gave_up = watch.sweep_given_up(now=t)
+
+    assert [(e.pane_id, s) for e, s in gave_up] == [("p1", watch.STATE_DISCONNECTED)]
+    assert watch.sweep_given_up(now=t + 600) == []  # once per episode
+
+
+@pytest.mark.asyncio
+async def test_run_tells_the_chats_after_failed_tries_and_never_after_a_working_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import time as _time
+
+    from agent_team_backend.mcp_server import health
+
+    health._reset_for_tests()
+    monkeypatch.setattr(watch, "SWEEP_INTERVAL_S", 0)
+    monkeypatch.setattr(watch, "AUTO_RECONNECT_RETRY_S", 0.0)
+    _dropped_pane("fails")
+    _dropped_pane("works")
+    for pane_id in ("fails", "works"):
+        watch._closed_at[pane_id] = _time.monotonic() - 1000  # state() reads the real clock
+    given_up: list[tuple[str, str]] = []
+    window: list[str] = []
+
+    async def on_window(e: Any) -> None:
+        window.append(e.pane_id)
+
+    async def on_cleared(pane_id: str) -> None:
+        pass
+
+    async def reconnect(e: agent_messaging.RegisteredPane) -> bool:
+        if e.pane_id == "works":
+            watch.stream_opened("works")  # the typed /mcp reconnect navide brought it back
+        return True
+
+    async def on_given_up(e: agent_messaging.RegisteredPane, state: str) -> None:
+        given_up.append((e.pane_id, state))
+
+    task = asyncio.create_task(watch.run(on_window, on_cleared, on_window, reconnect, on_given_up))
+    for _ in range(200):
+        await asyncio.sleep(0)
+        if given_up:
+            break
+    task.cancel()
+
+    assert sorted(window) == ["fails", "works"]  # the window hears at once
+    assert watch.auto_tries("fails") == watch.AUTO_RECONNECT_MAX_TRIES
+    assert given_up == [("fails", watch.STATE_DISCONNECTED)]  # the chats only for the one that failed

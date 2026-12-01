@@ -4789,21 +4789,15 @@ class ChannelManager:
     async def notify_mcp_never_connected(self, pane: str, pane_id: str = "", workspace_path: str = "",
                                          parent_pane_id: str = "") -> None:
         """Each bound direct chat of the pane, its workspace or the pane that opened it
-        once, in the user's language: a pane's CLI has been up for minutes and never
-        reached Navide's tool server."""
+        once, in the user's language: a pane's CLI never reached Navide's tool server
+        and Navide's automatic reconnects all failed (mcp_connect_watch.sweep_given_up)."""
         await self._notify_mcp_connection("mcp_never_connected", pane, pane_id, workspace_path, parent_pane_id)
 
     async def notify_mcp_disconnected(self, pane: str, pane_id: str = "", workspace_path: str = "",
                                       parent_pane_id: str = "") -> None:
-        """The same, for a pane's CLI that was connected and gave up after
-        losing the connection."""
+        """The same, for a pane's CLI that was connected, lost the connection and
+        could not be reconnected automatically either."""
         await self._notify_mcp_connection("mcp_disconnected", pane, pane_id, workspace_path, parent_pane_id)
-
-    async def notify_mcp_auto_reconnected(self, pane: str, pane_id: str = "", workspace_path: str = "",
-                                          parent_pane_id: str = "") -> None:
-        """The same chats, once: Navide reconnected that pane's tools by itself
-        (mcp_connect_watch, after the backend recovered and the pane was idle)."""
-        await self._notify_mcp_connection("mcp_auto_reconnected", pane, pane_id, workspace_path, parent_pane_id)
 
     async def _notify_mcp_connection(self, key: str, pane: str, pane_id: str, workspace_path: str,
                                      parent_pane_id: str) -> None:

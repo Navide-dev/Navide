@@ -1406,50 +1406,40 @@ async def _notify_mcp_connected(pane_id: str) -> None:
 
 async def _notify_mcp_never_connected(entry: Any) -> None:
     """A pane's CLI has been up for minutes without reaching /plan-mcp: the
-    windows badge it and toast, the bound chats get one notice."""
+    windows badge it and toast. The chats wait for _notify_mcp_gave_up."""
     await broadcast(make_event("mcp.never_connected", {
         "pane_id": entry.pane_id,
         "name": entry.name,
         "workspace_path": entry.workspace_path,
         "agent_key": entry.agent_key,
     }))
-    from .channels import get_manager
-
-    manager = get_manager()
-    if manager is not None:
-        await manager.notify_mcp_never_connected(entry.name, entry.pane_id, entry.workspace_path,
-                                                 entry.spawned_by)
 
 
 async def _notify_mcp_disconnected(entry: Any) -> None:
     """A pane's CLI was connected to /plan-mcp, lost its stream and stopped
-    trying (2026-11-15 loop stall): badge, toast and one chat notice, like
-    never-connected."""
+    trying (2026-11-15 loop stall): badge and toast, like never-connected."""
     await broadcast(make_event("mcp.disconnected", {
         "pane_id": entry.pane_id,
         "name": entry.name,
         "workspace_path": entry.workspace_path,
         "agent_key": entry.agent_key,
     }))
+
+
+async def _notify_mcp_gave_up(entry: Any, state: str) -> None:
+    """Every automatic `/mcp reconnect navide` into a flagged pane failed: the
+    user has to act, so now the pane's bound chats get one notice. A pane that
+    came back by itself or through an automatic try never reaches them
+    (2026-12-01: the phone kept buzzing for panes that were fine)."""
+    from . import mcp_connect_watch
     from .channels import get_manager
 
     manager = get_manager()
-    if manager is not None:
-        await manager.notify_mcp_disconnected(entry.name, entry.pane_id, entry.workspace_path,
-                                              entry.spawned_by)
-
-
-async def _notify_mcp_auto_reconnected(pane_id: str) -> None:
-    """A flagged pane came back after Navide typed `/mcp reconnect navide` into
-    it: one notice to the chats of that pane, like the disconnect notice."""
-    from . import agent_messaging
-    from .channels import get_manager
-
-    entry = agent_messaging.current(pane_id)
-    manager = get_manager()
-    if entry is None or manager is None:
+    if manager is None:
         return
-    await manager.notify_mcp_auto_reconnected(entry.name, entry.pane_id, entry.workspace_path, entry.spawned_by)
+    notify = (manager.notify_mcp_never_connected if state == mcp_connect_watch.STATE_NEVER_CONNECTED
+              else manager.notify_mcp_disconnected)
+    await notify(entry.name, entry.pane_id, entry.workspace_path, entry.spawned_by)
 
 
 async def _auto_reconnect_mcp(entry: Any) -> bool:
@@ -3207,14 +3197,15 @@ async def _start_log_watcher() -> None:
     global _session_archive_task
     _session_archive_task = asyncio.create_task(_session_archive_loop())
 
-    # Panes whose CLI never reached /plan-mcp (2026-11-12 mass restore): tell
-    # the windows and the bound chats once per pane.
+    # Panes whose CLI never reached /plan-mcp (2026-11-12 mass restore) or
+    # dropped it: tell the windows at once, the bound chats only once Navide's
+    # automatic reconnects have all failed.
     from . import mcp_connect_watch
 
     global _mcp_connect_watch_task, _parked_message_watch_task
     _mcp_connect_watch_task = asyncio.create_task(mcp_connect_watch.run(
         _notify_mcp_never_connected, _notify_mcp_connected, _notify_mcp_disconnected,
-        _auto_reconnect_mcp, _notify_mcp_auto_reconnected,
+        _auto_reconnect_mcp, _notify_mcp_gave_up,
     ))
     # A stall longer than the CLIs' reconnect budget: re-check their streams
     # as soon as the loop is back.
