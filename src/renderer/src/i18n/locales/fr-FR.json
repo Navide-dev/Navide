@@ -13275,5 +13275,84 @@
     "bot": {
       "menu": "Navide bot"
     }
+  },
+  "groupChat": {
+    "list": {
+      "title": "Discussions de groupe",
+      "new": "＋ Nouvelle discussion",
+      "empty": "Aucune discussion de groupe. Créez-en une pour que plusieurs panneaux échangent au même endroit.",
+      "error": "Impossible de charger les discussions de groupe : {error}",
+      "sub": "{count} membres · animée par {name}",
+      "sub-free": "{count} membres · discussion libre",
+      "sub-commander-offline": "{count} membres · animateur hors ligne"
+    },
+    "commander": {
+      "title": "Animateur",
+      "none": "Pas d'animateur",
+      "offline": "{name} (hors ligne)"
+    },
+    "quiet": "Calme",
+    "usage": {
+      "label": "Utilisation {pct} %",
+      "title": "{used} sur {total} tokens utilisés cette heure"
+    },
+    "segment": {
+      "tag": "Animation en cours"
+    },
+    "panel": {
+      "members": "{count} membres",
+      "commander": "Animateur : {name}",
+      "close": "Fermer"
+    },
+    "member": {
+      "focus": "Aller à ce panneau",
+      "mention-only": "Ne reçoit que les mentions {'@'}",
+      "mode-all": "Tous les messages",
+      "mode-mention": "Mentions {'@'} uniquement",
+      "used": "{tokens} tokens utilisés"
+    },
+    "settings": {
+      "title": "Réglages de la discussion",
+      "commander": "Animateur",
+      "budget": "Budget par heure (tokens)",
+      "offline": "Quand l'animateur est hors ligne",
+      "modes": "Ce que reçoit chaque membre",
+      "delete": "Supprimer la discussion",
+      "delete-confirm": "Les messages de la discussion sont supprimés. Les panneaux des membres ne changent pas.",
+      "cancel": "Annuler",
+      "save": "Enregistrer"
+    },
+    "offline": {
+      "free": "Revenir à la discussion libre",
+      "ask": "Me demander de choisir un autre animateur"
+    },
+    "thread": {
+      "you": "Vous",
+      "system": "Système",
+      "summary": "Résumé",
+      "empty": "Aucun message pour l'instant. Écrivez quelque chose ou mentionnez un membre avec {'@'}.",
+      "pass": "{name} n'a rien à ajouter",
+      "summary-updated": "{name} a mis à jour le résumé"
+    },
+    "composer": {
+      "placeholder": "Écrire à la discussion, {'@'} pour mentionner (Entrée envoie, Maj+Entrée nouvelle ligne)",
+      "send": "Envoyer"
+    },
+    "create": {
+      "title": "Nouvelle discussion de groupe",
+      "name": "Nom de la discussion",
+      "name-placeholder": "ex. échange design 0.2.52",
+      "name-required": "Saisissez un nom",
+      "members": "Membres (ajoutés dans l'ordre où vous les cochez)",
+      "no-panes": "Aucun panneau ouvert à ajouter.",
+      "commander": "Animateur",
+      "commander-first": "{name} (premier membre)",
+      "commander-hint": "L'animateur écoute surtout et intervient pour animer un segment (un sujet et un ordre de parole) quand c'est utile, puis la discussion redevient libre.",
+      "no-commander-hint": "Sans animateur, la discussion reste libre entre les membres.",
+      "budget": "Budget par heure (tokens)",
+      "rounds": "Tours par segment animé",
+      "cancel": "Annuler",
+      "submit": "Créer"
+    }
   }
 }

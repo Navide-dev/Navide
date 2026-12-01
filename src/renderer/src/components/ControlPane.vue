@@ -44,6 +44,10 @@ import PaneGuardIcon from './PaneGuardIcon.vue'
 import CommanderList from './CommanderList.vue'
 import CommanderDetail from './CommanderDetail.vue'
 import CommanderCreateDialog, { type CommanderCreateAccount } from './CommanderCreateDialog.vue'
+import GroupChatList from './GroupChatList.vue'
+import GroupChatPanel from './GroupChatPanel.vue'
+import GroupChatCreateDialog from './GroupChatCreateDialog.vue'
+import { useGroupChats } from '../composables/useGroupChats'
 import CommanderDrawer from './CommanderDrawer.vue'
 import CommanderDispatchCard from './CommanderDispatchCard.vue'
 import { useCommanders } from '../composables/useCommanders'
@@ -1838,6 +1842,17 @@ function commanderPaneName(paneId: string): string {
 function focusCommanderPane(paneId: string): void {
   emit('focus-pane', paneId)
   commanders.detailId.value = ''
+}
+
+// ── Group chats (0.2.52) ──────────────────────────────────────────────────────
+// Listed under the commanders in the same tab; the panel and the create dialog
+// are modals. This main-window component hands the shared store the backend.
+const groupChats = useGroupChats()
+watch(() => props.backend, (b) => { if (b && typeof b.on === 'function') groupChats.bind(b) }, { immediate: true })
+const groupChatPanes = computed(() => props.panes.map((p) => ({ id: p.id, name: p.agentLabel, agentKey: p.agentKey })))
+function focusGroupChatPane(paneId: string): void {
+  emit('focus-pane', paneId)
+  groupChats.close()
 }
 
 // ── Pipeline two-layer navigation ─────────────────────────────────────────────
@@ -3912,12 +3927,14 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
     </div><!-- end pipeline tab · list view -->
 
     <!-- ── Agents tab ────────────────────────────────────────────────────── -->
-    <CommanderList
-      v-if="visibleTabIds.has('commanders') && sidebarTab === 'commanders'"
-      :panes="commanderListPanes"
-      :agent-label="agentTypeLabel"
-      @focus-pane="focusCommanderPane"
-    />
+    <template v-if="visibleTabIds.has('commanders') && sidebarTab === 'commanders'">
+      <CommanderList
+        :panes="commanderListPanes"
+        :agent-label="agentTypeLabel"
+        @focus-pane="focusCommanderPane"
+      />
+      <GroupChatList />
+    </template>
     <div v-if="visibleTabIds.has('agents') && sidebarTab === 'agents'" class="agents-split">
     <div class="part-bottom">
 
@@ -5239,6 +5256,8 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
       :load-accounts="loadBotAccounts"
       @spawn="emit('spawn', $event)"
     />
+    <GroupChatPanel @focus-pane="focusGroupChatPane" />
+    <GroupChatCreateDialog :panes="groupChatPanes" :default-workspace="workspace || workspacePath" />
   </aside>
 </template>
 

@@ -13275,5 +13275,84 @@
     "bot": {
       "menu": "Navide bot"
     }
+  },
+  "groupChat": {
+    "list": {
+      "title": "그룹 채팅",
+      "new": "＋ 새 채팅",
+      "empty": "아직 그룹 채팅이 없습니다. 하나 만들면 여러 패널이 한곳에서 자유롭게 논의할 수 있습니다.",
+      "error": "그룹 채팅을 불러올 수 없습니다: {error}",
+      "sub": "멤버 {count}명 · 지휘 {name}",
+      "sub-free": "멤버 {count}명 · 자유 토론",
+      "sub-commander-offline": "멤버 {count}명 · 지휘 오프라인"
+    },
+    "commander": {
+      "title": "지휘",
+      "none": "지휘 없음",
+      "offline": "{name} (오프라인)"
+    },
+    "quiet": "조용함",
+    "usage": {
+      "label": "사용량 {pct}%",
+      "title": "이번 시간 {used}/{total} tokens 사용"
+    },
+    "segment": {
+      "tag": "진행 중"
+    },
+    "panel": {
+      "members": "멤버 {count}명",
+      "commander": "지휘: {name}",
+      "close": "닫기"
+    },
+    "member": {
+      "focus": "이 패널로 이동",
+      "mention-only": "{'@'} 멘션만 받음",
+      "mode-all": "모든 메시지",
+      "mode-mention": "{'@'} 멘션만",
+      "used": "{tokens} tokens 사용"
+    },
+    "settings": {
+      "title": "채팅 설정",
+      "commander": "지휘",
+      "budget": "시간당 예산 (tokens)",
+      "offline": "지휘가 오프라인일 때",
+      "modes": "멤버별 수신 방식",
+      "delete": "채팅 삭제",
+      "delete-confirm": "메시지 기록도 함께 삭제됩니다. 멤버 패널에는 영향이 없습니다.",
+      "cancel": "취소",
+      "save": "저장"
+    },
+    "offline": {
+      "free": "자유 토론으로 돌아가기",
+      "ask": "다른 지휘를 고르도록 알리기"
+    },
+    "thread": {
+      "you": "나",
+      "system": "시스템",
+      "summary": "요약",
+      "empty": "아직 메시지가 없습니다. 말을 걸거나 {'@'}로 멤버를 지명하세요.",
+      "pass": "{name} 님은 이번에 발언하지 않습니다",
+      "summary-updated": "{name} 님이 요약을 업데이트했습니다"
+    },
+    "composer": {
+      "placeholder": "메시지 입력, {'@'}로 멤버 지명 (Enter 보내기, Shift+Enter 줄바꿈)",
+      "send": "보내기"
+    },
+    "create": {
+      "title": "새 그룹 채팅",
+      "name": "채팅 이름",
+      "name-placeholder": "예: 0.2.52 설계 논의",
+      "name-required": "채팅 이름을 입력하세요",
+      "members": "멤버 (체크한 순서대로 참여)",
+      "no-panes": "추가할 수 있는 패널이 없습니다.",
+      "commander": "지휘",
+      "commander-first": "{name} (첫 번째 멤버)",
+      "commander-hint": "지휘는 평소에 지켜보다가 필요할 때 진행(주제와 발언 순서)을 넣고, 끝나면 자유 토론으로 돌아갑니다.",
+      "no-commander-hint": "지휘가 없으면 채팅은 계속 멤버 간 자유 토론입니다.",
+      "budget": "시간당 예산 (tokens)",
+      "rounds": "진행 라운드 수",
+      "cancel": "취소",
+      "submit": "만들기"
+    }
   }
 }

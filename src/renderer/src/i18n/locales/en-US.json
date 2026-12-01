@@ -13275,5 +13275,84 @@
     "bot": {
       "menu": "Navide bot"
     }
+  },
+  "groupChat": {
+    "list": {
+      "title": "Group chats",
+      "new": "＋ New chat",
+      "empty": "No group chats yet. Create one so a few panes can talk things through in one place.",
+      "error": "Couldn't load group chats: {error}",
+      "sub": "{count} members · led by {name}",
+      "sub-free": "{count} members · free discussion",
+      "sub-commander-offline": "{count} members · commander offline"
+    },
+    "commander": {
+      "title": "Commander",
+      "none": "No commander",
+      "offline": "{name} (offline)"
+    },
+    "quiet": "Quiet",
+    "usage": {
+      "label": "Usage {pct}%",
+      "title": "{used} of {total} tokens used this hour"
+    },
+    "segment": {
+      "tag": "Moderating"
+    },
+    "panel": {
+      "members": "{count} members",
+      "commander": "Commander: {name}",
+      "close": "Close"
+    },
+    "member": {
+      "focus": "Go to this pane",
+      "mention-only": "Receives {'@'}-mentions only",
+      "mode-all": "Every message",
+      "mode-mention": "{'@'}-mentions only",
+      "used": "{tokens} tokens used"
+    },
+    "settings": {
+      "title": "Chat settings",
+      "commander": "Commander",
+      "budget": "Hourly budget (tokens)",
+      "offline": "When the commander is offline",
+      "modes": "What each member receives",
+      "delete": "Delete chat",
+      "delete-confirm": "This removes the chat's messages. The member panes are not affected.",
+      "cancel": "Cancel",
+      "save": "Save"
+    },
+    "offline": {
+      "free": "Return to free discussion",
+      "ask": "Ask me to pick another commander"
+    },
+    "thread": {
+      "you": "You",
+      "system": "System",
+      "summary": "Summary",
+      "empty": "No messages yet. Say something, or {'@'}-mention a member.",
+      "pass": "{name} has nothing to add",
+      "summary-updated": "{name} updated the summary"
+    },
+    "composer": {
+      "placeholder": "Message the chat, {'@'} to mention a member (Enter to send, Shift+Enter for a new line)",
+      "send": "Send"
+    },
+    "create": {
+      "title": "New group chat",
+      "name": "Chat name",
+      "name-placeholder": "e.g. 0.2.52 design talk",
+      "name-required": "Enter a chat name",
+      "members": "Members (joined in the order you tick them)",
+      "no-panes": "No panes are open to add.",
+      "commander": "Commander",
+      "commander-first": "{name} (first member)",
+      "commander-hint": "The commander mostly listens, and steps in to moderate a segment (a topic and a speaking order) when it helps, then hands back to free discussion.",
+      "no-commander-hint": "Without a commander the chat stays a free discussion between the members.",
+      "budget": "Hourly budget (tokens)",
+      "rounds": "Rounds per moderated segment",
+      "cancel": "Cancel",
+      "submit": "Create"
+    }
   }
 }

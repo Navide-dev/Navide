@@ -13275,5 +13275,84 @@
     "bot": {
       "menu": "Navide bot"
     }
+  },
+  "groupChat": {
+    "list": {
+      "title": "Chats em grupo",
+      "new": "＋ Novo chat",
+      "empty": "Ainda não há chats em grupo. Crie um para que vários painéis conversem em um só lugar.",
+      "error": "Não foi possível carregar os chats em grupo: {error}",
+      "sub": "{count} membros · conduzido por {name}",
+      "sub-free": "{count} membros · conversa livre",
+      "sub-commander-offline": "{count} membros · coordenador offline"
+    },
+    "commander": {
+      "title": "Coordenador",
+      "none": "Sem coordenador",
+      "offline": "{name} (offline)"
+    },
+    "quiet": "Em silêncio",
+    "usage": {
+      "label": "Uso {pct}%",
+      "title": "{used} de {total} tokens usados nesta hora"
+    },
+    "segment": {
+      "tag": "Moderando"
+    },
+    "panel": {
+      "members": "{count} membros",
+      "commander": "Coordenador: {name}",
+      "close": "Fechar"
+    },
+    "member": {
+      "focus": "Ir para este painel",
+      "mention-only": "Recebe só menções com {'@'}",
+      "mode-all": "Todas as mensagens",
+      "mode-mention": "Só menções com {'@'}",
+      "used": "{tokens} tokens usados"
+    },
+    "settings": {
+      "title": "Configurações do chat",
+      "commander": "Coordenador",
+      "budget": "Orçamento por hora (tokens)",
+      "offline": "Quando o coordenador estiver offline",
+      "modes": "O que cada membro recebe",
+      "delete": "Excluir chat",
+      "delete-confirm": "As mensagens do chat são removidas. Os painéis dos membros não mudam.",
+      "cancel": "Cancelar",
+      "save": "Salvar"
+    },
+    "offline": {
+      "free": "Voltar à conversa livre",
+      "ask": "Pedir que eu escolha outro coordenador"
+    },
+    "thread": {
+      "you": "Você",
+      "system": "Sistema",
+      "summary": "Resumo",
+      "empty": "Ainda não há mensagens. Diga algo ou mencione um membro com {'@'}.",
+      "pass": "{name} não tem nada a acrescentar",
+      "summary-updated": "{name} atualizou o resumo"
+    },
+    "composer": {
+      "placeholder": "Escreva no chat, {'@'} para mencionar (Enter envia, Shift+Enter nova linha)",
+      "send": "Enviar"
+    },
+    "create": {
+      "title": "Novo chat em grupo",
+      "name": "Nome do chat",
+      "name-placeholder": "ex.: conversa de design 0.2.52",
+      "name-required": "Digite um nome para o chat",
+      "members": "Membros (entram na ordem em que você marca)",
+      "no-panes": "Não há painéis abertos para adicionar.",
+      "commander": "Coordenador",
+      "commander-first": "{name} (primeiro membro)",
+      "commander-hint": "O coordenador costuma ouvir e entra para moderar um trecho (tema e ordem de fala) quando ajuda; depois a conversa volta a ser livre.",
+      "no-commander-hint": "Sem coordenador, o chat continua uma conversa livre entre os membros.",
+      "budget": "Orçamento por hora (tokens)",
+      "rounds": "Rodadas por trecho moderado",
+      "cancel": "Cancelar",
+      "submit": "Criar"
+    }
   }
 }

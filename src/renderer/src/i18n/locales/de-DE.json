@@ -13275,5 +13275,84 @@
     "bot": {
       "menu": "Navide bot"
     }
+  },
+  "groupChat": {
+    "list": {
+      "title": "Gruppenchats",
+      "new": "＋ Neuer Chat",
+      "empty": "Noch keine Gruppenchats. Lege einen an, damit mehrere Bereiche an einem Ort frei diskutieren können.",
+      "error": "Gruppenchats konnten nicht geladen werden: {error}",
+      "sub": "{count} Mitglieder · geleitet von {name}",
+      "sub-free": "{count} Mitglieder · freie Diskussion",
+      "sub-commander-offline": "{count} Mitglieder · Leitung offline"
+    },
+    "commander": {
+      "title": "Leitung",
+      "none": "Keine Leitung",
+      "offline": "{name} (offline)"
+    },
+    "quiet": "Ruhig",
+    "usage": {
+      "label": "Verbrauch {pct} %",
+      "title": "{used} von {total} Tokens in dieser Stunde verbraucht"
+    },
+    "segment": {
+      "tag": "Moderation läuft"
+    },
+    "panel": {
+      "members": "{count} Mitglieder",
+      "commander": "Leitung: {name}",
+      "close": "Schließen"
+    },
+    "member": {
+      "focus": "Zu diesem Bereich",
+      "mention-only": "Empfängt nur {'@'}-Erwähnungen",
+      "mode-all": "Alle Nachrichten",
+      "mode-mention": "Nur {'@'}-Erwähnungen",
+      "used": "{tokens} Tokens verbraucht"
+    },
+    "settings": {
+      "title": "Chat-Einstellungen",
+      "commander": "Leitung",
+      "budget": "Budget pro Stunde (Tokens)",
+      "offline": "Wenn die Leitung offline ist",
+      "modes": "Was jedes Mitglied empfängt",
+      "delete": "Chat löschen",
+      "delete-confirm": "Die Nachrichten des Chats werden entfernt. Die Bereiche der Mitglieder bleiben unberührt.",
+      "cancel": "Abbrechen",
+      "save": "Speichern"
+    },
+    "offline": {
+      "free": "Zur freien Diskussion zurückkehren",
+      "ask": "Mich eine andere Leitung wählen lassen"
+    },
+    "thread": {
+      "you": "Du",
+      "system": "System",
+      "summary": "Zusammenfassung",
+      "empty": "Noch keine Nachrichten. Schreib etwas oder erwähne ein Mitglied mit {'@'}.",
+      "pass": "{name} hat nichts hinzuzufügen",
+      "summary-updated": "{name} hat die Zusammenfassung aktualisiert"
+    },
+    "composer": {
+      "placeholder": "Nachricht an den Chat, {'@'} erwähnt ein Mitglied (Enter senden, Umschalt+Enter neue Zeile)",
+      "send": "Senden"
+    },
+    "create": {
+      "title": "Neuer Gruppenchat",
+      "name": "Chat-Name",
+      "name-placeholder": "z. B. 0.2.52 Designrunde",
+      "name-required": "Gib einen Chat-Namen ein",
+      "members": "Mitglieder (in der Reihenfolge des Ankreuzens)",
+      "no-panes": "Keine offenen Bereiche zum Hinzufügen.",
+      "commander": "Leitung",
+      "commander-first": "{name} (erstes Mitglied)",
+      "commander-hint": "Die Leitung hört meist zu und moderiert bei Bedarf einen Abschnitt (Thema und Redereihenfolge), danach geht es frei weiter.",
+      "no-commander-hint": "Ohne Leitung bleibt der Chat eine freie Diskussion der Mitglieder.",
+      "budget": "Budget pro Stunde (Tokens)",
+      "rounds": "Runden pro moderiertem Abschnitt",
+      "cancel": "Abbrechen",
+      "submit": "Anlegen"
+    }
   }
 }
