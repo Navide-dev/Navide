@@ -1016,7 +1016,7 @@ async def test_get_me_is_retried_at_once_after_a_network_failure(api: FakeBotApi
 async def test_a_get_me_that_hangs_gives_up_on_its_own_timeout_and_retries(api: FakeBotApi, monkeypatch) -> None:
     # The first getMe never answers (a stalled first connection): it must not wait out the
     # long poll's 45 s read timeout, but end on getMe's own and try again at once.
-    monkeypatch.setattr(telegram_mod, "GET_ME_TIMEOUT", httpx.Timeout(0.3))
+    monkeypatch.setattr(telegram_mod, "GET_ME_TIMEOUT", httpx.Timeout(10.0, read=0.3))
     release = threading.Event()
     answered = {"n": 0}
 
