@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WHATS_NEW } from '../../src/renderer/src/lib/whatsNew'
-import { buildWhatsNewJson, changelogDates } from '../../scripts/export-whats-new.mjs'
+import { buildWhatsNewJson, changelogDates, checkVideos } from '../../scripts/export-whats-new.mjs'
 
 // The mirror job runs the script with Node 22's type stripping and a
 // node:module register() hook. CI runs vitest under Bun, whose execPath is bun
@@ -38,6 +38,24 @@ describe('whats-new.json export', () => {
     expect(first.major).toBe(true)
     expect(Object.keys(first).sort()).toEqual(['date', 'highlights', 'major', 'title', 'version'])
     expect(first.title['en-US']).toBe(WHATS_NEW.find((entry) => entry.version === '0.2.10')!.title['en-US'])
+  })
+
+  it('exports an entry\'s videos and refuses any that are not YouTube https links of a known kind', () => {
+    const entry = { version: '9.9.9', title: { 'zh-TW': 't', 'en-US': 't' }, highlights: [] }
+    const videos = [
+      { url: 'https://youtu.be/abc', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/def', kind: 'shorts' },
+    ]
+    expect(buildWhatsNewJson([{ ...entry, videos }], { version: '9.9.9' }).entries[0].videos).toEqual(videos)
+    expect(buildWhatsNewJson([{ ...entry, videos: [] }], { version: '9.9.9' }).entries[0]).not.toHaveProperty('videos')
+    for (const url of ['http://youtu.be/abc', 'https://www.youtube.com/watch?v=abc', 'https://youtu.be.example.com/abc', 'https://vimeo.com/1']) {
+      expect(() => checkVideos('9.9.9', [{ url, kind: 'landscape' }])).toThrow('https://youtu.be/')
+    }
+    expect(() => checkVideos('9.9.9', [{ url: 'https://youtu.be/abc', kind: 'square' }])).toThrow('landscape or shorts')
+  })
+
+  it('exports every authored entry, so a bad video link fails here rather than in the mirror job', () => {
+    expect(() => buildWhatsNewJson(WHATS_NEW, { version: '999.0.0' })).not.toThrow()
   })
 
   it('reads release dates from CHANGELOG headings', () => {
