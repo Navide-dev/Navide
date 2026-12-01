@@ -3,10 +3,15 @@
 # host/replay-verdicts.py calls them on the rows an earlier round left in results.jsonl.
 #   SKIP = the check could not exercise the feature (a precondition the product does not control was missing,
 #          or the step was a no-op by design). It never hides a product failure: the reason says what blocked it.
-import re
+import hashlib, re
 
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 TOUR_RE = re.compile(r"STEP \d+ OF \d+", re.I)
+
+
+def cred_fp(value):
+    """Fingerprint of a (fake) credential: what stub.py logs and acct.py compares, never the value itself."""
+    return hashlib.sha256(value.encode()).hexdigest()[:12]
 
 
 def tour_step(text):
@@ -105,12 +110,92 @@ def migration_wait(lines, marker):
     return bool(marker) or any("login migration: " in l for l in lines)
 
 
-def failover(moved, failover_state):
+def failover(moved, failover_state, runs_on=None):
+    """runs_on: the pane's cli_get_status account.runs_on before the limit hit. quota_failover cancels with
+    credential-override when no affected pane takes its credential from the vault; a pane fixed to its account
+    (account-dir) is one of those by design. A following pane cancelled that way is a failure."""
     if moved:
         return PASS, ""
     if "credential-override" in (failover_state or ""):
-        return SKIP, "failover stopped at credential-override: the stub CLI runs with ANTHROPIC_* set, which pins the credential by design"
+        if runs_on == "account-dir":
+            return SKIP, "m1 is fixed to its account (runs_on=account-dir), so failover leaves it and cancels with credential-override by design"
+        return FAIL, f"failover cancelled with credential-override although m1 follows the active account (runs_on={runs_on})"
     return FAIL, "the pane stayed on the full account"
+
+
+def failover_token(after_auth, want_fp, from_fp):
+    """The last step of an automatic switch: after it, the pane's requests carry the new account's login.
+    after_auth: the stub's "auth" field on the first request after the switch."""
+    if not after_auth:
+        return SKIP, "no request after the switch reached the stub (or the stub predates its auth field)"
+    if after_auth.startswith("api-key:"):
+        return SKIP, "the stub runs in API-key mode, so the CLI ignores the account's login; run acct.py oauthstub with STUB_AUTH=oauth first"
+    if after_auth == "bearer:" + (want_fp or ""):
+        return PASS, "requests carry the new account's login"
+    if from_fp and after_auth == "bearer:" + from_fp:
+        return FAIL, "requests still carry the old account's login"
+    return FAIL, f"requests carry an unknown login ({after_auth})"
+
+
+LOG_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+\]")
+FRAME = re.compile(r'File "(.+?)", line (\d+), in (\S+)')
+
+
+def _frame(line):
+    m = FRAME.search(line)
+    name = re.split(r"[\\/]", m.group(1))[-1]
+    return f"{name}:{m.group(2)} {m.group(3)}"
+
+
+def watchdog_stalls(text, since=None, want=None):
+    """Event-loop stalls (loop_watchdog, >= 2 s) in a backend.log, counted only from the build under test.
+    backend.log keeps growing across installs, so the old build's stalls sit in the same file. The cut is the
+    first "starting backend version=<want>" line, else the first line at or after `since` ("YYYY-MM-DD HH:MM:SS",
+    or "HH:MM:SS" on the log's own date), else the whole log. Returns (stalls, scope); stalls is None when
+    nothing was logged after `since`."""
+    lines = text.splitlines(); start, scope = 0, "whole log (set WANT or WATCHDOG_SINCE to skip the old build)"
+    if want:
+        i = next((k for k, l in enumerate(lines) if f"starting backend version={want}" in l), None)
+        if i is not None: start, scope = i, f"from the first start of {want}"
+    if not start and since:
+        for k, l in enumerate(lines):
+            m = LOG_TS.match(l)
+            if m and (m.group(1) if len(since) > 8 else m.group(1)[11:]) >= since:
+                start, scope = k, f"from {since}"; break
+        else:
+            return None, f"nothing logged at or after {since}"
+    stalls, cur = [], None
+    for l in lines[start:]:
+        m = LOG_TS.match(l)
+        if m and "event loop stalled for" in l:
+            cur = {"at": m.group(1)[11:], "secs": float(re.search(r"stalled for ([0-9.]+)s", l).group(1)), "stack": []}
+            stalls.append(cur); continue
+        if m:
+            cur = None
+            r = re.search(r"recovered after ([0-9.]+)s", l)
+            if r and stalls: stalls[-1]["secs"] = max(stalls[-1]["secs"], float(r.group(1)))
+        elif cur is not None and l.strip():
+            cur["stack"].append(l.strip())
+    for st in stalls:
+        pairs = [(l, _frame(l)) for l in st["stack"] if FRAME.search(l)]
+        frames = [f for _, f in pairs]
+        ours = [f for l, f in pairs if "agent_team_backend" in l]
+        if not frames:
+            st["where"] = "loop thread not identified" if any("not identified" in x for x in st["stack"]) else "no stack"
+        else:
+            st["where"] = (ours[-1] + " > " if ours and ours[-1] != frames[-1] else "") + frames[-1]
+    return stalls, scope
+
+
+def watchdog(text, since=None, want=None):
+    if text is None:
+        return SKIP, "backend.log not found"
+    stalls, scope = watchdog_stalls(text, since, want)
+    if stalls is None:
+        return SKIP, scope
+    if not stalls:
+        return PASS, f"no event-loop stall [{scope}]"
+    return FAIL, "; ".join(f"{s['at']} {s['secs']:.1f}s at {s['where']}" for s in stalls) + f" [{scope}]"
 
 
 def delete_owner(resp_text, gone, owner, live_email, want_email):

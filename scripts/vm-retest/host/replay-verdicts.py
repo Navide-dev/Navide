@@ -22,6 +22,11 @@ def flag(text, key):
 def secs(hms):
     h, m, s = (int(x) for x in hms.split(":")); return h * 3600 + m * 60 + s
 
+def backend_log(folder):
+    for name in ("backend-rc.log", "backend-win.log", "backend.log"):
+        if (folder / name).exists(): return (folder / name).read_text("utf-8", "replace")
+    return None
+
 def first_migration_at(folder):
     p = folder / "backend-rc.log"
     if not p.exists(): return None
@@ -78,7 +83,10 @@ def replay(folder, hints):
             if t and 0 < secs(t) - secs(at) <= 120:
                 new = ("WAITS", f"judged at {at} before the backend logged the migration at {t}; migrate now waits up to MIGRATE_WAIT=120s")
         elif ph == "acct-failover":
-            new = V.failover(obj_after(d, "to"), h.get("state", ""))
+            new = V.failover(obj_after(d, "to"), h.get("state", ""), (obj_after(d, "from") or {}).get("runs_on"))
+        elif (ph == "c0251-watchdog" or ph == "acct-smoke" and item.startswith("smoke: backend.log")) and "loop_watchdog" in item:
+            log = backend_log(folder)
+            new = V.watchdog(log, h.get("since"), h.get("want")) if log is not None else (old, "unchanged; no backend log in this folder to re-judge")
         elif ph == "acct-delete" and "deleting" in item:
             new = V.delete_owner(h.get("resp", ""), flag(d, "gone"), obj_after(d, "owner"), obj_after(d, "live email"), "vm-a@example.invalid")
         elif ph in ("acct-interrupt", "acct-interrupt2", "acct-uiswitch"):

@@ -94,8 +94,18 @@ class Others(unittest.TestCase):
 
     def test_failover(self):
         self.assertEqual(V.failover({"profile_id": "x"}, "")[0], V.PASS)
-        self.assertEqual(V.failover(None, '{"reason": "credential-override"}')[0], V.SKIP)
-        self.assertEqual(V.failover(None, "")[0], V.FAIL)
+        self.assertEqual(V.failover(None, '{"reason": "credential-override"}', "account-dir")[0], V.SKIP)
+        self.assertEqual(V.failover(None, '{"reason": "credential-override"}', "live")[0], V.FAIL)
+        self.assertEqual(V.failover(None, "", "live")[0], V.FAIL)
+
+    def test_failover_token(self):
+        a, b = V.cred_fp("fake-at-" + "a" * 8), V.cred_fp("fake-at-" + "b" * 8)
+        self.assertEqual(len(a), 12)
+        self.assertEqual(V.failover_token("bearer:" + b, b, a)[0], V.PASS)
+        self.assertEqual(V.failover_token("bearer:" + a, b, a)[0], V.FAIL)
+        self.assertEqual(V.failover_token("bearer:000000000000", b, a)[0], V.FAIL)
+        self.assertEqual(V.failover_token("api-key:" + a, b, a)[0], V.SKIP)
+        self.assertEqual(V.failover_token(None, b, a)[0], V.SKIP)
 
     def test_delete_owner(self):
         self.assertEqual(V.delete_owner("HOME_LOGIN_IN_USE: 2 running claude pane(s)", False, "9a2cf290", "vm-b@example.invalid", "vm-a@example.invalid")[0], V.SKIP)
@@ -105,6 +115,49 @@ class Others(unittest.TestCase):
     def test_interrupt_needs_a_running_turn(self):
         self.assertEqual(V.interrupt(False, False, False), ((V.SKIP, V.interrupt(False, False, False)[0][1]),) * 2)
         self.assertEqual([v[0] for v in V.interrupt(True, True, False)], [V.PASS, V.FAIL])
+
+
+def _stall(ts, first, total, frames):
+    head = f"[2026-11-30 {ts},905] WARNING agent_team_backend.loop_watchdog: event loop stalled for {first}s (watchdog's previous check 0.5s earlier) — loop thread stack:"
+    stack = [f'  File "{f}", line {n}, in {fn}' for f, n, fn in frames] or ["<loop thread not identified yet>"]
+    rec = f"[2026-11-30 {ts[:6]}{int(ts[6:]) + 3:02d},494] WARNING agent_team_backend.loop_watchdog: event loop recovered after {total}s stalled (process CPU 0.7s)"
+    return [head, *stack, rec]
+
+
+# Shaped like collect-rc4-win/backend-rc.log: the old build's first-pane stall, then the RC's onboarding stall.
+LOG = "\n".join([
+    "[2026-11-30 22:40:41,396] INFO agent_team_backend: starting backend version=0.2.50",
+    *_stall("22:41:19", 2.0, 4.8, [(r"agent_team_backend\osplat\_windows.py", 1093, "spawn"), ("<frozen importlib._bootstrap>", 488, "_call_with_frames_removed")]),
+    "[2026-11-30 22:46:20,736] INFO agent_team_backend: starting backend version=0.2.51",
+    *_stall("22:46:30", 2.0, 5.3, [(r"agent_team_backend\ws_handlers.py", 8810, "onboarding_status"), ("threading.py", 355, "wait")]),
+    "[2026-11-30 22:46:34,143] INFO agent_team_backend.osplat._windows: winpty preloaded in 5.17s",
+])
+
+
+class Watchdog(unittest.TestCase):
+    def test_counts_only_the_build_under_test(self):
+        for kw in ({"want": "0.2.51"}, {"since": "22:46:20"}, {"since": "2026-11-30 22:46:00"}):
+            s, why = V.watchdog(LOG, **kw)
+            self.assertEqual(s, V.FAIL)
+            self.assertIn("ws_handlers.py:8810 onboarding_status > threading.py:355 wait", why)
+            self.assertIn("5.3s", why)
+            self.assertNotIn("22:41:19", why)
+
+    def test_unscoped_reports_every_root_cause_apart(self):
+        s, why = V.watchdog(LOG)
+        self.assertEqual(s, V.FAIL)
+        self.assertIn("22:41:19 4.8s at _windows.py:1093 spawn", why)
+        self.assertIn("whole log", why)
+
+    def test_clean_build_passes_and_missing_log_skips(self):
+        clean = LOG.split("[2026-11-30 22:46:20")[0] + "[2026-11-30 22:46:20,736] INFO agent_team_backend: starting backend version=0.2.51"
+        self.assertEqual(V.watchdog(clean, want="0.2.51")[0], V.PASS)
+        self.assertEqual(V.watchdog(None)[0], V.SKIP)
+        self.assertEqual(V.watchdog(LOG, since="23:59:00")[0], V.SKIP)
+
+    def test_unidentified_loop_thread(self):
+        log = "\n".join(_stall("09:58:03", 2.0, 2.9, []))
+        self.assertIn("loop thread not identified", V.watchdog(log)[1])
 
 
 if __name__ == "__main__":

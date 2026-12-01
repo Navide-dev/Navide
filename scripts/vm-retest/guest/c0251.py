@@ -5,6 +5,7 @@ ROOTP, phase = sys.argv[1:3]; MYPHASE = phase
 sys.argv = [sys.argv[0], ROOTP, "wm", "state"]
 exec(open(ROOTP + "/lineage.py", encoding="utf-8").read().split('if phase == "setup":')[0])
 phase = MYPHASE; PHASE = "c0251-" + phase
+sys.path.insert(0, ROOTP); import verdicts as V
 def page(w=None): return Cdp(main_page(w or ws))
 def snap(name, w=None):
     c = page(w); c.call("Page.enable"); r = c.call("Page.captureScreenshot", format="png")
@@ -153,8 +154,8 @@ elif phase == "sched":
     rec("Scheduler: precondition — ws2 open in no window at the due time", gone, f"window_close ok={wc.get('ok')} {wc.get('error_code') or ''}")
     rec("Scheduler: once job to a pane whose workspace no window holds wakes it and sends", got and bool(rr) and rr[0].get("status") == "ok", f"stub got it={got} window back={back} run={json.dumps(rr[:1], ensure_ascii=False)[:300]}")
 elif phase == "watchdog":
-    lg = data_dir() / "logs" / "backend.log"; t = lg.read_text("utf-8", "replace") if lg.exists() else ""
-    hits = [l for l in t.splitlines() if "loop_watchdog" in l]; say("log", lg, len(t), "loop_watchdog lines", len(hits))
-    for l in hits[-5:]: say(" ", l[:240])
-    rec("backend.log: no loop_watchdog stalls", lg.exists() and not hits, f"{len(hits)} lines; " + " || ".join(h[:160] for h in hits[-3:]))
+    # Only the build under test counts: WANT=<version> or WATCHDOG_SINCE="YYYY-MM-DD HH:MM:SS" (see verdicts.watchdog).
+    lg = data_dir() / "logs" / "backend.log"; t = lg.read_text("utf-8", "replace") if lg.exists() else None
+    say("log", lg, len(t or ""))
+    rec_v("backend.log: no event-loop stall from the build under test", V.watchdog(t, os.environ.get("WATCHDOG_SINCE"), os.environ.get("WANT")))
 print("c0251 fails", fails, flush=True); sys.exit(1 if fails else 0)
