@@ -103,17 +103,28 @@ def test_a_container_folder_stays_its_own_plan_root(tmp_path):
 _BUNDLED_SPEC = Path(plan_provisioning.__file__).parent / "plan_assets" / SPEC_FILENAME
 
 
+# The spec the current one replaced, kept as a file: the upgrade tests must not
+# depend on git history, which CI's depth-1 checkout does not have.
+_PREVIOUS_SPEC = (Path(__file__).parent / "data" / "plan_spec_v2.md").read_bytes()
+
+
 def _earlier_specs() -> list[bytes]:
     """Every _spec.md an earlier commit shipped, read from git history."""
     repo = Path(plan_provisioning.__file__).parents[2]
     rel = "backend/agent_team_backend/plan_assets/_spec.md"
     try:
+        shallow = subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"], cwd=repo, check=True,
+            capture_output=True, text=True,
+        ).stdout.strip()
         commits = subprocess.run(
             ["git", "log", "--format=%H", "--", rel], cwd=repo, check=True,
             capture_output=True, text=True,
         ).stdout.split()
     except (OSError, subprocess.CalledProcessError):
-        pytest.skip("git history is not available")
+        pytest.skip("git history is not available; runs in the release gate with full history")
+    if shallow == "true":
+        pytest.skip("shallow clone (CI checks out depth 1); runs in the release gate with full history")
     current = _BUNDLED_SPEC.read_bytes()
     blobs = {
         subprocess.run(["git", "show", f"{c}:{rel}"], cwd=repo, check=True, capture_output=True).stdout
@@ -131,9 +142,14 @@ def test_every_earlier_bundled_spec_is_known_as_superseded():
     assert current not in plan_provisioning._SUPERSEDED_SPEC_SHA256  # noqa: SLF001
 
 
+def test_the_previous_spec_fixture_is_a_superseded_spec():
+    assert _PREVIOUS_SPEC != _BUNDLED_SPEC.read_bytes()
+    assert hashlib.sha256(_PREVIOUS_SPEC).hexdigest() in plan_provisioning._SUPERSEDED_SPEC_SHA256  # noqa: SLF001
+
+
 @pytest.mark.parametrize("crlf", [False, True])
 def test_an_unedited_earlier_spec_is_upgraded(tmp_path, crlf):
-    old = _earlier_specs()[0]
+    old = _PREVIOUS_SPEC
     if crlf:
         old = old.replace(b"\n", b"\r\n")
     plans = _plans_dir(tmp_path)
@@ -148,7 +164,7 @@ def test_an_unedited_earlier_spec_is_upgraded(tmp_path, crlf):
 
 
 def test_an_edited_earlier_spec_is_left_alone(tmp_path):
-    edited = _earlier_specs()[0] + b"\nProject rule: keep plans short.\n"
+    edited = _PREVIOUS_SPEC + b"\nProject rule: keep plans short.\n"
     plans = _plans_dir(tmp_path)
     plans.mkdir(parents=True)
     (plans / SPEC_FILENAME).write_bytes(edited)
@@ -160,11 +176,11 @@ def test_an_edited_earlier_spec_is_left_alone(tmp_path):
 
 def test_a_symlinked_earlier_spec_is_never_written_through(tmp_path):
     outside = tmp_path / "outside.md"
-    outside.write_bytes(_earlier_specs()[0])
+    outside.write_bytes(_PREVIOUS_SPEC)
     plans = _plans_dir(tmp_path / "ws")
     plans.mkdir(parents=True)
     (plans / SPEC_FILENAME).symlink_to(outside)
 
     assert ensure_plan_assets(str(tmp_path / "ws")) is True
 
-    assert outside.read_bytes() == _earlier_specs()[0]
+    assert outside.read_bytes() == _PREVIOUS_SPEC
