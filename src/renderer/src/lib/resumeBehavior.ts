@@ -13,6 +13,8 @@ export const RESTORE_SCOPE_SETTING_KEY = 'agentTeam.restoreScope'
 /** The launch before this one, as the backend rotated it at startup
  *  (backend/agent_team_backend/launch_id.py). "" = not known. */
 export const PREVIOUS_LAUNCH_ID_SETTING_KEY = 'agentTeam.previousLaunchId'
+/** This launch, as the backend drew it at startup. "" = not known. */
+export const CURRENT_LAUNCH_ID_SETTING_KEY = 'agentTeam.launchId'
 /** Whether a pane whose PTY died with the backend is resumed automatically
  *  once the backend comes back. */
 export const AUTO_RESUME_ON_RECONNECT_SETTING_KEY = 'agentTeam.autoResumeOnReconnect'
@@ -115,6 +117,31 @@ export function normalizeRestoreScope(v: unknown): RestoreScope {
 export function wasLiveAtLastLaunch(saved: { last_live_launch?: string }, previousLaunchId: unknown): boolean {
   return typeof previousLaunchId === 'string' && previousLaunchId !== '' &&
     saved.last_live_launch === previousLaunchId
+}
+
+/** Placeholders of one workspace whose CLI is still running in THIS backend:
+ *  stamped with the current launch, which a CLI exit and an idle reclaim
+ *  clear. Only a window reload produces them — the renderer rebuilt every pane
+ *  as a placeholder while the backend kept the PTYs — so they reattach whatever
+ *  the restore scope picks. Nothing while the launch id is unknown. */
+export function liveInThisLaunchIds(
+  panes: readonly {
+    id: string
+    workspacePath: string
+    realized?: boolean
+    deferredRestore?: { saved: { last_live_launch?: string } }
+  }[],
+  workspacePath: string,
+  currentLaunchId: unknown,
+): string[] {
+  if (typeof currentLaunchId !== 'string' || currentLaunchId === '') return []
+  return panes
+    .filter((pane) =>
+      pane.workspacePath === workspacePath &&
+      !pane.realized &&
+      pane.deferredRestore?.saved.last_live_launch === currentLaunchId
+    )
+    .map((pane) => pane.id)
 }
 
 /** Whether a saved pane is left for the user to open after a restart, whatever
