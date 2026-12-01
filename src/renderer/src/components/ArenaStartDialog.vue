@@ -412,7 +412,7 @@ textarea, input, select {
 textarea { resize: vertical; }
 .cand { display: grid; grid-template-columns: 18px 160px 1fr 28px; gap: 6px; align-items: center; margin-bottom: 6px; }
 .cid { font-weight: 700; font-size: 12px; color: var(--text-secondary); text-align: center; }
-.cand.ans { grid-template-columns: 18px 150px 120px 1fr 28px; }
+.cand.ans { grid-template-columns: 18px 130px 180px 1fr 28px; }
 .quota { grid-column: 2 / 6; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); }
 .quota select { padding: 2px 6px; font-size: 11.5px; }
 .quota .meter { width: 72px; height: 5px; border-radius: 3px; background: var(--border-default); overflow: hidden; }
