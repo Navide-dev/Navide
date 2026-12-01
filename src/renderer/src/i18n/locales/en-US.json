@@ -5142,7 +5142,10 @@
             "plan_update_stage": "Advance the stage: Draft → In Review → Approved → In Progress → Done",
             "plan_update_todo": "Update the status of a single todo",
             "plan_add_note": "Record a finding or a decision",
-            "plan_add_todo": "Add a todo to an existing plan"
+            "plan_add_todo": "Add a todo to an existing plan",
+            "plan_set_block": "Add or replace one figure (chart, flow, timeline…) by id",
+            "plan_remove_block": "Remove one figure by id",
+            "plan_check_blocks": "Check figure data without writing"
           },
           "note1": "Plans are HTML the agent writes with these tools; you read and approve them in Navide's Plans view. The agent only starts writing code once the stage has advanced to \"Approved\".",
           "h2": "Workspace, pipeline orchestration and settings",

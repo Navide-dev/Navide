@@ -5142,7 +5142,10 @@
             "plan_update_stage": "Faire avancer la phase : Brouillon → En revue → Approuvé → En cours → Terminé",
             "plan_update_todo": "Mettre à jour l’état d’une tâche",
             "plan_add_note": "Consigner une observation ou une décision",
-            "plan_add_todo": "Ajouter une tâche à un plan existant"
+            "plan_add_todo": "Ajouter une tâche à un plan existant",
+            "plan_set_block": "Ajouter ou remplacer une figure (graphique, flux, chronologie…) par id",
+            "plan_remove_block": "Retirer une figure par id",
+            "plan_check_blocks": "Vérifier les données des figures sans écrire"
           },
           "note1": "Les plans sont du HTML que l’agent écrit avec ces outils ; vous les lisez et les approuvez dans la vue Plans de Navide. L’agent ne commence à écrire du code qu’une fois la phase passée à « Approuvé ».",
           "h2": "Espace de travail, orchestration des pipelines et paramètres",

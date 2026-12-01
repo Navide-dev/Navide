@@ -5142,7 +5142,10 @@
             "plan_update_stage": "推高级段：草稿 → 审查中 → 已核准 → 进行中 → 已完成",
             "plan_update_todo": "更新单一待办的状态",
             "plan_add_note": "写入发现或决策的记录",
-            "plan_add_todo": "在既有计划里添加一项待办"
+            "plan_add_todo": "在既有计划里添加一项待办",
+            "plan_set_block": "按 id 新增或替换一张图（图表、流程、时间轴…）",
+            "plan_remove_block": "按 id 移除一张图",
+            "plan_check_blocks": "只校验图的数据，不写入"
           },
           "note1": "计划是 agent 用这些工具写出来的 HTML，你在 Navide 的“计划”视图里阅读与核准。agent 只有在阶段推进到“已核准”之后才会开始写程序。",
           "h2": "工作区、Pipeline 编排与设置",

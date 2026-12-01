@@ -259,7 +259,10 @@ CHANNEL_CORE_TOOLS = frozenset({
 #: Re-pinned in 0.2.32 (previous pin 4c9bc609…) when skills_prepare_install's
 #: description gained the navide:<name> source for skills shipped with Navide.
 #: No other plan_* or skills_* tool changed.
-MAIN_PLAN_SKILLS_TOOLS_SHA256 = "2db42581d9594d109e5d31d6458a050cf6d1005e2efe6f098e16c526d794b4d7"
+#: Re-pinned in 0.2.52 (previous pin 2db42581…) for report blocks: plan_create
+#: gained optional template/blocks (and its description says so), and
+#: plan_set_block, plan_remove_block and plan_check_blocks were added.
+MAIN_PLAN_SKILLS_TOOLS_SHA256 = "a704c7a1b56d314168499367735e56160e7fcfd7e35e86386de75be70533179a"
 #: The same for the ship_log_* tools the built-in Shipped Log package
 #: (navide.shipped-log) installs, new in 0.2.44. Re-pinned in 0.2.46 (previous
 #: pin 6b200031…) for the full version: ship_log_config_register and
