@@ -445,3 +445,81 @@ async def test_the_watch_tells_the_windows_about_an_overdue_parked_message(
     task.cancel()
 
     assert [(e["type"], e["payload"]) for e in events] == [("agent_msg.parked_overdue", item)]
+
+
+# ── the window rebuilt the pane before its mirror arrived ─────────────────
+def _late_rebind_window(monkeypatch: pytest.MonkeyPatch, delay_s: float) -> list[str]:
+    """A window whose restore already rebuilt "pc" as "pc2": asked to open "pc" it
+    answers ``unknown pane pc`` (App.vue ui.pane.open), and its register of "pc2"
+    with "pc" as a former id reaches the backend ``delay_s`` later. Returns the ids
+    ui.pane.open was asked for."""
+    opened: list[str] = []
+
+    async def rebind_later() -> None:
+        await asyncio.sleep(delay_s)
+        agent_messaging.register("pc2", "sleeper", "/ws/alpha", agent_key="claude", owner=_window)
+        agent_messaging.add_aliases("pc2", ["pc"], "/ws/alpha")
+
+    async def fake_ui_request(*_args: Any, **kwargs: Any) -> dict[str, Any]:
+        pane_id = kwargs["args"]["paneId"]
+        opened.append(pane_id)
+        if pane_id == "pc":
+            asyncio.get_running_loop().create_task(rebind_later())
+            return {"ok": False, "error": "unknown pane pc"}
+        return {"ok": True, "result": {"realized": True, "reason": "already-open",
+                                       "paneId": pane_id, "launchedSessionId": "s1"}}
+
+    monkeypatch.setattr(plan_mcp, "_ui_request", fake_ui_request)
+    return opened
+
+
+@pytest.mark.asyncio
+async def test_open_target_follows_a_rebind_that_lands_after_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, delivered: list[dict[str, Any]]
+) -> None:
+    """VM 0.2.52 (Windows x64, 2/2): the open was refused for the old id and the
+    message dropped, 60ms before the rebind that would have named the pane."""
+    _seed()
+    opened = _late_rebind_window(monkeypatch, 0.1)
+
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=True)
+
+    assert result["ok"] is True
+    assert result["opened"] == {"realized": True, "reason": "already-open"}
+    assert opened == ["pc", "pc2"]
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc2"]
+
+
+@pytest.mark.asyncio
+async def test_a_wake_open_reads_the_session_of_the_rebuilt_pane(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The chat's (and a schedule's) wake requires the resumed session: it comes
+    from the window's answer for the new id."""
+    _seed()
+    _late_rebind_window(monkeypatch, 0.1)
+
+    opened = await plan_mcp._open_placeholder(agent_messaging.current("pc"), require_resume=True)
+
+    assert opened["ok"] is True
+    assert opened["pane"].pane_id == "pc2"
+    assert opened["launched_session_id"] == "s1"
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_id_with_no_rebind_still_fails_after_the_wait(
+    monkeypatch: pytest.MonkeyPatch, delivered: list[dict[str, Any]]
+) -> None:
+    _seed()
+    monkeypatch.setattr(plan_mcp, "_OPEN_SUCCESSOR_WAIT_S", 0.2)
+
+    async def fake_ui_request(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"ok": False, "error": "unknown pane pc"}
+
+    monkeypatch.setattr(plan_mcp, "_ui_request", fake_ui_request)
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=True)
+
+    assert result["ok"] is False
+    assert result["error_code"] == "open-failed"
+    assert result["open"] == {"realized": False, "reason": "unknown pane pc"}
+    assert delivered == []
