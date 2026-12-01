@@ -10,6 +10,7 @@ import { renderMarkdown, isSafeLinkHref, canLoadFullReply, type RenderedMarkdown
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { richCopyText } from '../lib/richCopyText'
+import { linkTarget } from '../lib/richLinks'
 import { inputText, toolCopyText } from '../lib/richSteps'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
 import RichInterruptBar from './RichInterruptBar.vue'
@@ -238,24 +239,40 @@ function onDrop(e: DragEvent): void {
   composer.value?.drop(e)
 }
 
-/** Never navigate the window or open a new one: an http(s) link opens in the
- *  browser. True when the event was on a link. */
-function openLink(e: MouseEvent): boolean {
-  const link = (e.target as HTMLElement | null)?.closest('a')
-  if (!link) return false
-  e.preventDefault()
-  const href = link.getAttribute('href') ?? ''
-  if (isSafeLinkHref(href)) void window.agentTeam?.openExternal?.(href)
-  return true
+/** Where the primary button went down, to tell a click from a drag. */
+let pressedAt: { x: number; y: number } | null = null
+const DRAG_SLOP_PX = 4
+
+function onMouseDownCapture(e: MouseEvent): void {
+  pressedAt = e.button === 0 ? { x: e.clientX, y: e.clientY } : null
 }
 
-function onAuxClick(e: MouseEvent): void {
-  // Middle-click: opened externally like a click, never as a new window.
-  if (e.button === 1) openLink(e)
+/** A drag that selects text, not a click: the button moved, or text is selected. */
+function isSelecting(e: MouseEvent): boolean {
+  if (pressedAt && Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > DRAG_SLOP_PX) return true
+  const sel = window.getSelection()
+  return !!sel && !sel.isCollapsed && sel.toString() !== ''
+}
+
+/** Never navigate the window or open a new one: an http(s) link opens in the
+ *  browser, a file path through the terminal's own path flow (the mini-IDE,
+ *  or the plan view for a plan). Caught before anything under it (a tool
+ *  card's toggle) takes the click. Middle-click opens a link the same way. */
+function onLinkClickCapture(e: MouseEvent): void {
+  const link = linkTarget(e.target)
+  if (!link || (e.type === 'auxclick' && e.button !== 1)) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.type === 'click' && isSelecting(e)) return
+  if (link.matches('a')) {
+    const href = link.getAttribute('href') ?? ''
+    if (isSafeLinkHref(href)) void window.agentTeam?.openExternal?.(href)
+  } else if (link.dataset.path) {
+    input?.openPath(link.dataset.path)
+  }
 }
 
 async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<void> {
-  if (openLink(e)) return
   const target = e.target as HTMLElement | null
   const button = target?.closest<HTMLButtonElement>('button.rich-copy')
   if (!button || !out) return
@@ -282,6 +299,9 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
     @dragenter="onDragOver"
     @dragleave="dragOver = false"
     @drop="onDrop"
+    @mousedown.capture="onMouseDownCapture"
+    @click.capture="onLinkClickCapture"
+    @auxclick.capture="onLinkClickCapture"
   >
     <!-- A row of its own above the turns, so it never covers one. -->
     <div v-if="history" class="rich-bar">
@@ -336,7 +356,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
           >
             <template #text="{ out, at }">
               <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
-              <div class="rich-reply" data-testid="rich-step-text" :data-step="at" @click="onClick($event, out)" @auxclick="onAuxClick" v-html="out.html"></div>
+              <div class="rich-reply" data-testid="rich-step-text" :data-step="at" @click="onClick($event, out)" v-html="out.html"></div>
             </template>
           </RichTurnSteps>
           <!-- v-html: escaped by markdownToHtml, sanitized by DOMPurify (renderMarkdown fails closed) -->
@@ -344,9 +364,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
             v-if="item.turn.truncated && fullText(item.turn)"
             :text="fullText(item.turn)"
             @piece-click="onClick"
-            @aux-click="onAuxClick"
           />
-          <div v-else-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" @auxclick="onAuxClick" v-html="item.out.html"></div>
+          <div v-else-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" v-html="item.out.html"></div>
           <p
             v-if="item.turn.truncated && !fullText(item.turn)"
             class="rich-truncated"
@@ -500,6 +519,11 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 .rich-reply :deep(ol) { margin: 0 0 10px; padding-left: 22px; }
 .rich-reply :deep(li) { margin: 2px 0; }
 .rich-reply :deep(a) { color: var(--accent-fg); text-decoration: underline; cursor: pointer; }
+/* Paths and links found in text (replies, tool cards, the live strip). */
+.rich-view :deep(.rich-path) { cursor: pointer; text-decoration: underline dotted transparent; }
+.rich-view :deep(.rich-path:hover) { color: var(--accent-fg); text-decoration-color: currentColor; text-decoration-style: solid; }
+.rich-view :deep(a.rich-link) { color: inherit; text-decoration: underline; cursor: pointer; }
+.rich-view :deep(a.rich-link:hover) { color: var(--accent-fg); }
 .rich-reply :deep(blockquote) {
   margin: 0 0 10px;
   padding-left: 10px;

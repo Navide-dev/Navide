@@ -10,7 +10,6 @@ import { renderMarkdown, splitMarkdownChunks, type RenderedMarkdown } from '../l
 const props = defineProps<{ text: string }>()
 const emit = defineEmits<{
   (e: 'piece-click', ev: MouseEvent, out: RenderedMarkdown): void
-  (e: 'aux-click', ev: MouseEvent): void
 }>()
 const { t } = useI18n()
 
@@ -51,7 +50,6 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
       :key="i"
       class="rich-full-piece"
       @click="emit('piece-click', $event, out)"
-      @auxclick="emit('aux-click', $event)"
       v-html="out.html"
     ></div>
     <p v-if="pieces.length < total" class="rich-full-progress" data-copy-skip data-testid="rich-full-progress">

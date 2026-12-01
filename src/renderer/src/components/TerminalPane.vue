@@ -649,6 +649,7 @@ provide(paneInputKey, {
   saveClipboardImage: async (image) => (await props.terminalPort.saveClipboardImage?.(image)) ?? null,
   drop: (e) => onTerminalDrop(e),
   contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
+  openPath: (raw) => terminal.openPathLink(raw),
   focusTerminal: () => terminal.focus(),
 })
 

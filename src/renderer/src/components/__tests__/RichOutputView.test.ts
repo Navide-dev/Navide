@@ -152,6 +152,44 @@ describe('RichOutputView', () => {
     expect(openExternal).toHaveBeenCalledWith('https://example.com/b')
   })
 
+  function pathView(turns: RichTurn[]) {
+    const openPath = vi.fn()
+    wrapper = mount(RichOutputView, {
+      props: { turns },
+      global: { plugins: [i18n], provide: { [paneInputKey as symbol]: { openPath, contextMenu: () => {}, focusTerminal: () => {}, agentKey: ref('claude'), displayStatus: ref('idle'), readVisibleScreen: () => '', readScreenTail: () => '', draftText: () => '', readStyledScreen: () => [], onScreenChange: () => () => {}, cursorKeysApplication: () => false } } },
+      attachTo: document.body,
+    })
+    return { w: wrapper, openPath }
+  }
+
+  it('opens a clicked file path through the terminal\'s path flow', () => {
+    const { w, openPath } = pathView([{ id: 1, prompt: '', reply: 'wrote `src/lib/a.ts:12`' }])
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true })
+    w.find('.rich-path').element.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(openPath).toHaveBeenCalledWith('src/lib/a.ts:12')
+  })
+
+  it('does not open a path when the press was a drag to select text', () => {
+    const { w, openPath } = pathView([{ id: 1, prompt: '', reply: 'see /Users/a/out/v1/x.mp4' }])
+    const el = w.find('.rich-path').element
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }))
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 60, clientY: 10 }))
+    expect(openPath).not.toHaveBeenCalled()
+  })
+
+  it('opens a path in a tool card without toggling the card', async () => {
+    const { w, openPath } = pathView([{
+      id: 1, prompt: '', reply: '',
+      steps: [{ kind: 'tool_call', id: 't1', name: 'Read', input: JSON.stringify({ file_path: '/Users/a/src/b.ts' }) }],
+    } as RichTurn])
+    await nextTick()
+    w.find('[data-testid="rich-tool-call"] .rich-path').element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(openPath).toHaveBeenCalledWith('/Users/a/src/b.ts')
+    expect(w.find('[data-testid="rich-tool-input"]').exists()).toBe(false)
+  })
+
   it('says when a reply was cut', () => {
     const w = view([{ id: 1, prompt: '', reply: 'long', truncated: true }, { id: 2, prompt: '', reply: 'short' }])
     expect(w.findAll('[data-testid="rich-truncated"]')).toHaveLength(1)

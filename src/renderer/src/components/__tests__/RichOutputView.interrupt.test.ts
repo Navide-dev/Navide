@@ -36,6 +36,7 @@ function bridge(status: string) {
     saveClipboardImage: vi.fn(async () => null),
     drop: vi.fn(async () => {}),
     contextMenu: vi.fn(),
+    openPath: vi.fn(),
     focusTerminal: vi.fn(),
   } satisfies PaneInputBridge
   return { b, displayStatus }

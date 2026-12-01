@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { renderMarkdown, type RenderedMarkdown, type RichStep } from '../lib/richTurns'
 import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, toolSummary } from '../lib/richSteps'
+import RichLinkText from './RichLinkText.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
 
 const props = defineProps<{
@@ -117,12 +118,12 @@ function toggle(set: Set<string>, key: string): void {
         >
           <span class="rich-tool-caret" :class="{ open: openInput.has(item.key) }" aria-hidden="true">›</span>
           <span class="rich-tool-name">{{ item.call.name || t('pane.rich.steps.tool') }}</span>
-          <span v-truncate class="rich-tool-summary">{{ toolSummary(item.call.input) }}</span>
+          <span v-truncate class="rich-tool-summary"><RichLinkText :text="toolSummary(item.call.input)" /></span>
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
         </button>
         <div v-if="item.call && openInput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-input">
           <div class="rich-tool-label" data-copy-skip>{{ t('pane.rich.steps.input') }}</div>
-          <pre class="rich-tool-pre" data-step-raw="input">{{ inputText(item.call.input) }}</pre>
+          <pre class="rich-tool-pre" data-step-raw="input"><RichLinkText :text="inputText(item.call.input)" /></pre>
           <p v-if="item.call.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
         </div>
         <!-- Nothing readable came back: say so, with nothing to open. -->
@@ -147,7 +148,7 @@ function toggle(set: Set<string>, key: string): void {
             <span v-truncate class="rich-tool-summary">{{ firstLine(item.result.output) || t('pane.rich.steps.no-output') }}</span>
           </button>
           <div v-if="openOutput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-output">
-            <pre class="rich-tool-pre" data-step-raw="output">{{ fullOutput.has(item.key) ? item.result.output : clipOutput(item.result.output).text }}</pre>
+            <pre class="rich-tool-pre" data-step-raw="output"><RichLinkText :text="fullOutput.has(item.key) ? item.result.output : clipOutput(item.result.output).text" /></pre>
             <button
               v-if="clipOutput(item.result.output).clipped"
               type="button"

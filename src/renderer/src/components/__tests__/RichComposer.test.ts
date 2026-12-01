@@ -34,6 +34,7 @@ function fakeBridge(over: Partial<PaneInputBridge> & { agent?: string; status?: 
     saveClipboardImage: vi.fn(async () => '/data/clip-1.png'),
     drop: vi.fn(async () => {}),
     contextMenu: vi.fn(),
+    openPath: vi.fn(),
     focusTerminal: vi.fn(),
     ...over,
   }
