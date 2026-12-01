@@ -18,6 +18,12 @@ name: Mirror release
 # website's /news page reads. Format: docs/en-US/release-announcements.md.
 # It is best effort: its steps run apart from the installer steps and only
 # warn when they fail, because the installers matter more than the notes.
+#
+# A manual run with whats_new_only republishes just whats-new.json for a tag
+# that is already mirrored, leaving the installers alone. It is how a
+# release's videos reach /news once they are public: add them to the entry in
+# whatsNew.ts, then run this from a ref that has them. There it fails when
+# the file is not published.
 
 on:
   workflow_call:
@@ -34,6 +40,11 @@ on:
         type: string
       refresh_latest:
         description: Also replace releases/latest/ with this tag (off when backfilling an older release)
+        required: false
+        type: boolean
+        default: false
+      whats_new_only:
+        description: Only republish whats-new.json (e.g. to add videos); releases/latest/ gets it only when the tag is Latest
         required: false
         type: boolean
         default: false
@@ -60,6 +71,7 @@ jobs:
       TAG: ${{ inputs.tag }}
       # A release run always refreshes latest/; a manual run only when asked.
       REFRESH_LATEST: ${{ github.event_name == 'workflow_call' || github.event_name == 'push' || inputs.refresh_latest == true }}
+      WHATS_NEW_ONLY: ${{ inputs.whats_new_only == true }}
     steps:
       # First: checkout empties a workspace that is not yet a repository, so
       # it cannot run after mirror/ has been downloaded.
@@ -88,6 +100,7 @@ jobs:
             --max-keys 50 --query 'Contents[].Key' --output text
 
       - name: Download the release (a draft when called by release.yml)
+        if: env.WHATS_NEW_ONLY != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -111,6 +124,7 @@ jobs:
           node --experimental-strip-types scripts/export-whats-new.mjs --version "${TAG}" --out whats-new.json
 
       - name: Upload to releases/<tag>/
+        if: env.WHATS_NEW_ONLY != 'true'
         run: |
           # Content-Type is set explicitly: S3 would otherwise guess from the
           # extension and serve latest*.yml as text/yaml with a charset, which
@@ -123,6 +137,7 @@ jobs:
             --content-type 'text/plain' --no-progress
 
       - name: Verify the mirror serves what GitHub serves
+        if: env.WHATS_NEW_ONLY != 'true'
         run: |
           # Compare the mirrored bytes against the sha256 taken from the GitHub
           # download above; a mismatch fails the job and leaves GitHub as the
@@ -141,7 +156,9 @@ jobs:
         # must not hand the updater's feed back to the old version. A manual
         # run with refresh_latest=true skips this check: that is the rollback
         # path (see RELEASING.md "Rollback"), where going back is the point.
-        if: env.REFRESH_LATEST == 'true' && github.event_name != 'workflow_dispatch'
+        # A whats_new_only run asks too: only the Latest tag's file belongs
+        # in releases/latest/.
+        if: (env.REFRESH_LATEST == 'true' && github.event_name != 'workflow_dispatch') || env.WHATS_NEW_ONLY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -153,7 +170,7 @@ jobs:
 
       - name: Replace releases/latest/
         id: replace_latest
-        if: env.REFRESH_LATEST == 'true' && steps.latest_guard.outputs.is_latest != 'false'
+        if: env.WHATS_NEW_ONLY != 'true' && env.REFRESH_LATEST == 'true' && steps.latest_guard.outputs.is_latest != 'false'
         run: |
           # latest/ is replaced wholesale: --delete drops the previous
           # version's binaries so the prefix never mixes two releases.
@@ -176,11 +193,19 @@ jobs:
         run: |
           aws s3 cp whats-new.json "s3://${MIRROR_BUCKET}/releases/${TAG}/whats-new.json" \
             --content-type 'application/json' --no-progress
+          # A republish replaces a copy CloudFront may already have cached.
+          if [ "${WHATS_NEW_ONLY}" = true ]; then
+            aws cloudfront create-invalidation --distribution-id "${MIRROR_DISTRIBUTION}" \
+              --paths "/releases/${TAG}/whats-new.json" --query Invalidation.Id --output text
+          fi
 
       - name: Publish whats-new.json to releases/latest/
         id: whats_new_latest
-        # Only where latest/ now holds this release.
-        if: steps.whats_new_export.outcome == 'success' && steps.replace_latest.outcome == 'success'
+        # Only where latest/ now holds this release, or (whats_new_only) the
+        # tag is the Latest release.
+        if: >-
+          steps.whats_new_export.outcome == 'success' && (steps.replace_latest.outcome == 'success'
+          || (env.WHATS_NEW_ONLY == 'true' && steps.latest_guard.outputs.is_latest == 'true'))
         continue-on-error: true
         run: |
           aws s3 cp whats-new.json "s3://${MIRROR_BUCKET}/releases/latest/whats-new.json" \
@@ -220,3 +245,5 @@ jobs:
           message="whats-new.json was not published everywhere for ${TAG} (export: ${{ steps.whats_new_export.outcome }}, releases/${TAG}: ${{ steps.whats_new_publish.outcome }}, latest: ${{ steps.whats_new_latest.outcome }}); the installers are mirrored. Where it is missing, the website's /news page falls back to GitHub Releases until a manual mirror run publishes it."
           echo "::warning::${message}"
           echo "⚠️ ${message}" >> "${GITHUB_STEP_SUMMARY}"
+          # Publishing whats-new.json is the whole of a whats_new_only run.
+          if [ "${WHATS_NEW_ONLY}" = true ]; then exit 1; fi

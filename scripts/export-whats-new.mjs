@@ -7,8 +7,8 @@
 // Only entries at or below --version are exported, so the copy mirrored under
 // releases/<tag>/ lists what that release shipped even when the source was
 // checked out from a later commit. Each entry keeps its version, title,
-// highlights and note in every language it carries, plus `major` and the
-// release date from CHANGELOG.md when it has one. Tours, spotlights, feature
+// highlights, note and videos in every language it carries, plus `major` and
+// the release date from CHANGELOG.md when it has one. Tours, spotlights, feature
 // cards and functions are left out. The format is documented in
 // docs/en-US/release-announcements.md ("whats-new.json").
 //
@@ -35,6 +35,19 @@ function cmpSemver(a, b) {
   return 0
 }
 
+const VIDEO_KINDS = new Set(['landscape', 'shorts'])
+
+/** An entry's videos, refused unless each is a YouTube https link of a known kind. */
+export function checkVideos(version, videos) {
+  return videos.map((video) => {
+    if (typeof video?.url !== 'string' || !/^https:\/\/(youtu\.be|youtube\.com)\//.test(video.url)) {
+      throw new Error(`${version}: video URL must start with https://youtu.be/ or https://youtube.com/: ${video?.url}`)
+    }
+    if (!VIDEO_KINDS.has(video.kind)) throw new Error(`${version}: video kind must be landscape or shorts: ${video.kind}`)
+    return { url: video.url, kind: video.kind }
+  })
+}
+
 /** `## [0.2.28] — 2026-10-21 — …` headings → { '0.2.28': '2026-10-21' }. */
 export function changelogDates(changelog) {
   const dates = {}
@@ -58,6 +71,7 @@ export function buildWhatsNewJson(entries, { version, dates = {} }) {
         title: { ...entry.title },
         highlights: entry.highlights.map((text) => ({ ...text })),
         ...(entry.note ? { note: { ...entry.note } } : {}),
+        ...(entry.videos?.length ? { videos: checkVideos(entry.version, entry.videos) } : {}),
       })),
   }
 }

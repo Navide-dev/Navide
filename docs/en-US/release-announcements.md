@@ -120,7 +120,11 @@ publishes the file, with its newest entry being an older version.
       "major": true,           // optional: present only on a major release
       "title": { "zh-TW": "…", "en-US": "…", "ja-JP": "…" },
       "highlights": [ { "zh-TW": "…", "en-US": "…" } ],
-      "note": { "zh-TW": "…", "en-US": "…" }   // optional
+      "note": { "zh-TW": "…", "en-US": "…" },  // optional
+      "videos": [                                // optional, added after release
+        { "url": "https://youtu.be/…", "kind": "landscape" },
+        { "url": "https://youtube.com/shorts/…", "kind": "shorts" }
+      ]
     }
   ]
 }
@@ -131,3 +135,43 @@ language (`zh-CN`, `ko-KR`, …). A reader picks its locale and falls back to
 `en-US`. Texts are plain text: a URL is written out as text, not as markup.
 Tours, `spotlight`, `features` and other fields are not exported. A reader
 ignores fields it does not know.
+
+`videos` lists the release's videos: `kind` is `landscape` (the 16:9 release
+video) or `shorts` (the 9:16 Short), and `url` must start with
+`https://youtu.be/` or `https://youtube.com/`. The export refuses anything
+else, and so does the website, which links them from /news. The app does not
+show them.
+
+## Adding a release's videos after it ships
+
+A release goes out before its videos do, so `videos` is never part of the
+release itself. Once the videos are public on YouTube:
+
+1. Add them to that version's entry in `whatsNew.ts`, through the usual
+   branch review, so every later export keeps them:
+
+   ```ts
+   videos: [
+     { url: 'https://youtu.be/…', kind: 'landscape' },
+     { url: 'https://youtube.com/shorts/…', kind: 'shorts' },
+   ],
+   ```
+
+   `tests/infrastructure/exportWhatsNew.test.ts` exports every entry, so a
+   malformed link fails there.
+2. Once that is on a branch the workflow can run from (main, or the current
+   integration branch), republish the file for that release:
+
+   ```bash
+   gh workflow run mirror.yml --ref <branch> -f tag=vX.Y.Z -f whats_new_only=true
+   ```
+
+   This writes only `releases/vX.Y.Z/whats-new.json` and, if `vX.Y.Z` is the
+   Latest release, `releases/latest/whats-new.json`, and invalidates both in
+   CloudFront. The installers and the updater feed are not touched. Unlike a
+   release run, it fails when the file was not published. Entries newer than
+   the tag are left out, as always, so running it from a branch that already
+   has the next version's entry is fine.
+
+An older release's videos need no mirror run of their own: the next release
+exports them with everything else.

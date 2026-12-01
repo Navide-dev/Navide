@@ -81,6 +81,21 @@ export interface WhatsNewEntry {
    * tourI18nNamespace(version), e.g. `tour.v0_2_10.*`.
    */
   tour?: TourStep[]
+  /**
+   * The release's videos on YouTube, exported to whats-new.json for the
+   * website's /news page (not shown in the app). Add them only once the
+   * videos are public: a release ships before its videos do, so they are
+   * added afterwards and published with a `whats_new_only` mirror run
+   * (docs/en-US/release-announcements.md).
+   */
+  videos?: WhatsNewVideo[]
+}
+
+/** A release video: https://youtu.be/… or https://youtube.com/… only. */
+export interface WhatsNewVideo {
+  url: string
+  /** `landscape` is the 16:9 release video, `shorts` the 9:16 Short. */
+  kind: 'landscape' | 'shorts'
 }
 
 /** One headline-feature card in the What's New modal. */

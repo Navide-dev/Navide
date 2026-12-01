@@ -50,4 +50,22 @@ describe('mirror workflow', () => {
     expect(warn.run).toContain('::warning::')
     expect(warn.run).toContain('GITHUB_STEP_SUMMARY')
   })
+
+  it('republishes only whats-new.json on a whats_new_only run', () => {
+    // Adding a release's videos after it shipped must not touch the
+    // installers or the updater feed, and must fail when nothing reached /news.
+    expect(workflow.on.workflow_dispatch.inputs.whats_new_only.type).toBe('boolean')
+    expect(workflow.jobs.mirror.env.WHATS_NEW_ONLY).toBe('${{ inputs.whats_new_only == true }}')
+    for (const name of ['Download the release (a draft when called by release.yml)', 'Upload to releases/<tag>/', 'Verify the mirror serves what GitHub serves', 'Replace releases/latest/']) {
+      expect((steps[indexOf(name)] as { if: string }).if, name).toContain("env.WHATS_NEW_ONLY != 'true'")
+    }
+    const guard = steps[indexOf('Refuse to move releases/latest/ back to an older release')] as { if: string }
+    expect(guard.if).toContain("env.WHATS_NEW_ONLY == 'true'")
+    const latest = steps[indexOf('Publish whats-new.json to releases/latest/')] as { if: string }
+    expect(latest.if).toContain("env.WHATS_NEW_ONLY == 'true' && steps.latest_guard.outputs.is_latest == 'true'")
+    const tag = steps[indexOf('Publish whats-new.json to releases/<tag>/')] as { run: string }
+    expect(tag.run).toContain('--paths "/releases/${TAG}/whats-new.json"')
+    const warn = steps[indexOf('Warn when whats-new.json was not published')] as { run: string }
+    expect(warn.run).toContain('if [ "${WHATS_NEW_ONLY}" = true ]; then exit 1; fi')
+  })
 })
