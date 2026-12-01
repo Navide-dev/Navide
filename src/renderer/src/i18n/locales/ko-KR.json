@@ -13297,7 +13297,20 @@
       "title": "이번 시간 {used}/{total} tokens 사용"
     },
     "segment": {
-      "tag": "진행 중"
+      "tag": "진행 중",
+      "banner": "진행 중: {topic}",
+      "paused": "일시 중지 (지휘 오프라인)",
+      "closing": "정리 중, 지휘의 결론을 기다리는 중",
+      "round": "{max}라운드 중 {round}라운드",
+      "turn": "{name} 차례",
+      "usage": "구간 사용량 {pct}%",
+      "converge": "지휘에게 정리 요청",
+      "list": "진행 구간",
+      "order": "순서: {names}",
+      "lines": "발언 {count}개",
+      "conclusion": "결론",
+      "save-plan": "plan으로 저장",
+      "saved": "plan으로 저장됨: {path} (Plan 보기에서 열 수 있음)"
     },
     "panel": {
       "members": "멤버 {count}명",

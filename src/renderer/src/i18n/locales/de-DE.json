@@ -13297,7 +13297,20 @@
       "title": "{used} von {total} Tokens in dieser Stunde verbraucht"
     },
     "segment": {
-      "tag": "Moderation läuft"
+      "tag": "Moderation läuft",
+      "banner": "Moderation: {topic}",
+      "paused": "Pausiert (Leitung nicht verbunden)",
+      "closing": "Abschluss läuft, Fazit der Leitung steht aus",
+      "round": "Runde {round} von {max}",
+      "turn": "{name} ist dran",
+      "usage": "Verbrauch im Abschnitt {pct} %",
+      "converge": "Leitung um Abschluss bitten",
+      "list": "Abschnitte",
+      "order": "Reihenfolge: {names}",
+      "lines": "{count} Beiträge",
+      "conclusion": "Fazit",
+      "save-plan": "Als Plan speichern",
+      "saved": "Als Plan gespeichert: {path} (in der Plan-Ansicht öffnen)"
     },
     "panel": {
       "members": "{count} Mitglieder",

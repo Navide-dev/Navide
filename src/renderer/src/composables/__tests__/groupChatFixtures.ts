@@ -1,5 +1,5 @@
 // Fixtures for the group chat store and components (0.2.52).
-import type { GroupChatView, GroupMessage } from '../../lib/groupChat'
+import type { GroupChatView, GroupMessage, GroupSegment } from '../../lib/groupChat'
 
 export function chatView(over: Partial<GroupChatView> = {}): GroupChatView {
   return {
@@ -16,4 +16,12 @@ export function chatView(over: Partial<GroupChatView> = {}): GroupChatView {
 
 export function message(seq: number, over: Partial<GroupMessage> = {}): GroupMessage {
   return { chat_id: 'g1', seq, kind: 'message', sender: 'p1', sender_name: 'alpha', text: `m${seq}`, tokens: 2, segment_id: '', created_at: 1_700_000_000, ...over }
+}
+
+export function segment(over: Partial<GroupSegment> = {}): GroupSegment {
+  return {
+    id: 's1', chat_id: 'g1', topic: '誰接 U2', order: ['p1', 'p2'], word_limit: 150, max_rounds: 3,
+    budget_tokens: 10_000, used_tokens: 2_500, round: 1, turn: 1, state: 'active', reason: '有人問誰接',
+    conclusion: '', started_at: 1, ended_at: 0, ...over,
+  }
 }

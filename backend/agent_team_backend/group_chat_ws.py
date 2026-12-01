@@ -344,6 +344,53 @@ async def group_chat_converge(session: Any, msg_id: str, msg_type: str, payload:
         await eng.emit_changed(chat_id)
 
 
+async def save_conclusion_plan(chat_id: str, segment_id: str) -> dict[str, Any]:
+    """A segment's conclusion as a finished plan document in the chat's
+    workspace, written the way plan_create writes one: through the Plans
+    plugin, or the local writer when the Plans Host says it has no route."""
+    from .plugins.builtin.navide_plans import plan_tools
+    from .mcp_server import server as mcp
+
+    eng = engine()
+    chat = await asyncio.to_thread(eng.store.get, chat_id)
+    seg = await asyncio.to_thread(eng.store.segment, segment_id)
+    if seg.chat_id != chat_id:
+        raise GroupChatNotFound(segment_id)
+    if seg.state != "ended" or not seg.conclusion:
+        raise GroupChatInvalid("only a concluded segment can be saved as a plan")
+    if not chat.workspace:
+        raise GroupChatInvalid("this chat has no workspace to save the plan in")
+    names = " → ".join(eng._name(p) or p for p in seg.order)
+    arguments: dict[str, Any] = {
+        "name": f"{chat.name}：{seg.topic}"[:120],
+        "overview": seg.conclusion,
+        "todos": [f"主題：{seg.topic}", f"發言順序：{names}", f"結論：{seg.conclusion}"],
+        "stage": "done",
+    }
+    routed = await plan_tools._host_agent_plan_call(mcp._Caller(kind="host"), chat.workspace, "plans.create",
+                                                    arguments)
+    if routed is plan_tools._NO_HOST_ROUTE:
+        routed = await asyncio.to_thread(plan_tools._create_plan_sync, chat.workspace, arguments["name"],
+                                         arguments["overview"], arguments["todos"], "done")
+    return {"rel_path": str((routed or {}).get("rel_path") or "")}
+
+
+async def group_chat_save_conclusion(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """The conclusion card's "save as plan"."""
+    if await _refuse_unless_main(session, msg_id, msg_type):
+        return
+    from .fs_service import FsError
+
+    try:
+        answer = await _guard(session, msg_id, msg_type, save_conclusion_plan(
+            str(payload.get("id") or ""), str(payload.get("segment_id") or "")))
+    except FsError as err:
+        await session.send_json(make_error(msg_id, msg_type, "PLAN_FAILED", str(err)))
+        return
+    if answer is not None:
+        await session.send_json(make_response(msg_id, msg_type, answer))
+
+
 HANDLERS = {
     "group_chat.list": group_chat_list,
     "group_chat.get": group_chat_get,
@@ -353,4 +400,5 @@ HANDLERS = {
     "group_chat.members": group_chat_members,
     "group_chat.post": group_chat_post,
     "group_chat.converge": group_chat_converge,
+    "group_chat.save_conclusion": group_chat_save_conclusion,
 }

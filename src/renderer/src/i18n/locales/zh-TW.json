@@ -13297,7 +13297,20 @@
       "title": "本小時已用 {used}／{total} tokens"
     },
     "segment": {
-      "tag": "主持中"
+      "tag": "主持中",
+      "banner": "主持中：{topic}",
+      "paused": "已暫停（指揮離線）",
+      "closing": "收斂中，等指揮寫結論",
+      "round": "第 {round}／{max} 輪",
+      "turn": "輪到 {name}",
+      "usage": "段用量 {pct}%",
+      "converge": "請指揮收斂",
+      "list": "主持段",
+      "order": "順序：{names}",
+      "lines": "{count} 則發言",
+      "conclusion": "結論",
+      "save-plan": "存成 plan",
+      "saved": "已存成 plan：{path}（可在 Plan 視圖打開）"
     },
     "panel": {
       "members": "{count} 位成員",

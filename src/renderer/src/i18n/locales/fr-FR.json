@@ -13297,7 +13297,20 @@
       "title": "{used} sur {total} tokens utilisés cette heure"
     },
     "segment": {
-      "tag": "Animation en cours"
+      "tag": "Animation en cours",
+      "banner": "Animation : {topic}",
+      "paused": "En pause (animateur hors ligne)",
+      "closing": "Synthèse en cours, en attente de la conclusion",
+      "round": "Tour {round} sur {max}",
+      "turn": "Au tour de {name}",
+      "usage": "Utilisation du segment {pct} %",
+      "converge": "Demander à l'animateur de conclure",
+      "list": "Segments animés",
+      "order": "Ordre : {names}",
+      "lines": "{count} interventions",
+      "conclusion": "Synthèse finale",
+      "save-plan": "Enregistrer comme plan",
+      "saved": "Enregistré comme plan : {path} (à ouvrir dans la vue Plan)"
     },
     "panel": {
       "members": "{count} membres",

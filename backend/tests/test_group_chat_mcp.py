@@ -12,7 +12,7 @@ import pytest
 from agent_team_backend import agent_messaging, app, group_chat_ws
 from agent_team_backend.db import Database
 from agent_team_backend.group_chat_engine import GroupChatEngine, Seams
-from agent_team_backend.group_chat_store import GroupChatStore
+from agent_team_backend.group_chat_store import GroupChatInvalid, GroupChatStore
 from agent_team_backend.mcp_server import group_chat_tools
 from agent_team_backend.mcp_server import wiring as plan_mcp_wiring
 
@@ -112,3 +112,26 @@ async def test_only_the_commander_moderates(eng: Any, captured: list[dict[str, A
     assert ended["ok"] is True and eng.store.segments(cid)[0].state == "ended"
     assert (await group_chat_tools.group_intervene(cid, "請精簡", "重複", _ctx("p1")))["ok"] is True
     assert (await group_chat_tools.group_intervene(cid, "請精簡", "重複", _ctx("p2")))["ok"] is False
+
+
+async def test_a_conclusion_is_saved_as_a_finished_plan(eng: Any, tmp_path: Path,
+                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.plugins.builtin.navide_plans import plan_tools
+
+    async def no_host(*_args: Any, **_kwargs: Any) -> Any:
+        return plan_tools._NO_HOST_ROUTE
+
+    monkeypatch.setattr(plan_tools, "_host_agent_plan_call", no_host)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    cid = eng.store.create(name="team", members=["p1", "p2"], commander_kind="pane", commander_ref="p1",
+                           workspace=str(ws)).id
+    seg = await eng.start_segment(cid, "p1", topic="誰接 U2", order=["beta"], reason="r")
+    with pytest.raises(GroupChatInvalid):
+        await group_chat_ws.save_conclusion_plan(cid, seg.id)
+    await eng.end_segment(cid, "p1", "beta 接 U2", "完成")
+    saved = await group_chat_ws.save_conclusion_plan(cid, seg.id)
+    plan = ws / saved["rel_path"]
+    assert plan.is_file()
+    text = plan.read_text(encoding="utf-8")
+    assert "beta 接 U2" in text and '"stage": "done"' in text

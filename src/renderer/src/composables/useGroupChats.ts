@@ -221,6 +221,17 @@ export function createGroupChatStore() {
     return !!answer
   }
 
+  /** The user's "converge now": sent to the commander as the user's words. */
+  async function askConverge(id: string): Promise<boolean> {
+    return !!(await mutate('group_chat.converge', { id }))
+  }
+
+  /** A concluded segment as a finished plan; its path, or '' when refused (see opError). */
+  async function saveConclusion(id: string, segmentId: string): Promise<string> {
+    const answer = await mutate('group_chat.save_conclusion', { id, segment_id: segmentId })
+    return answer?.rel_path ?? ''
+  }
+
   async function post(id: string, text: string): Promise<boolean> {
     const body = text.trim()
     if (!body) return false
@@ -231,7 +242,8 @@ export function createGroupChatStore() {
 
   return {
     chats, loaded, listError, opError, busy, openId, thread, segments, createOpen, current,
-    bind, unbind, refresh, open, close, openCreate, create, update, setMembers, remove, post,
+    bind, unbind, refresh, open, close, openCreate, create, update, setMembers, remove, post, askConverge,
+    saveConclusion,
   }
 }
 
