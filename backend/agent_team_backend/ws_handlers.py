@@ -1019,7 +1019,7 @@ async def editor_complete(session: "Session", msg_id: str, msg_type: str, payloa
     from . import app
 
     result = await app.editor_service.complete(
-        app._az_base_url(),
+        await run_in_db_thread(app._az_base_url),
         payload.get("model") or app.ANALYZER_DEFAULT_MODEL,
         payload.get("prefix", "") or "",
         payload.get("suffix", "") or "",
@@ -1631,9 +1631,9 @@ async def git_generate_message(session: "Session", msg_id: str, msg_type: str, p
     from . import app
 
     ws_path = payload.get("workspace_path") or ""
-    ollama_url = app._az_base_url()
+    ollama_url = await run_in_db_thread(app._az_base_url)
     attempt_count = int(payload.get("attempt_count") or 0)
-    chat_settings = app.ai_chat_settings_store.get()
+    chat_settings = await run_in_db_thread(app.ai_chat_settings_store.get)
     model = payload.get("model") or chat_settings.get("model") or app.ANALYZER_DEFAULT_MODEL
     result = await app.git_service.generate_commit_message(ws_path, ollama_url, model, attempt_count, settings=chat_settings)
     await session.send_json(make_response(msg_id, msg_type, result))
@@ -8084,9 +8084,8 @@ async def analyzer_detect_llama_cli(session: "Session", msg_id: str, msg_type: s
 async def analyzer_settings_get(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
 
-    await session.send_json(
-        make_response(msg_id, msg_type, app.analyzer_settings_store.get())
-    )
+    settings = await run_in_db_thread(app.analyzer_settings_store.get)
+    await session.send_json(make_response(msg_id, msg_type, settings))
 
 
 @handler("analyzer.settings.set")
@@ -8122,7 +8121,7 @@ async def analyzer_health_h(session: "Session", msg_id: str, msg_type: str, payl
 
     data = await app.analyzer_health()
     data["default_model"] = app.ANALYZER_DEFAULT_MODEL
-    data["backend"] = app._az_settings().get("backend", "llama_cpp")
+    data["backend"] = (await run_in_db_thread(app._az_settings)).get("backend", "llama_cpp")
     await session.send_json(make_response(msg_id, msg_type, data))
 
 
@@ -8145,7 +8144,7 @@ async def analyzer_classify_h(session: "Session", msg_id: str, msg_type: str, pa
     # llama_cpp calls are serialised via _llama_sem (analyzer.py); if one
     # is already running, this call will queue behind it for up to 60s.
     # Tell the frontend now so it shows "queued" instead of looking hung.
-    if not app._az_is_ollama() and app._llama_cli_busy():
+    if not await run_in_db_thread(app._az_is_ollama) and app._llama_cli_busy():
         await app.broadcast(make_event("analyzer.queued", {
             "pane_id": payload.get("pane_id") or "",
             "stage_id": payload.get("stage_id") or "",
@@ -8201,14 +8200,15 @@ async def analyzer_pull(session: "Session", msg_id: str, msg_type: str, payload:
         await session.send_json(
             make_response(msg_id, msg_type, {"ok": False, "error": "name required"})
         )
-    elif not app._az_is_ollama():
+    elif not await run_in_db_thread(app._az_is_ollama):
         await session.send_json(
             make_response(msg_id, msg_type, {"ok": False, "error": "pull only available in Ollama mode"})
         )
     else:
         async def _pull_bg(name: str = model_name) -> None:
             try:
-                async for progress in app._ollama_pull_model(name, app._az_base_url()):
+                base_url = await run_in_db_thread(app._az_base_url)
+                async for progress in app._ollama_pull_model(name, base_url):
                     await app.broadcast(make_event("analyzer.pull_progress", {"name": name, **progress}))
                 await app.broadcast(make_event("analyzer.pull_done", {"name": name, "ok": True}))
             except asyncio.CancelledError:

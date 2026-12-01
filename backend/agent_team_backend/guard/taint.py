@@ -89,11 +89,15 @@ def clear_taint(pane_id: str) -> None:
         runtime.emit("guard.taint_changed", {"pane_id": canonical, "tainted": False})
 
 
-def list_tainted() -> list[dict]:
+def list_tainted(stored: list[dict] | None = None) -> list[dict]:
     """Rows under each pane's current id: a restored pane's row stays under its
-    former id until a lookup adopts it, and the window only knows the new id."""
+    former id until a lookup adopts it, and the window only knows the new id.
+
+    ``stored`` is ``runtime.store().taint_list()`` read by the caller, so the
+    sqlite read can happen off the event loop while the id mapping (the pane
+    registry, which lives on it) stays here."""
     rows: dict[str, dict] = {}
-    for row in runtime.store().taint_list():
+    for row in runtime.store().taint_list() if stored is None else stored:
         pane_id = _canonical(row["pane_id"])
         rows.setdefault(pane_id, {**row, "pane_id": pane_id})
     return list(rows.values())

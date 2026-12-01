@@ -358,33 +358,51 @@ def _settings_bundle() -> dict[str, Any]:
     }
 
 
+async def _az_route(llama_paths: bool = True) -> tuple[bool, str, str | None, str | None]:
+    """(is_ollama, base_url, llama_cli, gguf_path), read in one hop on the db
+    thread. Each helper is a sqlite read that waits on the db lock, and they
+    ran on the event loop for every analyzer request. Reads exactly what the
+    branch taken needs, as the inline calls did."""
+    def read() -> tuple[bool, str, str | None, str | None]:
+        if _az_is_ollama():
+            return True, _az_base_url(), None, None
+        if llama_paths:
+            return False, "", _az_llama_cli(), _az_gguf_path()
+        return False, "", None, None
+    return await run_in_db_thread(read)
+
 async def analyzer_health() -> dict:
-    if _az_is_ollama():
-        return await _ollama_health(_az_base_url())
-    return await _llama_health(llama_cli_override=_az_llama_cli(), gguf_path_override=_az_gguf_path())
+    ollama, base_url, llama_cli, gguf_path = await _az_route()
+    if ollama:
+        return await _ollama_health(base_url)
+    return await _llama_health(llama_cli_override=llama_cli, gguf_path_override=gguf_path)
 
 async def analyzer_list_models() -> list:
-    if _az_is_ollama():
-        return await _ollama_list_models(_az_base_url())
+    ollama, base_url, _, _ = await _az_route(llama_paths=False)
+    if ollama:
+        return await _ollama_list_models(base_url)
     return await _llama_list_models()
 
 async def analyzer_classify(text: str, model: str) -> dict:
-    if _az_is_ollama():
-        return await _ollama_classify(text, model=model, base_url=_az_base_url())
+    ollama, base_url, llama_cli, gguf_path = await _az_route()
+    if ollama:
+        return await _ollama_classify(text, model=model, base_url=base_url)
     return await _llama_classify(text, model=model,
-                                 llama_cli_override=_az_llama_cli(),
-                                 gguf_path_override=_az_gguf_path())
+                                 llama_cli_override=llama_cli,
+                                 gguf_path_override=gguf_path)
 
 async def analyzer_auto_answer(questions: list, task: str, stage_title: str, model: str) -> dict:
-    if _az_is_ollama():
-        return await _ollama_auto_answer(questions, task, stage_title, model=model, base_url=_az_base_url())
+    ollama, base_url, llama_cli, gguf_path = await _az_route()
+    if ollama:
+        return await _ollama_auto_answer(questions, task, stage_title, model=model, base_url=base_url)
     return await _llama_auto_answer(questions, task, stage_title, model=model,
-                                    llama_cli_override=_az_llama_cli(),
-                                    gguf_path_override=_az_gguf_path())
+                                    llama_cli_override=llama_cli,
+                                    gguf_path_override=gguf_path)
 
 async def analyzer_benchmark(progress_cb=None) -> list:
-    if _az_is_ollama():
-        return await _ollama_benchmark(_az_base_url(), progress_cb=progress_cb)
+    ollama, base_url, _, _ = await _az_route(llama_paths=False)
+    if ollama:
+        return await _ollama_benchmark(base_url, progress_cb=progress_cb)
     return await _llama_benchmark(progress_cb=progress_cb)
 
 # Log readers: one per vendor. Attribution maps log session files to panes.
