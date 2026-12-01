@@ -20,6 +20,8 @@ be re-pointed at another one.
 
 from __future__ import annotations
 
+import functools
+import itertools
 import logging
 import os
 import re
@@ -122,6 +124,14 @@ class RegisteredPane:
         message target only when it registered as deliverable (see _accept)."""
         return bool(self.surface) and self.surface != "main"
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        object.__setattr__(self, name, value)
+        # Every write that takes a pane offline lands here, including the ones
+        # made straight on the field, so purge_expired can look at the panes
+        # that may have expired instead of scanning the whole registry.
+        if name == "offline_since" and value is not None:
+            _OFFLINE_CANDIDATES.add(self.pane_id)
+
     @property
     def offline(self) -> bool:
         return self.offline_since is not None
@@ -132,7 +142,7 @@ class RegisteredPane:
     @property
     def workspace_label(self) -> str:
         """Folder basename used in `<folder>/<pane>` addresses."""
-        return os.path.basename(self.workspace_path.rstrip("/")) or self.workspace_path
+        return _folder_label(self.workspace_path)
 
     @property
     def qualified_name(self) -> str:
@@ -273,6 +283,56 @@ _FORGOTTEN: dict[str, None] = {}
 # the second reload of a pane rebuilt around a live PTY (A→B, then B→C)
 # lost A — the id the PTY, its session and its hooks still go by.
 _RETIRED_ALIASES: dict[str, list[str]] = {}
+
+
+# Pane ids whose entry has been flagged offline at some point and may not have
+# been purged yet: a superset of the offline entries, pruned by purge_expired.
+_OFFLINE_CANDIDATES: set[str] = set()
+
+# target pane_id -> the former ids in _ALIASES that resolve to it, and each
+# _ALIASES key's insertion order there, so former_ids answers in the order a
+# scan of _ALIASES would without scanning it. Written only via _set_alias and
+# _pop_alias.
+_ALIASES_BY_TARGET: dict[str, set[str]] = {}
+_ALIAS_ORDER: dict[str, int] = {}
+_alias_seq = itertools.count()
+
+
+@functools.lru_cache(maxsize=4096)
+def _folder_label(workspace_path: str) -> str:
+    """Folder basename of a workspace path (RegisteredPane.workspace_label).
+    Cached: the roster sorts by it on every read."""
+    return os.path.basename(workspace_path.rstrip("/")) or workspace_path
+
+
+def _set_alias(key: str, alias: PaneAlias) -> None:
+    previous = _ALIASES.get(key)
+    if previous is None:
+        _ALIAS_ORDER[key] = next(_alias_seq)
+    else:
+        _unindex_alias(key, previous.pane_id)
+    _ALIASES[key] = alias
+    _ALIASES_BY_TARGET.setdefault(alias.pane_id, set()).add(key)
+
+
+def _pop_alias(key: str) -> None:
+    previous = _ALIASES.pop(key, None)
+    if previous is not None:
+        _ALIAS_ORDER.pop(key, None)
+        _unindex_alias(key, previous.pane_id)
+
+
+def _unindex_alias(key: str, target: str) -> None:
+    keys = _ALIASES_BY_TARGET.get(target)
+    if keys is not None:
+        keys.discard(key)
+        if not keys:
+            _ALIASES_BY_TARGET.pop(target, None)
+
+
+def _aliases_to(pane_id: str) -> list[str]:
+    """The _ALIASES keys resolving to *pane_id*, in _ALIASES order."""
+    return sorted(_ALIASES_BY_TARGET.get(pane_id, ()), key=_ALIAS_ORDER.__getitem__)
 
 
 def _remember_forgotten(pane_id: str) -> None:
@@ -420,18 +480,18 @@ def add_aliases(pane_id: str, former_pane_ids: list[str], workspace_path: str) -
                 "window restored a pane another window owns",
                 pane_id, former, _OWNERS.get(former) is _OWNERS.get(pane_id),
             )
-        for key in [k for k, alias in _ALIASES.items() if alias.pane_id == former]:
+        for key in _aliases_to(former):
             if key == pane_id:
                 # The pane is that id again (A→B, then A comes back declaring
                 # B). An alias from an id to itself is not an alias.
-                _ALIASES.pop(key, None)
+                _pop_alias(key)
                 continue
-            _ALIASES[key] = PaneAlias(pane_id=pane_id, workspace_path=workspace)
-        _ALIASES[former] = PaneAlias(pane_id=pane_id, workspace_path=workspace)
+            _set_alias(key, PaneAlias(pane_id=pane_id, workspace_path=workspace))
+        _set_alias(former, PaneAlias(pane_id=pane_id, workspace_path=workspace))
         # The ids that resolved to `former` until it was unregistered.
         for key in _RETIRED_ALIASES.pop(former, []):
             if key != pane_id and key not in _ALIASES and key not in _PANES:
-                _ALIASES[key] = PaneAlias(pane_id=pane_id, workspace_path=workspace)
+                _set_alias(key, PaneAlias(pane_id=pane_id, workspace_path=workspace))
         accepted.append(former)
     return accepted
 
@@ -457,7 +517,7 @@ def former_ids(pane_id: str) -> list[str]:
     """Every former id that now resolves to this pane (the inverse of
     resolve_alias). Chains are flattened as they grow, so one pass finds them
     all."""
-    return [former for former, alias in _ALIASES.items() if alias.pane_id == pane_id]
+    return _aliases_to(pane_id)
 
 
 def owner_of(pane_id: str) -> Any:
@@ -487,9 +547,9 @@ def _forget_aliases_to(pane_id: str) -> None:
     is exactly what a detach looks like. The dropped ones are kept aside, so a
     pane that later declares ``pane_id`` as its own former id (a reload) takes
     them over too (see add_aliases)."""
-    keys = [k for k, alias in _ALIASES.items() if alias.pane_id == pane_id]
+    keys = _aliases_to(pane_id)
     for key in keys:
-        _ALIASES.pop(key, None)
+        _pop_alias(key)
     if keys:
         _RETIRED_ALIASES.pop(pane_id, None)
         _RETIRED_ALIASES[pane_id] = keys
@@ -546,12 +606,20 @@ def purge_expired() -> list[str]:
     ever consulted synchronously, so a lazy sweep is enough and there is no
     background task to keep alive. Returns the pane ids removed.
     """
+    if not _OFFLINE_CANDIDATES:
+        return []
     now = time.monotonic()
-    expired = [
-        pane_id
-        for pane_id, entry in _PANES.items()
-        if entry.offline_since is not None and now - entry.offline_since >= OFFLINE_GRACE_S
-    ]
+    due: set[str] = set()
+    for pane_id in list(_OFFLINE_CANDIDATES):
+        entry = _PANES.get(pane_id)
+        if entry is None or entry.offline_since is None:
+            _OFFLINE_CANDIDATES.discard(pane_id)
+        elif now - entry.offline_since >= OFFLINE_GRACE_S:
+            due.add(pane_id)
+    if not due:
+        return []
+    # Registry order, as the full scan this replaces removed them in.
+    expired = [pane_id for pane_id in _PANES if pane_id in due]
     for pane_id in expired:
         _PANES.pop(pane_id, None)
         _remember_forgotten(pane_id)
@@ -1025,5 +1093,8 @@ def _reset_for_test() -> None:
     _PANES.clear()
     _OWNERS.clear()
     _ALIASES.clear()
+    _ALIASES_BY_TARGET.clear()
+    _ALIAS_ORDER.clear()
+    _OFFLINE_CANDIDATES.clear()
     _RETIRED_ALIASES.clear()
     _FORGOTTEN.clear()

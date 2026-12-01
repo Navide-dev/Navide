@@ -275,6 +275,16 @@ def sign_public_key_for(device_id: str) -> str:
     return ""
 
 
+def sign_public_keys() -> dict[str, str]:
+    """sign_public_key_for for every device at once: one pass over the roster
+    for a caller that asks about many devices."""
+    keys: dict[str, str] = {}
+    for pane in _PANES.values():
+        if pane.device_sign_public_key:
+            keys.setdefault(pane.device_id, pane.device_sign_public_key)
+    return keys
+
+
 def list_panes() -> list[RemotePane]:
     """Every known remote pane, ordered for stable listing."""
     return sorted(

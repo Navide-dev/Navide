@@ -696,23 +696,33 @@ def _pane_cwd(pane_id: str) -> str:
     Not the workspace: a pane opened in a linked worktree runs there, and its
     branch is the worktree's, not the workspace checkout's.
     """
+    return _pane_cwds().get(pane_id, "")
+
+
+def _pane_cwds() -> dict[str, str]:
+    """Every live pane's cwd (see _pane_cwd), in one pass over the terminal
+    sessions, so a roster of N panes costs one scan rather than N."""
     from agent_team_backend import app as _app
 
     # Read the service only if it exists: get_terminals() would create one, and
     # a roster read has no business starting the terminal service.
     service = getattr(_app, "_TERMINALS", None)
     sessions = list(getattr(service, "_sessions", {}).values())
+    cwds: dict[str, str] = {}
     for session in sessions:
-        if getattr(session, "pane_id", "") == pane_id and not getattr(session, "closed", True):
-            return str(getattr(session, "cwd", "") or "")
-    return ""
+        if not getattr(session, "closed", True):
+            # The first live session of a pane wins, as the per-pane scan did.
+            cwds.setdefault(getattr(session, "pane_id", ""), str(getattr(session, "cwd", "") or ""))
+    return cwds
 
 
-async def pane_git(pane_id: str, workspace_path: str) -> dict[str, Any] | None:
+async def pane_git(
+    pane_id: str, workspace_path: str, cwds: dict[str, str] | None = None
+) -> dict[str, Any] | None:
     """The pane's git snapshot, or None outside a repository or on a slow read."""
     from agent_team_backend import git_service
 
-    path = _pane_cwd(pane_id) or workspace_path
+    path = (_pane_cwds() if cwds is None else cwds).get(pane_id, "") or workspace_path
     try:
         snapshot = await asyncio.wait_for(
             git_service.pane_git_snapshots.get(path), _PANE_GIT_WAIT_S
@@ -722,19 +732,24 @@ async def pane_git(pane_id: str, workspace_path: str) -> dict[str, Any] | None:
     return snapshot if snapshot.get("worktreeRoot") else None
 
 
-def pane_git_cached(pane_id: str, workspace_path: str) -> dict[str, Any] | None:
+def pane_git_cached(
+    pane_id: str, workspace_path: str, cwds: dict[str, str] | None = None
+) -> dict[str, Any] | None:
     """The pane's last git snapshot without waiting (see PaneGitSnapshots.peek),
-    or None outside a repository or before the first one is computed."""
+    or None outside a repository or before the first one is computed. Pass
+    ``cwds`` (from _pane_cwds) when asking for many panes at once."""
     from agent_team_backend import git_service
 
-    snapshot = git_service.pane_git_snapshots.peek(_pane_cwd(pane_id) or workspace_path)
+    path = (_pane_cwds() if cwds is None else cwds).get(pane_id, "") or workspace_path
+    snapshot = git_service.pane_git_snapshots.peek(path)
     return snapshot if snapshot is not None and snapshot.get("worktreeRoot") else None
 
 
 async def _with_git(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Add `git` to each local target view that has one, in place."""
+    cwds = _pane_cwds()
     snapshots = await asyncio.gather(
-        *(pane_git(view["pane_id"], view["workspace_path"]) for view in views)
+        *(pane_git(view["pane_id"], view["workspace_path"], cwds) for view in views)
     )
     for view, snapshot in zip(views, snapshots):
         if snapshot is not None:

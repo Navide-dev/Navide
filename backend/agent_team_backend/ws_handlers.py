@@ -6717,7 +6717,7 @@ async def _add_local_pane_git(snapshot: dict) -> None:
     Local panes only: another machine's checkout is not readable from here, and
     nothing about git is uploaded to the server.
     """
-    from .mcp_server.server import pane_git_cached
+    from .mcp_server.server import _pane_cwds, pane_git_cached
 
     panes = [
         pane
@@ -6730,7 +6730,10 @@ async def _add_local_pane_git(snapshot: dict) -> None:
     # Polled every 3 s by each main window: answered from the last snapshot,
     # refreshed in the background once it is older than the cache's TTL, so a
     # stream of git.changed no longer re-runs git on every poll.
-    snapshots = [pane_git_cached(pane["paneId"], workspaces.get(pane["paneId"], "")) for pane in panes]
+    cwds = _pane_cwds()
+    snapshots = [
+        pane_git_cached(pane["paneId"], workspaces.get(pane["paneId"], ""), cwds) for pane in panes
+    ]
     for pane, git in zip(panes, snapshots):
         if git is not None:
             pane["git"] = git
