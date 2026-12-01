@@ -883,6 +883,11 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+          # windows-11-arm sometimes checks out on D:. setup-bun caches bun.exe
+          # with a relative path, so a cache hit extracts it under D: while the
+          # action then looks for C:\Users\runneradmin\.bun\bin\bun.exe and fails
+          # (v0.2.51, run 46474192061). A fresh download every run avoids it.
+          no-cache: true
 
       - name: Set up Node.js
         # Only for the plain `node scripts/...` and `node -p` steps below, which
