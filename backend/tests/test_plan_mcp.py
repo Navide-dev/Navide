@@ -1242,6 +1242,92 @@ async def test_plan_add_todo_explains_a_host_refusal_with_the_valid_ids(
     assert "unknown todo id" in text and "t1" in text and "t2" in text
 
 
+# ── report blocks (plan_dc6ac2 A1) ──────────────────────────────────────────
+
+
+_KPI = {"id": "k", "type": "kpi", "items": [{"value": "3", "label": "fixes"}]}
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "method", "sent"),
+    [
+        (
+            "plan_set_block",
+            {"rel_path": "alpha.html", "block": _KPI, "after": "chain"},
+            "plans.set_block",
+            {"rel_path": "alpha.html", "block": _KPI, "after": "chain"},
+        ),
+        (
+            "plan_remove_block",
+            {"rel_path": "alpha.html", "block_id": "k"},
+            "plans.remove_block",
+            {"rel_path": "alpha.html", "block_id": "k"},
+        ),
+        (
+            "plan_check_blocks",
+            {"blocks": [_KPI], "template": "release"},
+            "plans.check_blocks",
+            {"blocks": [_KPI], "template": "release"},
+        ),
+    ],
+)
+async def test_block_tools_route_through_the_host_and_return_its_answer(
+    monkeypatch: pytest.MonkeyPatch, workspace: Path, tool: str, args: dict, method: str, sent: dict
+) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    answer = {"ok": False, "errors": [{"path": "blocks[0].items", "message": "m", "fix": "f"}], "warnings": []}
+
+    async def route(plugin_id: str, workspace_path: str, request: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        calls.append((request["name"], request["args"]))
+        return {"ok": True, "result": answer}
+
+    monkeypatch.setattr(plan_mcp, "request_host_agent_workspace_backend", route)
+    result = await _call(tool, {**args, "workspace_path": str(workspace)})
+    assert result.structuredContent == answer
+    assert calls == [(method, sent)]
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("plan_set_block", {"rel_path": "alpha.html", "block": _KPI}),
+        ("plan_remove_block", {"rel_path": "alpha.html", "block_id": "k"}),
+        ("plan_check_blocks", {"blocks": [_KPI]}),
+        ("plan_create", {"name": "R", "overview": "o", "todos": [], "template": "proposal"}),
+        ("plan_create", {"name": "R", "overview": "o", "todos": [], "blocks": [_KPI]}),
+    ],
+)
+async def test_block_calls_without_the_plugin_fail_and_write_nothing(
+    workspace: Path, tool: str, args: dict
+) -> None:
+    # The autouse fixture answers like a Host with no Plans backend: the
+    # local fallback cannot render figures, so it must not run.
+    before = sorted(p.name for p in _plans_dir(workspace).iterdir())
+    alpha = (_plans_dir(workspace) / "alpha.html").read_bytes()
+    result = await _call(tool, {**args, "workspace_path": str(workspace)})
+    assert result.isError
+    assert "Plans plugin" in result.content[0].text
+    assert sorted(p.name for p in _plans_dir(workspace).iterdir()) == before
+    assert (_plans_dir(workspace) / "alpha.html").read_bytes() == alpha
+
+
+async def test_plan_create_forwards_template_and_blocks_only_when_given(
+    monkeypatch: pytest.MonkeyPatch, workspace: Path
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def route(plugin_id: str, workspace_path: str, request: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        sent.append(request["args"])
+        return {"ok": True, "result": {"rel_path": "x.html", "name": "R", "stage": "draft"}}
+
+    monkeypatch.setattr(plan_mcp, "request_host_agent_workspace_backend", route)
+    base = {"name": "R", "overview": "o", "todos": [], "workspace_path": str(workspace)}
+    await _call("plan_create", base)
+    await _call("plan_create", {**base, "template": "investigation", "blocks": [_KPI]})
+    assert sent[0] == {"name": "R", "overview": "o", "todos": [], "stage": "draft"}
+    assert sent[1] == {**sent[0], "template": "investigation", "blocks": [_KPI]}
+
+
 # ── no request body limit on /mcp (agent-tools contract 4.4, A1) ────────────
 
 

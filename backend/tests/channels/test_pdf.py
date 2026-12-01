@@ -175,3 +175,65 @@ async def test_only_the_host_session_may_answer() -> None:
     s = S()
     await pdf.handle_result(s, "1", pdf.RESULT_TYPE, {"request_id": "x", "response": {"ok": True}})
     assert s.sent[0]["error"]["code"] == "UNAUTHORIZED"
+
+
+# ── first-figure preview (plan_dc6ac2 A4) ─────────────────────────────────────
+
+_FIG = b'<div class="rb-block" data-block-id="c" data-block-type="line"><svg></svg></div>'
+
+
+def test_only_a_rendered_figure_counts_as_one() -> None:
+    assert pdf.has_figure(_FIG.decode())
+    assert not pdf.has_figure('<div class="rb-block" data-block-id="k" data-block-type="kpi"></div>')
+    assert not pdf.has_figure("<p>data-block-type=\"flow\"</p>")
+
+
+class PreviewHost(FakeHost):
+    def __init__(self, preview: bytes | None) -> None:
+        super().__init__()
+        self.preview = preview
+        self.preview_path: Path | None = None
+
+    async def __call__(self, html_path: Path, pdf_path: Path, timeout_ms: int,
+                       preview_path: Path | None = None) -> dict[str, Any]:
+        self.preview_path = preview_path
+        answer = await super().__call__(html_path, pdf_path, timeout_ms)
+        if preview_path is not None and self.preview is not None:
+            preview_path.write_bytes(self.preview)
+            return {**answer, "preview": True}
+        return answer
+
+
+async def test_a_preview_comes_back_beside_the_pdf_and_is_removed(tmp_path: Path) -> None:
+    host = PreviewHost(b"\x89PNG\r\n\x1a\nimg")
+    async with pdf.converted(_FIG, tmp_path, host, timeout_s=5, preview=True) as result:
+        assert result.preview is not None and result.preview.parent == result.path.parent
+        assert result.preview.name == pdf.PREVIEW_NAME
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("data, preview, wanted", [
+    (_FIG, b"GIF89a", True),           # not a PNG
+    (_FIG, None, True),                # Host made none
+    (b"<p>no figure</p>", b"\x89PNG\r\n\x1a\n", True),  # nothing to capture: not asked
+    (_FIG, b"\x89PNG\r\n\x1a\n", False),  # the chat shows no photos: not asked
+])
+async def test_no_usable_preview_still_yields_the_pdf(tmp_path: Path, data: bytes, preview: bytes | None,
+                                                      wanted: bool) -> None:
+    host = PreviewHost(preview)
+    async with pdf.converted(data, tmp_path, host, timeout_s=5, preview=wanted) as result:
+        assert result.path is not None and result.preview is None
+
+
+async def test_the_preview_path_is_sent_only_when_asked(monkeypatch, tmp_path: Path) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def unicast(event: dict[str, Any]) -> bool:
+        sent.append(event["payload"])
+        return False
+
+    monkeypatch.setattr(pdf, "_unicast_host", unicast)
+    await pdf.request_host(tmp_path / "print.html", tmp_path / "out.pdf", 1000)
+    await pdf.request_host(tmp_path / "print.html", tmp_path / "out.pdf", 1000, tmp_path / "preview.png")
+    assert "preview_path" not in sent[0]
+    assert sent[1]["preview_path"] == str(tmp_path / "preview.png")

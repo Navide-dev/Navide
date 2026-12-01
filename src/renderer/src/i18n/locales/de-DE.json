@@ -5142,7 +5142,10 @@
             "plan_update_stage": "Die Phase weiterschalten: Entwurf → In Prüfung → Genehmigt → In Arbeit → Erledigt",
             "plan_update_todo": "Den Status eines einzelnen Todos aktualisieren",
             "plan_add_note": "Eine Erkenntnis oder Entscheidung festhalten",
-            "plan_add_todo": "Einem bestehenden Plan ein Todo hinzufügen"
+            "plan_add_todo": "Einem bestehenden Plan ein Todo hinzufügen",
+            "plan_set_block": "Eine Abbildung (Diagramm, Ablauf, Zeitleiste …) per ID hinzufügen oder ersetzen",
+            "plan_remove_block": "Eine Abbildung per ID entfernen",
+            "plan_check_blocks": "Abbildungsdaten prüfen, ohne zu schreiben"
           },
           "note1": "Pläne sind HTML, das der Agent mit diesen Tools schreibt; Sie lesen und genehmigen sie in der Plans-Ansicht von Navide. Der Agent beginnt erst mit dem Schreiben von Code, wenn die Phase auf „Genehmigt“ weitergeschaltet wurde.",
           "h2": "Arbeitsbereich, Pipeline-Steuerung und Einstellungen",

@@ -10,6 +10,10 @@ the backend starts. Nothing is cached: the same report sent twice is printed twi
 The print copy carries the policy Navide's own Plan preview runs under (no scripts,
 no network, ``data:`` images and fonts only), disables the page's own
 ``http-equiv`` metas (a refresh to file://, a looser CSP) and forces the light theme.
+
+A page with a report figure (a Plans ``rb-block`` of a figure type) can also come
+back with a PNG of its first figure, ``preview.png`` in the same folder, for a chat
+that shows images inline: the reader sees the figure without opening the PDF.
 """
 
 from __future__ import annotations
@@ -42,6 +46,13 @@ REPLY_BUDGET_S = 180.0  # all the conversions of one reply together
 SOURCE_MAX_BYTES = media.INBOUND_MAX_BYTES
 HTML_NAME = "print.html"
 PDF_NAME = "out.pdf"
+PREVIEW_NAME = "preview.png"
+PREVIEW_MAX_BYTES = 10 * 1024 * 1024  # Telegram's sendPhoto limit
+# The Plans plugin's rendered figures (report_blocks.render_block); kpi, cards,
+# evidence and callout are not pictures worth a preview.
+_FIGURE_RE = re.compile(
+    r'<div class="rb-block" data-block-id="[^"]*" data-block-type="(?:flow|timeline|line|bars|shots)"'
+)
 # The Host answers within its own timeout; a little grace lets that answer arrive.
 _ANSWER_GRACE_S = 5.0
 
@@ -61,7 +72,7 @@ _PAGE_RE = re.compile(rb"/Type\s*/Page(?![A-Za-z])")
 _locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
 _pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
-RenderHost = Callable[[Path, Path, int], Awaitable[dict[str, Any]]]
+RenderHost = Callable[..., Awaitable[dict[str, Any]]]
 
 
 def pdf_root(data_dir: Path) -> Path:
@@ -85,6 +96,11 @@ def print_copy(html: str) -> str:
     return _PREAMBLE + html
 
 
+def has_figure(html: str) -> bool:
+    """True when the page carries a rendered report figure worth a preview image."""
+    return _FIGURE_RE.search(html) is not None
+
+
 def count_pages(data: bytes) -> int:
     return len(_PAGE_RE.findall(data))
 
@@ -95,6 +111,7 @@ class Converted:
     failure: str = ""  # one of report.FAILURES
     pages: int = 0
     size: int = 0
+    preview: Path | None = None  # PNG of the first figure, when asked for and made
 
 
 _FAILURE_BY_CODE = {"host_unavailable": "no_host", "host_timeout": "timeout", "timeout": "timeout"}
@@ -102,8 +119,11 @@ _FAILURE_BY_CODE = {"host_unavailable": "no_host", "host_timeout": "timeout", "t
 
 @contextlib.asynccontextmanager
 async def converted(data: bytes, root: Path, host: RenderHost,
-                    timeout_s: float = TIMEOUT_S) -> AsyncIterator[Converted]:
-    """Print the HTML ``data``; yields the outcome and removes every file it made on exit."""
+                    timeout_s: float = TIMEOUT_S, *, preview: bool = False) -> AsyncIterator[Converted]:
+    """Print the HTML ``data``; yields the outcome and removes every file it made on exit.
+
+    ``preview`` asks for a PNG of the page's first report figure too; a page without
+    one, or a Host that could not make it, still yields the PDF with ``preview`` None."""
     if len(data) > SOURCE_MAX_BYTES:
         yield Converted(None, "source_too_large")
         return
@@ -118,14 +138,18 @@ async def converted(data: bytes, root: Path, host: RenderHost,
             work = await asyncio.to_thread(_new_work_dir, root)
             html_path, pdf_path = work / HTML_NAME, work / PDF_NAME
             await asyncio.to_thread(html_path.write_text, print_copy(html), "utf-8")
+            preview_path = work / PREVIEW_NAME if preview and has_figure(html) else None
+            extra = {"preview_path": preview_path} if preview_path is not None else {}
             try:
-                answer = await asyncio.wait_for(host(html_path, pdf_path, int(timeout_s * 1000)),
+                answer = await asyncio.wait_for(host(html_path, pdf_path, int(timeout_s * 1000), **extra),
                                                 timeout_s + _ANSWER_GRACE_S)
             except asyncio.TimeoutError:
                 answer = {"ok": False, "error_code": "timeout"}
             except Exception as exc:  # noqa: BLE001 — any failure sends the original instead
                 answer = {"ok": False, "error_code": "error", "error": str(exc)}
             result = await asyncio.to_thread(_judge, answer, pdf_path)
+            if result.path is not None and preview_path is not None and answer.get("preview") is True:
+                result.preview = await asyncio.to_thread(_judge_preview, preview_path)
         yield result
     finally:
         if work is not None:
@@ -156,6 +180,17 @@ def _judge(answer: dict[str, Any], pdf_path: Path) -> Converted:
     return Converted(pdf_path, "", count_pages(data), len(data))
 
 
+def _judge_preview(path: Path) -> Path | None:
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > PREVIEW_MAX_BYTES:
+            return None
+        with path.open("rb") as fh:
+            head = fh.read(8)
+    except OSError:
+        return None
+    return path if head == b"\x89PNG\r\n\x1a\n" else None
+
+
 # --- the Host round trip ----------------------------------------------------------------
 
 
@@ -165,15 +200,20 @@ async def _unicast_host(event: dict[str, Any]) -> bool:
     return await app.unicast_host(event)
 
 
-async def request_host(html_path: Path, pdf_path: Path, timeout_ms: int) -> dict[str, Any]:
-    """Ask the Electron Host to print ``html_path`` to ``pdf_path``: {ok, error_code?, error?}."""
+async def request_host(html_path: Path, pdf_path: Path, timeout_ms: int,
+                       preview_path: Path | None = None) -> dict[str, Any]:
+    """Ask the Electron Host to print ``html_path`` to ``pdf_path`` (and, with
+    ``preview_path``, to capture the first figure there): {ok, preview?, error_code?, error?}."""
     request_id = f"pdf:{secrets.token_hex(16)}"
     future = _pending.register(request_id)
+    payload: dict[str, Any] = {
+        "request_id": request_id, "html_path": str(html_path), "pdf_path": str(pdf_path),
+        "timeout_ms": timeout_ms,
+    }
+    if preview_path is not None:
+        payload["preview_path"] = str(preview_path)
     try:
-        sent = await _unicast_host(make_event(REQUEST_TYPE, {
-            "request_id": request_id, "html_path": str(html_path), "pdf_path": str(pdf_path),
-            "timeout_ms": timeout_ms,
-        }))
+        sent = await _unicast_host(make_event(REQUEST_TYPE, payload))
         if not sent:
             return {"ok": False, "error_code": "host_unavailable"}
         answer = await _pending.wait(request_id, future, timeout=timeout_ms / 1000 + _ANSWER_GRACE_S)

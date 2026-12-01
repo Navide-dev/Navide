@@ -5142,7 +5142,10 @@
             "plan_update_stage": "Chuyển giai đoạn: Bản nháp → Đang xem xét → Đã duyệt → Đang thực hiện → Hoàn tất",
             "plan_update_todo": "Cập nhật trạng thái của một việc cần làm",
             "plan_add_note": "Ghi lại một phát hiện hoặc quyết định",
-            "plan_add_todo": "Thêm việc cần làm vào Plan có sẵn"
+            "plan_add_todo": "Thêm việc cần làm vào Plan có sẵn",
+            "plan_set_block": "Thêm hoặc thay một hình (biểu đồ, lưu đồ, dòng thời gian…) theo id",
+            "plan_remove_block": "Xóa một hình theo id",
+            "plan_check_blocks": "Kiểm tra dữ liệu hình mà không ghi"
           },
           "note1": "Plan là HTML mà agent viết bằng các công cụ này; bạn đọc và duyệt chúng trong chế độ xem Plans của Navide. Agent chỉ bắt đầu viết code khi giai đoạn đã chuyển sang “Đã duyệt”.",
           "h2": "Workspace, điều phối pipeline và cài đặt",

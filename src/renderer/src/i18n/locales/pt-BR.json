@@ -5142,7 +5142,10 @@
             "plan_update_stage": "Avançar a fase: Rascunho → Em revisão → Aprovado → Em andamento → Concluído",
             "plan_update_todo": "Atualizar o status de uma única tarefa",
             "plan_add_note": "Registrar uma descoberta ou uma decisão",
-            "plan_add_todo": "Adicionar uma tarefa a um plano existente"
+            "plan_add_todo": "Adicionar uma tarefa a um plano existente",
+            "plan_set_block": "Adicionar ou substituir uma figura (gráfico, fluxo, linha do tempo…) por id",
+            "plan_remove_block": "Remover uma figura por id",
+            "plan_check_blocks": "Validar os dados das figuras sem gravar"
           },
           "note1": "Os planos são HTML que o agent escreve com essas ferramentas; você os lê e aprova na visualização Plans do Navide. O agent só começa a escrever código quando a fase avança para “Aprovado”.",
           "h2": "Workspace, orquestração de pipelines e configurações",

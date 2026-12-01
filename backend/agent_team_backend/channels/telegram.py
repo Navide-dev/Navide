@@ -887,12 +887,21 @@ class TelegramAdapter:
         if caption is not None:
             # Plain text: no parse_mode, so nothing in a title can fail to parse.
             data["caption"] = caption.plain()[:CAPTION_LIMIT]
+        return await self._upload("sendDocument", "document", data, fh, filename)
+
+    async def send_photo(self, loc: Location, fh: BinaryIO, filename: str) -> list[str]:
+        """Post the already-open PNG ``fh`` as an inline photo (a report's first figure)."""
+        data = {key: str(value) for key, value in self._target(loc).items()}
+        return await self._upload("sendPhoto", "photo", data, fh, filename)
+
+    async def _upload(self, method: str, field: str, data: dict[str, str], fh: BinaryIO,
+                      filename: str) -> list[str]:
         content = await asyncio.to_thread(fh.read)
         async with media_client(self._media_transport) as client:
             for _attempt in range(3):
                 try:
-                    resp = await client.post(f"{self._base}/sendDocument", data=data,
-                                             files={"document": (filename, content)})
+                    resp = await client.post(f"{self._base}/{method}", data=data,
+                                             files={field: (filename, content)})
                 except httpx.HTTPError as exc:
                     raise ChannelSendError(self._redact(str(exc))) from exc
                 try:

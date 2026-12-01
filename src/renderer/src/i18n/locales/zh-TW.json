@@ -5142,7 +5142,10 @@
             "plan_update_stage": "推進階段：草稿 → 審查中 → 已核准 → 進行中 → 已完成",
             "plan_update_todo": "更新單一待辦的狀態",
             "plan_add_note": "寫入發現或決策的紀錄",
-            "plan_add_todo": "在既有計畫裡新增一項待辦"
+            "plan_add_todo": "在既有計畫裡新增一項待辦",
+            "plan_set_block": "依 id 新增或取代一張圖（圖表、流程、時間軸…）",
+            "plan_remove_block": "依 id 移除一張圖",
+            "plan_check_blocks": "只驗證圖的資料，不寫入"
           },
           "note1": "計畫是 agent 用這些工具寫出來的 HTML，你在 Navide 的「計畫」視圖裡閱讀與核准。agent 只有在階段推進到「已核准」之後才會開始寫程式。",
           "h2": "工作區、Pipeline 編排與設定",

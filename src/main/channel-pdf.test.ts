@@ -13,6 +13,8 @@ import {
   PDF_RENDER_RESULT,
   PRINT_EXPAND_CSS,
   PRINT_OPTIONS,
+  PREVIEW_SELECTOR,
+  capturePreview,
   handlePdfRenderRequest,
   parsePdfRenderRequest,
   renderPdf,
@@ -23,9 +25,25 @@ const ROOT = resolve('/data', 'channels-pdf')
 const WORK = join(ROOT, '0123456789abcdef')
 const HTML = join(WORK, 'print.html')
 const PDF = join(WORK, 'out.pdf')
+const PREVIEW = join(WORK, 'preview.png')
 
 function request(overrides: Record<string, unknown> = {}) {
   return { request_id: 'pdf:1', html_path: HTML, pdf_path: PDF, timeout_ms: 1000, ...overrides }
+}
+
+/** A DevTools session over a page whose first figure has the given border quad. */
+function fakeDebugger(opts: { nodeId?: number; border?: number[]; data?: string; hang?: boolean } = {}) {
+  const sendCommand = vi.fn(async (method: string, _params?: Record<string, unknown>): Promise<any> => {
+    if (opts.hang) return new Promise(() => undefined)
+    switch (method) {
+      case 'DOM.getDocument': return { root: { nodeId: 1 } }
+      case 'DOM.querySelector': return { nodeId: opts.nodeId ?? 7 }
+      case 'DOM.getBoxModel': return { model: { border: opts.border ?? [40, 100, 740, 100, 740, 400, 40, 400] } }
+      case 'Page.captureScreenshot': return { data: opts.data ?? Buffer.from('PNGBYTES').toString('base64') }
+      default: throw new Error(`unexpected ${method}`)
+    }
+  })
+  return { attach: vi.fn(), detach: vi.fn(), sendCommand }
 }
 
 function fakeDeps(opts: { print?: () => Promise<Buffer>; load?: () => Promise<void> } = {}) {
@@ -46,6 +64,7 @@ function fakeDeps(opts: { print?: () => Promise<Buffer>; load?: () => Promise<vo
       printToPDF: vi.fn(opts.print ?? (async () => Buffer.from('%PDF-1.7'))),
       setWindowOpenHandler: vi.fn(),
       on: vi.fn(),
+      debugger: fakeDebugger(),
     },
   }
   const deps = {
@@ -76,6 +95,9 @@ describe('parsePdfRenderRequest', () => {
     ['a relative path', { html_path: 'print.html' }],
     ['a huge timeout', { timeout_ms: 10 * 60_000 }],
     ['an extra key', { extra: 1 }],
+    ['a preview elsewhere', { preview_path: '/etc/preview.png' }],
+    ['a preview under another name', { preview_path: join(WORK, 'evil.png') }],
+    ['a relative preview', { preview_path: 'preview.png' }],
   ])('refuses %s', (_label, overrides) => {
     const parsed = parsePdfRenderRequest(request(overrides), ROOT)
     expect(parsed).toMatchObject({ requestId: 'pdf:1' })
@@ -108,6 +130,11 @@ describe('parsePdfRenderRequest', () => {
     ])('refuses %s', (_label, overrides) => {
       expect('error' in parsePdfRenderRequest(winRequest(overrides), winRoot, win32)).toBe(true)
     })
+  })
+
+  it('accepts a preview beside the PDF', () => {
+    expect(parsePdfRenderRequest(request({ preview_path: PREVIEW }), ROOT)).toEqual(
+      { requestId: 'pdf:1', htmlPath: HTML, pdfPath: PDF, timeoutMs: 1000, previewPath: PREVIEW })
   })
 
   it('has no id to answer when the request carries none', () => {
@@ -224,5 +251,75 @@ describe('handlePdfRenderRequest', () => {
     const client = { send: vi.fn(async (_type: string, _payload: Record<string, unknown>, _timeoutMs: number) => undefined) }
     await handlePdfRenderRequest(client, request(), undefined, deps)
     expect(client.send.mock.calls[0][1]).toMatchObject({ response: { ok: true } })
+  })
+})
+
+describe('first-figure preview', () => {
+  it('captures the first figure, padded, at 2x, and writes it after the PDF', async () => {
+    const { deps, win } = fakeDeps()
+    await expect(renderPdf(HTML, PDF, 1000, deps, PREVIEW)).resolves.toEqual({ ok: true, bytes: 8, preview: true })
+    const dbg = win.webContents.debugger
+    expect(dbg.sendCommand).toHaveBeenCalledWith('DOM.querySelector', { nodeId: 1, selector: PREVIEW_SELECTOR })
+    expect(dbg.sendCommand).toHaveBeenCalledWith('Page.captureScreenshot', {
+      format: 'png', clip: { x: 28, y: 88, width: 724, height: 324, scale: 2 }, captureBeyondViewport: true,
+    })
+    expect(deps.writeFile.mock.calls.map((c: unknown[]) => c[0])).toEqual([PDF, PREVIEW])
+    expect(deps.writeFile).toHaveBeenLastCalledWith(PREVIEW, Buffer.from('PNGBYTES'))
+    expect(dbg.detach).toHaveBeenCalled()
+    expect(win.destroy).toHaveBeenCalled()
+  })
+
+  it('looks only for picture blocks', () => {
+    for (const type of ['flow', 'timeline', 'line', 'bars', 'shots']) expect(PREVIEW_SELECTOR).toContain(`"${type}"`)
+    for (const type of ['kpi', 'cards', 'evidence', 'callout']) expect(PREVIEW_SELECTOR).not.toContain(`"${type}"`)
+  })
+
+  it('does not attach a debugger when no preview is asked for', async () => {
+    const { deps, win } = fakeDeps()
+    await expect(renderPdf(HTML, PDF, 1000, deps)).resolves.toEqual({ ok: true, bytes: 8 })
+    expect(win.webContents.debugger.attach).not.toHaveBeenCalled()
+  })
+
+  it('answers the PDF without a preview when the page has no figure', async () => {
+    const { deps, win } = fakeDeps()
+    win.webContents.debugger = fakeDebugger({ nodeId: 0 })
+    await expect(renderPdf(HTML, PDF, 1000, deps, PREVIEW)).resolves.toEqual({ ok: true, bytes: 8, preview: false })
+    expect(deps.writeFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('caps a tall figure', async () => {
+    const dbg = fakeDebugger({ border: [0, 0, 700, 0, 700, 9000, 0, 9000] })
+    await capturePreview({ webContents: { debugger: dbg } } as never, 1000)
+    expect(dbg.sendCommand.mock.calls.at(-1)?.[1]).toMatchObject({ clip: { height: 2400 } })
+  })
+
+  it('gives up on a capture that hangs or fails, and detaches', async () => {
+    const hung = fakeDebugger({ hang: true })
+    await expect(capturePreview({ webContents: { debugger: hung } } as never, 10)).resolves.toBeNull()
+    expect(hung.detach).toHaveBeenCalled()
+    const broken = fakeDebugger()
+    broken.attach.mockImplementation(() => { throw new Error('already attached') })
+    await expect(capturePreview({ webContents: { debugger: broken } } as never, 1000)).resolves.toBeNull()
+    expect(broken.detach).not.toHaveBeenCalled()
+  })
+
+  it('skips the preview when printing used up the request time', async () => {
+    const { deps, win } = fakeDeps({
+      print: async () => { await new Promise((r) => setTimeout(r, 30)); return Buffer.from('%PDF-1.7') },
+    })
+    await expect(renderPdf(HTML, PDF, 25, deps, PREVIEW)).resolves.toMatchObject({ ok: false, error_code: 'timeout' })
+    const slow = fakeDeps({
+      print: async () => { await new Promise((r) => setTimeout(r, 15)); return Buffer.from('%PDF-1.7') },
+    })
+    slow.win.webContents.debugger = fakeDebugger({ hang: true })
+    await expect(renderPdf(HTML, PDF, 40, slow.deps, PREVIEW)).resolves.toEqual({ ok: true, bytes: 8, preview: false })
+    expect(win.webContents.debugger.attach).not.toHaveBeenCalled()
+  })
+
+  it('passes the preview path through from the request', async () => {
+    const { deps } = fakeDeps()
+    const client = { send: vi.fn(async (_type: string, _payload: Record<string, unknown>, _timeoutMs: number) => undefined) }
+    await handlePdfRenderRequest(client, request({ preview_path: PREVIEW }), ROOT, deps)
+    expect(client.send.mock.calls[0][1]).toMatchObject({ response: { ok: true, preview: true } })
   })
 })

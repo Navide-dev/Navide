@@ -5142,7 +5142,10 @@
             "plan_update_stage": "단계 진행: 초안 → 검토 중 → 승인됨 → 진행 중 → 완료",
             "plan_update_todo": "할 일 하나의 상태 업데이트",
             "plan_add_note": "발견 사항이나 결정 기록",
-            "plan_add_todo": "기존 계획에 할 일 추가"
+            "plan_add_todo": "기존 계획에 할 일 추가",
+            "plan_set_block": "id로 그림(차트, 흐름도, 타임라인 등)을 추가하거나 교체",
+            "plan_remove_block": "id로 그림 하나를 삭제",
+            "plan_check_blocks": "쓰지 않고 그림 데이터만 검증"
           },
           "note1": "계획은 agent가 이 도구로 작성하는 HTML이에요. 사용자는 Navide의 계획 보기에서 읽고 승인해요. agent는 단계가 \"승인됨\"으로 넘어간 뒤에야 코드를 쓰기 시작해요.",
           "h2": "작업 영역, pipeline 오케스트레이션 및 설정",

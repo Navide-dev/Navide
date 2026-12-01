@@ -8,6 +8,11 @@
  * except the file itself and `data:` URLs, prints it to `out.pdf` beside it, and answers
  * `channels.pdf_render.result`. A window that has not printed within the timeout is
  * destroyed. Requests are served one at a time.
+ *
+ * A request may also name `preview.png` in the same folder: after printing, the first
+ * report figure (a Plans `rb-block` of a picture type) is captured there as a PNG through
+ * the DevTools protocol, which needs no page JavaScript. No figure, or a capture that
+ * fails or runs late, leaves no preview; the PDF is answered either way.
  */
 import { BrowserWindow, session as electronSession } from 'electron'
 import type { BrowserWindowConstructorOptions, PrintToPDFOptions, Session } from 'electron'
@@ -34,8 +39,16 @@ export const PRINT_OPTIONS: PrintToPDFOptions = {
 export const PRINT_EXPAND_CSS =
   'details::details-content { content-visibility: visible !important; display: block !important; }'
 
+// The block types worth a picture; kpi, cards, evidence and callout are not.
+export const PREVIEW_SELECTOR = ['flow', 'timeline', 'line', 'bars', 'shots']
+  .map((type) => `.rb-block[data-block-type="${type}"]`).join(', ')
+const PREVIEW_TIMEOUT_MS = 10_000
+const PREVIEW_PAD_PX = 12
+const PREVIEW_MAX_HEIGHT_PX = 2400 // CSS px; Telegram refuses a photo taller than 20:1
+const PREVIEW_SCALE = 2
+
 export type PdfRenderResponse =
-  | { ok: true; bytes: number }
+  | { ok: true; bytes: number; preview?: boolean }
   | { ok: false; error_code: 'bad_request' | 'timeout' | 'error'; error: string }
 
 export interface PdfRenderRequest {
@@ -43,6 +56,7 @@ export interface PdfRenderRequest {
   htmlPath: string
   pdfPath: string
   timeoutMs: number
+  previewPath?: string
 }
 
 /** The request, or why it is refused (with its id when it had one, to answer it).
@@ -62,10 +76,16 @@ export function parsePdfRenderRequest(
     : {}
   const requestId = typeof record.request_id === 'string' && record.request_id ? record.request_id : null
   const keys = Object.keys(record).sort().join(',')
-  if (requestId === null || keys !== 'html_path,pdf_path,request_id,timeout_ms') {
+  if (requestId === null || (keys !== 'html_path,pdf_path,request_id,timeout_ms' &&
+      keys !== 'html_path,pdf_path,preview_path,request_id,timeout_ms')) {
     return { requestId, error: 'malformed request' }
   }
-  const { html_path: htmlPath, pdf_path: pdfPath, timeout_ms: timeoutMs } = record
+  const { html_path: htmlPath, pdf_path: pdfPath, timeout_ms: timeoutMs, preview_path: previewPath } = record
+  if (previewPath !== undefined && (typeof previewPath !== 'string' || !isAbsolute(previewPath) ||
+      resolve(previewPath) !== previewPath || basename(previewPath) !== 'preview.png' ||
+      typeof htmlPath !== 'string' || !same(dirname(previewPath), dirname(resolve(htmlPath))))) {
+    return { requestId, error: 'not a conversion folder' }
+  }
   if (typeof htmlPath !== 'string' || typeof pdfPath !== 'string' || !isAbsolute(htmlPath) || !isAbsolute(pdfPath)) {
     return { requestId, error: 'paths must be absolute' }
   }
@@ -80,7 +100,9 @@ export function parsePdfRenderRequest(
       !same(dirname(pdfPath), work) || !same(dirname(work), resolve(root)) || !WORK_DIR_RE.test(basename(work))) {
     return { requestId, error: 'not a conversion folder' }
   }
-  return { requestId, htmlPath, pdfPath, timeoutMs }
+  return previewPath === undefined
+    ? { requestId, htmlPath, pdfPath, timeoutMs }
+    : { requestId, htmlPath, pdfPath, timeoutMs, previewPath: previewPath as string }
 }
 
 export interface PdfWindow {
@@ -92,6 +114,11 @@ export interface PdfWindow {
     printToPDF(options: PrintToPDFOptions): Promise<Buffer>
     setWindowOpenHandler(handler: () => { action: 'deny' }): void
     on(event: 'will-navigate' | 'will-redirect', listener: (event: { preventDefault(): void }) => void): void
+    debugger: {
+      attach(protocolVersion?: string): void
+      detach(): void
+      sendCommand(method: string, params?: Record<string, unknown>): Promise<any>
+    }
   }
 }
 
@@ -125,14 +152,15 @@ export const defaultPdfRenderDeps: PdfRenderDeps = {
 
 let queue: Promise<unknown> = Promise.resolve()
 
-/** Print `htmlPath` to `pdfPath`; never throws. */
+/** Print `htmlPath` to `pdfPath` (and capture the first figure to `previewPath`); never throws. */
 export function renderPdf(
   htmlPath: string,
   pdfPath: string,
   timeoutMs: number,
   deps: PdfRenderDeps = defaultPdfRenderDeps,
+  previewPath?: string,
 ): Promise<PdfRenderResponse> {
-  const run = queue.then(() => renderOne(htmlPath, pdfPath, timeoutMs, deps))
+  const run = queue.then(() => renderOne(htmlPath, pdfPath, timeoutMs, deps, previewPath))
   queue = run.catch(() => undefined)
   return run
 }
@@ -142,7 +170,9 @@ async function renderOne(
   pdfPath: string,
   timeoutMs: number,
   deps: PdfRenderDeps,
+  previewPath?: string,
 ): Promise<PdfRenderResponse> {
+  const deadline = Date.now() + timeoutMs
   const url = pathToFileURL(htmlPath).href
   let win: PdfWindow | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -182,13 +212,60 @@ async function renderOne(
       return { ok: false, error_code: 'timeout', error: `no PDF within ${timeoutMs} ms` }
     }
     await deps.writeFile(pdfPath, data)
-    return { ok: true, bytes: data.length }
+    if (previewPath === undefined) return { ok: true, bytes: data.length }
+    // Inside the request's own time: the backend stops waiting for the whole answer then.
+    const left = Math.min(PREVIEW_TIMEOUT_MS, deadline - Date.now())
+    const image = left > 0 ? await capturePreview(window, left) : null
+    if (image === null) return { ok: true, bytes: data.length, preview: false }
+    await deps.writeFile(previewPath, image)
+    return { ok: true, bytes: data.length, preview: true }
   } catch (error) {
     return { ok: false, error_code: 'error', error: error instanceof Error ? error.message : String(error) }
   } finally {
     if (timer !== null) clearTimeout(timer)
     allowedUrls.delete(url)
     if (win !== null && !win.isDestroyed()) win.destroy()
+  }
+}
+
+/** PNG of the page's first report figure, or null (none, or the capture failed or ran late). */
+export async function capturePreview(window: PdfWindow, timeoutMs: number): Promise<Buffer | null> {
+  const dbg = window.webContents.debugger
+  let attached = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const capture = (async (): Promise<Buffer | null> => {
+    dbg.attach('1.3')
+    attached = true
+    const { root } = await dbg.sendCommand('DOM.getDocument', { depth: 0 })
+    const { nodeId } = await dbg.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: PREVIEW_SELECTOR })
+    if (!nodeId) return null
+    const { model } = await dbg.sendCommand('DOM.getBoxModel', { nodeId })
+    const quad: number[] = model.border
+    const xs = [quad[0], quad[2], quad[4], quad[6]]
+    const ys = [quad[1], quad[3], quad[5], quad[7]]
+    const x = Math.max(0, Math.min(...xs) - PREVIEW_PAD_PX)
+    const y = Math.max(0, Math.min(...ys) - PREVIEW_PAD_PX)
+    const width = Math.max(...xs) + PREVIEW_PAD_PX - x
+    const height = Math.min(Math.max(...ys) + PREVIEW_PAD_PX - y, PREVIEW_MAX_HEIGHT_PX)
+    if (!(width > 0 && height > 0)) return null
+    const shot = await dbg.sendCommand('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x, y, width, height, scale: PREVIEW_SCALE },
+      captureBeyondViewport: true,
+    })
+    return typeof shot?.data === 'string' && shot.data ? Buffer.from(shot.data, 'base64') : null
+  })()
+  const expired = new Promise<null>((done) => { timer = setTimeout(() => done(null), timeoutMs) })
+  try {
+    return await Promise.race([capture, expired])
+  } catch {
+    return null
+  } finally {
+    if (timer !== null) clearTimeout(timer)
+    capture.catch(() => undefined)
+    if (attached) {
+      try { dbg.detach() } catch { /* the window is destroyed next anyway */ }
+    }
   }
 }
 
@@ -215,7 +292,7 @@ export async function handlePdfRenderRequest(
     if (request.requestId === null) return
     response = { ok: false, error_code: 'bad_request', error: request.error }
   } else {
-    response = await renderPdf(request.htmlPath, request.pdfPath, request.timeoutMs, deps)
+    response = await renderPdf(request.htmlPath, request.pdfPath, request.timeoutMs, deps, request.previewPath)
   }
   await client.send(PDF_RENDER_RESULT, { request_id: request.requestId, response }, 10_000).catch(() => {
     // The backend waits with its own timeout; a closed socket is reported there.
