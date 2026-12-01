@@ -35,6 +35,7 @@ class Fake:
         self.status = "delivered"
         self.commanders: dict[str, str] = {}
         self.release = asyncio.Event()
+        self.holding = 0
 
     async def deliver(self, pane_id: str, text: str, from_display: str) -> dict[str, Any]:
         self.sent.append((pane_id, text))
@@ -43,7 +44,11 @@ class Fake:
     async def delivered(self, msg_key: str, timeout: float) -> str:
         if self.status == "hold":
             # Still queued in the window: answered once the test releases it.
-            await self.release.wait()
+            self.holding += 1
+            try:
+                await self.release.wait()
+            finally:
+                self.holding -= 1
             return "delivered"
         return self.status
 
@@ -71,12 +76,27 @@ def fake() -> Fake:
 
 @pytest.fixture
 def engine(tmp_path, fake) -> GroupChatEngine:
-    return GroupChatEngine(GroupChatStore(Database(tmp_path / "navide.db")), fake.seams())
+    built = GroupChatEngine(GroupChatStore(Database(tmp_path / "navide.db")), fake.seams())
+    _live[:] = [built, fake]
+    return built
+
+
+#: The current test's engine and fake, for settle().
+_live: list[Any] = []
 
 
 async def settle() -> None:
-    # The engine reads and writes through asyncio.to_thread: give it real time.
+    # The engine reads and writes through asyncio.to_thread, and a slow SQLite
+    # commit (Windows) outlasts any fixed wait: wait until its work is done,
+    # leaving out the deliveries the fake holds until the test releases them.
     for _ in range(10):
+        await asyncio.sleep(0.01)
+    if not _live:
+        return
+    built, fake = _live
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5
+    while len([t for t in built._tasks if not t.done()]) > fake.holding and loop.time() < deadline:
         await asyncio.sleep(0.01)
 
 
