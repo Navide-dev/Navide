@@ -1338,32 +1338,6 @@ _POWERSHELL_EXIT_TAIL = (
     "exit 1"
 )
 
-# Windows PowerShell 5.1 leaves the console on the OEM code page (950 on
-# zh-TW), so a native program that writes UTF-8 bytes (winget's localized
-# text) comes out garbled. The run owns its own pseudo console, so switching
-# it to UTF-8 cannot leak into another terminal the way a hook would.
-_POWERSHELL_UTF8_HEAD = (
-    "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
-    "$OutputEncoding = [Console]::OutputEncoding\n"
-)
-
-# `irm <url> | iex`, exactly. PowerShell 5.1's Invoke-RestMethod decodes a body
-# served without a charset as ISO-8859-1, which garbles every non-ASCII
-# character an installer script prints; anything else is run as written.
-_IRM_IEX_RE = re.compile(r"irm\s+(\S+)\s*\|\s*iex")
-
-
-def _utf8_irm_iex(command: str) -> str:
-    """`command` with an `irm <url> | iex` installer read as UTF-8."""
-    match = _IRM_IEX_RE.fullmatch(command.strip())
-    if not match:
-        return command
-    return (
-        "iex ([Text.Encoding]::UTF8.GetString("
-        f"(Invoke-WebRequest -UseBasicParsing -Uri {match.group(1)}).RawContentStream.ToArray()"
-        ").TrimStart([char]0xFEFF))"
-    )
-
 
 def run_argv(command: str) -> list[str]:
     """How a resolved command is started in the run's PTY.
@@ -1379,7 +1353,6 @@ def run_argv(command: str) -> list[str]:
         # call operator makes it a command.
         if command.startswith(("'", '"')):
             command = "& " + command
-        command = _POWERSHELL_UTF8_HEAD + _utf8_irm_iex(command)
         # `npm` resolves to npm.ps1, which the default Restricted / AllSigned
         # policy refuses to load. Bypass is scoped to this one process: the
         # user's own policy is untouched, and it covers every .ps1 shim.
