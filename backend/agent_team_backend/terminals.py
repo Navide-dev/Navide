@@ -2174,12 +2174,13 @@ class TerminalService:
         # between lines with cursor positioning, so a Windows shell's echo,
         # output and prompt never carried a newline and sat unflushed. The
         # writer flushes within pane_log_writer.FLUSH_WITHIN_S.
+        # Cleaning (the ANSI / chrome regexes) runs on the writer thread.
         try:
-            text = _clean_for_log(decoder.decode(data))
+            text = decoder.decode(data)
         except Exception as err:  # noqa: BLE001
             log.warning("output log write failed: %s", err)
             return
-        pane_log_writer.WRITER.write(session.output_log_fp, text)
+        pane_log_writer.WRITER.write_cleaned(session.output_log_fp, text, _clean_for_log)
 
     @staticmethod
     def _split_chunks(combined: bytes) -> list[bytes]:
@@ -2247,7 +2248,7 @@ class TerminalService:
         if decoder and session.output_log_fp:
             tail = decoder.decode(b"", final=True)
             if tail:
-                pane_log_writer.WRITER.write(session.output_log_fp, _clean_for_log(tail))
+                pane_log_writer.WRITER.write_cleaned(session.output_log_fp, tail, _clean_for_log)
         # Best-effort wait for child to avoid zombies
         try:
             session.proc.poll()

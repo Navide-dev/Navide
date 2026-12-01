@@ -32,21 +32,48 @@ _TOKEN_PARAM_NOT_PLACEHOLDER = re.compile(_PARAM + r"(?!%[-#0 +]*[\d.]*[sdrifxXe
 # the per-pane /plan-mcp tokens ride in a spawn env (NAVIDE_MCP_TOKEN) and in
 # Authorization headers, so a logged env or header carries no "t=" to catch.
 _SECRETS: set[str] = set()
+# Bumped on every change to _SECRETS; _ANY_SECRET is the one-pass search for
+# any of them, rebuilt when the version it was built for is stale.
+_secrets_version = 0
+_ANY_SECRET: tuple[int, re.Pattern[str] | None] = (-1, None)
 
 
 def add_secret(token: str) -> None:
     """Redact ``token`` wherever it appears in a log record from now on."""
+    global _secrets_version
     if token:
         _SECRETS.add(token)
+        _secrets_version += 1
 
 
 def remove_secret(token: str) -> None:
     """Stop scanning for ``token`` (a revoked credential): keeps the set the
     size of what is live rather than of everything ever minted."""
+    global _secrets_version
     _SECRETS.discard(token)
+    _secrets_version += 1
+
+
+def _any_secret() -> re.Pattern[str] | None:
+    global _ANY_SECRET
+    version, pattern = _ANY_SECRET
+    if version != _secrets_version:
+        version = _secrets_version
+        secrets = sorted(tuple(_SECRETS), key=len, reverse=True)
+        pattern = re.compile("|".join(map(re.escape, secrets))) if secrets else None
+        _ANY_SECRET = (version, pattern)
+    return pattern
 
 
 def _redact_bare(text: str) -> str:
+    # Every log record passes here, and one substring test per live pane token
+    # sat in the event loop's stall stacks. One regex pass answers "is any of
+    # them in it" (the usual answer is no); the replacement below is unchanged.
+    if not _SECRETS:
+        return text
+    pattern = _any_secret()
+    if pattern is not None and pattern.search(text) is None:
+        return text
     for secret in tuple(_SECRETS):
         if secret in text:
             text = text.replace(secret, "***")
