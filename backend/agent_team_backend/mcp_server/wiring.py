@@ -316,11 +316,50 @@ def write_spawn_config(agent_key: str, port: int, pane_id: str = "") -> Path:
     """
     directory = pane_config_dir()
     secret_files.make_private_dir(directory)
-    digest = hashlib.sha256((pane_id or "host").encode("utf-8")).hexdigest()[:16]
-    path = directory / f"{agent_key}-{digest}.json"
+    path = directory / f"{agent_key}-{_spawn_config_digest(pane_id)}.json"
     document = config_document(agent_key, plan_mcp_url(port, pane_id))
     secret_files.write_private_plain(path, json.dumps(document, indent=2).encode("utf-8"))
     return path
+
+
+def _spawn_config_digest(pane_id: str) -> str:
+    return hashlib.sha256((pane_id or "host").encode("utf-8")).hexdigest()[:16]
+
+
+def rebind_spawn_configs(pane_id: str, former_pane_ids: list[str]) -> None:
+    """Move former ids' per-spawn config files onto ``pane_id``.
+
+    A window that rebuilds a pane around a CLI that kept running (reload,
+    detach, account move) re-registers it under a new id and declares the old
+    one as a former id; no spawn happens, so nothing rewrote the file, and it
+    went on naming an id the pane no longer answers to. The CLI read its file
+    once at start and keeps the old id's URL, which still resolves through the
+    alias; the file is rewritten for the new id and the old one removed, so the
+    directory names the pane by the id it has now.
+
+    Only a former id nobody live is holding gives its file up (as with
+    push_delivery.adopt): during a detach the old id is still the child's.
+    """
+    from agent_team_backend import agent_messaging
+
+    port = backend_port()
+    if port is None:
+        return
+    directory = pane_config_dir()
+    for former in former_pane_ids:
+        if not agent_messaging.is_vacated(former):
+            continue
+        suffix = f"-{_spawn_config_digest(former)}.json"
+        try:
+            stale = [p for p in directory.iterdir() if p.name.endswith(suffix)]
+        except OSError:
+            return
+        for old in stale:
+            try:
+                write_spawn_config(old.name[: -len(suffix)], port, pane_id)
+                old.unlink()
+            except OSError as err:
+                log.warning("could not rebind %s to pane %s: %s", old.name, pane_id, err)
 
 
 def clear_pane_configs() -> None:
