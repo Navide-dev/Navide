@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import ControlPane from '../ControlPane.vue'
-import { setArenaEnabled, useArenaPrefs } from '../../composables/useArenaPrefs'
+import { setArenaEnabled, setMultiAnswerEnabled, useArenaPrefs } from '../../composables/useArenaPrefs'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -30,7 +30,7 @@ const workspaceRow = {
   remote: [],
 }
 
-function mountWith(arenaRuns = 0): VueWrapper {
+function mountWith(arenaRuns = 0, answerRuns = 0): VueWrapper {
   sessionStorage.setItem('agentTeam.sidebarTab', 'agents')
   return shallowMount(ControlPane as never, {
     attachTo: document.body,
@@ -55,6 +55,7 @@ function mountWith(arenaRuns = 0): VueWrapper {
       existingProject: null,
       workspaces: [workspaceRow],
       arenaRuns,
+      answerRuns,
     } as never,
     global: { mocks: { $t: (key: string, args?: Record<string, unknown>) => (args?.label ? `${key}:${args.label}` : key) } },
   })
@@ -69,10 +70,12 @@ describe('ControlPane – the ＋ menu Compare block (model arena)', () => {
   afterEach(() => {
     wrapper?.unmount()
     setArenaEnabled(false)
+    setMultiAnswerEnabled(true)
   })
 
-  it('is off by default, and off the menu has no Compare block', async () => {
+  it('is off by default, and with Ask several also off the menu has no Compare block', async () => {
     expect(useArenaPrefs().arenaEnabled.value).toBe(false)
+    setMultiAnswerEnabled(false)
     wrapper = mountWith(2)
     await openMenu(wrapper)
     expect(wrapper.find('[data-section="compare"]').exists()).toBe(false)
@@ -113,5 +116,39 @@ describe('ControlPane – the ＋ menu Compare block (model arena)', () => {
     for (const f of files) {
       expect(JSON.parse(readFileSync(resolve(dir, f), 'utf8')).arena.experimental, f).toBe('Beta')
     }
+  })
+})
+
+// Ask several (the arena's answer mode): on by default, in the same Compare
+// block, independent of the experimental code arena.
+describe('ControlPane – the ＋ menu Ask several entry', () => {
+  let wrapper: VueWrapper
+  afterEach(() => {
+    wrapper?.unmount()
+    setArenaEnabled(false)
+    setMultiAnswerEnabled(true)
+  })
+
+  it('is on by default and opens the Ask several dialog without the code arena', async () => {
+    expect(useArenaPrefs().multiAnswerEnabled.value).toBe(true)
+    wrapper = mountWith()
+    await openMenu(wrapper)
+    expect(wrapper.find('[data-section="compare"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="add-menu-arena"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="add-menu-answer-runs"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="add-menu-multi-answer"]').trigger('click')
+    expect(wrapper.emitted('multi-answer')?.[0]).toEqual(['/Users/me/Desktop/Agent-Team'])
+  })
+
+  it('offers the answer board once the workspace has runs, and disappears when switched off', async () => {
+    wrapper = mountWith(0, 3)
+    await openMenu(wrapper)
+    await wrapper.find('[data-testid="add-menu-answer-runs"]').trigger('click')
+    expect(wrapper.emitted('answer-board')?.[0]).toEqual(['/Users/me/Desktop/Agent-Team'])
+    wrapper.unmount()
+    setMultiAnswerEnabled(false)
+    wrapper = mountWith(0, 3)
+    await openMenu(wrapper)
+    expect(wrapper.find('[data-testid="add-menu-multi-answer"]').exists()).toBe(false)
   })
 })

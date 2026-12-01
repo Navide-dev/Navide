@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, type ArenaStatus } from '../arena'
+import { accountName, createAnswerQueue, sharedAccountRows, stopAnswerer, answerPaneName, answerPreview, answerProgress, answersOverTime, arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, splitArenaRuns, type ArenaAnswerCandidate, type ArenaAnswerRun, type ArenaRun, type ArenaStatus } from '../arena'
 
 function status(overrides: Partial<ArenaStatus['candidates'][number]>[], stopped: string[] = []): ArenaStatus {
   const ids = ['A', 'B', 'C'].slice(0, overrides.length)
@@ -62,5 +62,91 @@ describe('model arena rules', () => {
       { path: 'package.json', protected: true, by: by(['B']) },
     ]
     expect(defaultMixPicks(files, ['A', 'B'], 'B')).toEqual({ 'a.ts': 'B', 'b.ts': 'A', 'package.json': '' })
+  })
+})
+
+describe('arena answer mode (Ask several)', () => {
+  const cand = (id: string, status: ArenaAnswerCandidate['status'], owned = true): ArenaAnswerCandidate => ({
+    id, agent: 'claude', model: '', pane_id: `p-${id}`, owned, status, answer: '', error: '', tokens: 0,
+    started_at: 0, finished_at: 0, stopped: '', rating: 0, adopted: false,
+  })
+  const run = (cands: ArenaAnswerCandidate[]): ArenaAnswerRun => ({
+    id: 'r9', mode: 'answer', workspace: '/w', task: 'q', source_pane_id: '', time_limit_min: 15, budget_usd: 3,
+    created_at: 0, state: 'running', candidates: cands,
+  })
+
+  it('keeps code and answer runs apart', () => {
+    const code = { id: 'c1', state: 'running' } as unknown as ArenaRun
+    const ans = run([cand('A', 'queued'), cand('B', 'queued')])
+    expect(splitArenaRuns([code, ans])).toEqual({ code: [code], answer: [ans] })
+  })
+
+  it('counts finished answers, failed ones included', () => {
+    expect(answerProgress(run([cand('A', 'done'), cand('B', 'failed'), cand('C', 'answering')]))).toEqual({ finished: 2, done: 1, total: 3 })
+  })
+
+  it('names new answerer panes after the run and the model', () => {
+    expect(answerPaneName('ab12', { id: 'A', agent: 'claude', model: 'claude-opus-5-5' })).toBe('ask-ab12-A-claude-opus-5-5')
+    expect(answerPaneName('ab12', { id: 'B', agent: 'Codex', model: '' })).toBe('ask-ab12-B-codex')
+  })
+
+  it('previews the first lines of a long answer', () => {
+    const text = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')
+    expect(answerPreview(text, 3)).toEqual({ text: 'line 0\nline 1\nline 2', more: true })
+    expect(answerPreview('short\n\n', 3)).toEqual({ text: 'short', more: false })
+  })
+
+  it('stops only candidates still out past the time limit', () => {
+    const r = run([cand('A', 'answering'), cand('B', 'done'), cand('C', 'queued', false)])
+    const rows = r.candidates.map((c) => ({ id: c.id, status: c.status, tokens: 0, elapsed_s: 0, over_time: true }))
+    expect(answersOverTime({ run: r, elapsed_s: 999, candidates: rows })).toEqual([
+      { id: 'A', paneId: 'p-A', owned: true },
+      { id: 'C', paneId: 'p-C', owned: false },
+    ])
+  })
+})
+
+describe('arena answer estimate helpers', () => {
+  it('flags rows that draw on the same account of the same CLI', () => {
+    expect(sharedAccountRows([
+      { agent: 'claude', account: '__default__' },
+      { agent: 'codex', account: '__default__' },
+      { agent: 'claude', account: '__default__' },
+      { agent: 'claude', account: 'spare' },
+    ])).toEqual([0, 2])
+  })
+
+  it('names an account slot, falling back for an unnamed one', () => {
+    const row = { accounts: [{ slot_id: '__default__', name: '' }, { slot_id: 'spare', name: 'Spare' }] }
+    expect(accountName(row, 'spare', 'Default')).toBe('Spare')
+    expect(accountName(row, '__default__', 'Default')).toBe('Default')
+  })
+})
+
+describe('stopping an answerer (batch 1 review)', () => {
+  it('takes back a question still queued for a borrowed pane, once', () => {
+    const cancelled: number[] = []
+    const q = createAnswerQueue((id) => { cancelled.push(id); return true })
+    q.track('r1', 'A', 7)
+    q.track('r1', 'B', 8)
+    q.settle('r1', 'B') // B's question went in: nothing to take back
+    expect(q.withdraw('r1', 'A')).toBe(true)
+    expect(q.withdraw('r1', 'A')).toBe(false)
+    expect(q.withdraw('r1', 'B')).toBe(false)
+    expect(cancelled).toEqual([7])
+  })
+
+  it('records the stop before it takes the question back, after interrupting a pane the run opened', async () => {
+    const order: string[] = []
+    const queue = { withdraw: () => { order.push('withdraw'); return true } }
+    await stopAnswerer({
+      runId: 'r1', cid: 'A', queue,
+      fail: async () => { order.push('fail') },
+      interrupt: async () => { order.push('interrupt') },
+    })
+    expect(order).toEqual(['interrupt', 'fail', 'withdraw'])
+    order.length = 0
+    await stopAnswerer({ runId: 'r1', cid: 'B', queue, fail: async () => { order.push('fail') } })
+    expect(order).toEqual(['fail', 'withdraw'])
   })
 })

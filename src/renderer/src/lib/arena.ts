@@ -38,6 +38,8 @@ export interface ArenaCandidate extends ArenaCandidateInput {
 
 export interface ArenaRun {
   id: string
+  /** Absent on code runs recorded before answer mode existed. */
+  mode?: 'code'
   workspace: string
   task: string
   base_sha: string
@@ -172,4 +174,197 @@ export function defaultMixPicks(
     picks[f.path] = adopted && f.by[adopted] ? adopted : (candidateIds.find((id) => f.by[id]) ?? '')
   }
   return picks
+}
+
+// ── Answer mode (plan c2c210) ──────────────────────────────────────────────
+// One question to 2-4 panes, no git: arena.py records the run, arena_answers.py
+// files each pane's reply off its turn end, and the window types the question
+// in and shows the answers side by side.
+
+export type ArenaMode = 'code' | 'answer'
+export type ArenaAnswerStatus = 'queued' | 'answering' | 'done' | 'failed'
+export const ARENA_ANSWER_DEFAULT_TIME_LIMIT_MIN = 15
+
+/** A lineup row in the start dialog's answer mode: a new pane for `agent`
+ *  (and `model`), or `paneId`, a pane already open that the run borrows. */
+export interface ArenaAnswerInput {
+  agent: string
+  model: string
+  paneId?: string
+  /** Account slot a new pane opens under ('' = the CLI's current one). */
+  account?: string
+  /** The estimate's tokens for this row when the question went out. */
+  estTokens?: number
+}
+
+/** arena.estimate (arena_estimate.py): per answerer and in total. Advice only. */
+export type ArenaQuotaLevel = 'ok' | 'warn' | 'danger' | 'unknown'
+export interface ArenaEstimateRow {
+  index: number
+  agent: string
+  model: string
+  account: string
+  input_tokens: number
+  output_tokens: number
+  from_history: boolean
+  usd: number | null
+  quota: { used_pct: number | null; level: ArenaQuotaLevel; exhausted: boolean }
+  suggest_account: string | null
+  accounts: { slot_id: string; name: string }[]
+}
+export interface ArenaEstimate {
+  candidates: ArenaEstimateRow[]
+  total_tokens: number
+  total_usd: number | null
+  unpriced: number
+  budget_usd: number
+  over_budget: boolean
+}
+
+/** Rows that share one account of one CLI with another row: they draw on the
+ *  same quota at the same moment. Indexes into `rows`. */
+export function sharedAccountRows(rows: readonly { agent: string; account: string }[]): number[] {
+  const seen = new Map<string, number[]>()
+  rows.forEach((r, i) => {
+    const key = `${r.agent}\u0000${r.account}`
+    seen.set(key, [...(seen.get(key) ?? []), i])
+  })
+  return [...seen.values()].filter((ids) => ids.length > 1).flat().sort((a, b) => a - b)
+}
+
+/** An account's display name in the estimate's list ('' slot names fall back). */
+export function accountName(row: Pick<ArenaEstimateRow, 'accounts'>, slotId: string, fallback: string): string {
+  return row.accounts.find((a) => a.slot_id === slotId)?.name || fallback
+}
+
+export interface ArenaAnswerCandidate {
+  id: string
+  agent: string
+  model: string
+  effort?: string
+  account?: string
+  est_tokens?: number
+  pane_id: string
+  /** Opened for this run (true) or borrowed from the user (false). */
+  owned: boolean
+  status: ArenaAnswerStatus
+  answer: string
+  error: string
+  tokens: number
+  started_at: number
+  finished_at: number
+  stopped: string
+  rating: number
+  adopted: boolean
+}
+
+export interface ArenaAnswerRun {
+  id: string
+  mode: 'answer'
+  workspace: string
+  task: string
+  source_pane_id: string
+  time_limit_min: number
+  budget_usd: number
+  created_at: number
+  state: 'running' | 'answered' | 'closed'
+  candidates: ArenaAnswerCandidate[]
+}
+
+export interface ArenaAnswerRowStatus {
+  id: string
+  status: ArenaAnswerStatus
+  tokens: number
+  elapsed_s: number
+  over_time: boolean
+}
+
+export interface ArenaAnswerStatusReply {
+  run: ArenaAnswerRun
+  elapsed_s: number
+  candidates: ArenaAnswerRowStatus[]
+}
+
+export function isAnswerRun(run: { mode?: string } | null | undefined): run is ArenaAnswerRun {
+  return run?.mode === 'answer'
+}
+
+/** arena.list mixes both modes; the window keeps them apart. */
+export function splitArenaRuns(runs: readonly (ArenaRun | ArenaAnswerRun)[]): { code: ArenaRun[]; answer: ArenaAnswerRun[] } {
+  const code: ArenaRun[] = []
+  const answer: ArenaAnswerRun[] = []
+  for (const run of runs) {
+    if (isAnswerRun(run)) answer.push(run)
+    else code.push(run as ArenaRun)
+  }
+  return { code, answer }
+}
+
+/** The pane title for an answerer the run opened. */
+export function answerPaneName(runId: string, cand: Pick<ArenaAnswerCandidate, 'id' | 'agent' | 'model'>): string {
+  const label = (cand.model || cand.agent).toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'cli'
+  return `ask-${runId}-${cand.id}-${label}`
+}
+
+/** How far the run is: finished candidates (done or failed) of all. */
+export function answerProgress(run: ArenaAnswerRun): { finished: number; done: number; total: number } {
+  const done = run.candidates.filter((c) => c.status === 'done').length
+  const failed = run.candidates.filter((c) => c.status === 'failed').length
+  return { finished: done + failed, done, total: run.candidates.length }
+}
+
+/** The first `lines` lines of an answer for its card, and whether more follow. */
+export function answerPreview(text: string, lines = 12): { text: string; more: boolean } {
+  const all = text.replace(/\s+$/, '').split('\n')
+  return { text: all.slice(0, lines).join('\n'), more: all.length > lines }
+}
+
+/** Candidates still out past the run's time limit, with their pane. */
+export function answersOverTime(status: ArenaAnswerStatusReply): { id: string; paneId: string; owned: boolean }[] {
+  const out: { id: string; paneId: string; owned: boolean }[] = []
+  for (const row of status.candidates) {
+    if (!row.over_time) continue
+    const cand = status.run.candidates.find((c) => c.id === row.id)
+    if (cand && (cand.status === 'queued' || cand.status === 'answering')) out.push({ id: cand.id, paneId: cand.pane_id, owned: cand.owned })
+  }
+  return out
+}
+
+/** Questions queued for borrowed answerer panes that have not gone in yet,
+ *  by run and candidate, so a stop can take them back before the pane frees
+ *  up and starts on a question nobody is waiting for. */
+export function createAnswerQueue(cancel: (msgId: number) => boolean) {
+  const pending = new Map<string, number>()
+  const key = (runId: string, cid: string) => `${runId}:${cid}`
+  return {
+    track(runId: string, cid: string, msgId: number): void {
+      pending.set(key(runId, cid), msgId)
+    },
+    /** The message went in, failed or was cancelled: nothing to take back. */
+    settle(runId: string, cid: string): void {
+      pending.delete(key(runId, cid))
+    },
+    /** Cancel the question if it is still queued; whether one was. */
+    withdraw(runId: string, cid: string): boolean {
+      const id = pending.get(key(runId, cid))
+      if (id === undefined) return false
+      pending.delete(key(runId, cid))
+      return cancel(id)
+    },
+  }
+}
+
+/** Stop one answerer: interrupt its pane when the run opened it, record the
+ *  stop — before anything else, so the stop's reason is the one kept — and
+ *  then take back a question still queued for it. */
+export async function stopAnswerer(opts: {
+  runId: string
+  cid: string
+  queue: Pick<ReturnType<typeof createAnswerQueue>, 'withdraw'>
+  fail: () => Promise<unknown>
+  interrupt?: () => Promise<unknown>
+}): Promise<void> {
+  if (opts.interrupt) await opts.interrupt()
+  await opts.fail()
+  opts.queue.withdraw(opts.runId, opts.cid)
 }

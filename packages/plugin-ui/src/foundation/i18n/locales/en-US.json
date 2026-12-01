@@ -533,6 +533,7 @@
         "workbench_action_focusPipeline": "Focus Pipeline",
         "workbench_action_focusPreview": "Focus Preview Panel",
         "workbench_action_startModelArena": "Start Model Arena",
+        "workbench_action_startMultiAnswer": "Ask Several",
         "workbench_action_focusPreviousGroup": "Focus Previous Group",
         "workbench_action_focusPreviousPane": "Focus Previous Pane",
         "workbench_action_focusSourceControl": "Focus Source Control",
