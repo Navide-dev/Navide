@@ -11,16 +11,16 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-// A fake `gh` that records every call; the release exists, and its isDraft is
-// FAKE_IS_DRAFT.
-function publish(isDraft: boolean): { status: number | null; calls: string[]; stderr: string } {
+// A fake `gh` that records every call; the release exists unless `missing`,
+// and its isDraft is FAKE_IS_DRAFT.
+function publish(isDraft: boolean, missing = false): { status: number | null; calls: string[]; stderr: string } {
   const root = mkdtempSync(join(tmpdir(), 'navide-publish-assets-'))
   roots.push(root)
   const gh = join(root, 'gh')
   writeFileSync(gh, `#!/usr/bin/env bash
 echo "$*" >> "${join(root, 'calls')}"
 case "$*" in *"--json isDraft"*) echo "\${FAKE_IS_DRAFT}";; esac
-exit 0
+case "$*" in "release view v1.2.3") [ -z "\${FAKE_MISSING}" ];; *) exit 0;; esac
 `)
   chmodSync(gh, 0o755)
   writeFileSync(join(root, 'Navide-1.2.3-win-x64.exe'), 'installer')
@@ -28,7 +28,7 @@ exit 0
   const result = spawnSync('bash', [script, 'v1.2.3', join(root, 'Navide-1.2.3-win-x64.exe'), join(root, 'latest.yml')], {
     cwd: root,
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${root}:${process.env.PATH}`, FAKE_IS_DRAFT: String(isDraft) },
+    env: { ...process.env, PATH: `${root}:${process.env.PATH}`, FAKE_IS_DRAFT: String(isDraft), FAKE_MISSING: missing ? '1' : '' },
   })
   const calls = readFileSync(join(root, 'calls'), 'utf8').trim().split('\n')
   return { status: result.status, calls, stderr: result.stderr }
@@ -41,6 +41,15 @@ describe.skipIf(isWindows())('publish-release-assets.sh', () => {
     const uploads = result.calls.filter((call) => call.startsWith('release upload'))
     expect(uploads.some((call) => call.includes('Navide-1.2.3-win-x64.exe'))).toBe(true)
     expect(uploads.some((call) => call.includes('latest.yml'))).toBe(true)
+  })
+
+  it('creates a missing draft with the dl.navide.dev download table above the generated notes', () => {
+    const result = publish(true, true)
+    expect(result.status).toBe(0)
+    const create = result.calls.find((call) => call.startsWith('release create'))
+    expect(create).toContain('--draft --verify-tag --generate-notes --notes ## Download / 下載')
+    // The notes span several lines, and the fake records one line per call.
+    expect(result.calls.join('\n')).toContain('[EXE](https://dl.navide.dev/releases/v1.2.3/Navide-1.2.3-win-x64.exe)')
   })
 
   it('keeps the latest*.yml of an already published release', () => {

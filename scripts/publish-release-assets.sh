@@ -40,8 +40,11 @@ fi
 # straight to uploading. `gh release view`/`upload` resolve a draft by tag
 # through the releases listing, which only shows drafts to a token with write
 # access to contents (the release workflow's GITHUB_TOKEN has it).
+# The dl.navide.dev download table goes above the generated notes; the
+# release is published only after the mirror holds the files it links.
 if ! gh release view "${tag}" >/dev/null 2>&1; then
-  gh release create "${tag}" --draft --verify-tag --generate-notes --title "Navide ${tag}"
+  table="$(node "$(dirname "$0")/release-download-table.mjs" "${tag}")"
+  gh release create "${tag}" --draft --verify-tag --generate-notes --notes "${table}" --title "Navide ${tag}"
 fi
 
 # Once the release is published, its latest*.yml are what users' updaters
