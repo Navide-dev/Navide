@@ -60,8 +60,8 @@ describe('the first-party manifests', () => {
   // The bundled copies and the Registry builds come from these files. The
   // floor is the oldest Navide the build runs on (0.2.30: Git is the same
   // source as its bundled build, Mini-IDE adds only a view icon, which Hosts
-  // read since 0.2.9; 0.2.35 for Plans, the App its 1.1 line first shipped
-  // with), with no upper bound, so 0.3.0 keeps them.
+  // read since 0.2.9; 0.2.52 for Plans, whose plan_* agent tool declaration
+  // only that core accepts), with no upper bound, so 0.3.0 keeps them.
   const appVersion = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).version as string
   // The first-party plugins are built in their own repositories: the pinned
   // versions' manifests are kept in tests/fixtures/<dir>.
@@ -73,14 +73,17 @@ describe('the first-party manifests', () => {
     }
   const manifests = ['navide-git', 'navide-mini-ide'].map(readManifest)
 
-  it('navide.plans passes on this build, on 0.2.35 and on 0.3.0, and is refused below 0.2.35', () => {
+  // Plans declares its plan_* agent tools, which a Navide older than 0.2.52
+  // refuses. Not checked against this build: package.json carries the release
+  // number only once the release bumps it.
+  it('navide.plans passes on 0.2.52 and on 0.3.0, and is refused below 0.2.52', () => {
     const manifest = readManifest('navide-plans')
-    expect(engineRequirement(manifest)).toBe('>=0.2.35')
-    for (const version of [appVersion, '0.2.35', '0.3.0']) {
+    expect(engineRequirement(manifest)).toBe('>=0.2.52')
+    for (const version of ['0.2.52', '0.3.0']) {
       expect(() => assertEngineCompatible(manifest.id, manifest.version, manifest, version)).not.toThrow()
     }
-    expect(() => assertEngineCompatible(manifest.id, manifest.version, manifest, '0.2.34'))
-      .toThrow(`${manifest.id} ${manifest.version} requires Navide 0.2.35 or newer; this is Navide 0.2.34`)
+    expect(() => assertEngineCompatible(manifest.id, manifest.version, manifest, '0.2.51'))
+      .toThrow(`${manifest.id} ${manifest.version} requires Navide 0.2.52 or newer; this is Navide 0.2.51`)
   })
 
   it.each(manifests.map((m) => [m.id, m] as const))('%s passes on this build, on 0.2.31 and on 0.3.0', (_id, manifest) => {
