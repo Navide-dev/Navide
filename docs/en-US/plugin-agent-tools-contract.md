@@ -182,6 +182,18 @@ packages install). `test_every_live_core_tool_is_reserved` fails when a core
 tool exists that is neither listed nor under a reserved prefix; adding a core
 tool means adding it there (or giving it a reserved prefix).
 
+One narrow exception (0.2.52): a package whose id is in the reserved
+`navide.*` namespace may declare, as its own tools, the core tool names it
+owned before it left the App. They are pinned per id in
+`reserved-names-v1.json` (`firstPartyCoreToolNames`); today only
+`navide.plans` and its ten `plan_*` tools. No third-party package can carry a
+`navide.*` id (`isReservedPluginId`), so the prefix and core-name rules above
+are unchanged for every other package, and a `navide.*` package gets nothing
+beyond its own listed names (`navide.plans` still cannot declare `plans_*`
+or any other core name). While the core still serves those names itself it
+keeps them in tools/list and does not list the package's copies a second
+time; the declaration is the source of their schema.
+
 ### 2.4 Text rules
 
 - `title` and `description`: non-empty strings containing no character in

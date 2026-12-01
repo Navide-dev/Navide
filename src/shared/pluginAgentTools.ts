@@ -118,6 +118,34 @@ export const CORE_TOOL_NAMES = [
   'workspace_list', 'workspace_open', 'workspace_switch',
 ] as const
 
+/**
+ * The core tool names a first-party package may declare as its own agent
+ * tools: the names it owned before it left the App (0.2.52). Only an id in the
+ * reserved `navide.*` namespace, which no third-party package can carry
+ * (isReservedPluginId), can be listed, so the prefix and core-name rules stay
+ * unchanged for every other package. Until the core stops serving these names
+ * itself, the core keeps them in tools/list and the package's declaration is
+ * the source of their schema (docs/en-US/plugin-development-v2.md).
+ */
+export const FIRST_PARTY_CORE_TOOL_NAMES: Readonly<Record<string, readonly string[]>> = {
+  'navide.plans': [
+    'plan_list',
+    'plan_read',
+    'plan_create',
+    'plan_update_stage',
+    'plan_update_todo',
+    'plan_add_note',
+    'plan_add_todo',
+    'plan_set_block',
+    'plan_remove_block',
+    'plan_check_blocks',
+  ],
+}
+
+function isFirstPartyCoreToolName(name: string, pluginId: string): boolean {
+  return pluginId.startsWith('navide.') && (FIRST_PARTY_CORE_TOOL_NAMES[pluginId]?.includes(name) ?? false)
+}
+
 export type AgentToolNameError =
   | 'AGENT_TOOL_PREFIX_UNDERIVABLE'
   | 'AGENT_TOOL_NAME_INVALID'
@@ -166,6 +194,7 @@ export function validateAgentToolName(name: unknown, pluginId: unknown): AgentTo
   const prefix = deriveAgentToolPrefix(pluginId)
   if (prefix === null) return 'AGENT_TOOL_PREFIX_UNDERIVABLE'
   if (typeof name !== 'string' || !AGENT_TOOL_NAME_PATTERN.test(name)) return 'AGENT_TOOL_NAME_INVALID'
+  if (typeof pluginId === 'string' && isFirstPartyCoreToolName(name, pluginId)) return null
   if (name.slice(0, name.indexOf('_')) !== prefix) return 'AGENT_TOOL_PREFIX_MISMATCH'
   if ((RESERVED_TOOL_PREFIXES as readonly string[]).includes(`${prefix}_`)) return 'AGENT_TOOL_PREFIX_RESERVED'
   if ((CORE_TOOL_NAMES as readonly string[]).includes(name)) return 'AGENT_TOOL_NAME_RESERVED'

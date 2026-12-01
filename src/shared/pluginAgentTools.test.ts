@@ -16,6 +16,7 @@ import {
   BACKEND_WIRE_RESULT_CHUNK_METHOD,
   BACKEND_WIRE_RESULT_CHUNKS_KEY,
   CORE_TOOL_NAMES,
+  FIRST_PARTY_CORE_TOOL_NAMES,
   PLUGIN_APPROVAL_DECIDE_ACTION,
   RESERVED_TOOL_PREFIXES,
   agentToolChunkArrival,
@@ -48,6 +49,7 @@ describe('agent tool names', () => {
   it('pins the reserved prefixes and the core tool names to the shared fixture', () => {
     expect([...RESERVED_TOOL_PREFIXES]).toEqual(reserved.reservedPrefixes)
     expect([...CORE_TOOL_NAMES]).toEqual(reserved.coreToolNames)
+    expect(FIRST_PARTY_CORE_TOOL_NAMES).toEqual(reserved.firstPartyCoreToolNames)
   })
 
   it.each(names.prefixes)('derives the prefix of $pluginId', ({ pluginId, expectedPrefix }) => {

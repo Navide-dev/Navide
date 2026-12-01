@@ -26,6 +26,7 @@ COPIES = [agent_tools_contract, vendored_agent_tools_contract]
 def test_reserved_prefixes_and_core_names_match_the_shared_fixture(contract) -> None:
     assert list(contract.RESERVED_TOOL_PREFIXES) == RESERVED["reservedPrefixes"]
     assert list(contract.CORE_TOOL_NAMES) == RESERVED["coreToolNames"]
+    assert {k: list(v) for k, v in contract.FIRST_PARTY_CORE_TOOL_NAMES.items()} == RESERVED["firstPartyCoreToolNames"]
 
 
 @pytest.mark.parametrize("contract", COPIES, ids=["registry", "plugin_contract"])

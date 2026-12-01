@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ import {
   plansBackendAllowlists,
 } from './frontendPluginManager'
 import type { PluginManifestV2 } from './pluginManifestV2'
+import { parseInstalledManifest } from './pluginManifest'
 import type { PluginActivationCatalogEntry } from './installedPlugins'
 
 function manifest(backend: Record<string, unknown>, id = 'navide.plans'): PluginManifestV2 {
@@ -90,5 +91,19 @@ describe('Plans backend allowlists', () => {
 
   it('refuses any id other than Plans', () => {
     expect(plansBackendActivation(activation('/nowhere', 'acme.plans'), null)).toBeNull()
+  })
+})
+
+describe('the Plans package manifest (tests/fixtures/navide-plans, a copy of the package)', () => {
+  it('is accepted with its plan_* agent tools, and its agent methods come from them', () => {
+    const parsed = parseInstalledManifest(JSON.parse(readFileSync('tests/fixtures/navide-plans/manifest.json', 'utf8')))
+    const lists = plansBackendAllowlists(parsed as PluginManifestV2)
+    expect(lists.methods).toEqual([...PLANS_BACKEND_METHODS])
+    expect(lists.events).toEqual([...PLANS_BACKEND_EVENTS])
+    expect(lists.agentMethods).toEqual([
+      'plans.list', 'plans.read', 'plans.create', 'plans.update_stage', 'plans.update_todo',
+      'plans.add_note', 'plans.add_todo', 'plans.set_block', 'plans.remove_block', 'plans.check_blocks',
+    ])
+    expect(lists.agentMethods).not.toContain('plans.delete')
   })
 })
