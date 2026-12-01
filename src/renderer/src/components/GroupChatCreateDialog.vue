@@ -9,6 +9,7 @@
 // mode is touched — the chat only relays messages between them.
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { vTruncate } from '@navide/plugin-ui/foundation'
 import { useGroupChats } from '../composables/useGroupChats'
 import { useCommanders } from '../composables/useCommanders'
 import { useDialogFocus } from '../composables/useDialogFocus'
@@ -152,7 +153,7 @@ async function submit(): Promise<void> {
               <li v-for="p in candidates" :key="p.id">
                 <label class="gcc-pane">
                   <input type="checkbox" :checked="selected.includes(p.id)" @change="toggle(p.id)" />
-                  <span class="gcc-pane-name">{{ p.name }}</span>
+                  <span class="gcc-pane-name" v-truncate>{{ p.name }}</span>
                   <span v-if="selected.includes(p.id)" class="gcc-order">{{ selected.indexOf(p.id) + 1 }}</span>
                 </label>
               </li>

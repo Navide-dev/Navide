@@ -13356,7 +13356,7 @@
     "commander": {
       "title": "Coordenador",
       "none": "Sem coordenador",
-      "offline": "{name} (offline)"
+      "offline": "{name} (desconectado)"
     },
     "quiet": "Em silêncio",
     "usage": {
