@@ -108,7 +108,12 @@ describe('performRealizeRestoredPane', () => {
 
   it('takes the explicit decision instead of asking the workspace-wide question', () => {
     const body = fn('performRealizeRestoredPane')
-    expect(body).toContain('opts?.explicit\n      ? explicitRestoreDecision(session)\n      : await restoreSessionDecision(session, batch, true)')
+    expect(body).toContain('opts?.explicit\n        ? explicitRestoreDecision(session)\n        : await restoreSessionDecision(session, batch, true)')
+  })
+
+  it('reattaches a live CLI without asking for a decision', () => {
+    const body = fn('performRealizeRestoredPane')
+    expect(body).toContain("opts?.liveReattach\n      ? 'resume'")
   })
 
   it('answers with an outcome on every exit', () => {
