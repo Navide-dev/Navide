@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "Para guardar como plan hace falta Plans, el complemento de Navide de la aplicación de escritorio, al que no se puede llegar desde aquí (por ejemplo, en dev web). Abre la aplicación de escritorio de Navide y vuelve a intentarlo.",
+    "host-timeout": "Plans, el complemento de Navide, no respondió a tiempo, así que el plan no se guardó. Vuelve a intentarlo.",
+    "backend-unavailable": "Plans, el complemento de Navide, aún no está listo, así que el plan no se guardó. Abre la vista Plan en la aplicación de escritorio de Navide y vuelve a intentarlo.",
+    "plugin-disabled": "Plans, el complemento de Navide, está desactivado. Actívalo en Ajustes y vuelve a intentarlo.",
+    "failed": "El plan no se guardó: {detail}"
+  },
   "groupChat": {
     "list": {
       "title": "Chats de grupo",

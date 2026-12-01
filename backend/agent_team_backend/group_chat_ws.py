@@ -385,7 +385,9 @@ async def group_chat_save_conclusion(session: Any, msg_id: str, msg_type: str, p
         answer = await _guard(session, msg_id, msg_type, save_conclusion_plan(
             str(payload.get("id") or ""), str(payload.get("segment_id") or "")))
     except FsError as err:
-        await session.send_json(make_error(msg_id, msg_type, "PLAN_FAILED", str(err)))
+        # The reason is the Plans route's error code (host_unavailable, ...),
+        # which the window turns into its own words.
+        await session.send_json(make_error(msg_id, msg_type, "PLAN_FAILED", str(err), {"reason": err.code or ""}))
         return
     if answer is not None:
         await session.send_json(make_response(msg_id, msg_type, answer))

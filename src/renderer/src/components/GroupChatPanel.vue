@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { useGroupChats } from '../composables/useGroupChats'
 import { useDialogFocus } from '../composables/useDialogFocus'
+import { planSaveErrorText } from '../lib/planSaveError'
 import GroupChatMessage from './GroupChatMessage.vue'
 import {
   USER_SENDER,
@@ -113,6 +114,12 @@ async function askConverge(): Promise<void> {
   const c = chat.value
   if (c) await store.askConverge(c.id)
 }
+
+/** A refused "save as plan" in the user's words; other errors as the backend said them. */
+const opErrorText = computed(() => {
+  const code = store.planErrorCode.value
+  return code ? planSaveErrorText(t, code, store.opError.value) : store.opError.value
+})
 
 const saved = ref<Record<string, string>>({})
 const saving = ref('')
@@ -401,7 +408,7 @@ async function removeChat(): Promise<void> {
           </template>
         </ol>
 
-        <p v-if="store.opError.value" class="gcp-err">{{ store.opError.value }}</p>
+        <p v-if="store.opError.value" class="gcp-err" data-testid="group-chat-error">{{ opErrorText }}</p>
         <div class="gcp-composer">
           <ul v-if="mentionCandidates.length" class="gcp-mentions" role="listbox" data-testid="group-chat-mentions">
             <li

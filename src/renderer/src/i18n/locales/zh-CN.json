@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "存成 plan 需要桌面版的 Navide 插件 Plans，这里连不到它（例如 dev web）。请在桌面版 Navide 中打开后再试一次。",
+    "host-timeout": "Navide 插件 Plans 没有及时响应，plan 没有存成。请再试一次。",
+    "backend-unavailable": "Navide 插件 Plans 还没准备好，plan 没有存成。请在桌面版 Navide 打开 Plan 视图后再试一次。",
+    "plugin-disabled": "Navide 插件 Plans 已禁用。请到设置中启用后再试一次。",
+    "failed": "plan 没有存成：{detail}"
+  },
   "groupChat": {
     "list": {
       "title": "群组频道",

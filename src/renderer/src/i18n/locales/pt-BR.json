@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "Salvar como plano precisa do Plans, o plug-in do Navide no aplicativo de desktop, que não pode ser alcançado aqui (por exemplo, no dev web). Abra o aplicativo de desktop do Navide e tente de novo.",
+    "host-timeout": "O Plans, plug-in do Navide, não respondeu a tempo, então o plano não foi salvo. Tente de novo.",
+    "backend-unavailable": "O Plans, plug-in do Navide, ainda não está pronto, então o plano não foi salvo. Abra a visualização Plan no aplicativo de desktop do Navide e tente de novo.",
+    "plugin-disabled": "O Plans, plug-in do Navide, está desativado. Ative-o nas Configurações e tente de novo.",
+    "failed": "O plano não foi salvo: {detail}"
+  },
   "groupChat": {
     "list": {
       "title": "Chats em grupo",

@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from .host_shell import run_allowlisted_text
 from .ipc import make_response
+from .path_guard import FsError
 
 if TYPE_CHECKING:
     from .ws_handlers import Session
@@ -1038,6 +1039,10 @@ async def _answer(session: "Session", msg_id: str, msg_type: str, work: Callable
         result.setdefault("ok", True)
     except ArenaError as err:
         result = {"ok": False, "error": str(err)}
+    except FsError as err:
+        # A refused plan write: its code (host_unavailable, ...) is what the
+        # window words for the user.
+        result = {"ok": False, "error": str(err), "error_code": err.code or ""}
     except Exception as err:  # noqa: BLE001
         log.exception("arena request %s failed", msg_type)
         result = {"ok": False, "error": str(err) or err.__class__.__name__}

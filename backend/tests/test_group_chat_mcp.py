@@ -135,3 +135,25 @@ async def test_a_conclusion_is_saved_as_a_finished_plan(eng: Any, tmp_path: Path
     assert plan.is_file()
     text = plan.read_text(encoding="utf-8")
     assert "beta 接 U2" in text and '"stage": "done"' in text
+
+
+async def test_a_refused_plan_save_carries_the_plans_error_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.fs_service import FsError
+
+    async def allowed(*_args: Any) -> bool:
+        return False
+
+    async def no_host(*_args: Any) -> Any:
+        raise FsError("Navide Host is not connected", code="host_unavailable")
+
+    monkeypatch.setattr(group_chat_ws, "_refuse_unless_main", allowed)
+    monkeypatch.setattr(group_chat_ws, "save_conclusion_plan", no_host)
+    sent: list[dict[str, Any]] = []
+
+    async def send_json(msg: dict[str, Any]) -> None:
+        sent.append(msg)
+
+    await group_chat_ws.group_chat_save_conclusion(SimpleNamespace(send_json=send_json), "m1",
+                                                   "group_chat.save_conclusion", {"id": "g", "segment_id": "s"})
+    assert sent[0]["error"]["code"] == "PLAN_FAILED"
+    assert sent[0]["error"]["details"] == {"reason": "host_unavailable"}

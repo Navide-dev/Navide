@@ -169,3 +169,21 @@ def test_adoption_records_its_destination_and_one_adopted_answer(tmp_path: Path)
     assert saved["merges"][0]["adopted"] is True and saved["merges"][0]["adopted_to"] == "plan"
     with pytest.raises(arena.ArenaError):
         arena.update_candidate(str(tmp_path), run["id"], "A", {"adopted_to": "elsewhere"})
+
+
+@pytest.mark.asyncio
+async def test_a_refused_answer_plan_save_carries_the_plans_error_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.fs_service import FsError
+
+    async def no_host(*_: Any) -> Any:
+        raise FsError("Navide Host is not connected", code="host_unavailable")
+
+    monkeypatch.setattr(arena_review, "save_answer_plan", no_host)
+    sent: list[dict[str, Any]] = []
+
+    class Session:
+        async def send_json(self, msg: dict[str, Any]) -> None:
+            sent.append(msg)
+
+    await arena.ws_save_plan(Session(), "m1", "arena.answer_save_plan", {"workspace_path": "/w", "run_id": "r"})
+    assert sent[0]["payload"] == {"ok": False, "error": "Navide Host is not connected", "error_code": "host_unavailable"}

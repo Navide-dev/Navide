@@ -83,4 +83,23 @@ describe('groupChat helpers', () => {
     expect(budgetRatio({ used_last_hour: 40_000, budget_per_hour: 50_000 })).toBe(0.8)
     expect(budgetRatio({ used_last_hour: 90_000, budget_per_hour: 50_000 })).toBe(1)
   })
+
+  it('keeps a refused save-as-plan reason so the panel can word it', async () => {
+    const store = createGroupChatStore()
+    const be = backend()
+    const send = be.send.bind(be)
+    be.send = (async (type: string, payload?: Record<string, unknown>) => type === 'group_chat.save_conclusion'
+      ? { id: '1', type, ok: false, payload: null, timestamp: '',
+          error: { code: 'PLAN_FAILED', message: 'Navide Host is not connected', details: { reason: 'host_unavailable' } } }
+      : send(type, payload)) as typeof be.send
+    store.bind(be)
+    store.open('g1')
+    await flushPromises()
+    expect(await store.saveConclusion('g1', 's1')).toBe('')
+    expect(store.planErrorCode.value).toBe('host_unavailable')
+    expect(store.opError.value).toBe('Navide Host is not connected')
+    expect(await store.post('g1', 'next')).toBe(true)
+    expect(store.planErrorCode.value).toBe('')
+    store.unbind()
+  })
 })

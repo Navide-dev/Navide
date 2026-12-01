@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "L’enregistrement comme plan nécessite Plans, le plugin Navide de l’application de bureau, inaccessible ici (par exemple dans dev web). Ouvrez l’application de bureau Navide, puis réessayez.",
+    "host-timeout": "Plans, le plugin Navide, n’a pas répondu à temps : le plan n’a pas été enregistré. Réessayez.",
+    "backend-unavailable": "Plans, le plugin Navide, n’est pas encore prêt : le plan n’a pas été enregistré. Ouvrez la vue Plan dans l’application de bureau Navide, puis réessayez.",
+    "plugin-disabled": "Plans, le plugin Navide, est désactivé. Activez-le dans les paramètres, puis réessayez.",
+    "failed": "Le plan n'a pas été enregistré : {detail}"
+  },
   "groupChat": {
     "list": {
       "title": "Discussions de groupe",

@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "Lưu thành plan cần Plans, plugin Navide trong ứng dụng Navide trên máy tính, nhưng ở đây không kết nối được tới nó (ví dụ trong dev web). Hãy mở ứng dụng Navide trên máy tính rồi thử lại.",
+    "host-timeout": "Plans, plugin Navide, không phản hồi kịp nên plan chưa được lưu. Hãy thử lại.",
+    "backend-unavailable": "Plans, plugin Navide, chưa sẵn sàng nên plan chưa được lưu. Hãy mở chế độ xem Plan trong ứng dụng Navide trên máy tính rồi thử lại.",
+    "plugin-disabled": "Plans, plugin Navide, đang tắt. Hãy bật nó trong Cài đặt rồi thử lại.",
+    "failed": "Plan chưa được lưu: {detail}"
+  },
   "groupChat": {
     "list": {
       "title": "Trò chuyện nhóm",

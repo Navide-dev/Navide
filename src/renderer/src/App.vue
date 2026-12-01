@@ -29,6 +29,8 @@ import { isPublishDeepLink, parseDeepLink, type DeepLinkExtensionTarget, type De
 import { installMarketplaceFormListeners, restorePendingForms, showDeveloperPage, showMarketplaceForm } from './composables/useMarketplaceForms'
 import { buildWorkspaceGroups } from './lib/workspaceGroups'
 import { workspaceAliasKey } from './lib/workspaceAlias'
+import { planSaveErrorText } from './lib/planSaveError'
+import { dismissMcpToast, showMcpToast } from './lib/mcpToast'
 import { createStageWidthCap, type CappablePane } from './lib/stageWidthCap'
 import { buildPaneLineage, effectiveParents, lineageHandoff, rekeyChildren, withDescendants } from './lib/paneLineage'
 import { pluginWindowWithoutBackendText } from './lib/pluginWindowWithoutBackend'
@@ -10127,9 +10129,12 @@ async function reconnectPaneMcp(paneId: string): Promise<void> {
   }
   const pane = panes.value.find((p) => p.id === paneId)
   if (pane?.agentKey === 'claude' && messagingHoldKey(paneId) === null) {
-    if (await injectPane(paneId, MCP_RECONNECT_COMMAND, 'mcp-reconnect', true)) return
+    if (await injectPane(paneId, MCP_RECONNECT_COMMAND, 'mcp-reconnect', true)) {
+      dismissMcpToast(notifyRestore, paneId)
+      return
+    }
   }
-  await rebuildPaneViaResume(paneId, { freshWhenNoTranscript: true })
+  if (await rebuildPaneViaResume(paneId, { freshWhenNoTranscript: true }) === undefined) dismissMcpToast(notifyRestore, paneId)
 }
 
 /** Claude Code's in-place reconnect of Navide's server (wiring SERVER_NAME). */
@@ -19347,12 +19352,8 @@ backend.on('mcp.never_connected', (raw) => {
   const name = ev.name || pane.messagingName || pane.agentLabel
   const title = i18n.global.t('pane.terminal.mcp-never-connected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-never-connected-body', { name })
-  notifyRestore.toast(body, {
-    type: 'error',
-    title,
-    duration: 15000,
-    action: { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } },
-  })
+  showMcpToast(notifyRestore, paneId, title, body,
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 
@@ -19367,12 +19368,8 @@ backend.on('mcp.disconnected', (raw) => {
   const name = ev.name || pane.messagingName || pane.agentLabel
   const title = i18n.global.t('pane.terminal.mcp-disconnected-title', { name })
   const body = i18n.global.t('pane.terminal.mcp-disconnected-body', { name })
-  notifyRestore.toast(body, {
-    type: 'error',
-    title,
-    duration: 15000,
-    action: { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } },
-  })
+  showMcpToast(notifyRestore, paneId, title, body,
+    { label: i18n.global.t('pane.terminal.mcp-reconnect'), run: () => { void reconnectPaneMcp(paneId) } })
   sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 })
 
@@ -19392,11 +19389,15 @@ backend.on('agent_msg.parked_overdue', (raw) => {
   })
 })
 
-// That pane reached the server after all (a manual /mcp, a rebuild).
+// That pane reached the server after all (a manual /mcp, a rebuild): its
+// toast and the attention it raised go at once.
 backend.on('mcp.connected', (raw) => {
   const ev = raw as { pane_id?: string }
   const pane = panes.value.find((p) => p.id === ev?.pane_id)
-  if (pane) pane.mcpNeverConnected = false
+  if (!pane) return
+  dismissMcpToast(notifyRestore, pane.id)
+  if (pane.mcpNeverConnected) sysNotify.markActive(pane.id)
+  pane.mcpNeverConnected = false
 })
 
 // A sending window withdrew a message before it went in. Every window sees the
@@ -25809,11 +25810,15 @@ async function adoptAnswer(runId: string, cid: string, text: string, dest: Adopt
       })
     }
   } else if (dest === 'plan') {
-    const reply = await sendQuiet<{ ok: boolean; rel_path?: string; error?: string }>('arena.answer_save_plan', {
+    const reply = await sendQuiet<{ ok: boolean; rel_path?: string; error?: string; error_code?: string }>('arena.answer_save_plan', {
       workspace_path: run.workspace, run_id: run.id, candidate: cid,
     }, 60_000)
     ok = !!reply?.ok
-    if (!ok) answerReviewError.value = reply?.error || t('arena.answer.adopt-failed')
+    if (!ok) {
+      answerReviewError.value = reply?.error_code
+        ? planSaveErrorText(t, reply.error_code, reply.error || '')
+        : reply?.error || t('arena.answer.adopt-failed')
+    }
   } else if (dest === 'code-arena') {
     answerBoardOpen.value = false
     openArenaStart(run.workspace, { mode: 'code', task: carryOnTask(run.task, text, t('arena.answer.carry-on')) })
