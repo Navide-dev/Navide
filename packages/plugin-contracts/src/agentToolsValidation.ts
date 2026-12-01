@@ -38,7 +38,7 @@ export function agentToolViewId(method: unknown): string | null {
 /** Prefixes no plugin may derive. `navide_` is reserved on top of the design list (impersonation), and so
  *  are the prefixes the built-in packages derive (`git_`, `plans_`, `miniide_`). */
 export const RESERVED_TOOL_PREFIXES = [
-  'channels_', 'cli_', 'commander_', 'credentials_', 'evolve_', 'git_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
+  'channels_', 'cli_', 'commander_', 'credentials_', 'evolve_', 'git_', 'group_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
   'plan_', 'plans_', 'plugins_', 'preview_', 'prompt_', 'role_', 'scheduler_', 'share_', 'ship_', 'skills_', 'stage_', 'ui_',
   'window_', 'workspace_',
 ] as const
@@ -60,6 +60,7 @@ export const CORE_TOOL_NAMES = [
   'channels_status', 'channels_unbind',
   'commander_get', 'commander_list', 'commander_memory_append', 'commander_tree',
   'credentials_findings', 'credentials_list', 'evolve_report', 'evolve_retro',
+  'group_list', 'group_pass', 'group_read', 'group_say', 'group_summary',
   'marketplace_detail',
   'marketplace_developer_application_fill', 'marketplace_developer_application_open',
   'marketplace_developer_status', 'marketplace_open', 'marketplace_publish_fill', 'marketplace_publish_open',
@@ -69,8 +70,8 @@ export const CORE_TOOL_NAMES = [
   'marketplace_testplace_invite_fill', 'marketplace_testplace_invite_open', 'mcp_list', 'memory_list',
   'pipeline_abort', 'pipeline_define', 'pipeline_gate', 'pipeline_graph', 'pipeline_import_n8n',
   'pipeline_list', 'pipeline_next', 'pipeline_reset', 'pipeline_restart', 'pipeline_restart_from',
-  'pipeline_resume', 'pipeline_start', 'pipeline_status', 'plan_add_note', 'plan_add_todo', 'plan_create',
-  'plan_list', 'plan_read', 'plan_update_stage', 'plan_update_todo',
+  'pipeline_resume', 'pipeline_start', 'pipeline_status', 'plan_add_note', 'plan_add_todo', 'plan_check_blocks',
+  'plan_create', 'plan_list', 'plan_read', 'plan_remove_block', 'plan_set_block', 'plan_update_stage', 'plan_update_todo',
   'plugins_developer_backend_call', 'plugins_developer_mode_open',
   'plugins_disable', 'plugins_disable_all', 'plugins_enable',
   'plugins_install_file_fill', 'plugins_install_file_open',

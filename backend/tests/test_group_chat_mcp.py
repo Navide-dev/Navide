@@ -1,0 +1,99 @@
+"""The group_* MCP tools act as the calling pane, in chats it belongs to only,
+and deliver through the same path cli_send uses (agent_msg.deliver)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from agent_team_backend import agent_messaging, app, group_chat_ws
+from agent_team_backend.db import Database
+from agent_team_backend.group_chat_engine import GroupChatEngine, Seams
+from agent_team_backend.group_chat_store import GroupChatStore
+from agent_team_backend.mcp_server import group_chat_tools
+from agent_team_backend.mcp_server import wiring as plan_mcp_wiring
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+def captured(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+
+    async def fake_broadcast(event: dict[str, Any], **_kwargs: Any) -> None:
+        events.append(event)
+
+    monkeypatch.setattr(app, "broadcast", fake_broadcast)
+    monkeypatch.setattr(app, "broadcast_main_windows", fake_broadcast)
+    return events
+
+
+@pytest.fixture(autouse=True)
+def eng(tmp_path: Path, captured: list[dict[str, Any]]) -> Any:
+    agent_messaging._reset_for_test()
+    for pane_id, name in (("p1", "alpha"), ("p2", "beta"), ("out", "outsider")):
+        agent_messaging.register(pane_id, name, "/ws/alpha", agent_key="claude")
+
+    async def delivered(_key: str, _timeout: float) -> str:
+        return "queued"
+
+    engine = GroupChatEngine(GroupChatStore(Database(tmp_path / "navide.db")), Seams(
+        deliver=group_chat_ws._deliver, delivered=delivered, pane=group_chat_ws._pane_info,
+        alias=group_chat_ws._alias, commander_pane=lambda _c: "", emit=group_chat_ws._emit,
+    ))
+    group_chat_ws.configure(engine)
+    yield engine
+    group_chat_ws.configure(None)
+    agent_messaging._reset_for_test()
+
+
+def _ctx(pane_id: str) -> Any:
+    params = {"pane": pane_id, "t": plan_mcp_wiring.caller_token(pane_id)}
+    return SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(query_params=params)))
+
+
+async def test_say_delivers_to_the_other_members_like_cli_send(eng: Any, captured: list[dict[str, Any]]) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2"]).id
+    got = await group_chat_tools.group_say(cid, "我來接 U2", _ctx("p1"))
+    assert got["ok"] is True and got["kind"] == "message"
+    deliveries = [e for e in captured if e.get("type") == "agent_msg.deliver"]
+    assert [d["payload"]["target_pane_id"] for d in deliveries] == ["p2"]
+    assert "我來接 U2" in deliveries[0]["payload"]["content"]
+    assert any(e.get("type") == "group_chat.message" for e in captured)
+
+
+async def test_a_non_member_can_neither_read_nor_speak(eng: Any) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2"]).id
+    assert (await group_chat_tools.group_say(cid, "hi", _ctx("out")))["error_code"] == "not-a-member"
+    assert (await group_chat_tools.group_read(cid, _ctx("out")))["error_code"] == "not-a-member"
+    assert (await group_chat_tools.group_list(_ctx("out")))["chats"] == []
+    listed = await group_chat_tools.group_list(_ctx("p1"))
+    assert [c["id"] for c in listed["chats"]] == [cid]
+
+
+async def test_pass_and_read(eng: Any) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2"]).id
+    await group_chat_tools.group_say(cid, "plan?", _ctx("p1"))
+    assert (await group_chat_tools.group_pass(cid, _ctx("p2")))["ok"] is True
+    read = await group_chat_tools.group_read(cid, _ctx("p2"))
+    assert [(m["sender_name"], m["kind"]) for m in read["messages"]] == [("alpha", "message"), ("beta", "pass")]
+
+
+async def test_only_the_writer_updates_the_summary(eng: Any) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2"]).id
+    refused = await group_chat_tools.group_summary(cid, "mine", _ctx("p2"))
+    assert refused["ok"] is False
+    assert (await group_chat_tools.group_summary(cid, "摘要", _ctx("p1")))["ok"] is True
+    assert eng.store.get(cid).summary == "摘要"
+
+
+async def test_a_rebuilt_pane_keeps_speaking(eng: Any) -> None:
+    cid = eng.store.create(name="team", members=["p1", "p2"]).id
+    agent_messaging.register("p1b", "alpha", "/ws/alpha", agent_key="claude")
+    agent_messaging.add_aliases("p1b", ["p1"], "/ws/alpha")
+    got = await group_chat_tools.group_say(cid, "still here", _ctx("p1b"))
+    assert got["ok"] is True
+    assert [m.pane_id for m in eng.store.members(cid)] == ["p1b", "p2"]
