@@ -48,16 +48,14 @@
     "node": ">=22.12 <23"
   },
   "scripts": {
-    "dev": "pnpm run build:public-packages && vite build --config vite.plans.config.ts && node scripts/stage-official-plugin-artifacts.mjs --allow-missing-registry && node scripts/build-fn-key-helper.mjs --if-needed && electron-vite dev",
+    "dev": "pnpm run build:public-packages && node scripts/stage-official-plugin-artifacts.mjs --allow-missing-registry && node scripts/build-fn-key-helper.mjs --if-needed && electron-vite dev",
     "build": "pnpm run build:official-plugins && pnpm run build:pane-helper && pnpm run build:fn-key && electron-vite build",
     "build:pane-helper": "node scripts/build-pane-helper.mjs",
     "build:fn-key": "node scripts/build-fn-key-helper.mjs",
     "build:stt": "node scripts/build-stt.mjs",
     "build:hello": "node scripts/build-hello.mjs",
-    "build:official-plugins": "pnpm run build:public-packages && pnpm run build:mini-ide && pnpm run build:plans && node scripts/stage-official-plugin-artifacts.mjs",
+    "build:official-plugins": "pnpm run build:public-packages && pnpm run build:mini-ide && node scripts/stage-official-plugin-artifacts.mjs",
     "build:mini-ide": "vite build --config vite.mini-ide.config.ts",
-    "build:plans:legacy": "vite build --config vite.plans.config.ts",
-    "build:plans": "pnpm run build:plans:legacy",
     "build:plans:fixture": "node scripts/build-plans-backend.mjs",
     "test:packaged-plans": "node scripts/run-artifact-tests.mjs --packaged-plans",
     "start": "electron-vite preview",
@@ -112,10 +110,6 @@
       {
         "from": "dist-plugins/official-artifacts/factory-resources",
         "to": "official-artifacts"
-      },
-      {
-        "from": "dist-plugins/plans",
-        "to": "plugins/plans"
       }
     ],
     "publish": [

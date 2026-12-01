@@ -51,7 +51,6 @@ describe('navide.git, Host side', () => {
     const configs = [
       'electron.vite.config.ts',
       'vite.mini-ide.config.ts',
-      'vite.plans.config.ts',
       'vitest.config.ts',
       'tsconfig.node.json',
       'tsconfig.web.json',
@@ -60,7 +59,7 @@ describe('navide.git, Host side', () => {
     expect(configs).not.toContain('navide-git')
   })
 
-  it('ships the factory artifacts and no legacy Git bundle', () => {
+  it('ships the factory artifacts and no legacy Git or Plans bundle', () => {
     const manifest = JSON.parse(read('package.json')) as {
       scripts: Record<string, string>
       build: { extraResources?: Array<{ from?: string }> }
@@ -69,7 +68,7 @@ describe('navide.git, Host side', () => {
     expect(manifest.scripts.build).toContain('build:official-plugins')
     expect(manifest.scripts.build).not.toContain('build:git:legacy')
     expect(resourceSources).toContain('dist-plugins/mini-ide')
-    expect(resourceSources).toContain('dist-plugins/plans')
+    expect(resourceSources).not.toContain('dist-plugins/plans')
     expect(resourceSources).not.toContain('dist-plugins/git')
     expect(resourceSources).toContain('dist-plugins/official-artifacts/factory-resources')
   })

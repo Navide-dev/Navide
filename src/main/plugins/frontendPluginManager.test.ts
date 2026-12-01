@@ -400,7 +400,6 @@ import {
   FrontendPluginManager,
   frontendPluginManager,
   isReservedPluginId,
-  devPlansPluginDescriptor,
   devPlansV2PluginBundle,
   devGitPluginDescriptor,
   openMiniIdePluginView,
@@ -412,7 +411,6 @@ import {
   PLANS_BACKEND_STOPPED_MESSAGE,
   MINI_IDE_PLUGIN_ID,
   bundledMiniIdeDir,
-  bundledPlansDir,
   bundledPlansV2Dir,
   officialPluginArtifactPackageDir,
   registerBundledMiniIde,
@@ -3618,8 +3616,14 @@ describe('Plans private filesystem grant revalidation', () => {
   })
 })
 
-describe('devPlansPluginDescriptor', () => {
-  it('resolves v2 artifacts from explicit version and target coordinates while legacy paths stay unchanged', () => {
+/** A frontend-only Plans descriptor, as a built-in stand-in (the App no
+ *  longer ships the legacy bundle this used to come from). */
+function frontendOnlyPlansDescriptor(): PluginLaunchDescriptor {
+  return { id: PLANS_PLUGIN_ID, requires: ['fs', 'ui', 'plans', 'terminal'], devUrl: '', entryFile: '/plugins/plans/index.html' }
+}
+
+describe('Plans dev and bundled packages', () => {
+  it('resolves v2 artifacts from explicit version and target coordinates', () => {
     const source = { isPackaged: true, resourcesPath: '/resources', artifactVersion: '4.5.6' }
     expect(officialPluginArtifactPackageDir(source, MINI_IDE_PLUGIN_ID, 'universal')).toBe(
       join('/resources', 'official-artifacts', MINI_IDE_PLUGIN_ID, '4.5.6', 'universal', 'package')
@@ -3627,7 +3631,6 @@ describe('devPlansPluginDescriptor', () => {
     expect(bundledPlansV2Dir(source)).toBe(
       join('/resources', 'official-artifacts', PLANS_PLUGIN_ID, '4.5.6', `${process.platform}-${process.arch}`, 'package')
     )
-    expect(bundledPlansDir(source)).toBe(join('/resources', 'plugins', 'plans'))
     expect(officialPluginArtifactPackageDir(
       { isPackaged: false, resourcesPath: '', artifactVersion: '4.5.6', devRoot: '/repo' },
       MINI_IDE_PLUGIN_ID,
@@ -3679,35 +3682,26 @@ describe('devPlansPluginDescriptor', () => {
     )
   })
 
-  it('describes the navide.plans dev bundle with the plans-only event grant', () => {
-    const desc = devPlansPluginDescriptor()
-    expect(desc.id).toBe(PLANS_PLUGIN_ID)
-    expect(desc.id).toBe('navide.plans')
-    expect(desc.requires).toEqual(['fs', 'ui', 'plans', 'terminal'])
-    // Built separately (vite.plans.config.ts) — never served by the dev server.
-    expect(desc.devUrl).toBe('')
-    expect(desc.entryFile.endsWith(join('dist-plugins', 'plans', 'index.html'))).toBe(true)
-  })
-
   it('registers only via the builtin/official path (reserved id)', () => {
     const mgr = new FrontendPluginManager()
-    expect(() => mgr.registerDescriptor(devPlansPluginDescriptor())).toThrow(/reserved/)
+    expect(() => mgr.registerDescriptor(frontendOnlyPlansDescriptor())).toThrow(/reserved/)
     expect(() =>
-      mgr.registerDescriptor(devPlansPluginDescriptor(), { builtin: true })
+      mgr.registerDescriptor(frontendOnlyPlansDescriptor(), { builtin: true })
     ).not.toThrow()
     expect(mgr.getDescriptor(PLANS_PLUGIN_ID)?.id).toBe('navide.plans')
   })
 
   it('keeps fixed Host development bundles out of explicit-package inventory', () => {
     const mgr = new FrontendPluginManager()
-    mgr.registerDeveloperDescriptor(devPlansPluginDescriptor())
+    mgr.registerDeveloperDescriptor(frontendOnlyPlansDescriptor())
     expect(mgr.getDescriptor(PLANS_PLUGIN_ID)?.id).toBe(PLANS_PLUGIN_ID)
     expect(mgr.listInstalledPackages()).toEqual([])
   })
 
-  it('registers the bundled Plans frontend without activating a backend fixture', () => {
+  it('never falls back to the removed legacy frontend bundle when no v2 package loads', () => {
     const root = mkdtempSync(join(tmpdir(), 'navide-plans-bundle-'))
     try {
+      // A legacy frontend-only copy left on disk is ignored.
       const dir = join(root, 'dist-plugins', 'plans')
       mkdirSync(dir, { recursive: true })
       writeFileSync(
@@ -3717,13 +3711,15 @@ describe('devPlansPluginDescriptor', () => {
       writeFileSync(join(dir, 'index.html'), '<!doctype html>')
 
       const mgr = new FrontendPluginManager()
-      expect(registerBundledPlans(mgr, {
+      const result = registerBundledPlans(mgr, {
         isPackaged: false,
         resourcesPath: '',
         artifactVersion: '0.1.92',
         devRoot: root,
-      })).toEqual({ registered: true })
-      expect(mgr.getDescriptor(PLANS_PLUGIN_ID)?.packageVersion).toBeUndefined()
+      })
+      expect(result.registered).toBe(false)
+      expect(result.reason).toContain(join('official-artifacts', 'factory-resources', PLANS_PLUGIN_ID, '0.1.92'))
+      expect(mgr.getDescriptor(PLANS_PLUGIN_ID)).toBeUndefined()
       expect(mgr.hasBackendActivity()).toBe(false)
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -5977,7 +5973,7 @@ describe('registerDescriptor reserved-id guard', () => {
 
   it('keeps a bundled frontend inactive until an official backend-only install is removed', () => {
     const mgr = new FrontendPluginManager()
-    const bundled = devPlansPluginDescriptor()
+    const bundled = frontendOnlyPlansDescriptor()
     mgr.registerInstalledPackage(
       { id: PLANS_PLUGIN_ID, requires: [] },
       undefined,
@@ -5997,7 +5993,7 @@ describe('registerDescriptor reserved-id guard', () => {
 
   it('can remove an installed package without restoring its remembered builtin', () => {
     const mgr = new FrontendPluginManager()
-    const bundled = devPlansPluginDescriptor()
+    const bundled = frontendOnlyPlansDescriptor()
     mgr.registerBuiltin(bundled)
     mgr.registerInstalledPackage(
       { id: PLANS_PLUGIN_ID, requires: [], provenance: 'official-registry' },
@@ -17532,7 +17528,7 @@ describe('FrontendPluginManager — ending a closed window\'s AI panels', () => 
     const mgr = new FrontendPluginManager()
     mgr.setBackendWsUrl('ws://dock-removal-fallback-test')
     const before = wsMock.FakeNodeWebSocket.instances.length
-    mgr.registerBuiltin(devPlansPluginDescriptor())
+    mgr.registerBuiltin(frontendOnlyPlansDescriptor())
     mgr.registerInstalledPackage({ id: PLANS_PLUGIN_ID, requires: [] }, undefined, { official: true })
     mgr.removeInstalledPlugin(PLANS_PLUGIN_ID)
     expect(wsMock.FakeNodeWebSocket.instances.length).toBe(before)
