@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "存成 plan 需要桌面版的 Navide 外掛 Plans，這裡連不到它（例如 dev web）。請在桌面版 Navide 開啟後再試一次。",
+    "host-timeout": "Navide 外掛 Plans 沒有及時回應，plan 沒有存成。請再試一次。",
+    "backend-unavailable": "Navide 外掛 Plans 還沒準備好，plan 沒有存成。請在桌面版 Navide 打開 Plan 視圖後再試一次。",
+    "plugin-disabled": "Navide 外掛 Plans 已停用。請到設定啟用後再試一次。",
+    "failed": "plan 沒有存成：{detail}"
+  },
   "groupChat": {
     "list": {
       "title": "群組頻道",

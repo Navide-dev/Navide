@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "plan으로 저장하려면 데스크톱 앱의 Navide 플러그인 Plans가 필요한데, 여기서는 연결할 수 없어요(예: dev web). 데스크톱 Navide를 연 다음 다시 시도해 주세요.",
+    "host-timeout": "Navide 플러그인 Plans가 제때 응답하지 않아 plan이 저장되지 않았어요. 다시 시도해 주세요.",
+    "backend-unavailable": "Navide 플러그인 Plans가 아직 준비되지 않아 plan이 저장되지 않았어요. 데스크톱 Navide에서 Plan 보기를 연 다음 다시 시도해 주세요.",
+    "plugin-disabled": "Navide 플러그인 Plans가 사용 안 함 상태예요. 설정에서 사용으로 바꾼 다음 다시 시도해 주세요.",
+    "failed": "plan이 저장되지 않았어요: {detail}"
+  },
   "groupChat": {
     "list": {
       "title": "그룹 채팅",

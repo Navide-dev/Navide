@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "plan として保存するには、デスクトップ版の Navide プラグイン Plans が必要ですが、ここからは接続できません（dev web など）。デスクトップ版 Navide を開いてから、もう一度お試しください。",
+    "host-timeout": "Navide プラグイン Plans が時間内に応答しなかったため、plan は保存されていません。もう一度お試しください。",
+    "backend-unavailable": "Navide プラグイン Plans の準備がまだできていないため、plan は保存されていません。デスクトップ版 Navide で Plan ビューを開いてから、もう一度お試しください。",
+    "plugin-disabled": "Navide プラグイン Plans は無効になっています。設定で有効にしてから、もう一度お試しください。",
+    "failed": "plan は保存されていません：{detail}"
+  },
   "groupChat": {
     "list": {
       "title": "グループチャット",

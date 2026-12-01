@@ -342,6 +342,9 @@ describe('0.2.52 — panes working together: group chats, Ask several, Plans as 
     expect(zh).toContain('群組對話')
     expect(zh).toContain('一題多答')
     expect(zh).toContain('「問多個」')
+    // The Formatted view switch on long logs (CHANGELOG 0.2.52 Fixed).
+    expect(en).toContain('only the newest page is read first')
+    expect(zh).toContain('只先讀最新一頁')
   })
 
   it('ends with the known limitations', () => {

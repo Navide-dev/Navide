@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "Saving as a plan needs Plans, the Navide plugin in the desktop app, which cannot be reached here (for example in dev web). Open the Navide desktop app and try again.",
+    "host-timeout": "The Navide plugin Plans did not answer in time, so the plan was not saved. Try again.",
+    "backend-unavailable": "The Navide plugin Plans is not ready yet, so the plan was not saved. Open the Plan view in the Navide desktop app and try again.",
+    "plugin-disabled": "The Navide plugin Plans is disabled. Enable it in Settings, then try again.",
+    "failed": "The plan was not saved: {detail}"
+  },
   "groupChat": {
     "list": {
       "title": "Group chats",

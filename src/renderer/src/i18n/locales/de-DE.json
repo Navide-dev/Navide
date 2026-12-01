@@ -13394,6 +13394,13 @@
       "menu": "Navide bot"
     }
   },
+  "planSave": {
+    "host-unavailable": "Zum Speichern als Plan braucht es Plans, das Navide-Plug-in der Desktop-App, das hier nicht erreichbar ist (zum Beispiel in dev web). Öffne die Navide-Desktop-App und versuche es erneut.",
+    "host-timeout": "Das Navide-Plug-in Plans hat nicht rechtzeitig geantwortet, der Plan wurde nicht gespeichert. Versuche es erneut.",
+    "backend-unavailable": "Das Navide-Plug-in Plans ist noch nicht bereit, der Plan wurde nicht gespeichert. Öffne die Plan-Ansicht in der Navide-Desktop-App und versuche es erneut.",
+    "plugin-disabled": "Das Navide-Plug-in Plans ist deaktiviert. Aktiviere es in den Einstellungen und versuche es dann erneut.",
+    "failed": "Der Plan wurde nicht gespeichert: {detail}"
+  },
   "groupChat": {
     "list": {
       "title": "Gruppenchats",

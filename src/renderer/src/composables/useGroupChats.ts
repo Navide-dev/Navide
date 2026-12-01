@@ -28,7 +28,7 @@ const FORBIDDEN_RETRY_MS = 400
 const THREAD_LIMIT = 300
 
 class GroupChatCallError extends Error {
-  constructor(message: string, readonly code: string) {
+  constructor(message: string, readonly code: string, readonly reason = '') {
     super(message)
   }
 }
@@ -48,6 +48,9 @@ export function createGroupChatStore() {
   const loaded = ref(false)
   const listError = ref('')
   const opError = ref('')
+  /** With opError from a refused "save as plan": the Plans route's error code
+   *  (host_unavailable, ...), which the panel words; '' otherwise. */
+  const planErrorCode = ref('')
   const busy = ref(false)
   /** The chat whose panel is open; '' for none. */
   const openId = ref('')
@@ -65,7 +68,11 @@ export function createGroupChatStore() {
   async function call<K extends GroupChatMessageType>(type: K, payload: Request<K>): Promise<Response<K> | null> {
     if (!backend) return null
     const resp = await backend.send<Response<K>>(type, payload as Record<string, unknown>, RPC_TIMEOUT_MS)
-    if (!resp.ok || !resp.payload) throw new GroupChatCallError(resp.error?.message || `${type} failed`, resp.error?.code ?? '')
+    if (!resp.ok || !resp.payload) {
+      const reason = resp.error?.details?.reason
+      throw new GroupChatCallError(resp.error?.message || `${type} failed`, resp.error?.code ?? '',
+        typeof reason === 'string' ? reason : '')
+    }
     return resp.payload
   }
 
@@ -101,7 +108,10 @@ export function createGroupChatStore() {
       thread.value = answer.messages
       segments.value = answer.segments
     } catch (err) {
-      if (seq === threadSeq) opError.value = err instanceof Error ? err.message : String(err)
+      if (seq === threadSeq) {
+        opError.value = err instanceof Error ? err.message : String(err)
+        planErrorCode.value = ''
+      }
     }
   }
 
@@ -163,11 +173,13 @@ export function createGroupChatStore() {
 
   async function mutate<K extends GroupChatMessageType>(type: K, payload: Request<K>): Promise<Response<K> | null> {
     opError.value = ''
+    planErrorCode.value = ''
     busy.value = true
     try {
       return await call(type, payload)
     } catch (err) {
       opError.value = err instanceof Error ? err.message : String(err)
+      if (err instanceof GroupChatCallError && err.code === 'PLAN_FAILED') planErrorCode.value = err.reason || err.code
       return null
     } finally {
       busy.value = false
@@ -178,6 +190,7 @@ export function createGroupChatStore() {
 
   function open(id: string): void {
     opError.value = ''
+    planErrorCode.value = ''
     if (openId.value !== id) {
       thread.value = []
       segments.value = []
@@ -194,6 +207,7 @@ export function createGroupChatStore() {
 
   function openCreate(): void {
     opError.value = ''
+    planErrorCode.value = ''
     createOpen.value = true
   }
 
@@ -241,7 +255,7 @@ export function createGroupChatStore() {
   }
 
   return {
-    chats, loaded, listError, opError, busy, openId, thread, segments, createOpen, current,
+    chats, loaded, listError, opError, planErrorCode, busy, openId, thread, segments, createOpen, current,
     bind, unbind, refresh, open, close, openCreate, create, update, setMembers, remove, post, askConverge,
     saveConclusion,
   }
