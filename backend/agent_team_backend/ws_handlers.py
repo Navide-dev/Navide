@@ -8842,6 +8842,10 @@ ONBOARDING_RUN_AGENT_KEY = "onboarding-run"
 #: Gated = an update of any agent CLI. Two global installs at once collide,
 #: and a running CLI holds its binary open on Windows.
 _GATED_UPDATE_RUN: list[tuple["Session", str]] = []
+#: Non-empty while a gated update's PTY is being spawned. The spawn is awaited
+#: (a worker thread on Windows), so a second update checked meanwhile must see
+#: one already starting, before _GATED_UPDATE_RUN can name it.
+_GATED_UPDATE_STARTING: list[bool] = []
 
 #: Pane states in which a CLI is doing something an update would pull the
 #: binary out from under.
@@ -8864,6 +8868,8 @@ def _update_gate(agent_key: str) -> dict[str, Any]:
     busy_panes}. On Windows an idle pane still holds the binary open, so
     every open pane of that CLI blocks it ('panes-open').
     """
+    if _GATED_UPDATE_STARTING:
+        return {"blocked": True, "reason": "update-running", "busy_panes": []}
     running = False
     if _GATED_UPDATE_RUN:
         owner, run_id = _GATED_UPDATE_RUN[0]
@@ -8937,8 +8943,8 @@ async def onboarding_run(session: "Session", msg_id: str, msg_type: str, payload
         await session.send_json(make_response(msg_id, msg_type, resolved))
         return
     command = str(resolved["command"])
-    # Checked after the last await: nothing can start another update between
-    # this check and the create below.
+    # Checked after the last await before the spawn, and reserved here: the
+    # spawn below is awaited, and another update must not start while it runs.
     gated = _gated_update_dep(payload)
     if gated is not None:
         gate = _update_gate(gated.id)
@@ -8947,8 +8953,11 @@ async def onboarding_run(session: "Session", msg_id: str, msg_type: str, payload
                 **resolved, "ok": False, "error": f"update blocked: {gate['reason']}", "gate": gate,
             }))
             return
+        _GATED_UPDATE_STARTING.append(True)
     try:
-        term = session.terminals.create(
+        # Awaited: on Windows the ConPTY spawn runs on a worker thread instead
+        # of holding the loop for every window while it starts.
+        term = await session.terminals.create_async(
             pane_id=f"{ONBOARDING_RUN_AGENT_KEY}-{__import__('uuid').uuid4().hex}",
             agent_key=ONBOARDING_RUN_AGENT_KEY,
             command=app.onboarding_deps.run_argv(command),
@@ -8963,6 +8972,15 @@ async def onboarding_run(session: "Session", msg_id: str, msg_type: str, payload
         await session.send_json(make_response(msg_id, msg_type, {
             **resolved, "ok": False, "spawn_failed": True, "error": str(exc),
         }))
+        return
+    finally:
+        # Nothing awaits between here and _GATED_UPDATE_RUN naming the run.
+        if gated is not None:
+            _GATED_UPDATE_STARTING.clear()
+    if session.dead:
+        # The window went away during the spawn, after its disconnect killed
+        # the runs it knew of: nobody could answer this one's prompts.
+        await session.terminals.kill(term.id, force=True)
         return
     app._PTY_OWNERS[term.id] = session
     session._onboarding_runs.add(term.id)

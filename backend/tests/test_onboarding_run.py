@@ -44,6 +44,9 @@ class _RecordingTerminals:
         self.created.append(kwargs)
         return type("T", (), {"id": f"term-{len(self.created)}"})()
 
+    async def create_async(self, **kwargs: Any) -> Any:
+        return self.create(**kwargs)
+
 
 def _session(terminals: Any) -> Any:
     session = app_mod.Session(_FakeWebSocket())  # type: ignore[arg-type]

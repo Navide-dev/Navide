@@ -4,6 +4,7 @@ import argparse
 import logging
 import sys
 
+from . import startup_timing
 from .git_askpass_helper import ASKPASS_FLAG, main as askpass_main
 from .credential_path_helper import HELPER_FLAG, main as credential_path_main
 from .agent_tool_result_worker import WORKER_FLAG as RESULT_WORKER_FLAG, main as result_worker_main
@@ -61,13 +62,18 @@ import socket  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
 
+startup_timing.mark("early imports")
 import uvicorn  # noqa: E402
+
+startup_timing.mark("import uvicorn")
 
 from . import __version__, osplat  # noqa: E402
 from .app import app as _fastapi_app, cli_risk_service  # noqa: E402
 from . import app as _app_module  # noqa: E402
 from . import confirm_token, log_redaction, ws_auth  # noqa: E402
 from .applog import backend_port_file, setup_file_logging  # noqa: E402
+
+startup_timing.mark("import app")
 
 
 def _read_confirm_key(stream=None) -> str:
@@ -250,6 +256,7 @@ def main() -> int:
     log_file = setup_file_logging(args.log_level)
     _register_shutdown_diag()
     log.info("starting backend version=%s", __version__)
+    startup_timing.flush()
     log.info("backend log file: %s", log_file)
     print(f"AGENT_TEAM_BACKEND_LOG path={log_file}", flush=True)
 
@@ -373,6 +380,7 @@ def main() -> int:
             target=_watch_parent_for_shutdown, args=(server, parent), name="parent-watch", daemon=True
         ).start()
 
+    startup_timing.mark("pre-serve setup")
     log.info("listening on http://%s:%s", args.host, resolved_port)
     print(f"AGENT_TEAM_BACKEND_LISTEN host={args.host} port={resolved_port}", flush=True)
 

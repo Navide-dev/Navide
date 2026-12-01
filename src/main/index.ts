@@ -6643,6 +6643,7 @@ app.whenReady().then(async () => {
   // begin loading until the backend had fully spawned. The renderer shows its
   // boot overlay and connects once the backend is ready (broadcastBackendChanged);
   // it already tolerates a not-yet-ready backend (same path as a restart).
+  const backendSpawnStartedAt = Date.now()
   backendStarting = startBackend(
     readHealthCheckTimeoutSec(healthTimeoutPath()) * 1000,
     approvedBackendPluginCatalog()
@@ -6655,7 +6656,10 @@ app.whenReady().then(async () => {
       // Starts the stability window whose completion clears the restore
       // failure ledger (onStable, above); a no-op for the restart budget here.
       backendAutoRestart.onHealthy()
-      infoMain(`[main] backend ready at ${b.host}:${b.port}`)
+      // Spawn to /health, so a slow start is visible from the app log alone.
+      infoMain(
+        `[main] backend ready at ${b.host}:${b.port} in ${((Date.now() - backendSpawnStartedAt) / 1000).toFixed(1)}s`
+      )
       broadcastBackendChanged()
     })
     .catch((err) => {
