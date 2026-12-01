@@ -1,5 +1,5 @@
-<!-- provisioned by Navide, spec-version: 2 -->
-# Plan Document Spec (v2)
+<!-- provisioned by Navide, spec-version: 3 -->
+# Plan Document Spec (v3)
 
 Rules for agent-authored plan documents. Navide is the browser; this file is
 the contract. Read once, then copy `_template.html` to start a plan.
@@ -125,6 +125,54 @@ Field rules:
   Phases (with todos), Risks, Validation, Review Notes.
 - Content language follows the user's working language (currently 繁體中文);
   code identifiers, paths, and commands stay in their original form.
+
+## Report blocks (figures)
+
+Figures are data, not hand-drawn markup. A plan can carry a second JSON island
+beside `plan-meta`; the Plans plugin (1.2.0+) renders it into static HTML and
+inline SVG — no script, no external resource, theme-aware:
+
+```html
+<script type="application/json" id="plan-blocks">
+{"rendererVersion": "1.0", "blocks": [
+  {"id": "chain", "type": "flow", "section": "top", "title": "...", "nodes": [...]}
+]}
+</script>
+```
+
+- Block types: `kpi` (number row), `flow` (flow / chain / architecture),
+  `timeline`, `line` (time series), `bars`, `cards` (status wall), `shots`
+  (screenshots, single or before/after, with yellow `boxes` in % coordinates),
+  `evidence` (folded `<details>`), `callout`.
+- Write blocks with the tools: `plan_create(template, blocks)`,
+  `plan_set_block` (upsert by `id`), `plan_remove_block`, and
+  `plan_check_blocks` to validate without writing. Errors name the field and
+  the fix (`{path, message, fix}`); nothing is written while any remain.
+- `plan-blocks` is the source. Never edit the rendered output (the
+  `rb-block` markup between `<!--rb:slot NAME-->` markers, or the `rb-css`
+  style): it is regenerated on every write. Without the tools, edit only the
+  island's JSON; an open Plans view redraws it.
+- Templates (`template` on `plan_create`): `investigation` (kpi + flow chain
+  on top; what happened → root cause → fixes → evidence), `proposal` (flow
+  architecture + kpi; why with a before/after → approach → versions → risks →
+  validation), `release` (kpi + release timeline; changes → screenshots →
+  verification → evidence).
+
+Report rules (`plan_check_blocks` warns when they are broken):
+
+- **A figure first**: the first block after the header is a `flow`,
+  `timeline`, `line`, `bars` or `shots` (a `kpi` row may sit before or after
+  it).
+- **Short prose**: one-sentence overview; keep a paragraph under ~120
+  characters, and turn longer ones into `cards` or `evidence`.
+- **Fold evidence**: raw logs, command output and long lists go in
+  `evidence`, folded by default; print and PDF expand them.
+- **Measured vs. estimated**: mark estimated lines, nodes and events with
+  `estimate` (drawn dashed) and say where the data came from.
+- **Screenshots**: put them in `shots` (embedded as `data:` URIs); highlights
+  are yellow boxes added on top — never alter the captured image.
+- Hand-written SVG still displays, but use blocks for new figures.
+- A plan without `plan-blocks` is never touched by the renderer.
 
 ## External snapshots (e.g. claude.ai artifacts)
 
