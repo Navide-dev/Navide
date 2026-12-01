@@ -781,6 +781,23 @@ workspace.
 A package with any invalid tool is refused at install and at publish, exactly
 like a schema error.
 
+**First-party core tool names (0.2.52).** One narrow exception to the name
+rules: a package whose id is in the reserved `navide.*` namespace may declare
+the core tool names it owned before it left the App, and only those (pinned
+per id in `reserved-names-v1.json`, `firstPartyCoreToolNames`; today
+`navide.plans` and `plan_list`, `plan_read`, `plan_create`,
+`plan_update_stage`, `plan_update_todo`, `plan_add_note`, `plan_add_todo`,
+`plan_set_block`, `plan_remove_block`, `plan_check_blocks`). Why: Plans moved
+out of the App, and its manifest should be the one source of its tools'
+schemas, but agents, skills and users' own instructions already call these
+tools by their `plan_*` names, so renaming them to the derived `plans_*` would
+break every caller. Why it stays narrow: no third-party package can carry a
+`navide.*` id, so the reserved-prefix and core-name rules are unchanged for
+everyone else, and impersonation stays impossible. In 0.2.52 the core still
+serves the ten tools (a shell that forwards to the package) and does not list
+the package's declaration a second time, so tools/list is unchanged; a test
+keeps the shell's input schemas equal to the declaration.
+
 **View-served tools (`contributes.agentTools`, 0.2.39).** A package without a
 native backend, which is also the only kind that runs on Windows, declares its
 tools under `contributes.agentTools[]` with the same fields and rules, except

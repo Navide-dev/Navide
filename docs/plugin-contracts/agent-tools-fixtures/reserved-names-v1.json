@@ -181,5 +181,19 @@
     "workspace_list",
     "workspace_open",
     "workspace_switch"
-  ]
+  ],
+  "firstPartyCoreToolNames": {
+    "navide.plans": [
+      "plan_list",
+      "plan_read",
+      "plan_create",
+      "plan_update_stage",
+      "plan_update_todo",
+      "plan_add_note",
+      "plan_add_todo",
+      "plan_set_block",
+      "plan_remove_block",
+      "plan_check_blocks"
+    ]
+  }
 }

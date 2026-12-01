@@ -5,7 +5,7 @@
   "name": "Plans",
   "version": "1.2.0",
   "publisher": "navide",
-  "engines": { "navide": ">=0.2.35" },
+  "engines": { "navide": ">=0.2.52" },
   "permissions": {
     "system": ["fs", "ui", "aiCli"],
     "scopes": {
@@ -69,6 +69,414 @@
   "backend": {
     "entry": "backend/navide-plans",
     "protocolVersion": 1,
-    "activation": "startup"
+    "activation": "startup",
+    "methods": [
+      "plans.resolve_root",
+      "plans.list",
+      "plans.list_docs",
+      "plans.read",
+      "plans.read_document",
+      "plans.write_document",
+      "plans.write_document_part",
+      "plans.write_document_commit",
+      "plans.write_document_abort",
+      "plans.history_preserve",
+      "plans.history_list",
+      "plans.history_read",
+      "plans.history_restore",
+      "plans.list_directory",
+      "plans.cache_put",
+      "plans.create",
+      "plans.update_stage",
+      "plans.update_todo",
+      "plans.add_note",
+      "plans.add_todo",
+      "plans.review_note_add",
+      "plans.review_note_edit",
+      "plans.review_note_resolve",
+      "plans.review_note_delete",
+      "plans.update_archive",
+      "plans.promote",
+      "plans.rename",
+      "plans.delete",
+      "plans.set_block",
+      "plans.remove_block",
+      "plans.check_blocks"
+    ],
+    "events": ["plans.changed"],
+    "agentTools": [
+      {
+        "name": "plan_list",
+        "method": "plans.list",
+        "risk": "read",
+        "title": "List plans",
+        "description": "List plan documents in the workspace's .agent-team/plans/ directory.",
+        "inputSchema": {
+          "properties": {
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            }
+          },
+          "title": "plan_listArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_read",
+        "method": "plans.read",
+        "risk": "read",
+        "title": "Read a plan",
+        "description": "Read one plan document from the workspace's .agent-team/plans/ directory.",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path"
+          ],
+          "title": "plan_readArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_create",
+        "method": "plans.create",
+        "risk": "write",
+        "title": "Create a plan",
+        "description": "Create a new plan document in the workspace's .agent-team/plans/ directory.",
+        "inputSchema": {
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "overview": {
+              "title": "Overview",
+              "type": "string"
+            },
+            "todos": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  }
+                ]
+              },
+              "title": "Todos",
+              "type": "array"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            },
+            "stage": {
+              "default": "draft",
+              "title": "Stage",
+              "type": "string"
+            },
+            "template": {
+              "default": "",
+              "title": "Template",
+              "type": "string"
+            },
+            "blocks": {
+              "anyOf": [
+                {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Blocks"
+            }
+          },
+          "required": [
+            "name",
+            "overview",
+            "todos"
+          ],
+          "title": "plan_createArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_update_stage",
+        "method": "plans.update_stage",
+        "risk": "write",
+        "title": "Set a plan stage",
+        "description": "Set a plan's lifecycle stage (island + visible stage pill).",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "stage": {
+              "title": "Stage",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "stage"
+          ],
+          "title": "plan_update_stageArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_update_todo",
+        "method": "plans.update_todo",
+        "risk": "write",
+        "title": "Set a todo status",
+        "description": "Set one todo's status (island + the todo's visible row markup).",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "todo_id": {
+              "title": "Todo Id",
+              "type": "string"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            },
+            "owner": {
+              "default": "",
+              "title": "Owner",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "todo_id",
+            "status"
+          ],
+          "title": "plan_update_todoArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_add_note",
+        "method": "plans.add_note",
+        "risk": "write",
+        "title": "Add a review note",
+        "description": "Append a review note to a plan's plan-meta island.",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            },
+            "author": {
+              "default": "ai",
+              "title": "Author",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "text"
+          ],
+          "title": "plan_add_noteArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_add_todo",
+        "method": "plans.add_todo",
+        "risk": "write",
+        "title": "Add a todo",
+        "description": "Add a todo to an existing plan (island + a new visible todo row).",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "content": {
+              "title": "Content",
+              "type": "string"
+            },
+            "id": {
+              "default": "",
+              "title": "Id",
+              "type": "string"
+            },
+            "owner": {
+              "default": "",
+              "title": "Owner",
+              "type": "string"
+            },
+            "status": {
+              "default": "pending",
+              "title": "Status",
+              "type": "string"
+            },
+            "after": {
+              "default": "",
+              "title": "After",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "content"
+          ],
+          "title": "plan_add_todoArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_set_block",
+        "method": "plans.set_block",
+        "risk": "write",
+        "title": "Set a report block",
+        "description": "Add or replace one report block (a figure) in a plan, by its id.",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "block": {
+              "additionalProperties": true,
+              "title": "Block",
+              "type": "object"
+            },
+            "after": {
+              "default": "",
+              "title": "After",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "block"
+          ],
+          "title": "plan_set_blockArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_remove_block",
+        "method": "plans.remove_block",
+        "risk": "write",
+        "title": "Remove a report block",
+        "description": "Remove one report block from a plan by its id.",
+        "inputSchema": {
+          "properties": {
+            "rel_path": {
+              "title": "Rel Path",
+              "type": "string"
+            },
+            "block_id": {
+              "title": "Block Id",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rel_path",
+            "block_id"
+          ],
+          "title": "plan_remove_blockArguments",
+          "type": "object"
+        }
+      },
+      {
+        "name": "plan_check_blocks",
+        "method": "plans.check_blocks",
+        "risk": "read",
+        "title": "Check report blocks",
+        "description": "Validate report blocks without writing anything.",
+        "inputSchema": {
+          "properties": {
+            "blocks": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Blocks",
+              "type": "array"
+            },
+            "template": {
+              "default": "",
+              "title": "Template",
+              "type": "string"
+            },
+            "workspace_path": {
+              "default": "",
+              "title": "Workspace Path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "blocks"
+          ],
+          "title": "plan_check_blocksArguments",
+          "type": "object"
+        }
+      }
+    ]
   }
 }

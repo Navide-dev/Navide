@@ -123,6 +123,32 @@ class AgentToolValidationError(TypedDict):
     list: NotRequired[Literal["contributes"]]
 
 
+#: The core tool names a first-party package may declare as its own agent
+#: tools: the names it owned before it left the App (0.2.52). Only an id in the
+#: reserved ``navide.*`` namespace, which no third-party package can carry, can
+#: be listed, so the prefix and core-name rules stay unchanged for every other
+#: package. Until the core stops serving these names itself, the core keeps them
+#: in tools/list and the package's declaration is the source of their schema.
+FIRST_PARTY_CORE_TOOL_NAMES: dict[str, tuple[str, ...]] = {
+    "navide.plans": (
+        "plan_list",
+        "plan_read",
+        "plan_create",
+        "plan_update_stage",
+        "plan_update_todo",
+        "plan_add_note",
+        "plan_add_todo",
+        "plan_set_block",
+        "plan_remove_block",
+        "plan_check_blocks",
+    ),
+}
+
+
+def _is_first_party_core_tool_name(name: str, plugin_id: str) -> bool:
+    return plugin_id.startswith("navide.") and name in FIRST_PARTY_CORE_TOOL_NAMES.get(plugin_id, ())
+
+
 def derive_agent_tool_prefix(plugin_id: Any) -> str | None:
     """The last dot segment of the id without hyphens, when it matches ``^[a-z][a-z0-9]{1,15}$``."""
     if not isinstance(plugin_id, str):
@@ -139,6 +165,8 @@ def validate_agent_tool_name(name: Any, plugin_id: Any) -> str | None:
     # fullmatch, not match + $: Python's $ also matches before a trailing newline.
     if not isinstance(name, str) or not AGENT_TOOL_NAME_PATTERN.fullmatch(name):
         return "AGENT_TOOL_NAME_INVALID"
+    if isinstance(plugin_id, str) and _is_first_party_core_tool_name(name, plugin_id):
+        return None
     if name.split("_", 1)[0] != prefix:
         return "AGENT_TOOL_PREFIX_MISMATCH"
     if f"{prefix}_" in RESERVED_TOOL_PREFIXES:

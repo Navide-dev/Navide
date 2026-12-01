@@ -38,6 +38,14 @@
     { "pluginId": "acme.navide", "name": "navide_status", "expectedError": "AGENT_TOOL_PREFIX_RESERVED" },
     { "pluginId": "acme.plugins", "name": "plugins_list", "expectedError": "AGENT_TOOL_PREFIX_RESERVED" },
     { "pluginId": "acme.1tool", "name": "tool_run", "expectedError": "AGENT_TOOL_PREFIX_UNDERIVABLE" },
-    { "pluginId": "acme.abcdefghijklmnopq", "name": "abcdefghijklmnopq_x", "expectedError": "AGENT_TOOL_PREFIX_UNDERIVABLE" }
+    { "pluginId": "acme.abcdefghijklmnopq", "name": "abcdefghijklmnopq_x", "expectedError": "AGENT_TOOL_PREFIX_UNDERIVABLE" },
+    { "pluginId": "navide.plans", "name": "plan_list", "expectedError": null },
+    { "pluginId": "navide.plans", "name": "plan_check_blocks", "expectedError": null },
+    { "pluginId": "navide.plans", "name": "plan_delete", "expectedError": "AGENT_TOOL_PREFIX_MISMATCH" },
+    { "pluginId": "navide.plans", "name": "plans_list", "expectedError": "AGENT_TOOL_PREFIX_RESERVED" },
+    { "pluginId": "navide.plans", "name": "cli_send", "expectedError": "AGENT_TOOL_PREFIX_MISMATCH" },
+    { "pluginId": "acme.plans", "name": "plan_list", "expectedError": "AGENT_TOOL_PREFIX_MISMATCH" },
+    { "pluginId": "acme.navide.plans", "name": "plan_list", "expectedError": "AGENT_TOOL_PREFIX_MISMATCH" },
+    { "pluginId": "navide.git", "name": "plan_list", "expectedError": "AGENT_TOOL_PREFIX_MISMATCH" }
   ]
 }

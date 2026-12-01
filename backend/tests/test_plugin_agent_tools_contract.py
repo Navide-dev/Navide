@@ -41,6 +41,7 @@ def test_reserved_prefixes_and_core_names_match_the_shared_fixture() -> None:
     reserved = _load("reserved-names-v1.json")
     assert list(tools.RESERVED_TOOL_PREFIXES) == reserved["reservedPrefixes"]
     assert list(tools.CORE_TOOL_NAMES) == reserved["coreToolNames"]
+    assert {k: list(v) for k, v in tools.FIRST_PARTY_CORE_TOOL_NAMES.items()} == reserved["firstPartyCoreToolNames"]
 
 
 @pytest.mark.asyncio
