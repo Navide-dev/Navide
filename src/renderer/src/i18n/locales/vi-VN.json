@@ -12891,7 +12891,7 @@
       "collapse": "Thu gọn",
       "card-meta": "{tokens} token · {t}",
       "show-pane": "Tới ô",
-      "adopt": "Dùng bản này (sao chép)",
+      "adopt": "Dùng bản này…",
       "copied": "Đã sao chép",
       "empty": "Workspace này chưa có lượt nào.",
       "pane-failed": "Không mở được ô",
@@ -12955,7 +12955,33 @@
       "merge-instruction": "Yêu cầu khi gộp, ví dụ: lấy A làm chính, thêm các bước rollback của C",
       "merge-go": "Gộp",
       "merge-with": "Chỉ dẫn: {text}",
-      "review-failed": "Không giao được cho ô này."
+      "review-failed": "Không giao được cho ô này.",
+      "cleanup": "Dọn dẹp",
+      "cleanup-title": "Giải phóng các ô đã mở cho lượt này?",
+      "cleanup-hint": "Chỉ liệt kê các ô mở cho lượt này; ô bạn cho mượn vẫn mở. Bản ghi được giữ và có thể mở lại.",
+      "cleanup-none": "Không còn ô nào của lượt này đang mở.",
+      "cleanup-later": "Để sau",
+      "cleanup-go": "Giải phóng và kết thúc lượt",
+      "adopt-title": "Dùng câu trả lời {id}",
+      "adopt-where": "Gửi đến đâu",
+      "adopt-confirm": "Dùng",
+      "adopt-failed": "Không thành công; chưa gửi gì cả.",
+      "carry-on": "Hãy tiếp tục từ câu hỏi này và câu trả lời đã chọn:",
+      "vote-invalid": "vô hiệu: trỏ tới câu trả lời không có trong lượt này",
+      "dest": {
+        "copy": "Sao chép",
+        "source": "Gửi lại ô đã hỏi",
+        "new-pane": "Tiếp tục trong một ô",
+        "plan": "Lưu thành plan",
+        "code-arena": "Chuyển thành đấu trường code"
+      },
+      "dest-hint": {
+        "copy": "Câu trả lời được sao chép vào clipboard.",
+        "source": "Xếp vào hàng chờ của ô đã hỏi như chỉ dẫn tiếp theo; gửi khi ô đó rảnh.",
+        "new-pane": "Một ô mới (hoặc ô bạn chọn) bắt đầu từ câu hỏi và câu trả lời này.",
+        "plan": "Một plan nháp chứa câu hỏi và câu trả lời này trong workspace.",
+        "code-arena": "Mở đấu trường mô hình với câu hỏi và câu trả lời này làm nhiệm vụ."
+      }
     }
   },
   "remoteDevcontainer": {

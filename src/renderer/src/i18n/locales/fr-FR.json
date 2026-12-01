@@ -12891,7 +12891,7 @@
       "collapse": "Réduire",
       "card-meta": "{tokens} jetons · {t}",
       "show-pane": "Aller au volet",
-      "adopt": "Utiliser celle-ci (copier)",
+      "adopt": "Retenir celle-ci…",
       "copied": "Copiée",
       "empty": "Aucune exécution dans cet espace de travail pour l'instant.",
       "pane-failed": "Le volet ne s'est pas ouvert",
@@ -12955,7 +12955,33 @@
       "merge-instruction": "Ce que la fusion doit faire, par ex. partir de A et ajouter les étapes de retour arrière de C",
       "merge-go": "Fusionner",
       "merge-with": "Consigne : {text}",
-      "review-failed": "Impossible de confier la tâche à ce volet."
+      "review-failed": "Impossible de confier la tâche à ce volet.",
+      "cleanup": "Ranger",
+      "cleanup-title": "Libérer les volets ouverts pour cette séance ?",
+      "cleanup-hint": "Seuls les volets ouverts pour cette séance sont listés ; ceux que vous avez prêtés restent ouverts. La séance reste enregistrée et peut être rouverte.",
+      "cleanup-none": "Aucun volet ouvert pour cette séance n'est encore ouvert.",
+      "cleanup-later": "Pas maintenant",
+      "cleanup-go": "Libérer et clore la séance",
+      "adopt-title": "Retenir la réponse {id}",
+      "adopt-where": "Destination",
+      "adopt-confirm": "Retenir",
+      "adopt-failed": "Échec : rien n'a été envoyé.",
+      "carry-on": "Poursuivez à partir de cette question et de la réponse retenue :",
+      "vote-invalid": "annulé : désigne une réponse absente de cette séance",
+      "dest": {
+        "copy": "Copier",
+        "source": "Renvoyer au volet qui a posé la question",
+        "new-pane": "Poursuivre dans un volet",
+        "plan": "Enregistrer en plan",
+        "code-arena": "Transformer en arène de code"
+      },
+      "dest-hint": {
+        "copy": "La réponse est copiée dans le presse-papiers.",
+        "source": "Mise en file comme prochaine consigne du volet d'origine, envoyée dès qu'il est libre.",
+        "new-pane": "Un nouveau volet (ou celui choisi) démarre avec la question et cette réponse.",
+        "plan": "Un brouillon de plan avec la question et cette réponse dans cet espace de travail.",
+        "code-arena": "Ouvre l'arène des modèles avec la question et cette réponse comme tâche."
+      }
     }
   },
   "remoteDevcontainer": {

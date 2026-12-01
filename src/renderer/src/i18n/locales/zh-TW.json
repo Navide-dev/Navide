@@ -12891,7 +12891,7 @@
       "collapse": "收合",
       "card-meta": "{tokens} token · {t}",
       "show-pane": "到分格看",
-      "adopt": "採用這份（複製）",
+      "adopt": "採用這份…",
       "copied": "已複製",
       "empty": "這個工作區還沒有一題多答紀錄。",
       "pane-failed": "分格沒有開成功",
@@ -12955,7 +12955,33 @@
       "merge-instruction": "合併指示，例如：以 A 為主，補上 C 的回滾步驟",
       "merge-go": "合併",
       "merge-with": "指示：{text}",
-      "review-failed": "無法交給這個分格。"
+      "review-failed": "無法交給這個分格。",
+      "cleanup": "收尾",
+      "cleanup-title": "要釋放這場新開的分格嗎？",
+      "cleanup-hint": "只列出為這場新開的分格；你借給它的分格不會被關閉。這場的紀錄會保留，之後可以重新打開。",
+      "cleanup-none": "為這場新開的分格都已經不在了。",
+      "cleanup-later": "先不要",
+      "cleanup-go": "釋放並結束這場",
+      "adopt-title": "採用答案 {id}",
+      "adopt-where": "送去哪裡",
+      "adopt-confirm": "確認採用",
+      "adopt-failed": "沒有成功，什麼都沒送出。",
+      "carry-on": "請接著處理這個問題與為它選定的答案：",
+      "vote-invalid": "作廢：指向這場沒有的答案",
+      "dest": {
+        "copy": "複製",
+        "source": "送回發問的分格",
+        "new-pane": "開新分格接續",
+        "plan": "存進 plan",
+        "code-arena": "轉成寫碼擂台"
+      },
+      "dest-hint": {
+        "copy": "答案會複製到剪貼簿。",
+        "source": "排進發問分格的佇列，當作它的下一步指示；等那個分格空下來才送進去。",
+        "new-pane": "開一個新分格（或你選的分格），以題目和這份答案開場。",
+        "plan": "在這個工作區建立一份草稿 plan，內容是題目和這份答案。",
+        "code-arena": "打開模型擂台，用題目和這份答案當作任務。"
+      }
     }
   },
   "remoteDevcontainer": {

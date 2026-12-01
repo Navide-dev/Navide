@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accountName, answerDiff, answerVotes, reviewPromptText, createAnswerQueue, sharedAccountRows, stopAnswerer, answerPaneName, answerPreview, answerProgress, answersOverTime, arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, splitArenaRuns, type ArenaAnswerCandidate, type ArenaAnswerRun, type ArenaRun, type ArenaStatus } from '../arena'
+import { accountName, carryOnTask, releasablePanes, answerDiff, answerVotes, reviewPromptText, createAnswerQueue, sharedAccountRows, stopAnswerer, answerPaneName, answerPreview, answerProgress, answersOverTime, arenaDiffLines, arenaPaneName, defaultMixPicks, candidatesToStop, defaultArenaLineup, formatElapsed, splitArenaRuns, type ArenaAnswerCandidate, type ArenaAnswerRun, type ArenaRun, type ArenaStatus } from '../arena'
 
 function status(overrides: Partial<ArenaStatus['candidates'][number]>[], stopped: string[] = []): ArenaStatus {
   const ids = ['A', 'B', 'C'].slice(0, overrides.length)
@@ -180,5 +180,28 @@ describe('compare, vote, merge helpers (P3)', () => {
     } as unknown as ArenaAnswerRun
     expect(answerVotes(run)).toEqual({ A: { user: true, judges: 0 }, B: { user: false, judges: 2 }, C: { user: false, judges: 0 } })
     expect(reviewPromptText(run, 'keep A')).toBe('q\n\none\n\ntwo\n\nkeep A')
+  })
+})
+
+describe('adopt and clean up (P4)', () => {
+  const slot = (id: string, owned: boolean, pane: string) => ({ id, owned, pane_id: pane })
+  const run = {
+    id: 'ab12', candidates: [slot('A', true, 'p1'), slot('B', false, 'p2'), slot('C', true, 'p3')],
+    judges: [slot('J1', true, 'p4')], merges: [slot('M1', true, '')],
+  } as unknown as ArenaAnswerRun
+
+  it('releases only panes the run opened that still carry the name it gave them', () => {
+    const names: Record<string, string> = {
+      p1: 'ask-ab12-A-claude-opus-5-5', // opened by the run
+      p2: 'ask-ab12-B-codex', // lent by the user: never released, whatever its name
+      p3: 'my-own-pane', // renamed, or a pane id the record was pointed at
+      p4: 'ask-ab12-J1-claude',
+    }
+    expect(releasablePanes(run, (id) => names[id]).map((r) => r.id)).toEqual(['A', 'J1'])
+    expect(releasablePanes(run, () => null)).toEqual([])
+  })
+
+  it('opens a carried-on pane with the question and the answer', () => {
+    expect(carryOnTask(' Which DB? ', 'Postgres\n', 'Carry on:')).toBe('Carry on:\n\nWhich DB?\n\nPostgres')
   })
 })

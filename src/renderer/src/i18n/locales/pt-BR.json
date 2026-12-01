@@ -12891,7 +12891,7 @@
       "collapse": "Recolher",
       "card-meta": "{tokens} tokens · {t}",
       "show-pane": "Ir para o painel",
-      "adopt": "Usar esta (copiar)",
+      "adopt": "Usar esta…",
       "copied": "Copiada",
       "empty": "Ainda não há execuções neste espaço de trabalho.",
       "pane-failed": "O painel não abriu",
@@ -12955,7 +12955,33 @@
       "merge-instruction": "O que a mescla deve fazer, por ex. partir de A e incluir os passos de reversão de C",
       "merge-go": "Mesclar",
       "merge-with": "Instrução: {text}",
-      "review-failed": "Não foi possível passar para esse painel."
+      "review-failed": "Não foi possível passar para esse painel.",
+      "cleanup": "Encerrar",
+      "cleanup-title": "Liberar os painéis abertos para esta rodada?",
+      "cleanup-hint": "Só aparecem os painéis abertos para esta rodada; os que você emprestou continuam abertos. O registro fica salvo e pode ser reaberto.",
+      "cleanup-none": "Nenhum painel aberto para esta rodada continua aberto.",
+      "cleanup-later": "Agora não",
+      "cleanup-go": "Liberar e encerrar a rodada",
+      "adopt-title": "Usar a resposta {id}",
+      "adopt-where": "Para onde vai",
+      "adopt-confirm": "Usar",
+      "adopt-failed": "Não deu certo; nada foi enviado.",
+      "carry-on": "Continue a partir desta pergunta e da resposta escolhida:",
+      "vote-invalid": "anulado: aponta para uma resposta que esta rodada não tem",
+      "dest": {
+        "copy": "Copiar",
+        "source": "Devolver ao painel que perguntou",
+        "new-pane": "Continuar em um painel",
+        "plan": "Salvar como plan",
+        "code-arena": "Levar para uma arena de código"
+      },
+      "dest-hint": {
+        "copy": "A resposta é copiada para a área de transferência.",
+        "source": "Entra na fila do painel que perguntou como próxima instrução; é enviada quando ele estiver livre.",
+        "new-pane": "Um painel novo (ou o escolhido) começa com a pergunta e esta resposta.",
+        "plan": "Um rascunho de plan com a pergunta e esta resposta neste espaço de trabalho.",
+        "code-arena": "Abre a arena de modelos com a pergunta e esta resposta como tarefa."
+      }
     }
   },
   "remoteDevcontainer": {

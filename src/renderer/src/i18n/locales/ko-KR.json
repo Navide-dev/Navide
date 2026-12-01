@@ -12891,7 +12891,7 @@
       "collapse": "접기",
       "card-meta": "{tokens} 토큰 · {t}",
       "show-pane": "패널로 이동",
-      "adopt": "이 답변 사용(복사)",
+      "adopt": "이 답변 사용…",
       "copied": "복사됨",
       "empty": "이 워크스페이스에는 아직 기록이 없습니다.",
       "pane-failed": "패널을 열지 못했습니다",
@@ -12955,7 +12955,33 @@
       "merge-instruction": "병합 지시(예: A를 기준으로 C의 롤백 단계를 추가)",
       "merge-go": "병합",
       "merge-with": "지시: {text}",
-      "review-failed": "이 패널에 맡기지 못했습니다."
+      "review-failed": "이 패널에 맡기지 못했습니다.",
+      "cleanup": "정리",
+      "cleanup-title": "이번에 연 패널을 해제할까요?",
+      "cleanup-hint": "이번을 위해 연 패널만 표시합니다. 빌려준 패널은 닫지 않습니다. 기록은 남고 나중에 다시 열 수 있습니다.",
+      "cleanup-none": "이번에 연 패널이 더 이상 없습니다.",
+      "cleanup-later": "나중에",
+      "cleanup-go": "해제하고 종료",
+      "adopt-title": "답변 {id} 사용",
+      "adopt-where": "보낼 곳",
+      "adopt-confirm": "사용하기",
+      "adopt-failed": "실패했습니다. 아무것도 보내지 않았습니다.",
+      "carry-on": "이 질문과 선택된 답변에서 이어서 진행해 주세요:",
+      "vote-invalid": "무효: 이번에 없는 답변을 가리킵니다",
+      "dest": {
+        "copy": "복사",
+        "source": "질문한 패널로 돌려보내기",
+        "new-pane": "패널에서 이어가기",
+        "plan": "plan으로 저장",
+        "code-arena": "코드 대결로 넘기기"
+      },
+      "dest-hint": {
+        "copy": "답변을 클립보드에 복사합니다.",
+        "source": "질문한 패널의 다음 지시로 대기열에 넣고, 패널이 비면 보냅니다.",
+        "new-pane": "새 패널(또는 고른 패널)이 질문과 이 답변으로 시작합니다.",
+        "plan": "이 워크스페이스에 질문과 이 답변을 담은 초안 plan을 만듭니다.",
+        "code-arena": "질문과 이 답변을 작업으로 모델 대결을 엽니다."
+      }
     }
   },
   "remoteDevcontainer": {

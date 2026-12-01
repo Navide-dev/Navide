@@ -262,3 +262,14 @@ async def test_record_and_ledger_work_runs_off_the_loop(ws: Path, _clean: FakeLe
         await asyncio.sleep(0.01)
     assert arena.load_run(str(ws), run["id"])["candidates"][0]["answer"] == "threaded answer"
     assert threaded == ["_arm_record", "_settle_record"]
+
+
+def test_a_source_pane_id_of_the_wrong_shape_invalidates_the_record(ws: Path) -> None:
+    run = arena.start_answer_run(str(ws), "q", THREE[:2], source_pane_id="p-src")
+    path = ws / ".agent-team" / "arena" / f"{run['id']}.json"
+    data = json.loads(path.read_text("utf-8"))
+    for bad in (["p"], "x" * 500):
+        data["source_pane_id"] = bad
+        path.write_text(json.dumps(data), "utf-8")
+        with pytest.raises(arena.ArenaError):
+            arena.load_run(str(ws), run["id"])

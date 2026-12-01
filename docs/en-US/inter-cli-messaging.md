@@ -1153,6 +1153,42 @@ account or mode.
 | The member and commander tools (`group_*`) | `backend/agent_team_backend/mcp_server/group_chat_tools.py` |
 | When the commander should step in | `backend/agent_team_backend/group_chat_signals.py` |
 
+## Ask several (`cli_multi_ask`)
+
+Ask several (0.2.52) is the model arena's answer mode: one question to 2-4
+panes, answers side by side, no git. The user starts it from a pane header
+("Ask several"), the ＋ menu, a pane's right-click menu or ⌥⌘M; a pane starts
+it with `cli_multi_ask`. Each answerer is a pane opened for the question, or a
+pane of the caller's own workspace that is borrowed: the question reaches a
+borrowed pane through the same queue as `cli_send` — held until the pane is
+idle, never typed over a busy one — and the run never interrupts or closes it.
+The answerers do not see each other's answers.
+
+A pane asks as itself. `cli_multi_ask` records the run with the caller as its
+source, its own window types the question in (`ui.arena.dispatchAnswerRun`,
+which `ui_invoke` refuses), a borrowed pane receives it from the caller's
+messaging name, and only the caller's own runs can be read back with
+`run_id`. The caller cannot name itself: it is mid-turn while it waits, so its
+own question would never go in. `wait_s` (up to 30 minutes) waits for every
+answer; `budget_usd` refuses when the estimate is above it. An answer is
+taken from the answerer's next turn end once its question was reported
+delivered — the Stop hook's `last_assistant_message`, or the log's turn end.
+
+On the answer board the user compares two answers line by line, fills a
+comparison table, votes, asks a judge pane (which sees the answers without
+their authors, in a random order, and ends with `VOTE: <n>`), asks a merger
+pane for a combined version, and sends the chosen answer on: back to the pane
+that asked (queued, after the user sees it), to a pane carrying on, into a
+draft plan, or into a code arena.
+
+| Concern | File |
+|---|---|
+| Runs, records, status, the window's `arena.*` messages | `backend/agent_team_backend/arena.py` |
+| Taking each answer off the pane's turn end | `backend/agent_team_backend/arena_answers.py` |
+| Judge and merger prompts, votes, saving as a plan | `backend/agent_team_backend/arena_review.py` |
+| The estimate before sending | `backend/agent_team_backend/arena_estimate.py` |
+| `cli_multi_ask` | `backend/agent_team_backend/mcp_server/arena_tools.py` |
+
 ---
 
 ## Where this lives

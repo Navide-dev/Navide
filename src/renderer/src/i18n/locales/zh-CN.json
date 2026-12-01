@@ -12891,7 +12891,7 @@
       "collapse": "收起",
       "card-meta": "{tokens} token · {t}",
       "show-pane": "到窗格查看",
-      "adopt": "采用这份（复制）",
+      "adopt": "采用这份…",
       "copied": "已复制",
       "empty": "这个工作区还没有一题多答记录。",
       "pane-failed": "窗格没有打开成功",
@@ -12955,7 +12955,33 @@
       "merge-instruction": "合并指示，例如：以 A 为主，补上 C 的回滚步骤",
       "merge-go": "合并",
       "merge-with": "指示：{text}",
-      "review-failed": "无法交给这个窗格。"
+      "review-failed": "无法交给这个窗格。",
+      "cleanup": "收尾",
+      "cleanup-title": "要释放这场新开的窗格吗？",
+      "cleanup-hint": "只列出为这场新开的窗格；你借给它的窗格不会被关闭。这场的记录会保留，之后可以重新打开。",
+      "cleanup-none": "为这场新开的窗格都已经不在了。",
+      "cleanup-later": "先不要",
+      "cleanup-go": "释放并结束这场",
+      "adopt-title": "采用答案 {id}",
+      "adopt-where": "发送到哪里",
+      "adopt-confirm": "确认采用",
+      "adopt-failed": "没有成功，什么都没发送。",
+      "carry-on": "请接着处理这个问题与为它选定的答案：",
+      "vote-invalid": "作废：指向这场没有的答案",
+      "dest": {
+        "copy": "复制",
+        "source": "发回提问的窗格",
+        "new-pane": "新开窗格接续",
+        "plan": "存进 plan",
+        "code-arena": "转成写代码擂台"
+      },
+      "dest-hint": {
+        "copy": "答案会复制到剪贴板。",
+        "source": "排进提问窗格的队列，作为它的下一步指示；等那个窗格空闲才发送。",
+        "new-pane": "打开一个新窗格（或你选的窗格），以题目和这份答案开场。",
+        "plan": "在这个工作区创建一份草稿 plan，内容是题目和这份答案。",
+        "code-arena": "打开模型擂台，用题目和这份答案作为任务。"
+      }
     }
   },
   "remoteDevcontainer": {

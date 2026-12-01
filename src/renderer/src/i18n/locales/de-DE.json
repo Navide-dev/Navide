@@ -12891,7 +12891,7 @@
       "collapse": "Einklappen",
       "card-meta": "{tokens} Tokens · {t}",
       "show-pane": "Zum Bereich",
-      "adopt": "Diese verwenden (kopieren)",
+      "adopt": "Diese übernehmen…",
       "copied": "Kopiert",
       "empty": "In diesem Arbeitsbereich gibt es noch keine Läufe.",
       "pane-failed": "Der Bereich ließ sich nicht öffnen",
@@ -12955,7 +12955,33 @@
       "merge-instruction": "Was die Zusammenführung tun soll, z. B. A behalten und die Rollback-Schritte aus C ergänzen",
       "merge-go": "Zusammenführen",
       "merge-with": "Anweisung: {text}",
-      "review-failed": "Dieser Bereich konnte nicht beauftragt werden."
+      "review-failed": "Dieser Bereich konnte nicht beauftragt werden.",
+      "cleanup": "Aufräumen",
+      "cleanup-title": "Die für diesen Lauf geöffneten Bereiche freigeben?",
+      "cleanup-hint": "Nur für diesen Lauf geöffnete Bereiche sind aufgeführt; geliehene Bereiche bleiben offen. Der Lauf bleibt gespeichert und lässt sich wieder öffnen.",
+      "cleanup-none": "Kein für diesen Lauf geöffneter Bereich ist noch offen.",
+      "cleanup-later": "Jetzt nicht",
+      "cleanup-go": "Freigeben und Lauf beenden",
+      "adopt-title": "Antwort {id} übernehmen",
+      "adopt-where": "Wohin damit",
+      "adopt-confirm": "Übernehmen",
+      "adopt-failed": "Das hat nicht geklappt; nichts wurde gesendet.",
+      "carry-on": "Mach weiter mit dieser Frage und der dafür gewählten Antwort:",
+      "vote-invalid": "ungültig: verweist auf eine Antwort, die es in diesem Lauf nicht gibt",
+      "dest": {
+        "copy": "Kopieren",
+        "source": "Zurück an den fragenden Bereich",
+        "new-pane": "In einem Bereich weitermachen",
+        "plan": "Als Plan speichern",
+        "code-arena": "In eine Code-Arena überführen"
+      },
+      "dest-hint": {
+        "copy": "Die Antwort wird in die Zwischenablage kopiert.",
+        "source": "Als nächste Anweisung in die Warteschlange des fragenden Bereichs; sie geht hinein, sobald er frei ist.",
+        "new-pane": "Ein neuer Bereich (oder einer Ihrer Wahl) beginnt mit der Frage und dieser Antwort.",
+        "plan": "Ein Plan-Entwurf mit Frage und Antwort in diesem Arbeitsbereich.",
+        "code-arena": "Öffnet die Modell-Arena mit Frage und Antwort als Aufgabe."
+      }
     }
   },
   "remoteDevcontainer": {
