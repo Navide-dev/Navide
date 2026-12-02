@@ -1282,6 +1282,13 @@ if (_bootWorkspace) {
     /* sessionStorage unavailable — non-fatal */
   }
 }
+
+/** Resumes and rebuilds swapping a pane's id right now. An order written
+ *  meanwhile names an id the backend record does not hold at that moment — it
+ *  drops the id and files the pane last — so the swap writes the order again
+ *  once it lands. */
+const paneOrderSwaps = createOrderSwapTracker()
+
 const currentWorkspace = ref<string>(
   _bootWorkspace ||
   (() => {
@@ -10417,6 +10424,7 @@ async function rebuildPaneViaResume(
     // key of their own across the kill, and give them to the replacement.
     const queueHold = `rebuild-hold:${paneId}`
     messaging.handOverQueue(paneId, queueHold)
+    paneOrderSwaps.begin(paneId, snap.workspacePath)
     await onKill(paneId, { markRemoved: false, force: true, keepInList: true })
     const newId = await spawnPane({
       agentKey: snap.agentKey,
@@ -10503,12 +10511,17 @@ async function rebuildPaneViaResume(
       // once manual_pane.spawn / pipeline.slot_spawn has re-keyed it, and
       // set_pane_muted is a silent no-op for a pane the store cannot find.
       if (snap.muted) persistPaneMuted(newId, true)
+      // Same reason for the order: a drag during the swap wrote it with an id
+      // the record did not hold yet; it holds newId now, so write it again.
+      const reorderedDuringSwap = paneOrderSwaps.end(paneId)
+      if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
     } else {
       panes.value = panes.value.filter((p) => p.id !== paneId)
       setPaneMuted(paneId, false)
       return 'spawn-failed'
     }
   } finally {
+    paneOrderSwaps.cancel(paneId)
     releaseRebuildLock()
   }
 }
@@ -11333,6 +11346,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
   }
   for (const key of lockKeys) rebuildingPanes.add(key)
   try {
+    paneOrderSwaps.begin(paneId, snap.workspacePath)
     await onKill(paneId, { markRemoved: false, force: true, keepInList: true })
     const newId = await spawnPane({
       agentKey: snap.agentKey,
@@ -11395,6 +11409,8 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
       // Same ordering rule as the resume rebuild: the store can only find
       // newId after the spawn above re-keyed its record.
       if (snap.muted) persistPaneMuted(newId, true)
+      const reorderedDuringSwap = paneOrderSwaps.end(paneId)
+      if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
       const pane = panes.value.find((p) => p.id === newId)
       if (
         pane && pane.agentKey !== 'terminal' &&
@@ -11408,6 +11424,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
       setPaneMuted(paneId, false)
     }
   } finally {
+    paneOrderSwaps.cancel(paneId)
     for (const key of lockKeys) rebuildingPanes.delete(key)
   }
 }
@@ -23442,11 +23459,6 @@ async function reparentPane(paneId: string, spawnedBy: string): Promise<void> {
   // answering with the old parent until its next rename or reconnect.
   mirrorMessagingHandle(pane)
 }
-
-/** Resumes swapping a pane's id right now. An order written meanwhile names
- *  an id the backend record does not hold at that moment — it drops the id and
- *  files the pane last — so the swap writes the order again once it lands. */
-const paneOrderSwaps = createOrderSwapTracker()
 
 /** Persist the pane order of `workspacePath` (default: the one on screen) to
  *  project.json (survives restart). */
