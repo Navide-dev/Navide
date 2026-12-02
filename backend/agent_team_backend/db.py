@@ -116,6 +116,9 @@ class Database:
         with self._lock:
             if self._conn.in_transaction or not self.file_replaced():
                 return
+            # Never parents=True: a workspace removed from disk stays removed
+            # (FileNotFoundError, old connection kept, nothing created).
+            self._path.parent.mkdir(exist_ok=True)
             log.warning(
                 "database file at %s was removed or replaced; reopening", self._path
             )
@@ -125,7 +128,6 @@ class Database:
                 log.warning(
                     "closing the stale connection failed on %s: %s", self._path, err
                 )
-            self._path.parent.mkdir(parents=True, exist_ok=True)
             self._conn = self._connect()
             self._ident = self._file_ident()
             self._create_base_tables()
@@ -424,14 +426,26 @@ class WorkspaceDatabases:
     they all use a single connection and lock. Keys are symlink-resolved
     absolute paths, so every spelling of a workspace maps to the same handle.
     Entries are never evicted (a session touches a bounded set of workspaces);
-    ``close_all()`` runs at shutdown. An entry whose file was deleted or
-    replaced on disk (a removed worktree, a recreated data dir) is reopened
-    in place by ``get()``, so the stores holding it keep working.
+    ``close_all()`` runs at shutdown. An entry whose navide.db was deleted
+    or replaced while the workspace folder itself still exists (its
+    ``.agent-team`` dir deleted and recreated) is reopened in place by
+    ``get()``, so the stores holding it keep working. A workspace folder
+    that is gone is never recreated: ``get()`` returns None for it.
     """
 
     def __init__(self) -> None:
         self._lock = RLock()
         self._dbs: dict[str, Database] = {}
+        # Workspaces already warned about as removed from disk (warn once).
+        self._gone_warned: set[str] = set()
+
+    def _workspace_gone(self, ws: str) -> None:
+        """Warn once that a workspace with an open db vanished from disk."""
+        with self._lock:
+            if ws not in self._dbs or ws in self._gone_warned:
+                return
+            self._gone_warned.add(ws)
+        log.warning("workspace %s is gone from disk; not recreating its database", ws)
 
     @staticmethod
     def _canonical(workspace_path: str) -> str | None:
@@ -482,6 +496,8 @@ class WorkspaceDatabases:
         """
         ws = self._canonical(workspace_path)
         if ws is None:
+            if workspace_path:
+                self._workspace_gone(os.path.realpath(os.path.abspath(workspace_path)))
             return None
         with self._lock:
             db = self._dbs.get(ws)
@@ -499,8 +515,15 @@ class WorkspaceDatabases:
         if db.file_replaced():
             from .projects import ensure_workspace_data_dir
 
-            ensure_workspace_data_dir(ws)
-            db.reopen()
+            try:
+                # Without parents: if the workspace folder vanished after the
+                # isdir check above, this fails instead of recreating it.
+                db.path.parent.mkdir(exist_ok=True)
+                ensure_workspace_data_dir(ws)
+                db.reopen()
+            except FileNotFoundError:
+                self._workspace_gone(ws)
+                return None
         return db
 
     def close_all(self) -> None:

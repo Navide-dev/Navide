@@ -8,6 +8,7 @@ backend restarted.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 
 from agent_team_backend.db import WorkspaceDatabases
@@ -72,4 +73,38 @@ def test_unchanged_file_keeps_the_same_connection(tmp_path):
     conn = db._conn
     assert databases.get(str(tmp_path)) is db
     assert databases.peek(str(tmp_path)) is db
+    assert db._conn is conn
+
+
+def test_removed_workspace_is_never_recreated(tmp_path, caplog):
+    ws = tmp_path / "wt"
+    ws.mkdir()
+    databases = WorkspaceDatabases()
+    store = HistoryStore(databases)
+    store.record(str(ws), type="log", summary="before")
+
+    ws.rename(tmp_path / "wt-moved-away")  # like `git worktree remove`
+    with caplog.at_level(logging.WARNING, logger="agent_team_backend.db"):
+        assert databases.get(str(ws)) is None
+        store.record(str(ws), type="log", summary="after")
+        assert databases.peek(str(ws)) is None
+
+    assert not ws.exists()
+    gone = [r for r in caplog.records if "gone from disk" in r.getMessage()]
+    assert len(gone) == 1
+
+
+def test_workspace_removed_mid_get_is_never_recreated(tmp_path, monkeypatch):
+    """The folder vanishing between get()'s isdir check and the reopen."""
+    ws = tmp_path / "wt"
+    ws.mkdir()
+    databases = WorkspaceDatabases()
+    db = databases.get(str(ws))
+    conn = db._conn
+
+    ws.rename(tmp_path / "wt-moved-away")
+    monkeypatch.setattr(WorkspaceDatabases, "_canonical", staticmethod(lambda p: p))
+
+    assert databases.get(str(ws)) is None
+    assert not ws.exists()
     assert db._conn is conn
