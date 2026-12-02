@@ -674,6 +674,22 @@ const rolePickerShown = computed(
 const roleLabel = computed(
   () => props.roles?.find((r) => r.key === props.roleKey)?.label ?? props.roleKey
 )
+
+/** A narrow CLI header folds its controls (role, loop, ask several, view
+ *  toggle, readback, mute) behind "…"; this counts the ones it would fold. */
+const headerBadgesOpen = ref(false)
+const cliFoldedBadges = computed(() => {
+  if (agentView.value) return 0
+  const live = displayStatus.value !== 'exited' && displayStatus.value !== 'error'
+  return [
+    rolePickerShown.value,
+    live && (!props.loopActive || castableSkills.value.length > 0),
+    !!props.askSeveral && live,
+    !!props.agentKey && props.agentKey !== 'terminal',
+    !!props.readbackAvailable,
+    !!props.muted
+  ].filter(Boolean).length
+})
 const roleChipRef = ref<HTMLElement | null>(null)
 const roleMenuPos = ref<{ left: number; top: number } | null>(null)
 function onRoleMenuOutside(): void { closeRoleMenu() }
@@ -1122,7 +1138,7 @@ onMounted(() => {
 
 <template>
   <div
-    :class="['pane', { 'pane-focus': isFocus, 'pane-selected': isSelected, 'pane-agent': agentView, 'pane-agent-awaiting': agentView && displayStatus === 'awaiting', 'pane-agent-narrow': agentView && agentNarrow, 'agent-badges-open': agentView && agentNarrow && agentBadgesOpen }]"
+    :class="['pane', { 'pane-focus': isFocus, 'pane-selected': isSelected, 'pane-agent': agentView, 'pane-agent-awaiting': agentView && displayStatus === 'awaiting', 'pane-agent-narrow': agentView && agentNarrow, 'agent-badges-open': agentView && agentNarrow && agentBadgesOpen, 'header-badges-open': !agentView && headerBadgesOpen }]"
     :style="agentView ? { '--agent-color': agentView.color } : undefined"
   >
     <button
@@ -1254,6 +1270,7 @@ onMounted(() => {
         <template v-if="!agentView">
         <span
           v-if="loopActive"
+          v-truncate
           class="loop-inline"
           :class="{ waiting: loopWaitUntil != null }"
           role="button"
@@ -1299,6 +1316,7 @@ onMounted(() => {
         <template v-if="!agentView">
         <span
           v-if="loginExpired"
+          v-truncate
           class="login-expired-inline"
           role="button"
           :title="$t('pane.terminal.login-expired-tooltip')"
@@ -1306,6 +1324,7 @@ onMounted(() => {
         >{{ $t('pane.terminal.login-expired-badge') }}</span>
         <span
           v-if="switchInterrupted"
+          v-truncate
           class="switch-interrupted-inline"
           role="button"
           :title="$t('pane.terminal.switch-interrupted-tooltip', { account: switchInterrupted.account })"
@@ -1313,6 +1332,7 @@ onMounted(() => {
         >{{ $t('pane.terminal.switch-interrupted-badge') }}</span>
         <span
           v-if="mcpNeverConnected"
+          v-truncate
           class="mcp-never-connected-inline"
           role="button"
           :title="$t('pane.terminal.mcp-never-connected-tooltip')"
@@ -1321,16 +1341,19 @@ onMounted(() => {
         </template>
         <span
           v-if="exitCode != null && (displayStatus === 'exited' || displayStatus === 'error')"
+          v-truncate
           class="exit-fault-inline"
           :title="$t('pane.terminal.exit-fault-tooltip', { code: exitCode })"
         >{{ $t('pane.terminal.exit-fault-badge', { code: exitCode }) }}</span>
         <span
           v-if="stuckSince != null && displayStatus !== 'exited' && displayStatus !== 'error'"
+          v-truncate
           class="stuck-inline"
           :title="$t('pane.terminal.stuck-tooltip', { minutes: PANE_STUCK_AFTER_MS / 60_000 })"
         >{{ $t('pane.terminal.stuck-badge', { minutes: PANE_STUCK_AFTER_MS / 60_000 }) }}</span>
         <span
           v-if="staleConfig?.length && displayStatus !== 'exited' && displayStatus !== 'error'"
+          v-truncate
           class="stale-config-inline"
           role="button"
           data-testid="stale-config-badge"
@@ -1343,6 +1366,7 @@ onMounted(() => {
         >{{ $t('pane.terminal.stale-config-badge') }}</span>
         <span
           v-if="updateAvailable && !agentView"
+          v-truncate
           class="update-available-inline"
           role="button"
           data-testid="update-available-badge"
@@ -1352,6 +1376,7 @@ onMounted(() => {
         <template v-if="!agentView">
         <span
           v-if="usageLimitHit"
+          v-truncate
           class="usage-limit-inline"
           role="button"
           :title="usageLimitUntil != null
@@ -1363,6 +1388,7 @@ onMounted(() => {
           : $t('pane.terminal.usage-limit-badge-unknown') }}</span>
         <span
           v-if="usageLimitHit && quotaSwitchOffered && !remote"
+          v-truncate
           class="usage-limit-switch"
           role="button"
           data-testid="usage-limit-switch"
@@ -1383,6 +1409,7 @@ onMounted(() => {
         />
         <PaneGuardBadge :pane-id="paneId" :compact="loginExpired && usageLimitHit" />
         <span
+          v-truncate
           class="status"
           :data-status="displayStatus"
           :style="statusBadgeVars"
@@ -1471,6 +1498,16 @@ onMounted(() => {
           >{{ $t('pane.rich.rich') }}</button>
         </div>
         <PaneChannelButton :pane-id="paneId" :pane-name="title" :agent-key="agentKey" />
+        <button
+          v-if="cliFoldedBadges > 0"
+          type="button"
+          class="header-more"
+          data-testid="header-more-badges"
+          :aria-expanded="headerBadgesOpen ? 'true' : 'false'"
+          :title="$t('agentPane.header.more-badges', { n: cliFoldedBadges })"
+          :aria-label="$t('agentPane.header.more-badges', { n: cliFoldedBadges })"
+          @click.stop="headerBadgesOpen = !headerBadgesOpen"
+        >…</button>
         <template v-if="agentView">
         <span
           v-if="agentNextRun"
@@ -2359,6 +2396,86 @@ onMounted(() => {
 .pane.pane-agent-narrow:not(.agent-badges-open) .header-main :deep(.pane-guard) { display: none; }
 .pane.pane-agent-narrow .header-main > .agent-more-badges { order: 5; }
 .pane.pane-agent-narrow.agent-badges-open .header-main { flex-wrap: wrap; }
+/* CLI pane header, ranked: name > status > account > chat > warnings > the
+   rest. The row never runs under the corner buttons, the name keeps a readable
+   width, and as the header narrows the extras give way in three steps:
+   warnings drop to their icon, the controls fold behind "…", then the chat
+   chip keeps only its icon. Every folded label stays in its tooltip. */
+.pane:not(.pane-agent) .header-main { min-width: 0; overflow: hidden; }
+.pane:not(.pane-agent) .header-main > .title { flex: 1 1 min(7em, 40%); min-width: min(7em, 40%); max-width: max-content; }
+.pane:not(.pane-agent) .header-sub { color: var(--text-muted); }
+/* Text notices give way before the name and the primary badges: they shrink
+   to their leading mark plus an ellipsis, the full text in the tooltip. */
+.pane:not(.pane-agent) .header-main > .loop-inline,
+.pane:not(.pane-agent) .header-main > .login-expired-inline,
+.pane:not(.pane-agent) .header-main > .switch-interrupted-inline,
+.pane:not(.pane-agent) .header-main > .mcp-never-connected-inline,
+.pane:not(.pane-agent) .header-main > .exit-fault-inline,
+.pane:not(.pane-agent) .header-main > .stuck-inline,
+.pane:not(.pane-agent) .header-main > .stale-config-inline,
+.pane:not(.pane-agent) .header-main > .update-available-inline,
+.pane:not(.pane-agent) .header-main > .usage-limit-inline,
+.pane:not(.pane-agent) .header-main > .usage-limit-switch {
+  /* Sized from a small basis up to its full text, so a wrapping (opened)
+     header lays them out from the basis instead of breaking the line. */
+  flex: 1 1 2.6em;
+  min-width: 2.6em;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.header-more {
+  display: none;
+  flex: none;
+  font: inherit;
+  font-size: var(--font-3xs);
+  line-height: 1;
+  padding: 2px 6px;
+  border: 1px solid var(--border-muted);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.header-more:hover,
+.header-more[aria-expanded='true'] { color: var(--text-primary); background: var(--bg-muted); }
+@container cli-pane-header (max-width: 1000px) {
+  .pane:not(.pane-agent) .header-main :deep(.pgd-label),
+  .pane:not(.pane-agent) .header-main :deep(.cli-risk-label),
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip-level) { display: none; }
+  .pane:not(.pane-agent) .header-main :deep(.pgd-badge),
+  .pane:not(.pane-agent) .header-main :deep(.cli-risk-inline) { padding: 1px 2px; }
+}
+@container cli-pane-header (max-width: 820px) {
+  .pane:not(.pane-agent) .header-main { gap: 6px; }
+  .pane:not(.pane-agent) .header-more { display: inline-flex; order: 1; }
+  .pane:not(.pane-agent) .header-main > .role-chip,
+  .pane:not(.pane-agent) .header-main :deep(.ps-anchor),
+  .pane:not(.pane-agent) .header-main > .multi-answer-btn,
+  .pane:not(.pane-agent) .header-main > .rich-toggle,
+  .pane:not(.pane-agent) .header-main > .readback-toggle,
+  .pane:not(.pane-agent) .header-main > .muted-inline { order: 3; }
+  .pane:not(.pane-agent):not(.header-badges-open) .header-main > .role-chip,
+  .pane:not(.pane-agent):not(.header-badges-open) .header-main :deep(.ps-anchor),
+  .pane:not(.pane-agent):not(.header-badges-open) .header-main > .multi-answer-btn,
+  .pane:not(.pane-agent):not(.header-badges-open) .header-main > .rich-toggle,
+  .pane:not(.pane-agent):not(.header-badges-open) .header-main > .readback-toggle,
+  .pane:not(.pane-agent):not(.header-badges-open) .header-main > .muted-inline { display: none; }
+  .pane.header-badges-open .header-main { flex-wrap: wrap; row-gap: 2px; }
+  /* Opened, the folded controls get a row of their own under the badges. */
+  .pane.header-badges-open .header-main::after { content: ''; order: 2; flex-basis: 100%; }
+}
+@container cli-pane-header (max-width: 520px) {
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip-label),
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip-x) { display: none; }
+  .pane:not(.pane-agent) .header-main { gap: 4px; }
+  .pane:not(.pane-agent) .header-main :deep(.pane-channel),
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip) { flex-shrink: 0; }
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip) { padding: 1px 6px; }
+  /* Last to give way: a long status word (de-DE "IM LEERLAUF") ellipsizes
+     rather than push the chat and "…" buttons out of the row. */
+  .pane:not(.pane-agent) .header-main > .status { flex-shrink: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+}
 .xterm-host.agent-with-panel { margin-right: 200px; }
 .xterm-host.agent-panel-folded { margin-right: 18px; }
 .xterm-host.drag-over,
