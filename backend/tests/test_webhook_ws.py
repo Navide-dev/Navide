@@ -356,8 +356,10 @@ class TestStartup:
         await webhook_ws.shutdown()
         real = webhook_ws.webhook_listener.WebhookListener.start
 
+        # A start far slower than the bound below: waiting on it could not pass,
+        # and startup's own work on a loaded runner stays well inside the bound.
         def slow(self) -> None:
-            _time.sleep(1.0)
+            _time.sleep(3.0)
             real(self)
 
         monkeypatch.setattr(app_module, "database", env.store.db)
@@ -365,8 +367,8 @@ class TestStartup:
         monkeypatch.setattr(webhook_ws.webhook_listener.WebhookListener, "start", slow)
         began = _time.monotonic()
         await webhook_ws.startup()
-        assert _time.monotonic() - began < 0.5
-        await settled(lambda: webhook_ws._listener is not None)
+        assert _time.monotonic() - began < 1.5
+        await settled(lambda: webhook_ws._listener is not None, timeout=10.0)
         assert (await call("webhook.status"))["payload"]["listening"] is True
 
 

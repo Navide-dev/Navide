@@ -57,6 +57,15 @@ describe('ui.pane.open', () => {
     expect(answer).toBeLessThan(body.indexOf('realizeRestoredPane('))
   })
 
+  it('waits out a realize still running before answering an already-open pane', () => {
+    // A live reattach marks the pane realized before it records the launched session; the
+    // wait itself is unit-tested in lib/__tests__/paneOpenAnswer.test.ts.
+    const body = command('ui.pane.open')
+    const wait = body.indexOf('await realizeSettled(pane, (id) => restoringPanePromises.get(id))')
+    expect(wait).toBeGreaterThan(-1)
+    expect(wait).toBeLessThan(body.indexOf("reason: 'already-open'"))
+  })
+
   it('reports the id the restored pane is known by now', () => {
     // A restore rebuilds the pane under a fresh runtime id; the old id is an
     // alias. Looking the pane up by the old id alone would answer realized
@@ -108,7 +117,12 @@ describe('performRealizeRestoredPane', () => {
 
   it('takes the explicit decision instead of asking the workspace-wide question', () => {
     const body = fn('performRealizeRestoredPane')
-    expect(body).toContain('opts?.explicit\n      ? explicitRestoreDecision(session)\n      : await restoreSessionDecision(session, batch, true)')
+    expect(body).toContain('opts?.explicit\n        ? explicitRestoreDecision(session)\n        : await restoreSessionDecision(session, batch, true)')
+  })
+
+  it('reattaches a live CLI without asking for a decision', () => {
+    const body = fn('performRealizeRestoredPane')
+    expect(body).toContain("opts?.liveReattach\n      ? 'resume'")
   })
 
   it('answers with an outcome on every exit', () => {

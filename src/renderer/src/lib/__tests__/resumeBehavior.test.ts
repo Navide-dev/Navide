@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  COLD_RESTORE_LAUNCH_STORAGE_KEY,
+  CURRENT_LAUNCH_ID_SETTING_KEY,
   createWorkspaceRestoreSession,
+  liveReattachCandidates,
+  noteColdRestore,
   explicitRestoreDecision,
   normalizeAutoResumeOnReconnect,
   normalizeResumeBehavior,
@@ -107,6 +111,74 @@ describe('restoreScopeTargetIds', () => {
         expect(restoreScopeTargetIds({ ...opts, liveAtLastLaunchIds })).toEqual(restoreScopeTargetIds(opts))
       }
     }
+  })
+})
+
+describe('noteColdRestore', () => {
+  // sessionStorage survives a window reload and nothing else, so a cold restore
+  // the same window already ran in THIS launch means the reload case: the
+  // backend kept every CLI, and true placeholders must stay placeholders.
+  const memory = (): Pick<Storage, 'getItem' | 'setItem'> & { data: Map<string, string> } => {
+    const data = new Map<string, string>()
+    return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => { data.set(k, v) } }
+  }
+
+  it('reads the backend launch id key', () => {
+    expect(CURRENT_LAUNCH_ID_SETTING_KEY).toBe('agentTeam.launchId')
+  })
+
+  it('is a first open, then a reload, within one launch', () => {
+    const store = memory()
+    expect(noteColdRestore(store, '/ws', 'L1')).toBe(false)
+    expect(noteColdRestore(store, '/ws', 'L1')).toBe(true)
+  })
+
+  it('keeps workspaces apart and starts over in a new launch', () => {
+    const store = memory()
+    noteColdRestore(store, '/ws', 'L1')
+    expect(noteColdRestore(store, '/other', 'L1')).toBe(false)
+    expect(noteColdRestore(store, '/ws', 'L2')).toBe(false)
+    expect(noteColdRestore(store, '/ws', 'L2')).toBe(true)
+    expect(noteColdRestore(store, '/other', 'L2')).toBe(false)
+  })
+
+  it('treats an unknown launch or unusable storage as a first open', () => {
+    const store = memory()
+    expect(noteColdRestore(store, '/ws', '')).toBe(false)
+    expect(noteColdRestore(store, '/ws', '')).toBe(false)
+    expect(store.data.size).toBe(0)
+    expect(noteColdRestore(null, '/ws', 'L1')).toBe(false)
+    const broken = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
+    expect(noteColdRestore(broken, '/ws', 'L1')).toBe(false)
+    const garbage = memory()
+    garbage.data.set(COLD_RESTORE_LAUNCH_STORAGE_KEY, '{not json')
+    expect(noteColdRestore(garbage, '/ws', 'L1')).toBe(false)
+    expect(noteColdRestore(garbage, '/ws', 'L1')).toBe(true)
+  })
+})
+
+describe('liveReattachCandidates', () => {
+  // The backend decides which of these still has a CLI (terminal.alive). A
+  // missing `terminal-pty:` hint must not drop a pane: on macOS a reload found
+  // none for two live panes and left them as placeholders.
+  const placeholder = (id: string, ws = '/ws') => ({ id, workspacePath: ws, realized: false, deferredRestore: {} })
+  const described: Record<string, { sessionId: string; ptyId: string } | null> = {
+    m1: { sessionId: 'S1', ptyId: 'pty-1' },
+    m2: { sessionId: 'S2', ptyId: '' },
+    ssh: null,
+  }
+
+  it('lists every pending placeholder it can describe, with or without a PTY hint', () => {
+    const panes = [placeholder('m1'), placeholder('m2'), placeholder('ssh')]
+    expect(liveReattachCandidates(panes, '/ws', (p) => described[p.id] ?? null)).toEqual([
+      { paneId: 'm1', sessionId: 'S1', ptyId: 'pty-1' },
+      { paneId: 'm2', sessionId: 'S2', ptyId: '' },
+    ])
+  })
+
+  it('skips realized panes and other workspaces', () => {
+    const panes = [{ ...placeholder('m1'), realized: true }, placeholder('m2', '/elsewhere')]
+    expect(liveReattachCandidates(panes, '/ws', (p) => described[p.id] ?? null)).toEqual([])
   })
 })
 

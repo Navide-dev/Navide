@@ -11429,6 +11429,92 @@ async def terminal_reattach(session: "Session", msg_id: str, msg_type: str, payl
     )
 
 
+def _live_terminal_for_pane(session: "Session", cand: dict, workspace_path: str) -> str:
+    """The one live terminal that is this placeholder's CLI, or "" when there is
+    none or more than one. Only PTYs nobody else holds, in the same workspace and
+    of the same agent, that the window's own hint names or that carry the pane's
+    id (directly or through the alias table) or its launch session id."""
+    from . import agent_messaging, app
+
+    stored_sessions = session.terminals._sessions  # noqa: SLF001
+    pane_id = str(cand.get("pane_id") or "")
+    session_id = str(cand.get("session_id") or "")
+    agent_key = str(cand.get("agent_key") or "")
+    hint = str(cand.get("pty_id") or "")
+    ws = os.path.realpath(workspace_path) if workspace_path else ""
+
+    def eligible(stored: Any) -> bool:
+        if stored is None or stored.closed:
+            return False
+        owner = app._PTY_OWNERS.get(stored.id)
+        if owner is not None and owner is not session:
+            return False  # another window's PTY
+        if agent_key and (stored.agent_key or "") != agent_key:
+            return False
+        stored_ws = (getattr(stored, "metadata", None) or {}).get("workspace_path") or stored.cwd
+        return not ws or os.path.realpath(str(stored_ws)) == ws
+
+    if hint and eligible(stored_sessions.get(hint)):
+        return hint
+    if not pane_id:
+        return ""
+
+    def carries_pane(stored: Any) -> bool:
+        current = str(getattr(stored, "pane_id", "") or "")
+        seen: set[str] = set()
+        while current and current not in seen:
+            if current == pane_id:
+                return True
+            seen.add(current)
+            current = agent_messaging.resolve_alias(current)
+        return False
+
+    def carries_session(stored: Any) -> bool:
+        if not session_id:
+            return False
+        metadata = getattr(stored, "metadata", None) or {}
+        if metadata.get("explicit_session_id") == session_id:
+            return True
+        return app._resume_id_for_agent(stored.agent_key or "", stored.command) == session_id
+
+    matches = [
+        tid for tid, stored in stored_sessions.items()
+        if eligible(stored) and (carries_pane(stored) or carries_session(stored))
+    ]
+    return matches[0] if len(matches) == 1 else ""
+
+
+@handler("terminal.alive")
+async def terminal_alive(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    # Which PTYs are still running, by id or by the placeholder they belong to.
+    # A read, unlike terminal.reattach: nothing is claimed and nothing is
+    # redrawn. A reloaded window asks first so that it takes back only CLIs that
+    # exist and never starts one in their place.
+    ids = payload.get("terminal_session_ids", []) if isinstance(payload, dict) else None
+    panes = payload.get("panes", []) if isinstance(payload, dict) else None
+    if not isinstance(ids, list) or not isinstance(panes, list) or not all(isinstance(p, dict) for p in panes):
+        await session.send_json(
+            make_error(msg_id, msg_type, "BAD_REQUEST", "terminal.alive needs terminal_session_ids or panes")
+        )
+        return
+    stored_sessions = session.terminals._sessions  # noqa: SLF001
+    alive = [
+        tid for tid in (str(x) for x in ids)
+        if (stored := stored_sessions.get(tid)) is not None and not stored.closed
+    ]
+    workspace_path = str(payload.get("workspace_path") or "")
+    by_pane: dict[str, str] = {}
+    claimed: set[str] = set()
+    for cand in panes:
+        tid = _live_terminal_for_pane(session, cand, workspace_path)
+        pane_id = str(cand.get("pane_id") or "")
+        # One PTY is one pane's: a second placeholder naming it gets nothing.
+        if tid and pane_id and tid not in claimed:
+            by_pane[pane_id] = tid
+            claimed.add(tid)
+    await session.send_json(make_response(msg_id, msg_type, {"alive": alive, "panes": by_pane}))
+
+
 @handler("terminal.redraw")
 async def terminal_redraw(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     # One-shot SIGWINCH nudge so a TUI repaints cleanly after a resize
@@ -13621,6 +13707,9 @@ async def agent_msg_register(session: "Session", msg_id: str, msg_type: str, pay
     aliased = agent_messaging.add_aliases(pane_id, former_pane_ids, workspace_path)
     if aliased:
         await _commander_follow_rebuild(pane_id, aliased)
+        from .mcp_server import wiring as mcp_server_wiring
+
+        await asyncio.to_thread(mcp_server_wiring.rebind_spawn_configs, pane_id, aliased)
     # A register is also how a rename and a post-reconnect re-mirror arrive, so
     # this is the single point where the remote roster learns about all three.
     server_link.roster_changed()

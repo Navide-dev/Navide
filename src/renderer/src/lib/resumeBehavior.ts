@@ -13,6 +13,8 @@ export const RESTORE_SCOPE_SETTING_KEY = 'agentTeam.restoreScope'
 /** The launch before this one, as the backend rotated it at startup
  *  (backend/agent_team_backend/launch_id.py). "" = not known. */
 export const PREVIOUS_LAUNCH_ID_SETTING_KEY = 'agentTeam.previousLaunchId'
+/** This launch, as the backend drew it at startup. "" = not known. */
+export const CURRENT_LAUNCH_ID_SETTING_KEY = 'agentTeam.launchId'
 /** Whether a pane whose PTY died with the backend is resumed automatically
  *  once the backend comes back. */
 export const AUTO_RESUME_ON_RECONNECT_SETTING_KEY = 'agentTeam.autoResumeOnReconnect'
@@ -115,6 +117,62 @@ export function normalizeRestoreScope(v: unknown): RestoreScope {
 export function wasLiveAtLastLaunch(saved: { last_live_launch?: string }, previousLaunchId: unknown): boolean {
   return typeof previousLaunchId === 'string' && previousLaunchId !== '' &&
     saved.last_live_launch === previousLaunchId
+}
+
+/** sessionStorage key: per workspace, the launch in which this window last ran
+ *  a cold restore. sessionStorage outlives a window reload and nothing else. */
+export const COLD_RESTORE_LAUNCH_STORAGE_KEY = 'agentTeam.coldRestoreLaunch'
+
+/** Record a cold restore of `workspacePath` in this launch; true when this
+ *  window already ran one in the same launch — a reload. A reload kept the
+ *  backend and every CLI in it: the placeholders it rebuilt are either CLIs to
+ *  take back or panes the user had left closed, never a restore to run again.
+ *  An unknown launch or unusable storage reads as a first open (the restore
+ *  behaves as it always did). */
+export function noteColdRestore(
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null,
+  workspacePath: string,
+  launchId: unknown,
+): boolean {
+  if (!storage || typeof launchId !== 'string' || launchId === '') return false
+  try {
+    let seen: Record<string, unknown> = {}
+    try {
+      const parsed: unknown = JSON.parse(storage.getItem(COLD_RESTORE_LAUNCH_STORAGE_KEY) ?? '{}')
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) seen = parsed as Record<string, unknown>
+    } catch { /* unreadable record: start a new one */ }
+    if (seen[workspacePath] === launchId) return true
+    seen[workspacePath] = launchId
+    storage.setItem(COLD_RESTORE_LAUNCH_STORAGE_KEY, JSON.stringify(seen))
+    return false
+  } catch {
+    return false
+  }
+}
+
+/** Pending placeholders of one workspace that a reload may take back, each
+ *  with its launch session id and the PTY id this window remembers for it ('' =
+ *  none). A missing hint does not drop a pane: the backend matches it to its
+ *  live terminal by pane id and session id (terminal.alive). `describe` returns
+ *  null for a pane a reload must leave alone. */
+export function liveReattachCandidates<P extends {
+  id: string
+  workspacePath: string
+  realized?: boolean
+  deferredRestore?: unknown
+}>(
+  panes: readonly P[],
+  workspacePath: string,
+  describe: (pane: P) => { sessionId: string; ptyId: string } | null,
+): { paneId: string; sessionId: string; ptyId: string }[] {
+  const pending = new Set(pendingRestorePaneIds(panes, workspacePath))
+  const out: { paneId: string; sessionId: string; ptyId: string }[] = []
+  for (const pane of panes) {
+    if (!pending.has(pane.id)) continue
+    const d = describe(pane)
+    if (d) out.push({ paneId: pane.id, sessionId: d.sessionId, ptyId: d.ptyId })
+  }
+  return out
 }
 
 /** Whether a saved pane is left for the user to open after a restart, whatever

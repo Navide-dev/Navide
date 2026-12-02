@@ -205,7 +205,13 @@ pytestmark = pytest.mark.asyncio
 #: the cli_get_status description says which account a claude pane runs on and
 #: whether it follows, and cli_open_agent's that the built-in Default can be
 #: chosen once it has a folder of its own. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "1d9f4fc584090e65e00a560f5441f032248c1dcf1d3f2896d1d0c9733a684430"
+#: Re-pinned for 0.2.52 pane_id-only addressing (previous pin 1d9f4fc5…): the
+#: name argument of cli_send, cli_send_and_wait, cli_read_log, cli_get_status,
+#: cli_wait_idle, cli_interrupt, cli_answer_prompt, cli_place_pane,
+#: cli_close_agent and cli_reclaim_agent (`to` / `target`) is no longer
+#: required and defaults to "", since `pane_id` alone names the pane. Only
+#: those schemas changed; no description did.
+MAIN_TOOLS_LIST_SHA256 = "a44782a46458025d10f119e071288f07a759cc52437cbf922550bb0e854fdddd"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -498,7 +504,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.51 commanders (previous pin 6eeaee6e…).
 #: Re-pinned with MAIN for 0.2.51 heavy-job deferral (previous pin 3809ace6…).
 #: Re-pinned with MAIN for 0.2.51 one login per claude account (previous pin aec75010…).
-ACP_ON_TOOLS_LIST_SHA256 = "6c99e94e07c6c39a4d714da7b695e8619531b235407d91b0d9cba9e12f1f66de"
+#: Re-pinned with MAIN for 0.2.52 pane_id-only addressing (previous pin 6c99e94e…).
+ACP_ON_TOOLS_LIST_SHA256 = "e0c4e97a1193371d3061178a93d673bbd0e2caff6e75ad8db331719bb5591563"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

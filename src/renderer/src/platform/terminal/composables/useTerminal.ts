@@ -2850,6 +2850,11 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     term.write(TERMINAL_MOUSE_MODE_RESET)
     sessionId.value = prev
     status.value = 'running'
+    // The backend just reported this PTY alive: its CLI is past boot. Waiting
+    // for its first byte instead kept an idle CLI, which prints nothing until
+    // spoken to, on 'starting' for good, and the messaging gate holds every
+    // message to a 'starting' pane.
+    lastRawActivityAt.value = Date.now()
     if (reattachOpts?.agentKey) activeAgentKey = reattachOpts.agentKey
     bindSessionHandlers()
     pendingReattachRedraw = true      // reconciler repaints once the width is settled
@@ -3364,6 +3369,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // Use the stable CLI session id as the reattach key when provided, so the
     // lookup below survives a reload (paneId does not).
     if (opts.resumeKey) persistKey = opts.resumeKey
+    if (opts.reattachPtyId) rememberSessionId(opts.reattachPtyId)
     isSignInPane = !!(opts.isLogin || opts.loginProfileId)
     // Snapshot the pane's previous PTY id NOW — tryReattach clears it when the
     // PTY is gone. Passed to terminal.create as replaces_terminal_id so the
@@ -3381,6 +3387,14 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     if (!opts.skipReattach && await tryReattach()) {
       if (activeCreateGeneration === createGeneration) activeCreateGeneration = null
       startingStartedAt.value = null
+      return
+    }
+    if (opts.reattachOnly) {
+      if (activeCreateGeneration === createGeneration) activeCreateGeneration = null
+      startingStartedAt.value = null
+      status.value = 'error'
+      error.value = 'The CLI this pane was reattaching to is no longer running.'
+      term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
       return
     }
     if (activeCreateGeneration !== createGeneration || isDisposed) return

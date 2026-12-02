@@ -40,11 +40,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape as html_escape
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Annotated, Any, Awaitable, Callable
 from urllib.parse import unquote
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.types import Receive, Scope, Send
@@ -472,6 +473,17 @@ _QUALIFIED_TARGET_REQUIRED = (
     'a caller with no pane identity must address a pane as "<folder>/<pane>" '
     "— call cli_list_targets for the qualified address"
 )
+
+#: The name argument (`to` / `target`) of a tool that also takes `pane_id`:
+#: optional in the schema, since `pane_id` alone addresses a pane, yet with no
+#: Python default, so the positional order of existing calls is unchanged.
+PaneAddress = Annotated[str, Field(default="")]
+
+_ADDRESS_REQUIRED = {
+    "ok": False,
+    "error": "no pane named — pass a name (`to` / `target`) or a `pane_id`; cli_list_targets lists both",
+    "error_code": "target-required",
+}
 
 
 _log = logging.getLogger(__name__)
@@ -2463,6 +2475,13 @@ async def _open_placeholder(entry: Any, *, require_resume: bool = False) -> dict
         action="ui.pane.open",
         args=args,
     )
+    if _window_lost_id(ui):
+        # The window's own restore rebuilt the pane under a fresh id before the
+        # mirror reached this backend (a slow machine: tens of ms). Its register
+        # with the old id as a former id is on the way; open it by that id.
+        successor = await _await_successor(entry.pane_id)
+        if successor is not None:
+            return await _open_placeholder(successor, require_resume=require_resume)
     outcome = (ui.get("result") or {}) if ui.get("ok") else {}
     if not ui.get("ok") or not outcome.get("realized"):
         return {
@@ -2480,6 +2499,34 @@ async def _open_placeholder(entry: Any, *, require_resume: bool = False) -> dict
         # that does not say). A caller that must have the saved conversation checks this.
         "launched_session_id": outcome.get("launchedSessionId"),
     }
+
+
+#: How long an open refused for an id the window no longer holds waits for the
+#: window to mirror the pane under its new id (the alias), before giving up.
+_OPEN_SUCCESSOR_WAIT_S = 5.0
+_OPEN_SUCCESSOR_POLL_S = 0.05
+
+
+def _window_lost_id(ui: dict[str, Any]) -> bool:
+    """Whether ui.pane.open was refused because the window holds no pane under that id
+    (the renderer's ``unknown pane <id>``)."""
+    return not ui.get("ok") and str(ui.get("error") or "").startswith("unknown pane")
+
+
+async def _await_successor(pane_id: str) -> Any | None:
+    """The online pane that took over ``pane_id`` (an alias), waited for up to
+    _OPEN_SUCCESSOR_WAIT_S; None when none appears."""
+    from agent_team_backend import agent_messaging
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _OPEN_SUCCESSOR_WAIT_S
+    while True:
+        entry = agent_messaging.current(pane_id)
+        if entry is not None and entry.pane_id != pane_id and not entry.offline:
+            return entry
+        if loop.time() >= deadline:
+            return None
+        await asyncio.sleep(_OPEN_SUCCESSOR_POLL_S)
 
 
 #: Reserved `to:` value that fans a message out to the sender's own tab group.
@@ -2729,7 +2776,7 @@ async def _dispatch_delivery(
 
 @server.tool()
 async def cli_send(
-    to: str,
+    to: PaneAddress,
     text: str,
     ctx: Context,
     wait_for_delivery_s: float = 0.0,
@@ -2986,6 +3033,8 @@ async def _send(
     send_kind = "ack" if kind == "ack" else ""
     me = caller.pane_id if caller.kind == "pane" else ""
     target_id = (pane_id or "").strip()
+    if not target_id and not (to or "").strip():
+        return dict(_ADDRESS_REQUIRED)
     prefill_only = {
         "ok": False,
         "error": "submit: false prefills a command for the user — it applies to one terminal pane on this machine only",
@@ -4323,6 +4372,8 @@ def _resolve_pane_target(
     from agent_team_backend import agent_messaging
 
     ident = (pane_id or "").strip()
+    if not ident and not (target or "").strip():
+        return None, dict(_ADDRESS_REQUIRED)
     if ident:
         result = agent_messaging.resolve_pane_id(me, ident)
         if result.pane is None:
@@ -4348,7 +4399,7 @@ def _resolve_pane_target(
 
 @server.tool()
 async def cli_read_log(
-    target: str,
+    target: PaneAddress,
     ctx: Context,
     tail_lines: int = 200,
     since: int | None = None,
@@ -4470,7 +4521,7 @@ async def _cached_usage_snapshot(agent_key: str) -> dict[str, Any] | None:
 
 
 @server.tool()
-async def cli_get_status(target: str, ctx: Context, pane_id: str = "") -> dict[str, Any]:
+async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -> dict[str, Any]:
     """Report whether a CLI pane is busy and its most recent activity.
 
     `target` uses the same addressing as cli_send, and `pane_id` names one
@@ -4899,7 +4950,7 @@ def _ui_status_is_idle(payload: dict[str, Any]) -> bool:
 
 @server.tool()
 async def cli_wait_idle(
-    target: str, ctx: Context, timeout_s: float = 60.0, pane_id: str = ""
+    target: PaneAddress, ctx: Context, timeout_s: float = 60.0, pane_id: str = ""
 ) -> dict[str, Any]:
     """Block until a CLI pane goes idle, or a timeout passes.
 
@@ -5087,7 +5138,7 @@ async def cli_wait_idle(
 
 # ── Interrupting another pane ────────────────────────────────────────────
 @server.tool()
-async def cli_interrupt(target: str, ctx: Context, pane_id: str = "") -> dict[str, Any]:
+async def cli_interrupt(target: PaneAddress, ctx: Context, pane_id: str = "") -> dict[str, Any]:
     """Ask a CLI pane to stop what it is doing, without closing it.
 
     This presses that CLI's interrupt key in its terminal — Ctrl-C for most
@@ -5263,7 +5314,7 @@ def _answer_refusal(pane: Any, code: str, error: str, **extra: Any) -> dict[str,
 
 @server.tool()
 async def cli_answer_prompt(
-    target: str, answer: str, prompt_fingerprint: str, ctx: Context, pane_id: str = ""
+    target: PaneAddress, answer: str, prompt_fingerprint: str, ctx: Context, pane_id: str = ""
 ) -> dict[str, Any]:
     """Answer another CLI pane's permission prompt or option menu, as an agent.
 
@@ -5419,7 +5470,7 @@ async def cli_answer_prompt(
 
 @server.tool()
 async def cli_place_pane(
-    target: str,
+    target: PaneAddress,
     ctx: Context,
     pane_id: str = "",
     run_group_id: str | None = None,
@@ -5655,7 +5706,7 @@ async def _send_and_wait_remote(
 
 @server.tool()
 async def cli_send_and_wait(
-    to: str,
+    to: PaneAddress,
     text: str,
     ctx: Context,
     timeout_s: float = 60.0,
@@ -8922,7 +8973,7 @@ async def prompt_list(ctx: Context, id: str = "") -> dict[str, Any]:
 
 # ── Closing another pane ─────────────────────────────────────────────────────
 @server.tool()
-async def cli_close_agent(target: str, ctx: Context, pane_id: str = "") -> dict[str, Any]:
+async def cli_close_agent(target: PaneAddress, ctx: Context, pane_id: str = "") -> dict[str, Any]:
     """Close a CLI pane: the other half of cli_open_agent.
 
     THIS ENDS THE OTHER AGENT'S WORK. The pane and its PTY go away, whatever
@@ -9026,7 +9077,7 @@ async def cli_close_agent(target: str, ctx: Context, pane_id: str = "") -> dict[
 
 # ── Reclaiming another pane ──────────────────────────────────────────────────
 @server.tool()
-async def cli_reclaim_agent(target: str, ctx: Context, pane_id: str = "") -> dict[str, Any]:
+async def cli_reclaim_agent(target: PaneAddress, ctx: Context, pane_id: str = "") -> dict[str, Any]:
     """Reclaim a finished CLI pane: end its CLI process, keep the pane.
 
     The pane stays where it is as a click-to-resume card holding its

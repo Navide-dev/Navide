@@ -324,9 +324,12 @@ import {
   RESUME_INTERRUPTED_ON_LAUNCH_SETTING_KEY,
   RESTORE_SCOPE_SETTING_KEY,
   PREVIOUS_LAUNCH_ID_SETTING_KEY,
+  CURRENT_LAUNCH_ID_SETTING_KEY,
   createWorkspaceRestoreSession,
   explicitRestoreDecision,
   interruptedRestoreTargetIds,
+  liveReattachCandidates,
+  noteColdRestore,
   normalizeAutoResumeOnReconnect,
   normalizeResumeInterruptedOnLaunch,
   opensOnlyOnRequest,
@@ -347,8 +350,8 @@ import {
 } from './lib/resumeBehavior'
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
 import { requestAgentPush } from './lib/agentPushRequest'
-import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, sessionHeldElsewhere, type SessionHolder } from './lib/paneOpenAnswer'
-import { flushSettingsOnExit, initSettingsBackend, onSettingsChanged, settingsGet, settingsRemove, settingsSet } from '@navide/plugin-ui/shared'
+import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, realizeSettled, sessionHeldElsewhere, type SessionHolder } from './lib/paneOpenAnswer'
+import { flushSettingsOnExit, initSettingsBackend, onSettingsChanged, settingsGet, settingsReady, settingsRemove, settingsSet } from '@navide/plugin-ui/shared'
 import { cliPermissionKey, launchBypassState, parseCliPermissionMode, skipPermissionFlagFor } from '@navide/plugin-shell'
 import { chooseLaunchCommand, cliCommandKey, cliEnvKey, spawnEnvOverride, type LaunchCommandSource } from '@navide/plugin-shell'
 import { useLayoutStore } from './layout/useLayoutStore'
@@ -8689,6 +8692,11 @@ interface SpawnInternal {
   sshResume?: boolean
   /** Runtime-only restore marker kept on replacement panes until first output. */
   restoring?: boolean
+  /** Take back a PTY that kept running across a window reload, or stop: never
+   *  create one (TerminalSpawnOptions.reattachOnly). */
+  reattachOnly?: boolean
+  /** The PTY the backend matched to this pane (TerminalSpawnOptions.reattachPtyId). */
+  reattachPtyId?: string
 }
 
 // Vendors whose fresh panes get an `at-pane:` session marker (declared per
@@ -8777,6 +8785,20 @@ async function sendSessionMarkerBootstrap(pane: ActivePane, tag: string): Promis
     pipelineLog(`${tag} ⚠ session marker send failed — resume id may stay unknown`)
     return false
   }
+}
+
+/** Workspaces in which this page started a CLI outside a restore. */
+const spawnedFreshThisPage = new Set<string>()
+
+/** Record that this window has `workspacePath` open in this launch, so its
+ *  next reload reads as one. A workspace opened with no project runs no cold
+ *  restore, and that restore was the only other place this was recorded. */
+function noteFreshSpawn(workspacePath: string): void {
+  if (!workspacePath || !isLocalWorkspace(workspacePath)) return
+  spawnedFreshThisPage.add(workspacePath)
+  let storage: Storage | null = null
+  try { storage = sessionStorage } catch { return }
+  noteColdRestore(storage, workspacePath, settingsGet<unknown>(CURRENT_LAUNCH_ID_SETTING_KEY, ''))
 }
 
 async function spawnPane(opts: SpawnInternal): Promise<string | null> {
@@ -8951,6 +8973,10 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
   } else {
     panes.value.push(pane)
   }
+  // A restore realize carries the placeholder's former id and is no proof the
+  // workspace was open here before: on a reload the focused pane realizes
+  // before the cold restore decides whether it is a reload.
+  if (!opts.formerPaneIds?.length) noteFreshSpawn(opts.workspacePath)
 
   // Inter-CLI messaging: give every CLI pane an addressable name (restored
   // panes carry their previous name via preferredMessagingName).
@@ -9069,6 +9095,8 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
       isResume: opts.isResume,
       restoreMode: opts.restoreMode,
       skipReattach: opts.restoreMode === 'fresh',
+      reattachOnly: opts.reattachOnly,
+      reattachPtyId: opts.reattachPtyId,
       // A restore's new pane id never stored a PTY id; the former one did.
       // Without it a fresh restore of a pane with no pinned session id (codex
       // before its first turn, a terminal) left the old CLI running.
@@ -12858,6 +12886,9 @@ registerCommand('ui.pane.open', async (args) => {
   if (!pane) throw new Error(`unknown pane ${paneId}`)
   const required = requireResume === true
   if (pane.realized) {
+    // A live reattach (window reopened, CLI kept running) can be mid-realize here: answered
+    // before it records the launched session, a chat's wake read a mismatch and gave up.
+    await realizeSettled(pane, (id) => restoringPanePromises.get(id))
     return paneOpenAnswer({ paneId, reason: 'already-open', realized: true, requireResume: required,
       launchedSessionId: pane.launchedSessionId })
   }
@@ -14593,6 +14624,10 @@ interface RestoredPaneSpawnOptions {
   preserveSessionPointer?: boolean
   replacePaneId?: string
   restoring?: boolean
+  /** See SpawnInternal.reattachOnly. */
+  reattachOnly?: boolean
+  /** See SpawnInternal.reattachPtyId. */
+  reattachPtyId?: string
   /** Check replacement ownership before its new record is persisted. */
   shouldPersist?: (paneId: string) => boolean
 }
@@ -14673,6 +14708,8 @@ async function spawnRestoredPane(opts: RestoredPaneSpawnOptions): Promise<Restor
     formerPaneIds: [saved.pane_id],
     replacePaneId: opts.replacePaneId,
     restoring: opts.restoring,
+    reattachOnly: opts.reattachOnly,
+    reattachPtyId: opts.reattachPtyId,
     // The backend's record of a remote pane: it goes back to its container,
     // or to its SSH host, resuming the CLI's own remote session.
     remote: savedRemoteTarget(saved),
@@ -15701,6 +15738,52 @@ function restoreSessionScopeTargets(session: RestoreSession, trigger: RestoreSes
   })
 }
 
+/** Workspaces this page has run a cold restore for. A second one in the same
+ *  page (the workspace closed and opened again) is not a reload, whatever
+ *  sessionStorage remembers. */
+const coldRestoredThisPage = new Set<string>()
+
+/** Take back, after a window reload, the placeholders whose PTY the backend
+ *  still runs. The backend is asked first (terminal.alive) and the realize is
+ *  reattach-only, so a pane whose CLI is gone stays a placeholder and no CLI
+ *  is ever started here. */
+async function reattachLivePanes(workspacePath: string): Promise<void> {
+  const candidates = liveReattachCandidates(panes.value, workspacePath, (pane) => {
+    const saved = pane.deferredRestore?.saved
+    if (!saved || opensOnlyOnRequest(saved)) return null
+    // Reattach goes through the pane's launch session id (the spawn's
+    // resumeKey); a pane spawned without one has nothing to resume under.
+    const sessionId = normalizeResumeSessionId(saved.agent, (saved.session_id ?? '').trim())
+    if (!sessionId) return null
+    // Only a hint: the key may be gone while the PTY is not.
+    let ptyId = ''
+    try { ptyId = localStorage.getItem(`terminal-pty:${sessionId}`) ?? '' } catch { /* none */ }
+    return { sessionId, ptyId }
+  })
+  if (candidates.length === 0) return
+  const resp = await sendQuiet<{ panes?: Record<string, string> }>('terminal.alive', {
+    workspace_path: workspacePath,
+    panes: candidates.map((c) => {
+      const saved = panes.value.find((p) => p.id === c.paneId)?.deferredRestore?.saved
+      return { pane_id: c.paneId, session_id: c.sessionId, agent_key: saved?.agent ?? '', pty_id: c.ptyId }
+    }),
+  })
+  const owned = resp?.panes ?? {}
+  const live = candidates
+    .filter((c) => typeof owned[c.paneId] === 'string' && owned[c.paneId] !== '')
+    .map((c) => ({ paneId: c.paneId, ptyId: owned[c.paneId] }))
+  if (live.length === 0) return
+  for (const { paneId } of live) scheduledRestoreIds.add(paneId)
+  try {
+    await runWithConcurrency(live.map((l) => l.paneId), COLD_RESTORE_STARTING_LIMIT, (id) => {
+      const { paneId, ptyId } = live.find((l) => l.paneId === id)!
+      return realizeRestoredPane(paneId, true, { liveReattach: true, livePtyId: ptyId })
+    })
+  } finally {
+    for (const { paneId } of live) scheduledRestoreIds.delete(paneId)
+  }
+}
+
 async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?: ColdRestoreBatch): Promise<void> {
   // A UI trigger means the workspace on screen — an active tab and a Grid page
   // are properties of what is being looked at. A cold trigger names its own.
@@ -15711,6 +15794,28 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
     (pane) => !pane.realized && pane.deferredRestore?.workspacePath === session.workspacePath,
   )?.deferredRestore?.batch
   if (!batch) return
+  // A window reload, not a relaunch: the backend kept running, and so did every
+  // CLI in it. The placeholders the reload rebuilt are either those CLIs, to be
+  // taken back, or panes the user had left closed, which stay closed — no scope
+  // pick, no interrupted-pane resume, no question. Running the restore again
+  // resumed a true placeholder on every reload (the default 'single' scope),
+  // while a live CLI outside the pick showed "Click to resume".
+  if (trigger === 'cold') {
+    const firstThisPage = !coldRestoredThisPage.has(session.workspacePath) &&
+      !spawnedFreshThisPage.has(session.workspacePath)
+    coldRestoredThisPage.add(session.workspacePath)
+    // The boot snapshot of the settings predates the backend's launch-id
+    // rotation; only the reconciled cache names THIS launch. Read earlier, the
+    // first open recorded the previous (or no) launch and no reload matched.
+    await settingsReady().catch(() => { /* a failed snapshot: read what is cached */ })
+    let storage: Storage | null = null
+    try { storage = sessionStorage } catch { /* unavailable: a first open */ }
+    const reload = noteColdRestore(storage, session.workspacePath, settingsGet<unknown>(CURRENT_LAUNCH_ID_SETTING_KEY, ''))
+    if (reload && firstThisPage) {
+      await reattachLivePanes(session.workspacePath)
+      return
+    }
+  }
   const decision = await restoreSessionDecision(session, batch)
   if (
     decision === 'cancelled' ||
@@ -15905,7 +16010,7 @@ type RealizeOutcome =
 async function realizeRestoredPane(
   paneId: string,
   aggregateReconnect = false,
-  opts?: { explicit?: boolean; requireResume?: boolean },
+  opts?: { explicit?: boolean; requireResume?: boolean; liveReattach?: boolean; livePtyId?: string },
 ): Promise<RealizeOutcome> {
   const pending = restoringPanePromises.get(paneId)
   if (pending) return pending.then((outcome) => joinedRealizeOutcome(outcome, opts?.requireResume === true))
@@ -15927,7 +16032,7 @@ async function realizeRestoredPane(
 async function performRealizeRestoredPane(
   paneId: string,
   aggregateReconnect = false,
-  opts?: { explicit?: boolean; requireResume?: boolean },
+  opts?: { explicit?: boolean; requireResume?: boolean; liveReattach?: boolean; livePtyId?: string },
 ): Promise<RealizeOutcome> {
   const placeholder = panes.value.find((p) => p.id === paneId)
   const deferred = placeholder?.deferredRestore
@@ -15987,15 +16092,24 @@ async function performRealizeRestoredPane(
   syncViews()
 
   try {
-    const decision = opts?.explicit
-      ? explicitRestoreDecision(session)
-      : await restoreSessionDecision(session, batch, true)
+    // A live reattach takes back a CLI that is still running: no decision to
+    // make, and a fresh start would replace it.
+    const decision = opts?.liveReattach
+      ? 'resume'
+      : opts?.explicit
+        ? explicitRestoreDecision(session)
+        : await restoreSessionDecision(session, batch, true)
     if (decision === 'cancelled') return 'cancelled'
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     const forceFresh = decision === 'fresh'
     const spec = agentSpecs.find((s) => s.agentKey === saved.agent)
     const skipFlag = skipFlagFor(saved.agent, spec)
-    const canResume = await canResumeSession(saved.agent, batch.workspacePath, sessionId, { timeoutMs: 2500 })
+    // A live CLI's session may have no transcript on disk yet (no turn ended);
+    // the probe would then preserve the placeholder or repoint it to another
+    // conversation. The spawn reattaches by the saved session id first.
+    const canResume = opts?.liveReattach && sessionId
+      ? true
+      : await canResumeSession(saved.agent, batch.workspacePath, sessionId, { timeoutMs: 2500 })
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     if (!forceFresh && shouldPreserveMissingSessionOnRestore(saved.agent, sessionId, canResume === true)) {
       const unavailable = canResume === false ? 'restore.session-unavailable' : 'restore.session-unknown'
@@ -16085,6 +16199,8 @@ async function performRealizeRestoredPane(
       preserveSessionPointer: forceFresh && canResume !== false,
       replacePaneId: paneId,
       restoring: true,
+      reattachOnly: opts?.liveReattach,
+      reattachPtyId: opts?.livePtyId,
       shouldPersist: (newPaneId) =>
         isLocalWorkspace(batch.workspacePath) && panes.value.some((p) => p.id === newPaneId),
     })
@@ -25209,6 +25325,9 @@ function openTurnStats(): void {
 // per worktree, and a candidate over its time or budget is interrupted.
 const { arenaEnabled, multiAnswerEnabled } = useArenaPrefs()
 const arenaRuns = ref<ArenaRun[]>([])
+// Declared before the immediate watcher below: loadArenaRuns writes it
+// synchronously on the no-workspace path during setup.
+const answerRuns = ref<ArenaAnswerRun[]>([])
 const arenaStartOpen = ref(false)
 const arenaStartWorkspace = ref('')
 const arenaPrefill = ref<ArenaPrefill | null>(null)
@@ -25511,8 +25630,8 @@ registerCommand('workbench.action.startModelArena', () => openArenaStart(undefin
 // pane is idle, and the pane is never interrupted or closed by the run. Each
 // answerer is armed (arena.answer_arm) once its question is in; the backend
 // files the reply from the pane's next turn end and says so with
-// arena.answer_update.
-const answerRuns = ref<ArenaAnswerRun[]>([])
+// arena.answer_update. (answerRuns is declared with arenaRuns above, before the
+// immediate watcher that fills both.)
 const answerBoardOpen = ref(false)
 const answerBoardRunId = ref('')
 const answerStatus = ref<ArenaAnswerStatusReply | null>(null)

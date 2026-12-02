@@ -74,19 +74,23 @@ class Cdp:
     def ev(self, js):
         r = self.call("Runtime.evaluate", expression=js, returnByValue=True, awaitPromise=True)
         return r.get("result", {}).get("value")
+def app_windows():
+    """The app's own windows. Since 0.2.52 a hidden ?terminal_owner=1 page (no window.agentTeam UI API) can be the
+    first page, so "the first page" is no longer a window that can open a workspace or take a screenshot."""
+    all_ = pages(); return [t for t in all_ if "window=main" in t["url"]] or [t for t in all_ if "terminal_owner" not in t["url"]] or all_
 def main_page(ws=""):
     all_ = pages(); key = urllib.parse.quote(ws, safe="") if ws else ""
     for t in all_:
         if ws and (ws in t["url"] or key in t["url"] or urllib.parse.quote(ws) in t["url"]): return t
-    return all_[0] if not ws else None
+    return app_windows()[0] if not ws else None
 def shot(name, ws=""):
     t = main_page(ws)
-    if t is None: t = pages()[0]
+    if t is None: t = app_windows()[0]
     c = Cdp(t); c.call("Page.enable"); r = c.call("Page.captureScreenshot", format="png"); (SHOTS / f"{name}.png").write_bytes(base64.b64decode(r["data"]))
 def open_ws(ws):
     os.makedirs(ws, exist_ok=True)
     if main_page(ws) is None:
-        print("open", Cdp(pages()[0]).ev(f"window.agentTeam.openMainWindow({{workspace_path:{json.dumps(ws)}}}).then(r=>JSON.stringify(r))"), flush=True)
+        print("open", Cdp(app_windows()[0]).ev(f"window.agentTeam.openMainWindow({{workspace_path:{json.dumps(ws)}}}).then(r=>JSON.stringify(r))"), flush=True)
     end = time.time() + 40
     while time.time() < end and main_page(ws) is None: time.sleep(1)
     t = main_page(ws)
@@ -242,11 +246,23 @@ def phase_keystore():
         except OSError: skipped.append(p.name); return False
     skipped = []; leak = [str(p) for p in d.rglob("*") if has(p)]
     rec("secret not in clear in data dir", not leak, {"leak": leak[:5], "unreadable_while_running": skipped[:8]})
+def run_panes():
+    """Pane ids the webhook runs of wa / wg / wf spawned (their pipeline.log stage_spawn events)."""
+    ids = set()
+    for w in ("wa", "wg", "wf"):
+        for f in (ROOT / w / ".agent-team" / "runs").glob("*/pipeline.log"):
+            for l in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                if '"stage_spawn"' in l and "{" in l:
+                    try: ids.add(str(json.loads(l[l.find("{"):]).get("pane_id")))
+                    except ValueError: pass
+    return ids
 def phase_cmdline():
-    logs = sorted(pathlib.Path(state["data_dir"]).rglob("*.log"), key=lambda p: p.stat().st_mtime); hits = []
+    # Only the run panes count: panes a person or another check opened in the same app (cli_open_agent, a
+    # commander) may launch with bypass on purpose, and the app's logs hold every launch since the install.
+    logs = sorted(pathlib.Path(state["data_dir"]).rglob("*.log"), key=lambda p: p.stat().st_mtime); hits = []; mine = run_panes()
     for l in logs:
         for line in l.read_text(encoding="utf-8", errors="replace").splitlines():
-            if "terminal session created" in line and "claude" in line.lower(): hits.append(line)
+            if "terminal session created" in line and "claude" in line.lower() and any(f"pane={i}" in line for i in mine): hits.append(line)
     rec("pane launches found in log", bool(hits), f"{len(hits)} lines")
     bad = [h for h in hits if "dangerously" in h or "bypassPermissions" in h]
     rec("no launch used bypass", hits and not bad, (bad or hits)[-1][-420:] if hits else "")
