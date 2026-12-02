@@ -67,7 +67,15 @@ class Database:
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
+        # Every schema step migrate() was asked for, in call order, so a
+        # reopen() onto a fresh file can rebuild the same tables. Stores cache
+        # "schema ensured" per db path, so they never ask again themselves.
+        self._steps: dict[tuple[str, int], Callable[[sqlite3.Cursor], None]] = {}
         self._conn = self._connect()
+        self._ident = self._file_ident()
+        self._create_base_tables()
+
+    def _create_base_tables(self) -> None:
         with self.transaction() as cur:
             cur.execute(
                 "CREATE TABLE IF NOT EXISTS schema_meta ("
@@ -78,6 +86,53 @@ class Database:
                 " key TEXT PRIMARY KEY, value TEXT NOT NULL,"
                 " updated_at INTEGER NOT NULL)"
             )
+
+    def _file_ident(self) -> tuple[int, int] | None:
+        """(device, inode) of the file on disk, or None when it is gone."""
+        try:
+            st = os.stat(self._path)
+        except OSError:
+            return None
+        return (st.st_dev, st.st_ino)
+
+    def file_replaced(self) -> bool:
+        """True when the file this connection opened is no longer at its path.
+
+        One ``os.stat``. A deleted (or deleted-and-recreated) data dir leaves
+        the connection on an unlinked file, where every write fails with
+        "attempt to write a readonly database".
+        """
+        ident = self._file_ident()
+        return ident is None or ident != self._ident
+
+    def reopen(self) -> None:
+        """Reconnect to the file now at the path and rebuild its schema.
+
+        Nothing is deleted: the old connection is closed, a new file is
+        created if none is there, and every schema step this Database has run
+        is applied again. A connection inside a transaction is left alone; the
+        next caller retries once that transaction has ended.
+        """
+        with self._lock:
+            if self._conn.in_transaction or not self.file_replaced():
+                return
+            # Never parents=True: a workspace removed from disk stays removed
+            # (FileNotFoundError, old connection kept, nothing created).
+            self._path.parent.mkdir(exist_ok=True)
+            log.warning(
+                "database file at %s was removed or replaced; reopening", self._path
+            )
+            try:
+                self._conn.close()
+            except sqlite3.Error as err:
+                log.warning(
+                    "closing the stale connection failed on %s: %s", self._path, err
+                )
+            self._conn = self._connect()
+            self._ident = self._file_ident()
+            self._create_base_tables()
+            for (component, version), apply in list(self._steps.items()):
+                self.migrate(component, version, apply)
 
     @property
     def path(self) -> Path:
@@ -211,6 +266,7 @@ class Database:
         The DDL and the version bump commit atomically; a failed step
         rolls back whole. Returns True if the step ran.
         """
+        self._steps.setdefault((component, version), apply)
         with self.transaction() as cur:
             current = self.schema_version(component)
             if current >= version:
@@ -370,12 +426,26 @@ class WorkspaceDatabases:
     they all use a single connection and lock. Keys are symlink-resolved
     absolute paths, so every spelling of a workspace maps to the same handle.
     Entries are never evicted (a session touches a bounded set of workspaces);
-    ``close_all()`` runs at shutdown.
+    ``close_all()`` runs at shutdown. An entry whose navide.db was deleted
+    or replaced while the workspace folder itself still exists (its
+    ``.agent-team`` dir deleted and recreated) is reopened in place by
+    ``get()``, so the stores holding it keep working. A workspace folder
+    that is gone is never recreated: ``get()`` returns None for it.
     """
 
     def __init__(self) -> None:
         self._lock = RLock()
         self._dbs: dict[str, Database] = {}
+        # Workspaces already warned about as removed from disk (warn once).
+        self._gone_warned: set[str] = set()
+
+    def _workspace_gone(self, ws: str) -> None:
+        """Warn once that a workspace with an open db vanished from disk."""
+        with self._lock:
+            if ws not in self._dbs or ws in self._gone_warned:
+                return
+            self._gone_warned.add(ws)
+        log.warning("workspace %s is gone from disk; not recreating its database", ws)
 
     @staticmethod
     def _canonical(workspace_path: str) -> str | None:
@@ -410,7 +480,9 @@ class WorkspaceDatabases:
         with self._lock:
             db = self._dbs.get(ws)
         if db is not None:
-            return db
+            # A data dir deleted since the db was opened is a workspace with
+            # no database; get() reopens it once something writes.
+            return None if db.file_replaced() else db
         if not self._db_file(ws).exists():
             return None
         return self.get(workspace_path)
@@ -424,6 +496,8 @@ class WorkspaceDatabases:
         """
         ws = self._canonical(workspace_path)
         if ws is None:
+            if workspace_path:
+                self._workspace_gone(os.path.realpath(os.path.abspath(workspace_path)))
             return None
         with self._lock:
             db = self._dbs.get(ws)
@@ -434,7 +508,23 @@ class WorkspaceDatabases:
                 data_dir = ensure_workspace_data_dir(ws)
                 db = Database(data_dir / DB_FILENAME)
                 self._dbs[ws] = db
-            return db
+                return db
+        # Reopen outside the registry lock, like close_all(): reopen() waits
+        # for the db's lock, which a thread inside a db transaction holds
+        # while it may ask the registry for that db again.
+        if db.file_replaced():
+            from .projects import ensure_workspace_data_dir
+
+            try:
+                # Without parents: if the workspace folder vanished after the
+                # isdir check above, this fails instead of recreating it.
+                db.path.parent.mkdir(exist_ok=True)
+                ensure_workspace_data_dir(ws)
+                db.reopen()
+            except FileNotFoundError:
+                self._workspace_gone(ws)
+                return None
+        return db
 
     def close_all(self) -> None:
         # Close outside the registry lock: a thread inside a db transaction
