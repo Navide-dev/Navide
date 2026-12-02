@@ -20,7 +20,8 @@ T0 = 1_000_000.0
 
 
 class Harness:
-    def __init__(self, *, timeout: int = 20, agent_key: str = "claude") -> None:
+    def __init__(self, *, timeout: int = 20, agent_key: str = "claude",
+                 store: dict[str, object] | None = None) -> None:
         self.now = 5000.0
         self.timeout = timeout
         self.sent: list[tuple[str, str]] = []
@@ -30,6 +31,7 @@ class Harness:
             proc=SimpleNamespace(pid=ROOT), descendants={},
         )
         self.facts: dict[int, ProcFacts] = {ROOT: ProcFacts(1, T0, 50.0, ("claude",))}
+        self.store: dict[str, object] = {} if store is None else store
 
         async def send(pane_id: str, text: str) -> None:
             self.sent.append((pane_id, text))
@@ -41,6 +43,8 @@ class Harness:
             send=send,
             timeout_minutes=lambda: self.timeout,
             monotonic=lambda: self.now,
+            load_noticed=lambda: list(self.store.get("noticed", [])),
+            save_noticed=lambda rows: self.store.__setitem__("noticed", list(rows)),
         )
 
     def child(self, pid: int, *, ident: str = "", cpu: float = 1.0, started: float = T0 + 600,
@@ -203,3 +207,124 @@ def test_command_summary_drops_options_paths_and_secrets() -> None:
     assert summary(["python3", "https://user:pw@host/x"]) == "python3"
     assert summary(["env", "API_KEY=secret", "node"]) == "env"
     assert summary([]) == "?"
+
+
+# ── Navide's own hooks (12-02 Neil-MSI false alarm) ──
+
+WIN_REWAKE_SCRIPT = (
+    "# agent-team-hook kind=rewake\n$PORT = ...; & ($env:SystemRoot + '\\System32\\curl.exe') "
+    "-fsS -m 1860 -o $TMP -X POST -H 'X-Agent-Team-Event: rewake' ..."
+)
+
+
+def test_windows_rewake_hook_tree_is_not_reported() -> None:
+    """powershell (carries the marker), its conhost and its curl (carries
+    the event header): the long-poll idles by design for up to 31 minutes."""
+    h = Harness()
+    h.child(16988, argv=("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                         "-Command", WIN_REWAKE_SCRIPT))
+    h.child(22776, argv=("\\??\\C:\\Windows\\system32\\conhost.exe", "0x4"), ppid=16988)
+    h.child(15328, argv=("C:\\Windows\\System32\\curl.exe", "-fsS", "-m", "1860", "-o", "t",
+                         "-X", "POST", "-H", "X-Agent-Team-Event: rewake"), ppid=16988)
+    for _ in range(60):
+        h.tick()
+    assert h.sent == []
+
+
+def test_hook_shell_hidden_from_argv_is_still_known_by_its_curl() -> None:
+    """A shell whose script is not visible in argv (stdin, -EncodedCommand)
+    is still the hook when the curl under it carries Navide's event header."""
+    h = Harness()
+    h.child(400, argv=("powershell.exe", "-EncodedCommand", "SQBFAFgA"))
+    h.child(401, argv=("conhost.exe", "0x4"), ppid=400)
+    h.child(402, argv=("curl.exe", "-H", "X-Agent-Team-Event: rewake"), ppid=400)
+    for _ in range(60):
+        h.tick()
+    assert h.sent == []
+
+
+def test_posix_rewake_hook_is_not_reported() -> None:
+    h = Harness()
+    h.child(500, argv=("/bin/sh", "-c", "# agent-team-hook kind=rewake\nPORT=$(cat f) ..."))
+    h.child(501, argv=("curl", "-fsS", "-m", "1860", "-H", "X-Agent-Team-Event: rewake"), ppid=500)
+    for _ in range(60):
+        h.tick()
+    assert h.sent == []
+
+
+def test_users_own_processes_beside_a_hook_are_still_reported() -> None:
+    """The hook's subtree is skipped, nothing else: a stuck script that is a
+    sibling of the hook, or that merely runs curl itself, is still named."""
+    h = Harness()
+    h.child(500, argv=("/bin/sh", "-c", "# agent-team-hook kind=rewake\ncurl ..."))
+    h.child(501, argv=("curl", "-H", "X-Agent-Team-Event: rewake"), ppid=500)
+    h.child(600, argv=("bash", "-c", "curl -m 1860 https://example.test/slow"))
+    h.child(601, argv=("curl", "-m", "1860", "https://example.test/slow"), ppid=600)
+    h.child(700, argv=("powershell.exe", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"))
+    for _ in range(25):
+        h.tick()
+    [(_, text)] = h.sent
+    assert "PID 600" in text and "PID 601" in text and "PID 700" in text
+    assert "PID 500" not in text and "PID 501" not in text
+
+
+# ── once per process, really (12-02: the same PIDs were told again) ──
+
+
+def test_a_scan_that_misses_the_process_does_not_reset_once_only() -> None:
+    """The descendant snapshot can drop a live process for a tick (a pane
+    rebuild, a Windows table read that misses it): it is still the same
+    process and must not be told about again."""
+    h = Harness()
+    h.child(200)
+    for _ in range(25):
+        h.tick()
+    assert len(h.sent) == 1
+    ident = h.session.descendants.pop(200)
+    h.tick()
+    h.session.descendants[200] = ident
+    for _ in range(60):
+        h.tick()
+    assert len(h.sent) == 1
+
+
+def test_a_pane_missing_from_one_scan_does_not_reset_once_only() -> None:
+    h = Harness()
+    h.child(200)
+    for _ in range(25):
+        h.tick()
+    h.session.closed = True
+    h.tick()
+    h.session.closed = False
+    for _ in range(60):
+        h.tick()
+    assert len(h.sent) == 1
+
+
+def test_a_backend_restart_does_not_tell_again() -> None:
+    store: dict[str, object] = {}
+    first = Harness(store=store)
+    first.child(200)
+    for _ in range(25):
+        first.tick()
+    assert len(first.sent) == 1
+    second = Harness(store=store)  # a fresh watch over the same process
+    second.child(200)
+    for _ in range(60):
+        second.tick()
+    assert second.sent == []
+
+
+def test_a_gone_process_is_forgotten_and_its_pid_can_be_told_again() -> None:
+    h = Harness()
+    h.child(200, ident="first")
+    for _ in range(25):
+        h.tick()
+    del h.session.descendants[200]
+    del h.facts[200]
+    h.tick()
+    assert h.store["noticed"] == []
+    h.child(200, ident="second", started=T0 + 3000)
+    for _ in range(25):
+        h.tick()
+    assert len(h.sent) == 2
