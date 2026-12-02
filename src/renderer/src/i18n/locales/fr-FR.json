@@ -670,6 +670,12 @@
       "location-tab": "Onglet : {name}",
       "location-workspace": "Projet : {name}",
       "loop-tooltip": "Boucle – envoyer le prompt de boucle configuré à ce pane",
+      "more-menu": {
+        "label": "Autres commandes du pane",
+        "loop": "Lancer la boucle",
+        "readback": "Lire à voix haute",
+        "mute": "Notifications coupées"
+      },
       "skill-cast-failed": "Impossible d’envoyer le skill « {name} » à ce pane",
       "skill-cast-busy": "La boucle envoie son prochain prompt – relancez « {name} » dans un instant",
       "loop-start-failed": "Impossible de démarrer la boucle avec « {name} » dans ce pane",
