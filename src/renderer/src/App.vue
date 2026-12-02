@@ -209,6 +209,7 @@ import { createParkedDelivery, ROLE_TURN_START_MS, waitForQueuedTurn, waitForRol
 import { reorderByIds, reorderStrings, sortByIdOrder } from './lib/paneOrder'
 import { computeRangeSelection } from './lib/paneSelection'
 import { resolveDragBatch, reorderBatchByIds, withFoldedSubtree } from './lib/paneBatchDrag'
+import { createOrderSwapTracker, reorderScopeAllows } from './lib/paneReorderScope'
 import { AGENT_SPECS, REMOTE_AGENT_KEY, REMOTE_AGENT_SPEC, type PaneArgContext } from '@navide/plugin-shell'
 import {
   orderedAgentKeys,
@@ -16089,6 +16090,7 @@ async function performRealizeRestoredPane(
   }
   if (opts?.requireResume && sessionId) wakeClaims.claim(paneId, sessionKey)
   placeholder.restoring = true
+  paneOrderSwaps.begin(paneId, batch.workspacePath)
   syncViews()
 
   try {
@@ -16209,6 +16211,10 @@ async function performRealizeRestoredPane(
     if (!restored) return 'error'
     const { paneId: newId } = restored
     realizedPaneIds.set(paneId, newId)
+    // A drag during the resume wrote the order under the id the record was
+    // retiring; the record holds the new id now, so write the order again.
+    const reorderedDuringSwap = paneOrderSwaps.end(paneId)
+    if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
     const launched = panes.value.find((p) => p.id === newId)
     if (launched) launched.launchedSessionId = isResume ? effectiveResumeId : ''
     // A resumed CLI has its transcript back but is parked at the prompt, and the
@@ -16267,6 +16273,7 @@ async function performRealizeRestoredPane(
     if (saved.stopped) paneRefs[newId]?.setStopped(true)
     return forceFresh ? 'fresh' : 'opened'
   } finally {
+    paneOrderSwaps.cancel(paneId)
     const current = panes.value.find((p) => p.id === paneId)
     if (current && !current.realized && current.deferredRestore === deferred) {
       current.restoring = false
@@ -23436,18 +23443,28 @@ async function reparentPane(paneId: string, spawnedBy: string): Promise<void> {
   mirrorMessagingHandle(pane)
 }
 
-/** Persist the current pane order to project.json (survives restart). */
-async function persistPaneOrder(): Promise<void> {
-  const ws = currentWorkspace.value
+/** Resumes swapping a pane's id right now. An order written meanwhile names
+ *  an id the backend record does not hold at that moment — it drops the id and
+ *  files the pane last — so the swap writes the order again once it lands. */
+const paneOrderSwaps = createOrderSwapTracker()
+
+/** Persist the pane order of `workspacePath` (default: the one on screen) to
+ *  project.json (survives restart). */
+async function persistPaneOrder(workspacePath?: string): Promise<void> {
+  const ws = workspacePath || currentWorkspace.value
   if (!ws) return
   // This workspace's panes only. `panes` holds every workspace the window
   // runs, so sending all of them would file another project's pane ids under
   // this one — and leave that project's own order unwritten, since nothing
   // else writes it. Identical to sending them all when the window holds one
   // workspace.
+  const paneIds = normWs(ws) === normWs(currentWorkspace.value)
+    ? panesInView.value.map((p) => p.id)
+    : panes.value.filter((p) => normWs(p.workspacePath) === normWs(ws)).map((p) => p.id)
+  paneOrderSwaps.noteOrderWrite(ws)
   await sendQuiet('project.set_pane_order', {
     workspace_path: ws,
-    pane_ids: panesInView.value.map((p) => p.id),
+    pane_ids: paneIds,
   })
 }
 
@@ -23970,9 +23987,16 @@ function auxiliaryDragBatch(paneId: string, folded: boolean): string[] {
  *  or unknown ids, or when the target is itself part of the dragged batch; the
  *  new order is persisted only when it changed. */
 function reorderPane(fromId: string, toId: string): void {
-  if (!reorderBatchByIds(panes.value, paneDragBatch(fromId), toId)) return
+  const batch = paneDragBatch(fromId)
+  // The sidebar lists every workspace and run group the window holds; a drop
+  // on a row of another one has no slot to take there (the order is stored
+  // per workspace, drawn per group) and would only move the pane within its
+  // own list to wherever the target sits in the whole window.
+  if (!reorderScopeAllows(batch, toId, panes.value)) return
+  if (!reorderBatchByIds(panes.value, batch, toId)) return
   syncViews() // reflect the new order in the Active Agents list immediately
-  void persistPaneOrder()
+  // The moved panes' workspace, which need not be the one on screen.
+  void persistPaneOrder(panes.value.find((p) => p.id === toId)?.workspacePath)
 }
 
 /** A reorder dropped on a row of the main-window pane lists. Those lists also
@@ -24226,27 +24250,26 @@ onMounted(() => {
     // adoptWorkspace reports through persistExtraWorkspaces; a window that
     // claimed nothing still has to tell main what sessionStorage gave it.
     if (!restored.length) window.agentTeam?.reportAdoptedWorkspaces?.([...workspaceOrder.value])
-    if (restored.length) {
-      // Their agents come back the same way a picked workspace's do.
-      for (const path of extraWorkspaces.value) {
-        const aliasGen = workspaceAliases.generationOf(path)
-        const resp = await sendQuiet<ProjectPayload>('project.peek', { workspace_path: path })
-        if (!resp) {
-          // Its panes are still on disk — nothing was lost, nobody read them.
-          // Silent until now, which made a stalled peek look like a wiped
-          // workspace.
-          console.warn('[restore] project.peek returned nothing; panes not restored for', path)
-          continue
-        }
-        // The reply already carries the records, so grouping a restored
-        // workspace's panes costs no extra round trip.
-        const stored = resp.project?.ui_run_groups
-        if (Array.isArray(stored)) _cacheRunGroups(path, stored)
-        // Same reason as prefetchHeldRunGroups: a serialized read loop, so a
-        // rename made while it runs must survive the replies behind it.
-        if (resp.project) workspaceAliases.adopt(path, resp.project.display_name ?? '', 'peek', aliasGen)
-        await restoreWorkspacePanes(resp, path)
+    // Their agents come back the same way a picked workspace's do — after a
+    // reload too, which claims nothing but has lost its panes all the same.
+    for (const path of extraWorkspaces.value) {
+      const aliasGen = workspaceAliases.generationOf(path)
+      const resp = await sendQuiet<ProjectPayload>('project.peek', { workspace_path: path })
+      if (!resp) {
+        // Its panes are still on disk — nothing was lost, nobody read them.
+        // Silent until now, which made a stalled peek look like a wiped
+        // workspace.
+        console.warn('[restore] project.peek returned nothing; panes not restored for', path)
+        continue
       }
+      // The reply already carries the records, so grouping a restored
+      // workspace's panes costs no extra round trip.
+      const stored = resp.project?.ui_run_groups
+      if (Array.isArray(stored)) _cacheRunGroups(path, stored)
+      // Same reason as prefetchHeldRunGroups: a serialized read loop, so a
+      // rename made while it runs must survive the replies behind it.
+      if (resp.project) workspaceAliases.adopt(path, resp.project.display_name ?? '', 'peek', aliasGen)
+      await restoreWorkspacePanes(resp, path)
     }
     // Anything the loop could not reach (a peek that timed out) gets one
     // more try; everything it did reach is already cached and skipped.

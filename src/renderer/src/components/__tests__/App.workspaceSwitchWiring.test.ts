@@ -125,7 +125,13 @@ describe('workspace switch — how the parts fit together', () => {
     for (const name of ['onKillAll', 'persistPaneOrder'] as const) {
       const b = body(name)
       expect(b, name).toContain('panesInView.value')
-      expect(b, name).not.toContain('panes.value')
+      // persistPaneOrder may write a held workspace that is not on screen (a
+      // reorder there, or a resume that swapped an id) — still one project,
+      // narrowed to that workspace's own panes.
+      const widened = name === 'persistPaneOrder'
+        ? b.replace('panes.value.filter((p) => normWs(p.workspacePath) === normWs(ws))', '')
+        : b
+      expect(widened, name).not.toContain('panes.value')
     }
 
     // Opt-in flags: absent means the old path.

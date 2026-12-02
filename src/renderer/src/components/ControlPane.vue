@@ -5,6 +5,7 @@ import { extractDropPaths, stabilizeDroppedPaths } from '../lib/drop'
 import { PANE_BATCH_MIME } from '@navide/terminal'
 import { resolveDragBatch } from '../lib/paneBatchDrag'
 import { resolveLineageDrop, resolveRootDrop } from '../lib/lineageDrop'
+import { reorderScopeAllows } from '../lib/paneReorderScope'
 import { withDescendants } from '../lib/paneLineage'
 import { setBatchDragImage } from '../lib/batchDragImage'
 import { paneStatusLabelText, type PaneStatusValue } from '../lib/paneStatusLabel'
@@ -3457,6 +3458,15 @@ function rootAllowed(workspacePath: string, runGroupId: string): boolean {
   return resolveRootDrop(batch, workspacePath, runGroupId, props.panes).ok
 }
 
+/** Whether reordering onto `targetId` would be accepted: only between rows of
+ *  one workspace and run group. Exact for a drag the sidebar started; a drag
+ *  from elsewhere is decided on drop, from the id it carries. */
+function reorderAllowed(targetId: string, draggedId = ''): boolean {
+  const batch = draggingBatchIds.value.length ? draggingBatchIds.value : draggedId ? [draggedId] : []
+  if (!batch.length) return true
+  return reorderScopeAllows(batch, targetId, props.panes)
+}
+
 function onAgentDragOver(e: DragEvent, paneId: string): void {
   if (
     draggingPaneId === paneId
@@ -3472,6 +3482,10 @@ function onAgentDragOver(e: DragEvent, paneId: string): void {
     nestDragOverId.value = paneId
   } else {
     nestDragOverId.value = ''
+    if (!reorderAllowed(paneId)) {
+      reorderDragOverId.value = ''
+      return
+    }
     reorderDragOverId.value = paneId
   }
   e.preventDefault()
@@ -3488,7 +3502,7 @@ function onAgentDrop(e: DragEvent, paneId: string): void {
   const draggedId = e.dataTransfer?.getData('application/x-pane-id') || ''
   if (!draggedId || draggedId === paneId) return
   if (inNestBand(e)) emit('nest-pane', draggedId, paneId)
-  else emit('reorder-pane', draggedId, paneId)
+  else if (reorderAllowed(paneId, draggedId)) emit('reorder-pane', draggedId, paneId)
 }
 
 // The group header is a third target: drop a pane on it to make it a root of
