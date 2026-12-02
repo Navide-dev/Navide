@@ -10,11 +10,21 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import sys
+
+import pytest
 
 from agent_team_backend.db import WorkspaceDatabases
 from agent_team_backend.history_store import HistoryStore
 from agent_team_backend.preview_log import PreviewLog
 from agent_team_backend.projects import PROJECT_DIR_NAME
+
+# Windows refuses to move or delete a folder while navide.db inside it is
+# open, so a connection left on a removed folder cannot arise there.
+_moves_open_db = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows cannot move a folder while a database in it is open",
+)
 
 
 def _recreate_data_dir(ws) -> None:
@@ -28,6 +38,7 @@ def _recreate_data_dir(ws) -> None:
     data_dir.mkdir()
 
 
+@_moves_open_db
 def test_history_store_writes_after_data_dir_recreated(tmp_path):
     databases = WorkspaceDatabases()
     store = HistoryStore(databases)
@@ -45,6 +56,7 @@ def test_history_store_writes_after_data_dir_recreated(tmp_path):
     old.close()
 
 
+@_moves_open_db
 def test_preview_log_writes_after_data_dir_recreated(tmp_path):
     databases = WorkspaceDatabases()
     log = PreviewLog(databases)
@@ -57,6 +69,7 @@ def test_preview_log_writes_after_data_dir_recreated(tmp_path):
     assert [r["rel_path"] for r in rows] == ["b.ts"]
 
 
+@_moves_open_db
 def test_peek_does_not_plant_a_db_after_data_dir_deleted(tmp_path):
     databases = WorkspaceDatabases()
     databases.get(str(tmp_path))
@@ -76,6 +89,7 @@ def test_unchanged_file_keeps_the_same_connection(tmp_path):
     assert db._conn is conn
 
 
+@_moves_open_db
 def test_removed_workspace_is_never_recreated(tmp_path, caplog):
     ws = tmp_path / "wt"
     ws.mkdir()
@@ -94,6 +108,7 @@ def test_removed_workspace_is_never_recreated(tmp_path, caplog):
     assert len(gone) == 1
 
 
+@_moves_open_db
 def test_workspace_removed_mid_get_is_never_recreated(tmp_path, monkeypatch):
     """The folder vanishing between get()'s isdir check and the reopen."""
     ws = tmp_path / "wt"
