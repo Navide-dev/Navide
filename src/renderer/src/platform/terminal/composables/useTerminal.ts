@@ -2850,6 +2850,11 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     term.write(TERMINAL_MOUSE_MODE_RESET)
     sessionId.value = prev
     status.value = 'running'
+    // The backend just reported this PTY alive: its CLI is past boot. Waiting
+    // for its first byte instead kept an idle CLI, which prints nothing until
+    // spoken to, on 'starting' for good, and the messaging gate holds every
+    // message to a 'starting' pane.
+    lastRawActivityAt.value = Date.now()
     if (reattachOpts?.agentKey) activeAgentKey = reattachOpts.agentKey
     bindSessionHandlers()
     pendingReattachRedraw = true      // reconciler repaints once the width is settled

@@ -98,4 +98,19 @@ describe('useTerminal — a reattach-only spawn', () => {
     expect(localStorage.getItem(PTY_KEY)).toBe('sess-live')
     scope.stop()
   })
+
+  // A reattached PTY is a CLI already past its boot. Waiting for its first byte
+  // before leaving 'starting' held an idle CLI there for good: it prints
+  // nothing until spoken to, and the messaging gate reads 'starting' as
+  // not-ready, so every message to it queued forever (VM r5, macOS).
+  it.each([
+    ['a reattach-only spawn', { reattachOnly: true }],
+    ['an ordinary reload reattach', {}],
+  ])('%s that hears nothing reads idle, not starting', async (_label, extra) => {
+    const { result, scope } = pane({ alive: ['sess-old'], dead: [], logs: {} })
+    await result.spawn({ command: 'claude --resume sess-key', cwd: '/ws', resumeKey: 'sess-key', isResume: true, ...extra })
+    expect(result.status.value).toBe('running')
+    expect(result.displayStatus.value).toBe('idle')
+    scope.stop()
+  })
 })
