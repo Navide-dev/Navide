@@ -12,8 +12,10 @@ name or command-line match. Left out are the PTY child itself (the CLI), the
 processes it starts during its first :data:`STARTUP_GRACE_S` (MCP servers and
 other helpers it keeps for the whole session), any process with a listening
 socket (a dev server in watch mode idles between rebuilds and is working as
-intended), and every plain terminal pane (its children are the user's own
-jobs, and a message typed into a shell would run as a command).
+intended), Navide's own Claude Code hooks (the rewake hook is a long-poll
+that idles for up to 31 minutes by design; see :func:`hook_pids`), and every
+plain terminal pane (its children are the user's own jobs, and a message
+typed into a shell would run as a command).
 
 "Stuck": the process's accumulated CPU time grew by less than
 :data:`CPU_PROGRESS_EPSILON_S` during the whole timeout window (default 20
@@ -22,13 +24,17 @@ that does any work restarts its window. Its output is not observable here —
 it goes to pipes or files the CLI owns — so CPU is the progress signal.
 
 Once per process: the (pid, start-time identity) pair is remembered after
-the notice and forgotten only when the process is gone, so a recycled pid is
-a new process and a long-idle one is never nagged twice.
+the notice — in the data dir too, so a backend restart does not tell again —
+and forgotten only when a probe finds the pid gone or started at another
+time. A scan whose snapshot merely misses the process (a pane being rebuilt,
+a table read that skipped it) forgets nothing, so a recycled pid is a new
+process and a long-idle one is never nagged twice.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import time
@@ -53,6 +59,17 @@ CPU_PROGRESS_EPSILON_S = 1.0
 MAX_NAMED = 5
 
 _TERMINAL_AGENT = "terminal"
+
+#: What marks a process as one of Navide's own hooks: the marker every hook
+#: command Navide installs starts with (claude_hooks._AGENT_TEAM_MARKER), which
+#: the shell running it carries in its argv, and the event header every hook
+#: curl sends. Neither appears in anything the user or the agent runs.
+_HOOK_SIGNS = ("# agent-team-hook", "X-Agent-Team-Event:")
+
+_NOTICED_FILE = "stuck-child-noticed.json"
+
+#: A remembered start time and a probed one closer than this are one process.
+_SAME_START_S = 1.0
 
 
 @dataclass(frozen=True)
@@ -97,6 +114,36 @@ def command_summary(argv: Iterable[str]) -> str:
         out.append(os.path.basename(token.rstrip("/")) or token)
         break
     return " ".join(part[:40] for part in out)
+
+
+def hook_pids(tracked: Iterable[int], facts: dict[int, ProcFacts], root: int) -> set[int]:
+    """The tracked processes that belong to one of Navide's own hooks.
+
+    A process is a hook when it, or one of its tracked ancestors below the
+    pane's CLI, carries a hook sign; the ancestors of a signed process are the
+    hook too (the shell that runs a hook curl, whose script may not show in its
+    argv). So on Windows the powershell, its conhost and its curl are all left
+    out, and on macOS/Linux the sh and its curl — while a sibling branch the
+    agent started, curl or not, is still watched."""
+    tracked = set(tracked)
+
+    def chain(pid: int) -> list[int]:
+        out: list[int] = []
+        while pid in tracked and pid != root and pid not in out:
+            out.append(pid)
+            fact = facts.get(pid)
+            if fact is None:
+                break
+            pid = fact.ppid
+        return out
+
+    signed = {
+        pid for pid in tracked
+        if (fact := facts.get(pid)) is not None
+        and any(sign in arg for arg in fact.argv for sign in _HOOK_SIGNS)
+    }
+    hooks = {anc for pid in signed for anc in chain(pid)}
+    return {pid for pid in tracked if any(p in hooks for p in chain(pid))}
 
 
 def notice_text(notice: Notice) -> str:
@@ -160,6 +207,31 @@ async def _send(pane_id: str, text: str) -> None:
         log.info("stuck-child watch: notice to %s not sent: %s", pane_id, answer.get("error") or answer)
 
 
+def _noticed_path() -> Any:
+    from .applog import app_data_dir
+
+    return app_data_dir() / _NOTICED_FILE
+
+
+def _load_noticed() -> list[Any]:
+    try:
+        rows = json.loads(_noticed_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return rows if isinstance(rows, list) else []
+
+
+def _save_noticed(rows: list[Any]) -> None:
+    try:
+        path = _noticed_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(rows), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as err:
+        log.info("stuck-child watch: could not record noticed processes: %s", err)
+
+
 def _timeout_minutes() -> int:
     return resource_limits.stuck_child_timeout_minutes(resource_limits.current())
 
@@ -193,6 +265,8 @@ class StuckChildWatch:
         timeout_minutes: Callable[[], int] = _timeout_minutes,
         monotonic: Callable[[], float] = time.monotonic,
         interval_s: float = SCAN_INTERVAL_S,
+        load_noticed: Callable[[], list[Any]] = _load_noticed,
+        save_noticed: Callable[[list[Any]], None] = _save_noticed,
     ) -> None:
         self._sessions = sessions
         self._probe = probe
@@ -203,8 +277,11 @@ class StuckChildWatch:
         self._interval_s = interval_s
         #: (pid, identity) -> when it last made progress, and its CPU then.
         self._progress: dict[tuple[int, str], _Progress] = {}
-        #: (pid, identity) already told about.
-        self._noticed: set[tuple[int, str]] = set()
+        self._load_noticed = load_noticed
+        self._save_noticed = save_noticed
+        #: (pid, identity) already told about -> its start time, so a scan that
+        #: misses it can check whether it is still the same process.
+        self._noticed: dict[tuple[int, str], float] | None = None
         self._task: asyncio.Task[None] | None = None
 
     # ── scanning (worker thread) ──
@@ -227,6 +304,8 @@ class StuckChildWatch:
         if minutes <= 0:
             self._progress.clear()
             return []
+        noticed = self._noticed_now()
+        noticed_before = dict(noticed)
         window = minutes * 60
         now = self._monotonic()
         # Every recorded descendant, probed or not: a failed probe must not
@@ -240,13 +319,14 @@ class StuckChildWatch:
             root_facts = facts.get(root)
             if root_facts is None:
                 continue
+            hooks = hook_pids(tracked, facts, root)
             stuck: list[StuckProcess] = []
             for pid, ident in tracked.items():
                 fact = facts.get(pid)
                 if fact is None or fact.started_at - root_facts.started_at < STARTUP_GRACE_S:
                     continue
                 key = (pid, ident)
-                if key in self._noticed:
+                if key in noticed or pid in hooks:
                     continue
                 progress = self._progress.get(key)
                 if progress is None or fact.cpu_s - progress.cpu_s >= CPU_PROGRESS_EPSILON_S:
@@ -254,7 +334,7 @@ class StuckChildWatch:
                     continue
                 if now - progress.since < window or self._listening(pid):
                     continue
-                self._noticed.add(key)
+                noticed[key] = fact.started_at
                 self._progress.pop(key, None)
                 stuck.append(StuckProcess(pid, fact.started_at, command_summary(fact.argv)))
             if stuck:
@@ -262,8 +342,27 @@ class StuckChildWatch:
                 out.append(Notice(tree.pane_id, minutes, tuple(stuck[:MAX_NAMED])))
         for gone in set(self._progress) - seen:
             self._progress.pop(gone, None)
-        self._noticed &= seen
+        unseen = [key for key in noticed if key not in seen]
+        if unseen:
+            alive = self._probe([pid for pid, _ in unseen])
+            for key in unseen:
+                fact = alive.get(key[0])
+                if fact is None or abs(fact.started_at - noticed[key]) > _SAME_START_S:
+                    del noticed[key]
+        if noticed != noticed_before:
+            self._save_noticed([[pid, ident, started] for (pid, ident), started in noticed.items()])
         return out
+
+    def _noticed_now(self) -> dict[tuple[int, str], float]:
+        if self._noticed is None:
+            self._noticed = {}
+            for row in self._load_noticed():
+                try:
+                    pid, ident, started = row
+                    self._noticed[(int(pid), str(ident))] = float(started)
+                except (TypeError, ValueError):
+                    continue
+        return self._noticed
 
     # ── telling (event loop) ──
 
