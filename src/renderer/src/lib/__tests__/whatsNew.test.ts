@@ -345,6 +345,9 @@ describe('0.2.52 — panes working together: group chats, Ask several, Plans as 
     // The Formatted view switch on long logs (CHANGELOG 0.2.52 Fixed).
     expect(en).toContain('only the newest page is read first')
     expect(zh).toContain('只先讀最新一頁')
+    // The stuck-process notice fix (CHANGELOG 0.2.52 Fixed, PR #979).
+    expect(en).toContain('stuck-process notice no longer misfires')
+    expect(zh).toContain('「卡住子程序」提示不再誤報')
   })
 
   it('ends with the known limitations', () => {
@@ -354,6 +357,7 @@ describe('0.2.52 — panes working together: group chats, Ask several, Plans as 
     expect(known['en-US']).toContain('0.2.53')
     expect(known['en-US']).toContain('Plans plugin in the desktop app')
     expect(known['en-US']).toContain('could not be reproduced')
+    expect(known['en-US']).toContain('times out after 15 minutes')
     expect(known['zh-TW']).toMatch(/^已知限制：/)
   })
 
