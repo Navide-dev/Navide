@@ -137,6 +137,10 @@ export const WHATS_NEW_CHROME = {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     version: '0.2.52',
+    videos: [
+      { url: 'https://youtu.be/iukQyHU0--Q', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/89NK5lNmkj0', kind: 'shorts' },
+    ],
     title: {
       'zh-TW': '分格協作：群組對話、一題多答，Plans 完全獨立成外掛',
       'en-US': 'Panes Working Together: Group Chats, Ask Several, and Plans as Its Own Plugin',
