@@ -79,10 +79,13 @@ def app_windows():
     first page, so "the first page" is no longer a window that can open a workspace or take a screenshot."""
     all_ = pages(); return [t for t in all_ if "window=main" in t["url"]] or [t for t in all_ if "terminal_owner" not in t["url"]] or all_
 def main_page(ws=""):
-    all_ = pages(); key = urllib.parse.quote(ws, safe="") if ws else ""
-    for t in all_:
-        if ws and (ws in t["url"] or key in t["url"] or urllib.parse.quote(ws) in t["url"]): return t
-    return app_windows()[0] if not ws else None
+    # Match the workspace_path query value exactly: a substring test lets ws=.../wm pick .../wm2's window (or a webview).
+    if not ws: return app_windows()[0]
+    want = {os.path.normcase(os.path.normpath(ws))}
+    for t in app_windows():
+        got = urllib.parse.parse_qs(urllib.parse.urlparse(t["url"]).query).get("workspace_path", [""])[0]
+        if got and os.path.normcase(os.path.normpath(got)) in want: return t
+    return None
 def shot(name, ws=""):
     t = main_page(ws)
     if t is None: t = app_windows()[0]
