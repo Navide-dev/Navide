@@ -136,8 +136,29 @@ describe('createDevWebGate', () => {
   })
 
   it('does not inject the dev token for a forged cookie', async () => {
-    const { req } = await call(makeGate(), { url: '/', headers: { cookie: 'navide_dev_web=forged' } })
+    const { req } = await call(makeGate(), { url: '/', headers: { cookie: 'navide_dev_web_5274=forged' } })
     expect(req.headers['x-electron-token']).toBeUndefined()
+  })
+
+  it('names the cookie after the port, so instances on other ports never overwrite or accept it', async () => {
+    const other = createDevWebGate({
+      devToken: TOKEN,
+      allowedHost: '127.0.0.1:5474',
+      backend: { info: () => ({}), prove: () => null },
+    } as unknown as Parameters<typeof createDevWebGate>[0])
+    const mine = await login(makeGate())
+    const minted = await call(other, { method: 'POST', url: `${DEV_WEB_PREFIX}mint`, headers: { host: '127.0.0.1:5474', 'x-electron-token': TOKEN } })
+    const code = JSON.parse(minted.res.body).code as string
+    const loggedIn = await call(other, { url: `${DEV_WEB_PREFIX}login?code=${code}`, headers: { host: '127.0.0.1:5474' } })
+    const theirs = String(loggedIn.res.headers['Set-Cookie']).split(';')[0]
+    expect(mine.split('=')[0]).toBe('navide_dev_web_5274')
+    expect(theirs.split('=')[0]).toBe('navide_dev_web_5474')
+    // A browser on 127.0.0.1 sends both cookies to either port.
+    const jar = `${mine}; ${theirs}`
+    const { req } = await call(other, { url: '/', headers: { host: '127.0.0.1:5474', cookie: jar } })
+    expect(req.headers['x-electron-token']).toBe(TOKEN)
+    const { req: crossed } = await call(other, { url: '/', headers: { host: '127.0.0.1:5474', cookie: mine } })
+    expect(crossed.headers['x-electron-token']).toBeUndefined()
   })
 
   it('rejects a Host other than the bound 127.0.0.1 address (DNS rebinding)', async () => {
