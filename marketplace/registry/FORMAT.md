@@ -130,6 +130,8 @@ Navide Plugin Pack and declares neither.
 | `targetSchema` | string | no | `detail` views only: archive path of a `.json` schema. |
 | `receives` | object | no | `window` views only: `{ "protocolVersion": 1, "locations": ["left" and/or "detail"], "editorTargets"?: { "protocolVersion": 1 }, "closeGuard"?: { "protocolVersion": 1 } }`. |
 | `headless` | boolean | no | Not for `window` or `detail` views. `true` lets the Host open the view hidden to answer its agent tools (Navide 0.2.40+). |
+| `sidebar` | object | no | `left` views only: `{ "pinned"?: boolean, "order"?: integer 0-1000 }`. Pinned tabs sort by `order` among plugin tabs, after Navide's own tabs; the same `order` sorts by plugin id (API 1.5.0 / Navide 0.2.53+). |
+| `launcher` | object | no | `window` views only: `{ "titlebar"?: boolean }`. `false` leaves the view off the titlebar (API 1.5.0 / Navide 0.2.53+). |
 
 ### `backend`
 
@@ -140,6 +142,7 @@ Navide Plugin Pack and declares neither.
 | `activation` | `"startup"` | yes | |
 | `methods` | string[] | no | 1-64 unique package-local method names, dotted lowerCamel segments such as `files.list` (at most 128 characters). The Host forwards only declared methods. |
 | `events` | string[] | no | 1-32 unique package-local event names, same form as `methods`. The Host forwards only declared events. |
+| `provides` | string[] | no | 1 or more unique of `plans.provisioning`, `plans.history`. A first-party handoff: Navide honours it only for the official `navide.plans` and it grants nothing (Navide 0.2.53+). |
 | `agentTools` | object[] | no | 1 or more tools agents may call through the core navide MCP server, each forwarded to one of `methods`. Every rule (name prefix derived from the id, reserved names, plain-text title and description, integer-only `inputSchema`, `timeoutMs` 1-120000, the 1 MiB cap) is in `docs/en-US/plugin-agent-tools-contract.md` section 2; a package that breaks any of them is refused at publish. |
 
 ## Targets and backend entry

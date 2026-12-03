@@ -382,9 +382,24 @@
         "detailView": { "$ref": "#/$defs/viewId" },
         "targetSchema": { "$ref": "#/$defs/jsonPath" },
         "receives": { "$ref": "#/$defs/receives" },
-        "headless": { "type": "boolean" }
+        "headless": { "type": "boolean" },
+        "sidebar": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pinned": { "type": "boolean" },
+            "order": { "type": "integer", "minimum": 0, "maximum": 1000 }
+          }
+        },
+        "launcher": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "titlebar": { "type": "boolean" } }
+        }
       },
       "allOf": [
+        { "if": { "required": ["sidebar"] }, "then": { "properties": { "location": { "const": "left" } } } },
+        { "if": { "required": ["launcher"] }, "then": { "properties": { "location": { "const": "window" } } } },
         { "if": { "required": ["detailView"] }, "then": { "properties": { "location": { "const": "left" } } } },
         { "if": { "required": ["targetSchema"] }, "then": { "properties": { "location": { "const": "detail" } } } },
         { "if": { "required": ["receives"] }, "then": { "properties": { "location": { "const": "window" } } } },

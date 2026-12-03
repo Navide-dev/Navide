@@ -94,6 +94,7 @@ import {
 import { modelRefusalMessage } from '../lib/agentSpawnGate'
 import { ADD_MENU_SIDE_GAP, addMenuLayout, addMenuNavTarget, agentMark, partitionRoster, splitAgentLabel, type NavKey } from '../lib/addMenuRoster'
 import { useDisabledBuiltins } from '../composables/useDisabledBuiltins'
+import { pluginIdForLayoutView } from '../../../shared/legacyViewDeclarations'
 import { ACP_MENU_ENTRIES, useAcpPrefs } from '../composables/useAcpPrefs'
 import { useArenaPrefs } from '../composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs } from '../composables/useRemoteDevcontainerPrefs'
@@ -1601,11 +1602,37 @@ const pluginTabs = computed(() =>
     .filter((entry) => entry.location === 'left')
     .map((entry) => ({ ...entry, tabId: pluginTabId(entry.contributionKey) }))
 )
-const gitPluginTab = computed(() => pluginTabs.value.find((entry) => entry.pluginId === 'navide.git') ?? null)
-const plansPluginTab = computed(() => pluginTabs.value.find((entry) => entry.pluginId === 'navide.plans') ?? null)
-const genericPluginTabs = computed(() => pluginTabs.value.filter((entry) =>
-  entry.pluginId !== 'navide.git' && entry.pluginId !== 'navide.plans'
-))
+// A contribution fills a fixed layout view (Git, Plans) only when the Host
+// resolved one for it — the official packages, through the Host's legacy
+// table. Every other left view is a plugin tab after the Host's own.
+const layoutPluginTab = (view: SidebarTab) =>
+  pluginTabs.value.find((entry) => entry.sidebar?.layoutView === view) ?? null
+const gitPluginTab = computed(() => layoutPluginTab('git'))
+const plansPluginTab = computed(() => layoutPluginTab('plans'))
+/** The layout tab drawn with its contribution's icon and disclosure label,
+ *  rather than the Host's own (Plans keeps the Host chrome it always had). */
+const contributionChromeTab = (view: SidebarTab) => {
+  const tab = view === 'git' ? gitPluginTab.value : view === 'plans' ? plansPluginTab.value : null
+  return tab && !tab.sidebar?.hostChrome ? tab : null
+}
+// Pinned tabs come first, by their declared order and then plugin id (the
+// catalog's order);
+// `order` only ranks plugin tabs, so none can move ahead of the Host's tabs.
+const genericPluginTabs = computed(() => pluginTabs.value
+  .map((entry, index) => ({ entry, index }))
+  .filter(({ entry }) => !entry.sidebar?.layoutView)
+  .sort((a, b) => {
+    const pinnedA = a.entry.sidebar?.pinned === true
+    const pinnedB = b.entry.sidebar?.pinned === true
+    if (pinnedA !== pinnedB) return pinnedA ? -1 : 1
+    if (pinnedA) {
+      const orderA = a.entry.sidebar?.order ?? Number.MAX_SAFE_INTEGER
+      const orderB = b.entry.sidebar?.order ?? Number.MAX_SAFE_INTEGER
+      if (orderA !== orderB) return orderA - orderB
+    }
+    return a.index - b.index
+  })
+  .map(({ entry }) => entry))
 /** A plugin tab names itself, its plugin id, publisher and source: an icon-less
  *  tab shows a letter of the plugin's title, which alone could pass for a
  *  native control. */
@@ -1793,9 +1820,8 @@ function typingInTextField(): boolean {
 // A built-in Navide plugin the user disabled takes its tab with it. The layout
 // keeps the view, so Enable puts the tab back where it was.
 const disabledBuiltins = useDisabledBuiltins()
-const BUILTIN_TAB_PLUGINS: Partial<Record<SidebarTab, string>> = { git: 'navide.git', plans: 'navide.plans' }
 function isTabOfDisabledPlugin(tab: SidebarTab): boolean {
-  const pluginId = BUILTIN_TAB_PLUGINS[tab]
+  const pluginId = pluginIdForLayoutView(tab)
   return pluginId !== undefined && disabledBuiltins.isDisabled(pluginId)
 }
 
@@ -1815,7 +1841,7 @@ for (let i = 1; i <= SIDEBAR_TABS.length; i++) {
 registerCommand('workbench.action.focusExplorer', () => selectSidebarTab('explorer'))
 registerCommand('workbench.action.focusPipeline', () => selectSidebarTab('pipeline'))
 registerCommand('workbench.action.focusSourceControl', () => {
-  if (disabledBuiltins.isDisabled('navide.git')) return false
+  if (disabledBuiltins.isDisabled(pluginIdForLayoutView('git') ?? '')) return false
   if (gitPluginFailed.value) {
     selectSidebarTab('git')
     return
@@ -3573,24 +3599,24 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         v-for="t in visibleTabs"
         :key="t.id"
         class="rail-btn"
-        :class="{ active: sidebarTab === t.id || (t.id === 'git' && gitPluginTab?.tabId === sidebarTab) }"
+        :class="{ active: sidebarTab === t.id || layoutPluginTab(t.id)?.tabId === sidebarTab }"
         :title="$t('layout.expand')"
         @click="selectSidebarTab(t.id)"
       >
         <span
-          v-if="t.id === 'git' && gitPluginTab && isMonoPluginIcon(gitPluginTab)"
+          v-if="contributionChromeTab(t.id) && isMonoPluginIcon(contributionChromeTab(t.id)!)"
           class="plugin-tab-icon plugin-tab-icon--mono"
-          :style="pluginIconMask(gitPluginTab)"
+          :style="pluginIconMask(contributionChromeTab(t.id)!)"
           aria-hidden="true"
         ></span>
         <img
-          v-else-if="t.id === 'git' && gitPluginTab && hasPluginIcon(gitPluginTab)"
+          v-else-if="contributionChromeTab(t.id) && hasPluginIcon(contributionChromeTab(t.id)!)"
           class="plugin-tab-icon"
-          :src="gitPluginTab.icon ?? ''"
+          :src="contributionChromeTab(t.id)!.icon ?? ''"
           width="15"
           height="15"
           alt=""
-          @error="markPluginIconFailed(gitPluginTab)"
+          @error="markPluginIconFailed(contributionChromeTab(t.id)!)"
         />
         <svg v-else-if="!t.icon" class="rail-icon rail-icon-git" width="18" height="18"
              viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path :d="t.path"/></svg>
@@ -3635,35 +3661,35 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         :key="t.id"
         :class="[
           'tab-btn',
-          { 'plugin-tab-btn': t.id === 'git' && !gitPluginFailed && gitPluginTab },
-          { active: sidebarTab === t.id || (t.id === 'git' && gitPluginTab?.tabId === sidebarTab) }
+          { 'plugin-tab-btn': !(t.id === 'git' && gitPluginFailed) && contributionChromeTab(t.id) },
+          { active: sidebarTab === t.id || layoutPluginTab(t.id)?.tabId === sidebarTab }
         ]"
         :data-tab="t.id"
         :data-git-activation-failed="t.id === 'git' && gitPluginFailed ? '' : undefined"
-        :data-plugin-contribution="t.id === 'git' && !gitPluginFailed ? gitPluginTab?.contributionKey : undefined"
-        :title="t.id === 'git' && gitPluginTab
-          ? `${pluginTabLabel(gitPluginTab)} (${formatKeySpec(sidebarTabKeySpec(4))})`
+        :data-plugin-contribution="!(t.id === 'git' && gitPluginFailed) ? contributionChromeTab(t.id)?.contributionKey : undefined"
+        :title="contributionChromeTab(t.id)
+          ? `${pluginTabLabel(contributionChromeTab(t.id)!)} (${formatKeySpec(sidebarTabKeySpec(Number(t.shortcut)))})`
           : `${$t(t.label)} (${formatKeySpec(sidebarTabKeySpec(Number(t.shortcut)))})`"
-        :aria-label="t.id === 'git' && gitPluginTab ? pluginTabLabel(gitPluginTab) : undefined"
+        :aria-label="contributionChromeTab(t.id) ? pluginTabLabel(contributionChromeTab(t.id)!) : undefined"
         @click="selectSidebarTab(t.id)"
       >
-        <template v-if="t.id === 'git' && !gitPluginFailed && gitPluginTab">
+        <template v-if="!(t.id === 'git' && gitPluginFailed) && contributionChromeTab(t.id)">
           <span
-            v-if="isMonoPluginIcon(gitPluginTab)"
+            v-if="isMonoPluginIcon(contributionChromeTab(t.id)!)"
             class="plugin-tab-icon plugin-tab-icon--mono"
-            :style="pluginIconMask(gitPluginTab)"
+            :style="pluginIconMask(contributionChromeTab(t.id)!)"
             aria-hidden="true"
           ></span>
           <img
-            v-else-if="hasPluginIcon(gitPluginTab)"
+            v-else-if="hasPluginIcon(contributionChromeTab(t.id)!)"
             class="plugin-tab-icon"
-            :src="gitPluginTab.icon ?? ''"
+            :src="contributionChromeTab(t.id)!.icon ?? ''"
             width="15"
             height="15"
             alt=""
-            @error="markPluginIconFailed(gitPluginTab)"
+            @error="markPluginIconFailed(contributionChromeTab(t.id)!)"
           />
-          <span v-else class="plugin-tab-fallback" aria-hidden="true">{{ pluginIconFallback(gitPluginTab.title) }}</span>
+          <span v-else class="plugin-tab-fallback" aria-hidden="true">{{ pluginIconFallback(contributionChromeTab(t.id)!.title) }}</span>
         </template>
         <svg v-else width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path :d="t.path"/></svg>
         <span v-if="t.id === 'git' && gitChangesCount > 0" class="git-badge">{{ gitChangesCount > 99 ? '99+' : gitChangesCount }}</span>

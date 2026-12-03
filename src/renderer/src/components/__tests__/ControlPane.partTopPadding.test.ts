@@ -48,12 +48,12 @@ const contribution = (overrides: Record<string, unknown> = {}) => ({
 
 const gitContribution = contribution({
   pluginId: 'navide.git',
-  contributionKey: 'navide.git.left',
+  contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
   title: 'Source Control',
 })
 const plansContribution = contribution({
   pluginId: 'navide.plans',
-  contributionKey: 'navide.plans.left',
+  contributionKey: 'navide.plans.left', sidebar: { pinned: true, order: 50, layoutView: 'plans' as const, hostChrome: true as const },
   title: 'Plans',
 })
 

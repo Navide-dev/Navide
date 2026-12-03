@@ -163,6 +163,8 @@ function manifestViewsToDescriptors(
       ...(view.targetSchema ? { targetSchema: view.targetSchema } : {}),
       ...(view.receives ? { receives: view.receives } : {}),
       ...(view.headless === true ? { headless: true as const } : {}),
+      ...(view.sidebar ? { sidebar: { ...view.sidebar } } : {}),
+      ...(view.launcher ? { launcher: { ...view.launcher } } : {}),
       entryFile: join(pluginDir, view.entry),
     }
   })

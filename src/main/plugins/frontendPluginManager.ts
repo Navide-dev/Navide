@@ -345,6 +345,10 @@ export interface PluginViewLaunchDescriptor {
   }
   /** 0.2.40: the manifest opts in to a hidden mount for its agent tools. */
   headless?: true
+  /** 0.2.53: the manifest's own sidebar tab declaration (left views). */
+  sidebar?: { pinned?: boolean; order?: number }
+  /** 0.2.53: the manifest's titlebar launcher declaration (window views). */
+  launcher?: { titlebar?: boolean }
 }
 
 export interface PluginBounds {
@@ -13636,7 +13640,19 @@ export class FrontendPluginManager {
   /** Deterministic registry projection used by Host navigation and region
    *  composition. This projection contains no live view identity. */
   listContributionCatalog(): PluginContributionCatalogEntry[] {
-    return buildPluginContributionCatalog(this.enabledDescriptors())
+    return buildPluginContributionCatalog(this.enabledDescriptors(), (pluginId) => {
+      // A Host call site registered it (App factory resources, a bundled
+      // fallback or dev build): the reserved id was granted by the Host. Otherwise the
+      // installed record must carry a Navide provenance (the G9 rule).
+      const origin = this.descriptorSources.get(pluginId)
+      if (origin === 'host-bundled' || origin === 'factory-bundle') return pluginId.startsWith('navide.')
+      const installed = this.installedPackages.get(pluginId)
+      return installed !== undefined && isNavideFirstPartyPackage({
+        pluginId,
+        provenance: installed.provenance,
+        source: installed.source,
+      })
+    })
   }
 
   /** The commands of enabled packages, for the shortcuts page and the keys. */

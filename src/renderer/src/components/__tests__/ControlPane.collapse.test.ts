@@ -25,7 +25,7 @@ vi.hoisted(() => {
 const gitContribution = {
   pluginId: 'navide.git',
   packageVersion: '0.1.0',
-  contributionKey: 'navide.git:left',
+  contributionKey: 'navide.git:left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
   location: 'left',
   title: 'Git',
   icon: null,

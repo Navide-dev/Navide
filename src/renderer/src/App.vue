@@ -522,6 +522,7 @@ import { UNSUPPORTED_REASON as MCP_RESTART_UNSUPPORTED, useMcpHealth } from './c
 import { notifySoundOn, setNotifySoundOn, setSystemNotifyOn, systemNotifyOn } from './composables/useNotifyPrefs'
 import { usePermissions } from './composables/usePermissions'
 import { useDisabledBuiltins } from './composables/useDisabledBuiltins'
+import { pluginIdForLayoutView } from '../../shared/legacyViewDeclarations'
 import { plansBackendStoppedNotice } from './composables/plansBackendStoppedNotice'
 import { pluginStagedCandidateNotice } from './composables/pluginStagedCandidateNotice'
 import navideMark from './assets/navide-mark.png'
@@ -1341,11 +1342,12 @@ const pluginMainTabs = computed(() =>
   }))
 )
 
+// A window view says whether it wants a titlebar button (`launcher.titlebar`);
+// the Host resolves the official packages' undeclared views from its legacy
+// table, which keeps Plans off the titlebar as before.
 const windowPluginContributions = computed(() =>
   pluginContributionsByLocation.value.window.filter(
-    (contribution) =>
-      contribution.pluginId !== 'navide.plans' &&
-      contribution.contributionKey !== 'navide.plans.window'
+    (contribution) => contribution.launcher?.titlebar !== false
   )
 )
 
@@ -12485,7 +12487,7 @@ registerCommand('workbench.action.openMiniIDE', () => {
   })()
 })
 registerCommand('workbench.action.openGitWindow', () => {
-  if (disabledBuiltins.isDisabled('navide.git')) return false
+  if (disabledBuiltins.isDisabled(pluginIdForLayoutView('git') ?? '')) return false
   return (async () => {
     if (currentWorkspace.value) {
       await window.agentTeam?.openGitWindow?.({ workspace_path: currentWorkspace.value })
@@ -12503,7 +12505,7 @@ registerCommand('workbench.action.openBrowser', () => {
   return openPluginContributionWindow(contribution)
 })
 registerCommand('workbench.action.openPlans', (args) => {
-  if (disabledBuiltins.isDisabled('navide.plans')) return false
+  if (disabledBuiltins.isDisabled(pluginIdForLayoutView('plans') ?? '')) return false
   return openPlansTarget(args)
 })
 registerCommand('workbench.action.rebuildFocusedPane', async () => {
@@ -13232,13 +13234,13 @@ registerCommand('workbench.action.focusPreview', () => {
   preview.focus()
 })
 registerCommand('ui.window.openPlans', (args) => {
-  const disabled = disabledBuiltinError('navide.plans', 'Plans')
+  const disabled = disabledBuiltinError(pluginIdForLayoutView('plans') ?? '', 'Plans')
   return disabled ? Promise.reject(disabled) : openPlansTarget(args)
 })
 registerCommand('ui.window.openResourceManager', () => { openResourceManager() })
 registerCommand('ui.window.openTurnStats', () => { openTurnStats() })
 registerCommand('ui.window.openGit', async () => {
-  const disabled = disabledBuiltinError('navide.git', 'Git')
+  const disabled = disabledBuiltinError(pluginIdForLayoutView('git') ?? '', 'Git')
   if (disabled) throw disabled
   if (!currentWorkspace.value) return
   await window.agentTeam?.openGitWindow?.({ workspace_path: currentWorkspace.value })

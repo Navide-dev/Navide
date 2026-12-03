@@ -136,6 +136,19 @@ class ManifestV2Receives(ManifestV2Model):
         return value
 
 
+class ManifestV2ViewSidebar(ManifestV2Model):
+    """0.2.53: a left view's own sidebar tab, ordered among plugin tabs only."""
+
+    pinned: bool | None = None
+    order: int | None = Field(default=None, ge=0, le=1000)
+
+
+class ManifestV2ViewLauncher(ManifestV2Model):
+    """0.2.53: whether the titlebar offers a button for a window view."""
+
+    titlebar: bool | None = None
+
+
 class ManifestV2View(ManifestV2Model):
     id: str = Field(pattern=r"^[a-z][a-z0-9-]*$")
     kind: Literal["custom"]
@@ -148,6 +161,8 @@ class ManifestV2View(ManifestV2Model):
     receives: ManifestV2Receives | None = None
     #: 0.2.40: the Host may open the view hidden to answer its agent tools.
     headless: bool | None = None
+    sidebar: ManifestV2ViewSidebar | None = None
+    launcher: ManifestV2ViewLauncher | None = None
 
     @field_validator("icon")
     @classmethod
@@ -180,6 +195,10 @@ class ManifestV2View(ManifestV2Model):
             raise ValueError("receives is only valid for a window view")
         if self.headless and self.location in ("window", "detail"):
             raise ValueError(f"headless is not valid for a {self.location} view")
+        if self.sidebar is not None and self.location != "left":
+            raise ValueError("sidebar is only valid for a left view")
+        if self.launcher is not None and self.location != "window":
+            raise ValueError("launcher is only valid for a window view")
         return self
 
 

@@ -227,6 +227,21 @@ export type PluginManifestV2View = {
   /** 0.2.40: the Host may open this view hidden to answer its agent tools
    *  while it is not open (opt-in; a window or detail view cannot). */
   headless?: boolean
+  /** 0.2.53: a left view asks for a sidebar tab of its own. Pinned tabs sort
+   *  by `order` among plugin tabs only; every plugin tab stays after the
+   *  Host's own tabs. */
+  sidebar?: PluginManifestV2ViewSidebar
+  /** 0.2.53: a window view says whether the titlebar offers a button for it. */
+  launcher?: PluginManifestV2ViewLauncher
+}
+
+export type PluginManifestV2ViewSidebar = {
+  pinned?: boolean
+  order?: number
+}
+
+export type PluginManifestV2ViewLauncher = {
+  titlebar?: boolean
 }
 
 export type PluginManifestV2 = {
@@ -782,7 +797,7 @@ function parseViews(value: unknown): { views: PluginManifestV2View[] } {
   }
   const views = contributes.views.map((raw, index) => {
     const view = assertObject(raw, `manifest contributes.views[${index}]`)
-    assertOnlyKeys(view, ['id', 'kind', 'location', 'title', 'icon', 'entry', 'detailView', 'targetSchema', 'receives', 'headless'], `manifest contributes.views[${index}]`)
+    assertOnlyKeys(view, ['id', 'kind', 'location', 'title', 'icon', 'entry', 'detailView', 'targetSchema', 'receives', 'headless', 'sidebar', 'launcher'], `manifest contributes.views[${index}]`)
     const id = stringValue(required(view, 'id', `manifest contributes.views[${index}]`), `manifest contributes.views[${index}].id`)
     if (!VIEW_ID.test(id)) fail(`manifest contributes.views[${index}].id ${JSON.stringify(id)} is invalid; ${VIEW_ID_RULE}`)
     if (view.kind !== 'custom') fail(`manifest contributes.views[${index}].kind must be 'custom'`)
@@ -845,6 +860,34 @@ function parseViews(value: unknown): { views: PluginManifestV2View[] } {
       if (view.headless && (parsed.location === 'window' || parsed.location === 'detail')) {
         fail(`manifest contributes.views[${index}].headless is not valid for a ${parsed.location} view`)
       }
+    }
+    if (view.sidebar !== undefined) {
+      const sidebar = assertObject(view.sidebar, `manifest contributes.views[${index}].sidebar`)
+      assertOnlyKeys(sidebar, ['pinned', 'order'], `manifest contributes.views[${index}].sidebar`)
+      const declared: PluginManifestV2ViewSidebar = {}
+      if (sidebar.pinned !== undefined) {
+        if (typeof sidebar.pinned !== 'boolean') fail(`manifest contributes.views[${index}].sidebar.pinned must be a boolean`)
+        declared.pinned = sidebar.pinned
+      }
+      if (sidebar.order !== undefined) {
+        if (typeof sidebar.order !== 'number' || !Number.isInteger(sidebar.order) || sidebar.order < 0 || sidebar.order > 1000) {
+          fail(`manifest contributes.views[${index}].sidebar.order must be an integer from 0 to 1000`)
+        }
+        declared.order = sidebar.order
+      }
+      if (parsed.location !== 'left') fail(`manifest contributes.views[${index}].sidebar is only valid for a left view`)
+      parsed.sidebar = declared
+    }
+    if (view.launcher !== undefined) {
+      const launcher = assertObject(view.launcher, `manifest contributes.views[${index}].launcher`)
+      assertOnlyKeys(launcher, ['titlebar'], `manifest contributes.views[${index}].launcher`)
+      const declared: PluginManifestV2ViewLauncher = {}
+      if (launcher.titlebar !== undefined) {
+        if (typeof launcher.titlebar !== 'boolean') fail(`manifest contributes.views[${index}].launcher.titlebar must be a boolean`)
+        declared.titlebar = launcher.titlebar
+      }
+      if (parsed.location !== 'window') fail(`manifest contributes.views[${index}].launcher is only valid for a window view`)
+      parsed.launcher = declared
     }
     return parsed
   })

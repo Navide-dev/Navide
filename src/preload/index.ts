@@ -30,6 +30,7 @@ import { FN_KEY_EVENT_CHANNEL, FN_KEY_STATUS_CHANNEL, type FnKeyApi } from '../s
 import type { AppLockApi, AppLockStatus } from '../shared/appLock'
 import { DEEP_LINK_DEV_FOLDER_CHANNEL, DEEP_LINK_OPEN_CHANNEL, DEEP_LINK_PUBLISH_CHANNEL, DEEP_LINK_READY_CHANNEL, type DeepLinkApi } from '../shared/deepLink'
 import type { LocalInstallDetails, PluginSource } from '../shared/pluginSource'
+import type { ResolvedPluginLauncher, ResolvedPluginSidebar } from '../shared/legacyViewDeclarations'
 import type { DeveloperApi, DeveloperCallResult, TestplaceManageRequest } from '../shared/marketplaceDeveloper'
 
 /** Which Electron-owned cache groups to clear. Never touches user state. */
@@ -1571,6 +1572,10 @@ contextBridge.exposeInMainWorld('agentTeam', {
       kind: 'custom'
       location: 'top' | 'bottom' | 'right' | 'left' | 'main' | 'window' | 'detail'
       manifestOrder: number
+      /** Left views: the resolved sidebar tab declaration. */
+      sidebar?: ResolvedPluginSidebar
+      /** Window views: the resolved titlebar launcher declaration. */
+      launcher?: ResolvedPluginLauncher
       /** Source and review state of the package that contributes this view. */
       source?: PluginSource
       /** A test build: its signed expiry and how the user joined the test. */

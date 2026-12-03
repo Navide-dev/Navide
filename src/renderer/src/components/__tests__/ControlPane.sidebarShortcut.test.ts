@@ -109,7 +109,7 @@ describe('ControlPane – Cmd+number sidebar shortcut', () => {
             title: 'Files', icon: null, kind: 'custom', location: 'left', manifestOrder: 0,
           },
           {
-            pluginId: 'navide.git', packageVersion: '1.0.0', contributionKey: 'navide.git.left',
+            pluginId: 'navide.git', packageVersion: '1.0.0', contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
             title: 'Git', icon: null, kind: 'custom', location: 'left', manifestOrder: 0,
           },
         ],
@@ -204,7 +204,7 @@ describe('ControlPane – Cmd+number sidebar shortcut', () => {
             title: 'Files', icon: null, kind: 'custom', location: 'left', manifestOrder: 0,
           },
           {
-            pluginId: 'navide.git', packageVersion: '1.0.0', contributionKey: 'navide.git.left',
+            pluginId: 'navide.git', packageVersion: '1.0.0', contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
             title: 'Git', icon: null, kind: 'custom', location: 'left', manifestOrder: 0,
           },
         ],

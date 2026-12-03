@@ -192,8 +192,34 @@ describe('ControlPane manifest-driven plugin placement', () => {
     wrapper.unmount()
   })
 
+  it('puts pinned plugin tabs first by declared order, all after the Host tabs', () => {
+    const wrapper = mountPane([
+      contribution({ contributionKey: 'acme.left', pluginId: 'acme.plugin' }),
+      contribution({ contributionKey: 'beta.left', pluginId: 'beta.plugin', sidebar: { pinned: true, order: 20 } }),
+      contribution({ contributionKey: 'gamma.left', pluginId: 'gamma.plugin', sidebar: { pinned: true, order: 5 } }),
+      contribution({ contributionKey: 'delta.left', pluginId: 'delta.plugin', sidebar: { pinned: true, order: 5 } }),
+      contribution({ contributionKey: 'zeta.left', pluginId: 'zeta.plugin', sidebar: { pinned: false, order: 1 } }),
+    ])
+    const buttons = wrapper.findAll('.sidebar-tabs > button')
+    const plugin = buttons.map((tab) => tab.attributes('data-plugin-contribution')).filter(Boolean)
+    expect(plugin).toEqual(['gamma.left', 'delta.left', 'beta.left', 'acme.left', 'zeta.left'])
+    // Every Host tab still precedes the first plugin tab.
+    const firstPlugin = buttons.findIndex((tab) => tab.attributes('data-plugin-contribution'))
+    expect(buttons.slice(0, firstPlugin).every((tab) => tab.attributes('data-tab'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('does not give the Git slot to a navide.git contribution the Host did not place there', () => {
+    const wrapper = mountPane([contribution({
+      pluginId: 'navide.git', contributionKey: 'navide.git.left', title: 'Git', sidebar: { pinned: true, order: 1 },
+    })])
+    expect(wrapper.get('.tab-btn[data-tab="git"]').attributes('data-plugin-contribution')).toBeUndefined()
+    expect(wrapper.find('.sidebar-tabs > button[data-plugin-contribution="navide.git.left"]:not([data-tab])').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows the Git plugin title\'s first letter in the Git slot when its icon is missing', () => {
-    const wrapper = mountPane([contribution({ pluginId: 'navide.git', contributionKey: 'navide.git.left', title: 'Git' })])
+    const wrapper = mountPane([contribution({ pluginId: 'navide.git', contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const }, title: 'Git' })])
 
     expect(wrapper.get('.tab-btn[data-tab="git"] .plugin-tab-fallback').text()).toBe('G')
     wrapper.unmount()
@@ -202,7 +228,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
   it('discloses the Git slot\'s plugin like any other plugin tab', () => {
     const saved = i18n.global.locale.value
     i18n.global.locale.value = 'en-US'
-    const wrapper = mountPane([contribution({ pluginId: 'navide.git', contributionKey: 'navide.git.left', title: 'Git', source: 'factory-bundled' })])
+    const wrapper = mountPane([contribution({ pluginId: 'navide.git', contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const }, title: 'Git', source: 'factory-bundled' })])
     const tab = wrapper.get('.tab-btn[data-tab="git"]')
     const disclosure = 'Navide plugin: Git · navide.git · Publisher: navide · Built into Navide'
     expect(tab.attributes('aria-label')).toBe(disclosure)
@@ -278,7 +304,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
     await wrapper.setProps({
       pluginContributions: [contribution({
         pluginId: 'navide.git',
-        contributionKey: 'navide.git.left',
+        contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
         title: 'Git',
       })],
     } as never)
@@ -405,7 +431,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
       [
         contribution({
           pluginId: 'navide.plans',
-          contributionKey: 'navide.plans.left',
+          contributionKey: 'navide.plans.left', sidebar: { pinned: true, order: 50, layoutView: 'plans' as const, hostChrome: true as const },
           title: 'Plans',
         }),
       ],
@@ -445,7 +471,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
     const wrapper = mountPane([
       contribution({
         pluginId: 'navide.git',
-        contributionKey: 'navide.git.left',
+        contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
         title: 'Git',
         icon: 'data:image/png;base64,git-icon',
       }),
@@ -460,7 +486,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
   it('hosts navide.git in PluginRegionHost, keeps it mounted when off-tab, and shows change badge', async () => {
     const gitContrib = contribution({
       pluginId: 'navide.git',
-      contributionKey: 'navide.git.left',
+      contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
       title: 'Git',
       icon: 'data:image/png;base64,git-icon',
     })
