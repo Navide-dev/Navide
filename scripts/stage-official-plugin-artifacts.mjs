@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -13,8 +14,9 @@ const hostTarget = `${process.platform}-${process.arch}`
 
 // First-party plugins that live in their own repositories (Navide-dev/navide-git,
 // navide-mini-ide, navide-browser, navide-plans): the installer carries
-// the version officialPluginVersions.ts pins, as the official Registry signed
-// it, never a local build. Browser and Plans have a native backend: each
+// the version official-plugins.lock.json pins, as the official Registry signed
+// it, never a local build, and only the bytes whose sha256 the lock records
+// (scripts/update-official-plugin-lock.mjs updates it). Browser and Plans have a native backend: each
 // platform's build takes the package published for its own target.
 const registrySources = [
   { id: 'navide.git', target: 'universal' },
@@ -27,7 +29,8 @@ function runCli(args) {
   execFileSync(process.execPath, [sdkCli, ...args], { cwd: repositoryRoot, stdio: 'inherit' })
 }
 
-const registryUrl = 'https://server.navide.dev/registry'
+const lock = JSON.parse(readFileSync(join(repositoryRoot, 'official-plugins.lock.json'), 'utf8'))
+const registryUrl = lock.registry
 // Verified downloads are kept here. Only an explicitly offline build reuses
 // them (NAVIDE_OFFICIAL_PLUGIN_OFFLINE=1, or --allow-missing-registry), and
 // checks them again: the Registry's trust metadata must still be valid. A
@@ -77,8 +80,16 @@ async function fetchOk(url, what) {
 /** The pinned version of a Registry-sourced plugin, downloaded (or read from
  *  the cache) and verified; throws when the Registry does not have it. */
 async function verifiedRegistryArtifact(host, { id, target }) {
-  const version = host.OFFICIAL_PLUGIN_VERSIONS[id]
-  if (!version) throw new Error(`${id} has no pinned version in src/main/plugins/officialPluginVersions.ts`)
+  const version = lock.plugins[id]?.version
+  if (!version) throw new Error(`${id} has no entry in official-plugins.lock.json`)
+  // The App looks its bundled copy up by the version it was built with.
+  if (host.OFFICIAL_PLUGIN_VERSIONS[id] !== version) {
+    throw new Error(`${id}: official-plugins.lock.json locks ${version} but src/main/plugins/officialPluginVersions.ts pins ${host.OFFICIAL_PLUGIN_VERSIONS[id]}; run node scripts/update-official-plugin-lock.mjs ${id}@<version>`)
+  }
+  const lockedDigest = lock.plugins[id].artifacts?.[target]
+  if (!lockedDigest) {
+    throw new host.OfficialArtifactMissingError(`${id} ${version} (${target}) has no sha256 in official-plugins.lock.json; run node scripts/update-official-plugin-lock.mjs`)
+  }
   const [namespace, name] = id.split('.')
   const base = `${registryUrl}/api/extensions/${namespace}/${name}`
   const cacheDirectory = join(cacheRoot, id, version, target)
@@ -105,6 +116,10 @@ async function verifiedRegistryArtifact(host, { id, target }) {
     console.warn(`${id} ${version}: the Registry is unreachable (${error.message}); using the copy in ${cacheDirectory}`)
     detail = JSON.parse(readFileSync(join(cacheDirectory, 'detail.json'), 'utf8'))
     bytes = new Uint8Array(readFileSync(join(cacheDirectory, 'package.vsix')))
+  }
+  const digest = createHash('sha256').update(bytes).digest('hex')
+  if (digest !== lockedDigest) {
+    throw new Error(`${id} ${version} (${target}): package sha256 ${digest} does not match ${lockedDigest} in official-plugins.lock.json`)
   }
   const verified = host.verifyOfficialArtifact({
     id, version, target, registryUrl, detail, bytes,

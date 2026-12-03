@@ -1,0 +1,38 @@
+{
+  "lockfileVersion": 1,
+  "registry": "https://server.navide.dev/registry",
+  "plugins": {
+    "navide.git": {
+      "version": "1.0.11",
+      "artifacts": {
+        "universal": "f1ae47b8d3b9eb600b1c515de65c0a871ebed8acee283513219144840f42d15c"
+      }
+    },
+    "navide.mini-ide": {
+      "version": "1.0.11",
+      "artifacts": {
+        "universal": "caf4996a29b329240da7e52f449420dcd217eee8a6a6a7a4c0a9d8a4c6fafa1a"
+      }
+    },
+    "navide.browser": {
+      "version": "1.1.8",
+      "artifacts": {
+        "darwin-arm64": "dad019ce153d0c403107484a7f4a12452a64d6bd43d527bee30efc75f0ac3abf",
+        "linux-arm64": "14b32a40e2d7d327eb363382387a8da0e0ad4f6eb84b9231ffe9b615ef0e2c2d",
+        "linux-x64": "f2beadf7fb60656c6f45fb49d124069924f0caf16e572a8cfa3178ef38a51ede",
+        "win32-arm64": "9da998b5688b58cb5304e795c17bc002fa8c8aa91a284b77cfdd3cc1a14e050e",
+        "win32-x64": "0ff6498b2d1ea12faf8bb857d93a516ec6efc388ada2f0f4b5f32f9c3c1e291d"
+      }
+    },
+    "navide.plans": {
+      "version": "1.2.0",
+      "artifacts": {
+        "darwin-arm64": "e85f64b131b16228080ea726a617b4ea0bad58b35f80eeac5b4a96227c4a97b1",
+        "linux-arm64": "9f10c5934a1a64beec754ec47bb511f91be585b70292776d0303bff3acd471df",
+        "linux-x64": "4d2e8719917cc231821cac6eae5e43556f89bddf61c98cf650f2f78f0dcd04be",
+        "win32-arm64": "60fb2acba05dbe6124721c76a50c6361495c0b073e1332becf79563a6d6a1390",
+        "win32-x64": "c9002eea74e88273d6c335d6f11e7b0422ce88a93dd459caa5bdbd3dd47d63e9"
+      }
+    }
+  }
+}
