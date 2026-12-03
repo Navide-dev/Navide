@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 2,
+  "apiVersion": "^1.0.0",
+  "id": "vmprobe.probe-crash",
+  "name": "Probe Crash",
+  "version": "1.0.0",
+  "publisher": "vmprobe",
+  "engines": {
+    "navide": ">=0.2.53"
+  },
+  "permissions": {
+    "system": [
+      "ui"
+    ]
+  },
+  "marketplace": {
+    "description": "VM acceptance probe (C7): a backend that crashes or spins on request.",
+    "license": "MIT"
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "main",
+        "kind": "custom",
+        "location": "main",
+        "title": "Probe Crash",
+        "entry": "frontend/main/index.html"
+      }
+    ]
+  },
+  "backend": {
+    "entry": "backend/probe",
+    "protocolVersion": 1,
+    "activation": "startup",
+    "methods": [
+      "probe.plan",
+      "probe.step",
+      "probe.save"
+    ]
+  }
+}
