@@ -3348,9 +3348,11 @@ catalog exposes only the Host-mediated AI CLI addresses below:
 `aiCli.dispatch` takes `{agentKey, prompt}`: an agent Navide knows
 (`aiCli.listProfiles`) and up to 4000 characters of text in at most 40
 lines, with no control characters other than tab and line feed, no
-whitespace other than space, tab and line feed, no run of more than eight
-spaces or tabs, and never two blank lines in a row, so the whole prompt is
-visible in the confirmation dialog. Before anything is sent, the Host
+whitespace other than space, tab and line feed, no format or
+default-ignorable character (zero-width space, bidi controls), no combining
+mark on a blank, no gap wider than eight columns (a tab counts eight), and
+never two blank lines in a row, so the whole prompt is visible in the
+confirmation dialog. Before anything is sent, the Host
 shows a native dialog naming the calling package id and the agent, with the
 prompt in full; Cancel is the default. When the user sends it, the workspace's
 main window reuses an idle pane of that agent or opens one, and types the

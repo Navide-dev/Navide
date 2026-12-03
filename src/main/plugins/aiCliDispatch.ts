@@ -23,8 +23,21 @@ const BLANK_RUN = /\n[ \t]*\n[ \t]*\n/
 // Any whitespace but space, tab and line feed (NBSP, ideographic space and the
 // like), which could make a line look blank or move text out of sight.
 const OTHER_SPACE = /[^\S \t\n]/u
-// A long gap of spaces or tabs, the same trick within a line.
-const WIDE_GAP = /[ \t]{9,}/
+// Format and default-ignorable characters (zero-width space, bidi controls,
+// BOM...) and a combining mark on a blank or at a line start render as
+// nothing, the same trick.
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?:^|[ \t\n])\p{M}/u
+// A gap within a line wider than eight columns, a tab counting eight.
+const MAX_GAP_COLUMNS = 8
+
+function hasWideGap(prompt: string): boolean {
+  for (const gap of prompt.match(/[ \t]+/g) ?? []) {
+    let columns = 0
+    for (const char of gap) columns += char === '\t' ? 8 : 1
+    if (columns > MAX_GAP_COLUMNS) return true
+  }
+  return false
+}
 
 export interface AiCliDispatchRequest {
   agentKey: string
@@ -51,7 +64,7 @@ export function validateAiCliDispatchRequest(value: unknown): value is Record<st
     record.agentKey.length <= MAX_AGENT_KEY && Object.hasOwn(AI_CLI_PROFILES, record.agentKey) &&
     typeof record.prompt === 'string' && record.prompt.trim().length > 0 &&
     record.prompt.length <= AI_CLI_DISPATCH_MAX_PROMPT && !PROMPT_CONTROL.test(record.prompt) &&
-    !BLANK_RUN.test(record.prompt) && !OTHER_SPACE.test(record.prompt) && !WIDE_GAP.test(record.prompt) &&
+    !BLANK_RUN.test(record.prompt) && !OTHER_SPACE.test(record.prompt) && !INVISIBLE.test(record.prompt) && !hasWideGap(record.prompt) &&
     record.prompt.split('\n').length <= AI_CLI_DISPATCH_MAX_LINES
 }
 

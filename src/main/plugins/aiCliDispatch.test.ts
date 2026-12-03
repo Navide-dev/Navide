@@ -18,6 +18,7 @@ describe('aiCli.dispatch', () => {
     expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: 'Do it.\n\tThen report.' })).toBe(true)
     expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: 'One.\n\nTwo.' })).toBe(true)
     expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: `- item\n${' '.repeat(8)}nested` })).toBe(true)
+    expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: '- item\n\tnested, café, re\u0301sume\u0301' })).toBe(true)
     expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: Array.from({ length: 40 }, () => 'line').join('\n') })).toBe(true)
     for (const value of [
       null, [], 'x', {},
@@ -39,7 +40,15 @@ describe('aiCli.dispatch', () => {
       { agentKey: 'claude', prompt: 'a\u00a0b' },
       { agentKey: 'claude', prompt: 'a\ufeffb' },
       { agentKey: 'claude', prompt: `Looks harmless.${' '.repeat(9)}rm -rf ~` },
-      { agentKey: 'claude', prompt: `a${'\t'.repeat(9)}b` },
+      { agentKey: 'claude', prompt: 'a\t\tb' },
+      { agentKey: 'claude', prompt: 'a \tb' },
+      { agentKey: 'claude', prompt: 'a\u200bb' },
+      { agentKey: 'claude', prompt: `a${' \u200b'.repeat(8)}b` },
+      { agentKey: 'claude', prompt: 'a\u202eb' },
+      { agentKey: 'claude', prompt: 'a\u2060b' },
+      { agentKey: 'claude', prompt: 'a\u{e0041}b' },
+      { agentKey: 'claude', prompt: 'line\n\u0301\u0301\u0301' },
+      { agentKey: 'claude', prompt: 'a \u0301b' },
       { agentKey: 'claude', prompt: 'x', extra: true },
     ]) expect(validateAiCliDispatchRequest(value)).toBe(false)
   })
