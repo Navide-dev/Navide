@@ -6,7 +6,7 @@ import {
   sharePublishPromptText,
 } from './pluginReviewPrompts'
 
-const base = { pluginName: 'Acme Share', packageVersion: '1.2.0', fileName: 'feature.html', title: 'Feature' }
+const base = { pluginName: 'Acme Share', packageVersion: '1.2.0', fileName: 'feature.html', title: 'Feature', expiresAt: '2026-12-11T09:30:00.000Z' }
 
 describe('third-party review prompts', () => {
   it('names the package, the document and every scan finding', () => {
@@ -46,6 +46,16 @@ describe('third-party review prompts', () => {
     })
     expect(text.detail).toContain('ctrl+alt+shift+f9  →  Run (acme.tools.run)')
     expect(text.buttons).toEqual(['追加しない', '追加'])
+  })
+
+  it('names the day the link expires and offers to open the document first', () => {
+    const en = sharePublishPromptText('en-US', { ...base, findings: [] })
+    expect(en.detail).toContain(`until ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(base.expiresAt))}`)
+    expect(en.detail).not.toContain('until it expires')
+    expect(en.openLabel).toBe('Open document first')
+    const zh = sharePublishPromptText('zh-TW', { ...base, findings: [] })
+    expect(zh.detail).toContain(new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(base.expiresAt)))
+    expect(zh.openLabel).toBe('先開啟文件')
   })
 
   it('falls back to English for a locale without its own table', () => {

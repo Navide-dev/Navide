@@ -10,9 +10,9 @@
 // so `defaults` alone would hold one platform's set. Refusing a key that is
 // only bound on the other platform costs a package one suggestion; letting it
 // through would shadow a core shortcut for someone (docs/en-US/keybindings.md).
-import type { KeybindingRule } from '../../../packages/plugin-ui/src/shared/keybindings/types'
+import type { KeybindingRule, ParsedKey } from '../../../packages/plugin-ui/src/shared/keybindings/types'
 import { defaults, settingsKeySpec, sidebarTabKeySpec } from '../../../packages/plugin-ui/src/shared/keybindings/defaults'
-import { formatParsedKey, parseKey, validateKeySpec } from '../../../packages/plugin-ui/src/shared/keybindings/parseKey'
+import { canonicalizeKeySpec, formatParsedKey, parseKey, validateKeySpec } from '../../../packages/plugin-ui/src/shared/keybindings/parseKey'
 
 /** Bound off macOS only (defaults.ts), so absent from a macOS `defaults`. */
 const OFF_MAC_DEFAULT_KEYS: readonly string[] = [
@@ -38,23 +38,63 @@ export type KeybindingProposalReview =
   | { ok: true; additions: KeybindingRule[]; content: string }
   | { ok: false; reason: KeybindingProposalRefusal; detail?: string }
 
+// The base key a shifted symbol is typed with (US layout): `cmd+shift+)` is
+// the keystroke `cmd+shift+0`, so the two must compare equal. The symbol
+// implies Shift.
+const SHIFTED_SYMBOLS: Readonly<Record<string, string>> = {
+  ')': '0', '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9',
+  '_': '-', '+': '=', '{': '[', '}': ']', '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`',
+}
+
+// Keys that type or edit, the hold-to-talk rule (renderer voice/holdToTalkKey.ts):
+// with no ⌃, ⌥ or ⌘ they would swallow the user's typing, ⇧ or not.
+const TYPING_NAMED = new Set(['space', 'enter', 'tab', 'backspace', 'delete', 'escape'])
+
+/** One stroke as the physical key it is pressed with, or null when the base
+ *  key is a character only a layout or Option produces (`alt+ω` is ⌥Z on a
+ *  US Mac): the matcher's physical fallback (parseKey's eventKeyMatches)
+ *  could then fire it on a key no spelling here names. */
+function physicalStroke(key: ParsedKey): ParsedKey | null {
+  const base = SHIFTED_SYMBOLS[key.key]
+  if (base) return { ...key, key: base, shift: true }
+  // Printable ASCII and the named keys parseKey already folded.
+  if (key.key.length !== 1 || /^[\x20-\x7e]$/.test(key.key)) return key
+  return null
+}
+
 /** Every platform reading of one stroke, in the canonical form of the
- *  resolver's own parser (aliases such as `esc` and modifier order folded):
- *  `mod` is ⌘ on macOS and Ctrl elsewhere, so it stands for both. */
-function strokeForms(stroke: string): string[] {
+ *  resolver's own parser (aliases such as `esc` and modifier order folded,
+ *  shifted symbols as their physical key): `mod` is ⌘ on macOS and Ctrl
+ *  elsewhere, so it stands for both. Null when a reading has no physical key. */
+function strokeForms(stroke: string): string[] | null {
   const parts = stroke.toLowerCase().split('+')
   const readings = parts.includes('mod')
     ? ['cmd', 'ctrl'].map((primary) => parts.map((part) => (part === 'mod' ? primary : part)).join('+'))
     : [parts.join('+')]
-  return [...new Set(readings.map((reading) => formatParsedKey(parseKey(reading))))]
+  const forms: string[] = []
+  for (const reading of readings) {
+    const physical = physicalStroke(parseKey(reading))
+    if (!physical) return null
+    forms.push(formatParsedKey(physical))
+  }
+  return [...new Set(forms)]
 }
 
-/** The first stroke and the whole spec, in every platform reading. */
-function keyForms(spec: string): { first: string[]; whole: string[]; chord: boolean } {
+/** A stroke with no ⌃, ⌥ or ⌘ on a key that types or edits. */
+function isTypingStroke(stroke: string): boolean {
+  const key = parseKey(stroke)
+  return !key.ctrl && !key.alt && !key.meta && (key.key.length === 1 || TYPING_NAMED.has(formatParsedKey({ ...key, shift: false })))
+}
+
+/** The first stroke and the whole spec, in every platform reading; null when
+ *  a stroke has no physical key. */
+function keyForms(spec: string): { first: string[]; whole: string[]; chord: boolean } | null {
   const strokes = spec.trim().split(/\s+/)
   const first = strokeForms(strokes[0])
+  if (!first) return null
   if (strokes.length === 1) return { first, whole: first, chord: false }
   const second = strokeForms(strokes[1])
+  if (!second) return null
   return { first, whole: first.flatMap((a) => second.map((b) => `${a} ${b}`)), chord: true }
 }
 
@@ -65,6 +105,13 @@ class TakenKeys {
 
   add(spec: string): void {
     const forms = keyForms(spec)
+    // A rule of the user's on a layout character keeps its own spelling: a
+    // proposal can never name such a key (takes() refuses it).
+    if (!forms) {
+      const raw = canonicalizeKeySpec(spec)
+      this.whole.add(raw)
+      return
+    }
     for (const form of forms.whole) this.whole.add(form)
     for (const form of forms.first) (forms.chord ? this.chordHeads : this.singles).add(form)
   }
@@ -74,6 +121,8 @@ class TakenKeys {
    *  taken single key (that key would fire before the chord began). */
   takes(spec: string): boolean {
     const forms = keyForms(spec)
+    // No physical key to compare: it may well be a taken one.
+    if (!forms) return true
     if (forms.whole.some((form) => this.whole.has(form))) return true
     if (!forms.chord) return forms.first.some((form) => this.chordHeads.has(form))
     return forms.first.some((form) => this.singles.has(form))
@@ -145,6 +194,11 @@ export function reviewKeybindingProposal(input: {
     if (command.startsWith('-')) return { ok: false, reason: 'removal-rule', detail: command }
     if (!own.has(command)) return { ok: false, reason: 'not-own-command', detail: command }
     if (when !== undefined && typeof when !== 'string') return { ok: false, reason: 'invalid-content' }
+    // A typing key would swallow the user's input wherever the resolver
+    // listens (capture phase, default prevented): never a package's to take.
+    // Only the first stroke: a chord's second one (cmd+k x) is read only after
+    // its prefix, so plain typing never reaches it.
+    if (isTypingStroke(key.trim().split(/\s+/)[0])) return { ok: false, reason: 'key-in-use', detail: key }
     if (taken.takes(key)) return { ok: false, reason: 'key-in-use', detail: key }
     // Two additions on one key would shadow each other.
     taken.add(key)

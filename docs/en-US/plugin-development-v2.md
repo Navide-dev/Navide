@@ -2705,9 +2705,11 @@ Navide Cloud account and post their links to your chats".
 - **The user says yes every time.** Before each `ui.shareCreate` the Host
   shows a native dialog: the package, the document's title and file name, and
   the result of Navide's credential scan, which lines were masked
-  (`[redacted]` before upload) and which were only flagged. Flagged lines are
-  published as they are, so Publish counts only when the user also ticks
-  **I checked the flagged lines**. There is no "always allow".
+  (`[redacted]` before upload) and which were only flagged, and the date and
+  time the link would expire. Flagged lines are published as they are, so
+  Publish counts only when the user also ticks **I checked the flagged
+  lines**. **Open document first** shows it in the Plans window and asks
+  again. There is no "always allow".
 - **The chat post is asked separately.** With `sendToChat: true` a second
   dialog names the chat (from `ui.shareChatTargets`; a `chatId` that is not one
   of the user's chats is `INVALID_ARGUMENT`). Declining either dialog
@@ -2716,7 +2718,10 @@ Navide Cloud account and post their links to your chats".
   scanned, masked text to the backend; a document changed after the dialog is
   refused (`SHARE_REFUSED`, reason `changed`).
 - **One question at a time.** While the user is answering, another request of
-  the same package answers `SHARE_PENDING`.
+  the same package answers `SHARE_PENDING`. For 3 seconds after the user
+  declines, a new request answers `USER_CANCELLED` without a dialog.
+- **The Share list names the package.** A link a package published lists
+  its id (`plugin`) in `share.list`.
 - **Agents.** `share` is never admitted to an agent by omission, and the Host
   default Execution Policy leaves it out.
 - **The package receives the link**, as Plans does; the dialog says so.
@@ -2745,8 +2750,15 @@ Host treats it as a proposal:
 - Its key is used by no Navide default on any platform (`mod` counts as both
   ⌘ and Ctrl), by no rule of the user (a removal the user made keeps its key
   free), and by no other added rule; a single key that starts a taken chord,
-  or a chord that starts with a taken key, counts as taken. Rules follow
-  [Keyboard Shortcuts Reference](keybindings.md).
+  or a chord that starts with a taken key, counts as taken. Keys are compared
+  as they are pressed: `esc` is `escape`, `cmd+shift+)` is `cmd+shift+0`, and
+  a key named by a character only a keyboard layout or Option types (`alt+ω`)
+  is refused. Rules follow [Keyboard Shortcuts Reference](keybindings.md).
+- Its key, or a chord's first stroke, is not a key that types or edits (a
+  letter, digit, punctuation, Space, Enter, Tab, Backspace, Delete, Esc)
+  without ⌃, ⌥ or ⌘: it would take the user's typing. Shift alone does not
+  count. A chord's second stroke may be one (`cmd+k x`): it is read only
+  after the prefix.
 - The Host then shows the added shortcuts in a native dialog and writes the
   user's file plus those rules only when the user chooses **Add**; if the
   user changed their shortcuts meanwhile, nothing is written.
@@ -2755,7 +2767,8 @@ The answer keeps the method's shape: `{ok: true}`, or `{ok: false, error}`
 with `error` one of `removes-rules`, `not-own-command: <command>`,
 `removal-rule: <command>`, `key-in-use: <key>`, `invalid-key: <key>`,
 `invalid-content`, `nothing-to-add`, `unreadable-current`, `changed`,
-`USER_CANCELLED` or `PENDING`. A suggested key on the command
+`USER_CANCELLED` or `PENDING`. As with sharing, for 3 seconds after the user
+declines a proposal another one answers `USER_CANCELLED` without a dialog. A suggested key on the command
 (`suggestedKey`) stays the simpler route: the user binds it from
 Settings → Shortcuts.
 

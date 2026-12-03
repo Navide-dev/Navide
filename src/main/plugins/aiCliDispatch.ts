@@ -133,6 +133,12 @@ export class AiCliDispatchDialogGate {
 
   constructor(private readonly now: () => number = Date.now) {}
 
+  /** A dialog for this key is on screen now (the third-party share and
+   *  keybinding reviews key it by package and method). */
+  isOpen(pluginId: string): boolean {
+    return this.open.has(pluginId)
+  }
+
   begin(pluginId: string): boolean {
     if (this.open.has(pluginId)) return false
     const until = this.cooldownUntil.get(pluginId)

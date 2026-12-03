@@ -301,3 +301,30 @@ async def test_create_publishes_the_file_its_preview_confirmed(ring, home, serve
         session, "2", "share.create", {"path": str(path), "expectSha256": preview.reply["payload"]["sha256"]},
     )
     assert session.reply["ok"], session.reply
+
+
+async def test_preview_names_how_long_the_link_would_last(home, server) -> None:
+    path = _plan(home, "<p/>")
+    session = FakeSession()
+    await ws_handlers.share_preview(session, "1", "share.preview", {"path": str(path), "ttlSeconds": 3600})
+    assert session.reply["payload"]["ttlSeconds"] == 3600
+    default = FakeSession()
+    await ws_handlers.share_preview(default, "2", "share.preview", {"path": str(path)})
+    assert default.reply["payload"]["ttlSeconds"] == share_links.KINDS["plan"].ttl_days * 86400
+    refused = FakeSession()
+    await ws_handlers.share_preview(refused, "3", "share.preview", {"path": str(path), "ttlSeconds": 5})
+    assert refused.reply["error"]["details"]["reason"] == "ttl"
+
+
+async def test_a_plugin_publish_is_listed_under_that_plugin(ring, home, server, broadcasts) -> None:
+    created = FakeSession()
+    await ws_handlers.share_create(
+        created, "1", "share.create", {"path": str(_plan(home, "<p/>")), "createdByPlugin": "acme.share"},
+    )
+    assert created.reply["payload"]["plugin"] == "acme.share"
+    assert broadcasts[0]["payload"]["plugin"] == "acme.share"
+    await ws_handlers.share_create(FakeSession(), "2", "share.create", {"path": str(_plan(home, "<p>2</p>"))})
+    session = FakeSession()
+    await ws_handlers.share_list(session, "3", "share.list", {})
+    plugins = sorted(row["plugin"] for row in session.reply["payload"]["links"])
+    assert plugins == ["", "acme.share"]

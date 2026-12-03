@@ -22,6 +22,8 @@ export interface SharePublishPrompt {
   title: string
   findings: readonly ShareFindingSummary[]
   requireLogin?: boolean
+  /** When the link would expire (ISO 8601). */
+  expiresAt: string
 }
 
 export interface ShareChatPrompt {
@@ -43,6 +45,8 @@ export interface PromptText {
   detail: string
   buttons: [string, string]
   checkboxLabel?: string
+  /** A third button that opens the document and asks again. */
+  openLabel?: string
 }
 
 interface Strings {
@@ -51,9 +55,10 @@ interface Strings {
   masked: (lines: string) => string
   warned: (lines: string) => string
   clean: string
-  linkWho: (requireLogin: boolean) => string
+  linkWho: (requireLogin: boolean, expires: string) => string
   pluginGetsLink: string
   publishButtons: [string, string]
+  openDocument: string
   warnedCheckbox: string
   chatTitle: string
   chatMessage: (plugin: string, title: string, chat: string) => string
@@ -74,11 +79,12 @@ const STRINGS: HostStringTable<Strings> = {
     masked: (lines) => `Navide replaced what looked like credentials with [redacted] before uploading: ${lines}.`,
     warned: (lines) => `Possible secrets Navide could not confirm are published as they are: ${lines}. Check these lines before you publish.`,
     clean: 'Navide\'s credential scan found nothing to mask.',
-    linkWho: (requireLogin) => requireLogin
-      ? 'Anyone with the link who signs in can open it until it expires.'
-      : 'Anyone with the link can open it until it expires.',
+    linkWho: (requireLogin, expires) => requireLogin
+      ? `Anyone with the link who signs in can open it until ${expires}.`
+      : `Anyone with the link can open it until ${expires}.`,
     pluginGetsLink: 'This Navide plugin receives the link. You are asked every time it publishes.',
     publishButtons: ['Don\'t publish', 'Publish'],
+    openDocument: 'Open document first',
     warnedCheckbox: 'I checked the flagged lines and want to publish them',
     chatTitle: 'Post the link to a chat',
     chatMessage: (plugin, title, chat) => `${plugin} also wants to post the link to "${title}" to ${chat}.`,
@@ -97,11 +103,12 @@ const STRINGS: HostStringTable<Strings> = {
     masked: (lines) => `看起來像憑證的內容，Navide 已在上傳前換成 [redacted]：${lines}。`,
     warned: (lines) => `Navide 無法確認的疑似機密會照原樣發佈：${lines}。發佈前請先檢查這幾行。`,
     clean: 'Navide 的憑證掃描沒有找到需要遮蔽的內容。',
-    linkWho: (requireLogin) => requireLogin
-      ? '到期前，拿到連結並登入的人都能打開。'
-      : '到期前，拿到連結的人都能打開。',
+    linkWho: (requireLogin, expires) => requireLogin
+      ? `${expires} 之前，拿到連結並登入的人都能打開。`
+      : `${expires} 之前，拿到連結的人都能打開。`,
     pluginGetsLink: '這個 Navide 外掛會拿到連結。它每次發佈都會再問你。',
     publishButtons: ['不發佈', '發佈'],
+    openDocument: '先開啟文件',
     warnedCheckbox: '我已檢查標出的幾行，確定要發佈',
     chatTitle: '把連結貼到聊天',
     chatMessage: (plugin, title, chat) => `${plugin} 還要把「${title}」的連結貼到 ${chat}。`,
@@ -120,11 +127,12 @@ const STRINGS: HostStringTable<Strings> = {
     masked: (lines) => `資格情報らしい内容は、アップロード前に Navide が [redacted] に置き換えました：${lines}。`,
     warned: (lines) => `Navide が確認できなかった機密の可能性がある内容は、そのまま公開されます：${lines}。公開する前にこれらの行を確認してください。`,
     clean: 'Navide の資格情報スキャンでは、置き換える内容は見つかりませんでした。',
-    linkWho: (requireLogin) => requireLogin
-      ? '期限まで、リンクを持っていてサインインした人なら誰でも開けます。'
-      : '期限まで、リンクを持っている人なら誰でも開けます。',
+    linkWho: (requireLogin, expires) => requireLogin
+      ? `${expires} まで、リンクを持っていてサインインした人なら誰でも開けます。`
+      : `${expires} まで、リンクを持っている人なら誰でも開けます。`,
     pluginGetsLink: 'この Navide プラグインはリンクを受け取ります。公開するたびに確認します。',
     publishButtons: ['公開しない', '公開'],
+    openDocument: '先にドキュメントを開く',
     warnedCheckbox: '示された行を確認し、公開します',
     chatTitle: 'リンクをチャットに投稿',
     chatMessage: (plugin, title, chat) => `${plugin} は「${title}」のリンクを ${chat} にも投稿しようとしています。`,
@@ -136,6 +144,13 @@ const STRINGS: HostStringTable<Strings> = {
     keysDetail: 'どのキーも Navide やあなたのショートカットでは使われていません。「設定 → ショートカット」で変更や削除ができます。',
     keysButtons: ['追加しない', '追加'],
   },
+}
+
+/** The expiry as a date and time in the user's language. */
+function expiryText(locale: SupportedLocale, iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
 function lineList(findings: readonly ShareFindingSummary[]): string {
@@ -159,8 +174,9 @@ export function sharePublishPromptText(locale: SupportedLocale, prompt: SharePub
   return {
     title: t.publishTitle,
     message: t.publishMessage(prompt.pluginName, prompt.packageVersion, prompt.title, prompt.fileName),
-    detail: [...scan, t.linkWho(prompt.requireLogin === true), t.pluginGetsLink].join('\n\n'),
+    detail: [...scan, t.linkWho(prompt.requireLogin === true, expiryText(locale, prompt.expiresAt)), t.pluginGetsLink].join('\n\n'),
     buttons: t.publishButtons,
+    openLabel: t.openDocument,
     ...(warned.length ? { checkboxLabel: t.warnedCheckbox } : {}),
   }
 }

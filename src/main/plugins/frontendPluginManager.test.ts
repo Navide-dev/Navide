@@ -14000,7 +14000,7 @@ describe('first-party Git private bridge', () => {
       'share.caps': { ok: true, payload: { links: true }, error: null },
       'share.preview': {
         ok: true,
-        payload: { title: 'Feature', fileName: 'feature.html', sha256: 'a'.repeat(64), findings: [{ line: 3, category: 'heuristic', action: 'warned' }] },
+        payload: { title: 'Feature', fileName: 'feature.html', sha256: 'a'.repeat(64), ttlSeconds: 604_800, findings: [{ line: 3, category: 'heuristic', action: 'warned' }] },
         error: null,
       },
       'channels.share_targets': { ok: true, payload: { chats: [{ chatId: 'tg:111', platform: 'telegram', name: 'Team' }] }, error: null },
@@ -14028,17 +14028,24 @@ describe('first-party Git private bridge', () => {
     const { call, sent, asked, workspacePath } = await openThirdPartyShareView({
       confirmSharePublish: async (prompt) => { shown = prompt; return 'publish' },
     })
+    const before = Date.now()
     const result = await call('shareCreate', { path: '.agent-team/plans/feature.html' })
     expect(result.result).toMatchObject({ ok: true, link: { linkId: 'l1' } })
     expect(shown).toMatchObject({
       pluginName: 'Acme Share', packageVersion: '0.1.0', fileName: 'feature.html', title: 'Feature',
       findings: [{ line: 3, category: 'heuristic', action: 'warned' }],
+      document: { root: resolve(workspacePath), relPath: '.agent-team/plans/feature.html' },
     })
+    // The dialog names the day the link would expire, from the backend's ttl.
+    const expires = Date.parse(String((shown as unknown as { expiresAt: string }).expiresAt))
+    expect(expires).toBeGreaterThanOrEqual(before + 604_800_000)
+    expect(expires).toBeLessThanOrEqual(Date.now() + 604_800_000)
     const doc = resolve(workspacePath, '.agent-team', 'plans', 'feature.html')
     expect(sent).toEqual([
       { type: 'share.caps', payload: {} },
       { type: 'share.preview', payload: { path: doc, kind: 'plan' } },
-      { type: 'share.create', payload: { path: doc, kind: 'plan', expectSha256: 'a'.repeat(64) } },
+      // Recorded as the package's publish, so the Share list can tell.
+      { type: 'share.create', payload: { path: doc, kind: 'plan', expectSha256: 'a'.repeat(64), createdByPlugin: PLANS_PLUGIN_ID } },
     ])
     expect(asked).toEqual([])
     // Every publish is asked again.
@@ -14080,6 +14087,59 @@ describe('first-party Git private bridge', () => {
     const unknownChat = await openThirdPartyShareView({})
     expect((await unknownChat.call('shareCreate', { path: '.agent-team/plans/feature.html', sendToChat: true, chatId: 'tg:999' })).result)
       .toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' })
+  })
+
+  it('passes the requested ttl to the preview it asks about', async () => {
+    const { call, sent } = await openThirdPartyShareView({})
+    await call('shareCreate', { path: '.agent-team/plans/feature.html', ttlSeconds: 3600 })
+    expect(sent.find((entry) => entry.type === 'share.preview')?.payload).toMatchObject({ ttlSeconds: 3600 })
+  })
+
+  it('declines without a dialog for a moment after the user declined one, per method', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      let publishAsked = 0
+      let keysAsked = 0
+      const { call, sent } = await openThirdPartyShareView({
+        confirmSharePublish: async () => { publishAsked += 1; return 'cancel' },
+        confirmKeybindings: async () => { keysAsked += 1; return false },
+      })
+      const share = () => call('shareCreate', { path: '.agent-team/plans/feature.html' })
+      const proposal = JSON.stringify([{ key: 'ctrl+alt+shift+f9', command: 'navide.plans.acmeRun' }])
+      expect((await share()).result).toMatchObject({ ok: false, code: 'USER_CANCELLED' })
+      const previews = sent.filter((entry) => entry.type === 'share.preview').length
+      // Straight after the decline: no dialog and nothing sent to the backend.
+      expect((await share()).result).toMatchObject({ ok: false, code: 'USER_CANCELLED' })
+      expect(publishAsked).toBe(1)
+      expect(sent.filter((entry) => entry.type === 'share.preview')).toHaveLength(previews)
+      // Another method of the same package is its own question.
+      expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'USER_CANCELLED' })
+      expect(keysAsked).toBe(1)
+      expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'USER_CANCELLED' })
+      expect(keysAsked).toBe(1)
+      // The cooldown passes: the user is asked again.
+      vi.setSystemTime(Date.now() + 3_001)
+      await share()
+      expect(publishAsked).toBe(2)
+      await call('writeKeybindings', { content: proposal })
+      expect(keysAsked).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('refuses a second keybinding proposal while the user is still answering the first', async () => {
+    let release: (answer: boolean) => void = () => {}
+    let open = false
+    const { call } = await openThirdPartyShareView({
+      confirmKeybindings: () => new Promise((resolvePrompt) => { open = true; release = resolvePrompt }),
+    })
+    const proposal = JSON.stringify([{ key: 'ctrl+alt+shift+f9', command: 'navide.plans.acmeRun' }])
+    const first = call('writeKeybindings', { content: proposal })
+    await vi.waitFor(() => expect(open).toBe(true))
+    expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'PENDING' })
+    release(true)
+    expect((await first).result).toEqual({ ok: true })
   })
 
   it('refuses a second third-party request while the user is still answering the first', async () => {

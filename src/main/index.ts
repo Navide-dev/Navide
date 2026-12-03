@@ -87,6 +87,7 @@ import {
   sharePublishPromptText,
   type PromptText,
 } from './pluginReviewPrompts'
+import { writeKeybindingsFileAtomic } from './keybindingsFile'
 import { loadPluginDir, type PluginActivationCatalogEntry } from './plugins/installedPlugins'
 import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTrust'
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
@@ -4108,7 +4109,7 @@ frontendPluginManager.setOpenPlansWindowHandler((workspacePath, relPath) =>
 async function askThirdPartyReview(
   pluginId: string,
   text: PromptText,
-): Promise<{ confirmed: boolean; checked: boolean }> {
+): Promise<{ confirmed: boolean; checked: boolean; open: boolean }> {
   const source = agentApprovalSourceNote(
     installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === pluginId)),
   )
@@ -4117,7 +4118,7 @@ async function askThirdPartyReview(
     title: text.title,
     message: text.message,
     detail: [source, text.detail].filter(Boolean).join('\n\n'),
-    buttons: text.buttons,
+    buttons: text.openLabel ? [...text.buttons, text.openLabel] : text.buttons,
     defaultId: 0,
     cancelId: 0,
     noLink: true,
@@ -4125,7 +4126,11 @@ async function askThirdPartyReview(
   }
   const parent = nativeBackendDialogParent()
   const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return { confirmed: result.response === 1, checked: result.checkboxChecked === true }
+  return {
+    confirmed: result.response === 1,
+    checked: result.checkboxChecked === true,
+    open: text.openLabel !== undefined && result.response === 2,
+  }
 }
 
 frontendPluginManager.setThirdPartyReviewHost({
@@ -4137,7 +4142,14 @@ frontendPluginManager.setThirdPartyReviewHost({
       fileName: revealUnsafeLineText(prompt.fileName),
       title: revealUnsafeLineText(prompt.title),
     })
-    const answer = await askThirdPartyReview(prompt.pluginId, text)
+    let answer = await askThirdPartyReview(prompt.pluginId, text)
+    // Open document first: the Plans window shows it, then the same question
+    // comes back. The scan and the checksum are the ones already taken, so a
+    // change made meanwhile is still refused at publish.
+    while (answer.open) {
+      await openPlanWindow(prompt.document.root, prompt.document.relPath)
+      answer = await askThirdPartyReview(prompt.pluginId, text)
+    }
     if (!answer.confirmed) return 'cancel'
     return shareNeedsWarnedConfirmation(prompt.findings) && !answer.checked ? 'unconfirmed' : 'publish'
   },
@@ -6247,7 +6259,7 @@ async function writeKeybindingsFile(
   if (typeof content !== 'string') return { ok: false, error: 'invalid content' }
   const filePath = join(app.getPath('userData'), 'keybindings.json')
   try {
-    await writeFile(filePath, content, 'utf-8')
+    await writeKeybindingsFileAtomic(filePath, content)
     // Each renderer keeps its own key resolver, so the Mini IDE / Git / Plan
     // windows would otherwise run the shipped defaults until reopened.
     for (const win of BrowserWindow.getAllWindows()) {

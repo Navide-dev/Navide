@@ -47,6 +47,29 @@ describe('reviewKeybindingProposal', () => {
       .toMatchObject({ ok: false, reason: 'key-in-use' })
   })
 
+  it('refuses a layout character or shifted symbol standing for a taken physical key', () => {
+    // ⌥Z types ω on a US Mac: the matcher's physical fallback fires alt+ω on ⌥Z.
+    expect(propose([], [{ key: 'alt+ω', command: 'acme.tools.run' }])).toMatchObject({ ok: false, reason: 'key-in-use' })
+    expect(propose([], [{ key: 'shift+alt+å', command: 'acme.tools.run' }])).toMatchObject({ ok: false, reason: 'key-in-use' })
+    // ) is Shift+0: cmd+shift+) is the core cmd+shift+0.
+    expect(propose([], [{ key: 'cmd+shift+)', command: 'acme.tools.run' }])).toMatchObject({ ok: false, reason: 'key-in-use' })
+    expect(propose([], [{ key: 'cmd+)', command: 'acme.tools.run' }])).toMatchObject({ ok: false, reason: 'key-in-use' })
+    // A free shifted symbol still goes through, under its own spelling.
+    expect(propose([], [{ key: 'ctrl+alt+shift+(', command: 'acme.tools.run' }])).toMatchObject({ ok: true })
+  })
+
+  it('refuses a typing key without ⌃, ⌥ or ⌘, Shift or not', () => {
+    for (const key of ['x', 'shift+x', 'enter', 'space', 'shift+space', 'tab', 'esc', 'backspace', 'delete', '/', 'x cmd+k']) {
+      expect(propose([], [{ key, command: 'acme.tools.run' }]), key).toMatchObject({ ok: false, reason: 'key-in-use' })
+    }
+    expect(propose([], [{ key: 'f9', command: 'acme.tools.run' }])).toMatchObject({ ok: true })
+  })
+
+  it('lets a chord end in a plain letter: it is read only after its prefix', () => {
+    expect(propose([], [{ key: 'cmd+k x', command: 'acme.tools.run' }])).toMatchObject({ ok: true })
+    expect(propose([], [{ key: 'x', command: 'acme.tools.run' }])).toMatchObject({ ok: false, reason: 'key-in-use' })
+  })
+
   it('refuses a key a user removal freed: the user chose to leave it unbound', () => {
     const removal = { key: 'cmd+p', command: '-workbench.action.quickOpen' }
     expect(propose([removal], [removal, { key: 'cmd+p', command: 'acme.tools.run' }]))

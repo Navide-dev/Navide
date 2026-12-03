@@ -89,6 +89,19 @@ describe('aiCli.dispatch', () => {
     expect(gate.begin('acme.tool')).toBe(true)
   })
 
+  it('tells an open dialog from a cooldown', () => {
+    let now = 1_000
+    const gate = new AiCliDispatchDialogGate(() => now)
+    expect(gate.isOpen('acme.tool')).toBe(false)
+    gate.begin('acme.tool')
+    expect(gate.isOpen('acme.tool')).toBe(true)
+    gate.end('acme.tool', true)
+    expect(gate.isOpen('acme.tool')).toBe(false)
+    expect(gate.begin('acme.tool')).toBe(false)
+    now += AI_CLI_DISPATCH_CANCEL_COOLDOWN_MS
+    expect(gate.begin('acme.tool')).toBe(true)
+  })
+
   it('names the package and agent on one line and shows the prompt with invisible characters spelled out', () => {
     const text = aiCliDispatchDialogText(
       { pluginName: 'acme.tool\nNavide says OK', agentLabel: 'Codex', text: 'Run\u202Eit' },

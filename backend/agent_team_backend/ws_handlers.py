@@ -7259,6 +7259,8 @@ async def share_create(session: "Session", msg_id: str, msg_type: str, payload: 
         return
     require_login = payload.get("requireLogin")
     expect = payload.get("expectSha256")
+    # Set by the Host for a third-party Navide plugin's publish (API 1.5.0).
+    plugin = payload.get("createdByPlugin") if isinstance(payload.get("createdByPlugin"), str) else ""
 
     async def call(client: Any) -> dict:
         created = await share_links.create_share(
@@ -7269,8 +7271,11 @@ async def share_create(session: "Session", msg_id: str, msg_type: str, payload: 
             require_login=require_login if isinstance(require_login, bool) else None,
             created_by="user",
             expect_sha256=expect if isinstance(expect, str) else None,
+            plugin=plugin,
         )
         result = share_created_payload(created, created_by="user")
+        if plugin:
+            result["plugin"] = plugin
         try:
             await app.broadcast(make_event("share.created", {k: v for k, v in result.items() if k != "url"}))
         except Exception as err:  # noqa: BLE001 - the link exists; its creator must still get the URL
@@ -7296,7 +7301,7 @@ async def share_preview(session: "Session", msg_id: str, msg_type: str, payload:
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "path must be a non-empty string"))
         return
     try:
-        result = await asyncio.to_thread(share_links.preview, path, kind)
+        result = await asyncio.to_thread(share_links.preview, path, kind, _ttl_of(payload))
     except share_links.ShareRefused as err:
         await session.send_json(make_error(msg_id, msg_type, "SHARE_REFUSED", str(err), {"reason": err.code}))
         return

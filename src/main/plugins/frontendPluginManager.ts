@@ -97,7 +97,7 @@ import { GIT_SIDEBAR_EVENT, GIT_SIDEBAR_HOST_COMMANDS, GIT_SIDEBAR_METHODS, gitS
 import { gitPluginUsesPrivateBridge } from './officialPluginVersions'
 import { pluginConsentKey, type GitAccountUseConsentStore, type PluginUserConsentRequest } from './pluginUserConsent'
 import { agentsOperation } from './agentsCapability'
-import { AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
+import { AiCliDispatchDialogGate, AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
 import { PUBLIC_ISSUE_METHODS, issueRequest } from './issueCapability'
 import { MINI_IDE_PLUGIN_REQUIRES } from '../../shared/pluginCapabilities'
 import {
@@ -1451,6 +1451,11 @@ export interface ThirdPartyReviewHost {
     title: string
     findings: Array<{ line: number; category: string; action: string }>
     requireLogin?: boolean
+    /** When the link would expire if published now (ISO 8601). */
+    expiresAt: string
+    /** The document, for the dialog's Open document: its plans root and its
+     *  path there (what the Plans window opens). */
+    document: { root: string; relPath: string }
   }): Promise<'publish' | 'cancel' | 'unconfirmed'>
   confirmShareChat(prompt: {
     pluginId: string
@@ -7033,9 +7038,10 @@ export class FrontendPluginManager {
   }
 
   private thirdPartyReviewHost: ThirdPartyReviewHost | null = null
-  /** One open question per package: a second request while the user is still
-   *  answering the first is refused rather than stacked behind it. */
-  private readonly thirdPartyReviewsInFlight = new Set<string>()
+  /** One open question per package and method, and none for a moment after
+   *  the user declined one (AiCliDispatchDialogGate): a package cannot stack
+   *  dialogs or reopen one the moment it is dismissed. */
+  private readonly thirdPartyReviewGate = new AiCliDispatchDialogGate(() => Date.now())
 
   setThirdPartyReviewHost(host: ThirdPartyReviewHost | null): void {
     this.thirdPartyReviewHost = host
@@ -9740,6 +9746,7 @@ export class FrontendPluginManager {
   ): Promise<Record<string, unknown>> {
     let type = 'share.caps'
     let payload: Record<string, unknown> = {}
+    let shareDocument: { root: string; relPath: string } | null = null
     if (plan.address === 'ui.shareCreate') {
       if (!workspacePath) throw new Error('share capability requires a workspace')
       const path = typeof plan.args.path === 'string' ? plan.args.path : ''
@@ -9753,6 +9760,7 @@ export class FrontendPluginManager {
       // must open that file, not re-resolve the string it was checked by.
       const canonicalDoc = resolveWorkspaceRelativePath(root, relativePath.replace(/\\/g, '/'), false)
       if (!canonicalDoc) throw new Error('share path is outside the plans directory')
+      shareDocument = { root, relPath: relativePath.replace(/\\/g, '/') }
       type = 'share.create'
       payload = {
         path: canonicalDoc,
@@ -9766,13 +9774,14 @@ export class FrontendPluginManager {
     if (plan.address === 'ui.shareChatTargets') type = 'channels.share_targets'
     const client = this.ensureBackend() ?? await this.waitForFirstBackend()
     if (!client) return { ok: false, code: 'BACKEND_UNAVAILABLE', message: 'backend not connected' }
-    if (type === 'share.create' && !plugin.capabilityContext?.publisherEligible) {
+    if (type === 'share.create' && shareDocument && !plugin.capabilityContext?.publisherEligible) {
       // A third-party package: the user sees the file and the scan, and says
       // yes, every time (API 1.5.0). The backend then publishes only the text
       // they saw: a file changed since is refused.
-      const confirmed = await this.confirmThirdPartyShare(plan, plugin, workspacePath ?? '', client, payload)
+      const confirmed = await this.confirmThirdPartyShare(plan, plugin, workspacePath ?? '', client, payload, shareDocument)
       if ('code' in confirmed) return confirmed
-      payload = { ...payload, expectSha256: confirmed.sha256 }
+      // The publish is recorded as the package's, so the Share list can tell.
+      payload = { ...payload, expectSha256: confirmed.sha256, createdByPlugin: plugin.id }
     }
     const response = await client.send(type, payload, 60_000, {
       beforeDispatch: () => this.publicPlanCanDispatch(plan, plugin),
@@ -9842,23 +9851,32 @@ export class FrontendPluginManager {
     workspacePath: string,
     client: WsClient,
     payload: Record<string, unknown>,
+    document: { root: string; relPath: string },
   ): Promise<{ sha256: string } | { ok: false; code: string; message: string; reason?: string }> {
     const review = this.thirdPartyReviewHost
     if (!review) return { ok: false, code: 'USER_CANCELLED', message: 'the Host cannot ask the user here' }
-    if (this.thirdPartyReviewsInFlight.has(plugin.id)) {
-      return { ok: false, code: 'SHARE_PENDING', message: 'the user has not answered the previous request yet' }
+    const gateKey = `${plugin.id}\u0000ui.shareCreate`
+    if (!this.thirdPartyReviewGate.begin(gateKey)) {
+      return this.thirdPartyReviewGate.isOpen(gateKey)
+        ? { ok: false, code: 'SHARE_PENDING', message: 'the user has not answered the previous request yet' }
+        : { ok: false, code: 'USER_CANCELLED', message: 'the user just declined a publish; try again in a moment' }
     }
-    this.thirdPartyReviewsInFlight.add(plugin.id)
+    let declined = false
     try {
       const beforeDispatch = () => this.publicPlanCanDispatch(plan, plugin)
       // An unlinked or old Navide Cloud answers before the user is asked.
       const caps = await client.send('share.caps', {}, 60_000, { beforeDispatch })
       if (!caps.ok) return this.shareBackendError(caps)
-      const preview = await client.send('share.preview', { path: payload.path, kind: 'plan' }, 60_000, { beforeDispatch })
+      const preview = await client.send('share.preview', {
+        path: payload.path,
+        kind: 'plan',
+        ...(typeof payload.ttlSeconds === 'number' ? { ttlSeconds: payload.ttlSeconds } : {}),
+      }, 60_000, { beforeDispatch })
       if (!preview.ok) return this.shareBackendError(preview)
       const seen = toPayload(preview.payload)
       const sha256 = typeof seen.sha256 === 'string' ? seen.sha256 : ''
-      if (!sha256) return { ok: false, code: 'BACKEND_ERROR', message: 'the backend sent no preview' }
+      const ttlSeconds = typeof seen.ttlSeconds === 'number' ? seen.ttlSeconds : 0
+      if (!sha256 || ttlSeconds <= 0) return { ok: false, code: 'BACKEND_ERROR', message: 'the backend sent no preview' }
       const findings = Array.isArray(seen.findings)
         ? seen.findings.flatMap((finding) => {
             const { line, category, action } = toPayload(finding)
@@ -9877,11 +9895,17 @@ export class FrontendPluginManager {
         title,
         findings,
         ...(typeof payload.requireLogin === 'boolean' ? { requireLogin: payload.requireLogin } : {}),
+        expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
+        document,
       })
       if (answer === 'unconfirmed') {
+        declined = true
         return { ok: false, code: 'USER_CANCELLED', message: 'the flagged lines were not confirmed; nothing was published' }
       }
-      if (answer !== 'publish') return { ok: false, code: 'USER_CANCELLED', message: 'the user did not publish' }
+      if (answer !== 'publish') {
+        declined = true
+        return { ok: false, code: 'USER_CANCELLED', message: 'the user did not publish' }
+      }
       if (payload.sendToChat === true) {
         let chat: { name: string; platform: string } | null = null
         if (typeof payload.chatId === 'string') {
@@ -9896,12 +9920,13 @@ export class FrontendPluginManager {
           chat = { name: match.name, platform: match.platform }
         }
         if (!await review.confirmShareChat({ pluginId: plugin.id, pluginName: label.pluginName, title, chat })) {
+          declined = true
           return { ok: false, code: 'USER_CANCELLED', message: 'the user did not post the link; nothing was published' }
         }
       }
       return { sha256 }
     } finally {
-      this.thirdPartyReviewsInFlight.delete(plugin.id)
+      this.thirdPartyReviewGate.end(gateKey, declined)
     }
   }
 
@@ -9915,8 +9940,11 @@ export class FrontendPluginManager {
     if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('editor native operation denied')
     const review = this.thirdPartyReviewHost
     if (!review) return { ok: false, error: 'USER_CANCELLED' }
-    if (this.thirdPartyReviewsInFlight.has(plugin.id)) return { ok: false, error: 'PENDING' }
-    this.thirdPartyReviewsInFlight.add(plugin.id)
+    const gateKey = `${plugin.id}\u0000ui.writeKeybindings`
+    if (!this.thirdPartyReviewGate.begin(gateKey)) {
+      return { ok: false, error: this.thirdPartyReviewGate.isOpen(gateKey) ? 'PENDING' : 'USER_CANCELLED' }
+    }
+    let declined = false
     try {
       const current = await review.readKeybindings()
       if (!current.ok) return { ok: false, error: 'unreadable-current' }
@@ -9936,7 +9964,10 @@ export class FrontendPluginManager {
           title: commands.find((command) => command.id === addition.command)?.title ?? addition.command,
         })),
       })
-      if (!applied) return { ok: false, error: 'USER_CANCELLED' }
+      if (!applied) {
+        declined = true
+        return { ok: false, error: 'USER_CANCELLED' }
+      }
       if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('editor native operation denied')
       // The user may have edited their shortcuts while the question was open:
       // apply to the file as it is now, or not at all.
@@ -9944,7 +9975,7 @@ export class FrontendPluginManager {
       if (!now.ok || (now.content ?? '[]') !== (current.content ?? '[]')) return { ok: false, error: 'changed' }
       return review.writeKeybindings(result.content)
     } finally {
-      this.thirdPartyReviewsInFlight.delete(plugin.id)
+      this.thirdPartyReviewGate.end(gateKey, declined)
     }
   }
 
