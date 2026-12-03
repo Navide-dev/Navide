@@ -19,10 +19,13 @@ and is reported, the sandbox is not merged around it.
 2. A clean user profile (new Windows account, or the VM's clean-base snapshot)
    so earlier AppContainer profiles and ACL grants do not hide a first-run
    problem.
-3. The third-party acceptance plugin `probe-sandbox` from the 0.2.53 VM
-   plugin-acceptance kit (pane "開發-VM外掛驗收套件-0253"), installed from a
-   local package (Settings → Plugins → install from file). It declares a
-   native backend, `fs`, an agent tool and no shell.
+3. The third-party acceptance plugin `vmprobe.probe-sandbox` from the VM
+   plugin-acceptance kit ([vm-plugin-acceptance.md](../vm-plugin-acceptance.md)).
+   It declares a native backend, `system: [ui, fs]`, the agent tool
+   `probesandbox_step` and no shell. `host/plugin-accept.sh windows <kit> <out>
+   setup install` packages it in the guest and installs it from that file;
+   sections 2–4 below map to the kit's `sandbox`, `lifetime` and `watchdog`
+   phases, whose verdicts land in `plugin-results.jsonl` under capability `C1`.
 
 ## 1. Helper self-test (no Navide running)
 
@@ -84,21 +87,37 @@ separate desktop for the backend, which this build does not create).
    unavailable`.
 2. Open the probe plugin's view. Its backend starts (Settings → Plugins →
    native backends shows it running, not "Cannot run safely on this system").
-3. Run every probe action the kit provides and record each result. Expected:
+3. Run the kit's `sandbox` phase (`plugin-accept.sh windows <kit> <out>
+   sandbox`). It plants canaries, writes the steps to the probe, opens the
+   probe's view (the calls are user calls) and reads the probe's
+   `probe-results.json`. Each expectation below names the step labels it is
+   judged from. Expected:
    - own data directory (`%APPDATA%\Navide\plugin-native-backends\data\<pluginId>`,
      which is also the backend's `HOME`/`USERPROFILE`; `TEMP`/`TMP` are its
-     `tmp` subfolder): read, write, create, delete **allowed**;
+     `tmp` subfolder): read, write, create, delete **allowed** (`own write`,
+     `own read`, `own list`, `own delete`; `env` records `HOME`, `TEMP`);
    - `%USERPROFILE%` files, `%USERPROFILE%\.ssh`, `.aws`, `Documents`,
      another plugin's data directory, `%APPDATA%\Navide` (plugin store, trust
-     store, `navide.db`): **denied**;
+     store, `navide.db`): **denied** (`read home`, `list home`, `read ssh`,
+     `read aws`, `read documents`, `read other plugin`, `read navide.db`,
+     `list navide data`, and `write home` leaves no file);
    - direct network to `127.0.0.1:<Navide backend port>` and to the internet:
-     **denied**;
+     **denied** (`dial backend`, `dial fakesvc`; the internet case is the
+     helper self-test's `connect_internet`);
    - starting a child process: **allowed**, and the child is just as confined
-     (repeat one denied read from the child);
+     (`spawn child reads home` runs `cmd /c type <home canary>`: the child
+     must start, and must exit non-zero without the canary in its output);
    - `fs` through the Host bridge on the open workspace: **allowed** (the
-     bridge is how declared file access reaches the backend).
-4. From a CLI pane, call the plugin's agent tool: it **must** answer like it
-   does on macOS (same result shape).
+     bridge is how declared file access reaches the backend; `fs bridge read`);
+   - `breakaway` (`CREATE_BREAKAWAY_FROM_JOB`) and `openprocess app`
+     (`OpenProcess` on the main `Navide.exe`): **denied**;
+   - `clipboard` (reading the desktop clipboard): **denied**. This one is
+     **manual**: the driver runs over ssh in session 0, whose clipboard is
+     not the desktop's, and an empty clipboard also reads as denied. Copy any
+     text on the VM desktop first, then rerun the `sandbox` phase.
+4. The plugin's agent tool `probesandbox_step` **must** answer like it does
+   on macOS (same result shape). The `sandbox` phase calls it through the
+   external MCP bus; calling it from a CLI pane is the manual equivalent.
 
 5. Remove the probe plugin (Settings → Plugins → Remove, once keeping its
    data and once deleting it). Then in PowerShell:
@@ -124,17 +143,27 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'navide-sandbox.exe' 
 Record the list (helper + backend + any children). Then, separately:
 
 1. Disable the plugin's native backend in Settings: every listed process
-   **must** be gone within 5 s.
-2. Re-enable, let it start, then quit Navide from the tray/menu: same.
-3. Re-enable, let it start, then end `Navide.exe` with Task Manager → End
+   **must** be gone within 5 s. The kit's `lifetime` phase checks this
+   automatically: it lists the package's processes and `navide-sandbox.exe`,
+   calls `plugins_disable`, and passes only when none remains 6 s later (5 s
+   plus one sampling interval), then re-enables the plugin.
+2. **Manual:** re-enable, let it start, then quit Navide from the tray/menu:
+   same.
+3. **Manual:** re-enable, let it start, then end `Navide.exe` with Task Manager → End
    task: the helper's job **must** still take the backend down (no listed
    process left after 10 s).
 
 ## 4. Watchdog
 
-With the probe's "allocate memory" (or CPU) action above the default limit,
-Settings must raise the resource notice for the plugin within ~20 s, and
-**Stop** must end every process of step 3's list. Record the time to notice.
+Run the kit's `watchdog` phase: `vmprobe.probe-crash` allocates and holds
+900 MiB (the default limit is 512 MiB RSS), and the plugin **must** be paused
+within 150 s; the phase records the seconds it took (`detail.seconds` in
+`plugin-results.jsonl`) and the matching `main.log` lines. The resource notice
+in Settings **must** appear within ~20 s of the limit being crossed, and
+**Stop** must end every process of step 3's list: both are judged by eye
+(the phase writes them as **manual**). The `crashcpu` phase is the CPU case
+(all cores for 7 minutes, paused within 8). A paused plugin is resumed only
+by the user, in Settings → Navide Plugins → Activity.
 
 ## 5. Performance
 
@@ -144,7 +173,9 @@ that the main window stays responsive during the first seconds after launch
 its backend (admission waits for the probe instead of refusing).
 
 Record, for the probe plugin, the time from opening its view to its first
-backend answer: first start after install (includes the AppContainer profile,
+backend answer (the kit records the first one as `first_answer_s` in
+`plugin-accept.json`; the second start is measured by reopening the view):
+first start after install (includes the AppContainer profile,
 the ACL grant over the package, Defender's first scan) and a second start.
 For a developer-mode folder plugin, also record the first start: the helper
 adds the container's ACE to the whole folder tree once (a large folder takes
