@@ -121,8 +121,11 @@ def test_backend_sandbox_takes_only_none(sandbox: object, accepted: bool) -> Non
         ({"navide": ">=0.2.52"}, "^1.4.0", False),
         ({"navide": ">=0.2.53"}, "^1.0.0", True),
         ({"navide": "^0.2.60"}, "^1.0.0", True),
-        (None, "^1.5.0", True),
-        (None, "1.6.0", True),
+        # R1: apiVersion is not a stand-in; an App compares only its major.
+        (None, "^1.5.0", False),
+        (None, "1.6.0", False),
+        ({"navide": ">=0.2.52"}, "^1.5.0", False),
+        ({"navide": ">=0.2.53"}, "^1.5.0", True),
     ],
     ids=repr,
 )

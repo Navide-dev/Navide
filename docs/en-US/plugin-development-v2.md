@@ -567,7 +567,8 @@ all of these hold, and they are checked again before every restart:
   field. Any other package may declare it: the Registry accepts it at publish
   and never refuses it for being third-party (it does refuse a package
   that could be offered to a Navide older than 0.2.53, which cannot parse the
-  field: declare `engines.navide` `>=0.2.53` or `apiVersion` `^1.5.0`), the
+  field: declare `engines.navide` `>=0.2.53`; `apiVersion` does not count, as
+  an App compares only its major version), the
   disclosure carries `backendSandbox: "none"`, the
   install card shows a prominent warning that the package asked and that
   Navide runs it in the sandbox like every other third-party plugin, the
@@ -1546,7 +1547,7 @@ matches.
 | `backend.events` | no | Up to 32 unique dotted names | The Host forwards only declared names |
 | `backend.agentTools` | no | 1 or more tool objects | See [Agent tools](#agent-tools-backendagenttools) |
 | `backend.provides` | no | 1 or more unique of `plans.provisioning`, `plans.history` | First-party handoff only: believed for a running Official Registry or App-bundled `navide.plans` and nothing else; grants nothing (see [Backend source, development, and publish contract](#backend-source-development-and-publish-contract)) |
-| `backend.sandbox` | no | `"none"` | API 1.5.0 / Navide 0.2.53+; requires `engines.navide` `>=0.2.53` or `apiVersion` `^1.5.0`. Asks to run the backend outside the OS sandbox; granted only to a `navide.*` package from the Official Registry or the App bundle. Any other package is accepted, warned about on its card and in the consent dialog, and still runs sandboxed (see [Third-party backends](#third-party-backends-sandbox-consent-and-publishing)); not part of the consent digest |
+| `backend.sandbox` | no | `"none"` | API 1.5.0 / Navide 0.2.53+; requires `engines.navide` `>=0.2.53` (`apiVersion` does not count). Asks to run the backend outside the OS sandbox; granted only to a `navide.*` package from the Official Registry or the App bundle. Any other package is accepted, warned about on its card and in the consent dialog, and still runs sandboxed (see [Third-party backends](#third-party-backends-sandbox-consent-and-publishing)); not part of the consent digest |
 
 ### Navide Plugin Packs
 

@@ -2210,6 +2210,37 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       }
     })
 
+    // G8 review: a Marketplace navide.* package with a backend can be disabled,
+    // so the stops reach it too; the four bundled plugins keep their own switch.
+    it('stops a Marketplace navide.* package with a backend, never a bundled one', async () => {
+      const { root, manager, stopRequest } = await installed()
+      try {
+        manager.registerInstalledPackage(
+          { id: 'navide.market', packageVersion: '1.0.0', requires: [], provenance: 'official-registry', hasBackend: true },
+          undefined, { official: true }, root,
+        )
+        manager.registerInstalledPackage(
+          { id: 'navide.browser', packageVersion: '1.0.0', requires: [], provenance: 'official-registry', hasBackend: true },
+          undefined, { official: true }, root,
+        )
+        expect(manager.isMarketplaceFirstPartyPackage('navide.market')).toBe(true)
+        const status = await stopRequest()({ action: 'status' }) as { plugins: Array<{ id: string }> }
+        const ids = status.plugins.map((row) => row.id)
+        expect(ids).toContain('navide.market')
+        expect(ids).not.toContain('navide.browser')
+        for (const id of ['navide.browser', 'navide.plans', 'navide.git', 'navide.mini-ide']) {
+          await expect(Promise.resolve().then(() => handlers.get('plugins:stop')!(null, { id, via: 'settings' })), id)
+            .rejects.toThrow(/own Disabled switch/)
+        }
+        await expect(handlers.get('plugins:stop')!(null, { id: 'navide.market', via: 'settings' }))
+          .resolves.toMatchObject({ id: 'navide.market', disabled: true })
+        expect(manager.isPluginDisabled('navide.market')).toBe(true)
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
     it('an agent\'s plugins_disable is a stop from MCP, and the agent may still enable what it stopped', async () => {
       const { root, manager, row, agentAction } = await installed()
       const requester = { paneId: 'p-7', paneName: 'dev', workspace: '/w', callerKind: 'pane' as const }

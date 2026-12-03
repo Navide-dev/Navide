@@ -498,6 +498,23 @@ describe('reserved navide.* rules stay as on main for everything else', () => {
     await expect(call('plugins:remove', { id: 'navide.spoof' })).resolves.toEqual({ ok: true })
   })
 
+  // G8 lock: the source rule that lets a Marketplace navide.* package be
+  // disabled and removed never reaches the App's own plugins, even when one
+  // arrives from the Registry with a backend (the case the rule matches).
+  it('the bundled Git, Plans, Mini-IDE and Browser keep their disable and remove rules under the G8 source rule', async () => {
+    register(OFFICIAL_TRUST)
+    await installFromRegistry('navide.browser')
+    await installFromRegistry('navide.plans', browserPackage('navide.plans', 'navide', false))
+    await installFromRegistry('navide.spoof')
+    expect(manager.canDisablePlugin('navide.spoof')).toBe(true)
+    for (const id of ['navide.browser', 'navide.plans', 'navide.git', 'navide.mini-ide']) {
+      expect(manager.isMarketplaceFirstPartyPackage(id, 'official-registry', true), id).toBe(false)
+      expect(manager.canDisablePlugin(id, 'official-registry', true), id).toBe(false)
+      expect(manager.canDisablePlugin(id, 'factory-bundled', true), id).toBe(false)
+      await expect(call('plugins:remove', { id }), id).rejects.toThrow(/cannot be removed/)
+    }
+  })
+
   it('a registry-installed navide.plans keeps its rules: not removable, not an installed-package switch', async () => {
     register()
     // `plans_` is a reserved agent-tool prefix: this package declares none.

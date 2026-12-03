@@ -655,7 +655,7 @@ class ManifestV2(ManifestV2Model):
         if self.backend is not None and self.backend.sandbox is not None:
             from .native_backend import backend_sandbox_problem
 
-            problem = backend_sandbox_problem(self.engines.navide if self.engines else None, self.apiVersion)
+            problem = backend_sandbox_problem(self.engines.navide if self.engines else None)
             if problem:
                 raise ValueError(problem)
         return self
