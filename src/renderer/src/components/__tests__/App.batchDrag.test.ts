@@ -23,7 +23,8 @@ const controlPaneSource = readFileSync(
 
 describe('App batch drag wiring', () => {
   it('reorders the whole dragged batch, not just the grabbed pane', () => {
-    expect(appSource).toContain('reorderBatchByIds(panes.value, paneDragBatch(fromId), toId)')
+    expect(appSource).toContain('const batch = paneDragBatch(fromId)')
+    expect(appSource).toContain('reorderBatchByIds(panes.value, batch, toId)')
   })
 
   it('derives the batch from the same multi-selection the context menu uses', () => {

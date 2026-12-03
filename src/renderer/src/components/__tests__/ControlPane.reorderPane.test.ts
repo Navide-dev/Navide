@@ -119,3 +119,76 @@ describe('ControlPane – reorder-pane drag & drop on the agent list', () => {
     expect(wrapper.findAll('.agent-item')[0].classes()).toContain('drag-over')
   })
 })
+
+// Bug a (plan_dfc9d6 appendix): the list carries every workspace the window
+// holds, and a drop on another workspace's row was taken as a reorder.
+describe('ControlPane – reorder-pane stays inside one workspace and run group', () => {
+  let wrapper: VueWrapper
+
+  const scopedProps = {
+    ...minimalProps,
+    panes: [
+      { id: 'a1', agentLabel: 'Claude', status: 'running', command: 'claude', origin: 'manual', isMinimized: false, isCommander: false, workspacePath: '/ws/a' },
+      { id: 'a2', agentLabel: 'Claude', status: 'running', command: 'claude', origin: 'manual', isMinimized: false, isCommander: false, workspacePath: '/ws/a' },
+      { id: 'b1', agentLabel: 'Claude', status: 'running', command: 'claude', origin: 'manual', isMinimized: false, isCommander: false, workspacePath: '/ws/b' }
+    ]
+  } as unknown as Record<string, unknown>
+
+  beforeEach(() => {
+    sessionStorage.setItem('agentTeam.sidebarTab', 'agents')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    wrapper = shallowMount(ControlPane as any, {
+      props: scopedProps,
+      global: { mocks: { $t: (key: string) => key } }
+    })
+  })
+
+  afterEach(() => {
+    wrapper.unmount()
+    sessionStorage.clear()
+  })
+
+  function startDrag(id: string): void {
+    const line = wrapper.findAll('.agent-item .agent-line')[rowIndex(id)].element as HTMLElement
+    line.dispatchEvent(dragEvent('dragstart', id))
+  }
+
+  function rowIndex(id: string): number {
+    return (scopedProps.panes as { id: string }[]).findIndex((p) => p.id === id)
+  }
+
+  it('neither highlights nor accepts a row of another workspace', async () => {
+    startDrag('a1')
+    const target = wrapper.findAll('.agent-item')[rowIndex('b1')]
+    const over = dragEvent('dragover', 'a1')
+    target.element.dispatchEvent(over)
+    await wrapper.vm.$nextTick()
+    expect(target.classes()).not.toContain('drag-over')
+    expect(over.defaultPrevented).toBe(false)
+
+    target.element.dispatchEvent(dragEvent('drop', 'a1'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('reorder-pane')).toBeUndefined()
+  })
+
+  it('still highlights and reorders onto a row of the same workspace', async () => {
+    startDrag('a1')
+    const target = wrapper.findAll('.agent-item')[rowIndex('a2')]
+    const over = dragEvent('dragover', 'a1')
+    target.element.dispatchEvent(over)
+    await wrapper.vm.$nextTick()
+    expect(target.classes()).toContain('drag-over')
+    expect(over.defaultPrevented).toBe(true)
+
+    target.element.dispatchEvent(dragEvent('drop', 'a1'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('reorder-pane')).toEqual([['a1', 'a2']])
+  })
+
+  it('refuses a drop from another workspace even when the drag began elsewhere', async () => {
+    // A pane-header drag: no sidebar dragstart, so only the drop can decide.
+    wrapper.findAll('.agent-item')[rowIndex('b1')].element.dispatchEvent(dragEvent('drop', 'a1'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('reorder-pane')).toBeUndefined()
+  })
+})
