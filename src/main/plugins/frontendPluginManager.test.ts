@@ -5310,12 +5310,111 @@ describe('production Plans agent backend routing', () => {
         error: { code: 'BACKEND_UNAVAILABLE' },
         recoveryDisposition: 'legacy-safe-before-dispatch',
       })
-      expect(bind).toHaveBeenCalledOnce()
+      // Each request restarts and retries once before minting the disposition:
+      // two binds for the first, and the withdrawn health bit no longer stops
+      // the second request's retry from binding again.
+      expect(bind).toHaveBeenCalledTimes(3)
     } finally {
       provision.mockRestore()
       bind.mockRestore()
       await mgr.closeBackendPlugins()
     }
+  })
+
+  describe('restart and retry before the core fallback', () => {
+    const packageVersion = '1.0.0'
+    function plansManager(): FrontendPluginManager {
+      const mgr = new FrontendPluginManager()
+      mgr.registerDescriptor({
+        id: PLANS_PLUGIN_ID, packageVersion, packageDir: process.cwd(), requires: ['fs'],
+        capabilityPolicy: manifestV2CapabilityPolicy({ system: ['fs'] }), devUrl: '',
+        entryFile: '/plugins/navide.plans/frontend/window/index.html', views: [],
+      }, { builtin: true })
+      mgr.registerBackendActivation({
+        pluginId: PLANS_PLUGIN_ID, packageVersion, packageDir: process.cwd(),
+        entryFile: '/plugins/navide.plans/backend/navide-plans', protocolVersion: 1, activation: 'startup',
+        approvedMethods: ['plans.create'], agentMethods: ['plans.create'], approvedEvents: ['plans.changed'],
+        approvedBridgePorts: ['filesystem'],
+      })
+      mgr.setCapabilityGrantResolver(() => ({ packageVersion, system: ['fs'], storage: true }))
+      mgr.setExecutionPolicyResolver(() => ({
+        policy: { schemaVersion: 1, mode: 'allowlist', system: ['fs'], shell: [] }, revision: 1, state: 'user',
+      }))
+      vi.spyOn(
+        mgr as unknown as { provisionPlansAssets: (workspacePath: string) => Promise<boolean> },
+        'provisionPlansAssets',
+      ).mockResolvedValue(true)
+      return mgr
+    }
+    const create = (reqId: string) => ({
+      reqId, name: 'plans.create', args: { name: 'Retry', overview: '', todos: [] },
+    })
+
+    it('serves a write through the restarted child when the first bind fails', async () => {
+      const mgr = plansManager()
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace')
+        .mockRejectedValueOnce(new BackendPluginError('BACKEND_UNAVAILABLE'))
+        .mockResolvedValue('headless-retry')
+      const call = vi.spyOn(PluginBackendHost.prototype, 'call').mockResolvedValue({ rel_path: 'x.html' } as never)
+      try {
+        const response = await mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('retry-ok'))
+        expect(response).toMatchObject({ reqId: 'retry-ok', ok: true, result: { rel_path: 'x.html' } })
+        expect(response).not.toHaveProperty('recoveryDisposition')
+        expect(bind).toHaveBeenCalledTimes(2)
+        expect(call).toHaveBeenCalledOnce()
+        // The successful bind re-arms v2 for later requests.
+        expect(mgr.isPlansBackendAvailable()).toBe(true)
+      } finally {
+        bind.mockRestore()
+        call.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
+
+    it('replaces a dead cached child and retries after the health bit was withdrawn', async () => {
+      const mgr = plansManager()
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace')
+        .mockResolvedValueOnce('headless-dead')
+        .mockResolvedValueOnce('headless-fresh')
+      const call = vi.spyOn(PluginBackendHost.prototype, 'call').mockResolvedValue({ rel_path: 'x.html' } as never)
+      const unbind = vi.spyOn(PluginBackendHost.prototype, 'unbindView').mockResolvedValue(undefined as never)
+      try {
+        await expect(mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('warm')))
+          .resolves.toMatchObject({ ok: true })
+        // The child dies: it is marked dead and v2 is withdrawn, as onBackendFailure does.
+        ;(mgr as unknown as { plansDeadBackendInstances: Set<string> }).plansDeadBackendInstances.add('headless-dead')
+        mgr.markPlansBackendUnavailable('child-unavailable')
+        expect(mgr.isPlansBackendAvailable()).toBe(false)
+        const response = await mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('after-death'))
+        expect(response).toMatchObject({ reqId: 'after-death', ok: true })
+        expect(unbind).toHaveBeenCalledWith('headless-dead')
+        expect(bind).toHaveBeenCalledTimes(2)
+        expect(call).toHaveBeenLastCalledWith('headless-fresh', 'plans.create', expect.anything(), expect.anything())
+      } finally {
+        bind.mockRestore()
+        call.mockRestore()
+        unbind.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
+
+    it('does not retry a request the child already received', async () => {
+      const mgr = plansManager()
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace').mockResolvedValue('headless-once')
+      const call = vi.spyOn(PluginBackendHost.prototype, 'call').mockRejectedValue(
+        new BackendPluginError('BACKEND_UNAVAILABLE'),
+      )
+      try {
+        const response = await mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('dispatched'))
+        expect(response).toMatchObject({ ok: false, error: { code: 'BACKEND_UNAVAILABLE' } })
+        expect(response).not.toHaveProperty('recoveryDisposition')
+        expect(call).toHaveBeenCalledOnce()
+      } finally {
+        bind.mockRestore()
+        call.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
   })
 
   it('never mints a recovery disposition once the packaged child call starts', async () => {

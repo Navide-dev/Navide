@@ -13,6 +13,7 @@ module's privates.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import secrets
 from datetime import datetime, timezone
@@ -37,6 +38,8 @@ from agent_team_backend.plugins.builtin.navide_plans.plan_meta import (
 )
 from agent_team_backend.plan_provisioning import TEMPLATE_FILENAME, ensure_plan_assets
 from mcp.server.fastmcp import Context
+
+log = logging.getLogger(__name__)
 
 PLANS_REL_DIR = ".agent-team/plans"
 _LEGACY_SAFE_BEFORE_DISPATCH = "legacy-safe-before-dispatch"
@@ -189,6 +192,13 @@ async def _host_agent_plan_call(
         # This exact value is a Host capability verdict, never an inference
         # from an error code. It is required for both the read-only recovery
         # path and every mutation path.
+        # Counted so the core's local fallback can be observed before it is
+        # removed; the Host has already restarted the child and retried once.
+        log.warning(
+            "plans core fallback: Host could not dispatch %s (%s) after restart and retry",
+            name,
+            error["code"],
+        )
         return _NO_HOST_ROUTE
     code = error_code if isinstance(error_code, str) else "BACKEND_UNAVAILABLE"
     raise FsError(

@@ -7835,12 +7835,68 @@ export class FrontendPluginManager {
 
   /** Host entry point for an authenticated MCP request when the Plans window
    *  is closed. The package/version and workspace are selected from the
-   *  transport target; the request body contains only a package method call. */
+   *  transport target; the request body contains only a package method call.
+   *
+   *  A request that failed before dispatch (the response carries
+   *  legacy-safe-before-dispatch) restarts this workspace's headless child and
+   *  is tried once more within the same deadline: nothing reached the child,
+   *  so repeating it is safe for writes too. Only when the retry fails as well
+   *  does the caller fall back to its local plan tools. */
   async executeAgentBackendCallForWorkspace(
     pluginId: string,
     workspacePath: string,
     payload: unknown,
     pane?: string,
+  ): Promise<CapabilityResponse | BuiltinPluginDisabledResponse> {
+    const startedAt = Date.now()
+    const first = await this.executePlansAgentBackendCallOnce(
+      pluginId, workspacePath, payload, pane, startedAt, false,
+    )
+    if ((first as PlansRecoveryResponse).recoveryDisposition !== LEGACY_SAFE_BEFORE_DISPATCH) return first
+    const errorCode = (response: unknown): string =>
+      (response as { error?: { code?: string } }).error?.code ?? ''
+    await this.restartDeadHeadlessPlansBackend(workspacePath)
+    const second = await this.executePlansAgentBackendCallOnce(
+      pluginId, workspacePath, payload, pane, startedAt, true,
+    )
+    warnMain(
+      `[plugin-backend] ${PLANS_PLUGIN_ID} agent call failed before dispatch (${errorCode(first)}); restart and retry ${
+        second.ok ? 'succeeded'
+          : (second as PlansRecoveryResponse).recoveryDisposition === LEGACY_SAFE_BEFORE_DISPATCH
+            ? `failed (${errorCode(second)}); caller may use its local fallback`
+            : `failed (${errorCode(second)})`
+      }`,
+    )
+    return second
+  }
+
+  /** Drop this workspace's cached headless Plans child when it is known dead,
+   *  so the retry binds a fresh one. A live child is kept (the retry reuses it)
+   *  and a given-up child is left to the user's explicit reopen. */
+  private async restartDeadHeadlessPlansBackend(workspacePath: string): Promise<void> {
+    const packageVersion = this.descriptors.get(PLANS_PLUGIN_ID)?.packageVersion
+    if (!nonEmptyString(packageVersion)) return
+    const key = this.headlessPlansKey(packageVersion, workspacePath)
+    const instanceId = this.headlessBackendInstances.get(key)
+    if (!instanceId || !this.plansDeadBackendInstances.has(instanceId)) return
+    this.headlessBackendInstances.delete(key)
+    this.plansDiscardedBackendInstances.add(instanceId)
+    await this.pluginBackendHost.unbindView(instanceId).catch((error: unknown) => {
+      warnMain(
+        `[plugin-backend] unbind for ${instanceId} failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    })
+  }
+
+  private async executePlansAgentBackendCallOnce(
+    pluginId: string,
+    workspacePath: string,
+    payload: unknown,
+    pane: string | undefined,
+    startedAt: number,
+    afterRestart: boolean,
   ): Promise<CapabilityResponse | BuiltinPluginDisabledResponse> {
     const record = this.exactBackendPayload(payload, new Set(['reqId', 'name', 'args', 'timeoutMs']))
     const reqId =
@@ -7903,7 +7959,7 @@ export class FrontendPluginManager {
     if (!this.plansAgentFilesystemPolicyAllows(workspacePath, initiator)) {
       return buildError(record.reqId, 'CAPABILITY_DENIED', 'agent execution policy denied the operation')
     }
-    const deadline = Date.now() + (typeof record.timeoutMs === 'number' ? record.timeoutMs : 30_000)
+    const deadline = startedAt + (typeof record.timeoutMs === 'number' ? record.timeoutMs : 30_000)
     if (this.plansStorageReadinessHandler) {
       let timer: ReturnType<typeof setTimeout> | undefined
       let ready: boolean
@@ -7943,7 +7999,11 @@ export class FrontendPluginManager {
         return unavailable
       }
     }
-    if (!this.isPlansBackendAvailable()) {
+    // After a restart the withdrawn health bit must not refuse the retry by
+    // itself (a successful bind marks Plans ready again); the Grant still must.
+    if (afterRestart
+      ? !this.plansGrantMatchesPolicy(descriptor, packageVersion)
+      : !this.isPlansBackendAvailable()) {
       return this.plansPreDispatchFailureResponse(
         record.reqId,
         new BackendPluginError('BACKEND_UNAVAILABLE', 'Plans agent backend is unavailable'),
