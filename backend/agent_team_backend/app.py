@@ -3563,6 +3563,17 @@ async def _start_log_watcher() -> None:
     except Exception as err:  # noqa: BLE001
         log.warning("plugin host startup failed: %s", err)
 
+    # Core Shipped Log and Skills, right after the Plans tools so tools/list
+    # keeps its order, and before the server starts for the same reason as
+    # above. Each one's failure is isolated inside builtin_features.
+    from . import builtin_features
+
+    try:
+        await asyncio.to_thread(builtin_features.activate)
+        await asyncio.to_thread(builtin_features.install_mcp_tools, mcp_server.server)
+    except Exception as err:  # noqa: BLE001
+        log.warning("core feature startup failed: %s", err)
+
     # The CLI hooks pass (see above), after the plugins: Copilot's hooks ride
     # on the pane shims the skills plugin builds (copilot_hooks), and fall
     # back to the shared file when that plugin is not running.
@@ -3744,6 +3755,15 @@ async def _stop_log_watcher() -> None:
     _log_watcher = None
     _git_watcher = None
     _credential_watcher = None
+
+
+@app.on_event("shutdown")
+async def _stop_builtin_features() -> None:
+    """Stop the core skills wiring (builtin_features), as the plugin host's
+    shutdown stopped it while Skills was a built-in plugin."""
+    from . import builtin_features
+
+    builtin_features.deactivate()
 
 
 def _default_pool_reading(loop: asyncio.AbstractEventLoop) -> dict[str, int]:
@@ -3981,7 +4001,7 @@ _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 
 def _is_shell_tool(payload: dict) -> bool:
     """Whether a tool-result payload is of a tool the Shipped Log reads."""
-    from .plugins.builtin.navide_shipped_log import deploy_detect
+    from .shipped_log import deploy_detect
 
     return str(payload.get("tool_name") or "") in deploy_detect.SHELL_TOOLS
 
@@ -3989,7 +4009,7 @@ def _is_shell_tool(payload: dict) -> bool:
 def _note_ship_detection(vendor: str, pane_id: str, ws_path: str, event_kind: str, payload: dict) -> int | None:
     """Hand a tool result to the Shipped Log's deploy-command detector, unless
     the user turned the plugin off. Returns the recorded row id or None."""
-    from .plugins.builtin.navide_shipped_log import deploy_detect
+    from .shipped_log import deploy_detect
 
     if deploy_detect.PLUGIN_ID in host_disabled_plugins():
         return None

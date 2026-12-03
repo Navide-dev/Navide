@@ -1,9 +1,9 @@
 """``/shipped [今天|昨天|7d|ISO 時間]`` in a bound chat: the Shipped Log of the bound
 pane's workspace, answered by the backend without waking the pane.
 
-The report is the ``navide.shipped-log`` plugin's; this module is the Host's
-half, because a Navide plugin cannot register a chat command. What leaves for
-the chat is masked here: sensitive items are only counted (the plugin's
+The report is the Shipped Log's (shipped_log/); this module is the chat
+half. What leaves for
+the chat is masked here: sensitive items are only counted (the report's
 ``for_chat`` rendering), high-confidence secrets are cut by ``share_scan``,
 email addresses are shortened and registered secrets are redacted.
 """
@@ -38,7 +38,7 @@ def mask(text: str) -> str:
 
 async def answer(workspace_path: str, arg: str, lang: str) -> str:
     """The masked reply for ``/shipped <arg>`` in ``workspace_path``."""
-    from ..plugins.builtin.navide_shipped_log import messages, report
+    from ..shipped_log import messages, report
 
     if not workspace_path:
         return messages.text(lang, "no_workspace")

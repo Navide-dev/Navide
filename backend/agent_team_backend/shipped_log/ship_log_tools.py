@@ -1,4 +1,4 @@
-"""The ``ship_log_*`` MCP tools: the ``navide.shipped-log`` plugin's contribution."""
+"""The ``ship_log_*`` MCP tools of the core Shipped Log feature."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from mcp.server.fastmcp import Context
 from mcp.types import ToolAnnotations
 
 from agent_team_backend.mcp_server.toolkit import caller_workspace, resolve_caller
-from agent_team_backend.plugins.builtin.navide_shipped_log import report as ship_report
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import LedgerError, ledger
+from agent_team_backend.shipped_log import report as ship_report
+from agent_team_backend.shipped_log.ledger import LedgerError, ledger
 
 PLUGIN_ID = "navide.shipped-log"
 
@@ -194,7 +194,7 @@ SHIP_LOG_TOOLS = (ship_log_record, ship_log_report, ship_log_config_register, sh
 
 
 def install(server: Any) -> None:
-    """Add the ship log tools to the core MCP server (see PluginContext.register_mcp_tools)."""
+    """Add the ship log tools to the core MCP server (builtin_features.install_mcp_tools)."""
     from agent_team_backend.mcp_server.server import hide_tools_while_plugin_disabled
 
     for tool, read_only in ((ship_log_record, False), (ship_log_report, True),

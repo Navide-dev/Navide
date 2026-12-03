@@ -70,7 +70,7 @@ from .usage_service import USAGE_CACHE_FILE
 DEFAULT_STALE_DAYS = 30
 MAX_REPORTED_PATHS = 5
 
-# Mirrors the path built in plugins/builtin/navide_skills/skills_wiring.py; the
+# Mirrors the path built in skills/skills_wiring.py; the
 # plugin has no constant to import and importing a plugin from here would be
 # the wrong direction.
 SKILLS_VIEWS_RUNTIME_DIR = "runtime/skills-views"

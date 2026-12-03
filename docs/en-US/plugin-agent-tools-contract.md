@@ -171,9 +171,9 @@ views and a commander's own memory note).
 `group_` holds the core `group_*` tools (0.2.52: a member pane speaking in the
 group chats it belongs to).
 
-`ship_` holds the `ship_log_*` tools of the built-in `navide.shipped-log`
-backend plugin (0.2.44; `ship_log_config_register` and `ship_log_config_list`
-joined in 0.2.46).
+`ship_` holds the `ship_log_*` tools of the core Shipped Log (0.2.44;
+`ship_log_config_register` and `ship_log_config_list` joined in 0.2.46; a
+built-in backend plugin until 0.2.53).
 
 Every core tool name is also refused (`AGENT_TOOL_NAME_RESERVED`). The list is
 pinned in `agent-tools-fixtures/reserved-names-v1.json` (`coreToolNames`, 80

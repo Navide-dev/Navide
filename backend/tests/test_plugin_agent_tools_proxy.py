@@ -428,7 +428,7 @@ async def _builtin_package_tools() -> list[Any]:
     from mcp.server.fastmcp import FastMCP
 
     from agent_team_backend.plugins.builtin.navide_plans import plan_tools
-    from agent_team_backend.plugins.builtin.navide_skills import skills_tools
+    from agent_team_backend.skills import skills_tools
 
     probe = FastMCP(name="builtin-probe")
     plan_tools.install(probe)
@@ -439,7 +439,7 @@ async def _builtin_package_tools() -> list[Any]:
 async def _shipped_log_tools() -> list[Any]:
     from mcp.server.fastmcp import FastMCP
 
-    from agent_team_backend.plugins.builtin.navide_shipped_log import ship_log_tools
+    from agent_team_backend.shipped_log import ship_log_tools
 
     probe = FastMCP(name="builtin-probe")
     ship_log_tools.install(probe)
@@ -453,7 +453,7 @@ async def _builtin_package_tool_names() -> set[str]:
     from mcp.server.fastmcp import FastMCP
 
     from agent_team_backend.plugins.builtin.navide_plans import plan_tools
-    from agent_team_backend.plugins.builtin.navide_skills import skills_tools
+    from agent_team_backend.skills import skills_tools
 
     probe = FastMCP(name="builtin-probe")
     plan_tools.install(probe)

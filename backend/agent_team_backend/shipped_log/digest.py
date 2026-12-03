@@ -21,9 +21,9 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from agent_team_backend.plugins.builtin.navide_shipped_log import messages
-from agent_team_backend.plugins.builtin.navide_shipped_log import report as ship_report
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import ShipLogLedger, ledger as _default
+from agent_team_backend.shipped_log import messages
+from agent_team_backend.shipped_log import report as ship_report
+from agent_team_backend.shipped_log.ledger import ShipLogLedger, ledger as _default
 
 PLUGIN_ID = "navide.shipped-log"
 FEATURE = "shipped-log"

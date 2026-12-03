@@ -496,7 +496,7 @@ async def test_skills_list_summarises_the_library_without_the_instructions(
             "native_conflict": False,
         }
     ]
-    from agent_team_backend.plugins.builtin.navide_skills.skills_tools import skill_id
+    from agent_team_backend.skills.skills_tools import skill_id
 
     assert result["native"] == [
         {

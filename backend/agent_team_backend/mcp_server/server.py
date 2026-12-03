@@ -8257,7 +8257,7 @@ def _skills_inventory(agent_key: str) -> dict[str, Any]:
     delivery target, so the "mine" half is omitted rather than guessed at.
     """
     from agent_team_backend import app as _app
-    from agent_team_backend.plugins.builtin.navide_skills.skills_tools import delivery_context, skill_id
+    from agent_team_backend.skills.skills_tools import delivery_context, skill_id
 
     listing = _app.skills_store.list_skills()
     result: dict[str, Any] = {

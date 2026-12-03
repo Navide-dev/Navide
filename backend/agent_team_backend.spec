@@ -67,14 +67,6 @@ a = Analysis(
          'agent_team_backend/plugins/builtin/navide_plans'),
         ('agent_team_backend/plugins/builtin/navide_plans/backend.py',
          'agent_team_backend/plugins/builtin/navide_plans'),
-        ('agent_team_backend/plugins/builtin/navide_shipped_log/plugin.json',
-         'agent_team_backend/plugins/builtin/navide_shipped_log'),
-        ('agent_team_backend/plugins/builtin/navide_shipped_log/backend.py',
-         'agent_team_backend/plugins/builtin/navide_shipped_log'),
-        ('agent_team_backend/plugins/builtin/navide_skills/plugin.json',
-         'agent_team_backend/plugins/builtin/navide_skills'),
-        ('agent_team_backend/plugins/builtin/navide_skills/backend.py',
-         'agent_team_backend/plugins/builtin/navide_skills'),
     ],
     hiddenimports=[
         # The top-level app object (imported by name in __main__.py, but listed
@@ -90,15 +82,17 @@ a = Analysis(
         # ("cannot import name 'plan_tools' ... (unknown location)").
         # test_pyinstaller_spec.py holds these names to what exists on disk.
         'agent_team_backend.plugins.builtin.navide_plans.plan_tools',
-        'agent_team_backend.plugins.builtin.navide_shipped_log.ship_log_tools',
-        'agent_team_backend.plugins.builtin.navide_shipped_log.ledger',
-        'agent_team_backend.plugins.builtin.navide_shipped_log.report',
-        'agent_team_backend.plugins.builtin.navide_shipped_log.messages',
-        'agent_team_backend.plugins.builtin.navide_shipped_log.deploy_detect',
-        'agent_team_backend.plugins.builtin.navide_shipped_log.digest',
-        'agent_team_backend.plugins.builtin.navide_shipped_log.ui_api',
-        'agent_team_backend.plugins.builtin.navide_skills.skills_wiring',
-        'agent_team_backend.plugins.builtin.navide_skills.skills_tools',
+        # Shipped Log and Skills are core (builtin_features.py imports them);
+        # their lazily imported modules stay pinned here all the same.
+        'agent_team_backend.shipped_log.ship_log_tools',
+        'agent_team_backend.shipped_log.ledger',
+        'agent_team_backend.shipped_log.report',
+        'agent_team_backend.shipped_log.messages',
+        'agent_team_backend.shipped_log.deploy_detect',
+        'agent_team_backend.shipped_log.digest',
+        'agent_team_backend.shipped_log.ui_api',
+        'agent_team_backend.skills.skills_wiring',
+        'agent_team_backend.skills.skills_tools',
         # Chat channel adapters: channels/manager.py imports each platform by
         # name (importlib.import_module), so the graph walk never sees them.
         # test_pyinstaller_spec.py holds this list to channels.registry.PLATFORMS.

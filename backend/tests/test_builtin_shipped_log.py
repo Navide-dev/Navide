@@ -12,8 +12,8 @@ import pytest
 
 from agent_team_backend import osplat
 from agent_team_backend.db import Database, WorkspaceDatabases
-from agent_team_backend.plugins.builtin.navide_shipped_log import report as ship_report
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import LedgerError, ShipLogLedger
+from agent_team_backend.shipped_log import report as ship_report
+from agent_team_backend.shipped_log.ledger import LedgerError, ShipLogLedger
 
 T0 = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
 needs_git = pytest.mark.skipif(osplat.paths.resolve_program("git") is None, reason="git is not resolvable")
@@ -220,16 +220,16 @@ async def test_report_of_a_folder_without_git_still_lists_the_ledger(book: ShipL
 # ── the plugin and its MCP tools ────────────────────────────────────────────
 
 
-def test_the_plugin_is_a_discovered_builtin() -> None:
+def test_shipped_log_is_core_not_a_discovered_builtin_plugin() -> None:
     from agent_team_backend.plugins import wiring
 
     dirs = wiring.discover_backend_plugin_dirs(wiring.builtin_plugins_root())
-    assert wiring.builtin_plugins_root() / "navide_shipped_log" in dirs
+    assert [path.name for path in dirs] == ["navide_plans"]
 
 
 @pytest.fixture
 def tools(monkeypatch: pytest.MonkeyPatch, book: ShipLogLedger, workspace: Path) -> Any:
-    from agent_team_backend.plugins.builtin.navide_shipped_log import ship_log_tools
+    from agent_team_backend.shipped_log import ship_log_tools
 
     async def own_workspace(caller: Any, given: str) -> str:
         return given or str(workspace)
@@ -265,7 +265,7 @@ async def test_record_and_report_through_the_tools(tools: Any, workspace: Path, 
 async def test_the_tools_hide_while_the_plugin_is_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     from agent_team_backend import app
     from agent_team_backend.mcp_server import server as core
-    from agent_team_backend.plugins.builtin.navide_shipped_log import ship_log_tools
+    from agent_team_backend.shipped_log import ship_log_tools
 
     if "ship_log_report" not in {t.name for t in await core.server.list_tools()}:
         ship_log_tools.install(core.server)

@@ -13,8 +13,8 @@ import pytest
 from agent_team_backend import osplat
 from agent_team_backend.channels import redact, shipped_cmds
 from agent_team_backend.channels.manager import MSG_NOT_BOUND
-from agent_team_backend.plugins.builtin.navide_shipped_log import messages
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import ledger
+from agent_team_backend.shipped_log import messages
+from agent_team_backend.shipped_log.ledger import ledger
 
 from .test_manager import Env, env, fast_timers  # noqa: F401 — pytest fixtures
 

@@ -12,8 +12,8 @@ import pytest
 from agent_team_backend import app as app_module
 from agent_team_backend import scheduler as sched_mod
 from agent_team_backend.db import Database, WorkspaceDatabases
-from agent_team_backend.plugins.builtin.navide_shipped_log import digest
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import ShipLogLedger
+from agent_team_backend.shipped_log import digest
+from agent_team_backend.shipped_log.ledger import ShipLogLedger
 from agent_team_backend.scheduler import JobInvalid, SchedulerService
 from agent_team_backend.scheduler_store import SchedulerStore
 

@@ -35,7 +35,7 @@ from typing import Any
 from agent_team_backend import share_scan
 from agent_team_backend.db import Database
 
-log = logging.getLogger("agent_team_backend.plugins.builtin.navide_shipped_log.ledger")
+log = logging.getLogger("agent_team_backend.shipped_log.ledger")
 
 COMPONENT = "ship_log"
 SOURCE_KINDS = ("commit", "config", "migration", "other")

@@ -433,7 +433,7 @@ def project_config_inside(path: Path, root: Path) -> bool:
     ``~/.claude.json``, or to a path that does not exist yet), is never
     written, created or cleaned through. A link that stays inside is fine.
     """
-    from agent_team_backend.plugins.builtin.navide_skills.skills_wiring import project_target_safe
+    from agent_team_backend.skills.skills_wiring import project_target_safe
 
     if not project_target_safe(path.parent, root):
         return False

@@ -4690,7 +4690,7 @@ async def skills_install_approvals_list(session: "Session", msg_id: str, msg_typ
 
 @handler("skills.install_approval.decide")
 async def skills_install_approval_decide(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from .plugins.builtin.navide_skills.skills_tools import _installer
+    from .skills.skills_tools import _installer
     from .skills_approvals import SkillApprovalError, decide
 
     approval_id = str(payload.get("approval_id") or "")
@@ -10055,8 +10055,19 @@ async def _terminal_create_impl(
             env,
             str(payload.get("cwd") or ""),
         )
-        # The builtin skills transformer cannot return lines; it keeps them.
-        from .plugins.builtin.navide_skills import skills_wiring
+        from . import builtin_features
+
+        payload["command"] = await asyncio.to_thread(
+            builtin_features.apply_spawn_wiring,
+            agent_key,
+            payload["command"],
+            mcp_server_wiring.backend_port(),
+            str(payload.get("pane_id") or ""),
+            env,
+            str(payload.get("cwd") or ""),
+        )
+        # The skills wiring cannot return lines; it keeps them.
+        from .skills import skills_wiring
 
         wiring_warnings.extend(skills_wiring.take_spawn_warnings(str(payload.get("pane_id") or "")))
         # What this pane loaded, so a later MCP or skills change can name it
@@ -10616,7 +10627,7 @@ async def _terminal_create_impl(
         response_payload["wiring_warnings"] = wiring_warnings
     # Folders Navide itself handed the CLI (claude's --add-dir skills view):
     # the one a launch prompt about such a folder may be answered for.
-    from .plugins.builtin.navide_skills import skills_wiring as _skills_wiring
+    from .skills import skills_wiring as _skills_wiring
 
     navide_dirs = _skills_wiring.handed_dirs(agent_key, term.command)
     if navide_dirs:
@@ -15004,14 +15015,14 @@ async def evolve_badges(session: "Session", msg_id: str, msg_type: str, payload:
 
 
 # ── Shipped Log panel (ship_log.*) ─────────────────────────────────────────
-# The built-in navide.shipped-log plugin's own requests (plugins/builtin/
-# navide_shipped_log/ui_api.py); every answer is a dict with ok.
+# The Shipped Log panel's requests (shipped_log/ui_api.py); every answer is a
+# dict with ok.
 @handler(
     "ship_log.report", "ship_log.record", "ship_log.detection", "ship_log.override",
     "ship_log.configs", "ship_log.config_set", "ship_log.digest_get", "ship_log.digest_set", "ship_log.digest_run",
 )
 async def ship_log_request(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from .plugins.builtin.navide_shipped_log import ui_api
+    from .shipped_log import ui_api
 
     await session.send_json(make_response(msg_id, msg_type, await ui_api.handle(msg_type, payload)))
 
