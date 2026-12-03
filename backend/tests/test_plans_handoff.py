@@ -325,3 +325,26 @@ def test_an_oversized_index_is_not_read(tmp_path: Path, monkeypatch: pytest.Monk
     warnings: list[str] = []
     assert plan_versions.read_index(history, warnings.append) == {}
     assert any("larger than" in line for line in warnings)
+
+
+def test_a_symlinked_index_is_never_written_through(tmp_path: Path) -> None:
+    from agent_team_backend import plan_history
+
+    plan = _plan_with_history(tmp_path)
+    history = plan_versions.history_dir_for(plan)
+    target = tmp_path / "outside.txt"
+    target.write_bytes(b"keep me\n")
+    (history / plan_versions.INDEX_NAME).unlink()
+    (history / plan_versions.INDEX_NAME).symlink_to(target)
+    warnings: list[str] = []
+
+    # A new plan state: the core snapshot still records its version file...
+    plan.write_text('<script type="application/json" id="plan-meta">{"stage": "approved"}</script>', encoding="utf-8")
+    created = plan_history.snapshot_plans(str(tmp_path))
+    assert len(created) == 1
+    assert (tmp_path / created[0]).is_file()
+    # ...and neither it nor an announcement writes through the link.
+    plan_versions.announce_write(plan, b"next", author={"kind": "user"}, reason="save", warn=warnings.append)
+    assert target.read_bytes() == b"keep me\n"
+    assert (history / plan_versions.INDEX_NAME).is_symlink()
+    assert any("symbolic link" in line for line in warnings)

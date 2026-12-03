@@ -508,11 +508,32 @@ def _write_atomic(target: Path, data: bytes) -> None:
         raise
 
 
-def _append(history_dir: Path, entry: dict[str, Any]) -> None:
+def _append(history_dir: Path, entry: dict[str, Any], warn: Warn = _no_warn) -> bool:
+    """Append one line to the index; False (with a warning) and nothing
+    written when the index is a symbolic link or not a regular file, so a
+    planted link never sends a line outside the history. The version file is
+    kept either way: without its line it reads as an older snapshot."""
+    path = history_dir / INDEX_NAME
     line = (json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    fd = os.open(history_dir / INDEX_NAME, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0), 0o600)
     try:
+        if path.is_symlink():
+            warn(f"{path} is a symbolic link; index line not written")
+            return False
+        fd = os.open(
+            path,
+            os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_BINARY", 0),
+            0o600,
+        )
+    except OSError as err:
+        warn(f"{path} could not be opened: {err}; index line not written")
+        return False
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            warn(f"{path} is not a regular file; index line not written")
+            return False
         os.write(fd, line)
+        return True
     finally:
         os.close(fd)
 
@@ -572,7 +593,7 @@ def announce_write(
         _append(history_dir, {
             "announce": hashlib.sha256(data).hexdigest(), "author": dict(author), "reason": reason,
             "ts": moment.isoformat(),
-        })
+        }, warn)
 
 
 def record_version(
@@ -644,7 +665,7 @@ def record_version(
                 "file": newest["file"], "ts": (when or now).isoformat(), "sha256": legacy_sha,
                 "stage": newest["stage"], "author": {"kind": "external"}, "reason": "stage",
             }
-            _append(history_dir, newest_entry)
+            _append(history_dir, newest_entry, warn)
         if not detached and reason != "conflict" and newest_entry is not None and newest_entry["sha256"] == sha:
             # Same bytes: relabel the watcher's version when the real author
             # arrives right after it, otherwise nothing to do.
@@ -656,12 +677,12 @@ def record_version(
                 and recorded is not None
                 and now - recorded <= ATTRIBUTION_WINDOW
             ):
-                _append(history_dir, {**newest_entry, "author": dict(author), "reason": reason})
+                _append(history_dir, {**newest_entry, "author": dict(author), "reason": reason}, warn)
                 return newest_entry["file"]
             return None
         if not detached and reason == "conflict" and newest_entry is not None and newest_entry["sha256"] == sha:
             # Pin the version already holding these bytes: nothing folds into it.
-            _append(history_dir, {**newest_entry, "reason": "conflict"})
+            _append(history_dir, {**newest_entry, "reason": "conflict"}, warn)
             return newest_entry["file"]
 
         if (
@@ -714,7 +735,7 @@ def record_version(
             entry["restoredFrom"] = restored_from
         if detached:
             entry["detached"] = True
-        _append(history_dir, entry)
+        _append(history_dir, entry, warn)
         unused = replaced_refs - _blob_refs(history_dir, target_name) if replaced_refs else set()
         _prune(history_dir, now, warn, unused)
         return target_name
