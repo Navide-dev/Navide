@@ -80,6 +80,13 @@ import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
 import { webAgentWritePrompt } from './browserAgentStrings'
+import {
+  keybindingProposalPromptText,
+  shareChatPromptText,
+  shareNeedsWarnedConfirmation,
+  sharePublishPromptText,
+  type PromptText,
+} from './pluginReviewPrompts'
 import { loadPluginDir, type PluginActivationCatalogEntry } from './plugins/installedPlugins'
 import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTrust'
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
@@ -4094,6 +4101,65 @@ frontendPluginManager.setOpenInEditorHandler((params) => openMiniIdeEditor(null,
 frontendPluginManager.setOpenPlansWindowHandler((workspacePath, relPath) =>
   openPlanWindow(workspacePath, relPath)
 )
+
+// A third-party package's share and keybinding writes, asked of the user each
+// time (API 1.5.0). Package text is shown with nothing hidden in it, after
+// where the package came from (card K3).
+async function askThirdPartyReview(
+  pluginId: string,
+  text: PromptText,
+): Promise<{ confirmed: boolean; checked: boolean }> {
+  const source = agentApprovalSourceNote(
+    installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === pluginId)),
+  )
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: text.title,
+    message: text.message,
+    detail: [source, text.detail].filter(Boolean).join('\n\n'),
+    buttons: text.buttons,
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    ...(text.checkboxLabel ? { checkboxLabel: text.checkboxLabel, checkboxChecked: false } : {}),
+  }
+  const parent = nativeBackendDialogParent()
+  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+  return { confirmed: result.response === 1, checked: result.checkboxChecked === true }
+}
+
+frontendPluginManager.setThirdPartyReviewHost({
+  confirmSharePublish: async (prompt) => {
+    const text = sharePublishPromptText(currentUiLocale(), {
+      ...prompt,
+      pluginName: revealUnsafeLineText(prompt.pluginName),
+      packageVersion: revealUnsafeLineText(prompt.packageVersion),
+      fileName: revealUnsafeLineText(prompt.fileName),
+      title: revealUnsafeLineText(prompt.title),
+    })
+    const answer = await askThirdPartyReview(prompt.pluginId, text)
+    if (!answer.confirmed) return 'cancel'
+    return shareNeedsWarnedConfirmation(prompt.findings) && !answer.checked ? 'unconfirmed' : 'publish'
+  },
+  confirmShareChat: async (prompt) => (await askThirdPartyReview(prompt.pluginId, shareChatPromptText(currentUiLocale(), {
+    pluginName: revealUnsafeLineText(prompt.pluginName),
+    title: revealUnsafeLineText(prompt.title),
+    chat: prompt.chat
+      ? { name: revealUnsafeLineText(prompt.chat.name), platform: revealUnsafeLineText(prompt.chat.platform) }
+      : null,
+  }))).confirmed,
+  readKeybindings: () => readKeybindingsFile(),
+  writeKeybindings: (content) => writeKeybindingsFile(content),
+  confirmKeybindings: async (prompt) => (await askThirdPartyReview(prompt.pluginId, keybindingProposalPromptText(currentUiLocale(), {
+    pluginName: revealUnsafeLineText(prompt.pluginName),
+    packageVersion: revealUnsafeLineText(prompt.packageVersion),
+    additions: prompt.additions.map((addition) => ({
+      key: addition.key,
+      command: revealUnsafeLineText(addition.command),
+      title: revealUnsafeLineText(addition.title),
+    })),
+  }))).confirmed,
+})
 
 // Manifest v2 plans are executed by the Host-owned adapters. In particular,
 // Git's public fs/ui/aiCli calls resolve their workspace and executable/profile

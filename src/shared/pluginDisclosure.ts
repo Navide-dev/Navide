@@ -41,6 +41,7 @@ export type DisclosureRiskReasonKey =
   | 'system.secrets'
   | 'system.agentNotify'
   | 'system.gitAccounts'
+  | 'system.share'
   | 'shell.allowlist'
   | 'shell.executables'
   | 'nativeBackend'
@@ -60,6 +61,7 @@ export const DISCLOSURE_RISK_RULES: ReadonlyArray<readonly [DisclosureRiskReason
   ['system.secrets', 'high'],
   ['system.agentNotify', 'high'],
   ['system.gitAccounts', 'high'],
+  ['system.share', 'high'],
   ['shell.allowlist', 'high'],
   ['shell.executables', 'high'],
   ['nativeBackend', 'high'],
@@ -80,6 +82,7 @@ export type DisclosureSummaryClause =
   | { key: 'secrets'; params: Record<string, never> }
   | { key: 'agentNotify'; params: Record<string, never> }
   | { key: 'gitAccounts'; params: Record<string, never> }
+  | { key: 'share'; params: Record<string, never> }
   | { key: 'ui'; params: Record<string, never> }
   | { key: 'agentTools'; params: { read: number; write: number } }
   | { key: 'network'; params: { hosts: string[] } }
@@ -96,7 +99,7 @@ export interface DisclosureSummary {
 }
 
 export interface DisclosurePermissions {
-  system: Array<'aiCli' | 'fs' | 'ui' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'gitAccounts'>
+  system: Array<'aiCli' | 'fs' | 'ui' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'gitAccounts' | 'share'>
   shell: { mode: 'allowlist'; executables: string[] } | { mode: 'full'; executables: null } | null
   scopes: { fs: { root: 'workspace' | 'repository'; read: string[]; write: string[] } } | null
   /** `permissions.network.hosts` sorted; present only when the manifest declares hosts. */
@@ -366,6 +369,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (system.includes('secrets')) present.add('system.secrets')
   if (system.includes('agentNotify')) present.add('system.agentNotify')
   if (system.includes('gitAccounts')) present.add('system.gitAccounts')
+  if (system.includes('share')) present.add('system.share')
   if (shell?.mode === 'allowlist') present.add('shell.allowlist')
   if (declaredExecutables.length > 0) {
     present.add('shell.executables')
@@ -393,6 +397,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (system.includes('secrets')) clauses.push({ key: 'secrets', params: {} })
   if (system.includes('agentNotify')) clauses.push({ key: 'agentNotify', params: {} })
   if (system.includes('gitAccounts')) clauses.push({ key: 'gitAccounts', params: {} })
+  if (system.includes('share')) clauses.push({ key: 'share', params: {} })
   if (system.includes('ui')) clauses.push({ key: 'ui', params: {} })
   if (agentTools.length > 0) clauses.push({ key: 'agentTools', params: { read: readTools, write: writeTools } })
   if (agentEvents.length > 0) clauses.push({ key: 'agentEvents', params: { events: agentEvents } })

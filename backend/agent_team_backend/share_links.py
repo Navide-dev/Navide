@@ -256,6 +256,22 @@ PLANS_DISABLED_CODE = "plugin-disabled"
 PLANS_DISABLED_MESSAGE = "Navide plugin Plans is disabled. Enable it in Settings → Navide Plugins."
 
 
+#: ``ShareRefused.code`` when the file no longer matches what the user confirmed.
+CHANGED_SINCE_PREVIEW_CODE = "changed"
+
+
+def preview(raw_path: str, kind: str) -> dict[str, Any]:
+    """What publishing ``raw_path`` would send, for a confirmation: nothing is
+    uploaded and the masked values are never returned, only where they are."""
+    prepared = prepare(raw_path, kind)
+    return {
+        "title": prepared.title,
+        "fileName": prepared.path.name,
+        "sha256": prepared.sha256,
+        "findings": [{"line": f.line, "category": f.category, "action": f.action} for f in prepared.findings],
+    }
+
+
 def _is_plans_document(real: Path, kind: str) -> bool:
     """A plan, or any file in a workspace's ``.agent-team/plans/``."""
     parent = tuple(real.parent.parts)
@@ -510,14 +526,19 @@ async def create_share(
     agent: str = "",
     pane_id: str = "",
     put: Callable[[str, bytes], None] | None = None,
+    expect_sha256: str | None = None,
 ) -> Created:
     """Mask, encrypt and publish ``raw_path``; the URL carries the only copy of K
     outside the account ring. ``pane_id`` (the creating pane, when an agent
-    shares) is kept in the metadata so a chat notice can find its binding."""
+    shares) is kept in the metadata so a chat notice can find its binding.
+    ``expect_sha256`` is the masked text the user confirmed (``preview``): a
+    file that changed since is refused before anything leaves the machine."""
     # A server without links hears nothing else, and nothing is read (F7-2).
     if not await ensure_supported(client):
         raise ShareRemoteError("UNSUPPORTED", "This Navide Cloud server does not offer share links.")
     prepared = await asyncio.to_thread(prepare, raw_path, kind)
+    if expect_sha256 is not None and prepared.sha256 != expect_sha256:
+        raise ShareRefused(CHANGED_SINCE_PREVIEW_CODE, "The file changed after it was confirmed; nothing was published.")
     ttl = _ttl(kind, ttl_seconds)
     _require_ring()
 

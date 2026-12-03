@@ -828,6 +828,8 @@ export function executionPolicyAllows(
   // A Git account is the user's own hosting identity: an agent never uses
   // one through a plugin, whatever the policy names (G6).
   if (namespace === 'gitAccounts') return false
+  // Publishing through the user's Navide Cloud account: the same (0.2.53).
+  if (namespace === 'share') return policy.mode === 'allowlist' && policy.system.includes('share')
   // The target backend may write; an Execution Policy cannot name plugins, so
   // like `web` it is never allowed by omission: only full mode reaches it.
   if (namespace === 'plugins') return false
@@ -888,6 +890,11 @@ export function planPublicCapabilityCall(
   if (entry.eligibility === 'declaredShell' && !context.publisherEligible && policy.shell !== 'full') {
     return undeclaredDenied(call.reqId, `'${address}' starts a program with a file; declare permissions.shell "full"`)
   }
+  // Publishing through the user's Navide Cloud account: a third-party package
+  // declares `share`, the permission whose clause says so (0.2.53).
+  if (entry.eligibility === 'declaredShare' && !context.publisherEligible && !policy.system.includes('share')) {
+    return undeclaredDenied(call.reqId, `'${address}' publishes through Navide Cloud; declare permissions.system "share"`)
+  }
 
   if (entry.storage === true) {
     return planStoragePartition(call, context)
@@ -932,6 +939,9 @@ export function planPublicCapabilityCall(
   ) {
     return publicDenied(call.reqId, 'CAPABILITY_DENIED', 'full shell is not user-approved for this version')
   }
+  if (entry.eligibility === 'declaredShare' && !context.publisherEligible && !grant.system.includes('share')) {
+    return publicDenied(call.reqId, 'CAPABILITY_DENIED', "system namespace 'share' is not user-approved")
+  }
 
   const args = publicRequestArgs(call)
   if (!args || !entry.validateRequest?.(args)) {
@@ -958,6 +968,15 @@ export function planPublicCapabilityCall(
       entry.namespace,
       entry.namespace === 'shell' ? entry.shellCommand ?? String(args.command) : undefined,
     )
+  ) {
+    return publicDenied(call.reqId, 'CAPABILITY_DENIED', 'agent execution policy denied the operation')
+  }
+  // An agent publishing through a third-party package also needs `share` in
+  // the user's policy; the Host default leaves it out.
+  if (
+    entry.eligibility === 'declaredShare' &&
+    !context.publisherEligible &&
+    !executionPolicyAllows(initiator, context.executionPolicy, 'share')
   ) {
     return publicDenied(call.reqId, 'CAPABILITY_DENIED', 'agent execution policy denied the operation')
   }

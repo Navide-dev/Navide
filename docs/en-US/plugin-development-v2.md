@@ -1522,7 +1522,7 @@ matches.
 | `contributes` | no | Object with a required views array (1–16 views) | At least one of `contributes`, `backend` or `extensionPack` |
 | `backend` | no | Object | See [Backend source, development, and publish contract](#backend-source-development-and-publish-contract) |
 | `extensionPack` | no | 1–20 member plugin ids | See [Navide Plugin Packs](#navide-plugin-packs) |
-| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts` | 1–9 unique entries; `agentMessages` requires `agents` |
+| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share` | 1–10 unique entries; `agentMessages` requires `agents`; `share` is API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share) |
 | `permissions.shell` | no | allowlist, full, or an object with mode allowlist and an executables list | Omission denies `shell.run`; the object form declares executables beyond git, gh and glab, see [Declared executables](#declared-executables-permissionsshellexecutables) |
 | `permissions.scopes` | no | Object with a required fs entry | Disclosure only, see below |
 | `permissions.network` | no | Object with a required hosts array | Hosts the package's views may connect to; enforced on views, see [Network hosts](#network-hosts-permissionsnetwork) |
@@ -1926,7 +1926,7 @@ Manifest permissions, the capability catalog, the explicit package-version
 Grant, publisher eligibility, request schemas, workspace binding, and runtime
 state remain mandatory for both initiators. `full` mode bypasses only the
 agent-specific namespace and executable filters. `allowlist` and `denylist`
-operate on first-level `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets` and `agentNotify` namespaces and on every resolved
+operate on first-level `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` and `share` namespaces and on every resolved
 top-level executable in a shell pipeline or command chain. Policy v1 does not
 express subcommands, arguments, path patterns, or wrappers. The v1 shell parser
 fails closed on unquoted grouping or negation syntax (`(`, `)`, `{`, `}`, `!`)
@@ -1936,7 +1936,7 @@ arguments when they are intended as command data. For the private Backend
 Bridge, the `filesystem` port maps to the `fs` Execution Policy namespace, the
 `shell` port is judged on its command, the `web` port maps to `web`, the
 `agents` port to `agents`, the `agent-message-bodies` port to
-`agentMessages`, the `secrets` port to `secrets` and the `agent-notify` port to `agentNotify`. `web`, `agents`, `agentMessages`, `secrets` and `agentNotify` are never admitted by omission: a
+`agentMessages`, the `secrets` port to `secrets` and the `agent-notify` port to `agentNotify`. `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` and `share` are never admitted by omission: a
 `denylist` does not admit them, only `full` or an `allowlist` that names them. All other current Bridge ports fail closed for agent Initiators until
 an explicit namespace mapping is assigned; user Initiators continue through
 their existing checks.
@@ -2145,7 +2145,7 @@ Manifest v2 uses one coarse system namespace array and one shell mode:
 }
 ```
 
-`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, and `gitAccounts`. It is not a map of methods or
+`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, and `share`. It is not a map of methods or
 read/write accesses: declaring `fs` allows catalog validation to consider the
 filesystem methods, but does not bypass method schemas, scope checks, or Host
 policy. `shell` accepts only `allowlist` or `full`; omission denies
@@ -2165,6 +2165,7 @@ are not Manifest v2 permissions.
 | `system:secrets` | `secrets.set`, `get`, `delete`, `list` | `plugin` (see [Plugin secrets](#plugin-secrets-secrets)) |
 | `system:agentNotify` | `agentNotify.send` | `workspace` (see [Notifying agent panes](#notifying-agent-panes-agentnotify)) |
 | `system:gitAccounts` | `gitAccounts.*` | `workspace` (see [Git accounts](#git-accounts-gitaccounts)) |
+| `system:share` (with `system:ui`) | `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` for a package other than Navide's own | `workspace` (API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share)) |
 | `shell` | `shell.run` | `workspace` |
 
 **`shell.run` output size.** The Host shell broker returns at most 8000
@@ -2225,9 +2226,9 @@ are limited, each for a reason written here (reviewed in 0.2.39 under
 |---|---|---|
 | `ui.openPlansWindow` | public (was first-party) | Opens the Plans window on a plan of the workspace; `ui.openPluginWindow` already lets any package open an installed window contribution, so nothing new is reached |
 | `ui.openPath`, `ui.openTempFile` | `declaredShell` (was first-party): any package whose manifest declares `permissions.shell: "full"` and whose user approved that full shell for the installed version; Navide's own packages (official publisher) keep the access they had as first-party | Hands a file to whatever program the OS picks, which runs a `.command` or `.bat`: that is "runs any program on your machine", exactly what the full shell permission discloses (`allowlist` discloses only git/gh/glab and the declared executables, so it is not enough). Without it the call is refused as undeclared and shown in Activity; `ui.revealPath` and `ui.openInEditor` stay public for the common cases |
-| `ui.writeKeybindings` | first-party | `keybindings.json` is the Host's own configuration: a package could rebind any shortcut to any Host command, and no permission discloses that. `ui.readKeybindings` is public |
+| `ui.writeKeybindings` | `hostReviewed` (was first-party; API 1.5.0 / Navide 0.2.53+): any package with `ui`; for a package other than Navide's own the write is a proposal the Host reviews and the user applies; Navide's own packages write as before | `keybindings.json` is the Host's own configuration. A proposal may only add rules that bind the package's own declared commands to keys no Navide default (on any platform) and no rule of the user uses, see [Proposing shortcuts](#proposing-shortcuts-uiwritekeybindings). `ui.readKeybindings` is public |
 | `ui.listGitAccounts`, `ui.getGitAccountBinding`, `ui.addGitAccount`, `ui.bindGitAccount`, `ui.unbindGitAccount` | first-party | The Host's credential store: adding a token the user never typed, or re-binding which account pushes go through, is account takeover; even the read side names the user's accounts. A `gitAccounts` permission with its own disclosure clause is the way to open the read side |
-| `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` | first-party | `shareCreate` publishes workspace content through the user's Navide Cloud account and `shareChatTargets` lists their chat channels; no permission discloses either. A `share` permission with its own clause would open them |
+| `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` | `declaredShare` (was first-party; API 1.5.0 / Navide 0.2.53+): any package whose manifest declares `permissions.system: ["ui", "share"]` and whose user approved it; Navide's own packages keep the access they had | `shareCreate` publishes a plan document through the user's Navide Cloud account and `shareChatTargets` lists their chat channels. The `share` clause discloses that at install, and the Host asks the user before every publish, see [Publishing plan documents](#publishing-plan-documents-share) |
 
 `workspace` is a resource boundary, not raw workspace filesystem access. The
 Host derives `workspaceId` from authenticated runtime binding. There is no
@@ -2687,6 +2688,76 @@ it is 1,500 characters or fewer, otherwise its start in the dialog and all of
 it through a **View full text** button, which opens it read-only and asks
 again. Anything else is
 `INVALID_ARGUMENT`, refused before the user is asked.
+
+### Publishing plan documents (`share`)
+
+API 1.5.0 / Navide 0.2.53+. A package other than Navide's own can publish a
+plan document of its workspace as a share link through the user's Navide
+Cloud account, and post the link to one of their chats. Declare `ui` and
+`share` in `permissions.system` and call the same three methods Navide's
+Plans uses. Declaring `share` is high risk (`system.share`) and its clause is
+shown at install: "Can publish plan documents of this project through your
+Navide Cloud account and post their links to your chats".
+
+- **Plans only.** `path` is relative to the workspace's plans root and must
+  name a plan document there (`.agent-team/plans/*.html`, `.cursor/plans/*.plan.md`);
+  anything else is refused before the backend hears of it.
+- **The user says yes every time.** Before each `ui.shareCreate` the Host
+  shows a native dialog: the package, the document's title and file name, and
+  the result of Navide's credential scan, which lines were masked
+  (`[redacted]` before upload) and which were only flagged. Flagged lines are
+  published as they are, so Publish counts only when the user also ticks
+  **I checked the flagged lines**. There is no "always allow".
+- **The chat post is asked separately.** With `sendToChat: true` a second
+  dialog names the chat (from `ui.shareChatTargets`; a `chatId` that is not one
+  of the user's chats is `INVALID_ARGUMENT`). Declining either dialog
+  publishes nothing.
+- **Only what the user saw is published.** The Host passes the sha256 of the
+  scanned, masked text to the backend; a document changed after the dialog is
+  refused (`SHARE_REFUSED`, reason `changed`).
+- **One question at a time.** While the user is answering, another request of
+  the same package answers `SHARE_PENDING`.
+- **Agents.** `share` is never admitted to an agent by omission, and the Host
+  default Execution Policy leaves it out.
+- **The package receives the link**, as Plans does; the dialog says so.
+
+| Method | Arguments → result |
+|---|---|
+| `ui.shareCaps` | `{}` → `{ok: true}` or `{ok: false, code, message}` (`NOT_CONFIGURED`, `LINK_OFFLINE`, `UNKNOWN_TYPE`) |
+| `ui.shareCreate` | `{path, ttlSeconds?, requireLogin?, sendToChat?, chatId?}` → `{ok: true, link: {linkId, url, expiresAt, masked}}` or `{ok: false, code, message, reason?}`; a declined dialog is `code: "USER_CANCELLED"` |
+| `ui.shareChatTargets` | `{}` → `{ok: true, chats: [{chatId, platform, name}]}` or `{ok: false, code, message}` |
+
+Errors are values, not thrown capability errors, so a view can show them.
+Navide's own packages (Plans) are not asked: their share calls behave as
+before 0.2.53.
+
+### Proposing shortcuts (`ui.writeKeybindings`)
+
+API 1.5.0 / Navide 0.2.53+. A package other than Navide's own can offer
+shortcuts for its own commands. It reads the file with `ui.readKeybindings`,
+appends rules, and sends the whole content to `ui.writeKeybindings`; the
+Host treats it as a proposal:
+
+- Every rule already in the file must still be there, unchanged; the
+  proposal may only add.
+- Each added rule binds one of the package's own `contributes.commands`, has
+  no `args`, and is not a removal (`-command`).
+- Its key is used by no Navide default on any platform (`mod` counts as both
+  ⌘ and Ctrl), by no rule of the user (a removal the user made keeps its key
+  free), and by no other added rule; a single key that starts a taken chord,
+  or a chord that starts with a taken key, counts as taken. Rules follow
+  [Keyboard Shortcuts Reference](keybindings.md).
+- The Host then shows the added shortcuts in a native dialog and writes the
+  user's file plus those rules only when the user chooses **Add**; if the
+  user changed their shortcuts meanwhile, nothing is written.
+
+The answer keeps the method's shape: `{ok: true}`, or `{ok: false, error}`
+with `error` one of `removes-rules`, `not-own-command: <command>`,
+`removal-rule: <command>`, `key-in-use: <key>`, `invalid-key: <key>`,
+`invalid-content`, `nothing-to-add`, `unreadable-current`, `changed`,
+`USER_CANCELLED` or `PENDING`. A suggested key on the command
+(`suggestedKey`) stays the simpler route: the user binds it from
+Settings → Shortcuts.
 
 ### Host events (`permissions.agents.events`)
 

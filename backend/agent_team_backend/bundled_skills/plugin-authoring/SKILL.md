@@ -111,7 +111,9 @@ needs is `docs/plugin-contracts/capabilities-v1.json`.
   sources, and never call `window.nav` directly from built code.
 - **Declare the smallest permissions.** `permissions.system` accepts only
   `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `agentNotify`
-  (a notification into one agent pane, off until the user allows it), `secrets` (the
+  (a notification into one agent pane, off until the user allows it), `share`
+  (publishing plan documents through the user's Navide Cloud account, asked
+  every time; Navide 0.2.53+), `secrets` (the
   plugin's own API keys, encrypted on the device: the only place a key may
   live, never in code, manifest, tests or a commit); `permissions.shell`
   is `allowlist` (git, gh, glab), `full`, or

@@ -98,7 +98,7 @@ Navide Plugin Pack and declares neither.
 
 | Field | Type | Notes |
 |---|---|---|
-| `system` | string[] | 1-9 unique namespaces from `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`; `agentMessages` requires `agents`. |
+| `system` | string[] | 1-10 unique namespaces from `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share`; `agentMessages` requires `agents`. `share` (API 1.5.0, Navide 0.2.53+) lets a third-party package publish plan documents through the user's Navide Cloud account (`ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets`); the App asks the user before every publish. |
 | `shell` | string or object | `allowlist` or `full`, or `{"mode": "allowlist", "executables": [...]}`: `allowlist` plus the executables the package declares beyond the Host's `git`, `gh`, `glab` (1-32 unique bare lowercase names as spelled on PATH; never a path, a Windows extension, or `git`/`gh`/`glab`). Each declared name is disclosed; a name that runs any program is disclosed as highest risk. |
 | `shellExecutables` | string[] | Not a manifest field: the Registry normalizes the object form of `shell` into `shell: "allowlist"` plus this list, so readers compare a mode string. |
 | `network` | object | Optional. `{"hosts": [...]}`: 1-32 unique lowercase hosts (`api.example.com`, one leading `*.` wildcard, `localhost`, an IPv4 literal; no scheme, port or path) the package's views may connect to. Enforced by the App on views (frame CSP and the Host's session hook) and disclosed; the native backend's sandbox is not affected. |

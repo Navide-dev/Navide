@@ -1462,6 +1462,7 @@
         "agentMessages": "Agent-Nachrichten",
         "agentNotify": "Agent-Benachrichtigungen",
         "gitAccounts": "Git-Konten",
+        "share": "Teilen über Navide Cloud",
         "secrets": "Geheimnisse des Navide-Plug-ins"
       },
       "shellLabel": "Ausführbare Shell-Dateien",
@@ -1801,7 +1802,8 @@
           "agentMessages": "liest den Text von Nachrichten zwischen deinen Agenten",
           "secrets": "speichert eigene API-Schlüssel verschlüsselt auf deinem Gerät",
           "agentNotify": "benachrichtigt deine Agent-Bereiche, sobald du es erlaubst",
-          "gitAccounts": "nutzt Ihre gespeicherten Git-Konten über Navide, ohne das Token zu sehen"
+          "gitAccounts": "nutzt Ihre gespeicherten Git-Konten über Navide, ohne das Token zu sehen",
+          "share": "veröffentlicht Plandokumente über dein Navide-Cloud-Konto und fragt jedes Mal nach"
         },
         "intro": {
           "title": "Mach Navide zu deinem, mit verifizierten Navide-Plug-ins.",
@@ -1971,6 +1973,7 @@
           "agentMessages": "Liest den vollständigen Text der Nachrichten zwischen deinen Agents; er kann Code, Dateiinhalte oder Geheimnisse enthalten.",
           "agentNotify": "Sendet nach Ihrer Freigabe Benachrichtigungen an Ihre Agent-Bereiche; sie kommen als Daten an, nie als Anweisungen.",
           "gitAccounts": "Nutzt Ihre gespeicherten Git-Konten über Navide, nachdem Sie jedes einzeln erlaubt haben; es sieht Name, Host, Benutzername und die letzten vier Zeichen, nie das Token.",
+          "share": "Plandokumente dieses Projekts über dein Navide-Cloud-Konto veröffentlichen und ihre Links in deinen Chats posten; Navide fragt vor jeder Veröffentlichung nach.",
           "secrets": "Speichert eigene API-Schlüssel und Tokens verschlüsselt auf diesem Computer; Navide lädt sie nie hoch und zeigt sie nie an.",
           "shell": "Befehle auf Ihrem Computer ausführen.",
           "terminal": "Navide-Terminals öffnen und steuern."
@@ -11931,6 +11934,7 @@
       "agentMessages": "Liest den vollständigen Text der Nachrichten zwischen deinen Agents in diesem Projekt; er kann Code, Dateiinhalte oder Geheimnisse enthalten",
       "agentNotify": "Kann nach dem Einschalten in den Einstellungen die Agent-Bereiche dieses Projekts benachrichtigen; die Nachrichten kommen als Daten an, nie als Anweisungen",
       "gitAccounts": "Kann mit den in Navide gespeicherten Git-Konten pushen und pullen, nachdem Sie jedes Konto erlaubt haben; Navide sendet die Anfragen, das Token sieht es nie",
+      "share": "Kann Plandokumente dieses Projekts über dein Navide-Cloud-Konto veröffentlichen und ihre Links in deinen Chats posten; Navide fragt vor jeder Veröffentlichung nach und zeigt, was die Zugangsdatenprüfung gefunden hat",
       "secrets": "Speichert eigene API-Schlüssel und Tokens verschlüsselt auf diesem Computer; Navide lädt sie nie hoch und zeigt sie nie an",
       "ui": "Zeigt eigene Ansichten",
       "agentTools": "Bietet Tools, die Agents aufrufen können ({read} nur lesend, {write} schreibend)",

@@ -189,6 +189,7 @@ import {
 } from './editorFilesystemCapability'
 import { EDITOR_AI_METHODS, EditorAiCapability } from './editorAiCapability'
 import { EditorNativeCapability, EDITOR_NATIVE_METHODS, type EditorNativeHost } from './editorNativeCapability'
+import { reviewKeybindingProposal } from './pluginKeybindingProposal'
 import { EditorSelectionGrants } from './editorSelectionGrants'
 import { EDITOR_PREFERENCE_METHODS, projectEditorPreferences } from './editorPreferenceCapability'
 import { aiTerminalStorageIdentity, type AiTerminalStorageIdentity } from './aiTerminalStorage'
@@ -1433,6 +1434,39 @@ const HOST_RESIZE_EVENTS = [
   'resize', 'resized', 'maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen',
 ] as const
 const HOST_RESIZE_SETTLE_MS = 150
+
+/** Where the Host asks the user about what a third-party package wants done on
+ *  their behalf (API 1.5.0, Navide 0.2.53). Navide's own packages never reach
+ *  it: their share and keybinding calls behave as before. */
+export interface ThirdPartyReviewHost {
+  /** 'publish' only when the user chose Publish and, if any finding was only
+   *  warned about, ticked the checkbox; 'unconfirmed' when they chose Publish
+   *  without it. */
+  confirmSharePublish(prompt: {
+    pluginId: string
+    pluginName: string
+    packageVersion: string
+    workspacePath: string
+    fileName: string
+    title: string
+    findings: Array<{ line: number; category: string; action: string }>
+    requireLogin?: boolean
+  }): Promise<'publish' | 'cancel' | 'unconfirmed'>
+  confirmShareChat(prompt: {
+    pluginId: string
+    pluginName: string
+    title: string
+    chat: { name: string; platform: string } | null
+  }): Promise<boolean>
+  readKeybindings(): Promise<{ ok: boolean; content?: string; error?: string }>
+  writeKeybindings(content: string): Promise<{ ok: boolean; error?: string }>
+  confirmKeybindings(prompt: {
+    pluginId: string
+    pluginName: string
+    packageVersion: string
+    additions: Array<{ key: string; command: string; title: string }>
+  }): Promise<boolean>
+}
 
 export class FrontendPluginManager {
   private readonly descriptorSources = new Map<string, 'installed-catalog' | 'factory-bundle' | 'host-bundled'>()
@@ -6998,6 +7032,15 @@ export class FrontendPluginManager {
     this.filePickerHost = host
   }
 
+  private thirdPartyReviewHost: ThirdPartyReviewHost | null = null
+  /** One open question per package: a second request while the user is still
+   *  answering the first is refused rather than stacked behind it. */
+  private readonly thirdPartyReviewsInFlight = new Set<string>()
+
+  setThirdPartyReviewHost(host: ThirdPartyReviewHost | null): void {
+    this.thirdPartyReviewHost = host
+  }
+
   notifyEditorKeybindingsChanged(content: string): void {
     for (const plugin of this.running.values()) {
       const binding = plugin.capabilityContext?.runtimeBinding
@@ -7503,6 +7546,10 @@ export class FrontendPluginManager {
         if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('agent execution policy denied the operation')
         return { ok: this.hostShellHandlers.revealPath(requested).ok }
       }
+    }
+
+    if (plan.address === 'ui.writeKeybindings' && !plugin.capabilityContext?.publisherEligible) {
+      return this.reviewThirdPartyKeybindings(plan, plugin)
     }
 
     if ((EDITOR_NATIVE_METHODS as readonly string[]).includes(plan.address)) {
@@ -9719,6 +9766,14 @@ export class FrontendPluginManager {
     if (plan.address === 'ui.shareChatTargets') type = 'channels.share_targets'
     const client = this.ensureBackend() ?? await this.waitForFirstBackend()
     if (!client) return { ok: false, code: 'BACKEND_UNAVAILABLE', message: 'backend not connected' }
+    if (type === 'share.create' && !plugin.capabilityContext?.publisherEligible) {
+      // A third-party package: the user sees the file and the scan, and says
+      // yes, every time (API 1.5.0). The backend then publishes only the text
+      // they saw: a file changed since is refused.
+      const confirmed = await this.confirmThirdPartyShare(plan, plugin, workspacePath ?? '', client, payload)
+      if ('code' in confirmed) return confirmed
+      payload = { ...payload, expectSha256: confirmed.sha256 }
+    }
     const response = await client.send(type, payload, 60_000, {
       beforeDispatch: () => this.publicPlanCanDispatch(plan, plugin),
     })
@@ -9755,6 +9810,141 @@ export class FrontendPluginManager {
         expiresAt: created.expiresAt,
         masked: Array.isArray(created.masked) ? created.masked : [],
       },
+    }
+  }
+
+  private shareBackendError(response: { error?: { code?: string; message?: string; details?: Record<string, unknown> } | null }): {
+    ok: false; code: string; message: string; reason?: string
+  } {
+    const reason = response.error?.details?.reason
+    return {
+      ok: false,
+      code: response.error?.code ?? 'BACKEND_ERROR',
+      message: response.error?.message ?? '',
+      ...(typeof reason === 'string' ? { reason } : {}),
+    }
+  }
+
+  private thirdPartyLabel(plugin: RunningPlugin): { pluginName: string; packageVersion: string } {
+    const descriptor = this.enabledDescriptors().find((candidate) => candidate.id === plugin.id)
+    return {
+      pluginName: descriptor?.displayName ?? plugin.id,
+      packageVersion: plugin.capabilityContext?.runtimeBinding?.packageVersion ?? '',
+    }
+  }
+
+  /** The third-party share.create confirmations: the publish itself, then the
+   *  chat post when one was asked for. Nothing reaches Navide Cloud before both
+   *  answers are yes. */
+  private async confirmThirdPartyShare(
+    plan: PublicCapabilityExecutionPlan,
+    plugin: RunningPlugin,
+    workspacePath: string,
+    client: WsClient,
+    payload: Record<string, unknown>,
+  ): Promise<{ sha256: string } | { ok: false; code: string; message: string; reason?: string }> {
+    const review = this.thirdPartyReviewHost
+    if (!review) return { ok: false, code: 'USER_CANCELLED', message: 'the Host cannot ask the user here' }
+    if (this.thirdPartyReviewsInFlight.has(plugin.id)) {
+      return { ok: false, code: 'SHARE_PENDING', message: 'the user has not answered the previous request yet' }
+    }
+    this.thirdPartyReviewsInFlight.add(plugin.id)
+    try {
+      const beforeDispatch = () => this.publicPlanCanDispatch(plan, plugin)
+      // An unlinked or old Navide Cloud answers before the user is asked.
+      const caps = await client.send('share.caps', {}, 60_000, { beforeDispatch })
+      if (!caps.ok) return this.shareBackendError(caps)
+      const preview = await client.send('share.preview', { path: payload.path, kind: 'plan' }, 60_000, { beforeDispatch })
+      if (!preview.ok) return this.shareBackendError(preview)
+      const seen = toPayload(preview.payload)
+      const sha256 = typeof seen.sha256 === 'string' ? seen.sha256 : ''
+      if (!sha256) return { ok: false, code: 'BACKEND_ERROR', message: 'the backend sent no preview' }
+      const findings = Array.isArray(seen.findings)
+        ? seen.findings.flatMap((finding) => {
+            const { line, category, action } = toPayload(finding)
+            return typeof line === 'number' && typeof category === 'string' && typeof action === 'string'
+              ? [{ line, category, action }]
+              : []
+          })
+        : []
+      const label = this.thirdPartyLabel(plugin)
+      const title = typeof seen.title === 'string' ? seen.title : ''
+      const answer = await review.confirmSharePublish({
+        pluginId: plugin.id,
+        ...label,
+        workspacePath,
+        fileName: typeof seen.fileName === 'string' ? seen.fileName : '',
+        title,
+        findings,
+        ...(typeof payload.requireLogin === 'boolean' ? { requireLogin: payload.requireLogin } : {}),
+      })
+      if (answer === 'unconfirmed') {
+        return { ok: false, code: 'USER_CANCELLED', message: 'the flagged lines were not confirmed; nothing was published' }
+      }
+      if (answer !== 'publish') return { ok: false, code: 'USER_CANCELLED', message: 'the user did not publish' }
+      if (payload.sendToChat === true) {
+        let chat: { name: string; platform: string } | null = null
+        if (typeof payload.chatId === 'string') {
+          const targets = await client.send('channels.share_targets', {}, 60_000, { beforeDispatch })
+          const chats = targets.ok ? toPayload(targets.payload).chats : undefined
+          const match = Array.isArray(chats)
+            ? chats.map(toPayload).find((candidate) => candidate.chatId === payload.chatId)
+            : undefined
+          if (!match || typeof match.name !== 'string' || typeof match.platform !== 'string') {
+            return { ok: false, code: 'INVALID_ARGUMENT', message: 'chatId is not one of the user\'s chats' }
+          }
+          chat = { name: match.name, platform: match.platform }
+        }
+        if (!await review.confirmShareChat({ pluginId: plugin.id, pluginName: label.pluginName, title, chat })) {
+          return { ok: false, code: 'USER_CANCELLED', message: 'the user did not post the link; nothing was published' }
+        }
+      }
+      return { sha256 }
+    } finally {
+      this.thirdPartyReviewsInFlight.delete(plugin.id)
+    }
+  }
+
+  /** A third-party ui.writeKeybindings: a proposal the Host reviews against the
+   *  user's file and the core keys (pluginKeybindingProposal) and the user
+   *  applies. The result keeps the method's shape: {ok} or {ok: false, error}. */
+  private async reviewThirdPartyKeybindings(
+    plan: PublicCapabilityExecutionPlan,
+    plugin: RunningPlugin,
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('editor native operation denied')
+    const review = this.thirdPartyReviewHost
+    if (!review) return { ok: false, error: 'USER_CANCELLED' }
+    if (this.thirdPartyReviewsInFlight.has(plugin.id)) return { ok: false, error: 'PENDING' }
+    this.thirdPartyReviewsInFlight.add(plugin.id)
+    try {
+      const current = await review.readKeybindings()
+      if (!current.ok) return { ok: false, error: 'unreadable-current' }
+      const commands = this.enabledDescriptors().find((candidate) => candidate.id === plugin.id)?.commands ?? []
+      const result = reviewKeybindingProposal({
+        current: current.content ?? '[]',
+        proposed: String(plan.args.content),
+        ownCommands: commands.map((command) => command.id),
+      })
+      if (!result.ok) return { ok: false, error: result.detail ? `${result.reason}: ${result.detail}` : result.reason }
+      const applied = await review.confirmKeybindings({
+        pluginId: plugin.id,
+        ...this.thirdPartyLabel(plugin),
+        additions: result.additions.map((addition) => ({
+          key: addition.key,
+          command: addition.command,
+          title: commands.find((command) => command.id === addition.command)?.title ?? addition.command,
+        })),
+      })
+      if (!applied) return { ok: false, error: 'USER_CANCELLED' }
+      if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('editor native operation denied')
+      // The user may have edited their shortcuts while the question was open:
+      // apply to the file as it is now, or not at all.
+      const now = await review.readKeybindings()
+      if (!now.ok || (now.content ?? '[]') !== (current.content ?? '[]')) return { ok: false, error: 'changed' }
+      return review.writeKeybindings(result.content)
+    } finally {
+      this.thirdPartyReviewsInFlight.delete(plugin.id)
     }
   }
 

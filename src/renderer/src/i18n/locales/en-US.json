@@ -1462,6 +1462,7 @@
         "agentMessages": "Agent messages",
         "agentNotify": "Agent notifications",
         "gitAccounts": "Git accounts",
+        "share": "Share to Navide Cloud",
         "secrets": "Navide plugin secrets"
       },
       "shellLabel": "Shell executables",
@@ -1801,7 +1802,8 @@
           "agentMessages": "reads the text of messages between your agents",
           "secrets": "keeps its own API keys encrypted on your device",
           "agentNotify": "sends notifications to your agent panes, once you allow it",
-          "gitAccounts": "uses your saved Git accounts through Navide, never seeing the token"
+          "gitAccounts": "uses your saved Git accounts through Navide, never seeing the token",
+          "share": "publishes plan documents to your Navide Cloud account, asking you each time"
         },
         "intro": {
           "title": "Make Navide yours, one verified Navide plugin at a time.",
@@ -1971,6 +1973,7 @@
           "agentMessages": "Read the full text of messages between your agents; it can contain code, file contents or secrets.",
           "agentNotify": "Send notifications to your agent panes once you allow it; they arrive as data, never as instructions.",
           "gitAccounts": "Use your saved Git accounts through Navide, after you allow each one; it sees the label, host, user name and last four characters, never the token.",
+          "share": "Publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish.",
           "secrets": "Keep its own API keys and tokens encrypted on this computer; Navide never uploads or shows them.",
           "shell": "Run commands on your computer.",
           "terminal": "Open and control Navide terminals."
@@ -11931,6 +11934,7 @@
       "agentMessages": "Reads the full text of messages between your agents in this project, which can contain code, file contents or secrets",
       "agentNotify": "Can send notifications to the agent panes of this project once you turn it on in Settings; they arrive as data, never as instructions",
       "gitAccounts": "Can push and pull with the Git accounts you saved in Navide, after you allow each account; Navide sends the requests, so it never sees the token",
+      "share": "Can publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish and shows what its credential scan found",
       "secrets": "Keeps its own API keys and tokens encrypted on this computer; Navide never uploads or shows them",
       "ui": "Shows its own views",
       "agentTools": "Offers tools agents can call ({read} read-only, {write} writing)",

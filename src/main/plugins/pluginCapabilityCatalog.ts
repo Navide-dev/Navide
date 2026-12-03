@@ -36,8 +36,15 @@ export type StoragePartitionClass = StoragePartitionScope
  *  any package whose manifest declares `permissions.shell: "full"` and whose
  *  user approved it (0.2.39): the method hands a file to whatever program the
  *  OS picks, which only the full shell disclosure ("runs any program") tells
- *  the user; allowlist discloses git/gh/glab and the declared executables. */
-export type PublicCapabilityEligibility = 'public' | 'firstParty' | 'declaredShell'
+ *  the user; allowlist discloses git/gh/glab and the declared executables.
+ *  `declaredShare` (API 1.5.0, Navide 0.2.53): Navide's own packages as before;
+ *  any other package whose manifest declares `permissions.system: ["share"]`
+ *  and whose user approved it, and then the Host asks the user before every
+ *  publish. `hostReviewed` (API 1.5.0, Navide 0.2.53): Navide's own packages
+ *  as before; for any other package the Host reviews the request and the user
+ *  applies it (ui.writeKeybindings: added shortcuts for the package's own
+ *  commands on free keys only). */
+export type PublicCapabilityEligibility = 'public' | 'firstParty' | 'declaredShell' | 'declaredShare' | 'hostReviewed'
 
 export const STORAGE_LIMITS = {
   maxKeyBytes: 256,
@@ -320,14 +327,15 @@ function storageMethod(
  *  a plugin-written temp file hands it to the OS default app (a `.command` or
  *  `.bat` runs), so a package reaches them by declaring `permissions.shell:
  *  "full"`, the permission that discloses "runs any program on your machine"
- *  (batch 4, 0.2.39; allowlist is narrower). keybindings.json is the Host's own configuration: a package could
- *  rebind any shortcut to any Host command, and no permission discloses
- *  that, so it stays first-party. */
+ *  (batch 4, 0.2.39; allowlist is narrower). keybindings.json is the Host's own
+ *  configuration: a third-party write is a proposal the Host reviews (only new
+ *  keys for the package's own commands, never a key the Host or the user
+ *  already uses) and the user applies (0.2.53). */
 const SHELL_DECLARED_NATIVE_METHODS: ReadonlySet<string> = new Set([
   'ui.openPath',
   'ui.openTempFile',
 ])
-const FIRST_PARTY_NATIVE_METHODS: ReadonlySet<string> = new Set([
+const HOST_REVIEWED_NATIVE_METHODS: ReadonlySet<string> = new Set([
   'ui.writeKeybindings',
 ])
 
@@ -335,7 +343,7 @@ export const PUBLIC_CAPABILITY_CATALOG: Readonly<Record<string, PublicCapability
   'ui.openFilePicker': systemMethod('ui.openFilePicker', 'ui', (value): value is Record<string, unknown> => validFilePickerRequest(value)),
   ...Object.fromEntries(EDITOR_NATIVE_METHODS.map(address => [address, {
     address, kind: 'method', namespace: 'ui', scope: 'workspace',
-    eligibility: FIRST_PARTY_NATIVE_METHODS.has(address) ? 'firstParty' : SHELL_DECLARED_NATIVE_METHODS.has(address) ? 'declaredShell' : 'public',
+    eligibility: HOST_REVIEWED_NATIVE_METHODS.has(address) ? 'hostReviewed' : SHELL_DECLARED_NATIVE_METHODS.has(address) ? 'declaredShell' : 'public',
     validateRequest: (value: unknown) => validateEditorNativeRequest(address, value),
   } as PublicSystemCapabilityCatalogEntry])),
   // Git accounts hold hosting tokens (the Host's credential store): first-party
@@ -419,12 +427,13 @@ export const PUBLIC_CAPABILITY_CATALOG: Readonly<Record<string, PublicCapability
   // Opens the Plans window on a plan of the workspace, as ui.openPluginWindow
   // (public) opens any installed window contribution: public since 0.2.39.
   'ui.openPlansWindow': systemMethod('ui.openPlansWindow', 'ui', validatePlansWindowRequest),
-  // Share links publish workspace content through the user's Navide Cloud
-  // account and list their chat channels: first-party only until a `share`
-  // permission with its own disclosure clause exists.
-  'ui.shareCaps': systemMethod('ui.shareCaps', 'ui', validateEmptyRequest, 'firstParty'),
-  'ui.shareCreate': systemMethod('ui.shareCreate', 'ui', validateShareCreateRequest, 'firstParty'),
-  'ui.shareChatTargets': systemMethod('ui.shareChatTargets', 'ui', validateEmptyRequest, 'firstParty'),
+  // Share links publish plan documents through the user's Navide Cloud
+  // account and list their chat channels. A third-party package declares the
+  // `share` permission, disclosed at install, and the Host asks the user
+  // before every publish (0.2.53); Navide's own packages are unchanged.
+  'ui.shareCaps': systemMethod('ui.shareCaps', 'ui', validateEmptyRequest, 'declaredShare'),
+  'ui.shareCreate': systemMethod('ui.shareCreate', 'ui', validateShareCreateRequest, 'declaredShare'),
+  'ui.shareChatTargets': systemMethod('ui.shareChatTargets', 'ui', validateEmptyRequest, 'declaredShare'),
   'ui.openExternal': {
     ...systemMethod('ui.openExternal', 'ui', validateExternalRequest),
     requiresUserGesture: true,

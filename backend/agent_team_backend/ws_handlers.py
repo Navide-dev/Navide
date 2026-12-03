@@ -7258,6 +7258,7 @@ async def share_create(session: "Session", msg_id: str, msg_type: str, payload: 
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "path must be a non-empty string"))
         return
     require_login = payload.get("requireLogin")
+    expect = payload.get("expectSha256")
 
     async def call(client: Any) -> dict:
         created = await share_links.create_share(
@@ -7267,6 +7268,7 @@ async def share_create(session: "Session", msg_id: str, msg_type: str, payload: 
             ttl_seconds=_ttl_of(payload),
             require_login=require_login if isinstance(require_login, bool) else None,
             created_by="user",
+            expect_sha256=expect if isinstance(expect, str) else None,
         )
         result = share_created_payload(created, created_by="user")
         try:
@@ -7279,6 +7281,26 @@ async def share_create(session: "Session", msg_id: str, msg_type: str, payload: 
         return result
 
     await _share_links_call(session, msg_id, msg_type, call)
+
+
+@handler("share.preview")
+async def share_preview(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """What share.create would publish for {path, kind?}: title, file name, the
+    sha256 of the masked text and where it was masked or warned. Local only,
+    so a Host can ask the user before anything reaches Navide Cloud."""
+    from . import share_links
+
+    path = payload.get("path")
+    kind = payload.get("kind") or "plan"
+    if not isinstance(path, str) or not path or not isinstance(kind, str):
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "path must be a non-empty string"))
+        return
+    try:
+        result = await asyncio.to_thread(share_links.preview, path, kind)
+    except share_links.ShareRefused as err:
+        await session.send_json(make_error(msg_id, msg_type, "SHARE_REFUSED", str(err), {"reason": err.code}))
+        return
+    await session.send_json(make_response(msg_id, msg_type, result))
 
 
 def share_created_payload(created: Any, *, created_by: str, pane: str = "", agent: str = "") -> dict:

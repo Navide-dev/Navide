@@ -425,6 +425,7 @@ import {
   AI_SESSION_RECLAIM_MS,
   type PluginLaunchDescriptor,
   type PluginViewLaunchDescriptor,
+  type ThirdPartyReviewHost,
 } from './frontendPluginManager'
 import { BACKEND_RESTART_BUDGET_SPENT_MESSAGE, PluginBackendHost } from './pluginBackendHost'
 import { splitAgentToolPayloadText, utf8ByteLength } from '../../shared/pluginAgentTools'
@@ -13955,6 +13956,191 @@ describe('first-party Git private bridge', () => {
     expect(await call('shareChatTargets', {})).toEqual({
       reqId: 'shareChatTargets', ok: true, result: { ok: false, code: 'UNKNOWN_TYPE', message: 'old backend' },
     })
+  })
+
+  // A package outside Navide's own: the Plans fixture with publisherEligible
+  // false, a manifest declaring share and a Grant holding it (API 1.5.0).
+  async function openThirdPartyShareView(review: Partial<ThirdPartyReviewHost>) {
+    const mgr = new FrontendPluginManager()
+    const workspacePath = '/workspace'
+    const packageVersion = '0.1.0'
+    const viewWindow = {
+      id: 'window', contributionKey: 'navide.plans.window', kind: 'custom' as const,
+      location: 'window' as const, title: 'Plans', entryFile: '/path/to/plans/window.html',
+    }
+    const descriptor: PluginLaunchDescriptor = {
+      id: PLANS_PLUGIN_ID, packageVersion, packageDir: '/path/to/plans', displayName: 'Acme Share',
+      requires: ['fs', 'ui', 'plans', 'terminal'],
+      capabilityPolicy: { kind: 'manifest-v2', system: ['fs', 'ui', 'aiCli', 'share'], shell: 'allowlist', grants: [] },
+      devUrl: '', entryFile: viewWindow.entryFile, views: [viewWindow],
+      commands: [{ id: 'navide.plans.acmeRun', title: 'Acme run', run: { view: 'window' } }],
+    }
+    mgr.registerDescriptor(descriptor, { builtin: true })
+    mgr.setCapabilityGrantResolver((pluginId, version) => (
+      pluginId === PLANS_PLUGIN_ID && version === packageVersion
+        ? { packageVersion, system: ['fs', 'ui', 'aiCli', 'share'], shell: 'allowlist', storage: true }
+        : null
+    ))
+    const capabilityContext = { ...mgr.plansCapabilityContext(packageVersion, workspacePath, 'plans-window')!, publisherEligible: false }
+    const host = new FakeBrowserWindow()
+    await mgr.openView(descriptor, viewWindow, { hostWindow: asHost(host), bounds: 'fill', workspacePath, capabilityContext })
+    const view = host.children[0] as FakeViewLike
+    mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+    const asked: string[] = []
+    mgr.setThirdPartyReviewHost({
+      confirmSharePublish: async () => { asked.push('publish'); return 'publish' },
+      confirmShareChat: async () => { asked.push('chat'); return true },
+      readKeybindings: async () => ({ ok: true, content: '[]' }),
+      writeKeybindings: async () => ({ ok: true }),
+      confirmKeybindings: async () => { asked.push('keys'); return true },
+      ...review,
+    })
+    const sent: Array<{ type: string; payload: Record<string, unknown> }> = []
+    const replies: Record<string, { ok: boolean; payload: unknown; error: { code: string; message: string; details?: Record<string, unknown> } | null }> = {
+      'share.caps': { ok: true, payload: { links: true }, error: null },
+      'share.preview': {
+        ok: true,
+        payload: { title: 'Feature', fileName: 'feature.html', sha256: 'a'.repeat(64), findings: [{ line: 3, category: 'heuristic', action: 'warned' }] },
+        error: null,
+      },
+      'channels.share_targets': { ok: true, payload: { chats: [{ chatId: 'tg:111', platform: 'telegram', name: 'Team' }] }, error: null },
+      'share.create': {
+        ok: true,
+        payload: { linkId: 'l1', url: 'https://share.example/l/l1#k', expiresAt: '2026-12-11T00:00:00Z', masked: [] },
+        error: null,
+      },
+    }
+    ;(mgr as unknown as { ensureBackend: () => unknown }).ensureBackend = () => ({
+      send: async (type: string, payload: Record<string, unknown>) => {
+        sent.push({ type, payload })
+        return replies[type]
+      },
+    })
+    const call = (method: string, args: Record<string, unknown>) => ipcHandlers.get(CAPABILITY_CALL)!(
+      { sender: { id: view.webContents.id } },
+      { reqId: method, ns: 'ui', method, args },
+    ) as Promise<{ ok: boolean; result?: Record<string, unknown> }>
+    return { call, sent, asked, replies, workspacePath }
+  }
+
+  it('asks the user before a third-party package publishes, and publishes only the text they saw', async () => {
+    let shown: Record<string, unknown> | null = null
+    const { call, sent, asked, workspacePath } = await openThirdPartyShareView({
+      confirmSharePublish: async (prompt) => { shown = prompt; return 'publish' },
+    })
+    const result = await call('shareCreate', { path: '.agent-team/plans/feature.html' })
+    expect(result.result).toMatchObject({ ok: true, link: { linkId: 'l1' } })
+    expect(shown).toMatchObject({
+      pluginName: 'Acme Share', packageVersion: '0.1.0', fileName: 'feature.html', title: 'Feature',
+      findings: [{ line: 3, category: 'heuristic', action: 'warned' }],
+    })
+    const doc = resolve(workspacePath, '.agent-team', 'plans', 'feature.html')
+    expect(sent).toEqual([
+      { type: 'share.caps', payload: {} },
+      { type: 'share.preview', payload: { path: doc, kind: 'plan' } },
+      { type: 'share.create', payload: { path: doc, kind: 'plan', expectSha256: 'a'.repeat(64) } },
+    ])
+    expect(asked).toEqual([])
+    // Every publish is asked again.
+    await call('shareCreate', { path: '.agent-team/plans/feature.html' })
+    expect(sent.filter((entry) => entry.type === 'share.preview')).toHaveLength(2)
+  })
+
+  it('publishes nothing when the user declines, or skips the checkbox on flagged lines', async () => {
+    for (const answer of ['cancel', 'unconfirmed'] as const) {
+      const { call, sent } = await openThirdPartyShareView({ confirmSharePublish: async () => answer })
+      const result = await call('shareCreate', { path: '.agent-team/plans/feature.html' })
+      expect(result.result).toMatchObject({ ok: false, code: 'USER_CANCELLED' })
+      expect(sent.map((entry) => entry.type)).toEqual(['share.caps', 'share.preview'])
+    }
+  })
+
+  it('does not ask while Navide Cloud is not linked', async () => {
+    const { call, sent, asked, replies } = await openThirdPartyShareView({})
+    replies['share.caps'] = { ok: false, payload: null, error: { code: 'NOT_CONFIGURED', message: 'not linked' } }
+    const result = await call('shareCreate', { path: '.agent-team/plans/feature.html' })
+    expect(result.result).toEqual({ ok: false, code: 'NOT_CONFIGURED', message: 'not linked' })
+    expect(sent.map((entry) => entry.type)).toEqual(['share.caps'])
+    expect(asked).toEqual([])
+  })
+
+  it('asks again before a third-party package posts the link to a chat', async () => {
+    let chatShown: Record<string, unknown> | null = null
+    const declined = await openThirdPartyShareView({ confirmShareChat: async () => false })
+    expect((await declined.call('shareCreate', { path: '.agent-team/plans/feature.html', sendToChat: true, chatId: 'tg:111' })).result)
+      .toMatchObject({ ok: false, code: 'USER_CANCELLED' })
+    expect(declined.sent.map((entry) => entry.type)).not.toContain('share.create')
+
+    const accepted = await openThirdPartyShareView({ confirmShareChat: async (prompt) => { chatShown = prompt; return true } })
+    expect((await accepted.call('shareCreate', { path: '.agent-team/plans/feature.html', sendToChat: true, chatId: 'tg:111' })).result)
+      .toMatchObject({ ok: true })
+    expect(chatShown).toMatchObject({ pluginName: 'Acme Share', title: 'Feature', chat: { name: 'Team', platform: 'telegram' } })
+    expect(accepted.sent.at(-1)).toMatchObject({ type: 'share.create', payload: { sendToChat: true, chatId: 'tg:111' } })
+
+    const unknownChat = await openThirdPartyShareView({})
+    expect((await unknownChat.call('shareCreate', { path: '.agent-team/plans/feature.html', sendToChat: true, chatId: 'tg:999' })).result)
+      .toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' })
+  })
+
+  it('refuses a second third-party request while the user is still answering the first', async () => {
+    let release: (answer: 'publish') => void = () => {}
+    const { call } = await openThirdPartyShareView({
+      confirmSharePublish: () => new Promise((resolvePrompt) => { release = resolvePrompt }),
+    })
+    const first = call('shareCreate', { path: '.agent-team/plans/feature.html' })
+    await vi.waitFor(() => expect(release).not.toBe(undefined))
+    await new Promise((resolveTick) => setTimeout(resolveTick, 0))
+    expect((await call('shareCreate', { path: '.agent-team/plans/feature.html' })).result)
+      .toMatchObject({ ok: false, code: 'SHARE_PENDING' })
+    release('publish')
+    expect((await first).result).toMatchObject({ ok: true })
+  })
+
+  it('applies a third-party keybinding proposal only after review and the user\'s yes', async () => {
+    const userFile = JSON.stringify([{ key: 'cmd+alt+y', command: 'workbench.action.openSettings' }])
+    const written: string[] = []
+    let shown: Record<string, unknown> | null = null
+    const { call } = await openThirdPartyShareView({
+      readKeybindings: async () => ({ ok: true, content: userFile }),
+      writeKeybindings: async (content) => { written.push(content); return { ok: true } },
+      confirmKeybindings: async (prompt) => { shown = prompt; return true },
+    })
+    const added = { key: 'ctrl+alt+shift+f9', command: 'navide.plans.acmeRun' }
+    const proposal = JSON.stringify([...JSON.parse(userFile), added])
+    expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: true })
+    expect(shown).toMatchObject({ pluginName: 'Acme Share', additions: [{ ...added, title: 'Acme run' }] })
+    expect(JSON.parse(written[0])).toEqual([...JSON.parse(userFile), added])
+
+    // Taking the user's key, or Navide's, is refused before anyone is asked.
+    shown = null
+    expect((await call('writeKeybindings', { content: JSON.stringify([...JSON.parse(userFile), { ...added, key: 'cmd+alt+y' }]) })).result)
+      .toEqual({ ok: false, error: 'key-in-use: cmd+alt+y' })
+    expect((await call('writeKeybindings', { content: JSON.stringify([...JSON.parse(userFile), { ...added, key: 'cmd+s' }]) })).result)
+      .toEqual({ ok: false, error: 'key-in-use: cmd+s' })
+    expect((await call('writeKeybindings', { content: JSON.stringify([added]) })).result)
+      .toEqual({ ok: false, error: 'removes-rules' })
+    expect(shown).toBeNull()
+    expect(written).toHaveLength(1)
+  })
+
+  it('writes nothing when the user declines a keybinding proposal or edited the file meanwhile', async () => {
+    const declinedWrites: string[] = []
+    const declined = await openThirdPartyShareView({
+      confirmKeybindings: async () => false,
+      writeKeybindings: async (content) => { declinedWrites.push(content); return { ok: true } },
+    })
+    const proposal = JSON.stringify([{ key: 'ctrl+alt+shift+f9', command: 'navide.plans.acmeRun' }])
+    expect((await declined.call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'USER_CANCELLED' })
+    expect(declinedWrites).toEqual([])
+
+    let reads = 0
+    const editedWrites: string[] = []
+    const edited = await openThirdPartyShareView({
+      readKeybindings: async () => ({ ok: true, content: reads++ === 0 ? '[]' : '[{"key":"f8","command":"workbench.action.openSettings"}]' }),
+      writeKeybindings: async (content) => { editedWrites.push(content); return { ok: true } },
+    })
+    expect((await edited.call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'changed' })
+    expect(editedWrites).toEqual([])
   })
 
   it('sends ui.shareCreate the canonical plan path, not the raw string it checked', async () => {
