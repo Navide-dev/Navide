@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
+  validateAiCliDispatch,
   validatePlanDispatch,
   pickReusablePane,
   runReportedDispatch,
@@ -136,5 +137,28 @@ describe('lib/planDispatch runReportedDispatch', () => {
     }, report)
     expect(report).toHaveBeenCalledTimes(1)
     expect(report).toHaveBeenCalledWith(false, 'error')
+  })
+})
+
+describe('lib/planDispatch validateAiCliDispatch', () => {
+  const dispatch = (overrides: Record<string, unknown> = {}) => ({
+    id: 'd1', workspace_path: WS, agent_key: 'codex', prompt: 'Run the tests.', ...overrides,
+  })
+
+  it('accepts a prompt for a known agent in this window', () => {
+    expect(validateAiCliDispatch(dispatch(), WS)).toEqual({ prompt: 'Run the tests.', agentKey: 'codex' })
+    expect(validateAiCliDispatch(dispatch(), `${WS}/`)).toEqual({ prompt: 'Run the tests.', agentKey: 'codex' })
+  })
+
+  it('refuses another window, an unknown agent, the terminal and an empty prompt', () => {
+    for (const overrides of [
+      { workspace_path: '/elsewhere' },
+      { agent_key: 'terminal' },
+      { agent_key: 'nope' },
+      { prompt: '' },
+      { prompt: '   ' },
+      { prompt: 7 },
+    ]) expect(validateAiCliDispatch(dispatch(overrides), WS)).toBeNull()
+    expect(validateAiCliDispatch(null, WS)).toBeNull()
   })
 })

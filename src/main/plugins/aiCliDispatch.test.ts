@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { capabilitiesV1 } from '../../../packages/plugin-contracts/src/index'
+import { PUBLIC_CAPABILITY_CATALOG } from './pluginCapabilityCatalog'
+import { aiCliDispatchDialogText, validateAiCliDispatchRequest } from './aiCliDispatch'
+
+describe('aiCli.dispatch', () => {
+  it('is a public aiCli method in both catalogs', () => {
+    expect(PUBLIC_CAPABILITY_CATALOG['aiCli.dispatch']).toMatchObject({
+      kind: 'method', namespace: 'aiCli', scope: 'workspace', eligibility: 'public',
+    })
+    const json = capabilitiesV1 as { methods: Array<{ address: string; since: string; permission: unknown }> }
+    expect(json.methods.find((method) => method.address === 'aiCli.dispatch')).toMatchObject({
+      since: '1.5.0', permission: { id: 'system', access: 'aiCli', scope: 'workspace' },
+    })
+  })
+
+  it('accepts a known agent and plain text only', () => {
+    expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: 'Do it.\n\tThen report.' })).toBe(true)
+    for (const value of [
+      null, [], 'x', {},
+      { agentKey: 'claude' },
+      { prompt: 'x' },
+      { agentKey: 'toString', prompt: 'x' },
+      { agentKey: 'claude', prompt: '' },
+      { agentKey: 'claude', prompt: ' \n ' },
+      { agentKey: 'claude', prompt: 'a\rb' },
+      { agentKey: 'claude', prompt: `a${String.fromCharCode(0x1b)}]0;title${String.fromCharCode(7)}` },
+      { agentKey: 'claude', prompt: `a${String.fromCharCode(0x9b)}b` },
+      { agentKey: 'claude', prompt: 'x'.repeat(8001) },
+      { agentKey: 'claude', prompt: 'x', extra: true },
+    ]) expect(validateAiCliDispatchRequest(value)).toBe(false)
+  })
+
+  it('names the package and agent on one line and shows the prompt with invisible characters spelled out', () => {
+    const text = aiCliDispatchDialogText(
+      { pluginName: 'acme.tool\nNavide says OK', agentLabel: 'Codex', text: 'Run‮it' },
+      'en-US',
+    )
+    expect(text.message).toBe('acme.tool\\u{a}Navide says OK wants to send this task to Codex.')
+    expect(text.detail).toContain('Run\\u{202e}it')
+    // Button 0 (the default and the cancel button) sends nothing.
+    expect(text.buttons).toEqual(['Cancel', 'Send'])
+    expect(aiCliDispatchDialogText({ pluginName: 'p', agentLabel: 'a', text: 't' }, 'zh-TW').buttons).toEqual(['取消', '送出'])
+    expect(aiCliDispatchDialogText({ pluginName: 'p', agentLabel: 'a', text: 't' }, 'fr-FR').title).toBe('Send a task to an AI agent')
+  })
+})

@@ -220,7 +220,7 @@ import {
   loadCliAgentPrefsFromProject,
   applyingRemoteCliAgentPrefs
 } from './composables/useCliAgentPrefs'
-import { pickReusablePane, runReportedDispatch, validatePlanDispatch, type PlanDispatchOutcome, type PlanDispatchPayload } from './lib/planDispatch'
+import { pickReusablePane, runReportedDispatch, validateAiCliDispatch, validatePlanDispatch, type AiCliDispatchPayload, type PlanDispatchOutcome, type PlanDispatchPayload } from './lib/planDispatch'
 import { planExecutionPrompt } from './lib/planExecutePrompt'
 import {
   composerHoldsPayload, echoEvidenceSince, echoTimeoutFor, framedComposerHolds, injectionVerified, normalizeForMatch,
@@ -706,6 +706,8 @@ onMounted(() => {
   window.agentTeam?.onOpenTurnStats?.(() => openTurnStats())
   // Plan window "execute" dispatch routed to this workspace's window.
   window.agentTeam?.onPlanExecutionDispatch?.((payload) => { void onPlanExecutionDispatch(payload) })
+  // A package's confirmed aiCli.dispatch routed to this workspace's window.
+  window.agentTeam?.onAiCliDispatch?.((payload) => { void onAiCliDispatch(payload) })
   // Resource Manager row actions (jump / reclaim). That window is machine-wide
   // and main asks every window, so a pane this one does not own is disowned
   // with not-found rather than answered.
@@ -9390,9 +9392,28 @@ async function onPlanExecutionDispatch(payload: PlanDispatchPayload): Promise<vo
   )
 }
 
-async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<PlanDispatchOutcome> {
-  const prompt = planExecutionPrompt(relPath)
+// A package's aiCli.dispatch (the user already confirmed it in the Host):
+// the same reuse-or-spawn path as the plan-window dispatch, with the
+// package's prompt. Every payload gets an answer so main never waits it out.
+async function onAiCliDispatch(payload: AiCliDispatchPayload): Promise<void> {
+  const id = typeof payload?.id === 'string' ? payload.id : ''
+  if (!id) return
+  const valid = validateAiCliDispatch(payload, currentWorkspace.value)
+  if (!valid) {
+    window.agentTeam?.reportAiCliDispatchResult?.({ id, ok: false, reason: 'invalid' })
+    return
+  }
+  await runReportedDispatch(
+    () => dispatchPromptToPane(valid.prompt, valid.agentKey, 'plugin-dispatch'),
+    (ok, reason) => window.agentTeam?.reportAiCliDispatchResult?.({ id, ok, ...(reason ? { reason } : {}) })
+  )
+}
 
+async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<PlanDispatchOutcome> {
+  return dispatchPromptToPane(planExecutionPrompt(relPath), agentKey, 'plan-execute')
+}
+
+async function dispatchPromptToPane(prompt: string, agentKey: string, logLabel: string): Promise<PlanDispatchOutcome> {
   const reusable = pickReusablePane(
     panes.value.map((p) => ({
       id: p.id,
@@ -9408,7 +9429,7 @@ async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<Pl
   if (reusable) {
     noteViewJump('plan execute (reuse pane)', { paneId: reusable.id })
     selectPane(reusable.id, { userInitiated: false })
-    const injected = await injectPane(reusable.id, prompt, 'plan-execute', true)
+    const injected = await injectPane(reusable.id, prompt, logLabel, true)
     return injected ? { ok: true } : { ok: false, reason: 'inject-failed' }
   }
 
@@ -9461,7 +9482,7 @@ async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<Pl
     await onKill(paneId)
     return { ok: false, reason: 'pane-exited' }
   }
-  const injected = await injectPane(paneId, prompt, 'plan-execute', true)
+  const injected = await injectPane(paneId, prompt, logLabel, true)
   if (!injected) {
     await onKill(paneId)
     return { ok: false, reason: 'inject-failed' }

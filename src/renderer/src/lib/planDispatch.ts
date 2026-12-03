@@ -44,6 +44,30 @@ export function validatePlanDispatch(
   return { relPath: rel_path, agentKey: agent_key }
 }
 
+export interface AiCliDispatchPayload {
+  id?: unknown
+  workspace_path?: unknown
+  agent_key?: unknown
+  prompt?: unknown
+}
+
+/**
+ * Validate a package's aiCli.dispatch forwarded by main (already validated and
+ * confirmed by the user there): same workspace and agent rules as
+ * validatePlanDispatch, plus a non-empty prompt.
+ */
+export function validateAiCliDispatch(
+  payload: AiCliDispatchPayload | null | undefined,
+  currentWorkspace: string
+): { prompt: string; agentKey: string } | null {
+  if (!payload || typeof payload.prompt !== 'string' || !payload.prompt.trim()) return null
+  const valid = validatePlanDispatch(
+    { workspace_path: payload.workspace_path, rel_path: payload.prompt, agent_key: payload.agent_key },
+    currentWorkspace
+  )
+  return valid ? { prompt: payload.prompt, agentKey: valid.agentKey } : null
+}
+
 /** Outcome of a dispatch attempt inside the main window. */
 export type PlanDispatchOutcome =
   | { ok: true }

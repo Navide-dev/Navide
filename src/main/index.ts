@@ -23,6 +23,7 @@ import { abandonPendingBackends } from './backend-pending'
 import { pluginBackendTmpDir, prepareBackendTmpDir } from './backend-tmpdir'
 import { installApplicationMenu, type AppMenuHooks, type ClosedWindowMenuEntry, type RecentMenuEntry } from './menu'
 import { planReopen } from './reopen-closed-window'
+import { AI_CLI_PROFILES } from '../shared/aiCliProfiles'
 import { LEGAL_LINKS, isLegalRoute } from '../shared/legalLinks'
 import { DEVELOPER_DOC_URLS } from '../shared/marketplaceDeveloper'
 import { parsePluginCommandTarget, type PluginCommandRunResult } from '../shared/pluginCommands'
@@ -84,6 +85,7 @@ import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTr
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
 import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDialog } from './plugins/pluginLocalInstall'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
+import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
 import {
   BackendPluginError,
@@ -236,7 +238,9 @@ import { isFirstPartyAgentToolPlugin, isFirstPartyBackendPlugin, isNavideFirstPa
 import { isPluginWebGuest } from './plugins/pluginWebViews'
 import { guardPlanFrameNavigation } from './planFrameNavigation'
 import {
+  declaredAgentInstructions,
   firstPartyAgentToolSpec,
+  readInstalledManifestV2,
   viewAgentToolPackage,
   firstPartyBackendLaunchSpec,
   isThirdPartyLaunchSpec,
@@ -2204,6 +2208,34 @@ const registeredViewAgentToolPackages = (): AgentToolPackage[] =>
     const spec = viewAgentToolPackageCache.get(key)
     return spec ? [spec] : []
   })
+// P2: the agent-instructions fragment of the Plans package Navide ships. Its
+// plan_* tools stay the core's, so it carries no tools; read once per package.
+const plansInstructionPackageCache = new Map<string, AgentToolPackage | null>()
+const registeredPlansInstructionPackages = (): AgentToolPackage[] => {
+  if (frontendPluginManager.isPluginDisabled(PLANS_PLUGIN_ID) || frontendPluginManager.isBuiltinPluginDisabled(PLANS_PLUGIN_ID)) return []
+  const active = frontendPluginManager.firstPartyPlansPackage()
+  if (!active) return []
+  const key = `${active.packageVersion}\u0000${active.packageDir}`
+  if (!plansInstructionPackageCache.has(key)) {
+    let spec: AgentToolPackage | null = null
+    try {
+      const manifest = readInstalledManifestV2(active.packageDir)
+      const declared = declaredAgentInstructions(manifest)
+      if (declared.agentInstructions !== undefined) {
+        spec = {
+          pluginId: PLANS_PLUGIN_ID,
+          ...active,
+          thirdParty: { name: manifest.name, system: [...(manifest.permissions.system ?? [])], ...declared },
+        }
+      }
+    } catch (error) {
+      console.warn(`[main] agent instructions of ${PLANS_PLUGIN_ID} are unavailable: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    plansInstructionPackageCache.set(key, spec)
+  }
+  const spec = plansInstructionPackageCache.get(key)
+  return spec ? [spec] : []
+}
 const isViewAgentToolPackageId = (pluginId: string): boolean =>
   registeredViewAgentToolPackages().some((spec) => spec.pluginId === pluginId)
 // The install grant is the consent of a view-served tool; its DB3 write
@@ -2218,6 +2250,7 @@ agentToolsHost = new PluginAgentToolsHost({
   setSwitches: (change) => nativeBackendStore.setAgentToolSwitches(change),
   listPackages: () => [...registeredThirdPartySpecs(), ...registeredViewAgentToolPackages()],
   listFirstPartyPackages: registeredFirstPartyAgentToolSpecs,
+  listInstructionPackages: registeredPlansInstructionPackages,
   isBundledPackage: (spec) =>
     approvedInstalledPluginActivations.some((activation) =>
       activation.pluginId === spec.pluginId &&
@@ -5453,6 +5486,55 @@ function dispatchPlanExecution(args: { workspace_path?: string; rel_path?: strin
 
 ipcMain.handle('plans:dispatch-execution', (_event, args) => dispatchPlanExecution(args))
 frontendPluginManager.setPlansShellHandlers({ dispatchExecution: dispatchPlanExecution, openPath: openShellPath })
+
+// aiCli.dispatch, the public form of the dispatch above: the Host asks the
+// user every time (the prompt is shown in full), then the workspace's main
+// window reuses an idle pane of that agent or opens one and types the prompt.
+// The call resolves with that window's outcome, or with a timeout.
+const AI_CLI_DISPATCH_RESULT_TIMEOUT_MS = 60_000
+const pendingAiCliDispatches = new Map<string, { senderId: number; settle: (outcome: { ok: boolean; reason?: string }) => void }>()
+
+frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, parent, canDispatch }) => {
+  const profile = (AI_CLI_PROFILES as Record<string, { label?: string }>)[agentKey]
+  const { title, message, detail, buttons } = aiCliDispatchDialogText(
+    { pluginName: pluginId, agentLabel: profile?.label ?? agentKey, text: prompt },
+    currentUiLocale(),
+  )
+  const options: Electron.MessageBoxOptions = { type: 'question', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true }
+  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+  if (result.response !== 1) return null
+  // The package may have been disabled or its grant changed while the dialog was open.
+  if (!canDispatch()) return { ok: false, reason: 'unavailable' }
+  const win = findMainWindowForWorkspace(workspacePath)
+  if (!win || win.isDestroyed()) return { ok: false, reason: 'no-window' }
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  const id = randomUUID()
+  return new Promise((resolveOutcome) => {
+    const timer = setTimeout(() => {
+      pendingAiCliDispatches.delete(id)
+      resolveOutcome({ ok: false, reason: 'timeout' })
+    }, AI_CLI_DISPATCH_RESULT_TIMEOUT_MS)
+    pendingAiCliDispatches.set(id, {
+      senderId: win.webContents.id,
+      settle: (outcome) => {
+        clearTimeout(timer)
+        pendingAiCliDispatches.delete(id)
+        resolveOutcome(outcome)
+      },
+    })
+    win.webContents.send('aiCli:dispatch', { id, workspace_path: workspacePath, agent_key: agentKey, prompt })
+  })
+})
+
+// Only the main window the dispatch was sent to can settle it.
+ipcMain.on('aiCli:dispatch-result', (event, args: { id?: unknown; ok?: unknown; reason?: unknown }) => {
+  const pending = typeof args?.id === 'string' ? pendingAiCliDispatches.get(args.id) : undefined
+  if (!pending || pending.senderId !== event.sender.id) return
+  const reason = typeof args.reason === 'string' && args.reason.length <= 64 ? args.reason : undefined
+  pending.settle({ ok: args.ok === true, ...(reason ? { reason } : {}) })
+})
 
 // Dispatch outcome from the main window, forwarded to the workspace's plan
 // window so it can confirm (toast) or roll back the execution record. Silently

@@ -94,6 +94,7 @@ import {
 import { PUBLIC_GIT_METHODS, gitRequestTimeoutMs, publicGitRequest } from './gitPublicCapability'
 import { GIT_ACCOUNT_PUBLIC_METHODS } from './gitAccountCapability'
 import { agentsOperation } from './agentsCapability'
+import { AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
 import { PUBLIC_ISSUE_METHODS, issueRequest } from './issueCapability'
 import { MINI_IDE_PLUGIN_REQUIRES } from '../../shared/pluginCapabilities'
 import {
@@ -1444,6 +1445,21 @@ export class FrontendPluginManager {
 
   setPlansShellHandlers(handlers: NonNullable<FrontendPluginManager['plansShellHandlers']>): void {
     this.plansShellHandlers = handlers
+  }
+
+  /** `aiCli.dispatch`: asks the user, then hands the prompt to the workspace's
+   *  main window. Resolves null when the user declines. */
+  private aiCliDispatchHandler: ((request: {
+    pluginId: string
+    workspacePath: string
+    agentKey: string
+    prompt: string
+    parent: BrowserWindow | null
+    canDispatch: () => boolean
+  }) => Promise<AiCliDispatchOutcome | null>) | null = null
+
+  setAiCliDispatchHandler(handler: NonNullable<FrontendPluginManager['aiCliDispatchHandler']>): void {
+    this.aiCliDispatchHandler = handler
   }
 
   forwardPlansExecutionResult(payload: { workspace_path: string; rel_path: string; ok: boolean; reason?: string }): void {
@@ -5984,6 +6000,7 @@ export class FrontendPluginManager {
           if (error instanceof InterPluginCallError) return buildError(call.reqId, error.code, error.message)
           if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
           if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
+          if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
           // The Plugin keeps the fixed opaque message (it must not learn Host
           // paths or internals); the Host console keeps the cause.
           console.error(`[plugins] public capability '${plan.address}' failed:`, error)
@@ -7719,6 +7736,7 @@ export class FrontendPluginManager {
         if (error instanceof InterPluginCallError) return buildError(call.reqId, error.code, error.message)
         if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
         if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
+        if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
         return buildError(call.reqId, 'INTERNAL_ERROR', 'public capability failed')
       }
     }
@@ -9497,6 +9515,23 @@ export class FrontendPluginManager {
               : {}),
           })),
       }
+    }
+    if (plan.address === 'aiCli.dispatch') {
+      const handler = this.aiCliDispatchHandler
+      const canDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
+      if (!handler || !workspacePath || !canDispatch()) {
+        throw new AiCliDispatchError('CAPABILITY_DENIED', 'AI CLI dispatch is unavailable')
+      }
+      const outcome = await handler({
+        pluginId: plugin.id,
+        workspacePath,
+        agentKey: String(plan.args.agentKey),
+        prompt: String(plan.args.prompt),
+        parent: plugin.hostWindow.isDestroyed() ? null : plugin.hostWindow,
+        canDispatch,
+      })
+      if (!outcome) throw new AiCliDispatchError('USER_CANCELLED', 'the user declined the dispatch')
+      return outcome.reason ? { ok: outcome.ok, reason: outcome.reason } : { ok: outcome.ok }
     }
     const args = plan.args
     const beforeDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
@@ -13396,6 +13431,17 @@ export class FrontendPluginManager {
   /** Look up a registered descriptor by id. */
   getDescriptor(id: string): PluginLaunchDescriptor | undefined {
     return this.descriptors.get(id)
+  }
+
+  /** The selected Plans package when Navide itself ships it (the App bundle or
+   *  the Official Registry), else null: only then may its agent-instructions
+   *  fragment stand in for the core's Plans paragraphs (P2). */
+  firstPartyPlansPackage(): { packageVersion: string; packageDir: string } | null {
+    const descriptor = this.descriptors.get(PLANS_PLUGIN_ID)
+    if (!descriptor?.packageVersion || !descriptor.packageDir) return null
+    const source = this.plansPackageSource(descriptor)
+    if (source !== 'official-registry' && source !== 'factory-bundled' && source !== 'host-bundled') return null
+    return { packageVersion: descriptor.packageVersion, packageDir: descriptor.packageDir }
   }
 
   /** Inject a Host-authenticated grant/binding after package approval. This is

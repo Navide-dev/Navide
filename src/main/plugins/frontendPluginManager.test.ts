@@ -11700,6 +11700,41 @@ describe('first-party Git private bridge', () => {
     expect(socket.sent).toHaveLength(1)
   })
 
+  it('hands aiCli.dispatch to the Host adapter, which answers or declines it', async () => {
+    const { mgr, view } = await openGitView()
+    mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+    const handler = vi.fn(async () => ({ ok: true }) as { ok: boolean; reason?: string } | null)
+    mgr.setAiCliDispatchHandler(handler)
+
+    await expect(publicCall(view, 'aiCli', 'dispatch', { agentKey: 'codex', prompt: 'Run the tests.\nThen report.' }, 'dispatch-ok'))
+      .resolves.toEqual({ reqId: 'dispatch-ok', ok: true, result: { ok: true } })
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(handler.mock.calls[0]![0]).toMatchObject({
+      pluginId: 'navide.git', workspacePath: resolve('/workspace'), agentKey: 'codex', prompt: 'Run the tests.\nThen report.',
+    })
+
+    handler.mockResolvedValueOnce({ ok: false, reason: 'no-window' })
+    await expect(publicCall(view, 'aiCli', 'dispatch', { agentKey: 'codex', prompt: 'x' }, 'dispatch-no-window'))
+      .resolves.toEqual({ reqId: 'dispatch-no-window', ok: true, result: { ok: false, reason: 'no-window' } })
+
+    handler.mockResolvedValueOnce(null)
+    await expect(publicCall(view, 'aiCli', 'dispatch', { agentKey: 'codex', prompt: 'x' }, 'dispatch-declined'))
+      .resolves.toMatchObject({ reqId: 'dispatch-declined', ok: false, error: { code: 'USER_CANCELLED' } })
+
+    const calls = handler.mock.calls.length
+    for (const args of [
+      { agentKey: 'codex', prompt: `clear ${String.fromCharCode(27)}[2J` },
+      { agentKey: 'not-an-agent', prompt: 'x' },
+      { agentKey: 'codex', prompt: '   ' },
+      { agentKey: 'codex', prompt: 'x'.repeat(8001) },
+      { agentKey: 'codex', prompt: 'x', workspacePath: '/other' },
+    ]) {
+      await expect(publicCall(view, 'aiCli', 'dispatch', args, 'dispatch-invalid'))
+        .resolves.toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } })
+    }
+    expect(handler).toHaveBeenCalledTimes(calls)
+  })
+
   it('holds a capability call made before the backend first comes up and sends it once it does', async () => {
     const { mgr, view } = await openGitView()
     mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
