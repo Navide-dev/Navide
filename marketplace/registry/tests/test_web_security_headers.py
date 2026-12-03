@@ -61,6 +61,22 @@ def test_detail_page_allows_only_the_copy_script_by_hash(client: TestClient) -> 
     assert policy["base-uri"] == "'none'"
 
 
+def test_rendered_copy_script_matches_the_policy_hash(client: TestClient) -> None:
+    # A whitespace change in the template would make the CSP silently block the
+    # script and hide the Copy buttons: hash what the page actually serves.
+    import base64
+    import hashlib
+
+    _publish(client)
+    resp = client.get("/extensions/acme/hello")
+    scripts = re.findall(r"<script>(.*?)</script>", resp.text, re.DOTALL)
+    assert len(scripts) == 1
+    digest = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
+    served = f"'sha256-{digest}'"
+    assert served == COPY_SCRIPT_HASH
+    assert _directives(resp.headers["content-security-policy"])["script-src"] == served
+
+
 def test_form_action_allows_the_cli_loopback_and_navide_auth(tmp_path) -> None:
     client = make_client(cloud_settings(tmp_path))
     sign_in(client)
