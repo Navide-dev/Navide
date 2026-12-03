@@ -3023,7 +3023,22 @@ lists what each automated test does and does not prove.
 `ui.openPluginWindow` opens an installed contribution whose declared location
 is `window`. The SDK exposes it as
 `createPluginViewRuntimeClient().openContributionWindow(...)`. Its closed
-arguments are `contributionKey`, optional `path`, `line`, and `grant`.
+arguments are `contributionKey`, optional `path`, `line`, `grant` and, since
+Navide 0.2.53, `sidebar` and a Git target. `sidebar` is what
+`ui.openEditorWindow` takes, and so is a `grant` without `path` since 0.2.53:
+a directory grant from `ui.pickWorkspace`, which opens the window on that
+folder instead of the caller's workspace. A Git target is `repositoryPath` (a folder of the
+workspace, `.` for its root) with optional `path` (a file relative to that
+repository), `name`, `staged`, `commit`, `base` and `compare`, exactly as
+`ui.openGitWindow` takes them; the window then opens on the repository, and
+`line`, `grant` and `sidebar` are refused, as are the Git fields without
+`repositoryPath`. So `ui.openGitWindow(args)` is
+`ui.openPluginWindow({ contributionKey: 'navide.git.window', repositoryPath: '.', ...args })`,
+`ui.openGitHistoryWindow` and `ui.openBranchDiffWindow` are the same with only
+`repositoryPath` or `base`, and `ui.openEditorWindow` is
+`ui.openPluginWindow({ contributionKey: 'navide.mini-ide.window', ... })`. An
+older Host refuses the new fields with `INVALID_ARGUMENT`, so a plugin that
+must also run there falls back to the named method.
 The contribution key selects a resource; it does not assert caller or target
 runtime identity. The Host derives the workspace from the caller binding,
 checks its `ui` permission, exact-version Grant and applicable Execution

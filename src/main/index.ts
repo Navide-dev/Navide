@@ -3926,7 +3926,7 @@ frontendPluginManager.setEditorNativeHandlers({
     })
     if (!ok) throw new Error('editor open failed')
   },
-  openPluginWindow: async ({ contributionKey, workspacePath, filePath, line }) => {
+  openPluginWindow: async ({ contributionKey, workspacePath, filePath, line, sidebar, git }) => {
     const disabledBuiltin = frontendPluginManager.listDisabledBuiltinPlugins()
       .find((pluginId) => contributionKey.startsWith(`${pluginId}.`))
     if (disabledBuiltin) {
@@ -3936,7 +3936,8 @@ frontendPluginManager.setEditorNativeHandlers({
         message: builtinPluginDisabledMessage(disabledBuiltin),
       }
     }
-    const extraParams: Record<string, string> = {}
+    // A Git target carries the same window params ui.openGitWindow sends.
+    const extraParams: Record<string, string> = git ? gitWindowExtraParams(git) : {}
     const trustedEditorFileTarget = filePath
       ? { path: filePath, expectedCanonicalPath: filePath }
       : undefined
@@ -3957,6 +3958,7 @@ frontendPluginManager.setEditorNativeHandlers({
       }
     }
     if (line !== undefined) extraParams.line = String(line)
+    if (sidebar !== undefined) extraParams.sidebar = sidebar
 
     const result = await openCatalogContributionWindow(
       contributionKey,
