@@ -135,6 +135,10 @@ class PreviewLog:
         # (workspace_path, db) of the open batch; only its thread, which holds
         # self._lock, ever sees it set.
         self._batch: tuple[str, Database] | None = None
+        # Workspaces already warned about as missing; a removed worktree
+        # fires one watcher event per deleted file, so warn once per
+        # disappearance instead of once per event.
+        self._missing_warned: set[str] = set()
 
     # ───────────────────────── Database plumbing ─────────────────────
     def _db(self, workspace_path: str, *, create: bool) -> Database | None:
@@ -235,11 +239,14 @@ class PreviewLog:
             else:
                 db = self._db(workspace_path, create=True)
             if db is None:
-                log.warning(
-                    "preview log append failed: workspace %s is not a directory",
-                    workspace_path,
-                )
+                if workspace_path not in self._missing_warned:
+                    self._missing_warned.add(workspace_path)
+                    log.warning(
+                        "preview log append failed: workspace %s is not a directory",
+                        workspace_path,
+                    )
                 return None
+            self._missing_warned.discard(workspace_path)
             now = _now_ms()
             claim_key = (str(db.path), rel_path or "", change)
             if rel_path is not None and change != "shown":
