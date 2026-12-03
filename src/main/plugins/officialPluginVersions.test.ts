@@ -45,6 +45,17 @@ describe('OFFICIAL_PLUGIN_VERSIONS', () => {
     expect(isEngineCompatible(manifest.engines?.navide, appVersion)).toBe(true)
   })
 
+  it('matches official-plugins.lock.json, which fixes the bytes the installer bundles', () => {
+    const lock = readJson('official-plugins.lock.json')
+    expect(Object.keys(lock.plugins).sort()).toEqual([...REGISTRY_SOURCED_OFFICIAL_PLUGINS].sort())
+    for (const id of REGISTRY_SOURCED_OFFICIAL_PLUGINS) {
+      expect(lock.plugins[id].version).toBe(OFFICIAL_PLUGIN_VERSIONS[id])
+      const digests = Object.values(lock.plugins[id].artifacts)
+      expect(digests.length).toBeGreaterThan(0)
+      for (const digest of digests) expect(digest).toMatch(/^[0-9a-f]{64}$/)
+    }
+  })
+
   it('refuses an id the App does not bundle', () => {
     expect(() => officialPluginVersion('navide.unknown')).toThrow(/not an App-bundled plugin/)
   })

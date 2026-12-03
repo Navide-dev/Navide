@@ -250,8 +250,9 @@ through the Navide Marketplace without waiting for an App release. An
 installed App picks the newer version up from the Marketplace (a verified
 Marketplace copy wins over the bundled one of the same or a lower version),
 so a Git fix reaches users without a new installer. The App installer carries
-the version `src/main/plugins/officialPluginVersions.ts` pins, downloaded and
-verified from the official Registry at build time.
+the version `official-plugins.lock.json` locks, downloaded and verified from
+the official Registry at build time; the build accepts only the package bytes
+whose sha256 the lock records, so the same lock always stages the same files.
 
 1. **Branch and tests.** Change navide-git on its own branch in its
    repository; its CI runs the typecheck, the tests (the catalog checks
@@ -283,13 +284,17 @@ verified from the official Registry at build time.
    scripts/publish-first-party-plugins.sh --package navide-git.vsix --id navide.git --target universal --version <version>`.
 5. **Check.** `curl -s https://server.navide.dev/registry/api/extensions/navide/git`
    shows the new `latest_version`; an installed App offers the update.
-6. **Bundle it in the next App release.** Raise `navide.git` in
-   `src/main/plugins/officialPluginVersions.ts` (and
-   `PINNED_GIT_BRIDGE_VERSION` if it was built against a newer contract), and
+6. **Bundle it in the next App release.** Run
+   `node scripts/update-official-plugin-lock.mjs navide.git@<version>`: it
+   records the version and the sha256 of each target package the Registry
+   publishes in `official-plugins.lock.json` and raises the matching entry in
+   `src/main/plugins/officialPluginVersions.ts`; commit both. Raise
+   `PINNED_GIT_BRIDGE_VERSION` if it was built against a newer contract, and
    update `tests/fixtures/navide-git/` (its manifest and target schema) and
    `tests/infrastructure/externalPluginUiKeys.json` (the plugin-ui strings it
    shows) from that version. `release.sh` stops before anything else when the
-   pinned version is not on the Registry or does not verify
+   locked version is not on the Registry, does not verify, or its sha256
+   differs from the lock
    (`node scripts/stage-official-plugin-artifacts.mjs --check-registry`).
 
 navide.mini-ide follows the same steps from

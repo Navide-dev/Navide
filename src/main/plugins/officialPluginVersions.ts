@@ -3,8 +3,11 @@
  * plugin itself changes. For a plugin built here the entry must equal
  * `version` in its source manifest (`plugins/<dir>/manifest.json`), which the
  * build copies into the staged artifact; for one that lives in its own
- * repository (REGISTRY_SOURCED_OFFICIAL_PLUGINS) it pins the version the
- * build takes, Registry-signed, from the official Registry. Bundled artifacts
+ * repository (REGISTRY_SOURCED_OFFICIAL_PLUGINS) it mirrors the version
+ * official-plugins.lock.json locks, with the sha256 of each target package
+ * the build takes, Registry-signed, from the official Registry. Change both
+ * with `node scripts/update-official-plugin-lock.mjs <id>@<version>`; the
+ * build refuses a lock and a pin that disagree. Bundled artifacts
  * are looked up at `official-artifacts/<id>/<this version>/<target>`, never by
  * scanning. */
 export const OFFICIAL_PLUGIN_VERSIONS: Readonly<Record<string, string>> = Object.freeze({
