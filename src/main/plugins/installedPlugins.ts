@@ -196,9 +196,9 @@ export function manifestToDescriptor(
       entryFile: launchViews[0].entryFile,
       query,
       views: launchViews,
-      ...(manifest.contributes?.commands
-        ? { commands: manifest.contributes.commands, displayName: manifest.name }
-        : {}),
+      ...(manifest.contributes?.commands ? { commands: manifest.contributes.commands } : {}),
+      displayName: manifest.name,
+      publisher: manifest.publisher,
       ...(manifest.contributes?.api ? { api: manifest.contributes.api.map(entry => entry.method) } : {}),
       ...(manifest.contributes?.pipelineNodes ? { pipelineNodes: manifest.contributes.pipelineNodes } : {}),
       ...(manifest.contributes?.settings ? { settings: manifest.contributes.settings } : {}),

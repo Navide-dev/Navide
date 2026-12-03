@@ -2639,7 +2639,10 @@ Navide without ever holding a token. Declare `gitAccounts` in
 - **Without it nothing breaks.** A plugin that does not declare `gitAccounts`,
   or whose account the user did not allow, runs the same operation as if no
   account were bound: Git asks through `shell.gitCredentialRequested`.
-- **Agents.** `gitAccounts` is never admitted to an agent Initiator.
+- **Agents.** `gitAccounts` is never admitted to an agent Initiator, and an
+  agent-initiated `shell.git*` call never uses the bound account (Git asks).
+- **Account changes.** Changing an account's host, or removing it, ends every
+  plugin's approval of it.
 
 | Method | Params → result | Errors |
 |---|---|---|
@@ -2665,11 +2668,23 @@ and use only the public catalog.
 | `ui.executeHostCommand` `{command}` | any view | seven fixed sidebar and Git window commands |
 | `ui.openGitAccounts` `{}` | any view | opens the Git accounts settings |
 | `ui.focusPane` `{paneId}` | any view | |
-| `aiCli.dispatchIssue` / `aiCli.spawnForIssue` | any view | a third-party caller asks the user every time |
+| `aiCli.dispatchIssue` / `aiCli.spawnForIssue` | any view | a third-party caller asks the user every time; see below |
 | `ui.readGitSidebarState`, event `ui.gitSidebarStateChanged`, `ui.setGitChangesCount`, `ui.openGitTarget`, `ui.readLegacyGitRepoSelection` | navide.git only | drive the built-in Git sidebar itself |
 
 `ui.revealPath` also reveals a worktree Git registers for the workspace, even
 though it lies outside it.
+
+For a third-party caller the Host checks an issue hand-off against the
+sidebar's own state and rebuilds what it sends: `paneId` must be a dispatch
+target the sidebar offers and not a terminal pane; `agentKey` an agent it
+offers, not `terminal`; `mode` `guided` or `auto`; `provider` `github`,
+`gitlab` or `unknown`; `issue.number` a positive integer. Text may not contain
+control characters other than tab and newline, and is limited to a 200-character
+title, a 4,000-character body, 20 comments of up to 1,000 characters and an
+`https` URL. Only `number`, `title`, `body`, `comments` (`author`, `body`) and
+`url` are sent, and the dialog shows the target, the mode, the start of the
+body with its length, the comment count and the URL. Anything else is
+`INVALID_ARGUMENT`, refused before the user is asked.
 
 ### Host events (`permissions.agents.events`)
 

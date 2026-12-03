@@ -144,7 +144,7 @@ export class GitAccountsStore {
     const tokenEnc = await this.crypto.encrypt(token)
     // Read after the await, so a write made meanwhile is not lost.
     const doc = this.read()
-    const account: StoredAccount = { id: randomUUID(), label, host, username, tokenEnc, tokenLast4: token.slice(-4) }
+    const account: StoredAccount = { id: randomUUID(), label, host, username, tokenEnc, tokenLast4: tokenLast4(token) }
     doc.accounts.push(account)
     this.write(doc)
     return toPublic(account)
@@ -166,7 +166,7 @@ export class GitAccountsStore {
     if (patch.username !== undefined) account.username = String(patch.username).trim()
     if (tokenEnc !== null) {
       account.tokenEnc = tokenEnc
-      account.tokenLast4 = String(patch.token).slice(-4)
+      account.tokenLast4 = tokenLast4(String(patch.token))
     }
     this.write(doc)
   }
@@ -268,12 +268,19 @@ export class GitAccountsStore {
   }
 }
 
+/** The last four characters of a token, or nothing when the token is four
+ *  characters or fewer: showing those would show all of it. */
+function tokenLast4(token: string): string {
+  return token.length > 4 ? token.slice(-4) : ''
+}
+
 function toPublic(account: StoredAccount): PublicAccount {
   return {
     id: account.id,
     label: account.label,
     host: account.host,
     username: account.username,
-    tokenLast4: account.tokenLast4
+    // A stored value shorter than four characters is a whole short token.
+    tokenLast4: account.tokenLast4.length < 4 ? '' : account.tokenLast4
   }
 }

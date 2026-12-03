@@ -11817,6 +11817,8 @@ describe('first-party Git private bridge', () => {
         },
         devUrl: '',
         entryFile: '/plugins/acme.gitclient/index.html',
+        displayName: 'Acme Git',
+        publisher: 'Acme Inc.',
         views: [{ id: 'left', contributionKey: 'acme.gitclient.left', kind: 'custom', location: 'left', title: 'Acme', entryFile: '/plugins/acme.gitclient/left.html' }],
       }
       mgr.registerDescriptor(descriptor)
@@ -11829,6 +11831,16 @@ describe('first-party Git private bridge', () => {
         hostWindow: asHost(host), bounds: 'fill', workspacePath: '/workspace', capabilityContext: descriptor.capabilityContext,
       })
       mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+      mgr.setGitContributionState(asHost(host), {
+        workspacePath: '/workspace',
+        analyzerModel: '',
+        dispatchTargets: [
+          { id: 'pane-1', label: 'Reviewer', agentKey: 'claude' },
+          { id: 'pane-shell', label: 'Shell', agentKey: 'terminal' },
+        ],
+        availableAgents: [{ key: 'claude', label: 'Claude' }, { key: 'terminal', label: 'Terminal' }],
+        issueHandoffs: {},
+      })
       return { mgr, view: host.children[0] as FakeViewLike, sent }
     }
 
@@ -11894,15 +11906,69 @@ describe('first-party Git private bridge', () => {
       await expect(publicCall(view, 'ui', 'setGitChangesCount', { count: 1 }, 'tp-count')).resolves.toMatchObject({ ok: false, error: { code: 'CAPABILITY_DENIED' } })
       const prompts: unknown[] = []
       mgr.setPluginConsentPrompter(async (request) => { prompts.push(request); return false })
-      const issue = { number: 7, title: 'Broken build', body: 'details' }
+      const issue = { number: 7, title: 'Broken build', body: 'details', comments: [{ author: 'bob', body: 'same here' }], url: 'https://example.test/i/7', extra: 'dropped' }
       await expect(publicCall(view, 'aiCli', 'dispatchIssue', { paneId: 'pane-1', issue }, 'tp-dispatch-denied'))
         .resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
-      expect(prompts).toEqual([expect.objectContaining({ kind: 'dispatchIssue', pluginId: 'acme.gitclient', issue: '#7 "Broken build"' })])
+      expect(prompts).toEqual([{
+        kind: 'dispatchIssue', pluginId: 'acme.gitclient', pluginName: 'Acme Git', publisher: 'Acme Inc.',
+        issue: '#7 "Broken build"', target: 'Reviewer', bodyPreview: 'details', bodyLength: 7, commentCount: 1,
+        url: 'https://example.test/i/7',
+      }])
       expect(sent.filter((entry) => entry.channel === 'git:contribution-action')).toEqual([])
       mgr.setPluginConsentPrompter(async () => true)
       await expect(publicCall(view, 'aiCli', 'dispatchIssue', { paneId: 'pane-1', issue }, 'tp-dispatch')).resolves.toMatchObject({ ok: true })
-      expect(sent.filter((entry) => entry.channel === 'git:contribution-action').map((entry) => entry.args[0]))
-        .toEqual([{ operation: 'dispatch_issue', payload: { paneId: 'pane-1', issue } }])
+      // What is sent is exactly what the dialog showed, rebuilt by the Host.
+      expect(sent.filter((entry) => entry.channel === 'git:contribution-action').map((entry) => entry.args[0])).toEqual([{
+        operation: 'dispatch_issue',
+        payload: {
+          paneId: 'pane-1',
+          issue: {
+            number: 7, title: 'Broken build', body: 'details', comments: [{ author: 'bob', body: 'same here', created_at: '' }],
+            url: 'https://example.test/i/7', state: '', author: '', labels: [], assignees: [], updated_at: '', created_at: '',
+          },
+        },
+      }])
+    })
+
+    it('refuses a third-party hand-off to a terminal, an unknown agent, a bad mode or a non-integer issue number', async () => {
+      const { mgr, view, sent } = await openThirdPartyView(['ui', 'aiCli'])
+      const prompter = vi.fn(async () => true)
+      mgr.setPluginConsentPrompter(prompter)
+      const issue = { number: 7, title: 'Broken build' }
+      const refused = [
+        ['dispatchIssue', { paneId: 'pane-shell', issue }],
+        ['dispatchIssue', { paneId: 'pane-unknown', issue }],
+        ['dispatchIssue', { paneId: 'pane-1', issue: { number: 7.5, title: 'x' } }],
+        ['dispatchIssue', { paneId: 'pane-1', issue: { number: 7, title: 'x', body: 'a\u001b[2Jb' } }],
+        ['spawnForIssue', { agentKey: 'terminal', mode: 'auto', issue, provider: 'github' }],
+        ['spawnForIssue', { agentKey: 'nope', mode: 'auto', issue, provider: 'github' }],
+        ['spawnForIssue', { agentKey: 'claude', mode: 'yolo', issue, provider: 'github' }],
+        ['spawnForIssue', { agentKey: 'claude', mode: 'auto', issue: { number: -1, title: 'x' }, provider: 'github' }],
+      ] as const
+      for (const [index, [method, args]] of refused.entries()) {
+        await expect(publicCall(view, 'aiCli', method, args as Record<string, unknown>, `refused-${index}`))
+          .resolves.toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } })
+      }
+      expect(prompter).not.toHaveBeenCalled()
+      expect(sent.filter((entry) => entry.channel === 'git:contribution-action')).toEqual([])
+      await expect(publicCall(view, 'aiCli', 'spawnForIssue', { agentKey: 'claude', mode: 'guided', issue, provider: 'github' }, 'spawn'))
+        .resolves.toMatchObject({ ok: true })
+      expect(prompter).toHaveBeenCalledWith(expect.objectContaining({ kind: 'spawnForIssue', target: 'Claude', mode: 'guided' }), expect.anything())
+    })
+
+    it('shows one dialog for identical concurrent requests', async () => {
+      const { mgr, view } = await openThirdPartyView(['ui', 'aiCli'])
+      let release: (value: boolean) => void = () => undefined
+      const prompter = vi.fn(() => new Promise<boolean>((resolveAnswer) => { release = resolveAnswer }))
+      mgr.setPluginConsentPrompter(prompter)
+      const args = { paneId: 'pane-1', issue: { number: 7, title: 'Broken build' } }
+      const first = publicCall(view, 'aiCli', 'dispatchIssue', args, 'same-1')
+      const second = publicCall(view, 'aiCli', 'dispatchIssue', args, 'same-2')
+      await vi.waitFor(() => expect(prompter).toHaveBeenCalledTimes(1))
+      release(false)
+      await expect(first).resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      await expect(second).resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      expect(prompter).toHaveBeenCalledTimes(1)
     })
 
     it('gives a third party Git accounts only through gitAccounts, asks before add, and never returns the token', async () => {
@@ -11979,6 +12045,65 @@ describe('first-party Git private bridge', () => {
       await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
       const request = JSON.parse(socket.sent[0]!) as { id: string; type: string; payload: Record<string, unknown> }
       expect(request.payload.credential).toBeUndefined()
+      socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+      await operation
+      expect(prompter).not.toHaveBeenCalled()
+    })
+
+    type BoundGit = {
+      running: Map<string, unknown>
+      executeBoundGitRequest(
+        plugin: unknown, reqId: string, action: string, type: string, payload: Record<string, unknown>,
+        timeoutMs?: number, beforeDispatch?: () => boolean, initiator?: unknown,
+      ): Promise<unknown>
+    }
+
+    it('never uses the bound account for an agent-initiated third-party Git request, and never asks', async () => {
+      const token = fakeToken()
+      const { mgr } = await openThirdPartyView(['ui', 'gitAccounts'])
+      mgr.setGitAccountHandlers(accountHandlers(token))
+      const prompter = vi.fn(async () => true)
+      mgr.setPluginConsentPrompter(prompter)
+      mgr.setBackendWsUrl('ws://third-party-agent-push-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      const internal = mgr as unknown as BoundGit
+      const plugin = [...internal.running.values()].find((entry) => (entry as { id: string }).id === 'acme.gitclient')
+      const operation = internal.executeBoundGitRequest(
+        plugin, 'agent-push', 'git.request', 'git.push', { workspace_path: resolve('/workspace') },
+        10_000, () => true, { kind: 'agent', source: 'mcp', id: 'agent-1' },
+      )
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string; payload: Record<string, unknown> }
+      expect(request.payload.credential).toBeUndefined()
+      socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+      await operation
+      expect(prompter).not.toHaveBeenCalled()
+    })
+
+    it('keeps the bound account for navide.git 1.0.11 on the private bridge whatever its provenance', async () => {
+      const token = fakeToken()
+      const legacy = await openGitViewAt('1.0.11')
+      legacy.mgr.setGitAccountHandlers(accountHandlers(token))
+      const prompter = vi.fn(async () => false)
+      legacy.mgr.setPluginConsentPrompter(prompter)
+      const internal = legacy.mgr as unknown as BoundGit
+      const plugin = [...internal.running.values()].find((entry) => (entry as { id: string }).id === 'navide.git') as
+        { capabilityContext: { publisherEligible: boolean } }
+      // As for a developer-local copy, or one installedPackages does not list.
+      plugin.capabilityContext.publisherEligible = false
+      legacy.mgr.setBackendWsUrl('ws://legacy-provenance-push-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      // The private entry refuses git.request to such a copy before this
+      // point (unchanged); the shared credential step must still not.
+      const operation = internal.executeBoundGitRequest(
+        plugin, 'legacy-push', 'git.request', 'git.push',
+        { workspace_path: resolve('/workspace'), remote: 'origin', branch: 'main' },
+      )
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string; payload: Record<string, unknown> }
+      expect(request.payload.credential).toEqual({ username: 'alice', token, expectedHost: 'github.com' })
       socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
       await operation
       expect(prompter).not.toHaveBeenCalled()

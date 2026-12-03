@@ -10,12 +10,34 @@
 import { PluginFactoryOptOutStore } from './pluginFactoryOptOutStore'
 import { hostStrings, type HostStringTable } from '../hostLocale'
 
-export type PluginUserConsentRequest =
-  | { kind: 'gitAccountAdd'; pluginId: string; pluginName: string; label: string; host: string; username: string }
-  | { kind: 'gitAccountBind'; pluginId: string; pluginName: string; label: string; host: string; username: string; workspacePath: string }
-  | { kind: 'gitAccountUse'; pluginId: string; pluginName: string; label: string; host: string; username: string; workspacePath: string }
-  | { kind: 'dispatchIssue'; pluginId: string; pluginName: string; issue: string; target: string }
-  | { kind: 'spawnForIssue'; pluginId: string; pluginName: string; issue: string; target: string }
+/** Who asks: the manifest's name and publisher, and its id. */
+interface PluginIdentity {
+  pluginId: string
+  pluginName: string
+  publisher?: string
+}
+
+export type PluginUserConsentRequest = PluginIdentity & (
+  | { kind: 'gitAccountAdd'; label: string; host: string; username: string }
+  | { kind: 'gitAccountBind'; label: string; host: string; username: string; workspacePath: string }
+  | { kind: 'gitAccountUse'; label: string; host: string; username: string; workspacePath: string }
+  | {
+      kind: 'dispatchIssue'
+      issue: string
+      target: string
+      bodyPreview: string
+      bodyLength: number
+      commentCount: number
+      url: string
+    }
+  | { kind: 'spawnForIssue'; issue: string; target: string; mode: string; url: string }
+)
+
+/** Identical requests share one open dialog and its answer; a request that
+ *  differs in any field (another account, issue or target) gets its own. */
+export function pluginConsentKey(request: PluginUserConsentRequest): string {
+  return JSON.stringify(Object.entries(request).sort(([a], [b]) => a.localeCompare(b)))
+}
 
 export const GIT_ACCOUNT_USE_CONSENT_FILE = '.navide-git-account-consents.json'
 
@@ -38,6 +60,13 @@ export class GitAccountUseConsentStore {
     this.store.add(`${pluginId}${SEPARATOR}${accountId}`)
   }
 
+  /** Forget every plugin's approval of one account (its host changed). */
+  removeAccount(accountId: string): void {
+    for (const key of this.store.list()) {
+      if (key.endsWith(`${SEPARATOR}${accountId}`)) this.store.remove(key)
+    }
+  }
+
   /** Forget every account of one plugin (uninstall). */
   removePlugin(pluginId: string): void {
     for (const key of this.store.list()) {
@@ -55,6 +84,9 @@ interface ConsentStrings {
   dispatchIssue: (plugin: string, issue: string, target: string) => string
   spawnForIssue: (plugin: string, issue: string, target: string) => string
   issueDetail: string
+  issueBody: (preview: string, length: number) => string
+  issueComments: (count: number) => string
+  issueMode: (mode: string) => string
   deny: string
   allow: string
 }
@@ -68,7 +100,12 @@ const CONSENT_STRINGS: HostStringTable<ConsentStrings> = {
     gitAccountDetail: 'Navide sends the requests with the account itself; the Navide plugin never sees the token. You are asked once per account.',
     dispatchIssue: (plugin, issue, target) => `Allow ${plugin} to send ${issue} to the agent pane ${target}?`,
     spawnForIssue: (plugin, issue, target) => `Allow ${plugin} to open a ${target} pane for ${issue}?`,
-    issueDetail: 'The agent receives the issue text as its task. You are asked every time.',
+    issueDetail: 'The agent receives this text as its task. You are asked every time.',
+    issueBody: (preview, length) => preview
+      ? `Text${length > preview.length ? ` (first ${preview.length} of ${length} characters)` : ''}:\n${preview}`
+      : 'No text.',
+    issueComments: (count) => `Comments: ${count}`,
+    issueMode: (mode) => `Mode: ${mode === 'auto' ? 'autonomous, no approval step' : 'guided, stops for your approval'}`,
     deny: 'Don\'t allow',
     allow: 'Allow',
   },
@@ -80,7 +117,12 @@ const CONSENT_STRINGS: HostStringTable<ConsentStrings> = {
     gitAccountDetail: '由 Navide 用這個帳號代發請求，Navide 外掛看不到 token。每個帳號只會問一次。',
     dispatchIssue: (plugin, issue, target) => `允許 ${plugin} 把 ${issue} 送給 agent 分格 ${target}？`,
     spawnForIssue: (plugin, issue, target) => `允許 ${plugin} 為 ${issue} 開一個 ${target} 分格？`,
-    issueDetail: 'agent 會把 issue 內文當成工作。每次都會詢問。',
+    issueDetail: 'agent 會把這段內容當成工作。每次都會詢問。',
+    issueBody: (preview, length) => preview
+      ? `內文${length > preview.length ? `（前 ${preview.length} 字，共 ${length} 字）` : ''}：\n${preview}`
+      : '沒有內文。',
+    issueComments: (count) => `留言：${count} 則`,
+    issueMode: (mode) => `模式：${mode === 'auto' ? '自動，不等你核准' : '引導，會停下來等你核准'}`,
     deny: '不允許',
     allow: '允許',
   },
@@ -92,7 +134,12 @@ const CONSENT_STRINGS: HostStringTable<ConsentStrings> = {
     gitAccountDetail: 'リクエストは Navide がこのアカウントで送信します。Navide プラグインはトークンを見られません。確認はアカウントごとに一度だけです。',
     dispatchIssue: (plugin, issue, target) => `${plugin} が ${issue} を agent ペイン ${target} に送ることを許可しますか？`,
     spawnForIssue: (plugin, issue, target) => `${plugin} が ${issue} のために ${target} ペインを開くことを許可しますか？`,
-    issueDetail: 'agent は issue の本文をタスクとして受け取ります。毎回確認します。',
+    issueDetail: 'agent はこの内容をタスクとして受け取ります。毎回確認します。',
+    issueBody: (preview, length) => preview
+      ? `本文${length > preview.length ? `（${length} 文字中、先頭 ${preview.length} 文字）` : ''}：\n${preview}`
+      : '本文はありません。',
+    issueComments: (count) => `コメント：${count} 件`,
+    issueMode: (mode) => `モード：${mode === 'auto' ? '自動（承認を待ちません）' : 'ガイド（承認を待ちます）'}`,
     deny: '許可しない',
     allow: '許可',
   },
@@ -104,12 +151,28 @@ export function pluginUserConsentText(
   locale: string,
 ): { title: string; message: string; detail: string; buttons: [string, string] } {
   const s = hostStrings(CONSENT_STRINGS, locale)
-  const plugin = `${request.pluginName} (${request.pluginId})`
-  if (request.kind === 'dispatchIssue' || request.kind === 'spawnForIssue') {
+  const plugin = request.publisher
+    ? `${request.pluginName} — ${request.publisher} (${request.pluginId})`
+    : `${request.pluginName} (${request.pluginId})`
+  if (request.kind === 'dispatchIssue') {
+    const lines = [
+      s.issueBody(request.bodyPreview, request.bodyLength),
+      s.issueComments(request.commentCount),
+      ...(request.url ? [request.url] : []),
+      s.issueDetail,
+    ]
     return {
       title: s.title,
-      message: s[request.kind](plugin, request.issue, request.target),
-      detail: s.issueDetail,
+      message: s.dispatchIssue(plugin, request.issue, request.target),
+      detail: lines.join('\n\n'),
+      buttons: [s.deny, s.allow],
+    }
+  }
+  if (request.kind === 'spawnForIssue') {
+    return {
+      title: s.title,
+      message: s.spawnForIssue(plugin, request.issue, request.target),
+      detail: [s.issueMode(request.mode), ...(request.url ? [request.url] : []), s.issueDetail].join('\n\n'),
       buttons: [s.deny, s.allow],
     }
   }

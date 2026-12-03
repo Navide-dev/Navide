@@ -672,12 +672,26 @@ function getGitAccountsStore(): GitAccountsStore {
 // first-party bridge. Keep safeStorage and decrypted credentials in main; the
 // renderer-facing package receives only masked accounts or one authenticated
 // workspace-bound credential response.
+// A third party's approval names one account on one host: it ends when the
+// host changes or the account goes (G6).
+async function updateGitAccount(id: string, patch: Partial<GitAccountInput>): Promise<void> {
+  const hostOf = (): string | undefined => getGitAccountsStore().list().find((account) => account.id === id)?.host
+  const before = hostOf()
+  await getGitAccountsStore().update(id, patch)
+  if (hostOf() !== before) frontendPluginManager.forgetGitAccountConsents(id)
+}
+
+function removeGitAccount(id: string): void {
+  getGitAccountsStore().remove(id)
+  frontendPluginManager.forgetGitAccountConsents(id)
+}
+
 frontendPluginManager.setGitAccountHandlers({
   available: () => getGitAccountsStore().available(),
   list: () => getGitAccountsStore().list(),
   add: (input) => getGitAccountsStore().add(input),
-  update: (id, patch) => getGitAccountsStore().update(id, patch),
-  remove: (id) => getGitAccountsStore().remove(id),
+  update: (id, patch) => updateGitAccount(id, patch),
+  remove: (id) => removeGitAccount(id),
   bind: (workspacePath, accountId) => getGitAccountsStore().bind(workspacePath, accountId),
   unbind: (workspacePath) => getGitAccountsStore().unbind(workspacePath),
   getBinding: (workspacePath) => getGitAccountsStore().getBinding(workspacePath),
@@ -6359,7 +6373,7 @@ ipcMain.handle('git-accounts:add', async (event, input: GitAccountInput) => {
 ipcMain.handle('git-accounts:update', async (event, id: string, patch: Partial<GitAccountInput>) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
   try {
-    await getGitAccountsStore().update(id, patch)
+    await updateGitAccount(id, patch)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: String(e) }
@@ -6369,7 +6383,7 @@ ipcMain.handle('git-accounts:update', async (event, id: string, patch: Partial<G
 ipcMain.handle('git-accounts:remove', (event, id: string) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
   try {
-    getGitAccountsStore().remove(id)
+    removeGitAccount(id)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: String(e) }

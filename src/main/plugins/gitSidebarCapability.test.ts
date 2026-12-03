@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gitSidebarContribution, issueLabel, validateGitSidebarRequest } from './gitSidebarCapability'
+import { gitSidebarContribution, issueLabel, thirdPartyIssueHandoff, validateGitSidebarRequest } from './gitSidebarCapability'
 
 describe('validateGitSidebarRequest', () => {
   it('accepts the documented shapes and nothing more', () => {
@@ -32,5 +32,33 @@ describe('issueLabel', () => {
   it('strips control characters and falls back to a bare reference', () => {
     expect(issueLabel({ number: 3, title: 'a\nb' })).toBe('#3 "a b"')
     expect(issueLabel(null)).toBe('an issue')
+  })
+})
+
+describe('thirdPartyIssueHandoff', () => {
+  const state = {
+    dispatchTargets: [{ id: 'p1', label: 'Reviewer' }, { id: 'sh', label: 'Shell' }],
+    availableAgents: [{ key: 'claude', label: 'Claude' }],
+  }
+  const terminals = new Set(['sh'])
+
+  it('refuses what the user could not see or should not reach', () => {
+    const issue = { number: 1, title: 't' }
+    expect(thirdPartyIssueHandoff('aiCli.dispatchIssue', { paneId: 'sh', issue }, state, terminals)).toMatch(/paneId/)
+    expect(thirdPartyIssueHandoff('aiCli.dispatchIssue', { paneId: 'p1', issue: { number: '1', title: 't' } }, state, terminals)).toMatch(/number/)
+    expect(thirdPartyIssueHandoff('aiCli.dispatchIssue', { paneId: 'p1', issue: { ...issue, body: 'x'.repeat(4001) } }, state, terminals)).toMatch(/body/)
+    expect(thirdPartyIssueHandoff('aiCli.dispatchIssue', { paneId: 'p1', issue: { ...issue, url: 'javascript:x' } }, state, terminals)).toMatch(/url/)
+    expect(thirdPartyIssueHandoff('aiCli.spawnForIssue', { agentKey: 'claude', mode: 'auto', issue, provider: 'svn' }, state, terminals)).toMatch(/provider/)
+    expect(thirdPartyIssueHandoff('aiCli.dispatchIssue', { paneId: 'p1', issue }, undefined, terminals)).toMatch(/state/)
+  })
+
+  it('sends only what the summary shows', () => {
+    const result = thirdPartyIssueHandoff('aiCli.dispatchIssue', {
+      paneId: 'p1', issue: { number: 3, title: 'T', body: 'B'.repeat(700), comments: [], url: '', secretField: 'x' },
+    }, state, terminals)
+    if (typeof result === 'string') throw new Error(result)
+    expect(result.summary).toMatchObject({ issue: '#3 "T"', target: 'Reviewer', bodyLength: 700, commentCount: 0 })
+    expect(result.summary.bodyPreview).toHaveLength(600)
+    expect(JSON.stringify(result.payload)).not.toContain('secretField')
   })
 })

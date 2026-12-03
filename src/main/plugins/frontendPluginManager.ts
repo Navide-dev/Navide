@@ -93,9 +93,9 @@ import {
 } from './pluginCapabilityCatalog'
 import { GitCapabilityError, PUBLIC_GIT_METHODS, gitCapabilityError, gitRequestTimeoutMs, publicGitRequest } from './gitPublicCapability'
 import { gitAccountOperation } from './gitAccountCapability'
-import { GIT_SIDEBAR_EVENT, GIT_SIDEBAR_HOST_COMMANDS, GIT_SIDEBAR_METHODS, gitSidebarContribution, issueLabel } from './gitSidebarCapability'
+import { GIT_SIDEBAR_EVENT, GIT_SIDEBAR_HOST_COMMANDS, GIT_SIDEBAR_METHODS, gitSidebarContribution, thirdPartyIssueHandoff } from './gitSidebarCapability'
 import { gitPluginUsesPrivateBridge } from './officialPluginVersions'
-import type { GitAccountUseConsentStore, PluginUserConsentRequest } from './pluginUserConsent'
+import { pluginConsentKey, type GitAccountUseConsentStore, type PluginUserConsentRequest } from './pluginUserConsent'
 import { agentsOperation } from './agentsCapability'
 import { AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
 import { PUBLIC_ISSUE_METHODS, issueRequest } from './issueCapability'
@@ -314,8 +314,10 @@ export interface PluginLaunchDescriptor {
   views?: PluginViewLaunchDescriptor[]
   /** Commands the manifest declares; absent when it declares none. */
   commands?: PluginManifestV2Command[]
-  /** The manifest's name, carried for the commands that show it. */
+  /** The manifest's name, carried for the commands and consent dialogs that show it. */
   displayName?: string
+  /** The manifest's publisher, for the consent dialogs. */
+  publisher?: string
   /** `contributes.api` method names other plugins may call (`plugins.call`). */
   api?: string[]
   /** `contributes.pipelineNodes`: deterministic steps a pipeline may run. */
@@ -774,7 +776,8 @@ type PlansRecoveryResponse = CapabilityResponse & {
 interface GitContributionState {
   workspacePath: string
   analyzerModel: string
-  dispatchTargets: Array<{ id: string; label: string }>
+  /** `agentKey` is read by the Host only; plugins receive `{id, label}`. */
+  dispatchTargets: Array<{ id: string; label: string; agentKey?: string }>
   availableAgents: Array<{ key: string; label: string }>
   issueHandoffs: Record<string, { paneId: string; mode: string; state: string }>
 }
@@ -1881,6 +1884,10 @@ export class FrontendPluginManager {
   /** Host-renderer state for the left Git contribution, keyed by its host
    *  BrowserWindow. It is never serialized into a public capability context. */
   private readonly gitContributionStates = new Map<number, GitContributionState>()
+  /** Per main window: the dispatch targets that are plain terminal panes. */
+  private readonly gitTerminalPaneIds = new Map<number, Set<string>>()
+  /** Open consent dialogs, by request; an identical request joins the open one. */
+  private readonly pendingConsents = new Map<string, Promise<boolean>>()
   private pluginConsentPrompter: ((request: PluginUserConsentRequest, hostWindow: BrowserWindow | null) => Promise<boolean>) | null = null
   private gitAccountUseConsents: GitAccountUseConsentStore | null = null
   /** Main-owned safeStorage adapter for the first-party Git account surface. */
@@ -5056,6 +5063,9 @@ export class FrontendPluginManager {
       state.issueHandoffs === null ||
       Array.isArray(state.issueHandoffs)
     ) return
+    this.gitTerminalPaneIds.set(hostWindow.id, new Set(state.dispatchTargets
+      .filter((item) => nonEmptyString(item?.id) && item.agentKey === 'terminal')
+      .map((item) => item.id)))
     const normalized: GitContributionState = {
       workspacePath: resolve(state.workspacePath),
       analyzerModel: state.analyzerModel,
@@ -5087,6 +5097,7 @@ export class FrontendPluginManager {
 
   clearGitContributionState(hostWindow: BrowserWindow): void {
     this.gitContributionStates.delete(hostWindow.id)
+    this.gitTerminalPaneIds.delete(hostWindow.id)
   }
 
   setGitAccountHandlers(handlers: GitAccountHandlers | null): void {
@@ -5105,15 +5116,41 @@ export class FrontendPluginManager {
     this.gitAccountUseConsents = store
   }
 
+  /** Every plugin's approval of one Git account ends (its host changed, or it
+   *  was removed). */
+  forgetGitAccountConsents(accountId: string): void {
+    try {
+      this.gitAccountUseConsents?.removeAccount(accountId)
+    } catch (error) {
+      console.warn(`[plugins] clearing Git account approvals failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
   private async askPluginConsent(plugin: RunningPlugin, request: PluginUserConsentRequest): Promise<boolean> {
     const prompter = this.pluginConsentPrompter
     if (!prompter) return false
-    try {
-      return await prompter(request, plugin.hostWindow.isDestroyed() ? null : plugin.hostWindow)
-    } catch (error) {
-      console.warn(`[plugins] consent prompt for ${plugin.id} failed: ${error instanceof Error ? error.message : String(error)}`)
-      return false
+    const descriptor = this.descriptors.get(plugin.id)
+    const named: PluginUserConsentRequest = {
+      ...request,
+      pluginId: plugin.id,
+      pluginName: descriptor?.displayName ?? plugin.id,
+      ...(descriptor?.publisher ? { publisher: descriptor.publisher } : {}),
     }
+    const key = pluginConsentKey(named)
+    const open = this.pendingConsents.get(key)
+    if (open) return open
+    const answer = (async () => {
+      try {
+        return await prompter(named, plugin.hostWindow.isDestroyed() ? null : plugin.hostWindow)
+      } catch (error) {
+        console.warn(`[plugins] consent prompt for ${plugin.id} failed: ${error instanceof Error ? error.message : String(error)}`)
+        return false
+      } finally {
+        this.pendingConsents.delete(key)
+      }
+    })()
+    this.pendingConsents.set(key, answer)
+    return answer
   }
 
   /** G6: a third-party plugin's remote Git operation uses the workspace's
@@ -5429,6 +5466,7 @@ export class FrontendPluginManager {
     wsPayload: Record<string, unknown>,
     timeoutMs = 10_000,
     beforeDispatch = (): boolean => true,
+    initiator?: AuthenticatedInitiator,
   ): Promise<CapabilityResponse> {
     let cloneTarget: string | null = null
     let credentialOwner: GitCredentialOwner | null = null
@@ -5470,13 +5508,15 @@ export class FrontendPluginManager {
         }
       }
       // G6: without `gitAccounts` and the user's approval of the bound
-      // account, a third-party request runs as if no account were bound.
-      if (
-        credential &&
-        plugin.capabilityContext?.publisherEligible !== true &&
-        !(await this.thirdPartyMayUseGitAccount(plugin, resolve(workspacePath)))
-      ) {
-        credential = null
+      // account, a third-party request runs as if no account were bound; an
+      // agent-initiated one never uses it and never asks. navide.git on the
+      // private bridge keeps its behaviour whatever its provenance.
+      const legacyGitPlugin = plugin.id === GIT_PLUGIN_ID &&
+        gitPluginUsesPrivateBridge(plugin.capabilityContext?.runtimeBinding?.packageVersion)
+      if (credential && !legacyGitPlugin && plugin.capabilityContext?.publisherEligible !== true) {
+        if (initiator?.kind === 'agent' || !(await this.thirdPartyMayUseGitAccount(plugin, resolve(workspacePath)))) {
+          credential = null
+        }
       }
       if (!beforeDispatch()) {
         return buildError(reqId, 'CAPABILITY_DENIED', 'Git Host action is not available')
@@ -7134,22 +7174,35 @@ export class FrontendPluginManager {
         payload.grant = grant
       }
     }
+    let sent = payload
     if (method.thirdPartyConfirm && !firstParty) {
-      const state = this.gitContributionStates.get(plugin.hostWindow.id)
-      const target = operation === 'dispatch_issue'
-        ? state?.dispatchTargets.find((item) => item.id === payload.paneId)?.label ?? String(payload.paneId)
-        : state?.availableAgents.find((item) => item.key === payload.agentKey)?.label ?? String(payload.agentKey)
-      const allowed = await this.askPluginConsent(plugin, {
-        kind: operation === 'dispatch_issue' ? 'dispatchIssue' : 'spawnForIssue',
-        pluginId: plugin.id,
-        pluginName: plugin.id,
-        issue: issueLabel(payload.issue),
-        target,
-      })
+      // A third party hands an agent only what the user sees: a target the
+      // sidebar offers (never a terminal), a known agent and mode, and an
+      // issue rebuilt from the fields the agent's text is made of.
+      const handoff = thirdPartyIssueHandoff(
+        plan.address,
+        plan.args,
+        this.gitContributionStates.get(plugin.hostWindow.id),
+        this.gitTerminalPaneIds.get(plugin.hostWindow.id) ?? new Set(),
+      )
+      if (typeof handoff === 'string') throw new GitCapabilityError('INVALID_ARGUMENT', handoff)
+      const { summary } = handoff
+      const allowed = await this.askPluginConsent(plugin, operation === 'dispatch_issue'
+        ? {
+            kind: 'dispatchIssue', pluginId: plugin.id, pluginName: plugin.id,
+            issue: summary.issue, target: summary.target,
+            bodyPreview: summary.bodyPreview ?? '', bodyLength: summary.bodyLength ?? 0,
+            commentCount: summary.commentCount ?? 0, url: summary.url ?? '',
+          }
+        : {
+            kind: 'spawnForIssue', pluginId: plugin.id, pluginName: plugin.id,
+            issue: summary.issue, target: summary.target, mode: summary.mode ?? '', url: summary.url ?? '',
+          })
       if (!allowed) throw gitCapabilityError({ code: 'USER_CANCELLED' }, false)
       if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('agent execution policy denied the operation')
+      sent = handoff.payload
     }
-    const response = await this.runGitContributionAction(randomUUID(), { operation, payload }, plugin)
+    const response = await this.runGitContributionAction(randomUUID(), { operation, payload: sent }, plugin)
     if (!response.ok) throw gitCapabilityError(response.error, firstParty)
     return response.result
   }
@@ -7352,6 +7405,7 @@ export class FrontendPluginManager {
         request.payload,
         request.timeoutMs,
         () => this.publicPlanCanDispatch(plan, plugin),
+        plan.initiator,
       )
       if (!response.ok) throw gitCapabilityError(response.error, plugin.capabilityContext?.publisherEligible === true)
       return response.result
@@ -12108,6 +12162,7 @@ export class FrontendPluginManager {
     }
     if (![...this.running.values()].some((candidate) => candidate.hostWindow.id === plugin.hostWindow.id)) {
       this.gitContributionStates.delete(plugin.hostWindow.id)
+      this.gitTerminalPaneIds.delete(plugin.hostWindow.id)
     }
     if (this.legacyInstances.get(plugin.id) === instanceId) {
       this.legacyInstances.delete(plugin.id)

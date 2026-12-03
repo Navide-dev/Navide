@@ -20,6 +20,9 @@ describe('GitAccountUseConsentStore', () => {
     store.add('other.git', 'acct-1')
     expect(store.has('acme.git', 'acct-1')).toBe(true)
     expect(store.has('acme.gitx', 'acct-1')).toBe(false)
+    store.add('third.git', 'acct-9')
+    store.removeAccount('acct-9')
+    expect(store.has('third.git', 'acct-9')).toBe(false)
     store.removePlugin('acme.git')
     expect(store.has('acme.git', 'acct-1')).toBe(false)
     expect(store.has('acme.git', 'acct-2')).toBe(false)
@@ -44,9 +47,18 @@ describe('pluginUserConsentText', () => {
 
   it('names the issue and the target for an agent hand-off', () => {
     const text = pluginUserConsentText(
-      { kind: 'spawnForIssue', pluginId: 'acme.git', pluginName: 'Acme Git', issue: '#7 "Bug"', target: 'Claude' },
+      { kind: 'spawnForIssue', pluginId: 'acme.git', pluginName: 'Acme Git', publisher: 'Acme Inc.', issue: '#7 "Bug"', target: 'Claude', mode: 'auto', url: '' },
       'en-US',
     )
-    expect(text.message).toBe('Allow Acme Git (acme.git) to open a Claude pane for #7 "Bug"?')
+    expect(text.message).toBe('Allow Acme Git — Acme Inc. (acme.git) to open a Claude pane for #7 "Bug"?')
+    expect(text.detail).toContain('autonomous')
+    const dispatch = pluginUserConsentText(
+      { kind: 'dispatchIssue', pluginId: 'acme.git', pluginName: 'Acme Git', issue: '#7 "Bug"', target: 'Reviewer', bodyPreview: 'abc', bodyLength: 900, commentCount: 2, url: 'https://x.test/7' },
+      'zh-TW',
+    )
+    expect(dispatch.detail).toContain('abc')
+    expect(dispatch.detail).toContain('共 900 字')
+    expect(dispatch.detail).toContain('留言：2 則')
+    expect(dispatch.detail).toContain('https://x.test/7')
   })
 })

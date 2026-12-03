@@ -144,3 +144,105 @@ export function issueLabel(issue: unknown): string {
   const title = typeof issue.title === 'string' ? issue.title.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 120) : ''
   return [number, title ? `"${title}"` : ''].filter(Boolean).join(' ') || 'an issue'
 }
+
+/** Limits on a third-party issue hand-off: the consent dialog shows all of
+ *  what the agent receives, so what is sent must fit what it can show. */
+export const THIRD_PARTY_ISSUE_LIMITS = {
+  title: 200,
+  body: 4000,
+  comments: 20,
+  commentAuthor: 100,
+  commentBody: 1000,
+  url: 500,
+  bodyPreview: 600,
+} as const
+
+const ISSUE_MODES = ['guided', 'auto'] as const
+const ISSUE_PROVIDERS = ['github', 'gitlab', 'unknown'] as const
+// Any C0/C1 control character but tab and newline: an escape sequence would
+// reach the pane's terminal.
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/
+
+function safeText(value: unknown, max: number, allowEmpty = true): value is string {
+  return typeof value === 'string' && value.length <= max && (allowEmpty || value.length > 0) && !CONTROL.test(value)
+}
+
+export interface IssueHandoffSummary {
+  issue: string
+  target: string
+  mode?: string
+  bodyPreview?: string
+  bodyLength?: number
+  commentCount?: number
+  url?: string
+}
+
+/** Validate and rebuild a third-party `aiCli.dispatchIssue` /
+ *  `aiCli.spawnForIssue` request against the Host's own sidebar state. The
+ *  payload returned carries only the fields the agent's text is built from,
+ *  every one of which the summary shows. A string is the refusal. */
+export function thirdPartyIssueHandoff(
+  address: string,
+  args: Record<string, unknown>,
+  state: {
+    dispatchTargets: Array<{ id: string; label: string }>
+    availableAgents: Array<{ key: string; label: string }>
+  } | undefined,
+  terminalPaneIds: ReadonlySet<string>,
+): { payload: Record<string, unknown>; summary: IssueHandoffSummary } | string {
+  if (!state) return 'the Git sidebar state is not available'
+  const issue = isRecord(args.issue) ? args.issue : null
+  if (!issue || typeof issue.number !== 'number' || !Number.isInteger(issue.number) || issue.number <= 0) {
+    return 'issue.number must be a positive integer'
+  }
+  const L = THIRD_PARTY_ISSUE_LIMITS
+  if (!safeText(issue.title, L.title, false)) return 'issue.title is missing, too long or has control characters'
+  const url = issue.url === undefined ? '' : issue.url
+  if (!safeText(url, L.url) || (url !== '' && !/^https:\/\/[^\s]+$/i.test(url))) return 'issue.url must be an https URL'
+  const label = `#${issue.number} "${issue.title}"`
+  if (address === 'aiCli.dispatchIssue') {
+    const target = state.dispatchTargets.find((item) => item.id === args.paneId)
+    if (!target || terminalPaneIds.has(String(args.paneId))) return 'paneId is not an agent pane the sidebar offers'
+    const body = issue.body === undefined ? '' : issue.body
+    if (!safeText(body, L.body)) return 'issue.body is too long or has control characters'
+    const rawComments = issue.comments === undefined ? [] : issue.comments
+    if (!Array.isArray(rawComments) || rawComments.length > L.comments) return 'issue.comments is not a short list'
+    const comments: Array<{ author: string; body: string; created_at: string }> = []
+    for (const comment of rawComments) {
+      if (!isRecord(comment) || !safeText(comment.author, L.commentAuthor) || !safeText(comment.body, L.commentBody)) {
+        return 'an issue comment is too long or has control characters'
+      }
+      comments.push({ author: comment.author, body: comment.body, created_at: '' })
+    }
+    return {
+      payload: {
+        paneId: target.id,
+        issue: {
+          number: issue.number, title: issue.title, body, comments, url,
+          state: '', author: '', labels: [], assignees: [], updated_at: '', created_at: '',
+        },
+      },
+      summary: {
+        issue: label,
+        target: target.label || target.id,
+        bodyPreview: body.slice(0, L.bodyPreview),
+        bodyLength: body.length,
+        commentCount: comments.length,
+        url,
+      },
+    }
+  }
+  const agent = state.availableAgents.find((item) => item.key === args.agentKey)
+  if (!agent || agent.key === 'terminal') return 'agentKey is not an agent the sidebar offers'
+  if (!(ISSUE_MODES as readonly unknown[]).includes(args.mode)) return "mode must be 'guided' or 'auto'"
+  if (!(ISSUE_PROVIDERS as readonly unknown[]).includes(args.provider)) return 'provider is not a known issue provider'
+  return {
+    payload: {
+      agentKey: agent.key,
+      mode: args.mode,
+      provider: args.provider,
+      issue: { number: issue.number, title: issue.title, url, state: '', author: '', labels: [], assignees: [], updated_at: '' },
+    },
+    summary: { issue: label, target: agent.label || agent.key, mode: String(args.mode), url },
+  }
+}
