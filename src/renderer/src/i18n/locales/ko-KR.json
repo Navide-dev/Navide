@@ -11877,6 +11877,10 @@
     "scanHeading": "게시 시점 검사에서 발견한 내용",
     "scanHeadingLocal": "이 파일에 대한 Navide 검사에서 발견한 내용",
     "declaredHeading": "이 Navide 플러그인이 선언한 내용",
+    "agentInstructions": {
+      "heading": "이 Navide 플러그인이 AI 에이전트에게 주는 지침",
+      "intro": "이 Navide 플러그인이 켜져 있는 동안 이 텍스트는 Navide가 모든 AI 에이전트에게 전달하는 안내에 추가됩니다. Navide 자체 안내 뒤에 놓이며 이름이 표시됩니다."
+    },
     "registryHeading": "Navide Registry 기록(서명 없음)",
     "provenance": {
       "local": "Navide가 패키지 자체 매니페스트에서 읽었어요. Navide Registry 서명이 없고 Navide가 검토하지 않았어요.",

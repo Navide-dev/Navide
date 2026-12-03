@@ -11877,6 +11877,10 @@
     "scanHeading": "Lo que encontró el análisis al publicar",
     "scanHeadingLocal": "Lo que encontró el análisis de Navide de este archivo",
     "declaredHeading": "Lo que declara este complemento de Navide",
+    "agentInstructions": {
+      "heading": "Instrucciones que este complemento de Navide da a los agentes de IA",
+      "intro": "Mientras este complemento de Navide esté activado, este texto se añade a lo que Navide indica a cada agente de IA, después de las instrucciones propias de Navide y etiquetado con su nombre."
+    },
     "registryHeading": "Registros del Navide Registry (sin firmar)",
     "provenance": {
       "local": "Leído por Navide del propio manifiesto del paquete. No tiene firma del Navide Registry y Navide no lo ha revisado.",

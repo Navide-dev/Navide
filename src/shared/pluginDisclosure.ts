@@ -152,6 +152,9 @@ export interface ManifestDisclosure {
    *  menus), by slot then command. */
   commandSlots?: Array<{ slot: 'statusBar' | 'paneActions' | 'explorerMenu'; command: string; title: string }>
   agentTools: DisclosureAgentTool[]
+  /** 0.2.53, present only when declared (earlier digests unchanged): the
+   *  text appended to the Navide MCP server instructions while enabled. */
+  agentInstructions?: string
   dataLocations: { hostStorage: true; backendDataDirectory: boolean; projectWrites: DisclosureProjectWrites }
 }
 
@@ -238,6 +241,7 @@ export interface DisclosureManifestInput {
     agents?: { events: string[] }
     plugins?: string[]
   }
+  agentInstructions?: string
   backend?: {
     methods?: string[]
     events?: string[]
@@ -411,6 +415,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
     ...(pipelineNodes.length > 0 ? { pipelineNodes } : {}),
     ...(commandSlots.length > 0 ? { commandSlots } : {}),
     agentTools,
+    ...(manifest.agentInstructions !== undefined ? { agentInstructions: manifest.agentInstructions } : {}),
     dataLocations: { hostStorage: true, backendDataDirectory: nativeBackend !== null, projectWrites },
   }
 }

@@ -296,6 +296,10 @@ export type PluginManifestV2 = {
      *  so it is not part of the consent digest. */
     provides?: PluginManifestV2BackendDuty[]
   }
+  /** 0.2.53: plain text for AI agents, appended to the Navide MCP server
+   *  instructions after the core text, under a label naming this plugin, while
+   *  it is enabled. Disclosed on the install card. */
+  agentInstructions?: string
   /** Extension Pack members (package ids). A pack carries no runtime surface
    *  and no permissions of its own: every member is installed, verified and
    *  confirmed on its own. */
@@ -1288,11 +1292,27 @@ function parseCommands(
   })
 }
 
+/** Longest `agentInstructions`, in UTF-16 code units (backend twin: agent_instructions.MAX_LENGTH). */
+export const AGENT_INSTRUCTIONS_MAX_LENGTH = 4000
+
+// Control characters but LF and TAB, U+2028/U+2029, and the invisible
+// characters of the agent-tools text rule (backend twin: agent_instructions._FORBIDDEN).
+// eslint-disable-next-line no-control-regex
+const AGENT_INSTRUCTIONS_FORBIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff]|\udb40[\udc00-\udc7f]/
+
+/** A manifest's `agentInstructions`: non-empty plain text of at most
+ *  AGENT_INSTRUCTIONS_MAX_LENGTH code units with no control (but LF and tab)
+ *  or invisible characters. */
+export function isValidAgentInstructions(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && value.length <= AGENT_INSTRUCTIONS_MAX_LENGTH
+    && !AGENT_INSTRUCTIONS_FORBIDDEN.test(value)
+}
+
 export function parseManifestV2(raw: unknown): PluginManifestV2 {
   const manifest = assertObject(raw, 'manifest')
   assertOnlyKeys(
     manifest,
-    ['schemaVersion', 'apiVersion', 'id', 'name', 'version', 'publisher', 'engines', 'permissions', 'marketplace', 'contributes', 'backend', 'extensionPack'],
+    ['schemaVersion', 'apiVersion', 'id', 'name', 'version', 'publisher', 'engines', 'permissions', 'marketplace', 'agentInstructions', 'contributes', 'backend', 'extensionPack'],
     'manifest'
   )
   if (manifest.schemaVersion !== 2) fail('manifest schemaVersion must be 2')
@@ -1322,6 +1342,13 @@ export function parseManifestV2(raw: unknown): PluginManifestV2 {
   }
   const permissions = parsePermissions(required(manifest, 'permissions', 'manifest'))
   const marketplace = parseMarketplace(required(manifest, 'marketplace', 'manifest'))
+  if (manifest.agentInstructions !== undefined && !isValidAgentInstructions(manifest.agentInstructions)) {
+    fail(
+      `manifest agentInstructions must be non-empty plain text of at most ${AGENT_INSTRUCTIONS_MAX_LENGTH} characters ` +
+      'with no control characters (line feed and tab excepted) and no invisible characters'
+    )
+  }
+  const agentInstructions = manifest.agentInstructions as string | undefined
   let extensionPack: string[] | undefined
   if (manifest.extensionPack !== undefined) {
     extensionPack = uniqueStringArray(manifest.extensionPack, 'manifest extensionPack', 1, MAX_EXTENSION_PACK_MEMBERS)
@@ -1330,8 +1357,8 @@ export function parseManifestV2(raw: unknown): PluginManifestV2 {
       fail(`manifest extensionPack contains an invalid package id ${JSON.stringify(invalidMember)}; a package id is lowercase dot-separated segments, for example acme.tool`)
     }
     if (extensionPack.includes(id)) fail('manifest extensionPack must not list the pack itself')
-    if (manifest.contributes !== undefined || manifest.backend !== undefined) {
-      fail('an extension pack must not declare contributes or backend')
+    if (manifest.contributes !== undefined || manifest.backend !== undefined || manifest.agentInstructions !== undefined) {
+      fail('an extension pack must not declare contributes, backend or agentInstructions')
     }
     if (
       permissions.system !== undefined || permissions.shell !== undefined || permissions.scopes !== undefined ||
@@ -1365,6 +1392,7 @@ export function parseManifestV2(raw: unknown): PluginManifestV2 {
     ...(engines ? { engines } : {}),
     permissions,
     marketplace,
+    ...(agentInstructions !== undefined ? { agentInstructions } : {}),
     ...(contributes ? { contributes } : {}),
     ...(backend ? { backend } : {}),
     ...(extensionPack ? { extensionPack } : {}),

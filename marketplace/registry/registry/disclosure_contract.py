@@ -331,6 +331,10 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
     }
     if network_hosts:
         disclosure["networkHosts"] = network_hosts
+    # 0.2.53, present only when declared, so earlier disclosures (and their
+    # signed digests) are unchanged.
+    if isinstance(manifest.get("agentInstructions"), str):
+        disclosure["agentInstructions"] = manifest["agentInstructions"]
     for key, value in (("agentEvents", agent_events), ("pluginCalls", plugin_calls), ("api", api),
                        ("pipelineNodes", pipeline_nodes), ("commandSlots", command_slots)):
         if value:

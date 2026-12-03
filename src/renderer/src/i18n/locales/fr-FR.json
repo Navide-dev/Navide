@@ -11877,6 +11877,10 @@
     "scanHeading": "Ce qu’a trouvé l’analyse à la publication",
     "scanHeadingLocal": "Ce qu’a trouvé l’analyse de ce fichier par Navide",
     "declaredHeading": "Ce que déclare ce plugin Navide",
+    "agentInstructions": {
+      "heading": "Instructions que ce plugin Navide donne aux agents IA",
+      "intro": "Tant que ce plugin Navide est activé, ce texte est ajouté à ce que Navide indique à chaque agent IA, après les instructions propres à Navide et sous une étiquette à son nom."
+    },
     "registryHeading": "Enregistrements du Navide Registry (non signés)",
     "provenance": {
       "local": "Lu par Navide dans le manifeste propre au paquet. Il n’a pas de signature du Navide Registry et Navide ne l’a pas examiné.",

@@ -1,4 +1,5 @@
 import type {
+  AgentInstructionsFragment,
   AgentToolCaller,
   AgentToolState,
   AgentToolSyncEntry,
@@ -27,6 +28,9 @@ export interface AgentToolPackage {
     system: readonly PluginSystemNamespace[]
     agentTools?: readonly DisclosureAgentTool[]
     permissions?: DisclosurePermissions
+    /** 0.2.53: the manifest's `agentInstructions`, sent as a fragment while
+     *  the package's state is `available`. */
+    agentInstructions?: string
   }
 }
 
@@ -276,7 +280,7 @@ export class PluginAgentToolsHost {
 
   private async refreshNow(): Promise<void> {
     const registered = this.listAll()
-    const present = registered.filter((spec) => declaredTools(spec).length > 0)
+    const present = registered.filter((spec) => declaredTools(spec).length > 0 || spec.thirdParty.agentInstructions !== undefined)
     this.updateKnown(present)
     const switches = this.options.switches()
     // Third-party packages follow the master switch, first-party ones theirs.
@@ -294,9 +298,14 @@ export class PluginAgentToolsHost {
     const presentIds = new Set(present.map((spec) => spec.pluginId))
     const specs = [...this.known.values()].filter((spec) => inScope(spec.pluginId)).sort((a, b) => (a.pluginId < b.pluginId ? -1 : a.pluginId > b.pluginId ? 1 : 0))
     const entries: AgentToolSyncEntry[] = []
+    const instructions: AgentInstructionsFragment[] = []
     for (const spec of specs) {
       const state = await this.packageState(spec, presentIds.has(spec.pluginId))
       const bundled = this.options.isBundledPackage?.(spec) === true
+      const text = spec.thirdParty.agentInstructions
+      if (text !== undefined && state === 'available') {
+        instructions.push({ pluginId: spec.pluginId, pluginVersion: spec.packageVersion, bundled, text })
+      }
       for (const tool of declaredTools(spec)) {
         entries.push({
           pluginId: spec.pluginId,
@@ -361,7 +370,13 @@ export class PluginAgentToolsHost {
     }
     this.catalog = entries
     this.collided = collided
-    this.push({ enabled: true, externalCallers: this.options.switches().externalCallers, tools: entries })
+    this.push({
+      enabled: true,
+      externalCallers: this.options.switches().externalCallers,
+      tools: entries,
+      // Only when there is one, so a snapshot without any is the pre-0.2.53 one.
+      ...(instructions.length > 0 ? { instructions } : {}),
+    })
   }
 
   private push(snapshot: Omit<AgentToolsSyncPayload, 'revision'>): void {

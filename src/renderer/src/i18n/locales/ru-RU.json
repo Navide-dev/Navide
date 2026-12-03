@@ -11877,6 +11877,10 @@
     "scanHeading": "Что нашла проверка при публикации",
     "scanHeadingLocal": "Что нашла проверка этого файла в Navide",
     "declaredHeading": "Что объявляет этот плагин Navide",
+    "agentInstructions": {
+      "heading": "Инструкции этого плагина Navide для ИИ-агентов",
+      "intro": "Пока этот плагин Navide включён, этот текст добавляется к тому, что Navide сообщает каждому ИИ-агенту, после собственных инструкций Navide и с пометкой его названия."
+    },
     "registryHeading": "Записи Navide Registry (без подписи)",
     "provenance": {
       "local": "Прочитано Navide из собственного манифеста пакета. Подписи Navide Registry нет, и Navide это не проверял.",

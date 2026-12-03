@@ -701,3 +701,43 @@ describe('C3: the consent card is the switch', () => {
     expect(h.switches).toMatchObject({ enabled: true, externalCallers: false })
   })
 })
+
+describe('PluginAgentToolsHost agent-instruction fragments (0.2.53)', () => {
+  const withInstructions = (base: ThirdPartyLaunchSpec, text: string): ThirdPartyLaunchSpec => ({
+    ...base,
+    thirdParty: { ...base.thirdParty, agentInstructions: text },
+  })
+
+  it('sends no instructions key when no package declares any (the pre-0.2.53 snapshot)', async () => {
+    const h = harness({}, { enabled: true })
+    await h.host.refresh()
+    expect(h.sent.at(-1)).not.toHaveProperty('instructions')
+  })
+
+  it('sends the fragment of an available package with its version and provenance', async () => {
+    const h = harness({ isBundledPackage: () => false }, { enabled: true })
+    h.packages = [withInstructions(DEVMAP, 'Use devmap_read first.')]
+    await h.host.refresh()
+    expect(h.sent.at(-1)?.instructions).toEqual([
+      { pluginId: 'nerdtechnic.devmap', pluginVersion: '0.2.0', bundled: false, text: 'Use devmap_read first.' },
+    ])
+  })
+
+  it.each([
+    ['disabled', (h: Harness) => h.disabled.add('nerdtechnic.devmap')],
+    ['without consent', (h: Harness) => h.consented.delete('nerdtechnic.devmap')],
+  ])('sends no fragment for a package that is %s', async (_label, change) => {
+    const h = harness({}, { enabled: true })
+    h.packages = [withInstructions(DEVMAP, 'Use devmap_read first.')]
+    change(h)
+    await h.host.refresh()
+    expect(h.sent.at(-1)).not.toHaveProperty('instructions')
+  })
+
+  it('sends nothing while the master switch is off', async () => {
+    const h = harness({}, { enabled: false })
+    h.packages = [withInstructions(DEVMAP, 'Use devmap_read first.')]
+    await h.host.refresh()
+    expect(h.sent).toEqual([])
+  })
+})

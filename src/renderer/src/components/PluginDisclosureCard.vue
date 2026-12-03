@@ -253,6 +253,11 @@ const facts = computed(() => {
         </template>
       </details>
 
+      <details v-if="disclosure.agentInstructions" open class="nv-disclosure-agent-instructions">
+        <summary>{{ $t('pluginDisclosure.agentInstructions.heading') }}</summary>
+        <p class="nv-disclosure-agent-instructions-intro">{{ $t('pluginDisclosure.agentInstructions.intro') }}</p>
+        <pre class="nv-disclosure-agent-instructions-text">{{ revealInvisibleText(disclosure.agentInstructions) }}</pre>
+      </details>
 
       <p class="nv-disclosure-limits">
         <template v-if="coverageSentence">
@@ -335,6 +340,21 @@ const facts = computed(() => {
 .nv-disclosure-site-where,
 .nv-disclosure-site-hidden {
   color: var(--text-secondary);
+}
+.nv-disclosure-agent-instructions-intro {
+  margin: 2px 0 4px;
+  color: var(--text-secondary);
+}
+.nv-disclosure-agent-instructions-text {
+  margin: 0;
+  max-height: 12em;
+  overflow: auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-2xs);
 }
 .nv-disclosure-limits {
   margin: var(--space-2) 0 0;

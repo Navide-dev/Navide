@@ -86,6 +86,7 @@ Unknown fields are refused at every level, and so is an explicit `null`.
 | `engines` | object | no | `{ "navide": "<range>" }`, the lowest Navide release the version supports; see [`engines.navide`](#enginesnavide). |
 | `permissions` | object | yes | `{}` or the grants below. |
 | `marketplace` | object | yes | Listing metadata, below. |
+| `agentInstructions` | string | no | API 1.5.0 / Navide 0.2.53+. Plain text for AI agents, 1-4000 UTF-16 code units; line feed and tab allowed, no other control character and no invisible character; not in a Navide Plugin Pack. Carried in the disclosure only when declared. See `docs/en-US/plugin-development-v2.md`, "Agent instructions". |
 | `contributes` | object | one of | `{ "views": [...], "commands"?: [...] }`, 1-16 views, 1-32 commands. Commands follow `docs/en-US/plugin-development-v2.md`, "Commands". |
 | `backend` | object | one of | The native backend, below. |
 | `extensionPack` | string[] | one of | A [Navide Plugin Pack](#navide-plugin-packs): 1-20 member ids. |

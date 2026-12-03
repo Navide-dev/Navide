@@ -124,6 +124,8 @@ export interface BackendPluginLaunchSpec {
     agentTools?: readonly DisclosureAgentTool[]
     /** The package's disclosure `permissions`; present with `agentTools`. */
     permissions?: DisclosurePermissions
+    /** 0.2.53: the manifest's `agentInstructions`; absent when it declares none. */
+    agentInstructions?: string
   }
 }
 

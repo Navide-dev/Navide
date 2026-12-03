@@ -449,4 +449,6 @@ SPEC = VendorSpec(
         # an additional config SEARCH dir, not a relocatable config home.
         config_home_env="KILO_CONFIG_DIR",
         autoupdate_env="KILO_DISABLE_AUTOUPDATE"),
+    # tools/list_changed: grade A, 7.4.22: `kilo serve` fetched tools/list again after the notification (plan 0-2-53_5cd18e P2).
+    mcp_tools_list_changed=True,
 )

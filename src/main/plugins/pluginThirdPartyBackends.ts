@@ -59,7 +59,7 @@ import { parseManifestJson } from './pluginManifestJson'
 import type { PluginManifestV2, PluginSystemNamespace } from './pluginManifestV2'
 import { HOST_SHELL_EXECUTABLE_ALLOWLIST } from './pluginCapabilityCatalog'
 import { canonicalExistingDirectory } from './workspacePathPolicy'
-import { validateAgentTools, agentToolViewId } from '../../shared/pluginAgentTools'
+import { validateAgentTools, agentToolViewId, isValidAgentInstructions } from '../../shared/pluginAgentTools'
 import {
   canonicalContractJson,
   computeDisclosure,
@@ -129,6 +129,13 @@ export function declaredAgentTools(manifest: PluginManifestV2): Pick<ThirdPartyB
   return { agentTools: disclosure.agentTools, permissions: disclosure.permissions }
 }
 
+/** The manifest's `agentInstructions` as a spread for `thirdParty`; nothing
+ *  when it declares none (or, read defensively, an invalid one). */
+export function declaredAgentInstructions(manifest: PluginManifestV2): { agentInstructions?: string } {
+  const value = (manifest as { agentInstructions?: unknown }).agentInstructions
+  return isValidAgentInstructions(value) ? { agentInstructions: value } : {}
+}
+
 /** Project one installed package's backend into a sandboxed launch spec. The
  * method/event allowlists come from the manifest; the bridge ports are the
  * workspace filesystem when the package declares `fs`, and the Host shell
@@ -168,6 +175,7 @@ export function thirdPartyBackendLaunchSpec(
         ? { shellExecutables: [...manifest.permissions.shellExecutables] }
         : {}),
       ...(agentTools ?? {}),
+      ...declaredAgentInstructions(manifest),
     },
   }
 }
@@ -252,7 +260,7 @@ export function firstPartyAgentToolSpec(
   if (!launch || !agentTools) return null
   return {
     ...launch,
-    thirdParty: { name: parsed.name, system: [...(parsed.permissions.system ?? [])], ...agentTools },
+    thirdParty: { name: parsed.name, system: [...(parsed.permissions.system ?? [])], ...agentTools, ...declaredAgentInstructions(parsed) },
   }
 }
 
@@ -284,7 +292,7 @@ export function viewAgentToolPackage(
     pluginId: installed.pluginId,
     packageVersion: installed.packageVersion,
     packageDir: installed.packageDir,
-    thirdParty: { name: manifest.name, system: [...(manifest.permissions.system ?? [])], ...declared },
+    thirdParty: { name: manifest.name, system: [...(manifest.permissions.system ?? [])], ...declared, ...declaredAgentInstructions(manifest) },
   }
 }
 
@@ -296,7 +304,9 @@ export function agentToolsDigest(agentTools: readonly DisclosureAgentTool[]): st
 
 /** Canonical permission set a consent is bound to. The agent tools digest is
  * part of it only when the package declares tools, so a package without them
- * keeps the key (and the consent records) it had before agent tools existed. */
+ * keeps the key (and the consent records) it had before agent tools existed.
+ * The same holds for the agent instructions (0.2.53): a version whose text
+ * differs needs a new consent before that text reaches an agent. */
 export function backendPermissionsKey(spec: ThirdPartyLaunchSpec): string {
   const agentTools = spec.thirdParty.agentTools ?? []
   return JSON.stringify({
@@ -307,6 +317,9 @@ export function backendPermissionsKey(spec: ThirdPartyLaunchSpec): string {
     methods: [...spec.approvedMethods].sort(),
     events: [...spec.approvedEvents].sort(),
     ...(agentTools.length > 0 ? { agentTools: agentToolsDigest(agentTools) } : {}),
+    ...(spec.thirdParty.agentInstructions !== undefined
+      ? { agentInstructions: createHash('sha256').update(spec.thirdParty.agentInstructions).digest('hex') }
+      : {}),
   })
 }
 
