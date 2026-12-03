@@ -11877,6 +11877,10 @@
     "scanHeading": "Was der Scan bei der Veröffentlichung gefunden hat",
     "scanHeadingLocal": "Was der Scan dieser Datei durch Navide gefunden hat",
     "declaredHeading": "Was dieses Navide-Plug-in deklariert",
+    "agentInstructions": {
+      "heading": "Anweisungen dieses Navide-Plug-ins an KI-Agenten",
+      "intro": "Solange dieses Navide-Plug-in aktiviert ist, wird dieser Text an die Anweisungen angehängt, die Navide jedem KI-Agenten gibt, nach Navides eigenen Anweisungen und mit seinem Namen gekennzeichnet."
+    },
     "registryHeading": "Einträge der Navide Registry (nicht signiert)",
     "provenance": {
       "local": "Von Navide aus dem eigenen Manifest des Pakets gelesen. Es hat keine Signatur der Navide Registry, und Navide hat es nicht geprüft.",

@@ -570,6 +570,14 @@ class ManifestV2Permissions(ManifestV2Model):
         return value
 
 
+#: Longest ``agentInstructions`` (Host twin: AGENT_INSTRUCTIONS_MAX_LENGTH).
+AGENT_INSTRUCTIONS_MAX_LENGTH = 4000
+_AGENT_INSTRUCTIONS_FORBIDDEN = re.compile(
+    "[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029"
+    "\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff\U000e0000-\U000e007f]"
+)
+
+
 class ManifestV2(ManifestV2Model):
     schemaVersion: Literal[2]
     apiVersion: str = Field(pattern=r"^[~^]?\d+\.\d+\.\d+$")
@@ -580,6 +588,9 @@ class ManifestV2(ManifestV2Model):
     engines: ManifestV2Engines | None = None
     permissions: ManifestV2Permissions
     marketplace: ManifestV2Marketplace
+    agentInstructions: str | None = None
+    """0.2.53: plain text for AI agents, appended to the Navide MCP server
+    instructions under a label naming the plugin while it is enabled."""
     contributes: ManifestV2Contributes | None = None
     backend: ManifestV2Backend | None = None
     extensionPack: list[str] | None = Field(
@@ -634,13 +645,28 @@ class ManifestV2(ManifestV2Model):
                     )
         return value
 
+    @field_validator("agentInstructions")
+    @classmethod
+    def _check_agent_instructions(cls, value: str | None) -> str | None:
+        # Length in UTF-16 code units, as the Host counts it.
+        if value is not None and (
+            value.strip() == ""
+            or len(value.encode("utf-16-le", "surrogatepass")) // 2 > AGENT_INSTRUCTIONS_MAX_LENGTH
+            or _AGENT_INSTRUCTIONS_FORBIDDEN.search(value)
+        ):
+            raise ValueError(
+                f"agentInstructions must be non-empty plain text of at most {AGENT_INSTRUCTIONS_MAX_LENGTH} "
+                "characters with no control characters (line feed and tab excepted) and no invisible characters"
+            )
+        return value
+
     @model_validator(mode="after")
     def _check_runtime_surface(self) -> ManifestV2:
         if self.extensionPack is not None:
             if self.id in self.extensionPack:
                 raise ValueError("extensionPack must not list the pack itself")
-            if self.contributes is not None or self.backend is not None:
-                raise ValueError("an extension pack must not declare contributes or backend")
+            if self.contributes is not None or self.backend is not None or self.agentInstructions is not None:
+                raise ValueError("an extension pack must not declare contributes, backend or agentInstructions")
             if (
                 self.permissions.system is not None
                 or self.permissions.shell is not None

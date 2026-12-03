@@ -11877,6 +11877,10 @@
     "scanHeading": "公開時のシステムスキャンの結果",
     "scanHeadingLocal": "Navide によるこのファイルのスキャン結果",
     "declaredHeading": "この Navide プラグインが宣言している権限",
+    "agentInstructions": {
+      "heading": "この Navide プラグインが AI エージェントに与える指示",
+      "intro": "この Navide プラグインが有効な間、この文章は Navide がすべての AI エージェントに伝える説明に追加されます。Navide 自身の説明の後に置かれ、名前が明記されます。"
+    },
     "registryHeading": "Navide Registry の記録（署名なし）",
     "provenance": {
       "local": "パッケージ自身の manifest から Navide が読み取った内容です。Navide Registry の署名はなく、Navide の審査も受けていません。",

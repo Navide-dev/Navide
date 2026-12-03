@@ -1106,3 +1106,12 @@ class VendorSpec:
     # override disables this vendor's default network profile; it is never
     # interpreted as a trusted endpoint or persisted as a credential URL.
     network_override_env_vars: tuple[str, ...] = ()
+
+    # --- MCP ---
+    # Does this CLI's MCP client act on ``notifications/tools/list_changed``
+    # over streamable HTTP (fetch tools/list again mid-session)? True only
+    # with grade A (a live test against a local fake server) or B (the
+    # handler in the CLI's source at a pinned version) evidence, cited next to
+    # the value. False keeps the pane exactly as before: initialize answers
+    # listChanged false and its GET stream is never sent a notification.
+    mcp_tools_list_changed: bool = False

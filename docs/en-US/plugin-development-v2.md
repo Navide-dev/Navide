@@ -862,7 +862,72 @@ break every caller. Why it stays narrow: no third-party package can carry a
 everyone else, and impersonation stays impossible. In 0.2.52 the core still
 serves the ten tools (a shell that forwards to the package) and does not list
 the package's declaration a second time, so tools/list is unchanged; a test
-keeps the shell's input schemas equal to the declaration.
+keeps the shell's input schemas equal to the declaration. Since 0.2.53 the
+backend also checks it at run time: a first-party declaration whose
+`inputSchema` differs from the shell's is refused as the source of that tool
+(the shell keeps serving its own schema), logged as a warning naming the
+tools, and reported back to the Host as `schemaMismatch` in the
+`plugins.agentTools.sync` response.
+
+#### Agent instructions (`agentInstructions`)
+
+Since Navide 0.2.53 a package may declare `agentInstructions`: plain text for
+AI agents, up to 4000 characters, telling them when and how to use what the
+package offers. It is not a permission and not a capability, so the plugin
+API version does not change for it, but a Host older than 0.2.53 refuses a
+manifest that declares it.
+
+What the user sees: the install card shows the text in full under
+"Instructions this Navide plugin gives AI agents", with a sentence saying
+where it goes. The disclosure carries it as `agentInstructions` only when
+declared, so the disclosures (and the digests the Registry signed) of every
+package that does not declare it are unchanged.
+
+What agents see: while the package's agent tools are served (the same
+switches, Disabled state and consent decide both, see
+[Agent tools](#agent-tools-backendagenttools)), the Host sends the text with
+the agent-tools snapshot and the Navide MCP server appends it to its
+instructions for every CLI session that starts from then on:
+
+```
+<Navide's own instructions>
+
+[agent instructions from third-party Navide plugin acme.notes v1.0.0]
+<the package's text>
+```
+
+The core text always comes first and is never edited by a fragment; each
+fragment follows under a label naming the package and its version
+("bundled" for a package Navide ships, "third-party" for every other), sorted
+by plugin id. Text that spells another package's label is broken the same way
+as in a tool result, so a fragment cannot pose as another package. With no
+fragment the instructions are byte for byte what they were before 0.2.53.
+
+One exception, for one version: the paragraphs about plan documents and the
+`plan_*` tools stay in the core text until the bundled `navide.plans`
+package declares its own fragment, and only then leave it, so Plans guidance
+is never shown twice or not at all. In 0.2.53 the Plans package is not part
+of the agent-tools catalog (the core shell serves `plan_*`), so its fragment
+is not sent yet and the core paragraphs stay.
+
+Known limit in 0.2.53: a package that declares `agentInstructions` but no
+agent tools has its text disclosed on the install card, but not yet sent to
+agents.
+
+#### Tool list changes (`notifications/tools/list_changed`)
+
+The Navide MCP endpoint is stateless, so it can reach a CLI unprompted only on
+the GET stream the CLI opens itself. Since 0.2.53 it uses that stream for
+`notifications/tools/list_changed` when the visible tool list changes (a
+built-in package enabled or disabled, an agent-tools snapshot applied), but
+only for the CLIs known to act on it: `initialize` answers
+`tools.listChanged: true` and the GET stream is recorded only for a pane whose
+CLI vendor declares `mcp_tools_list_changed` in
+`backend/agent_team_backend/cli_vendors/` (grade A or B evidence, cited next
+to the value). Every other CLI gets the `initialize` answer and the tool list
+it always got. The core keeps pre-registering every tool, `plan_*` included,
+for every CLI, so a CLI that ignores the notification misses nothing it had
+before.
 
 **View-served tools (`contributes.agentTools`, 0.2.39).** A package without a
 native backend, which is also the only kind that runs on Windows, declares its
@@ -1424,6 +1489,7 @@ matches.
 | `engines` | no | Object with a required navide requirement | See `engines.navide` above |
 | `permissions` | yes | Object; may be empty | Must be empty in a Navide Plugin Pack |
 | `marketplace` | yes | Object with a required description and license | |
+| `agentInstructions` | no | 1–4000 characters (UTF-16 code units) of plain text; line feed and tab allowed, no other control character and no invisible character | Since Navide 0.2.53, see [Agent instructions](#agent-instructions-agentinstructions); not in a Navide Plugin Pack |
 | `contributes` | no | Object with a required views array (1–16 views) | At least one of `contributes`, `backend` or `extensionPack` |
 | `backend` | no | Object | See [Backend source, development, and publish contract](#backend-source-development-and-publish-contract) |
 | `extensionPack` | no | 1–20 member plugin ids | See [Navide Plugin Packs](#navide-plugin-packs) |

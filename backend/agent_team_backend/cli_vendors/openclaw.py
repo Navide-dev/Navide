@@ -534,4 +534,6 @@ SPEC = VendorSpec(
         ["openclaw", "--version"], r"(\d+\.\d+\.\d+)",
         # The official installer is `curl | bash`; Navide does not run it.
         optional=True, docs_url="https://docs.openclaw.ai/install"),
+    # tools/list_changed: grade B, v2026.12.1: src/agents/native-mcp-runtime-client.ts:200 registers the handler, invalidateCatalog() (next turn) (plan 0-2-53_5cd18e P2).
+    mcp_tools_list_changed=True,
 )

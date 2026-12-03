@@ -286,3 +286,18 @@ describe('PluginDisclosureCard source row (K2)', () => {
     await expect(html).toMatchFileSnapshot(MAIN_BASELINE)
   })
 })
+
+describe('PluginDisclosureCard agent instructions (0.2.53)', () => {
+  it('shows the declared text, open, with what it is used for', () => {
+    const wrapper = render({ disclosure: disclosureOf('agent-instructions'), scan: null, registry: null, verified: false })
+    const block = wrapper.get('.nv-disclosure-agent-instructions')
+    expect(block.attributes('open')).toBeDefined()
+    expect(block.text()).toContain('Instructions this Navide plugin gives AI agents')
+    expect(block.get('.nv-disclosure-agent-instructions-text').text()).toBe('Use notes_add to keep a note.\nOne note per call.')
+  })
+
+  it('has no block for a package that declares none', () => {
+    const wrapper = render({ disclosure: disclosureOf('ui-only'), scan: null, registry: null, verified: false })
+    expect(wrapper.find('.nv-disclosure-agent-instructions').exists()).toBe(false)
+  })
+})

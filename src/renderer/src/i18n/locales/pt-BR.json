@@ -11877,6 +11877,10 @@
     "scanHeading": "O que a verificação na publicação encontrou",
     "scanHeadingLocal": "O que a verificação do Navide neste arquivo encontrou",
     "declaredHeading": "O que este plug-in do Navide declara",
+    "agentInstructions": {
+      "heading": "Instruções que este plug-in do Navide dá aos agentes de IA",
+      "intro": "Enquanto este plug-in do Navide estiver ativado, este texto é acrescentado ao que o Navide informa a cada agente de IA, depois das instruções do próprio Navide e identificado com o nome dele."
+    },
     "registryHeading": "Registros do Navide Registry (sem assinatura)",
     "provenance": {
       "local": "Lido pelo Navide a partir do próprio manifesto do pacote. Não tem assinatura do Navide Registry e não foi revisado pelo Navide.",

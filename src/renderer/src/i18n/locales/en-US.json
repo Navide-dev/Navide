@@ -11877,6 +11877,10 @@
     "scanHeading": "What the publish-time scan found",
     "scanHeadingLocal": "What Navide's scan of this file found",
     "declaredHeading": "What this Navide plugin declares",
+    "agentInstructions": {
+      "heading": "Instructions this Navide plugin gives AI agents",
+      "intro": "While this Navide plugin is enabled, this text is added to what Navide tells every AI agent, after Navide's own instructions and labelled with its name."
+    },
     "registryHeading": "Navide Registry records (unsigned)",
     "provenance": {
       "local": "Read by Navide from the package's own manifest. It has no Navide Registry signature and Navide has not reviewed it.",

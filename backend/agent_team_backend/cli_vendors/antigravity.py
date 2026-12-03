@@ -995,4 +995,6 @@ SPEC = VendorSpec(
         install_cmds={"win32": PlatformInstall(
             "irm https://antigravity.google/cli/install.ps1 | iex", needs_terminal=True)},
         update_cmd="agy update"),
+    # tools/list_changed: grade A, agy 1.5.15: fetched tools/list again after the notification (plan 0-2-53_5cd18e P2).
+    mcp_tools_list_changed=True,
 )

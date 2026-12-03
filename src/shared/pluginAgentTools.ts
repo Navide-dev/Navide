@@ -428,6 +428,18 @@ export interface AgentToolSyncEntry {
   bundled: boolean
 }
 
+/** One enabled package's `agentInstructions` (0.2.53): appended to the core
+ *  MCP server instructions after the core text, under a label naming it. */
+export interface AgentInstructionsFragment {
+  pluginId: string
+  pluginVersion: string
+  /** Same verdict as AgentToolSyncEntry.bundled: decides "bundled" or "third-party" in the label. */
+  bundled: boolean
+  text: string
+}
+
+export { AGENT_INSTRUCTIONS_MAX_LENGTH, isValidAgentInstructions } from '../../packages/plugin-contracts/src/index'
+
 /** Event `plugins.agentTools.sync`: a full snapshot that replaces the previous one. */
 export interface AgentToolsSyncPayload {
   /** Strictly increasing per Host process; the backend drops a snapshot not newer than the last. */
@@ -437,6 +449,9 @@ export interface AgentToolsSyncPayload {
   /** DB4 switch: external MCP clients may call third-party tools. */
   externalCallers: boolean
   tools: AgentToolSyncEntry[]
+  /** Present only when an enabled package declares `agentInstructions`, so a
+   *  snapshot without any is the one sent before 0.2.53. */
+  instructions?: AgentInstructionsFragment[]
 }
 
 export const AGENT_TOOLS_SYNC_EVENT = 'plugins.agentTools.sync'

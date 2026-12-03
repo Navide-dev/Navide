@@ -138,6 +138,12 @@
       }
     },
     "marketplace": { "$ref": "#/$defs/marketplace" },
+    "agentInstructions": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "Plain text for AI agents (0.2.53), appended to the Navide MCP server instructions after the core text under a label naming this plugin, while the plugin is enabled; shown on its install card. No control characters but line feed and tab, and no invisible characters."
+    },
     "contributes": {
       "type": "object",
       "additionalProperties": false,

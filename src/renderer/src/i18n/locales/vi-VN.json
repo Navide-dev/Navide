@@ -11877,6 +11877,10 @@
     "scanHeading": "Lần quét lúc phát hành đã tìm thấy gì",
     "scanHeadingLocal": "Lần quét tệp này của Navide đã tìm thấy gì",
     "declaredHeading": "Plugin Navide này khai báo gì",
+    "agentInstructions": {
+      "heading": "Chỉ dẫn plugin Navide này đưa cho các tác tử AI",
+      "intro": "Khi plugin Navide này được bật, đoạn văn này được thêm vào phần Navide cho mọi tác tử AI biết, đặt sau chỉ dẫn riêng của Navide và ghi rõ tên của nó."
+    },
     "registryHeading": "Bản ghi của Navide Registry (không có chữ ký)",
     "provenance": {
       "local": "Navide đọc từ manifest riêng của gói. Nó không có chữ ký của Navide Registry và Navide chưa xem xét nó.",

@@ -265,6 +265,9 @@ server = NavideMCP(
 # which macOS purges after three idle days -- after that every session failed
 # to initialize until the app was restarted (2026-11-08).
 server._mcp_server.version = _backend_version
+#: The instructions above, as served while no plugin contributes a fragment
+#: (agent_instructions.assemble; plugin_agent_tools applies the fragments).
+CORE_INSTRUCTIONS: str = server._mcp_server.instructions  # noqa: SLF001
 
 #: Tools owned by a built-in Navide plugin, hidden from tools/list while the
 #: user has that plugin disabled. Filled by the plugin's installer.
@@ -290,6 +293,12 @@ async def list_visible_tools() -> list[Any]:
 
 
 server._mcp_server.list_tools()(list_visible_tools)
+
+# initialize's listChanged and the GET streams sent tools/list_changed, for the
+# CLIs that act on it only (tools_list_changed); every other caller unchanged.
+from agent_team_backend.mcp_server import tools_list_changed as _tools_list_changed  # noqa: E402
+
+_tools_list_changed.install(server._mcp_server)  # noqa: SLF001
 
 
 # ── workspace resolution ────────────────────────────────────────────────────
@@ -12954,9 +12963,11 @@ class _PlanMcpASGI:
             from agent_team_backend import mcp_connect_watch
 
             mcp_connect_watch.stream_opened(stream_pane)
+        list_changed_token = _tools_list_changed.set_request(caller, str(scope.get("method") or ""))
         try:
             await manager.handle_request(scope, counting_receive, explaining_send)
         finally:
+            _tools_list_changed.reset_request(list_changed_token)
             if stream_pane:
                 mcp_connect_watch.stream_closed(stream_pane)
             _sdk_failures.reset(failures_token)

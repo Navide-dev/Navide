@@ -245,6 +245,11 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
     session.disabled_plugins = frozenset(features.get("disabled_plugins", []) if isinstance(features, dict) else [])
     app.note_host_disabled_plugins(session.disabled_plugins)
     session.plans_handoff = frozenset(features.get("plans_handoff", []) if isinstance(features, dict) else [])
+    # A built-in plugin turned on or off changes tools/list: tell the panes
+    # whose CLI acts on tools/list_changed (no one else is told anything).
+    from .mcp_server import tools_list_changed
+
+    tools_list_changed.schedule_check()
     # The plugin broker forwards no tokens.* event to plugins: keep the
     # token-statistics broadcast off this session.
     session.tokens_watch = frozenset()
