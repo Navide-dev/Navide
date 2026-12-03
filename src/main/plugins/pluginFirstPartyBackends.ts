@@ -52,7 +52,21 @@ export function isFirstPartyAgentToolActivation(activation: {
   provenance?: string
   source?: string
 }): boolean {
-  return isFirstPartyAgentToolPlugin(activation.pluginId) &&
+  return isFirstPartyAgentToolPlugin(activation.pluginId) && isNavideFirstPartyPackage(activation)
+}
+
+/** One package Navide itself ships: its id is in the reserved `navide.*`
+ *  namespace and the Official Registry installed it or the Host loaded it
+ *  from the App's factory resources. Both must hold: a `navide.*` package
+ *  from a local source, or a non-`navide.*` package from the Official
+ *  Registry, is not Navide's own. Decides the "[bundled Navide plugin" agent
+ *  tool label. */
+export function isNavideFirstPartyPackage(activation: {
+  pluginId: string
+  provenance?: string
+  source?: string
+}): boolean {
+  return activation.pluginId.startsWith('navide.') &&
     (activation.provenance === 'official-registry' || activation.provenance === 'factory-bundled') &&
     activation.source !== 'local-unsigned' &&
     activation.source !== 'local-signed'

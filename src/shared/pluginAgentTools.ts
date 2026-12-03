@@ -423,6 +423,9 @@ export interface AgentToolSyncEntry {
   state: AgentToolState
   /** Feeds the D4 source label; the disclosure `permissions` object of the package version. */
   permissions: DisclosurePermissions
+  /** A package Navide ships (`navide.*` id and Official Registry or App
+   *  bundle provenance): its source label reads "bundled", not "third-party". */
+  bundled: boolean
 }
 
 /** Event `plugins.agentTools.sync`: a full snapshot that replaces the previous one. */
