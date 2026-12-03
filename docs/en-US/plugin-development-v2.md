@@ -871,11 +871,11 @@ tools, and reported back to the Host as `schemaMismatch` in the
 
 #### Agent instructions (`agentInstructions`)
 
-Since Navide 0.2.53 a package may declare `agentInstructions`: plain text for
-AI agents, up to 4000 characters, telling them when and how to use what the
-package offers. It is not a permission and not a capability, so the plugin
-API version does not change for it, but a Host older than 0.2.53 refuses a
-manifest that declares it.
+API 1.5.0 / Navide 0.2.53+. A package may declare `agentInstructions`: plain
+text for AI agents, up to 4000 characters, telling them when and how to use
+what the package offers. It is not a permission and not a capability; a Host
+older than 0.2.53 (plugin API below 1.5.0) refuses a manifest that declares
+it, so a package that uses it should set `apiVersion` to `^1.5.0`.
 
 What the user sees: the install card shows the text in full under
 "Instructions this Navide plugin gives AI agents", with a sentence saying
@@ -1489,7 +1489,7 @@ matches.
 | `engines` | no | Object with a required navide requirement | See `engines.navide` above |
 | `permissions` | yes | Object; may be empty | Must be empty in a Navide Plugin Pack |
 | `marketplace` | yes | Object with a required description and license | |
-| `agentInstructions` | no | 1–4000 characters (UTF-16 code units) of plain text; line feed and tab allowed, no other control character and no invisible character | Since Navide 0.2.53, see [Agent instructions](#agent-instructions-agentinstructions); not in a Navide Plugin Pack |
+| `agentInstructions` | no | 1–4000 characters (UTF-16 code units) of plain text; line feed and tab allowed, no other control character and no invisible character | API 1.5.0 / Navide 0.2.53+, see [Agent instructions](#agent-instructions-agentinstructions); not in a Navide Plugin Pack |
 | `contributes` | no | Object with a required views array (1–16 views) | At least one of `contributes`, `backend` or `extensionPack` |
 | `backend` | no | Object | See [Backend source, development, and publish contract](#backend-source-development-and-publish-contract) |
 | `extensionPack` | no | 1–20 member plugin ids | See [Navide Plugin Packs](#navide-plugin-packs) |

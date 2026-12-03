@@ -304,7 +304,9 @@ export function agentToolsDigest(agentTools: readonly DisclosureAgentTool[]): st
 
 /** Canonical permission set a consent is bound to. The agent tools digest is
  * part of it only when the package declares tools, so a package without them
- * keeps the key (and the consent records) it had before agent tools existed. */
+ * keeps the key (and the consent records) it had before agent tools existed.
+ * The same holds for the agent instructions (0.2.53): a version whose text
+ * differs needs a new consent before that text reaches an agent. */
 export function backendPermissionsKey(spec: ThirdPartyLaunchSpec): string {
   const agentTools = spec.thirdParty.agentTools ?? []
   return JSON.stringify({
@@ -315,6 +317,9 @@ export function backendPermissionsKey(spec: ThirdPartyLaunchSpec): string {
     methods: [...spec.approvedMethods].sort(),
     events: [...spec.approvedEvents].sort(),
     ...(agentTools.length > 0 ? { agentTools: agentToolsDigest(agentTools) } : {}),
+    ...(spec.thirdParty.agentInstructions !== undefined
+      ? { agentInstructions: createHash('sha256').update(spec.thirdParty.agentInstructions).digest('hex') }
+      : {}),
   })
 }
 

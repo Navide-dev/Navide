@@ -136,6 +136,17 @@ describe('consent key (contract section 2.8)', () => {
     })
   })
 
+  it('binds the agent instructions text only when the package declares it', () => {
+    const spec = writePackage('acme.devmap', [READ_TOOL])
+    const key = backendPermissionsKey(spec)
+    const withText = (text: string) =>
+      backendPermissionsKey({ ...spec, thirdParty: { ...spec.thirdParty, agentInstructions: text } })
+    const digest = createHash('sha256').update('Use devmap_read first.').digest('hex')
+    expect(JSON.parse(withText('Use devmap_read first.'))).toEqual({ ...JSON.parse(key), agentInstructions: digest })
+    // Another text needs another consent before it reaches an agent.
+    expect(withText('Use devmap_read last.')).not.toBe(withText('Use devmap_read first.'))
+  })
+
   it('changes when any part of any tool changes, but not with declaration order', () => {
     const key = backendPermissionsKey(writePackage('acme.devmap', [READ_TOOL, WRITE_TOOL]))
     expect(backendPermissionsKey(writePackage('acme.devmap', [WRITE_TOOL, READ_TOOL]))).toBe(key)

@@ -80,7 +80,14 @@ def install(lowlevel: Any) -> None:
             from mcp.server.lowlevel import NotificationOptions
 
             notification_options = NotificationOptions(tools_changed=True)
-        return original_options(notification_options, experimental_capabilities)
+        options = original_options(notification_options, experimental_capabilities)
+        from agent_team_backend.mcp_server.plugin_agent_tools import instructions_for
+
+        current = _request.get()
+        instructions = instructions_for(current[0] if current is not None else None)
+        if instructions is not None:
+            options = options.model_copy(update={"instructions": instructions})
+        return options
 
     async def run(read_stream: Any, write_stream: Any, initialization_options: Any, *args: Any, **kwargs: Any) -> Any:
         current = _request.get()
@@ -93,6 +100,7 @@ def install(lowlevel: Any) -> None:
         finally:
             if record:
                 _streams.pop(write_stream, None)
+                _forget_baseline_when_idle()
 
     lowlevel.create_initialization_options = create_initialization_options
     lowlevel.run = run
@@ -113,6 +121,14 @@ async def _take_baseline() -> None:
     global _fingerprint
     if _fingerprint is None:
         _fingerprint = await _visible_fingerprint()
+
+
+def _forget_baseline_when_idle() -> None:
+    """With no stream left nothing tracks the list, so the next stream takes a
+    fresh baseline instead of comparing against one older than its own view."""
+    global _fingerprint
+    if not _streams:
+        _fingerprint = None
 
 
 def recorded_panes() -> list[str]:
@@ -155,6 +171,7 @@ async def _send(stream: Any, pane: str) -> int:
         await stream.send(message)
     except Exception as err:  # noqa: BLE001 - a closed stream is simply gone
         _streams.pop(stream, None)
+        _forget_baseline_when_idle()
         _log.debug("tools/list_changed to pane %s dropped: %s", pane, err)
         return 0
     return 1

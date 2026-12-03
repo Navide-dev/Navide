@@ -200,7 +200,9 @@ _INVISIBLE = re.compile(
 )
 # A source label spelled loosely (any case, fullwidth bracket): plugin text
 # must not pose as another plugin's label. Boundary lines are external_content's.
-_LABEL_RE = re.compile(r"[\[［]\s*(?:third-party|bundled)\s+navide\s+plugin", re.IGNORECASE)
+_LABEL_RE = re.compile(
+    r"[\[［]\s*(?:agent\s+instructions\s+from\s+)?(?:third-party|bundled)\s+navide\s+plugin", re.IGNORECASE
+)
 
 
 def _clean(text: str) -> str:
@@ -820,6 +822,21 @@ def _first_party_schema_mismatches(tools: list[Any]) -> list[str]:
             len(mismatched), ", ".join(sorted(mismatched)),
         )
     return sorted(mismatched)
+
+
+def instructions_for(caller: Any) -> str | None:
+    """The instructions for ``caller`` when they differ from what the server
+    serves everyone: a caller outside a pane, while external callers may not
+    use plugin tools, gets no plugin fragment (the bundled Plans one, which is
+    about core tools, stays). ``None`` means the served text as it is."""
+    if not _catalog.instructions or _catalog.external_callers:
+        return None
+    if caller is not None and getattr(caller, "kind", "") == "pane":
+        return None
+    from agent_team_backend.mcp_server.agent_instructions import PLANS_PLUGIN_ID, assemble
+
+    kept = [f for f in _catalog.instructions if f["pluginId"] == PLANS_PLUGIN_ID and f.get("bundled") is True]
+    return assemble(_server().CORE_INSTRUCTIONS, kept)
 
 
 def _apply_instructions(fragments: list[dict[str, Any]]) -> None:
