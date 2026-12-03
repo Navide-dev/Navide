@@ -27,3 +27,20 @@ export function activateInstalledMiniIdeRecovery(
   manager.replaceBuiltinForRecovery(legacy.descriptor)
   return { registered: true }
 }
+
+/** What G4 counts before the legacy copy can go: each entry into the old
+ * recovery path and each time the old copy is actually opened. One line per
+ * use with a running per-session count, so main.log can be grepped for
+ * `[mini-ide-legacy]` across launches and platforms. */
+export type MiniIdeLegacyUse = 'recovery-entry' | 'legacy-copy-opened'
+
+export function createMiniIdeLegacyUseLog(log: (line: string) => void): (
+  use: MiniIdeLegacyUse,
+  detail: string,
+) => void {
+  const counts: Record<MiniIdeLegacyUse, number> = { 'recovery-entry': 0, 'legacy-copy-opened': 0 }
+  return (use, detail) => {
+    counts[use] += 1
+    log(`[mini-ide-legacy] ${use} #${counts[use]} this session: ${detail}`)
+  }
+}

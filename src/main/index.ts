@@ -90,7 +90,7 @@ import {
   PluginBackendSupervisor,
   type BackendPluginLaunchSpec,
 } from './plugins/pluginBackendSupervisor'
-import { bundledMiniIdeV2Dir, MINI_IDE_CONTRIBUTION, activateInstalledMiniIdeRecovery } from './plugins/miniIdePackage'
+import { bundledMiniIdeV2Dir, MINI_IDE_CONTRIBUTION, activateInstalledMiniIdeRecovery, createMiniIdeLegacyUseLog } from './plugins/miniIdePackage'
 import { MINI_IDE_PLUGIN_ID, MiniIdeStorageLifecycleSelector } from './plugins/miniIdeStorageLifecycle'
 import { officialPluginVersion, supersedingBundledVersions } from './plugins/officialPluginVersions'
 import { createMiniIdeStorageMigrationGate, type MiniIdeStorageAvailability } from './plugins/miniIdeStorageMigrationGate'
@@ -1791,6 +1791,10 @@ if (shouldAttemptFactoryGit({
   }
 }
 let miniIdeRecoveryEnabled = false
+// The last Mini-IDE open, which the error panel's Retry repeats.
+let lastMiniIdeOpenParams: Record<string, string> | null = null
+// G4: counts the old recovery entry and the old copy before either is removed.
+const logMiniIdeLegacyUse = createMiniIdeLegacyUseLog(warnMain)
 frontendPluginManager.setActivationFailureHandler((failure) => {
   if (isSelectedGitV2ActivationFailure(failure, {
     selectedDescriptor: () => frontendPluginManager.getDescriptor('navide.git') ?? null,
@@ -1821,6 +1825,10 @@ frontendPluginManager.setActivationFailureHandler((failure) => {
     const recovery = overlayReady
       ? activateInstalledMiniIdeRecovery(frontendPluginManager, miniIdeSource)
       : { registered: false, reason: 'no trusted Mini-IDE storage snapshot is available' }
+    logMiniIdeLegacyUse(
+      'recovery-entry',
+      `activation failure; ${recovery.registered ? 'registered' : `unavailable: ${recovery.reason}`}`,
+    )
     if (recovery.registered) {
       miniIdeRecoveryEnabled = true
       for (const [key, hostWindow] of contributionWindows) {
@@ -1833,6 +1841,7 @@ frontendPluginManager.setActivationFailureHandler((failure) => {
       warnMain(`[main] Mini-IDE v2 activation failed (${failure.reason}); switched to installed recovery`)
     } else {
       warnMain(`[main] Mini-IDE v2 activation failed; recovery unavailable: ${recovery.reason}`)
+      showMiniIdeErrorPanel(mainWindow, 'bare', failure.reason, false)
     }
   }
 })
@@ -3829,13 +3838,17 @@ async function openMiniIdeEditor(
   if (trustedEditorFileTarget && !isTrustedEditorFileTargetCurrent(trustedEditorFileTarget)) return false
   if (refuseDisabledBuiltin(MINI_IDE_PLUGIN_ID, host)) return false
   const { workspace_path: workspacePath = '', ...extraParams } = params
+  lastMiniIdeOpenParams = params
   if (miniIdeRecoveryEnabled) {
     const httpUrl = backend ? `http://${backend.host}:${backend.port}` : ''
     if (await openMiniIdePluginView(workspacePath, httpUrl, extraParams, currentUiTheme(), {
       canDispatch,
       trustedEditorFileTarget,
       workspaceDisplayName: await frontendPluginManager.peekWorkspaceDisplayName(workspacePath),
-    })) return true
+    })) {
+      logMiniIdeLegacyUse('legacy-copy-opened', 'session already in recovery')
+      return true
+    }
   }
   const targetPath = extraParams.filepath
     ? resolveExternalOpenTarget(extraParams.file_ws || workspacePath, extraParams.filepath)
@@ -3869,6 +3882,10 @@ async function openMiniIdeEditor(
     const recovery = overlayReady
       ? activateInstalledMiniIdeRecovery(frontendPluginManager, miniIdeSource)
       : { registered: false, reason: 'no trusted Mini-IDE storage snapshot is available' }
+    logMiniIdeLegacyUse(
+      'recovery-entry',
+      `open failed (${result.error ?? 'unknown error'}); ${recovery.registered ? 'registered' : `unavailable: ${recovery.reason}`}`,
+    )
     if (recovery.registered) {
       miniIdeRecoveryEnabled = true
       const httpUrl = backend ? `http://${backend.host}:${backend.port}` : ''
@@ -3876,15 +3893,61 @@ async function openMiniIdeEditor(
         canDispatch,
         trustedEditorFileTarget,
         workspaceDisplayName: await frontendPluginManager.peekWorkspaceDisplayName(workspacePath),
-      })) return true
+      })) {
+        logMiniIdeLegacyUse('legacy-copy-opened', 'after an open failure')
+        return true
+      }
     }
   }
 
   if (!canDispatch()) return false
   const target = host && !host.isDestroyed() ? host : mainWindow
-  void handleMiniIdeUnavailable(target, extraParams)
+  void handleMiniIdeUnavailable(target, extraParams, result.error ?? 'unknown error')
   return false
 }
+
+// The Mini-IDE error panel's Retry: the last open again, a small budget per
+// session as for Git and Plans. Only a retry that failed costs budget.
+const miniIdeV2RetryBudget = createActivationRetryBudget(2)
+ipcMain.handle('miniIde:retryV2', async (event) => {
+  if (!isTrustedPluginManagementSender(event, mainWindows)) return { ok: false, reason: 'untrusted sender' }
+  if (refuseDisabledBuiltin(MINI_IDE_PLUGIN_ID, null, false)) {
+    return { ok: false, reason: builtinPluginDisabledMessage(MINI_IDE_PLUGIN_ID) }
+  }
+  if (miniIdeV2RetryBudget.left <= 0) return { ok: false, reason: 'no attempt left this session' }
+  const host = BrowserWindow.fromWebContents(event.sender)
+  if (await openMiniIdeEditor(host, lastMiniIdeOpenParams ?? {})) {
+    miniIdeV2RetryBudget.reset()
+    return { ok: true }
+  }
+  const left = miniIdeV2RetryBudget.spend()
+  warnMain(`[main] Mini-IDE retry failed; ${left} retry left`)
+  return { ok: false, reason: 'the Mini-IDE still could not open' }
+})
+
+// The panel's Repair Storage Record, the Plans repair applied to the Mini-IDE
+// lifecycle record: only an unreadable record is discarded, on request.
+ipcMain.handle('miniIde:repairStorageRecord', async (event) => {
+  if (!isTrustedPluginManagementSender(event, mainWindows)) {
+    return { ok: false, repaired: false, reason: 'untrusted sender' }
+  }
+  const descriptor = frontendPluginManager.getDescriptor(MINI_IDE_PLUGIN_ID)
+  const packageVersion = hasValidMiniIdeV2Descriptor(descriptor) ? descriptor?.packageVersion ?? null : null
+  const result = await repairPlansStorageRecord({
+    lifecycle: miniIdeStorageLifecycle,
+    packageVersion,
+    label: 'Mini-IDE',
+    ensureStorage: async (version) => {
+      miniIdeStorageAvailability = await ensureMiniIdeStorage(version)
+      miniIdeStoragePackageVersion = version
+      return miniIdeStorageAvailability
+    },
+  })
+  if (result.repaired) {
+    warnMain(`[mini-ide] unreadable lifecycle record discarded on request; storage ok=${result.ok}`)
+  }
+  return result
+})
 
 // The `ui.open_in_editor` host capability is the plugin semantic editor route:
 // a contribution asks for the IDE surface, regardless of the user's explicit
@@ -4091,9 +4154,11 @@ frontendPluginManager.setHostShellHandlers({
  */
 async function handleMiniIdeUnavailable(
   target: BrowserWindow | null,
-  params: Record<string, string>
+  params: Record<string, string>,
+  reason: string,
 ): Promise<void> {
   const kind = classifyEditorOpen(params)
+  if (showMiniIdeErrorPanel(target, kind, reason, reason === 'mini-ide storage unavailable')) return
   const options: Electron.MessageBoxOptions = {
     type: 'error',
     title: 'Mini-IDE unavailable',
@@ -4113,6 +4178,20 @@ async function handleMiniIdeUnavailable(
   void (target && !target.isDestroyed()
     ? dialog.showMessageBox(target, options)
     : dialog.showMessageBox(options))
+}
+
+/** The Mini-IDE error panel lives in a main window (it needs no backend); a
+ * window that is not a loaded main window gets the message box instead. */
+function showMiniIdeErrorPanel(
+  target: BrowserWindow | null,
+  kind: 'diff' | 'file' | 'bare',
+  reason: string,
+  storage: boolean,
+): boolean {
+  const win = target && mainWindows.has(target) ? target : mainWindow
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) return false
+  win.webContents.send('miniIde:unavailable', { kind, reason, storage })
+  return true
 }
 
 /** The v2 Plans window was closed on a failure and the legacy window could not

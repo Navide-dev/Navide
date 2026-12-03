@@ -109,6 +109,9 @@ declare global {
       retryGitV2: () => Promise<{ ok: boolean; reason?: string }>
       retryPlansV2: () => Promise<{ ok: boolean; reason?: string }>
       repairPlansStorageRecord: () => Promise<{ ok: boolean; repaired: boolean; reason?: string }>
+      retryMiniIdeV2?: () => Promise<{ ok: boolean; reason?: string }>
+      repairMiniIdeStorageRecord?: () => Promise<{ ok: boolean; repaired: boolean; reason?: string }>
+      onMiniIdeUnavailable?: (cb: (notice: { kind: 'diff' | 'file' | 'bare'; reason: string; storage: boolean }) => void) => () => void
       onPluginActivationFailed: (cb: (change: PluginActivationFailed) => void) => () => void
       onPlansRecoveryChanged: (cb: (change: PlansRecoveryChanged) => void) => () => void
       onPlansBackendStopped: (cb: (stopped: { workspacePath: string }) => void) => () => void

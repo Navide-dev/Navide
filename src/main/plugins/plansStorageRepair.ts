@@ -25,6 +25,8 @@ export async function repairPlansStorageRecord(options: {
   lifecycle: Pick<PlansStorageLifecycleSelector, 'resetUnreadableRecord'>
   packageVersion: string | null
   ensureStorage: (packageVersion: string) => Promise<PlansStorageAvailability>
+  /** Names the plugin in the failure reason; Mini-IDE reuses this repair. */
+  label?: string
 }): Promise<PlansStorageRepairResult> {
   let repaired: boolean
   try {
@@ -40,5 +42,5 @@ export async function repairPlansStorageRecord(options: {
   const availability = await options.ensureStorage(options.packageVersion)
   return availability.status === 'ready'
     ? { ok: true, repaired: true }
-    : { ok: false, repaired: true, reason: `Plans storage is ${availability.status}` }
+    : { ok: false, repaired: true, reason: `${options.label ?? 'Plans'} storage is ${availability.status}` }
 }

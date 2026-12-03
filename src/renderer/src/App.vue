@@ -554,6 +554,7 @@ const CliInstallDialog = defineAsyncComponent(() => import('./components/CliInst
 const SkillInstallApprovalDialog = defineAsyncComponent(() => import('./components/SkillInstallApprovalDialog.vue'))
 const PluginAgentRequestDialog = defineAsyncComponent(() => import('./components/PluginAgentRequestDialog.vue'))
 const AgentSignInConfirmDialog = defineAsyncComponent(() => import('./components/AgentSignInConfirmDialog.vue'))
+const MiniIdeRecoveryPanel = defineAsyncComponent(() => import('./components/MiniIdeRecoveryPanel.vue'))
 const DebugModal = defineAsyncComponent(() => import('./components/DebugModal.vue'))
 const RestoreScopeModal = defineAsyncComponent(() => import('./components/RestoreScopeModal.vue'))
 const ArenaStartDialog = defineAsyncComponent(() => import('./components/ArenaStartDialog.vue'))
@@ -7556,6 +7557,9 @@ let stopPluginContributionChanges: (() => void) | null = null
 let stopPluginActivationFailed: (() => void) | null = null
 let stopPlansRecoveryChanged: (() => void) | null = null
 let stopPlansBackendStopped: (() => void) | null = null
+// The Mini-IDE could not be opened (G4): the error panel shows the last notice.
+const miniIdeUnavailable = ref<{ kind: 'diff' | 'file' | 'bare'; reason: string; storage: boolean } | null>(null)
+let stopMiniIdeUnavailable: (() => void) | null = null
 let stopPluginAgentAction: (() => void) | null = null
 let stopPluginSecretsNotice: (() => void) | null = null
 let stopPluginStagedCandidate: (() => void) | null = null
@@ -7574,6 +7578,9 @@ onMounted(() => {
   }) ?? null
   stopPlansBackendStopped = window.agentTeam?.onPlansBackendStopped?.(({ workspacePath }) => {
     notifyRestore.toast(plansBackendStoppedNotice(workspacePath), { type: 'error' })
+  }) ?? null
+  stopMiniIdeUnavailable = window.agentTeam?.onMiniIdeUnavailable?.((notice) => {
+    miniIdeUnavailable.value = notice
   }) ?? null
   // An agent disabled or enabled a Navide plugin (B2-c): say who at once, and
   // keep a row with the undo in the announcements centre.
@@ -7632,6 +7639,8 @@ onUnmounted(() => {
   stopPlansRecoveryChanged = null
   stopPlansBackendStopped?.()
   stopPlansBackendStopped = null
+  stopMiniIdeUnavailable?.()
+  stopMiniIdeUnavailable = null
   stopPluginAgentAction?.()
   stopPluginSecretsNotice?.()
   stopPluginAgentAction = null
@@ -27530,6 +27539,12 @@ function paneIsCommander(p: ActivePane): boolean {
     v-if="agentSignInConfirm.pending.value"
     :request="agentSignInConfirm.pending.value"
     @answer="agentSignInConfirm.answer"
+  />
+  <!-- The Mini-IDE could not be opened: retry, repair, reinstall (G4). -->
+  <MiniIdeRecoveryPanel
+    v-if="miniIdeUnavailable"
+    :notice="miniIdeUnavailable"
+    @close="miniIdeUnavailable = null"
   />
   <RemoteDevcontainerDialog
     v-if="remoteDialogTarget"
