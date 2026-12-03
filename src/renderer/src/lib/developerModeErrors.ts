@@ -14,6 +14,8 @@ const KEYS: Readonly<Record<string, string>> = {
   DEVELOPER_FOLDER_RESERVED_ID: 'reservedId',
   DEVELOPER_FOLDER_CHANGED: 'changed',
   DEVELOPER_FOLDER_TAKEN_DOWN: 'takenDown',
+  DEVELOPER_FOLDER_NOT_FOUND: 'notFound',
+  DEVELOPER_FOLDER_NOT_A_FOLDER: 'notAFolder',
   // A file install the same flows show: a file on Navide's blocked-digest list.
   DIGEST_BLOCKED: 'settings.extensions.localInstall.errors.digestBlocked',
   // A Registry install or update refused over the computer's clock.

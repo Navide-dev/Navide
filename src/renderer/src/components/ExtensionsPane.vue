@@ -17,6 +17,7 @@ import type {
 import { usePluginInventory } from '../composables/usePluginInventory'
 import { usePluginUpdates } from '../composables/usePluginUpdates'
 import { askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow } from '../composables/usePluginInstallFlow'
+import { devFolderLinkRequest, takeDevFolderLinkRequest } from '../devFolderDeepLink'
 import { useNotify, vTruncate } from '@navide/plugin-ui/foundation'
 import PluginTrustDialog from './PluginTrustDialog.vue'
 import PluginActivityPanel from './PluginActivityPanel.vue'
@@ -632,6 +633,35 @@ async function setDeveloperMode(enabled: boolean): Promise<void> {
   }
 }
 
+// C4: a navide://dev link (navide-plugin dev) named a folder. With Developer
+// Mode on it goes to the ordinary consent dialog; with it off the pane only
+// says so and offers the switch, which the user turns on themselves.
+const linkedFolder = ref<string | null>(null)
+
+async function openLinkedFolder(path: string): Promise<void> {
+  await refreshDeveloperMode()
+  if (!developerMode.value.enabled) {
+    linkedFolder.value = path
+    return
+  }
+  linkedFolder.value = null
+  const loadedId = await updateFlow.prepareLinkedFolder(path)
+  if (loadedId) notify.toast(t('settings.extensions.developerMode.linkAlreadyLoaded', { id: reveal(loadedId) }), { type: 'info' })
+}
+
+async function turnOnForLinkedFolder(): Promise<void> {
+  const path = linkedFolder.value
+  if (!path) return
+  await setDeveloperMode(true)
+  if (developerMode.value.enabled) await openLinkedFolder(path)
+}
+
+watch(devFolderLinkRequest, (request) => {
+  if (!request) return
+  const target = takeDevFolderLinkRequest()
+  if (target) void openLinkedFolder(target.path)
+}, { immediate: true })
+
 async function removeDeveloperFolder(id: string): Promise<void> {
   const api = pluginsApi()
   if (!api?.removeDeveloperFolder) return
@@ -767,6 +797,18 @@ watch(installed, () => {
     <p v-if="developerMode.enabled" class="ext-devmode-banner ext-risk-banner" role="status">
       {{ $t('settings.extensions.developerMode.banner') }}
     </p>
+    <!-- C4: a navide://dev link waits for Developer Mode, which only the user turns on. -->
+    <div v-if="linkedFolder" class="ext-devmode-link ext-risk-banner" role="alert" data-testid="developer-mode-link-request">
+      <p>{{ $t('settings.extensions.developerMode.linkNeedsMode', { folder: reveal(linkedFolder) }) }}</p>
+      <div class="ext-actions">
+        <button class="ext-devmode-link-on nv-btn nv-btn--primary nv-btn--sm" :disabled="busy" @click="turnOnForLinkedFolder">
+          {{ $t('settings.extensions.developerMode.linkTurnOn') }}
+        </button>
+        <button class="ext-devmode-link-dismiss nv-btn nv-btn--sm" @click="linkedFolder = null">
+          {{ $t('settings.extensions.developerMode.linkDismiss') }}
+        </button>
+      </div>
+    </div>
     <!-- A2-5 (G5): settings another program wrote are disclosed, never applied. -->
     <p v-if="developerMode.externalChange" class="ext-devmode-external ext-risk-banner" role="alert">
       {{ $t(developerMode.externalChange.reason === 'signing-unavailable' ? 'settings.extensions.developerMode.externalChangeUnsigned' : developerMode.externalChange.reason === 'signature-missing' ? 'settings.extensions.developerMode.externalChangeMissing' : 'settings.extensions.developerMode.externalChange', { time: new Date(developerMode.externalChange.detectedAt).toLocaleString() }) }}

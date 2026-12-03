@@ -3747,6 +3747,37 @@ export function registerPluginIpc(
     return described.summary
   })
 
+  // C4: a navide://dev link (navide-plugin dev) names a folder in place of the
+  // folder dialog. Any web page can open such a link, so this only describes the
+  // folder for the same consent dialog and commit as the user's own pick: it
+  // records nothing, loads nothing and never reloads. A folder that is missing
+  // or does not check is only refused; a folder already loaded with the same
+  // permissions and backend is only reported, its watcher already reloads it.
+  ipcMain.handle('plugins:prepareLinkedFolder', async (event, args: { path?: unknown } | null) => {
+    assertAuthorized(event)
+    if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to load a Navide plugin from a folder')
+    const raw = typeof args?.path === 'string' ? args.path : ''
+    if (!raw || raw.length > 1024 || /^[\\/]{2}/.test(raw) || !isAbsolute(raw)) {
+      throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the link does not name a local absolute folder')
+    }
+    const dir = resolve(raw)
+    let isDir = false
+    try {
+      isDir = statSync(dir).isDirectory()
+    } catch {
+      throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the folder the link names does not exist')
+    }
+    if (!isDir) throw new Error('DEVELOPER_FOLDER_NOT_A_FOLDER: the link names a file, not a folder')
+    const described = describeFolder(dir)
+    const loaded = developerMode.folder(described.pluginId)
+    if (loaded && resolve(loaded.path) === dir && loaded.permissionsDigest === described.permissionsDigest) {
+      return { alreadyLoaded: true as const, pluginId: described.pluginId }
+    }
+    assertFolderIdFree(described.pluginId, dir)
+    preparedFolders.set(described.pluginId, { dir, permissionsDigest: described.permissionsDigest, loadedBy: { kind: 'user' } })
+    return { alreadyLoaded: false as const, prepared: described.summary }
+  })
+
   ipcMain.handle('plugins:commitFolderLoad', async (event, args: { id?: unknown; riskConfirmed?: unknown; expectedFolder?: unknown } | null) => {
     assertAuthorized(event)
     if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to load a Navide plugin from a folder')

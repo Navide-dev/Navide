@@ -33,6 +33,7 @@ import {
   validatePortableArchiveEntries,
 } from '@navide/plugin-contracts'
 import { runDevBackend } from './dev-backend.mjs'
+import { disclosureLines, navideDevLink, runBuild, statusEndpoint, waitForLoad } from './dev.mjs'
 import { initPlugin } from './init-template.mjs'
 import { readRegularFileNoFollow } from './package-files.mjs'
 import {
@@ -598,11 +599,14 @@ function usage() {
     '  navide-plugin publish <package.vsix> --via-navide [--target <target>] [--no-browser]',
     '  navide-plugin yank <namespace.name>@<version> --yes [--channel testplace] [--registry <url>]',
     '  navide-plugin testplace invite|code|versions|revoke|promote ... (run `navide-plugin testplace` for details)',
+    '  navide-plugin dev <directory> [--build <command>] [--target <target>] [--no-browser]',
+    '  navide-plugin dev <directory> --no-app [--build <command>] [--call <method>] [--args <json>] [--subscribe <event,...>] [--data <directory>] [--workspace <directory>] [--allow-writes] [--provider-auth]',
     '  navide-plugin dev-backend <directory> [--call <method>] [--args <json>] [--subscribe <event,...>] [--data <directory>] [--workspace <directory>] [--allow-writes] [--provider-auth]',
     '',
     `The registry defaults to $NAVIDE_REGISTRY_URL, then https://server.navide.dev/registry (its login page is on https://developers.navide.dev).`,
     'publish, whoami, status and yank read the token from NAVIDE_PLUGIN_TOKEN, then `navide-plugin login`. Registries must use https unless they are on loopback.',
     'publish --via-navide hands the package to the running Navide, where you sign in and submit it; the CLI reads no token.',
+    'dev hands the folder to the running Navide, which asks for your consent in its main window and reloads it when its files change; set NAVIDE_MCP_URL (Settings → MCP, external client) to see when it loads.',
     '',
     `New to Navide plugins? The whole flow, from init to a listed extension: ${GUIDE_URL}`,
   ].join('\n')
@@ -623,6 +627,7 @@ const COMMANDS = {
   logout: [0, ['--registry'], []],
   yank: [1, ['--registry', '--channel'], ['--yes']],
   publish: [1, ['--registry', '--target', '--signature', '--token', '--channel'], ['--insecure-http', '--via-navide', '--no-browser']],
+  dev: [1, ['--build', '--target', '--call', '--args', '--subscribe', '--data', '--workspace'], ['--no-app', '--no-browser', '--allow-writes', '--provider-auth']],
   'dev-backend': [1, ['--call', '--args', '--subscribe', '--data', '--workspace'], ['--allow-writes', '--provider-auth']],
 }
 
@@ -703,6 +708,10 @@ async function main(argv) {
     if (!options.get('--key') || !options.get('--signature')) fail(usage())
     const digest = verifyPackage(argument, options.get('--key'), options.get('--signature'))
     console.log(`Verified complete archive digest ${digest}`)
+    return
+  }
+  if (command === 'dev') {
+    await runDev(argument, options)
     return
   }
   if (command === 'dev-backend') {
@@ -844,6 +853,61 @@ async function main(argv) {
       'This version is a pre-release: it will be public to everyone who turns on Get pre-releases for this Navide plugin, and it goes through review. To test with specific people only, publish with --channel testplace instead.',
     )
   }
+}
+
+const DEV_BACKEND_ONLY = ['--call', '--args', '--subscribe', '--data', '--workspace', '--allow-writes', '--provider-auth']
+
+/** `navide-plugin dev`: see dev.mjs. Nothing here grants a permission. */
+async function runDev(directory, options) {
+  const noApp = options.get('--no-app') === true
+  const backendOnly = DEV_BACKEND_ONLY.find((option) => options.has(option))
+  if (!noApp && backendOnly) fail(`${backendOnly} applies to \`navide-plugin dev --no-app\` only: in Navide the Host answers the backend`)
+  if (noApp && options.has('--no-browser')) fail('--no-browser does not apply to --no-app, which opens nothing')
+  const build = options.get('--build')
+  if (build !== undefined) {
+    try {
+      runBuild(directory, build)
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error))
+    }
+  }
+  // A backend folder is checked for this machine, the target Navide runs it on.
+  const defaultTarget = readManifest(directory).backend ? `${process.platform}-${process.arch}` : 'universal'
+  const { manifest } = validateDirectory(directory, options.get('--target') ?? defaultTarget)
+  for (const line of disclosureLines(manifest)) console.log(line)
+  if (noApp) {
+    console.log('--no-app: the backend runs alone against a stand-in Host that is never more permissive than Navide; Host requests are denied as in `dev-backend`.')
+    process.exitCode = await runDevBackend(directory, readManifest(directory), {
+      call: options.get('--call'),
+      args: options.get('--args'),
+      subscribe: (options.get('--subscribe') ?? '').split(',').filter(Boolean),
+      dataDir: options.get('--data'),
+      workspace: options.get('--workspace') ?? null,
+      allowWrites: options.has('--allow-writes'),
+      providerAuth: options.has('--provider-auth'),
+    })
+    return
+  }
+  let link
+  try {
+    link = navideDevLink(directory)
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error))
+  }
+  console.log(`Handing ${directory} to Navide: ${link}`)
+  if (options.get('--no-browser') !== true) openBrowser(link)
+  console.log('Approve it in Navide\'s main window; nothing loads until you do. If Navide did not open, open the link above.')
+  let endpoint
+  try {
+    endpoint = statusEndpoint()
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error))
+  }
+  if (!endpoint) {
+    console.log('Status: skipped. To see when it loads, set NAVIDE_MCP_URL to the external client URL from Settings → MCP.')
+    return
+  }
+  await waitForLoad(endpoint, manifest.id)
 }
 
 main(process.argv.slice(2)).catch((error) => {

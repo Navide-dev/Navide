@@ -571,6 +571,10 @@ declare global {
         onDeveloperModeReminderDismissed?: (cb: () => void) => () => void
         setDeveloperMode?: (enabled: boolean) => Promise<DeveloperModeState>
         loadFromFolder?: () => Promise<PreparedInstallSummary | null>
+        prepareLinkedFolder?: (path: string) => Promise<
+          | { alreadyLoaded: true; pluginId: string }
+          | { alreadyLoaded: false; prepared: PreparedInstallSummary }
+        >
         commitFolderLoad?: (id: string, approval: { riskConfirmed: boolean; expectedFolder?: string }) => Promise<DeveloperModeState>
         reloadDeveloperPlugin?: (id: string) => Promise<
           | { reloaded: true; requiresConsent: false }

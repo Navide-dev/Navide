@@ -1821,7 +1821,9 @@
           "v2Only": "Developer Mode는 Manifest v2 폴더만 불러와요.",
           "reservedId": "개발자 폴더는 예약된 id {id}을(를) 사용할 수 없어요.",
           "changed": "{id}의 권한이나 백엔드가 바뀌었어요. 폴더를 다시 선택하세요.",
-          "takenDown": "{id}은(는) Navide가 내려서 폴더에서 불러올 수 없어요. ({detail})"
+          "takenDown": "{id}은(는) Navide가 내려서 폴더에서 불러올 수 없어요. ({detail})",
+          "notFound": "navide://dev 링크가 지정한 폴더가 없습니다.",
+          "notAFolder": "navide://dev 링크가 지정한 것은 폴더가 아니라 파일입니다."
         },
         "title": "Developer Mode",
         "switch": "Developer Mode 켜기",
@@ -1887,7 +1889,12 @@
           "mayChange": "내용은 언제든 바뀔 수 있어요. 지문은 로드할 때 폴더에 있던 내용만 기록하며, Navide는 이를 근거로 로드를 거부하지 않아요.",
           "consentScope": "폴더의 파일을 바꿔도(네이티브 백엔드 프로그램 자체 포함) 다시 묻지 않아요. 선언한 권한이나 백엔드를 바꾸면 다시 물어요. 다시 동의할 때까지 언로드돼요."
         },
-        "selfHostedQuarantine": "{id} {version}은(는) 자체 호스팅 레지스트리에서 받은 것이라 불러오지 않았어요. Developer Mode를 켜거나 Navide 마켓플레이스에서 설치하세요."
+        "selfHostedQuarantine": "{id} {version}은(는) 자체 호스팅 레지스트리에서 받은 것이라 불러오지 않았어요. Developer Mode를 켜거나 Navide 마켓플레이스에서 설치하세요.",
+        "linkRequest": "navide://dev 딥 링크로 시작되었으며 이 창에서 연 것이 아닙니다. 직접 실행한 경우에만 승인하세요. 폴더 {folder}",
+        "linkNeedsMode": "navide://dev 딥 링크가 폴더 {folder}의 로드를 요청합니다. 검토하려면 개발자 모드를 켜세요. 승인하기 전에는 아무것도 로드되지 않습니다.",
+        "linkTurnOn": "개발자 모드 켜기…",
+        "linkDismiss": "닫기",
+        "linkAlreadyLoaded": "{id}은(는) 이미 이 폴더에서 로드되었습니다. 파일이 바뀌면 자동으로 다시 로드됩니다."
       },
       "registryTrust": {
         "errors": {

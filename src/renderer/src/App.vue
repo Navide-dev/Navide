@@ -25,7 +25,8 @@ import {
 } from './composables/useVoiceReadback'
 import { requestMarketplaceDetail } from './marketplaceDeepLink'
 import { requestChannelsBot } from './channelsBotRequest'
-import { isPublishDeepLink, parseDeepLink, type DeepLinkExtensionTarget, type DeepLinkPublishTarget } from '../../shared/deepLink'
+import { isDevFolderDeepLink, isPublishDeepLink, parseDeepLink, type DeepLinkDevFolderTarget, type DeepLinkExtensionTarget, type DeepLinkPublishTarget } from '../../shared/deepLink'
+import { requestDevFolderLink } from './devFolderDeepLink'
 import { installMarketplaceFormListeners, restorePendingForms, showDeveloperPage, showMarketplaceForm } from './composables/useMarketplaceForms'
 import { buildWorkspaceGroups } from './lib/workspaceGroups'
 import { workspaceAliasKey } from './lib/workspaceAlias'
@@ -11824,20 +11825,32 @@ function openPublishFromLink(target: DeepLinkPublishTarget): void {
   })
   openSettingsAt('marketplace')
 }
+// navide://dev (navide-plugin dev): show the Developer Mode page, where the
+// folder is described in the consent dialog. Nothing loads until the user approves.
+function openDevFolderFromLink(target: DeepLinkDevFolderTarget): void {
+  requestDevFolderLink(target)
+  openSettingsAt('extensions')
+  void nextTick(() => settingsModalRef.value?.setSection('extensions', 'extensions-developer-mode'))
+}
 let stopDeepLinks: (() => void) | null = null
 let stopPublishLinks: (() => void) | null = null
+let stopDevFolderLinks: (() => void) | null = null
 onMounted(() => {
   const api = window.agentTeam?.deepLink
   if (!api) return
   stopDeepLinks = api.onOpenExtension(openMarketplaceDetail)
   stopPublishLinks = api.onOpenPublish?.(openPublishFromLink) ?? null
+  stopDevFolderLinks = api.onOpenDevFolder?.(openDevFolderFromLink) ?? null
   // Links that arrived before this window could show them (cold start).
   void api.ready().then((queued) =>
-    queued.forEach((target) => (isPublishDeepLink(target) ? openPublishFromLink(target) : openMarketplaceDetail(target))))
+    queued.forEach((target) => (isPublishDeepLink(target)
+      ? openPublishFromLink(target)
+      : isDevFolderDeepLink(target) ? openDevFolderFromLink(target) : openMarketplaceDetail(target))))
 })
 onUnmounted(() => {
   stopDeepLinks?.()
   stopPublishLinks?.()
+  stopDevFolderLinks?.()
 })
 // An agent's *_open / *_fill for a Navide Marketplace developer form (W3) shows
 // it in Settings > Navide Marketplace > Developer; nothing is sent until Submit.

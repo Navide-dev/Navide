@@ -301,8 +301,9 @@ This is one way to try a package inside Navide before publishing; the others are
 Settings → Navide Plugins → **Install from File…**, which works in any
 build and installs the file you pick as an unreviewed local package (it never
 updates automatically), and Developer Mode → **Load from folder…**, which runs
-your working folder with its view and backend and reloads it as you edit. There
-is no `navide-plugin dev` command, and the development-build variable
+your working folder with its view and backend and reloads it as you edit
+(`navide-plugin dev <folder>` opens that same consent from a terminal; see
+[The `navide-plugin dev` command](plugin-development-v2.md#the-navide-plugin-dev-command)). The development-build variable
 `AGENT_TEAM_PLUGIN_DEV_PATH` writes no capability grant, so it cannot open a
 Manifest v2 view and refuses a backend. A Registry or file install
 grants the declared permissions and storage for that exact version as soon as
