@@ -20,6 +20,11 @@ const MAX_AGENT_KEY = 64
 const PROMPT_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/
 // More than one blank line in a row (spaces and tabs count as blank).
 const BLANK_RUN = /\n[ \t]*\n[ \t]*\n/
+// Any whitespace but space, tab and line feed (NBSP, ideographic space and the
+// like), which could make a line look blank or move text out of sight.
+const OTHER_SPACE = /[^\S \t\n]/u
+// A long gap of spaces or tabs, the same trick within a line.
+const WIDE_GAP = /[ \t]{9,}/
 
 export interface AiCliDispatchRequest {
   agentKey: string
@@ -46,7 +51,8 @@ export function validateAiCliDispatchRequest(value: unknown): value is Record<st
     record.agentKey.length <= MAX_AGENT_KEY && Object.hasOwn(AI_CLI_PROFILES, record.agentKey) &&
     typeof record.prompt === 'string' && record.prompt.trim().length > 0 &&
     record.prompt.length <= AI_CLI_DISPATCH_MAX_PROMPT && !PROMPT_CONTROL.test(record.prompt) &&
-    !BLANK_RUN.test(record.prompt) && record.prompt.split('\n').length <= AI_CLI_DISPATCH_MAX_LINES
+    !BLANK_RUN.test(record.prompt) && !OTHER_SPACE.test(record.prompt) && !WIDE_GAP.test(record.prompt) &&
+    record.prompt.split('\n').length <= AI_CLI_DISPATCH_MAX_LINES
 }
 
 interface DispatchDialogStrings {

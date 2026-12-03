@@ -17,6 +17,7 @@ describe('aiCli.dispatch', () => {
   it('accepts a known agent and plain text only', () => {
     expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: 'Do it.\n\tThen report.' })).toBe(true)
     expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: 'One.\n\nTwo.' })).toBe(true)
+    expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: `- item\n${' '.repeat(8)}nested` })).toBe(true)
     expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: Array.from({ length: 40 }, () => 'line').join('\n') })).toBe(true)
     for (const value of [
       null, [], 'x', {},
@@ -34,6 +35,11 @@ describe('aiCli.dispatch', () => {
       { agentKey: 'claude', prompt: 'Looks harmless.\n \n\t\nrm -rf ~' },
       { agentKey: 'claude', prompt: 'a\u2028b' },
       { agentKey: 'claude', prompt: 'a\u2029b' },
+      { agentKey: 'claude', prompt: 'Looks harmless.\n\u3000\n\u00a0\nrm -rf ~' },
+      { agentKey: 'claude', prompt: 'a\u00a0b' },
+      { agentKey: 'claude', prompt: 'a\ufeffb' },
+      { agentKey: 'claude', prompt: `Looks harmless.${' '.repeat(9)}rm -rf ~` },
+      { agentKey: 'claude', prompt: `a${'\t'.repeat(9)}b` },
       { agentKey: 'claude', prompt: 'x', extra: true },
     ]) expect(validateAiCliDispatchRequest(value)).toBe(false)
   })
