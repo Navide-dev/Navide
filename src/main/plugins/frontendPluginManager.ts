@@ -17,6 +17,7 @@ import type {
   PluginManifestV2PipelineNode,
   PluginManifestV2StatusBarItem,
 } from '../../../packages/plugin-contracts/src/index'
+import { BACKEND_DUTIES } from '../../../packages/plugin-contracts/src/index'
 import type { PluginCommandEntry, PluginCommandRunResult, PluginCommandTarget, PluginSlotEntry } from '../../shared/pluginCommands'
 import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
@@ -65,7 +66,7 @@ import {
 import { WebViewError, type PluginWebViewRegistry, type WebGuestView, type WebHostSurface } from './pluginWebViews'
 import { pluginWebViewRegistry, setPluginWebViewChangedHook } from './pluginWebViewHost'
 import { dispatchWebBridge } from './webBridge'
-import { firstPartyBridgePorts, isFirstPartyAgentToolPlugin } from './pluginFirstPartyBackends'
+import { firstPartyBridgePorts, isFirstPartyAgentToolPlugin, isNavideFirstPartyPackage } from './pluginFirstPartyBackends'
 import type { WebViewInfo, WebViewOwner, WebViewRect } from './webCapability'
 import { HOST_AGENT_EVENT_TYPE, parseHostAgentEvent } from './agentsEvents'
 import {
@@ -1747,6 +1748,8 @@ export class FrontendPluginManager {
   private hostSessionPlansBackendV2: boolean | null = null
   /** The `disabled_plugins` feature the current registration advertised. */
   private hostSessionDisabledPlugins = ''
+  /** The `plans_handoff` feature the current registration advertised. */
+  private hostSessionPlansHandoff = ''
   /** Backend activations of a disabled built-in, kept so Enable re-registers
    *  exactly what Disable drained. */
   private readonly suspendedBuiltinBackends = new Map<string, BackendPluginLaunchSpec[]>()
@@ -2493,6 +2496,20 @@ export class FrontendPluginManager {
     return this.plansBackendHealthIdentity?.packageVersion === packageVersion &&
       canonicalBackendPackageDir(this.plansBackendHealthIdentity.packageDir) ===
         canonicalBackendPackageDir(packageDir)
+  }
+
+  /** Plan P5: the core duties the running Plans package took over, as
+   *  host.register reports them. Only an available backend of a first-party
+   *  `navide.plans` package (Official Registry or App bundle, the G9 rule)
+   *  counts, so any other package declaring `backend.provides` changes
+   *  nothing, and a Plans backend that stops hands the duties back to core. */
+  plansHandoff(): string[] {
+    if (!this.isPlansBackendAvailable()) return []
+    const selection = this.plansBackendSelection()
+    if (!selection?.activation.provides?.length) return []
+    const provenance = this.plansPackageSource(selection.descriptor)
+    const installed = provenance === 'factory-bundled' ? undefined : this.installedPackages.get(PLANS_PLUGIN_ID)
+    return plansHandoffDuties(selection.activation, provenance, installed?.source)
   }
 
   /** True only when the descriptor, exact activation, Grant and child health
@@ -10441,7 +10458,8 @@ export class FrontendPluginManager {
     if (
       this.hostSessionRegistered &&
       this.hostSessionPlansBackendV2 === this.hasActivePlansBackend() &&
-      this.hostSessionDisabledPlugins === this.listDisabledBuiltinPlugins().join('\n')
+      this.hostSessionDisabledPlugins === this.listDisabledBuiltinPlugins().join('\n') &&
+      this.hostSessionPlansHandoff === this.plansHandoff().join('\n')
     ) return
     this.hostSessionRegistered = false
     this.registerHostSession(client)
@@ -10455,6 +10473,8 @@ export class FrontendPluginManager {
     // Sent only while a built-in is disabled, so the registration is exactly
     // main's otherwise.
     const disabledPlugins = this.listDisabledBuiltinPlugins()
+    // Sent only while a first-party Plans package took a duty over (P5).
+    const plansHandoff = this.plansHandoff()
     const task = (async (): Promise<void> => {
       try {
         const response = await client.send<{ registered?: unknown }>(
@@ -10464,6 +10484,7 @@ export class FrontendPluginManager {
             features: {
               plans_backend_v2: plansBackendV2,
               ...(disabledPlugins.length > 0 ? { disabled_plugins: disabledPlugins } : {}),
+              ...(plansHandoff.length > 0 ? { plans_handoff: plansHandoff } : {}),
             },
           },
           5_000,
@@ -10477,6 +10498,7 @@ export class FrontendPluginManager {
           this.hostSessionRegistered = response.ok && response.payload?.registered === true
           this.hostSessionPlansBackendV2 = plansBackendV2
           this.hostSessionDisabledPlugins = disabledPlugins.join('\n')
+          this.hostSessionPlansHandoff = plansHandoff.join('\n')
           if (!this.hostSessionRegistered) {
             console.warn('[plugin-backend] Host session registration was rejected')
           } else {
@@ -10504,7 +10526,8 @@ export class FrontendPluginManager {
       this.hostRegistrationTask = null
       if (
         (plansBackendV2 !== this.hasActivePlansBackend() ||
-          disabledPlugins.join('\n') !== this.listDisabledBuiltinPlugins().join('\n')) &&
+          disabledPlugins.join('\n') !== this.listDisabledBuiltinPlugins().join('\n') ||
+          plansHandoff.join('\n') !== this.plansHandoff().join('\n')) &&
         this.wsClient === client &&
         this.backendWsUrl === url &&
         this.backendHostToken === token &&
@@ -15859,6 +15882,21 @@ function readPlansManifest(packageDir: string): PluginManifestV2 | null {
   }
 }
 
+/** Plan P5: the duties of `backend.provides` core hands over, or none. Only
+ *  `navide.plans` from the Official Registry or the App bundle (the G9 rule,
+ *  {@link isNavideFirstPartyPackage}) is believed; unknown duties are dropped. */
+export function plansHandoffDuties(
+  activation: Pick<BackendPluginLaunchSpec, 'pluginId' | 'provides'>,
+  provenance: string,
+  source?: string,
+): string[] {
+  if (activation.pluginId !== PLANS_PLUGIN_ID || !activation.provides?.length) return []
+  if (!isNavideFirstPartyPackage({ pluginId: activation.pluginId, provenance, source })) return []
+  return [...new Set(activation.provides)]
+    .filter((duty) => (BACKEND_DUTIES as readonly string[]).includes(duty))
+    .sort()
+}
+
 /** The Plans launch spec: allowlists from {@link plansBackendAllowlists}; the
  *  bridge port stays Host-given by plugin id, never taken from the manifest. */
 export function plansBackendActivation(
@@ -15878,6 +15916,9 @@ export function plansBackendActivation(
     agentMethods: allowlists.agentMethods,
     approvedEvents: allowlists.events,
     approvedBridgePorts: [...PLANS_BACKEND_BRIDGE_PORTS],
+    ...(manifest?.id === PLANS_PLUGIN_ID && manifest.backend?.provides?.length
+      ? { provides: [...manifest.backend.provides] }
+      : {}),
   }
 }
 

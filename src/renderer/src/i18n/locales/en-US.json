@@ -11895,8 +11895,8 @@
     "summary": {
       "nativeBackend": "Ships native code (runs in a sandbox)",
       "files": {
-        "read": "Reads files in your project",
-        "readWrite": "Reads and writes files in your project"
+        "read": "Reads files in your project and is told when it opens",
+        "readWrite": "Reads and writes files in your project and is told when it opens"
       },
       "shell": {
         "allowlist": "Runs commands: {executables}",

@@ -78,3 +78,23 @@ def test_agent_tool_methods_match_the_supervisor(name: str) -> None:
     # The method must also be declared (the backend name rule), so declare it beside a valid one.
     expected = _supervisor_accepts(name) and _backend_name_accepts(name)
     assert _accepts(_manifest(["files.search", name] if name != "files.search" else [name], name)) is expected
+
+
+@pytest.mark.parametrize(
+    ("provides", "accepted"),
+    [
+        (["plans.provisioning"], True),
+        (["plans.history", "plans.provisioning"], True),
+        ([], False),
+        (["plans.other"], False),
+        (["plans.history", "plans.history"], False),
+        ("plans.history", False),
+    ],
+    ids=repr,
+)
+def test_backend_provides_takes_only_the_known_duties(provides: object, accepted: bool) -> None:
+    # Plan P5: any package may declare it (the Host believes it only for a
+    # first-party navide.plans); the Registry checks the shape main checks.
+    manifest = _manifest(["files.search"])
+    manifest["backend"]["provides"] = provides
+    assert _accepts(manifest) is accepted

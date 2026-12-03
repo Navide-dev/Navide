@@ -108,7 +108,7 @@ def _plan_location(path: str) -> tuple[str, str]:
 
 
 def _apply(path: str, action: str, text: str) -> str:
-    from .plugins.builtin.navide_plans.plan_meta import parse_plan_meta
+    from navide_plugin_sdk.plan_meta import parse_plan_meta
     from .plugins.builtin.navide_plans.plan_tools import _add_note_sync, _update_stage_sync
 
     workspace, rel = _plan_location(path)

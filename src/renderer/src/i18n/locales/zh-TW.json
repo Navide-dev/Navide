@@ -11895,8 +11895,8 @@
     "summary": {
       "nativeBackend": "附帶原生程式（在沙盒裡執行）",
       "files": {
-        "read": "讀取你專案裡的檔案",
-        "readWrite": "讀寫你專案裡的檔案"
+        "read": "讀取你專案裡的檔案，並在專案開啟時收到通知",
+        "readWrite": "讀寫你專案裡的檔案，並在專案開啟時收到通知"
       },
       "shell": {
         "allowlist": "執行指令：{executables}",

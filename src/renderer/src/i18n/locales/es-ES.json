@@ -11895,8 +11895,8 @@
     "summary": {
       "nativeBackend": "Incluye código nativo (se ejecuta en un entorno aislado)",
       "files": {
-        "read": "Lee archivos de tu proyecto",
-        "readWrite": "Lee y escribe archivos de tu proyecto"
+        "read": "Lee archivos de tu proyecto y recibe un aviso cuando se abre",
+        "readWrite": "Lee y escribe archivos de tu proyecto y recibe un aviso cuando se abre"
       },
       "shell": {
         "allowlist": "Ejecuta comandos: {executables}",

@@ -1209,6 +1209,11 @@ export function isPublicCapabilityEventAllowed(
   if (event === 'web.changed') {
     return Boolean(sourceBinding && sameBinding(sourceBinding, binding) && validateWebChangedEvent(payload))
   }
+  if (event === 'workspace.opened') {
+    // Host-produced (backend plugin_host_events.py); the payload is empty.
+    return Boolean(sourceBinding && sameBinding(sourceBinding, binding) && isRecord(payload) &&
+      Object.keys(payload).length === 0)
+  }
   if (isAgentsEvent(event)) {
     // Each agents.* event is declared on its own (permissions.agents.events);
     // the payload was validated field by field when the Host parsed the frame.

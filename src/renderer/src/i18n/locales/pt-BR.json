@@ -11895,8 +11895,8 @@
     "summary": {
       "nativeBackend": "Inclui código nativo (executado em sandbox)",
       "files": {
-        "read": "Lê arquivos do seu projeto",
-        "readWrite": "Lê e grava arquivos do seu projeto"
+        "read": "Lê arquivos do seu projeto e é avisado quando ele é aberto",
+        "readWrite": "Lê e grava arquivos do seu projeto e é avisado quando ele é aberto"
       },
       "shell": {
         "allowlist": "Executa comandos: {executables}",

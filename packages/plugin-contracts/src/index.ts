@@ -274,6 +274,12 @@ export type PluginManifestV2 = {
      *  `inputSchema`, the 1 MiB cap) are applied by the Host and the Registry
      *  (docs/en-US/plugin-agent-tools-contract.md section 2). */
     agentTools?: PluginManifestV2AgentTool[]
+    /** First-party handoff only: Plans duties this backend performs itself,
+     *  so core stops doing them. Core honours it only for a running
+     *  `navide.plans` package from the Official Registry or the App bundle;
+     *  any other package may declare it and nothing changes. Grants nothing,
+     *  so it is not part of the consent digest. */
+    provides?: PluginManifestV2BackendDuty[]
   }
   /** Extension Pack members (package ids). A pack carries no runtime surface
    *  and no permissions of its own: every member is installed, verified and
@@ -855,9 +861,25 @@ function parseViews(value: unknown): { views: PluginManifestV2View[] } {
   return { views }
 }
 
+/** The duties `backend.provides` may name (Plan P5). */
+export const BACKEND_DUTIES = ['plans.provisioning', 'plans.history'] as const
+export type PluginManifestV2BackendDuty = (typeof BACKEND_DUTIES)[number]
+
+function backendDutyList(value: unknown): PluginManifestV2BackendDuty[] {
+  if (!Array.isArray(value) || value.length === 0) fail('manifest backend.provides must be a non-empty array')
+  const duties = value.map((duty) => {
+    if (!(BACKEND_DUTIES as readonly unknown[]).includes(duty)) {
+      fail(`manifest backend.provides must name only ${BACKEND_DUTIES.join(', ')}`)
+    }
+    return duty as PluginManifestV2BackendDuty
+  })
+  if (new Set(duties).size !== duties.length) fail('manifest backend.provides must not repeat a duty')
+  return duties
+}
+
 function parseBackend(value: unknown): PluginManifestV2['backend'] {
   const backend = assertObject(value, 'manifest backend')
-  assertOnlyKeys(backend, ['entry', 'protocolVersion', 'activation', 'methods', 'events', 'agentTools'], 'manifest backend')
+  assertOnlyKeys(backend, ['entry', 'protocolVersion', 'activation', 'methods', 'events', 'agentTools', 'provides'], 'manifest backend')
   const entry = safePath(required(backend, 'entry', 'manifest backend'), 'manifest backend.entry')
   const filename = entry.slice(entry.lastIndexOf('/') + 1).toLowerCase()
   const extension = filename.slice(filename.lastIndexOf('.'))
@@ -873,6 +895,7 @@ function parseBackend(value: unknown): PluginManifestV2['backend'] {
     ? undefined
     : backendNameList(backend.events, 'manifest backend.events', MAX_BACKEND_EVENTS)
   const agentTools = backend.agentTools === undefined ? undefined : agentToolList(backend.agentTools)
+  const provides = backend.provides === undefined ? undefined : backendDutyList(backend.provides)
   return {
     entry,
     protocolVersion: 1,
@@ -880,6 +903,7 @@ function parseBackend(value: unknown): PluginManifestV2['backend'] {
     ...(methods ? { methods } : {}),
     ...(events ? { events } : {}),
     ...(agentTools ? { agentTools } : {}),
+    ...(provides ? { provides } : {}),
   }
 }
 
@@ -1596,6 +1620,8 @@ export interface PublicEventPayloads extends EditorAiEvents, EditorNativeEvents,
   'workspace.filesChanged': {
     changes: Array<{ path: string; kind: 'created' | 'changed' | 'deleted' }>
   }
+  /** The bound workspace opened in this Navide session (Navide 0.2.53+, API 1.5.0). */
+  'workspace.opened': Record<string, never>
   'aiCli.output': { sessionId: string; data: string }
   'aiCli.exited': { sessionId: string; exitCode: number | null }
 }

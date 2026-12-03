@@ -446,6 +446,23 @@ so its behaviour is unchanged. Every call is a tool-call row in the plugin's
 Activity (tool `plugins_developer_backend_call`, counted as a write) and
 counts toward the automatic-pause rules.
 
+**First-party handoff: `backend.provides` (0.2.53).** Core still performs two
+Plans duties itself: provisioning `.agent-team/plans/_spec.md` and
+`_template.html` when a workspace opens (`plans.provisioning`), and recording
+the filesystem-driven plan version snapshots (`plans.history`). A Plans backend
+that does them itself lists them in `backend.provides`, and core then stops
+doing them. This is a first-party handoff field: the Host believes it only for
+a running `navide.plans` package that the Official Registry installed or the
+App bundle carries (the same rule as the "[bundled Navide plugin" label), and
+only while that backend is up, so a Plans backend that stops or fails hands
+both duties back to core. Any other package may declare it and nothing
+changes; it grants nothing and is not part of the native backend consent.
+Before core stops its snapshots for a workspace it checks, read-only, that the
+plugin can read that workspace's existing history (`backend.log` records the
+result); a failed check keeps core recording them. The history stays in
+`<plans dir>/.history/` either way. The `plans.ensure_assets` backend message
+keeps provisioning on request whatever the manifest says.
+
 Manifest validation rejects recognizable source or script suffixes. Package
 validation also rejects empty backend entries, POSIX entries without executable
 metadata, and extensionless executable files whose contents begin with a
@@ -1432,6 +1449,7 @@ matches.
 | `backend.methods` | no | Up to 64 unique dotted names | The Host forwards only declared names |
 | `backend.events` | no | Up to 32 unique dotted names | The Host forwards only declared names |
 | `backend.agentTools` | no | 1 or more tool objects | See [Agent tools](#agent-tools-backendagenttools) |
+| `backend.provides` | no | 1 or more unique of `plans.provisioning`, `plans.history` | First-party handoff only: believed for a running Official Registry or App-bundled `navide.plans` and nothing else; grants nothing (see [Backend source, development, and publish contract](#backend-source-development-and-publish-contract)) |
 
 ### Navide Plugin Packs
 
@@ -1999,7 +2017,7 @@ are not Manifest v2 permissions.
 
 | Namespace/address | Catalog methods/events | Scope |
 |---|---|---|
-| `system:fs` | `fs.readFile`, `fs.listDirectory`, `fs.glob`, `fs.queryFiles`, `fs.stat`, `workspace.filesChanged` | `workspace` |
+| `system:fs` | `fs.readFile`, `fs.listDirectory`, `fs.glob`, `fs.queryFiles`, `fs.stat`, `workspace.filesChanged`, `workspace.opened` | `workspace` |
 | `system:ui` | `ui.openInEditor` | `workspace` |
 | `system:ui` | `ui.getLocale`, `ui.localeChanged` | `plugin` (the interface language, see [Host language](#host-language-uigetlocale)) |
 | `system:ui` | `ui.openExternal` | `plugin` (HTTP/HTTPS web links; Host user-gesture gate) |
@@ -2458,6 +2476,20 @@ the Host delivers each event only to live instances bound to that workspace
 whose manifest declares it and whose grant holds `agents`. Nothing is
 rate-limited or filtered beyond that: what is declared is disclosed, and what is
 disclosed is delivered.
+
+### Workspace opened (`workspace.opened`)
+
+Since 0.2.53 (plugin API 1.5.0) a view granted `fs` can subscribe to
+`workspace.opened`. It fires once per Navide session for each workspace the
+first time it opens (a project opened, or a pane spawned in it) and goes to
+every live instance bound to that workspace. The payload is empty: the
+receiver's own binding names the workspace. Use it to put a package's own files
+in place, the way core provisions `_spec.md` and `_template.html` for Plans.
+A view that starts after its workspace opened does not get the event; do that
+work when the view starts as well. It is covered by the `fs` disclosure
+("Reads files in your project and is told when it opens"), needs nothing
+declared beyond `fs`, and is not rate-limited or filtered. On an older Host
+the subscription simply never fires.
 
 ### Plugin secrets (`secrets`)
 

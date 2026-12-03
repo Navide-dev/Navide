@@ -11895,8 +11895,8 @@
     "summary": {
       "nativeBackend": "Kèm mã gốc (chạy trong sandbox)",
       "files": {
-        "read": "Đọc tệp trong dự án của bạn",
-        "readWrite": "Đọc và ghi tệp trong dự án của bạn"
+        "read": "Đọc tệp trong dự án của bạn và được thông báo khi dự án được mở",
+        "readWrite": "Đọc và ghi tệp trong dự án của bạn và được thông báo khi dự án được mở"
       },
       "shell": {
         "allowlist": "Chạy lệnh: {executables}",

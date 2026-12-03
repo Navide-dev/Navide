@@ -10,8 +10,12 @@ import {
  *  of reaching a plugin. */
 export const HOST_AGENT_EVENT_TYPE = 'plugins.host_event'
 
+/** The Host event about a workspace itself, sent through the same frame
+ *  (Plan P5). Its payload is always empty. */
+export const WORKSPACE_OPENED_EVENT = 'workspace.opened'
+
 export interface HostAgentEvent {
-  event: AgentsEventAddress
+  event: AgentsEventAddress | typeof WORKSPACE_OPENED_EVENT
   workspacePath: string
   payload: Record<string, string | number | boolean | null>
 }
@@ -63,8 +67,11 @@ export function parseHostAgentEvent(frame: unknown): HostAgentEvent | null {
   const keys = Object.keys(frame)
   if (keys.length !== 3 || !keys.every(key => ['event', 'workspace_path', 'payload'].includes(key))) return null
   const { event, workspace_path: workspacePath, payload } = frame
-  if (!isAgentsEvent(event) || typeof workspacePath !== 'string' || workspacePath.length === 0) return null
-  if (!isPlainObject(payload)) return null
+  if (typeof workspacePath !== 'string' || workspacePath.length === 0 || !isPlainObject(payload)) return null
+  if (event === WORKSPACE_OPENED_EVENT) {
+    return Object.keys(payload).length === 0 ? { event, workspacePath, payload: {} } : null
+  }
+  if (!isAgentsEvent(event)) return null
   const fields = AGENTS_EVENT_FIELDS[event]
   const payloadKeys = Object.keys(payload)
   if (payloadKeys.length !== Object.keys(fields).length) return null

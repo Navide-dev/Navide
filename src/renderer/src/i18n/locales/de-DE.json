@@ -11895,8 +11895,8 @@
     "summary": {
       "nativeBackend": "Liefert nativen Code mit (läuft in einer Sandbox)",
       "files": {
-        "read": "Liest Dateien in Ihrem Projekt",
-        "readWrite": "Liest und schreibt Dateien in Ihrem Projekt"
+        "read": "Liest Dateien in Ihrem Projekt und wird beim Öffnen des Projekts benachrichtigt",
+        "readWrite": "Liest und schreibt Dateien in Ihrem Projekt und wird beim Öffnen des Projekts benachrichtigt"
       },
       "shell": {
         "allowlist": "Führt Befehle aus: {executables}",

@@ -217,4 +217,5 @@ CATALOG_ADDRESSES = frozenset({
     "web.setOwner",
     "web.takeControl",
     "workspace.filesChanged",
+    "workspace.opened",
 })

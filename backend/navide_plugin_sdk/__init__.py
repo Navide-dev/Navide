@@ -10,7 +10,7 @@ update never reaches a published package.
 
 from __future__ import annotations
 
-from . import plan_versions
+from . import plan_history, plan_meta, plan_versions
 from .fs_write import (
     _WRITE_PART_MAX_BYTES as WRITE_PART_MAX_BYTES,
     _resolve_mutation_safe as resolve_mutation_safe,
@@ -28,6 +28,8 @@ __all__ = [
     "API_VERSION",
     "FsError",
     "WRITE_PART_MAX_BYTES",
+    "plan_history",
+    "plan_meta",
     "plan_versions",
     "resolve_mutation_safe",
     "resolve_safe",

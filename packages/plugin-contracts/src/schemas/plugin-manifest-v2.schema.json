@@ -436,6 +436,13 @@
           "minItems": 1,
           "items": { "$ref": "#/$defs/agentTool" },
           "description": "Tools an agent may call through the core navide MCP server once the user consents. Rules this schema cannot express (name prefix derived from the id, reserved names, method listed in methods, unique names, integers only in inputSchema, the 1 MiB stability cap) are checked by validateAgentTools; see docs/en-US/plugin-agent-tools-contract.md."
+        },
+        "provides": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["plans.provisioning", "plans.history"] },
+          "description": "First-party handoff only: Plans duties this backend performs itself so core stops doing them. Core honours it only for a running navide.plans package from the Official Registry or the App bundle; for any other package it changes nothing. It grants nothing and is not part of the consent digest."
         }
       }
     },

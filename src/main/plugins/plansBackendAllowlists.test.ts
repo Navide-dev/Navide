@@ -8,6 +8,7 @@ import {
   PLANS_BACKEND_METHODS,
   plansBackendActivation,
   plansBackendAllowlists,
+  plansHandoffDuties,
 } from './frontendPluginManager'
 import type { PluginManifestV2 } from './pluginManifestV2'
 import { parseInstalledManifest } from './pluginManifest'
@@ -102,6 +103,32 @@ describe('Plans backend allowlists', () => {
 
   it('refuses any id other than Plans', () => {
     expect(plansBackendActivation(activation('/nowhere', 'acme.plans'), null)).toBeNull()
+  })
+
+  it('projects backend.provides only from the Plans manifest (P5)', () => {
+    const declared = manifest({ provides: ['plans.history', 'plans.provisioning'] })
+    expect(plansBackendActivation(activation('/nowhere'), declared)?.provides).toEqual(['plans.history', 'plans.provisioning'])
+    expect(plansBackendActivation(activation('/nowhere'), manifest({}))).not.toHaveProperty('provides')
+    expect(plansBackendActivation(activation('/nowhere'), null)).not.toHaveProperty('provides')
+  })
+})
+
+describe('Plans handoff duties (P5)', () => {
+  const spec = { pluginId: 'navide.plans', provides: ['plans.provisioning', 'plans.history', 'plans.other'] }
+
+  it('believes a first-party package from the Official Registry or the App bundle', () => {
+    expect(plansHandoffDuties(spec, 'factory-bundled')).toEqual(['plans.history', 'plans.provisioning'])
+    expect(plansHandoffDuties(spec, 'official-registry', 'marketplace')).toEqual(['plans.history', 'plans.provisioning'])
+  })
+
+  it('changes nothing for any other source or package', () => {
+    expect(plansHandoffDuties(spec, 'host-bundled')).toEqual([])
+    expect(plansHandoffDuties(spec, 'developer-local-unpacked')).toEqual([])
+    expect(plansHandoffDuties(spec, 'installed')).toEqual([])
+    expect(plansHandoffDuties(spec, 'official-registry', 'local-unsigned')).toEqual([])
+    expect(plansHandoffDuties(spec, 'official-registry', 'local-signed')).toEqual([])
+    expect(plansHandoffDuties({ ...spec, pluginId: 'acme.plans' }, 'official-registry')).toEqual([])
+    expect(plansHandoffDuties({ pluginId: 'navide.plans' }, 'factory-bundled')).toEqual([])
   })
 })
 

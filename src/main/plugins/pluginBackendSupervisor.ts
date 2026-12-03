@@ -107,6 +107,10 @@ export interface BackendPluginLaunchSpec {
   approvedEvents: readonly string[]
   /** Host-private core ports projected for this package activation. */
   approvedBridgePorts?: readonly PlansBridgePort[]
+  /** Plans only: the manifest's `backend.provides`, the core duties this
+   *  package performs itself. Honoured only for a first-party package
+   *  (FrontendPluginManager.plansHandoff). */
+  provides?: readonly string[]
   /** Present only for a third-party package: the Host admits and launches it
    *  under the OS sandbox (see pluginThirdPartyBackends.ts). */
   thirdParty?: {
