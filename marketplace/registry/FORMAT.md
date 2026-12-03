@@ -144,6 +144,7 @@ Navide Plugin Pack and declares neither.
 | `methods` | string[] | no | 1-64 unique package-local method names, dotted lowerCamel segments such as `files.list` (at most 128 characters). The Host forwards only declared methods. |
 | `events` | string[] | no | 1-32 unique package-local event names, same form as `methods`. The Host forwards only declared events. |
 | `provides` | string[] | no | 1 or more unique of `plans.provisioning`, `plans.history`. A first-party handoff: Navide honours it only for the official `navide.plans` and it grants nothing (Navide 0.2.53+). |
+| `sandbox` | `"none"` | no | A request to run the backend outside the OS sandbox (API 1.5.0 / Navide 0.2.53+). Navide grants it only to a `navide.*` package from the Official Registry or the App bundle. Any other package that declares it is accepted at publish, its listing and install card carry a prominent warning that it asked, and its backend still runs in the sandbox. |
 | `agentTools` | object[] | no | 1 or more tools agents may call through the core navide MCP server, each forwarded to one of `methods`. Every rule (name prefix derived from the id, reserved names, plain-text title and description, integer-only `inputSchema`, `timeoutMs` 1-120000, the 1 MiB cap) is in `docs/en-US/plugin-agent-tools-contract.md` section 2; a package that breaks any of them is refused at publish. |
 
 ## Targets and backend entry

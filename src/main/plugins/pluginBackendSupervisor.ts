@@ -126,6 +126,9 @@ export interface BackendPluginLaunchSpec {
     permissions?: DisclosurePermissions
     /** 0.2.53: the manifest's `agentInstructions`; absent when it declares none. */
     agentInstructions?: string
+    /** 0.2.53 (G8): the manifest asks for no sandbox. Disclosed only: a
+     *  third-party backend always runs in the sandbox. */
+    sandboxRequest?: 'none'
   }
 }
 

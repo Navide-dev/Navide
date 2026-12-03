@@ -11883,6 +11883,11 @@
       "heading": "这个 Navide 插件给 AI agent 的指示",
       "intro": "这个 Navide 插件启用期间，这段文字会附加在 Navide 给每个 AI agent 的说明中，排在 Navide 自己的说明之后，并标上它的名称。"
     },
+    "backendWeb": "它的原生程序也能自行打开并操作这些网页：会使用你在这些网站的登录身份、读取网页内容与登录状态，并能代你在网站上操作。",
+    "sandboxRequest": {
+      "heading": "此 Navide 插件要求免沙盒",
+      "body": "Navide 只对官方 Navide 插件提供免沙盒。这个 Navide 插件的原生程序会和其他第三方 Navide 插件一样在沙盒中运行，其他功能不受影响。"
+    },
     "registryHeading": "Navide Registry 的记录（未签章）",
     "provenance": {
       "local": "以下由 Navide 从套件自己的 manifest 读出；没有 Navide Registry 签章，Navide 也没有审查过。",

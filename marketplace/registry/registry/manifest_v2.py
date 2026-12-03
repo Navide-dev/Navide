@@ -352,6 +352,10 @@ class ManifestV2Backend(ManifestV2Model):
     # First-party handoff only (Plan P5): the Host believes it only for a
     # running navide.plans from the Official Registry or the App bundle.
     provides: list[Literal["plans.provisioning", "plans.history"]] | None = Field(default=None, min_length=1)
+    # G8 (Navide 0.2.53+): a request to run outside the OS sandbox. Navide
+    # grants it only to a navide.* package from the Official Registry or the
+    # App bundle; any other package is accepted, warned about, and sandboxed.
+    sandbox: Literal["none"] | None = None
 
     @field_validator("provides")
     @classmethod

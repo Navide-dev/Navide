@@ -98,3 +98,16 @@ def test_backend_provides_takes_only_the_known_duties(provides: object, accepted
     manifest = _manifest(["files.search"])
     manifest["backend"]["provides"] = provides
     assert _accepts(manifest) is accepted
+
+
+@pytest.mark.parametrize(
+    ("sandbox", "accepted"),
+    [("none", True), ("required", False), ("", False), (None, False), (False, False)],
+    ids=repr,
+)
+def test_backend_sandbox_takes_only_none(sandbox: object, accepted: bool) -> None:
+    # G8 (Navide 0.2.53+): any package may ask; publishing never refuses it,
+    # the disclosure warns, and the App keeps a third-party backend sandboxed.
+    manifest = _manifest(["files.search"])
+    manifest["backend"]["sandbox"] = sandbox
+    assert _accepts(manifest) is accepted

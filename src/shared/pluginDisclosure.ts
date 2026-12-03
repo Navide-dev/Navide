@@ -155,6 +155,11 @@ export interface ManifestDisclosure {
   /** 0.2.53, present only when declared (earlier digests unchanged): the
    *  text appended to the Navide MCP server instructions while enabled. */
   agentInstructions?: string
+  /** 0.2.53 (G8), present only when declared (earlier digests unchanged): the
+   *  package asks to run its backend outside the OS sandbox. Navide grants it
+   *  only to a `navide.*` package from the Official Registry or the App
+   *  bundle; any other package is warned about and still runs sandboxed. */
+  backendSandbox?: 'none'
   dataLocations: { hostStorage: true; backendDataDirectory: boolean; projectWrites: DisclosureProjectWrites }
 }
 
@@ -245,6 +250,7 @@ export interface DisclosureManifestInput {
   backend?: {
     methods?: string[]
     events?: string[]
+    sandbox?: string
     agentTools?: Array<{
       name: string
       method: string
@@ -416,6 +422,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
     ...(commandSlots.length > 0 ? { commandSlots } : {}),
     agentTools,
     ...(manifest.agentInstructions !== undefined ? { agentInstructions: manifest.agentInstructions } : {}),
+    ...(manifest.backend?.sandbox === 'none' ? { backendSandbox: 'none' as const } : {}),
     dataLocations: { hostStorage: true, backendDataDirectory: nativeBackend !== null, projectWrites },
   }
 }

@@ -295,6 +295,13 @@ export type PluginManifestV2 = {
      *  any other package may declare it and nothing changes. Grants nothing,
      *  so it is not part of the consent digest. */
     provides?: PluginManifestV2BackendDuty[]
+    /** API 1.5.0 / Navide 0.2.53+: `"none"` asks to run the backend outside
+     *  the OS sandbox. Navide grants it only to a `navide.*` package from the
+     *  Official Registry or the App bundle (which need not declare it); any
+     *  other package may declare it, is disclosed prominently that it asked,
+     *  and runs in the sandbox as before. Grants nothing to such a package, so
+     *  it is not part of the consent digest. */
+    sandbox?: PluginManifestV2BackendSandbox
   }
   /** 0.2.53: plain text for AI agents, appended to the Navide MCP server
    *  instructions after the core text, under a label naming this plugin, while
@@ -924,9 +931,14 @@ function backendDutyList(value: unknown): PluginManifestV2BackendDuty[] {
   return duties
 }
 
+/** The values `backend.sandbox` may take (G8): only the request to run
+ *  outside the OS sandbox. */
+export const BACKEND_SANDBOX_REQUESTS = ['none'] as const
+export type PluginManifestV2BackendSandbox = (typeof BACKEND_SANDBOX_REQUESTS)[number]
+
 function parseBackend(value: unknown): PluginManifestV2['backend'] {
   const backend = assertObject(value, 'manifest backend')
-  assertOnlyKeys(backend, ['entry', 'protocolVersion', 'activation', 'methods', 'events', 'agentTools', 'provides'], 'manifest backend')
+  assertOnlyKeys(backend, ['entry', 'protocolVersion', 'activation', 'methods', 'events', 'agentTools', 'provides', 'sandbox'], 'manifest backend')
   const entry = safePath(required(backend, 'entry', 'manifest backend'), 'manifest backend.entry')
   const filename = entry.slice(entry.lastIndexOf('/') + 1).toLowerCase()
   const extension = filename.slice(filename.lastIndexOf('.'))
@@ -943,6 +955,10 @@ function parseBackend(value: unknown): PluginManifestV2['backend'] {
     : backendNameList(backend.events, 'manifest backend.events', MAX_BACKEND_EVENTS)
   const agentTools = backend.agentTools === undefined ? undefined : agentToolList(backend.agentTools)
   const provides = backend.provides === undefined ? undefined : backendDutyList(backend.provides)
+  if (backend.sandbox !== undefined && !(BACKEND_SANDBOX_REQUESTS as readonly unknown[]).includes(backend.sandbox)) {
+    fail(`manifest backend.sandbox must be ${BACKEND_SANDBOX_REQUESTS.map((v) => `"${v}"`).join(' or ')}`)
+  }
+  const sandbox = backend.sandbox as PluginManifestV2BackendSandbox | undefined
   return {
     entry,
     protocolVersion: 1,
@@ -951,6 +967,7 @@ function parseBackend(value: unknown): PluginManifestV2['backend'] {
     ...(events ? { events } : {}),
     ...(agentTools ? { agentTools } : {}),
     ...(provides ? { provides } : {}),
+    ...(sandbox ? { sandbox } : {}),
   }
 }
 

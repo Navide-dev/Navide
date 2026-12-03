@@ -66,7 +66,7 @@ import {
 import { WebViewError, type PluginWebViewRegistry, type WebGuestView, type WebHostSurface } from './pluginWebViews'
 import { pluginWebViewRegistry, setPluginWebViewChangedHook } from './pluginWebViewHost'
 import { dispatchWebBridge } from './webBridge'
-import { firstPartyBridgePorts, isFirstPartyAgentToolPlugin, isNavideFirstPartyPackage } from './pluginFirstPartyBackends'
+import { isFirstPartyAgentToolPlugin, isNavideFirstPartyPackage } from './pluginFirstPartyBackends'
 import type { WebViewInfo, WebViewOwner, WebViewRect } from './webCapability'
 import { HOST_AGENT_EVENT_TYPE, parseHostAgentEvent } from './agentsEvents'
 import {
@@ -152,6 +152,7 @@ import {
   type PlansBridgeContext,
   type PlansFilesystemPort,
   type PlansFilesystemServiceOperation,
+  type PlansWebPort,
 } from './plansBridge'
 import {
   isThirdPartyLaunchSpec,
@@ -2833,13 +2834,14 @@ export class FrontendPluginManager {
    *  bundled with the App (never Plans): the user disables and removes it like
    *  any Marketplace package. A bundled built-in (navide.browser included)
    *  installed from the Registry keeps the built-in rules, as Git and
-   *  Mini-IDE do. Every other reserved `navide.` id keeps its own rules. */
+   *  Mini-IDE do. Every other reserved `navide.` id, a package without a
+   *  backend included, keeps its own rules. */
   isMarketplaceFirstPartyPackage(
     pluginId: string,
     provenance: InstalledPluginPackageSummary['provenance'] = this.installedPackages.get(pluginId)?.provenance,
   ): boolean {
     return isFirstPartyAgentToolPlugin(pluginId) && !BUILTIN_PLUGIN_NAMES.has(pluginId) &&
-      provenance === 'official-registry'
+      provenance === 'official-registry' && this.installedPackages.get(pluginId)?.hasBackend === true
   }
 
   /** The user's Disabled switch for the built-in Plans, Git and Mini-IDE
@@ -6899,32 +6901,41 @@ export class FrontendPluginManager {
     this.pluginBackendHost.setBridgeDispatcher(
       createProductionPlansBridgeDispatcher({
         filesystem: filesystemPort ?? this.plansFilesystemPort(),
-        web: {
-          dispatch: async (operation, arguments_, context) => {
-            if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
-            if (!this.webBridgeGrantAllows(context)) {
-              throw new PlansBridgeError('CAPABILITY_DENIED', 'Web capability is denied.')
-            }
-            const initiator = context.runtime.initiator
-            const caller = initiator.kind === 'agent' && initiator.caller
-              ? { paneId: initiator.caller.paneId, workspace: initiator.caller.workspace }
-              : undefined
-            return dispatchWebBridge(this.pluginWebViews(), context.runtime.pluginId, operation, arguments_, caller)
-          },
-        },
+        // This dispatcher serves first-party backends only; a third-party
+        // backend reaches the same port through its own package bridge
+        // (pluginThirdPartyBackends.ts). Plans never declares `web`.
+        web: this.createPackageWebPort((pluginId) => isFirstPartyAgentToolPlugin(pluginId)),
       }),
     )
   }
 
-  /** The `web` Bridge port serves a first-party backend that carries the port
-   *  and whose user Grant for the bound package version includes `web`. The
-   *  supervisor has already checked the approved ports and an agent's
-   *  Execution Policy; the plugin id is the authenticated binding's. */
+  /** The `web` Bridge port: the package's own Host browser views. One port
+   *  serves the first-party bridge and every third-party package bridge
+   *  (pluginThirdPartyBackends.ts), behind the same grant check. */
+  createPackageWebPort(serves: (pluginId: string) => boolean = () => true): PlansWebPort {
+    return {
+      dispatch: async (operation, arguments_, context) => {
+        if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
+        if (!serves(context.runtime.pluginId) || !this.webBridgeGrantAllows(context)) {
+          throw new PlansBridgeError('CAPABILITY_DENIED', 'Web capability is denied.')
+        }
+        const initiator = context.runtime.initiator
+        const caller = initiator.kind === 'agent' && initiator.caller
+          ? { paneId: initiator.caller.paneId, workspace: initiator.caller.workspace }
+          : undefined
+        return dispatchWebBridge(this.pluginWebViews(), context.runtime.pluginId, operation, arguments_, caller)
+      },
+    }
+  }
+
+  /** The `web` Bridge port serves any package backend (first-party or third-
+   *  party, G8) whose user Grant for the bound package version includes `web`.
+   *  The supervisor has already checked that the launch spec approves the port
+   *  (only when the manifest declares `web`) and an agent's Execution Policy;
+   *  the plugin id is the authenticated binding's. */
   private webBridgeGrantAllows(context: PlansBridgeContext): boolean {
     const runtime = context.runtime
-    if (!firstPartyBridgePorts(runtime.pluginId)?.includes('web') || !nonEmptyString(runtime.packageVersion)) {
-      return false
-    }
+    if (!nonEmptyString(runtime.packageVersion)) return false
     const grant = this.capabilityGrantResolver?.(runtime.pluginId, runtime.packageVersion) ?? null
     return Boolean(grant && grant.packageVersion === runtime.packageVersion && grant.system.includes('web'))
   }

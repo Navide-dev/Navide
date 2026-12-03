@@ -14,12 +14,13 @@ import {
   PlansBridgeError,
   type BackendBridgeDispatcher,
   type PlansBridgeContext,
-  type PlansBridgePort,
+  type BackendBridgePort,
   type PlansBridgeRequest,
   type PlansFilesystemPort,
+  type PlansWebPort,
 } from './plansBridge'
 import {
-  firstPartyBridgePorts,
+  FIRST_PARTY_PORT_NAMESPACE,
   isFirstPartyAgentToolActivation,
   isFirstPartyAgentToolPlugin,
   isFirstPartyBackendPlugin,
@@ -69,6 +70,7 @@ import {
 } from '../../shared/pluginDisclosure'
 import type { JsonValue } from './pluginBackendSupervisor'
 import { hostStrings, type HostStringTable, type SupportedLocale } from '../hostLocale'
+import { infoMain } from '../main-log'
 
 /**
  * Admission control for third-party package backends (every package backend
@@ -167,6 +169,8 @@ export function thirdPartyBackendLaunchSpec(
       ...(system.includes('agentMessages') ? ['agent-message-bodies' as const] : []),
       ...(system.includes('secrets') ? ['secrets' as const] : []),
       ...(system.includes('agentNotify') ? ['agent-notify' as const] : []),
+      // G8: the package's own Host browser views, as navide.browser has them.
+      ...(system.includes('web') ? ['web' as const] : []),
     ],
     thirdParty: {
       name: manifest.name,
@@ -177,6 +181,8 @@ export function thirdPartyBackendLaunchSpec(
         : {}),
       ...(agentTools ?? {}),
       ...declaredAgentInstructions(manifest),
+      // G8: disclosed only; the backend still runs in the sandbox.
+      ...(manifest.backend.sandbox === 'none' ? { sandboxRequest: 'none' as const } : {}),
     },
   }
 }
@@ -185,12 +191,6 @@ export function thirdPartyBackendLaunchSpec(
  *  native-backend consent time a third-party one is bound to. It is never a
  *  timestamp, so no consent ever matches it. */
 const FIRST_PARTY_WRITE_GRANT = 'first-party'
-
-/** The system permission a first-party bridge port needs in the manifest. */
-const FIRST_PARTY_PORT_NAMESPACE: Partial<Record<PlansBridgePort, PluginSystemNamespace>> = {
-  filesystem: 'fs',
-  web: 'web',
-}
 
 /** The installed packages the 0.2.32 pre-0.2.31 install migration looks at
  * (NativeBackendStore.migratePreInstallConsent): every installed backend
@@ -236,7 +236,7 @@ export function firstPartyBackendLaunchSpec(
     approvedMethods: [...parsed.backend.methods],
     agentMethods: [],
     approvedEvents: [...(parsed.backend.events ?? [])],
-    approvedBridgePorts: (firstPartyBridgePorts(activation.pluginId) ?? []).filter((port) => {
+    approvedBridgePorts: (Object.keys(FIRST_PARTY_PORT_NAMESPACE) as BackendBridgePort[]).filter((port) => {
       const namespace = FIRST_PARTY_PORT_NAMESPACE[port]
       return namespace !== undefined && system.includes(namespace)
     }),
@@ -526,6 +526,9 @@ export interface NativeBackendConsentPrompt {
   methods: string[]
   /** Declared agent tools, listed in the dialog; empty when there are none. */
   agentTools: DisclosureAgentTool[]
+  /** G8: the manifest asks to run the backend outside the sandbox
+   *  (`backend.sandbox: "none"`); it is refused and stated first. */
+  sandboxRequest?: 'none'
   /** A consent existed for a different binary or permission set. */
   update: boolean
 }
@@ -539,6 +542,10 @@ interface NativeBackendConsentStrings {
   readFiles: string
   readFilesSeparateWrite: string
   noFiles: string
+  /** G8: the backend drives the package's browser views (`web`). */
+  web: string
+  /** G8: shown first when a third-party package asks for no sandbox. */
+  sandboxRequest: string
   shell: string
   methods: (list: string) => string
   noMethods: string
@@ -568,6 +575,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     readFiles: 'It asks to read files in the workspace you open it in.',
     readFilesSeparateWrite: 'It asks to read files in the workspace you open it in. Changing files needs your separate permission.',
     noFiles: 'It asks for no access to your files.',
+    web: 'High risk: it can also open and operate web pages in its own Navide browser views: it uses your sign-ins on those sites, reads page content and sign-in state, and can act on websites for you.',
+    sandboxRequest: 'Warning: this Navide plugin asks to run without the sandbox. Navide runs native code outside the sandbox only for official Navide plugins, so this one runs in the sandbox like every other third-party Navide plugin; nothing else it does changes.',
     shell: 'High risk: it also asks to run git, gh and glab commands in that workspace through the Navide command broker. '
       + 'Through them it can contact network hosts (for example git push or fetch to any URL, or gh api) and send data from '
       + 'this workspace to them, and it can change the repository. '
@@ -598,6 +607,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     readFiles: '它要求讀取你開啟它的工作區裡的檔案。',
     readFilesSeparateWrite: '它要求讀取你開啟它的工作區裡的檔案。修改檔案需要你另外允許。',
     noFiles: '它沒有要求存取你的檔案。',
+    web: '高風險：它也能在自己的 Navide 瀏覽器檢視裡開啟並操作網頁：會使用你在這些網站的登入身分、讀取網頁內容與登入狀態，並能代你在網站上操作。',
+    sandboxRequest: '警告：此 Navide 外掛要求免沙盒。Navide 只對官方 Navide 外掛提供免沙盒，所以它會和其他第三方 Navide 外掛一樣在沙盒中執行，其他功能不受影響。',
     shell: '高風險：它也要求透過 Navide 的指令仲介，在這個工作區執行 git、gh、glab 指令。'
       + '透過這些指令，它可以連到網路主機（例如 git push 或 fetch 到任何網址，或 gh api），把這個工作區的資料送過去，也可以修改儲存庫。'
       + '透過 git，它不需要另外的修改檔案權限，就能讀取、修改這個工作區裡受版本控制的檔案，並刪除未受版本控制的檔案。'
@@ -627,6 +638,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     readFiles: '開いたワークスペース内のファイルの読み取りを求めています。',
     readFilesSeparateWrite: '開いたワークスペース内のファイルの読み取りを求めています。ファイルの変更には別途あなたの許可が必要です。',
     noFiles: 'ファイルへのアクセスは求めていません。',
+    web: '高リスク：自分の Navide ブラウザビューで Web ページを開いて操作することもできます。そのサイトでのあなたのサインインを使い、ページの内容とサインイン状態を読み取り、あなたに代わってサイト上で操作できます。',
+    sandboxRequest: '警告：この Navide プラグインはサンドボックスなしでの実行を求めています。Navide がサンドボックスの外でネイティブコードを実行するのは公式の Navide プラグインだけなので、ほかのサードパーティの Navide プラグインと同じくサンドボックスで実行されます。それ以外の動作は変わりません。',
     shell: '高リスク：Navide のコマンド仲介を通じて、このワークスペースで git・gh・glab コマンドを実行することも求めています。'
       + 'これらを通じてネットワーク上のホストに接続し（例：任意の URL への git push や fetch、gh api）、このワークスペースのデータを送ったり、リポジトリを変更したりできます。'
       + 'git を通じて、別途のファイル変更の許可なしに、このワークスペースで追跡されているファイルを読み取り・変更し、追跡されていないファイルを削除できます。'
@@ -703,8 +716,10 @@ export function nativeBackendConsentText(
     title: s.title,
     message: prompt.update ? s.messageUpdate(prompt.name, prompt.packageVersion) : s.messageNew(prompt.name),
     detail: [
+      prompt.sandboxRequest === 'none' ? s.sandboxRequest : '',
       sandbox,
       access,
+      prompt.system.includes('web') ? s.web : '',
       shell,
       methods.length ? s.methods(methods.join(s.separator)) : s.noMethods,
       nativeBackendAgentToolsText(prompt, s),
@@ -761,6 +776,8 @@ export interface ThirdPartyBackendControllerOptions {
   secretsPort?: () => PackageSecretsPort | undefined
   /** Plan P4: the `agent-notify` port. */
   agentNotifyPort?: () => PackageAgentNotifyPort | undefined
+  /** G8: the Host's plugin web views (the same port navide.browser uses). */
+  webPort?: () => PlansWebPort | undefined
   /** Stop running children: one plugin, or every third-party plugin (null). */
   stopBackends?: (pluginId: string | null) => Promise<void>
   watchResources?: (
@@ -1131,6 +1148,10 @@ export class ThirdPartyBackendController {
     await this.probe.ready?.()
     this.forgetDroppedAgentTools(spec)
     this.assertAdmissible(spec)
+    if (spec.thirdParty.sandboxRequest === 'none') {
+      // G8: disclosed, never granted to a third-party package.
+      infoMain(`[plugin-backend] ${spec.pluginId} ${spec.packageVersion} asks for backend.sandbox "none"; third-party backends always run in the sandbox`)
+    }
     const digest = await this.digestBackend(spec)
     if (!this.consentMatches(spec, digest)) {
       if (options.prompt === false) throw unavailable('the native backend has not been allowed', 'needs-consent')
@@ -1266,6 +1287,7 @@ export class ThirdPartyBackendController {
         ...(spec.thirdParty.shell ? { shell: spec.thirdParty.shell } : {}),
         methods: [...spec.approvedMethods],
         agentTools: [...(spec.thirdParty.agentTools ?? [])],
+        ...(spec.thirdParty.sandboxRequest ? { sandboxRequest: spec.thirdParty.sandboxRequest } : {}),
         update: consent !== undefined,
       }).then((allowed) => {
         // Only the user's answer is saved, never a dialog that failed.
@@ -1363,6 +1385,12 @@ export class ThirdPartyBackendController {
         }
         if (request.port === 'secrets') return this.dispatchSecrets(spec, request, context)
         if (request.port === 'agent-notify') return this.dispatchAgentNotify(spec, request, context)
+        if (request.port === 'web') {
+          if (!spec.thirdParty.system.includes('web')) throw new PlansBridgeError('CAPABILITY_DENIED')
+          const web = this.options.webPort?.()
+          if (!web) throw new PlansBridgeError('BACKEND_UNAVAILABLE')
+          return web.dispatch(request.operation, request.arguments, context)
+        }
         if (request.port !== 'filesystem' || !spec.thirdParty.system.includes('fs')) {
           throw new PlansBridgeError('CAPABILITY_DENIED')
         }

@@ -560,6 +560,19 @@ all of these hold, and they are checked again before every restart:
   file - frontend files included - is staged but not started until the user
   allows it again, in the dialog shown before it starts.
 - The platform sandbox is available. There is no unsandboxed fallback.
+  **Asking to run without the sandbox: `backend.sandbox: "none"`** (API
+  1.5.0 / Navide 0.2.53+). Navide runs a backend outside the sandbox only for
+  a package it ships itself: a `navide.*` id from the Official Registry or the
+  App bundle (see [Backend trust](#backend-trust)), which need not declare the
+  field. Any other package may declare it: the Registry accepts it at publish
+  and never refuses it, the disclosure carries `backendSandbox: "none"`, the
+  install card shows a prominent warning that the package asked and that
+  Navide runs it in the sandbox like every other third-party plugin, the
+  dialog before its backend starts says the same first, and `main.log`
+  records the request at each start. The backend then runs in the sandbox
+  exactly as if it had not asked; nothing else the package does changes. The
+  field grants nothing to such a package, so it is not part of the consent
+  digest.
 - The package does not declare `permissions.shell: "full"`. A backend package
   may declare `shell: "allowlist"`, as the string or as the object that also
   names its own executables (`{ "mode": "allowlist", "executables": [...] }`);
@@ -601,9 +614,12 @@ Host bridge: `filesystem` reads (`read_file`, `read_range`, `list_dir`,
 declares `permissions.system: ["fs"]` and the user granted it. Writes
 (`write_file`, chunked writes, `delete`, `rename`) additionally need a
 per-workspace "allow file changes" grant, asked once in a dialog and revocable
-in Settings. The only other bridge port is the shell broker described next;
-every other bridge port is refused. Third-party methods are never callable by
-MCP agents.
+in Settings. The other bridge ports are the shell broker described next, the
+`web` port (since 0.2.53, when the package declares `permissions.system:
+["web"]`; see [Backend Bridge port `web`](#backend-bridge-port-web)) and the
+`agents`, `agent-message-bodies`, `secrets` and `agent-notify` ports, each only
+when the package declares its permission; every other bridge port is refused.
+Third-party methods are never callable by MCP agents.
 
 #### Shell commands from a backend
 
@@ -1527,6 +1543,7 @@ matches.
 | `backend.events` | no | Up to 32 unique dotted names | The Host forwards only declared names |
 | `backend.agentTools` | no | 1 or more tool objects | See [Agent tools](#agent-tools-backendagenttools) |
 | `backend.provides` | no | 1 or more unique of `plans.provisioning`, `plans.history` | First-party handoff only: believed for a running Official Registry or App-bundled `navide.plans` and nothing else; grants nothing (see [Backend source, development, and publish contract](#backend-source-development-and-publish-contract)) |
+| `backend.sandbox` | no | `"none"` | API 1.5.0 / Navide 0.2.53+. Asks to run the backend outside the OS sandbox; granted only to a `navide.*` package from the Official Registry or the App bundle. Any other package is accepted, warned about on its card and in the consent dialog, and still runs sandboxed (see [Third-party backends](#third-party-backends-sandbox-consent-and-publishing)); not part of the consent digest |
 
 ### Navide Plugin Packs
 
@@ -2313,6 +2330,15 @@ interface WebViewInfo {
 
 A native backend whose package declares `web` reaches the same views through
 the Bridge port `web`. The port maps to the `web` Execution Policy namespace.
+Since API 1.5.0 / Navide 0.2.53 it is a public port: any package backend gets
+it when its manifest declares `permissions.system: ["web"]` and the user's
+grant for that version includes `web`, a third-party backend inside its
+sandbox included (the views are the Host's, so the port needs no network in
+the backend). Before 0.2.53 only the first-party `navide.browser` had it. A
+backend that drives the package's views operates the pages with the user's
+site sign-ins, so the install card and the dialog before a third-party backend
+starts state that, at high risk, besides the `web` clause. A backend without
+the declaration, or whose grant lacks `web`, is answered `CAPABILITY_DENIED`.
 
 Every operation runs for the pane behind the agent call: the pane id and
 workspace the Host verified for that call, never an argument. A view created
@@ -3828,7 +3854,19 @@ enabled by default. It also runs outside the third-party gate, with only the
 `web` bridge port, but only for the package the Host loads from the App's
 factory resources (`factory-bundled`) or one the Official Registry installed
 (`official-registry`), which takes precedence. The same id from a developer
-folder or a local file never gets that treatment. The user disables it in
+folder or a local file never gets that treatment.
+
+Since 0.2.53 that exemption is decided by source, not by a list of ids: a
+backend runs outside the third-party gate (no global switch, no per-version
+consent, no OS sandbox) when its id is in the reserved `navide.*` namespace
+and the Official Registry installed it or the App bundle carries it, the same
+rule as the "[bundled Navide plugin" agent tool label. Its bridge ports follow
+its manifest: `filesystem` when it declares `fs`, `web` when it declares
+`web`. A `navide.*` package from any other source is not launched, as before,
+and every other id goes through the third-party gate. A third-party package
+that asks for the same exemption (`backend.sandbox: "none"`) is told no on its
+card and stays sandboxed (see
+[Third-party backends](#third-party-backends-sandbox-consent-and-publishing)). The user disables it in
 Settings → Navide Plugins like the other built-ins, which stops its backend
 and agent tools; it cannot be removed.
 

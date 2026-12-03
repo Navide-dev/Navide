@@ -11883,6 +11883,11 @@
       "heading": "Instructions this Navide plugin gives AI agents",
       "intro": "While this Navide plugin is enabled, this text is added to what Navide tells every AI agent, after Navide's own instructions and labelled with its name."
     },
+    "backendWeb": "Its native backend can also open and operate these web pages by itself: it uses your sign-ins on those sites, reads page content and sign-in state, and can act on websites for you.",
+    "sandboxRequest": {
+      "heading": "This Navide plugin asks to run without the sandbox",
+      "body": "Navide runs native code outside the sandbox only for official Navide plugins. This Navide plugin's native code runs in the sandbox, like every other third-party Navide plugin; nothing else it does changes."
+    },
     "registryHeading": "Navide Registry records (unsigned)",
     "provenance": {
       "local": "Read by Navide from the package's own manifest. It has no Navide Registry signature and Navide has not reviewed it.",

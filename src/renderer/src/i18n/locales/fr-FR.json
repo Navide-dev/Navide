@@ -11883,6 +11883,11 @@
       "heading": "Instructions que ce plugin Navide donne aux agents IA",
       "intro": "Tant que ce plugin Navide est activé, ce texte est ajouté à ce que Navide indique à chaque agent IA, après les instructions propres à Navide et sous une étiquette à son nom."
     },
+    "backendWeb": "Son backend natif peut aussi ouvrir et manipuler lui-même ces pages web : il utilise vos connexions à ces sites, lit le contenu des pages et l’état de connexion, et peut agir sur les sites à votre place.",
+    "sandboxRequest": {
+      "heading": "Ce plugin Navide demande à s’exécuter sans bac à sable",
+      "body": "Navide n’exécute du code natif hors du bac à sable que pour les plugins Navide officiels. Le code natif de ce plugin Navide s’exécute dans le bac à sable, comme celui de tout autre plugin Navide tiers ; rien d’autre de ce qu’il fait ne change."
+    },
     "registryHeading": "Enregistrements du Navide Registry (non signés)",
     "provenance": {
       "local": "Lu par Navide dans le manifeste propre au paquet. Il n’a pas de signature du Navide Registry et Navide ne l’a pas examiné.",

@@ -1449,6 +1449,7 @@ const thirdPartyBackends = new ThirdPartyBackendController({
   agentsPort: () => frontendPluginManager.createThirdPartyAgentsPort(),
   secretsPort: () => frontendPluginManager.createThirdPartySecretsPort(),
   agentNotifyPort: () => frontendPluginManager.createThirdPartyAgentNotifyPort(),
+  webPort: () => frontendPluginManager.createPackageWebPort(),
   stopBackends: (pluginId) => frontendPluginManager.stopThirdPartyBackends(pluginId),
   promptConsent: promptNativeBackendConsent,
   promptWorkspaceWrite: promptNativeBackendWorkspaceWrite,
@@ -2191,7 +2192,7 @@ const registeredFirstPartyAgentToolSpecs = (): ThirdPartyLaunchSpec[] =>
 const viewAgentToolPackageCache = new Map<string, AgentToolPackage | null>()
 const registeredViewAgentToolPackages = (): AgentToolPackage[] =>
   approvedInstalledPluginActivations.flatMap((activation) => {
-    if (activation.backend || isFirstPartyAgentToolPlugin(activation.pluginId)) return []
+    if (activation.backend) return []
     const key = `${activation.pluginId}\u0000${activation.packageVersion}\u0000${activation.packageDir}`
     if (!viewAgentToolPackageCache.has(key)) {
       try {

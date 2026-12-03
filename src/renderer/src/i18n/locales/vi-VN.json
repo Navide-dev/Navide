@@ -11883,6 +11883,11 @@
       "heading": "Chỉ dẫn plugin Navide này đưa cho các tác tử AI",
       "intro": "Khi plugin Navide này được bật, đoạn văn này được thêm vào phần Navide cho mọi tác tử AI biết, đặt sau chỉ dẫn riêng của Navide và ghi rõ tên của nó."
     },
+    "backendWeb": "Phần backend gốc của nó cũng có thể tự mở và thao tác các trang web này: dùng thông tin đăng nhập của bạn trên các trang đó, đọc nội dung trang và trạng thái đăng nhập, và có thể thay bạn thao tác trên trang web.",
+    "sandboxRequest": {
+      "heading": "Plugin Navide này yêu cầu chạy không có sandbox",
+      "body": "Navide chỉ chạy mã gốc ngoài sandbox cho các plugin Navide chính thức. Mã gốc của plugin Navide này chạy trong sandbox, giống mọi plugin Navide bên thứ ba khác; những gì khác nó làm không thay đổi."
+    },
     "registryHeading": "Bản ghi của Navide Registry (không có chữ ký)",
     "provenance": {
       "local": "Navide đọc từ manifest riêng của gói. Nó không có chữ ký của Navide Registry và Navide chưa xem xét nó.",

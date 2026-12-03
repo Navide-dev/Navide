@@ -966,6 +966,19 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
       .rejects.toMatchObject({ code: 'WORKSPACE_SCOPE_VIOLATION' })
   })
 
+  // G8: the web port is public; the Host's port runs its own grant check.
+  it('forwards web to the Host web port only when the package declares web', async () => {
+    const dispatch = vi.fn(async () => ({ spaces: [] }))
+    const { instance } = controller({ promptConsent: allow, webPort: () => ({ dispatch }) })
+    const declared = await instance.admit(writePackage({ system: ['web'] }), root)
+    await expect(declared.bridgeDispatcher.dispatch(request('web', 'list'), context(root))).resolves.toEqual({ spaces: [] })
+    expect(dispatch).toHaveBeenCalledWith('list', { rel_path: 'a.txt' }, expect.objectContaining({ requestId: 'bridge:1' }))
+    const undeclared = await instance.admit(writePackage({}), root)
+    await expect(undeclared.bridgeDispatcher.dispatch(request('web', 'list'), context(root)))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    expect(dispatch).toHaveBeenCalledTimes(1)
+  })
+
   it('denies the filesystem to a package that did not declare fs', async () => {
     const { instance } = controller({ promptConsent: allow, filesystemPort: fsPort })
     const admission = await instance.admit(writePackage({}), root)
@@ -1587,6 +1600,21 @@ describe('native backend consent text', () => {
   const base = {
     pluginId: 'acme.indexer', name: 'Indexer', packageVersion: '1.0.0', methods: ['files.search'], agentTools: [], update: false,
   }
+
+  // G8: the web port and a refused sandbox request, stated in every locale.
+  it('discloses web control and a refused sandbox request, the request first', () => {
+    const plain = nativeBackendConsentText({ ...base, system: [] }).detail
+    expect(plain).not.toContain('sign-ins')
+    expect(plain).not.toContain('without the sandbox')
+    const prompt = { ...base, system: ['web' as const], sandboxRequest: 'none' as const }
+    const detail = nativeBackendConsentText(prompt).detail
+    expect(detail.startsWith('Warning: this Navide plugin asks to run without the sandbox.')).toBe(true)
+    expect(detail).toContain('runs in the sandbox like every other third-party Navide plugin')
+    expect(detail).toContain('it uses your sign-ins on those sites')
+    expect(nativeBackendConsentText(prompt, 'zh-TW').detail).toContain('此 Navide 外掛要求免沙盒')
+    expect(nativeBackendConsentText(prompt, 'zh-TW').detail).toContain('登入身分')
+    expect(nativeBackendConsentText(prompt, 'ja-JP').detail).toContain('サンドボックスなしでの実行')
+  })
 
   // Plan B D-g: localized, with the methods listed.
   it('lists the methods the backend serves, sorted, in every locale', () => {
