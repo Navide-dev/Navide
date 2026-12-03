@@ -24,6 +24,7 @@
  */
 import type { PluginChannelAdapter } from '../../../packages/plugin-contracts/src/index'
 import type { AuthenticatedInitiator } from './pluginCapabilityBroker'
+import type { BackendNetworkCredentialResolver } from './pluginBackendNetwork'
 import type {
   BackendPluginCallOptions,
   BackendPluginLaunchSpec,
@@ -191,13 +192,7 @@ export class ChannelBridge {
   }
 
   /** The backend network port's credential resolver (see the module comment). */
-  readonly resolveCredentials = (input: {
-    pluginId: string
-    kind: string
-    url: string
-    headers: Record<string, string>
-    body?: string
-  }): { url: string; headers: Record<string, string>; body?: string; redact: string[] } | { refuse: string } => {
+  readonly resolveCredentials: BackendNetworkCredentialResolver = (input) => {
     const redact = [...this.bots.values()]
       .filter((bot) => bot.pluginId === input.pluginId)
       .flatMap((bot) => Object.values(bot.secrets))
@@ -207,6 +202,15 @@ export class ChannelBridge {
       host = new URL(input.url).hostname.toLowerCase()
     } catch {
       return { refuse: 'the request URL is invalid' }
+    }
+    // A credential never follows a redirect to another origin: the Host
+    // already drops slot-bearing headers there, and a slot still in a header
+    // or in a body a 307/308 resends is refused, never filled.
+    if (
+      input.crossOriginRedirect &&
+      [...Object.values(input.headers), input.body ?? ''].some((value) => value.includes('{{secret.'))
+    ) {
+      return { refuse: 'a credential is not sent on a redirect to another origin' }
     }
     let refusal: string | null = null
     const fill = (text: string, where: 'url' | 'header' | 'body'): string => text.replace(SLOT, (_slot, inner: string) => {

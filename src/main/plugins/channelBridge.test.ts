@@ -150,7 +150,7 @@ describe('ChannelBridge', () => {
     expect(answer.ok).toBe(false)
     expect(String(answer.error)).not.toContain(TOKEN)
     expect(fake.unbinds).toEqual(['instance-1'])
-    expect(bridge.resolveCredentials({ pluginId: 'acme.chat', kind: 'fetch', url: `https://chat.example.com/{{secret.${REF}.token}}`, headers: {} }))
+    expect(bridge.resolveCredentials({ pluginId: 'acme.chat', kind: 'fetch', initialUrl: 'https://chat.example.com/', crossOriginRedirect: false, url: `https://chat.example.com/{{secret.${REF}.token}}`, headers: {} }))
       .toHaveProperty('refuse')
   })
 
@@ -158,7 +158,7 @@ describe('ChannelBridge', () => {
     const { bridge } = await started()
     const slot = `{{secret.${REF}.token}}`
     expect(bridge.resolveCredentials({
-      pluginId: 'acme.chat', kind: 'fetch', url: `https://chat.example.com/bot${slot}/getUpdates`,
+      pluginId: 'acme.chat', kind: 'fetch', initialUrl: 'https://chat.example.com/', crossOriginRedirect: false, url: `https://chat.example.com/bot${slot}/getUpdates`,
       headers: { authorization: `Bearer ${slot}` }, body: `{"t":"${slot}"}`,
     })).toEqual({
       url: `https://chat.example.com/bot${TOKEN}/getUpdates`,
@@ -174,10 +174,19 @@ describe('ChannelBridge', () => {
       { pluginId: 'acme.chat', url: `https://chat.example.com/{{secret.${REF}.server}}` },
       { pluginId: 'acme.chat', url: 'https://chat.example.com/{{secret.token}}' },
     ]) {
-      expect(bridge.resolveCredentials({ ...input, kind: 'fetch', headers: {} })).toHaveProperty('refuse')
+      expect(bridge.resolveCredentials({ ...input, kind: 'fetch', initialUrl: 'https://chat.example.com/', crossOriginRedirect: false, headers: {} })).toHaveProperty('refuse')
     }
+    // A slot header left on a hop to another origin is refused (the Host drops them first).
+    expect(bridge.resolveCredentials({
+      pluginId: 'acme.chat', kind: 'fetch', url: 'https://chat.example.com/next', initialUrl: 'https://chat.example.com/',
+      crossOriginRedirect: true, headers: { authorization: `Bearer ${slot}` },
+    })).toHaveProperty('refuse')
+    expect(bridge.resolveCredentials({
+      pluginId: 'acme.chat', kind: 'fetch', url: 'https://chat.example.com/next', initialUrl: 'https://chat.example.com/',
+      crossOriginRedirect: true, headers: {}, body: `{"t":"${slot}"}`,
+    })).toHaveProperty('refuse')
     // No slot: the request is unchanged, the bot's secret still redacted.
-    expect(bridge.resolveCredentials({ pluginId: 'acme.chat', kind: 'fetch', url: 'https://chat.example.com/', headers: {} }))
+    expect(bridge.resolveCredentials({ pluginId: 'acme.chat', kind: 'fetch', initialUrl: 'https://chat.example.com/', crossOriginRedirect: false, url: 'https://chat.example.com/', headers: {} }))
       .toEqual({ url: 'https://chat.example.com/', headers: {}, redact: [TOKEN] })
   })
 
@@ -213,7 +222,7 @@ describe('ChannelBridge', () => {
     expect(fake.posts.at(-1)).toEqual([CHANNEL_BRIDGE_STATUS, {
       ref: REF, status: { connected: false, error: 'the Navide plugin backend stopped', fatal: true },
     }])
-    expect(bridge.resolveCredentials({ pluginId: 'acme.chat', kind: 'fetch', url: 'https://chat.example.com/', headers: {} }))
+    expect(bridge.resolveCredentials({ pluginId: 'acme.chat', kind: 'fetch', initialUrl: 'https://chat.example.com/', crossOriginRedirect: false, url: 'https://chat.example.com/', headers: {} }))
       .toMatchObject({ redact: [] })
   })
 
