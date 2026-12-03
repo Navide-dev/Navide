@@ -65,7 +65,8 @@ describe('capability catalog', () => {
       const { since, removeAfter, replacement } = entry.deprecated
       return [
         ...(compareSemver(since, since) === 0 ? [] : [`${entry.address}: since`]),
-        ...(/^\d{4}-\d{2}-\d{2}$/.test(removeAfter) ? [] : [`${entry.address}: removeAfter`]),
+        // null: deprecated with no removal date decided yet (G11).
+        ...(removeAfter === null || /^\d{4}-\d{2}-\d{2}$/.test(removeAfter) ? [] : [`${entry.address}: removeAfter`]),
         ...(replacement === undefined || addresses.has(replacement) ? [] : [`${entry.address}: replacement ${replacement}`]),
       ]
     })
@@ -84,6 +85,23 @@ describe('deprecation notices', () => {
     )
     expect(deprecationNotice('acme.a', 'fs.old', deprecations)).toBeNull()
     expect(deprecationNotice('acme.b', 'fs.old', deprecations)).not.toBeNull()
+  })
+
+  it('says when no removal date is set yet', () => {
+    const undated = new Map<string, CapabilityDeprecation>([
+      ['ui.old', { since: '1.4.0', removeAfter: null, replacement: 'ui.new' }],
+    ])
+    expect(deprecationNotice('acme.c', 'ui.old', undated)).toBe(
+      '[plugin] acme.c calls ui.old, deprecated since API 1.4.0 and no removal date set yet; use ui.new',
+    )
+  })
+
+  it('deprecates the four plugin-named window methods for ui.openPluginWindow, undated (G11)', () => {
+    const byAddress = new Map(methods.map((entry) => [entry.address, entry]))
+    for (const address of ['ui.openGitWindow', 'ui.openGitHistoryWindow', 'ui.openBranchDiffWindow', 'ui.openEditorWindow']) {
+      expect(byAddress.get(address)?.deprecated).toEqual({ since: '1.4.0', removeAfter: null, replacement: 'ui.openPluginWindow' })
+    }
+    expect(byAddress.get('ui.openPlansWindow')?.deprecated).toBeUndefined()
   })
 
   it('says nothing while no catalog entry is deprecated', () => {

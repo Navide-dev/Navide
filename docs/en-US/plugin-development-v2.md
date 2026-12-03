@@ -3859,8 +3859,18 @@ running, and Settings marks it incompatible.
 Every entry in `capabilities-v1.json` carries `since`, the API version it
 arrived in. A deprecated entry also carries
 `deprecated: { since, removeAfter, replacement? }`, where `removeAfter` is the
-earliest removal date (`YYYY-MM-DD`). The Host keeps serving it and writes one
-notice per plugin and address to its log.
+earliest removal date (`YYYY-MM-DD`), or `null` while no date is set. The Host
+keeps serving it and writes one notice per plugin and address to its log.
+
+Since Navide 0.2.53, `ui.openGitWindow`, `ui.openGitHistoryWindow`,
+`ui.openBranchDiffWindow` and `ui.openEditorWindow` are deprecated in favour of
+`ui.openPluginWindow` (see
+[Independent plugin windows](#independent-plugin-windows-and-editor-capability-adapters)),
+with `removeAfter: null`: their removal date is set only once every official
+plugin calls `ui.openPluginWindow`. They behave exactly as before. A plugin
+that must also run on an older Host calls `ui.openPluginWindow` first and
+falls back to the named method on `INVALID_ARGUMENT`. `ui.openPlansWindow` is
+not deprecated.
 
 Package code runs at the version it was built with: Vue, `@navide/plugin-ui`,
 `@navide/plugin-sdk` and `@navide/plugin-contracts` are bundled into each
