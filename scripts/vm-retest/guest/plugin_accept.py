@@ -400,7 +400,7 @@ def phase_watchdog():
 # ---- G6: probe-git-creds ----
 def phase_gitcreds():
     cap = "G6"; name = "probe-git-creds"
-    items = ["gitAccounts.add asks every time (native dialog)", "account list carries tokenLast4 only", "first push asks once, then the Host sends the token",
+    items = ["gitAccounts.add asks every time (native dialog)", "account list carries tokenLast4 only", "push carries the bound account (asked at most once; Allow on bind counts)",
              "the plugin never sees the token", "agent call refused"]
     if gate(cap, name, items): return
     tk = tokens()["git"]; repo = pathlib.Path(ws) / "gitprobe"
@@ -413,7 +413,7 @@ def phase_gitcreds():
                   ["config", "http.sslCAInfo", str(ROOT / "fakegit" / "cert.pem")], ["remote", "add", "origin", "https://127.0.0.1:48790/probe.git"]):
             subprocess.run(["git", "-C", str(repo), *a], check=True)
         (repo / "a.txt").write_text("probe\n"); subprocess.run(["git", "-C", str(repo), "add", "."], check=True); subprocess.run(["git", "-C", str(repo), "commit", "-qm", "probe"], check=True)
-    end = manual("the probe calls gitAccounts.add, then bind, then push: press Allow in each Navide dialog (the token is fake, made at run time)")
+    end = manual("the probe calls gitAccounts.add, then bind, then push twice: press Allow on add and on bind (a first-use dialog on push, if one shows, too); the token is fake, made at run time")
     r, hello = run_probe(name, [
         {"label": "add", "kind": "capability", "ns": "gitAccounts", "method": "add", "args": {"label": "vmprobe", "host": "127.0.0.1", "username": "vmprobe", "token": tk}},
         {"label": "list", "kind": "capability", "ns": "gitAccounts", "method": "list", "args": {}},

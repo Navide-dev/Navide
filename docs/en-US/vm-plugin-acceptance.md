@@ -201,7 +201,7 @@ repository trusts its certificate through `http.sslCAInfo`.
 |---|---|
 | `gitAccounts.add` asks every time | The add (from the view) succeeds after the tester presses Allow. |
 | account list carries `tokenLast4` only | `gitAccounts.list` has the last four characters and never the token. |
-| first push asks once, then the Host sends the token | Both pushes succeed and the stand-in saw an authorized request. |
+| push carries the bound account | Both pushes succeed and the stand-in saw an authorized request. Allowing the bind counts as the first-use consent, so a push asks at most once per plugin and account (G6). |
 | the plugin never sees the token | No result the Host returned contains it. |
 
 ### G7: share (`share`), P6: AI dispatch (`aidispatch`)
@@ -246,7 +246,7 @@ Only these need a person; everything else runs unattended.
 | `channel` | Pair the test sender, bind a chat to a pane, let the pane answer one message. | Binding needs the user's approval. |
 | `channel` | Trigger a permission prompt in a bound plugin chat: it **must** offer Deny only (Allow only at the computer). | Judged by eye. |
 | `watchdog`, `crashcpu` | Resume the paused `probe-crash` (each starts paused from the phase before) in Settings → Navide Plugins → Activity. | Only the user can resume a paused plugin. |
-| `gitcreds` | Press Allow on the add, bind and first-push dialogs. | Native dialogs. |
+| `gitcreds` | Press Allow on the add and bind dialogs (and on a first-use dialog at push, if one shows). | Native dialogs. |
 | `share`, `aidispatch` | Press Cancel on the first dialog, the positive button on the second. | Native dialogs. |
 | `share` | A second request while the first dialog is open answers `SHARE_PENDING`: run two `window.nav.callCapability('ui','shareCreate',…)` from the probe view's console. | The view sends one request at a time. |
 | `browserport` | Open the probe's card: the `role="alert"` block "This Navide plugin asks to run without the sandbox" (zh-TW 「此 Navide 外掛要求免沙盒」). | Judged by eye. |
