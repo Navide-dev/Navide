@@ -72,6 +72,10 @@ export const BACKEND_BRIDGE_PORTS = [
   // Third-party package backends only (plan P4): a notification to one agent
   // pane, when the manifest declares `agentNotify`. Plans never declares it.
   'agent-notify',
+  // Third-party package backends only (C2, API 1.5.0): HTTP(S) and outbound
+  // WebSocket to the declared hosts, when the manifest declares
+  // `permissions.network.backend`. Plans never declares it.
+  'network',
 ] as const
 
 export type BackendBridgePort = (typeof BACKEND_BRIDGE_PORTS)[number]
@@ -140,6 +144,9 @@ export interface PlansBridgeContext {
   readonly signal: AbortSignal
   /** Emit one bounded internal stream event back to the child. */
   emit(event: string, payload: JsonValue): void
+  /** The child's queued Host event bytes, and a wait for them to drain: a
+   *  producer that can pause (a WebSocket) applies backpressure with it. */
+  readonly eventBacklog?: { bytes(): number; drained(): Promise<boolean> }
 }
 
 export interface PlansFilesystemPort {
@@ -288,6 +295,7 @@ const PORT_OPERATIONS: PortOperation = {
   'agent-message-bodies': ['read_message'],
   secrets: ['set', 'get', 'delete', 'list'],
   'agent-notify': ['send'],
+  network: ['fetch', 'websocket_open', 'websocket_send', 'websocket_close'],
 }
 
 export function isPlansBridgePort(value: unknown): value is PlansBridgePort {
@@ -975,6 +983,8 @@ export function createPlansBridgeDispatcher(ports: PlansCorePorts): BackendBridg
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no secrets port.')
         case 'agent-notify':
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no agent-notify port.')
+        case 'network':
+          throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no network port.')
       }
     },
   })

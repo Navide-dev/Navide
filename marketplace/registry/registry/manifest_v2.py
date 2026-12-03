@@ -437,11 +437,36 @@ _NETWORK_HOST_RE = re.compile(
 )
 
 
+_NETWORK_IPV4_RE = re.compile(
+    r"^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$"
+)
+
+
+def _unreachable_network_host(host: str) -> bool:
+    """A numeric last label other than a whole IPv4 address (``*.0.0.1``,
+    ``2130706433``: URL parsing turns those into an address), or a link-local /
+    cloud metadata IPv4 address (C2, 0.2.53)."""
+    if re.search(r"(^|\.)\d+$", host) is None:
+        return False
+    return _NETWORK_IPV4_RE.fullmatch(host) is None or host.startswith("169.254.")
+
+
 class ManifestV2Network(ManifestV2Model):
     """Hosts the package's views may connect to; enforced by the plugin
-    frame's connect-src on the App, disclosed here."""
+    frame's connect-src on the App, disclosed here. ``backend: true`` (API
+    1.5.0 / Navide 0.2.53+) lets the native backend reach the same hosts
+    through the Host's ``network`` bridge port."""
 
     hosts: list[str] = Field(min_length=1, max_length=32)
+    backend: Literal[True] | None = None
+
+    @field_validator("backend", mode="before")
+    @classmethod
+    def _check_backend(cls, value: Any) -> Any:
+        # Exactly JSON true: Literal[True] alone would also take 1.
+        if value is not None and value is not True:
+            raise ValueError("permissions.network.backend must be true when present")
+        return value
 
     @field_validator("hosts")
     @classmethod
@@ -452,6 +477,11 @@ class ManifestV2Network(ManifestV2Model):
             raise ValueError(
                 "must contain lowercase DNS hosts such as api.example.com, optionally starting with *., "
                 "with no scheme, port or path"
+            )
+        if any(_unreachable_network_host(host) for host in value):
+            raise ValueError(
+                "must not contain a numeric last label except a whole IPv4 address without a wildcard, "
+                "and never a link-local (169.254.0.0/16) address"
             )
         return value
 
@@ -693,6 +723,8 @@ class ManifestV2(ManifestV2Model):
                 raise ValueError("an extension pack must not request permissions")
         elif self.contributes is None and self.backend is None:
             raise ValueError("manifest must declare contributes or backend")
+        if self.permissions.network is not None and self.permissions.network.backend and self.backend is None:
+            raise ValueError("permissions.network.backend needs a backend")
         if self.publisher != self.namespace:
             raise ValueError("publisher must match id namespace")
         self._check_commands()

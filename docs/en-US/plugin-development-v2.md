@@ -620,7 +620,9 @@ declares `permissions.system: ["fs"]` and the user granted it. Writes
 per-workspace "allow file changes" grant, asked once in a dialog and revocable
 in Settings. The other bridge ports are the shell broker described next, the
 `web` port (since 0.2.53, when the package declares `permissions.system:
-["web"]`; see [Backend Bridge port `web`](#backend-bridge-port-web)) and the
+["web"]`; see [Backend Bridge port `web`](#backend-bridge-port-web)), the
+`network` port (since 0.2.53, with `permissions.network.backend`; see
+[Backend network](#backend-network-permissionsnetworkbackend)) and the
 `agents`, `agent-message-bodies`, `secrets` and `agent-notify` ports, each only
 when the package declares its permission; every other bridge port is refused.
 Third-party methods are never callable by MCP agents.
@@ -780,9 +782,11 @@ package's own views make, nothing else:
   refused by the switch. That namespace is disclosed as high risk on its own,
   so a package that only shows a web page needs no `network` entry for that
   site, and a package that `fetch`es the same site from its view does.
-- The backend sandbox: a declaration gives the native backend no network (it
-  still has none; see [TA-1](security/ta-1-backend-network.md) for the planned
-  bridge).
+- The backend sandbox: the hosts alone give the native backend no network.
+  A package that also declares `"backend": true` lets its backend reach the
+  same hosts through the Host (see
+  [Backend network](#backend-network-permissionsnetworkbackend) below); the
+  sandbox itself still has none.
 - The shell broker's `git`, `gh` and `glab`, which still reach the hosts those
   commands name (the "Network reach" paragraph above).
 
@@ -820,6 +824,118 @@ a host asks for consent again, as any added permission does. At run time the
 Host records every host a view reached, failed to reach or was refused, host
 only, under Settings → Navide Plugins → Activity ("Hosts reached from its
 views"); a refusal is listed under "used but not declared".
+
+#### Backend network (`permissions.network.backend`)
+
+API 1.5.0 / Navide 0.2.53+. A package with a backend may let it reach its
+declared hosts:
+
+```json
+"permissions": { "system": ["ui"], "network": { "hosts": ["api.example.com", "*.example.net"], "backend": true } }
+```
+
+`backend` is `true` or absent (no other value), only in a package that
+declares `backend`. A Navide older than 0.2.53 refuses the manifest, so such a
+package sets `apiVersion` to `^1.5.0`. Without it the backend has no network
+at all, exactly as before.
+
+**How it works.** The sandbox never opens: Seatbelt can allow a port or a
+literal IP but never a hostname, and bubblewrap's network is all or nothing
+([TA-1](security/ta-1-backend-network.md), option B). The backend asks the
+Host instead, with the bridge port `network`, and the Host performs the
+request after checking the URL's host against `hosts`. The same mechanism
+serves macOS, Linux and Windows: no sandbox profile changes, and a backend
+sandbox on any platform only has to keep the child off the network and pass
+bridge requests on.
+
+| Operation | Arguments | Answer |
+|---|---|---|
+| `fetch` | `url` (required); `method` (`GET` default, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`); `headers` (name → single-line string); `body` (string) with `bodyEncoding` (`utf8` default or `base64`); `responseEncoding` (`utf8` default or `base64`); `timeoutMs` (1–25000, default 20000); `followRedirects` (default `true`, at most 5) | `{status, statusText, headers, url, body, bodyEncoding, bodyBytes, truncated}`; header names lowercase, values joined with `, ` |
+| `websocket_open` | `url` (required); `headers`; `protocols` (array of tokens) | when the socket closes: `{socketId, code, reason, wasClean}` |
+| `websocket_send` | `socketId`, `data`, `encoding` (`utf8` = text frame, default; `base64` = binary frame) | `{sent: true}` |
+| `websocket_close` | `socketId`; `code` (1000 or 3000–4999); `reason` (≤ 123 bytes) | `{closing: true}` |
+
+- A URL uses `https:` (`wss:`), or `http:` (`ws:`) only for a declared
+  `localhost` or IPv4 literal; no user info. `Host`, `Content-Length`,
+  `Connection`, `Transfer-Encoding` and the other hop-by-hop headers are the
+  Host's (a value given for them is ignored); the proxy settings of the
+  user's environment are not used.
+- Every redirect hop is checked again; a redirect to another origin drops
+  `Authorization`, `Cookie` and every header that carries a credential slot,
+  as a browser's `fetch` does. A redirect response's body is not read.
+- A `gzip`, `deflate` or `br` body is decoded (and `content-encoding` left
+  out). The body returned is at most 128 KiB (`truncated: true` beyond that),
+  because one bridge answer is at most 192 KiB.
+- `websocket_open` is a long-lived request, like a filesystem `watch`: it has
+  no bridge timeout and answers when the socket closes. Messages arrive as
+  events on the call or subscription that opened it: `network.websocket.open`
+  `{socketId, protocol}`, then `network.websocket.message` `{socketId, data,
+  encoding, more}`, a message being split into parts of 32 KiB with `more:
+  true` on every part but the last. A message is at most 16 MiB (larger closes
+  the socket with 1009). Cancelling the open request — its call or
+  subscription ends, the plugin is disabled or stops — closes the socket with
+  1001. Ping and pong are the Host's. A package may hold 16 sockets at a time
+  (`RESOURCE_LIMIT` beyond). When the backend reads its events slower than a
+  server sends, the Host stops reading that socket (TCP slows the server)
+  until the backlog drains: backpressure, never a dropped message.
+- At most 16 `fetch` calls of one package run at a time; more wait their turn
+  and none is refused. `timeoutMs` covers the wait.
+- Ports are not restricted. A declared `localhost` or IPv4 address therefore
+  reaches every service and port on that machine, and the disclosure says so.
+- Errors: an undeclared host, or a declared DNS name reached over plain
+  `http:`/`ws:`, is `CAPABILITY_DENIED`; so is a declared DNS name that resolves
+  only to a loopback, link-local (`169.254.0.0/16`, cloud metadata included),
+  unspecified or multicast address. The Host resolves once and connects to
+  the addresses it checked, so a name cannot be rebound to another address
+  between the check and the connection. A private LAN address (`10/8`,
+  `172.16/12`, `192.168/16`, ULA) is reached as declared: an intranet API is a
+  legitimate target. Only a declared `localhost` or IPv4 literal reaches a
+  local address, and a URL whose host is an IP literal is checked the same
+  way (`https://2130706433/` and `https://0x7f.1/` are `127.0.0.1`, which a
+  wildcard never admits). A link-local or cloud metadata address
+  (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`) is refused even when it is
+  declared word for word, and the manifest refuses declaring one. IPv6
+  addresses that embed an IPv4 address (`::ffff:a.b.c.d`, `::a.b.c.d`, NAT64
+  `64:ff9b::/96`) are judged as that IPv4 address. Invalid arguments are `INVALID_ARGUMENT`, a slow host
+  `TIMEOUT`, a failed connection or handshake `BACKEND_UNAVAILABLE` with the
+  error code or HTTP status; no message carries a URL or path.
+- Who may call: every call that is not an agent's — a view's call or
+  subscription, or the Host's own (for example a channel bridge). An
+  agent-initiated call (inside an agent tool) is `CAPABILITY_DENIED`: no agent
+  Execution Policy namespace covers backend network yet. The Host checks on
+  every call that the package declares `network.backend` and that the user's
+  native-backend consent still covers this exact permission set, so a revoked
+  consent or a disabled plugin stops the next request; a request in flight
+  completes, and an open WebSocket is closed when its request is cancelled.
+
+**Credential slots.** A URL path or query, header value, `fetch` body or text
+`websocket_send` data may carry `{{secret.<key>}}`. Only a credential resolver
+the Host registered (a Host feature such as the channel bridge, which keeps a
+bot token in the Host's vault) replaces it, before every hop. The Host checks
+the declaration on the URL as the backend wrote it, so errors and Activity
+name that host, and the resolver may not change the scheme, host or port. The
+resolver binds each secret to its own hosts and is told when a hop follows a
+redirect to another origin (its slot-carrying headers are already dropped).
+The secret values it names are replaced by `[redacted]` in everything
+returned — body, headers, final URL, WebSocket messages and close reason —
+in their plain, lowercased and percent-encoded forms, and never reach an
+Activity row or a log. With no resolver registered, a request that carries a
+slot is `INVALID_ARGUMENT`; a base64 body or binary frame cannot carry one.
+
+**Disclosure and record.** The consent card adds the clause "Its backend can
+connect, through Navide, to: …", and the native-backend consent dialog states
+the hosts as high risk instead of "it has no network access". When a declared
+host is `localhost` or an IPv4 address, both add that this includes every
+service and port on that computer or address. The disclosure
+data carries `permissions.network.backend: true` and `networkBackend: true`
+(contract [3.1](plugin-agent-tools-contract.md#31-manifest-disclosure)); the
+risk level is **highest**, as for any declared host. `backend` is part of the
+consented permission set: a version that adds it, or changes the hosts while
+declaring it, asks again. Every request and every WebSocket opened is an
+Activity row `network.<host>` (host only): `allowed`, `error`, or `denied`
+(`undeclared` for an undeclared host). The SDK's `dev-backend` does not
+perform network requests; it answers `BACKEND_UNAVAILABLE` for a declared
+`network` port.
 
 #### Agent tools (`backend.agentTools`)
 
@@ -1525,7 +1641,7 @@ matches.
 | `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` | 1–8 unique entries; `agentMessages` requires `agents` |
 | `permissions.shell` | no | allowlist, full, or an object with mode allowlist and an executables list | Omission denies `shell.run`; the object form declares executables beyond git, gh and glab, see [Declared executables](#declared-executables-permissionsshellexecutables) |
 | `permissions.scopes` | no | Object with a required fs entry | Disclosure only, see below |
-| `permissions.network` | no | Object with a required hosts array | Hosts the package's views may connect to; enforced on views, see [Network hosts](#network-hosts-permissionsnetwork) |
+| `permissions.network` | no | Object with a required hosts array | Hosts the package's views may connect to; enforced on views, see [Network hosts](#network-hosts-permissionsnetwork). Its optional `backend: true` (API 1.5.0 / Navide 0.2.53+, only with `backend`) lets the backend reach the same hosts through the Host, see [Backend network](#backend-network-permissionsnetworkbackend) |
 | `permissions.agents` | no | Object with a required events array | Host events the package receives; requires `agents` in `system`, see [Host events](#host-events-permissionsagentsevents) |
 | `permissions.plugins` | no | 1–16 unique plugin ids | Plugins whose `contributes.api` this package calls, see [Calling another plugin](#calling-another-plugin-pluginscall) |
 | `contributes.views[].id` | yes | Lowercase view id | |

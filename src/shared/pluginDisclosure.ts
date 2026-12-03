@@ -80,6 +80,7 @@ export type DisclosureSummaryClause =
   | { key: 'ui'; params: Record<string, never> }
   | { key: 'agentTools'; params: { read: number; write: number } }
   | { key: 'network'; params: { hosts: string[] } }
+  | { key: 'networkBackend'; params: { hosts: string[] } }
   | { key: 'networkViaShell'; params: Record<string, never> }
   | { key: 'noPermissions'; params: Record<string, never> }
   | { key: 'agentEvents'; params: { events: string[] } }
@@ -96,8 +97,9 @@ export interface DisclosurePermissions {
   system: Array<'aiCli' | 'fs' | 'ui' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify'>
   shell: { mode: 'allowlist'; executables: string[] } | { mode: 'full'; executables: null } | null
   scopes: { fs: { root: 'workspace' | 'repository'; read: string[]; write: string[] } } | null
-  /** `permissions.network.hosts` sorted; present only when the manifest declares hosts. */
-  network?: { hosts: string[] }
+  /** `permissions.network.hosts` sorted; present only when the manifest declares hosts.
+   *  `backend: true` only when the manifest declares it (API 1.5.0). */
+  network?: { hosts: string[]; backend?: true }
 }
 
 export interface DisclosureAgentTool {
@@ -137,6 +139,10 @@ export interface ManifestDisclosure {
    * manifest declares hosts, so the disclosure of every earlier manifest (and
    * the digest the Registry signed for it) is unchanged. */
   networkHosts?: string[]
+  /** `permissions.network.backend`: the native backend may reach `networkHosts`
+   *  through the Host's `network` bridge port (API 1.5.0 / Navide 0.2.53+).
+   *  Present only when declared, so every earlier disclosure is unchanged. */
+  networkBackend?: true
   /** 0.2.39, each present only when declared so earlier disclosures (and the
    *  digests the Registry signed for them) are unchanged:
    *  `permissions.agents.events` sorted, */
@@ -199,6 +205,7 @@ export type DisclosureItemKind =
   | 'fsScopeWrite'
   | 'nativeBackend'
   | 'network'
+  | 'networkBackend'
   | 'networkHost'
   | 'shell'
   | 'shellExecutable'
@@ -242,7 +249,7 @@ export interface DisclosureManifestInput {
     shell?: 'allowlist' | 'full' | { mode: 'allowlist'; executables: string[] }
     shellExecutables?: string[]
     scopes?: { fs: { root?: 'workspace' | 'repository'; read?: string[]; write?: string[] } }
-    network?: { hosts: string[] }
+    network?: { hosts: string[]; backend?: boolean }
     agents?: { events: string[] }
     plugins?: string[]
   }
@@ -319,6 +326,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
     ? { fs: { root: fsScope.root ?? 'workspace', read: sorted(fsScope.read), write: sorted(fsScope.write) } }
     : null
   const networkHosts = sorted(declared.network?.hosts)
+  const networkBackend = networkHosts.length > 0 && declared.network?.backend === true
   const agentEvents = sorted(declared.agents?.events)
   const pluginCalls = sorted(declared.plugins)
   const contributed = manifest.contributes
@@ -382,6 +390,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (shell) clauses.push({ key: 'shell', params: shell })
   if (shell) clauses.push({ key: 'networkViaShell', params: {} })
   if (networkHosts.length > 0) clauses.push({ key: 'network', params: { hosts: networkHosts } })
+  if (networkBackend) clauses.push({ key: 'networkBackend', params: { hosts: networkHosts } })
   if (system.includes('aiCli')) clauses.push({ key: 'aiCli', params: {} })
   if (system.includes('web')) clauses.push({ key: 'web', params: {} })
   if (system.includes('agents')) clauses.push({ key: 'agents', params: {} })
@@ -409,12 +418,16 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
     plugin: { id: manifest.id, version: manifest.version, publisher: manifest.publisher },
     summary: { template: DISCLOSURE_SUMMARY_TEMPLATE, clauses },
     risk: { level: riskLevelForReasons(reasons), reasons },
-    permissions: { system, shell, scopes, ...(networkHosts.length > 0 ? { network: { hosts: networkHosts } } : {}) },
+    permissions: {
+      system, shell, scopes,
+      ...(networkHosts.length > 0 ? { network: { hosts: networkHosts, ...(networkBackend ? { backend: true as const } : {}) } } : {}),
+    },
     nativeBackend,
     // Commands and the native backend only (see ManifestDisclosure); the
     // declared view hosts are `networkHosts`.
     network: shell ? 'via-shell' : 'none',
     ...(networkHosts.length > 0 ? { networkHosts } : {}),
+    ...(networkBackend ? { networkBackend: true as const } : {}),
     ...(agentEvents.length > 0 ? { agentEvents } : {}),
     ...(pluginCalls.length > 0 ? { pluginCalls } : {}),
     ...(api.length > 0 ? { api } : {}),
@@ -469,6 +482,7 @@ export function disclosureItems(disclosure: ManifestDisclosure): DisclosureItem[
   }
   if (disclosure.network !== 'none') add('network', disclosure.network)
   for (const host of disclosure.networkHosts ?? []) add('networkHost', host)
+  if (disclosure.networkBackend) add('networkBackend', 'backend')
   for (const event of disclosure.agentEvents ?? []) add('agentEvent', event)
   for (const plugin of disclosure.pluginCalls ?? []) add('pluginCall', plugin)
   for (const entry of disclosure.api ?? []) add('apiMethod', entry.method)

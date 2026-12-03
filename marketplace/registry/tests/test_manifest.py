@@ -388,6 +388,11 @@ def test_manifest_v2_network_hosts_are_accepted_as_declared() -> None:
         ["api.github.com", "api.github.com"],  # a duplicate
         [],  # nothing declared
         [f"h{i}.example.com" for i in range(33)],  # over the maximum
+        ["*.0.0.1"],  # a wildcard over a numeric last label (C2 review)
+        ["2130706433"],  # an integer spelling of an address
+        ["127.1"],  # a short IPv4 spelling
+        ["169.254.169.254"],  # cloud metadata, link-local
+        ["169.254.0.1"],
     ],
 )
 def test_manifest_v2_network_hosts_rejected(hosts: list[str]) -> None:
@@ -395,6 +400,12 @@ def test_manifest_v2_network_hosts_rejected(hosts: list[str]) -> None:
     manifest["permissions"]["network"] = {"hosts": hosts}
     with pytest.raises(ManifestError, match="network"):
         parse_manifest(manifest)
+
+
+def test_manifest_v2_network_keeps_whole_ipv4_addresses_and_digit_labels() -> None:
+    manifest = contract_manifest("network-hosts.json")
+    manifest["permissions"]["network"] = {"hosts": ["127.0.0.1", "10.0.0.5", "localhost", "api.1password.com", "a.b2c"]}
+    assert parse_manifest(manifest).permissions.network.hosts == ["127.0.0.1", "10.0.0.5", "localhost", "api.1password.com", "a.b2c"]
 
 
 def test_manifest_v2_network_rejects_unknown_keys_and_extension_packs() -> None:
@@ -406,6 +417,21 @@ def test_manifest_v2_network_rejects_unknown_keys_and_extension_packs() -> None:
     pack["permissions"] = {"network": {"hosts": ["api.github.com"]}}
     with pytest.raises(ManifestError, match="permissions"):
         parse_manifest(pack)
+
+
+def test_manifest_v2_network_backend_needs_a_backend_and_true() -> None:
+    m = parse_manifest(contract_manifest("network-backend.json"))
+    assert m.permissions.network is not None and m.permissions.network.backend is True
+    assert parse_manifest(contract_manifest("network-hosts.json")).permissions.network.backend is None
+    for value in (False, "yes", 1):
+        manifest = contract_manifest("network-backend.json")
+        manifest["permissions"]["network"]["backend"] = value
+        with pytest.raises(ManifestError, match="network"):
+            parse_manifest(manifest)
+    without_backend = contract_manifest("network-backend.json")
+    del without_backend["backend"]
+    with pytest.raises(ManifestError, match="network.backend needs a backend"):
+        parse_manifest(without_backend)
 
 
 # -- permissions.shell.executables (PR C2) --------------------------------------

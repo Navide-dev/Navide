@@ -90,6 +90,7 @@ simply missing at runtime.
 | Read or write workspace files | `permissions.system: ["fs"]`, `fs.*` capabilities; narrow with `permissions.scopes.fs` | [navide-plans](https://github.com/Navide-dev/navide-plans) (scoped `fs`) |
 | Run a command | `permissions.shell: "allowlist"` (git, gh, glab) or `{"mode": "allowlist", "executables": ["npm"]}` for other executables, then `shell.run` | [navide-git](https://github.com/Navide-dev/navide-git); spec, "Declared executables" |
 | Call a web API from the view | `permissions.network: {"hosts": ["api.example.com"]}`, then `fetch` in the view | spec, "Network hosts" |
+| Call a web API from the backend (0.2.53) | add `"backend": true` to `permissions.network`, then the bridge port `network` (`fetch`, `websocket_open`) | spec, "Backend network" |
 | Drive an AI CLI pane | `permissions.system: ["aiCli"]` | [navide-git](https://github.com/Navide-dev/navide-git) |
 | Open real web pages | `permissions.system: ["web"]` (disclosed as high risk) | [navide-browser](https://github.com/Navide-dev/navide-browser) |
 | Remember settings or view state | `createPluginViewState(key, fallback)` from `@navide/plugin-sdk` (keeps state across reloads), or `storage.get` / `storage.set`; no permission to declare | spec, "SDK interface" and "Host-managed storage partitions" |

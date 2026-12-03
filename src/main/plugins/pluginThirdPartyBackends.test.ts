@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { appContainerName } from './pluginBackendSandboxWindows'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
@@ -6,8 +6,9 @@ import { SUPPORTED_LOCALES } from '../hostLocale'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BackendPluginError } from './pluginBackendSupervisor'
 import { PlansBridgeError, type PlansBridgeContext, type PlansFilesystemPort } from './plansBridge'
-import { SANDBOX_EXEC_PATH, type BackendSandboxProbe } from './pluginBackendSandbox'
+import { SANDBOX_EXEC_PATH, appContainerCapabilities, type BackendSandboxProbe } from './pluginBackendSandbox'
 import { NativeBackendStore } from './pluginNativeBackendStore'
+import { firstPartyBridgePorts } from './pluginFirstPartyBackends'
 import { OwnerOnlyJsonPersistence } from './ownerOnlyJsonPersistence'
 import { isWindows } from '../../shared/osplat'
 import {
@@ -38,7 +39,7 @@ import {
 
 const DARWIN: BackendSandboxProbe = { platform: 'darwin', sandboxExec: () => SANDBOX_EXEC_PATH, bubblewrap: () => null }
 
-function manifest(overrides: { system?: string[]; shell?: string; methods?: string[] } = {}) {
+function manifest(overrides: { system?: string[]; shell?: string; methods?: string[]; network?: Record<string, unknown> } = {}) {
   return {
     schemaVersion: 2,
     apiVersion: '^1.0.0',
@@ -49,6 +50,7 @@ function manifest(overrides: { system?: string[]; shell?: string; methods?: stri
     permissions: {
       ...(overrides.system ? { system: overrides.system } : {}),
       ...(overrides.shell ? { shell: overrides.shell } : {}),
+      ...(overrides.network ? { network: overrides.network } : {}),
     },
     marketplace: { description: 'Index files.', license: 'MIT' },
     contributes: {
@@ -167,6 +169,43 @@ describe('thirdPartyBackendLaunchSpec', () => {
     expect(backendPermissionsKey(spec)).toBe(
       '{"system":["fs"],"shell":null,"methods":["files.search"],"events":["files.indexProgress"]}',
     )
+  })
+
+  // 0.2.53 backend network: a package that does not declare
+  // permissions.network.backend projects exactly what it did before.
+  it('keeps the projection and consent key of a package without network.backend exactly as before', () => {
+    for (const network of [undefined, { hosts: ['api.example.com'] }]) {
+      const spec = writePackage({ system: ['fs'], shell: 'allowlist', ...(network ? { network } : {}) })
+      expect(spec.approvedBridgePorts).toEqual(['filesystem', 'shell'])
+      expect(spec.thirdParty).not.toHaveProperty('networkHosts')
+      expect(backendPermissionsKey(spec)).toBe(
+        '{"system":["fs"],"shell":"allowlist","methods":["files.search"],"events":["files.indexProgress"]}',
+      )
+    }
+  })
+
+  it('projects the network port and binds the consent to the hosts for network.backend', () => {
+    const spec = writePackage({ system: ['fs'], network: { hosts: ['b.example.com', 'a.example.com'], backend: true } })
+    expect(spec.approvedBridgePorts).toEqual(['filesystem', 'network'])
+    expect(spec.thirdParty.networkHosts).toEqual(['b.example.com', 'a.example.com'])
+    expect(backendPermissionsKey(spec)).toBe(
+      '{"system":["fs"],"shell":null,"methods":["files.search"],"events":["files.indexProgress"],"networkHosts":["a.example.com","b.example.com"]}',
+    )
+  })
+
+  it('leaves every official plugin without backend network', () => {
+    const fixtures = join(process.cwd(), 'tests', 'fixtures')
+    const manifests = readdirSync(fixtures)
+      .filter((name) => name.startsWith('navide-'))
+      .map((name) => join(fixtures, name, 'manifest.json'))
+      .filter((path) => existsSync(path))
+    expect(manifests.length).toBeGreaterThanOrEqual(4)
+    for (const path of manifests) {
+      const raw = JSON.parse(readFileSync(path, 'utf8'))
+      expect(raw.permissions?.network?.backend, path).toBeUndefined()
+      // A first-party backend is projected from its own port list, never the network port.
+      expect(firstPartyBridgePorts(raw.id) ?? [], path).not.toContain('network')
+    }
   })
 
   it('never projects a backend that declares no methods', () => {
@@ -513,6 +552,48 @@ describe('Windows without its sandbox', () => {
     expect(allow).not.toHaveBeenCalled()
     expect(spawnImpl).not.toHaveBeenCalled()
     expect(await instance.preflightAdmission(windowsSpec)).toBeNull()
+  })
+})
+
+// 0.2.53 backend network on Windows: the Host bridge, never a sandbox opening.
+describe('backend network under the Windows sandbox', () => {
+  it('grants the AppContainer no capability for a package that declares network.backend', () => {
+    const spec = writePackage({ system: ['fs'], network: { hosts: ['api.example.com'], backend: true } })
+    expect(spec.approvedBridgePorts).toContain('network')
+    // The launch never asks the sandbox for network: the child stays off it.
+    expect(appContainerCapabilities({})).toEqual([])
+    expect(appContainerCapabilities({ network: 'none' })).toEqual([])
+  })
+
+  it('serves the network port through the bridge of a Windows admission', async () => {
+    const run = vi.fn(async () => ({ status: 204 }))
+    const probe: BackendSandboxProbe = {
+      platform: 'win32', sandboxExec: () => null, bubblewrap: () => null, windowsSandbox: () => 'C:\\bin\\navide-sandbox.exe',
+    }
+    const { instance } = controller({ promptConsent: allow, probe, networkPort: () => ({ run }), digestBackend: async () => 'digest' })
+    const spec = writePackage({ network: { hosts: ['api.example.com'], backend: true } })
+    const admission = await instance.admit(spec).catch((error: unknown) => error)
+    // Admission itself is C1's; whichever way the sandbox paths resolve on this
+    // host, the bridge it hands the supervisor is the same dispatcher.
+    const dispatcher = admission instanceof Error
+      ? (instance as unknown as { packageBridgeDispatcher(spec: ThirdPartyLaunchSpec): { dispatch: Function } }).packageBridgeDispatcher(spec)
+      : (admission as { bridgeDispatcher: { dispatch: Function } }).bridgeDispatcher
+    if (admission instanceof Error) store.grantConsent('acme.indexer', { binarySha256: 'digest', permissionsKey: backendPermissionsKey(spec), packageVersion: '1.0.0' })
+    const call = {
+      id: 'bridge:1', origin: { kind: 'call' as const, requestId: 'r' }, port: 'network' as never, operation: 'fetch',
+      arguments: { url: 'https://api.example.com/' },
+    }
+    const ctx = {
+      runtime: {
+        pluginId: 'acme.indexer', packageVersion: '1.0.0', workspaceId: 'ws', instanceId: 'i',
+        contributionKey: 'k', hostWindowId: 'w', initiator: { kind: 'user', id: 'u' } as never,
+      },
+      requestId: 'bridge:1', signal: new AbortController().signal, emit: vi.fn(),
+    }
+    await expect(dispatcher.dispatch(call, ctx)).resolves.toEqual({ status: 204 })
+    expect(run).toHaveBeenCalledWith(
+      { pluginId: 'acme.indexer', packageVersion: '1.0.0', hosts: ['api.example.com'] }, 'fetch', { url: 'https://api.example.com/' }, ctx,
+    )
   })
 })
 
@@ -1077,6 +1158,33 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
       await expect(admission.bridgeDispatcher.dispatch(upload, context(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
       expect(dispatch).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('denies the network port to a package without network.backend, and never calls the Host network', async () => {
+    const run = vi.fn(async () => ({ status: 200 }))
+    for (const network of [undefined, { hosts: ['api.example.com'] }]) {
+      const { instance } = controller({ promptConsent: allow, networkPort: () => ({ run }) })
+      const admission = await instance.admit(writePackage({ system: ['fs'], ...(network ? { network } : {}) }), root)
+      await expect(admission.bridgeDispatcher.dispatch(request('network', 'fetch'), context(root)))
+        .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    }
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('forwards a declared backend network call with the declared hosts; refuses agents and a revoked consent', async () => {
+    const run = vi.fn(async () => ({ status: 200 }))
+    const { instance } = controller({ promptConsent: allow, networkPort: () => ({ run }) })
+    const spec = writePackage({ system: ['fs'], network: { hosts: ['api.example.com'], backend: true } })
+    const admission = await instance.admit(spec, root)
+    await expect(admission.bridgeDispatcher.dispatch(request('network', 'fetch'), context(root))).resolves.toEqual({ status: 200 })
+    expect(run).toHaveBeenCalledWith(
+      { pluginId: 'acme.indexer', packageVersion: '1.0.0', hosts: ['api.example.com'] }, 'fetch', { rel_path: 'a.txt' }, expect.anything(),
+    )
+    const agent = { ...context(root), runtime: { ...context(root).runtime, initiator: { kind: 'agent', id: 'a', source: 'mcp' } as never } }
+    await expect(admission.bridgeDispatcher.dispatch(request('network', 'fetch'), agent)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    store.revokeConsent('acme.indexer')
+    await expect(admission.bridgeDispatcher.dispatch(request('network', 'fetch'), context(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    expect(run).toHaveBeenCalledTimes(1)
   })
 
   it('denies the filesystem to a package that did not declare fs', async () => {
@@ -1760,6 +1868,26 @@ describe('native backend consent text', () => {
         expect(paragraph, `${locale} ${index}`).not.toBe(nativeBackendWebPortText({ ...prompt, upload: true }).detail.split('\n\n')[index])
       }
     }
+  })
+
+  it('names the hosts a backend with network.backend may reach, and no longer says it has no network', () => {
+    const plain = nativeBackendConsentText({ ...base, system: [] }).detail
+    expect(plain).toContain('it has no network access')
+    const prompt = { ...base, system: [], networkHosts: ['b.example.com', 'a.example.com'] }
+    const detail = nativeBackendConsentText(prompt).detail
+    expect(detail).toContain('connect, through Navide, to a.example.com, b.example.com')
+    expect(detail).not.toContain('it has no network access')
+    expect(nativeBackendConsentText(prompt, 'zh-TW').detail).toContain('透過 Navide 連到 a.example.com、b.example.com')
+    expect(nativeBackendConsentText(prompt, 'ja-JP').detail).toContain('a.example.com、b.example.com')
+    expect(detail).not.toContain('every service and port')
+  })
+
+  it('says every port of a declared localhost or IPv4 address is reachable (C2 review item b)', () => {
+    const prompt = { ...base, system: [], networkHosts: ['api.example.com', 'localhost', '10.0.0.5'] }
+    expect(nativeBackendConsentText(prompt).detail)
+      .toContain('For 10.0.0.5, localhost, that includes every service and port on this computer or at that address.')
+    expect(nativeBackendConsentText(prompt, 'zh-TW').detail).toContain('10.0.0.5、localhost 包含這台電腦或該位址上的所有服務與連接埠。')
+    expect(nativeBackendConsentText(prompt, 'ja-JP').detail).toContain('10.0.0.5、localhost では')
   })
 
   // Plan B D-g: localized, with the methods listed.

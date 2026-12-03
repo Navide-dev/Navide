@@ -1,9 +1,35 @@
 # TA-1 — Backend sandbox network access
 
-Status: assessment, 0.2.39. No backend network access is implemented in this
-version. The view-side declaration (`permissions.network.hosts`, enforced by
-the frame CSP; called C1 below) is implemented and is the shape any backend
-version must reuse.
+Status: assessment, 0.2.39; **implemented in 0.2.53 as option B** (API
+1.5.0): a package opts in with `permissions.network.backend: true`, the Host's
+bridge port `network` serves `fetch` and outbound WebSocket
+(`websocket_open` / `websocket_send` / `websocket_close`) to the declared
+hosts, and the sandbox profiles are unchanged. The shipped contract is
+[plugin-development-v2.md, "Backend network"](../plugin-development-v2.md#backend-network-permissionsnetworkbackend). The VM round is
+[c2-backend-network-vm-verification.md](c2-backend-network-vm-verification.md).
+Decisions taken for 0.2.53 on the open questions below: (1) B ships; (2) a
+declared `localhost` or IPv4 literal is allowed and disclosed as highest; a
+declared DNS name never reaches a loopback, link-local, unspecified or
+multicast address, while private LAN ranges are reached as declared;
+(3) Activity keeps the host only; (4) one level, highest. Unlike the view
+path, the backend path enforces the declared hosts (there is no earlier
+behaviour to keep: it had no network at all). Agent-initiated calls are
+refused until an Execution Policy namespace covers them. WebSocket is
+covered in the first version, decided for the channel bridge (C3). The
+independent review of the first implementation added: IP literals in a URL
+are checked before connecting (Node skips the lookup for them) and a wildcard
+never admits a local one; link-local and metadata addresses are refused even
+when declared, and the manifest refuses declaring them or a wildcard over a
+numeric label; embedded-IPv4 IPv6 forms are judged as IPv4; redirect and
+failed responses are closed; a WebSocket pauses under backlog
+(backpressure); fetches of one package queue past 16 in flight; the
+resolver's URL keeps the declared host, secrets are bound to hosts by the
+resolver and redacted in encoded forms too; ports are not restricted, and a
+declared `localhost` or IPv4 address is disclosed as every port on it.
+
+The original assessment follows. The view-side declaration
+(`permissions.network.hosts`, enforced by the frame CSP; called C1 below) is
+the shape the backend version reuses.
 
 ## Scope
 

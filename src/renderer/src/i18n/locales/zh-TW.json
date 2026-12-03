@@ -11931,6 +11931,8 @@
       "ui": "顯示自己的畫面",
       "agentTools": "提供 agent 可呼叫的工具（唯讀 {read} 個、寫入 {write} 個）",
       "network": "它的畫面（view）可以連到：{hosts}",
+      "networkBackend": "它的後端可以透過 Navide 連到：{hosts}",
+      "networkBackendAllPorts": "{hosts} 包含這台電腦或該位址上的所有服務與連接埠",
       "noPermissions": "沒有宣告任何權限"
     },
     "scan": {

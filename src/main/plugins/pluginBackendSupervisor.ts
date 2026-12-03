@@ -129,6 +129,9 @@ export interface BackendPluginLaunchSpec {
     /** 0.2.53 (G8): the manifest asks for no sandbox. Disclosed only: a
      *  third-party backend always runs in the sandbox. */
     sandboxRequest?: 'none'
+    /** 0.2.53 backend network: `permissions.network.hosts`, present only when
+     *  the manifest also declares `permissions.network.backend`. */
+    networkHosts?: readonly string[]
   }
 }
 
@@ -828,6 +831,11 @@ function executionPolicyNamespaceForBridgePort(
     case 'shell':
       // The agent shell policy is judged on the command itself, like shell.run.
       return 'shell'
+    case 'network':
+      // C2: no agent Execution Policy namespace covers backend network yet, so
+      // an agent-initiated call is refused at the gate below (as for shell
+      // before its policy existed); user-initiated calls are served.
+      return undefined
     case 'workspace-storage':
     case 'terminal':
     case 'agent-messaging':
@@ -2363,7 +2371,9 @@ export class PluginBackendSupervisor {
         : { authorizedPlanRoot: originBinding.authorizedPlanRoot }),
       controller,
     }
-    if (request.operation !== 'watch') {
+    // A filesystem watch and a backend WebSocket (C2) live until cancelled or
+    // closed; every other request has the bridge timeout.
+    if (request.operation !== 'watch' && !(request.port === 'network' && request.operation === 'websocket_open')) {
       pending.timeoutTimer = setTimeout(
         () => this.timeoutBridgeRequest(request.id),
         this.bridgeTimeoutMs,
@@ -2382,6 +2392,10 @@ export class PluginBackendSupervisor {
       signal: controller.signal,
       emit: (event, payload): void => {
         this.sendBridgeEvent(pending, event, payload)
+      },
+      eventBacklog: {
+        bytes: () => generation.outputNotificationBytes,
+        drained: () => this.waitForDrain(generation),
       },
     }
     void (async (): Promise<void> => {

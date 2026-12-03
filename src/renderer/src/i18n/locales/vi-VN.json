@@ -11931,6 +11931,8 @@
       "ui": "Hiển thị chế độ xem riêng",
       "agentTools": "Cung cấp công cụ cho agent gọi ({read} chỉ đọc, {write} có ghi)",
       "network": "Các chế độ xem của nó có thể kết nối tới: {hosts}",
+      "networkBackend": "Backend của nó có thể kết nối qua Navide tới: {hosts}",
+      "networkBackendAllPorts": "với {hosts}, phạm vi này gồm mọi dịch vụ và cổng trên máy tính này hoặc tại địa chỉ đó",
       "noPermissions": "Không khai báo quyền nào"
     },
     "scan": {
