@@ -740,4 +740,22 @@ describe('PluginAgentToolsHost agent-instruction fragments (0.2.53)', () => {
     await h.host.refresh()
     expect(h.sent).toEqual([])
   })
+
+  it('sends the Plans fragment as bundled without listing its tools or opening a method (P2)', async () => {
+    const plans: AgentToolPackage = {
+      pluginId: 'navide.plans', packageVersion: '1.2.1', packageDir: '/plans',
+      thirdParty: {
+        name: 'Plans', system: ['fs', 'ui', 'aiCli'], agentInstructions: 'Use plan_create for plans.',
+        agentTools: [tool('plan_list', 'plans.list')],
+      },
+    }
+    const other: AgentToolPackage = { ...plans, pluginId: 'acme.plans' }
+    const h = harness({ listInstructionPackages: () => [plans, other] }, { enabled: true })
+    await h.host.refresh()
+    expect(h.sent.at(-1)?.instructions).toEqual([
+      { pluginId: 'navide.plans', pluginVersion: '1.2.1', bundled: true, text: 'Use plan_create for plans.' },
+    ])
+    expect(h.sent.at(-1)?.tools.some((entry) => entry.pluginId === 'navide.plans')).toBe(false)
+    expect([...h.methods.keys()].some((key) => key.startsWith('navide.plans@'))).toBe(false)
+  })
 })

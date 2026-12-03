@@ -27,6 +27,7 @@ CATALOG_ADDRESSES = frozenset({
     "agents.turnEnded",
     "aiCli.cancelStart",
     "aiCli.complete",
+    "aiCli.dispatch",
     "aiCli.exited",
     "aiCli.generateCommitMessage",
     "aiCli.getEditorProfile",

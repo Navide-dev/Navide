@@ -14,6 +14,7 @@ import { AGENTS_EVENTS } from '../../../packages/plugin-contracts/src/agents'
 import { validateInterPluginCallRequest } from './pluginInterCall'
 import { SECRETS_METHODS, validateSecretsRequest } from './pluginSecrets'
 import { AGENT_NOTIFY_METHODS, validateAgentNotifyRequest } from './agentNotify'
+import { validateAiCliDispatchRequest } from './aiCliDispatch'
 
 /** Public Manifest v2 capability catalog used by the Host broker.
  *
@@ -419,6 +420,8 @@ export const PUBLIC_CAPABILITY_CATALOG: Readonly<Record<string, PublicCapability
     isRecord(value) && hasOnlyKeys(value, ['terminalView']) &&
     (value.terminalView === undefined || typeof value.terminalView === 'boolean')),
   'aiCli.readTerminalView': aiCliMethod('aiCli.readTerminalView', validateEmptyRequest),
+  // The Host asks the user before every dispatch (aiCliDispatch.ts).
+  'aiCli.dispatch': aiCliMethod('aiCli.dispatch', validateAiCliDispatchRequest),
   'aiCli.listMentionTargets': aiCliMethod('aiCli.listMentionTargets', validateSessionRequest),
   'aiCli.saveClipboardImage': aiCliMethod('aiCli.saveClipboardImage', (value): value is Record<string, unknown> =>
     requestWithString('sessionId', value, ['bytes', 'mediaType']) &&

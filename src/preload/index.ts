@@ -1210,6 +1210,21 @@ contextBridge.exposeInMainWorld('agentTeam', {
   }): void => {
     ipcRenderer.send('plans:execution-result', args)
   },
+  // Main-window side receiver for a package's aiCli.dispatch, which the user
+  // has already confirmed in the Host. Returns a disposer.
+  onAiCliDispatch: (
+    handler: (args: { id: string; workspace_path: string; agent_key: string; prompt: string }) => void
+  ): (() => void) => {
+    const listener = (
+      _event: unknown,
+      args: { id: string; workspace_path: string; agent_key: string; prompt: string }
+    ): void => handler(args)
+    ipcRenderer.on('aiCli:dispatch', listener)
+    return () => ipcRenderer.removeListener('aiCli:dispatch', listener)
+  },
+  reportAiCliDispatchResult: (args: { id: string; ok: boolean; reason?: string }): void => {
+    ipcRenderer.send('aiCli:dispatch-result', args)
+  },
   // Plan-window side receiver for the dispatch outcome. Returns a disposer.
   onPlanExecutionResult: (
     handler: (args: { workspace_path: string; rel_path: string; ok: boolean; reason?: string }) => void
