@@ -2,6 +2,12 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Windows plugin backend sandbox (0.2.53): third-party plugins can now bring a native backend and agent tools on Windows, as on macOS and Linux. Each backend runs inside a Windows AppContainer and a Job Object, started by the new bundled `navide-sandbox.exe` helper: it can read its own package and read and write only its private data directory, cannot reach your user profile, `%APPDATA%` (Navide's own data, the plugin store and the trust store), other plugins' data or other processes, has no network at all (loopback included), and everything it starts stays in the job and stops with it. The resource watchdog reads the job's processes, so memory and CPU notices work on Windows too. A machine where AppContainer cannot be used, or a build without the helper, keeps today's behavior: the backend does not start, and Settings says it cannot run safely on this system. Official plugins, the core and macOS and Linux are unchanged.
+
 ## [0.2.52] — 2026-12-02
 
 ### Added

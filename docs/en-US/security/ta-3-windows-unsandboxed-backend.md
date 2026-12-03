@@ -1,7 +1,19 @@
 # TA-3 — Windows backends without a sandbox
 
-Status: assessment, 0.2.39. Nothing is implemented in this version; on
-Windows third-party backends stay unavailable and the disclosure card says so.
+Status: assessment 0.2.39; option A implemented in 0.2.53 (C1). Third-party
+backends run on Windows under `navide-sandbox.exe` (native/navide-sandbox,
+src/main/plugins/pluginBackendSandboxWindows.ts): AppContainer with no
+capabilities, read+execute on the package, modify on the data directory, a
+Job Object with kill-on-close, no breakaway and UI limits, and only the
+helper's stdio inherited. `resolveBackendSandbox` answers `kind:
+'appcontainer'` only when the helper ships with the build and its probe run
+succeeds; otherwise the existing refusal stands (no option B). The helper is
+code-signed with the installer when Windows signing is in place; until then
+it is trusted by location (the install's resources/bin). Live verification:
+the `sandbox-helper` CI job runs `navide-sandbox selftest` on windows-latest,
+and the Windows VM round follows
+docs/en-US/security/windows-sandbox-vm-verification.md. First-party backends
+are unchanged (open question 2 stays open).
 
 ## Scope
 

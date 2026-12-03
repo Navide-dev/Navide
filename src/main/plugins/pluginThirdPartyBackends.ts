@@ -4,7 +4,7 @@ import type { AgentToolPackage } from './pluginAgentToolsHost'
 import { createReadStream, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { readdir, readlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type { ChildProcessWithoutNullStreams, SpawnOptions } from 'node:child_process'
 import {
   BackendPluginError,
@@ -32,6 +32,7 @@ import {
   sandboxedSpawnProcess,
   type BackendSandboxProbe,
 } from './pluginBackendSandbox'
+import { createAppContainerWatchdogDeps } from './pluginBackendSandboxWindows'
 import {
   killEscapedSandboxProcesses,
   defaultStdoutPendingThreshold,
@@ -895,7 +896,7 @@ const PACKAGE_FS_WRITE_OPERATIONS = new Set([
 function canonicalSandboxPaths(spec: ThirdPartyLaunchSpec, dataDir: string) {
   const packageDir = realpathSync(spec.packageDir)
   const entryFile = realpathSync(spec.entryFile)
-  if (!entryFile.startsWith(`${packageDir}/`)) {
+  if (!entryFile.startsWith(`${packageDir}${sep}`)) {
     throw unavailable('backend entry resolves outside its package')
   }
   return { packageDir, dataDir, entryFile }
@@ -1108,9 +1109,15 @@ export class ThirdPartyBackendController {
     if (!resolved.available) throw unavailable(resolved.reason, 'sandbox-unavailable')
     const spawnSandboxed = sandboxedSpawnProcess(resolved, paths, this.options.spawnImpl)
     const identity = sandboxIdentity(paths.packageDir, canonicalDataDir)
+    // AppContainer: everything the backend starts is in the helper's job,
+    // which cannot be left and dies with the helper, so there is nothing to
+    // kill after the exit and no escapee to sweep (and no `ps` to ask).
+    const appContainer = resolved.kind === 'appcontainer' ? resolved : null
     const killSandbox = this.options.killSandbox ?? ((rootPid, id) => {
-      killSandboxProcessesSync(rootPid, id)
+      if (!appContainer) killSandboxProcessesSync(rootPid, id)
     })
+    const sweepEscapees = this.options.sweepEscapees ??
+      (appContainer ? () => Promise.resolve([]) : killEscapedSandboxProcesses)
 
     const workspaceRoot = (
       spec.thirdParty.system.includes('fs') || spec.thirdParty.shell === 'allowlist' ||
@@ -1141,7 +1148,13 @@ export class ThirdPartyBackendController {
           }
           const watch: BackendResourceWatch = this.options.watchResources
             ? this.options.watchResources(rootPid, canonicalDataDir, report, notify)
-            : watchBackendResources(rootPid, canonicalDataDir, report, undefined, undefined, identity, notify)
+            : watchBackendResources(
+                rootPid, canonicalDataDir, report, undefined,
+                appContainer?.container
+                  ? createAppContainerWatchdogDeps(appContainer.command, appContainer.container, rootPid)
+                  : undefined,
+                identity, notify,
+              )
           this.runningWatches.set(watch, spec)
           // Registered before the supervisor's own listener, so the whole
           // sandbox is gone before a stop, idle close or quit completes.
@@ -1159,7 +1172,7 @@ export class ThirdPartyBackendController {
         // Processes left over from an earlier launch (or an earlier Host run)
         // that escaped to launchd are removed before a new child starts,
         // without blocking the main thread.
-        await (this.options.sweepEscapees ?? killEscapedSandboxProcesses)(identity)
+        await sweepEscapees(identity)
         this.assertAdmissible(spec)
         const digest = await this.digestBackend(spec)
         // The switches may have changed while the package was being hashed.

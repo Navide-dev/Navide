@@ -580,6 +580,42 @@ jobs:
           build/hello/navide-hello.exe verify not-a-window message
           test $? -eq 2 || exit 1
 
+  # The third-party backend sandbox helper: it must build, its unit tests must
+  # pass, and the live escape suite must find the backend contained (files,
+  # network including loopback, other processes, job breakaway and kill).
+  sandbox-helper:
+    name: Windows backend sandbox helper
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/navide-sandbox
+      - name: Unit tests
+        run: cargo test --locked --manifest-path native/navide-sandbox/Cargo.toml
+      - name: Build
+        shell: bash
+        env:
+          NAVIDE_SANDBOX_REQUIRED: '1'
+        run: node scripts/build-sandbox.mjs
+      - name: Probe and escape suite
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'navide-sandbox'
+          $canary = Join-Path $env:USERPROFILE 'navide-sandbox-canary.txt'
+          $outside = Join-Path $env:USERPROFILE 'navide-sandbox-outside'
+          New-Item -ItemType Directory -Force -Path $root, $outside | Out-Null
+          Set-Content -Path $canary -Value 'canary'
+          & build/sandbox/navide-sandbox.exe probe --dir (Join-Path $root 'probe')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & build/sandbox/navide-sandbox.exe selftest --dir (Join-Path $root 'selftest') --outside-read $canary --outside-write $outside
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
   registry:
     name: Marketplace registry and contract checks
     runs-on: ubuntu-latest
@@ -619,7 +655,7 @@ jobs:
     # except a group the path filter (the changes job) chose not to run.
     name: Lint and test
     if: ${{ always() }}
-    needs: [changes, static, frontend, build-artifacts, pnpm-lockfile, backend, registry, dependency-audit, stt-sidecar, hello-helper]
+    needs: [changes, static, frontend, build-artifacts, pnpm-lockfile, backend, registry, dependency-audit, stt-sidecar, hello-helper, sandbox-helper]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -636,6 +672,7 @@ jobs:
           AUDIT_RESULT: ${{ needs['dependency-audit'].result }}
           STT_RESULT: ${{ needs['stt-sidecar'].result }}
           HELLO_RESULT: ${{ needs['hello-helper'].result }}
+          SANDBOX_RESULT: ${{ needs['sandbox-helper'].result }}
           RUN_FRONTEND: ${{ needs.changes.outputs.frontend }}
           RUN_BACKEND: ${{ needs.changes.outputs.backend }}
         run: |
@@ -656,3 +693,4 @@ jobs:
           check dependency-audit "$AUDIT_RESULT"
           check stt-sidecar "$STT_RESULT"
           check hello-helper "$HELLO_RESULT"
+          check sandbox-helper "$SANDBOX_RESULT"

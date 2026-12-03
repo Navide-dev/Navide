@@ -251,6 +251,8 @@ import {
   type NativeBackendStatus,
   stdoutPendingOf,
 } from './plugins/pluginThirdPartyBackends'
+import { createHostSandboxProbe } from './plugins/pluginBackendSandbox'
+import { windowsSandboxHelperPath } from './plugins/pluginBackendSandboxWindows'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -1433,6 +1435,11 @@ const thirdPartyBackends = new ThirdPartyBackendController({
     Promise.resolve(developerFolderBackendDigest(pluginDeveloperModeStore.folders(), spec))
       .then((digest) => digest ?? packageContentDigest(spec.packageDir)),
   dataRoot: join(nativeBackendRoot, 'data'),
+  // C1: on Windows the sandbox is the bundled AppContainer helper, probed once.
+  probe: createHostSandboxProbe(process.platform, {
+    windowsHelperPath: () => windowsSandboxHelperPath(app.isPackaged, process.resourcesPath, app.getAppPath()),
+    windowsProbeDir: join(nativeBackendRoot, 'sandbox-probe'),
+  }),
   filesystemPort: () => frontendPluginManager.createWorkspaceFilesystemPort(),
   shellPort: () => frontendPluginManager.createThirdPartyShellPort(),
   agentsPort: () => frontendPluginManager.createThirdPartyAgentsPort(),
