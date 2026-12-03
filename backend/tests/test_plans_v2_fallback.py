@@ -64,6 +64,29 @@ async def test_read_recovery_requires_the_exact_host_disposition(
 
 
 @pytest.mark.asyncio
+async def test_every_core_fallback_is_logged(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _route_failure(monkeypatch, {
+        "ok": False,
+        "error": {"code": "BACKEND_UNAVAILABLE", "message": "child unavailable"},
+        "recoveryDisposition": _SAFE_RECOVERY,
+    })
+
+    with caplog.at_level("WARNING", logger=plan_tools.__name__):
+        result = await plan_tools._host_agent_plan_call(
+            Caller(kind="host"), "/workspace", "plans.create", {"name": "x"},
+        )
+
+    assert result is plan_tools._NO_HOST_ROUTE
+    lines = [r.getMessage() for r in caplog.records if r.name == plan_tools.__name__]
+    assert lines == [
+        "plans core fallback: Host could not dispatch plans.create (BACKEND_UNAVAILABLE) after restart and retry"
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("error_code", [
     "BACKEND_UNAVAILABLE",
     "host_timeout",
