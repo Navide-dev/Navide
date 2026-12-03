@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parseDevFolderDeepLink } from '../../../src/shared/deepLink'
 import {
   BUILD_MARKER,
+  devLinkFor,
   disclosureLines,
   loadedDeveloperFolder,
   navideDevLink,
@@ -64,6 +65,18 @@ describe('navide-plugin dev link', () => {
     expect(parseDevFolderDeepLink(link)).toEqual({ ok: true, target: { kind: 'dev-folder', path: directory } })
   })
 
+  it('refuses a path whose encoded link Navide would not accept, saying the path is too long', () => {
+    // Each non-ASCII character encodes to 9 link characters: 500 of them pass
+    // the 1024-character path limit but not the 4096-character link limit.
+    const path = `/Users/me/${'資'.repeat(500)}`
+    expect(path.length).toBeLessThanOrEqual(1024)
+    expect(() => devLinkFor(path)).toThrow(/too long for Navide to open: the link is 4\d{3} characters encoded \(at most 4096\)/)
+    expect(() => devLinkFor(`/${'a'.repeat(1100)}`)).toThrow(/the path 1101 characters \(at most 1024\)/)
+    const longest = `/${'a'.repeat(1023)}`
+    expect(parseDevFolderDeepLink(devLinkFor(longest)).ok).toBe(true)
+    expect(() => devLinkFor('//host/share')).toThrow(/network folder/)
+  })
+
   it('refuses a file or a missing folder', () => {
     const directory = plugin()
     expect(() => navideDevLink(join(directory, 'manifest.json'))).toThrow(/is not a folder/)
@@ -96,8 +109,12 @@ describe('navide-plugin dev status channel', () => {
   it('is optional and accepts only the local external client URL', () => {
     expect(statusEndpoint({})).toBeNull()
     expect(statusEndpoint({ NAVIDE_MCP_URL: endpoint })).toBe(endpoint)
-    expect(() => statusEndpoint({ NAVIDE_MCP_URL: `https://example.com/plan-mcp?client=external&t=${fakeToken}` })).toThrow(/127\.0\.0\.1/)
+    expect(() => statusEndpoint({ NAVIDE_MCP_URL: `https://example.com/plan-mcp?client=external&t=${fakeToken}` })).toThrow(/loopback/)
     expect(() => statusEndpoint({ NAVIDE_MCP_URL: 'http://127.0.0.1:7777/plan-mcp' })).toThrow(/external client URL/)
+    for (const host of ['localhost', '[::1]']) {
+      const url = `http://${host}:7777/plan-mcp?client=external&t=${fakeToken}`
+      expect(statusEndpoint({ NAVIDE_MCP_URL: url })).toBe(url)
+    }
   })
 
   it('finds the developer folder entry, fenced strings included', async () => {
@@ -172,6 +189,6 @@ describe('navide-plugin dev command', () => {
     const directory = plugin()
     const result = run(['dev', directory, '--no-browser'], { NAVIDE_MCP_URL: 'https://example.com/plan-mcp' })
     expect(result.status).toBe(1)
-    expect(result.stderr).toMatch(/NAVIDE_MCP_URL must be the local/)
+    expect(result.stderr).toMatch(/NAVIDE_MCP_URL must be a loopback/)
   })
 })

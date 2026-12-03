@@ -16,13 +16,30 @@ export const BUILD_MARKER = '.navide-build-complete'
 /** How long the optional status check waits for the folder to load. */
 export const STATUS_WAIT_MS = 120_000
 
+/** Longest navide://dev link the App accepts (shared/deepLink MAX_PUBLISH_LINK_LENGTH). */
+export const MAX_DEV_LINK_LENGTH = 4096
+/** Longest decoded folder path the App accepts (shared/deepLink MAX_PUBLISH_PATH_LENGTH). */
+export const MAX_DEV_PATH_LENGTH = 1024
+
 /** The navide://dev link for a folder (the App accepts a local absolute path only). */
 export function navideDevLink(directory) {
   const path = realpathSync(resolve(directory))
   if (!lstatSync(path).isDirectory()) throw new Error(`'${directory}' is not a folder`)
-  if (path.length > 1024) throw new Error('the folder path is longer than 1024 characters; move the folder to a shorter path')
+  return devLinkFor(path)
+}
+
+/** The link for an absolute local path, refused when Navide would not open it. */
+export function devLinkFor(path) {
   if (/^[\\/]{2}/.test(path)) throw new Error('a network folder cannot be loaded; copy it to a local disk')
-  return `navide://dev?path=${encodeURIComponent(path)}`
+  const link = `navide://dev?path=${encodeURIComponent(path)}`
+  // Navide refuses a longer link or path without opening anything, so say so here.
+  if (link.length > MAX_DEV_LINK_LENGTH || path.length > MAX_DEV_PATH_LENGTH) {
+    throw new Error(
+      `the folder path is too long for Navide to open: the link is ${link.length} characters encoded (at most ${MAX_DEV_LINK_LENGTH}) ` +
+      `and the path ${path.length} characters (at most ${MAX_DEV_PATH_LENGTH}); move the folder to a shorter path`,
+    )
+  }
+  return link
 }
 
 /** What the manifest declares, as lines: shown only, nothing is granted here. */
@@ -51,7 +68,7 @@ export function runBuild(directory, command, spawn = spawnSync) {
 /**
  * The optional status channel: Navide's MCP endpoint with the external
  * credential the user turned on (Settings → MCP), given as NAVIDE_MCP_URL.
- * Loopback http only, so the credential never leaves this machine. Returns
+ * Loopback http only (127.0.0.1, localhost or [::1]), so the credential never leaves this machine. Returns
  * null when it is not configured.
  */
 export function statusEndpoint(env = process.env) {
@@ -64,7 +81,7 @@ export function statusEndpoint(env = process.env) {
     throw new Error('NAVIDE_MCP_URL is not a URL')
   }
   if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
-    throw new Error('NAVIDE_MCP_URL must be the local http://127.0.0.1 address Settings → MCP shows')
+    throw new Error('NAVIDE_MCP_URL must be a loopback http address (127.0.0.1, localhost or [::1]), as Settings → MCP shows')
   }
   if (url.searchParams.get('client') !== 'external' || !url.searchParams.get('t')) {
     throw new Error('NAVIDE_MCP_URL must be the external client URL from Settings → MCP (…?client=external&t=…)')

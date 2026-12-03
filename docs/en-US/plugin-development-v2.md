@@ -297,7 +297,9 @@ permission and is never the Host:
 3. It prints what the manifest declares (`permissions` and `backend`), for
    disclosure only.
 4. It opens `navide://dev?path=<absolute folder>` (`--no-browser` only prints
-   it). Any web page can open such a link, so Navide only shows a notice with
+   it). A folder whose percent-encoded link is longer than 4096 characters, or
+   whose path is longer than 1024, is refused here with that reason, since
+   Navide would not open it. Any web page can open such a link, so Navide only shows a notice with
    the full path and reads nothing until you press **Review…**; that opens its
    ordinary Developer Mode consent dialog for the folder, saying that a deep
    link started it and showing the full path, and nothing is loaded or recorded
@@ -310,9 +312,9 @@ permission and is never the Host:
    Mode off, the notice says so and offers the switch, which you turn on
    yourself.
 5. Optionally it reports when the folder has loaded: set `NAVIDE_MCP_URL` to
-   the external client URL that Settings → MCP shows (an `http://127.0.0.1`
-   address with `client=external`; nothing else is accepted, so the credential
-   stays on this machine). Without it, the check is skipped with a hint and the
+   the external client URL that Settings → MCP shows (a loopback `http`
+   address, `127.0.0.1`, `localhost` or `[::1]`, with `client=external`;
+   nothing else is accepted, so the credential stays on this machine). Without it, the check is skipped with a hint and the
    command still succeeds.
 
 From then on the real Host enforces the manifest exactly as for an installed
