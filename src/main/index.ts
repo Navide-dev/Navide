@@ -251,6 +251,8 @@ import {
   type NativeBackendStatus,
   stdoutPendingOf,
 } from './plugins/pluginThirdPartyBackends'
+import { createHostSandboxProbe } from './plugins/pluginBackendSandbox'
+import { windowsSandboxHelperPath } from './plugins/pluginBackendSandboxWindows'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -1433,6 +1435,11 @@ const thirdPartyBackends = new ThirdPartyBackendController({
     Promise.resolve(developerFolderBackendDigest(pluginDeveloperModeStore.folders(), spec))
       .then((digest) => digest ?? packageContentDigest(spec.packageDir)),
   dataRoot: join(nativeBackendRoot, 'data'),
+  // C1: on Windows the sandbox is the bundled AppContainer helper, probed once.
+  probe: createHostSandboxProbe(process.platform, {
+    windowsHelperPath: () => windowsSandboxHelperPath(app.isPackaged, process.resourcesPath, app.getAppPath()),
+    windowsProbeDir: join(nativeBackendRoot, 'sandbox-probe'),
+  }),
   filesystemPort: () => frontendPluginManager.createWorkspaceFilesystemPort(),
   shellPort: () => frontendPluginManager.createThirdPartyShellPort(),
   agentsPort: () => frontendPluginManager.createThirdPartyAgentsPort(),
@@ -2387,6 +2394,12 @@ const pluginTrustRefresh = registerPluginIpc(
     cleanupPluginStorage: async (pluginId) => {
       await pluginStorageStore.cleanupPlugin(pluginId)
       nativeBackendStore.forget(pluginId)
+      // C1: on Windows, before its data is kept, set aside or deleted, the
+      // plugin's AppContainer loses its access and its profile.
+      await thirdPartyBackends.forgetSandbox(
+        pluginId,
+        pluginDeveloperModeStore.folders().filter((folder) => folder.pluginId === pluginId).map((folder) => folder.path),
+      )
       if (pluginId === 'navide.plans') plansStorageLifecycle.clear()
       if (pluginId === MINI_IDE_PLUGIN_ID) {
         miniIdeStorageLifecycle.clear()

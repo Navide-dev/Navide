@@ -55,6 +55,7 @@
     "build:fn-key": "node scripts/build-fn-key-helper.mjs",
     "build:stt": "node scripts/build-stt.mjs",
     "build:hello": "node scripts/build-hello.mjs",
+    "build:sandbox": "node scripts/build-sandbox.mjs",
     "build:official-plugins": "pnpm run build:public-packages && pnpm run build:mini-ide && node scripts/stage-official-plugin-artifacts.mjs",
     "build:mini-ide": "vite build --config vite.mini-ide.config.ts",
     "build:plans:fixture": "node scripts/build-plans-backend.mjs",
@@ -215,6 +216,13 @@
           "to": "bin",
           "filter": [
             "navide-hello.exe"
+          ]
+        },
+        {
+          "from": "build/sandbox",
+          "to": "bin",
+          "filter": [
+            "navide-sandbox.exe"
           ]
         }
       ]

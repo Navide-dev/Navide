@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appContainerName } from './pluginBackendSandboxWindows'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -125,7 +126,7 @@ async function refusal(promise: Promise<unknown>): Promise<BackendPluginError> {
 // These suites drive the macOS/Linux admission path with a mocked sandbox
 // probe and real package directories under the host's temp directory. On a
 // Windows host those paths are not POSIX paths and admission is refused
-// before any of it (covered by the 'Windows (unsupported in v1)' suite).
+// before any of it (covered by the 'Windows without its sandbox' suite).
 const POSIX_SANDBOX_SKIPPED = isWindows()
 
 describe('thirdPartyBackendLaunchSpec', () => {
@@ -483,7 +484,7 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('admission', () => {
   })
 })
 
-describe('Windows (unsupported in v1)', () => {
+describe('Windows without its sandbox', () => {
   // Host-independent: a Windows spec with Windows paths, as the Host builds it there.
   const root = win32.join('C:\\', 'Users', 'me', 'AppData', 'Roaming', 'Navide')
   const windowsSpec = {
@@ -501,15 +502,51 @@ describe('Windows (unsupported in v1)', () => {
   } as ThirdPartyLaunchSpec
   const WINDOWS: BackendSandboxProbe = { platform: 'win32', sandboxExec: () => null, bubblewrap: () => null }
 
-  it('reports "turned off" while the switch is off, and "not supported" when on - never a sandbox path error', async () => {
+  it('reports "turned off" while the switch is off, and "sandbox unavailable" when on - never a sandbox path error', async () => {
     const { instance, spawnImpl } = controller({ promptConsent: allow, probe: WINDOWS, digestBackend: async () => 'digest' })
     store.setEnabled(false)
     expect((await refusal(instance.admit(windowsSpec))).message).toBe('third-party native backends are turned off')
     store.setEnabled(true)
-    expect((await refusal(instance.admit(windowsSpec))).message).toBe('third-party backends are not supported on Windows yet')
+    expect((await refusal(instance.admit(windowsSpec))).message).toBe('the Windows sandbox (AppContainer) is unavailable on this system')
     expect(allow).not.toHaveBeenCalled()
     expect(spawnImpl).not.toHaveBeenCalled()
     expect(await instance.preflightAdmission(windowsSpec)).toBeNull()
+  })
+})
+
+describe('removing a plugin undoes its Windows sandbox', () => {
+  it('revokes the container on the data directory and surviving developer folders, then deletes it', async () => {
+    const removeAppContainer = vi.fn(async () => true)
+    const probe: BackendSandboxProbe = {
+      platform: 'win32', sandboxExec: () => null, bubblewrap: () => null, windowsSandbox: () => 'C:\\bin\\navide-sandbox.exe',
+    }
+    const { instance } = controller({ probe, removeAppContainer })
+    const dataDir = instance.dataDirFor('acme.indexer')
+    await instance.forgetSandbox('acme.indexer', [root, join(root, 'missing-folder')])
+    expect(removeAppContainer).toHaveBeenCalledTimes(1)
+    const [helper, container, paths] = removeAppContainer.mock.calls[0] as unknown as [string, string, string[]]
+    expect(helper).toBe('C:\\bin\\navide-sandbox.exe')
+    expect(container).toBe(appContainerName(dataDir))
+    // A folder that no longer exists is left out; the data path always goes.
+    expect(paths).toEqual([dataDir, realpathSync(root)])
+  })
+
+  it('does nothing off Windows or without the helper, and never fails the removal', async () => {
+    const removeAppContainer = vi.fn(async () => false)
+    await controller({ removeAppContainer }).instance.forgetSandbox('acme.indexer')
+    await controller({
+      probe: { platform: 'win32', sandboxExec: () => null, bubblewrap: () => null, windowsSandbox: () => null },
+      removeAppContainer,
+    }).instance.forgetSandbox('acme.indexer')
+    expect(removeAppContainer).not.toHaveBeenCalled()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const failing = vi.fn(async () => { throw new Error('boom') })
+    await expect(controller({
+      probe: { platform: 'win32', sandboxExec: () => null, bubblewrap: () => null, windowsSandbox: () => 'h.exe' },
+      removeAppContainer: failing as never,
+    }).instance.forgetSandbox('acme.indexer')).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('was not fully removed'))
+    warn.mockRestore()
   })
 })
 

@@ -569,7 +569,7 @@ all of these hold, and they are checked again before every restart:
 |---|---|---|---|
 | macOS | Seatbelt (`sandbox-exec`), deny by default | reads outside the package and its private data directory, writes outside the data directory, every network connection including loopback and DNS, executing anything outside the package (including files it writes to its data directory), Keychain, even the metadata of `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`, `~/.kube`, `~/.docker`, `~/.netrc`, `~/.claude`, `~/.codex`, `~/Library/Keychains`, `~/Documents`, `~/Downloads` | CPU and memory (see below); `stat` of other paths still succeeds, because denying metadata reads under all of `/Users` or `/private/tmp` makes a real PyInstaller backend exit at start |
 | Linux | bubblewrap with every namespace unshared, only when the system `bwrap` can create unprivileged user namespaces | the same file view and no network; every process dies with the pid namespace (checked by the linux-sandbox CI workflow on Ubuntu 24.04; not yet verified on real user hosts) | CPU and memory; system binaries under `/usr` can run inside the namespaces |
-| Windows | not supported yet (AppContainer is planned for v1.1) | — | — |
+| Windows (0.2.53) | AppContainer + Job Object through the bundled `navide-sandbox.exe` helper, only when the helper ships with the build and a probe run proves AppContainer works on this machine | reads outside the package and its private data directory (the user profile, `%APPDATA%` including Navide's own data, plugin store and trust store, other plugins' data), writes outside the data directory, every network connection including loopback (no capability is granted), opening other processes, leaving the job (`CREATE_BREAKAWAY_FROM_JOB` fails); every process in the job dies when the helper exits; clipboard, desktop and global-atom access through job UI limits (verified by the helper's `selftest` on the Windows CI runner and the Windows VM round; not yet on real user machines) | CPU and memory (the watchdog reads the job's processes from the helper); system DLLs and other locations readable by all AppContainers (`ALL APPLICATION PACKAGES`, e.g. `C:\Windows`, `C:\Program Files`); files written to the data directory can be executed, because a PyInstaller-style backend loads its extracted runtime from `%TEMP%` there |
 
 On macOS a process can leave the child's process tree (fork, `setsid`, fork:
 the grandchild is reparented to launchd). Because the sandbox lets a process
@@ -583,8 +583,16 @@ it would also be allowed to run - switch on, not disabled, consent for this
 exact content and permission set, sandbox available - and then under the same
 watchdog; otherwise the package is only staged and nothing is executed.
 
-The child's `HOME`, `TMPDIR`/`TEMP` and `XDG_*` point at its private data
-directory, which is also its working directory, so a PyInstaller one-file
+On Windows the helper grants the backend's AppContainer access by adding one
+inherited ACE to the package directory and one to the data directory. For a
+developer-mode folder the package directory is that folder, so its first
+start writes the ACE across the whole folder tree, which takes longer for a
+large folder (later starts find it and skip the work). Removing the plugin
+revokes both ACEs and deletes the AppContainer profile.
+
+The child's `HOME`, `TMPDIR`/`TEMP` and `XDG_*` (on Windows also `USERPROFILE`,
+`TMP`, `APPDATA` and `LOCALAPPDATA`) point at its private data directory, which
+is also its working directory, so a PyInstaller one-file
 executable can extract itself there. Files written to the data directory can
 still be loaded as code (`dlopen` or an executable mapping), though not
 executed as a program; this is why consent binds to the whole package content. Its only route to the user's files is the
@@ -930,7 +938,8 @@ for every CLI, so a CLI that ignores the notification misses nothing it had
 before.
 
 **View-served tools (`contributes.agentTools`, 0.2.39).** A package without a
-native backend, which is also the only kind that runs on Windows, declares its
+native backend (the only kind that ran on Windows before 0.2.53, and on a
+Windows machine without the sandbox still), declares its
 tools under `contributes.agentTools[]` with the same fields and rules, except
 that `view` names one of its `contributes.views` in place of `method`
 (contract [section 2.9](plugin-agent-tools-contract.md#29-view-served-tools-contributesagenttools)).
@@ -2725,8 +2734,8 @@ version (with `fs` when it declares `fs`), and runs the method on the target's
 backend for the caller's workspace. Both cards disclose the link (the caller's
 "Calls these Navide plugins", the target's "Lets other Navide plugins call");
 the call is recorded in the caller's Activity as `plugins.call` and in the
-target's as a backend call. A target with no backend on this machine (Windows)
-answers `BACKEND_UNAVAILABLE` at once. An agent driving the caller's view
+target's as a backend call. A target with no backend on this machine (a
+platform without a usable sandbox) answers `BACKEND_UNAVAILABLE` at once. An agent driving the caller's view
 reaches `plugins.call` only under a `full` Execution Policy, since a policy
 cannot name plugins.
 
@@ -2741,7 +2750,7 @@ package's backend for the run's workspace, and the JSON it returns becomes the
 node's output. That output is external content: wherever
 `{{node.<id>.output}}` puts it into a prompt it is fenced as such. Retries and
 error edges work as for other work nodes; a package with no backend on this
-machine (Windows) fails the node at once instead of holding the run.
+machine (no usable sandbox) fails the node at once instead of holding the run.
 
 An n8n import asks the Host for the pipeline nodes of enabled, granted
 packages and turns a step whose n8n type one of them lists into a plugin node

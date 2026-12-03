@@ -30,6 +30,8 @@ build/fn-key/
 build/stt/
 native/navide-stt/target/
 native/navide-hello/target/
+native/navide-sandbox/target/
+build/sandbox/
 backend/build/
 # ─── Electron packaging output ──────────────────────────────────────────────
 dist-local/

@@ -1,0 +1,25 @@
+[package]
+name = "navide-sandbox"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Navide: AppContainer + Job Object sandbox for third-party plugin backends on Windows"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Isolation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_JobObjects",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
+] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
