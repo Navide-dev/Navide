@@ -135,6 +135,7 @@ describe('Host Mini-IDE locale authority', () => {
 
   it('routes initial and repeated editor opens through the v2 contribution window', async () => {
     const openCatalogContributionWindow = vi.fn(async () => ({ ok: true }))
+    const miniIdeV2RetryBudget = { reset: vi.fn() }
     const createSender = new Function(
       'miniIdeRecoveryEnabled',
       'openCatalogContributionWindow',
@@ -142,12 +143,16 @@ describe('Host Mini-IDE locale authority', () => {
       'resolveExternalOpenTarget',
       'refuseDisabledBuiltin',
       'MINI_IDE_PLUGIN_ID',
+      'miniIdeV2RetryBudget',
       `${extractFunction('openMiniIdeEditor')}\nreturn openMiniIdeEditor`,
     )
     const openEditor = createSender(
       false, openCatalogContributionWindow, 'navide.mini-ide.window', () => null, () => false, 'navide.mini-ide',
+      miniIdeV2RetryBudget,
     )
     await expect(openEditor(null, { workspace_path: '/ws', filepath: 'a.ts', locale: 'en-US' })).resolves.toBe(true)
+    // A Mini-IDE that opened refills the error panel's Retry budget (G4).
+    expect(miniIdeV2RetryBudget.reset).toHaveBeenCalledOnce()
     expect(openCatalogContributionWindow).toHaveBeenLastCalledWith(
       'navide.mini-ide.window',
       '/ws',
