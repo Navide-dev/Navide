@@ -91,6 +91,8 @@ import {
   type BackendPluginLaunchSpec,
 } from './plugins/pluginBackendSupervisor'
 import { bundledMiniIdeV2Dir, MINI_IDE_CONTRIBUTION, activateInstalledMiniIdeRecovery, createMiniIdeLegacyUseLog } from './plugins/miniIdePackage'
+import { createMiniIdeRetryRequests, deliverMiniIdeErrorPanel, type MiniIdeUnavailableNotice } from './plugins/miniIdeErrorPanel'
+import { randomUUID } from 'node:crypto'
 import { MINI_IDE_PLUGIN_ID, MiniIdeStorageLifecycleSelector } from './plugins/miniIdeStorageLifecycle'
 import { officialPluginVersion, supersedingBundledVersions } from './plugins/officialPluginVersions'
 import { createMiniIdeStorageMigrationGate, type MiniIdeStorageAvailability } from './plugins/miniIdeStorageMigrationGate'
@@ -1791,8 +1793,16 @@ if (shouldAttemptFactoryGit({
   }
 }
 let miniIdeRecoveryEnabled = false
-// The last Mini-IDE open, which the error panel's Retry repeats.
-let lastMiniIdeOpenParams: Record<string, string> | null = null
+// The opens the Mini-IDE error panel can retry, by the requestId its notice
+// carries, so a Retry repeats exactly the open that failed.
+const miniIdeRetryRequests = createMiniIdeRetryRequests<{
+  params: Record<string, string>
+  canDispatch: () => boolean
+  trustedEditorFileTarget?: TrustedEditorFileTarget
+}>({ limit: 8, newId: randomUUID })
+// The panel's Retry spends this budget only on a failed retry; a successful
+// Mini-IDE open, a retry that worked, or a (re)install refills it.
+const miniIdeV2RetryBudget = createActivationRetryBudget(2)
 // G4: counts the old recovery entry and the old copy before either is removed.
 const logMiniIdeLegacyUse = createMiniIdeLegacyUseLog(warnMain)
 frontendPluginManager.setActivationFailureHandler((failure) => {
@@ -1841,7 +1851,8 @@ frontendPluginManager.setActivationFailureHandler((failure) => {
       warnMain(`[main] Mini-IDE v2 activation failed (${failure.reason}); switched to installed recovery`)
     } else {
       warnMain(`[main] Mini-IDE v2 activation failed; recovery unavailable: ${recovery.reason}`)
-      showMiniIdeErrorPanel(mainWindow, 'bare', failure.reason, false)
+      // No open request to repeat here: the panel offers reinstall, not Retry.
+      showMiniIdeErrorPanel(mainWindow, { kind: 'bare', reason: failure.reason, storage: false })
     }
   }
 })
@@ -2059,6 +2070,8 @@ const applyPluginActivationChange = ({
   pluginId: string
   activation?: (typeof approvedInstalledPluginActivations)[number]
 }): void => {
+  // A (re)installed Mini-IDE starts the error panel's Retry from a full budget.
+  if (pluginId === MINI_IDE_PLUGIN_ID) miniIdeV2RetryBudget.reset()
   if (activation?.backend) {
     // Every package backend not on the first-party list is third-party native
     // code: its allowlists come from its manifest and it is launched only
@@ -3838,7 +3851,6 @@ async function openMiniIdeEditor(
   if (trustedEditorFileTarget && !isTrustedEditorFileTargetCurrent(trustedEditorFileTarget)) return false
   if (refuseDisabledBuiltin(MINI_IDE_PLUGIN_ID, host)) return false
   const { workspace_path: workspacePath = '', ...extraParams } = params
-  lastMiniIdeOpenParams = params
   if (miniIdeRecoveryEnabled) {
     const httpUrl = backend ? `http://${backend.host}:${backend.port}` : ''
     if (await openMiniIdePluginView(workspacePath, httpUrl, extraParams, currentUiTheme(), {
@@ -3860,7 +3872,10 @@ async function openMiniIdeEditor(
     trustedEditorFileTarget ?? (targetPath ? { path: targetPath } : undefined),
     canDispatch,
   )
-  if (result.ok) return true
+  if (result.ok) {
+    miniIdeV2RetryBudget.reset()
+    return true
+  }
   if (!canDispatch()) return false
   if (trustedEditorFileTarget && !isTrustedEditorFileTargetCurrent(trustedEditorFileTarget)) return false
 
@@ -3902,21 +3917,23 @@ async function openMiniIdeEditor(
 
   if (!canDispatch()) return false
   const target = host && !host.isDestroyed() ? host : mainWindow
-  void handleMiniIdeUnavailable(target, extraParams, result.error ?? 'unknown error')
+  const requestId = miniIdeRetryRequests.remember({ params, canDispatch, trustedEditorFileTarget })
+  void handleMiniIdeUnavailable(target, extraParams, result.error ?? 'unknown error', requestId)
   return false
 }
 
-// The Mini-IDE error panel's Retry: the last open again, a small budget per
-// session as for Git and Plans. Only a retry that failed costs budget.
-const miniIdeV2RetryBudget = createActivationRetryBudget(2)
-ipcMain.handle('miniIde:retryV2', async (event) => {
+// The Mini-IDE error panel's Retry: the open its notice named, again, within
+// a small budget per session as for Git and Plans.
+ipcMain.handle('miniIde:retryV2', async (event, requestId: unknown) => {
   if (!isTrustedPluginManagementSender(event, mainWindows)) return { ok: false, reason: 'untrusted sender' }
   if (refuseDisabledBuiltin(MINI_IDE_PLUGIN_ID, null, false)) {
     return { ok: false, reason: builtinPluginDisabledMessage(MINI_IDE_PLUGIN_ID) }
   }
   if (miniIdeV2RetryBudget.left <= 0) return { ok: false, reason: 'no attempt left this session' }
+  const request = miniIdeRetryRequests.take(requestId)
+  if (!request) return { ok: false, reason: 'this open can no longer be retried' }
   const host = BrowserWindow.fromWebContents(event.sender)
-  if (await openMiniIdeEditor(host, lastMiniIdeOpenParams ?? {})) {
+  if (await openMiniIdeEditor(host, request.params, request.canDispatch, request.trustedEditorFileTarget)) {
     miniIdeV2RetryBudget.reset()
     return { ok: true }
   }
@@ -4156,9 +4173,15 @@ async function handleMiniIdeUnavailable(
   target: BrowserWindow | null,
   params: Record<string, string>,
   reason: string,
+  requestId: string,
 ): Promise<void> {
   const kind = classifyEditorOpen(params)
-  if (showMiniIdeErrorPanel(target, kind, reason, reason === 'mini-ide storage unavailable')) return
+  if (showMiniIdeErrorPanel(target, {
+    kind,
+    reason,
+    storage: reason === 'mini-ide storage unavailable',
+    requestId,
+  })) return
   const options: Electron.MessageBoxOptions = {
     type: 'error',
     title: 'Mini-IDE unavailable',
@@ -4180,18 +4203,15 @@ async function handleMiniIdeUnavailable(
     : dialog.showMessageBox(options))
 }
 
-/** The Mini-IDE error panel lives in a main window (it needs no backend); a
- * window that is not a loaded main window gets the message box instead. */
-function showMiniIdeErrorPanel(
-  target: BrowserWindow | null,
-  kind: 'diff' | 'file' | 'bare',
-  reason: string,
-  storage: boolean,
-): boolean {
-  const win = target && mainWindows.has(target) ? target : mainWindow
-  if (!win || win.isDestroyed() || win.webContents.isLoading()) return false
-  win.webContents.send('miniIde:unavailable', { kind, reason, storage })
-  return true
+/** The Mini-IDE error panel lives in a main window (it needs no backend);
+ * false means the caller keeps the message box (see deliverMiniIdeErrorPanel). */
+function showMiniIdeErrorPanel(target: BrowserWindow | null, notice: MiniIdeUnavailableNotice): boolean {
+  return deliverMiniIdeErrorPanel({
+    target,
+    mainWindow,
+    isMainWindow: (win) => mainWindows.has(win),
+    notice,
+  })
 }
 
 /** The v2 Plans window was closed on a failure and the legacy window could not

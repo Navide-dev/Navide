@@ -112,6 +112,8 @@ export interface MiniIdeUnavailable {
   kind: 'diff' | 'file' | 'bare'
   reason: string
   storage: boolean
+  /** The open the panel's Retry repeats; absent when there is none. */
+  requestId?: string
 }
 
 function isMiniIdeUnavailable(payload: unknown): payload is MiniIdeUnavailable {
@@ -124,7 +126,8 @@ function isMiniIdeUnavailable(payload: unknown): payload is MiniIdeUnavailable {
     'reason' in payload &&
     typeof payload.reason === 'string' &&
     'storage' in payload &&
-    typeof payload.storage === 'boolean'
+    typeof payload.storage === 'boolean' &&
+    (!('requestId' in payload) || typeof payload.requestId === 'string')
   )
 }
 
@@ -751,7 +754,8 @@ contextBridge.exposeInMainWorld('agentTeam', {
     ipcRenderer.invoke('plans:repairStorageRecord'),
   // The Mini-IDE error panel: retry the last open, repair an unreadable
   // storage record, and the notice that brings the panel up.
-  retryMiniIdeV2: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('miniIde:retryV2'),
+  retryMiniIdeV2: (requestId: string): Promise<{ ok: boolean; reason?: string }> =>
+    ipcRenderer.invoke('miniIde:retryV2', requestId),
   repairMiniIdeStorageRecord: (): Promise<{ ok: boolean; repaired: boolean; reason?: string }> =>
     ipcRenderer.invoke('miniIde:repairStorageRecord'),
   onMiniIdeUnavailable: (cb: (notice: MiniIdeUnavailable) => void): (() => void) => {

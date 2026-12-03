@@ -22,7 +22,7 @@ function withBridge(bridge: Record<string, unknown>): void {
 
 function mountPanel(notice: Partial<MiniIdeUnavailableNotice> = {}) {
   return mount(MiniIdeRecoveryPanel, {
-    props: { notice: { kind: 'file', reason: 'activation timed out', storage: false, ...notice } },
+    props: { notice: { kind: 'file', reason: 'activation timed out', storage: false, requestId: 'req-1', ...notice } },
     global: { plugins: [i18n] },
     attachTo: document.body,
   })
@@ -54,7 +54,7 @@ describe('MiniIdeRecoveryPanel', () => {
     const wrapper = mountPanel()
     await wrapper.get('[data-mini-ide-retry]').trigger('click')
     await flushPromises()
-    expect(retryMiniIdeV2).toHaveBeenCalledOnce()
+    expect(retryMiniIdeV2).toHaveBeenCalledWith('req-1')
     expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()
   })
@@ -92,7 +92,16 @@ describe('MiniIdeRecoveryPanel', () => {
     await wrapper.get('[data-mini-ide-reinstall]').trigger('click')
     await flushPromises()
     expect(openMarketplace).toHaveBeenCalledWith({ id: 'navide.mini-ide' })
-    expect(wrapper.find('[data-mini-ide-reinstall-error]').exists()).toBe(false)
+    // The panel gets out of the Marketplace page's way.
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('offers no Retry when the Host has no open to repeat', () => {
+    withBridge({ retryMiniIdeV2: vi.fn() })
+    const wrapper = mountPanel({ kind: 'bare', requestId: undefined })
+    expect(wrapper.find('[data-mini-ide-retry]').exists()).toBe(false)
+    expect(wrapper.find('[data-mini-ide-reinstall]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

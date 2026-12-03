@@ -7558,7 +7558,7 @@ let stopPluginActivationFailed: (() => void) | null = null
 let stopPlansRecoveryChanged: (() => void) | null = null
 let stopPlansBackendStopped: (() => void) | null = null
 // The Mini-IDE could not be opened (G4): the error panel shows the last notice.
-const miniIdeUnavailable = ref<{ kind: 'diff' | 'file' | 'bare'; reason: string; storage: boolean } | null>(null)
+const miniIdeUnavailable = ref<{ kind: 'diff' | 'file' | 'bare'; reason: string; storage: boolean; requestId?: string } | null>(null)
 let stopMiniIdeUnavailable: (() => void) | null = null
 let stopPluginAgentAction: (() => void) | null = null
 let stopPluginSecretsNotice: (() => void) | null = null

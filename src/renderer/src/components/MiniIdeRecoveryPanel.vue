@@ -14,6 +14,8 @@ export interface MiniIdeUnavailableNotice {
   kind: 'diff' | 'file' | 'bare'
   reason: string
   storage: boolean
+  /** The open Retry repeats; without one the panel offers no Retry. */
+  requestId?: string
 }
 
 const props = defineProps<{ notice: MiniIdeUnavailableNotice }>()
@@ -26,11 +28,12 @@ const retrying = ref(false)
 const retryMessage = ref('')
 async function retry(): Promise<void> {
   const retryV2 = window.agentTeam?.retryMiniIdeV2
-  if (!retryV2 || retrying.value) return
+  const requestId = props.notice.requestId
+  if (!retryV2 || !requestId || retrying.value) return
   retrying.value = true
   retryMessage.value = ''
   try {
-    const result = await retryV2()
+    const result = await retryV2(requestId)
     // A failed retry brings this panel back with the new reason.
     if (result.ok) emit('close')
     else retryMessage.value = t('label.plans-retry-failed', { reason: result.reason ?? '' })
@@ -62,11 +65,16 @@ async function repair(): Promise<void> {
   }
 }
 
-// Installing stays the user's own press on the Marketplace page.
+// Installing stays the user's own press on the Marketplace page, so the panel
+// gets out of its way once the page is open.
 const reinstallMessage = ref('')
 async function reinstall(): Promise<void> {
   const result = await invokeCommand('ui.plugins.openMarketplace', { id: 'navide.mini-ide' })
-  reinstallMessage.value = result.ok ? '' : t('label.plans-reinstall-failed', { reason: result.error ?? '' })
+  if (result.ok) {
+    emit('close')
+    return
+  }
+  reinstallMessage.value = t('label.plans-reinstall-failed', { reason: result.error ?? '' })
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -80,7 +88,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 
 const card = ref<HTMLElement | null>(null)
 const retryButton = ref<HTMLButtonElement | null>(null)
-useDialogFocus(card, () => retryButton.value)
+const reinstallButton = ref<HTMLButtonElement | null>(null)
+useDialogFocus(card, () => retryButton.value ?? reinstallButton.value)
 </script>
 
 <template>
@@ -127,10 +136,17 @@ useDialogFocus(card, () => retryButton.value)
         >
           {{ t(repairing ? 'label.plans-repair-running' : 'label.plans-repair-record') }}
         </button>
-        <button class="nv-btn" data-mini-ide-reinstall @click="reinstall()">
+        <button
+          ref="reinstallButton"
+          class="nv-btn"
+          :class="{ 'nv-btn--primary': !notice.requestId }"
+          data-mini-ide-reinstall
+          @click="reinstall()"
+        >
           {{ t('label.plans-reinstall-marketplace') }}
         </button>
         <button
+          v-if="notice.requestId"
           ref="retryButton"
           class="nv-btn nv-btn--primary"
           data-mini-ide-retry
