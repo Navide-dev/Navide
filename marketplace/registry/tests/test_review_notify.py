@@ -337,3 +337,27 @@ def test_decision_send_failure_keeps_the_decision(tmp_path, caplog) -> None:
         while "error=RuntimeError" not in caplog.text and time.monotonic() < deadline:
             time.sleep(0.01)
     assert "kind=version item=acme.files@1.0.0 error=RuntimeError" in caplog.text
+
+
+def test_a_decision_whose_commit_fails_sends_nothing(tmp_path, monkeypatch) -> None:
+    outbox = Outbox()
+    client = _owned_client(tmp_path, outbox)
+    auth = {"Authorization": f"Bearer {PUBLISHER_TOKEN}"}
+    assert _publish(client).status_code == 201
+    code = client.post("/api/testplace/acme/files/codes", json={"max_testers": 5}, headers=auth).json()
+    outbox.wait(1)
+
+    def failing_commit(self) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+    failing = TestClient(client.app, raise_server_exceptions=False)
+    resp = failing.post(
+        f"/api/admin/testplace/codes/{code['id']}/decision", json={"approve": True}, headers={"X-Admin-Token": ADMIN}
+    )
+    assert resp.status_code == 500
+    monkeypatch.undo()
+    time.sleep(0.2)
+    assert [m for m in outbox.sent if m[1] == DEV_EMAIL] == []
+    codes = client.get("/api/testplace/acme/files/codes", headers=auth).json()
+    assert [c["state"] for c in codes["codes"]] == ["in-review"]  # still undecided
