@@ -326,4 +326,13 @@ describe('PluginDisclosureCard G8: backend web and the sandbox request', () => {
   it('says nothing about backend web control for a package without a backend', () => {
     expect(render({ disclosure: disclosureOf('ui-only'), scan: null }).find('.nv-disclosure-backend-web').exists()).toBe(false)
   })
+
+  // G8 review M1: fs with web lets the backend upload workspace files.
+  it('warns about uploads only when the backend declares fs and web', () => {
+    expect(render({ disclosure: disclosureOf('backend-sandbox-request'), scan: null }).find('.nv-disclosure-backend-upload').exists()).toBe(false)
+    const manifest = structuredClone(manifests.get('backend-sandbox-request') as any)
+    manifest.permissions.system = ['ui', 'fs', 'web']
+    const wrapper = render({ disclosure: computeDisclosure(manifest), scan: null })
+    expect(wrapper.get('.nv-disclosure-backend-upload').text()).toContain('upload files')
+  })
 })

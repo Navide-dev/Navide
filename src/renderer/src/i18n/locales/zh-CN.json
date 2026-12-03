@@ -1566,6 +1566,9 @@
         "allowedPreInstall": "未询问即允许：它是在 Navide 0.2.31 之前安装的，当时的版本不会记录安装同意。",
         "declined": "它要启动时你选择不允许，所以 Navide 不会再为这个版本询问，它会保持关闭。按“允许”即可运行。",
         "writeAllowed": "可修改 {path} 中的文件",
+        "webPortAllowed": "可操作你已登录的网页",
+        "webPortDenied": "不允许操作网页，插件其他功能照常运行",
+        "webPortUnanswered": "自 Navide 0.2.53 起它也能操作你已登录的网页，尚未允许",
         "revoke": "撤销",
         "violation": "因超过{kind}上限而被停止。",
         "kinds": {
@@ -11884,6 +11887,7 @@
       "intro": "这个 Navide 插件启用期间，这段文字会附加在 Navide 给每个 AI agent 的说明中，排在 Navide 自己的说明之后，并标上它的名称。"
     },
     "backendWeb": "它的原生程序也能自行打开并操作这些网页：会使用你在这些网站的登录身份、读取网页内容与登录状态，并能代你在网站上操作。",
+    "backendWebUpload": "它也能把你打开它的工作区里的文件上传到网站。",
     "sandboxRequest": {
       "heading": "此 Navide 插件要求免沙盒",
       "body": "Navide 只对官方 Navide 插件提供免沙盒。这个 Navide 插件的原生程序会和其他第三方 Navide 插件一样在沙盒中运行，其他功能不受影响。"

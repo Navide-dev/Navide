@@ -266,6 +266,27 @@ watch(installed, refresh)
               {{ $t('settings.extensions.nativeBackends.revoke') }}
             </button>
           </span>
+          <span v-if="row.webPort" class="native-backend-web-port">
+            {{
+              row.webPort.allowed === true
+                ? $t('settings.extensions.nativeBackends.webPortAllowed')
+                : row.webPort.allowed === false
+                  ? $t('settings.extensions.nativeBackends.webPortDenied')
+                  : $t('settings.extensions.nativeBackends.webPortUnanswered')
+            }}
+            <button
+              class="nv-btn nv-btn--sm"
+              :disabled="busy"
+              :aria-pressed="row.webPort.allowed === true"
+              @click="run(() => api()!.setWebPort(row.pluginId, row.webPort?.allowed !== true))"
+            >
+              {{
+                row.webPort.allowed === true
+                  ? $t('settings.extensions.nativeBackends.revoke')
+                  : $t('settings.extensions.nativeBackends.allow')
+              }}
+            </button>
+          </span>
           <PluginAgentToolsList v-if="row.agentTools?.length" :tools="row.agentTools" />
         </div>
       </li>

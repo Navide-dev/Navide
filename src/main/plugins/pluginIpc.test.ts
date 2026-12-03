@@ -3292,7 +3292,7 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
         .resolves.toMatchObject({ ok: true, updated: true, fromVersion: '1.0.0', pluginVersion: '1.0.1' })
 
       // No dialog showed 1.0.1: its backend is asked before it first runs.
-      expect(nativeStore.record('acme.demo').installConsent).toEqual({ packageVersion: '1.0.0' })
+      expect(nativeStore.record('acme.demo').installConsent).toEqual({ packageVersion: '1.0.0', backendWeb: true })
       // Switched at once: 1.0.1 runs, nothing is left staged.
       const record = new PluginActivationSelector(root).read('acme.demo')
       expect(record?.active?.packageVersion).toBe('1.0.1')

@@ -468,6 +468,8 @@ export interface NativeBackendStatusRow {
   changedSinceConsent: boolean
   canWriteWorkspace: boolean
   workspaceWrite: string[]
+  /** G8: present when the package declares `web`; null until answered. */
+  webPort?: { allowed: boolean | null }
   lastViolation?: 'memory' | 'cpu' | 'processes' | 'disk' | 'stdoutPending'
   shell?: 'allowlist' | 'full'
 }
@@ -1838,6 +1840,8 @@ contextBridge.exposeInMainWorld('agentTeam', {
         ipcRenderer.invoke('plugins:nativeBackends:setDisabled', { id, disabled }),
       revokeWorkspaceWrite: (id: string, workspacePath: string): Promise<NativeBackendOverview> =>
         ipcRenderer.invoke('plugins:nativeBackends:revokeWorkspaceWrite', { id, workspacePath }),
+      setWebPort: (id: string, allowed: boolean): Promise<NativeBackendOverview> =>
+        ipcRenderer.invoke('plugins:nativeBackends:setWebPort', { id, allowed }),
       setAgentTools: (change: { enabled: boolean } | { externalCallers: boolean } | { firstParty: boolean }): Promise<NativeBackendOverview> =>
         ipcRenderer.invoke('plugins:nativeBackends:setAgentTools', change),
       /** Watchdog option C: unanswered resource notices (contract 5.2). */

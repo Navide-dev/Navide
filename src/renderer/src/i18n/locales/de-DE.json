@@ -1566,6 +1566,9 @@
         "allowedPreInstall": "Ohne Nachfrage erlaubt: Es wurde vor Navide 0.2.31 installiert, das die Zustimmung bei der Installation noch nicht gespeichert hat.",
         "declined": "Sie haben es beim Start abgelehnt. Navide fragt für diese Version nicht mehr nach, und es bleibt aus. Klicken Sie auf „Erlauben“, um es auszuführen.",
         "writeAllowed": "Darf Dateien in {path} ändern",
+        "webPortAllowed": "Darf Webseiten bedienen, bei denen du angemeldet bist",
+        "webPortDenied": "Darf keine Webseiten bedienen; der Rest des Plug-ins läuft",
+        "webPortUnanswered": "Seit Navide 0.2.53 kann es auch Webseiten bedienen, bei denen du angemeldet bist; noch nicht erlaubt",
         "revoke": "Widerrufen",
         "violation": "Nach Überschreiten seines Limits für {kind} beendet.",
         "kinds": {
@@ -11884,6 +11887,7 @@
       "intro": "Solange dieses Navide-Plug-in aktiviert ist, wird dieser Text an die Anweisungen angehängt, die Navide jedem KI-Agenten gibt, nach Navides eigenen Anweisungen und mit seinem Namen gekennzeichnet."
     },
     "backendWeb": "Sein natives Backend kann diese Webseiten auch selbst öffnen und bedienen: Es nutzt deine Anmeldungen auf diesen Websites, liest Seiteninhalt und Anmeldestatus und kann auf Websites in deinem Namen handeln.",
+    "backendWebUpload": "Er kann außerdem Dateien aus dem Arbeitsbereich, in dem du ihn öffnest, auf Websites hochladen.",
     "sandboxRequest": {
       "heading": "Dieses Navide-Plug-in möchte ohne Sandbox laufen",
       "body": "Navide führt nativen Code nur bei offiziellen Navide-Plug-ins außerhalb der Sandbox aus. Der native Code dieses Navide-Plug-ins läuft wie bei jedem anderen Navide-Plug-in von Drittanbietern in der Sandbox; alles andere, was es tut, bleibt unverändert."

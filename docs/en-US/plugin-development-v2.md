@@ -565,7 +565,10 @@ all of these hold, and they are checked again before every restart:
   a package it ships itself: a `navide.*` id from the Official Registry or the
   App bundle (see [Backend trust](#backend-trust)), which need not declare the
   field. Any other package may declare it: the Registry accepts it at publish
-  and never refuses it, the disclosure carries `backendSandbox: "none"`, the
+  and never refuses it for being third-party (it does refuse a package
+  that could be offered to a Navide older than 0.2.53, which cannot parse the
+  field: declare `engines.navide` `>=0.2.53` or `apiVersion` `^1.5.0`), the
+  disclosure carries `backendSandbox: "none"`, the
   install card shows a prominent warning that the package asked and that
   Navide runs it in the sandbox like every other third-party plugin, the
   dialog before its backend starts says the same first, and `main.log`
@@ -1543,7 +1546,7 @@ matches.
 | `backend.events` | no | Up to 32 unique dotted names | The Host forwards only declared names |
 | `backend.agentTools` | no | 1 or more tool objects | See [Agent tools](#agent-tools-backendagenttools) |
 | `backend.provides` | no | 1 or more unique of `plans.provisioning`, `plans.history` | First-party handoff only: believed for a running Official Registry or App-bundled `navide.plans` and nothing else; grants nothing (see [Backend source, development, and publish contract](#backend-source-development-and-publish-contract)) |
-| `backend.sandbox` | no | `"none"` | API 1.5.0 / Navide 0.2.53+. Asks to run the backend outside the OS sandbox; granted only to a `navide.*` package from the Official Registry or the App bundle. Any other package is accepted, warned about on its card and in the consent dialog, and still runs sandboxed (see [Third-party backends](#third-party-backends-sandbox-consent-and-publishing)); not part of the consent digest |
+| `backend.sandbox` | no | `"none"` | API 1.5.0 / Navide 0.2.53+; requires `engines.navide` `>=0.2.53` or `apiVersion` `^1.5.0`. Asks to run the backend outside the OS sandbox; granted only to a `navide.*` package from the Official Registry or the App bundle. Any other package is accepted, warned about on its card and in the consent dialog, and still runs sandboxed (see [Third-party backends](#third-party-backends-sandbox-consent-and-publishing)); not part of the consent digest |
 
 ### Navide Plugin Packs
 
@@ -2339,6 +2342,26 @@ backend that drives the package's views operates the pages with the user's
 site sign-ins, so the install card and the dialog before a third-party backend
 starts state that, at high risk, besides the `web` clause. A backend without
 the declaration, or whose grant lacks `web`, is answered `CAPABILITY_DENIED`.
+
+For a third-party backend the port has its own consent, apart from the
+backend consent, so refusing it never stops the backend. A consent given on
+0.2.53 or later (the install card or the dialog before the backend starts,
+both of which state the sign-in sentence) covers it. A package allowed before
+0.2.53 keeps that consent and keeps running; its first `web` call asks once,
+in a dialog that says "Since Navide 0.2.53, the native code of … can also
+operate web pages you are signed in to". "Don't allow" removes only the port:
+every `web` call is answered `CAPABILITY_DENIED` and every other method and
+port works as before. Settings → Navide Plugins shows the answer on the
+package's row and can change it at any time. The backend consent key
+(`permissionsKey`) is unchanged by this, so no other package is asked again.
+
+Uploads from a third-party backend (`cdp` with `DOM.setFileInputFiles`)
+need `permissions.system: ["fs"]` as well, and take files only from the
+workspace the binding is bound to and the user authorized, for a call an
+agent pane in that same workspace made. Without `fs`, every upload is
+answered `CAPABILITY_DENIED` and no workspace is passed to the views. A
+package that declares both `fs` and `web` is disclosed as able to upload files
+of that workspace to websites. `navide.browser` is unchanged.
 
 Every operation runs for the pane behind the agent call: the pane id and
 workspace the Host verified for that call, never an argument. A view created

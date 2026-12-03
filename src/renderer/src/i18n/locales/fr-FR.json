@@ -1566,6 +1566,9 @@
         "allowedPreInstall": "Autorisé sans demande : il a été installé avant Navide 0.2.31, qui n’enregistrait pas le consentement à l’installation.",
         "declined": "Vous l’avez refusé au moment de son démarrage : Navide ne redemande plus pour cette version et il reste désactivé. Appuyez sur Autoriser pour l’exécuter.",
         "writeAllowed": "Peut modifier des fichiers dans {path}",
+        "webPortAllowed": "Peut manipuler les pages web où vous êtes connecté",
+        "webPortDenied": "Ne peut pas manipuler de pages web ; le reste du plugin fonctionne",
+        "webPortUnanswered": "Depuis Navide 0.2.53, il peut aussi manipuler les pages web où vous êtes connecté ; pas encore autorisé",
         "revoke": "Révoquer",
         "violation": "Arrêté après avoir dépassé sa limite de {kind}.",
         "kinds": {
@@ -11884,6 +11887,7 @@
       "intro": "Tant que ce plugin Navide est activé, ce texte est ajouté à ce que Navide indique à chaque agent IA, après les instructions propres à Navide et sous une étiquette à son nom."
     },
     "backendWeb": "Son backend natif peut aussi ouvrir et manipuler lui-même ces pages web : il utilise vos connexions à ces sites, lit le contenu des pages et l’état de connexion, et peut agir sur les sites à votre place.",
+    "backendWebUpload": "Il peut aussi téléverser vers des sites web des fichiers de l’espace de travail où vous l’ouvrez.",
     "sandboxRequest": {
       "heading": "Ce plugin Navide demande à s’exécuter sans bac à sable",
       "body": "Navide n’exécute du code natif hors du bac à sable que pour les plugins Navide officiels. Le code natif de ce plugin Navide s’exécute dans le bac à sable, comme celui de tout autre plugin Navide tiers ; rien d’autre de ce qu’il fait ne change."

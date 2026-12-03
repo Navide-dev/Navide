@@ -3883,6 +3883,27 @@ describe('Plans dev and bundled packages', () => {
     expect(mgr.getDescriptor('acme.disabled')?.packageVersion).toBe('1.0.0')
   })
 
+  // G8 review: the summary being registered decides, not the one it replaces.
+  it('reads hasBackend from the package being registered when deciding it is disabled', () => {
+    const mgr = new FrontendPluginManager()
+    const pluginId = 'navide.marketplace-tool'
+    mgr.setDisabledPluginResolver((id) => id === pluginId)
+    const packageDir = process.cwd()
+    const view: PluginLaunchDescriptor = { ...descriptor(pluginId), packageVersion: '1.0.0', packageDir }
+    // 1.0.0 has no backend: a navide.* package without one is never disabled here.
+    mgr.registerInstalledPackage(
+      { id: pluginId, packageVersion: '1.0.0', requires: [], provenance: 'official-registry' }, view, { official: true }, packageDir,
+    )
+    expect(mgr.getDescriptor(pluginId)?.packageVersion).toBe('1.0.0')
+    // 1.1.0 adds a backend: its own Disabled switch now applies at once.
+    mgr.registerInstalledPackage(
+      { id: pluginId, packageVersion: '1.1.0', requires: [], provenance: 'official-registry', hasBackend: true },
+      { ...view, packageVersion: '1.1.0' }, { official: true }, packageDir,
+    )
+    expect(mgr.isPluginDisabled(pluginId)).toBe(true)
+    expect(mgr.getDescriptor(pluginId)).toBeUndefined()
+  })
+
   it('rejects a backend-only activation with a mismatched installed package root', () => {
     const mgr = new FrontendPluginManager()
     const pluginId = 'acme.backend-only'

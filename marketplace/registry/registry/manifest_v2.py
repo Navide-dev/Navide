@@ -649,6 +649,17 @@ class ManifestV2(ManifestV2Model):
                     )
         return value
 
+    @model_validator(mode="after")
+    def _check_backend_sandbox_engines(self) -> "ManifestV2":
+        # G8: refused at publish so an older App is never offered it.
+        if self.backend is not None and self.backend.sandbox is not None:
+            from .native_backend import backend_sandbox_problem
+
+            problem = backend_sandbox_problem(self.engines.navide if self.engines else None, self.apiVersion)
+            if problem:
+                raise ValueError(problem)
+        return self
+
     @field_validator("agentInstructions")
     @classmethod
     def _check_agent_instructions(cls, value: str | None) -> str | None:

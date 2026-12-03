@@ -238,7 +238,15 @@ export interface PlansCorePorts {
 }
 
 export interface PlansWebPort {
-  dispatch(operation: string, arguments_: JsonValue, context: PlansBridgeContext): Promise<JsonValue>
+  /** `caller` overrides the pane the call is made for (G8 M1: a third-party
+   *  package bridge narrows the workspace uploads may come from); `null` is
+   *  no pane. Absent, the Host derives it from the agent initiator. */
+  dispatch(
+    operation: string,
+    arguments_: JsonValue,
+    context: PlansBridgeContext,
+    caller?: { paneId: string | null; workspace: string | null } | null,
+  ): Promise<JsonValue>
 }
 
 export interface BackendBridgeDispatcher {

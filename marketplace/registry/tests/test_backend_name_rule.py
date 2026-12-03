@@ -109,5 +109,34 @@ def test_backend_sandbox_takes_only_none(sandbox: object, accepted: bool) -> Non
     # G8 (Navide 0.2.53+): any package may ask; publishing never refuses it,
     # the disclosure warns, and the App keeps a third-party backend sandboxed.
     manifest = _manifest(["files.search"])
+    manifest["engines"] = {"navide": ">=0.2.53"}
     manifest["backend"]["sandbox"] = sandbox
     assert _accepts(manifest) is accepted
+
+
+@pytest.mark.parametrize(
+    ("engines", "api_version", "accepted"),
+    [
+        (None, "^1.0.0", False),
+        ({"navide": ">=0.2.52"}, "^1.4.0", False),
+        ({"navide": ">=0.2.53"}, "^1.0.0", True),
+        ({"navide": "^0.2.60"}, "^1.0.0", True),
+        (None, "^1.5.0", True),
+        (None, "1.6.0", True),
+    ],
+    ids=repr,
+)
+def test_backend_sandbox_requires_a_navide_that_parses_it(
+    engines: dict | None, api_version: str, accepted: bool
+) -> None:
+    # G8 review: refused at publish, so a Navide before 0.2.53 (which rejects
+    # the unknown key) is never offered the package.
+    manifest = _manifest(["files.search"])
+    manifest["apiVersion"] = api_version
+    if engines is not None:
+        manifest["engines"] = engines
+    manifest["backend"]["sandbox"] = "none"
+    assert _accepts(manifest) is accepted
+    without = _manifest(["files.search"])
+    without["apiVersion"] = api_version
+    assert _accepts(without) is True

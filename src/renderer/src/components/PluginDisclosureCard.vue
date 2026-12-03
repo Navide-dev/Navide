@@ -146,6 +146,11 @@ const clauses = computed(() => (props.disclosure ? disclosureClauses(t, locale.v
 const backendDrivesWeb = computed(() =>
   Boolean(props.disclosure?.nativeBackend && props.disclosure.permissions.system.includes('web'))
 )
+/** G8 M1: with `fs` too, the backend can upload files of the workspace it is
+ *  opened in to websites. */
+const backendUploadsFiles = computed(() =>
+  backendDrivesWeb.value && Boolean(props.disclosure?.permissions.system.includes('fs'))
+)
 /** G8: a third-party package asked to run its backend outside the sandbox.
  *  Navide grants that only to official `navide.*` packages; this one stays
  *  sandboxed, and the card says so prominently. */
@@ -227,6 +232,9 @@ const facts = computed(() => {
       </div>
       <p v-if="backendDrivesWeb" class="nv-disclosure-warning nv-disclosure-backend-web">
         {{ $t('pluginDisclosure.backendWeb') }}
+      </p>
+      <p v-if="backendUploadsFiles" class="nv-disclosure-warning nv-disclosure-backend-upload">
+        {{ $t('pluginDisclosure.backendWebUpload') }}
       </p>
 
       <div v-if="comparison?.undeclared.length" class="nv-disclosure-undeclared" role="alert">

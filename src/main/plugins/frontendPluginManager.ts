@@ -2815,8 +2815,9 @@ export class FrontendPluginManager {
   isPluginDisabled(
     pluginId: string,
     provenance: InstalledPluginPackageSummary['provenance'] = this.installedPackages.get(pluginId)?.provenance,
+    hasBackend: boolean = this.installedPackages.get(pluginId)?.hasBackend === true,
   ): boolean {
-    return this.canDisablePlugin(pluginId, provenance) && (this.disabledPluginResolver?.(pluginId) ?? false)
+    return this.canDisablePlugin(pluginId, provenance, hasBackend) && (this.disabledPluginResolver?.(pluginId) ?? false)
   }
 
   /** The bundled first-party packages (Plans, Git, Mini-IDE) have their own
@@ -2826,8 +2827,9 @@ export class FrontendPluginManager {
   canDisablePlugin(
     pluginId: string,
     provenance: InstalledPluginPackageSummary['provenance'] = this.installedPackages.get(pluginId)?.provenance,
+    hasBackend: boolean = this.installedPackages.get(pluginId)?.hasBackend === true,
   ): boolean {
-    return !isReservedPluginId(pluginId) || this.isMarketplaceFirstPartyPackage(pluginId, provenance)
+    return !isReservedPluginId(pluginId) || this.isMarketplaceFirstPartyPackage(pluginId, provenance, hasBackend)
   }
 
   /** A first-party package the Official Registry installed that is not
@@ -2839,9 +2841,10 @@ export class FrontendPluginManager {
   isMarketplaceFirstPartyPackage(
     pluginId: string,
     provenance: InstalledPluginPackageSummary['provenance'] = this.installedPackages.get(pluginId)?.provenance,
+    hasBackend: boolean = this.installedPackages.get(pluginId)?.hasBackend === true,
   ): boolean {
     return isFirstPartyAgentToolPlugin(pluginId) && !BUILTIN_PLUGIN_NAMES.has(pluginId) &&
-      provenance === 'official-registry' && this.installedPackages.get(pluginId)?.hasBackend === true
+      provenance === 'official-registry' && hasBackend
   }
 
   /** The user's Disabled switch for the built-in Plans, Git and Mini-IDE
@@ -6914,15 +6917,17 @@ export class FrontendPluginManager {
    *  (pluginThirdPartyBackends.ts), behind the same grant check. */
   createPackageWebPort(serves: (pluginId: string) => boolean = () => true): PlansWebPort {
     return {
-      dispatch: async (operation, arguments_, context) => {
+      dispatch: async (operation, arguments_, context, override) => {
         if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
         if (!serves(context.runtime.pluginId) || !this.webBridgeGrantAllows(context)) {
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Web capability is denied.')
         }
         const initiator = context.runtime.initiator
-        const caller = initiator.kind === 'agent' && initiator.caller
-          ? { paneId: initiator.caller.paneId, workspace: initiator.caller.workspace }
-          : undefined
+        const caller = override !== undefined
+          ? override ?? undefined
+          : initiator.kind === 'agent' && initiator.caller
+            ? { paneId: initiator.caller.paneId, workspace: initiator.caller.workspace }
+            : undefined
         return dispatchWebBridge(this.pluginWebViews(), context.runtime.pluginId, operation, arguments_, caller)
       },
     }
@@ -13666,7 +13671,10 @@ export class FrontendPluginManager {
     this.destroyPluginInstances(summary.id)
     this.clearTerminalRoutes(summary.id)
     this.descriptors.delete(summary.id)
-    if (descriptor && !this.isPluginDisabled(summary.id, summary.provenance)) this.registerDescriptor(descriptor, opts)
+    // The summary being registered, not the one it replaces, says whether it has a backend.
+    if (descriptor && !this.isPluginDisabled(summary.id, summary.provenance, summary.hasBackend === true)) {
+      this.registerDescriptor(descriptor, opts)
+    }
     const canonicalPackageDir = canonicalBackendPackageDir(packageDir ?? descriptor?.packageDir)
     if (canonicalPackageDir) this.installedPackageDirectories.set(summary.id, canonicalPackageDir)
     else this.installedPackageDirectories.delete(summary.id)

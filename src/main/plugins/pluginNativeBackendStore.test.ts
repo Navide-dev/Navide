@@ -182,8 +182,8 @@ describe('NativeBackendStore: install consent (0.2.31)', () => {
     const store = new NativeBackendStore(dir)
     store.revokeConsent('acme.indexer')
     store.noteInstallConsent('acme.indexer', '1.0.0')
-    expect(store.record('acme.indexer')).toEqual({ installConsent: { packageVersion: '1.0.0' } })
-    expect(new NativeBackendStore(dir).record('acme.indexer')).toEqual({ installConsent: { packageVersion: '1.0.0' } })
+    expect(store.record('acme.indexer')).toEqual({ installConsent: { packageVersion: '1.0.0', backendWeb: true } })
+    expect(new NativeBackendStore(dir).record('acme.indexer')).toEqual({ installConsent: { packageVersion: '1.0.0', backendWeb: true } })
     store.revokeConsent('acme.indexer')
     expect(store.record('acme.indexer')).toEqual({ consentRevoked: true })
     store.noteInstallConsent('acme.indexer', '1.0.0')
@@ -199,7 +199,7 @@ describe('NativeBackendStore: install consent (0.2.31)', () => {
     store.noteInstallConsent('acme.indexer', '1.1.0')
     store.grantConsent('acme.indexer', consent)
     store.forgetGrants('acme.indexer', '1.1.0')
-    expect(store.record('acme.indexer')).toEqual({ installConsent: { packageVersion: '1.1.0' } })
+    expect(store.record('acme.indexer')).toEqual({ installConsent: { packageVersion: '1.1.0', backendWeb: true } })
     store.forgetGrants('acme.indexer', '1.2.0')
     expect(store.record('acme.indexer')).toEqual({ consentRevoked: true })
   })
@@ -207,5 +207,19 @@ describe('NativeBackendStore: install consent (0.2.31)', () => {
   it('a 0.2.30 package has no install record', () => {
     write0230(true)
     expect(new NativeBackendStore(dir).record('acme.indexer')).not.toHaveProperty('installConsent')
+  })
+})
+
+// G8: the web port answer and the consent's web disclosure persist.
+describe('NativeBackendStore: web port (G8)', () => {
+  it('saves the web port answer and the backendWeb mark, and reads them back', () => {
+    const store = new NativeBackendStore(dir)
+    store.grantConsent('acme.indexer', { ...consent, backendWeb: true })
+    store.setWebPort('acme.indexer', false, new Date('2026-12-04T00:00:00Z'))
+    const reread = new NativeBackendStore(dir).record('acme.indexer')
+    expect(reread.consent?.backendWeb).toBe(true)
+    expect(reread.webPort).toEqual({ allowed: false, at: '2026-12-04T00:00:00.000Z' })
+    store.setWebPort('acme.indexer', true)
+    expect(new NativeBackendStore(dir).record('acme.indexer').webPort?.allowed).toBe(true)
   })
 })

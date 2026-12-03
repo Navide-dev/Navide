@@ -28,6 +28,11 @@ export interface NativeBackendConsent {
    * migration of a package installed before 0.2.31 (see
    * migratePreInstallConsent). A later consent of the user drops it. */
   grantedBy?: typeof PRE_INSTALL_CONSENT
+  /** G8 (0.2.53): this consent was given where Navide disclosed that the
+   *  native backend can operate signed-in web pages (the `web` Bridge port):
+   *  the 0.2.53 consent dialog or install card. An older consent lacks it, so
+   *  the port waits for its own answer (`webPort`). */
+  backendWeb?: true
 }
 
 /** 0.2.32: the user answered the first-start dialog with "not now" (or
@@ -60,7 +65,7 @@ export interface NativeBackendPluginRecord {
   /** 0.2.31: the user confirmed the install dialog of this version, which
    * discloses its native backend, so its first start counts as consent. A
    * package installed earlier, or of another version, is asked instead. */
-  installConsent?: { packageVersion: string; grantedBy?: typeof PRE_INSTALL_CONSENT }
+  installConsent?: { packageVersion: string; grantedBy?: typeof PRE_INSTALL_CONSENT; backendWeb?: true }
   /** 0.2.32: the user declined this content; cleared by the next consent or
    * install dialog. */
   consentDeclined?: NativeBackendDecline
@@ -79,6 +84,10 @@ export interface NativeBackendPluginRecord {
   agentToolNamesSince?: Record<string, string>
   /** DB3 agent write-tool confirmations; separate from `workspaceWrite`. */
   agentToolWrite?: AgentToolWriteGrant
+  /** G8 (0.2.53): the user's own answer about the `web` Bridge port, asked
+   *  apart from the backend consent and changeable in Settings. It outranks
+   *  `consent.backendWeb`; refusing it never stops the backend. */
+  webPort?: { allowed: boolean; at: string }
 }
 
 export interface AgentToolSwitches {
@@ -128,6 +137,7 @@ function parseConsent(value: unknown): NativeBackendConsent | undefined {
   return {
     binarySha256, permissionsKey, packageVersion, grantedAt,
     ...(value.grantedBy === PRE_INSTALL_CONSENT ? { grantedBy: PRE_INSTALL_CONSENT } : {}),
+    ...(value.backendWeb === true ? { backendWeb: true as const } : {}),
   }
 }
 
@@ -164,6 +174,7 @@ function parseState(value: unknown): NativeBackendState {
       record.installConsent = {
         packageVersion: raw.installConsent.packageVersion,
         ...(raw.installConsent.grantedBy === PRE_INSTALL_CONSENT ? { grantedBy: PRE_INSTALL_CONSENT } : {}),
+        ...(raw.installConsent.backendWeb === true ? { backendWeb: true as const } : {}),
       }
     }
     const declined = parseDecline(raw.consentDeclined)
@@ -175,6 +186,9 @@ function parseState(value: unknown): NativeBackendState {
     }
     const agentToolWrite = parseAgentToolWrite(raw.agentToolWrite)
     if (agentToolWrite) record.agentToolWrite = agentToolWrite
+    if (isRecord(raw.webPort) && typeof raw.webPort.allowed === 'boolean' && typeof raw.webPort.at === 'string') {
+      record.webPort = { allowed: raw.webPort.allowed, at: raw.webPort.at }
+    }
     if (typeof raw.agentToolsSince === 'string') record.agentToolsSince = raw.agentToolsSince
     if (isRecord(raw.agentToolNamesSince)) {
       const names = Object.entries(raw.agentToolNamesSince).filter(
@@ -328,13 +342,21 @@ export class NativeBackendStore {
   }
 
   /** The user confirmed the install dialog of this version: a new disclosure,
-   * so an earlier revocation no longer applies. */
+   * so an earlier revocation no longer applies. Since 0.2.53 (G8) every
+   * install card states that a native backend with `web` operates signed-in
+   * pages, so the install consent says it covered that. */
   noteInstallConsent(pluginId: string, packageVersion: string): void {
     this.update(pluginId, (record) => {
       delete record.consentRevoked
       delete record.consentDeclined
-      return { ...record, installConsent: { packageVersion } }
+      return { ...record, installConsent: { packageVersion, backendWeb: true } }
     })
+  }
+
+  /** G8: the user's answer about the `web` Bridge port (dialog or Settings).
+   *  Refusing is restricting: it holds for this run even when the save fails. */
+  setWebPort(pluginId: string, allowed: boolean, now = new Date()): void {
+    this.update(pluginId, (record) => ({ ...record, webPort: { allowed, at: now.toISOString() } }), !allowed)
   }
 
   /**
@@ -486,7 +508,12 @@ export class NativeBackendStore {
   forgetGrants(pluginId: string, keepInstallConsentFor?: string): void {
     const current = this.state.plugins[pluginId]
     const kept = keepInstallConsentFor !== undefined && current?.installConsent?.packageVersion === keepInstallConsentFor
-      ? { installConsent: { packageVersion: keepInstallConsentFor } }
+      ? {
+          installConsent: {
+            packageVersion: keepInstallConsentFor,
+            ...(current.installConsent?.backendWeb ? { backendWeb: true as const } : {}),
+          },
+        }
       : { consentRevoked: true as const }
     // Restricting: even if the file cannot be written, nothing stays granted
     // for the rest of this run. The mark is written even with no record, so
