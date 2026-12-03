@@ -5595,6 +5595,11 @@ export function registerPluginIpc(
   // event routes, closes its views and stops its backend), recorded with where
   // it came from and the activity summary taken as it happened. Bundled
   // Navide plugins keep their own switch and are never stopped here.
+  // G8 review: a Marketplace navide.* package with a backend is disabled
+  // like any installed package, so the stops handle it too. The four bundled
+  // plugins and every other reserved id keep their own switch.
+  const stoppableId = (id: string): boolean =>
+    !BUILTIN_PLUGIN_NAMES.has(id) && (!isReservedPluginId(id) || manager.isMarketplaceFirstPartyPackage(id))
   const stopPlugin = async (
     id: string,
     via: PluginStopVia,
@@ -5605,7 +5610,7 @@ export function registerPluginIpc(
     // P5: the anomaly rule an automatic pause names.
     rule?: PluginAutoPauseRule,
   ): Promise<{ id: string; disabled: true; changed: boolean; summary: PluginStopSummary }> => {
-    if (BUILTIN_PLUGIN_NAMES.has(id) || isReservedPluginId(id)) {
+    if (!stoppableId(id)) {
       throw new Error(`the bundled Navide plugin ${id} is turned off with its own Disabled switch`)
     }
     const inFlightCalls = options.backendCallConcurrency?.().find((row) => row.pluginId === id)?.current ?? 0
@@ -5634,7 +5639,7 @@ export function registerPluginIpc(
   // user chooses "Resume all" in Settings. Bundled Navide plugins, and the
   // switch for agents calling their tools, are not touched.
   const stoppableRows = () => listInstalledSummaries()
-    .filter((row) => row.disabled !== undefined && !BUILTIN_PLUGIN_NAMES.has(row.id) && !isReservedPluginId(row.id))
+    .filter((row) => row.disabled !== undefined && stoppableId(row.id))
   const stopAllPlugins = async (
     via: PluginStopVia,
     who: Pick<DisableSource, 'by' | 'agent'>,
@@ -5827,7 +5832,7 @@ export function registerPluginIpc(
     const record = typeof request === 'object' && request !== null && !Array.isArray(request)
       ? request as Record<string, unknown>
       : {}
-    const stoppable = listInstalledSummaries().filter((row) => row.disabled !== undefined && !BUILTIN_PLUGIN_NAMES.has(row.id) && !isReservedPluginId(row.id))
+    const stoppable = listInstalledSummaries().filter((row) => row.disabled !== undefined && stoppableId(row.id))
     if (record.action === 'status' && Object.keys(record).length === 1) {
       return { ok: true, plugins: stoppable.map((row) => ({ id: row.id, version: row.packageVersion ?? '', disabled: row.disabled === true })) }
     }

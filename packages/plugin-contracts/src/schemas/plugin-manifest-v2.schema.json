@@ -464,6 +464,10 @@
           "uniqueItems": true,
           "items": { "enum": ["plans.provisioning", "plans.history"] },
           "description": "First-party handoff only: Plans duties this backend performs itself so core stops doing them. Core honours it only for a running navide.plans package from the Official Registry or the App bundle; for any other package it changes nothing. It grants nothing and is not part of the consent digest."
+        },
+        "sandbox": {
+          "const": "none",
+          "description": "API 1.5.0 / Navide 0.2.53+: asks to run the backend outside the OS sandbox. Navide grants it only to a navide.* package from the Official Registry or the App bundle; any other package may declare it, is shown a prominent warning that it asked, and still runs in the sandbox. Not part of the consent digest."
         }
       }
     },

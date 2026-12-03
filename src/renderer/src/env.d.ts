@@ -662,6 +662,7 @@ declare global {
           allow: (id: string) => Promise<NativeBackendOverview>
           setDisabled: (id: string, disabled: boolean) => Promise<NativeBackendOverview>
           revokeWorkspaceWrite: (id: string, workspacePath: string) => Promise<NativeBackendOverview>
+          setWebPort: (id: string, allowed: boolean) => Promise<NativeBackendOverview>
           setAgentTools?: (change: { enabled: boolean } | { externalCallers: boolean } | { firstParty: boolean }) => Promise<NativeBackendOverview>
           /** Watchdog option C: unanswered resource notices (contract 5.2). */
           resourceNotices?: () => Promise<BackendResourceNoticeView[]>
@@ -842,6 +843,8 @@ declare global {
     changedSinceConsent: boolean
     canWriteWorkspace: boolean
     workspaceWrite: string[]
+    /** G8: present when the package declares `web`; null until answered. */
+    webPort?: { allowed: boolean | null }
     lastViolation?: 'memory' | 'cpu' | 'processes' | 'disk' | 'stdoutPending'
     shell?: 'allowlist' | 'full'
     allowedBy?: 'pre-0.2.31-install'

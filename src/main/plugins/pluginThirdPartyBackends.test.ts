@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, w
 import { appContainerName } from './pluginBackendSandboxWindows'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
+import { SUPPORTED_LOCALES } from '../hostLocale'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BackendPluginError } from './pluginBackendSupervisor'
 import { PlansBridgeError, type PlansBridgeContext, type PlansFilesystemPort } from './plansBridge'
@@ -17,6 +18,7 @@ import {
   consentedAgentMethods,
   readInstalledManifestV2,
   nativeBackendConsentText,
+  nativeBackendWebPortText,
   preInstallConsentCandidates,
   NativeBackendRefusal,
   ThirdPartyBackendController,
@@ -966,6 +968,117 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
       .rejects.toMatchObject({ code: 'WORKSPACE_SCOPE_VIOLATION' })
   })
 
+  // G8: the web port is public; the Host's port runs its own grant check.
+  it('forwards web to the Host web port only when the package declares web', async () => {
+    const dispatch = vi.fn(async () => ({ spaces: [] }))
+    const { instance } = controller({ promptConsent: allow, webPort: () => ({ dispatch }) })
+    const declared = await instance.admit(writePackage({ system: ['web'] }), root)
+    await expect(declared.bridgeDispatcher.dispatch(request('web', 'list'), context(root))).resolves.toEqual({ spaces: [] })
+    expect(dispatch).toHaveBeenCalledWith('list', { rel_path: 'a.txt' }, expect.objectContaining({ requestId: 'bridge:1' }), null)
+    const undeclared = await instance.admit(writePackage({}), root)
+    await expect(undeclared.bridgeDispatcher.dispatch(request('web', 'list'), context(root)))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    expect(dispatch).toHaveBeenCalledTimes(1)
+  })
+
+  // G8 (i): a consent from before 0.2.53 never disclosed web; it stays valid
+  // for the backend, and the web port waits for its own answer.
+  describe('web port consent of a package allowed before 0.2.53', () => {
+    async function upgraded(promptWebPort: (prompt: unknown) => Promise<boolean>) {
+      const dispatch = vi.fn(async () => ({ spaces: [] }))
+      const promptConsent = vi.fn(async () => true)
+      const { instance } = controller({ promptConsent, promptWebPort, webPort: () => ({ dispatch }) })
+      const spec = writePackage({ system: ['web'] })
+      const admission = await instance.admit(spec, root)
+      // What 0.2.52 saved: the same consent, without the web disclosure.
+      const { backendWeb: _dropped, grantedAt: _at, ...older } = store.record('acme.indexer').consent!
+      store.grantConsent('acme.indexer', older)
+      expect(store.record('acme.indexer').consent?.backendWeb).toBeUndefined()
+      return { instance, spec, admission, dispatch, promptConsent }
+    }
+
+    it('keeps the backend consent and asks about web alone; allowing opens the port', async () => {
+      const promptWebPort = vi.fn(async () => true)
+      const { instance, spec, admission, dispatch, promptConsent } = await upgraded(promptWebPort)
+      const asked = promptConsent.mock.calls.length
+      await instance.admit(spec, root)
+      expect(promptConsent).toHaveBeenCalledTimes(asked)
+      expect((await instance.status(spec)).webPort).toEqual({ allowed: null })
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root))).resolves.toEqual({ spaces: [] })
+      expect(promptWebPort).toHaveBeenCalledWith({ pluginId: 'acme.indexer', name: expect.any(String), packageVersion: '1.0.0', upload: false })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+      await admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root))
+      expect(promptWebPort).toHaveBeenCalledTimes(1)
+      expect((await instance.status(spec)).webPort).toEqual({ allowed: true })
+    })
+
+    it('refusing closes the web port only: the backend keeps running and Settings reopens it', async () => {
+      const promptWebPort = vi.fn(async () => false)
+      const { instance, spec, admission, dispatch } = await upgraded(promptWebPort)
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root)))
+        .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'create'), context(root)))
+        .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      expect(promptWebPort).toHaveBeenCalledTimes(1)
+      expect(dispatch).not.toHaveBeenCalled()
+      // The backend itself is still admitted and running.
+      const status = await instance.status(spec)
+      expect(status.status).toBe('ready')
+      expect(status.webPort).toEqual({ allowed: false })
+      await expect(instance.admit(spec, root)).resolves.toBeDefined()
+      await instance.setWebPort('acme.indexer', true)
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root))).resolves.toEqual({ spaces: [] })
+    })
+
+    it('a package without web keeps its consent key and gets no web question', async () => {
+      const promptWebPort = vi.fn(async () => true)
+      const { instance } = controller({ promptConsent: allow, promptWebPort })
+      const spec = writePackage({})
+      await instance.admit(spec, root)
+      expect((await instance.status(spec)).webPort).toBeUndefined()
+      expect(promptWebPort).not.toHaveBeenCalled()
+    })
+  })
+
+  // G8 review M1: uploads (DOM.setFileInputFiles) only with fs, and only from
+  // the workspace this binding is bound to.
+  describe('web uploads', () => {
+    const upload = { ...request('web', 'cdp'), arguments: { viewId: 'v', method: 'DOM.setFileInputFiles', params: { files: ['/x'] } } }
+    function agentContext(workspace: string): PlansBridgeContext {
+      const base = context(root)
+      return {
+        ...base,
+        runtime: { ...base.runtime, initiator: { kind: 'agent', caller: { paneId: 'p1', workspace } } as never },
+      }
+    }
+
+    it('refuses every upload without fs, from a user or an agent, and passes no workspace', async () => {
+      const dispatch = vi.fn(async () => ({ ok: true }))
+      const { instance } = controller({ promptConsent: allow, webPort: () => ({ dispatch }) })
+      const admission = await instance.admit(writePackage({ system: ['web'] }), root)
+      await expect(admission.bridgeDispatcher.dispatch(upload, context(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      await expect(admission.bridgeDispatcher.dispatch(upload, agentContext(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      expect(dispatch).not.toHaveBeenCalled()
+      await admission.bridgeDispatcher.dispatch(request('web', 'list'), agentContext(root))
+      expect(dispatch).toHaveBeenCalledWith('list', expect.anything(), expect.anything(), { paneId: 'p1', workspace: null })
+    })
+
+    it('with fs, uploads only from the bound, authorized workspace', async () => {
+      const dispatch = vi.fn(async () => ({ ok: true }))
+      const { instance } = controller({ promptConsent: allow, filesystemPort: fsPort, webPort: () => ({ dispatch }) })
+      const admission = await instance.admit(writePackage({ system: ['fs', 'web'] }), root)
+      await expect(admission.bridgeDispatcher.dispatch(upload, agentContext(root))).resolves.toEqual({ ok: true })
+      expect(dispatch).toHaveBeenCalledWith('cdp', upload.arguments, expect.anything(), { paneId: 'p1', workspace: root })
+      const other = realpathSync(mkdtempSync(join(tmpdir(), 'third-party-other-')))
+      await expect(admission.bridgeDispatcher.dispatch(upload, agentContext(other))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      await expect(admission.bridgeDispatcher.dispatch(upload, { ...agentContext(root), authorizedPlanRoot: undefined }))
+        .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      // A user call has no pane, so no workspace to take files from.
+      await expect(admission.bridgeDispatcher.dispatch(upload, context(root))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('denies the filesystem to a package that did not declare fs', async () => {
     const { instance } = controller({ promptConsent: allow, filesystemPort: fsPort })
     const admission = await instance.admit(writePackage({}), root)
@@ -1249,7 +1362,7 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('packages installed before 0.2.31 (0.2.32
   it('leaves an install of 0.2.31 or later as it was', async () => {
     store.noteInstallConsent('acme.indexer', '1.0.0')
     expect(store.migratePreInstallConsent(installed)).toEqual([])
-    expect(store.record('acme.indexer').installConsent).toEqual({ packageVersion: '1.0.0' })
+    expect(store.record('acme.indexer').installConsent).toEqual({ packageVersion: '1.0.0', backendWeb: true })
     const { instance } = controller({ promptConsent: deny })
     const spec = writePackage()
     await instance.admit(spec)
@@ -1587,6 +1700,67 @@ describe('native backend consent text', () => {
   const base = {
     pluginId: 'acme.indexer', name: 'Indexer', packageVersion: '1.0.0', methods: ['files.search'], agentTools: [], update: false,
   }
+
+  // G8: the web port and a refused sandbox request, stated in every locale.
+  it('discloses web control and a refused sandbox request, the request first', () => {
+    const plain = nativeBackendConsentText({ ...base, system: [] }).detail
+    expect(plain).not.toContain('sign-ins')
+    expect(plain).not.toContain('without the sandbox')
+    const prompt = { ...base, system: ['web' as const], sandboxRequest: 'none' as const }
+    const detail = nativeBackendConsentText(prompt).detail
+    expect(detail.startsWith('Warning: this Navide plugin asks to run without the sandbox.')).toBe(true)
+    expect(detail).toContain('runs in the sandbox like every other third-party Navide plugin')
+    expect(detail).toContain('it uses your sign-ins on those sites')
+    expect(nativeBackendConsentText(prompt, 'zh-TW').detail).toContain('此 Navide 外掛要求免沙盒')
+    expect(nativeBackendConsentText(prompt, 'zh-TW').detail).toContain('登入身分')
+    expect(nativeBackendConsentText(prompt, 'ja-JP').detail).toContain('サンドボックスなしでの実行')
+  })
+
+  it('has its own text in every UI locale', () => {
+    const prompt = { ...base, system: ['fs' as const, 'web' as const], sandboxRequest: 'none' as const, shell: 'allowlist' as const }
+    const english = nativeBackendConsentText(prompt)
+    for (const locale of SUPPORTED_LOCALES.filter((l) => l !== 'en-US')) {
+      const text = nativeBackendConsentText(prompt, locale)
+      expect(text.title, locale).not.toBe(english.title)
+      expect(text.detail.split('\n\n').length, locale).toBe(english.detail.split('\n\n').length)
+      for (const [index, paragraph] of text.detail.split('\n\n').entries()) {
+        expect(paragraph, `${locale} paragraph ${index}`).not.toBe(english.detail.split('\n\n')[index])
+      }
+      expect(text.buttons, locale).not.toEqual(english.buttons)
+    }
+  })
+
+  // G8 review M1: fs and web together can send workspace files to websites.
+  it('says that fs and web together can upload workspace files', () => {
+    expect(nativeBackendConsentText({ ...base, system: ['fs', 'web'] }).detail).toContain('upload files from that workspace to websites')
+    expect(nativeBackendConsentText({ ...base, system: ['fs', 'web'] }, 'zh-TW').detail).toContain('上傳到網站')
+    expect(nativeBackendConsentText({ ...base, system: ['web'] }).detail).not.toContain('upload')
+    expect(nativeBackendConsentText({ ...base, system: ['fs'] }).detail).not.toContain('upload')
+  })
+
+  // G8 (ii): the separate web port question names the new ability, never a change.
+  it('asks about the web port in its own words, in every locale', () => {
+    const prompt = { pluginId: 'acme.indexer', name: 'Indexer', packageVersion: '1.0.0', upload: false }
+    const english = nativeBackendWebPortText(prompt)
+    expect(english.message).toBe('Since Navide 0.2.53, the native code of Indexer can also operate web pages you are signed in to. Allow it?')
+    expect(english.detail).toContain('the plugin and its native code keep running as before')
+    expect(nativeBackendWebPortText(prompt, 'zh-TW').message).toBe('Navide 0.2.53 起，Indexer 的原生程式也能操作你已登入的網頁。要允許嗎？')
+    expect(nativeBackendWebPortText({ ...prompt, upload: true }).detail).toContain('upload files')
+    for (const locale of SUPPORTED_LOCALES) {
+      const text = nativeBackendWebPortText({ ...prompt, upload: true }, locale)
+      expect(text.message, locale).toContain('0.2.53')
+      expect(text.message, locale).toContain('Indexer')
+      expect(text.message, locale).not.toContain('changed')
+      expect(text.message, locale).not.toContain('有變更')
+      expect(text.detail.split('\n\n').length, locale).toBe(2)
+      if (locale === 'en-US') continue
+      expect(text.title, locale).not.toBe(english.title)
+      expect(text.message, locale).not.toBe(english.message)
+      for (const [index, paragraph] of text.detail.split('\n\n').entries()) {
+        expect(paragraph, `${locale} ${index}`).not.toBe(nativeBackendWebPortText({ ...prompt, upload: true }).detail.split('\n\n')[index])
+      }
+    }
+  })
 
   // Plan B D-g: localized, with the methods listed.
   it('lists the methods the backend serves, sorted, in every locale', () => {

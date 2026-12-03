@@ -1566,6 +1566,9 @@
         "allowedPreInstall": "Permitido sem perguntar: foi instalado antes do Navide 0.2.31, que não registrava o consentimento da instalação.",
         "declined": "Você recusou quando ele ia iniciar, então o Navide não pergunta de novo para esta versão e ele continua desligado. Pressione Permitir para executá-lo.",
         "writeAllowed": "Pode alterar arquivos em {path}",
+        "webPortAllowed": "Pode operar páginas da web em que você fez login",
+        "webPortDenied": "Não pode operar páginas da web; o restante do plug-in funciona",
+        "webPortUnanswered": "Desde o Navide 0.2.53 também pode operar páginas da web em que você fez login; ainda não permitido",
         "revoke": "Revogar",
         "violation": "Parado após exceder o limite de {kind}.",
         "kinds": {
@@ -11882,6 +11885,12 @@
     "agentInstructions": {
       "heading": "Instruções que este plug-in do Navide dá aos agentes de IA",
       "intro": "Enquanto este plug-in do Navide estiver ativado, este texto é acrescentado ao que o Navide informa a cada agente de IA, depois das instruções do próprio Navide e identificado com o nome dele."
+    },
+    "backendWeb": "O backend nativo dele também pode abrir e operar essas páginas da web sozinho: usa seus logins nesses sites, lê o conteúdo das páginas e o estado de login e pode agir nos sites por você.",
+    "backendWebUpload": "Ele também pode enviar arquivos do espaço de trabalho em que você o abre para sites.",
+    "sandboxRequest": {
+      "heading": "Este plug-in do Navide pede para rodar sem sandbox",
+      "body": "O Navide só executa código nativo fora da sandbox para plug-ins do Navide oficiais. O código nativo deste plug-in do Navide roda na sandbox, como o de qualquer outro plug-in do Navide de terceiros; nada mais do que ele faz muda."
     },
     "registryHeading": "Registros do Navide Registry (sem assinatura)",
     "provenance": {

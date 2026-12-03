@@ -1566,6 +1566,9 @@
         "allowedPreInstall": "Permitido sin preguntar: se instaló antes de Navide 0.2.31, que no registraba el consentimiento de instalación.",
         "declined": "Lo rechazaste cuando iba a iniciarse, así que Navide no vuelve a preguntar por esta versión y sigue desactivado. Pulsa Permitir para ejecutarlo.",
         "writeAllowed": "Puede modificar archivos en {path}",
+        "webPortAllowed": "Puede manejar páginas web en las que has iniciado sesión",
+        "webPortDenied": "No puede manejar páginas web; el resto del complemento funciona",
+        "webPortUnanswered": "Desde Navide 0.2.53 también puede manejar páginas web en las que has iniciado sesión; aún no se ha permitido",
         "revoke": "Revocar",
         "violation": "Detenido tras superar su límite de {kind}.",
         "kinds": {
@@ -11882,6 +11885,12 @@
     "agentInstructions": {
       "heading": "Instrucciones que este complemento de Navide da a los agentes de IA",
       "intro": "Mientras este complemento de Navide esté activado, este texto se añade a lo que Navide indica a cada agente de IA, después de las instrucciones propias de Navide y etiquetado con su nombre."
+    },
+    "backendWeb": "Su backend nativo también puede abrir y manejar estas páginas web por sí mismo: usa tus inicios de sesión en esos sitios, lee el contenido de las páginas y el estado de la sesión, y puede actuar en los sitios web por ti.",
+    "backendWebUpload": "También puede subir archivos del espacio de trabajo en el que lo abres a sitios web.",
+    "sandboxRequest": {
+      "heading": "Este complemento de Navide pide ejecutarse sin entorno aislado",
+      "body": "Navide solo ejecuta código nativo fuera del entorno aislado en los complementos de Navide oficiales. El código nativo de este complemento de Navide se ejecuta en el entorno aislado, como el de cualquier otro complemento de Navide de terceros; nada más de lo que hace cambia."
     },
     "registryHeading": "Registros del Navide Registry (sin firmar)",
     "provenance": {

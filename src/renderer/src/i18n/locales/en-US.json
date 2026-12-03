@@ -1566,6 +1566,9 @@
         "allowedPreInstall": "Allowed without asking: it was installed before Navide 0.2.31, which did not record install consent.",
         "declined": "You declined it when it was about to start, so Navide does not ask again for this version and it stays off. Press Allow to run it.",
         "writeAllowed": "May change files in {path}",
+        "webPortAllowed": "Can operate web pages you are signed in to",
+        "webPortDenied": "Not allowed to operate web pages; the rest of the plugin runs",
+        "webPortUnanswered": "Since Navide 0.2.53 it can also operate web pages you are signed in to; not allowed yet",
         "revoke": "Revoke",
         "violation": "Stopped after exceeding its {kind} limit.",
         "kinds": {
@@ -11882,6 +11885,12 @@
     "agentInstructions": {
       "heading": "Instructions this Navide plugin gives AI agents",
       "intro": "While this Navide plugin is enabled, this text is added to what Navide tells every AI agent, after Navide's own instructions and labelled with its name."
+    },
+    "backendWeb": "Its native backend can also open and operate these web pages by itself: it uses your sign-ins on those sites, reads page content and sign-in state, and can act on websites for you.",
+    "backendWebUpload": "It can also upload files from the workspace you open it in to websites.",
+    "sandboxRequest": {
+      "heading": "This Navide plugin asks to run without the sandbox",
+      "body": "Navide runs native code outside the sandbox only for official Navide plugins. This Navide plugin's native code runs in the sandbox, like every other third-party Navide plugin; nothing else it does changes."
     },
     "registryHeading": "Navide Registry records (unsigned)",
     "provenance": {

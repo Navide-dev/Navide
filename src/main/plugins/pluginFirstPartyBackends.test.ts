@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,8 +10,6 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn() },
 }))
 import {
-  FIRST_PARTY_BACKEND_PLUGINS,
-  firstPartyBridgePorts,
   isFirstPartyAgentToolPlugin,
   isFirstPartyBackendPlugin,
   isNavideFirstPartyPackage,
@@ -85,22 +83,43 @@ function writePackage(id: string, system: string[] = ['ui', 'web']): PluginActiv
   }
 }
 
-describe('first-party backend list', () => {
-  it('is exactly Plans with its current ports and the browser with the web port', () => {
-    expect([...FIRST_PARTY_BACKEND_PLUGINS.keys()].sort()).toEqual(['navide.browser', 'navide.plans'])
-    expect(firstPartyBridgePorts('navide.plans')).toEqual(['filesystem'])
-    expect(firstPartyBridgePorts('navide.browser')).toEqual(['web'])
-  })
-
-  it('does not widen to look-alike or other bundled ids', () => {
-    for (const id of ['acme.browser', 'navide.browser2', 'navide.git', 'navide.mini-ide', 'browser', '']) {
+describe('first-party backend routing (G8: by source, no id list)', () => {
+  it('routes every reserved navide.* id to the first-party path and nothing else', () => {
+    for (const id of ['navide.browser', 'navide.plans', 'navide.git', 'navide.other']) {
+      expect(isFirstPartyBackendPlugin(id)).toBe(true)
+    }
+    for (const id of ['acme.browser', 'navidex.browser', 'browser', '']) {
       expect(isFirstPartyBackendPlugin(id)).toBe(false)
-      expect(firstPartyBridgePorts(id)).toBeNull()
       expect(isFirstPartyAgentToolPlugin(id)).toBe(false)
     }
     // Plans keeps its own agent route, never the agent-tool catalog.
     expect(isFirstPartyAgentToolPlugin('navide.plans')).toBe(false)
     expect(isFirstPartyAgentToolPlugin('navide.browser')).toBe(true)
+  })
+
+  it('launches another official navide.* backend outside the gate with the ports its manifest declares', () => {
+    expect(firstPartyBackendLaunchSpec(writePackage('navide.other'))?.approvedBridgePorts).toEqual(['web'])
+    expect(firstPartyBackendLaunchSpec(writePackage('navide.files', ['fs']))?.approvedBridgePorts).toEqual(['filesystem'])
+    const local = { ...writePackage('navide.local'), provenance: 'developer-local-unpacked' as const }
+    expect(firstPartyBackendLaunchSpec(local)).toBeNull()
+  })
+})
+
+describe('the web port for third-party backends (G8)', () => {
+  it('is approved when the manifest declares web, and only then', () => {
+    expect(thirdPartyBackendLaunchSpec(writePackage('acme.browser'))?.approvedBridgePorts).toContain('web')
+    expect(thirdPartyBackendLaunchSpec(writePackage('acme.browser', ['ui']))?.approvedBridgePorts).not.toContain('web')
+  })
+
+  it('keeps a third-party package that asks for backend.sandbox "none" in the sandboxed gate', () => {
+    const activation = writePackage('acme.browser')
+    const raw = JSON.parse(readFileSync(join(activation.packageDir, 'manifest.json'), 'utf8'))
+    raw.backend.sandbox = 'none'
+    writeFileSync(join(activation.packageDir, 'manifest.json'), JSON.stringify(raw))
+    expect(firstPartyBackendLaunchSpec(activation)).toBeNull()
+    const spec = thirdPartyBackendLaunchSpec(activation)
+    expect(spec).not.toBeNull()
+    expect(isThirdPartyLaunchSpec(spec!)).toBe(true)
   })
 })
 

@@ -47,7 +47,7 @@ import {
 } from './workspacePathPolicy'
 import { PLAN_DOC_DIRS, isPlanDocumentChangePath } from './plansDirectories'
 
-export const PLANS_BRIDGE_PORTS = [
+export const BACKEND_BRIDGE_PORTS = [
   'filesystem',
   'workspace-storage',
   'terminal',
@@ -56,7 +56,9 @@ export const PLANS_BRIDGE_PORTS = [
   'streams',
   'spawn',
   'shell',
-  // First-party navide.browser only (pluginFirstPartyBackends.ts). Plans
+  // Host browser views (`web.*`), for any package backend whose manifest
+  // declares `permissions.system: ["web"]` and whose user grant has it (G8,
+  // Navide 0.2.53+; before that the first-party navide.browser only). Plans
   // never declares it.
   'web',
   // Third-party package backends only (pluginThirdPartyBackends.ts): read-only
@@ -72,7 +74,12 @@ export const PLANS_BRIDGE_PORTS = [
   'agent-notify',
 ] as const
 
-export type PlansBridgePort = (typeof PLANS_BRIDGE_PORTS)[number]
+export type BackendBridgePort = (typeof BACKEND_BRIDGE_PORTS)[number]
+
+/** Earlier names of {@link BACKEND_BRIDGE_PORTS} and {@link BackendBridgePort},
+ *  from when only Plans had a backend; kept so existing imports stay valid. */
+export const PLANS_BRIDGE_PORTS = BACKEND_BRIDGE_PORTS
+export type PlansBridgePort = BackendBridgePort
 
 export type PlansBridgeErrorCode =
   | 'CAPABILITY_DENIED'
@@ -231,7 +238,15 @@ export interface PlansCorePorts {
 }
 
 export interface PlansWebPort {
-  dispatch(operation: string, arguments_: JsonValue, context: PlansBridgeContext): Promise<JsonValue>
+  /** `caller` overrides the pane the call is made for (G8 M1: a third-party
+   *  package bridge narrows the workspace uploads may come from); `null` is
+   *  no pane. Absent, the Host derives it from the agent initiator. */
+  dispatch(
+    operation: string,
+    arguments_: JsonValue,
+    context: PlansBridgeContext,
+    caller?: { paneId: string | null; workspace: string | null } | null,
+  ): Promise<JsonValue>
 }
 
 export interface BackendBridgeDispatcher {

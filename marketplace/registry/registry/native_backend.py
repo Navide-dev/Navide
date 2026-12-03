@@ -38,6 +38,27 @@ MIN_NAVIDE_FOR_BACKEND_SHELL = "0.2.25"
 """First Navide release whose Host gives a sandboxed backend the shell broker
 port. Older Hosts refuse to start a backend that declares shell."""
 
+MIN_NAVIDE_FOR_BACKEND_SANDBOX_FIELD = "0.2.53"
+"""G8: first Navide release whose manifest parser knows `backend.sandbox`.
+Older Hosts reject the unknown key, so a listing they could install would fail."""
+
+
+
+def backend_sandbox_problem(engines_navide: str | None) -> str | None:
+    """G8: a package declaring `backend.sandbox` must not be installable on a
+    Navide that cannot parse it, so it requires Navide >=0.2.53 in
+    engines.navide. `apiVersion` cannot stand in: an App checks only its major
+    version, so 0.2.52 would list it and then fail to install it. Applies to
+    every publisher."""
+    minimum = min_navide_version(engines_navide)
+    if minimum is not None and compare_semver(minimum, MIN_NAVIDE_FOR_BACKEND_SANDBOX_FIELD) >= 0:
+        return None
+    return (
+        "backend.sandbox is new in Navide 0.2.53 (plugin API 1.5.0): require Navide "
+        f">={MIN_NAVIDE_FOR_BACKEND_SANDBOX_FIELD} in engines.navide, so older Navide "
+        "releases never offer it"
+    )
+
 
 LOCAL_NATIVE_BACKEND_NOTICE = (
     "This local Registry checked the native backend package rules only. On the Navide "

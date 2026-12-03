@@ -335,6 +335,10 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
     # signed digests) are unchanged.
     if isinstance(manifest.get("agentInstructions"), str):
         disclosure["agentInstructions"] = manifest["agentInstructions"]
+    # 0.2.53 (G8), present only when declared: a request to run the backend
+    # outside the OS sandbox (granted to official navide.* packages only).
+    if isinstance(manifest.get("backend"), dict) and manifest["backend"].get("sandbox") == "none":
+        disclosure["backendSandbox"] = "none"
     for key, value in (("agentEvents", agent_events), ("pluginCalls", plugin_calls), ("api", api),
                        ("pipelineNodes", pipeline_nodes), ("commandSlots", command_slots)):
         if value:

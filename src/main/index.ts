@@ -252,6 +252,8 @@ import {
   type AgentToolWritePrompt,
   type NativeBackendConsentPrompt,
   type NativeBackendWritePrompt,
+  type NativeBackendWebPortPrompt,
+  nativeBackendWebPortText,
   type NativeBackendStatus,
   stdoutPendingOf,
 } from './plugins/pluginThirdPartyBackends'
@@ -1449,9 +1451,11 @@ const thirdPartyBackends = new ThirdPartyBackendController({
   agentsPort: () => frontendPluginManager.createThirdPartyAgentsPort(),
   secretsPort: () => frontendPluginManager.createThirdPartySecretsPort(),
   agentNotifyPort: () => frontendPluginManager.createThirdPartyAgentNotifyPort(),
+  webPort: () => frontendPluginManager.createPackageWebPort(),
   stopBackends: (pluginId) => frontendPluginManager.stopThirdPartyBackends(pluginId),
   promptConsent: promptNativeBackendConsent,
   promptWorkspaceWrite: promptNativeBackendWorkspaceWrite,
+  promptWebPort: promptNativeBackendWebPort,
   // C3: allowing a package whose consent card listed its agent tools turns
   // the third-party agent-tools switch on (and refreshes the catalog).
   onConsentGranted: (pluginId) => {
@@ -1551,6 +1555,25 @@ async function promptDigestBlock(prompt: DigestBlockPrompt): Promise<DigestBlock
   const parent = nativeBackendDialogParent()
   const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
   return choices[result.response] ?? 'keep'
+}
+
+// G8 (ii): a package allowed before 0.2.53 that declares `web` is asked
+// about the web port alone; "Don't allow" leaves its backend running.
+async function promptNativeBackendWebPort(prompt: NativeBackendWebPortPrompt): Promise<boolean> {
+  const { title, message, detail, buttons } = nativeBackendWebPortText(prompt, currentUiLocale())
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title,
+    message,
+    detail,
+    buttons,
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }
+  const parent = nativeBackendDialogParent()
+  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+  return result.response === 1
 }
 
 async function promptNativeBackendWorkspaceWrite(prompt: NativeBackendWritePrompt): Promise<boolean> {
@@ -2191,7 +2214,7 @@ const registeredFirstPartyAgentToolSpecs = (): ThirdPartyLaunchSpec[] =>
 const viewAgentToolPackageCache = new Map<string, AgentToolPackage | null>()
 const registeredViewAgentToolPackages = (): AgentToolPackage[] =>
   approvedInstalledPluginActivations.flatMap((activation) => {
-    if (activation.backend || isFirstPartyAgentToolPlugin(activation.pluginId)) return []
+    if (activation.backend) return []
     const key = `${activation.pluginId}\u0000${activation.packageVersion}\u0000${activation.packageDir}`
     if (!viewAgentToolPackageCache.has(key)) {
       try {
@@ -2260,12 +2283,15 @@ agentToolsHost = new PluginAgentToolsHost({
   // A first-party package is not a third-party native backend: only its own
   // Disabled switch applies (the built-in one for the bundled browser, the
   // installed-package one for a Marketplace package).
+  // A package without a native backend is checked first: since G8 every
+  // `navide.*` id counts as first-party, and Git or Mini-IDE (view-served
+  // tools) must keep only their own Disabled switch, as before 0.2.53.
   isDisabled: (pluginId) =>
-    isFirstPartyAgentToolPlugin(pluginId)
-      ? frontendPluginManager.isPluginDisabled(pluginId) || frontendPluginManager.isBuiltinPluginDisabled(pluginId)
-      : isViewAgentToolPackageId(pluginId)
-        // No native backend: only the package's own Disabled switch applies.
-        ? frontendPluginManager.isPluginDisabled(pluginId)
+    isViewAgentToolPackageId(pluginId)
+      // No native backend: only the package's own Disabled switch applies.
+      ? frontendPluginManager.isPluginDisabled(pluginId)
+      : isFirstPartyAgentToolPlugin(pluginId)
+        ? frontendPluginManager.isPluginDisabled(pluginId) || frontendPluginManager.isBuiltinPluginDisabled(pluginId)
         : !nativeBackendStore.isEnabled() ||
           frontendPluginManager.isPluginDisabled(pluginId) ||
           nativeBackendStore.record(pluginId).disabled === true,

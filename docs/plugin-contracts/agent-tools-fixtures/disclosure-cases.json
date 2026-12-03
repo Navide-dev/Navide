@@ -3302,6 +3302,111 @@
         },
         "agentInstructions": "Use notes_add to keep a note.\nOne note per call."
       }
+    },
+    {
+      "name": "backend-sandbox-request",
+      "manifest": {
+        "schemaVersion": 2,
+        "apiVersion": "^1.0.0",
+        "id": "acme.webkit",
+        "name": "Web Kit",
+        "version": "1.0.0",
+        "publisher": "acme",
+        "marketplace": {
+          "description": "Example package",
+          "license": "MIT"
+        },
+        "permissions": {
+          "system": [
+            "ui",
+            "web"
+          ]
+        },
+        "contributes": {
+          "views": [
+            {
+              "id": "main",
+              "kind": "custom",
+              "location": "right",
+              "title": "Web Kit",
+              "entry": "frontend/main/index.html"
+            }
+          ]
+        },
+        "backend": {
+          "entry": "backend/acme-webkit",
+          "protocolVersion": 1,
+          "activation": "startup",
+          "methods": [
+            "pages.open"
+          ],
+          "sandbox": "none"
+        }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "plugin": {
+          "id": "acme.webkit",
+          "version": "1.0.0",
+          "publisher": "acme"
+        },
+        "summary": {
+          "template": "plugin-disclosure.summary.v1",
+          "clauses": [
+            {
+              "key": "nativeBackend",
+              "params": {}
+            },
+            {
+              "key": "web",
+              "params": {}
+            },
+            {
+              "key": "ui",
+              "params": {}
+            }
+          ]
+        },
+        "risk": {
+          "level": "high",
+          "reasons": [
+            {
+              "key": "system.ui",
+              "level": "low"
+            },
+            {
+              "key": "system.web",
+              "level": "high"
+            },
+            {
+              "key": "nativeBackend",
+              "level": "high"
+            }
+          ]
+        },
+        "permissions": {
+          "system": [
+            "ui",
+            "web"
+          ],
+          "shell": null,
+          "scopes": null
+        },
+        "nativeBackend": {
+          "methods": [
+            "pages.open"
+          ],
+          "events": []
+        },
+        "network": "none",
+        "agentTools": [],
+        "dataLocations": {
+          "hostStorage": true,
+          "backendDataDirectory": true,
+          "projectWrites": "none"
+        },
+        "backendSandbox": "none"
+      }
     }
   ]
 }

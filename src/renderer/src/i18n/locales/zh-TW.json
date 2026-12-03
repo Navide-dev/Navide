@@ -1566,6 +1566,9 @@
         "allowedPreInstall": "未詢問即允許：它是在 Navide 0.2.31 之前安裝的，當時的版本不會記錄安裝同意。",
         "declined": "它要啟動時你選擇不允許，所以 Navide 不會再為這個版本詢問，它會保持關閉。按「允許」即可執行。",
         "writeAllowed": "可修改 {path} 中的檔案",
+        "webPortAllowed": "可操作你已登入的網頁",
+        "webPortDenied": "不允許操作網頁，外掛其他功能照常執行",
+        "webPortUnanswered": "Navide 0.2.53 起它也能操作你已登入的網頁，尚未允許",
         "revoke": "撤銷",
         "violation": "因超過{kind}上限而被停止。",
         "kinds": {
@@ -11882,6 +11885,12 @@
     "agentInstructions": {
       "heading": "這個 Navide 外掛給 AI agent 的指示",
       "intro": "這個 Navide 外掛啟用期間，這段文字會附加在 Navide 給每個 AI agent 的說明裡，排在 Navide 自己的說明之後，並標上它的名稱。"
+    },
+    "backendWeb": "它的原生程式也能自行開啟並操作這些網頁：會使用你在這些網站的登入身分、讀取網頁內容與登入狀態，並能代你在網站上操作。",
+    "backendWebUpload": "它也能把你開啟它的工作區裡的檔案上傳到網站。",
+    "sandboxRequest": {
+      "heading": "此 Navide 外掛要求免沙盒",
+      "body": "Navide 只對官方 Navide 外掛提供免沙盒。這個 Navide 外掛的原生程式會和其他第三方 Navide 外掛一樣在沙盒中執行，其他功能不受影響。"
     },
     "registryHeading": "Navide Registry 的紀錄（未簽章）",
     "provenance": {
