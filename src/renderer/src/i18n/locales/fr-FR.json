@@ -1821,7 +1821,9 @@
           "v2Only": "Le mode développeur ne charge que des dossiers Manifest v2.",
           "reservedId": "Un dossier de développement ne peut pas utiliser l’identifiant réservé {id}.",
           "changed": "Les autorisations ou le backend de {id} ont changé ; choisissez de nouveau le dossier.",
-          "takenDown": "{id} a été retiré par Navide et ne peut pas être chargé depuis un dossier. ({detail})"
+          "takenDown": "{id} a été retiré par Navide et ne peut pas être chargé depuis un dossier. ({detail})",
+          "notFound": "Le dossier indiqué par le lien navide://dev n’existe pas.",
+          "notAFolder": "Le lien navide://dev indique un fichier, pas un dossier."
         },
         "title": "Mode développeur",
         "switch": "Activer le mode développeur",
@@ -1887,7 +1889,14 @@
           "mayChange": "Son contenu peut changer à tout moment. L’empreinte ne fait qu’enregistrer le contenu du dossier au moment du chargement ; Navide ne s’en sert pas pour refuser un chargement.",
           "consentScope": "Modifier les fichiers du dossier, y compris le programme du backend natif lui-même, ne vous redemande rien. Modifier les autorisations ou le backend déclarés, si. Il est alors déchargé jusqu’à ce que vous donniez à nouveau votre accord."
         },
-        "selfHostedQuarantine": "{id} {version} provient d’un Registry auto-hébergé et n’est pas chargé. Activez le mode développeur, ou installez-le depuis la Navide Marketplace."
+        "selfHostedQuarantine": "{id} {version} provient d’un Registry auto-hébergé et n’est pas chargé. Activez le mode développeur, ou installez-le depuis la Navide Marketplace.",
+        "linkRequest": "Lancé par un lien profond navide://dev, pas depuis cette fenêtre. N’approuvez que si vous l’avez lancé vous-même. Dossier {folder}",
+        "linkNeedsMode": "Un lien profond navide://dev demande de charger le dossier {folder}. Activez le mode développeur pour l’examiner ; rien n’est chargé avant votre approbation.",
+        "linkTurnOn": "Activer le mode développeur…",
+        "linkDismiss": "Ignorer",
+        "linkAlreadyLoaded": "{id} est déjà chargé depuis ce dossier et se recharge seul quand ses fichiers changent.",
+        "linkAsks": "Un lien profond navide://dev demande de charger le dossier {folder}. Rien n’est lu ni chargé avant votre examen et votre approbation.",
+        "linkReview": "Examiner…"
       },
       "registryTrust": {
         "errors": {

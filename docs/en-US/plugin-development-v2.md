@@ -15,7 +15,7 @@
 > in [Third-party backends](#third-party-backends-sandbox-consent-and-publishing).
 >
 > What is not available: Navide never calls a `definePlugin` activation function
-> (see [SDK interface](#sdk-interface)); there is no `navide-plugin dev` command;
+> (see [SDK interface](#sdk-interface));
 > the environment-variable Developer Mode of a development build
 > (`AGENT_TEAM_PLUGIN_DEV_PATH`) cannot open a Manifest v2 view or run a
 > backend, while a folder loaded with Settings → Navide Plugins → Developer
@@ -29,11 +29,12 @@
 >
 > The SDK CLI (`navide-plugin`) covers the whole publishing workflow —
 > `init`, `validate`, `scan`, `package` (per target), `keygen`, `sign`,
-> `verify`, `login`, `whoami`, `status`, `logout`, `publish`, `yank`, `testplace` and
-> `dev-backend` — see [Publishing to the Navide Marketplace](marketplace-publishing.md)
-> for each one. There is no `navide-plugin dev` command: in development a
-> folder loaded with Settings → Navide Plugins → Developer Mode reloads by
-> itself when its files change (see "Local testing" below).
+> `verify`, `login`, `whoami`, `status`, `logout`, `publish`, `yank`, `testplace`,
+> `dev` and `dev-backend` — see [Publishing to the Navide Marketplace](marketplace-publishing.md)
+> for each one. In development, `navide-plugin dev <directory>` hands the
+> folder to the running Navide, which loads it with Developer Mode after you
+> approve it in the main window and reloads it by itself when its files change;
+> nothing is packaged or installed (see "Local testing" below).
 > The first-party Plans build scripts package the app's production artifact
 > and are not the public author workflow.
 
@@ -255,6 +256,8 @@ navide-plugin logout [--registry <url>]
 navide-plugin publish <package> [--registry <url>] [--target <target>] [--signature <file-or-value>] [--insecure-http]
 navide-plugin publish <package.vsix> --via-navide [--target <target>] [--no-browser]
 navide-plugin yank <namespace.name>@<version> --yes [--channel testplace] [--registry <url>]
+navide-plugin dev <directory> [--build <command>] [--target <target>] [--no-browser]
+navide-plugin dev <directory> --no-app [--build <command>] [--call <method>] [--args <json>] [--subscribe <event,...>] [--data <directory>] [--workspace <directory>] [--allow-writes] [--provider-auth]
 navide-plugin dev-backend <directory> [--call <method>] [--args <json>] [--subscribe <event,...>] [--data <directory>] [--workspace <directory>] [--allow-writes] [--provider-auth]
 ```
 
@@ -274,8 +277,54 @@ project with its own tests (see [Build for Navide](build-for-navide.md));
 [Publishing to the Navide Marketplace](marketplace-publishing.md)). Apart from
 `dev-backend`, which launches a built backend under the sandbox and (with
 `--workspace`) serves its Host bridge locally under the Host's own admission
-rules, the CLI has no Host transport, process execution, or development
-server.
+rules, and `dev`, which runs your own build command and hands a folder to the
+running Navide (below), the CLI has no Host transport, process execution, or
+development server.
+
+### The `navide-plugin dev` command
+
+`navide-plugin dev <directory>` develops a plugin from its folder in the
+running Navide, without packaging or installing it. It never grants a
+permission and is never the Host:
+
+1. With `--build <command>`, it runs your build command once in the folder
+   (through the shell) and, when it succeeds, writes `.navide-build-complete`
+   so that Navide reloads only complete builds (see "Local testing" below). A
+   watch build writes that file itself after each build.
+2. It runs `validate` on the folder (for this machine's target when the
+   manifest has a `backend`) and stops on any error, before handing anything
+   over.
+3. It prints what the manifest declares (`permissions` and `backend`), for
+   disclosure only.
+4. It opens `navide://dev?path=<absolute folder>` (`--no-browser` only prints
+   it). A folder whose percent-encoded link is longer than 4096 characters, or
+   whose path is longer than 1024, is refused here with that reason, since
+   Navide would not open it. Any web page can open such a link, so Navide only shows a notice with
+   the full path and reads nothing until you press **Review…**; that opens its
+   ordinary Developer Mode consent dialog for the folder, saying that a deep
+   link started it and showing the full path, and nothing is loaded or recorded
+   until you approve it in the main window, exactly as for **Load from
+   folder…**. A link never replaces a consent dialog that is already open. A
+   path that is not a local absolute folder, a network path (`//host`, `\\host`,
+   `/net`, `/Network`), a missing folder or a folder that does not check is
+   only reported; a folder already loaded with the same `permissions` and
+   `backend` is only reported (its watcher already reloads it). With Developer
+   Mode off, the notice says so and offers the switch, which you turn on
+   yourself.
+5. Optionally it reports when the folder has loaded: set `NAVIDE_MCP_URL` to
+   the external client URL that Settings → MCP shows (a loopback `http`
+   address, `127.0.0.1`, `localhost` or `[::1]`, with `client=external`;
+   nothing else is accepted, so the credential stays on this machine). Without it, the check is skipped with a hint and the
+   command still succeeds.
+
+From then on the real Host enforces the manifest exactly as for an installed
+plugin: the same capability grant, native backend consent, per-workspace write
+consent and shell policy. A change to `permissions` or `backend` asks for
+consent again; a change to other files reloads by itself.
+
+`navide-plugin dev <directory> --no-app` runs the backend alone instead, as
+`dev-backend` does (same options): a stand-in Host that is never more
+permissive than Navide and denies every request Navide would deny.
 
 ## External workspace workflow
 
@@ -378,7 +427,7 @@ protocol.
 | Stage | Python backend | Host-visible contract |
 |---|---|---|
 | Source development | Authors may use `.py` files, a virtual environment, and any Python build/test layout. | None. Source layout is not an installed interface. |
-| Local testing | Turn on Developer Mode (Settings → Navide Plugins) and **Load from folder…**: the view opens with its declared grant and the backend runs in the same sandbox, after the same native backend consent, as an installed one. `navide-plugin dev-backend <directory>` still runs the executable alone, with every Host bridge request answered `CAPABILITY_DENIED`. | A developer folder's consent is bound to the folder and its manifest `permissions` and `backend`; editing files, the backend executable included, never asks again (unlike an installed package, whose consent binds to its exact content); changing either declaration does. A loaded folder also reloads by itself when a file in it changes (on by default, per folder in Settings → Navide Plugins; `.git/` is ignored): the same checks as **Reload** run, a folder that cannot be read mid-edit keeps the running version, and a changed `permissions` or `backend` unloads it and waits for the user's consent — an automatic reload never applies a changed declaration. The whole folder is checked before the running version is unloaded, and so are its views: each view of the new version is opened hidden, with no capability access, and must call `ready()` within 10 seconds, the same check an install or update makes. A folder or view that fails keeps the running version and says why on the card; the backend is not started for this check, so two versions of one backend never run at once (it stops and starts with the switch). Manual and automatic reloads of a folder run one at a time. A save or build that is still writing files can load an incomplete mix of old and new files; a build avoids that by writing the file `.navide-build-complete` into the folder last: once the folder has that file, a change reloads it only when a newer copy of that file is written, and a folder without it reloads on any change. When the new version fails to load after the old one was unloaded, the card says that no version is running. Settings → Navide Plugins also says who had each folder loaded (you, or an agent's request you approved in the main window) and when it last loaded; that record (`.navide-plugin-developer-folders-meta.json`) only discloses. Who loaded a folder is signed with the Developer Mode settings key (secure storage): a loader another program rewrote, or one recorded without a signature, reads as unknown and says the record may have been changed, and so does every loader while the signature file is missing; one signed under an earlier key says the key was replaced. An earlier signed record of the same plugin and folder copied back over a newer one still verifies (there is no counter, as for the Developer Mode settings). The folder loads either way. Without secure storage there is no key: the record reads as written and says it is not signed. Its source badge reads "Local folder" in the plugin list and the view's title strip; it opens an info card (Host chrome) with the folder path, the time and trigger of the last load, who loaded it, and a content fingerprint (SHA-256 over each file's relative path, size and SHA-256, `.git/` left out, symbolic links recorded by target and not followed) taken after each load. The fingerprint is disclosed only: Navide never compares it or refuses a load over it, and it has no file count or size bound. |
+| Local testing | Turn on Developer Mode (Settings → Navide Plugins) and **Load from folder…**: the view opens with its declared grant and the backend runs in the same sandbox, after the same native backend consent, as an installed one. `navide-plugin dev <directory>` does the same from a terminal (see [The `navide-plugin dev` command](#the-navide-plugin-dev-command)). `navide-plugin dev-backend <directory>` (or `dev --no-app`) still runs the executable alone, with every Host bridge request answered `CAPABILITY_DENIED`. | A developer folder's consent is bound to the folder and its manifest `permissions` and `backend`; editing files, the backend executable included, never asks again (unlike an installed package, whose consent binds to its exact content); changing either declaration does. A loaded folder also reloads by itself when a file in it changes (on by default, per folder in Settings → Navide Plugins; `.git/` is ignored): the same checks as **Reload** run, a folder that cannot be read mid-edit keeps the running version, and a changed `permissions` or `backend` unloads it and waits for the user's consent — an automatic reload never applies a changed declaration. The whole folder is checked before the running version is unloaded, and so are its views: each view of the new version is opened hidden, with no capability access, and must call `ready()` within 10 seconds, the same check an install or update makes. A folder or view that fails keeps the running version and says why on the card; the backend is not started for this check, so two versions of one backend never run at once (it stops and starts with the switch). Manual and automatic reloads of a folder run one at a time. A save or build that is still writing files can load an incomplete mix of old and new files; a build avoids that by writing the file `.navide-build-complete` into the folder last: once the folder has that file, a change reloads it only when a newer copy of that file is written, and a folder without it reloads on any change. When the new version fails to load after the old one was unloaded, the card says that no version is running. Settings → Navide Plugins also says who had each folder loaded (you, or an agent's request you approved in the main window) and when it last loaded; that record (`.navide-plugin-developer-folders-meta.json`) only discloses. Who loaded a folder is signed with the Developer Mode settings key (secure storage): a loader another program rewrote, or one recorded without a signature, reads as unknown and says the record may have been changed, and so does every loader while the signature file is missing; one signed under an earlier key says the key was replaced. An earlier signed record of the same plugin and folder copied back over a newer one still verifies (there is no counter, as for the Developer Mode settings). The folder loads either way. Without secure storage there is no key: the record reads as written and says it is not signed. Its source badge reads "Local folder" in the plugin list and the view's title strip; it opens an info card (Host chrome) with the folder path, the time and trigger of the last load, who loaded it, and a content fingerprint (SHA-256 over each file's relative path, size and SHA-256, `.git/` left out, symbolic links recorded by target and not followed) taken after each load. The fingerprint is disclosed only: Navide never compares it or refuses a load over it, and it has no file count or size bound. |
 | `navide-plugin package` | Python, its required modules, and the plugin code are bundled into a target-specific executable by an author-selected tool such as PyInstaller or Nuitka. | `backend.entry` names the resulting executable inside the archive. |
 | Install and runtime target | No Python installation, `pip`, virtual environment, source checkout, or author build tool may be required on the user's machine. | The Electron main process supervises the executable over Backend Wire v1 without a shell. The first-party Plans backend runs directly; a third-party backend runs only under the conditions in [Third-party backends](#third-party-backends-sandbox-consent-and-publishing). |
 
@@ -3921,9 +3970,10 @@ lives at `backend/agent_team_backend/bundled_skills/plugin-authoring/SKILL.md`
 and summarises this document; change it in the same pull request as any change
 here that it describes.
 
-There is no `navide-plugin dev` command; the in-app loop is Developer Mode's
-folder load, which reloads by itself when the folder's files change (see
-"Local testing" in [Backend source, development, and publish contract](#backend-source-development-and-publish-contract)). Test a
+The in-app loop is Developer Mode's folder load, which reloads by itself when
+the folder's files change (see "Local testing" in [Backend source, development, and publish contract](#backend-source-development-and-publish-contract));
+`navide-plugin dev <directory>` starts it from a terminal (see
+[The `navide-plugin dev` command](#the-navide-plugin-dev-command)). Test a
 backend alone with `navide-plugin dev-backend`, whose Host bridge serves only the ports the
 manifest declares and denies the rest, and test the complete package inside Navide by loading its folder
 with Settings → Navide Plugins → Developer Mode, installing it from a file, or

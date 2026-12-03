@@ -1821,7 +1821,9 @@
           "v2Only": "Developer Mode loads Manifest v2 folders only.",
           "reservedId": "A developer folder cannot use the reserved id {id}.",
           "changed": "The permissions or backend of {id} changed; choose the folder again.",
-          "takenDown": "{id} was taken down by Navide and cannot be loaded from a folder. ({detail})"
+          "takenDown": "{id} was taken down by Navide and cannot be loaded from a folder. ({detail})",
+          "notFound": "The folder a navide://dev link named does not exist.",
+          "notAFolder": "A navide://dev link named a file, not a folder."
         },
         "title": "Developer Mode",
         "switch": "Turn on Developer Mode",
@@ -1887,7 +1889,14 @@
           "mayChange": "Its contents can change at any time. The fingerprint only records what the folder held when it was loaded; Navide does not use it to refuse a load.",
           "consentScope": "Changing the folder's files, its native backend program included, does not ask you again. Changing its declared permissions or backend does: it is unloaded until you consent again."
         },
-        "selfHostedQuarantine": "{id} {version} came from a self-hosted Registry and is not loaded. Turn on Developer Mode, or install it from the Navide Marketplace."
+        "selfHostedQuarantine": "{id} {version} came from a self-hosted Registry and is not loaded. Turn on Developer Mode, or install it from the Navide Marketplace.",
+        "linkRequest": "Started by a navide://dev deep link, not from this window. Approve only if you ran it yourself. Folder {folder}",
+        "linkNeedsMode": "A navide://dev deep link asks to load the folder {folder}. Turn on Developer Mode to review it; nothing is loaded until you approve.",
+        "linkTurnOn": "Turn on Developer Mode…",
+        "linkDismiss": "Dismiss",
+        "linkAlreadyLoaded": "{id} is already loaded from this folder. It reloads by itself when its files change.",
+        "linkAsks": "A navide://dev deep link asks to load the folder {folder}. Nothing is read or loaded until you review and approve it.",
+        "linkReview": "Review…"
       },
       "registryTrust": {
         "errors": {

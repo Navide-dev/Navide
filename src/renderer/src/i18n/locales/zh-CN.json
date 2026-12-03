@@ -1821,7 +1821,9 @@
           "v2Only": "开发者模式只能加载 Manifest v2 的文件夹。",
           "reservedId": "开发者文件夹不能使用保留的 id {id}。",
           "changed": "{id} 的权限或后端已经变更，请重新选择文件夹。",
-          "takenDown": "{id} 已被 Navide 下架，无法从文件夹加载。（{detail}）"
+          "takenDown": "{id} 已被 Navide 下架，无法从文件夹加载。（{detail}）",
+          "notFound": "navide://dev 链接指定的文件夹不存在。",
+          "notAFolder": "navide://dev 链接指定的是文件，不是文件夹。"
         },
         "title": "开发者模式",
         "switch": "打开开发者模式",
@@ -1887,7 +1889,14 @@
           "mayChange": "内容随时可能变动；指纹只记录加载当下的内容，Navide 不拿它挡加载。",
           "consentScope": "修改文件夹里的文件（包括原生后端程序本身）不会再询问你。修改声明的权限或后端才会：它会先卸载，等你重新同意。"
         },
-        "selfHostedQuarantine": "{id} {version} 来自自架 Registry，目前没有加载。请打开开发者模式，或改从 Navide 市场安装。"
+        "selfHostedQuarantine": "{id} {version} 来自自架 Registry，目前没有加载。请打开开发者模式，或改从 Navide 市场安装。",
+        "linkRequest": "由 navide://dev deep link 发起，不是在这个窗口操作的。只有确定是你自己运行的才批准。文件夹 {folder}",
+        "linkNeedsMode": "有 navide://dev deep link 请求加载文件夹 {folder}。请先开启开发者模式再查看；在你批准之前不会加载任何内容。",
+        "linkTurnOn": "开启开发者模式…",
+        "linkDismiss": "忽略",
+        "linkAlreadyLoaded": "{id} 已经从这个文件夹加载，文件变更时会自动重新加载。",
+        "linkAsks": "有 navide://dev deep link 请求加载文件夹 {folder}。在你查看并批准之前，不会读取或加载任何内容。",
+        "linkReview": "查看…"
       },
       "registryTrust": {
         "errors": {

@@ -1821,7 +1821,9 @@
           "v2Only": "開發者模式只能載入 Manifest v2 的資料夾。",
           "reservedId": "開發者資料夾不能使用保留的 id {id}。",
           "changed": "{id} 的權限或後端已經變更，請重新選擇資料夾。",
-          "takenDown": "{id} 已被 Navide 下架，無法從資料夾載入。（{detail}）"
+          "takenDown": "{id} 已被 Navide 下架，無法從資料夾載入。（{detail}）",
+          "notFound": "navide://dev 連結指定的資料夾不存在。",
+          "notAFolder": "navide://dev 連結指定的是檔案，不是資料夾。"
         },
         "title": "開發者模式",
         "switch": "開啟開發者模式",
@@ -1887,7 +1889,14 @@
           "mayChange": "內容隨時可能變動；指紋只記錄載入當下的內容，Navide 不拿它擋載入。",
           "consentScope": "改資料夾裡的檔案（包括原生後端程式本身）不會再詢問你。改宣告的權限或後端才會：它會先卸載，等你重新同意。"
         },
-        "selfHostedQuarantine": "{id} {version} 來自自架 Registry，目前沒有載入。請開啟開發者模式，或改從 Navide 市集安裝。"
+        "selfHostedQuarantine": "{id} {version} 來自自架 Registry，目前沒有載入。請開啟開發者模式，或改從 Navide 市集安裝。",
+        "linkRequest": "由 navide://dev deep link 發起，不是在這個視窗操作的。只有確定是你自己執行的才核准。資料夾 {folder}",
+        "linkNeedsMode": "有 navide://dev deep link 要求載入資料夾 {folder}。請先開啟開發者模式再檢視；在你核准之前不會載入任何東西。",
+        "linkTurnOn": "開啟開發者模式…",
+        "linkDismiss": "略過",
+        "linkAlreadyLoaded": "{id} 已經從這個資料夾載入，檔案變更時會自動重新載入。",
+        "linkAsks": "有 navide://dev deep link 要求載入資料夾 {folder}。在你檢視並核准之前，不會讀取或載入任何東西。",
+        "linkReview": "檢視…"
       },
       "registryTrust": {
         "errors": {

@@ -1821,7 +1821,9 @@
           "v2Only": "El modo de desarrollador solo carga carpetas con Manifest v2.",
           "reservedId": "Una carpeta de desarrollador no puede usar el id reservado {id}.",
           "changed": "Los permisos o el backend de {id} han cambiado; vuelve a elegir la carpeta.",
-          "takenDown": "Navide retiró {id} y no se puede cargar desde una carpeta. ({detail})"
+          "takenDown": "Navide retiró {id} y no se puede cargar desde una carpeta. ({detail})",
+          "notFound": "La carpeta indicada por el enlace de navide://dev no existe.",
+          "notAFolder": "El enlace de navide://dev indica un archivo, no una carpeta."
         },
         "title": "Modo de desarrollador",
         "switch": "Activar el modo de desarrollador",
@@ -1887,7 +1889,14 @@
           "mayChange": "Su contenido puede cambiar en cualquier momento. La huella solo registra lo que contenía la carpeta al cargarla; Navide no la usa para rechazar una carga.",
           "consentScope": "Cambiar los archivos de la carpeta, incluido el propio programa del backend nativo, no vuelve a preguntarte. Cambiar los permisos o el backend declarados sí: se descarga hasta que vuelvas a dar tu consentimiento."
         },
-        "selfHostedQuarantine": "{id} {version} procede de un Registry autoalojado y no se ha cargado. Activa el modo de desarrollador o instálalo desde Navide Marketplace."
+        "selfHostedQuarantine": "{id} {version} procede de un Registry autoalojado y no se ha cargado. Activa el modo de desarrollador o instálalo desde Navide Marketplace.",
+        "linkRequest": "Iniciado por un enlace profundo navide://dev, no desde esta ventana. Apruébalo solo si lo ejecutaste tú. Carpeta {folder}",
+        "linkNeedsMode": "Un enlace profundo navide://dev pide cargar la carpeta {folder}. Activa el modo de desarrollador para revisarla; no se carga nada hasta que lo apruebes.",
+        "linkTurnOn": "Activar el modo de desarrollador…",
+        "linkDismiss": "Descartar",
+        "linkAlreadyLoaded": "{id} ya está cargado desde esta carpeta y se recarga solo cuando cambian sus archivos.",
+        "linkAsks": "Un enlace profundo navide://dev pide cargar la carpeta {folder}. No se lee ni se carga nada hasta que lo revises y apruebes.",
+        "linkReview": "Revisar…"
       },
       "registryTrust": {
         "errors": {

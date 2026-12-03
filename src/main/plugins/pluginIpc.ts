@@ -13,7 +13,7 @@
 
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { backendCallAddress } from './pluginActivity'
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   prepareInstall,
@@ -3745,6 +3745,44 @@ export function registerPluginIpc(
     assertFolderIdFree(described.pluginId, dir)
     preparedFolders.set(described.pluginId, { dir, permissionsDigest: described.permissionsDigest, loadedBy: { kind: 'user' } })
     return described.summary
+  })
+
+  // C4: a navide://dev link (navide-plugin dev) names a folder in place of the
+  // folder dialog. Any web page can open such a link, so this only describes the
+  // folder for the same consent dialog and commit as the user's own pick: it
+  // records nothing, loads nothing and never reloads. A folder that is missing
+  // or does not check is only refused; a folder already loaded with the same
+  // permissions and backend is only reported, its watcher already reloads it.
+  // The main window calls this only after the user presses Review on the link.
+  ipcMain.handle('plugins:prepareLinkedFolder', async (event, args: { path?: unknown } | null) => {
+    assertAuthorized(event)
+    if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to load a Navide plugin from a folder')
+    const raw = typeof args?.path === 'string' ? args.path : ''
+    if (!raw || raw.length > 1024 || /^[\\/]{2}/.test(raw) || !isAbsolute(raw)) {
+      throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the link does not name a local absolute folder')
+    }
+    // macOS mounts network shares on first access below /net and /Network:
+    // refused before the path is touched, and again once it is resolved.
+    const networkMount = (path: string): boolean => /^\/(net|Network)(\/|$)/i.test(path)
+    if (networkMount(resolve(raw))) throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the link names a network folder')
+    let dir: string
+    let isDir = false
+    try {
+      dir = realpathSync(resolve(raw))
+      isDir = statSync(dir).isDirectory()
+    } catch {
+      throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the folder the link names does not exist')
+    }
+    if (networkMount(dir) || /^[\\/]{2}/.test(dir)) throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the link names a network folder')
+    if (!isDir) throw new Error('DEVELOPER_FOLDER_NOT_A_FOLDER: the link names a file, not a folder')
+    const described = describeFolder(dir)
+    const loaded = developerMode.folder(described.pluginId)
+    if (loaded && resolve(loaded.path) === dir && loaded.permissionsDigest === described.permissionsDigest) {
+      return { alreadyLoaded: true as const, pluginId: described.pluginId }
+    }
+    assertFolderIdFree(described.pluginId, dir)
+    preparedFolders.set(described.pluginId, { dir, permissionsDigest: described.permissionsDigest, loadedBy: { kind: 'user' } })
+    return { alreadyLoaded: false as const, prepared: described.summary }
   })
 
   ipcMain.handle('plugins:commitFolderLoad', async (event, args: { id?: unknown; riskConfirmed?: unknown; expectedFolder?: unknown } | null) => {

@@ -1821,7 +1821,9 @@
           "v2Only": "Der Entwicklermodus lädt nur Ordner mit Manifest v2.",
           "reservedId": "Ein Entwicklerordner kann die reservierte ID {id} nicht verwenden.",
           "changed": "Die Berechtigungen oder das Backend von {id} haben sich geändert; wählen Sie den Ordner erneut.",
-          "takenDown": "{id} wurde von Navide entfernt und kann nicht aus einem Ordner geladen werden. ({detail})"
+          "takenDown": "{id} wurde von Navide entfernt und kann nicht aus einem Ordner geladen werden. ({detail})",
+          "notFound": "Der Ordner aus dem navide://dev-Link existiert nicht.",
+          "notAFolder": "Der navide://dev-Link nennt eine Datei, keinen Ordner."
         },
         "title": "Entwicklermodus",
         "switch": "Entwicklermodus einschalten",
@@ -1887,7 +1889,14 @@
           "mayChange": "Sein Inhalt kann sich jederzeit ändern. Der Fingerabdruck hält nur fest, was der Ordner beim Laden enthielt; Navide verwendet ihn nicht, um ein Laden abzulehnen.",
           "consentScope": "Wenn sich Dateien im Ordner ändern, auch das native Backend-Programm selbst, wird nicht erneut gefragt. Wenn sich die angegebenen Berechtigungen oder das Backend ändern, schon: Das Navide-Plug-in wird entladen, bis Sie erneut zustimmen."
         },
-        "selfHostedQuarantine": "{id} {version} stammt aus einer selbst gehosteten Registry und wird nicht geladen. Schalten Sie den Entwicklermodus ein oder installieren Sie es aus dem Navide Marketplace."
+        "selfHostedQuarantine": "{id} {version} stammt aus einer selbst gehosteten Registry und wird nicht geladen. Schalten Sie den Entwicklermodus ein oder installieren Sie es aus dem Navide Marketplace.",
+        "linkRequest": "Gestartet über einen navide://dev-Deep-Link, nicht aus diesem Fenster. Nur genehmigen, wenn Sie ihn selbst ausgeführt haben. Ordner {folder}",
+        "linkNeedsMode": "Ein navide://dev-Deep-Link möchte den Ordner {folder} laden. Schalten Sie den Entwicklermodus ein, um ihn zu prüfen; vor Ihrer Genehmigung wird nichts geladen.",
+        "linkTurnOn": "Entwicklermodus einschalten…",
+        "linkDismiss": "Verwerfen",
+        "linkAlreadyLoaded": "{id} ist bereits aus diesem Ordner geladen und lädt bei Dateiänderungen selbst neu.",
+        "linkAsks": "Ein navide://dev-Deep-Link möchte den Ordner {folder} laden. Vor Ihrer Prüfung und Genehmigung wird nichts gelesen oder geladen.",
+        "linkReview": "Prüfen…"
       },
       "registryTrust": {
         "errors": {

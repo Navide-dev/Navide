@@ -28,7 +28,7 @@ import { LEGAL_LINKS, type LegalRoute } from '../shared/legalLinks'
 import type { NewWorkspaceResult } from '../shared/workspaceCreate'
 import { FN_KEY_EVENT_CHANNEL, FN_KEY_STATUS_CHANNEL, type FnKeyApi } from '../shared/fnKey'
 import type { AppLockApi, AppLockStatus } from '../shared/appLock'
-import { DEEP_LINK_OPEN_CHANNEL, DEEP_LINK_PUBLISH_CHANNEL, DEEP_LINK_READY_CHANNEL, type DeepLinkApi } from '../shared/deepLink'
+import { DEEP_LINK_DEV_FOLDER_CHANNEL, DEEP_LINK_OPEN_CHANNEL, DEEP_LINK_PUBLISH_CHANNEL, DEEP_LINK_READY_CHANNEL, type DeepLinkApi } from '../shared/deepLink'
 import type { LocalInstallDetails, PluginSource } from '../shared/pluginSource'
 import type { DeveloperApi, DeveloperCallResult, TestplaceManageRequest } from '../shared/marketplaceDeveloper'
 
@@ -1404,7 +1404,7 @@ contextBridge.exposeInMainWorld('agentTeam', {
       return () => ipcRenderer.removeListener(FN_KEY_STATUS_CHANNEL, listener)
     },
   } satisfies FnKeyApi,
-  // navide://extension/<id> and navide://publish links routed by src/main/deep-link.ts.
+  // navide://extension/<id>, navide://publish and navide://dev links routed by src/main/deep-link.ts.
   deepLink: {
     ready: () => ipcRenderer.invoke(DEEP_LINK_READY_CHANNEL),
     onOpenExtension: (handler) => {
@@ -1416,6 +1416,11 @@ contextBridge.exposeInMainWorld('agentTeam', {
       const listener = (_e: unknown, target: Parameters<typeof handler>[0]): void => handler(target)
       ipcRenderer.on(DEEP_LINK_PUBLISH_CHANNEL, listener)
       return () => ipcRenderer.removeListener(DEEP_LINK_PUBLISH_CHANNEL, listener)
+    },
+    onOpenDevFolder: (handler) => {
+      const listener = (_e: unknown, target: Parameters<typeof handler>[0]): void => handler(target)
+      ipcRenderer.on(DEEP_LINK_DEV_FOLDER_CHANNEL, listener)
+      return () => ipcRenderer.removeListener(DEEP_LINK_DEV_FOLDER_CHANNEL, listener)
     },
   } satisfies DeepLinkApi,
   executionPolicy: {
@@ -1647,6 +1652,10 @@ contextBridge.exposeInMainWorld('agentTeam', {
     setDeveloperMode: (enabled: boolean): Promise<DeveloperModeState> =>
       ipcRenderer.invoke('plugins:setDeveloperMode', { enabled }),
     loadFromFolder: (): Promise<PreparedInstallSummary | null> => ipcRenderer.invoke('plugins:loadFromFolder'),
+    /** C4: the folder a navide://dev link named, described for the same consent. */
+    prepareLinkedFolder: (path: string): Promise<
+      { alreadyLoaded: true; pluginId: string } | { alreadyLoaded: false; prepared: PreparedInstallSummary }
+    > => ipcRenderer.invoke('plugins:prepareLinkedFolder', { path }),
     commitFolderLoad: (id: string, approval: { riskConfirmed: boolean; expectedFolder?: string }): Promise<DeveloperModeState> =>
       ipcRenderer.invoke('plugins:commitFolderLoad', { id, ...approval }),
     reloadDeveloperPlugin: (id: string): Promise<

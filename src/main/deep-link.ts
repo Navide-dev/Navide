@@ -7,15 +7,19 @@
 // same link opens the page once: a hostile page firing links in a loop must not
 // be able to flood the app. Nothing here installs anything — the renderer only
 // opens the detail view, where the user still has to press Install and pass the
-// trust dialog (decision D4).
+// trust dialog (decision D4). A `navide://dev` link only opens the Developer
+// Mode consent dialog for its folder; the user still approves it there.
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import {
+  DEEP_LINK_DEV_FOLDER_CHANNEL,
   DEEP_LINK_OPEN_CHANNEL,
   DEEP_LINK_PUBLISH_CHANNEL,
   DEEP_LINK_READY_CHANNEL,
+  isDevFolderDeepLink,
   isOrgLoginDeepLink,
   isPublishDeepLink,
   parseDeepLink,
+  parseDevFolderDeepLink,
   parsePublishDeepLink,
   type DeepLinkTarget,
 } from '../shared/deepLink'
@@ -47,7 +51,15 @@ export interface DeepLinkRouter {
 }
 
 function idOf(t: DeepLinkTarget): string {
-  return isPublishDeepLink(t) ? `publish:${t.path}` : `${t.namespace}.${t.name}`
+  if (isPublishDeepLink(t)) return `publish:${t.path}`
+  if (isDevFolderDeepLink(t)) return `dev:${t.path}`
+  return `${t.namespace}.${t.name}`
+}
+
+function channelOf(t: DeepLinkTarget): string {
+  if (isPublishDeepLink(t)) return DEEP_LINK_PUBLISH_CHANNEL
+  if (isDevFolderDeepLink(t)) return DEEP_LINK_DEV_FOLDER_CHANNEL
+  return DEEP_LINK_OPEN_CHANNEL
 }
 
 // Logged, never echoed back anywhere: trimmed and JSON-quoted so control bytes
@@ -74,9 +86,11 @@ export function createDeepLinkRouter(deps: DeepLinkRouterDeps): DeepLinkRouter {
       deps.onOrgLogin?.()
       return
     }
-    // A publish link only opens the publish form with that package (W3).
+    // A publish link only opens the publish form with that package (W3); a
+    // dev link only opens the Developer Mode consent for its folder.
     const publish = parsePublishDeepLink(url)
-    const parsed = publish.ok ? publish : parseDeepLink(url)
+    const devFolder = publish.ok ? publish : parseDevFolderDeepLink(url)
+    const parsed = devFolder.ok ? devFolder : parseDeepLink(url)
     if (!parsed.ok) {
       deps.log(`[deeplink] rejected ${describe(url)}: ${parsed.reason}`)
       return
@@ -94,8 +108,10 @@ export function createDeepLinkRouter(deps: DeepLinkRouterDeps): DeepLinkRouter {
     if (recent.size > MAX_RECENT_DEEP_LINKS) recent.delete(recent.keys().next().value as string)
     const contents = deps.pickTarget(readyIds)
     if (contents && !contents.isDestroyed()) {
-      deps.log(isPublishDeepLink(target) ? '[deeplink] open publish form' : `[deeplink] open extension ${id}`)
-      contents.send(isPublishDeepLink(target) ? DEEP_LINK_PUBLISH_CHANNEL : DEEP_LINK_OPEN_CHANNEL, target)
+      deps.log(isPublishDeepLink(target)
+        ? '[deeplink] open publish form'
+        : isDevFolderDeepLink(target) ? '[deeplink] open developer folder consent' : `[deeplink] open extension ${id}`)
+      contents.send(channelOf(target), target)
       deps.reveal(contents)
       return
     }

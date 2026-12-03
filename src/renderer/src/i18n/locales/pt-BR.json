@@ -1821,7 +1821,9 @@
           "v2Only": "O modo de desenvolvedor carrega apenas pastas com Manifest v2.",
           "reservedId": "Uma pasta de desenvolvedor não pode usar o id reservado {id}.",
           "changed": "As permissões ou o back-end de {id} mudaram; escolha a pasta novamente.",
-          "takenDown": "{id} foi removido pelo Navide e não pode ser carregado de uma pasta. ({detail})"
+          "takenDown": "{id} foi removido pelo Navide e não pode ser carregado de uma pasta. ({detail})",
+          "notFound": "A pasta indicada pelo link do navide://dev não existe.",
+          "notAFolder": "O link do navide://dev indica um arquivo, não uma pasta."
         },
         "title": "Modo de desenvolvedor",
         "switch": "Ativar o modo de desenvolvedor",
@@ -1887,7 +1889,14 @@
           "mayChange": "O conteúdo pode mudar a qualquer momento. A impressão digital só registra o que a pasta continha quando foi carregada; o Navide não a usa para recusar um carregamento.",
           "consentScope": "Alterar os arquivos da pasta, incluindo o próprio programa do backend nativo, não pergunta de novo. Alterar as permissões ou o backend declarados pergunta: ele é descarregado até você consentir de novo."
         },
-        "selfHostedQuarantine": "{id} {version} veio de um Registry auto-hospedado e não foi carregado. Ative o modo de desenvolvedor ou instale-o pelo Navide Marketplace."
+        "selfHostedQuarantine": "{id} {version} veio de um Registry auto-hospedado e não foi carregado. Ative o modo de desenvolvedor ou instale-o pelo Navide Marketplace.",
+        "linkRequest": "Iniciado por um deep link navide://dev, não por esta janela. Aprove somente se você mesmo o executou. Pasta {folder}",
+        "linkNeedsMode": "Um deep link navide://dev pede para carregar a pasta {folder}. Ative o modo de desenvolvedor para revisá-la; nada é carregado até você aprovar.",
+        "linkTurnOn": "Ativar o modo de desenvolvedor…",
+        "linkDismiss": "Dispensar",
+        "linkAlreadyLoaded": "{id} já está carregado desta pasta e recarrega sozinho quando os arquivos mudam.",
+        "linkAsks": "Um deep link navide://dev pede para carregar a pasta {folder}. Nada é lido nem carregado até você revisar e aprovar.",
+        "linkReview": "Revisar…"
       },
       "registryTrust": {
         "errors": {

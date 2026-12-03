@@ -1821,7 +1821,9 @@
           "v2Only": "Chế độ nhà phát triển chỉ tải thư mục Manifest v2.",
           "reservedId": "Thư mục nhà phát triển không được dùng id dành riêng {id}.",
           "changed": "Quyền hoặc backend của {id} đã thay đổi; hãy chọn lại thư mục.",
-          "takenDown": "{id} đã bị Navide gỡ xuống và không thể tải từ thư mục. ({detail})"
+          "takenDown": "{id} đã bị Navide gỡ xuống và không thể tải từ thư mục. ({detail})",
+          "notFound": "Thư mục mà liên kết navide://dev chỉ định không tồn tại.",
+          "notAFolder": "Liên kết navide://dev chỉ định một tệp, không phải thư mục."
         },
         "title": "Chế độ nhà phát triển",
         "switch": "Bật Chế độ nhà phát triển",
@@ -1887,7 +1889,14 @@
           "mayChange": "Nội dung của nó có thể thay đổi bất cứ lúc nào. Dấu vân tay chỉ ghi lại những gì thư mục chứa lúc được tải; Navide không dùng nó để từ chối tải.",
           "consentScope": "Thay đổi tệp trong thư mục, kể cả chính chương trình backend gốc, sẽ không hỏi lại bạn. Thay đổi quyền hoặc backend đã khai báo thì có: nó bị gỡ tải cho đến khi bạn đồng ý lại."
         },
-        "selfHostedQuarantine": "{id} {version} đến từ Registry tự lưu trữ và chưa được tải. Hãy bật Chế độ nhà phát triển hoặc cài nó từ Navide Marketplace."
+        "selfHostedQuarantine": "{id} {version} đến từ Registry tự lưu trữ và chưa được tải. Hãy bật Chế độ nhà phát triển hoặc cài nó từ Navide Marketplace.",
+        "linkRequest": "Được khởi chạy bởi deep link navide://dev, không phải từ cửa sổ này. Chỉ phê duyệt nếu chính bạn đã chạy nó. Thư mục {folder}",
+        "linkNeedsMode": "Một deep link navide://dev yêu cầu tải thư mục {folder}. Hãy bật Chế độ nhà phát triển để xem xét; không có gì được tải cho đến khi bạn phê duyệt.",
+        "linkTurnOn": "Bật Chế độ nhà phát triển…",
+        "linkDismiss": "Bỏ qua",
+        "linkAlreadyLoaded": "{id} đã được tải từ thư mục này và tự tải lại khi tệp thay đổi.",
+        "linkAsks": "Một deep link navide://dev yêu cầu tải thư mục {folder}. Không có gì được đọc hay tải cho đến khi bạn xem xét và phê duyệt.",
+        "linkReview": "Xem xét…"
       },
       "registryTrust": {
         "errors": {
