@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, w
 import { appContainerName } from './pluginBackendSandboxWindows'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
+import { SUPPORTED_LOCALES } from '../hostLocale'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BackendPluginError } from './pluginBackendSupervisor'
 import { PlansBridgeError, type PlansBridgeContext, type PlansFilesystemPort } from './plansBridge'
@@ -1614,6 +1615,20 @@ describe('native backend consent text', () => {
     expect(nativeBackendConsentText(prompt, 'zh-TW').detail).toContain('此 Navide 外掛要求免沙盒')
     expect(nativeBackendConsentText(prompt, 'zh-TW').detail).toContain('登入身分')
     expect(nativeBackendConsentText(prompt, 'ja-JP').detail).toContain('サンドボックスなしでの実行')
+  })
+
+  it('has its own text in every UI locale', () => {
+    const prompt = { ...base, system: ['fs' as const, 'web' as const], sandboxRequest: 'none' as const, shell: 'allowlist' as const }
+    const english = nativeBackendConsentText(prompt)
+    for (const locale of SUPPORTED_LOCALES.filter((l) => l !== 'en-US')) {
+      const text = nativeBackendConsentText(prompt, locale)
+      expect(text.title, locale).not.toBe(english.title)
+      expect(text.detail.split('\n\n').length, locale).toBe(english.detail.split('\n\n').length)
+      for (const [index, paragraph] of text.detail.split('\n\n').entries()) {
+        expect(paragraph, `${locale} paragraph ${index}`).not.toBe(english.detail.split('\n\n')[index])
+      }
+      expect(text.buttons, locale).not.toEqual(english.buttons)
+    }
   })
 
   // Plan B D-g: localized, with the methods listed.

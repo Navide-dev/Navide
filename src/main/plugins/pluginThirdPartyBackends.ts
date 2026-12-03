@@ -660,6 +660,260 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     allow: '許可',
     separator: '、',
   },
+  'zh-CN': {
+    title: '原生程序',
+    messageNew: (name) => `${name} 包含会在你电脑上运行的原生程序。要允许它运行吗？`,
+    messageUpdate: (name, version) => `${name} ${version} 的原生程序或权限有变更。要允许它运行吗？`,
+    sandbox: 'Navide 会在沙盒里运行它：它不能联网，也不能读取你的主目录。',
+    sandboxWithShell: 'Navide 会在沙盒里运行它：它自己不能建立网络连接，也不能读取你的主目录。',
+    readFiles: '它要求读取你打开它的工作区里的文件。',
+    readFilesSeparateWrite: '它要求读取你打开它的工作区里的文件。修改文件需要你另外允许。',
+    noFiles: '它没有要求访问你的文件。',
+    web: '高风险：它也能在自己的 Navide 浏览器视图里打开并操作网页：会使用你在这些网站的登录身份、读取网页内容与登录状态，并能代你在网站上操作。',
+    sandboxRequest: '警告：此 Navide 插件要求免沙盒。Navide 只对官方 Navide 插件提供免沙盒，所以它会和其他第三方 Navide 插件一样在沙盒中运行，其他功能不受影响。',
+    shell: '高风险：它也要求通过 Navide 的命令代理，在这个工作区运行 git、gh、glab 命令。'
+      + '通过这些命令，它可以连接到网络主机（例如 git push 或 fetch 到任何网址，或 gh api），把这个工作区的数据发送过去，也可以修改仓库。'
+      + '通过 git，它不需要另外的修改文件权限，就能读取、修改这个工作区里受版本控制的文件，并删除未受版本控制的文件。'
+      + '你停用它或撤销权限时，已经开始运行的命令会运行完毕（最多约 30 秒）。',
+    methods: (list) => `它提供的方法：${list}。`,
+    noMethods: '它没有声明任何方法。',
+    disable: '你随时可以在“设置 → Navide 插件”停用它。',
+    agentToolsIntro: (count, name, bytes) =>
+      `agent 将可以调用 ${name} 的这 ${count} 个工具（文本和输入结构描述共 ${bytes} 字节）：`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method}（插件声明为${write ? '写入' : '只读'}，${seconds} 秒后超时）`,
+    agentToolsMore: (count, writes, names) =>
+      `• 另外 ${count} 个${writes ? `（其中 ${writes} 个插件声明为写入）` : ''}：${names}`,
+    agentToolsDetailIn: '每个工具的完整说明和输入结构描述，都在“设置 → Navide 插件”。',
+    agentToolsOn: '允许后 agent 就能调用这些工具：若“设置 → Navide 插件”里的“允许 agent 调用第三方 Navide 插件的工具”还是默认值（关、你没动过），允许会把它打开；你自己设置过的就保持原样。要一次停用所有第三方工具，请到那里关掉。',
+    agentToolsOutro: '这些工具返回的内容会交给 agent，agent 可能再把它传到别处。',
+    notNow: '不允许',
+    allow: '允许',
+    separator: '、',
+  },
+  'ko-KR': {
+    title: '네이티브 코드',
+    messageNew: (name) => `${name}에는 이 컴퓨터에서 실행되는 네이티브 코드가 포함되어 있습니다. 실행을 허용할까요?`,
+    messageUpdate: (name, version) => `${name} ${version}의 네이티브 코드 또는 권한이 변경되었습니다. 실행을 허용할까요?`,
+    sandbox: 'Navide는 이를 샌드박스에서 실행합니다. 네트워크에 접속할 수 없고 홈 폴더도 읽을 수 없습니다.',
+    sandboxWithShell: 'Navide는 이를 샌드박스에서 실행합니다. 스스로 네트워크 연결을 열 수 없고 홈 폴더도 읽을 수 없습니다.',
+    readFiles: '열어 둔 작업 공간의 파일 읽기를 요청합니다.',
+    readFilesSeparateWrite: '열어 둔 작업 공간의 파일 읽기를 요청합니다. 파일을 변경하려면 별도의 허락이 필요합니다.',
+    noFiles: '파일 접근을 요청하지 않습니다.',
+    web: '고위험: 자체 Navide 브라우저 보기에서 웹 페이지를 열고 조작할 수도 있습니다. 해당 사이트의 로그인 정보를 사용하고, 페이지 내용과 로그인 상태를 읽으며, 사용자를 대신해 사이트에서 작업할 수 있습니다.',
+    sandboxRequest: '경고: 이 Navide 플러그인은 샌드박스 없이 실행되기를 요청합니다. Navide는 공식 Navide 플러그인의 네이티브 코드만 샌드박스 밖에서 실행하므로, 이 플러그인은 다른 서드파티 Navide 플러그인과 마찬가지로 샌드박스에서 실행되며 그 밖의 동작은 바뀌지 않습니다.',
+    shell: '고위험: Navide 명령 중개를 통해 이 작업 공간에서 git, gh, glab 명령을 실행하는 것도 요청합니다. '
+      + '이를 통해 네트워크 호스트에 접속하고(예: 임의 URL로 git push 또는 fetch, gh api) 이 작업 공간의 데이터를 보낼 수 있으며, 저장소를 변경할 수 있습니다. '
+      + 'git을 통해 별도의 파일 변경 허락 없이 이 작업 공간에서 추적되는 파일을 읽고 변경하며, 추적되지 않는 파일을 삭제할 수 있습니다. '
+      + '비활성화하거나 권한을 철회할 때 이미 시작된 명령은 끝까지 실행됩니다(최대 약 30초).',
+    methods: (list) => `제공하는 메서드: ${list}.`,
+    noMethods: '선언한 메서드가 없습니다.',
+    disable: '설정 → Navide 플러그인에서 언제든지 비활성화할 수 있습니다.',
+    agentToolsIntro: (count, name, bytes) =>
+      `agent가 ${name}의 이 도구 ${count}개를 호출할 수 있게 됩니다(텍스트와 입력 스키마 합계 ${bytes}바이트):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (플러그인 선언: ${write ? '쓰기' : '읽기 전용'}, ${seconds}초 후 시간 초과)`,
+    agentToolsMore: (count, writes, names) =>
+      `• 그 밖에 ${count}개${writes ? ` (그중 ${writes}개는 플러그인 선언: 쓰기)` : ''}: ${names}`,
+    agentToolsDetailIn: '각 도구의 전체 설명과 입력 스키마는 설정 → Navide 플러그인에 표시됩니다.',
+    agentToolsOn: '허용하면 agent가 이 도구들을 호출할 수 있습니다. 설정 → Navide 플러그인의 "agent가 타사 Navide 플러그인의 도구를 호출하도록 허용"이 아직 기본값(꺼짐, 직접 설정한 적 없음)이면 허용과 함께 켜집니다. 직접 설정한 값은 그대로 유지됩니다. 모든 서드파티 도구를 한 번에 멈추려면 그곳에서 끄세요.',
+    agentToolsOutro: '이 도구들이 반환하는 내용은 agent에게 전달되며, agent가 이를 다른 곳에 넘길 수 있습니다.',
+    notNow: '허용 안 함',
+    allow: '허용',
+    separator: ', ',
+  },
+  'de-DE': {
+    title: 'Nativer Code',
+    messageNew: (name) => `${name} enthält nativen Code, der auf deinem Computer läuft. Ausführen erlauben?`,
+    messageUpdate: (name, version) => `${name} ${version} hat seinen nativen Code oder seine Berechtigungen geändert. Ausführen erlauben?`,
+    sandbox: 'Navide führt ihn in einer Sandbox aus: Er hat keinen Netzwerkzugriff und kann deinen Benutzerordner nicht lesen.',
+    sandboxWithShell: 'Navide führt ihn in einer Sandbox aus: Er kann selbst keine Netzwerkverbindungen öffnen und deinen Benutzerordner nicht lesen.',
+    readFiles: 'Er möchte Dateien in dem Arbeitsbereich lesen, in dem du ihn öffnest.',
+    readFilesSeparateWrite: 'Er möchte Dateien in dem Arbeitsbereich lesen, in dem du ihn öffnest. Zum Ändern von Dateien braucht er deine gesonderte Erlaubnis.',
+    noFiles: 'Er möchte keinen Zugriff auf deine Dateien.',
+    web: 'Hohes Risiko: Er kann außerdem Webseiten in seinen eigenen Navide-Browseransichten öffnen und bedienen: Er nutzt deine Anmeldungen auf diesen Websites, liest Seiteninhalt und Anmeldestatus und kann auf Websites in deinem Namen handeln.',
+    sandboxRequest: 'Warnung: Dieses Navide-Plug-in möchte ohne Sandbox laufen. Navide führt nativen Code nur bei offiziellen Navide-Plug-ins außerhalb der Sandbox aus, daher läuft dieses wie jedes andere Navide-Plug-in von Drittanbietern in der Sandbox; alles andere, was es tut, bleibt unverändert.',
+    shell: 'Hohes Risiko: Er möchte außerdem über den Navide-Befehlsvermittler git-, gh- und glab-Befehle in diesem Arbeitsbereich ausführen. '
+      + 'Darüber kann er Netzwerk-Hosts kontaktieren (zum Beispiel git push oder fetch an eine beliebige URL oder gh api), Daten aus '
+      + 'diesem Arbeitsbereich dorthin senden und das Repository ändern. '
+      + 'Über git kann er versionierte Dateien in diesem Arbeitsbereich lesen und ändern und nicht versionierte Dateien löschen, ohne die gesonderte Erlaubnis zum Ändern von Dateien. '
+      + 'Befehle, die er beim Deaktivieren oder beim Entzug der Berechtigung bereits gestartet hat, laufen zu Ende (bis zu etwa 30 Sekunden).',
+    methods: (list) => `Methoden, die er anbietet: ${list}.`,
+    noMethods: 'Er deklariert keine Methoden.',
+    disable: 'Du kannst ihn jederzeit unter Einstellungen → Navide-Plug-ins deaktivieren.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Agents können dann diese ${count} Tools von ${name} aufrufen (ihre Texte und Eingabeschemas umfassen zusammen ${bytes} Bytes):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (deklariert als ${write ? 'datenändernd' : 'nur lesend'}, Zeitlimit ${seconds} s)`,
+    agentToolsMore: (count, writes, names) =>
+      `• und ${count} weitere${writes ? ` (${writes} davon als datenändernd deklariert)` : ''}: ${names}`,
+    agentToolsDetailIn: 'Die vollständige Beschreibung und das Eingabeschema jedes Tools stehen unter Einstellungen → Navide-Plug-ins.',
+    agentToolsOn: 'Mit dem Erlauben können Agents diese Tools aufrufen: Steht „Agents erlauben, Tools aus Navide-Plug-ins von Drittanbietern aufzurufen“ unter Einstellungen → Navide-Plug-ins noch auf dem Standard (aus, nie von dir gesetzt), wird es dadurch eingeschaltet; eine Einstellung, die du dort vorgenommen hast, bleibt, wie sie ist. Schalte es dort aus, um alle Tools von Drittanbietern auf einmal zu stoppen.',
+    agentToolsOutro: 'Was diese Tools zurückgeben, wird dem Agent gezeigt, der es an andere Stellen weitergeben kann.',
+    notNow: 'Nicht erlauben',
+    allow: 'Erlauben',
+    separator: ', ',
+  },
+  'es-ES': {
+    title: 'Código nativo',
+    messageNew: (name) => `${name} contiene código nativo que se ejecuta en tu ordenador. ¿Permitir que se ejecute?`,
+    messageUpdate: (name, version) => `${name} ${version} ha cambiado su código nativo o sus permisos. ¿Permitir que se ejecute?`,
+    sandbox: 'Navide lo ejecuta en un entorno aislado: no tiene acceso a la red y no puede leer tu carpeta personal.',
+    sandboxWithShell: 'Navide lo ejecuta en un entorno aislado: no puede abrir conexiones de red por sí mismo y no puede leer tu carpeta personal.',
+    readFiles: 'Pide leer archivos del espacio de trabajo en el que lo abras.',
+    readFilesSeparateWrite: 'Pide leer archivos del espacio de trabajo en el que lo abras. Para cambiar archivos necesita tu permiso aparte.',
+    noFiles: 'No pide acceso a tus archivos.',
+    web: 'Riesgo alto: también puede abrir y manejar páginas web en sus propias vistas de navegador de Navide: usa tus inicios de sesión en esos sitios, lee el contenido de las páginas y el estado de la sesión, y puede actuar en los sitios web por ti.',
+    sandboxRequest: 'Aviso: este complemento de Navide pide ejecutarse sin entorno aislado. Navide solo ejecuta código nativo fuera del entorno aislado en los complementos de Navide oficiales, así que este se ejecuta en el entorno aislado como cualquier otro complemento de Navide de terceros; nada más de lo que hace cambia.',
+    shell: 'Riesgo alto: también pide ejecutar comandos git, gh y glab en ese espacio de trabajo a través del intermediario de comandos de Navide. '
+      + 'Con ellos puede contactar con hosts de red (por ejemplo git push o fetch a cualquier URL, o gh api) y enviarles datos de '
+      + 'este espacio de trabajo, y puede cambiar el repositorio. '
+      + 'Con git puede leer y cambiar los archivos versionados de este espacio de trabajo y borrar los no versionados, sin el permiso aparte para cambiar archivos. '
+      + 'Los comandos que ya haya iniciado cuando lo desactives o revoques su permiso se ejecutan hasta el final (unos 30 segundos como máximo).',
+    methods: (list) => `Métodos que ofrece: ${list}.`,
+    noMethods: 'No declara ningún método.',
+    disable: 'Puedes desactivarlo en cualquier momento en Ajustes → Complementos de Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Los agents podrán llamar a estas ${count} herramientas de ${name} (sus textos y esquemas de entrada suman ${bytes} bytes):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (declarada como ${write ? 'que cambia datos' : 'de solo lectura'}, tiempo límite de ${seconds} s)`,
+    agentToolsMore: (count, writes, names) =>
+      `• y ${count} más${writes ? ` (${writes} declaradas como que cambian datos)` : ''}: ${names}`,
+    agentToolsDetailIn: 'La descripción completa y el esquema de entrada de cada herramienta están en Ajustes → Complementos de Navide.',
+    agentToolsOn: 'Al permitirlo, los agents pueden llamar a estas herramientas: si «Permitir que los agents llamen a herramientas de complementos de Navide de terceros» en Ajustes → Complementos de Navide sigue en su valor predeterminado (desactivado, nunca lo cambiaste), permitirlo lo activa; un ajuste que hiciste allí se queda como lo dejaste. Desactívalo allí para detener todas las herramientas de terceros a la vez.',
+    agentToolsOutro: 'Lo que devuelven estas herramientas se muestra al agent, que puede pasarlo a otros sitios.',
+    notNow: 'No permitir',
+    allow: 'Permitir',
+    separator: ', ',
+  },
+  'fr-FR': {
+    title: 'Code natif',
+    messageNew: (name) => `${name} contient du code natif qui s’exécute sur votre ordinateur. Autoriser son exécution ?`,
+    messageUpdate: (name, version) => `${name} ${version} a modifié son code natif ou ses autorisations. Autoriser son exécution ?`,
+    sandbox: 'Navide l’exécute dans un bac à sable : il n’a pas accès au réseau et ne peut pas lire votre dossier personnel.',
+    sandboxWithShell: 'Navide l’exécute dans un bac à sable : il ne peut pas ouvrir lui-même de connexions réseau ni lire votre dossier personnel.',
+    readFiles: 'Il demande à lire les fichiers de l’espace de travail dans lequel vous l’ouvrez.',
+    readFilesSeparateWrite: 'Il demande à lire les fichiers de l’espace de travail dans lequel vous l’ouvrez. Modifier des fichiers nécessite votre autorisation distincte.',
+    noFiles: 'Il ne demande aucun accès à vos fichiers.',
+    web: 'Risque élevé : il peut aussi ouvrir et manipuler des pages web dans ses propres vues de navigateur Navide : il utilise vos connexions à ces sites, lit le contenu des pages et l’état de connexion, et peut agir sur les sites à votre place.',
+    sandboxRequest: 'Avertissement : ce plugin Navide demande à s’exécuter sans bac à sable. Navide n’exécute du code natif hors du bac à sable que pour les plugins Navide officiels ; celui-ci s’exécute donc dans le bac à sable, comme tout autre plugin Navide tiers, et rien d’autre de ce qu’il fait ne change.',
+    shell: 'Risque élevé : il demande aussi à exécuter des commandes git, gh et glab dans cet espace de travail via l’intermédiaire de commandes de Navide. '
+      + 'Par elles, il peut contacter des hôtes réseau (par exemple git push ou fetch vers n’importe quelle URL, ou gh api), leur envoyer des données de '
+      + 'cet espace de travail et modifier le dépôt. '
+      + 'Par git, il peut lire et modifier les fichiers suivis de cet espace de travail et supprimer les fichiers non suivis, sans l’autorisation distincte de modifier des fichiers. '
+      + 'Les commandes qu’il a déjà lancées quand vous le désactivez ou révoquez son autorisation vont jusqu’au bout (environ 30 secondes au maximum).',
+    methods: (list) => `Méthodes qu’il fournit : ${list}.`,
+    noMethods: 'Il ne déclare aucune méthode.',
+    disable: 'Vous pouvez le désactiver à tout moment dans Paramètres → Plugins Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Les agents pourront appeler ces ${count} outils de ${name} (leurs textes et schémas d’entrée font ${bytes} octets au total) :`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (déclaré ${write ? 'comme modifiant des données' : 'en lecture seule'}, délai de ${seconds} s)`,
+    agentToolsMore: (count, writes, names) =>
+      `• et ${count} de plus${writes ? ` (${writes} déclarés comme modifiant des données)` : ''} : ${names}`,
+    agentToolsDetailIn: 'La description complète et le schéma d’entrée de chaque outil figurent dans Paramètres → Plugins Navide.',
+    agentToolsOn: 'L’autoriser permet aux agents d’appeler ces outils : si « Autoriser les agents à appeler les outils des plugins Navide tiers » dans Paramètres → Plugins Navide est encore à sa valeur par défaut (désactivé, jamais réglé par vous), l’autoriser l’active ; un réglage que vous y avez fait reste tel quel. Désactivez-le là pour arrêter tous les outils tiers d’un coup.',
+    agentToolsOutro: 'Ce que ces outils renvoient est montré à l’agent, qui peut le transmettre ailleurs.',
+    notNow: 'Ne pas autoriser',
+    allow: 'Autoriser',
+    separator: ', ',
+  },
+  'pt-BR': {
+    title: 'Código nativo',
+    messageNew: (name) => `${name} contém código nativo que roda no seu computador. Permitir que ele rode?`,
+    messageUpdate: (name, version) => `${name} ${version} mudou o código nativo ou as permissões. Permitir que ele rode?`,
+    sandbox: 'O Navide o executa em uma sandbox: ele não tem acesso à rede e não pode ler sua pasta pessoal.',
+    sandboxWithShell: 'O Navide o executa em uma sandbox: ele não pode abrir conexões de rede sozinho e não pode ler sua pasta pessoal.',
+    readFiles: 'Ele pede para ler arquivos do espaço de trabalho em que você o abrir.',
+    readFilesSeparateWrite: 'Ele pede para ler arquivos do espaço de trabalho em que você o abrir. Alterar arquivos exige sua permissão separada.',
+    noFiles: 'Ele não pede acesso aos seus arquivos.',
+    web: 'Risco alto: ele também pode abrir e operar páginas da web nas próprias visualizações de navegador do Navide: usa seus logins nesses sites, lê o conteúdo das páginas e o estado de login e pode agir nos sites por você.',
+    sandboxRequest: 'Aviso: este plug-in do Navide pede para rodar sem sandbox. O Navide só executa código nativo fora da sandbox para plug-ins do Navide oficiais, então este roda na sandbox como qualquer outro plug-in do Navide de terceiros; nada mais do que ele faz muda.',
+    shell: 'Risco alto: ele também pede para executar comandos git, gh e glab nesse espaço de trabalho pelo intermediário de comandos do Navide. '
+      + 'Por eles, pode contatar hosts de rede (por exemplo git push ou fetch para qualquer URL, ou gh api), enviar a eles dados '
+      + 'deste espaço de trabalho e alterar o repositório. '
+      + 'Pelo git, pode ler e alterar arquivos versionados deste espaço de trabalho e excluir arquivos não versionados, sem a permissão separada para alterar arquivos. '
+      + 'Comandos que ele já tiver iniciado quando você o desativar ou revogar a permissão rodam até o fim (cerca de 30 segundos no máximo).',
+    methods: (list) => `Métodos que ele oferece: ${list}.`,
+    noMethods: 'Ele não declara nenhum método.',
+    disable: 'Você pode desativá-lo a qualquer momento em Configurações → Plug-ins do Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Os agents poderão chamar estas ${count} ferramentas de ${name} (os textos e esquemas de entrada somam ${bytes} bytes):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (declarada como ${write ? 'alterando dados' : 'somente leitura'}, tempo limite de ${seconds} s)`,
+    agentToolsMore: (count, writes, names) =>
+      `• e mais ${count}${writes ? ` (${writes} declaradas como alterando dados)` : ''}: ${names}`,
+    agentToolsDetailIn: 'A descrição completa e o esquema de entrada de cada ferramenta estão em Configurações → Plug-ins do Navide.',
+    agentToolsOn: 'Ao permitir, os agents podem chamar estas ferramentas: se "Permitir que os agents chamem ferramentas de plug-ins do Navide de terceiros" em Configurações → Plug-ins do Navide ainda estiver no padrão (desativado, nunca definido por você), permitir o ativa; uma configuração que você fez lá continua como estava. Desative lá para parar todas as ferramentas de terceiros de uma vez.',
+    agentToolsOutro: 'O que essas ferramentas retornam é mostrado ao agent, que pode repassar para outros lugares.',
+    notNow: 'Não permitir',
+    allow: 'Permitir',
+    separator: ', ',
+  },
+  'ru-RU': {
+    title: 'Нативный код',
+    messageNew: (name) => `${name} содержит нативный код, который выполняется на вашем компьютере. Разрешить его запуск?`,
+    messageUpdate: (name, version) => `${name} ${version} изменил свой нативный код или разрешения. Разрешить его запуск?`,
+    sandbox: 'Navide запускает его в песочнице: у него нет доступа к сети и он не может читать вашу домашнюю папку.',
+    sandboxWithShell: 'Navide запускает его в песочнице: сам он не может открывать сетевые соединения и не может читать вашу домашнюю папку.',
+    readFiles: 'Он просит читать файлы в рабочей области, в которой вы его открываете.',
+    readFilesSeparateWrite: 'Он просит читать файлы в рабочей области, в которой вы его открываете. Для изменения файлов нужно ваше отдельное разрешение.',
+    noFiles: 'Он не просит доступа к вашим файлам.',
+    web: 'Высокий риск: он также может открывать веб-страницы в собственных окнах браузера Navide и управлять ими: он использует ваши входы на этих сайтах, читает содержимое страниц и состояние входа и может действовать на сайтах от вашего имени.',
+    sandboxRequest: 'Предупреждение: этот плагин Navide просит запускать его без песочницы. Navide запускает нативный код вне песочницы только для официальных плагинов Navide, поэтому этот плагин работает в песочнице, как любой другой сторонний плагин Navide; всё остальное, что он делает, не меняется.',
+    shell: 'Высокий риск: он также просит запускать команды git, gh и glab в этой рабочей области через посредник команд Navide. '
+      + 'Через них он может подключаться к сетевым узлам (например, git push или fetch на любой URL или gh api), отправлять им данные '
+      + 'этой рабочей области и изменять репозиторий. '
+      + 'Через git он может читать и изменять отслеживаемые файлы этой рабочей области и удалять неотслеживаемые, без отдельного разрешения на изменение файлов. '
+      + 'Команды, которые он уже запустил к моменту отключения или отзыва разрешения, выполняются до конца (примерно до 30 секунд).',
+    methods: (list) => `Методы, которые он предоставляет: ${list}.`,
+    noMethods: 'Он не объявляет методов.',
+    disable: 'Его можно в любой момент отключить в разделе Настройки → Плагины Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Агенты смогут вызывать эти инструменты ${name} (${count}; их тексты и схемы ввода занимают ${bytes} байт):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (объявлен как ${write ? 'изменяющий данные' : 'только для чтения'}, тайм-аут ${seconds} с)`,
+    agentToolsMore: (count, writes, names) =>
+      `• и ещё ${count}${writes ? ` (из них ${writes} объявлены как изменяющие данные)` : ''}: ${names}`,
+    agentToolsDetailIn: 'Полное описание и схема ввода каждого инструмента показаны в разделе Настройки → Плагины Navide.',
+    agentToolsOn: 'Разрешив его, вы позволяете агентам вызывать эти инструменты: если «Разрешить агентам вызывать инструменты сторонних плагинов Navide» в разделе Настройки → Плагины Navide всё ещё в значении по умолчанию (выключено, вы его не меняли), разрешение включит его; заданная вами настройка останется как есть. Выключите его там, чтобы остановить все сторонние инструменты сразу.',
+    agentToolsOutro: 'То, что возвращают эти инструменты, показывается агенту, и он может передать это дальше.',
+    notNow: 'Не разрешать',
+    allow: 'Разрешить',
+    separator: ', ',
+  },
+  'vi-VN': {
+    title: 'Mã gốc',
+    messageNew: (name) => `${name} có mã gốc chạy trên máy tính của bạn. Cho phép chạy?`,
+    messageUpdate: (name, version) => `${name} ${version} đã thay đổi mã gốc hoặc quyền. Cho phép chạy?`,
+    sandbox: 'Navide chạy nó trong sandbox: nó không truy cập được mạng và không đọc được thư mục cá nhân của bạn.',
+    sandboxWithShell: 'Navide chạy nó trong sandbox: nó không tự mở được kết nối mạng và không đọc được thư mục cá nhân của bạn.',
+    readFiles: 'Nó yêu cầu đọc tệp trong không gian làm việc mà bạn mở nó.',
+    readFilesSeparateWrite: 'Nó yêu cầu đọc tệp trong không gian làm việc mà bạn mở nó. Muốn thay đổi tệp cần bạn cho phép riêng.',
+    noFiles: 'Nó không yêu cầu truy cập tệp của bạn.',
+    web: 'Rủi ro cao: nó cũng có thể mở và thao tác các trang web trong các khung trình duyệt Navide của riêng nó: dùng thông tin đăng nhập của bạn trên các trang đó, đọc nội dung trang và trạng thái đăng nhập, và có thể thay bạn thao tác trên trang web.',
+    sandboxRequest: 'Cảnh báo: plugin Navide này yêu cầu chạy không có sandbox. Navide chỉ chạy mã gốc ngoài sandbox cho các plugin Navide chính thức, nên plugin này chạy trong sandbox giống mọi plugin Navide bên thứ ba khác; những gì khác nó làm không thay đổi.',
+    shell: 'Rủi ro cao: nó cũng yêu cầu chạy lệnh git, gh và glab trong không gian làm việc đó qua bộ trung gian lệnh của Navide. '
+      + 'Qua các lệnh này, nó có thể kết nối tới máy chủ mạng (ví dụ git push hoặc fetch tới bất kỳ URL nào, hoặc gh api), gửi dữ liệu của '
+      + 'không gian làm việc này tới đó và thay đổi kho mã. '
+      + 'Qua git, nó có thể đọc và thay đổi tệp được theo dõi trong không gian làm việc này và xóa tệp không được theo dõi mà không cần quyền thay đổi tệp riêng. '
+      + 'Các lệnh nó đã bắt đầu khi bạn tắt nó hoặc thu hồi quyền sẽ chạy đến hết (tối đa khoảng 30 giây).',
+    methods: (list) => `Các phương thức nó cung cấp: ${list}.`,
+    noMethods: 'Nó không khai báo phương thức nào.',
+    disable: 'Bạn có thể tắt nó bất cứ lúc nào trong Cài đặt → Plugin Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Agent sẽ có thể gọi ${count} công cụ này của ${name} (văn bản và lược đồ đầu vào tổng cộng ${bytes} byte):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (khai báo là ${write ? 'thay đổi dữ liệu' : 'chỉ đọc'}, hết thời gian sau ${seconds} giây)`,
+    agentToolsMore: (count, writes, names) =>
+      `• và ${count} công cụ khác${writes ? ` (${writes} được khai báo là thay đổi dữ liệu)` : ''}: ${names}`,
+    agentToolsDetailIn: 'Mô tả đầy đủ và lược đồ đầu vào của từng công cụ có trong Cài đặt → Plugin Navide.',
+    agentToolsOn: 'Cho phép sẽ để agent gọi các công cụ này: nếu "Cho phép agent gọi công cụ từ plugin Navide của bên thứ ba" trong Cài đặt → Plugin Navide vẫn ở mặc định (tắt, bạn chưa từng đặt), cho phép sẽ bật nó; cài đặt bạn đã chọn ở đó được giữ nguyên. Tắt nó ở đó để dừng mọi công cụ bên thứ ba cùng lúc.',
+    agentToolsOutro: 'Những gì các công cụ này trả về được đưa cho agent, và agent có thể chuyển tiếp đi nơi khác.',
+    notNow: 'Không cho phép',
+    allow: 'Cho phép',
+    separator: ', ',
+  },
 }
 
 /** Agent tools listed one per line in the native dialog; the rest are named
