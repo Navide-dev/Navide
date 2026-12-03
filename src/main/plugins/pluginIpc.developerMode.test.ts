@@ -1194,6 +1194,8 @@ describe('a folder a navide://dev link names (C4, navide-plugin dev)', () => {
     await expect(call('plugins:prepareLinkedFolder', { path: join(folder, 'manifest.json') })).rejects.toThrow(/DEVELOPER_FOLDER_NOT_A_FOLDER/)
     await expect(call('plugins:prepareLinkedFolder', { path: 'dev-todo' })).rejects.toThrow(/DEVELOPER_FOLDER_NOT_FOUND/)
     await expect(call('plugins:prepareLinkedFolder', { path: '//host/share' })).rejects.toThrow(/DEVELOPER_FOLDER_NOT_FOUND/)
+    await expect(call('plugins:prepareLinkedFolder', { path: '/net/host/share' })).rejects.toThrow(/network folder/)
+    await expect(call('plugins:prepareLinkedFolder', { path: '/Network/Servers/x' })).rejects.toThrow(/network folder/)
     await expect(call('plugins:prepareLinkedFolder', {})).rejects.toThrow(/DEVELOPER_FOLDER_NOT_FOUND/)
     writeFileSync(join(folder, 'manifest.json'), '{}')
     await expect(call('plugins:prepareLinkedFolder', { path: folder })).rejects.toThrow()

@@ -1894,7 +1894,9 @@
         "linkNeedsMode": "有 navide://dev deep link 请求加载文件夹 {folder}。请先开启开发者模式再查看；在你批准之前不会加载任何内容。",
         "linkTurnOn": "开启开发者模式…",
         "linkDismiss": "忽略",
-        "linkAlreadyLoaded": "{id} 已经从这个文件夹加载，文件变更时会自动重新加载。"
+        "linkAlreadyLoaded": "{id} 已经从这个文件夹加载，文件变更时会自动重新加载。",
+        "linkAsks": "有 navide://dev deep link 请求加载文件夹 {folder}。在你查看并批准之前，不会读取或加载任何内容。",
+        "linkReview": "查看…"
       },
       "registryTrust": {
         "errors": {

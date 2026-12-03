@@ -1894,7 +1894,9 @@
         "linkNeedsMode": "Um deep link navide://dev pede para carregar a pasta {folder}. Ative o modo de desenvolvedor para revisá-la; nada é carregado até você aprovar.",
         "linkTurnOn": "Ativar o modo de desenvolvedor…",
         "linkDismiss": "Dispensar",
-        "linkAlreadyLoaded": "{id} já está carregado desta pasta e recarrega sozinho quando os arquivos mudam."
+        "linkAlreadyLoaded": "{id} já está carregado desta pasta e recarrega sozinho quando os arquivos mudam.",
+        "linkAsks": "Um deep link navide://dev pede para carregar a pasta {folder}. Nada é lido nem carregado até você revisar e aprovar.",
+        "linkReview": "Revisar…"
       },
       "registryTrust": {
         "errors": {

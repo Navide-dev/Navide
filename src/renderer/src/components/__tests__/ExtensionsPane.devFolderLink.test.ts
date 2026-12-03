@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-// C4: a navide://dev link (navide-plugin dev) only opens the ordinary
-// Developer Mode consent for its folder; with Developer Mode off the pane says
-// so and leaves the switch to the user.
+// C4: a navide://dev link (navide-plugin dev) only shows a notice; the folder
+// is read only after the user presses Review, which opens the ordinary consent.
+// With Developer Mode off the pane says so and leaves the switch to the user.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
@@ -42,13 +42,19 @@ describe('ExtensionsPane: a navide://dev link', () => {
     delete (window as unknown as Record<string, unknown>).agentTeam
   })
 
-  it('opens the consent dialog, which says a deep link started it and shows the full path', async () => {
+  it('reads nothing until Review, then opens the consent dialog, which says a deep link started it and shows the full path', async () => {
     const { prepareLinkedFolder } = mockPlugins(true)
     wrapper = mount(ExtensionsPane, { props: { page: 'developer' }, global: { plugins: [i18n] }, attachTo: document.body })
     await flushPromises()
     requestDevFolderLink({ kind: 'dev-folder', path: FOLDER })
     await flushPromises()
+    const notice = wrapper.get('[data-testid="developer-mode-link-request"]')
+    expect(notice.text()).toContain(i18n.global.t('settings.extensions.developerMode.linkAsks', { folder: FOLDER }))
+    expect(prepareLinkedFolder).not.toHaveBeenCalled()
+    await notice.get('.ext-devmode-link-review').trigger('click')
+    await flushPromises()
     expect(prepareLinkedFolder).toHaveBeenCalledWith(FOLDER)
+    expect(wrapper.find('[data-testid="developer-mode-link-request"]').exists()).toBe(false)
     const callout = document.body.querySelector('[data-testid="ext-trust-link-request"]')
     expect(callout?.textContent?.trim()).toBe(i18n.global.t('settings.extensions.developerMode.linkRequest', { folder: FOLDER }))
     // Nothing is committed by the link itself.
@@ -60,6 +66,8 @@ describe('ExtensionsPane: a navide://dev link', () => {
     const { prepareLinkedFolder } = mockPlugins(true)
     requestDevFolderLink({ kind: 'dev-folder', path: FOLDER })
     wrapper = mount(ExtensionsPane, { props: { page: 'developer' }, global: { plugins: [i18n] }, attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.ext-devmode-link-review').trigger('click')
     await flushPromises()
     expect(prepareLinkedFolder).toHaveBeenCalledWith(FOLDER)
   })
@@ -73,6 +81,7 @@ describe('ExtensionsPane: a navide://dev link', () => {
     const notice = wrapper.get('[data-testid="developer-mode-link-request"]')
     expect(notice.text()).toContain(i18n.global.t('settings.extensions.developerMode.linkNeedsMode', { folder: FOLDER }))
     expect(notice.get('.ext-devmode-link-on').text()).toBe(i18n.global.t('settings.extensions.developerMode.linkTurnOn'))
+    expect(notice.find('.ext-devmode-link-review').exists()).toBe(false)
     expect(prepareLinkedFolder).not.toHaveBeenCalled()
     expect(setDeveloperMode).not.toHaveBeenCalled()
     await notice.get('.ext-devmode-link-dismiss').trigger('click')
@@ -85,6 +94,23 @@ describe('ExtensionsPane: a navide://dev link', () => {
     await flushPromises()
     requestDevFolderLink({ kind: 'dev-folder', path: FOLDER })
     await flushPromises()
+    await wrapper.get('.ext-devmode-link-review').trigger('click')
+    await flushPromises()
     expect(document.body.querySelector('[data-testid="ext-trust-link-request"]')).toBeNull()
+  })
+
+  it('never replaces a consent dialog that is already open', async () => {
+    const { prepareLinkedFolder } = mockPlugins(true)
+    wrapper = mount(ExtensionsPane, { props: { page: 'developer' }, global: { plugins: [i18n] }, attachTo: document.body })
+    await flushPromises()
+    requestDevFolderLink({ kind: 'dev-folder', path: FOLDER })
+    await flushPromises()
+    await wrapper.get('.ext-devmode-link-review').trigger('click')
+    await flushPromises()
+    requestDevFolderLink({ kind: 'dev-folder', path: '/Users/me/other' })
+    await flushPromises()
+    expect(wrapper.get('.ext-devmode-link-review').attributes('disabled')).toBeDefined()
+    expect(prepareLinkedFolder).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('[data-testid="ext-trust-link-request"]')?.textContent).toContain(FOLDER)
   })
 })

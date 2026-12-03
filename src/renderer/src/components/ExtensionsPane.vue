@@ -633,33 +633,31 @@ async function setDeveloperMode(enabled: boolean): Promise<void> {
   }
 }
 
-// C4: a navide://dev link (navide-plugin dev) named a folder. With Developer
-// Mode on it goes to the ordinary consent dialog; with it off the pane only
-// says so and offers the switch, which the user turns on themselves.
+// C4: a navide://dev link (navide-plugin dev) named a folder. Any web page can
+// open such a link, so it only shows a notice: the folder is not read until the
+// user presses Review, which opens the ordinary consent dialog. With Developer
+// Mode off the notice offers the switch instead, which the user turns on.
 const linkedFolder = ref<string | null>(null)
 
-async function openLinkedFolder(path: string): Promise<void> {
-  await refreshDeveloperMode()
-  if (!developerMode.value.enabled) {
-    linkedFolder.value = path
-    return
-  }
+async function reviewLinkedFolder(): Promise<void> {
+  const path = linkedFolder.value
+  if (!path || !developerMode.value.enabled) return
   linkedFolder.value = null
   const loadedId = await updateFlow.prepareLinkedFolder(path)
   if (loadedId) notify.toast(t('settings.extensions.developerMode.linkAlreadyLoaded', { id: reveal(loadedId) }), { type: 'info' })
 }
 
 async function turnOnForLinkedFolder(): Promise<void> {
-  const path = linkedFolder.value
-  if (!path) return
+  if (!linkedFolder.value) return
   await setDeveloperMode(true)
-  if (developerMode.value.enabled) await openLinkedFolder(path)
 }
 
 watch(devFolderLinkRequest, (request) => {
   if (!request) return
   const target = takeDevFolderLinkRequest()
-  if (target) void openLinkedFolder(target.path)
+  if (!target) return
+  linkedFolder.value = target.path
+  void refreshDeveloperMode()
 }, { immediate: true })
 
 async function removeDeveloperFolder(id: string): Promise<void> {
@@ -797,11 +795,19 @@ watch(installed, () => {
     <p v-if="developerMode.enabled" class="ext-devmode-banner ext-risk-banner" role="status">
       {{ $t('settings.extensions.developerMode.banner') }}
     </p>
-    <!-- C4: a navide://dev link waits for Developer Mode, which only the user turns on. -->
+    <!-- C4: a navide://dev link waits for the user's Review (or for Developer Mode, which only the user turns on). -->
     <div v-if="linkedFolder" class="ext-devmode-link ext-risk-banner" role="alert" data-testid="developer-mode-link-request">
-      <p>{{ $t('settings.extensions.developerMode.linkNeedsMode', { folder: reveal(linkedFolder) }) }}</p>
+      <p>{{ $t(developerMode.enabled ? 'settings.extensions.developerMode.linkAsks' : 'settings.extensions.developerMode.linkNeedsMode', { folder: reveal(linkedFolder) }) }}</p>
       <div class="ext-actions">
-        <button class="ext-devmode-link-on nv-btn nv-btn--primary nv-btn--sm" :disabled="busy" @click="turnOnForLinkedFolder">
+        <button
+          v-if="developerMode.enabled"
+          class="ext-devmode-link-review nv-btn nv-btn--primary nv-btn--sm"
+          :disabled="busy || updateFlow.busy.value || !!updateFlow.pendingConfirm.value"
+          @click="reviewLinkedFolder"
+        >
+          {{ $t('settings.extensions.developerMode.linkReview') }}
+        </button>
+        <button v-else class="ext-devmode-link-on nv-btn nv-btn--primary nv-btn--sm" :disabled="busy" @click="turnOnForLinkedFolder">
           {{ $t('settings.extensions.developerMode.linkTurnOn') }}
         </button>
         <button class="ext-devmode-link-dismiss nv-btn nv-btn--sm" @click="linkedFolder = null">

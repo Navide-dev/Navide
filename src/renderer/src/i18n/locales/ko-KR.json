@@ -1894,7 +1894,9 @@
         "linkNeedsMode": "navide://dev 딥 링크가 폴더 {folder}의 로드를 요청합니다. 검토하려면 개발자 모드를 켜세요. 승인하기 전에는 아무것도 로드되지 않습니다.",
         "linkTurnOn": "개발자 모드 켜기…",
         "linkDismiss": "닫기",
-        "linkAlreadyLoaded": "{id}은(는) 이미 이 폴더에서 로드되었습니다. 파일이 바뀌면 자동으로 다시 로드됩니다."
+        "linkAlreadyLoaded": "{id}은(는) 이미 이 폴더에서 로드되었습니다. 파일이 바뀌면 자동으로 다시 로드됩니다.",
+        "linkAsks": "navide://dev 딥 링크가 폴더 {folder}의 로드를 요청합니다. 검토하고 승인하기 전에는 아무것도 읽거나 로드하지 않습니다.",
+        "linkReview": "검토…"
       },
       "registryTrust": {
         "errors": {

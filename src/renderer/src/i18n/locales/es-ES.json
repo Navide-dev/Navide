@@ -1894,7 +1894,9 @@
         "linkNeedsMode": "Un enlace profundo navide://dev pide cargar la carpeta {folder}. Activa el modo de desarrollador para revisarla; no se carga nada hasta que lo apruebes.",
         "linkTurnOn": "Activar el modo de desarrollador…",
         "linkDismiss": "Descartar",
-        "linkAlreadyLoaded": "{id} ya está cargado desde esta carpeta y se recarga solo cuando cambian sus archivos."
+        "linkAlreadyLoaded": "{id} ya está cargado desde esta carpeta y se recarga solo cuando cambian sus archivos.",
+        "linkAsks": "Un enlace profundo navide://dev pide cargar la carpeta {folder}. No se lee ni se carga nada hasta que lo revises y apruebes.",
+        "linkReview": "Revisar…"
       },
       "registryTrust": {
         "errors": {

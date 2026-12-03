@@ -1894,7 +1894,9 @@
         "linkNeedsMode": "Ein navide://dev-Deep-Link möchte den Ordner {folder} laden. Schalten Sie den Entwicklermodus ein, um ihn zu prüfen; vor Ihrer Genehmigung wird nichts geladen.",
         "linkTurnOn": "Entwicklermodus einschalten…",
         "linkDismiss": "Verwerfen",
-        "linkAlreadyLoaded": "{id} ist bereits aus diesem Ordner geladen und lädt bei Dateiänderungen selbst neu."
+        "linkAlreadyLoaded": "{id} ist bereits aus diesem Ordner geladen und lädt bei Dateiänderungen selbst neu.",
+        "linkAsks": "Ein navide://dev-Deep-Link möchte den Ordner {folder} laden. Vor Ihrer Prüfung und Genehmigung wird nichts gelesen oder geladen.",
+        "linkReview": "Prüfen…"
       },
       "registryTrust": {
         "errors": {

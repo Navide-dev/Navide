@@ -297,15 +297,18 @@ permission and is never the Host:
 3. It prints what the manifest declares (`permissions` and `backend`), for
    disclosure only.
 4. It opens `navide://dev?path=<absolute folder>` (`--no-browser` only prints
-   it). Navide shows its ordinary Developer Mode consent dialog for that folder,
-   saying that a deep link started it and showing the full path; nothing is
-   loaded or recorded until you approve it in the main window, exactly as for
-   **Load from folder…**. Any web page can open such a link, so the link
-   itself has no other effect: a path that is not a local absolute folder, a
-   network path, a missing folder or a folder that does not check is only
-   reported; a folder already loaded with the same `permissions` and `backend`
-   is only reported (its watcher already reloads it). With Developer Mode off,
-   Navide says so and offers the switch, which you turn on yourself.
+   it). Any web page can open such a link, so Navide only shows a notice with
+   the full path and reads nothing until you press **Review…**; that opens its
+   ordinary Developer Mode consent dialog for the folder, saying that a deep
+   link started it and showing the full path, and nothing is loaded or recorded
+   until you approve it in the main window, exactly as for **Load from
+   folder…**. A link never replaces a consent dialog that is already open. A
+   path that is not a local absolute folder, a network path (`//host`, `\\host`,
+   `/net`, `/Network`), a missing folder or a folder that does not check is
+   only reported; a folder already loaded with the same `permissions` and
+   `backend` is only reported (its watcher already reloads it). With Developer
+   Mode off, the notice says so and offers the switch, which you turn on
+   yourself.
 5. Optionally it reports when the folder has loaded: set `NAVIDE_MCP_URL` to
    the external client URL that Settings → MCP shows (an `http://127.0.0.1`
    address with `client=external`; nothing else is accepted, so the credential

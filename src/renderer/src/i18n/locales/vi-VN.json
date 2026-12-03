@@ -1894,7 +1894,9 @@
         "linkNeedsMode": "Một deep link navide://dev yêu cầu tải thư mục {folder}. Hãy bật Chế độ nhà phát triển để xem xét; không có gì được tải cho đến khi bạn phê duyệt.",
         "linkTurnOn": "Bật Chế độ nhà phát triển…",
         "linkDismiss": "Bỏ qua",
-        "linkAlreadyLoaded": "{id} đã được tải từ thư mục này và tự tải lại khi tệp thay đổi."
+        "linkAlreadyLoaded": "{id} đã được tải từ thư mục này và tự tải lại khi tệp thay đổi.",
+        "linkAsks": "Một deep link navide://dev yêu cầu tải thư mục {folder}. Không có gì được đọc hay tải cho đến khi bạn xem xét và phê duyệt.",
+        "linkReview": "Xem xét…"
       },
       "registryTrust": {
         "errors": {

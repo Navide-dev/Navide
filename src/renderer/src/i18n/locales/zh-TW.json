@@ -1894,7 +1894,9 @@
         "linkNeedsMode": "有 navide://dev deep link 要求載入資料夾 {folder}。請先開啟開發者模式再檢視；在你核准之前不會載入任何東西。",
         "linkTurnOn": "開啟開發者模式…",
         "linkDismiss": "略過",
-        "linkAlreadyLoaded": "{id} 已經從這個資料夾載入，檔案變更時會自動重新載入。"
+        "linkAlreadyLoaded": "{id} 已經從這個資料夾載入，檔案變更時會自動重新載入。",
+        "linkAsks": "有 navide://dev deep link 要求載入資料夾 {folder}。在你檢視並核准之前，不會讀取或載入任何東西。",
+        "linkReview": "檢視…"
       },
       "registryTrust": {
         "errors": {

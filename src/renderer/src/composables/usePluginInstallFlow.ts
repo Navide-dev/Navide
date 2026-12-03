@@ -281,6 +281,8 @@ export function usePluginInstallFlow() {
   async function prepareLinkedFolder(path: string): Promise<string | null> {
     const plugins = api()
     if (!plugins?.prepareLinkedFolder) return null
+    // Never swap the contents of a consent dialog that is already open.
+    if (pendingConfirm.value || busy.value) return null
     let alreadyLoaded: string | null = null
     await holdForConsent(async () => {
       const result = await plugins.prepareLinkedFolder!(path)

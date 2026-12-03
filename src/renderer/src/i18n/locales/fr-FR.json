@@ -1894,7 +1894,9 @@
         "linkNeedsMode": "Un lien profond navide://dev demande de charger le dossier {folder}. Activez le mode développeur pour l’examiner ; rien n’est chargé avant votre approbation.",
         "linkTurnOn": "Activer le mode développeur…",
         "linkDismiss": "Ignorer",
-        "linkAlreadyLoaded": "{id} est déjà chargé depuis ce dossier et se recharge seul quand ses fichiers changent."
+        "linkAlreadyLoaded": "{id} est déjà chargé depuis ce dossier et se recharge seul quand ses fichiers changent.",
+        "linkAsks": "Un lien profond navide://dev demande de charger le dossier {folder}. Rien n’est lu ni chargé avant votre examen et votre approbation.",
+        "linkReview": "Examiner…"
       },
       "registryTrust": {
         "errors": {

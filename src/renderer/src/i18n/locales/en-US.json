@@ -1894,7 +1894,9 @@
         "linkNeedsMode": "A navide://dev deep link asks to load the folder {folder}. Turn on Developer Mode to review it; nothing is loaded until you approve.",
         "linkTurnOn": "Turn on Developer Mode…",
         "linkDismiss": "Dismiss",
-        "linkAlreadyLoaded": "{id} is already loaded from this folder. It reloads by itself when its files change."
+        "linkAlreadyLoaded": "{id} is already loaded from this folder. It reloads by itself when its files change.",
+        "linkAsks": "A navide://dev deep link asks to load the folder {folder}. Nothing is read or loaded until you review and approve it.",
+        "linkReview": "Review…"
       },
       "registryTrust": {
         "errors": {
