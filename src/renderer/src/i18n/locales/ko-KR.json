@@ -8465,6 +8465,8 @@
     "backend-pill-down": "백엔드 중단됨",
     "backend-pill-connecting": "연결하는 중…",
     "backend-pill-restarting": "다시 시작하는 중 {attempt}/{max}…",
+    "backend-pill-title": "백엔드: {state} · {url}",
+    "backend-pill-title-no-url": "백엔드: {state}",
     "backend-popover-title": "백엔드",
     "backend-working": "작업하는 중…",
     "backend-restart": "다시 시작",

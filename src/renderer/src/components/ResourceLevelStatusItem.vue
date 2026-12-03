@@ -3,13 +3,19 @@
 // backend's normal / warning / critical level, with the reading in its title.
 // Hidden while the monitor is off (Settings → General) or before the first
 // answer. Read-only: it never reclaims or stops anything; a click opens the
-// CLI resources popover, where the user can reclaim panes.
+// CLI resources popover, where the user can reclaim panes (or, with no panes,
+// sees its empty state).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { useBackend } from '../composables/useBackend'
 import { formatBytes, parseResourceState, type ResourceState } from '../lib/resourceLevel'
 
-const props = defineProps<{ backend: Pick<ReturnType<typeof useBackend>, 'send' | 'on' | 'status'> }>()
+const props = defineProps<{
+  backend: Pick<ReturnType<typeof useBackend>, 'send' | 'on' | 'status'>
+  /** A narrow status bar: a normal reading shrinks to its dot. Warning and
+   *  critical keep their words at every width. */
+  compact?: boolean
+}>()
 const emit = defineEmits<{ open: [] }>()
 const { t } = useI18n()
 const state = ref<ResourceState | null>(null)
@@ -62,14 +68,15 @@ const title = computed(() => {
     @keydown.enter="emit('open')"
   >
     <span class="sb-memlevel-dot" />
-    {{ t('resource.label') }} {{ t(`resource.level.${state.level}`) }}
+    <template v-if="!(compact && state.level === 'normal')">{{ t('resource.label') }} {{ t(`resource.level.${state.level}`) }}</template>
   </span>
 </template>
 
 <style scoped>
 .sb-memlevel-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: var(--success-fg, #3fb950);
 }

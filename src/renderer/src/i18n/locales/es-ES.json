@@ -8465,6 +8465,8 @@
     "backend-pill-down": "backend caído",
     "backend-pill-connecting": "conectando…",
     "backend-pill-restarting": "reiniciando {attempt}/{max}…",
+    "backend-pill-title": "Estado del backend: {state} · {url}",
+    "backend-pill-title-no-url": "Estado del backend: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "trabajando…",
     "backend-restart": "Reiniciar",

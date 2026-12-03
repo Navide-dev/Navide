@@ -48,6 +48,7 @@ import { flattenSidebarOrder, resolveFocusedPane } from './lib/paneFocus'
 import { countUntouchedElsewhere, parseSidebarMode, SIDEBAR_MODE_KEY, type SidebarMode } from './lib/sidebarMode'
 import { formatBytes } from './lib/formatBytes'
 import { formatCpuPercent, machineCpuShare, machineMemoryShare } from './lib/resourceSampling'
+import { useStatusBarDensity } from './lib/statusBarDensity'
 import { cliRiskKey, useResourceUsage, type ResourceUsageWire } from './composables/useResourceUsage'
 import { channelsKey, useChannels, type ChannelAgentRequest } from './composables/useChannels'
 import { useCommanders } from './composables/useCommanders'
@@ -25310,7 +25311,7 @@ const resourcePillText = computed(() => {
   // Live over total: idle reclaim downgrades panes to placeholders rather than
   // closing them, so "▤ 10 / 100" reads as ten panes holding a process out of a
   // hundred listed. The resource figures below come only from the live ones.
-  const parts = [`▤ ${realizedPaneCount.value} / ${panes.value.length}`]
+  const parts = [resourcePillCountText.value]
   const share = resourceCpuShare.value
   if (share !== null && resourceUsage.cpuAvailable.value) parts.push(formatCpuPercent(share))
   if (resourceUsage.measured.value && resourceUsage.available.value && resourceTotals.value.bytes > 0) {
@@ -25318,6 +25319,10 @@ const resourcePillText = computed(() => {
   }
   return parts.join(' · ')
 })
+
+/** A narrow status bar keeps only the pane counts; the figures stay in the
+ *  popover and the full text returns as soon as there is room. */
+const resourcePillCountText = computed(() => `▤ ${realizedPaneCount.value} / ${panes.value.length}`)
 
 /** The hover text keeps what the merged pill has no room for — how many panes
  *  "reclaim now" would take, which the old memory pill showed inline. */
@@ -27290,6 +27295,29 @@ function dualFocusStyle(paneId: string): Record<string, string> {
 }
 
 const backendUrl = computed(() => backend.httpUrl.value)
+// Status bar density (plan 4_9a48ff, option D): the bar's own width decides
+// how much a healthy item says. Unhealthy items ignore it.
+const statusBarEl = ref<HTMLElement | null>(null)
+const statusBarDensityLevel = useStatusBarDensity(statusBarEl)
+const statusBarCompact = computed(() => statusBarDensityLevel.value === 'narrow')
+/** The backend address beside the pill: only the port, and only on a wide
+ *  bar. The full URL is always in the tooltip and the backend popover. */
+const backendUrlInline = computed(() => {
+  const url = backendUrl.value
+  if (!url || statusBarDensityLevel.value !== 'wide') return ''
+  try {
+    const port = new URL(url).port
+    return port ? `:${port}` : url
+  } catch {
+    return url
+  }
+})
+const backendPillTitle = computed(() => {
+  const state = i18n.global.t('label.backend-state-' + backend.status.value)
+  return backendUrl.value
+    ? i18n.global.t('label.backend-pill-title', { state, url: backendUrl.value })
+    : i18n.global.t('label.backend-pill-title-no-url', { state })
+})
 /** Status-bar label for the backend pill.
  *
  *  It used to read "connecting…" for every non-connected state, which made a
@@ -29132,7 +29160,7 @@ function paneIsCommander(p: ActivePane): boolean {
       @finish="onWelcomeTourFinish"
     />
     <!-- Status bar -->
-    <div v-if="shellLayout.chrome.statusbar" class="statusbar">
+    <div v-if="shellLayout.chrome.statusbar" ref="statusBarEl" class="statusbar" :data-density="statusBarDensityLevel">
       <div
         v-if="pluginContributionsAt('bottom').length"
         class="plugin-region-layer plugin-region-layer--bottom"
@@ -29160,44 +29188,57 @@ function paneIsCommander(p: ActivePane): boolean {
           <span v-if="statusBarGit.behind > 0">{{ statusBarGit.behind }}↓</span>
           <span v-if="statusBarGit.ahead > 0"> {{ statusBarGit.ahead }}↑</span>
         </span>
-        <span
-          class="sb-item sb-backend sb-clickable"
-          :class="'sb-' + backend.status.value"
-          role="button"
-          tabindex="0"
-          @click="togglePopover('backend')"
-          @keydown.enter="togglePopover('backend')"
-        >
-          <span class="sb-dot" />
-          {{ backendPillLabel }}
-          <span v-if="backendUrl" class="sb-url">· {{ backendUrl }}</span>
+        <!-- Connection group: backend + MCP, both opening the backend popover.
+             A healthy item shrinks to its dot on a narrow bar; one that is not
+             healthy keeps its words at every width. -->
+        <span class="sb-group sb-group-conn" data-testid="sb-group-conn">
+          <span
+            class="sb-item sb-backend sb-clickable"
+            :class="'sb-' + backend.status.value"
+            role="button"
+            tabindex="0"
+            :title="backendPillTitle"
+            :aria-label="backendPillTitle"
+            @click="togglePopover('backend')"
+            @keydown.enter="togglePopover('backend')"
+          >
+            <span class="sb-dot" />
+            <template v-if="!(statusBarCompact && backend.status.value === 'connected')">{{ backendPillLabel }}</template>
+            <span v-if="backendUrlInline" class="sb-url">{{ backendUrlInline }}</span>
+          </span>
+          <span
+            v-if="backend.status.value === 'connected' && mcpHealth.health.value.state !== 'unknown'"
+            class="sb-item sb-mcp sb-clickable"
+            :class="'sb-mcp-' + mcpHealth.health.value.state"
+            role="button"
+            tabindex="0"
+            :title="mcpLightTitle"
+            :aria-label="mcpLightTitle"
+            @click="togglePopover('backend')"
+            @keydown.enter="togglePopover('backend')"
+          ><span class="sb-dot" /><template v-if="mcpHealth.health.value.state !== 'ok'"><span v-truncate class="sb-mcp-text">{{ $t('label.mcp-state-' + mcpHealth.health.value.state) }}</span></template><template v-else-if="!statusBarCompact">MCP</template></span>
         </span>
-        <span
-          v-if="backend.status.value === 'connected' && mcpHealth.health.value.state !== 'unknown'"
-          class="sb-item sb-mcp sb-clickable"
-          :class="'sb-mcp-' + mcpHealth.health.value.state"
-          role="button"
-          tabindex="0"
-          :title="mcpLightTitle"
-          :aria-label="mcpLightTitle"
-          @click="togglePopover('backend')"
-          @keydown.enter="togglePopover('backend')"
-        ><span class="sb-dot" />MCP</span>
-        <ResourceLevelStatusItem
-          v-if="!isDetachedWindow"
-          :backend="backend"
-          @open="panes.length > 0 && togglePopover('resource')"
-        />
-        <span
-          v-if="panes.length > 0"
-          class="sb-item sb-resource sb-clickable"
-          role="button"
-          tabindex="0"
-          :title="resourcePillTitle"
-          @click="togglePopover('resource')"
-          @keydown.enter="togglePopover('resource')"
-        >
-          {{ resourcePillText }}
+        <!-- Resource group: machine memory pressure + this window's CLI usage,
+             both opening the CLI resources popover (empty state when there
+             are no panes). -->
+        <span class="sb-group sb-group-res" data-testid="sb-group-res">
+          <ResourceLevelStatusItem
+            v-if="!isDetachedWindow"
+            :backend="backend"
+            :compact="statusBarCompact"
+            @open="togglePopover('resource')"
+          />
+          <span
+            v-if="panes.length > 0"
+            class="sb-item sb-resource sb-clickable"
+            role="button"
+            tabindex="0"
+            :title="resourcePillTitle"
+            @click="togglePopover('resource')"
+            @keydown.enter="togglePopover('resource')"
+          >
+            {{ statusBarCompact ? resourcePillCountText : resourcePillText }}
+          </span>
         </span>
         <span
           v-if="['available', 'downloading', 'downloaded', 'error'].includes(updateState.status)"
@@ -29995,6 +30036,38 @@ function paneIsCommander(p: ActivePane): boolean {
 .bp-mcp-first { display: contents; }
 .bp-mcp-note, .bp-mcp-first :deep(.bp-mcp-note) { font-size: 11px; line-height: 1.45; color: var(--text-secondary); white-space: normal; }
 .sb-backend:not(.sb-connected) .sb-dot { background: var(--danger-fg); }
+/* The dot alone was the only sign a backend was down; the words go red too. */
+.sb-backend:not(.sb-connected) { color: var(--danger-fg); font-weight: 600; }
+.sb-mcp-degraded { color: var(--warning-fg); }
+.sb-mcp-down { color: var(--danger-fg); font-weight: 600; }
+.sb-mcp-text { max-width: 16em; }
+/* Two groups (connection, resources): one rounded chip each, so the eye reads
+   two things instead of four. An empty group (detached window, no monitor and
+   no panes) takes no room. */
+.sb-group {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 22px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--border-muted);
+  margin-right: 4px;
+}
+.sb-group:empty { display: none; }
+.sb-group > .sb-item { padding: 0 6px; }
+.sb-group-res:has(.sb-memlevel-critical) {
+  box-shadow: inset 0 0 0 1px var(--danger-fg);
+  background: color-mix(in srgb, var(--danger-fg) 14%, transparent);
+}
+.sb-group-conn:has(.sb-mcp-degraded),
+.sb-group-res:has(.sb-memlevel-warning) {
+  box-shadow: inset 0 0 0 1px var(--attention-fg);
+}
+.sb-group-conn:has(.sb-backend:not(.sb-connected)),
+.sb-group-conn:has(.sb-mcp-down) {
+  box-shadow: inset 0 0 0 1px var(--danger-fg);
+  background: color-mix(in srgb, var(--danger-fg) 14%, transparent);
+}
 .sb-pipeline.sb-running { color: var(--accent-fg); }
 .sb-pipeline.sb-completed { color: var(--success-fg); }
 .sb-pipeline.sb-aborted { color: var(--danger-fg); }

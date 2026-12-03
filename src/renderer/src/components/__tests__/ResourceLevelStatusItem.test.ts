@@ -37,9 +37,9 @@ function fakeBackend(current: unknown) {
   }
 }
 
-async function render(backend: ReturnType<typeof fakeBackend>) {
+async function render(backend: ReturnType<typeof fakeBackend>, compact = false) {
   wrapper = mount(ResourceLevelStatusItem, {
-    props: { backend: backend as never },
+    props: { backend: backend as never, compact },
     global: { plugins: [i18n] },
   })
   await flushPromises()
@@ -91,5 +91,21 @@ describe('resourceLevel helpers', () => {
     expect(formatBytes(null)).toBe('–')
     expect(formatBytes(71 * 1024 ** 2)).toBe('71 MB')
     expect(formatBytes(25 * GB)).toBe('25.0 GB')
+  })
+
+  it('shrinks a normal reading to its dot on a compact bar, keeping the label for assistive tech', async () => {
+    const backend = fakeBackend({ enabled: true, level: 'normal', since: 0, sample: SAMPLE })
+    const item = (await render(backend, true)).get('[data-testid="resource-level"]')
+    expect(item.text()).toBe('')
+    expect(item.find('.sb-memlevel-dot').exists()).toBe(true)
+    expect(item.attributes('aria-label')).toBe('Memory: Normal')
+    expect(item.attributes('title')).toContain('This computer:')
+  })
+
+  it.each(['warning', 'critical'])('keeps the words for %s on a compact bar', async (level) => {
+    const backend = fakeBackend({ enabled: true, level, since: 0, sample: SAMPLE })
+    const item = (await render(backend, true)).get('[data-testid="resource-level"]')
+    expect(item.text()).toContain('Memory')
+    expect(item.classes()).toContain(`sb-memlevel-${level}`)
   })
 })

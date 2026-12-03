@@ -8465,6 +8465,8 @@
     "backend-pill-down": "backend ngừng hoạt động",
     "backend-pill-connecting": "đang kết nối…",
     "backend-pill-restarting": "đang khởi động lại {attempt}/{max}…",
+    "backend-pill-title": "Trạng thái backend: {state} · {url}",
+    "backend-pill-title-no-url": "Trạng thái backend: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "đang xử lý…",
     "backend-restart": "Khởi động lại",
