@@ -64,7 +64,7 @@ import type { BackendStatus, useBackend } from '../composables/useBackend'
 import type { DisplayStatus } from '@navide/terminal'
 import type { Role, RoleKey } from '../data/roles'
 import type { Stage, StageId } from '../data/stages'
-import { formatKeySpec, onSettingsChanged, registerCommand, settingsGet, settingsKeySpec, settingsSet, sidebarTabKeySpec } from '@navide/plugin-ui/shared'
+import { formatKeySpec, invokeCommand, onSettingsChanged, registerCommand, settingsGet, settingsKeySpec, settingsSet, sidebarTabKeySpec } from '@navide/plugin-ui/shared'
 import { useUpdater } from '../composables/useUpdater'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { useNotify } from '@navide/plugin-ui/foundation'
@@ -1702,6 +1702,17 @@ async function repairPlansStorageRecord(): Promise<void> {
   } finally {
     plansRepairInFlight.value = false
   }
+}
+
+// The third recovery action: a package that keeps failing to start is best
+// replaced. Plans ships from the Marketplace, so this opens its page there;
+// installing stays the user's own press, with the usual disclosure.
+const plansReinstallMessage = ref('')
+async function reinstallPlansFromMarketplace(): Promise<void> {
+  const result = await invokeCommand('ui.plugins.openMarketplace', { id: 'navide.plans' })
+  plansReinstallMessage.value = result.ok
+    ? ''
+    : i18n.global.t('label.plans-reinstall-failed', { reason: result.error ?? '' })
 }
 
 // The Plans counterpart of requestGitV2Retry. Git retries on its tab opening;
@@ -3740,8 +3751,24 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           v-if="gitPluginFailed && sidebarTab === 'git'"
           :reason="gitActivationFailure ?? ''"
         />
-        <template v-if="legacyPlansRecovery && backend && sidebarTab === 'plans'">
-          <div class="legacy-recovery-label" data-plans-legacy-recovery-label>{{ $t('label.legacy-recovery') }}</div>
+        <!-- Plans did not start: the error panel that replaces the legacy pane
+             once it is removed (0.2.54). It stands on its own — retry, storage
+             repair and reinstall need no backend — and the legacy pane stays
+             below it this release. -->
+        <div
+          v-if="legacyPlansRecovery && sidebarTab === 'plans'"
+          class="plans-recovery-panel"
+          role="alert"
+          data-plans-recovery-panel
+        >
+          <strong class="plans-recovery-panel__title">{{ $t('label.plans-recovery-title') }}</strong>
+          <div
+            v-if="legacyPlansRecoveryReason"
+            class="plans-repair-message"
+            data-plans-recovery-reason
+          >
+            {{ $t('label.plans-recovery-reason', { reason: legacyPlansRecoveryReason }) }}
+          </div>
           <div class="plans-repair-row">
             <button
               class="ghost"
@@ -3760,16 +3787,20 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             >
               {{ $t(plansRepairInFlight ? 'label.plans-repair-running' : 'label.plans-repair-record') }}
             </button>
-            <span v-if="plansRetryMessage" class="plans-repair-message">{{ plansRetryMessage }}</span>
-            <span v-if="plansRepairMessage" class="plans-repair-message">{{ plansRepairMessage }}</span>
+            <button
+              class="ghost"
+              data-plans-reinstall
+              @click="reinstallPlansFromMarketplace()"
+            >
+              {{ $t('label.plans-reinstall-marketplace') }}
+            </button>
           </div>
-          <div
-            v-if="legacyPlansRecoveryReason"
-            class="plans-repair-message"
-            data-plans-recovery-reason
-          >
-            {{ $t('label.plans-recovery-reason', { reason: legacyPlansRecoveryReason }) }}
-          </div>
+          <span v-if="plansRetryMessage" class="plans-repair-message">{{ plansRetryMessage }}</span>
+          <span v-if="plansRepairMessage" class="plans-repair-message">{{ plansRepairMessage }}</span>
+          <span v-if="plansReinstallMessage" class="plans-repair-message" data-plans-reinstall-error>{{ plansReinstallMessage }}</span>
+        </div>
+        <template v-if="legacyPlansRecovery && backend && sidebarTab === 'plans'">
+          <div class="legacy-recovery-label" data-plans-legacy-recovery-label>{{ $t('label.legacy-recovery') }}</div>
           <PlanPane
             class="plans-split"
             :workspace-path="workspace ?? ''"
@@ -5510,7 +5541,27 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
   gap: 6px;
   margin: 0 0 4px;
 }
+.plans-recovery-panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+  background: var(--bg-muted);
+  font-size: 12px;
+}
+.plans-recovery-panel__title {
+  color: var(--text-primary);
+}
+.plans-recovery-panel .plans-repair-row {
+  margin: 0;
+}
 .plans-repair-message {
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-size: 11px;
   line-height: 15px;
@@ -8188,7 +8239,7 @@ button.icon-btn.muted:hover {
    so an unexcluded one-line row is silently stretched to an equal share of
    the column — which is how the recovery panel came to show a button floating
    in the middle of two hundred blank pixels. */
-.pane-split .part-top > *:not(.legacy-recovery-label):not(.plans-repair-row):not(.plans-repair-message) {
+.pane-split .part-top > *:not(.legacy-recovery-label):not(.plans-repair-row):not(.plans-repair-message):not(.plans-recovery-panel) {
   flex: 1;
   min-height: 0;
 }
