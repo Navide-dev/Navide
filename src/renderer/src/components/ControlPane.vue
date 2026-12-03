@@ -3268,7 +3268,7 @@ const runningCount = computed(
 const dispatchTargets = computed(() =>
   props.panes
     .filter((p) => p.status === 'running' || p.status === 'starting')
-    .map((p) => ({ id: p.id, label: p.slotLabel || p.roleLabel || p.agentLabel }))
+    .map((p) => ({ id: p.id, label: p.slotLabel || p.roleLabel || p.agentLabel, agentKey: p.agentKey }))
 )
 
 function publishGitContributionState(): void {

@@ -133,6 +133,7 @@ import { PluginDisabledStore } from './pluginDisabledStore'
 import { PluginDisableSourceStore, type DisableSource, type DisablingAgent } from './pluginDisableSource'
 import { PluginGlobalStopStore } from './pluginGlobalStopStore'
 import { PluginNotifySwitchStore } from './agentNotify'
+import { GitAccountUseConsentStore } from './pluginUserConsent'
 import { answerMarketplaceQuery, MarketplaceHttpError, rowCard } from './marketplaceQuery'
 import type { PluginIdStoreStatus } from './pluginFactoryOptOutStore'
 import { PluginActivationSelector, type PluginPackageSelection } from './pluginActivationSelector'
@@ -1189,6 +1190,9 @@ export function registerPluginIpc(
   // Plan P4: the user's per-plugin "Notify agent panes" switch, off by default.
   const notifySwitches = new PluginNotifySwitchStore(pluginsRoot)
   manager.setAgentNotifyAllowedResolver?.((pluginId) => notifySwitches.has(pluginId))
+  // G6: the Git accounts the user let each third-party plugin use.
+  const gitAccountConsents = new GitAccountUseConsentStore(pluginsRoot)
+  manager.setGitAccountUseConsentStore?.(gitAccountConsents)
   const recordDisableSource = (id: string, disabled: boolean | null, source?: DisableSource): void => {
     try {
       if (disabled && source) disableSources.set(id, source)
@@ -5288,6 +5292,12 @@ export function registerPluginIpc(
         notifySwitches.remove(id)
       } catch (error) {
         console.warn(`[plugins] notification switch of ${id} not cleared: ${errorText(error)}`)
+      }
+      // G6: and with no Git account approved for it.
+      try {
+        gitAccountConsents.removePlugin(id)
+      } catch (error) {
+        console.warn(`[plugins] Git account approvals of ${id} not cleared: ${errorText(error)}`)
       }
       try {
         installScans.removePlugin(id)

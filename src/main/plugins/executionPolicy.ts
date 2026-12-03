@@ -20,7 +20,8 @@ export const HOST_DEFAULT_EXECUTION_POLICY: ExecutionPolicy = {
   // the default allowlist leaves it out.
   // A notification into an agent pane on an agent's behalf is the same: off
   // unless a policy names it.
-  system: V2_SYSTEM_NAMESPACES.filter((namespace) => namespace !== 'agentMessages' && namespace !== 'agentNotify'),
+  system: V2_SYSTEM_NAMESPACES.filter((namespace) => namespace !== 'agentMessages' && namespace !== 'agentNotify' &&
+    namespace !== 'gitAccounts'),
   shell: [...HOST_SHELL_EXECUTABLE_ALLOWLIST],
 }
 

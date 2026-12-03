@@ -11781,6 +11781,336 @@ describe('first-party Git private bridge', () => {
       .resolves.toMatchObject({ reqId: 'stopped-git-status', ok: false })
   })
 
+  describe('G5/G6 public Git capabilities', () => {
+    // Fake credential material is assembled at runtime; none is committed.
+    const fakeToken = (): string => ['fake', 'git', 'token', String(process.pid)].join('-')
+
+    async function openGitViewAt(packageVersion: string, audience = 'git-left') {
+      const mgr = new FrontendPluginManager()
+      const descriptor = gitDescriptor(mgr, '/workspace', audience, packageVersion)
+      mgr.registerDescriptor(descriptor, { builtin: true })
+      const host = new FakeBrowserWindow()
+      const sent: Array<{ channel: string; args: unknown[] }> = []
+      ;(host as unknown as { webContents: { send: (channel: string, ...args: unknown[]) => void } }).webContents = {
+        send: (channel, ...args) => sent.push({ channel, args }),
+      }
+      await mgr.openView(descriptor, descriptor.views![0], {
+        hostWindow: asHost(host), bounds: 'fill', workspacePath: '/workspace', capabilityContext: descriptor.capabilityContext,
+      })
+      mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+      return { mgr, view: host.children[0] as FakeViewLike, sent }
+    }
+
+    async function openThirdPartyView(system: string[]) {
+      const mgr = new FrontendPluginManager()
+      const base = mgr.gitCapabilityContext('2.0.0', '/workspace', 'acme-left')
+      const descriptor: PluginLaunchDescriptor = {
+        id: 'acme.gitclient',
+        packageVersion: '2.0.0',
+        requires: [],
+        capabilityPolicy: manifestV2CapabilityPolicy({ system: system as never, shell: 'allowlist' }),
+        capabilityContext: {
+          ...base,
+          publisherEligible: false,
+          userGrant: { packageVersion: '2.0.0', system: system as never, shell: 'allowlist', storage: true },
+          runtimeBinding: { ...base.runtimeBinding!, pluginId: 'acme.gitclient' },
+        },
+        devUrl: '',
+        entryFile: '/plugins/acme.gitclient/index.html',
+        displayName: 'Acme Git',
+        publisher: 'Acme Inc.',
+        views: [{ id: 'left', contributionKey: 'acme.gitclient.left', kind: 'custom', location: 'left', title: 'Acme', entryFile: '/plugins/acme.gitclient/left.html' }],
+      }
+      mgr.registerDescriptor(descriptor)
+      const host = new FakeBrowserWindow()
+      const sent: Array<{ channel: string; args: unknown[] }> = []
+      ;(host as unknown as { webContents: { send: (channel: string, ...args: unknown[]) => void } }).webContents = {
+        send: (channel, ...args) => sent.push({ channel, args }),
+      }
+      await mgr.openView(descriptor, descriptor.views![0], {
+        hostWindow: asHost(host), bounds: 'fill', workspacePath: '/workspace', capabilityContext: descriptor.capabilityContext,
+      })
+      mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+      mgr.setGitContributionState(asHost(host), {
+        workspacePath: '/workspace',
+        analyzerModel: '',
+        dispatchTargets: [
+          { id: 'pane-1', label: 'Reviewer', agentKey: 'claude' },
+          { id: 'pane-shell', label: 'Shell', agentKey: 'terminal' },
+        ],
+        availableAgents: [{ key: 'claude', label: 'Claude' }, { key: 'terminal', label: 'Terminal' }],
+        issueHandoffs: {},
+      })
+      return { mgr, view: host.children[0] as FakeViewLike, sent }
+    }
+
+    function accountHandlers(token: string, calls: string[] = []) {
+      return {
+        available: async () => true,
+        list: () => [{ id: 'acct-1', label: 'Work', host: 'github.com', username: 'alice', tokenLast4: token.slice(-4) }],
+        add: async (input: { label: string; host: string; username: string; token: string }) => {
+          calls.push('add')
+          return { id: 'acct-2', label: input.label, host: input.host, username: input.username, tokenLast4: input.token.slice(-4) }
+        },
+        update: async () => undefined,
+        remove: () => undefined,
+        bind: () => { calls.push('bind') },
+        unbind: () => undefined,
+        getBinding: () => 'acct-1',
+        getCredential: async () => ({ username: 'alice', token, expectedHost: 'github.com' }),
+      }
+    }
+
+    it('refuses the private bridge to navide.git 1.1.0 and keeps it for 1.0.x', async () => {
+      const modern = await openGitViewAt('1.1.0')
+      for (const action of ['git.request', 'git.contribution', 'git.account', 'git.legacyRepoSelection', 'ui.request']) {
+        await expect(call(modern.view, action, { operation: 'get_state', type: 'git.status', payload: {} }, `modern-${action}`))
+          .resolves.toMatchObject({ ok: false, error: { code: 'CAPABILITY_DENIED' } })
+      }
+      const legacy = await openGitViewAt('1.0.11')
+      await expect(call(legacy.view, 'git.contribution', { operation: 'changes_count', payload: { count: 2 } }, 'legacy-count'))
+        .resolves.toMatchObject({ ok: true })
+    })
+
+    it('runs the sidebar operations of navide.git 1.1.0 through public addresses', async () => {
+      const { view, sent } = await openGitViewAt('1.1.0')
+      await expect(publicCall(view, 'ui', 'setGitChangesCount', { count: 3 }, 'count')).resolves.toMatchObject({ ok: true, result: { accepted: true } })
+      await expect(publicCall(view, 'ui', 'focusPane', { paneId: 'pane-1' }, 'focus')).resolves.toMatchObject({ ok: true })
+      await expect(publicCall(view, 'ui', 'executeHostCommand', { command: 'workbench.action.openGitWindow' }, 'cmd')).resolves.toMatchObject({ ok: true })
+      await expect(publicCall(view, 'ui', 'executeHostCommand', { command: 'workbench.action.quit' }, 'bad-cmd')).resolves.toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } })
+      await expect(publicCall(view, 'ui', 'openGitTarget', { kind: 'diff', repositoryPath: '.', path: 'a.txt', name: 'a.txt', staged: false }, 'diff')).resolves.toMatchObject({ ok: true })
+      await expect(publicCall(view, 'ui', 'openGitTarget', { kind: 'file', repositoryPath: '../outside', path: 'a.txt', name: 'a.txt' }, 'outside')).resolves.toMatchObject({ ok: false, error: { code: 'WORKSPACE_SCOPE_VIOLATION' } })
+      const actions = sent.filter((entry) => entry.channel === 'git:contribution-action').map((entry) => entry.args[0])
+      expect(actions).toEqual([
+        { operation: 'changes_count', payload: { count: 3 } },
+        { operation: 'focus_pane', payload: { paneId: 'pane-1' } },
+        { operation: 'execute_host_command', payload: { command: 'workbench.action.openGitWindow' } },
+        { operation: 'open_diff', payload: { workspace_path: resolve('/workspace'), filepath: 'a.txt', name: 'a.txt', staged: false } },
+      ])
+    })
+
+    it('keeps a first-party Git failure code and message on the public path', async () => {
+      const { mgr, view } = await openGitViewAt('1.1.0')
+      mgr.setBackendWsUrl('ws://public-git-error-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      const operation = publicCall(view, 'shell', 'gitStatus', { repositoryPath: '.' }, 'git-error')
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string }
+      socket.receive({ id: request.id, type: request.type, ok: false, payload: null, error: { code: 'BACKEND_ERROR', message: 'not a git repository' }, timestamp: '' })
+      await expect(operation).resolves.toMatchObject({ ok: false, error: { code: 'BACKEND_ERROR', message: 'not a git repository' } })
+    })
+
+    it('keeps the sidebar-only addresses and the agent hand-off confirmation from third parties', async () => {
+      const { mgr, view, sent } = await openThirdPartyView(['ui', 'aiCli'])
+      await expect(publicCall(view, 'ui', 'setGitChangesCount', { count: 1 }, 'tp-count')).resolves.toMatchObject({ ok: false, error: { code: 'CAPABILITY_DENIED' } })
+      const prompts: unknown[] = []
+      mgr.setPluginConsentPrompter(async (request) => { prompts.push(request); return false })
+      const issue = { number: 7, title: 'Broken build', body: 'details', comments: [{ author: 'bob', body: 'same here' }], url: 'https://example.test/i/7', extra: 'dropped' }
+      await expect(publicCall(view, 'aiCli', 'dispatchIssue', { paneId: 'pane-1', issue }, 'tp-dispatch-denied'))
+        .resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      expect(prompts).toEqual([{
+        kind: 'dispatchIssue', pluginId: 'acme.gitclient', pluginName: 'Acme Git', publisher: 'Acme Inc.',
+        issue: '#7 "Broken build"', target: 'Reviewer',
+        fullText: '#7 Broken build\n\ndetails\n\n--- comment 1 of 1: bob ---\nsame here\n\nhttps://example.test/i/7',
+        commentCount: 1, url: 'https://example.test/i/7',
+      }])
+      expect(sent.filter((entry) => entry.channel === 'git:contribution-action')).toEqual([])
+      mgr.setPluginConsentPrompter(async () => true)
+      await expect(publicCall(view, 'aiCli', 'dispatchIssue', { paneId: 'pane-1', issue }, 'tp-dispatch')).resolves.toMatchObject({ ok: true })
+      // What is sent is exactly what the dialog showed, rebuilt by the Host.
+      expect(sent.filter((entry) => entry.channel === 'git:contribution-action').map((entry) => entry.args[0])).toEqual([{
+        operation: 'dispatch_issue',
+        payload: {
+          paneId: 'pane-1',
+          issue: {
+            number: 7, title: 'Broken build', body: 'details', comments: [{ author: 'bob', body: 'same here', created_at: '' }],
+            url: 'https://example.test/i/7', state: '', author: '', labels: [], assignees: [], updated_at: '', created_at: '',
+          },
+        },
+      }])
+    })
+
+    it('refuses a third-party hand-off to a terminal, an unknown agent, a bad mode or a non-integer issue number', async () => {
+      const { mgr, view, sent } = await openThirdPartyView(['ui', 'aiCli'])
+      const prompter = vi.fn(async () => true)
+      mgr.setPluginConsentPrompter(prompter)
+      const issue = { number: 7, title: 'Broken build' }
+      const refused = [
+        ['dispatchIssue', { paneId: 'pane-shell', issue }],
+        ['dispatchIssue', { paneId: 'pane-unknown', issue }],
+        ['dispatchIssue', { paneId: 'pane-1', issue: { number: 7.5, title: 'x' } }],
+        ['dispatchIssue', { paneId: 'pane-1', issue: { number: 7, title: 'x', body: 'a\u001b[2Jb' } }],
+        ['spawnForIssue', { agentKey: 'terminal', mode: 'auto', issue, provider: 'github' }],
+        ['spawnForIssue', { agentKey: 'nope', mode: 'auto', issue, provider: 'github' }],
+        ['spawnForIssue', { agentKey: 'claude', mode: 'yolo', issue, provider: 'github' }],
+        ['spawnForIssue', { agentKey: 'claude', mode: 'auto', issue: { number: -1, title: 'x' }, provider: 'github' }],
+      ] as const
+      for (const [index, [method, args]] of refused.entries()) {
+        await expect(publicCall(view, 'aiCli', method, args as Record<string, unknown>, `refused-${index}`))
+          .resolves.toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } })
+      }
+      expect(prompter).not.toHaveBeenCalled()
+      expect(sent.filter((entry) => entry.channel === 'git:contribution-action')).toEqual([])
+      await expect(publicCall(view, 'aiCli', 'spawnForIssue', { agentKey: 'claude', mode: 'guided', issue, provider: 'github' }, 'spawn'))
+        .resolves.toMatchObject({ ok: true })
+      expect(prompter).toHaveBeenCalledWith(expect.objectContaining({ kind: 'spawnForIssue', target: 'Claude', mode: 'guided' }), expect.anything())
+    })
+
+    it('shows one dialog for identical concurrent requests', async () => {
+      const { mgr, view } = await openThirdPartyView(['ui', 'aiCli'])
+      let release: (value: boolean) => void = () => undefined
+      const prompter = vi.fn(() => new Promise<boolean>((resolveAnswer) => { release = resolveAnswer }))
+      mgr.setPluginConsentPrompter(prompter)
+      const args = { paneId: 'pane-1', issue: { number: 7, title: 'Broken build' } }
+      const first = publicCall(view, 'aiCli', 'dispatchIssue', args, 'same-1')
+      const second = publicCall(view, 'aiCli', 'dispatchIssue', args, 'same-2')
+      await vi.waitFor(() => expect(prompter).toHaveBeenCalledTimes(1))
+      release(false)
+      await expect(first).resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      await expect(second).resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      expect(prompter).toHaveBeenCalledTimes(1)
+    })
+
+    it('gives a third party Git accounts only through gitAccounts, asks before add, and never returns the token', async () => {
+      const token = fakeToken()
+      const calls: string[] = []
+      const undeclared = await openThirdPartyView(['ui'])
+      undeclared.mgr.setGitAccountHandlers(accountHandlers(token, calls))
+      await expect(publicCall(undeclared.view, 'gitAccounts', 'list', {}, 'undeclared')).resolves.toMatchObject({ ok: false })
+      await expect(publicCall(undeclared.view, 'ui', 'listGitAccounts', {}, 'first-party-only')).resolves.toMatchObject({ ok: false, error: { code: 'CAPABILITY_DENIED' } })
+
+      const { mgr, view } = await openThirdPartyView(['ui', 'gitAccounts'])
+      mgr.setGitAccountHandlers(accountHandlers(token, calls))
+      const listed = await publicCall(view, 'gitAccounts', 'list', {}, 'list')
+      expect(listed).toMatchObject({ ok: true, result: { available: true, accounts: [{ id: 'acct-1', tokenLast4: token.slice(-4) }] } })
+      expect(JSON.stringify(listed)).not.toContain(token)
+      mgr.setPluginConsentPrompter(async () => false)
+      await expect(publicCall(view, 'gitAccounts', 'add', { label: 'L', host: 'github.com', username: 'bob', token }, 'add-denied'))
+        .resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      expect(calls).toEqual([])
+      mgr.setPluginConsentPrompter(async () => true)
+      const added = await publicCall(view, 'gitAccounts', 'add', { label: 'L', host: 'github.com', username: 'bob', token }, 'add')
+      expect(added).toMatchObject({ ok: true, result: { account: { id: 'acct-2', tokenLast4: token.slice(-4) } } })
+      expect(JSON.stringify(added)).not.toContain(token)
+      expect(calls).toEqual(['add'])
+    })
+
+    it('uses the bound account for a third-party push only after the user allows that account once', async () => {
+      const token = fakeToken()
+      const consentRoot = mkdtempSync(join(tmpdir(), 'navide-git-consent-'))
+      try {
+        const { mgr, view } = await openThirdPartyView(['ui', 'gitAccounts'])
+        mgr.setGitAccountHandlers(accountHandlers(token))
+        const { GitAccountUseConsentStore } = await import('./pluginUserConsent')
+        mgr.setGitAccountUseConsentStore(new GitAccountUseConsentStore(consentRoot))
+        const prompts: Array<{ kind: string }> = []
+        let answer = false
+        mgr.setPluginConsentPrompter(async (request) => { prompts.push(request); return answer })
+        mgr.setBackendWsUrl('ws://third-party-push-test')
+        const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+        socket.open()
+        const push = async (reqId: string) => {
+          const before = socket.sent.length
+          const operation = publicCall(view, 'shell', 'gitPush', { repositoryPath: '.' }, reqId)
+          await vi.waitFor(() => expect(socket.sent.length).toBe(before + 1))
+          const request = JSON.parse(socket.sent[before]!) as { id: string; type: string; payload: Record<string, unknown> }
+          socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+          const response = await operation
+          expect(JSON.stringify(response)).not.toContain(token)
+          return request.payload
+        }
+        const declined = await push('push-declined')
+        expect(declined.credential).toBeUndefined()
+        expect(typeof declined.credential_owner_nonce).toBe('string')
+        answer = true
+        const allowed = await push('push-allowed')
+        expect(allowed.credential).toEqual({ username: 'alice', token, expectedHost: 'github.com' })
+        await push('push-remembered')
+        expect(prompts.map((request) => request.kind)).toEqual(['gitAccountUse', 'gitAccountUse'])
+      } finally {
+        rmSync(consentRoot, { recursive: true, force: true })
+      }
+    })
+
+    it('runs a third-party push without the account when gitAccounts is not declared, and never asks', async () => {
+      const token = fakeToken()
+      const { mgr, view } = await openThirdPartyView(['ui'])
+      mgr.setGitAccountHandlers(accountHandlers(token))
+      const prompter = vi.fn(async () => true)
+      mgr.setPluginConsentPrompter(prompter)
+      mgr.setBackendWsUrl('ws://third-party-undeclared-push-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      const operation = publicCall(view, 'shell', 'gitPush', { repositoryPath: '.' }, 'push-undeclared')
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string; payload: Record<string, unknown> }
+      expect(request.payload.credential).toBeUndefined()
+      socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+      await operation
+      expect(prompter).not.toHaveBeenCalled()
+    })
+
+    type BoundGit = {
+      running: Map<string, unknown>
+      executeBoundGitRequest(
+        plugin: unknown, reqId: string, action: string, type: string, payload: Record<string, unknown>,
+        timeoutMs?: number, beforeDispatch?: () => boolean, initiator?: unknown,
+      ): Promise<unknown>
+    }
+
+    it('never uses the bound account for an agent-initiated third-party Git request, and never asks', async () => {
+      const token = fakeToken()
+      const { mgr } = await openThirdPartyView(['ui', 'gitAccounts'])
+      mgr.setGitAccountHandlers(accountHandlers(token))
+      const prompter = vi.fn(async () => true)
+      mgr.setPluginConsentPrompter(prompter)
+      mgr.setBackendWsUrl('ws://third-party-agent-push-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      const internal = mgr as unknown as BoundGit
+      const plugin = [...internal.running.values()].find((entry) => (entry as { id: string }).id === 'acme.gitclient')
+      const operation = internal.executeBoundGitRequest(
+        plugin, 'agent-push', 'git.request', 'git.push', { workspace_path: resolve('/workspace') },
+        10_000, () => true, { kind: 'agent', source: 'mcp', id: 'agent-1' },
+      )
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string; payload: Record<string, unknown> }
+      expect(request.payload.credential).toBeUndefined()
+      socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+      await operation
+      expect(prompter).not.toHaveBeenCalled()
+    })
+
+    it('keeps the bound account for navide.git 1.0.11 on the private bridge whatever its provenance', async () => {
+      const token = fakeToken()
+      const legacy = await openGitViewAt('1.0.11')
+      legacy.mgr.setGitAccountHandlers(accountHandlers(token))
+      const prompter = vi.fn(async () => false)
+      legacy.mgr.setPluginConsentPrompter(prompter)
+      const internal = legacy.mgr as unknown as BoundGit
+      const plugin = [...internal.running.values()].find((entry) => (entry as { id: string }).id === 'navide.git') as
+        { capabilityContext: { publisherEligible: boolean } }
+      // As for a developer-local copy, or one installedPackages does not list.
+      plugin.capabilityContext.publisherEligible = false
+      legacy.mgr.setBackendWsUrl('ws://legacy-provenance-push-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      // The private entry refuses git.request to such a copy before this
+      // point (unchanged); the shared credential step must still not.
+      const operation = internal.executeBoundGitRequest(
+        plugin, 'legacy-push', 'git.request', 'git.push',
+        { workspace_path: resolve('/workspace'), remote: 'origin', branch: 'main' },
+      )
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string; payload: Record<string, unknown> }
+      expect(request.payload.credential).toEqual({ username: 'alice', token, expectedHost: 'github.com' })
+      socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+      await operation
+      expect(prompter).not.toHaveBeenCalled()
+    })
+  })
+
   it('passes on the shell.run cut disclosure as the broker sent it, and nothing else changes', async () => {
     const { mgr, view } = await openGitView()
     mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))

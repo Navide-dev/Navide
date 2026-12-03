@@ -262,6 +262,7 @@ _CAPABILITY_HINTS = {
     "agentMessages": "reads the text of messages between your agents",
     "secrets": "keeps its own API keys encrypted on your device",
     "agentNotify": "sends notifications to your agent panes, once you allow it",
+    "gitAccounts": "uses your saved Git accounts through Navide, never seeing the token",
 }
 
 

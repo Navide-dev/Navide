@@ -19,7 +19,7 @@ export const GIT_OPERATION_FIELDS = {
   credential_cancel: { request_id: 'string' }, credential_submit: { request_id: 'string', value: 'string' },
   delete_branch: { name: 'string', force: 'boolean' }, delete_tag: { name: 'string' },
   diff_blame: { filepath: 'string', staged: 'boolean' }, diff_branches: { base: 'string', compare: 'string' },
-  diff_file: { filepath: 'string', staged: 'boolean' }, discard: { files: 'strings' },
+  diff_file: { filepath: 'string', staged: 'boolean', commit: 'string' }, discard: { files: 'strings' },
   discover_repositories: { max_depth: 'number', limit: 'number', force: 'boolean' }, fetch: {},
   file_log: { filepath: 'string', n: 'number' }, generate_message: { model: 'string', attempt_count: 'number' },
   ignore: { pattern: 'string', target: 'string', untrack: 'boolean' }, init: { create_gitignore: 'boolean' },

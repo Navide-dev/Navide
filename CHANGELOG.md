@@ -7,6 +7,12 @@ All notable released changes to Navide will be documented in this file. The form
 ### Added
 
 - Windows plugin backend sandbox (0.2.53): third-party plugins can now bring a native backend and agent tools on Windows, as on macOS and Linux. Each backend runs inside a Windows AppContainer and a Job Object, started by the new bundled `navide-sandbox.exe` helper: it can read its own package and read and write only its private data directory, cannot reach your user profile, `%APPDATA%` (Navide's own data, the plugin store and the trust store), other plugins' data or other processes, has no network at all (loopback included), and everything it starts stays in the job and stops with it. The resource watchdog reads the job's processes, so memory and CPU notices work on Windows too. A machine where AppContainer cannot be used, or a build without the helper, keeps today's behavior: the backend does not start, and Settings says it cannot run safely on this system. Official plugins, the core and macOS and Linux are unchanged.
+- Git accounts for Navide plugins (0.2.53): a Git client plugin can declare the new `gitAccounts` permission (high risk, shown at install) to push and pull with the Git accounts saved in Navide. Navide sends the requests itself, so the plugin never sees a token: it gets the label, host, user name and last four characters. Navide asks before a plugin saves or binds an account, and once per plugin and account before its first push or pull; the answers go away when the plugin is uninstalled. A plugin without the permission works as before and Git asks for a password.
+- Public Git sidebar addresses (0.2.53): `ui.openWorkspace`, `ui.openWorktree`, `ui.executeHostCommand`, `ui.openGitAccounts`, `ui.focusPane`, `aiCli.dispatchIssue` and `aiCli.spawnForIssue` (a third-party plugin asks the user each time it hands an issue to an agent). `shell.gitDiffFile` takes `commit`, and remote `shell.git*` calls report `CREDENTIAL_REQUIRED`.
+
+### Changed
+
+- The Git plugin moves to the public capabilities (0.2.53): navide.git 1.1.0 uses only the public catalog. Earlier navide.git versions keep working through the private bridge exactly as before.
 
 ## [0.2.52] — 2026-12-02
 

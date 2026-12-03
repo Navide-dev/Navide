@@ -91,8 +91,11 @@ import {
   PUBLIC_CAPABILITY_EVENT_ADDRESSES,
   publicCapabilityEntry,
 } from './pluginCapabilityCatalog'
-import { PUBLIC_GIT_METHODS, gitRequestTimeoutMs, publicGitRequest } from './gitPublicCapability'
-import { GIT_ACCOUNT_PUBLIC_METHODS } from './gitAccountCapability'
+import { GitCapabilityError, PUBLIC_GIT_METHODS, gitCapabilityError, gitRequestTimeoutMs, publicGitRequest } from './gitPublicCapability'
+import { gitAccountOperation } from './gitAccountCapability'
+import { GIT_SIDEBAR_EVENT, GIT_SIDEBAR_HOST_COMMANDS, GIT_SIDEBAR_METHODS, gitSidebarContribution, thirdPartyIssueHandoff } from './gitSidebarCapability'
+import { gitPluginUsesPrivateBridge } from './officialPluginVersions'
+import { pluginConsentKey, type GitAccountUseConsentStore, type PluginUserConsentRequest } from './pluginUserConsent'
 import { agentsOperation } from './agentsCapability'
 import { AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
 import { PUBLIC_ISSUE_METHODS, issueRequest } from './issueCapability'
@@ -311,8 +314,10 @@ export interface PluginLaunchDescriptor {
   views?: PluginViewLaunchDescriptor[]
   /** Commands the manifest declares; absent when it declares none. */
   commands?: PluginManifestV2Command[]
-  /** The manifest's name, carried for the commands that show it. */
+  /** The manifest's name, carried for the commands and consent dialogs that show it. */
   displayName?: string
+  /** The manifest's publisher, for the consent dialogs. */
+  publisher?: string
   /** `contributes.api` method names other plugins may call (`plugins.call`). */
   api?: string[]
   /** `contributes.pipelineNodes`: deterministic steps a pipeline may run. */
@@ -771,7 +776,8 @@ type PlansRecoveryResponse = CapabilityResponse & {
 interface GitContributionState {
   workspacePath: string
   analyzerModel: string
-  dispatchTargets: Array<{ id: string; label: string }>
+  /** `agentKey` is read by the Host only; plugins receive `{id, label}`. */
+  dispatchTargets: Array<{ id: string; label: string; agentKey?: string }>
   availableAgents: Array<{ key: string; label: string }>
   issueHandoffs: Record<string, { paneId: string; mode: string; state: string }>
 }
@@ -1042,15 +1048,7 @@ const GIT_CONTRIBUTION_OPERATIONS = new Set([
   'open_worktree',
   'execute_host_command',
 ])
-const GIT_HOST_COMMANDS = new Set([
-  'controlPane.selectSidebarTab1',
-  'controlPane.selectSidebarTab2',
-  'controlPane.selectSidebarTab3',
-  'controlPane.selectSidebarTab4',
-  'controlPane.selectSidebarTab5',
-  'workbench.action.focusSourceControl',
-  'workbench.action.openGitWindow',
-])
+const GIT_HOST_COMMANDS: ReadonlySet<string> = new Set(GIT_SIDEBAR_HOST_COMMANDS)
 const GIT_ACCOUNT_OPERATIONS = new Set([
   'list',
   'add',
@@ -1886,6 +1884,12 @@ export class FrontendPluginManager {
   /** Host-renderer state for the left Git contribution, keyed by its host
    *  BrowserWindow. It is never serialized into a public capability context. */
   private readonly gitContributionStates = new Map<number, GitContributionState>()
+  /** Per main window: the dispatch targets that are plain terminal panes. */
+  private readonly gitTerminalPaneIds = new Map<number, Set<string>>()
+  /** Open consent dialogs, by request; an identical request joins the open one. */
+  private readonly pendingConsents = new Map<string, Promise<boolean>>()
+  private pluginConsentPrompter: ((request: PluginUserConsentRequest, hostWindow: BrowserWindow | null) => Promise<boolean>) | null = null
+  private gitAccountUseConsents: GitAccountUseConsentStore | null = null
   /** Main-owned safeStorage adapter for the first-party Git account surface. */
   private gitAccountHandlers: GitAccountHandlers | null = null
   private contributionIconResolver: ((iconFile: string) => { url: string; monochrome?: boolean } | null) | null = null
@@ -5059,6 +5063,9 @@ export class FrontendPluginManager {
       state.issueHandoffs === null ||
       Array.isArray(state.issueHandoffs)
     ) return
+    this.gitTerminalPaneIds.set(hostWindow.id, new Set(state.dispatchTargets
+      .filter((item) => nonEmptyString(item?.id) && item.agentKey === 'terminal')
+      .map((item) => item.id)))
     const normalized: GitContributionState = {
       workspacePath: resolve(state.workspacePath),
       analyzerModel: state.analyzerModel,
@@ -5080,16 +5087,94 @@ export class FrontendPluginManager {
         plugin.capabilityContext?.runtimeBinding?.audience === 'git-left'
       ) {
         this.emitToInstance(plugin.instanceId, 'git.contribution.state', normalized)
+        const binding = plugin.capabilityContext?.runtimeBinding
+        if (binding && this.isPublicEventAllowedForInstance(plugin, GIT_SIDEBAR_EVENT, normalized, binding)) {
+          this.emitToInstance(plugin.instanceId, GIT_SIDEBAR_EVENT, normalized)
+        }
       }
     }
   }
 
   clearGitContributionState(hostWindow: BrowserWindow): void {
     this.gitContributionStates.delete(hostWindow.id)
+    this.gitTerminalPaneIds.delete(hostWindow.id)
   }
 
   setGitAccountHandlers(handlers: GitAccountHandlers | null): void {
     this.gitAccountHandlers = handlers
+  }
+
+  /** Asks the user before a third-party request that needs it (G5/G6). Without
+   *  one every such request is refused. */
+  setPluginConsentPrompter(
+    prompter: ((request: PluginUserConsentRequest, hostWindow: BrowserWindow | null) => Promise<boolean>) | null,
+  ): void {
+    this.pluginConsentPrompter = prompter
+  }
+
+  setGitAccountUseConsentStore(store: GitAccountUseConsentStore | null): void {
+    this.gitAccountUseConsents = store
+  }
+
+  /** Every plugin's approval of one Git account ends (its host changed, or it
+   *  was removed). */
+  forgetGitAccountConsents(accountId: string): void {
+    try {
+      this.gitAccountUseConsents?.removeAccount(accountId)
+    } catch (error) {
+      console.warn(`[plugins] clearing Git account approvals failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  private async askPluginConsent(plugin: RunningPlugin, request: PluginUserConsentRequest): Promise<boolean> {
+    const prompter = this.pluginConsentPrompter
+    if (!prompter) return false
+    const descriptor = this.descriptors.get(plugin.id)
+    const named: PluginUserConsentRequest = {
+      ...request,
+      pluginId: plugin.id,
+      pluginName: descriptor?.displayName ?? plugin.id,
+      ...(descriptor?.publisher ? { publisher: descriptor.publisher } : {}),
+    }
+    const key = pluginConsentKey(named)
+    const open = this.pendingConsents.get(key)
+    if (open) return open
+    const answer = (async () => {
+      try {
+        return await prompter(named, plugin.hostWindow.isDestroyed() ? null : plugin.hostWindow)
+      } catch (error) {
+        console.warn(`[plugins] consent prompt for ${plugin.id} failed: ${error instanceof Error ? error.message : String(error)}`)
+        return false
+      } finally {
+        this.pendingConsents.delete(key)
+      }
+    })()
+    this.pendingConsents.set(key, answer)
+    return answer
+  }
+
+  /** G6: a third-party plugin's remote Git operation uses the workspace's
+   *  bound account only when it declared and was granted `gitAccounts` and the
+   *  user approved that account for it once. Navide's own packages are never
+   *  asked. The token itself stays in this process either way. */
+  private async thirdPartyMayUseGitAccount(plugin: RunningPlugin, workspacePath: string): Promise<boolean> {
+    const policy = plugin.capabilityPolicy
+    const grant = plugin.capabilityContext?.userGrant
+    if (policy?.kind !== 'manifest-v2' || !policy.system.includes('gitAccounts') || !grant?.system.includes('gitAccounts')) {
+      return false
+    }
+    const handlers = this.gitAccountHandlers
+    const consents = this.gitAccountUseConsents
+    const accountId = handlers?.getBinding(workspacePath) ?? null
+    const account = accountId ? handlers?.list().find((entry) => entry.id === accountId) : undefined
+    if (!handlers || !consents || !accountId || !account) return false
+    if (consents.has(plugin.id, accountId)) return true
+    const allowed = await this.askPluginConsent(plugin, {
+      kind: 'gitAccountUse', pluginId: plugin.id, pluginName: plugin.id,
+      label: account.label, host: account.host, username: account.username, workspacePath,
+    })
+    if (allowed) consents.add(plugin.id, accountId)
+    return allowed
   }
 
   private validateContributionPayload(
@@ -5161,13 +5246,19 @@ export class FrontendPluginManager {
       return buildError(reqId, 'BAD_REQUEST', 'Git contribution payload is invalid')
     }
     const audience = plugin.capabilityContext?.runtimeBinding?.audience
-    const isWindowPickerAction = audience === 'git-window' &&
-      (operation === 'pick_workspace' || operation === 'open_workspace' || operation === 'open_worktree')
-    if (operation === 'open_worktree' && audience !== 'git-window') {
-      return buildError(reqId, 'CAPABILITY_DENIED', 'worktree opening is only available to the Git window')
-    }
-    if (audience !== 'git-left' && !isWindowPickerAction) {
-      return buildError(reqId, 'CAPABILITY_DENIED', 'Git contribution is only available to the left view')
+    if (plugin.id === GIT_PLUGIN_ID) {
+      const isWindowPickerAction = audience === 'git-window' &&
+        (operation === 'pick_workspace' || operation === 'open_workspace' || operation === 'open_worktree')
+      if (operation === 'open_worktree' && audience !== 'git-window') {
+        return buildError(reqId, 'CAPABILITY_DENIED', 'worktree opening is only available to the Git window')
+      }
+      if (audience !== 'git-left' && !isWindowPickerAction) {
+        return buildError(reqId, 'CAPABILITY_DENIED', 'Git contribution is only available to the left view')
+      }
+    } else if (!nonEmptyString(audience)) {
+      // Another package reaches these only through the public catalog
+      // (gitSidebarCapability.ts), and only from one of its views.
+      return buildError(reqId, 'CAPABILITY_DENIED', 'this action is only available to a plugin view')
     }
     const payload = args.payload as Record<string, unknown>
     const workspaceField = typeof payload.workspace_path === 'string'
@@ -5238,25 +5329,10 @@ export class FrontendPluginManager {
       if (!requestedPath || !isAbsolute(String(payload.path))) {
         return buildError(reqId, 'BAD_REQUEST', 'worktree path must be an existing absolute path')
       }
-      const client = this.ensureBackend() ?? await this.waitForFirstBackend()
-      if (!client) return buildError(reqId, 'BACKEND_ERROR', 'backend not connected')
       try {
-        const response = await client.send<{ worktrees?: unknown }>('git.worktrees', {
-          workspace_path: resolve(plugin.workspacePath),
-        })
-        if (!response.ok) {
-          return buildError(reqId, 'BACKEND_ERROR', response.error?.message ?? 'worktrees lookup failed')
-        }
-        const worktrees = typeof response.payload === 'object' && response.payload !== null &&
-          Array.isArray(response.payload.worktrees)
-          ? response.payload.worktrees
-          : []
-        const authorized = worktrees.some((entry) => {
-          if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
-          const path = (entry as { path?: unknown }).path
-          return typeof path === 'string' && resolvePathForContainment(path) === requestedPath
-        })
-        if (!authorized) {
+        const lookup = await this.registeredGitWorktree(plugin.workspacePath, requestedPath)
+        if (typeof lookup === 'string') return buildError(reqId, 'BACKEND_ERROR', lookup)
+        if (!lookup) {
           return buildError(reqId, 'CAPABILITY_DENIED', 'worktree path is not registered for this workspace')
         }
         const opened = this.hostShellHandlers.openWorkspace(requestedPath)
@@ -5274,6 +5350,26 @@ export class FrontendPluginManager {
     if (plugin.hostWindow.isDestroyed()) return buildError(reqId, 'CAPABILITY_DENIED', 'Git host window is closed')
     plugin.hostWindow.webContents.send('git:contribution-action', { operation, payload })
     return buildSuccess(reqId, { accepted: true })
+  }
+
+  /** Whether `requestedPath` (canonical) is a worktree Git registers for the
+   *  workspace; a string is the lookup's failure. */
+  private async registeredGitWorktree(workspacePath: string, requestedPath: string): Promise<boolean | string> {
+    const client = this.ensureBackend() ?? await this.waitForFirstBackend()
+    if (!client) return 'backend not connected'
+    const response = await client.send<{ worktrees?: unknown }>('git.worktrees', {
+      workspace_path: resolve(workspacePath),
+    })
+    if (!response.ok) return response.error?.message ?? 'worktrees lookup failed'
+    const worktrees = typeof response.payload === 'object' && response.payload !== null &&
+      Array.isArray(response.payload.worktrees)
+      ? response.payload.worktrees
+      : []
+    return worktrees.some((entry) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
+      const path = (entry as { path?: unknown }).path
+      return typeof path === 'string' && resolvePathForContainment(path) === requestedPath
+    })
   }
 
   private async runGitAccountOperation(
@@ -5370,6 +5466,7 @@ export class FrontendPluginManager {
     wsPayload: Record<string, unknown>,
     timeoutMs = 10_000,
     beforeDispatch = (): boolean => true,
+    initiator?: AuthenticatedInitiator,
   ): Promise<CapabilityResponse> {
     let cloneTarget: string | null = null
     let credentialOwner: GitCredentialOwner | null = null
@@ -5409,6 +5506,20 @@ export class FrontendPluginManager {
             error instanceof Error ? error.message : 'Git credential lookup failed'
           )
         }
+      }
+      // G6: without `gitAccounts` and the user's approval of the bound
+      // account, a third-party request runs as if no account were bound; an
+      // agent-initiated one never uses it and never asks. navide.git on the
+      // private bridge keeps its behaviour whatever its provenance.
+      const legacyGitPlugin = plugin.id === GIT_PLUGIN_ID &&
+        gitPluginUsesPrivateBridge(plugin.capabilityContext?.runtimeBinding?.packageVersion)
+      if (credential && !legacyGitPlugin && plugin.capabilityContext?.publisherEligible !== true) {
+        if (initiator?.kind === 'agent' || !(await this.thirdPartyMayUseGitAccount(plugin, resolve(workspacePath)))) {
+          credential = null
+        }
+      }
+      if (!beforeDispatch()) {
+        return buildError(reqId, 'CAPABILITY_DENIED', 'Git Host action is not available')
       }
       if (credential && type === 'git.clone') {
         let isHttps = false
@@ -5533,6 +5644,33 @@ export class FrontendPluginManager {
     }
   }
 
+  private async readLegacyGitRepoSelection(reqId: string, plugin: RunningPlugin): Promise<CapabilityResponse> {
+    if (plugin.capabilityContext?.runtimeBinding?.audience !== 'git-left' || !plugin.workspacePath) {
+      return buildError(reqId, 'CAPABILITY_DENIED', 'legacy Git selection is unavailable')
+    }
+    const client = this.ensureBackend() ?? await this.waitForFirstBackend()
+    if (!client) return buildError(reqId, 'BACKEND_ERROR', 'backend not connected')
+    try {
+      const response = await client.send<{ project?: { ui_git_tab_repo?: unknown } | null }>(
+        'project.peek',
+        { workspace_path: resolve(plugin.workspacePath) },
+      )
+      if (!response.ok) {
+        return buildError(reqId, 'BACKEND_ERROR', response.error?.message ?? 'legacy Git selection lookup failed')
+      }
+      const selection = response.payload?.project?.ui_git_tab_repo
+      return buildSuccess(reqId, {
+        selection: typeof selection === 'string' && selection ? selection : null,
+      })
+    } catch (error) {
+      return buildError(
+        reqId,
+        'BACKEND_ERROR',
+        error instanceof Error ? error.message : 'legacy Git selection lookup failed',
+      )
+    }
+  }
+
   /** Execute the fixed first-party bridge used by the production Git package.
    *  This is intentionally separate from the public Manifest v2 catalog: Git
    *  and Issues are Host-owned product services, not public permission
@@ -5560,6 +5698,11 @@ export class FrontendPluginManager {
     if (baseDenied) {
       return buildError(reqId, 'CAPABILITY_DENIED', 'Git Host action is not available')
     }
+    // G5: the private bridge serves only a navide.git built before the public
+    // catalog; a newer one calls shell.git*, ui.* and aiCli.* instead.
+    if (!gitPluginUsesPrivateBridge(binding.packageVersion)) {
+      return buildError(reqId, 'CAPABILITY_DENIED', 'this navide.git version uses the public capabilities')
+    }
     if (!grant || policy?.kind !== 'manifest-v2') {
       return buildError(reqId, 'CAPABILITY_DENIED', 'Git Host action is not available')
     }
@@ -5575,30 +5718,7 @@ export class FrontendPluginManager {
       }
       if (action === 'git.contribution') return this.runGitContributionAction(reqId, args, plugin)
       if (action === 'git.account') return this.runGitAccountAction(reqId, args, plugin)
-      if (plugin.capabilityContext?.runtimeBinding?.audience !== 'git-left' || !plugin.workspacePath) {
-        return buildError(reqId, 'CAPABILITY_DENIED', 'legacy Git selection is unavailable')
-      }
-      const client = this.ensureBackend() ?? await this.waitForFirstBackend()
-      if (!client) return buildError(reqId, 'BACKEND_ERROR', 'backend not connected')
-      try {
-        const response = await client.send<{ project?: { ui_git_tab_repo?: unknown } | null }>(
-          'project.peek',
-          { workspace_path: resolve(plugin.workspacePath) },
-        )
-        if (!response.ok) {
-          return buildError(reqId, 'BACKEND_ERROR', response.error?.message ?? 'legacy Git selection lookup failed')
-        }
-        const selection = response.payload?.project?.ui_git_tab_repo
-        return buildSuccess(reqId, {
-          selection: typeof selection === 'string' && selection ? selection : null,
-        })
-      } catch (error) {
-        return buildError(
-          reqId,
-          'BACKEND_ERROR',
-          error instanceof Error ? error.message : 'legacy Git selection lookup failed',
-        )
-      }
+      return this.readLegacyGitRepoSelection(reqId, plugin)
     }
 
     if (GIT_HOST_ACTIONS.has(action)) {
@@ -6006,6 +6126,7 @@ export class FrontendPluginManager {
           if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
           if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
           if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
+          if (error instanceof GitCapabilityError) return buildError(call.reqId, error.code as CapabilityErrorCode, error.message)
           // The Plugin keeps the fixed opaque message (it must not learn Host
           // paths or internals); the Host console keeps the cause.
           console.error(`[plugins] public capability '${plan.address}' failed:`, error)
@@ -6998,6 +7119,93 @@ export class FrontendPluginManager {
     }
   }
 
+  /** G5: one public Git-sidebar address, run as the contribution operation it
+   *  names (gitSidebarCapability.ts), so it gets every check that operation
+   *  has always had. View-only: an agent never reaches it. */
+  private async runPublicGitSidebarMethod(
+    plan: PublicCapabilityExecutionPlan,
+    plugin: RunningPlugin,
+    method: (typeof GIT_SIDEBAR_METHODS)[string],
+  ): Promise<unknown> {
+    const workspacePath = plugin.workspacePath
+    if (!workspacePath) throw new Error('Git sidebar capability workspace binding is missing')
+    if (plan.initiator?.kind === 'agent') throw new Error('Git sidebar actions are only available to plugin views')
+    if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('agent execution policy denied the operation')
+    const firstParty = plugin.capabilityContext?.publisherEligible === true
+    if (method.eligibility === 'firstParty' && plugin.id !== GIT_PLUGIN_ID) {
+      throw gitCapabilityError({ code: 'CAPABILITY_DENIED', message: 'only the Git sidebar uses this address' }, firstParty)
+    }
+    if (plan.address === 'ui.readLegacyGitRepoSelection') {
+      const response = await this.readLegacyGitRepoSelection(randomUUID(), plugin)
+      if (!response.ok) throw gitCapabilityError(response.error, firstParty)
+      return response.result
+    }
+    let repositoryRoot: string | null = null
+    if (plan.address === 'ui.openGitTarget') {
+      const repositoryPath = typeof plan.args.repositoryPath === 'string' ? plan.args.repositoryPath : '.'
+      repositoryRoot = isWorkspaceContainedPath(workspacePath, repositoryPath)
+        ? resolvePathForContainment(resolve(workspacePath, repositoryPath))
+        : null
+      if (!repositoryRoot) {
+        throw gitCapabilityError({ code: 'WORKSPACE_SCOPE_VIOLATION', message: 'repository is outside the Host binding' }, firstParty)
+      }
+    }
+    const { operation, payload } = gitSidebarContribution(plan.address, plan.args, repositoryRoot)
+    if (operation === 'open_workspace') {
+      // A folder chosen with ui.pickWorkspace carries an editor selection
+      // grant; the contribution consumes Host picker grants, so trade one for
+      // the other. A clone's openWorkspaceGrant is already a picker grant.
+      const binding = plugin.capabilityContext?.runtimeBinding
+      let selected: string | null = null
+      if (binding?.instanceId && binding.workspaceId && binding.packageVersion) {
+        try {
+          selected = this.editorSelectionGrants.resolve(
+            { instanceId: binding.instanceId, workspaceId: binding.workspaceId, packageVersion: binding.packageVersion },
+            payload.grant,
+            'directory',
+          )
+        } catch {
+          selected = null
+        }
+      }
+      if (selected && selected === resolvePathForContainment(resolve(String(payload.path)))) {
+        const grant = this.issueGitPathGrant(plugin, selected, ['open_workspace'])
+        if (!grant) throw gitCapabilityError({ code: 'CAPABILITY_DENIED', message: 'workspace grant is unavailable' }, firstParty)
+        payload.grant = grant
+      }
+    }
+    let sent = payload
+    if (method.thirdPartyConfirm && !firstParty) {
+      // A third party hands an agent only what the user sees: a target the
+      // sidebar offers (never a terminal), a known agent and mode, and an
+      // issue rebuilt from the fields the agent's text is made of.
+      const handoff = thirdPartyIssueHandoff(
+        plan.address,
+        plan.args,
+        this.gitContributionStates.get(plugin.hostWindow.id),
+        this.gitTerminalPaneIds.get(plugin.hostWindow.id) ?? new Set(),
+      )
+      if (typeof handoff === 'string') throw new GitCapabilityError('INVALID_ARGUMENT', handoff)
+      const { summary } = handoff
+      const allowed = await this.askPluginConsent(plugin, operation === 'dispatch_issue'
+        ? {
+            kind: 'dispatchIssue', pluginId: plugin.id, pluginName: plugin.id,
+            issue: summary.issue, target: summary.target,
+            fullText: summary.fullText ?? '', commentCount: summary.commentCount ?? 0, url: summary.url ?? '',
+          }
+        : {
+            kind: 'spawnForIssue', pluginId: plugin.id, pluginName: plugin.id,
+            issue: summary.issue, target: summary.target, mode: summary.mode ?? '', url: summary.url ?? '',
+          })
+      if (!allowed) throw gitCapabilityError({ code: 'USER_CANCELLED' }, false)
+      if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('agent execution policy denied the operation')
+      sent = handoff.payload
+    }
+    const response = await this.runGitContributionAction(randomUUID(), { operation, payload: sent }, plugin)
+    if (!response.ok) throw gitCapabilityError(response.error, firstParty)
+    return response.result
+  }
+
   /** Execute a cataloged public plan for the Host. The plan is already
    *  authorized by the broker; this method still resolves the exact live
    *  instance so a stale plan cannot borrow a sibling workspace or PTY. */
@@ -7021,13 +7229,30 @@ export class FrontendPluginManager {
       throw new Error('agent execution policy denied the operation')
     }
 
-    const accountOperation = Object.hasOwn(GIT_ACCOUNT_PUBLIC_METHODS, plan.address)
-      ? GIT_ACCOUNT_PUBLIC_METHODS[plan.address as keyof typeof GIT_ACCOUNT_PUBLIC_METHODS]
-      : undefined
+    const accountOperation = gitAccountOperation(plan.address)
     if (accountOperation) {
       if (!workspacePath) throw new Error('Git account capability workspace binding is missing')
       if (!this.publicPlanCanDispatch(plan, plugin)) {
         throw new Error('agent execution policy denied the operation')
+      }
+      // G6: a third-party add or bind asks the user every time; a bind the
+      // user allowed also counts as that account's first use by the plugin.
+      const thirdParty = plugin.capabilityContext?.publisherEligible !== true
+      let consentedAccountId: string | null = null
+      if (thirdParty && (accountOperation === 'add' || accountOperation === 'bind')) {
+        const account = accountOperation === 'add'
+          ? { label: String(plan.args.label), host: String(plan.args.host), username: String(plan.args.username) }
+          : this.gitAccountHandlers?.list().find((entry) => entry.id === plan.args.accountId)
+        if (account) {
+          const allowed = await this.askPluginConsent(plugin, accountOperation === 'add'
+            ? { kind: 'gitAccountAdd', pluginId: plugin.id, pluginName: plugin.id, label: account.label, host: account.host, username: account.username }
+            : { kind: 'gitAccountBind', pluginId: plugin.id, pluginName: plugin.id, label: account.label, host: account.host, username: account.username, workspacePath: resolve(workspacePath) })
+          if (!allowed) throw gitCapabilityError({ code: 'USER_CANCELLED' }, false)
+          if (accountOperation === 'bind') consentedAccountId = String(plan.args.accountId)
+        }
+        if (!this.publicPlanCanDispatch(plan, plugin)) {
+          throw new Error('agent execution policy denied the operation')
+        }
       }
       const response = await this.runGitAccountOperation(
         randomUUID(),
@@ -7036,7 +7261,13 @@ export class FrontendPluginManager {
         plugin,
       )
       if (!response.ok) throw new Error(response.error?.message ?? 'Git account request failed')
+      if (consentedAccountId) this.gitAccountUseConsents?.add(plugin.id, consentedAccountId)
       return response.result
+    }
+
+    const sidebarMethod = Object.hasOwn(GIT_SIDEBAR_METHODS, plan.address) ? GIT_SIDEBAR_METHODS[plan.address] : undefined
+    if (sidebarMethod) {
+      return await this.runPublicGitSidebarMethod(plan, plugin, sidebarMethod)
     }
 
     if ((PUBLIC_ISSUE_METHODS as readonly string[]).includes(plan.address)) {
@@ -7173,8 +7404,9 @@ export class FrontendPluginManager {
         request.payload,
         request.timeoutMs,
         () => this.publicPlanCanDispatch(plan, plugin),
+        plan.initiator,
       )
-      if (!response.ok) throw new Error(response.error?.message ?? 'Git request failed')
+      if (!response.ok) throw gitCapabilityError(response.error, plugin.capabilityContext?.publisherEligible === true)
       return response.result
     }
 
@@ -7255,6 +7487,22 @@ export class FrontendPluginManager {
           }
         },
       })
+    }
+
+    // A Git worktree lives beside, not under, its repository: ui.revealPath
+    // also reveals one Git registers for the bound workspace, as navide.git's
+    // private reveal_path did (G5). Display only; any other path outside the
+    // workspace is refused below exactly as before.
+    if (
+      plan.address === 'ui.revealPath' && workspacePath && plan.args.grant === undefined &&
+      typeof plan.args.path === 'string' && isAbsolute(plan.args.path) &&
+      !isWorkspaceContainedPath(workspacePath, plan.args.path)
+    ) {
+      const requested = resolvePathForContainment(plan.args.path)
+      if (requested && this.hostShellHandlers && await this.registeredGitWorktree(workspacePath, requested) === true) {
+        if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('agent execution policy denied the operation')
+        return { ok: this.hostShellHandlers.revealPath(requested).ok }
+      }
     }
 
     if ((EDITOR_NATIVE_METHODS as readonly string[]).includes(plan.address)) {
@@ -7753,6 +8001,7 @@ export class FrontendPluginManager {
         if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
         if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
         if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
+        if (error instanceof GitCapabilityError) return buildError(call.reqId, error.code as CapabilityErrorCode, error.message)
         return buildError(call.reqId, 'INTERNAL_ERROR', 'public capability failed')
       }
     }
@@ -9084,7 +9333,7 @@ export class FrontendPluginManager {
     if (
       namespace !== 'fs' && namespace !== 'ui' && namespace !== 'aiCli' && namespace !== 'web' &&
       namespace !== 'agents' && namespace !== 'agentMessages' && namespace !== 'secrets' && namespace !== 'agentNotify' &&
-      namespace !== 'shell'
+      namespace !== 'gitAccounts' && namespace !== 'shell'
     ) {
       return true
     }
@@ -11912,6 +12161,7 @@ export class FrontendPluginManager {
     }
     if (![...this.running.values()].some((candidate) => candidate.hostWindow.id === plugin.hostWindow.id)) {
       this.gitContributionStates.delete(plugin.hostWindow.id)
+      this.gitTerminalPaneIds.delete(plugin.hostWindow.id)
     }
     if (this.legacyInstances.get(plugin.id) === instanceId) {
       this.legacyInstances.delete(plugin.id)

@@ -7,7 +7,8 @@ import { EDITOR_NATIVE_METHODS, validateEditorNativeRequest } from './editorNati
 import { PUBLIC_GIT_METHODS, validatePublicGitRequest } from './gitPublicCapability'
 import { PUBLIC_ISSUE_METHODS, validateIssueRequest } from './issueCapability'
 import { EDITOR_PREFERENCE_METHODS, validateEditorPreferenceRequest } from './editorPreferenceCapability'
-import { GIT_ACCOUNT_PUBLIC_METHODS, validateGitAccountRequest } from './gitAccountCapability'
+import { GIT_ACCOUNT_PUBLIC_METHODS, GIT_ACCOUNTS_NAMESPACE_METHODS, validateGitAccountRequest } from './gitAccountCapability'
+import { GIT_SIDEBAR_EVENT, GIT_SIDEBAR_METHODS, validateGitSidebarRequest } from './gitSidebarCapability'
 import { WEB_EVENTS, WEB_GESTURE_METHODS, WEB_METHODS, validateWebRequest } from './webCapability'
 import { AGENTS_METHODS, validateAgentsRequest } from './agentsCapability'
 import { AGENTS_EVENTS } from '../../../packages/plugin-contracts/src/agents'
@@ -69,7 +70,7 @@ export interface PublicStorageCapabilityCatalogEntry extends PublicCapabilityCat
 }
 
 export interface PublicSystemCapabilityCatalogEntry extends PublicCapabilityCatalogBase {
-  namespace: 'fs' | 'ui' | 'aiCli' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'shell' | 'plugins'
+  namespace: 'fs' | 'ui' | 'aiCli' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'gitAccounts' | 'shell' | 'plugins'
   /** Host-pinned scope for declared namespaces (`ui.openExternal` and every
    *  `web.*` address are `plugin`; storage has its own discriminated entry). */
   scope: PublicCapabilityScope
@@ -344,6 +345,22 @@ export const PUBLIC_CAPABILITY_CATALOG: Readonly<Record<string, PublicCapability
     address, kind: 'method', namespace: 'ui', scope: 'workspace', eligibility: 'firstParty',
     validateRequest: (value: unknown) => validateGitAccountRequest(address, value),
   } as PublicSystemCapabilityCatalogEntry])),
+  // G6 (0.2.53): the same operations for any package that declares and is
+  // granted `gitAccounts` (disclosed at install, high risk). Results carry
+  // `tokenLast4` only; a third-party add or bind asks the user every time.
+  ...Object.fromEntries(Object.keys(GIT_ACCOUNTS_NAMESPACE_METHODS).map(address => [address, {
+    address, kind: 'method', namespace: 'gitAccounts', scope: 'workspace', eligibility: 'public',
+    validateRequest: (value: unknown) => validateGitAccountRequest(address, value),
+  } as PublicSystemCapabilityCatalogEntry])),
+  // G5 (0.2.53): what navide.git's private contribution bridge did, as public
+  // addresses (gitSidebarCapability.ts).
+  ...Object.fromEntries(Object.entries(GIT_SIDEBAR_METHODS).map(([address, method]) => [address, {
+    address, kind: 'method', namespace: method.namespace, scope: 'workspace', eligibility: method.eligibility,
+    validateRequest: (value: unknown) => validateGitSidebarRequest(address, value),
+  } as PublicSystemCapabilityCatalogEntry])),
+  [GIT_SIDEBAR_EVENT]: {
+    address: GIT_SIDEBAR_EVENT, namespace: 'ui', scope: 'workspace', kind: 'event', eligibility: 'firstParty',
+  },
   ...Object.fromEntries(PUBLIC_ISSUE_METHODS.map(address => [address, {
     address, namespace: 'shell', scope: 'workspace', kind: 'method', shellCommand: 'git',
     eligibility: 'public', validateRequest: (value: unknown) => validateIssueRequest(address, value),

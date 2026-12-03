@@ -1461,6 +1461,7 @@
         "agents": "agent pane",
         "agentMessages": "에이전트 메시지",
         "agentNotify": "에이전트 알림",
+        "gitAccounts": "Git 계정",
         "secrets": "Navide 플러그인 시크릿"
       },
       "shellLabel": "셸 실행 파일",
@@ -1799,7 +1800,8 @@
           "web": "내 로그인으로 웹사이트를 탐색하고 유지",
           "agentMessages": "에이전트 간 메시지 내용 읽기",
           "secrets": "자체 API 키를 기기에 암호화해 보관",
-          "agentNotify": "허용하면 에이전트 창에 알림 전송"
+          "agentNotify": "허용하면 에이전트 창에 알림 전송",
+          "gitAccounts": "저장된 Git 계정을 Navide를 통해 사용하며 토큰은 볼 수 없음"
         },
         "intro": {
           "title": "검증된 Navide 플러그인으로 Navide를 내 방식대로.",
@@ -1968,6 +1970,7 @@
           "agents": "agent pane, 어떤 pane이 어떤 pane을 열었는지, 서로 언제 메시지를 보냈는지 볼 수 있습니다. 메시지 내용은 볼 수 없습니다.",
           "agentMessages": "agent 간 메시지의 전체 본문을 읽습니다. 본문에는 코드, 파일 내용 또는 비밀 정보가 들어 있을 수 있습니다.",
           "agentNotify": "허용하면 agent pane에 알림을 보냅니다. 알림은 데이터로 전달되며 지시로 취급되지 않습니다.",
+          "gitAccounts": "계정마다 허용한 뒤 저장된 Git 계정을 Navide를 통해 사용합니다. 이름, 호스트, 사용자 이름, 마지막 네 글자만 보이고 토큰은 보이지 않습니다.",
           "secrets": "자체 API 키와 토큰을 이 컴퓨터에 암호화해 보관합니다. Navide는 이를 업로드하거나 표시하지 않습니다.",
           "shell": "컴퓨터에서 명령을 실행해요.",
           "terminal": "Navide 터미널을 열고 제어해요."
@@ -11927,6 +11930,7 @@
       "agents": "이 프로젝트의 agent pane, 어떤 pane이 어떤 pane을 열었는지, 메시지 전달 기록(내용 제외), session 목록(대화 내용 제외)을 볼 수 있습니다",
       "agentMessages": "이 프로젝트의 agent 간 메시지 전체 본문을 읽습니다. 본문에는 코드, 파일 내용 또는 비밀 정보가 들어 있을 수 있습니다",
       "agentNotify": "설정에서 켜면 이 프로젝트의 agent pane에 알림을 보낼 수 있습니다. 알림은 데이터로 전달되며 지시로 취급되지 않습니다",
+      "gitAccounts": "계정마다 허용하면 Navide에 저장한 Git 계정으로 푸시와 풀을 할 수 있습니다. 요청은 Navide가 보내므로 토큰은 볼 수 없습니다",
       "secrets": "자체 API 키와 토큰을 이 컴퓨터에 암호화해 보관합니다. Navide는 이를 업로드하거나 표시하지 않습니다",
       "ui": "자체 보기 표시",
       "agentTools": "agent가 호출할 수 있는 도구 제공(읽기 전용 {read}개, 쓰기 {write}개)",

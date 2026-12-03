@@ -1461,6 +1461,7 @@
         "agents": "Pane của agent",
         "agentMessages": "Tin nhắn giữa các agent",
         "agentNotify": "Thông báo cho agent",
+        "gitAccounts": "Tài khoản Git",
         "secrets": "Bí mật của plugin Navide"
       },
       "shellLabel": "Tệp thực thi shell",
@@ -1799,7 +1800,8 @@
           "web": "duyệt trang web bằng thông tin đăng nhập của bạn và giữ lại",
           "agentMessages": "đọc nội dung tin nhắn giữa các agent của bạn",
           "secrets": "lưu khóa API của riêng nó đã mã hóa trên thiết bị của bạn",
-          "agentNotify": "gửi thông báo tới các khung agent, khi bạn cho phép"
+          "agentNotify": "gửi thông báo tới các khung agent, khi bạn cho phép",
+          "gitAccounts": "dùng tài khoản Git bạn đã lưu thông qua Navide, không bao giờ thấy token"
         },
         "intro": {
           "title": "Biến Navide thành của bạn, với các plugin Navide đã xác minh.",
@@ -1968,6 +1970,7 @@
           "agents": "Xem các pane agent của bạn, pane nào đã mở pane nào và khi nào chúng nhắn tin cho nhau, nhưng không xem được nội dung tin nhắn.",
           "agentMessages": "Đọc toàn văn tin nhắn giữa các agent của bạn; nội dung có thể chứa mã, nội dung tệp hoặc bí mật.",
           "agentNotify": "Gửi thông báo tới các khung agent khi bạn cho phép; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn.",
+          "gitAccounts": "Dùng tài khoản Git bạn đã lưu thông qua Navide sau khi bạn cho phép từng tài khoản; chỉ thấy tên, máy chủ, tên người dùng và bốn ký tự cuối, không bao giờ thấy token.",
           "secrets": "Lưu khóa API và token của chính nó ở dạng mã hóa trên máy tính này; Navide không bao giờ tải lên hay hiển thị chúng.",
           "shell": "Chạy lệnh trên máy tính của bạn.",
           "terminal": "Mở và điều khiển terminal của Navide."
@@ -11927,6 +11930,7 @@
       "agents": "Xem các pane agent trong dự án này, pane nào đã mở pane nào, nhật ký gửi tin nhắn (không có nội dung) và danh sách phiên (không có nội dung hội thoại)",
       "agentMessages": "Đọc toàn văn tin nhắn giữa các agent trong dự án này; nội dung có thể chứa mã, nội dung tệp hoặc bí mật",
       "agentNotify": "Có thể gửi thông báo tới các khung agent của dự án này khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn",
+      "gitAccounts": "Có thể push và pull bằng tài khoản Git bạn đã lưu trong Navide sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên không bao giờ thấy token",
       "secrets": "Lưu khóa API và token của chính nó ở dạng mã hóa trên máy tính này; Navide không bao giờ tải lên hay hiển thị chúng",
       "ui": "Hiển thị chế độ xem riêng",
       "agentTools": "Cung cấp công cụ cho agent gọi ({read} chỉ đọc, {write} có ghi)",

@@ -4,7 +4,7 @@ import { createGuestAttachHooks, type MutableWebPreferences } from './plugins/pl
 import { guardLastWindowClose } from './last-window-close'
 import { join, dirname, basename, isAbsolute, relative, sep } from 'node:path'
 import { writeFile, readFile, mkdir } from 'node:fs/promises'
-import { readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
+import { chmodSync, readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
 import { release as osRelease, tmpdir } from 'node:os'
 import { spawn } from 'node:child_process'
 import {
@@ -84,6 +84,7 @@ import { loadPluginDir, type PluginActivationCatalogEntry } from './plugins/inst
 import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTrust'
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
 import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDialog } from './plugins/pluginLocalInstall'
+import { pluginUserConsentText } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
 import { AiCliDispatchDialogGate, aiCliDispatchDialogText } from './plugins/aiCliDispatch'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
@@ -671,17 +672,64 @@ function getGitAccountsStore(): GitAccountsStore {
 // first-party bridge. Keep safeStorage and decrypted credentials in main; the
 // renderer-facing package receives only masked accounts or one authenticated
 // workspace-bound credential response.
+// A third party's approval names one account on one host: it ends when the
+// host changes or the account goes (G6).
+async function updateGitAccount(id: string, patch: Partial<GitAccountInput>): Promise<void> {
+  const hostOf = (): string | undefined => getGitAccountsStore().list().find((account) => account.id === id)?.host
+  const before = hostOf()
+  await getGitAccountsStore().update(id, patch)
+  if (hostOf() !== before) frontendPluginManager.forgetGitAccountConsents(id)
+}
+
+function removeGitAccount(id: string): void {
+  getGitAccountsStore().remove(id)
+  frontendPluginManager.forgetGitAccountConsents(id)
+}
+
 frontendPluginManager.setGitAccountHandlers({
   available: () => getGitAccountsStore().available(),
   list: () => getGitAccountsStore().list(),
   add: (input) => getGitAccountsStore().add(input),
-  update: (id, patch) => getGitAccountsStore().update(id, patch),
-  remove: (id) => getGitAccountsStore().remove(id),
+  update: (id, patch) => updateGitAccount(id, patch),
+  remove: (id) => removeGitAccount(id),
   bind: (workspacePath, accountId) => getGitAccountsStore().bind(workspacePath, accountId),
   unbind: (workspacePath) => getGitAccountsStore().unbind(workspacePath),
   getBinding: (workspacePath) => getGitAccountsStore().getBinding(workspacePath),
   getCredential: (workspacePath) => getGitAccountsStore().getCredentialForWorkspace(workspacePath),
 })
+
+// G5/G6: a third-party plugin's Git account add, bind and first use, and its
+// issue hand-off to an agent pane, ask the user first. The dialog names the
+// account by label, host and user name; the token never reaches it.
+frontendPluginManager.setPluginConsentPrompter(async (request, hostWindow) => {
+  const { title, message, detail, buttons, fullText } = pluginUserConsentText(request, currentUiLocale())
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true,
+  }
+  for (;;) {
+    const result = hostWindow && !hostWindow.isDestroyed()
+      ? await dialog.showMessageBox(hostWindow, options)
+      : await dialog.showMessageBox(options)
+    // "View full text" opens every character the agent would receive as a
+    // read-only file, then asks again; nothing is sent until Allow.
+    if (result.response === 2 && fullText !== undefined) {
+      await openReadOnlyConsentText(fullText)
+      continue
+    }
+    return result.response === 1
+  }
+})
+
+async function openReadOnlyConsentText(text: string): Promise<void> {
+  try {
+    const artifact = await writeTempTextArtifact(tmpdir(), 'navide-plugin-request.txt', text)
+    chmodSync(artifact.path, 0o444)
+    const error = await shell.openPath(artifact.path)
+    if (error) warnMain(`[plugins] opening the request text failed: ${error}`)
+  } catch (error) {
+    warnMain(`[plugins] opening the request text failed: ${String(error)}`)
+  }
+}
 
 // Native close/reload/quit preparation for windows that host a receiver. The
 // coordinator only commits once every participant accepted, so a refusal keeps
@@ -6346,7 +6394,7 @@ ipcMain.handle('git-accounts:add', async (event, input: GitAccountInput) => {
 ipcMain.handle('git-accounts:update', async (event, id: string, patch: Partial<GitAccountInput>) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
   try {
-    await getGitAccountsStore().update(id, patch)
+    await updateGitAccount(id, patch)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: String(e) }
@@ -6356,7 +6404,7 @@ ipcMain.handle('git-accounts:update', async (event, id: string, patch: Partial<G
 ipcMain.handle('git-accounts:remove', (event, id: string) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
   try {
-    getGitAccountsStore().remove(id)
+    removeGitAccount(id)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: String(e) }

@@ -3,7 +3,7 @@ import type { Issue, IssueDetail, IssueHandlerMode, IssueProvider } from '../lib
 export interface GitContributionState {
   workspacePath: string
   analyzerModel: string
-  dispatchTargets: { id: string; label: string }[]
+  dispatchTargets: { id: string; label: string; agentKey?: string }[]
   availableAgents: { key: string; label: string }[]
   issueHandoffs: Record<string, { paneId: string; mode: string; state: string }>
 }
