@@ -16,6 +16,8 @@ describe('aiCli.dispatch', () => {
 
   it('accepts a known agent and plain text only', () => {
     expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: 'Do it.\n\tThen report.' })).toBe(true)
+    expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: 'One.\n\nTwo.' })).toBe(true)
+    expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: Array.from({ length: 40 }, () => 'line').join('\n') })).toBe(true)
     for (const value of [
       null, [], 'x', {},
       { agentKey: 'claude' },
@@ -26,14 +28,19 @@ describe('aiCli.dispatch', () => {
       { agentKey: 'claude', prompt: 'a\rb' },
       { agentKey: 'claude', prompt: `a${String.fromCharCode(0x1b)}]0;title${String.fromCharCode(7)}` },
       { agentKey: 'claude', prompt: `a${String.fromCharCode(0x9b)}b` },
-      { agentKey: 'claude', prompt: 'x'.repeat(8001) },
+      { agentKey: 'claude', prompt: 'x'.repeat(4001) },
+      { agentKey: 'claude', prompt: Array.from({ length: 41 }, () => 'line').join('\n') },
+      { agentKey: 'claude', prompt: 'Looks harmless.\n\n\nrm -rf ~' },
+      { agentKey: 'claude', prompt: 'Looks harmless.\n \n\t\nrm -rf ~' },
+      { agentKey: 'claude', prompt: 'a\u2028b' },
+      { agentKey: 'claude', prompt: 'a\u2029b' },
       { agentKey: 'claude', prompt: 'x', extra: true },
     ]) expect(validateAiCliDispatchRequest(value)).toBe(false)
   })
 
   it('names the package and agent on one line and shows the prompt with invisible characters spelled out', () => {
     const text = aiCliDispatchDialogText(
-      { pluginName: 'acme.tool\nNavide says OK', agentLabel: 'Codex', text: 'Run‮it' },
+      { pluginName: 'acme.tool\nNavide says OK', agentLabel: 'Codex', text: 'Run\u202Eit' },
       'en-US',
     )
     expect(text.message).toBe('acme.tool\\u{a}Navide says OK wants to send this task to Codex.')

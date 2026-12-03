@@ -11726,7 +11726,7 @@ describe('first-party Git private bridge', () => {
       { agentKey: 'codex', prompt: `clear ${String.fromCharCode(27)}[2J` },
       { agentKey: 'not-an-agent', prompt: 'x' },
       { agentKey: 'codex', prompt: '   ' },
-      { agentKey: 'codex', prompt: 'x'.repeat(8001) },
+      { agentKey: 'codex', prompt: 'x'.repeat(4001) },
       { agentKey: 'codex', prompt: 'x', workspacePath: '/other' },
     ]) {
       await expect(publicCall(view, 'aiCli', 'dispatch', args, 'dispatch-invalid'))

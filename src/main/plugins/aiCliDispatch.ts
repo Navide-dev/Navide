@@ -8,12 +8,18 @@ import { hostStrings, type HostStringTable, type SupportedLocale } from '../host
  *  shell action. The Host shows the prompt and asks every time; nothing is
  *  sent when the user declines, and the package learns only the outcome. */
 
-export const AI_CLI_DISPATCH_MAX_PROMPT = 8000
+export const AI_CLI_DISPATCH_MAX_PROMPT = 4000
+/** The whole prompt must fit the confirmation dialog: a long one, or one
+ *  padded with blank lines, could push text the user never sees below it. */
+export const AI_CLI_DISPATCH_MAX_LINES = 40
 const MAX_AGENT_KEY = 64
 // The prompt is typed into a terminal: an escape or other control character
-// could drive the terminal itself, so only tab and line feed may pass.
+// could drive the terminal itself, so only tab and line feed may pass. The
+// Unicode line and paragraph separators would break the dialog's lines.
 // eslint-disable-next-line no-control-regex
-const PROMPT_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/
+const PROMPT_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/
+// More than one blank line in a row (spaces and tabs count as blank).
+const BLANK_RUN = /\n[ \t]*\n[ \t]*\n/
 
 export interface AiCliDispatchRequest {
   agentKey: string
@@ -39,7 +45,8 @@ export function validateAiCliDispatchRequest(value: unknown): value is Record<st
   return typeof record.agentKey === 'string' && record.agentKey.length > 0 &&
     record.agentKey.length <= MAX_AGENT_KEY && Object.hasOwn(AI_CLI_PROFILES, record.agentKey) &&
     typeof record.prompt === 'string' && record.prompt.trim().length > 0 &&
-    record.prompt.length <= AI_CLI_DISPATCH_MAX_PROMPT && !PROMPT_CONTROL.test(record.prompt)
+    record.prompt.length <= AI_CLI_DISPATCH_MAX_PROMPT && !PROMPT_CONTROL.test(record.prompt) &&
+    !BLANK_RUN.test(record.prompt) && record.prompt.split('\n').length <= AI_CLI_DISPATCH_MAX_LINES
 }
 
 interface DispatchDialogStrings {
