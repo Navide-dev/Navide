@@ -2905,8 +2905,11 @@ bound view with its own budget). A third-party child's crash, restart and
 stop-after-crashes are counted in its Activity under `backend.<crashed>`,
 `backend.<restarted>` and `backend.<stopped-after-crashes>`, and a child the
 Host gave up on is written to main.log. While a Plans child is down, Plans
-moves to the legacy recovery adapter, and the user can
-retry v2 from the Plans panel at most twice per session. If the
+shows a "Plans could not start" panel with the reason, **Retry Plans v2** (at
+most twice per session), **Repair Storage Record** (only for a storage
+failure) and **Reinstall from Navide Marketplace**, which opens the Plans page in
+Navide Marketplace; installing stays the user's press. Through 0.2.53 the legacy
+recovery adapter stays below that panel. If the
 combined package cannot be selected or activated, the retained legacy Plans
 adapter remains available without converting or deleting workspace documents.
 
@@ -3017,6 +3020,37 @@ each Escape closes one state only; and switching plans mid-edit without any
 draft or delayed operation leaking into the next plan. The package's
 [v1 test coverage matrix](https://github.com/Navide-dev/navide-plans/blob/main/tests/parity-coverage.md)
 lists what each automated test does and does not prove.
+
+### Start-up recovery and storage migration (first-party packages)
+
+Git, Plans and Mini-IDE share one start-up recovery module,
+`src/main/plugins/pluginActivationRecovery.ts`:
+
+- **Retry budget** (`createActivationRetryBudget`). After a failed start the
+  user's natural retry — opening the tab or pressing Retry — is allowed twice
+  per session. Git refunds the budget when a retry succeeds; Plans spends it up
+  front, because re-arming its backend is not proof that it starts.
+- **Storage migration gate** (`createPluginStorageMigrationGate`). One
+  in-flight migration per selected package version, shared by start-up and
+  every entry point. The gate publishes `ready` only after the plugin's own
+  migration step completed and the lifecycle record is durable, and reports
+  `recovery` only when the previous snapshot is still trusted and readable.
+  Plans and Mini-IDE also re-read the active snapshot first; Git never gated
+  on it and still does not.
+- **Migration statistics.** Each gate writes one line per package version and
+  outcome to main.log:
+  `[plugin-migration] plugin=<id> version=<v> path=legacy|previous moved=yes|no [keys=<n>] outcome=ready|recovery|unavailable`.
+  `path=legacy` means no previous v2 snapshot existed, so the step read the
+  pre-v2 UI settings; Plans' legacy preference projection logs the same line
+  when it copies keys.
+
+**Removal schedule.** The old mechanisms stay in place until these dates; none
+of them may be extended meanwhile.
+
+| Mechanism | Removed in | Condition |
+| --- | --- | --- |
+| Plans legacy recovery view (retained `PlanPane`, `NAVIDE_PLANS_RECOVERY=legacy`) | 0.2.54 | The error panel above has shipped for one release. `plans.ensure_assets` and `lib/planDrag.ts` stay: Plans v2 and the editor use them. |
+| One-time imports from the pre-v2 UI settings (Git `migrateBundledGitPreferences` legacy seeds, Mini-IDE `migrateMiniIdePreferences` legacy seeds, Plans `projectLegacyPlansPreferences`) | 0.2.55, not before 2027-03-01 (`LEGACY_STORAGE_MIGRATION_REMOVAL`) | main.log shows no `path=legacy moved=yes` line from a current release. Removing them earlier would leave an upgrading user's old preferences unread. |
 
 ### Independent plugin windows and editor capability adapters
 

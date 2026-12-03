@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
+import { registerCommand } from '@navide/plugin-ui/shared'
 import ControlPane from '../ControlPane.vue'
 
 // These cases pin the macOS rule table and tooltips (⌘N, ⌘,); happy-dom's
@@ -351,6 +352,46 @@ describe('ControlPane manifest-driven plugin placement', () => {
     expect(retryPlansV2).toHaveBeenCalledTimes(1)
 
     Reflect.deleteProperty(window, 'agentTeam')
+    wrapper.unmount()
+  })
+
+  it('shows the Plans error panel with retry and reinstall even without a backend', async () => {
+    // The panel is what replaces the legacy pane in 0.2.54, so it must not
+    // depend on the backend the legacy pane needs.
+    const openMarketplace = vi.fn()
+    registerCommand('ui.plugins.openMarketplace', openMarketplace)
+    sessionStorage.setItem('agentTeam.sidebarTab', 'plans')
+    const wrapper = mountPane([], {
+      backend: null,
+      workspace: '/workspace',
+      legacyPlansRecovery: true,
+      legacyPlansRecoveryReason: 'guest-prepare-failure',
+    })
+
+    expect(wrapper.find('[data-plans-recovery-panel]').exists()).toBe(true)
+    expect(wrapper.find('[data-plans-retry-v2]').exists()).toBe(true)
+    expect(wrapper.get('[data-plans-recovery-reason]').text()).toContain('guest-prepare-failure')
+    expect(wrapper.find('[data-plans-legacy-recovery-label]').exists()).toBe(false)
+
+    // Reinstalling opens the Plans page in the Marketplace; installing stays
+    // the user's own press there.
+    await wrapper.get('[data-plans-reinstall]').trigger('click')
+    await flushPromises()
+    expect(openMarketplace).toHaveBeenCalledWith({ id: 'navide.plans' })
+    expect(wrapper.find('[data-plans-reinstall-error]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the legacy Plans pane under the error panel this release', () => {
+    sessionStorage.setItem('agentTeam.sidebarTab', 'plans')
+    const wrapper = mountPane([], {
+      backend: { status: { value: 'connected' } },
+      workspace: '/workspace',
+      legacyPlansRecovery: true,
+      legacyPlansRecoveryReason: 'backend-unavailable',
+    })
+    expect(wrapper.find('[data-plans-recovery-panel]').exists()).toBe(true)
+    expect(wrapper.find('[data-plans-legacy-recovery-label]').exists()).toBe(true)
     wrapper.unmount()
   })
 

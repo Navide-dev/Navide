@@ -141,7 +141,7 @@ stdio サーバーが stderr に出力する内容（npm のダウンロード�
 
 ## Plans が旧版の表示に切り替わる
 
-Plans ウィンドウがパッケージの Backend を起動できない場合、または Backend が終了し続ける場合、Navide はそのワークスペースに前の Plans 表示を出します。表示には **旧版で復旧** というラベルが付き、`forced`、`storage-migration-failure`、Backend 自身の起動エラーなどの理由が 1 行で示されます。プランはワークスペースの `.agent-team/plans/` フォルダにある通常のファイルで、旧版への切り替えで変換や削除はされません。Plans パネルの **再試行** で新しい表示をもう一度試せます（1 Session あたり最大 2 回）。
+Plans ウィンドウがパッケージの Backend を起動できない場合、または Backend が終了し続ける場合、Navide はそのワークスペースに前の Plans 表示を出します。表示には **旧版で復旧** というラベルが付き、`forced`、`storage-migration-failure`、Backend 自身の起動エラーなどの理由が 1 行で示されます。プランはワークスペースの `.agent-team/plans/` フォルダにある通常のファイルで、旧版への切り替えで変換や削除はされません。旧版の表示の上には **Plans を起動できませんでした** パネルが出て、理由と 3 つの操作が示されます。**Plans v2 を再試行** で新しい表示をもう一度試せます（1 Session あたり最大 2 回）。**ストレージレコードを修復** は理由が `storage-migration-failure` のときだけ表示されます。**Navide マーケットプレイスから再インストール** は Navide マーケットプレイスの Plans ページを開き、そこで再インストールします。旧版の表示は 0.2.54 で削除され、パネルは残ります。
 
 - **旧版の表示を強制**すると、新しい Plans Backend が原因かどうかを確認できます。Navide を終了し、環境変数 `NAVIDE_PLANS_RECOVERY=legacy` を付けて起動し（macOS では `open --env NAVIDE_PLANS_RECOVERY=legacy -a Navide`）、問題を再現します。変わるのは Plans の表示だけです。強制中は **再試行** がすぐに拒否され、理由が表示されます。新しい表示に戻すには、Navide を終了し、変数なしで起動し直します。
 - **Plans の状態は編集しないでください。** Plans の絞り込み・並べ替え・折りたたみの設定は、アプリの user-data フォルダ内の `plugin-storage-v2/` に保存されています。その中の `plans-lifecycle.json` は、旧版の表示がどのパッケージ Version に戻るかを記録します。これらのファイルには触れないでください。旧版の表示は以前の設定を読み取るだけで、現在の設定を上書きすることはありません。

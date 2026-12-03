@@ -106,6 +106,7 @@ import { menuStringsFor } from './menuStrings'
 import { HostLocaleManager, readPersistedLocaleFromSettings, type SupportedLocale } from './hostLocale'
 import { activateFactoryGit, shouldAttemptFactoryGit } from './plugins/factoryGitStartup'
 import { migrateBundledGitPreferences } from './plugins/gitStorageMigration'
+import { createActivationRetryBudget, createPluginStorageMigrationGate, formatPluginMigrationStat } from './plugins/pluginActivationRecovery'
 import { GitStorageLifecycleSelector } from './plugins/gitStorageLifecycle'
 import { PlansStorageLifecycleSelector } from './plugins/plansStorageLifecycle'
 import { resolvePlansRootPath } from './plugins/plansRoot'
@@ -2100,24 +2101,23 @@ function reactivateFactoryGit():
 // missed its budget under load, or a guest torn down before it reported ready.
 // Opening the Git tab is the user's natural retry, so spend a small budget of
 // attempts there before the session settles on the reinstall notice.
-const GIT_V2_RECOVERY_RETRIES = 2
-let gitV2RetriesLeft = GIT_V2_RECOVERY_RETRIES
+const gitV2RetryBudget = createActivationRetryBudget(2)
 function retryGitV2AfterRecovery(): { ok: boolean; reason?: string } {
   if (gitActivationFailure === null) return { ok: true }
   if (pluginFactoryOptOuts.has('navide.git')) return { ok: false, reason: 'factory package is opted out' }
-  if (gitV2RetriesLeft <= 0) return { ok: false, reason: 'no v2 attempt left this session' }
+  if (gitV2RetryBudget.left <= 0) return { ok: false, reason: 'no v2 attempt left this session' }
   const restored = reactivateFactoryGit()
   if (!restored.loaded) {
     // Only an attempt that actually failed costs budget.
-    gitV2RetriesLeft -= 1
-    warnMain(`[main] navide.git v2 retry failed: ${restored.reason}; ${gitV2RetriesLeft} retry left`)
+    const left = gitV2RetryBudget.spend()
+    warnMain(`[main] navide.git v2 retry failed: ${restored.reason}; ${left} retry left`)
     return { ok: false, reason: restored.reason }
   }
   // A later, unrelated failure starts from a full budget.
-  gitV2RetriesLeft = GIT_V2_RECOVERY_RETRIES
+  gitV2RetryBudget.reset()
   if (restored.activation) applyPluginActivationChange({ pluginId: 'navide.git', activation: restored.activation })
   setGitActivationFailure(null)
-  warnMain(`[main] navide.git v2 retried after a failed start; retry budget reset to ${gitV2RetriesLeft}`)
+  warnMain(`[main] navide.git v2 retried after a failed start; retry budget reset to ${gitV2RetryBudget.left}`)
   return { ok: true }
 }
 ipcMain.handle('git:retryV2', (event) => {
@@ -2958,14 +2958,13 @@ logPlansDevProvenance('startup')
 // but a restart: nothing ever sent `legacy: false`. Opening the Plans tab is
 // the user's natural retry, and the panel offers it explicitly, so spend a
 // small budget of v2 attempts before the session settles on the legacy pane.
-const PLANS_V2_RECOVERY_RETRIES = 2
-let plansV2RetriesLeft = PLANS_V2_RECOVERY_RETRIES
+const plansV2RetryBudget = createActivationRetryBudget(2)
 function retryPlansV2AfterRecovery(): { ok: boolean; reason?: string } {
   const decision = decidePlansV2Retry({
     recoveryEnabled: plansRecoveryEnabled,
     forced: plansRecoveryForced,
     hasCompleteV2Package: plansHasCompleteV2PackageNow(),
-    retriesLeft: plansV2RetriesLeft,
+    retriesLeft: plansV2RetryBudget.left,
   })
   if (decision.outcome === 'not-in-recovery') return { ok: true }
   if (decision.outcome === 'refused') return { ok: false, reason: decision.reason }
@@ -2974,7 +2973,7 @@ function retryPlansV2AfterRecovery(): { ok: boolean; reason?: string } {
   // next Plans open spawn the child again — which is also why the attempt
   // costs budget up front, since success is not knowable at this point.
   frontendPluginManager.clearPlansBackendUnavailable()
-  plansV2RetriesLeft -= 1
+  const retriesLeft = plansV2RetryBudget.spend()
   plansRecoveryEnabled = false
   plansRecoveryReason = null
   for (const hostWindow of mainWindows) {
@@ -2982,7 +2981,7 @@ function retryPlansV2AfterRecovery(): { ok: boolean; reason?: string } {
     hostWindow.webContents.send('plugins:contributionsChanged')
     hostWindow.webContents.send('plans:recoveryChanged', { legacy: false })
   }
-  warnMain(`[main] navide.plans v2 re-armed after legacy recovery; ${plansV2RetriesLeft} retry left`)
+  warnMain(`[main] navide.plans v2 re-armed after legacy recovery; ${retriesLeft} retry left`)
   return { ok: true }
 }
 ipcMain.handle('plans:retryV2', (event) => {
@@ -3367,7 +3366,6 @@ function currentGitReadOnlyQuery(): Record<string, string> {
   }
 }
 
-let gitStorageMigrationInFlight: { packageVersion: string; promise: Promise<void> } | null = null
 let miniIdeStorageAvailability: MiniIdeStorageAvailability | null = null
 let miniIdeStoragePackageVersion: string | null = null
 function clearMiniIdeLegacyPreferenceOverlay(): void {
@@ -3389,6 +3387,7 @@ const ensureMiniIdeStorage = createMiniIdeStorageMigrationGate({
   store: pluginStorageStore,
   lifecycle: miniIdeStorageLifecycle,
   readLegacySettings: readUiSettings,
+  log: infoMain,
   onReady: (packageVersion, previousPackageVersion) => {
     miniIdeStoragePackageVersion = packageVersion
     frontendPluginManager.setMiniIdeStorageSnapshotContext(packageVersion, previousPackageVersion)
@@ -3396,33 +3395,39 @@ const ensureMiniIdeStorage = createMiniIdeStorageMigrationGate({
   },
 })
 
-async function migrateGitStorage(): Promise<void> {
-  const descriptor = frontendPluginManager.getDescriptor('navide.git')
-  const packageVersion = descriptor?.packageVersion
-  if (!packageVersion) return
-  if (gitStorageMigrationInFlight?.packageVersion === packageVersion) {
-    return gitStorageMigrationInFlight.promise
-  }
-  const promise = (async () => {
+// Git opens whatever the migration leaves: it never verified the active
+// snapshot or gated on the outcome, and the shared gate keeps it that way.
+const ensureGitStorage = createPluginStorageMigrationGate({
+  pluginId: 'navide.git',
+  store: pluginStorageStore,
+  lifecycle: gitStorageLifecycle,
+  verifyActiveSnapshot: false,
+  log: infoMain,
+  onFailure: (_packageVersion, reason) => warnMain(`[git] storage migration failed: ${reason}`),
+  migrate: async (packageVersion, sourceSnapshot) => {
     const migration = await migrateBundledGitPreferences(pluginStorageStore, {
       packageVersion,
-      sourceSnapshot: gitStorageLifecycle.sourceFor(packageVersion),
+      sourceSnapshot,
       legacySettings: readUiSettings(),
     })
-    if (migration.completed) gitStorageLifecycle.rememberActive(packageVersion)
-  })()
-  gitStorageMigrationInFlight = { packageVersion, promise }
-  try {
-    await promise
-  } finally {
-    if (gitStorageMigrationInFlight?.promise === promise) gitStorageMigrationInFlight = null
-  }
+    return {
+      completed: migration.completed,
+      sourcePackageVersion: sourceSnapshot?.packageVersion ?? null,
+      moved: migration.migrated,
+    }
+  },
+})
+
+async function migrateGitStorage(): Promise<void> {
+  const packageVersion = frontendPluginManager.getDescriptor('navide.git')?.packageVersion
+  if (packageVersion) await ensureGitStorage(packageVersion)
 }
 
 let plansStorageAvailability: PlansStorageAvailability | null = null
 const ensurePlansStorage = createPlansStorageMigrationGate({
   store: pluginStorageStore,
   lifecycle: plansStorageLifecycle,
+  log: infoMain,
   onReady: (packageVersion, previousPackageVersion) => {
     frontendPluginManager.setPlansStorageSnapshotContext(packageVersion, previousPackageVersion)
   },
@@ -3560,6 +3565,16 @@ async function projectPlansLegacyPreferences(
     workspaceId,
     values,
   })
+  if (result.written.length > 0) {
+    infoMain(formatPluginMigrationStat({
+      pluginId: 'navide.plans',
+      packageVersion,
+      path: 'legacy',
+      moved: true,
+      keys: result.written.length,
+      outcome: result.completed ? 'ready' : 'unavailable',
+    }))
+  }
   return result.completed
     ? { ok: true }
     : { ok: false, error: 'Plans preferences could not be migrated.' }
