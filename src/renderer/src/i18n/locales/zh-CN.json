@@ -11888,8 +11888,8 @@
     "summary": {
       "nativeBackend": "附带原生程序（在沙盒里运行）",
       "files": {
-        "read": "读取你项目里的文件",
-        "readWrite": "读写你项目里的文件"
+        "read": "读取你项目里的文件，并在项目打开时收到通知",
+        "readWrite": "读写你项目里的文件，并在项目打开时收到通知"
       },
       "shell": {
         "allowlist": "运行指令：{executables}",

@@ -11888,8 +11888,8 @@
     "summary": {
       "nativeBackend": "Fournit du code natif (exécuté dans un bac à sable)",
       "files": {
-        "read": "Lit des fichiers de votre projet",
-        "readWrite": "Lit et écrit des fichiers de votre projet"
+        "read": "Lit des fichiers de votre projet et est prévenu à son ouverture",
+        "readWrite": "Lit et écrit des fichiers de votre projet et est prévenu à son ouverture"
       },
       "shell": {
         "allowlist": "Exécute des commandes : {executables}",

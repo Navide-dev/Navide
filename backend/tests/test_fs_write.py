@@ -59,7 +59,8 @@ def test_the_write_path_imports_only_the_standard_library() -> None:
     # nothing of the core backend.
     assert loaded == str([
         "navide_plugin_sdk", "navide_plugin_sdk.fs_write", "navide_plugin_sdk.git_security",
-        "navide_plugin_sdk.path_guard", "navide_plugin_sdk.plan_versions",
+        "navide_plugin_sdk.path_guard", "navide_plugin_sdk.plan_history", "navide_plugin_sdk.plan_meta",
+        "navide_plugin_sdk.plan_versions",
     ])
     assert third == "[]"
 

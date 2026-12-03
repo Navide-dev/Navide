@@ -200,6 +200,16 @@ def _valid_disabled_plugins(value: object) -> bool:
     )
 
 
+def _valid_plans_handoff(value: object) -> bool:
+    from . import app
+
+    return (
+        isinstance(value, list)
+        and len(value) <= len(app.PLANS_HANDOFF_DUTIES)
+        and all(isinstance(item, str) and item in app.PLANS_HANDOFF_DUTIES for item in value)
+    )
+
+
 @handler("host.register")
 async def host_register(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Authenticate Electron's private Host WebSocket session."""
@@ -213,15 +223,17 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
             "features" in payload
             and (
                 not isinstance(payload["features"], dict)
-                or set(payload["features"]) - {"plans_backend_v2", "disabled_plugins"}
+                or set(payload["features"]) - {"plans_backend_v2", "disabled_plugins", "plans_handoff"}
                 or not isinstance(payload["features"].get("plans_backend_v2", False), bool)
                 or not _valid_disabled_plugins(payload["features"].get("disabled_plugins", []))
+                or not _valid_plans_handoff(payload["features"].get("plans_handoff", []))
             )
         )
     ):
         session.host_authenticated = False
         session.plans_backend_v2 = False
         session.disabled_plugins = frozenset()
+        session.plans_handoff = frozenset()
         await session.send_json(
             make_error(msg_id, msg_type, "UNAUTHORIZED", "Host session authentication failed")
         )
@@ -232,6 +244,7 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
     session.plans_backend_v2 = isinstance(features, dict) and features.get("plans_backend_v2") is True
     session.disabled_plugins = frozenset(features.get("disabled_plugins", []) if isinstance(features, dict) else [])
     app.note_host_disabled_plugins(session.disabled_plugins)
+    session.plans_handoff = frozenset(features.get("plans_handoff", []) if isinstance(features, dict) else [])
     # The plugin broker forwards no tokens.* event to plugins: keep the
     # token-statistics broadcast off this session.
     session.tokens_watch = frozenset()

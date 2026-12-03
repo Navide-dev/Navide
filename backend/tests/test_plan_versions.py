@@ -51,7 +51,8 @@ def test_the_write_path_bundle_stays_standard_library_only() -> None:
     # Plans bundles the plugin SDK, which reaches nothing of the core backend.
     assert loaded == str([
         "navide_plugin_sdk", "navide_plugin_sdk.fs_write", "navide_plugin_sdk.git_security",
-        "navide_plugin_sdk.path_guard", "navide_plugin_sdk.plan_versions",
+        "navide_plugin_sdk.path_guard", "navide_plugin_sdk.plan_history", "navide_plugin_sdk.plan_meta",
+        "navide_plugin_sdk.plan_versions",
     ])
     assert third == "[]"
 

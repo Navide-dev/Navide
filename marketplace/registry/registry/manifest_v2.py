@@ -330,6 +330,16 @@ class ManifestV2Backend(ManifestV2Model):
     # Kept as plain JSON: every field rule is validate_agent_tools' (the
     # contract module, checked on the whole manifest in ManifestV2).
     agentTools: list[dict[str, Any]] | None = Field(default=None, min_length=1)
+    # First-party handoff only (Plan P5): the Host believes it only for a
+    # running navide.plans from the Official Registry or the App bundle.
+    provides: list[Literal["plans.provisioning", "plans.history"]] | None = Field(default=None, min_length=1)
+
+    @field_validator("provides")
+    @classmethod
+    def _check_duties(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("must not repeat a duty")
+        return value
 
     @field_validator("methods", "events")
     @classmethod

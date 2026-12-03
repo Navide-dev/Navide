@@ -97,3 +97,40 @@ describe('agents.* event authorization', () => {
     expect(isPublicCapabilityEventAllowed(policy(['agents.turnEnded']), 'agents.turnEnded', payload, context(), 'acme.watch')).toBe(false)
   })
 })
+
+describe('workspace.opened (Plan P5)', () => {
+  const binding: AuthenticatedRuntimeBinding = {
+    pluginId: 'acme.scaffold', packageVersion: '1.0.0', workspaceId: 'w1', instanceId: 'i1', audience: 'view',
+  }
+  const policy = (system: string[]): ManifestV2CapabilityPolicy => ({
+    kind: 'manifest-v2', system, grants: [],
+  } as unknown as ManifestV2CapabilityPolicy)
+  const context = (system: string[]): HostCapabilityContext => ({
+    runtimeBinding: binding,
+    userGrant: { packageVersion: '1.0.0', system },
+  } as unknown as HostCapabilityContext)
+
+  it('parses only with an empty payload', () => {
+    expect(parseHostAgentEvent(frame('workspace.opened', {}))).toEqual({
+      event: 'workspace.opened', workspacePath: WS, payload: {},
+    })
+    expect(parseHostAgentEvent(frame('workspace.opened', { path: '/x' }))).toBeNull()
+    expect(parseHostAgentEvent({ ...frame('workspace.opened', {}), workspace_path: '' })).toBeNull()
+  })
+
+  it('is a public fs event in the catalog and capabilities-v1.json', () => {
+    expect(PUBLIC_CAPABILITY_EVENT_ADDRESSES).toContain('workspace.opened')
+    expect(publicCapabilityEntry('workspace.opened')).toMatchObject({ kind: 'event', namespace: 'fs', scope: 'workspace' })
+    const entry = (capabilities as unknown as { events: Array<{ address: string; permission: { access: string } }> })
+      .events.find(item => item.address === 'workspace.opened')
+    expect(entry?.permission.access).toBe('fs')
+  })
+
+  it('reaches a package granted fs, and no other', () => {
+    expect(isPublicCapabilityEventAllowed(policy(['fs']), 'workspace.opened', {}, context(['fs']), 'acme.scaffold', binding)).toBe(true)
+    expect(isPublicCapabilityEventAllowed(policy(['fs']), 'workspace.opened', {}, context([]), 'acme.scaffold', binding)).toBe(false)
+    expect(isPublicCapabilityEventAllowed(policy(['ui']), 'workspace.opened', {}, context(['ui']), 'acme.scaffold', binding)).toBe(false)
+    expect(isPublicCapabilityEventAllowed(policy(['fs']), 'workspace.opened', { extra: 1 }, context(['fs']), 'acme.scaffold', binding)).toBe(false)
+    expect(isPublicCapabilityEventAllowed(policy(['fs']), 'workspace.opened', {}, context(['fs']), 'acme.scaffold', { ...binding, workspaceId: 'w2' })).toBe(false)
+  })
+})

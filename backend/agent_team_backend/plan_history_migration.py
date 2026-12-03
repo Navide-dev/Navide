@@ -1,0 +1,111 @@
+"""Hand the filesystem-driven plan snapshots over to the Plans plugin, safely.
+
+The version history does not move: it stays in ``<plans dir>/.history/`` in the
+format :mod:`navide_plugin_sdk.plan_versions` reads and writes, which the Plans
+backend already uses for its own writes. So the migration rewrites nothing. It
+checks, per workspace, that every history directory the plugin would take over
+is one it can read (no symbolic link in the way, every version file readable),
+and logs what it found. Older stage snapshots without an ``index.jsonl`` line
+are left exactly as they are: retention treats them as permanent, and adding a
+line would change that.
+
+Core stops its own snapshots for a workspace only when the running first-party
+Plans package claims ``plans.history`` *and* the check passed. A failed check
+keeps core snapshotting the old way. The check is read-only, so it can run any
+number of times; a success is remembered for the life of the process, a
+failure is retried after :data:`RETRY_AFTER_S`.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from navide_plugin_sdk import plan_history, plan_versions
+
+log = logging.getLogger("agent_team_backend.plan_history_migration")
+
+#: How long a failed check stands before the next plans change retries it.
+RETRY_AFTER_S = 600.0
+
+_lock = threading.Lock()
+#: workspace path -> (passed, monotonic time of the check)
+_results: dict[str, tuple[bool, float]] = {}
+
+
+def plugin_owns_history(workspace_path: str) -> bool:
+    """Whether the Plans plugin, not core, records this workspace's snapshots."""
+    from . import app
+
+    if not app.plans_handoff_claimed("plans.history"):
+        return False
+    return ensure_migrated(workspace_path)
+
+
+def ensure_migrated(workspace_path: str) -> bool:
+    """Run the check unless it already passed (or failed recently); its result."""
+    now = time.monotonic()
+    with _lock:
+        cached = _results.get(workspace_path)
+        if cached is not None and (cached[0] or now - cached[1] < RETRY_AFTER_S):
+            return cached[0]
+    try:
+        summary = check_history(workspace_path)
+    except Exception as err:  # noqa: BLE001 — a failed check must only keep the old path
+        log.warning(
+            "plan history migration failed for %s: %s; core keeps recording snapshots",
+            workspace_path, err,
+        )
+        passed = False
+    else:
+        passed = summary["unreadable"] == 0
+        log.info(
+            "plan history migration %s for %s: dirs=%d versions=%d indexed=%d legacy=%d unreadable=%d%s",
+            "passed" if passed else "failed",
+            workspace_path,
+            summary["dirs"],
+            summary["versions"],
+            summary["indexed"],
+            summary["legacy"],
+            summary["unreadable"],
+            "" if passed else "; core keeps recording snapshots",
+        )
+    with _lock:
+        _results[workspace_path] = (passed, now)
+    return passed
+
+
+def check_history(workspace_path: str) -> dict[str, Any]:
+    """Read-only survey of every plan history directory in the workspace."""
+    root = Path(workspace_path)
+    summary = {"dirs": 0, "versions": 0, "indexed": 0, "legacy": 0, "unreadable": 0}
+    for rel_root in ["", *plan_history.find_nested_plan_roots(root)]:
+        base = root / rel_root if rel_root else root
+        history = base / plan_history.PROJECT_DIR_NAME / plan_history._PLANS_DIR_NAME / plan_versions.HISTORY_DIR_NAME
+        if history.is_symlink():
+            summary["unreadable"] += 1
+            continue
+        if not history.is_dir():
+            continue
+        for child in sorted(history.iterdir()):
+            if child.is_symlink():
+                summary["unreadable"] += 1
+                continue
+            if not child.is_dir():
+                continue
+            summary["dirs"] += 1
+            for version in plan_versions.list_versions(child):
+                summary["versions"] += 1
+                summary["indexed" if version["entry"] is not None else "legacy"] += 1
+                if not os.access(child / version["file"], os.R_OK):
+                    summary["unreadable"] += 1
+    return summary
+
+
+def _reset_for_tests() -> None:
+    with _lock:
+        _results.clear()

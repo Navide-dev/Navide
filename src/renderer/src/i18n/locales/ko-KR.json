@@ -11888,8 +11888,8 @@
     "summary": {
       "nativeBackend": "네이티브 코드 포함(샌드박스에서 실행)",
       "files": {
-        "read": "프로젝트의 파일 읽기",
-        "readWrite": "프로젝트의 파일 읽기 및 쓰기"
+        "read": "프로젝트의 파일 읽기, 프로젝트를 열 때 알림 받기",
+        "readWrite": "프로젝트의 파일 읽기 및 쓰기, 프로젝트를 열 때 알림 받기"
       },
       "shell": {
         "allowlist": "명령 실행: {executables}",

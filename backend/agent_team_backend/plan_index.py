@@ -32,6 +32,17 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
+# The nested-root scan moved to the shared layer with plan history, which
+# shares it so snapshot coverage and list coverage cannot drift apart.
+from navide_plugin_sdk.plan_history import (  # noqa: F401 — re-exported
+    _MAX_DIRECTORY_ENTRIES,
+    _MAX_NESTED_CANDIDATES,
+    _MAX_NESTED_ROOTS,
+    _MAX_ROOT_DEPTH,
+    _NOISE_SEGMENTS,
+    find_nested_plan_roots,
+)
+
 from .db import Database, WorkspaceDatabases
 
 log = logging.getLogger(__name__)
@@ -60,32 +71,6 @@ _DOC_SUFFIXES = (".html", ".plan.md", ".md")
 # Guards a single cache_put payload; a plans directory that large is a caller
 # bug rather than a real workspace.
 _MAX_CACHE_ENTRIES = 5_000
-
-# ── Nested plan roots ───────────────────────────────────────────────────────
-# A workspace is whatever folder the user opened, which is often a container
-# holding the actual project(s) — the plans of a repo one level down would
-# otherwise be invisible. Nested git repositories are treated as plan roots of
-# their own: git already draws the project boundary the agents work against.
-#
-# Bounded on purpose. Depth 2 covers `<ws>/<repo>` and the usual monorepo
-# `<ws>/<container>/<repo>` shape; noise directories are pruned so a scan never
-# walks node_modules or a build tree.
-_MAX_ROOT_DEPTH = 2
-
-# Mirrors fs_service._NOISE_SEGMENTS (minus `.git`, which is the marker here).
-_NOISE_SEGMENTS = frozenset({
-    "node_modules", ".venv", "venv", "__pycache__", "dist", "build", "out",
-    "target", ".next", ".nuxt", ".turbo", ".cache", ".mypy_cache",
-    ".pytest_cache", ".ruff_cache", ".idea", ".gradle",
-})
-
-# Backstop for a pathological tree (thousands of sibling repos).
-_MAX_NESTED_ROOTS = 50
-
-# Maximum candidate directory entries scanned per directory level per data contract fixture.
-_MAX_DIRECTORY_ENTRIES = 2000
-_MAX_NESTED_CANDIDATES = 2000
-
 
 def _create_plan_index_schema(cur: sqlite3.Cursor) -> None:
     cur.execute(
@@ -169,51 +154,6 @@ def is_plan_doc_rel_path(rel_path: str) -> bool:
             segments = root.split("/")
             return bool(root) and all(seg not in ("", ".", "..") for seg in segments)
     return False
-
-
-def find_nested_plan_roots(root: Path) -> list[str]:
-    """Relative paths of nested git repositories, breadth-first and bounded.
-
-    Only a real clone counts — a ``.git`` *directory*. A ``.git`` file marks a
-    linked worktree or a submodule: a worktree is another checkout of a
-    repository already listed, so honouring it would show every one of its plans
-    a second time (once per branch checked out), and a submodule's documents
-    belong to a third party.
-
-    A repository is a leaf: the walk does not descend into one, so a vendored
-    checkout cannot flood the list either. Shared with plan history so snapshot
-    coverage and list coverage can never drift apart.
-    """
-    found: list[str] = []
-    frontier: list[tuple[Path, int]] = [(root, 0)]
-    visited = 0
-    while frontier and len(found) < _MAX_NESTED_ROOTS and visited < _MAX_NESTED_CANDIDATES:
-        current, depth = frontier.pop(0)
-        if depth >= _MAX_ROOT_DEPTH:
-            continue
-        try:
-            with os.scandir(current) as it:
-                candidates = [
-                    de
-                    for de in it
-                    if de.is_dir()
-                    and not de.name.startswith(".")
-                    and de.name not in _NOISE_SEGMENTS
-                ]
-            candidates.sort(key=lambda de: de.name.encode("utf-8"))
-            children = candidates[:_MAX_DIRECTORY_ENTRIES]
-        except (OSError, ValueError):
-            continue
-        for de in children:
-            if len(found) >= _MAX_NESTED_ROOTS or visited >= _MAX_NESTED_CANDIDATES:
-                break
-            visited += 1
-            child = Path(de.path)
-            if (child / ".git").is_dir():
-                found.append(child.relative_to(root).as_posix())
-            else:
-                frontier.append((child, depth + 1))
-    return found
 
 
 class PlanIndex:

@@ -1863,7 +1863,7 @@ def _corrections_records(workspace: str, ledger: list[dict[str, Any]], since: in
     """Corrections the user repeated, as "key: count" lines: the user's review
     notes on this workspace's plans changed in the window, and the ledger's
     rejection reasons, each plan counted once per key."""
-    from .plugins.builtin.navide_plans.plan_meta import parse_plan_meta
+    from navide_plugin_sdk.plan_meta import parse_plan_meta
 
     seen: set[tuple[str, str]] = set()
     plans = os.path.join(workspace, ".agent-team", "plans")
@@ -1974,7 +1974,7 @@ def _read_plan_meta(workspace: str, rel_path: str) -> dict[str, Any] | bool | No
     """A ledger row's plan meta: None when the plan is gone (or lies outside
     this workspace, which is never read), False when it is there but has no
     readable plan-meta."""
-    from .plugins.builtin.navide_plans.plan_meta import parse_plan_meta
+    from navide_plugin_sdk.plan_meta import parse_plan_meta
 
     if not rel_path:
         return None

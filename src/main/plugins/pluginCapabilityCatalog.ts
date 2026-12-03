@@ -460,6 +460,16 @@ export const PUBLIC_CAPABILITY_CATALOG: Readonly<Record<string, PublicCapability
     scope: 'workspace',
     eligibility: 'public',
   },
+  // Plan P5: a workspace opened in this backend process. No payload: the
+  // receiver's own binding names the workspace. Lets a package provision its
+  // own files there (the Plans `_spec.md` / `_template.html` handoff).
+  'workspace.opened': {
+    address: 'workspace.opened',
+    kind: 'event',
+    namespace: 'fs',
+    scope: 'workspace',
+    eligibility: 'public',
+  },
   'aiCli.output': {
     address: 'aiCli.output',
     kind: 'event',
@@ -525,6 +535,7 @@ export const PUBLIC_CAPABILITY_EVENT_ADDRESSES: readonly string[] = [
   'aiCli.output',
   'aiCli.exited',
   ...AGENTS_EVENTS,
+  'workspace.opened',
 ]
 
 export function publicCapabilityEntry(address: string): PublicCapabilityCatalogEntry | null {

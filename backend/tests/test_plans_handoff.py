@@ -1,0 +1,184 @@
+"""Plan P5: Plans duties a first-party Plans package may take over from core.
+
+The Electron Host reports them on ``host.register`` as ``plans_handoff`` (only
+while a first-party ``navide.plans`` backend that declares ``backend.provides``
+is up). Until then, and whenever no Host is registered, core provisions
+``_spec.md``/``_template.html`` and records plan snapshots exactly as before.
+The history handoff also waits for a read-only check of the existing history;
+a failed check keeps core snapshotting.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+import pytest
+import pytest_asyncio
+
+from agent_team_backend import app, plan_history_migration, plugin_host_events
+from navide_plugin_sdk import plan_versions
+
+
+class FakeWebSocket:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    async def send_json(self, payload: dict[str, Any]) -> None:
+        self.sent.append(payload)
+
+
+@pytest.fixture(autouse=True)
+def fresh_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(app, "_host_reported_disabled", None)
+    monkeypatch.delenv(app.DISABLED_BUILTIN_PLUGINS_ENV, raising=False)
+    plan_history_migration._reset_for_tests()  # noqa: SLF001
+
+
+@pytest_asyncio.fixture
+async def host_session(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(app, "_HOST_SESSION_TOKEN", "host-secret")
+    session = app.Session(FakeWebSocket())  # type: ignore[arg-type]
+    app._SESSIONS.add(session)  # noqa: SLF001
+    yield session
+    app._SESSIONS.discard(session)  # noqa: SLF001
+
+
+async def _register(session: app.Session, features: dict[str, Any]) -> dict[str, Any]:
+    await app.handle_message(session, {
+        "id": "host", "type": "host.register", "payload": {"token": "host-secret", "features": features},
+    })
+    return session.websocket.sent[-1]  # type: ignore[attr-defined]
+
+
+async def test_host_register_carries_the_handoff(host_session) -> None:
+    reply = await _register(host_session, {"plans_backend_v2": True, "plans_handoff": ["plans.history", "plans.provisioning"]})
+    assert reply["payload"] == {"registered": True}
+    assert app.plans_handoff_claimed("plans.history") is True
+    assert app.plans_handoff_claimed("plans.provisioning") is True
+
+    # Re-registering without the key (the Plans backend went down) hands both back.
+    await _register(host_session, {"plans_backend_v2": False})
+    assert app.plans_handoff_claimed("plans.history") is False
+    assert app.plans_handoff_claimed("plans.provisioning") is False
+
+
+@pytest.mark.parametrize("value", [["plans.other"], "plans.history", [1], ["plans.history"] * 3])
+async def test_host_register_refuses_unknown_duties(host_session, value) -> None:
+    reply = await _register(host_session, {"plans_backend_v2": True, "plans_handoff": value})
+    assert reply["error"]["code"] == "UNAUTHORIZED"
+    assert app.plans_handoff_claimed("plans.history") is False
+
+
+async def test_no_host_means_core_keeps_every_duty() -> None:
+    assert app.plans_handoff_claimed("plans.history") is False
+    assert app.plans_handoff_claimed("plans.provisioning") is False
+
+
+def _register_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
+    provisioned: list[str] = []
+    monkeypatch.setattr(app, "ensure_plan_assets", provisioned.append)
+    monkeypatch.setattr(app.attribution, "register_workspace", lambda _ws: None)
+    monkeypatch.setattr(app.attribution, "known_workspaces", lambda: {str(tmp_path)})
+    monkeypatch.setattr(app, "_git_watcher", None)
+    return provisioned
+
+
+def test_core_provisions_until_the_plugin_takes_it_over(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    provisioned = _register_workspace(monkeypatch, tmp_path)
+    app._register_workspace_and_backfill(str(tmp_path))  # noqa: SLF001
+    assert provisioned == [str(tmp_path)]
+
+    monkeypatch.setattr(app, "plans_handoff_claimed", lambda duty: duty == "plans.provisioning")
+    app._register_workspace_and_backfill(str(tmp_path))  # noqa: SLF001
+    assert provisioned == [str(tmp_path)]
+
+
+def _plan_with_history(root: Path) -> Path:
+    plans = root / ".agent-team" / "plans"
+    plans.mkdir(parents=True)
+    plan = plans / "demo_abc123.html"
+    plan.write_text('<script type="application/json" id="plan-meta">{"stage": "draft"}</script>', encoding="utf-8")
+    plan_versions.record_version(plan, plan.read_bytes(), stage="draft", author={"kind": "external"}, reason="external")
+    # An older stage snapshot without an index line, as earlier Navide wrote them.
+    (plan_versions.history_dir_for(plan) / "20250101T000000_draft.html").write_bytes(plan.read_bytes())
+    return plan
+
+
+@pytest.mark.parametrize(("claimed", "snapshotted"), [(False, True), (True, False)])
+async def test_snapshots_move_only_after_a_claim_and_a_passed_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, claimed: bool, snapshotted: bool,
+) -> None:
+    _plan_with_history(tmp_path)
+    snapshots: list[str] = []
+
+    async def broadcast(_event: dict[str, Any]) -> None:
+        return None
+
+    monkeypatch.setattr(app.plan_history, "snapshot_plans", snapshots.append)
+    monkeypatch.setattr(app, "broadcast", broadcast)
+    monkeypatch.setattr(app, "plans_handoff_claimed", lambda duty: claimed and duty == "plans.history")
+    await app._broadcast_plans_changed(str(tmp_path))  # noqa: SLF001
+    assert snapshots == ([str(tmp_path)] if snapshotted else [])
+
+
+async def test_a_failed_check_keeps_core_snapshotting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    snapshots: list[str] = []
+
+    async def broadcast(_event: dict[str, Any]) -> None:
+        return None
+
+    def broken(_workspace: str) -> dict[str, Any]:
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(app.plan_history, "snapshot_plans", snapshots.append)
+    monkeypatch.setattr(app, "broadcast", broadcast)
+    monkeypatch.setattr(app, "plans_handoff_claimed", lambda duty: duty == "plans.history")
+    monkeypatch.setattr(plan_history_migration, "check_history", broken)
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.plan_history_migration"):
+        await app._broadcast_plans_changed(str(tmp_path))  # noqa: SLF001
+    assert snapshots == [str(tmp_path)]
+    assert "plan history migration failed" in caplog.text
+
+
+def test_the_check_reads_history_and_changes_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture,
+) -> None:
+    plan = _plan_with_history(tmp_path)
+    history = plan_versions.history_dir_for(plan)
+    before = {path.name: path.read_bytes() for path in history.iterdir()}
+
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.plan_history_migration"):
+        assert plan_history_migration.ensure_migrated(str(tmp_path)) is True
+    summary = plan_history_migration.check_history(str(tmp_path))
+    assert summary == {"dirs": 1, "versions": 2, "indexed": 1, "legacy": 1, "unreadable": 0}
+    assert "plan history migration passed" in caplog.text
+    # Nothing was rewritten, added or removed; running it again is the same.
+    assert {path.name: path.read_bytes() for path in history.iterdir()} == before
+    assert plan_history_migration.check_history(str(tmp_path)) == summary
+
+
+def test_a_symlinked_history_fails_the_check(tmp_path: Path) -> None:
+    plans = tmp_path / ".agent-team" / "plans"
+    plans.mkdir(parents=True)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (plans / ".history").symlink_to(elsewhere)
+    assert plan_history_migration.check_history(str(tmp_path))["unreadable"] == 1
+    assert plan_history_migration.ensure_migrated(str(tmp_path)) is False
+
+
+def test_workspace_opened_is_sent_once_per_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[tuple[str, str, dict[str, Any]]] = []
+    monkeypatch.setattr(plugin_host_events, "_loop", object())
+    monkeypatch.setattr(plugin_host_events, "_emit", lambda event, ws, payload: sent.append((event, ws, payload)))
+    plugin_host_events._opened.clear()  # noqa: SLF001
+    plugin_host_events.on_workspace_opened("/work/a")
+    plugin_host_events.on_workspace_opened("/work/a")
+    plugin_host_events.on_workspace_opened("/work/b")
+    plugin_host_events.on_workspace_opened("")
+    assert sent == [("workspace.opened", "/work/a", {}), ("workspace.opened", "/work/b", {})]
+    plugin_host_events._opened.clear()  # noqa: SLF001

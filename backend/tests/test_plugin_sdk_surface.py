@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 
 import navide_plugin_sdk
-from agent_team_backend import fs_write, path_guard, plan_versions
+from agent_team_backend import fs_write, path_guard, plan_history, plan_versions
+from agent_team_backend.plugins.builtin.navide_plans import plan_meta
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -16,6 +17,8 @@ def test_the_public_names_are_pinned() -> None:
         "API_VERSION",
         "FsError",
         "WRITE_PART_MAX_BYTES",
+        "plan_history",
+        "plan_meta",
         "plan_versions",
         "resolve_mutation_safe",
         "resolve_safe",
@@ -34,6 +37,8 @@ def test_each_name_is_the_core_implementation_not_a_copy() -> None:
     assert navide_plugin_sdk.resolve_mutation_safe is fs_write._resolve_mutation_safe
     assert navide_plugin_sdk.FsError is path_guard.FsError
     assert navide_plugin_sdk.plan_versions is plan_versions
+    assert navide_plugin_sdk.plan_history is plan_history
+    assert navide_plugin_sdk.plan_meta is plan_meta
 
 
 def test_its_major_is_the_plugin_api_major() -> None:
