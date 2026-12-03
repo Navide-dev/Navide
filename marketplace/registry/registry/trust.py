@@ -23,7 +23,7 @@ TRUST_SIGNED = "signed-verified"
 TRUST_UNSIGNED = "unsigned"
 
 SENSITIVE_CAPABILITIES: frozenset[str] = frozenset(
-    {"fs", "aiCli", "web", "agentMessages", "secrets", "agentNotify", "shell", "terminal"}
+    {"fs", "aiCli", "web", "agentMessages", "secrets", "agentNotify", "gitAccounts", "shell", "terminal"}
 )
 
 

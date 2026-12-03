@@ -5,6 +5,7 @@ import { isEngineCompatible } from './pluginEngineCompat'
 import {
   OFFICIAL_PLUGIN_VERSIONS,
   REGISTRY_SOURCED_OFFICIAL_PLUGINS,
+  gitPluginUsesPrivateBridge,
   officialPluginVersion,
   supersedingBundledVersions,
 } from './officialPluginVersions'
@@ -77,5 +78,17 @@ describe('supersedingBundledVersions', () => {
     const versions = supersedingBundledVersions({ ...none, plansRecoveryForced: true })
     expect(versions).not.toHaveProperty('navide.plans')
     expect(versions).toHaveProperty('navide.git')
+  })
+})
+
+describe('gitPluginUsesPrivateBridge', () => {
+  it('keeps the private bridge below 1.1.0 and for an unparsable version', () => {
+    expect(gitPluginUsesPrivateBridge('1.0.11')).toBe(true)
+    expect(gitPluginUsesPrivateBridge('0.9.0')).toBe(true)
+    expect(gitPluginUsesPrivateBridge('garbage')).toBe(true)
+    expect(gitPluginUsesPrivateBridge(undefined)).toBe(true)
+    expect(gitPluginUsesPrivateBridge('1.1.0')).toBe(false)
+    expect(gitPluginUsesPrivateBridge('1.1.0-beta.1')).toBe(false)
+    expect(gitPluginUsesPrivateBridge('2.0.0')).toBe(false)
   })
 })

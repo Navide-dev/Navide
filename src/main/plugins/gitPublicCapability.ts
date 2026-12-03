@@ -48,3 +48,35 @@ export function publicGitRequest(address: string, args: Record<string, unknown>,
     timeoutMs: gitRequestTimeoutMs(operation),
   }
 }
+
+/** Codes a public Git or Git-sidebar failure keeps for its caller; any other
+ *  code reaches the plugin as INTERNAL_ERROR. */
+const KEPT_GIT_ERROR_CODES: ReadonlySet<string> = new Set([
+  'CREDENTIAL_REQUIRED', 'TIMEOUT', 'CAPABILITY_DENIED', 'WORKSPACE_SCOPE_VIOLATION',
+  'USER_CANCELLED', 'INVALID_ARGUMENT', 'BACKEND_UNAVAILABLE', 'BACKEND_ERROR', 'BAD_REQUEST', 'METHOD_NOT_FOUND',
+])
+
+/** A public Git request the Host or backend refused, with a code the plugin
+ *  can act on (G5: the Git panel offers "open Git accounts" on
+ *  CREDENTIAL_REQUIRED). The message is what a first-party caller saw on the
+ *  private bridge; a third-party caller gets a fixed one, so backend text
+ *  never reaches it. */
+export class GitCapabilityError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message)
+    this.name = 'GitCapabilityError'
+  }
+}
+
+export function gitCapabilityError(
+  error: { code?: string; message?: string } | null | undefined,
+  firstParty: boolean,
+): GitCapabilityError {
+  const code = error?.code && KEPT_GIT_ERROR_CODES.has(error.code) ? error.code : 'INTERNAL_ERROR'
+  const message = firstParty
+    ? error?.message || 'Git request failed'
+    : code === 'CREDENTIAL_REQUIRED'
+      ? 'No workspace-bound Git credential is available for this remote'
+      : code === 'USER_CANCELLED' ? 'The user declined the request' : 'Git request failed'
+  return new GitCapabilityError(code, message)
+}

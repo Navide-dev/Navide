@@ -825,6 +825,9 @@ export function executionPolicyAllows(
   // A notification into an agent pane: never allowed by omission, and the
   // Host default allowlist leaves it out (plan P4).
   if (namespace === 'agentNotify') return policy.mode === 'allowlist' && policy.system.includes('agentNotify')
+  // A Git account is the user's own hosting identity: an agent never uses
+  // one through a plugin, whatever the policy names (G6).
+  if (namespace === 'gitAccounts') return false
   // The target backend may write; an Execution Policy cannot name plugins, so
   // like `web` it is never allowed by omission: only full mode reaches it.
   if (namespace === 'plugins') return false

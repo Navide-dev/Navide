@@ -1522,7 +1522,7 @@ matches.
 | `contributes` | no | Object with a required views array (1–16 views) | At least one of `contributes`, `backend` or `extensionPack` |
 | `backend` | no | Object | See [Backend source, development, and publish contract](#backend-source-development-and-publish-contract) |
 | `extensionPack` | no | 1–20 member plugin ids | See [Navide Plugin Packs](#navide-plugin-packs) |
-| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` | 1–8 unique entries; `agentMessages` requires `agents` |
+| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts` | 1–9 unique entries; `agentMessages` requires `agents` |
 | `permissions.shell` | no | allowlist, full, or an object with mode allowlist and an executables list | Omission denies `shell.run`; the object form declares executables beyond git, gh and glab, see [Declared executables](#declared-executables-permissionsshellexecutables) |
 | `permissions.scopes` | no | Object with a required fs entry | Disclosure only, see below |
 | `permissions.network` | no | Object with a required hosts array | Hosts the package's views may connect to; enforced on views, see [Network hosts](#network-hosts-permissionsnetwork) |
@@ -2145,7 +2145,7 @@ Manifest v2 uses one coarse system namespace array and one shell mode:
 }
 ```
 
-`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, and `agentNotify`. It is not a map of methods or
+`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, and `gitAccounts`. It is not a map of methods or
 read/write accesses: declaring `fs` allows catalog validation to consider the
 filesystem methods, but does not bypass method schemas, scope checks, or Host
 policy. `shell` accepts only `allowlist` or `full`; omission denies
@@ -2164,6 +2164,7 @@ are not Manifest v2 permissions.
 | `system:agentMessages` | `agentMessages.read` | `workspace` |
 | `system:secrets` | `secrets.set`, `get`, `delete`, `list` | `plugin` (see [Plugin secrets](#plugin-secrets-secrets)) |
 | `system:agentNotify` | `agentNotify.send` | `workspace` (see [Notifying agent panes](#notifying-agent-panes-agentnotify)) |
+| `system:gitAccounts` | `gitAccounts.*` | `workspace` (see [Git accounts](#git-accounts-gitaccounts)) |
 | `shell` | `shell.run` | `workspace` |
 
 **`shell.run` output size.** The Host shell broker returns at most 8000
@@ -2615,6 +2616,60 @@ A notification is information, never an instruction:
 
 A plugin cannot run its own MCP server for the panes: its tools reach agents
 only through `contributes.agentTools` on Navide's own server.
+
+### Git accounts (`gitAccounts`)
+
+A Git client plugin can push and pull with the Git accounts the user saved in
+Navide without ever holding a token. Declare `gitAccounts` in
+`permissions.system` (high risk, shown at install).
+
+- **The token stays in the Host.** `gitAccounts.list`, `getBinding` and `add`
+  return the label, host, user name and `tokenLast4`; no result, event, log
+  line or error carries the token. The token passed to `add` goes straight
+  into the Host credential store (Electron `safeStorage`: macOS Keychain,
+  Windows Credential Manager / DPAPI, Linux libsecret).
+- **Navide sends the request.** A `shell.git*` remote operation (fetch, pull,
+  push, sync, clone) of a plugin that declares `gitAccounts` runs with the
+  account bound to the workspace. The backend uses it only for an `https`
+  remote whose host matches the account's host.
+- **The user is asked.** `add` and `bind` ask every time; the first remote
+  operation with an account asks once for that plugin and account (`bind`
+  counts as that approval). Declined is `USER_CANCELLED`. Answers are removed
+  when the plugin is uninstalled.
+- **Without it nothing breaks.** A plugin that does not declare `gitAccounts`,
+  or whose account the user did not allow, runs the same operation as if no
+  account were bound: Git asks through `shell.gitCredentialRequested`.
+- **Agents.** `gitAccounts` is never admitted to an agent Initiator.
+
+| Method | Params → result | Errors |
+|---|---|---|
+| `gitAccounts.list` | `{}` → `{available, accounts: [{id, label, host, username, tokenLast4}]}` | `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `WORKSPACE_SCOPE_VIOLATION`, `INTERNAL_ERROR` |
+| `gitAccounts.getBinding` | `{}` → `{accountId}` (or `null`) | as `list` |
+| `gitAccounts.add` | `{label, host, username, token}` → `{account}` | as `list`, plus `USER_CANCELLED` |
+| `gitAccounts.bind` | `{accountId}` → `{ok: true}` | as `list`, plus `USER_CANCELLED` |
+| `gitAccounts.unbind` | `{}` → `{ok: true}` | as `list` |
+
+A remote `shell.git*` call that needs a credential nobody supplied fails with
+`CREDENTIAL_REQUIRED`.
+
+### Git sidebar addresses (`ui`, `aiCli`)
+
+These replace navide.git's private Host actions (0.2.53). navide.git before
+1.1.0 keeps the private actions unchanged; 1.1.0 and later are refused them
+and use only the public catalog.
+
+| Address | Who | Notes |
+|---|---|---|
+| `ui.openWorkspace` `{path, grant}` | any view | `grant` from `ui.pickWorkspace` or `shell.gitClone`'s `openWorkspaceGrant` |
+| `ui.openWorktree` `{path}` | any view | a worktree Git registers for the workspace |
+| `ui.executeHostCommand` `{command}` | any view | seven fixed sidebar and Git window commands |
+| `ui.openGitAccounts` `{}` | any view | opens the Git accounts settings |
+| `ui.focusPane` `{paneId}` | any view | |
+| `aiCli.dispatchIssue` / `aiCli.spawnForIssue` | any view | a third-party caller asks the user every time |
+| `ui.readGitSidebarState`, event `ui.gitSidebarStateChanged`, `ui.setGitChangesCount`, `ui.openGitTarget`, `ui.readLegacyGitRepoSelection` | navide.git only | drive the built-in Git sidebar itself |
+
+`ui.revealPath` also reveals a worktree Git registers for the workspace, even
+though it lies outside it.
 
 ### Host events (`permissions.agents.events`)
 

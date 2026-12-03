@@ -84,6 +84,7 @@ import { loadPluginDir, type PluginActivationCatalogEntry } from './plugins/inst
 import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTrust'
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
 import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDialog } from './plugins/pluginLocalInstall'
+import { pluginUserConsentText } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
 import { AiCliDispatchDialogGate, aiCliDispatchDialogText } from './plugins/aiCliDispatch'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
@@ -681,6 +682,18 @@ frontendPluginManager.setGitAccountHandlers({
   unbind: (workspacePath) => getGitAccountsStore().unbind(workspacePath),
   getBinding: (workspacePath) => getGitAccountsStore().getBinding(workspacePath),
   getCredential: (workspacePath) => getGitAccountsStore().getCredentialForWorkspace(workspacePath),
+})
+
+// G5/G6: a third-party plugin's Git account add, bind and first use, and its
+// issue hand-off to an agent pane, ask the user first. The dialog names the
+// account by label, host and user name; the token never reaches it.
+frontendPluginManager.setPluginConsentPrompter(async (request, hostWindow) => {
+  const { title, message, detail, buttons } = pluginUserConsentText(request, currentUiLocale())
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true,
+  }
+  const result = hostWindow ? await dialog.showMessageBox(hostWindow, options) : await dialog.showMessageBox(options)
+  return result.response === 1
 })
 
 // Native close/reload/quit preparation for windows that host a receiver. The
