@@ -1,5 +1,6 @@
 """Admin email for new pending reviews (review_notify.py): the four triggers,
-the message fields, the off switch and failure isolation."""
+the message fields, the off switch and failure isolation. Then the developer
+email for each review outcome: who gets it, what it says, and its switch."""
 from __future__ import annotations
 
 import copy
@@ -14,9 +15,10 @@ from sqlmodel import Session, select
 from registry import review_notify
 from registry.app import create_app
 from registry.config import VERIFIER_ACCEPTING, Settings
-from registry.models import Publisher
+from registry.models import DeveloperQualification, Publisher
 from tests.fixtures import build_v2_package, contract_manifest
 from tests.phase2_helpers import FakeDns, cloud_settings, sign_in
+from tests.test_developer_qualification import ADMIN_HEADERS as DEV_ADMIN_HEADERS
 from tests.test_developer_qualification import account_token, apply
 
 ADMIN = "notify-admin"  # noqa: S105 - test fixture token
@@ -186,3 +188,176 @@ def test_every_developer_application_is_emailed() -> None:
     assert notifier.pending(review_notify.DEVELOPER, "via web") is True
     assert notifier.pending(review_notify.DEVELOPER, "via web") is True
     assert len(outbox.wait(2)) == 2
+
+
+# -- decision emails to the developer -----------------------------------------
+DEV_EMAIL = "owner@example.test"
+OWNER = "mem-owner"
+
+
+def _owned_client(tmp_path, outbox: Outbox, *, review_required: bool = False, **overrides) -> TestClient:
+    """acme owned by OWNER, whose developer application gave DEV_EMAIL."""
+    client = _client(_settings(tmp_path, **{"decision_notify": True, **overrides}), outbox)
+    with Session(client.app.state.registry.engine) as session:
+        publisher = session.exec(select(Publisher).where(Publisher.name == "acme")).one()
+        publisher.navide_member_id = OWNER
+        publisher.review_required = review_required
+        session.add(publisher)
+        session.add(
+            DeveloperQualification(
+                navide_member_id=OWNER, status="approved", application={"contact_email": DEV_EMAIL}
+            )
+        )
+        session.commit()
+    return client
+
+
+def _sent_to(outbox: Outbox, to: str, count: int = 1) -> list[tuple[str, str, str, str]]:
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        mine = [m for m in outbox.sent if m[1] == to]
+        if len(mine) >= count:
+            return mine
+        time.sleep(0.01)
+    return [m for m in outbox.sent if m[1] == to]
+
+
+def _pending_artifacts(client: TestClient) -> list[str]:
+    resp = client.get("/api/admin/review", headers={"X-Admin-Token": ADMIN})
+    assert resp.status_code == 200, resp.text
+    [item] = resp.json()["items"]
+    return item["artifacts"]
+
+
+def test_returned_version_emails_the_owner_with_the_reason(tmp_path) -> None:
+    outbox = Outbox()
+    client = _owned_client(tmp_path, outbox, review_required=True)
+    assert _publish(client, channel=None).status_code == 201
+    resp = client.post(
+        "/api/admin/review/acme/files/1.0.0/reject",
+        json={"reason": "icon missing\nBcc: x@example.test", "artifacts": _pending_artifacts(client)},
+        headers={"X-Admin-Token": ADMIN},
+    )
+    assert resp.status_code == 200, resp.text
+    [(sender, _, subject, body)] = _sent_to(outbox, DEV_EMAIL)
+    assert sender == FROM
+    assert subject == "[Navide Registry] Returned: listing version acme.files@1.0.0"
+    assert "Reason:\n  icon missing\n  Bcc: x@example.test" in body
+    assert "Details: /publisher/acme" in body
+
+
+def test_testplace_code_and_promotion_outcomes_email_the_owner(tmp_path) -> None:
+    outbox = Outbox()
+    client = _owned_client(tmp_path, outbox)
+    auth = {"Authorization": f"Bearer {PUBLISHER_TOKEN}"}
+    assert _publish(client).status_code == 201
+    code = client.post("/api/testplace/acme/files/codes", json={"max_testers": 5}, headers=auth)
+    assert code.status_code == 201, code.text
+    resp = client.post(
+        f"/api/admin/testplace/codes/{code.json()['id']}/decision",
+        json={"approve": True},
+        headers={"X-Admin-Token": ADMIN},
+    )
+    assert resp.status_code == 200, resp.text
+    [(_, _, subject, body)] = _sent_to(outbox, DEV_EMAIL)
+    assert subject == "[Navide Registry] Approved: Testplace public code acme.files"
+    assert "Reason" not in body
+    assert client.post("/api/testplace/acme/files/versions/1.0.0/promote", headers=auth).status_code == 200
+    promotions = client.get("/api/admin/testplace/promotions", headers={"X-Admin-Token": ADMIN}).json()
+    resp = client.post(
+        "/api/admin/testplace/promotions/acme/files/1.0.0/decision",
+        json={"approve": False, "reason": "needs more testers", "artifacts": promotions["promotions"][0]["artifacts"]},
+        headers={"X-Admin-Token": ADMIN},
+    )
+    assert resp.status_code == 200, resp.text
+    subject, body = _sent_to(outbox, DEV_EMAIL, 2)[1][2:]
+    assert subject == "[Navide Registry] Returned: Testplace promotion acme.files@1.0.0"
+    assert "  needs more testers" in body
+
+
+def test_developer_application_outcome_emails_the_applicant(tmp_path) -> None:
+    outbox = Outbox()
+    settings = replace(cloud_settings(tmp_path), **NOTIFY, decision_notify=True)
+    app = create_app(settings, txt_resolver=FakeDns(), review_send=outbox)
+    client = TestClient(app, base_url="https://testserver", follow_redirects=False)
+    sign_in(client, "mem-dev", approved=False)
+    assert apply(client, account_token(client)).status_code == 201
+    resp = client.post("/api/admin/developers/mem-dev/reject", json={"reason": "legal name unclear"}, headers=DEV_ADMIN_HEADERS)
+    assert resp.status_code == 200, resp.text
+    [(_, _, subject, body)] = _sent_to(outbox, "mei@example.test")
+    assert subject == "[Navide Registry] Returned: developer application for your Navide Cloud account"
+    assert "  legal name unclear" in body
+    assert f"Details: {settings.developer_origin or settings.root_path}/developer" in body
+
+
+def test_decision_emails_are_off_by_default(tmp_path) -> None:
+    outbox = Outbox()
+    client = _owned_client(tmp_path, outbox, decision_notify=False)
+    auth = {"Authorization": f"Bearer {PUBLISHER_TOKEN}"}
+    assert _publish(client).status_code == 201
+    code = client.post("/api/testplace/acme/files/codes", json={"max_testers": 5}, headers=auth).json()
+    resp = client.post(
+        f"/api/admin/testplace/codes/{code['id']}/decision", json={"approve": True}, headers={"X-Admin-Token": ADMIN}
+    )
+    assert resp.status_code == 200, resp.text
+    outbox.wait(1)
+    time.sleep(0.2)
+    assert [m for m in outbox.sent if m[1] == DEV_EMAIL] == []
+
+
+def test_admin_created_namespace_gets_no_decision_email(tmp_path) -> None:
+    outbox = Outbox()
+    client = _client(_settings(tmp_path, decision_notify=True), outbox)
+    auth = {"Authorization": f"Bearer {PUBLISHER_TOKEN}"}
+    assert _publish(client).status_code == 201
+    code = client.post("/api/testplace/acme/files/codes", json={"max_testers": 5}, headers=auth).json()
+    resp = client.post(
+        f"/api/admin/testplace/codes/{code['id']}/decision", json={"approve": True}, headers={"X-Admin-Token": ADMIN}
+    )
+    assert resp.status_code == 200, resp.text
+    time.sleep(0.2)
+    assert [m[1] for m in outbox.sent] == [TO]
+
+
+def test_decision_notify_needs_the_email_settings(tmp_path) -> None:
+    with pytest.raises(ValueError, match="decision_notify needs"):
+        _settings(tmp_path, review_notify_to=None, review_notify_from=None, ses_region=None, decision_notify=True)
+
+
+def test_decision_send_failure_keeps_the_decision(tmp_path, caplog) -> None:
+    def broken(*_args) -> None:
+        raise RuntimeError("ses down")
+
+    client = TestClient(create_app(_settings(tmp_path, decision_notify=True), review_send=broken))
+    client.post("/api/publishers", json={"name": "acme", "token": PUBLISHER_TOKEN}, headers={"X-Admin-Token": ADMIN})
+    notifier = client.app.state.registry.review_notifier
+    with caplog.at_level("WARNING", logger="registry.review_notify"):
+        assert notifier.decided(review_notify.VERSION, "acme.files@1.0.0", to=DEV_EMAIL, approved=True) is True
+        deadline = time.monotonic() + 5
+        while "error=RuntimeError" not in caplog.text and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert "kind=version item=acme.files@1.0.0 error=RuntimeError" in caplog.text
+
+
+def test_a_decision_whose_commit_fails_sends_nothing(tmp_path, monkeypatch) -> None:
+    outbox = Outbox()
+    client = _owned_client(tmp_path, outbox)
+    auth = {"Authorization": f"Bearer {PUBLISHER_TOKEN}"}
+    assert _publish(client).status_code == 201
+    code = client.post("/api/testplace/acme/files/codes", json={"max_testers": 5}, headers=auth).json()
+    outbox.wait(1)
+
+    def failing_commit(self) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+    failing = TestClient(client.app, raise_server_exceptions=False)
+    resp = failing.post(
+        f"/api/admin/testplace/codes/{code['id']}/decision", json={"approve": True}, headers={"X-Admin-Token": ADMIN}
+    )
+    assert resp.status_code == 500
+    monkeypatch.undo()
+    time.sleep(0.2)
+    assert [m for m in outbox.sent if m[1] == DEV_EMAIL] == []
+    codes = client.get("/api/testplace/acme/files/codes", headers=auth).json()
+    assert [c["state"] for c in codes["codes"]] == ["in-review"]  # still undecided

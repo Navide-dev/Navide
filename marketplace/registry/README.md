@@ -628,5 +628,6 @@ approved by default.
 | `REGISTRY_REVIEW_NOTIFY_TO` | _(unset)_ | Admin address that gets one email per item entering a review queue (listing version, Testplace public code, Testplace promotion, developer application). The email holds only the kind, the package id, the submission time and the admin page link. Set with the next two, or leave all three unset to turn the email off. |
 | `REGISTRY_REVIEW_NOTIFY_FROM` | _(unset)_ | Sender address; its domain must be a verified Amazon SES identity. |
 | `REGISTRY_SES_REGION` | _(unset)_ | SES region. Credentials come from the host's instance role through boto3 (IMDSv2, so the hop limit must be at least 2 for a container); no key is configured. A failed send is logged and never affects the submission. |
+| `REGISTRY_DECISION_NOTIFY` | `false` | `true` also emails the developer the outcome of each review (listing version, Testplace public code, Testplace promotion, developer application): approved or returned, the reason of a return, and the developer page link. The address is the contact email of the namespace owner's developer application; an admin-created namespace gets no email. Needs the three settings above. While the SES account is in the sandbox, only verified addresses receive it. |
 
 [uv]: https://docs.astral.sh/uv/

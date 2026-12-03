@@ -41,6 +41,7 @@ ENV_CLOUD_ASSERTION_KEYS_FILE = "REGISTRY_CLOUD_ASSERTION_KEYS_FILE"
 ENV_REVIEW_NOTIFY_TO = "REGISTRY_REVIEW_NOTIFY_TO"
 ENV_REVIEW_NOTIFY_FROM = "REGISTRY_REVIEW_NOTIFY_FROM"
 ENV_SES_REGION = "REGISTRY_SES_REGION"
+ENV_DECISION_NOTIFY = "REGISTRY_DECISION_NOTIFY"
 CLOUD_ASSERTION_KID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DEFAULT_LEGACY_REDIRECT_TO = "https://navide.dev/"
 _ORIGIN_PATTERN = re.compile(r"^https?://[a-z0-9.-]+(?::[0-9]{1,5})?$")
@@ -141,6 +142,10 @@ class Settings:
     the email off; the three are set together."""
     review_notify_from: str | None = None
     ses_region: str | None = None
+    decision_notify: bool = False
+    """Also email the developer each review outcome (approved or returned,
+    with the reason) from review_notify_from. Needs the three settings
+    above; off by default, so a deploy does not start emailing developers."""
 
     @property
     def review_notify_enabled(self) -> bool:
@@ -217,6 +222,8 @@ class Settings:
         values = (self.review_notify_to, self.review_notify_from, self.ses_region)
         if any(v is not None for v in values) and None in values:
             raise ValueError("review_notify_to, review_notify_from and ses_region must be set together")
+        if self.decision_notify and not self.review_notify_enabled:
+            raise ValueError("decision_notify needs review_notify_to, review_notify_from and ses_region")
 
     def _validate_cloud_assertion_keys(self) -> None:
         kids = [kid for kid, _ in self.cloud_assertion_keys]
@@ -560,5 +567,6 @@ def load_settings() -> Settings:
         review_notify_to=(os.environ.get(ENV_REVIEW_NOTIFY_TO) or "").strip() or None,
         review_notify_from=(os.environ.get(ENV_REVIEW_NOTIFY_FROM) or "").strip() or None,
         ses_region=(os.environ.get(ENV_SES_REGION) or "").strip() or None,
+        decision_notify=_env_bool(ENV_DECISION_NOTIFY, False),
         **trust_config,
     )
