@@ -2241,6 +2241,28 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       }
     })
 
+    // G8 follow-up: an agent's plugins_disable uses the same rule as the stops.
+    it('lets an agent stop a Marketplace navide.* package with a backend, never a bundled one', async () => {
+      const { root, manager, agentAction } = await installed()
+      const requester = { paneId: 'p-7', paneName: 'dev', workspace: '/w', callerKind: 'pane' as const }
+      try {
+        manager.registerInstalledPackage(
+          { id: 'navide.market', packageVersion: '1.0.0', requires: [], provenance: 'official-registry', hasBackend: true },
+          undefined, { official: true }, root,
+        )
+        for (const id of ['navide.browser', 'navide.plans', 'navide.git', 'navide.mini-ide']) {
+          await expect(agentAction()({ request_id: `pa:${id}`, action: 'disable', plugin_id: id, requester }), id)
+            .resolves.toMatchObject({ ok: false, error_code: 'BUILTIN_PLUGIN' })
+        }
+        await expect(agentAction()({ request_id: 'pa:m', action: 'disable', plugin_id: 'navide.market', requester }))
+          .resolves.toMatchObject({ ok: true, disabled: true, changed: true })
+        expect(manager.isPluginDisabled('navide.market')).toBe(true)
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
     it('an agent\'s plugins_disable is a stop from MCP, and the agent may still enable what it stopped', async () => {
       const { root, manager, row, agentAction } = await installed()
       const requester = { paneId: 'p-7', paneName: 'dev', workspace: '/w', callerKind: 'pane' as const }
