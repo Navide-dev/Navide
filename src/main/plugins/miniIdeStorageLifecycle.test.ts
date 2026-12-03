@@ -26,6 +26,22 @@ describe('MiniIde storage lifecycle selector', () => {
     expect(() => selector.sourceFor('1.0.0')).toThrow(UnreadableMiniIdeLifecycleRecordError)
   })
 
+  it('resets only an unreadable record, on request', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mini-ide-lifecycle-reset-')); roots.push(root)
+    const path = join(root, 'lifecycle.json')
+    const selector = new MiniIdeStorageLifecycleSelector(path)
+    selector.rememberActive('1.0.0')
+    selector.rememberActive('2.0.0')
+    // A readable record keeps its recovery pointer.
+    expect(selector.resetUnreadableRecord()).toBe(false)
+    expect(selector.sourceFor('2.0.0')?.packageVersion).toBe('1.0.0')
+
+    writeFileSync(path, '{broken')
+    expect(selector.resetUnreadableRecord()).toBe(true)
+    expect(selector.sourceFor('2.0.0')).toBeNull()
+    expect(selector.rememberActive('2.0.0')).toBe(true)
+  })
+
   it('clears only lifecycle metadata and retains storage snapshots and legacy seeds', () => {
     const root = mkdtempSync(join(tmpdir(), 'mini-ide-lifecycle-clear-')); roots.push(root)
     const lifecyclePath = join(root, 'lifecycle.json')

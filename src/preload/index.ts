@@ -106,6 +106,31 @@ export interface PlansBackendStopped {
   workspacePath: string
 }
 
+/** The Mini-IDE could not be opened: what was asked for, why, and whether its
+ * storage gate refused (the only case the storage repair applies to). */
+export interface MiniIdeUnavailable {
+  kind: 'diff' | 'file' | 'bare'
+  reason: string
+  storage: boolean
+  /** The open the panel's Retry repeats; absent when there is none. */
+  requestId?: string
+}
+
+function isMiniIdeUnavailable(payload: unknown): payload is MiniIdeUnavailable {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    !Array.isArray(payload) &&
+    'kind' in payload &&
+    (payload.kind === 'diff' || payload.kind === 'file' || payload.kind === 'bare') &&
+    'reason' in payload &&
+    typeof payload.reason === 'string' &&
+    'storage' in payload &&
+    typeof payload.storage === 'boolean' &&
+    (!('requestId' in payload) || typeof payload.requestId === 'string')
+  )
+}
+
 function isPlansBackendStopped(payload: unknown): payload is PlansBackendStopped {
   return (
     typeof payload === 'object' &&
@@ -727,6 +752,19 @@ contextBridge.exposeInMainWorld('agentTeam', {
   // and gives up the upgrade source.
   repairPlansStorageRecord: (): Promise<{ ok: boolean; repaired: boolean; reason?: string }> =>
     ipcRenderer.invoke('plans:repairStorageRecord'),
+  // The Mini-IDE error panel: retry the last open, repair an unreadable
+  // storage record, and the notice that brings the panel up.
+  retryMiniIdeV2: (requestId: string): Promise<{ ok: boolean; reason?: string }> =>
+    ipcRenderer.invoke('miniIde:retryV2', requestId),
+  repairMiniIdeStorageRecord: (): Promise<{ ok: boolean; repaired: boolean; reason?: string }> =>
+    ipcRenderer.invoke('miniIde:repairStorageRecord'),
+  onMiniIdeUnavailable: (cb: (notice: MiniIdeUnavailable) => void): (() => void) => {
+    const listener = (_event: unknown, payload: unknown): void => {
+      if (isMiniIdeUnavailable(payload)) cb(payload)
+    }
+    ipcRenderer.on('miniIde:unavailable', listener)
+    return () => ipcRenderer.removeListener('miniIde:unavailable', listener)
+  },
   onPluginActivationFailed: (cb: (change: PluginActivationFailed) => void): (() => void) => {
     const listener = (_event: unknown, payload: unknown): void => {
       if (isPluginActivationFailed(payload)) cb(payload)
