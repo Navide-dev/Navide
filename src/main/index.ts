@@ -85,7 +85,7 @@ import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTr
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
 import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDialog } from './plugins/pluginLocalInstall'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
-import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
+import { AiCliDispatchDialogGate, aiCliDispatchDialogText } from './plugins/aiCliDispatch'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
 import {
   BackendPluginError,
@@ -5494,6 +5494,7 @@ frontendPluginManager.setPlansShellHandlers({ dispatchExecution: dispatchPlanExe
 const AI_CLI_DISPATCH_RESULT_TIMEOUT_MS = 60_000
 const pendingAiCliDispatches = new Map<string, { senderId: number; settle: (outcome: { ok: boolean; reason?: string }) => void }>()
 
+const aiCliDispatchDialogGate = new AiCliDispatchDialogGate()
 frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, parent, canDispatch }) => {
   const profile = (AI_CLI_PROFILES as Record<string, { label?: string }>)[agentKey]
   const { title, message, detail, buttons } = aiCliDispatchDialogText(
@@ -5501,8 +5502,16 @@ frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, 
     currentUiLocale(),
   )
   const options: Electron.MessageBoxOptions = { type: 'question', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true }
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  if (result.response !== 1) return null
+  // One dialog per package at a time; a request while one is open, or just
+  // after the user cancelled one, is declined without a dialog.
+  if (!aiCliDispatchDialogGate.begin(pluginId)) return null
+  let response = 0
+  try {
+    response = (parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)).response
+  } finally {
+    aiCliDispatchDialogGate.end(pluginId, response !== 1)
+  }
+  if (response !== 1) return null
   // The package may have been disabled or its grant changed while the dialog was open.
   if (!canDispatch()) return { ok: false, reason: 'unavailable' }
   const win = findMainWindowForWorkspace(workspacePath)

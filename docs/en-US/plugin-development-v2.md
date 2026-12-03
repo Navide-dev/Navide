@@ -3350,9 +3350,12 @@ catalog exposes only the Host-mediated AI CLI addresses below:
 lines, with no control characters other than tab and line feed, no
 whitespace other than space, tab and line feed, no format or
 default-ignorable character (zero-width space, bidi controls), no combining
-mark on a blank, no gap wider than eight columns (a tab counts eight), and
-never two blank lines in a row, so the whole prompt is visible in the
-confirmation dialog. Before anything is sent, the Host
+mark on a blank, no symbol that draws as blank space (U+2800, U+1D159) or
+unassigned code point, no gap wider than eight columns (a tab counts eight),
+and never two blank lines in a row, so the whole prompt is visible in the
+confirmation dialog. A prompt is a message, never a command: one whose first
+non-blank character is `!` or `/` (bash mode, slash commands) is refused with
+`INVALID_ARGUMENT`. Before anything is sent, the Host
 shows a native dialog naming the calling package id and the agent, with the
 prompt in full; Cancel is the default. When the user sends it, the workspace's
 main window reuses an idle pane of that agent or opens one, and types the
@@ -3360,7 +3363,9 @@ prompt into it. The call resolves with `{ok: true}`, or `{ok: false, reason}`
 (`no-window` when no main window is open for the workspace, `timeout` after 60
 seconds without an answer, or the pane's own failure such as
 `pane-spawn-failed`, `pane-exited` or `inject-failed`); a declined dialog is
-`USER_CANCELLED`. The `aiCli` disclosure on the install card says so. Navide
+`USER_CANCELLED`. A package has at most one such dialog open: a request while
+one is open, or within 3 seconds after the user cancelled one, is answered
+`USER_CANCELLED` with no dialog. The `aiCli` disclosure on the install card says so. Navide
 0.2.52 and older answer `METHOD_NOT_FOUND`.
 
 `aiCli.startSession` accepts an allowlisted `profileId`, terminal display

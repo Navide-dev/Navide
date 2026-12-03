@@ -27,6 +27,14 @@ const OTHER_SPACE = /[^\S \t\n]/u
 // BOM...) and a combining mark on a blank or at a line start render as
 // nothing, the same trick.
 const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?:^|[ \t\n])\p{M}/u
+// Symbols that draw as blank space (Braille pattern blank, musical null
+// notehead) and unassigned code points, which most fonts draw as nothing.
+const BLANK_GLYPH = /[\u2800\u{1D159}\p{Cn}]/u
+// A prompt is typed into the agent's input as a message. A leading `!` or `/`
+// would make it a command instead (Claude Code's bash mode, Aider's /run, the
+// CLIs' slash commands that change permissions or the model), so a package
+// could run what the dialog shows as a task.
+const COMMAND_PREFIX = /^[!/]/
 // A gap within a line wider than eight columns, a tab counting eight.
 const MAX_GAP_COLUMNS = 8
 
@@ -64,7 +72,8 @@ export function validateAiCliDispatchRequest(value: unknown): value is Record<st
     record.agentKey.length <= MAX_AGENT_KEY && Object.hasOwn(AI_CLI_PROFILES, record.agentKey) &&
     typeof record.prompt === 'string' && record.prompt.trim().length > 0 &&
     record.prompt.length <= AI_CLI_DISPATCH_MAX_PROMPT && !PROMPT_CONTROL.test(record.prompt) &&
-    !BLANK_RUN.test(record.prompt) && !OTHER_SPACE.test(record.prompt) && !INVISIBLE.test(record.prompt) && !hasWideGap(record.prompt) &&
+    !BLANK_RUN.test(record.prompt) && !OTHER_SPACE.test(record.prompt) && !INVISIBLE.test(record.prompt) && !BLANK_GLYPH.test(record.prompt) &&
+    !COMMAND_PREFIX.test(record.prompt.trimStart()) && !hasWideGap(record.prompt) &&
     record.prompt.split('\n').length <= AI_CLI_DISPATCH_MAX_LINES
 }
 
@@ -108,5 +117,35 @@ export function aiCliDispatchDialogText(
     message: strings.message(revealUnsafeLineText(prompt.pluginName), revealUnsafeLineText(prompt.agentLabel)),
     detail: `${strings.detailLead}\n\n${revealInvisibleText(prompt.text)}`,
     buttons: [...strings.buttons],
+  }
+}
+
+/** Cooldown after the user cancels a dispatch dialog. */
+export const AI_CLI_DISPATCH_CANCEL_COOLDOWN_MS = 3_000
+
+/** At most one dispatch dialog per package at a time, and none for a short
+ *  while after the user cancelled one, so a package cannot stack dialogs or
+ *  reopen one the moment it is dismissed. `begin` answers false when the
+ *  request must be declined without a dialog. */
+export class AiCliDispatchDialogGate {
+  private readonly open = new Set<string>()
+  private readonly cooldownUntil = new Map<string, number>()
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  begin(pluginId: string): boolean {
+    if (this.open.has(pluginId)) return false
+    const until = this.cooldownUntil.get(pluginId)
+    if (until !== undefined) {
+      if (this.now() < until) return false
+      this.cooldownUntil.delete(pluginId)
+    }
+    this.open.add(pluginId)
+    return true
+  }
+
+  end(pluginId: string, cancelled: boolean): void {
+    this.open.delete(pluginId)
+    if (cancelled) this.cooldownUntil.set(pluginId, this.now() + AI_CLI_DISPATCH_CANCEL_COOLDOWN_MS)
   }
 }
