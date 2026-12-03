@@ -5876,7 +5876,9 @@ export function registerPluginIpc(
 
   manager.setPluginAgentActionHandler?.((request) =>
     answerPluginAgentAction(request, {
-      isBuiltin: (pluginId) => BUILTIN_PLUGIN_NAMES.has(pluginId) || isReservedPluginId(pluginId),
+      // The same rule as the user's stops (stoppableId): a Marketplace navide.*
+      // package with a backend is not a bundled plugin; the four bundled ones are.
+      isBuiltin: (pluginId) => !stoppableId(pluginId),
       installedVersion: (pluginId) => {
         const installed = manager.listInstalledPackages().find((pkg) => pkg.id === pluginId)
         return installed?.provenance === 'official-registry' ? installed.packageVersion ?? null : null

@@ -11724,7 +11724,7 @@ describe('first-party Git private bridge', () => {
   it('hands aiCli.dispatch to the Host adapter, which answers or declines it', async () => {
     const { mgr, view } = await openGitView()
     mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
-    const handler = vi.fn(async () => ({ ok: true }) as { ok: boolean; reason?: string } | null)
+    const handler = vi.fn(async (_request: Record<string, unknown>) => ({ ok: true }) as { ok: boolean; reason?: string } | null)
     mgr.setAiCliDispatchHandler(handler)
 
     await expect(publicCall(view, 'aiCli', 'dispatch', { agentKey: 'codex', prompt: 'Run the tests.\nThen report.' }, 'dispatch-ok'))
