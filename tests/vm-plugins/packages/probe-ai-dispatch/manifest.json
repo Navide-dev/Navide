@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "apiVersion": "^1.5.0",
+  "id": "vmprobe.probe-ai-dispatch",
+  "name": "Probe AI Dispatch",
+  "version": "1.0.0",
+  "publisher": "vmprobe",
+  "engines": {
+    "navide": ">=0.2.53"
+  },
+  "permissions": {
+    "system": [
+      "ui",
+      "aiCli"
+    ]
+  },
+  "marketplace": {
+    "description": "VM acceptance probe (P6): handing a task to an agent pane asks every time.",
+    "license": "MIT"
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "main",
+        "kind": "custom",
+        "location": "main",
+        "title": "Probe AI Dispatch",
+        "entry": "frontend/main/index.html"
+      }
+    ]
+  },
+  "backend": {
+    "entry": "backend/probe",
+    "protocolVersion": 1,
+    "activation": "startup",
+    "methods": [
+      "probe.plan",
+      "probe.step",
+      "probe.save"
+    ]
+  }
+}

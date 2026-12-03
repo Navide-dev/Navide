@@ -25,10 +25,11 @@ Nothing here talks to a real model, chat service or account:
 | `host/restart-app.sh` | VM host | Quit the app the way a person does, check nothing is left, start it again |
 | `host/load-sampler.sh`, `host/load-supervisor.sh` | VM host | Record the host load; pause and resume the VM around load spikes |
 | `host/collect.sh` | VM host | Copy the evidence out before the revert |
+| `host/plugin-accept.sh`, `host/plugin-matrix.py` | VM host | The third-party plugin acceptance round and its capability × platform table ([vm-plugin-acceptance.md](../../docs/en-US/vm-plugin-acceptance.md)) |
 | `host/macos-base.sh`, `host/macos-up.sh`, `host/macos-smoke.sh` | VM host | macOS: build the clean tart base once; install the dmg and start the app; one timed smoke round |
 | `host/replay-verdicts.py` | anywhere | Re-judge an earlier round's `results.jsonl` with the current rules, no VM |
 | `guest/` | guest (`~/wh`) | The test scripts. Python 3.12 standard library only, plus PowerShell on Windows |
-| `replay/`, `tests/` | anywhere | Hints for replaying a round; unit tests of `guest/verdicts.py` |
+| `replay/`, `tests/` | anywhere | Hints for replaying a round; unit tests of `guest/verdicts.py` and `host/plugin-matrix.py` |
 
 The guest working folder is always `~/wh` (`%USERPROFILE%\wh` on Windows).
 
