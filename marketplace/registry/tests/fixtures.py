@@ -147,3 +147,11 @@ def without_sites(entries: list[dict]) -> list[dict]:
     """Scanner 1.2.0 report entries without their additive ``sites``, so an
     assertion written for a 1.1.0 report keeps its expected value."""
     return [{key: value for key, value in entry.items() if key != "sites"} for entry in entries]
+
+
+def strip_copy_script(html: str) -> str:
+    """Drop the detail page's one allowed script (the hashed Copy buttons), so a
+    test can still prove nothing else on the page carries script."""
+    from registry.copy_button import COPY_SCRIPT
+
+    return html.replace(f"<script>{COPY_SCRIPT}</script>", "")
