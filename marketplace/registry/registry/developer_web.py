@@ -446,10 +446,20 @@ def register_developer_routes(router: APIRouter, *, page, guarded, require_viewe
             try:
                 if action == "revoke":
                     return qualification.revoke(session, member_id, actor=actor, reason=reason)
-                return qualification.decide(session, member_id, approve=action == "approve", actor=actor, reason=reason)
+                row = qualification.decide(session, member_id, approve=action == "approve", actor=actor, reason=reason)
             except qualification.QualificationError as exc:
                 status = 404 if exc.code == "NOT_FOUND" else 409 if exc.code in ("NOT_PENDING", "NOT_APPROVED") else 400
                 raise _error(status, exc.code, exc.message) from exc
+            review_notify.notify_decision(
+                request,
+                session,
+                review_notify.DEVELOPER,
+                "for your Navide Cloud account",
+                member_id=member_id,
+                approved=row.status == qualification.APPROVED,
+                reason=row.reason,
+            )
+            return row
 
     # The action is bound by a factory, never a parameter FastAPI could read
     # from the query string.

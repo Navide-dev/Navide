@@ -548,6 +548,7 @@ def register_testplace_routes(
             )
         except testplace.TestplaceError as exc:
             raise _http(exc) from exc
+        review_notify.notify_code_decision(request, session, row)
         return code_view(session, row)
 
     @app.get("/api/admin/testplace/promotions")
@@ -620,6 +621,15 @@ def register_testplace_routes(
                 )
         except testplace.TestplaceError as exc:
             raise _http(exc) from exc
+        review_notify.notify_decision(
+            request,
+            session,
+            review_notify.PROMOTION,
+            f"{extension.identity}@{version}",
+            extension=extension,
+            approved=approve,
+            reason=reason,
+        )
         return {
             "version": version,
             "promotion_status": rows[0].promotion_status,

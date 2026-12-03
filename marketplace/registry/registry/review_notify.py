@@ -7,6 +7,12 @@ submission time and the admin page link. One daemon worker sends from a
 bounded queue after the submission committed; the same item is emailed at
 most once an hour, a full queue drops the email, and a failure is logged and
 never reaches the submitter or the review itself.
+
+With decision emails turned on (Settings.decision_notify), the same worker
+also tells the developer the outcome of each review: approved or returned,
+the reason of a return, and the developer page link. The address is the
+contact email of the namespace owner's developer application; an
+admin-created namespace has no owner account and gets no email.
 """
 
 from __future__ import annotations
@@ -35,6 +41,14 @@ KINDS: dict[str, tuple[str, str]] = {
     DEVELOPER: ("developer application", "/admin/developers"),
 }
 
+# kind -> label of the decision email; the developer page is per kind.
+DECISION_LABELS: dict[str, str] = {
+    VERSION: "listing version",
+    TESTPLACE_CODE: "Testplace public code",
+    PROMOTION: "Testplace promotion",
+    DEVELOPER: "developer application",
+}
+
 _TAIPEI = timezone(timedelta(hours=8))
 REPEAT_WINDOW_SECONDS = 3600
 QUEUE_SIZE = 100
@@ -44,12 +58,16 @@ Sender = Callable[[str, str, str, str], None]
 
 
 class ReviewNotifier:
-    def __init__(self, *, to: str, sender_address: str, admin_base: str, send: Sender) -> None:
+    def __init__(
+        self, *, to: str, sender_address: str, admin_base: str, send: Sender, decisions: bool = False
+    ) -> None:
         self.to = to
         self.sender_address = sender_address
         self.admin_base = admin_base
+        self.decisions = decisions
         self._send = send
-        self._queue: queue.Queue[tuple[str, str, datetime | None]] = queue.Queue(maxsize=QUEUE_SIZE)
+        # (to, subject, body, kind, item): the email is built when queued.
+        self._queue: queue.Queue[tuple[str, str, str, str, str]] = queue.Queue(maxsize=QUEUE_SIZE)
         self._recent: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
         self._worker: threading.Thread | None = None
@@ -64,26 +82,45 @@ class ReviewNotifier:
             # already bounds them), so only the other kinds are de-duplicated.
             if kind != DEVELOPER and (kind, item) in self._recent:
                 return False
-            try:
-                self._queue.put_nowait((kind, item, submitted_at))
-            except queue.Full:
-                _log.warning("review notify dropped: queue full, kind=%s item=%s", kind, item)
+            subject, body = self.message(kind, item, submitted_at)
+            if not self._enqueue_locked(self.to, subject, body, kind, item):
                 return False
             self._recent[(kind, item)] = now
-            if self._worker is None:
-                self._worker = threading.Thread(target=self._run, name="review-notify", daemon=True)
-                self._worker.start()
+        return True
+
+    def decided(self, kind: str, item: str, *, to: str | None, approved: bool, reason: str | None = None,
+                page: str = "") -> bool:
+        """Queue the email that tells the developer at `to` how the review of
+        one item ended. False when skipped: decision emails are off, there is
+        no address, or the queue is full. Each decision is emailed once."""
+        if not self.decisions or not to:
+            return False
+        subject, body = self.decision_message(kind, item, approved=approved, reason=reason, page=page)
+        with self._lock:
+            return self._enqueue_locked(to, subject, body, kind, item)
+
+    def _enqueue_locked(self, to: str, subject: str, body: str, kind: str, item: str) -> bool:
+        try:
+            self._queue.put_nowait((to, subject, body, kind, item))
+        except queue.Full:
+            _log.warning("review notify dropped: queue full, kind=%s item=%s", kind, item)
+            return False
+        if self._worker is None:
+            self._worker = threading.Thread(target=self._run, name="review-notify", daemon=True)
+            self._worker.start()
         return True
 
     def _run(self) -> None:
         while True:
-            kind, item, submitted_at = self._queue.get()
-            self.send_now(kind, item, submitted_at)
+            self._deliver(*self._queue.get())
 
     def send_now(self, kind: str, item: str, submitted_at: datetime | None = None) -> bool:
+        subject, body = self.message(kind, item, submitted_at)
+        return self._deliver(self.to, subject, body, kind, item)
+
+    def _deliver(self, to: str, subject: str, body: str, kind: str, item: str) -> bool:
         try:
-            subject, body = self.message(kind, item, submitted_at)
-            self._send(self.sender_address, self.to, subject, body)
+            self._send(self.sender_address, to, subject, body)
             return True
         except Exception as exc:  # never let the email affect the submission
             _log.warning("review notify failed: kind=%s item=%s error=%s", kind, item, _error_code(exc))
@@ -91,7 +128,7 @@ class ReviewNotifier:
 
     def message(self, kind: str, item: str, submitted_at: datetime | None) -> tuple[str, str]:
         label, path = KINDS[kind]
-        item = "".join(ch for ch in item if ch.isprintable())[:200]
+        item = _line(item)
         at = submitted_at or datetime.now(timezone.utc)
         if at.tzinfo is None:
             at = at.replace(tzinfo=timezone.utc)
@@ -108,6 +145,30 @@ class ReviewNotifier:
             ]
         )
         return subject, body
+
+    def decision_message(
+        self, kind: str, item: str, *, approved: bool, reason: str | None, page: str
+    ) -> tuple[str, str]:
+        label = DECISION_LABELS[kind]
+        item = _line(item)
+        outcome = "Approved" if approved else "Returned"
+        subject = f"[Navide Registry] {outcome}: {label} {item}"
+        lines = [
+            f"Your {label} was {'approved' if approved else 'returned'} by Navide Marketplace review.",
+            "",
+            f"Item: {item}",
+        ]
+        if not approved and reason:
+            # Line breaks in the reason stay in the body only, one line each.
+            lines.append("Reason:")
+            lines.extend(f"  {_line(part, 1000)}" for part in reason.splitlines() if part.strip())
+        lines.extend([f"Details: {self.admin_base}{page}", ""])
+        return subject, "\n".join(lines)
+
+
+def _line(text: str, limit: int = 200) -> str:
+    """One printable line: header and line injection cannot pass through."""
+    return "".join(ch for ch in text if ch.isprintable())[:limit]
 
 
 def _error_code(exc: Exception) -> str:
@@ -156,6 +217,7 @@ def from_settings(settings: Settings, send: Sender | None = None) -> ReviewNotif
         sender_address=settings.review_notify_from,
         admin_base=admin_base,
         send=send or ses_sender(settings.ses_region),
+        decisions=settings.decision_notify,
     )
 
 
@@ -164,3 +226,64 @@ def notify(request: object, kind: str, item: str) -> None:
     notifier = getattr(request.app.state.registry, "review_notifier", None)  # type: ignore[attr-defined]
     if notifier is not None:
         notifier.pending(kind, item)
+
+
+def developer_email(session: object, member_id: str | None) -> str | None:
+    """The contact email of the account's developer application, if any."""
+    if not member_id:
+        return None
+    from .models import DeveloperQualification
+
+    row = session.get(DeveloperQualification, member_id)  # type: ignore[attr-defined]
+    email = (row.application or {}).get("contact_email") if row is not None else None
+    return email.strip() if isinstance(email, str) and email.strip() else None
+
+
+def notify_decision(
+    request: object,
+    session: object,
+    kind: str,
+    item: str,
+    *,
+    extension: object | None = None,
+    member_id: str | None = None,
+    approved: bool,
+    reason: str | None = None,
+) -> None:
+    """Email the developer the outcome of one review, if decision emails are
+    on. The owner is the extension's namespace owner, or `member_id` for a
+    developer application. Never raises: the decision already committed."""
+    notifier = getattr(request.app.state.registry, "review_notifier", None)  # type: ignore[attr-defined]
+    if notifier is None or not notifier.decisions:
+        return
+    try:
+        page = "/developer"
+        if extension is not None:
+            from .models import Publisher
+
+            publisher = session.get(Publisher, extension.publisher_id)  # type: ignore[attr-defined]
+            member_id = publisher.navide_member_id if publisher is not None else None
+            page = f"/publisher/{publisher.name}" if publisher is not None else ""
+        notifier.decided(
+            kind, item, to=developer_email(session, member_id), approved=approved, reason=reason, page=page
+        )
+    except Exception as exc:  # the decision stands whatever the email does
+        _log.warning("decision notify failed: kind=%s item=%s error=%s", kind, item, _error_code(exc))
+
+
+def notify_code_decision(request: object, session: object, code: object) -> None:
+    """notify_decision for a reviewed Testplace public code."""
+    from .models import Extension
+
+    extension = session.get(Extension, code.extension_id)  # type: ignore[attr-defined]
+    if extension is None:
+        return
+    notify_decision(
+        request,
+        session,
+        TESTPLACE_CODE,
+        extension.identity,
+        extension=extension,
+        approved=code.review_status == "approved",
+        reason=code.review_reason,
+    )
