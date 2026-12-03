@@ -92,6 +92,26 @@ describe('createPluginStorageMigrationGate', () => {
     expect(failing.onFailure).toHaveBeenCalledWith('2.0.0', 'disk failure', { status: 'unavailable' })
   })
 
+  it('hands a thrown migration error to onFailure, the way the Git gate logs it', async () => {
+    // Git's gate opens Git whatever happens, so onFailure is the only place
+    // the reason reaches main.log; the stat line alone says just "unavailable".
+    const lines: string[] = []
+    const ensure = createPluginStorageMigrationGate({
+      pluginId: 'navide.git',
+      store: { assertSnapshotReadable: vi.fn() } as unknown as PluginStorageStore,
+      lifecycle: { sourceFor: () => null, rememberActive: () => true },
+      verifyActiveSnapshot: false,
+      log: (line) => lines.push(line),
+      onFailure: (_version, reason) => lines.push(`[git] storage migration failed: ${reason}`),
+      migrate: async () => { throw new Error('EACCES: plugin-storage-v2 is read-only') },
+    })
+    await expect(ensure('1.0.3')).resolves.toEqual({ status: 'unavailable' })
+    expect(lines).toEqual([
+      '[git] storage migration failed: EACCES: plugin-storage-v2 is read-only',
+      '[plugin-migration] plugin=navide.git version=1.0.3 path=legacy moved=no outcome=unavailable',
+    ])
+  })
+
   it('never publishes ready when the lifecycle record cannot be persisted', async () => {
     const f = fixture({ source: previous, remember: false })
     await expect(f.ensure('2.0.0')).resolves.toEqual({ status: 'recovery' })

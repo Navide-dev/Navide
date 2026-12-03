@@ -3403,6 +3403,7 @@ const ensureGitStorage = createPluginStorageMigrationGate({
   lifecycle: gitStorageLifecycle,
   verifyActiveSnapshot: false,
   log: infoMain,
+  onFailure: (_packageVersion, reason) => warnMain(`[git] storage migration failed: ${reason}`),
   migrate: async (packageVersion, sourceSnapshot) => {
     const migration = await migrateBundledGitPreferences(pluginStorageStore, {
       packageVersion,
