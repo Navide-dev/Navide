@@ -3089,6 +3089,8 @@ def _register_workspace_and_backfill(workspace_path: str) -> None:
     if not plans_plugin_disabled() and not plans_handoff_claimed("plans.provisioning"):
         ensure_plan_assets(workspace_path)
     plugin_host_events.on_workspace_opened(workspace_path)
+    # Read-only history statistics, once per workspace, off this thread.
+    plan_history_migration.survey_on_open(workspace_path)
     # Start watching for disk changes here rather than waiting for the GitPane's
     # first `git.status`: the watcher is the only catch-all writer of the
     # preview record, and until this call it never saw a workspace nobody had

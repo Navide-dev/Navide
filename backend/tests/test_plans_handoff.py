@@ -182,3 +182,57 @@ def test_workspace_opened_is_sent_once_per_workspace(monkeypatch: pytest.MonkeyP
     plugin_host_events.on_workspace_opened("")
     assert sent == [("workspace.opened", "/work/a", {}), ("workspace.opened", "/work/b", {})]
     plugin_host_events._opened.clear()  # noqa: SLF001
+
+
+def test_the_open_survey_runs_once_per_workspace_in_the_background(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[str] = []
+    monkeypatch.setattr(plan_history_migration, "_start", started.append)
+    plan_history_migration.survey_on_open("/work/a")
+    plan_history_migration.survey_on_open("/work/a")
+    plan_history_migration.survey_on_open("/work/b")
+    plan_history_migration.survey_on_open("")
+    assert started == ["/work/a", "/work/b"]
+
+
+def test_registering_a_workspace_starts_the_survey(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _register_workspace(monkeypatch, tmp_path)
+    surveyed: list[str] = []
+    monkeypatch.setattr(plan_history_migration, "survey_on_open", surveyed.append)
+    app._register_workspace_and_backfill(str(tmp_path))  # noqa: SLF001
+    assert surveyed == [str(tmp_path)]
+
+
+def test_the_survey_logs_statistics_and_changes_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture,
+) -> None:
+    plan = _plan_with_history(tmp_path)
+    history = plan_versions.history_dir_for(plan)
+    before = {path.name: path.read_bytes() for path in history.iterdir()}
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.plan_history_migration"):
+        plan_history_migration._survey(str(tmp_path))  # noqa: SLF001
+    assert "plan history survey for" in caplog.text
+    assert "dirs=1 versions=2 indexed=1 legacy=1 unreadable=0" in caplog.text
+    assert {path.name: path.read_bytes() for path in history.iterdir()} == before
+    # A survey never decides the handoff.
+    assert str(tmp_path) not in plan_history_migration._results  # noqa: SLF001
+
+
+def test_the_survey_skips_a_workspace_without_history(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.plan_history_migration"):
+        plan_history_migration._survey(str(tmp_path))  # noqa: SLF001
+    assert caplog.text == ""
+    assert not (tmp_path / ".agent-team").exists()
+
+
+def test_a_failed_survey_only_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    def broken(_workspace: str) -> dict[str, Any]:
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(plan_history_migration, "check_history", broken)
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.plan_history_migration"):
+        plan_history_migration._survey(str(tmp_path))  # noqa: SLF001
+    assert "plan history survey failed" in caplog.text

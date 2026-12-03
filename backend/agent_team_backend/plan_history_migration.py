@@ -14,6 +14,10 @@ Plans package claims ``plans.history`` *and* the check passed. A failed check
 keeps core snapshotting the old way. The check is read-only, so it can run any
 number of times; a success is remembered for the life of the process, a
 failure is retried after :data:`RETRY_AFTER_S`.
+
+The same check also runs once when a workspace opens (:func:`survey_on_open`),
+in the background and only to log statistics, so the state of existing
+histories is known before any Plans package takes them over.
 """
 
 from __future__ import annotations
@@ -35,6 +39,8 @@ RETRY_AFTER_S = 600.0
 _lock = threading.Lock()
 #: workspace path -> (passed, monotonic time of the check)
 _results: dict[str, tuple[bool, float]] = {}
+#: Workspaces surveyed at open in this backend process (survey_on_open).
+_surveyed: set[str] = set()
 
 
 def plugin_owns_history(workspace_path: str) -> bool:
@@ -79,6 +85,47 @@ def ensure_migrated(workspace_path: str) -> bool:
     return passed
 
 
+def survey_on_open(workspace_path: str) -> None:
+    """Workspace registration funnel: run the same read-only check once per
+    workspace per backend process, on a background thread, to gather how the
+    existing histories look before any handoff. It only logs; it never decides
+    the handoff (:func:`ensure_migrated` does) and never touches the core
+    snapshots."""
+    if not workspace_path:
+        return
+    with _lock:
+        if workspace_path in _surveyed:
+            return
+        _surveyed.add(workspace_path)
+    _start(workspace_path)
+
+
+def _start(workspace_path: str) -> None:
+    threading.Thread(
+        target=_survey, args=(workspace_path,), name="plan-history-survey", daemon=True,
+    ).start()
+
+
+def _survey(workspace_path: str) -> None:
+    try:
+        summary = check_history(workspace_path)
+    except Exception as err:  # noqa: BLE001 — a survey only ever logs
+        log.warning("plan history survey failed for %s: %s", workspace_path, err)
+        return
+    if summary["dirs"] == 0 and summary["unreadable"] == 0:
+        return  # no history in this workspace: nothing to report
+    log.info(
+        "plan history survey for %s: %s dirs=%d versions=%d indexed=%d legacy=%d unreadable=%d",
+        workspace_path,
+        "readable" if summary["unreadable"] == 0 else "not readable",
+        summary["dirs"],
+        summary["versions"],
+        summary["indexed"],
+        summary["legacy"],
+        summary["unreadable"],
+    )
+
+
 def check_history(workspace_path: str) -> dict[str, Any]:
     """Read-only survey of every plan history directory in the workspace."""
     root = Path(workspace_path)
@@ -109,3 +156,4 @@ def check_history(workspace_path: str) -> dict[str, Any]:
 def _reset_for_tests() -> None:
     with _lock:
         _results.clear()
+        _surveyed.clear()
