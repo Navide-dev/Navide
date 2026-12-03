@@ -10343,6 +10343,7 @@
       "desc": "Al desactivarlo se desconectan todas las plataformas al instante."
     },
     "single-receiver-hint": "Este bot solo puede entregar mensajes a un programa. Si Claude Code --channels u otro programa de bots también lo usa, se robarán los mensajes entre sí.",
+    "plugin-hint": "Lo proporciona el plugin de Navide {plugin}, que envía y recibe los mensajes de este bot en tu nombre. Lo que llega se marca como contenido externo y las solicitudes de permiso solo se pueden aprobar en este ordenador.",
     "section": {
       "platforms": "Plataformas"
     },
@@ -11941,6 +11942,7 @@
       "agentNotify": "Puede enviar notificaciones a los paneles de agente de este proyecto cuando lo actives en Ajustes; llegan como datos, nunca como instrucciones",
       "gitAccounts": "Puede hacer push y pull con las cuentas de Git que guardaste en Navide después de que permitas cada cuenta; Navide envía las solicitudes, así que nunca ve el token",
       "share": "Puede publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y enviar sus enlaces a tus chats; Navide te pregunta antes de cada publicación y muestra lo que encontró su análisis de credenciales",
+      "channelAdapters": "Puede enviar y recibir mensajes de {platforms} en tu nombre: entrega los mensajes del chat a los paneles de agente que vincules y lee lo que esos paneles responden. Decide quién habla en esos chats, por lo que las solicitudes de permiso no se pueden aprobar desde ellos",
       "secrets": "Guarda sus propias claves de API y tokens cifrados en este equipo; Navide nunca los sube ni los muestra",
       "ui": "Muestra sus propias vistas",
       "agentTools": "Ofrece herramientas que los agents pueden llamar ({read} de solo lectura, {write} de escritura)",

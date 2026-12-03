@@ -122,7 +122,13 @@ def chunk_discord(text: str, limit: int = 2000, max_lines: int = DISCORD_MAX_LIN
 def chunk_for(platform: str, text: str) -> list[str]:
     if platform == "discord":
         return chunk_discord(text)
-    return chunk_text(text, TEXT_LIMITS.get(platform, 4000))
+    limit = TEXT_LIMITS.get(platform)
+    if limit is None:
+        from .registry import plugin_platform
+
+        spec = plugin_platform(platform)
+        limit = spec.text_limit if spec is not None else 4000
+    return chunk_text(text, limit)
 
 
 # --- Telegram HTML -----------------------------------------------------------

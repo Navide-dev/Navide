@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import type { ChannelAllowEntry, ChannelPairingRequest, ChannelPlatform } from '../../composables/useChannels'
-import { channelPlatform } from '../../platform/channels'
+import { channelPlatform, channelPlatformLabel } from '../../platform/channels'
 
 /**
  * Who may talk to panes through a bot: pairing requests waiting for approval and
@@ -48,7 +48,7 @@ function formatTime(ts: number | null | undefined): string {
       <span class="ch-mark" aria-hidden="true">{{ badgeOf(req.platform) }}</span>
       <div class="ch-item-text">
         <span class="ch-item-name" v-truncate>{{ req.sender_name || req.sender_id }}</span>
-        <span class="ch-item-meta" v-truncate><template v-if="whereOf">{{ t(`channels.platform.${req.platform}`) }} · <span data-testid="pairing-bot">{{ whereOf(req.platform, req.account) }}</span> · </template><span data-testid="pairing-source">{{ sourceLabel(req.source ?? 'pairing') }}</span> · {{ formatTime(req.created_at) }}</span>
+        <span class="ch-item-meta" v-truncate><template v-if="whereOf">{{ channelPlatformLabel(t, req.platform) }} · <span data-testid="pairing-bot">{{ whereOf(req.platform, req.account) }}</span> · </template><span data-testid="pairing-source">{{ sourceLabel(req.source ?? 'pairing') }}</span> · {{ formatTime(req.created_at) }}</span>
       </div>
       <code class="ch-code">{{ req.code }}</code>
       <div class="ch-actions">
@@ -60,7 +60,7 @@ function formatTime(ts: number | null | undefined): string {
       <span class="ch-mark" aria-hidden="true">{{ badgeOf(entry.platform) }}</span>
       <div class="ch-item-text">
         <span class="ch-item-name" v-truncate>{{ entry.sender_name || entry.sender_id }}<span v-if="entry.shared" class="ch-item-badge" data-testid="allow-shared">{{ t('channels.allow.shared') }}</span></span>
-        <span class="ch-item-meta" v-truncate><template v-if="whereOf">{{ t(`channels.platform.${entry.platform}`) }} · <span data-testid="allow-bot">{{ whereOf(entry.platform, entry.account) }}</span> · </template>{{ entry.sender_id }} · <span data-testid="allow-source">{{ sourceLabel(entry.source) }}</span> · <span data-testid="allow-added">{{ formatTime(entry.added_at) || '—' }}</span></span>
+        <span class="ch-item-meta" v-truncate><template v-if="whereOf">{{ channelPlatformLabel(t, entry.platform) }} · <span data-testid="allow-bot">{{ whereOf(entry.platform, entry.account) }}</span> · </template>{{ entry.sender_id }} · <span data-testid="allow-source">{{ sourceLabel(entry.source) }}</span> · <span data-testid="allow-added">{{ formatTime(entry.added_at) || '—' }}</span></span>
         <span v-if="entry.shared" class="ch-item-warn" data-testid="allow-shared-hint">{{ t('channels.allow.shared-hint') }}</span>
       </div>
       <div class="ch-actions">

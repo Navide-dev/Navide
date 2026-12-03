@@ -340,6 +340,67 @@ class ManifestV2Contributes(ManifestV2Model):
         return self
 
 
+_CHANNEL_TEXT_RE = r"^[^\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]+$"
+CHANNEL_REQUIRED_METHODS = ("channel.start", "channel.stop", "channel.send")
+CHANNEL_REQUIRED_EVENTS = ("channel.inbound", "channel.status")
+
+
+class ManifestV2ChannelField(ManifestV2Model):
+    key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    label: str = Field(min_length=1, max_length=60, pattern=_CHANNEL_TEXT_RE)
+    secret: bool | None = None
+    optional: bool | None = None
+
+    @field_validator("key")
+    @classmethod
+    def _check_key(cls, value: str) -> str:
+        if value in ("account", "name", "secret_hint"):
+            raise ValueError("is a key Navide keeps for itself")
+        return value
+
+
+class ManifestV2ChannelCredential(ManifestV2Model):
+    fields: list[ManifestV2ChannelField] = Field(min_length=1, max_length=8)
+
+    @field_validator("fields")
+    @classmethod
+    def _check_unique(cls, value: list[ManifestV2ChannelField]) -> list[ManifestV2ChannelField]:
+        keys = [field.key for field in value]
+        if len(set(keys)) != len(keys):
+            raise ValueError("must contain unique keys")
+        return value
+
+
+class ManifestV2ChannelCapabilities(ManifestV2Model):
+    edit: bool | None = None
+    typing: bool | None = None
+
+
+class ManifestV2ChannelAdapter(ManifestV2Model):
+    """One chat platform the backend speaks (API 1.5.0, channelAdapters.ts)."""
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")
+    displayName: str = Field(min_length=1, max_length=40, pattern=_CHANNEL_TEXT_RE)
+    hosts: list[str] = Field(min_length=1, max_length=8)
+    textLimit: int | None = Field(default=None, ge=200, le=65536)
+    capabilities: ManifestV2ChannelCapabilities | None = None
+    credential: ManifestV2ChannelCredential
+
+    @field_validator("hosts")
+    @classmethod
+    def _check_hosts(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value) or any("*" in host or host != host.lower() for host in value):
+            raise ValueError("must contain unique lowercase hosts and no wildcard")
+        return value
+
+    @field_validator("textLimit", mode="before")
+    @classmethod
+    def _reject_bool_limit(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("must be an integer")
+        return value
+
+
 class ManifestV2Backend(ManifestV2Model):
     entry: str = Field(min_length=1)
     protocolVersion: Literal[1]
@@ -356,6 +417,9 @@ class ManifestV2Backend(ManifestV2Model):
     # grants it only to a navide.* package from the Official Registry or the
     # App bundle; any other package is accepted, warned about, and sandboxed.
     sandbox: Literal["none"] | None = None
+    # API 1.5.0 / Navide 0.2.53+; cross-checked against methods, events and
+    # permissions.network in ManifestV2._check_channel_adapters.
+    channelAdapters: list[ManifestV2ChannelAdapter] | None = Field(default=None, min_length=1, max_length=4)
 
     @field_validator("provides")
     @classmethod
@@ -742,6 +806,7 @@ class ManifestV2(ManifestV2Model):
             raise ValueError("publisher must match id namespace")
         self._check_commands()
         self._check_contributed_extras()
+        self._check_channel_adapters()
         return self
 
     def _check_contributed_extras(self) -> None:
@@ -770,6 +835,35 @@ class ManifestV2(ManifestV2Model):
             for index, entry in enumerate(getattr(contributes, field) or []):
                 if entry.command not in commands:
                     raise ValueError(f"contributes.{field}[{index}].command {entry.command!r} is not one of contributes.commands")
+
+    def _check_channel_adapters(self) -> None:
+        adapters = self.backend.channelAdapters if self.backend is not None else None
+        if not adapters:
+            return
+        network = self.permissions.network
+        if network is None or getattr(network, "backend", None) is not True:
+            raise ValueError("backend.channelAdapters needs permissions.network.backend: true")
+        methods = set(self.backend.methods or [])
+        events = set(self.backend.events or [])
+        for name in CHANNEL_REQUIRED_METHODS:
+            if name not in methods:
+                raise ValueError(f"backend.channelAdapters needs {name!r} in backend.methods")
+        for name in CHANNEL_REQUIRED_EVENTS:
+            if name not in events:
+                raise ValueError(f"backend.channelAdapters needs {name!r} in backend.events")
+        declared = set(network.hosts)
+        ids: set[str] = set()
+        for index, adapter in enumerate(adapters):
+            if adapter.id in ids:
+                raise ValueError(f"backend.channelAdapters[{index}].id {adapter.id!r} is repeated")
+            ids.add(adapter.id)
+            for host in adapter.hosts:
+                if host not in declared:
+                    raise ValueError(f"backend.channelAdapters[{index}].hosts {host!r} is not in permissions.network.hosts")
+            caps = adapter.capabilities
+            for flag, method in (("edit", "channel.edit"), ("typing", "channel.typing")):
+                if caps is not None and getattr(caps, flag) is True and method not in methods:
+                    raise ValueError(f"backend.channelAdapters[{index}].capabilities.{flag} needs {method!r} in backend.methods")
 
     def _check_commands(self) -> None:
         contributes = self.contributes

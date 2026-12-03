@@ -30,7 +30,7 @@ from .. import prompt_skills
 from ..db_executor import run_in_db_thread
 from . import redact
 from .base import Location
-from .registry import PLATFORMS
+from .registry import PLATFORMS, PLUGIN_PLATFORM_PREFIX
 from .store import DEFAULT_VERBOSITY, VERBOSITIES, Binding
 from .text import chunk_for
 
@@ -325,7 +325,8 @@ _STATUS_WORDS = {  # display status -> its STRINGS key
     "running": "status_running", "starting": "status_running", "awaiting": "status_awaiting",
     "idle": "status_idle", "exited": "status_ended", "stopped": "status_ended", "error": "status_error",
 }
-_PLATFORM_PREFIXES = tuple(f"{p}:" for p in PLATFORMS)
+# A plugin platform's sender (``ext.<plugin>.<adapter>:alice``) is a chat sender too.
+_PLATFORM_PREFIXES = (*(f"{p}:" for p in PLATFORMS), PLUGIN_PLATFORM_PREFIX)
 
 
 # --- pure helpers --------------------------------------------------------------

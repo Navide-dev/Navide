@@ -15,6 +15,7 @@ import SettingsSection from './SettingsSection.vue'
 import SettingsCard from './SettingsCard.vue'
 import SettingRow from './SettingRow.vue'
 import type { useBackend } from '../../composables/useBackend'
+import { channelPlatformLabel } from '../../platform/channels'
 
 // Same rule as the backend (local_accounts._TOKEN_RUN): a field holding a run
 // this long of token characters is a credential a source put in a name, and
@@ -130,7 +131,7 @@ const botRows = computed<Row[]>(() => {
   if (!bots?.available) return []
   return (bots.items ?? []).map((b) => ({
     key: `bot:${b.platform}:${b.account}`,
-    title: [safeText(b.platform) && t(`channels.platform.${b.platform}`), safeText(b.name)].filter(Boolean).join(' · '),
+    title: [safeText(b.platform) && channelPlatformLabel(t, b.platform), safeText(b.name)].filter(Boolean).join(' · '),
     detail: '',
     state: b.state === 'connected' ? 'ok' : b.state === 'error' ? 'warn' : 'off',
     stateText: t(`settings.localAccounts.state.${b.state}`),

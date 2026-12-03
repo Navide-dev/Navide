@@ -1,7 +1,7 @@
 import { computed, ref, watch, type InjectionKey } from 'vue'
 import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import type { useBackend } from './useBackend'
-import type { ChannelPlatform } from '../platform/channels'
+import { setPluginChannelPlatforms, type ChannelPlatform, type PluginChannelDescriptor } from '../platform/channels'
 
 /**
  * Chat channels (Telegram, Discord, Slack, …) as seen from the renderer. The
@@ -90,6 +90,9 @@ export interface ChannelPlatformState {
   capabilities: ChannelCapabilities | null
   /** Every configured bot, `default` first. */
   accounts: ChannelAccountState[]
+  /** 0.2.53: present only for a platform a Navide plugin provides; null once
+   *  that plugin is gone while bots of it are still configured. */
+  plugin?: PluginChannelDescriptor | null
 }
 
 export const DEFAULT_ACCOUNT = 'default'
@@ -407,6 +410,7 @@ function createChannelsStore(backend: Backend) {
     ])
     if (list.ok && list.data) {
       enabled.value = list.data.enabled !== false
+      setPluginChannelPlatforms(list.data.platforms ?? [])
       platforms.value = (list.data.platforms ?? []).map((p) => {
         const status = { ...emptyStatus(), ...(p.status ?? {}) }
         const config = p.config ?? {}

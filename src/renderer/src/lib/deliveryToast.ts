@@ -1,5 +1,6 @@
 import { i18n, type ToastType, type ToastVariant } from '@navide/plugin-ui/foundation'
 import { isExternalDelivery } from './agentMessaging'
+import { channelPlatformLabel, PLUGIN_CHANNEL_PREFIX } from '../platform/channels'
 
 /** The fields of an accepted `agent_msg.deliver` event that decide its toast. */
 export interface DeliveryToastEvent {
@@ -47,7 +48,9 @@ export function deliveryToast(ev: DeliveryToastEvent, targetName: string): Deliv
     const platform = sep > 0 ? from.slice(0, sep) : from
     const sender = sep > 0 ? from.slice(sep + 1) : ''
     const platformKey = `channels.platform.${platform}`
-    const platformLabel = i18n.global.te(platformKey) ? t(platformKey) : platform
+    const platformLabel = platform.startsWith(PLUGIN_CHANNEL_PREFIX)
+      ? channelPlatformLabel(t, platform)
+      : i18n.global.te(platformKey) ? t(platformKey) : platform
     return {
       message: t('msg.external-toast-channel-body', { from, target: targetName }),
       opts: {

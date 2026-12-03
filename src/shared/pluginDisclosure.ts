@@ -42,6 +42,7 @@ export type DisclosureRiskReasonKey =
   | 'system.agentNotify'
   | 'system.gitAccounts'
   | 'system.share'
+  | 'channelAdapters'
   | 'shell.allowlist'
   | 'shell.executables'
   | 'nativeBackend'
@@ -62,6 +63,7 @@ export const DISCLOSURE_RISK_RULES: ReadonlyArray<readonly [DisclosureRiskReason
   ['system.agentNotify', 'high'],
   ['system.gitAccounts', 'high'],
   ['system.share', 'high'],
+  ['channelAdapters', 'high'],
   ['shell.allowlist', 'high'],
   ['shell.executables', 'high'],
   ['nativeBackend', 'high'],
@@ -93,6 +95,7 @@ export type DisclosureSummaryClause =
   | { key: 'pluginCalls'; params: { plugins: string[] } }
   | { key: 'api'; params: { count: number } }
   | { key: 'pipelineNodes'; params: { count: number } }
+  | { key: 'channelAdapters'; params: { platforms: string[] } }
 
 export interface DisclosureSummary {
   template: typeof DISCLOSURE_SUMMARY_TEMPLATE
@@ -163,6 +166,10 @@ export interface ManifestDisclosure {
   /** and the commands placed on Host surfaces (status bar, pane and Explorer
    *  menus), by slot then command. */
   commandSlots?: Array<{ slot: 'statusBar' | 'paneActions' | 'explorerMenu'; command: string; title: string }>
+  /** 0.2.53, present only when declared (earlier digests unchanged): the chat
+   *  platforms the package carries messages for (`backend.channelAdapters`),
+   *  by id, with the hosts the Host gives each one's credential to. */
+  channelAdapters?: Array<{ id: string; displayName: string; hosts: string[] }>
   agentTools: DisclosureAgentTool[]
   /** 0.2.53, present only when declared (earlier digests unchanged): the
    *  text appended to the Navide MCP server instructions while enabled. */
@@ -221,6 +228,7 @@ export type DisclosureItemKind =
   | 'apiMethod'
   | 'pipelineNode'
   | 'commandSlot'
+  | 'channelAdapter'
 
 export interface DisclosureItem {
   kind: DisclosureItemKind
@@ -264,6 +272,7 @@ export interface DisclosureManifestInput {
     methods?: string[]
     events?: string[]
     sandbox?: string
+    channelAdapters?: Array<{ id: string; displayName: string; hosts: string[] }>
     agentTools?: Array<{
       name: string
       method: string
@@ -347,6 +356,9 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
     ...(contributed?.paneActions ?? []).map((entry) => ({ slot: 'paneActions' as const, command: entry.command, title: entry.title })),
     ...(contributed?.explorerMenu ?? []).map((entry) => ({ slot: 'explorerMenu' as const, command: entry.command, title: entry.title })),
   ].sort((a, b) => compareCodeUnits(a.slot, b.slot) || compareCodeUnits(a.command, b.command) || compareCodeUnits(a.title, b.title))
+  const channelAdapters = (manifest.backend?.channelAdapters ?? [])
+    .map(({ id, displayName, hosts }) => ({ id, displayName, hosts: sorted(hosts) }))
+    .sort((a, b) => compareCodeUnits(a.id, b.id))
   const backend = manifest.backend
   const nativeBackend = backend ? { methods: sorted(backend.methods), events: sorted(backend.events) } : null
   const agentTools: DisclosureAgentTool[] = [
@@ -378,6 +390,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (system.includes('agentNotify')) present.add('system.agentNotify')
   if (system.includes('gitAccounts')) present.add('system.gitAccounts')
   if (system.includes('share')) present.add('system.share')
+  if (channelAdapters.length > 0) present.add('channelAdapters')
   if (shell?.mode === 'allowlist') present.add('shell.allowlist')
   if (declaredExecutables.length > 0) {
     present.add('shell.executables')
@@ -407,6 +420,9 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (system.includes('agentNotify')) clauses.push({ key: 'agentNotify', params: {} })
   if (system.includes('gitAccounts')) clauses.push({ key: 'gitAccounts', params: {} })
   if (system.includes('share')) clauses.push({ key: 'share', params: {} })
+  if (channelAdapters.length > 0) {
+    clauses.push({ key: 'channelAdapters', params: { platforms: channelAdapters.map((a) => a.displayName) } })
+  }
   if (system.includes('ui')) clauses.push({ key: 'ui', params: {} })
   if (agentTools.length > 0) clauses.push({ key: 'agentTools', params: { read: readTools, write: writeTools } })
   if (agentEvents.length > 0) clauses.push({ key: 'agentEvents', params: { events: agentEvents } })
@@ -443,6 +459,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
     ...(api.length > 0 ? { api } : {}),
     ...(pipelineNodes.length > 0 ? { pipelineNodes } : {}),
     ...(commandSlots.length > 0 ? { commandSlots } : {}),
+    ...(channelAdapters.length > 0 ? { channelAdapters } : {}),
     agentTools,
     ...(manifest.agentInstructions !== undefined ? { agentInstructions: manifest.agentInstructions } : {}),
     ...(manifest.backend?.sandbox === 'none' ? { backendSandbox: 'none' as const } : {}),
@@ -498,6 +515,7 @@ export function disclosureItems(disclosure: ManifestDisclosure): DisclosureItem[
   for (const entry of disclosure.api ?? []) add('apiMethod', entry.method)
   for (const node of disclosure.pipelineNodes ?? []) add('pipelineNode', `${node.id}:${node.method}`)
   for (const slot of disclosure.commandSlots ?? []) add('commandSlot', `${slot.slot}:${slot.command}`)
+  for (const adapter of disclosure.channelAdapters ?? []) add('channelAdapter', `${adapter.id}:${adapter.hosts.join(',')}`)
   for (const { name, ...detail } of disclosure.agentTools) add('agentTool', name, detail)
   return items.sort((a, b) => compareCodeUnits(a.kind, b.kind) || compareCodeUnits(a.key, b.key))
 }

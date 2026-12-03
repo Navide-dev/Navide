@@ -28,6 +28,7 @@ import {
 } from './pluginCapabilityBroker'
 import type { ExecutionPolicySnapshot } from './executionPolicy'
 import type { PluginSystemNamespace } from './pluginManifestV2'
+import type { PluginChannelAdapter } from '../../../packages/plugin-contracts/src/index'
 import type { DisclosureAgentTool, DisclosurePermissions } from '../../shared/pluginDisclosure'
 import {
   AGENT_TOOL_CHUNK_BYTES,
@@ -132,6 +133,9 @@ export interface BackendPluginLaunchSpec {
     /** 0.2.53 backend network: `permissions.network.hosts`, present only when
      *  the manifest also declares `permissions.network.backend`. */
     networkHosts?: readonly string[]
+    /** 0.2.53: the manifest's `backend.channelAdapters` (chat platforms for
+     *  Navide's chat channels, channelBridge.ts); absent when it declares none. */
+    channelAdapters?: readonly PluginChannelAdapter[]
   }
 }
 

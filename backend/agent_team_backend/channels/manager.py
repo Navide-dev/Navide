@@ -44,7 +44,7 @@ from .mirror import (
 )
 from .base import ChannelAdapter, InboundMessage, Location, MediaTooLarge, is_shared_sender
 from .pairing import LinkInvites, SenderGate, normalize_code, parse_link_code
-from .registry import PLATFORMS, load_module
+from .registry import PLATFORMS, all_platforms, is_plugin_platform, load_module, plugin_platform
 from .store import DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, VERBOSITIES, Binding, ChannelStore
 from .text import chunk_for, msg_blocks, strip_msg_markers
 
@@ -453,6 +453,13 @@ def _relay_buttons(adapter: ChannelAdapter, request: relay.RelayRequest, lang: s
     return relay.buttons_for(request, lang)
 
 
+def _plugin_cannot_approve(request: relay.RelayRequest) -> bool:
+    """A permission prompt mirrored to a Navide plugin's chat is answered at the computer
+    (TA-4, shape 1): the plugin is the only witness of who spoke there, so an approval
+    through it would be the plugin approving a command itself. Denying stays possible."""
+    return request.kind == "permission" and is_plugin_platform(request.loc.platform)
+
+
 def _bot_key(adapter: ChannelAdapter) -> str:
     """Which bot saw a chat: a short prefix of the token fingerprint (the lease key)."""
     return adapter.token_fingerprint()[:16]
@@ -460,7 +467,12 @@ def _bot_key(adapter: ChannelAdapter) -> str:
 
 def default_adapter_factory(platform: str) -> AdapterFactory | None:
     """``channels.<platform>.create_adapter(config, secret, *, store)``, else the
-    module's ``<Platform>Adapter(token, account=...)`` for single-token platforms."""
+    module's ``<Platform>Adapter(token, account=...)`` for single-token platforms.
+    A plugin platform's bot is a ``plugin_bridge.PluginChannelAdapter``."""
+    if is_plugin_platform(platform):
+        from . import plugin_bridge
+
+        return lambda config, secret, store: plugin_bridge.create_plugin_adapter(platform, config, secret)
     mod = load_module(platform)
     if mod is None:
         return None
@@ -849,6 +861,30 @@ class ChannelManager:
         except Exception:  # noqa: BLE001
             log.exception("channels: stopping %s failed", _bot_label(bot))
 
+    async def refresh_plugin_platforms(self) -> None:
+        """The Host announced the plugin platforms again: start the enabled bots of one
+        that arrived (or whose plugin changed version), stop those whose plugin left."""
+        changed = False
+        async with self._lock:
+            for (platform, account), acct in self.store.accounts().items():
+                if not is_plugin_platform(platform):
+                    continue
+                bot = (platform, account)
+                spec = plugin_platform(platform)
+                running = self._adapters.get(bot)
+                if spec is None:
+                    if running is not None:
+                        await self._stop_bot(platform, account)
+                    self._errors[bot] = notices.text(await self._lang(), "plugin_platform_gone")
+                    changed = True
+                elif (self.store.global_enabled() and acct["enabled"]
+                      and (running is None or getattr(running, "plugin_version", "") != spec.plugin_version)):
+                    await self._start_bot(platform, account)
+                    changed = True
+        if changed:
+            await self._changed()
+            await self.broadcast_status_changes()
+
     # --- status -----------------------------------------------------------------
 
     def _status_of(self, platform: str, account: str = DEFAULT_ACCOUNT) -> dict[str, Any]:
@@ -875,7 +911,7 @@ class ChannelManager:
                 log.exception("channels: status broadcast failed")
 
     async def broadcast_status_changes(self) -> None:
-        bots = {(p, DEFAULT_ACCOUNT) for p in PLATFORMS} | set(self._adapters) | set(self._errors) | set(self._last_status)
+        bots = {(p, DEFAULT_ACCOUNT) for p in all_platforms()} | set(self._adapters) | set(self._errors) | set(self._last_status)
         for platform, account in sorted(bots):
             status = self._status_of(platform, account)
             if self._last_status.get((platform, account)) != status:
@@ -959,10 +995,13 @@ class ChannelManager:
         for b in self.store.bindings():
             by_bot.setdefault((b.platform, b.account), []).append(b)
         platforms = []
-        for platform in PLATFORMS:
+        # A plugin platform whose plugin is gone still lists its bots, so they can be removed.
+        orphaned = sorted({p for p, _a in accounts if is_plugin_platform(p) and p not in all_platforms()})
+        for platform in (*all_platforms(), *orphaned):
             bots = [self._bot_state(platform, a, acct, by_bot.get((p, a)), directory)
                     for (p, a), acct in accounts.items() if p == platform]
             first = bots[0] if bots else self._bot_state(platform, DEFAULT_ACCOUNT, None)
+            spec = plugin_platform(platform)
             platforms.append({
                 "platform": platform,
                 "configured": bool(bots),
@@ -971,6 +1010,7 @@ class ChannelManager:
                 "config": first["config"],
                 "capabilities": first["capabilities"],
                 "accounts": bots,
+                **({"plugin": spec.public() if spec else None} if is_plugin_platform(platform) else {}),
             })
         return {"enabled": self.store.global_enabled(), "platforms": platforms}
 
@@ -3099,7 +3139,7 @@ class ChannelManager:
             await self._reply(msg, f"⚠️ {relay.answer_hint(request, lang)}" if request.kind == "permission"
                               else relay.invalid_reply(request, lang))
             return
-        if not relay.is_deny(request, payload) and self._guard_vetoes(request):
+        if not relay.is_deny(request, payload) and (_plugin_cannot_approve(request) or self._guard_vetoes(request)):
             await self._reply(msg, notices.text(lang, "relay_needs_local"))
             return
         # Bind the answer to the prompt it was requested for: the screen may
@@ -5271,8 +5311,9 @@ class ChannelManager:
                                     agent_key=str(info.get("agent") or ""),
                                     multi=any(relay.is_multi_select(o) for o in options))
         if kind == "permission":
-            # An 允許 the guard is bound to refuse would only look like a dead button.
-            request.local_only = self._guard_vetoes(request, record=False)
+            # An 允許 the guard is bound to refuse would only look like a dead button; a plugin
+            # chat never approves (its plugin alone says who spoke), only denies.
+            request.local_only = _plugin_cannot_approve(request) or self._guard_vetoes(request, record=False)
         text = who + relay.prompt_text(request, prompt, lang)
         buttons = _relay_buttons(adapter, request, lang)
         try:
@@ -5458,8 +5499,13 @@ def _default_managed_username(manager_username: str) -> str:
     return f"{manager_username[:TELEGRAM_USERNAME_MAX - len(suffix)]}{suffix}"
 
 
+_PLUGIN_PLATFORM_RE = re.compile(r"^ext\.[a-z0-9][a-z0-9.-]{2,155}$")
+
+
 def _check_platform(platform: str) -> None:
-    if platform not in PLATFORMS:
+    # A plugin platform's bot can be configured only while the Host announces it (the
+    # adapter factory refuses otherwise), but it can always be listed, disabled or removed.
+    if platform not in PLATFORMS and not _PLUGIN_PLATFORM_RE.match(platform or ""):
         raise ValueError(f"unknown platform {platform!r}")
 
 
@@ -5504,7 +5550,7 @@ def _default_pdf_root() -> Path:
 def _chat_msg_bodies(text: str) -> list[str]:
     """Bodies of the MSG blocks in a turn that are addressed to a chat sender."""
     return [content for target, content in msg_blocks(text)
-            if target.split(":", 1)[0] in PLATFORMS and ":" in target]
+            if target.split(":", 1)[0] in all_platforms() and ":" in target]
 
 
 def _with_reply_quote(msg: InboundMessage, trusted: bool, report_ref: tuple[str, str] | None = None) -> str:

@@ -3,6 +3,7 @@
 // and Settings → Channels all build their text here, so a bot reads the same everywhere.
 
 import { DEFAULT_ACCOUNT, type ChannelAccountState, type ChannelBinding } from '../composables/useChannels'
+import { channelPlatformLabel } from '../platform/channels'
 
 /** Translator shape: vue-i18n's `t` for a bare key. */
 export type ChannelIdentityT = (key: string) => string
@@ -65,7 +66,7 @@ export function formatChannelIdentity(
   ctx: ChannelIdentityContext,
   mode: 'short' | 'full',
 ): string {
-  const platform = ctx.t(`channels.platform.${binding.platform}`)
+  const platform = channelPlatformLabel(ctx.t, binding.platform)
   const bot = channelBotName(ctx.state)
   const parts = mode === 'short'
     ? [platform, bot || ctx.chat]

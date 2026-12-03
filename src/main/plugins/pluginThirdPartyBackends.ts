@@ -186,6 +186,9 @@ export function thirdPartyBackendLaunchSpec(
       // G8: disclosed only; the backend still runs in the sandbox.
       ...(manifest.backend.sandbox === 'none' ? { sandboxRequest: 'none' as const } : {}),
       ...(manifest.permissions.network?.backend ? { networkHosts: [...manifest.permissions.network.hosts] } : {}),
+      ...(manifest.backend.channelAdapters?.length
+        ? { channelAdapters: structuredClone(manifest.backend.channelAdapters) }
+        : {}),
     },
   }
 }
