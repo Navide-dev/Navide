@@ -6208,6 +6208,7 @@ describe('registerDescriptor reserved-id guard', () => {
         iconFile: null,
         kind: 'custom',
         location: 'left',
+        sidebar: { pinned: false, order: null },
         manifestOrder: 0,
       },
       {
@@ -6218,9 +6219,33 @@ describe('registerDescriptor reserved-id guard', () => {
         iconFile: null,
         kind: 'custom',
         location: 'window',
+        launcher: { titlebar: true },
         manifestOrder: 1,
       },
     ])
+  })
+
+  it('gives the legacy Git and Plans placement only to Navide\'s own packages', () => {
+    const view = (id: string, key: string, location: 'left' | 'window') => ({
+      id, contributionKey: key, kind: 'custom' as const, location, title: id, entryFile: `/p/${id}.html`,
+    })
+    const mgr = new FrontendPluginManager()
+    // A Host call site (bundled fallback / dev build) grants the reserved id.
+    mgr.registerDescriptor({
+      ...descriptor('navide.plans'),
+      views: [view('left', 'navide.plans.left', 'left'), view('window', 'navide.plans.window', 'window')],
+    }, { builtin: true })
+    // An official-verified registration with no Navide provenance on record
+    // (a borrowed id): it must not take the Git layout slot.
+    mgr.registerDescriptor({
+      ...descriptor('navide.git'),
+      views: [view('left', 'navide.git.left', 'left'), view('window', 'navide.git.window', 'window')],
+    }, { official: true })
+    const byKey = new Map(mgr.listContributionCatalog().map((entry) => [entry.contributionKey, entry]))
+    expect(byKey.get('navide.plans.left')?.sidebar).toEqual({ pinned: true, order: 50, layoutView: 'plans', hostChrome: true })
+    expect(byKey.get('navide.plans.window')?.launcher).toEqual({ titlebar: false })
+    expect(byKey.get('navide.git.left')?.sidebar).toEqual({ pinned: false, order: null })
+    expect(byKey.get('navide.git.window')?.launcher).toEqual({ titlebar: true })
   })
 
   it('derives an exact per-instance context when a catalog contribution opens', async () => {

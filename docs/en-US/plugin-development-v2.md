@@ -1443,6 +1443,8 @@ matches.
 | `contributes.views[].targetSchema` | no | Package-relative .json path | Only on a `detail` view |
 | `contributes.views[].receives` | no | Object | Only on a `window` view, see [Composed View Contracts](#composed-view-contracts) |
 | `contributes.views[].headless` | no | Boolean | Not on a `window` or `detail` view; `true` lets the Host open the view hidden to answer its agent tools (0.2.40, see Headless views) |
+| `contributes.views[].sidebar` | no | Object | Only on a `left` view; keys `pinned` (boolean) and `order` (integer 0–1000); see [Sidebar tabs and titlebar launchers](#sidebar-tabs-and-titlebar-launchers) (0.2.53) |
+| `contributes.views[].launcher` | no | Object | Only on a `window` view; key `titlebar` (boolean); see [Sidebar tabs and titlebar launchers](#sidebar-tabs-and-titlebar-launchers) (0.2.53) |
 | `backend.entry` | yes | Package-relative executable path; script and source filenames are rejected | |
 | `backend.protocolVersion` | yes | `1` | Navide Backend Wire v1 |
 | `backend.activation` | yes | `startup` | |
@@ -1568,6 +1570,43 @@ fields, unknown permissions, duplicate JSON object keys, and unknown view kinds
 fail closed. Manifest v2 initially supports only `custom` views.
 `tree`/`provider` is deferred until its provider registration, item shape,
 pagination, cancellation, error, and lifecycle Interface is published.
+
+### Sidebar tabs and titlebar launchers
+
+Every `left` view gets a tab in the left sidebar and every `window` view gets a
+titlebar button. Two optional fields (0.2.53) say how:
+
+```json
+{ "id": "left", "kind": "custom", "location": "left", "title": "Tasks",
+  "entry": "frontend/left/index.html", "sidebar": { "pinned": true, "order": 10 } },
+{ "id": "window", "kind": "custom", "location": "window", "title": "Tasks",
+  "entry": "frontend/window/index.html", "launcher": { "titlebar": false } }
+```
+
+- `sidebar.pinned: true` puts the tab ahead of the unpinned plugin tabs.
+  Pinned tabs are sorted by `sidebar.order` (lowest first; a pinned tab with no
+  `order` goes last), and ties keep the Host's catalog order. `order` ranks
+  plugin tabs only: Navide's own tabs always come first, so installing a
+  plugin never moves them. A view without `sidebar` is unpinned, which is how
+  every plugin tab was placed before 0.2.53.
+- `launcher.titlebar: false` leaves the window view off the titlebar. It is
+  still opened in the usual ways (`ui.openPluginWindow`, a command with a
+  `view` run, another plugin's call). A view without `launcher` gets a button.
+- The tab or button shows the view's `icon` and `title`. Its tooltip and
+  accessible name disclose the plugin id, publisher and source like every
+  other plugin surface. Neither field is limited to particular publishers.
+
+The Git and Plans tabs are fixed Host layout views: saved layouts, Cmd+4/5 and
+the recovery panels refer to them. The official `navide.git` and
+`navide.plans` packages fill them, and only when the id is in the `navide.*`
+namespace *and* the package came from the Official Registry or ships with the
+App. The same id from any other source gets an ordinary plugin tab. The
+official packages' manifests predate these fields, so for them the Host
+keeps the previous placement when a view declares nothing: Git and Plans in
+their layout views, and no titlebar button for Plans.
+
+Navide before 0.2.53 does not know `sidebar` or `launcher` and refuses a
+manifest that declares either.
 
 ### Composed View Contracts
 

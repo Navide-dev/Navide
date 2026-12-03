@@ -44,6 +44,7 @@ describe('plugin contribution catalog', () => {
       iconFile: null,
       kind: 'custom',
       location: 'left',
+      sidebar: { pinned: false, order: null },
       manifestOrder: 0,
     })
     expect('instanceId' in entry).toBe(false)
@@ -98,5 +99,38 @@ describe('plugin contribution catalog', () => {
       targetSchema: 'schemas/item.json',
       receives: { protocolVersion: 1, locations: ['left', 'detail'], editorTargets: { protocolVersion: 1 } },
     })
+  })
+
+  it('carries declared sidebar and launcher fields and resolves the legacy table for first-party ids only', () => {
+    const views: PluginLaunchDescriptor['views'] = [
+      { id: 'left', contributionKey: 'navide.git.left', kind: 'custom', location: 'left', title: 'Git', entryFile: '/g/left.html' },
+      { id: 'window', contributionKey: 'navide.git.window', kind: 'custom', location: 'window', title: 'Git', entryFile: '/g/window.html' },
+    ]
+    const declared = buildPluginContributionCatalog([
+      descriptor('acme.tabs', [
+        { id: 'left', contributionKey: 'acme.tabs.left', kind: 'custom', location: 'left', title: 'Tabs', entryFile: '/a/left.html', sidebar: { pinned: true, order: 7 } },
+        { id: 'window', contributionKey: 'acme.tabs.window', kind: 'custom', location: 'window', title: 'Tabs', entryFile: '/a/window.html', launcher: { titlebar: false } },
+      ]),
+    ], () => true)
+    expect(declared.map((entry) => [entry.sidebar, entry.launcher])).toEqual([
+      [{ pinned: true, order: 7 }, undefined],
+      [undefined, { titlebar: false }],
+    ])
+
+    const firstParty = buildPluginContributionCatalog([descriptor('navide.git', views)], (id) => id === 'navide.git')
+    expect(firstParty[0].sidebar).toEqual({ pinned: true, order: 40, layoutView: 'git' })
+
+    const impersonated = buildPluginContributionCatalog([descriptor('navide.git', views)])
+    expect(impersonated[0].sidebar).toEqual({ pinned: false, order: null })
+    expect(impersonated[0].sidebar?.layoutView).toBeUndefined()
+  })
+
+  it('keeps an official package in its layout slot once it declares its own tab', () => {
+    const [entry] = buildPluginContributionCatalog([
+      descriptor('navide.git', [
+        { id: 'left', contributionKey: 'navide.git.left', kind: 'custom', location: 'left', title: 'Git', entryFile: '/g/left.html', sidebar: { pinned: true, order: 3 } },
+      ]),
+    ], () => true)
+    expect(entry.sidebar).toEqual({ pinned: true, order: 3, layoutView: 'git' })
   })
 })

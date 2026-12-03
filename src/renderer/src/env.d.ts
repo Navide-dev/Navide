@@ -490,6 +490,10 @@ declare global {
           kind: 'custom'
           location: 'top' | 'bottom' | 'right' | 'left' | 'main' | 'window'
           manifestOrder: number
+          /** Left views: the resolved sidebar tab declaration. */
+          sidebar?: import('../../shared/legacyViewDeclarations').ResolvedPluginSidebar
+          /** Window views: the resolved titlebar launcher declaration. */
+          launcher?: import('../../shared/legacyViewDeclarations').ResolvedPluginLauncher
           /** Source and review state of the package that contributes this view. */
           source?: PluginSource
           /** A test build: its signed expiry and how the user joined the test. */

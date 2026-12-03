@@ -15,6 +15,7 @@
 // its changes badge current.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { LocalInstallDetails, PluginSource } from '../../../shared/pluginSource'
+import type { ResolvedPluginLauncher, ResolvedPluginSidebar } from '../../../shared/legacyViewDeclarations'
 import { chromeSourceMark } from '../lib/pluginSourceMark'
 import PluginSourceBadge from './PluginSourceBadge.vue'
 import DeveloperFolderInfoCard, { type DeveloperFolderInfo } from './DeveloperFolderInfoCard.vue'
@@ -31,6 +32,10 @@ export interface PluginRegionContribution {
   kind: 'custom'
   location: 'top' | 'bottom' | 'right' | 'left' | 'main' | 'window' | 'detail'
   manifestOrder: number
+  /** Left views: the resolved sidebar tab declaration (0.2.53). */
+  sidebar?: ResolvedPluginSidebar
+  /** Window views: the resolved titlebar launcher declaration (0.2.53). */
+  launcher?: ResolvedPluginLauncher
   /** Source and review state of the contributing package (K1). */
   source?: PluginSource
   /** A test build: its signed expiry and how the user joined the test. */

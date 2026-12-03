@@ -29,7 +29,7 @@ const fakeBackend = {
 const plansContribution = {
   pluginId: 'navide.plans',
   packageVersion: '1.0.0',
-  contributionKey: 'navide.plans.left',
+  contributionKey: 'navide.plans.left', sidebar: { pinned: true, order: 50, layoutView: 'plans' as const, hostChrome: true as const },
   title: 'Plans',
   icon: null,
   kind: 'custom' as const,
