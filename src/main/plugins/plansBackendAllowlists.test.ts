@@ -82,6 +82,17 @@ describe('Plans backend allowlists', () => {
     expect(spec?.approvedBridgePorts).toEqual(['filesystem'])
   })
 
+  it('gives a manifest declaring exactly the legacy methods and events the same launch spec as one declaring none', () => {
+    // The shape of navide-plans 1.2.1: backend.methods/events, no agent tools.
+    const legacy = plansBackendActivation(activation('/nowhere'), manifest({}))
+    const declared = plansBackendActivation(activation('/nowhere'), manifest({
+      methods: [...PLANS_BACKEND_METHODS],
+      events: [...PLANS_BACKEND_EVENTS],
+    }))
+    expect(declared).toEqual(legacy)
+    expect(declared?.agentMethods).toEqual([...PLANS_AGENT_BACKEND_METHODS])
+  })
+
   it('falls back to the legacy tables when the manifest cannot be read or is not Plans', () => {
     const missing = plansBackendActivation(activation(join(tmpdir(), 'plans-allowlists-missing-dir')))
     expect(missing?.approvedMethods).toEqual([...PLANS_BACKEND_METHODS])
