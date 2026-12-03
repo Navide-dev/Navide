@@ -10,7 +10,7 @@ import pytest
 from agent_team_backend import native_skills, osplat
 from agent_team_backend.cli_vendors.base import SkillsWiring
 from agent_team_backend.cli_vendors.registry import VENDORS
-from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+from agent_team_backend.skills import skills_wiring
 from agent_team_backend.skills_store import SkillsStore, agent_targets
 
 

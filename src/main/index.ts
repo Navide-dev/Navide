@@ -230,7 +230,7 @@ import { registerNativeBackendIpc } from './plugins/pluginNativeBackendIpc'
 import { PluginAgentToolsHost, isBackendAgentToolPackage, type AgentToolPackage } from './plugins/pluginAgentToolsHost'
 import { canonicalExistingDirectory } from './plugins/workspacePathPolicy'
 import { pluginDeveloperModeEnabled } from './plugins/pluginDeveloperMode'
-import { isFirstPartyAgentToolPlugin, isFirstPartyBackendPlugin } from './plugins/pluginFirstPartyBackends'
+import { isFirstPartyAgentToolPlugin, isFirstPartyBackendPlugin, isNavideFirstPartyPackage } from './plugins/pluginFirstPartyBackends'
 import { isPluginWebGuest } from './plugins/pluginWebViews'
 import { guardPlanFrameNavigation } from './planFrameNavigation'
 import {
@@ -2189,6 +2189,11 @@ agentToolsHost = new PluginAgentToolsHost({
   setSwitches: (change) => nativeBackendStore.setAgentToolSwitches(change),
   listPackages: () => [...registeredThirdPartySpecs(), ...registeredViewAgentToolPackages()],
   listFirstPartyPackages: registeredFirstPartyAgentToolSpecs,
+  isBundledPackage: (spec) =>
+    approvedInstalledPluginActivations.some((activation) =>
+      activation.pluginId === spec.pluginId &&
+      activation.packageVersion === spec.packageVersion &&
+      isNavideFirstPartyPackage(activation)),
   // Native backends turned off globally or for the package count as disabled.
   // A first-party package is not a third-party native backend: only its own
   // Disabled switch applies (the built-in one for the bundled browser, the
@@ -3936,7 +3941,7 @@ frontendPluginManager.setEditorNativeHandlers({
     })
     if (!ok) throw new Error('editor open failed')
   },
-  openPluginWindow: async ({ contributionKey, workspacePath, filePath, line }) => {
+  openPluginWindow: async ({ contributionKey, workspacePath, filePath, line, sidebar, git }) => {
     const disabledBuiltin = frontendPluginManager.listDisabledBuiltinPlugins()
       .find((pluginId) => contributionKey.startsWith(`${pluginId}.`))
     if (disabledBuiltin) {
@@ -3946,7 +3951,8 @@ frontendPluginManager.setEditorNativeHandlers({
         message: builtinPluginDisabledMessage(disabledBuiltin),
       }
     }
-    const extraParams: Record<string, string> = {}
+    // A Git target carries the same window params ui.openGitWindow sends.
+    const extraParams: Record<string, string> = git ? gitWindowExtraParams(git) : {}
     const trustedEditorFileTarget = filePath
       ? { path: filePath, expectedCanonicalPath: filePath }
       : undefined
@@ -3967,6 +3973,7 @@ frontendPluginManager.setEditorNativeHandlers({
       }
     }
     if (line !== undefined) extraParams.line = String(line)
+    if (sidebar !== undefined) extraParams.sidebar = sidebar
 
     const result = await openCatalogContributionWindow(
       contributionKey,

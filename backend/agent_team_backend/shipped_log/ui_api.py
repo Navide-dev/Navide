@@ -13,9 +13,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from agent_team_backend.plugins.builtin.navide_shipped_log import digest
-from agent_team_backend.plugins.builtin.navide_shipped_log import report as ship_report
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import LedgerError, ShipLogLedger, ledger as _default
+from agent_team_backend.shipped_log import digest
+from agent_team_backend.shipped_log import report as ship_report
+from agent_team_backend.shipped_log.ledger import LedgerError, ShipLogLedger, ledger as _default
 
 TYPES = (
     "ship_log.report", "ship_log.record", "ship_log.detection", "ship_log.override",

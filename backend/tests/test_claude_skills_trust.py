@@ -18,7 +18,7 @@ import pytest
 from agent_team_backend import claude_skills_trust, convenience, convenience_wiring
 from agent_team_backend.db import Database
 from agent_team_backend.mcp_server import pane_home
-from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+from agent_team_backend.skills import skills_wiring
 
 FEATURE = "claude.skills-trust"
 USERS_OWN = {

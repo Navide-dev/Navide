@@ -26,8 +26,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from agent_team_backend import git_service
-from agent_team_backend.plugins.builtin.navide_shipped_log import messages
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import ShipLogLedger, ledger as _default_ledger
+from agent_team_backend.shipped_log import messages
+from agent_team_backend.shipped_log.ledger import ShipLogLedger, ledger as _default_ledger
 
 BASES = ("agent", "branch", "tag", "hook", "ci")
 #: A recorded entry this close to a detected command, from the same pane,

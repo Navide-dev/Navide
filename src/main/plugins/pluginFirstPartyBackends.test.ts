@@ -14,6 +14,7 @@ import {
   firstPartyBridgePorts,
   isFirstPartyAgentToolPlugin,
   isFirstPartyBackendPlugin,
+  isNavideFirstPartyPackage,
 } from './pluginFirstPartyBackends'
 import {
   firstPartyAgentToolSpec,
@@ -100,6 +101,21 @@ describe('first-party backend list', () => {
     // Plans keeps its own agent route, never the agent-tool catalog.
     expect(isFirstPartyAgentToolPlugin('navide.plans')).toBe(false)
     expect(isFirstPartyAgentToolPlugin('navide.browser')).toBe(true)
+  })
+})
+
+describe('isNavideFirstPartyPackage (G9: the bundled agent tool label)', () => {
+  it('needs a navide.* id and Official Registry or App bundle provenance', () => {
+    for (const pluginId of ['navide.browser', 'navide.git', 'navide.mini-ide', 'navide.plans']) {
+      expect(isNavideFirstPartyPackage({ pluginId, provenance: 'official-registry' })).toBe(true)
+      expect(isNavideFirstPartyPackage({ pluginId, provenance: 'factory-bundled' })).toBe(true)
+      expect(isNavideFirstPartyPackage({ pluginId, provenance: 'developer' })).toBe(false)
+      expect(isNavideFirstPartyPackage({ pluginId })).toBe(false)
+      expect(isNavideFirstPartyPackage({ pluginId, provenance: 'official-registry', source: 'local-signed' })).toBe(false)
+      expect(isNavideFirstPartyPackage({ pluginId, provenance: 'official-registry', source: 'local-unsigned' })).toBe(false)
+    }
+    expect(isNavideFirstPartyPackage({ pluginId: 'acme.browser', provenance: 'official-registry' })).toBe(false)
+    expect(isNavideFirstPartyPackage({ pluginId: 'navidex.browser', provenance: 'factory-bundled' })).toBe(false)
   })
 })
 

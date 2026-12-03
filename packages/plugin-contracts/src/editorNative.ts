@@ -6,7 +6,12 @@ export interface EditorFileSelection {
 export interface EditorNativeParams {
   /** The contribution key selects an installed resource, never caller identity.
    * Paths are relative to the authenticated workspace or an exact-file grant. */
-  'ui.openPluginWindow': { contributionKey: string; path?: string; line?: number; grant?: string }
+  'ui.openPluginWindow': {
+    contributionKey: string; path?: string; line?: number; grant?: string; sidebar?: string
+    /** A Git target: `path` is then relative to this repository, and
+     *  `name`/`staged`/`commit`/`base`/`compare` are ui.openGitWindow's. */
+    repositoryPath?: string; name?: string; staged?: boolean; commit?: string; base?: string; compare?: string
+  }
   'ui.pickFile': { title?: string }
   'ui.pickWorkspace': { defaultPath?: string }
   'ui.resolvePath': { path: string; grant?: string }

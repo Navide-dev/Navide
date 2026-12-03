@@ -876,7 +876,7 @@ class LiveBridge:
     async def deliver_ship_digest(self, action: dict[str, Any], manual: bool) -> dict[str, Any]:
         """Push a workspace's Shipped Log digest; the plugin answers with a run
         outcome of the same shape :meth:`deliver` returns."""
-        from .plugins.builtin.navide_shipped_log import digest
+        from .shipped_log import digest
 
         return await digest.run(action["workspace"], manual=manual)
 

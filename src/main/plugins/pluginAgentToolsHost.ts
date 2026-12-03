@@ -71,6 +71,9 @@ export interface PluginAgentToolsHostOptions {
    *  (firstPartyAgentToolSpec). An entry whose id is not on the first-party
    *  list is ignored. */
   listFirstPartyPackages?: () => AgentToolPackage[]
+  /** The package is one Navide ships (isNavideFirstPartyPackage): its tools'
+   *  source label says "bundled". Absent: every package is labelled third-party. */
+  isBundledPackage?: (spec: AgentToolPackage) => boolean
   /** The user's "Disabled" switch for the package or for its native backend. */
   isDisabled: (pluginId: string) => boolean
   /** Consent covers this exact package content, permission set and agent-tool
@@ -293,6 +296,7 @@ export class PluginAgentToolsHost {
     const entries: AgentToolSyncEntry[] = []
     for (const spec of specs) {
       const state = await this.packageState(spec, presentIds.has(spec.pluginId))
+      const bundled = this.options.isBundledPackage?.(spec) === true
       for (const tool of declaredTools(spec)) {
         entries.push({
           pluginId: spec.pluginId,
@@ -306,6 +310,7 @@ export class PluginAgentToolsHost {
           inputSchema: tool.inputSchema,
           state,
           permissions: spec.thirdParty.permissions ?? { system: [], shell: null, scopes: null },
+          bundled,
         })
       }
     }

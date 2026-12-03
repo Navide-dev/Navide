@@ -185,6 +185,15 @@ describe('PluginAgentToolsHost catalog', () => {
     expect(h.methods.get('nerdtechnic.devmap@0.2.0')).toEqual(['devmap.read', 'devmap.setStatus'])
   })
 
+  it('labels an entry bundled only when isBundledPackage says so (G9)', async () => {
+    const plain = harness()
+    await plain.host.setSwitches({ enabled: true })
+    expect(plain.sent[0].tools.map((entry) => entry.bundled)).toEqual([false, false])
+    const bundled = harness({ isBundledPackage: (candidate) => candidate.pluginId === 'nerdtechnic.devmap' })
+    await bundled.host.setSwitches({ enabled: true })
+    expect(bundled.sent[0].tools.map((entry) => entry.bundled)).toEqual([true, true])
+  })
+
   it('sends exactly one empty snapshot when the switch is turned off, then nothing', async () => {
     const h = harness({}, { enabled: true })
     await h.host.refresh()

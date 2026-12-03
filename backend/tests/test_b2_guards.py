@@ -120,7 +120,7 @@ def pane(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     agent_messaging.register("p-42", "other", str(tmp_path), agent_key="claude")
     current = {"caller": mcp._Caller(kind="pane", pane_id="p-41")}
     monkeypatch.setattr(mcp, "_resolve_caller", lambda ctx: current["caller"])
-    from agent_team_backend.plugins.builtin.navide_skills import skills_tools
+    from agent_team_backend.skills import skills_tools
 
     monkeypatch.setattr(skills_tools, "resolve_caller", lambda ctx: current["caller"])
     yield current
@@ -226,7 +226,7 @@ async def test_a_request_only_files_a_pending_request_until_a_window_decides(hos
 
 @pytest.mark.parametrize("name", REQUEST_TOOLS)
 async def test_no_skills_path_reads_or_decides_a_plugin_request(host, windows, pane, name) -> None:
-    from agent_team_backend.plugins.builtin.navide_skills import skills_tools
+    from agent_team_backend.skills import skills_tools
 
     out = await _request(name)
     approval_id = out["approval_id"]

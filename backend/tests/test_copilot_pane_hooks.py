@@ -17,7 +17,7 @@ import pytest
 from agent_team_backend import convenience, convenience_wiring, copilot_hooks, osplat
 from agent_team_backend.cli_vendors.registry import VENDORS
 from agent_team_backend.db import Database
-from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+from agent_team_backend.skills import skills_wiring
 
 
 @pytest.fixture
@@ -287,19 +287,19 @@ def test_a_copilot_home_the_shims_do_not_mirror_keeps_the_shared_file(gate, sand
     assert (elsewhere / "hooks" / "agent-team.json").is_file()
 
 
-def test_the_skills_plugin_starting_or_stopping_moves_the_carrying(gate, sandbox, monkeypatch) -> None:
-    from agent_team_backend.plugins.builtin.navide_skills import backend
+def test_the_skills_wiring_starting_or_stopping_moves_the_carrying(gate, sandbox, monkeypatch) -> None:
+    from agent_team_backend import builtin_features
 
     monkeypatch.setattr(skills_wiring, "_active", False)
     monkeypatch.setattr(convenience_wiring, "_installer", lambda key: copilot_hooks.install_hooks)
     _install(sandbox["port"])
     assert not convenience_wiring.pane_carries_hooks("copilot")
 
-    backend.activate(type("Context", (), {"register_spawn_transformer": print, "register_mcp_tools": print})())
+    builtin_features.activate()
 
     assert convenience_wiring.pane_carries_hooks("copilot")
     assert not (sandbox["copilot"] / "hooks" / "agent-team.json").exists()
-    backend.deactivate()
+    builtin_features.deactivate()
     assert not convenience_wiring.pane_carries_hooks("copilot")
 
 

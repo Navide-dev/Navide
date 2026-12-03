@@ -2,7 +2,8 @@ import { capabilitiesV1 } from '../../../packages/plugin-contracts/src/index'
 
 export interface CapabilityDeprecation {
   since: string
-  removeAfter: string
+  /** The earliest removal date (YYYY-MM-DD), or null while no date is set. */
+  removeAfter: string | null
   replacement?: string
 }
 
@@ -27,7 +28,8 @@ export function deprecationNotice(
   if (!deprecation || warned.has(key)) return null
   warned.add(key)
   const replacement = deprecation.replacement ? `; use ${deprecation.replacement}` : ''
-  return `[plugin] ${pluginId} calls ${address}, deprecated since API ${deprecation.since} and removed after ${deprecation.removeAfter}${replacement}`
+  const removal = deprecation.removeAfter ? `removed after ${deprecation.removeAfter}` : 'no removal date set yet'
+  return `[plugin] ${pluginId} calls ${address}, deprecated since API ${deprecation.since} and ${removal}${replacement}`
 }
 
 export function warnDeprecatedCapability(pluginId: string, address: string): void {

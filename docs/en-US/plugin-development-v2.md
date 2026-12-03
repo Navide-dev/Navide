@@ -3106,7 +3106,22 @@ of them may be extended meanwhile.
 `ui.openPluginWindow` opens an installed contribution whose declared location
 is `window`. The SDK exposes it as
 `createPluginViewRuntimeClient().openContributionWindow(...)`. Its closed
-arguments are `contributionKey`, optional `path`, `line`, and `grant`.
+arguments are `contributionKey`, optional `path`, `line`, `grant` and, since
+Navide 0.2.53, `sidebar` and a Git target. `sidebar` is what
+`ui.openEditorWindow` takes, and so is a `grant` without `path` since 0.2.53:
+a directory grant from `ui.pickWorkspace`, which opens the window on that
+folder instead of the caller's workspace. A Git target is `repositoryPath` (a folder of the
+workspace, `.` for its root) with optional `path` (a file relative to that
+repository), `name`, `staged`, `commit`, `base` and `compare`, exactly as
+`ui.openGitWindow` takes them; the window then opens on the repository, and
+`line`, `grant` and `sidebar` are refused, as are the Git fields without
+`repositoryPath`. So `ui.openGitWindow(args)` is
+`ui.openPluginWindow({ contributionKey: 'navide.git.window', repositoryPath: '.', ...args })`,
+`ui.openGitHistoryWindow` and `ui.openBranchDiffWindow` are the same with only
+`repositoryPath` or `base`, and `ui.openEditorWindow` is
+`ui.openPluginWindow({ contributionKey: 'navide.mini-ide.window', ... })`. An
+older Host refuses the new fields with `INVALID_ARGUMENT`, so a plugin that
+must also run there falls back to the named method.
 The contribution key selects a resource; it does not assert caller or target
 runtime identity. The Host derives the workspace from the caller binding,
 checks its `ui` permission, exact-version Grant and applicable Execution
@@ -3927,8 +3942,18 @@ running, and Settings marks it incompatible.
 Every entry in `capabilities-v1.json` carries `since`, the API version it
 arrived in. A deprecated entry also carries
 `deprecated: { since, removeAfter, replacement? }`, where `removeAfter` is the
-earliest removal date (`YYYY-MM-DD`). The Host keeps serving it and writes one
-notice per plugin and address to its log.
+earliest removal date (`YYYY-MM-DD`), or `null` while no date is set. The Host
+keeps serving it and writes one notice per plugin and address to its log.
+
+Since Navide 0.2.53, `ui.openGitWindow`, `ui.openGitHistoryWindow`,
+`ui.openBranchDiffWindow` and `ui.openEditorWindow` are deprecated in favour of
+`ui.openPluginWindow` (see
+[Independent plugin windows](#independent-plugin-windows-and-editor-capability-adapters)),
+with `removeAfter: null`: their removal date is set only once every official
+plugin calls `ui.openPluginWindow`. They behave exactly as before. A plugin
+that must also run on an older Host calls `ui.openPluginWindow` first and
+falls back to the named method on `INVALID_ARGUMENT`. `ui.openPlansWindow` is
+not deprecated.
 
 Package code runs at the version it was built with: Vue, `@navide/plugin-ui`,
 `@navide/plugin-sdk` and `@navide/plugin-contracts` are bundled into each

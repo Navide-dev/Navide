@@ -256,10 +256,11 @@ be written, the shared file stays in use and panes keep today's link to
 would fire twice. With the feature off a pane's `hooks` is that same link.
 
 The panes carry the hooks only where every pane gets a shim: the skills
-plugin (`navide.skills`) must be running, and the backend's `COPILOT_HOME`,
+wiring (core since 0.2.53, the `navide.skills` built-in plugin before) must be
+running, and the backend's `COPILOT_HOME`,
 if set, must be the `~/.copilot` the shims mirror. Otherwise the shared file
 stays in use, as in earlier versions. The CLI hooks pass therefore runs after the
-plugins start, and a plugin starting later re-runs it. A plugin stops only at
+skills wiring starts, and a later start re-runs it. The wiring stops only at
 quit; that only stops the panes carrying the hooks, without writing the
 shared file back.
 

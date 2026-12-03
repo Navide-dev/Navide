@@ -19,7 +19,7 @@ import time
 from typing import Any
 
 from agent_team_backend import share_scan
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import MAX_EXCERPT, ShipLogLedger, ledger as _default
+from agent_team_backend.shipped_log.ledger import MAX_EXCERPT, ShipLogLedger, ledger as _default
 
 log = logging.getLogger(__name__)
 

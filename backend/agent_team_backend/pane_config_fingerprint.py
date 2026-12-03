@@ -74,7 +74,7 @@ def _mcp_shape(server: Any) -> dict[str, Any]:
 
 
 def skills_fingerprint(agent_key: str) -> str | None:
-    from .plugins.builtin.navide_skills.skills_wiring import skills_wiring
+    from .skills.skills_wiring import skills_wiring
     from .skills_store import SkillsStore
 
     if skills_wiring(agent_key) is None:

@@ -36,7 +36,7 @@ from agent_team_backend.cli_vendors.base import SkillsWiring
 from agent_team_backend.cli_vendors.registry import vendor
 from agent_team_backend.skills_store import SkillsStore
 
-log = logging.getLogger("agent_team_backend.plugins.builtin.navide_skills.skills_wiring")
+log = logging.getLogger("agent_team_backend.skills.skills_wiring")
 
 VIEWS_DIR = "skills-views"
 #: Shared with pane_home: a vendor that needs a shim for both MCP and skills
@@ -179,7 +179,7 @@ def config_document(wiring: SkillsWiring, existing: str, view: Path) -> str:
     return json.dumps(document)
 
 
-#: Whether this plugin is running, i.e. whether pane spawns get shims.
+#: Whether the skills wiring is running, i.e. whether pane spawns get shims.
 _active = False
 
 
@@ -188,7 +188,7 @@ def active() -> bool:
 
 
 def set_active(running: bool) -> None:
-    """The plugin started or stopped: Copilot's hooks ride on the shims."""
+    """The skills wiring started or stopped: Copilot's hooks ride on the shims."""
     global _active
     _active = running
     from agent_team_backend.convenience_wiring import pane_carrier_changed

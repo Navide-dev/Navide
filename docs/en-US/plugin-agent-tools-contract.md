@@ -171,9 +171,9 @@ views and a commander's own memory note).
 `group_` holds the core `group_*` tools (0.2.52: a member pane speaking in the
 group chats it belongs to).
 
-`ship_` holds the `ship_log_*` tools of the built-in `navide.shipped-log`
-backend plugin (0.2.44; `ship_log_config_register` and `ship_log_config_list`
-joined in 0.2.46).
+`ship_` holds the `ship_log_*` tools of the core Shipped Log (0.2.44;
+`ship_log_config_register` and `ship_log_config_list` joined in 0.2.46; a
+built-in backend plugin until 0.2.53).
 
 Every core tool name is also refused (`AGENT_TOOL_NAME_RESERVED`). The list is
 pinned in `agent-tools-fixtures/reserved-names-v1.json` (`coreToolNames`, 80
@@ -224,9 +224,10 @@ time; the declaration is the source of their schema.
   per field (2.7).
 - The core server prefixes every description with the source label
   `[third-party Navide plugin <id> v<version> | permissions: ...]`, built from
-  the sync entry's `permissions`. The plugins Navide ships
-  (`navide.browser`, `navide.git`, `navide.mini-ide`, `navide.plans`) get
-  `[bundled Navide plugin ...` instead; nothing else about them differs.
+  the sync entry's `permissions`. The plugins Navide ships get
+  `[bundled Navide plugin ...` instead: the sync entry's `bundled` is true
+  (4.1) and the id is in the reserved `navide.*` namespace. Nothing else about
+  them differs.
 - Tool **results**: every Cc character except TAB and LF is removed
   (`sanitizeAgentToolResultText`; CR is removed too), then the result is wrapped
   as external content with the plugin id, version and permissions.
@@ -870,11 +871,19 @@ A Host event carrying the complete catalog; each one replaces the previous one.
       "risk": "write", "method": "devmap.block.status", "timeoutMs": 30000,
       "inputSchema": { "type": "object", "properties": {} },
       "state": "available",
-      "permissions": { "system": ["fs", "ui"], "shell": { "mode": "allowlist", "executables": ["gh", "git", "glab"] }, "scopes": { "...": "as in 3.1" } }
+      "permissions": { "system": ["fs", "ui"], "shell": { "mode": "allowlist", "executables": ["gh", "git", "glab"] }, "scopes": { "...": "as in 3.1" } },
+      "bundled": false
     }
   ]
 }
 ```
+
+- `bundled` is the Host's provenance verdict for the source label (2.4): true
+  only for a package whose id is in the reserved `navide.*` namespace and that
+  the Official Registry installed or the App bundle carries
+  (`isNavideFirstPartyPackage`); a `navide.*` package from a local source and
+  any other id are false. The backend accepts an entry without it (false) and
+  still requires the `navide.*` id before it labels one bundled.
 
 - `revision` increases strictly within one Host process; the backend ignores
   a snapshot whose revision is not greater than the last one it applied, and

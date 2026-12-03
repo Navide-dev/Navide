@@ -10,9 +10,9 @@ from typing import Any
 import pytest
 
 from agent_team_backend.db import Database, WorkspaceDatabases
-from agent_team_backend.plugins.builtin.navide_shipped_log import ledger as ledger_mod
-from agent_team_backend.plugins.builtin.navide_shipped_log import report as ship_report
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import LedgerError, ShipLogLedger
+from agent_team_backend.shipped_log import ledger as ledger_mod
+from agent_team_backend.shipped_log import report as ship_report
+from agent_team_backend.shipped_log.ledger import LedgerError, ShipLogLedger
 
 T0 = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
 AT = int(T0.timestamp())
@@ -187,7 +187,7 @@ def test_settings_round_trip_and_refuse_unknown_keys(book: ShipLogLedger, worksp
 
 @pytest.fixture
 def tools(monkeypatch: pytest.MonkeyPatch, book: ShipLogLedger, workspace: Path) -> Any:
-    from agent_team_backend.plugins.builtin.navide_shipped_log import ship_log_tools
+    from agent_team_backend.shipped_log import ship_log_tools
 
     async def own_workspace(caller: Any, given: str) -> str:
         return given or str(workspace)

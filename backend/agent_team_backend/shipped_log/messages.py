@@ -1,7 +1,7 @@
 """The Shipped Log's own strings, in every Navide language.
 
-They live with the plugin, not in the Host's quick_menu table: the report
-text is this plugin's, the Host only carries it to the chat.
+They live with the feature, not in the Host's quick_menu table: the report
+text is the Shipped Log's, the Host only carries it to the chat.
 """
 
 from __future__ import annotations
