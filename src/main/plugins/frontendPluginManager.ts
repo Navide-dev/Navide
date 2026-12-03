@@ -755,6 +755,8 @@ type PlansBackendHealth = 'unknown' | 'ready' | 'unavailable'
  * child received the request. The Python MCP adapter must never infer this
  * from a broad backend error. */
 const LEGACY_SAFE_BEFORE_DISPATCH = 'legacy-safe-before-dispatch' as const
+/** How long a workspace waits after a failed Plans restart before the next. */
+const PLANS_RESTART_BACKOFF_MS = 60_000
 type PlansRecoveryResponse = CapabilityResponse & {
   recoveryDisposition?: typeof LEGACY_SAFE_BEFORE_DISPATCH
 }
@@ -1952,6 +1954,8 @@ export class FrontendPluginManager {
    *  because of that unbind, not because the backend is unavailable, so they
    *  must not withdraw v2 again. Instance ids are never reused. */
   private readonly plansDiscardedBackendInstances = new Set<string>()
+  /** Workspace -> time before which a failed Plans restart is not repeated. */
+  private readonly plansRestartBackoffUntil = new Map<string, number>()
   private readonly pendingActivations = new Map<
     string,
     ReturnType<typeof setTimeout> | null
@@ -7852,21 +7856,30 @@ export class FrontendPluginManager {
     const first = await this.executePlansAgentBackendCallOnce(
       pluginId, workspacePath, payload, pane, startedAt, false,
     )
+    const backoffKey = this.workspaceIdForPath(workspacePath) ?? workspacePath
+    if (first.ok) this.plansRestartBackoffUntil.delete(backoffKey)
     if ((first as PlansRecoveryResponse).recoveryDisposition !== LEGACY_SAFE_BEFORE_DISPATCH) return first
+    // After a failed restart the workspace backs off: until it expires the
+    // request is answered exactly as before this retry existed, so a broken
+    // package cannot turn busy plan_* traffic into a spawn storm.
+    if ((this.plansRestartBackoffUntil.get(backoffKey) ?? 0) > Date.now()) return first
     const errorCode = (response: unknown): string =>
       (response as { error?: { code?: string } }).error?.code ?? ''
     await this.restartDeadHeadlessPlansBackend(workspacePath)
     const second = await this.executePlansAgentBackendCallOnce(
       pluginId, workspacePath, payload, pane, startedAt, true,
     )
-    warnMain(
-      `[plugin-backend] ${PLANS_PLUGIN_ID} agent call failed before dispatch (${errorCode(first)}); restart and retry ${
-        second.ok ? 'succeeded'
-          : (second as PlansRecoveryResponse).recoveryDisposition === LEGACY_SAFE_BEFORE_DISPATCH
-            ? `failed (${errorCode(second)}); caller may use its local fallback`
-            : `failed (${errorCode(second)})`
-      }`,
-    )
+    if (second.ok) {
+      this.plansRestartBackoffUntil.delete(backoffKey)
+      warnMain(
+        `[plugin-backend] ${PLANS_PLUGIN_ID} agent call failed before dispatch (${errorCode(first)}); restart and retry succeeded`,
+      )
+    } else if ((second as PlansRecoveryResponse).recoveryDisposition === LEGACY_SAFE_BEFORE_DISPATCH) {
+      this.plansRestartBackoffUntil.set(backoffKey, Date.now() + PLANS_RESTART_BACKOFF_MS)
+      warnMain(
+        `[plugin-backend] ${PLANS_PLUGIN_ID} restart and retry failed (${errorCode(second)}); core fallback serves this workspace, no restart for ${PLANS_RESTART_BACKOFF_MS / 1000}s`,
+      )
+    }
     return second
   }
 

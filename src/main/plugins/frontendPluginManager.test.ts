@@ -5310,10 +5310,10 @@ describe('production Plans agent backend routing', () => {
         error: { code: 'BACKEND_UNAVAILABLE' },
         recoveryDisposition: 'legacy-safe-before-dispatch',
       })
-      // Each request restarts and retries once before minting the disposition:
-      // two binds for the first, and the withdrawn health bit no longer stops
-      // the second request's retry from binding again.
-      expect(bind).toHaveBeenCalledTimes(3)
+      // The first request restarts and retries once before minting the
+      // disposition; its failure backs the workspace off, so the second is
+      // answered as before, without another bind.
+      expect(bind).toHaveBeenCalledTimes(2)
     } finally {
       provision.mockRestore()
       bind.mockRestore()
@@ -5394,6 +5394,60 @@ describe('production Plans agent backend routing', () => {
         bind.mockRestore()
         call.mockRestore()
         unbind.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
+
+    it('backs a workspace off for 60s after a failed restart, then tries again', async () => {
+      const mgr = plansManager()
+      let now = 1_000_000
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace').mockRejectedValue(
+        new BackendPluginError('BACKEND_UNAVAILABLE'),
+      )
+      try {
+        for (let i = 0; i < 5; i++) {
+          await expect(mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create(`storm-${i}`)))
+            .resolves.toMatchObject({ ok: false, recoveryDisposition: 'legacy-safe-before-dispatch' })
+          now += 10_000
+        }
+        // One bind and one restart bind for the first call; none during the backoff.
+        expect(bind).toHaveBeenCalledTimes(2)
+        now = 1_000_000 + 60_001
+        bind.mockReset()
+        bind.mockResolvedValue('headless-back')
+        const call = vi.spyOn(PluginBackendHost.prototype, 'call').mockResolvedValue({ rel_path: 'x.html' } as never)
+        try {
+          await expect(mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('after-backoff')))
+            .resolves.toMatchObject({ ok: true })
+          expect(bind).toHaveBeenCalledOnce()
+          // Success clears the backoff: a later pre-dispatch failure restarts at once.
+          expect((mgr as unknown as { plansRestartBackoffUntil: Map<string, number> }).plansRestartBackoffUntil.size).toBe(0)
+        } finally {
+          call.mockRestore()
+        }
+      } finally {
+        clock.mockRestore()
+        bind.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
+
+    it('logs the backoff once, not on every call inside it', async () => {
+      const mgr = plansManager()
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace').mockRejectedValue(
+        new BackendPluginError('BACKEND_UNAVAILABLE'),
+      )
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        for (let i = 0; i < 3; i++) {
+          await mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create(`quiet-${i}`))
+        }
+        const lines = warn.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('no restart for'))
+        expect(lines).toHaveLength(1)
+      } finally {
+        warn.mockRestore()
+        bind.mockRestore()
         await mgr.closeBackendPlugins()
       }
     })
