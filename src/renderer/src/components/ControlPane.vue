@@ -1615,7 +1615,8 @@ const contributionChromeTab = (view: SidebarTab) => {
   const tab = view === 'git' ? gitPluginTab.value : view === 'plans' ? plansPluginTab.value : null
   return tab && !tab.sidebar?.hostChrome ? tab : null
 }
-// Pinned tabs come first, by their declared order and then catalog order;
+// Pinned tabs come first, by their declared order and then plugin id (the
+// catalog's order);
 // `order` only ranks plugin tabs, so none can move ahead of the Host's tabs.
 const genericPluginTabs = computed(() => pluginTabs.value
   .map((entry, index) => ({ entry, index }))

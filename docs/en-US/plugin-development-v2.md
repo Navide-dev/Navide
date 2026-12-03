@@ -1443,8 +1443,8 @@ matches.
 | `contributes.views[].targetSchema` | no | Package-relative .json path | Only on a `detail` view |
 | `contributes.views[].receives` | no | Object | Only on a `window` view, see [Composed View Contracts](#composed-view-contracts) |
 | `contributes.views[].headless` | no | Boolean | Not on a `window` or `detail` view; `true` lets the Host open the view hidden to answer its agent tools (0.2.40, see Headless views) |
-| `contributes.views[].sidebar` | no | Object | Only on a `left` view; keys `pinned` (boolean) and `order` (integer 0–1000); see [Sidebar tabs and titlebar launchers](#sidebar-tabs-and-titlebar-launchers) (0.2.53) |
-| `contributes.views[].launcher` | no | Object | Only on a `window` view; key `titlebar` (boolean); see [Sidebar tabs and titlebar launchers](#sidebar-tabs-and-titlebar-launchers) (0.2.53) |
+| `contributes.views[].sidebar` | no | Object | Only on a `left` view; keys `pinned` (boolean) and `order` (integer 0–1000); see [Sidebar tabs and titlebar launchers](#sidebar-tabs-and-titlebar-launchers) (API 1.5.0 / Navide 0.2.53+) |
+| `contributes.views[].launcher` | no | Object | Only on a `window` view; key `titlebar` (boolean); see [Sidebar tabs and titlebar launchers](#sidebar-tabs-and-titlebar-launchers) (API 1.5.0 / Navide 0.2.53+) |
 | `backend.entry` | yes | Package-relative executable path; script and source filenames are rejected | |
 | `backend.protocolVersion` | yes | `1` | Navide Backend Wire v1 |
 | `backend.activation` | yes | `startup` | |
@@ -1574,7 +1574,7 @@ pagination, cancellation, error, and lifecycle Interface is published.
 ### Sidebar tabs and titlebar launchers
 
 Every `left` view gets a tab in the left sidebar and every `window` view gets a
-titlebar button. Two optional fields (0.2.53) say how:
+titlebar button. Two optional fields (API 1.5.0 / Navide 0.2.53+) say how:
 
 ```json
 { "id": "left", "kind": "custom", "location": "left", "title": "Tasks",
@@ -1585,7 +1585,7 @@ titlebar button. Two optional fields (0.2.53) say how:
 
 - `sidebar.pinned: true` puts the tab ahead of the unpinned plugin tabs.
   Pinned tabs are sorted by `sidebar.order` (lowest first; a pinned tab with no
-  `order` goes last), and ties keep the Host's catalog order. `order` ranks
+  `order` goes last), and tabs with the same `order` are sorted by plugin id. `order` ranks
   plugin tabs only: Navide's own tabs always come first, so installing a
   plugin never moves them. A view without `sidebar` is unpinned, which is how
   every plugin tab was placed before 0.2.53.
@@ -1605,8 +1605,10 @@ official packages' manifests predate these fields, so for them the Host
 keeps the previous placement when a view declares nothing: Git and Plans in
 their layout views, and no titlebar button for Plans.
 
-Navide before 0.2.53 does not know `sidebar` or `launcher` and refuses a
-manifest that declares either.
+Navide before 0.2.53 (plugin API before 1.5.0) does not know `sidebar` or
+`launcher` and refuses a manifest that declares either, so a package that
+does should require `"navide": ">=0.2.53"` in `engines` and an `apiVersion`
+of `^1.5.0`.
 
 ### Composed View Contracts
 

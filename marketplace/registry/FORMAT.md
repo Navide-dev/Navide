@@ -130,8 +130,8 @@ Navide Plugin Pack and declares neither.
 | `targetSchema` | string | no | `detail` views only: archive path of a `.json` schema. |
 | `receives` | object | no | `window` views only: `{ "protocolVersion": 1, "locations": ["left" and/or "detail"], "editorTargets"?: { "protocolVersion": 1 }, "closeGuard"?: { "protocolVersion": 1 } }`. |
 | `headless` | boolean | no | Not for `window` or `detail` views. `true` lets the Host open the view hidden to answer its agent tools (Navide 0.2.40+). |
-| `sidebar` | object | no | `left` views only: `{ "pinned"?: boolean, "order"?: integer 0-1000 }`. Pinned tabs sort by `order` among plugin tabs, after Navide's own tabs (Navide 0.2.53+). |
-| `launcher` | object | no | `window` views only: `{ "titlebar"?: boolean }`. `false` leaves the view off the titlebar (Navide 0.2.53+). |
+| `sidebar` | object | no | `left` views only: `{ "pinned"?: boolean, "order"?: integer 0-1000 }`. Pinned tabs sort by `order` among plugin tabs, after Navide's own tabs; the same `order` sorts by plugin id (API 1.5.0 / Navide 0.2.53+). |
+| `launcher` | object | no | `window` views only: `{ "titlebar"?: boolean }`. `false` leaves the view off the titlebar (API 1.5.0 / Navide 0.2.53+). |
 
 ### `backend`
 
