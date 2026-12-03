@@ -85,8 +85,12 @@ export interface BackendSandboxProbe {
   sandboxExec(): string | null
   /** Absolute path of a system `bwrap` that passed a namespace probe, or null. */
   bubblewrap(): string | null
-  /** Windows: path of the bundled navide-sandbox.exe that passed its probe, or null. */
+  /** Windows: path of the bundled navide-sandbox.exe that passed its probe,
+   * or null (also while the probe is still running). */
   windowsSandbox?(): string | null
+  /** Settles once every asynchronous probe has answered; callers that can
+   * wait (admission) await it before reading `windowsSandbox`. */
+  ready?(): Promise<void>
 }
 
 export interface HostSandboxProbeOptions {
@@ -110,28 +114,38 @@ function isExecutable(path: string): boolean {
 
 let cachedBubblewrap: string | null | undefined
 
-/** Default probe for the running Host. The bwrap and AppContainer probes run
- * once per probe object. */
+/** Default probe for the running Host. The bwrap probe runs once per process;
+ * the AppContainer probe runs once per probe object, asynchronously, started
+ * when the probe is created so it is warm before the first backend. */
 export function createHostSandboxProbe(
   platform: NodeJS.Platform = process.platform,
   options: HostSandboxProbeOptions = {},
+  runWindowsProbe: typeof probeWindowsSandbox = probeWindowsSandbox,
 ): BackendSandboxProbe {
-  let cachedWindowsSandbox: string | null | undefined
+  let windowsSandbox: string | null = null
+  const windowsReady: Promise<void> = (async () => {
+    if (platform !== 'win32') return
+    const helper = options.windowsHelperPath?.() ?? null
+    let usable = false
+    if (helper && options.windowsProbeDir) {
+      try {
+        usable = await runWindowsProbe(helper, options.windowsProbeDir)
+      } catch {
+        usable = false
+      }
+    }
+    if (usable) {
+      windowsSandbox = helper
+      return
+    }
+    console.warn(
+      `[plugin-backend] Windows sandbox unavailable: ${helper ? 'the AppContainer probe failed' : 'navide-sandbox.exe is missing from this build'}; third-party backends will not start`,
+    )
+  })()
   return {
     platform,
-    windowsSandbox: () => {
-      if (platform !== 'win32') return null
-      if (cachedWindowsSandbox !== undefined) return cachedWindowsSandbox
-      const helper = options.windowsHelperPath?.() ?? null
-      cachedWindowsSandbox =
-        helper && options.windowsProbeDir && probeWindowsSandbox(helper, options.windowsProbeDir) ? helper : null
-      if (!cachedWindowsSandbox) {
-        console.warn(
-          `[plugin-backend] Windows sandbox unavailable: ${helper ? 'the AppContainer probe failed' : 'navide-sandbox.exe is missing from this build'}; third-party backends will not start`,
-        )
-      }
-      return cachedWindowsSandbox
-    },
+    windowsSandbox: () => (platform === 'win32' ? windowsSandbox : null),
+    ready: () => windowsReady,
     sandboxExec: () => (platform === 'darwin' && isExecutable(SANDBOX_EXEC_PATH) ? SANDBOX_EXEC_PATH : null),
     bubblewrap: () => {
       if (platform !== 'linux') return null

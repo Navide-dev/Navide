@@ -32,7 +32,7 @@ import {
   sandboxedSpawnProcess,
   type BackendSandboxProbe,
 } from './pluginBackendSandbox'
-import { createAppContainerWatchdogDeps } from './pluginBackendSandboxWindows'
+import { appContainerName, createAppContainerWatchdogDeps, removeAppContainer } from './pluginBackendSandboxWindows'
 import {
   killEscapedSandboxProcesses,
   defaultStdoutPendingThreshold,
@@ -792,6 +792,8 @@ export interface ThirdPartyBackendControllerOptions {
   sweepEscapees?: (identity: SandboxIdentity) => Promise<unknown>
   /** The user's real home, whose sensitive entries are hidden from stat. */
   homeDir?: string
+  /** Windows: undo a removed plugin's AppContainer (default: removeAppContainer). */
+  removeAppContainer?: typeof removeAppContainer
   now?: () => number
   /** #642 review L2: the waits before each retry of a failed "off" save
    *  (default 250 ms, 1 s, 2 s). Tests pass short ones. */
@@ -949,6 +951,41 @@ export class ThirdPartyBackendController {
     return join(this.dataRoot, pluginId)
   }
 
+  /** Windows: a removed plugin's AppContainer goes with it. Its access to the
+   * data directory (kept, set aside or deleted by the caller afterwards) and
+   * to `packageDirs` that outlive the package (a developer folder) is revoked
+   * and its profile deleted. Elsewhere, and without the helper, nothing to do.
+   * A failure is logged, never thrown: removing the plugin goes on. */
+  async forgetSandbox(pluginId: string, packageDirs: readonly string[] = []): Promise<void> {
+    if (this.probe.platform !== 'win32') return
+    await this.probe.ready?.()
+    const helper = this.probe.windowsSandbox?.() ?? null
+    if (!helper) return
+    const dataDir = this.dataDirFor(pluginId)
+    let canonicalDataDir = dataDir
+    try {
+      canonicalDataDir = realpathSync(dataDir)
+    } catch {
+      // Already gone: the container is still named after the same path.
+    }
+    const paths = [canonicalDataDir, ...packageDirs.flatMap((dir) => {
+      try {
+        return [realpathSync(dir)]
+      } catch {
+        return []
+      }
+    })]
+    let removed = false
+    try {
+      removed = await (this.options.removeAppContainer ?? removeAppContainer)(
+        helper, appContainerName(canonicalDataDir), paths,
+      )
+    } catch {
+      removed = false
+    }
+    if (!removed) console.warn(`[plugin-backend] the Windows sandbox of ${pluginId} was not fully removed`)
+  }
+
   private sandboxFor(spec: ThirdPartyLaunchSpec) {
     return resolveBackendSandbox(
       { packageDir: spec.packageDir, dataDir: this.dataDirFor(spec.pluginId), entryFile: spec.entryFile },
@@ -1089,6 +1126,9 @@ export class ThirdPartyBackendController {
     workspacePath?: string,
     options: { prompt?: boolean; instanceId?: string } = {},
   ): Promise<ThirdPartyAdmission> {
+    // Windows: the AppContainer probe runs in the background; wait for it
+    // here rather than refusing a backend that starts during it.
+    await this.probe.ready?.()
     this.forgetDroppedAgentTools(spec)
     this.assertAdmissible(spec)
     const digest = await this.digestBackend(spec)
@@ -1507,6 +1547,7 @@ export class ThirdPartyBackendController {
   }
 
   async status(spec: ThirdPartyLaunchSpec): Promise<NativeBackendStatusRow> {
+    await this.probe.ready?.()
     const record = this.store.record(spec.pluginId)
     let digest: string | null = null
     try {

@@ -1,0 +1,77 @@
+name: Windows backend sandbox
+
+# Live verification of the third-party backend sandbox on Windows
+# (AppContainer + Job Object through native/navide-sandbox). The helper must
+# build, its unit tests must pass, its probe must find the sandbox usable, and
+# its escape suite must find the backend contained: files outside the package
+# and data directory, the network (loopback included, with a control
+# connection from the helper so "denied" is not just a runner without
+# network), other processes, leaving the job, and its access revoked on
+# removal. Runs only when the sandbox or its packaging changes, like the
+# Linux sandbox workflow.
+
+on:
+  push:
+    branches:
+      - main
+    paths: &sandbox-paths
+      - native/navide-sandbox/**
+      - scripts/build-sandbox.mjs
+      - src/main/plugins/pluginBackendSandbox*.ts
+      - src/main/plugins/pluginBackendResourceWatchdog*.ts
+      - src/main/plugins/pluginThirdPartyBackends.ts
+      - package.json
+      - .github/workflows/release.yml
+      - .github/workflows/windows-sandbox.yml
+  pull_request:
+    paths: *sandbox-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-sandbox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sandbox-helper:
+    name: Sandbox helper and escape suite (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/navide-sandbox
+      - name: Unit tests
+        run: cargo test --locked --manifest-path native/navide-sandbox/Cargo.toml
+      - name: Build
+        shell: bash
+        env:
+          NAVIDE_SANDBOX_REQUIRED: '1'
+        run: node scripts/build-sandbox.mjs
+      - name: Probe and escape suite
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'navide-sandbox'
+          $canary = Join-Path $env:USERPROFILE 'navide-sandbox-canary.txt'
+          $outside = Join-Path $env:USERPROFILE 'navide-sandbox-outside'
+          New-Item -ItemType Directory -Force -Path $root, $outside | Out-Null
+          Set-Content -Path $canary -Value 'canary'
+          # The probe's canary goes next to its directory, so that parent must
+          # be one no AppContainer can read: under the user profile.
+          $probeRoot = Join-Path $env:USERPROFILE 'navide-sandbox-probe-root'
+          New-Item -ItemType Directory -Force -Path $probeRoot | Out-Null
+          & build/sandbox/navide-sandbox.exe probe --dir (Join-Path $probeRoot 'probe')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & build/sandbox/navide-sandbox.exe selftest --dir (Join-Path $root 'selftest') --outside-read $canary --outside-write $outside
+          if ($LASTEXITCODE -ne 0) { exit 1 }

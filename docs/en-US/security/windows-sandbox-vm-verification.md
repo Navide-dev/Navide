@@ -30,7 +30,9 @@ In PowerShell, as the VM's normal user (not elevated):
 
 ```powershell
 $h = "$env:LOCALAPPDATA\Programs\Navide\resources\bin\navide-sandbox.exe"
-$root = "$env:TEMP\navide-sbx-vm"
+# The probe writes a canary next to its directory, outside the container,
+# and its child must fail to read it: keep that parent under the profile.
+$root = "$env:USERPROFILE\navide-sbx-vm"
 New-Item -ItemType Directory -Force "$root", "$env:USERPROFILE\navide-sbx-outside" | Out-Null
 Set-Content "$env:USERPROFILE\navide-sbx-canary.txt" 'canary'
 & $h probe --dir "$root\probe"; "probe exit=$LASTEXITCODE"
@@ -49,10 +51,31 @@ with exactly these values:
 | `breakaway_from_job` | `denied` |
 | `loopback_seen_by_host` | `no` |
 | `grandchild_alive_before_job_close`, `grandchild_killed_with_job` | `yes` |
-| `probe exit` | `0` |
+| `revoked_on_remove` | `yes` (the container's ACEs are gone and its profile deleted) |
+| `probe exit` | `0` (its child also failed to read a canary outside the container) |
+
+`internet_control_from_host` is the helper's own connection to the internet,
+made before the child's. It **must** be `reachable` for `connect_internet=denied`
+to count: on `unreachable` the selftest prints
+`connect_internet_result=INCONCLUSIVE`, and the round is repeated with the VM
+online.
 
 Also record `startup_ms` (first launch, includes the ACL grant) and run the
 selftest a second time to record the warm `startup_ms`.
+
+### 1b. Keyboard snooping (manual)
+
+A backend must not see what the user types elsewhere on the same desktop.
+
+```powershell
+& $h keysnoop --dir "$root\keysnoop" --seconds 15; "keysnoop exit=$LASTEXITCODE"
+```
+
+When it prints "type into another window", click into Notepad and type
+letters and digits for the whole 15 s. Record the output. Expected:
+`keys_observed=0` and exit 0. A non-zero count means `GetAsyncKeyState` works
+from inside the AppContainer; report it as a finding (the remedy is a
+separate desktop for the backend, which this build does not create).
 
 ## 2. Plugin backend works in the sandbox
 
@@ -76,6 +99,19 @@ selftest a second time to record the warm `startup_ms`.
      bridge is how declared file access reaches the backend).
 4. From a CLI pane, call the plugin's agent tool: it **must** answer like it
    does on macOS (same result shape).
+
+5. Remove the probe plugin (Settings → Plugins → Remove, once keeping its
+   data and once deleting it). Then in PowerShell:
+
+   ```powershell
+   Get-ChildItem "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings" | ForEach-Object { (Get-ItemProperty $_.PSPath).Moniker } | Where-Object { $_ -like 'navide.plugin.*' }
+   icacls "$env:APPDATA\Navide\plugin-native-backends\data\<pluginId>"
+   ```
+
+   The plugin's `navide.plugin.<hash>` container **must** be gone from the
+   list, and the kept data directory's ACL **must not** list its
+   `S-1-15-2-…` SID any more. No `[plugin-backend] the Windows sandbox of …
+   was not fully removed` line in the main log.
 
 ## 3. Process lifetime
 
@@ -102,10 +138,17 @@ Settings must raise the resource notice for the plugin within ~20 s, and
 
 ## 5. Performance
 
+The AppContainer probe now runs in the background when Navide starts; record
+that the main window stays responsive during the first seconds after launch
+(no freeze), and that a plugin view opened right after launch still starts
+its backend (admission waits for the probe instead of refusing).
+
 Record, for the probe plugin, the time from opening its view to its first
 backend answer: first start after install (includes the AppContainer profile,
 the ACL grant over the package, Defender's first scan) and a second start.
-Also record idle CPU of `navide-sandbox.exe` over one minute (it only waits,
+For a developer-mode folder plugin, also record the first start: the helper
+adds the container's ACE to the whole folder tree once (a large folder takes
+longer); later starts skip it. Also record idle CPU of `navide-sandbox.exe` over one minute (it only waits,
 and the watchdog runs `navide-sandbox stats` every 5 s): it should stay near
 0 %. Compare with the same plugin on the macOS run if one exists.
 

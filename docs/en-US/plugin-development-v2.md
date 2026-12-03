@@ -583,6 +583,13 @@ it would also be allowed to run - switch on, not disabled, consent for this
 exact content and permission set, sandbox available - and then under the same
 watchdog; otherwise the package is only staged and nothing is executed.
 
+On Windows the helper grants the backend's AppContainer access by adding one
+inherited ACE to the package directory and one to the data directory. For a
+developer-mode folder the package directory is that folder, so its first
+start writes the ACE across the whole folder tree, which takes longer for a
+large folder (later starts find it and skip the work). Removing the plugin
+revokes both ACEs and deletes the AppContainer profile.
+
 The child's `HOME`, `TMPDIR`/`TEMP` and `XDG_*` (on Windows also `USERPROFILE`,
 `TMP`, `APPDATA` and `LOCALAPPDATA`) point at its private data directory, which
 is also its working directory, so a PyInstaller one-file

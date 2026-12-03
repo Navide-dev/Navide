@@ -163,15 +163,47 @@ describe('resolveBackendSandbox', () => {
     expect(createHostSandboxProbe('win32').sandboxExec()).toBeNull()
   })
 
-  it('probes the Windows helper only on Windows, and only with a helper and a probe directory', () => {
+  it('probes the Windows helper only on Windows, and only with a helper and a probe directory', async () => {
     const windowsHelperPath = vi.fn(() => HELPER)
-    expect(createHostSandboxProbe('darwin', { windowsHelperPath, windowsProbeDir: 'C:\\p' }).windowsSandbox?.()).toBeNull()
-    expect(createHostSandboxProbe('linux', { windowsHelperPath, windowsProbeDir: 'C:\\p' }).windowsSandbox?.()).toBeNull()
+    const run = vi.fn(async () => true)
+    for (const platform of ['darwin', 'linux'] as const) {
+      const host = createHostSandboxProbe(platform, { windowsHelperPath, windowsProbeDir: 'C:\\p' }, run)
+      await host.ready?.()
+      expect(host.windowsSandbox?.()).toBeNull()
+    }
     expect(windowsHelperPath).not.toHaveBeenCalled()
-    expect(createHostSandboxProbe('win32').windowsSandbox?.()).toBeNull()
-    expect(createHostSandboxProbe('win32', { windowsHelperPath: () => null, windowsProbeDir: 'C:\\p' }).windowsSandbox?.())
-      .toBeNull()
-    expect(createHostSandboxProbe('win32', { windowsHelperPath }).windowsSandbox?.()).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    for (const options of [{}, { windowsHelperPath: () => null, windowsProbeDir: 'C:\\p' }, { windowsHelperPath }]) {
+      const host = createHostSandboxProbe('win32', options, run)
+      await host.ready?.()
+      expect(host.windowsSandbox?.()).toBeNull()
+    }
+    expect(run).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('navide-sandbox.exe is missing from this build'))
+    warn.mockRestore()
+  })
+
+  it('probes the Windows helper in the background, once, and answers only after it passed', async () => {
+    let finish: (usable: boolean) => void = () => undefined
+    const run = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve }))
+    const host = createHostSandboxProbe('win32', { windowsHelperPath: () => HELPER, windowsProbeDir: 'C:\\p' }, run)
+    // Started at creation, without blocking: nothing is available yet.
+    expect(run).toHaveBeenCalledWith(HELPER, 'C:\\p')
+    expect(host.windowsSandbox?.()).toBeNull()
+    finish(true)
+    await host.ready?.()
+    expect(host.windowsSandbox?.()).toBe(HELPER)
+    expect(run).toHaveBeenCalledTimes(1)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    for (const failing of [vi.fn(async () => false), vi.fn(async () => { throw new Error('spawn failed') })]) {
+      const refused = createHostSandboxProbe('win32', { windowsHelperPath: () => HELPER, windowsProbeDir: 'C:\\p' }, failing)
+      await refused.ready?.()
+      expect(refused.windowsSandbox?.()).toBeNull()
+    }
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the AppContainer probe failed'))
+    warn.mockRestore()
   })
 })
 

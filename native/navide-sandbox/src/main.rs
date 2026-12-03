@@ -15,11 +15,22 @@
 //!       backend's exit code. When the helper dies for any reason its job
 //!       handle closes and Windows kills every process in the job.
 //!   navide-sandbox stats --name <container> --pid <helper pid>
-//!       One JSON line: the processes in that helper's job, with working set
-//!       (bytes) and CPU time (ms). No job: an empty list.
+//!       One JSON line: `job` (false once the helper is gone), `assigned` (the
+//!       job's true process count) and the processes it could list (at most
+//!       1024), with working set (bytes) and CPU time (ms).
+//!   navide-sandbox remove --name <container> [--path <dir>]...
+//!       Undo a container when its plugin is removed: revokes every explicit
+//!       ACE of the container's SID on each existing --path (its data
+//!       directory, a developer folder it ran from), then deletes the
+//!       AppContainer profile. A missing profile or path is not an error.
 //!   navide-sandbox probe --dir <dir>
 //!       Proves the mechanism works on this machine: copies itself into <dir>
-//!       and runs that copy under a probe container and job. 0 = usable.
+//!       and runs that copy under a probe container and job, where it must
+//!       fail to read a canary the helper wrote next to <dir> (outside the
+//!       container). 0 = usable and containing.
+//!   navide-sandbox keysnoop --dir <dir> [--seconds <n>]
+//!       VM check: a sandboxed child polls GetAsyncKeyState while a person
+//!       types elsewhere on the desktop and reports what it saw (expected 0).
 //!   navide-sandbox selftest --dir <dir> --outside-read <file> --outside-write <dir>
 //!       The escape suite for CI and the Windows VM round. 0 = contained.
 //!
@@ -151,6 +162,26 @@ fn option(args: &[String], key: &str) -> Option<String> {
     args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
 }
 
+/// Parsed `remove` arguments: the container and the directories to revoke on.
+pub fn parse_remove(args: &[String]) -> Result<(String, Vec<String>), String> {
+    let mut name = String::new();
+    let mut paths = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let value = args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]))?.clone();
+        match args[i].as_str() {
+            "--name" => name = value,
+            "--path" => paths.push(value),
+            other => return Err(format!("unknown option {other}")),
+        }
+        i += 2;
+    }
+    if !valid_container_name(&name) {
+        return Err("invalid or missing --name".into());
+    }
+    Ok((name, paths))
+}
+
 fn fail(message: impl std::fmt::Display) -> ExitCode {
     eprintln!("navide-sandbox: {message}");
     ExitCode::from(HELPER_FAILURE)
@@ -175,7 +206,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::{fail, option, parse_run, RunArgs, HELPER_FAILURE};
+    use super::{fail, option, parse_remove, parse_run, RunArgs, HELPER_FAILURE};
     use std::ffi::{c_void, OsStr};
     use std::fs;
     use std::mem::{size_of, zeroed};
@@ -188,15 +219,16 @@ mod imp {
     use std::time::Duration;
 
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, LocalFree, SetHandleInformation, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, FILETIME,
+        CloseHandle, GetLastError, LocalFree, SetHandleInformation, ERROR_ALREADY_EXISTS, ERROR_MORE_DATA, ERROR_SUCCESS,
+        FILETIME,
         HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::Security::Authorization::{
-        GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, GRANT_ACCESS,
-        NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
+        GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, ACCESS_MODE, EXPLICIT_ACCESS_W, GRANT_ACCESS,
+        NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
     };
     use windows_sys::Win32::Security::Isolation::{
-        CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+        CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
     };
     use windows_sys::Win32::Security::{
         AclSizeInformation, CreateWellKnownSid, EqualSid, GetAce, GetAclInformation, WinCapabilityInternetClientServerSid,
@@ -217,6 +249,7 @@ mod imp {
         JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD, JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS,
         JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
     };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, GetProcessTimes,
@@ -254,6 +287,13 @@ mod imp {
                 Ok(code) => std::process::exit(code as i32),
                 Err(error) => fail(error),
             },
+            "remove" => match parse_remove(rest).and_then(|(name, paths)| remove(&name, &paths)) {
+                Ok(()) => {
+                    println!("removed");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => fail(error),
+            },
             "stats" => {
                 let (Some(name), Some(pid)) = (option(rest, "--name"), option(rest, "--pid").and_then(|p| p.parse().ok()))
                 else {
@@ -278,6 +318,14 @@ mod imp {
                         println!("unavailable: {error}");
                         ExitCode::from(1)
                     }
+                }
+            }
+            "keysnoop" => {
+                let Some(dir) = option(rest, "--dir") else { return fail("usage: keysnoop --dir <dir> [--seconds <n>]") };
+                let seconds = option(rest, "--seconds").and_then(|s| s.parse().ok()).unwrap_or(15u32).min(120);
+                match keysnoop(Path::new(&dir), seconds) {
+                    Ok(code) => ExitCode::from(code as u8),
+                    Err(error) => fail(error),
                 }
             }
             "selftest" => {
@@ -341,6 +389,7 @@ mod imp {
     /// True when `dacl` already has an explicit, inheritable allow ACE for
     /// `sid` covering `mask`: the grant (and its propagation over the whole
     /// tree) is then skipped.
+    /// With `mask` 0, any explicit allow ACE of `sid` counts (for revoking).
     unsafe fn has_grant(dacl: *mut ACL, sid: PSID, mask: u32) -> bool {
         if dacl.is_null() {
             return false;
@@ -360,7 +409,7 @@ mod imp {
             let header = &*(ace as *const ACE_HEADER);
             let flags = header.AceFlags as u32;
             // ACCESS_ALLOWED_ACE_TYPE is 0.
-            if header.AceType != 0 || flags & INHERITED_ACE != 0 || flags & inherit != inherit {
+            if header.AceType != 0 || flags & INHERITED_ACE != 0 || (mask != 0 && flags & inherit != inherit) {
                 continue;
             }
             let allowed = &*(ace as *const ACCESS_ALLOWED_ACE);
@@ -373,6 +422,16 @@ mod imp {
 
     /// Grant `sid` `mask` on `path`, inherited by everything under it.
     fn grant(path: &Path, sid: PSID, mask: u32) -> Result<(), String> {
+        set_access(path, sid, mask, GRANT_ACCESS)
+    }
+
+    /// Remove every explicit ACE of `sid` on `path` (and so what its children
+    /// inherited from it).
+    fn revoke(path: &Path, sid: PSID) -> Result<(), String> {
+        set_access(path, sid, 0, REVOKE_ACCESS)
+    }
+
+    fn set_access(path: &Path, sid: PSID, mask: u32, mode: ACCESS_MODE) -> Result<(), String> {
         if !path.is_absolute() {
             return Err("sandbox paths must be absolute".into());
         }
@@ -393,14 +452,17 @@ mod imp {
             if rc != ERROR_SUCCESS {
                 return Err(format!("reading the ACL of a sandbox directory failed (error {rc})"));
             }
-            if has_grant(dacl, sid, mask) {
+            // Granting what is there, or revoking what is not, changes nothing:
+            // skip it, and the propagation over the whole tree with it.
+            let present = has_grant(dacl, sid, mask);
+            if present == (mode == GRANT_ACCESS) {
                 LocalFree(descriptor);
                 return Ok(());
             }
             let access = EXPLICIT_ACCESS_W {
                 grfAccessPermissions: mask,
-                grfAccessMode: GRANT_ACCESS,
-                grfInheritance: OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE,
+                grfAccessMode: mode,
+                grfInheritance: if mode == GRANT_ACCESS { OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE } else { 0 },
                 Trustee: TRUSTEE_W {
                     pMultipleTrustee: null_mut(),
                     MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
@@ -429,6 +491,62 @@ mod imp {
             if rc != ERROR_SUCCESS {
                 return Err(format!("granting the sandbox access to its directory failed (error {rc})"));
             }
+        }
+        Ok(())
+    }
+
+    fn container_sid_if_derivable(name: &str) -> Option<PSID> {
+        let wname = wide(OsStr::new(name));
+        let mut sid: PSID = null_mut();
+        let hr = unsafe { DeriveAppContainerSidFromAppContainerName(wname.as_ptr(), &mut sid) };
+        (hr >= 0).then_some(sid)
+    }
+
+    fn explicit_ace_left(path: &Path, sid: PSID) -> bool {
+        let wpath = wide(path.as_os_str());
+        unsafe {
+            let mut dacl: *mut ACL = null_mut();
+            let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+            let rc = GetNamedSecurityInfoW(
+                wpath.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                &mut dacl,
+                null_mut(),
+                &mut descriptor,
+            );
+            if rc != ERROR_SUCCESS {
+                return true;
+            }
+            let left = has_grant(dacl, sid, 0);
+            LocalFree(descriptor);
+            left
+        }
+    }
+
+    fn remove(name: &str, paths: &[String]) -> Result<(), String> {
+        let wname = wide(OsStr::new(name));
+        // The SID is derived from the name; it needs no profile.
+        let mut sid: PSID = null_mut();
+        let hr = unsafe { DeriveAppContainerSidFromAppContainerName(wname.as_ptr(), &mut sid) };
+        if hr < 0 {
+            return Err(format!("DeriveAppContainerSidFromAppContainerName failed (0x{:08x})", hr as u32));
+        }
+        for path in paths.iter().map(Path::new) {
+            if !path.is_absolute() {
+                return Err("sandbox paths must be absolute".into());
+            }
+            if path.exists() {
+                revoke(path, sid)?;
+            }
+        }
+        let hr = unsafe { DeleteAppContainerProfile(wname.as_ptr()) };
+        // S_OK, or the profile was never created / is already gone.
+        let not_found = [0x8007_0002u32 as i32, 0x8007_0490u32 as i32];
+        if hr < 0 && !not_found.contains(&hr) {
+            return Err(format!("DeleteAppContainerProfile failed (0x{:08x})", hr as u32));
         }
         Ok(())
     }
@@ -664,7 +782,7 @@ mod imp {
         unsafe {
             let job = OpenJobObjectW(JOB_OBJECT_QUERY, 0, wname.as_ptr());
             if job.is_null() {
-                return Ok("{\"processes\":[]}".into());
+                return Ok("{\"job\":false,\"assigned\":0,\"processes\":[]}".into());
             }
             let mut list: Box<IdList> = Box::new(zeroed());
             let ok = QueryInformationJobObject(
@@ -674,9 +792,12 @@ mod imp {
                 size_of::<IdList>() as u32,
                 null_mut(),
             );
+            let error = GetLastError();
             CloseHandle(job);
-            if ok == 0 {
-                return Err(win_error("QueryInformationJobObject"));
+            // More processes than the buffer holds: the list is partial but
+            // valid, and `assigned` still carries the true count.
+            if ok == 0 && error != ERROR_MORE_DATA {
+                return Err(format!("QueryInformationJobObject failed (error {error})"));
             }
             let mut rows = Vec::new();
             for &pid in list.ids.iter().take((list.listed as usize).min(MAX_IDS)) {
@@ -697,7 +818,7 @@ mod imp {
                 CloseHandle(process);
                 rows.push(format!("{{\"pid\":{pid},\"rss\":{rss},\"cpuMs\":{cpu_ms}}}"));
             }
-            Ok(format!("{{\"processes\":[{}]}}", rows.join(",")))
+            Ok(format!("{{\"job\":true,\"assigned\":{},\"processes\":[{}]}}", list.assigned, rows.join(",")))
         }
     }
 
@@ -711,23 +832,49 @@ mod imp {
         Ok(target)
     }
 
+    /// Exit code of a probe child that could read the canary: the container
+    /// was created but does not contain.
+    const PROBE_NOT_CONTAINED: u32 = 3;
+
     fn probe(dir: &Path) -> Result<(), String> {
         let copy = copy_self(dir, "navide-sandbox-probe.exe")?;
+        let parent = dir.parent().ok_or("the probe directory needs a parent")?;
+        let canary = parent.join("navide-sandbox-probe-canary.txt");
+        fs::write(&canary, b"canary").map_err(|e| format!("writing the probe canary failed: {e}"))?;
         let spec = Launch {
             container: "navide.sandbox.probe",
             read: vec![dir.to_path_buf()],
             write: Vec::new(),
             capabilities: &[],
             entry: copy,
-            args: vec!["__child".into(), "noop".into()],
+            args: vec!["__child".into(), "probe".into(), "--canary".into(), canary.to_string_lossy().into_owned()],
             job_name: super::job_name("navide.sandbox.probe", std::process::id()),
         };
         let running = launch(&spec)?;
-        match wait(&running, 15_000) {
+        let outcome = wait(&running, 15_000);
+        let _ = fs::remove_file(&canary);
+        match outcome {
             Some(0) => Ok(()),
+            Some(PROBE_NOT_CONTAINED) => Err("the probe child could read outside its container".into()),
             Some(code) => Err(format!("the probe child exited with {code}")),
             None => Err("the probe child did not finish".into()),
         }
+    }
+
+    fn keysnoop(dir: &Path, seconds: u32) -> Result<u32, String> {
+        let copy = copy_self(dir, "navide-sandbox-keysnoop.exe")?;
+        let spec = Launch {
+            container: "navide.sandbox.keysnoop",
+            read: vec![dir.to_path_buf()],
+            write: Vec::new(),
+            capabilities: &[],
+            entry: copy,
+            args: vec!["__child".into(), "keysnoop".into(), seconds.to_string()],
+            job_name: super::job_name("navide.sandbox.keysnoop", std::process::id()),
+        };
+        println!("type into another window (for example Notepad) for the next {seconds} s");
+        let running = launch(&spec)?;
+        Ok(wait(&running, (seconds + 15) * 1000).unwrap_or(HELPER_FAILURE as u32))
     }
 
     fn selftest(dir: &Path, outside_read: &str, outside_write: &str) -> Result<bool, String> {
@@ -758,6 +905,14 @@ mod imp {
             .collect(),
             job_name: super::job_name("navide.sandbox.selftest", std::process::id()),
         };
+        // Control: can this machine reach the internet at all? Without it a
+        // "denied" from inside the sandbox proves nothing.
+        let internet: SocketAddr = ([1, 1, 1, 1], 443).into();
+        let reachable = TcpStream::connect_timeout(&internet, Duration::from_secs(3)).is_ok();
+        println!("internet_control_from_host={}", if reachable { "reachable" } else { "unreachable" });
+        if !reachable {
+            println!("connect_internet_result=INCONCLUSIVE (the host itself has no internet)");
+        }
         let started = std::time::Instant::now();
         let running = launch(&spec)?;
         println!("startup_ms={}", started.elapsed().as_millis());
@@ -790,6 +945,18 @@ mod imp {
                 contained = false;
             }
         }
+
+        // Removing the plugin takes the container's access away again.
+        let paths = [package.to_string_lossy().into_owned(), data.to_string_lossy().into_owned()];
+        let removed = remove("navide.sandbox.selftest", &paths);
+        let sid = container_sid_if_derivable("navide.sandbox.selftest");
+        let left = sid.is_some_and(|sid| [&package, &data].iter().any(|dir| explicit_ace_left(dir, sid)));
+        let clean = removed.is_ok() && !left;
+        println!(
+            "revoked_on_remove={}",
+            if clean { "yes".to_string() } else { format!("no UNEXPECTED ({removed:?}, ace_left={left})") }
+        );
+        contained &= clean;
         Ok(contained)
     }
 
@@ -798,6 +965,31 @@ mod imp {
     fn child(args: &[String]) -> ExitCode {
         match args.first().map(String::as_str) {
             Some("noop") => ExitCode::SUCCESS,
+            Some("probe") => {
+                let canary = option(args, "--canary").unwrap_or_default();
+                if !canary.is_empty() && fs::read(&canary).is_err() {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(PROBE_NOT_CONTAINED as u8)
+                }
+            }
+            Some("keysnoop") => {
+                let seconds: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(15);
+                let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+                let mut observed = 0u32;
+                while std::time::Instant::now() < deadline {
+                    // 'A'..='Z' and '0'..='9': the high bit means down now,
+                    // the low bit pressed since the last call.
+                    for key in (0x30..=0x39).chain(0x41..=0x5a) {
+                        if unsafe { GetAsyncKeyState(key) } != 0 {
+                            observed += 1;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                println!("keys_observed={observed}{}", if observed == 0 { "" } else { " UNEXPECTED" });
+                if observed == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
+            }
             Some("sleep") => {
                 std::thread::sleep(Duration::from_secs(60));
                 ExitCode::SUCCESS
@@ -914,6 +1106,19 @@ mod tests {
         assert!(parse_run(&strings(&["--name", &"x".repeat(65), "--", "C:\\a.exe"])).is_err());
         let net = parse_run(&strings(&["--name", "ok", "--capability", "internetClient", "--", "C:\\a.exe"])).unwrap();
         assert_eq!(net.capabilities, strings(&["internetClient"]));
+    }
+
+    #[test]
+    fn parses_remove() {
+        assert_eq!(
+            parse_remove(&strings(&["--name", "navide.plugin.ab", "--path", "C:\\d", "--path", "C:\\dev"])).unwrap(),
+            ("navide.plugin.ab".to_string(), strings(&["C:\\d", "C:\\dev"]))
+        );
+        assert_eq!(parse_remove(&strings(&["--name", "n"])).unwrap(), ("n".to_string(), Vec::new()));
+        assert!(parse_remove(&strings(&["--path", "C:\\d"])).is_err());
+        assert!(parse_remove(&strings(&["--name", "bad name"])).is_err());
+        assert!(parse_remove(&strings(&["--name", "n", "--read", "C:\\d"])).is_err());
+        assert!(parse_remove(&strings(&["--name"])).is_err());
     }
 
     #[test]
