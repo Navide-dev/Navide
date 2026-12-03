@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 import threading
 import time
 from pathlib import Path
@@ -127,30 +128,88 @@ def _survey(workspace_path: str) -> None:
 
 
 def check_history(workspace_path: str) -> dict[str, Any]:
-    """Read-only survey of every plan history directory in the workspace."""
+    """Read-only survey of every plan history directory in the workspace.
+
+    Nothing is followed: a symbolic link at any level (the nested root,
+    ``.agent-team``, ``plans``, ``.history``, a plan's directory, its index or
+    a version file) or anything that is not a regular file or directory counts
+    as unreadable and is not entered or opened, so a workspace cannot point
+    the check outside itself or block it on a FIFO."""
     root = Path(workspace_path)
     summary = {"dirs": 0, "versions": 0, "indexed": 0, "legacy": 0, "unreadable": 0}
     for rel_root in ["", *plan_history.find_nested_plan_roots(root)]:
-        base = root / rel_root if rel_root else root
-        history = base / plan_history.PROJECT_DIR_NAME / plan_history._PLANS_DIR_NAME / plan_versions.HISTORY_DIR_NAME
-        if history.is_symlink():
-            summary["unreadable"] += 1
-            continue
-        if not history.is_dir():
+        history = _history_dir(root, rel_root, summary)
+        if history is None:
             continue
         for child in sorted(history.iterdir()):
-            if child.is_symlink():
+            kind = _kind(child)
+            if kind == "dir":
+                _check_plan_dir(child, summary)
+            elif kind != "file":
                 summary["unreadable"] += 1
-                continue
-            if not child.is_dir():
-                continue
-            summary["dirs"] += 1
-            for version in plan_versions.list_versions(child):
-                summary["versions"] += 1
-                summary["indexed" if version["entry"] is not None else "legacy"] += 1
-                if not os.access(child / version["file"], os.R_OK):
-                    summary["unreadable"] += 1
     return summary
+
+
+def _kind(path: Path) -> str:
+    """``dir``, ``file``, ``missing`` or ``other`` (a link, FIFO, device...), by lstat."""
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return "other"
+    if stat.S_ISDIR(mode):
+        return "dir"
+    if stat.S_ISREG(mode):
+        return "file"
+    return "other"
+
+
+def _history_dir(root: Path, rel_root: str, summary: dict[str, int]) -> Path | None:
+    """``<root>/<rel_root>/.agent-team/plans/.history`` when every level is a
+    real directory; ``None`` when one is missing, and ``None`` counted as
+    unreadable when one is anything else."""
+    path = root
+    levels = [*Path(rel_root).parts, plan_history.PROJECT_DIR_NAME, plan_history._PLANS_DIR_NAME, plan_versions.HISTORY_DIR_NAME]
+    for level in levels:
+        path = path / level
+        kind = _kind(path)
+        if kind == "missing":
+            return None
+        if kind != "dir":
+            summary["unreadable"] += 1
+            return None
+    return path
+
+
+def _check_plan_dir(history_dir: Path, summary: dict[str, int]) -> None:
+    summary["dirs"] += 1
+    index = history_dir / plan_versions.INDEX_NAME
+    index_kind = _kind(index)
+    if index_kind not in ("missing", "file"):
+        summary["unreadable"] += 1
+    entries = plan_versions.read_index(history_dir) if index_kind == "file" else {}
+    for child in history_dir.iterdir():
+        if plan_versions.SNAPSHOT_NAME_RE.fullmatch(child.name) is None:
+            continue
+        summary["versions"] += 1
+        if _kind(child) != "file" or not _openable(child):
+            summary["unreadable"] += 1
+            continue
+        summary["indexed" if child.name in entries else "legacy"] += 1
+
+
+def _openable(path: Path) -> bool:
+    """Whether a regular file opens for reading, without following a link."""
+    try:
+        fd = os.open(
+            path,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0),
+        )
+    except OSError:
+        return False
+    os.close(fd)
+    return True
 
 
 def _reset_for_tests() -> None:

@@ -236,3 +236,92 @@ def test_a_failed_survey_only_logs(
     with caplog.at_level(logging.INFO, logger="agent_team_backend.plan_history_migration"):
         plan_history_migration._survey(str(tmp_path))  # noqa: SLF001
     assert "plan history survey failed" in caplog.text
+
+
+# Hostile workspaces (P5 review): nothing in a history is followed or blocked on.
+
+def _run_bounded(fn, *args):  # noqa: ANN001, ANN202 — test helper
+    """Run ``fn`` on a thread; fail instead of hanging when it blocks."""
+    import threading
+
+    result: dict[str, Any] = {}
+
+    def target() -> None:
+        result["value"] = fn(*args)
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive(), f"{fn.__name__} blocked"
+    return result["value"]
+
+
+def test_a_symlinked_agent_team_is_unreadable(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    _plan_with_history(elsewhere)
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / ".agent-team").symlink_to(elsewhere / ".agent-team")
+    summary = plan_history_migration.check_history(str(workspace))
+    assert summary["unreadable"] == 1
+    assert summary["versions"] == 0
+    assert plan_history_migration.ensure_migrated(str(workspace)) is False
+
+
+def test_a_symlinked_index_is_neither_read_nor_followed(tmp_path: Path) -> None:
+    plan = _plan_with_history(tmp_path)
+    history = plan_versions.history_dir_for(plan)
+    outside = tmp_path / "outside.jsonl"
+    outside.write_bytes((history / plan_versions.INDEX_NAME).read_bytes())
+    (history / plan_versions.INDEX_NAME).unlink()
+    (history / plan_versions.INDEX_NAME).symlink_to(outside)
+    warnings: list[str] = []
+    assert plan_versions.read_index(history, warnings.append) == {}
+    assert any("symbolic link" in line for line in warnings)
+    summary = plan_history_migration.check_history(str(tmp_path))
+    assert summary["unreadable"] == 1
+    assert summary["indexed"] == 0
+
+
+def test_a_symlinked_version_file_is_unreadable(tmp_path: Path) -> None:
+    plan = _plan_with_history(tmp_path)
+    history = plan_versions.history_dir_for(plan)
+    outside = tmp_path / "secret.html"
+    outside.write_text("not a plan", encoding="utf-8")
+    (history / "20250102T000000_draft.html").symlink_to(outside)
+    summary = plan_history_migration.check_history(str(tmp_path))
+    assert summary["versions"] == 3
+    assert summary["unreadable"] == 1
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "mkfifo"), reason="no FIFOs on this platform")
+def test_a_fifo_index_never_blocks(tmp_path: Path) -> None:
+    import os
+
+    plan = _plan_with_history(tmp_path)
+    history = plan_versions.history_dir_for(plan)
+    (history / plan_versions.INDEX_NAME).unlink()
+    os.mkfifo(history / plan_versions.INDEX_NAME)
+    assert _run_bounded(plan_versions.read_index, history) == {}
+    summary = _run_bounded(plan_history_migration.check_history, str(tmp_path))
+    assert summary["unreadable"] == 1
+    assert _run_bounded(plan_history_migration.ensure_migrated, str(tmp_path)) is False
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "mkfifo"), reason="no FIFOs on this platform")
+def test_a_fifo_version_file_never_blocks(tmp_path: Path) -> None:
+    import os
+
+    plan = _plan_with_history(tmp_path)
+    os.mkfifo(plan_versions.history_dir_for(plan) / "20250102T000000_draft.html")
+    summary = _run_bounded(plan_history_migration.check_history, str(tmp_path))
+    assert summary["unreadable"] == 1
+
+
+def test_an_oversized_index_is_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = _plan_with_history(tmp_path)
+    history = plan_versions.history_dir_for(plan)
+    monkeypatch.setattr(plan_versions, "INDEX_MAX_BYTES", 8)
+    warnings: list[str] = []
+    assert plan_versions.read_index(history, warnings.append) == {}
+    assert any("larger than" in line for line in warnings)

@@ -10526,7 +10526,8 @@ export class FrontendPluginManager {
       this.hostRegistrationTask = null
       if (
         (plansBackendV2 !== this.hasActivePlansBackend() ||
-          disabledPlugins.join('\n') !== this.listDisabledBuiltinPlugins().join('\n')) &&
+          disabledPlugins.join('\n') !== this.listDisabledBuiltinPlugins().join('\n') ||
+          plansHandoff.join('\n') !== this.plansHandoff().join('\n')) &&
         this.wsClient === client &&
         this.backendWsUrl === url &&
         this.backendHostToken === token &&

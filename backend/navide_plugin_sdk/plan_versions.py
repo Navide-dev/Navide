@@ -143,6 +143,57 @@ def _valid_announcement(value: Any) -> bool:
     )
 
 
+#: An index larger than this is not read (its versions then count as having
+#: no entry, which retention keeps forever). Compaction keeps a real one far
+#: smaller.
+INDEX_MAX_BYTES = 16 * 1024 * 1024
+
+
+def _read_regular_file(path: Path, limit: int, warn: Warn = _no_warn) -> bytes | None:
+    """The bytes of ``path`` when it is a regular file of at most ``limit``
+    bytes; ``None`` (with a warning) for a symbolic link, a FIFO, a device or
+    anything else, and ``None`` silently when it does not exist. Never follows
+    a link and never blocks on a FIFO."""
+    try:
+        if path.is_symlink():
+            warn(f"{path} is a symbolic link; not read")
+            return None
+        fd = os.open(
+            path,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0),
+        )
+    except FileNotFoundError:
+        return None
+    except OSError as err:
+        warn(f"{path} could not be opened: {err}")
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            warn(f"{path} is not a regular file; not read")
+            return None
+        if info.st_size > limit:
+            warn(f"{path} is larger than {limit} bytes; not read")
+            return None
+        chunks: list[bytes] = []
+        size = 0
+        while size <= limit:
+            chunk = os.read(fd, min(1 << 20, limit + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        if size > limit:
+            warn(f"{path} grew past {limit} bytes; not read")
+            return None
+        return b"".join(chunks)
+    except OSError as err:
+        warn(f"{path} could not be read: {err}")
+        return None
+    finally:
+        os.close(fd)
+
+
 def read_index(
     history_dir: Path, warn: Warn = _no_warn, announcements: list[dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
@@ -150,9 +201,8 @@ def read_index(
     reported through ``warn``; a missing or unreadable index is empty.
     Announcement lines are collected into ``announcements`` when given."""
     path = history_dir / INDEX_NAME
-    try:
-        raw = path.read_bytes()
-    except OSError:
+    raw = _read_regular_file(path, INDEX_MAX_BYTES, warn)
+    if raw is None:
         return {}
     entries: dict[str, dict[str, Any]] = {}
     for number, line in enumerate(raw.split(b"\n"), start=1):
