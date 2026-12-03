@@ -268,7 +268,8 @@ def create_app(
 
 def html_content_security_policy(settings: Settings) -> str:
     """The policy every HTML page carries. The website is script-free, so
-    there is no script-src at all (default-src 'none' denies scripts). Forms
+    there is no script-src at all (default-src 'none' denies scripts); the
+    detail page alone adds its Copy buttons' script by hash (copy_button). Forms
     post to this registry, and two of them end in a redirect elsewhere: the
     CLI login hands its code to the loopback listener, and sign-in goes to
     navide-auth."""

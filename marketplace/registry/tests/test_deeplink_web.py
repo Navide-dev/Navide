@@ -9,7 +9,13 @@ import pytest
 
 from fastapi.testclient import TestClient
 
-from tests.fixtures import build_package, build_v2_package, contract_manifest, valid_manifest
+from tests.fixtures import (
+    build_package,
+    build_v2_package,
+    contract_manifest,
+    strip_copy_script,
+    valid_manifest,
+)
 from tests.test_root_path import PREFIX, _publish as _publish_prefixed
 from tests.test_root_path import prefixed  # noqa: F401  (fixture)
 
@@ -30,7 +36,10 @@ def test_detail_has_install_in_navide_button_and_copyable_link(client: TestClien
     assert '<a class="install-button" href="navide://extension/acme.hello">' in html
     assert "Install in Navide" in html
     # The same link, shown in plain text for copying.
-    assert '<code class="deeplink" title="Select to copy">navide://extension/acme.hello</code>' in html
+    assert (
+        '<code class="deeplink" id="copy-deeplink" title="Select to copy">'
+        "navide://extension/acme.hello</code>"
+    ) in html
     # The page promises the app only opens, never installs straight away.
     assert "nothing" in html and "installed until you confirm there" in html
 
@@ -52,11 +61,31 @@ def test_detail_has_fallback_with_download_and_manual_steps(client: TestClient) 
     assert "<code>acme.hello</code>" in fallback
 
 
-def test_no_script_is_added_to_the_page(client: TestClient) -> None:
+def test_only_the_copy_script_is_added_to_the_page(client: TestClient) -> None:
+    from registry.copy_button import COPY_SCRIPT
+
     _publish(client)
     html = client.get("/extensions/acme/hello").text
-    assert "<script" not in html
+    assert html.count("<script") == 1
+    assert f"<script>{COPY_SCRIPT}</script>" in html
     assert not re.search(r"\son[a-z]+=", html)
+
+
+def test_copy_buttons_ship_hidden_with_labels_and_live_status(client: TestClient) -> None:
+    _publish(client)
+    html = client.get("/extensions/acme/hello").text
+    buttons = re.findall(r"<button type=\"button\" class=\"copy-button\"[^>]*>Copy</button>", html)
+    # The install link plus one download URL per published target.
+    assert len(buttons) >= 2
+    for button in buttons:
+        assert " hidden>" in button
+        target = re.search(r'data-copy="([^"]+)"', button).group(1)
+        assert f'id="{target}"' in html
+        assert f'aria-describedby="{target}-status"' in button
+        assert f'<span class="copy-status" id="{target}-status" role="status" aria-live="polite"></span>' in html
+        assert 'aria-label="Copy the ' in button
+        assert 'data-done-label="Copied"' in button
+    assert 'data-copy-text="/api/extensions/acme/hello/1.0.0/download' in html
 
 
 def test_deep_link_and_fallback_under_root_path(prefixed: TestClient) -> None:  # noqa: F811
@@ -188,7 +217,7 @@ def test_icon_box_with_initial_on_detail_and_cards_under_root_path(prefixed: Tes
     _publish_prefixed(prefixed)
     src = f'src="{PREFIX}/extensions/acme/hello/1.0.0/assets/icon.png"'
     for html in (
-        prefixed.get(f"{PREFIX}/extensions/acme/hello").text,
+        strip_copy_script(prefixed.get(f"{PREFIX}/extensions/acme/hello").text),
         prefixed.get(f"{PREFIX}/").text,
     ):
         boxes = _icon_boxes(html)
@@ -236,7 +265,7 @@ def test_missing_or_unservable_icon_falls_back_to_the_initial_only(
     )
     assert resp.status_code == 201, resp.text
     for html in (
-        prefixed.get(f"{PREFIX}/extensions/acme/hello").text,
+        strip_copy_script(prefixed.get(f"{PREFIX}/extensions/acme/hello").text),
         prefixed.get(f"{PREFIX}/").text,
     ):
         boxes = _icon_boxes(html)
@@ -248,7 +277,7 @@ def test_missing_or_unservable_icon_falls_back_to_the_initial_only(
 def test_icon_markup_stays_script_free(prefixed: TestClient) -> None:  # noqa: F811
     _publish_prefixed(prefixed)
     for html in (
-        prefixed.get(f"{PREFIX}/extensions/acme/hello").text,
+        strip_copy_script(prefixed.get(f"{PREFIX}/extensions/acme/hello").text),
         prefixed.get(f"{PREFIX}/").text,
     ):
         assert "<script" not in html and "onerror" not in html
@@ -278,7 +307,7 @@ def test_direct_downloads_are_real_links_under_root_path(prefixed: TestClient) -
     # Every root-relative link, downloads included, stays under the prefix.
     for url in re.findall(r'(?:href|src|action)="(/[^"]*)"', native):
         assert url.startswith(f"{PREFIX}/"), url
-    assert "<script" not in native
+    assert "<script" not in strip_copy_script(native)
 
 
 def test_category_chips_show_display_names_under_root_path(prefixed: TestClient) -> None:  # noqa: F811
