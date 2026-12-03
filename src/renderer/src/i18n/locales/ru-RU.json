@@ -8465,6 +8465,8 @@
     "backend-pill-down": "бэкенд не работает",
     "backend-pill-connecting": "подключение…",
     "backend-pill-restarting": "перезапуск {attempt}/{max}…",
+    "backend-pill-title": "Бэкенд: {state} · {url}",
+    "backend-pill-title-no-url": "Бэкенд: {state}",
     "backend-popover-title": "Бэкенд",
     "backend-working": "работает…",
     "backend-restart": "Перезапустить",

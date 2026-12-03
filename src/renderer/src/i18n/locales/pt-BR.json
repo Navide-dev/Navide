@@ -8465,6 +8465,8 @@
     "backend-pill-down": "back-end fora do ar",
     "backend-pill-connecting": "conectando…",
     "backend-pill-restarting": "reiniciando {attempt}/{max}…",
+    "backend-pill-title": "Back-end: {state} · {url}",
+    "backend-pill-title-no-url": "Back-end: {state}",
     "backend-popover-title": "Back-end",
     "backend-working": "trabalhando…",
     "backend-restart": "Reiniciar",
