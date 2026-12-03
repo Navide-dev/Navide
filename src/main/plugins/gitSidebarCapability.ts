@@ -145,8 +145,9 @@ export function issueLabel(issue: unknown): string {
   return [number, title ? `"${title}"` : ''].filter(Boolean).join(' ') || 'an issue'
 }
 
-/** Limits on a third-party issue hand-off: the consent dialog shows all of
- *  what the agent receives, so what is sent must fit what it can show. */
+/** Limits on a third-party issue hand-off. The user sees every character the
+ *  agent receives: in the dialog when it is short, otherwise through the
+ *  dialog's "view full text" button (see pluginUserConsent.ts). */
 export const THIRD_PARTY_ISSUE_LIMITS = {
   title: 200,
   body: 4000,
@@ -154,7 +155,6 @@ export const THIRD_PARTY_ISSUE_LIMITS = {
   commentAuthor: 100,
   commentBody: 1000,
   url: 500,
-  bodyPreview: 600,
 } as const
 
 const ISSUE_MODES = ['guided', 'auto'] as const
@@ -171,10 +171,28 @@ export interface IssueHandoffSummary {
   issue: string
   target: string
   mode?: string
-  bodyPreview?: string
-  bodyLength?: number
+  /** Every field the agent's text is built from, in full (dispatch only). */
+  fullText?: string
   commentCount?: number
   url?: string
+}
+
+/** The whole of a rebuilt dispatch issue as the user reads it: title, body,
+ *  every comment and the URL, nothing shortened. */
+export function issueFullText(issue: {
+  number: number
+  title: string
+  body: string
+  comments: Array<{ author: string; body: string }>
+  url: string
+}): string {
+  const parts = [`#${issue.number} ${issue.title}`]
+  if (issue.body) parts.push('', issue.body)
+  for (const [index, comment] of issue.comments.entries()) {
+    parts.push('', `--- comment ${index + 1} of ${issue.comments.length}: ${comment.author} ---`, comment.body)
+  }
+  if (issue.url) parts.push('', issue.url)
+  return parts.join('\n')
 }
 
 /** Validate and rebuild a third-party `aiCli.dispatchIssue` /
@@ -225,8 +243,7 @@ export function thirdPartyIssueHandoff(
       summary: {
         issue: label,
         target: target.label || target.id,
-        bodyPreview: body.slice(0, L.bodyPreview),
-        bodyLength: body.length,
+        fullText: issueFullText({ number: issue.number, title: issue.title, body, comments, url }),
         commentCount: comments.length,
         url,
       },

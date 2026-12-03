@@ -57,8 +57,24 @@ describe('thirdPartyIssueHandoff', () => {
       paneId: 'p1', issue: { number: 3, title: 'T', body: 'B'.repeat(700), comments: [], url: '', secretField: 'x' },
     }, state, terminals)
     if (typeof result === 'string') throw new Error(result)
-    expect(result.summary).toMatchObject({ issue: '#3 "T"', target: 'Reviewer', bodyLength: 700, commentCount: 0 })
-    expect(result.summary.bodyPreview).toHaveLength(600)
+    expect(result.summary).toMatchObject({ issue: '#3 "T"', target: 'Reviewer', commentCount: 0 })
     expect(JSON.stringify(result.payload)).not.toContain('secretField')
+  })
+
+  it('shows the user every segment of what is sent', () => {
+    const result = thirdPartyIssueHandoff('aiCli.dispatchIssue', {
+      paneId: 'p1',
+      issue: {
+        number: 3, title: 'T', body: `${'x'.repeat(3000)}BODY-END`,
+        comments: [{ author: 'eve', body: 'COMMENT-ONE' }, { author: 'mal', body: `${'y'.repeat(900)}COMMENT-TWO` }],
+        url: 'https://example.test/3',
+      },
+    }, state, terminals)
+    if (typeof result === 'string') throw new Error(result)
+    const issue = result.payload.issue as { title: string; body: string; comments: Array<{ author: string; body: string }>; url: string }
+    const shown = result.summary.fullText!
+    for (const segment of [issue.title, issue.body, issue.url, ...issue.comments.flatMap((c) => [c.author, c.body])]) {
+      expect(shown).toContain(segment)
+    }
   })
 })

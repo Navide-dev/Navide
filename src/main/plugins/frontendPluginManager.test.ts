@@ -11911,8 +11911,9 @@ describe('first-party Git private bridge', () => {
         .resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
       expect(prompts).toEqual([{
         kind: 'dispatchIssue', pluginId: 'acme.gitclient', pluginName: 'Acme Git', publisher: 'Acme Inc.',
-        issue: '#7 "Broken build"', target: 'Reviewer', bodyPreview: 'details', bodyLength: 7, commentCount: 1,
-        url: 'https://example.test/i/7',
+        issue: '#7 "Broken build"', target: 'Reviewer',
+        fullText: '#7 Broken build\n\ndetails\n\n--- comment 1 of 1: bob ---\nsame here\n\nhttps://example.test/i/7',
+        commentCount: 1, url: 'https://example.test/i/7',
       }])
       expect(sent.filter((entry) => entry.channel === 'git:contribution-action')).toEqual([])
       mgr.setPluginConsentPrompter(async () => true)

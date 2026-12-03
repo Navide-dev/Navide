@@ -25,8 +25,8 @@ export type PluginUserConsentRequest = PluginIdentity & (
       kind: 'dispatchIssue'
       issue: string
       target: string
-      bodyPreview: string
-      bodyLength: number
+      /** Everything the agent receives, unshortened. */
+      fullText: string
       commentCount: number
       url: string
     }
@@ -84,8 +84,9 @@ interface ConsentStrings {
   dispatchIssue: (plugin: string, issue: string, target: string) => string
   spawnForIssue: (plugin: string, issue: string, target: string) => string
   issueDetail: string
-  issueBody: (preview: string, length: number) => string
-  issueComments: (count: number) => string
+  issueText: (count: number) => string
+  issueTextLong: (count: number, length: number, shown: number) => string
+  viewFullText: string
   issueMode: (mode: string) => string
   deny: string
   allow: string
@@ -101,10 +102,10 @@ const CONSENT_STRINGS: HostStringTable<ConsentStrings> = {
     dispatchIssue: (plugin, issue, target) => `Allow ${plugin} to send ${issue} to the agent pane ${target}?`,
     spawnForIssue: (plugin, issue, target) => `Allow ${plugin} to open a ${target} pane for ${issue}?`,
     issueDetail: 'The agent receives this text as its task. You are asked every time.',
-    issueBody: (preview, length) => preview
-      ? `Text${length > preview.length ? ` (first ${preview.length} of ${length} characters)` : ''}:\n${preview}`
-      : 'No text.',
-    issueComments: (count) => `Comments: ${count}`,
+    issueText: (count) => `What the agent receives (${count} comments included):`,
+    issueTextLong: (count, length, shown) =>
+      `What the agent receives is ${length} characters with ${count} comments; the first ${shown} are below. Choose View full text to read all of it before you decide.`,
+    viewFullText: 'View full text',
     issueMode: (mode) => `Mode: ${mode === 'auto' ? 'autonomous, no approval step' : 'guided, stops for your approval'}`,
     deny: 'Don\'t allow',
     allow: 'Allow',
@@ -118,10 +119,10 @@ const CONSENT_STRINGS: HostStringTable<ConsentStrings> = {
     dispatchIssue: (plugin, issue, target) => `允許 ${plugin} 把 ${issue} 送給 agent 分格 ${target}？`,
     spawnForIssue: (plugin, issue, target) => `允許 ${plugin} 為 ${issue} 開一個 ${target} 分格？`,
     issueDetail: 'agent 會把這段內容當成工作。每次都會詢問。',
-    issueBody: (preview, length) => preview
-      ? `內文${length > preview.length ? `（前 ${preview.length} 字，共 ${length} 字）` : ''}：\n${preview}`
-      : '沒有內文。',
-    issueComments: (count) => `留言：${count} 則`,
+    issueText: (count) => `agent 會收到的完整內容（含 ${count} 則留言）：`,
+    issueTextLong: (count, length, shown) =>
+      `agent 會收到 ${length} 字，含 ${count} 則留言；下面是前 ${shown} 字。請按「看全文」讀完全部再決定。`,
+    viewFullText: '看全文',
     issueMode: (mode) => `模式：${mode === 'auto' ? '自動，不等你核准' : '引導，會停下來等你核准'}`,
     deny: '不允許',
     allow: '允許',
@@ -135,37 +136,60 @@ const CONSENT_STRINGS: HostStringTable<ConsentStrings> = {
     dispatchIssue: (plugin, issue, target) => `${plugin} が ${issue} を agent ペイン ${target} に送ることを許可しますか？`,
     spawnForIssue: (plugin, issue, target) => `${plugin} が ${issue} のために ${target} ペインを開くことを許可しますか？`,
     issueDetail: 'agent はこの内容をタスクとして受け取ります。毎回確認します。',
-    issueBody: (preview, length) => preview
-      ? `本文${length > preview.length ? `（${length} 文字中、先頭 ${preview.length} 文字）` : ''}：\n${preview}`
-      : '本文はありません。',
-    issueComments: (count) => `コメント：${count} 件`,
+    issueText: (count) => `agent が受け取る内容のすべて（コメント ${count} 件を含む）：`,
+    issueTextLong: (count, length, shown) =>
+      `agent が受け取るのは ${length} 文字（コメント ${count} 件を含む）で、以下は先頭 ${shown} 文字です。「全文を表示」ですべて読んでから決めてください。`,
+    viewFullText: '全文を表示',
     issueMode: (mode) => `モード：${mode === 'auto' ? '自動（承認を待ちません）' : 'ガイド（承認を待ちます）'}`,
     deny: '許可しない',
     allow: '許可',
   },
 }
 
+/** Longest text a dispatch dialog shows in full; a longer one is shown in
+ *  part, with a button that opens all of it. */
+export const CONSENT_INLINE_TEXT_MAX = 1500
+
+export interface PluginUserConsentText {
+  title: string
+  message: string
+  detail: string
+  /** [deny, allow], plus "view full text" as the third when `fullText` is set. */
+  buttons: string[]
+  /** The whole text, when the dialog shows only part of it. */
+  fullText?: string
+}
+
 /** The dialog for one request, in the user's language. */
 export function pluginUserConsentText(
   request: PluginUserConsentRequest,
   locale: string,
-): { title: string; message: string; detail: string; buttons: [string, string] } {
+): PluginUserConsentText {
   const s = hostStrings(CONSENT_STRINGS, locale)
   const plugin = request.publisher
     ? `${request.pluginName} — ${request.publisher} (${request.pluginId})`
     : `${request.pluginName} (${request.pluginId})`
   if (request.kind === 'dispatchIssue') {
-    const lines = [
-      s.issueBody(request.bodyPreview, request.bodyLength),
-      s.issueComments(request.commentCount),
-      ...(request.url ? [request.url] : []),
-      s.issueDetail,
-    ]
+    const message = s.dispatchIssue(plugin, request.issue, request.target)
+    if (request.fullText.length <= CONSENT_INLINE_TEXT_MAX) {
+      return {
+        title: s.title,
+        message,
+        detail: [s.issueText(request.commentCount), request.fullText, s.issueDetail].join('\n\n'),
+        buttons: [s.deny, s.allow],
+      }
+    }
+    const shown = request.fullText.slice(0, CONSENT_INLINE_TEXT_MAX)
     return {
       title: s.title,
-      message: s.dispatchIssue(plugin, request.issue, request.target),
-      detail: lines.join('\n\n'),
-      buttons: [s.deny, s.allow],
+      message,
+      detail: [
+        s.issueTextLong(request.commentCount, request.fullText.length, shown.length),
+        `${shown}…`,
+        s.issueDetail,
+      ].join('\n\n'),
+      buttons: [s.deny, s.allow, s.viewFullText],
+      fullText: request.fullText,
     }
   }
   if (request.kind === 'spawnForIssue') {

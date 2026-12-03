@@ -7191,8 +7191,7 @@ export class FrontendPluginManager {
         ? {
             kind: 'dispatchIssue', pluginId: plugin.id, pluginName: plugin.id,
             issue: summary.issue, target: summary.target,
-            bodyPreview: summary.bodyPreview ?? '', bodyLength: summary.bodyLength ?? 0,
-            commentCount: summary.commentCount ?? 0, url: summary.url ?? '',
+            fullText: summary.fullText ?? '', commentCount: summary.commentCount ?? 0, url: summary.url ?? '',
           }
         : {
             kind: 'spawnForIssue', pluginId: plugin.id, pluginName: plugin.id,

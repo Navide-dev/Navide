@@ -2682,8 +2682,10 @@ offers, not `terminal`; `mode` `guided` or `auto`; `provider` `github`,
 control characters other than tab and newline, and is limited to a 200-character
 title, a 4,000-character body, 20 comments of up to 1,000 characters and an
 `https` URL. Only `number`, `title`, `body`, `comments` (`author`, `body`) and
-`url` are sent, and the dialog shows the target, the mode, the start of the
-body with its length, the comment count and the URL. Anything else is
+`url` are sent, and the user sees every character of it: in the dialog when
+it is 1,500 characters or fewer, otherwise its start in the dialog and all of
+it through a **View full text** button, which opens it read-only and asks
+again. Anything else is
 `INVALID_ARGUMENT`, refused before the user is asked.
 
 ### Host events (`permissions.agents.events`)

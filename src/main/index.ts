@@ -4,7 +4,7 @@ import { createGuestAttachHooks, type MutableWebPreferences } from './plugins/pl
 import { guardLastWindowClose } from './last-window-close'
 import { join, dirname, basename, isAbsolute, relative, sep } from 'node:path'
 import { writeFile, readFile, mkdir } from 'node:fs/promises'
-import { readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
+import { chmodSync, readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
 import { release as osRelease, tmpdir } from 'node:os'
 import { spawn } from 'node:child_process'
 import {
@@ -702,13 +702,34 @@ frontendPluginManager.setGitAccountHandlers({
 // issue hand-off to an agent pane, ask the user first. The dialog names the
 // account by label, host and user name; the token never reaches it.
 frontendPluginManager.setPluginConsentPrompter(async (request, hostWindow) => {
-  const { title, message, detail, buttons } = pluginUserConsentText(request, currentUiLocale())
+  const { title, message, detail, buttons, fullText } = pluginUserConsentText(request, currentUiLocale())
   const options: Electron.MessageBoxOptions = {
     type: 'warning', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true,
   }
-  const result = hostWindow ? await dialog.showMessageBox(hostWindow, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+  for (;;) {
+    const result = hostWindow && !hostWindow.isDestroyed()
+      ? await dialog.showMessageBox(hostWindow, options)
+      : await dialog.showMessageBox(options)
+    // "View full text" opens every character the agent would receive as a
+    // read-only file, then asks again; nothing is sent until Allow.
+    if (result.response === 2 && fullText !== undefined) {
+      await openReadOnlyConsentText(fullText)
+      continue
+    }
+    return result.response === 1
+  }
 })
+
+async function openReadOnlyConsentText(text: string): Promise<void> {
+  try {
+    const artifact = await writeTempTextArtifact(tmpdir(), 'navide-plugin-request.txt', text)
+    chmodSync(artifact.path, 0o444)
+    const error = await shell.openPath(artifact.path)
+    if (error) warnMain(`[plugins] opening the request text failed: ${error}`)
+  } catch (error) {
+    warnMain(`[plugins] opening the request text failed: ${String(error)}`)
+  }
+}
 
 // Native close/reload/quit preparation for windows that host a receiver. The
 // coordinator only commits once every participant accepted, so a refusal keeps

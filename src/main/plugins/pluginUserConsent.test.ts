@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { GIT_ACCOUNT_USE_CONSENT_FILE, GitAccountUseConsentStore, pluginUserConsentText } from './pluginUserConsent'
+import { CONSENT_INLINE_TEXT_MAX, GIT_ACCOUNT_USE_CONSENT_FILE, GitAccountUseConsentStore, pluginUserConsentText } from './pluginUserConsent'
 
 const roots: string[] = []
 afterEach(() => {
@@ -52,13 +52,20 @@ describe('pluginUserConsentText', () => {
     )
     expect(text.message).toBe('Allow Acme Git — Acme Inc. (acme.git) to open a Claude pane for #7 "Bug"?')
     expect(text.detail).toContain('autonomous')
+    const short = 'line one\n\n--- comment 1 of 1: bob ---\nhidden instruction'
     const dispatch = pluginUserConsentText(
-      { kind: 'dispatchIssue', pluginId: 'acme.git', pluginName: 'Acme Git', issue: '#7 "Bug"', target: 'Reviewer', bodyPreview: 'abc', bodyLength: 900, commentCount: 2, url: 'https://x.test/7' },
+      { kind: 'dispatchIssue', pluginId: 'acme.git', pluginName: 'Acme Git', issue: '#7 "Bug"', target: 'Reviewer', fullText: short, commentCount: 1, url: '' },
       'zh-TW',
     )
-    expect(dispatch.detail).toContain('abc')
-    expect(dispatch.detail).toContain('共 900 字')
-    expect(dispatch.detail).toContain('留言：2 則')
-    expect(dispatch.detail).toContain('https://x.test/7')
+    expect(dispatch.detail).toContain(short)
+    expect(dispatch.buttons).toEqual(['不允許', '允許'])
+    expect(dispatch.fullText).toBeUndefined()
+    const long = `${'a'.repeat(CONSENT_INLINE_TEXT_MAX)}TAIL-INSTRUCTION`
+    const longDialog = pluginUserConsentText(
+      { kind: 'dispatchIssue', pluginId: 'acme.git', pluginName: 'Acme Git', issue: '#7 "Bug"', target: 'Reviewer', fullText: long, commentCount: 0, url: '' },
+      'en-US',
+    )
+    expect(longDialog.buttons).toEqual(["Don't allow", 'Allow', 'View full text'])
+    expect(longDialog.fullText).toBe(long)
   })
 })
