@@ -564,7 +564,7 @@ SPEC = VendorSpec(
     # No model / effort: `-m` and `--reasoning` are refused on a `--continue`
     # launch (see the module docstring).
     make_log_reader=HermesLogReader,
-    install_dep=Dep("hermes", "Hermes Agent", "Nous Research general AI agent", "agent_cli",
+    install_dep=Dep("hermes", "Hermes Agent (Nous Research)", "Nous Research general AI agent", "agent_cli",
         ["hermes", "--version"], r"(\d+\.\d+\.\d+)",
         # The official installers are `curl | bash` and `iex (irm …)`;
         # Navide does not run them.
