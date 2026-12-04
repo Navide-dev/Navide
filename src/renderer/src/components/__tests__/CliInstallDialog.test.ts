@@ -326,8 +326,8 @@ describe('CliInstallDialog', () => {
     await exitRun(mock, { exit_code: 1 })
 
     expect(wrapper.find('.ci-error').text()).toContain('Exited with code 1')
-    expect(wrapper.get('[data-testid="install-terminal-status"]').text()).toBe(
-      i18n.global.t('install-terminal.exited-fail', { code: 1 })
+    expect(wrapper.get('[data-testid="install-terminal-summary"]').text()).toContain(
+      i18n.global.t('install-terminal.detail-code', { code: 1 })
     )
     expect(wrapper.emitted('installed')).toBeUndefined()
     // Finished, so everything unlocks again and Retry is on offer.
@@ -653,8 +653,8 @@ describe('CliInstallDialog — dependency chain on a bare machine', () => {
 
     expect(installedIds(mock)).toEqual(['node'])
     expect(wrapper.find('.ci-error').text()).toContain('Exited with code 1')
-    expect(wrapper.get('[data-testid="install-terminal-status"]').text()).toBe(
-      i18n.global.t('install-terminal.exited-fail', { code: 1 })
+    expect(wrapper.get('[data-testid="install-terminal-summary"]').text()).toContain(
+      i18n.global.t('install-terminal.detail-code', { code: 1 })
     )
     expect(wrapper.emitted('installed')).toBeUndefined()
   })
