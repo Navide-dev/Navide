@@ -24,7 +24,10 @@ What it takes - "idle and done":
   not waiting on an answer, not focused, no unsent input, no queued messages,
   no loop, no pipeline holding it, nothing still owed to its parent, resumable;
 - nothing in it for ``idleMinutes`` (neither output nor a keystroke);
-- no enabled Navide schedule aims at it (checked here, the scheduler is backend).
+- no enabled Navide schedule aims at it (checked here, the scheduler is backend);
+- nothing its CLI started is still running below it - a background shell and
+  what runs in it (reclaim_guard). Such a pane is skipped this round, so the
+  next oldest is taken instead, and asked about again next round.
 
 Oldest first. The window that holds the pane does the reclaim and shows a
 notice that names the panes and goes away by itself; it is logged here too.
@@ -245,6 +248,32 @@ def live_cli_count() -> int:
     )
 
 
+async def panes_with_live_work(pane_ids: list[str]) -> set[str]:
+    """The panes whose CLI still runs work it started (reclaim_guard), each
+    written to the error ledger (ui_diagnostics) as deferred."""
+    from . import app, error_ledger, osplat, reclaim_guard
+
+    terminals = app._TERMINALS  # noqa: SLF001 — None before any pane started: nothing to probe
+    if terminals is None or not pane_ids:
+        return set()
+
+    def probe_all() -> list[tuple[str, dict[str, Any]]]:
+        snap = osplat.process_tree.snapshot()
+        return [(p, reclaim_guard.probe_pane(p, terminals, snap=snap)) for p in pane_ids]
+
+    held: set[str] = set()
+    for pane_id, found in await asyncio.to_thread(probe_all):
+        if found["work_count"]:
+            held.add(pane_id)
+            error_ledger.record(
+                "backend", "warn", "reclaim.deferred",
+                "memory-auto-reclaim: kept for the next round — still running: "
+                + reclaim_guard.describe(found["work"], found["work_count"]),
+                pane_id=pane_id,
+            )
+    return held
+
+
 async def scheduled_pane_ids() -> set[str]:
     """Panes an enabled Navide schedule sends to. Unreadable: none, and the
     window's own guards still apply."""
@@ -277,12 +306,14 @@ class AutoReclaimer:
         settings: Callable[[], Mapping[str, Any]] = resource_limits.current,
         live_count: Callable[[], int] = live_cli_count,
         scheduled: Callable[[], Any] = scheduled_pane_ids,
+        live_work: Callable[[list[str]], Any] = panes_with_live_work,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.windows: Windows = windows or LiveWindows()
         self._settings = settings
         self._live_count = live_count
         self._scheduled = scheduled
+        self._live_work = live_work
         self._clock = clock
         self.pressure_since: float | None = None
         self._last: list[dict[str, Any]] = []
@@ -326,7 +357,10 @@ class AutoReclaimer:
             return {"ok": False, "reclaimed": [], "error": "busy"}
         async with self._busy:
             candidates = await self.windows.candidates(idle_minutes)
-            chosen = pick(candidates, await self._scheduled(), need)
+            protected = await self._scheduled()
+            open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in protected]
+            protected |= await self._live_work(open_ids)
+            chosen = pick(candidates, protected, need)
             self._last = pick(candidates, set(), None)
             by_window: dict[int, tuple[Any, list[str]]] = {}
             for row in chosen:

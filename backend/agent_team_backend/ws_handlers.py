@@ -11253,6 +11253,18 @@ async def terminal_interrupt(session: "Session", msg_id: str, msg_type: str, pay
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
 
 
+@handler("pane.reclaim_probe")
+async def pane_reclaim_probe(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """What a pane's CLI is still running below it, asked by the window before
+    an automatic reclaim (reclaim_guard)."""
+    from . import reclaim_guard
+
+    result = await asyncio.to_thread(
+        reclaim_guard.probe_pane, str(payload.get("pane_id") or ""), session.terminals,
+    )
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
 @handler("terminal.kill")
 @outlives_requester
 async def terminal_kill(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:

@@ -311,3 +311,35 @@ describe('the timed sweep and the focused-pane option', () => {
     expect(fn).toContain('focusedReclaimHours.value * 3_600_000')
   })
 })
+
+// A pane can be idle at its prompt while a command it started in the
+// background is still running (a test queue, a recording). The reclaims
+// nobody asked for check that first; one the user asked for does not.
+describe('automatic reclaims and background work', () => {
+  const autoFn = () => block('async function autoReclaimIdlePane(', '/** Kill one idle pane')
+
+  it('asks the backend what is still running and keeps the pane when something is', () => {
+    const fn = autoFn()
+    expect(fn).toContain("backend.send<ReclaimProbe>('pane.reclaim_probe', { pane_id: paneId }))?.payload")
+    expect(fn).toContain('liveWorkHold(probe, tail)')
+    expect(fn).toContain("code: 'reclaim.deferred'")
+    expect(fn.indexOf("code: 'reclaim.deferred'")).toBeLessThan(fn.indexOf('await reclaimIdlePane(paneId)'))
+  })
+
+  it('records what was still alive when it does reclaim', () => {
+    expect(autoFn()).toContain("code: 'reclaim.done'")
+    expect(autoFn()).toContain('describeProcesses(probe.alive, probe.alive_count)')
+  })
+
+  it('is what the timed sweep, the memory auto-reclaim and a finished stage use', () => {
+    expect(block('async function sweepIdlePanes(', '/** Panes the user could reclaim')).toContain("autoReclaimIdlePane(paneId, 'idle-sweep')")
+    expect(block('async function autoReclaimPanes(', '/** The reclaimable count per workspace')).toContain("autoReclaimIdlePane(paneId, 'memory-auto-reclaim')")
+    expect(block('async function reclaimCompletedStagePanes(', 'let _idleReclaimTimer')).toContain("autoReclaimIdlePane(paneId, 'pipeline-stage')")
+  })
+
+  it('leaves a reclaim the user asked for alone', () => {
+    const fn = block('async function reclaimPanesNow(', '/** How long the auto-reclaim notice')
+    expect(fn).toContain('await reclaimIdlePane(paneId)')
+    expect(fn).not.toContain('autoReclaimIdlePane')
+  })
+})
