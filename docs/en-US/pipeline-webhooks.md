@@ -49,8 +49,9 @@ Bodies are limited to 64 KiB of JSON, plain text or urlencoded data.
 | `429` | Over the limit. The defaults are 30 a minute and no daily limit; either can be any number or no limit. |
 | `503` | Guard off, App Lock on, no window on the workspace, or the trigger was paused. |
 
-A trigger that gets 100 or more requests within a minute (or twice its
-per-minute limit, when that is higher) is paused: it turns off, and Navide
+A trigger that gets 100 or more requests carrying its key, signature or form
+token within a minute (or twice its per-minute limit, when that is higher) is
+paused: it turns off, and Navide
 tells you in its notices and in your Telegram chats. Check where the requests
 come from, then turn it back on.
 
