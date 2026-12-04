@@ -20,8 +20,19 @@ from .fs_write import (
     write_file,
     write_part,
 )
-from .host_bridge import BridgeError, FetchResponse, HostBridge
 from .path_guard import FsError, _resolve_safe as resolve_safe
+
+# The host bridge loads on first use, so a backend that only writes files
+# (Plans bundles the write path) never imports it.
+_HOST_BRIDGE_NAMES = frozenset({"BridgeError", "FetchResponse", "HostBridge"})
+
+
+def __getattr__(name: str) -> object:
+    if name in _HOST_BRIDGE_NAMES:
+        from . import host_bridge
+
+        return getattr(host_bridge, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 API_VERSION = "1.0.0"
 

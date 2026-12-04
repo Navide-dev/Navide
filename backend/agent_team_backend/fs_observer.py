@@ -22,12 +22,13 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
 import threading
 import time
 from collections.abc import Callable, Container
 
 from watchdog.observers import Observer
+
+from . import osplat
 
 log = logging.getLogger("agent_team_backend.fs_observer")
 
@@ -233,7 +234,7 @@ _LINUX_OBSERVER_BUILT = False
 def make_observer():  # noqa: ANN201 - a watchdog BaseObserver
     """A watchdog Observer; on Linux one whose overflow recovery is deferred."""
     global _LINUX_OBSERVER, _LINUX_OBSERVER_BUILT
-    if not sys.platform.startswith("linux"):
+    if not osplat.watch_rewalks_on_overflow:
         return Observer()
     if not _LINUX_OBSERVER_BUILT:
         _LINUX_OBSERVER = _build_linux_observer_class()
