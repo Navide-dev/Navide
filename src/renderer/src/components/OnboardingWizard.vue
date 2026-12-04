@@ -27,11 +27,15 @@ const perms = usePermissions()
 onMounted(() => {
   void ob.refresh()
   void perms.refresh()
+  window.addEventListener('keydown', onKey)
 })
 
 // The wizard can be closed mid-install; its timers and a running command must
 // not outlive it.
-onBeforeUnmount(() => ob.dispose())
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  ob.dispose()
+})
 
 /** Install button label — carries the elapsed seconds of the running install. */
 function installLabel(dep: OnboardDep): string {
@@ -166,7 +170,7 @@ const steps = computed<StepId[]>(() =>
 const stepIndex = ref(0)
 const current = computed<StepId>(() => steps.value[Math.min(stepIndex.value, steps.value.length - 1)])
 const isLast = computed(() => stepIndex.value >= steps.value.length - 1)
-const progress = computed(() => (stepIndex.value / Math.max(1, steps.value.length - 1)) * 100)
+const progress = computed(() => ((stepIndex.value + 1) / steps.value.length) * 100)
 
 function stepDone(id: StepId): boolean {
   // Analyzer lives in Settings now (see compute_gate) — a CLI completes this step.
@@ -214,6 +218,55 @@ function toggleInfo(key: string): void {
 // reads as a collapse. Needed now that finished cards expand too.
 function togglePick(key: string): void {
   picked.value = picked.value === key ? '' : key
+}
+
+// ── Agent CLI sections ──────────────────────────────────────────────────────
+// Detected CLIs come first, so what already works is visible without a
+// scroll; the rest is a searchable grid of tiles. A CLI whose install terminal
+// is still open stays in the grid, so its result stays where it was clicked.
+/** Tiles shown before "Show all". */
+const TILE_LIMIT = 8
+const CLI_SECTIONS = ['detected', 'available'] as const
+const cliQuery = ref('')
+const showAllClis = ref(false)
+
+const detectedClis = computed(() =>
+  ob.cliDeps.value.filter((d) => d.status === 'ok' && !terminals.hasTerminal(d.id)))
+const availableClis = computed(() =>
+  ob.cliDeps.value.filter((d) => d.status !== 'ok' || terminals.hasTerminal(d.id)))
+const matchingClis = computed(() => {
+  const q = cliQuery.value.trim().toLowerCase()
+  if (!q) return availableClis.value
+  return availableClis.value.filter((d) =>
+    [d.id, d.label, d.description].some((text) => text.toLowerCase().includes(q)))
+})
+/** A tile that is open or installing spans the grid's full width. */
+function isWide(d: OnboardDep): boolean {
+  return activeKey.value === d.id || terminals.hasTerminal(d.id)
+}
+const visibleClis = computed(() =>
+  showAllClis.value || cliQuery.value.trim()
+    ? matchingClis.value
+    : matchingClis.value.filter((d, i) => i < TILE_LIMIT || isWide(d)))
+const hiddenCliCount = computed(() => matchingClis.value.length - visibleClis.value.length)
+
+/** "Claude Code (Anthropic)" → name "Claude Code", vendor "Anthropic". */
+function splitLabel(label: string): { name: string; vendor: string } {
+  const m = /^(.*?)\s*\(([^)]+)\)$/.exec(label)
+  return m ? { name: m[1], vendor: m[2] } : { name: label, vendor: '' }
+}
+
+/** Two letters for a tile: the first letter and the next consonant. */
+function badgeFor(label: string): string {
+  const letters = splitLabel(label).name.replace(/[^A-Za-z0-9]/g, '')
+  const next = letters.slice(1).split('').find((c) => !/[aeiou]/i.test(c)) ?? letters.charAt(1)
+  return (letters.charAt(0) + next).toUpperCase()
+}
+
+/** Install straight from a collapsed tile: it opens, so the run shows under it. */
+function installFromTile(d: OnboardDep): void {
+  picked.value = d.id
+  void installMissing([d])
 }
 
 // ── Permissions ───────────────────────────────────────────────────────────────
@@ -283,6 +336,26 @@ function skipForNow(): void {
   void saveComplete().then((saved) => { if (saved) emit('close') })
 }
 
+// Enter moves on, Esc skips, as the footer buttons say. Keys typed into a
+// field, a button or the install terminal (a sudo password) stay there.
+function onKey(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (event.key !== 'Enter' && event.key !== 'Escape') return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('input, textarea, select, button, a, [contenteditable], .xterm')) return
+  if (busy.value) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    skipForNow()
+  } else if (!isLast.value) {
+    event.preventDefault()
+    stepIndex.value++
+  } else if (ob.allRequiredReady.value) {
+    event.preventDefault()
+    finish()
+  }
+}
+
 function finish(): void {
   void saveComplete().then((saved) => { if (saved) emit('complete') })
 }
@@ -312,9 +385,13 @@ async function saveComplete(): Promise<boolean> {
     <header class="ob-top">
       <ol class="ob-steps">
         <li v-for="(s, i) in steps" :key="s" :class="{ active: current === s, done: stepDone(s) }">
-          <button type="button" @click="stepIndex = i">{{ $t(`onboard.step.${s}`) }}</button>
+          <button type="button" :aria-current="current === s ? 'step' : undefined" @click="stepIndex = i">
+            <span class="ob-step-num" aria-hidden="true">{{ stepDone(s) && current !== s ? '✓' : i + 1 }}</span>
+            {{ $t(`onboard.step.${s}`) }}
+          </button>
           <span v-if="i < steps.length - 1" class="ob-chev" aria-hidden="true">›</span>
         </li>
+        <li class="ob-step-count" aria-hidden="true">{{ stepIndex + 1 }} / {{ steps.length }}</li>
       </ol>
       <select class="ob-lang-btn" :value="settings.language.value" :aria-label="$t('settings.appearance.language')" @change="selectLanguage">
         <option v-for="code in AVAILABLE_UI_LOCALES" :key="code" :value="code">
@@ -331,9 +408,39 @@ async function saveComplete(): Promise<boolean> {
 
         <!-- Agents -->
         <template v-if="current === 'agents'">
-          <template v-for="d in ob.cliDeps.value" :key="d.id">
+          <template v-for="sec in CLI_SECTIONS" :key="sec">
+          <section
+            v-if="sec === 'detected' ? detectedClis.length : availableClis.length"
+            class="ob-cli-section"
+            :class="`is-${sec}`"
+          >
+            <header class="ob-section-head">
+              <span class="ob-section-title">
+                {{ sec === 'detected'
+                  ? $t('onboard.detected-title', { count: detectedClis.length })
+                  : $t('onboard.available-title', { count: availableClis.length }) }}
+              </span>
+              <input
+                v-if="sec === 'available'"
+                v-model="cliQuery"
+                type="search"
+                class="ob-search"
+                :placeholder="$t('onboard.search-placeholder')"
+                :aria-label="$t('onboard.search-placeholder')"
+              >
+            </header>
+            <div class="ob-cli-list" :class="{ 'ob-cli-grid': sec === 'available' }">
+              <div
+                v-for="d in sec === 'detected' ? detectedClis : visibleClis"
+                :key="d.id"
+                class="ob-cli-cell"
+                :class="{ wide: sec === 'detected' || isWide(d) }"
+              >
           <OnboardingStepCard
-            :title="d.label"
+            compact
+            :title="splitLabel(d.label).name"
+            :subtitle="splitLabel(d.label).vendor"
+            :badge="badgeFor(d.label)"
             :description="d.description"
             :meta="d.version"
             :done="d.status === 'ok'"
@@ -344,6 +451,25 @@ async function saveComplete(): Promise<boolean> {
             :error="cardError(d)"
             @toggle="togglePick(d.id)"
           >
+            <template v-if="d.status !== 'ok'" #inline>
+              <button
+                v-if="d.can_install && !manualBlockers(d).length"
+                class="ob-btn primary ob-tile-btn"
+                :disabled="busy"
+                @click="installFromTile(d)"
+              >
+                {{ installLabel(d) }}
+              </button>
+              <a
+                v-else-if="d.docs_url"
+                class="ob-btn ob-tile-btn"
+                :href="d.docs_url"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {{ $t('onboard.install-guide') }}
+              </a>
+            </template>
             <template #actions>
               <!-- Prerequisites (Homebrew, Node) have no card of their own any
                    more: Install runs them first, in order. -->
@@ -393,9 +519,20 @@ async function saveComplete(): Promise<boolean> {
             :onboarding="ob"
             :follows="terminals.follows(d.id)"
             @close="terminals.release(d.id)"
+            @retry="installMissing([d])"
           />
+              </div>
+            </div>
+            <template v-if="sec === 'available'">
+              <p v-if="!matchingClis.length" class="ob-hint ob-no-match">
+                {{ $t('onboard.search-empty', { query: cliQuery.trim() }) }}
+              </p>
+              <button v-if="hiddenCliCount" type="button" class="ob-linkbtn ob-show-all" @click="showAllClis = true">
+                {{ $t('onboard.show-all', { count: matchingClis.length }) }}
+              </button>
+            </template>
+          </section>
           </template>
-
         </template>
 
         <!-- Permissions -->
@@ -478,7 +615,9 @@ async function saveComplete(): Promise<boolean> {
     </div>
 
     <footer class="ob-footer">
-      <button class="ob-btn ghost" :disabled="busy" @click="skipForNow">{{ $t('action.skip-for-now') }}</button>
+      <button class="ob-btn ghost" :disabled="busy" @click="skipForNow">
+        {{ $t('action.skip-for-now') }}<kbd class="ob-kbd" aria-hidden="true">Esc</kbd>
+      </button>
       <button v-if="stepIndex > 0" class="ob-btn ghost" :disabled="busy" @click="stepIndex--">{{ $t('action.back') }}</button>
       <span class="ob-spacer" />
       <span v-if="completeError" class="ob-complete-error" role="alert">{{ completeError }}</span>
@@ -488,7 +627,7 @@ async function saveComplete(): Promise<boolean> {
         :disabled="busy"
         @click="stepIndex++"
       >
-        {{ $t('action.next') }}
+        {{ $t('action.next') }}<kbd class="ob-kbd" aria-hidden="true">↵</kbd>
       </button>
       <button
         v-else
@@ -497,7 +636,7 @@ async function saveComplete(): Promise<boolean> {
         :title="ob.allRequiredReady.value ? '' : $t('hint.not-ready')"
         @click="finish"
       >
-        {{ $t('action.open-app') }}
+        {{ $t('action.open-app') }}<kbd class="ob-kbd" aria-hidden="true">↵</kbd>
       </button>
     </footer>
   </div>
@@ -553,6 +692,29 @@ async function saveComplete(): Promise<boolean> {
 .ob-steps li.active button {
   color: var(--text-bright);
 }
+.ob-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-size: 10.5px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+.ob-steps li.active .ob-step-num {
+  background: var(--accent-emphasis);
+  border-color: var(--accent-emphasis);
+  color: var(--text-on-emphasis);
+}
+.ob-step-count {
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
 .ob-chev {
   font-size: 15px;
   color: var(--text-disabled);
@@ -582,7 +744,7 @@ async function saveComplete(): Promise<boolean> {
 .ob-progress span {
   display: block;
   height: 100%;
-  background: var(--text-bright);
+  background: var(--accent-emphasis);
   transition: width 0.25s ease;
 }
 
@@ -715,7 +877,71 @@ async function saveComplete(): Promise<boolean> {
 }
 
 .ob-install-terminal {
-  margin: 8px 0 12px;
+  margin: 8px 0 4px;
+}
+
+/* ── Agent CLI sections ─────────────────────────────────────────────────────── */
+.ob-cli-section {
+  margin-bottom: 22px;
+}
+.ob-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.ob-section-title {
+  font-size: var(--font-sm);
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+.ob-cli-section.is-detected .ob-section-title {
+  color: var(--success-fg);
+}
+.ob-search {
+  width: 200px;
+  max-width: 50%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+}
+.ob-cli-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ob-cli-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ob-cli-cell {
+  min-width: 0;
+}
+.ob-cli-cell.wide {
+  grid-column: 1 / -1;
+}
+.ob-tile-btn {
+  padding: 5px 12px;
+  font-size: var(--font-xs);
+}
+.ob-no-match {
+  margin-top: 10px;
+}
+.ob-show-all {
+  display: block;
+  margin: 10px auto 0;
+}
+.ob-kbd {
+  margin-left: 8px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  font: 10px/1.4 ui-monospace, Menlo, monospace;
+  opacity: 0.7;
 }
 .ob-log {
   margin-top: 20px;

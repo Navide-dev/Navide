@@ -216,6 +216,9 @@ export interface ActiveRun {
   /** Why typed input last failed to reach the command ('' = none): a sudo
    *  password that never arrived must not look like a hung prompt. */
   inputError: string
+  /** Date.now() when the run was requested, and when it exited (null before). */
+  startedAt: number
+  endedAt: number | null
 }
 
 /** A resolved command whose embedded terminal could not start. */
@@ -397,6 +400,7 @@ export function useOnboarding(backend: ReturnType<typeof useBackend>) {
     run.value = {
       key, label, command: '', runId: '', state: 'starting',
       exitCode: null, signal: '', cancelled: false, lost: false, inputError: '',
+      startedAt: Date.now(), endedAt: null,
     }
     let runId = ''
     let settle: (exit: RunExit) => void = () => {}
@@ -405,7 +409,10 @@ export function useOnboarding(backend: ReturnType<typeof useBackend>) {
     })
     const finish = (exit: Omit<RunExit, 'cancelled'>): void => {
       if (!run.value || run.value.runId !== runId || run.value.state === 'exited') return
-      run.value = { ...run.value, state: 'exited', exitCode: exit.exitCode, signal: exit.signal, lost: exit.lost }
+      run.value = {
+        ...run.value, state: 'exited', exitCode: exit.exitCode, signal: exit.signal, lost: exit.lost,
+        endedAt: Date.now(),
+      }
       settle({ ...exit, cancelled: run.value.cancelled })
     }
     // Subscribed before the request: a fast command can print and exit before
@@ -534,13 +541,18 @@ export function useOnboarding(backend: ReturnType<typeof useBackend>) {
   async function openFallbackInTerminal(): Promise<boolean> {
     const fallback = runFallback.value
     if (!fallback) return false
-    const opened = await window.agentTeam?.openTerminal(fallback.command)
+    return openInTerminal(fallback.command)
+  }
+
+  /** Run `command` in an external terminal window, e.g. after it failed here. */
+  async function openInTerminal(command: string): Promise<boolean> {
+    const opened = await window.agentTeam?.openTerminal(command)
     if (!opened?.ok) {
       log(`✗ Could not open an external terminal: ${opened?.error || 'unavailable'}`)
-      log(`  Run this yourself, then click Re-detect: ${fallback.command}`)
+      log(`  Run this yourself, then click Re-detect: ${command}`)
       return false
     }
-    log(`↗ Opened in external terminal: ${fallback.command}`)
+    log(`↗ Opened in external terminal: ${command}`)
     log('  After it finishes, click Re-detect.')
     return true
   }
@@ -803,7 +815,7 @@ export function useOnboarding(backend: ReturnType<typeof useBackend>) {
     status, loading, installing, maintaining, pulling, logLines,
     installElapsedSec, installErrors,
     run, runBusy, runFallback, attachRunOutput, cancelRun, runInput, runResize,
-    dismissRun, openFallbackInTerminal,
+    dismissRun, openFallbackInTerminal, openInTerminal,
     refresh, install, pullModel, startOllamaService, runMaintenance,
     setAutoupdatePolicy, updateGate, dismissInstallPrompt, dispose,
     deps, foundationDeps, cliDeps, analyzerDeps, models, modelCatalog, gate,

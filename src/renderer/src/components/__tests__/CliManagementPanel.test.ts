@@ -245,8 +245,8 @@ describe('CliManagementPanel', () => {
     expect(wrapper!.get('.cm-message').text()).toBe(
       i18n.global.t('cli-manage.run-failed', { command: 'claude update', error: 'Exited with code 2' })
     )
-    expect(wrapper!.get('[data-testid="install-terminal-status"]').text()).toBe(
-      i18n.global.t('install-terminal.exited-fail', { code: 2 })
+    expect(wrapper!.get('[data-testid="install-terminal-summary"]').text()).toContain(
+      i18n.global.t('install-terminal.detail-code', { code: 2 })
     )
   })
 
