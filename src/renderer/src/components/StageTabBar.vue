@@ -199,6 +199,7 @@ function onRenameKeydown(e: KeyboardEvent, key: string): void {
 
 <template>
   <div class="stage-tab-bar">
+    <div class="stage-tab-row">
     <div class="stage-tab-scroll" role="tablist">
     <template v-for="tab in tabs" :key="tab.key">
       <button
@@ -283,6 +284,7 @@ function onRenameKeydown(e: KeyboardEvent, key: string): void {
     >{{ allFamiliesCollapsed ? '▸' : '▾' }}</button>
     </div>
     <div class="stage-tab-actions"><slot name="actions" /></div>
+    </div>
   </div>
 
   <Teleport to="body">
@@ -296,13 +298,24 @@ function onRenameKeydown(e: KeyboardEvent, key: string): void {
 
 <style scoped>
 .stage-tab-bar {
-  display: flex;
-  align-items: center;
-  height: 36px;
+  container: stage-tab-bar / inline-size;
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-muted);
   padding: 0 8px;
   flex-shrink: 0;
+}
+.stage-tab-row {
+  display: flex;
+  align-items: center;
+  height: 36px;
+}
+/* A narrow stage (several panes beside an open side panel) has no room for the
+   tabs and the view controls on one line: the controls move to a second line
+   instead of squeezing the tabs to nothing. */
+@container stage-tab-bar (max-width: 420px) {
+  .stage-tab-row { flex-wrap: wrap; height: auto; }
+  .stage-tab-scroll { flex-basis: 100%; height: 36px; }
+  .stage-tab-actions { margin-left: auto; padding-bottom: 4px; }
 }
 /* Tabs scroll; the action slot stays pinned to the right edge. */
 .stage-tab-scroll {
