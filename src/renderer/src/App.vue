@@ -444,6 +444,7 @@ import {
   releaseAnnouncementId,
   useAnnouncements,
   type SchedulerDisabledNotice,
+  type WebhookPausedNotice,
   type SchedulerNotSentNotice,
 } from './composables/useAnnouncements'
 import { usePluginAgentRequests } from './composables/usePluginAgentRequests'
@@ -18035,6 +18036,20 @@ async function onPipelineAbort(): Promise<void> {
   if (pipeline.workspacePath) await onWorkspaceCheck(pipeline.workspacePath)
 }
 
+/** The run kept coming back to `step` with the same result: pause it (the
+ *  same resumable stop as Abort) and tell the user here and in the main bot's
+ *  chats, rather than spending the rest of its tries or loops. */
+async function pauseStalledRun(step: string, why: string): Promise<void> {
+  if (pipeline.state !== 'running') return
+  const id = runPipelineId.value || pipelinesApi.activePipelineId.value
+  const name = pipelinesApi.pipelines.value.find((p) => p.id === id)?.name || id || '?'
+  pipelineLog(`⏸ ${why} — no progress, pipeline paused`)
+  await onPipelineAbort()
+  notifyRestore.toast(i18n.global.t('pipelineErrors.run.stalled', { name, step }), { type: 'error' })
+  announcements.notePipelineStalled({ id, name, step })
+  void sendQuiet('pipeline.stalled_notice', { name, step })
+}
+
 /** Panes whose last pipeline kickoff was held in their input box, unsent
  *  (#448). A resume must not paste the same kickoff on top of that copy. */
 const heldKickoffPanes = new Set<string>()
@@ -18108,8 +18123,12 @@ function kickoffCopyInBox(paneId: string, text: string, stillWanted?: () => bool
 
 /** Re-run one failed slot of the running stage after its retry wait. Nothing
  *  happens if the run stopped or moved on meanwhile. */
-function scheduleSlotRetry(stageIndex: number, slotLabel: string, retry: { attempt: number; maxTries: number; waitMs: number; note: string }): void {
+function scheduleSlotRetry(stageIndex: number, slotLabel: string, retry: { attempt: number; maxTries: number; waitMs: number; note: string; stalled?: boolean }): void {
   const stageLabel = stagesApi.stages.value[stageIndex]?.id ?? String(stageIndex + 1)
+  if (retry.stalled) {
+    void pauseStalledRun(slotLabel, `Stage ${stageLabel}/${slotLabel} failed the same way again`)
+    return
+  }
   pipelineLog(`Stage ${stageLabel}/${slotLabel} ↻ retry ${retry.attempt}/${retry.maxTries}` + (retry.waitMs ? ` in ${retry.waitMs} ms` : ''))
   void (async () => {
     if (retry.waitMs > 0) await sleep(retry.waitMs)
@@ -18299,6 +18318,10 @@ async function onPipelineGateApprove(gateId: string): Promise<boolean> {
 async function onPipelineGateReject(gateId: string, comment = ''): Promise<boolean> {
   if (pipeline.state !== 'running') return false
   const gateLabel = pipelineDag.awaitingGate.value?.label || gateId
+  if (pipelineDag.rejectWouldStall(gateId, comment)) {
+    await pauseStalledRun(gateLabel, `Gate "${gateId}" sent back with the same comment again`)
+    return true
+  }
   const result = pipelineDag.reject(gateId, comment)
   if (!result) return false
   if (result.kind === 'loop') {
@@ -19729,6 +19752,13 @@ backend.on('scheduler.job_disabled', (raw) => {
   const ev = raw as SchedulerDisabledNotice
   if (!ev?.id) return
   announcements.noteSchedulerDisabled(ev)
+})
+
+// A webhook trigger got a flood of requests and was turned off.
+backend.on('webhook.trigger_paused', (raw) => {
+  const ev = raw as WebhookPausedNotice
+  if (!ev?.id) return
+  announcements.noteWebhookPaused(ev)
 })
 
 // One run of a job did not reach its target pane (gone, or not open and the

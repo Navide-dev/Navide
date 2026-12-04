@@ -19,12 +19,29 @@ from typing import Any
 
 GRAPH_VERSION = 1
 DEFAULT_MAX_LOOPS = 2
-MAX_LOOPS_CEILING = 10
-# Bounds of a slot node's retry policy (maxTries counts the first try).
-MAX_TRIES_CEILING = 5
-MAX_RETRY_WAIT_MS = 300_000
-# How deep sub-pipelines may nest at run time (the outermost run is depth 1).
-MAX_SUBPIPELINE_DEPTH = 3
+# Ceilings the user sets (pipeline_limits), None for no limit: a reject edge's
+# maxLoops, a node's retry maxTries (counting the first try) and waitMs, and
+# how deep sub-pipelines nest at run time (the outermost run is depth 1).
+DEFAULT_LIMITS: dict[str, int | None] = {
+    "max_loops": 100,
+    "max_tries": 20,
+    "max_retry_wait_ms": 30 * 60_000,
+    "max_subpipeline_depth": 5,
+}
+# The ceilings in force; pipeline_limits keeps them in step with the settings.
+LIMITS: dict[str, int | None] = dict(DEFAULT_LIMITS)
+
+
+def _over(value: int, key: str) -> bool:
+    ceiling = LIMITS[key]
+    return ceiling is not None and value > ceiling
+
+
+def _range(low: int, key: str) -> str:
+    ceiling = LIMITS[key]
+    return f"{low}..{ceiling}" if ceiling is not None else f"{low} or more"
+
+
 TRIGGER_NODE_ID = "trigger"
 NODE_KINDS = ("trigger", "slot", "gate", "subpipeline", "plugin")
 # Nodes that run work and can fail: they may carry retry and start branch and
@@ -166,11 +183,11 @@ def _retry_errors(nid: str, kind: Any, retry: Any) -> list[str]:
         return isinstance(v, int) and not isinstance(v, bool)
 
     tries = retry.get("maxTries")
-    if not is_int(tries) or tries < 1 or tries > MAX_TRIES_CEILING:
-        errors.append(f"node {nid}: retry.maxTries must be an integer 1..{MAX_TRIES_CEILING}")
+    if not is_int(tries) or tries < 1 or _over(tries, "max_tries"):
+        errors.append(f"node {nid}: retry.maxTries must be an integer {_range(1, 'max_tries')}")
     wait = retry.get("waitMs")
-    if "waitMs" in retry and (not is_int(wait) or wait < 0 or wait > MAX_RETRY_WAIT_MS):
-        errors.append(f"node {nid}: retry.waitMs must be an integer 0..{MAX_RETRY_WAIT_MS}")
+    if "waitMs" in retry and (not is_int(wait) or wait < 0 or _over(wait, "max_retry_wait_ms")):
+        errors.append(f"node {nid}: retry.waitMs must be an integer {_range(0, 'max_retry_wait_ms')}")
     return errors
 
 
@@ -435,8 +452,8 @@ def validate_graph(graph: Any) -> list[str]:
             if nodes[src].get("kind") == "trigger":
                 errors.append(f"reject edge {eid} cannot start at a trigger")
             m = e.get("maxLoops", DEFAULT_MAX_LOOPS)
-            if not isinstance(m, int) or isinstance(m, bool) or m < 1 or m > MAX_LOOPS_CEILING:
-                errors.append(f"reject edge {eid}: maxLoops must be an integer 1..{MAX_LOOPS_CEILING}")
+            if not isinstance(m, int) or isinstance(m, bool) or m < 1 or _over(m, "max_loops"):
+                errors.append(f"reject edge {eid}: maxLoops must be an integer {_range(1, 'max_loops')}")
             rejects.append(e)
         elif known:
             succ[src].append(dst)

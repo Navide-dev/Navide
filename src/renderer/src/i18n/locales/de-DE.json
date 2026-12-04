@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "Lokale Konten",
           "summary": "CLI-Konten, Git, Chat-Bots, Schlüssel der Navide-Plug-ins und Webhooks auf diesem Computer in einer Liste: Status und Speicherort. Schlüssel gehen nie in die Cloud."
+        },
+        "general-pipeline-limits": {
+          "title": "Pipeline-Grenzen",
+          "summary": "Schleifen, Wiederholungen, Wartezeit und Verschachtelung von Unter-Pipelines"
         }
       },
       "no-results": "Keine passenden Einstellungen"
@@ -7398,7 +7402,8 @@
       "theme": "Design",
       "other": "Sonstiges",
       "scheduler": "Zeitplan",
-      "message-log": "Nachrichtenverlauf"
+      "message-log": "Nachrichtenverlauf",
+      "pipelines": "Pipeline-Grenzen"
     },
     "p2p": {
       "title": "Verbindung",
@@ -8214,6 +8219,19 @@
         "file": "Nur für dich lesbare Datei · nicht in der Cloud",
         "safeStorage": "Verschlüsselte Datei · nicht in der Cloud"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "Höchstens Rücksendungen pro Schleife",
+      "max-loops-hint": "Wie oft sich eine Rücksende-Verbindung in einem Lauf wiederholen darf.",
+      "max-tries": "Höchstens Versuche pro Schritt",
+      "max-tries-hint": "Wie viele Versuche ein fehlgeschlagener Schritt insgesamt bekommt.",
+      "max-depth": "Tiefste Verschachtelung von Unter-Pipelines",
+      "max-depth-hint": "Wie viele Pipelines ineinander laufen dürfen.",
+      "max-wait": "Längste Wartezeit zwischen Versuchen",
+      "max-wait-hint": "Wie lange ein Schritt höchstens wartet, bevor er es erneut versucht.",
+      "no-cap": "Ohne Limit",
+      "unit-minutes": "Minuten",
+      "save-failed": "Die Pipeline-Einstellung konnte nicht gespeichert werden"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "confirm-new-conversation-body": "{agent} kann seine Unterhaltung auf einem anderen Konto nicht fortsetzen. Der Wechsel zu {target} lässt diesen Bereich unverändert (auf dem alten Konto, nicht fortgesetzt) und öffnet eine neue Unterhaltung auf {target}. Die Anmeldeinformationen ändern sich nur, wenn Sie bestätigen.",
       "confirm-new-conversation-confirm": "Diesen Bereich behalten und neue Unterhaltung öffnen",
       "confirm-new-conversation-cancel": "Abbrechen, aktuelles Konto behalten"
-    }
+    },
+    "webhook-paused": "Webhook „{name}“ wurde pausiert",
+    "webhook-paused-note": "Er hat innerhalb einer Minute {count} oder mehr Anfragen erhalten. Prüfen Sie die Herkunft und schalten Sie ihn unter Einstellungen → Webhooks wieder ein.",
+    "pipeline-stalled": "Pipeline „{name}“ wurde pausiert",
+    "pipeline-stalled-note": "„{step}“ liefert immer wieder dasselbe Ergebnis ohne Fortschritt. Beheben Sie das Problem und tippen Sie auf „Fortsetzen“."
   },
   "clock": {
     "title": "Zeit",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "Unter-Pipelines würden sich gegenseitig in einer Schleife aufrufen oder eine Pipeline aufrufen, die es nicht mehr gibt.",
       "no-graph": "Die Pipeline ist noch nicht geladen. Versuchen Sie es gleich noch einmal.",
       "other": "Diese Änderung würde die Pipeline beschädigen.",
-      "other-at": "Diese Änderung würde die Pipeline bei {label} beschädigen."
+      "other-at": "Diese Änderung würde die Pipeline bei {label} beschädigen.",
+      "max-loops-no-max": "Die Rücksende-Verbindung von {label} braucht eine ganze Zahl an Wiederholungen, 1 oder mehr.",
+      "retry-config-no-max": "Die Wiederholungseinstellungen von {label} liegen außerhalb des Bereichs: mindestens 1 Versuch und eine Wartezeit von 0 ms oder mehr."
     },
     "gate": {
       "confirm-title": "Lauf beenden?",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "{name} hat die Arbeit schon so oft zurückgeschickt, wie die Verbindung erlaubt. Erneutes Zurückschicken beendet den Lauf als fehlgeschlagen. Die Bereiche bleiben geöffnet.",
       "confirm-button": "Lauf beenden",
       "rejected-failed": "{name} wurde zurückgeschickt, und der Lauf endete als fehlgeschlagen.",
-      "ends-run-hint": "Zurückschicken beendet hier den Lauf."
+      "ends-run-hint": "Zurückschicken beendet hier den Lauf.",
+      "stalled": "Pipeline „{name}“ pausiert: „{step}“ liefert immer wieder dasselbe Ergebnis ohne Fortschritt. Beheben Sie das Problem und tippen Sie auf „Fortsetzen“."
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "Diesen fehlgeschlagenen Schritt erneut ausführen: der Lauf wird hier fortgesetzt oder ab hier neu gestartet, wenn spätere Schritte schon liefen",
       "retry-node": "Diesen Schritt wiederholen",
       "retry-wait": "Wartezeit vor jeder Wiederholung (Sekunden)",
-      "retry-help": "Ein fehlgeschlagener Versuch (die Aufgabe hat den Agenten nicht erreicht oder der Agent hat einen Fehler gemeldet) läuft im selben Schritt erneut, insgesamt bis zu {max} Versuche.",
+      "retry-help": "Ein fehlgeschlagener Versuch (die Aufgabe hat den Agenten nicht erreicht oder der Agent hat einen Fehler gemeldet) läuft im selben Schritt erneut, bis die hier eingestellten Versuche aufgebraucht sind.",
       "retry-tries": "Versuche insgesamt",
       "retry-title": "Bei Fehler wiederholen",
       "aria": "Einstellungen für {name}",
@@ -12607,7 +12632,7 @@
     "perDay": "pro Tag",
     "minutes": "Min. Wartezeit",
     "minutesUnit": "Minuten",
-    "rate": "{minute}/Min. · {day}/Tag",
+    "rate": "{minute} · {day}",
     "enable": "{name} aktivieren",
     "state": {
       "off": "Aus",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "Der Schlüsselspeicher des Systems ist nicht erreichbar. Entsperre ihn und versuche es erneut.",
       "UNATTENDED_UNSUPPORTED": "Unter Windows noch nicht verfügbar.",
       "NOT_FOUND": "Dieser Trigger existiert nicht mehr.",
-      "BAD_REQUEST": "Prüfe die Werte. Die Grenzen liegen bei 60 pro Minute und 500 pro Tag, die Wartezeit bei 5 bis 240 Minuten.",
+      "BAD_REQUEST": "Prüfe die Werte. Die Wartezeit liegt bei 5 bis 240 Minuten.",
       "generic": "Das hat nicht geklappt. Versuche es erneut."
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "Formular mit ungültigen Werten",
       "form-public": "Formular öffentlich gemacht",
       "bad-csrf": "Formular ohne gültiges Token",
-      "cross-site": "Formular von einer anderen Website"
+      "cross-site": "Formular von einer anderen Website",
+      "burst-paused": "Zu viele Anfragen in einer Minute, Trigger pausiert",
+      "paused": "Pausiert"
     },
     "rotateForm": "Adresse ersetzen",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "Datum",
       "select": "Liste",
       "checkbox": "Kontrollkästchen"
-    }
+    },
+    "rateMinute": "{n}/Min.",
+    "rateDay": "{n}/Tag",
+    "noMinuteLimit": "Kein Minutenlimit",
+    "noDayLimit": "Kein Tageslimit",
+    "noLimit": "Ohne Limit"
   },
   "token-views": {
     "by-model": "Nach Modell",

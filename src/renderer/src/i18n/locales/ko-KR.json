@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "로컬 계정",
           "summary": "이 컴퓨터의 CLI 계정, Git, 채팅 bot, Navide 플러그인과 Webhook 키를 한 목록으로: 상태와 보관 위치. 키는 클라우드로 가지 않습니다."
+        },
+        "general-pipeline-limits": {
+          "title": "파이프라인 한도",
+          "summary": "루프, 재시도, 재시도 대기, 하위 파이프라인 깊이"
         }
       },
       "no-results": "일치하는 설정이 없어요"
@@ -7398,7 +7402,8 @@
       "theme": "테마",
       "other": "기타",
       "scheduler": "예약",
-      "message-log": "메시지 기록"
+      "message-log": "메시지 기록",
+      "pipelines": "파이프라인"
     },
     "p2p": {
       "title": "연결",
@@ -8214,6 +8219,19 @@
         "file": "본인만 읽는 파일 · 클라우드로 보내지 않음",
         "safeStorage": "암호화 파일 · 클라우드로 보내지 않음"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "되돌리기 최대 횟수",
+      "max-loops-hint": "한 번 실행할 때 되돌리기 링크 하나가 반복될 수 있는 횟수.",
+      "max-tries": "단계별 최대 시도 횟수",
+      "max-tries-hint": "실패한 단계를 모두 몇 번까지 시도할지.",
+      "max-depth": "하위 파이프라인 최대 깊이",
+      "max-depth-hint": "파이프라인 안에서 파이프라인을 몇 단계까지 부를 수 있는지.",
+      "max-wait": "재시도 전 최대 대기",
+      "max-wait-hint": "실패한 단계가 다시 시도하기 전 기다릴 수 있는 최대 시간.",
+      "no-cap": "제한 없음",
+      "unit-minutes": "분",
+      "save-failed": "파이프라인 설정을 저장하지 못했어요"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "confirm-new-conversation-body": "{agent}은(는) 다른 계정에서 대화를 재개할 수 없어요. {target}(으)로 전환하면 이 pane은 그대로(이전 계정, 재개 안 함) 두고 {target}에서 새 대화를 열어요. 자격 증명은 확인해야만 바뀌어요.",
       "confirm-new-conversation-confirm": "이 pane을 유지하고 새 대화 열기",
       "confirm-new-conversation-cancel": "취소하고 현재 계정 유지"
-    }
+    },
+    "webhook-paused": "Webhook \"{name}\"을(를) 일시 중지했어요",
+    "webhook-paused-note": "1분 안에 요청을 {count}번 이상 받았어요. 출처를 확인한 뒤 설정 → Webhook에서 다시 켜세요.",
+    "pipeline-stalled": "파이프라인 \"{name}\"을(를) 일시 중지했어요",
+    "pipeline-stalled-note": "\"{step}\"에서 같은 결과만 반복되어 진행이 없어요. 해결한 뒤 \"재개\"를 누르세요."
   },
   "clock": {
     "title": "시간",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "하위 Pipeline이 서로를 반복해서 호출하거나, 더 이상 없는 pipeline을 호출해요.",
       "no-graph": "pipeline을 아직 불러오지 못했어요. 잠시 후 다시 시도하세요.",
       "other": "이 변경은 pipeline을 망가뜨려요.",
-      "other-at": "이 변경은 {label}에서 pipeline을 망가뜨려요."
+      "other-at": "이 변경은 {label}에서 pipeline을 망가뜨려요.",
+      "max-loops-no-max": "{label}의 되돌리기 링크 반복 횟수는 1 이상의 정수여야 해요.",
+      "retry-config-no-max": "{label}의 재시도 설정이 범위를 벗어났어요: 최소 1번 시도, 대기 시간 0ms 이상."
     },
     "gate": {
       "confirm-title": "실행을 끝낼까요?",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "{name}은(는) 연결이 허용하는 횟수만큼 이미 되돌려 보냈어요. 다시 되돌려 보내면 실행이 실패로 끝나요. pane은 열린 채로 남아요.",
       "confirm-button": "실행 끝내기",
       "rejected-failed": "{name}을(를) 되돌려 보내서 실행이 실패로 끝났어요.",
-      "ends-run-hint": "여기서 되돌려 보내면 실행이 끝나요."
+      "ends-run-hint": "여기서 되돌려 보내면 실행이 끝나요.",
+      "stalled": "파이프라인 \"{name}\"을(를) 일시 중지했어요: \"{step}\"에서 같은 결과만 반복되어 진행이 없어요. 해결한 뒤 \"재개\"를 누르세요."
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "실패한 단계를 다시 실행합니다: 여기서 resume하고, 이후 단계가 이미 실행되었으면 여기서 다시 시작합니다",
       "retry-node": "이 단계 재시도",
       "retry-wait": "재시도 전 대기(초)",
-      "retry-help": "실패한 시도(작업이 Agent에 전달되지 않았거나 Agent가 실패를 보고함)는 같은 단계에서 다시 실행되며, 총 {max}회까지 시도합니다.",
+      "retry-help": "실패한 시도(작업이 Agent에 전달되지 않았거나 Agent가 실패를 보고함)는 같은 단계에서 다시 실행되며, 여기서 정한 횟수까지 시도합니다.",
       "retry-tries": "총 시도 횟수",
       "retry-title": "실패 시 재시도",
       "aria": "{name} 설정",
@@ -12607,7 +12632,7 @@
     "perDay": "회/일",
     "minutes": "분 대기",
     "minutesUnit": "분",
-    "rate": "{minute}회/분 · {day}회/일",
+    "rate": "{minute} · {day}",
     "enable": "{name} 켜기",
     "state": {
       "off": "꺼짐",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "시스템 키 저장소에 연결할 수 없습니다. 잠금을 해제하고 다시 시도하세요.",
       "UNATTENDED_UNSUPPORTED": "Windows에서는 아직 지원하지 않습니다.",
       "NOT_FOUND": "이 트리거가 더 이상 없습니다.",
-      "BAD_REQUEST": "값을 확인하세요. 한도는 분당 60회, 하루 500회이고 대기 시간은 5~240분입니다.",
+      "BAD_REQUEST": "값을 확인하세요. 대기 시간은 5~240분입니다.",
       "generic": "실패했습니다. 다시 시도하세요."
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "양식 값이 잘못됨",
       "form-public": "양식 공개",
       "bad-csrf": "유효한 토큰 없는 양식",
-      "cross-site": "다른 사이트에서 보낸 양식"
+      "cross-site": "다른 사이트에서 보낸 양식",
+      "burst-paused": "1분 안에 요청이 너무 많아 트리거를 일시 중지함",
+      "paused": "일시 중지됨"
     },
     "rotateForm": "주소 교체",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "날짜",
       "select": "목록",
       "checkbox": "체크박스"
-    }
+    },
+    "rateMinute": "{n}회/분",
+    "rateDay": "{n}회/일",
+    "noMinuteLimit": "분당 제한 없음",
+    "noDayLimit": "하루 제한 없음",
+    "noLimit": "제한 없음"
   },
   "token-views": {
     "by-model": "모델별",

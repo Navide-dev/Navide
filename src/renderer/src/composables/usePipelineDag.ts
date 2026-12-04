@@ -22,6 +22,7 @@ import {
   readsFailure,
   rejectGate,
   rejectOutcome,
+  rejectStalls,
   restartPointFor,
   retryLeft,
   retryPolicyOf,
@@ -286,6 +287,15 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     if (!p || !run) return false
     const outcome = rejectOutcome(p, run, gateId)
     return outcome === 'loop' ? false : outcome
+  }
+
+  /** Whether sending the gate back with `comment` would repeat the same
+   *  comment too many times in a row (see rejectStalls): the run pauses
+   *  instead. Only a send-back that would loop counts. */
+  function rejectWouldStall(gateId: string, comment: string): boolean {
+    const p = plan.value
+    if (!p || !run || rejectOutcome(p, run, gateId) !== 'loop') return false
+    return rejectStalls(run, gateId, comment)
   }
 
   /** What the gate asks its approver to check (its `gate.prompt`), or ''. */
@@ -636,6 +646,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     approve,
     reject,
     rejectEndsRun,
+    rejectWouldStall,
     gatePrompt,
     pinnedLabels,
     untakenLabels,

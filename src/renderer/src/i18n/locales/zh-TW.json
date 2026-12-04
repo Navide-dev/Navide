@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "本機帳號",
           "summary": "一頁看完這台電腦上的 CLI 帳號、Git、聊天室 bot、Navide 外掛與 Webhook 金鑰：狀態與存放位置，金鑰不上雲。"
+        },
+        "general-pipeline-limits": {
+          "title": "流程上限",
+          "summary": "迴圈、重試、重試等待與子流程層數"
         }
       },
       "no-results": "找不到相符設定"
@@ -7398,7 +7402,8 @@
       "theme": "主題",
       "other": "其他",
       "scheduler": "排程",
-      "message-log": "訊息紀錄"
+      "message-log": "訊息紀錄",
+      "pipelines": "流程"
     },
     "p2p": {
       "title": "連線",
@@ -8214,6 +8219,19 @@
         "file": "本機檔（僅本人可讀）· 不上雲",
         "safeStorage": "加密檔 · 不上雲"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "退回迴圈最多幾次",
+      "max-loops-hint": "一條退回連結在一次執行中最多重複幾次。",
+      "max-tries": "每個步驟最多試幾次",
+      "max-tries-hint": "失敗的步驟總共最多試幾次。",
+      "max-depth": "子流程最多幾層",
+      "max-depth-hint": "流程裡呼叫流程，最多可以疊幾層。",
+      "max-wait": "重試前最長等待",
+      "max-wait-hint": "步驟失敗後，再試之前最長可以等多久。",
+      "no-cap": "不限制",
+      "unit-minutes": "分鐘",
+      "save-failed": "流程設定沒有存成功"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "confirm-new-conversation-body": "{agent} 無法在另一個帳號上接續對話。切換到 {target} 會保留此分格原狀（留在舊帳號、不接續），並以 {target} 另開一個新對話。你確認後才會更動憑證。",
       "confirm-new-conversation-confirm": "保留此分格並另開新對話",
       "confirm-new-conversation-cancel": "取消，維持目前帳號"
-    }
+    },
+    "webhook-paused": "Webhook「{name}」已暫停",
+    "webhook-paused-note": "一分鐘內收到 {count} 次以上請求。確認來源後，到設定 → Webhook 重新開啟。",
+    "pipeline-stalled": "流程「{name}」已暫停",
+    "pipeline-stalled-note": "「{step}」一直得到相同結果，沒有進展。處理後按「繼續」。"
   },
   "clock": {
     "title": "時間資訊",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "子 Pipeline 會互相呼叫形成循環，或呼叫了已不存在的 pipeline。",
       "no-graph": "pipeline 還沒載入完成，請稍後再試。",
       "other": "這個修改會讓 pipeline 無法執行。",
-      "other-at": "這個修改會讓 pipeline 在「{label}」無法執行。"
+      "other-at": "這個修改會讓 pipeline 在「{label}」無法執行。",
+      "max-loops-no-max": "{label} 的退回連結重複次數要是 1 以上的整數。",
+      "retry-config-no-max": "{label} 的重試設定超出範圍：至少試 1 次，等待時間 0 毫秒以上。"
     },
     "gate": {
       "confirm-title": "要結束這次執行嗎？",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "「{name}」的退回次數已達連線上限，再退回會讓這次執行以失敗結束。分格會保留。",
       "confirm-button": "結束執行",
       "rejected-failed": "「{name}」已退回，這次執行以失敗結束。",
-      "ends-run-hint": "在這裡退回會結束這次執行。"
+      "ends-run-hint": "在這裡退回會結束這次執行。",
+      "stalled": "流程「{name}」已暫停：「{step}」一直得到相同結果，沒有進展。處理後按「繼續」。"
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "重跑這個失敗的步驟：從它這裡 resume，後面的步驟已經跑過時則從它重新開始",
       "retry-node": "重試此步驟",
       "retry-wait": "每次重試前等待（秒）",
-      "retry-help": "失敗的一次（任務沒送到 agent，或 agent 回報失敗）會在同一個步驟再跑一次，總共最多 {max} 次。",
+      "retry-help": "失敗的一次（任務沒送到 agent，或 agent 回報失敗）會在同一個步驟再跑一次，直到用完這裡設定的次數。",
       "retry-tries": "總共嘗試次數",
       "retry-title": "失敗時重試",
       "aria": "{name} 的設定",
@@ -12607,7 +12632,7 @@
     "perDay": "次／天",
     "minutes": "分鐘等待",
     "minutesUnit": "分鐘",
-    "rate": "{minute} 次／分・{day} 次／天",
+    "rate": "{minute}・{day}",
     "enable": "啟用 {name}",
     "state": {
       "off": "關閉",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "連不上系統的金鑰保護區，請解鎖後再試一次。",
       "UNATTENDED_UNSUPPORTED": "Windows 目前還不支援。",
       "NOT_FOUND": "這個觸發已不存在。",
-      "BAD_REQUEST": "請檢查數值。上限是每分鐘 60 次、每天 500 次，等待時間是 5 到 240 分鐘。",
+      "BAD_REQUEST": "請檢查數值。等待時間是 5 到 240 分鐘。",
       "generic": "操作沒有成功，請再試一次。"
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "表單內容不正確",
       "form-public": "表單已設為公開",
       "bad-csrf": "表單沒有有效的 token",
-      "cross-site": "表單來自其他網站"
+      "cross-site": "表單來自其他網站",
+      "burst-paused": "一分鐘內請求過多，觸發已暫停",
+      "paused": "已暫停"
     },
     "rotateForm": "更換位址",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "日期",
       "select": "下拉選單",
       "checkbox": "勾選"
-    }
+    },
+    "rateMinute": "{n} 次／分",
+    "rateDay": "{n} 次／天",
+    "noMinuteLimit": "每分鐘不限",
+    "noDayLimit": "每天不限",
+    "noLimit": "不限"
   },
   "token-views": {
     "by-model": "依模型",

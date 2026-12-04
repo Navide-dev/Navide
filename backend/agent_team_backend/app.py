@@ -3483,6 +3483,14 @@ async def _start_log_watcher() -> None:
     except Exception as err:  # noqa: BLE001
         log.warning("scheduler startup failed: %s", err)
 
+    # The user's pipeline ceilings, in force before any graph is checked.
+    from . import pipeline_limits
+
+    try:
+        pipeline_limits.load(database)
+    except Exception as err:  # noqa: BLE001
+        log.warning("pipeline limits failed to load: %s", err)
+
     # Webhook triggers: empty tables and no listener until the user turns them on.
     from . import webhook_service, webhook_ws
 

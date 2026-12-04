@@ -10006,8 +10006,11 @@ async def pipeline_graph(
            its last output reused)
         {op:"set_retry", id, retry:{maxTries, waitMs?} | null}  (a slot's failed
            try — its kickoff never landed, or it reported ---NODE-FAILED--- —
-           runs again on the same pane, maxTries 1..5 tries in all, waitMs
-           0..300000 apart, before its error edge or the run fails; null clears)
+           runs again on the same pane, maxTries 1 or more tries in all, waitMs
+           0 or more ms apart, each at most the user's Settings → Pipelines
+           ceiling (20 tries, 1800000 ms by default), before its error edge or
+           the run fails; the same failure 3 times in a row pauses the run and
+           tells the user; null clears)
         {op:"set_stage_meta", stageId, title?, shortTitle?, question?,
            description?, sentinel?, allowQuestions?, docQuery?,
            recommendedRoles?}  (metadata of the stage a layer derives to)
@@ -10015,8 +10018,10 @@ async def pipeline_graph(
 
     Rules a write must satisfy: main, branch and error edges form no cycle;
     the only loops are "reject" edges, which must point to an upstream node and carry maxLoops
-    1..10 (default 2) — a rejected gate follows its reject edge back and re-runs
-    from there at most that many times, then the run fails. "branch" and
+    1 or more (default 2; at most the user's Settings → Pipelines ceiling, 100
+    by default) — a rejected gate follows its reject edge back and re-runs
+    from there at most that many times, then the run fails; the same
+    send-back comment 3 times in a row pauses the run and tells the user. "branch" and
     "error" edges start at a slot. A branch edge carries `when`: a string
     matched (case-insensitively) against the value the agent reports with
     ---BRANCH:<code>: <value>--- ("default" is taken when no other branch of
@@ -10042,8 +10047,9 @@ async def pipeline_graph(
     {{task}}, {{prev.summary}} and {{node.<id>.output}}. A child that fails
     fails the node, which then retries (set_retry) or takes its error edge
     like a slot. Calls may not loop across pipelines (A → B → A is refused,
-    and every pipeline named must exist) and nest at most 3 runs deep. A
-    graph without subpipeline nodes runs exactly as before.
+    and every pipeline named must exist) and nest at most as deep as the
+    user's Settings → Pipelines ceiling (5 runs by default). A graph without
+    subpipeline nodes runs exactly as before.
 
     Refused while the workspace's run is using this pipeline (error_code
     "pipeline_running"), like stage_define. `pipeline_id` empty means the

@@ -54,7 +54,7 @@ const creating = ref(false)
 const hostDraft = ref('')
 const hostDirty = ref(false)
 const form = reactive({
-  name: '', kind: 'webhook' as TriggerKind, pipelineId: '', perMinute: 6, perDay: 20, timeoutMin: 30,
+  name: '', kind: 'webhook' as TriggerKind, pipelineId: '', perMinute: 30, perDay: 0, timeoutMin: 30,
   noGateAck: false, events: [] as string[], formPublic: false,
   fields: [{ label: '', type: 'text', required: false, options: '' }] as Array<{ label: string; type: FormField['type']; required: boolean; options: string }>,
 })
@@ -211,6 +211,15 @@ async function confirmDisclosure(trigger: WebhookTrigger): Promise<void> {
   }
   const answer = await act('webhook.trigger.set_unattended', { id: trigger.id, unattended: true })
   if (answer.ok) confirming.value = null
+}
+
+/** 0 means no limit; unticking "no limit" starts the field from `first`. */
+const LIMIT_FIRST = { minute: 30, day: 100 } as const
+
+function rateText(trigger: WebhookTrigger): string {
+  const minute = trigger.per_minute ? t('webhooks.rateMinute', { n: trigger.per_minute }) : t('webhooks.noMinuteLimit')
+  const day = trigger.per_day ? t('webhooks.rateDay', { n: trigger.per_day }) : t('webhooks.noDayLimit')
+  return t('webhooks.rate', { minute, day })
 }
 
 async function saveLimits(trigger: WebhookTrigger): Promise<void> {
@@ -415,8 +424,14 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
         <div class="wh-form-row">
           <span>{{ t('webhooks.form.limits') }}</span>
           <div class="wh-limits">
-            <label><input v-model.number="form.perMinute" class="wh-input wh-num" type="number" min="1" max="60" /> {{ t('webhooks.perMinute') }}</label>
-            <label><input v-model.number="form.perDay" class="wh-input wh-num" type="number" min="1" max="500" /> {{ t('webhooks.perDay') }}</label>
+            <label>
+              <input v-if="form.perMinute" v-model.number="form.perMinute" class="wh-input wh-num" type="number" min="1" /> {{ t('webhooks.perMinute') }}
+              <input type="checkbox" data-testid="webhooks-form-minute-no-limit" :checked="!form.perMinute" @change="form.perMinute = form.perMinute ? 0 : LIMIT_FIRST.minute" /> {{ t('webhooks.noLimit') }}
+            </label>
+            <label>
+              <input v-if="form.perDay" v-model.number="form.perDay" class="wh-input wh-num" type="number" min="1" /> {{ t('webhooks.perDay') }}
+              <input type="checkbox" data-testid="webhooks-form-day-no-limit" :checked="!form.perDay" @change="form.perDay = form.perDay ? 0 : LIMIT_FIRST.day" /> {{ t('webhooks.noLimit') }}
+            </label>
           </div>
         </div>
         <label class="wh-form-row">
@@ -449,7 +464,7 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
             <div class="wh-meta">
               <span class="wh-state" :class="stateTone(trigger)" data-testid="webhooks-state">{{ stateLabel(trigger) }}</span>
               <span v-truncate>{{ pipelineName(trigger.pipeline_id) }}</span>
-              <span>{{ t('webhooks.rate', { minute: trigger.per_minute, day: trigger.per_day }) }}</span>
+              <span>{{ rateText(trigger) }}</span>
             </div>
           </div>
           <ToggleSwitch
@@ -501,8 +516,14 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
               </div>
             </div>
             <div class="wh-limits wh-limits-row">
-              <label><input v-model.number="trigger.per_minute" class="wh-input wh-num" type="number" min="1" max="60" /> {{ t('webhooks.perMinute') }}</label>
-              <label><input v-model.number="trigger.per_day" class="wh-input wh-num" type="number" min="1" max="500" /> {{ t('webhooks.perDay') }}</label>
+              <label>
+                <input v-if="trigger.per_minute" v-model.number="trigger.per_minute" class="wh-input wh-num" type="number" min="1" /> {{ t('webhooks.perMinute') }}
+                <input type="checkbox" data-testid="webhooks-minute-no-limit" :checked="!trigger.per_minute" @change="trigger.per_minute = trigger.per_minute ? 0 : LIMIT_FIRST.minute" /> {{ t('webhooks.noLimit') }}
+              </label>
+              <label>
+                <input v-if="trigger.per_day" v-model.number="trigger.per_day" class="wh-input wh-num" type="number" min="1" /> {{ t('webhooks.perDay') }}
+                <input type="checkbox" data-testid="webhooks-day-no-limit" :checked="!trigger.per_day" @change="trigger.per_day = trigger.per_day ? 0 : LIMIT_FIRST.day" /> {{ t('webhooks.noLimit') }}
+              </label>
               <label><input v-model.number="trigger.approval_timeout_min" class="wh-input wh-num" type="number" min="5" max="240" /> {{ t('webhooks.minutes') }}</label>
               <button type="button" class="wh-btn" :disabled="busy" @click="saveLimits(trigger)">{{ t('webhooks.save') }}</button>
             </div>

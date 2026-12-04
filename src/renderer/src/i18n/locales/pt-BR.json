@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "Contas locais",
           "summary": "Contas de CLI, Git, bots de chat e chaves de plug-ins do Navide e de webhooks deste computador em uma lista: estado e onde cada uma fica. As chaves nunca vão para a nuvem."
+        },
+        "general-pipeline-limits": {
+          "title": "Limites de pipelines",
+          "summary": "Loops, novas tentativas, espera e aninhamento de sub-pipelines"
         }
       },
       "no-results": "Nenhuma configuração correspondente"
@@ -7398,7 +7402,8 @@
       "theme": "Tema",
       "other": "Outros",
       "scheduler": "Agendador",
-      "message-log": "Histórico de mensagens"
+      "message-log": "Histórico de mensagens",
+      "pipelines": "Limites de pipelines"
     },
     "p2p": {
       "title": "Conexão",
@@ -8214,6 +8219,19 @@
         "file": "Arquivo só do dono · fora da nuvem",
         "safeStorage": "Arquivo criptografado · fora da nuvem"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "Máximo de devoluções por loop",
+      "max-loops-hint": "Quantas vezes um link de devolução pode se repetir em uma execução.",
+      "max-tries": "Máximo de tentativas por passo",
+      "max-tries-hint": "Quantas tentativas no total um passo com falha pode ter.",
+      "max-depth": "Aninhamento máximo de sub-pipelines",
+      "max-depth-hint": "Quantos pipelines podem rodar um dentro do outro.",
+      "max-wait": "Espera máxima entre tentativas",
+      "max-wait-hint": "O máximo que um passo pode esperar antes de tentar de novo.",
+      "no-cap": "Sem limite",
+      "unit-minutes": "minutos",
+      "save-failed": "Não foi possível salvar a configuração do pipeline"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "confirm-new-conversation-body": "{agent} não consegue retomar a conversa em outra conta. Trocar para {target} mantém este pane como está (na conta antiga, sem retomar) e abre uma nova conversa em {target}. As credenciais só mudam se você confirmar.",
       "confirm-new-conversation-confirm": "Manter este pane e abrir uma nova conversa",
       "confirm-new-conversation-cancel": "Cancelar e manter a conta atual"
-    }
+    },
+    "webhook-paused": "O webhook “{name}” foi pausado",
+    "webhook-paused-note": "Ele recebeu {count} ou mais solicitações em um minuto. Confira de onde vêm e ative-o de novo em Configurações → Webhooks.",
+    "pipeline-stalled": "O pipeline “{name}” foi pausado",
+    "pipeline-stalled-note": "“{step}” continua com o mesmo resultado sem avançar. Resolva e toque em Retomar."
   },
   "clock": {
     "title": "Hora",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "Subpipelines chamariam uns aos outros em loop ou chamariam um pipeline que não existe mais.",
       "no-graph": "O pipeline ainda não foi carregado. Tente de novo daqui a pouco.",
       "other": "Essa alteração quebraria o pipeline.",
-      "other-at": "Essa alteração quebraria o pipeline em {label}."
+      "other-at": "Essa alteração quebraria o pipeline em {label}.",
+      "max-loops-no-max": "O link de devolução de {label} precisa de um número inteiro de repetições, 1 ou mais.",
+      "retry-config-no-max": "As novas tentativas de {label} estão fora do intervalo: pelo menos 1 tentativa e espera de 0 ms ou mais."
     },
     "gate": {
       "confirm-title": "Encerrar a execução?",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "{name} já devolveu o trabalho tantas vezes quanto o vínculo permite, então devolver de novo encerra a execução como falha. Os painéis continuam abertos.",
       "confirm-button": "Encerrar a Execução",
       "rejected-failed": "{name} foi devolvido e a execução terminou como falha.",
-      "ends-run-hint": "Devolver aqui encerra a execução."
+      "ends-run-hint": "Devolver aqui encerra a execução.",
+      "stalled": "O pipeline “{name}” foi pausado: “{step}” continua com o mesmo resultado sem avançar. Resolva e toque em Retomar."
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "Executar este passo com falha de novo: a execução é retomada nele, ou reiniciada a partir dele se passos seguintes já rodaram",
       "retry-node": "Tentar este passo de novo",
       "retry-wait": "Espera antes de cada nova tentativa (segundos)",
-      "retry-help": "Uma tentativa com falha (a tarefa não chegou ao agente ou o agente relatou uma falha) roda de novo no mesmo passo, até {max} tentativas no total.",
+      "retry-help": "Uma tentativa com falha (a tarefa não chegou ao agente ou o agente relatou uma falha) roda de novo no mesmo passo, até o número de tentativas definido aqui.",
       "retry-tries": "Tentativas no total",
       "retry-title": "Tentar de novo em caso de falha",
       "aria": "Configurações de {name}",
@@ -12607,7 +12632,7 @@
     "perDay": "por dia",
     "minutes": "min de espera",
     "minutesUnit": "minutos",
-    "rate": "{minute}/min · {day}/dia",
+    "rate": "{minute} · {day}",
     "enable": "Ativar {name}",
     "state": {
       "off": "Desligado",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "Não foi possível acessar o armazenamento de chaves do sistema. Desbloqueie e tente de novo.",
       "UNATTENDED_UNSUPPORTED": "Ainda não disponível no Windows.",
       "NOT_FOUND": "Este gatilho não existe mais.",
-      "BAD_REQUEST": "Confira os valores. Os limites vão até 60 por minuto e 500 por dia, e a espera de 5 a 240 minutos.",
+      "BAD_REQUEST": "Confira os valores. A espera vai de 5 a 240 minutos.",
       "generic": "Não funcionou. Tente de novo."
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "Formulário com valores inválidos",
       "form-public": "Formulário tornado público",
       "bad-csrf": "Formulário sem token válido",
-      "cross-site": "Formulário enviado de outro site"
+      "cross-site": "Formulário enviado de outro site",
+      "burst-paused": "Solicitações demais em um minuto, gatilho pausado",
+      "paused": "Pausado"
     },
     "rotateForm": "Trocar endereço",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "Data",
       "select": "Lista",
       "checkbox": "Caixa de seleção"
-    }
+    },
+    "rateMinute": "{n} por min",
+    "rateDay": "{n}/dia",
+    "noMinuteLimit": "Sem limite por minuto",
+    "noDayLimit": "Sem limite diário",
+    "noLimit": "Sem limite"
   },
   "token-views": {
     "by-model": "Por modelo",

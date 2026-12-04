@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "Local accounts",
           "summary": "CLI accounts, Git, chat bots, Navide plugin and webhook keys on this computer in one list: state and where each is kept. Keys never go to the cloud."
+        },
+        "general-pipeline-limits": {
+          "title": "Pipeline limits",
+          "summary": "Loops, retries, retry wait and sub-pipeline nesting"
         }
       },
       "no-results": "No matching settings"
@@ -7398,7 +7402,8 @@
       "theme": "Theme",
       "other": "Other",
       "scheduler": "Scheduler",
-      "message-log": "Message log"
+      "message-log": "Message log",
+      "pipelines": "Pipelines"
     },
     "p2p": {
       "title": "Connection",
@@ -8214,6 +8219,19 @@
         "file": "Owner-only file · not in the cloud",
         "safeStorage": "Encrypted file · not in the cloud"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "Most send-backs per loop",
+      "max-loops-hint": "How many times one send-back link may repeat in a run.",
+      "max-tries": "Most tries per step",
+      "max-tries-hint": "How many tries in all a failed step may get.",
+      "max-depth": "Deepest sub-pipeline nesting",
+      "max-depth-hint": "How many pipelines may run one inside another.",
+      "max-wait": "Longest wait between tries",
+      "max-wait-hint": "The longest a step may wait before trying again.",
+      "no-cap": "No limit",
+      "unit-minutes": "minutes",
+      "save-failed": "Couldn't save the pipeline setting"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "confirm-new-conversation-body": "{agent} cannot resume its conversation on another account. Switching to {target} keeps this pane as it is (on the old account, not resumed) and opens a new conversation on {target}. Credentials change only if you confirm.",
       "confirm-new-conversation-confirm": "Keep This Pane and Open a New Conversation",
       "confirm-new-conversation-cancel": "Cancel, Keep the Current Account"
-    }
+    },
+    "webhook-paused": "Webhook \"{name}\" was paused",
+    "webhook-paused-note": "It got {count} or more requests within a minute. Check where they come from, then turn it back on in Settings → Webhooks.",
+    "pipeline-stalled": "Pipeline \"{name}\" was paused",
+    "pipeline-stalled-note": "\"{step}\" kept getting the same result without progress. Sort it out, then press Resume."
   },
   "clock": {
     "title": "Time",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "Sub-pipelines would call each other in a loop, or call a pipeline that no longer exists.",
       "no-graph": "The pipeline has not loaded yet. Try again in a moment.",
       "other": "That change would break the pipeline.",
-      "other-at": "That change would break the pipeline at {label}."
+      "other-at": "That change would break the pipeline at {label}.",
+      "max-loops-no-max": "The send-back link from {label} needs a whole number of repeats, 1 or more.",
+      "retry-config-no-max": "Retry settings on {label} are out of range: at least 1 try, and a wait of 0 ms or more."
     },
     "gate": {
       "confirm-title": "End the run?",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "{name} has already sent work back as many times as its link allows, so sending it back again ends the run as failed. The panes stay open.",
       "confirm-button": "End the Run",
       "rejected-failed": "{name} was sent back and the run ended as failed.",
-      "ends-run-hint": "Sending back here ends the run."
+      "ends-run-hint": "Sending back here ends the run.",
+      "stalled": "Pipeline \"{name}\" paused: \"{step}\" keeps getting the same result without progress. Sort it out, then press Resume."
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "Run this failed step again: the run resumes at it, or restarts from it when later steps already ran",
       "retry-node": "Retry This Step",
       "retry-wait": "Wait before each retry (seconds)",
-      "retry-help": "A failed try (its task never reached the agent, or the agent reported a failure) runs again on the same step, up to {max} tries in all.",
+      "retry-help": "A failed try (its task never reached the agent, or the agent reported a failure) runs again on the same step, up to the number of tries set here.",
       "retry-tries": "Tries in all",
       "retry-title": "Retry on failure",
       "aria": "Settings for {name}",
@@ -12607,7 +12632,7 @@
     "perDay": "per day",
     "minutes": "min wait",
     "minutesUnit": "minutes",
-    "rate": "{minute}/min · {day}/day",
+    "rate": "{minute} · {day}",
     "enable": "Enable {name}",
     "state": {
       "off": "Off",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "The system's key store could not be reached. Unlock it and try again.",
       "UNATTENDED_UNSUPPORTED": "Not available on Windows yet.",
       "NOT_FOUND": "This trigger no longer exists.",
-      "BAD_REQUEST": "Check the values. Limits go up to 60 per minute and 500 per day, and the wait from 5 to 240 minutes.",
+      "BAD_REQUEST": "Check the values. The wait goes from 5 to 240 minutes.",
       "generic": "That did not work. Try again."
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "Form sent with invalid values",
       "form-public": "Form made public",
       "bad-csrf": "Form sent without a valid token",
-      "cross-site": "Form sent from another site"
+      "cross-site": "Form sent from another site",
+      "burst-paused": "Too many requests in a minute, trigger paused",
+      "paused": "Paused"
     },
     "rotateForm": "Replace address",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "Date",
       "select": "List",
       "checkbox": "Checkbox"
-    }
+    },
+    "rateMinute": "{n}/min",
+    "rateDay": "{n}/day",
+    "noMinuteLimit": "No per-minute limit",
+    "noDayLimit": "No daily limit",
+    "noLimit": "No limit"
   },
   "token-views": {
     "by-model": "By model",

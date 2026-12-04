@@ -460,19 +460,19 @@ def test_another_error_workflow_is_only_a_warning():
     assert all(e[0] == "main" for e in edges(out))
 
 
-def test_retry_settings_map_to_the_slot_and_are_capped_at_five():
+def test_retry_settings_map_to_the_slot_and_are_capped_at_the_ceiling():
     w = wf([node("Start", "manualTrigger"),
-            node("Call", "httpRequest", 4.2, 200, retryOnFail=True, maxTries=8, waitBetweenTries=500_000),
+            node("Call", "httpRequest", 4.2, 200, retryOnFail=True, maxTries=28, waitBetweenTries=2_000_000),
             node("Think", ni.LANGCHAIN + "chainLlm", 1.5, 400, retryOnFail=True)],
            link(("Start", "Call"), ("Call", "Think")))
     out = convert(w)
-    assert slot(out, "n8n-call")["retry"] == {"maxTries": 5, "waitMs": 300_000}
+    assert slot(out, "n8n-call")["retry"] == {"maxTries": 20, "waitMs": 1_800_000}
     assert slot(out, "n8n-think")["retry"] == {"maxTries": 3, "waitMs": 1000}
     note = entry(out, "Call")["retry"]
-    assert note["capped"] is True and note["requested"] == {"maxTries": 8, "waitMs": 500_000}
+    assert note["capped"] is True and note["requested"] == {"maxTries": 28, "waitMs": 2_000_000}
     assert entry(out, "Think")["retry"]["capped"] is False
-    assert any("Navide allows at most 5 tries" in x for x in out["report"]["warnings"])
-    assert "retried 5 times in all" in slot(out, "n8n-call")["slot"]["kickoffBody"]
+    assert any("Navide allows at most 20 tries" in x for x in out["report"]["warnings"])
+    assert "retried 20 times in all" in slot(out, "n8n-call")["slot"]["kickoffBody"]
 
 
 def test_a_cross_node_read_becomes_a_node_output_reference():
@@ -955,7 +955,7 @@ def _report_corpus() -> list[dict]:
     w_own_err = wf([node("Start", "manualTrigger"), node("A", "set", 3.4, 200), node("Oops", "errorTrigger", 1, 0, 300),
                     node("Tell", "slack", 2.3, 200, 300)],
                    link(("Start", "A"), ("Oops", "Tell")), id="self", settings={"errorWorkflow": "self"})
-    w_retry = wf([node("Start", "manualTrigger"), node("Call", "httpRequest", 4.2, 200, retryOnFail=True, maxTries=8)],
+    w_retry = wf([node("Start", "manualTrigger"), node("Call", "httpRequest", 4.2, 200, retryOnFail=True, maxTries=28)],
                  link(("Start", "Call")))
     w_gate_branch = wf([node("Start", "manualTrigger"), node("Ok", "wait", 1.1, 200, onError="continueErrorOutput"),
                         node("A", "set", 3.4, 400), node("B", "set", 3.4, 400, 100)],

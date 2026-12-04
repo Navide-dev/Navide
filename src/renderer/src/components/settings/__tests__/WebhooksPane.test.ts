@@ -151,3 +151,37 @@ describe('WebhooksPane keys', () => {
     expect(wrapper.find('.wh-head [role="switch"]').attributes('disabled')).toBeDefined()
   })
 })
+
+describe('WebhooksPane limits', () => {
+  it('a new trigger defaults to 30 a minute and no daily limit', async () => {
+    const { wrapper, sent } = await mountPane(status({ triggers: [] }), {
+      'webhook.trigger.create': { ok: true, payload: { trigger: trigger(), token: 'k', problem: '' } },
+    })
+    await wrapper.find(q('webhooks-new')).trigger('click')
+    await wrapper.find(q('webhooks-form-name')).setValue('CI')
+    expect((wrapper.find(q('webhooks-form-day-no-limit')).element as HTMLInputElement).checked).toBe(true)
+    await wrapper.find(q('webhooks-form-create')).trigger('click')
+    await flushPromises()
+    const payload = sent.find((m) => m.type === 'webhook.trigger.create')?.payload
+    expect(payload).toMatchObject({ per_minute: 30, per_day: 0 })
+  })
+
+  it('no limit saves 0, and a value past the old ceiling is sent as it is', async () => {
+    const { wrapper, sent } = await mountPane(status({ triggers: [trigger({ per_minute: 6, per_day: 20 })] }))
+    await wrapper.find(q('webhooks-minute-no-limit')).setValue(true)
+    const day = wrapper.find('.wh-limits-row input[type="number"]')
+    await day.setValue('900')
+    const save = wrapper.findAll('.wh-limits-row button').at(0)!
+    await save.trigger('click')
+    await flushPromises()
+    expect(sent.find((m) => m.type === 'webhook.trigger.update')?.payload).toMatchObject({ per_minute: 0, per_day: 900 })
+  })
+
+  it('a trigger without limits shows both as no limit', async () => {
+    const { wrapper } = await mountPane(status({ triggers: [trigger({ per_minute: 0, per_day: 0 })] }))
+    expect((wrapper.find(q('webhooks-minute-no-limit')).element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.find(q('webhooks-day-no-limit')).element as HTMLInputElement).checked).toBe(true)
+    // Only the approval wait is left to type in.
+    expect(wrapper.findAll('.wh-limits-row input[type="number"]')).toHaveLength(1)
+  })
+})
