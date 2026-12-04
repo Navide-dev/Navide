@@ -10173,6 +10173,10 @@
   },
   "resource": {
     "title": "リソースマネージャー",
+    "disk-low-title": "ディスクの空き容量が不足しています",
+    "disk-low-body": "{path} のあるディスクの空きは {free}（全体 {total}）です。不要なファイルを整理してください。",
+    "disk-low-growth": "一時フォルダ内で最近いちばん増えたフォルダ：\n{folders}",
+    "disk-low-settings": "設定を開く",
     "statusbar-title": "CLI リソース",
     "close": "閉じる",
     "cpu": "CPU",

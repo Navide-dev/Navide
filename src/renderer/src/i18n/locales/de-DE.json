@@ -10173,6 +10173,10 @@
   },
   "resource": {
     "title": "Ressourcenverwaltung",
+    "disk-low-title": "Wenig Speicherplatz",
+    "disk-low-body": "Auf dem Datenträger mit {path} sind nur noch {free} frei (von {total}). Räume Dateien auf, die du nicht mehr brauchst.",
+    "disk-low-growth": "Ordner im Temp-Ordner, die zuletzt am stärksten gewachsen sind:\n{folders}",
+    "disk-low-settings": "Einstellungen öffnen",
     "statusbar-title": "CLI-Ressourcen",
     "close": "Schließen",
     "cpu": "CPU",

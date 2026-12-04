@@ -10173,6 +10173,10 @@
   },
   "resource": {
     "title": "Resource Manager",
+    "disk-low-title": "Low disk space",
+    "disk-low-body": "The disk holding {path} has only {free} free (of {total}). Clear out files you no longer need.",
+    "disk-low-growth": "Folders in the temp folder that grew the most recently:\n{folders}",
+    "disk-low-settings": "Open settings",
     "statusbar-title": "CLI resources",
     "close": "Close",
     "cpu": "CPU",

@@ -535,6 +535,7 @@ import { usePermissions } from './composables/usePermissions'
 import { useDisabledBuiltins } from './composables/useDisabledBuiltins'
 import { pluginIdForLayoutView } from '../../shared/legacyViewDeclarations'
 import { plansBackendStoppedNotice } from './composables/plansBackendStoppedNotice'
+import { DISK_LOW_EVENT, DISK_LOW_SETTINGS_SECTION, diskLowNotice } from './lib/diskLowNotice'
 import { pluginStagedCandidateNotice } from './composables/pluginStagedCandidateNotice'
 import navideMark from './assets/navide-mark.png'
 
@@ -19637,6 +19638,25 @@ backend.on('channels.agent_form.open', (raw) => {
 // A new request from a channels_* tool: a bot to add opens its form at once (the
 // agent asked for a form, like the Marketplace *_fill tools); anything the user
 // decides shows on the Channels page, and a toast says so with a way there.
+// A workspace or temp disk running low on space (disk_monitor.py): a notice
+// that stays until dismissed, with the threshold one click away.
+backend.on(DISK_LOW_EVENT, (raw) => {
+  const notice = diskLowNotice(raw)
+  if (!notice) return
+  notifyRestore.toast(notice.message, {
+    type: 'error',
+    duration: 0,
+    title: notice.title,
+    key: notice.key,
+    action: {
+      label: i18n.global.t('resource.disk-low-settings'),
+      run: () => {
+        openSettingsAt('general')
+        void nextTick(() => settingsModalRef.value?.setSection('general', DISK_LOW_SETTINGS_SECTION))
+      },
+    },
+  })
+})
 backend.on('channels.agent_request.changed', (raw) => {
   const req = (raw ?? {}) as Partial<ChannelAgentRequest>
   if (req.status !== 'pending' || !req.id || !req.target) return

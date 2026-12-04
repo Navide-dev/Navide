@@ -10173,6 +10173,10 @@
   },
   "resource": {
     "title": "Resource Manager",
+    "disk-low-title": "Espace disque faible",
+    "disk-low-body": "Le disque de {path} n’a plus que {free} de libre (sur {total}). Libérez les fichiers dont vous n’avez plus besoin.",
+    "disk-low-growth": "Dossiers du dossier temporaire qui ont le plus grossi récemment :\n{folders}",
+    "disk-low-settings": "Ouvrir les réglages",
     "statusbar-title": "Ressources des CLI",
     "close": "Fermer",
     "cpu": "CPU",

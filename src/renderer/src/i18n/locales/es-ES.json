@@ -10173,6 +10173,10 @@
   },
   "resource": {
     "title": "Administrador de recursos",
+    "disk-low-title": "Poco espacio en disco",
+    "disk-low-body": "El disco de {path} solo tiene {free} libres (de {total}). Libera los archivos que ya no necesites.",
+    "disk-low-growth": "Carpetas de la carpeta temporal que más han crecido últimamente:\n{folders}",
+    "disk-low-settings": "Abrir ajustes",
     "statusbar-title": "Recursos de CLI",
     "close": "Cerrar",
     "cpu": "CPU",

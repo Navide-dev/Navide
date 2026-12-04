@@ -10173,6 +10173,10 @@
   },
   "resource": {
     "title": "리소스 관리자",
+    "disk-low-title": "디스크 공간 부족",
+    "disk-low-body": "{path}이(가) 있는 디스크의 남은 공간이 {free}(전체 {total})입니다. 필요 없는 파일을 정리하세요.",
+    "disk-low-growth": "임시 폴더에서 최근 가장 많이 늘어난 폴더:\n{folders}",
+    "disk-low-settings": "설정 열기",
     "statusbar-title": "CLI 리소스",
     "close": "닫기",
     "cpu": "CPU",

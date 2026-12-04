@@ -4,9 +4,10 @@ Two kinds of disk are watched: each disk holding a workspace a live pane uses,
 and the disk holding the user's own temp folder (``TMPDIR``, or ``%TEMP%`` on
 Windows; not the backend's private one, see frozen_env). When one has less
 free space than the threshold (Settings → General → Resource limits, default
-10 GB), the main bot's direct chats are told, the same way a critical memory
-level is (resource_monitor S5), with the folders under the temp folder that
-grew the most since the previous look.
+10 GB), every main window shows a notice (event ``resource.disk_low``) and
+the main bot's direct chats are told, the same way a critical memory level is
+(resource_monitor S5), both with the folders under the temp folder that grew
+the most since the previous look. One repeat rule covers both.
 
 Advisory only: nothing is deleted, no work is held and no pane is paused.
 
@@ -298,16 +299,24 @@ def due_alerts(disks: list[Disk], threshold: int, now: float) -> list[Disk]:
     return due
 
 
-async def _notify(disk: Disk, threshold: int, folders: list[dict[str, Any]]) -> None:
-    from .channels import get_manager
+DISK_LOW_EVENT = "resource.disk_low"
 
+
+async def _notify(disk: Disk, threshold: int, folders: list[dict[str, Any]]) -> None:
+    """Tell the main windows and the main bot's direct chats; one failing does not stop the other."""
+    from . import app
+    from .channels import get_manager
+    from .ipc import make_event
+
+    info = {"path": disk.path, "free_bytes": disk.free, "total_bytes": disk.total, "temp": disk.temp,
+            "workspaces": disk.workspaces, "threshold_bytes": threshold}
+    try:
+        await app.broadcast_main_windows(make_event(DISK_LOW_EVENT, {**info, "folders": folders}))
+    except Exception as err:  # noqa: BLE001
+        log.warning("disk monitor: the window notice failed: %s", err)
     manager = get_manager()
     if manager is not None:
-        await manager.notify_disk_low(
-            {"path": disk.path, "free_bytes": disk.free, "total_bytes": disk.total, "temp": disk.temp,
-             "workspaces": disk.workspaces, "threshold_bytes": threshold},
-            folders,
-        )
+        await manager.notify_disk_low(info, folders)
 
 
 async def tick(settings: dict[str, Any] | None = None, now: float | None = None,
@@ -331,7 +340,7 @@ async def tick(settings: dict[str, Any] | None = None, now: float | None = None,
         try:
             await _notify(disk, threshold, folders)
         except Exception as err:  # noqa: BLE001
-            log.warning("disk monitor: the chat alert failed: %s", err)
+            log.warning("disk monitor: the alert failed: %s", err)
     return due
 
 

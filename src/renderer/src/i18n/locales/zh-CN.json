@@ -10173,6 +10173,10 @@
   },
   "resource": {
     "title": "资源控管",
+    "disk-low-title": "磁盘空间不足",
+    "disk-low-body": "{path} 所在的磁盘只剩 {free}（共 {total}）。请清理不需要的文件。",
+    "disk-low-growth": "临时文件夹里最近增长最多的文件夹：\n{folders}",
+    "disk-low-settings": "前往设置",
     "statusbar-title": "CLI 资源",
     "close": "关闭",
     "cpu": "CPU",

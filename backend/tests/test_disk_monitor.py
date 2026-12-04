@@ -291,3 +291,55 @@ def test_the_disk_strings_exist_in_every_language(lang: str) -> None:
     assert "L" in quick_menu.text(lang, "disk_low_growth", folders="L")
     if lang == "fr-FR":
         assert " :" not in text and "\u00a0:" in text
+
+
+# ---- both places are told, under one rule --------------------------------------
+
+
+def test_the_windows_and_the_chats_are_both_told_and_one_failing_spares_the_other(monkeypatch) -> None:
+    from agent_team_backend import app
+    from agent_team_backend import channels
+
+    events: list = []
+    chats: list = []
+
+    async def broadcast(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    class Manager:
+        async def notify_disk_low(self, info: dict[str, Any], folders: list) -> None:
+            chats.append((info, folders))
+
+    monkeypatch.setattr(app, "broadcast_main_windows", broadcast)
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    disk = dm.Disk("dev:1", "/w", 500 * GB, 3 * GB, True, ["/w"])
+    folders = [{"name": "cache", "path": "/t/cache", "grew": GB, "bytes": 2 * GB}]
+    asyncio.run(dm._notify(disk, 10 * GB, folders))
+    (event,) = events
+    assert event["type"] == dm.DISK_LOW_EVENT
+    assert event["payload"]["path"] == "/w" and event["payload"]["free_bytes"] == 3 * GB
+    assert event["payload"]["folders"] == folders
+    assert chats == [({"path": "/w", "free_bytes": 3 * GB, "total_bytes": 500 * GB, "temp": True,
+                       "workspaces": ["/w"], "threshold_bytes": 10 * GB}, folders)]
+
+    async def broken(event: dict[str, Any]) -> None:
+        raise RuntimeError("no window")
+
+    monkeypatch.setattr(app, "broadcast_main_windows", broken)
+    asyncio.run(dm._notify(disk, 10 * GB, folders))
+    assert len(chats) == 2
+
+
+def test_without_a_chat_the_window_is_still_told(monkeypatch) -> None:
+    from agent_team_backend import app
+    from agent_team_backend import channels
+
+    events: list = []
+
+    async def broadcast(event: dict[str, Any]) -> None:
+        events.append(event)
+
+    monkeypatch.setattr(app, "broadcast_main_windows", broadcast)
+    monkeypatch.setattr(channels, "get_manager", lambda: None)
+    asyncio.run(dm._notify(dm.Disk("dev:1", "/w", 500 * GB, GB), 10 * GB, []))
+    assert [e["type"] for e in events] == [dm.DISK_LOW_EVENT]
