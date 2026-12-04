@@ -75,6 +75,9 @@ export interface ChannelAccountState {
   bindings?: ChannelBotBinding[]
   /** Epoch seconds of its latest message, seen chat or binding; null when none. */
   last_activity_at?: number | null
+  /** A plugin bot whose plugin now sends its token to other hosts: those hosts. It
+   *  does not start until the user confirms them (`confirmPluginHosts`). */
+  plugin_hosts_pending?: string[]
 }
 
 export interface ChannelPlatformState {
@@ -610,6 +613,9 @@ function createChannelsStore(backend: Backend) {
       mutate('channels.set_enabled', { platform, ...acct(account), enabled: on }),
     renameAccount: (platform: ChannelPlatform, account: string, name: string) =>
       mutate('channels.rename_account', { platform, account, name }),
+    /** Accept the hosts a reinstalled plugin now sends this bot's token to, and start it. */
+    confirmPluginHosts: (platform: ChannelPlatform, account: string) =>
+      mutate('channels.confirm_plugin_hosts', { platform, account }),
     setGlobalEnabled: (on: boolean) => mutate('channels.set_global_enabled', { enabled: on }),
     /** Start keeping the switch (Settings → Channels shows it) and fetch it now. */
     loadShareOpenNotify: (): Promise<void> => {

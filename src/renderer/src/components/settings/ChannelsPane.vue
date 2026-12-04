@@ -1034,6 +1034,16 @@ function removeEntry(entry: ChannelAllowEntry): void {
                   class="ch-row-desc"
                   data-testid="channel-auth-check"
                 >{{ authCheckText(bot) }}</div>
+                <div v-if="bot.plugin_hosts_pending" class="ch-row-desc" data-testid="channel-plugin-hosts-pending">
+                  <span>{{ t('channels.plugin-hosts.changed', { hosts: bot.plugin_hosts_pending.join(', ') }) }}</span>
+                  <button
+                    type="button"
+                    class="ch-btn sm"
+                    :disabled="busy"
+                    data-testid="channel-plugin-hosts-confirm"
+                    @click="run(bot.key, () => store.confirmPluginHosts(spec.id, bot.account))"
+                  >{{ t('channels.plugin-hosts.confirm') }}</button>
+                </div>
               </div>
               <div class="ch-row-actions">
                 <ToggleSwitch

@@ -7,6 +7,7 @@ import time
 import pytest
 
 from agent_team_backend.channels import manager as mgr_mod
+from agent_team_backend.channels import mirror
 from agent_team_backend.channels import notices, plugin_bridge, registry
 from agent_team_backend.channels.base import ChannelSendError, InboundMessage, Location
 from agent_team_backend.channels.text import chunk_for
@@ -224,3 +225,43 @@ async def test_only_the_host_may_announce_and_it_learns_the_live_bots(host: Fake
     hostside = _Session(True)
     await plugin_bridge.handle(hostside, "2", plugin_bridge.ADAPTERS_TYPE, {"adapters": [ANNOUNCED]})
     assert hostside.sent[0]["payload"] == {"ok": True, "live": [ad.ref]}
+
+
+async def test_a_reinstall_with_other_hosts_waits_for_the_user(penv: Env) -> None:
+    acct = penv.store.accounts()[(PLATFORM, "default")]
+    assert acct["config"][mgr_mod.PLUGIN_HOSTS_KEY] == "chat.example.com"
+    # Another hosts value from the dialog is ignored: the stored one is what the user was shown.
+    assert (await penv.m.configure(PLATFORM, {mgr_mod.PLUGIN_HOSTS_KEY: "evil.example.net"}, None))["ok"]
+    assert penv.store.accounts()[(PLATFORM, "default")]["config"][mgr_mod.PLUGIN_HOSTS_KEY] == "chat.example.com"
+    registry.set_plugin_platforms([])
+    await penv.m.refresh_plugin_platforms()
+    moved = {**ANNOUNCED, "plugin_version": "1.1.0", "hosts": ["new.example.net", "chat.example.com"]}
+    registry.set_plugin_platforms([registry.parse_plugin_platform(moved)])
+    await penv.m.refresh_plugin_platforms()
+    assert penv.m.adapter_for(PLATFORM) is None
+    bot = next(p for p in penv.m.list()["platforms"] if p["platform"] == PLATFORM)["accounts"][0]
+    assert bot["plugin_hosts_pending"] == ["chat.example.com", "new.example.net"]
+    assert "new.example.net" in bot["status"]["last_error"]
+    # Switching it on is not the confirmation.
+    assert not (await penv.m.set_enabled(PLATFORM, True))["ok"]
+    assert penv.m.adapter_for(PLATFORM) is None
+    assert (await penv.m.confirm_plugin_hosts(PLATFORM))["ok"]
+    assert penv.m.adapter_for(PLATFORM) is not None
+    bot = next(p for p in penv.m.list()["platforms"] if p["platform"] == PLATFORM)["accounts"][0]
+    assert "plugin_hosts_pending" not in bot
+    # Back with the same hosts: it starts on its own, as before.
+    registry.set_plugin_platforms([])
+    await penv.m.refresh_plugin_platforms()
+    registry.set_plugin_platforms([registry.parse_plugin_platform(moved)])
+    await penv.m.refresh_plugin_platforms()
+    assert penv.m.adapter_for(PLATFORM) is not None
+
+
+def test_a_plugin_platform_is_a_whole_id_not_a_prefix() -> None:
+    assert registry.is_plugin_platform(PLATFORM)
+    for name in ("ext.", "ext.notes", "ext.acme.chat", "ext.acme.chat.Probe", "ext.acme..probe", "extra.acme.chat.probe"):
+        assert not registry.is_plugin_platform(name), name
+    assert mirror._is_chat_sender(f"{PLATFORM}:alice") and mirror._is_chat_sender("telegram:7")
+    # A pane whose name merely starts with "ext." still has its messages mirrored.
+    for sender in ("ext.release-notes", "ext.notes:bob", "codex"):
+        assert not mirror._is_chat_sender(sender), sender

@@ -42,6 +42,8 @@ PLATFORMS: tuple[str, ...] = (
 PLUGIN_PLATFORM_PREFIX = "ext."
 _PLUGIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
 _ADAPTER_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+# ext.<plugin id>.<adapter id> as a whole, so a name that merely starts with "ext." is not one.
+_PLUGIN_PLATFORM_RE = re.compile(r"^ext\.[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+\.[a-z][a-z0-9-]{0,31}$")
 PLUGIN_PLATFORM_MAX_LEN = 160
 
 
@@ -89,7 +91,7 @@ def plugin_platform_id(plugin_id: str, adapter_id: str) -> str:
 
 def is_plugin_platform(platform: str) -> bool:
     """Whether ``platform`` has the shape of a plugin platform (announced or not)."""
-    return platform.startswith(PLUGIN_PLATFORM_PREFIX)
+    return len(platform) <= PLUGIN_PLATFORM_MAX_LEN and _PLUGIN_PLATFORM_RE.match(platform) is not None
 
 
 def plugin_platform(platform: str) -> PluginPlatform | None:

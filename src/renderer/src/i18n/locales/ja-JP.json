@@ -10344,6 +10344,10 @@
     },
     "single-receiver-hint": "この bot のメッセージを受け取れるのは 1 つのプログラムだけです。Claude Code --channels や他の bot プログラムと同時に使うと、互いにメッセージを奪い合います。",
     "plugin-hint": "Navide プラグイン {plugin} が提供します。この Navide プラグインがあなたの代わりにこの bot のメッセージを送受信します。届いた内容は外部からのものとして扱われ、権限リクエストはこのコンピューターでのみ承認できます。この bot のトークンの送信先：{hosts}。",
+    "plugin-hosts": {
+      "changed": "この Navide プラグインはこの bot のトークンを次の送信先に送るようになりました：{hosts}。これらのホストを許可するまで bot は起動しません。",
+      "confirm": "許可して起動"
+    },
     "section": {
       "platforms": "プラットフォーム"
     },

@@ -425,6 +425,30 @@ describe('ChannelsPane', () => {
       expect(mock.sent.some((s) => s.type === 'channels.configure')).toBe(false)
     })
 
+    it('holds a plugin bot whose plugin now sends its token to other hosts until the user allows them', async () => {
+      const platform = 'ext.acme.chat.probe'
+      const plugin = {
+        plugin_id: 'acme.chat', plugin_version: '1.1.0', adapter_id: 'probe', display_name: 'Probe Chat',
+        fields: [{ key: 'token', label: 'Bot token', secret: true }], hosts: ['chat.example.com', 'new.example.net'],
+      }
+      const held = {
+        account: 'default', name: '', configured: true, enabled: true, config: {}, capabilities: null,
+        status: { ...ready, lifecycle: 'stopped', connected: false }, plugin_hosts_pending: ['chat.example.com', 'new.example.net'],
+      }
+      mock.setResponse('channels.list', {
+        ok: true,
+        enabled: true,
+        platforms: [{ platform, configured: true, enabled: true, status: held.status, config: {}, capabilities: null, accounts: [held], plugin }],
+      })
+      mock.setResponse('channels.overview', ov([]))
+      const w = await render()
+      const pending = w.get(`[data-platform="${platform}"] [data-testid="channel-plugin-hosts-pending"]`)
+      expect(pending.text()).toContain('chat.example.com, new.example.net')
+      await pending.get('[data-testid="channel-plugin-hosts-confirm"]').trigger('click')
+      await flushPromises()
+      expect(mock.sent.find((s) => s.type === 'channels.confirm_plugin_hosts')?.payload).toEqual({ platform, account: 'default' })
+    })
+
     it('removes one bot only after confirming, naming how many panes it disconnects', async () => {
       seedTwoBots()
       const w = await render()

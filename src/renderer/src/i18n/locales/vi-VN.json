@@ -10344,6 +10344,10 @@
     },
     "single-receiver-hint": "Bot này chỉ giao tin nhắn được cho một chương trình. Nếu Claude Code --channels hoặc một chương trình bot khác cũng dùng nó, hai bên sẽ giành tin nhắn của nhau.",
     "plugin-hint": "Do Plugin Navide {plugin} cung cấp; Plugin Navide này thay bạn gửi và nhận tin nhắn của bot này. Nội dung nhận được sẽ được đánh dấu là nội dung bên ngoài, và yêu cầu quyền chỉ có thể được phê duyệt trên máy tính này. Token của bot này được gửi đến: {hosts}.",
+    "plugin-hosts": {
+      "changed": "Plugin Navide giờ gửi token của bot này đến: {hosts}. Bot chỉ khởi động sau khi bạn cho phép các máy chủ này.",
+      "confirm": "Cho phép và khởi động"
+    },
     "section": {
       "platforms": "Nền tảng"
     },

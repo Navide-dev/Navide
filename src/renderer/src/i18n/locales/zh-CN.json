@@ -10344,6 +10344,10 @@
     },
     "single-receiver-hint": "这个 bot 只能由一个程序接收消息；若同时给 Claude Code --channels 或其他 bot 程序使用，双方会互抢消息。",
     "plugin-hint": "由 Navide 插件 {plugin} 提供，它会代你收发这个 bot 的消息。收到的内容会标为外部来源，权限请求只能在这台电脑上批准。这个 bot 的 token 会发送到：{hosts}。",
+    "plugin-hosts": {
+      "changed": "这个 Navide 插件现在会把这个 bot 的 token 发送到：{hosts}。你允许这些主机之前，bot 不会启动。",
+      "confirm": "允许并启动"
+    },
     "section": {
       "platforms": "平台"
     },

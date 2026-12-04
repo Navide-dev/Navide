@@ -10344,6 +10344,10 @@
     },
     "single-receiver-hint": "Dieser Bot kann Nachrichten nur an ein Programm zustellen. Wenn Claude Code --channels oder ein anderes Bot-Programm ihn ebenfalls verwendet, nehmen sich beide gegenseitig die Nachrichten weg.",
     "plugin-hint": "Bereitgestellt vom Navide-Plugin {plugin}, das die Nachrichten dieses Bots in deinem Namen sendet und empfängt. Eingehendes wird als externer Inhalt markiert, und Berechtigungsanfragen können nur auf diesem Computer genehmigt werden. Das Token dieses Bots wird gesendet an: {hosts}.",
+    "plugin-hosts": {
+      "changed": "Das Navide-Plugin sendet das Token dieses Bots jetzt an: {hosts}. Er startet erst, wenn du diese Hosts erlaubst.",
+      "confirm": "Erlauben und starten"
+    },
     "section": {
       "platforms": "Plattformen"
     },

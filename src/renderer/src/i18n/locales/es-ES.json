@@ -10344,6 +10344,10 @@
     },
     "single-receiver-hint": "Este bot solo puede entregar mensajes a un programa. Si Claude Code --channels u otro programa de bots también lo usa, se robarán los mensajes entre sí.",
     "plugin-hint": "Lo proporciona el plugin de Navide {plugin}, que envía y recibe los mensajes de este bot en tu nombre. Lo que llega se marca como contenido externo y las solicitudes de permiso solo se pueden aprobar en este ordenador. El token de este bot se envía a: {hosts}.",
+    "plugin-hosts": {
+      "changed": "El plugin ahora envía el token de este bot a: {hosts}. No se inicia hasta que permitas estos hosts.",
+      "confirm": "Permitir e iniciar"
+    },
     "section": {
       "platforms": "Plataformas"
     },

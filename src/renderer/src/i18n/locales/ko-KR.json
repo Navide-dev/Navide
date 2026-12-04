@@ -10344,6 +10344,10 @@
     },
     "single-receiver-hint": "이 bot은 프로그램 하나에만 메시지를 전달할 수 있어요. Claude Code --channels나 다른 bot 프로그램도 사용하면 서로 메시지를 가로채게 돼요.",
     "plugin-hint": "Navide 플러그인 {plugin}이(가) 제공하며, 사용자를 대신해 이 bot의 메시지를 주고받습니다. 받은 내용은 외부 콘텐츠로 표시되고, 권한 요청은 이 컴퓨터에서만 승인할 수 있어요. 이 bot의 토큰을 보내는 곳: {hosts}.",
+    "plugin-hosts": {
+      "changed": "이 Navide 플러그인이 이제 이 bot의 토큰을 다음 곳으로 보내요: {hosts}. 이 호스트를 허용하기 전에는 bot이 시작되지 않아요.",
+      "confirm": "허용하고 시작"
+    },
     "section": {
       "platforms": "플랫폼"
     },

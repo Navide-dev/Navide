@@ -460,6 +460,21 @@ def _plugin_cannot_approve(request: relay.RelayRequest) -> bool:
     return request.kind == "permission" and is_plugin_platform(request.loc.platform)
 
 
+#: Where a plugin bot's config keeps the hosts its token was sent to when the user
+#: added (or last confirmed) it; not a declared field, so never sent to the plugin.
+PLUGIN_HOSTS_KEY = "_hosts"
+
+
+def _plugin_hosts_changed(platform: str, config: dict[str, Any]) -> list[str] | None:
+    """The plugin's current token hosts when they differ from those the user accepted
+    for this bot (or it has none recorded), else None."""
+    spec = plugin_platform(platform) if is_plugin_platform(platform) else None
+    if spec is None:
+        return None
+    hosts = sorted(spec.hosts)
+    return None if config.get(PLUGIN_HOSTS_KEY) == ",".join(hosts) else hosts
+
+
 def _bot_key(adapter: ChannelAdapter) -> str:
     """Which bot saw a chat: a short prefix of the token fingerprint (the lease key)."""
     return adapter.token_fingerprint()[:16]
@@ -799,6 +814,12 @@ class ChannelManager:
         acct = self.store.accounts().get(bot)
         if acct is None:
             return "not configured"
+        changed_hosts = _plugin_hosts_changed(platform, acct["config"])
+        if changed_hosts is not None:
+            # Reinstalled with other hosts: the user confirms them before the token goes there.
+            err = notices.text(await self._lang(), "plugin_hosts_changed", hosts=", ".join(changed_hosts))
+            self._errors[bot] = err
+            return err
         try:
             if secret is None:
                 secret = await self._load_secret(platform, account)
@@ -969,6 +990,8 @@ class ChannelManager:
             "bot_id": str(getattr(adapter, "bot_id", "") or "") if platform == "telegram" else "",
             "bindings": summary,
             "last_activity_at": max(activity) if activity else None,
+            **({"plugin_hosts_pending": pending}
+               if acct and (pending := _plugin_hosts_changed(platform, config)) is not None else {}),
         }
 
     def _binding_summary(self, binding: Binding, directory: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -1019,7 +1042,11 @@ class ChannelManager:
         _check_platform(platform)
         _check_account(account)
         bot = (platform, account)
-        config = {k: v for k, v in (config or {}).items() if k not in ("secret_hint", "account")}
+        config = {k: v for k, v in (config or {}).items() if k not in ("secret_hint", "account", PLUGIN_HOSTS_KEY)}
+        spec = plugin_platform(platform) if is_plugin_platform(platform) else None
+        if spec is not None:
+            # Adding or editing the bot showed these hosts ("This bot's token is sent to").
+            config[PLUGIN_HOSTS_KEY] = ",".join(sorted(spec.hosts))
         async with self._lock:
             if secret is not None:
                 # Refuse a token another bot already polls with before storing anything.
@@ -1316,6 +1343,27 @@ class ChannelManager:
                 await self._stop_bot(platform, account)
                 self._errors.pop((platform, account), None)
             elif self.store.global_enabled():
+                err = await self._start_bot(platform, account)
+        await self._changed()
+        await self.broadcast_status_changes()
+        return {"ok": err is None, **({"error": err} if err else {})}
+
+    async def confirm_plugin_hosts(self, platform: str, account: str = DEFAULT_ACCOUNT) -> dict[str, Any]:
+        """The user accepted the hosts a reinstalled plugin now sends this bot's token to:
+        record them and start the bot if it is enabled."""
+        _check_platform(platform)
+        _check_account(account)
+        bot = (platform, account)
+        spec = plugin_platform(platform) if is_plugin_platform(platform) else None
+        async with self._lock:
+            acct = self.store.accounts().get(bot)
+            if spec is None or acct is None:
+                return {"ok": False, "error": "not configured"}
+            config = {**acct["config"], PLUGIN_HOSTS_KEY: ",".join(sorted(spec.hosts))}
+            await run_in_db_thread(self.store.upsert_account, platform, config, account=account)
+            self._errors.pop(bot, None)
+            err = None
+            if self.store.global_enabled() and acct["enabled"]:
                 err = await self._start_bot(platform, account)
         await self._changed()
         await self.broadcast_status_changes()

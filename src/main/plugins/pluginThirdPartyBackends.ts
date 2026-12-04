@@ -329,6 +329,10 @@ export function backendPermissionsKey(spec: ThirdPartyLaunchSpec): string {
       : {}),
     // 0.2.53: present only when declared, so every earlier consent still matches.
     ...(spec.thirdParty.networkHosts ? { networkHosts: [...spec.thirdParty.networkHosts].sort() } : {}),
+    // 0.2.53: a changed chat platform declaration (its hosts above all) needs a new consent.
+    ...(spec.thirdParty.channelAdapters?.length
+      ? { channelAdapters: createHash('sha256').update(canonicalContractJson(spec.thirdParty.channelAdapters)).digest('hex') }
+      : {}),
   })
 }
 

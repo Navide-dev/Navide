@@ -2996,7 +2996,8 @@ whatever the backend reads back: response bodies, headers, URLs, WebSocket
 messages and close reasons. A credential cannot be put in a URL when it
 holds characters that would change the URL's shape; send it in a header. A
 slot is never filled on a hop that follows a redirect to another origin, in
-the URL, a header or a body a 307/308 resends.
+the URL, a header or a body a 307/308 resends. A host is matched without its
+port: the credential may go to any port of a declared host.
 
 The boundary is the declared host: an adapter's `hosts` are trusted with its
 credential, the way the platform itself is. Navide cannot stop a declared
@@ -3022,7 +3023,10 @@ Discord gateway take the token there.
   chat but approved only on this computer**: the plugin decides who is
   speaking in that chat, so Navide does not take an approval from it.
 - Removing or disabling the plugin stops its bots; their configuration stays
-  and they start again when the plugin is back.
+  and they start again when the plugin is back. Each bot remembers the hosts
+  the user saw when adding it: if the plugin comes back sending its token to
+  other hosts, the bot stays stopped and Settings → Channels lists the new
+  hosts with **Allow and start**.
 
 Known limits in 0.2.53: text only (no buttons, attachments or new-topic
 creation); no webhook platforms.
