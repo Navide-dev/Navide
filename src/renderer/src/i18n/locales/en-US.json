@@ -11939,6 +11939,8 @@
       "ui": "Shows its own views",
       "agentTools": "Offers tools agents can call ({read} read-only, {write} writing)",
       "network": "Its views can connect to: {hosts}",
+      "networkBackend": "Its backend can connect, through Navide, to: {hosts}",
+      "networkBackendAllPorts": "for {hosts}, that includes every service and port on this computer or at that address",
       "noPermissions": "Declares no permissions"
     },
     "scan": {

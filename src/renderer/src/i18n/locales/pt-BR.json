@@ -11939,6 +11939,8 @@
       "ui": "Mostra visualizações próprias",
       "agentTools": "Oferece ferramentas que os agents podem chamar ({read} somente leitura, {write} de escrita)",
       "network": "Suas visualizações podem se conectar a: {hosts}",
+      "networkBackend": "Seu backend pode se conectar, por meio do Navide, a: {hosts}",
+      "networkBackendAllPorts": "em {hosts}, isso inclui todos os serviços e portas deste computador ou desse endereço",
       "noPermissions": "Não declara permissões"
     },
     "scan": {

@@ -11939,6 +11939,8 @@
       "ui": "显示自己的画面",
       "agentTools": "提供 agent 可调用的工具（唯读 {read} 个、写入 {write} 个）",
       "network": "它的画面（view）可以连到：{hosts}",
+      "networkBackend": "它的后端可以通过 Navide 连到：{hosts}",
+      "networkBackendAllPorts": "{hosts} 包含这台电脑或该地址上的所有服务与端口",
       "noPermissions": "没有声明任何权限"
     },
     "scan": {

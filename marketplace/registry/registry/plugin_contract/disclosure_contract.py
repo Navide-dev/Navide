@@ -56,7 +56,7 @@ DISCLOSURE_RISK_RULES = (
 
 DISCLOSURE_ITEM_KINDS = (
     "agentTool", "backendEvent", "backendMethod", "fsScopeRead", "fsScopeRoot", "fsScopeWrite",
-    "nativeBackend", "network", "networkHost", "shell", "shellExecutable", "system",
+    "nativeBackend", "network", "networkBackend", "networkHost", "shell", "shellExecutable", "system",
     "agentEvent", "pluginCall", "apiMethod", "pipelineNode", "commandSlot",
 )
 
@@ -75,6 +75,10 @@ class ManifestDisclosure(TypedDict):
     #: declares hosts, so the disclosure of every earlier manifest (and the
     #: digest the Registry signed for it) is unchanged.
     networkHosts: NotRequired[list[str]]
+    #: ``permissions.network.backend`` (API 1.5.0 / Navide 0.2.53+): the native
+    #: backend may reach ``networkHosts`` through the Host's ``network`` bridge
+    #: port. Present only when declared, so earlier digests hold.
+    networkBackend: NotRequired[Literal[True]]
     #: 0.2.39, each present only when declared (so earlier digests hold):
     #: ``permissions.agents.events`` and ``permissions.plugins`` sorted,
     #: ``contributes.api`` by method, ``contributes.pipelineNodes`` by id, and
@@ -188,6 +192,7 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
             "write": sorted(fs_scope.get("write") or []),
         }}
     network_hosts = sorted((declared.get("network") or {}).get("hosts") or [])
+    network_backend = bool(network_hosts) and (declared.get("network") or {}).get("backend") is True
     agent_events = sorted((declared.get("agents") or {}).get("events") or [])
     plugin_calls = sorted(declared.get("plugins") or [])
     contributed = manifest.get("contributes") or {}
@@ -282,6 +287,8 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
         clauses.append({"key": "networkViaShell", "params": {}})
     if network_hosts:
         clauses.append({"key": "network", "params": {"hosts": network_hosts}})
+    if network_backend:
+        clauses.append({"key": "networkBackend", "params": {"hosts": network_hosts}})
     if "aiCli" in system:
         clauses.append({"key": "aiCli", "params": {}})
     if "web" in system:
@@ -324,7 +331,7 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
 
     permissions: dict[str, Any] = {"system": system, "shell": shell, "scopes": scopes}
     if network_hosts:
-        permissions["network"] = {"hosts": network_hosts}
+        permissions["network"] = {"hosts": network_hosts, **({"backend": True} if network_backend else {})}
     disclosure: dict[str, Any] = {
         "schemaVersion": DISCLOSURE_SCHEMA_VERSION,
         "plugin": {"id": manifest["id"], "version": manifest["version"], "publisher": manifest["publisher"]},
@@ -341,6 +348,8 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
     }
     if network_hosts:
         disclosure["networkHosts"] = network_hosts
+    if network_backend:
+        disclosure["networkBackend"] = True
     # 0.2.53, present only when declared, so earlier disclosures (and their
     # signed digests) are unchanged.
     if isinstance(manifest.get("agentInstructions"), str):
@@ -413,6 +422,8 @@ def disclosure_items(disclosure: ManifestDisclosure) -> list[DisclosureItem]:
         add("network", disclosure["network"])
     for host in disclosure.get("networkHosts") or []:
         add("networkHost", host)
+    if disclosure.get("networkBackend"):
+        add("networkBackend", "backend")
     for event in disclosure.get("agentEvents") or []:
         add("agentEvent", event)
     for plugin in disclosure.get("pluginCalls") or []:

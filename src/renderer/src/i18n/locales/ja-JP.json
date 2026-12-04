@@ -11939,6 +11939,8 @@
       "ui": "独自の画面を表示する",
       "agentTools": "agent が呼び出せるツールを提供（読み取り {read} 個、書き込み {write} 個）",
       "network": "ビューの接続先：{hosts}",
+      "networkBackend": "バックエンドの接続先（Navide 経由）：{hosts}",
+      "networkBackendAllPorts": "{hosts} では、このコンピューターまたはそのアドレス上のすべてのサービスとポートが対象です",
       "noPermissions": "権限を宣言していません"
     },
     "scan": {

@@ -78,7 +78,7 @@ import {
 import { PluginSecretsLimitError, redactSecretValues, secretsOperation, type PluginSecretStore, type PluginSecretsNotice, type SecretsOperation } from './pluginSecrets'
 import { AgentNotifyError, AgentNotifyLimiter, validateAgentNotifyOperation } from './agentNotify'
 import { activityRowFor, backendCallAddress, PluginActivityRecorder } from './pluginActivity'
-import { PluginFrameNetworkObserver } from './pluginFrameNetworkActivity'
+import { NETWORK_ACTIVITY_SOURCE, networkActivityAddress, PluginFrameNetworkObserver } from './pluginFrameNetworkActivity'
 import type { ExecutionPolicySnapshot } from './executionPolicy'
 import {
   PluginStorageError,
@@ -164,9 +164,11 @@ import {
   type NativeBackendStatus,
   type PackageAgentsPort,
   type PackageAgentNotifyPort,
+  type PackageNetworkPort,
   type PackageSecretsPort,
   type PackageShellPort,
 } from './pluginThirdPartyBackends'
+import { BackendNetwork, type BackendNetworkCredentialResolver } from './pluginBackendNetwork'
 import {
   BackendPluginError,
   type BackendPluginLaunchSpec,
@@ -1862,6 +1864,23 @@ export class FrontendPluginManager {
   private pluginSecretStore: PluginSecretStore | null = null
   /** Plan P4: the user's per-plugin "Notify agent panes" switch (pluginIpc), and the per-minute limit. */
   private agentNotifyAllowedResolver: ((pluginId: string) => boolean) | null = null
+  private backendNetworkCredentialResolver: BackendNetworkCredentialResolver | null = null
+  /** 0.2.53: the `network` bridge port of third-party backends; one per Host,
+   *  so the per-plugin WebSocket count holds across restarts of a child. */
+  private readonly backendNetwork = new BackendNetwork({
+    record: (caller, host, outcome, undeclared) => this.activityRecorder.record({
+      plugin_id: caller.pluginId,
+      plugin_version: caller.packageVersion,
+      workspace: caller.workspace,
+      source: NETWORK_ACTIVITY_SOURCE,
+      address: networkActivityAddress(host),
+      outcome,
+      ...(outcome === 'denied' && undeclared ? { denied_reason: 'undeclared' as const } : {}),
+      at: Date.now(),
+      count: 1,
+    }),
+    resolver: () => this.backendNetworkCredentialResolver,
+  })
   private readonly agentNotifyLimiter = new AgentNotifyLimiter()
   /** Plan P5's R5: told when a plugin goes over the notification limit. */
   private agentNotifyLimitHandler: ((pluginId: string) => void) | null = null
@@ -3339,6 +3358,27 @@ export class FrontendPluginManager {
     if (answer.error_code === 'TARGET_NOT_FOUND') throw new AgentNotifyError('INVALID_ARGUMENT', 'No agent pane of this workspace has that name.')
     if (answer.error_code === 'TARGET_REFUSES') throw new AgentNotifyError('CAPABILITY_DENIED', 'That pane does not take notifications from Navide plugins.')
     throw new AgentNotifyError('BACKEND_UNAVAILABLE', 'The notification could not be delivered now.')
+  }
+
+  /** 0.2.53: the Host's credential-slot resolver for backend network requests
+   *  (`{{secret.<key>}}` in a URL, header or body). None by default, and then
+   *  a request carrying a slot is refused. */
+  setBackendNetworkCredentialResolver(resolver: BackendNetworkCredentialResolver | null): void {
+    this.backendNetworkCredentialResolver = resolver
+  }
+
+  /** 0.2.53: `fetch` and outbound WebSocket for a third-party backend that
+   *  declares `permissions.network.backend`, to its declared hosts only. The
+   *  dispatcher has checked the declaration and the consent; the Activity row
+   *  is attributed to the bound workspace when there is one. */
+  createThirdPartyNetworkPort(): PackageNetworkPort {
+    return {
+      run: (caller, operation, args, context) => {
+        if (context.signal.aborted) return Promise.reject(new PlansBridgeError('USER_CANCELLED'))
+        const workspace = context.authorizedPlanRoot ?? context.workspacePath ?? ''
+        return this.backendNetwork.dispatch({ ...caller, workspace }, operation, args, context)
+      },
+    }
   }
 
   /** Plan P4: `agentNotify.send` for a third-party backend that declares

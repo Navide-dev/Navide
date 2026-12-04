@@ -171,6 +171,8 @@ export function thirdPartyBackendLaunchSpec(
       ...(system.includes('agentNotify') ? ['agent-notify' as const] : []),
       // G8: the package's own Host browser views, as navide.browser has them.
       ...(system.includes('web') ? ['web' as const] : []),
+      // 0.2.53: only a package that declares `permissions.network.backend`.
+      ...(manifest.permissions.network?.backend ? ['network' as const] : []),
     ],
     thirdParty: {
       name: manifest.name,
@@ -183,6 +185,7 @@ export function thirdPartyBackendLaunchSpec(
       ...declaredAgentInstructions(manifest),
       // G8: disclosed only; the backend still runs in the sandbox.
       ...(manifest.backend.sandbox === 'none' ? { sandboxRequest: 'none' as const } : {}),
+      ...(manifest.permissions.network?.backend ? { networkHosts: [...manifest.permissions.network.hosts] } : {}),
     },
   }
 }
@@ -321,6 +324,8 @@ export function backendPermissionsKey(spec: ThirdPartyLaunchSpec): string {
     ...(spec.thirdParty.agentInstructions !== undefined
       ? { agentInstructions: createHash('sha256').update(spec.thirdParty.agentInstructions).digest('hex') }
       : {}),
+    // 0.2.53: present only when declared, so every earlier consent still matches.
+    ...(spec.thirdParty.networkHosts ? { networkHosts: [...spec.thirdParty.networkHosts].sort() } : {}),
   })
 }
 
@@ -526,6 +531,8 @@ export interface NativeBackendConsentPrompt {
   shell?: 'allowlist' | 'full'
   /** C2: executables declared beyond the Host's `git`, `gh`, `glab`. */
   shellExecutables?: string[]
+  /** 0.2.53: the hosts its backend may reach through the Host (`permissions.network.backend`). */
+  networkHosts?: string[]
   methods: string[]
   /** Declared agent tools, listed in the dialog; empty when there are none. */
   agentTools: DisclosureAgentTool[]
@@ -542,6 +549,10 @@ interface NativeBackendConsentStrings {
   messageUpdate: (name: string, version: string) => string
   sandbox: string
   sandboxWithShell: string
+  /** 0.2.53: the hosts the backend may reach through Navide. */
+  network: (hosts: string) => string
+  /** `localhost` or an IPv4 address is declared: every port of it is reachable. */
+  networkAllPorts: (hosts: string) => string
   readFiles: string
   readFilesSeparateWrite: string
   noFiles: string
@@ -581,6 +592,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} changed its native code or permissions. Allow it to run?`,
     sandbox: 'Navide runs it in a sandbox: it has no network access and cannot read your home folder.',
     sandboxWithShell: 'Navide runs it in a sandbox: it cannot open network connections itself and cannot read your home folder.',
+    network: (hosts) => `High risk: it asks to connect, through Navide, to ${hosts}. Data it can read can be sent to them. Navide records every host it connects to in the plugin's activity.`,
+    networkAllPorts: (hosts) => `For ${hosts}, that includes every service and port on this computer or at that address.`,
     readFiles: 'It asks to read files in the workspace you open it in.',
     readFilesSeparateWrite: 'It asks to read files in the workspace you open it in. Changing files needs your separate permission.',
     noFiles: 'It asks for no access to your files.',
@@ -617,6 +630,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} 的原生程式或權限有變更。要允許它執行嗎？`,
     sandbox: 'Navide 會在沙盒裡執行它：它不能連網，也不能讀取你的家目錄。',
     sandboxWithShell: 'Navide 會在沙盒裡執行它：它自己不能建立網路連線，也不能讀取你的家目錄。',
+    network: (hosts) => `高風險：它要求透過 Navide 連到 ${hosts}。它讀得到的資料可以被傳到這些地方。Navide 會在外掛的活動紀錄裡記下每一個連過的主機。`,
+    networkAllPorts: (hosts) => `${hosts} 包含這台電腦或該位址上的所有服務與連接埠。`,
     readFiles: '它要求讀取你開啟它的工作區裡的檔案。',
     readFilesSeparateWrite: '它要求讀取你開啟它的工作區裡的檔案。修改檔案需要你另外允許。',
     noFiles: '它沒有要求存取你的檔案。',
@@ -652,6 +667,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} のネイティブコードまたは権限が変更されました。実行を許可しますか？`,
     sandbox: 'Navide はこれをサンドボックスで実行します。ネットワークには接続できず、ホームフォルダも読み取れません。',
     sandboxWithShell: 'Navide はこれをサンドボックスで実行します。自分ではネットワーク接続を開けず、ホームフォルダも読み取れません。',
+    network: (hosts) => `高リスク：Navide を経由して ${hosts} に接続することを求めています。読み取れるデータはそこへ送られる可能性があります。接続したホストはすべてプラグインのアクティビティに記録されます。`,
+    networkAllPorts: (hosts) => `${hosts} では、このコンピューターまたはそのアドレス上のすべてのサービスとポートが対象です。`,
     readFiles: '開いたワークスペース内のファイルの読み取りを求めています。',
     readFilesSeparateWrite: '開いたワークスペース内のファイルの読み取りを求めています。ファイルの変更には別途あなたの許可が必要です。',
     noFiles: 'ファイルへのアクセスは求めていません。',
@@ -687,6 +704,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} 的原生程序或权限有变更。要允许它运行吗？`,
     sandbox: 'Navide 会在沙盒里运行它：它不能联网，也不能读取你的主目录。',
     sandboxWithShell: 'Navide 会在沙盒里运行它：它自己不能建立网络连接，也不能读取你的主目录。',
+    network: (hosts) => `高风险：它要求通过 Navide 连到 ${hosts}。它读得到的数据可以被传到这些地方。Navide 会在插件的活动记录里记下每一个连过的主机。`,
+    networkAllPorts: (hosts) => `${hosts} 包含这台电脑或该地址上的所有服务与端口。`,
     readFiles: '它要求读取你打开它的工作区里的文件。',
     readFilesSeparateWrite: '它要求读取你打开它的工作区里的文件。修改文件需要你另外允许。',
     noFiles: '它没有要求访问你的文件。',
@@ -722,6 +741,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version}의 네이티브 코드 또는 권한이 변경되었습니다. 실행을 허용할까요?`,
     sandbox: 'Navide는 이를 샌드박스에서 실행합니다. 네트워크에 접속할 수 없고 홈 폴더도 읽을 수 없습니다.',
     sandboxWithShell: 'Navide는 이를 샌드박스에서 실행합니다. 스스로 네트워크 연결을 열 수 없고 홈 폴더도 읽을 수 없습니다.',
+    network: (hosts) => `높은 위험: Navide를 거쳐 ${hosts}에 연결하도록 요청합니다. 읽을 수 있는 데이터가 그곳으로 전송될 수 있습니다. Navide는 연결한 모든 호스트를 플러그인 활동 기록에 남깁니다.`,
+    networkAllPorts: (hosts) => `${hosts}에는 이 컴퓨터 또는 해당 주소의 모든 서비스와 포트가 포함됩니다.`,
     readFiles: '열어 둔 작업 공간의 파일 읽기를 요청합니다.',
     readFilesSeparateWrite: '열어 둔 작업 공간의 파일 읽기를 요청합니다. 파일을 변경하려면 별도의 허락이 필요합니다.',
     noFiles: '파일 접근을 요청하지 않습니다.',
@@ -757,6 +778,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} hat seinen nativen Code oder seine Berechtigungen geändert. Ausführen erlauben?`,
     sandbox: 'Navide führt ihn in einer Sandbox aus: Er hat keinen Netzwerkzugriff und kann deinen Benutzerordner nicht lesen.',
     sandboxWithShell: 'Navide führt ihn in einer Sandbox aus: Er kann selbst keine Netzwerkverbindungen öffnen und deinen Benutzerordner nicht lesen.',
+    network: (hosts) => `Hohes Risiko: Er möchte sich über Navide mit ${hosts} verbinden. Daten, die er lesen kann, können dorthin gesendet werden. Navide hält jeden Host, mit dem er sich verbindet, in der Aktivität des Plugins fest.`,
+    networkAllPorts: (hosts) => `Bei ${hosts} sind das alle Dienste und Ports auf diesem Computer oder unter dieser Adresse.`,
     readFiles: 'Er möchte Dateien in dem Arbeitsbereich lesen, in dem du ihn öffnest.',
     readFilesSeparateWrite: 'Er möchte Dateien in dem Arbeitsbereich lesen, in dem du ihn öffnest. Zum Ändern von Dateien braucht er deine gesonderte Erlaubnis.',
     noFiles: 'Er möchte keinen Zugriff auf deine Dateien.',
@@ -793,6 +816,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} ha cambiado su código nativo o sus permisos. ¿Permitir que se ejecute?`,
     sandbox: 'Navide lo ejecuta en un entorno aislado: no tiene acceso a la red y no puede leer tu carpeta personal.',
     sandboxWithShell: 'Navide lo ejecuta en un entorno aislado: no puede abrir conexiones de red por sí mismo y no puede leer tu carpeta personal.',
+    network: (hosts) => `Riesgo alto: pide conectarse, a través de Navide, a ${hosts}. Los datos que puede leer pueden enviarse allí. Navide registra en la actividad del plugin cada host al que se conecta.`,
+    networkAllPorts: (hosts) => `En ${hosts} eso incluye todos los servicios y puertos de este equipo o de esa dirección.`,
     readFiles: 'Pide leer archivos del espacio de trabajo en el que lo abras.',
     readFilesSeparateWrite: 'Pide leer archivos del espacio de trabajo en el que lo abras. Para cambiar archivos necesita tu permiso aparte.',
     noFiles: 'No pide acceso a tus archivos.',
@@ -829,6 +854,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} a modifié son code natif ou ses autorisations. Autoriser son exécution ?`,
     sandbox: 'Navide l’exécute dans un bac à sable : il n’a pas accès au réseau et ne peut pas lire votre dossier personnel.',
     sandboxWithShell: 'Navide l’exécute dans un bac à sable : il ne peut pas ouvrir lui-même de connexions réseau ni lire votre dossier personnel.',
+    network: (hosts) => `Risque élevé : il demande à se connecter, via Navide, à ${hosts}. Les données qu’il peut lire peuvent y être envoyées. Navide enregistre chaque hôte auquel il se connecte dans l’activité du plugin.`,
+    networkAllPorts: (hosts) => `Pour ${hosts}, cela comprend tous les services et ports de cet ordinateur ou de cette adresse.`,
     readFiles: 'Il demande à lire les fichiers de l’espace de travail dans lequel vous l’ouvrez.',
     readFilesSeparateWrite: 'Il demande à lire les fichiers de l’espace de travail dans lequel vous l’ouvrez. Modifier des fichiers nécessite votre autorisation distincte.',
     noFiles: 'Il ne demande aucun accès à vos fichiers.',
@@ -865,6 +892,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} mudou o código nativo ou as permissões. Permitir que ele rode?`,
     sandbox: 'O Navide o executa em uma sandbox: ele não tem acesso à rede e não pode ler sua pasta pessoal.',
     sandboxWithShell: 'O Navide o executa em uma sandbox: ele não pode abrir conexões de rede sozinho e não pode ler sua pasta pessoal.',
+    network: (hosts) => `Risco alto: ele pede para se conectar, por meio do Navide, a ${hosts}. Os dados que ele consegue ler podem ser enviados para lá. O Navide registra na atividade do plugin cada host ao qual ele se conecta.`,
+    networkAllPorts: (hosts) => `Em ${hosts}, isso inclui todos os serviços e portas deste computador ou desse endereço.`,
     readFiles: 'Ele pede para ler arquivos do espaço de trabalho em que você o abrir.',
     readFilesSeparateWrite: 'Ele pede para ler arquivos do espaço de trabalho em que você o abrir. Alterar arquivos exige sua permissão separada.',
     noFiles: 'Ele não pede acesso aos seus arquivos.',
@@ -901,6 +930,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} изменил свой нативный код или разрешения. Разрешить его запуск?`,
     sandbox: 'Navide запускает его в песочнице: у него нет доступа к сети и он не может читать вашу домашнюю папку.',
     sandboxWithShell: 'Navide запускает его в песочнице: сам он не может открывать сетевые соединения и не может читать вашу домашнюю папку.',
+    network: (hosts) => `Высокий риск: он просит подключаться через Navide к ${hosts}. Данные, которые он может прочитать, могут быть отправлены туда. Navide записывает в активность плагина каждый хост, к которому он подключается.`,
+    networkAllPorts: (hosts) => `Для ${hosts} это все службы и порты на этом компьютере или по этому адресу.`,
     readFiles: 'Он просит читать файлы в рабочей области, в которой вы его открываете.',
     readFilesSeparateWrite: 'Он просит читать файлы в рабочей области, в которой вы его открываете. Для изменения файлов нужно ваше отдельное разрешение.',
     noFiles: 'Он не просит доступа к вашим файлам.',
@@ -937,6 +968,8 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} đã thay đổi mã gốc hoặc quyền. Cho phép chạy?`,
     sandbox: 'Navide chạy nó trong sandbox: nó không truy cập được mạng và không đọc được thư mục cá nhân của bạn.',
     sandboxWithShell: 'Navide chạy nó trong sandbox: nó không tự mở được kết nối mạng và không đọc được thư mục cá nhân của bạn.',
+    network: (hosts) => `Rủi ro cao: nó yêu cầu kết nối qua Navide tới ${hosts}. Dữ liệu nó đọc được có thể bị gửi tới đó. Navide ghi lại mọi máy chủ nó kết nối vào hoạt động của plugin.`,
+    networkAllPorts: (hosts) => `Với ${hosts}, phạm vi này gồm mọi dịch vụ và cổng trên máy tính này hoặc tại địa chỉ đó.`,
     readFiles: 'Nó yêu cầu đọc tệp trong không gian làm việc mà bạn mở nó.',
     readFilesSeparateWrite: 'Nó yêu cầu đọc tệp trong không gian làm việc mà bạn mở nó. Muốn thay đổi tệp cần bạn cho phép riêng.',
     noFiles: 'Nó không yêu cầu truy cập tệp của bạn.',
@@ -1015,7 +1048,15 @@ export function nativeBackendConsentText(
     : prompt.system.includes('fs')
       ? s.readFilesSeparateWrite
       : s.noFiles
-  const sandbox = prompt.shell ? s.sandboxWithShell : s.sandbox
+  // A backend that reaches declared hosts through Navide does have network:
+  // "it has no network access" would deceive (anti-deception, not a restriction).
+  const networkHosts = prompt.networkHosts ?? []
+  const sandbox = prompt.shell || networkHosts.length > 0 ? s.sandboxWithShell : s.sandbox
+  const wholeMachines = [...networkHosts].sort().filter((host) => host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host))
+  const network = networkHosts.length > 0
+    ? [s.network([...networkHosts].sort().join(s.separator)), wholeMachines.length > 0 ? s.networkAllPorts(wholeMachines.join(s.separator)) : '']
+      .filter(Boolean).join(' ')
+    : ''
   // DB5: shell is allowed for a backend and disclosed as high risk.
   const shell = prompt.shell ? s.shell : ''
   const methods = [...prompt.methods].sort()
@@ -1029,6 +1070,7 @@ export function nativeBackendConsentText(
       prompt.system.includes('web') ? s.web : '',
       prompt.system.includes('web') && prompt.system.includes('fs') ? s.webUpload : '',
       shell,
+      network,
       methods.length ? s.methods(methods.join(s.separator)) : s.noMethods,
       nativeBackendAgentToolsText(prompt, s),
       s.disable,
@@ -1113,6 +1155,8 @@ export interface ThirdPartyBackendControllerOptions {
   agentNotifyPort?: () => PackageAgentNotifyPort | undefined
   /** G8: the Host's plugin web views (the same port navide.browser uses). */
   webPort?: () => PlansWebPort | undefined
+  /** 0.2.53: the `network` port (HTTP(S) fetch and outbound WebSocket). */
+  networkPort?: () => PackageNetworkPort | undefined
   /** Stop running children: one plugin, or every third-party plugin (null). */
   stopBackends?: (pluginId: string | null) => Promise<void>
   watchResources?: (
@@ -1191,6 +1235,17 @@ export interface PackageSecretsPort {
 /** Plan P4: a package backend's notification to one agent pane (frontendPluginManager). */
 export interface PackageAgentNotifyPort {
   run(operation: string, args: Record<string, unknown>, context: PlansBridgeContext): Promise<JsonValue>
+}
+
+/** 0.2.53 backend network: performs one network operation for the package,
+ *  restricted to the hosts it declared. */
+export interface PackageNetworkPort {
+  run(
+    caller: { pluginId: string; packageVersion: string; hosts: readonly string[] },
+    operation: string,
+    args: JsonValue,
+    context: PlansBridgeContext,
+  ): Promise<JsonValue>
 }
 
 /** Shell syntax the Host broker refuses (host_shell.py `_SHELL_SYNTAX`). */
@@ -1620,6 +1675,7 @@ export class ThirdPartyBackendController {
         packageVersion: spec.packageVersion,
         system: [...spec.thirdParty.system],
         ...(spec.thirdParty.shell ? { shell: spec.thirdParty.shell } : {}),
+        ...(spec.thirdParty.networkHosts ? { networkHosts: [...spec.thirdParty.networkHosts] } : {}),
         methods: [...spec.approvedMethods],
         agentTools: [...(spec.thirdParty.agentTools ?? [])],
         ...(spec.thirdParty.sandboxRequest ? { sandboxRequest: spec.thirdParty.sandboxRequest } : {}),
@@ -1737,6 +1793,7 @@ export class ThirdPartyBackendController {
           if (!web) throw new PlansBridgeError('BACKEND_UNAVAILABLE')
           return web.dispatch(request.operation, request.arguments, context, this.webCaller(spec, request, context))
         }
+        if (request.port === 'network') return this.dispatchNetwork(spec, request, context)
         if (request.port !== 'filesystem' || !spec.thirdParty.system.includes('fs')) {
           throw new PlansBridgeError('CAPABILITY_DENIED')
         }
@@ -1958,6 +2015,30 @@ export class ThirdPartyBackendController {
   /** G8: the Settings page's switch for the `web` Bridge port. */
   async setWebPort(pluginId: string, allowed: boolean): Promise<void> {
     this.store.setWebPort(pluginId, allowed)
+  }
+
+  /** 0.2.53 backend network: the declared hosts, through the Host. Checked at
+   * every call: the package declares `permissions.network.backend`, and the
+   * user's native-backend consent still covers this exact permission set (so
+   * revoking it stops the next request). The supervisor has already refused
+   * an agent-initiated call (no Execution Policy namespace covers it yet). */
+  private async dispatchNetwork(
+    spec: ThirdPartyLaunchSpec,
+    request: PlansBridgeRequest,
+    context: PlansBridgeContext,
+  ): Promise<JsonValue> {
+    const hosts = spec.thirdParty.networkHosts
+    if (!hosts?.length) throw new PlansBridgeError('CAPABILITY_DENIED')
+    if (context.runtime.initiator.kind === 'agent') throw new PlansBridgeError('CAPABILITY_DENIED')
+    if (!this.agentToolsConsented(spec)) throw new PlansBridgeError('CAPABILITY_DENIED', 'the native backend is no longer allowed')
+    const port = this.options.networkPort?.()
+    if (!port) throw new PlansBridgeError('BACKEND_UNAVAILABLE')
+    return port.run(
+      { pluginId: spec.pluginId, packageVersion: spec.packageVersion, hosts },
+      request.operation,
+      request.arguments,
+      context,
+    )
   }
 
   private async ensureWorkspaceWrite(spec: ThirdPartyLaunchSpec, workspacePath: string): Promise<boolean> {

@@ -187,7 +187,7 @@ func (r *channelRun) websocket() {
 				case "network.websocket.open":
 					r.status(true, "")
 				case "network.websocket.message":
-					data := str(e.Payload, "data")
+					data := wsData(e.Payload)
 					debugNote("bodies", data)
 					var m map[string]any
 					if json.Unmarshal([]byte(data), &m) == nil && m["type"] == "message" {

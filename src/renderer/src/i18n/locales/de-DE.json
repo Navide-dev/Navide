@@ -11939,6 +11939,8 @@
       "ui": "Zeigt eigene Ansichten",
       "agentTools": "Bietet Tools, die Agents aufrufen können ({read} nur lesend, {write} schreibend)",
       "network": "Seine Ansichten können sich verbinden mit: {hosts}",
+      "networkBackend": "Sein Backend kann sich über Navide verbinden mit: {hosts}",
+      "networkBackendAllPorts": "bei {hosts} sind das alle Dienste und Ports auf diesem Computer oder unter dieser Adresse",
       "noPermissions": "Deklariert keine Berechtigungen"
     },
     "scan": {

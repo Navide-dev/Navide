@@ -1508,6 +1508,7 @@ const thirdPartyBackends = new ThirdPartyBackendController({
   secretsPort: () => frontendPluginManager.createThirdPartySecretsPort(),
   agentNotifyPort: () => frontendPluginManager.createThirdPartyAgentNotifyPort(),
   webPort: () => frontendPluginManager.createPackageWebPort(),
+  networkPort: () => frontendPluginManager.createThirdPartyNetworkPort(),
   stopBackends: (pluginId) => frontendPluginManager.stopThirdPartyBackends(pluginId),
   promptConsent: promptNativeBackendConsent,
   promptWorkspaceWrite: promptNativeBackendWorkspaceWrite,

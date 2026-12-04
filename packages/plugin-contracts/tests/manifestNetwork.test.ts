@@ -81,6 +81,36 @@ describe('permissions.network', () => {
     expect(refusal(missing)).toContain('hosts')
   })
 
+  it('refuses a numeric last label other than a whole IPv4 address (C2 review)', () => {
+    for (const host of ['*.0.0.1', '*.169.254', '2130706433', '127.1', '999.1.1.1']) {
+      expect(refusal(manifest([host])), host).toContain('numeric last label')
+    }
+    expect(parseManifestV2(manifest(['127.0.0.1', '10.0.0.5', 'localhost', 'api.1password.com', 'a.b2c'])).permissions.network?.hosts)
+      .toEqual(['127.0.0.1', '10.0.0.5', 'localhost', 'api.1password.com', 'a.b2c'])
+  })
+
+  it('keeps backend: true only in a package with a backend (API 1.5.0)', () => {
+    const raw = manifest(['api.example.com'])
+    raw.permissions.network.backend = true
+    expect(refusal(raw)).toContain('permissions.network.backend needs a backend')
+    raw.backend = { entry: 'backend/bin/server', protocolVersion: 1, activation: 'startup', methods: ['relay.poll'] }
+    expect(parseManifestV2(raw).permissions.network).toEqual({ hosts: ['api.example.com'], backend: true })
+    for (const value of [false, 'yes', 1, null]) {
+      raw.permissions.network.backend = value
+      expect(refusal(raw), String(value)).toContain('permissions.network.backend must be true')
+    }
+    delete raw.permissions.network.backend
+    expect(parseManifestV2(raw).permissions.network).toEqual({ hosts: ['api.example.com'] })
+  })
+
+  it('refuses a link-local host only with backend: true; a views-only declaration keeps it (C2 review)', () => {
+    expect(parseManifestV2(manifest(['169.254.169.254'])).permissions.network).toEqual({ hosts: ['169.254.169.254'] })
+    const raw = manifest(['api.example.com', '169.254.169.254'])
+    raw.permissions.network.backend = true
+    raw.backend = { entry: 'backend/bin/server', protocolVersion: 1, activation: 'startup', methods: ['relay.poll'] }
+    expect(refusal(raw)).toContain('link-local')
+  })
+
   it('is a permission an extension pack may not request', () => {
     const raw = manifest(['a.com'])
     delete raw.contributes

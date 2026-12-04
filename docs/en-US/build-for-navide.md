@@ -134,12 +134,12 @@ reference is [Plugin development v2](plugin-development-v2.md).
 | Run `git`, `gh`, `glab` in the workspace | `permissions.shell: "allowlist"` | high | [Shell](plugin-development-v2.md#declared-executables-permissionsshellexecutables) |
 | Run other executables (`npm`, `terraform`, …) | `permissions.shell: { "mode": "allowlist", "executables": [...] }` (0.2.39) | high; highest for a name that runs any program | [Declared executables](plugin-development-v2.md#declared-executables-permissionsshellexecutables) |
 | Let your views call network hosts (`fetch`, WebSocket) | `permissions.network: { "hosts": ["api.example.com"] }` (0.2.39). Every request is recorded; one to an undeclared host is marked as such, refused only when the user turns on "Only allow declared network hosts" for your package. A listing that declares hosts must declare the ones its code reaches | highest | [Network hosts](plugin-development-v2.md#network-hosts-permissionsnetwork) |
+| Let your backend call network hosts (`fetch`, outbound WebSocket) | `permissions.network: { "hosts": [...], "backend": true }` (0.2.53, API 1.5.0). The Host performs each request to a declared host only and records it; the sandbox itself stays closed | highest | [Backend network](plugin-development-v2.md#backend-network-permissionsnetworkbackend) |
 | Logic that outlives the view; one executable per platform, sandboxed | `backend` (Backend Wire v1) | high | [Third-party backends](plugin-development-v2.md#third-party-backends-sandbox-consent-and-publishing) |
 | A tool agents can call | `backend.agentTools[]` with `risk` `read` or `write`; without a backend, `contributes.agentTools[]` served by one of your views through `onAgentToolCall` (0.2.39, so Windows too) | high for `write` | [Agent tools](plugin-development-v2.md#agent-tools-backendagenttools) |
 | Remember settings or view state | `storage.*` through the SDK; no declaration | — | [Storage](plugin-development-v2.md#host-managed-storage-partitions) |
 
-Not available yet, and tracked: a backend reaching the network directly
-([TA-1](security/ta-1-backend-network.md)), third-party backends on Windows
+Not available yet, and tracked: third-party backends on Windows
 ([TA-3](security/ta-3-windows-unsandboxed-backend.md)), chat-channel adapters
 ([TA-4](security/ta-4-channel-adapter-contribution.md)). Pipeline nodes and
 plugin-to-plugin calls are available; see

@@ -423,10 +423,11 @@ optional manifest arrays become `[]`.
 | `permissions.system` | `permissions.system`, sorted; `[]` when absent |
 | `permissions.shell` | `allowlist` → `{mode: "allowlist", executables: ["gh","git","glab"]}` (the Host shell allowlist), plus the package's declared executables sorted into the list when the manifest spells `shell` as `{mode: "allowlist", executables: [...]}` (C2; a parsed manifest carries them as `permissions.shellExecutables`); `full` → `{mode: "full", executables: null}` (any executable); absent → `null` |
 | `permissions.scopes` | `scopes.fs` with `root` defaulted to `workspace` and `read`/`write` sorted (absent → `[]`); `null` when no scopes |
-| `permissions.network` | `{hosts}` with `permissions.network.hosts` sorted; the key is **absent** (not `null`) when the manifest declares no hosts, so the disclosure and digest of every earlier manifest are unchanged |
+| `permissions.network` | `{hosts}` with `permissions.network.hosts` sorted, plus `backend: true` only when the manifest declares `permissions.network.backend` (API 1.5.0 / Navide 0.2.53+); the key is **absent** (not `null`) when the manifest declares no hosts, so the disclosure and digest of every earlier manifest are unchanged |
 | `nativeBackend` | `{methods, events}` sorted when the manifest has `backend` (also when it lists none); otherwise `null` |
 | `network` | `"via-shell"` when `permissions.shell` is declared, else `"none"`: commands and the native backend only. The backend sandbox has no network, but a declared shell runs `git`/`gh`/`glab` (or, in `full` mode, any executable), which reach remote hosts. The scan report ([3.8](#38-scan-report)) names the hosts it can see |
 | `networkHosts` | `permissions.network.hosts` sorted, the hosts the package's views may connect to (enforced by the frame CSP and the Host's session hook, PR C1); **absent** when the manifest declares none |
+| `networkBackend` | `true` when the manifest declares `permissions.network.backend`: its native backend may reach `networkHosts` through the Host's `network` bridge port (API 1.5.0 / Navide 0.2.53+); **absent** otherwise. Adds the summary clause `networkBackend` (`params.hosts` = `networkHosts`) right after `network`; the risk reason stays `network` (highest) |
 | `agentTools` | each declared tool with `timeoutMs` defaulted, sorted by `name` |
 | `dataLocations.hostStorage` | always `true` (Host-managed storage partitions) |
 | `dataLocations.backendDataDirectory` | `true` when `nativeBackend` is not `null` (the sandbox's private data directory) |
@@ -460,6 +461,7 @@ in this order, each only when it applies:
 | `ui` | `system` contains `ui` | `{}` |
 | `agentTools` | at least one tool | `{read: <count>, write: <count>}` |
 | `network` | `permissions.network.hosts` declared | `{hosts}` sorted, after `networkViaShell` |
+| `networkBackend` | `permissions.network.backend` declared (API 1.5.0) | `{hosts}` sorted, right after `network` |
 | `noPermissions` | none of the above | `{}` |
 
 ### 3.3 Risk level
@@ -645,6 +647,7 @@ package envelope as before.
 | `backendMethod`, `backendEvent` | name | name |
 | `network` | value | only when not `none` |
 | `networkHost` | host | declared host (`networkHosts`) |
+| `networkBackend` | `backend` | only when `networkBackend` is present |
 | `agentTool` | tool name | tool; `detail` is the tool entry without `name` |
 
 `detail` is `null` for every kind except `agentTool`. Two items are the same

@@ -2702,6 +2702,140 @@
       }
     },
     {
+      "name": "network-backend",
+      "manifest": {
+        "schemaVersion": 2,
+        "apiVersion": "^1.5.0",
+        "id": "acme.relay",
+        "name": "Example",
+        "version": "1.0.0",
+        "publisher": "acme",
+        "marketplace": {
+          "description": "Example package",
+          "license": "MIT"
+        },
+        "permissions": {
+          "system": [
+            "ui"
+          ],
+          "network": {
+            "hosts": [
+              "api.example.com",
+              "*.example.net"
+            ],
+            "backend": true
+          }
+        },
+        "contributes": {
+          "views": [
+            {
+              "id": "main",
+              "kind": "custom",
+              "location": "right",
+              "title": "Relay",
+              "entry": "index.html"
+            }
+          ]
+        },
+        "backend": {
+          "entry": "backend/relay",
+          "protocolVersion": 1,
+          "activation": "startup",
+          "methods": [
+            "relay.poll"
+          ]
+        }
+      },
+      "expected": {
+        "schemaVersion": 1,
+        "plugin": {
+          "id": "acme.relay",
+          "version": "1.0.0",
+          "publisher": "acme"
+        },
+        "summary": {
+          "template": "plugin-disclosure.summary.v1",
+          "clauses": [
+            {
+              "key": "nativeBackend",
+              "params": {}
+            },
+            {
+              "key": "network",
+              "params": {
+                "hosts": [
+                  "*.example.net",
+                  "api.example.com"
+                ]
+              }
+            },
+            {
+              "key": "networkBackend",
+              "params": {
+                "hosts": [
+                  "*.example.net",
+                  "api.example.com"
+                ]
+              }
+            },
+            {
+              "key": "ui",
+              "params": {}
+            }
+          ]
+        },
+        "risk": {
+          "level": "highest",
+          "reasons": [
+            {
+              "key": "system.ui",
+              "level": "low"
+            },
+            {
+              "key": "nativeBackend",
+              "level": "high"
+            },
+            {
+              "key": "network",
+              "level": "highest"
+            }
+          ]
+        },
+        "permissions": {
+          "system": [
+            "ui"
+          ],
+          "shell": null,
+          "scopes": null,
+          "network": {
+            "hosts": [
+              "*.example.net",
+              "api.example.com"
+            ],
+            "backend": true
+          }
+        },
+        "nativeBackend": {
+          "methods": [
+            "relay.poll"
+          ],
+          "events": []
+        },
+        "network": "none",
+        "agentTools": [],
+        "dataLocations": {
+          "hostStorage": true,
+          "backendDataDirectory": true,
+          "projectWrites": "none"
+        },
+        "networkHosts": [
+          "*.example.net",
+          "api.example.com"
+        ],
+        "networkBackend": true
+      }
+    },
+    {
       "name": "shell-executables-npm",
       "manifest": {
         "schemaVersion": 2,

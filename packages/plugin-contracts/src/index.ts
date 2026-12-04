@@ -120,6 +120,9 @@ export type PluginManifestV2Scopes = {
  *  is refused by the frame. The backend sandbox is not affected. */
 export type PluginManifestV2Network = {
   hosts: string[]
+  /** The native backend may reach the same hosts through the Host's `network`
+   *  bridge port (API 1.5.0 / Navide 0.2.53+). Only `true`; omit it for none. */
+  backend?: true
 }
 
 export type PluginManifestV2Permissions = {
@@ -753,9 +756,29 @@ function parsePermissions(value: unknown): PluginManifestV2Permissions {
   }
 }
 
+const V2_NETWORK_IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
+
+/** A host no URL can mean as written: a numeric last label other than a whole
+ *  IPv4 address (`*.0.0.1`, `2130706433`; URL parsing turns those into an
+ *  address) (C2, 0.2.53). */
+export function isUnreachableNetworkHost(host: string): boolean {
+  if (!/(^|\.)\d+$/.test(host)) return false
+  return !V2_NETWORK_IPV4.test(host)
+}
+
+/** A link-local / cloud metadata IPv4 host, which the backend's `network`
+ *  port never reaches: refused only with `backend: true`, so a views-only
+ *  declaration stays valid as before (C2, 0.2.53). */
+export function isLinkLocalNetworkHost(host: string): boolean {
+  return host.startsWith('169.254.') && V2_NETWORK_IPV4.test(host)
+}
+
 function parseNetwork(value: unknown): PluginManifestV2Network {
   const network = assertObject(value, 'manifest permissions.network')
-  assertOnlyKeys(network, ['hosts'], 'manifest permissions.network')
+  assertOnlyKeys(network, ['hosts', 'backend'], 'manifest permissions.network')
+  if (network.backend !== undefined && network.backend !== true) {
+    fail('manifest permissions.network.backend must be true when present; omit it for a backend without network')
+  }
   const hosts = uniqueStringArray(
     required(network, 'hosts', 'manifest permissions.network'),
     'manifest permissions.network.hosts',
@@ -766,7 +789,15 @@ function parseNetwork(value: unknown): PluginManifestV2Network {
   if (invalid !== undefined) {
     fail(`manifest permissions.network.hosts contains an invalid host ${JSON.stringify(invalid)}; a host is lowercase DNS labels such as api.example.com, optionally starting with *. for one wildcard label, with no scheme, port or path`)
   }
-  return { hosts }
+  const numeric = hosts.find(isUnreachableNetworkHost)
+  if (numeric !== undefined) {
+    fail(`manifest permissions.network.hosts contains ${JSON.stringify(numeric)}; a numeric last label is allowed only as a whole IPv4 address without a wildcard`)
+  }
+  const linkLocal = network.backend === true ? hosts.find(isLinkLocalNetworkHost) : undefined
+  if (linkLocal !== undefined) {
+    fail(`manifest permissions.network.hosts contains the link-local address ${JSON.stringify(linkLocal)}; with backend: true a link-local (169.254.0.0/16) host is refused, because the backend's network port never reaches one`)
+  }
+  return { hosts, ...(network.backend === true ? { backend: true as const } : {}) }
 }
 
 function parseMarketplace(value: unknown): PluginManifestV2['marketplace'] {
@@ -1388,6 +1419,9 @@ export function parseManifestV2(raw: unknown): PluginManifestV2 {
   }
   const contributes: PluginManifestV2['contributes'] = manifest.contributes === undefined ? undefined : parseViews(manifest.contributes)
   const backend = manifest.backend === undefined ? undefined : parseBackend(manifest.backend)
+  if (permissions.network?.backend && backend === undefined) {
+    fail('manifest permissions.network.backend needs a backend; a package without one has no backend to connect')
+  }
   const declaredCommands = isRecord(manifest.contributes) ? manifest.contributes.commands : undefined
   if (contributes && declaredCommands !== undefined) {
     contributes.commands = parseCommands(declaredCommands, id, contributes.views, backend?.methods)
