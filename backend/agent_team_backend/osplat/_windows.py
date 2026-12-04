@@ -310,6 +310,49 @@ def _assign_to_job(job: int, pid: int) -> None:
         k.CloseHandle(handle)
 
 
+#: Passes over the new tree before it is taken as fully enlisted: a process the
+#: last pass enlisted may have started a child of its own meanwhile.
+_ENLIST_PASSES = 3
+
+
+def _enlist_early_descendants(job: int, pid: int) -> int:
+    """Put every process the PTY child started before it joined ``job`` into
+    the job too, and return how many were enlisted.
+
+    pywinpty's spawn takes no creation flags and no attribute list, so the
+    child cannot start suspended or inside the job (CREATE_SUSPENDED,
+    PROC_THREAD_ATTRIBUTE_JOB_LIST): it runs for a moment before
+    `_assign_to_job`, and whatever it starts in that moment is outside the job
+    — a grandchild `TerminateJobObject` would never reach, while kill_tree's
+    table walk is skipped because the job kill succeeded. A process inherits
+    its parent's job when it starts, so once everything already running is in,
+    nothing later escapes. Each pass is one table read (`_ppid_map`) and one
+    short-lived handle per process, closed in `_assign_to_job`; no token is
+    opened, which is what leaked under the 0.2.38 suspended-spawn jobs.
+    """
+    enlisted: set[int] = set()
+    for _ in range(_ENLIST_PASSES):
+        try:
+            root = psutil.Process(pid)
+            found = root.children(recursive=True)
+        except psutil.Error:
+            break
+        fresh = [child for child in found if child.pid not in enlisted]
+        if not fresh:
+            break
+        for child in fresh:
+            enlisted.add(child.pid)
+            try:
+                # Same process as listed: a pid recycled since the table read
+                # belongs to someone else and must not join this pane's job.
+                if not child.is_running():
+                    continue
+                _assign_to_job(job, child.pid)
+            except (OSError, psutil.Error) as exc:
+                log.debug("job enlist of %s under %s skipped: %s", child.pid, pid, exc)
+    return len(enlisted)
+
+
 #: Root pid -> (job handle, start-time identity) for every live terminal.
 #: `kill_tree` on a root pid terminates the job instead of walking the table,
 #: which also reaches grandchildren that were spawned after the last snapshot.
@@ -1131,6 +1174,7 @@ class WindowsTerminalBackend:
         try:
             job = _create_kill_on_close_job()
             _assign_to_job(job, pid)
+            _enlist_early_descendants(job, pid)
         except OSError as exc:
             # Degraded, not fatal: the pane still works, kill_tree falls
             # back to walking the table, and a backend crash leaks the tree.
