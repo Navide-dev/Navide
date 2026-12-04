@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 2,
+  "apiVersion": "^1.5.0",
+  "id": "acme.chat",
+  "name": "Acme Chat",
+  "version": "1.0.0",
+  "publisher": "acme",
+  "permissions": {
+    "network": {
+      "hosts": [
+        "chat.example.com"
+      ],
+      "backend": true
+    }
+  },
+  "marketplace": {
+    "description": "Carries Acme Chat into Navide's chat channels through its sandboxed native backend.",
+    "license": "MIT"
+  },
+  "backend": {
+    "entry": "backend/acme-chat",
+    "protocolVersion": 1,
+    "activation": "startup",
+    "methods": [
+      "channel.start",
+      "channel.stop",
+      "channel.send",
+      "channel.edit"
+    ],
+    "events": [
+      "channel.inbound",
+      "channel.status"
+    ],
+    "channelAdapters": [
+      {
+        "id": "acme",
+        "displayName": "Acme Chat",
+        "hosts": [
+          "chat.example.com"
+        ],
+        "textLimit": 4000,
+        "capabilities": {
+          "edit": true
+        },
+        "credential": {
+          "fields": [
+            {
+              "key": "token",
+              "label": "Bot token",
+              "secret": true
+            },
+            {
+              "key": "server",
+              "label": "Server URL",
+              "optional": true
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

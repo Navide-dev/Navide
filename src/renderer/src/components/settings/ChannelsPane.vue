@@ -19,7 +19,11 @@ import {
 } from '../../composables/useChannels'
 import {
   CHANNEL_PLATFORM_SPECS,
+  channelFieldLabel,
+  channelPlatformLabel,
   clipboardTokenField,
+  pluginChannelPlatforms,
+  type PluginChannelPlatform,
   type RegisteredChannelPlatform,
 } from '../../platform/channels'
 import { channelBotLabel, channelBotTag } from '../../lib/channelIdentity'
@@ -63,7 +67,8 @@ const store = useChannels(props.backend)
 
 // Configured platforms first; otherwise the declared display order.
 const specs = computed<RegisteredChannelPlatform[]>(() => {
-  const visible = CHANNEL_PLATFORM_SPECS.filter((s) => !s.macOnly || isMacPlatform())
+  // Plugin platforms (0.2.53) come after the built-in ones.
+  const visible = [...CHANNEL_PLATFORM_SPECS.filter((s) => !s.macOnly || isMacPlatform()), ...pluginChannelPlatforms()]
   return [
     ...visible.filter((s) => isConfigured(s.id)),
     ...visible.filter((s) => !isConfigured(s.id)),
@@ -150,7 +155,7 @@ function entryBot(platform: ChannelPlatform, account: string | undefined): strin
 }
 
 function platformName(platform: string): string {
-  return t(`channels.platform.${platform}`)
+  return channelPlatformLabel(t, platform)
 }
 
 function statusText(bot: BotRow): string {
@@ -174,9 +179,19 @@ function pendingCount(platform: ChannelPlatform): number {
   return store.pairing.value.filter((r) => r.platform === platform).length
 }
 
+/** The id of the Navide plugin that provides this platform; empty for a built-in one. */
+function pluginOf(spec: RegisteredChannelPlatform): string {
+  return 'plugin' in spec ? (spec as PluginChannelPlatform).plugin.pluginId : ''
+}
+
+/** The hosts a plugin platform's bot credential is sent to, as one list. */
+function pluginHostsOf(spec: RegisteredChannelPlatform): string {
+  return 'plugin' in spec ? (spec as PluginChannelPlatform).plugin.hosts.join(', ') : ''
+}
+
 function needsText(spec: RegisteredChannelPlatform): string {
   if (!spec.fields.length && spec.configNoteKey) return t(spec.configNoteKey)
-  const fields = spec.fields.filter((f) => !f.optional).map((f) => t(`channels.field.${f.key}`))
+  const fields = spec.fields.filter((f) => !f.optional).map((f) => channelFieldLabel(t, spec.id, f.key))
   return t('channels.needs', { fields: fields.join(' + ') })
 }
 
@@ -316,7 +331,7 @@ function formRequest(spec: RegisteredChannelPlatform, bot: BotRow): { config: Re
     f.optional ? false : f.secret ? !bot.configured && !secret[f.key] : !(config[f.key] as string)
   )
   if (missing.length) {
-    errorByBot[bot.key] = t('channels.error.missing', { fields: missing.map((f) => t(`channels.field.${f.key}`)).join(', ') })
+    errorByBot[bot.key] = t('channels.error.missing', { fields: missing.map((f) => channelFieldLabel(t, spec.id, f.key)).join(', ') })
     return null
   }
   // A platform without credentials (iMessage) still sends an empty secret.
@@ -1019,6 +1034,16 @@ function removeEntry(entry: ChannelAllowEntry): void {
                   class="ch-row-desc"
                   data-testid="channel-auth-check"
                 >{{ authCheckText(bot) }}</div>
+                <div v-if="bot.plugin_hosts_pending" class="ch-row-desc" data-testid="channel-plugin-hosts-pending">
+                  <span>{{ t('channels.plugin-hosts.changed', { hosts: bot.plugin_hosts_pending.join(', ') }) }}</span>
+                  <button
+                    type="button"
+                    class="ch-btn sm"
+                    :disabled="busy"
+                    data-testid="channel-plugin-hosts-confirm"
+                    @click="run(bot.key, () => store.confirmPluginHosts(spec.id, bot.account))"
+                  >{{ t('channels.plugin-hosts.confirm') }}</button>
+                </div>
               </div>
               <div class="ch-row-actions">
                 <ToggleSwitch
@@ -1115,13 +1140,14 @@ function removeEntry(entry: ChannelAllowEntry): void {
                 </template>
                 <p v-if="te(`channels.hint.${spec.id}`)" class="ch-form-hint" data-testid="channel-hint">{{ t(`channels.hint.${spec.id}`) }}</p>
                 <p v-if="spec.singleReceiver" class="ch-form-hint" data-testid="channel-single-receiver">{{ t('channels.single-receiver-hint') }}</p>
+                <p v-if="pluginOf(spec)" class="ch-form-hint" data-testid="channel-plugin-hint">{{ t('channels.plugin-hint', { plugin: pluginOf(spec), hosts: pluginHostsOf(spec) }) }}</p>
               </div>
               <label v-if="bot.isNew && !usesQuickAdd(spec, bot)" class="ch-field">
                 <span class="ch-field-label">{{ t('channels.bot.name') }} {{ t('channels.optional') }}</span>
                 <input v-model="drafts[bot.key]!.name" class="ch-input" name="name" autocomplete="off" spellcheck="false" />
               </label>
               <label v-for="f in spec.fields" :key="f.key" class="ch-field">
-                <span class="ch-field-label">{{ t(`channels.field.${f.key}`) }}<template v-if="f.optional"> {{ t('channels.optional') }}</template></span>
+                <span class="ch-field-label">{{ channelFieldLabel(t, spec.id, f.key) }}<template v-if="f.optional"> {{ t('channels.optional') }}</template></span>
                 <select v-if="f.options" v-model="drafts[bot.key]![f.key]" class="ch-input" :name="f.key">
                   <option v-for="o in f.options" :key="o" :value="o">{{ t(`channels.option.${o}`) }}</option>
                 </select>

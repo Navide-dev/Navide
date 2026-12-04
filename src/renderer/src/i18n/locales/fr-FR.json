@@ -10343,6 +10343,11 @@
       "desc": "La désactivation déconnecte immédiatement toutes les plateformes."
     },
     "single-receiver-hint": "Ce bot ne peut remettre les messages qu’à un seul programme. Si Claude Code --channels ou un autre programme de bot l’utilise aussi, les deux se voleront mutuellement les messages.",
+    "plugin-hint": "Fourni par le plugin Navide {plugin}, qui envoie et reçoit les messages de ce bot en votre nom. Ce qui arrive est marqué comme contenu externe, et les demandes d’autorisation ne peuvent être approuvées que sur cet ordinateur. Le jeton de ce bot est envoyé à : {hosts}.",
+    "plugin-hosts": {
+      "changed": "Le plugin Navide envoie désormais le jeton de ce bot à : {hosts}. Il ne démarre pas tant que vous n’autorisez pas ces hôtes.",
+      "confirm": "Autoriser et démarrer"
+    },
     "section": {
       "platforms": "Plateformes"
     },
@@ -11941,6 +11946,7 @@
       "agentNotify": "Peut envoyer des notifications aux volets d’agent de ce projet une fois activé dans les réglages ; elles arrivent comme des données, jamais comme des instructions",
       "gitAccounts": "Peut faire des push et des pull avec les comptes Git enregistrés dans Navide, après que vous avez autorisé chaque compte ; Navide envoie les requêtes, il ne voit donc jamais le jeton",
       "share": "Peut publier les documents de plan de ce projet via votre compte Navide Cloud et poster leurs liens dans vos discussions ; Navide vous le demande avant chaque publication et montre ce que son analyse des identifiants a trouvé",
+      "channelAdapters": "Peut envoyer et recevoir des messages {platforms} en votre nom : il transmet les messages du chat aux volets d’agent que vous liez et lit ce que ces volets répondent. C’est lui qui détermine qui parle dans ces chats, donc les demandes d’autorisation ne peuvent pas y être approuvées. Les jetons des bots sont envoyés à : {hosts}",
       "secrets": "Conserve ses propres clés d’API et jetons chiffrés sur cet ordinateur ; Navide ne les envoie jamais et ne les affiche jamais",
       "ui": "Affiche ses propres vues",
       "agentTools": "Propose des outils que les agents peuvent appeler ({read} en lecture seule, {write} en écriture)",

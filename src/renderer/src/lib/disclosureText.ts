@@ -41,6 +41,12 @@ export function disclosureClauses(t: Translate, locale: string, disclosure: Mani
     if (clause.key === 'agentEvents') {
       return t('pluginDisclosure.summary.agentEvents', { events: disclosureList(locale, (p.events as string[]).map(eventName)) })
     }
+    if (clause.key === 'channelAdapters') {
+      return t('pluginDisclosure.summary.channelAdapters', {
+        platforms: disclosureList(locale, p.platforms),
+        hosts: disclosureList(locale, p.hosts),
+      })
+    }
     if (clause.key === 'pluginCalls') return t('pluginDisclosure.summary.pluginCalls', { plugins: disclosureList(locale, p.plugins) })
     if (clause.key === 'api' || clause.key === 'pipelineNodes') return t(`pluginDisclosure.summary.${clause.key}`, { count: p.count })
     return t(`pluginDisclosure.summary.${clause.key}`)

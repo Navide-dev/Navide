@@ -45,6 +45,7 @@ DISCLOSURE_RISK_RULES = (
     ("system.agentNotify", "high"),
     ("system.gitAccounts", "high"),
     ("system.share", "high"),
+    ("channelAdapters", "high"),
     ("shell.allowlist", "high"),
     ("shell.executables", "high"),
     ("nativeBackend", "high"),
@@ -57,7 +58,7 @@ DISCLOSURE_RISK_RULES = (
 DISCLOSURE_ITEM_KINDS = (
     "agentTool", "backendEvent", "backendMethod", "fsScopeRead", "fsScopeRoot", "fsScopeWrite",
     "nativeBackend", "network", "networkBackend", "networkHost", "shell", "shellExecutable", "system",
-    "agentEvent", "pluginCall", "apiMethod", "pipelineNode", "commandSlot",
+    "agentEvent", "pluginCall", "apiMethod", "pipelineNode", "commandSlot", "channelAdapter",
 )
 
 
@@ -88,6 +89,9 @@ class ManifestDisclosure(TypedDict):
     api: NotRequired[list[dict[str, str]]]
     pipelineNodes: NotRequired[list[dict[str, str]]]
     commandSlots: NotRequired[list[dict[str, str]]]
+    #: 0.2.53, present only when declared: ``backend.channelAdapters`` by id,
+    #: each with the hosts the Host gives its credential to, sorted.
+    channelAdapters: NotRequired[list[dict[str, Any]]]
     agentTools: list[dict[str, Any]]
     dataLocations: dict[str, Any]
 
@@ -214,6 +218,11 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
            for entry in contributed.get("explorerMenu") or []],
         key=lambda slot: (slot["slot"], slot["command"], slot["title"]),
     )
+    channel_adapters = sorted(
+        ({"id": entry["id"], "displayName": entry["displayName"], "hosts": sorted(entry.get("hosts") or [])}
+         for entry in (manifest.get("backend") or {}).get("channelAdapters") or []),
+        key=lambda entry: entry["id"],
+    )
     backend = manifest.get("backend")
     native = None
     if backend is not None:
@@ -258,6 +267,8 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
         present.add("system.gitAccounts")
     if "share" in system:
         present.add("system.share")
+    if channel_adapters:
+        present.add("channelAdapters")
     if shell and shell["mode"] == "allowlist":
         present.add("shell.allowlist")
     if declared_executables:
@@ -305,6 +316,11 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
         clauses.append({"key": "gitAccounts", "params": {}})
     if "share" in system:
         clauses.append({"key": "share", "params": {}})
+    if channel_adapters:
+        clauses.append({"key": "channelAdapters",
+                        "params": {"platforms": [entry["displayName"] for entry in channel_adapters],
+                                   # Every host a bot token of the package is sent to, once each.
+                                   "hosts": sorted({h for entry in channel_adapters for h in entry["hosts"]})}})
     if "ui" in system:
         clauses.append({"key": "ui", "params": {}})
     if tools:
@@ -359,7 +375,8 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
     if isinstance(manifest.get("backend"), dict) and manifest["backend"].get("sandbox") == "none":
         disclosure["backendSandbox"] = "none"
     for key, value in (("agentEvents", agent_events), ("pluginCalls", plugin_calls), ("api", api),
-                       ("pipelineNodes", pipeline_nodes), ("commandSlots", command_slots)):
+                       ("pipelineNodes", pipeline_nodes), ("commandSlots", command_slots),
+                       ("channelAdapters", channel_adapters)):
         if value:
             disclosure[key] = value
     return disclosure  # type: ignore[return-value]
@@ -434,6 +451,8 @@ def disclosure_items(disclosure: ManifestDisclosure) -> list[DisclosureItem]:
         add("pipelineNode", f"{node['id']}:{node['method']}")
     for slot in disclosure.get("commandSlots") or []:
         add("commandSlot", f"{slot['slot']}:{slot['command']}")
+    for adapter in disclosure.get("channelAdapters") or []:
+        add("channelAdapter", f"{adapter['id']}:{','.join(adapter['hosts'])}")
     for tool in disclosure["agentTools"]:
         add("agentTool", tool["name"], {key: value for key, value in tool.items() if key != "name"})
     return sorted(items, key=lambda item: (item["kind"], item["key"]))

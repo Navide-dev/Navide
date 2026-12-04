@@ -1,7 +1,7 @@
 import { computed, ref, watch, type InjectionKey } from 'vue'
 import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import type { useBackend } from './useBackend'
-import type { ChannelPlatform } from '../platform/channels'
+import { setPluginChannelPlatforms, type ChannelPlatform, type PluginChannelDescriptor } from '../platform/channels'
 
 /**
  * Chat channels (Telegram, Discord, Slack, …) as seen from the renderer. The
@@ -75,6 +75,9 @@ export interface ChannelAccountState {
   bindings?: ChannelBotBinding[]
   /** Epoch seconds of its latest message, seen chat or binding; null when none. */
   last_activity_at?: number | null
+  /** A plugin bot whose plugin now sends its token to other hosts: those hosts. It
+   *  does not start until the user confirms them (`confirmPluginHosts`). */
+  plugin_hosts_pending?: string[]
 }
 
 export interface ChannelPlatformState {
@@ -90,6 +93,9 @@ export interface ChannelPlatformState {
   capabilities: ChannelCapabilities | null
   /** Every configured bot, `default` first. */
   accounts: ChannelAccountState[]
+  /** 0.2.53: present only for a platform a Navide plugin provides; null once
+   *  that plugin is gone while bots of it are still configured. */
+  plugin?: PluginChannelDescriptor | null
 }
 
 export const DEFAULT_ACCOUNT = 'default'
@@ -407,6 +413,7 @@ function createChannelsStore(backend: Backend) {
     ])
     if (list.ok && list.data) {
       enabled.value = list.data.enabled !== false
+      setPluginChannelPlatforms(list.data.platforms ?? [])
       platforms.value = (list.data.platforms ?? []).map((p) => {
         const status = { ...emptyStatus(), ...(p.status ?? {}) }
         const config = p.config ?? {}
@@ -606,6 +613,9 @@ function createChannelsStore(backend: Backend) {
       mutate('channels.set_enabled', { platform, ...acct(account), enabled: on }),
     renameAccount: (platform: ChannelPlatform, account: string, name: string) =>
       mutate('channels.rename_account', { platform, account, name }),
+    /** Accept the hosts a reinstalled plugin now sends this bot's token to, and start it. */
+    confirmPluginHosts: (platform: ChannelPlatform, account: string) =>
+      mutate('channels.confirm_plugin_hosts', { platform, account }),
     setGlobalEnabled: (on: boolean) => mutate('channels.set_global_enabled', { enabled: on }),
     /** Start keeping the switch (Settings → Channels shows it) and fetch it now. */
     loadShareOpenNotify: (): Promise<void> => {

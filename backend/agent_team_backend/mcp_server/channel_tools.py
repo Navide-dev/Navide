@@ -30,7 +30,7 @@ from mcp.server.fastmcp import Context
 from ..channels import agent_requests, redact
 from ..channels.manager import TELEGRAM_DIRECT_KINDS
 from ..channels.pairing import normalize_code
-from ..channels.registry import PLATFORMS
+from ..channels.registry import PLATFORMS, is_platform
 from ..channels.store import DEFAULT_ACCOUNT
 from . import server as core
 # A module reference, not a name: marketplace_forms imports server, whose tail
@@ -381,7 +381,7 @@ async def channels_bot_add_open(platform: str, ctx: Context) -> dict[str, Any]:
     caller, failure = _pane_caller(ctx)
     if failure is not None:
         return failure
-    if platform not in PLATFORMS:
+    if not is_platform(platform):
         return _bad_request(ValueError(f"unknown platform {platform!r}"))
     if not app.has_main_window():
         return {"ok": False, "error": "no Navide main window is open", "error_code": "no-main-window"}
@@ -406,7 +406,7 @@ async def channels_bot_add_fill(platform: str, ctx: Context, name: str = "", rea
     caller, failure = _pane_caller(ctx)
     if failure is not None:
         return failure
-    if platform not in PLATFORMS:
+    if not is_platform(platform):
         return _bad_request(ValueError(f"unknown platform {platform!r}"))
     return await _file_request(caller, "bot-add", reason=reason, target={"platform": platform},
                                draft={"name": name.strip()[:80]})

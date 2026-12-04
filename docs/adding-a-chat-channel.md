@@ -5,6 +5,12 @@ spec file on the renderer, plus one registry line on each side. No shared
 component or composable may contain `platform === '<name>'` or a hard-coded
 platform list — everything platform-specific lives in the two per-platform files.
 
+A platform can also come from a Navide plugin, with no change to this
+repository: its backend declares `backend.channelAdapters` (Navide 0.2.53+,
+see "Chat platforms" in [plugin-development-v2.md](en-US/plugin-development-v2.md)).
+Such a platform is `ext.<plugin id>.<adapter id>`, served by
+`channels/plugin_bridge.py` and the Host's `src/main/plugins/channelBridge.ts`.
+
 ## Backend (`backend/agent_team_backend/channels/`)
 
 1. Copy `_template.py` to `<id>.py` (short lowercase id). Implement the

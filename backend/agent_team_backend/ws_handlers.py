@@ -15244,6 +15244,12 @@ from .channels import proxy as channels_proxy  # noqa: E402
 
 handler(channels_proxy.RESULT_TYPE)(channels_proxy.handle_result)
 
+# Chat platforms a Navide plugin provides (channels/plugin_bridge.py): the Host's
+# announcements, inbound messages, status and answers. Host session only.
+from .channels import plugin_bridge as channels_plugin_bridge  # noqa: E402
+
+handler(*channels_plugin_bridge.MESSAGE_TYPES)(channels_plugin_bridge.handle)
+
 # ── Navide Guard (guard.*) ──
 # Renderer-only: ws request types, unreachable through MCP ui_invoke.
 from .guard import ws_api as guard_ws_api  # noqa: E402

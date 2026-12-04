@@ -1666,6 +1666,7 @@ matches.
 | `backend.methods` | no | Up to 64 unique dotted names | The Host forwards only declared names |
 | `backend.events` | no | Up to 32 unique dotted names | The Host forwards only declared names |
 | `backend.agentTools` | no | 1 or more tool objects | See [Agent tools](#agent-tools-backendagenttools) |
+| `backend.channelAdapters` | no | 1–4 adapter objects | API 1.5.0 / Navide 0.2.53+, see [Chat platforms](#chat-platforms-backendchanneladapters) |
 | `backend.provides` | no | 1 or more unique of `plans.provisioning`, `plans.history` | First-party handoff only: believed for a running Official Registry or App-bundled `navide.plans` and nothing else; grants nothing (see [Backend source, development, and publish contract](#backend-source-development-and-publish-contract)) |
 | `backend.sandbox` | no | `none` | API 1.5.0 / Navide 0.2.53+; requires `engines.navide` `>=0.2.53` (`apiVersion` does not count). Asks to run the backend outside the OS sandbox; granted only to a `navide.*` package from the Official Registry or the App bundle. Any other package is accepted, warned about on its card and in the consent dialog, and still runs sandboxed (see [Third-party backends](#third-party-backends-sandbox-consent-and-publishing)); not part of the consent digest |
 
@@ -2904,6 +2905,131 @@ declines one of the package's questions another proposal answers
 `USER_CANCELLED` without a dialog. A suggested key on the command
 (`suggestedKey`) stays the simpler route: the user binds it from
 Settings → Shortcuts.
+
+### Chat platforms (`backend.channelAdapters`)
+
+API 1.5.0 / Navide 0.2.53+. A package's native backend can carry a chat
+platform into Navide's chat channels (Settings → Channels), next to Telegram,
+Discord, Slack and the other built-in ones. The platform is listed there under
+the plugin's own name, its bots are added, paired and bound to panes exactly
+like a built-in one's, and the Python channel manager runs everything a chat
+channel is: the sender gate and pairing, the allowlist, pane bindings,
+mirroring, the relay of permission requests. The backend only speaks the
+platform's wire protocol.
+
+**This version covers platforms the backend reaches itself**: long polling
+over `fetch`, or an outbound WebSocket, both through the backend network port
+(`permissions.network.backend`). Platforms that push to a public URL
+(webhooks: LINE, WhatsApp Cloud API) are **not supported in 0.2.53**; they are
+planned with a Navide Cloud relay in a later version, and the Python side
+already keeps the inbound source behind an interface for it.
+
+```json
+"permissions": {
+  "network": { "hosts": ["chat.example.com"], "backend": true }
+},
+"backend": {
+  "entry": "bin/backend",
+  "protocolVersion": 1,
+  "activation": "startup",
+  "methods": ["channel.start", "channel.stop", "channel.send", "channel.edit"],
+  "events": ["channel.inbound", "channel.status"],
+  "channelAdapters": [{
+    "id": "example",
+    "displayName": "Example Chat",
+    "hosts": ["chat.example.com"],
+    "textLimit": 4000,
+    "capabilities": { "edit": true },
+    "credential": {
+      "fields": [
+        { "key": "token", "label": "Bot token", "secret": true },
+        { "key": "server", "label": "Server URL" }
+      ]
+    }
+  }]
+}
+```
+
+Rules the parser checks (install, Developer Mode and the Registry alike):
+1–4 adapters with unique `id`s (`^[a-z][a-z0-9-]{0,31}$`); `displayName` and
+field labels plain text (40 and 60 characters); 1–8 `hosts`, each listed as
+written in `permissions.network.hosts` and never a wildcard;
+`permissions.network.backend: true`; `channel.start`, `channel.stop` and
+`channel.send` in `backend.methods` (`channel.edit` / `channel.typing` too
+when `capabilities` declares them); `channel.inbound` and `channel.status` in
+`backend.events`; `textLimit` 200–65536 (default 4000); 1–8 credential fields,
+keys `^[a-z][a-z0-9_]{0,31}$` other than `account`, `name` and `secret_hint`.
+The platform's id in Navide is `ext.<plugin id>.<adapter id>`.
+
+**What the Host calls.** The Host binds the backend headless, with no
+workspace, keeps one subscription each to `channel.inbound` and
+`channel.status` open for as long as one of its bots runs (receive loops run
+inside them), and calls:
+
+| Method | Arguments → result |
+|---|---|
+| `channel.start` | `{ref, adapterId, account, config}` → anything; start receiving for one bot |
+| `channel.stop` | `{ref}` → anything |
+| `channel.send` | `{ref, chatId, threadId, text}` → `{messageId}` |
+| `channel.edit` | `{ref, chatId, threadId, messageId, text}` → anything (only with `capabilities.edit`) |
+| `channel.typing` | `{ref, chatId, threadId}` → anything (only with `capabilities.typing`) |
+
+| Event | Payload |
+|---|---|
+| `channel.inbound` | `{ref, message: {chatId, senderId, senderName, text, messageId, isDirect, threadId?, replyToId?, ts?}}` |
+| `channel.status` | `{ref, status: {connected, identity?, displayName?, error?, fatal?}}` |
+
+`ref` is an opaque handle Navide makes for one bot; `config` holds its
+non-secret fields. `text` is split to `textLimit` before it is sent. A send
+that fails is never retried, since it may have reached the platform. An event
+whose `ref` names no bot this package was started for is dropped, and Navide
+checks every field of the rest.
+
+**The credential never reaches the package.** A field with `secret: true` is
+kept in the credential vault like a built-in platform's token, and while the
+bot runs the Host keeps it in memory. The backend writes
+`{{secret.<ref>.<key>}}` where the credential goes in a network request's URL,
+a header value or the body; the Host fills it in only for that package's own
+bots and only when the request (each redirect hop included) goes to one of
+that adapter's `hosts`. Every secret of the package's bots is redacted from
+whatever the backend reads back: response bodies, headers, URLs, WebSocket
+messages and close reasons. A credential cannot be put in a URL when it
+holds characters that would change the URL's shape; send it in a header. A
+slot is never filled on a hop that follows a redirect to another origin, in
+the URL, a header or a body a 307/308 resends. A host is matched without its
+port: the credential may go to any port of a declared host.
+
+The boundary is the declared host: an adapter's `hosts` are trusted with its
+credential, the way the platform itself is. Navide cannot stop a declared
+host from echoing the credential back in a form redaction does not
+recognise, so a package that lists a host it controls can learn the
+credential. This is why the hosts are shown at install and the declaration
+is high risk; slots stay allowed in the body because platforms such as the
+Discord gateway take the token there.
+
+**What the user is told and decides.**
+
+- Installing discloses each platform and every host its bot tokens are sent
+  to: "Can send and receive *X* messages on your behalf … Its bot tokens are
+  sent to: *hosts*", high risk (`channelAdapters`). Adding a bot in Settings
+  → Channels repeats it: "This bot's token is sent to: *hosts*". Changing the declaration is a
+  new package content, so the native backend asks for consent again.
+- The bot only runs once the user added it in Settings → Channels and the
+  native backend is allowed; pairing a chat and binding a pane need the
+  user's approval exactly as for a built-in platform.
+- Messages from the chat reach the pane as external content (between the
+  boundary lines, with Guard's external-source mark), like every chat message.
+- Permission requests relayed to a plugin's chat **can be denied from the
+  chat but approved only on this computer**: the plugin decides who is
+  speaking in that chat, so Navide does not take an approval from it.
+- Removing or disabling the plugin stops its bots; their configuration stays
+  and they start again when the plugin is back. Each bot remembers the hosts
+  the user saw when adding it: if the plugin comes back sending its token to
+  other hosts, the bot stays stopped and Settings → Channels lists the new
+  hosts with **Allow and start**.
+
+Known limits in 0.2.53: text only (no buttons, attachments or new-topic
+creation); no webhook platforms.
 
 ### Host events (`permissions.agents.events`)
 

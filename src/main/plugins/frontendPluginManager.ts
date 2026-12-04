@@ -27,6 +27,7 @@ import { webPolicyDeniedMessage } from '../browserAgentStrings'
 import { composePluginFrameQuery } from './pluginContributionQuery'
 import { systemFrameUnlessMac } from '../window-controls'
 import { createHash, randomUUID } from 'node:crypto'
+import { CHANNEL_BRIDGE_INITIATOR, CHANNEL_BRIDGE_REQUEST, ChannelBridge } from './channelBridge'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -1780,6 +1781,32 @@ export class FrontendPluginManager {
    *  mini-IDE is registered here as the first built-in; third-party installs are
    *  added by {@link loadInstalledPlugins} / {@link registerDescriptor}. */
   private readonly descriptors = new Map<string, PluginLaunchDescriptor>()
+  /** 0.2.53: chat platforms registered packages provide (channelBridge.ts). */
+  private readonly channelBridge = new ChannelBridge({
+    activations: () => this.pluginBackendHost.registeredActivations(),
+    bind: async (activation) => {
+      const instanceId = randomUUID()
+      await this.pluginBackendHost.bindView({
+        pluginId: activation.pluginId,
+        packageVersion: activation.packageVersion,
+        workspaceId: 'navide-channels',
+        instanceId,
+        contributionKey: `${activation.pluginId}.channels`,
+        hostWindowId: null,
+        initiator: CHANNEL_BRIDGE_INITIATOR,
+      }, activation.packageDir)
+      return instanceId
+    },
+    unbind: (instanceId) => this.pluginBackendHost.unbindView(instanceId),
+    call: (instanceId, name, args, options) => this.pluginBackendHost.call(instanceId, name, args, options),
+    subscribe: (instanceId, event, listener, options) => this.pluginBackendHost.subscribe(instanceId, event, listener, options),
+    post: async (type, payload) => {
+      const client = this.wsClient
+      if (!client || !this.hostSessionRegistered) return null
+      const response = await client.send(type, payload, 10_000)
+      return response.ok ? response.payload : null
+    },
+  })
   /** Validated packages installed under userData/plugins, including packages
    *  with no frontend descriptor. */
   private readonly installedPackages = new Map<string, InstalledPluginPackageSummary>()
@@ -10917,6 +10944,11 @@ export class FrontendPluginManager {
       client.on(PLUGIN_STOP_REQUEST_EVENT, (payload) => {
         void this.handlePluginStopRequest(client, payload)
       })
+      client.on(CHANNEL_BRIDGE_REQUEST, (payload) => {
+        // Only the backend this Host authenticated to may drive a plugin's chat platform.
+        if (this.wsClient !== client || !this.hostSessionRegistered) return
+        void this.channelBridge.handleRequest(payload)
+      })
       client.on(PDF_RENDER_REQUEST, (payload) => {
         // Only the live client answers: a replaced one's backend is gone.
         if (this.wsClient === client) void handlePdfRenderRequest(client, payload)
@@ -11068,6 +11100,7 @@ export class FrontendPluginManager {
           } else {
             // A (re)connected backend starts with no third-party tools.
             void this.agentToolsHost?.onBackendConnected().catch(() => undefined)
+            void this.channelBridge.announce().catch(() => undefined)
           }
         }
       } catch (error) {
@@ -13774,6 +13807,7 @@ export class FrontendPluginManager {
     }
     this.pluginBackendHost.register(activation)
     this.refreshHostSessionRegistration()
+    void this.channelBridge.announce().catch(() => undefined)
   }
 
   /**
@@ -13813,6 +13847,12 @@ export class FrontendPluginManager {
     return this.pluginBackendHost.hasActivation(pluginId, packageVersion)
   }
 
+  /** The backend network port's credential resolver for plugin chat bots
+   *  (`{{secret.<ref>.<key>}}`, channelBridge.ts). */
+  channelCredentialResolver(): ChannelBridge['resolveCredentials'] {
+    return this.channelBridge.resolveCredentials
+  }
+
   /** Host-only rollback snapshot of an already approved backend registration. */
   getBackendActivation(pluginId: string, packageVersion: string): BackendPluginLaunchSpec | undefined {
     const packageDir = this.descriptors.get(pluginId)?.packageDir
@@ -13821,6 +13861,7 @@ export class FrontendPluginManager {
   }
 
   async closeBackendPlugins(): Promise<void> {
+    await this.channelBridge.reset().catch(() => undefined)
     for (const calls of this.pendingBackendCalls.values()) {
       for (const controller of calls.values()) controller.abort()
     }
@@ -15722,6 +15763,7 @@ export class FrontendPluginManager {
         this.webViewRegistry?.destroyPlugin(pluginId)
         await this.pluginBackendHost.revokePackageVersion(pluginId, packageVersion)
         if (hadActivation) this.refreshHostSessionRegistration()
+        if (hadActivation) void this.channelBridge.announce().catch(() => undefined)
       })
       this.packageRevocationTasks.set(key, task)
       try {

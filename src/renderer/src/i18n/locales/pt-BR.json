@@ -10343,6 +10343,11 @@
       "desc": "Desativar esta opção desconecta todas as plataformas imediatamente."
     },
     "single-receiver-hint": "Este bot só pode entregar mensagens a um programa. Se o Claude Code --channels ou outro programa de bot também o usar, os dois vão roubar as mensagens um do outro.",
+    "plugin-hint": "Fornecido pelo plugin do Navide {plugin}, que envia e recebe as mensagens deste bot em seu nome. O que chega é marcado como conteúdo externo, e pedidos de permissão só podem ser aprovados neste computador. O token deste bot é enviado para: {hosts}.",
+    "plugin-hosts": {
+      "changed": "O plugin do Navide agora envia o token deste bot para: {hosts}. Ele só inicia depois que você permitir esses hosts.",
+      "confirm": "Permitir e iniciar"
+    },
     "section": {
       "platforms": "Plataformas"
     },
@@ -11941,6 +11946,7 @@
       "agentNotify": "Pode enviar notificações aos painéis de agente deste projeto quando você ativar nas Configurações; chegam como dados, nunca como instruções",
       "gitAccounts": "Pode fazer push e pull com as contas do Git salvas no Navide depois que você permitir cada conta; o Navide envia as solicitações, então ele nunca vê o token",
       "share": "Pode publicar documentos de plano deste projeto pela sua conta do Navide Cloud e enviar os links para seus chats; o Navide pergunta antes de cada publicação e mostra o que a verificação de credenciais encontrou",
+      "channelAdapters": "Pode enviar e receber mensagens do {platforms} em seu nome: entrega as mensagens do chat aos painéis de agente que você vincular e lê o que esses painéis respondem. Ele decide quem está falando nesses chats, então pedidos de permissão não podem ser aprovados por eles. Os tokens dos bots são enviados para: {hosts}",
       "secrets": "Guarda as próprias chaves de API e tokens criptografados neste computador; o Navide nunca os envia nem os mostra",
       "ui": "Mostra visualizações próprias",
       "agentTools": "Oferece ferramentas que os agents podem chamar ({read} somente leitura, {write} de escrita)",

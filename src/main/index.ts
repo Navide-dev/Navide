@@ -1533,6 +1533,9 @@ const thirdPartyBackends = new ThirdPartyBackendController({
     }
   },
 })
+// 0.2.53: {{secret.<ref>.<key>}} in a backend's network request is a plugin
+// chat bot's credential, filled only for that bot's declared hosts.
+frontendPluginManager.setBackendNetworkCredentialResolver(frontendPluginManager.channelCredentialResolver())
 frontendPluginManager.setThirdPartyBackendAdmitter((activation, workspacePath, instanceId) =>
   isThirdPartyLaunchSpec(activation)
     ? thirdPartyBackends.admit(activation, workspacePath, { instanceId })

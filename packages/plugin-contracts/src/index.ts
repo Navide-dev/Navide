@@ -16,6 +16,7 @@ import type { SecretsParams, SecretsResults } from './secrets.js'
 import type { AgentNotifyParams, AgentNotifyResults } from './agentNotify.js'
 import type { EditorPreferenceParams, EditorPreferenceResults, EditorPreferenceEvents } from './editorPreferences.js'
 import type { FilePickerRequest } from './filePicker.js'
+import { parseChannelAdapters, type PluginChannelAdapter } from './channelAdapters.js'
 export { validFilePickerRequest } from './filePicker.js'
 export type { FilePickerRequest, FilePickerSearch, FilePickerTarget } from './filePicker.js'
 
@@ -31,6 +32,7 @@ export * from './plugins.js'
 export * from './web.js'
 export * from './secrets.js'
 export * from './agentNotify.js'
+export * from './channelAdapters.js'
 export * from './editorPreferences.js'
 export * from './staticScan.js'
 export { agentToolViewId, AGENT_TOOL_VIEW_METHOD_PREFIX, deriveAgentToolPrefix, validateAgentTools } from './agentToolsValidation.js'
@@ -305,6 +307,9 @@ export type PluginManifestV2 = {
      *  and runs in the sandbox as before. Grants nothing to such a package, so
      *  it is not part of the consent digest. */
     sandbox?: PluginManifestV2BackendSandbox
+    /** API 1.5.0 / Navide 0.2.53+: chat platforms this backend speaks for
+     *  Navide's chat channels (see channelAdapters.ts). */
+    channelAdapters?: PluginChannelAdapter[]
   }
   /** 0.2.53: plain text for AI agents, appended to the Navide MCP server
    *  instructions after the core text, under a label naming this plugin, while
@@ -969,7 +974,7 @@ export type PluginManifestV2BackendSandbox = (typeof BACKEND_SANDBOX_REQUESTS)[n
 
 function parseBackend(value: unknown): PluginManifestV2['backend'] {
   const backend = assertObject(value, 'manifest backend')
-  assertOnlyKeys(backend, ['entry', 'protocolVersion', 'activation', 'methods', 'events', 'agentTools', 'provides', 'sandbox'], 'manifest backend')
+  assertOnlyKeys(backend, ['entry', 'protocolVersion', 'activation', 'methods', 'events', 'agentTools', 'provides', 'sandbox', 'channelAdapters'], 'manifest backend')
   const entry = safePath(required(backend, 'entry', 'manifest backend'), 'manifest backend.entry')
   const filename = entry.slice(entry.lastIndexOf('/') + 1).toLowerCase()
   const extension = filename.slice(filename.lastIndexOf('.'))
@@ -1421,6 +1426,15 @@ export function parseManifestV2(raw: unknown): PluginManifestV2 {
   const backend = manifest.backend === undefined ? undefined : parseBackend(manifest.backend)
   if (permissions.network?.backend && backend === undefined) {
     fail('manifest permissions.network.backend needs a backend; a package without one has no backend to connect')
+  }
+  if (backend && isRecord(manifest.backend) && manifest.backend.channelAdapters !== undefined) {
+    const network = permissions.network as { hosts?: string[]; backend?: unknown } | undefined
+    backend.channelAdapters = parseChannelAdapters(manifest.backend.channelAdapters, {
+      methods: backend.methods,
+      events: backend.events,
+      networkHosts: network?.hosts,
+      networkBackend: network?.backend === true,
+    }, fail)
   }
   const declaredCommands = isRecord(manifest.contributes) ? manifest.contributes.commands : undefined
   if (contributes && declaredCommands !== undefined) {

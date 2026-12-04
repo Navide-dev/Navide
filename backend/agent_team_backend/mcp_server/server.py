@@ -2552,10 +2552,10 @@ def _is_group_target(to: str) -> bool:
 
 def _is_chat_target(to: str) -> bool:
     """A chat sender (`telegram:alice`), as the window's isChannelTarget reads it."""
-    from agent_team_backend.channels.registry import PLATFORMS
+    from agent_team_backend.channels.registry import PLATFORMS, is_plugin_platform
 
     platform, sep, _ = (to or "").strip().partition(":")
-    return bool(sep) and platform in PLATFORMS
+    return bool(sep) and (platform in PLATFORMS or is_plugin_platform(platform))
 
 
 async def _send_to_group(

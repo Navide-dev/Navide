@@ -30,7 +30,7 @@ from .. import prompt_skills
 from ..db_executor import run_in_db_thread
 from . import redact
 from .base import Location
-from .registry import PLATFORMS
+from .registry import PLATFORMS, is_plugin_platform
 from .store import DEFAULT_VERBOSITY, VERBOSITIES, Binding
 from .text import chunk_for
 
@@ -325,7 +325,11 @@ _STATUS_WORDS = {  # display status -> its STRINGS key
     "running": "status_running", "starting": "status_running", "awaiting": "status_awaiting",
     "idle": "status_idle", "exited": "status_ended", "stopped": "status_ended", "error": "status_error",
 }
-_PLATFORM_PREFIXES = tuple(f"{p}:" for p in PLATFORMS)
+def _is_chat_sender(sender: str) -> bool:
+    """``<platform>:<user>``; a plugin platform (``ext.<plugin>.<adapter>:alice``) counts
+    only when the part before the colon is a whole plugin platform id."""
+    platform, sep, _user = sender.partition(":")
+    return bool(sep) and (platform in PLATFORMS or is_plugin_platform(platform))
 
 
 # --- pure helpers --------------------------------------------------------------
@@ -805,7 +809,7 @@ class Mirror:
             content = str(row.get("content") or "")
             if not uid or uid in self._rows_seen or not content or row.get("kind") \
                     or str(row.get("status") or "") in ("failed", "cancelled") \
-                    or sender.startswith(_PLATFORM_PREFIXES):
+                    or _is_chat_sender(sender):
                 continue
             self._rows_seen[uid] = None
             while len(self._rows_seen) > ROW_SEEN_MAX:
