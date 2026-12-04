@@ -163,6 +163,20 @@ describe('resolveBackendSandbox', () => {
     expect(createHostSandboxProbe('win32').sandboxExec()).toBeNull()
   })
 
+  it('treats a Windows helper lookup that throws as a missing helper, not a rejected ready()', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const run = vi.fn(async () => true)
+    const host = createHostSandboxProbe('win32', {
+      windowsHelperPath: () => { throw new TypeError('app.getAppPath is not a function') },
+      windowsProbeDir: 'C:\\p',
+    }, run)
+    await expect(host.ready?.()).resolves.toBeUndefined()
+    expect(host.windowsSandbox?.()).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('navide-sandbox.exe is missing from this build'))
+    warn.mockRestore()
+  })
+
   it('probes the Windows helper only on Windows, and only with a helper and a probe directory', async () => {
     const windowsHelperPath = vi.fn(() => HELPER)
     const run = vi.fn(async () => true)
