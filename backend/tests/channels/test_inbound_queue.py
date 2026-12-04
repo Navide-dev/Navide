@@ -46,7 +46,29 @@ async def _restarted(tmp_path, old: Env) -> Env:
 async def test_a_delivered_message_leaves_no_row(env: Env) -> None:
     await env.inbound("hello")
     assert [d[1] for d in env.fake.delivered] == ["hello"]
-    assert _rows(env) == []
+    assert len(_rows(env)) == 1  # handed over, still waiting its turn in the pane
+    env.fake.verdicts["k1"] = {"status": "delivered"}
+    await _until(lambda: _rows(env) == [])
+
+
+async def test_queued_messages_survive_a_restart_and_go_in_in_order(tmp_path) -> None:
+    first = Env(tmp_path)
+    await first.m.start()
+    assert (await first.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    first.store.add_allow("telegram", "7", "alice", 1)
+    first.store.bind("pane-1", Location("telegram", "default", "-100", "50", "api"))
+    texts = [f"queued {n}" for n in range(25)]
+    for text in texts:
+        await first.inbound(text)
+    first.fake.verdicts["k1"] = {"status": "delivered"}  # only the first reached the CLI
+    await _until(lambda: len(_rows(first)) == len(texts) - 1)
+    e = await _restarted(tmp_path, first)
+    try:
+        await _until(lambda: len(e.fake.delivered) == len(texts) - 1)
+        assert [d[1] for d in e.fake.delivered] == texts[1:]
+    finally:
+        await e.m.stop()
+        e.db.close()
 
 
 async def test_a_message_not_yet_delivered_survives_a_restart(tmp_path, monkeypatch) -> None:
@@ -63,8 +85,8 @@ async def test_a_message_not_yet_delivered_survives_a_restart(tmp_path, monkeypa
     try:
         await _until(lambda: e.fake.delivered)
         assert [d[1] for d in e.fake.delivered] == ["before the crash"]
-        await e.m.wait_idle()
-        assert _rows(e) == []
+        e.fake.verdicts["k1"] = {"status": "delivered"}  # its row stays until the pane has it
+        await _until(lambda: _rows(e) == [])
     finally:
         await e.m.stop()
         e.db.close()
@@ -105,8 +127,8 @@ async def test_an_expired_login_queues_the_message_tells_the_chat_and_sends_it_a
     await _until(lambda: len(env.fake.delivered) == 2)
     assert [d[1] for d in env.fake.delivered] == ["check kling usage", "and a report"]
     await _until(lambda: _said(env, "登入已恢復，已補送"))
-    await env.m.wait_idle()
-    assert _rows(env) == []
+    env.fake.verdicts.update({"k1": {"status": "delivered"}, "k2": {"status": "delivered"}})
+    await _until(lambda: _rows(env) == [])
 
 
 async def test_a_message_held_for_an_expired_login_survives_a_restart(tmp_path) -> None:
@@ -122,8 +144,8 @@ async def test_a_message_held_for_an_expired_login_survives_a_restart(tmp_path) 
     try:
         await _until(lambda: e.fake.delivered)
         assert [d[1] for d in e.fake.delivered] == ["held across a restart"]
-        await e.m.wait_idle()
-        assert _rows(e) == []
+        e.fake.verdicts["k1"] = {"status": "delivered"}
+        await _until(lambda: _rows(e) == [])
     finally:
         await e.m.stop()
         e.db.close()
@@ -157,8 +179,8 @@ async def test_a_message_queued_over_ten_minutes_for_a_login_goes_in_anyway(cloc
     await _until(lambda: e.fake.delivered)
     assert [d[1] for d in e.fake.delivered] == ["stuck behind a login"]
     await _until(lambda: _said(e, "已直接送出，CLI 可能需要重新登入"))
-    await e.m.wait_idle()
-    assert _rows(e) == []
+    e.fake.verdicts["k1"] = {"status": "delivered"}
+    await _until(lambda: _rows(e) == [])
 
 
 async def test_an_unsupported_kind_is_told_to_the_chat_and_never_reaches_the_pane(env: Env, caplog) -> None:

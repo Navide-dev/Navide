@@ -97,7 +97,10 @@ _CALLBACK_COMMANDS = {CANCEL_CALLBACK: "/cancel", STOP_CALLBACK: "stop", RESUME_
                       UNLINK_CALLBACK: "/unlink", UNLINK_CONFIRM_CALLBACK: "/unlink_confirm",
                       QUEUE_SWITCH_CALLBACK: "/switch_send", STATUS_CALLBACK: "/status"}
 DEDUP_MAX = 5000
-MAX_QUEUED_PER_PANE = 20
+# Chat messages waiting in one pane before the chat is told how many: a pane takes them one
+# turn at a time, so with ten ahead the last waits through ten turns, long enough that the
+# chat should hear it is waiting, not lost. Said once until that pane's chat queue empties.
+BACKLOG_NOTICE_AT = 10
 # A person's own cap on lines into one pane. Chat deliveries skip the window's agent-to-agent
 # loop guard (5 per pair per minute), which refused a person's sixth short line in a row.
 CHAT_RATE_MAX = 30
@@ -195,10 +198,9 @@ MSG_APPROVE_SEND_FIRST = _ZH["approve_send_first"]
 MSG_CHAT_TAKEN = _ZH["chat_taken"]
 MSG_LOGIN_PANE = _ZH["login_pane"]
 MSG_UNBOUND_CLOSED = _ZH["unbound_closed"]
-MSG_QUEUE_FULL = _ZH["queue_full"]
 MSG_NOT_DELIVERED = _ZH["not_delivered"]
 MSG_RESEND_EXPIRED = _ZH["resend_expired"]
-MSG_QUEUE_OVERFLOW = _ZH["queue_overflow"]
+MSG_BACKLOG = _ZH["backlog"]
 MSG_SWITCH_NO_HEADROOM = _ZH["switch_no_headroom"]
 MSG_CHAT_RATE = _ZH["chat_rate"]
 MSG_EMPTY_REPLY = _ZH["empty_reply"]
@@ -616,6 +618,7 @@ class ChannelManager:
         self._hook_replied: dict[str, deque[tuple[float, str]]] = {}
         self._queued: dict[str, set[str]] = {}  # pane_id -> msg_keys still queued
         self._queued_loc: dict[str, str] = {}  # msg_key -> the chat location that sent it
+        self._backlog_told: set[str] = set()  # panes whose chat was told its backlog
         self._chat_sends: dict[tuple[str, str], list[float]] = {}  # (pane_id, sender_id) -> send times
         self._last_status: dict[BotKey, dict[str, Any]] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -1603,6 +1606,8 @@ class ChannelManager:
         self._drop_held(pane_id)
         if removed:
             # What was kept for the chat's wake goes with the binding it was kept for.
+            await self._finish_inbound(tuple(i for _, m in self._wake_kept.get(removed.location().key(), [])
+                                             for i in m.inbound_ids))
             self._set_kept(removed.location().key(), [])
             self._forget_lost(removed.location().key())
             await self.mirror.release_children(pane_id)
@@ -2608,7 +2613,7 @@ class ChannelManager:
             if wake_asked:
                 await self._reply(msg, wake.text(lang, "already_online"))
             # A new message follows unless this was a wake: it keeps its place in the queue.
-            await self._deliver_kept(msg, binding, pane_id, lang, reserve=0 if wake_asked else 1)
+            await self._deliver_kept(msg, binding, pane_id, lang)
             if wake_asked:
                 self._not_to_pane(msg, "a wake")
                 return
@@ -2695,13 +2700,10 @@ class ChannelManager:
         key = binding.location().key()
         kept = await self._live_kept(msg, key, lang)
         kept.append((self._clock(), msg))
-        if len(kept) > wake.STASH_MAX:
-            dropped, kept = kept[:-wake.STASH_MAX], kept[-wake.STASH_MAX:]
-            await self._reply(msg, wake.text(lang, "not_sent_overflow", max=wake.STASH_MAX, count=len(dropped),
-                                             items=_previews(dropped)))
+        self._park(msg)  # its channel_inbound row stays: a restart keeps it for the wake
         self._set_kept(key, kept)
-        await self._reply(msg, wake.text(lang, "offline_wake", max=wake.STASH_MAX,
-                                         minutes=int(wake.STASH_TTL_S // 60)), buttons=offer, typed_hint=hint)
+        await self._reply(msg, wake.text(lang, "offline_wake", minutes=int(wake.STASH_TTL_S // 60)),
+                          buttons=offer, typed_hint=hint)
 
     async def _wake(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool = False) -> None:
         """Wake the binding's pane back onto its conversation, or (``fresh``) open a new
@@ -2733,7 +2735,7 @@ class ChannelManager:
             await run_in_db_thread(self.store.rename_pane, binding.pane_id, open_pane)
             await self._changed()
             await self._reply(msg, wake.text(lang, "moved_to_open", name=str(result.get("open_pane_name") or open_pane)))
-            await self._deliver_kept(msg, self._binding_for(msg) or binding, open_pane, lang, reserve=0)
+            await self._deliver_kept(msg, self._binding_for(msg) or binding, open_pane, lang)
             return
         if not result.get("ok"):
             code = str(result.get("code") or "")
@@ -2756,24 +2758,15 @@ class ChannelManager:
                           else wake.text(lang, woke))
         if result.get("paid"):
             await self._reply(msg, wake.text(lang, "woke_paid"))
-        await self._deliver_kept(msg, current, pane_id, lang, reserve=0)
+        await self._deliver_kept(msg, current, pane_id, lang)
 
     def _set_kept(self, key: str, kept: list[tuple[float, InboundMessage]]) -> None:
-        """Keep ``kept`` for ``key`` (none: forget it), with previews saved so a restart can say
-        which were lost."""
+        """Keep ``kept`` for ``key`` (none: forget it). Each one's channel_inbound row is parked,
+        so a restart replays it into the same wait instead of losing it."""
         if kept:
             self._wake_kept[key] = kept
         else:
             self._wake_kept.pop(key, None)
-        try:
-            saved = self.store.kept_previews()
-            if kept:
-                saved[key] = [_preview(m) for _, m in kept]
-            else:
-                saved.pop(key, None)
-            self.store.set_kept_previews(saved)
-        except Exception as exc:  # noqa: BLE001 — the messages are still kept in memory
-            log.warning("channels: saving the kept messages of %s failed: %s", key, exc)
 
     async def _live_kept(self, msg: InboundMessage, key: str, lang: str) -> list[tuple[float, InboundMessage]]:
         """What is kept for ``key`` and still within its TTL; the chat is told which expired."""
@@ -2784,22 +2777,17 @@ class ChannelManager:
             self._set_kept(key, kept)
             await self._reply(msg, wake.text(lang, "not_sent_expired", minutes=int(wake.STASH_TTL_S // 60),
                                              count=len(expired), items=_previews(expired)))
+            await self._finish_inbound(tuple(i for _, m in expired for i in m.inbound_ids))
         return kept
 
-    async def _deliver_kept(self, msg: InboundMessage, binding: Binding, pane_id: str, lang: str, *,
-                            reserve: int) -> None:
-        """Send in, in order, what was kept for the binding while its pane was not online, as
-        far as the pane's queue takes (``reserve`` slots stay for what follows); the chat is
-        told which did not fit."""
+    async def _deliver_kept(self, msg: InboundMessage, binding: Binding, pane_id: str, lang: str) -> None:
+        """Send in, in order, what was kept for the binding while its pane was not online,
+        before what follows; each row stays until the pane has it (``_deliver``)."""
         key = binding.location().key()
         kept = await self._live_kept(msg, key, lang)
         self._set_kept(key, [])
-        room = max(MAX_QUEUED_PER_PANE - len(self._queued.get(pane_id, ())) - reserve, 0)
-        fits, over = kept[:room], kept[room:]
-        for _kept_at, kept_msg in fits:
-            await self._deliver(kept_msg, binding, pane_id)
-        if over:
-            await self._reply(msg, wake.text(lang, "not_sent_queue_full", count=len(over), items=_previews(over)))
+        for _kept_at, kept_msg in kept:
+            await self._settle(kept_msg, lambda m=kept_msg: self._deliver(m, binding, pane_id, fresh=False))
 
     def _adopt_lost_kept(self) -> None:
         """At start: what was kept for a wake when the backend last stopped is gone. Hold its
@@ -2954,9 +2942,6 @@ class ChannelManager:
         prompt with its own buttons as the old warning did, plus a withdraw button."""
         lang = prompt_skills.language(await self._ui_settings())
         kept = self._prompt_held.setdefault(pane_id, [])
-        if len(kept) >= held.HELD_MAX:
-            await self._reply(msg, held.text(lang, "held_full", max=held.HELD_MAX))
-            return
         kept.append((self._clock() if since is None else since, msg, binding))
         self._park(msg)
         if pane_id not in self._held_watching:
@@ -3035,7 +3020,7 @@ class ChannelManager:
             # kept: what the chat may no longer send is not sent for it now.
             await self._tell_held([(since, msg, binding)], lang, "revoked")
             return
-        if await self._deliver(msg, binding, pane_id, held_since=since):
+        if await self._deliver(msg, binding, pane_id, held_since=since, fresh=False):
             await self._reply(msg, held.text(lang, "sent", items=wake.quoted([_preview(msg)])))
 
     async def _tell_held(self, dropped: list[tuple[float, InboundMessage, Binding]], lang: str, key: str,
@@ -3632,25 +3617,20 @@ class ChannelManager:
             author == msg.sender_id or self.gate.is_allowed(msg.platform, author, msg.account)))
 
     async def _deliver(self, msg: InboundMessage, binding: Binding, pane_id: str, *,
-                       held_since: float | None = None, past_login: bool = False) -> bool:
+                       held_since: float | None = None, past_login: bool = False, fresh: bool = True) -> bool:
         """True when the text went to the pane; every refusal has already been replied to.
-        ``held_since``: a kept message sent in after a prompt, kept since then."""
+        ``held_since``: a kept message sent in after a prompt, kept since then. ``fresh``: just
+        sent from the chat; one kept earlier (a wake, a prompt, a login) is not rate-limited
+        again when it goes in, or a burst of them would drop the ones it already took."""
         if await self._held_by_prompt(msg, pane_id, binding, held_since):
             return False
         if not past_login and await self._held_by_cli(msg, pane_id, binding):
             return False
         queued = self._queued.setdefault(pane_id, set())
-        if len(queued) >= MAX_QUEUED_PER_PANE:
-            log.info("channels: %s -> pane %s: not delivered: queue full", _loc_log(msg), pane_id)
-            lang = await self._lang()
-            buttons = [*queue_full_buttons(lang), *([self.resend_buttons.button(msg.location_key(), msg.text, lang)]
-                                                    if msg.text else [])]
-            await self._reply(msg, notices.text(lang, "queue_full"), buttons=buttons)
-            return False
         now = self._clock()
         sends = [t for t in self._chat_sends.get((pane_id, msg.sender_id), []) if now - t < CHAT_RATE_WINDOW_S]
         self._chat_sends[(pane_id, msg.sender_id)] = sends
-        if len(sends) >= CHAT_RATE_MAX:
+        if fresh and len(sends) >= CHAT_RATE_MAX:
             wait = math.ceil(sends[0] + CHAT_RATE_WINDOW_S - now)
             log.info("channels: %s -> pane %s: not delivered: rate limit", _loc_log(msg), pane_id)
             await self._reply(msg, notices.text(await self._lang(), "chat_rate", max=CHAT_RATE_MAX, wait=wait))
@@ -3699,8 +3679,23 @@ class ChannelManager:
             pending.status_id = await self._reply(msg, notices.text(lang, "received_busy"), buttons=busy_buttons(lang))
         queued.add(msg_key)
         self._queued_loc[msg_key] = msg.location_key()
-        self._spawn(self._watch_delivery(pane_id, msg_key, pending, resend=(msg.location_key(), text)))
+        # Its channel_inbound row stays until the pane has it: a restart before then sends it again.
+        self._park(msg)
+        if len(queued) >= BACKLOG_NOTICE_AT:
+            await self._tell_backlog(msg, pane_id)
+        self._spawn(self._watch_delivery(pane_id, msg_key, pending, resend=(msg.location_key(), text),
+                                         ids=msg.inbound_ids))
         return True
+
+    async def _tell_backlog(self, msg: InboundMessage, pane_id: str) -> None:
+        """Once per backlog: how many chat messages wait for ``pane_id``, all still going in."""
+        if pane_id in self._backlog_told:
+            return
+        self._backlog_told.add(pane_id)
+        lang = await self._lang()
+        await self._reply(msg, notices.text(lang, "backlog", name=self._pane_name(pane_id),
+                                            n=len(self._queued.get(pane_id, ()))),
+                          buttons=queue_full_buttons(lang))
 
     async def _cli_login_expired(self, pane_id: str) -> bool:
         try:
@@ -3720,10 +3715,6 @@ class ChannelManager:
         kept = self._cli_held.setdefault(pane_id, [])
         agent = self._seams.pane_agent(pane_id)
         agent = "Claude" if agent in ("", "claude") else agent
-        if len(kept) >= inbound.CLI_HELD_MAX:
-            log.info("channels: %s -> pane %s: not kept: login expired, queue full", _loc_log(msg), pane_id)
-            await self._reply(msg, inbound.text(lang, "login_full", agent=agent, max=inbound.CLI_HELD_MAX))
-            return True
         kept.append((self._clock(), msg, binding))
         self._park(msg)
         log.info("channels: %s -> pane %s: kept: its CLI reports an expired login", _loc_log(msg), pane_id)
@@ -3777,7 +3768,7 @@ class ChannelManager:
                 or not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
             await self._tell_cli_held([(0.0, msg, binding)], lang, "revoked")
             return
-        if await self._deliver(msg, binding, pane_id, past_login=anyway):
+        if await self._deliver(msg, binding, pane_id, past_login=anyway, fresh=False):
             key = "sent_anyway" if anyway else "sent"
             await self._reply(msg, inbound.text(lang, key, items=wake.quoted([_preview(msg)]),
                                                 minutes=int(inbound.CLI_HELD_MAX_WAIT_S // 60)))
@@ -5048,13 +5039,14 @@ class ChannelManager:
             await self._share_notice(loc, share_cmds.opened_text(lang, link, opens))
 
     async def _watch_delivery(self, pane_id: str, msg_key: str, pending: _Pending,
-                              resend: tuple[str, str] | None = None) -> None:
+                              resend: tuple[str, str] | None = None, ids: tuple[int, ...] = ()) -> None:
         """Follow one message into the pane. ``resend``: (location key, text) the failure
-        notice offers to send again."""
+        notice offers to send again. ``ids``: its channel_inbound rows, deleted once it is
+        settled; a stop (cancel) keeps them for the next start to send again."""
         adapter = self._adapters.get((pending.loc.platform, pending.loc.account))
         started = self._clock()
         held_notice = False
-        overflow_notice = False
+        cancelled = False
         try:
             while True:
                 verdict = await self._seams.await_verdict(msg_key, VERDICT_POLL_S)
@@ -5078,12 +5070,13 @@ class ChannelManager:
                     return
                 age = self._clock() - started
                 hold = (verdict.get("hold") or {}).get("key") or ""
-                if adapter is not None and hold == "queue-full" and not overflow_notice:
-                    # Kept past the window's queue cap rather than refused: said once.
-                    overflow_notice = True
+                if adapter is not None and hold == "queue-full" and pane_id not in self._backlog_told:
+                    # Kept past the window's queue cap rather than refused: said once per backlog.
+                    self._backlog_told.add(pane_id)
                     lang = await self._lang()
                     await self._notice(adapter, pending.loc,
-                                       notices.text(lang, "queue_overflow", name=self._pane_name(pane_id)),
+                                       notices.text(lang, "backlog", name=self._pane_name(pane_id),
+                                                    n=len(self._queued.get(pane_id, ()))),
                                        buttons=queue_full_buttons(lang))
                 if adapter is not None and not held_notice:
                     if hold in HOLD_FAILURE_KEYS and age >= HOLD_FAILURE_AFTER_S:
@@ -5097,19 +5090,27 @@ class ChannelManager:
                         held_notice = True
                         await self._notice(adapter, pending.loc, notices.text(
                             await self._lang(), "queued_long", minutes=int(age // 60), hold=hold or "queued"))
-                if age >= VERDICT_WATCH_MAX_S or verdict.get("unknown"):
+                # A message still waiting its turn is followed for as long as it waits: no
+                # cap on the queue means no cap on how long the last one may wait.
+                if verdict.get("unknown") or (age >= VERDICT_WATCH_MAX_S and status != "queued"):
                     return
                 # await_verdict only parks while the status is "queued"; any
                 # other status comes straight back, and the loop must not spin.
                 if status != "queued":
                     await asyncio.sleep(VERDICT_POLL_S)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
         finally:
             q = self._queued.get(pane_id)
             if q is not None:
                 q.discard(msg_key)
                 if not q:
                     self._queued.pop(pane_id, None)
+                    self._backlog_told.discard(pane_id)
             self._queued_loc.pop(msg_key, None)
+            if not cancelled:
+                await self._finish_inbound(ids)
 
     def _pane_name(self, pane_id: str) -> str:
         """The pane's name as Navide shows it, or its id when the directory does not know it."""

@@ -10,7 +10,6 @@ from typing import Any
 
 from .base import InboundAttachment, InboundMessage
 
-CLI_HELD_MAX = 20  # kept per pane while its CLI cannot take a prompt
 CLI_PROBE_EVERY_S = 5.0  # how often a pane with kept messages is asked whether its CLI is back
 CLI_PROBE_TIMEOUT_S = 2.0  # a window that does not answer in time never holds a message
 CLI_HELD_MAX_WAIT_S = 600.0  # past this a queued message goes in anyway, the chat told
@@ -19,7 +18,6 @@ REPLAY_MAX_AGE_S = 24 * 3600.0  # an unsettled message older than this is report
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
         "login_held": "📥 已收下（第 {n} 則）：這個分格的 {agent} 目前回報登入過期，訊息已排隊，恢復登入後會自動送進去",
-        "login_full": "⚠️ 這個分格的 {agent} 回報登入過期，已排隊 {max} 則、沒有空位，這則沒有收下；請在電腦上重新登入後再傳",
         "sent": "↪ 登入已恢復，已補送：{items}",
         "sent_anyway": "↪ 排隊超過 {minutes} 分鐘，已直接送出，CLI 可能需要重新登入：{items}",
         "gone": "⚠️ 分格已不在線上，等登入恢復時排隊的這 {count} 則沒有送出：{items}。請重送",
@@ -29,7 +27,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "en-US": {
         "login_held": "📥 Got it (#{n}): this pane's {agent} reports an expired login; the message is queued and sent in once it is signed in again",
-        "login_full": "⚠️ This pane's {agent} reports an expired login and already queues {max} messages, so this one was not kept; sign in again on the computer, then resend",
         "sent": "↪ Signed in again; sent in now: {items}",
         "sent_anyway": "↪ Queued for over {minutes} minutes, so sent in anyway; the CLI may need to sign in again: {items}",
         "gone": "⚠️ The pane is no longer online; these {count} message(s) queued while its login was expired were not sent: {items}. Please resend",
@@ -39,7 +36,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "ja-JP": {
         "login_held": "📥 受け取りました（{n} 件目）：この pane の {agent} はログイン期限切れと報告しています。メッセージは待機列に入れ、再ログイン後に自動で送ります",
-        "login_full": "⚠️ この pane の {agent} はログイン期限切れで、すでに {max} 件が待機中のため、このメッセージは預かれませんでした。パソコンで再ログインしてから送り直してください",
         "sent": "↪ 再ログインしたので送りました：{items}",
         "sent_anyway": "↪ {minutes} 分以上待機したため、そのまま送りました。CLI の再ログインが必要かもしれません：{items}",
         "gone": "⚠️ pane がオフラインになったため、ログイン復旧待ちのこの {count} 件は送られませんでした：{items}。送り直してください",
@@ -49,7 +45,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "zh-CN": {
         "login_held": "📥 已收下（第 {n} 条）：这个分格的 {agent} 目前报告登录已过期，消息已排队，重新登录后会自动发送",
-        "login_full": "⚠️ 这个分格的 {agent} 报告登录已过期，已排队 {max} 条、没有空位，这条没有收下；请在电脑上重新登录后再发",
         "sent": "↪ 已重新登录，已补发：{items}",
         "sent_anyway": "↪ 排队超过 {minutes} 分钟，已直接发送，CLI 可能需要重新登录：{items}",
         "gone": "⚠️ 分格已不在线，等待登录恢复时排队的这 {count} 条没有发送：{items}。请重发",
@@ -59,7 +54,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "ko-KR": {
         "login_held": "📥 받았어요({n}번째): 이 pane의 {agent}이(가) 로그인 만료를 알리고 있어요. 메시지는 대기열에 넣었고, 다시 로그인하면 자동으로 보낼게요",
-        "login_full": "⚠️ 이 pane의 {agent}이(가) 로그인 만료 상태이고 이미 {max}개가 대기 중이라 이 메시지는 받지 못했어요. 컴퓨터에서 다시 로그인한 뒤 보내 주세요",
         "sent": "↪ 다시 로그인되어 지금 보냈어요: {items}",
         "sent_anyway": "↪ {minutes}분 넘게 대기해서 그대로 보냈어요. CLI에 다시 로그인해야 할 수도 있어요: {items}",
         "gone": "⚠️ pane이 더 이상 온라인이 아니라서, 로그인 복구를 기다리며 대기한 {count}개는 보내지지 않았어요: {items}. 다시 보내 주세요",
@@ -69,7 +63,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "es-ES": {
         "login_held": "📥 Recibido (n.º {n}): {agent} en este pane indica que su sesión caducó; el mensaje queda en cola y se enviará al volver a iniciar sesión",
-        "login_full": "⚠️ {agent} en este pane indica que su sesión caducó y ya hay {max} mensajes en cola, así que este no se guardó; vuelve a iniciar sesión en el ordenador y reenvíalo",
         "sent": "↪ Sesión iniciada de nuevo; enviado ahora: {items}",
         "sent_anyway": "↪ Llevaba más de {minutes} minutos en cola, así que se envió igualmente; puede que el CLI necesite volver a iniciar sesión: {items}",
         "gone": "⚠️ El pane ya no está en línea; estos {count} mensajes en cola mientras la sesión estaba caducada no se enviaron: {items}. Vuelve a enviarlos",
@@ -79,7 +72,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "fr-FR": {
         "login_held": "📥 Reçu (n° {n}) : {agent} dans ce pane signale une session expirée ; le message est mis en file et sera envoyé une fois la connexion rétablie",
-        "login_full": "⚠️ {agent} dans ce pane signale une session expirée et {max} messages sont déjà en file, celui-ci n’a donc pas été conservé ; reconnectez-vous sur l’ordinateur, puis renvoyez-le",
         "sent": "↪ Connexion rétablie ; envoyé maintenant : {items}",
         "sent_anyway": "↪ En file depuis plus de {minutes} minutes, envoyé quand même\xa0; le CLI doit peut-être se reconnecter\xa0: {items}",
         "gone": "⚠️ Le pane n’est plus en ligne ; ces {count} message(s) mis en file pendant la session expirée n’ont pas été envoyés : {items}. Renvoyez-les",
@@ -89,7 +81,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "de-DE": {
         "login_held": "📥 Erhalten (Nr. {n}): {agent} in diesem pane meldet eine abgelaufene Anmeldung; die Nachricht ist eingereiht und wird nach der erneuten Anmeldung gesendet",
-        "login_full": "⚠️ {agent} in diesem pane meldet eine abgelaufene Anmeldung und hat bereits {max} Nachrichten eingereiht, daher wurde diese nicht angenommen; bitte am Computer neu anmelden und dann erneut senden",
         "sent": "↪ Wieder angemeldet; jetzt gesendet: {items}",
         "sent_anyway": "↪ Über {minutes} Minuten eingereiht, daher trotzdem gesendet; die CLI muss sich eventuell neu anmelden: {items}",
         "gone": "⚠️ Das pane ist nicht mehr online; diese {count} während der abgelaufenen Anmeldung eingereihten Nachricht(en) wurden nicht gesendet: {items}. Bitte erneut senden",
@@ -99,7 +90,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "pt-BR": {
         "login_held": "📥 Recebido (nº {n}): o {agent} deste pane informa que o login expirou; a mensagem está na fila e será enviada assim que o login for refeito",
-        "login_full": "⚠️ O {agent} deste pane informa que o login expirou e já há {max} mensagens na fila, então esta não foi guardada; faça login de novo no computador e reenvie",
         "sent": "↪ Login refeito; enviado agora: {items}",
         "sent_anyway": "↪ Na fila por mais de {minutes} minutos, então foi enviado mesmo assim; o CLI pode precisar fazer login de novo: {items}",
         "gone": "⚠️ O pane não está mais online; estas {count} mensagem(ns) na fila durante o login expirado não foram enviadas: {items}. Envie de novo",
@@ -109,7 +99,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "ru-RU": {
         "login_held": "📥 Получено (№ {n}): {agent} в этом pane сообщает, что вход истёк; сообщение в очереди и будет отправлено после повторного входа",
-        "login_full": "⚠️ {agent} в этом pane сообщает, что вход истёк, и в очереди уже {max} сообщений, поэтому это не сохранено; войдите снова на компьютере и отправьте его ещё раз",
         "sent": "↪ Вход восстановлен; отправлено сейчас: {items}",
         "sent_anyway": "↪ В очереди больше {minutes} минут, поэтому отправлено всё равно; возможно, CLI нужно войти снова: {items}",
         "gone": "⚠️ Pane больше не в сети; эти {count} сообщ. из очереди, пока вход был истёкшим, не отправлены: {items}. Отправьте их снова",
@@ -119,7 +108,6 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "vi-VN": {
         "login_held": "📥 Đã nhận (tin thứ {n}): {agent} trong pane này báo phiên đăng nhập đã hết hạn; tin đã vào hàng đợi và sẽ tự gửi khi đăng nhập lại",
-        "login_full": "⚠️ {agent} trong pane này báo phiên đăng nhập đã hết hạn và đã có {max} tin trong hàng đợi, nên tin này không được giữ; hãy đăng nhập lại trên máy tính rồi gửi lại",
         "sent": "↪ Đã đăng nhập lại; đã gửi bây giờ: {items}",
         "sent_anyway": "↪ Đã chờ hơn {minutes} phút nên vẫn gửi luôn; CLI có thể cần đăng nhập lại: {items}",
         "gone": "⚠️ Pane không còn trực tuyến; {count} tin xếp hàng trong lúc phiên đăng nhập hết hạn chưa được gửi: {items}. Hãy gửi lại",

@@ -761,11 +761,14 @@ async def test_remove_platform_clears_secret_and_bindings(env: Env) -> None:
     assert env.tg.status.lifecycle == "stopped"
 
 
-async def test_queue_cap_per_pane(env: Env, monkeypatch) -> None:
-    monkeypatch.setattr(mgr_mod, "MAX_QUEUED_PER_PANE", 2)
-    for i in range(3):
-        await env.inbound(f"m{i}")
-    assert len(env.fake.delivered) == 2 and "排隊" in env.tg.texts()[-1]
+async def test_fifty_queued_messages_all_go_in_in_order(clocked) -> None:
+    env, clock = clocked
+    texts = [f"m{i}" for i in range(50)]
+    for text in texts:
+        await env.inbound(text)
+        clock.t += 3  # typed over a few minutes: the per-minute rate is its own guard
+    assert [d[1] for d in env.fake.delivered] == texts
+    assert sum("則在排隊" in t for t in env.tg.texts()) == 1  # the backlog said once
 
 
 async def test_a_human_burst_past_the_agent_limit_is_delivered(env: Env) -> None:

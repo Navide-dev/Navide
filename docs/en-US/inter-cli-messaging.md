@@ -1313,12 +1313,12 @@ message:
   before anything opens, when no Navide window is open, the CLI is out of quota
   (cached reading), the conversation cannot be resumed, the resume behaviour is
   "never" or "ask", or another pane already runs that conversation.
-- Kept messages (at most 20 per chat, 30 minutes) go in, in order, after a wake
-  or when the pane comes back on its own. Messages pushed out, expired, not
-  fitting the pane's queue (`MAX_QUEUED_PER_PANE`) or lost to a Navide restart
-  are named back to the chat. `stop`, `/cancel` and `/resume` are not kept.
-- One wake at a time across all chats; per chat 5 minutes apart and at most 10
-  a day. A wake refused before anything opened does not count.
+- Kept messages (no limit on how many, 30 minutes each) go in, in order, after
+  a wake or when the pane comes back on its own; they stay in Navide's database,
+  so a Navide restart keeps them for the wake. Expired ones are named back to the
+  chat. `stop`, `/cancel` and `/resume` are not kept.
+- One wake at a time across all chats; per chat 5 minutes apart, with no daily
+  limit. A wake refused before anything opened does not cool down.
 - A wake (button or typed `/wake`) for a pane that is already online is
   answered that it is online and is never sent to the CLI.
 - A closed pane's conversation is woken the same way: the window opens a pane
@@ -1379,8 +1379,12 @@ not grant access.
   `/menu` entry Navide registered in Telegram's `/` menu is removed; a `/menu`
   the user registered with their own wording stays.
 - A busy pane queues the message as usual (holds and the Messages panel are
-  unchanged); the chat gets "已收到，等 pane 空檔…" right away. At most 20 chat
-  messages may wait per pane.
+  unchanged); the chat gets "已收到，等 pane 空檔…" right away. There is no limit
+  on how many chat messages may wait per pane: they go in, in order, and each
+  stays in Navide's database until the pane has it, so a restart sends it again.
+  Once 10 wait for one pane (`BACKLOG_NOTICE_AT`: each goes in on its own turn,
+  so the last waits through ten turns), the chat is told how many, once, until
+  that pane's chat queue empties.
 - A chat sender is a person, so the 5-per-60s pair limit for agents does not
   apply. Instead each sender may send 30 messages per pane per 60s; past that
   the chat is told the message was not delivered and how many seconds to wait
@@ -1455,10 +1459,12 @@ random) and at most once an hour per bot.
 
 A chat message is written to Navide's database before the bot confirms it to
 the platform, and stays there until it reaches its pane or the chat has been
-told what happened to it. A Navide restart or crash in between sends it in
+told what happened to it (a message handed to a busy pane counts as reached
+once the pane takes it, not while it waits in the pane's queue). A Navide
+restart or crash in between sends it in
 after the next start; one older than a day is reported to its chat as not sent
 instead. While a pane's CLI reports an expired login, its chat's messages are
-queued (up to 20 per pane), the chat is told so, and they are sent in, in
+queued (no limit on how many), the chat is told so, and they are sent in, in
 order, once the CLI is signed in again. A message queued for over 10 minutes is
 sent in anyway, and the chat is told the CLI may need to sign in again. The backend log records each received
 update (its kind, a hash of the chat and the message id, never the text) and
