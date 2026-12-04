@@ -110,12 +110,16 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: gone (AUTO_BUDGET_MAX / AUTO_BUDGET_WINDOW_S removed, the budget no longer
 #: reports limit/windowSec). The 10-minute spacing and the chained-exhaustion
 #: stop that keeps two accounts from bouncing are unchanged.
+#: Same branch, after review: budget() no longer reads the whole audit
+#: history; the latest counted swap and the count inside the 10-minute gap
+#: come off a partial index (schema step 2, quota_failover_switches_counted),
+#: and `used` is the count inside the gap.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "76b6ce5dd780d6dfc6bdd8093221c843e348afe167f56a3966d7d8b0f4da3204", frozenset(),
+        "5f7b46c654201e0f902de4eeab7385d8520d1073f01d613f1be4b22ae3fca262", frozenset(),
     ),
 }
 

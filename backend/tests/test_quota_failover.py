@@ -499,6 +499,37 @@ async def test_budget_counts_only_actual_automatic_swaps_and_survives_restart(h:
     assert again.budget("codex", "codex")["used"] == 3
 
 
+def test_budget_reads_two_index_rows_however_long_the_history(h: Harness) -> None:
+    # 5,000 old automatic swaps (and noise that never counts) must not make
+    # budget() slower: it reads the latest counted row and the few inside the
+    # gap, both through the partial index, never the whole history.
+    store = h.service.store
+    rows = []
+    for i in range(5000):
+        at = NOW - 86400 - i * 60
+        rows.append((f"old{i}", "claude", "claude", "x", "a", "b", 1, 1, "committed", at, "{}"))
+        rows.append((f"noise{i}", "claude", "claude", "x", "a", "b", 1, 0, "failed", at + 1, "{}"))
+    rows.append(("recent", "claude", "claude", "x", "a", "b", 1, 1, "committed", NOW - 120, "{}"))
+    rows.append(("intent", "claude", "claude", "x", "a", "b", 1, 0, "swapping", NOW - 60, "{}"))
+    with h.db.transaction() as cur:
+        cur.executemany(
+            "INSERT INTO quota_failover_switches (id, agent_key, auth_scope, incident_id, from_slot,"
+            " to_slot, automatic, swapped, state, at, detail) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            rows,
+        )
+    budget = h.service.budget("claude", "claude")
+    assert budget["used"] == 2
+    assert qf._parse_iso(budget["nextAllowedAt"]) == pytest.approx(NOW - 60 + qf.AUTO_MIN_GAP_S)
+    assert store.last_automatic_swap("claude", "claude") == NOW - 60
+    with h.db.transaction() as cur:
+        assert len(cur.execute(store._LAST_SWAP_SQL, ("claude", "claude")).fetchall()) == 1
+        for sql, args in ((store._LAST_SWAP_SQL, ("claude", "claude")),
+                          (store._RECENT_SWAPS_SQL, ("claude", "claude", NOW - 600))):
+            plan = " ".join(r["detail"] for r in cur.execute("EXPLAIN QUERY PLAN " + sql, args))
+            assert "quota_failover_switches_counted" in plan, plan
+            assert "TEMP B-TREE" not in plan, plan
+
+
 @pytest.mark.asyncio
 async def test_a_durable_intent_row_counts_until_reconciled(h: Harness) -> None:
     incident = qf.Incident(agent_key="codex", auth_scope="codex", outgoing_slot_id="__default__",
@@ -812,7 +843,8 @@ async def test_auto_switch_has_no_cap_within_five_hours(h: Harness, earlier: int
     incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
     assert incident.state == "settling"
     assert h.vault.switch_calls == [("claude", "__default__", b, None)]
-    assert h.service.budget("claude", "claude")["used"] == earlier + 1
+    # `used` counts only the swaps inside the 10-minute gap: just this one.
+    assert h.service.budget("claude", "claude")["used"] == 1
 
 
 @pytest.mark.asyncio
@@ -862,7 +894,6 @@ async def test_ping_pong_between_two_accounts_stops_and_notifies(h: Harness) -> 
     assert chained.state == "notify-stopped" and chained.reason == "chained-exhaustion"
     assert chained.auto_allowed is False and chained.tried >= {"__default__", b}
     assert len(h.vault.switch_calls) == 1
-    assert h.service.budget("claude", "claude")["used"] == 1
     # The stopped run is announced to the user.
     h.events.clear()
     h.clock.advance(qf.STUCK_REMIND_S)

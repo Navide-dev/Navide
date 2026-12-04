@@ -857,12 +857,25 @@ def _create_schema(cur: sqlite3.Cursor) -> None:
     )
 
 
+def _create_counted_index(cur: sqlite3.Cursor) -> None:
+    # Only the rows the budget counts (QuotaFailoverStore._COUNTED), newest
+    # last: reading the latest one, or the few inside the 10-minute gap, is an
+    # index seek however long the audit history grows. The WHERE clause must
+    # stay textually the one the queries use, or SQLite will not pick it.
+    cur.execute(
+        "CREATE INDEX quota_failover_switches_counted"
+        " ON quota_failover_switches (agent_key, auth_scope, at)"
+        " WHERE automatic = 1 AND (swapped = 1 OR state = 'swapping')"
+    )
+
+
 class QuotaFailoverStore:
     """Policy (kv) plus the swap audit / budget table in the global database."""
 
     def __init__(self, db: Database) -> None:
         self._db = db
         self._db.migrate(_COMPONENT, 1, _create_schema)
+        self._db.migrate(_COMPONENT, 2, _create_counted_index)
 
     def policy(self) -> dict[str, Any]:
         doc = self._db.kv_get(_POLICY_KV_KEY)
@@ -916,14 +929,29 @@ class QuotaFailoverStore:
             ).fetchall()
         return [float(r["at"]) for r in rows]
 
+    _LAST_SWAP_SQL = (
+        "SELECT at FROM quota_failover_switches"
+        f" WHERE agent_key = ? AND auth_scope = ? AND automatic = 1 AND {_COUNTED}"
+        " ORDER BY at DESC LIMIT 1"
+    )
+    _RECENT_SWAPS_SQL = (
+        "SELECT COUNT(*) AS n FROM quota_failover_switches"
+        f" WHERE agent_key = ? AND auth_scope = ? AND automatic = 1 AND {_COUNTED}"
+        " AND at > ?"
+    )
+
     def last_automatic_swap(self, agent_key: str, auth_scope: str) -> float | None:
+        """The latest counted swap: one row off quota_failover_switches_counted."""
         with self._db.transaction() as cur:
-            row = cur.execute(
-                "SELECT MAX(at) AS at FROM quota_failover_switches"
-                f" WHERE agent_key = ? AND auth_scope = ? AND automatic = 1 AND {self._COUNTED}",
-                (agent_key, auth_scope),
-            ).fetchone()
-        return float(row["at"]) if row is not None and row["at"] is not None else None
+            row = cur.execute(self._LAST_SWAP_SQL, (agent_key, auth_scope)).fetchone()
+        return float(row["at"]) if row is not None else None
+
+    def recent_automatic_swaps(self, agent_key: str, auth_scope: str, *, since: float) -> int:
+        """How many counted swaps are newer than ``since`` — an index range
+        over that span only, never the whole history."""
+        with self._db.transaction() as cur:
+            row = cur.execute(self._RECENT_SWAPS_SQL, (agent_key, auth_scope, since)).fetchone()
+        return int(row["n"])
 
     def unreconciled_rows(self) -> list[dict[str, Any]]:
         """Swaps whose bookkeeping never caught up with the live state: the
@@ -1375,13 +1403,15 @@ class QuotaFailoverService:
     def budget(self, agent_key: str, auth_scope: str | None = None) -> dict[str, Any]:
         scope = auth_scope or capability(agent_key)["authScope"]
         now = self._now()
-        used = self.store.automatic_swaps(agent_key, scope, since=0.0)
+        # Two index reads, independent of how long the audit history is:
+        # the latest swap (for the gap) and how many fall inside the gap.
         last = self.store.last_automatic_swap(agent_key, scope)
         next_allowed = last + AUTO_MIN_GAP_S if last is not None else 0.0
         return {
             "agentKey": agent_key,
             "authScope": scope,
-            "used": len(used),
+            # Automatic swaps inside the last minGapSec, not a lifetime count.
+            "used": self.store.recent_automatic_swaps(agent_key, scope, since=now - AUTO_MIN_GAP_S),
             "minGapSec": int(AUTO_MIN_GAP_S),
             "nextAllowedAt": _now_iso(next_allowed) if next_allowed > now else None,
         }

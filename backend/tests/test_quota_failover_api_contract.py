@@ -755,7 +755,8 @@ async def test_target_also_exhausted_or_no_evidence_in_time_stops_and_never_retr
     rig.usage._notify_failover("claude", b, snapshot(used=10, fetched_at=rig.clock.t + 5))
     assert len(rig.vault.switch_calls) == 2
     state = ok(await call(s, "quota_failover.get_state", {}, msg_id="st"))
-    assert state["budget"]["claude"]["used"] == 2
+    # Two automatic swaps, the first now outside the 10-minute gap `used` covers.
+    assert state["budget"]["claude"]["used"] == 1
 
 
 def find_incident(state: dict[str, Any], incident_id: str) -> dict[str, Any] | None:
