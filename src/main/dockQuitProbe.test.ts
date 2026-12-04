@@ -133,6 +133,15 @@ vi.mock('electron', () => {
 
 type BeforeQuit = (event: { preventDefault: () => void }) => Promise<unknown>
 
+// Every test boots its own index.ts. A quit it let through to the native quit
+// leaves real timers armed in that module instance (the 5 s quit-cancel watch,
+// the 30 s quit deadline); under load they fire during a later test and push
+// "did not quit" notices into the shared dialogState. End each quit the way
+// Electron does, with 'quit', which disarms both.
+afterEach(() => {
+  for (const [event, listener] of appListeners) if (event === 'quit') (listener as () => void)()
+})
+
 async function boot(): Promise<{ beforeQuit: BeforeQuit; appQuitting: () => boolean }> {
   await import('./index')
   const { frontendPluginManager } = await import('./plugins/frontendPluginManager')
