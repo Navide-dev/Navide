@@ -1575,7 +1575,7 @@
         "declined": "Sie haben es beim Start abgelehnt. Navide fragt für diese Version nicht mehr nach, und es bleibt aus. Klicken Sie auf „Erlauben“, um es auszuführen.",
         "writeAllowed": "Darf Dateien in {path} ändern",
         "webPortAllowed": "Darf Webseiten bedienen, bei denen du angemeldet bist",
-        "webPortDenied": "Darf keine Webseiten bedienen; der Rest des Plug-ins läuft",
+        "webPortDenied": "Darf keine Webseiten bedienen; der Rest des Navide-Plug-ins läuft",
         "webPortUnanswered": "Seit Navide 0.2.53 kann es auch Webseiten bedienen, bei denen du angemeldet bist; noch nicht erlaubt",
         "revoke": "Widerrufen",
         "violation": "Nach Überschreiten seines Limits für {kind} beendet.",

@@ -1575,7 +1575,7 @@
         "declined": "Vous l’avez refusé au moment de son démarrage : Navide ne redemande plus pour cette version et il reste désactivé. Appuyez sur Autoriser pour l’exécuter.",
         "writeAllowed": "Peut modifier des fichiers dans {path}",
         "webPortAllowed": "Peut manipuler les pages web où vous êtes connecté",
-        "webPortDenied": "Ne peut pas manipuler de pages web ; le reste du plugin fonctionne",
+        "webPortDenied": "Ne peut pas manipuler de pages web ; le reste du plugin Navide fonctionne",
         "webPortUnanswered": "Depuis Navide 0.2.53, il peut aussi manipuler les pages web où vous êtes connecté ; pas encore autorisé",
         "revoke": "Révoquer",
         "violation": "Arrêté après avoir dépassé sa limite de {kind}.",

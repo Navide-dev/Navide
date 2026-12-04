@@ -1575,7 +1575,7 @@
         "declined": "Bạn đã không cho phép khi nó sắp khởi động, nên Navide không hỏi lại cho phiên bản này và nó vẫn tắt. Nhấn Cho phép để chạy nó.",
         "writeAllowed": "Được thay đổi tệp trong {path}",
         "webPortAllowed": "Được thao tác các trang web bạn đã đăng nhập",
-        "webPortDenied": "Không được thao tác trang web; phần còn lại của plugin vẫn chạy",
+        "webPortDenied": "Không được thao tác trang web; phần còn lại của plugin Navide vẫn chạy",
         "webPortUnanswered": "Từ Navide 0.2.53 nó cũng có thể thao tác các trang web bạn đã đăng nhập; chưa được cho phép",
         "revoke": "Thu hồi",
         "violation": "Đã dừng sau khi vượt giới hạn {kind}.",
