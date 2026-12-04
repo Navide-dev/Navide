@@ -18,6 +18,7 @@ import { usePromptSkills } from '../composables/usePromptSkills'
 import { castablePromptSkills } from '../lib/promptSkills'
 import { paneStatusLabelText } from '../lib/paneStatusLabel'
 import { VENDORS_REPORTING_INTERRUPT } from '../lib/agentMessaging'
+import { cliName } from '../lib/helpCliFacts'
 import { statusBadgeStyle } from '../composables/useStatusBadgePrefs'
 import { setBatchDragImage } from '../lib/batchDragImage'
 import { i18n } from '@navide/plugin-ui/foundation'
@@ -354,6 +355,12 @@ function onOpenFileFailure(filepath: string): void {
   notifyToast(i18n.global.t('pane.terminal.open-file-failed', { file: filepath }), { type: 'error' })
 }
 
+function onUnofficialCli(): void {
+  const spec = agentProfileFor(props.agentKey)
+  const cli = spec ? cliName(spec) : (props.agentKey ?? '')
+  notifyToast(i18n.global.t('pane.terminal.unofficial-cli', { pane: props.title, cli }), { type: 'error' })
+}
+
 const terminal = useTerminal(props.paneId, props.terminalPort, {
   workspacePath: props.workspacePath,
   onClear: () => emit('rebuild-clean'),
@@ -365,6 +372,7 @@ const terminal = useTerminal(props.paneId, props.terminalPort, {
   onFirstOutput: () => emit('first-output'),
   onClipboardFailure,
   onOpenFileFailure,
+  onUnofficialCli,
   onPtyLostWhileDisconnected: () => emit('pty-lost'),
   // A remote pane's key is 'remote'; its PTY carries the TUI of the CLI run
   // in the container or on the SSH host, so paste, Shift+Enter and snapshots

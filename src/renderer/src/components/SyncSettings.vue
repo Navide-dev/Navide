@@ -642,7 +642,7 @@ onBeforeUnmount(() => offResult?.())
           <button
             v-if="a.collapsed && a.displayable !== false"
             type="button"
-            class="sync-expand"
+            class="nv-btn nv-btn--sm sync-expand"
             :disabled="busy === a.scope + '/' + a.itemId"
             @click="expand(a)"
           >
@@ -651,7 +651,7 @@ onBeforeUnmount(() => offResult?.())
           <button
             v-if="a.displayable !== false && !a.collapsed"
             type="button"
-            class="sync-approve"
+            class="nv-btn nv-btn--sm sync-approve"
             :disabled="busy === a.scope + '/' + a.itemId"
             @click="decide(a, true)"
           >
@@ -659,7 +659,7 @@ onBeforeUnmount(() => offResult?.())
           </button>
           <button
             type="button"
-            class="sync-reject"
+            class="nv-btn nv-btn--sm sync-reject"
             :disabled="busy === a.scope + '/' + a.itemId"
             @click="decide(a, false)"
           >
@@ -677,7 +677,7 @@ onBeforeUnmount(() => offResult?.())
           <strong>{{ t('settings.sync.scope-' + w.scope) }}</strong>
           <span class="sync-result-line">{{ w.label }}</span>
           <span class="sync-result-line">{{ warningDetail(w) }}</span>
-          <button type="button" @click="dismissWarning(w)">{{ t('settings.sync.secret-dismiss') }}</button>
+          <button type="button" class="nv-btn nv-btn--sm" @click="dismissWarning(w)">{{ t('settings.sync.secret-dismiss') }}</button>
         </li>
       </ul>
     </div>
@@ -704,6 +704,7 @@ onBeforeUnmount(() => offResult?.())
           <code class="sync-side-body" v-truncate="previewFull(shown(c.scope, c.local), c.sealed)">{{ preview(shown(c.scope, c.local), c.sealed) }}</code>
           <button
             type="button"
+            class="nv-btn nv-btn--sm"
             :disabled="busy === c.scope + '/' + c.itemId"
             @click="resolve(c, 'local')"
           >
@@ -716,6 +717,7 @@ onBeforeUnmount(() => offResult?.())
           <button
             v-if="!c.remoteAbsent"
             type="button"
+            class="nv-btn nv-btn--sm"
             :disabled="busy === c.scope + '/' + c.itemId"
             @click="resolve(c, 'remote')"
           >

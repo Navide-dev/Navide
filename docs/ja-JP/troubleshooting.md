@@ -59,7 +59,7 @@ Codex のビルドによっては、Navide がコマンドラインで渡す `Se
 ## Grok Build の Pane
 
 - **「Do you trust the contents of this directory?」** Navide は、Pane 自身のワークスペースについての確認であれば、起動するすべての Grok Pane に代わって回答し、その回答を `~/.grok/trusted_folders.toml` を通じてほかの Grok Pane と共有します（便利機能 `grok.folder-trust`、[Convenience features](../en-US/convenience-features.md) を参照）。`~/.grok` に共有されるのは、Pane を開いたワークスペース、またはその中のフォルダーだけです。プロンプトが画面に残っている間、Pane は待機中として表示され、メッセージはプロンプトに入力されず待機します。フォルダーの信頼は持続するため、agent やチャットのリレーができるのは拒否だけです（`cli_answer_prompt` の "deny"、Grok の "No, quit" にあたります）。受け入れる場合は Pane の中で自分で行ってください。
-- **`[startup probe] … does not identify as Grok Build`** は、`PATH` 上の `grok` が同名の別プログラム（たとえばコミュニティ版の `grok-cli`）であることを示します。公式 CLI を `curl -fsSL https://x.ai/cli/install.sh | bash` でインストールしてください。
+- **Pane の Grok が公式版ではないという通知が表示される。** `PATH` 上の `grok` が同名の別プログラム（たとえばコミュニティ版の `grok-cli`）であることを示します。詳細は backend log にあります。公式 CLI を `curl -fsSL https://x.ai/cli/install.sh | bash` でインストールしてください。
 - **Credits が利用不可と表示される。** Grok Build は Credits をほかのプログラムに報告しません。Grok の Pane で `/usage` と入力してください。
 - **Grok の作業中に送ったスラッシュコマンドは後で実行される。** Grok Build は現在のターンが終わるまでそれをキューに入れるため、`cli_send_and_wait` で待っている返信が前のターンのものである場合があります。
 - **ターンの終了が遅い。** Grok Build は既定で `~/.claude` の hooks、skills、MCP サーバーをインポートし、ターンの終わりごとに Claude の stop hooks を実行します。これを避けたい場合は、`~/.grok/config.toml` に次を追加します。
