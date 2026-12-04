@@ -162,6 +162,7 @@ MCP_TOOLS = [
     "stage_define",
     "ui_diagnostics",
     "ui_invoke",
+    "ui_invoke_result",
     "ui_list_actions",
     "ui_snapshot",
     "window_close",
