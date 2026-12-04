@@ -13722,5 +13722,25 @@
       "reclaim-none": "Hiện không pane nào đã chọn thu hồi được",
       "workspace-reclaim-none": "Không có pane rảnh nào để thu hồi"
     }
+  },
+  "settings-agent": {
+    "an-agent": "Một agent",
+    "changed": "{caller} đã đổi “{setting}” từ {from} thành {to}",
+    "undone": "Đã hoàn tác",
+    "undo-failed": "Không hoàn tác được: {error}",
+    "title": "Thay đổi một cài đặt?",
+    "body": "{caller} đã điền thay đổi này. Chưa có gì thay đổi cho đến khi bạn xác nhận.",
+    "setting": "Cài đặt",
+    "current": "Hiện tại",
+    "proposed": "Đổi thành",
+    "reason": "Lý do",
+    "filled-by-agent": "Do agent điền",
+    "confirm": "Thay đổi",
+    "decline": "Giữ nguyên",
+    "decide-failed": "Không áp dụng được thay đổi: {error}",
+    "no-limit": "Không giới hạn",
+    "on": "Bật",
+    "off": "Tắt",
+    "auto": "Tự động"
   }
 }

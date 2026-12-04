@@ -1,0 +1,398 @@
+"""Changes an agent makes to settings (plan cli-settings-mcp_9b3777).
+
+The settings_* MCP tools land here. A tier ``a`` change is written at once,
+recorded in ``settings_audit`` and shown in every main window with an undo
+button (``settings.agent_changed``). A tier ``b`` change is only a draft: it
+is held as a request (``settings.agent_request.changed``) that a main
+window's own WS session approves or turns down (``settings.agent_request.decide``);
+an agent reaches Navide through MCP alone and has no such session. A tier
+``c`` setting is refused before anything is read.
+
+Undo (``settings.revert`` from a main window, settings_reset with a change id
+from an agent) writes the value the change replaced. From a main window it is
+the user's own click; from an agent it is tiered like any other change.
+
+The audit keeps the newest ``AUDIT_KEEP`` rows. A tier c setting never
+reaches it, so it holds no secret.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import threading
+import time
+import uuid
+from typing import Any
+
+from . import settings_registry as reg
+from .ipc import make_error, make_event, make_response
+
+AUDIT_KEEP = 1000
+REQUEST_TTL_S = 15 * 60
+REQUEST_WAIT_MAX_S = 60
+CHANGED_EVENT = "settings.agent_changed"
+REQUEST_EVENT = "settings.agent_request.changed"
+FINAL = ("completed", "failed", "rejected", "expired")
+_COMPONENT = "settings_audit"
+
+
+def _create_schema(cur: Any) -> None:
+    cur.execute(
+        "CREATE TABLE settings_audit ("
+        " id TEXT PRIMARY KEY, ts REAL NOT NULL, key TEXT NOT NULL,"
+        " old_json TEXT NOT NULL, new_json TEXT NOT NULL, tier TEXT NOT NULL,"
+        " actor_json TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL,"
+        " request_id TEXT, reverts TEXT, reverted_by TEXT)"
+    )
+    cur.execute("CREATE INDEX settings_audit_ts ON settings_audit (ts)")
+
+
+class SettingsAudit:
+    def __init__(self, db: Any) -> None:
+        self._db = db
+        db.migrate(_COMPONENT, 1, _create_schema)
+
+    def add(self, *, key: str, old: Any, new: Any, tier: str, actor: dict[str, Any], reason: str,
+            status: str, request_id: str | None = None, reverts: str | None = None) -> dict[str, Any]:
+        row = {
+            "id": uuid.uuid4().hex[:12], "ts": time.time(), "key": key, "old": old, "new": new,
+            "tier": tier, "actor": dict(actor), "reason": reason[:500], "status": status,
+            "request_id": request_id, "reverts": reverts, "reverted_by": None,
+        }
+        with self._db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO settings_audit (id, ts, key, old_json, new_json, tier, actor_json, reason,"
+                " status, request_id, reverts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (row["id"], row["ts"], key, json.dumps(old), json.dumps(new), tier,
+                 json.dumps(row["actor"], ensure_ascii=False), row["reason"], status, request_id, reverts),
+            )
+            if reverts:
+                cur.execute("UPDATE settings_audit SET reverted_by = ? WHERE id = ?", (row["id"], reverts))
+            cur.execute(
+                "DELETE FROM settings_audit WHERE id NOT IN"
+                " (SELECT id FROM settings_audit ORDER BY ts DESC LIMIT ?)", (AUDIT_KEEP,),
+            )
+        return row
+
+    def get(self, change_id: str) -> dict[str, Any] | None:
+        with self._db.transaction() as cur:
+            row = cur.execute("SELECT * FROM settings_audit WHERE id = ?", (change_id,)).fetchone()
+        return _row(row) if row else None
+
+    def recent(self, key: str = "", limit: int = 20) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM settings_audit"
+        args: tuple[Any, ...] = ()
+        if key:
+            sql += " WHERE key = ?"
+            args = (key,)
+        sql += " ORDER BY ts DESC LIMIT ?"
+        with self._db.transaction() as cur:
+            rows = cur.execute(sql, (*args, max(1, min(int(limit), 200)))).fetchall()
+        return [_row(r) for r in rows]
+
+
+def _row(row: Any) -> dict[str, Any]:
+    return {
+        "id": row["id"], "ts": row["ts"], "key": row["key"], "old": json.loads(row["old_json"]),
+        "new": json.loads(row["new_json"]), "tier": row["tier"], "actor": json.loads(row["actor_json"]),
+        "reason": row["reason"], "status": row["status"], "request_id": row["request_id"],
+        "reverts": row["reverts"], "reverted_by": row["reverted_by"],
+    }
+
+
+_audit: SettingsAudit | None = None
+
+
+def audit() -> SettingsAudit:
+    global _audit
+    if _audit is None:
+        from . import app
+
+        _audit = SettingsAudit(app.database)
+    return _audit
+
+
+def _set_audit_for_test(value: SettingsAudit | None) -> None:
+    global _audit
+    _audit = value
+
+
+# ── requests (tier b drafts) ──────────────────────────────────────────────
+
+
+class Requests:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._records: dict[str, dict[str, Any]] = {}
+
+    def file(self, *, key: str, value: Any, previous: Any, reason: str, requester: dict[str, Any],
+             reverts: str | None = None) -> dict[str, Any]:
+        now = time.time()
+        record = {
+            "approval_id": uuid.uuid4().hex, "key": key, "value": copy.deepcopy(value),
+            "previous": copy.deepcopy(previous), "reason": reason[:500], "requester": dict(requester),
+            "reverts": reverts, "status": "pending", "change_id": None, "error": None,
+            "created_at": now, "expires_at": now + REQUEST_TTL_S,
+        }
+        with self._lock:
+            self._expire()
+            self._records[record["approval_id"]] = record
+            return copy.deepcopy(record)
+
+    def get(self, approval_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            self._expire()
+            record = self._records.get(approval_id)
+            return copy.deepcopy(record) if record else None
+
+    def pending(self) -> list[dict[str, Any]]:
+        with self._lock:
+            self._expire()
+            return [copy.deepcopy(r) for r in self._records.values() if r["status"] == "pending"]
+
+    def settle(self, approval_id: str, status: str, **fields: Any) -> dict[str, Any] | None:
+        """Move a pending request on; None when it is unknown or already settled."""
+        with self._lock:
+            self._expire()
+            record = self._records.get(approval_id)
+            if record is None or record["status"] != "pending":
+                return None
+            record["status"] = status
+            record.update(fields)
+            return copy.deepcopy(record)
+
+    def _expire(self) -> None:
+        now = time.time()
+        for record in self._records.values():
+            if record["status"] == "pending" and record["expires_at"] <= now:
+                record["status"] = "expired"
+        for approval_id in [i for i, r in self._records.items()
+                            if r["status"] in FINAL and r["expires_at"] + REQUEST_TTL_S <= now]:
+            del self._records[approval_id]
+
+    def _reset_for_test(self) -> None:
+        with self._lock:
+            self._records.clear()
+
+
+requests = Requests()
+
+
+async def wait(approval_id: str, wait_s: float) -> dict[str, Any] | None:
+    deadline = time.monotonic() + max(0.0, min(float(wait_s or 0), REQUEST_WAIT_MAX_S))
+    while True:
+        record = requests.get(approval_id)
+        if record is None or record["status"] != "pending" or time.monotonic() >= deadline:
+            return record
+        await asyncio.sleep(0.25)
+
+
+# ── applying ──────────────────────────────────────────────────────────────
+
+
+def _label(spec: reg.Spec) -> dict[str, Any]:
+    return {"key": spec.key, "title": spec.title, "label_key": spec.label_key, "settings_path": spec.settings_path}
+
+
+async def _announce_change(row: dict[str, Any], spec: reg.Spec) -> None:
+    from . import app
+
+    await app.broadcast_main_windows(make_event(CHANGED_EVENT, {**row, "setting": _label(spec)}))
+
+
+async def _announce_request(record: dict[str, Any]) -> None:
+    from . import app
+
+    spec = reg.lookup(record["key"])
+    await app.broadcast_main_windows(
+        make_event(REQUEST_EVENT, {**record, "setting": _label(spec) if spec else None})
+    )
+
+
+def _refusal(code: str, error: str, **extra: Any) -> dict[str, Any]:
+    return {"ok": False, "error": error, "error_code": code, **extra}
+
+
+def human_only(spec: reg.Spec) -> dict[str, Any]:
+    return _refusal(
+        "settings_human_only",
+        f"{spec.title} is the user's to change, in {spec.settings_path}. {spec.description} "
+        'Open it for them with ui_invoke ui.settings.open.',
+        settings_path=spec.settings_path,
+    )
+
+
+async def _write(spec: reg.Spec, value: Any) -> None:
+    assert spec.store is not None and spec.tier != "c"
+    await spec.store.write(value)
+
+
+async def _apply(spec: reg.Spec, old: Any, new: Any, *, tier: str, actor: dict[str, Any], reason: str,
+                 status: str, request_id: str | None = None, reverts: str | None = None) -> dict[str, Any]:
+    from .db_executor import run_in_db_thread
+
+    await _write(spec, new)
+    row = await run_in_db_thread(
+        lambda: audit().add(key=spec.key, old=old, new=new, tier=tier, actor=actor, reason=reason,
+                            status=status, request_id=request_id, reverts=reverts)
+    )
+    await _announce_change(row, spec)
+    return row
+
+
+async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
+                  reverts: str | None = None) -> dict[str, Any]:
+    """An agent's change: applied (tier a), filed for the user (tier b) or refused."""
+    from . import app
+
+    spec = reg.lookup(key)
+    if spec is None:
+        return _refusal("unknown-setting", f"no setting {key!r}; settings_list shows them")
+    if spec.tier == "c":
+        return human_only(spec)
+    try:
+        new = reg.coerce(spec, value)
+    except reg.InvalidValue as err:
+        return _refusal("invalid-value", f"{spec.key} {err}", range=reg.describe(spec)["range"])
+    old = await reg.read(spec)
+    if old == new and type(old) is type(new):
+        return {"ok": True, "status": "unchanged", "key": spec.key, "value": old}
+    tier = reg.tier_for(spec, old, new)
+    if tier == "a":
+        try:
+            row = await _apply(spec, old, new, tier=tier, actor=actor, reason=reason, status="applied",
+                               reverts=reverts)
+        except ValueError as err:
+            return _refusal("invalid-value", str(err))
+        return {"ok": True, "status": "applied", "key": spec.key, "previous": old, "value": new,
+                "change_id": row["id"]}
+    if not app.has_main_window():
+        return _refusal("no-main-window", "no Navide main window is open for the user to confirm this change")
+    record = requests.file(key=spec.key, value=new, previous=old, reason=reason, requester=actor, reverts=reverts)
+    await _announce_request(record)
+    return {"ok": True, "status": "needs-user", "key": spec.key, "previous": old, "value": new,
+            "approval_id": record["approval_id"], "expires_at": record["expires_at"],
+            "note": "The user confirms or turns this down in the Navide main window; "
+                    "settings_request_status tells you which."}
+
+
+async def reset(key: str = "", change_id: str = "", *, actor: dict[str, Any], reason: str) -> dict[str, Any]:
+    """Back to the default (``key``) or to what one change replaced (``change_id``)."""
+    if change_id:
+        from .db_executor import run_in_db_thread
+
+        row = await run_in_db_thread(lambda: audit().get(change_id))
+        if row is None:
+            return _refusal("unknown-change", "no change with that id (only the newest are kept)")
+        if row["reverted_by"]:
+            return _refusal("already-reverted", "that change was already undone", reverted_by=row["reverted_by"])
+        return await propose(row["key"], row["old"], actor=actor, reason=reason, reverts=change_id)
+    spec = reg.lookup(key)
+    if spec is None:
+        return _refusal("unknown-setting", f"no setting {key!r}; settings_list shows them")
+    if spec.tier == "c":
+        return human_only(spec)
+    return await propose(spec.key, spec.default, actor=actor, reason=reason)
+
+
+async def revert_by_user(change_id: str) -> dict[str, Any]:
+    """The undo button in a main window: the user's own click, so no tier check
+    (a tier c setting is never in the audit)."""
+    from .db_executor import run_in_db_thread
+
+    row = await run_in_db_thread(lambda: audit().get(change_id))
+    if row is None:
+        return _refusal("unknown-change", "no change with that id")
+    if row["reverted_by"]:
+        return _refusal("already-reverted", "already undone")
+    spec = reg.lookup(row["key"])
+    if spec is None or spec.tier == "c" or spec.store is None:
+        return _refusal("unknown-setting", "this setting can no longer be changed here")
+    old = await reg.read(spec)
+    try:
+        undo = await _apply(spec, old, row["old"], tier=row["tier"], actor={"kind": "user"},
+                            reason="undo", status="reverted", reverts=change_id)
+    except ValueError as err:
+        return _refusal("invalid-value", str(err))
+    return {"ok": True, "change_id": undo["id"], "value": row["old"]}
+
+
+async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
+    """A main window approves or turns down a tier b request."""
+    record = requests.get(approval_id)
+    if record is None:
+        return _refusal("unknown-request", "no such request (a restart forgets them)")
+    if record["status"] != "pending":
+        return _refusal("not-pending", f"the request is {record['status']}")
+    if not approve:
+        settled = requests.settle(approval_id, "rejected")
+        await _announce_request(settled or record)
+        return {"ok": True, "status": "rejected"}
+    spec = reg.lookup(record["key"])
+    if spec is None or spec.tier == "c":
+        settled = requests.settle(approval_id, "failed", error="setting not available")
+        await _announce_request(settled or record)
+        return _refusal("unknown-setting", "this setting can no longer be changed here")
+    old = await reg.read(spec)
+    try:
+        row = await _apply(spec, old, record["value"], tier="b", actor=record["requester"],
+                           reason=record["reason"], status="approved", request_id=approval_id,
+                           reverts=record["reverts"])
+    except ValueError as err:
+        settled = requests.settle(approval_id, "failed", error=str(err))
+        await _announce_request(settled or record)
+        return _refusal("invalid-value", str(err))
+    settled = requests.settle(approval_id, "completed", change_id=row["id"])
+    await _announce_request(settled or record)
+    return {"ok": True, "status": "completed", "change_id": row["id"]}
+
+
+def public_request(record: dict[str, Any]) -> dict[str, Any]:
+    view = copy.deepcopy(record)
+    view.pop("requester", None)
+    return view
+
+
+# ── WS (main windows only) ────────────────────────────────────────────────
+
+
+async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:
+    from . import app
+
+    if app.is_main_window(session):
+        return True
+    await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window can do this"))
+    return False
+
+
+async def ws_request_list(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    if not await _main_only(session, msg_id, msg_type):
+        return
+    items = []
+    for record in requests.pending():
+        spec = reg.lookup(record["key"])
+        items.append({**record, "setting": _label(spec) if spec else None})
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "requests": items}))
+
+
+async def ws_request_decide(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    if not await _main_only(session, msg_id, msg_type):
+        return
+    result = await decide(str(payload.get("approval_id") or ""), payload.get("approve") is True)
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
+async def ws_revert(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    if not await _main_only(session, msg_id, msg_type):
+        return
+    result = await revert_by_user(str(payload.get("change_id") or ""))
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
+HANDLERS = {
+    "settings.agent_request.list": ws_request_list,
+    "settings.agent_request.decide": ws_request_decide,
+    "settings.revert": ws_revert,
+}

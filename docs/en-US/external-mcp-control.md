@@ -958,6 +958,46 @@ and it BEATS the global switch: `inherit` follows it, `force-on` and
 right now, empty string meaning none. Vendors with no bypass flag at all
 (grok, opencode, pi) are always empty there whatever the switch says.
 
+### Settings
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `settings_list` | `category`, `tier`, `query` | The settings an agent can see, each `{key, title, category, tier, scope, settings_path, description, type, range, unit, default, value, safer, agent_access}`. A tier c setting carries no `type`, `default` or `value` |
+| `settings_get` | `key` | One setting as listed, plus its 3 latest changes (`recent_changes`) |
+| `settings_set` | `key`, `value`, `reason` | Change one setting. Tier a: `{status: "applied", previous, value, change_id}`. Tier b: `{status: "needs-user", approval_id, expires_at}`. Tier c: `error_code: "settings_human_only"` with `settings_path` |
+| `settings_reset` | `reason`, `key` or `change_id` | Back to the default (`key`), or undo one change (`change_id`); tiered like `settings_set` |
+| `settings_request_status` | `approval_id`, `wait_s` | Where a tier b change stands: `pending`, `completed` (with `change_id`), `rejected`, `failed` or `expired` |
+
+Every setting an agent can reach is listed in one registry
+(`settings_registry.py`) with its type, range, default and tier; a key that is
+not listed does not exist for these tools, so the user's settings document is
+never writable as a whole. Ask the user before you change anything: `reason`
+is required, and it is shown to them.
+
+- **Tier a** — only the user's own experience, easy to change back (the stuck
+  process notice, the test worker cap, resource alerts). Written at once. Every
+  main window shows who changed what, from what to what, with an Undo button;
+  the change is kept in the settings audit, and `settings_reset` with its
+  `change_id` undoes it.
+- **Tier b** — other panes, cost, security or outside services (automatic
+  reclaim, the live CLI cap, Navide plugin limits, scheduler and pipeline
+  ceilings, the chat message rate, message log retention, Guard). Nothing
+  changes: the main window shows the draft, marked as filled in by an agent,
+  and the user confirms or turns it down there. Follow it with
+  `settings_request_status`.
+- **Tier c** — trust, pairing, keys and the permission bypass (yolo, per-CLI
+  overrides, trusted SSH hosts and containers, devices, credentials, App Lock).
+  No tool changes them and no value is ever returned. To turn yolo off, use
+  `cli_permission_settings` with `yolo=false`; for anything else, open the page
+  for the user with `ui_invoke` `ui.settings.open`.
+
+A setting with `safer` is tiered by direction: a change toward the safer end
+(a lower cap, a longer retention, Guard on) is applied at once as tier a, and a
+change the other way needs the user. A change is made by a CLI pane
+(`pane-caller-required` otherwise), so the record can name it. Requests live in
+memory: a backend restart forgets them. These tools reach this machine's
+settings only.
+
 ## Resources
 
 Three read-only URIs. A client lists and reads resources on the user's behalf —

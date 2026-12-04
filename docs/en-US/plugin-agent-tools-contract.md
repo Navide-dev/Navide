@@ -158,7 +158,7 @@ A derived prefix in this list is refused (`AGENT_TOOL_PREFIX_RESERVED`):
 
 `channels_` `cli_` `commander_` `credentials_` `evolve_` `git_` `group_`
 `marketplace_` `mcp_` `memory_` `miniide_` `navide_` `pipeline_` `plan_` `plans_` `plugins_`
-`preview_` `prompt_` `role_` `scheduler_` `share_` `ship_` `skills_` `stage_` `ui_`
+`preview_` `prompt_` `role_` `scheduler_` `settings_` `share_` `ship_` `skills_` `stage_` `ui_`
 `window_` `workspace_`
 
 `git_`, `plans_` and `miniide_` are the prefixes the built-in packages
@@ -167,6 +167,9 @@ tool cannot read as first-party.
 
 `commander_` holds the core `commander_*` tools (0.2.51: read-only commander
 views and a commander's own memory note).
+
+`settings_` holds the core `settings_*` tools (0.2.54: reading Navide's
+settings and changing them for the user).
 
 `group_` holds the core `group_*` tools (0.2.52: a member pane speaking in the
 group chats it belongs to).

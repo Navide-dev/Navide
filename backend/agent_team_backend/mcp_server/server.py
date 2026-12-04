@@ -10947,6 +10947,9 @@ async def cli_permission_settings(
     whichever window is open. There is no per-project version of this setting
     to reach by passing a different path.
 
+    For Navide's other settings (resource limits, the scheduler, Guard and
+    more), see settings_list and settings_set.
+
     ok false with error_code "ui_no_window" means no Navide window was open to
     ask.
     """
@@ -13335,3 +13338,5 @@ from . import commander_tools as _commander_tools  # noqa: E402,F401
 # Registered after it (0.2.52): the group_* tools a member pane speaks with.
 from . import group_chat_tools as _group_chat_tools  # noqa: E402,F401
 from . import arena_tools as _arena_tools  # noqa: E402,F401
+# Registered after it (0.2.54): the settings_* tools (plan cli-settings-mcp_9b3777).
+from . import settings_tools as _settings_tools  # noqa: E402,F401

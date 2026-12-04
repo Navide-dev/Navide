@@ -1,0 +1,597 @@
+"""The settings an agent may read and change through the settings_* MCP tools.
+
+Plan cli-settings-mcp_9b3777. Every setting an agent can see is listed here
+with its type, range, default and tier; a setting that is not listed does not
+exist for an agent, so the generic UI settings document is never writable as
+a whole.
+
+Tiers:
+
+* ``a`` — only the user's own experience and easy to change back: an agent
+  changes it directly, and every change is recorded, shown in the main window
+  and can be undone there with one click (settings_changes).
+* ``b`` — security, other panes, cost or outside services: an agent only files
+  a draft, and the user confirms it in the main window.
+* ``c`` — trust, pairing, keys and the permission bypass: no tool changes it,
+  and no value is ever returned, only that the setting exists.
+
+A setting with ``safer`` set is tiered by direction: a change toward the safer
+end (a lower cap, Guard on) is tier ``a`` whatever its tier otherwise is; a
+change the other way keeps ``tier``. A setting added later without a tier is a
+mistake the registry test catches; there is no default tier.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+#: Read when a stored value is missing or unreadable: the setting's default.
+MISSING = object()
+
+TIERS = ("a", "b", "c")
+TYPES = ("int", "bool", "enum", "limit", "hidden")
+
+#: Where each Settings page is, for the agent to point the user at.
+_RESOURCES = "Settings → General → Resource limits"
+_PLUGIN_LIMITS = "Settings → General → Resource limits → Navide plugins"
+_SCHEDULER = "Settings → Scheduler"
+_CHANNELS = "Settings → Channels"
+_PIPELINES = "Settings → Pipelines"
+_MESSAGES = "Settings → Messages"
+_SECURITY = "Settings → Security"
+_AGENTS = "Settings → CLI Agents"
+_DEVICES = "Settings → Account → Devices"
+_CREDENTIALS = "Settings → Credentials & Keys"
+
+
+@dataclass(frozen=True)
+class Store:
+    """How one setting is read and written. Both run on the event loop; a
+    write raises ValueError for a value its own module refuses."""
+
+    read: Callable[[], Awaitable[Any]]
+    write: Callable[[Any], Awaitable[None]]
+    #: The UI settings key when the value lives in that document (the write is
+    #: then broadcast as ui.settings_changed so open windows repaint).
+    ui_key: str = ""
+
+
+@dataclass(frozen=True)
+class Spec:
+    key: str
+    title: str
+    category: str
+    tier: str
+    type: str
+    default: Any
+    description: str
+    settings_path: str
+    store: Store | None = None
+    low: int | None = None
+    high: int | None = None
+    #: None is a valid value and means "no limit".
+    nullable: bool = False
+    #: Values meaning "no limit" besides None (0 for some caps).
+    unlimited: tuple[Any, ...] = ()
+    enum: tuple[str, ...] = ()
+    #: A "limit" type also takes these words.
+    words: tuple[str, ...] = ()
+    #: "lower" / "higher" for numbers, True / False for a switch: the safer end.
+    safer: Any = None
+    #: Unit of an integer, for the agent: "minutes", "ms", "MB"...
+    unit: str = ""
+    #: The i18n key of the row's label in Settings, for the main window's notice.
+    label_key: str = ""
+    aliases: tuple[str, ...] = field(default=())
+
+
+# ── stores ────────────────────────────────────────────────────────────────
+
+
+def _ui(key: str) -> Store:
+    async def read() -> Any:
+        from . import app
+        from .db_executor import run_in_db_thread
+
+        doc = await run_in_db_thread(app.ui_settings_store.get)
+        return doc.get(key, MISSING)
+
+    async def write(value: Any) -> None:
+        from . import app
+        from .db_executor import run_in_db_thread
+        from .ipc import make_event
+
+        # None deletes the key: the setting reads its default again.
+        delta = await run_in_db_thread(app.ui_settings_store.set, {key: value})
+        if delta:
+            await app.broadcast(make_event("ui.settings_changed", {"settings": delta}))
+
+    return Store(read=read, write=write, ui_key=key)
+
+
+def _live_cli_mode() -> Store:
+    """The cap mode; unset, it is manual when a cap number is stored (as the
+    Settings page and auto_reclaim read it)."""
+    base = _ui("agentTeam.resources.maxLiveClisMode")
+
+    async def read() -> Any:
+        from . import app
+        from .db_executor import run_in_db_thread
+
+        doc = await run_in_db_thread(app.ui_settings_store.get)
+        mode = doc.get(base.ui_key)
+        if mode in ("auto", "manual", "unlimited"):
+            return mode
+        return "manual" if doc.get("agentTeam.resources.maxLiveClis") is not None else "auto"
+
+    return Store(read=read, write=base.write, ui_key=base.ui_key)
+
+
+def _scheduler(name: str) -> Store:
+    async def read() -> Any:
+        from . import scheduler
+
+        return (await scheduler.get_service().settings())[name]
+
+    async def write(value: Any) -> None:
+        from . import scheduler
+
+        try:
+            await scheduler.get_service().set_settings({name: value})
+        except scheduler.JobInvalid as err:
+            raise ValueError(str(err)) from err
+
+    return Store(read=read, write=write)
+
+
+def _pipeline(name: str) -> Store:
+    async def read() -> Any:
+        from . import app, pipeline_limits
+        from .db_executor import run_in_db_thread
+
+        return (await run_in_db_thread(pipeline_limits.read, app.database))[name]
+
+    async def write(value: Any) -> None:
+        from . import app, pipeline_limits
+        from .db_executor import run_in_db_thread
+
+        try:
+            await run_in_db_thread(pipeline_limits.save, app.database, {name: value})
+        except pipeline_limits.LimitsInvalid as err:
+            raise ValueError(str(err)) from err
+
+    return Store(read=read, write=write)
+
+
+def _chat_rate() -> Store:
+    async def read() -> Any:
+        from . import app
+        from .channels.store import KV_CHAT_RATE_MAX
+        from .db_executor import run_in_db_thread
+
+        value = await run_in_db_thread(app.database.kv_get, KV_CHAT_RATE_MAX, None)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else None
+
+    async def write(value: Any) -> None:
+        from . import app
+        from .channels import get_manager
+        from .channels.store import KV_CHAT_RATE_MAX
+        from .db_executor import run_in_db_thread
+
+        manager = get_manager()
+        if manager is not None:
+            await run_in_db_thread(manager.store.set_chat_rate_max, value)
+        else:
+            await run_in_db_thread(
+                lambda: app.database.kv_set(KV_CHAT_RATE_MAX, value, now=int(time.time()))
+            )
+
+    return Store(read=read, write=write)
+
+
+def _retention() -> Store:
+    async def read() -> Any:
+        from . import app
+        from .db_executor import run_in_db_thread
+
+        return await run_in_db_thread(app.agent_message_log.retention_days)
+
+    async def write(value: Any) -> None:
+        from . import app
+        from .db_executor import run_in_db_thread
+
+        await run_in_db_thread(
+            lambda: app.agent_message_log.set_retention_days(value, now=int(time.time() * 1000))
+        )
+        # A shorter retention applies at once, as when the user saves it.
+        asyncio.create_task(app.purge_expired_messages())
+
+    return Store(read=read, write=write)
+
+
+def _guard() -> Store:
+    async def read() -> Any:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        return await run_in_db_thread(lambda: runtime.store().enabled())
+
+    async def write(value: Any) -> None:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        await run_in_db_thread(lambda: runtime.store().set_enabled(bool(value)))
+
+    return Store(read=read, write=write)
+
+
+# ── the registry ──────────────────────────────────────────────────────────
+
+
+def _resource(key: str, title: str, tier: str, type_: str, default: Any, description: str,
+              **extra: Any) -> Spec:
+    return Spec(key=key, title=title, category="resources", tier=tier, type=type_, default=default,
+                description=description, settings_path=_RESOURCES, store=_ui(key), **extra)
+
+
+def _plugin_limit(name: str, title: str, default: Any, low: int, high: int, *,
+                  auto: bool = False, unit: str = "") -> Spec:
+    key = f"agentTeam.plugins.{name}"
+    return Spec(
+        key=key, title=title, category="plugin-limits", tier="b", type="limit", default=default,
+        description=f"{title}: a whole number {low}–{high}, \"unlimited\""
+                    + (', or "auto" (sized from this machine\'s memory)' if auto else "")
+                    + ". Lowering it is applied at once; raising it needs the user's confirmation.",
+        settings_path=_PLUGIN_LIMITS, store=_ui(key), low=low, high=high,
+        words=("auto", "unlimited") if auto else ("unlimited",), unlimited=("unlimited",),
+        safer="lower", unit=unit,
+    )
+
+
+def _build() -> list[Spec]:
+    from . import pipeline_graph, scheduler
+    from .agent_message_log import DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS
+    from .resource_limits import (
+        ARENA_MAX_CANDIDATES_DEFAULT,
+        EVOLVE_RECLAIM_DEFAULT_MINUTES,
+        EVOLVE_RECLAIM_MAX_MINUTES,
+        FILE_TREE_BATCH_DEFAULT,
+        STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES,
+        STUCK_CHILD_TIMEOUT_MAX_MINUTES,
+        TEST_WORKERS_MAX,
+    )
+
+    every_low = scheduler.MIN_EVERY_MS
+    every_high = scheduler.EVERY_CEILING_MS
+    specs = [
+        # ── tier a: the user's own experience ─────────────────────────────
+        _resource("agentTeam.resources.stuckChildTimeout", "Stuck process notice", "a", "int",
+                  STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES,
+                  "Minutes a process a pane started may make no CPU progress before the pane is told "
+                  "(Navide never stops it). 0 turns the notice off.",
+                  low=0, high=STUCK_CHILD_TIMEOUT_MAX_MINUTES, unit="minutes"),
+        _resource("agentTeam.limits.testMaxWorkers", "Test worker cap", "a", "int", 0,
+                  "Most test workers a new pane's test runner starts. 0 is no cap.",
+                  low=0, high=TEST_WORKERS_MAX),
+        _resource("agentTeam.resources.deferHeavyJobs", "Defer heavy scheduled jobs", "a", "bool", True,
+                  "Hold heavy scheduled jobs while memory is short, and run them when it recovers."),
+        _resource("agentTeam.resources.monitor", "Resource monitor", "a", "bool", True,
+                  "Show memory pressure in the status bar."),
+        _resource("agentTeam.resources.snapshot", "Resource snapshot", "a", "bool", True,
+                  "Keep a snapshot of what used memory when pressure rises."),
+        _resource("agentTeam.resources.alerts", "Resource alerts", "a", "bool", True,
+                  "Notify when memory pressure gets high."),
+        _resource("agentTeam.limits.trackDetachedServers", "Track servers left running", "a", "bool", True,
+                  "Mark each new pane so a server it leaves running can be listed."),
+        _resource("agentTeam.limits.fileTreeBatchSize", "File tree batch size", "a", "int",
+                  FILE_TREE_BATCH_DEFAULT,
+                  "Entries one file-tree listing loads at a time. 0 loads a folder whole.",
+                  low=0, high=2**31 - 1),
+        # ── tier b: other panes, cost, security ───────────────────────────
+        _resource("agentTeam.limits.arenaMaxCandidates", "Models per comparison", "b", "int",
+                  ARENA_MAX_CANDIDATES_DEFAULT,
+                  "Most models one comparison (and one cli_multi_ask) may line up; each gets its own pane. "
+                  "0 is no limit. Lowering it is applied at once.",
+                  low=0, high=2**31 - 1, unlimited=(0,), safer="lower"),
+        _resource("agentTeam.resources.autoReclaim", "Reclaim idle CLIs automatically", "b", "bool", True,
+                  "Reclaim idle CLI panes when memory is short. It acts on every pane, not only yours."),
+        _resource("agentTeam.resources.idleMinutes", "Idle minutes before reclaim", "b", "int", 10,
+                  "Minutes a pane must be idle before automatic reclaim may take it.",
+                  low=1, high=1440, unit="minutes"),
+        replace(
+            _resource("agentTeam.resources.maxLiveClisMode", "Live CLI cap mode", "b", "enum", "auto",
+                      "How the live CLI cap is set: auto (from this machine's memory), manual or unlimited.",
+                      enum=("auto", "manual", "unlimited")),
+            store=_live_cli_mode(),
+        ),
+        _resource("agentTeam.resources.maxLiveClis", "Live CLI cap", "b", "int", 40,
+                  "Most CLI panes kept running when the cap mode is manual; past it the idlest is reclaimed.",
+                  low=1, high=500),
+        _resource("agentTeam.limits.evolveTimeoutReclaimMinutes", "Reclaim timed-out self-evolution panes", "b",
+                  "int", EVOLVE_RECLAIM_DEFAULT_MINUTES,
+                  "Minutes after a self-evolution run times out before its pane is reclaimed. 0 is never.",
+                  low=0, high=EVOLVE_RECLAIM_MAX_MINUTES, unit="minutes"),
+        _resource("agentTeam.limits.focusedReclaimHours", "Reclaim idle focused panes", "b", "int", 0,
+                  "Hours a focused pane may stay idle before it is reclaimed. 0 is never.",
+                  low=0, high=48, unit="hours"),
+        _plugin_limit("webViewsPerPlugin", "Web views per Navide plugin", "auto", 1, 10_000, auto=True),
+        _plugin_limit("webViewsAttached", "Web views attached at once", "auto", 1, 10_000, auto=True),
+        _plugin_limit("uploadFiles", "Files per upload", 100, 1, 100_000),
+        _plugin_limit("uploadTotalMb", "Upload size", 2048, 1, 1_048_576, unit="MB"),
+        _plugin_limit("backendRestarts", "Backend restarts", "unlimited", 1, 10_000),
+        _plugin_limit("networkResponseMb", "Network response size", 16, 1, 1_048_576, unit="MB"),
+        _plugin_limit("networkTimeoutSeconds", "Network timeout", 120, 1, 86_400, unit="seconds"),
+        _plugin_limit("networkRequests", "Network requests at once", 64, 1, 10_000),
+        _plugin_limit("networkWebSockets", "WebSockets at once", 64, 1, 10_000),
+        Spec("scheduler.settings.max_runs_per_day", "Runs per job per day", "scheduler", "b", "int",
+             scheduler.DEFAULT_SETTINGS["max_runs_per_day"],
+             "Most runs any scheduled job makes a day unless its own policy says otherwise. null is no cap.",
+             _SCHEDULER, _scheduler("max_runs_per_day"), low=1, high=1440, nullable=True, safer="lower"),
+        Spec("scheduler.settings.agent_max_runs_per_day", "Agent job runs per day", "scheduler", "b", "int",
+             scheduler.DEFAULT_SETTINGS["agent_max_runs_per_day"],
+             "Most runs one agent's scheduled job makes a day. null is no cap.",
+             _SCHEDULER, _scheduler("agent_max_runs_per_day"), low=1, high=1440, nullable=True, safer="lower"),
+        Spec("scheduler.settings.agent_min_every_ms", "Shortest agent job interval", "scheduler", "b", "int",
+             scheduler.DEFAULT_SETTINGS["agent_min_every_ms"],
+             "Shortest interval an agent's repeating job may use.",
+             _SCHEDULER, _scheduler("agent_min_every_ms"), low=every_low, high=every_high, safer="higher",
+             unit="ms"),
+        Spec("scheduler.settings.max_every_ms", "Longest job interval", "scheduler", "b", "int",
+             scheduler.DEFAULT_SETTINGS["max_every_ms"],
+             "Longest interval any repeating job may use. null is no bound.",
+             _SCHEDULER, _scheduler("max_every_ms"), low=every_low, high=every_high, nullable=True,
+             safer="lower", unit="ms"),
+        Spec("channels.chat_rate_max", "Chat messages per minute", "channels", "b", "int", None,
+             "Lines one chat sender may send into one pane per minute. null is no cap.",
+             _CHANNELS, _chat_rate(), low=1, high=1000, nullable=True, safer="lower"),
+        *[
+            Spec(f"pipeline.limits.{name}", title, "pipelines", "b", "int", pipeline_graph.DEFAULT_LIMITS[name],
+                 f"{title}. null is no limit.", _PIPELINES, _pipeline(name), low=low, high=2**31 - 1,
+                 nullable=True, safer="lower", unit=unit)
+            for name, title, low, unit in (
+                ("max_loops", "Loops per reject edge", 1, ""),
+                ("max_tries", "Tries per step", 1, ""),
+                ("max_retry_wait_ms", "Wait between retries", 0, "ms"),
+                ("max_subpipeline_depth", "Sub-pipeline depth", 1, ""),
+            )
+        ],
+        Spec("agent_message_log.retention_days", "Message log retention", "messages", "b", "int",
+             DEFAULT_RETENTION_DAYS,
+             "Days the message log is kept; older messages are deleted. null keeps everything. "
+             "Keeping them longer is applied at once; a shorter retention deletes messages and needs "
+             "the user's confirmation.",
+             _MESSAGES, _retention(), low=1, high=MAX_RETENTION_DAYS, nullable=True, safer="higher",
+             unit="days"),
+        Spec("guard.enabled", "Guard", "security", "b", "bool", True,
+             "Guard checks the commands agents run. Turning it on is applied at once; turning it off "
+             "needs the user's confirmation.",
+             _SECURITY, _guard(), safer=True),
+        # ── tier c: never through a tool; no value is ever returned ───────
+        Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "c", "hidden", None,
+             "Only the user turns the permission bypass on, in Settings. To turn it off, use "
+             "cli_permission_settings with yolo=false.", _AGENTS),
+        Spec("agentTeam.cliPermission", "Skip permission prompts (per CLI)", "permissions", "c", "hidden", None,
+             "Per-CLI permission overrides; only the user changes them in Settings.", _AGENTS),
+        Spec("guard.allow_prefixes", "Guard allow prefixes", "security", "c", "hidden", None,
+             "Commands Guard lets through; only the user adds them in Settings.", _SECURITY),
+        Spec("sshRemoteTrusted", "Trusted SSH hosts", "trust", "c", "hidden", None,
+             "Hosts the user trusted for SSH Remote panes.", _AGENTS),
+        Spec("remoteDevcontainerTrusted", "Trusted remote containers", "trust", "c", "hidden", None,
+             "Hosts and containers the user trusted for remote container panes.", _AGENTS),
+        Spec("devices.trust", "Device pairing and trust", "trust", "c", "hidden", None,
+             "Signing in to Navide Cloud, pairing devices and trusting or blocking one.", _DEVICES),
+        Spec("credentials", "Credentials and keys", "credentials", "c", "hidden", None,
+             "API keys, bot tokens and Navide plugin secrets. Their values never leave this machine; "
+             "open Settings so the user can paste one.", _CREDENTIALS),
+        Spec("app_lock", "App Lock and local accounts", "trust", "c", "hidden", None,
+             "Passwords and the App Lock switch.", _SECURITY),
+        Spec("sync", "Sync approvals", "trust", "c", "hidden", None,
+             "What Navide Cloud sync may upload.", "Settings → Sync",
+             aliases=("sync-approvals", "sync-detached", "sync-secret-dismissed")),
+    ]
+    return specs
+
+
+#: The i18n key of each setting's label in Settings, so the main window's
+#: notice names it the way the Settings page does.
+_LABELS = {
+    "agentTeam.resources.stuckChildTimeout": "settings.limits.stuck-child",
+    "agentTeam.limits.testMaxWorkers": "settings.limits.test-workers-value",
+    "agentTeam.resources.deferHeavyJobs": "settings.limits.defer-heavy-jobs",
+    "agentTeam.resources.monitor": "settings.limits.resource-monitor",
+    "agentTeam.resources.snapshot": "settings.limits.resource-snapshot",
+    "agentTeam.resources.alerts": "settings.limits.resource-alerts",
+    "agentTeam.limits.trackDetachedServers": "settings.limits.detached",
+    "agentTeam.limits.fileTreeBatchSize": "settings.limits.file-tree-batch",
+    "agentTeam.limits.arenaMaxCandidates": "settings.limits.arena-max",
+    "agentTeam.resources.autoReclaim": "settings.limits.memory-reclaim",
+    "agentTeam.resources.idleMinutes": "settings.limits.memory-reclaim-idle",
+    "agentTeam.resources.maxLiveClisMode": "settings.limits.memory-reclaim-max",
+    "agentTeam.resources.maxLiveClis": "settings.limits.memory-reclaim-max",
+    "agentTeam.limits.evolveTimeoutReclaimMinutes": "settings.limits.evolve-reclaim",
+    "agentTeam.limits.focusedReclaimHours": "settings.limits.focused-reclaim",
+    "agentTeam.plugins.webViewsPerPlugin": "settings.limits.plugin-web-views",
+    "agentTeam.plugins.webViewsAttached": "settings.limits.plugin-web-views-shown",
+    "agentTeam.plugins.uploadFiles": "settings.limits.plugin-upload-files",
+    "agentTeam.plugins.uploadTotalMb": "settings.limits.plugin-upload-size",
+    "agentTeam.plugins.backendRestarts": "settings.limits.plugin-backend-restarts",
+    "agentTeam.plugins.networkResponseMb": "settings.limits.plugin-network-response",
+    "agentTeam.plugins.networkTimeoutSeconds": "settings.limits.plugin-network-timeout",
+    "agentTeam.plugins.networkRequests": "settings.limits.plugin-network-requests",
+    "agentTeam.plugins.networkWebSockets": "settings.limits.plugin-network-sockets",
+    "scheduler.settings.max_runs_per_day": "settings.scheduler.per-job",
+    "scheduler.settings.agent_max_runs_per_day": "settings.scheduler.agent-job",
+    "scheduler.settings.agent_min_every_ms": "settings.scheduler.agent-min-every",
+    "scheduler.settings.max_every_ms": "settings.scheduler.max-every",
+    "channels.chat_rate_max": "channels.chatRate.title",
+    "pipeline.limits.max_loops": "settings.pipelineLimits.max-loops",
+    "pipeline.limits.max_tries": "settings.pipelineLimits.max-tries",
+    "pipeline.limits.max_retry_wait_ms": "settings.pipelineLimits.max-wait",
+    "pipeline.limits.max_subpipeline_depth": "settings.pipelineLimits.max-depth",
+    "agent_message_log.retention_days": "settings.message-log.retention",
+    "guard.enabled": "guard.enabled.title",
+    "agentTeam.yolo": "settings.cliPermission.global-label",
+}
+
+
+_REGISTRY: dict[str, Spec] | None = None
+
+
+def registry() -> dict[str, Spec]:
+    global _REGISTRY
+    if _REGISTRY is None:
+        specs = [replace(spec, label_key=_LABELS.get(spec.key, "")) for spec in _build()]
+        _REGISTRY = {spec.key: spec for spec in specs}
+        for spec in specs:
+            for alias in spec.aliases:
+                _REGISTRY.setdefault(alias, spec)
+    return _REGISTRY
+
+
+def specs() -> list[Spec]:
+    seen: dict[str, Spec] = {}
+    for spec in registry().values():
+        seen.setdefault(spec.key, spec)
+    return list(seen.values())
+
+
+def lookup(key: str) -> Spec | None:
+    key = (key or "").strip()
+    found = registry().get(key)
+    if found is not None:
+        return found
+    # A per-CLI permission key names the CLI after the prefix.
+    if key.startswith("agentTeam.cliPermission."):
+        return registry()["agentTeam.cliPermission"]
+    return None
+
+
+# ── values ────────────────────────────────────────────────────────────────
+
+
+class InvalidValue(ValueError):
+    pass
+
+
+def _range_text(spec: Spec) -> str:
+    parts = []
+    if spec.type == "bool":
+        return "true or false"
+    if spec.type == "enum":
+        return " | ".join(spec.enum)
+    if spec.low is not None:
+        parts.append(f"a whole number {spec.low}–{spec.high}")
+    parts.extend(f'"{word}"' for word in spec.words)
+    if spec.nullable:
+        parts.append("null")
+    return ", ".join(parts)
+
+
+def coerce(spec: Spec, value: Any) -> Any:
+    """``value`` as the setting stores it; raises InvalidValue."""
+    if spec.type == "hidden":
+        raise InvalidValue("this setting has no value an agent can set")
+    if value is None and spec.nullable:
+        return None
+    if spec.type == "bool":
+        if isinstance(value, bool):
+            return value
+        raise InvalidValue(f"must be {_range_text(spec)}")
+    if spec.type == "enum":
+        if isinstance(value, str) and value in spec.enum:
+            return value
+        raise InvalidValue(f"must be one of {_range_text(spec)}")
+    if isinstance(value, str) and value.strip() in spec.words:
+        return value.strip()
+    if isinstance(value, str):
+        try:
+            value = int(value.strip())
+        except ValueError:
+            pass
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if (isinstance(value, int) and not isinstance(value, bool)
+            and spec.low is not None and spec.low <= value <= (spec.high if spec.high is not None else value)):
+        return value
+    raise InvalidValue(f"must be {_range_text(spec)}")
+
+
+def effective(spec: Spec, raw: Any) -> Any:
+    """A stored value as the setting reads it: the default when unset or unreadable."""
+    if raw is MISSING:
+        return spec.default
+    try:
+        return coerce(spec, raw)
+    except InvalidValue:
+        return spec.default
+
+
+def _rank(spec: Spec, value: Any) -> float | None:
+    """A number to compare on the safer axis; None when not comparable."""
+    if value is None or value in spec.unlimited:
+        return math.inf
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def is_safer_or_equal(spec: Spec, old: Any, new: Any) -> bool:
+    """Whether moving from ``old`` to ``new`` is toward the safer end."""
+    if spec.safer is True or spec.safer is False:
+        return new is spec.safer
+    if spec.safer not in ("lower", "higher"):
+        return False
+    a, b = _rank(spec, old), _rank(spec, new)
+    if a is None or b is None:
+        return False
+    return b <= a if spec.safer == "lower" else b >= a
+
+
+def tier_for(spec: Spec, old: Any, new: Any) -> str:
+    """The tier of one change: ``a`` for a change toward the safer end."""
+    if spec.tier == "c":
+        return "c"
+    if spec.safer is not None and is_safer_or_equal(spec, old, new):
+        return "a"
+    return spec.tier
+
+
+async def read(spec: Spec) -> Any:
+    """The value in force; never called for a tier c setting."""
+    if spec.store is None:
+        raise InvalidValue("this setting has no readable value")
+    return effective(spec, await spec.store.read())
+
+
+def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
+    """What an agent is shown. A tier c setting shows no value at all."""
+    entry: dict[str, Any] = {
+        "key": spec.key,
+        "title": spec.title,
+        "category": spec.category,
+        "tier": spec.tier,
+        "scope": "app",
+        "settings_path": spec.settings_path,
+        "description": spec.description,
+    }
+    if spec.tier == "c":
+        entry["agent_access"] = "none"
+        return entry
+    entry["type"] = spec.type
+    entry["range"] = _range_text(spec)
+    if spec.unit:
+        entry["unit"] = spec.unit
+    entry["default"] = spec.default
+    if value is not MISSING:
+        entry["value"] = value
+    if spec.safer is not None:
+        entry["safer"] = spec.safer
+        entry["agent_access"] = "direct toward the safer end, otherwise user confirms"
+    else:
+        entry["agent_access"] = "direct" if spec.tier == "a" else "user confirms"
+    return entry

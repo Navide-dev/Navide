@@ -516,6 +516,7 @@ import {
   type AccountDirsGate,
 } from './lib/accountFollowPanes'
 import { idleRebuildable, staleConfigKey, staleEntriesFromStatus, staleParts, type StaleConfigEntry, type StaleConfigPane, type StaleConfigPart, type StaleConfigRow } from './lib/staleConfigPanes'
+import { agentSettingChangeText, type AgentSettingChange } from './lib/settingsAgent'
 import {
   chainsDirLogin,
   dirLoginLanded,
@@ -564,6 +565,7 @@ const CliHealthGuide = defineAsyncComponent(() => import('./components/CliHealth
 const CliInstallDialog = defineAsyncComponent(() => import('./components/CliInstallDialog.vue'))
 const SkillInstallApprovalDialog = defineAsyncComponent(() => import('./components/SkillInstallApprovalDialog.vue'))
 const PluginAgentRequestDialog = defineAsyncComponent(() => import('./components/PluginAgentRequestDialog.vue'))
+const SettingsAgentRequestDialog = defineAsyncComponent(() => import('./components/SettingsAgentRequestDialog.vue'))
 const AgentSignInConfirmDialog = defineAsyncComponent(() => import('./components/AgentSignInConfirmDialog.vue'))
 const MiniIdeRecoveryPanel = defineAsyncComponent(() => import('./components/MiniIdeRecoveryPanel.vue'))
 const DebugModal = defineAsyncComponent(() => import('./components/DebugModal.vue'))
@@ -19594,6 +19596,34 @@ backend.on('channels.agent_action', (raw) => {
     { type: 'info', duration: 8000 },
   )
 })
+// An agent changed a setting with settings_set (or the user confirmed its
+// draft): every main window says so, with an undo. One notice per pane, so a
+// burst of changes from one agent stays one line.
+backend.on('settings.agent_changed', (raw) => {
+  const change = (raw ?? {}) as AgentSettingChange
+  const text = agentSettingChangeText(i18n.global.t, change)
+  if (!text || !change.id) return
+  notifyRestore.toast(text, {
+    type: 'info',
+    duration: 15000,
+    key: `settings-agent-${change.actor?.pane_id ?? ''}`,
+    action: {
+      label: i18n.global.t('msg.undo'),
+      run: () => {
+        void backend.send<{ ok: boolean; error?: string }>('settings.revert', { change_id: change.id })
+          .then((res) => {
+            const ok = res.ok && res.payload?.ok === true
+            const error = res.payload?.error ?? res.error?.message ?? ''
+            notifyRestore.toast(
+              ok ? i18n.global.t('settings-agent.undone') : i18n.global.t('settings-agent.undo-failed', { error }),
+              { type: ok ? 'success' : 'error' },
+            )
+          })
+          .catch((err) => notifyRestore.toast(i18n.global.t('settings-agent.undo-failed', { error: String(err) }), { type: 'error' }))
+      },
+    },
+  })
+})
 // channels_bot_add_open: show the add-a-bot form for that platform, empty.
 backend.on('channels.agent_form.open', (raw) => {
   const ev = (raw ?? {}) as { platform?: string; requester?: { address?: string; pane_id?: string } }
@@ -27824,6 +27854,8 @@ function paneIsCommander(p: ActivePane): boolean {
   <!-- An agent's skills_install waits here for the user's approval. -->
   <SkillInstallApprovalDialog :backend="backend" />
   <PluginAgentRequestDialog :backend="backend" />
+  <!-- A setting an agent asked to change (settings_set, tier b) waits here. -->
+  <SettingsAgentRequestDialog :backend="backend" />
   <!-- An agent's cli_account_sign_in waits here for the user's yes. -->
   <AgentSignInConfirmDialog
     v-if="agentSignInConfirm.pending.value"

@@ -15255,6 +15255,15 @@ for _name, _limits_handler in pipeline_limits.HANDLERS.items():
     handler(_name)(_limits_handler)
 
 
+# ── Agent setting changes (settings.agent_request.*, settings.revert) ──────
+# Main windows only: an agent's tier b draft is confirmed here, and the undo
+# button on its tier a change lands here (settings_changes).
+from . import settings_changes  # noqa: E402
+
+for _name, _settings_handler in settings_changes.HANDLERS.items():
+    handler(_name)(_settings_handler)
+
+
 # ── Commanders (commander.*) ───────────────────────────────────────────────
 from . import commander_ws  # noqa: E402
 

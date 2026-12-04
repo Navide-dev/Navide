@@ -13722,5 +13722,25 @@
       "reclaim-none": "選取的分格目前都不能回收",
       "workspace-reclaim-none": "沒有閒置的分格可以回收"
     }
+  },
+  "settings-agent": {
+    "an-agent": "某個 Agent",
+    "changed": "{caller} 把「{setting}」從 {from} 改成 {to}",
+    "undone": "已復原",
+    "undo-failed": "無法復原：{error}",
+    "title": "要變更這項設定嗎？",
+    "body": "{caller} 填好了這項變更，你確認後才會生效。",
+    "setting": "設定",
+    "current": "目前",
+    "proposed": "改為",
+    "reason": "原因",
+    "filled-by-agent": "由 Agent 填寫",
+    "confirm": "變更",
+    "decline": "維持不變",
+    "decide-failed": "無法套用變更：{error}",
+    "no-limit": "不限制",
+    "on": "開",
+    "off": "關",
+    "auto": "自動"
   }
 }
