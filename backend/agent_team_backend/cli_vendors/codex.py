@@ -353,14 +353,13 @@ class CodexLogReader(LogReader):
         return len(rel.parts) >= 2 and rel.parts[1] == "sessions"
 
     def watch_dirs(self) -> list[Path]:
-        roots: list[Path] = []
+        # Only the shared tree. A pane home's sessions/ is watched per live
+        # pane (LogWatcher.watch_dir at spawn): a recursive watch on all of
+        # ~/.codex-panes covered every home ever made, sqlite WALs, tmp/ and
+        # shell_snapshots/ included, and overflowed inotify (#983). Homes not
+        # watched are still read by the rescan through project_dirs().
         default_root = Path.home() / ".codex" / "sessions"
-        if default_root.is_dir():
-            roots.append(default_root)
-        panes_root = Path.home() / ".codex-panes"
-        if panes_root.is_dir():
-            roots.append(panes_root)
-        return _dedupe_resolved(roots)
+        return [default_root] if default_root.is_dir() else []
 
     def session_files(self) -> list[Path]:
         with self._discovery_lock:

@@ -30,7 +30,9 @@ from pathlib import Path
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
+from watchdog.observers.api import ObservedWatch
 
+from ..fs_observer import make_observer
 from .base import (
     ActivityEvent,
     LogReader,
@@ -217,6 +219,8 @@ class LogWatcher:
         self._token_task: asyncio.Task[None] | None = None
         self._token_flush_tasks: set[asyncio.Task[None]] = set()
         self._watched_dirs: set[Path] = set()
+        # Subscriptions made through watch_dir, so unwatch_dir can drop them.
+        self._runtime_watches: dict[Path, ObservedWatch] = {}
         self._handler: _Handler | None = None
         self._started = False
 
@@ -238,7 +242,7 @@ class LogWatcher:
             return
         self._started = True
         self._loop = asyncio.get_event_loop()
-        self._observer = Observer()
+        self._observer = make_observer()
 
         # Bridge watchdog (synchronous) thread → asyncio queue (main thread).
         def on_path(p: Path) -> None:
@@ -259,9 +263,9 @@ class LogWatcher:
         self._handler = handler
 
         # Watch every existing watch root from every reader. Skip duplicates.
-        # Most readers watch the same dirs they scan; Codex also watches the
-        # stable ~/.codex-panes parent because per-pane session dirs appear
-        # after the backend has already started. Roots that don't exist yet
+        # Most readers watch the same dirs they scan. A Codex pane home's
+        # sessions/ is added per pane through watch_dir at spawn, never the
+        # whole ~/.codex-panes (#983). Roots that don't exist yet
         # (fresh install: CLI homes are created on first spawn/login) are
         # re-checked every rescan cycle by _watch_new_dirs.
         self._watch_new_dirs()
@@ -276,7 +280,7 @@ class LogWatcher:
             self._rescan_interval_s, self._token_interval_s,
         )
 
-    def watch_dir(self, directory: Path) -> bool:
+    def watch_dir(self, directory: Path, reason: str = "profile config home") -> bool:
         """Subscribe the observer to an extra directory at runtime.
 
         A managed account's persistent config home appears/becomes relevant
@@ -295,13 +299,32 @@ class LogWatcher:
         try:
             if not d.exists():
                 return False
-            self._observer.schedule(self._handler, str(d), recursive=True)
+            watch = self._observer.schedule(self._handler, str(d), recursive=True)
             self._watched_dirs.add(d)
-            log.info("watching %s (profile config home)", d)
+            self._runtime_watches[d] = watch
+            log.info("watching %s (%s)", d, reason)
             return True
         except Exception as err:  # noqa: BLE001
             log.warning("schedule watch on %s failed: %s", d, err)
             return False
+
+    def unwatch_dir(self, directory: Path) -> bool:
+        """Drop a subscription watch_dir made. Returns True when one was dropped.
+
+        Files under it are still read by the periodic rescan; only their
+        immediate change notifications stop."""
+        d = Path(directory)
+        watch = self._runtime_watches.pop(d, None)
+        if watch is None:
+            return False
+        self._watched_dirs.discard(d)
+        if self._observer is not None:
+            try:
+                self._observer.unschedule(watch)
+            except Exception as err:  # noqa: BLE001 - already gone (dir deleted)
+                log.debug("unschedule watch on %s failed: %s", d, err)
+        log.info("stopped watching %s", d)
+        return True
 
     def _watch_new_dirs(self) -> None:
         """Subscribe reader watch roots that exist now but didn't earlier.

@@ -2513,12 +2513,34 @@ async def git_push_force(session: "Session", msg_id: str, msg_type: str, payload
 
 
 # ── Codex home cleanup (codex_home.cleanup) ─────────────────────────────────
+async def _watch_codex_home_sessions(codex_home: Path) -> None:
+    """Watch one live pane home's sessions/ instead of all of ~/.codex-panes
+    (#983). Created here, before codex runs, so the subscription exists for
+    the first rollout; codex itself creates the same directory."""
+    from . import app
+
+    watcher = app._log_watcher
+    if watcher is None:
+        return
+    sessions = codex_home / "sessions"
+    try:
+        await asyncio.to_thread(sessions.mkdir, parents=False, exist_ok=True)
+    except OSError as err:
+        app.log.debug("creating %s failed: %s", sessions, err)
+        return
+    await asyncio.to_thread(watcher.watch_dir, sessions, "codex pane sessions")
+
+
 async def _reclaim_codex_home(home_id: str) -> None:
     """Drop a pane home its pane no longer needs (#121). reclaim() keeps any
     home that still owns a resumable session, so this is safe to call for
     every pane that goes away; a manager without it (test fakes) is a no-op."""
     from . import app
 
+    if home_id and app._log_watcher is not None:
+        panes_root = getattr(app.codex_home_manager, "panes_root", None)
+        if panes_root is not None:
+            app._log_watcher.unwatch_dir(Path(panes_root) / home_id / "sessions")
     reclaim = getattr(app.codex_home_manager, "reclaim", None)
     if not home_id or not callable(reclaim):
         return
@@ -10080,6 +10102,8 @@ async def _terminal_create_impl(
             metadata["session_home_id"] = session_home.name
         # else: session lives in the real ~/.codex — resume with the
         # default env so codex can find it.
+        if env.get("CODEX_HOME"):
+            await _watch_codex_home_sessions(Path(env["CODEX_HOME"]))
         if not is_login:
             payload["command"] = await asyncio.to_thread(
                 codex_session_hooks.wire, payload["command"], env, metadata,
