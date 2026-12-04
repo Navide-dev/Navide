@@ -102,6 +102,7 @@ import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
 import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import type { InterruptedNotResumedReason } from './lib/agentMessaging'
 import {
   evaluateTurnSpawns,
   evaluateSpawnRequest,
@@ -10211,7 +10212,14 @@ async function flushPtyLostResumes(): Promise<void> {
       { type: 'error', duration: 8000 }
     )
   }
-  if (kids.length > 0) notifyInterruptedParents(kids, 'backend-restart', resumedIds)
+  if (kids.length > 0) {
+    const reasons = new Map<string, InterruptedNotResumedReason>()
+    for (const { id, reason } of plan.notResumed) {
+      if (reason === 'over-limit' || reason === 'crash-loop') reasons.set(id, reason)
+    }
+    for (const id of failedIds) reasons.set(id, 'failed')
+    notifyInterruptedParents(kids, 'backend-restart', resumedIds, reasons)
+  }
   const nameOf = (id: string): string => names.get(id) ?? id
   announcements.noteBackendRestart({
     crashLoop,
@@ -16100,7 +16108,15 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
   if (reconnected > 0) {
     notifyRestore.toast(i18n.global.t('reconnect.auto-toast', { count: reconnected }), { type: 'success' })
   }
-  if (interruptedKids.length > 0) notifyInterruptedParents(interruptedKids)
+  if (interruptedKids.length > 0) {
+    // A child the relaunch tried and that is still a placeholder failed; one
+    // it never tried was over the cap. The parent is told which.
+    const tried = new Set(ids)
+    const reasons = new Map<string, InterruptedNotResumedReason>(
+      interruptedKids.map((kid) => [kid.placeholderId, tried.has(kid.placeholderId) ? 'failed' : 'over-limit']),
+    )
+    notifyInterruptedParents(interruptedKids, 'relaunch', undefined, reasons)
+  }
 }
 
 /** A placeholder no restore batch opens by itself (opensOnlyOnRequest). */
@@ -16186,15 +16202,17 @@ function notifyInterruptedParents(
   /** Backend restart: the panes the wave rebuilt (a failed rebuild of a live
    *  pane leaves no placeholder to look for). */
   resumedIds?: ReadonlySet<string>,
+  /** Why a child that did not come back was left, by placeholder id. */
+  reasons?: ReadonlyMap<string, InterruptedNotResumedReason>,
 ): void {
-  const byParent = new Map<string, { name: string; resumed: boolean }[]>()
+  const byParent = new Map<string, { name: string; resumed: boolean; reason?: InterruptedNotResumedReason }[]>()
   for (const kid of kids) {
     if (!panes.value.some((p) => p.messagingName === kid.parentName)) continue
     const resumed = resumedIds
       ? resumedIds.has(kid.placeholderId)
       : !panes.value.some((p) => p.id === kid.placeholderId && !p.realized)
     const list = byParent.get(kid.parentName) ?? []
-    list.push({ name: kid.name, resumed })
+    list.push({ name: kid.name, resumed, ...(resumed ? {} : { reason: reasons?.get(kid.placeholderId) }) })
     byParent.set(kid.parentName, list)
   }
   for (const [parentName, children] of byParent) {

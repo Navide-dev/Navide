@@ -76,14 +76,14 @@ describe('the wave', () => {
 
   it('tells parents with the backend-restart wording', () => {
     const body = fn('flushPtyLostResumes')
-    expect(body).toContain("notifyInterruptedParents(kids, 'backend-restart', resumedIds)")
+    expect(body).toContain("notifyInterruptedParents(kids, 'backend-restart', resumedIds, reasons)")
     const notify = fn('notifyInterruptedParents')
     expect(notify).toContain("cause: 'relaunch' | 'backend-restart' = 'relaunch'")
     expect(notify).toContain('renderInterruptedChildrenNotice(children, cause)')
   })
 
   it('leaves the relaunch parent notice on its default wording', () => {
-    expect(appSource).toContain('if (interruptedKids.length > 0) notifyInterruptedParents(interruptedKids)\n')
+    expect(appSource).toContain("notifyInterruptedParents(interruptedKids, 'relaunch', undefined, reasons)\n")
   })
 
   it('re-arms the owed report on the rebuilt pane, only on this path', () => {

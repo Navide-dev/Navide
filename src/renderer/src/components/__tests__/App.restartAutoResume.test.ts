@@ -109,7 +109,7 @@ describe('resuming the interrupted panes on a relaunch', () => {
 describe('telling the parent', () => {
   it('notifies parents after the cold batch', () => {
     const body = fn('advanceRestoreSession')
-    expect(body).toMatch(/notifyInterruptedParents\(interruptedKids\)/)
+    expect(body).toMatch(/notifyInterruptedParents\(interruptedKids, 'relaunch', undefined, reasons\)/)
   })
 
   it('sends one notice per parent, as a notice, listing who came back', () => {

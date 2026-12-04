@@ -634,24 +634,39 @@ export function renderFallbackReport(turnText: string): string {
  *  no children. `cause` 'backend-restart' (H3) is the same notice after
  *  Navide's backend restarted under a running window. */
 export function renderInterruptedChildrenNotice(
-  children: readonly { name: string; resumed: boolean }[],
+  children: readonly { name: string; resumed: boolean; reason?: InterruptedNotResumedReason }[],
   cause: 'relaunch' | 'backend-restart' = 'relaunch',
 ): string {
   if (children.length === 0) return ''
+  const state = cause === 'backend-restart' ? '已結束' : '仍是還原佔位'
+  const unknown = cause === 'backend-restart'
+    ? '超過自動接回上限、後端短時間內反覆崩潰或接回失敗'
+    : '超過自動接回上限或接回失敗'
   const lines = children.map((c) =>
     c.resumed
       ? `- ${c.name}：已接回（對話已恢復，停在提示字元）`
-      : cause === 'backend-restart'
-        ? `- ${c.name}：未接回（已結束，超過自動接回上限、後端短時間內反覆崩潰或接回失敗）`
-        : `- ${c.name}：未接回（仍是還原佔位，超過自動接回上限或接回失敗）`,
+      : `- ${c.name}：未接回（${state}，${c.reason ? NOT_RESUMED_REASON_TEXT[c.reason] : unknown}）`,
   )
   const when = cause === 'backend-restart' ? 'Navide 的後端重新啟動時' : 'Navide 重新啟動時'
+  // A placeholder the relaunch left behind opens like any other.
+  const reopen = cause === 'relaunch' && children.some((c) => !c.resumed)
+    ? `未接回的分格可以用 cli_send 加 open_target 叫醒它。`
+    : ''
   return (
     `${MSG_INTERRUPTED_PREFIX} — ${when}，你派出的以下分格正在工作中，回合被中斷：\n` +
     `${lines.join('\n')}\n\n` +
     `已接回的分格沒有自動續跑。要它繼續，用 cli_send 叫它繼續；也可以改派或重派。` +
-    `它被叫繼續之後，回合結束時仍會回報給你。`
+    `它被叫繼續之後，回合結束時仍會回報給你。${reopen}`
   )
+}
+
+/** Why an interrupted child was not brought back, when the caller knows. */
+export type InterruptedNotResumedReason = 'over-limit' | 'failed' | 'crash-loop'
+
+const NOT_RESUMED_REASON_TEXT: Record<InterruptedNotResumedReason, string> = {
+  'over-limit': '超過一次自動接回的上限，沒有嘗試接回',
+  failed: '嘗試接回但沒有成功，電腦忙碌時常見',
+  'crash-loop': '後端短時間內反覆崩潰，沒有自動接回',
 }
 
 /** Smallest free `<agentKey>-<n>` name not present in `taken`. */
