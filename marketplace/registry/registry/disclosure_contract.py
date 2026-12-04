@@ -318,7 +318,9 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
         clauses.append({"key": "share", "params": {}})
     if channel_adapters:
         clauses.append({"key": "channelAdapters",
-                        "params": {"platforms": [entry["displayName"] for entry in channel_adapters]}})
+                        "params": {"platforms": [entry["displayName"] for entry in channel_adapters],
+                                   # Every host a bot token of the package is sent to, once each.
+                                   "hosts": sorted({h for entry in channel_adapters for h in entry["hosts"]})}})
     if "ui" in system:
         clauses.append({"key": "ui", "params": {}})
     if tools:

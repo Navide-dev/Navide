@@ -10343,7 +10343,7 @@
       "desc": "Turning this off disconnects every platform immediately."
     },
     "single-receiver-hint": "This bot can deliver messages to only one program. If Claude Code --channels or another bot program also uses it, the two will steal each other's messages.",
-    "plugin-hint": "Provided by the Navide plugin {plugin}, which sends and receives this bot's messages on your behalf. What arrives is marked as external content, and permission requests can be approved only on this computer.",
+    "plugin-hint": "Provided by the Navide plugin {plugin}, which sends and receives this bot's messages on your behalf. What arrives is marked as external content, and permission requests can be approved only on this computer. This bot's token is sent to: {hosts}.",
     "section": {
       "platforms": "Platforms"
     },
@@ -11942,7 +11942,7 @@
       "agentNotify": "Can send notifications to the agent panes of this project once you turn it on in Settings; they arrive as data, never as instructions",
       "gitAccounts": "Can push and pull with the Git accounts you saved in Navide, after you allow each account; Navide sends the requests, so it never sees the token",
       "share": "Can publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish and shows what its credential scan found",
-      "channelAdapters": "Can send and receive {platforms} messages on your behalf: it delivers chat messages to the agent panes you bind and reads what those panes post back. It decides who is speaking in those chats, and permission requests cannot be approved from them",
+      "channelAdapters": "Can send and receive {platforms} messages on your behalf: it delivers chat messages to the agent panes you bind and reads what those panes post back. It decides who is speaking in those chats, and permission requests cannot be approved from them. Its bot tokens are sent to: {hosts}",
       "secrets": "Keeps its own API keys and tokens encrypted on this computer; Navide never uploads or shows them",
       "ui": "Shows its own views",
       "agentTools": "Offers tools agents can call ({read} read-only, {write} writing)",

@@ -10343,7 +10343,7 @@
       "desc": "Beim Ausschalten werden alle Plattformen sofort getrennt."
     },
     "single-receiver-hint": "Dieser Bot kann Nachrichten nur an ein Programm zustellen. Wenn Claude Code --channels oder ein anderes Bot-Programm ihn ebenfalls verwendet, nehmen sich beide gegenseitig die Nachrichten weg.",
-    "plugin-hint": "Bereitgestellt vom Navide-Plugin {plugin}, das die Nachrichten dieses Bots in deinem Namen sendet und empfängt. Eingehendes wird als externer Inhalt markiert, und Berechtigungsanfragen können nur auf diesem Computer genehmigt werden.",
+    "plugin-hint": "Bereitgestellt vom Navide-Plugin {plugin}, das die Nachrichten dieses Bots in deinem Namen sendet und empfängt. Eingehendes wird als externer Inhalt markiert, und Berechtigungsanfragen können nur auf diesem Computer genehmigt werden. Das Token dieses Bots wird gesendet an: {hosts}.",
     "section": {
       "platforms": "Plattformen"
     },
@@ -11942,7 +11942,7 @@
       "agentNotify": "Kann nach dem Einschalten in den Einstellungen die Agent-Bereiche dieses Projekts benachrichtigen; die Nachrichten kommen als Daten an, nie als Anweisungen",
       "gitAccounts": "Kann mit den in Navide gespeicherten Git-Konten pushen und pullen, nachdem Sie jedes Konto erlaubt haben; Navide sendet die Anfragen, das Token sieht es nie",
       "share": "Kann Plandokumente dieses Projekts über dein Navide-Cloud-Konto veröffentlichen und ihre Links in deinen Chats posten; Navide fragt vor jeder Veröffentlichung nach und zeigt, was die Zugangsdatenprüfung gefunden hat",
-      "channelAdapters": "Kann in deinem Namen {platforms}-Nachrichten senden und empfangen: Es leitet Chatnachrichten an die verknüpften Agent-Bereiche weiter und liest, was diese Bereiche antworten. Es entscheidet, wer in diesen Chats spricht, daher können Berechtigungsanfragen dort nicht genehmigt werden",
+      "channelAdapters": "Kann in deinem Namen {platforms}-Nachrichten senden und empfangen: Es leitet Chatnachrichten an die verknüpften Agent-Bereiche weiter und liest, was diese Bereiche antworten. Es entscheidet, wer in diesen Chats spricht, daher können Berechtigungsanfragen dort nicht genehmigt werden. Die Bot-Tokens werden gesendet an: {hosts}",
       "secrets": "Speichert eigene API-Schlüssel und Tokens verschlüsselt auf diesem Computer; Navide lädt sie nie hoch und zeigt sie nie an",
       "ui": "Zeigt eigene Ansichten",
       "agentTools": "Bietet Tools, die Agents aufrufen können ({read} nur lesend, {write} schreibend)",

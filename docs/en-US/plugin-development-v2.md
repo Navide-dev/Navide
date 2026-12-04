@@ -3007,8 +3007,10 @@ Discord gateway take the token there.
 
 **What the user is told and decides.**
 
-- Installing discloses each platform: "Can send and receive *X* messages on
-  your behalf …", high risk (`channelAdapters`). Changing the declaration is a
+- Installing discloses each platform and every host its bot tokens are sent
+  to: "Can send and receive *X* messages on your behalf … Its bot tokens are
+  sent to: *hosts*", high risk (`channelAdapters`). Adding a bot in Settings
+  → Channels repeats it: "This bot's token is sent to: *hosts*". Changing the declaration is a
   new package content, so the native backend asks for consent again.
 - The bot only runs once the user added it in Settings → Channels and the
   native backend is allowed; pairing a chat and binding a pane need the

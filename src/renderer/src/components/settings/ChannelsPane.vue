@@ -184,6 +184,11 @@ function pluginOf(spec: RegisteredChannelPlatform): string {
   return 'plugin' in spec ? (spec as PluginChannelPlatform).plugin.pluginId : ''
 }
 
+/** The hosts a plugin platform's bot credential is sent to, as one list. */
+function pluginHostsOf(spec: RegisteredChannelPlatform): string {
+  return 'plugin' in spec ? (spec as PluginChannelPlatform).plugin.hosts.join(', ') : ''
+}
+
 function needsText(spec: RegisteredChannelPlatform): string {
   if (!spec.fields.length && spec.configNoteKey) return t(spec.configNoteKey)
   const fields = spec.fields.filter((f) => !f.optional).map((f) => channelFieldLabel(t, spec.id, f.key))
@@ -1125,7 +1130,7 @@ function removeEntry(entry: ChannelAllowEntry): void {
                 </template>
                 <p v-if="te(`channels.hint.${spec.id}`)" class="ch-form-hint" data-testid="channel-hint">{{ t(`channels.hint.${spec.id}`) }}</p>
                 <p v-if="spec.singleReceiver" class="ch-form-hint" data-testid="channel-single-receiver">{{ t('channels.single-receiver-hint') }}</p>
-                <p v-if="pluginOf(spec)" class="ch-form-hint" data-testid="channel-plugin-hint">{{ t('channels.plugin-hint', { plugin: pluginOf(spec) }) }}</p>
+                <p v-if="pluginOf(spec)" class="ch-form-hint" data-testid="channel-plugin-hint">{{ t('channels.plugin-hint', { plugin: pluginOf(spec), hosts: pluginHostsOf(spec) }) }}</p>
               </div>
               <label v-if="bot.isNew && !usesQuickAdd(spec, bot)" class="ch-field">
                 <span class="ch-field-label">{{ t('channels.bot.name') }} {{ t('channels.optional') }}</span>

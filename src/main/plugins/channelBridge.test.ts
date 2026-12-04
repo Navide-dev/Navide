@@ -111,7 +111,7 @@ describe('ChannelBridge', () => {
     expect(type).toBe(CHANNEL_BRIDGE_ADAPTERS)
     expect(payload.adapters).toEqual([{
       plugin_id: 'acme.chat', plugin_version: '1.0.0', adapter_id: 'acme', display_name: 'Acme Chat',
-      text_limit: 4000, edit: false, typing: false,
+      text_limit: 4000, edit: false, typing: false, hosts: ['chat.example.com'],
       fields: [
         { key: 'token', label: 'Bot token', secret: true, optional: false },
         { key: 'server', label: 'Server', secret: false, optional: false },

@@ -33,7 +33,7 @@ describe('channelAdapters disclosure', () => {
       { id: 'zed', displayName: 'Zed Chat', hosts: ['b.example.com', 'chat.example.com'] },
     ])
     expect(d.risk.reasons).toContainEqual({ key: 'channelAdapters', level: 'high' })
-    expect(d.summary.clauses).toContainEqual({ key: 'channelAdapters', params: { platforms: ['Acme Chat', 'Zed Chat'] } })
+    expect(d.summary.clauses).toContainEqual({ key: 'channelAdapters', params: { platforms: ['Acme Chat', 'Zed Chat'], hosts: ['b.example.com', 'chat.example.com'] } })
     expect(disclosureItems(d).filter((i) => i.kind === 'channelAdapter').map((i) => i.key))
       .toEqual(['acme:chat.example.com', 'zed:b.example.com,chat.example.com'])
   })

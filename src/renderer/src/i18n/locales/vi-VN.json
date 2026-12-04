@@ -10343,7 +10343,7 @@
       "desc": "Tắt mục này sẽ ngắt kết nối mọi nền tảng ngay lập tức."
     },
     "single-receiver-hint": "Bot này chỉ giao tin nhắn được cho một chương trình. Nếu Claude Code --channels hoặc một chương trình bot khác cũng dùng nó, hai bên sẽ giành tin nhắn của nhau.",
-    "plugin-hint": "Do Plugin Navide {plugin} cung cấp; Plugin Navide này thay bạn gửi và nhận tin nhắn của bot này. Nội dung nhận được sẽ được đánh dấu là nội dung bên ngoài, và yêu cầu quyền chỉ có thể được phê duyệt trên máy tính này.",
+    "plugin-hint": "Do Plugin Navide {plugin} cung cấp; Plugin Navide này thay bạn gửi và nhận tin nhắn của bot này. Nội dung nhận được sẽ được đánh dấu là nội dung bên ngoài, và yêu cầu quyền chỉ có thể được phê duyệt trên máy tính này. Token của bot này được gửi đến: {hosts}.",
     "section": {
       "platforms": "Nền tảng"
     },
@@ -11942,7 +11942,7 @@
       "agentNotify": "Có thể gửi thông báo tới các khung agent của dự án này khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn",
       "gitAccounts": "Có thể push và pull bằng tài khoản Git bạn đã lưu trong Navide sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên không bao giờ thấy token",
       "share": "Có thể đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng và cho thấy kết quả quét thông tin xác thực",
-      "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện vào các ô agent bạn liên kết và đọc những gì các ô đó trả lời. Plugin Navide này quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể phê duyệt yêu cầu quyền từ đó",
+      "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện vào các ô agent bạn liên kết và đọc những gì các ô đó trả lời. Plugin Navide này quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể phê duyệt yêu cầu quyền từ đó. Token của bot được gửi đến: {hosts}",
       "secrets": "Lưu khóa API và token của chính nó ở dạng mã hóa trên máy tính này; Navide không bao giờ tải lên hay hiển thị chúng",
       "ui": "Hiển thị chế độ xem riêng",
       "agentTools": "Cung cấp công cụ cho agent gọi ({read} chỉ đọc, {write} có ghi)",

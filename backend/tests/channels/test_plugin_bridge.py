@@ -18,6 +18,7 @@ PLATFORM = "ext.acme.chat.probe"
 ANNOUNCED = {
     "plugin_id": "acme.chat", "plugin_version": "1.0.0", "adapter_id": "probe",
     "display_name": "Probe Chat", "text_limit": 500, "edit": True, "typing": False,
+    "hosts": ["chat.example.com"],
     "fields": [{"key": "token", "label": "Bot token", "secret": True},
                {"key": "server_url", "label": "Server", "secret": False}],
 }
@@ -66,6 +67,7 @@ def test_announcement_is_parsed_and_checked() -> None:
         {**ANNOUNCED, "text_limit": 10},
         {**ANNOUNCED, "fields": [{"key": "account", "label": "x", "secret": False}]},
         {**ANNOUNCED, "fields": [{"key": "token", "label": "a", "secret": True}] * 2},
+        {**ANNOUNCED, "hosts": ["Chat.Example.com/x"]},
     ):
         assert registry.parse_plugin_platform(bad) is None
 
@@ -167,6 +169,7 @@ async def test_listed_with_its_plugin_and_builtins_unchanged(penv: Env) -> None:
     assert names[: len(registry.PLATFORMS)] == list(registry.PLATFORMS) and names[-1] == PLATFORM
     ours = listed[-1]
     assert ours["plugin"]["plugin_id"] == "acme.chat" and ours["configured"]
+    assert ours["plugin"]["hosts"] == ["chat.example.com"]
     assert all("plugin" not in p for p in listed[:-1])
     assert TOKEN not in str(listed)
 

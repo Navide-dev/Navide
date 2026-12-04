@@ -66,6 +66,8 @@ class PluginPlatform:
     edit: bool
     typing: bool
     fields: tuple[PluginField, ...]
+    #: The hosts the bot's credential is sent to (the adapter's declaration).
+    hosts: tuple[str, ...] = ()
 
     def public(self) -> dict[str, Any]:
         return {
@@ -73,6 +75,7 @@ class PluginPlatform:
             "adapter_id": self.adapter_id, "display_name": self.display_name,
             "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "optional": f.optional}
                        for f in self.fields],
+            "hosts": list(self.hosts),
         }
 
 
@@ -138,10 +141,15 @@ def parse_plugin_platform(raw: Any, plugin_version: str = "") -> PluginPlatform 
         if key in ("account", "name", "secret_hint") or any(x.key == key for x in fields):
             return None
         fields.append(PluginField(key, label.strip(), bool(f.get("secret", False)), bool(f.get("optional", False))))
+    raw_hosts = raw.get("hosts", [])
+    if not (isinstance(raw_hosts, list) and len(raw_hosts) <= 8
+            and all(isinstance(h, str) and re.match(r"^[a-z0-9.-]{1,253}$", h) for h in raw_hosts)):
+        return None
     return PluginPlatform(
         platform=platform, plugin_id=plugin_id, plugin_version=version, adapter_id=adapter_id,
         display_name=name.strip(), text_limit=limit,
         edit=raw.get("edit") is True, typing=raw.get("typing") is True, fields=tuple(fields),
+        hosts=tuple(raw_hosts),
     )
 
 

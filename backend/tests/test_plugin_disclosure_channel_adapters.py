@@ -33,7 +33,8 @@ def test_each_platform_is_disclosed_high_risk_in_a_stable_order() -> None:
         {"id": "zed", "displayName": "Zed Chat", "hosts": ["b.example.com", "chat.example.com"]},
     ]
     assert {"key": "channelAdapters", "level": "high"} in d["risk"]["reasons"]
-    assert {"key": "channelAdapters", "params": {"platforms": ["Acme Chat", "Zed Chat"]}} in d["summary"]["clauses"]
+    assert {"key": "channelAdapters", "params": {"platforms": ["Acme Chat", "Zed Chat"],
+                                                   "hosts": ["b.example.com", "chat.example.com"]}} in d["summary"]["clauses"]
     assert [i["key"] for i in disclosure_items(d) if i["kind"] == "channelAdapter"] == [
         "acme:chat.example.com", "zed:b.example.com,chat.example.com"]
 

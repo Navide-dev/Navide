@@ -95,7 +95,7 @@ export type DisclosureSummaryClause =
   | { key: 'pluginCalls'; params: { plugins: string[] } }
   | { key: 'api'; params: { count: number } }
   | { key: 'pipelineNodes'; params: { count: number } }
-  | { key: 'channelAdapters'; params: { platforms: string[] } }
+  | { key: 'channelAdapters'; params: { platforms: string[]; hosts: string[] } }
 
 export interface DisclosureSummary {
   template: typeof DISCLOSURE_SUMMARY_TEMPLATE
@@ -421,7 +421,14 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (system.includes('gitAccounts')) clauses.push({ key: 'gitAccounts', params: {} })
   if (system.includes('share')) clauses.push({ key: 'share', params: {} })
   if (channelAdapters.length > 0) {
-    clauses.push({ key: 'channelAdapters', params: { platforms: channelAdapters.map((a) => a.displayName) } })
+    clauses.push({
+      key: 'channelAdapters',
+      params: {
+        platforms: channelAdapters.map((a) => a.displayName),
+        // Every host a bot token of the package is sent to, once each.
+        hosts: [...new Set(channelAdapters.flatMap((a) => a.hosts))].sort(),
+      },
+    })
   }
   if (system.includes('ui')) clauses.push({ key: 'ui', params: {} })
   if (agentTools.length > 0) clauses.push({ key: 'agentTools', params: { read: readTools, write: writeTools } })

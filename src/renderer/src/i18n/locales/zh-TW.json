@@ -10343,7 +10343,7 @@
       "desc": "關閉後立即中斷所有平台的連線。"
     },
     "single-receiver-hint": "這個 bot 只能由一個程式接收訊息；若同時給 Claude Code --channels 或其他 bot 程式使用，雙方會互搶訊息。",
-    "plugin-hint": "由 Navide 外掛 {plugin} 提供，它會代你收發這個 bot 的訊息。收到的內容會標為外部來源，權限請求只能在這台電腦上核准。",
+    "plugin-hint": "由 Navide 外掛 {plugin} 提供，它會代你收發這個 bot 的訊息。收到的內容會標為外部來源，權限請求只能在這台電腦上核准。這個 bot 的 token 會送到：{hosts}。",
     "section": {
       "platforms": "平台"
     },
@@ -11942,7 +11942,7 @@
       "agentNotify": "在你於設定開啟後，可以通知這個專案的 agent 分格；通知是資料，不會當成指令",
       "gitAccounts": "在你逐一允許每個帳號後，可以用你在 Navide 儲存的 Git 帳號推送與拉取；請求由 Navide 代發，看不到 token",
       "share": "可以透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你，並顯示憑證掃描的結果",
-      "channelAdapters": "可以代你收發 {platforms} 的訊息：把聊天訊息送進你綁定的 agent 分格，也會讀到這些分格回覆的內容。這些聊天裡由它判斷是誰在說話，所以權限請求不能在這些聊天裡核准",
+      "channelAdapters": "可以代你收發 {platforms} 的訊息：把聊天訊息送進你綁定的 agent 分格，也會讀到這些分格回覆的內容。這些聊天裡由它判斷是誰在說話，所以權限請求不能在這些聊天裡核准。bot 的 token 會送到：{hosts}",
       "secrets": "Navide 外掛會在本機加密保存它自己的金鑰，Navide 不會上傳、不會顯示",
       "ui": "顯示自己的畫面",
       "agentTools": "提供 agent 可呼叫的工具（唯讀 {read} 個、寫入 {write} 個）",

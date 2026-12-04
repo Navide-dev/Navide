@@ -146,6 +146,7 @@ export class ChannelBridge {
           text_limit: adapter.textLimit ?? 4000,
           edit: adapter.capabilities?.edit === true,
           typing: adapter.capabilities?.typing === true,
+          hosts: [...adapter.hosts],
           fields: adapter.credential.fields.map((field) => ({
             key: field.key,
             label: field.label,

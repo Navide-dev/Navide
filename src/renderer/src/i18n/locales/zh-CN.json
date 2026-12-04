@@ -10343,7 +10343,7 @@
       "desc": "关闭后立即中断所有平台的连接。"
     },
     "single-receiver-hint": "这个 bot 只能由一个程序接收消息；若同时给 Claude Code --channels 或其他 bot 程序使用，双方会互抢消息。",
-    "plugin-hint": "由 Navide 插件 {plugin} 提供，它会代你收发这个 bot 的消息。收到的内容会标为外部来源，权限请求只能在这台电脑上批准。",
+    "plugin-hint": "由 Navide 插件 {plugin} 提供，它会代你收发这个 bot 的消息。收到的内容会标为外部来源，权限请求只能在这台电脑上批准。这个 bot 的 token 会发送到：{hosts}。",
     "section": {
       "platforms": "平台"
     },
@@ -11942,7 +11942,7 @@
       "agentNotify": "在你于设置打开后，可以通知这个项目的 agent 分格；通知是数据，不会当成指令",
       "gitAccounts": "在你逐个允许每个账号后，可以用你在 Navide 保存的 Git 账号推送和拉取；请求由 Navide 代发，看不到 token",
       "share": "可以通过你的 Navide Cloud 账号发布这个项目的计划文档，并把链接发到你的聊天；每次发布前 Navide 都会先问你，并显示凭据扫描的结果",
-      "channelAdapters": "可以代你收发 {platforms} 的消息：把聊天消息送进你绑定的 agent 窗格，也会读到这些窗格回复的内容。这些聊天里由它判断是谁在说话，所以权限请求不能在这些聊天里批准",
+      "channelAdapters": "可以代你收发 {platforms} 的消息：把聊天消息送进你绑定的 agent 窗格，也会读到这些窗格回复的内容。这些聊天里由它判断是谁在说话，所以权限请求不能在这些聊天里批准。bot 的 token 会发送到：{hosts}",
       "secrets": "Navide 插件会在本机加密保存它自己的密钥，Navide 不会上传、不会显示",
       "ui": "显示自己的画面",
       "agentTools": "提供 agent 可调用的工具（唯读 {read} 个、写入 {write} 个）",

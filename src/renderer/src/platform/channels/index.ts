@@ -39,11 +39,13 @@ export interface PluginChannelDescriptor {
   adapter_id: string
   display_name: string
   fields: { key: string; label: string; secret: boolean; optional?: boolean }[]
+  /** Hosts the bot's credential is sent to; absent from an older backend. */
+  hosts?: string[]
 }
 
 /** A plugin platform's spec: built from its descriptor, labels in its own words. */
 export type PluginChannelPlatform = RegisteredChannelPlatform & {
-  plugin: { pluginId: string; displayName: string; labels: Readonly<Record<string, string>> }
+  plugin: { pluginId: string; displayName: string; labels: Readonly<Record<string, string>>; hosts: readonly string[] }
 }
 
 export const PLUGIN_CHANNEL_PREFIX = 'ext.'
@@ -69,6 +71,7 @@ export function setPluginChannelPlatforms(entries: readonly { platform: string; 
         pluginId: plugin.plugin_id,
         displayName: plugin.display_name,
         labels: Object.fromEntries(plugin.fields.map((f) => [f.key, f.label])),
+        hosts: plugin.hosts ?? [],
       },
     })
   }
