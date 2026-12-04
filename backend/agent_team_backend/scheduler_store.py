@@ -7,9 +7,10 @@ Two tables in the global ``navide.db``:
   state write never rewrites what the user configured.
 - ``scheduler_runs`` — append-only run history, trimmed to the newest
   :data:`RUNS_PER_JOB` rows of a job on every append.
-- ``scheduler_usage`` (schema v3) held the agents' daily run total; schema v5
-  drops it with that total, and resets the old default run caps (24 / 288 /
-  300) the settings stored, so saved settings follow the new default: no cap.
+- ``scheduler_usage`` (schema v3) held the agents' daily run total. No longer
+  read or written since that total was removed; the table and its rows are
+  kept as they are. Schema v5 resets the old default run caps (24 / 288 / 300)
+  the settings stored, so saved settings follow the new default: no cap.
 
 Schema v2 adds ``owner`` (who created the job) and ``updated_by`` (who
 last changed it) to ``scheduler_jobs``. Rows that predate v2 — and any written
@@ -96,8 +97,8 @@ def _drop_default_run_caps(cur: sqlite3.Cursor) -> None:
 def _drop_daily_totals(cur: sqlite3.Cursor) -> None:
     """No daily total across jobs any more, and no default per-job cap. A value
     the user saved that equals an old default cannot be told from the default
-    itself, so it goes too; any other value they chose is kept."""
-    cur.execute("DROP TABLE IF EXISTS scheduler_usage")
+    itself, so it goes too; any other value they chose is kept. The unused
+    scheduler_usage table stays."""
     row = cur.execute("SELECT value FROM kv WHERE key = ?", (SETTINGS_KEY,)).fetchone()
     stored = _loads_or(row[0], None) if row is not None else None
     if not isinstance(stored, dict):

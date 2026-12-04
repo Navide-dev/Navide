@@ -348,7 +348,7 @@ async def test_mcp_limit_answer_and_list_limits(env) -> None:
     }
 
 
-async def test_v4_database_drops_the_daily_total_and_default_caps(tmp_path: Path) -> None:
+async def test_v4_database_drops_the_daily_total_setting_and_keeps_the_data(tmp_path: Path) -> None:
     from agent_team_backend.scheduler_store import (
         SETTINGS_KEY, _add_owners, _create_scheduler_schema, _create_usage, _drop_default_run_caps,
     )
@@ -358,12 +358,23 @@ async def test_v4_database_drops_the_daily_total_and_default_caps(tmp_path: Path
         db.migrate("scheduler", version, step)
     # Saved once from Settings: the old defaults ride along with a real choice.
     db.kv_set(SETTINGS_KEY, {"max_runs_per_day": 24, "agent_max_runs_per_day": 50, "agent_runs_per_day": 300}, now=0)
+    job_row = (
+        "INSERT INTO scheduler_jobs (id, name, enabled, created_at, updated_at, schedule, action, policy, state)"
+        " VALUES ('kept', 'j', 1, 0, 0, ?, '{}', '{\"catch_up\":\"once\",\"max_runs_per_day\":5}', '{}')"
+    )
+    with db.transaction() as cur:
+        cur.execute(job_row, ('{"kind":"every","every_ms":600000}',))
+        cur.execute("INSERT INTO scheduler_usage (day, runs) VALUES ('2026-12-03', 300)")
     SchedulerStore(db)
     assert db.schema_version("scheduler") == 5
     with db.transaction() as cur:
-        assert cur.execute("SELECT name FROM sqlite_master WHERE name = 'scheduler_usage'").fetchone() is None
+        # The old table and its rows stay; nothing reads or writes them any more.
+        assert [tuple(r) for r in cur.execute("SELECT day, runs FROM scheduler_usage")] == [("2026-12-03", 300)]
     service = SchedulerService(SchedulerStore(db), clock=Clock(), bridge=Bridge())
     assert await service.settings() == {"max_runs_per_day": None, "agent_max_runs_per_day": 50}
+    kept = await service.store.get_job("kept")
+    assert kept["enabled"] is True and kept["policy"] == {"catch_up": "once", "max_runs_per_day": 5}
+    assert kept["schedule"] == {"kind": "every", "every_ms": 600000}
     db.close()
 
 
