@@ -43,6 +43,7 @@ All notable released changes to Navide will be documented in this file. The form
   - Reconnecting a pane that has no CLI running says so and points to a rebuild, instead of waiting.
   - Rebuilding the focused pane from an agent no longer times out while it is still working.
   - A program a pane started in its first moments is now stopped when the pane closes.
+- Linux CPU (0.2.54, #983): right after launch the backend could keep one CPU core at 100 % with nothing running, when many old Codex pane folders were left on disk. Navide now watches only the folders of open panes, recovers from a full file-watch queue in one delayed pass instead of looping, and moves a closed pipeline or panel pane's Codex folder to the trash, as closing a pane by hand already did. A folder that holds a saved conversation is never removed.
 - Panes that did not come back after a restart (0.2.54): Navide retries them in the background a few times and brings back the ones over the restore limit in later batches; the parent pane is told once what came back and why the rest did not.
 - Webhook triggers (0.2.54): only requests that pass the signature or token check count toward pausing a trigger, so someone who only knows its address cannot turn it off.
 - Navide Marketplace (0.2.54): download links and their Copy buttons on a plugin's page no longer return "not found".
