@@ -3,6 +3,7 @@ WS handlers use, sharing its validator, and announcing every mutation."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -85,7 +86,7 @@ def changed(events: list) -> list:
 async def test_tools_are_registered_with_their_arguments() -> None:
     tools = {tool.name: tool for tool in await plan_mcp.server.list_tools()}
     expected = {
-        "scheduler_list": set(),
+        "scheduler_list": {"scope", "enabled_only", "limit", "cursor"},
         "scheduler_upsert": {"job"},
         "scheduler_remove": {"id"},
         "scheduler_set_enabled": {"id", "enabled"},
@@ -267,3 +268,95 @@ async def test_host_caller_still_sees_every_job_in_full(wired, tmp_path) -> None
     assert job["state"]["last_error"] == "failed in /c/x"
     runs = await plan_mcp.scheduler_runs(created["id"], _host_ctx())
     assert runs["ok"] is True and len(runs["runs"]) == 1
+
+
+async def _many_jobs(wired, ws: str, count: int, *, text: str = "go") -> list[dict]:
+    created = []
+    for i in range(count):
+        raw = {**JOB, "name": f"job-{i}", "action": {**JOB["action"], "workspace": ws, "text": text}}
+        result = await wired["service"].upsert(raw)
+        assert result["ok"] is True
+        created.append(result["job"])
+    return created
+
+
+async def test_a_list_too_big_for_one_mcp_result_is_cut_and_says_so(wired, tmp_path) -> None:
+    # 12-04: 1,017 jobs came back as 907K characters, past the MCP output cap,
+    # so a pane got an error instead of a list.
+    agent_messaging.register("me-1", "planner", str(tmp_path / "a"), "claude")
+    await _many_jobs(wired, str(tmp_path / "b"), 300, text="x" * 2_000)
+    listed = await plan_mcp.scheduler_list(_pane_ctx("me-1"))
+    assert len(json.dumps(listed)) <= plan_mcp.SCHEDULER_LIST_MAX_CHARS
+    assert listed["ok"] is True and listed["truncated"] is True
+    assert listed["total"] == 300 and 0 < len(listed["jobs"]) < 300
+    assert "scope" in listed["hint"] and "limit" in listed["hint"]
+    assert listed["next_cursor"]
+    # Every row past the cut is still reachable through the cursor.
+    seen = [j["id"] for j in listed["jobs"]]
+    while listed.get("next_cursor"):
+        listed = await plan_mcp.scheduler_list(_pane_ctx("me-1"), cursor=listed["next_cursor"])
+        assert len(json.dumps(listed)) <= plan_mcp.SCHEDULER_LIST_MAX_CHARS
+        seen += [j["id"] for j in listed["jobs"]]
+    assert len(seen) == len(set(seen)) == 300
+
+
+async def test_a_small_list_is_unchanged_by_default(wired, tmp_path) -> None:
+    agent_messaging.register("me-1", "planner", str(tmp_path / "a"), "claude")
+    await _many_jobs(wired, str(tmp_path / "a"), 2)
+    listed = await plan_mcp.scheduler_list(_pane_ctx("me-1"))
+    assert set(listed) == {"ok", "jobs", "now", "limits"}
+    assert len(listed["jobs"]) == 2
+
+
+async def test_scope_current_leaves_out_other_workspaces(wired, tmp_path) -> None:
+    agent_messaging.register("me-1", "planner", str(tmp_path / "a"), "claude")
+    mine = await _many_jobs(wired, str(tmp_path / "a"), 2)
+    await _many_jobs(wired, str(tmp_path / "b"), 3)
+    every = await plan_mcp.scheduler_list(_pane_ctx("me-1"), scope="all")
+    assert len(every["jobs"]) == 5 and sum(1 for j in every["jobs"] if j.get("redacted")) == 3
+    current = await plan_mcp.scheduler_list(_pane_ctx("me-1"), scope="current")
+    assert {j["id"] for j in current["jobs"]} == {j["id"] for j in mine}
+    assert not any(j.get("redacted") for j in current["jobs"])
+    # The limits still count every job, whatever the filter.
+    assert current["limits"] == every["limits"]
+
+
+async def test_scope_current_needs_a_pane(wired) -> None:
+    result = await plan_mcp.scheduler_list(_host_ctx(), scope="current")
+    assert result["ok"] is False and "pane" in result["error"]
+    assert (await plan_mcp.scheduler_list(_host_ctx(), scope="mine"))["ok"] is False
+
+
+async def test_enabled_only_and_limit(wired, tmp_path) -> None:
+    agent_messaging.register("me-1", "planner", str(tmp_path / "a"), "claude")
+    jobs = await _many_jobs(wired, str(tmp_path / "a"), 4)
+    await wired["service"].set_enabled(jobs[0]["id"], False)
+    enabled = await plan_mcp.scheduler_list(_pane_ctx("me-1"), enabled_only=True)
+    assert {j["id"] for j in enabled["jobs"]} == {j["id"] for j in jobs[1:]}
+    limited = await plan_mcp.scheduler_list(_pane_ctx("me-1"), limit=2)
+    assert len(limited["jobs"]) == 2 and limited["truncated"] is True and limited["total"] == 4
+    rest = await plan_mcp.scheduler_list(_pane_ctx("me-1"), limit=2, cursor=limited["next_cursor"])
+    assert len(rest["jobs"]) == 2 and "next_cursor" not in rest
+    assert {j["id"] for j in limited["jobs"] + rest["jobs"]} == {j["id"] for j in jobs}
+    assert (await plan_mcp.scheduler_list(_pane_ctx("me-1"), limit=0))["ok"] is False
+    assert (await plan_mcp.scheduler_list(_pane_ctx("me-1"), cursor="nope"))["ok"] is False
+
+
+async def test_a_cut_list_still_redacts_other_workspaces(wired, tmp_path) -> None:
+    agent_messaging.register("me-1", "planner", str(tmp_path / "a"), "claude")
+    await _many_jobs(wired, str(tmp_path / "b"), 300, text="secret /c/x " + "y" * 2_000)
+    listed = await plan_mcp.scheduler_list(_pane_ctx("me-1"))
+    assert listed["truncated"] is True
+    assert all(j["redacted"] is True for j in listed["jobs"])
+    assert "/c/x" not in json.dumps(listed)
+
+
+async def test_one_job_too_big_for_an_answer_comes_back_with_its_text_cut(wired, tmp_path) -> None:
+    agent_messaging.register("me-1", "planner", str(tmp_path / "a"), "claude")
+    await _many_jobs(wired, str(tmp_path / "a"), 2, text="z" * 64_000)
+    listed = await plan_mcp.scheduler_list(_pane_ctx("me-1"))
+    assert len(json.dumps(listed)) <= plan_mcp.SCHEDULER_LIST_MAX_CHARS
+    [job] = listed["jobs"]
+    assert job["text_truncated"] is True and 0 < len(job["action"]["text"]) < 64_000
+    nxt = await plan_mcp.scheduler_list(_pane_ctx("me-1"), cursor=listed["next_cursor"])
+    assert len(nxt["jobs"]) == 1 and "next_cursor" not in nxt

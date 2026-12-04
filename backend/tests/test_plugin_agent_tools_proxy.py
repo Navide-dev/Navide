@@ -211,7 +211,12 @@ pytestmark = pytest.mark.asyncio
 #: cli_close_agent and cli_reclaim_agent (`to` / `target`) is no longer
 #: required and defaults to "", since `pane_id` alone names the pane. Only
 #: those schemas changed; no description did.
-MAIN_TOOLS_LIST_SHA256 = "a44782a46458025d10f119e071288f07a759cc52437cbf922550bb0e854fdddd"
+#: Re-pinned for 0.2.53 scheduler_list overflow (previous pin a44782a4…): 1,017
+#: jobs came back as 907K characters, past the MCP output cap. scheduler_list
+#: gains the optional scope, enabled_only, limit and cursor arguments, cuts an
+#: answer past 60,000 characters, and its description documents both. No
+#: other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "70764d79ae6fe960a33984aaeaa73822feea4ff1487731d973d0f3cfaf982d11"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -505,7 +510,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.51 heavy-job deferral (previous pin 3809ace6…).
 #: Re-pinned with MAIN for 0.2.51 one login per claude account (previous pin aec75010…).
 #: Re-pinned with MAIN for 0.2.52 pane_id-only addressing (previous pin 6c99e94e…).
-ACP_ON_TOOLS_LIST_SHA256 = "e0c4e97a1193371d3061178a93d673bbd0e2caff6e75ad8db331719bb5591563"
+#: Re-pinned with MAIN for 0.2.53 scheduler_list overflow (previous pin e0c4e97a…).
+ACP_ON_TOOLS_LIST_SHA256 = "dcbb0e7323685be9c08c6e57fd9e658740ef68e2cb42f35124151c1f6e2dc72e"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
