@@ -2284,8 +2284,9 @@ are not Manifest v2 permissions.
 | `system:agentMessages` | `agentMessages.read` | `workspace` |
 | `system:secrets` | `secrets.set`, `get`, `delete`, `list` | `plugin` (see [Plugin secrets](#plugin-secrets-secrets)) |
 | `system:agentNotify` | `agentNotify.send` | `workspace` (see [Notifying agent panes](#notifying-agent-panes-agentnotify)) |
-| `system:gitAccounts` | `gitAccounts.*` | `workspace` (see [Git accounts](#git-accounts-gitaccounts)) |
-| `system:share` (with `system:ui`) | `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` for a package other than Navide's own | `workspace` (API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share)) |
+| `system:gitAccounts` | `gitAccounts.list`, `getBinding`, `add`, `bind`, `unbind` | `workspace` (see [Git accounts](#git-accounts-gitaccounts)) |
+| `system:ui` | `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` | `workspace` (API 1.5.0 / Navide 0.2.53+; a package other than Navide's own also needs `system:share`, see [Publishing plan documents](#publishing-plan-documents-share)) |
+| `system:share` (with `system:ui`) | No addresses of its own: it admits the three publishing addresses of the system:ui row above for a package other than Navide's own | `workspace` (API 1.5.0 / Navide 0.2.53+) |
 | `shell` | `shell.run` | `workspace` |
 
 **`shell.run` output size.** The Host shell broker returns at most 8000
@@ -4012,6 +4013,7 @@ message, and optional structured details:
 | `PLUGIN_STOPPING` | Runtime is draining or restarting | Do not start new work |
 | `STORAGE_QUOTA_EXCEEDED` | A storage key, value, or package-version snapshot exceeds its Host limit | Reduce the stored data or remove old keys |
 | `RESOURCE_LIMIT` | A Host-owned concurrency or result-size limit was reached | Reduce in-flight calls or request less data, then retry |
+| `CREDENTIAL_REQUIRED` | A remote `shell.git*` operation (clone, fetch, pull, push, sync) needs a credential for an HTTPS remote and none was supplied: no Git account bound to the workspace was usable (or `gitAccounts` is not declared or not allowed), and Git's own credential prompt was not answered | Ask the user to bind a Git account to the workspace (`gitAccounts`) or answer `shell.gitCredentialRequested`, then retry |
 | `INTERNAL_ERROR` | Non-actionable Host failure | Log the correlation ID; do not inspect internals |
 
 The v1 broker's `CAP_DENIED`, `UNKNOWN`, `BAD_REQUEST`, and `BACKEND_ERROR`
