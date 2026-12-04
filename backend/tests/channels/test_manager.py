@@ -134,12 +134,19 @@ class FakeSeams:
         self.mcp_tool_calls: list[str] = []
         self.limit: dict[str, Any] = {}
         self.limit_probes = 0
+        self.window_keys: set[str] = set()  # msg_keys the window already took
+        self.handed: dict[str, str] = {}  # msg_key -> status in the persisted message log
+        self.reused: list[str] = []  # the msg_key each deliver was asked to reuse ("" none)
         self._n = 0
 
-    async def deliver(self, pane_id: str, text: str, from_display: str) -> dict[str, Any]:
+    async def deliver(self, pane_id: str, text: str, from_display: str, msg_key: str = "") -> dict[str, Any]:
+        self.reused.append(msg_key)
+        if msg_key and msg_key in self.window_keys:
+            # A window that outlived the backend already holds this key: it does not take it twice.
+            return {"ok": True, "msg_key": msg_key, "pane_id": pane_id}
         self._n += 1
         self.delivered.append((pane_id, text, from_display))
-        return {"ok": True, "msg_key": f"k{self._n}", "pane_id": pane_id}
+        return {"ok": True, "msg_key": msg_key or f"k{self._n}", "pane_id": pane_id}
 
     async def await_verdict(self, msg_key: str, timeout: float) -> dict[str, Any]:
         await asyncio.sleep(0.01)
@@ -208,7 +215,8 @@ class FakeSeams:
                      agent_skills=lambda a: self.skills.get(a, []), limit_info=self.limit_info,
                      agent_mcp=lambda a: [dict(r) for r in self.mcp_native.get(a, [])],
                      navide_mcp=self.navide_mcp, navide_mcp_tools=self.navide_mcp_tools,
-                     cancel=self.cancel, resume=self.resume, turn_text=self.turn_text)
+                     cancel=self.cancel, resume=self.resume, turn_text=self.turn_text,
+                     handed_status=lambda key: self.handed.get(key, ""))
 
 
 def _said(env: "Env", needle: str) -> bool:
@@ -761,11 +769,14 @@ async def test_remove_platform_clears_secret_and_bindings(env: Env) -> None:
     assert env.tg.status.lifecycle == "stopped"
 
 
-async def test_queue_cap_per_pane(env: Env, monkeypatch) -> None:
-    monkeypatch.setattr(mgr_mod, "MAX_QUEUED_PER_PANE", 2)
-    for i in range(3):
-        await env.inbound(f"m{i}")
-    assert len(env.fake.delivered) == 2 and "排隊" in env.tg.texts()[-1]
+async def test_fifty_queued_messages_all_go_in_in_order(clocked) -> None:
+    env, clock = clocked
+    texts = [f"m{i}" for i in range(50)]
+    for text in texts:
+        await env.inbound(text)
+        clock.t += 3  # typed over a few minutes: the per-minute rate is its own guard
+    assert [d[1] for d in env.fake.delivered] == texts
+    assert sum("則在排隊" in t for t in env.tg.texts()) == 1  # the backlog said once
 
 
 async def test_a_human_burst_past_the_agent_limit_is_delivered(env: Env) -> None:
@@ -776,9 +787,40 @@ async def test_a_human_burst_past_the_agent_limit_is_delivered(env: Env) -> None
     assert len(env.fake.delivered) == 8
 
 
-async def test_chat_rate_cap_refuses_with_a_resend_hint_then_recovers(clocked, monkeypatch) -> None:
+async def test_no_chat_rate_cap_by_default(env: Env) -> None:
+    assert env.store.chat_rate_max() is None
+    texts = [f"line {i}" for i in range(50)]
+    for text in texts:
+        await env.inbound(text)
+    assert [d[1] for d in env.fake.delivered] == texts
+
+
+async def test_a_resend_loop_is_paused_and_said_once(clocked) -> None:
     env, clock = clocked
-    monkeypatch.setattr(mgr_mod, "CHAT_RATE_MAX", 3)
+    for _ in range(mgr_mod.REPEAT_LIMIT + 3):
+        await env.inbound("same again")
+        clock.t += 1
+    assert [d[1] for d in env.fake.delivered] == ["same again"] * mgr_mod.REPEAT_LIMIT
+    notice = mgr_mod.MSG_REPEAT_PAUSED.format(n=mgr_mod.REPEAT_LIMIT + 1, seconds=60)
+    assert env.tg.texts().count(notice) == 1
+    await env.inbound("something else")  # other text goes in meanwhile
+    assert env.fake.delivered[-1][1] == "something else"
+    clock.t += mgr_mod.REPEAT_WINDOW_S  # the loop stopped for a whole window
+    await env.inbound("same again")
+    assert env.fake.delivered[-1][1] == "same again"
+
+
+async def test_a_line_repeated_now_and_then_is_not_a_loop(clocked) -> None:
+    env, clock = clocked
+    for _ in range(6):
+        await env.inbound("status?")
+        clock.t += mgr_mod.REPEAT_WINDOW_S / 2
+    assert len(env.fake.delivered) == 6
+
+
+async def test_chat_rate_cap_refuses_with_a_resend_hint_then_recovers(clocked) -> None:
+    env, clock = clocked
+    env.store.set_chat_rate_max(3)
     for i in range(4):
         await env.inbound(f"m{i}")
         clock.t += 1
@@ -790,9 +832,9 @@ async def test_chat_rate_cap_refuses_with_a_resend_hint_then_recovers(clocked, m
     assert len(env.fake.delivered) == 4
 
 
-async def test_chat_rate_cap_is_per_sender(clocked, monkeypatch) -> None:
+async def test_chat_rate_cap_is_per_sender(clocked) -> None:
     env, clock = clocked
-    monkeypatch.setattr(mgr_mod, "CHAT_RATE_MAX", 2)
+    env.store.set_chat_rate_max(2)
     env.store.add_allow("telegram", "8", "bob", 1)
     for i in range(3):
         await env.inbound(f"a{i}")

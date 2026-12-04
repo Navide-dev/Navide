@@ -544,7 +544,7 @@ class AgentMessageLog:
         return [dict(row) for row in reversed(found)]
 
     def by_correlation(self, keys: list[str]) -> dict[str, dict[str, Any]]:
-        """``sender``, ``content`` and ``created_at`` of the newest row per
+        """``sender``, ``content``, ``created_at`` and ``status`` of the newest row per
         routing key (both windows of a routed message log it under the same
         key). A key the log has pruned — or a sqlite failure, logged and
         swallowed — is simply absent from the result."""
@@ -555,7 +555,7 @@ class AgentMessageLog:
             try:
                 with self._db.transaction() as cur:
                     found = cur.execute(
-                        "SELECT correlation_id, sender, content, created_at FROM agent_message_log"
+                        "SELECT correlation_id, sender, content, created_at, status FROM agent_message_log"
                         f" WHERE correlation_id IN ({', '.join('?' * len(keys))})"
                         " ORDER BY created_at ASC, seq ASC",
                         keys,
@@ -564,7 +564,8 @@ class AgentMessageLog:
                 log.warning("agent message log correlation read failed: %s", err)
                 return {}
         return {
-            row["correlation_id"]: {"sender": row["sender"], "content": row["content"], "created_at": row["created_at"]}
+            row["correlation_id"]: {"sender": row["sender"], "content": row["content"],
+                                    "created_at": row["created_at"], "status": row["status"]}
             for row in found
         }
 

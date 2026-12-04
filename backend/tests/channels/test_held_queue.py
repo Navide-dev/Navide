@@ -112,14 +112,16 @@ async def test_cancel_withdraws_what_was_kept(env: Env) -> None:
     assert ASK not in _texts_into_pane(env)
 
 
-async def test_the_keep_is_bounded(env: Env, monkeypatch) -> None:
-    monkeypatch.setattr(held, "HELD_MAX", 1)
+async def test_the_keep_has_no_cap(env: Env) -> None:
     await _held_one(env)
-    await env.inbound("one too many")
-    assert any(t.startswith("⚠️") and "1 則" in t and "沒有收下" in t for t in env.tg.texts())
+    more = [f"more {n}" for n in range(21)]  # past the old cap of 20
+    for text in more:
+        await env.inbound(text)
+    assert not any("沒有收下" in t for t in env.tg.texts())
     _idle(env)
-    await _until(lambda: ASK in _texts_into_pane(env))
-    assert "one too many" not in _texts_into_pane(env)
+    await _until(lambda: more[-1] in _texts_into_pane(env), timeout=60.0)
+    into = _texts_into_pane(env)
+    assert [t for t in into if t == ASK or t.startswith("more ")] == [ASK, *more]
 
 
 async def test_a_pane_gone_while_awaiting_tells_the_chat(env: Env) -> None:

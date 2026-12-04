@@ -12,7 +12,7 @@ from ..db_executor import run_in_db_thread
 from ..ipc import make_response
 from . import agent_requests, get_manager
 from .manager import ChannelManager
-from .store import DEFAULT_ACCOUNT
+from .store import CHAT_RATE_SETTING_MAX, DEFAULT_ACCOUNT
 
 if TYPE_CHECKING:
     from ..app import Session
@@ -121,6 +121,15 @@ async def _dispatch(m: ChannelManager, msg_type: str, p: dict) -> dict[str, Any]
         return await _share_open_notify(m)
     if msg_type == "channels.share_targets":
         return m.share_targets()
+    if msg_type == "channels.get_chat_rate":
+        return {"ok": True, "max": m.store.chat_rate_max()}
+    if msg_type == "channels.set_chat_rate":
+        value = p.get("max")
+        if value is not None and (not isinstance(value, int) or isinstance(value, bool)
+                                  or not 1 <= value <= CHAT_RATE_SETTING_MAX):
+            return {"ok": False, "error": f"max must be null or a whole number from 1 to {CHAT_RATE_SETTING_MAX}"}
+        await run_in_db_thread(m.store.set_chat_rate_max, value)
+        return {"ok": True, "max": m.store.chat_rate_max()}
     if msg_type == "channels.set_share_open_notify":
         await run_in_db_thread(m.store.set_share_open_notify, bool(p.get("enabled")))
         return await _share_open_notify(m)
@@ -136,6 +145,7 @@ MESSAGE_TYPES = (
     "channels.unbind", "channels.park", "channels.wake", "channels.rebind", "channels.bindings", "channels.set_binding_options",
     "channels.overview", "channels.unbind_many", "channels.focus_pane",
     "channels.get_share_open_notify", "channels.set_share_open_notify", "channels.share_targets",
+    "channels.get_chat_rate", "channels.set_chat_rate",
     "channels.agent_request.list", "channels.agent_request.decide", "channels.agent_request.finish",
 )
 
