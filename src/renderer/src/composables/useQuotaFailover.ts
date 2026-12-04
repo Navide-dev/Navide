@@ -239,7 +239,7 @@ export type RestartOutcome =
 export interface QuotaFailoverHooks {
   ownsPane(paneId: string): boolean
   /** May probe (a session-on-disk check is a backend round trip). */
-  paneReadiness(paneId: string, opts: { needsResume: boolean }): PaneReadiness | Promise<PaneReadiness>
+  paneReadiness(paneId: string, opts: { needsResume: boolean; transactionId?: string }): PaneReadiness | Promise<PaneReadiness>
   /** Stop the pane and bring it back on its conversation (the app's resume
    *  rebuild). Must not type anything into the new pane. */
   restartPane(pane: PrepareEventPane, ev: CommitEvent): Promise<RestartOutcome>
@@ -260,6 +260,9 @@ export interface QuotaFailoverHooks {
   onSwitchCommitted(ev: CommitEvent): void
   onIncidentReady(incident: FailoverIncident): void
   onSwitchRefused(code: string, message: string, details: Record<string, unknown> | undefined): void
+  /** A transaction is over (settled, cancelled or failed): forget anything
+   *  noted for it while it was preparing. */
+  onTransactionClosed?(transactionId: string): void
 }
 
 type Backend = ReturnType<typeof useBackend>
@@ -439,7 +442,11 @@ function applyState(next: FailoverState): void {
     if (!next.transactions.some((t) => t.id === tx.id) && !(next.recentTransactions ?? []).some((t) => t.id === tx.id) && tx.closedAt === null && (tx.state === 'preparing' || tx.state === 'waiting-safe' || tx.state === 'awaiting-confirmation')) {
       knownTransactions.set(tx.id, { ...tx, state: 'cancelled', closedAt: new Date().toISOString() })
       dropPendingPrepare(tx.id)
+      hooks?.onTransactionClosed?.(tx.id)
     }
+  }
+  for (const tx of next.recentTransactions ?? []) {
+    if (tx.closedAt !== null) hooks?.onTransactionClosed?.(tx.id)
   }
   refreshNotices()
   void refreshCandidates()
@@ -626,7 +633,7 @@ async function ackPane(ev: PrepareEvent, paneId: string): Promise<'ready' | 'bus
   const h = hooks
   if (!h) return 'refused'
   const readiness = h.ownsPane(paneId)
-    ? await h.paneReadiness(paneId, { needsResume: ev.restartStrategy === 'resume' })
+    ? await h.paneReadiness(paneId, { needsResume: ev.restartStrategy === 'resume', transactionId: ev.transactionId })
     : ({ ready: false, reason: 'refused' } as const)
   const res = await send<{ transaction: FailoverTransaction }>('quota_failover.ack', ackPayload(ev.transactionId, paneId, readiness))
   if (res.ok) knownTransactions.set(res.payload.transaction.id, res.payload.transaction)

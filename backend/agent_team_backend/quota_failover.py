@@ -1673,8 +1673,7 @@ class QuotaFailoverService:
             return incident, created
         prior = self._open_incident_for_scope(agent_key, auth_scope)
         created = False
-        if (prior is not None and prior.outgoing_slot_id != slot_id and not prior.transaction_ids
-                and prior.state == "notify-stopped" and slot_id == self._current_slot(agent_key)):
+        if prior is not None and self._supersedable(prior, slot_id):
             # The earlier run stopped before it ever proposed a switch (it was
             # filed under an account that is not the active one, or found no
             # target then). The active account running out is not a chain
@@ -1731,6 +1730,14 @@ class QuotaFailoverService:
             await self._try_automatic(incident)
         await self._broadcast_changed()
         return incident, created
+
+    def _supersedable(self, prior: Incident, slot_id: str) -> bool:
+        """An open run that stopped before it ever proposed a switch, filed
+        under another account, while ``slot_id`` — the active account — ran
+        out: that exhaustion gets a run of its own instead of chaining."""
+        return (prior.outgoing_slot_id != slot_id and not prior.transaction_ids
+                and prior.state == "notify-stopped"
+                and slot_id == self._current_slot(prior.agent_key))
 
     def _switched_onto(self, agent_key: str, auth_scope: str, slot_id: str) -> Incident | None:
         """The most recent incident (open or retained) whose committed
@@ -3084,8 +3091,12 @@ class QuotaFailoverService:
         under the right account. Bounded three ways: once per exhausted window
         (its kind and reset), never from a reading taken before the account
         last changed (a switch waits for the new account's own reading), and
-        never while an incident for the pool is open. The budget still decides
-        whether a switch may follow."""
+        never while an incident for the pool is open — unless that one stopped
+        before it proposed any switch and names another account, which the
+        report supersedes as it does a pane's. The budget still decides whether
+        a switch may follow. Under the "notify" policy this only opens the
+        incident and announces it: nothing switches until the user confirms
+        (only "auto" switches on its own)."""
         from .profiles_store import SUPPORTED_AGENT_KEYS
 
         if agent_key not in SUPPORTED_AGENT_KEYS or self.policy_mode() == "off":
@@ -3101,7 +3112,8 @@ class QuotaFailoverService:
         if keys <= self._poll_opened:
             return
         auth_scope = auth_scope_for(agent_key, self._profile(agent_key, slot_id))
-        if self._open_incident_for_scope(agent_key, auth_scope) is not None:
+        prior = self._open_incident_for_scope(agent_key, auth_scope)
+        if prior is not None and not self._supersedable(prior, slot_id):
             return
         self._poll_opened |= keys
         window = spent[0]

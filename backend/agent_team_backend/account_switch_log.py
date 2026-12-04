@@ -155,16 +155,17 @@ class AccountSwitchLog:
                 log.exception("account_switch_log: could not record a switch outcome")
                 return False
 
-    def has_open_request(self, agent_key: str, to_profile_id: str, *, within_s: float = 3600.0) -> bool:
-        """Whether a request to switch ``agent_key`` to ``to_profile_id`` is
-        still open (requested or queued) — written by the route that asked."""
+    def has_open_request(self, agent_key: str, to_profile_id: str, *, within_s: float = 300.0) -> bool:
+        """Whether a route (an agent, a chat) asked for exactly this switch in
+        the last few minutes and has not settled it yet. Narrow on purpose: a
+        window switch is left unrecorded only when such a row stands for it."""
         since = self._clock() - within_s
         with self._lock:
             try:
                 with self._db.transaction() as cur:
                     cur.execute(
                         "SELECT 1 FROM account_switch_log WHERE agent_key = ? AND to_profile_id = ?"
-                        " AND status IN ('requested', 'queued') AND created_at >= ? LIMIT 1",
+                        " AND status = 'requested' AND created_at >= ? LIMIT 1",
                         (_text(agent_key, 64) or "", _text(to_profile_id) or "", since),
                     )
                     return cur.fetchone() is not None

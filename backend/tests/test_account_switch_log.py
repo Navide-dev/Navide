@@ -77,12 +77,16 @@ def test_an_open_request_is_found_until_its_route_settles_it(tmp_path: Any) -> N
     row_id = log.record_request(source="telegram", requester="t", agent_key="claude", to_profile_id="p-2", reason="")
     assert log.has_open_request("claude", "p-2")
     assert not log.has_open_request("claude", "p-3")
-    log.finish(row_id, "queued")
-    assert log.has_open_request("claude", "p-2")
     log.finish(row_id, "switched")
     assert not log.has_open_request("claude", "p-2")
+    # A queued request is not "just asked": the window switch it later causes
+    # is recorded rather than left out.
+    queued = log.record_request(source="mcp", requester="b", agent_key="claude", to_profile_id="p-5", reason="")
+    log.finish(queued, "queued")
+    assert not log.has_open_request("claude", "p-5")
+    # Only the last few minutes count.
     stale = log.record_request(source="mcp", requester="b", agent_key="claude", to_profile_id="p-4", reason="")
-    clock.now += 3601
+    clock.now += 301
     assert stale is not None and not log.has_open_request("claude", "p-4")
 
 
@@ -106,3 +110,13 @@ async def test_a_switch_an_agent_asked_for_is_not_recorded_twice(tmp_path: Any, 
     log.record_request(source="mcp", requester="builder", agent_key="claude", to_profile_id="p-2", reason="")
     await ws_handlers._audit_manual_switch("claude", None, "p-2")
     assert [r["source"] for r in log.list_recent()] == ["mcp"]
+
+
+async def test_switching_back_onto_the_active_account_is_not_a_switch(tmp_path: Any, monkeypatch: Any) -> None:
+    from agent_team_backend import app, ws_handlers
+
+    log = _store(tmp_path)
+    monkeypatch.setattr(app, "account_switch_log", log, raising=False)
+    await ws_handlers._audit_manual_switch("claude", "p-2", "p-2")
+    await ws_handlers._audit_manual_switch("claude", None, None)
+    assert log.list_recent() == []

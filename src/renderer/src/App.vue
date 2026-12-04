@@ -399,6 +399,7 @@ import {
   failoverContinueText,
   LOOP_FAILOVER_RESUME_SETTING_KEY,
   loopFailoverResumeStep,
+  promptSafeAccountName,
   shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
 } from './lib/loopFailoverResume'
@@ -11940,12 +11941,32 @@ announcements.setUpdateSource(updateState)
 // parked at its prompt with the continue button lit, exactly like a restore —
 // except one the quota stopped mid-turn, which is told once to carry on
 // (armFailoverContinue). No option of Claude's limit menu is ever chosen.
-/** Panes the quota stopped mid-turn, noted when a switch asks whether they
- *  are ready (before the switch clears their limit flag): a failover restart
- *  tells exactly these to carry on. */
-const failoverInterruptedPanes = new Set<string>()
+/** Panes the quota stopped mid-turn, by the transaction that found them so
+ *  (noted when it asks whether they are ready, before the switch clears their
+ *  limit flag): a failover restart of THAT transaction tells exactly these to
+ *  carry on. Cleared when the transaction ends, whichever way. */
+const failoverInterruptedPanes = new Map<string, string>()
 
-async function quotaPaneReadiness(paneId: string, opts: { needsResume: boolean }): Promise<PaneReadiness> {
+async function quotaPaneReadiness(paneId: string, opts: { needsResume: boolean; transactionId?: string }): Promise<PaneReadiness> {
+  const readiness = await judgeQuotaPaneReadiness(paneId, opts)
+  failoverInterruptedPanes.delete(paneId)
+  const pane = panes.value.find((p) => p.id === paneId)
+  // Only the pane's state NOW: on the limit menu, or its limit lit. A limit
+  // hit once long ago, a pane the user stopped, or one that is not ready
+  // leaves no mark.
+  if (readiness.ready && opts.needsResume && opts.transactionId && pane && pane.usageLimitAt != null) {
+    failoverInterruptedPanes.set(paneId, opts.transactionId)
+  }
+  return readiness
+}
+
+function forgetFailoverInterrupted(transactionId: string): void {
+  for (const [paneId, txId] of [...failoverInterruptedPanes]) {
+    if (txId === transactionId) failoverInterruptedPanes.delete(paneId)
+  }
+}
+
+async function judgeQuotaPaneReadiness(paneId: string, opts: { needsResume: boolean }): Promise<PaneReadiness> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane?.realized) return { ready: false, reason: 'refused' }
   const ref = paneRefs[paneId]
@@ -11956,7 +11977,6 @@ async function quotaPaneReadiness(paneId: string, opts: { needsResume: boolean }
   // pressed. Anything else on screen keeps the checks below.
   const screen = (ref?.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? ''
   const onLimitMenu = opts.needsResume && paneParkedOnLimitMenu(pane.usageLimitAt, screen)
-  if (onLimitMenu || pane.usageLimitSeenAt != null) failoverInterruptedPanes.add(paneId)
   // Parked on the user — a permission box or a question — is never "idle":
   // stopping the pane would drop what it is waiting to hear.
   if (status === 'awaiting' && !onLimitMenu) return { ready: false, reason: 'permission-pending' }
@@ -11999,7 +12019,8 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
   const carryLoop = old && loopResumesAfterFailover(old, ev)
     ? { skillId: old.loopSkillId ?? null, turnCount: old.loopTurnCount ?? 0, maxTurns: old.loopMaxTurns ?? 0 }
     : null
-  const interrupted = failoverInterruptedPanes.delete(pane.paneId)
+  const interrupted = failoverInterruptedPanes.get(pane.paneId) === ev.transactionId
+  failoverInterruptedPanes.delete(pane.paneId)
   const carryOn = shouldContinueAfterFailoverRestart({
     interruptedByLimit: interrupted,
     loopResumes: !!carryLoop,
@@ -12042,9 +12063,11 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
  *  off. Past the timeout it falls back to the Continue button. Typed through
  *  the same injection gate as every unsolicited message. */
 function armFailoverContinue(paneId: string, ev: QuotaCommitEvent): void {
-  const label = (slot: string): string =>
-    accountLabel(cliProfilesApi, ev.agentKey, slot === '__default__' ? null : slot, i18n.global.t)
-  const text = failoverContinueText(label(ev.fromSlotId), label(ev.toSlotId))
+  // Typed into the conversation (transcript, vendor): names only, no email.
+  const text = failoverContinueText(
+    promptSafeAccountName(cliProfilesApi, ev.agentKey, ev.fromSlotId),
+    promptSafeAccountName(cliProfilesApi, ev.agentKey, ev.toSlotId),
+  )
   const armedAt = Date.now()
   let sending = false
   const timer = window.setInterval(() => {
@@ -12110,6 +12133,7 @@ function verifiedHotSwitchedPanes(agentKey: string, proofs: HotSwitchedPane[] | 
 quotaFailover.initQuotaFailover(backend, {
   ownsPane: (paneId) => panes.value.some((p) => p.id === paneId && p.realized),
   paneReadiness: quotaPaneReadiness,
+  onTransactionClosed: forgetFailoverInterrupted,
   restartPane: quotaRestartPane,
   openNewConversation: quotaOpenNewConversation,
   confirmNewConversation: (tx) =>

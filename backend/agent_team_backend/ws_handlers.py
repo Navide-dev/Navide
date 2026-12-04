@@ -3532,6 +3532,10 @@ async def _audit_manual_switch(agent_key: str, from_id: str | None, to_id: str |
     if log_ is None:
         return
     to_slot = to_id or DEFAULT_SLOT_ID
+    if (from_id or DEFAULT_SLOT_ID) == to_slot:
+        # The account prompt's "switch back" onto the account already active:
+        # the live login was restored, the account did not change.
+        return
     try:
         if await asyncio.to_thread(log_.has_open_request, agent_key, to_slot):
             return

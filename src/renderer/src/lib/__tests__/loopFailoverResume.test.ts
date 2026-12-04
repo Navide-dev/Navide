@@ -3,6 +3,7 @@ import {
   failoverContinueText,
   LOOP_FAILOVER_RESUME_TIMEOUT_MS,
   loopFailoverResumeStep,
+  promptSafeAccountName,
   shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
 } from '../loopFailoverResume'
@@ -91,5 +92,28 @@ describe('continuing a pane the quota interrupted, after a failover restart', ()
     expect(shouldContinueAfterFailoverRestart({ ...base, loopResumes: true })).toBe(false)
     // A fresh conversation is not the interrupted task.
     expect(shouldContinueAfterFailoverRestart({ ...base, restartStrategy: 'new-conversation' })).toBe(false)
+  })
+})
+
+describe('account names typed into a conversation', () => {
+  const source = (profiles: Record<string, string>, aliases: Record<string, string> = {}) => ({
+    identityFor: () => ({ email: 'someone@example.com' }),
+    findProfile: (id: string | null | undefined) => (id && profiles[id] ? { name: profiles[id] } : undefined),
+    aliasFor: (_agent: string, id: string | null) => aliases[id ?? '__default__'],
+  })
+
+  it('uses the alias, then the account name, and never the email', () => {
+    expect(promptSafeAccountName(source({ a10: 'Account 10' }, { a10: 'Work' }), 'claude', 'a10')).toBe('Work')
+    expect(promptSafeAccountName(source({ a10: 'Account 10' }), 'claude', 'a10')).toBe('Account 10')
+  })
+
+  it('falls back to a neutral name when the only name is an email', () => {
+    const named = source({ f166ae8f: 'someone@example.com' }, { f166ae8f: 'other@example.com' })
+    expect(promptSafeAccountName(named, 'claude', 'f166ae8f')).toBe('Account f166ae8f')
+    expect(promptSafeAccountName(named, 'claude', '__default__')).toBe('Default')
+    expect(promptSafeAccountName(named, 'claude', null)).toBe('Default')
+    const text = failoverContinueText(
+      promptSafeAccountName(named, 'claude', 'f166ae8f'), promptSafeAccountName(named, 'claude', '__default__'))
+    expect(text).not.toContain('@')
   })
 })

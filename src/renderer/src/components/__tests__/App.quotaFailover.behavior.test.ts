@@ -16,6 +16,7 @@ import {
   LOOP_FAILOVER_RESUME_SETTING_KEY,
   LOOP_FAILOVER_RESUME_TIMEOUT_MS,
   loopFailoverResumeStep,
+  promptSafeAccountName,
   shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
 } from '../../lib/loopFailoverResume'
@@ -459,9 +460,9 @@ describe('App quota reading consumers and gate authority', () => {
 })
 
 
-function restartScope(interrupted: string[] = []) {
+function restartScope(interrupted: Array<[string, string]> = []) {
   return {
-    failoverInterruptedPanes: new Set(interrupted),
+    failoverInterruptedPanes: new Map(interrupted),
     shouldContinueAfterFailoverRestart,
     armFailoverContinue: vi.fn(),
   }
@@ -482,28 +483,55 @@ const PERMISSION_SCREEN = [
 ].join('\n')
 
 describe('App quota readiness on the limit menu', () => {
-  function readiness(screen: string, opts: { status: string, hold: string | null, limitAt: number | null }) {
-    const pane = { id: 'p1', realized: true, agentKey: 'claude', workspacePath: '/ws', usageLimitAt: opts.limitAt, usageLimitSeenAt: null }
+  function readiness(screen: string, opts: { status: string, hold: string | null, limitAt: number | null, onDisk?: boolean, seenAt?: number | null }) {
+    const pane = { id: 'p1', realized: true, agentKey: 'claude', workspacePath: '/ws', usageLimitAt: opts.limitAt, usageLimitSeenAt: opts.seenAt ?? null }
     const scope = {
       panes: ref([pane]),
       paneRefs: { p1: { displayStatus: opts.status, readScreenTail: () => screen } },
       AWAITING_SCREEN_LINES: 25,
       paneParkedOnLimitMenu,
-      failoverInterruptedPanes: new Set<string>(),
+      failoverInterruptedPanes: new Map<string, string>(),
       messagingHoldKey: () => opts.hold,
       paneResumeSessionId: () => 'sess-1',
       agentSpecs: [{ agentKey: 'claude', resumeArgs: ['--resume'] }],
       paneCanRebuild: () => true,
-      canResumeSession: async () => true,
+      canResumeSession: async () => opts.onDisk ?? true,
     }
-    const fns = appFunctions(['quotaPaneReadiness'], scope)
-    return { run: () => fns.quotaPaneReadiness('p1', { needsResume: true }), interrupted: scope.failoverInterruptedPanes }
+    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'forgetFailoverInterrupted'], scope)
+    return {
+      run: (tx = 'tx-1') => fns.quotaPaneReadiness('p1', { needsResume: true, transactionId: tx }),
+      forget: (tx: string) => fns.forgetFailoverInterrupted(tx),
+      interrupted: scope.failoverInterruptedPanes,
+      pane,
+    }
   }
 
   it('a pane parked on the limit menu is ready for a restart, and is noted as interrupted', async () => {
     const r = readiness(LIMIT_MENU_SCREEN, { status: 'running', hold: 'mid-turn', limitAt: Date.now() })
     expect(await r.run()).toEqual({ ready: true, sessionId: 'sess-1', resumable: true })
-    expect(r.interrupted.has('p1')).toBe(true)
+    expect(r.interrupted.get('p1')).toBe('tx-1')
+  })
+
+  it('a limit hit long ago (flag no longer lit) leaves no mark, whatever usageLimitSeenAt says', async () => {
+    const r = readiness('', { status: 'idle', hold: null, limitAt: null, seenAt: Date.now() - 86_400_000 })
+    expect((await r.run()).ready).toBe(true)
+    expect(r.interrupted.size).toBe(0)
+  })
+
+  it('a pane that is not ready leaves no mark, and clears an older one', async () => {
+    const r = readiness(LIMIT_MENU_SCREEN, { status: 'running', hold: 'mid-turn', limitAt: Date.now(), onDisk: false })
+    r.interrupted.set('p1', 'tx-0')
+    expect(await r.run()).toEqual({ ready: false, reason: 'no-session' })
+    expect(r.interrupted.size).toBe(0)
+  })
+
+  it('the mark goes when its transaction ends, committed or withdrawn', async () => {
+    const r = readiness(LIMIT_MENU_SCREEN, { status: 'running', hold: 'mid-turn', limitAt: Date.now() })
+    await r.run('tx-1')
+    r.forget('tx-other')
+    expect(r.interrupted.get('p1')).toBe('tx-1')
+    r.forget('tx-1')
+    expect(r.interrupted.size).toBe(0)
   })
 
   it('a permission prompt under a lit limit badge is never taken for the menu', async () => {
@@ -560,11 +588,12 @@ describe('App quota spawn hooks', () => {
   })
 
   it.each([
-    ['the quota stopped it', ['old-pane'], true],
+    ['the quota stopped it in this transaction', [['old-pane', 'tx-1']], true],
+    ['it was noted by another transaction', [['old-pane', 'tx-0']], false],
     ['the user stopped it (never noted as interrupted)', [], false],
   ])('a restarted pane is told to carry on only when %s', async (_label, interrupted, armed) => {
     const rebuild = vi.fn(async (_id: string, opts: any) => { opts.onReplaced('new-pane') })
-    const scope = restartScope(interrupted as string[])
+    const scope = restartScope(interrupted as Array<[string, string]>)
     const fns = appFunctions(['quotaRestartPane', 'loopResumesAfterFailover'], {
       ...scope,
       rebuildPaneViaResume: rebuild, panes: ref([{ id: 'old-pane' }, { id: 'new-pane' }]),
@@ -587,9 +616,13 @@ describe('App quota spawn hooks', () => {
       const fns = appFunctions(['armFailoverContinue'], {
         panes: ref([pane]),
         paneRefs: { 'new-pane': { get displayStatus() { return status } } },
-        accountLabel: (_api: unknown, _agent: string, slot: string | null) => (slot === 'a12' ? 'Account 12' : 'Account 10'),
-        cliProfilesApi: {}, i18n: { global: { t: (k: string) => k } },
-        failoverContinueText, loopFailoverResumeStep,
+        // Both accounts are named after their email: the text must not carry it.
+        cliProfilesApi: {
+          identityFor: () => ({ email: 'someone@example.com' }),
+          findProfile: (id: string | null) => ({ name: id === 'a12' ? 'Account 12' : 'someone@example.com' }),
+          aliasFor: () => undefined,
+        },
+        failoverContinueText, loopFailoverResumeStep, promptSafeAccountName,
         messagingHoldKey: () => null,
         acquireInjectionSlot: async () => {}, releaseInjectionSlot: () => {},
         injectPane: inject, LOOP_LIMIT_POLL_MS: 5000,
@@ -601,7 +634,8 @@ describe('App quota spawn hooks', () => {
       await vi.advanceTimersByTimeAsync(5000)
       await vi.advanceTimersByTimeAsync(15000)
       expect(inject).toHaveBeenCalledTimes(1)
-      expect(inject).toHaveBeenCalledWith('new-pane', failoverContinueText('Account 12', 'Account 10'), 'failover-continue', true)
+      expect(inject).toHaveBeenCalledWith('new-pane', failoverContinueText('Account 12', 'Account a10'), 'failover-continue', true)
+      expect(String((inject.mock.calls[0] as unknown[])[1])).not.toContain('@')
       expect(pane.resumeContinueAvailable).toBe(false)
     } finally {
       vi.useRealTimers()

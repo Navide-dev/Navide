@@ -48,7 +48,7 @@ describe('quota failover wiring: reports', () => {
 })
 
 describe('quota failover wiring: prepare readiness', () => {
-  const body = functionBody('quotaPaneReadiness')
+  const body = functionBody('judgeQuotaPaneReadiness')
 
   it('is a turn boundary judged by the messaging hold, never silence', () => {
     expect(body).toContain('messagingHoldKey(paneId)')

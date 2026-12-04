@@ -109,7 +109,7 @@ MAIN_DIGESTS = {
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "4911f39d0349a2e98747a7e38a1ddf5ecb74e15119c16c13019856fe0635c605", frozenset(),
+        "08e03556697531d88b408140534ce5ebcf9908ee3ee76a171f9e7c5a93b7f852", frozenset(),
     ),
 }
 

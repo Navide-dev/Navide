@@ -218,3 +218,39 @@ async def test_limit_menu_to_restart_on_the_new_account(h: Harness) -> None:
     commit = h.events_of("quota_failover.commit")[-1]["payload"]
     assert commit["restartStrategy"] == "resume" and commit["fromSlotId"] == acct12
     assert commit["toSlotId"] == acct10 and [p["paneId"] for p in commit["panes"]] == ["pane-1"]
+
+
+@pytest.mark.asyncio
+async def test_the_poll_supersedes_a_run_that_stopped_before_any_switch(h: Harness) -> None:
+    acct12, acct10 = await _accounts(h)
+    stale = qf.Incident(agent_key="claude", auth_scope="claude", outgoing_slot_id=acct10, epoch=0,
+                        now=h.clock.now(), trusted=True, attribution="pane-history",
+                        resets_at=None, window_kind=None, auto_allowed=True)
+    stale.state, stale.reason = "notify-stopped", "stale_state"
+    h.service.incidents[stale.id] = stale
+    h.service.observe_usage("claude", acct12, h.usage.account_snapshots["claude"][acct12])
+    await _drain()
+    assert not stale.open and stale.reason == "superseded"
+    fresh = next(i for i in h.service.incidents.values() if i.open)
+    assert fresh.outgoing_slot_id == acct12 and fresh.transaction_ids
+
+
+@pytest.mark.asyncio
+async def test_the_poll_leaves_a_run_that_is_switching_alone(h: Harness) -> None:
+    acct12, acct10 = await _accounts(h)
+    _pane(h, "pane-1", pin=acct12, runs_on=acct12)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1", window_kind="weekly", resets_at=None))
+    assert incident.transaction_ids
+    h.service.observe_usage("claude", acct12, h.usage.account_snapshots["claude"][acct12])
+    await _drain()
+    assert [i.id for i in h.service.incidents.values() if i.open] == [incident.id]
+
+
+@pytest.mark.asyncio
+async def test_under_the_notify_policy_the_poll_announces_but_never_switches(h: Harness) -> None:
+    acct12, _ = await _accounts(h)
+    await h.service.set_policy("notify")
+    h.service.observe_usage("claude", acct12, h.usage.account_snapshots["claude"][acct12])
+    await _drain()
+    incident = next(i for i in h.service.incidents.values() if i.open)
+    assert incident.state == "detected" and incident.transaction_ids == [] and h.vault.switch_calls == []
