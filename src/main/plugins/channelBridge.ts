@@ -205,11 +205,11 @@ export class ChannelBridge {
       return { refuse: 'the request URL is invalid' }
     }
     // A credential never follows a redirect to another origin: the Host
-    // already drops slot-bearing headers there, and a slot still in a header
-    // or in a body a 307/308 resends is refused, never filled.
+    // already drops slot-bearing headers there, and a slot still in the URL,
+    // a header or a body a 307/308 resends is refused, never filled.
     if (
       input.crossOriginRedirect &&
-      [...Object.values(input.headers), input.body ?? ''].some((value) => value.includes('{{secret.'))
+      [input.url, ...Object.values(input.headers), input.body ?? ''].some((value) => value.includes('{{secret.'))
     ) {
       return { refuse: 'a credential is not sent on a redirect to another origin' }
     }

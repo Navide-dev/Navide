@@ -2995,7 +2995,8 @@ that adapter's `hosts`. Every secret of the package's bots is redacted from
 whatever the backend reads back: response bodies, headers, URLs, WebSocket
 messages and close reasons. A credential cannot be put in a URL when it
 holds characters that would change the URL's shape; send it in a header. A
-slot is never filled on a hop that follows a redirect to another origin.
+slot is never filled on a hop that follows a redirect to another origin, in
+the URL, a header or a body a 307/308 resends.
 
 The boundary is the declared host: an adapter's `hosts` are trusted with its
 credential, the way the platform itself is. Navide cannot stop a declared

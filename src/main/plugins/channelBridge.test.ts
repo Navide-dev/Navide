@@ -185,6 +185,10 @@ describe('ChannelBridge', () => {
       pluginId: 'acme.chat', kind: 'fetch', url: 'https://chat.example.com/next', initialUrl: 'https://chat.example.com/',
       crossOriginRedirect: true, headers: {}, body: `{"t":"${slot}"}`,
     })).toHaveProperty('refuse')
+    expect(bridge.resolveCredentials({
+      pluginId: 'acme.chat', kind: 'fetch', url: `https://chat.example.com/bot${slot}/x`, initialUrl: 'https://chat.example.com/',
+      crossOriginRedirect: true, headers: {},
+    })).toHaveProperty('refuse')
     // No slot: the request is unchanged, the bot's secret still redacted.
     expect(bridge.resolveCredentials({ pluginId: 'acme.chat', kind: 'fetch', initialUrl: 'https://chat.example.com/', crossOriginRedirect: false, url: 'https://chat.example.com/', headers: {} }))
       .toEqual({ url: 'https://chat.example.com/', headers: {}, redact: [TOKEN] })
