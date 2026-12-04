@@ -13602,7 +13602,8 @@
   "limitField": {
     "auto": "Automatisch",
     "number": "Zahl festlegen",
-    "unlimited": "Keine Grenze"
+    "unlimited": "Keine Grenze",
+    "auto-hint": "Automatisch (derzeit etwa {n})"
   },
   "explorer": {
     "load-more": "Mehr laden ({n} übrig)",

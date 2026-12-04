@@ -136,6 +136,7 @@ declare global {
       pickWorkspace: (defaultPath?: string) => Promise<string | null>
       newWorkspace: () => Promise<NewWorkspaceResult>
       getHomeDir: () => Promise<string>
+      getTotalMemory?: () => Promise<number>
       reclaimIdlePluginWebViews?: (idleMinutes: number) => Promise<number>
       dockSurfaceProvided?: (surface: string) => Promise<boolean>
       listOpenWorkspaces: () => Promise<string[]>

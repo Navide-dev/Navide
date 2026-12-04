@@ -13602,7 +13602,8 @@
   "limitField": {
     "auto": "Tự động",
     "number": "Đặt số",
-    "unlimited": "Không giới hạn"
+    "unlimited": "Không giới hạn",
+    "auto-hint": "Tự động (hiện khoảng {n})"
   },
   "explorer": {
     "load-more": "Tải thêm (còn {n})",

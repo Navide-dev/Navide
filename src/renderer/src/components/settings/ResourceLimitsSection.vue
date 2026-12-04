@@ -24,6 +24,7 @@ import {
   setMemoryReclaimMax,
   setMemoryReclaimMaxMode,
   setPluginLimit,
+  autoLimitHint,
   MEMORY_RECLAIM_MAX_DEFAULT,
   setEvolveReclaimMinutes,
   setTestMaxWorkers,
@@ -45,7 +46,7 @@ import {
   useArenaPrefs,
 } from '../../composables/useArenaPrefs'
 import LimitField from '../LimitField.vue'
-import { PLUGIN_LIMITS, type LimitValue, type PluginLimitName } from '../../../../shared/limitSettings'
+import { PLUGIN_LIMITS, type LimitSpec, type LimitValue, type PluginLimitName } from '../../../../shared/limitSettings'
 import SettingsSection from './SettingsSection.vue'
 import SettingsCard from './SettingsCard.vue'
 import SettingRow from './SettingRow.vue'
@@ -107,6 +108,10 @@ const pluginLimitRows: PluginLimitRow[] = [
   { name: 'networkWebSockets', title: 'plugin-network-sockets', numberDefault: 64 },
 ]
 const hasAuto = (name: PluginLimitName): boolean => 'autoPerItemBytes' in PLUGIN_LIMITS[name]
+const pluginAutoHint = (name: PluginLimitName): string | undefined => {
+  const spec: LimitSpec = PLUGIN_LIMITS[name]
+  return spec.autoPerItemBytes ? autoLimitHint(spec.autoPerItemBytes) : undefined
+}
 
 function onTestWorkersToggle(on: boolean): void {
   setTestMaxWorkers(on ? TEST_MAX_WORKERS_ON_DEFAULT : 0)
@@ -340,6 +345,7 @@ function onStuckChildValue(event: Event): void {
             :default-number="MEMORY_RECLAIM_MAX_DEFAULT"
             :unlimited-value="UNLIMITED_FIELD"
             :auto-value="AUTO_FIELD"
+            :auto-hint="autoLimitHint()"
             :min="MEMORY_RECLAIM_MAX_MIN"
             :label="t('settings.limits.memory-reclaim-max')"
             testid="limit-memory-reclaim-max"
@@ -555,6 +561,7 @@ function onStuckChildValue(event: Event): void {
             :default-number="row.numberDefault"
             :unlimited-value="UNLIMITED_FIELD"
             :auto-value="hasAuto(row.name) ? AUTO_FIELD : undefined"
+            :auto-hint="pluginAutoHint(row.name)"
             :min="PLUGIN_LIMITS[row.name].min"
             :label="t(`settings.limits.${row.title}`)"
             :testid="`limit-plugin-${row.name}`"

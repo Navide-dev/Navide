@@ -465,6 +465,22 @@ describe('Resource limits — plugins', () => {
     expect(settingsGet(PLUGIN_LIMITS.backendRestarts.key, 0)).toBe(10)
   })
 
+  it('shows what automatic comes to on this machine', async () => {
+    const api = window as unknown as { agentTeam?: { getTotalMemory?: () => Promise<number> } }
+    api.agentTeam = { getTotalMemory: async () => 32 * 1024 ** 3 }
+    try {
+      _resetResourceLimitsForTest()
+      const w = mountSection()
+      await flushPromises()
+      const autoText = (testid: string): string =>
+        w.get(`[data-testid="${testid}-kind"]`).find('option[value="auto"]').text()
+      expect(autoText('limit-memory-reclaim-max')).toBe(i18n.global.t('limitField.auto-hint', { n: '39' }))
+      expect(autoText('limit-plugin-webViewsPerPlugin')).toBe(i18n.global.t('limitField.auto-hint', { n: '65' }))
+    } finally {
+      delete api.agentTeam
+    }
+  })
+
   it('offers automatic only where the limit is sized from memory', () => {
     const w = mountSection()
     const options = (name: string): string[] =>

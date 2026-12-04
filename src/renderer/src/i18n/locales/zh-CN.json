@@ -13602,7 +13602,8 @@
   "limitField": {
     "auto": "自动",
     "number": "指定数字",
-    "unlimited": "不限"
+    "unlimited": "不限",
+    "auto-hint": "自动（目前约 {n} 个）"
   },
   "explorer": {
     "load-more": "再加载（还有 {n} 项）",

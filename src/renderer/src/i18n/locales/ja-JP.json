@@ -13602,7 +13602,8 @@
   "limitField": {
     "auto": "自動",
     "number": "数値を指定",
-    "unlimited": "上限なし"
+    "unlimited": "上限なし",
+    "auto-hint": "自動（現在は約 {n}）"
   },
   "explorer": {
     "load-more": "さらに読み込む（残り {n} 件）",

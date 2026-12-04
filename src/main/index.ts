@@ -5,7 +5,7 @@ import { guardLastWindowClose } from './last-window-close'
 import { join, dirname, basename, isAbsolute, relative, sep } from 'node:path'
 import { writeFile, readFile, mkdir } from 'node:fs/promises'
 import { chmodSync, readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
-import { release as osRelease, tmpdir } from 'node:os'
+import { release as osRelease, tmpdir, totalmem } from 'node:os'
 import { spawn } from 'node:child_process'
 import {
   startBackend,
@@ -3456,6 +3456,8 @@ ipcMain.handle('workspace:new', async (): Promise<NewWorkspaceResult> => {
 })
 
 ipcMain.handle('app:home-dir', () => app.getPath('home'))
+// Physical memory, for what the "auto" limits in Settings → General → Resource limits come to.
+ipcMain.handle('app:total-memory', () => totalmem())
 // Memory auto-reclaim under pressure (plan_054cc6 B12): close plugin web views
 // nobody has used for the idle time and nothing shows. Answers how many closed.
 ipcMain.handle('plugins:web-reclaim-idle', (_event, idleMinutes: unknown) => {

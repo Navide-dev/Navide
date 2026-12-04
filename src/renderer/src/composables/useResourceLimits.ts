@@ -12,6 +12,8 @@ import { ref, type Ref } from 'vue'
 
 import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import {
+  autoMemoryCap,
+  CLI_ESTIMATE_BYTES,
   PLUGIN_LIMITS,
   readLimit,
   type LimitSpec,
@@ -151,6 +153,23 @@ const memoryReclaimMaxMode = ref<LiveCliMode>(readLiveCliMode())
 const pluginLimitNames = Object.keys(PLUGIN_LIMITS) as PluginLimitName[]
 const readPluginLimit = (name: PluginLimitName): LimitValue =>
   readLimit(PLUGIN_LIMITS[name], settingsGet<unknown>(PLUGIN_LIMITS[name].key, undefined))
+/** Physical memory, for what an "auto" limit comes to; 0 until known. */
+const totalMemoryBytes = ref(0)
+let totalMemoryAsked = false
+function askTotalMemory(): void {
+  if (totalMemoryAsked) return
+  totalMemoryAsked = true
+  void window.agentTeam?.getTotalMemory?.()
+    .then((bytes) => { if (typeof bytes === 'number' && bytes > 0) totalMemoryBytes.value = bytes })
+    .catch(() => undefined)
+}
+
+/** What "auto" comes to on this machine at `perItemBytes` an item (the live
+ *  CLI limit when left out); undefined while memory is unknown. */
+export function autoLimitHint(perItemBytes: number = CLI_ESTIMATE_BYTES): string | undefined {
+  return totalMemoryBytes.value > 0 ? String(autoMemoryCap(totalMemoryBytes.value, perItemBytes)) : undefined
+}
+
 const pluginLimitValues = Object.fromEntries(
   pluginLimitNames.map((name) => [name, ref<LimitValue>(readPluginLimit(name))]),
 ) as Record<PluginLimitName, Ref<LimitValue>>
@@ -267,6 +286,7 @@ export function setResourceAlerts(on: boolean): void {
 }
 
 export function useResourceLimits() {
+  askTotalMemory()
   return {
     memoryReclaimMaxMode,
     pluginLimits: pluginLimitValues,
@@ -293,6 +313,8 @@ export function _resetResourceLimitsForTest(): void {
   deferHeavyJobs.value = readDeferHeavyJobs()
   memoryReclaimMaxMode.value = readLiveCliMode()
   for (const name of pluginLimitNames) pluginLimitValues[name].value = readPluginLimit(name)
+  totalMemoryBytes.value = 0
+  totalMemoryAsked = false
   for (const [key, value] of resourceSwitches) value.value = readOn(key)
   for (const limit of limits) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
 }

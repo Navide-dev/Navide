@@ -13602,7 +13602,8 @@
   "limitField": {
     "auto": "자동",
     "number": "숫자 지정",
-    "unlimited": "제한 없음"
+    "unlimited": "제한 없음",
+    "auto-hint": "자동(현재 약 {n}개)"
   },
   "explorer": {
     "load-more": "더 불러오기 ({n}개 남음)",

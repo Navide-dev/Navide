@@ -878,7 +878,11 @@ bridge requests on.
   or subscription that made the request, in parts of 32 KiB with `more: true`
   on every part but the last, up to the user's response limit (16 MiB by
   default; `truncated: true` beyond it). The answer's `body` is empty and
-  `bodyBytes` counts what the events carried. When the backend reads its
+  `bodyBytes` counts what the events carried. A request without
+  `streamBody` keeps the 128 KiB answer, so a backend written before
+  Navide 0.2.54 works unchanged; a backend that wants the full limit passes
+  `streamBody: true` and joins the parts itself (no SDK helper sends bridge
+  requests for a backend yet). When the backend reads its
   events slower than they arrive, the Host stops reading the response until
   the backlog drains.
 - A `fetch` has no bridge timeout: its `timeoutMs` is its only one.
