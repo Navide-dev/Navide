@@ -245,6 +245,13 @@ def _kernel32() -> Any:
         k.GetHandleInformation.restype = wintypes.BOOL
         k.SetStdHandle.argtypes = [wintypes.DWORD, wintypes.HANDLE]
         k.SetStdHandle.restype = wintypes.BOOL
+        k.GetCurrentProcess.argtypes = []
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        k.DuplicateHandle.argtypes = [
+            wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE,
+            ctypes.POINTER(wintypes.HANDLE), wintypes.DWORD, wintypes.BOOL, wintypes.DWORD,
+        ]
+        k.DuplicateHandle.restype = wintypes.BOOL
         _k32 = k
     return _k32
 
@@ -313,6 +320,38 @@ def _assign_to_job(job: int, pid: int) -> None:
 #: Passes over the new tree before it is taken as fully enlisted: a process the
 #: last pass enlisted may have started a child of its own meanwhile.
 _ENLIST_PASSES = 3
+
+_DUPLICATE_SAME_ACCESS = 0x2
+
+
+def _enlist_in_background(job: int, pid: int) -> None:
+    """Run `_enlist_early_descendants` off the spawn path.
+
+    Each pass reads the process table, and terminal.create must not wait on
+    that on a loaded host (that wait is what made terminal.kill time out).
+    Late is harmless: a process started from now on joins its parent's job, so
+    the sweep only has to find what started in the gap, and that does not grow
+    while it waits. The sweep holds its own duplicate of the job handle, so a
+    pane closed meanwhile cannot leave it assigning into a closed — or reused —
+    handle value; the duplicate is closed when the sweep ends.
+    """
+    k = _kernel32()
+    own = ctypes.c_void_p()
+    me = k.GetCurrentProcess()
+    if not k.DuplicateHandle(me, job, me, ctypes.byref(own), 0, False, _DUPLICATE_SAME_ACCESS):
+        log.debug("job enlist for %s skipped: %s", pid, _win_error())
+        return
+    dup = int(own.value or 0)
+
+    def sweep() -> None:
+        try:
+            _enlist_early_descendants(dup, pid)
+        except Exception as exc:  # noqa: BLE001 — a background sweep must not raise
+            log.debug("job enlist for %s failed: %s", pid, exc)
+        finally:
+            k.CloseHandle(dup)
+
+    threading.Thread(target=sweep, name=f"job-enlist-{pid}", daemon=True).start()
 
 
 def _enlist_early_descendants(job: int, pid: int) -> int:
@@ -1174,7 +1213,7 @@ class WindowsTerminalBackend:
         try:
             job = _create_kill_on_close_job()
             _assign_to_job(job, pid)
-            _enlist_early_descendants(job, pid)
+            _enlist_in_background(job, pid)
         except OSError as exc:
             # Degraded, not fatal: the pane still works, kill_tree falls
             # back to walking the table, and a backend crash leaks the tree.

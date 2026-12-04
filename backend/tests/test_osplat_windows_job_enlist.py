@@ -5,6 +5,8 @@ enlisted right after, without leaking handles (0.2.38 Token leak precedent)."""
 from __future__ import annotations
 
 import inspect
+import threading
+import time
 import types
 
 import psutil
@@ -117,7 +119,65 @@ def test_each_enlist_closes_its_process_handle_and_opens_no_token(monkeypatch: p
     assert tokens == []
 
 
-def test_the_pty_spawn_enlists_right_after_assigning_the_root() -> None:
+def test_the_pty_spawn_enlists_in_the_background_right_after_the_root() -> None:
     src = inspect.getsource(_windows)
-    at = src.index("            _assign_to_job(job, pid)\n            _enlist_early_descendants(job, pid)")
-    assert at > 0
+    assert "            _assign_to_job(job, pid)\n            _enlist_in_background(job, pid)" in src
+
+
+class _FakeKernel:
+    def __init__(self) -> None:
+        self.closed: list[int] = []
+
+    def GetCurrentProcess(self) -> int:
+        return -1
+
+    def DuplicateHandle(self, src_proc, handle, dst_proc, out, access, inherit, options) -> int:
+        out._obj.value = 7000 + handle
+        return 1
+
+    def CloseHandle(self, handle: int) -> int:
+        self.closed.append(handle)
+        return 1
+
+
+def test_a_slow_process_table_never_delays_the_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A table read takes 9-19s on a loaded Windows host (the root cause of
+    bug A); the spawn must answer without waiting for any of it."""
+    kernel = _FakeKernel()
+    release = threading.Event()
+    swept: list[tuple[int, int]] = []
+
+    def slow_sweep(job: int, pid: int) -> int:
+        release.wait(10.0)  # one psutil table read under load
+        swept.append((job, pid))
+        return 0
+
+    monkeypatch.setattr(_windows, "_kernel32", lambda: kernel)
+    monkeypatch.setattr(_windows, "_enlist_early_descendants", slow_sweep)
+    started = time.monotonic()
+    _windows._enlist_in_background(9, 100)
+    assert time.monotonic() - started < 0.5
+    assert swept == []
+    release.set()
+    deadline = time.monotonic() + 5
+    while not kernel.closed and time.monotonic() < deadline:
+        time.sleep(0.01)
+    # The sweep used its own duplicate of the job handle and closed only that:
+    # a pane closed meanwhile cannot leave it assigning into a dead handle.
+    assert swept == [(7009, 100)]
+    assert kernel.closed == [7009]
+
+
+def test_a_failing_sweep_still_closes_its_handle(monkeypatch: pytest.MonkeyPatch) -> None:
+    kernel = _FakeKernel()
+
+    def boom(job: int, pid: int) -> int:
+        raise RuntimeError("psutil exploded")
+
+    monkeypatch.setattr(_windows, "_kernel32", lambda: kernel)
+    monkeypatch.setattr(_windows, "_enlist_early_descendants", boom)
+    _windows._enlist_in_background(9, 100)
+    deadline = time.monotonic() + 5
+    while not kernel.closed and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert kernel.closed == [7009]
