@@ -353,9 +353,9 @@ def _codex_reclaim_trash_is_rmtree(monkeypatch):
     developer's real trash, so the trash is a plain delete here."""
     import shutil
 
-    from agent_team_backend.cli_vendors import codex
+    from agent_team_backend import osplat
 
-    monkeypatch.setattr(codex, "send2trash", lambda p: shutil.rmtree(p))
+    monkeypatch.setattr(osplat, "move_to_trash", lambda p: shutil.rmtree(p))
 
 
 @pytest.fixture(autouse=True)

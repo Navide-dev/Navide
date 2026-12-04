@@ -32,11 +32,12 @@ import json
 import logging
 import os
 import shutil
-import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
+
+from . import osplat
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ def user_temp_dir(environ: dict[str, str] | None = None, platform: str | None = 
 
     env = restore_user_temp_env(dict(os.environ if environ is None else environ),
                                 own=os.environ if environ is None else environ)
-    keys = ("TEMP", "TMP") if (platform or sys.platform) == "win32" else ("TMPDIR",)
+    keys = osplat.user_temp_env_keys[platform or osplat.platform_id]
     for key in keys:
         value = env.get(key)
         if value and os.path.isdir(value):

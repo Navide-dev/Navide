@@ -437,7 +437,7 @@ def test_reclaim_moves_the_home_to_the_trash(tmp_path: Path, monkeypatch: pytest
     manager, _real, _panes = _manager(tmp_path)
     home = manager.prepare(PANE_A)
     trashed: list[str] = []
-    monkeypatch.setattr(codex_vendor, "send2trash", trashed.append)
+    monkeypatch.setattr(codex_vendor.osplat, "move_to_trash", trashed.append)
 
     assert manager.reclaim(PANE_A) is True
     assert trashed == [str(home)]
@@ -452,7 +452,7 @@ def test_reclaim_keeps_the_home_when_the_trash_refuses(
     def refuse(_path: str) -> None:
         raise OSError("no trash on this volume")
 
-    monkeypatch.setattr(codex_vendor, "send2trash", refuse)
+    monkeypatch.setattr(codex_vendor.osplat, "move_to_trash", refuse)
 
     assert manager.reclaim(PANE_A) is False
     assert home.is_dir()

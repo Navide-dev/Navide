@@ -30,10 +30,10 @@ import time
 import tomllib
 
 import psutil
-from send2trash import send2trash
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import AccountSwitchSpec, Dep, McpWiring, SkillsWiring, VendorRuntimeContext, VendorSpec, command_text
+from .. import osplat
 from ..applog import app_data_dir
 from ..skills_store import SkillsStore
 from . import _protocols
@@ -1544,7 +1544,7 @@ class CodexHomeManager:
         if auth.is_file() and not auth.is_symlink():
             return False
         try:
-            send2trash(str(pane_home))
+            osplat.move_to_trash(str(pane_home))
         except Exception as err:  # noqa: BLE001 - no usable trash: keep the home
             log.warning("moving codex pane home %s to the trash failed; kept: %s", pane_home, err)
             return False
