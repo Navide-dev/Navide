@@ -204,3 +204,159 @@ def test_a_pane_held_by_live_work_is_passed_over_for_the_next_oldest() -> None:
     # Next round it is asked about again, not forgotten.
     asyncio.run(r.run(1, ar.REASON_PRESSURE, 10))
     assert asked[-1] == ["old", "new"]
+
+
+# --- A shell left open with nothing to do (Codex unified exec keeps any
+# process it started until it exits) does not hold the pane forever.
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class FakeCpu:
+    """`pid -> (create_time, cpu seconds)`; a test moves the numbers."""
+
+    def __init__(self, readings: dict[int, tuple[float, float]]) -> None:
+        self.readings = readings
+
+    def __call__(self, pid: int) -> tuple[float, float] | None:
+        return self.readings.get(pid)
+
+
+#: One idle resident shell per platform, below the CLI.
+IDLE_SHELL = {
+    "macos": ({
+        500: (1, "/Applications/Navide.app/Contents/Resources/bin/Navide Pane.app/Contents/MacOS/navide-pane /bin/zsh -ilc codex"),
+        501: (500, "/Users/u/.nvm/versions/node/v22/lib/node_modules/@openai/codex/vendor/aarch64-apple-darwin/codex/codex"),
+        502: (501, "/bin/bash -i"),
+    }, 500, 502),
+    "linux": ({
+        600: (1, "/usr/bin/bash -ilc codex"),
+        601: (600, "/usr/lib/node_modules/@openai/codex/vendor/x86_64-unknown-linux-musl/codex/codex"),
+        602: (601, "/bin/bash -i"),
+    }, 600, 602),
+    "windows": ({
+        700: (4, "node.exe C:\\npm\\@openai\\codex\\bin\\codex.js"),
+        701: (700, "C:\\npm\\@openai\\codex\\vendor\\codex.exe"),
+        702: (701, '"C:\\Program Files\\Git\\bin\\bash.exe" -i'),
+    }, 700, 702),
+}
+
+
+def rounds(rows, root, cpu: FakeCpu, clock: FakeClock, n: int, step: float = 60.0) -> list[int]:
+    """`work_count` of `n` probes `step` seconds apart, sharing one history."""
+    history = rg.ShellCpuHistory(clock=clock)
+    out = []
+    for _ in range(n):
+        out.append(rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)["work_count"])
+        clock.now += step
+    return out
+
+
+@pytest.mark.parametrize("platform", sorted(IDLE_SHELL))
+def test_an_idle_resident_shell_is_work_on_first_sight_then_released(platform) -> None:
+    rows, root, shell = IDLE_SHELL[platform]
+    cpu = FakeCpu({shell: (50.0, 0.02)})
+    assert rounds(rows, root, cpu, FakeClock(), 3) == [1, 0, 0]
+
+
+@pytest.mark.parametrize("platform", sorted(IDLE_SHELL))
+def test_a_shell_spinning_a_while_loop_keeps_the_pane(platform) -> None:
+    rows, root, shell = IDLE_SHELL[platform]
+    cpu = FakeCpu({shell: (50.0, 0.0)})
+    clock = FakeClock()
+    history = rg.ShellCpuHistory(clock=clock)
+    counts = []
+    for n in range(4):
+        cpu.readings[shell] = (50.0, 3.0 * n)  # CPU time grows every round
+        counts.append(rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)["work_count"])
+        clock.now += 60
+    assert counts == [1, 1, 1, 1]
+
+
+@pytest.mark.parametrize("platform", sorted(IDLE_SHELL))
+def test_a_shell_with_sleep_below_it_keeps_the_pane_however_quiet(platform) -> None:
+    rows, root, shell = IDLE_SHELL[platform]
+    rows = {**rows, 900: (shell, "sleep 600")}
+    cpu = FakeCpu({shell: (50.0, 0.02), 900: (51.0, 0.0)})
+    assert rounds(rows, root, cpu, FakeClock(), 4) == [2, 2, 2, 2]
+
+
+def test_nested_idle_shells_are_released_only_when_every_one_is_quiet() -> None:
+    rows, root, shell = IDLE_SHELL["macos"]
+    rows = {**rows, 503: (shell, "/bin/zsh")}
+    cpu = FakeCpu({shell: (50.0, 0.02), 503: (52.0, 0.0)})
+    clock = FakeClock()
+    history = rg.ShellCpuHistory(clock=clock)
+
+    def count() -> int:
+        n = rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)["work_count"]
+        clock.now += 60
+        return n
+
+    assert count() == 2
+    cpu.readings[503] = (52.0, 1.0)  # the inner shell did something
+    assert count() == 2
+    assert count() == 0
+
+
+def test_a_recycled_pid_is_a_new_shell_not_the_old_one_gone_quiet() -> None:
+    rows, root, shell = IDLE_SHELL["linux"]
+    cpu = FakeCpu({shell: (50.0, 0.5)})
+    clock = FakeClock()
+    history = rg.ShellCpuHistory(clock=clock)
+
+    def count() -> int:
+        n = rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)["work_count"]
+        clock.now += 60
+        return n
+
+    assert count() == 1
+    # The shell exits and a new one gets its pid with the same CPU time so far.
+    cpu.readings[shell] = (99.0, 0.5)
+    assert count() == 1  # first sight of the new process
+    assert count() == 0
+
+
+def test_two_readings_too_close_together_do_not_call_a_shell_idle() -> None:
+    rows, root, shell = IDLE_SHELL["macos"]
+    cpu = FakeCpu({shell: (50.0, 0.02)})
+    clock = FakeClock()
+    assert rounds(rows, root, cpu, clock, 3, step=1.0) == [1, 1, 1]
+    # The first reading stays the baseline, so once enough time passed it counts.
+    history = rg.ShellCpuHistory(clock=clock)
+    rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)
+    clock.now += 1
+    rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)
+    clock.now += rg.MIN_SAMPLE_GAP_S
+    assert rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)["work_count"] == 0
+
+
+def test_an_unreadable_cpu_time_counts_as_work() -> None:
+    rows, root, _shell = IDLE_SHELL["windows"]
+    assert rounds(rows, root, FakeCpu({}), FakeClock(), 3) == [1, 1, 1]
+
+
+def test_readings_of_processes_gone_from_the_table_are_dropped() -> None:
+    rows, root, shell = IDLE_SHELL["macos"]
+    cpu = FakeCpu({shell: (50.0, 0.02)})
+    clock = FakeClock()
+    history = rg.ShellCpuHistory(clock=clock)
+    rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)
+    gone = {pid: row for pid, row in rows.items() if pid != shell}
+    rg.probe([root], process_tree=FakeTree(gone), cpu_of=cpu, history=history)
+    clock.now += 60
+    # Back in the table: no reading kept, so first sight again.
+    assert rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)["work_count"] == 1
+
+
+def test_read_cpu_reads_this_process_and_misses_a_dead_pid() -> None:
+    import os
+
+    created, cpu = rg.read_cpu(os.getpid())
+    assert created > 0 and cpu > 0
+    assert rg.read_cpu(2 ** 22 + 12345) is None

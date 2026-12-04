@@ -27,11 +27,22 @@ the Navide hook (``/bin/sh -c # agent-team-hook kind=rewake``), ``caffeinate
 -i -t 300`` and stdio MCP servers (``python -I .../coms-energy-mcp/server.py``)
 below the CLI; every ``zsh -c source .../shell-snapshots/...`` was a command
 the agent had started and was still running.
+
+A shell left open with nothing to do is not work either: a CLI may keep one
+(Codex's unified exec keeps any process it started until it exits, so an
+interactive ``bash`` the model opened stays). A shell with no non-shell process
+below it whose CPU time has not grown since the previous probe is such a shell
+and does not hold the pane. Its first sighting has nothing to compare with and
+counts as work; so does a shell burning CPU (a ``while`` loop) and any shell
+with a program below it (``sleep 600`` included). Nothing is ever cut off by a
+count or a timeout: work holds the pane for as long as it runs.
 """
 
 from __future__ import annotations
 
 import re
+import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -60,6 +71,61 @@ REPORT_LIMIT = 10
 COMMAND_LIMIT = 200
 
 CommandOf = Callable[[int], "str | None"]
+#: ``pid -> (create_time, cpu seconds)``, None when it cannot be read.
+CpuOf = Callable[[int], "tuple[float, float] | None"]
+#: Is this shell idle? (``pid -> bool``)
+IdleShell = Callable[[int], bool]
+
+#: Seconds two CPU readings must be apart before an unchanged reading means
+#: idle: a loop between two iterations is not caught in a narrow window.
+MIN_SAMPLE_GAP_S = 5.0
+
+
+def read_cpu(pid: int) -> tuple[float, float] | None:
+    """A process's start time and the CPU seconds it has used itself."""
+    import psutil
+
+    try:
+        proc = psutil.Process(pid)
+        times = proc.cpu_times()
+        return proc.create_time(), times.user + times.system
+    except (psutil.Error, OSError):
+        return None
+
+
+class ShellCpuHistory:
+    """The last CPU reading of each shell seen, keyed by pid and start time so
+    a recycled pid is a new process, not the old one gone quiet."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._seen: dict[tuple[int, float], tuple[float, float]] = {}
+        self._lock = threading.Lock()
+
+    def idle(self, pid: int, cpu_of: CpuOf) -> bool:
+        """True when ``pid`` used no CPU since a reading at least
+        ``MIN_SAMPLE_GAP_S`` old. Unreadable or first seen: False (work)."""
+        reading = cpu_of(pid)
+        if reading is None:
+            return False
+        created, cpu = reading
+        now = self._clock()
+        with self._lock:
+            prev = self._seen.get((pid, created))
+            if prev is None or cpu > prev[0]:
+                self._seen[(pid, created)] = (cpu, now)
+                return False
+            return now - prev[1] >= MIN_SAMPLE_GAP_S
+
+    def forget_missing(self, live_pids: Any) -> None:
+        """Drop readings of processes no longer in the table."""
+        with self._lock:
+            for key in [k for k in self._seen if k[0] not in live_pids]:
+                del self._seen[key]
+
+
+#: Shared by the window's probes and the memory auto-reclaim.
+HISTORY = ShellCpuHistory()
 
 
 def _tokens(command: str) -> list[str]:
@@ -127,10 +193,13 @@ def is_resident_shell(command: str) -> bool:
     return False
 
 
-def work_pids(root_pid: int, snap: dict[int, Any], command_of: CommandOf) -> list[int]:
+def work_pids(
+    root_pid: int, snap: dict[int, Any], command_of: CommandOf, idle_shell: IdleShell | None = None,
+) -> list[int]:
     """Every pid below ``root_pid`` that is work the CLI started: a shell under
     a non-shell process of the pane, and its whole subtree. MCP servers,
-    caffeinate and Navide's hook are skipped with their subtrees."""
+    caffeinate and Navide's hook are skipped with their subtrees, and so is a
+    shell whose subtree is only shells that ``idle_shell`` calls idle."""
     children = children_map(snap)
     root_cmd = command_of(root_pid) or ""
     root_prog = program_of(root_cmd)
@@ -147,9 +216,11 @@ def work_pids(root_pid: int, snap: dict[int, Any], command_of: CommandOf) -> lis
         prog = program_of(command)
         if prog in SHELLS:
             if under_cli and not is_resident_shell(command):
-                found.append(pid)
-                found += [p for p in walk_descendants(children, pid) if p not in seen]
-                seen.update(found)
+                subtree = [pid] + [p for p in walk_descendants(children, pid) if p not in seen]
+                seen.update(subtree)
+                if idle_shell is not None and _idle_shells(subtree, command_of, idle_shell):
+                    continue
+                found += subtree
                 continue
             stack += [(c, under_cli) for c in children.get(pid, [])]
             continue
@@ -159,6 +230,14 @@ def work_pids(root_pid: int, snap: dict[int, Any], command_of: CommandOf) -> lis
         # alive, but its children (if any) are still judged.
         stack += [(c, under_cli or (bool(command) and not is_pane_helper(command))) for c in children.get(pid, [])]
     return found
+
+
+def _idle_shells(pids: list[int], command_of: CommandOf, idle_shell: IdleShell) -> bool:
+    # Every shell is read (not stopped at the first busy one) so each has a
+    # reading to compare with next round.
+    if not all(program_of(command_of(p) or "") in SHELLS for p in pids):
+        return False
+    return all([idle_shell(p) for p in pids])
 
 
 def _describe(pids: list[int], command_of: CommandOf) -> list[dict[str, Any]]:
@@ -171,7 +250,10 @@ def _describe(pids: list[int], command_of: CommandOf) -> list[dict[str, Any]]:
     return out
 
 
-def probe(root_pids: list[int], *, process_tree: Any = None, snap: dict[int, Any] | None = None) -> dict[str, Any]:
+def probe(
+    root_pids: list[int], *, process_tree: Any = None, snap: dict[int, Any] | None = None,
+    cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
+) -> dict[str, Any]:
     """What the pane whose CLI trees start at ``root_pids`` is running.
 
     ``probe_ok`` is False when the process table could not be read or no root
@@ -179,7 +261,9 @@ def probe(root_pids: list[int], *, process_tree: Any = None, snap: dict[int, Any
     ``work`` is the work found, ``alive`` every live descendant; at most
     ``REPORT_LIMIT`` each, command lines redacted and cut to ``COMMAND_LIMIT``.
     ``work_count`` / ``alive_count`` are the full counts. ``snap`` reuses one
-    table read across several panes."""
+    table read across several panes; ``cpu_of`` and ``history`` (default:
+    ``HISTORY``) tell an idle shell from a working one."""
+    history = history or HISTORY
     tree = process_tree or osplat.process_tree
     if snap is None:
         snap = tree.snapshot()
@@ -193,11 +277,12 @@ def probe(root_pids: list[int], *, process_tree: Any = None, snap: dict[int, Any
             commands[pid] = tree.command_of(pid)
         return commands[pid]
 
+    history.forget_missing(snap)
     children = children_map(snap)
     work: list[int] = []
     alive: list[int] = []
     for root in roots:
-        work += work_pids(root, snap, command_of)
+        work += work_pids(root, snap, command_of, lambda pid: history.idle(pid, cpu_of))
         alive += walk_descendants(children, root)
     return {
         "probe_ok": True,
@@ -210,6 +295,7 @@ def probe(root_pids: list[int], *, process_tree: Any = None, snap: dict[int, Any
 
 def probe_pane(
     pane_id: str, terminals: Any, *, process_tree: Any = None, snap: dict[int, Any] | None = None,
+    cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
 ) -> dict[str, Any]:
     """``probe`` for every live CLI session of one pane (blocking: run it in a
     thread)."""
@@ -220,7 +306,7 @@ def probe_pane(
     ] if pane_id else []
     if not roots:
         return {"probe_ok": False, "work": [], "alive": [], "work_count": 0, "alive_count": 0}
-    return probe(roots, process_tree=process_tree, snap=snap)
+    return probe(roots, process_tree=process_tree, snap=snap, cpu_of=cpu_of, history=history)
 
 
 def describe(processes: list[dict[str, Any]], total: int) -> str:
