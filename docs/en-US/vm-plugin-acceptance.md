@@ -76,6 +76,12 @@ and changes nothing on the VM host.
    on its own platform, so the folders are packaged inside the guest with the
    MCP tool `plugins_package`.
 
+   A dry-run build that still carries the previous version refuses every
+   probe on `engines`. Build with `--engines '>=<that version>'` (the 0.2.53
+   round needed `--engines '>=0.2.52'`: its dry run said 0.2.52):
+   only the staged copies change, and `build-report.json` records it as
+   `enginesOverride`.
+
 2. Bring the guest up with the build under test as usual (`linux-up.sh`,
    `windows-up.sh`, `macos-up.sh`), then:
 
