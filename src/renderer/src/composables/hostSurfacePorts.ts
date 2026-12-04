@@ -13,6 +13,7 @@ import type {
   TerminalFileListResult,
   TerminalOutputEvent,
 } from '@navide/terminal'
+import { TERMINAL_KILL_TIMEOUT_MS } from '@navide/terminal'
 
 type HostBackend = ReturnType<typeof useBackend>
 
@@ -77,7 +78,7 @@ export function createHostTerminalDockPort(backend: HostBackend): TerminalDockPo
       terminal_session_id: sessionId,
       force,
       ...(options?.retireRestore ? { retire_restore: true } : {}),
-    }),
+    }, TERMINAL_KILL_TIMEOUT_MS),
     redraw: (sessionId, cols, rows) => send('terminal.redraw', {
       terminal_session_id: sessionId,
       cols,

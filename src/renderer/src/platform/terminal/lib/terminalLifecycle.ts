@@ -22,6 +22,10 @@ export interface CrashLoopState {
 }
 
 export const TERMINAL_CREATE_TIMEOUT_MS = 30_000
+// terminal.kill answers once the kill is issued, but a loaded host (dozens of
+// panes, CPU pinned) can still hold that past the generic 10s request
+// deadline; a timed-out kill drops the pane while the backend finishes late.
+export const TERMINAL_KILL_TIMEOUT_MS = 30_000
 
 const FAST_EXIT_MS = 1_000
 // Windows NTSTATUS for a process torn down by a console control event

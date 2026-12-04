@@ -77,6 +77,7 @@ export {
   terminalCrashKey,
   STATUS_CONTROL_C_EXIT,
   TERMINAL_CREATE_TIMEOUT_MS,
+  TERMINAL_KILL_TIMEOUT_MS,
 } from './lib/terminalLifecycle'
 export type { CrashLoopState, TerminalExitDetails, TerminalStartupProbe } from './lib/terminalLifecycle'
 
