@@ -94,7 +94,7 @@ import { localTakedownDecision } from './plugins/pluginLocalTrust'
 import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDialog } from './plugins/pluginLocalInstall'
 import { pluginUserConsentText } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
-import { AiCliDispatchDialogGate, aiCliDispatchDialogText } from './plugins/aiCliDispatch'
+import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
 import {
   BackendPluginError,
@@ -4147,7 +4147,7 @@ frontendPluginManager.setThirdPartyReviewHost({
     // comes back. The scan and the checksum are the ones already taken, so a
     // change made meanwhile is still refused at publish.
     while (answer.open) {
-      await openPlanWindow(prompt.document.root, prompt.document.relPath)
+      await openPlanWindow(prompt.document.workspacePath, prompt.document.relPath)
       answer = await askThirdPartyReview(prompt.pluginId, text)
     }
     if (!answer.confirmed) return 'cancel'
@@ -5646,7 +5646,9 @@ frontendPluginManager.setPlansShellHandlers({ dispatchExecution: dispatchPlanExe
 const AI_CLI_DISPATCH_RESULT_TIMEOUT_MS = 60_000
 const pendingAiCliDispatches = new Map<string, { senderId: number; settle: (outcome: { ok: boolean; reason?: string }) => void }>()
 
-const aiCliDispatchDialogGate = new AiCliDispatchDialogGate()
+// Shared with the package's share and keybinding questions: declining one
+// cools all of them down for that package.
+const aiCliDispatchDialogGate = frontendPluginManager.pluginDialogGate
 frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, parent, canDispatch }) => {
   const profile = (AI_CLI_PROFILES as Record<string, { label?: string }>)[agentKey]
   const { title, message, detail, buttons } = aiCliDispatchDialogText(

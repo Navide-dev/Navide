@@ -1453,9 +1453,9 @@ export interface ThirdPartyReviewHost {
     requireLogin?: boolean
     /** When the link would expire if published now (ISO 8601). */
     expiresAt: string
-    /** The document, for the dialog's Open document: its plans root and its
-     *  path there (what the Plans window opens). */
-    document: { root: string; relPath: string }
+    /** The document, for the dialog's Open document: the workspace and the
+     *  path under its plans root, as ui.openPlansWindow passes them. */
+    document: { workspacePath: string; relPath: string }
   }): Promise<'publish' | 'cancel' | 'unconfirmed'>
   confirmShareChat(prompt: {
     pluginId: string
@@ -7038,10 +7038,11 @@ export class FrontendPluginManager {
   }
 
   private thirdPartyReviewHost: ThirdPartyReviewHost | null = null
-  /** One open question per package and method, and none for a moment after
-   *  the user declined one (AiCliDispatchDialogGate): a package cannot stack
-   *  dialogs or reopen one the moment it is dismissed. */
-  private readonly thirdPartyReviewGate = new AiCliDispatchDialogGate(() => Date.now())
+  /** One open question per package and method, and none of any method for a
+   *  moment after the user declined one of the package's dialogs. Shared with
+   *  the Host's aiCli.dispatch dialog (index.ts), so declining one cools the
+   *  package's share and keybinding questions down too. */
+  readonly pluginDialogGate = new AiCliDispatchDialogGate(() => Date.now())
 
   setThirdPartyReviewHost(host: ThirdPartyReviewHost | null): void {
     this.thirdPartyReviewHost = host
@@ -9746,7 +9747,7 @@ export class FrontendPluginManager {
   ): Promise<Record<string, unknown>> {
     let type = 'share.caps'
     let payload: Record<string, unknown> = {}
-    let shareDocument: { root: string; relPath: string } | null = null
+    let shareDocument: { workspacePath: string; relPath: string } | null = null
     if (plan.address === 'ui.shareCreate') {
       if (!workspacePath) throw new Error('share capability requires a workspace')
       const path = typeof plan.args.path === 'string' ? plan.args.path : ''
@@ -9760,7 +9761,7 @@ export class FrontendPluginManager {
       // must open that file, not re-resolve the string it was checked by.
       const canonicalDoc = resolveWorkspaceRelativePath(root, relativePath.replace(/\\/g, '/'), false)
       if (!canonicalDoc) throw new Error('share path is outside the plans directory')
-      shareDocument = { root, relPath: relativePath.replace(/\\/g, '/') }
+      shareDocument = { workspacePath, relPath: relativePath.split(sep).join('/') }
       type = 'share.create'
       payload = {
         path: canonicalDoc,
@@ -9851,13 +9852,12 @@ export class FrontendPluginManager {
     workspacePath: string,
     client: WsClient,
     payload: Record<string, unknown>,
-    document: { root: string; relPath: string },
+    document: { workspacePath: string; relPath: string },
   ): Promise<{ sha256: string } | { ok: false; code: string; message: string; reason?: string }> {
     const review = this.thirdPartyReviewHost
     if (!review) return { ok: false, code: 'USER_CANCELLED', message: 'the Host cannot ask the user here' }
-    const gateKey = `${plugin.id}\u0000ui.shareCreate`
-    if (!this.thirdPartyReviewGate.begin(gateKey)) {
-      return this.thirdPartyReviewGate.isOpen(gateKey)
+    if (!this.pluginDialogGate.begin(plugin.id, 'ui.shareCreate')) {
+      return this.pluginDialogGate.isOpen(plugin.id, 'ui.shareCreate')
         ? { ok: false, code: 'SHARE_PENDING', message: 'the user has not answered the previous request yet' }
         : { ok: false, code: 'USER_CANCELLED', message: 'the user just declined a publish; try again in a moment' }
     }
@@ -9926,7 +9926,7 @@ export class FrontendPluginManager {
       }
       return { sha256 }
     } finally {
-      this.thirdPartyReviewGate.end(gateKey, declined)
+      this.pluginDialogGate.end(plugin.id, declined, 'ui.shareCreate')
     }
   }
 
@@ -9940,9 +9940,8 @@ export class FrontendPluginManager {
     if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('editor native operation denied')
     const review = this.thirdPartyReviewHost
     if (!review) return { ok: false, error: 'USER_CANCELLED' }
-    const gateKey = `${plugin.id}\u0000ui.writeKeybindings`
-    if (!this.thirdPartyReviewGate.begin(gateKey)) {
-      return { ok: false, error: this.thirdPartyReviewGate.isOpen(gateKey) ? 'PENDING' : 'USER_CANCELLED' }
+    if (!this.pluginDialogGate.begin(plugin.id, 'ui.writeKeybindings')) {
+      return { ok: false, error: this.pluginDialogGate.isOpen(plugin.id, 'ui.writeKeybindings') ? 'PENDING' : 'USER_CANCELLED' }
     }
     let declined = false
     try {
@@ -9975,7 +9974,7 @@ export class FrontendPluginManager {
       if (!now.ok || (now.content ?? '[]') !== (current.content ?? '[]')) return { ok: false, error: 'changed' }
       return review.writeKeybindings(result.content)
     } finally {
-      this.thirdPartyReviewGate.end(gateKey, declined)
+      this.pluginDialogGate.end(plugin.id, declined, 'ui.writeKeybindings')
     }
   }
 

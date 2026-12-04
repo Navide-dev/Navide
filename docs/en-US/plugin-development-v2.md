@@ -2719,7 +2719,8 @@ Navide Cloud account and post their links to your chats".
   refused (`SHARE_REFUSED`, reason `changed`).
 - **One question at a time.** While the user is answering, another request of
   the same package answers `SHARE_PENDING`. For 3 seconds after the user
-  declines, a new request answers `USER_CANCELLED` without a dialog.
+  declines any of the package's questions (a publish, a shortcut proposal,
+  an `aiCli.dispatch`), a new one answers `USER_CANCELLED` without a dialog.
 - **The Share list names the package.** A link a package published lists
   its id (`plugin`) in `share.list`.
 - **Agents.** `share` is never admitted to an agent by omission, and the Host
@@ -2751,14 +2752,24 @@ Host treats it as a proposal:
   ⌘ and Ctrl), by no rule of the user (a removal the user made keeps its key
   free), and by no other added rule; a single key that starts a taken chord,
   or a chord that starts with a taken key, counts as taken. Keys are compared
-  as they are pressed: `esc` is `escape`, `cmd+shift+)` is `cmd+shift+0`, and
-  a key named by a character only a keyboard layout or Option types (`alt+ω`)
-  is refused. Rules follow [Keyboard Shortcuts Reference](keybindings.md).
+  as they are pressed: `esc` is `escape`, `cmd+shift+)` is `cmd+shift+0`, a
+  key named by a character only a keyboard layout or Option types (`alt+ω`)
+  is refused, and an ASCII symbol is taken when the same modifiers with any
+  digit are (AZERTY types `&` on the 1 key, so `cmd+&` is `cmd+1` there).
+  Rules follow [Keyboard Shortcuts Reference](keybindings.md).
 - Its key, or a chord's first stroke, is not a key that types or edits (a
   letter, digit, punctuation, Space, Enter, Tab, Backspace, Delete, Esc)
   without ⌃, ⌥ or ⌘: it would take the user's typing. Shift alone does not
-  count. A chord's second stroke may be one (`cmd+k x`): it is read only
-  after the prefix.
+  count. The same goes for the arrows, Home, End, Page Up and Page Down. A
+  chord's second stroke may be one (`cmd+k x`): it is read only after the
+  prefix.
+- No stroke is a modifier by itself (`rightalt`) or `fn`: those are the
+  user's to choose, for hold-to-talk and their own shortcuts.
+- Known limitation: on a layout that moves letters (Dvorak), `alt+<letter>`
+  matches the letter's physical key, so a proposal can land on a key the
+  user knows by another letter. It is not refused, because refusing it would
+  also refuse every `alt+<letter>` shortcut; a user's own rules behave the
+  same way.
 - The Host then shows the added shortcuts in a native dialog and writes the
   user's file plus those rules only when the user chooses **Add**; if the
   user changed their shortcuts meanwhile, nothing is written.
@@ -2768,7 +2779,8 @@ with `error` one of `removes-rules`, `not-own-command: <command>`,
 `removal-rule: <command>`, `key-in-use: <key>`, `invalid-key: <key>`,
 `invalid-content`, `nothing-to-add`, `unreadable-current`, `changed`,
 `USER_CANCELLED` or `PENDING`. As with sharing, for 3 seconds after the user
-declines a proposal another one answers `USER_CANCELLED` without a dialog. A suggested key on the command
+declines one of the package's questions another proposal answers
+`USER_CANCELLED` without a dialog. A suggested key on the command
 (`suggestedKey`) stays the simpler route: the user binds it from
 Settings → Shortcuts.
 

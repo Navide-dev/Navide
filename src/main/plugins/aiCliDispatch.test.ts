@@ -89,6 +89,23 @@ describe('aiCli.dispatch', () => {
     expect(gate.begin('acme.tool')).toBe(true)
   })
 
+  it('keeps one dialog per method open and cools every method of a package down together', () => {
+    let now = 1_000
+    const gate = new AiCliDispatchDialogGate(() => now)
+    expect(gate.begin('acme.tool', 'ui.shareCreate')).toBe(true)
+    // Another method of the package may ask meanwhile; the same one may not.
+    expect(gate.begin('acme.tool', 'ui.writeKeybindings')).toBe(true)
+    expect(gate.begin('acme.tool', 'ui.shareCreate')).toBe(false)
+    expect(gate.isOpen('acme.tool', 'ui.shareCreate')).toBe(true)
+    gate.end('acme.tool', false, 'ui.writeKeybindings')
+    gate.end('acme.tool', true, 'ui.shareCreate')
+    expect(gate.begin('acme.tool')).toBe(false)
+    expect(gate.begin('acme.tool', 'ui.writeKeybindings')).toBe(false)
+    expect(gate.begin('other.tool', 'ui.shareCreate')).toBe(true)
+    now += AI_CLI_DISPATCH_CANCEL_COOLDOWN_MS
+    expect(gate.begin('acme.tool', 'ui.writeKeybindings')).toBe(true)
+  })
+
   it('tells an open dialog from a cooldown', () => {
     let now = 1_000
     const gate = new AiCliDispatchDialogGate(() => now)

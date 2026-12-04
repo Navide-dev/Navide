@@ -14020,7 +14020,7 @@ describe('first-party Git private bridge', () => {
       { sender: { id: view.webContents.id } },
       { reqId: method, ns: 'ui', method, args },
     ) as Promise<{ ok: boolean; result?: Record<string, unknown> }>
-    return { call, sent, asked, replies, workspacePath }
+    return { call, sent, asked, replies, workspacePath, mgr }
   }
 
   it('asks the user before a third-party package publishes, and publishes only the text they saw', async () => {
@@ -14034,7 +14034,7 @@ describe('first-party Git private bridge', () => {
     expect(shown).toMatchObject({
       pluginName: 'Acme Share', packageVersion: '0.1.0', fileName: 'feature.html', title: 'Feature',
       findings: [{ line: 3, category: 'heuristic', action: 'warned' }],
-      document: { root: resolve(workspacePath), relPath: '.agent-team/plans/feature.html' },
+      document: { workspacePath, relPath: '.agent-team/plans/feature.html' },
     })
     // The dialog names the day the link would expire, from the backend's ttl.
     const expires = Date.parse(String((shown as unknown as { expiresAt: string }).expiresAt))
@@ -14095,12 +14095,12 @@ describe('first-party Git private bridge', () => {
     expect(sent.find((entry) => entry.type === 'share.preview')?.payload).toMatchObject({ ttlSeconds: 3600 })
   })
 
-  it('declines without a dialog for a moment after the user declined one, per method', async () => {
+  it('declines without a dialog for a moment after the user declined any of the package\'s dialogs', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       let publishAsked = 0
       let keysAsked = 0
-      const { call, sent } = await openThirdPartyShareView({
+      const { call, sent, mgr } = await openThirdPartyShareView({
         confirmSharePublish: async () => { publishAsked += 1; return 'cancel' },
         confirmKeybindings: async () => { keysAsked += 1; return false },
       })
@@ -14112,17 +14112,27 @@ describe('first-party Git private bridge', () => {
       expect((await share()).result).toMatchObject({ ok: false, code: 'USER_CANCELLED' })
       expect(publishAsked).toBe(1)
       expect(sent.filter((entry) => entry.type === 'share.preview')).toHaveLength(previews)
-      // Another method of the same package is its own question.
+      // The package's other questions cool down with it.
+      expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'USER_CANCELLED' })
+      expect(keysAsked).toBe(0)
+      // The cooldown passes: the user is asked again; declining the keybinding
+      // question cools the share question down in turn.
+      vi.setSystemTime(Date.now() + 3_001)
       expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'USER_CANCELLED' })
       expect(keysAsked).toBe(1)
-      expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'USER_CANCELLED' })
-      expect(keysAsked).toBe(1)
-      // The cooldown passes: the user is asked again.
+      await share()
+      expect(publishAsked).toBe(1)
       vi.setSystemTime(Date.now() + 3_001)
       await share()
       expect(publishAsked).toBe(2)
+      // A declined aiCli.dispatch (the Host's dialog, same gate) does the same.
+      vi.setSystemTime(Date.now() + 3_001)
+      expect(mgr.pluginDialogGate.begin(PLANS_PLUGIN_ID)).toBe(true)
+      mgr.pluginDialogGate.end(PLANS_PLUGIN_ID, true)
+      await share()
       await call('writeKeybindings', { content: proposal })
-      expect(keysAsked).toBe(2)
+      expect(publishAsked).toBe(2)
+      expect(keysAsked).toBe(1)
     } finally {
       vi.useRealTimers()
     }

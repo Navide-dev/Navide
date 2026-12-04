@@ -65,6 +65,30 @@ describe('reviewKeybindingProposal', () => {
     expect(propose([], [{ key: 'f9', command: 'acme.tools.run' }])).toMatchObject({ ok: true })
   })
 
+  it('refuses a bare navigation key, alone or first in a chord', () => {
+    for (const key of ['arrowup', 'down', 'left', 'arrowright', 'home', 'end', 'pageup', 'pgdown', 'shift+home', 'arrowup x']) {
+      expect(propose([], [{ key, command: 'acme.tools.run' }]), key).toMatchObject({ ok: false, reason: 'key-in-use' })
+    }
+    expect(propose([], [{ key: 'ctrl+alt+shift+home', command: 'acme.tools.run' }])).toMatchObject({ ok: true })
+  })
+
+  it('refuses a lone modifier or fn, which only the user may take', () => {
+    for (const key of ['rightalt', 'leftcmd', 'fn']) {
+      expect(propose([], [{ key, command: 'acme.tools.run' }]), key).toMatchObject({ ok: false, reason: 'key-in-use' })
+    }
+  })
+
+  it('refuses a symbol that a layout types on a taken digit key', () => {
+    // AZERTY: & " ' ( _ sit on the 1 3 4 5 8 keys, where cmd+1… are Navide's.
+    for (const key of ['cmd+&', 'cmd+"', "cmd+'", 'cmd+(', 'cmd+_']) {
+      expect(propose([], [{ key, command: 'acme.tools.run' }]), key).toMatchObject({ ok: false, reason: 'key-in-use' })
+    }
+    expect(propose([{ key: 'ctrl+alt+shift+7', command: 'workbench.action.openSettings' }], [
+      { key: 'ctrl+alt+shift+7', command: 'workbench.action.openSettings' },
+      { key: 'ctrl+alt+shift+;', command: 'acme.tools.run' },
+    ])).toMatchObject({ ok: false, reason: 'key-in-use' })
+  })
+
   it('lets a chord end in a plain letter: it is read only after its prefix', () => {
     expect(propose([], [{ key: 'cmd+k x', command: 'acme.tools.run' }])).toMatchObject({ ok: true })
     expect(propose([], [{ key: 'x', command: 'acme.tools.run' }])).toMatchObject({ ok: false, reason: 'key-in-use' })

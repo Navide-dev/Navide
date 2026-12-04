@@ -668,8 +668,9 @@ A Navide plugin can also propose shortcuts for its own commands (Navide
 0.2.53+). Navide shows them in a dialog and adds them only when you choose
 **Add**. A proposal can never change or remove one of your rules, and never
 takes a key that Navide binds by default on any platform, a key you bound or
-unbound yourself, a key that starts one of those chords, or a typing key
-without ⌃, ⌥ or ⌘ (a chord may still end in one, such as `cmd+k x`). Navide's own
+unbound yourself, a key that starts one of those chords, a typing or
+navigation key without ⌃, ⌥ or ⌘ (a chord may still end in one, such as
+`cmd+k x`), or a modifier or fn pressed by itself. Navide's own
 plugins keep writing their shortcuts as before.
 
 ---

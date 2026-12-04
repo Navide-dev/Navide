@@ -12,7 +12,7 @@
 // through would shadow a core shortcut for someone (docs/en-US/keybindings.md).
 import type { KeybindingRule, ParsedKey } from '../../../packages/plugin-ui/src/shared/keybindings/types'
 import { defaults, settingsKeySpec, sidebarTabKeySpec } from '../../../packages/plugin-ui/src/shared/keybindings/defaults'
-import { canonicalizeKeySpec, formatParsedKey, parseKey, validateKeySpec } from '../../../packages/plugin-ui/src/shared/keybindings/parseKey'
+import { canonicalizeKeySpec, formatParsedKey, isFnKey, isLoneModifierKey, parseKey, validateKeySpec } from '../../../packages/plugin-ui/src/shared/keybindings/parseKey'
 
 /** Bound off macOS only (defaults.ts), so absent from a macOS `defaults`. */
 const OFF_MAC_DEFAULT_KEYS: readonly string[] = [
@@ -49,6 +49,9 @@ const SHIFTED_SYMBOLS: Readonly<Record<string, string>> = {
 // Keys that type or edit, the hold-to-talk rule (renderer voice/holdToTalkKey.ts):
 // with no ⌃, ⌥ or ⌘ they would swallow the user's typing, ⇧ or not.
 const TYPING_NAMED = new Set(['space', 'enter', 'tab', 'backspace', 'delete', 'escape'])
+// Keys that move the caret or scroll: bare, they belong to the terminal and
+// the editor just as much.
+const NAVIGATION_NAMED = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'home', 'end', 'pageup', 'pagedown'])
 
 /** One stroke as the physical key it is pressed with, or null when the base
  *  key is a character only a layout or Option produces (`alt+ω` is ⌥Z on a
@@ -83,7 +86,34 @@ function strokeForms(stroke: string): string[] | null {
 /** A stroke with no ⌃, ⌥ or ⌘ on a key that types or edits. */
 function isTypingStroke(stroke: string): boolean {
   const key = parseKey(stroke)
-  return !key.ctrl && !key.alt && !key.meta && (key.key.length === 1 || TYPING_NAMED.has(formatParsedKey({ ...key, shift: false })))
+  if (key.ctrl || key.alt || key.meta) return false
+  const bare = formatParsedKey({ ...key, shift: false })
+  return key.key.length === 1 || TYPING_NAMED.has(bare) || NAVIGATION_NAMED.has(bare)
+}
+
+/** A modifier pressed by itself, or fn: the hold-to-talk key's kind. It is
+ *  the user's to choose; a package may not take one. */
+function isLoneKeyStroke(stroke: string): boolean {
+  const key = parseKey(stroke).key
+  return isLoneModifierKey(key) || isFnKey(key)
+}
+
+/** The same spec with one ASCII symbol stroke's key replaced by each digit.
+ *  On AZERTY and other layouts `cmd+&` is pressed on the 1 key, where the
+ *  resolver's physical digit fallback also fires `cmd+1`: a symbol is taken
+ *  when the same modifiers with any digit are. */
+function digitStandIns(spec: string): string[] {
+  const strokes = spec.trim().split(/\s+/)
+  const out: string[] = []
+  strokes.forEach((stroke, index) => {
+    const parsed = parseKey(stroke)
+    if (parsed.key.length !== 1 || !/^[!-/:-@[-`{-~]$/.test(parsed.key)) return
+    for (let digit = 0; digit <= 9; digit += 1) {
+      const swapped = formatParsedKey({ ...parsed, key: String(digit) })
+      out.push(strokes.map((other, at) => (at === index ? swapped : other)).join(' '))
+    }
+  })
+  return out
 }
 
 /** The first stroke and the whole spec, in every platform reading; null when
@@ -199,7 +229,10 @@ export function reviewKeybindingProposal(input: {
     // Only the first stroke: a chord's second one (cmd+k x) is read only after
     // its prefix, so plain typing never reaches it.
     if (isTypingStroke(key.trim().split(/\s+/)[0])) return { ok: false, reason: 'key-in-use', detail: key }
-    if (taken.takes(key)) return { ok: false, reason: 'key-in-use', detail: key }
+    if (key.trim().split(/\s+/).some(isLoneKeyStroke)) return { ok: false, reason: 'key-in-use', detail: key }
+    if (taken.takes(key) || digitStandIns(key).some((standIn) => taken.takes(standIn))) {
+      return { ok: false, reason: 'key-in-use', detail: key }
+    }
     // Two additions on one key would shadow each other.
     taken.add(key)
     additions.push({ key, command, ...(typeof when === 'string' && when ? { when } : {}) })
