@@ -8525,7 +8525,6 @@
     "grid-toolbar": "Grid-Layout",
     "grid-custom-columns": "Eigene Spalten",
     "grid-custom-rows": "Eigene Zeilen",
-    "titlebar-settings": "Einstellungen ({key})",
     "drag-reorder": "Zum Neuanordnen ziehen oder zum Fokussieren klicken",
     "docked-in-sidebar": "In der Seitenleiste angedockt",
     "stage-manager-tooltip": "Stufen-Manager – steuert den Ablauf und entscheidet über ---STAGE-DONE---",
@@ -13640,5 +13639,52 @@
   "explorer": {
     "load-more": "Mehr laden ({n} übrig)",
     "loading-more": "Wird geladen"
+  },
+  "iconTip": {
+    "rebuild": "Neu aufbauen (Unterhaltung fortsetzen)",
+    "rebuild-desc": "Öffnet diesen Bereich mit derselben Unterhaltung neu und bereinigt eine verzerrte Anzeige. Die laufende Runde wird unterbrochen.",
+    "view-mode": {
+      "grid": "Raster",
+      "sidebar": "Seitenleiste",
+      "spotlight": "Fokus",
+      "fullscreen": "Vollbild",
+      "persona": "Figuren"
+    },
+    "view-mode-desc": {
+      "grid": "Alle Bereiche anzeigen",
+      "sidebar": "Den ausgewählten Bereich mit der Liste aktiver Agents anzeigen",
+      "spotlight": "Den ausgewählten Bereich mit Miniaturansichten anzeigen",
+      "fullscreen": "Den Arbeitsbereich mit dem ausgewählten Bereich füllen",
+      "persona": "Jeder Bereich ist eine Person im Büro; ihre Haltung zeigt, was er tut"
+    }
+  },
+  "nameCheck": {
+    "empty": "Der Name darf nicht leer sein",
+    "pane-taken": "„{name}“ ist in diesem Arbeitsbereich bereits der Name eines anderen Bereichs",
+    "pane-hint": "Andere Bereiche und Kommandanten senden Nachrichten unter diesem Namen",
+    "separator": "Namen dürfen keine Schrägstriche enthalten",
+    "file-taken": "Dieser Ordner enthält bereits „{name}“",
+    "file-new-hint": "Wird in „{folder}“ erstellt",
+    "file-rename-hint": "Nur der Name ändert sich, der Ort bleibt gleich"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "Gerade läuft nichts",
+      "no-role": "Dieser Bereich hat keine Rolle",
+      "no-address": "Dieser Bereich kann keine Nachrichten empfangen",
+      "pick-other-pane": "Klicke zuerst in den anderen Bereich, in dem du schreibst",
+      "no-schedules": "Keine Zeitpläne zum Pausieren",
+      "no-memory": "Noch kein Gedächtnisordner",
+      "no-identity": "Dieser Bereich hat keine Agent-Einstellungen",
+      "reclaim-not-open": "Dieser Bereich ist noch nicht geöffnet",
+      "reclaim-no-resume": "Noch keine Unterhaltung zum Fortsetzen",
+      "reclaim-untouched": "Noch nicht benutzt",
+      "reclaim-draft": "Im Eingabefeld steht noch ungesendeter Text",
+      "reclaim-queued": "Nachrichten warten auf Zustellung",
+      "reclaim-watched": "Ein anderer Bereich oder Ablauf wartet darauf",
+      "reclaim-busy": "Arbeitet noch; im Leerlauf kann er freigegeben werden",
+      "reclaim-none": "Keiner der ausgewählten Bereiche kann gerade freigegeben werden",
+      "workspace-reclaim-none": "Keine untätigen Bereiche zum Freigeben"
+    }
   }
 }

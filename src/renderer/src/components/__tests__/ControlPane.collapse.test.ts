@@ -13,6 +13,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { shallowMount, type VueWrapper } from '@vue/test-utils'
 import ControlPane from '../ControlPane.vue'
+import { iconTipText } from './iconTipText'
 import { i18n } from '@navide/plugin-ui/foundation'
 
 // These cases pin the macOS rule table and tooltips (⌘N, ⌘,); happy-dom's
@@ -143,8 +144,9 @@ describe('ControlPane – left slot collapse', () => {
     // Order comes from the slot too, so a reordered assignment reorders the
     // strip — while the ⌘n hints stay bound to the tab, not to the position.
     const w = mountPane({ collapsed: false, views: ['explorer', 'agents'] })
-    const titles = w.findAll('.sidebar-tabs .tab-btn').map((b) => b.attributes('title'))
-    // $t is stubbed to echo its key, so a localised title renders as
+    const titles: (string | undefined)[] = []
+    for (const b of w.findAll('.sidebar-tabs .tab-btn')) titles.push(await iconTipText(b))
+    // $t is stubbed to echo its key, so a localised tooltip reads
     // "<key> (⌘n)". resolvesInBothLocales() below is what stops a deleted
     // key from slipping through this shape check.
     expect(titles).toEqual(['label.explorer (⌘3)', 'label.agents (⌘1)'])
@@ -164,7 +166,7 @@ describe('ControlPane – left slot collapse', () => {
     await w.vm.$nextTick()
     await w.setProps({ views: ['agents', 'git'] })
     const active = w.findAll('.sidebar-tabs .tab-btn').findIndex((b) => b.classes().includes('active'))
-    expect(w.findAll('.sidebar-tabs .tab-btn')[active].attributes('title')).toBe('label.agents (⌘1)')
+    expect(await iconTipText(w.findAll('.sidebar-tabs .tab-btn')[active])).toBe('label.agents (⌘1)')
     w.unmount()
   })
 
@@ -193,7 +195,7 @@ describe('ControlPane – left slot collapse', () => {
     const btns = w.findAll('.sidebar-tabs .tab-btn')
     const active = btns.findIndex((b) => b.classes().includes('active'))
     // The Git slot names its plugin like any other plugin tab (#644).
-    expect(btns[active].attributes('title')).toBe('Navide plugin: Git · navide.git · Publisher: navide · Built into Navide (⌘4)')
+    expect(await iconTipText(btns[active])).toBe('Navide plugin: Git · navide.git · Publisher: navide · Built into Navide (⌘4)')
     w.unmount()
   })
 

@@ -6,6 +6,7 @@ import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { registerCommand } from '@navide/plugin-ui/shared'
 import ControlPane from '../ControlPane.vue'
+import { iconTipText } from './iconTipText'
 
 // These cases pin the macOS rule table and tooltips (⌘N, ⌘,); happy-dom's
 // navigator.platform reads as non-mac, which would add the Ctrl+Alt+N / Ctrl+,
@@ -225,14 +226,14 @@ describe('ControlPane manifest-driven plugin placement', () => {
     wrapper.unmount()
   })
 
-  it('discloses the Git slot\'s plugin like any other plugin tab', () => {
+  it('discloses the Git slot\'s plugin like any other plugin tab', async () => {
     const saved = i18n.global.locale.value
     i18n.global.locale.value = 'en-US'
     const wrapper = mountPane([contribution({ pluginId: 'navide.git', contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const }, title: 'Git', source: 'factory-bundled' })])
     const tab = wrapper.get('.tab-btn[data-tab="git"]')
     const disclosure = 'Navide plugin: Git · navide.git · Publisher: navide · Built into Navide'
     expect(tab.attributes('aria-label')).toBe(disclosure)
-    expect(tab.attributes('title')).toBe(`${disclosure} (⌘4)`)
+    expect(await iconTipText(tab)).toBe(`${disclosure} (⌘4)`)
     wrapper.unmount()
     i18n.global.locale.value = saved
   })
@@ -467,7 +468,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
     wrapper.unmount()
   })
 
-  it('renders navide.git in the fixed Git slot with its change badge', () => {
+  it('renders navide.git in the fixed Git slot with its change badge', async () => {
     const wrapper = mountPane([
       contribution({
         pluginId: 'navide.git',
@@ -478,7 +479,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
     ], { gitChangesCount: 7 })
 
     const tab = wrapper.get('[data-plugin-contribution="navide.git.left"]')
-    expect(tab.attributes('title')).toContain('⌘4')
+    expect(await iconTipText(tab)).toContain('⌘4')
     expect(tab.get('.git-badge').text()).toBe('7')
     wrapper.unmount()
   })
@@ -493,7 +494,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
     const wrapper = mountPane([gitContrib], { gitChangesCount: 7 })
 
     const tab = wrapper.get('[data-plugin-contribution="navide.git.left"]')
-    expect(tab.attributes('title')).toContain('⌘4')
+    expect(await iconTipText(tab)).toContain('⌘4')
     expect(tab.get('.git-badge').text()).toBe('7')
 
     const findGitHost = () =>
@@ -536,16 +537,16 @@ describe('ControlPane plugin tab source mark (K2)', () => {
     const tab = (key: string) => wrapper.get(`.plugin-tab-btn[data-plugin-contribution="${key}"]`)
     expect(tab('a.left').find('.plugin-tab-source-mark').exists()).toBe(true)
     const unsigned = 'Navide plugin: Files · acme.files · Publisher: Self-declared: acme · Local file, not reviewed by Navide, unsigned'
-    expect(tab('a.left').attributes('title')).toBe(unsigned)
+    expect(await iconTipText(tab('a.left'))).toBe(unsigned)
     expect(tab('a.left').attributes('aria-label')).toBe(unsigned)
     for (const key of ['b.left', 'c.left']) {
       expect(tab(key).find('.plugin-tab-source-mark').exists()).toBe(false)
     }
-    expect(tab('b.left').attributes('title')).toBe('Navide plugin: Files · acme.files · Publisher: acme · Reviewed')
-    expect(tab('c.left').attributes('title')).toBe('Navide plugin: Files · acme.files · Publisher: Self-declared: acme')
+    expect(await iconTipText(tab('b.left'))).toBe('Navide plugin: Files · acme.files · Publisher: acme · Reviewed')
+    expect(await iconTipText(tab('c.left'))).toBe('Navide plugin: Files · acme.files · Publisher: Self-declared: acme')
     await wrapper.setProps({ collapsed: true })
     const rail = wrapper.findAll('.rail-btn').find((button) => button.find('.plugin-tab-source-mark').exists())
-    expect(rail?.attributes('title')).toBe(unsigned)
+    expect(await iconTipText(rail!)).toBe(unsigned)
     expect(rail?.attributes('aria-label')).toBe(unsigned)
     wrapper.unmount()
     i18n.global.locale.value = saved

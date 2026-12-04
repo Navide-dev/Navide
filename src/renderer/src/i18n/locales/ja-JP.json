@@ -8525,7 +8525,6 @@
     "grid-toolbar": "グリッドレイアウト",
     "grid-custom-columns": "列数を指定",
     "grid-custom-rows": "行数を指定",
-    "titlebar-settings": "設定 ({key})",
     "drag-reorder": "ドラッグして並べ替え、クリックしてフォーカス",
     "docked-in-sidebar": "サイドバーに格納済み",
     "stage-manager-tooltip": "ステージマネージャー — 進行を制御し、---STAGE-DONE--- を判断",
@@ -13640,5 +13639,52 @@
   "explorer": {
     "load-more": "さらに読み込む（残り {n} 件）",
     "loading-more": "読み込み中"
+  },
+  "iconTip": {
+    "rebuild": "再構築（会話を再開）",
+    "rebuild-desc": "同じ会話でこのペインを開き直し、崩れた表示を直します。進行中のターンは中断されます。",
+    "view-mode": {
+      "grid": "グリッド",
+      "sidebar": "サイドバー",
+      "spotlight": "スポットライト",
+      "fullscreen": "全画面",
+      "persona": "ペルソナ"
+    },
+    "view-mode-desc": {
+      "grid": "すべてのペインを表示",
+      "sidebar": "選択したペインと稼働中のエージェント一覧を表示",
+      "spotlight": "選択したペインとサムネイルを表示",
+      "fullscreen": "選択したペインをワークスペース全体に表示",
+      "persona": "各ペインがオフィスの人物になり、動作で状態がわかります"
+    }
+  },
+  "nameCheck": {
+    "empty": "名前を入力してください",
+    "pane-taken": "「{name}」はこのワークスペースの別のペインで使われています",
+    "pane-hint": "ほかのペインやコマンダーは、この名前でメッセージを送ります",
+    "separator": "名前にスラッシュは使えません",
+    "file-taken": "このフォルダーにはすでに「{name}」があります",
+    "file-new-hint": "「{folder}」に作成されます",
+    "file-rename-hint": "名前だけが変わり、場所はそのままです"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "実行中の作業はありません",
+      "no-role": "このペインには役割が設定されていません",
+      "no-address": "このペインはメッセージを受け取れません",
+      "pick-other-pane": "先に入力先の別のペインをクリックしてください",
+      "no-schedules": "一時停止できるスケジュールがありません",
+      "no-memory": "記憶フォルダーはまだありません",
+      "no-identity": "このペインには Agent の設定がありません",
+      "reclaim-not-open": "このペインはまだ開かれていません",
+      "reclaim-no-resume": "再開できる会話がまだありません",
+      "reclaim-untouched": "まだ使われていません",
+      "reclaim-draft": "入力欄に未送信のテキストがあります",
+      "reclaim-queued": "届くのを待っているメッセージがあります",
+      "reclaim-watched": "ほかのペインかフローがこのペインを待っています",
+      "reclaim-busy": "作業中です。待機状態になるとメモリを解放できます",
+      "reclaim-none": "選択したペインはどれも今はメモリを解放できません",
+      "workspace-reclaim-none": "メモリを解放できる待機中のペインはありません"
+    }
   }
 }

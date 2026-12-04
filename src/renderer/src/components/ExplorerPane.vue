@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch, toRef, nextTick } from 'v
 import type { useBackend } from '../composables/useBackend'
 import { useEditorTargets } from '../composables/useEditorTargets'
 import { useExplorer, type FsEntry } from '../composables/useExplorer'
+import { checkName, type NameProblem } from '../lib/nameCheck'
 import { useGitStatusBadges } from '../composables/useGitStatusBadges'
 import { createHostGitTransport } from '../composables/hostGitTransport'
 import { revealPath } from '../composables/hostShell'
@@ -372,7 +373,7 @@ function startNew(kind: 'new-file' | 'new-folder', entry: FsEntry | null): void 
   const parentRel = entry ? (entry.is_dir ? entry.rel_path : parentOf(entry.rel_path)) : ''
   prompt.value = {
     kind,
-    title: kind === 'new-file' ? 'New File' : 'New Folder',
+    title: i18n.global.t(kind === 'new-file' ? 'action.new-file' : 'action.new-folder'),
     value: '',
     parentRel,
   }
@@ -382,7 +383,7 @@ function startNew(kind: 'new-file' | 'new-folder', entry: FsEntry | null): void 
 function startRename(entry: FsEntry): void {
   prompt.value = {
     kind: 'rename',
-    title: 'Rename',
+    title: i18n.global.t('action.rename'),
     value: entry.name,
     parentRel: parentOf(entry.rel_path),
     srcRel: entry.rel_path,
@@ -395,22 +396,25 @@ function parentOf(rel: string): string {
   return i < 0 ? '' : rel.slice(0, i)
 }
 
+// Checked as the user types; the OK button waits while the name is blank,
+// holds a path separator, or is already used in the same folder.
+const promptProblem = computed<NameProblem | null>(() => {
+  const p = prompt.value
+  if (!p) return null
+  const siblings = (explorer.childrenCache.value.get(p.parentRel) ?? [])
+    .filter((e) => e.rel_path !== p.srcRel)
+    .map((e) => e.name)
+  return checkName(p.value, { taken: siblings, noSeparators: true, ignoreCase: true })
+})
+
 function focusPrompt(): void {
   void Promise.resolve().then(() => promptInput.value?.focus())
 }
 
 async function submitPrompt(): Promise<void> {
   const p = prompt.value
-  if (!p) return
+  if (!p || promptProblem.value) return
   const name = p.value.trim()
-  if (!name) {
-    prompt.value = null
-    return
-  }
-  if (name.includes('/') || name.includes('\\')) {
-    void alert('Name cannot contain path separators', { title: 'Error' })
-    return
-  }
   const rel = p.parentRel ? `${p.parentRel}/${name}` : name
   let res: { payload: FsResult | null }
   try {
@@ -808,13 +812,30 @@ defineExpose({ revealFile, focusTree })
           class="exp-prompt-input"
           type="text"
           spellcheck="false"
+          :class="{ invalid: promptProblem }"
           :placeholder="$t('label.name-placeholder')"
-          @keydown.enter="submitPrompt"
+          :aria-invalid="promptProblem ? 'true' : 'false'"
+          aria-describedby="exp-prompt-note"
+          @keydown.enter="!$event.isComposing && submitPrompt()"
           @keydown.esc="prompt = null"
         />
+        <p
+          id="exp-prompt-note"
+          class="exp-prompt-note"
+          :class="{ invalid: promptProblem }"
+          data-testid="exp-prompt-note"
+        >{{ promptProblem === 'empty'
+          ? $t('nameCheck.empty')
+          : promptProblem === 'separator'
+            ? $t('nameCheck.separator')
+            : promptProblem === 'taken'
+              ? $t('nameCheck.file-taken', { name: prompt.value.trim() })
+              : prompt.kind === 'rename'
+                ? $t('nameCheck.file-rename-hint')
+                : $t('nameCheck.file-new-hint', { folder: prompt.parentRel || wsName }) }}</p>
         <div class="exp-prompt-actions">
-          <button class="exp-btn ghost" @click="prompt = null">{{ $t('action.cancel') }}</button>
-          <button class="exp-btn primary" @click="submitPrompt">{{ $t('action.ok') }}</button>
+          <button class="exp-btn ghost" @click="prompt = null">{{ $t('action.cancel') }}<kbd class="exp-btn-key">Esc</kbd></button>
+          <button class="exp-btn primary" :disabled="!!promptProblem" @click="submitPrompt">{{ $t('action.ok') }}<kbd class="exp-btn-key">↵</kbd></button>
         </div>
       </div>
     </div>
@@ -1047,6 +1068,25 @@ defineExpose({ revealFile, focusTree })
   outline: none;
 }
 .exp-prompt-input:focus { border-color: var(--accent-emphasis); }
+.exp-prompt-input.invalid,
+.exp-prompt-input.invalid:focus { border-color: var(--danger-fg); }
+.exp-prompt-note {
+  margin: 6px 0 0;
+  font-size: var(--font-3xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.exp-prompt-note.invalid { color: var(--danger-fg); }
+.exp-btn:disabled { opacity: 0.5; cursor: default; }
+.exp-btn-key {
+  margin-left: 6px;
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: inherit;
+  font-size: var(--font-3xs);
+  opacity: 0.7;
+}
 .exp-prompt-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
 .exp-btn {
   font-size: 11.5px;

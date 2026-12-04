@@ -64,11 +64,13 @@ import type { BackendStatus, useBackend } from '../composables/useBackend'
 import type { DisplayStatus } from '@navide/terminal'
 import type { Role, RoleKey } from '../data/roles'
 import type { Stage, StageId } from '../data/stages'
-import { formatKeySpec, invokeCommand, onSettingsChanged, registerCommand, settingsGet, settingsKeySpec, settingsSet, sidebarTabKeySpec } from '@navide/plugin-ui/shared'
+import { formatKeySpec, invokeCommand, onSettingsChanged, registerCommand, settingsGet, settingsKeySpec, settingsSet } from '@navide/plugin-ui/shared'
 import { useUpdater } from '../composables/useUpdater'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import { vIconTip } from '../lib/iconTip'
+import MenuIcon from './MenuIcon.vue'
 
 // The legacy pane is a recovery adapter only. Normal Plans composition is the
 // Manifest v2 contribution below, so one active package version owns both
@@ -3600,7 +3602,11 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         :key="t.id"
         class="rail-btn"
         :class="{ active: sidebarTab === t.id || layoutPluginTab(t.id)?.tabId === sidebarTab }"
-        :title="$t('layout.expand')"
+        v-icon-tip="{
+          label: contributionChromeTab(t.id) ? pluginTabLabel(contributionChromeTab(t.id)!) : $t(t.label),
+          command: `controlPane.selectSidebarTab${t.shortcut}`,
+          desc: $t('layout.expand'),
+        }"
         @click="selectSidebarTab(t.id)"
       >
         <span
@@ -3629,7 +3635,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         :key="pluginTab.tabId"
         class="rail-btn"
         :class="{ active: sidebarTab === pluginTab.tabId }"
-        :title="pluginTabLabel(pluginTab)"
+        v-icon-tip="{ label: pluginTabLabel(pluginTab), desc: $t('layout.expand') }"
         :aria-label="pluginTabLabel(pluginTab)"
         @click="selectSidebarTab(pluginTab.tabId)"
       >
@@ -3667,9 +3673,10 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         :data-tab="t.id"
         :data-git-activation-failed="t.id === 'git' && gitPluginFailed ? '' : undefined"
         :data-plugin-contribution="!(t.id === 'git' && gitPluginFailed) ? contributionChromeTab(t.id)?.contributionKey : undefined"
-        :title="contributionChromeTab(t.id)
-          ? `${pluginTabLabel(contributionChromeTab(t.id)!)} (${formatKeySpec(sidebarTabKeySpec(Number(t.shortcut)))})`
-          : `${$t(t.label)} (${formatKeySpec(sidebarTabKeySpec(Number(t.shortcut)))})`"
+        v-icon-tip="{
+          label: contributionChromeTab(t.id) ? pluginTabLabel(contributionChromeTab(t.id)!) : $t(t.label),
+          command: `controlPane.selectSidebarTab${t.shortcut}`,
+        }"
         :aria-label="contributionChromeTab(t.id) ? pluginTabLabel(contributionChromeTab(t.id)!) : undefined"
         @click="selectSidebarTab(t.id)"
       >
@@ -3699,7 +3706,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         :key="pluginTab.tabId"
         :class="['tab-btn', 'plugin-tab-btn', { active: sidebarTab === pluginTab.tabId }]"
         :data-plugin-contribution="pluginTab.contributionKey"
-        :title="pluginTabLabel(pluginTab)"
+        v-icon-tip="pluginTabLabel(pluginTab)"
         :aria-label="pluginTabLabel(pluginTab)"
         @click="selectSidebarTab(pluginTab.tabId)"
       >
@@ -3722,7 +3729,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         <span v-if="chromeSourceMark(pluginTab.source)" class="plugin-tab-source-mark" aria-hidden="true"></span>
       </button>
       <span class="tab-spacer"></span>
-      <button class="tab-collapse" :title="$t('layout.collapse')" @click="emit('update:collapsed', true)">‹</button>
+      <button class="tab-collapse" v-icon-tip="$t('layout.collapse')" @click="emit('update:collapsed', true)">‹</button>
     </div>
 
     <!-- ── Explorer / plugin regions (shared split: panel on top, agent dock pinned at bottom) ── -->
@@ -4644,12 +4651,12 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         @click.stop
       >
         <button class="ws-ctx-opt" @click="startRenameRail(railMenu.id, $event)">
-          {{ $t('action.rename-workspace-group') }}
+          <MenuIcon name="rename" />{{ $t('action.rename-workspace-group') }}
         </button>
         <div class="ws-add-div"></div>
         <!-- Deletes the group, never its projects: they fall back to All. -->
         <button class="ws-ctx-opt danger" @click="removeRail(railMenu.id)">
-          {{ $t('action.delete-workspace-group') }}
+          <MenuIcon name="trash" />{{ $t('action.delete-workspace-group') }}
         </button>
       </div>
 
@@ -4660,18 +4667,18 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         :style="{ top: `${wsMenu.y}px`, left: `${wsMenu.x}px` }"
         @click.stop
       >
-        <button class="ws-ctx-opt" @click="startWorkspaceRenameFromMenu()">{{ $t('action.rename-workspace') }}</button>
-        <button class="ws-ctx-opt" @click="wsMenuAction('reveal')">{{ $t('action.open-in-finder') }}</button>
-        <button class="ws-ctx-opt" @click="wsMenuAction('copy')">{{ $t('action.copy-path') }}</button>
-        <button class="ws-ctx-opt" data-test="evolve-ctx" @click="openEvolveFor(wsMenu.path)">✦ {{ $t('evolve.menu.open') }}</button>
-        <button class="ws-ctx-opt" data-test="shipped-log-ctx" @click="openShippedLogFor(wsMenu.path)">🚀 {{ $t('shippedLog.menu.open') }}</button>
+        <button class="ws-ctx-opt" @click="startWorkspaceRenameFromMenu()"><MenuIcon name="rename" />{{ $t('action.rename-workspace') }}</button>
+        <button class="ws-ctx-opt" @click="wsMenuAction('reveal')"><MenuIcon name="folder" />{{ $t('action.open-in-finder') }}</button>
+        <button class="ws-ctx-opt" @click="wsMenuAction('copy')"><MenuIcon name="copy" />{{ $t('action.copy-path') }}</button>
+        <button class="ws-ctx-opt" data-test="evolve-ctx" @click="openEvolveFor(wsMenu.path)"><MenuIcon>✦</MenuIcon>{{ $t('evolve.menu.open') }}</button>
+        <button class="ws-ctx-opt" data-test="shipped-log-ctx" @click="openShippedLogFor(wsMenu.path)"><MenuIcon name="rocket" />{{ $t('shippedLog.menu.open') }}</button>
         <!-- Membership is exclusive, so this reads as a radio group: one tick,
              and "None" is a real choice rather than the absence of one. -->
         <template v-if="workspaceRails.length">
           <div class="ws-add-div"></div>
           <div class="ws-ctx-lbl">{{ $t('label.move-to-workspace-group') }}</div>
           <button class="ws-ctx-opt" @click="assignWorkspaceToRail(wsMenu.path, '')">
-            <span class="ws-ctx-ck">{{ railIdForPath(wsMenu.path) === '' ? '✓' : '' }}</span>
+            <MenuIcon class="ws-ctx-ck">{{ railIdForPath(wsMenu.path) === '' ? '✓' : '' }}</MenuIcon>
             <span>{{ $t('label.no-workspace-group') }}</span>
           </button>
           <button
@@ -4680,7 +4687,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             class="ws-ctx-opt"
             @click="assignWorkspaceToRail(wsMenu.path, r.id)"
           >
-            <span class="ws-ctx-ck">{{ railIdForPath(wsMenu.path) === r.id ? '✓' : '' }}</span>
+            <MenuIcon class="ws-ctx-ck">{{ railIdForPath(wsMenu.path) === r.id ? '✓' : '' }}</MenuIcon>
             <span>{{ r.name }}</span>
           </button>
         </template>
@@ -4695,9 +4702,10 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           :title="$t('action.reclaim-workspace-title')"
           @click="wsMenuAction('reclaim')"
         >
-          {{ wsReclaimableCount(wsMenu.path) > 0
+          <MenuIcon name="reclaim" />{{ wsReclaimableCount(wsMenu.path) > 0
             ? $t('action.reclaim-workspace-count', { count: wsReclaimableCount(wsMenu.path) })
             : $t('action.reclaim-workspace') }}
+          <span v-if="wsReclaimableCount(wsMenu.path) === 0" class="ws-ctx-why">{{ $t('paneMenu.why.workspace-reclaim-none') }}</span>
         </button>
         <!-- The primary workspace is what this window was opened with; closing
              it would leave the window with no root. Switch or close the window
@@ -4708,10 +4716,10 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
                and leaves every CLI running for a later reopen; the danger row
                is the one that ends them. -->
           <button class="ws-ctx-opt" @click="wsMenuAction('close-keep-panes')">
-            {{ $t('action.close-workspace') }}
+            <MenuIcon name="close" />{{ $t('action.close-workspace') }}
           </button>
           <button class="ws-ctx-opt danger" @click="wsMenuAction('close')">
-            {{ $t('action.close-workspace-and-panes') }}
+            <MenuIcon name="trash" />{{ $t('action.close-workspace-and-panes') }}
           </button>
         </template>
       </div>
@@ -6757,8 +6765,6 @@ button.icon-btn.muted:hover {
   color: var(--text-muted);
 }
 .ws-ctx-ck {
-  display: inline-block;
-  width: 13px;
   color: var(--accent-fg);
 }
 
@@ -7328,6 +7334,23 @@ button.icon-btn.muted:hover {
 }
 .ws-ctx-opt:hover:not(:disabled) { background: var(--bg-hover, rgb(255 255 255 / 7%)); }
 .ws-ctx-opt:disabled { opacity: 0.4; cursor: default; }
+/* Same rows as the pane right-click menu: an icon column, the label, and a
+   greyed-out row's reason on a second line. */
+.ws-ctx-menu .ws-ctx-opt {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+  padding: 4px 12px 4px 10px;
+  white-space: nowrap;
+}
+.ws-ctx-menu .ws-ctx-opt:disabled { opacity: 1; color: var(--text-disabled); }
+.ws-ctx-why {
+  grid-column: 2;
+  margin-top: 1px;
+  font-size: var(--font-3xs);
+  color: var(--text-muted);
+}
 /* A menu row, not a button. `button.danger` elsewhere paints a filled red
    background with light text; this selector is more specific and was only
    overriding the colour, leaving red on red — the label vanished. */

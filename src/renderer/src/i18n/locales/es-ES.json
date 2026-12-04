@@ -8525,7 +8525,6 @@
     "grid-toolbar": "Disposición en cuadrícula",
     "grid-custom-columns": "Columnas personalizadas",
     "grid-custom-rows": "Filas personalizadas",
-    "titlebar-settings": "Ajustes ({key})",
     "drag-reorder": "Arrastra para reordenar o haz clic para enfocar",
     "docked-in-sidebar": "Acoplado en la barra lateral",
     "stage-manager-tooltip": "Gestor de la etapa: controla el flujo y decide ---STAGE-DONE---",
@@ -13640,5 +13639,52 @@
   "explorer": {
     "load-more": "Cargar más (quedan {n})",
     "loading-more": "Cargando"
+  },
+  "iconTip": {
+    "rebuild": "Reconstruir (continuar la conversación)",
+    "rebuild-desc": "Vuelve a abrir este panel con la misma conversación para limpiar una pantalla desordenada. Interrumpe el turno en curso.",
+    "view-mode": {
+      "grid": "Cuadrícula",
+      "sidebar": "Barra lateral",
+      "spotlight": "Foco",
+      "fullscreen": "Pantalla completa",
+      "persona": "Personajes"
+    },
+    "view-mode-desc": {
+      "grid": "Mostrar todos los panes",
+      "sidebar": "Mostrar el pane seleccionado con la lista de agents activos",
+      "spotlight": "Mostrar el pane seleccionado con miniaturas",
+      "fullscreen": "El pane seleccionado ocupa toda el área de trabajo",
+      "persona": "Cada panel es una persona en una oficina; su postura muestra lo que hace"
+    }
+  },
+  "nameCheck": {
+    "empty": "El nombre no puede estar vacío",
+    "pane-taken": "«{name}» ya es el nombre de otro panel en este espacio de trabajo",
+    "pane-hint": "Otros paneles y comandantes envían mensajes a este panel con este nombre",
+    "separator": "Los nombres no pueden tener barras",
+    "file-taken": "Esta carpeta ya tiene «{name}»",
+    "file-new-hint": "Se creará en «{folder}»",
+    "file-rename-hint": "Solo cambia el nombre; el elemento se queda donde está"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "No hay nada en curso",
+      "no-role": "Este panel no tiene rol",
+      "no-address": "Este panel no puede recibir mensajes",
+      "pick-other-pane": "Primero haz clic en el otro panel donde escribes",
+      "no-schedules": "No hay programaciones que pausar",
+      "no-memory": "Todavía no hay carpeta de memoria",
+      "no-identity": "Este panel no tiene ajustes de Agent",
+      "reclaim-not-open": "Este panel aún no está abierto",
+      "reclaim-no-resume": "Aún no hay conversación que continuar",
+      "reclaim-untouched": "Aún no se ha usado",
+      "reclaim-draft": "Hay texto sin enviar en el cuadro de entrada",
+      "reclaim-queued": "Hay mensajes esperando para entregarse",
+      "reclaim-watched": "Otro panel o flujo lo está esperando",
+      "reclaim-busy": "Sigue trabajando; se podrá liberar cuando esté inactivo",
+      "reclaim-none": "Ninguno de los paneles seleccionados se puede liberar ahora",
+      "workspace-reclaim-none": "No hay paneles inactivos que liberar"
+    }
   }
 }
