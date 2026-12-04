@@ -6831,10 +6831,41 @@ _UI_INVOKE_SLOW_ACTIONS = frozenset({
 })
 _ui_invoke_pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
+#: An action that outlived its wait keeps running in the window, and its answer
+#: used to be dropped on arrival: the caller saw ui_action_timeout and redid
+#: work that had in fact gone through (12-04 Windows report). Each timed-out
+#: invocation is kept here under its request id until its answer arrives, so
+#: ui_invoke_result can read it back. Bounded both ways — kept an hour, at most
+#: the newest _UI_LATE_RESULT_MAX — so nobody has to clean it up.
+_UI_LATE_RESULT_TTL_S = 3600.0
+_UI_LATE_RESULT_MAX = 200
+_ui_late_results: "dict[str, dict[str, Any]]" = {}
+
+
+def _prune_ui_late_results(now: float) -> None:
+    for key in [k for k, v in _ui_late_results.items() if now - v["since"] > _UI_LATE_RESULT_TTL_S]:
+        del _ui_late_results[key]
+    while len(_ui_late_results) > _UI_LATE_RESULT_MAX:
+        del _ui_late_results[next(iter(_ui_late_results))]
+
+
+def _expect_ui_late_result(request_id: str, action: str | None) -> None:
+    now = time.time()
+    _ui_late_results[request_id] = {"action": action, "since": now, "result": None}
+    _prune_ui_late_results(now)
+
 
 def resolve_ui_invoke(request_id: str, result: dict[str, Any]) -> bool:
-    """Hand a renderer window's ui.invoke.result to the waiting MCP call."""
-    return _ui_invoke_pending.resolve(request_id, result)
+    """Hand a renderer window's ui.invoke.result to the waiting MCP call, or,
+    for one whose wait already ran out, keep it for ui_invoke_result."""
+    if _ui_invoke_pending.resolve(request_id, result):
+        return True
+    late = _ui_late_results.get(request_id)
+    if late is None or late["result"] is not None:
+        return False
+    late["result"] = result
+    late["finished_at"] = time.time()
+    return True
 
 
 def _pane_caller(pane_id: str) -> _Caller:
@@ -7062,12 +7093,26 @@ async def _ui_request(
         raise
     if result is TIMEOUT:
         _withdraw_ui_request(action, request_id, owner if payload["addressed"] else None)
-        return _ui_timeout_error(
+        error = _ui_timeout_error(
             workspace_path,
             timeout,
             addressed=bool(payload["addressed"]),
             global_action=(action or op) if is_global else None,
         )
+        if (
+            op == "invoke"
+            and action not in _UI_INVOKE_WITHDRAWN_ACTIONS
+            and error["error_code"] == "ui_action_timeout"
+        ):
+            # A window took it and it was not withdrawn, so it may still
+            # finish: its answer is kept.
+            _expect_ui_late_result(request_id, action)
+            error["invocation_id"] = request_id
+            error["error"] += (
+                ". A timeout is not a failure: the action may still finish. Check "
+                "ui_invoke_result with this invocation_id before doing it again"
+            )
+        return error
     return result
 
 
@@ -7246,6 +7291,37 @@ async def ui_list_actions(workspace_path: str, ctx: Context) -> dict[str, Any]:
 
 
 @server.tool()
+async def ui_invoke_result(invocation_id: str, ctx: Context) -> dict[str, Any]:
+    """Read how a ui_invoke that timed out ended.
+
+    A ui_invoke that answers ui_action_timeout has not failed: the action may
+    still be running in the window, and doing it again can do it twice. Its
+    answer carries an `invocation_id`; pass that here before retrying.
+
+    Returns {ok: true, status: "running", action} while no answer has come, and
+    {ok: true, status: "done", action, result} once it has — `result` is the
+    answer ui_invoke would have given ({ok, result, error, ...}): check
+    result.ok for whether the action itself succeeded. An id that was never
+    issued, or is older than an hour, answers ok false with error_code
+    "ui_invocation_unknown"; only a timed-out ui_invoke issues one, and an
+    action that waits on the user (sign-in, account switch) is withdrawn on
+    timeout, so it gets none.
+    """
+    _resolve_caller(ctx)
+    _prune_ui_late_results(time.time())
+    late = _ui_late_results.get(invocation_id)
+    if late is None:
+        return {
+            "ok": False,
+            "error": f"no timed-out ui_invoke {invocation_id!r} is known: the id is wrong or over an hour old",
+            "error_code": "ui_invocation_unknown",
+        }
+    if late["result"] is None:
+        return {"ok": True, "status": "running", "action": late["action"]}
+    return {"ok": True, "status": "done", "action": late["action"], "result": late["result"]}
+
+
+@server.tool()
 async def ui_invoke(
     workspace_path: str, action: str, ctx: Context, args: dict[str, Any] | None = None, snapshot: bool = False
 ) -> dict[str, Any]:
@@ -7261,6 +7337,10 @@ async def ui_invoke(
     any one live Navide window instead of broadcast to all. Errors if no
     window owns workspace_path (or, for ui.workspace.open, no window is open
     at all) within 15s.
+
+    A timeout (error_code "ui_action_timeout") is not a failure: the window
+    may still finish the action. The answer then carries an `invocation_id`;
+    look it up with ui_invoke_result before doing the action again.
 
     An action the window refuses answers ok false with its `error` sentence;
     a refusal the action names with a reason also carries `error_code` (and

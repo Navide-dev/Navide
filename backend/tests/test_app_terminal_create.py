@@ -944,7 +944,8 @@ async def test_terminal_create_probe_failure_returns_details_without_spawning(
     })
 
     assert session.terminals.created == []  # type: ignore[attr-defined]
-    response = session.websocket.sent[0]  # type: ignore[attr-defined]
+    # terminal.create.progress events come before the answer.
+    response = next(m for m in session.websocket.sent if m.get("type") != "terminal.create.progress")  # type: ignore[attr-defined]
     assert response["ok"] is False
     assert response["error"]["code"] == "CLI_PROBE_FAILED"
     assert response["error"]["details"]["signal"] == "SIGKILL"
@@ -981,7 +982,8 @@ async def test_terminal_create_rejects_child_that_died_before_ack() -> None:
         },
     })
 
-    response = session.websocket.sent[0]  # type: ignore[attr-defined]
+    # terminal.create.progress events come before the answer.
+    response = next(m for m in session.websocket.sent if m.get("type") != "terminal.create.progress")  # type: ignore[attr-defined]
     assert response["ok"] is False
     assert response["error"]["code"] == "CLI_PROBE_FAILED"
     assert response["error"]["details"]["uptime_ms"] == 42

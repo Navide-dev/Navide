@@ -238,7 +238,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for the 0.2.54 settings tools (previous pin 471a3679…): the
 #: cli_permission_settings description points at settings_list and
 #: settings_set for the other settings. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "6de426528f5f990f972ac8f4e8272b51e324518b92caff7f60e9016e92ef56d7"
+#: Re-pinned for 0.2.54 Windows E (previous pin 6de42652…): ui_invoke_result
+#: reads back a ui_invoke that timed out, and the ui_invoke description says a
+#: timeout is not a failure. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "651438ee3c74673d50196eb1e739aa99aef9a7893c6878d9110c9f5023c351e6"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -541,7 +544,9 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for the 0.2.54 persisted message log (previous pin 2f451b4e…).
 #: Re-pinned with MAIN for the 0.2.54 pipeline ceilings (previous pin c1dd07be…).
 #: Re-pinned with MAIN for the 0.2.54 settings tools (previous pin 2d2d9995…).
-ACP_ON_TOOLS_LIST_SHA256 = "73836c68fce168ce32e4bc37ecb107662c1fe51e8b8708e036c41b3358ae8224"
+#: Re-pinned for 0.2.54 Windows E (previous pin 73836c68…): ui_invoke_result
+#: and the ui_invoke description, as for MAIN_TOOLS_LIST_SHA256.
+ACP_ON_TOOLS_LIST_SHA256 = "e554d7d57d6ae5e2d4ee68430daed389fe71422ef7c295d1dc5d34ecc0daf612"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
