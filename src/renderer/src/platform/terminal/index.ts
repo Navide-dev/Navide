@@ -78,6 +78,8 @@ export {
   STATUS_CONTROL_C_EXIT,
   TERMINAL_CREATE_TIMEOUT_MS,
   TERMINAL_KILL_TIMEOUT_MS,
+  TERMINAL_CREATE_MAX_MS,
+  withProgressDeadline,
 } from './lib/terminalLifecycle'
 export type { CrashLoopState, TerminalExitDetails, TerminalStartupProbe } from './lib/terminalLifecycle'
 
@@ -94,6 +96,7 @@ export type {
   TerminalExitEvent,
   TerminalFileListResult,
   TerminalOutputEvent,
+  TerminalCreateProgressEvent,
   TerminalSpawnOptions,
   TerminalStatusSource,
 } from './ports/terminalDock'

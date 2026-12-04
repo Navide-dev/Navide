@@ -343,3 +343,109 @@ describe('useTerminal — stalled startup is reported, not silent', () => {
     scope.stop()
   })
 })
+
+// 12-04 Windows report: ~25 panes, CPU pinned. Creates and the resume queue
+// were failed on fixed clocks while they were still moving, leaving panes in
+// error or as placeholders after a relaunch.
+describe('useTerminal — deadlines that move with progress on a loaded host', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    written.lines.length = 0
+    measurable.cbs.length = 0
+    resized.cbs.length = 0
+    cap.value = 1
+    localStorage.setItem('terminal-last-size', JSON.stringify({ cols: 120, rows: 30 }))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.clearAllMocks()
+    localStorage.clear()
+  })
+
+  it('keeps a queued resume waiting while the line ahead of it moves', async () => {
+    const useTerminal = await freshUseTerminal()
+    const { mock, gates } = createGatedBackend()
+    const a = withScope(() => useTerminal('pane-a', mock.backend))
+    const b = withScope(() => useTerminal('pane-b', mock.backend))
+    const c = withScope(() => useTerminal('pane-c', mock.backend))
+    void a.result.spawn({ ...RESUME_SPAWN })
+    await settle()
+    void b.result.spawn({ ...RESUME_SPAWN })
+    void c.result.spawn({ ...RESUME_SPAWN })
+    await settle()
+
+    // a acks after 30s: b moves up, c is still queued.
+    await vi.advanceTimersByTimeAsync(30_000)
+    gates[0]()
+    await settle()
+    expect(creates(mock.sent)).toEqual(['pane-a', 'pane-b'])
+
+    // 50s after c joined — past the old fixed 45s — it is still waiting.
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(c.result.status.value).toBe('starting')
+
+    // A line that stops moving still fails.
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(c.result.status.value).toBe('error')
+    expect(c.result.error.value).toContain('resume spawn queue timed out')
+    a.scope.stop()
+    b.scope.stop()
+    c.scope.stop()
+  })
+
+  function withProgressPort(mock: ReturnType<typeof createGatedBackend>['mock']) {
+    const port = mock.backend as unknown as {
+      onCreateProgress?: (cb: (p: unknown) => void) => () => void
+      on: (type: string, cb: (p: unknown) => void) => () => void
+    }
+    port.onCreateProgress = (cb) => port.on('terminal.create.progress', cb)
+  }
+
+  function generationOf(mock: ReturnType<typeof createGatedBackend>['mock'], paneId: string): string {
+    const sent = mock.sent.find((s) => s.type === 'terminal.create' && s.payload.pane_id === paneId)
+    return String(sent?.payload.create_generation)
+  }
+
+  it('does not fail a create that keeps reporting steps', async () => {
+    const useTerminal = await freshUseTerminal()
+    const { mock, gates } = createGatedBackend()
+    withProgressPort(mock)
+    const a = withScope(() => useTerminal('pane-a', mock.backend))
+    void a.result.spawn({ ...RESUME_SPAWN })
+    await settle()
+    const generation = generationOf(mock, 'pane-a')
+    for (const step of ['started', 'path', 'probe', 'spawn']) {
+      await vi.advanceTimersByTimeAsync(20_000)
+      mock.emit('terminal.create.progress', { pane_id: 'pane-a', create_generation: generation, step })
+    }
+    // 80s in all, never 30s without a step.
+    expect(a.result.status.value).toBe('starting')
+    gates[0]()
+    await settle()
+    expect(a.result.status.value).toBe('running')
+    a.scope.stop()
+  })
+
+  it('still fails a create that goes 30s without a step, and ignores other panes', async () => {
+    const useTerminal = await freshUseTerminal()
+    const { mock } = createGatedBackend()
+    withProgressPort(mock)
+    const a = withScope(() => useTerminal('pane-a', mock.backend))
+    void a.result.spawn({ ...RESUME_SPAWN })
+    await settle()
+    const generation = generationOf(mock, 'pane-a')
+    await vi.advanceTimersByTimeAsync(20_000)
+    mock.emit('terminal.create.progress', { pane_id: 'pane-a', create_generation: generation, step: 'path' })
+    await vi.advanceTimersByTimeAsync(20_000)
+    // Another pane's step, or a stale generation, does not count.
+    mock.emit('terminal.create.progress', { pane_id: 'pane-x', create_generation: generation, step: 'probe' })
+    mock.emit('terminal.create.progress', { pane_id: 'pane-a', create_generation: 'old', step: 'probe' })
+    await vi.advanceTimersByTimeAsync(10_001)
+    expect(a.result.status.value).toBe('error')
+    expect(a.result.error.value).toContain('request terminal.create timeout')
+    expect(mock.sent.some((s) => s.type === 'terminal.create.cancel')).toBe(true)
+    a.scope.stop()
+  })
+})

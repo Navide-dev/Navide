@@ -9683,6 +9683,20 @@ def _record_dock_spawn(payload: dict, metadata: dict, agent_key: str, term_id: s
         log.exception("terminal.create: recording dock pane %s failed", pane_id)
 
 
+async def _create_progress(session: "Session", pane_id: str, generation: str, step: str) -> None:
+    """Tell the window a terminal.create is still moving. Its deadline counts
+    from the last step rather than from the request, so a create on a loaded
+    host (a login-shell PATH refresh, an 8s CLI probe, a reap, a ConPTY spawn,
+    each slow under a pinned CPU) is not failed while it is making progress.
+    Best effort: a window that is gone has nothing to extend."""
+    try:
+        await session.send_json(make_event("terminal.create.progress", {
+            "pane_id": pane_id, "create_generation": generation, "step": step,
+        }))
+    except Exception:  # noqa: BLE001 — a lost progress note must not fail the create
+        pass
+
+
 async def _terminal_create_impl(
     session: "Session",
     msg_id: str,
@@ -9716,7 +9730,9 @@ async def _terminal_create_impl(
         for key, value in vendor_spec.spawn_env_defaults:
             if key not in os.environ:
                 env.setdefault(key, value)
+    await _create_progress(session, str(payload["pane_id"]), generation, "started")
     await app._ensure_fresh_path_for_spawn(agent_key)
+    await _create_progress(session, str(payload["pane_id"]), generation, "path")
     payload["command"] = app._command_with_persisted_cli_binary(
         agent_key, payload.get("command")
     )
@@ -9748,6 +9764,7 @@ async def _terminal_create_impl(
             _CLI_PROBE_EXECUTOR,
             app._probe_agent_cli_for_spawn, agent_key, payload.get("command"),
         )
+        await _create_progress(session, str(payload["pane_id"]), generation, "probe")
     except app.AgentCliProbeError as probe_error:
         # A CLI that simply is not installed is not an error the user can act on
         # from a dead pane full of red text — tell the window so it can open the
@@ -10254,6 +10271,7 @@ async def _terminal_create_impl(
                         create_pane_id,
                     )
                     raise _TerminalCreateReapTimeout(replaces_tid)
+                await _create_progress(session, create_pane_id, generation, "reaped")
             else:
                 app.log.warning(
                     "terminal.create: replaces_terminal_id %s is another live "
@@ -10299,6 +10317,7 @@ async def _terminal_create_impl(
         # held the loop 3.3s on a cold VM), so a terminal.create.cancel can
         # land while it runs. That cancel's rollback found no term_id yet and
         # is already spent, so this create must put the child down itself.
+        await _create_progress(session, str(payload["pane_id"]), generation, "spawn")
         term = await session.terminals.create_async(
             pane_id=payload["pane_id"],
             agent_key=agent_key,
