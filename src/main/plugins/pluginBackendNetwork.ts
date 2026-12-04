@@ -729,7 +729,9 @@ export class BackendNetwork {
         offset += part.length
         const more = !last || offset < bytes.length
         if (part.length === 0 && more) return
-        context.emit('network.fetch.body', { data: part.toString('base64'), encoding: 'base64', more })
+        // requestId: the bridge request the part belongs to, since one origin
+        // may have several fetches streaming at once.
+        context.emit('network.fetch.body', { requestId: context.requestId, data: part.toString('base64'), encoding: 'base64', more })
         sent += part.length
       } while (offset < bytes.length)
       while (backlog && !context.signal.aborted && backlog.bytes() > BACKEND_WEBSOCKET_BACKPRESSURE_BYTES) {

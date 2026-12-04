@@ -288,6 +288,7 @@ describe('network.fetch', () => {
     expect(body.length).toBe(BACKEND_FETCH_MAX_BODY_BYTES + 5000)
     expect(parts.slice(0, -1).every((part) => part.more === true)).toBe(true)
     expect(parts.at(-1).more).toBe(false)
+    expect(parts.every((part) => part.requestId === 'bridge:1')).toBe(true)
     expect(result).toMatchObject({ body: '', bodyStreamed: true, bodyBytes: BACKEND_FETCH_MAX_BODY_BYTES + 5000, truncated: false })
   })
 
