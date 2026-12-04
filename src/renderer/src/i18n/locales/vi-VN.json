@@ -9184,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "Nội dung gõ không tới được lệnh: {error}. Những gì đã gõ từ đó (ví dụ mật khẩu) không được nhận.",
+    "quiet": "Không có đầu ra trong {seconds} giây. Một số trình cài đặt tải xuống nhiều phút mà không hiển thị gì, nên có lẽ nó vẫn đang chạy. Nếu vẫn bị treo, hãy hủy và chạy lệnh ở trên trong terminal của bạn.",
     "running": "Đang chạy — nếu lệnh hỏi mật khẩu hoặc xác nhận, hãy gõ vào đây.",
     "exited-ok": "Đã xong (mã thoát 0).",
     "exited-fail": "Không thành công (mã thoát {code}). Đầu ra ở trên cho biết lý do.",

@@ -195,4 +195,32 @@ describe('InstallTerminal', () => {
 
     expect(xterm.written.join('')).toBe('early late')
   })
+
+  it('says a silent run is still going, and how to run it by hand', async () => {
+    // Antigravity's install.ps1 downloads ~250 MB with its progress off: the
+    // screen stayed black for minutes with nothing to say it was alive.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      wrapper = await startRun()
+      const quiet = () => wrapper!.find('[data-testid="install-terminal-quiet"]')
+      vi.advanceTimersByTime(29_000)
+      await flushPromises()
+      expect(quiet().exists()).toBe(false)
+      vi.advanceTimersByTime(1_000)
+      await flushPromises()
+      expect(quiet().text()).toContain('30')
+      // Any output resets the silence.
+      mock.emit('terminal.output', { terminal_session_id: 'run-1', data: new TextEncoder().encode('x') })
+      await flushPromises()
+      expect(quiet().exists()).toBe(false)
+      vi.advanceTimersByTime(30_000)
+      await flushPromises()
+      expect(quiet().exists()).toBe(true)
+      // A finished run is not "still going".
+      await exitRun({ exit_code: 0 })
+      expect(quiet().exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

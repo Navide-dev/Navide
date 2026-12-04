@@ -9184,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "La saisie n’a pas atteint la commande : {error}. Tout ce qui a été saisi depuis (par exemple un mot de passe) n’a pas été reçu.",
+    "quiet": "Aucune sortie depuis {seconds} s. Certains installeurs téléchargent pendant plusieurs minutes sans rien afficher : il est probablement toujours en cours. S’il reste bloqué, annulez-le et lancez la commande ci-dessus dans votre propre terminal.",
     "running": "En cours : si un mot de passe ou une confirmation est demandé, saisissez-le ici.",
     "exited-ok": "Terminé (code de sortie 0).",
     "exited-fail": "Échec avec le code de sortie {code}. La sortie ci-dessus en indique la raison.",

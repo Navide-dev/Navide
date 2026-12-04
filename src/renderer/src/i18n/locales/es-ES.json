@@ -9184,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "Lo escrito no llegó al comando: {error}. No se ha recibido nada de lo escrito desde entonces (p. ej., una contraseña).",
+    "quiet": "Sin salida desde hace {seconds} s. Algunos instaladores descargan durante minutos sin mostrar nada, así que probablemente sigue funcionando. Si se queda atascado, cancélalo y ejecuta el comando de arriba en tu propia terminal.",
     "running": "En ejecución: si pide una contraseña o una confirmación, escríbela aquí.",
     "exited-ok": "Terminado (código de salida 0).",
     "exited-fail": "Falló con el código de salida {code}. La salida de arriba explica por qué.",
