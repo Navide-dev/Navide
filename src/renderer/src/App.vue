@@ -10322,14 +10322,15 @@ const MCP_RECONNECT_NOT_RUNNING_HINT =
  *  the pane nor its commander could type /mcp). Never the rebuild — that ends
  *  the CLI's background work and stays the user's click. The reason goes back
  *  so the backend counts only a try that went in. */
-async function reconnectPaneMcpInPlace(paneId: string): Promise<{ sent: boolean; reason?: string; status?: string; hold?: string; hint?: string }> {
+async function reconnectPaneMcpInPlace(paneId: string): Promise<{ sent: boolean; reason?: string; status?: string; hold?: string; hint?: string; next?: 'rebuild' }> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane?.realized) return { sent: false, reason: 'not-open' }
   const status = paneRefs[paneId]?.displayStatus as string | undefined
   // A pane whose CLI failed to start or exited has no CLI to type into:
   // calling that "busy" sent callers to wait and retry what can never work.
+  // `next` is the machine-readable half of the hint: an agent branches on it.
   if (status === 'error' || status === 'exited') {
-    return { sent: false, reason: 'not-running', status, hint: MCP_RECONNECT_NOT_RUNNING_HINT }
+    return { sent: false, reason: 'not-running', status, hint: MCP_RECONNECT_NOT_RUNNING_HINT, next: 'rebuild' }
   }
   if (status !== 'idle') return { sent: false, reason: 'busy', status }
   if (pane.agentKey !== 'claude') return { sent: false, reason: 'unsupported-cli' }

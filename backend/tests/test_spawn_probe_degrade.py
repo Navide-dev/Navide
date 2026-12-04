@@ -41,6 +41,13 @@ _PROBE_TEST_BUDGET_S = 0.5
 _PROBE_TEST_CEILING_S = 5.0
 
 
+@pytest.fixture(autouse=True)
+def _no_probe_retry_wait(monkeypatch):
+    """A failed probe now retries after a backoff; these tests are about what
+    the final attempt reports, not about waiting for it."""
+    monkeypatch.setattr(app, "_sleep_before_probe_retry", lambda _delay: None)
+
+
 @pytest.fixture
 def fake_claude(monkeypatch):
     """Make the launch seam resolve claude to a fake path so the probe runs."""
@@ -325,11 +332,13 @@ def test_shell_wrapped_spawns_degrade(monkeypatch, command):
     ["claude", "--dangerously-skip-permissions"],  # plugin ai.cli.start argv
     "claude --dangerously-skip-permissions",       # Windows agent pane string
 ])
-def test_direct_exec_spawns_still_block(monkeypatch, command):
+def test_direct_exec_spawns_still_block(monkeypatch, tmp_path, command):
     """No shell stands between the spawn and the CLI on these two paths, so
     nothing will re-resolve the name — the miss IS the verdict. Degrading here
     would only hand the user terminals.create's bare FileNotFoundError in
     place of an error naming the CLI and the probe command."""
+    # A PATH that really holds no claude: the miss is re-checked on disk.
+    monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setattr(
         app.osplat.paths, "resolve_program", lambda _name, *, path=None: None
     )

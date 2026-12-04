@@ -361,6 +361,21 @@ function onUnofficialCli(): void {
   notifyToast(i18n.global.t('pane.terminal.unofficial-cli', { pane: props.title, cli }), { type: 'error' })
 }
 
+// A startup check that stopped the spawn, in the user's words; any other
+// failure keeps the backend's message.
+const STARTUP_FAILURE_KEYS: Record<string, string> = {
+  not_found: 'pane.terminal.startup-not-found',
+  busy: 'pane.terminal.startup-busy',
+}
+
+function describeStartupFailure(reason: string): string | undefined {
+  const key = STARTUP_FAILURE_KEYS[reason]
+  if (!key) return undefined
+  const spec = agentProfileFor(props.agentKey)
+  const cli = spec ? cliName(spec) : (props.agentKey ?? '')
+  return i18n.global.t(key, { cli })
+}
+
 const terminal = useTerminal(props.paneId, props.terminalPort, {
   workspacePath: props.workspacePath,
   onClear: () => emit('rebuild-clean'),
@@ -373,6 +388,7 @@ const terminal = useTerminal(props.paneId, props.terminalPort, {
   onClipboardFailure,
   onOpenFileFailure,
   onUnofficialCli,
+  describeStartupFailure,
   onPtyLostWhileDisconnected: () => emit('pty-lost'),
   // A remote pane's key is 'remote'; its PTY carries the TUI of the CLI run
   // in the container or on the SSH host, so paste, Shift+Enter and snapshots

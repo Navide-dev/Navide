@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import errno
 import functools
 import hashlib
 import hmac
@@ -5117,6 +5118,105 @@ def _run_spawn_probe(command: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+#: Backoff between attempts of a startup probe that failed for a reason the
+#: machine's load explains: a probe spawn that timed out or was refused, a
+#: probe killed from outside, a PATH lookup whose file-system calls errored.
+_SPAWN_PROBE_RETRY_DELAYS_S = (1.0, 3.0, 9.0)
+#: Ceiling on all of one probe's attempts and waits together. terminal.create
+#: fails a create that reports no step for 30s, and the probe reports one step.
+_SPAWN_PROBE_RETRY_BUDGET_S = 22.0
+#: errno values that say "not now" rather than "cannot": the process table,
+#: descriptors or memory ran out, or a wait expired.
+_TRANSIENT_PROBE_ERRNOS = frozenset(
+    code for code in (
+        getattr(errno, name, None)
+        for name in ("EAGAIN", "EWOULDBLOCK", "EMFILE", "ENFILE", "ENOMEM",
+                     "ETIMEDOUT", "EINTR", "EBUSY")
+    ) if code is not None
+)
+#: The same, as Windows reports them through OSError.winerror:
+#: ERROR_NOT_ENOUGH_MEMORY, ERROR_OUTOFMEMORY, WAIT_TIMEOUT,
+#: ERROR_NO_SYSTEM_RESOURCES, ERROR_NONPAGED_SYSTEM_RESOURCES,
+#: ERROR_PAGED_SYSTEM_RESOURCES, ERROR_WORKING_SET_QUOTA, ERROR_COMMITMENT_LIMIT,
+#: ERROR_TIMEOUT.
+_TRANSIENT_PROBE_WINERRORS = frozenset({8, 14, 258, 1450, 1451, 1452, 1453, 1455, 1460})
+
+
+def _sleep_before_probe_retry(delay_s: float) -> None:
+    time.sleep(delay_s)
+
+
+def _probe_error_is_transient(err: OSError) -> bool:
+    winerror = getattr(err, "winerror", None)
+    if winerror is not None and winerror in _TRANSIENT_PROBE_WINERRORS:
+        return True
+    return err.errno in _TRANSIENT_PROBE_ERRNOS
+
+
+#: A file another process holds open (an antivirus scan, an npm update
+#: rewriting the shim): ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
+_TRANSIENT_LOOKUP_WINERRORS = frozenset({32, 33})
+
+
+def _lookup_error_is_transient(err: OSError) -> bool:
+    return (_probe_error_is_transient(err)
+            or getattr(err, "winerror", None) in _TRANSIENT_LOOKUP_WINERRORS)
+
+
+#: SIGKILL/SIGTERM from outside: the OOM killer, a watchdog. A crash
+#: (SIGSEGV, SIGABRT) is the binary's own doing and is not retried.
+_PROBE_KILLED_RETURNCODES = frozenset(
+    -int(getattr(signal, name)) for name in ("SIGKILL", "SIGTERM") if hasattr(signal, name)
+)
+
+
+def _probe_was_killed(proc: subprocess.CompletedProcess[str]) -> bool:
+    return proc.returncode in _PROBE_KILLED_RETURNCODES
+
+
+def _resolve_probe_executable(dep: Any, requested_executable: str, known_names: "tuple[str, ...]") -> str:
+    executable = None
+    if requested_executable and _names_a_known_command(requested_executable, known_names):
+        executable = osplat.paths.resolve_program(requested_executable)
+        if executable and onboarding_deps.is_shim(dep, executable):
+            executable = None  # VS Code's stand-in, not the CLI (Dep.shim_dirs)
+    return executable or onboarding_deps.resolve_executable(dep)
+
+
+def _program_lookup_inconclusive(dep: Any, names: "tuple[str, ...]") -> bool:
+    """Whether a PATH miss for `names` could be the file system failing rather
+    than the file being absent.
+
+    shutil.which answers None both when no candidate exists and when checking
+    one raised (os.path.exists and os.access swallow the error). Only the first
+    is a verdict. So every place the lookup would have tried is stat'ed again:
+    an error the load explains, or a runnable file that is there after all,
+    leaves the miss inconclusive. A shim the resolver skips on
+    purpose (Dep.shim_dirs) is not one.
+    """
+    dirs = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    for name in names:
+        candidates = osplat.paths.executable_candidates(name)
+        places = (
+            candidates if os.path.dirname(name)
+            else [os.path.join(d, c) for d in dirs for c in candidates]
+        )
+        for place in places:
+            try:
+                os.stat(place)
+            except OSError as err:
+                # Only an error the load explains. A PATH entry Windows cannot
+                # even name (a quoted dir: WinError 123) or one the user cannot
+                # read fails the same way on every look, and is no file there.
+                if _lookup_error_is_transient(err):
+                    return True
+                continue
+            if (os.path.isfile(place) and osplat.paths.is_executable(Path(place))
+                    and not onboarding_deps.is_shim(dep, place)):
+                return True
+    return False
+
+
 def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) -> dict[str, Any] | None:
     """Resolve and smoke-test an agent CLI before allocating its PTY.
 
@@ -5129,18 +5229,42 @@ def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) ->
     dep = onboarding_deps.DEPS_BY_ID.get(agent_key)
     if dep is None or dep.group != "agent_cli":
         return None
-    executable = None
     try:
         command_parts = osplat.terminal_backend.parse_command(_command_text(requested_command))
     except (ValueError, OSError):
         command_parts = []
     requested_executable = command_parts[0] if command_parts else ""
     known_names = (dep.check_cmd[0], *dep.alt_commands)
-    if requested_executable and _names_a_known_command(requested_executable, known_names):
-        executable = osplat.paths.resolve_program(requested_executable)
-        if executable and onboarding_deps.is_shim(dep, executable):
-            executable = None  # VS Code's stand-in, not the CLI (Dep.shim_dirs)
-    executable = executable or onboarding_deps.resolve_executable(dep)
+    started_all = time.monotonic()
+    executable = _resolve_probe_executable(dep, requested_executable, known_names)
+    if not executable and _spawn_execs_the_cli_directly(requested_command, known_names):
+        # A miss here blocks the spawn, so it has to be a real one. shutil.which
+        # reads a failed stat as "no such file": on a loaded Windows box the
+        # file-system calls behind it error out transiently, and an installed
+        # claude.cmd was reported missing (2026-12-05). Look again while the
+        # lookup itself is what failed.
+        lookup_names = known_names
+        if requested_executable and os.path.dirname(requested_executable):
+            lookup_names = (requested_executable, *known_names)
+        for delay in _SPAWN_PROBE_RETRY_DELAYS_S:
+            if not _program_lookup_inconclusive(dep, lookup_names):
+                break
+            if time.monotonic() - started_all + delay > _SPAWN_PROBE_RETRY_BUDGET_S:
+                break
+            _sleep_before_probe_retry(delay)
+            executable = _resolve_probe_executable(dep, requested_executable, known_names)
+            if executable:
+                break
+        if not executable and _program_lookup_inconclusive(dep, lookup_names):
+            raise AgentCliProbeError(
+                f"{dep.label} startup check did not finish: the system is busy",
+                {
+                    "agent_key": agent_key,
+                    "binary_path": "",
+                    "probe_command": dep.check_cmd,
+                    "reason": "busy",
+                },
+            )
     if not executable:
         if _spawn_execs_the_cli_directly(requested_command, known_names):
             # No shell will get a second look at the name, so the miss is a
@@ -5187,17 +5311,45 @@ def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) ->
     # shim, which only cmd.exe can start. Reported as the probe command too,
     # so the detail names what actually ran.
     command = osplat.paths.launch_argv(executable, dep.check_cmd[1:])
-    started = time.monotonic()
-    try:
-        proc = _run_spawn_probe(command)
-    except subprocess.TimeoutExpired:
+    # A timed-out or refused probe spawn, or a probe killed from outside, is
+    # the machine's load talking, not the binary: try again after a backoff
+    # while the whole probe stays inside its budget.
+    retry_delays = iter(_SPAWN_PROBE_RETRY_DELAYS_S)
+    attempts = 0
+    while True:
+        attempts += 1
+        started = time.monotonic()
+        failure: BaseException | None = None
+        try:
+            proc = _run_spawn_probe(command)
+        except subprocess.TimeoutExpired as err:
+            failure = err
+        except OSError as err:
+            failure = err
+            if not _probe_error_is_transient(err):
+                break
+        else:
+            if not _probe_was_killed(proc):
+                break
+        delay = next(retry_delays, None)
+        if delay is None or (
+            time.monotonic() - started_all + delay + _SPAWN_PROBE_TIMEOUT_S
+            > _SPAWN_PROBE_RETRY_BUDGET_S
+        ):
+            break
+        log.info(
+            "%s startup probe attempt %d failed (%s) — retrying in %.0fs",
+            dep.label, attempts, failure or f"exit {proc.returncode}", delay,
+        )
+        _sleep_before_probe_retry(delay)
+    if isinstance(failure, subprocess.TimeoutExpired):
         # Transient: the box is momentarily overloaded (fork queued behind a
         # swap storm), not a broken binary. Degrade to a warning and let the
         # spawn proceed instead of blocking every CLI.
         duration_ms = max(0, round((time.monotonic() - started) * 1000))
         log.warning(
-            "%s startup probe timed out after %dms (%s) — spawning anyway",
-            dep.label, duration_ms, executable_display,
+            "%s startup probe timed out after %dms (%s, %d attempts) — spawning anyway",
+            dep.label, duration_ms, executable_display, attempts,
         )
         return {
             "agent_key": agent_key,
@@ -5207,15 +5359,16 @@ def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) ->
             "duration_ms": duration_ms,
             "reason": "timeout",
             "degraded": True,
+            "attempts": attempts,
             "version": None,
         }
-    except OSError as err:
-        # Transient: the probe's own fork/exec failed (e.g. EAGAIN under load).
-        # Degrade rather than block — a truly unrunnable binary fails at spawn.
+    if isinstance(failure, OSError):
+        # The probe's own fork/exec failed (e.g. EAGAIN under load). Degrade
+        # rather than block — a truly unrunnable binary fails at spawn.
         duration_ms = max(0, round((time.monotonic() - started) * 1000))
         log.warning(
-            "%s startup probe could not execute %s: %s — spawning anyway",
-            dep.label, executable_display, err,
+            "%s startup probe could not execute %s: %s (%d attempts) — spawning anyway",
+            dep.label, executable_display, failure, attempts,
         )
         return {
             "agent_key": agent_key,
@@ -5225,6 +5378,7 @@ def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) ->
             "duration_ms": duration_ms,
             "reason": "exec_error",
             "degraded": True,
+            "attempts": attempts,
             "version": None,
         }
 

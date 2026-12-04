@@ -141,7 +141,7 @@ describe('a pane whose CLI never started is not "busy" (ui.pane.reconnectMcp)', 
     const at = appSource.indexOf('async function reconnectPaneMcpInPlace(')
     const fn = appSource.slice(at, appSource.indexOf('\n}\n', at))
     expect(fn).toContain("if (status === 'error' || status === 'exited') {")
-    expect(fn).toContain("return { sent: false, reason: 'not-running', status, hint: MCP_RECONNECT_NOT_RUNNING_HINT }")
+    expect(fn).toContain("return { sent: false, reason: 'not-running', status, hint: MCP_RECONNECT_NOT_RUNNING_HINT, next: 'rebuild' }")
     expect(appSource).toMatch(/const MCP_RECONNECT_NOT_RUNNING_HINT =\n\s+".*rebuildFocusedPane/)
   })
 })

@@ -627,6 +627,8 @@
       "clipboard-send-failed-all": "貼上的內容完全沒有送達 {pane} — {chars} 個字元在傳送途中遺失",
       "open-file-failed": "無法開啟 {file} — 編輯器沒有回應",
       "unofficial-cli": "「{pane}」用的 {cli} 不是官方版本，可能無法正常運作。",
+      "startup-not-found": "找不到 {cli}，請確認已經安裝。",
+      "startup-busy": "系統忙碌，{cli} 的啟動檢查逾時，請稍後再試。",
       "idle-reclaimed": "已回收 {count} 個閒置的 CLI 以釋放記憶體 — 到該分格點「點擊以續接」卡片即可繼續",
       "click-to-resume": "點擊以續接",
       "interrupted-at-launch": "重開時工作中",
