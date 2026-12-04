@@ -217,7 +217,7 @@ made a group is not silently a no-op.
 The answer is a different shape —
 `{ok, broadcast: "group", group_id, delivered_to, recipients: [{name, pane_id, msg_key, accepted, reason?}]}` —
 carrying one `msg_key` **per recipient**, because each recipient is an ordinary
-independent message: its own per-pair rate-limit budget, its own idle hold, its
+independent message: its own loop-guard check, its own idle hold, its
 own delivery report. Everything above therefore applies one recipient at a time,
 and each key is passed to `cli_check_message` separately; `wait_for_delivery_s`
 does not apply to a broadcast and is ignored. A recipient that went away between

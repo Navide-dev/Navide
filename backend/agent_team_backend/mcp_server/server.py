@@ -2567,7 +2567,7 @@ async def _send_to_group(
     carries no group id — so the recipient set is asked of the window that owns
     the sender, and each recipient is then delivered to through the ordinary
     single-message path. That is what keeps a broadcast's per-recipient
-    rate-limit budget, idle hold and delivery report identical to a direct send.
+    loop guard, idle hold and delivery report identical to a direct send.
     """
     from agent_team_backend import agent_messaging
 
@@ -2865,7 +2865,7 @@ async def cli_send(
     The answer is a different shape — {ok, broadcast, group_id, delivered_to,
     recipients: [{name, pane_id, msg_key, accepted, reason?}]} — with ONE
     msg_key per recipient, because each is an ordinary independent message:
-    its own rate-limit budget, its own idle hold, its own delivery report. Pass
+    its own loop-guard check, its own idle hold, its own delivery report. Pass
     each key to cli_check_message separately; `wait_for_delivery_s` does not
     apply to a broadcast and is ignored. An empty `recipients` means your group
     has nobody else in it — not a failure.
