@@ -1149,6 +1149,8 @@
       "spotlight": "Lập chỉ mục Spotlight",
       "spotlight-hint": "Spotlight vốn đã bỏ qua node_modules và các thư mục ẩn của Navide, nhưng vẫn lập chỉ mục đầu ra build (dist, out, build) và các worktree phụ trong repo của bạn, có thể khiến nó bận khi agent build và chạy test. Navide không tự thay đổi điều này: hãy tự thêm các thư mục đó vào danh sách quyền riêng tư tìm kiếm của Spotlight.",
       "spotlight-open": "Mở cài đặt Spotlight",
+      "auto-reclaim": "Tự động thu hồi các ô rảnh",
+      "auto-reclaim-hint": "Khi tắt, không ô nào bị thu hồi tự động, dù rảnh bao lâu hay bộ nhớ thiếu đến đâu. Bạn vẫn có thể thu hồi thủ công. Ô đang được chọn, ô chờ bạn trả lời và ô có lịch chạy luôn được giữ lại.",
       "memory-reclaim": "Thu hồi các ô rảnh khi bộ nhớ sắp cạn",
       "memory-reclaim-hint": "Khi bộ nhớ căng suốt 2 phút, hoặc số CLI đang chạy vượt giới hạn bên dưới, Navide thu hồi các ô đã xong việc và rảnh lâu nhất trước — mỗi ô thành một thẻ bạn tiếp tục chỉ bằng một cú nhấp, không bao giờ bị đóng. Ô đang làm việc, đang chờ bạn trả lời, đang được chọn, có loop hoặc lịch chạy, hoặc còn văn bản chưa gửi hay tin nhắn đang chờ luôn được giữ lại.",
       "memory-reclaim-idle": "Rảnh ít nhất (phút)",
@@ -1396,7 +1398,10 @@
           "summary": "Vòng lặp, thử lại, thời gian chờ và độ lồng pipeline con"
         }
       },
-      "no-results": "Không có cài đặt phù hợp"
+      "no-results": "Không có cài đặt phù hợp",
+      "group-settings": "Mục cài đặt ({n})",
+      "group-pages": "Trang ({n})",
+      "path-label": "Vị trí"
     },
     "management": {
       "title": "Quản lý cài đặt",
@@ -2241,6 +2246,8 @@
       "confirm-close-workspace-hint": "Hỏi trước khi thanh bên đóng một không gian làm việc và kết thúc các pane CLI của nó.",
       "idle-reclaim": "Thu hồi CLI đang rảnh",
       "idle-reclaim-hint": "Kết thúc các CLI đang rảnh để giải phóng bộ nhớ, giữ mỗi pane thành chỗ giữ chỗ bấm để tiếp tục (trừ pane đang được chọn, pane chờ bạn trả lời, hoặc pane có văn bản chưa gửi).",
+      "idle-reclaim-moved": "Cài đặt trong mục “Tự động thu hồi các ô rảnh” ở Giới hạn tài nguyên.",
+      "idle-reclaim-open": "Mở cài đặt",
       "idle-reclaim-after": "Thu hồi sau",
       "idle-reclaim-after-hint": "Thời gian một pane không có đầu ra của agent hay lần gõ phím nào trước khi bị thu hồi.",
       "idle-reclaim-15m": "15 phút",
@@ -7736,6 +7743,11 @@
       "command-placeholder": "Để trống để dùng lệnh mặc định",
       "command-shadows-model": "Lệnh khởi chạy nghĩa là bạn tự viết cả dòng lệnh, nên Navide không thêm gì vào nữa: model và mức nỗ lực ở trên, cờ bỏ qua quyền và mọi đối số riêng của pane đều bị bỏ. Hãy xóa trống trường này để lấy lại chúng.",
       "command-shadows-resume": "Nó cũng chỉ áp dụng cho pane MỚI. Khi dựng lại một pane hoặc khôi phục pane sau khi khởi động lại, lệnh tiếp tục phải được dựng lại theo cú pháp riêng của nhà cung cấp — nên các pane đó khởi chạy bằng lệnh mặc định, không phải lệnh này. Navide không thể gộp hai lệnh: nó không biết id nên đặt ở đâu trong dòng lệnh bạn viết.",
+      "effective-label": "Lệnh sẽ chạy",
+      "effective-copy": "Sao chép",
+      "effective-copied": "Đã sao chép",
+      "effective-hint": "Cờ bỏ qua cấp quyền theo mục “{permission}” bên dưới. Nếu nhập lệnh khởi động ở trên, lệnh đó sẽ thay cho dòng này.",
+      "effective-hint-custom": "Lệnh khởi động bạn nhập, chạy đúng như đã viết.",
       "env-title": "Biến môi trường",
       "env-col-name": "Biến",
       "env-col-value": "Giá trị",
@@ -7745,7 +7757,7 @@
       "env-value-placeholder": "Giá trị",
       "env-reserved-chip": "Không được truyền",
       "env-reserved-warn": "Navide tự quản lý biến này, nên giá trị đặt ở đây không bao giờ tới được CLI. Bạn vẫn có thể lưu — nó sẽ có tác dụng vào ngày Navide ngừng quản lý biến này.",
-      "reserved-note": "Các biến Navide tự quản lý và sẽ không truyền: {list}",
+      "reserved-summary": "{n} biến do Navide tự quản lý, không truyền vào CLI",
       "restart-note": "Mọi thứ ở đây được cố định vào pane khi nó khởi động. Thay đổi ở đây ảnh hưởng tới các pane tạo sau đó; pane đang chạy giữ nguyên thiết lập ban đầu cho đến khi được dựng lại hoặc khôi phục."
     },
     "cliPermission": {
@@ -12827,7 +12839,9 @@
       "closed": "đã đóng",
       "color": "Màu",
       "command": "Lệnh khởi chạy",
-      "empty": "Chưa có agent. Thêm từ khối Agent trong menu ＋.",
+      "empty": "Cài Hermes Agent hoặc OpenClaw, rồi thêm từ khối Agent trong menu ＋. Agent sẽ hiện ở đây.",
+      "empty-title": "Chưa có agent thường trực",
+      "empty-action": "Cài đặt trong CLI agent",
       "flags": "Mô hình và cờ",
       "flags-note": "Biến môi trường và công tắc quyền dùng chung với trang CLI agent. Agent tự giữ khóa của mình.",
       "go-channels": "Mở Cài đặt → Kênh",

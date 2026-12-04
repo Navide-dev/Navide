@@ -15,8 +15,10 @@ import { useSettings } from '../composables/useSettings'
 import { usePairingState } from '../composables/usePairingState'
 import { settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import {
+  chooseLaunchCommand,
   cliPermissionKey,
   parseCliPermissionMode,
+  skipPermissionFlagFor,
   type CliPermissionMode
 } from '@navide/plugin-shell'
 import {
@@ -171,6 +173,7 @@ import SettingsNavItem from './settings/SettingsNavItem.vue'
 import SettingsNavSubItem from './settings/SettingsNavSubItem.vue'
 import SettingsSection from './settings/SettingsSection.vue'
 import SettingsCard from './settings/SettingsCard.vue'
+import { SETTINGS_ROW_INDEX, type SettingsRowEntry } from './settings/settingsSearchIndex'
 import SettingsEmptyState from './settings/SettingsEmptyState.vue'
 import SettingRow from './settings/SettingRow.vue'
 import ToggleSwitch from './settings/ToggleSwitch.vue'
@@ -590,6 +593,30 @@ function refreshLaunchOverrides(): void {
 
 function launchModelFor(k: string): CliModelDefault {
   return launchModels.value[k] ?? { model: '', effort: '' }
+}
+
+/** The line a new pane of this CLI starts with, built the way App.vue's
+ *  resolveCommand builds it: a typed launch command as is, otherwise the
+ *  default command, the permission flag and the model/effort. The per-pane
+ *  argument is left out because it differs from pane to pane. */
+function effectiveLaunchCommand(k: string): string {
+  const launch = chooseLaunchCommand({ callerCommand: '', storedCommand: launchCommands.value[k] ?? '', isLogin: false })
+  if (launch.source !== 'none') return launch.command
+  const spec = CLI_AGENT_SPECS.find((s) => s.agentKey === k)
+  const parts = [spec?.defaultCommand ?? k]
+  const skipFlag = skipPermissionFlagFor({ spec, globalYolo: yoloModel.value, mode: cliPermissionMode(k) })
+  if (skipFlag) parts.push(skipFlag)
+  const chosen = modelArgsFor({ spec, request: launchModelFor(k) })
+  if (chosen.ok && chosen.args) parts.push(chosen.args)
+  return parts.join(' ')
+}
+const launchCommandCopied = ref('')
+async function copyLaunchCommand(k: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(effectiveLaunchCommand(k))
+    launchCommandCopied.value = k
+    setTimeout(() => { if (launchCommandCopied.value === k) launchCommandCopied.value = '' }, 1500)
+  } catch { /* clipboard unavailable — no-op */ }
 }
 
 /** Write a model/effort pair only if the vendor can actually be told it. The
@@ -1508,6 +1535,146 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'help guide icon button symbol glyph legend reference sidebar pane stage status bar git plan rail 說明 教學 圖示 按鈕 符號 對照 對照表 圖例 這是什麼 狀態色 色點',
   },
 ])
+
+const settingsSearchTerms = computed(() => settingsSearchQuery.value.trim().toLowerCase().split(/\s+/).filter(Boolean))
+
+// Where each page sits in the sidebar: the search hits and the path above the
+// page read their labels from here.
+const SETTINGS_TAB_NAV: Partial<Record<Tab, { group: string; label: string }>> = {
+  general: { group: 'settings.nav.group.general', label: 'settings.nav.general' },
+  appearance: { group: 'settings.nav.group.general', label: 'settings.nav.appearance' },
+  language: { group: 'settings.nav.group.general', label: 'settings.nav.language' },
+  statusBadges: { group: 'settings.nav.group.general', label: 'settings.nav.statusBadges' },
+  layout: { group: 'settings.nav.group.general', label: 'settings.nav.layout' },
+  notifications: { group: 'settings.nav.group.general', label: 'settings.nav.notifications' },
+  voice: { group: 'settings.nav.group.general', label: 'settings.nav.voice' },
+  appLock: { group: 'settings.nav.group.general', label: 'settings.nav.appLock' },
+  accounts: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.accounts' },
+  localAccounts: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.localAccounts' },
+  cliAgents: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.cliAgents' },
+  agents: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.agents' },
+  analyzer: { group: 'settings.nav.group.accountsAgents', label: 'settings.nav.analyzer' },
+  security: { group: 'settings.nav.group.accountsAgents', label: 'guard.nav' },
+  webhooks: { group: 'settings.nav.group.accountsAgents', label: 'webhooks.nav' },
+  channels: { group: 'settings.nav.group.accountsAgents', label: 'channels.nav' },
+  mcp: { group: 'settings.nav.group.integration', label: 'settings.nav.mcp' },
+  skills: { group: 'settings.nav.group.integration', label: 'settings.nav.skills' },
+  prompts: { group: 'settings.nav.group.integration', label: 'settings.nav.prompts' },
+  memory: { group: 'settings.nav.group.integration', label: 'settings.nav.memory' },
+  credentials: { group: 'settings.nav.group.integration', label: 'settings.nav.credentials' },
+  cliExtensions: { group: 'settings.nav.group.integration', label: 'settings.nav.cliExtensions' },
+  'cross-device': { group: 'settings.nav.group.navidePlugins', label: 'settings.nav.crossDevice' },
+  extensions: { group: 'settings.nav.group.navidePlugins', label: 'settings.nav.extensions' },
+  marketplace: { group: 'settings.nav.group.navidePlugins', label: 'settings.nav.marketplace' },
+  keybindings: { group: 'settings.nav.group.system', label: 'settings.nav.keybindings' },
+  updates: { group: 'settings.nav.group.system', label: 'settings.nav.updates' },
+  help: { group: 'settings.nav.group.system', label: 'settings.nav.help' },
+}
+function settingsTabLabel(tab: Tab): string {
+  const nav = SETTINGS_TAB_NAV[tab]
+  return nav ? t(nav.label) : ''
+}
+
+// The section the last search hit jumped into, shown at the end of the path
+// until another page is opened.
+const settingsCrumbSection = ref('')
+watch(activeTab, () => { settingsCrumbSection.value = '' })
+const settingsCrumbs = computed(() => {
+  const nav = SETTINGS_TAB_NAV[activeTab.value]
+  if (!nav) return []
+  const group = t(nav.group)
+  const page = t(nav.label)
+  return [t('settings.nav.title'), ...(group === page ? [] : [group]), page, ...(settingsCrumbSection.value ? [settingsCrumbSection.value] : [])]
+})
+
+interface SettingsRowHit {
+  id: string
+  entry: SettingsRowEntry
+  title: string
+  path: string
+}
+// Single settings: every term has to appear in the row's title, description
+// or place; hits whose title holds every term come first.
+const settingsRowResults = computed<SettingsRowHit[]>(() => {
+  const terms = settingsSearchTerms.value
+  if (!terms.length) return []
+  const hits: Array<SettingsRowHit & { rank: number }> = []
+  SETTINGS_ROW_INDEX.forEach((entry, index) => {
+    const title = t(entry.title)
+    const page = settingsTabLabel(entry.tab)
+    const section = entry.section ? t(entry.section) : ''
+    const description = entry.description ? t(entry.description) : ''
+    const text = `${title} ${description} ${page} ${section}`.toLowerCase()
+    if (!terms.every((term) => text.includes(term))) return
+    const lowerTitle = title.toLowerCase()
+    hits.push({
+      id: `row-${index}`,
+      entry,
+      title,
+      path: section ? `${page} › ${section}` : page,
+      rank: terms.every((term) => lowerTitle.includes(term)) ? 0 : 1,
+    })
+  })
+  return hits
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, 8)
+    .map(({ rank: _rank, ...hit }) => hit)
+})
+
+/** `text` cut into runs, the ones matching a search term marked. */
+function settingsSearchHighlight(text: string): Array<{ text: string; hit: boolean }> {
+  const terms = settingsSearchTerms.value
+  const lower = text.toLowerCase()
+  if (!terms.length || lower.length !== text.length) return [{ text, hit: false }]
+  const marked = new Array<boolean>(text.length).fill(false)
+  for (const term of terms) {
+    for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + term.length)) {
+      marked.fill(true, at, at + term.length)
+    }
+  }
+  const runs: Array<{ text: string; hit: boolean }> = []
+  for (let i = 0; i < text.length; i++) {
+    const last = runs[runs.length - 1]
+    if (last && last.hit === marked[i]) last.text += text[i]
+    else runs.push({ text: text[i], hit: marked[i] })
+  }
+  return runs
+}
+
+// The row may not be there yet: a page that loads its data first renders its
+// rows a moment later, so look again for up to two seconds.
+function flashSettingsRow(title: string, tries = 0): void {
+  const page = [...document.querySelectorAll<HTMLElement>('.s-modal .s-body')].find((el) => el.offsetParent !== null)
+  const row = [...(page?.querySelectorAll<HTMLElement>('.setting-row') ?? [])]
+    .find((el) => el.querySelector('.setting-row-title')?.textContent?.trim().startsWith(title))
+  if (!row) {
+    if (tries < 20) setTimeout(() => flashSettingsRow(title, tries + 1), 100)
+    return
+  }
+  row.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+  row.classList.remove('setting-row--flash')
+  void row.offsetWidth
+  row.classList.add('setting-row--flash')
+  row.addEventListener('animationend', () => row.classList.remove('setting-row--flash'), { once: true })
+}
+
+// General's "reclaim idle CLIs" row points at the master switch it now sits under.
+function openAutoReclaimSetting(): void {
+  settingsCrumbSection.value = t('settings.section.resource-limits')
+  flashSettingsRow(t('settings.limits.auto-reclaim'))
+}
+
+async function openSettingsRowResult(hit: SettingsRowHit): Promise<void> {
+  settingsSearchQuery.value = ''
+  activeTab.value = hit.entry.tab
+  if (hit.entry.tab === 'cross-device') cloudSubtab.value = 'sync'
+  await nextTick()
+  settingsCrumbSection.value = hit.entry.section ? t(hit.entry.section) : ''
+  flashSettingsRow(hit.title)
+}
+
+const settingsSearchInputRef = ref<HTMLInputElement | null>(null)
+const settingsSearchShortcut = platformId() === 'darwin' ? '⌘F' : 'Ctrl+F'
 
 const settingsSearchResults = computed(() => {
   const q = settingsSearchQuery.value.trim().toLowerCase()
@@ -2475,6 +2642,12 @@ function onKeyDown(e: KeyboardEvent) {
       return
     }
   }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f' && !selectedCliKey.value) {
+    e.preventDefault()
+    settingsSearchInputRef.value?.focus()
+    settingsSearchInputRef.value?.select()
+    return
+  }
   if (e.key !== 'Escape') return
   if (e.defaultPrevented) return
   if (settingsInstallOpen.value) return
@@ -2987,27 +3160,45 @@ watch(activeTab, (tab) => {
 
           <div class="s-search-box">
             <input
+              ref="settingsSearchInputRef"
               v-model="settingsSearchQuery"
               class="s-search-input"
               type="search"
               :placeholder="$t('settings.search.placeholder')"
+              :aria-keyshortcuts="settingsSearchShortcut === '⌘F' ? 'Meta+F' : 'Control+F'"
               spellcheck="false"
               @keydown.escape="settingsSearchQuery = ''"
             />
-            <div v-if="settingsSearchQuery.trim()" class="s-search-results">
+            <kbd v-if="!settingsSearchQuery" class="s-search-kbd" aria-hidden="true">{{ settingsSearchShortcut }}</kbd>
+            <div v-if="settingsSearchQuery.trim()" class="s-search-results" data-testid="settings-search-results">
+              <template v-if="settingsRowResults.length">
+                <div class="s-search-heading">{{ $t('settings.search.group-settings', { n: settingsRowResults.length }) }}</div>
+                <button
+                  v-for="hit in settingsRowResults"
+                  :key="hit.id"
+                  class="s-search-result s-search-result--row"
+                  data-testid="settings-search-row"
+                  @click="openSettingsRowResult(hit)"
+                >
+                  <span class="s-search-result-title" v-truncate><template v-for="(run, i) in settingsSearchHighlight(hit.title)" :key="i"><mark v-if="run.hit" class="s-search-mark">{{ run.text }}</mark><template v-else>{{ run.text }}</template></template></span>
+                  <span class="s-search-result-path" v-truncate>{{ hit.path }}</span>
+                </button>
+              </template>
+              <div v-if="settingsSearchResults.length" class="s-search-heading">{{ $t('settings.search.group-pages', { n: settingsSearchResults.length }) }}</div>
               <button
                 v-for="item in settingsSearchResults"
                 :key="item.id"
                 class="s-search-result"
+                data-testid="settings-search-page"
                 @click="openSettingsSearchResult(item)"
               >
                 <span class="s-search-result-main">
-                  <span class="s-search-result-title" v-truncate>{{ item.title }}</span>
+                  <span class="s-search-result-title" v-truncate><template v-for="(run, i) in settingsSearchHighlight(item.title)" :key="i"><mark v-if="run.hit" class="s-search-mark">{{ run.text }}</mark><template v-else>{{ run.text }}</template></template></span>
                   <span class="s-search-result-group">{{ item.group }}</span>
                 </span>
                 <span class="s-search-result-summary">{{ item.summary }}</span>
               </button>
-              <div v-if="settingsSearchResults.length === 0" class="s-search-empty">
+              <div v-if="settingsSearchResults.length === 0 && settingsRowResults.length === 0" class="s-search-empty">
                 {{ $t('settings.search.no-results') }}
               </div>
             </div>
@@ -3194,6 +3385,12 @@ watch(activeTab, (tab) => {
         <!-- ── Content (close button + all tab bodies) ───────────────────── -->
         <div class="s-content">
           <button class="s-close" :inert="!!selectedCliKey" @click="requestCloseSettings" :title="$t('action.close-esc')">✕</button>
+          <nav v-if="settingsCrumbs.length" class="s-crumbs" :aria-label="$t('settings.search.path-label')" data-testid="settings-crumbs">
+            <template v-for="(crumb, i) in settingsCrumbs" :key="i">
+              <span v-if="i > 0" class="s-crumb-sep" aria-hidden="true">›</span>
+              <span class="s-crumb" :aria-current="i === settingsCrumbs.length - 1 ? 'location' : undefined" v-truncate>{{ crumb }}</span>
+            </template>
+          </nav>
 
         <!-- ── MCP TAB ───────────────────────────────────────────────────── -->
         <div v-show="activeTab === 'mcp'" class="s-body s-body--bleed s-body--wide mcp-body">
@@ -3916,6 +4113,16 @@ watch(activeTab, (tab) => {
                     <p>{{ $t('settings.cliLaunch.command-shadows-model') }}</p>
                     <p>{{ $t('settings.cliLaunch.command-shadows-resume') }}</p>
                   </div>
+                  <div class="launch-effective" data-testid="cli-launch-effective">
+                    <span class="launch-field-label">{{ $t('settings.cliLaunch.effective-label') }}</span>
+                    <div class="launch-effective-line">
+                      <code class="launch-effective-command" v-truncate>$ {{ effectiveLaunchCommand(row.agentKey) }}</code>
+                      <button type="button" class="launch-effective-copy" data-testid="cli-launch-effective-copy" @click="copyLaunchCommand(row.agentKey)">
+                        {{ launchCommandCopied === row.agentKey ? $t('settings.cliLaunch.effective-copied') : $t('settings.cliLaunch.effective-copy') }}
+                      </button>
+                    </div>
+                    <p class="ap-hint launch-effective-hint">{{ (launchCommands[row.agentKey] ?? '').trim() ? $t('settings.cliLaunch.effective-hint-custom') : $t('settings.cliLaunch.effective-hint', { permission: $t('settings.cliPermission.title') }) }}</p>
+                  </div>
 
                   <div class="launch-env-title">{{ $t('settings.cliLaunch.env-title') }}</div>
                   <table class="launch-env-table">
@@ -3988,7 +4195,10 @@ watch(activeTab, (tab) => {
                 </div>
               </li>
             </ul>
-            <p class="ap-hint">{{ $t('settings.cliLaunch.reserved-note', { list: reservedEnvKeyList }) }}</p>
+            <details class="launch-reserved" data-testid="cli-launch-reserved">
+              <summary>{{ $t('settings.cliLaunch.reserved-summary', { n: SPAWN_ENV_RESERVED_KEYS.length }) }}</summary>
+              <p class="ap-hint">{{ reservedEnvKeyList }}</p>
+            </details>
             <p class="ap-hint">{{ $t('settings.cliLaunch.restart-note') }}</p>
           </section>
           <section id="cli-panel-permissions" class="ap-section" data-settings-section="cli-agents-permissions">
@@ -4112,34 +4322,12 @@ watch(activeTab, (tab) => {
               <SettingRow
                 data-settings-section="general-idle-reclaim"
                 :title="$t('settings.general.idle-reclaim')"
-                :description="$t('settings.general.idle-reclaim-hint')"
+                :description="$t('settings.general.idle-reclaim-moved')"
               >
                 <template #control>
-                  <ToggleSwitch
-                    v-model="idleReclaimEnabledModel"
-                    :aria-label="$t('settings.general.idle-reclaim')"
-                  />
-                </template>
-              </SettingRow>
-
-              <SettingRow
-                v-if="idleReclaimEnabledModel"
-                data-settings-section="general-idle-reclaim-after"
-                :title="$t('settings.general.idle-reclaim-after')"
-                :description="$t('settings.general.idle-reclaim-after-hint')"
-              >
-                <template #control>
-                  <select
-                    :value="idleReclaimMinutesModel"
-                    @change="onIdleReclaimMinutesChange(($event.target as HTMLSelectElement).value)"
-                  >
-                    <option value="15">{{ $t('settings.general.idle-reclaim-15m') }}</option>
-                    <option value="30">{{ $t('settings.general.idle-reclaim-30m') }}</option>
-                    <option value="60">{{ $t('settings.general.idle-reclaim-1h') }}</option>
-                    <option value="180">{{ $t('settings.general.idle-reclaim-3h') }}</option>
-                    <option value="480">{{ $t('settings.general.idle-reclaim-8h') }}</option>
-                    <option value="never">{{ $t('settings.general.idle-reclaim-never') }}</option>
-                  </select>
+                  <button type="button" class="reclaim-now-btn" data-testid="general-idle-reclaim-open" @click="openAutoReclaimSetting">
+                    {{ $t('settings.general.idle-reclaim-open') }}
+                  </button>
                 </template>
               </SettingRow>
 
@@ -4472,7 +4660,12 @@ watch(activeTab, (tab) => {
             </SettingsCard>
           </SettingsSection>
 
-          <ResourceLimitsSection :backend="backend" />
+          <ResourceLimitsSection
+            v-model:idle-reclaim-enabled="idleReclaimEnabledModel"
+            :idle-reclaim-minutes="idleReclaimMinutesModel"
+            :backend="backend"
+            @update:idle-reclaim-minutes="onIdleReclaimMinutesChange"
+          />
 
           <SessionArchiveSection :backend="backend" />
 
@@ -5535,6 +5728,8 @@ watch(activeTab, (tab) => {
   color: var(--text-primary);
   font-size: var(--font-xs);
   padding: 0 10px;
+  /* Room for the shortcut hint at the right end. */
+  padding-right: 52px;
 }
 .s-search-input:focus {
   outline: none;
@@ -5546,7 +5741,9 @@ watch(activeTab, (tab) => {
   top: calc(100% + 8px);
   left: 0;
   z-index: calc(var(--z-modal) + 131);
-  width: min(420px, 78vw);
+  /* As wide as the search box: the sidebar scrolls, so anything wider is cut off. */
+  width: 100%;
+  box-sizing: border-box;
   max-height: min(420px, 64vh);
   overflow-y: auto;
   background: var(--bg-base);
@@ -5608,6 +5805,61 @@ watch(activeTab, (tab) => {
   font-size: var(--font-xs);
   color: var(--text-muted);
 }
+.s-search-kbd {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  padding: 0 5px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-2xs);
+  line-height: 16px;
+  pointer-events: none;
+}
+.s-search-heading {
+  padding: 6px 9px 4px;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.s-search-heading:not(:first-child) {
+  margin-top: 4px;
+  border-top: 1px solid var(--border-subtle, var(--border-default));
+  padding-top: 8px;
+}
+.s-search-result--row .s-search-result-title { display: block; }
+.s-search-result-path {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.s-search-mark {
+  background: var(--accent-subtle);
+  color: var(--accent-fg);
+  border-radius: 2px;
+}
+.s-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+  /* Clear of the close button in the top-right corner. */
+  padding: 12px 56px 0 22px;
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+}
+.s-crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-crumb[aria-current] { color: var(--text-secondary); }
+.s-crumb-sep { flex-shrink: 0; }
 
 /* ── Appearance tab ─────────────────────────────────────────────────────────── */
 .appearance-body { overflow-y: auto; padding: 18px 22px; }
@@ -5824,6 +6076,21 @@ watch(activeTab, (tab) => {
 .launch-warn p { margin: 0; }
 .launch-warn p + p { margin-top: 5px; }
 .launch-env-title { margin-top: 4px; font-size: var(--font-2xs); font-weight: 700; }
+.launch-effective { display: flex; flex-direction: column; gap: 4px; }
+.launch-effective-line {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding: 6px 6px 6px 10px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-default); background: var(--bg-muted);
+}
+.launch-effective-command {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--font-2xs); color: var(--text-primary);
+}
+.launch-effective-copy { flex-shrink: 0; font-size: var(--font-2xs); }
+.launch-effective-hint { margin: 0; }
+.launch-reserved { margin-bottom: 8px; font-size: var(--font-2xs); color: var(--text-secondary); }
+.launch-reserved summary { cursor: pointer; }
+.launch-reserved p { margin: 6px 0 0; overflow-wrap: anywhere; }
 .launch-env-table { width: 100%; border-collapse: collapse; }
 .launch-env-table th {
   font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary);

@@ -34,7 +34,9 @@ button reaches ``reclaim_now`` through ``resource_monitor.set_reclaim_idle``.
 Under pressure the window is also asked to close idle plugin web views,
 even when no pane is due (plan_054cc6 B12).
 
-Settings (ui_settings): ``agentTeam.resources.autoReclaim`` (default on),
+Settings (ui_settings): ``agentTeam.resources.autoReclaimIdlePanes`` (the
+master switch over this and the window's timed idle sweep, default on),
+``agentTeam.resources.autoReclaim`` (default on),
 ``agentTeam.resources.idleMinutes``, ``agentTeam.resources.maxLiveClisMode``,
 ``agentTeam.resources.maxLiveClis``.
 """
@@ -53,6 +55,8 @@ from . import resource_limits, resource_monitor
 
 log = logging.getLogger(__name__)
 
+#: The master switch: off stops this and the timed idle sweep in App.vue.
+AUTO_RECLAIM_ALL_KEY = "agentTeam.resources.autoReclaimIdlePanes"
 AUTO_RECLAIM_KEY = "agentTeam.resources.autoReclaim"
 IDLE_MINUTES_KEY = "agentTeam.resources.idleMinutes"
 MAX_LIVE_CLIS_KEY = "agentTeam.resources.maxLiveClis"
@@ -141,10 +145,15 @@ def _int(settings: Mapping[str, Any], key: str, default: int, low: int, high: in
     return value if low <= value <= high else default
 
 
+def _on(settings: Mapping[str, Any], key: str) -> bool:
+    """A switch that is on unless explicitly off."""
+    return settings.get(key) not in (False, 0, "0", "false")
+
+
 def config_of(settings: Mapping[str, Any]) -> Config:
     """The settings, each falling back to its default when unset or unreadable."""
     return Config(
-        enabled=settings.get(AUTO_RECLAIM_KEY) not in (False, 0, "0", "false"),
+        enabled=_on(settings, AUTO_RECLAIM_ALL_KEY) and _on(settings, AUTO_RECLAIM_KEY),
         idle_minutes=_int(settings, IDLE_MINUTES_KEY, IDLE_MINUTES_DEFAULT, IDLE_MINUTES_MIN, IDLE_MINUTES_MAX),
         max_live_clis=max_live_clis_of(settings),
     )

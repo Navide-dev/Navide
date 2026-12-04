@@ -1149,6 +1149,8 @@
       "spotlight": "Spotlight indexing",
       "spotlight-hint": "Spotlight already skips node_modules and Navide's own hidden folders, but it indexes build output (dist, out, build) and extra worktrees in your repos, which can keep it busy while agents build and test. Navide does not change this for you: add those folders under Spotlight's search privacy list yourself.",
       "spotlight-open": "Open Spotlight Settings",
+      "auto-reclaim": "Reclaim idle panes automatically",
+      "auto-reclaim-hint": "When off, no pane is reclaimed on its own, however long it sits idle or however short memory runs. You can still reclaim by hand. The focused pane, a pane awaiting your answer and a pane with a schedule are always kept.",
       "memory-reclaim": "Reclaim idle panes when memory runs short",
       "memory-reclaim-hint": "When memory stays tight for 2 minutes, or more CLIs are running than the limit below, Navide reclaims finished panes that have sat idle the longest — each becomes a card you resume with one click, never closed. A pane that is working, waiting for your answer, focused, running a loop or a schedule, or holding unsent text or queued messages is always kept.",
       "memory-reclaim-idle": "Idle for at least (minutes)",
@@ -1396,7 +1398,10 @@
           "summary": "Loops, retries, retry wait and sub-pipeline nesting"
         }
       },
-      "no-results": "No matching settings"
+      "no-results": "No matching settings",
+      "group-settings": "Settings ({n})",
+      "group-pages": "Pages ({n})",
+      "path-label": "Location"
     },
     "management": {
       "title": "Settings management",
@@ -2241,6 +2246,8 @@
       "confirm-close-workspace-hint": "Ask before the sidebar closes a workspace and ends its CLI panes.",
       "idle-reclaim": "Reclaim idle CLIs",
       "idle-reclaim-hint": "Ends idle CLIs to free memory, leaving each pane as a click-to-resume placeholder (never the focused pane, one awaiting your answer, or one with unsent text).",
+      "idle-reclaim-moved": "Set under “Reclaim idle panes automatically” in Resource limits.",
+      "idle-reclaim-open": "Open setting",
       "idle-reclaim-after": "Reclaim after",
       "idle-reclaim-after-hint": "How long a pane must go without agent output or a keystroke before it is reclaimed.",
       "idle-reclaim-15m": "15 minutes",
@@ -7736,6 +7743,11 @@
       "command-placeholder": "Leave empty to use the default",
       "command-shadows-model": "A launch command means you are writing the whole line, so Navide stops adding to it: the model and effort above, the permission-bypass flag and any per-pane argument are all left off. Clear this field to get them back.",
       "command-shadows-resume": "It also applies to a FRESH pane only. Rebuilding a pane, or restoring one after a restart, has to rebuild the resume command from the vendor's own syntax — so those panes launch on the default command, not this one. Navide cannot merge the two: it has no way to know where an id belongs inside a line you wrote.",
+      "effective-label": "Runs as",
+      "effective-copy": "Copy",
+      "effective-copied": "Copied",
+      "effective-hint": "The bypass flag follows {permission} below. A launch command typed above replaces this line.",
+      "effective-hint-custom": "Your launch command, run exactly as written.",
       "env-title": "Environment variables",
       "env-col-name": "Variable",
       "env-col-value": "Value",
@@ -7745,7 +7757,7 @@
       "env-value-placeholder": "Value",
       "env-reserved-chip": "Not passed through",
       "env-reserved-warn": "Navide manages this variable itself, so a value set here never reaches the CLI. You can still save it — it starts working the day Navide stops managing it.",
-      "reserved-note": "Variables Navide manages itself and will not pass through: {list}",
+      "reserved-summary": "{n} variables Navide manages itself, not passed to the CLI",
       "restart-note": "All of this is fixed into a pane when it starts. Changing anything here affects panes spawned afterwards; a pane already running keeps what it started with until it is rebuilt or restored."
     },
     "cliPermission": {
@@ -12827,7 +12839,9 @@
       "closed": "closed",
       "color": "Colour",
       "command": "Launch command",
-      "empty": "No agents yet. Add one from the Agents block of the ＋ menu.",
+      "empty": "Install Hermes Agent or OpenClaw, then add one from the Agents block of the ＋ menu. It shows up here.",
+      "empty-title": "No long-lived agents yet",
+      "empty-action": "Install from CLI Agents",
       "flags": "Model and flags",
       "flags-note": "Environment variables and the permission switch are shared with the CLI Agents page. The agent keeps its own keys.",
       "go-channels": "Open Settings → Channels",

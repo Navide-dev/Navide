@@ -1149,6 +1149,8 @@
       "spotlight": "Indexación de Spotlight",
       "spotlight-hint": "Spotlight ya omite node_modules y las carpetas ocultas de Navide, pero indexa la salida de compilación (dist, out, build) y los worktrees adicionales de tus repos, lo que puede mantenerlo ocupado mientras los agents compilan y prueban. Navide no cambia esto por ti: añade tú esas carpetas a la lista de privacidad de búsqueda de Spotlight.",
       "spotlight-open": "Abrir ajustes de Spotlight",
+      "auto-reclaim": "Recuperar paneles inactivos automáticamente",
+      "auto-reclaim-hint": "Desactivado, ningún panel se recupera por sí solo, por mucho que lleve inactivo o por poca memoria que quede. Puedes seguir recuperándolos a mano. El panel enfocado, uno que espera tu respuesta y uno con una programación se conservan siempre.",
       "memory-reclaim": "Recuperar paneles inactivos cuando falta memoria",
       "memory-reclaim-hint": "Si la memoria sigue escasa durante 2 minutos, o hay más CLI en marcha que el límite de abajo, Navide recupera los paneles terminados que llevan más tiempo inactivos: cada uno pasa a ser una tarjeta que reanudas con un clic, nunca se cierra. Un panel que está trabajando, espera tu respuesta, tiene el foco, ejecuta un bucle o una programación, o guarda texto sin enviar o mensajes en cola se conserva siempre.",
       "memory-reclaim-idle": "Inactivo al menos (minutos)",
@@ -1396,7 +1398,10 @@
           "summary": "Bucles, reintentos, espera entre reintentos y anidación de sub-pipelines"
         }
       },
-      "no-results": "No hay ajustes que coincidan"
+      "no-results": "No hay ajustes que coincidan",
+      "group-settings": "Ajustes ({n})",
+      "group-pages": "Páginas ({n})",
+      "path-label": "Ubicación"
     },
     "management": {
       "title": "Gestión de ajustes",
@@ -2241,6 +2246,8 @@
       "confirm-close-workspace-hint": "Preguntar antes de que la barra lateral cierre un espacio de trabajo y termine sus panes de CLI.",
       "idle-reclaim": "Liberar las CLI inactivas",
       "idle-reclaim-hint": "Termina las CLI inactivas para liberar memoria y deja cada pane como un marcador que se reanuda con un clic (nunca el pane enfocado, uno que espera tu respuesta o uno con texto sin enviar).",
+      "idle-reclaim-moved": "Se ajusta en «Recuperar paneles inactivos automáticamente», dentro de Límites de recursos.",
+      "idle-reclaim-open": "Abrir ajuste",
       "idle-reclaim-after": "Liberar tras",
       "idle-reclaim-after-hint": "Cuánto tiempo debe pasar un pane sin salida del agent ni pulsaciones de teclas antes de liberarlo.",
       "idle-reclaim-15m": "15 minutos",
@@ -7736,6 +7743,11 @@
       "command-placeholder": "Déjalo vacío para usar el predeterminado",
       "command-shadows-model": "Un comando de inicio significa que escribes la línea completa, así que Navide deja de añadirle cosas: el modelo y el esfuerzo de arriba, la opción para omitir permisos y cualquier argumento por pane quedan fuera. Vacía este campo para recuperarlos.",
       "command-shadows-resume": "Además, solo se aplica a un pane NUEVO. Reconstruir un pane, o restaurarlo tras un reinicio, obliga a reconstruir el comando de reanudación con la sintaxis propia del proveedor, así que esos panes se inician con el comando predeterminado, no con este. Navide no puede combinar los dos: no tiene forma de saber dónde va un id dentro de una línea que escribiste tú.",
+      "effective-label": "Se ejecuta como",
+      "effective-copy": "Copiar",
+      "effective-copied": "Copiado",
+      "effective-hint": "La opción de omitir permisos sigue a «{permission}», más abajo. Un comando de inicio escrito arriba sustituye esta línea.",
+      "effective-hint-custom": "Tu comando de inicio, ejecutado tal cual.",
       "env-title": "Variables de entorno",
       "env-col-name": "Variable",
       "env-col-value": "Valor",
@@ -7745,7 +7757,7 @@
       "env-value-placeholder": "Valor",
       "env-reserved-chip": "No se transmite",
       "env-reserved-warn": "Navide gestiona esta variable por sí mismo, así que un valor definido aquí nunca llega a la CLI. Puedes guardarlo igualmente: empezará a funcionar el día en que Navide deje de gestionarla.",
-      "reserved-note": "Variables que Navide gestiona por sí mismo y no transmite: {list}",
+      "reserved-summary": "{n} variables que gestiona Navide y no se pasan a la CLI",
       "restart-note": "Todo esto queda fijado en un pane al iniciarse. Cambiar algo aquí afecta a los panes que se creen después; un pane que ya está en ejecución conserva lo que tenía al iniciarse hasta que se reconstruya o restaure."
     },
     "cliPermission": {
@@ -12827,7 +12839,9 @@
       "closed": "cerrado",
       "color": "Color",
       "command": "Comando de inicio",
-      "empty": "Aún no hay agentes. Añade uno desde el bloque de agentes del menú ＋.",
+      "empty": "Instala Hermes Agent u OpenClaw y añade uno desde el bloque de agentes del menú ＋. Aparecerá aquí.",
+      "empty-title": "Aún no hay agentes permanentes",
+      "empty-action": "Instalar desde Agents de CLI",
       "flags": "Modelo y opciones",
       "flags-note": "Las variables de entorno y el interruptor de permisos se comparten con la página Agents de CLI. El agente guarda sus propias claves.",
       "go-channels": "Abrir Ajustes → Channels",

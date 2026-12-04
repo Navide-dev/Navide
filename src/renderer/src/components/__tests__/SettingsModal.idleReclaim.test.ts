@@ -13,11 +13,16 @@ const source = readFileSync(
   resolve(process.cwd(), 'src/renderer/src/components/SettingsModal.vue'),
   'utf8'
 )
+// The timer's own rows sit under the automatic-reclaim master switch.
+const limits = readFileSync(
+  resolve(process.cwd(), 'src/renderer/src/components/settings/ResourceLimitsSection.vue'),
+  'utf8'
+)
 
 describe('Settings › General reclaim rows', () => {
   it('offers every threshold down to the 15-minute floor', () => {
     for (const minutes of ['15', '30', '60', '180', '480']) {
-      expect(source).toContain(`<option value="${minutes}">`)
+      expect(limits).toContain(`<option value="${minutes}">`)
     }
   })
 
@@ -25,7 +30,7 @@ describe('Settings › General reclaim rows', () => {
   // soon as the user stops typing"; offering a shorter one in the UI would be
   // a control that silently does something else.
   it('offers nothing below the floor the logic clamps to', () => {
-    const offered = [...source.matchAll(/<option value="(\d+)">/g)].map((m) => Number(m[1]))
+    const offered = [...limits.matchAll(/<option value="(\d+)">/g)].map((m) => Number(m[1]))
     const thresholds = offered.filter((n) => n >= 15 && n <= 480)
     expect(Math.min(...thresholds)).toBe(15)
   })
@@ -33,8 +38,15 @@ describe('Settings › General reclaim rows', () => {
   // Every number in this select is a duration the logic clamps to a 15-minute
   // floor, so there is no number that means off — the way out has to be a word.
   it('offers a never option that is not a duration', () => {
-    expect(source).toContain('<option value="never">')
-    expect(source).toContain('settings.general.idle-reclaim-never')
+    expect(limits).toContain('<option value="never">')
+    expect(limits).toContain('settings.general.idle-reclaim-never')
+  })
+
+  it('points General at the master switch the timer now sits under', () => {
+    const row = source.slice(source.indexOf('data-settings-section="general-idle-reclaim"'))
+    expect(row).toContain("settings.general.idle-reclaim-moved")
+    expect(row).toContain('@click="openAutoReclaimSetting"')
+    expect(source).toContain("flashSettingsRow(t('settings.limits.auto-reclaim'))")
   })
 
   it('hides the reclaim-now row when the feature is switched off', () => {

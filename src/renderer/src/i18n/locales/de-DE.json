@@ -1149,6 +1149,8 @@
       "spotlight": "Spotlight-Indizierung",
       "spotlight-hint": "Spotlight überspringt bereits node_modules und die versteckten Ordner von Navide, indiziert aber Build-Ausgaben (dist, out, build) und zusätzliche Worktrees in Ihren Repos, was Spotlight beschäftigt halten kann, während Agents bauen und testen. Navide ändert das nicht für Sie: Fügen Sie diese Ordner selbst zur Datenschutzliste der Spotlight-Suche hinzu.",
       "spotlight-open": "Spotlight-Einstellungen öffnen",
+      "auto-reclaim": "Bereiche im Leerlauf automatisch zurückholen",
+      "auto-reclaim-hint": "Wenn aus, wird kein Bereich von selbst zurückgeholt, egal wie lange er untätig ist oder wie knapp der Speicher wird. Von Hand zurückholen geht weiterhin. Der fokussierte Bereich, einer, der auf Ihre Antwort wartet, und einer mit Zeitplan bleiben immer erhalten.",
       "memory-reclaim": "Untätige Bereiche bei Speicherknappheit zurückholen",
       "memory-reclaim-hint": "Bleibt der Speicher 2 Minuten lang knapp oder laufen mehr CLIs als unten erlaubt, holt Navide fertige Bereiche zurück, die am längsten untätig sind – jeder wird zu einer Karte, die du mit einem Klick fortsetzt, nie geschlossen. Ein Bereich, der arbeitet, auf deine Antwort wartet, fokussiert ist, eine Schleife oder einen Zeitplan hat oder ungesendeten Text bzw. wartende Nachrichten hält, bleibt immer.",
       "memory-reclaim-idle": "Mindestens untätig (Minuten)",
@@ -1396,7 +1398,10 @@
           "summary": "Schleifen, Wiederholungen, Wartezeit und Verschachtelung von Unter-Pipelines"
         }
       },
-      "no-results": "Keine passenden Einstellungen"
+      "no-results": "Keine passenden Einstellungen",
+      "group-settings": "Einstellungen ({n})",
+      "group-pages": "Seiten ({n})",
+      "path-label": "Aktueller Ort"
     },
     "management": {
       "title": "Einstellungsverwaltung",
@@ -2241,6 +2246,8 @@
       "confirm-close-workspace-hint": "Nachfragen, bevor die Seitenleiste einen Arbeitsbereich schließt und seine CLI-Bereiche beendet.",
       "idle-reclaim": "CLIs im Leerlauf freigeben",
       "idle-reclaim-hint": "Beendet CLIs im Leerlauf, um Arbeitsspeicher freizugeben, und lässt jeden Bereich als Platzhalter zum Fortsetzen per Klick (nie den fokussierten Bereich, einen, der auf Ihre Antwort wartet, oder einen mit nicht gesendetem Text).",
+      "idle-reclaim-moved": "Einstellbar unter „Bereiche im Leerlauf automatisch zurückholen“ in den Ressourcengrenzen.",
+      "idle-reclaim-open": "Einstellung öffnen",
       "idle-reclaim-after": "Freigeben nach",
       "idle-reclaim-after-hint": "Wie lange ein Bereich ohne Agent-Ausgabe oder Tastendruck bleiben muss, bevor er freigegeben wird.",
       "idle-reclaim-15m": "15 Minuten",
@@ -7736,6 +7743,11 @@
       "command-placeholder": "Leer lassen, um den Standard zu verwenden",
       "command-shadows-model": "Mit einem Startbefehl schreiben Sie die gesamte Zeile selbst, daher ergänzt Navide nichts mehr: Modell und Aufwand oben, das Flag zum Umgehen der Berechtigungen und jedes bereichsspezifische Argument entfallen. Leeren Sie dieses Feld, um sie zurückzubekommen.",
       "command-shadows-resume": "Er gilt außerdem nur für einen NEUEN Bereich. Beim Neuaufbau eines Bereichs oder beim Wiederherstellen nach einem Neustart muss der Fortsetzungsbefehl aus der Syntax des Herstellers neu gebildet werden – diese Bereiche starten daher mit dem Standardbefehl, nicht mit diesem. Navide kann beides nicht zusammenführen: Es kann nicht wissen, wohin eine ID in einer von Ihnen geschriebenen Zeile gehört.",
+      "effective-label": "Wird ausgeführt als",
+      "effective-copy": "Kopieren",
+      "effective-copied": "Kopiert",
+      "effective-hint": "Das Umgehungs-Flag folgt „{permission}“ weiter unten. Ein oben eingetragener Startbefehl ersetzt diese Zeile.",
+      "effective-hint-custom": "Ihr Startbefehl, genau so ausgeführt, wie er dasteht.",
       "env-title": "Umgebungsvariablen",
       "env-col-name": "Variable",
       "env-col-value": "Wert",
@@ -7745,7 +7757,7 @@
       "env-value-placeholder": "Wert",
       "env-reserved-chip": "Wird nicht weitergegeben",
       "env-reserved-warn": "Navide verwaltet diese Variable selbst, daher erreicht ein hier gesetzter Wert die CLI nie. Sie können ihn trotzdem speichern – er wirkt ab dem Tag, an dem Navide sie nicht mehr verwaltet.",
-      "reserved-note": "Variablen, die Navide selbst verwaltet und nicht weitergibt: {list}",
+      "reserved-summary": "{n} Variablen, die Navide selbst verwaltet und nicht an die CLI weitergibt",
       "restart-note": "All dies wird beim Start eines Bereichs festgelegt. Änderungen hier wirken sich auf danach gestartete Bereiche aus; ein bereits laufender Bereich behält seine Startwerte, bis er neu aufgebaut oder wiederhergestellt wird."
     },
     "cliPermission": {
@@ -12827,7 +12839,9 @@
       "closed": "geschlossen",
       "color": "Farbe",
       "command": "Startbefehl",
-      "empty": "Noch keine Agenten. Über den Agenten-Block im ＋-Menü hinzufügen.",
+      "empty": "Installieren Sie Hermes Agent oder OpenClaw und fügen Sie dann einen über den Agenten-Block im ＋-Menü hinzu. Er erscheint dann hier.",
+      "empty-title": "Noch keine dauerhaften Agenten",
+      "empty-action": "Unter CLI-Agents installieren",
       "flags": "Modell und Flags",
       "flags-note": "Umgebungsvariablen und der Berechtigungsschalter werden mit der Seite CLI-Agents geteilt. Der Agent verwaltet seine Schlüssel selbst.",
       "go-channels": "Einstellungen → Kanäle öffnen",

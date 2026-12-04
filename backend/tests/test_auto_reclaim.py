@@ -209,6 +209,29 @@ def test_switched_off_does_nothing_under_pressure_or_over_the_limit() -> None:
     assert windows.asked == [] and windows.reclaims == []
 
 
+
+@pytest.mark.parametrize("mode", [ar.MODE_AUTO, ar.MODE_MANUAL, ar.MODE_UNLIMITED])
+def test_the_master_switch_off_stops_every_mode(mode: str) -> None:
+    r, windows, clock = make(
+        [row("a", 1)],
+        settings={ar.AUTO_RECLAIM_ALL_KEY: False, ar.MAX_LIVE_CLIS_MODE_KEY: mode, ar.MAX_LIVE_CLIS_KEY: 1},
+        live=50,
+    )
+    rm._level = rm.CRITICAL
+    r.on_level(rm.CRITICAL, rm.NORMAL, None)
+    clock.now += 3600
+    assert asyncio.run(r.tick()) is None
+    assert windows.asked == [] and windows.reclaims == []
+
+
+def test_the_master_switch_on_changes_nothing() -> None:
+    base = {ar.IDLE_MINUTES_KEY: 25, ar.MAX_LIVE_CLIS_KEY: 12}
+    assert ar.config_of({**base, ar.AUTO_RECLAIM_ALL_KEY: True}) == ar.config_of(base)
+    assert ar.config_of(base).enabled is True
+    r, windows, _clock = make([row("a", 1)], settings={ar.AUTO_RECLAIM_ALL_KEY: True, ar.MAX_LIVE_CLIS_KEY: 1}, live=2)
+    asyncio.run(r.tick())
+    assert windows.reclaims == [("w1", ["a"], ar.REASON_LIMIT)]
+
 # ── which panes ──────────────────────────────────────────────────────────────
 
 def test_a_pane_a_schedule_sends_to_is_kept() -> None:

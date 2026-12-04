@@ -19,6 +19,7 @@ import {
   setResourceMonitor,
   setResourceSnapshot,
   setFocusedReclaimHours,
+  setAutoReclaimAll,
   setMemoryReclaim,
   setMemoryReclaimIdle,
   setMemoryReclaimMax,
@@ -57,14 +58,21 @@ import ToggleSwitch from './ToggleSwitch.vue'
  * Navide had before it) by default, and the backend fails open on anything it
  * cannot read — see composables/useResourceLimits.ts.
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   backend: Pick<ReturnType<typeof useBackend>, 'send'>
+  /** The timed idle sweep (App.vue): on/off and its threshold in minutes or 'never'. */
+  idleReclaimEnabled?: boolean
+  idleReclaimMinutes?: string
+}>(), { idleReclaimEnabled: true, idleReclaimMinutes: '30' })
+const emit = defineEmits<{
+  'update:idleReclaimEnabled': [on: boolean]
+  'update:idleReclaimMinutes': [minutes: string]
 }>()
 
 const { t } = useI18n()
 const {
   testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached, deferHeavyJobs,
-  memoryReclaim, memoryReclaimIdle, memoryReclaimMax, resourceMonitor, resourceSnapshot, resourceAlerts,
+  autoReclaimAll, memoryReclaim, memoryReclaimIdle, memoryReclaimMax, resourceMonitor, resourceSnapshot, resourceAlerts,
   fileTreeBatchSize, memoryReclaimMaxMode, pluginLimits,
 } = useResourceLimits()
 const { arenaMaxCandidates } = useArenaPrefs()
@@ -304,6 +312,58 @@ function onStuckChildValue(event: Event): void {
         </template>
       </SettingRow>
       <SettingRow
+        data-settings-section="limits-auto-reclaim"
+        :title="t('settings.limits.auto-reclaim')"
+        :description="t('settings.limits.auto-reclaim-hint')"
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="autoReclaimAll"
+            :aria-label="t('settings.limits.auto-reclaim')"
+            data-testid="limit-auto-reclaim-toggle"
+            @update:model-value="setAutoReclaimAll"
+          />
+        </template>
+      </SettingRow>
+      <div v-if="autoReclaimAll" class="rl-sub" data-testid="limit-auto-reclaim-details">
+      <SettingRow
+        data-settings-section="limits-idle-reclaim"
+        :title="t('settings.general.idle-reclaim')"
+        :description="t('settings.general.idle-reclaim-hint')"
+      >
+        <template #control>
+          <ToggleSwitch
+            :model-value="idleReclaimEnabled"
+            :aria-label="t('settings.general.idle-reclaim')"
+            data-testid="limit-idle-reclaim-toggle"
+            @update:model-value="(on: boolean) => emit('update:idleReclaimEnabled', on)"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        v-if="idleReclaimEnabled"
+        data-settings-section="limits-idle-reclaim-after"
+        :title="t('settings.general.idle-reclaim-after')"
+        :description="t('settings.general.idle-reclaim-after-hint')"
+      >
+        <template #control>
+          <select
+            class="nv-input"
+            :value="idleReclaimMinutes"
+            :aria-label="t('settings.general.idle-reclaim-after')"
+            data-testid="limit-idle-reclaim-after"
+            @change="emit('update:idleReclaimMinutes', ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="15">{{ t('settings.general.idle-reclaim-15m') }}</option>
+            <option value="30">{{ t('settings.general.idle-reclaim-30m') }}</option>
+            <option value="60">{{ t('settings.general.idle-reclaim-1h') }}</option>
+            <option value="180">{{ t('settings.general.idle-reclaim-3h') }}</option>
+            <option value="480">{{ t('settings.general.idle-reclaim-8h') }}</option>
+            <option value="never">{{ t('settings.general.idle-reclaim-never') }}</option>
+          </select>
+        </template>
+      </SettingRow>
+      <SettingRow
         data-settings-section="limits-memory-reclaim"
         :title="t('settings.limits.memory-reclaim')"
         :description="t('settings.limits.memory-reclaim-hint')"
@@ -384,6 +444,7 @@ function onStuckChildValue(event: Event): void {
           />
         </template>
       </SettingRow>
+      </div>
       <SettingRow
         data-settings-section="limits-evolve-reclaim"
         :title="t('settings.limits.evolve-reclaim')"
@@ -575,6 +636,9 @@ function onStuckChildValue(event: Event): void {
 
 <style scoped>
 .rl-hint { margin: 0 0 8px; font-size: var(--font-row-desc); color: var(--text-secondary); line-height: 1.4; }
+/* The rows the master switch governs sit indented under it, divided like the card's own rows. */
+.rl-sub > * + * { border-top: 1px solid var(--settings-card-divider, var(--border-muted)); }
+.rl-sub :deep(.setting-row) { padding-left: calc(var(--space-row-x) + 20px); }
 .rl-subhead { margin-top: 16px; }
 .rl-error { margin: 8px 0; font-size: var(--font-row-desc); color: var(--danger-fg); }
 .rl-detached { padding: 8px 12px 12px; }

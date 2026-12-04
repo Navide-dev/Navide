@@ -89,7 +89,8 @@ describe('launch overrides section', () => {
 
   it('derives the reserved list from the shared constant, not a second copy', () => {
     expect(source).toContain('SPAWN_ENV_RESERVED_KEYS.join')
-    expect(body).toContain("$t('settings.cliLaunch.reserved-note', { list: reservedEnvKeyList })")
+    expect(body).toContain("$t('settings.cliLaunch.reserved-summary', { n: SPAWN_ENV_RESERVED_KEYS.length })")
+    expect(body).toContain('{{ reservedEnvKeyList }}')
   })
 })
 

@@ -17,6 +17,7 @@ import ResourceLimitsSection from '../ResourceLimitsSection.vue'
 import { PLUGIN_LIMITS } from '../../../../../shared/limitSettings'
 import { createMockBackend } from '../../../composables/__tests__/mockBackend'
 import {
+  AUTO_RECLAIM_ALL_KEY,
   DEFER_HEAVY_JOBS_KEY,
   EVOLVE_RECLAIM_KEY,
   FOCUSED_RECLAIM_KEY,
@@ -28,6 +29,7 @@ import {
   TRACK_DETACHED_KEY,
   TEST_MAX_WORKERS_KEY,
   _resetResourceLimitsForTest,
+  autoReclaimAllOn,
 } from '../../../composables/useResourceLimits'
 import {
   RESOURCE_ALERTS_SETTING_KEY,
@@ -110,6 +112,41 @@ describe('Resource limits — evolve timeout reclaim', () => {
     await input.setValue('90')
     await input.trigger('change')
     expect(settingsGet(EVOLVE_RECLAIM_KEY, 0)).toBe(90)
+  })
+})
+
+// One switch over both automatic reclaims: the timed idle sweep and the
+// memory reclaim. On by default, writing nothing; off hides both paths' rows.
+describe('Resource limits — automatic reclaim master switch', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  it('is on by default, writes nothing, and shows both paths under it', () => {
+    const w = mountSection()
+    expect(w.get('[data-testid="limit-auto-reclaim-toggle"]').attributes('aria-checked')).toBe('true')
+    expect(settingsGet(AUTO_RECLAIM_ALL_KEY, 'unset')).toBe('unset')
+    expect(autoReclaimAllOn()).toBe(true)
+    const details = w.get('[data-testid="limit-auto-reclaim-details"]')
+    expect(details.find('[data-testid="limit-idle-reclaim-toggle"]').exists()).toBe(true)
+    expect(details.find('[data-testid="limit-memory-reclaim-toggle"]').exists()).toBe(true)
+  })
+
+  it('switching it off stores false, stops the sweep and hides both paths', async () => {
+    const w = mountSection()
+    await w.get('[data-testid="limit-auto-reclaim-toggle"]').trigger('click')
+    expect(settingsGet(AUTO_RECLAIM_ALL_KEY, 'unset')).toBe(false)
+    expect(autoReclaimAllOn()).toBe(false)
+    expect(w.find('[data-testid="limit-auto-reclaim-details"]').exists()).toBe(false)
+  })
+
+  it('hands the timed sweep settings back to the page that owns them', async () => {
+    const w = mountSection()
+    await w.get('[data-testid="limit-idle-reclaim-toggle"]').trigger('click')
+    expect(w.emitted('update:idleReclaimEnabled')).toEqual([[false]])
+    await w.get('[data-testid="limit-idle-reclaim-after"]').setValue('60')
+    expect(w.emitted('update:idleReclaimMinutes')).toEqual([['60']])
   })
 })
 
@@ -351,7 +388,9 @@ describe('Resource limits — placement', () => {
   it('sits in Settings → General', () => {
     const modal = readFileSync(resolve(here, '../../SettingsModal.vue'), 'utf8')
     const general = modal.slice(modal.indexOf(`v-show="activeTab === 'general'"`), modal.indexOf(`v-show="activeTab === 'appearance'"`))
-    expect(general).toContain('<ResourceLimitsSection :backend="backend"')
+    expect(general).toContain('<ResourceLimitsSection')
+    expect(general).toContain(':backend="backend"')
+    expect(general).toContain('v-model:idle-reclaim-enabled="idleReclaimEnabledModel"')
   })
 
   it.each(['en-US', 'zh-TW', 'ja-JP'] as const)('has its strings in %s', (locale) => {
