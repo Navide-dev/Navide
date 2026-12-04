@@ -44,6 +44,9 @@ DEFAULT_PER_DAY = 0
 #: The defaults before the user could lift them: a trigger still on both is
 #: moved to the new defaults once (migration 6).
 _OLD_DEFAULTS = (6, 20)
+#: How "no limit" (0) is stored. 0.2.53 and older read the stored number as a
+#: plain cap, where 0 refuses every request; this one never runs out.
+STORED_NO_LIMIT = 2**31 - 1
 #: A trigger that receives at least burst_bound(per_minute) requests within
 #: BURST_WINDOW_S is paused and the user told, whatever its own limits say.
 BURST_WINDOW_S = 60.0
@@ -151,6 +154,21 @@ def _lift_old_defaults(cur: sqlite3.Cursor) -> None:
     )
 
 
+def _stored_limit(value: int) -> int:
+    return STORED_NO_LIMIT if value == 0 else value
+
+
+def _read_limit(value: int) -> int:
+    return 0 if value >= STORED_NO_LIMIT else value
+
+
+def _store_no_limit_readably(cur: sqlite3.Cursor) -> None:
+    """v7: a 0 ("no limit") already stored becomes STORED_NO_LIMIT, so an older
+    app that reads the column as a cap does not refuse every request."""
+    for column in ("per_minute", "per_day"):
+        cur.execute(f"UPDATE webhook_triggers SET {column} = ? WHERE {column} = 0", (STORED_NO_LIMIT,))
+
+
 def burst_bound(per_minute: int) -> int:
     """Requests within BURST_WINDOW_S that mark a trigger as flooded."""
     return max(BURST_MIN, BURST_FACTOR * per_minute)
@@ -197,8 +215,8 @@ def _public(row: sqlite3.Row) -> dict[str, Any]:
         "pipeline_id": row["pipeline_id"],
         "kind": row["kind"],
         "enabled": bool(row["enabled"]),
-        "per_minute": row["per_minute"],
-        "per_day": row["per_day"],
+        "per_minute": _read_limit(row["per_minute"]),
+        "per_day": _read_limit(row["per_day"]),
         "no_gate_ack": bool(row["no_gate_ack"]),
         "unattended": bool(row["unattended"]),
         "approval_timeout_min": row["approval_timeout_min"],
@@ -240,6 +258,7 @@ class WebhookStore:
         db.migrate(_COMPONENT, 4, _add_forms)
         db.migrate(_COMPONENT, 5, _add_run_sessions)
         db.migrate(_COMPONENT, 6, _lift_old_defaults)
+        db.migrate(_COMPONENT, 7, _store_no_limit_readably)
 
     def create(
         self,
@@ -262,7 +281,7 @@ class WebhookStore:
                 " per_minute, per_day, no_gate_ack, approval_timeout_min, created_at, updated_at, deleted_at)"
                 " VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, NULL)",
                 (trigger_id, name.strip(), workspace, pipeline_id, kind, hash_token(token),
-                 per_minute, per_day, int(no_gate_ack), approval_timeout_min, now, now),
+                 _stored_limit(per_minute), _stored_limit(per_day), int(no_gate_ack), approval_timeout_min, now, now),
             )
             row = cur.execute("SELECT * FROM webhook_triggers WHERE id = ?", (trigger_id,)).fetchone()
         return _public(row), token
@@ -332,7 +351,7 @@ class WebhookStore:
                per_minute, per_day, approval_timeout_min)
         self._update_live(
             trigger_id, "per_minute = ?, per_day = ?, approval_timeout_min = ?",
-            per_minute, per_day, approval_timeout_min,
+            _stored_limit(per_minute), _stored_limit(per_day), approval_timeout_min,
         )
 
     def set_unattended(self, trigger_id: str, unattended: bool) -> None:

@@ -240,6 +240,47 @@ def _add_lookup_indexes(cur: sqlite3.Cursor) -> None:
     )
 
 
+#: Rows 0.2.53 and older keep; they prune everything past it on every append.
+LEGACY_KEPT_ROWS = 500
+_DELETE_PERMIT_TABLE = "agent_message_log_delete_permit"
+
+
+def _guard_rows_from_old_prune(cur: sqlite3.Cursor) -> None:
+    """v8: rows past the newest LEGACY_KEPT_ROWS survive an older app.
+
+    0.2.53 and older keep only the newest 500 rows and delete the rest on
+    every append, so going back to one would erase everything this version
+    kept by retention instead. The trigger lives in the database file, so it
+    runs under the old app too: it skips the delete of any row with at least
+    LEGACY_KEPT_ROWS newer rows (the rows an old app cannot show anyway)
+    unless the permit row is present. This store's own deletes (retention,
+    clear) write the permit inside their transaction, so they are unaffected;
+    an old app's clear still removes what it shows.
+    """
+    cur.execute(f"CREATE TABLE IF NOT EXISTS {_DELETE_PERMIT_TABLE} (id INTEGER PRIMARY KEY CHECK (id = 1))")
+    cur.execute(
+        "CREATE TRIGGER IF NOT EXISTS agent_message_log_keep_hidden_rows"
+        " BEFORE DELETE ON agent_message_log"
+        f" WHEN NOT EXISTS (SELECT 1 FROM {_DELETE_PERMIT_TABLE})"
+        " AND (SELECT COUNT(*) FROM (SELECT 1 FROM agent_message_log AS newer"
+        "  WHERE (newer.created_at, newer.seq) > (OLD.created_at, OLD.seq)"
+        f"  LIMIT {LEGACY_KEPT_ROWS})) >= {LEGACY_KEPT_ROWS}"
+        " BEGIN SELECT RAISE(IGNORE); END"
+    )
+
+
+def _delete_permitted(cur: sqlite3.Cursor, sql: str, params: tuple[Any, ...] = ()) -> int:
+    """Run one DELETE on agent_message_log past the v8 guard; returns rows deleted.
+
+    Call inside the caller's transaction: a failure rolls the permit back too.
+    """
+    cur.execute(f"INSERT OR IGNORE INTO {_DELETE_PERMIT_TABLE} (id) VALUES (1)")
+    cur.execute(sql, params)
+    deleted = cur.rowcount if cur.rowcount > 0 else 0
+    cur.execute(f"DELETE FROM {_DELETE_PERMIT_TABLE}")
+    return deleted
+
+
 def parse_cursor(value: Any) -> tuple[int, int] | None:
     """A ``before`` cursor (``"<created_at>:<seq>"``) as a tuple, or None."""
     if not value:
@@ -351,6 +392,7 @@ class AgentMessageLog:
         self._db.migrate(_COMPONENT, 5, _add_threading)
         self._db.migrate(_COMPONENT, 6, _add_workspaces)
         self._db.migrate(_COMPONENT, 7, _add_lookup_indexes)
+        self._db.migrate(_COMPONENT, 8, _guard_rows_from_old_prune)
         self._seq = self._read_max_seq()
 
     def _read_max_seq(self) -> int:
@@ -461,14 +503,13 @@ class AgentMessageLog:
             try:
                 with self._db.transaction() as cur:
                     if keep:
-                        cur.execute(
+                        return _delete_permitted(
+                            cur,
                             "DELETE FROM agent_message_log WHERE status NOT IN"
                             f" ({', '.join('?' * len(keep))})",
                             tuple(keep),
                         )
-                    else:
-                        cur.execute("DELETE FROM agent_message_log")
-                    return cur.rowcount if cur.rowcount > 0 else 0
+                    return _delete_permitted(cur, "DELETE FROM agent_message_log")
             except sqlite3.Error as err:
                 log.warning("agent message log clear failed: %s", err)
                 return 0
@@ -716,13 +757,13 @@ class AgentMessageLog:
         with self._lock:
             try:
                 with self._db.transaction() as cur:
-                    cur.execute(
+                    return _delete_permitted(
+                        cur,
                         "DELETE FROM agent_message_log WHERE uid IN"
                         " (SELECT uid FROM agent_message_log WHERE created_at < ?"
                         "  ORDER BY created_at, seq LIMIT ?)",
                         (cutoff, max(1, int(batch))),
                     )
-                    return cur.rowcount if cur.rowcount > 0 else 0
             except sqlite3.Error as err:
                 log.warning("agent message log purge failed: %s", err)
                 return 0
