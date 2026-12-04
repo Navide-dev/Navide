@@ -29,6 +29,7 @@ import asyncio
 import json
 import re
 import sqlite3
+import time
 from functools import partial
 from typing import Any
 
@@ -113,6 +114,26 @@ def _drop_daily_totals(cur: sqlite3.Cursor) -> None:
     cur.execute("UPDATE kv SET value = ? WHERE key = ?", (_dumps(kept), SETTINGS_KEY))
 
 
+#: Daily caps this version no longer applies by default. 0.2.53 and older fill
+#: a key left out with their own default (24, 288 and 300 runs a day) and read
+#: None as "off", so they are stored as None unless the user set a number.
+_LIFTED_CAPS: dict[str, None] = {"max_runs_per_day": None, "agent_max_runs_per_day": None, "agent_runs_per_day": None}
+
+
+def _store_lifted_caps(cur: sqlite3.Cursor) -> None:
+    """v7: write the lifted caps out as None, so an older app does not put its
+    old daily caps back. A number the user chose is kept."""
+    row = cur.execute("SELECT value FROM kv WHERE key = ?", (SETTINGS_KEY,)).fetchone()
+    stored = _loads_or(row[0], None) if row is not None else None
+    settings = {**_LIFTED_CAPS, **(stored if isinstance(stored, dict) else {})}
+    settings["agent_runs_per_day"] = None
+    cur.execute(
+        "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)"
+        " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (SETTINGS_KEY, _dumps(settings), int(time.time() * 1000)),
+    )
+
+
 def _drop_auto_expiry(cur: sqlite3.Cursor) -> None:
     """Agents' periodic jobs no longer expire by age: drop the expiry stamped
     in each owner (a date, or null where the user chose to keep the job).
@@ -177,6 +198,7 @@ class SchedulerStore:
         db.migrate(_COMPONENT, 4, _drop_default_run_caps)
         db.migrate(_COMPONENT, 5, _drop_daily_totals)
         db.migrate(_COMPONENT, 6, _drop_auto_expiry)
+        db.migrate(_COMPONENT, 7, _store_lifted_caps)
 
     # ── sync bodies (always called through to_thread) ────────────────────
 
@@ -345,7 +367,7 @@ class SchedulerStore:
         return stored if isinstance(stored, dict) else {}
 
     async def set_settings(self, settings: dict[str, Any], now: int) -> None:
-        await asyncio.to_thread(partial(self.db.kv_set, SETTINGS_KEY, settings, now=now))
+        await asyncio.to_thread(partial(self.db.kv_set, SETTINGS_KEY, {**_LIFTED_CAPS, **settings}, now=now))
 
     async def get_creations(self) -> dict[str, Any]:
         stored = await asyncio.to_thread(self.db.kv_get, CREATIONS_KEY, None)

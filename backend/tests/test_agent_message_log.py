@@ -315,7 +315,7 @@ def test_clear_failure_is_swallowed_and_leaves_the_rows_in_place(log, monkeypatc
 def test_a_fresh_database_migrates_straight_to_the_current_schema(tmp_path):
     db = Database(tmp_path / "navide.db")
     AgentMessageLog(db=db)
-    assert db.schema_version("agent_message_log") == 7
+    assert db.schema_version("agent_message_log") == 8
     with db.transaction() as cur:
         columns = {
             r["name"] for r in cur.execute("PRAGMA table_info(agent_message_log)").fetchall()
@@ -343,7 +343,7 @@ def test_an_existing_v1_database_upgrades_and_backfills_seq(tmp_path):
             )
 
     store = AgentMessageLog(db=db)
-    assert db.schema_version("agent_message_log") == 7
+    assert db.schema_version("agent_message_log") == 8
     with db.transaction() as cur:
         seqs = {
             r["uid"]: r["seq"]
@@ -460,7 +460,7 @@ def test_a_live_v3_database_upgrades_in_place_without_losing_anything(tmp_path):
     store = AgentMessageLog(db=db)
     rows = store.tail()
 
-    assert db.schema_version("agent_message_log") == 7
+    assert db.schema_version("agent_message_log") == 8
     assert [r["uid"] for r in rows] == ["v3:1", "v3:2"]
     assert [r["content"] for r in rows] == ["kept v3:1", "kept v3:2"]
     assert [r["sender_agent"] for r in rows] == ["claude", "claude"]
@@ -479,7 +479,7 @@ def test_reopening_an_upgraded_database_does_not_rerun_the_column_step(tmp_path)
 
     reopened = AgentMessageLog(db=db)  # must not raise
 
-    assert db.schema_version("agent_message_log") == 7
+    assert db.schema_version("agent_message_log") == 8
     assert [r["kind"] for r in reopened.tail()] == ["notice"]
 
 
@@ -564,7 +564,7 @@ def test_rows_written_before_v5_have_no_threading(tmp_path):
     store = AgentMessageLog(db=db)
     rows = store.tail()
 
-    assert db.schema_version("agent_message_log") == 7
+    assert db.schema_version("agent_message_log") == 8
     assert [r["uid"] for r in rows] == ["v4:1"]
     assert rows[0]["content"] == "kept"
     assert rows[0]["kind"] == "notice"
@@ -813,6 +813,6 @@ def test_rows_written_before_v6_belong_to_no_workspace(tmp_path):
 
     rows = AgentMessageLog(db=db).tail()
 
-    assert db.schema_version("agent_message_log") == 7
+    assert db.schema_version("agent_message_log") == 8
     assert rows[0]["content"] == "kept"
     assert rows[0]["sender_workspace"] is None and rows[0]["recipient_workspace"] is None

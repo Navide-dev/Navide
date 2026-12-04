@@ -447,7 +447,7 @@ async def test_v5_database_drops_the_auto_expiry_and_keeps_every_job_running(tmp
                  '{"next_run_at":%d}' % (int(T0 * 1000) + 10 * MINUTE), json.dumps(who)),
             )
     service = SchedulerService(SchedulerStore(db), clock=Clock(), bridge=Bridge())
-    assert db.schema_version("scheduler") == 6
+    assert db.schema_version("scheduler") == 7
     for job_id, _enabled, who in rows:
         stored = await service.store.get_job(job_id)
         assert stored["enabled"] is True and "expires_at" not in stored["owner"], job_id
