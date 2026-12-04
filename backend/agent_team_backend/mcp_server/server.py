@@ -10401,9 +10401,86 @@ def _redact_foreign_job(job: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+#: The most characters of JSON one scheduler_list answer may hold. MCP clients
+#: refuse a tool result past their output cap (12-04: 1,017 jobs came back as
+#: 907K characters and a pane got an error instead of a list), so a longer
+#: answer is cut and says so.
+SCHEDULER_LIST_MAX_CHARS = 60_000
+
+_SCHEDULER_LIST_HINT = (
+    "Truncated: more jobs match than fit in one answer. Pass scope=\"current\" "
+    "(this workspace only), enabled_only=true or a smaller limit, or call again "
+    "with cursor=next_cursor for the next page."
+)
+
+
+def _scheduler_list_page(
+    result: dict[str, Any], jobs: list[dict[str, Any]], start: int, limit: int | None
+) -> dict[str, Any]:
+    """Page ``jobs`` from ``start``: at most ``limit`` rows and never more than
+    SCHEDULER_LIST_MAX_CHARS of JSON. A cut page carries total, truncated,
+    next_cursor (when rows remain) and hint; an uncut one keeps the plain shape."""
+    rows = jobs[start:] if limit is None else jobs[start:start + limit]
+    cut = {"total": len(jobs), "truncated": True, "next_cursor": str(len(jobs)), "hint": _SCHEDULER_LIST_HINT}
+    room = SCHEDULER_LIST_MAX_CHARS - len(json.dumps({**result, "jobs": [], **cut}, default=str))
+    kept: list[dict[str, Any]] = []
+    for job in rows:
+        size = len(json.dumps(job, default=str)) + 2  # the separator ", "
+        if size > room:
+            if not kept:
+                # One job alone is too big (action text runs to 64 KiB): shorten
+                # its text rather than leave a page no cursor can get past.
+                kept.append(_shorten_job_text(job, room))
+            break
+        room -= size
+        kept.append(job)
+    page = {**result, "jobs": kept}
+    end = start + len(kept)
+    if start == 0 and end == len(jobs):
+        return page
+    page.update(total=len(jobs), truncated=end < len(jobs))
+    if end < len(jobs):
+        page.update(next_cursor=str(end), hint=_SCHEDULER_LIST_HINT)
+    return page
+
+
+def _shorten_job_text(job: dict[str, Any], room: int) -> dict[str, Any]:
+    """``job`` with its action text / task cut until it fits in ``room``
+    characters of JSON, marked `text_truncated: true`."""
+    action = dict(job.get("action") or {})
+    short = {**job, "action": action, "text_truncated": True}
+    while len(json.dumps(short, default=str)) > room:
+        longest = max(("text", "task"), key=lambda key: len(str(action.get(key) or "")))
+        if not action.get(longest):
+            break
+        action[longest] = action[longest][: len(action[longest]) // 2]
+    return short
+
+
 @server.tool()
-async def scheduler_list(ctx: Context) -> dict[str, Any]:
+async def scheduler_list(
+    ctx: Context,
+    scope: str = "all",
+    enabled_only: bool = False,
+    limit: int | None = None,
+    cursor: str | None = None,
+) -> dict[str, Any]:
     """List Navide's scheduled jobs. Returns {ok, jobs, now}.
+
+    Optional filters (with none, every job is listed):
+      scope — "all" (default): every workspace's jobs; "current": only jobs
+        aimed at your own workspace (pane callers only), which leaves out the
+        redacted rows below.
+      enabled_only — true lists only enabled jobs.
+      limit — at most this many jobs (1 or more).
+      cursor — the next_cursor of an earlier answer, for the next page.
+    `limits` always counts every job, whatever the filters.
+
+    One answer holds at most about 60,000 characters. When more jobs match
+    than fit (or than `limit`), the answer is cut and adds total (how many
+    match), truncated: true, next_cursor (when jobs remain) and hint: narrow
+    the list with scope="current" / enabled_only, or call again with
+    cursor=next_cursor. With many jobs, start with scope="current".
 
     Every job is listed, including ones you may not change: `editable` says
     whether you may (you may change only jobs you created), `owner` says who
@@ -10429,16 +10506,33 @@ async def scheduler_list(ctx: Context) -> dict[str, Any]:
         caller = _resolve_caller(ctx)
     except CallerUnknown as err:
         return {"ok": False, "error": str(err)}
+    if scope not in ("all", "current"):
+        return {"ok": False, "error": 'scope must be "all" or "current"'}
+    if scope == "current" and caller.kind != "pane":
+        return {"ok": False, "error": 'scope "current" needs a pane caller; pass scope "all"'}
+    if limit is not None and limit < 1:
+        return {"ok": False, "error": "limit must be 1 or more"}
+    start = 0
+    if cursor is not None:
+        if not cursor.isdigit():
+            return {"ok": False, "error": "cursor must be a next_cursor from an earlier answer"}
+        start = int(cursor)
     actor = _scheduler_actor(caller)
     result = await _scheduler_service().list()
     result["jobs"] = [{**job, "editable": may_change(actor, job)} for job in result["jobs"]]
     result["limits"]["yours_enabled"] = sum(
         1 for job in result["jobs"] if job["editable"] and job["enabled"]
     )
-    result["jobs"] = [
-        _redact_foreign_job(job) if _foreign_job(caller, job) else job for job in result["jobs"]
-    ]
-    return result
+    jobs = []
+    for job in result["jobs"]:
+        if enabled_only and not job["enabled"]:
+            continue
+        if _foreign_job(caller, job):
+            if scope == "current":
+                continue
+            job = _redact_foreign_job(job)
+        jobs.append(job)
+    return _scheduler_list_page(result, jobs, start, limit)
 
 
 @server.tool()
