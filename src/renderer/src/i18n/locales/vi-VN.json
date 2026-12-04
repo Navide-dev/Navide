@@ -627,6 +627,8 @@
       "clipboard-send-failed-all": "Nội dung dán không tới được {pane} — {chars} ký tự bị mất trên đường đi",
       "open-file-failed": "Không mở được {file} — trình soạn thảo không phản hồi",
       "unofficial-cli": "{cli} trong khung {pane} không phải phiên bản chính thức và có thể không hoạt động đúng.",
+      "startup-not-found": "Không tìm thấy {cli}. Hãy kiểm tra xem đã cài đặt chưa.",
+      "startup-busy": "Hệ thống đang bận nên bước kiểm tra khởi động {cli} bị quá thời gian. Hãy thử lại sau giây lát.",
       "idle-reclaimed": "Đã thu hồi {count} pane CLI đang rảnh để giải phóng bộ nhớ — nhấp vào thẻ “Nhấp để tiếp tục” trong pane để đưa nó trở lại",
       "click-to-resume": "Nhấp để tiếp tục",
       "interrupted-at-launch": "Đang làm việc lúc khởi động lại",

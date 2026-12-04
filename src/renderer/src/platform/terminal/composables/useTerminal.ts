@@ -560,6 +560,10 @@ interface UseTerminalOptions {
    *  named after (a same-named program from someone else). Reported rather
    *  than shown here, like onClipboardFailure: the pane owns i18n and toasts. */
   onUnofficialCli?: () => void
+  /** The words for a startup check that stopped the spawn (the CLI is not
+   *  installed, the system was too busy to check), keyed by the backend's
+   *  `reason`. Undefined keeps the backend's message. The pane owns i18n. */
+  describeStartupFailure?: (reason: string, details: Record<string, unknown>) => string | undefined
   /** Vendor-specific terminal behavior is supplied by the plugin-shell owner. */
   agentProfileFor?: TerminalAgentProfileResolver
 }
@@ -715,6 +719,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     terminalSpecFor(agentKey, opts?.agentProfileFor)
   // spawn() takes its own `opts`, which shadows this one inside it.
   const onUnofficialCli = opts?.onUnofficialCli
+  const describeStartupFailure = opts?.describeStartupFailure
 
   const term = new Terminal({
     // Option+drag forces normal text selection even while a TUI has mouse
@@ -3202,7 +3207,12 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         activeCreateGeneration = null
         void requestCreateCancel(createGeneration)
         status.value = 'error'
-        error.value = resp.error?.message ?? 'spawn failed'
+        const failureDetails = (resp.error?.details ?? {}) as Record<string, unknown>
+        const failureReason = typeof failureDetails.reason === 'string' ? failureDetails.reason : ''
+        const described = failureReason ? describeStartupFailure?.(failureReason, failureDetails) : undefined
+        error.value = described ?? resp.error?.message ?? 'spawn failed'
+        // The backend's own wording still reaches a bug report.
+        if (described && resp.error?.message) diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${resp.error.message}`, 'warning')
         term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
         const binaryPath = String(resp.error?.details?.binary_path ?? '')
         if (binaryPath && !error.value.includes(binaryPath)) {

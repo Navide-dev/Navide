@@ -627,6 +627,8 @@
       "clipboard-send-failed-all": "O conteúdo colado nunca chegou a {pane}: {chars} caracteres se perderam no caminho",
       "open-file-failed": "Não foi possível abrir {file}: o editor não respondeu",
       "unofficial-cli": "O {cli} do painel {pane} não é a versão oficial e pode não funcionar corretamente.",
+      "startup-not-found": "{cli} não foi encontrado. Verifique se ele está instalado.",
+      "startup-busy": "O sistema está ocupado e a verificação de inicialização do {cli} demorou demais. Tente novamente em instantes.",
       "idle-reclaimed": "{count} pane de CLI ocioso foi liberado para liberar memória: clique no cartão “Clique para retomar” do pane para trazê-lo de volta | {count} panes de CLI ociosos foram liberados para liberar memória: clique no cartão “Clique para retomar” de um pane para trazê-lo de volta",
       "click-to-resume": "Clique para retomar",
       "interrupted-at-launch": "Trabalhando na reinicialização",

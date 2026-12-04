@@ -627,6 +627,8 @@
       "clipboard-send-failed-all": "Das Eingefügte hat {pane} nie erreicht – {chars} Zeichen gingen unterwegs verloren",
       "open-file-failed": "{file} konnte nicht geöffnet werden – der Editor hat nicht reagiert",
       "unofficial-cli": "{cli} in „{pane}“ ist nicht die offizielle Version und funktioniert möglicherweise nicht richtig.",
+      "startup-not-found": "{cli} wurde nicht gefunden. Prüfen Sie, ob es installiert ist.",
+      "startup-busy": "Das System ist ausgelastet, die Startprüfung von {cli} hat zu lange gedauert. Versuchen Sie es gleich noch einmal.",
       "idle-reclaimed": "{count} CLI-Bereich im Leerlauf freigegeben, um Arbeitsspeicher freizumachen – klicken Sie im Bereich auf die Karte „Zum Fortsetzen klicken“, um ihn zurückzuholen | {count} CLI-Bereiche im Leerlauf freigegeben, um Arbeitsspeicher freizumachen – klicken Sie in einem Bereich auf die Karte „Zum Fortsetzen klicken“, um ihn zurückzuholen",
       "click-to-resume": "Zum Fortsetzen klicken",
       "interrupted-at-launch": "Beim Neustart aktiv",

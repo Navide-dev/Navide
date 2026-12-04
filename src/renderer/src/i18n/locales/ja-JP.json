@@ -627,6 +627,8 @@
       "clipboard-send-failed-all": "貼り付けた内容が {pane} に届きませんでした。{chars} 文字が送信中に失われました",
       "open-file-failed": "{file} を開けませんでした。エディターが応答しませんでした",
       "unofficial-cli": "「{pane}」の {cli} は公式版ではないため、正しく動作しない可能性があります。",
+      "startup-not-found": "{cli} が見つかりません。インストールされているか確認してください。",
+      "startup-busy": "システムが混み合っているため、{cli} の起動チェックがタイムアウトしました。少し待ってからもう一度お試しください。",
       "idle-reclaimed": "メモリを解放するため、待機中の CLI ペイン {count} 個を休止しました。各ペインの「クリックして再開」カードから再開できます",
       "click-to-resume": "クリックして再開",
       "interrupted-at-launch": "再起動時に作業中",

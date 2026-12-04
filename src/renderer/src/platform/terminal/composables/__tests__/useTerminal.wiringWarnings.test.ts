@@ -152,4 +152,38 @@ describe('useTerminal — wiring warnings from the create ack', () => {
     expect(mock.sent.some((r) => r.type === 'client.diagnostic' && String(r.payload.message).includes(note))).toBe(true)
     scope.stop()
   })
+  // 12-05 Windows report: under load an installed claude.cmd was reported as
+  // "startup probe failed: executable not found (claude)". The [error] line
+  // stays in the pane — the spawn did fail — but in the user's words, chosen
+  // by the backend's reason; the backend's wording goes to diagnostics.
+  async function failedSpawn(reason: string, describeStartupFailure?: (reason: string) => string | undefined) {
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', null, {
+      ok: false,
+      error: { code: 'error', message: 'Claude Code startup check did not finish: the system is busy', details: { reason, binary_path: '' } },
+    })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend, { describeStartupFailure }))
+    result.mount(document.createElement('div'))
+    await result.spawn({ command: 'claude', cwd: '/tmp' })
+    return { result, scope, mock }
+  }
+
+  it('writes a startup failure in the words the host gives for its reason', async () => {
+    const words = vi.fn((reason: string) => (reason === 'busy' ? 'The system is busy; try again' : undefined))
+    const { result, scope, mock } = await failedSpawn('busy', words)
+    expect(words).toHaveBeenCalledWith('busy', { reason: 'busy', binary_path: '' })
+    expect(result.status.value).toBe('error')
+    expect(result.error.value).toBe('The system is busy; try again')
+    expect(writes.some((line) => line.includes('[error] The system is busy; try again'))).toBe(true)
+    expect(writes.some((line) => line.includes('startup check did not finish'))).toBe(false)
+    const diags = mock.sent.filter((r) => r.type === 'client.diagnostic').map((r) => String(r.payload.message))
+    expect(diags.some((m) => m.includes('startup check did not finish'))).toBe(true)
+    scope.stop()
+  })
+
+  it('keeps the backend message for a reason the host has no words for', async () => {
+    const { result, scope } = await failedSpawn('nonzero_exit', () => undefined)
+    expect(result.error.value).toBe('Claude Code startup check did not finish: the system is busy')
+    scope.stop()
+  })
 })
