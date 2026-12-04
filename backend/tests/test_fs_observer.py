@@ -161,3 +161,106 @@ def test_linux_overflow_does_not_walk_on_the_reader_thread(tmp_path: Path, monke
     finally:
         observer.stop()
         observer.join(timeout=2)
+
+
+class _GrouperWithDiscard:  # watchdog 7.1.0
+    def __init__(self) -> None:
+        self.discarded = 0
+
+    def discard_pending_events(self) -> None:
+        self.discarded += 1
+
+
+class _GrouperWithoutDiscard:  # watchdog 7.1.1 removed discard_pending_events
+    pass
+
+
+def _fake_inotify_modules(monkeypatch, grouper_cls) -> None:
+    """Stand in for watchdog's Linux-only inotify modules, which cannot be
+    imported off Linux, with the shape the deferred group relies on."""
+    import threading
+    import types
+
+    class InotifyWatchGroup:
+        path = follow_symlink = is_recursive = _lock = None
+        _move_event_grouper = _active_callbacks_by_path = None
+        is_active = True
+
+        def __init__(self, fd, path, *, is_recursive, event_mask, follow_symlink) -> None:
+            self.path = path
+            self.is_recursive = is_recursive
+            self.follow_symlink = follow_symlink
+            self._lock = threading.Lock()
+            self._move_event_grouper = grouper_cls()
+            self._active_callbacks_by_path = {path: 1}
+            self.added: list[bytes] = []
+            self.__post_init__()
+
+        def __post_init__(self) -> None:
+            pass
+
+        def on_queue_overflow(self) -> None:
+            raise AssertionError("the stock overflow handler walks on the reader thread")
+
+        def deactivate(self) -> None:
+            pass
+
+        def _add_callback(self, path: bytes) -> None:
+            self.added.append(path)
+
+    class InotifyEmitter:
+        pass
+
+    class InotifyObserver:
+        def __init__(self) -> None:
+            pass
+
+    inotify = types.ModuleType("watchdog.observers.inotify")
+    inotify.InotifyWatchGroup = InotifyWatchGroup
+    inotify.InotifyEmitter = InotifyEmitter
+    inotify.InotifyObserver = InotifyObserver
+    grouper = types.ModuleType("watchdog.observers.inotify_move_event_grouper")
+    grouper.InotifyMoveEventGrouper = grouper_cls
+    monkeypatch.setitem(sys.modules, "watchdog.observers.inotify", inotify)
+    monkeypatch.setitem(sys.modules, "watchdog.observers.inotify_move_event_grouper", grouper)
+    monkeypatch.setattr(fs_observer.osplat, "watch_rewalks_on_overflow", True)
+    monkeypatch.setattr(fs_observer, "_LINUX_OBSERVER_BUILT", False)
+    monkeypatch.setattr(fs_observer, "_LINUX_OBSERVER", None)
+
+
+@pytest.mark.parametrize("grouper_cls", [_GrouperWithDiscard, _GrouperWithoutDiscard])
+def test_linux_overflow_defers_the_walk_with_either_watchdog_grouper(
+    tmp_path: Path, monkeypatch, grouper_cls, caplog
+) -> None:
+    from types import SimpleNamespace
+
+    _fake_inotify_modules(monkeypatch, grouper_cls)
+    for i in range(50):
+        (tmp_path / f"d{i}").mkdir()
+    with caplog.at_level(logging.WARNING, logger="agent_team_backend.fs_observer"):
+        observer = fs_observer.make_observer()
+    assert type(observer).__name__ == "DeferredOverflowObserver"
+
+    emitter = object.__new__(observer._emitter_class)
+    emitter._inotify_fd = object()
+    emitter.watch = SimpleNamespace(path=str(tmp_path), is_recursive=True, follow_symlink=False)
+    emitter.get_event_mask_from_filter = lambda: 0
+    emitter.on_thread_start()
+    group = emitter._inotify
+
+    walked: list[bytes] = []
+    real_walk = os.walk
+    monkeypatch.setattr(
+        fs_observer.os, "walk", lambda p, **kw: walked.append(p) or real_walk(p, **kw)
+    )
+    for _ in range(20):
+        group.on_queue_overflow()
+    assert walked == []
+    if grouper_cls is _GrouperWithDiscard:
+        assert group._move_event_grouper.discarded == 20
+    assert group._overflow._timer is not None
+    group._overflow.cancel()
+    group._rewalk()
+    assert len(walked) == 1
+    assert len(group.added) == 50
+    assert ("discard_pending_events" in caplog.text) is (grouper_cls is _GrouperWithoutDiscard)

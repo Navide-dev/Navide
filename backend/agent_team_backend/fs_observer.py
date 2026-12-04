@@ -157,6 +157,7 @@ def _build_linux_observer_class() -> type | None:
             InotifyObserver,
             InotifyWatchGroup,
         )
+        from watchdog.observers.inotify_move_event_grouper import InotifyMoveEventGrouper
     except Exception as err:  # noqa: BLE001 - includes UnsupportedLibcError
         log.warning("deferred inotify overflow recovery unavailable: %s", err)
         return None
@@ -168,6 +169,16 @@ def _build_linux_observer_class() -> type | None:
     if missing:
         log.warning("deferred inotify overflow recovery unavailable: watchdog lacks %s", missing)
         return None
+    # watchdog 7.1.0 left move-from events queued across an overflow, so the
+    # group dropped them itself; 7.1.1 removed discard_pending_events and
+    # queues an EventsLostEvent behind them instead, so there is nothing to drop.
+    discards_pending = hasattr(InotifyMoveEventGrouper, "discard_pending_events")
+    if not discards_pending:
+        log.warning(
+            "watchdog's InotifyMoveEventGrouper has no discard_pending_events "
+            "(removed in watchdog 7.1.1); pending move events are kept across an "
+            "inotify overflow and the deferred re-walk still runs"
+        )
 
     class DeferredOverflowWatchGroup(InotifyWatchGroup):
         """InotifyWatchGroup whose overflow recovery runs off the reader thread."""
@@ -180,7 +191,8 @@ def _build_linux_observer_class() -> type | None:
             with self._lock:
                 if not self.is_active:
                     return
-                self._move_event_grouper.discard_pending_events()
+                if discards_pending:
+                    self._move_event_grouper.discard_pending_events()
                 if not self.is_recursive:
                     return
             self._overflow.request()
