@@ -2,6 +2,59 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Ask a CLI to change a setting (0.2.54): agents can list, read, change and reset Navide settings through the new `settings_list`, `settings_get`, `settings_set`, `settings_reset` and `settings_request_status` tools. Low-risk settings change at once, and every main window shows what changed with an **Undo** button; other settings open a confirmation in the main window, and nothing changes until you approve it there. Trust, pairing, keys and the skip-permissions switch cannot be read or changed by an agent at all.
+- Low disk space alert (0.2.54): when the disk holding a pane's workspace or your temp folder drops below a free-space threshold (10 GB by default, adjustable or off in Settings → General → Resource limits), Navide tells you in the main window and in the main bot's chats, with the temp folders that grew the most. It only warns: nothing is deleted, paused or held. You are told once when a disk runs low, then at most every 6 hours while it stays low.
+- Schedules can end on a date (0.2.54): a repeating job can be given an end time; when it passes, the job is turned off and kept. An agent that saves a repeating job with no end is reminded to give it one.
+- Reclaim switch (0.2.54): Settings → Resource limits has one switch, **Reclaim idle panes automatically** (on by default, as before). Turning it off stops both automatic reclaims; reclaiming a pane by hand still works.
+- Plugins (0.2.54): a plugin can hand a task to one chosen agent pane (`aiCli.dispatch` with `paneId`), named in the confirmation dialog; the Mini IDE uses it to send line notes to the pane you pick. The Python plugin SDK's `HostBridge.network_fetch` returns the whole response body, up to your response limit.
+
+### Changed
+
+- Fewer fixed limits (0.2.54): limits that stopped ordinary work are gone or have become settings you can change, most with **No limit** and, where it fits, **Auto** (sized from your computer's memory):
+  - Scheduler: no cap on how many jobs agents keep enabled, no daily run total for all agents, no daily cap per job by default, and jobs no longer turn themselves off after 7 days. The shortest agent interval is 1 minute and the longest interval 366 days, both settings. A job that starts far more often than scheduled is held alone for 30 minutes; every other job keeps running. An agent that creates jobs in a burst is reported, and its jobs are still saved.
+  - Messages between panes: no per-pair rate limit and no queue cap; every message waits its turn and is delivered in order, and the pane header shows how many are waiting. Two panes echoing the same thing back and forth are paused instead, and you are told.
+  - Chat channels: no daily cap on waking a pane, no cap on queued chat messages (they also survive a restart), and no per-minute cap by default; the same text sent more than 3 times in a minute is held instead.
+  - Quota failover: no limit of 3 automatic switches in 5 hours; the 10-minute gap between switches and the guard against two accounts bouncing back and forth stay.
+  - Message log: `cli_message_log` and `cli_check_message` keep history across restarts, for 30 days by default (Settings → General → Message log; any number of days or keep all), with paging.
+  - Resource limits: the number of live CLIs kept by automatic reclaim, plugin web views (Auto), plugin uploads (100 files, 2 GB) and plugin backend restarts (no limit, with growing waits; you are told when one keeps crashing) are settings. Settings shows what **Auto** comes to on your computer.
+  - Plugin backend network: responses up to 16 MB, 64 requests and 64 WebSockets at once and a 120-second timeout by default, all adjustable. The declared hosts and your consent work as before.
+  - Webhook triggers: 30 requests a minute and no daily limit by default, either adjustable or unlimited. A trigger flooded with proven requests is paused and you are told.
+  - Pipelines: loop, retry, retry wait and nesting limits are settings (100, 20, 30 minutes and 5 by default). A step that fails the same way three times in a row pauses the run, which you can resume.
+  - Group chats: the hourly budget is Auto for new chats (sized from the number of members), and moderated rounds have no ceiling; existing chats keep their budget.
+  - Model arena and Ask several: up to 8 models by default, adjustable or unlimited; more than four columns scroll.
+  - File tree: a large folder loads in batches of 2,000 with **Load more**, also in the Mini IDE.
+- First-run wizard and CLI installs (0.2.54): CLIs already on your computer are listed first, the others are tiles with an Install button and a search box, and the steps show "n / total" with a progress bar; Enter and Esc work for Next and Skip. When an install finishes you see a short summary — result, time taken and version — and a failed one shows its last lines with **Retry**, **Open in Terminal** and **Copy error**.
+- Settings (0.2.54): search finds single settings, not just pages, and jumps to the row; Cmd/Ctrl+F focuses the search. The CLI agent drawer shows the exact command a new pane runs, with Copy. An empty agent list explains what to do next.
+- Menus and tooltips (0.2.54): renaming a pane or a file checks the name as you type (blank, already taken, or containing a slash) and explains why; pane and workspace menus line up their icons, show shortcuts, and say why an item is greyed out; icon buttons show their name and shortcut in the same tooltip across the App.
+- Messages delivered at the end of a Claude Code turn (0.2.54) no longer show up as a "Stop hook" error on Claude Code versions that support it; older versions keep the previous behavior.
+
+### Fixed
+
+- Busy Windows computers (0.2.54), seen with about 25 panes and the CPU near 100 %:
+  - Closing a pane no longer times out.
+  - Opening or restoring a pane fails only when it stops making progress, not after a fixed 30 or 45 seconds.
+  - A message to a pane that is slow to show it is no longer given up on, cleared or left unsent in the input box.
+  - "Waiting for echo" is no longer reported as an error.
+  - Console hosts and shells waiting on a busy program are no longer reported as stuck.
+  - Reconnecting a pane that has no CLI running says so and points to a rebuild, instead of waiting.
+  - Rebuilding the focused pane from an agent no longer times out while it is still working.
+  - A program a pane started in its first moments is now stopped when the pane closes.
+- Panes that did not come back after a restart (0.2.54): Navide retries them in the background a few times and brings back the ones over the restore limit in later batches; the parent pane is told once what came back and why the rest did not.
+- Webhook triggers (0.2.54): only requests that pass the signature or token check count toward pausing a trigger, so someone who only knows its address cannot turn it off.
+- Navide Marketplace (0.2.54): download links and their Copy buttons on a plugin's page no longer return "not found".
+
+### Known limitations
+
+- Plans: the built-in fallback (the local `plan_*` writer and the legacy Plans pane) stays one more release.
+
+### Development
+
+- MCP tool and instruction digests re-pinned for the limit changes; test fixtures updated for the queued-messages badge; CI runs the backend suite when the shared arena preferences change.
+
 ## [0.2.53] — 2026-12-04
 
 ### Added
