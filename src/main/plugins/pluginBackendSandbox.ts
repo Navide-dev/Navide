@@ -125,7 +125,14 @@ export function createHostSandboxProbe(
   let windowsSandbox: string | null = null
   const windowsReady: Promise<void> = (async () => {
     if (platform !== 'win32') return
-    const helper = options.windowsHelperPath?.() ?? null
+    // A lookup that throws means no helper, never a rejected ready(): that
+    // would fail every backend start instead of reporting the sandbox missing.
+    let helper: string | null = null
+    try {
+      helper = options.windowsHelperPath?.() ?? null
+    } catch {
+      helper = null
+    }
     let usable = false
     if (helper && options.windowsProbeDir) {
       try {
