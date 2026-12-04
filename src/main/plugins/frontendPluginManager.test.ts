@@ -11731,8 +11731,10 @@ describe('first-party Git private bridge', () => {
     await expect(publicCall(view, 'aiCli', 'dispatch', { agentKey: 'codex', prompt: 'Run the tests.\nThen report.' }, 'dispatch-ok'))
       .resolves.toEqual({ reqId: 'dispatch-ok', ok: true, result: { ok: true } })
     expect(handler).toHaveBeenCalledTimes(1)
+    // The bound workspace path, verbatim: the Host matches it against the
+    // main windows' workspace paths as they were opened.
     expect(handler.mock.calls[0]![0]).toMatchObject({
-      pluginId: 'navide.git', workspacePath: resolve('/workspace'), agentKey: 'codex', prompt: 'Run the tests.\nThen report.',
+      pluginId: 'navide.git', workspacePath: '/workspace', agentKey: 'codex', prompt: 'Run the tests.\nThen report.',
     })
 
     handler.mockResolvedValueOnce({ ok: false, reason: 'no-window' })
