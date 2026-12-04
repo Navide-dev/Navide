@@ -2576,7 +2576,14 @@ onMounted(() => {
    warnings drop to their icon, the controls fold behind "…", then the chat
    chip keeps only its icon. Every folded label stays in its tooltip. */
 .pane:not(.pane-agent) .header-main { min-width: 0; overflow: hidden; }
-.pane:not(.pane-agent) .header-main > .title { flex: 1 1 min(7em, 40%); min-width: min(7em, 40%); max-width: max-content; }
+/* The floor never exceeds the name itself: min-width outranks max-width, so a
+   plain min(7em, 40%) held a short name at 7em and pushed the next badge away. */
+.pane:not(.pane-agent) .header-main > .title {
+  flex: 1 1 min(7em, 40%);
+  min-width: min(7em, 40%);
+  min-width: calc-size(max-content, min(size, 7em, 40%));
+  max-width: max-content;
+}
 .pane:not(.pane-agent) .header-sub { color: var(--text-muted); }
 /* Text notices give way before the name and the primary badges: they shrink
    to their leading mark plus an ellipsis, the full text in the tooltip. */
