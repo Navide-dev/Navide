@@ -101,7 +101,8 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: a stale history pin; a run refused before it proposed any switch no longer
 #: swallows the active account's exhaustion; the usage poll opens an incident
 #: for the spent active account (once per window, never from a reading older
-#: than the last switch, never under the "off" policy); "no-candidate" is
+#: than the last switch, never under the "off" policy) and supersedes such a
+#: stopped run by the same rule as a pane's report; "no-candidate" is
 #: announced at once; incidents log their opening and stop. The budget, the
 #: ranking and the switch transaction are unchanged.
 MAIN_DIGESTS = {

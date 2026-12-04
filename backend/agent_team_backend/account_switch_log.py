@@ -155,18 +155,24 @@ class AccountSwitchLog:
                 log.exception("account_switch_log: could not record a switch outcome")
                 return False
 
-    def has_open_request(self, agent_key: str, to_profile_id: str, *, within_s: float = 300.0) -> bool:
-        """Whether a route (an agent, a chat) asked for exactly this switch in
-        the last few minutes and has not settled it yet. Narrow on purpose: a
-        window switch is left unrecorded only when such a row stands for it."""
-        since = self._clock() - within_s
+    def has_open_request(
+        self, agent_key: str, to_profile_id: str, *, within_s: float = 300.0, queued_within_s: float = 86400.0,
+    ) -> bool:
+        """Whether a route (an agent, a chat) stands for exactly this switch
+        and has not settled it yet: asked in the last few minutes, or queued
+        until the pane is free (the window runs the switch later, however long
+        the pane stays busy, so a queued row counts for a day). Narrow on
+        purpose: a window switch is left unrecorded only when such a row
+        stands for it."""
+        now = self._clock()
         with self._lock:
             try:
                 with self._db.transaction() as cur:
                     cur.execute(
                         "SELECT 1 FROM account_switch_log WHERE agent_key = ? AND to_profile_id = ?"
-                        " AND status = 'requested' AND created_at >= ? LIMIT 1",
-                        (_text(agent_key, 64) or "", _text(to_profile_id) or "", since),
+                        " AND ((status = 'requested' AND created_at >= ?)"
+                        " OR (status = 'queued' AND created_at >= ?)) LIMIT 1",
+                        (_text(agent_key, 64) or "", _text(to_profile_id) or "", now - within_s, now - queued_within_s),
                     )
                     return cur.fetchone() is not None
             except sqlite3.Error:
