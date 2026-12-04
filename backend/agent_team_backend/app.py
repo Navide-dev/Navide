@@ -5123,8 +5123,12 @@ def _run_spawn_probe(command: list[str]) -> subprocess.CompletedProcess[str]:
             raise subprocess.TimeoutExpired(command, _SPAWN_PROBE_TIMEOUT_S)
     except BaseException:
         _kill_probe_process(proc)
+        # One cleanup window for both readers: when the tree kill failed, a
+        # surviving descendant holds both pipes, and joining each reader for
+        # the full window doubled what the failed cleanup cost the probe.
+        cleanup_deadline = time.monotonic() + _SPAWN_PROBE_CLEANUP_TIMEOUT_S
         for reader in readers:
-            reader.join(timeout=_SPAWN_PROBE_CLEANUP_TIMEOUT_S)
+            reader.join(timeout=max(0.0, cleanup_deadline - time.monotonic()))
         raise
     finally:
         # Only close a stream whose reader has finished. Closing one a daemon
