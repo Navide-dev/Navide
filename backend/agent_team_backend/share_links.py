@@ -256,6 +256,26 @@ PLANS_DISABLED_CODE = "plugin-disabled"
 PLANS_DISABLED_MESSAGE = "Navide plugin Plans is disabled. Enable it in Settings → Navide Plugins."
 
 
+#: ``ShareRefused.code`` when the file no longer matches what the user confirmed.
+CHANGED_SINCE_PREVIEW_CODE = "changed"
+
+
+def preview(raw_path: str, kind: str, ttl_seconds: int | None = None) -> dict[str, Any]:
+    """What publishing ``raw_path`` would send, for a confirmation: nothing is
+    uploaded and the masked values are never returned, only where they are.
+    ``ttlSeconds`` is how long the link would last, so the question can name
+    the day it expires."""
+    prepared = prepare(raw_path, kind)
+    ttl = _ttl(kind, ttl_seconds)
+    return {
+        "ttlSeconds": ttl,
+        "title": prepared.title,
+        "fileName": prepared.path.name,
+        "sha256": prepared.sha256,
+        "findings": [{"line": f.line, "category": f.category, "action": f.action} for f in prepared.findings],
+    }
+
+
 def _is_plans_document(real: Path, kind: str) -> bool:
     """A plan, or any file in a workspace's ``.agent-team/plans/``."""
     parent = tuple(real.parent.parts)
@@ -510,14 +530,22 @@ async def create_share(
     agent: str = "",
     pane_id: str = "",
     put: Callable[[str, bytes], None] | None = None,
+    expect_sha256: str | None = None,
+    plugin: str = "",
 ) -> Created:
     """Mask, encrypt and publish ``raw_path``; the URL carries the only copy of K
     outside the account ring. ``pane_id`` (the creating pane, when an agent
-    shares) is kept in the metadata so a chat notice can find its binding."""
+    shares) is kept in the metadata so a chat notice can find its binding.
+    ``expect_sha256`` is the masked text the user confirmed (``preview``): a
+    file that changed since is refused before anything leaves the machine.
+    ``plugin`` is the third-party Navide plugin that asked for the link (the
+    user confirmed it), kept in the metadata so the Share list can tell."""
     # A server without links hears nothing else, and nothing is read (F7-2).
     if not await ensure_supported(client):
         raise ShareRemoteError("UNSUPPORTED", "This Navide Cloud server does not offer share links.")
     prepared = await asyncio.to_thread(prepare, raw_path, kind)
+    if expect_sha256 is not None and prepared.sha256 != expect_sha256:
+        raise ShareRefused(CHANGED_SINCE_PREVIEW_CODE, "The file changed after it was confirmed; nothing was published.")
     ttl = _ttl(kind, ttl_seconds)
     _require_ring()
 
@@ -545,6 +573,8 @@ async def create_share(
         "agent": agent,
         "masked": [{"line": f.line, "category": f.category, "action": f.action} for f in prepared.findings],
     }
+    if plugin:
+        meta["plugin"] = plugin
     wrapped = sync_keyring.wrap_aux(key_label(link_id, 1), key)
     done = await client.request(
         "commit",
@@ -599,6 +629,7 @@ def _row_view(row: dict[str, Any]) -> dict[str, Any]:
         "pane": meta.get("pane") or "",
         "paneId": meta.get("paneId") or "",
         "agent": meta.get("agent") or "",
+        "plugin": meta.get("plugin") or "",
         "maskedTotal": meta.get("maskedTotal", len(meta.get("masked") or [])),
         "deviceId": row.get("deviceId") or "",
         "deviceName": row.get("deviceName") or "",

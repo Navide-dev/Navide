@@ -1,5 +1,12 @@
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams, type SpawnOptions } from 'node:child_process'
 import { accessSync, constants, realpathSync } from 'node:fs'
+import {
+  appContainerName,
+  assertWindowsSandboxPath,
+  buildAppContainerArgs,
+  probeWindowsSandbox,
+  windowsSandboxedEnvironment,
+} from './pluginBackendSandboxWindows'
 
 /**
  * OS sandbox for third-party package backends.
@@ -17,12 +24,38 @@ import { accessSync, constants, realpathSync } from 'node:fs'
  * - Linux (unverified on real hosts): bubblewrap with every namespace
  *   unshared, including the network. Only the system `bwrap` is used, and only
  *   when a probe proves unprivileged namespaces work on this host.
- * - Windows: deferred to v1.1 (AppContainer needs a native helper), so it is
- *   always unavailable.
- * Neither sandbox limits CPU or memory; the resource watchdog does that.
+ * - Windows (unverified on real hosts until the VM round): AppContainer + Job
+ *   Object through the bundled navide-sandbox.exe helper
+ *   (pluginBackendSandboxWindows.ts). The child reads its own package, writes
+ *   only its data directory, has no network capability (loopback included),
+ *   cannot open other processes, and everything it starts stays in a job that
+ *   dies with the helper. Available only when the helper ships with the Host
+ *   and a probe run proves AppContainer works on this machine.
+ * No sandbox limits CPU or memory; the resource watchdog does that.
  */
 
-export type BackendSandboxKind = 'seatbelt' | 'bubblewrap'
+export type BackendSandboxKind = 'seatbelt' | 'bubblewrap' | 'appcontainer'
+
+/**
+ * Launch options beyond the paths: the extension point other sandbox work
+ * adds to (agreed with C2 and G8 for 0.2.53). Each field defaults to today's
+ * behavior on every platform, so an absent option changes nothing.
+ * - `network` (owned by C2, backend network): 'none' is the only value until
+ *   C2 adds its own; each platform maps it in one place (Seatbelt profile,
+ *   bubblewrap args, `appContainerCapabilities`).
+ */
+export type BackendSandboxNetwork = 'none'
+
+export interface BackendSandboxOptions {
+  network?: BackendSandboxNetwork
+}
+
+/** AppContainer capabilities for one launch. None: no network at all. The
+ * helper accepts internetClient, internetClientServer and
+ * privateNetworkClientServer; loopback stays blocked whatever is granted. */
+export function appContainerCapabilities(_options: BackendSandboxOptions): string[] {
+  return []
+}
 
 export interface BackendSandboxPaths {
   /** Canonical, Host-owned package directory (read-only for the child). */
@@ -36,7 +69,14 @@ export interface BackendSandboxPaths {
 }
 
 export type BackendSandboxResolution =
-  | { available: true; kind: BackendSandboxKind; command: string; args: string[] }
+  | {
+      available: true
+      kind: BackendSandboxKind
+      command: string
+      args: string[]
+      /** AppContainer only: the container (and job) name the helper uses. */
+      container?: string
+    }
   | { available: false; reason: string }
 
 export interface BackendSandboxProbe {
@@ -45,6 +85,19 @@ export interface BackendSandboxProbe {
   sandboxExec(): string | null
   /** Absolute path of a system `bwrap` that passed a namespace probe, or null. */
   bubblewrap(): string | null
+  /** Windows: path of the bundled navide-sandbox.exe that passed its probe,
+   * or null (also while the probe is still running). */
+  windowsSandbox?(): string | null
+  /** Settles once every asynchronous probe has answered; callers that can
+   * wait (admission) await it before reading `windowsSandbox`. */
+  ready?(): Promise<void>
+}
+
+export interface HostSandboxProbeOptions {
+  /** Windows: the bundled helper, or null when this build has none. */
+  windowsHelperPath?: () => string | null
+  /** Windows: a Host-owned directory the probe may copy the helper into. */
+  windowsProbeDir?: string
 }
 
 export const SANDBOX_EXEC_PATH = '/usr/bin/sandbox-exec'
@@ -61,10 +114,45 @@ function isExecutable(path: string): boolean {
 
 let cachedBubblewrap: string | null | undefined
 
-/** Default probe for the running Host. The bwrap probe runs once per process. */
-export function createHostSandboxProbe(platform: NodeJS.Platform = process.platform): BackendSandboxProbe {
+/** Default probe for the running Host. The bwrap probe runs once per process;
+ * the AppContainer probe runs once per probe object, asynchronously, started
+ * when the probe is created so it is warm before the first backend. */
+export function createHostSandboxProbe(
+  platform: NodeJS.Platform = process.platform,
+  options: HostSandboxProbeOptions = {},
+  runWindowsProbe: typeof probeWindowsSandbox = probeWindowsSandbox,
+): BackendSandboxProbe {
+  let windowsSandbox: string | null = null
+  const windowsReady: Promise<void> = (async () => {
+    if (platform !== 'win32') return
+    // A lookup that throws means no helper, never a rejected ready(): that
+    // would fail every backend start instead of reporting the sandbox missing.
+    let helper: string | null = null
+    try {
+      helper = options.windowsHelperPath?.() ?? null
+    } catch {
+      helper = null
+    }
+    let usable = false
+    if (helper && options.windowsProbeDir) {
+      try {
+        usable = await runWindowsProbe(helper, options.windowsProbeDir)
+      } catch {
+        usable = false
+      }
+    }
+    if (usable) {
+      windowsSandbox = helper
+      return
+    }
+    console.warn(
+      `[plugin-backend] Windows sandbox unavailable: ${helper ? 'the AppContainer probe failed' : 'navide-sandbox.exe is missing from this build'}; third-party backends will not start`,
+    )
+  })()
   return {
     platform,
+    windowsSandbox: () => (platform === 'win32' ? windowsSandbox : null),
+    ready: () => windowsReady,
     sandboxExec: () => (platform === 'darwin' && isExecutable(SANDBOX_EXEC_PATH) ? SANDBOX_EXEC_PATH : null),
     bubblewrap: () => {
       if (platform !== 'linux') return null
@@ -169,15 +257,41 @@ export function buildBubblewrapArgs(paths: BackendSandboxPaths): string[] {
   ]
 }
 
+function resolveWindowsSandbox(
+  paths: BackendSandboxPaths,
+  probe: BackendSandboxProbe,
+  options: BackendSandboxOptions,
+): BackendSandboxResolution {
+  // A machine without the sandbox is reported as such, never as a path problem.
+  const helper = probe.windowsSandbox?.() ?? null
+  if (!helper) {
+    return { available: false, reason: 'the Windows sandbox (AppContainer) is unavailable on this system' }
+  }
+  try {
+    assertWindowsSandboxPath(paths.packageDir)
+    assertWindowsSandboxPath(paths.dataDir)
+    assertWindowsSandboxPath(paths.entryFile)
+  } catch (error) {
+    return { available: false, reason: (error as Error).message }
+  }
+  const container = appContainerName(paths.dataDir)
+  return {
+    available: true,
+    kind: 'appcontainer',
+    command: helper,
+    args: buildAppContainerArgs(paths, container, appContainerCapabilities(options)),
+    container,
+  }
+}
+
 export function resolveBackendSandbox(
   paths: BackendSandboxPaths,
   probe: BackendSandboxProbe,
+  options: BackendSandboxOptions = {},
 ): BackendSandboxResolution {
-  // Platform first: an unsupported platform is reported as such, never as a
-  // path problem (Windows paths are not POSIX paths and need not be).
-  if (probe.platform === 'win32') {
-    return { available: false, reason: 'third-party backends are not supported on Windows yet' }
-  }
+  // Platform first: Windows paths are not POSIX paths and are checked by the
+  // Windows branch itself.
+  if (probe.platform === 'win32') return resolveWindowsSandbox(paths, probe, options)
   if (probe.platform !== 'darwin' && probe.platform !== 'linux') {
     return { available: false, reason: `no backend sandbox for platform ${probe.platform}` }
   }
@@ -249,11 +363,15 @@ export function sandboxedSpawnProcess(
     if (canonicalEntry !== paths.entryFile) {
       throw new Error('sandboxed backend entry does not match the admitted entry')
     }
+    const env = resolution.kind === 'appcontainer'
+      ? windowsSandboxedEnvironment(options.env, paths.dataDir)
+      : sandboxedEnvironment(options.env, paths.dataDir)
     return spawnImpl(resolution.command, resolution.args, {
       ...options,
       shell: false,
       cwd: paths.dataDir,
-      env: sandboxedEnvironment(options.env, paths.dataDir),
+      env,
+      ...(resolution.kind === 'appcontainer' ? { windowsHide: true } : {}),
     }) as ChildProcessWithoutNullStreams
   }
 }

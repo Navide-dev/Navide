@@ -196,7 +196,7 @@ def prepare_pane_hooks(port_file: str, skip: frozenset[str]) -> Path:
     file stays in use instead.
     """
     from .osplat import secret_files
-    from .plugins.builtin.navide_skills import skills_wiring
+    from .skills import skills_wiring
 
     if not skills_wiring.active():
         raise RuntimeError("the skills plugin that builds the pane shims is not running")

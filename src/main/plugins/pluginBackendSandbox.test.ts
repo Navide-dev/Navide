@@ -14,7 +14,9 @@ import {
   sandboxedSpawnProcess,
   SANDBOX_EXEC_PATH,
   type BackendSandboxProbe,
+  appContainerCapabilities,
 } from './pluginBackendSandbox'
+import { appContainerName, windowsSandboxedEnvironment } from './pluginBackendSandboxWindows'
 
 const PATHS = {
   packageDir: '/plugins/acme.files/1.0.0',
@@ -78,25 +80,70 @@ describe('resolveBackendSandbox', () => {
     expect(resolveBackendSandbox(PATHS, probe({ platform: 'linux' }))).toMatchObject({ available: false })
   })
 
-  it('[unverified on Windows] is always unavailable on Windows (deferred to v1.1)', () => {
-    const resolved = resolveBackendSandbox(PATHS, probe({
-      platform: 'win32',
-      sandboxExec: () => SANDBOX_EXEC_PATH,
-      bubblewrap: () => '/usr/bin/bwrap',
-    }))
-    expect(resolved).toEqual({ available: false, reason: 'third-party backends are not supported on Windows yet' })
+  const WINDOWS_PATHS = {
+    packageDir: win32.join('C:\\', 'Users', 'me', 'AppData', 'Roaming', 'Navide', 'plugins', 'acme.files'),
+    dataDir: win32.join('C:\\', 'Users', 'me', 'AppData', 'Roaming', 'Navide', 'data', 'acme.files'),
+    entryFile: win32.join('C:\\', 'Users', 'me', 'AppData', 'Roaming', 'Navide', 'plugins', 'acme.files', 'backend', 'acme-files.exe'),
+  }
+  const HELPER = 'C:\\Program Files\\Navide\\resources\\bin\\navide-sandbox.exe'
+
+  it('[unverified on Windows] stays unavailable on Windows without a probed helper, never unsandboxed', () => {
+    // No helper (or a failed probe), whatever the other probes say.
+    for (const windowsSandbox of [undefined, () => null]) {
+      const resolved = resolveBackendSandbox(WINDOWS_PATHS, probe({
+        platform: 'win32',
+        sandboxExec: () => SANDBOX_EXEC_PATH,
+        bubblewrap: () => '/usr/bin/bwrap',
+        ...(windowsSandbox ? { windowsSandbox } : {}),
+      }))
+      expect(resolved).toEqual({
+        available: false,
+        reason: 'the Windows sandbox (AppContainer) is unavailable on this system',
+      })
+    }
   })
 
-  it('reports Windows as unsupported before it looks at (Windows) paths', () => {
-    const windowsPaths = {
-      packageDir: win32.join('C:\\', 'Users', 'me', 'AppData', 'Roaming', 'Navide', 'plugins', 'acme.files'),
-      dataDir: win32.join('C:\\', 'Users', 'me', 'AppData', 'Roaming', 'Navide', 'data', 'acme.files'),
-      entryFile: win32.join('C:\\', 'Users', 'me', 'AppData', 'Roaming', 'Navide', 'plugins', 'acme.files', 'backend', 'acme-files.exe'),
+  it('[unverified on Windows] runs the backend through the AppContainer helper with no capability', () => {
+    const resolved = resolveBackendSandbox(WINDOWS_PATHS, probe({ platform: 'win32', windowsSandbox: () => HELPER }))
+    expect(resolved).toMatchObject({ available: true, kind: 'appcontainer', command: HELPER })
+    if (!resolved.available) throw new Error('unreachable')
+    expect(resolved.container).toBe(appContainerName(WINDOWS_PATHS.dataDir))
+    expect(resolved.args).toEqual([
+      'run',
+      '--name', resolved.container,
+      '--read', WINDOWS_PATHS.packageDir,
+      '--write', WINDOWS_PATHS.dataDir,
+      '--', WINDOWS_PATHS.entryFile,
+    ])
+    expect(resolved.args).not.toContain('--capability')
+    // The default options are today's: no network on any platform.
+    expect(resolveBackendSandbox(WINDOWS_PATHS, probe({ platform: 'win32', windowsSandbox: () => HELPER }), { network: 'none' }))
+      .toEqual(resolved)
+    expect(appContainerCapabilities({})).toEqual([])
+  })
+
+  it('[unverified on Windows] refuses Windows paths it cannot pass safely to the helper', () => {
+    const windowsSandbox = () => HELPER
+    for (const bad of ['relative\\dir', '\\\\server\\share\\p', '\\\\?\\C:\\p', 'C:\\a"b', 'C:\\a\nb', '/posix/path']) {
+      expect(resolveBackendSandbox({ ...WINDOWS_PATHS, dataDir: bad }, probe({ platform: 'win32', windowsSandbox })))
+        .toMatchObject({ available: false, reason: expect.stringContaining('absolute drive path') })
     }
-    expect(resolveBackendSandbox(windowsPaths, probe({ platform: 'win32' }))).toEqual({
-      available: false,
-      reason: 'third-party backends are not supported on Windows yet',
-    })
+  })
+
+  it('[unverified on Windows] names one container per data directory, case-insensitively', () => {
+    const name = appContainerName(WINDOWS_PATHS.dataDir)
+    expect(name).toMatch(/^navide\.plugin\.[0-9a-f]{32}$/)
+    expect(name.length).toBeLessThanOrEqual(64)
+    expect(appContainerName(WINDOWS_PATHS.dataDir.toUpperCase())).toBe(name)
+    expect(appContainerName(`${WINDOWS_PATHS.dataDir}2`)).not.toBe(name)
+  })
+
+  it('leaves the macOS and Linux resolutions unchanged by the default options', () => {
+    const mac = probe({ sandboxExec: () => SANDBOX_EXEC_PATH })
+    expect(resolveBackendSandbox(PATHS, mac, {})).toEqual(resolveBackendSandbox(PATHS, mac))
+    const linux = probe({ platform: 'linux', bubblewrap: () => '/usr/bin/bwrap' })
+    expect(resolveBackendSandbox(PATHS, linux, { network: 'none' })).toEqual(resolveBackendSandbox(PATHS, linux))
+    expect(resolveBackendSandbox(PATHS, mac)).not.toHaveProperty('container')
   })
 
   it('refuses relative or control-character paths instead of encoding them', () => {
@@ -115,9 +162,107 @@ describe('resolveBackendSandbox', () => {
     expect(createHostSandboxProbe('darwin').bubblewrap()).toBeNull()
     expect(createHostSandboxProbe('win32').sandboxExec()).toBeNull()
   })
+
+  it('treats a Windows helper lookup that throws as a missing helper, not a rejected ready()', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const run = vi.fn(async () => true)
+    const host = createHostSandboxProbe('win32', {
+      windowsHelperPath: () => { throw new TypeError('app.getAppPath is not a function') },
+      windowsProbeDir: 'C:\\p',
+    }, run)
+    await expect(host.ready?.()).resolves.toBeUndefined()
+    expect(host.windowsSandbox?.()).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('navide-sandbox.exe is missing from this build'))
+    warn.mockRestore()
+  })
+
+  it('probes the Windows helper only on Windows, and only with a helper and a probe directory', async () => {
+    const windowsHelperPath = vi.fn(() => HELPER)
+    const run = vi.fn(async () => true)
+    for (const platform of ['darwin', 'linux'] as const) {
+      const host = createHostSandboxProbe(platform, { windowsHelperPath, windowsProbeDir: 'C:\\p' }, run)
+      await host.ready?.()
+      expect(host.windowsSandbox?.()).toBeNull()
+    }
+    expect(windowsHelperPath).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    for (const options of [{}, { windowsHelperPath: () => null, windowsProbeDir: 'C:\\p' }, { windowsHelperPath }]) {
+      const host = createHostSandboxProbe('win32', options, run)
+      await host.ready?.()
+      expect(host.windowsSandbox?.()).toBeNull()
+    }
+    expect(run).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('navide-sandbox.exe is missing from this build'))
+    warn.mockRestore()
+  })
+
+  it('probes the Windows helper in the background, once, and answers only after it passed', async () => {
+    let finish: (usable: boolean) => void = () => undefined
+    const run = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve }))
+    const host = createHostSandboxProbe('win32', { windowsHelperPath: () => HELPER, windowsProbeDir: 'C:\\p' }, run)
+    // Started at creation, without blocking: nothing is available yet.
+    expect(run).toHaveBeenCalledWith(HELPER, 'C:\\p')
+    expect(host.windowsSandbox?.()).toBeNull()
+    finish(true)
+    await host.ready?.()
+    expect(host.windowsSandbox?.()).toBe(HELPER)
+    expect(run).toHaveBeenCalledTimes(1)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    for (const failing of [vi.fn(async () => false), vi.fn(async () => { throw new Error('spawn failed') })]) {
+      const refused = createHostSandboxProbe('win32', { windowsHelperPath: () => HELPER, windowsProbeDir: 'C:\\p' }, failing)
+      await refused.ready?.()
+      expect(refused.windowsSandbox?.()).toBeNull()
+    }
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the AppContainer probe failed'))
+    warn.mockRestore()
+  })
 })
 
 describe('sandboxed spawn', () => {
+  it('[unverified on Windows] gives an AppContainer backend a Windows environment rooted in its data directory', () => {
+    const dataDir = 'C:\\Navide\\data\\acme'
+    const env = windowsSandboxedEnvironment(
+      { Path: 'C:\\Windows\\System32', USERPROFILE: 'C:\\Users\\me', temp: 'C:\\Users\\me\\Temp', AppData: 'C:\\Users\\me\\AppData\\Roaming' },
+      dataDir,
+    )
+    expect(env).toEqual({
+      Path: 'C:\\Windows\\System32',
+      HOME: dataDir,
+      USERPROFILE: dataDir,
+      APPDATA: `${dataDir}\\AppData\\Roaming`,
+      LOCALAPPDATA: `${dataDir}\\AppData\\Local`,
+      TMP: `${dataDir}\\tmp`,
+      TEMP: `${dataDir}\\tmp`,
+      XDG_CACHE_HOME: `${dataDir}\\cache`,
+      XDG_CONFIG_HOME: `${dataDir}\\config`,
+      XDG_DATA_HOME: `${dataDir}\\share`,
+    })
+  })
+
+  it('spawns the AppContainer helper hidden, with the Windows environment', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'sandbox-entry-')))
+    try {
+      writeFileSync(join(root, 'entry'), '')
+      const spawnImpl = vi.fn()
+      sandboxedSpawnProcess(
+        { available: true, kind: 'appcontainer', command: 'helper.exe', args: ['run'], container: 'navide.plugin.x' },
+        { packageDir: root, dataDir: root, entryFile: join(root, 'entry') },
+        spawnImpl as never,
+      )(join(root, 'entry'), { env: { A: '1' } })
+      expect(spawnImpl).toHaveBeenCalledWith('helper.exe', ['run'], expect.objectContaining({
+        shell: false,
+        windowsHide: true,
+        cwd: root,
+        env: expect.objectContaining({ A: '1', USERPROFILE: root, LOCALAPPDATA: win32.join(root, 'AppData', 'Local') }),
+      }))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('points home and temporary directories at the data directory', () => {
     const env = sandboxedEnvironment({ PATH: '/usr/bin', HOME: '/Users/real' }, '/data/x')
     expect(env).toMatchObject({ PATH: '/usr/bin', HOME: '/data/x', TMPDIR: '/data/x/tmp/', TEMP: '/data/x/tmp' })
@@ -142,6 +287,9 @@ describe('sandboxed spawn', () => {
         cwd: root,
         env: expect.objectContaining({ A: '1', HOME: root }),
       }))
+      // macOS and Linux keep their exact options: no Windows-only ones.
+      expect(spawnImpl.mock.calls[0][2]).not.toHaveProperty('windowsHide')
+      expect(spawnImpl.mock.calls[0][2].env).not.toHaveProperty('USERPROFILE')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

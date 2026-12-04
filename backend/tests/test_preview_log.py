@@ -342,6 +342,37 @@ def test_append_to_a_missing_workspace_is_a_no_op(tmp_path, clock, caplog):
     assert any("preview log append failed" in r.message for r in caplog.records)
 
 
+def test_a_removed_workspace_warns_once_per_disappearance(tmp_path, clock, caplog):
+    # Removing a worktree fires one watcher event per deleted file; on
+    # 2026-12-02 that was ~36k identical warnings in a minute, which rotated
+    # the useful backend.log away.
+    # Windows refuses to move a directory while the workspace db inside it
+    # is open, so the test releases the handle before each move, as the
+    # removal of a real worktree would have to.
+    databases = WorkspaceDatabases()
+    store = PreviewLog(databases)
+    ws = tmp_path / "gone"
+    ws.mkdir()
+
+    def failures() -> int:
+        return sum("preview log append failed" in r.message for r in caplog.records)
+
+    with caplog.at_level("WARNING"):
+        assert store.append(str(ws), change="modified", rel_path="a.ts", source="user")
+        databases.close_all()
+        ws.rename(tmp_path / "elsewhere")
+        for i in range(500):
+            store.append(str(ws), change="deleted", rel_path=f"f{i}.ts", source="watcher")
+        assert failures() == 1
+        # Back again and gone again: that is a new disappearance worth a line.
+        (tmp_path / "elsewhere").rename(ws)
+        store.append(str(ws), change="modified", rel_path="b.ts", source="user")
+        databases.close_all()
+        ws.rename(tmp_path / "elsewhere")
+        store.append(str(ws), change="deleted", rel_path="b.ts", source="watcher")
+        assert failures() == 2
+
+
 def test_shutdown_close_does_not_deadlock_with_a_watcher_burst(tmp_path):
     """A watcher burst holds the workspace db's transaction (batch) and then
     appends; shutdown's close_all runs meanwhile. close_all once held the

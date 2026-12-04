@@ -117,7 +117,22 @@ export class MiniIdeStorageLifecycleSelector {
     return { pluginId: MINI_IDE_PLUGIN_ID, packageVersion: sourcePackageVersion, tier: 'active' }
   }
 
-  /** Called only by the existing explicit plugin-uninstall cleanup flow. */
+  /** Explicit operator repair for a record this selector refuses to read,
+   * as PlansStorageLifecycleSelector.resetUnreadableRecord: never automatic,
+   * and a readable record is left untouched (returns false). */
+  resetUnreadableRecord(): boolean {
+    try {
+      this.readRecord()
+      return false
+    } catch (error) {
+      if (!(error instanceof UnreadableMiniIdeLifecycleRecordError)) throw error
+    }
+    this.clear()
+    return true
+  }
+
+  /** Called by the explicit plugin-uninstall cleanup flow and by
+   * resetUnreadableRecord. */
   clear(): void {
     try { this.fileOps.unlinkSync(this.recordPath) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }

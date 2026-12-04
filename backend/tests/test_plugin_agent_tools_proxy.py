@@ -211,7 +211,12 @@ pytestmark = pytest.mark.asyncio
 #: cli_close_agent and cli_reclaim_agent (`to` / `target`) is no longer
 #: required and defaults to "", since `pane_id` alone names the pane. Only
 #: those schemas changed; no description did.
-MAIN_TOOLS_LIST_SHA256 = "a44782a46458025d10f119e071288f07a759cc52437cbf922550bb0e854fdddd"
+#: Re-pinned for 0.2.53 scheduler_list overflow (previous pin a44782a4…): 1,017
+#: jobs came back as 907K characters, past the MCP output cap. scheduler_list
+#: gains the optional scope, enabled_only, limit and cursor arguments, cuts an
+#: answer past 60,000 characters, and its description documents both. No
+#: other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "70764d79ae6fe960a33984aaeaa73822feea4ff1487731d973d0f3cfaf982d11"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -428,7 +433,7 @@ async def _builtin_package_tools() -> list[Any]:
     from mcp.server.fastmcp import FastMCP
 
     from agent_team_backend.plugins.builtin.navide_plans import plan_tools
-    from agent_team_backend.plugins.builtin.navide_skills import skills_tools
+    from agent_team_backend.skills import skills_tools
 
     probe = FastMCP(name="builtin-probe")
     plan_tools.install(probe)
@@ -439,7 +444,7 @@ async def _builtin_package_tools() -> list[Any]:
 async def _shipped_log_tools() -> list[Any]:
     from mcp.server.fastmcp import FastMCP
 
-    from agent_team_backend.plugins.builtin.navide_shipped_log import ship_log_tools
+    from agent_team_backend.shipped_log import ship_log_tools
 
     probe = FastMCP(name="builtin-probe")
     ship_log_tools.install(probe)
@@ -453,7 +458,7 @@ async def _builtin_package_tool_names() -> set[str]:
     from mcp.server.fastmcp import FastMCP
 
     from agent_team_backend.plugins.builtin.navide_plans import plan_tools
-    from agent_team_backend.plugins.builtin.navide_skills import skills_tools
+    from agent_team_backend.skills import skills_tools
 
     probe = FastMCP(name="builtin-probe")
     plan_tools.install(probe)
@@ -505,7 +510,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.51 heavy-job deferral (previous pin 3809ace6…).
 #: Re-pinned with MAIN for 0.2.51 one login per claude account (previous pin aec75010…).
 #: Re-pinned with MAIN for 0.2.52 pane_id-only addressing (previous pin 6c99e94e…).
-ACP_ON_TOOLS_LIST_SHA256 = "e0c4e97a1193371d3061178a93d673bbd0e2caff6e75ad8db331719bb5591563"
+#: Re-pinned with MAIN for 0.2.53 scheduler_list overflow (previous pin e0c4e97a…).
+ACP_ON_TOOLS_LIST_SHA256 = "dcbb0e7323685be9c08c6e57fd9e658740ef68e2cb42f35124151c1f6e2dc72e"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -2426,6 +2432,7 @@ async def test_a_first_party_browser_tool_is_still_wrapped_as_external_content_a
         pluginVersion="1.0.0",
         method="browser.snapshot",
         permissions={"system": ["ui", "web"], "shell": None, "scopes": None},
+        bundled=True,
     )
     assert _apply(_snapshot(1, [browser]))["registered"] == ["browser_snapshot"]
     agent_messaging.register("p-51", "dev", "/ws/project")
@@ -2451,11 +2458,37 @@ async def test_a_first_party_browser_tool_is_still_wrapped_as_external_content_a
 
 @pytest.mark.parametrize("plugin_id", ["navide.browser", "navide.git", "navide.mini-ide", "navide.plans"])
 def test_the_bundled_plugins_are_labelled_bundled_not_third_party(plugin_id: str) -> None:
-    entry = _entry("browser_list", pluginId=plugin_id, pluginVersion="1.0.0")
+    entry = _entry("browser_list", pluginId=plugin_id, pluginVersion="1.0.0", bundled=True)
+    # Byte-for-byte the label these four official plugins had before (G9).
+    assert proxy.source_label(entry) == f"[bundled Navide plugin {plugin_id} v1.0.0 | permissions: fs, ui, shell(gh, git, glab)]"
     assert proxy.source_label(entry).startswith(f"[bundled Navide plugin {plugin_id} v1.0.0 | permissions: ")
     fenced = proxy.wrap_result(entry, {"tabs": []})
     assert f"[bundled Navide plugin {plugin_id} v1.0.0" in fenced
     assert "third-party" not in fenced
+
+
+@pytest.mark.parametrize(
+    ("plugin_id", "bundled"),
+    [
+        # A navide.* id the Host did not mark (a local or developer package).
+        ("navide.browser", False),
+        ("navide.git", None),
+        # Official-registry provenance without the reserved namespace.
+        ("acme.browser", True),
+    ],
+)
+def test_bundled_needs_both_the_navide_namespace_and_the_hosts_provenance_verdict(
+    plugin_id: str, bundled: bool | None,
+) -> None:
+    overrides: dict[str, Any] = {"pluginId": plugin_id, "pluginVersion": "1.0.0"}
+    if bundled is not None:
+        overrides["bundled"] = bundled
+    entry = _entry("browser_list", **overrides)
+    assert proxy.source_label(entry).startswith(f"[third-party Navide plugin {plugin_id} v1.0.0 | ")
+
+
+def test_a_bundled_flag_that_is_not_a_boolean_rejects_the_entry() -> None:
+    assert not proxy._valid_entry(_entry("browser_list", pluginId="navide.browser", bundled="yes"))
 
 
 def test_a_third_party_plugin_keeps_its_label_and_cannot_pose_as_bundled() -> None:

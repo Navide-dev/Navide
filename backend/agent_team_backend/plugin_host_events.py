@@ -38,6 +38,7 @@ EVENTS = (
     "agents.planStageChanged",
     "agents.pipelineNodeChanged",
     "agents.scheduleFired",
+    "workspace.opened",
 )
 
 _loop: asyncio.AbstractEventLoop | None = None
@@ -48,6 +49,8 @@ _panes: dict[str, tuple[str, str, bool, str]] = {}
 #: workspace -> plan file path -> (mtime_ns, stage). A workspace's first scan
 #: only fills it: stages that were already there are not changes.
 _plan_stages: dict[str, dict[str, tuple[int, str]]] = {}
+#: Workspaces `workspace.opened` was sent for in this backend process.
+_opened: set[str] = set()
 
 
 def _text(value: Any) -> str:
@@ -136,6 +139,16 @@ def on_message_rows(rows: list[dict[str, Any]]) -> None:
         if not workspace or row.get("remote") or not row.get("uid"):
             continue
         _emit("agents.messageReceived", workspace, _message(row))
+
+
+def on_workspace_opened(workspace_path: str) -> None:
+    """Workspace registration funnel (app._register_workspace_and_backfill):
+    `workspace.opened` once per workspace per backend process. A plugin that
+    starts later learns of open workspaces from its own bound workspace."""
+    if not workspace_path or workspace_path in _opened or _loop is None:
+        return
+    _opened.add(workspace_path)
+    _emit("workspace.opened", workspace_path, {})
 
 
 def _scan_plan_stages(workspace_path: str) -> dict[str, tuple[int, str]]:
@@ -244,6 +257,7 @@ def start(loop: asyncio.AbstractEventLoop) -> None:
         return
     _loop = loop
     _plan_stages.clear()
+    _opened.clear()
     for entry in agent_messaging.list_panes():
         _panes[entry.pane_id] = (
             entry.workspace_path, entry.name, bool(entry.busy), _text(entry.display_status)
@@ -262,6 +276,7 @@ def stop() -> None:
     _loop = None
     _panes.clear()
     _plan_stages.clear()
+    _opened.clear()
     for registry, hook in (
         (agent_messaging.pane_listeners, on_registry),
         (agent_messaging.message_row_listeners, on_message_rows),

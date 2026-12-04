@@ -55,6 +55,7 @@ Start with the first row: it is the one page for the whole flow, and the others 
 | [Adding a CLI vendor](../adding-a-cli-vendor.md) | Add an AI coding CLI: the two spec files, registration, and the checks CI enforces |
 | [CI and CLI regressions](ci-and-cli-regression.md) | Run deterministic regression suites, maintain vendor contracts, and understand native platform guarantees |
 | [UI verification](ui-verification.md) | Screenshot the main window through dev web mode, isolated from the real app and screen |
+| [VM plugin acceptance](vm-plugin-acceptance.md) | The probe plugins and VM round that check third-party plugin capabilities on macOS, Linux and Windows |
 | [CLI integration records](cli-extension-guide.md) | Per-vendor integration records: install routes, resume syntax, session storage formats |
 | [CLI vendor matrix](cli-vendor-matrix.md) | See every shipped CLI, the command it runs, and the capabilities its spec declares |
 | [Glossary](glossary.md) | One term per concept: Navide plugins, Agent Assets, CLI extensions, and the words never to use bare |

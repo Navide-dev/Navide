@@ -1,4 +1,9 @@
 import type { PluginLaunchDescriptor } from './frontendPluginManager'
+import {
+  resolveViewDeclarations,
+  type ResolvedPluginLauncher,
+  type ResolvedPluginSidebar,
+} from '../../shared/legacyViewDeclarations'
 
 export type PluginContributionLocation =
   | 'top'
@@ -27,6 +32,10 @@ export interface PluginContributionCatalogEntry {
     locations: Array<'left' | 'detail'>
     editorTargets?: { protocolVersion: 1 }
   }
+  /** Left views: the resolved sidebar tab declaration. */
+  sidebar?: ResolvedPluginSidebar
+  /** Window views: the resolved titlebar launcher declaration. */
+  launcher?: ResolvedPluginLauncher
   manifestOrder: number
 }
 
@@ -35,6 +44,9 @@ export interface PluginContributionCatalogEntry {
  * breaker within a package. */
 export function buildPluginContributionCatalog(
   descriptors: readonly PluginLaunchDescriptor[],
+  /** Whether a package is Navide's own; only those fall back to the legacy
+   *  placement table when a view declares nothing. */
+  isNavideFirstParty: (pluginId: string) => boolean = () => false,
 ): PluginContributionCatalogEntry[] {
   return descriptors
     .flatMap((descriptor) =>
@@ -49,6 +61,7 @@ export function buildPluginContributionCatalog(
         ...(view.detailView ? { detailView: view.detailView } : {}),
         ...(view.targetSchema ? { targetSchema: view.targetSchema } : {}),
         ...(view.receives ? { receives: view.receives } : {}),
+        ...resolveViewDeclarations(view, isNavideFirstParty(descriptor.id)),
         manifestOrder,
       }))
     )

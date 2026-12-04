@@ -181,7 +181,7 @@ def test_run_argv_windows_carries_the_native_exit_code(monkeypatch: pytest.Monke
     assert argv[-2] == "-Command"
     assert "-NoExit" not in argv  # the run must end for its exit code to arrive
     script = argv[-1]
-    assert script.startswith("winget install --id OpenJS.NodeJS.LTS -e\n")
+    assert script.split("\n")[1] == "winget install --id OpenJS.NodeJS.LTS -e"
     assert "exit $navideCode" in script and script.endswith("exit 1")
 
 
@@ -191,7 +191,7 @@ def test_run_argv_windows_trusts_success_over_a_stale_exit_code(monkeypatch: pyt
     # exit 0. So success ($?) is judged before the native code is consulted.
     monkeypatch.setattr(ob.osplat, "platform_id", "win32")
     script = ob.run_argv("irm https://x.ai/cli/install.ps1 | iex")[-1]
-    tail = script.split("\n")[1:]
+    tail = script.split("\n")[2:]
     assert tail == [
         "$navideOk = $?; $navideCode = $LASTEXITCODE",
         "if ($navideOk) { exit 0 }",
@@ -205,7 +205,26 @@ def test_run_argv_windows_calls_a_quoted_binary(monkeypatch: pytest.MonkeyPatch)
     # it as a string and fails on the argument after it.
     monkeypatch.setattr(ob.osplat, "platform_id", "win32")
     script = ob.run_argv("'C:\\npm\\claude.cmd' update")[-1]
-    assert script.startswith("& 'C:\\npm\\claude.cmd' update\n")
+    assert script.split("\n")[1] == "& 'C:\\npm\\claude.cmd' update"
+
+
+def test_run_argv_windows_echoes_the_command_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `-Command` prints nothing of its own, and Antigravity's install.ps1
+    # downloads ~250 MB with its progress turned off: without this line the
+    # embedded terminal stayed black for minutes and read as a hang.
+    monkeypatch.setattr(ob.osplat, "platform_id", "win32")
+    command = "irm https://antigravity.google/cli/install.ps1 | iex"
+    lines = ob.run_argv(command)[-1].split("\n")
+    assert lines[0] == f"Write-Host '> {command}'"
+    assert lines[1] == command
+
+
+def test_run_argv_windows_echo_keeps_quotes_inside_the_string(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A single quote in the command must not end the echoed string early and
+    # run the rest of the line a second time.
+    monkeypatch.setattr(ob.osplat, "platform_id", "win32")
+    lines = ob.run_argv("irm 'https://cursor.com/install?win32=true' | iex")[-1].split("\n")
+    assert lines[0] == "Write-Host '> irm ''https://cursor.com/install?win32=true'' | iex'"
 
 
 def test_run_argv_windows_bypasses_the_execution_policy_for_this_process(

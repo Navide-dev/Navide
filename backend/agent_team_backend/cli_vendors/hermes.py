@@ -572,4 +572,6 @@ SPEC = VendorSpec(
         docs_url="https://hermes-agent.nousresearch.com/docs/getting-started/installation",
         update_cmd="hermes update",
         doctor_cmd="hermes doctor"),
+    # tools/list_changed: grade B, v0.23.6: tools/mcp/health.py:110 schedules _schedule_tools_refresh (line 59) on the notification (plan 0-2-53_5cd18e P2).
+    mcp_tools_list_changed=True,
 )

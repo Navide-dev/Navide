@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
+import { registerCommand } from '@navide/plugin-ui/shared'
 import ControlPane from '../ControlPane.vue'
 
 // These cases pin the macOS rule table and tooltips (⌘N, ⌘,); happy-dom's
@@ -191,8 +192,34 @@ describe('ControlPane manifest-driven plugin placement', () => {
     wrapper.unmount()
   })
 
+  it('puts pinned plugin tabs first by declared order, all after the Host tabs', () => {
+    const wrapper = mountPane([
+      contribution({ contributionKey: 'acme.left', pluginId: 'acme.plugin' }),
+      contribution({ contributionKey: 'beta.left', pluginId: 'beta.plugin', sidebar: { pinned: true, order: 20 } }),
+      contribution({ contributionKey: 'gamma.left', pluginId: 'gamma.plugin', sidebar: { pinned: true, order: 5 } }),
+      contribution({ contributionKey: 'delta.left', pluginId: 'delta.plugin', sidebar: { pinned: true, order: 5 } }),
+      contribution({ contributionKey: 'zeta.left', pluginId: 'zeta.plugin', sidebar: { pinned: false, order: 1 } }),
+    ])
+    const buttons = wrapper.findAll('.sidebar-tabs > button')
+    const plugin = buttons.map((tab) => tab.attributes('data-plugin-contribution')).filter(Boolean)
+    expect(plugin).toEqual(['gamma.left', 'delta.left', 'beta.left', 'acme.left', 'zeta.left'])
+    // Every Host tab still precedes the first plugin tab.
+    const firstPlugin = buttons.findIndex((tab) => tab.attributes('data-plugin-contribution'))
+    expect(buttons.slice(0, firstPlugin).every((tab) => tab.attributes('data-tab'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('does not give the Git slot to a navide.git contribution the Host did not place there', () => {
+    const wrapper = mountPane([contribution({
+      pluginId: 'navide.git', contributionKey: 'navide.git.left', title: 'Git', sidebar: { pinned: true, order: 1 },
+    })])
+    expect(wrapper.get('.tab-btn[data-tab="git"]').attributes('data-plugin-contribution')).toBeUndefined()
+    expect(wrapper.find('.sidebar-tabs > button[data-plugin-contribution="navide.git.left"]:not([data-tab])').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows the Git plugin title\'s first letter in the Git slot when its icon is missing', () => {
-    const wrapper = mountPane([contribution({ pluginId: 'navide.git', contributionKey: 'navide.git.left', title: 'Git' })])
+    const wrapper = mountPane([contribution({ pluginId: 'navide.git', contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const }, title: 'Git' })])
 
     expect(wrapper.get('.tab-btn[data-tab="git"] .plugin-tab-fallback').text()).toBe('G')
     wrapper.unmount()
@@ -201,7 +228,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
   it('discloses the Git slot\'s plugin like any other plugin tab', () => {
     const saved = i18n.global.locale.value
     i18n.global.locale.value = 'en-US'
-    const wrapper = mountPane([contribution({ pluginId: 'navide.git', contributionKey: 'navide.git.left', title: 'Git', source: 'factory-bundled' })])
+    const wrapper = mountPane([contribution({ pluginId: 'navide.git', contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const }, title: 'Git', source: 'factory-bundled' })])
     const tab = wrapper.get('.tab-btn[data-tab="git"]')
     const disclosure = 'Navide plugin: Git · navide.git · Publisher: navide · Built into Navide'
     expect(tab.attributes('aria-label')).toBe(disclosure)
@@ -277,7 +304,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
     await wrapper.setProps({
       pluginContributions: [contribution({
         pluginId: 'navide.git',
-        contributionKey: 'navide.git.left',
+        contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
         title: 'Git',
       })],
     } as never)
@@ -354,6 +381,46 @@ describe('ControlPane manifest-driven plugin placement', () => {
     wrapper.unmount()
   })
 
+  it('shows the Plans error panel with retry and reinstall even without a backend', async () => {
+    // The panel is what replaces the legacy pane in 0.2.54, so it must not
+    // depend on the backend the legacy pane needs.
+    const openMarketplace = vi.fn()
+    registerCommand('ui.plugins.openMarketplace', openMarketplace)
+    sessionStorage.setItem('agentTeam.sidebarTab', 'plans')
+    const wrapper = mountPane([], {
+      backend: null,
+      workspace: '/workspace',
+      legacyPlansRecovery: true,
+      legacyPlansRecoveryReason: 'guest-prepare-failure',
+    })
+
+    expect(wrapper.find('[data-plans-recovery-panel]').exists()).toBe(true)
+    expect(wrapper.find('[data-plans-retry-v2]').exists()).toBe(true)
+    expect(wrapper.get('[data-plans-recovery-reason]').text()).toContain('guest-prepare-failure')
+    expect(wrapper.find('[data-plans-legacy-recovery-label]').exists()).toBe(false)
+
+    // Reinstalling opens the Plans page in the Marketplace; installing stays
+    // the user's own press there.
+    await wrapper.get('[data-plans-reinstall]').trigger('click')
+    await flushPromises()
+    expect(openMarketplace).toHaveBeenCalledWith({ id: 'navide.plans' })
+    expect(wrapper.find('[data-plans-reinstall-error]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the legacy Plans pane under the error panel this release', () => {
+    sessionStorage.setItem('agentTeam.sidebarTab', 'plans')
+    const wrapper = mountPane([], {
+      backend: { status: { value: 'connected' } },
+      workspace: '/workspace',
+      legacyPlansRecovery: true,
+      legacyPlansRecoveryReason: 'backend-unavailable',
+    })
+    expect(wrapper.find('[data-plans-recovery-panel]').exists()).toBe(true)
+    expect(wrapper.find('[data-plans-legacy-recovery-label]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('swaps the legacy Plans pane for the v2 contribution when recovery ends', async () => {
     // Plans v2 and the legacy pane share the 'plans' tab, so leaving recovery
     // has to change the surface in place — there is no tab to move to. Before
@@ -364,7 +431,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
       [
         contribution({
           pluginId: 'navide.plans',
-          contributionKey: 'navide.plans.left',
+          contributionKey: 'navide.plans.left', sidebar: { pinned: true, order: 50, layoutView: 'plans' as const, hostChrome: true as const },
           title: 'Plans',
         }),
       ],
@@ -404,7 +471,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
     const wrapper = mountPane([
       contribution({
         pluginId: 'navide.git',
-        contributionKey: 'navide.git.left',
+        contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
         title: 'Git',
         icon: 'data:image/png;base64,git-icon',
       }),
@@ -419,7 +486,7 @@ describe('ControlPane manifest-driven plugin placement', () => {
   it('hosts navide.git in PluginRegionHost, keeps it mounted when off-tab, and shows change badge', async () => {
     const gitContrib = contribution({
       pluginId: 'navide.git',
-      contributionKey: 'navide.git.left',
+      contributionKey: 'navide.git.left', sidebar: { pinned: true, order: 40, layoutView: 'git' as const },
       title: 'Git',
       icon: 'data:image/png;base64,git-icon',
     })

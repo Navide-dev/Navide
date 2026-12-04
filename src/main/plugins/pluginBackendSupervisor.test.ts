@@ -435,6 +435,8 @@ function bridgeOperationForPort(port: PlansBridgePort): string {
       return 'list'
     case 'agent-notify':
       return 'send'
+    case 'network':
+      return 'fetch'
   }
   const exhaustive: never = port
   return exhaustive

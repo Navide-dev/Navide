@@ -44,6 +44,7 @@ function makeHost(): MockHost {
     openBranchDiffWindow: vi.fn(async () => {}),
     openGitWindow: vi.fn(async () => {}),
     openGitHistoryWindow: vi.fn(async () => {}),
+    openPluginWindow: vi.fn(async () => ({ ok: true })),
     readKeybindings: vi.fn(async () => ({ ok: true, content: '' })),
     writeKeybindings: vi.fn(async () => ({ ok: true })),
     setUiScale: vi.fn(() => 1),
@@ -332,6 +333,109 @@ describe('EditorNativeCapability legitimate authority', () => {
       staged: undefined, commit: undefined, base: undefined, compare: undefined,
     })
     expect(host.openGitHistoryWindow).toHaveBeenCalledWith(root)
+  })
+})
+
+describe('ui.openPluginWindow replaces the named window methods (G11)', () => {
+  it('opens a Git target with what ui.openGitWindow passes, on the repository root', async () => {
+    const workspace = temporaryDirectory('navide-native-plugin-window-git-')
+    const repository = join(workspace, 'packages', 'nested-repository')
+    mkdirSync(join(repository, 'src'), { recursive: true })
+    writeFileSync(join(repository, 'src', 'main.ts'), 'export {}')
+    const host = makeHost()
+    const capability = new EditorNativeCapability(new EditorSelectionGrants(), host as unknown as EditorNativeHost)
+    const context = makeContext(workspace)
+    const args = { repositoryPath: 'packages/nested-repository', path: 'src/main.ts', name: 'main.ts', staged: true, commit: 'abc' }
+
+    await capability.execute('ui.openGitWindow', args, context)
+    await capability.execute('ui.openPluginWindow', { contributionKey: 'navide.git.window', ...args }, context)
+
+    const root = realpathSync(repository)
+    const [gitArgs] = host.openGitWindow.mock.calls[0]
+    expect(host.openPluginWindow).toHaveBeenCalledWith({
+      contributionKey: 'navide.git.window',
+      workspacePath: root,
+      git: { filepath: 'src/main.ts', name: 'main.ts', staged: true, commit: 'abc', base: undefined, compare: undefined },
+    })
+    const { workspace_path: gitRoot, ...gitFields } = gitArgs as Record<string, unknown>
+    expect(gitRoot).toBe(root)
+    expect(host.openPluginWindow.mock.calls[0][0].git).toEqual(gitFields)
+  })
+
+  it('covers the history and branch-diff windows with repositoryPath alone or with base', async () => {
+    const workspace = temporaryDirectory('navide-native-plugin-window-history-')
+    const host = makeHost()
+    const capability = new EditorNativeCapability(new EditorSelectionGrants(), host as unknown as EditorNativeHost)
+    const context = makeContext(workspace)
+
+    await capability.execute('ui.openPluginWindow', { contributionKey: 'navide.git.window', repositoryPath: '.' }, context)
+    await capability.execute('ui.openPluginWindow', { contributionKey: 'navide.git.window', repositoryPath: '.', base: 'main' }, context)
+
+    const root = realpathSync(workspace)
+    expect(host.openPluginWindow.mock.calls.map(([call]) => [call.workspacePath, call.git])).toEqual([
+      [root, { filepath: undefined, name: undefined, staged: undefined, commit: undefined, base: undefined, compare: undefined }],
+      [root, { filepath: undefined, name: undefined, staged: undefined, commit: undefined, base: 'main', compare: undefined }],
+    ])
+  })
+
+  it('refuses a Git target outside the workspace or repository, as ui.openGitWindow does', async () => {
+    const workspace = temporaryDirectory('navide-native-plugin-window-git-boundary-')
+    const outside = temporaryDirectory('navide-native-plugin-window-git-outside-')
+    mkdirSync(join(workspace, 'nested'))
+    symlinkSync(outside, join(workspace, 'nested', 'linked-outside'))
+    const host = makeHost()
+    const capability = new EditorNativeCapability(new EditorSelectionGrants(), host as unknown as EditorNativeHost)
+    const context = makeContext(workspace)
+
+    await expect(capability.execute('ui.openPluginWindow', {
+      contributionKey: 'navide.git.window', repositoryPath: outside,
+    }, context)).rejects.toThrow('repository is outside the Host workspace binding')
+    await expect(capability.execute('ui.openPluginWindow', {
+      contributionKey: 'navide.git.window', repositoryPath: 'nested', path: 'linked-outside/x.ts',
+    }, context)).rejects.toThrow('Git file is outside the repository')
+    expect(host.openPluginWindow).not.toHaveBeenCalled()
+  })
+
+  it('refuses Git fields without repositoryPath and editor fields with it', async () => {
+    const workspace = temporaryDirectory('navide-native-plugin-window-mixed-')
+    const host = makeHost()
+    const capability = new EditorNativeCapability(new EditorSelectionGrants(), host as unknown as EditorNativeHost)
+    const context = makeContext(workspace)
+
+    for (const args of [
+      { staged: true }, { commit: 'abc' }, { base: 'main' }, { compare: 'dev' }, { name: 'x' },
+      { repositoryPath: '.', sidebar: 'search' }, { repositoryPath: '.', grant: 'g' },
+      { repositoryPath: '.', path: 'a.ts', line: 3 }, { line: 3 }, { repositoryPath: '.', staged: 'yes' },
+    ]) {
+      await expect(capability.execute('ui.openPluginWindow', { contributionKey: 'navide.git.window', ...args }, context))
+        .rejects.toThrow('invalid editor native operation')
+    }
+    expect(host.openPluginWindow).not.toHaveBeenCalled()
+  })
+
+  it('passes sidebar, and opens a directory grant\'s folder, as ui.openEditorWindow does', async () => {
+    const workspace = temporaryDirectory('navide-native-plugin-window-editor-')
+    const picked = temporaryDirectory('navide-native-plugin-window-picked-')
+    const host = makeHost()
+    host.pickWorkspace.mockResolvedValue(picked)
+    const capability = new EditorNativeCapability(new EditorSelectionGrants(), host as unknown as EditorNativeHost)
+    const context = makeContext(workspace)
+
+    await capability.execute('ui.openPluginWindow', { contributionKey: 'navide.mini-ide.window', sidebar: 'search' }, context)
+    const selected = await capability.execute('ui.pickWorkspace', {}, context) as { grant: string }
+    await capability.execute('ui.openPluginWindow', {
+      contributionKey: 'navide.mini-ide.window', grant: selected.grant, sidebar: 'git',
+    }, context)
+    await capability.execute('ui.openEditorWindow', { grant: selected.grant, sidebar: 'git' }, context)
+
+    expect(host.openPluginWindow.mock.calls.map(([call]) => call)).toEqual([
+      { contributionKey: 'navide.mini-ide.window', workspacePath: workspace, sidebar: 'search' },
+      { contributionKey: 'navide.mini-ide.window', workspacePath: realpathSync(picked), sidebar: 'git' },
+    ])
+    expect(host.openEditorWindow).toHaveBeenCalledWith({ workspace_path: realpathSync(picked), sidebar: 'git' })
+    await expect(capability.execute('ui.openPluginWindow', {
+      contributionKey: 'navide.mini-ide.window', grant: selected.grant,
+    }, { ...context, instanceId: 'foreign-instance' })).rejects.toThrow('selected resource is not owned by this instance')
   })
 })
 

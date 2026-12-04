@@ -8,9 +8,9 @@ can surface to warn users:
 - **trust tier** -- `signed-verified` when the registry created its artifact
   signature; otherwise `unsigned` (including pre-migration rows).
 - **sensitive capabilities** -- `fs`, `aiCli`, `web`, `agentMessages`, `secrets`,
-  `agentNotify` and `shell` grant filesystem, brokered process,
-  browser-session, agent message text, a way into agent panes, or shell
-  reach, so they warrant higher scrutiny. The
+  `agentNotify`, `share` and `shell` grant filesystem, brokered process,
+  browser-session, agent message text, a way into agent panes, publishing
+  through the user's Navide Cloud account, or shell reach, so they warrant higher scrutiny. The
   legacy `terminal` label remains sensitive only for the v1 compatibility path.
 
 This is deliberately simple and declarative. Actually sandboxing/enforcing the
@@ -23,7 +23,7 @@ TRUST_SIGNED = "signed-verified"
 TRUST_UNSIGNED = "unsigned"
 
 SENSITIVE_CAPABILITIES: frozenset[str] = frozenset(
-    {"fs", "aiCli", "web", "agentMessages", "secrets", "agentNotify", "shell", "terminal"}
+    {"fs", "aiCli", "web", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share", "shell", "terminal"}
 )
 
 

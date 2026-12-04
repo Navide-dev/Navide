@@ -2,6 +2,62 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Windows plugin backend sandbox (0.2.53): third-party plugins can now bring a native backend and agent tools on Windows, as on macOS and Linux. Each backend runs inside a Windows AppContainer and a Job Object, started by the new bundled `navide-sandbox.exe` helper: it can read its own package and read and write only its private data directory, cannot reach your user profile, `%APPDATA%` (Navide's own data, the plugin store and the trust store), other plugins' data or other processes, has no network at all (loopback included), and everything it starts stays in the job and stops with it. The resource watchdog reads the job's processes, so memory and CPU notices work on Windows too. A machine where AppContainer cannot be used, or a build without the helper, keeps today's behavior: the backend does not start, and Settings says it cannot run safely on this system. Official plugins, the core and macOS and Linux are unchanged.
+- Git accounts for Navide plugins (0.2.53): a Git client plugin can declare the new `gitAccounts` permission (high risk, shown at install) to push and pull with the Git accounts saved in Navide. Navide sends the requests itself, so the plugin never sees a token: it gets the label, host, user name and last four characters. Navide asks before a plugin saves or binds an account, and once per plugin and account before its first push or pull; the answers go away when the plugin is uninstalled. A plugin without the permission works as before and Git asks for a password.
+- Public Git sidebar addresses (0.2.53): `ui.openWorkspace`, `ui.openWorktree`, `ui.executeHostCommand`, `ui.openGitAccounts`, `ui.focusPane`, `aiCli.dispatchIssue` and `aiCli.spawnForIssue` (a third-party plugin asks the user each time it hands an issue to an agent). `shell.gitDiffFile` takes `commit`, and remote `shell.git*` calls report `CREDENTIAL_REQUIRED`.
+- Navide plugin developers (plugin API 1.5.0, 0.2.53): a third-party Navide plugin can publish plan documents through the user's Navide Cloud account and post the link to their chat. It declares the new `share` permission, shown at install (high risk), and Navide asks the user before every publish with the file and its credential scan; lines the scan only flagged need a checkbox, a chat post is asked separately, and a document changed after the question is not published. It can also propose shortcuts for its own commands with `ui.writeKeybindings`: Navide adds them only when the user chooses Add, never changes or removes the user's rules, and never takes a key Navide or the user already uses. Navide's own Plans keeps sharing, and Navide's own plugins keep writing shortcuts, exactly as before.
+- Network for plugin backends (plugin API 1.5.0, 0.2.53): a third-party backend that declares `permissions.network.backend: true` can reach the hosts listed in `permissions.network.hosts` through Navide — HTTP requests and outbound WebSockets — while its sandbox still has no network of its own. Only declared hosts are reached; a name is resolved once and connected only to the checked addresses; loopback, link-local, metadata and multicast addresses are refused even when declared; every redirect is checked again and drops credentials when it changes origin. Only calls the user started are let through (agents are refused), and the install card and the consent dialog name the hosts. A package that does not declare it, official plugins included, works exactly as before.
+- Chat platforms from plugins (0.2.53): a Navide plugin's backend can provide a chat platform (`backend.channelAdapters`). Its bots join Settings → Channels next to the built-in ones and go through the same pairing, bindings, mirroring and permission rules; a permission prompt relayed to a plugin chat can be denied there but approved only on the computer. The bot's token is filled in by Navide and sent only to the hosts the plugin declared, which the install card and Settings → Channels list; if a later version sends it elsewhere, the bot stays stopped until you allow the new hosts. Removing or disabling the plugin stops its bots. Webhook platforms are not supported yet.
+- `navide-plugin dev <folder>` (0.2.53): checks a plugin folder, shows what its manifest declares, can run its build, and hands the folder to the running Navide through a `navide://dev` link. Navide only shows a notice with the full path; nothing is read until you press Review, and nothing is loaded until you approve the ordinary Developer Mode dialog. Developer Mode is never turned on for you.
+- Sidebar tabs and title-bar buttons from the manifest (plugin API 1.5.0, 0.2.53): a plugin view can declare `sidebar: { pinned, order }` and a window view `launcher: { titlebar }`, and Navide places its tab or button from that. Navide's own Git and Plans tabs stay where they were.
+- Hand a task to an agent (plugin API 1.5.0, 0.2.53): a plugin can ask Navide to hand a task to an AI CLI pane in the workspace (`aiCli.dispatch`). Navide shows the whole prompt and asks before every hand-off; Cancel is the default. Prompts that could hide text from that dialog or run as a CLI command are refused.
+- Agent notes from plugins (plugin API 1.5.0, 0.2.53): a manifest can carry `agentInstructions` (plain text, up to 4,000 characters), shown on the install card and added under its own label after Navide's instructions. CLIs that support it (Claude Code, OpenCode, Kilo, Droid, Antigravity, Goose, Hermes, OpenClaw) are told when the list of plugin tools changes, so a newly installed plugin's tools appear without restarting the pane; every other CLI sees exactly what it saw before.
+- Plugins that cannot start (0.2.53): when Plans or the Mini-IDE cannot start, the main window shows a panel with the reason and **Retry**, **Repair storage record** (for a damaged record only) and **Reinstall from Navide Marketplace**, instead of a message box with no action.
+- Navide Marketplace (0.2.53): a plugin's page has Copy buttons for its install link and download addresses. Developers are emailed the outcome of a review (a listing version, a Testplace code or promotion, a developer application) with the reason when it is returned; this is switched on separately on the Registry.
+
+### Changed
+
+- The Git plugin moves to the public capabilities (0.2.53): navide.git 1.1.0 uses only the public catalog. Earlier navide.git versions keep working through the private bridge exactly as before.
+- Status bar (0.2.53): the backend and MCP lights form one connection group, memory and CLI usage one resource group, and the bar shrinks with the window — a narrow window shows healthy items as dots, while anything that needs attention never shrinks and its group is outlined. The backend item's tooltip shows its full address.
+- Pane header (0.2.53): a narrow pane no longer squeezes the name to nothing or runs the chat chip under the corner buttons. The name keeps a readable width (full name in the tooltip), badges shrink to their icons first, and below about 820 px the controls fold behind **…**, which opens a menu floating over the terminal instead of pushing it down; the menu works from the keyboard.
+- `scheduler_list` (0.2.53): takes optional `scope` (`current` for your own workspace), `enabled_only`, `limit` and `cursor`, and an answer longer than 60,000 characters is cut with `next_cursor` instead of failing; the defaults are unchanged.
+- Shipped Log and Skills are part of Navide itself rather than built-in plugins; nothing changes for agents (0.2.53).
+- Plugins: `ui.openPluginWindow` can open the Git windows and the editor with a sidebar; `ui.openGitWindow`, `ui.openGitHistoryWindow`, `ui.openBranchDiffWindow` and `ui.openEditorWindow` still work and are marked deprecated (0.2.53).
+
+### Fixed
+
+- Quota failover (0.2.53): when the active Claude account ran out, Navide could switch to nothing. A report was filed under an old account a pane had been started with, its attempt was refused, and every later report waited on that stopped run; the usage reading had shown 100 % for hours without starting a switch. Reports now go to the account the pane is actually running, a refused run no longer blocks the next one, the usage reading starts a switch for the spent account (once per window, never under the "off" policy), "no account to switch to" is announced at once, and after the switch a pane the limit stopped mid-turn is told once to carry on. Switches you make in the window are now recorded in the account switch log.
+- Pane order (0.2.53): dropping a pane onto another workspace's or run group's row no longer reorders it (the screen and the saved order could disagree); a drag made while a pane was resuming or rebuilding no longer sends it to the end after a reload; and after a reload, workspaces that were not on screen get their panes back.
+- Telegram (0.2.53): a message with a list, a table or other formatting arrived without a text field and was dropped silently; it now reaches the pane as plain text, and a formatted message with no text tells the chat it is not supported.
+- Windows CLI install (0.2.53): an install that prints nothing for minutes (Antigravity downloads about 250 MB first) no longer looks hung: the terminal shows the command first, and after 30 seconds without output says the install is probably still running and how to cancel it.
+- Plans (0.2.53): when its background process fails, Navide restarts it and retries the request once before using the built-in fallback, and waits 60 seconds before trying again after a second failure. Reading plan history never follows a symbolic link or waits on a pipe planted in the workspace.
+
+### Security
+
+- Dependencies (0.2.53): DOMPurify 3.5.0 (was 3.4.17; GHSA-hrxw-jjj6-2g2j, high, and GHSA-qm7q-q8h9-jg8q) and PyYAML 6.0.4 (was 6.0.3; merge-key expansion DoS).
+
+### Known limitations
+
+- Windows plugin backend sandbox: on Windows Server 2025 a third-party backend cannot open the `NUL` device from inside its AppContainer, so a child it starts with its input or output ignored (Node `stdio: 'ignore'`, Python `subprocess.DEVNULL`) fails to start; children started with pipes work. Windows 10 and 11 are not affected. Allowing it would mean changing the access list of a system-wide device, which Navide does not do.
+- Plans: the built-in fallback (the local `plan_*` writer and the legacy Plans pane) stays this release; the legacy pane is removed in 0.2.54.
+- Chat platforms from plugins: text only (no buttons, attachments or new topics), and no webhook platforms such as LINE or WhatsApp.
+- Agent notes from plugins: a package that declares `agentInstructions` but no agent tools shows its text on the install card, but it is not sent to agents yet.
+- Shortcut proposals: on a layout that moves letters (Dvorak), `alt+<letter>` follows the physical key, so a proposal can land on a key you know by another letter.
+- Shared documents: the share list in Settings does not show which plugin published a document yet (`share_list` does).
+
+### Development
+
+- Official plugins bundled with the App are pinned by version and SHA-256 in `official-plugins.lock.json`; packaging refuses bytes that do not match (0.2.53).
+- Dev web: the session cookie is named after the port, so two dev web instances no longer log each other out.
+- Removing a worktree logs one "workspace is not a directory" warning instead of one per deleted file (36,000 in a minute had rotated `backend.log`).
+- VM: a third-party plugin acceptance kit (nine probe plugins, fake services, guest driver and capability × platform table; `docs/en-US/vm-plugin-acceptance.md`), and the retest script matches the main window's workspace exactly.
+- CI: two more `tar` advisories ignored (first fix is tar 8, build toolchain only); Windows and loaded-runner test fixes; the Windows sandbox selftest spawns its child with pipes and reports `NUL` separately.
+- Docs: the plugin guide's capability, error and manifest tables match the shipped Git accounts, sharing and `backend.sandbox` behavior; a glossary fix in the web port notice in all 11 languages.
+
 ## [0.2.52] — 2026-12-02
 
 ### Added

@@ -16,6 +16,7 @@ from registry.db import create_db_engine
 from registry.migrations import MIGRATIONS, applied_migrations, run_migrations
 from registry.models import BlocklistEntry, Extension, ExtensionRating, ExtensionReport, ReportAuditEntry
 from registry.ratelimit import SlidingWindowLimiter
+from tests.fixtures import strip_copy_script
 from tests.phase2_helpers import (
     ADMIN_HEADERS,
     ADMIN_MEMBER,
@@ -502,7 +503,7 @@ def test_new_pages_carry_no_scripts(env):
         admin.get("/admin/reports").text,
         publisher.get(f"/publisher/{NS}").text,
     ):
-        assert "<script" not in page.lower()
+        assert "<script" not in strip_copy_script(page).lower()
 
 
 # -- migration ------------------------------------------------------------------

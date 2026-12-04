@@ -90,9 +90,11 @@ describe('dev-backend local Host bridge', () => {
     await expect(none.handle(request('filesystem', 'read_file', { rel_path: 'a.txt' }))).resolves.toMatchObject({ error: { code: 'CAPABILITY_DENIED', reason: 'undeclared' } })
     await expect(none.handle(request('shell', 'run', { command: 'git status' }))).resolves.toMatchObject({ error: { code: 'CAPABILITY_DENIED', reason: 'undeclared' } })
     await expect(none.handle(request('web', 'navigate', {}))).resolves.toMatchObject({ error: { code: 'CAPABILITY_DENIED', reason: 'undeclared' } })
-    await expect(none.handle(request('network', 'fetch', {}))).resolves.toEqual({ error: { code: 'PROTOCOL_ERROR' } })
+    await expect(none.handle(request('network', 'fetch', {}))).resolves.toMatchObject({ error: { code: 'CAPABILITY_DENIED', reason: 'undeclared' } })
     await expect(none.handle({ port: 'filesystem' })).resolves.toEqual({ error: { code: 'PROTOCOL_ERROR' } })
-    expect(none.rows.map((row: { denied_reason: string }) => row.denied_reason)).toEqual(['undeclared', 'undeclared', 'undeclared'])
+    expect(none.rows.map((row: { denied_reason: string }) => row.denied_reason)).toEqual(['undeclared', 'undeclared', 'undeclared', 'undeclared'])
+    const networked = createDevBridge({ manifest: manifest({ system: ['ui'], network: { hosts: ['api.example.com'], backend: true } }), workspaceRoot: null })
+    await expect(networked.handle(request('network', 'fetch', { url: 'https://api.example.com/' }))).resolves.toMatchObject({ error: { code: 'BACKEND_UNAVAILABLE', reason: 'dev-backend' } })
 
     const noWorkspace = createDevBridge({ manifest: manifest({ system: ['fs', 'agents'] }), workspaceRoot: null })
     await expect(noWorkspace.handle(request('filesystem', 'read_file', { rel_path: 'a.txt' }))).resolves.toMatchObject({ error: { code: 'CAPABILITY_DENIED', reason: 'no-workspace' } })

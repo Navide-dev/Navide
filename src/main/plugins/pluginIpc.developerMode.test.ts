@@ -1143,3 +1143,66 @@ describe('the content fingerprint of a developer folder (A2-3, G2)', () => {
     expect(existsSync(join(pluginsRoot, '.navide-plugin-developer-folders-meta.json'))).toBe(false)
   })
 })
+
+describe('a folder a navide://dev link names (C4, navide-plugin dev)', () => {
+  it('is refused while Developer Mode is off, and the switch stays off', async () => {
+    register()
+    await expect(call('plugins:prepareLinkedFolder', { path: folder })).rejects.toThrow(/DEVELOPER_MODE_OFF/)
+    expect(new PluginDeveloperModeStore(pluginsRoot).isEnabled()).toBe(false)
+  })
+
+  it('answers only senders the Host trusts', async () => {
+    register(() => false)
+    await expect(call('plugins:prepareLinkedFolder', { path: folder })).rejects.toThrow(/unauthorized/)
+  })
+
+  it('is only described for the consent dialog: nothing is recorded or loaded until the commit', async () => {
+    register()
+    await call('plugins:setDeveloperMode', { enabled: true })
+    const result = await call('plugins:prepareLinkedFolder', { path: folder }) as { alreadyLoaded: boolean; prepared: Record<string, unknown> }
+    expect(result.alreadyLoaded).toBe(false)
+    expect(result.prepared).toMatchObject({ id: 'acme.devtodo', source: 'developer-unpacked', folder, requiresRiskConfirmation: true })
+    expect(new PluginDeveloperModeStore(pluginsRoot).folder('acme.devtodo')).toBeUndefined()
+    expect(activations).toEqual([])
+    expect(pickFolder).not.toHaveBeenCalled()
+    // Without the user's consent it never commits.
+    await expect(call('plugins:commitFolderLoad', { id: 'acme.devtodo', expectedFolder: folder })).rejects.toThrow(/consent is required/)
+    expect(new PluginDeveloperModeStore(pluginsRoot).folder('acme.devtodo')).toBeUndefined()
+  })
+
+  it('loads through the same commit as the user\'s own pick', async () => {
+    register()
+    await call('plugins:setDeveloperMode', { enabled: true })
+    await call('plugins:prepareLinkedFolder', { path: folder })
+    await call('plugins:commitFolderLoad', { id: 'acme.devtodo', riskConfirmed: true, expectedFolder: folder })
+    expect(new PluginDeveloperModeStore(pluginsRoot).folder('acme.devtodo')).toMatchObject({ path: folder })
+  })
+
+  it('only reports a folder already loaded with the same permissions, without reloading it', async () => {
+    register()
+    await call('plugins:setDeveloperMode', { enabled: true })
+    await loadFolder()
+    const before = activations.length
+    expect(await call('plugins:prepareLinkedFolder', { path: folder })).toEqual({ alreadyLoaded: true, pluginId: 'acme.devtodo' })
+    expect(activations).toHaveLength(before)
+  })
+
+  it('refuses a missing path, a file, a relative or network path and a folder that does not check, recording nothing', async () => {
+    register()
+    await call('plugins:setDeveloperMode', { enabled: true })
+    await expect(call('plugins:prepareLinkedFolder', { path: join(base, 'missing') })).rejects.toThrow(/DEVELOPER_FOLDER_NOT_FOUND/)
+    await expect(call('plugins:prepareLinkedFolder', { path: join(folder, 'manifest.json') })).rejects.toThrow(/DEVELOPER_FOLDER_NOT_A_FOLDER/)
+    await expect(call('plugins:prepareLinkedFolder', { path: 'dev-todo' })).rejects.toThrow(/DEVELOPER_FOLDER_NOT_FOUND/)
+    await expect(call('plugins:prepareLinkedFolder', { path: '//host/share' })).rejects.toThrow(/DEVELOPER_FOLDER_NOT_FOUND/)
+    // /net and /Network are macOS automount roots; on Windows the same text
+    // resolves to a plain folder on the current drive, refused as missing.
+    const networkRefusal = process.platform === 'win32' ? /DEVELOPER_FOLDER_NOT_FOUND: the folder the link names does not exist/ : /network folder/
+    await expect(call('plugins:prepareLinkedFolder', { path: '/net/host/share' })).rejects.toThrow(networkRefusal)
+    await expect(call('plugins:prepareLinkedFolder', { path: '/Network/Servers/x' })).rejects.toThrow(networkRefusal)
+    await expect(call('plugins:prepareLinkedFolder', {})).rejects.toThrow(/DEVELOPER_FOLDER_NOT_FOUND/)
+    writeFileSync(join(folder, 'manifest.json'), '{}')
+    await expect(call('plugins:prepareLinkedFolder', { path: folder })).rejects.toThrow()
+    await expect(call('plugins:commitFolderLoad', { id: 'acme.devtodo', riskConfirmed: true })).rejects.toThrow(/no prepared developer folder/)
+    expect(new PluginDeveloperModeStore(pluginsRoot).folder('acme.devtodo')).toBeUndefined()
+  })
+})

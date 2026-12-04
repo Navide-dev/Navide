@@ -17,6 +17,7 @@ import type {
   PluginManifestV2PipelineNode,
   PluginManifestV2StatusBarItem,
 } from '../../../packages/plugin-contracts/src/index'
+import { BACKEND_DUTIES } from '../../../packages/plugin-contracts/src/index'
 import type { PluginCommandEntry, PluginCommandRunResult, PluginCommandTarget, PluginSlotEntry } from '../../shared/pluginCommands'
 import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
@@ -26,6 +27,7 @@ import { webPolicyDeniedMessage } from '../browserAgentStrings'
 import { composePluginFrameQuery } from './pluginContributionQuery'
 import { systemFrameUnlessMac } from '../window-controls'
 import { createHash, randomUUID } from 'node:crypto'
+import { CHANNEL_BRIDGE_INITIATOR, CHANNEL_BRIDGE_REQUEST, ChannelBridge } from './channelBridge'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -65,7 +67,7 @@ import {
 import { WebViewError, type PluginWebViewRegistry, type WebGuestView, type WebHostSurface } from './pluginWebViews'
 import { pluginWebViewRegistry, setPluginWebViewChangedHook } from './pluginWebViewHost'
 import { dispatchWebBridge } from './webBridge'
-import { firstPartyBridgePorts, isFirstPartyAgentToolPlugin } from './pluginFirstPartyBackends'
+import { isFirstPartyAgentToolPlugin, isNavideFirstPartyPackage } from './pluginFirstPartyBackends'
 import type { WebViewInfo, WebViewOwner, WebViewRect } from './webCapability'
 import { HOST_AGENT_EVENT_TYPE, parseHostAgentEvent } from './agentsEvents'
 import {
@@ -77,7 +79,7 @@ import {
 import { PluginSecretsLimitError, redactSecretValues, secretsOperation, type PluginSecretStore, type PluginSecretsNotice, type SecretsOperation } from './pluginSecrets'
 import { AgentNotifyError, AgentNotifyLimiter, validateAgentNotifyOperation } from './agentNotify'
 import { activityRowFor, backendCallAddress, PluginActivityRecorder } from './pluginActivity'
-import { PluginFrameNetworkObserver } from './pluginFrameNetworkActivity'
+import { NETWORK_ACTIVITY_SOURCE, networkActivityAddress, PluginFrameNetworkObserver } from './pluginFrameNetworkActivity'
 import type { ExecutionPolicySnapshot } from './executionPolicy'
 import {
   PluginStorageError,
@@ -90,9 +92,13 @@ import {
   PUBLIC_CAPABILITY_EVENT_ADDRESSES,
   publicCapabilityEntry,
 } from './pluginCapabilityCatalog'
-import { PUBLIC_GIT_METHODS, gitRequestTimeoutMs, publicGitRequest } from './gitPublicCapability'
-import { GIT_ACCOUNT_PUBLIC_METHODS } from './gitAccountCapability'
+import { GitCapabilityError, PUBLIC_GIT_METHODS, gitCapabilityError, gitRequestTimeoutMs, publicGitRequest } from './gitPublicCapability'
+import { gitAccountOperation } from './gitAccountCapability'
+import { GIT_SIDEBAR_EVENT, GIT_SIDEBAR_HOST_COMMANDS, GIT_SIDEBAR_METHODS, gitSidebarContribution, thirdPartyIssueHandoff } from './gitSidebarCapability'
+import { gitPluginUsesPrivateBridge } from './officialPluginVersions'
+import { pluginConsentKey, type GitAccountUseConsentStore, type PluginUserConsentRequest } from './pluginUserConsent'
 import { agentsOperation } from './agentsCapability'
+import { AiCliDispatchDialogGate, AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
 import { PUBLIC_ISSUE_METHODS, issueRequest } from './issueCapability'
 import { MINI_IDE_PLUGIN_REQUIRES } from '../../shared/pluginCapabilities'
 import {
@@ -150,6 +156,7 @@ import {
   type PlansBridgeContext,
   type PlansFilesystemPort,
   type PlansFilesystemServiceOperation,
+  type PlansWebPort,
 } from './plansBridge'
 import {
   isThirdPartyLaunchSpec,
@@ -158,9 +165,11 @@ import {
   type NativeBackendStatus,
   type PackageAgentsPort,
   type PackageAgentNotifyPort,
+  type PackageNetworkPort,
   type PackageSecretsPort,
   type PackageShellPort,
 } from './pluginThirdPartyBackends'
+import { BackendNetwork, type BackendNetworkCredentialResolver } from './pluginBackendNetwork'
 import {
   BackendPluginError,
   type BackendPluginLaunchSpec,
@@ -183,6 +192,7 @@ import {
 } from './editorFilesystemCapability'
 import { EDITOR_AI_METHODS, EditorAiCapability } from './editorAiCapability'
 import { EditorNativeCapability, EDITOR_NATIVE_METHODS, type EditorNativeHost } from './editorNativeCapability'
+import { reviewKeybindingProposal } from './pluginKeybindingProposal'
 import { EditorSelectionGrants } from './editorSelectionGrants'
 import { EDITOR_PREFERENCE_METHODS, projectEditorPreferences } from './editorPreferenceCapability'
 import { aiTerminalStorageIdentity, type AiTerminalStorageIdentity } from './aiTerminalStorage'
@@ -308,8 +318,10 @@ export interface PluginLaunchDescriptor {
   views?: PluginViewLaunchDescriptor[]
   /** Commands the manifest declares; absent when it declares none. */
   commands?: PluginManifestV2Command[]
-  /** The manifest's name, carried for the commands that show it. */
+  /** The manifest's name, carried for the commands and consent dialogs that show it. */
   displayName?: string
+  /** The manifest's publisher, for the consent dialogs. */
+  publisher?: string
   /** `contributes.api` method names other plugins may call (`plugins.call`). */
   api?: string[]
   /** `contributes.pipelineNodes`: deterministic steps a pipeline may run. */
@@ -344,6 +356,10 @@ export interface PluginViewLaunchDescriptor {
   }
   /** 0.2.40: the manifest opts in to a hidden mount for its agent tools. */
   headless?: true
+  /** 0.2.53: the manifest's own sidebar tab declaration (left views). */
+  sidebar?: { pinned?: boolean; order?: number }
+  /** 0.2.53: the manifest's titlebar launcher declaration (window views). */
+  launcher?: { titlebar?: boolean }
 }
 
 export interface PluginBounds {
@@ -755,6 +771,8 @@ type PlansBackendHealth = 'unknown' | 'ready' | 'unavailable'
  * child received the request. The Python MCP adapter must never infer this
  * from a broad backend error. */
 const LEGACY_SAFE_BEFORE_DISPATCH = 'legacy-safe-before-dispatch' as const
+/** How long a workspace waits after a failed Plans restart before the next. */
+const PLANS_RESTART_BACKOFF_MS = 60_000
 type PlansRecoveryResponse = CapabilityResponse & {
   recoveryDisposition?: typeof LEGACY_SAFE_BEFORE_DISPATCH
 }
@@ -762,7 +780,8 @@ type PlansRecoveryResponse = CapabilityResponse & {
 interface GitContributionState {
   workspacePath: string
   analyzerModel: string
-  dispatchTargets: Array<{ id: string; label: string }>
+  /** `agentKey` is read by the Host only; plugins receive `{id, label}`. */
+  dispatchTargets: Array<{ id: string; label: string; agentKey?: string }>
   availableAgents: Array<{ key: string; label: string }>
   issueHandoffs: Record<string, { paneId: string; mode: string; state: string }>
 }
@@ -1033,15 +1052,7 @@ const GIT_CONTRIBUTION_OPERATIONS = new Set([
   'open_worktree',
   'execute_host_command',
 ])
-const GIT_HOST_COMMANDS = new Set([
-  'controlPane.selectSidebarTab1',
-  'controlPane.selectSidebarTab2',
-  'controlPane.selectSidebarTab3',
-  'controlPane.selectSidebarTab4',
-  'controlPane.selectSidebarTab5',
-  'workbench.action.focusSourceControl',
-  'workbench.action.openGitWindow',
-])
+const GIT_HOST_COMMANDS: ReadonlySet<string> = new Set(GIT_SIDEBAR_HOST_COMMANDS)
 const GIT_ACCOUNT_OPERATIONS = new Set([
   'list',
   'add',
@@ -1427,6 +1438,44 @@ const HOST_RESIZE_EVENTS = [
 ] as const
 const HOST_RESIZE_SETTLE_MS = 150
 
+/** Where the Host asks the user about what a third-party package wants done on
+ *  their behalf (API 1.5.0, Navide 0.2.53). Navide's own packages never reach
+ *  it: their share and keybinding calls behave as before. */
+export interface ThirdPartyReviewHost {
+  /** 'publish' only when the user chose Publish and, if any finding was only
+   *  warned about, ticked the checkbox; 'unconfirmed' when they chose Publish
+   *  without it. */
+  confirmSharePublish(prompt: {
+    pluginId: string
+    pluginName: string
+    packageVersion: string
+    workspacePath: string
+    fileName: string
+    title: string
+    findings: Array<{ line: number; category: string; action: string }>
+    requireLogin?: boolean
+    /** When the link would expire if published now (ISO 8601). */
+    expiresAt: string
+    /** The document, for the dialog's Open document: the workspace and the
+     *  path under its plans root, as ui.openPlansWindow passes them. */
+    document: { workspacePath: string; relPath: string }
+  }): Promise<'publish' | 'cancel' | 'unconfirmed'>
+  confirmShareChat(prompt: {
+    pluginId: string
+    pluginName: string
+    title: string
+    chat: { name: string; platform: string } | null
+  }): Promise<boolean>
+  readKeybindings(): Promise<{ ok: boolean; content?: string; error?: string }>
+  writeKeybindings(content: string): Promise<{ ok: boolean; error?: string }>
+  confirmKeybindings(prompt: {
+    pluginId: string
+    pluginName: string
+    packageVersion: string
+    additions: Array<{ key: string; command: string; title: string }>
+  }): Promise<boolean>
+}
+
 export class FrontendPluginManager {
   private readonly descriptorSources = new Map<string, 'installed-catalog' | 'factory-bundle' | 'host-bundled'>()
   private plansDiagnosticsEnabled = false
@@ -1437,6 +1486,21 @@ export class FrontendPluginManager {
 
   setPlansShellHandlers(handlers: NonNullable<FrontendPluginManager['plansShellHandlers']>): void {
     this.plansShellHandlers = handlers
+  }
+
+  /** `aiCli.dispatch`: asks the user, then hands the prompt to the workspace's
+   *  main window. Resolves null when the user declines. */
+  private aiCliDispatchHandler: ((request: {
+    pluginId: string
+    workspacePath: string
+    agentKey: string
+    prompt: string
+    parent: BrowserWindow | null
+    canDispatch: () => boolean
+  }) => Promise<AiCliDispatchOutcome | null>) | null = null
+
+  setAiCliDispatchHandler(handler: NonNullable<FrontendPluginManager['aiCliDispatchHandler']>): void {
+    this.aiCliDispatchHandler = handler
   }
 
   forwardPlansExecutionResult(payload: { workspace_path: string; rel_path: string; ok: boolean; reason?: string }): void {
@@ -1717,6 +1781,32 @@ export class FrontendPluginManager {
    *  mini-IDE is registered here as the first built-in; third-party installs are
    *  added by {@link loadInstalledPlugins} / {@link registerDescriptor}. */
   private readonly descriptors = new Map<string, PluginLaunchDescriptor>()
+  /** 0.2.53: chat platforms registered packages provide (channelBridge.ts). */
+  private readonly channelBridge = new ChannelBridge({
+    activations: () => this.pluginBackendHost.registeredActivations(),
+    bind: async (activation) => {
+      const instanceId = randomUUID()
+      await this.pluginBackendHost.bindView({
+        pluginId: activation.pluginId,
+        packageVersion: activation.packageVersion,
+        workspaceId: 'navide-channels',
+        instanceId,
+        contributionKey: `${activation.pluginId}.channels`,
+        hostWindowId: null,
+        initiator: CHANNEL_BRIDGE_INITIATOR,
+      }, activation.packageDir)
+      return instanceId
+    },
+    unbind: (instanceId) => this.pluginBackendHost.unbindView(instanceId),
+    call: (instanceId, name, args, options) => this.pluginBackendHost.call(instanceId, name, args, options),
+    subscribe: (instanceId, event, listener, options) => this.pluginBackendHost.subscribe(instanceId, event, listener, options),
+    post: async (type, payload) => {
+      const client = this.wsClient
+      if (!client || !this.hostSessionRegistered) return null
+      const response = await client.send(type, payload, 10_000)
+      return response.ok ? response.payload : null
+    },
+  })
   /** Validated packages installed under userData/plugins, including packages
    *  with no frontend descriptor. */
   private readonly installedPackages = new Map<string, InstalledPluginPackageSummary>()
@@ -1745,6 +1835,8 @@ export class FrontendPluginManager {
   private hostSessionPlansBackendV2: boolean | null = null
   /** The `disabled_plugins` feature the current registration advertised. */
   private hostSessionDisabledPlugins = ''
+  /** The `plans_handoff` feature the current registration advertised. */
+  private hostSessionPlansHandoff = ''
   /** Backend activations of a disabled built-in, kept so Enable re-registers
    *  exactly what Disable drained. */
   private readonly suspendedBuiltinBackends = new Map<string, BackendPluginLaunchSpec[]>()
@@ -1799,6 +1891,23 @@ export class FrontendPluginManager {
   private pluginSecretStore: PluginSecretStore | null = null
   /** Plan P4: the user's per-plugin "Notify agent panes" switch (pluginIpc), and the per-minute limit. */
   private agentNotifyAllowedResolver: ((pluginId: string) => boolean) | null = null
+  private backendNetworkCredentialResolver: BackendNetworkCredentialResolver | null = null
+  /** 0.2.53: the `network` bridge port of third-party backends; one per Host,
+   *  so the per-plugin WebSocket count holds across restarts of a child. */
+  private readonly backendNetwork = new BackendNetwork({
+    record: (caller, host, outcome, undeclared) => this.activityRecorder.record({
+      plugin_id: caller.pluginId,
+      plugin_version: caller.packageVersion,
+      workspace: caller.workspace,
+      source: NETWORK_ACTIVITY_SOURCE,
+      address: networkActivityAddress(host),
+      outcome,
+      ...(outcome === 'denied' && undeclared ? { denied_reason: 'undeclared' as const } : {}),
+      at: Date.now(),
+      count: 1,
+    }),
+    resolver: () => this.backendNetworkCredentialResolver,
+  })
   private readonly agentNotifyLimiter = new AgentNotifyLimiter()
   /** Plan P5's R5: told when a plugin goes over the notification limit. */
   private agentNotifyLimitHandler: ((pluginId: string) => void) | null = null
@@ -1860,6 +1969,12 @@ export class FrontendPluginManager {
   /** Host-renderer state for the left Git contribution, keyed by its host
    *  BrowserWindow. It is never serialized into a public capability context. */
   private readonly gitContributionStates = new Map<number, GitContributionState>()
+  /** Per main window: the dispatch targets that are plain terminal panes. */
+  private readonly gitTerminalPaneIds = new Map<number, Set<string>>()
+  /** Open consent dialogs, by request; an identical request joins the open one. */
+  private readonly pendingConsents = new Map<string, Promise<boolean>>()
+  private pluginConsentPrompter: ((request: PluginUserConsentRequest, hostWindow: BrowserWindow | null) => Promise<boolean>) | null = null
+  private gitAccountUseConsents: GitAccountUseConsentStore | null = null
   /** Main-owned safeStorage adapter for the first-party Git account surface. */
   private gitAccountHandlers: GitAccountHandlers | null = null
   private contributionIconResolver: ((iconFile: string) => { url: string; monochrome?: boolean } | null) | null = null
@@ -1952,6 +2067,8 @@ export class FrontendPluginManager {
    *  because of that unbind, not because the backend is unavailable, so they
    *  must not withdraw v2 again. Instance ids are never reused. */
   private readonly plansDiscardedBackendInstances = new Set<string>()
+  /** Workspace -> time before which a failed Plans restart is not repeated. */
+  private readonly plansRestartBackoffUntil = new Map<string, number>()
   private readonly pendingActivations = new Map<
     string,
     ReturnType<typeof setTimeout> | null
@@ -2491,6 +2608,20 @@ export class FrontendPluginManager {
         canonicalBackendPackageDir(packageDir)
   }
 
+  /** Plan P5: the core duties the running Plans package took over, as
+   *  host.register reports them. Only an available backend of a first-party
+   *  `navide.plans` package (Official Registry or App bundle, the G9 rule)
+   *  counts, so any other package declaring `backend.provides` changes
+   *  nothing, and a Plans backend that stops hands the duties back to core. */
+  plansHandoff(): string[] {
+    if (!this.isPlansBackendAvailable()) return []
+    const selection = this.plansBackendSelection()
+    if (!selection?.activation.provides?.length) return []
+    const provenance = this.plansPackageSource(selection.descriptor)
+    const installed = provenance === 'factory-bundled' ? undefined : this.installedPackages.get(PLANS_PLUGIN_ID)
+    return plansHandoffDuties(selection.activation, provenance, installed?.source)
+  }
+
   /** True only when the descriptor, exact activation, Grant and child health
    * all identify a usable production Plans backend. */
   isPlansBackendAvailable(): boolean {
@@ -2773,8 +2904,9 @@ export class FrontendPluginManager {
   isPluginDisabled(
     pluginId: string,
     provenance: InstalledPluginPackageSummary['provenance'] = this.installedPackages.get(pluginId)?.provenance,
+    hasBackend: boolean = this.installedPackages.get(pluginId)?.hasBackend === true,
   ): boolean {
-    return this.canDisablePlugin(pluginId, provenance) && (this.disabledPluginResolver?.(pluginId) ?? false)
+    return this.canDisablePlugin(pluginId, provenance, hasBackend) && (this.disabledPluginResolver?.(pluginId) ?? false)
   }
 
   /** The bundled first-party packages (Plans, Git, Mini-IDE) have their own
@@ -2784,21 +2916,24 @@ export class FrontendPluginManager {
   canDisablePlugin(
     pluginId: string,
     provenance: InstalledPluginPackageSummary['provenance'] = this.installedPackages.get(pluginId)?.provenance,
+    hasBackend: boolean = this.installedPackages.get(pluginId)?.hasBackend === true,
   ): boolean {
-    return !isReservedPluginId(pluginId) || this.isMarketplaceFirstPartyPackage(pluginId, provenance)
+    return !isReservedPluginId(pluginId) || this.isMarketplaceFirstPartyPackage(pluginId, provenance, hasBackend)
   }
 
   /** A first-party package the Official Registry installed that is not
    *  bundled with the App (never Plans): the user disables and removes it like
    *  any Marketplace package. A bundled built-in (navide.browser included)
    *  installed from the Registry keeps the built-in rules, as Git and
-   *  Mini-IDE do. Every other reserved `navide.` id keeps its own rules. */
+   *  Mini-IDE do. Every other reserved `navide.` id, a package without a
+   *  backend included, keeps its own rules. */
   isMarketplaceFirstPartyPackage(
     pluginId: string,
     provenance: InstalledPluginPackageSummary['provenance'] = this.installedPackages.get(pluginId)?.provenance,
+    hasBackend: boolean = this.installedPackages.get(pluginId)?.hasBackend === true,
   ): boolean {
     return isFirstPartyAgentToolPlugin(pluginId) && !BUILTIN_PLUGIN_NAMES.has(pluginId) &&
-      provenance === 'official-registry'
+      provenance === 'official-registry' && hasBackend
   }
 
   /** The user's Disabled switch for the built-in Plans, Git and Mini-IDE
@@ -3250,6 +3385,27 @@ export class FrontendPluginManager {
     if (answer.error_code === 'TARGET_NOT_FOUND') throw new AgentNotifyError('INVALID_ARGUMENT', 'No agent pane of this workspace has that name.')
     if (answer.error_code === 'TARGET_REFUSES') throw new AgentNotifyError('CAPABILITY_DENIED', 'That pane does not take notifications from Navide plugins.')
     throw new AgentNotifyError('BACKEND_UNAVAILABLE', 'The notification could not be delivered now.')
+  }
+
+  /** 0.2.53: the Host's credential-slot resolver for backend network requests
+   *  (`{{secret.<key>}}` in a URL, header or body). None by default, and then
+   *  a request carrying a slot is refused. */
+  setBackendNetworkCredentialResolver(resolver: BackendNetworkCredentialResolver | null): void {
+    this.backendNetworkCredentialResolver = resolver
+  }
+
+  /** 0.2.53: `fetch` and outbound WebSocket for a third-party backend that
+   *  declares `permissions.network.backend`, to its declared hosts only. The
+   *  dispatcher has checked the declaration and the consent; the Activity row
+   *  is attributed to the bound workspace when there is one. */
+  createThirdPartyNetworkPort(): PackageNetworkPort {
+    return {
+      run: (caller, operation, args, context) => {
+        if (context.signal.aborted) return Promise.reject(new PlansBridgeError('USER_CANCELLED'))
+        const workspace = context.authorizedPlanRoot ?? context.workspacePath ?? ''
+        return this.backendNetwork.dispatch({ ...caller, workspace }, operation, args, context)
+      },
+    }
   }
 
   /** Plan P4: `agentNotify.send` for a third-party backend that declares
@@ -5013,6 +5169,9 @@ export class FrontendPluginManager {
       state.issueHandoffs === null ||
       Array.isArray(state.issueHandoffs)
     ) return
+    this.gitTerminalPaneIds.set(hostWindow.id, new Set(state.dispatchTargets
+      .filter((item) => nonEmptyString(item?.id) && item.agentKey === 'terminal')
+      .map((item) => item.id)))
     const normalized: GitContributionState = {
       workspacePath: resolve(state.workspacePath),
       analyzerModel: state.analyzerModel,
@@ -5034,16 +5193,94 @@ export class FrontendPluginManager {
         plugin.capabilityContext?.runtimeBinding?.audience === 'git-left'
       ) {
         this.emitToInstance(plugin.instanceId, 'git.contribution.state', normalized)
+        const binding = plugin.capabilityContext?.runtimeBinding
+        if (binding && this.isPublicEventAllowedForInstance(plugin, GIT_SIDEBAR_EVENT, normalized, binding)) {
+          this.emitToInstance(plugin.instanceId, GIT_SIDEBAR_EVENT, normalized)
+        }
       }
     }
   }
 
   clearGitContributionState(hostWindow: BrowserWindow): void {
     this.gitContributionStates.delete(hostWindow.id)
+    this.gitTerminalPaneIds.delete(hostWindow.id)
   }
 
   setGitAccountHandlers(handlers: GitAccountHandlers | null): void {
     this.gitAccountHandlers = handlers
+  }
+
+  /** Asks the user before a third-party request that needs it (G5/G6). Without
+   *  one every such request is refused. */
+  setPluginConsentPrompter(
+    prompter: ((request: PluginUserConsentRequest, hostWindow: BrowserWindow | null) => Promise<boolean>) | null,
+  ): void {
+    this.pluginConsentPrompter = prompter
+  }
+
+  setGitAccountUseConsentStore(store: GitAccountUseConsentStore | null): void {
+    this.gitAccountUseConsents = store
+  }
+
+  /** Every plugin's approval of one Git account ends (its host changed, or it
+   *  was removed). */
+  forgetGitAccountConsents(accountId: string): void {
+    try {
+      this.gitAccountUseConsents?.removeAccount(accountId)
+    } catch (error) {
+      console.warn(`[plugins] clearing Git account approvals failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  private async askPluginConsent(plugin: RunningPlugin, request: PluginUserConsentRequest): Promise<boolean> {
+    const prompter = this.pluginConsentPrompter
+    if (!prompter) return false
+    const descriptor = this.descriptors.get(plugin.id)
+    const named: PluginUserConsentRequest = {
+      ...request,
+      pluginId: plugin.id,
+      pluginName: descriptor?.displayName ?? plugin.id,
+      ...(descriptor?.publisher ? { publisher: descriptor.publisher } : {}),
+    }
+    const key = pluginConsentKey(named)
+    const open = this.pendingConsents.get(key)
+    if (open) return open
+    const answer = (async () => {
+      try {
+        return await prompter(named, plugin.hostWindow.isDestroyed() ? null : plugin.hostWindow)
+      } catch (error) {
+        console.warn(`[plugins] consent prompt for ${plugin.id} failed: ${error instanceof Error ? error.message : String(error)}`)
+        return false
+      } finally {
+        this.pendingConsents.delete(key)
+      }
+    })()
+    this.pendingConsents.set(key, answer)
+    return answer
+  }
+
+  /** G6: a third-party plugin's remote Git operation uses the workspace's
+   *  bound account only when it declared and was granted `gitAccounts` and the
+   *  user approved that account for it once. Navide's own packages are never
+   *  asked. The token itself stays in this process either way. */
+  private async thirdPartyMayUseGitAccount(plugin: RunningPlugin, workspacePath: string): Promise<boolean> {
+    const policy = plugin.capabilityPolicy
+    const grant = plugin.capabilityContext?.userGrant
+    if (policy?.kind !== 'manifest-v2' || !policy.system.includes('gitAccounts') || !grant?.system.includes('gitAccounts')) {
+      return false
+    }
+    const handlers = this.gitAccountHandlers
+    const consents = this.gitAccountUseConsents
+    const accountId = handlers?.getBinding(workspacePath) ?? null
+    const account = accountId ? handlers?.list().find((entry) => entry.id === accountId) : undefined
+    if (!handlers || !consents || !accountId || !account) return false
+    if (consents.has(plugin.id, accountId)) return true
+    const allowed = await this.askPluginConsent(plugin, {
+      kind: 'gitAccountUse', pluginId: plugin.id, pluginName: plugin.id,
+      label: account.label, host: account.host, username: account.username, workspacePath,
+    })
+    if (allowed) consents.add(plugin.id, accountId)
+    return allowed
   }
 
   private validateContributionPayload(
@@ -5115,13 +5352,19 @@ export class FrontendPluginManager {
       return buildError(reqId, 'BAD_REQUEST', 'Git contribution payload is invalid')
     }
     const audience = plugin.capabilityContext?.runtimeBinding?.audience
-    const isWindowPickerAction = audience === 'git-window' &&
-      (operation === 'pick_workspace' || operation === 'open_workspace' || operation === 'open_worktree')
-    if (operation === 'open_worktree' && audience !== 'git-window') {
-      return buildError(reqId, 'CAPABILITY_DENIED', 'worktree opening is only available to the Git window')
-    }
-    if (audience !== 'git-left' && !isWindowPickerAction) {
-      return buildError(reqId, 'CAPABILITY_DENIED', 'Git contribution is only available to the left view')
+    if (plugin.id === GIT_PLUGIN_ID) {
+      const isWindowPickerAction = audience === 'git-window' &&
+        (operation === 'pick_workspace' || operation === 'open_workspace' || operation === 'open_worktree')
+      if (operation === 'open_worktree' && audience !== 'git-window') {
+        return buildError(reqId, 'CAPABILITY_DENIED', 'worktree opening is only available to the Git window')
+      }
+      if (audience !== 'git-left' && !isWindowPickerAction) {
+        return buildError(reqId, 'CAPABILITY_DENIED', 'Git contribution is only available to the left view')
+      }
+    } else if (!nonEmptyString(audience)) {
+      // Another package reaches these only through the public catalog
+      // (gitSidebarCapability.ts), and only from one of its views.
+      return buildError(reqId, 'CAPABILITY_DENIED', 'this action is only available to a plugin view')
     }
     const payload = args.payload as Record<string, unknown>
     const workspaceField = typeof payload.workspace_path === 'string'
@@ -5192,25 +5435,10 @@ export class FrontendPluginManager {
       if (!requestedPath || !isAbsolute(String(payload.path))) {
         return buildError(reqId, 'BAD_REQUEST', 'worktree path must be an existing absolute path')
       }
-      const client = this.ensureBackend() ?? await this.waitForFirstBackend()
-      if (!client) return buildError(reqId, 'BACKEND_ERROR', 'backend not connected')
       try {
-        const response = await client.send<{ worktrees?: unknown }>('git.worktrees', {
-          workspace_path: resolve(plugin.workspacePath),
-        })
-        if (!response.ok) {
-          return buildError(reqId, 'BACKEND_ERROR', response.error?.message ?? 'worktrees lookup failed')
-        }
-        const worktrees = typeof response.payload === 'object' && response.payload !== null &&
-          Array.isArray(response.payload.worktrees)
-          ? response.payload.worktrees
-          : []
-        const authorized = worktrees.some((entry) => {
-          if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
-          const path = (entry as { path?: unknown }).path
-          return typeof path === 'string' && resolvePathForContainment(path) === requestedPath
-        })
-        if (!authorized) {
+        const lookup = await this.registeredGitWorktree(plugin.workspacePath, requestedPath)
+        if (typeof lookup === 'string') return buildError(reqId, 'BACKEND_ERROR', lookup)
+        if (!lookup) {
           return buildError(reqId, 'CAPABILITY_DENIED', 'worktree path is not registered for this workspace')
         }
         const opened = this.hostShellHandlers.openWorkspace(requestedPath)
@@ -5228,6 +5456,26 @@ export class FrontendPluginManager {
     if (plugin.hostWindow.isDestroyed()) return buildError(reqId, 'CAPABILITY_DENIED', 'Git host window is closed')
     plugin.hostWindow.webContents.send('git:contribution-action', { operation, payload })
     return buildSuccess(reqId, { accepted: true })
+  }
+
+  /** Whether `requestedPath` (canonical) is a worktree Git registers for the
+   *  workspace; a string is the lookup's failure. */
+  private async registeredGitWorktree(workspacePath: string, requestedPath: string): Promise<boolean | string> {
+    const client = this.ensureBackend() ?? await this.waitForFirstBackend()
+    if (!client) return 'backend not connected'
+    const response = await client.send<{ worktrees?: unknown }>('git.worktrees', {
+      workspace_path: resolve(workspacePath),
+    })
+    if (!response.ok) return response.error?.message ?? 'worktrees lookup failed'
+    const worktrees = typeof response.payload === 'object' && response.payload !== null &&
+      Array.isArray(response.payload.worktrees)
+      ? response.payload.worktrees
+      : []
+    return worktrees.some((entry) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
+      const path = (entry as { path?: unknown }).path
+      return typeof path === 'string' && resolvePathForContainment(path) === requestedPath
+    })
   }
 
   private async runGitAccountOperation(
@@ -5324,6 +5572,7 @@ export class FrontendPluginManager {
     wsPayload: Record<string, unknown>,
     timeoutMs = 10_000,
     beforeDispatch = (): boolean => true,
+    initiator?: AuthenticatedInitiator,
   ): Promise<CapabilityResponse> {
     let cloneTarget: string | null = null
     let credentialOwner: GitCredentialOwner | null = null
@@ -5363,6 +5612,20 @@ export class FrontendPluginManager {
             error instanceof Error ? error.message : 'Git credential lookup failed'
           )
         }
+      }
+      // G6: without `gitAccounts` and the user's approval of the bound
+      // account, a third-party request runs as if no account were bound; an
+      // agent-initiated one never uses it and never asks. navide.git on the
+      // private bridge keeps its behaviour whatever its provenance.
+      const legacyGitPlugin = plugin.id === GIT_PLUGIN_ID &&
+        gitPluginUsesPrivateBridge(plugin.capabilityContext?.runtimeBinding?.packageVersion)
+      if (credential && !legacyGitPlugin && plugin.capabilityContext?.publisherEligible !== true) {
+        if (initiator?.kind === 'agent' || !(await this.thirdPartyMayUseGitAccount(plugin, resolve(workspacePath)))) {
+          credential = null
+        }
+      }
+      if (!beforeDispatch()) {
+        return buildError(reqId, 'CAPABILITY_DENIED', 'Git Host action is not available')
       }
       if (credential && type === 'git.clone') {
         let isHttps = false
@@ -5487,6 +5750,33 @@ export class FrontendPluginManager {
     }
   }
 
+  private async readLegacyGitRepoSelection(reqId: string, plugin: RunningPlugin): Promise<CapabilityResponse> {
+    if (plugin.capabilityContext?.runtimeBinding?.audience !== 'git-left' || !plugin.workspacePath) {
+      return buildError(reqId, 'CAPABILITY_DENIED', 'legacy Git selection is unavailable')
+    }
+    const client = this.ensureBackend() ?? await this.waitForFirstBackend()
+    if (!client) return buildError(reqId, 'BACKEND_ERROR', 'backend not connected')
+    try {
+      const response = await client.send<{ project?: { ui_git_tab_repo?: unknown } | null }>(
+        'project.peek',
+        { workspace_path: resolve(plugin.workspacePath) },
+      )
+      if (!response.ok) {
+        return buildError(reqId, 'BACKEND_ERROR', response.error?.message ?? 'legacy Git selection lookup failed')
+      }
+      const selection = response.payload?.project?.ui_git_tab_repo
+      return buildSuccess(reqId, {
+        selection: typeof selection === 'string' && selection ? selection : null,
+      })
+    } catch (error) {
+      return buildError(
+        reqId,
+        'BACKEND_ERROR',
+        error instanceof Error ? error.message : 'legacy Git selection lookup failed',
+      )
+    }
+  }
+
   /** Execute the fixed first-party bridge used by the production Git package.
    *  This is intentionally separate from the public Manifest v2 catalog: Git
    *  and Issues are Host-owned product services, not public permission
@@ -5514,6 +5804,11 @@ export class FrontendPluginManager {
     if (baseDenied) {
       return buildError(reqId, 'CAPABILITY_DENIED', 'Git Host action is not available')
     }
+    // G5: the private bridge serves only a navide.git built before the public
+    // catalog; a newer one calls shell.git*, ui.* and aiCli.* instead.
+    if (!gitPluginUsesPrivateBridge(binding.packageVersion)) {
+      return buildError(reqId, 'CAPABILITY_DENIED', 'this navide.git version uses the public capabilities')
+    }
     if (!grant || policy?.kind !== 'manifest-v2') {
       return buildError(reqId, 'CAPABILITY_DENIED', 'Git Host action is not available')
     }
@@ -5529,30 +5824,7 @@ export class FrontendPluginManager {
       }
       if (action === 'git.contribution') return this.runGitContributionAction(reqId, args, plugin)
       if (action === 'git.account') return this.runGitAccountAction(reqId, args, plugin)
-      if (plugin.capabilityContext?.runtimeBinding?.audience !== 'git-left' || !plugin.workspacePath) {
-        return buildError(reqId, 'CAPABILITY_DENIED', 'legacy Git selection is unavailable')
-      }
-      const client = this.ensureBackend() ?? await this.waitForFirstBackend()
-      if (!client) return buildError(reqId, 'BACKEND_ERROR', 'backend not connected')
-      try {
-        const response = await client.send<{ project?: { ui_git_tab_repo?: unknown } | null }>(
-          'project.peek',
-          { workspace_path: resolve(plugin.workspacePath) },
-        )
-        if (!response.ok) {
-          return buildError(reqId, 'BACKEND_ERROR', response.error?.message ?? 'legacy Git selection lookup failed')
-        }
-        const selection = response.payload?.project?.ui_git_tab_repo
-        return buildSuccess(reqId, {
-          selection: typeof selection === 'string' && selection ? selection : null,
-        })
-      } catch (error) {
-        return buildError(
-          reqId,
-          'BACKEND_ERROR',
-          error instanceof Error ? error.message : 'legacy Git selection lookup failed',
-        )
-      }
+      return this.readLegacyGitRepoSelection(reqId, plugin)
     }
 
     if (GIT_HOST_ACTIONS.has(action)) {
@@ -5959,6 +6231,8 @@ export class FrontendPluginManager {
           if (error instanceof InterPluginCallError) return buildError(call.reqId, error.code, error.message)
           if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
           if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
+          if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
+          if (error instanceof GitCapabilityError) return buildError(call.reqId, error.code as CapabilityErrorCode, error.message)
           // The Plugin keeps the fixed opaque message (it must not learn Host
           // paths or internals); the Host console keeps the cause.
           console.error(`[plugins] public capability '${plan.address}' failed:`, error)
@@ -6830,6 +7104,17 @@ export class FrontendPluginManager {
     this.filePickerHost = host
   }
 
+  private thirdPartyReviewHost: ThirdPartyReviewHost | null = null
+  /** One open question per package and method, and none of any method for a
+   *  moment after the user declined one of the package's dialogs. Shared with
+   *  the Host's aiCli.dispatch dialog (index.ts), so declining one cools the
+   *  package's share and keybinding questions down too. */
+  readonly pluginDialogGate = new AiCliDispatchDialogGate(() => Date.now())
+
+  setThirdPartyReviewHost(host: ThirdPartyReviewHost | null): void {
+    this.thirdPartyReviewHost = host
+  }
+
   notifyEditorKeybindingsChanged(content: string): void {
     for (const plugin of this.running.values()) {
       const binding = plugin.capabilityContext?.runtimeBinding
@@ -6857,32 +7142,43 @@ export class FrontendPluginManager {
     this.pluginBackendHost.setBridgeDispatcher(
       createProductionPlansBridgeDispatcher({
         filesystem: filesystemPort ?? this.plansFilesystemPort(),
-        web: {
-          dispatch: async (operation, arguments_, context) => {
-            if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
-            if (!this.webBridgeGrantAllows(context)) {
-              throw new PlansBridgeError('CAPABILITY_DENIED', 'Web capability is denied.')
-            }
-            const initiator = context.runtime.initiator
-            const caller = initiator.kind === 'agent' && initiator.caller
-              ? { paneId: initiator.caller.paneId, workspace: initiator.caller.workspace }
-              : undefined
-            return dispatchWebBridge(this.pluginWebViews(), context.runtime.pluginId, operation, arguments_, caller)
-          },
-        },
+        // This dispatcher serves first-party backends only; a third-party
+        // backend reaches the same port through its own package bridge
+        // (pluginThirdPartyBackends.ts). Plans never declares `web`.
+        web: this.createPackageWebPort((pluginId) => isFirstPartyAgentToolPlugin(pluginId)),
       }),
     )
   }
 
-  /** The `web` Bridge port serves a first-party backend that carries the port
-   *  and whose user Grant for the bound package version includes `web`. The
-   *  supervisor has already checked the approved ports and an agent's
-   *  Execution Policy; the plugin id is the authenticated binding's. */
+  /** The `web` Bridge port: the package's own Host browser views. One port
+   *  serves the first-party bridge and every third-party package bridge
+   *  (pluginThirdPartyBackends.ts), behind the same grant check. */
+  createPackageWebPort(serves: (pluginId: string) => boolean = () => true): PlansWebPort {
+    return {
+      dispatch: async (operation, arguments_, context, override) => {
+        if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
+        if (!serves(context.runtime.pluginId) || !this.webBridgeGrantAllows(context)) {
+          throw new PlansBridgeError('CAPABILITY_DENIED', 'Web capability is denied.')
+        }
+        const initiator = context.runtime.initiator
+        const caller = override !== undefined
+          ? override ?? undefined
+          : initiator.kind === 'agent' && initiator.caller
+            ? { paneId: initiator.caller.paneId, workspace: initiator.caller.workspace }
+            : undefined
+        return dispatchWebBridge(this.pluginWebViews(), context.runtime.pluginId, operation, arguments_, caller)
+      },
+    }
+  }
+
+  /** The `web` Bridge port serves any package backend (first-party or third-
+   *  party, G8) whose user Grant for the bound package version includes `web`.
+   *  The supervisor has already checked that the launch spec approves the port
+   *  (only when the manifest declares `web`) and an agent's Execution Policy;
+   *  the plugin id is the authenticated binding's. */
   private webBridgeGrantAllows(context: PlansBridgeContext): boolean {
     const runtime = context.runtime
-    if (!firstPartyBridgePorts(runtime.pluginId)?.includes('web') || !nonEmptyString(runtime.packageVersion)) {
-      return false
-    }
+    if (!nonEmptyString(runtime.packageVersion)) return false
     const grant = this.capabilityGrantResolver?.(runtime.pluginId, runtime.packageVersion) ?? null
     return Boolean(grant && grant.packageVersion === runtime.packageVersion && grant.system.includes('web'))
   }
@@ -6940,6 +7236,93 @@ export class FrontendPluginManager {
     }
   }
 
+  /** G5: one public Git-sidebar address, run as the contribution operation it
+   *  names (gitSidebarCapability.ts), so it gets every check that operation
+   *  has always had. View-only: an agent never reaches it. */
+  private async runPublicGitSidebarMethod(
+    plan: PublicCapabilityExecutionPlan,
+    plugin: RunningPlugin,
+    method: (typeof GIT_SIDEBAR_METHODS)[string],
+  ): Promise<unknown> {
+    const workspacePath = plugin.workspacePath
+    if (!workspacePath) throw new Error('Git sidebar capability workspace binding is missing')
+    if (plan.initiator?.kind === 'agent') throw new Error('Git sidebar actions are only available to plugin views')
+    if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('agent execution policy denied the operation')
+    const firstParty = plugin.capabilityContext?.publisherEligible === true
+    if (method.eligibility === 'firstParty' && plugin.id !== GIT_PLUGIN_ID) {
+      throw gitCapabilityError({ code: 'CAPABILITY_DENIED', message: 'only the Git sidebar uses this address' }, firstParty)
+    }
+    if (plan.address === 'ui.readLegacyGitRepoSelection') {
+      const response = await this.readLegacyGitRepoSelection(randomUUID(), plugin)
+      if (!response.ok) throw gitCapabilityError(response.error, firstParty)
+      return response.result
+    }
+    let repositoryRoot: string | null = null
+    if (plan.address === 'ui.openGitTarget') {
+      const repositoryPath = typeof plan.args.repositoryPath === 'string' ? plan.args.repositoryPath : '.'
+      repositoryRoot = isWorkspaceContainedPath(workspacePath, repositoryPath)
+        ? resolvePathForContainment(resolve(workspacePath, repositoryPath))
+        : null
+      if (!repositoryRoot) {
+        throw gitCapabilityError({ code: 'WORKSPACE_SCOPE_VIOLATION', message: 'repository is outside the Host binding' }, firstParty)
+      }
+    }
+    const { operation, payload } = gitSidebarContribution(plan.address, plan.args, repositoryRoot)
+    if (operation === 'open_workspace') {
+      // A folder chosen with ui.pickWorkspace carries an editor selection
+      // grant; the contribution consumes Host picker grants, so trade one for
+      // the other. A clone's openWorkspaceGrant is already a picker grant.
+      const binding = plugin.capabilityContext?.runtimeBinding
+      let selected: string | null = null
+      if (binding?.instanceId && binding.workspaceId && binding.packageVersion) {
+        try {
+          selected = this.editorSelectionGrants.resolve(
+            { instanceId: binding.instanceId, workspaceId: binding.workspaceId, packageVersion: binding.packageVersion },
+            payload.grant,
+            'directory',
+          )
+        } catch {
+          selected = null
+        }
+      }
+      if (selected && selected === resolvePathForContainment(resolve(String(payload.path)))) {
+        const grant = this.issueGitPathGrant(plugin, selected, ['open_workspace'])
+        if (!grant) throw gitCapabilityError({ code: 'CAPABILITY_DENIED', message: 'workspace grant is unavailable' }, firstParty)
+        payload.grant = grant
+      }
+    }
+    let sent = payload
+    if (method.thirdPartyConfirm && !firstParty) {
+      // A third party hands an agent only what the user sees: a target the
+      // sidebar offers (never a terminal), a known agent and mode, and an
+      // issue rebuilt from the fields the agent's text is made of.
+      const handoff = thirdPartyIssueHandoff(
+        plan.address,
+        plan.args,
+        this.gitContributionStates.get(plugin.hostWindow.id),
+        this.gitTerminalPaneIds.get(plugin.hostWindow.id) ?? new Set(),
+      )
+      if (typeof handoff === 'string') throw new GitCapabilityError('INVALID_ARGUMENT', handoff)
+      const { summary } = handoff
+      const allowed = await this.askPluginConsent(plugin, operation === 'dispatch_issue'
+        ? {
+            kind: 'dispatchIssue', pluginId: plugin.id, pluginName: plugin.id,
+            issue: summary.issue, target: summary.target,
+            fullText: summary.fullText ?? '', commentCount: summary.commentCount ?? 0, url: summary.url ?? '',
+          }
+        : {
+            kind: 'spawnForIssue', pluginId: plugin.id, pluginName: plugin.id,
+            issue: summary.issue, target: summary.target, mode: summary.mode ?? '', url: summary.url ?? '',
+          })
+      if (!allowed) throw gitCapabilityError({ code: 'USER_CANCELLED' }, false)
+      if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('agent execution policy denied the operation')
+      sent = handoff.payload
+    }
+    const response = await this.runGitContributionAction(randomUUID(), { operation, payload: sent }, plugin)
+    if (!response.ok) throw gitCapabilityError(response.error, firstParty)
+    return response.result
+  }
+
   /** Execute a cataloged public plan for the Host. The plan is already
    *  authorized by the broker; this method still resolves the exact live
    *  instance so a stale plan cannot borrow a sibling workspace or PTY. */
@@ -6963,13 +7346,30 @@ export class FrontendPluginManager {
       throw new Error('agent execution policy denied the operation')
     }
 
-    const accountOperation = Object.hasOwn(GIT_ACCOUNT_PUBLIC_METHODS, plan.address)
-      ? GIT_ACCOUNT_PUBLIC_METHODS[plan.address as keyof typeof GIT_ACCOUNT_PUBLIC_METHODS]
-      : undefined
+    const accountOperation = gitAccountOperation(plan.address)
     if (accountOperation) {
       if (!workspacePath) throw new Error('Git account capability workspace binding is missing')
       if (!this.publicPlanCanDispatch(plan, plugin)) {
         throw new Error('agent execution policy denied the operation')
+      }
+      // G6: a third-party add or bind asks the user every time; a bind the
+      // user allowed also counts as that account's first use by the plugin.
+      const thirdParty = plugin.capabilityContext?.publisherEligible !== true
+      let consentedAccountId: string | null = null
+      if (thirdParty && (accountOperation === 'add' || accountOperation === 'bind')) {
+        const account = accountOperation === 'add'
+          ? { label: String(plan.args.label), host: String(plan.args.host), username: String(plan.args.username) }
+          : this.gitAccountHandlers?.list().find((entry) => entry.id === plan.args.accountId)
+        if (account) {
+          const allowed = await this.askPluginConsent(plugin, accountOperation === 'add'
+            ? { kind: 'gitAccountAdd', pluginId: plugin.id, pluginName: plugin.id, label: account.label, host: account.host, username: account.username }
+            : { kind: 'gitAccountBind', pluginId: plugin.id, pluginName: plugin.id, label: account.label, host: account.host, username: account.username, workspacePath: resolve(workspacePath) })
+          if (!allowed) throw gitCapabilityError({ code: 'USER_CANCELLED' }, false)
+          if (accountOperation === 'bind') consentedAccountId = String(plan.args.accountId)
+        }
+        if (!this.publicPlanCanDispatch(plan, plugin)) {
+          throw new Error('agent execution policy denied the operation')
+        }
       }
       const response = await this.runGitAccountOperation(
         randomUUID(),
@@ -6978,7 +7378,13 @@ export class FrontendPluginManager {
         plugin,
       )
       if (!response.ok) throw new Error(response.error?.message ?? 'Git account request failed')
+      if (consentedAccountId) this.gitAccountUseConsents?.add(plugin.id, consentedAccountId)
       return response.result
+    }
+
+    const sidebarMethod = Object.hasOwn(GIT_SIDEBAR_METHODS, plan.address) ? GIT_SIDEBAR_METHODS[plan.address] : undefined
+    if (sidebarMethod) {
+      return await this.runPublicGitSidebarMethod(plan, plugin, sidebarMethod)
     }
 
     if ((PUBLIC_ISSUE_METHODS as readonly string[]).includes(plan.address)) {
@@ -7115,8 +7521,9 @@ export class FrontendPluginManager {
         request.payload,
         request.timeoutMs,
         () => this.publicPlanCanDispatch(plan, plugin),
+        plan.initiator,
       )
-      if (!response.ok) throw new Error(response.error?.message ?? 'Git request failed')
+      if (!response.ok) throw gitCapabilityError(response.error, plugin.capabilityContext?.publisherEligible === true)
       return response.result
     }
 
@@ -7197,6 +7604,26 @@ export class FrontendPluginManager {
           }
         },
       })
+    }
+
+    // A Git worktree lives beside, not under, its repository: ui.revealPath
+    // also reveals one Git registers for the bound workspace, as navide.git's
+    // private reveal_path did (G5). Display only; any other path outside the
+    // workspace is refused below exactly as before.
+    if (
+      plan.address === 'ui.revealPath' && workspacePath && plan.args.grant === undefined &&
+      typeof plan.args.path === 'string' && isAbsolute(plan.args.path) &&
+      !isWorkspaceContainedPath(workspacePath, plan.args.path)
+    ) {
+      const requested = resolvePathForContainment(plan.args.path)
+      if (requested && this.hostShellHandlers && await this.registeredGitWorktree(workspacePath, requested) === true) {
+        if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('agent execution policy denied the operation')
+        return { ok: this.hostShellHandlers.revealPath(requested).ok }
+      }
+    }
+
+    if (plan.address === 'ui.writeKeybindings' && !plugin.capabilityContext?.publisherEligible) {
+      return this.reviewThirdPartyKeybindings(plan, plugin)
     }
 
     if ((EDITOR_NATIVE_METHODS as readonly string[]).includes(plan.address)) {
@@ -7694,6 +8121,8 @@ export class FrontendPluginManager {
         if (error instanceof InterPluginCallError) return buildError(call.reqId, error.code, error.message)
         if (error instanceof PluginSecretsLimitError) return buildError(call.reqId, 'RESOURCE_LIMIT', error.message)
         if (error instanceof AgentNotifyError) return buildError(call.reqId, error.code, error.message)
+        if (error instanceof AiCliDispatchError) return buildError(call.reqId, error.code, error.message)
+        if (error instanceof GitCapabilityError) return buildError(call.reqId, error.code as CapabilityErrorCode, error.message)
         return buildError(call.reqId, 'INTERNAL_ERROR', 'public capability failed')
       }
     }
@@ -7835,12 +8264,77 @@ export class FrontendPluginManager {
 
   /** Host entry point for an authenticated MCP request when the Plans window
    *  is closed. The package/version and workspace are selected from the
-   *  transport target; the request body contains only a package method call. */
+   *  transport target; the request body contains only a package method call.
+   *
+   *  A request that failed before dispatch (the response carries
+   *  legacy-safe-before-dispatch) restarts this workspace's headless child and
+   *  is tried once more within the same deadline: nothing reached the child,
+   *  so repeating it is safe for writes too. Only when the retry fails as well
+   *  does the caller fall back to its local plan tools. */
   async executeAgentBackendCallForWorkspace(
     pluginId: string,
     workspacePath: string,
     payload: unknown,
     pane?: string,
+  ): Promise<CapabilityResponse | BuiltinPluginDisabledResponse> {
+    const startedAt = Date.now()
+    const first = await this.executePlansAgentBackendCallOnce(
+      pluginId, workspacePath, payload, pane, startedAt, false,
+    )
+    const backoffKey = this.workspaceIdForPath(workspacePath) ?? workspacePath
+    if (first.ok) this.plansRestartBackoffUntil.delete(backoffKey)
+    if ((first as PlansRecoveryResponse).recoveryDisposition !== LEGACY_SAFE_BEFORE_DISPATCH) return first
+    // After a failed restart the workspace backs off: until it expires the
+    // request is answered exactly as before this retry existed, so a broken
+    // package cannot turn busy plan_* traffic into a spawn storm.
+    if ((this.plansRestartBackoffUntil.get(backoffKey) ?? 0) > Date.now()) return first
+    const errorCode = (response: unknown): string =>
+      (response as { error?: { code?: string } }).error?.code ?? ''
+    await this.restartDeadHeadlessPlansBackend(workspacePath)
+    const second = await this.executePlansAgentBackendCallOnce(
+      pluginId, workspacePath, payload, pane, startedAt, true,
+    )
+    if (second.ok) {
+      this.plansRestartBackoffUntil.delete(backoffKey)
+      warnMain(
+        `[plugin-backend] ${PLANS_PLUGIN_ID} agent call failed before dispatch (${errorCode(first)}); restart and retry succeeded`,
+      )
+    } else if ((second as PlansRecoveryResponse).recoveryDisposition === LEGACY_SAFE_BEFORE_DISPATCH) {
+      this.plansRestartBackoffUntil.set(backoffKey, Date.now() + PLANS_RESTART_BACKOFF_MS)
+      warnMain(
+        `[plugin-backend] ${PLANS_PLUGIN_ID} restart and retry failed (${errorCode(second)}); core fallback serves this workspace, no restart for ${PLANS_RESTART_BACKOFF_MS / 1000}s`,
+      )
+    }
+    return second
+  }
+
+  /** Drop this workspace's cached headless Plans child when it is known dead,
+   *  so the retry binds a fresh one. A live child is kept (the retry reuses it)
+   *  and a given-up child is left to the user's explicit reopen. */
+  private async restartDeadHeadlessPlansBackend(workspacePath: string): Promise<void> {
+    const packageVersion = this.descriptors.get(PLANS_PLUGIN_ID)?.packageVersion
+    if (!nonEmptyString(packageVersion)) return
+    const key = this.headlessPlansKey(packageVersion, workspacePath)
+    const instanceId = this.headlessBackendInstances.get(key)
+    if (!instanceId || !this.plansDeadBackendInstances.has(instanceId)) return
+    this.headlessBackendInstances.delete(key)
+    this.plansDiscardedBackendInstances.add(instanceId)
+    await this.pluginBackendHost.unbindView(instanceId).catch((error: unknown) => {
+      warnMain(
+        `[plugin-backend] unbind for ${instanceId} failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    })
+  }
+
+  private async executePlansAgentBackendCallOnce(
+    pluginId: string,
+    workspacePath: string,
+    payload: unknown,
+    pane: string | undefined,
+    startedAt: number,
+    afterRestart: boolean,
   ): Promise<CapabilityResponse | BuiltinPluginDisabledResponse> {
     const record = this.exactBackendPayload(payload, new Set(['reqId', 'name', 'args', 'timeoutMs']))
     const reqId =
@@ -7903,7 +8397,7 @@ export class FrontendPluginManager {
     if (!this.plansAgentFilesystemPolicyAllows(workspacePath, initiator)) {
       return buildError(record.reqId, 'CAPABILITY_DENIED', 'agent execution policy denied the operation')
     }
-    const deadline = Date.now() + (typeof record.timeoutMs === 'number' ? record.timeoutMs : 30_000)
+    const deadline = startedAt + (typeof record.timeoutMs === 'number' ? record.timeoutMs : 30_000)
     if (this.plansStorageReadinessHandler) {
       let timer: ReturnType<typeof setTimeout> | undefined
       let ready: boolean
@@ -7943,7 +8437,11 @@ export class FrontendPluginManager {
         return unavailable
       }
     }
-    if (!this.isPlansBackendAvailable()) {
+    // After a restart the withdrawn health bit must not refuse the retry by
+    // itself (a successful bind marks Plans ready again); the Grant still must.
+    if (afterRestart
+      ? !this.plansGrantMatchesPolicy(descriptor, packageVersion)
+      : !this.isPlansBackendAvailable()) {
       return this.plansPreDispatchFailureResponse(
         record.reqId,
         new BackendPluginError('BACKEND_UNAVAILABLE', 'Plans agent backend is unavailable'),
@@ -8956,7 +9454,7 @@ export class FrontendPluginManager {
     if (
       namespace !== 'fs' && namespace !== 'ui' && namespace !== 'aiCli' && namespace !== 'web' &&
       namespace !== 'agents' && namespace !== 'agentMessages' && namespace !== 'secrets' && namespace !== 'agentNotify' &&
-      namespace !== 'shell'
+      namespace !== 'gitAccounts' && namespace !== 'shell'
     ) {
       return true
     }
@@ -9316,6 +9814,7 @@ export class FrontendPluginManager {
   ): Promise<Record<string, unknown>> {
     let type = 'share.caps'
     let payload: Record<string, unknown> = {}
+    let shareDocument: { workspacePath: string; relPath: string } | null = null
     if (plan.address === 'ui.shareCreate') {
       if (!workspacePath) throw new Error('share capability requires a workspace')
       const path = typeof plan.args.path === 'string' ? plan.args.path : ''
@@ -9329,6 +9828,7 @@ export class FrontendPluginManager {
       // must open that file, not re-resolve the string it was checked by.
       const canonicalDoc = resolveWorkspaceRelativePath(root, relativePath.replace(/\\/g, '/'), false)
       if (!canonicalDoc) throw new Error('share path is outside the plans directory')
+      shareDocument = { workspacePath, relPath: relativePath.split(sep).join('/') }
       type = 'share.create'
       payload = {
         path: canonicalDoc,
@@ -9342,6 +9842,15 @@ export class FrontendPluginManager {
     if (plan.address === 'ui.shareChatTargets') type = 'channels.share_targets'
     const client = this.ensureBackend() ?? await this.waitForFirstBackend()
     if (!client) return { ok: false, code: 'BACKEND_UNAVAILABLE', message: 'backend not connected' }
+    if (type === 'share.create' && shareDocument && !plugin.capabilityContext?.publisherEligible) {
+      // A third-party package: the user sees the file and the scan, and says
+      // yes, every time (API 1.5.0). The backend then publishes only the text
+      // they saw: a file changed since is refused.
+      const confirmed = await this.confirmThirdPartyShare(plan, plugin, workspacePath ?? '', client, payload, shareDocument)
+      if ('code' in confirmed) return confirmed
+      // The publish is recorded as the package's, so the Share list can tell.
+      payload = { ...payload, expectSha256: confirmed.sha256, createdByPlugin: plugin.id }
+    }
     const response = await client.send(type, payload, 60_000, {
       beforeDispatch: () => this.publicPlanCanDispatch(plan, plugin),
     })
@@ -9381,6 +9890,161 @@ export class FrontendPluginManager {
     }
   }
 
+  private shareBackendError(response: { error?: { code?: string; message?: string; details?: Record<string, unknown> } | null }): {
+    ok: false; code: string; message: string; reason?: string
+  } {
+    const reason = response.error?.details?.reason
+    return {
+      ok: false,
+      code: response.error?.code ?? 'BACKEND_ERROR',
+      message: response.error?.message ?? '',
+      ...(typeof reason === 'string' ? { reason } : {}),
+    }
+  }
+
+  private thirdPartyLabel(plugin: RunningPlugin): { pluginName: string; packageVersion: string } {
+    const descriptor = this.enabledDescriptors().find((candidate) => candidate.id === plugin.id)
+    return {
+      pluginName: descriptor?.displayName ?? plugin.id,
+      packageVersion: plugin.capabilityContext?.runtimeBinding?.packageVersion ?? '',
+    }
+  }
+
+  /** The third-party share.create confirmations: the publish itself, then the
+   *  chat post when one was asked for. Nothing reaches Navide Cloud before both
+   *  answers are yes. */
+  private async confirmThirdPartyShare(
+    plan: PublicCapabilityExecutionPlan,
+    plugin: RunningPlugin,
+    workspacePath: string,
+    client: WsClient,
+    payload: Record<string, unknown>,
+    document: { workspacePath: string; relPath: string },
+  ): Promise<{ sha256: string } | { ok: false; code: string; message: string; reason?: string }> {
+    const review = this.thirdPartyReviewHost
+    if (!review) return { ok: false, code: 'USER_CANCELLED', message: 'the Host cannot ask the user here' }
+    if (!this.pluginDialogGate.begin(plugin.id, 'ui.shareCreate')) {
+      return this.pluginDialogGate.isOpen(plugin.id, 'ui.shareCreate')
+        ? { ok: false, code: 'SHARE_PENDING', message: 'the user has not answered the previous request yet' }
+        : { ok: false, code: 'USER_CANCELLED', message: 'the user just declined a publish; try again in a moment' }
+    }
+    let declined = false
+    try {
+      const beforeDispatch = () => this.publicPlanCanDispatch(plan, plugin)
+      // An unlinked or old Navide Cloud answers before the user is asked.
+      const caps = await client.send('share.caps', {}, 60_000, { beforeDispatch })
+      if (!caps.ok) return this.shareBackendError(caps)
+      const preview = await client.send('share.preview', {
+        path: payload.path,
+        kind: 'plan',
+        ...(typeof payload.ttlSeconds === 'number' ? { ttlSeconds: payload.ttlSeconds } : {}),
+      }, 60_000, { beforeDispatch })
+      if (!preview.ok) return this.shareBackendError(preview)
+      const seen = toPayload(preview.payload)
+      const sha256 = typeof seen.sha256 === 'string' ? seen.sha256 : ''
+      const ttlSeconds = typeof seen.ttlSeconds === 'number' ? seen.ttlSeconds : 0
+      if (!sha256 || ttlSeconds <= 0) return { ok: false, code: 'BACKEND_ERROR', message: 'the backend sent no preview' }
+      const findings = Array.isArray(seen.findings)
+        ? seen.findings.flatMap((finding) => {
+            const { line, category, action } = toPayload(finding)
+            return typeof line === 'number' && typeof category === 'string' && typeof action === 'string'
+              ? [{ line, category, action }]
+              : []
+          })
+        : []
+      const label = this.thirdPartyLabel(plugin)
+      const title = typeof seen.title === 'string' ? seen.title : ''
+      const answer = await review.confirmSharePublish({
+        pluginId: plugin.id,
+        ...label,
+        workspacePath,
+        fileName: typeof seen.fileName === 'string' ? seen.fileName : '',
+        title,
+        findings,
+        ...(typeof payload.requireLogin === 'boolean' ? { requireLogin: payload.requireLogin } : {}),
+        expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
+        document,
+      })
+      if (answer === 'unconfirmed') {
+        declined = true
+        return { ok: false, code: 'USER_CANCELLED', message: 'the flagged lines were not confirmed; nothing was published' }
+      }
+      if (answer !== 'publish') {
+        declined = true
+        return { ok: false, code: 'USER_CANCELLED', message: 'the user did not publish' }
+      }
+      if (payload.sendToChat === true) {
+        let chat: { name: string; platform: string } | null = null
+        if (typeof payload.chatId === 'string') {
+          const targets = await client.send('channels.share_targets', {}, 60_000, { beforeDispatch })
+          const chats = targets.ok ? toPayload(targets.payload).chats : undefined
+          const match = Array.isArray(chats)
+            ? chats.map(toPayload).find((candidate) => candidate.chatId === payload.chatId)
+            : undefined
+          if (!match || typeof match.name !== 'string' || typeof match.platform !== 'string') {
+            return { ok: false, code: 'INVALID_ARGUMENT', message: 'chatId is not one of the user\'s chats' }
+          }
+          chat = { name: match.name, platform: match.platform }
+        }
+        if (!await review.confirmShareChat({ pluginId: plugin.id, pluginName: label.pluginName, title, chat })) {
+          declined = true
+          return { ok: false, code: 'USER_CANCELLED', message: 'the user did not post the link; nothing was published' }
+        }
+      }
+      return { sha256 }
+    } finally {
+      this.pluginDialogGate.end(plugin.id, declined, 'ui.shareCreate')
+    }
+  }
+
+  /** A third-party ui.writeKeybindings: a proposal the Host reviews against the
+   *  user's file and the core keys (pluginKeybindingProposal) and the user
+   *  applies. The result keeps the method's shape: {ok} or {ok: false, error}. */
+  private async reviewThirdPartyKeybindings(
+    plan: PublicCapabilityExecutionPlan,
+    plugin: RunningPlugin,
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('editor native operation denied')
+    const review = this.thirdPartyReviewHost
+    if (!review) return { ok: false, error: 'USER_CANCELLED' }
+    if (!this.pluginDialogGate.begin(plugin.id, 'ui.writeKeybindings')) {
+      return { ok: false, error: this.pluginDialogGate.isOpen(plugin.id, 'ui.writeKeybindings') ? 'PENDING' : 'USER_CANCELLED' }
+    }
+    let declined = false
+    try {
+      const current = await review.readKeybindings()
+      if (!current.ok) return { ok: false, error: 'unreadable-current' }
+      const commands = this.enabledDescriptors().find((candidate) => candidate.id === plugin.id)?.commands ?? []
+      const result = reviewKeybindingProposal({
+        current: current.content ?? '[]',
+        proposed: String(plan.args.content),
+        ownCommands: commands.map((command) => command.id),
+      })
+      if (!result.ok) return { ok: false, error: result.detail ? `${result.reason}: ${result.detail}` : result.reason }
+      const applied = await review.confirmKeybindings({
+        pluginId: plugin.id,
+        ...this.thirdPartyLabel(plugin),
+        additions: result.additions.map((addition) => ({
+          key: addition.key,
+          command: addition.command,
+          title: commands.find((command) => command.id === addition.command)?.title ?? addition.command,
+        })),
+      })
+      if (!applied) {
+        declined = true
+        return { ok: false, error: 'USER_CANCELLED' }
+      }
+      if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('editor native operation denied')
+      // The user may have edited their shortcuts while the question was open:
+      // apply to the file as it is now, or not at all.
+      const now = await review.readKeybindings()
+      if (!now.ok || (now.content ?? '[]') !== (current.content ?? '[]')) return { ok: false, error: 'changed' }
+      return review.writeKeybindings(result.content)
+    } finally {
+      this.pluginDialogGate.end(plugin.id, declined, 'ui.writeKeybindings')
+    }
+  }
+
   private async executeAiCliCapability(
     plan: PublicCapabilityExecutionPlan,
     plugin: RunningPlugin,
@@ -9403,6 +10067,23 @@ export class FrontendPluginManager {
               : {}),
           })),
       }
+    }
+    if (plan.address === 'aiCli.dispatch') {
+      const handler = this.aiCliDispatchHandler
+      const canDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
+      if (!handler || !workspacePath || !canDispatch()) {
+        throw new AiCliDispatchError('CAPABILITY_DENIED', 'AI CLI dispatch is unavailable')
+      }
+      const outcome = await handler({
+        pluginId: plugin.id,
+        workspacePath,
+        agentKey: String(plan.args.agentKey),
+        prompt: String(plan.args.prompt),
+        parent: plugin.hostWindow.isDestroyed() ? null : plugin.hostWindow,
+        canDispatch,
+      })
+      if (!outcome) throw new AiCliDispatchError('USER_CANCELLED', 'the user declined the dispatch')
+      return outcome.reason ? { ok: outcome.ok, reason: outcome.reason } : { ok: outcome.ok }
     }
     const args = plan.args
     const beforeDispatch = (): boolean => this.publicPlanCanDispatch(plan, plugin)
@@ -10263,6 +10944,11 @@ export class FrontendPluginManager {
       client.on(PLUGIN_STOP_REQUEST_EVENT, (payload) => {
         void this.handlePluginStopRequest(client, payload)
       })
+      client.on(CHANNEL_BRIDGE_REQUEST, (payload) => {
+        // Only the backend this Host authenticated to may drive a plugin's chat platform.
+        if (this.wsClient !== client || !this.hostSessionRegistered) return
+        void this.channelBridge.handleRequest(payload)
+      })
       client.on(PDF_RENDER_REQUEST, (payload) => {
         // Only the live client answers: a replaced one's backend is gone.
         if (this.wsClient === client) void handlePdfRenderRequest(client, payload)
@@ -10368,7 +11054,8 @@ export class FrontendPluginManager {
     if (
       this.hostSessionRegistered &&
       this.hostSessionPlansBackendV2 === this.hasActivePlansBackend() &&
-      this.hostSessionDisabledPlugins === this.listDisabledBuiltinPlugins().join('\n')
+      this.hostSessionDisabledPlugins === this.listDisabledBuiltinPlugins().join('\n') &&
+      this.hostSessionPlansHandoff === this.plansHandoff().join('\n')
     ) return
     this.hostSessionRegistered = false
     this.registerHostSession(client)
@@ -10382,6 +11069,8 @@ export class FrontendPluginManager {
     // Sent only while a built-in is disabled, so the registration is exactly
     // main's otherwise.
     const disabledPlugins = this.listDisabledBuiltinPlugins()
+    // Sent only while a first-party Plans package took a duty over (P5).
+    const plansHandoff = this.plansHandoff()
     const task = (async (): Promise<void> => {
       try {
         const response = await client.send<{ registered?: unknown }>(
@@ -10391,6 +11080,7 @@ export class FrontendPluginManager {
             features: {
               plans_backend_v2: plansBackendV2,
               ...(disabledPlugins.length > 0 ? { disabled_plugins: disabledPlugins } : {}),
+              ...(plansHandoff.length > 0 ? { plans_handoff: plansHandoff } : {}),
             },
           },
           5_000,
@@ -10404,11 +11094,13 @@ export class FrontendPluginManager {
           this.hostSessionRegistered = response.ok && response.payload?.registered === true
           this.hostSessionPlansBackendV2 = plansBackendV2
           this.hostSessionDisabledPlugins = disabledPlugins.join('\n')
+          this.hostSessionPlansHandoff = plansHandoff.join('\n')
           if (!this.hostSessionRegistered) {
             console.warn('[plugin-backend] Host session registration was rejected')
           } else {
             // A (re)connected backend starts with no third-party tools.
             void this.agentToolsHost?.onBackendConnected().catch(() => undefined)
+            void this.channelBridge.announce().catch(() => undefined)
           }
         }
       } catch (error) {
@@ -10431,7 +11123,8 @@ export class FrontendPluginManager {
       this.hostRegistrationTask = null
       if (
         (plansBackendV2 !== this.hasActivePlansBackend() ||
-          disabledPlugins.join('\n') !== this.listDisabledBuiltinPlugins().join('\n')) &&
+          disabledPlugins.join('\n') !== this.listDisabledBuiltinPlugins().join('\n') ||
+          plansHandoff.join('\n') !== this.plansHandoff().join('\n')) &&
         this.wsClient === client &&
         this.backendWsUrl === url &&
         this.backendHostToken === token &&
@@ -11761,6 +12454,7 @@ export class FrontendPluginManager {
     }
     if (![...this.running.values()].some((candidate) => candidate.hostWindow.id === plugin.hostWindow.id)) {
       this.gitContributionStates.delete(plugin.hostWindow.id)
+      this.gitTerminalPaneIds.delete(plugin.hostWindow.id)
     }
     if (this.legacyInstances.get(plugin.id) === instanceId) {
       this.legacyInstances.delete(plugin.id)
@@ -13113,6 +13807,7 @@ export class FrontendPluginManager {
     }
     this.pluginBackendHost.register(activation)
     this.refreshHostSessionRegistration()
+    void this.channelBridge.announce().catch(() => undefined)
   }
 
   /**
@@ -13152,6 +13847,12 @@ export class FrontendPluginManager {
     return this.pluginBackendHost.hasActivation(pluginId, packageVersion)
   }
 
+  /** The backend network port's credential resolver for plugin chat bots
+   *  (`{{secret.<ref>.<key>}}`, channelBridge.ts). */
+  channelCredentialResolver(): ChannelBridge['resolveCredentials'] {
+    return this.channelBridge.resolveCredentials
+  }
+
   /** Host-only rollback snapshot of an already approved backend registration. */
   getBackendActivation(pluginId: string, packageVersion: string): BackendPluginLaunchSpec | undefined {
     const packageDir = this.descriptors.get(pluginId)?.packageDir
@@ -13160,6 +13861,7 @@ export class FrontendPluginManager {
   }
 
   async closeBackendPlugins(): Promise<void> {
+    await this.channelBridge.reset().catch(() => undefined)
     for (const calls of this.pendingBackendCalls.values()) {
       for (const controller of calls.values()) controller.abort()
     }
@@ -13296,6 +13998,17 @@ export class FrontendPluginManager {
   /** Look up a registered descriptor by id. */
   getDescriptor(id: string): PluginLaunchDescriptor | undefined {
     return this.descriptors.get(id)
+  }
+
+  /** The selected Plans package when Navide itself ships it (the App bundle or
+   *  the Official Registry), else null: only then may its agent-instructions
+   *  fragment stand in for the core's Plans paragraphs (P2). */
+  firstPartyPlansPackage(): { packageVersion: string; packageDir: string } | null {
+    const descriptor = this.descriptors.get(PLANS_PLUGIN_ID)
+    if (!descriptor?.packageVersion || !descriptor.packageDir) return null
+    const source = this.plansPackageSource(descriptor)
+    if (source !== 'official-registry' && source !== 'factory-bundled' && source !== 'host-bundled') return null
+    return { packageVersion: descriptor.packageVersion, packageDir: descriptor.packageDir }
   }
 
   /** Inject a Host-authenticated grant/binding after package approval. This is
@@ -13509,7 +14222,10 @@ export class FrontendPluginManager {
     this.destroyPluginInstances(summary.id)
     this.clearTerminalRoutes(summary.id)
     this.descriptors.delete(summary.id)
-    if (descriptor && !this.isPluginDisabled(summary.id, summary.provenance)) this.registerDescriptor(descriptor, opts)
+    // The summary being registered, not the one it replaces, says whether it has a backend.
+    if (descriptor && !this.isPluginDisabled(summary.id, summary.provenance, summary.hasBackend === true)) {
+      this.registerDescriptor(descriptor, opts)
+    }
     const canonicalPackageDir = canonicalBackendPackageDir(packageDir ?? descriptor?.packageDir)
     if (canonicalPackageDir) this.installedPackageDirectories.set(summary.id, canonicalPackageDir)
     else this.installedPackageDirectories.delete(summary.id)
@@ -13540,7 +14256,19 @@ export class FrontendPluginManager {
   /** Deterministic registry projection used by Host navigation and region
    *  composition. This projection contains no live view identity. */
   listContributionCatalog(): PluginContributionCatalogEntry[] {
-    return buildPluginContributionCatalog(this.enabledDescriptors())
+    return buildPluginContributionCatalog(this.enabledDescriptors(), (pluginId) => {
+      // A Host call site registered it (App factory resources, a bundled
+      // fallback or dev build): the reserved id was granted by the Host. Otherwise the
+      // installed record must carry a Navide provenance (the G9 rule).
+      const origin = this.descriptorSources.get(pluginId)
+      if (origin === 'host-bundled' || origin === 'factory-bundle') return pluginId.startsWith('navide.')
+      const installed = this.installedPackages.get(pluginId)
+      return installed !== undefined && isNavideFirstPartyPackage({
+        pluginId,
+        provenance: installed.provenance,
+        source: installed.source,
+      })
+    })
   }
 
   /** The commands of enabled packages, for the shortcuts page and the keys. */
@@ -15035,6 +15763,7 @@ export class FrontendPluginManager {
         this.webViewRegistry?.destroyPlugin(pluginId)
         await this.pluginBackendHost.revokePackageVersion(pluginId, packageVersion)
         if (hadActivation) this.refreshHostSessionRegistration()
+        if (hadActivation) void this.channelBridge.announce().catch(() => undefined)
       })
       this.packageRevocationTasks.set(key, task)
       try {
@@ -15786,6 +16515,21 @@ function readPlansManifest(packageDir: string): PluginManifestV2 | null {
   }
 }
 
+/** Plan P5: the duties of `backend.provides` core hands over, or none. Only
+ *  `navide.plans` from the Official Registry or the App bundle (the G9 rule,
+ *  {@link isNavideFirstPartyPackage}) is believed; unknown duties are dropped. */
+export function plansHandoffDuties(
+  activation: Pick<BackendPluginLaunchSpec, 'pluginId' | 'provides'>,
+  provenance: string,
+  source?: string,
+): string[] {
+  if (activation.pluginId !== PLANS_PLUGIN_ID || !activation.provides?.length) return []
+  if (!isNavideFirstPartyPackage({ pluginId: activation.pluginId, provenance, source })) return []
+  return [...new Set(activation.provides)]
+    .filter((duty) => (BACKEND_DUTIES as readonly string[]).includes(duty))
+    .sort()
+}
+
 /** The Plans launch spec: allowlists from {@link plansBackendAllowlists}; the
  *  bridge port stays Host-given by plugin id, never taken from the manifest. */
 export function plansBackendActivation(
@@ -15805,6 +16549,9 @@ export function plansBackendActivation(
     agentMethods: allowlists.agentMethods,
     approvedEvents: allowlists.events,
     approvedBridgePorts: [...PLANS_BACKEND_BRIDGE_PORTS],
+    ...(manifest?.id === PLANS_PLUGIN_ID && manifest.backend?.provides?.length
+      ? { provides: [...manifest.backend.provides] }
+      : {}),
   }
 }
 

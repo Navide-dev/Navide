@@ -10,7 +10,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import audit, cloud_auth, review, testplace
+from . import audit, cloud_auth, review, review_notify, testplace
 from .models import Extension
 from .publisher_web import (
     _NO_STORE,
@@ -104,9 +104,10 @@ def create_testplace_admin_router() -> APIRouter:
                 reason=reason or None,
             )
             try:
-                testplace.decide_code(session, code_id, approve=approve, reviewer=actor, reason=reason)
+                row = testplace.decide_code(session, code_id, approve=approve, reviewer=actor, reason=reason)
             except testplace.TestplaceError as exc:
                 return render(request, str(exc), status=exc.status)
+            review_notify.notify_code_decision(request, session, row)
         return _redirect(request, "/admin/testplace")
 
     @router.post("/admin/testplace/promotions/{namespace}/{name}/{version}")
@@ -155,6 +156,15 @@ def create_testplace_admin_router() -> APIRouter:
                     )
             except testplace.TestplaceError as exc:
                 return render(request, str(exc), status=exc.status)
+            review_notify.notify_decision(
+                request,
+                session,
+                review_notify.PROMOTION,
+                f"{extension.identity}@{version}",
+                extension=extension,
+                approved=approve,
+                reason=reason,
+            )
         return _redirect(request, "/admin/testplace")
 
     @router.post("/admin/testplace/revoke")

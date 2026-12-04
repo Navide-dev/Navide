@@ -4,7 +4,7 @@ import type { AgentToolPackage } from './pluginAgentToolsHost'
 import { createReadStream, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { readdir, readlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type { ChildProcessWithoutNullStreams, SpawnOptions } from 'node:child_process'
 import {
   BackendPluginError,
@@ -14,12 +14,13 @@ import {
   PlansBridgeError,
   type BackendBridgeDispatcher,
   type PlansBridgeContext,
-  type PlansBridgePort,
+  type BackendBridgePort,
   type PlansBridgeRequest,
   type PlansFilesystemPort,
+  type PlansWebPort,
 } from './plansBridge'
 import {
-  firstPartyBridgePorts,
+  FIRST_PARTY_PORT_NAMESPACE,
   isFirstPartyAgentToolActivation,
   isFirstPartyAgentToolPlugin,
   isFirstPartyBackendPlugin,
@@ -32,6 +33,7 @@ import {
   sandboxedSpawnProcess,
   type BackendSandboxProbe,
 } from './pluginBackendSandbox'
+import { appContainerName, createAppContainerWatchdogDeps, removeAppContainer } from './pluginBackendSandboxWindows'
 import {
   killEscapedSandboxProcesses,
   defaultStdoutPendingThreshold,
@@ -59,7 +61,7 @@ import { parseManifestJson } from './pluginManifestJson'
 import type { PluginManifestV2, PluginSystemNamespace } from './pluginManifestV2'
 import { HOST_SHELL_EXECUTABLE_ALLOWLIST } from './pluginCapabilityCatalog'
 import { canonicalExistingDirectory } from './workspacePathPolicy'
-import { validateAgentTools, agentToolViewId } from '../../shared/pluginAgentTools'
+import { validateAgentTools, agentToolViewId, isValidAgentInstructions } from '../../shared/pluginAgentTools'
 import {
   canonicalContractJson,
   computeDisclosure,
@@ -68,6 +70,7 @@ import {
 } from '../../shared/pluginDisclosure'
 import type { JsonValue } from './pluginBackendSupervisor'
 import { hostStrings, type HostStringTable, type SupportedLocale } from '../hostLocale'
+import { infoMain } from '../main-log'
 
 /**
  * Admission control for third-party package backends (every package backend
@@ -129,6 +132,13 @@ export function declaredAgentTools(manifest: PluginManifestV2): Pick<ThirdPartyB
   return { agentTools: disclosure.agentTools, permissions: disclosure.permissions }
 }
 
+/** The manifest's `agentInstructions` as a spread for `thirdParty`; nothing
+ *  when it declares none (or, read defensively, an invalid one). */
+export function declaredAgentInstructions(manifest: PluginManifestV2): { agentInstructions?: string } {
+  const value = (manifest as { agentInstructions?: unknown }).agentInstructions
+  return isValidAgentInstructions(value) ? { agentInstructions: value } : {}
+}
+
 /** Project one installed package's backend into a sandboxed launch spec. The
  * method/event allowlists come from the manifest; the bridge ports are the
  * workspace filesystem when the package declares `fs`, and the Host shell
@@ -159,6 +169,10 @@ export function thirdPartyBackendLaunchSpec(
       ...(system.includes('agentMessages') ? ['agent-message-bodies' as const] : []),
       ...(system.includes('secrets') ? ['secrets' as const] : []),
       ...(system.includes('agentNotify') ? ['agent-notify' as const] : []),
+      // G8: the package's own Host browser views, as navide.browser has them.
+      ...(system.includes('web') ? ['web' as const] : []),
+      // 0.2.53: only a package that declares `permissions.network.backend`.
+      ...(manifest.permissions.network?.backend ? ['network' as const] : []),
     ],
     thirdParty: {
       name: manifest.name,
@@ -168,6 +182,13 @@ export function thirdPartyBackendLaunchSpec(
         ? { shellExecutables: [...manifest.permissions.shellExecutables] }
         : {}),
       ...(agentTools ?? {}),
+      ...declaredAgentInstructions(manifest),
+      // G8: disclosed only; the backend still runs in the sandbox.
+      ...(manifest.backend.sandbox === 'none' ? { sandboxRequest: 'none' as const } : {}),
+      ...(manifest.permissions.network?.backend ? { networkHosts: [...manifest.permissions.network.hosts] } : {}),
+      ...(manifest.backend.channelAdapters?.length
+        ? { channelAdapters: structuredClone(manifest.backend.channelAdapters) }
+        : {}),
     },
   }
 }
@@ -176,12 +197,6 @@ export function thirdPartyBackendLaunchSpec(
  *  native-backend consent time a third-party one is bound to. It is never a
  *  timestamp, so no consent ever matches it. */
 const FIRST_PARTY_WRITE_GRANT = 'first-party'
-
-/** The system permission a first-party bridge port needs in the manifest. */
-const FIRST_PARTY_PORT_NAMESPACE: Partial<Record<PlansBridgePort, PluginSystemNamespace>> = {
-  filesystem: 'fs',
-  web: 'web',
-}
 
 /** The installed packages the 0.2.32 pre-0.2.31 install migration looks at
  * (NativeBackendStore.migratePreInstallConsent): every installed backend
@@ -227,7 +242,7 @@ export function firstPartyBackendLaunchSpec(
     approvedMethods: [...parsed.backend.methods],
     agentMethods: [],
     approvedEvents: [...(parsed.backend.events ?? [])],
-    approvedBridgePorts: (firstPartyBridgePorts(activation.pluginId) ?? []).filter((port) => {
+    approvedBridgePorts: (Object.keys(FIRST_PARTY_PORT_NAMESPACE) as BackendBridgePort[]).filter((port) => {
       const namespace = FIRST_PARTY_PORT_NAMESPACE[port]
       return namespace !== undefined && system.includes(namespace)
     }),
@@ -252,7 +267,7 @@ export function firstPartyAgentToolSpec(
   if (!launch || !agentTools) return null
   return {
     ...launch,
-    thirdParty: { name: parsed.name, system: [...(parsed.permissions.system ?? [])], ...agentTools },
+    thirdParty: { name: parsed.name, system: [...(parsed.permissions.system ?? [])], ...agentTools, ...declaredAgentInstructions(parsed) },
   }
 }
 
@@ -284,7 +299,7 @@ export function viewAgentToolPackage(
     pluginId: installed.pluginId,
     packageVersion: installed.packageVersion,
     packageDir: installed.packageDir,
-    thirdParty: { name: manifest.name, system: [...(manifest.permissions.system ?? [])], ...declared },
+    thirdParty: { name: manifest.name, system: [...(manifest.permissions.system ?? [])], ...declared, ...declaredAgentInstructions(manifest) },
   }
 }
 
@@ -296,7 +311,9 @@ export function agentToolsDigest(agentTools: readonly DisclosureAgentTool[]): st
 
 /** Canonical permission set a consent is bound to. The agent tools digest is
  * part of it only when the package declares tools, so a package without them
- * keeps the key (and the consent records) it had before agent tools existed. */
+ * keeps the key (and the consent records) it had before agent tools existed.
+ * The same holds for the agent instructions (0.2.53): a version whose text
+ * differs needs a new consent before that text reaches an agent. */
 export function backendPermissionsKey(spec: ThirdPartyLaunchSpec): string {
   const agentTools = spec.thirdParty.agentTools ?? []
   return JSON.stringify({
@@ -307,6 +324,15 @@ export function backendPermissionsKey(spec: ThirdPartyLaunchSpec): string {
     methods: [...spec.approvedMethods].sort(),
     events: [...spec.approvedEvents].sort(),
     ...(agentTools.length > 0 ? { agentTools: agentToolsDigest(agentTools) } : {}),
+    ...(spec.thirdParty.agentInstructions !== undefined
+      ? { agentInstructions: createHash('sha256').update(spec.thirdParty.agentInstructions).digest('hex') }
+      : {}),
+    // 0.2.53: present only when declared, so every earlier consent still matches.
+    ...(spec.thirdParty.networkHosts ? { networkHosts: [...spec.thirdParty.networkHosts].sort() } : {}),
+    // 0.2.53: a changed chat platform declaration (its hosts above all) needs a new consent.
+    ...(spec.thirdParty.channelAdapters?.length
+      ? { channelAdapters: createHash('sha256').update(canonicalContractJson(spec.thirdParty.channelAdapters)).digest('hex') }
+      : {}),
   })
 }
 
@@ -467,6 +493,9 @@ export interface NativeBackendStatusRow {
    * migration, migratePreInstallConsent). Set while that grant is pending or
    * is the consent that covers this version. */
   allowedBy?: typeof PRE_INSTALL_CONSENT
+  /** G8: present when the package declares `web`. `allowed` is null until
+   *  the user answered (a consent from before 0.2.53). */
+  webPort?: { allowed: boolean | null }
 }
 
 /** One view's child stdout waiting for a newline, from the backend usage
@@ -509,9 +538,14 @@ export interface NativeBackendConsentPrompt {
   shell?: 'allowlist' | 'full'
   /** C2: executables declared beyond the Host's `git`, `gh`, `glab`. */
   shellExecutables?: string[]
+  /** 0.2.53: the hosts its backend may reach through the Host (`permissions.network.backend`). */
+  networkHosts?: string[]
   methods: string[]
   /** Declared agent tools, listed in the dialog; empty when there are none. */
   agentTools: DisclosureAgentTool[]
+  /** G8: the manifest asks to run the backend outside the sandbox
+   *  (`backend.sandbox: "none"`); it is refused and stated first. */
+  sandboxRequest?: 'none'
   /** A consent existed for a different binary or permission set. */
   update: boolean
 }
@@ -522,9 +556,23 @@ interface NativeBackendConsentStrings {
   messageUpdate: (name: string, version: string) => string
   sandbox: string
   sandboxWithShell: string
+  /** 0.2.53: the hosts the backend may reach through Navide. */
+  network: (hosts: string) => string
+  /** `localhost` or an IPv4 address is declared: every port of it is reachable. */
+  networkAllPorts: (hosts: string) => string
   readFiles: string
   readFilesSeparateWrite: string
   noFiles: string
+  /** G8: the backend drives the package's browser views (`web`). */
+  web: string
+  /** G8: shown first when a third-party package asks for no sandbox. */
+  sandboxRequest: string
+  /** G8 M1: with `fs` and `web`, files of the workspace can go to websites. */
+  webUpload: string
+  /** G8 (ii): the separate `web` port question for a consent from before 0.2.53. */
+  webPortTitle: string
+  webPortMessage: (name: string) => string
+  webPortDetail: string
   shell: string
   methods: (list: string) => string
   noMethods: string
@@ -551,9 +599,17 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} changed its native code or permissions. Allow it to run?`,
     sandbox: 'Navide runs it in a sandbox: it has no network access and cannot read your home folder.',
     sandboxWithShell: 'Navide runs it in a sandbox: it cannot open network connections itself and cannot read your home folder.',
+    network: (hosts) => `High risk: it asks to connect, through Navide, to ${hosts}. Data it can read can be sent to them. Navide records every host it connects to in the plugin's activity.`,
+    networkAllPorts: (hosts) => `For ${hosts}, that includes every service and port on this computer or at that address.`,
     readFiles: 'It asks to read files in the workspace you open it in.',
     readFilesSeparateWrite: 'It asks to read files in the workspace you open it in. Changing files needs your separate permission.',
     noFiles: 'It asks for no access to your files.',
+    web: 'High risk: it can also open and operate web pages in its own Navide browser views: it uses your sign-ins on those sites, reads page content and sign-in state, and can act on websites for you.',
+    webUpload: 'It can also upload files from that workspace to websites.',
+    webPortTitle: 'Web pages',
+    webPortMessage: (name) => 'Since Navide 0.2.53, the native code of ' + name + ' can also operate web pages you are signed in to. Allow it?',
+    webPortDetail: 'It opens and operates web pages in its own Navide browser views: it uses your sign-ins on those sites, reads page content and sign-in state, and can act on websites for you. If you don\'t allow it, only this is left out: the plugin and its native code keep running as before. You can change this at any time in Settings → Navide Plugins.',
+    sandboxRequest: 'Warning: this Navide plugin asks to run without the sandbox. Navide runs native code outside the sandbox only for official Navide plugins, so this one runs in the sandbox like every other third-party Navide plugin; nothing else it does changes.',
     shell: 'High risk: it also asks to run git, gh and glab commands in that workspace through the Navide command broker. '
       + 'Through them it can contact network hosts (for example git push or fetch to any URL, or gh api) and send data from '
       + 'this workspace to them, and it can change the repository. '
@@ -581,9 +637,17 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} 的原生程式或權限有變更。要允許它執行嗎？`,
     sandbox: 'Navide 會在沙盒裡執行它：它不能連網，也不能讀取你的家目錄。',
     sandboxWithShell: 'Navide 會在沙盒裡執行它：它自己不能建立網路連線，也不能讀取你的家目錄。',
+    network: (hosts) => `高風險：它要求透過 Navide 連到 ${hosts}。它讀得到的資料可以被傳到這些地方。Navide 會在外掛的活動紀錄裡記下每一個連過的主機。`,
+    networkAllPorts: (hosts) => `${hosts} 包含這台電腦或該位址上的所有服務與連接埠。`,
     readFiles: '它要求讀取你開啟它的工作區裡的檔案。',
     readFilesSeparateWrite: '它要求讀取你開啟它的工作區裡的檔案。修改檔案需要你另外允許。',
     noFiles: '它沒有要求存取你的檔案。',
+    web: '高風險：它也能在自己的 Navide 瀏覽器檢視裡開啟並操作網頁：會使用你在這些網站的登入身分、讀取網頁內容與登入狀態，並能代你在網站上操作。',
+    webUpload: '它也能把這個工作區裡的檔案上傳到網站。',
+    webPortTitle: '網頁',
+    webPortMessage: (name) => 'Navide 0.2.53 起，' + name + ' 的原生程式也能操作你已登入的網頁。要允許嗎？',
+    webPortDetail: '它會在自己的 Navide 瀏覽器檢視裡開啟並操作網頁：使用你在這些網站的登入身分、讀取網頁內容與登入狀態，並能代你在網站上操作。不允許的話只會少了這一項，外掛和它的原生程式照常執行。你隨時可以在「設定 → Navide 外掛」更改。',
+    sandboxRequest: '警告：此 Navide 外掛要求免沙盒。Navide 只對官方 Navide 外掛提供免沙盒，所以它會和其他第三方 Navide 外掛一樣在沙盒中執行，其他功能不受影響。',
     shell: '高風險：它也要求透過 Navide 的指令仲介，在這個工作區執行 git、gh、glab 指令。'
       + '透過這些指令，它可以連到網路主機（例如 git push 或 fetch 到任何網址，或 gh api），把這個工作區的資料送過去，也可以修改儲存庫。'
       + '透過 git，它不需要另外的修改檔案權限，就能讀取、修改這個工作區裡受版本控制的檔案，並刪除未受版本控制的檔案。'
@@ -610,9 +674,17 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     messageUpdate: (name, version) => `${name} ${version} のネイティブコードまたは権限が変更されました。実行を許可しますか？`,
     sandbox: 'Navide はこれをサンドボックスで実行します。ネットワークには接続できず、ホームフォルダも読み取れません。',
     sandboxWithShell: 'Navide はこれをサンドボックスで実行します。自分ではネットワーク接続を開けず、ホームフォルダも読み取れません。',
+    network: (hosts) => `高リスク：Navide を経由して ${hosts} に接続することを求めています。読み取れるデータはそこへ送られる可能性があります。接続したホストはすべてプラグインのアクティビティに記録されます。`,
+    networkAllPorts: (hosts) => `${hosts} では、このコンピューターまたはそのアドレス上のすべてのサービスとポートが対象です。`,
     readFiles: '開いたワークスペース内のファイルの読み取りを求めています。',
     readFilesSeparateWrite: '開いたワークスペース内のファイルの読み取りを求めています。ファイルの変更には別途あなたの許可が必要です。',
     noFiles: 'ファイルへのアクセスは求めていません。',
+    web: '高リスク：自分の Navide ブラウザビューで Web ページを開いて操作することもできます。そのサイトでのあなたのサインインを使い、ページの内容とサインイン状態を読み取り、あなたに代わってサイト上で操作できます。',
+    webUpload: 'そのワークスペースのファイルを Web サイトにアップロードすることもできます。',
+    webPortTitle: 'Web ページ',
+    webPortMessage: (name) => 'Navide 0.2.53 から、' + name + ' のネイティブコードはサインイン済みの Web ページも操作できます。許可しますか？',
+    webPortDetail: '自分の Navide ブラウザビューで Web ページを開いて操作します。そのサイトでのあなたのサインインを使い、ページの内容とサインイン状態を読み取り、あなたに代わってサイト上で操作できます。許可しなくても外れるのはこの機能だけで、プラグインとネイティブコードはこれまでどおり動きます。「設定 → Navide プラグイン」でいつでも変更できます。',
+    sandboxRequest: '警告：この Navide プラグインはサンドボックスなしでの実行を求めています。Navide がサンドボックスの外でネイティブコードを実行するのは公式の Navide プラグインだけなので、ほかのサードパーティの Navide プラグインと同じくサンドボックスで実行されます。それ以外の動作は変わりません。',
     shell: '高リスク：Navide のコマンド仲介を通じて、このワークスペースで git・gh・glab コマンドを実行することも求めています。'
       + 'これらを通じてネットワーク上のホストに接続し（例：任意の URL への git push や fetch、gh api）、このワークスペースのデータを送ったり、リポジトリを変更したりできます。'
       + 'git を通じて、別途のファイル変更の許可なしに、このワークスペースで追跡されているファイルを読み取り・変更し、追跡されていないファイルを削除できます。'
@@ -632,6 +704,308 @@ const NATIVE_BACKEND_CONSENT_STRINGS: HostStringTable<NativeBackendConsentString
     notNow: '許可しない',
     allow: '許可',
     separator: '、',
+  },
+  'zh-CN': {
+    title: '原生程序',
+    messageNew: (name) => `${name} 包含会在你电脑上运行的原生程序。要允许它运行吗？`,
+    messageUpdate: (name, version) => `${name} ${version} 的原生程序或权限有变更。要允许它运行吗？`,
+    sandbox: 'Navide 会在沙盒里运行它：它不能联网，也不能读取你的主目录。',
+    sandboxWithShell: 'Navide 会在沙盒里运行它：它自己不能建立网络连接，也不能读取你的主目录。',
+    network: (hosts) => `高风险：它要求通过 Navide 连到 ${hosts}。它读得到的数据可以被传到这些地方。Navide 会在插件的活动记录里记下每一个连过的主机。`,
+    networkAllPorts: (hosts) => `${hosts} 包含这台电脑或该地址上的所有服务与端口。`,
+    readFiles: '它要求读取你打开它的工作区里的文件。',
+    readFilesSeparateWrite: '它要求读取你打开它的工作区里的文件。修改文件需要你另外允许。',
+    noFiles: '它没有要求访问你的文件。',
+    web: '高风险：它也能在自己的 Navide 浏览器视图里打开并操作网页：会使用你在这些网站的登录身份、读取网页内容与登录状态，并能代你在网站上操作。',
+    webUpload: '它也能把这个工作区里的文件上传到网站。',
+    webPortTitle: '网页',
+    webPortMessage: (name) => '自 Navide 0.2.53 起，' + name + ' 的原生程序也能操作你已登录的网页。要允许吗？',
+    webPortDetail: '它会在自己的 Navide 浏览器视图里打开并操作网页：使用你在这些网站的登录身份、读取网页内容与登录状态，并能代你在网站上操作。不允许的话只会少了这一项，插件和它的原生程序照常运行。你随时可以在“设置 → Navide 插件”更改。',
+    sandboxRequest: '警告：此 Navide 插件要求免沙盒。Navide 只对官方 Navide 插件提供免沙盒，所以它会和其他第三方 Navide 插件一样在沙盒中运行，其他功能不受影响。',
+    shell: '高风险：它也要求通过 Navide 的命令代理，在这个工作区运行 git、gh、glab 命令。'
+      + '通过这些命令，它可以连接到网络主机（例如 git push 或 fetch 到任何网址，或 gh api），把这个工作区的数据发送过去，也可以修改仓库。'
+      + '通过 git，它不需要另外的修改文件权限，就能读取、修改这个工作区里受版本控制的文件，并删除未受版本控制的文件。'
+      + '你停用它或撤销权限时，已经开始运行的命令会运行完毕（最多约 30 秒）。',
+    methods: (list) => `它提供的方法：${list}。`,
+    noMethods: '它没有声明任何方法。',
+    disable: '你随时可以在“设置 → Navide 插件”停用它。',
+    agentToolsIntro: (count, name, bytes) =>
+      `agent 将可以调用 ${name} 的这 ${count} 个工具（文本和输入结构描述共 ${bytes} 字节）：`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method}（插件声明为${write ? '写入' : '只读'}，${seconds} 秒后超时）`,
+    agentToolsMore: (count, writes, names) =>
+      `• 另外 ${count} 个${writes ? `（其中 ${writes} 个插件声明为写入）` : ''}：${names}`,
+    agentToolsDetailIn: '每个工具的完整说明和输入结构描述，都在“设置 → Navide 插件”。',
+    agentToolsOn: '允许后 agent 就能调用这些工具：若“设置 → Navide 插件”里的“允许 agent 调用第三方 Navide 插件的工具”还是默认值（关、你没动过），允许会把它打开；你自己设置过的就保持原样。要一次停用所有第三方工具，请到那里关掉。',
+    agentToolsOutro: '这些工具返回的内容会交给 agent，agent 可能再把它传到别处。',
+    notNow: '不允许',
+    allow: '允许',
+    separator: '、',
+  },
+  'ko-KR': {
+    title: '네이티브 코드',
+    messageNew: (name) => `${name}에는 이 컴퓨터에서 실행되는 네이티브 코드가 포함되어 있습니다. 실행을 허용할까요?`,
+    messageUpdate: (name, version) => `${name} ${version}의 네이티브 코드 또는 권한이 변경되었습니다. 실행을 허용할까요?`,
+    sandbox: 'Navide는 이를 샌드박스에서 실행합니다. 네트워크에 접속할 수 없고 홈 폴더도 읽을 수 없습니다.',
+    sandboxWithShell: 'Navide는 이를 샌드박스에서 실행합니다. 스스로 네트워크 연결을 열 수 없고 홈 폴더도 읽을 수 없습니다.',
+    network: (hosts) => `높은 위험: Navide를 거쳐 ${hosts}에 연결하도록 요청합니다. 읽을 수 있는 데이터가 그곳으로 전송될 수 있습니다. Navide는 연결한 모든 호스트를 플러그인 활동 기록에 남깁니다.`,
+    networkAllPorts: (hosts) => `${hosts}에는 이 컴퓨터 또는 해당 주소의 모든 서비스와 포트가 포함됩니다.`,
+    readFiles: '열어 둔 작업 공간의 파일 읽기를 요청합니다.',
+    readFilesSeparateWrite: '열어 둔 작업 공간의 파일 읽기를 요청합니다. 파일을 변경하려면 별도의 허락이 필요합니다.',
+    noFiles: '파일 접근을 요청하지 않습니다.',
+    web: '고위험: 자체 Navide 브라우저 보기에서 웹 페이지를 열고 조작할 수도 있습니다. 해당 사이트의 로그인 정보를 사용하고, 페이지 내용과 로그인 상태를 읽으며, 사용자를 대신해 사이트에서 작업할 수 있습니다.',
+    webUpload: '해당 작업 공간의 파일을 웹사이트에 업로드할 수도 있습니다.',
+    webPortTitle: '웹 페이지',
+    webPortMessage: (name) => 'Navide 0.2.53부터 ' + name + '의 네이티브 코드는 로그인된 웹 페이지도 조작할 수 있습니다. 허용하시겠습니까?',
+    webPortDetail: '자체 Navide 브라우저 보기에서 웹 페이지를 열고 조작합니다. 해당 사이트의 로그인 정보를 사용하고, 페이지 내용과 로그인 상태를 읽으며, 사용자를 대신해 사이트에서 작업할 수 있습니다. 허용하지 않으면 이 기능만 빠지고, 플러그인과 네이티브 코드는 전처럼 계속 실행됩니다. 설정 → Navide 플러그인에서 언제든지 변경할 수 있습니다.',
+    sandboxRequest: '경고: 이 Navide 플러그인은 샌드박스 없이 실행되기를 요청합니다. Navide는 공식 Navide 플러그인의 네이티브 코드만 샌드박스 밖에서 실행하므로, 이 플러그인은 다른 서드파티 Navide 플러그인과 마찬가지로 샌드박스에서 실행되며 그 밖의 동작은 바뀌지 않습니다.',
+    shell: '고위험: Navide 명령 중개를 통해 이 작업 공간에서 git, gh, glab 명령을 실행하는 것도 요청합니다. '
+      + '이를 통해 네트워크 호스트에 접속하고(예: 임의 URL로 git push 또는 fetch, gh api) 이 작업 공간의 데이터를 보낼 수 있으며, 저장소를 변경할 수 있습니다. '
+      + 'git을 통해 별도의 파일 변경 허락 없이 이 작업 공간에서 추적되는 파일을 읽고 변경하며, 추적되지 않는 파일을 삭제할 수 있습니다. '
+      + '비활성화하거나 권한을 철회할 때 이미 시작된 명령은 끝까지 실행됩니다(최대 약 30초).',
+    methods: (list) => `제공하는 메서드: ${list}.`,
+    noMethods: '선언한 메서드가 없습니다.',
+    disable: '설정 → Navide 플러그인에서 언제든지 비활성화할 수 있습니다.',
+    agentToolsIntro: (count, name, bytes) =>
+      `agent가 ${name}의 이 도구 ${count}개를 호출할 수 있게 됩니다(텍스트와 입력 스키마 합계 ${bytes}바이트):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (플러그인 선언: ${write ? '쓰기' : '읽기 전용'}, ${seconds}초 후 시간 초과)`,
+    agentToolsMore: (count, writes, names) =>
+      `• 그 밖에 ${count}개${writes ? ` (그중 ${writes}개는 플러그인 선언: 쓰기)` : ''}: ${names}`,
+    agentToolsDetailIn: '각 도구의 전체 설명과 입력 스키마는 설정 → Navide 플러그인에 표시됩니다.',
+    agentToolsOn: '허용하면 agent가 이 도구들을 호출할 수 있습니다. 설정 → Navide 플러그인의 "agent가 타사 Navide 플러그인의 도구를 호출하도록 허용"이 아직 기본값(꺼짐, 직접 설정한 적 없음)이면 허용과 함께 켜집니다. 직접 설정한 값은 그대로 유지됩니다. 모든 서드파티 도구를 한 번에 멈추려면 그곳에서 끄세요.',
+    agentToolsOutro: '이 도구들이 반환하는 내용은 agent에게 전달되며, agent가 이를 다른 곳에 넘길 수 있습니다.',
+    notNow: '허용 안 함',
+    allow: '허용',
+    separator: ', ',
+  },
+  'de-DE': {
+    title: 'Nativer Code',
+    messageNew: (name) => `${name} enthält nativen Code, der auf deinem Computer läuft. Ausführen erlauben?`,
+    messageUpdate: (name, version) => `${name} ${version} hat seinen nativen Code oder seine Berechtigungen geändert. Ausführen erlauben?`,
+    sandbox: 'Navide führt ihn in einer Sandbox aus: Er hat keinen Netzwerkzugriff und kann deinen Benutzerordner nicht lesen.',
+    sandboxWithShell: 'Navide führt ihn in einer Sandbox aus: Er kann selbst keine Netzwerkverbindungen öffnen und deinen Benutzerordner nicht lesen.',
+    network: (hosts) => `Hohes Risiko: Er möchte sich über Navide mit ${hosts} verbinden. Daten, die er lesen kann, können dorthin gesendet werden. Navide hält jeden Host, mit dem er sich verbindet, in der Aktivität des Plugins fest.`,
+    networkAllPorts: (hosts) => `Bei ${hosts} sind das alle Dienste und Ports auf diesem Computer oder unter dieser Adresse.`,
+    readFiles: 'Er möchte Dateien in dem Arbeitsbereich lesen, in dem du ihn öffnest.',
+    readFilesSeparateWrite: 'Er möchte Dateien in dem Arbeitsbereich lesen, in dem du ihn öffnest. Zum Ändern von Dateien braucht er deine gesonderte Erlaubnis.',
+    noFiles: 'Er möchte keinen Zugriff auf deine Dateien.',
+    web: 'Hohes Risiko: Er kann außerdem Webseiten in seinen eigenen Navide-Browseransichten öffnen und bedienen: Er nutzt deine Anmeldungen auf diesen Websites, liest Seiteninhalt und Anmeldestatus und kann auf Websites in deinem Namen handeln.',
+    webUpload: 'Er kann außerdem Dateien aus diesem Arbeitsbereich auf Websites hochladen.',
+    webPortTitle: 'Webseiten',
+    webPortMessage: (name) => 'Seit Navide 0.2.53 kann der native Code von ' + name + ' auch Webseiten bedienen, bei denen du angemeldet bist. Erlauben?',
+    webPortDetail: 'Er öffnet und bedient Webseiten in seinen eigenen Navide-Browseransichten: Er nutzt deine Anmeldungen auf diesen Websites, liest Seiteninhalt und Anmeldestatus und kann auf Websites in deinem Namen handeln. Erlaubst du es nicht, fällt nur das weg: Das Plug-in und sein nativer Code laufen weiter wie bisher. Du kannst das jederzeit unter Einstellungen → Navide-Plug-ins ändern.',
+    sandboxRequest: 'Warnung: Dieses Navide-Plug-in möchte ohne Sandbox laufen. Navide führt nativen Code nur bei offiziellen Navide-Plug-ins außerhalb der Sandbox aus, daher läuft dieses wie jedes andere Navide-Plug-in von Drittanbietern in der Sandbox; alles andere, was es tut, bleibt unverändert.',
+    shell: 'Hohes Risiko: Er möchte außerdem über den Navide-Befehlsvermittler git-, gh- und glab-Befehle in diesem Arbeitsbereich ausführen. '
+      + 'Darüber kann er Netzwerk-Hosts kontaktieren (zum Beispiel git push oder fetch an eine beliebige URL oder gh api), Daten aus '
+      + 'diesem Arbeitsbereich dorthin senden und das Repository ändern. '
+      + 'Über git kann er versionierte Dateien in diesem Arbeitsbereich lesen und ändern und nicht versionierte Dateien löschen, ohne die gesonderte Erlaubnis zum Ändern von Dateien. '
+      + 'Befehle, die er beim Deaktivieren oder beim Entzug der Berechtigung bereits gestartet hat, laufen zu Ende (bis zu etwa 30 Sekunden).',
+    methods: (list) => `Methoden, die er anbietet: ${list}.`,
+    noMethods: 'Er deklariert keine Methoden.',
+    disable: 'Du kannst ihn jederzeit unter Einstellungen → Navide-Plug-ins deaktivieren.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Agents können dann diese ${count} Tools von ${name} aufrufen (ihre Texte und Eingabeschemas umfassen zusammen ${bytes} Bytes):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (deklariert als ${write ? 'datenändernd' : 'nur lesend'}, Zeitlimit ${seconds} s)`,
+    agentToolsMore: (count, writes, names) =>
+      `• und ${count} weitere${writes ? ` (${writes} davon als datenändernd deklariert)` : ''}: ${names}`,
+    agentToolsDetailIn: 'Die vollständige Beschreibung und das Eingabeschema jedes Tools stehen unter Einstellungen → Navide-Plug-ins.',
+    agentToolsOn: 'Mit dem Erlauben können Agents diese Tools aufrufen: Steht „Agents erlauben, Tools aus Navide-Plug-ins von Drittanbietern aufzurufen“ unter Einstellungen → Navide-Plug-ins noch auf dem Standard (aus, nie von dir gesetzt), wird es dadurch eingeschaltet; eine Einstellung, die du dort vorgenommen hast, bleibt, wie sie ist. Schalte es dort aus, um alle Tools von Drittanbietern auf einmal zu stoppen.',
+    agentToolsOutro: 'Was diese Tools zurückgeben, wird dem Agent gezeigt, der es an andere Stellen weitergeben kann.',
+    notNow: 'Nicht erlauben',
+    allow: 'Erlauben',
+    separator: ', ',
+  },
+  'es-ES': {
+    title: 'Código nativo',
+    messageNew: (name) => `${name} contiene código nativo que se ejecuta en tu ordenador. ¿Permitir que se ejecute?`,
+    messageUpdate: (name, version) => `${name} ${version} ha cambiado su código nativo o sus permisos. ¿Permitir que se ejecute?`,
+    sandbox: 'Navide lo ejecuta en un entorno aislado: no tiene acceso a la red y no puede leer tu carpeta personal.',
+    sandboxWithShell: 'Navide lo ejecuta en un entorno aislado: no puede abrir conexiones de red por sí mismo y no puede leer tu carpeta personal.',
+    network: (hosts) => `Riesgo alto: pide conectarse, a través de Navide, a ${hosts}. Los datos que puede leer pueden enviarse allí. Navide registra en la actividad del plugin cada host al que se conecta.`,
+    networkAllPorts: (hosts) => `En ${hosts} eso incluye todos los servicios y puertos de este equipo o de esa dirección.`,
+    readFiles: 'Pide leer archivos del espacio de trabajo en el que lo abras.',
+    readFilesSeparateWrite: 'Pide leer archivos del espacio de trabajo en el que lo abras. Para cambiar archivos necesita tu permiso aparte.',
+    noFiles: 'No pide acceso a tus archivos.',
+    web: 'Riesgo alto: también puede abrir y manejar páginas web en sus propias vistas de navegador de Navide: usa tus inicios de sesión en esos sitios, lee el contenido de las páginas y el estado de la sesión, y puede actuar en los sitios web por ti.',
+    webUpload: 'También puede subir archivos de ese espacio de trabajo a sitios web.',
+    webPortTitle: 'Páginas web',
+    webPortMessage: (name) => 'Desde Navide 0.2.53, el código nativo de ' + name + ' también puede manejar páginas web en las que has iniciado sesión. ¿Permitirlo?',
+    webPortDetail: 'Abre y maneja páginas web en sus propias vistas de navegador de Navide: usa tus inicios de sesión en esos sitios, lee el contenido de las páginas y el estado de la sesión, y puede actuar en los sitios web por ti. Si no lo permites, solo se omite esto: el complemento y su código nativo siguen funcionando como antes. Puedes cambiarlo en cualquier momento en Ajustes → Complementos de Navide.',
+    sandboxRequest: 'Aviso: este complemento de Navide pide ejecutarse sin entorno aislado. Navide solo ejecuta código nativo fuera del entorno aislado en los complementos de Navide oficiales, así que este se ejecuta en el entorno aislado como cualquier otro complemento de Navide de terceros; nada más de lo que hace cambia.',
+    shell: 'Riesgo alto: también pide ejecutar comandos git, gh y glab en ese espacio de trabajo a través del intermediario de comandos de Navide. '
+      + 'Con ellos puede contactar con hosts de red (por ejemplo git push o fetch a cualquier URL, o gh api) y enviarles datos de '
+      + 'este espacio de trabajo, y puede cambiar el repositorio. '
+      + 'Con git puede leer y cambiar los archivos versionados de este espacio de trabajo y borrar los no versionados, sin el permiso aparte para cambiar archivos. '
+      + 'Los comandos que ya haya iniciado cuando lo desactives o revoques su permiso se ejecutan hasta el final (unos 30 segundos como máximo).',
+    methods: (list) => `Métodos que ofrece: ${list}.`,
+    noMethods: 'No declara ningún método.',
+    disable: 'Puedes desactivarlo en cualquier momento en Ajustes → Complementos de Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Los agents podrán llamar a estas ${count} herramientas de ${name} (sus textos y esquemas de entrada suman ${bytes} bytes):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (declarada como ${write ? 'que cambia datos' : 'de solo lectura'}, tiempo límite de ${seconds} s)`,
+    agentToolsMore: (count, writes, names) =>
+      `• y ${count} más${writes ? ` (${writes} declaradas como que cambian datos)` : ''}: ${names}`,
+    agentToolsDetailIn: 'La descripción completa y el esquema de entrada de cada herramienta están en Ajustes → Complementos de Navide.',
+    agentToolsOn: 'Al permitirlo, los agents pueden llamar a estas herramientas: si «Permitir que los agents llamen a herramientas de complementos de Navide de terceros» en Ajustes → Complementos de Navide sigue en su valor predeterminado (desactivado, nunca lo cambiaste), permitirlo lo activa; un ajuste que hiciste allí se queda como lo dejaste. Desactívalo allí para detener todas las herramientas de terceros a la vez.',
+    agentToolsOutro: 'Lo que devuelven estas herramientas se muestra al agent, que puede pasarlo a otros sitios.',
+    notNow: 'No permitir',
+    allow: 'Permitir',
+    separator: ', ',
+  },
+  'fr-FR': {
+    title: 'Code natif',
+    messageNew: (name) => `${name} contient du code natif qui s’exécute sur votre ordinateur. Autoriser son exécution ?`,
+    messageUpdate: (name, version) => `${name} ${version} a modifié son code natif ou ses autorisations. Autoriser son exécution ?`,
+    sandbox: 'Navide l’exécute dans un bac à sable : il n’a pas accès au réseau et ne peut pas lire votre dossier personnel.',
+    sandboxWithShell: 'Navide l’exécute dans un bac à sable : il ne peut pas ouvrir lui-même de connexions réseau ni lire votre dossier personnel.',
+    network: (hosts) => `Risque élevé : il demande à se connecter, via Navide, à ${hosts}. Les données qu’il peut lire peuvent y être envoyées. Navide enregistre chaque hôte auquel il se connecte dans l’activité du plugin.`,
+    networkAllPorts: (hosts) => `Pour ${hosts}, cela comprend tous les services et ports de cet ordinateur ou de cette adresse.`,
+    readFiles: 'Il demande à lire les fichiers de l’espace de travail dans lequel vous l’ouvrez.',
+    readFilesSeparateWrite: 'Il demande à lire les fichiers de l’espace de travail dans lequel vous l’ouvrez. Modifier des fichiers nécessite votre autorisation distincte.',
+    noFiles: 'Il ne demande aucun accès à vos fichiers.',
+    web: 'Risque élevé : il peut aussi ouvrir et manipuler des pages web dans ses propres vues de navigateur Navide : il utilise vos connexions à ces sites, lit le contenu des pages et l’état de connexion, et peut agir sur les sites à votre place.',
+    webUpload: 'Il peut aussi téléverser des fichiers de cet espace de travail vers des sites web.',
+    webPortTitle: 'Pages web',
+    webPortMessage: (name) => 'Depuis Navide 0.2.53, le code natif de ' + name + ' peut aussi manipuler les pages web où vous êtes connecté. L’autoriser ?',
+    webPortDetail: 'Il ouvre et manipule des pages web dans ses propres vues de navigateur Navide : il utilise vos connexions à ces sites, lit le contenu des pages et l’état de connexion, et peut agir sur les sites à votre place. Si vous ne l’autorisez pas, seul ceci est retiré : le plugin et son code natif continuent de fonctionner comme avant. Vous pouvez changer ce choix à tout moment dans Paramètres → Plugins Navide.',
+    sandboxRequest: 'Avertissement : ce plugin Navide demande à s’exécuter sans bac à sable. Navide n’exécute du code natif hors du bac à sable que pour les plugins Navide officiels ; celui-ci s’exécute donc dans le bac à sable, comme tout autre plugin Navide tiers, et rien d’autre de ce qu’il fait ne change.',
+    shell: 'Risque élevé : il demande aussi à exécuter des commandes git, gh et glab dans cet espace de travail via l’intermédiaire de commandes de Navide. '
+      + 'Par elles, il peut contacter des hôtes réseau (par exemple git push ou fetch vers n’importe quelle URL, ou gh api), leur envoyer des données de '
+      + 'cet espace de travail et modifier le dépôt. '
+      + 'Par git, il peut lire et modifier les fichiers suivis de cet espace de travail et supprimer les fichiers non suivis, sans l’autorisation distincte de modifier des fichiers. '
+      + 'Les commandes qu’il a déjà lancées quand vous le désactivez ou révoquez son autorisation vont jusqu’au bout (environ 30 secondes au maximum).',
+    methods: (list) => `Méthodes qu’il fournit : ${list}.`,
+    noMethods: 'Il ne déclare aucune méthode.',
+    disable: 'Vous pouvez le désactiver à tout moment dans Paramètres → Plugins Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Les agents pourront appeler ces ${count} outils de ${name} (leurs textes et schémas d’entrée font ${bytes} octets au total) :`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (déclaré ${write ? 'comme modifiant des données' : 'en lecture seule'}, délai de ${seconds} s)`,
+    agentToolsMore: (count, writes, names) =>
+      `• et ${count} de plus${writes ? ` (${writes} déclarés comme modifiant des données)` : ''} : ${names}`,
+    agentToolsDetailIn: 'La description complète et le schéma d’entrée de chaque outil figurent dans Paramètres → Plugins Navide.',
+    agentToolsOn: 'L’autoriser permet aux agents d’appeler ces outils : si « Autoriser les agents à appeler les outils des plugins Navide tiers » dans Paramètres → Plugins Navide est encore à sa valeur par défaut (désactivé, jamais réglé par vous), l’autoriser l’active ; un réglage que vous y avez fait reste tel quel. Désactivez-le là pour arrêter tous les outils tiers d’un coup.',
+    agentToolsOutro: 'Ce que ces outils renvoient est montré à l’agent, qui peut le transmettre ailleurs.',
+    notNow: 'Ne pas autoriser',
+    allow: 'Autoriser',
+    separator: ', ',
+  },
+  'pt-BR': {
+    title: 'Código nativo',
+    messageNew: (name) => `${name} contém código nativo que roda no seu computador. Permitir que ele rode?`,
+    messageUpdate: (name, version) => `${name} ${version} mudou o código nativo ou as permissões. Permitir que ele rode?`,
+    sandbox: 'O Navide o executa em uma sandbox: ele não tem acesso à rede e não pode ler sua pasta pessoal.',
+    sandboxWithShell: 'O Navide o executa em uma sandbox: ele não pode abrir conexões de rede sozinho e não pode ler sua pasta pessoal.',
+    network: (hosts) => `Risco alto: ele pede para se conectar, por meio do Navide, a ${hosts}. Os dados que ele consegue ler podem ser enviados para lá. O Navide registra na atividade do plugin cada host ao qual ele se conecta.`,
+    networkAllPorts: (hosts) => `Em ${hosts}, isso inclui todos os serviços e portas deste computador ou desse endereço.`,
+    readFiles: 'Ele pede para ler arquivos do espaço de trabalho em que você o abrir.',
+    readFilesSeparateWrite: 'Ele pede para ler arquivos do espaço de trabalho em que você o abrir. Alterar arquivos exige sua permissão separada.',
+    noFiles: 'Ele não pede acesso aos seus arquivos.',
+    web: 'Risco alto: ele também pode abrir e operar páginas da web nas próprias visualizações de navegador do Navide: usa seus logins nesses sites, lê o conteúdo das páginas e o estado de login e pode agir nos sites por você.',
+    webUpload: 'Ele também pode enviar arquivos desse espaço de trabalho para sites.',
+    webPortTitle: 'Páginas da web',
+    webPortMessage: (name) => 'Desde o Navide 0.2.53, o código nativo de ' + name + ' também pode operar páginas da web em que você fez login. Permitir?',
+    webPortDetail: 'Ele abre e opera páginas da web nas próprias visualizações de navegador do Navide: usa seus logins nesses sites, lê o conteúdo das páginas e o estado de login e pode agir nos sites por você. Se você não permitir, só isso fica de fora: o plug-in e o código nativo dele continuam funcionando como antes. Você pode mudar isso a qualquer momento em Configurações → Plug-ins do Navide.',
+    sandboxRequest: 'Aviso: este plug-in do Navide pede para rodar sem sandbox. O Navide só executa código nativo fora da sandbox para plug-ins do Navide oficiais, então este roda na sandbox como qualquer outro plug-in do Navide de terceiros; nada mais do que ele faz muda.',
+    shell: 'Risco alto: ele também pede para executar comandos git, gh e glab nesse espaço de trabalho pelo intermediário de comandos do Navide. '
+      + 'Por eles, pode contatar hosts de rede (por exemplo git push ou fetch para qualquer URL, ou gh api), enviar a eles dados '
+      + 'deste espaço de trabalho e alterar o repositório. '
+      + 'Pelo git, pode ler e alterar arquivos versionados deste espaço de trabalho e excluir arquivos não versionados, sem a permissão separada para alterar arquivos. '
+      + 'Comandos que ele já tiver iniciado quando você o desativar ou revogar a permissão rodam até o fim (cerca de 30 segundos no máximo).',
+    methods: (list) => `Métodos que ele oferece: ${list}.`,
+    noMethods: 'Ele não declara nenhum método.',
+    disable: 'Você pode desativá-lo a qualquer momento em Configurações → Plug-ins do Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Os agents poderão chamar estas ${count} ferramentas de ${name} (os textos e esquemas de entrada somam ${bytes} bytes):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (declarada como ${write ? 'alterando dados' : 'somente leitura'}, tempo limite de ${seconds} s)`,
+    agentToolsMore: (count, writes, names) =>
+      `• e mais ${count}${writes ? ` (${writes} declaradas como alterando dados)` : ''}: ${names}`,
+    agentToolsDetailIn: 'A descrição completa e o esquema de entrada de cada ferramenta estão em Configurações → Plug-ins do Navide.',
+    agentToolsOn: 'Ao permitir, os agents podem chamar estas ferramentas: se "Permitir que os agents chamem ferramentas de plug-ins do Navide de terceiros" em Configurações → Plug-ins do Navide ainda estiver no padrão (desativado, nunca definido por você), permitir o ativa; uma configuração que você fez lá continua como estava. Desative lá para parar todas as ferramentas de terceiros de uma vez.',
+    agentToolsOutro: 'O que essas ferramentas retornam é mostrado ao agent, que pode repassar para outros lugares.',
+    notNow: 'Não permitir',
+    allow: 'Permitir',
+    separator: ', ',
+  },
+  'ru-RU': {
+    title: 'Нативный код',
+    messageNew: (name) => `${name} содержит нативный код, который выполняется на вашем компьютере. Разрешить его запуск?`,
+    messageUpdate: (name, version) => `${name} ${version} изменил свой нативный код или разрешения. Разрешить его запуск?`,
+    sandbox: 'Navide запускает его в песочнице: у него нет доступа к сети и он не может читать вашу домашнюю папку.',
+    sandboxWithShell: 'Navide запускает его в песочнице: сам он не может открывать сетевые соединения и не может читать вашу домашнюю папку.',
+    network: (hosts) => `Высокий риск: он просит подключаться через Navide к ${hosts}. Данные, которые он может прочитать, могут быть отправлены туда. Navide записывает в активность плагина каждый хост, к которому он подключается.`,
+    networkAllPorts: (hosts) => `Для ${hosts} это все службы и порты на этом компьютере или по этому адресу.`,
+    readFiles: 'Он просит читать файлы в рабочей области, в которой вы его открываете.',
+    readFilesSeparateWrite: 'Он просит читать файлы в рабочей области, в которой вы его открываете. Для изменения файлов нужно ваше отдельное разрешение.',
+    noFiles: 'Он не просит доступа к вашим файлам.',
+    web: 'Высокий риск: он также может открывать веб-страницы в собственных окнах браузера Navide и управлять ими: он использует ваши входы на этих сайтах, читает содержимое страниц и состояние входа и может действовать на сайтах от вашего имени.',
+    webUpload: 'Он также может загружать файлы из этой рабочей области на веб-сайты.',
+    webPortTitle: 'Веб-страницы',
+    webPortMessage: (name) => 'Начиная с Navide 0.2.53 нативный код ' + name + ' может также управлять веб-страницами, на которых вы вошли в систему. Разрешить?',
+    webPortDetail: 'Он открывает веб-страницы в собственных окнах браузера Navide и управляет ими: использует ваши входы на этих сайтах, читает содержимое страниц и состояние входа и может действовать на сайтах от вашего имени. Если не разрешить, отключится только это: плагин и его нативный код продолжат работать как раньше. Это можно в любой момент изменить в разделе Настройки → Плагины Navide.',
+    sandboxRequest: 'Предупреждение: этот плагин Navide просит запускать его без песочницы. Navide запускает нативный код вне песочницы только для официальных плагинов Navide, поэтому этот плагин работает в песочнице, как любой другой сторонний плагин Navide; всё остальное, что он делает, не меняется.',
+    shell: 'Высокий риск: он также просит запускать команды git, gh и glab в этой рабочей области через посредник команд Navide. '
+      + 'Через них он может подключаться к сетевым узлам (например, git push или fetch на любой URL или gh api), отправлять им данные '
+      + 'этой рабочей области и изменять репозиторий. '
+      + 'Через git он может читать и изменять отслеживаемые файлы этой рабочей области и удалять неотслеживаемые, без отдельного разрешения на изменение файлов. '
+      + 'Команды, которые он уже запустил к моменту отключения или отзыва разрешения, выполняются до конца (примерно до 30 секунд).',
+    methods: (list) => `Методы, которые он предоставляет: ${list}.`,
+    noMethods: 'Он не объявляет методов.',
+    disable: 'Его можно в любой момент отключить в разделе Настройки → Плагины Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Агенты смогут вызывать эти инструменты ${name} (${count}; их тексты и схемы ввода занимают ${bytes} байт):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (объявлен как ${write ? 'изменяющий данные' : 'только для чтения'}, тайм-аут ${seconds} с)`,
+    agentToolsMore: (count, writes, names) =>
+      `• и ещё ${count}${writes ? ` (из них ${writes} объявлены как изменяющие данные)` : ''}: ${names}`,
+    agentToolsDetailIn: 'Полное описание и схема ввода каждого инструмента показаны в разделе Настройки → Плагины Navide.',
+    agentToolsOn: 'Разрешив его, вы позволяете агентам вызывать эти инструменты: если «Разрешить агентам вызывать инструменты сторонних плагинов Navide» в разделе Настройки → Плагины Navide всё ещё в значении по умолчанию (выключено, вы его не меняли), разрешение включит его; заданная вами настройка останется как есть. Выключите его там, чтобы остановить все сторонние инструменты сразу.',
+    agentToolsOutro: 'То, что возвращают эти инструменты, показывается агенту, и он может передать это дальше.',
+    notNow: 'Не разрешать',
+    allow: 'Разрешить',
+    separator: ', ',
+  },
+  'vi-VN': {
+    title: 'Mã gốc',
+    messageNew: (name) => `${name} có mã gốc chạy trên máy tính của bạn. Cho phép chạy?`,
+    messageUpdate: (name, version) => `${name} ${version} đã thay đổi mã gốc hoặc quyền. Cho phép chạy?`,
+    sandbox: 'Navide chạy nó trong sandbox: nó không truy cập được mạng và không đọc được thư mục cá nhân của bạn.',
+    sandboxWithShell: 'Navide chạy nó trong sandbox: nó không tự mở được kết nối mạng và không đọc được thư mục cá nhân của bạn.',
+    network: (hosts) => `Rủi ro cao: nó yêu cầu kết nối qua Navide tới ${hosts}. Dữ liệu nó đọc được có thể bị gửi tới đó. Navide ghi lại mọi máy chủ nó kết nối vào hoạt động của plugin.`,
+    networkAllPorts: (hosts) => `Với ${hosts}, phạm vi này gồm mọi dịch vụ và cổng trên máy tính này hoặc tại địa chỉ đó.`,
+    readFiles: 'Nó yêu cầu đọc tệp trong không gian làm việc mà bạn mở nó.',
+    readFilesSeparateWrite: 'Nó yêu cầu đọc tệp trong không gian làm việc mà bạn mở nó. Muốn thay đổi tệp cần bạn cho phép riêng.',
+    noFiles: 'Nó không yêu cầu truy cập tệp của bạn.',
+    web: 'Rủi ro cao: nó cũng có thể mở và thao tác các trang web trong các khung trình duyệt Navide của riêng nó: dùng thông tin đăng nhập của bạn trên các trang đó, đọc nội dung trang và trạng thái đăng nhập, và có thể thay bạn thao tác trên trang web.',
+    webUpload: 'Nó cũng có thể tải tệp từ không gian làm việc đó lên các trang web.',
+    webPortTitle: 'Trang web',
+    webPortMessage: (name) => 'Từ Navide 0.2.53, mã gốc của ' + name + ' cũng có thể thao tác các trang web bạn đã đăng nhập. Cho phép không?',
+    webPortDetail: 'Nó mở và thao tác các trang web trong các khung trình duyệt Navide của riêng nó: dùng thông tin đăng nhập của bạn trên các trang đó, đọc nội dung trang và trạng thái đăng nhập, và có thể thay bạn thao tác trên trang web. Nếu bạn không cho phép, chỉ phần này bị bỏ đi: plugin và mã gốc của nó vẫn chạy như trước. Bạn có thể đổi lựa chọn này bất cứ lúc nào trong Cài đặt → Plugin Navide.',
+    sandboxRequest: 'Cảnh báo: plugin Navide này yêu cầu chạy không có sandbox. Navide chỉ chạy mã gốc ngoài sandbox cho các plugin Navide chính thức, nên plugin này chạy trong sandbox giống mọi plugin Navide bên thứ ba khác; những gì khác nó làm không thay đổi.',
+    shell: 'Rủi ro cao: nó cũng yêu cầu chạy lệnh git, gh và glab trong không gian làm việc đó qua bộ trung gian lệnh của Navide. '
+      + 'Qua các lệnh này, nó có thể kết nối tới máy chủ mạng (ví dụ git push hoặc fetch tới bất kỳ URL nào, hoặc gh api), gửi dữ liệu của '
+      + 'không gian làm việc này tới đó và thay đổi kho mã. '
+      + 'Qua git, nó có thể đọc và thay đổi tệp được theo dõi trong không gian làm việc này và xóa tệp không được theo dõi mà không cần quyền thay đổi tệp riêng. '
+      + 'Các lệnh nó đã bắt đầu khi bạn tắt nó hoặc thu hồi quyền sẽ chạy đến hết (tối đa khoảng 30 giây).',
+    methods: (list) => `Các phương thức nó cung cấp: ${list}.`,
+    noMethods: 'Nó không khai báo phương thức nào.',
+    disable: 'Bạn có thể tắt nó bất cứ lúc nào trong Cài đặt → Plugin Navide.',
+    agentToolsIntro: (count, name, bytes) =>
+      `Agent sẽ có thể gọi ${count} công cụ này của ${name} (văn bản và lược đồ đầu vào tổng cộng ${bytes} byte):`,
+    agentTool: (tool, method, write, seconds) =>
+      `• ${tool} → ${method} (khai báo là ${write ? 'thay đổi dữ liệu' : 'chỉ đọc'}, hết thời gian sau ${seconds} giây)`,
+    agentToolsMore: (count, writes, names) =>
+      `• và ${count} công cụ khác${writes ? ` (${writes} được khai báo là thay đổi dữ liệu)` : ''}: ${names}`,
+    agentToolsDetailIn: 'Mô tả đầy đủ và lược đồ đầu vào của từng công cụ có trong Cài đặt → Plugin Navide.',
+    agentToolsOn: 'Cho phép sẽ để agent gọi các công cụ này: nếu "Cho phép agent gọi công cụ từ plugin Navide của bên thứ ba" trong Cài đặt → Plugin Navide vẫn ở mặc định (tắt, bạn chưa từng đặt), cho phép sẽ bật nó; cài đặt bạn đã chọn ở đó được giữ nguyên. Tắt nó ở đó để dừng mọi công cụ bên thứ ba cùng lúc.',
+    agentToolsOutro: 'Những gì các công cụ này trả về được đưa cho agent, và agent có thể chuyển tiếp đi nơi khác.',
+    notNow: 'Không cho phép',
+    allow: 'Cho phép',
+    separator: ', ',
   },
 }
 
@@ -681,7 +1055,15 @@ export function nativeBackendConsentText(
     : prompt.system.includes('fs')
       ? s.readFilesSeparateWrite
       : s.noFiles
-  const sandbox = prompt.shell ? s.sandboxWithShell : s.sandbox
+  // A backend that reaches declared hosts through Navide does have network:
+  // "it has no network access" would deceive (anti-deception, not a restriction).
+  const networkHosts = prompt.networkHosts ?? []
+  const sandbox = prompt.shell || networkHosts.length > 0 ? s.sandboxWithShell : s.sandbox
+  const wholeMachines = [...networkHosts].sort().filter((host) => host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host))
+  const network = networkHosts.length > 0
+    ? [s.network([...networkHosts].sort().join(s.separator)), wholeMachines.length > 0 ? s.networkAllPorts(wholeMachines.join(s.separator)) : '']
+      .filter(Boolean).join(' ')
+    : ''
   // DB5: shell is allowed for a backend and disclosed as high risk.
   const shell = prompt.shell ? s.shell : ''
   const methods = [...prompt.methods].sort()
@@ -689,13 +1071,42 @@ export function nativeBackendConsentText(
     title: s.title,
     message: prompt.update ? s.messageUpdate(prompt.name, prompt.packageVersion) : s.messageNew(prompt.name),
     detail: [
+      prompt.sandboxRequest === 'none' ? s.sandboxRequest : '',
       sandbox,
       access,
+      prompt.system.includes('web') ? s.web : '',
+      prompt.system.includes('web') && prompt.system.includes('fs') ? s.webUpload : '',
       shell,
+      network,
       methods.length ? s.methods(methods.join(s.separator)) : s.noMethods,
       nativeBackendAgentToolsText(prompt, s),
       s.disable,
     ].filter(Boolean).join('\n\n'),
+    buttons: [s.notNow, s.allow],
+  }
+}
+
+/** G8: a package installed or allowed before 0.2.53 declares `web`; its
+ *  backend may now operate signed-in pages, which that consent never said. */
+export interface NativeBackendWebPortPrompt {
+  pluginId: string
+  name: string
+  packageVersion: string
+  /** It also declares `fs`, so it can upload files of its workspace (M1). */
+  upload: boolean
+}
+
+/** G8 (ii): the `web` port question. Its own wording: the package did not
+ *  change, Navide gave its native code a new ability. */
+export function nativeBackendWebPortText(
+  prompt: NativeBackendWebPortPrompt,
+  locale: SupportedLocale = 'en-US'
+): { title: string; message: string; detail: string; buttons: [string, string] } {
+  const s = hostStrings(NATIVE_BACKEND_CONSENT_STRINGS, locale)
+  return {
+    title: s.webPortTitle,
+    message: s.webPortMessage(prompt.name),
+    detail: [s.webPortDetail, prompt.upload ? s.webUpload : ''].filter(Boolean).join('\n\n'),
     buttons: [s.notNow, s.allow],
   }
 }
@@ -737,6 +1148,8 @@ export interface ThirdPartyBackendControllerOptions {
   promptConsent?: (prompt: NativeBackendConsentPrompt) => Promise<boolean>
   /** Ask the user to allow file changes in one workspace. Absent = deny. */
   promptWorkspaceWrite?: (prompt: NativeBackendWritePrompt) => Promise<boolean>
+  /** G8: the separate question about the `web` Bridge port. */
+  promptWebPort?: (prompt: NativeBackendWebPortPrompt) => Promise<boolean>
   /** Host filesystem service port (the same service Plans uses). */
   filesystemPort?: () => PlansFilesystemPort | undefined
   /** Host shell broker port (the same broker a view's shell.run uses). */
@@ -747,6 +1160,10 @@ export interface ThirdPartyBackendControllerOptions {
   secretsPort?: () => PackageSecretsPort | undefined
   /** Plan P4: the `agent-notify` port. */
   agentNotifyPort?: () => PackageAgentNotifyPort | undefined
+  /** G8: the Host's plugin web views (the same port navide.browser uses). */
+  webPort?: () => PlansWebPort | undefined
+  /** 0.2.53: the `network` port (HTTP(S) fetch and outbound WebSocket). */
+  networkPort?: () => PackageNetworkPort | undefined
   /** Stop running children: one plugin, or every third-party plugin (null). */
   stopBackends?: (pluginId: string | null) => Promise<void>
   watchResources?: (
@@ -778,6 +1195,8 @@ export interface ThirdPartyBackendControllerOptions {
   sweepEscapees?: (identity: SandboxIdentity) => Promise<unknown>
   /** The user's real home, whose sensitive entries are hidden from stat. */
   homeDir?: string
+  /** Windows: undo a removed plugin's AppContainer (default: removeAppContainer). */
+  removeAppContainer?: typeof removeAppContainer
   now?: () => number
   /** #642 review L2: the waits before each retry of a failed "off" save
    *  (default 250 ms, 1 s, 2 s). Tests pass short ones. */
@@ -823,6 +1242,17 @@ export interface PackageSecretsPort {
 /** Plan P4: a package backend's notification to one agent pane (frontendPluginManager). */
 export interface PackageAgentNotifyPort {
   run(operation: string, args: Record<string, unknown>, context: PlansBridgeContext): Promise<JsonValue>
+}
+
+/** 0.2.53 backend network: performs one network operation for the package,
+ *  restricted to the hosts it declared. */
+export interface PackageNetworkPort {
+  run(
+    caller: { pluginId: string; packageVersion: string; hosts: readonly string[] },
+    operation: string,
+    args: JsonValue,
+    context: PlansBridgeContext,
+  ): Promise<JsonValue>
 }
 
 /** Shell syntax the Host broker refuses (host_shell.py `_SHELL_SYNTAX`). */
@@ -882,7 +1312,7 @@ const PACKAGE_FS_WRITE_OPERATIONS = new Set([
 function canonicalSandboxPaths(spec: ThirdPartyLaunchSpec, dataDir: string) {
   const packageDir = realpathSync(spec.packageDir)
   const entryFile = realpathSync(spec.entryFile)
-  if (!entryFile.startsWith(`${packageDir}/`)) {
+  if (!entryFile.startsWith(`${packageDir}${sep}`)) {
     throw unavailable('backend entry resolves outside its package')
   }
   return { packageDir, dataDir, entryFile }
@@ -933,6 +1363,41 @@ export class ThirdPartyBackendController {
 
   dataDirFor(pluginId: string): string {
     return join(this.dataRoot, pluginId)
+  }
+
+  /** Windows: a removed plugin's AppContainer goes with it. Its access to the
+   * data directory (kept, set aside or deleted by the caller afterwards) and
+   * to `packageDirs` that outlive the package (a developer folder) is revoked
+   * and its profile deleted. Elsewhere, and without the helper, nothing to do.
+   * A failure is logged, never thrown: removing the plugin goes on. */
+  async forgetSandbox(pluginId: string, packageDirs: readonly string[] = []): Promise<void> {
+    if (this.probe.platform !== 'win32') return
+    await this.probe.ready?.()
+    const helper = this.probe.windowsSandbox?.() ?? null
+    if (!helper) return
+    const dataDir = this.dataDirFor(pluginId)
+    let canonicalDataDir = dataDir
+    try {
+      canonicalDataDir = realpathSync(dataDir)
+    } catch {
+      // Already gone: the container is still named after the same path.
+    }
+    const paths = [canonicalDataDir, ...packageDirs.flatMap((dir) => {
+      try {
+        return [realpathSync(dir)]
+      } catch {
+        return []
+      }
+    })]
+    let removed = false
+    try {
+      removed = await (this.options.removeAppContainer ?? removeAppContainer)(
+        helper, appContainerName(canonicalDataDir), paths,
+      )
+    } catch {
+      removed = false
+    }
+    if (!removed) console.warn(`[plugin-backend] the Windows sandbox of ${pluginId} was not fully removed`)
   }
 
   private sandboxFor(spec: ThirdPartyLaunchSpec) {
@@ -1075,8 +1540,15 @@ export class ThirdPartyBackendController {
     workspacePath?: string,
     options: { prompt?: boolean; instanceId?: string } = {},
   ): Promise<ThirdPartyAdmission> {
+    // Windows: the AppContainer probe runs in the background; wait for it
+    // here rather than refusing a backend that starts during it.
+    await this.probe.ready?.()
     this.forgetDroppedAgentTools(spec)
     this.assertAdmissible(spec)
+    if (spec.thirdParty.sandboxRequest === 'none') {
+      // G8: disclosed, never granted to a third-party package.
+      infoMain(`[plugin-backend] ${spec.pluginId} ${spec.packageVersion} asks for backend.sandbox "none"; third-party backends always run in the sandbox`)
+    }
     const digest = await this.digestBackend(spec)
     if (!this.consentMatches(spec, digest)) {
       if (options.prompt === false) throw unavailable('the native backend has not been allowed', 'needs-consent')
@@ -1095,9 +1567,15 @@ export class ThirdPartyBackendController {
     if (!resolved.available) throw unavailable(resolved.reason, 'sandbox-unavailable')
     const spawnSandboxed = sandboxedSpawnProcess(resolved, paths, this.options.spawnImpl)
     const identity = sandboxIdentity(paths.packageDir, canonicalDataDir)
+    // AppContainer: everything the backend starts is in the helper's job,
+    // which cannot be left and dies with the helper, so there is nothing to
+    // kill after the exit and no escapee to sweep (and no `ps` to ask).
+    const appContainer = resolved.kind === 'appcontainer' ? resolved : null
     const killSandbox = this.options.killSandbox ?? ((rootPid, id) => {
-      killSandboxProcessesSync(rootPid, id)
+      if (!appContainer) killSandboxProcessesSync(rootPid, id)
     })
+    const sweepEscapees = this.options.sweepEscapees ??
+      (appContainer ? () => Promise.resolve([]) : killEscapedSandboxProcesses)
 
     const workspaceRoot = (
       spec.thirdParty.system.includes('fs') || spec.thirdParty.shell === 'allowlist' ||
@@ -1128,7 +1606,13 @@ export class ThirdPartyBackendController {
           }
           const watch: BackendResourceWatch = this.options.watchResources
             ? this.options.watchResources(rootPid, canonicalDataDir, report, notify)
-            : watchBackendResources(rootPid, canonicalDataDir, report, undefined, undefined, identity, notify)
+            : watchBackendResources(
+                rootPid, canonicalDataDir, report, undefined,
+                appContainer?.container
+                  ? createAppContainerWatchdogDeps(appContainer.command, appContainer.container, rootPid)
+                  : undefined,
+                identity, notify,
+              )
           this.runningWatches.set(watch, spec)
           // Registered before the supervisor's own listener, so the whole
           // sandbox is gone before a stop, idle close or quit completes.
@@ -1146,7 +1630,7 @@ export class ThirdPartyBackendController {
         // Processes left over from an earlier launch (or an earlier Host run)
         // that escaped to launchd are removed before a new child starts,
         // without blocking the main thread.
-        await (this.options.sweepEscapees ?? killEscapedSandboxProcesses)(identity)
+        await sweepEscapees(identity)
         this.assertAdmissible(spec)
         const digest = await this.digestBackend(spec)
         // The switches may have changed while the package was being hashed.
@@ -1181,7 +1665,7 @@ export class ThirdPartyBackendController {
       !record.consentRevoked &&
       record.installConsent?.packageVersion === spec.packageVersion
     ) {
-      this.recordConsent(spec, digest, record.installConsent.grantedBy)
+      this.recordConsent(spec, digest, record.installConsent.grantedBy, record.installConsent.backendWeb === true)
       return
     }
     const identity = `${spec.pluginId}\n${digest}\n${backendPermissionsKey(spec)}`
@@ -1198,8 +1682,10 @@ export class ThirdPartyBackendController {
         packageVersion: spec.packageVersion,
         system: [...spec.thirdParty.system],
         ...(spec.thirdParty.shell ? { shell: spec.thirdParty.shell } : {}),
+        ...(spec.thirdParty.networkHosts ? { networkHosts: [...spec.thirdParty.networkHosts] } : {}),
         methods: [...spec.approvedMethods],
         agentTools: [...(spec.thirdParty.agentTools ?? [])],
+        ...(spec.thirdParty.sandboxRequest ? { sandboxRequest: spec.thirdParty.sandboxRequest } : {}),
         update: consent !== undefined,
       }).then((allowed) => {
         // Only the user's answer is saved, never a dialog that failed.
@@ -1213,10 +1699,19 @@ export class ThirdPartyBackendController {
       this.declinedConsent.add(identity)
       throw unavailable('the user did not allow the native backend', 'needs-consent')
     }
-    this.recordConsent(spec, digest)
+    // The 0.2.53 dialog states the web line (nativeBackendConsentText).
+    this.recordConsent(spec, digest, undefined, true)
   }
 
-  private recordConsent(spec: ThirdPartyLaunchSpec, digest: string, grantedBy?: typeof PRE_INSTALL_CONSENT): void {
+  /** `backendWeb`: the consent was given where Navide disclosed that the
+   *  backend can operate signed-in pages (G8); recorded only for a package
+   *  that declares `web`. */
+  private recordConsent(
+    spec: ThirdPartyLaunchSpec,
+    digest: string,
+    grantedBy?: typeof PRE_INSTALL_CONSENT,
+    backendWeb = false,
+  ): void {
     if (!this.store.isEnabled()) throw unavailable('third-party native backends are turned off', 'disabled-globally')
     if (!this.consentMatches(spec, digest)) {
       this.store.grantConsent(spec.pluginId, {
@@ -1224,6 +1719,7 @@ export class ThirdPartyBackendController {
         permissionsKey: backendPermissionsKey(spec),
         packageVersion: spec.packageVersion,
         ...(grantedBy ? { grantedBy } : {}),
+        ...(backendWeb && spec.thirdParty.system.includes('web') ? { backendWeb: true as const } : {}),
       })
       if (grantedBy) {
         console.info(`[plugin-backend] ${spec.pluginId} ${spec.packageVersion} allowed without asking: installed before 0.2.31`)
@@ -1297,6 +1793,14 @@ export class ThirdPartyBackendController {
         }
         if (request.port === 'secrets') return this.dispatchSecrets(spec, request, context)
         if (request.port === 'agent-notify') return this.dispatchAgentNotify(spec, request, context)
+        if (request.port === 'web') {
+          if (!spec.thirdParty.system.includes('web')) throw new PlansBridgeError('CAPABILITY_DENIED')
+          if (!(await this.ensureWebPort(spec, context))) throw new PlansBridgeError('CAPABILITY_DENIED')
+          const web = this.options.webPort?.()
+          if (!web) throw new PlansBridgeError('BACKEND_UNAVAILABLE')
+          return web.dispatch(request.operation, request.arguments, context, this.webCaller(spec, request, context))
+        }
+        if (request.port === 'network') return this.dispatchNetwork(spec, request, context)
         if (request.port !== 'filesystem' || !spec.thirdParty.system.includes('fs')) {
           throw new PlansBridgeError('CAPABILITY_DENIED')
         }
@@ -1458,6 +1962,92 @@ export class ThirdPartyBackendController {
     return port.run(request.operation, request.arguments as Record<string, unknown>, context)
   }
 
+  /** G8: whether the `web` Bridge port is open to this package. The user's
+   *  own answer (`webPort`) decides; without one, a consent given where Navide
+   *  disclosed it (`consent.backendWeb`, 0.2.53 and later) does. A consent
+   *  from before 0.2.53 never covered it, so it is asked once, apart from the
+   *  backend consent, on the first web call. Refusing closes the port only: the backend keeps running. */
+  webPortAllowed(pluginId: string): boolean | undefined {
+    const record = this.store.record(pluginId)
+    if (record.webPort) return record.webPort.allowed
+    return record.consent?.backendWeb === true ? true : undefined
+  }
+
+  private async ensureWebPort(spec: ThirdPartyLaunchSpec, context: PlansBridgeContext): Promise<boolean> {
+    const allowed = this.webPortAllowed(spec.pluginId)
+    if (allowed !== undefined) return allowed
+    if (!this.options.promptWebPort) return false
+    const key = `web\n${spec.pluginId}`
+    let pending = this.pendingPrompts.get(key)
+    if (!pending) {
+      pending = this.options.promptWebPort({
+        pluginId: spec.pluginId,
+        name: spec.thirdParty.name,
+        packageVersion: spec.packageVersion,
+        upload: spec.thirdParty.system.includes('fs'),
+      }).then((answer) => {
+        // Only the user's answer is saved, never a dialog that failed.
+        this.store.setWebPort(spec.pluginId, answer)
+        return answer
+      }, () => false)
+      this.pendingPrompts.set(key, pending)
+      void pending.finally(() => this.pendingPrompts.delete(key))
+    }
+    return pending
+  }
+
+  /** G8 M1: the pane a third-party `web` call is made for. Its workspace is
+   *  where `DOM.setFileInputFiles` may take files from, so it is the
+   *  workspace this binding is bound to and authorized for (the `fs` grant),
+   *  never another one, and nothing without `fs`: a package that did not
+   *  declare `fs` uploads nothing. The pane id still scopes the agent's views
+   *  as for navide.browser. An upload outside those rules is refused here. */
+  private webCaller(
+    spec: ThirdPartyLaunchSpec,
+    request: PlansBridgeRequest,
+    context: PlansBridgeContext,
+  ): { paneId: string | null; workspace: string | null } | null {
+    const initiator = context.runtime.initiator
+    const pane = initiator.kind === 'agent' && initiator.caller ? initiator.caller : null
+    const root = spec.thirdParty.system.includes('fs') ? context.authorizedPlanRoot ?? null : null
+    const args = request.arguments
+    const upload = request.operation === 'cdp' && typeof args === 'object' && args !== null && !Array.isArray(args) &&
+      args.method === 'DOM.setFileInputFiles'
+    if (upload && (!root || !pane || !sameDirectory(pane.workspace, root))) {
+      throw new PlansBridgeError('CAPABILITY_DENIED', 'Uploads need fs and the bound workspace.')
+    }
+    return pane ? { paneId: pane.paneId, workspace: root } : null
+  }
+
+  /** G8: the Settings page's switch for the `web` Bridge port. */
+  async setWebPort(pluginId: string, allowed: boolean): Promise<void> {
+    this.store.setWebPort(pluginId, allowed)
+  }
+
+  /** 0.2.53 backend network: the declared hosts, through the Host. Checked at
+   * every call: the package declares `permissions.network.backend`, and the
+   * user's native-backend consent still covers this exact permission set (so
+   * revoking it stops the next request). The supervisor has already refused
+   * an agent-initiated call (no Execution Policy namespace covers it yet). */
+  private async dispatchNetwork(
+    spec: ThirdPartyLaunchSpec,
+    request: PlansBridgeRequest,
+    context: PlansBridgeContext,
+  ): Promise<JsonValue> {
+    const hosts = spec.thirdParty.networkHosts
+    if (!hosts?.length) throw new PlansBridgeError('CAPABILITY_DENIED')
+    if (context.runtime.initiator.kind === 'agent') throw new PlansBridgeError('CAPABILITY_DENIED')
+    if (!this.agentToolsConsented(spec)) throw new PlansBridgeError('CAPABILITY_DENIED', 'the native backend is no longer allowed')
+    const port = this.options.networkPort?.()
+    if (!port) throw new PlansBridgeError('BACKEND_UNAVAILABLE')
+    return port.run(
+      { pluginId: spec.pluginId, packageVersion: spec.packageVersion, hosts },
+      request.operation,
+      request.arguments,
+      context,
+    )
+  }
+
   private async ensureWorkspaceWrite(spec: ThirdPartyLaunchSpec, workspacePath: string): Promise<boolean> {
     if (this.store.allowsWorkspaceWrite(spec.pluginId, workspacePath)) return true
     const identity = `${spec.pluginId}\n${workspacePath}`
@@ -1481,6 +2071,7 @@ export class ThirdPartyBackendController {
   }
 
   async status(spec: ThirdPartyLaunchSpec): Promise<NativeBackendStatusRow> {
+    await this.probe.ready?.()
     const record = this.store.record(spec.pluginId)
     let digest: string | null = null
     try {
@@ -1520,6 +2111,9 @@ export class ThirdPartyBackendController {
       changedSinceConsent: record.consent !== undefined && !matches,
       canWriteWorkspace: spec.thirdParty.system.includes('fs'),
       workspaceWrite: record.workspaceWrite ?? [],
+      ...(spec.thirdParty.system.includes('web')
+        ? { webPort: { allowed: this.webPortAllowed(spec.pluginId) ?? null } }
+        : {}),
       ...(lastViolation ? { lastViolation } : {}),
       ...(spec.thirdParty.agentTools?.length
         ? {
@@ -1756,5 +2350,17 @@ export class ThirdPartyBackendController {
     } catch {
       return null
     }
+  }
+}
+
+/** Whether a pane's workspace and the bound root are the same existing
+ *  directory once both are resolved (G8 M1). */
+function sameDirectory(path: string | null, root: string): boolean {
+  if (!path) return false
+  try {
+    const canonical = canonicalExistingDirectory(path)
+    return canonical !== null && canonical === canonicalExistingDirectory(root)
+  } catch {
+    return false
   }
 }

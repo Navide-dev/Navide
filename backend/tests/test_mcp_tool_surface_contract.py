@@ -6,8 +6,8 @@ from mcp.server.fastmcp import FastMCP
 
 from agent_team_backend.mcp_server import server as plan_mcp
 from agent_team_backend.plugins.builtin.navide_plans import plan_tools
-from agent_team_backend.plugins.builtin.navide_shipped_log import ship_log_tools
-from agent_team_backend.plugins.builtin.navide_skills import skills_tools
+from agent_team_backend.shipped_log import ship_log_tools
+from agent_team_backend.skills import skills_tools
 
 MCP_TOOLS = [
     "channels_bind",

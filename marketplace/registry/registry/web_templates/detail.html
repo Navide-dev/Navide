@@ -2,6 +2,12 @@
 {% block title %}{{ ext.display_name }} — {{ site_name }}{% endblock %}
 {% block description %}{{ ext.description or ext.display_name }}{% endblock %}
 
+{% macro copy_button(target, label) -%}
+<button type="button" class="copy-button" data-copy="{{ target }}" aria-label="{{ label }}"
+        aria-describedby="{{ target }}-status" data-done-label="Copied" data-fail-label="Selected. Press Ctrl+C (⌘C on Mac) to copy." hidden>Copy</button>
+<span class="copy-status" id="{{ target }}-status" role="status" aria-live="polite"></span>
+{%- endmacro %}
+
 {% block content %}
 <nav class="crumbs"><a href="{{ base }}/">← Marketplace</a></nav>
 
@@ -70,10 +76,13 @@
         <span class="muted">Opens this extension's page in the Navide app — nothing
           is installed until you confirm there.</span>
       </div>
-      <p class="deeplink-copy">
-        <code class="deeplink" title="Select to copy">navide://extension/{{ ext.identity }}</code>
+      <div class="deeplink-copy">
+        <div class="copy-block">
+          <code class="deeplink" id="copy-deeplink" title="Select to copy">navide://extension/{{ ext.identity }}</code>
+          {{ copy_button('copy-deeplink', 'Copy the install link') }}
+        </div>
         <span class="muted">Copy this link if your browser blocks the redirect.</span>
-      </p>
+      </div>
       <details class="install-fallback">
         <summary>Nothing happened? Navide may not be installed.</summary>
         <ol>
@@ -90,7 +99,10 @@
         {% for t in latest_targets %}
         {% set url = base ~ '/api/extensions/' ~ ext.namespace ~ '/' ~ ext.name ~ '/' ~ latest_version ~ '/download' ~ ('' if t == 'universal' else '?target=' ~ t) %}
         <li><a class="download-link" href="{{ url }}">⬇ {{ 'All platforms' if t == 'universal' else t }}</a>
-          <code class="download-url">GET {{ url }}</code></li>
+          <div class="copy-block">
+            <code class="download-url" id="copy-download-{{ loop.index }}" data-copy-text="{{ url }}">GET {{ url }}</code>
+            {{ copy_button('copy-download-' ~ loop.index, 'Copy the download URL for ' ~ ('all platforms' if t == 'universal' else t)) }}
+          </div></li>
         {% endfor %}
       </ul>
     </section>
@@ -190,4 +202,5 @@
     </div>
   </div>
 </article>
+{% if latest_version %}<script>{{ copy_script }}</script>{% endif %}
 {% endblock %}

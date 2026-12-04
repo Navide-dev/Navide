@@ -141,7 +141,7 @@ stdio 伺服器輸出到 stderr 的內容（npm 的下載訊息、當機訊息�
 
 ## Plans 退回舊版檢視
 
-如果 Plans 視窗無法啟動它的套件 Backend，或 Backend 一再結束，Navide 會改為顯示該工作區的舊版 Plans 檢視，並標示 **舊版復原**，同時以一行文字說明原因，例如 `forced`、`storage-migration-failure`，或 Backend 自己的啟動錯誤。你的計畫是工作區 `.agent-team/plans/` 資料夾裡的一般檔案；退回舊版不會轉換或刪除它們。Plans 面板的 **重試** 會再嘗試新版檢視，每個 Session 最多兩次。
+如果 Plans 視窗無法啟動它的套件 Backend，或 Backend 一再結束，Navide 會改為顯示該工作區的舊版 Plans 檢視，並標示 **舊版復原**，同時以一行文字說明原因，例如 `forced`、`storage-migration-failure`，或 Backend 自己的啟動錯誤。你的計畫是工作區 `.agent-team/plans/` 資料夾裡的一般檔案；退回舊版不會轉換或刪除它們。舊版檢視上方會顯示 **Plans 無法啟動** 面板，列出原因與三個動作：**重試 Plans v2** 會再嘗試新版檢視，每個 Session 最多兩次；**修復儲存紀錄** 只在原因是 `storage-migration-failure` 時出現；**從 Navide 市集重新安裝** 會開啟 Navide 市集裡的 Plans 頁面，讓你重新安裝。舊版檢視會在 0.2.54 移除，面板會保留。
 
 - **強制使用舊版檢視**，可確認問題是否來自新版 Plans Backend。結束 Navide，以環境變數 `NAVIDE_PLANS_RECOVERY=legacy` 重新啟動（macOS 可用 `open --env NAVIDE_PLANS_RECOVERY=legacy -a Navide`），再重現問題。只有 Plans 檢視會改變。強制期間 **重試** 會直接拒絕並說明原因。要再試新版檢視時，結束 Navide，不帶該變數重新啟動。
 - **不要編輯 Plans 狀態。** Plans 的篩選、排序與收合偏好存放在應用程式的 user-data 資料夾下的 `plugin-storage-v2/`；其中的 `plans-lifecycle.json` 記錄舊版檢視要退回哪個套件版本。請不要動這些檔案；舊版檢視只會讀取先前的偏好，不會覆寫目前的偏好。

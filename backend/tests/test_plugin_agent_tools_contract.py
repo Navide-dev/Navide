@@ -51,8 +51,8 @@ async def test_every_live_core_tool_is_reserved() -> None:
 
     from agent_team_backend.mcp_server import server as core
     from agent_team_backend.plugins.builtin.navide_plans import plan_tools
-    from agent_team_backend.plugins.builtin.navide_shipped_log import ship_log_tools
-    from agent_team_backend.plugins.builtin.navide_skills import skills_tools
+    from agent_team_backend.shipped_log import ship_log_tools
+    from agent_team_backend.skills import skills_tools
 
     plugin_installed = FastMCP(name="contract-probe")
     plan_tools.install(plugin_installed)

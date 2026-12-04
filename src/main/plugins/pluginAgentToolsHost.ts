@@ -1,4 +1,5 @@
 import type {
+  AgentInstructionsFragment,
   AgentToolCaller,
   AgentToolState,
   AgentToolSyncEntry,
@@ -6,7 +7,7 @@ import type {
   AgentToolUnavailableReason,
 } from '../../shared/pluginAgentTools'
 import type { DisclosureAgentTool } from '../../shared/pluginDisclosure'
-import { isFirstPartyAgentToolPlugin } from './pluginFirstPartyBackends'
+import { FIRST_PARTY_PLANS_PLUGIN_ID, isFirstPartyAgentToolPlugin } from './pluginFirstPartyBackends'
 import type { AgentToolSwitches } from './pluginNativeBackendStore'
 import type { DisclosurePermissions } from '../../shared/pluginDisclosure'
 import type { PluginSystemNamespace } from './pluginManifestV2'
@@ -27,6 +28,9 @@ export interface AgentToolPackage {
     system: readonly PluginSystemNamespace[]
     agentTools?: readonly DisclosureAgentTool[]
     permissions?: DisclosurePermissions
+    /** 0.2.53: the manifest's `agentInstructions`, sent as a fragment while
+     *  the package's state is `available`. */
+    agentInstructions?: string
   }
 }
 
@@ -71,6 +75,13 @@ export interface PluginAgentToolsHostOptions {
    *  (firstPartyAgentToolSpec). An entry whose id is not on the first-party
    *  list is ignored. */
   listFirstPartyPackages?: () => AgentToolPackage[]
+  /** The enabled first-party Plans package Navide ships, for its
+   *  agent-instructions fragment only (P2): its tools are never listed and no
+   *  agent method is opened for it. Any other id is ignored. */
+  listInstructionPackages?: () => AgentToolPackage[]
+  /** The package is one Navide ships (isNavideFirstPartyPackage): its tools'
+   *  source label says "bundled". Absent: every package is labelled third-party. */
+  isBundledPackage?: (spec: AgentToolPackage) => boolean
   /** The user's "Disabled" switch for the package or for its native backend. */
   isDisabled: (pluginId: string) => boolean
   /** Consent covers this exact package content, permission set and agent-tool
@@ -273,7 +284,7 @@ export class PluginAgentToolsHost {
 
   private async refreshNow(): Promise<void> {
     const registered = this.listAll()
-    const present = registered.filter((spec) => declaredTools(spec).length > 0)
+    const present = registered.filter((spec) => declaredTools(spec).length > 0 || spec.thirdParty.agentInstructions !== undefined)
     this.updateKnown(present)
     const switches = this.options.switches()
     // Third-party packages follow the master switch, first-party ones theirs.
@@ -291,8 +302,14 @@ export class PluginAgentToolsHost {
     const presentIds = new Set(present.map((spec) => spec.pluginId))
     const specs = [...this.known.values()].filter((spec) => inScope(spec.pluginId)).sort((a, b) => (a.pluginId < b.pluginId ? -1 : a.pluginId > b.pluginId ? 1 : 0))
     const entries: AgentToolSyncEntry[] = []
+    const instructions: AgentInstructionsFragment[] = []
     for (const spec of specs) {
       const state = await this.packageState(spec, presentIds.has(spec.pluginId))
+      const bundled = this.options.isBundledPackage?.(spec) === true
+      const text = spec.thirdParty.agentInstructions
+      if (text !== undefined && state === 'available') {
+        instructions.push({ pluginId: spec.pluginId, pluginVersion: spec.packageVersion, bundled, text })
+      }
       for (const tool of declaredTools(spec)) {
         entries.push({
           pluginId: spec.pluginId,
@@ -306,6 +323,7 @@ export class PluginAgentToolsHost {
           inputSchema: tool.inputSchema,
           state,
           permissions: spec.thirdParty.permissions ?? { system: [], shell: null, scopes: null },
+          bundled,
         })
       }
     }
@@ -354,9 +372,22 @@ export class PluginAgentToolsHost {
         consentedAgentMethods(servedSpec, { masterSwitch: true, consentMatches: served.size > 0 }),
       )
     }
+    // Plans (P2): its plan_* tools stay the core's, so only its fragment is
+    // sent; no tool of it is listed and no agent method is opened for it.
+    for (const spec of this.options.listInstructionPackages?.() ?? []) {
+      const text = spec.thirdParty.agentInstructions
+      if (spec.pluginId !== FIRST_PARTY_PLANS_PLUGIN_ID || text === undefined) continue
+      instructions.push({ pluginId: spec.pluginId, pluginVersion: spec.packageVersion, bundled: true, text })
+    }
     this.catalog = entries
     this.collided = collided
-    this.push({ enabled: true, externalCallers: this.options.switches().externalCallers, tools: entries })
+    this.push({
+      enabled: true,
+      externalCallers: this.options.switches().externalCallers,
+      tools: entries,
+      // Only when there is one, so a snapshot without any is the pre-0.2.53 one.
+      ...(instructions.length > 0 ? { instructions } : {}),
+    })
   }
 
   private push(snapshot: Omit<AgentToolsSyncPayload, 'revision'>): void {

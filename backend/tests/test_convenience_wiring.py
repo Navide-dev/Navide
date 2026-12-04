@@ -782,7 +782,7 @@ def test_turning_cursor_mcp_off_takes_back_only_navides_entry(gate, homes, tmp_p
 
 def _cursor_skills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from agent_team_backend.cli_vendors.base import SkillsWiring
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     source = tmp_path / "managed" / "alpha"
     source.mkdir(parents=True)
@@ -849,7 +849,7 @@ def test_turning_cursor_skills_off_drops_only_its_own_exclude_lines_in_the_users
 def _users_skills_behind_a_repo_link(tmp_path: Path, link_level: str) -> tuple[Path, Path, Path]:
     """A cloned repo whose .cursor or .cursor/skills is a link to the user's
     own skills folder, with a manifest naming one of the user's links."""
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     user_cursor = tmp_path / "home" / ".cursor"
     user_skills = user_cursor / "skills"
@@ -869,7 +869,7 @@ def _users_skills_behind_a_repo_link(tmp_path: Path, link_level: str) -> tuple[P
 
 @pytest.mark.parametrize("link_level", ["skills", "cursor"])
 def test_a_skills_folder_linked_outside_the_repo_is_never_synced(gate, tmp_path, monkeypatch, link_level) -> None:
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     monkeypatch.setattr(skills_wiring, "_managed_sources", lambda *a, **k: [])
     repo, user_skills, real_skill = _users_skills_behind_a_repo_link(tmp_path, link_level)
@@ -883,7 +883,7 @@ def test_a_skills_folder_linked_outside_the_repo_is_never_synced(gate, tmp_path,
 
 @pytest.mark.parametrize("link_level", ["skills", "cursor"])
 def test_a_skills_folder_linked_outside_the_repo_is_never_removed_from(tmp_path, link_level) -> None:
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     repo, user_skills, _ = _users_skills_behind_a_repo_link(tmp_path, link_level)
 
@@ -895,7 +895,7 @@ def test_a_skills_folder_linked_outside_the_repo_is_never_removed_from(tmp_path,
 
 def _two_cursor_skills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from agent_team_backend.cli_vendors.base import SkillsWiring
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     sources = [tmp_path / "managed" / name for name in ("alpha", "beta")]
     for source in sources:
@@ -1016,7 +1016,7 @@ def test_a_skills_manifest_linked_outside_is_refused_for_safety_and_never_logged
     """R3-H1: a repo ships a real .cursor/skills whose .navide-links leads
     outside it. Nothing is written through the link, no line of the file it
     leads to reaches the log, and the user is told once."""
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     wiring = _cursor_skills(tmp_path, monkeypatch)
     victim = tmp_path / "home" / ".zshrc"
@@ -1045,7 +1045,7 @@ def test_a_skills_manifest_hard_linked_elsewhere_is_refused_for_safety_and_never
     manifest's name: never written, its lines never logged, the user told."""
     import os
 
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     wiring = _cursor_skills(tmp_path, monkeypatch)
     victim = tmp_path / "home" / ".zshrc"
@@ -1089,7 +1089,7 @@ def test_a_skill_named_like_the_manifest_is_never_planted_and_off_leaves_no_link
     """R3-L5: a managed skill called .navide-links took the manifest's place
     (the manifest write then failed on a directory) and its link outlived
     turning the feature off."""
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     named = tmp_path / "managed" / skills_wiring.MANIFEST_FILE
     other = tmp_path / "managed" / "review"
@@ -1111,7 +1111,7 @@ def test_a_skill_named_like_the_manifest_is_never_planted_and_off_leaves_no_link
 def test_a_skill_named_like_the_manifest_is_announced_once_per_workspace(gate, tmp_path, monkeypatch) -> None:
     """R3-L5: the skill left out is the user's to know about, once for each
     workspace, naming the link Navide did not create."""
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     named = tmp_path / "managed" / skills_wiring.MANIFEST_FILE
     named.mkdir(parents=True)
@@ -1669,7 +1669,7 @@ def test_an_entry_a_pane_shim_moves_into_the_vendors_folder_is_announced(gate, t
 
 def test_a_pane_shim_change_to_the_same_path_is_announced_only_the_first_time(gate, tmp_path) -> None:
     from agent_team_backend.mcp_server import pane_home
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     target = tmp_path / "home" / ".kimi-code" / "sessions"
     for adopt in (pane_home._adopt, skills_wiring._adopt):
@@ -1697,7 +1697,7 @@ def test_empty_entries_a_pane_shim_seeds_in_the_vendors_folder_are_announced(gat
 
 
 def test_an_entry_a_skills_shim_moves_into_the_vendors_folder_is_announced(gate, tmp_path) -> None:
-    from agent_team_backend.plugins.builtin.navide_skills import skills_wiring
+    from agent_team_backend.skills import skills_wiring
 
     entry = tmp_path / "shim" / "config.json"
     entry.parent.mkdir(parents=True)

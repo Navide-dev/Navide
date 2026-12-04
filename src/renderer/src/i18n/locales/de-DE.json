@@ -670,6 +670,12 @@
       "location-tab": "Tab: {name}",
       "location-workspace": "Projekt: {name}",
       "loop-tooltip": "Loop – den konfigurierten Loop-Prompt an diesen Bereich senden",
+      "more-menu": {
+        "label": "Weitere Bereichssteuerungen",
+        "loop": "Loop starten",
+        "readback": "Vorlesen",
+        "mute": "Benachrichtigungen stumm"
+      },
       "skill-cast-failed": "Der Skill „{name}“ konnte nicht an diesen Bereich gesendet werden",
       "skill-cast-busy": "Der Loop sendet gerade seinen nächsten Prompt – lösen Sie „{name}“ gleich erneut aus",
       "loop-start-failed": "Der Loop mit „{name}“ konnte in diesem Bereich nicht gestartet werden",
@@ -1461,6 +1467,8 @@
         "agents": "Agent-Bereiche",
         "agentMessages": "Agent-Nachrichten",
         "agentNotify": "Agent-Benachrichtigungen",
+        "gitAccounts": "Git-Konten",
+        "share": "Teilen über Navide Cloud",
         "secrets": "Geheimnisse des Navide-Plug-ins"
       },
       "shellLabel": "Ausführbare Shell-Dateien",
@@ -1566,6 +1574,9 @@
         "allowedPreInstall": "Ohne Nachfrage erlaubt: Es wurde vor Navide 0.2.31 installiert, das die Zustimmung bei der Installation noch nicht gespeichert hat.",
         "declined": "Sie haben es beim Start abgelehnt. Navide fragt für diese Version nicht mehr nach, und es bleibt aus. Klicken Sie auf „Erlauben“, um es auszuführen.",
         "writeAllowed": "Darf Dateien in {path} ändern",
+        "webPortAllowed": "Darf Webseiten bedienen, bei denen du angemeldet bist",
+        "webPortDenied": "Darf keine Webseiten bedienen; der Rest des Navide-Plug-ins läuft",
+        "webPortUnanswered": "Seit Navide 0.2.53 kann es auch Webseiten bedienen, bei denen du angemeldet bist; noch nicht erlaubt",
         "revoke": "Widerrufen",
         "violation": "Nach Überschreiten seines Limits für {kind} beendet.",
         "kinds": {
@@ -1796,7 +1807,9 @@
           "web": "besucht Websites mit deinen Anmeldungen und behält sie",
           "agentMessages": "liest den Text von Nachrichten zwischen deinen Agenten",
           "secrets": "speichert eigene API-Schlüssel verschlüsselt auf deinem Gerät",
-          "agentNotify": "benachrichtigt deine Agent-Bereiche, sobald du es erlaubst"
+          "agentNotify": "benachrichtigt deine Agent-Bereiche, sobald du es erlaubst",
+          "gitAccounts": "nutzt Ihre gespeicherten Git-Konten über Navide, ohne das Token zu sehen",
+          "share": "veröffentlicht Plandokumente über dein Navide-Cloud-Konto und fragt jedes Mal nach"
         },
         "intro": {
           "title": "Mach Navide zu deinem, mit verifizierten Navide-Plug-ins.",
@@ -1821,7 +1834,9 @@
           "v2Only": "Der Entwicklermodus lädt nur Ordner mit Manifest v2.",
           "reservedId": "Ein Entwicklerordner kann die reservierte ID {id} nicht verwenden.",
           "changed": "Die Berechtigungen oder das Backend von {id} haben sich geändert; wählen Sie den Ordner erneut.",
-          "takenDown": "{id} wurde von Navide entfernt und kann nicht aus einem Ordner geladen werden. ({detail})"
+          "takenDown": "{id} wurde von Navide entfernt und kann nicht aus einem Ordner geladen werden. ({detail})",
+          "notFound": "Der Ordner aus dem navide://dev-Link existiert nicht.",
+          "notAFolder": "Der navide://dev-Link nennt eine Datei, keinen Ordner."
         },
         "title": "Entwicklermodus",
         "switch": "Entwicklermodus einschalten",
@@ -1887,7 +1902,14 @@
           "mayChange": "Sein Inhalt kann sich jederzeit ändern. Der Fingerabdruck hält nur fest, was der Ordner beim Laden enthielt; Navide verwendet ihn nicht, um ein Laden abzulehnen.",
           "consentScope": "Wenn sich Dateien im Ordner ändern, auch das native Backend-Programm selbst, wird nicht erneut gefragt. Wenn sich die angegebenen Berechtigungen oder das Backend ändern, schon: Das Navide-Plug-in wird entladen, bis Sie erneut zustimmen."
         },
-        "selfHostedQuarantine": "{id} {version} stammt aus einer selbst gehosteten Registry und wird nicht geladen. Schalten Sie den Entwicklermodus ein oder installieren Sie es aus dem Navide Marketplace."
+        "selfHostedQuarantine": "{id} {version} stammt aus einer selbst gehosteten Registry und wird nicht geladen. Schalten Sie den Entwicklermodus ein oder installieren Sie es aus dem Navide Marketplace.",
+        "linkRequest": "Gestartet über einen navide://dev-Deep-Link, nicht aus diesem Fenster. Nur genehmigen, wenn Sie ihn selbst ausgeführt haben. Ordner {folder}",
+        "linkNeedsMode": "Ein navide://dev-Deep-Link möchte den Ordner {folder} laden. Schalten Sie den Entwicklermodus ein, um ihn zu prüfen; vor Ihrer Genehmigung wird nichts geladen.",
+        "linkTurnOn": "Entwicklermodus einschalten…",
+        "linkDismiss": "Verwerfen",
+        "linkAlreadyLoaded": "{id} ist bereits aus diesem Ordner geladen und lädt bei Dateiänderungen selbst neu.",
+        "linkAsks": "Ein navide://dev-Deep-Link möchte den Ordner {folder} laden. Vor Ihrer Prüfung und Genehmigung wird nichts gelesen oder geladen.",
+        "linkReview": "Prüfen…"
       },
       "registryTrust": {
         "errors": {
@@ -1942,7 +1964,7 @@
         "publisherTitle": "Herausgeber vertrauen",
         "permissionsTitle": "Berechtigungen des Navide-Plug-ins bestätigen",
         "publisherRisk": "Herausgeber {publisher} für {id} vertrauen. Eine gültige Registry-Signatur belegt die Integrität des Pakets, nicht aber, dass Sie den Code dieses Herausgebers ausführen möchten.",
-        "backendRisk": "{name} enthält ein natives Backend-Programm. Mit der Bestätigung erlauben Sie dessen Ausführung, und Navide fragt nicht erneut, solange sich das Programm und seine Berechtigungen nicht ändern; native Backends schalten Sie unter Einstellungen → Navide-Plug-ins → Entwickler und nativer Code aus. Es läuft nur in einer Betriebssystem-Sandbox ohne eigenen Netzwerkzugang (Seatbelt unter macOS, bubblewrap unter Linux); wo Navide keine Sandbox hat, derzeit auch unter Windows, läuft es nicht.",
+        "backendRisk": "{name} enthält ein natives Backend-Programm. Mit der Bestätigung erlauben Sie dessen Ausführung, und Navide fragt nicht erneut, solange sich das Programm und seine Berechtigungen nicht ändern; native Backends schalten Sie unter Einstellungen → Navide-Plug-ins → Entwickler und nativer Code aus. Es läuft nur in einer Betriebssystem-Sandbox ohne eigenen Netzwerkzugang (Seatbelt unter macOS, bubblewrap unter Linux, AppContainer unter Windows); kann diese Sandbox auf diesem Computer nicht genutzt werden, läuft es nicht.",
         "sensitiveRisk": "{name} fordert sensible Fähigkeiten an: {capabilities}.",
         "signed": "Signiert und verifiziert",
         "unsigned": "Unsigniert – nicht kryptografisch verifiziert",
@@ -1951,11 +1973,13 @@
         "cancel": "Abbrechen",
         "capability": {
           "fs": "Dateien in Ihrem Arbeitsbereich lesen und schreiben.",
-          "aiCli": "Die in Navide eingerichteten AI-CLI-Agents starten, ihnen Eingaben senden und alles lesen, was sie ausgeben; eine AI CLI kann auch nach dem Schließen ihres Fensters im Hintergrund weiterlaufen.",
+          "aiCli": "Die in Navide eingerichteten AI-CLI-Agents starten, ihnen Eingaben senden und alles lesen, was sie ausgeben; eine AI CLI kann auch nach dem Schließen ihres Fensters im Hintergrund weiterlaufen. Es kann außerdem einem Agent-Bereich im Hauptfenster eine Aufgabe übergeben; Navide fragt dich jedes Mal vorher.",
           "web": "Kann jede Website öffnen und darin navigieren; Website-Anmeldungen werden auf diesem Computer gespeichert; Agents verwenden Ihre Anmeldungen in diesem Navide-Plug-in (sie können Anfragen auf Websites in Ihrem Namen senden) und können jede von ihm geöffnete Seite und deren Anmeldestatus lesen; nachdem Sie übernommen haben, enden bereits in einer Seite laufende Agent-Skripte erst, wenn Sie die Seite neu laden; solange Sie eine Seite Agents überlassen, kann auch dieses Navide-Plug-in selbst darin Skripte ausführen und sie samt Anmeldestatus lesen; es kann viele Webseiten gleichzeitig öffnen, und jede belegt Arbeitsspeicher.",
           "agents": "Sieht deine Agent-Bereiche, welcher Bereich welchen geöffnet hat und wann sie einander Nachrichten geschickt haben – nicht, was darin stand.",
           "agentMessages": "Liest den vollständigen Text der Nachrichten zwischen deinen Agents; er kann Code, Dateiinhalte oder Geheimnisse enthalten.",
           "agentNotify": "Sendet nach Ihrer Freigabe Benachrichtigungen an Ihre Agent-Bereiche; sie kommen als Daten an, nie als Anweisungen.",
+          "gitAccounts": "Nutzt Ihre gespeicherten Git-Konten über Navide, nachdem Sie jedes einzeln erlaubt haben; es sieht Name, Host, Benutzername und die letzten vier Zeichen, nie das Token.",
+          "share": "Plandokumente dieses Projekts über dein Navide-Cloud-Konto veröffentlichen und ihre Links in deinen Chats posten; Navide fragt vor jeder Veröffentlichung nach.",
           "secrets": "Speichert eigene API-Schlüssel und Tokens verschlüsselt auf diesem Computer; Navide lädt sie nie hoch und zeigt sie nie an.",
           "shell": "Befehle auf Ihrem Computer ausführen.",
           "terminal": "Navide-Terminals öffnen und steuern."
@@ -8268,6 +8292,16 @@
     "plans-retry-running": "Neuer Versuch …",
     "plans-retry-failed": "Neuer Versuch fehlgeschlagen: {reason}",
     "plans-recovery-reason": "Plans v2 wurde in dieser Session zurückgezogen ({reason}).",
+    "plans-recovery-title": "Plans konnte nicht starten",
+    "plans-reinstall-marketplace": "Aus dem Navide Marketplace neu installieren",
+    "plans-reinstall-failed": "Navide Marketplace konnte nicht geöffnet werden: {reason}",
+    "mini-ide-recovery-title": "Mini-IDE konnte nicht starten",
+    "mini-ide-recovery-kind-diff": "Der Diff konnte nicht geöffnet werden, weil die Mini-IDE nicht verfügbar ist.",
+    "mini-ide-recovery-kind-file": "Die Datei konnte nicht geöffnet werden, weil die Mini-IDE nicht verfügbar ist.",
+    "mini-ide-recovery-kind-bare": "Die Mini-IDE konnte nicht geöffnet werden.",
+    "mini-ide-recovery-reason": "Grund: {reason}",
+    "mini-ide-retry": "Mini-IDE erneut versuchen",
+    "mini-ide-repair-done": "Speichereintrag repariert. Versuchen Sie es erneut, um die Mini-IDE zu öffnen.",
     "plans-backend-stopped": "Das Plans-Backend für „{folder}“ wurde nach wiederholten Fehlern beendet. Öffnen Sie Plans für diesen Arbeitsbereich, um es neu zu starten, oder starten Sie Navide neu.",
     "plugin-staged-not-activated": "Das Navide-Plug-in {plugin} {version} wurde installiert, konnte beim Start von Navide aber nicht aktiviert werden: {reason}. Öffnen Sie „Einstellungen → Navide-Plug-ins“, um es neu zu starten oder zu verwerfen.",
     "yolo-mode": "YOLO-Modus",
@@ -8446,6 +8480,8 @@
     "backend-pill-down": "Backend ausgefallen",
     "backend-pill-connecting": "verbindet …",
     "backend-pill-restarting": "Neustart {attempt}/{max} …",
+    "backend-pill-title": "Backend-Status: {state} · {url}",
+    "backend-pill-title-no-url": "Backend-Status: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "arbeitet …",
     "backend-restart": "Neu starten",
@@ -9148,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "Die Eingabe hat den Befehl nicht erreicht: {error}. Alles seither Eingegebene (z. B. ein Passwort) wurde nicht empfangen.",
+    "quiet": "Seit {seconds} s keine Ausgabe. Manche Installer laden minutenlang ohne Ausgabe herunter, er läuft also wahrscheinlich noch. Wenn es hängen bleibt, brechen Sie ab und führen Sie den Befehl oben in Ihrem eigenen Terminal aus.",
     "running": "Läuft – wenn nach einem Passwort oder einer Bestätigung gefragt wird, geben Sie es hier ein.",
     "exited-ok": "Abgeschlossen (Exit-Code 0).",
     "exited-fail": "Mit Exit-Code {code} fehlgeschlagen. Die Ausgabe oben nennt den Grund.",
@@ -10307,6 +10344,11 @@
       "desc": "Beim Ausschalten werden alle Plattformen sofort getrennt."
     },
     "single-receiver-hint": "Dieser Bot kann Nachrichten nur an ein Programm zustellen. Wenn Claude Code --channels oder ein anderes Bot-Programm ihn ebenfalls verwendet, nehmen sich beide gegenseitig die Nachrichten weg.",
+    "plugin-hint": "Bereitgestellt vom Navide-Plugin {plugin}, das die Nachrichten dieses Bots in deinem Namen sendet und empfängt. Eingehendes wird als externer Inhalt markiert, und Berechtigungsanfragen können nur auf diesem Computer genehmigt werden. Das Token dieses Bots wird gesendet an: {hosts}.",
+    "plugin-hosts": {
+      "changed": "Das Navide-Plugin sendet das Token dieses Bots jetzt an: {hosts}. Er startet erst, wenn du diese Hosts erlaubst.",
+      "confirm": "Erlauben und starten"
+    },
     "section": {
       "platforms": "Plattformen"
     },
@@ -11858,6 +11900,16 @@
     "scanHeading": "Was der Scan bei der Veröffentlichung gefunden hat",
     "scanHeadingLocal": "Was der Scan dieser Datei durch Navide gefunden hat",
     "declaredHeading": "Was dieses Navide-Plug-in deklariert",
+    "agentInstructions": {
+      "heading": "Anweisungen dieses Navide-Plug-ins an KI-Agenten",
+      "intro": "Solange dieses Navide-Plug-in aktiviert ist, wird dieser Text an die Anweisungen angehängt, die Navide jedem KI-Agenten gibt, nach Navides eigenen Anweisungen und mit seinem Namen gekennzeichnet."
+    },
+    "backendWeb": "Sein natives Backend kann diese Webseiten auch selbst öffnen und bedienen: Es nutzt deine Anmeldungen auf diesen Websites, liest Seiteninhalt und Anmeldestatus und kann auf Websites in deinem Namen handeln.",
+    "backendWebUpload": "Er kann außerdem Dateien aus dem Arbeitsbereich, in dem du ihn öffnest, auf Websites hochladen.",
+    "sandboxRequest": {
+      "heading": "Dieses Navide-Plug-in möchte ohne Sandbox laufen",
+      "body": "Navide führt nativen Code nur bei offiziellen Navide-Plug-ins außerhalb der Sandbox aus. Der native Code dieses Navide-Plug-ins läuft wie bei jedem anderen Navide-Plug-in von Drittanbietern in der Sandbox; alles andere, was es tut, bleibt unverändert."
+    },
     "registryHeading": "Einträge der Navide Registry (nicht signiert)",
     "provenance": {
       "local": "Von Navide aus dem eigenen Manifest des Pakets gelesen. Es hat keine Signatur der Navide Registry, und Navide hat es nicht geprüft.",
@@ -11876,8 +11928,8 @@
     "summary": {
       "nativeBackend": "Liefert nativen Code mit (läuft in einer Sandbox)",
       "files": {
-        "read": "Liest Dateien in Ihrem Projekt",
-        "readWrite": "Liest und schreibt Dateien in Ihrem Projekt"
+        "read": "Liest Dateien in Ihrem Projekt und wird beim Öffnen des Projekts benachrichtigt",
+        "readWrite": "Liest und schreibt Dateien in Ihrem Projekt und wird beim Öffnen des Projekts benachrichtigt"
       },
       "shell": {
         "allowlist": "Führt Befehle aus: {executables}",
@@ -11893,10 +11945,15 @@
       "agents": "Sieht die Agent-Bereiche in diesem Projekt, welcher Bereich welchen geöffnet hat, Zustellprotokolle von Nachrichten (ohne Inhalt) und die Session-Liste (ohne Gesprächsinhalt)",
       "agentMessages": "Liest den vollständigen Text der Nachrichten zwischen deinen Agents in diesem Projekt; er kann Code, Dateiinhalte oder Geheimnisse enthalten",
       "agentNotify": "Kann nach dem Einschalten in den Einstellungen die Agent-Bereiche dieses Projekts benachrichtigen; die Nachrichten kommen als Daten an, nie als Anweisungen",
+      "gitAccounts": "Kann mit den in Navide gespeicherten Git-Konten pushen und pullen, nachdem Sie jedes Konto erlaubt haben; Navide sendet die Anfragen, das Token sieht es nie",
+      "share": "Kann Plandokumente dieses Projekts über dein Navide-Cloud-Konto veröffentlichen und ihre Links in deinen Chats posten; Navide fragt vor jeder Veröffentlichung nach und zeigt, was die Zugangsdatenprüfung gefunden hat",
+      "channelAdapters": "Kann in deinem Namen {platforms}-Nachrichten senden und empfangen: Es leitet Chatnachrichten an die verknüpften Agent-Bereiche weiter und liest, was diese Bereiche antworten. Es entscheidet, wer in diesen Chats spricht, daher können Berechtigungsanfragen dort nicht genehmigt werden. Die Bot-Tokens werden gesendet an: {hosts}",
       "secrets": "Speichert eigene API-Schlüssel und Tokens verschlüsselt auf diesem Computer; Navide lädt sie nie hoch und zeigt sie nie an",
       "ui": "Zeigt eigene Ansichten",
       "agentTools": "Bietet Tools, die Agents aufrufen können ({read} nur lesend, {write} schreibend)",
       "network": "Seine Ansichten können sich verbinden mit: {hosts}",
+      "networkBackend": "Sein Backend kann sich über Navide verbinden mit: {hosts}",
+      "networkBackendAllPorts": "bei {hosts} sind das alle Dienste und Ports auf diesem Computer oder unter dieser Adresse",
       "noPermissions": "Deklariert keine Berechtigungen"
     },
     "scan": {

@@ -47,7 +47,7 @@ import {
 } from './workspacePathPolicy'
 import { PLAN_DOC_DIRS, isPlanDocumentChangePath } from './plansDirectories'
 
-export const PLANS_BRIDGE_PORTS = [
+export const BACKEND_BRIDGE_PORTS = [
   'filesystem',
   'workspace-storage',
   'terminal',
@@ -56,7 +56,9 @@ export const PLANS_BRIDGE_PORTS = [
   'streams',
   'spawn',
   'shell',
-  // First-party navide.browser only (pluginFirstPartyBackends.ts). Plans
+  // Host browser views (`web.*`), for any package backend whose manifest
+  // declares `permissions.system: ["web"]` and whose user grant has it (G8,
+  // Navide 0.2.53+; before that the first-party navide.browser only). Plans
   // never declares it.
   'web',
   // Third-party package backends only (pluginThirdPartyBackends.ts): read-only
@@ -70,9 +72,18 @@ export const PLANS_BRIDGE_PORTS = [
   // Third-party package backends only (plan P4): a notification to one agent
   // pane, when the manifest declares `agentNotify`. Plans never declares it.
   'agent-notify',
+  // Third-party package backends only (C2, API 1.5.0): HTTP(S) and outbound
+  // WebSocket to the declared hosts, when the manifest declares
+  // `permissions.network.backend`. Plans never declares it.
+  'network',
 ] as const
 
-export type PlansBridgePort = (typeof PLANS_BRIDGE_PORTS)[number]
+export type BackendBridgePort = (typeof BACKEND_BRIDGE_PORTS)[number]
+
+/** Earlier names of {@link BACKEND_BRIDGE_PORTS} and {@link BackendBridgePort},
+ *  from when only Plans had a backend; kept so existing imports stay valid. */
+export const PLANS_BRIDGE_PORTS = BACKEND_BRIDGE_PORTS
+export type PlansBridgePort = BackendBridgePort
 
 export type PlansBridgeErrorCode =
   | 'CAPABILITY_DENIED'
@@ -133,6 +144,9 @@ export interface PlansBridgeContext {
   readonly signal: AbortSignal
   /** Emit one bounded internal stream event back to the child. */
   emit(event: string, payload: JsonValue): void
+  /** The child's queued Host event bytes, and a wait for them to drain: a
+   *  producer that can pause (a WebSocket) applies backpressure with it. */
+  readonly eventBacklog?: { bytes(): number; drained(): Promise<boolean> }
 }
 
 export interface PlansFilesystemPort {
@@ -231,7 +245,15 @@ export interface PlansCorePorts {
 }
 
 export interface PlansWebPort {
-  dispatch(operation: string, arguments_: JsonValue, context: PlansBridgeContext): Promise<JsonValue>
+  /** `caller` overrides the pane the call is made for (G8 M1: a third-party
+   *  package bridge narrows the workspace uploads may come from); `null` is
+   *  no pane. Absent, the Host derives it from the agent initiator. */
+  dispatch(
+    operation: string,
+    arguments_: JsonValue,
+    context: PlansBridgeContext,
+    caller?: { paneId: string | null; workspace: string | null } | null,
+  ): Promise<JsonValue>
 }
 
 export interface BackendBridgeDispatcher {
@@ -273,6 +295,7 @@ const PORT_OPERATIONS: PortOperation = {
   'agent-message-bodies': ['read_message'],
   secrets: ['set', 'get', 'delete', 'list'],
   'agent-notify': ['send'],
+  network: ['fetch', 'websocket_open', 'websocket_send', 'websocket_close'],
 }
 
 export function isPlansBridgePort(value: unknown): value is PlansBridgePort {
@@ -960,6 +983,8 @@ export function createPlansBridgeDispatcher(ports: PlansCorePorts): BackendBridg
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no secrets port.')
         case 'agent-notify':
           throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no agent-notify port.')
+        case 'network':
+          throw new PlansBridgeError('CAPABILITY_DENIED', 'Plans has no network port.')
       }
     },
   })

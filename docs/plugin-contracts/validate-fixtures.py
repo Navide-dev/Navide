@@ -163,7 +163,7 @@ def _catalog_permissions(catalog: dict[str, Any]) -> tuple[set[str], int]:
     system_namespaces: set[str] = set()
     shell_entries = 0
     shell_addresses: set[str] = set()
-    allowed_system = {"fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify"}
+    allowed_system = {"fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share"}
     for item in [*catalog["methods"], *catalog["events"]]:
         if item["visibility"] != "public":
             continue
@@ -193,6 +193,10 @@ def _catalog_permissions(catalog: dict[str, Any]) -> tuple[set[str], int]:
                     f"catalog has unsupported system namespace on {item['address']}"
                 )
             system_namespaces.add(access)
+            # A `declaredShare` entry (API 1.5.0) stays in its own namespace
+            # for Navide's packages; any other package also declares `share`.
+            if item.get("eligibility") == "declaredShare":
+                system_namespaces.add("share")
         elif permission_id == "shell":
             # Every public shell entry (shell.run plus the fixed Host operations
             # such as shell.git* / shell.issue*) carries exactly the same coarse

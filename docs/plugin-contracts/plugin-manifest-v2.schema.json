@@ -33,9 +33,9 @@
         "system": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 8,
+          "maxItems": 10,
           "uniqueItems": true,
-          "items": { "enum": ["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify"] },
+          "items": { "enum": ["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share"] },
           "if": { "contains": { "const": "agentMessages" } },
           "then": { "contains": { "const": "agents" } }
         },
@@ -64,8 +64,14 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["hosts"],
-          "description": "Hosts the package's views may connect to (fetch, XHR, WebSocket, EventSource). The Host enforces the list through the plugin frame's connect-src and discloses it; the backend sandbox is unaffected.",
+          "if": { "required": ["backend"] },
+          "then": { "properties": { "hosts": { "items": { "not": { "pattern": "^169\\.254\\..*$" } } } } },
+          "description": "Hosts the package's views may connect to (fetch, XHR, WebSocket, EventSource), and with backend: true its native backend through the Host's network bridge port. The Host records and discloses the list; the backend sandbox itself never opens.",
           "properties": {
+            "backend": {
+              "const": true,
+              "description": "API 1.5.0 / Navide 0.2.53+. The native backend may reach the same hosts through the Host's network bridge port (fetch, outbound WebSocket); without it the backend has no network. Only in a package that declares a backend."
+            },
             "hosts": {
               "type": "array",
               "minItems": 1,
@@ -74,8 +80,12 @@
               "items": {
                 "type": "string",
                 "maxLength": 253,
-                "description": "Lowercase DNS labels, optionally one leading *. wildcard standing for one or more labels; no scheme, port, path or user info.",
-                "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+                "description": "Lowercase DNS labels, optionally one leading *. wildcard standing for one or more labels; no scheme, port, path or user info. A numeric last label only as a whole IPv4 address without a wildcard; with backend: true, never a link-local one (169.254.0.0/16).",
+                "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
+                "anyOf": [
+                  { "pattern": "^(.*\\.)?[0-9]*[a-z-][a-z0-9-]*$" },
+                  { "pattern": "^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$" }
+                ]
               }
             }
           }
@@ -138,6 +148,12 @@
       }
     },
     "marketplace": { "$ref": "#/$defs/marketplace" },
+    "agentInstructions": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "Plain text for AI agents (0.2.53), appended to the Navide MCP server instructions after the core text under a label naming this plugin, while the plugin is enabled; shown on its install card. No control characters but line feed and tab, and no invisible characters."
+    },
     "contributes": {
       "type": "object",
       "additionalProperties": false,
@@ -382,9 +398,24 @@
         "detailView": { "$ref": "#/$defs/viewId" },
         "targetSchema": { "$ref": "#/$defs/jsonPath" },
         "receives": { "$ref": "#/$defs/receives" },
-        "headless": { "type": "boolean" }
+        "headless": { "type": "boolean" },
+        "sidebar": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pinned": { "type": "boolean" },
+            "order": { "type": "integer", "minimum": 0, "maximum": 1000 }
+          }
+        },
+        "launcher": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "titlebar": { "type": "boolean" } }
+        }
       },
       "allOf": [
+        { "if": { "required": ["sidebar"] }, "then": { "properties": { "location": { "const": "left" } } } },
+        { "if": { "required": ["launcher"] }, "then": { "properties": { "location": { "const": "window" } } } },
         { "if": { "required": ["detailView"] }, "then": { "properties": { "location": { "const": "left" } } } },
         { "if": { "required": ["targetSchema"] }, "then": { "properties": { "location": { "const": "detail" } } } },
         { "if": { "required": ["receives"] }, "then": { "properties": { "location": { "const": "window" } } } },
@@ -436,6 +467,70 @@
           "minItems": 1,
           "items": { "$ref": "#/$defs/agentTool" },
           "description": "Tools an agent may call through the core navide MCP server once the user consents. Rules this schema cannot express (name prefix derived from the id, reserved names, method listed in methods, unique names, integers only in inputSchema, the 1 MiB stability cap) are checked by validateAgentTools; see docs/en-US/plugin-agent-tools-contract.md."
+        },
+        "provides": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["plans.provisioning", "plans.history"] },
+          "description": "First-party handoff only: Plans duties this backend performs itself so core stops doing them. Core honours it only for a running navide.plans package from the Official Registry or the App bundle; for any other package it changes nothing. It grants nothing and is not part of the consent digest."
+        },
+        "sandbox": {
+          "const": "none",
+          "description": "API 1.5.0 / Navide 0.2.53+: asks to run the backend outside the OS sandbox. Navide grants it only to a navide.* package from the Official Registry or the App bundle; any other package may declare it, is shown a prominent warning that it asked, and still runs in the sandbox. Not part of the consent digest."
+        },
+        "channelAdapters": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/channelAdapter" },
+          "description": "API 1.5.0 / Navide 0.2.53+. Chat platforms this backend speaks for Navide's chat channels. The parser also requires permissions.network.backend: true, channel.start, channel.stop and channel.send in methods (channel.edit / channel.typing when declared), channel.inbound and channel.status in events, and every host listed as written in permissions.network.hosts. Disclosed as high risk. Webhook platforms are not supported in this version."
+        }
+      }
+    },
+    "channelAdapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "displayName", "hosts", "credential"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069<>]+$" },
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[^*]+$" },
+          "description": "The hosts the Host substitutes this adapter's credential for ({{secret.<ref>.<key>}} in a network request); each also in permissions.network.hosts."
+        },
+        "textLimit": { "type": "integer", "minimum": 200, "maximum": 65536, "default": 4000 },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "edit": { "type": "boolean" }, "typing": { "type": "boolean" } }
+        },
+        "credential": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fields"],
+          "properties": {
+            "fields": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["key", "label"],
+                "properties": {
+                  "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "not": { "enum": ["account", "name", "secret_hint"] } },
+                  "label": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069<>]+$" },
+                  "secret": { "type": "boolean", "description": "Kept by Navide; the package never receives it." },
+                  "optional": { "type": "boolean" }
+                }
+              }
+            }
+          }
         }
       }
     },

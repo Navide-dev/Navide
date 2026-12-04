@@ -286,3 +286,53 @@ describe('PluginDisclosureCard source row (K2)', () => {
     await expect(html).toMatchFileSnapshot(MAIN_BASELINE)
   })
 })
+
+describe('PluginDisclosureCard agent instructions (0.2.53)', () => {
+  it('shows the declared text, open, with what it is used for', () => {
+    const wrapper = render({ disclosure: disclosureOf('agent-instructions'), scan: null, registry: null, verified: false })
+    const block = wrapper.get('.nv-disclosure-agent-instructions')
+    expect(block.attributes('open')).toBeDefined()
+    expect(block.text()).toContain('Instructions this Navide plugin gives AI agents')
+    expect(block.get('.nv-disclosure-agent-instructions-text').text()).toBe('Use notes_add to keep a note.\nOne note per call.')
+  })
+
+  it('has no block for a package that declares none', () => {
+    const wrapper = render({ disclosure: disclosureOf('ui-only'), scan: null, registry: null, verified: false })
+    expect(wrapper.find('.nv-disclosure-agent-instructions').exists()).toBe(false)
+  })
+})
+
+describe('PluginDisclosureCard G8: backend web and the sandbox request', () => {
+  it('warns that a third-party backend asked to run without the sandbox and still runs in it', () => {
+    const wrapper = render({ disclosure: disclosureOf('backend-sandbox-request'), scan: null })
+    const warning = wrapper.get('.nv-disclosure-sandbox-request')
+    expect(warning.attributes('role')).toBe('alert')
+    expect(warning.text()).toContain('asks to run without the sandbox')
+    expect(warning.text()).toContain('runs in the sandbox')
+    expect(wrapper.get('.nv-disclosure-backend-web').text()).toContain('uses your sign-ins')
+  })
+
+  it('shows no sandbox warning for an official navide.* package or one that does not ask', () => {
+    const manifest = structuredClone(manifests.get('backend-sandbox-request') as any)
+    manifest.id = 'navide.webkit'
+    manifest.publisher = 'navide'
+    manifest.backend.entry = 'backend/navide-webkit'
+    expect(render({ disclosure: computeDisclosure(manifest), scan: null }).find('.nv-disclosure-sandbox-request').exists()).toBe(false)
+    delete manifest.backend.sandbox
+    manifest.id = 'acme.webkit'
+    expect(render({ disclosure: computeDisclosure(manifest), scan: null }).find('.nv-disclosure-sandbox-request').exists()).toBe(false)
+  })
+
+  it('says nothing about backend web control for a package without a backend', () => {
+    expect(render({ disclosure: disclosureOf('ui-only'), scan: null }).find('.nv-disclosure-backend-web').exists()).toBe(false)
+  })
+
+  // G8 review M1: fs with web lets the backend upload workspace files.
+  it('warns about uploads only when the backend declares fs and web', () => {
+    expect(render({ disclosure: disclosureOf('backend-sandbox-request'), scan: null }).find('.nv-disclosure-backend-upload').exists()).toBe(false)
+    const manifest = structuredClone(manifests.get('backend-sandbox-request') as any)
+    manifest.permissions.system = ['ui', 'fs', 'web']
+    const wrapper = render({ disclosure: computeDisclosure(manifest), scan: null })
+    expect(wrapper.get('.nv-disclosure-backend-upload').text()).toContain('upload files')
+  })
+})

@@ -3,8 +3,11 @@
  * plugin itself changes. For a plugin built here the entry must equal
  * `version` in its source manifest (`plugins/<dir>/manifest.json`), which the
  * build copies into the staged artifact; for one that lives in its own
- * repository (REGISTRY_SOURCED_OFFICIAL_PLUGINS) it pins the version the
- * build takes, Registry-signed, from the official Registry. Bundled artifacts
+ * repository (REGISTRY_SOURCED_OFFICIAL_PLUGINS) it mirrors the version
+ * official-plugins.lock.json locks, with the sha256 of each target package
+ * the build takes, Registry-signed, from the official Registry. Change both
+ * with `node scripts/update-official-plugin-lock.mjs <id>@<version>`; the
+ * build refuses a lock and a pin that disagree. Bundled artifacts
  * are looked up at `official-artifacts/<id>/<this version>/<target>`, never by
  * scanning. */
 export const OFFICIAL_PLUGIN_VERSIONS: Readonly<Record<string, string>> = Object.freeze({
@@ -23,6 +26,29 @@ export const REGISTRY_SOURCED_OFFICIAL_PLUGINS: readonly string[] = ['navide.git
  *  against (its src/git-feature/gitBridgeContract.json). Raise it with the
  *  pin when the new version was built against a newer contract. */
 export const PINNED_GIT_BRIDGE_VERSION = '1.0.0'
+
+/** The first navide.git version built on the public capability catalog
+ *  (shell.git*, ui.*, aiCli.*) instead of the private bridge. An older
+ *  navide.git keeps every private Host action unchanged (G5, 0.2.53); this
+ *  version and later are refused them. */
+export const GIT_PUBLIC_CAPABILITIES_VERSION = '1.1.0'
+
+/** Whether a navide.git package version still runs on the private bridge. An
+ *  unparsable version is treated as legacy: refusing the bridge would break a
+ *  Git panel that has nothing else to call. */
+export function gitPluginUsesPrivateBridge(packageVersion: string | null | undefined): boolean {
+  const parse = (version: string): number[] | null => {
+    const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(version)
+    return match ? match.slice(1, 4).map(Number) : null
+  }
+  const v = typeof packageVersion === 'string' ? parse(packageVersion) : null
+  const floor = parse(GIT_PUBLIC_CAPABILITIES_VERSION)!
+  if (!v) return true
+  for (let i = 0; i < 3; i += 1) {
+    if (v[i] !== floor[i]) return v[i] < floor[i]
+  }
+  return false
+}
 
 /** Whether a Host serving bridge contract `host` can run a plugin built
  *  against `plugin`: the same major, and the Host's minor.patch at least the

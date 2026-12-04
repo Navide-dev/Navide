@@ -171,9 +171,9 @@ views and a commander's own memory note).
 `group_` holds the core `group_*` tools (0.2.52: a member pane speaking in the
 group chats it belongs to).
 
-`ship_` holds the `ship_log_*` tools of the built-in `navide.shipped-log`
-backend plugin (0.2.44; `ship_log_config_register` and `ship_log_config_list`
-joined in 0.2.46).
+`ship_` holds the `ship_log_*` tools of the core Shipped Log (0.2.44;
+`ship_log_config_register` and `ship_log_config_list` joined in 0.2.46; a
+built-in backend plugin until 0.2.53).
 
 Every core tool name is also refused (`AGENT_TOOL_NAME_RESERVED`). The list is
 pinned in `agent-tools-fixtures/reserved-names-v1.json` (`coreToolNames`, 80
@@ -224,9 +224,10 @@ time; the declaration is the source of their schema.
   per field (2.7).
 - The core server prefixes every description with the source label
   `[third-party Navide plugin <id> v<version> | permissions: ...]`, built from
-  the sync entry's `permissions`. The plugins Navide ships
-  (`navide.browser`, `navide.git`, `navide.mini-ide`, `navide.plans`) get
-  `[bundled Navide plugin ...` instead; nothing else about them differs.
+  the sync entry's `permissions`. The plugins Navide ships get
+  `[bundled Navide plugin ...` instead: the sync entry's `bundled` is true
+  (4.1) and the id is in the reserved `navide.*` namespace. Nothing else about
+  them differs.
 - Tool **results**: every Cc character except TAB and LF is removed
   (`sanitizeAgentToolResultText`; CR is removed too), then the result is wrapped
   as external content with the plugin id, version and permissions.
@@ -422,10 +423,11 @@ optional manifest arrays become `[]`.
 | `permissions.system` | `permissions.system`, sorted; `[]` when absent |
 | `permissions.shell` | `allowlist` → `{mode: "allowlist", executables: ["gh","git","glab"]}` (the Host shell allowlist), plus the package's declared executables sorted into the list when the manifest spells `shell` as `{mode: "allowlist", executables: [...]}` (C2; a parsed manifest carries them as `permissions.shellExecutables`); `full` → `{mode: "full", executables: null}` (any executable); absent → `null` |
 | `permissions.scopes` | `scopes.fs` with `root` defaulted to `workspace` and `read`/`write` sorted (absent → `[]`); `null` when no scopes |
-| `permissions.network` | `{hosts}` with `permissions.network.hosts` sorted; the key is **absent** (not `null`) when the manifest declares no hosts, so the disclosure and digest of every earlier manifest are unchanged |
+| `permissions.network` | `{hosts}` with `permissions.network.hosts` sorted, plus `backend: true` only when the manifest declares `permissions.network.backend` (API 1.5.0 / Navide 0.2.53+); the key is **absent** (not `null`) when the manifest declares no hosts, so the disclosure and digest of every earlier manifest are unchanged |
 | `nativeBackend` | `{methods, events}` sorted when the manifest has `backend` (also when it lists none); otherwise `null` |
 | `network` | `"via-shell"` when `permissions.shell` is declared, else `"none"`: commands and the native backend only. The backend sandbox has no network, but a declared shell runs `git`/`gh`/`glab` (or, in `full` mode, any executable), which reach remote hosts. The scan report ([3.8](#38-scan-report)) names the hosts it can see |
 | `networkHosts` | `permissions.network.hosts` sorted, the hosts the package's views may connect to (enforced by the frame CSP and the Host's session hook, PR C1); **absent** when the manifest declares none |
+| `networkBackend` | `true` when the manifest declares `permissions.network.backend`: its native backend may reach `networkHosts` through the Host's `network` bridge port (API 1.5.0 / Navide 0.2.53+); **absent** otherwise. Adds the summary clause `networkBackend` (`params.hosts` = `networkHosts`) right after `network`; the risk reason stays `network` (highest) |
 | `agentTools` | each declared tool with `timeoutMs` defaulted, sorted by `name` |
 | `dataLocations.hostStorage` | always `true` (Host-managed storage partitions) |
 | `dataLocations.backendDataDirectory` | `true` when `nativeBackend` is not `null` (the sandbox's private data directory) |
@@ -455,9 +457,11 @@ in this order, each only when it applies:
 | `agentMessages` | `system` contains `agentMessages` | `{}` |
 | `secrets` | `system` contains `secrets` | `{}` |
 | `agentNotify` | `system` contains `agentNotify` | `{}` |
+| `share` | `system` contains `share` | `{}` |
 | `ui` | `system` contains `ui` | `{}` |
 | `agentTools` | at least one tool | `{read: <count>, write: <count>}` |
 | `network` | `permissions.network.hosts` declared | `{hosts}` sorted, after `networkViaShell` |
+| `networkBackend` | `permissions.network.backend` declared (API 1.5.0) | `{hosts}` sorted, right after `network` |
 | `noPermissions` | none of the above | `{}` |
 
 ### 3.3 Risk level
@@ -475,6 +479,7 @@ none apply. Reasons are listed in this fixed order:
 | `system.agentMessages` | `system` contains `agentMessages` (the text of messages between agents) | high |
 | `system.secrets` | `system` contains `secrets` (the package's own API keys and tokens, encrypted on this device) | high |
 | `system.agentNotify` | `system` contains `agentNotify` (notifications into the agent panes of its workspace, 0.2.40) | high |
+| `system.share` | `system` contains `share` (publishing plan documents through the user's Navide Cloud account, 0.2.53) | high |
 | `shell.allowlist` | `shell` is `allowlist` | high |
 | `shell.executables` | the package declares executables beyond the Host's three (C2) | high |
 | `nativeBackend` | the manifest has `backend` | high |
@@ -642,6 +647,7 @@ package envelope as before.
 | `backendMethod`, `backendEvent` | name | name |
 | `network` | value | only when not `none` |
 | `networkHost` | host | declared host (`networkHosts`) |
+| `networkBackend` | `backend` | only when `networkBackend` is present |
 | `agentTool` | tool name | tool; `detail` is the tool entry without `name` |
 
 `detail` is `null` for every kind except `agentTool`. Two items are the same
@@ -870,11 +876,19 @@ A Host event carrying the complete catalog; each one replaces the previous one.
       "risk": "write", "method": "devmap.block.status", "timeoutMs": 30000,
       "inputSchema": { "type": "object", "properties": {} },
       "state": "available",
-      "permissions": { "system": ["fs", "ui"], "shell": { "mode": "allowlist", "executables": ["gh", "git", "glab"] }, "scopes": { "...": "as in 3.1" } }
+      "permissions": { "system": ["fs", "ui"], "shell": { "mode": "allowlist", "executables": ["gh", "git", "glab"] }, "scopes": { "...": "as in 3.1" } },
+      "bundled": false
     }
   ]
 }
 ```
+
+- `bundled` is the Host's provenance verdict for the source label (2.4): true
+  only for a package whose id is in the reserved `navide.*` namespace and that
+  the Official Registry installed or the App bundle carries
+  (`isNavideFirstPartyPackage`); a `navide.*` package from a local source and
+  any other id are false. The backend accepts an entry without it (false) and
+  still requires the `navide.*` id before it labels one bundled.
 
 - `revision` increases strictly within one Host process; the backend ignores
   a snapshot whose revision is not greater than the last one it applied, and

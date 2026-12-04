@@ -15,7 +15,7 @@
 > in [Third-party backends](#third-party-backends-sandbox-consent-and-publishing).
 >
 > What is not available: Navide never calls a `definePlugin` activation function
-> (see [SDK interface](#sdk-interface)); there is no `navide-plugin dev` command;
+> (see [SDK interface](#sdk-interface));
 > the environment-variable Developer Mode of a development build
 > (`AGENT_TEAM_PLUGIN_DEV_PATH`) cannot open a Manifest v2 view or run a
 > backend, while a folder loaded with Settings → Navide Plugins → Developer
@@ -29,11 +29,12 @@
 >
 > The SDK CLI (`navide-plugin`) covers the whole publishing workflow —
 > `init`, `validate`, `scan`, `package` (per target), `keygen`, `sign`,
-> `verify`, `login`, `whoami`, `status`, `logout`, `publish`, `yank`, `testplace` and
-> `dev-backend` — see [Publishing to the Navide Marketplace](marketplace-publishing.md)
-> for each one. There is no `navide-plugin dev` command: in development a
-> folder loaded with Settings → Navide Plugins → Developer Mode reloads by
-> itself when its files change (see "Local testing" below).
+> `verify`, `login`, `whoami`, `status`, `logout`, `publish`, `yank`, `testplace`,
+> `dev` and `dev-backend` — see [Publishing to the Navide Marketplace](marketplace-publishing.md)
+> for each one. In development, `navide-plugin dev <directory>` hands the
+> folder to the running Navide, which loads it with Developer Mode after you
+> approve it in the main window and reloads it by itself when its files change;
+> nothing is packaged or installed (see "Local testing" below).
 > The first-party Plans build scripts package the app's production artifact
 > and are not the public author workflow.
 
@@ -255,6 +256,8 @@ navide-plugin logout [--registry <url>]
 navide-plugin publish <package> [--registry <url>] [--target <target>] [--signature <file-or-value>] [--insecure-http]
 navide-plugin publish <package.vsix> --via-navide [--target <target>] [--no-browser]
 navide-plugin yank <namespace.name>@<version> --yes [--channel testplace] [--registry <url>]
+navide-plugin dev <directory> [--build <command>] [--target <target>] [--no-browser]
+navide-plugin dev <directory> --no-app [--build <command>] [--call <method>] [--args <json>] [--subscribe <event,...>] [--data <directory>] [--workspace <directory>] [--allow-writes] [--provider-auth]
 navide-plugin dev-backend <directory> [--call <method>] [--args <json>] [--subscribe <event,...>] [--data <directory>] [--workspace <directory>] [--allow-writes] [--provider-auth]
 ```
 
@@ -274,8 +277,54 @@ project with its own tests (see [Build for Navide](build-for-navide.md));
 [Publishing to the Navide Marketplace](marketplace-publishing.md)). Apart from
 `dev-backend`, which launches a built backend under the sandbox and (with
 `--workspace`) serves its Host bridge locally under the Host's own admission
-rules, the CLI has no Host transport, process execution, or development
-server.
+rules, and `dev`, which runs your own build command and hands a folder to the
+running Navide (below), the CLI has no Host transport, process execution, or
+development server.
+
+### The `navide-plugin dev` command
+
+`navide-plugin dev <directory>` develops a plugin from its folder in the
+running Navide, without packaging or installing it. It never grants a
+permission and is never the Host:
+
+1. With `--build <command>`, it runs your build command once in the folder
+   (through the shell) and, when it succeeds, writes `.navide-build-complete`
+   so that Navide reloads only complete builds (see "Local testing" below). A
+   watch build writes that file itself after each build.
+2. It runs `validate` on the folder (for this machine's target when the
+   manifest has a `backend`) and stops on any error, before handing anything
+   over.
+3. It prints what the manifest declares (`permissions` and `backend`), for
+   disclosure only.
+4. It opens `navide://dev?path=<absolute folder>` (`--no-browser` only prints
+   it). A folder whose percent-encoded link is longer than 4096 characters, or
+   whose path is longer than 1024, is refused here with that reason, since
+   Navide would not open it. Any web page can open such a link, so Navide only shows a notice with
+   the full path and reads nothing until you press **Review…**; that opens its
+   ordinary Developer Mode consent dialog for the folder, saying that a deep
+   link started it and showing the full path, and nothing is loaded or recorded
+   until you approve it in the main window, exactly as for **Load from
+   folder…**. A link never replaces a consent dialog that is already open. A
+   path that is not a local absolute folder, a network path (`//host`, `\\host`,
+   `/net`, `/Network`), a missing folder or a folder that does not check is
+   only reported; a folder already loaded with the same `permissions` and
+   `backend` is only reported (its watcher already reloads it). With Developer
+   Mode off, the notice says so and offers the switch, which you turn on
+   yourself.
+5. Optionally it reports when the folder has loaded: set `NAVIDE_MCP_URL` to
+   the external client URL that Settings → MCP shows (a loopback `http`
+   address, `127.0.0.1`, `localhost` or `[::1]`, with `client=external`;
+   nothing else is accepted, so the credential stays on this machine). Without it, the check is skipped with a hint and the
+   command still succeeds.
+
+From then on the real Host enforces the manifest exactly as for an installed
+plugin: the same capability grant, native backend consent, per-workspace write
+consent and shell policy. A change to `permissions` or `backend` asks for
+consent again; a change to other files reloads by itself.
+
+`navide-plugin dev <directory> --no-app` runs the backend alone instead, as
+`dev-backend` does (same options): a stand-in Host that is never more
+permissive than Navide and denies every request Navide would deny.
 
 ## External workspace workflow
 
@@ -378,7 +427,7 @@ protocol.
 | Stage | Python backend | Host-visible contract |
 |---|---|---|
 | Source development | Authors may use `.py` files, a virtual environment, and any Python build/test layout. | None. Source layout is not an installed interface. |
-| Local testing | Turn on Developer Mode (Settings → Navide Plugins) and **Load from folder…**: the view opens with its declared grant and the backend runs in the same sandbox, after the same native backend consent, as an installed one. `navide-plugin dev-backend <directory>` still runs the executable alone, with every Host bridge request answered `CAPABILITY_DENIED`. | A developer folder's consent is bound to the folder and its manifest `permissions` and `backend`; editing files, the backend executable included, never asks again (unlike an installed package, whose consent binds to its exact content); changing either declaration does. A loaded folder also reloads by itself when a file in it changes (on by default, per folder in Settings → Navide Plugins; `.git/` is ignored): the same checks as **Reload** run, a folder that cannot be read mid-edit keeps the running version, and a changed `permissions` or `backend` unloads it and waits for the user's consent — an automatic reload never applies a changed declaration. The whole folder is checked before the running version is unloaded, and so are its views: each view of the new version is opened hidden, with no capability access, and must call `ready()` within 10 seconds, the same check an install or update makes. A folder or view that fails keeps the running version and says why on the card; the backend is not started for this check, so two versions of one backend never run at once (it stops and starts with the switch). Manual and automatic reloads of a folder run one at a time. A save or build that is still writing files can load an incomplete mix of old and new files; a build avoids that by writing the file `.navide-build-complete` into the folder last: once the folder has that file, a change reloads it only when a newer copy of that file is written, and a folder without it reloads on any change. When the new version fails to load after the old one was unloaded, the card says that no version is running. Settings → Navide Plugins also says who had each folder loaded (you, or an agent's request you approved in the main window) and when it last loaded; that record (`.navide-plugin-developer-folders-meta.json`) only discloses. Who loaded a folder is signed with the Developer Mode settings key (secure storage): a loader another program rewrote, or one recorded without a signature, reads as unknown and says the record may have been changed, and so does every loader while the signature file is missing; one signed under an earlier key says the key was replaced. An earlier signed record of the same plugin and folder copied back over a newer one still verifies (there is no counter, as for the Developer Mode settings). The folder loads either way. Without secure storage there is no key: the record reads as written and says it is not signed. Its source badge reads "Local folder" in the plugin list and the view's title strip; it opens an info card (Host chrome) with the folder path, the time and trigger of the last load, who loaded it, and a content fingerprint (SHA-256 over each file's relative path, size and SHA-256, `.git/` left out, symbolic links recorded by target and not followed) taken after each load. The fingerprint is disclosed only: Navide never compares it or refuses a load over it, and it has no file count or size bound. |
+| Local testing | Turn on Developer Mode (Settings → Navide Plugins) and **Load from folder…**: the view opens with its declared grant and the backend runs in the same sandbox, after the same native backend consent, as an installed one. `navide-plugin dev <directory>` does the same from a terminal (see [The `navide-plugin dev` command](#the-navide-plugin-dev-command)). `navide-plugin dev-backend <directory>` (or `dev --no-app`) still runs the executable alone, with every Host bridge request answered `CAPABILITY_DENIED`. | A developer folder's consent is bound to the folder and its manifest `permissions` and `backend`; editing files, the backend executable included, never asks again (unlike an installed package, whose consent binds to its exact content); changing either declaration does. A loaded folder also reloads by itself when a file in it changes (on by default, per folder in Settings → Navide Plugins; `.git/` is ignored): the same checks as **Reload** run, a folder that cannot be read mid-edit keeps the running version, and a changed `permissions` or `backend` unloads it and waits for the user's consent — an automatic reload never applies a changed declaration. The whole folder is checked before the running version is unloaded, and so are its views: each view of the new version is opened hidden, with no capability access, and must call `ready()` within 10 seconds, the same check an install or update makes. A folder or view that fails keeps the running version and says why on the card; the backend is not started for this check, so two versions of one backend never run at once (it stops and starts with the switch). Manual and automatic reloads of a folder run one at a time. A save or build that is still writing files can load an incomplete mix of old and new files; a build avoids that by writing the file `.navide-build-complete` into the folder last: once the folder has that file, a change reloads it only when a newer copy of that file is written, and a folder without it reloads on any change. When the new version fails to load after the old one was unloaded, the card says that no version is running. Settings → Navide Plugins also says who had each folder loaded (you, or an agent's request you approved in the main window) and when it last loaded; that record (`.navide-plugin-developer-folders-meta.json`) only discloses. Who loaded a folder is signed with the Developer Mode settings key (secure storage): a loader another program rewrote, or one recorded without a signature, reads as unknown and says the record may have been changed, and so does every loader while the signature file is missing; one signed under an earlier key says the key was replaced. An earlier signed record of the same plugin and folder copied back over a newer one still verifies (there is no counter, as for the Developer Mode settings). The folder loads either way. Without secure storage there is no key: the record reads as written and says it is not signed. Its source badge reads "Local folder" in the plugin list and the view's title strip; it opens an info card (Host chrome) with the folder path, the time and trigger of the last load, who loaded it, and a content fingerprint (SHA-256 over each file's relative path, size and SHA-256, `.git/` left out, symbolic links recorded by target and not followed) taken after each load. The fingerprint is disclosed only: Navide never compares it or refuses a load over it, and it has no file count or size bound. |
 | `navide-plugin package` | Python, its required modules, and the plugin code are bundled into a target-specific executable by an author-selected tool such as PyInstaller or Nuitka. | `backend.entry` names the resulting executable inside the archive. |
 | Install and runtime target | No Python installation, `pip`, virtual environment, source checkout, or author build tool may be required on the user's machine. | The Electron main process supervises the executable over Backend Wire v1 without a shell. The first-party Plans backend runs directly; a third-party backend runs only under the conditions in [Third-party backends](#third-party-backends-sandbox-consent-and-publishing). |
 
@@ -396,6 +445,23 @@ plugin, is stopped; an installed plugin is refused (`NOT_DEVELOPER_PLUGIN`),
 so its behaviour is unchanged. Every call is a tool-call row in the plugin's
 Activity (tool `plugins_developer_backend_call`, counted as a write) and
 counts toward the automatic-pause rules.
+
+**First-party handoff: `backend.provides` (0.2.53).** Core still performs two
+Plans duties itself: provisioning `.agent-team/plans/_spec.md` and
+`_template.html` when a workspace opens (`plans.provisioning`), and recording
+the filesystem-driven plan version snapshots (`plans.history`). A Plans backend
+that does them itself lists them in `backend.provides`, and core then stops
+doing them. This is a first-party handoff field: the Host believes it only for
+a running `navide.plans` package that the Official Registry installed or the
+App bundle carries (the same rule as the "[bundled Navide plugin" label), and
+only while that backend is up, so a Plans backend that stops or fails hands
+both duties back to core. Any other package may declare it and nothing
+changes; it grants nothing and is not part of the native backend consent.
+Before core stops its snapshots for a workspace it checks, read-only, that the
+plugin can read that workspace's existing history (`backend.log` records the
+result); a failed check keeps core recording them. The history stays in
+`<plans dir>/.history/` either way. The `plans.ensure_assets` backend message
+keeps provisioning on request whatever the manifest says.
 
 Manifest validation rejects recognizable source or script suffixes. Package
 validation also rejects empty backend entries, POSIX entries without executable
@@ -494,6 +560,23 @@ all of these hold, and they are checked again before every restart:
   file - frontend files included - is staged but not started until the user
   allows it again, in the dialog shown before it starts.
 - The platform sandbox is available. There is no unsandboxed fallback.
+  **Asking to run without the sandbox: `backend.sandbox: "none"`** (API
+  1.5.0 / Navide 0.2.53+). Navide runs a backend outside the sandbox only for
+  a package it ships itself: a `navide.*` id from the Official Registry or the
+  App bundle (see [Backend trust](#backend-trust)), which need not declare the
+  field. Any other package may declare it: the Registry accepts it at publish
+  and never refuses it for being third-party (it does refuse a package
+  that could be offered to a Navide older than 0.2.53, which cannot parse the
+  field: declare `engines.navide` `>=0.2.53`; `apiVersion` does not count, as
+  an App compares only its major version), the
+  disclosure carries `backendSandbox: "none"`, the
+  install card shows a prominent warning that the package asked and that
+  Navide runs it in the sandbox like every other third-party plugin, the
+  dialog before its backend starts says the same first, and `main.log`
+  records the request at each start. The backend then runs in the sandbox
+  exactly as if it had not asked; nothing else the package does changes. The
+  field grants nothing to such a package, so it is not part of the consent
+  digest.
 - The package does not declare `permissions.shell: "full"`. A backend package
   may declare `shell: "allowlist"`, as the string or as the object that also
   names its own executables (`{ "mode": "allowlist", "executables": [...] }`);
@@ -503,7 +586,7 @@ all of these hold, and they are checked again before every restart:
 |---|---|---|---|
 | macOS | Seatbelt (`sandbox-exec`), deny by default | reads outside the package and its private data directory, writes outside the data directory, every network connection including loopback and DNS, executing anything outside the package (including files it writes to its data directory), Keychain, even the metadata of `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`, `~/.kube`, `~/.docker`, `~/.netrc`, `~/.claude`, `~/.codex`, `~/Library/Keychains`, `~/Documents`, `~/Downloads` | CPU and memory (see below); `stat` of other paths still succeeds, because denying metadata reads under all of `/Users` or `/private/tmp` makes a real PyInstaller backend exit at start |
 | Linux | bubblewrap with every namespace unshared, only when the system `bwrap` can create unprivileged user namespaces | the same file view and no network; every process dies with the pid namespace (checked by the linux-sandbox CI workflow on Ubuntu 24.04; not yet verified on real user hosts) | CPU and memory; system binaries under `/usr` can run inside the namespaces |
-| Windows | not supported yet (AppContainer is planned for v1.1) | — | — |
+| Windows (0.2.53) | AppContainer + Job Object through the bundled `navide-sandbox.exe` helper, only when the helper ships with the build and a probe run proves AppContainer works on this machine | reads outside the package and its private data directory (the user profile, `%APPDATA%` including Navide's own data, plugin store and trust store, other plugins' data), writes outside the data directory, every network connection including loopback (no capability is granted), opening other processes, leaving the job (`CREATE_BREAKAWAY_FROM_JOB` fails); every process in the job dies when the helper exits; clipboard, desktop and global-atom access through job UI limits (verified by the helper's `selftest` on the Windows CI runner and the Windows VM round; not yet on real user machines) | CPU and memory (the watchdog reads the job's processes from the helper); system DLLs and other locations readable by all AppContainers (`ALL APPLICATION PACKAGES`, e.g. `C:\Windows`, `C:\Program Files`); files written to the data directory can be executed, because a PyInstaller-style backend loads its extracted runtime from `%TEMP%` there |
 
 On macOS a process can leave the child's process tree (fork, `setsid`, fork:
 the grandchild is reparented to launchd). Because the sandbox lets a process
@@ -517,8 +600,23 @@ it would also be allowed to run - switch on, not disabled, consent for this
 exact content and permission set, sandbox available - and then under the same
 watchdog; otherwise the package is only staged and nothing is executed.
 
-The child's `HOME`, `TMPDIR`/`TEMP` and `XDG_*` point at its private data
-directory, which is also its working directory, so a PyInstaller one-file
+On Windows the helper grants the backend's AppContainer access by adding one
+inherited ACE to the package directory and one to the data directory. For a
+developer-mode folder the package directory is that folder, so its first
+start writes the ACE across the whole folder tree, which takes longer for a
+large folder (later starts find it and skip the work). Removing the plugin
+revokes both ACEs and deletes the AppContainer profile.
+
+Known limitation (Windows Server 2025): that OS refuses an AppContainer
+opening the `NUL` device, which Windows 10 and 11 allow. The backend's own
+standard streams are unaffected, but a child it starts with input or output
+sent to `NUL` (Node `stdio: 'ignore'`, Python `subprocess.DEVNULL`, Rust
+`Stdio::null()`) fails to start there. A backend that has to run on Windows
+Server 2025 should start its children with pipes instead.
+
+The child's `HOME`, `TMPDIR`/`TEMP` and `XDG_*` (on Windows also `USERPROFILE`,
+`TMP`, `APPDATA` and `LOCALAPPDATA`) point at its private data directory, which
+is also its working directory, so a PyInstaller one-file
 executable can extract itself there. Files written to the data directory can
 still be loaded as code (`dlopen` or an executable mapping), though not
 executed as a program; this is why consent binds to the whole package content. Its only route to the user's files is the
@@ -527,9 +625,14 @@ Host bridge: `filesystem` reads (`read_file`, `read_range`, `list_dir`,
 declares `permissions.system: ["fs"]` and the user granted it. Writes
 (`write_file`, chunked writes, `delete`, `rename`) additionally need a
 per-workspace "allow file changes" grant, asked once in a dialog and revocable
-in Settings. The only other bridge port is the shell broker described next;
-every other bridge port is refused. Third-party methods are never callable by
-MCP agents.
+in Settings. The other bridge ports are the shell broker described next, the
+`web` port (since 0.2.53, when the package declares `permissions.system:
+["web"]`; see [Backend Bridge port `web`](#backend-bridge-port-web)), the
+`network` port (since 0.2.53, with `permissions.network.backend`; see
+[Backend network](#backend-network-permissionsnetworkbackend)) and the
+`agents`, `agent-message-bodies`, `secrets` and `agent-notify` ports, each only
+when the package declares its permission; every other bridge port is refused.
+Third-party methods are never callable by MCP agents.
 
 #### Shell commands from a backend
 
@@ -686,9 +789,11 @@ package's own views make, nothing else:
   refused by the switch. That namespace is disclosed as high risk on its own,
   so a package that only shows a web page needs no `network` entry for that
   site, and a package that `fetch`es the same site from its view does.
-- The backend sandbox: a declaration gives the native backend no network (it
-  still has none; see [TA-1](security/ta-1-backend-network.md) for the planned
-  bridge).
+- The backend sandbox: the hosts alone give the native backend no network.
+  A package that also declares `"backend": true` lets its backend reach the
+  same hosts through the Host (see
+  [Backend network](#backend-network-permissionsnetworkbackend) below); the
+  sandbox itself still has none.
 - The shell broker's `git`, `gh` and `glab`, which still reach the hosts those
   commands name (the "Network reach" paragraph above).
 
@@ -726,6 +831,122 @@ a host asks for consent again, as any added permission does. At run time the
 Host records every host a view reached, failed to reach or was refused, host
 only, under Settings → Navide Plugins → Activity ("Hosts reached from its
 views"); a refusal is listed under "used but not declared".
+
+#### Backend network (`permissions.network.backend`)
+
+API 1.5.0 / Navide 0.2.53+. A package with a backend may let it reach its
+declared hosts:
+
+```json
+"permissions": { "system": ["ui"], "network": { "hosts": ["api.example.com", "*.example.net"], "backend": true } }
+```
+
+`backend` is `true` or absent (no other value), only in a package that
+declares `backend`. A Navide older than 0.2.53 refuses the manifest, so such a
+package sets `apiVersion` to `^1.5.0`. Without it the backend has no network
+at all, exactly as before.
+
+**How it works.** The sandbox never opens: Seatbelt can allow a port or a
+literal IP but never a hostname, and bubblewrap's network is all or nothing
+([TA-1](security/ta-1-backend-network.md), option B). The backend asks the
+Host instead, with the bridge port `network`, and the Host performs the
+request after checking the URL's host against `hosts`. The same mechanism
+serves macOS, Linux and Windows: no sandbox profile changes, and a backend
+sandbox on any platform only has to keep the child off the network and pass
+bridge requests on.
+
+| Operation | Arguments | Answer |
+|---|---|---|
+| `fetch` | `url` (required); `method` (`GET` default, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`); `headers` (name → single-line string); `body` (string) with `bodyEncoding` (`utf8` default or `base64`); `responseEncoding` (`utf8` default or `base64`); `timeoutMs` (1–25000, default 20000); `followRedirects` (default `true`, at most 5) | `{status, statusText, headers, url, body, bodyEncoding, bodyBytes, truncated}`; header names lowercase, values joined with `, ` |
+| `websocket_open` | `url` (required); `headers`; `protocols` (array of tokens) | when the socket closes: `{socketId, code, reason, wasClean}` |
+| `websocket_send` | `socketId`, `data`, `encoding` (`utf8` = text frame, default; `base64` = binary frame) | `{sent: true}` |
+| `websocket_close` | `socketId`; `code` (1000 or 3000–4999); `reason` (≤ 123 bytes) | `{closing: true}` |
+
+- A URL uses `https:` (`wss:`), or `http:` (`ws:`) only for a declared
+  `localhost` or IPv4 literal; no user info. `Host`, `Content-Length`,
+  `Connection`, `Transfer-Encoding` and the other hop-by-hop headers are the
+  Host's (a value given for them is ignored); the proxy settings of the
+  user's environment are not used.
+- Every redirect hop is checked again; a redirect to another origin drops
+  `Authorization`, `Cookie` and every header that carries a credential slot,
+  as a browser's `fetch` does. A redirect response's body is not read.
+- A `gzip`, `deflate` or `br` body is decoded (and `content-encoding` left
+  out). The body returned is at most 128 KiB (`truncated: true` beyond that),
+  because one bridge answer is at most 192 KiB.
+- `websocket_open` is a long-lived request, like a filesystem `watch`: it has
+  no bridge timeout and answers when the socket closes. Messages arrive as
+  events on the call or subscription that opened it: `network.websocket.open`
+  `{socketId, protocol}`, then `network.websocket.message` `{socketId, data,
+  encoding, text, more}`: `data` is always base64 (`encoding: "base64"`), so a
+  message costs 4/3 of its bytes on the bridge whatever it holds; `text` is
+  `true` for a text frame, whose parts are cut on UTF-8 boundaries so each
+  decodes alone. A message is split into parts of 32 KiB with `more: true` on
+  every part but the last. A message is at most 16 MiB (larger closes
+  the socket with 1009). Cancelling the open request — its call or
+  subscription ends, the plugin is disabled or stops — closes the socket with
+  1001. Ping and pong are the Host's. A package may hold 16 sockets at a time
+  (`RESOURCE_LIMIT` beyond). When the backend reads its events slower than a
+  server sends, the Host stops reading that socket (TCP slows the server)
+  until the backlog drains: backpressure, never a dropped message.
+- At most 16 `fetch` calls of one package run at a time; more wait their turn
+  and none is refused. `timeoutMs` covers the wait.
+- Ports are not restricted. A declared `localhost` or IPv4 address therefore
+  reaches every service and port on that machine, and the disclosure says so.
+- Errors: an undeclared host, or a declared DNS name reached over plain
+  `http:`/`ws:`, is `CAPABILITY_DENIED`; so is a declared DNS name that resolves
+  only to a loopback, link-local (`169.254.0.0/16`, cloud metadata included),
+  unspecified or multicast address. The Host resolves once and connects to
+  the addresses it checked, so a name cannot be rebound to another address
+  between the check and the connection. A private LAN address (`10/8`,
+  `172.16/12`, `192.168/16`, ULA) is reached as declared: an intranet API is a
+  legitimate target. Only a declared `localhost` or IPv4 literal reaches a
+  local address, and a URL whose host is an IP literal is checked the same
+  way (`https://2130706433/` and `https://0x7f.1/` are `127.0.0.1`, which a
+  wildcard never admits). A link-local or cloud metadata address
+  (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`) is refused even when it is
+  declared word for word, and a manifest with `backend: true` refuses
+  declaring one (a views-only declaration keeps it, as before). IPv6
+  addresses that embed an IPv4 address (`::ffff:a.b.c.d`, `::a.b.c.d`, NAT64
+  `64:ff9b::/96`) are judged as that IPv4 address. Invalid arguments are `INVALID_ARGUMENT`, a slow host
+  `TIMEOUT`, a failed connection or handshake `BACKEND_UNAVAILABLE` with the
+  error code or HTTP status; no message carries a URL or path.
+- Who may call: every call that is not an agent's — a view's call or
+  subscription, or the Host's own (for example a channel bridge). An
+  agent-initiated call (inside an agent tool) is `CAPABILITY_DENIED`: no agent
+  Execution Policy namespace covers backend network yet. The Host checks on
+  every call that the package declares `network.backend` and that the user's
+  native-backend consent still covers this exact permission set, so a revoked
+  consent or a disabled plugin stops the next request; a request in flight
+  completes, and an open WebSocket is closed when its request is cancelled.
+
+**Credential slots.** A URL path or query, header value, `fetch` body or text
+`websocket_send` data may carry `{{secret.<key>}}`. Only a credential resolver
+the Host registered (a Host feature such as the channel bridge, which keeps a
+bot token in the Host's vault) replaces it, before every hop. The Host checks
+the declaration on the URL as the backend wrote it, so errors and Activity
+name that host, and the resolver may not change the scheme, host or port. The
+resolver binds each secret to its own hosts and is told when a hop follows a
+redirect to another origin (its slot-carrying headers are already dropped).
+The secret values it names are replaced by `[redacted]` in everything
+returned — body, headers, final URL, WebSocket messages and close reason —
+in their plain, lowercased and percent-encoded forms, and never reach an
+Activity row or a log. With no resolver registered, a request that carries a
+slot is `INVALID_ARGUMENT`; a base64 body or binary frame cannot carry one.
+
+**Disclosure and record.** The consent card adds the clause "Its backend can
+connect, through Navide, to: …", and the native-backend consent dialog states
+the hosts as high risk instead of "it has no network access". When a declared
+host is `localhost` or an IPv4 address, both add that this includes every
+service and port on that computer or address. The disclosure
+data carries `permissions.network.backend: true` and `networkBackend: true`
+(contract [3.1](plugin-agent-tools-contract.md#31-manifest-disclosure)); the
+risk level is **highest**, as for any declared host. `backend` is part of the
+consented permission set: a version that adds it, or changes the hosts while
+declaring it, asks again. Every request and every WebSocket opened is an
+Activity row `network.<host>` (host only): `allowed`, `error`, or `denied`
+(`undeclared` for an undeclared host). The SDK's `dev-backend` does not
+perform network requests; it answers `BACKEND_UNAVAILABLE` for a declared
+`network` port.
 
 #### Agent tools (`backend.agentTools`)
 
@@ -796,10 +1017,76 @@ break every caller. Why it stays narrow: no third-party package can carry a
 everyone else, and impersonation stays impossible. In 0.2.52 the core still
 serves the ten tools (a shell that forwards to the package) and does not list
 the package's declaration a second time, so tools/list is unchanged; a test
-keeps the shell's input schemas equal to the declaration.
+keeps the shell's input schemas equal to the declaration. Since 0.2.53 the
+backend also checks it at run time: a first-party declaration whose
+`inputSchema` differs from the shell's is refused as the source of that tool
+(the shell keeps serving its own schema), logged as a warning naming the
+tools, and reported back to the Host as `schemaMismatch` in the
+`plugins.agentTools.sync` response.
+
+#### Agent instructions (`agentInstructions`)
+
+API 1.5.0 / Navide 0.2.53+. A package may declare `agentInstructions`: plain
+text for AI agents, up to 4000 characters, telling them when and how to use
+what the package offers. It is not a permission and not a capability; a Host
+older than 0.2.53 (plugin API below 1.5.0) refuses a manifest that declares
+it, so a package that uses it should set `apiVersion` to `^1.5.0`.
+
+What the user sees: the install card shows the text in full under
+"Instructions this Navide plugin gives AI agents", with a sentence saying
+where it goes. The disclosure carries it as `agentInstructions` only when
+declared, so the disclosures (and the digests the Registry signed) of every
+package that does not declare it are unchanged.
+
+What agents see: while the package's agent tools are served (the same
+switches, Disabled state and consent decide both, see
+[Agent tools](#agent-tools-backendagenttools)), the Host sends the text with
+the agent-tools snapshot and the Navide MCP server appends it to its
+instructions for every CLI session that starts from then on:
+
+```
+<Navide's own instructions>
+
+[agent instructions from third-party Navide plugin acme.notes v1.0.0]
+<the package's text>
+```
+
+The core text always comes first and is never edited by a fragment; each
+fragment follows under a label naming the package and its version
+("bundled" for a package Navide ships, "third-party" for every other), sorted
+by plugin id. Text that spells another package's label is broken the same way
+as in a tool result, so a fragment cannot pose as another package. With no
+fragment the instructions are byte for byte what they were before 0.2.53.
+
+One exception, for one version: the paragraphs about plan documents and the
+`plan_*` tools stay in the core text until the bundled `navide.plans`
+package declares its own fragment, and only then leave it, so Plans guidance
+is never shown twice or not at all. In 0.2.53 the Plans package is not part
+of the agent-tools catalog (the core shell serves `plan_*`), so its fragment
+is not sent yet and the core paragraphs stay.
+
+Known limit in 0.2.53: a package that declares `agentInstructions` but no
+agent tools has its text disclosed on the install card, but not yet sent to
+agents.
+
+#### Tool list changes (`notifications/tools/list_changed`)
+
+The Navide MCP endpoint is stateless, so it can reach a CLI unprompted only on
+the GET stream the CLI opens itself. Since 0.2.53 it uses that stream for
+`notifications/tools/list_changed` when the visible tool list changes (a
+built-in package enabled or disabled, an agent-tools snapshot applied), but
+only for the CLIs known to act on it: `initialize` answers
+`tools.listChanged: true` and the GET stream is recorded only for a pane whose
+CLI vendor declares `mcp_tools_list_changed` in
+`backend/agent_team_backend/cli_vendors/` (grade A or B evidence, cited next
+to the value). Every other CLI gets the `initialize` answer and the tool list
+it always got. The core keeps pre-registering every tool, `plan_*` included,
+for every CLI, so a CLI that ignores the notification misses nothing it had
+before.
 
 **View-served tools (`contributes.agentTools`, 0.2.39).** A package without a
-native backend, which is also the only kind that runs on Windows, declares its
+native backend (the only kind that ran on Windows before 0.2.53, and on a
+Windows machine without the sandbox still), declares its
 tools under `contributes.agentTools[]` with the same fields and rules, except
 that `view` names one of its `contributes.views` in place of `method`
 (contract [section 2.9](plugin-agent-tools-contract.md#29-view-served-tools-contributesagenttools)).
@@ -1358,13 +1645,14 @@ matches.
 | `engines` | no | Object with a required navide requirement | See `engines.navide` above |
 | `permissions` | yes | Object; may be empty | Must be empty in a Navide Plugin Pack |
 | `marketplace` | yes | Object with a required description and license | |
+| `agentInstructions` | no | 1–4000 characters (UTF-16 code units) of plain text; line feed and tab allowed, no other control character and no invisible character | API 1.5.0 / Navide 0.2.53+, see [Agent instructions](#agent-instructions-agentinstructions); not in a Navide Plugin Pack |
 | `contributes` | no | Object with a required views array (1–16 views) | At least one of `contributes`, `backend` or `extensionPack` |
 | `backend` | no | Object | See [Backend source, development, and publish contract](#backend-source-development-and-publish-contract) |
 | `extensionPack` | no | 1–20 member plugin ids | See [Navide Plugin Packs](#navide-plugin-packs) |
-| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` | 1–8 unique entries; `agentMessages` requires `agents` |
+| `permissions.system` | no | `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share` | 1–10 unique entries; `agentMessages` requires `agents`; `share` is API 1.5.0 / Navide 0.2.53+, see [Publishing plan documents](#publishing-plan-documents-share) |
 | `permissions.shell` | no | allowlist, full, or an object with mode allowlist and an executables list | Omission denies `shell.run`; the object form declares executables beyond git, gh and glab, see [Declared executables](#declared-executables-permissionsshellexecutables) |
 | `permissions.scopes` | no | Object with a required fs entry | Disclosure only, see below |
-| `permissions.network` | no | Object with a required hosts array | Hosts the package's views may connect to; enforced on views, see [Network hosts](#network-hosts-permissionsnetwork) |
+| `permissions.network` | no | Object with a required hosts array | Hosts the package's views may connect to; enforced on views, see [Network hosts](#network-hosts-permissionsnetwork). Its optional `backend: true` (API 1.5.0 / Navide 0.2.53+, only with `backend`) lets the backend reach the same hosts through the Host, see [Backend network](#backend-network-permissionsnetworkbackend) |
 | `permissions.agents` | no | Object with a required events array | Host events the package receives; requires `agents` in `system`, see [Host events](#host-events-permissionsagentsevents) |
 | `permissions.plugins` | no | 1–16 unique plugin ids | Plugins whose `contributes.api` this package calls, see [Calling another plugin](#calling-another-plugin-pluginscall) |
 | `contributes.views[].id` | yes | Lowercase view id | |
@@ -1377,12 +1665,17 @@ matches.
 | `contributes.views[].targetSchema` | no | Package-relative .json path | Only on a `detail` view |
 | `contributes.views[].receives` | no | Object | Only on a `window` view, see [Composed View Contracts](#composed-view-contracts) |
 | `contributes.views[].headless` | no | Boolean | Not on a `window` or `detail` view; `true` lets the Host open the view hidden to answer its agent tools (0.2.40, see Headless views) |
+| `contributes.views[].sidebar` | no | Object | Only on a `left` view; keys `pinned` (boolean) and `order` (integer 0–1000); see [Sidebar tabs and titlebar launchers](#sidebar-tabs-and-titlebar-launchers) (API 1.5.0 / Navide 0.2.53+) |
+| `contributes.views[].launcher` | no | Object | Only on a `window` view; key `titlebar` (boolean); see [Sidebar tabs and titlebar launchers](#sidebar-tabs-and-titlebar-launchers) (API 1.5.0 / Navide 0.2.53+) |
 | `backend.entry` | yes | Package-relative executable path; script and source filenames are rejected | |
 | `backend.protocolVersion` | yes | `1` | Navide Backend Wire v1 |
 | `backend.activation` | yes | `startup` | |
 | `backend.methods` | no | Up to 64 unique dotted names | The Host forwards only declared names |
 | `backend.events` | no | Up to 32 unique dotted names | The Host forwards only declared names |
 | `backend.agentTools` | no | 1 or more tool objects | See [Agent tools](#agent-tools-backendagenttools) |
+| `backend.channelAdapters` | no | 1–4 adapter objects | API 1.5.0 / Navide 0.2.53+, see [Chat platforms](#chat-platforms-backendchanneladapters) |
+| `backend.provides` | no | 1 or more unique of `plans.provisioning`, `plans.history` | First-party handoff only: believed for a running Official Registry or App-bundled `navide.plans` and nothing else; grants nothing (see [Backend source, development, and publish contract](#backend-source-development-and-publish-contract)) |
+| `backend.sandbox` | no | `none` | API 1.5.0 / Navide 0.2.53+; requires `engines.navide` `>=0.2.53` (`apiVersion` does not count). Asks to run the backend outside the OS sandbox; granted only to a `navide.*` package from the Official Registry or the App bundle. Any other package is accepted, warned about on its card and in the consent dialog, and still runs sandboxed (see [Third-party backends](#third-party-backends-sandbox-consent-and-publishing)); not part of the consent digest |
 
 ### Navide Plugin Packs
 
@@ -1501,6 +1794,45 @@ fields, unknown permissions, duplicate JSON object keys, and unknown view kinds
 fail closed. Manifest v2 initially supports only `custom` views.
 `tree`/`provider` is deferred until its provider registration, item shape,
 pagination, cancellation, error, and lifecycle Interface is published.
+
+### Sidebar tabs and titlebar launchers
+
+Every `left` view gets a tab in the left sidebar and every `window` view gets a
+titlebar button. Two optional fields (API 1.5.0 / Navide 0.2.53+) say how:
+
+```json
+{ "id": "left", "kind": "custom", "location": "left", "title": "Tasks",
+  "entry": "frontend/left/index.html", "sidebar": { "pinned": true, "order": 10 } },
+{ "id": "window", "kind": "custom", "location": "window", "title": "Tasks",
+  "entry": "frontend/window/index.html", "launcher": { "titlebar": false } }
+```
+
+- `sidebar.pinned: true` puts the tab ahead of the unpinned plugin tabs.
+  Pinned tabs are sorted by `sidebar.order` (lowest first; a pinned tab with no
+  `order` goes last), and tabs with the same `order` are sorted by plugin id. `order` ranks
+  plugin tabs only: Navide's own tabs always come first, so installing a
+  plugin never moves them. A view without `sidebar` is unpinned, which is how
+  every plugin tab was placed before 0.2.53.
+- `launcher.titlebar: false` leaves the window view off the titlebar. It is
+  still opened in the usual ways (`ui.openPluginWindow`, a command with a
+  `view` run, another plugin's call). A view without `launcher` gets a button.
+- The tab or button shows the view's `icon` and `title`. Its tooltip and
+  accessible name disclose the plugin id, publisher and source like every
+  other plugin surface. Neither field is limited to particular publishers.
+
+The Git and Plans tabs are fixed Host layout views: saved layouts, Cmd+4/5 and
+the recovery panels refer to them. The official `navide.git` and
+`navide.plans` packages fill them, and only when the id is in the `navide.*`
+namespace *and* the package came from the Official Registry or ships with the
+App. The same id from any other source gets an ordinary plugin tab. The
+official packages' manifests predate these fields, so for them the Host
+keeps the previous placement when a view declares nothing: Git and Plans in
+their layout views, and no titlebar button for Plans.
+
+Navide before 0.2.53 (plugin API before 1.5.0) does not know `sidebar` or
+`launcher` and refuses a manifest that declares either, so a package that
+does should require `"navide": ">=0.2.53"` in `engines` and an `apiVersion`
+of `^1.5.0`.
 
 ### Composed View Contracts
 
@@ -1722,7 +2054,7 @@ Manifest permissions, the capability catalog, the explicit package-version
 Grant, publisher eligibility, request schemas, workspace binding, and runtime
 state remain mandatory for both initiators. `full` mode bypasses only the
 agent-specific namespace and executable filters. `allowlist` and `denylist`
-operate on first-level `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets` and `agentNotify` namespaces and on every resolved
+operate on first-level `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` and `share` namespaces and on every resolved
 top-level executable in a shell pipeline or command chain. Policy v1 does not
 express subcommands, arguments, path patterns, or wrappers. The v1 shell parser
 fails closed on unquoted grouping or negation syntax (`(`, `)`, `{`, `}`, `!`)
@@ -1732,7 +2064,7 @@ arguments when they are intended as command data. For the private Backend
 Bridge, the `filesystem` port maps to the `fs` Execution Policy namespace, the
 `shell` port is judged on its command, the `web` port maps to `web`, the
 `agents` port to `agents`, the `agent-message-bodies` port to
-`agentMessages`, the `secrets` port to `secrets` and the `agent-notify` port to `agentNotify`. `web`, `agents`, `agentMessages`, `secrets` and `agentNotify` are never admitted by omission: a
+`agentMessages`, the `secrets` port to `secrets` and the `agent-notify` port to `agentNotify`. `web`, `agents`, `agentMessages`, `secrets`, `agentNotify` and `share` are never admitted by omission: a
 `denylist` does not admit them, only `full` or an `allowlist` that names them. All other current Bridge ports fail closed for agent Initiators until
 an explicit namespace mapping is assigned; user Initiators continue through
 their existing checks.
@@ -1941,7 +2273,7 @@ Manifest v2 uses one coarse system namespace array and one shell mode:
 }
 ```
 
-`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, and `agentNotify`. It is not a map of methods or
+`system` accepts only `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, and `share`. It is not a map of methods or
 read/write accesses: declaring `fs` allows catalog validation to consider the
 filesystem methods, but does not bypass method schemas, scope checks, or Host
 policy. `shell` accepts only `allowlist` or `full`; omission denies
@@ -1950,16 +2282,19 @@ are not Manifest v2 permissions.
 
 | Namespace/address | Catalog methods/events | Scope |
 |---|---|---|
-| `system:fs` | `fs.readFile`, `fs.listDirectory`, `fs.glob`, `fs.queryFiles`, `fs.stat`, `workspace.filesChanged` | `workspace` |
+| `system:fs` | `fs.readFile`, `fs.listDirectory`, `fs.glob`, `fs.queryFiles`, `fs.stat`, `workspace.filesChanged`, `workspace.opened` | `workspace` |
 | `system:ui` | `ui.openInEditor` | `workspace` |
 | `system:ui` | `ui.getLocale`, `ui.localeChanged` | `plugin` (the interface language, see [Host language](#host-language-uigetlocale)) |
 | `system:ui` | `ui.openExternal` | `plugin` (HTTP/HTTPS web links; Host user-gesture gate) |
-| `system:aiCli` | `aiCli.listProfiles`, `startSession`, `resumeSession`, `cancelStart`, `reattachSession`, `sendInput`, `resizeSession`, `redrawSession`, `interruptSession`, `stopSession`, `output`, `exited` | `workspace` |
+| `system:aiCli` | `aiCli.listProfiles`, `dispatch`, `startSession`, `resumeSession`, `cancelStart`, `reattachSession`, `sendInput`, `resizeSession`, `redrawSession`, `interruptSession`, `stopSession`, `output`, `exited` | `workspace` |
 | `system:web` | `web.list`, `create`, `attach`, `detach`, `navigate`, `setOwner`, `takeControl`, `returnControl`, `close`, `capture`, `clearData`, `changed` | `plugin` (see [Plugin browser views](#plugin-browser-views-web)) |
 | `system:agents` | `agents.listPanes`, `lineage`, `listMessages`, `listSessions` | `workspace` (see [Agent data and privacy](#agent-data-and-privacy-agents-agentmessages)) |
 | `system:agentMessages` | `agentMessages.read` | `workspace` |
 | `system:secrets` | `secrets.set`, `get`, `delete`, `list` | `plugin` (see [Plugin secrets](#plugin-secrets-secrets)) |
 | `system:agentNotify` | `agentNotify.send` | `workspace` (see [Notifying agent panes](#notifying-agent-panes-agentnotify)) |
+| `system:gitAccounts` | `gitAccounts.list`, `getBinding`, `add`, `bind`, `unbind` | `workspace` (see [Git accounts](#git-accounts-gitaccounts)) |
+| `system:ui` | `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` | `workspace` (API 1.5.0 / Navide 0.2.53+; a package other than Navide's own also needs `system:share`, see [Publishing plan documents](#publishing-plan-documents-share)) |
+| `system:share` (with `system:ui`) | No addresses of its own: it admits the three publishing addresses of the system:ui row above for a package other than Navide's own | `workspace` (API 1.5.0 / Navide 0.2.53+) |
 | `shell` | `shell.run` | `workspace` |
 
 **`shell.run` output size.** The Host shell broker returns at most 8000
@@ -2020,9 +2355,9 @@ are limited, each for a reason written here (reviewed in 0.2.39 under
 |---|---|---|
 | `ui.openPlansWindow` | public (was first-party) | Opens the Plans window on a plan of the workspace; `ui.openPluginWindow` already lets any package open an installed window contribution, so nothing new is reached |
 | `ui.openPath`, `ui.openTempFile` | `declaredShell` (was first-party): any package whose manifest declares `permissions.shell: "full"` and whose user approved that full shell for the installed version; Navide's own packages (official publisher) keep the access they had as first-party | Hands a file to whatever program the OS picks, which runs a `.command` or `.bat`: that is "runs any program on your machine", exactly what the full shell permission discloses (`allowlist` discloses only git/gh/glab and the declared executables, so it is not enough). Without it the call is refused as undeclared and shown in Activity; `ui.revealPath` and `ui.openInEditor` stay public for the common cases |
-| `ui.writeKeybindings` | first-party | `keybindings.json` is the Host's own configuration: a package could rebind any shortcut to any Host command, and no permission discloses that. `ui.readKeybindings` is public |
+| `ui.writeKeybindings` | `hostReviewed` (was first-party; API 1.5.0 / Navide 0.2.53+): any package with `ui`; for a package other than Navide's own the write is a proposal the Host reviews and the user applies; Navide's own packages write as before | `keybindings.json` is the Host's own configuration. A proposal may only add rules that bind the package's own declared commands to keys no Navide default (on any platform) and no rule of the user uses, see [Proposing shortcuts](#proposing-shortcuts-uiwritekeybindings). `ui.readKeybindings` is public |
 | `ui.listGitAccounts`, `ui.getGitAccountBinding`, `ui.addGitAccount`, `ui.bindGitAccount`, `ui.unbindGitAccount` | first-party | The Host's credential store: adding a token the user never typed, or re-binding which account pushes go through, is account takeover; even the read side names the user's accounts. A `gitAccounts` permission with its own disclosure clause is the way to open the read side |
-| `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` | first-party | `shareCreate` publishes workspace content through the user's Navide Cloud account and `shareChatTargets` lists their chat channels; no permission discloses either. A `share` permission with its own clause would open them |
+| `ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets` | `declaredShare` (was first-party; API 1.5.0 / Navide 0.2.53+): any package whose manifest declares `permissions.system: ["ui", "share"]` and whose user approved it; Navide's own packages keep the access they had | `shareCreate` publishes a plan document through the user's Navide Cloud account and `shareChatTargets` lists their chat channels. The `share` clause discloses that at install, and the Host asks the user before every publish, see [Publishing plan documents](#publishing-plan-documents-share) |
 
 `workspace` is a resource boundary, not raw workspace filesystem access. The
 Host derives `workspaceId` from authenticated runtime binding. There is no
@@ -2130,6 +2465,35 @@ interface WebViewInfo {
 
 A native backend whose package declares `web` reaches the same views through
 the Bridge port `web`. The port maps to the `web` Execution Policy namespace.
+Since API 1.5.0 / Navide 0.2.53 it is a public port: any package backend gets
+it when its manifest declares `permissions.system: ["web"]` and the user's
+grant for that version includes `web`, a third-party backend inside its
+sandbox included (the views are the Host's, so the port needs no network in
+the backend). Before 0.2.53 only the first-party `navide.browser` had it. A
+backend that drives the package's views operates the pages with the user's
+site sign-ins, so the install card and the dialog before a third-party backend
+starts state that, at high risk, besides the `web` clause. A backend without
+the declaration, or whose grant lacks `web`, is answered `CAPABILITY_DENIED`.
+
+For a third-party backend the port has its own consent, apart from the
+backend consent, so refusing it never stops the backend. A consent given on
+0.2.53 or later (the install card or the dialog before the backend starts,
+both of which state the sign-in sentence) covers it. A package allowed before
+0.2.53 keeps that consent and keeps running; its first `web` call asks once,
+in a dialog that says "Since Navide 0.2.53, the native code of … can also
+operate web pages you are signed in to". "Don't allow" removes only the port:
+every `web` call is answered `CAPABILITY_DENIED` and every other method and
+port works as before. Settings → Navide Plugins shows the answer on the
+package's row and can change it at any time. The backend consent key
+(`permissionsKey`) is unchanged by this, so no other package is asked again.
+
+Uploads from a third-party backend (`cdp` with `DOM.setFileInputFiles`)
+need `permissions.system: ["fs"]` as well, and take files only from the
+workspace the binding is bound to and the user authorized, for a call an
+agent pane in that same workspace made. Without `fs`, every upload is
+answered `CAPABILITY_DENIED` and no workspace is passed to the views. A
+package that declares both `fs` and `web` is disclosed as able to upload files
+of that workspace to websites. `navide.browser` is unchanged.
 
 Every operation runs for the pane behind the agent call: the pane id and
 workspace the Host verified for that call, never an argument. A view created
@@ -2383,6 +2747,297 @@ A notification is information, never an instruction:
 A plugin cannot run its own MCP server for the panes: its tools reach agents
 only through `contributes.agentTools` on Navide's own server.
 
+### Git accounts (`gitAccounts`)
+
+A Git client plugin can push and pull with the Git accounts the user saved in
+Navide without ever holding a token. Declare `gitAccounts` in
+`permissions.system` (high risk, shown at install).
+
+- **The token stays in the Host.** `gitAccounts.list`, `getBinding` and `add`
+  return the label, host, user name and `tokenLast4`; no result, event, log
+  line or error carries the token. The token passed to `add` goes straight
+  into the Host credential store (Electron `safeStorage`: macOS Keychain,
+  Windows Credential Manager / DPAPI, Linux libsecret).
+- **Navide sends the request.** A `shell.git*` remote operation (fetch, pull,
+  push, sync, clone) of a plugin that declares `gitAccounts` runs with the
+  account bound to the workspace. The backend uses it only for an `https`
+  remote whose host matches the account's host.
+- **The user is asked.** `add` and `bind` ask every time; the first remote
+  operation with an account asks once for that plugin and account (`bind`
+  counts as that approval). Declined is `USER_CANCELLED`. Answers are removed
+  when the plugin is uninstalled.
+- **Without it nothing breaks.** A plugin that does not declare `gitAccounts`,
+  or whose account the user did not allow, runs the same operation as if no
+  account were bound: Git asks through `shell.gitCredentialRequested`.
+- **Agents.** `gitAccounts` is never admitted to an agent Initiator, and an
+  agent-initiated `shell.git*` call never uses the bound account (Git asks).
+- **Account changes.** Changing an account's host, or removing it, ends every
+  plugin's approval of it.
+
+| Method | Params → result | Errors |
+|---|---|---|
+| `gitAccounts.list` | `{}` → `{available, accounts: [{id, label, host, username, tokenLast4}]}` | `CAPABILITY_DENIED`, `INVALID_ARGUMENT`, `WORKSPACE_SCOPE_VIOLATION`, `INTERNAL_ERROR` |
+| `gitAccounts.getBinding` | `{}` → `{accountId}` (or `null`) | as `list` |
+| `gitAccounts.add` | `{label, host, username, token}` → `{account}` | as `list`, plus `USER_CANCELLED` |
+| `gitAccounts.bind` | `{accountId}` → `{ok: true}` | as `list`, plus `USER_CANCELLED` |
+| `gitAccounts.unbind` | `{}` → `{ok: true}` | as `list` |
+
+A remote `shell.git*` call that needs a credential nobody supplied fails with
+`CREDENTIAL_REQUIRED`.
+
+### Git sidebar addresses (`ui`, `aiCli`)
+
+These replace navide.git's private Host actions (0.2.53). navide.git before
+1.1.0 keeps the private actions unchanged; 1.1.0 and later are refused them
+and use only the public catalog.
+
+| Address | Who | Notes |
+|---|---|---|
+| `ui.openWorkspace` `{path, grant}` | any view | `grant` from `ui.pickWorkspace` or `shell.gitClone`'s `openWorkspaceGrant` |
+| `ui.openWorktree` `{path}` | any view | a worktree Git registers for the workspace |
+| `ui.executeHostCommand` `{command}` | any view | seven fixed sidebar and Git window commands |
+| `ui.openGitAccounts` `{}` | any view | opens the Git accounts settings |
+| `ui.focusPane` `{paneId}` | any view | |
+| `aiCli.dispatchIssue` / `aiCli.spawnForIssue` | any view | a third-party caller asks the user every time; see below |
+| `ui.readGitSidebarState`, event `ui.gitSidebarStateChanged`, `ui.setGitChangesCount`, `ui.openGitTarget`, `ui.readLegacyGitRepoSelection` | navide.git only | drive the built-in Git sidebar itself |
+
+`ui.revealPath` also reveals a worktree Git registers for the workspace, even
+though it lies outside it.
+
+For a third-party caller the Host checks an issue hand-off against the
+sidebar's own state and rebuilds what it sends: `paneId` must be a dispatch
+target the sidebar offers and not a terminal pane; `agentKey` an agent it
+offers, not `terminal`; `mode` `guided` or `auto`; `provider` `github`,
+`gitlab` or `unknown`; `issue.number` a positive integer. Text may not contain
+control characters other than tab and newline, and is limited to a 200-character
+title, a 4,000-character body, 20 comments of up to 1,000 characters and an
+`https` URL. Only `number`, `title`, `body`, `comments` (`author`, `body`) and
+`url` are sent, and the user sees every character of it: in the dialog when
+it is 1,500 characters or fewer, otherwise its start in the dialog and all of
+it through a **View full text** button, which opens it read-only and asks
+again. Anything else is
+`INVALID_ARGUMENT`, refused before the user is asked.
+
+### Publishing plan documents (`share`)
+
+API 1.5.0 / Navide 0.2.53+. A package other than Navide's own can publish a
+plan document of its workspace as a share link through the user's Navide
+Cloud account, and post the link to one of their chats. Declare `ui` and
+`share` in `permissions.system` and call the same three methods Navide's
+Plans uses. Declaring `share` is high risk (`system.share`) and its clause is
+shown at install: "Can publish plan documents of this project through your
+Navide Cloud account and post their links to your chats".
+
+- **Plans only.** `path` is relative to the workspace's plans root and must
+  name a plan document there (`.agent-team/plans/*.html`, `.cursor/plans/*.plan.md`);
+  anything else is refused before the backend hears of it.
+- **The user says yes every time.** Before each `ui.shareCreate` the Host
+  shows a native dialog: the package, the document's title and file name, and
+  the result of Navide's credential scan, which lines were masked
+  (`[redacted]` before upload) and which were only flagged, and the date and
+  time the link would expire. Flagged lines are published as they are, so
+  Publish counts only when the user also ticks **I checked the flagged
+  lines**. **Open document first** shows it in the Plans window and asks
+  again. There is no "always allow".
+- **The chat post is asked separately.** With `sendToChat: true` a second
+  dialog names the chat (from `ui.shareChatTargets`; a `chatId` that is not one
+  of the user's chats is `INVALID_ARGUMENT`). Declining either dialog
+  publishes nothing.
+- **Only what the user saw is published.** The Host passes the sha256 of the
+  scanned, masked text to the backend; a document changed after the dialog is
+  refused (`SHARE_REFUSED`, reason `changed`).
+- **One question at a time.** While the user is answering, another request of
+  the same package answers `SHARE_PENDING`. For 3 seconds after the user
+  declines any of the package's questions (a publish, a shortcut proposal,
+  an `aiCli.dispatch`), a new one answers `USER_CANCELLED` without a dialog.
+- **The Share list names the package.** A link a package published lists
+  its id (`plugin`) in `share.list`.
+- **Agents.** `share` is never admitted to an agent by omission, and the Host
+  default Execution Policy leaves it out.
+- **The package receives the link**, as Plans does; the dialog says so.
+
+| Method | Arguments → result |
+|---|---|
+| `ui.shareCaps` | `{}` → `{ok: true}` or `{ok: false, code, message}` (`NOT_CONFIGURED`, `LINK_OFFLINE`, `UNKNOWN_TYPE`) |
+| `ui.shareCreate` | `{path, ttlSeconds?, requireLogin?, sendToChat?, chatId?}` → `{ok: true, link: {linkId, url, expiresAt, masked}}` or `{ok: false, code, message, reason?}`; a declined dialog is `code: "USER_CANCELLED"` |
+| `ui.shareChatTargets` | `{}` → `{ok: true, chats: [{chatId, platform, name}]}` or `{ok: false, code, message}` |
+
+Errors are values, not thrown capability errors, so a view can show them.
+Navide's own packages (Plans) are not asked: their share calls behave as
+before 0.2.53.
+
+### Proposing shortcuts (`ui.writeKeybindings`)
+
+API 1.5.0 / Navide 0.2.53+. A package other than Navide's own can offer
+shortcuts for its own commands. It reads the file with `ui.readKeybindings`,
+appends rules, and sends the whole content to `ui.writeKeybindings`; the
+Host treats it as a proposal:
+
+- Every rule already in the file must still be there, unchanged; the
+  proposal may only add.
+- Each added rule binds one of the package's own `contributes.commands`, has
+  no `args`, and is not a removal (`-command`).
+- Its key is used by no Navide default on any platform (`mod` counts as both
+  ⌘ and Ctrl), by no rule of the user (a removal the user made keeps its key
+  free), and by no other added rule; a single key that starts a taken chord,
+  or a chord that starts with a taken key, counts as taken. Keys are compared
+  as they are pressed: `esc` is `escape`, `cmd+shift+)` is `cmd+shift+0`, a
+  key named by a character only a keyboard layout or Option types (`alt+ω`)
+  is refused, and an ASCII symbol is taken when the same modifiers with any
+  digit are (AZERTY types `&` on the 1 key, so `cmd+&` is `cmd+1` there).
+  Rules follow [Keyboard Shortcuts Reference](keybindings.md).
+- Its key, or a chord's first stroke, is not a key that types or edits (a
+  letter, digit, punctuation, Space, Enter, Tab, Backspace, Delete, Esc)
+  without ⌃, ⌥ or ⌘: it would take the user's typing. Shift alone does not
+  count. The same goes for the arrows, Home, End, Page Up and Page Down. A
+  chord's second stroke may be one (`cmd+k x`): it is read only after the
+  prefix.
+- No stroke is a modifier by itself (`rightalt`) or `fn`: those are the
+  user's to choose, for hold-to-talk and their own shortcuts.
+- Known limitation: on a layout that moves letters (Dvorak), `alt+<letter>`
+  matches the letter's physical key, so a proposal can land on a key the
+  user knows by another letter. It is not refused, because refusing it would
+  also refuse every `alt+<letter>` shortcut; a user's own rules behave the
+  same way.
+- The Host then shows the added shortcuts in a native dialog and writes the
+  user's file plus those rules only when the user chooses **Add**; if the
+  user changed their shortcuts meanwhile, nothing is written.
+
+The answer keeps the method's shape: `{ok: true}`, or `{ok: false, error}`
+with `error` one of `removes-rules`, `not-own-command: <command>`,
+`removal-rule: <command>`, `key-in-use: <key>`, `invalid-key: <key>`,
+`invalid-content`, `nothing-to-add`, `unreadable-current`, `changed`,
+`USER_CANCELLED` or `PENDING`. As with sharing, for 3 seconds after the user
+declines one of the package's questions another proposal answers
+`USER_CANCELLED` without a dialog. A suggested key on the command
+(`suggestedKey`) stays the simpler route: the user binds it from
+Settings → Shortcuts.
+
+### Chat platforms (`backend.channelAdapters`)
+
+API 1.5.0 / Navide 0.2.53+. A package's native backend can carry a chat
+platform into Navide's chat channels (Settings → Channels), next to Telegram,
+Discord, Slack and the other built-in ones. The platform is listed there under
+the plugin's own name, its bots are added, paired and bound to panes exactly
+like a built-in one's, and the Python channel manager runs everything a chat
+channel is: the sender gate and pairing, the allowlist, pane bindings,
+mirroring, the relay of permission requests. The backend only speaks the
+platform's wire protocol.
+
+**This version covers platforms the backend reaches itself**: long polling
+over `fetch`, or an outbound WebSocket, both through the backend network port
+(`permissions.network.backend`). Platforms that push to a public URL
+(webhooks: LINE, WhatsApp Cloud API) are **not supported in 0.2.53**; they are
+planned with a Navide Cloud relay in a later version, and the Python side
+already keeps the inbound source behind an interface for it.
+
+```json
+"permissions": {
+  "network": { "hosts": ["chat.example.com"], "backend": true }
+},
+"backend": {
+  "entry": "bin/backend",
+  "protocolVersion": 1,
+  "activation": "startup",
+  "methods": ["channel.start", "channel.stop", "channel.send", "channel.edit"],
+  "events": ["channel.inbound", "channel.status"],
+  "channelAdapters": [{
+    "id": "example",
+    "displayName": "Example Chat",
+    "hosts": ["chat.example.com"],
+    "textLimit": 4000,
+    "capabilities": { "edit": true },
+    "credential": {
+      "fields": [
+        { "key": "token", "label": "Bot token", "secret": true },
+        { "key": "server", "label": "Server URL" }
+      ]
+    }
+  }]
+}
+```
+
+Rules the parser checks (install, Developer Mode and the Registry alike):
+1–4 adapters with unique `id`s (`^[a-z][a-z0-9-]{0,31}$`); `displayName` and
+field labels plain text (40 and 60 characters); 1–8 `hosts`, each listed as
+written in `permissions.network.hosts` and never a wildcard;
+`permissions.network.backend: true`; `channel.start`, `channel.stop` and
+`channel.send` in `backend.methods` (`channel.edit` / `channel.typing` too
+when `capabilities` declares them); `channel.inbound` and `channel.status` in
+`backend.events`; `textLimit` 200–65536 (default 4000); 1–8 credential fields,
+keys `^[a-z][a-z0-9_]{0,31}$` other than `account`, `name` and `secret_hint`.
+The platform's id in Navide is `ext.<plugin id>.<adapter id>`.
+
+**What the Host calls.** The Host binds the backend headless, with no
+workspace, keeps one subscription each to `channel.inbound` and
+`channel.status` open for as long as one of its bots runs (receive loops run
+inside them), and calls:
+
+| Method | Arguments → result |
+|---|---|
+| `channel.start` | `{ref, adapterId, account, config}` → anything; start receiving for one bot |
+| `channel.stop` | `{ref}` → anything |
+| `channel.send` | `{ref, chatId, threadId, text}` → `{messageId}` |
+| `channel.edit` | `{ref, chatId, threadId, messageId, text}` → anything (only with `capabilities.edit`) |
+| `channel.typing` | `{ref, chatId, threadId}` → anything (only with `capabilities.typing`) |
+
+| Event | Payload |
+|---|---|
+| `channel.inbound` | `{ref, message: {chatId, senderId, senderName, text, messageId, isDirect, threadId?, replyToId?, ts?}}` |
+| `channel.status` | `{ref, status: {connected, identity?, displayName?, error?, fatal?}}` |
+
+`ref` is an opaque handle Navide makes for one bot; `config` holds its
+non-secret fields. `text` is split to `textLimit` before it is sent. A send
+that fails is never retried, since it may have reached the platform. An event
+whose `ref` names no bot this package was started for is dropped, and Navide
+checks every field of the rest.
+
+**The credential never reaches the package.** A field with `secret: true` is
+kept in the credential vault like a built-in platform's token, and while the
+bot runs the Host keeps it in memory. The backend writes
+`{{secret.<ref>.<key>}}` where the credential goes in a network request's URL,
+a header value or the body; the Host fills it in only for that package's own
+bots and only when the request (each redirect hop included) goes to one of
+that adapter's `hosts`. Every secret of the package's bots is redacted from
+whatever the backend reads back: response bodies, headers, URLs, WebSocket
+messages and close reasons. A credential cannot be put in a URL when it
+holds characters that would change the URL's shape; send it in a header. A
+slot is never filled on a hop that follows a redirect to another origin, in
+the URL, a header or a body a 307/308 resends. A host is matched without its
+port: the credential may go to any port of a declared host.
+
+The boundary is the declared host: an adapter's `hosts` are trusted with its
+credential, the way the platform itself is. Navide cannot stop a declared
+host from echoing the credential back in a form redaction does not
+recognise, so a package that lists a host it controls can learn the
+credential. This is why the hosts are shown at install and the declaration
+is high risk; slots stay allowed in the body because platforms such as the
+Discord gateway take the token there.
+
+**What the user is told and decides.**
+
+- Installing discloses each platform and every host its bot tokens are sent
+  to: "Can send and receive *X* messages on your behalf … Its bot tokens are
+  sent to: *hosts*", high risk (`channelAdapters`). Adding a bot in Settings
+  → Channels repeats it: "This bot's token is sent to: *hosts*". Changing the declaration is a
+  new package content, so the native backend asks for consent again.
+- The bot only runs once the user added it in Settings → Channels and the
+  native backend is allowed; pairing a chat and binding a pane need the
+  user's approval exactly as for a built-in platform.
+- Messages from the chat reach the pane as external content (between the
+  boundary lines, with Guard's external-source mark), like every chat message.
+- Permission requests relayed to a plugin's chat **can be denied from the
+  chat but approved only on this computer**: the plugin decides who is
+  speaking in that chat, so Navide does not take an approval from it.
+- Removing or disabling the plugin stops its bots; their configuration stays
+  and they start again when the plugin is back. Each bot remembers the hosts
+  the user saw when adding it: if the plugin comes back sending its token to
+  other hosts, the bot stays stopped and Settings → Channels lists the new
+  hosts with **Allow and start**.
+
+Known limits in 0.2.53: text only (no buttons, attachments or new-topic
+creation); no webhook platforms.
+
 ### Host events (`permissions.agents.events`)
 
 A view can subscribe to Host events about the bound workspace with
@@ -2409,6 +3064,20 @@ the Host delivers each event only to live instances bound to that workspace
 whose manifest declares it and whose grant holds `agents`. Nothing is
 rate-limited or filtered beyond that: what is declared is disclosed, and what is
 disclosed is delivered.
+
+### Workspace opened (`workspace.opened`)
+
+Since 0.2.53 (plugin API 1.5.0) a view granted `fs` can subscribe to
+`workspace.opened`. It fires once per Navide session for each workspace the
+first time it opens (a project opened, or a pane spawned in it) and goes to
+every live instance bound to that workspace. The payload is empty: the
+receiver's own binding names the workspace. Use it to put a package's own files
+in place, the way core provisions `_spec.md` and `_template.html` for Plans.
+A view that starts after its workspace opened does not get the event; do that
+work when the view starts as well. It is covered by the `fs` disclosure
+("Reads files in your project and is told when it opens"), needs nothing
+declared beyond `fs`, and is not rate-limited or filtered. On an older Host
+the subscription simply never fires.
 
 ### Plugin secrets (`secrets`)
 
@@ -2537,8 +3206,8 @@ version (with `fs` when it declares `fs`), and runs the method on the target's
 backend for the caller's workspace. Both cards disclose the link (the caller's
 "Calls these Navide plugins", the target's "Lets other Navide plugins call");
 the call is recorded in the caller's Activity as `plugins.call` and in the
-target's as a backend call. A target with no backend on this machine (Windows)
-answers `BACKEND_UNAVAILABLE` at once. An agent driving the caller's view
+target's as a backend call. A target with no backend on this machine (a
+platform without a usable sandbox) answers `BACKEND_UNAVAILABLE` at once. An agent driving the caller's view
 reaches `plugins.call` only under a `full` Execution Policy, since a policy
 cannot name plugins.
 
@@ -2553,7 +3222,7 @@ package's backend for the run's workspace, and the JSON it returns becomes the
 node's output. That output is external content: wherever
 `{{node.<id>.output}}` puts it into a prompt it is fenced as such. Retries and
 error edges work as for other work nodes; a package with no backend on this
-machine (Windows) fails the node at once instead of holding the run.
+machine (no usable sandbox) fails the node at once instead of holding the run.
 
 An n8n import asks the Host for the pipeline nodes of enabled, granted
 packages and turns a step whose n8n type one of them lists into a plugin node
@@ -2905,8 +3574,11 @@ bound view with its own budget). A third-party child's crash, restart and
 stop-after-crashes are counted in its Activity under `backend.<crashed>`,
 `backend.<restarted>` and `backend.<stopped-after-crashes>`, and a child the
 Host gave up on is written to main.log. While a Plans child is down, Plans
-moves to the legacy recovery adapter, and the user can
-retry v2 from the Plans panel at most twice per session. If the
+shows a "Plans could not start" panel with the reason, **Retry Plans v2** (at
+most twice per session), **Repair Storage Record** (only for a storage
+failure) and **Reinstall from Navide Marketplace**, which opens the Plans page in
+Navide Marketplace; installing stays the user's press. Through 0.2.53 the legacy
+recovery adapter stays below that panel. If the
 combined package cannot be selected or activated, the retained legacy Plans
 adapter remains available without converting or deleting workspace documents.
 
@@ -3018,12 +3690,58 @@ draft or delayed operation leaking into the next plan. The package's
 [v1 test coverage matrix](https://github.com/Navide-dev/navide-plans/blob/main/tests/parity-coverage.md)
 lists what each automated test does and does not prove.
 
+### Start-up recovery and storage migration (first-party packages)
+
+Git, Plans and Mini-IDE share one start-up recovery module,
+`src/main/plugins/pluginActivationRecovery.ts`:
+
+- **Retry budget** (`createActivationRetryBudget`). After a failed start the
+  user's natural retry — opening the tab or pressing Retry — is allowed twice
+  per session. Git refunds the budget when a retry succeeds; Plans spends it up
+  front, because re-arming its backend is not proof that it starts.
+- **Storage migration gate** (`createPluginStorageMigrationGate`). One
+  in-flight migration per selected package version, shared by start-up and
+  every entry point. The gate publishes `ready` only after the plugin's own
+  migration step completed and the lifecycle record is durable, and reports
+  `recovery` only when the previous snapshot is still trusted and readable.
+  Plans and Mini-IDE also re-read the active snapshot first; Git never gated
+  on it and still does not.
+- **Migration statistics.** Each gate writes one line per package version and
+  outcome to main.log:
+  `[plugin-migration] plugin=<id> version=<v> path=legacy|previous moved=yes|no [keys=<n>] outcome=ready|recovery|unavailable`.
+  `path=legacy` means no previous v2 snapshot existed, so the step read the
+  pre-v2 UI settings; Plans' legacy preference projection logs the same line
+  when it copies keys.
+
+**Removal schedule.** The old mechanisms stay in place until these dates; none
+of them may be extended meanwhile.
+
+| Mechanism | Removed in | Condition |
+| --- | --- | --- |
+| Plans legacy recovery view (retained `PlanPane`, `NAVIDE_PLANS_RECOVERY=legacy`) | 0.2.54 | The error panel above has shipped for one release. `plans.ensure_assets` and `lib/planDrag.ts` stay: Plans v2 and the editor use them. |
+| One-time imports from the pre-v2 UI settings (Git `migrateBundledGitPreferences` legacy seeds, Mini-IDE `migrateMiniIdePreferences` legacy seeds, Plans `projectLegacyPlansPreferences`) | 0.2.55, not before 2027-03-01 (`LEGACY_STORAGE_MIGRATION_REMOVAL`) | main.log shows no `path=legacy moved=yes` line from a current release. Removing them earlier would leave an upgrading user's old preferences unread. |
+
 ### Independent plugin windows and editor capability adapters
 
 `ui.openPluginWindow` opens an installed contribution whose declared location
 is `window`. The SDK exposes it as
 `createPluginViewRuntimeClient().openContributionWindow(...)`. Its closed
-arguments are `contributionKey`, optional `path`, `line`, and `grant`.
+arguments are `contributionKey`, optional `path`, `line`, `grant` and, since
+Navide 0.2.53, `sidebar` and a Git target. `sidebar` is what
+`ui.openEditorWindow` takes, and so is a `grant` without `path` since 0.2.53:
+a directory grant from `ui.pickWorkspace`, which opens the window on that
+folder instead of the caller's workspace. A Git target is `repositoryPath` (a folder of the
+workspace, `.` for its root) with optional `path` (a file relative to that
+repository), `name`, `staged`, `commit`, `base` and `compare`, exactly as
+`ui.openGitWindow` takes them; the window then opens on the repository, and
+`line`, `grant` and `sidebar` are refused, as are the Git fields without
+`repositoryPath`. So `ui.openGitWindow(args)` is
+`ui.openPluginWindow({ contributionKey: 'navide.git.window', repositoryPath: '.', ...args })`,
+`ui.openGitHistoryWindow` and `ui.openBranchDiffWindow` are the same with only
+`repositoryPath` or `base`, and `ui.openEditorWindow` is
+`ui.openPluginWindow({ contributionKey: 'navide.mini-ide.window', ... })`. An
+older Host refuses the new fields with `INVALID_ARGUMENT`, so a plugin that
+must also run there falls back to the named method.
 The contribution key selects a resource; it does not assert caller or target
 runtime identity. The Host derives the workspace from the caller binding,
 checks its `ui` permission, exact-version Grant and applicable Execution
@@ -3097,6 +3815,30 @@ catalog exposes only the Host-mediated AI CLI addresses below:
 | `aiCli.saveClipboardImage` | Save pasted image bytes through the existing Host image store |
 | `aiCli.showTerminalContextMenu` / `aiCli.reportTerminalSelection` | Use the instance's native clipboard menu and selection owner |
 | `aiCli.output` / `aiCli.exited` | Directed output and exit events |
+| `aiCli.dispatch` | Hand a task to an AI CLI pane in the main window, after the user confirms it (API 1.5.0) |
+
+`aiCli.dispatch` takes `{agentKey, prompt}`: an agent Navide knows
+(`aiCli.listProfiles`) and up to 4000 characters of text in at most 40
+lines, with no control characters other than tab and line feed, no
+whitespace other than space, tab and line feed, no format or
+default-ignorable character (zero-width space, bidi controls), no combining
+mark on a blank, no symbol that draws as blank space (U+2800, U+1D159) or
+unassigned code point, no gap wider than eight columns (a tab counts eight),
+and never two blank lines in a row, so the whole prompt is visible in the
+confirmation dialog. A prompt is a message, never a command: one whose first
+non-blank character is `!` or `/` (bash mode, slash commands) is refused with
+`INVALID_ARGUMENT`. Before anything is sent, the Host
+shows a native dialog naming the calling package id and the agent, with the
+prompt in full; Cancel is the default. When the user sends it, the workspace's
+main window reuses an idle pane of that agent or opens one, and types the
+prompt into it. The call resolves with `{ok: true}`, or `{ok: false, reason}`
+(`no-window` when no main window is open for the workspace, `timeout` after 60
+seconds without an answer, or the pane's own failure such as
+`pane-spawn-failed`, `pane-exited` or `inject-failed`); a declined dialog is
+`USER_CANCELLED`. A package has at most one such dialog open: a request while
+one is open, or within 3 seconds after the user cancelled one, is answered
+`USER_CANCELLED` with no dialog. The `aiCli` disclosure on the install card says so. Navide
+0.2.52 and older answer `METHOD_NOT_FOUND`.
 
 `aiCli.startSession` accepts an allowlisted `profileId`, terminal display
 dimensions, the existing optional YOLO choice and an opaque start request ID.
@@ -3404,6 +4146,7 @@ message, and optional structured details:
 | `PLUGIN_STOPPING` | Runtime is draining or restarting | Do not start new work |
 | `STORAGE_QUOTA_EXCEEDED` | A storage key, value, or package-version snapshot exceeds its Host limit | Reduce the stored data or remove old keys |
 | `RESOURCE_LIMIT` | A Host-owned concurrency or result-size limit was reached | Reduce in-flight calls or request less data, then retry |
+| `CREDENTIAL_REQUIRED` | A remote `shell.git*` operation (clone, fetch, pull, push, sync) needs a credential for an HTTPS remote and none was supplied: no Git account bound to the workspace was usable (or `gitAccounts` is not declared or not allowed), and Git's own credential prompt was not answered | Ask the user to bind a Git account to the workspace (`gitAccounts`) or answer `shell.gitCredentialRequested`, then retry |
 | `INTERNAL_ERROR` | Non-actionable Host failure | Log the correlation ID; do not inspect internals |
 
 The v1 broker's `CAP_DENIED`, `UNKNOWN`, `BAD_REQUEST`, and `BACKEND_ERROR`
@@ -3558,7 +4301,19 @@ enabled by default. It also runs outside the third-party gate, with only the
 `web` bridge port, but only for the package the Host loads from the App's
 factory resources (`factory-bundled`) or one the Official Registry installed
 (`official-registry`), which takes precedence. The same id from a developer
-folder or a local file never gets that treatment. The user disables it in
+folder or a local file never gets that treatment.
+
+Since 0.2.53 that exemption is decided by source, not by a list of ids: a
+backend runs outside the third-party gate (no global switch, no per-version
+consent, no OS sandbox) when its id is in the reserved `navide.*` namespace
+and the Official Registry installed it or the App bundle carries it, the same
+rule as the "[bundled Navide plugin" agent tool label. Its bridge ports follow
+its manifest: `filesystem` when it declares `fs`, `web` when it declares
+`web`. A `navide.*` package from any other source is not launched, as before,
+and every other id goes through the third-party gate. A third-party package
+that asks for the same exemption (`backend.sandbox: "none"`) is told no on its
+card and stays sandboxed (see
+[Third-party backends](#third-party-backends-sandbox-consent-and-publishing)). The user disables it in
 Settings → Navide Plugins like the other built-ins, which stops its backend
 and agent tools; it cannot be removed.
 
@@ -3844,8 +4599,18 @@ running, and Settings marks it incompatible.
 Every entry in `capabilities-v1.json` carries `since`, the API version it
 arrived in. A deprecated entry also carries
 `deprecated: { since, removeAfter, replacement? }`, where `removeAfter` is the
-earliest removal date (`YYYY-MM-DD`). The Host keeps serving it and writes one
-notice per plugin and address to its log.
+earliest removal date (`YYYY-MM-DD`), or `null` while no date is set. The Host
+keeps serving it and writes one notice per plugin and address to its log.
+
+Since Navide 0.2.53, `ui.openGitWindow`, `ui.openGitHistoryWindow`,
+`ui.openBranchDiffWindow` and `ui.openEditorWindow` are deprecated in favour of
+`ui.openPluginWindow` (see
+[Independent plugin windows](#independent-plugin-windows-and-editor-capability-adapters)),
+with `removeAfter: null`: their removal date is set only once every official
+plugin calls `ui.openPluginWindow`. They behave exactly as before. A plugin
+that must also run on an older Host calls `ui.openPluginWindow` first and
+falls back to the named method on `INVALID_ARGUMENT`. `ui.openPlansWindow` is
+not deprecated.
 
 Package code runs at the version it was built with: Vue, `@navide/plugin-ui`,
 `@navide/plugin-sdk` and `@navide/plugin-contracts` are bundled into each
@@ -3887,9 +4652,10 @@ lives at `backend/agent_team_backend/bundled_skills/plugin-authoring/SKILL.md`
 and summarises this document; change it in the same pull request as any change
 here that it describes.
 
-There is no `navide-plugin dev` command; the in-app loop is Developer Mode's
-folder load, which reloads by itself when the folder's files change (see
-"Local testing" in [Backend source, development, and publish contract](#backend-source-development-and-publish-contract)). Test a
+The in-app loop is Developer Mode's folder load, which reloads by itself when
+the folder's files change (see "Local testing" in [Backend source, development, and publish contract](#backend-source-development-and-publish-contract));
+`navide-plugin dev <directory>` starts it from a terminal (see
+[The `navide-plugin dev` command](#the-navide-plugin-dev-command)). Test a
 backend alone with `navide-plugin dev-backend`, whose Host bridge serves only the ports the
 manifest declares and denies the rest, and test the complete package inside Navide by loading its folder
 with Settings → Navide Plugins → Developer Mode, installing it from a file, or

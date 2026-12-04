@@ -254,3 +254,77 @@ async def test_an_open_push_is_checked_before_anyone_hears_of_it(monkeypatch, br
     else:
         [event] = opened
         assert event["openCount"] is None and event["openedAt"] is None
+
+
+async def test_preview_reports_what_would_be_published_without_reaching_the_server(home, server) -> None:
+    session = FakeSession()
+    path = _plan(home, f"<p>{GHP}</p>")
+    await ws_handlers.share_preview(session, "1", "share.preview", {"path": str(path)})
+
+    reply = session.reply
+    assert reply["ok"], reply
+    body = reply["payload"]
+    assert body["fileName"] == path.name
+    assert body["findings"] == [{"line": 2, "category": "github-token", "action": "masked"}]
+    assert GHP not in json.dumps(body)
+    assert len(body["sha256"]) == 64
+    assert server.calls == []
+
+
+async def test_preview_says_why_a_path_is_refused(home, server) -> None:
+    session = FakeSession()
+    await ws_handlers.share_preview(session, "1", "share.preview", {"path": str(home / "nope.html")})
+    assert session.reply["ok"] is False
+    assert session.reply["error"]["code"] == "SHARE_REFUSED"
+
+
+async def test_create_refuses_a_file_that_changed_since_its_preview(ring, home, server, broadcasts) -> None:
+    path = _plan(home, "<p>first</p>")
+    preview = FakeSession()
+    await ws_handlers.share_preview(preview, "1", "share.preview", {"path": str(path)})
+    confirmed = preview.reply["payload"]["sha256"]
+
+    path.write_text(path.read_text(encoding="utf-8").replace("first", "second"), encoding="utf-8")
+    session = FakeSession()
+    await ws_handlers.share_create(session, "2", "share.create", {"path": str(path), "expectSha256": confirmed})
+    assert session.reply["ok"] is False
+    assert session.reply["error"]["details"]["reason"] == share_links.CHANGED_SINCE_PREVIEW_CODE
+    assert broadcasts == []
+
+
+async def test_create_publishes_the_file_its_preview_confirmed(ring, home, server, broadcasts) -> None:
+    path = _plan(home, "<p>same</p>")
+    preview = FakeSession()
+    await ws_handlers.share_preview(preview, "1", "share.preview", {"path": str(path)})
+    session = FakeSession()
+    await ws_handlers.share_create(
+        session, "2", "share.create", {"path": str(path), "expectSha256": preview.reply["payload"]["sha256"]},
+    )
+    assert session.reply["ok"], session.reply
+
+
+async def test_preview_names_how_long_the_link_would_last(home, server) -> None:
+    path = _plan(home, "<p/>")
+    session = FakeSession()
+    await ws_handlers.share_preview(session, "1", "share.preview", {"path": str(path), "ttlSeconds": 3600})
+    assert session.reply["payload"]["ttlSeconds"] == 3600
+    default = FakeSession()
+    await ws_handlers.share_preview(default, "2", "share.preview", {"path": str(path)})
+    assert default.reply["payload"]["ttlSeconds"] == share_links.KINDS["plan"].ttl_days * 86400
+    refused = FakeSession()
+    await ws_handlers.share_preview(refused, "3", "share.preview", {"path": str(path), "ttlSeconds": 5})
+    assert refused.reply["error"]["details"]["reason"] == "ttl"
+
+
+async def test_a_plugin_publish_is_listed_under_that_plugin(ring, home, server, broadcasts) -> None:
+    created = FakeSession()
+    await ws_handlers.share_create(
+        created, "1", "share.create", {"path": str(_plan(home, "<p/>")), "createdByPlugin": "acme.share"},
+    )
+    assert created.reply["payload"]["plugin"] == "acme.share"
+    assert broadcasts[0]["payload"]["plugin"] == "acme.share"
+    await ws_handlers.share_create(FakeSession(), "2", "share.create", {"path": str(_plan(home, "<p>2</p>"))})
+    session = FakeSession()
+    await ws_handlers.share_list(session, "3", "share.list", {})
+    plugins = sorted(row["plugin"] for row in session.reply["payload"]["links"])
+    assert plugins == ["", "acme.share"]

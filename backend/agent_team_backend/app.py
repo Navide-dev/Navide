@@ -140,7 +140,7 @@ from . import server_link
 from . import channels
 from . import editor_service
 from . import onboarding_deps
-from . import plan_history
+from . import plan_history, plan_history_migration
 from .plugins import wiring as plugin_wiring
 from .plugins.host import PluginHost
 from . import ws_handlers
@@ -754,6 +754,26 @@ def plans_plugin_disabled() -> bool:
     return "navide.plans" in host_disabled_plugins()
 
 
+#: Plans duties core performs until a first-party Plans package takes them
+#: over: ``plans.provisioning`` (``_spec.md``/``_template.html`` at workspace
+#: open) and ``plans.history`` (the filesystem-driven version snapshots).
+PLANS_HANDOFF_DUTIES = frozenset({"plans.provisioning", "plans.history"})
+
+
+def plans_handoff_claimed(duty: str) -> bool:
+    """Whether the running Plans package took ``duty`` over.
+
+    Only an authenticated Host session can say so, and the Host reports a duty
+    only for a running ``navide.plans`` package from the Official Registry or
+    the App bundle that declares it in ``backend.provides`` (see
+    frontendPluginManager.plansHandoff). With no Host session, or a Plans
+    backend that is not up, core does the work itself, as it always has."""
+    return any(
+        not session.dead and session.host_authenticated and duty in session.plans_handoff
+        for session in list(_SESSIONS)
+    )
+
+
 def navide_window_proof_matches(challenge: str, proof: Any) -> bool:
     """Whether `proof` answers this connection's window challenge: main
     returns HMAC-SHA256(host token, "navide-window/v2\\0" + challenge) to its
@@ -844,6 +864,8 @@ class Session:
         self.plans_backend_v2 = False
         # Built-in Navide plugins the user disabled, as the Host registered them.
         self.disabled_plugins: frozenset[str] = frozenset()
+        # Plans duties a first-party Plans package took over (plans_handoff).
+        self.plans_handoff: frozenset[str] = frozenset()
         # Set by `ui.invoke.ready`: only a main window runs the UI action bus,
         # while plugin, editor and manager windows share this server and never
         # answer a ui.invoke.request. unicast_any picks among these alone, the
@@ -1093,7 +1115,9 @@ async def _broadcast_plans_changed(ws_path: str) -> None:
     try:
         # Snapshots are plan-document writes (`.history/`); none while the user
         # has Plans disabled. The change is still announced.
-        if not plans_plugin_disabled():
+        if not plans_plugin_disabled() and not await asyncio.to_thread(
+            plan_history_migration.plugin_owns_history, ws_path
+        ):
             await asyncio.to_thread(plan_history.snapshot_plans, ws_path)
     except Exception as err:  # noqa: BLE001
         log.warning("plan snapshot scan failed for %s: %s", ws_path, err)
@@ -3062,8 +3086,11 @@ def _register_workspace_and_backfill(workspace_path: str) -> None:
     # Provision plan-document infrastructure (_spec.md + _template.html) into
     # <workspace>/.agent-team/plans/. Idempotent, never overwrites, never
     # raises — see plan_provisioning. Not while the user has Plans disabled.
-    if not plans_plugin_disabled():
+    if not plans_plugin_disabled() and not plans_handoff_claimed("plans.provisioning"):
         ensure_plan_assets(workspace_path)
+    plugin_host_events.on_workspace_opened(workspace_path)
+    # Read-only history statistics, once per workspace, off this thread.
+    plan_history_migration.survey_on_open(workspace_path)
     # Start watching for disk changes here rather than waiting for the GitPane's
     # first `git.status`: the watcher is the only catch-all writer of the
     # preview record, and until this call it never saw a workspace nobody had
@@ -3563,6 +3590,17 @@ async def _start_log_watcher() -> None:
     except Exception as err:  # noqa: BLE001
         log.warning("plugin host startup failed: %s", err)
 
+    # Core Shipped Log and Skills, right after the Plans tools so tools/list
+    # keeps its order, and before the server starts for the same reason as
+    # above. Each one's failure is isolated inside builtin_features.
+    from . import builtin_features
+
+    try:
+        await asyncio.to_thread(builtin_features.activate)
+        await asyncio.to_thread(builtin_features.install_mcp_tools, mcp_server.server)
+    except Exception as err:  # noqa: BLE001
+        log.warning("core feature startup failed: %s", err)
+
     # The CLI hooks pass (see above), after the plugins: Copilot's hooks ride
     # on the pane shims the skills plugin builds (copilot_hooks), and fall
     # back to the shared file when that plugin is not running.
@@ -3744,6 +3782,15 @@ async def _stop_log_watcher() -> None:
     _log_watcher = None
     _git_watcher = None
     _credential_watcher = None
+
+
+@app.on_event("shutdown")
+async def _stop_builtin_features() -> None:
+    """Stop the core skills wiring (builtin_features), as the plugin host's
+    shutdown stopped it while Skills was a built-in plugin."""
+    from . import builtin_features
+
+    builtin_features.deactivate()
 
 
 def _default_pool_reading(loop: asyncio.AbstractEventLoop) -> dict[str, int]:
@@ -3981,7 +4028,7 @@ _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 
 def _is_shell_tool(payload: dict) -> bool:
     """Whether a tool-result payload is of a tool the Shipped Log reads."""
-    from .plugins.builtin.navide_shipped_log import deploy_detect
+    from .shipped_log import deploy_detect
 
     return str(payload.get("tool_name") or "") in deploy_detect.SHELL_TOOLS
 
@@ -3989,7 +4036,7 @@ def _is_shell_tool(payload: dict) -> bool:
 def _note_ship_detection(vendor: str, pane_id: str, ws_path: str, event_kind: str, payload: dict) -> int | None:
     """Hand a tool result to the Shipped Log's deploy-command detector, unless
     the user turned the plugin off. Returns the recorded row id or None."""
-    from .plugins.builtin.navide_shipped_log import deploy_detect
+    from .shipped_log import deploy_detect
 
     if deploy_detect.PLUGIN_ID in host_disabled_plugins():
         return None

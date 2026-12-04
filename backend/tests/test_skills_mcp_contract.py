@@ -10,7 +10,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from agent_team_backend import agent_messaging, native_skills, skills_approvals, skills_events
 from agent_team_backend import app as backend_app
 from agent_team_backend.mcp_server import wiring
-from agent_team_backend.plugins.builtin.navide_skills import skills_tools
+from agent_team_backend.skills import skills_tools
 from agent_team_backend.skills_store import SkillsStore
 
 

@@ -1944,4 +1944,6 @@ SPEC = VendorSpec(
     # handler needs for a read-modify-write of that file, and the master stays
     # open across it because a HUP mid-write is the same lost entry.
     shutdown=ShutdownSpec(graceful=True, grace_s=3.0, defer_master_close=True),
+    # tools/list_changed: grade A, 2.1.335: a fake streamable-HTTP server saw a second tools/list right after the notification (plan 0-2-53_5cd18e P2).
+    mcp_tools_list_changed=True,
 )

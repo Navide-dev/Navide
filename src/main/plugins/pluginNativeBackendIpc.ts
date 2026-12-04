@@ -148,6 +148,14 @@ export function registerNativeBackendIpc(
     }
     return controller.answerResourceNotice(id, choice)
   })
+  // G8: the separate switch for the `web` Bridge port of one package.
+  handle('plugins:nativeBackends:setWebPort', async (event, args) => {
+    assertAuthorized(event)
+    const { id, allowed } = record(args)
+    if (typeof allowed !== 'boolean') throw new Error('invalid web port answer')
+    await controller.setWebPort(specFor(id).pluginId, allowed)
+    return overview()
+  })
   handle('plugins:nativeBackends:revokeWorkspaceWrite', async (event, args) => {
     assertAuthorized(event)
     const { id, workspacePath } = record(args)

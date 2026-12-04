@@ -5,6 +5,7 @@ import { isEngineCompatible } from './pluginEngineCompat'
 import {
   OFFICIAL_PLUGIN_VERSIONS,
   REGISTRY_SOURCED_OFFICIAL_PLUGINS,
+  gitPluginUsesPrivateBridge,
   officialPluginVersion,
   supersedingBundledVersions,
 } from './officialPluginVersions'
@@ -45,6 +46,17 @@ describe('OFFICIAL_PLUGIN_VERSIONS', () => {
     expect(isEngineCompatible(manifest.engines?.navide, appVersion)).toBe(true)
   })
 
+  it('matches official-plugins.lock.json, which fixes the bytes the installer bundles', () => {
+    const lock = readJson('official-plugins.lock.json')
+    expect(Object.keys(lock.plugins).sort()).toEqual([...REGISTRY_SOURCED_OFFICIAL_PLUGINS].sort())
+    for (const id of REGISTRY_SOURCED_OFFICIAL_PLUGINS) {
+      expect(lock.plugins[id].version).toBe(OFFICIAL_PLUGIN_VERSIONS[id])
+      const digests = Object.values(lock.plugins[id].artifacts)
+      expect(digests.length).toBeGreaterThan(0)
+      for (const digest of digests) expect(digest).toMatch(/^[0-9a-f]{64}$/)
+    }
+  })
+
   it('refuses an id the App does not bundle', () => {
     expect(() => officialPluginVersion('navide.unknown')).toThrow(/not an App-bundled plugin/)
   })
@@ -66,5 +78,17 @@ describe('supersedingBundledVersions', () => {
     const versions = supersedingBundledVersions({ ...none, plansRecoveryForced: true })
     expect(versions).not.toHaveProperty('navide.plans')
     expect(versions).toHaveProperty('navide.git')
+  })
+})
+
+describe('gitPluginUsesPrivateBridge', () => {
+  it('keeps the private bridge below 1.1.0 and for an unparsable version', () => {
+    expect(gitPluginUsesPrivateBridge('1.0.11')).toBe(true)
+    expect(gitPluginUsesPrivateBridge('0.9.0')).toBe(true)
+    expect(gitPluginUsesPrivateBridge('garbage')).toBe(true)
+    expect(gitPluginUsesPrivateBridge(undefined)).toBe(true)
+    expect(gitPluginUsesPrivateBridge('1.1.0')).toBe(false)
+    expect(gitPluginUsesPrivateBridge('1.1.0-beta.1')).toBe(false)
+    expect(gitPluginUsesPrivateBridge('2.0.0')).toBe(false)
   })
 })

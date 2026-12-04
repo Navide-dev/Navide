@@ -140,6 +140,24 @@ const siteRows = computed<SiteRow[]>(() => {
 
 const clauses = computed(() => (props.disclosure ? disclosureClauses(t, locale.value, props.disclosure) : []))
 
+/** G8: a native backend that declares `web` drives the package's browser
+ *  views itself, with the user's site sign-ins. Card text only: the signed
+ *  summary is unchanged, so earlier signatures still match. */
+const backendDrivesWeb = computed(() =>
+  Boolean(props.disclosure?.nativeBackend && props.disclosure.permissions.system.includes('web'))
+)
+/** G8 M1: with `fs` too, the backend can upload files of the workspace it is
+ *  opened in to websites. */
+const backendUploadsFiles = computed(() =>
+  backendDrivesWeb.value && Boolean(props.disclosure?.permissions.system.includes('fs'))
+)
+/** G8: a third-party package asked to run its backend outside the sandbox.
+ *  Navide grants that only to official `navide.*` packages; this one stays
+ *  sandboxed, and the card says so prominently. */
+const sandboxRequestRefused = computed(() =>
+  props.disclosure?.backendSandbox === 'none' && !props.disclosure.plugin.id.startsWith('navide.')
+)
+
 /** F1 on #360: "verified" names only what prepareInstall checked; without a
  *  scan report there is no scan signature to speak of. */
 const provenance = computed(() =>
@@ -208,6 +226,17 @@ const facts = computed(() => {
       </p>
       <PluginDisclosureSummary :disclosure="disclosure" :scan="scan" :as-list="summaryAsList" />
 
+      <div v-if="sandboxRequestRefused" class="nv-disclosure-warning nv-disclosure-sandbox-request" role="alert">
+        <h5>{{ $t('pluginDisclosure.sandboxRequest.heading') }}</h5>
+        <p>{{ $t('pluginDisclosure.sandboxRequest.body') }}</p>
+      </div>
+      <p v-if="backendDrivesWeb" class="nv-disclosure-warning nv-disclosure-backend-web">
+        {{ $t('pluginDisclosure.backendWeb') }}
+      </p>
+      <p v-if="backendUploadsFiles" class="nv-disclosure-warning nv-disclosure-backend-upload">
+        {{ $t('pluginDisclosure.backendWebUpload') }}
+      </p>
+
       <div v-if="comparison?.undeclared.length" class="nv-disclosure-undeclared" role="alert">
         <h5>{{ $t('pluginDisclosure.undeclaredHeading') }}</h5>
         <p class="nv-disclosure-undeclared-intro">{{ $t('pluginDisclosure.undeclaredIntro') }}</p>
@@ -253,6 +282,11 @@ const facts = computed(() => {
         </template>
       </details>
 
+      <details v-if="disclosure.agentInstructions" open class="nv-disclosure-agent-instructions">
+        <summary>{{ $t('pluginDisclosure.agentInstructions.heading') }}</summary>
+        <p class="nv-disclosure-agent-instructions-intro">{{ $t('pluginDisclosure.agentInstructions.intro') }}</p>
+        <pre class="nv-disclosure-agent-instructions-text">{{ revealInvisibleText(disclosure.agentInstructions) }}</pre>
+      </details>
 
       <p class="nv-disclosure-limits">
         <template v-if="coverageSentence">
@@ -300,6 +334,22 @@ const facts = computed(() => {
 .nv-disclosure-undeclared h5 {
   margin: 0;
 }
+.nv-disclosure-warning {
+  margin: 0;
+  border-left: 3px solid var(--warning-fg);
+  color: var(--warning-fg);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+.nv-disclosure-warning h5,
+.nv-disclosure-warning p {
+  margin: 0;
+}
+.nv-disclosure-warning h5 + p {
+  margin-top: 2px;
+  font-weight: 400;
+}
 .nv-disclosure-undeclared-intro {
   margin: 2px 0 4px;
 }
@@ -335,6 +385,21 @@ const facts = computed(() => {
 .nv-disclosure-site-where,
 .nv-disclosure-site-hidden {
   color: var(--text-secondary);
+}
+.nv-disclosure-agent-instructions-intro {
+  margin: 2px 0 4px;
+  color: var(--text-secondary);
+}
+.nv-disclosure-agent-instructions-text {
+  margin: 0;
+  max-height: 12em;
+  overflow: auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-2xs);
 }
 .nv-disclosure-limits {
   margin: var(--space-2) 0 0;

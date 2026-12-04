@@ -21,7 +21,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from . import audit, cloud_assertion, cloud_auth, host_routing, qualification, ratings, reports, review
+from . import audit, cloud_assertion, cloud_auth, host_routing, qualification, ratings, reports, review, review_notify
 from .account_auth import (
     SCOPE_ACCOUNT as TOKEN_SCOPE_ACCOUNT,
     BearerError,
@@ -1028,6 +1028,15 @@ def create_publisher_router() -> APIRouter:
                     )
             except review.ReviewError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
+            review_notify.notify_decision(
+                request,
+                session,
+                review_notify.VERSION,
+                f"{extension.identity}@{version}",
+                extension=extension,
+                approved=action == "approve",
+                reason=reason,
+            )
 
     @router.post("/admin/review/{namespace}/{name}/{version}/approve")
     @guarded

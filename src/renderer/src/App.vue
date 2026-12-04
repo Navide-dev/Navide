@@ -25,7 +25,8 @@ import {
 } from './composables/useVoiceReadback'
 import { requestMarketplaceDetail } from './marketplaceDeepLink'
 import { requestChannelsBot } from './channelsBotRequest'
-import { isPublishDeepLink, parseDeepLink, type DeepLinkExtensionTarget, type DeepLinkPublishTarget } from '../../shared/deepLink'
+import { isDevFolderDeepLink, isPublishDeepLink, parseDeepLink, type DeepLinkDevFolderTarget, type DeepLinkExtensionTarget, type DeepLinkPublishTarget } from '../../shared/deepLink'
+import { requestDevFolderLink } from './devFolderDeepLink'
 import { installMarketplaceFormListeners, restorePendingForms, showDeveloperPage, showMarketplaceForm } from './composables/useMarketplaceForms'
 import { buildWorkspaceGroups } from './lib/workspaceGroups'
 import { workspaceAliasKey } from './lib/workspaceAlias'
@@ -47,6 +48,7 @@ import { flattenSidebarOrder, resolveFocusedPane } from './lib/paneFocus'
 import { countUntouchedElsewhere, parseSidebarMode, SIDEBAR_MODE_KEY, type SidebarMode } from './lib/sidebarMode'
 import { formatBytes } from './lib/formatBytes'
 import { formatCpuPercent, machineCpuShare, machineMemoryShare } from './lib/resourceSampling'
+import { useStatusBarDensity } from './lib/statusBarDensity'
 import { cliRiskKey, useResourceUsage, type ResourceUsageWire } from './composables/useResourceUsage'
 import { channelsKey, useChannels, type ChannelAgentRequest } from './composables/useChannels'
 import { useCommanders } from './composables/useCommanders'
@@ -209,6 +211,7 @@ import { createParkedDelivery, ROLE_TURN_START_MS, waitForQueuedTurn, waitForRol
 import { reorderByIds, reorderStrings, sortByIdOrder } from './lib/paneOrder'
 import { computeRangeSelection } from './lib/paneSelection'
 import { resolveDragBatch, reorderBatchByIds, withFoldedSubtree } from './lib/paneBatchDrag'
+import { createOrderSwapTracker, reorderScopeAllows } from './lib/paneReorderScope'
 import { AGENT_SPECS, REMOTE_AGENT_KEY, REMOTE_AGENT_SPEC, type PaneArgContext } from '@navide/plugin-shell'
 import {
   orderedAgentKeys,
@@ -217,7 +220,7 @@ import {
   loadCliAgentPrefsFromProject,
   applyingRemoteCliAgentPrefs
 } from './composables/useCliAgentPrefs'
-import { pickReusablePane, runReportedDispatch, validatePlanDispatch, type PlanDispatchOutcome, type PlanDispatchPayload } from './lib/planDispatch'
+import { pickReusablePane, runReportedDispatch, validateAiCliDispatch, validatePlanDispatch, type AiCliDispatchPayload, type PlanDispatchOutcome, type PlanDispatchPayload } from './lib/planDispatch'
 import { planExecutionPrompt } from './lib/planExecutePrompt'
 import {
   composerHoldsPayload, echoEvidenceSince, echoTimeoutFor, framedComposerHolds, injectionVerified, normalizeForMatch,
@@ -381,7 +384,7 @@ import {
 } from './lib/welcomeTour'
 import { accountUsageFor, formatRemaining, initUsage, isExhausted, readingIsCurrent, refreshUsage, remainingPercent, remainingTier, usageFor } from './composables/useUsage'
 import { judgeReading, quotaSemanticsFor } from './lib/quotaFailover'
-import { leaveLimitMenuAndResume } from './lib/claudeLimitMenu'
+import { leaveLimitMenuAndResume, paneParkedOnLimitMenu } from './lib/claudeLimitMenu'
 import {
   LOOP_RESUME_SETTING_KEY,
   DEFAULT_LOOP_RESUME,
@@ -393,8 +396,11 @@ import {
   formatLoopTime,
 } from './lib/loopPrompt'
 import {
+  failoverContinueText,
   LOOP_FAILOVER_RESUME_SETTING_KEY,
   loopFailoverResumeStep,
+  promptSafeAccountName,
+  shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
 } from './lib/loopFailoverResume'
 import { isLoopSkill, resolvePromptSkill } from './lib/promptSkills'
@@ -520,6 +526,7 @@ import { UNSUPPORTED_REASON as MCP_RESTART_UNSUPPORTED, useMcpHealth } from './c
 import { notifySoundOn, setNotifySoundOn, setSystemNotifyOn, systemNotifyOn } from './composables/useNotifyPrefs'
 import { usePermissions } from './composables/usePermissions'
 import { useDisabledBuiltins } from './composables/useDisabledBuiltins'
+import { pluginIdForLayoutView } from '../../shared/legacyViewDeclarations'
 import { plansBackendStoppedNotice } from './composables/plansBackendStoppedNotice'
 import { pluginStagedCandidateNotice } from './composables/pluginStagedCandidateNotice'
 import navideMark from './assets/navide-mark.png'
@@ -552,6 +559,7 @@ const CliInstallDialog = defineAsyncComponent(() => import('./components/CliInst
 const SkillInstallApprovalDialog = defineAsyncComponent(() => import('./components/SkillInstallApprovalDialog.vue'))
 const PluginAgentRequestDialog = defineAsyncComponent(() => import('./components/PluginAgentRequestDialog.vue'))
 const AgentSignInConfirmDialog = defineAsyncComponent(() => import('./components/AgentSignInConfirmDialog.vue'))
+const MiniIdeRecoveryPanel = defineAsyncComponent(() => import('./components/MiniIdeRecoveryPanel.vue'))
 const DebugModal = defineAsyncComponent(() => import('./components/DebugModal.vue'))
 const RestoreScopeModal = defineAsyncComponent(() => import('./components/RestoreScopeModal.vue'))
 const ArenaStartDialog = defineAsyncComponent(() => import('./components/ArenaStartDialog.vue'))
@@ -701,6 +709,8 @@ onMounted(() => {
   window.agentTeam?.onOpenTurnStats?.(() => openTurnStats())
   // Plan window "execute" dispatch routed to this workspace's window.
   window.agentTeam?.onPlanExecutionDispatch?.((payload) => { void onPlanExecutionDispatch(payload) })
+  // A package's confirmed aiCli.dispatch routed to this workspace's window.
+  window.agentTeam?.onAiCliDispatch?.((payload) => { void onAiCliDispatch(payload) })
   // Resource Manager row actions (jump / reclaim). That window is machine-wide
   // and main asks every window, so a pane this one does not own is disowned
   // with not-found rather than answered.
@@ -1281,6 +1291,13 @@ if (_bootWorkspace) {
     /* sessionStorage unavailable — non-fatal */
   }
 }
+
+/** Resumes and rebuilds swapping a pane's id right now. An order written
+ *  meanwhile names an id the backend record does not hold at that moment — it
+ *  drops the id and files the pane last — so the swap writes the order again
+ *  once it lands. */
+const paneOrderSwaps = createOrderSwapTracker()
+
 const currentWorkspace = ref<string>(
   _bootWorkspace ||
   (() => {
@@ -1331,11 +1348,12 @@ const pluginMainTabs = computed(() =>
   }))
 )
 
+// A window view says whether it wants a titlebar button (`launcher.titlebar`);
+// the Host resolves the official packages' undeclared views from its legacy
+// table, which keeps Plans off the titlebar as before.
 const windowPluginContributions = computed(() =>
   pluginContributionsByLocation.value.window.filter(
-    (contribution) =>
-      contribution.pluginId !== 'navide.plans' &&
-      contribution.contributionKey !== 'navide.plans.window'
+    (contribution) => contribution.launcher?.titlebar !== false
   )
 )
 
@@ -7547,6 +7565,9 @@ let stopPluginContributionChanges: (() => void) | null = null
 let stopPluginActivationFailed: (() => void) | null = null
 let stopPlansRecoveryChanged: (() => void) | null = null
 let stopPlansBackendStopped: (() => void) | null = null
+// The Mini-IDE could not be opened (G4): the error panel shows the last notice.
+const miniIdeUnavailable = ref<{ kind: 'diff' | 'file' | 'bare'; reason: string; storage: boolean; requestId?: string } | null>(null)
+let stopMiniIdeUnavailable: (() => void) | null = null
 let stopPluginAgentAction: (() => void) | null = null
 let stopPluginSecretsNotice: (() => void) | null = null
 let stopPluginStagedCandidate: (() => void) | null = null
@@ -7565,6 +7586,9 @@ onMounted(() => {
   }) ?? null
   stopPlansBackendStopped = window.agentTeam?.onPlansBackendStopped?.(({ workspacePath }) => {
     notifyRestore.toast(plansBackendStoppedNotice(workspacePath), { type: 'error' })
+  }) ?? null
+  stopMiniIdeUnavailable = window.agentTeam?.onMiniIdeUnavailable?.((notice) => {
+    miniIdeUnavailable.value = notice
   }) ?? null
   // An agent disabled or enabled a Navide plugin (B2-c): say who at once, and
   // keep a row with the undo in the announcements centre.
@@ -7623,6 +7647,8 @@ onUnmounted(() => {
   stopPlansRecoveryChanged = null
   stopPlansBackendStopped?.()
   stopPlansBackendStopped = null
+  stopMiniIdeUnavailable?.()
+  stopMiniIdeUnavailable = null
   stopPluginAgentAction?.()
   stopPluginSecretsNotice?.()
   stopPluginAgentAction = null
@@ -9369,9 +9395,28 @@ async function onPlanExecutionDispatch(payload: PlanDispatchPayload): Promise<vo
   )
 }
 
-async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<PlanDispatchOutcome> {
-  const prompt = planExecutionPrompt(relPath)
+// A package's aiCli.dispatch (the user already confirmed it in the Host):
+// the same reuse-or-spawn path as the plan-window dispatch, with the
+// package's prompt. Every payload gets an answer so main never waits it out.
+async function onAiCliDispatch(payload: AiCliDispatchPayload): Promise<void> {
+  const id = typeof payload?.id === 'string' ? payload.id : ''
+  if (!id) return
+  const valid = validateAiCliDispatch(payload, currentWorkspace.value)
+  if (!valid) {
+    window.agentTeam?.reportAiCliDispatchResult?.({ id, ok: false, reason: 'invalid' })
+    return
+  }
+  await runReportedDispatch(
+    () => dispatchPromptToPane(valid.prompt, valid.agentKey, 'plugin-dispatch'),
+    (ok, reason) => window.agentTeam?.reportAiCliDispatchResult?.({ id, ok, ...(reason ? { reason } : {}) })
+  )
+}
 
+async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<PlanDispatchOutcome> {
+  return dispatchPromptToPane(planExecutionPrompt(relPath), agentKey, 'plan-execute')
+}
+
+async function dispatchPromptToPane(prompt: string, agentKey: string, logLabel: string): Promise<PlanDispatchOutcome> {
   const reusable = pickReusablePane(
     panes.value.map((p) => ({
       id: p.id,
@@ -9387,7 +9432,7 @@ async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<Pl
   if (reusable) {
     noteViewJump('plan execute (reuse pane)', { paneId: reusable.id })
     selectPane(reusable.id, { userInitiated: false })
-    const injected = await injectPane(reusable.id, prompt, 'plan-execute', true)
+    const injected = await injectPane(reusable.id, prompt, logLabel, true)
     return injected ? { ok: true } : { ok: false, reason: 'inject-failed' }
   }
 
@@ -9440,7 +9485,7 @@ async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<Pl
     await onKill(paneId)
     return { ok: false, reason: 'pane-exited' }
   }
-  const injected = await injectPane(paneId, prompt, 'plan-execute', true)
+  const injected = await injectPane(paneId, prompt, logLabel, true)
   if (!injected) {
     await onKill(paneId)
     return { ok: false, reason: 'inject-failed' }
@@ -10416,6 +10461,7 @@ async function rebuildPaneViaResume(
     // key of their own across the kill, and give them to the replacement.
     const queueHold = `rebuild-hold:${paneId}`
     messaging.handOverQueue(paneId, queueHold)
+    paneOrderSwaps.begin(paneId, snap.workspacePath)
     await onKill(paneId, { markRemoved: false, force: true, keepInList: true })
     const newId = await spawnPane({
       agentKey: snap.agentKey,
@@ -10502,12 +10548,17 @@ async function rebuildPaneViaResume(
       // once manual_pane.spawn / pipeline.slot_spawn has re-keyed it, and
       // set_pane_muted is a silent no-op for a pane the store cannot find.
       if (snap.muted) persistPaneMuted(newId, true)
+      // Same reason for the order: a drag during the swap wrote it with an id
+      // the record did not hold yet; it holds newId now, so write it again.
+      const reorderedDuringSwap = paneOrderSwaps.end(paneId)
+      if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
     } else {
       panes.value = panes.value.filter((p) => p.id !== paneId)
       setPaneMuted(paneId, false)
       return 'spawn-failed'
     }
   } finally {
+    paneOrderSwaps.cancel(paneId)
     releaseRebuildLock()
   }
 }
@@ -11332,6 +11383,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
   }
   for (const key of lockKeys) rebuildingPanes.add(key)
   try {
+    paneOrderSwaps.begin(paneId, snap.workspacePath)
     await onKill(paneId, { markRemoved: false, force: true, keepInList: true })
     const newId = await spawnPane({
       agentKey: snap.agentKey,
@@ -11394,6 +11446,8 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
       // Same ordering rule as the resume rebuild: the store can only find
       // newId after the spawn above re-keyed its record.
       if (snap.muted) persistPaneMuted(newId, true)
+      const reorderedDuringSwap = paneOrderSwaps.end(paneId)
+      if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
       const pane = panes.value.find((p) => p.id === newId)
       if (
         pane && pane.agentKey !== 'terminal' &&
@@ -11407,6 +11461,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
       setPaneMuted(paneId, false)
     }
   } finally {
+    paneOrderSwaps.cancel(paneId)
     for (const key of lockKeys) rebuildingPanes.delete(key)
   }
 }
@@ -11806,20 +11861,32 @@ function openPublishFromLink(target: DeepLinkPublishTarget): void {
   })
   openSettingsAt('marketplace')
 }
+// navide://dev (navide-plugin dev): show the Developer Mode page, where the
+// folder is described in the consent dialog. Nothing loads until the user approves.
+function openDevFolderFromLink(target: DeepLinkDevFolderTarget): void {
+  requestDevFolderLink(target)
+  openSettingsAt('extensions')
+  void nextTick(() => settingsModalRef.value?.setSection('extensions', 'extensions-developer-mode'))
+}
 let stopDeepLinks: (() => void) | null = null
 let stopPublishLinks: (() => void) | null = null
+let stopDevFolderLinks: (() => void) | null = null
 onMounted(() => {
   const api = window.agentTeam?.deepLink
   if (!api) return
   stopDeepLinks = api.onOpenExtension(openMarketplaceDetail)
   stopPublishLinks = api.onOpenPublish?.(openPublishFromLink) ?? null
+  stopDevFolderLinks = api.onOpenDevFolder?.(openDevFolderFromLink) ?? null
   // Links that arrived before this window could show them (cold start).
   void api.ready().then((queued) =>
-    queued.forEach((target) => (isPublishDeepLink(target) ? openPublishFromLink(target) : openMarketplaceDetail(target))))
+    queued.forEach((target) => (isPublishDeepLink(target)
+      ? openPublishFromLink(target)
+      : isDevFolderDeepLink(target) ? openDevFolderFromLink(target) : openMarketplaceDetail(target))))
 })
 onUnmounted(() => {
   stopDeepLinks?.()
   stopPublishLinks?.()
+  stopDevFolderLinks?.()
 })
 // An agent's *_open / *_fill for a Navide Marketplace developer form (W3) shows
 // it in Settings > Navide Marketplace > Developer; nothing is sent until Submit.
@@ -11870,28 +11937,60 @@ announcements.setUpdateSource(updateState)
 // The backend runs the switch; these hooks are what it asks this window for:
 // is each of my panes safe to stop (and on which session can it come back),
 // restart the listed ones through the same resume path the rebuild button
-// uses, and label accounts for the announcement. Nothing here types into a
-// pane: a switched pane comes back parked at its prompt with the continue
-// button lit, exactly like a restore.
-async function quotaPaneReadiness(paneId: string, opts: { needsResume: boolean }): Promise<PaneReadiness> {
+// uses, and label accounts for the announcement. A switched pane comes back
+// parked at its prompt with the continue button lit, exactly like a restore —
+// except one the quota stopped mid-turn, which is told once to carry on
+// (armFailoverContinue). No option of Claude's limit menu is ever chosen.
+/** Panes the quota stopped mid-turn, by the transaction that found them so
+ *  (noted when it asks whether they are ready, before the switch clears their
+ *  limit flag): a failover restart of THAT transaction tells exactly these to
+ *  carry on. Cleared when the transaction ends, whichever way. */
+const failoverInterruptedPanes = new Map<string, string>()
+
+async function quotaPaneReadiness(paneId: string, opts: { needsResume: boolean; transactionId?: string }): Promise<PaneReadiness> {
+  const readiness = await judgeQuotaPaneReadiness(paneId, opts)
+  failoverInterruptedPanes.delete(paneId)
+  const pane = panes.value.find((p) => p.id === paneId)
+  // Only the pane's state NOW: on the limit menu, or its limit lit. A limit
+  // hit once long ago, a pane the user stopped, or one that is not ready
+  // leaves no mark.
+  if (readiness.ready && opts.needsResume && opts.transactionId && pane && pane.usageLimitAt != null) {
+    failoverInterruptedPanes.set(paneId, opts.transactionId)
+  }
+  return readiness
+}
+
+function forgetFailoverInterrupted(transactionId: string): void {
+  for (const [paneId, txId] of [...failoverInterruptedPanes]) {
+    if (txId === transactionId) failoverInterruptedPanes.delete(paneId)
+  }
+}
+
+async function judgeQuotaPaneReadiness(paneId: string, opts: { needsResume: boolean }): Promise<PaneReadiness> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane?.realized) return { ready: false, reason: 'refused' }
   const ref = paneRefs[paneId]
   const status = ref?.displayStatus as string | undefined
+  // Parked on Claude's limit menu (the flag AND the live menu on screen): the
+  // turn is over, the menu only waits for a choice nobody may make for the
+  // user. A restart ends the process and the menu with it; no option is
+  // pressed. Anything else on screen keeps the checks below.
+  const screen = (ref?.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? ''
+  const onLimitMenu = opts.needsResume && paneParkedOnLimitMenu(pane.usageLimitAt, screen)
   // Parked on the user — a permission box or a question — is never "idle":
   // stopping the pane would drop what it is waiting to hear.
-  if (status === 'awaiting') return { ready: false, reason: 'permission-pending' }
+  if (status === 'awaiting' && !onLimitMenu) return { ready: false, reason: 'permission-pending' }
   const hold = messagingHoldKey(paneId)
   if (hold === 'gone') return { ready: false, reason: 'refused' }
   if (hold === 'composer' || (hold === 'typing' && (ref?.hasDraft as boolean | undefined))) {
     return { ready: false, reason: 'input-pending' }
   }
-  if (hold === 'not-ready') {
+  if (hold === 'not-ready' && !onLimitMenu) {
     // Not running and not idle: a PTY still starting can be waited for; an
     // exited or errored one has nothing to switch.
     return status === 'starting' ? { ready: false, reason: 'busy' } : { ready: false, reason: 'refused' }
   }
-  if (hold !== null) return { ready: false, reason: 'busy' }
+  if (hold !== null && !onLimitMenu) return { ready: false, reason: 'busy' }
   const sessionId = paneResumeSessionId(pane) || null
   if (opts.needsResume) {
     // "Ready" for a restart switch is a promise that the pane can be brought
@@ -11906,7 +12005,7 @@ async function quotaPaneReadiness(paneId: string, opts: { needsResume: boolean }
     const onDisk = await canResumeSession(pane.agentKey, pane.workspacePath, sessionId)
     if (onDisk !== true) return { ready: false, reason: onDisk === false ? 'no-session' : 'not-resumable' }
     // The probe took time; the pane may have picked up work meanwhile.
-    if (messagingHoldKey(paneId) !== null) return { ready: false, reason: 'busy' }
+    if (messagingHoldKey(paneId) !== null && !onLimitMenu) return { ready: false, reason: 'busy' }
   }
   return { ready: true, sessionId, resumable: !!sessionId }
 }
@@ -11920,6 +12019,13 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
   const carryLoop = old && loopResumesAfterFailover(old, ev)
     ? { skillId: old.loopSkillId ?? null, turnCount: old.loopTurnCount ?? 0, maxTurns: old.loopMaxTurns ?? 0 }
     : null
+  const interrupted = failoverInterruptedPanes.get(pane.paneId) === ev.transactionId
+  failoverInterruptedPanes.delete(pane.paneId)
+  const carryOn = shouldContinueAfterFailoverRestart({
+    interruptedByLimit: interrupted,
+    loopResumes: !!carryLoop,
+    restartStrategy: ev.restartStrategy,
+  })
   const failure = await rebuildPaneViaResume(pane.paneId, {
     suppressBusyToast: true,
     offerContinue: true,
@@ -11928,6 +12034,7 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
     quotaOriginalPaneId: pane.originalPaneId ?? pane.paneId,
     onReplaced: (id) => {
       newPaneId = id
+      if (carryOn) armFailoverContinue(id, ev)
       const revived = carryLoop ? panes.value.find((p) => p.id === id) : undefined
       if (!carryLoop || !revived) return
       revived.loopActive = true
@@ -11949,6 +12056,51 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
     termId: (paneRefs[id]?.sessionId as string | undefined) ?? null,
     sessionId: revived ? paneResumeSessionId(revived) || null : null,
   }
+}
+
+/** After a failover restart: once the resumed CLI is free at its prompt and
+ *  no limit is lit, tell it (once) to carry on with the turn the quota cut
+ *  off. Past the timeout it falls back to the Continue button. Typed through
+ *  the same injection gate as every unsolicited message. */
+function armFailoverContinue(paneId: string, ev: QuotaCommitEvent): void {
+  // Typed into the conversation (transcript, vendor): names only, no email.
+  const text = failoverContinueText(
+    promptSafeAccountName(cliProfilesApi, ev.agentKey, ev.fromSlotId),
+    promptSafeAccountName(cliProfilesApi, ev.agentKey, ev.toSlotId),
+  )
+  const armedAt = Date.now()
+  let sending = false
+  const timer = window.setInterval(() => {
+    const pane = panes.value.find((p) => p.id === paneId)
+    if (!pane) {
+      clearInterval(timer)
+      return
+    }
+    if (sending) return
+    const status = paneRefs[paneId]?.displayStatus as string | undefined
+    const step = loopFailoverResumeStep({
+      armedAt,
+      now: Date.now(),
+      limitLit: pane.usageLimitAt != null,
+      promptFree: status === 'idle' && messagingHoldKey(paneId) === null,
+    })
+    if (step === 'wait') return
+    clearInterval(timer)
+    if (step === 'give-up') {
+      pane.resumeContinueAvailable = true
+      return
+    }
+    sending = true
+    void (async () => {
+      await acquireInjectionSlot()
+      try {
+        const ok = await injectPane(paneId, text, 'failover-continue', true)
+        pane.resumeContinueAvailable = !ok
+      } finally {
+        releaseInjectionSlot()
+      }
+    })()
+  }, LOOP_LIMIT_POLL_MS)
 }
 
 async function quotaOpenNewConversation(pane: PrepareEventPane, ev: QuotaCommitEvent): Promise<RestartOutcome> {
@@ -11981,6 +12133,7 @@ function verifiedHotSwitchedPanes(agentKey: string, proofs: HotSwitchedPane[] | 
 quotaFailover.initQuotaFailover(backend, {
   ownsPane: (paneId) => panes.value.some((p) => p.id === paneId && p.realized),
   paneReadiness: quotaPaneReadiness,
+  onTransactionClosed: forgetFailoverInterrupted,
   restartPane: quotaRestartPane,
   openNewConversation: quotaOpenNewConversation,
   confirmNewConversation: (tx) =>
@@ -12445,7 +12598,7 @@ registerCommand('workbench.action.openMiniIDE', () => {
   })()
 })
 registerCommand('workbench.action.openGitWindow', () => {
-  if (disabledBuiltins.isDisabled('navide.git')) return false
+  if (disabledBuiltins.isDisabled(pluginIdForLayoutView('git') ?? '')) return false
   return (async () => {
     if (currentWorkspace.value) {
       await window.agentTeam?.openGitWindow?.({ workspace_path: currentWorkspace.value })
@@ -12463,7 +12616,7 @@ registerCommand('workbench.action.openBrowser', () => {
   return openPluginContributionWindow(contribution)
 })
 registerCommand('workbench.action.openPlans', (args) => {
-  if (disabledBuiltins.isDisabled('navide.plans')) return false
+  if (disabledBuiltins.isDisabled(pluginIdForLayoutView('plans') ?? '')) return false
   return openPlansTarget(args)
 })
 registerCommand('workbench.action.rebuildFocusedPane', async () => {
@@ -13192,13 +13345,13 @@ registerCommand('workbench.action.focusPreview', () => {
   preview.focus()
 })
 registerCommand('ui.window.openPlans', (args) => {
-  const disabled = disabledBuiltinError('navide.plans', 'Plans')
+  const disabled = disabledBuiltinError(pluginIdForLayoutView('plans') ?? '', 'Plans')
   return disabled ? Promise.reject(disabled) : openPlansTarget(args)
 })
 registerCommand('ui.window.openResourceManager', () => { openResourceManager() })
 registerCommand('ui.window.openTurnStats', () => { openTurnStats() })
 registerCommand('ui.window.openGit', async () => {
-  const disabled = disabledBuiltinError('navide.git', 'Git')
+  const disabled = disabledBuiltinError(pluginIdForLayoutView('git') ?? '', 'Git')
   if (disabled) throw disabled
   if (!currentWorkspace.value) return
   await window.agentTeam?.openGitWindow?.({ workspace_path: currentWorkspace.value })
@@ -16089,6 +16242,7 @@ async function performRealizeRestoredPane(
   }
   if (opts?.requireResume && sessionId) wakeClaims.claim(paneId, sessionKey)
   placeholder.restoring = true
+  paneOrderSwaps.begin(paneId, batch.workspacePath)
   syncViews()
 
   try {
@@ -16209,6 +16363,10 @@ async function performRealizeRestoredPane(
     if (!restored) return 'error'
     const { paneId: newId } = restored
     realizedPaneIds.set(paneId, newId)
+    // A drag during the resume wrote the order under the id the record was
+    // retiring; the record holds the new id now, so write the order again.
+    const reorderedDuringSwap = paneOrderSwaps.end(paneId)
+    if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
     const launched = panes.value.find((p) => p.id === newId)
     if (launched) launched.launchedSessionId = isResume ? effectiveResumeId : ''
     // A resumed CLI has its transcript back but is parked at the prompt, and the
@@ -16267,6 +16425,7 @@ async function performRealizeRestoredPane(
     if (saved.stopped) paneRefs[newId]?.setStopped(true)
     return forceFresh ? 'fresh' : 'opened'
   } finally {
+    paneOrderSwaps.cancel(paneId)
     const current = panes.value.find((p) => p.id === paneId)
     if (current && !current.realized && current.deferredRestore === deferred) {
       current.restoring = false
@@ -23436,18 +23595,23 @@ async function reparentPane(paneId: string, spawnedBy: string): Promise<void> {
   mirrorMessagingHandle(pane)
 }
 
-/** Persist the current pane order to project.json (survives restart). */
-async function persistPaneOrder(): Promise<void> {
-  const ws = currentWorkspace.value
+/** Persist the pane order of `workspacePath` (default: the one on screen) to
+ *  project.json (survives restart). */
+async function persistPaneOrder(workspacePath?: string): Promise<void> {
+  const ws = workspacePath || currentWorkspace.value
   if (!ws) return
   // This workspace's panes only. `panes` holds every workspace the window
   // runs, so sending all of them would file another project's pane ids under
   // this one — and leave that project's own order unwritten, since nothing
   // else writes it. Identical to sending them all when the window holds one
   // workspace.
+  const paneIds = normWs(ws) === normWs(currentWorkspace.value)
+    ? panesInView.value.map((p) => p.id)
+    : panes.value.filter((p) => normWs(p.workspacePath) === normWs(ws)).map((p) => p.id)
+  paneOrderSwaps.noteOrderWrite(ws)
   await sendQuiet('project.set_pane_order', {
     workspace_path: ws,
-    pane_ids: panesInView.value.map((p) => p.id),
+    pane_ids: paneIds,
   })
 }
 
@@ -23970,9 +24134,16 @@ function auxiliaryDragBatch(paneId: string, folded: boolean): string[] {
  *  or unknown ids, or when the target is itself part of the dragged batch; the
  *  new order is persisted only when it changed. */
 function reorderPane(fromId: string, toId: string): void {
-  if (!reorderBatchByIds(panes.value, paneDragBatch(fromId), toId)) return
+  const batch = paneDragBatch(fromId)
+  // The sidebar lists every workspace and run group the window holds; a drop
+  // on a row of another one has no slot to take there (the order is stored
+  // per workspace, drawn per group) and would only move the pane within its
+  // own list to wherever the target sits in the whole window.
+  if (!reorderScopeAllows(batch, toId, panes.value)) return
+  if (!reorderBatchByIds(panes.value, batch, toId)) return
   syncViews() // reflect the new order in the Active Agents list immediately
-  void persistPaneOrder()
+  // The moved panes' workspace, which need not be the one on screen.
+  void persistPaneOrder(panes.value.find((p) => p.id === toId)?.workspacePath)
 }
 
 /** A reorder dropped on a row of the main-window pane lists. Those lists also
@@ -24226,27 +24397,26 @@ onMounted(() => {
     // adoptWorkspace reports through persistExtraWorkspaces; a window that
     // claimed nothing still has to tell main what sessionStorage gave it.
     if (!restored.length) window.agentTeam?.reportAdoptedWorkspaces?.([...workspaceOrder.value])
-    if (restored.length) {
-      // Their agents come back the same way a picked workspace's do.
-      for (const path of extraWorkspaces.value) {
-        const aliasGen = workspaceAliases.generationOf(path)
-        const resp = await sendQuiet<ProjectPayload>('project.peek', { workspace_path: path })
-        if (!resp) {
-          // Its panes are still on disk — nothing was lost, nobody read them.
-          // Silent until now, which made a stalled peek look like a wiped
-          // workspace.
-          console.warn('[restore] project.peek returned nothing; panes not restored for', path)
-          continue
-        }
-        // The reply already carries the records, so grouping a restored
-        // workspace's panes costs no extra round trip.
-        const stored = resp.project?.ui_run_groups
-        if (Array.isArray(stored)) _cacheRunGroups(path, stored)
-        // Same reason as prefetchHeldRunGroups: a serialized read loop, so a
-        // rename made while it runs must survive the replies behind it.
-        if (resp.project) workspaceAliases.adopt(path, resp.project.display_name ?? '', 'peek', aliasGen)
-        await restoreWorkspacePanes(resp, path)
+    // Their agents come back the same way a picked workspace's do — after a
+    // reload too, which claims nothing but has lost its panes all the same.
+    for (const path of extraWorkspaces.value) {
+      const aliasGen = workspaceAliases.generationOf(path)
+      const resp = await sendQuiet<ProjectPayload>('project.peek', { workspace_path: path })
+      if (!resp) {
+        // Its panes are still on disk — nothing was lost, nobody read them.
+        // Silent until now, which made a stalled peek look like a wiped
+        // workspace.
+        console.warn('[restore] project.peek returned nothing; panes not restored for', path)
+        continue
       }
+      // The reply already carries the records, so grouping a restored
+      // workspace's panes costs no extra round trip.
+      const stored = resp.project?.ui_run_groups
+      if (Array.isArray(stored)) _cacheRunGroups(path, stored)
+      // Same reason as prefetchHeldRunGroups: a serialized read loop, so a
+      // rename made while it runs must survive the replies behind it.
+      if (resp.project) workspaceAliases.adopt(path, resp.project.display_name ?? '', 'peek', aliasGen)
+      await restoreWorkspacePanes(resp, path)
     }
     // Anything the loop could not reach (a peek that timed out) gets one
     // more try; everything it did reach is already cached and skipped.
@@ -25251,7 +25421,7 @@ const resourcePillText = computed(() => {
   // Live over total: idle reclaim downgrades panes to placeholders rather than
   // closing them, so "▤ 10 / 100" reads as ten panes holding a process out of a
   // hundred listed. The resource figures below come only from the live ones.
-  const parts = [`▤ ${realizedPaneCount.value} / ${panes.value.length}`]
+  const parts = [resourcePillCountText.value]
   const share = resourceCpuShare.value
   if (share !== null && resourceUsage.cpuAvailable.value) parts.push(formatCpuPercent(share))
   if (resourceUsage.measured.value && resourceUsage.available.value && resourceTotals.value.bytes > 0) {
@@ -25259,6 +25429,10 @@ const resourcePillText = computed(() => {
   }
   return parts.join(' · ')
 })
+
+/** A narrow status bar keeps only the pane counts; the figures stay in the
+ *  popover and the full text returns as soon as there is room. */
+const resourcePillCountText = computed(() => `▤ ${realizedPaneCount.value} / ${panes.value.length}`)
 
 /** The hover text keeps what the merged pill has no room for — how many panes
  *  "reclaim now" would take, which the old memory pill showed inline. */
@@ -27231,6 +27405,29 @@ function dualFocusStyle(paneId: string): Record<string, string> {
 }
 
 const backendUrl = computed(() => backend.httpUrl.value)
+// Status bar density (plan 4_9a48ff, option D): the bar's own width decides
+// how much a healthy item says. Unhealthy items ignore it.
+const statusBarEl = ref<HTMLElement | null>(null)
+const statusBarDensityLevel = useStatusBarDensity(statusBarEl)
+const statusBarCompact = computed(() => statusBarDensityLevel.value === 'narrow')
+/** The backend address beside the pill: only the port, and only on a wide
+ *  bar. The full URL is always in the tooltip and the backend popover. */
+const backendUrlInline = computed(() => {
+  const url = backendUrl.value
+  if (!url || statusBarDensityLevel.value !== 'wide') return ''
+  try {
+    const port = new URL(url).port
+    return port ? `:${port}` : url
+  } catch {
+    return url
+  }
+})
+const backendPillTitle = computed(() => {
+  const state = i18n.global.t('label.backend-state-' + backend.status.value)
+  return backendUrl.value
+    ? i18n.global.t('label.backend-pill-title', { state, url: backendUrl.value })
+    : i18n.global.t('label.backend-pill-title-no-url', { state })
+})
 /** Status-bar label for the backend pill.
  *
  *  It used to read "connecting…" for every non-connected state, which made a
@@ -27482,6 +27679,12 @@ function paneIsCommander(p: ActivePane): boolean {
     v-if="agentSignInConfirm.pending.value"
     :request="agentSignInConfirm.pending.value"
     @answer="agentSignInConfirm.answer"
+  />
+  <!-- The Mini-IDE could not be opened: retry, repair, reinstall (G4). -->
+  <MiniIdeRecoveryPanel
+    v-if="miniIdeUnavailable"
+    :notice="miniIdeUnavailable"
+    @close="miniIdeUnavailable = null"
   />
   <RemoteDevcontainerDialog
     v-if="remoteDialogTarget"
@@ -29067,7 +29270,7 @@ function paneIsCommander(p: ActivePane): boolean {
       @finish="onWelcomeTourFinish"
     />
     <!-- Status bar -->
-    <div v-if="shellLayout.chrome.statusbar" class="statusbar">
+    <div v-if="shellLayout.chrome.statusbar" ref="statusBarEl" class="statusbar" :data-density="statusBarDensityLevel">
       <div
         v-if="pluginContributionsAt('bottom').length"
         class="plugin-region-layer plugin-region-layer--bottom"
@@ -29095,44 +29298,57 @@ function paneIsCommander(p: ActivePane): boolean {
           <span v-if="statusBarGit.behind > 0">{{ statusBarGit.behind }}↓</span>
           <span v-if="statusBarGit.ahead > 0"> {{ statusBarGit.ahead }}↑</span>
         </span>
-        <span
-          class="sb-item sb-backend sb-clickable"
-          :class="'sb-' + backend.status.value"
-          role="button"
-          tabindex="0"
-          @click="togglePopover('backend')"
-          @keydown.enter="togglePopover('backend')"
-        >
-          <span class="sb-dot" />
-          {{ backendPillLabel }}
-          <span v-if="backendUrl" class="sb-url">· {{ backendUrl }}</span>
+        <!-- Connection group: backend + MCP, both opening the backend popover.
+             A healthy item shrinks to its dot on a narrow bar; one that is not
+             healthy keeps its words at every width. -->
+        <span class="sb-group sb-group-conn" data-testid="sb-group-conn">
+          <span
+            class="sb-item sb-backend sb-clickable"
+            :class="'sb-' + backend.status.value"
+            role="button"
+            tabindex="0"
+            :title="backendPillTitle"
+            :aria-label="backendPillTitle"
+            @click="togglePopover('backend')"
+            @keydown.enter="togglePopover('backend')"
+          >
+            <span class="sb-dot" />
+            <template v-if="!(statusBarCompact && backend.status.value === 'connected')">{{ backendPillLabel }}</template>
+            <span v-if="backendUrlInline" class="sb-url">{{ backendUrlInline }}</span>
+          </span>
+          <span
+            v-if="backend.status.value === 'connected' && mcpHealth.health.value.state !== 'unknown'"
+            class="sb-item sb-mcp sb-clickable"
+            :class="'sb-mcp-' + mcpHealth.health.value.state"
+            role="button"
+            tabindex="0"
+            :title="mcpLightTitle"
+            :aria-label="mcpLightTitle"
+            @click="togglePopover('backend')"
+            @keydown.enter="togglePopover('backend')"
+          ><span class="sb-dot" /><template v-if="mcpHealth.health.value.state !== 'ok'"><span v-truncate class="sb-mcp-text">{{ $t('label.mcp-state-' + mcpHealth.health.value.state) }}</span></template><template v-else-if="!statusBarCompact">MCP</template></span>
         </span>
-        <span
-          v-if="backend.status.value === 'connected' && mcpHealth.health.value.state !== 'unknown'"
-          class="sb-item sb-mcp sb-clickable"
-          :class="'sb-mcp-' + mcpHealth.health.value.state"
-          role="button"
-          tabindex="0"
-          :title="mcpLightTitle"
-          :aria-label="mcpLightTitle"
-          @click="togglePopover('backend')"
-          @keydown.enter="togglePopover('backend')"
-        ><span class="sb-dot" />MCP</span>
-        <ResourceLevelStatusItem
-          v-if="!isDetachedWindow"
-          :backend="backend"
-          @open="panes.length > 0 && togglePopover('resource')"
-        />
-        <span
-          v-if="panes.length > 0"
-          class="sb-item sb-resource sb-clickable"
-          role="button"
-          tabindex="0"
-          :title="resourcePillTitle"
-          @click="togglePopover('resource')"
-          @keydown.enter="togglePopover('resource')"
-        >
-          {{ resourcePillText }}
+        <!-- Resource group: machine memory pressure + this window's CLI usage,
+             both opening the CLI resources popover (empty state when there
+             are no panes). -->
+        <span class="sb-group sb-group-res" data-testid="sb-group-res">
+          <ResourceLevelStatusItem
+            v-if="!isDetachedWindow"
+            :backend="backend"
+            :compact="statusBarCompact"
+            @open="togglePopover('resource')"
+          />
+          <span
+            v-if="panes.length > 0"
+            class="sb-item sb-resource sb-clickable"
+            role="button"
+            tabindex="0"
+            :title="resourcePillTitle"
+            @click="togglePopover('resource')"
+            @keydown.enter="togglePopover('resource')"
+          >
+            {{ statusBarCompact ? resourcePillCountText : resourcePillText }}
+          </span>
         </span>
         <span
           v-if="['available', 'downloading', 'downloaded', 'error'].includes(updateState.status)"
@@ -29930,6 +30146,38 @@ function paneIsCommander(p: ActivePane): boolean {
 .bp-mcp-first { display: contents; }
 .bp-mcp-note, .bp-mcp-first :deep(.bp-mcp-note) { font-size: 11px; line-height: 1.45; color: var(--text-secondary); white-space: normal; }
 .sb-backend:not(.sb-connected) .sb-dot { background: var(--danger-fg); }
+/* The dot alone was the only sign a backend was down; the words go red too. */
+.sb-backend:not(.sb-connected) { color: var(--danger-fg); font-weight: 600; }
+.sb-mcp-degraded { color: var(--warning-fg); }
+.sb-mcp-down { color: var(--danger-fg); font-weight: 600; }
+.sb-mcp-text { max-width: 16em; }
+/* Two groups (connection, resources): one rounded chip each, so the eye reads
+   two things instead of four. An empty group (detached window, no monitor and
+   no panes) takes no room. */
+.sb-group {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 22px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--border-muted);
+  margin-right: 4px;
+}
+.sb-group:empty { display: none; }
+.sb-group > .sb-item { padding: 0 6px; }
+.sb-group-res:has(.sb-memlevel-critical) {
+  box-shadow: inset 0 0 0 1px var(--danger-fg);
+  background: color-mix(in srgb, var(--danger-fg) 14%, transparent);
+}
+.sb-group-conn:has(.sb-mcp-degraded),
+.sb-group-res:has(.sb-memlevel-warning) {
+  box-shadow: inset 0 0 0 1px var(--attention-fg);
+}
+.sb-group-conn:has(.sb-backend:not(.sb-connected)),
+.sb-group-conn:has(.sb-mcp-down) {
+  box-shadow: inset 0 0 0 1px var(--danger-fg);
+  background: color-mix(in srgb, var(--danger-fg) 14%, transparent);
+}
 .sb-pipeline.sb-running { color: var(--accent-fg); }
 .sb-pipeline.sb-completed { color: var(--success-fg); }
 .sb-pipeline.sb-aborted { color: var(--danger-fg); }

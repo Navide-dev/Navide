@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 from agent_team_backend import app as app_module
 from agent_team_backend import hook_auth
 from agent_team_backend.db import WorkspaceDatabases
-from agent_team_backend.plugins.builtin.navide_shipped_log import deploy_detect
-from agent_team_backend.plugins.builtin.navide_shipped_log.ledger import ShipLogLedger
+from agent_team_backend.shipped_log import deploy_detect
+from agent_team_backend.shipped_log.ledger import ShipLogLedger
 
 
 def _fake_npm_token() -> str:

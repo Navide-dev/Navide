@@ -16,6 +16,7 @@ import type { SecretsParams, SecretsResults } from './secrets.js'
 import type { AgentNotifyParams, AgentNotifyResults } from './agentNotify.js'
 import type { EditorPreferenceParams, EditorPreferenceResults, EditorPreferenceEvents } from './editorPreferences.js'
 import type { FilePickerRequest } from './filePicker.js'
+import { parseChannelAdapters, type PluginChannelAdapter } from './channelAdapters.js'
 export { validFilePickerRequest } from './filePicker.js'
 export type { FilePickerRequest, FilePickerSearch, FilePickerTarget } from './filePicker.js'
 
@@ -31,6 +32,7 @@ export * from './plugins.js'
 export * from './web.js'
 export * from './secrets.js'
 export * from './agentNotify.js'
+export * from './channelAdapters.js'
 export * from './editorPreferences.js'
 export * from './staticScan.js'
 export { agentToolViewId, AGENT_TOOL_VIEW_METHOD_PREFIX, deriveAgentToolPrefix, validateAgentTools } from './agentToolsValidation.js'
@@ -46,7 +48,7 @@ export type StorageGetResult =
 
 export const V2_VIEW_LOCATIONS = ['top', 'bottom', 'right', 'left', 'main', 'window', 'detail'] as const
 export const V2_RECEIVER_LOCATIONS = ['left', 'detail'] as const
-export const V2_SYSTEM_NAMESPACES = ['fs', 'ui', 'aiCli', 'web', 'agents', 'agentMessages', 'secrets', 'agentNotify'] as const
+export const V2_SYSTEM_NAMESPACES = ['fs', 'ui', 'aiCli', 'web', 'agents', 'agentMessages', 'secrets', 'agentNotify', 'gitAccounts', 'share'] as const
 export const V2_SHELL_MODES = ['allowlist', 'full'] as const
 /** Most executables one package may declare in `permissions.shell.executables`. */
 export const MAX_SHELL_EXECUTABLES = 32
@@ -120,6 +122,9 @@ export type PluginManifestV2Scopes = {
  *  is refused by the frame. The backend sandbox is not affected. */
 export type PluginManifestV2Network = {
   hosts: string[]
+  /** The native backend may reach the same hosts through the Host's `network`
+   *  bridge port (API 1.5.0 / Navide 0.2.53+). Only `true`; omit it for none. */
+  backend?: true
 }
 
 export type PluginManifestV2Permissions = {
@@ -227,6 +232,21 @@ export type PluginManifestV2View = {
   /** 0.2.40: the Host may open this view hidden to answer its agent tools
    *  while it is not open (opt-in; a window or detail view cannot). */
   headless?: boolean
+  /** 0.2.53: a left view asks for a sidebar tab of its own. Pinned tabs sort
+   *  by `order` among plugin tabs only; every plugin tab stays after the
+   *  Host's own tabs. */
+  sidebar?: PluginManifestV2ViewSidebar
+  /** 0.2.53: a window view says whether the titlebar offers a button for it. */
+  launcher?: PluginManifestV2ViewLauncher
+}
+
+export type PluginManifestV2ViewSidebar = {
+  pinned?: boolean
+  order?: number
+}
+
+export type PluginManifestV2ViewLauncher = {
+  titlebar?: boolean
 }
 
 export type PluginManifestV2 = {
@@ -274,7 +294,27 @@ export type PluginManifestV2 = {
      *  `inputSchema`, the 1 MiB cap) are applied by the Host and the Registry
      *  (docs/en-US/plugin-agent-tools-contract.md section 2). */
     agentTools?: PluginManifestV2AgentTool[]
+    /** First-party handoff only: Plans duties this backend performs itself,
+     *  so core stops doing them. Core honours it only for a running
+     *  `navide.plans` package from the Official Registry or the App bundle;
+     *  any other package may declare it and nothing changes. Grants nothing,
+     *  so it is not part of the consent digest. */
+    provides?: PluginManifestV2BackendDuty[]
+    /** API 1.5.0 / Navide 0.2.53+: `"none"` asks to run the backend outside
+     *  the OS sandbox. Navide grants it only to a `navide.*` package from the
+     *  Official Registry or the App bundle (which need not declare it); any
+     *  other package may declare it, is disclosed prominently that it asked,
+     *  and runs in the sandbox as before. Grants nothing to such a package, so
+     *  it is not part of the consent digest. */
+    sandbox?: PluginManifestV2BackendSandbox
+    /** API 1.5.0 / Navide 0.2.53+: chat platforms this backend speaks for
+     *  Navide's chat channels (see channelAdapters.ts). */
+    channelAdapters?: PluginChannelAdapter[]
   }
+  /** 0.2.53: plain text for AI agents, appended to the Navide MCP server
+   *  instructions after the core text, under a label naming this plugin, while
+   *  it is enabled. Disclosed on the install card. */
+  agentInstructions?: string
   /** Extension Pack members (package ids). A pack carries no runtime surface
    *  and no permissions of its own: every member is installed, verified and
    *  confirmed on its own. */
@@ -721,9 +761,29 @@ function parsePermissions(value: unknown): PluginManifestV2Permissions {
   }
 }
 
+const V2_NETWORK_IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
+
+/** A host no URL can mean as written: a numeric last label other than a whole
+ *  IPv4 address (`*.0.0.1`, `2130706433`; URL parsing turns those into an
+ *  address) (C2, 0.2.53). */
+export function isUnreachableNetworkHost(host: string): boolean {
+  if (!/(^|\.)\d+$/.test(host)) return false
+  return !V2_NETWORK_IPV4.test(host)
+}
+
+/** A link-local / cloud metadata IPv4 host, which the backend's `network`
+ *  port never reaches: refused only with `backend: true`, so a views-only
+ *  declaration stays valid as before (C2, 0.2.53). */
+export function isLinkLocalNetworkHost(host: string): boolean {
+  return host.startsWith('169.254.') && V2_NETWORK_IPV4.test(host)
+}
+
 function parseNetwork(value: unknown): PluginManifestV2Network {
   const network = assertObject(value, 'manifest permissions.network')
-  assertOnlyKeys(network, ['hosts'], 'manifest permissions.network')
+  assertOnlyKeys(network, ['hosts', 'backend'], 'manifest permissions.network')
+  if (network.backend !== undefined && network.backend !== true) {
+    fail('manifest permissions.network.backend must be true when present; omit it for a backend without network')
+  }
   const hosts = uniqueStringArray(
     required(network, 'hosts', 'manifest permissions.network'),
     'manifest permissions.network.hosts',
@@ -734,7 +794,15 @@ function parseNetwork(value: unknown): PluginManifestV2Network {
   if (invalid !== undefined) {
     fail(`manifest permissions.network.hosts contains an invalid host ${JSON.stringify(invalid)}; a host is lowercase DNS labels such as api.example.com, optionally starting with *. for one wildcard label, with no scheme, port or path`)
   }
-  return { hosts }
+  const numeric = hosts.find(isUnreachableNetworkHost)
+  if (numeric !== undefined) {
+    fail(`manifest permissions.network.hosts contains ${JSON.stringify(numeric)}; a numeric last label is allowed only as a whole IPv4 address without a wildcard`)
+  }
+  const linkLocal = network.backend === true ? hosts.find(isLinkLocalNetworkHost) : undefined
+  if (linkLocal !== undefined) {
+    fail(`manifest permissions.network.hosts contains the link-local address ${JSON.stringify(linkLocal)}; with backend: true a link-local (169.254.0.0/16) host is refused, because the backend's network port never reaches one`)
+  }
+  return { hosts, ...(network.backend === true ? { backend: true as const } : {}) }
 }
 
 function parseMarketplace(value: unknown): PluginManifestV2['marketplace'] {
@@ -776,7 +844,7 @@ function parseViews(value: unknown): { views: PluginManifestV2View[] } {
   }
   const views = contributes.views.map((raw, index) => {
     const view = assertObject(raw, `manifest contributes.views[${index}]`)
-    assertOnlyKeys(view, ['id', 'kind', 'location', 'title', 'icon', 'entry', 'detailView', 'targetSchema', 'receives', 'headless'], `manifest contributes.views[${index}]`)
+    assertOnlyKeys(view, ['id', 'kind', 'location', 'title', 'icon', 'entry', 'detailView', 'targetSchema', 'receives', 'headless', 'sidebar', 'launcher'], `manifest contributes.views[${index}]`)
     const id = stringValue(required(view, 'id', `manifest contributes.views[${index}]`), `manifest contributes.views[${index}].id`)
     if (!VIEW_ID.test(id)) fail(`manifest contributes.views[${index}].id ${JSON.stringify(id)} is invalid; ${VIEW_ID_RULE}`)
     if (view.kind !== 'custom') fail(`manifest contributes.views[${index}].kind must be 'custom'`)
@@ -840,6 +908,34 @@ function parseViews(value: unknown): { views: PluginManifestV2View[] } {
         fail(`manifest contributes.views[${index}].headless is not valid for a ${parsed.location} view`)
       }
     }
+    if (view.sidebar !== undefined) {
+      const sidebar = assertObject(view.sidebar, `manifest contributes.views[${index}].sidebar`)
+      assertOnlyKeys(sidebar, ['pinned', 'order'], `manifest contributes.views[${index}].sidebar`)
+      const declared: PluginManifestV2ViewSidebar = {}
+      if (sidebar.pinned !== undefined) {
+        if (typeof sidebar.pinned !== 'boolean') fail(`manifest contributes.views[${index}].sidebar.pinned must be a boolean`)
+        declared.pinned = sidebar.pinned
+      }
+      if (sidebar.order !== undefined) {
+        if (typeof sidebar.order !== 'number' || !Number.isInteger(sidebar.order) || sidebar.order < 0 || sidebar.order > 1000) {
+          fail(`manifest contributes.views[${index}].sidebar.order must be an integer from 0 to 1000`)
+        }
+        declared.order = sidebar.order
+      }
+      if (parsed.location !== 'left') fail(`manifest contributes.views[${index}].sidebar is only valid for a left view`)
+      parsed.sidebar = declared
+    }
+    if (view.launcher !== undefined) {
+      const launcher = assertObject(view.launcher, `manifest contributes.views[${index}].launcher`)
+      assertOnlyKeys(launcher, ['titlebar'], `manifest contributes.views[${index}].launcher`)
+      const declared: PluginManifestV2ViewLauncher = {}
+      if (launcher.titlebar !== undefined) {
+        if (typeof launcher.titlebar !== 'boolean') fail(`manifest contributes.views[${index}].launcher.titlebar must be a boolean`)
+        declared.titlebar = launcher.titlebar
+      }
+      if (parsed.location !== 'window') fail(`manifest contributes.views[${index}].launcher is only valid for a window view`)
+      parsed.launcher = declared
+    }
     return parsed
   })
   const ids = new Set<string>()
@@ -855,9 +951,30 @@ function parseViews(value: unknown): { views: PluginManifestV2View[] } {
   return { views }
 }
 
+/** The duties `backend.provides` may name (Plan P5). */
+export const BACKEND_DUTIES = ['plans.provisioning', 'plans.history'] as const
+export type PluginManifestV2BackendDuty = (typeof BACKEND_DUTIES)[number]
+
+function backendDutyList(value: unknown): PluginManifestV2BackendDuty[] {
+  if (!Array.isArray(value) || value.length === 0) fail('manifest backend.provides must be a non-empty array')
+  const duties = value.map((duty) => {
+    if (!(BACKEND_DUTIES as readonly unknown[]).includes(duty)) {
+      fail(`manifest backend.provides must name only ${BACKEND_DUTIES.join(', ')}`)
+    }
+    return duty as PluginManifestV2BackendDuty
+  })
+  if (new Set(duties).size !== duties.length) fail('manifest backend.provides must not repeat a duty')
+  return duties
+}
+
+/** The values `backend.sandbox` may take (G8): only the request to run
+ *  outside the OS sandbox. */
+export const BACKEND_SANDBOX_REQUESTS = ['none'] as const
+export type PluginManifestV2BackendSandbox = (typeof BACKEND_SANDBOX_REQUESTS)[number]
+
 function parseBackend(value: unknown): PluginManifestV2['backend'] {
   const backend = assertObject(value, 'manifest backend')
-  assertOnlyKeys(backend, ['entry', 'protocolVersion', 'activation', 'methods', 'events', 'agentTools'], 'manifest backend')
+  assertOnlyKeys(backend, ['entry', 'protocolVersion', 'activation', 'methods', 'events', 'agentTools', 'provides', 'sandbox', 'channelAdapters'], 'manifest backend')
   const entry = safePath(required(backend, 'entry', 'manifest backend'), 'manifest backend.entry')
   const filename = entry.slice(entry.lastIndexOf('/') + 1).toLowerCase()
   const extension = filename.slice(filename.lastIndexOf('.'))
@@ -873,6 +990,11 @@ function parseBackend(value: unknown): PluginManifestV2['backend'] {
     ? undefined
     : backendNameList(backend.events, 'manifest backend.events', MAX_BACKEND_EVENTS)
   const agentTools = backend.agentTools === undefined ? undefined : agentToolList(backend.agentTools)
+  const provides = backend.provides === undefined ? undefined : backendDutyList(backend.provides)
+  if (backend.sandbox !== undefined && !(BACKEND_SANDBOX_REQUESTS as readonly unknown[]).includes(backend.sandbox)) {
+    fail(`manifest backend.sandbox must be ${BACKEND_SANDBOX_REQUESTS.map((v) => `"${v}"`).join(' or ')}`)
+  }
+  const sandbox = backend.sandbox as PluginManifestV2BackendSandbox | undefined
   return {
     entry,
     protocolVersion: 1,
@@ -880,6 +1002,8 @@ function parseBackend(value: unknown): PluginManifestV2['backend'] {
     ...(methods ? { methods } : {}),
     ...(events ? { events } : {}),
     ...(agentTools ? { agentTools } : {}),
+    ...(provides ? { provides } : {}),
+    ...(sandbox ? { sandbox } : {}),
   }
 }
 
@@ -1221,11 +1345,27 @@ function parseCommands(
   })
 }
 
+/** Longest `agentInstructions`, in UTF-16 code units (backend twin: agent_instructions.MAX_LENGTH). */
+export const AGENT_INSTRUCTIONS_MAX_LENGTH = 4000
+
+// Control characters but LF and TAB, U+2028/U+2029, and the invisible
+// characters of the agent-tools text rule (backend twin: agent_instructions._FORBIDDEN).
+// eslint-disable-next-line no-control-regex
+const AGENT_INSTRUCTIONS_FORBIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff]|\udb40[\udc00-\udc7f]/
+
+/** A manifest's `agentInstructions`: non-empty plain text of at most
+ *  AGENT_INSTRUCTIONS_MAX_LENGTH code units with no control (but LF and tab)
+ *  or invisible characters. */
+export function isValidAgentInstructions(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && value.length <= AGENT_INSTRUCTIONS_MAX_LENGTH
+    && !AGENT_INSTRUCTIONS_FORBIDDEN.test(value)
+}
+
 export function parseManifestV2(raw: unknown): PluginManifestV2 {
   const manifest = assertObject(raw, 'manifest')
   assertOnlyKeys(
     manifest,
-    ['schemaVersion', 'apiVersion', 'id', 'name', 'version', 'publisher', 'engines', 'permissions', 'marketplace', 'contributes', 'backend', 'extensionPack'],
+    ['schemaVersion', 'apiVersion', 'id', 'name', 'version', 'publisher', 'engines', 'permissions', 'marketplace', 'agentInstructions', 'contributes', 'backend', 'extensionPack'],
     'manifest'
   )
   if (manifest.schemaVersion !== 2) fail('manifest schemaVersion must be 2')
@@ -1255,6 +1395,13 @@ export function parseManifestV2(raw: unknown): PluginManifestV2 {
   }
   const permissions = parsePermissions(required(manifest, 'permissions', 'manifest'))
   const marketplace = parseMarketplace(required(manifest, 'marketplace', 'manifest'))
+  if (manifest.agentInstructions !== undefined && !isValidAgentInstructions(manifest.agentInstructions)) {
+    fail(
+      `manifest agentInstructions must be non-empty plain text of at most ${AGENT_INSTRUCTIONS_MAX_LENGTH} characters ` +
+      'with no control characters (line feed and tab excepted) and no invisible characters'
+    )
+  }
+  const agentInstructions = manifest.agentInstructions as string | undefined
   let extensionPack: string[] | undefined
   if (manifest.extensionPack !== undefined) {
     extensionPack = uniqueStringArray(manifest.extensionPack, 'manifest extensionPack', 1, MAX_EXTENSION_PACK_MEMBERS)
@@ -1263,8 +1410,8 @@ export function parseManifestV2(raw: unknown): PluginManifestV2 {
       fail(`manifest extensionPack contains an invalid package id ${JSON.stringify(invalidMember)}; a package id is lowercase dot-separated segments, for example acme.tool`)
     }
     if (extensionPack.includes(id)) fail('manifest extensionPack must not list the pack itself')
-    if (manifest.contributes !== undefined || manifest.backend !== undefined) {
-      fail('an extension pack must not declare contributes or backend')
+    if (manifest.contributes !== undefined || manifest.backend !== undefined || manifest.agentInstructions !== undefined) {
+      fail('an extension pack must not declare contributes, backend or agentInstructions')
     }
     if (
       permissions.system !== undefined || permissions.shell !== undefined || permissions.scopes !== undefined ||
@@ -1277,6 +1424,18 @@ export function parseManifestV2(raw: unknown): PluginManifestV2 {
   }
   const contributes: PluginManifestV2['contributes'] = manifest.contributes === undefined ? undefined : parseViews(manifest.contributes)
   const backend = manifest.backend === undefined ? undefined : parseBackend(manifest.backend)
+  if (permissions.network?.backend && backend === undefined) {
+    fail('manifest permissions.network.backend needs a backend; a package without one has no backend to connect')
+  }
+  if (backend && isRecord(manifest.backend) && manifest.backend.channelAdapters !== undefined) {
+    const network = permissions.network as { hosts?: string[]; backend?: unknown } | undefined
+    backend.channelAdapters = parseChannelAdapters(manifest.backend.channelAdapters, {
+      methods: backend.methods,
+      events: backend.events,
+      networkHosts: network?.hosts,
+      networkBackend: network?.backend === true,
+    }, fail)
+  }
   const declaredCommands = isRecord(manifest.contributes) ? manifest.contributes.commands : undefined
   if (contributes && declaredCommands !== undefined) {
     contributes.commands = parseCommands(declaredCommands, id, contributes.views, backend?.methods)
@@ -1298,6 +1457,7 @@ export function parseManifestV2(raw: unknown): PluginManifestV2 {
     ...(engines ? { engines } : {}),
     permissions,
     marketplace,
+    ...(agentInstructions !== undefined ? { agentInstructions } : {}),
     ...(contributes ? { contributes } : {}),
     ...(backend ? { backend } : {}),
     ...(extensionPack ? { extensionPack } : {}),
@@ -1596,6 +1756,8 @@ export interface PublicEventPayloads extends EditorAiEvents, EditorNativeEvents,
   'workspace.filesChanged': {
     changes: Array<{ path: string; kind: 'created' | 'changed' | 'deleted' }>
   }
+  /** The bound workspace opened in this Navide session (Navide 0.2.53+, API 1.5.0). */
+  'workspace.opened': Record<string, never>
   'aiCli.output': { sessionId: string; data: string }
   'aiCli.exited': { sessionId: string; exitCode: number | null }
 }

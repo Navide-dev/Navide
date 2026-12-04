@@ -52,7 +52,7 @@ def test_builtin_root_contains_navide_plans() -> None:
 def test_startup_activates_builtin_and_registers_contributions(
     host: PluginHost,
 ) -> None:
-    assert wiring.startup(host) == ["navide.plans", "navide.shipped-log", "navide.skills"]
+    assert wiring.startup(host) == ["navide.plans"]
 
     # The plugin contributes exactly one thing: its tools. The route, the
     # session-manager lifecycle, the claude config refresh and the MCP spawn
@@ -61,8 +61,9 @@ def test_startup_activates_builtin_and_registers_contributions(
     assert host.registered_routes() == []
     assert host.startup_hooks() == []
     assert host.shutdown_hooks() == []
-    assert [pid for pid, _ in host.spawn_transformers()] == ["navide.skills"]
-    assert [pid for pid, _ in host.registered_mcp_tool_installers()] == ["navide.plans", "navide.shipped-log", "navide.skills"]
+    # Shipped Log and Skills are core (builtin_features), not plugins.
+    assert host.spawn_transformers() == []
+    assert [pid for pid, _ in host.registered_mcp_tool_installers()] == ["navide.plans"]
 
 
 async def test_core_lifecycle_starts_the_server_and_refreshes_claude_config(
@@ -87,8 +88,15 @@ async def test_plugin_tools_are_installed_on_the_core_server(host: PluginHost) -
     A plugin serving its own endpoint instead would give an agent two, and a
     tool installed after the session manager starts would be in neither.
     """
+    from agent_team_backend import builtin_features
+
     wiring.startup(host)
-    assert wiring.apply_mcp_tools(host, plan_mcp.server) == ["navide.plans", "navide.shipped-log", "navide.skills"]
+    assert wiring.apply_mcp_tools(host, plan_mcp.server) == ["navide.plans"]
+    builtin_features.activate()
+    try:
+        assert builtin_features.install_mcp_tools(plan_mcp.server) == ["shipped-log", "skills"]
+    finally:
+        builtin_features.deactivate()
     names = [tool.name for tool in await plan_mcp.server.list_tools()]
     for name in ["plan_list", "plan_read", "plan_create", "plan_update_stage", "plan_update_todo", "plan_add_note",
                  "plan_add_todo"]:
@@ -145,7 +153,7 @@ def test_spawn_wiring_untouched_after_deactivate(
 
     host.deactivate("navide.plans")
 
-    assert [pid for pid, _ in host.spawn_transformers()] == ["navide.skills"]
+    assert host.spawn_transformers() == []
     assert wiring.apply_spawn_wiring(host, "claude", "claude") == "claude"
 
 

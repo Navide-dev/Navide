@@ -789,6 +789,16 @@ jobs:
           NAVIDE_HELLO_REQUIRED: '1'
         run: bun run build:hello
 
+      - name: Build third-party backend sandbox helper
+        # The AppContainer + Job Object sandbox for third-party plugin
+        # backends (native/navide-sandbox), packaged as bin/navide-sandbox.exe.
+        # Required here: without it third-party backends and their agent tools
+        # silently stay unavailable on Windows.
+        shell: bash
+        env:
+          NAVIDE_SANDBOX_REQUIRED: '1'
+        run: bun run build:sandbox
+
       - name: Build application
         run: |
           bun run build
@@ -974,6 +984,14 @@ jobs:
         env:
           NAVIDE_HELLO_REQUIRED: '0'
         run: bun run build:hello
+
+      - name: Build third-party backend sandbox helper
+        # Best-effort like the helpers above: without it third-party backends
+        # stay unavailable on this build (there is no unsandboxed fallback).
+        shell: bash
+        env:
+          NAVIDE_SANDBOX_REQUIRED: '0'
+        run: bun run build:sandbox
 
       - name: Build application
         run: |

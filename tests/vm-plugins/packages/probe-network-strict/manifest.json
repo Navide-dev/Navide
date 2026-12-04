@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 2,
+  "apiVersion": "^1.5.0",
+  "id": "vmprobe.probe-network-strict",
+  "name": "Probe Network Strict",
+  "version": "1.0.0",
+  "publisher": "vmprobe",
+  "engines": {
+    "navide": ">=0.2.53"
+  },
+  "permissions": {
+    "system": [
+      "ui"
+    ],
+    "network": {
+      "hosts": [
+        "api.vmprobe.test",
+        "rebind.vmprobe.test"
+      ],
+      "backend": true
+    }
+  },
+  "marketplace": {
+    "description": "VM acceptance probe (C2): backend network refusals with no loopback declared.",
+    "license": "MIT"
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "main",
+        "kind": "custom",
+        "location": "main",
+        "title": "Probe Network Strict",
+        "entry": "frontend/main/index.html"
+      }
+    ]
+  },
+  "backend": {
+    "entry": "backend/probe",
+    "protocolVersion": 1,
+    "activation": "startup",
+    "methods": [
+      "probe.plan",
+      "probe.step",
+      "probe.save"
+    ]
+  }
+}

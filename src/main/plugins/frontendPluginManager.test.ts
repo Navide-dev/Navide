@@ -425,6 +425,7 @@ import {
   AI_SESSION_RECLAIM_MS,
   type PluginLaunchDescriptor,
   type PluginViewLaunchDescriptor,
+  type ThirdPartyReviewHost,
 } from './frontendPluginManager'
 import { BACKEND_RESTART_BUDGET_SPENT_MESSAGE, PluginBackendHost } from './pluginBackendHost'
 import { splitAgentToolPayloadText, utf8ByteLength } from '../../shared/pluginAgentTools'
@@ -3883,6 +3884,27 @@ describe('Plans dev and bundled packages', () => {
     expect(mgr.getDescriptor('acme.disabled')?.packageVersion).toBe('1.0.0')
   })
 
+  // G8 review: the summary being registered decides, not the one it replaces.
+  it('reads hasBackend from the package being registered when deciding it is disabled', () => {
+    const mgr = new FrontendPluginManager()
+    const pluginId = 'navide.marketplace-tool'
+    mgr.setDisabledPluginResolver((id) => id === pluginId)
+    const packageDir = process.cwd()
+    const view: PluginLaunchDescriptor = { ...descriptor(pluginId), packageVersion: '1.0.0', packageDir }
+    // 1.0.0 has no backend: a navide.* package without one is never disabled here.
+    mgr.registerInstalledPackage(
+      { id: pluginId, packageVersion: '1.0.0', requires: [], provenance: 'official-registry' }, view, { official: true }, packageDir,
+    )
+    expect(mgr.getDescriptor(pluginId)?.packageVersion).toBe('1.0.0')
+    // 1.1.0 adds a backend: its own Disabled switch now applies at once.
+    mgr.registerInstalledPackage(
+      { id: pluginId, packageVersion: '1.1.0', requires: [], provenance: 'official-registry', hasBackend: true },
+      { ...view, packageVersion: '1.1.0' }, { official: true }, packageDir,
+    )
+    expect(mgr.isPluginDisabled(pluginId)).toBe(true)
+    expect(mgr.getDescriptor(pluginId)).toBeUndefined()
+  })
+
   it('rejects a backend-only activation with a mismatched installed package root', () => {
     const mgr = new FrontendPluginManager()
     const pluginId = 'acme.backend-only'
@@ -5310,12 +5332,165 @@ describe('production Plans agent backend routing', () => {
         error: { code: 'BACKEND_UNAVAILABLE' },
         recoveryDisposition: 'legacy-safe-before-dispatch',
       })
-      expect(bind).toHaveBeenCalledOnce()
+      // The first request restarts and retries once before minting the
+      // disposition; its failure backs the workspace off, so the second is
+      // answered as before, without another bind.
+      expect(bind).toHaveBeenCalledTimes(2)
     } finally {
       provision.mockRestore()
       bind.mockRestore()
       await mgr.closeBackendPlugins()
     }
+  })
+
+  describe('restart and retry before the core fallback', () => {
+    const packageVersion = '1.0.0'
+    function plansManager(): FrontendPluginManager {
+      const mgr = new FrontendPluginManager()
+      mgr.registerDescriptor({
+        id: PLANS_PLUGIN_ID, packageVersion, packageDir: process.cwd(), requires: ['fs'],
+        capabilityPolicy: manifestV2CapabilityPolicy({ system: ['fs'] }), devUrl: '',
+        entryFile: '/plugins/navide.plans/frontend/window/index.html', views: [],
+      }, { builtin: true })
+      mgr.registerBackendActivation({
+        pluginId: PLANS_PLUGIN_ID, packageVersion, packageDir: process.cwd(),
+        entryFile: '/plugins/navide.plans/backend/navide-plans', protocolVersion: 1, activation: 'startup',
+        approvedMethods: ['plans.create'], agentMethods: ['plans.create'], approvedEvents: ['plans.changed'],
+        approvedBridgePorts: ['filesystem'],
+      })
+      mgr.setCapabilityGrantResolver(() => ({ packageVersion, system: ['fs'], storage: true }))
+      mgr.setExecutionPolicyResolver(() => ({
+        policy: { schemaVersion: 1, mode: 'allowlist', system: ['fs'], shell: [] }, revision: 1, state: 'user',
+      }))
+      vi.spyOn(
+        mgr as unknown as { provisionPlansAssets: (workspacePath: string) => Promise<boolean> },
+        'provisionPlansAssets',
+      ).mockResolvedValue(true)
+      return mgr
+    }
+    const create = (reqId: string) => ({
+      reqId, name: 'plans.create', args: { name: 'Retry', overview: '', todos: [] },
+    })
+
+    it('serves a write through the restarted child when the first bind fails', async () => {
+      const mgr = plansManager()
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace')
+        .mockRejectedValueOnce(new BackendPluginError('BACKEND_UNAVAILABLE'))
+        .mockResolvedValue('headless-retry')
+      const call = vi.spyOn(PluginBackendHost.prototype, 'call').mockResolvedValue({ rel_path: 'x.html' } as never)
+      try {
+        const response = await mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('retry-ok'))
+        expect(response).toMatchObject({ reqId: 'retry-ok', ok: true, result: { rel_path: 'x.html' } })
+        expect(response).not.toHaveProperty('recoveryDisposition')
+        expect(bind).toHaveBeenCalledTimes(2)
+        expect(call).toHaveBeenCalledOnce()
+        // The successful bind re-arms v2 for later requests.
+        expect(mgr.isPlansBackendAvailable()).toBe(true)
+      } finally {
+        bind.mockRestore()
+        call.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
+
+    it('replaces a dead cached child and retries after the health bit was withdrawn', async () => {
+      const mgr = plansManager()
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace')
+        .mockResolvedValueOnce('headless-dead')
+        .mockResolvedValueOnce('headless-fresh')
+      const call = vi.spyOn(PluginBackendHost.prototype, 'call').mockResolvedValue({ rel_path: 'x.html' } as never)
+      const unbind = vi.spyOn(PluginBackendHost.prototype, 'unbindView').mockResolvedValue(undefined as never)
+      try {
+        await expect(mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('warm')))
+          .resolves.toMatchObject({ ok: true })
+        // The child dies: it is marked dead and v2 is withdrawn, as onBackendFailure does.
+        ;(mgr as unknown as { plansDeadBackendInstances: Set<string> }).plansDeadBackendInstances.add('headless-dead')
+        mgr.markPlansBackendUnavailable('child-unavailable')
+        expect(mgr.isPlansBackendAvailable()).toBe(false)
+        const response = await mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('after-death'))
+        expect(response).toMatchObject({ reqId: 'after-death', ok: true })
+        expect(unbind).toHaveBeenCalledWith('headless-dead')
+        expect(bind).toHaveBeenCalledTimes(2)
+        expect(call).toHaveBeenLastCalledWith('headless-fresh', 'plans.create', expect.anything(), expect.anything())
+      } finally {
+        bind.mockRestore()
+        call.mockRestore()
+        unbind.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
+
+    it('backs a workspace off for 60s after a failed restart, then tries again', async () => {
+      const mgr = plansManager()
+      let now = 1_000_000
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace').mockRejectedValue(
+        new BackendPluginError('BACKEND_UNAVAILABLE'),
+      )
+      try {
+        for (let i = 0; i < 5; i++) {
+          await expect(mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create(`storm-${i}`)))
+            .resolves.toMatchObject({ ok: false, recoveryDisposition: 'legacy-safe-before-dispatch' })
+          now += 10_000
+        }
+        // One bind and one restart bind for the first call; none during the backoff.
+        expect(bind).toHaveBeenCalledTimes(2)
+        now = 1_000_000 + 60_001
+        bind.mockReset()
+        bind.mockResolvedValue('headless-back')
+        const call = vi.spyOn(PluginBackendHost.prototype, 'call').mockResolvedValue({ rel_path: 'x.html' } as never)
+        try {
+          await expect(mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('after-backoff')))
+            .resolves.toMatchObject({ ok: true })
+          expect(bind).toHaveBeenCalledOnce()
+          // Success clears the backoff: a later pre-dispatch failure restarts at once.
+          expect((mgr as unknown as { plansRestartBackoffUntil: Map<string, number> }).plansRestartBackoffUntil.size).toBe(0)
+        } finally {
+          call.mockRestore()
+        }
+      } finally {
+        clock.mockRestore()
+        bind.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
+
+    it('logs the backoff once, not on every call inside it', async () => {
+      const mgr = plansManager()
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace').mockRejectedValue(
+        new BackendPluginError('BACKEND_UNAVAILABLE'),
+      )
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        for (let i = 0; i < 3; i++) {
+          await mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create(`quiet-${i}`))
+        }
+        const lines = warn.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('no restart for'))
+        expect(lines).toHaveLength(1)
+      } finally {
+        warn.mockRestore()
+        bind.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
+
+    it('does not retry a request the child already received', async () => {
+      const mgr = plansManager()
+      const bind = vi.spyOn(PluginBackendHost.prototype, 'bindWorkspace').mockResolvedValue('headless-once')
+      const call = vi.spyOn(PluginBackendHost.prototype, 'call').mockRejectedValue(
+        new BackendPluginError('BACKEND_UNAVAILABLE'),
+      )
+      try {
+        const response = await mgr.executeAgentBackendCallForWorkspace(PLANS_PLUGIN_ID, '/workspace', create('dispatched'))
+        expect(response).toMatchObject({ ok: false, error: { code: 'BACKEND_UNAVAILABLE' } })
+        expect(response).not.toHaveProperty('recoveryDisposition')
+        expect(call).toHaveBeenCalledOnce()
+      } finally {
+        bind.mockRestore()
+        call.mockRestore()
+        await mgr.closeBackendPlugins()
+      }
+    })
   })
 
   it('never mints a recovery disposition once the packaged child call starts', async () => {
@@ -6055,6 +6230,7 @@ describe('registerDescriptor reserved-id guard', () => {
         iconFile: null,
         kind: 'custom',
         location: 'left',
+        sidebar: { pinned: false, order: null },
         manifestOrder: 0,
       },
       {
@@ -6065,9 +6241,33 @@ describe('registerDescriptor reserved-id guard', () => {
         iconFile: null,
         kind: 'custom',
         location: 'window',
+        launcher: { titlebar: true },
         manifestOrder: 1,
       },
     ])
+  })
+
+  it('gives the legacy Git and Plans placement only to Navide\'s own packages', () => {
+    const view = (id: string, key: string, location: 'left' | 'window') => ({
+      id, contributionKey: key, kind: 'custom' as const, location, title: id, entryFile: `/p/${id}.html`,
+    })
+    const mgr = new FrontendPluginManager()
+    // A Host call site (bundled fallback / dev build) grants the reserved id.
+    mgr.registerDescriptor({
+      ...descriptor('navide.plans'),
+      views: [view('left', 'navide.plans.left', 'left'), view('window', 'navide.plans.window', 'window')],
+    }, { builtin: true })
+    // An official-verified registration with no Navide provenance on record
+    // (a borrowed id): it must not take the Git layout slot.
+    mgr.registerDescriptor({
+      ...descriptor('navide.git'),
+      views: [view('left', 'navide.git.left', 'left'), view('window', 'navide.git.window', 'window')],
+    }, { official: true })
+    const byKey = new Map(mgr.listContributionCatalog().map((entry) => [entry.contributionKey, entry]))
+    expect(byKey.get('navide.plans.left')?.sidebar).toEqual({ pinned: true, order: 50, layoutView: 'plans', hostChrome: true })
+    expect(byKey.get('navide.plans.window')?.launcher).toEqual({ titlebar: false })
+    expect(byKey.get('navide.git.left')?.sidebar).toEqual({ pinned: false, order: null })
+    expect(byKey.get('navide.git.window')?.launcher).toEqual({ titlebar: true })
   })
 
   it('derives an exact per-instance context when a catalog contribution opens', async () => {
@@ -11522,6 +11722,43 @@ describe('first-party Git private bridge', () => {
     expect(socket.sent).toHaveLength(1)
   })
 
+  it('hands aiCli.dispatch to the Host adapter, which answers or declines it', async () => {
+    const { mgr, view } = await openGitView()
+    mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+    const handler = vi.fn(async (_request: Record<string, unknown>) => ({ ok: true }) as { ok: boolean; reason?: string } | null)
+    mgr.setAiCliDispatchHandler(handler)
+
+    await expect(publicCall(view, 'aiCli', 'dispatch', { agentKey: 'codex', prompt: 'Run the tests.\nThen report.' }, 'dispatch-ok'))
+      .resolves.toEqual({ reqId: 'dispatch-ok', ok: true, result: { ok: true } })
+    expect(handler).toHaveBeenCalledTimes(1)
+    // The bound workspace path, verbatim: the Host matches it against the
+    // main windows' workspace paths as they were opened.
+    expect(handler.mock.calls[0]![0]).toMatchObject({
+      pluginId: 'navide.git', workspacePath: '/workspace', agentKey: 'codex', prompt: 'Run the tests.\nThen report.',
+    })
+
+    handler.mockResolvedValueOnce({ ok: false, reason: 'no-window' })
+    await expect(publicCall(view, 'aiCli', 'dispatch', { agentKey: 'codex', prompt: 'x' }, 'dispatch-no-window'))
+      .resolves.toEqual({ reqId: 'dispatch-no-window', ok: true, result: { ok: false, reason: 'no-window' } })
+
+    handler.mockResolvedValueOnce(null)
+    await expect(publicCall(view, 'aiCli', 'dispatch', { agentKey: 'codex', prompt: 'x' }, 'dispatch-declined'))
+      .resolves.toMatchObject({ reqId: 'dispatch-declined', ok: false, error: { code: 'USER_CANCELLED' } })
+
+    const calls = handler.mock.calls.length
+    for (const args of [
+      { agentKey: 'codex', prompt: `clear ${String.fromCharCode(27)}[2J` },
+      { agentKey: 'not-an-agent', prompt: 'x' },
+      { agentKey: 'codex', prompt: '   ' },
+      { agentKey: 'codex', prompt: 'x'.repeat(4001) },
+      { agentKey: 'codex', prompt: 'x', workspacePath: '/other' },
+    ]) {
+      await expect(publicCall(view, 'aiCli', 'dispatch', args, 'dispatch-invalid'))
+        .resolves.toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } })
+    }
+    expect(handler).toHaveBeenCalledTimes(calls)
+  })
+
   it('holds a capability call made before the backend first comes up and sends it once it does', async () => {
     const { mgr, view } = await openGitView()
     mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
@@ -11545,6 +11782,336 @@ describe('first-party Git private bridge', () => {
     mgr.setBackendWsUrl(null)
     await expect(publicCall(view, 'shell', 'gitStatus', { repositoryPath: '.' }, 'stopped-git-status'))
       .resolves.toMatchObject({ reqId: 'stopped-git-status', ok: false })
+  })
+
+  describe('G5/G6 public Git capabilities', () => {
+    // Fake credential material is assembled at runtime; none is committed.
+    const fakeToken = (): string => ['fake', 'git', 'token', String(process.pid)].join('-')
+
+    async function openGitViewAt(packageVersion: string, audience = 'git-left') {
+      const mgr = new FrontendPluginManager()
+      const descriptor = gitDescriptor(mgr, '/workspace', audience, packageVersion)
+      mgr.registerDescriptor(descriptor, { builtin: true })
+      const host = new FakeBrowserWindow()
+      const sent: Array<{ channel: string; args: unknown[] }> = []
+      ;(host as unknown as { webContents: { send: (channel: string, ...args: unknown[]) => void } }).webContents = {
+        send: (channel, ...args) => sent.push({ channel, args }),
+      }
+      await mgr.openView(descriptor, descriptor.views![0], {
+        hostWindow: asHost(host), bounds: 'fill', workspacePath: '/workspace', capabilityContext: descriptor.capabilityContext,
+      })
+      mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+      return { mgr, view: host.children[0] as FakeViewLike, sent }
+    }
+
+    async function openThirdPartyView(system: string[]) {
+      const mgr = new FrontendPluginManager()
+      const base = mgr.gitCapabilityContext('2.0.0', '/workspace', 'acme-left')
+      const descriptor: PluginLaunchDescriptor = {
+        id: 'acme.gitclient',
+        packageVersion: '2.0.0',
+        requires: [],
+        capabilityPolicy: manifestV2CapabilityPolicy({ system: system as never, shell: 'allowlist' }),
+        capabilityContext: {
+          ...base,
+          publisherEligible: false,
+          userGrant: { packageVersion: '2.0.0', system: system as never, shell: 'allowlist', storage: true },
+          runtimeBinding: { ...base.runtimeBinding!, pluginId: 'acme.gitclient' },
+        },
+        devUrl: '',
+        entryFile: '/plugins/acme.gitclient/index.html',
+        displayName: 'Acme Git',
+        publisher: 'Acme Inc.',
+        views: [{ id: 'left', contributionKey: 'acme.gitclient.left', kind: 'custom', location: 'left', title: 'Acme', entryFile: '/plugins/acme.gitclient/left.html' }],
+      }
+      mgr.registerDescriptor(descriptor)
+      const host = new FakeBrowserWindow()
+      const sent: Array<{ channel: string; args: unknown[] }> = []
+      ;(host as unknown as { webContents: { send: (channel: string, ...args: unknown[]) => void } }).webContents = {
+        send: (channel, ...args) => sent.push({ channel, args }),
+      }
+      await mgr.openView(descriptor, descriptor.views![0], {
+        hostWindow: asHost(host), bounds: 'fill', workspacePath: '/workspace', capabilityContext: descriptor.capabilityContext,
+      })
+      mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+      mgr.setGitContributionState(asHost(host), {
+        workspacePath: '/workspace',
+        analyzerModel: '',
+        dispatchTargets: [
+          { id: 'pane-1', label: 'Reviewer', agentKey: 'claude' },
+          { id: 'pane-shell', label: 'Shell', agentKey: 'terminal' },
+        ],
+        availableAgents: [{ key: 'claude', label: 'Claude' }, { key: 'terminal', label: 'Terminal' }],
+        issueHandoffs: {},
+      })
+      return { mgr, view: host.children[0] as FakeViewLike, sent }
+    }
+
+    function accountHandlers(token: string, calls: string[] = []) {
+      return {
+        available: async () => true,
+        list: () => [{ id: 'acct-1', label: 'Work', host: 'github.com', username: 'alice', tokenLast4: token.slice(-4) }],
+        add: async (input: { label: string; host: string; username: string; token: string }) => {
+          calls.push('add')
+          return { id: 'acct-2', label: input.label, host: input.host, username: input.username, tokenLast4: input.token.slice(-4) }
+        },
+        update: async () => undefined,
+        remove: () => undefined,
+        bind: () => { calls.push('bind') },
+        unbind: () => undefined,
+        getBinding: () => 'acct-1',
+        getCredential: async () => ({ username: 'alice', token, expectedHost: 'github.com' }),
+      }
+    }
+
+    it('refuses the private bridge to navide.git 1.1.0 and keeps it for 1.0.x', async () => {
+      const modern = await openGitViewAt('1.1.0')
+      for (const action of ['git.request', 'git.contribution', 'git.account', 'git.legacyRepoSelection', 'ui.request']) {
+        await expect(call(modern.view, action, { operation: 'get_state', type: 'git.status', payload: {} }, `modern-${action}`))
+          .resolves.toMatchObject({ ok: false, error: { code: 'CAPABILITY_DENIED' } })
+      }
+      const legacy = await openGitViewAt('1.0.11')
+      await expect(call(legacy.view, 'git.contribution', { operation: 'changes_count', payload: { count: 2 } }, 'legacy-count'))
+        .resolves.toMatchObject({ ok: true })
+    })
+
+    it('runs the sidebar operations of navide.git 1.1.0 through public addresses', async () => {
+      const { view, sent } = await openGitViewAt('1.1.0')
+      await expect(publicCall(view, 'ui', 'setGitChangesCount', { count: 3 }, 'count')).resolves.toMatchObject({ ok: true, result: { accepted: true } })
+      await expect(publicCall(view, 'ui', 'focusPane', { paneId: 'pane-1' }, 'focus')).resolves.toMatchObject({ ok: true })
+      await expect(publicCall(view, 'ui', 'executeHostCommand', { command: 'workbench.action.openGitWindow' }, 'cmd')).resolves.toMatchObject({ ok: true })
+      await expect(publicCall(view, 'ui', 'executeHostCommand', { command: 'workbench.action.quit' }, 'bad-cmd')).resolves.toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } })
+      await expect(publicCall(view, 'ui', 'openGitTarget', { kind: 'diff', repositoryPath: '.', path: 'a.txt', name: 'a.txt', staged: false }, 'diff')).resolves.toMatchObject({ ok: true })
+      await expect(publicCall(view, 'ui', 'openGitTarget', { kind: 'file', repositoryPath: '../outside', path: 'a.txt', name: 'a.txt' }, 'outside')).resolves.toMatchObject({ ok: false, error: { code: 'WORKSPACE_SCOPE_VIOLATION' } })
+      const actions = sent.filter((entry) => entry.channel === 'git:contribution-action').map((entry) => entry.args[0])
+      expect(actions).toEqual([
+        { operation: 'changes_count', payload: { count: 3 } },
+        { operation: 'focus_pane', payload: { paneId: 'pane-1' } },
+        { operation: 'execute_host_command', payload: { command: 'workbench.action.openGitWindow' } },
+        { operation: 'open_diff', payload: { workspace_path: resolve('/workspace'), filepath: 'a.txt', name: 'a.txt', staged: false } },
+      ])
+    })
+
+    it('keeps a first-party Git failure code and message on the public path', async () => {
+      const { mgr, view } = await openGitViewAt('1.1.0')
+      mgr.setBackendWsUrl('ws://public-git-error-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      const operation = publicCall(view, 'shell', 'gitStatus', { repositoryPath: '.' }, 'git-error')
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string }
+      socket.receive({ id: request.id, type: request.type, ok: false, payload: null, error: { code: 'BACKEND_ERROR', message: 'not a git repository' }, timestamp: '' })
+      await expect(operation).resolves.toMatchObject({ ok: false, error: { code: 'BACKEND_ERROR', message: 'not a git repository' } })
+    })
+
+    it('keeps the sidebar-only addresses and the agent hand-off confirmation from third parties', async () => {
+      const { mgr, view, sent } = await openThirdPartyView(['ui', 'aiCli'])
+      await expect(publicCall(view, 'ui', 'setGitChangesCount', { count: 1 }, 'tp-count')).resolves.toMatchObject({ ok: false, error: { code: 'CAPABILITY_DENIED' } })
+      const prompts: unknown[] = []
+      mgr.setPluginConsentPrompter(async (request) => { prompts.push(request); return false })
+      const issue = { number: 7, title: 'Broken build', body: 'details', comments: [{ author: 'bob', body: 'same here' }], url: 'https://example.test/i/7', extra: 'dropped' }
+      await expect(publicCall(view, 'aiCli', 'dispatchIssue', { paneId: 'pane-1', issue }, 'tp-dispatch-denied'))
+        .resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      expect(prompts).toEqual([{
+        kind: 'dispatchIssue', pluginId: 'acme.gitclient', pluginName: 'Acme Git', publisher: 'Acme Inc.',
+        issue: '#7 "Broken build"', target: 'Reviewer',
+        fullText: '#7 Broken build\n\ndetails\n\n--- comment 1 of 1: bob ---\nsame here\n\nhttps://example.test/i/7',
+        commentCount: 1, url: 'https://example.test/i/7',
+      }])
+      expect(sent.filter((entry) => entry.channel === 'git:contribution-action')).toEqual([])
+      mgr.setPluginConsentPrompter(async () => true)
+      await expect(publicCall(view, 'aiCli', 'dispatchIssue', { paneId: 'pane-1', issue }, 'tp-dispatch')).resolves.toMatchObject({ ok: true })
+      // What is sent is exactly what the dialog showed, rebuilt by the Host.
+      expect(sent.filter((entry) => entry.channel === 'git:contribution-action').map((entry) => entry.args[0])).toEqual([{
+        operation: 'dispatch_issue',
+        payload: {
+          paneId: 'pane-1',
+          issue: {
+            number: 7, title: 'Broken build', body: 'details', comments: [{ author: 'bob', body: 'same here', created_at: '' }],
+            url: 'https://example.test/i/7', state: '', author: '', labels: [], assignees: [], updated_at: '', created_at: '',
+          },
+        },
+      }])
+    })
+
+    it('refuses a third-party hand-off to a terminal, an unknown agent, a bad mode or a non-integer issue number', async () => {
+      const { mgr, view, sent } = await openThirdPartyView(['ui', 'aiCli'])
+      const prompter = vi.fn(async () => true)
+      mgr.setPluginConsentPrompter(prompter)
+      const issue = { number: 7, title: 'Broken build' }
+      const refused = [
+        ['dispatchIssue', { paneId: 'pane-shell', issue }],
+        ['dispatchIssue', { paneId: 'pane-unknown', issue }],
+        ['dispatchIssue', { paneId: 'pane-1', issue: { number: 7.5, title: 'x' } }],
+        ['dispatchIssue', { paneId: 'pane-1', issue: { number: 7, title: 'x', body: 'a\u001b[2Jb' } }],
+        ['spawnForIssue', { agentKey: 'terminal', mode: 'auto', issue, provider: 'github' }],
+        ['spawnForIssue', { agentKey: 'nope', mode: 'auto', issue, provider: 'github' }],
+        ['spawnForIssue', { agentKey: 'claude', mode: 'yolo', issue, provider: 'github' }],
+        ['spawnForIssue', { agentKey: 'claude', mode: 'auto', issue: { number: -1, title: 'x' }, provider: 'github' }],
+      ] as const
+      for (const [index, [method, args]] of refused.entries()) {
+        await expect(publicCall(view, 'aiCli', method, args as Record<string, unknown>, `refused-${index}`))
+          .resolves.toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } })
+      }
+      expect(prompter).not.toHaveBeenCalled()
+      expect(sent.filter((entry) => entry.channel === 'git:contribution-action')).toEqual([])
+      await expect(publicCall(view, 'aiCli', 'spawnForIssue', { agentKey: 'claude', mode: 'guided', issue, provider: 'github' }, 'spawn'))
+        .resolves.toMatchObject({ ok: true })
+      expect(prompter).toHaveBeenCalledWith(expect.objectContaining({ kind: 'spawnForIssue', target: 'Claude', mode: 'guided' }), expect.anything())
+    })
+
+    it('shows one dialog for identical concurrent requests', async () => {
+      const { mgr, view } = await openThirdPartyView(['ui', 'aiCli'])
+      let release: (value: boolean) => void = () => undefined
+      const prompter = vi.fn(() => new Promise<boolean>((resolveAnswer) => { release = resolveAnswer }))
+      mgr.setPluginConsentPrompter(prompter)
+      const args = { paneId: 'pane-1', issue: { number: 7, title: 'Broken build' } }
+      const first = publicCall(view, 'aiCli', 'dispatchIssue', args, 'same-1')
+      const second = publicCall(view, 'aiCli', 'dispatchIssue', args, 'same-2')
+      await vi.waitFor(() => expect(prompter).toHaveBeenCalledTimes(1))
+      release(false)
+      await expect(first).resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      await expect(second).resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      expect(prompter).toHaveBeenCalledTimes(1)
+    })
+
+    it('gives a third party Git accounts only through gitAccounts, asks before add, and never returns the token', async () => {
+      const token = fakeToken()
+      const calls: string[] = []
+      const undeclared = await openThirdPartyView(['ui'])
+      undeclared.mgr.setGitAccountHandlers(accountHandlers(token, calls))
+      await expect(publicCall(undeclared.view, 'gitAccounts', 'list', {}, 'undeclared')).resolves.toMatchObject({ ok: false })
+      await expect(publicCall(undeclared.view, 'ui', 'listGitAccounts', {}, 'first-party-only')).resolves.toMatchObject({ ok: false, error: { code: 'CAPABILITY_DENIED' } })
+
+      const { mgr, view } = await openThirdPartyView(['ui', 'gitAccounts'])
+      mgr.setGitAccountHandlers(accountHandlers(token, calls))
+      const listed = await publicCall(view, 'gitAccounts', 'list', {}, 'list')
+      expect(listed).toMatchObject({ ok: true, result: { available: true, accounts: [{ id: 'acct-1', tokenLast4: token.slice(-4) }] } })
+      expect(JSON.stringify(listed)).not.toContain(token)
+      mgr.setPluginConsentPrompter(async () => false)
+      await expect(publicCall(view, 'gitAccounts', 'add', { label: 'L', host: 'github.com', username: 'bob', token }, 'add-denied'))
+        .resolves.toMatchObject({ ok: false, error: { code: 'USER_CANCELLED' } })
+      expect(calls).toEqual([])
+      mgr.setPluginConsentPrompter(async () => true)
+      const added = await publicCall(view, 'gitAccounts', 'add', { label: 'L', host: 'github.com', username: 'bob', token }, 'add')
+      expect(added).toMatchObject({ ok: true, result: { account: { id: 'acct-2', tokenLast4: token.slice(-4) } } })
+      expect(JSON.stringify(added)).not.toContain(token)
+      expect(calls).toEqual(['add'])
+    })
+
+    it('uses the bound account for a third-party push only after the user allows that account once', async () => {
+      const token = fakeToken()
+      const consentRoot = mkdtempSync(join(tmpdir(), 'navide-git-consent-'))
+      try {
+        const { mgr, view } = await openThirdPartyView(['ui', 'gitAccounts'])
+        mgr.setGitAccountHandlers(accountHandlers(token))
+        const { GitAccountUseConsentStore } = await import('./pluginUserConsent')
+        mgr.setGitAccountUseConsentStore(new GitAccountUseConsentStore(consentRoot))
+        const prompts: Array<{ kind: string }> = []
+        let answer = false
+        mgr.setPluginConsentPrompter(async (request) => { prompts.push(request); return answer })
+        mgr.setBackendWsUrl('ws://third-party-push-test')
+        const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+        socket.open()
+        const push = async (reqId: string) => {
+          const before = socket.sent.length
+          const operation = publicCall(view, 'shell', 'gitPush', { repositoryPath: '.' }, reqId)
+          await vi.waitFor(() => expect(socket.sent.length).toBe(before + 1))
+          const request = JSON.parse(socket.sent[before]!) as { id: string; type: string; payload: Record<string, unknown> }
+          socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+          const response = await operation
+          expect(JSON.stringify(response)).not.toContain(token)
+          return request.payload
+        }
+        const declined = await push('push-declined')
+        expect(declined.credential).toBeUndefined()
+        expect(typeof declined.credential_owner_nonce).toBe('string')
+        answer = true
+        const allowed = await push('push-allowed')
+        expect(allowed.credential).toEqual({ username: 'alice', token, expectedHost: 'github.com' })
+        await push('push-remembered')
+        expect(prompts.map((request) => request.kind)).toEqual(['gitAccountUse', 'gitAccountUse'])
+      } finally {
+        rmSync(consentRoot, { recursive: true, force: true })
+      }
+    })
+
+    it('runs a third-party push without the account when gitAccounts is not declared, and never asks', async () => {
+      const token = fakeToken()
+      const { mgr, view } = await openThirdPartyView(['ui'])
+      mgr.setGitAccountHandlers(accountHandlers(token))
+      const prompter = vi.fn(async () => true)
+      mgr.setPluginConsentPrompter(prompter)
+      mgr.setBackendWsUrl('ws://third-party-undeclared-push-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      const operation = publicCall(view, 'shell', 'gitPush', { repositoryPath: '.' }, 'push-undeclared')
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string; payload: Record<string, unknown> }
+      expect(request.payload.credential).toBeUndefined()
+      socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+      await operation
+      expect(prompter).not.toHaveBeenCalled()
+    })
+
+    type BoundGit = {
+      running: Map<string, unknown>
+      executeBoundGitRequest(
+        plugin: unknown, reqId: string, action: string, type: string, payload: Record<string, unknown>,
+        timeoutMs?: number, beforeDispatch?: () => boolean, initiator?: unknown,
+      ): Promise<unknown>
+    }
+
+    it('never uses the bound account for an agent-initiated third-party Git request, and never asks', async () => {
+      const token = fakeToken()
+      const { mgr } = await openThirdPartyView(['ui', 'gitAccounts'])
+      mgr.setGitAccountHandlers(accountHandlers(token))
+      const prompter = vi.fn(async () => true)
+      mgr.setPluginConsentPrompter(prompter)
+      mgr.setBackendWsUrl('ws://third-party-agent-push-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      const internal = mgr as unknown as BoundGit
+      const plugin = [...internal.running.values()].find((entry) => (entry as { id: string }).id === 'acme.gitclient')
+      const operation = internal.executeBoundGitRequest(
+        plugin, 'agent-push', 'git.request', 'git.push', { workspace_path: resolve('/workspace') },
+        10_000, () => true, { kind: 'agent', source: 'mcp', id: 'agent-1' },
+      )
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string; payload: Record<string, unknown> }
+      expect(request.payload.credential).toBeUndefined()
+      socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+      await operation
+      expect(prompter).not.toHaveBeenCalled()
+    })
+
+    it('keeps the bound account for navide.git 1.0.11 on the private bridge whatever its provenance', async () => {
+      const token = fakeToken()
+      const legacy = await openGitViewAt('1.0.11')
+      legacy.mgr.setGitAccountHandlers(accountHandlers(token))
+      const prompter = vi.fn(async () => false)
+      legacy.mgr.setPluginConsentPrompter(prompter)
+      const internal = legacy.mgr as unknown as BoundGit
+      const plugin = [...internal.running.values()].find((entry) => (entry as { id: string }).id === 'navide.git') as
+        { capabilityContext: { publisherEligible: boolean } }
+      // As for a developer-local copy, or one installedPackages does not list.
+      plugin.capabilityContext.publisherEligible = false
+      legacy.mgr.setBackendWsUrl('ws://legacy-provenance-push-test')
+      const socket = wsMock.FakeNodeWebSocket.instances.at(-1)!
+      socket.open()
+      // The private entry refuses git.request to such a copy before this
+      // point (unchanged); the shared credential step must still not.
+      const operation = internal.executeBoundGitRequest(
+        plugin, 'legacy-push', 'git.request', 'git.push',
+        { workspace_path: resolve('/workspace'), remote: 'origin', branch: 'main' },
+      )
+      await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+      const request = JSON.parse(socket.sent[0]!) as { id: string; type: string; payload: Record<string, unknown> }
+      expect(request.payload.credential).toEqual({ username: 'alice', token, expectedHost: 'github.com' })
+      socket.receive({ id: request.id, type: request.type, ok: true, payload: { ok: true }, error: null, timestamp: '' })
+      await operation
+      expect(prompter).not.toHaveBeenCalled()
+    })
   })
 
   it('passes on the shell.run cut disclosure as the broker sent it, and nothing else changes', async () => {
@@ -13391,6 +13958,261 @@ describe('first-party Git private bridge', () => {
     expect(await call('shareChatTargets', {})).toEqual({
       reqId: 'shareChatTargets', ok: true, result: { ok: false, code: 'UNKNOWN_TYPE', message: 'old backend' },
     })
+  })
+
+  // A package outside Navide's own: the Plans fixture with publisherEligible
+  // false, a manifest declaring share and a Grant holding it (API 1.5.0).
+  async function openThirdPartyShareView(review: Partial<ThirdPartyReviewHost>) {
+    const mgr = new FrontendPluginManager()
+    const workspacePath = '/workspace'
+    const packageVersion = '0.1.0'
+    const viewWindow = {
+      id: 'window', contributionKey: 'navide.plans.window', kind: 'custom' as const,
+      location: 'window' as const, title: 'Plans', entryFile: '/path/to/plans/window.html',
+    }
+    const descriptor: PluginLaunchDescriptor = {
+      id: PLANS_PLUGIN_ID, packageVersion, packageDir: '/path/to/plans', displayName: 'Acme Share',
+      requires: ['fs', 'ui', 'plans', 'terminal'],
+      capabilityPolicy: { kind: 'manifest-v2', system: ['fs', 'ui', 'aiCli', 'share'], shell: 'allowlist', grants: [] },
+      devUrl: '', entryFile: viewWindow.entryFile, views: [viewWindow],
+      commands: [{ id: 'navide.plans.acmeRun', title: 'Acme run', run: { view: 'window' } }],
+    }
+    mgr.registerDescriptor(descriptor, { builtin: true })
+    mgr.setCapabilityGrantResolver((pluginId, version) => (
+      pluginId === PLANS_PLUGIN_ID && version === packageVersion
+        ? { packageVersion, system: ['fs', 'ui', 'aiCli', 'share'], shell: 'allowlist', storage: true }
+        : null
+    ))
+    const capabilityContext = { ...mgr.plansCapabilityContext(packageVersion, workspacePath, 'plans-window')!, publisherEligible: false }
+    const host = new FakeBrowserWindow()
+    await mgr.openView(descriptor, viewWindow, { hostWindow: asHost(host), bounds: 'fill', workspacePath, capabilityContext })
+    const view = host.children[0] as FakeViewLike
+    mgr.setPublicCapabilityHandler((plan) => mgr.executePublicCapability(plan))
+    const asked: string[] = []
+    mgr.setThirdPartyReviewHost({
+      confirmSharePublish: async () => { asked.push('publish'); return 'publish' },
+      confirmShareChat: async () => { asked.push('chat'); return true },
+      readKeybindings: async () => ({ ok: true, content: '[]' }),
+      writeKeybindings: async () => ({ ok: true }),
+      confirmKeybindings: async () => { asked.push('keys'); return true },
+      ...review,
+    })
+    const sent: Array<{ type: string; payload: Record<string, unknown> }> = []
+    const replies: Record<string, { ok: boolean; payload: unknown; error: { code: string; message: string; details?: Record<string, unknown> } | null }> = {
+      'share.caps': { ok: true, payload: { links: true }, error: null },
+      'share.preview': {
+        ok: true,
+        payload: { title: 'Feature', fileName: 'feature.html', sha256: 'a'.repeat(64), ttlSeconds: 604_800, findings: [{ line: 3, category: 'heuristic', action: 'warned' }] },
+        error: null,
+      },
+      'channels.share_targets': { ok: true, payload: { chats: [{ chatId: 'tg:111', platform: 'telegram', name: 'Team' }] }, error: null },
+      'share.create': {
+        ok: true,
+        payload: { linkId: 'l1', url: 'https://share.example/l/l1#k', expiresAt: '2026-12-11T00:00:00Z', masked: [] },
+        error: null,
+      },
+    }
+    ;(mgr as unknown as { ensureBackend: () => unknown }).ensureBackend = () => ({
+      send: async (type: string, payload: Record<string, unknown>) => {
+        sent.push({ type, payload })
+        return replies[type]
+      },
+    })
+    const call = (method: string, args: Record<string, unknown>) => ipcHandlers.get(CAPABILITY_CALL)!(
+      { sender: { id: view.webContents.id } },
+      { reqId: method, ns: 'ui', method, args },
+    ) as Promise<{ ok: boolean; result?: Record<string, unknown> }>
+    return { call, sent, asked, replies, workspacePath, mgr }
+  }
+
+  it('asks the user before a third-party package publishes, and publishes only the text they saw', async () => {
+    let shown: Record<string, unknown> | null = null
+    const { call, sent, asked, workspacePath } = await openThirdPartyShareView({
+      confirmSharePublish: async (prompt) => { shown = prompt; return 'publish' },
+    })
+    const before = Date.now()
+    const result = await call('shareCreate', { path: '.agent-team/plans/feature.html' })
+    expect(result.result).toMatchObject({ ok: true, link: { linkId: 'l1' } })
+    expect(shown).toMatchObject({
+      pluginName: 'Acme Share', packageVersion: '0.1.0', fileName: 'feature.html', title: 'Feature',
+      findings: [{ line: 3, category: 'heuristic', action: 'warned' }],
+      document: { workspacePath, relPath: '.agent-team/plans/feature.html' },
+    })
+    // The dialog names the day the link would expire, from the backend's ttl.
+    const expires = Date.parse(String((shown as unknown as { expiresAt: string }).expiresAt))
+    expect(expires).toBeGreaterThanOrEqual(before + 604_800_000)
+    expect(expires).toBeLessThanOrEqual(Date.now() + 604_800_000)
+    const doc = resolve(workspacePath, '.agent-team', 'plans', 'feature.html')
+    expect(sent).toEqual([
+      { type: 'share.caps', payload: {} },
+      { type: 'share.preview', payload: { path: doc, kind: 'plan' } },
+      // Recorded as the package's publish, so the Share list can tell.
+      { type: 'share.create', payload: { path: doc, kind: 'plan', expectSha256: 'a'.repeat(64), createdByPlugin: PLANS_PLUGIN_ID } },
+    ])
+    expect(asked).toEqual([])
+    // Every publish is asked again.
+    await call('shareCreate', { path: '.agent-team/plans/feature.html' })
+    expect(sent.filter((entry) => entry.type === 'share.preview')).toHaveLength(2)
+  })
+
+  it('publishes nothing when the user declines, or skips the checkbox on flagged lines', async () => {
+    for (const answer of ['cancel', 'unconfirmed'] as const) {
+      const { call, sent } = await openThirdPartyShareView({ confirmSharePublish: async () => answer })
+      const result = await call('shareCreate', { path: '.agent-team/plans/feature.html' })
+      expect(result.result).toMatchObject({ ok: false, code: 'USER_CANCELLED' })
+      expect(sent.map((entry) => entry.type)).toEqual(['share.caps', 'share.preview'])
+    }
+  })
+
+  it('does not ask while Navide Cloud is not linked', async () => {
+    const { call, sent, asked, replies } = await openThirdPartyShareView({})
+    replies['share.caps'] = { ok: false, payload: null, error: { code: 'NOT_CONFIGURED', message: 'not linked' } }
+    const result = await call('shareCreate', { path: '.agent-team/plans/feature.html' })
+    expect(result.result).toEqual({ ok: false, code: 'NOT_CONFIGURED', message: 'not linked' })
+    expect(sent.map((entry) => entry.type)).toEqual(['share.caps'])
+    expect(asked).toEqual([])
+  })
+
+  it('asks again before a third-party package posts the link to a chat', async () => {
+    let chatShown: Record<string, unknown> | null = null
+    const declined = await openThirdPartyShareView({ confirmShareChat: async () => false })
+    expect((await declined.call('shareCreate', { path: '.agent-team/plans/feature.html', sendToChat: true, chatId: 'tg:111' })).result)
+      .toMatchObject({ ok: false, code: 'USER_CANCELLED' })
+    expect(declined.sent.map((entry) => entry.type)).not.toContain('share.create')
+
+    const accepted = await openThirdPartyShareView({ confirmShareChat: async (prompt) => { chatShown = prompt; return true } })
+    expect((await accepted.call('shareCreate', { path: '.agent-team/plans/feature.html', sendToChat: true, chatId: 'tg:111' })).result)
+      .toMatchObject({ ok: true })
+    expect(chatShown).toMatchObject({ pluginName: 'Acme Share', title: 'Feature', chat: { name: 'Team', platform: 'telegram' } })
+    expect(accepted.sent.at(-1)).toMatchObject({ type: 'share.create', payload: { sendToChat: true, chatId: 'tg:111' } })
+
+    const unknownChat = await openThirdPartyShareView({})
+    expect((await unknownChat.call('shareCreate', { path: '.agent-team/plans/feature.html', sendToChat: true, chatId: 'tg:999' })).result)
+      .toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' })
+  })
+
+  it('passes the requested ttl to the preview it asks about', async () => {
+    const { call, sent } = await openThirdPartyShareView({})
+    await call('shareCreate', { path: '.agent-team/plans/feature.html', ttlSeconds: 3600 })
+    expect(sent.find((entry) => entry.type === 'share.preview')?.payload).toMatchObject({ ttlSeconds: 3600 })
+  })
+
+  it('declines without a dialog for a moment after the user declined any of the package\'s dialogs', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      let publishAsked = 0
+      let keysAsked = 0
+      const { call, sent, mgr } = await openThirdPartyShareView({
+        confirmSharePublish: async () => { publishAsked += 1; return 'cancel' },
+        confirmKeybindings: async () => { keysAsked += 1; return false },
+      })
+      const share = () => call('shareCreate', { path: '.agent-team/plans/feature.html' })
+      const proposal = JSON.stringify([{ key: 'ctrl+alt+shift+f9', command: 'navide.plans.acmeRun' }])
+      expect((await share()).result).toMatchObject({ ok: false, code: 'USER_CANCELLED' })
+      const previews = sent.filter((entry) => entry.type === 'share.preview').length
+      // Straight after the decline: no dialog and nothing sent to the backend.
+      expect((await share()).result).toMatchObject({ ok: false, code: 'USER_CANCELLED' })
+      expect(publishAsked).toBe(1)
+      expect(sent.filter((entry) => entry.type === 'share.preview')).toHaveLength(previews)
+      // The package's other questions cool down with it.
+      expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'USER_CANCELLED' })
+      expect(keysAsked).toBe(0)
+      // The cooldown passes: the user is asked again; declining the keybinding
+      // question cools the share question down in turn.
+      vi.setSystemTime(Date.now() + 3_001)
+      expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'USER_CANCELLED' })
+      expect(keysAsked).toBe(1)
+      await share()
+      expect(publishAsked).toBe(1)
+      vi.setSystemTime(Date.now() + 3_001)
+      await share()
+      expect(publishAsked).toBe(2)
+      // A declined aiCli.dispatch (the Host's dialog, same gate) does the same.
+      vi.setSystemTime(Date.now() + 3_001)
+      expect(mgr.pluginDialogGate.begin(PLANS_PLUGIN_ID)).toBe(true)
+      mgr.pluginDialogGate.end(PLANS_PLUGIN_ID, true)
+      await share()
+      await call('writeKeybindings', { content: proposal })
+      expect(publishAsked).toBe(2)
+      expect(keysAsked).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('refuses a second keybinding proposal while the user is still answering the first', async () => {
+    let release: (answer: boolean) => void = () => {}
+    let open = false
+    const { call } = await openThirdPartyShareView({
+      confirmKeybindings: () => new Promise((resolvePrompt) => { open = true; release = resolvePrompt }),
+    })
+    const proposal = JSON.stringify([{ key: 'ctrl+alt+shift+f9', command: 'navide.plans.acmeRun' }])
+    const first = call('writeKeybindings', { content: proposal })
+    await vi.waitFor(() => expect(open).toBe(true))
+    expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'PENDING' })
+    release(true)
+    expect((await first).result).toEqual({ ok: true })
+  })
+
+  it('refuses a second third-party request while the user is still answering the first', async () => {
+    let release: (answer: 'publish') => void = () => {}
+    const { call } = await openThirdPartyShareView({
+      confirmSharePublish: () => new Promise((resolvePrompt) => { release = resolvePrompt }),
+    })
+    const first = call('shareCreate', { path: '.agent-team/plans/feature.html' })
+    await vi.waitFor(() => expect(release).not.toBe(undefined))
+    await new Promise((resolveTick) => setTimeout(resolveTick, 0))
+    expect((await call('shareCreate', { path: '.agent-team/plans/feature.html' })).result)
+      .toMatchObject({ ok: false, code: 'SHARE_PENDING' })
+    release('publish')
+    expect((await first).result).toMatchObject({ ok: true })
+  })
+
+  it('applies a third-party keybinding proposal only after review and the user\'s yes', async () => {
+    const userFile = JSON.stringify([{ key: 'cmd+alt+y', command: 'workbench.action.openSettings' }])
+    const written: string[] = []
+    let shown: Record<string, unknown> | null = null
+    const { call } = await openThirdPartyShareView({
+      readKeybindings: async () => ({ ok: true, content: userFile }),
+      writeKeybindings: async (content) => { written.push(content); return { ok: true } },
+      confirmKeybindings: async (prompt) => { shown = prompt; return true },
+    })
+    const added = { key: 'ctrl+alt+shift+f9', command: 'navide.plans.acmeRun' }
+    const proposal = JSON.stringify([...JSON.parse(userFile), added])
+    expect((await call('writeKeybindings', { content: proposal })).result).toEqual({ ok: true })
+    expect(shown).toMatchObject({ pluginName: 'Acme Share', additions: [{ ...added, title: 'Acme run' }] })
+    expect(JSON.parse(written[0])).toEqual([...JSON.parse(userFile), added])
+
+    // Taking the user's key, or Navide's, is refused before anyone is asked.
+    shown = null
+    expect((await call('writeKeybindings', { content: JSON.stringify([...JSON.parse(userFile), { ...added, key: 'cmd+alt+y' }]) })).result)
+      .toEqual({ ok: false, error: 'key-in-use: cmd+alt+y' })
+    expect((await call('writeKeybindings', { content: JSON.stringify([...JSON.parse(userFile), { ...added, key: 'cmd+s' }]) })).result)
+      .toEqual({ ok: false, error: 'key-in-use: cmd+s' })
+    expect((await call('writeKeybindings', { content: JSON.stringify([added]) })).result)
+      .toEqual({ ok: false, error: 'removes-rules' })
+    expect(shown).toBeNull()
+    expect(written).toHaveLength(1)
+  })
+
+  it('writes nothing when the user declines a keybinding proposal or edited the file meanwhile', async () => {
+    const declinedWrites: string[] = []
+    const declined = await openThirdPartyShareView({
+      confirmKeybindings: async () => false,
+      writeKeybindings: async (content) => { declinedWrites.push(content); return { ok: true } },
+    })
+    const proposal = JSON.stringify([{ key: 'ctrl+alt+shift+f9', command: 'navide.plans.acmeRun' }])
+    expect((await declined.call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'USER_CANCELLED' })
+    expect(declinedWrites).toEqual([])
+
+    let reads = 0
+    const editedWrites: string[] = []
+    const edited = await openThirdPartyShareView({
+      readKeybindings: async () => ({ ok: true, content: reads++ === 0 ? '[]' : '[{"key":"f8","command":"workbench.action.openSettings"}]' }),
+      writeKeybindings: async (content) => { editedWrites.push(content); return { ok: true } },
+    })
+    expect((await edited.call('writeKeybindings', { content: proposal })).result).toEqual({ ok: false, error: 'changed' })
+    expect(editedWrites).toEqual([])
   })
 
   it('sends ui.shareCreate the canonical plan path, not the raw string it checked', async () => {

@@ -1356,4 +1356,6 @@ SPEC = VendorSpec(
         npm_package="opencode-ai",
         config_home_env="OPENCODE_CONFIG_DIR",
         autoupdate_env="OPENCODE_DISABLE_AUTOUPDATE"),
+    # tools/list_changed: grade A, 1.15.12: `opencode serve` fetched tools/list again after the notification (plan 0-2-53_5cd18e P2).
+    mcp_tools_list_changed=True,
 )

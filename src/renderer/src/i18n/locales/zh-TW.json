@@ -670,6 +670,12 @@
       "location-tab": "分頁：{name}",
       "location-workspace": "工作區：{name}",
       "loop-tooltip": "Loop — 將設定的 Loop 提示詞送入此分格",
+      "more-menu": {
+        "label": "更多分格控制項",
+        "loop": "開始 Loop",
+        "readback": "朗讀",
+        "mute": "通知已靜音"
+      },
       "skill-cast-failed": "無法將技能「{name}」送入此分格",
       "skill-cast-busy": "Loop 正在送出下一則提示詞 — 請稍後再施放「{name}」",
       "loop-start-failed": "無法在此分格以「{name}」啟動 Loop",
@@ -1461,6 +1467,8 @@
         "agents": "agent 分格",
         "agentMessages": "agent 訊息",
         "agentNotify": "Agent 通知",
+        "gitAccounts": "Git 帳號",
+        "share": "分享到 Navide Cloud",
         "secrets": "Navide 外掛金鑰"
       },
       "shellLabel": "Shell 可執行檔",
@@ -1566,6 +1574,9 @@
         "allowedPreInstall": "未詢問即允許：它是在 Navide 0.2.31 之前安裝的，當時的版本不會記錄安裝同意。",
         "declined": "它要啟動時你選擇不允許，所以 Navide 不會再為這個版本詢問，它會保持關閉。按「允許」即可執行。",
         "writeAllowed": "可修改 {path} 中的檔案",
+        "webPortAllowed": "可操作你已登入的網頁",
+        "webPortDenied": "不允許操作網頁，Navide 外掛其他功能照常執行",
+        "webPortUnanswered": "Navide 0.2.53 起它也能操作你已登入的網頁，尚未允許",
         "revoke": "撤銷",
         "violation": "因超過{kind}上限而被停止。",
         "kinds": {
@@ -1796,7 +1807,9 @@
           "web": "以你的登入身分瀏覽網站並保留登入",
           "agentMessages": "讀取代理之間的訊息內容",
           "secrets": "在你的裝置上加密保存自己的 API 金鑰",
-          "agentNotify": "經你同意後通知你的代理分格"
+          "agentNotify": "經你同意後通知你的代理分格",
+          "gitAccounts": "經由 Navide 使用你儲存的 Git 帳號，看不到 token",
+          "share": "會把計畫文件發佈到你的 Navide Cloud 帳號，每次都會先問你"
         },
         "intro": {
           "title": "讓 Navide 更合你用，每個 Navide 外掛都經過驗證。",
@@ -1821,7 +1834,9 @@
           "v2Only": "開發者模式只能載入 Manifest v2 的資料夾。",
           "reservedId": "開發者資料夾不能使用保留的 id {id}。",
           "changed": "{id} 的權限或後端已經變更，請重新選擇資料夾。",
-          "takenDown": "{id} 已被 Navide 下架，無法從資料夾載入。（{detail}）"
+          "takenDown": "{id} 已被 Navide 下架，無法從資料夾載入。（{detail}）",
+          "notFound": "navide://dev 連結指定的資料夾不存在。",
+          "notAFolder": "navide://dev 連結指定的是檔案，不是資料夾。"
         },
         "title": "開發者模式",
         "switch": "開啟開發者模式",
@@ -1887,7 +1902,14 @@
           "mayChange": "內容隨時可能變動；指紋只記錄載入當下的內容，Navide 不拿它擋載入。",
           "consentScope": "改資料夾裡的檔案（包括原生後端程式本身）不會再詢問你。改宣告的權限或後端才會：它會先卸載，等你重新同意。"
         },
-        "selfHostedQuarantine": "{id} {version} 來自自架 Registry，目前沒有載入。請開啟開發者模式，或改從 Navide 市集安裝。"
+        "selfHostedQuarantine": "{id} {version} 來自自架 Registry，目前沒有載入。請開啟開發者模式，或改從 Navide 市集安裝。",
+        "linkRequest": "由 navide://dev deep link 發起，不是在這個視窗操作的。只有確定是你自己執行的才核准。資料夾 {folder}",
+        "linkNeedsMode": "有 navide://dev deep link 要求載入資料夾 {folder}。請先開啟開發者模式再檢視；在你核准之前不會載入任何東西。",
+        "linkTurnOn": "開啟開發者模式…",
+        "linkDismiss": "略過",
+        "linkAlreadyLoaded": "{id} 已經從這個資料夾載入，檔案變更時會自動重新載入。",
+        "linkAsks": "有 navide://dev deep link 要求載入資料夾 {folder}。在你檢視並核准之前，不會讀取或載入任何東西。",
+        "linkReview": "檢視…"
       },
       "registryTrust": {
         "errors": {
@@ -1942,7 +1964,7 @@
         "publisherTitle": "信任發行者",
         "permissionsTitle": "確認 Navide 外掛權限",
         "publisherRisk": "信任發行者 {publisher}，以便安裝 {id}。有效的 Registry 簽章只能證明套件內容未被竄改，並不代表你願意執行這個發行者的程式碼。",
-        "backendRisk": "{name} 內含原生後端程式。確認後即允許它執行，之後除非程式或權限有變動，Navide 不會再詢問；可在「設定 → Navide 外掛 → 開發者與原生程式碼」關閉原生後端。它只會在本身沒有網路的作業系統沙盒裡執行（macOS 用 Seatbelt、Linux 用 bubblewrap）；Navide 沒有沙盒可用的環境（目前包括 Windows）不會執行它。",
+        "backendRisk": "{name} 內含原生後端程式。確認後即允許它執行，之後除非程式或權限有變動，Navide 不會再詢問；可在「設定 → Navide 外掛 → 開發者與原生程式碼」關閉原生後端。它只會在本身沒有網路的作業系統沙盒裡執行（macOS 用 Seatbelt、Linux 用 bubblewrap、Windows 用 AppContainer）；這台電腦無法使用沙盒時，不會執行它。",
         "sensitiveRisk": "{name} 要求敏感權限：{capabilities}。",
         "signed": "已簽章並通過驗證",
         "unsigned": "未簽章 — 未經密碼學驗證",
@@ -1951,11 +1973,13 @@
         "cancel": "取消",
         "capability": {
           "fs": "讀寫工作區中的檔案。",
-          "aiCli": "啟動 Navide 中已設定的 AI CLI 代理、傳送輸入，並讀取它們輸出的所有內容；也可以讓 AI CLI 在視窗關閉後繼續在背景執行。",
+          "aiCli": "啟動 Navide 中已設定的 AI CLI 代理、傳送輸入，並讀取它們輸出的所有內容；也可以讓 AI CLI 在視窗關閉後繼續在背景執行。還可以把工作交給主視窗中的代理分格；每次都會先由 Navide 詢問你。",
           "web": "可開啟並瀏覽任何網站；網站登入資料會儲存在本機；agent 會使用你在此 Navide 外掛中的登入身分（可代你在網頁上發送請求），並可讀取它開啟的所有網頁內容與登入狀態；你接手後，頁面內已經在跑的 agent 腳本要重新載入才會停止；交給 agent 操作的網頁，此 Navide 外掛本身也能在其中執行腳本並讀取內容與登入狀態；可同時開啟多個網頁，每個網頁都會占用記憶體。",
           "agents": "查看你的 agent 分格、哪個分格開了哪個，以及它們何時互傳訊息——但看不到訊息內容。",
           "agentMessages": "讀取 agent 之間訊息的完整內文；內文可能包含程式碼、檔案內容或機密。",
           "agentNotify": "在你允許後通知你的 agent 分格；通知是資料，不會當成指令。",
+          "gitAccounts": "在你逐一允許後，經由 Navide 使用你儲存的 Git 帳號；只看得到名稱、主機、使用者名稱與末四碼，看不到 token。",
+          "share": "透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你。",
           "secrets": "Navide 外掛會在本機加密保存它自己的金鑰與 token；Navide 不會上傳、不會顯示。",
           "shell": "在你的電腦上執行指令。",
           "terminal": "開啟並操作 Navide 終端機。"
@@ -8268,6 +8292,16 @@
     "plans-retry-running": "重試中…",
     "plans-retry-failed": "重試失敗：{reason}",
     "plans-recovery-reason": "本次啟動已停用 Plans v2（{reason}）。",
+    "plans-recovery-title": "Plans 無法啟動",
+    "plans-reinstall-marketplace": "從 Navide 市集重新安裝",
+    "plans-reinstall-failed": "無法開啟 Navide 市集：{reason}",
+    "mini-ide-recovery-title": "Mini-IDE 無法啟動",
+    "mini-ide-recovery-kind-diff": "Mini-IDE 無法使用，所以無法開啟這份差異。",
+    "mini-ide-recovery-kind-file": "Mini-IDE 無法使用，所以無法開啟這個檔案。",
+    "mini-ide-recovery-kind-bare": "無法開啟 Mini-IDE。",
+    "mini-ide-recovery-reason": "原因：{reason}",
+    "mini-ide-retry": "重試 Mini-IDE",
+    "mini-ide-repair-done": "儲存紀錄已修復。請按重試開啟 Mini-IDE。",
     "plans-backend-stopped": "「{folder}」的 Plans 後端多次失敗後已停止。開啟此工作區的 Plans 即可重新啟動其後端，或重新啟動 Navide。",
     "plugin-staged-not-activated": "Navide 外掛 {plugin} {version} 已安裝，但 Navide 啟動時無法啟用：{reason}。請到「設定 → Navide 外掛」重新啟動或捨棄它。",
     "yolo-mode": "YOLO 模式",
@@ -8446,6 +8480,8 @@
     "backend-pill-down": "後端已中斷",
     "backend-pill-connecting": "連線中…",
     "backend-pill-restarting": "重新啟動中 {attempt}/{max}…",
+    "backend-pill-title": "後端：{state} · {url}",
+    "backend-pill-title-no-url": "後端：{state}",
     "backend-popover-title": "後端",
     "backend-working": "處理中…",
     "backend-restart": "重新啟動",
@@ -9148,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "輸入沒有送達指令：{error}。之後輸入的內容（例如密碼）都沒有被收到。",
+    "quiet": "已經 {seconds} 秒沒有輸出。有些安裝程式下載時好幾分鐘都不顯示任何內容，多半仍在進行。若一直卡住，請取消，改在自己的終端機執行上方的指令。",
     "running": "執行中——如果要求輸入密碼或確認，直接在這裡輸入。",
     "exited-ok": "已完成（結束碼 0）。",
     "exited-fail": "失敗，結束碼 {code}。原因請看上方輸出。",
@@ -10307,6 +10344,11 @@
       "desc": "關閉後立即中斷所有平台的連線。"
     },
     "single-receiver-hint": "這個 bot 只能由一個程式接收訊息；若同時給 Claude Code --channels 或其他 bot 程式使用，雙方會互搶訊息。",
+    "plugin-hint": "由 Navide 外掛 {plugin} 提供，它會代你收發這個 bot 的訊息。收到的內容會標為外部來源，權限請求只能在這台電腦上核准。這個 bot 的 token 會送到：{hosts}。",
+    "plugin-hosts": {
+      "changed": "這個 Navide 外掛現在會把這個 bot 的 token 送到：{hosts}。你允許這些主機之前，bot 不會啟動。",
+      "confirm": "允許並啟動"
+    },
     "section": {
       "platforms": "平台"
     },
@@ -11858,6 +11900,16 @@
     "scanHeading": "上架時系統掃描的結果",
     "scanHeadingLocal": "Navide 掃描這個檔案的結果",
     "declaredHeading": "這個 Navide 外掛宣告的權限",
+    "agentInstructions": {
+      "heading": "這個 Navide 外掛給 AI agent 的指示",
+      "intro": "這個 Navide 外掛啟用期間，這段文字會附加在 Navide 給每個 AI agent 的說明裡，排在 Navide 自己的說明之後，並標上它的名稱。"
+    },
+    "backendWeb": "它的原生程式也能自行開啟並操作這些網頁：會使用你在這些網站的登入身分、讀取網頁內容與登入狀態，並能代你在網站上操作。",
+    "backendWebUpload": "它也能把你開啟它的工作區裡的檔案上傳到網站。",
+    "sandboxRequest": {
+      "heading": "此 Navide 外掛要求免沙盒",
+      "body": "Navide 只對官方 Navide 外掛提供免沙盒。這個 Navide 外掛的原生程式會和其他第三方 Navide 外掛一樣在沙盒中執行，其他功能不受影響。"
+    },
     "registryHeading": "Navide Registry 的紀錄（未簽章）",
     "provenance": {
       "local": "以下由 Navide 從套件自己的 manifest 讀出；沒有 Navide Registry 簽章，Navide 也沒有審查過。",
@@ -11876,8 +11928,8 @@
     "summary": {
       "nativeBackend": "附帶原生程式（在沙盒裡執行）",
       "files": {
-        "read": "讀取你專案裡的檔案",
-        "readWrite": "讀寫你專案裡的檔案"
+        "read": "讀取你專案裡的檔案，並在專案開啟時收到通知",
+        "readWrite": "讀寫你專案裡的檔案，並在專案開啟時收到通知"
       },
       "shell": {
         "allowlist": "執行指令：{executables}",
@@ -11893,10 +11945,15 @@
       "agents": "可看到這個專案裡的 agent 分格、哪個分格開了哪個、訊息的送達紀錄（不含內容）與 session 清單（不含對話內容）",
       "agentMessages": "可讀取這個專案裡 agent 之間訊息的完整內文，內文可能包含程式碼、檔案內容或機密",
       "agentNotify": "在你於設定開啟後，可以通知這個專案的 agent 分格；通知是資料，不會當成指令",
+      "gitAccounts": "在你逐一允許每個帳號後，可以用你在 Navide 儲存的 Git 帳號推送與拉取；請求由 Navide 代發，看不到 token",
+      "share": "可以透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你，並顯示憑證掃描的結果",
+      "channelAdapters": "可以代你收發 {platforms} 的訊息：把聊天訊息送進你綁定的 agent 分格，也會讀到這些分格回覆的內容。這些聊天裡由它判斷是誰在說話，所以權限請求不能在這些聊天裡核准。bot 的 token 會送到：{hosts}",
       "secrets": "Navide 外掛會在本機加密保存它自己的金鑰，Navide 不會上傳、不會顯示",
       "ui": "顯示自己的畫面",
       "agentTools": "提供 agent 可呼叫的工具（唯讀 {read} 個、寫入 {write} 個）",
       "network": "它的畫面（view）可以連到：{hosts}",
+      "networkBackend": "它的後端可以透過 Navide 連到：{hosts}",
+      "networkBackendAllPorts": "{hosts} 包含這台電腦或該位址上的所有服務與連接埠",
       "noPermissions": "沒有宣告任何權限"
     },
     "scan": {

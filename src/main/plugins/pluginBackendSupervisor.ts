@@ -28,6 +28,7 @@ import {
 } from './pluginCapabilityBroker'
 import type { ExecutionPolicySnapshot } from './executionPolicy'
 import type { PluginSystemNamespace } from './pluginManifestV2'
+import type { PluginChannelAdapter } from '../../../packages/plugin-contracts/src/index'
 import type { DisclosureAgentTool, DisclosurePermissions } from '../../shared/pluginDisclosure'
 import {
   AGENT_TOOL_CHUNK_BYTES,
@@ -107,6 +108,10 @@ export interface BackendPluginLaunchSpec {
   approvedEvents: readonly string[]
   /** Host-private core ports projected for this package activation. */
   approvedBridgePorts?: readonly PlansBridgePort[]
+  /** Plans only: the manifest's `backend.provides`, the core duties this
+   *  package performs itself. Honoured only for a first-party package
+   *  (FrontendPluginManager.plansHandoff). */
+  provides?: readonly string[]
   /** Present only for a third-party package: the Host admits and launches it
    *  under the OS sandbox (see pluginThirdPartyBackends.ts). */
   thirdParty?: {
@@ -120,6 +125,17 @@ export interface BackendPluginLaunchSpec {
     agentTools?: readonly DisclosureAgentTool[]
     /** The package's disclosure `permissions`; present with `agentTools`. */
     permissions?: DisclosurePermissions
+    /** 0.2.53: the manifest's `agentInstructions`; absent when it declares none. */
+    agentInstructions?: string
+    /** 0.2.53 (G8): the manifest asks for no sandbox. Disclosed only: a
+     *  third-party backend always runs in the sandbox. */
+    sandboxRequest?: 'none'
+    /** 0.2.53 backend network: `permissions.network.hosts`, present only when
+     *  the manifest also declares `permissions.network.backend`. */
+    networkHosts?: readonly string[]
+    /** 0.2.53: the manifest's `backend.channelAdapters` (chat platforms for
+     *  Navide's chat channels, channelBridge.ts); absent when it declares none. */
+    channelAdapters?: readonly PluginChannelAdapter[]
   }
 }
 
@@ -819,6 +835,11 @@ function executionPolicyNamespaceForBridgePort(
     case 'shell':
       // The agent shell policy is judged on the command itself, like shell.run.
       return 'shell'
+    case 'network':
+      // C2: no agent Execution Policy namespace covers backend network yet, so
+      // an agent-initiated call is refused at the gate below (as for shell
+      // before its policy existed); user-initiated calls are served.
+      return undefined
     case 'workspace-storage':
     case 'terminal':
     case 'agent-messaging':
@@ -2354,7 +2375,9 @@ export class PluginBackendSupervisor {
         : { authorizedPlanRoot: originBinding.authorizedPlanRoot }),
       controller,
     }
-    if (request.operation !== 'watch') {
+    // A filesystem watch and a backend WebSocket (C2) live until cancelled or
+    // closed; every other request has the bridge timeout.
+    if (request.operation !== 'watch' && !(request.port === 'network' && request.operation === 'websocket_open')) {
       pending.timeoutTimer = setTimeout(
         () => this.timeoutBridgeRequest(request.id),
         this.bridgeTimeoutMs,
@@ -2373,6 +2396,10 @@ export class PluginBackendSupervisor {
       signal: controller.signal,
       emit: (event, payload): void => {
         this.sendBridgeEvent(pending, event, payload)
+      },
+      eventBacklog: {
+        bytes: () => generation.outputNotificationBytes,
+        drained: () => this.waitForDrain(generation),
       },
     }
     void (async (): Promise<void> => {

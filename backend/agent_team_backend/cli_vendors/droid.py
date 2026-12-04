@@ -676,4 +676,6 @@ SPEC = VendorSpec(
             "linux": PlatformInstall("")},
         update_cmd="droid update", doctor_cmd="droid doctor",
         config_home_default=".factory"),
+    # tools/list_changed: grade A, 0.206.0: `droid exec` fetched tools/list again after the notification (plan 0-2-53_5cd18e P2).
+    mcp_tools_list_changed=True,
 )

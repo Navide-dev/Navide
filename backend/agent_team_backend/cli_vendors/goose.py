@@ -475,4 +475,6 @@ SPEC = VendorSpec(
     # No account switching to carry a verified version: the live checks of
     # sessions.db, resume and --version above were on 1.55.0.
     cli_verified_version="1.55.0",
+    # tools/list_changed: grade B, v1.61.1: crates/oi-kit-agent/src/mcp/client.rs:388 on_tool_list_changed bumps tools_version; mcp/mod.rs:269-283 refetches (next turn) (plan 0-2-53_5cd18e P2).
+    mcp_tools_list_changed=True,
 )

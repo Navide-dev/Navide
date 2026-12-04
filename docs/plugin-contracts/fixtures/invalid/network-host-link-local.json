@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "apiVersion": "^1.5.0",
+  "id": "acme.relay",
+  "name": "Relay",
+  "version": "1.0.0",
+  "publisher": "acme",
+  "permissions": {
+    "system": [
+      "ui"
+    ],
+    "network": {
+      "hosts": [
+        "169.254.169.254"
+      ],
+      "backend": true
+    }
+  },
+  "marketplace": {
+    "description": "Relays status from a declared API through its sandboxed native backend.",
+    "license": "MIT"
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "main",
+        "kind": "custom",
+        "location": "right",
+        "title": "Relay",
+        "entry": "frontend/main/index.html"
+      }
+    ]
+  },
+  "backend": {
+    "entry": "backend/acme-relay",
+    "protocolVersion": 1,
+    "activation": "startup",
+    "methods": [
+      "relay.poll"
+    ]
+  }
+}

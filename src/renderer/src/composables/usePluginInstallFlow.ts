@@ -19,6 +19,9 @@ export interface PendingInstall {
   /** W1 (S2): an agent's file request this consent carries out; the dialog
    *  names who asked. Absent for the user's own pick. */
   agentRequest?: { requester: string }
+  /** C4: a navide://dev link named this folder; the dialog says so and shows
+   *  the full path. Absent for the user's own pick. */
+  linkRequest?: { path: string }
   /** L4: this consent is for going back to the kept file version `prepared`
    *  describes, from the version named here; approving rolls back. */
   rollbackFrom?: string
@@ -272,6 +275,26 @@ export function usePluginInstallFlow() {
     await holdForConsent(() => plugins.loadFromFolder!())
   }
 
+  /** C4: the folder a navide://dev link named, held for the same consent as
+   *  the user's own pick. Returns the plugin id when that folder is already
+   *  loaded with the same permissions (nothing to approve), otherwise null. */
+  async function prepareLinkedFolder(path: string): Promise<string | null> {
+    const plugins = api()
+    if (!plugins?.prepareLinkedFolder) return null
+    // Never swap the contents of a consent dialog that is already open.
+    if (pendingConfirm.value || busy.value) return null
+    let alreadyLoaded: string | null = null
+    await holdForConsent(async () => {
+      const result = await plugins.prepareLinkedFolder!(path)
+      if (result.alreadyLoaded) {
+        alreadyLoaded = result.pluginId
+        return null
+      }
+      return result.prepared
+    }, { path })
+    return alreadyLoaded
+  }
+
   /** Card K4: reload a developer folder; a change to its permissions or
    *  backend asks for consent again, a change to its files does not. */
   async function reloadDeveloperPlugin(id: string): Promise<void> {
@@ -284,13 +307,16 @@ export function usePluginInstallFlow() {
     })
   }
 
-  async function holdForConsent(prepare: () => Promise<PreparedInstallSummary | null>): Promise<void> {
+  async function holdForConsent(
+    prepare: () => Promise<PreparedInstallSummary | null>,
+    linkRequest?: { path: string },
+  ): Promise<void> {
     busy.value = true
     error.value = ''
     try {
       const prepared = await prepare()
       if (!prepared) return
-      pendingConfirm.value = { label: prepared.id, prepared }
+      pendingConfirm.value = { label: prepared.id, prepared, ...(linkRequest ? { linkRequest } : {}) }
       pendingStep.value = 'risk'
       publisherConfirmed.value = false
       replaceConfirmed.value = false
@@ -431,6 +457,7 @@ export function usePluginInstallFlow() {
     install,
     installFromFile,
     loadFromFolder,
+    prepareLinkedFolder,
     prepareAgentFile,
     reloadDeveloperPlugin,
     uninstall,

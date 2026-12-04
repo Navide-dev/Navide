@@ -136,6 +136,33 @@ describe('consent key (contract section 2.8)', () => {
     })
   })
 
+  it('binds the chat platform declaration only when the package declares one', () => {
+    const spec = writePackage('acme.devmap', [READ_TOOL])
+    const adapter = {
+      id: 'probe', displayName: 'Probe Chat', hosts: ['chat.example.com'],
+      credential: { fields: [{ key: 'token', label: 'Bot token', secret: true }] },
+    }
+    const withAdapters = (adapters: typeof adapter[]) =>
+      backendPermissionsKey({ ...spec, thirdParty: { ...spec.thirdParty, channelAdapters: adapters } })
+    expect(JSON.parse(backendPermissionsKey(spec))).not.toHaveProperty('channelAdapters')
+    expect(withAdapters([])).toBe(backendPermissionsKey(spec))
+    const digest = createHash('sha256').update(canonicalContractJson([adapter])).digest('hex')
+    expect(JSON.parse(withAdapters([adapter]))).toEqual({ ...JSON.parse(backendPermissionsKey(spec)), channelAdapters: digest })
+    // Another host for the token needs another consent.
+    expect(withAdapters([{ ...adapter, hosts: ['chat.example.com', 'new.example.net'] }])).not.toBe(withAdapters([adapter]))
+  })
+
+  it('binds the agent instructions text only when the package declares it', () => {
+    const spec = writePackage('acme.devmap', [READ_TOOL])
+    const key = backendPermissionsKey(spec)
+    const withText = (text: string) =>
+      backendPermissionsKey({ ...spec, thirdParty: { ...spec.thirdParty, agentInstructions: text } })
+    const digest = createHash('sha256').update('Use devmap_read first.').digest('hex')
+    expect(JSON.parse(withText('Use devmap_read first.'))).toEqual({ ...JSON.parse(key), agentInstructions: digest })
+    // Another text needs another consent before it reaches an agent.
+    expect(withText('Use devmap_read last.')).not.toBe(withText('Use devmap_read first.'))
+  })
+
   it('changes when any part of any tool changes, but not with declaration order', () => {
     const key = backendPermissionsKey(writePackage('acme.devmap', [READ_TOOL, WRITE_TOOL]))
     expect(backendPermissionsKey(writePackage('acme.devmap', [WRITE_TOOL, READ_TOOL]))).toBe(key)

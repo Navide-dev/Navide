@@ -70,7 +70,9 @@ CAPTION_LIMIT = 1024  # sendDocument caption, characters
 # An animation also fills ``document`` "for backward compatibility", so it comes first.
 _FILE_KINDS = ("animation", "document", "video", "audio", "voice", "video_note")
 # Messages a person sends that no pane can take: the chat is told it did not go in.
-UNSUPPORTED_KINDS = ("poll", "dice", "story", "game", "invoice", "checklist", "paid_media", "giveaway")
+# A rich_message is here for the one with no text in it (only a divider, a map): its text goes in.
+UNSUPPORTED_KINDS = ("poll", "dice", "story", "game", "invoice", "checklist", "paid_media", "giveaway",
+                     "rich_message")
 POLL_TIMEOUT_S = 30
 # getMe is the short request that proves the token, quick add included: bounded on its own
 # (connect, TLS and the answer each within this), not by the long poll's read timeout, and
@@ -663,7 +665,7 @@ class TelegramAdapter:
             return
         chat = msg.get("chat") or {}
         self._remember_chat(chat)
-        text = msg.get("text") or msg.get("caption") or _content_text(msg)
+        text = msg.get("text") or msg.get("caption") or _rich_message_text(msg) or _content_text(msg)
         attachments = _attachments(msg)
         if (msg.get("from") or {}).get("is_bot"):
             log.info("telegram[%s]: message %s dropped: sent by a bot", self.account, msg.get("message_id"))
@@ -1029,6 +1031,99 @@ def _content_text(msg: dict[str, Any]) -> str:
     return ""
 
 
+def _rich_message_text(msg: dict[str, Any]) -> str:
+    """A rich message (Bot API 10.1) as plain text: clients send a message with a list or a
+    table this way, with no ``text`` at all. Markdown-like, so the pane still sees headings,
+    list labels, tables and quotes; media blocks give their captions, not their files."""
+    rich = msg.get("rich_message")
+    if not isinstance(rich, dict):
+        return ""
+    return _rich_blocks(rich.get("blocks")).strip()
+
+
+def _rich_text(value: Any) -> str:
+    """A RichText: a string, a list of RichText, or an object wrapping one."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(_rich_text(part) for part in value)
+    if not isinstance(value, dict):
+        return ""
+    kind = value.get("type")
+    if kind == "custom_emoji":
+        return str(value.get("alternative_text") or "")
+    if kind == "mathematical_expression":
+        return str(value.get("expression") or "")
+    if kind == "button":
+        return _rich_text((value.get("button") or {}).get("text"))
+    inner = _rich_text(value.get("text"))
+    url = value.get("url")
+    if kind == "url" and isinstance(url, str) and url and url != inner:
+        return f"{inner} ({url})" if inner else url
+    return inner
+
+
+def _rich_caption(caption: Any) -> str:
+    """A media block's RichBlockCaption (text and credit), or a table's plain RichText."""
+    if not isinstance(caption, dict) or "type" in caption:
+        return _rich_text(caption)
+    text, credit = _rich_text(caption.get("text")), _rich_text(caption.get("credit"))
+    return f"{text} — {credit}" if text and credit else text or credit
+
+
+def _quoted(body: str, credit: str) -> str:
+    lines = [*body.split("\n"), *([f"— {credit}"] if credit else [])] if body or credit else []
+    return "\n".join(f"> {line}" for line in lines)
+
+
+def _rich_blocks(blocks: Any) -> str:
+    if not isinstance(blocks, list):
+        return ""
+    return "\n".join(part for part in (_rich_block(b) for b in blocks if isinstance(b, dict)) if part)
+
+
+def _rich_block(block: dict[str, Any]) -> str:
+    kind = block.get("type")
+    text = _rich_text(block.get("text"))
+    if kind == "heading":
+        size = block.get("size")
+        size = size if isinstance(size, int) and 1 <= size <= 6 else 1
+        return f"{'#' * size} {text}" if text else ""
+    if kind == "pre":
+        return f"```{block.get('language') or ''}\n{text}\n```"
+    if kind == "divider":
+        return "---"
+    if kind == "mathematical_expression":
+        return str(block.get("expression") or "")
+    if kind == "list":
+        lines = []
+        for item in block.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            label = str(item.get("label") or "")
+            body = _rich_blocks(item.get("blocks")).split("\n")
+            lines.append(f"{label} {body[0]}".strip())
+            lines.extend(f"  {line}" for line in body[1:])
+        return "\n".join(lines)
+    if kind == "table":
+        rows = [" | ".join(_rich_text(cell.get("text")) if isinstance(cell, dict) else "" for cell in row)
+                for row in block.get("cells") or [] if isinstance(row, list)]
+        return "\n".join(part for part in (*rows, _rich_caption(block.get("caption"))) if part)
+    if kind in ("blockquote", "expandable_blockquote", "pullquote"):
+        # expandable_blockquote carried ``text`` before Bot API 10.5 and ``blocks`` since.
+        body = _rich_blocks(block["blocks"]) if "blocks" in block else text
+        return _quoted(body, _rich_text(block.get("credit")))
+    if kind == "details":
+        return "\n".join(part for part in (_rich_text(block.get("summary")), _rich_blocks(block.get("blocks")))
+                         if part)
+    if kind == "buttons":
+        return " | ".join(t for t in (_rich_text((b or {}).get("text")) for b in block.get("buttons") or []
+                                      if isinstance(b, dict)) if t)
+    # Paragraph, footer, media (caption only), collage, slideshow, and kinds added later.
+    parts = (text, _rich_blocks(block.get("blocks")), _rich_caption(block.get("caption")))
+    return "\n".join(part for part in parts if part)
+
+
 def _display_name(user: dict[str, Any]) -> str:
     return user.get("username") or " ".join(
         p for p in (user.get("first_name"), user.get("last_name")) if p
@@ -1043,7 +1138,8 @@ def _reply_quote(msg: dict[str, Any], bot_id: str) -> tuple[str, str, str, bool]
     if not reply or reply.get("forum_topic_created") or (
             msg.get("is_topic_message") and reply.get("message_id") == msg.get("message_thread_id")):
         return "", "", "", False
-    text = (msg.get("quote") or {}).get("text") or reply.get("text") or reply.get("caption") or ""
+    text = ((msg.get("quote") or {}).get("text") or reply.get("text") or reply.get("caption")
+            or _rich_message_text(reply))
     if not text:
         return "", "", "", False
     author, own = _content_author(reply)

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { i18n, vTruncate } from '@navide/plugin-ui/foundation'
 import { DEFAULT_ACCOUNT, type ChannelLinkInvite, type ChannelPlatform, type ChannelsStore } from '../composables/useChannels'
-import { channelPlatform, type ChannelLinkTarget } from '../platform/channels'
+import { channelPlatform, channelPlatformLabel, type ChannelLinkTarget } from '../platform/channels'
 
 /**
  * "Link my chat account" for one connected platform: asks the backend for a
@@ -58,7 +58,7 @@ function dropInvite(reason: string): void {
 }
 onBeforeUnmount(clearExpiry)
 
-const platformName = computed(() => t(`channels.platform.${props.platform}`))
+const platformName = computed(() => channelPlatformLabel(t, props.platform))
 const command = computed(() => (invite.value ? `${spec.value?.link.codeCommand ?? 'link'} ${invite.value.code}` : ''))
 const sendHint = computed(() => t(spec.value?.link.sendCodeKey(invite.value?.target ?? 'direct') ?? 'channels.link.send-code'))
 const waitingText = computed(() => t(spec.value?.link.waitingKey ?? 'channels.link.waiting', { platform: platformName.value }))

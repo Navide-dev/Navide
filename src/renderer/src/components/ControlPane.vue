@@ -5,6 +5,7 @@ import { extractDropPaths, stabilizeDroppedPaths } from '../lib/drop'
 import { PANE_BATCH_MIME } from '@navide/terminal'
 import { resolveDragBatch } from '../lib/paneBatchDrag'
 import { resolveLineageDrop, resolveRootDrop } from '../lib/lineageDrop'
+import { reorderScopeAllows } from '../lib/paneReorderScope'
 import { withDescendants } from '../lib/paneLineage'
 import { setBatchDragImage } from '../lib/batchDragImage'
 import { paneStatusLabelText, type PaneStatusValue } from '../lib/paneStatusLabel'
@@ -63,7 +64,7 @@ import type { BackendStatus, useBackend } from '../composables/useBackend'
 import type { DisplayStatus } from '@navide/terminal'
 import type { Role, RoleKey } from '../data/roles'
 import type { Stage, StageId } from '../data/stages'
-import { formatKeySpec, onSettingsChanged, registerCommand, settingsGet, settingsKeySpec, settingsSet, sidebarTabKeySpec } from '@navide/plugin-ui/shared'
+import { formatKeySpec, invokeCommand, onSettingsChanged, registerCommand, settingsGet, settingsKeySpec, settingsSet, sidebarTabKeySpec } from '@navide/plugin-ui/shared'
 import { useUpdater } from '../composables/useUpdater'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { useNotify } from '@navide/plugin-ui/foundation'
@@ -93,6 +94,7 @@ import {
 import { modelRefusalMessage } from '../lib/agentSpawnGate'
 import { ADD_MENU_SIDE_GAP, addMenuLayout, addMenuNavTarget, agentMark, partitionRoster, splitAgentLabel, type NavKey } from '../lib/addMenuRoster'
 import { useDisabledBuiltins } from '../composables/useDisabledBuiltins'
+import { pluginIdForLayoutView } from '../../../shared/legacyViewDeclarations'
 import { ACP_MENU_ENTRIES, useAcpPrefs } from '../composables/useAcpPrefs'
 import { useArenaPrefs } from '../composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs } from '../composables/useRemoteDevcontainerPrefs'
@@ -1600,11 +1602,37 @@ const pluginTabs = computed(() =>
     .filter((entry) => entry.location === 'left')
     .map((entry) => ({ ...entry, tabId: pluginTabId(entry.contributionKey) }))
 )
-const gitPluginTab = computed(() => pluginTabs.value.find((entry) => entry.pluginId === 'navide.git') ?? null)
-const plansPluginTab = computed(() => pluginTabs.value.find((entry) => entry.pluginId === 'navide.plans') ?? null)
-const genericPluginTabs = computed(() => pluginTabs.value.filter((entry) =>
-  entry.pluginId !== 'navide.git' && entry.pluginId !== 'navide.plans'
-))
+// A contribution fills a fixed layout view (Git, Plans) only when the Host
+// resolved one for it — the official packages, through the Host's legacy
+// table. Every other left view is a plugin tab after the Host's own.
+const layoutPluginTab = (view: SidebarTab) =>
+  pluginTabs.value.find((entry) => entry.sidebar?.layoutView === view) ?? null
+const gitPluginTab = computed(() => layoutPluginTab('git'))
+const plansPluginTab = computed(() => layoutPluginTab('plans'))
+/** The layout tab drawn with its contribution's icon and disclosure label,
+ *  rather than the Host's own (Plans keeps the Host chrome it always had). */
+const contributionChromeTab = (view: SidebarTab) => {
+  const tab = view === 'git' ? gitPluginTab.value : view === 'plans' ? plansPluginTab.value : null
+  return tab && !tab.sidebar?.hostChrome ? tab : null
+}
+// Pinned tabs come first, by their declared order and then plugin id (the
+// catalog's order);
+// `order` only ranks plugin tabs, so none can move ahead of the Host's tabs.
+const genericPluginTabs = computed(() => pluginTabs.value
+  .map((entry, index) => ({ entry, index }))
+  .filter(({ entry }) => !entry.sidebar?.layoutView)
+  .sort((a, b) => {
+    const pinnedA = a.entry.sidebar?.pinned === true
+    const pinnedB = b.entry.sidebar?.pinned === true
+    if (pinnedA !== pinnedB) return pinnedA ? -1 : 1
+    if (pinnedA) {
+      const orderA = a.entry.sidebar?.order ?? Number.MAX_SAFE_INTEGER
+      const orderB = b.entry.sidebar?.order ?? Number.MAX_SAFE_INTEGER
+      if (orderA !== orderB) return orderA - orderB
+    }
+    return a.index - b.index
+  })
+  .map(({ entry }) => entry))
 /** A plugin tab names itself, its plugin id, publisher and source: an icon-less
  *  tab shows a letter of the plugin's title, which alone could pass for a
  *  native control. */
@@ -1703,6 +1731,17 @@ async function repairPlansStorageRecord(): Promise<void> {
   }
 }
 
+// The third recovery action: a package that keeps failing to start is best
+// replaced. Plans ships from the Marketplace, so this opens its page there;
+// installing stays the user's own press, with the usual disclosure.
+const plansReinstallMessage = ref('')
+async function reinstallPlansFromMarketplace(): Promise<void> {
+  const result = await invokeCommand('ui.plugins.openMarketplace', { id: 'navide.plans' })
+  plansReinstallMessage.value = result.ok
+    ? ''
+    : i18n.global.t('label.plans-reinstall-failed', { reason: result.error ?? '' })
+}
+
 // The Plans counterpart of requestGitV2Retry. Git retries on its tab opening;
 // the Plans recovery panel is what the user is already looking at, so the
 // retry is a button there as well as a tab-switch attempt.
@@ -1781,9 +1820,8 @@ function typingInTextField(): boolean {
 // A built-in Navide plugin the user disabled takes its tab with it. The layout
 // keeps the view, so Enable puts the tab back where it was.
 const disabledBuiltins = useDisabledBuiltins()
-const BUILTIN_TAB_PLUGINS: Partial<Record<SidebarTab, string>> = { git: 'navide.git', plans: 'navide.plans' }
 function isTabOfDisabledPlugin(tab: SidebarTab): boolean {
-  const pluginId = BUILTIN_TAB_PLUGINS[tab]
+  const pluginId = pluginIdForLayoutView(tab)
   return pluginId !== undefined && disabledBuiltins.isDisabled(pluginId)
 }
 
@@ -1803,7 +1841,7 @@ for (let i = 1; i <= SIDEBAR_TABS.length; i++) {
 registerCommand('workbench.action.focusExplorer', () => selectSidebarTab('explorer'))
 registerCommand('workbench.action.focusPipeline', () => selectSidebarTab('pipeline'))
 registerCommand('workbench.action.focusSourceControl', () => {
-  if (disabledBuiltins.isDisabled('navide.git')) return false
+  if (disabledBuiltins.isDisabled(pluginIdForLayoutView('git') ?? '')) return false
   if (gitPluginFailed.value) {
     selectSidebarTab('git')
     return
@@ -3230,7 +3268,7 @@ const runningCount = computed(
 const dispatchTargets = computed(() =>
   props.panes
     .filter((p) => p.status === 'running' || p.status === 'starting')
-    .map((p) => ({ id: p.id, label: p.slotLabel || p.roleLabel || p.agentLabel }))
+    .map((p) => ({ id: p.id, label: p.slotLabel || p.roleLabel || p.agentLabel, agentKey: p.agentKey }))
 )
 
 function publishGitContributionState(): void {
@@ -3457,6 +3495,15 @@ function rootAllowed(workspacePath: string, runGroupId: string): boolean {
   return resolveRootDrop(batch, workspacePath, runGroupId, props.panes).ok
 }
 
+/** Whether reordering onto `targetId` would be accepted: only between rows of
+ *  one workspace and run group. Exact for a drag the sidebar started; a drag
+ *  from elsewhere is decided on drop, from the id it carries. */
+function reorderAllowed(targetId: string, draggedId = ''): boolean {
+  const batch = draggingBatchIds.value.length ? draggingBatchIds.value : draggedId ? [draggedId] : []
+  if (!batch.length) return true
+  return reorderScopeAllows(batch, targetId, props.panes)
+}
+
 function onAgentDragOver(e: DragEvent, paneId: string): void {
   if (
     draggingPaneId === paneId
@@ -3472,6 +3519,10 @@ function onAgentDragOver(e: DragEvent, paneId: string): void {
     nestDragOverId.value = paneId
   } else {
     nestDragOverId.value = ''
+    if (!reorderAllowed(paneId)) {
+      reorderDragOverId.value = ''
+      return
+    }
     reorderDragOverId.value = paneId
   }
   e.preventDefault()
@@ -3488,7 +3539,7 @@ function onAgentDrop(e: DragEvent, paneId: string): void {
   const draggedId = e.dataTransfer?.getData('application/x-pane-id') || ''
   if (!draggedId || draggedId === paneId) return
   if (inNestBand(e)) emit('nest-pane', draggedId, paneId)
-  else emit('reorder-pane', draggedId, paneId)
+  else if (reorderAllowed(paneId, draggedId)) emit('reorder-pane', draggedId, paneId)
 }
 
 // The group header is a third target: drop a pane on it to make it a root of
@@ -3548,24 +3599,24 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         v-for="t in visibleTabs"
         :key="t.id"
         class="rail-btn"
-        :class="{ active: sidebarTab === t.id || (t.id === 'git' && gitPluginTab?.tabId === sidebarTab) }"
+        :class="{ active: sidebarTab === t.id || layoutPluginTab(t.id)?.tabId === sidebarTab }"
         :title="$t('layout.expand')"
         @click="selectSidebarTab(t.id)"
       >
         <span
-          v-if="t.id === 'git' && gitPluginTab && isMonoPluginIcon(gitPluginTab)"
+          v-if="contributionChromeTab(t.id) && isMonoPluginIcon(contributionChromeTab(t.id)!)"
           class="plugin-tab-icon plugin-tab-icon--mono"
-          :style="pluginIconMask(gitPluginTab)"
+          :style="pluginIconMask(contributionChromeTab(t.id)!)"
           aria-hidden="true"
         ></span>
         <img
-          v-else-if="t.id === 'git' && gitPluginTab && hasPluginIcon(gitPluginTab)"
+          v-else-if="contributionChromeTab(t.id) && hasPluginIcon(contributionChromeTab(t.id)!)"
           class="plugin-tab-icon"
-          :src="gitPluginTab.icon ?? ''"
+          :src="contributionChromeTab(t.id)!.icon ?? ''"
           width="15"
           height="15"
           alt=""
-          @error="markPluginIconFailed(gitPluginTab)"
+          @error="markPluginIconFailed(contributionChromeTab(t.id)!)"
         />
         <svg v-else-if="!t.icon" class="rail-icon rail-icon-git" width="18" height="18"
              viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path :d="t.path"/></svg>
@@ -3610,35 +3661,35 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         :key="t.id"
         :class="[
           'tab-btn',
-          { 'plugin-tab-btn': t.id === 'git' && !gitPluginFailed && gitPluginTab },
-          { active: sidebarTab === t.id || (t.id === 'git' && gitPluginTab?.tabId === sidebarTab) }
+          { 'plugin-tab-btn': !(t.id === 'git' && gitPluginFailed) && contributionChromeTab(t.id) },
+          { active: sidebarTab === t.id || layoutPluginTab(t.id)?.tabId === sidebarTab }
         ]"
         :data-tab="t.id"
         :data-git-activation-failed="t.id === 'git' && gitPluginFailed ? '' : undefined"
-        :data-plugin-contribution="t.id === 'git' && !gitPluginFailed ? gitPluginTab?.contributionKey : undefined"
-        :title="t.id === 'git' && gitPluginTab
-          ? `${pluginTabLabel(gitPluginTab)} (${formatKeySpec(sidebarTabKeySpec(4))})`
+        :data-plugin-contribution="!(t.id === 'git' && gitPluginFailed) ? contributionChromeTab(t.id)?.contributionKey : undefined"
+        :title="contributionChromeTab(t.id)
+          ? `${pluginTabLabel(contributionChromeTab(t.id)!)} (${formatKeySpec(sidebarTabKeySpec(Number(t.shortcut)))})`
           : `${$t(t.label)} (${formatKeySpec(sidebarTabKeySpec(Number(t.shortcut)))})`"
-        :aria-label="t.id === 'git' && gitPluginTab ? pluginTabLabel(gitPluginTab) : undefined"
+        :aria-label="contributionChromeTab(t.id) ? pluginTabLabel(contributionChromeTab(t.id)!) : undefined"
         @click="selectSidebarTab(t.id)"
       >
-        <template v-if="t.id === 'git' && !gitPluginFailed && gitPluginTab">
+        <template v-if="!(t.id === 'git' && gitPluginFailed) && contributionChromeTab(t.id)">
           <span
-            v-if="isMonoPluginIcon(gitPluginTab)"
+            v-if="isMonoPluginIcon(contributionChromeTab(t.id)!)"
             class="plugin-tab-icon plugin-tab-icon--mono"
-            :style="pluginIconMask(gitPluginTab)"
+            :style="pluginIconMask(contributionChromeTab(t.id)!)"
             aria-hidden="true"
           ></span>
           <img
-            v-else-if="hasPluginIcon(gitPluginTab)"
+            v-else-if="hasPluginIcon(contributionChromeTab(t.id)!)"
             class="plugin-tab-icon"
-            :src="gitPluginTab.icon ?? ''"
+            :src="contributionChromeTab(t.id)!.icon ?? ''"
             width="15"
             height="15"
             alt=""
-            @error="markPluginIconFailed(gitPluginTab)"
+            @error="markPluginIconFailed(contributionChromeTab(t.id)!)"
           />
-          <span v-else class="plugin-tab-fallback" aria-hidden="true">{{ pluginIconFallback(gitPluginTab.title) }}</span>
+          <span v-else class="plugin-tab-fallback" aria-hidden="true">{{ pluginIconFallback(contributionChromeTab(t.id)!.title) }}</span>
         </template>
         <svg v-else width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path :d="t.path"/></svg>
         <span v-if="t.id === 'git' && gitChangesCount > 0" class="git-badge">{{ gitChangesCount > 99 ? '99+' : gitChangesCount }}</span>
@@ -3726,8 +3777,24 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           v-if="gitPluginFailed && sidebarTab === 'git'"
           :reason="gitActivationFailure ?? ''"
         />
-        <template v-if="legacyPlansRecovery && backend && sidebarTab === 'plans'">
-          <div class="legacy-recovery-label" data-plans-legacy-recovery-label>{{ $t('label.legacy-recovery') }}</div>
+        <!-- Plans did not start: the error panel that replaces the legacy pane
+             once it is removed (0.2.54). It stands on its own — retry, storage
+             repair and reinstall need no backend — and the legacy pane stays
+             below it this release. -->
+        <div
+          v-if="legacyPlansRecovery && sidebarTab === 'plans'"
+          class="plans-recovery-panel"
+          role="alert"
+          data-plans-recovery-panel
+        >
+          <strong class="plans-recovery-panel__title">{{ $t('label.plans-recovery-title') }}</strong>
+          <div
+            v-if="legacyPlansRecoveryReason"
+            class="plans-repair-message"
+            data-plans-recovery-reason
+          >
+            {{ $t('label.plans-recovery-reason', { reason: legacyPlansRecoveryReason }) }}
+          </div>
           <div class="plans-repair-row">
             <button
               class="ghost"
@@ -3746,16 +3813,20 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             >
               {{ $t(plansRepairInFlight ? 'label.plans-repair-running' : 'label.plans-repair-record') }}
             </button>
-            <span v-if="plansRetryMessage" class="plans-repair-message">{{ plansRetryMessage }}</span>
-            <span v-if="plansRepairMessage" class="plans-repair-message">{{ plansRepairMessage }}</span>
+            <button
+              class="ghost"
+              data-plans-reinstall
+              @click="reinstallPlansFromMarketplace()"
+            >
+              {{ $t('label.plans-reinstall-marketplace') }}
+            </button>
           </div>
-          <div
-            v-if="legacyPlansRecoveryReason"
-            class="plans-repair-message"
-            data-plans-recovery-reason
-          >
-            {{ $t('label.plans-recovery-reason', { reason: legacyPlansRecoveryReason }) }}
-          </div>
+          <span v-if="plansRetryMessage" class="plans-repair-message">{{ plansRetryMessage }}</span>
+          <span v-if="plansRepairMessage" class="plans-repair-message">{{ plansRepairMessage }}</span>
+          <span v-if="plansReinstallMessage" class="plans-repair-message" data-plans-reinstall-error>{{ plansReinstallMessage }}</span>
+        </div>
+        <template v-if="legacyPlansRecovery && backend && sidebarTab === 'plans'">
+          <div class="legacy-recovery-label" data-plans-legacy-recovery-label>{{ $t('label.legacy-recovery') }}</div>
           <PlanPane
             class="plans-split"
             :workspace-path="workspace ?? ''"
@@ -5496,7 +5567,27 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
   gap: 6px;
   margin: 0 0 4px;
 }
+.plans-recovery-panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+  background: var(--bg-muted);
+  font-size: 12px;
+}
+.plans-recovery-panel__title {
+  color: var(--text-primary);
+}
+.plans-recovery-panel .plans-repair-row {
+  margin: 0;
+}
 .plans-repair-message {
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-size: 11px;
   line-height: 15px;
@@ -8174,7 +8265,7 @@ button.icon-btn.muted:hover {
    so an unexcluded one-line row is silently stretched to an equal share of
    the column — which is how the recovery panel came to show a button floating
    in the middle of two hundred blank pixels. */
-.pane-split .part-top > *:not(.legacy-recovery-label):not(.plans-repair-row):not(.plans-repair-message) {
+.pane-split .part-top > *:not(.legacy-recovery-label):not(.plans-repair-row):not(.plans-repair-message):not(.plans-recovery-panel) {
   flex: 1;
   min-height: 0;
 }

@@ -4,7 +4,7 @@ import { createGuestAttachHooks, type MutableWebPreferences } from './plugins/pl
 import { guardLastWindowClose } from './last-window-close'
 import { join, dirname, basename, isAbsolute, relative, sep } from 'node:path'
 import { writeFile, readFile, mkdir } from 'node:fs/promises'
-import { readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
+import { chmodSync, readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
 import { release as osRelease, tmpdir } from 'node:os'
 import { spawn } from 'node:child_process'
 import {
@@ -23,6 +23,7 @@ import { abandonPendingBackends } from './backend-pending'
 import { pluginBackendTmpDir, prepareBackendTmpDir } from './backend-tmpdir'
 import { installApplicationMenu, type AppMenuHooks, type ClosedWindowMenuEntry, type RecentMenuEntry } from './menu'
 import { planReopen } from './reopen-closed-window'
+import { AI_CLI_PROFILES } from '../shared/aiCliProfiles'
 import { LEGAL_LINKS, isLegalRoute } from '../shared/legalLinks'
 import { DEVELOPER_DOC_URLS } from '../shared/marketplaceDeveloper'
 import { parsePluginCommandTarget, type PluginCommandRunResult } from '../shared/pluginCommands'
@@ -79,18 +80,30 @@ import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
 import { webAgentWritePrompt } from './browserAgentStrings'
+import {
+  keybindingProposalPromptText,
+  shareChatPromptText,
+  shareNeedsWarnedConfirmation,
+  sharePublishPromptText,
+  type PromptText,
+} from './pluginReviewPrompts'
+import { writeKeybindingsFileAtomic } from './keybindingsFile'
 import { loadPluginDir, type PluginActivationCatalogEntry } from './plugins/installedPlugins'
 import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTrust'
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
 import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDialog } from './plugins/pluginLocalInstall'
+import { pluginUserConsentText } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
+import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
 import {
   BackendPluginError,
   PluginBackendSupervisor,
   type BackendPluginLaunchSpec,
 } from './plugins/pluginBackendSupervisor'
-import { bundledMiniIdeV2Dir, MINI_IDE_CONTRIBUTION, activateInstalledMiniIdeRecovery } from './plugins/miniIdePackage'
+import { bundledMiniIdeV2Dir, MINI_IDE_CONTRIBUTION, activateInstalledMiniIdeRecovery, createMiniIdeLegacyUseLog } from './plugins/miniIdePackage'
+import { createMiniIdeRetryRequests, deliverMiniIdeErrorPanel, type MiniIdeUnavailableNotice } from './plugins/miniIdeErrorPanel'
+import { randomUUID } from 'node:crypto'
 import { MINI_IDE_PLUGIN_ID, MiniIdeStorageLifecycleSelector } from './plugins/miniIdeStorageLifecycle'
 import { officialPluginVersion, supersedingBundledVersions } from './plugins/officialPluginVersions'
 import { createMiniIdeStorageMigrationGate, type MiniIdeStorageAvailability } from './plugins/miniIdeStorageMigrationGate'
@@ -106,6 +119,7 @@ import { menuStringsFor } from './menuStrings'
 import { HostLocaleManager, readPersistedLocaleFromSettings, type SupportedLocale } from './hostLocale'
 import { activateFactoryGit, shouldAttemptFactoryGit } from './plugins/factoryGitStartup'
 import { migrateBundledGitPreferences } from './plugins/gitStorageMigration'
+import { createActivationRetryBudget, createPluginStorageMigrationGate, formatPluginMigrationStat } from './plugins/pluginActivationRecovery'
 import { GitStorageLifecycleSelector } from './plugins/gitStorageLifecycle'
 import { PlansStorageLifecycleSelector } from './plugins/plansStorageLifecycle'
 import { resolvePlansRootPath } from './plugins/plansRoot'
@@ -229,11 +243,13 @@ import { registerNativeBackendIpc } from './plugins/pluginNativeBackendIpc'
 import { PluginAgentToolsHost, isBackendAgentToolPackage, type AgentToolPackage } from './plugins/pluginAgentToolsHost'
 import { canonicalExistingDirectory } from './plugins/workspacePathPolicy'
 import { pluginDeveloperModeEnabled } from './plugins/pluginDeveloperMode'
-import { isFirstPartyAgentToolPlugin, isFirstPartyBackendPlugin } from './plugins/pluginFirstPartyBackends'
+import { isFirstPartyAgentToolPlugin, isFirstPartyBackendPlugin, isNavideFirstPartyPackage } from './plugins/pluginFirstPartyBackends'
 import { isPluginWebGuest } from './plugins/pluginWebViews'
 import { guardPlanFrameNavigation } from './planFrameNavigation'
 import {
+  declaredAgentInstructions,
   firstPartyAgentToolSpec,
+  readInstalledManifestV2,
   viewAgentToolPackage,
   firstPartyBackendLaunchSpec,
   isThirdPartyLaunchSpec,
@@ -245,9 +261,13 @@ import {
   type AgentToolWritePrompt,
   type NativeBackendConsentPrompt,
   type NativeBackendWritePrompt,
+  type NativeBackendWebPortPrompt,
+  nativeBackendWebPortText,
   type NativeBackendStatus,
   stdoutPendingOf,
 } from './plugins/pluginThirdPartyBackends'
+import { createHostSandboxProbe } from './plugins/pluginBackendSandbox'
+import { windowsSandboxHelperPath } from './plugins/pluginBackendSandboxWindows'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -660,17 +680,64 @@ function getGitAccountsStore(): GitAccountsStore {
 // first-party bridge. Keep safeStorage and decrypted credentials in main; the
 // renderer-facing package receives only masked accounts or one authenticated
 // workspace-bound credential response.
+// A third party's approval names one account on one host: it ends when the
+// host changes or the account goes (G6).
+async function updateGitAccount(id: string, patch: Partial<GitAccountInput>): Promise<void> {
+  const hostOf = (): string | undefined => getGitAccountsStore().list().find((account) => account.id === id)?.host
+  const before = hostOf()
+  await getGitAccountsStore().update(id, patch)
+  if (hostOf() !== before) frontendPluginManager.forgetGitAccountConsents(id)
+}
+
+function removeGitAccount(id: string): void {
+  getGitAccountsStore().remove(id)
+  frontendPluginManager.forgetGitAccountConsents(id)
+}
+
 frontendPluginManager.setGitAccountHandlers({
   available: () => getGitAccountsStore().available(),
   list: () => getGitAccountsStore().list(),
   add: (input) => getGitAccountsStore().add(input),
-  update: (id, patch) => getGitAccountsStore().update(id, patch),
-  remove: (id) => getGitAccountsStore().remove(id),
+  update: (id, patch) => updateGitAccount(id, patch),
+  remove: (id) => removeGitAccount(id),
   bind: (workspacePath, accountId) => getGitAccountsStore().bind(workspacePath, accountId),
   unbind: (workspacePath) => getGitAccountsStore().unbind(workspacePath),
   getBinding: (workspacePath) => getGitAccountsStore().getBinding(workspacePath),
   getCredential: (workspacePath) => getGitAccountsStore().getCredentialForWorkspace(workspacePath),
 })
+
+// G5/G6: a third-party plugin's Git account add, bind and first use, and its
+// issue hand-off to an agent pane, ask the user first. The dialog names the
+// account by label, host and user name; the token never reaches it.
+frontendPluginManager.setPluginConsentPrompter(async (request, hostWindow) => {
+  const { title, message, detail, buttons, fullText } = pluginUserConsentText(request, currentUiLocale())
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true,
+  }
+  for (;;) {
+    const result = hostWindow && !hostWindow.isDestroyed()
+      ? await dialog.showMessageBox(hostWindow, options)
+      : await dialog.showMessageBox(options)
+    // "View full text" opens every character the agent would receive as a
+    // read-only file, then asks again; nothing is sent until Allow.
+    if (result.response === 2 && fullText !== undefined) {
+      await openReadOnlyConsentText(fullText)
+      continue
+    }
+    return result.response === 1
+  }
+})
+
+async function openReadOnlyConsentText(text: string): Promise<void> {
+  try {
+    const artifact = await writeTempTextArtifact(tmpdir(), 'navide-plugin-request.txt', text)
+    chmodSync(artifact.path, 0o444)
+    const error = await shell.openPath(artifact.path)
+    if (error) warnMain(`[plugins] opening the request text failed: ${error}`)
+  } catch (error) {
+    warnMain(`[plugins] opening the request text failed: ${String(error)}`)
+  }
+}
 
 // Native close/reload/quit preparation for windows that host a receiver. The
 // coordinator only commits once every participant accepted, so a refusal keeps
@@ -1430,14 +1497,22 @@ const thirdPartyBackends = new ThirdPartyBackendController({
     Promise.resolve(developerFolderBackendDigest(pluginDeveloperModeStore.folders(), spec))
       .then((digest) => digest ?? packageContentDigest(spec.packageDir)),
   dataRoot: join(nativeBackendRoot, 'data'),
+  // C1: on Windows the sandbox is the bundled AppContainer helper, probed once.
+  probe: createHostSandboxProbe(process.platform, {
+    windowsHelperPath: () => windowsSandboxHelperPath(app.isPackaged, process.resourcesPath, app.getAppPath()),
+    windowsProbeDir: join(nativeBackendRoot, 'sandbox-probe'),
+  }),
   filesystemPort: () => frontendPluginManager.createWorkspaceFilesystemPort(),
   shellPort: () => frontendPluginManager.createThirdPartyShellPort(),
   agentsPort: () => frontendPluginManager.createThirdPartyAgentsPort(),
   secretsPort: () => frontendPluginManager.createThirdPartySecretsPort(),
   agentNotifyPort: () => frontendPluginManager.createThirdPartyAgentNotifyPort(),
+  webPort: () => frontendPluginManager.createPackageWebPort(),
+  networkPort: () => frontendPluginManager.createThirdPartyNetworkPort(),
   stopBackends: (pluginId) => frontendPluginManager.stopThirdPartyBackends(pluginId),
   promptConsent: promptNativeBackendConsent,
   promptWorkspaceWrite: promptNativeBackendWorkspaceWrite,
+  promptWebPort: promptNativeBackendWebPort,
   // C3: allowing a package whose consent card listed its agent tools turns
   // the third-party agent-tools switch on (and refreshes the catalog).
   onConsentGranted: (pluginId) => {
@@ -1458,6 +1533,9 @@ const thirdPartyBackends = new ThirdPartyBackendController({
     }
   },
 })
+// 0.2.53: {{secret.<ref>.<key>}} in a backend's network request is a plugin
+// chat bot's credential, filled only for that bot's declared hosts.
+frontendPluginManager.setBackendNetworkCredentialResolver(frontendPluginManager.channelCredentialResolver())
 frontendPluginManager.setThirdPartyBackendAdmitter((activation, workspacePath, instanceId) =>
   isThirdPartyLaunchSpec(activation)
     ? thirdPartyBackends.admit(activation, workspacePath, { instanceId })
@@ -1537,6 +1615,25 @@ async function promptDigestBlock(prompt: DigestBlockPrompt): Promise<DigestBlock
   const parent = nativeBackendDialogParent()
   const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
   return choices[result.response] ?? 'keep'
+}
+
+// G8 (ii): a package allowed before 0.2.53 that declares `web` is asked
+// about the web port alone; "Don't allow" leaves its backend running.
+async function promptNativeBackendWebPort(prompt: NativeBackendWebPortPrompt): Promise<boolean> {
+  const { title, message, detail, buttons } = nativeBackendWebPortText(prompt, currentUiLocale())
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title,
+    message,
+    detail,
+    buttons,
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }
+  const parent = nativeBackendDialogParent()
+  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+  return result.response === 1
 }
 
 async function promptNativeBackendWorkspaceWrite(prompt: NativeBackendWritePrompt): Promise<boolean> {
@@ -1790,6 +1887,18 @@ if (shouldAttemptFactoryGit({
   }
 }
 let miniIdeRecoveryEnabled = false
+// The opens the Mini-IDE error panel can retry, by the requestId its notice
+// carries, so a Retry repeats exactly the open that failed.
+const miniIdeRetryRequests = createMiniIdeRetryRequests<{
+  params: Record<string, string>
+  canDispatch: () => boolean
+  trustedEditorFileTarget?: TrustedEditorFileTarget
+}>({ limit: 8, newId: randomUUID })
+// The panel's Retry spends this budget only on a failed retry; a successful
+// Mini-IDE open, a retry that worked, or a (re)install refills it.
+const miniIdeV2RetryBudget = createActivationRetryBudget(2)
+// G4: counts the old recovery entry and the old copy before either is removed.
+const logMiniIdeLegacyUse = createMiniIdeLegacyUseLog(warnMain)
 frontendPluginManager.setActivationFailureHandler((failure) => {
   if (isSelectedGitV2ActivationFailure(failure, {
     selectedDescriptor: () => frontendPluginManager.getDescriptor('navide.git') ?? null,
@@ -1820,6 +1929,10 @@ frontendPluginManager.setActivationFailureHandler((failure) => {
     const recovery = overlayReady
       ? activateInstalledMiniIdeRecovery(frontendPluginManager, miniIdeSource)
       : { registered: false, reason: 'no trusted Mini-IDE storage snapshot is available' }
+    logMiniIdeLegacyUse(
+      'recovery-entry',
+      `activation failure; ${recovery.registered ? 'registered' : `unavailable: ${recovery.reason}`}`,
+    )
     if (recovery.registered) {
       miniIdeRecoveryEnabled = true
       for (const [key, hostWindow] of contributionWindows) {
@@ -1832,6 +1945,8 @@ frontendPluginManager.setActivationFailureHandler((failure) => {
       warnMain(`[main] Mini-IDE v2 activation failed (${failure.reason}); switched to installed recovery`)
     } else {
       warnMain(`[main] Mini-IDE v2 activation failed; recovery unavailable: ${recovery.reason}`)
+      // No open request to repeat here: the panel offers reinstall, not Retry.
+      showMiniIdeErrorPanel(mainWindow, { kind: 'bare', reason: failure.reason, storage: false })
     }
   }
 })
@@ -2049,6 +2164,8 @@ const applyPluginActivationChange = ({
   pluginId: string
   activation?: (typeof approvedInstalledPluginActivations)[number]
 }): void => {
+  // A (re)installed Mini-IDE starts the error panel's Retry from a full budget.
+  if (pluginId === MINI_IDE_PLUGIN_ID) miniIdeV2RetryBudget.reset()
   if (activation?.backend) {
     // Every package backend not on the first-party list is third-party native
     // code: its allowlists come from its manifest and it is launched only
@@ -2100,24 +2217,23 @@ function reactivateFactoryGit():
 // missed its budget under load, or a guest torn down before it reported ready.
 // Opening the Git tab is the user's natural retry, so spend a small budget of
 // attempts there before the session settles on the reinstall notice.
-const GIT_V2_RECOVERY_RETRIES = 2
-let gitV2RetriesLeft = GIT_V2_RECOVERY_RETRIES
+const gitV2RetryBudget = createActivationRetryBudget(2)
 function retryGitV2AfterRecovery(): { ok: boolean; reason?: string } {
   if (gitActivationFailure === null) return { ok: true }
   if (pluginFactoryOptOuts.has('navide.git')) return { ok: false, reason: 'factory package is opted out' }
-  if (gitV2RetriesLeft <= 0) return { ok: false, reason: 'no v2 attempt left this session' }
+  if (gitV2RetryBudget.left <= 0) return { ok: false, reason: 'no v2 attempt left this session' }
   const restored = reactivateFactoryGit()
   if (!restored.loaded) {
     // Only an attempt that actually failed costs budget.
-    gitV2RetriesLeft -= 1
-    warnMain(`[main] navide.git v2 retry failed: ${restored.reason}; ${gitV2RetriesLeft} retry left`)
+    const left = gitV2RetryBudget.spend()
+    warnMain(`[main] navide.git v2 retry failed: ${restored.reason}; ${left} retry left`)
     return { ok: false, reason: restored.reason }
   }
   // A later, unrelated failure starts from a full budget.
-  gitV2RetriesLeft = GIT_V2_RECOVERY_RETRIES
+  gitV2RetryBudget.reset()
   if (restored.activation) applyPluginActivationChange({ pluginId: 'navide.git', activation: restored.activation })
   setGitActivationFailure(null)
-  warnMain(`[main] navide.git v2 retried after a failed start; retry budget reset to ${gitV2RetriesLeft}`)
+  warnMain(`[main] navide.git v2 retried after a failed start; retry budget reset to ${gitV2RetryBudget.left}`)
   return { ok: true }
 }
 ipcMain.handle('git:retryV2', (event) => {
@@ -2158,7 +2274,7 @@ const registeredFirstPartyAgentToolSpecs = (): ThirdPartyLaunchSpec[] =>
 const viewAgentToolPackageCache = new Map<string, AgentToolPackage | null>()
 const registeredViewAgentToolPackages = (): AgentToolPackage[] =>
   approvedInstalledPluginActivations.flatMap((activation) => {
-    if (activation.backend || isFirstPartyAgentToolPlugin(activation.pluginId)) return []
+    if (activation.backend) return []
     const key = `${activation.pluginId}\u0000${activation.packageVersion}\u0000${activation.packageDir}`
     if (!viewAgentToolPackageCache.has(key)) {
       try {
@@ -2175,6 +2291,34 @@ const registeredViewAgentToolPackages = (): AgentToolPackage[] =>
     const spec = viewAgentToolPackageCache.get(key)
     return spec ? [spec] : []
   })
+// P2: the agent-instructions fragment of the Plans package Navide ships. Its
+// plan_* tools stay the core's, so it carries no tools; read once per package.
+const plansInstructionPackageCache = new Map<string, AgentToolPackage | null>()
+const registeredPlansInstructionPackages = (): AgentToolPackage[] => {
+  if (frontendPluginManager.isPluginDisabled(PLANS_PLUGIN_ID) || frontendPluginManager.isBuiltinPluginDisabled(PLANS_PLUGIN_ID)) return []
+  const active = frontendPluginManager.firstPartyPlansPackage()
+  if (!active) return []
+  const key = `${active.packageVersion}\u0000${active.packageDir}`
+  if (!plansInstructionPackageCache.has(key)) {
+    let spec: AgentToolPackage | null = null
+    try {
+      const manifest = readInstalledManifestV2(active.packageDir)
+      const declared = declaredAgentInstructions(manifest)
+      if (declared.agentInstructions !== undefined) {
+        spec = {
+          pluginId: PLANS_PLUGIN_ID,
+          ...active,
+          thirdParty: { name: manifest.name, system: [...(manifest.permissions.system ?? [])], ...declared },
+        }
+      }
+    } catch (error) {
+      console.warn(`[main] agent instructions of ${PLANS_PLUGIN_ID} are unavailable: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    plansInstructionPackageCache.set(key, spec)
+  }
+  const spec = plansInstructionPackageCache.get(key)
+  return spec ? [spec] : []
+}
 const isViewAgentToolPackageId = (pluginId: string): boolean =>
   registeredViewAgentToolPackages().some((spec) => spec.pluginId === pluginId)
 // The install grant is the consent of a view-served tool; its DB3 write
@@ -2189,16 +2333,25 @@ agentToolsHost = new PluginAgentToolsHost({
   setSwitches: (change) => nativeBackendStore.setAgentToolSwitches(change),
   listPackages: () => [...registeredThirdPartySpecs(), ...registeredViewAgentToolPackages()],
   listFirstPartyPackages: registeredFirstPartyAgentToolSpecs,
+  listInstructionPackages: registeredPlansInstructionPackages,
+  isBundledPackage: (spec) =>
+    approvedInstalledPluginActivations.some((activation) =>
+      activation.pluginId === spec.pluginId &&
+      activation.packageVersion === spec.packageVersion &&
+      isNavideFirstPartyPackage(activation)),
   // Native backends turned off globally or for the package count as disabled.
   // A first-party package is not a third-party native backend: only its own
   // Disabled switch applies (the built-in one for the bundled browser, the
   // installed-package one for a Marketplace package).
+  // A package without a native backend is checked first: since G8 every
+  // `navide.*` id counts as first-party, and Git or Mini-IDE (view-served
+  // tools) must keep only their own Disabled switch, as before 0.2.53.
   isDisabled: (pluginId) =>
-    isFirstPartyAgentToolPlugin(pluginId)
-      ? frontendPluginManager.isPluginDisabled(pluginId) || frontendPluginManager.isBuiltinPluginDisabled(pluginId)
-      : isViewAgentToolPackageId(pluginId)
-        // No native backend: only the package's own Disabled switch applies.
-        ? frontendPluginManager.isPluginDisabled(pluginId)
+    isViewAgentToolPackageId(pluginId)
+      // No native backend: only the package's own Disabled switch applies.
+      ? frontendPluginManager.isPluginDisabled(pluginId)
+      : isFirstPartyAgentToolPlugin(pluginId)
+        ? frontendPluginManager.isPluginDisabled(pluginId) || frontendPluginManager.isBuiltinPluginDisabled(pluginId)
         : !nativeBackendStore.isEnabled() ||
           frontendPluginManager.isPluginDisabled(pluginId) ||
           nativeBackendStore.record(pluginId).disabled === true,
@@ -2360,6 +2513,12 @@ const pluginTrustRefresh = registerPluginIpc(
     cleanupPluginStorage: async (pluginId) => {
       await pluginStorageStore.cleanupPlugin(pluginId)
       nativeBackendStore.forget(pluginId)
+      // C1: on Windows, before its data is kept, set aside or deleted, the
+      // plugin's AppContainer loses its access and its profile.
+      await thirdPartyBackends.forgetSandbox(
+        pluginId,
+        pluginDeveloperModeStore.folders().filter((folder) => folder.pluginId === pluginId).map((folder) => folder.path),
+      )
       if (pluginId === 'navide.plans') plansStorageLifecycle.clear()
       if (pluginId === MINI_IDE_PLUGIN_ID) {
         miniIdeStorageLifecycle.clear()
@@ -2958,14 +3117,13 @@ logPlansDevProvenance('startup')
 // but a restart: nothing ever sent `legacy: false`. Opening the Plans tab is
 // the user's natural retry, and the panel offers it explicitly, so spend a
 // small budget of v2 attempts before the session settles on the legacy pane.
-const PLANS_V2_RECOVERY_RETRIES = 2
-let plansV2RetriesLeft = PLANS_V2_RECOVERY_RETRIES
+const plansV2RetryBudget = createActivationRetryBudget(2)
 function retryPlansV2AfterRecovery(): { ok: boolean; reason?: string } {
   const decision = decidePlansV2Retry({
     recoveryEnabled: plansRecoveryEnabled,
     forced: plansRecoveryForced,
     hasCompleteV2Package: plansHasCompleteV2PackageNow(),
-    retriesLeft: plansV2RetriesLeft,
+    retriesLeft: plansV2RetryBudget.left,
   })
   if (decision.outcome === 'not-in-recovery') return { ok: true }
   if (decision.outcome === 'refused') return { ok: false, reason: decision.reason }
@@ -2974,7 +3132,7 @@ function retryPlansV2AfterRecovery(): { ok: boolean; reason?: string } {
   // next Plans open spawn the child again — which is also why the attempt
   // costs budget up front, since success is not knowable at this point.
   frontendPluginManager.clearPlansBackendUnavailable()
-  plansV2RetriesLeft -= 1
+  const retriesLeft = plansV2RetryBudget.spend()
   plansRecoveryEnabled = false
   plansRecoveryReason = null
   for (const hostWindow of mainWindows) {
@@ -2982,7 +3140,7 @@ function retryPlansV2AfterRecovery(): { ok: boolean; reason?: string } {
     hostWindow.webContents.send('plugins:contributionsChanged')
     hostWindow.webContents.send('plans:recoveryChanged', { legacy: false })
   }
-  warnMain(`[main] navide.plans v2 re-armed after legacy recovery; ${plansV2RetriesLeft} retry left`)
+  warnMain(`[main] navide.plans v2 re-armed after legacy recovery; ${retriesLeft} retry left`)
   return { ok: true }
 }
 ipcMain.handle('plans:retryV2', (event) => {
@@ -3367,7 +3525,6 @@ function currentGitReadOnlyQuery(): Record<string, string> {
   }
 }
 
-let gitStorageMigrationInFlight: { packageVersion: string; promise: Promise<void> } | null = null
 let miniIdeStorageAvailability: MiniIdeStorageAvailability | null = null
 let miniIdeStoragePackageVersion: string | null = null
 function clearMiniIdeLegacyPreferenceOverlay(): void {
@@ -3389,6 +3546,7 @@ const ensureMiniIdeStorage = createMiniIdeStorageMigrationGate({
   store: pluginStorageStore,
   lifecycle: miniIdeStorageLifecycle,
   readLegacySettings: readUiSettings,
+  log: infoMain,
   onReady: (packageVersion, previousPackageVersion) => {
     miniIdeStoragePackageVersion = packageVersion
     frontendPluginManager.setMiniIdeStorageSnapshotContext(packageVersion, previousPackageVersion)
@@ -3396,33 +3554,39 @@ const ensureMiniIdeStorage = createMiniIdeStorageMigrationGate({
   },
 })
 
-async function migrateGitStorage(): Promise<void> {
-  const descriptor = frontendPluginManager.getDescriptor('navide.git')
-  const packageVersion = descriptor?.packageVersion
-  if (!packageVersion) return
-  if (gitStorageMigrationInFlight?.packageVersion === packageVersion) {
-    return gitStorageMigrationInFlight.promise
-  }
-  const promise = (async () => {
+// Git opens whatever the migration leaves: it never verified the active
+// snapshot or gated on the outcome, and the shared gate keeps it that way.
+const ensureGitStorage = createPluginStorageMigrationGate({
+  pluginId: 'navide.git',
+  store: pluginStorageStore,
+  lifecycle: gitStorageLifecycle,
+  verifyActiveSnapshot: false,
+  log: infoMain,
+  onFailure: (_packageVersion, reason) => warnMain(`[git] storage migration failed: ${reason}`),
+  migrate: async (packageVersion, sourceSnapshot) => {
     const migration = await migrateBundledGitPreferences(pluginStorageStore, {
       packageVersion,
-      sourceSnapshot: gitStorageLifecycle.sourceFor(packageVersion),
+      sourceSnapshot,
       legacySettings: readUiSettings(),
     })
-    if (migration.completed) gitStorageLifecycle.rememberActive(packageVersion)
-  })()
-  gitStorageMigrationInFlight = { packageVersion, promise }
-  try {
-    await promise
-  } finally {
-    if (gitStorageMigrationInFlight?.promise === promise) gitStorageMigrationInFlight = null
-  }
+    return {
+      completed: migration.completed,
+      sourcePackageVersion: sourceSnapshot?.packageVersion ?? null,
+      moved: migration.migrated,
+    }
+  },
+})
+
+async function migrateGitStorage(): Promise<void> {
+  const packageVersion = frontendPluginManager.getDescriptor('navide.git')?.packageVersion
+  if (packageVersion) await ensureGitStorage(packageVersion)
 }
 
 let plansStorageAvailability: PlansStorageAvailability | null = null
 const ensurePlansStorage = createPlansStorageMigrationGate({
   store: pluginStorageStore,
   lifecycle: plansStorageLifecycle,
+  log: infoMain,
   onReady: (packageVersion, previousPackageVersion) => {
     frontendPluginManager.setPlansStorageSnapshotContext(packageVersion, previousPackageVersion)
   },
@@ -3560,6 +3724,16 @@ async function projectPlansLegacyPreferences(
     workspaceId,
     values,
   })
+  if (result.written.length > 0) {
+    infoMain(formatPluginMigrationStat({
+      pluginId: 'navide.plans',
+      packageVersion,
+      path: 'legacy',
+      moved: true,
+      keys: result.written.length,
+      outcome: result.completed ? 'ready' : 'unavailable',
+    }))
+  }
   return result.completed
     ? { ok: true }
     : { ok: false, error: 'Plans preferences could not be migrated.' }
@@ -3815,7 +3989,10 @@ async function openMiniIdeEditor(
       canDispatch,
       trustedEditorFileTarget,
       workspaceDisplayName: await frontendPluginManager.peekWorkspaceDisplayName(workspacePath),
-    })) return true
+    })) {
+      logMiniIdeLegacyUse('legacy-copy-opened', 'session already in recovery')
+      return true
+    }
   }
   const targetPath = extraParams.filepath
     ? resolveExternalOpenTarget(extraParams.file_ws || workspacePath, extraParams.filepath)
@@ -3827,7 +4004,10 @@ async function openMiniIdeEditor(
     trustedEditorFileTarget ?? (targetPath ? { path: targetPath } : undefined),
     canDispatch,
   )
-  if (result.ok) return true
+  if (result.ok) {
+    miniIdeV2RetryBudget.reset()
+    return true
+  }
   if (!canDispatch()) return false
   if (trustedEditorFileTarget && !isTrustedEditorFileTargetCurrent(trustedEditorFileTarget)) return false
 
@@ -3849,6 +4029,10 @@ async function openMiniIdeEditor(
     const recovery = overlayReady
       ? activateInstalledMiniIdeRecovery(frontendPluginManager, miniIdeSource)
       : { registered: false, reason: 'no trusted Mini-IDE storage snapshot is available' }
+    logMiniIdeLegacyUse(
+      'recovery-entry',
+      `open failed (${result.error ?? 'unknown error'}); ${recovery.registered ? 'registered' : `unavailable: ${recovery.reason}`}`,
+    )
     if (recovery.registered) {
       miniIdeRecoveryEnabled = true
       const httpUrl = backend ? `http://${backend.host}:${backend.port}` : ''
@@ -3856,15 +4040,63 @@ async function openMiniIdeEditor(
         canDispatch,
         trustedEditorFileTarget,
         workspaceDisplayName: await frontendPluginManager.peekWorkspaceDisplayName(workspacePath),
-      })) return true
+      })) {
+        logMiniIdeLegacyUse('legacy-copy-opened', 'after an open failure')
+        return true
+      }
     }
   }
 
   if (!canDispatch()) return false
   const target = host && !host.isDestroyed() ? host : mainWindow
-  void handleMiniIdeUnavailable(target, extraParams)
+  const requestId = miniIdeRetryRequests.remember({ params, canDispatch, trustedEditorFileTarget })
+  void handleMiniIdeUnavailable(target, extraParams, result.error ?? 'unknown error', requestId)
   return false
 }
+
+// The Mini-IDE error panel's Retry: the open its notice named, again, within
+// a small budget per session as for Git and Plans.
+ipcMain.handle('miniIde:retryV2', async (event, requestId: unknown) => {
+  if (!isTrustedPluginManagementSender(event, mainWindows)) return { ok: false, reason: 'untrusted sender' }
+  if (refuseDisabledBuiltin(MINI_IDE_PLUGIN_ID, null, false)) {
+    return { ok: false, reason: builtinPluginDisabledMessage(MINI_IDE_PLUGIN_ID) }
+  }
+  if (miniIdeV2RetryBudget.left <= 0) return { ok: false, reason: 'no attempt left this session' }
+  const request = miniIdeRetryRequests.take(requestId)
+  if (!request) return { ok: false, reason: 'this open can no longer be retried' }
+  const host = BrowserWindow.fromWebContents(event.sender)
+  if (await openMiniIdeEditor(host, request.params, request.canDispatch, request.trustedEditorFileTarget)) {
+    miniIdeV2RetryBudget.reset()
+    return { ok: true }
+  }
+  const left = miniIdeV2RetryBudget.spend()
+  warnMain(`[main] Mini-IDE retry failed; ${left} retry left`)
+  return { ok: false, reason: 'the Mini-IDE still could not open' }
+})
+
+// The panel's Repair Storage Record, the Plans repair applied to the Mini-IDE
+// lifecycle record: only an unreadable record is discarded, on request.
+ipcMain.handle('miniIde:repairStorageRecord', async (event) => {
+  if (!isTrustedPluginManagementSender(event, mainWindows)) {
+    return { ok: false, repaired: false, reason: 'untrusted sender' }
+  }
+  const descriptor = frontendPluginManager.getDescriptor(MINI_IDE_PLUGIN_ID)
+  const packageVersion = hasValidMiniIdeV2Descriptor(descriptor) ? descriptor?.packageVersion ?? null : null
+  const result = await repairPlansStorageRecord({
+    lifecycle: miniIdeStorageLifecycle,
+    packageVersion,
+    label: 'Mini-IDE',
+    ensureStorage: async (version) => {
+      miniIdeStorageAvailability = await ensureMiniIdeStorage(version)
+      miniIdeStoragePackageVersion = version
+      return miniIdeStorageAvailability
+    },
+  })
+  if (result.repaired) {
+    warnMain(`[mini-ide] unreadable lifecycle record discarded on request; storage ok=${result.ok}`)
+  }
+  return result
+})
 
 // The `ui.open_in_editor` host capability is the plugin semantic editor route:
 // a contribution asks for the IDE surface, regardless of the user's explicit
@@ -3874,6 +4106,76 @@ frontendPluginManager.setOpenInEditorHandler((params) => openMiniIdeEditor(null,
 frontendPluginManager.setOpenPlansWindowHandler((workspacePath, relPath) =>
   openPlanWindow(workspacePath, relPath)
 )
+
+// A third-party package's share and keybinding writes, asked of the user each
+// time (API 1.5.0). Package text is shown with nothing hidden in it, after
+// where the package came from (card K3).
+async function askThirdPartyReview(
+  pluginId: string,
+  text: PromptText,
+): Promise<{ confirmed: boolean; checked: boolean; open: boolean }> {
+  const source = agentApprovalSourceNote(
+    installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === pluginId)),
+  )
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: text.title,
+    message: text.message,
+    detail: [source, text.detail].filter(Boolean).join('\n\n'),
+    buttons: text.openLabel ? [...text.buttons, text.openLabel] : text.buttons,
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    ...(text.checkboxLabel ? { checkboxLabel: text.checkboxLabel, checkboxChecked: false } : {}),
+  }
+  const parent = nativeBackendDialogParent()
+  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+  return {
+    confirmed: result.response === 1,
+    checked: result.checkboxChecked === true,
+    open: text.openLabel !== undefined && result.response === 2,
+  }
+}
+
+frontendPluginManager.setThirdPartyReviewHost({
+  confirmSharePublish: async (prompt) => {
+    const text = sharePublishPromptText(currentUiLocale(), {
+      ...prompt,
+      pluginName: revealUnsafeLineText(prompt.pluginName),
+      packageVersion: revealUnsafeLineText(prompt.packageVersion),
+      fileName: revealUnsafeLineText(prompt.fileName),
+      title: revealUnsafeLineText(prompt.title),
+    })
+    let answer = await askThirdPartyReview(prompt.pluginId, text)
+    // Open document first: the Plans window shows it, then the same question
+    // comes back. The scan and the checksum are the ones already taken, so a
+    // change made meanwhile is still refused at publish.
+    while (answer.open) {
+      await openPlanWindow(prompt.document.workspacePath, prompt.document.relPath)
+      answer = await askThirdPartyReview(prompt.pluginId, text)
+    }
+    if (!answer.confirmed) return 'cancel'
+    return shareNeedsWarnedConfirmation(prompt.findings) && !answer.checked ? 'unconfirmed' : 'publish'
+  },
+  confirmShareChat: async (prompt) => (await askThirdPartyReview(prompt.pluginId, shareChatPromptText(currentUiLocale(), {
+    pluginName: revealUnsafeLineText(prompt.pluginName),
+    title: revealUnsafeLineText(prompt.title),
+    chat: prompt.chat
+      ? { name: revealUnsafeLineText(prompt.chat.name), platform: revealUnsafeLineText(prompt.chat.platform) }
+      : null,
+  }))).confirmed,
+  readKeybindings: () => readKeybindingsFile(),
+  writeKeybindings: (content) => writeKeybindingsFile(content),
+  confirmKeybindings: async (prompt) => (await askThirdPartyReview(prompt.pluginId, keybindingProposalPromptText(currentUiLocale(), {
+    pluginName: revealUnsafeLineText(prompt.pluginName),
+    packageVersion: revealUnsafeLineText(prompt.packageVersion),
+    additions: prompt.additions.map((addition) => ({
+      key: addition.key,
+      command: revealUnsafeLineText(addition.command),
+      title: revealUnsafeLineText(addition.title),
+    })),
+  }))).confirmed,
+})
 
 // Manifest v2 plans are executed by the Host-owned adapters. In particular,
 // Git's public fs/ui/aiCli calls resolve their workspace and executable/profile
@@ -3921,7 +4223,7 @@ frontendPluginManager.setEditorNativeHandlers({
     })
     if (!ok) throw new Error('editor open failed')
   },
-  openPluginWindow: async ({ contributionKey, workspacePath, filePath, line }) => {
+  openPluginWindow: async ({ contributionKey, workspacePath, filePath, line, sidebar, git }) => {
     const disabledBuiltin = frontendPluginManager.listDisabledBuiltinPlugins()
       .find((pluginId) => contributionKey.startsWith(`${pluginId}.`))
     if (disabledBuiltin) {
@@ -3931,7 +4233,8 @@ frontendPluginManager.setEditorNativeHandlers({
         message: builtinPluginDisabledMessage(disabledBuiltin),
       }
     }
-    const extraParams: Record<string, string> = {}
+    // A Git target carries the same window params ui.openGitWindow sends.
+    const extraParams: Record<string, string> = git ? gitWindowExtraParams(git) : {}
     const trustedEditorFileTarget = filePath
       ? { path: filePath, expectedCanonicalPath: filePath }
       : undefined
@@ -3952,6 +4255,7 @@ frontendPluginManager.setEditorNativeHandlers({
       }
     }
     if (line !== undefined) extraParams.line = String(line)
+    if (sidebar !== undefined) extraParams.sidebar = sidebar
 
     const result = await openCatalogContributionWindow(
       contributionKey,
@@ -4069,9 +4373,17 @@ frontendPluginManager.setHostShellHandlers({
  */
 async function handleMiniIdeUnavailable(
   target: BrowserWindow | null,
-  params: Record<string, string>
+  params: Record<string, string>,
+  reason: string,
+  requestId: string,
 ): Promise<void> {
   const kind = classifyEditorOpen(params)
+  if (showMiniIdeErrorPanel(target, {
+    kind,
+    reason,
+    storage: reason === 'mini-ide storage unavailable',
+    requestId,
+  })) return
   const options: Electron.MessageBoxOptions = {
     type: 'error',
     title: 'Mini-IDE unavailable',
@@ -4091,6 +4403,17 @@ async function handleMiniIdeUnavailable(
   void (target && !target.isDestroyed()
     ? dialog.showMessageBox(target, options)
     : dialog.showMessageBox(options))
+}
+
+/** The Mini-IDE error panel lives in a main window (it needs no backend);
+ * false means the caller keeps the message box (see deliverMiniIdeErrorPanel). */
+function showMiniIdeErrorPanel(target: BrowserWindow | null, notice: MiniIdeUnavailableNotice): boolean {
+  return deliverMiniIdeErrorPanel({
+    target,
+    mainWindow,
+    isMainWindow: (win) => mainWindows.has(win),
+    notice,
+  })
 }
 
 /** The v2 Plans window was closed on a failure and the legacy window could not
@@ -5320,6 +5643,66 @@ function dispatchPlanExecution(args: { workspace_path?: string; rel_path?: strin
 ipcMain.handle('plans:dispatch-execution', (_event, args) => dispatchPlanExecution(args))
 frontendPluginManager.setPlansShellHandlers({ dispatchExecution: dispatchPlanExecution, openPath: openShellPath })
 
+// aiCli.dispatch, the public form of the dispatch above: the Host asks the
+// user every time (the prompt is shown in full), then the workspace's main
+// window reuses an idle pane of that agent or opens one and types the prompt.
+// The call resolves with that window's outcome, or with a timeout.
+const AI_CLI_DISPATCH_RESULT_TIMEOUT_MS = 60_000
+const pendingAiCliDispatches = new Map<string, { senderId: number; settle: (outcome: { ok: boolean; reason?: string }) => void }>()
+
+// Shared with the package's share and keybinding questions: declining one
+// cools all of them down for that package.
+const aiCliDispatchDialogGate = frontendPluginManager.pluginDialogGate
+frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, parent, canDispatch }) => {
+  const profile = (AI_CLI_PROFILES as Record<string, { label?: string }>)[agentKey]
+  const { title, message, detail, buttons } = aiCliDispatchDialogText(
+    { pluginName: pluginId, agentLabel: profile?.label ?? agentKey, text: prompt },
+    currentUiLocale(),
+  )
+  const options: Electron.MessageBoxOptions = { type: 'question', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true }
+  // One dialog per package at a time; a request while one is open, or just
+  // after the user cancelled one, is declined without a dialog.
+  if (!aiCliDispatchDialogGate.begin(pluginId)) return null
+  let response = 0
+  try {
+    response = (parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)).response
+  } finally {
+    aiCliDispatchDialogGate.end(pluginId, response !== 1)
+  }
+  if (response !== 1) return null
+  // The package may have been disabled or its grant changed while the dialog was open.
+  if (!canDispatch()) return { ok: false, reason: 'unavailable' }
+  const win = findMainWindowForWorkspace(workspacePath)
+  if (!win || win.isDestroyed()) return { ok: false, reason: 'no-window' }
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  const id = randomUUID()
+  return new Promise((resolveOutcome) => {
+    const timer = setTimeout(() => {
+      pendingAiCliDispatches.delete(id)
+      resolveOutcome({ ok: false, reason: 'timeout' })
+    }, AI_CLI_DISPATCH_RESULT_TIMEOUT_MS)
+    pendingAiCliDispatches.set(id, {
+      senderId: win.webContents.id,
+      settle: (outcome) => {
+        clearTimeout(timer)
+        pendingAiCliDispatches.delete(id)
+        resolveOutcome(outcome)
+      },
+    })
+    win.webContents.send('aiCli:dispatch', { id, workspace_path: workspacePath, agent_key: agentKey, prompt })
+  })
+})
+
+// Only the main window the dispatch was sent to can settle it.
+ipcMain.on('aiCli:dispatch-result', (event, args: { id?: unknown; ok?: unknown; reason?: unknown }) => {
+  const pending = typeof args?.id === 'string' ? pendingAiCliDispatches.get(args.id) : undefined
+  if (!pending || pending.senderId !== event.sender.id) return
+  const reason = typeof args.reason === 'string' && args.reason.length <= 64 ? args.reason : undefined
+  pending.settle({ ok: args.ok === true, ...(reason ? { reason } : {}) })
+})
+
 // Dispatch outcome from the main window, forwarded to the workspace's plan
 // window so it can confirm (toast) or roll back the execution record. Silently
 // dropped when the plan window is gone — the plan window's dispatch timeout
@@ -5882,7 +6265,7 @@ async function writeKeybindingsFile(
   if (typeof content !== 'string') return { ok: false, error: 'invalid content' }
   const filePath = join(app.getPath('userData'), 'keybindings.json')
   try {
-    await writeFile(filePath, content, 'utf-8')
+    await writeKeybindingsFileAtomic(filePath, content)
     // Each renderer keeps its own key resolver, so the Mini IDE / Git / Plan
     // windows would otherwise run the shipped defaults until reopened.
     for (const win of BrowserWindow.getAllWindows()) {
@@ -6095,7 +6478,7 @@ ipcMain.handle('git-accounts:add', async (event, input: GitAccountInput) => {
 ipcMain.handle('git-accounts:update', async (event, id: string, patch: Partial<GitAccountInput>) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
   try {
-    await getGitAccountsStore().update(id, patch)
+    await updateGitAccount(id, patch)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: String(e) }
@@ -6105,7 +6488,7 @@ ipcMain.handle('git-accounts:update', async (event, id: string, patch: Partial<G
 ipcMain.handle('git-accounts:remove', (event, id: string) => {
   if (!isAppWindowSender(event)) return UNTRUSTED_SENDER
   try {
-    getGitAccountsStore().remove(id)
+    removeGitAccount(id)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: String(e) }

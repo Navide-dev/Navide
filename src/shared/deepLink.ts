@@ -3,8 +3,11 @@
 // and never pre-answers any confirmation (plan marketplace-next-mockups,
 // decision D4). `navide://publish?path=<.vsix>[&target=<target>]` (from
 // `navide-plugin publish --via-navide`) only opens the publish form with that
-// package; the user still reviews it and presses Submit. A link comes from an
-// arbitrary web page, so everything else is rejected.
+// package; the user still reviews it and presses Submit.
+// `navide://dev?path=<folder>` (from `navide-plugin dev`) only opens the
+// Developer Mode consent dialog for that folder; nothing is loaded or recorded
+// until the user approves it there. A link comes from an arbitrary web page, so
+// everything else is rejected.
 
 export const DEEP_LINK_SCHEME = 'navide'
 
@@ -14,6 +17,8 @@ export const DEEP_LINK_READY_CHANNEL = 'deeplink:ready'
 export const DEEP_LINK_OPEN_CHANNEL = 'deeplink:open-extension'
 /** Main → renderer: open the publish form with this package. */
 export const DEEP_LINK_PUBLISH_CHANNEL = 'deeplink:open-publish'
+/** Main → renderer: show the Developer Mode consent for this folder. */
+export const DEEP_LINK_DEV_FOLDER_CHANNEL = 'deeplink:open-dev-folder'
 
 /** Longest link accepted; anything longer is rejected before it is parsed. */
 export const MAX_DEEP_LINK_LENGTH = 256
@@ -37,13 +42,20 @@ export interface DeepLinkPublishTarget {
   target: string | null
 }
 
-export type DeepLinkTarget = DeepLinkExtensionTarget | DeepLinkPublishTarget
+/** `navide://dev`: a developer folder for the Developer Mode consent (decoded). */
+export interface DeepLinkDevFolderTarget {
+  kind: 'dev-folder'
+  path: string
+}
+
+export type DeepLinkTarget = DeepLinkExtensionTarget | DeepLinkPublishTarget | DeepLinkDevFolderTarget
 
 /** Longest publish link accepted (a percent-encoded path of up to 1024 characters). */
 export const MAX_PUBLISH_LINK_LENGTH = 4096
 export const MAX_PUBLISH_PATH_LENGTH = 1024
 const PUBLISH_PREFIX = `${DEEP_LINK_SCHEME}://publish?`
 const PUBLISH_TARGET = /^[a-z0-9][a-z0-9-]{0,63}$/
+const DEV_FOLDER_PREFIX = `${DEEP_LINK_SCHEME}://dev?`
 
 export type DeepLinkParseResult =
   | { ok: true; target: DeepLinkExtensionTarget }
@@ -54,10 +66,47 @@ export interface DeepLinkApi {
   ready: () => Promise<DeepLinkTarget[]>
   onOpenExtension: (handler: (target: DeepLinkExtensionTarget) => void) => () => void
   onOpenPublish: (handler: (target: DeepLinkPublishTarget) => void) => () => void
+  onOpenDevFolder?: (handler: (target: DeepLinkDevFolderTarget) => void) => () => void
 }
 
 export function isPublishDeepLink(target: DeepLinkTarget): target is DeepLinkPublishTarget {
   return (target as DeepLinkPublishTarget).kind === 'publish'
+}
+
+export function isDevFolderDeepLink(target: DeepLinkTarget): target is DeepLinkDevFolderTarget {
+  return (target as DeepLinkDevFolderTarget).kind === 'dev-folder'
+}
+
+/**
+ * `navide://dev?path=<absolute folder>`; nothing else. A local absolute path
+ * only: a network path (`//host/share`, `\\host\share`) is refused before the
+ * app touches it, so a web page cannot make it reach out to another machine.
+ */
+export function parseDevFolderDeepLink(input: unknown):
+  | { ok: true; target: DeepLinkDevFolderTarget }
+  | { ok: false; reason: string } {
+  if (typeof input !== 'string') return { ok: false, reason: 'not a string' }
+  if (input.length > MAX_PUBLISH_LINK_LENGTH) return { ok: false, reason: 'too long' }
+  if (!/^[\x21-\x7e]+$/.test(input)) return { ok: false, reason: 'non-printable or non-ASCII' }
+  if (input.slice(0, DEV_FOLDER_PREFIX.length).toLowerCase() !== DEV_FOLDER_PREFIX) {
+    return { ok: false, reason: 'unsupported link' }
+  }
+  let params: URLSearchParams
+  try {
+    params = new URLSearchParams(input.slice(DEV_FOLDER_PREFIX.length))
+  } catch {
+    return { ok: false, reason: 'malformed query' }
+  }
+  if ([...params.keys()].some((key) => key !== 'path') || params.getAll('path').length !== 1) {
+    return { ok: false, reason: 'unexpected parameters' }
+  }
+  const path = params.get('path') ?? ''
+  if (!path || path.length > MAX_PUBLISH_PATH_LENGTH) return { ok: false, reason: 'invalid path' }
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(path)) return { ok: false, reason: 'invalid path' }
+  if (/^[\\/]{2}/.test(path)) return { ok: false, reason: 'network path' }
+  if (!(path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path))) return { ok: false, reason: 'path is not absolute' }
+  return { ok: true, target: { kind: 'dev-folder', path } }
 }
 
 /** `navide://publish?path=<absolute .vsix>[&target=<target>]`; nothing else. */

@@ -13,7 +13,7 @@
 
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { backendCallAddress } from './pluginActivity'
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   prepareInstall,
@@ -133,6 +133,7 @@ import { PluginDisabledStore } from './pluginDisabledStore'
 import { PluginDisableSourceStore, type DisableSource, type DisablingAgent } from './pluginDisableSource'
 import { PluginGlobalStopStore } from './pluginGlobalStopStore'
 import { PluginNotifySwitchStore } from './agentNotify'
+import { GitAccountUseConsentStore } from './pluginUserConsent'
 import { answerMarketplaceQuery, MarketplaceHttpError, rowCard } from './marketplaceQuery'
 import type { PluginIdStoreStatus } from './pluginFactoryOptOutStore'
 import { PluginActivationSelector, type PluginPackageSelection } from './pluginActivationSelector'
@@ -1189,6 +1190,9 @@ export function registerPluginIpc(
   // Plan P4: the user's per-plugin "Notify agent panes" switch, off by default.
   const notifySwitches = new PluginNotifySwitchStore(pluginsRoot)
   manager.setAgentNotifyAllowedResolver?.((pluginId) => notifySwitches.has(pluginId))
+  // G6: the Git accounts the user let each third-party plugin use.
+  const gitAccountConsents = new GitAccountUseConsentStore(pluginsRoot)
+  manager.setGitAccountUseConsentStore?.(gitAccountConsents)
   const recordDisableSource = (id: string, disabled: boolean | null, source?: DisableSource): void => {
     try {
       if (disabled && source) disableSources.set(id, source)
@@ -3747,6 +3751,44 @@ export function registerPluginIpc(
     return described.summary
   })
 
+  // C4: a navide://dev link (navide-plugin dev) names a folder in place of the
+  // folder dialog. Any web page can open such a link, so this only describes the
+  // folder for the same consent dialog and commit as the user's own pick: it
+  // records nothing, loads nothing and never reloads. A folder that is missing
+  // or does not check is only refused; a folder already loaded with the same
+  // permissions and backend is only reported, its watcher already reloads it.
+  // The main window calls this only after the user presses Review on the link.
+  ipcMain.handle('plugins:prepareLinkedFolder', async (event, args: { path?: unknown } | null) => {
+    assertAuthorized(event)
+    if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to load a Navide plugin from a folder')
+    const raw = typeof args?.path === 'string' ? args.path : ''
+    if (!raw || raw.length > 1024 || /^[\\/]{2}/.test(raw) || !isAbsolute(raw)) {
+      throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the link does not name a local absolute folder')
+    }
+    // macOS mounts network shares on first access below /net and /Network:
+    // refused before the path is touched, and again once it is resolved.
+    const networkMount = (path: string): boolean => /^\/(net|Network)(\/|$)/i.test(path)
+    if (networkMount(resolve(raw))) throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the link names a network folder')
+    let dir: string
+    let isDir = false
+    try {
+      dir = realpathSync(resolve(raw))
+      isDir = statSync(dir).isDirectory()
+    } catch {
+      throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the folder the link names does not exist')
+    }
+    if (networkMount(dir) || /^[\\/]{2}/.test(dir)) throw new Error('DEVELOPER_FOLDER_NOT_FOUND: the link names a network folder')
+    if (!isDir) throw new Error('DEVELOPER_FOLDER_NOT_A_FOLDER: the link names a file, not a folder')
+    const described = describeFolder(dir)
+    const loaded = developerMode.folder(described.pluginId)
+    if (loaded && resolve(loaded.path) === dir && loaded.permissionsDigest === described.permissionsDigest) {
+      return { alreadyLoaded: true as const, pluginId: described.pluginId }
+    }
+    assertFolderIdFree(described.pluginId, dir)
+    preparedFolders.set(described.pluginId, { dir, permissionsDigest: described.permissionsDigest, loadedBy: { kind: 'user' } })
+    return { alreadyLoaded: false as const, prepared: described.summary }
+  })
+
   ipcMain.handle('plugins:commitFolderLoad', async (event, args: { id?: unknown; riskConfirmed?: unknown; expectedFolder?: unknown } | null) => {
     assertAuthorized(event)
     if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to load a Navide plugin from a folder')
@@ -5251,6 +5293,12 @@ export function registerPluginIpc(
       } catch (error) {
         console.warn(`[plugins] notification switch of ${id} not cleared: ${errorText(error)}`)
       }
+      // G6: and with no Git account approved for it.
+      try {
+        gitAccountConsents.removePlugin(id)
+      } catch (error) {
+        console.warn(`[plugins] Git account approvals of ${id} not cleared: ${errorText(error)}`)
+      }
       try {
         installScans.removePlugin(id)
       } catch (error) {
@@ -5557,6 +5605,11 @@ export function registerPluginIpc(
   // event routes, closes its views and stops its backend), recorded with where
   // it came from and the activity summary taken as it happened. Bundled
   // Navide plugins keep their own switch and are never stopped here.
+  // G8 review: a Marketplace navide.* package with a backend is disabled
+  // like any installed package, so the stops handle it too. The four bundled
+  // plugins and every other reserved id keep their own switch.
+  const stoppableId = (id: string): boolean =>
+    !BUILTIN_PLUGIN_NAMES.has(id) && (!isReservedPluginId(id) || manager.isMarketplaceFirstPartyPackage(id))
   const stopPlugin = async (
     id: string,
     via: PluginStopVia,
@@ -5567,7 +5620,7 @@ export function registerPluginIpc(
     // P5: the anomaly rule an automatic pause names.
     rule?: PluginAutoPauseRule,
   ): Promise<{ id: string; disabled: true; changed: boolean; summary: PluginStopSummary }> => {
-    if (BUILTIN_PLUGIN_NAMES.has(id) || isReservedPluginId(id)) {
+    if (!stoppableId(id)) {
       throw new Error(`the bundled Navide plugin ${id} is turned off with its own Disabled switch`)
     }
     const inFlightCalls = options.backendCallConcurrency?.().find((row) => row.pluginId === id)?.current ?? 0
@@ -5596,7 +5649,7 @@ export function registerPluginIpc(
   // user chooses "Resume all" in Settings. Bundled Navide plugins, and the
   // switch for agents calling their tools, are not touched.
   const stoppableRows = () => listInstalledSummaries()
-    .filter((row) => row.disabled !== undefined && !BUILTIN_PLUGIN_NAMES.has(row.id) && !isReservedPluginId(row.id))
+    .filter((row) => row.disabled !== undefined && stoppableId(row.id))
   const stopAllPlugins = async (
     via: PluginStopVia,
     who: Pick<DisableSource, 'by' | 'agent'>,
@@ -5789,7 +5842,7 @@ export function registerPluginIpc(
     const record = typeof request === 'object' && request !== null && !Array.isArray(request)
       ? request as Record<string, unknown>
       : {}
-    const stoppable = listInstalledSummaries().filter((row) => row.disabled !== undefined && !BUILTIN_PLUGIN_NAMES.has(row.id) && !isReservedPluginId(row.id))
+    const stoppable = listInstalledSummaries().filter((row) => row.disabled !== undefined && stoppableId(row.id))
     if (record.action === 'status' && Object.keys(record).length === 1) {
       return { ok: true, plugins: stoppable.map((row) => ({ id: row.id, version: row.packageVersion ?? '', disabled: row.disabled === true })) }
     }
@@ -5833,7 +5886,9 @@ export function registerPluginIpc(
 
   manager.setPluginAgentActionHandler?.((request) =>
     answerPluginAgentAction(request, {
-      isBuiltin: (pluginId) => BUILTIN_PLUGIN_NAMES.has(pluginId) || isReservedPluginId(pluginId),
+      // The same rule as the user's stops (stoppableId): a Marketplace navide.*
+      // package with a backend is not a bundled plugin; the four bundled ones are.
+      isBuiltin: (pluginId) => !stoppableId(pluginId),
       installedVersion: (pluginId) => {
         const installed = manager.listInstalledPackages().find((pkg) => pkg.id === pluginId)
         return installed?.provenance === 'official-registry' ? installed.packageVersion ?? null : null

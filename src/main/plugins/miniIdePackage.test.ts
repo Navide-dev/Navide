@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FrontendPluginManager } from './frontendPluginManager'
-import { activateInstalledMiniIdeRecovery } from './miniIdePackage'
+import { activateInstalledMiniIdeRecovery, createMiniIdeLegacyUseLog } from './miniIdePackage'
 
 const roots: string[] = []
 afterEach(() => {
@@ -82,5 +82,20 @@ describe('Mini-IDE legacy recovery package guard', () => {
 
     expect(result).toEqual({ registered: false, reason: 'installed IDE recovery artifact is unavailable' })
     expect(host.replaceBuiltinForRecovery).not.toHaveBeenCalled()
+  })
+})
+
+describe('Mini-IDE legacy use log', () => {
+  it('counts each kind of legacy use separately within a session', () => {
+    const lines: string[] = []
+    const log = createMiniIdeLegacyUseLog((line) => lines.push(line))
+    log('recovery-entry', 'activation failure; registered')
+    log('legacy-copy-opened', 'after an open failure')
+    log('recovery-entry', 'open failed (x); unavailable: y')
+    expect(lines).toEqual([
+      '[mini-ide-legacy] recovery-entry #1 this session: activation failure; registered',
+      '[mini-ide-legacy] legacy-copy-opened #1 this session: after an open failure',
+      '[mini-ide-legacy] recovery-entry #2 this session: open failed (x); unavailable: y',
+    ])
   })
 })

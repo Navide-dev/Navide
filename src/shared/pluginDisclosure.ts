@@ -40,6 +40,9 @@ export type DisclosureRiskReasonKey =
   | 'system.agentMessages'
   | 'system.secrets'
   | 'system.agentNotify'
+  | 'system.gitAccounts'
+  | 'system.share'
+  | 'channelAdapters'
   | 'shell.allowlist'
   | 'shell.executables'
   | 'nativeBackend'
@@ -58,6 +61,9 @@ export const DISCLOSURE_RISK_RULES: ReadonlyArray<readonly [DisclosureRiskReason
   ['system.agentMessages', 'high'],
   ['system.secrets', 'high'],
   ['system.agentNotify', 'high'],
+  ['system.gitAccounts', 'high'],
+  ['system.share', 'high'],
+  ['channelAdapters', 'high'],
   ['shell.allowlist', 'high'],
   ['shell.executables', 'high'],
   ['nativeBackend', 'high'],
@@ -77,15 +83,19 @@ export type DisclosureSummaryClause =
   | { key: 'agentMessages'; params: Record<string, never> }
   | { key: 'secrets'; params: Record<string, never> }
   | { key: 'agentNotify'; params: Record<string, never> }
+  | { key: 'gitAccounts'; params: Record<string, never> }
+  | { key: 'share'; params: Record<string, never> }
   | { key: 'ui'; params: Record<string, never> }
   | { key: 'agentTools'; params: { read: number; write: number } }
   | { key: 'network'; params: { hosts: string[] } }
+  | { key: 'networkBackend'; params: { hosts: string[] } }
   | { key: 'networkViaShell'; params: Record<string, never> }
   | { key: 'noPermissions'; params: Record<string, never> }
   | { key: 'agentEvents'; params: { events: string[] } }
   | { key: 'pluginCalls'; params: { plugins: string[] } }
   | { key: 'api'; params: { count: number } }
   | { key: 'pipelineNodes'; params: { count: number } }
+  | { key: 'channelAdapters'; params: { platforms: string[]; hosts: string[] } }
 
 export interface DisclosureSummary {
   template: typeof DISCLOSURE_SUMMARY_TEMPLATE
@@ -93,11 +103,12 @@ export interface DisclosureSummary {
 }
 
 export interface DisclosurePermissions {
-  system: Array<'aiCli' | 'fs' | 'ui' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify'>
+  system: Array<'aiCli' | 'fs' | 'ui' | 'web' | 'agents' | 'agentMessages' | 'secrets' | 'agentNotify' | 'gitAccounts' | 'share'>
   shell: { mode: 'allowlist'; executables: string[] } | { mode: 'full'; executables: null } | null
   scopes: { fs: { root: 'workspace' | 'repository'; read: string[]; write: string[] } } | null
-  /** `permissions.network.hosts` sorted; present only when the manifest declares hosts. */
-  network?: { hosts: string[] }
+  /** `permissions.network.hosts` sorted; present only when the manifest declares hosts.
+   *  `backend: true` only when the manifest declares it (API 1.5.0). */
+  network?: { hosts: string[]; backend?: true }
 }
 
 export interface DisclosureAgentTool {
@@ -137,6 +148,10 @@ export interface ManifestDisclosure {
    * manifest declares hosts, so the disclosure of every earlier manifest (and
    * the digest the Registry signed for it) is unchanged. */
   networkHosts?: string[]
+  /** `permissions.network.backend`: the native backend may reach `networkHosts`
+   *  through the Host's `network` bridge port (API 1.5.0 / Navide 0.2.53+).
+   *  Present only when declared, so every earlier disclosure is unchanged. */
+  networkBackend?: true
   /** 0.2.39, each present only when declared so earlier disclosures (and the
    *  digests the Registry signed for them) are unchanged:
    *  `permissions.agents.events` sorted, */
@@ -151,7 +166,19 @@ export interface ManifestDisclosure {
   /** and the commands placed on Host surfaces (status bar, pane and Explorer
    *  menus), by slot then command. */
   commandSlots?: Array<{ slot: 'statusBar' | 'paneActions' | 'explorerMenu'; command: string; title: string }>
+  /** 0.2.53, present only when declared (earlier digests unchanged): the chat
+   *  platforms the package carries messages for (`backend.channelAdapters`),
+   *  by id, with the hosts the Host gives each one's credential to. */
+  channelAdapters?: Array<{ id: string; displayName: string; hosts: string[] }>
   agentTools: DisclosureAgentTool[]
+  /** 0.2.53, present only when declared (earlier digests unchanged): the
+   *  text appended to the Navide MCP server instructions while enabled. */
+  agentInstructions?: string
+  /** 0.2.53 (G8), present only when declared (earlier digests unchanged): the
+   *  package asks to run its backend outside the OS sandbox. Navide grants it
+   *  only to a `navide.*` package from the Official Registry or the App
+   *  bundle; any other package is warned about and still runs sandboxed. */
+  backendSandbox?: 'none'
   dataLocations: { hostStorage: true; backendDataDirectory: boolean; projectWrites: DisclosureProjectWrites }
 }
 
@@ -191,6 +218,7 @@ export type DisclosureItemKind =
   | 'fsScopeWrite'
   | 'nativeBackend'
   | 'network'
+  | 'networkBackend'
   | 'networkHost'
   | 'shell'
   | 'shellExecutable'
@@ -200,6 +228,7 @@ export type DisclosureItemKind =
   | 'apiMethod'
   | 'pipelineNode'
   | 'commandSlot'
+  | 'channelAdapter'
 
 export interface DisclosureItem {
   kind: DisclosureItemKind
@@ -234,13 +263,16 @@ export interface DisclosureManifestInput {
     shell?: 'allowlist' | 'full' | { mode: 'allowlist'; executables: string[] }
     shellExecutables?: string[]
     scopes?: { fs: { root?: 'workspace' | 'repository'; read?: string[]; write?: string[] } }
-    network?: { hosts: string[] }
+    network?: { hosts: string[]; backend?: boolean }
     agents?: { events: string[] }
     plugins?: string[]
   }
+  agentInstructions?: string
   backend?: {
     methods?: string[]
     events?: string[]
+    sandbox?: string
+    channelAdapters?: Array<{ id: string; displayName: string; hosts: string[] }>
     agentTools?: Array<{
       name: string
       method: string
@@ -309,6 +341,7 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
     ? { fs: { root: fsScope.root ?? 'workspace', read: sorted(fsScope.read), write: sorted(fsScope.write) } }
     : null
   const networkHosts = sorted(declared.network?.hosts)
+  const networkBackend = networkHosts.length > 0 && declared.network?.backend === true
   const agentEvents = sorted(declared.agents?.events)
   const pluginCalls = sorted(declared.plugins)
   const contributed = manifest.contributes
@@ -323,6 +356,9 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
     ...(contributed?.paneActions ?? []).map((entry) => ({ slot: 'paneActions' as const, command: entry.command, title: entry.title })),
     ...(contributed?.explorerMenu ?? []).map((entry) => ({ slot: 'explorerMenu' as const, command: entry.command, title: entry.title })),
   ].sort((a, b) => compareCodeUnits(a.slot, b.slot) || compareCodeUnits(a.command, b.command) || compareCodeUnits(a.title, b.title))
+  const channelAdapters = (manifest.backend?.channelAdapters ?? [])
+    .map(({ id, displayName, hosts }) => ({ id, displayName, hosts: sorted(hosts) }))
+    .sort((a, b) => compareCodeUnits(a.id, b.id))
   const backend = manifest.backend
   const nativeBackend = backend ? { methods: sorted(backend.methods), events: sorted(backend.events) } : null
   const agentTools: DisclosureAgentTool[] = [
@@ -352,6 +388,9 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (system.includes('agentMessages')) present.add('system.agentMessages')
   if (system.includes('secrets')) present.add('system.secrets')
   if (system.includes('agentNotify')) present.add('system.agentNotify')
+  if (system.includes('gitAccounts')) present.add('system.gitAccounts')
+  if (system.includes('share')) present.add('system.share')
+  if (channelAdapters.length > 0) present.add('channelAdapters')
   if (shell?.mode === 'allowlist') present.add('shell.allowlist')
   if (declaredExecutables.length > 0) {
     present.add('shell.executables')
@@ -372,12 +411,25 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
   if (shell) clauses.push({ key: 'shell', params: shell })
   if (shell) clauses.push({ key: 'networkViaShell', params: {} })
   if (networkHosts.length > 0) clauses.push({ key: 'network', params: { hosts: networkHosts } })
+  if (networkBackend) clauses.push({ key: 'networkBackend', params: { hosts: networkHosts } })
   if (system.includes('aiCli')) clauses.push({ key: 'aiCli', params: {} })
   if (system.includes('web')) clauses.push({ key: 'web', params: {} })
   if (system.includes('agents')) clauses.push({ key: 'agents', params: {} })
   if (system.includes('agentMessages')) clauses.push({ key: 'agentMessages', params: {} })
   if (system.includes('secrets')) clauses.push({ key: 'secrets', params: {} })
   if (system.includes('agentNotify')) clauses.push({ key: 'agentNotify', params: {} })
+  if (system.includes('gitAccounts')) clauses.push({ key: 'gitAccounts', params: {} })
+  if (system.includes('share')) clauses.push({ key: 'share', params: {} })
+  if (channelAdapters.length > 0) {
+    clauses.push({
+      key: 'channelAdapters',
+      params: {
+        platforms: channelAdapters.map((a) => a.displayName),
+        // Every host a bot token of the package is sent to, once each.
+        hosts: [...new Set(channelAdapters.flatMap((a) => a.hosts))].sort(),
+      },
+    })
+  }
   if (system.includes('ui')) clauses.push({ key: 'ui', params: {} })
   if (agentTools.length > 0) clauses.push({ key: 'agentTools', params: { read: readTools, write: writeTools } })
   if (agentEvents.length > 0) clauses.push({ key: 'agentEvents', params: { events: agentEvents } })
@@ -399,18 +451,25 @@ export function computeDisclosure(manifest: DisclosureManifestInput): ManifestDi
     plugin: { id: manifest.id, version: manifest.version, publisher: manifest.publisher },
     summary: { template: DISCLOSURE_SUMMARY_TEMPLATE, clauses },
     risk: { level: riskLevelForReasons(reasons), reasons },
-    permissions: { system, shell, scopes, ...(networkHosts.length > 0 ? { network: { hosts: networkHosts } } : {}) },
+    permissions: {
+      system, shell, scopes,
+      ...(networkHosts.length > 0 ? { network: { hosts: networkHosts, ...(networkBackend ? { backend: true as const } : {}) } } : {}),
+    },
     nativeBackend,
     // Commands and the native backend only (see ManifestDisclosure); the
     // declared view hosts are `networkHosts`.
     network: shell ? 'via-shell' : 'none',
     ...(networkHosts.length > 0 ? { networkHosts } : {}),
+    ...(networkBackend ? { networkBackend: true as const } : {}),
     ...(agentEvents.length > 0 ? { agentEvents } : {}),
     ...(pluginCalls.length > 0 ? { pluginCalls } : {}),
     ...(api.length > 0 ? { api } : {}),
     ...(pipelineNodes.length > 0 ? { pipelineNodes } : {}),
     ...(commandSlots.length > 0 ? { commandSlots } : {}),
+    ...(channelAdapters.length > 0 ? { channelAdapters } : {}),
     agentTools,
+    ...(manifest.agentInstructions !== undefined ? { agentInstructions: manifest.agentInstructions } : {}),
+    ...(manifest.backend?.sandbox === 'none' ? { backendSandbox: 'none' as const } : {}),
     dataLocations: { hostStorage: true, backendDataDirectory: nativeBackend !== null, projectWrites },
   }
 }
@@ -457,11 +516,13 @@ export function disclosureItems(disclosure: ManifestDisclosure): DisclosureItem[
   }
   if (disclosure.network !== 'none') add('network', disclosure.network)
   for (const host of disclosure.networkHosts ?? []) add('networkHost', host)
+  if (disclosure.networkBackend) add('networkBackend', 'backend')
   for (const event of disclosure.agentEvents ?? []) add('agentEvent', event)
   for (const plugin of disclosure.pluginCalls ?? []) add('pluginCall', plugin)
   for (const entry of disclosure.api ?? []) add('apiMethod', entry.method)
   for (const node of disclosure.pipelineNodes ?? []) add('pipelineNode', `${node.id}:${node.method}`)
   for (const slot of disclosure.commandSlots ?? []) add('commandSlot', `${slot.slot}:${slot.command}`)
+  for (const adapter of disclosure.channelAdapters ?? []) add('channelAdapter', `${adapter.id}:${adapter.hosts.join(',')}`)
   for (const { name, ...detail } of disclosure.agentTools) add('agentTool', name, detail)
   return items.sort((a, b) => compareCodeUnits(a.kind, b.kind) || compareCodeUnits(a.key, b.key))
 }

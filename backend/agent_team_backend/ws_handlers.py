@@ -200,6 +200,16 @@ def _valid_disabled_plugins(value: object) -> bool:
     )
 
 
+def _valid_plans_handoff(value: object) -> bool:
+    from . import app
+
+    return (
+        isinstance(value, list)
+        and len(value) <= len(app.PLANS_HANDOFF_DUTIES)
+        and all(isinstance(item, str) and item in app.PLANS_HANDOFF_DUTIES for item in value)
+    )
+
+
 @handler("host.register")
 async def host_register(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Authenticate Electron's private Host WebSocket session."""
@@ -213,15 +223,17 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
             "features" in payload
             and (
                 not isinstance(payload["features"], dict)
-                or set(payload["features"]) - {"plans_backend_v2", "disabled_plugins"}
+                or set(payload["features"]) - {"plans_backend_v2", "disabled_plugins", "plans_handoff"}
                 or not isinstance(payload["features"].get("plans_backend_v2", False), bool)
                 or not _valid_disabled_plugins(payload["features"].get("disabled_plugins", []))
+                or not _valid_plans_handoff(payload["features"].get("plans_handoff", []))
             )
         )
     ):
         session.host_authenticated = False
         session.plans_backend_v2 = False
         session.disabled_plugins = frozenset()
+        session.plans_handoff = frozenset()
         await session.send_json(
             make_error(msg_id, msg_type, "UNAUTHORIZED", "Host session authentication failed")
         )
@@ -232,6 +244,12 @@ async def host_register(session: "Session", msg_id: str, msg_type: str, payload:
     session.plans_backend_v2 = isinstance(features, dict) and features.get("plans_backend_v2") is True
     session.disabled_plugins = frozenset(features.get("disabled_plugins", []) if isinstance(features, dict) else [])
     app.note_host_disabled_plugins(session.disabled_plugins)
+    session.plans_handoff = frozenset(features.get("plans_handoff", []) if isinstance(features, dict) else [])
+    # A built-in plugin turned on or off changes tools/list: tell the panes
+    # whose CLI acts on tools/list_changed (no one else is told anything).
+    from .mcp_server import tools_list_changed
+
+    tools_list_changed.schedule_check()
     # The plugin broker forwards no tokens.* event to plugins: keep the
     # token-statistics broadcast off this session.
     session.tokens_watch = frozenset()
@@ -3502,6 +3520,37 @@ def _record_switch_back(agent_key: str, failure: str) -> None:
                  detail=f"{detail}; {failure}" if failure else detail)
 
 
+async def _audit_manual_switch(agent_key: str, from_id: str | None, to_id: str | None) -> None:
+    """The account switch log row of a switch made in the window itself (the
+    account menu, Settings). A switch an agent or a chat asked for reaches this
+    handler too, through the window, but its route already wrote a row that is
+    still open; that one is settled by its own route, so none is added here.
+    Best effort: the switch already happened."""
+    from . import app
+
+    log_ = getattr(app, "account_switch_log", None)
+    if log_ is None:
+        return
+    to_slot = to_id or DEFAULT_SLOT_ID
+    if (from_id or DEFAULT_SLOT_ID) == to_slot:
+        # The account prompt's "switch back" onto the account already active:
+        # the live login was restored, the account did not change.
+        return
+    try:
+        if await asyncio.to_thread(log_.has_open_request, agent_key, to_slot):
+            return
+        row = await asyncio.to_thread(
+            log_.record_request, source="manual-ui", requester="ui", agent_key=agent_key,
+            to_profile_id=to_slot, reason="switched in the Navide window",
+        )
+        if row is not None:
+            await asyncio.to_thread(
+                log_.finish, row, "switched", from_profile_id=from_id or DEFAULT_SLOT_ID,
+            )
+    except Exception:  # noqa: BLE001
+        app.log.exception("account_switch_log: manual switch row failed")
+
+
 @handler("cli_profiles.set_default")
 async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Switch the agent's active account: capture the live credentials into the
@@ -3970,6 +4019,7 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
         await app.quota_failover.on_manual_switch(agent_key, profile_id)
     except Exception:  # noqa: BLE001 — the switch itself succeeded and was answered
         app.log.exception("quota_failover: manual switch hook failed")
+    await _audit_manual_switch(agent_key, current_id, profile_id)
     # `forced` is what makes every window restart its panes of this agent. A
     # hot-swap agent's panes must never be restarted, so the flag stays False
     # for them even when the caller passed force=true.
@@ -4690,7 +4740,7 @@ async def skills_install_approvals_list(session: "Session", msg_id: str, msg_typ
 
 @handler("skills.install_approval.decide")
 async def skills_install_approval_decide(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from .plugins.builtin.navide_skills.skills_tools import _installer
+    from .skills.skills_tools import _installer
     from .skills_approvals import SkillApprovalError, decide
 
     approval_id = str(payload.get("approval_id") or "")
@@ -7240,6 +7290,9 @@ async def share_create(session: "Session", msg_id: str, msg_type: str, payload: 
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "path must be a non-empty string"))
         return
     require_login = payload.get("requireLogin")
+    expect = payload.get("expectSha256")
+    # Set by the Host for a third-party Navide plugin's publish (API 1.5.0).
+    plugin = payload.get("createdByPlugin") if isinstance(payload.get("createdByPlugin"), str) else ""
 
     async def call(client: Any) -> dict:
         created = await share_links.create_share(
@@ -7249,8 +7302,12 @@ async def share_create(session: "Session", msg_id: str, msg_type: str, payload: 
             ttl_seconds=_ttl_of(payload),
             require_login=require_login if isinstance(require_login, bool) else None,
             created_by="user",
+            expect_sha256=expect if isinstance(expect, str) else None,
+            plugin=plugin,
         )
         result = share_created_payload(created, created_by="user")
+        if plugin:
+            result["plugin"] = plugin
         try:
             await app.broadcast(make_event("share.created", {k: v for k, v in result.items() if k != "url"}))
         except Exception as err:  # noqa: BLE001 - the link exists; its creator must still get the URL
@@ -7261,6 +7318,26 @@ async def share_create(session: "Session", msg_id: str, msg_type: str, payload: 
         return result
 
     await _share_links_call(session, msg_id, msg_type, call)
+
+
+@handler("share.preview")
+async def share_preview(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """What share.create would publish for {path, kind?}: title, file name, the
+    sha256 of the masked text and where it was masked or warned. Local only,
+    so a Host can ask the user before anything reaches Navide Cloud."""
+    from . import share_links
+
+    path = payload.get("path")
+    kind = payload.get("kind") or "plan"
+    if not isinstance(path, str) or not path or not isinstance(kind, str):
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "path must be a non-empty string"))
+        return
+    try:
+        result = await asyncio.to_thread(share_links.preview, path, kind, _ttl_of(payload))
+    except share_links.ShareRefused as err:
+        await session.send_json(make_error(msg_id, msg_type, "SHARE_REFUSED", str(err), {"reason": err.code}))
+        return
+    await session.send_json(make_response(msg_id, msg_type, result))
 
 
 def share_created_payload(created: Any, *, created_by: str, pane: str = "", agent: str = "") -> dict:
@@ -10055,8 +10132,19 @@ async def _terminal_create_impl(
             env,
             str(payload.get("cwd") or ""),
         )
-        # The builtin skills transformer cannot return lines; it keeps them.
-        from .plugins.builtin.navide_skills import skills_wiring
+        from . import builtin_features
+
+        payload["command"] = await asyncio.to_thread(
+            builtin_features.apply_spawn_wiring,
+            agent_key,
+            payload["command"],
+            mcp_server_wiring.backend_port(),
+            str(payload.get("pane_id") or ""),
+            env,
+            str(payload.get("cwd") or ""),
+        )
+        # The skills wiring cannot return lines; it keeps them.
+        from .skills import skills_wiring
 
         wiring_warnings.extend(skills_wiring.take_spawn_warnings(str(payload.get("pane_id") or "")))
         # What this pane loaded, so a later MCP or skills change can name it
@@ -10616,7 +10704,7 @@ async def _terminal_create_impl(
         response_payload["wiring_warnings"] = wiring_warnings
     # Folders Navide itself handed the CLI (claude's --add-dir skills view):
     # the one a launch prompt about such a folder may be answered for.
-    from .plugins.builtin.navide_skills import skills_wiring as _skills_wiring
+    from .skills import skills_wiring as _skills_wiring
 
     navide_dirs = _skills_wiring.handed_dirs(agent_key, term.command)
     if navide_dirs:
@@ -15004,14 +15092,14 @@ async def evolve_badges(session: "Session", msg_id: str, msg_type: str, payload:
 
 
 # ── Shipped Log panel (ship_log.*) ─────────────────────────────────────────
-# The built-in navide.shipped-log plugin's own requests (plugins/builtin/
-# navide_shipped_log/ui_api.py); every answer is a dict with ok.
+# The Shipped Log panel's requests (shipped_log/ui_api.py); every answer is a
+# dict with ok.
 @handler(
     "ship_log.report", "ship_log.record", "ship_log.detection", "ship_log.override",
     "ship_log.configs", "ship_log.config_set", "ship_log.digest_get", "ship_log.digest_set", "ship_log.digest_run",
 )
 async def ship_log_request(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from .plugins.builtin.navide_shipped_log import ui_api
+    from .shipped_log import ui_api
 
     await session.send_json(make_response(msg_id, msg_type, await ui_api.handle(msg_type, payload)))
 
@@ -15187,6 +15275,12 @@ handler(channels_pdf.RESULT_TYPE)(channels_pdf.handle_result)
 from .channels import proxy as channels_proxy  # noqa: E402
 
 handler(channels_proxy.RESULT_TYPE)(channels_proxy.handle_result)
+
+# Chat platforms a Navide plugin provides (channels/plugin_bridge.py): the Host's
+# announcements, inbound messages, status and answers. Host session only.
+from .channels import plugin_bridge as channels_plugin_bridge  # noqa: E402
+
+handler(*channels_plugin_bridge.MESSAGE_TYPES)(channels_plugin_bridge.handle)
 
 # ── Navide Guard (guard.*) ──
 # Renderer-only: ws request types, unreachable through MCP ui_invoke.

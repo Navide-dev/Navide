@@ -25,7 +25,10 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export const DEV_WEB_PREFIX = '/__navide_dev_web/'
-const COOKIE = 'navide_dev_web'
+// Cookies are scoped by host, not port: dev web instances on different ports
+// of 127.0.0.1 share one cookie jar, so the name carries the port — otherwise
+// each login overwrites the other instance's session and it answers 403.
+const COOKIE_PREFIX = 'navide_dev_web'
 const SHIM_SRC = '/src/devWeb/devWebShim.ts'
 const DEFAULT_PORT = 5274
 const DEFAULT_BACKEND_PORT = 8931
@@ -80,6 +83,7 @@ export function createDevWebGate(opts: {
 }): Connect.NextHandleFunction & { mintCode(): string } {
   const codes = new Map<string, number>()
   const sessions = new Set<string>()
+  const cookie = `${COOKIE_PREFIX}_${opts.allowedHost.split(':').pop()}`
 
   const mintCode = (): string => {
     const code = randomBytes(24).toString('hex')
@@ -90,7 +94,7 @@ export function createDevWebGate(opts: {
   const sessionOf = (req: IncomingMessage): boolean => {
     for (const part of String(req.headers.cookie ?? '').split(';')) {
       const [k, v] = part.trim().split('=')
-      if (k === COOKIE && v && sessions.has(v)) return true
+      if (k === cookie && v && sessions.has(v)) return true
     }
     return false
   }
@@ -118,7 +122,7 @@ export function createDevWebGate(opts: {
         sessions.add(session)
         // No Domain attribute: host-only, so it goes to 127.0.0.1 and nowhere else.
         res.writeHead(302, {
-          'Set-Cookie': `${COOKIE}=${session}; Path=/; HttpOnly; SameSite=Strict`,
+          'Set-Cookie': `${cookie}=${session}; Path=/; HttpOnly; SameSite=Strict`,
           Location: '/',
         })
         return res.end()

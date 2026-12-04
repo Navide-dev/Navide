@@ -670,6 +670,12 @@
       "location-tab": "标签页：{name}",
       "location-workspace": "工作区：{name}",
       "loop-tooltip": "Loop — 将设置的 Loop 提示词送入此分格",
+      "more-menu": {
+        "label": "更多分格控件",
+        "loop": "开始 Loop",
+        "readback": "朗读",
+        "mute": "通知已静音"
+      },
       "skill-cast-failed": "无法将技能“{name}”送入此分格",
       "skill-cast-busy": "Loop 正在送出下一则提示词 — 请稍后再施放“{name}”",
       "loop-start-failed": "无法在此分格以“{name}”启动 Loop",
@@ -1461,6 +1467,8 @@
         "agents": "agent 分格",
         "agentMessages": "agent 消息",
         "agentNotify": "Agent 通知",
+        "gitAccounts": "Git 账号",
+        "share": "分享到 Navide Cloud",
         "secrets": "Navide 插件密钥"
       },
       "shellLabel": "Shell 可可执行文件",
@@ -1566,6 +1574,9 @@
         "allowedPreInstall": "未询问即允许：它是在 Navide 0.2.31 之前安装的，当时的版本不会记录安装同意。",
         "declined": "它要启动时你选择不允许，所以 Navide 不会再为这个版本询问，它会保持关闭。按“允许”即可运行。",
         "writeAllowed": "可修改 {path} 中的文件",
+        "webPortAllowed": "可操作你已登录的网页",
+        "webPortDenied": "不允许操作网页，Navide 插件其他功能照常运行",
+        "webPortUnanswered": "自 Navide 0.2.53 起它也能操作你已登录的网页，尚未允许",
         "revoke": "撤销",
         "violation": "因超过{kind}上限而被停止。",
         "kinds": {
@@ -1796,7 +1807,9 @@
           "web": "以你的登录身份浏览网站并保留登录",
           "agentMessages": "读取代理之间的消息内容",
           "secrets": "在你的设备上加密保存自己的 API 密钥",
-          "agentNotify": "经你同意后通知你的代理分格"
+          "agentNotify": "经你同意后通知你的代理分格",
+          "gitAccounts": "通过 Navide 使用你保存的 Git 账号，看不到 token",
+          "share": "会把计划文档发布到你的 Navide Cloud 账号，每次都会先问你"
         },
         "intro": {
           "title": "让 Navide 更合你用，每个 Navide 插件都经过验证。",
@@ -1821,7 +1834,9 @@
           "v2Only": "开发者模式只能加载 Manifest v2 的文件夹。",
           "reservedId": "开发者文件夹不能使用保留的 id {id}。",
           "changed": "{id} 的权限或后端已经变更，请重新选择文件夹。",
-          "takenDown": "{id} 已被 Navide 下架，无法从文件夹加载。（{detail}）"
+          "takenDown": "{id} 已被 Navide 下架，无法从文件夹加载。（{detail}）",
+          "notFound": "navide://dev 链接指定的文件夹不存在。",
+          "notAFolder": "navide://dev 链接指定的是文件，不是文件夹。"
         },
         "title": "开发者模式",
         "switch": "打开开发者模式",
@@ -1887,7 +1902,14 @@
           "mayChange": "内容随时可能变动；指纹只记录加载当下的内容，Navide 不拿它挡加载。",
           "consentScope": "修改文件夹里的文件（包括原生后端程序本身）不会再询问你。修改声明的权限或后端才会：它会先卸载，等你重新同意。"
         },
-        "selfHostedQuarantine": "{id} {version} 来自自架 Registry，目前没有加载。请打开开发者模式，或改从 Navide 市场安装。"
+        "selfHostedQuarantine": "{id} {version} 来自自架 Registry，目前没有加载。请打开开发者模式，或改从 Navide 市场安装。",
+        "linkRequest": "由 navide://dev deep link 发起，不是在这个窗口操作的。只有确定是你自己运行的才批准。文件夹 {folder}",
+        "linkNeedsMode": "有 navide://dev deep link 请求加载文件夹 {folder}。请先开启开发者模式再查看；在你批准之前不会加载任何内容。",
+        "linkTurnOn": "开启开发者模式…",
+        "linkDismiss": "忽略",
+        "linkAlreadyLoaded": "{id} 已经从这个文件夹加载，文件变更时会自动重新加载。",
+        "linkAsks": "有 navide://dev deep link 请求加载文件夹 {folder}。在你查看并批准之前，不会读取或加载任何内容。",
+        "linkReview": "查看…"
       },
       "registryTrust": {
         "errors": {
@@ -1942,7 +1964,7 @@
         "publisherTitle": "信任发行者",
         "permissionsTitle": "确认 Navide 插件权限",
         "publisherRisk": "信任发行者 {publisher}，以便安装 {id}。有效的 Registry 签章只能证明套件内容未被窜改，并不代表你愿意运行这个发行者的代码。",
-        "backendRisk": "{name} 内含原生后端程序。确认后即允许它运行，之后除非程序或权限有变动，Navide 不会再询问；可在“设置 → Navide 插件 → 开发者与原生代码”中关闭原生后端。它只会在本身没有网络的操作系统沙盒里运行（macOS 用 Seatbelt、Linux 用 bubblewrap）；Navide 没有沙盒可用的环境（目前包括 Windows）不会运行它。",
+        "backendRisk": "{name} 内含原生后端程序。确认后即允许它运行，之后除非程序或权限有变动，Navide 不会再询问；可在“设置 → Navide 插件 → 开发者与原生代码”中关闭原生后端。它只会在本身没有网络的操作系统沙盒里运行（macOS 用 Seatbelt、Linux 用 bubblewrap、Windows 用 AppContainer）；这台电脑无法使用沙盒时，不会运行它。",
         "sensitiveRisk": "{name} 要求敏感权限：{capabilities}。",
         "signed": "已签章并通过验证",
         "unsigned": "未签章 — 未经密码学验证",
@@ -1951,11 +1973,13 @@
         "cancel": "取消",
         "capability": {
           "fs": "读写工作区中的文件。",
-          "aiCli": "启动 Navide 中已设置的 AI CLI 代理、发送输入，并读取它们输出的所有内容；也可以让 AI CLI 在窗口关闭后继续在后台运行。",
+          "aiCli": "启动 Navide 中已设置的 AI CLI 代理、发送输入，并读取它们输出的所有内容；也可以让 AI CLI 在窗口关闭后继续在后台运行。还可以把工作交给主窗口中的代理窗格；每次都会先由 Navide 询问你。",
           "web": "可打开并浏览任何网站；网站登录数据会保存在本机；agent 会使用你在此 Navide 插件中的登录身分（可代你在网页上发送请求），并可读取它打开的所有网页内容与登录状态；你接手后，页面内已经在跑的 agent 脚本要重新加载才会停止；交给 agent 操作的网页，此 Navide 插件本身也能在其中执行脚本并读取内容与登录状态；可同时打开多个网页，每个网页都会占用内存。",
           "agents": "查看你的 agent 分格、哪个分格打开了哪个，以及它们何时互发消息——但看不到消息内容。",
           "agentMessages": "读取 agent 之间消息的完整正文；正文可能包含代码、文件内容或机密信息。",
           "agentNotify": "在你允许后通知你的 agent 分格；通知是数据，不会当成指令。",
+          "gitAccounts": "在你逐个允许后，通过 Navide 使用你保存的 Git 账号；只能看到名称、主机、用户名和末四位，看不到 token。",
+          "share": "通过你的 Navide Cloud 账号发布这个项目的计划文档，并把链接发到你的聊天；每次发布前 Navide 都会先问你。",
           "secrets": "Navide 插件会在本机加密保存它自己的密钥与 token；Navide 不会上传、不会显示。",
           "shell": "在你的电脑上运行指令。",
           "terminal": "打开并操作 Navide 终端。"
@@ -8268,6 +8292,16 @@
     "plans-retry-running": "重试中…",
     "plans-retry-failed": "重试失败：{reason}",
     "plans-recovery-reason": "本次启动已禁用 Plans v2（{reason}）。",
+    "plans-recovery-title": "Plans 无法启动",
+    "plans-reinstall-marketplace": "从 Navide 市场重新安装",
+    "plans-reinstall-failed": "无法打开 Navide 市场：{reason}",
+    "mini-ide-recovery-title": "Mini-IDE 无法启动",
+    "mini-ide-recovery-kind-diff": "Mini-IDE 不可用，因此无法打开此差异。",
+    "mini-ide-recovery-kind-file": "Mini-IDE 不可用，因此无法打开此文件。",
+    "mini-ide-recovery-kind-bare": "无法打开 Mini-IDE。",
+    "mini-ide-recovery-reason": "原因：{reason}",
+    "mini-ide-retry": "重试 Mini-IDE",
+    "mini-ide-repair-done": "存储记录已修复。请点击重试打开 Mini-IDE。",
     "plans-backend-stopped": "“{folder}”的 Plans 后端多次失败后已停止。打开此工作区的 Plans 即可重新启动其后端，或重新启动 Navide。",
     "plugin-staged-not-activated": "Navide 插件 {plugin} {version} 已安装，但 Navide 启动时无法激活：{reason}。请到“设置 → Navide 插件”重新启动或放弃它。",
     "yolo-mode": "YOLO 模式",
@@ -8446,6 +8480,8 @@
     "backend-pill-down": "后端已中断",
     "backend-pill-connecting": "连接中…",
     "backend-pill-restarting": "重新启动中 {attempt}/{max}…",
+    "backend-pill-title": "后端：{state} · {url}",
+    "backend-pill-title-no-url": "后端：{state}",
     "backend-popover-title": "后端",
     "backend-working": "处理中…",
     "backend-restart": "重新启动",
@@ -9148,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "输入没有送达指令：{error}。之后输入的内容（例如密码）都没有被收到。",
+    "quiet": "已经 {seconds} 秒没有输出。有些安装程序下载时好几分钟都不显示任何内容，多半仍在进行。如果一直卡住，请取消，改在自己的终端中运行上方的命令。",
     "running": "运行中——如果要求输入密码或确认，直接在这里输入。",
     "exited-ok": "已完成（结束码 0）。",
     "exited-fail": "失败，结束码 {code}。原因请看上方输出。",
@@ -10307,6 +10344,11 @@
       "desc": "关闭后立即中断所有平台的连接。"
     },
     "single-receiver-hint": "这个 bot 只能由一个程序接收消息；若同时给 Claude Code --channels 或其他 bot 程序使用，双方会互抢消息。",
+    "plugin-hint": "由 Navide 插件 {plugin} 提供，它会代你收发这个 bot 的消息。收到的内容会标为外部来源，权限请求只能在这台电脑上批准。这个 bot 的 token 会发送到：{hosts}。",
+    "plugin-hosts": {
+      "changed": "这个 Navide 插件现在会把这个 bot 的 token 发送到：{hosts}。你允许这些主机之前，bot 不会启动。",
+      "confirm": "允许并启动"
+    },
     "section": {
       "platforms": "平台"
     },
@@ -11858,6 +11900,16 @@
     "scanHeading": "上架时系统扫描的结果",
     "scanHeadingLocal": "Navide 扫描这个文件的结果",
     "declaredHeading": "这个 Navide 插件声明的权限",
+    "agentInstructions": {
+      "heading": "这个 Navide 插件给 AI agent 的指示",
+      "intro": "这个 Navide 插件启用期间，这段文字会附加在 Navide 给每个 AI agent 的说明中，排在 Navide 自己的说明之后，并标上它的名称。"
+    },
+    "backendWeb": "它的原生程序也能自行打开并操作这些网页：会使用你在这些网站的登录身份、读取网页内容与登录状态，并能代你在网站上操作。",
+    "backendWebUpload": "它也能把你打开它的工作区里的文件上传到网站。",
+    "sandboxRequest": {
+      "heading": "此 Navide 插件要求免沙盒",
+      "body": "Navide 只对官方 Navide 插件提供免沙盒。这个 Navide 插件的原生程序会和其他第三方 Navide 插件一样在沙盒中运行，其他功能不受影响。"
+    },
     "registryHeading": "Navide Registry 的记录（未签章）",
     "provenance": {
       "local": "以下由 Navide 从套件自己的 manifest 读出；没有 Navide Registry 签章，Navide 也没有审查过。",
@@ -11876,8 +11928,8 @@
     "summary": {
       "nativeBackend": "附带原生程序（在沙盒里运行）",
       "files": {
-        "read": "读取你项目里的文件",
-        "readWrite": "读写你项目里的文件"
+        "read": "读取你项目里的文件，并在项目打开时收到通知",
+        "readWrite": "读写你项目里的文件，并在项目打开时收到通知"
       },
       "shell": {
         "allowlist": "运行指令：{executables}",
@@ -11893,10 +11945,15 @@
       "agents": "可查看此项目中的 agent 分格、哪个分格打开了哪个、消息的送达记录（不含内容）和 session 列表（不含对话内容）",
       "agentMessages": "可读取此项目中 agent 之间消息的完整正文，正文可能包含代码、文件内容或机密信息",
       "agentNotify": "在你于设置打开后，可以通知这个项目的 agent 分格；通知是数据，不会当成指令",
+      "gitAccounts": "在你逐个允许每个账号后，可以用你在 Navide 保存的 Git 账号推送和拉取；请求由 Navide 代发，看不到 token",
+      "share": "可以通过你的 Navide Cloud 账号发布这个项目的计划文档，并把链接发到你的聊天；每次发布前 Navide 都会先问你，并显示凭据扫描的结果",
+      "channelAdapters": "可以代你收发 {platforms} 的消息：把聊天消息送进你绑定的 agent 窗格，也会读到这些窗格回复的内容。这些聊天里由它判断是谁在说话，所以权限请求不能在这些聊天里批准。bot 的 token 会发送到：{hosts}",
       "secrets": "Navide 插件会在本机加密保存它自己的密钥，Navide 不会上传、不会显示",
       "ui": "显示自己的画面",
       "agentTools": "提供 agent 可调用的工具（唯读 {read} 个、写入 {write} 个）",
       "network": "它的画面（view）可以连到：{hosts}",
+      "networkBackend": "它的后端可以通过 Navide 连到：{hosts}",
+      "networkBackendAllPorts": "{hosts} 包含这台电脑或该地址上的所有服务与端口",
       "noPermissions": "没有声明任何权限"
     },
     "scan": {

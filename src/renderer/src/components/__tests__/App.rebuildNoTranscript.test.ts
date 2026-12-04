@@ -60,6 +60,9 @@ function harness(sessionOnDisk: boolean | undefined) {
     setPaneMuted: vi.fn(),
     sendQuiet: vi.fn(async () => null),
     persistPaneMuted: vi.fn(),
+    // No order is written during these rebuilds, so no swap asks for a rewrite.
+    paneOrderSwaps: { begin: vi.fn(), end: () => null, cancel: vi.fn() },
+    persistPaneOrder: vi.fn(),
   }
   const rebuild = new Function(...Object.keys(scope), `${rebuildJs}\nreturn rebuildPaneViaResume`)(
     ...Object.values(scope)

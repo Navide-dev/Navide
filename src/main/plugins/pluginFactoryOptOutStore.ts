@@ -123,6 +123,12 @@ export class PluginFactoryOptOutStore {
     this.write({ schemaVersion: 1, pluginIds: [...state.pluginIds, pluginId] })
   }
 
+  /** Every id held; empty while the store cannot be read. */
+  list(): string[] {
+    const read = this.read()
+    return read.status === 'unreadable' ? [] : [...read.state.pluginIds]
+  }
+
   remove(pluginId: string): void {
     const state = this.writableState()
     const pluginIds = state.pluginIds.filter((id) => id !== pluginId)

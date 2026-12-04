@@ -109,6 +109,9 @@ declare global {
       retryGitV2: () => Promise<{ ok: boolean; reason?: string }>
       retryPlansV2: () => Promise<{ ok: boolean; reason?: string }>
       repairPlansStorageRecord: () => Promise<{ ok: boolean; repaired: boolean; reason?: string }>
+      retryMiniIdeV2?: (requestId: string) => Promise<{ ok: boolean; reason?: string }>
+      repairMiniIdeStorageRecord?: () => Promise<{ ok: boolean; repaired: boolean; reason?: string }>
+      onMiniIdeUnavailable?: (cb: (notice: { kind: 'diff' | 'file' | 'bare'; reason: string; storage: boolean; requestId?: string }) => void) => () => void
       onPluginActivationFailed: (cb: (change: PluginActivationFailed) => void) => () => void
       onPlansRecoveryChanged: (cb: (change: PlansRecoveryChanged) => void) => () => void
       onPlansBackendStopped: (cb: (stopped: { workspacePath: string }) => void) => () => void
@@ -308,6 +311,10 @@ declare global {
       onPlanExecutionResult: (
         handler: (args: { workspace_path: string; rel_path: string; ok: boolean; reason?: string }) => void
       ) => () => void
+      onAiCliDispatch: (
+        handler: (args: { id: string; workspace_path: string; agent_key: string; prompt: string }) => void
+      ) => () => void
+      reportAiCliDispatchResult: (args: { id: string; ok: boolean; reason?: string }) => void
       getCliPaneBuffer: (
         paneId: string
       ) => Promise<{
@@ -357,7 +364,7 @@ declare global {
       setGitContributionState?: (state: {
         workspacePath: string
         analyzerModel: string
-        dispatchTargets: { id: string; label: string }[]
+        dispatchTargets: { id: string; label: string; agentKey?: string }[]
         availableAgents: { key: string; label: string }[]
         issueHandoffs: Record<string, { paneId: string; mode: string; state: string }>
       }) => void
@@ -487,6 +494,10 @@ declare global {
           kind: 'custom'
           location: 'top' | 'bottom' | 'right' | 'left' | 'main' | 'window'
           manifestOrder: number
+          /** Left views: the resolved sidebar tab declaration. */
+          sidebar?: import('../../shared/legacyViewDeclarations').ResolvedPluginSidebar
+          /** Window views: the resolved titlebar launcher declaration. */
+          launcher?: import('../../shared/legacyViewDeclarations').ResolvedPluginLauncher
           /** Source and review state of the package that contributes this view. */
           source?: PluginSource
           /** A test build: its signed expiry and how the user joined the test. */
@@ -571,6 +582,10 @@ declare global {
         onDeveloperModeReminderDismissed?: (cb: () => void) => () => void
         setDeveloperMode?: (enabled: boolean) => Promise<DeveloperModeState>
         loadFromFolder?: () => Promise<PreparedInstallSummary | null>
+        prepareLinkedFolder?: (path: string) => Promise<
+          | { alreadyLoaded: true; pluginId: string }
+          | { alreadyLoaded: false; prepared: PreparedInstallSummary }
+        >
         commitFolderLoad?: (id: string, approval: { riskConfirmed: boolean; expectedFolder?: string }) => Promise<DeveloperModeState>
         reloadDeveloperPlugin?: (id: string) => Promise<
           | { reloaded: true; requiresConsent: false }
@@ -647,6 +662,7 @@ declare global {
           allow: (id: string) => Promise<NativeBackendOverview>
           setDisabled: (id: string, disabled: boolean) => Promise<NativeBackendOverview>
           revokeWorkspaceWrite: (id: string, workspacePath: string) => Promise<NativeBackendOverview>
+          setWebPort: (id: string, allowed: boolean) => Promise<NativeBackendOverview>
           setAgentTools?: (change: { enabled: boolean } | { externalCallers: boolean } | { firstParty: boolean }) => Promise<NativeBackendOverview>
           /** Watchdog option C: unanswered resource notices (contract 5.2). */
           resourceNotices?: () => Promise<BackendResourceNoticeView[]>
@@ -827,6 +843,8 @@ declare global {
     changedSinceConsent: boolean
     canWriteWorkspace: boolean
     workspaceWrite: string[]
+    /** G8: present when the package declares `web`; null until answered. */
+    webPort?: { allowed: boolean | null }
     lastViolation?: 'memory' | 'cpu' | 'processes' | 'disk' | 'stdoutPending'
     shell?: 'allowlist' | 'full'
     allowedBy?: 'pre-0.2.31-install'

@@ -670,6 +670,12 @@
       "location-tab": "Pestaña: {name}",
       "location-workspace": "Proyecto: {name}",
       "loop-tooltip": "Loop: envía a este pane el prompt de loop configurado",
+      "more-menu": {
+        "label": "Más controles del pane",
+        "loop": "Iniciar loop",
+        "readback": "Leer en voz alta",
+        "mute": "Notificaciones silenciadas"
+      },
       "skill-cast-failed": "No se pudo enviar la skill «{name}» a este pane",
       "skill-cast-busy": "El loop está enviando su siguiente prompt: vuelve a lanzar «{name}» en un momento",
       "loop-start-failed": "No se pudo iniciar el loop con «{name}» en este pane",
@@ -1461,6 +1467,8 @@
         "agents": "Panes de agentes",
         "agentMessages": "Mensajes entre agentes",
         "agentNotify": "Notificaciones a agentes",
+        "gitAccounts": "Cuentas de Git",
+        "share": "Compartir en Navide Cloud",
         "secrets": "Secretos del complemento de Navide"
       },
       "shellLabel": "Ejecutables de shell",
@@ -1566,6 +1574,9 @@
         "allowedPreInstall": "Permitido sin preguntar: se instaló antes de Navide 0.2.31, que no registraba el consentimiento de instalación.",
         "declined": "Lo rechazaste cuando iba a iniciarse, así que Navide no vuelve a preguntar por esta versión y sigue desactivado. Pulsa Permitir para ejecutarlo.",
         "writeAllowed": "Puede modificar archivos en {path}",
+        "webPortAllowed": "Puede manejar páginas web en las que has iniciado sesión",
+        "webPortDenied": "No puede manejar páginas web; el resto del complemento de Navide funciona",
+        "webPortUnanswered": "Desde Navide 0.2.53 también puede manejar páginas web en las que has iniciado sesión; aún no se ha permitido",
         "revoke": "Revocar",
         "violation": "Detenido tras superar su límite de {kind}.",
         "kinds": {
@@ -1796,7 +1807,9 @@
           "web": "navega por sitios web con tus inicios de sesión y los conserva",
           "agentMessages": "lee el texto de los mensajes entre tus agentes",
           "secrets": "guarda sus propias claves de API cifradas en tu dispositivo",
-          "agentNotify": "envía notificaciones a los paneles de tus agentes, cuando lo permitas"
+          "agentNotify": "envía notificaciones a los paneles de tus agentes, cuando lo permitas",
+          "gitAccounts": "usa tus cuentas de Git guardadas a través de Navide, sin ver nunca el token",
+          "share": "publica documentos de plan en tu cuenta de Navide Cloud y te pregunta cada vez"
         },
         "intro": {
           "title": "Haz Navide a tu medida, con complementos de Navide verificados.",
@@ -1821,7 +1834,9 @@
           "v2Only": "El modo de desarrollador solo carga carpetas con Manifest v2.",
           "reservedId": "Una carpeta de desarrollador no puede usar el id reservado {id}.",
           "changed": "Los permisos o el backend de {id} han cambiado; vuelve a elegir la carpeta.",
-          "takenDown": "Navide retiró {id} y no se puede cargar desde una carpeta. ({detail})"
+          "takenDown": "Navide retiró {id} y no se puede cargar desde una carpeta. ({detail})",
+          "notFound": "La carpeta indicada por el enlace de navide://dev no existe.",
+          "notAFolder": "El enlace de navide://dev indica un archivo, no una carpeta."
         },
         "title": "Modo de desarrollador",
         "switch": "Activar el modo de desarrollador",
@@ -1887,7 +1902,14 @@
           "mayChange": "Su contenido puede cambiar en cualquier momento. La huella solo registra lo que contenía la carpeta al cargarla; Navide no la usa para rechazar una carga.",
           "consentScope": "Cambiar los archivos de la carpeta, incluido el propio programa del backend nativo, no vuelve a preguntarte. Cambiar los permisos o el backend declarados sí: se descarga hasta que vuelvas a dar tu consentimiento."
         },
-        "selfHostedQuarantine": "{id} {version} procede de un Registry autoalojado y no se ha cargado. Activa el modo de desarrollador o instálalo desde Navide Marketplace."
+        "selfHostedQuarantine": "{id} {version} procede de un Registry autoalojado y no se ha cargado. Activa el modo de desarrollador o instálalo desde Navide Marketplace.",
+        "linkRequest": "Iniciado por un enlace profundo navide://dev, no desde esta ventana. Apruébalo solo si lo ejecutaste tú. Carpeta {folder}",
+        "linkNeedsMode": "Un enlace profundo navide://dev pide cargar la carpeta {folder}. Activa el modo de desarrollador para revisarla; no se carga nada hasta que lo apruebes.",
+        "linkTurnOn": "Activar el modo de desarrollador…",
+        "linkDismiss": "Descartar",
+        "linkAlreadyLoaded": "{id} ya está cargado desde esta carpeta y se recarga solo cuando cambian sus archivos.",
+        "linkAsks": "Un enlace profundo navide://dev pide cargar la carpeta {folder}. No se lee ni se carga nada hasta que lo revises y apruebes.",
+        "linkReview": "Revisar…"
       },
       "registryTrust": {
         "errors": {
@@ -1942,7 +1964,7 @@
         "publisherTitle": "Confiar en el editor",
         "permissionsTitle": "Confirmar permisos del complemento de Navide",
         "publisherRisk": "Confiar en el editor {publisher} para {id}. Una firma válida del Registry demuestra la integridad del paquete, no que quieras ejecutar el código de este editor.",
-        "backendRisk": "{name} contiene un programa de backend nativo. Al confirmar, permites que se ejecute, y Navide no volverá a preguntar salvo que cambien el programa o sus permisos; puedes desactivar los backends nativos en Ajustes → Complementos de Navide → Desarrollador y código nativo. Solo se ejecuta dentro de un sandbox del sistema operativo sin red propia (Seatbelt en macOS, bubblewrap en Linux); donde Navide no tiene sandbox, incluido Windows por ahora, no se ejecuta.",
+        "backendRisk": "{name} contiene un programa de backend nativo. Al confirmar, permites que se ejecute, y Navide no volverá a preguntar salvo que cambien el programa o sus permisos; puedes desactivar los backends nativos en Ajustes → Complementos de Navide → Desarrollador y código nativo. Solo se ejecuta dentro de un sandbox del sistema operativo sin red propia (Seatbelt en macOS, bubblewrap en Linux, AppContainer en Windows); si ese sandbox no se puede usar en este equipo, no se ejecuta.",
         "sensitiveRisk": "{name} solicita capacidades sensibles: {capabilities}.",
         "signed": "Firmado y verificado",
         "unsigned": "Sin firmar: no verificado criptográficamente",
@@ -1951,11 +1973,13 @@
         "cancel": "Cancelar",
         "capability": {
           "fs": "Leer y escribir archivos en tu área de trabajo.",
-          "aiCli": "Iniciar los agents CLI de AI configurados en Navide, enviarles entradas y leer todo lo que muestran; también puede mantener una CLI de AI en segundo plano después de cerrar su ventana.",
+          "aiCli": "Iniciar los agents CLI de AI configurados en Navide, enviarles entradas y leer todo lo que muestran; también puede mantener una CLI de AI en segundo plano después de cerrar su ventana. También puede pasar una tarea a un panel de agent en la ventana principal; Navide te pregunta antes, cada vez.",
           "web": "Puede abrir y navegar por cualquier sitio web; los inicios de sesión en sitios se guardan en este equipo; los agents usan tus inicios de sesión en este complemento de Navide (pueden enviar solicitudes a sitios web en tu nombre) y pueden leer todas las páginas que abre y su estado de inicio de sesión; cuando tomas el control, los scripts de agent que ya se ejecutan en una página solo se detienen al recargarla; mientras dejas que los agents controlen una página, este complemento de Navide también puede ejecutar scripts en ella y leerla junto con su estado de inicio de sesión; puede abrir muchas páginas web a la vez y cada una consume memoria.",
           "agents": "Ve tus panes de agent, qué pane abrió cada uno y cuándo se enviaron mensajes, pero no lo que dijeron.",
           "agentMessages": "Lee el texto completo de los mensajes entre tus agents; puede contener código, contenido de archivos o secretos.",
           "agentNotify": "Envía notificaciones a tus paneles de agente cuando lo permitas; llegan como datos, nunca como instrucciones.",
+          "gitAccounts": "Usa tus cuentas de Git guardadas a través de Navide después de que permitas cada una; ve el nombre, el host, el usuario y los cuatro últimos caracteres, nunca el token.",
+          "share": "Publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y enviar sus enlaces a tus chats; Navide te pregunta antes de cada publicación.",
           "secrets": "Guarda sus propias claves de API y tokens cifrados en este equipo; Navide nunca los sube ni los muestra.",
           "shell": "Ejecutar comandos en tu equipo.",
           "terminal": "Abrir y controlar terminales de Navide."
@@ -8268,6 +8292,16 @@
     "plans-retry-running": "Reintentando…",
     "plans-retry-failed": "No se pudo reintentar: {reason}",
     "plans-recovery-reason": "Plans v2 se retiró en esta session ({reason}).",
+    "plans-recovery-title": "No se pudo iniciar Plans",
+    "plans-reinstall-marketplace": "Reinstalar desde Navide Marketplace",
+    "plans-reinstall-failed": "No se pudo abrir Navide Marketplace: {reason}",
+    "mini-ide-recovery-title": "No se pudo iniciar el Mini-IDE",
+    "mini-ide-recovery-kind-diff": "No se pudo abrir el diff porque el Mini-IDE no está disponible.",
+    "mini-ide-recovery-kind-file": "No se pudo abrir el archivo porque el Mini-IDE no está disponible.",
+    "mini-ide-recovery-kind-bare": "No se pudo abrir el Mini-IDE.",
+    "mini-ide-recovery-reason": "Motivo: {reason}",
+    "mini-ide-retry": "Reintentar Mini-IDE",
+    "mini-ide-repair-done": "Registro de almacenamiento reparado. Reintenta para abrir el Mini-IDE.",
     "plans-backend-stopped": "El backend de Plans para «{folder}» se detuvo tras fallos repetidos. Abre Plans en esta área de trabajo para reiniciarlo o reinicia Navide.",
     "plugin-staged-not-activated": "El complemento de Navide {plugin} {version} se instaló, pero no se pudo activar al iniciarse Navide: {reason}. Abre «Ajustes → Complementos de Navide» para reiniciarlo o descartarlo.",
     "yolo-mode": "Modo YOLO",
@@ -8446,6 +8480,8 @@
     "backend-pill-down": "backend caído",
     "backend-pill-connecting": "conectando…",
     "backend-pill-restarting": "reiniciando {attempt}/{max}…",
+    "backend-pill-title": "Estado del backend: {state} · {url}",
+    "backend-pill-title-no-url": "Estado del backend: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "trabajando…",
     "backend-restart": "Reiniciar",
@@ -9148,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "Lo escrito no llegó al comando: {error}. No se ha recibido nada de lo escrito desde entonces (p. ej., una contraseña).",
+    "quiet": "Sin salida desde hace {seconds} s. Algunos instaladores descargan durante minutos sin mostrar nada, así que probablemente sigue funcionando. Si se queda atascado, cancélalo y ejecuta el comando de arriba en tu propia terminal.",
     "running": "En ejecución: si pide una contraseña o una confirmación, escríbela aquí.",
     "exited-ok": "Terminado (código de salida 0).",
     "exited-fail": "Falló con el código de salida {code}. La salida de arriba explica por qué.",
@@ -10307,6 +10344,11 @@
       "desc": "Al desactivarlo se desconectan todas las plataformas al instante."
     },
     "single-receiver-hint": "Este bot solo puede entregar mensajes a un programa. Si Claude Code --channels u otro programa de bots también lo usa, se robarán los mensajes entre sí.",
+    "plugin-hint": "Lo proporciona el plugin de Navide {plugin}, que envía y recibe los mensajes de este bot en tu nombre. Lo que llega se marca como contenido externo y las solicitudes de permiso solo se pueden aprobar en este ordenador. El token de este bot se envía a: {hosts}.",
+    "plugin-hosts": {
+      "changed": "El plugin ahora envía el token de este bot a: {hosts}. No se inicia hasta que permitas estos hosts.",
+      "confirm": "Permitir e iniciar"
+    },
     "section": {
       "platforms": "Plataformas"
     },
@@ -11858,6 +11900,16 @@
     "scanHeading": "Lo que encontró el análisis al publicar",
     "scanHeadingLocal": "Lo que encontró el análisis de Navide de este archivo",
     "declaredHeading": "Lo que declara este complemento de Navide",
+    "agentInstructions": {
+      "heading": "Instrucciones que este complemento de Navide da a los agentes de IA",
+      "intro": "Mientras este complemento de Navide esté activado, este texto se añade a lo que Navide indica a cada agente de IA, después de las instrucciones propias de Navide y etiquetado con su nombre."
+    },
+    "backendWeb": "Su backend nativo también puede abrir y manejar estas páginas web por sí mismo: usa tus inicios de sesión en esos sitios, lee el contenido de las páginas y el estado de la sesión, y puede actuar en los sitios web por ti.",
+    "backendWebUpload": "También puede subir archivos del espacio de trabajo en el que lo abres a sitios web.",
+    "sandboxRequest": {
+      "heading": "Este complemento de Navide pide ejecutarse sin entorno aislado",
+      "body": "Navide solo ejecuta código nativo fuera del entorno aislado en los complementos de Navide oficiales. El código nativo de este complemento de Navide se ejecuta en el entorno aislado, como el de cualquier otro complemento de Navide de terceros; nada más de lo que hace cambia."
+    },
     "registryHeading": "Registros del Navide Registry (sin firmar)",
     "provenance": {
       "local": "Leído por Navide del propio manifiesto del paquete. No tiene firma del Navide Registry y Navide no lo ha revisado.",
@@ -11876,8 +11928,8 @@
     "summary": {
       "nativeBackend": "Incluye código nativo (se ejecuta en un entorno aislado)",
       "files": {
-        "read": "Lee archivos de tu proyecto",
-        "readWrite": "Lee y escribe archivos de tu proyecto"
+        "read": "Lee archivos de tu proyecto y recibe un aviso cuando se abre",
+        "readWrite": "Lee y escribe archivos de tu proyecto y recibe un aviso cuando se abre"
       },
       "shell": {
         "allowlist": "Ejecuta comandos: {executables}",
@@ -11893,10 +11945,15 @@
       "agents": "Ve los panes de agent de este proyecto, qué pane abrió cada uno, los registros de entrega de mensajes (sin su contenido) y la lista de sesiones (sin el contenido de las conversaciones)",
       "agentMessages": "Lee el texto completo de los mensajes entre tus agents en este proyecto, que puede contener código, contenido de archivos o secretos",
       "agentNotify": "Puede enviar notificaciones a los paneles de agente de este proyecto cuando lo actives en Ajustes; llegan como datos, nunca como instrucciones",
+      "gitAccounts": "Puede hacer push y pull con las cuentas de Git que guardaste en Navide después de que permitas cada cuenta; Navide envía las solicitudes, así que nunca ve el token",
+      "share": "Puede publicar documentos de plan de este proyecto con tu cuenta de Navide Cloud y enviar sus enlaces a tus chats; Navide te pregunta antes de cada publicación y muestra lo que encontró su análisis de credenciales",
+      "channelAdapters": "Puede enviar y recibir mensajes de {platforms} en tu nombre: entrega los mensajes del chat a los paneles de agente que vincules y lee lo que esos paneles responden. Decide quién habla en esos chats, por lo que las solicitudes de permiso no se pueden aprobar desde ellos. Los tokens de los bots se envían a: {hosts}",
       "secrets": "Guarda sus propias claves de API y tokens cifrados en este equipo; Navide nunca los sube ni los muestra",
       "ui": "Muestra sus propias vistas",
       "agentTools": "Ofrece herramientas que los agents pueden llamar ({read} de solo lectura, {write} de escritura)",
       "network": "Sus vistas pueden conectarse a: {hosts}",
+      "networkBackend": "Su backend puede conectarse, a través de Navide, a: {hosts}",
+      "networkBackendAllPorts": "en {hosts} eso incluye todos los servicios y puertos de este equipo o de esa dirección",
       "noPermissions": "No declara ningún permiso"
     },
     "scan": {

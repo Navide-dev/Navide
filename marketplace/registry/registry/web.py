@@ -25,10 +25,12 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
+from markupsafe import Markup
 from sqlmodel import Session
 
 from . import host_routing
 from .cloud_auth import current_viewer, viewer_context
+from .copy_button import COPY_SCRIPT, COPY_SCRIPT_HASH
 from .discovery import CATEGORIES, engine_requirement, min_navide_version
 from .manifest import manifest_capabilities, manifest_icon
 from .ratings import is_own_extension, member_score
@@ -260,6 +262,8 @@ _CAPABILITY_HINTS = {
     "agentMessages": "reads the text of messages between your agents",
     "secrets": "keeps its own API keys encrypted on your device",
     "agentNotify": "sends notifications to your agent panes, once you allow it",
+    "gitAccounts": "uses your saved Git accounts through Navide, never seeing the token",
+    "share": "publishes plan documents to your Navide Cloud account, asking you each time",
 }
 
 
@@ -405,7 +409,16 @@ def create_web_router() -> APIRouter:
             }
         finally:
             session.close()
-        return templates.TemplateResponse(request, "detail.html", context)
+        context["copy_script"] = Markup(COPY_SCRIPT)
+        response = templates.TemplateResponse(request, "detail.html", context)
+        # The one page that runs script: only the Copy buttons' script, by hash.
+        from .app import html_content_security_policy
+
+        response.headers["content-security-policy"] = (
+            html_content_security_policy(request.app.state.registry.settings)
+            + f"; script-src {COPY_SCRIPT_HASH}"
+        )
+        return response
 
     @router.get("/extensions/{namespace}/{name}/{version}/assets/{asset_path:path}")
     def asset(

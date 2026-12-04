@@ -28,8 +28,9 @@ import { LEGAL_LINKS, type LegalRoute } from '../shared/legalLinks'
 import type { NewWorkspaceResult } from '../shared/workspaceCreate'
 import { FN_KEY_EVENT_CHANNEL, FN_KEY_STATUS_CHANNEL, type FnKeyApi } from '../shared/fnKey'
 import type { AppLockApi, AppLockStatus } from '../shared/appLock'
-import { DEEP_LINK_OPEN_CHANNEL, DEEP_LINK_PUBLISH_CHANNEL, DEEP_LINK_READY_CHANNEL, type DeepLinkApi } from '../shared/deepLink'
+import { DEEP_LINK_DEV_FOLDER_CHANNEL, DEEP_LINK_OPEN_CHANNEL, DEEP_LINK_PUBLISH_CHANNEL, DEEP_LINK_READY_CHANNEL, type DeepLinkApi } from '../shared/deepLink'
 import type { LocalInstallDetails, PluginSource } from '../shared/pluginSource'
+import type { ResolvedPluginLauncher, ResolvedPluginSidebar } from '../shared/legacyViewDeclarations'
 import type { DeveloperApi, DeveloperCallResult, TestplaceManageRequest } from '../shared/marketplaceDeveloper'
 
 /** Which Electron-owned cache groups to clear. Never touches user state. */
@@ -104,6 +105,31 @@ export interface PlansRecoveryChanged {
 
 export interface PlansBackendStopped {
   workspacePath: string
+}
+
+/** The Mini-IDE could not be opened: what was asked for, why, and whether its
+ * storage gate refused (the only case the storage repair applies to). */
+export interface MiniIdeUnavailable {
+  kind: 'diff' | 'file' | 'bare'
+  reason: string
+  storage: boolean
+  /** The open the panel's Retry repeats; absent when there is none. */
+  requestId?: string
+}
+
+function isMiniIdeUnavailable(payload: unknown): payload is MiniIdeUnavailable {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    !Array.isArray(payload) &&
+    'kind' in payload &&
+    (payload.kind === 'diff' || payload.kind === 'file' || payload.kind === 'bare') &&
+    'reason' in payload &&
+    typeof payload.reason === 'string' &&
+    'storage' in payload &&
+    typeof payload.storage === 'boolean' &&
+    (!('requestId' in payload) || typeof payload.requestId === 'string')
+  )
 }
 
 function isPlansBackendStopped(payload: unknown): payload is PlansBackendStopped {
@@ -245,7 +271,7 @@ export interface ReopenClosedResult {
 export interface GitContributionState {
   workspacePath: string
   analyzerModel: string
-  dispatchTargets: { id: string; label: string }[]
+  dispatchTargets: { id: string; label: string; agentKey?: string }[]
   availableAgents: { key: string; label: string }[]
   issueHandoffs: Record<string, { paneId: string; mode: string; state: string }>
 }
@@ -442,6 +468,8 @@ export interface NativeBackendStatusRow {
   changedSinceConsent: boolean
   canWriteWorkspace: boolean
   workspaceWrite: string[]
+  /** G8: present when the package declares `web`; null until answered. */
+  webPort?: { allowed: boolean | null }
   lastViolation?: 'memory' | 'cpu' | 'processes' | 'disk' | 'stdoutPending'
   shell?: 'allowlist' | 'full'
 }
@@ -727,6 +755,19 @@ contextBridge.exposeInMainWorld('agentTeam', {
   // and gives up the upgrade source.
   repairPlansStorageRecord: (): Promise<{ ok: boolean; repaired: boolean; reason?: string }> =>
     ipcRenderer.invoke('plans:repairStorageRecord'),
+  // The Mini-IDE error panel: retry the last open, repair an unreadable
+  // storage record, and the notice that brings the panel up.
+  retryMiniIdeV2: (requestId: string): Promise<{ ok: boolean; reason?: string }> =>
+    ipcRenderer.invoke('miniIde:retryV2', requestId),
+  repairMiniIdeStorageRecord: (): Promise<{ ok: boolean; repaired: boolean; reason?: string }> =>
+    ipcRenderer.invoke('miniIde:repairStorageRecord'),
+  onMiniIdeUnavailable: (cb: (notice: MiniIdeUnavailable) => void): (() => void) => {
+    const listener = (_event: unknown, payload: unknown): void => {
+      if (isMiniIdeUnavailable(payload)) cb(payload)
+    }
+    ipcRenderer.on('miniIde:unavailable', listener)
+    return () => ipcRenderer.removeListener('miniIde:unavailable', listener)
+  },
   onPluginActivationFailed: (cb: (change: PluginActivationFailed) => void): (() => void) => {
     const listener = (_event: unknown, payload: unknown): void => {
       if (isPluginActivationFailed(payload)) cb(payload)
@@ -1171,6 +1212,21 @@ contextBridge.exposeInMainWorld('agentTeam', {
   }): void => {
     ipcRenderer.send('plans:execution-result', args)
   },
+  // Main-window side receiver for a package's aiCli.dispatch, which the user
+  // has already confirmed in the Host. Returns a disposer.
+  onAiCliDispatch: (
+    handler: (args: { id: string; workspace_path: string; agent_key: string; prompt: string }) => void
+  ): (() => void) => {
+    const listener = (
+      _event: unknown,
+      args: { id: string; workspace_path: string; agent_key: string; prompt: string }
+    ): void => handler(args)
+    ipcRenderer.on('aiCli:dispatch', listener)
+    return () => ipcRenderer.removeListener('aiCli:dispatch', listener)
+  },
+  reportAiCliDispatchResult: (args: { id: string; ok: boolean; reason?: string }): void => {
+    ipcRenderer.send('aiCli:dispatch-result', args)
+  },
   // Plan-window side receiver for the dispatch outcome. Returns a disposer.
   onPlanExecutionResult: (
     handler: (args: { workspace_path: string; rel_path: string; ok: boolean; reason?: string }) => void
@@ -1404,7 +1460,7 @@ contextBridge.exposeInMainWorld('agentTeam', {
       return () => ipcRenderer.removeListener(FN_KEY_STATUS_CHANNEL, listener)
     },
   } satisfies FnKeyApi,
-  // navide://extension/<id> and navide://publish links routed by src/main/deep-link.ts.
+  // navide://extension/<id>, navide://publish and navide://dev links routed by src/main/deep-link.ts.
   deepLink: {
     ready: () => ipcRenderer.invoke(DEEP_LINK_READY_CHANNEL),
     onOpenExtension: (handler) => {
@@ -1416,6 +1472,11 @@ contextBridge.exposeInMainWorld('agentTeam', {
       const listener = (_e: unknown, target: Parameters<typeof handler>[0]): void => handler(target)
       ipcRenderer.on(DEEP_LINK_PUBLISH_CHANNEL, listener)
       return () => ipcRenderer.removeListener(DEEP_LINK_PUBLISH_CHANNEL, listener)
+    },
+    onOpenDevFolder: (handler) => {
+      const listener = (_e: unknown, target: Parameters<typeof handler>[0]): void => handler(target)
+      ipcRenderer.on(DEEP_LINK_DEV_FOLDER_CHANNEL, listener)
+      return () => ipcRenderer.removeListener(DEEP_LINK_DEV_FOLDER_CHANNEL, listener)
     },
   } satisfies DeepLinkApi,
   executionPolicy: {
@@ -1528,6 +1589,10 @@ contextBridge.exposeInMainWorld('agentTeam', {
       kind: 'custom'
       location: 'top' | 'bottom' | 'right' | 'left' | 'main' | 'window' | 'detail'
       manifestOrder: number
+      /** Left views: the resolved sidebar tab declaration. */
+      sidebar?: ResolvedPluginSidebar
+      /** Window views: the resolved titlebar launcher declaration. */
+      launcher?: ResolvedPluginLauncher
       /** Source and review state of the package that contributes this view. */
       source?: PluginSource
       /** A test build: its signed expiry and how the user joined the test. */
@@ -1647,6 +1712,10 @@ contextBridge.exposeInMainWorld('agentTeam', {
     setDeveloperMode: (enabled: boolean): Promise<DeveloperModeState> =>
       ipcRenderer.invoke('plugins:setDeveloperMode', { enabled }),
     loadFromFolder: (): Promise<PreparedInstallSummary | null> => ipcRenderer.invoke('plugins:loadFromFolder'),
+    /** C4: the folder a navide://dev link named, described for the same consent. */
+    prepareLinkedFolder: (path: string): Promise<
+      { alreadyLoaded: true; pluginId: string } | { alreadyLoaded: false; prepared: PreparedInstallSummary }
+    > => ipcRenderer.invoke('plugins:prepareLinkedFolder', { path }),
     commitFolderLoad: (id: string, approval: { riskConfirmed: boolean; expectedFolder?: string }): Promise<DeveloperModeState> =>
       ipcRenderer.invoke('plugins:commitFolderLoad', { id, ...approval }),
     reloadDeveloperPlugin: (id: string): Promise<
@@ -1771,6 +1840,8 @@ contextBridge.exposeInMainWorld('agentTeam', {
         ipcRenderer.invoke('plugins:nativeBackends:setDisabled', { id, disabled }),
       revokeWorkspaceWrite: (id: string, workspacePath: string): Promise<NativeBackendOverview> =>
         ipcRenderer.invoke('plugins:nativeBackends:revokeWorkspaceWrite', { id, workspacePath }),
+      setWebPort: (id: string, allowed: boolean): Promise<NativeBackendOverview> =>
+        ipcRenderer.invoke('plugins:nativeBackends:setWebPort', { id, allowed }),
       setAgentTools: (change: { enabled: boolean } | { externalCallers: boolean } | { firstParty: boolean }): Promise<NativeBackendOverview> =>
         ipcRenderer.invoke('plugins:nativeBackends:setAgentTools', change),
       /** Watchdog option C: unanswered resource notices (contract 5.2). */

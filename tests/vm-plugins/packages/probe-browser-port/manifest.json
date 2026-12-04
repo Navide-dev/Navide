@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 2,
+  "apiVersion": "^1.5.0",
+  "id": "vmprobe.probe-browser-port",
+  "name": "Probe Browser Port",
+  "version": "1.0.0",
+  "publisher": "vmprobe",
+  "engines": {
+    "navide": ">=0.2.53"
+  },
+  "permissions": {
+    "system": [
+      "ui",
+      "web"
+    ]
+  },
+  "marketplace": {
+    "description": "VM acceptance probe (G8): the web port from a third-party backend; asks for no sandbox.",
+    "license": "MIT"
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "main",
+        "kind": "custom",
+        "location": "main",
+        "title": "Probe Browser Port",
+        "entry": "frontend/main/index.html"
+      }
+    ]
+  },
+  "backend": {
+    "entry": "backend/probe",
+    "protocolVersion": 1,
+    "activation": "startup",
+    "methods": [
+      "probe.plan",
+      "probe.step",
+      "probe.save"
+    ],
+    "sandbox": "none",
+    "agentTools": [
+      {
+        "name": "probebrowserport_step",
+        "method": "probe.step",
+        "risk": "write",
+        "title": "Run one probe step",
+        "description": "VM acceptance only: run one web-port probe step (G8 2b) and return what happened.",
+        "timeoutMs": 60000,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "step"
+          ],
+          "properties": {
+            "step": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

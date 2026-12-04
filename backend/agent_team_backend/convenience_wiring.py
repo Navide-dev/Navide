@@ -408,7 +408,7 @@ def sync_project_dir_gated(agent_key: str, wiring: Any, cwd: str, *, errors: lis
     is forgotten rather than later read as a removal by the user.
     ``errors`` collects why a sync failed, for the pane to print.
     """
-    from .plugins.builtin.navide_skills import skills_wiring
+    from .skills import skills_wiring
 
     g = _gate
     if g is None or not cwd:
@@ -462,7 +462,7 @@ def sync_project_dir_gated(agent_key: str, wiring: Any, cwd: str, *, errors: lis
 
 
 def _remove_project_dirs() -> None:
-    from .plugins.builtin.navide_skills import skills_wiring
+    from .skills import skills_wiring
 
     wiring = skills_wiring.skills_wiring("cursor")
     depth = len(wiring.project_rel) if wiring is not None and wiring.project_rel else 1
@@ -474,7 +474,7 @@ def _remove_project_dirs() -> None:
 
 
 def _clear_refused_skills(targets: list[str]) -> None:
-    from .plugins.builtin.navide_skills import skills_wiring
+    from .skills import skills_wiring
 
     wiring = skills_wiring.skills_wiring("cursor")
     depth = len(wiring.project_rel) if wiring is not None and wiring.project_rel else 1
@@ -486,7 +486,7 @@ def _clear_refused_skills(targets: list[str]) -> None:
 
 
 def _project_dir_takeback() -> list[Takeback]:
-    from .plugins.builtin.navide_skills import skills_wiring
+    from .skills import skills_wiring
 
     wiring = skills_wiring.skills_wiring("cursor")
     depth = len(wiring.project_rel) if wiring is not None and wiring.project_rel else 1
@@ -636,7 +636,7 @@ def trust_claude_skills_view_gated(view: Path, env: dict[str, str] | None) -> No
 
 def _claude_skills_trust_takeback() -> list[Takeback]:
     from . import claude_skills_trust
-    from .plugins.builtin.navide_skills import skills_wiring
+    from .skills import skills_wiring
 
     view = skills_wiring.agent_view_root("claude")
     return [

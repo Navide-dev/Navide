@@ -1,5 +1,6 @@
 """The website is script-free: every HTML page carries a Content-Security-Policy
-without script-src, and no template can carry script."""
+without script-src, and no template can carry script. The one exception is the
+detail page's Copy buttons, allowed by their script's hash and nothing else."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from registry.app import create_app
+from registry.copy_button import COPY_SCRIPT_HASH
 from tests.fixtures import build_package, valid_manifest
 from tests.phase2_helpers import cloud_settings, make_client, sign_in
 
@@ -33,7 +35,7 @@ def _publish(client: TestClient) -> None:
 
 def test_html_pages_carry_a_script_free_policy(client: TestClient) -> None:
     _publish(client)
-    for path in ("/", "/?q=hello", "/extensions/acme/hello", "/removed"):
+    for path in ("/", "/?q=hello", "/removed"):
         resp = client.get(path)
         assert resp.status_code == 200, path
         policy = _directives(resp.headers["content-security-policy"])
@@ -44,6 +46,35 @@ def test_html_pages_carry_a_script_free_policy(client: TestClient) -> None:
         assert policy["frame-ancestors"] == "'none'"
         assert policy["base-uri"] == "'none'"
         assert policy["form-action"].split()[0] == "'self'"
+
+
+def test_detail_page_allows_only_the_copy_script_by_hash(client: TestClient) -> None:
+    _publish(client)
+    resp = client.get("/extensions/acme/hello")
+    headers = resp.headers.get_list("content-security-policy")
+    assert len(headers) == 1
+    policy = _directives(headers[0])
+    assert policy["script-src"] == COPY_SCRIPT_HASH
+    assert policy["default-src"] == "'none'"
+    assert policy["style-src"] == "'self'"
+    assert policy["frame-ancestors"] == "'none'"
+    assert policy["base-uri"] == "'none'"
+
+
+def test_rendered_copy_script_matches_the_policy_hash(client: TestClient) -> None:
+    # A whitespace change in the template would make the CSP silently block the
+    # script and hide the Copy buttons: hash what the page actually serves.
+    import base64
+    import hashlib
+
+    _publish(client)
+    resp = client.get("/extensions/acme/hello")
+    scripts = re.findall(r"<script>(.*?)</script>", resp.text, re.DOTALL)
+    assert len(scripts) == 1
+    digest = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
+    served = f"'sha256-{digest}'"
+    assert served == COPY_SCRIPT_HASH
+    assert _directives(resp.headers["content-security-policy"])["script-src"] == served
 
 
 def test_form_action_allows_the_cli_loopback_and_navide_auth(tmp_path) -> None:
@@ -82,6 +113,10 @@ def test_templates_contain_no_script() -> None:
     inline_handler = re.compile(r"\son[a-z]+\s*=", re.IGNORECASE)
     for template in TEMPLATES.glob("*.html"):
         text = template.read_text(encoding="utf-8")
+        if template.name == "detail.html":
+            # Only the hashed Copy script, injected from registry.copy_button.
+            assert text.count("<script>{{ copy_script }}</script>") == 1
+            text = text.replace("<script>{{ copy_script }}</script>", "")
         assert "<script" not in text.lower(), template.name
         assert "javascript:" not in text.lower(), template.name
         assert not inline_handler.search(text), template.name

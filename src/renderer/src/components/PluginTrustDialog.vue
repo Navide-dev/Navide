@@ -118,6 +118,10 @@ function capabilityHint(cap: string): string {
         <p v-if="pending.agentRequest" class="ext-agent-request ext-risk-callout" role="note" data-testid="ext-trust-agent-request">
           {{ $t('settings.extensions.localInstall.agentRequest', { requester: pending.agentRequest.requester }) }}
         </p>
+        <!-- C4: a navide://dev link opened this; the full folder path is shown. -->
+        <p v-if="pending.linkRequest" class="ext-link-request ext-risk-callout" role="note" data-testid="ext-trust-link-request">
+          {{ $t('settings.extensions.developerMode.linkRequest', { folder: reveal(pending.prepared.folder ?? pending.linkRequest.path) }) }}
+        </p>
         <!-- L4: consenting again to go back to a kept file version. -->
         <p v-if="pending.rollbackFrom !== undefined" class="ext-rollback-consent ext-risk-callout" role="note" data-testid="ext-trust-rollback-consent">
           {{ $t('settings.extensions.rollback.confirmLocalConsent', { id: reveal(pending.prepared.id), version: reveal(pending.prepared.version) }) }}

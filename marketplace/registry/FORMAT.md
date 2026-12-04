@@ -86,6 +86,7 @@ Unknown fields are refused at every level, and so is an explicit `null`.
 | `engines` | object | no | `{ "navide": "<range>" }`, the lowest Navide release the version supports; see [`engines.navide`](#enginesnavide). |
 | `permissions` | object | yes | `{}` or the grants below. |
 | `marketplace` | object | yes | Listing metadata, below. |
+| `agentInstructions` | string | no | API 1.5.0 / Navide 0.2.53+. Plain text for AI agents, 1-4000 UTF-16 code units; line feed and tab allowed, no other control character and no invisible character; not in a Navide Plugin Pack. Carried in the disclosure only when declared. See `docs/en-US/plugin-development-v2.md`, "Agent instructions". |
 | `contributes` | object | one of | `{ "views": [...], "commands"?: [...] }`, 1-16 views, 1-32 commands. Commands follow `docs/en-US/plugin-development-v2.md`, "Commands". |
 | `backend` | object | one of | The native backend, below. |
 | `extensionPack` | string[] | one of | A [Navide Plugin Pack](#navide-plugin-packs): 1-20 member ids. |
@@ -97,7 +98,7 @@ Navide Plugin Pack and declares neither.
 
 | Field | Type | Notes |
 |---|---|---|
-| `system` | string[] | 1-8 unique namespaces from `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`; `agentMessages` requires `agents`. |
+| `system` | string[] | 1-10 unique namespaces from `fs`, `ui`, `aiCli`, `web`, `agents`, `agentMessages`, `secrets`, `agentNotify`, `gitAccounts`, `share`; `agentMessages` requires `agents`. `share` (API 1.5.0, Navide 0.2.53+) lets a third-party package publish plan documents through the user's Navide Cloud account (`ui.shareCaps`, `ui.shareCreate`, `ui.shareChatTargets`); the App asks the user before every publish. |
 | `shell` | string or object | `allowlist` or `full`, or `{"mode": "allowlist", "executables": [...]}`: `allowlist` plus the executables the package declares beyond the Host's `git`, `gh`, `glab` (1-32 unique bare lowercase names as spelled on PATH; never a path, a Windows extension, or `git`/`gh`/`glab`). Each declared name is disclosed; a name that runs any program is disclosed as highest risk. |
 | `shellExecutables` | string[] | Not a manifest field: the Registry normalizes the object form of `shell` into `shell: "allowlist"` plus this list, so readers compare a mode string. |
 | `network` | object | Optional. `{"hosts": [...]}`: 1-32 unique lowercase hosts (`api.example.com`, one leading `*.` wildcard, `localhost`, an IPv4 literal; no scheme, port or path) the package's views may connect to. Enforced by the App on views (frame CSP and the Host's session hook) and disclosed; the native backend's sandbox is not affected. |
@@ -130,6 +131,8 @@ Navide Plugin Pack and declares neither.
 | `targetSchema` | string | no | `detail` views only: archive path of a `.json` schema. |
 | `receives` | object | no | `window` views only: `{ "protocolVersion": 1, "locations": ["left" and/or "detail"], "editorTargets"?: { "protocolVersion": 1 }, "closeGuard"?: { "protocolVersion": 1 } }`. |
 | `headless` | boolean | no | Not for `window` or `detail` views. `true` lets the Host open the view hidden to answer its agent tools (Navide 0.2.40+). |
+| `sidebar` | object | no | `left` views only: `{ "pinned"?: boolean, "order"?: integer 0-1000 }`. Pinned tabs sort by `order` among plugin tabs, after Navide's own tabs; the same `order` sorts by plugin id (API 1.5.0 / Navide 0.2.53+). |
+| `launcher` | object | no | `window` views only: `{ "titlebar"?: boolean }`. `false` leaves the view off the titlebar (API 1.5.0 / Navide 0.2.53+). |
 
 ### `backend`
 
@@ -140,6 +143,9 @@ Navide Plugin Pack and declares neither.
 | `activation` | `"startup"` | yes | |
 | `methods` | string[] | no | 1-64 unique package-local method names, dotted lowerCamel segments such as `files.list` (at most 128 characters). The Host forwards only declared methods. |
 | `events` | string[] | no | 1-32 unique package-local event names, same form as `methods`. The Host forwards only declared events. |
+| `provides` | string[] | no | 1 or more unique of `plans.provisioning`, `plans.history`. A first-party handoff: Navide honours it only for the official `navide.plans` and it grants nothing (Navide 0.2.53+). |
+| `sandbox` | `"none"` | no | A request to run the backend outside the OS sandbox (API 1.5.0 / Navide 0.2.53+). Navide grants it only to a `navide.*` package from the Official Registry or the App bundle. The package must require `engines.navide` `>=0.2.53` (otherwise publishing fails, so an older Navide is never offered it; `apiVersion` does not count, because an App compares only its major version). Any other package that declares it is accepted at publish, its listing and install card carry a prominent warning that it asked, and its backend still runs in the sandbox. |
+| `channelAdapters` | array | no | Chat platforms the backend carries into Navide's chat channels (API 1.5.0 / Navide 0.2.53+): 1-4 adapters `{id, displayName, hosts, textLimit?, capabilities?, credential: {fields}}`. Each host must be listed as written in `permissions.network.hosts` (no wildcard), and the manifest needs `permissions.network.backend: true`, `channel.start`, `channel.stop` and `channel.send` in `methods` (`channel.edit` / `channel.typing` with the matching capability) and `channel.inbound` and `channel.status` in `events`. Disclosed as high risk with every host a bot token is sent to. See the plugin developer guide, "Chat platforms". |
 | `agentTools` | object[] | no | 1 or more tools agents may call through the core navide MCP server, each forwarded to one of `methods`. Every rule (name prefix derived from the id, reserved names, plain-text title and description, integer-only `inputSchema`, `timeoutMs` 1-120000, the 1 MiB cap) is in `docs/en-US/plugin-agent-tools-contract.md` section 2; a package that breaks any of them is refused at publish. |
 
 ## Targets and backend entry

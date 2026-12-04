@@ -944,6 +944,90 @@ async def test_contact_location_venue_and_sticker_go_in_as_text(api: FakeBotApi)
     assert all(m.unsupported_kind == "" and m.attachments == [] for m in got)
 
 
+def _rich_blocks() -> list[dict]:
+    """What a 2026 client sends for a message with a heading, a list and a table: no ``text``."""
+    long_line = "長訊息內容" * 400  # 2000 characters, past what a single-line check would notice
+    return [
+        {"type": "heading", "size": 2, "text": [{"type": "bold", "text": "計畫"}, " A"]},
+        {"type": "paragraph", "text": ["see ", {"type": "url", "text": "the docs", "url": "https://example.test"},
+                                       " ", {"type": "custom_emoji", "custom_emoji_id": "1",
+                                             "alternative_text": "👍"}]},
+        {"type": "list", "items": [
+            {"label": "1.", "blocks": [{"type": "paragraph", "text": "first"}]},
+            {"label": "2.", "blocks": [{"type": "paragraph", "text": "second"},
+                                       {"type": "list", "items": [
+                                           {"label": "•", "blocks": [{"type": "paragraph", "text": "nested"}]}]}]},
+        ]},
+        {"type": "divider"},
+        {"type": "table", "cells": [
+            [{"text": "k", "is_header": True, "align": "left", "valign": "top"},
+             {"text": "v", "is_header": True, "align": "left", "valign": "top"}],
+            [{"text": "a", "align": "left", "valign": "top"}, {"align": "left", "valign": "top"}],
+        ]},
+        {"type": "blockquote", "blocks": [{"type": "paragraph", "text": "quoted"}], "credit": "someone"},
+        {"type": "expandable_blockquote", "text": "old shape"},
+        {"type": "pre", "language": "py", "text": "print(1)\nprint(2)"},
+        {"type": "details", "summary": "more", "blocks": [{"type": "paragraph", "text": long_line}]},
+        {"type": "photo", "photo": [{"file_id": "p1"}], "caption": {"text": "a photo", "credit": "me"}},
+        {"type": "mathematical_expression", "expression": "x^2"},
+        {"type": "some_future_block", "text": "future"},
+    ]
+
+
+async def test_a_rich_message_goes_in_as_its_text(api: FakeBotApi) -> None:
+    got, emit = _collect()
+    api.push_message(chat_id=42, text="", extra={"rich_message": {"blocks": _rich_blocks()}})
+    ad = _adapter(api)
+    await ad.start(emit)
+    try:
+        await _until(lambda: len(got) >= 1)
+    finally:
+        await ad.stop()
+    (msg,) = got
+    assert msg.unsupported_kind == ""
+    assert msg.text == "\n".join([
+        "## 計畫 A",
+        "see the docs (https://example.test) 👍",
+        "1. first",
+        "2. second",
+        "  • nested",
+        "---",
+        "k | v",
+        "a | ",
+        "> quoted",
+        "> — someone",
+        "> old shape",
+        "```py\nprint(1)\nprint(2)\n```",
+        "more",
+        "長訊息內容" * 400,
+        "a photo — me",
+        "x^2",
+        "future",
+    ])
+
+
+async def test_a_rich_message_with_no_text_is_told_not_dropped(api: FakeBotApi) -> None:
+    got, emit = _collect()
+    api.push_message(chat_id=42, text="", extra={"rich_message": {"blocks": [
+        {"type": "map", "location": {"latitude": 1.5, "longitude": 2.5}, "zoom": 3, "width": 1, "height": 1}]}})
+    ad = _adapter(api)
+    await ad.start(emit)
+    try:
+        await _until(lambda: len(got) >= 1)
+    finally:
+        await ad.stop()
+    assert [(m.text, m.unsupported_kind) for m in got] == [("", "rich_message")]
+
+
+def test_a_reply_to_a_rich_message_quotes_its_text() -> None:
+    from agent_team_backend.channels.telegram import _reply_quote
+
+    msg = {"message_id": 9, "reply_to_message": {
+        "message_id": 8, "from": {"id": 7, "first_name": "Ada"},
+        "rich_message": {"blocks": [{"type": "paragraph", "text": "the plan"}]}}}
+    assert _reply_quote(msg, "1") == ("the plan", "Ada", "7", False)
+
+
 async def test_an_unsupported_kind_is_emitted_to_be_told_and_logged_by_field_name(api: FakeBotApi, caplog) -> None:
     got, emit = _collect()
     api.push_message(chat_id=42, text="", extra={"poll": {"question": "secret question?"}})

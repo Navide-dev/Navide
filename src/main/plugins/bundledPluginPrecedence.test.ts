@@ -285,3 +285,22 @@ describe('installed Registry package on a newer plugin API major', () => {
     expect(mgr.listInstalledPackages()[0].warning).toBeUndefined()
   })
 })
+
+describe('the App-bundled navide.git on the public capabilities (G5)', () => {
+  it('records the factory copy as factory-bundled, so its first-party sidebar addresses are admitted', () => {
+    const factoryRoot = tempRoot()
+    const mgr = new FrontendPluginManager()
+    expect(mgr.loadFactoryPlugin(writeFactoryPackage(factoryRoot, PLUGIN_ID, '1.1.0'), PLUGIN_ID))
+      .toMatchObject({ loaded: true, pluginId: PLUGIN_ID, packageVersion: '1.1.0' })
+    mgr.setCapabilityGrantResolver((pluginId, version) =>
+      pluginId === PLUGIN_ID && version === '1.1.0' ? { packageVersion: '1.1.0', system: [], storage: true } : null)
+    const internal = mgr as unknown as {
+      installedPackages: Map<string, { provenance?: string }>
+      contributionCapabilityContext(descriptor: unknown, view: unknown, workspacePath: string): { publisherEligible: boolean } | null
+    }
+    expect(internal.installedPackages.get(PLUGIN_ID)?.provenance).toBe('factory-bundled')
+    const descriptor = mgr.getDescriptor(PLUGIN_ID)!
+    const context = internal.contributionCapabilityContext(descriptor, descriptor.views![0], '/workspace')
+    expect(context?.publisherEligible).toBe(true)
+  })
+})

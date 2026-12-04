@@ -670,6 +670,12 @@
       "location-tab": "タブ：{name}",
       "location-workspace": "プロジェクト：{name}",
       "loop-tooltip": "ループ — 設定済みのループ用プロンプトをこのペインに送信します",
+      "more-menu": {
+        "label": "ペインのその他の操作",
+        "loop": "ループを開始",
+        "readback": "読み上げ",
+        "mute": "通知をミュート中"
+      },
       "skill-cast-failed": "スキル「{name}」をこのペインに送信できませんでした",
       "skill-cast-busy": "ループが次のプロンプトを送信中です。少し待ってから「{name}」をもう一度使用してください",
       "loop-start-failed": "「{name}」でこのペインのループを開始できませんでした",
@@ -1461,6 +1467,8 @@
         "agents": "エージェントのペイン",
         "agentMessages": "エージェント間のメッセージ",
         "agentNotify": "エージェントへの通知",
+        "gitAccounts": "Git アカウント",
+        "share": "Navide Cloud への共有",
         "secrets": "Navide プラグインのシークレット"
       },
       "shellLabel": "シェルの実行ファイル",
@@ -1566,6 +1574,9 @@
         "allowedPreInstall": "確認なしで許可：Navide 0.2.31 より前にインストールされました（当時のバージョンはインストール時の同意を記録していませんでした）。",
         "declined": "起動しようとしたときに許可しなかったため、このバージョンについて Navide はもう確認せず、オフのままです。実行するには「許可」を押してください。",
         "writeAllowed": "{path} のファイル変更を許可済み",
+        "webPortAllowed": "サインイン済みの Web ページを操作できます",
+        "webPortDenied": "Web ページの操作は許可されていません（Navide プラグインのほかの機能は動きます）",
+        "webPortUnanswered": "Navide 0.2.53 からサインイン済みの Web ページも操作できます（まだ許可されていません）",
         "revoke": "取り消す",
         "violation": "{kind}の上限を超えたため停止しました。",
         "kinds": {
@@ -1796,7 +1807,9 @@
           "web": "あなたのログインでウェブサイトを閲覧し保持",
           "agentMessages": "エージェント間のメッセージ本文の読み取り",
           "secrets": "自身の API キーを端末上で暗号化して保持",
-          "agentNotify": "許可後、エージェントのペインに通知"
+          "agentNotify": "許可後、エージェントのペインに通知",
+          "gitAccounts": "保存した Git アカウントを Navide 経由で使い、トークンは見えません",
+          "share": "計画ドキュメントをあなたの Navide Cloud アカウントで公開します（毎回確認します）"
         },
         "intro": {
           "title": "検証済みの Navide プラグインで、Navide を自分好みに。",
@@ -1821,7 +1834,9 @@
           "v2Only": "開発者モードで読み込めるのは Manifest v2 のフォルダーだけです。",
           "reservedId": "開発者フォルダーでは予約済みの id {id} は使えません。",
           "changed": "{id} の権限またはバックエンドが変わりました。フォルダーを選び直してください。",
-          "takenDown": "{id} は Navide によって取り下げられたため、フォルダーから読み込めません。（{detail}）"
+          "takenDown": "{id} は Navide によって取り下げられたため、フォルダーから読み込めません。（{detail}）",
+          "notFound": "navide://dev のリンクが指定したフォルダーは存在しません。",
+          "notAFolder": "navide://dev のリンクが指定したのはファイルで、フォルダーではありません。"
         },
         "title": "開発者モード",
         "switch": "開発者モードをオンにする",
@@ -1887,7 +1902,14 @@
           "mayChange": "内容はいつでも変わる可能性があります。フィンガープリントは読み込み時点の内容を記録するだけで、Navide はこれを理由に読み込みを止めません。",
           "consentScope": "フォルダー内のファイルを変更しても（ネイティブバックエンドのプログラム自体を含む）、再確認はされません。宣言した権限やバックエンドを変更したときは再確認され、同意し直すまで読み込みが解除されます。"
         },
-        "selfHostedQuarantine": "{id} {version} は自前の Registry から入れたもので、読み込まれていません。開発者モードをオンにするか、Navide マーケットプレイスからインストールしてください。"
+        "selfHostedQuarantine": "{id} {version} は自前の Registry から入れたもので、読み込まれていません。開発者モードをオンにするか、Navide マーケットプレイスからインストールしてください。",
+        "linkRequest": "navide://dev ディープリンクから開かれました。このウィンドウからの操作ではありません。自分で実行した場合のみ承認してください。フォルダー {folder}",
+        "linkNeedsMode": "navide://dev ディープリンクがフォルダー {folder} の読み込みを求めています。確認するには開発者モードをオンにしてください。承認するまで何も読み込まれません。",
+        "linkTurnOn": "開発者モードをオンにする…",
+        "linkDismiss": "閉じる",
+        "linkAlreadyLoaded": "{id} はこのフォルダーから読み込み済みです。ファイルが変わると自動で再読み込みされます。",
+        "linkAsks": "navide://dev ディープリンクがフォルダー {folder} の読み込みを求めています。確認して承認するまで、何も読み込まれません。",
+        "linkReview": "確認…"
       },
       "registryTrust": {
         "errors": {
@@ -1942,7 +1964,7 @@
         "publisherTitle": "公開元を信頼",
         "permissionsTitle": "Navide プラグインの権限を確認",
         "publisherRisk": "{id} の公開元 {publisher} を信頼します。有効なレジストリ署名はパッケージの整合性を証明しますが、その公開元のコードを実行してよいかは別途判断が必要です。",
-        "backendRisk": "{name} にはネイティブバックエンドプログラムが含まれています。確定するとその実行を許可したことになり、プログラムや権限が変わらない限り Navide は再確認しません。ネイティブバックエンドは「設定 → Navide プラグイン → 開発者とネイティブコード」でオフにできます。それ自体はネットワークに接続できない OS のサンドボックス内（macOS は Seatbelt、Linux は bubblewrap）でのみ動作し、Navide がサンドボックスを使えない環境（現時点では Windows を含む）では実行されません。",
+        "backendRisk": "{name} にはネイティブバックエンドプログラムが含まれています。確定するとその実行を許可したことになり、プログラムや権限が変わらない限り Navide は再確認しません。ネイティブバックエンドは「設定 → Navide プラグイン → 開発者とネイティブコード」でオフにできます。それ自体はネットワークに接続できない OS のサンドボックス内（macOS は Seatbelt、Linux は bubblewrap、Windows は AppContainer）でのみ動作し、このコンピューターでサンドボックスを使えない場合は実行されません。",
         "sensitiveRisk": "{name} は機密性の高い機能へのアクセスを要求しています：{capabilities}。",
         "signed": "署名済み・検証済み",
         "unsigned": "未署名 — 暗号学的な検証なし",
@@ -1951,11 +1973,13 @@
         "cancel": "キャンセル",
         "capability": {
           "fs": "ワークスペース内のファイルを読み書きします。",
-          "aiCli": "Navide に設定済みの AI CLI エージェントを起動し、入力を送り、出力をすべて読み取ります。ウィンドウを閉じた後も AI CLI をバックグラウンドで動かし続けることができます。",
+          "aiCli": "Navide に設定済みの AI CLI エージェントを起動し、入力を送り、出力をすべて読み取ります。ウィンドウを閉じた後も AI CLI をバックグラウンドで動かし続けることができます。 メインウィンドウのエージェントペインにタスクを渡すこともできます。その都度、Navide が先に確認します。",
           "web": "任意のウェブサイトを開いて閲覧できます。サイトのログイン情報はこのコンピューターに保存されます。agent はこの Navide プラグインでのあなたのログイン情報を使い（あなたの代わりにウェブページでリクエストを送信できます）、この Navide プラグインが開いたすべてのページの内容とログイン状態を読み取れます。操作を引き継いだ後も、ページ内ですでに動いている agent のスクリプトは、再読み込みするまで止まりません。agent に任せているページでは、この Navide プラグイン自身もスクリプトを実行し、内容とログイン状態を読み取れます。複数のウェブページを同時に開くことができ、ページごとにメモリを使います。",
           "agents": "エージェントのペイン、どのペインがどれを開いたか、いつ互いにメッセージを送ったかを見られます。メッセージの内容は見られません。",
           "agentMessages": "エージェント間のメッセージ本文をすべて読み取ります。本文にはコード、ファイルの内容、機密情報が含まれることがあります。",
           "agentNotify": "許可すると、エージェントペインに通知を送ります。通知はデータとして届き、指示としては扱われません。",
+          "gitAccounts": "許可したアカウントごとに、保存した Git アカウントを Navide 経由で使います。見えるのは名前、ホスト、ユーザー名、末尾 4 文字だけで、トークンは見えません。",
+          "share": "このプロジェクトの計画ドキュメントをあなたの Navide Cloud アカウントで公開し、リンクをチャットに投稿します。公開のたびに Navide が確認します。",
           "secrets": "自身の API キーやトークンをこのコンピューターに暗号化して保存します。Navide がアップロードしたり表示したりすることはありません。",
           "shell": "コンピューター上でコマンドを実行します。",
           "terminal": "Navide のターミナルを開いて操作します。"
@@ -8268,6 +8292,16 @@
     "plans-retry-running": "再試行中…",
     "plans-retry-failed": "再試行に失敗しました：{reason}",
     "plans-recovery-reason": "このセッションでは Plans v2 が無効化されました（{reason}）。",
+    "plans-recovery-title": "Plans を起動できませんでした",
+    "plans-reinstall-marketplace": "Navide マーケットプレイスから再インストール",
+    "plans-reinstall-failed": "Navide マーケットプレイスを開けませんでした：{reason}",
+    "mini-ide-recovery-title": "Mini-IDE を起動できませんでした",
+    "mini-ide-recovery-kind-diff": "Mini-IDE を利用できないため、差分を開けませんでした。",
+    "mini-ide-recovery-kind-file": "Mini-IDE を利用できないため、ファイルを開けませんでした。",
+    "mini-ide-recovery-kind-bare": "Mini-IDE を開けませんでした。",
+    "mini-ide-recovery-reason": "理由：{reason}",
+    "mini-ide-retry": "Mini-IDE を再試行",
+    "mini-ide-repair-done": "保存レコードを修復しました。再試行して Mini-IDE を開いてください。",
     "plans-backend-stopped": "「{folder}」の Plans バックエンドは失敗が繰り返されたため停止しました。このワークスペースで Plans を開くと再起動できます。または Navide を再起動してください。",
     "plugin-staged-not-activated": "Navide プラグイン {plugin} {version} はインストール済みですが、Navide の起動時に有効化できませんでした：{reason}。「設定 → Navide プラグイン」で再起動するか破棄してください。",
     "yolo-mode": "YOLO モード",
@@ -8446,6 +8480,8 @@
     "backend-pill-down": "バックエンド停止",
     "backend-pill-connecting": "接続中…",
     "backend-pill-restarting": "再起動中 {attempt}/{max}…",
+    "backend-pill-title": "バックエンド：{state} · {url}",
+    "backend-pill-title-no-url": "バックエンド：{state}",
     "backend-popover-title": "バックエンド",
     "backend-working": "処理中…",
     "backend-restart": "再起動",
@@ -9148,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "入力がコマンドに届きませんでした：{error}。それ以降に入力した内容（パスワードなど）は受け取られていません。",
+    "quiet": "{seconds} 秒間出力がありません。インストーラーによっては数分間何も表示せずにダウンロードするため、おそらくまだ動作中です。止まったままなら、キャンセルして上のコマンドをご自身のターミナルで実行してください。",
     "running": "実行中 — パスワードや確認を求められたら、ここに入力してください。",
     "exited-ok": "完了しました（終了コード 0）。",
     "exited-fail": "終了コード {code} で失敗しました。理由は上の出力を確認してください。",
@@ -10307,6 +10344,11 @@
       "desc": "オフにするとすべてのプラットフォームの接続を直ちに切断します。"
     },
     "single-receiver-hint": "この bot のメッセージを受け取れるのは 1 つのプログラムだけです。Claude Code --channels や他の bot プログラムと同時に使うと、互いにメッセージを奪い合います。",
+    "plugin-hint": "Navide プラグイン {plugin} が提供します。この Navide プラグインがあなたの代わりにこの bot のメッセージを送受信します。届いた内容は外部からのものとして扱われ、権限リクエストはこのコンピューターでのみ承認できます。この bot のトークンの送信先：{hosts}。",
+    "plugin-hosts": {
+      "changed": "この Navide プラグインはこの bot のトークンを次の送信先に送るようになりました：{hosts}。これらのホストを許可するまで bot は起動しません。",
+      "confirm": "許可して起動"
+    },
     "section": {
       "platforms": "プラットフォーム"
     },
@@ -11858,6 +11900,16 @@
     "scanHeading": "公開時のシステムスキャンの結果",
     "scanHeadingLocal": "Navide によるこのファイルのスキャン結果",
     "declaredHeading": "この Navide プラグインが宣言している権限",
+    "agentInstructions": {
+      "heading": "この Navide プラグインが AI エージェントに与える指示",
+      "intro": "この Navide プラグインが有効な間、この文章は Navide がすべての AI エージェントに伝える説明に追加されます。Navide 自身の説明の後に置かれ、名前が明記されます。"
+    },
+    "backendWeb": "ネイティブバックエンドもこれらの Web ページを自分で開いて操作できます。そのサイトでのあなたのサインインを使い、ページの内容とサインイン状態を読み取り、あなたに代わってサイト上で操作できます。",
+    "backendWebUpload": "開いたワークスペースのファイルを Web サイトにアップロードすることもできます。",
+    "sandboxRequest": {
+      "heading": "この Navide プラグインはサンドボックスなしでの実行を求めています",
+      "body": "Navide がサンドボックスの外でネイティブコードを実行するのは公式の Navide プラグインだけです。この Navide プラグインのネイティブコードは、ほかのサードパーティの Navide プラグインと同じくサンドボックスで実行されます。それ以外の動作は変わりません。"
+    },
     "registryHeading": "Navide Registry の記録（署名なし）",
     "provenance": {
       "local": "パッケージ自身の manifest から Navide が読み取った内容です。Navide Registry の署名はなく、Navide の審査も受けていません。",
@@ -11876,8 +11928,8 @@
     "summary": {
       "nativeBackend": "ネイティブコードを含む（サンドボックスで実行）",
       "files": {
-        "read": "プロジェクト内のファイルを読み取る",
-        "readWrite": "プロジェクト内のファイルを読み書きする"
+        "read": "プロジェクト内のファイルを読み取り、プロジェクトを開いたときに通知を受け取る",
+        "readWrite": "プロジェクト内のファイルを読み書きし、プロジェクトを開いたときに通知を受け取る"
       },
       "shell": {
         "allowlist": "コマンドを実行：{executables}",
@@ -11893,10 +11945,15 @@
       "agents": "このプロジェクトのエージェントのペイン、どのペインがどれを開いたか、メッセージの配信記録（内容は含まない）、セッション一覧（会話の内容は含まない）を見られます",
       "agentMessages": "このプロジェクトのエージェント間のメッセージ本文をすべて読み取ります。本文にはコード、ファイルの内容、機密情報が含まれることがあります",
       "agentNotify": "設定でオンにすると、このプロジェクトのエージェントペインに通知を送れます。通知はデータとして届き、指示としては扱われません",
+      "gitAccounts": "アカウントごとに許可すると、Navide に保存した Git アカウントでプッシュとプルができます。リクエストは Navide が送るため、トークンは見えません",
+      "share": "このプロジェクトの計画ドキュメントをあなたの Navide Cloud アカウントで公開し、リンクをチャットに投稿できます。公開のたびに Navide が確認し、資格情報スキャンの結果を表示します",
+      "channelAdapters": "あなたの代わりに {platforms} のメッセージを送受信します。チャットのメッセージを紐付けたエージェントのペインに届け、ペインの返信内容も読み取ります。これらのチャットで誰が発言したかはこの Navide プラグインが判断するため、権限リクエストはこれらのチャットから承認できません。bot のトークンの送信先：{hosts}",
       "secrets": "自身の API キーやトークンをこのコンピューターに暗号化して保存します。Navide がアップロードしたり表示したりすることはありません",
       "ui": "独自の画面を表示する",
       "agentTools": "agent が呼び出せるツールを提供（読み取り {read} 個、書き込み {write} 個）",
       "network": "ビューの接続先：{hosts}",
+      "networkBackend": "バックエンドの接続先（Navide 経由）：{hosts}",
+      "networkBackendAllPorts": "{hosts} では、このコンピューターまたはそのアドレス上のすべてのサービスとポートが対象です",
       "noPermissions": "権限を宣言していません"
     },
     "scan": {

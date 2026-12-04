@@ -1,6 +1,20 @@
 # TA-4 — Channel adapter contribution point and bot-token custody
 
-Status: assessment, 0.2.39. Nothing is implemented in this version.
+Status: assessment, 0.2.39. Implemented in 0.2.53 as `backend.channelAdapters`
+(see "Chat platforms" in [plugin-development-v2.md](../plugin-development-v2.md)),
+with these differences from the design below:
+
+- No new bridge port: the Host calls the backend's `channel.*` methods and
+  subscribes to its `channel.inbound` / `channel.status` events, so the
+  package needs only the backend network port (TA-1) for the platform.
+- The credential slot is `{{secret.<ref>.<key>}}` (option A), with `ref` an
+  opaque handle per bot; the Host fills it only for the adapter's declared
+  hosts and redacts every secret of the package's bots from what it reads.
+- A permission request relayed to a plugin's chat can be denied there but
+  approved only on the computer (shape 1).
+- Webhook platforms (LINE, WhatsApp) are not covered: they need a public URL
+  and come with a Navide Cloud relay in a later version; the Python side keeps
+  the inbound source behind an interface for it.
 
 ## Scope
 

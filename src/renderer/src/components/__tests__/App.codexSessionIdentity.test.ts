@@ -116,6 +116,8 @@ function harness() {
     accountFollow: { add: vi.fn(), remove: vi.fn(), has: () => false },
     acp: { owns: () => false, claim: () => false }, // lib/acpHost.ts: no ACP pane here
     savedSshTarget: () => undefined, // no SSH remote on these saved panes
+    // No order is written during these restores, so no swap asks for a rewrite.
+    paneOrderSwaps: { begin: vi.fn(), end: () => null, cancel: vi.fn() }, persistPaneOrder: vi.fn(),
   }
   const actions = new Function(...Object.keys(deps), `${javascript}; return {
     spawnPane, onManualSpawn, rebuildPaneClean, performRealizeRestoredPane,

@@ -56,7 +56,12 @@ const which = params.get('window') ?? 'main'
 // parsing Monaco it won't use.
 const loadRoot = (): Promise<{ default: Component }> => {
   switch (which) {
-    case 'editor': return import('./EditorWindowApp.vue')
+    case 'editor':
+      // G4: no main-process caller opens this route; the line proves it
+      // unused (renderer-console.log) before the old Mini-IDE copy goes.
+      // eslint-disable-next-line no-console
+      console.warn('[mini-ide-legacy] editor window route opened')
+      return import('./EditorWindowApp.vue')
     case 'plans':  return import('./PlanWindowApp.vue')
     case 'token-monitor': return import('./TokenMonitorApp.vue')
     default:

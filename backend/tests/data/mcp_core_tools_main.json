@@ -1387,10 +1387,45 @@
   }
  },
  {
-  "description": "List Navide's scheduled jobs. Returns {ok, jobs, now}.\n\n    Every job is listed, including ones you may not change: `editable` says\n    whether you may (you may change only jobs you created), `owner` says who\n    created it ({kind: \"user\"}, {kind: \"pane\", pane_id, pane_name, workspace}\n    or {kind: \"external\"}), and `owner_gone` is true when the creating pane is\n    gone — such a job is the user's to change now. `limits` reports the agent\n    limits (see scheduler_upsert, LIMITS) and how much of them is in use:\n    yours_enabled, agent_enabled, agent_runs_today. The daily run counts in it\n    (max_runs_per_day, agent_max_runs_per_day, agent_runs_per_day) are the\n    user's current settings; null means the user set none.\n\n    A pane sees a job aimed at another workspace as metadata only, marked\n    `redacted: true`: its action keeps just kind and workspace (no text, pane\n    or pipeline), and its state keeps timing and status but not last_error.\n    A caller with no pane identity sees every job in full.\n\n    Jobs fire only while Navide is running; nothing wakes the machine or the\n    app. See scheduler_upsert for the shape of a job.\n    ",
+  "description": "List Navide's scheduled jobs. Returns {ok, jobs, now}.\n\n    Optional filters (with none, every job is listed):\n      scope — \"all\" (default): every workspace's jobs; \"current\": only jobs\n        aimed at your own workspace (pane callers only), which leaves out the\n        redacted rows below.\n      enabled_only — true lists only enabled jobs.\n      limit — at most this many jobs (1 or more).\n      cursor — the next_cursor of an earlier answer, for the next page.\n    `limits` always counts every job, whatever the filters.\n\n    One answer holds at most about 60,000 characters. When more jobs match\n    than fit (or than `limit`), the answer is cut and adds total (how many\n    match), truncated: true, next_cursor (when jobs remain) and hint: narrow\n    the list with scope=\"current\" / enabled_only, or call again with\n    cursor=next_cursor. With many jobs, start with scope=\"current\".\n\n    Every job is listed, including ones you may not change: `editable` says\n    whether you may (you may change only jobs you created), `owner` says who\n    created it ({kind: \"user\"}, {kind: \"pane\", pane_id, pane_name, workspace}\n    or {kind: \"external\"}), and `owner_gone` is true when the creating pane is\n    gone — such a job is the user's to change now. `limits` reports the agent\n    limits (see scheduler_upsert, LIMITS) and how much of them is in use:\n    yours_enabled, agent_enabled, agent_runs_today. The daily run counts in it\n    (max_runs_per_day, agent_max_runs_per_day, agent_runs_per_day) are the\n    user's current settings; null means the user set none.\n\n    A pane sees a job aimed at another workspace as metadata only, marked\n    `redacted: true`: its action keeps just kind and workspace (no text, pane\n    or pipeline), and its state keeps timing and status but not last_error.\n    A caller with no pane identity sees every job in full.\n\n    Jobs fire only while Navide is running; nothing wakes the machine or the\n    app. See scheduler_upsert for the shape of a job.\n    ",
   "name": "scheduler_list",
   "parameters": {
-   "properties": {},
+   "properties": {
+    "cursor": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Cursor"
+    },
+    "enabled_only": {
+     "default": false,
+     "title": "Enabled Only",
+     "type": "boolean"
+    },
+    "limit": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Limit"
+    },
+    "scope": {
+     "default": "all",
+     "title": "Scope",
+     "type": "string"
+    }
+   },
    "title": "scheduler_listArguments",
    "type": "object"
   }

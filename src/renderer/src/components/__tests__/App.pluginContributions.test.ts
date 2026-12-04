@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { resolveViewDeclarations } from '../../../../shared/legacyViewDeclarations'
 
 const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 const mainSource = readFileSync(resolve(process.cwd(), 'src/main/index.ts'), 'utf8')
@@ -148,8 +149,7 @@ describe('window plugin contributions filtering', () => {
     expect(appSource).toMatch(
       /const windowPluginContributions = computed\(\(\) =>\s*pluginContributionsByLocation\.value\.window\.filter\(/
     )
-    expect(appSource).toContain("contribution.pluginId !== 'navide.plans'")
-    expect(appSource).toContain("contribution.contributionKey !== 'navide.plans.window'")
+    expect(appSource).toContain("(contribution) => contribution.launcher?.titlebar !== false")
   })
 
   it('keeps programmatic v2 registration usable by passing all plugin-contributions to ControlPane', () => {
@@ -157,15 +157,18 @@ describe('window plugin contributions filtering', () => {
   })
 
   it('excludes navide.plans window contributions while preserving all non-Plans actions', () => {
-    type TestContribution = { pluginId: string; contributionKey: string; location: string }
+    // The Host resolves the launcher (legacy table for official packages).
+    type TestContribution = { pluginId: string; contributionKey: string; location: string; launcher?: { titlebar: boolean } }
+    const withLauncher = (c: Omit<TestContribution, 'launcher'>, firstParty: boolean): TestContribution => ({
+      ...c,
+      ...resolveViewDeclarations(c, firstParty),
+    })
     const sampleContributions: TestContribution[] = [
-      { pluginId: 'navide.plans', contributionKey: 'navide.plans.window', location: 'window' },
-      { pluginId: 'navide.git', contributionKey: 'navide.git.window', location: 'window' },
-      { pluginId: 'custom.tool', contributionKey: 'custom.tool.window', location: 'window' },
+      withLauncher({ pluginId: 'navide.plans', contributionKey: 'navide.plans.window', location: 'window' }, true),
+      withLauncher({ pluginId: 'navide.git', contributionKey: 'navide.git.window', location: 'window' }, true),
+      withLauncher({ pluginId: 'custom.tool', contributionKey: 'custom.tool.window', location: 'window' }, false),
     ]
-    const filtered = sampleContributions.filter(
-      (c) => c.pluginId !== 'navide.plans' && c.contributionKey !== 'navide.plans.window'
-    )
+    const filtered = sampleContributions.filter((c) => c.launcher?.titlebar !== false)
     expect(filtered.map((c) => c.contributionKey)).toEqual([
       'navide.git.window',
       'custom.tool.window',

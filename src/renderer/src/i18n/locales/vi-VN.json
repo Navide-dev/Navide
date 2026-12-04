@@ -670,6 +670,12 @@
       "location-tab": "Tab: {name}",
       "location-workspace": "Dự án: {name}",
       "loop-tooltip": "Loop — gửi prompt loop đã cấu hình tới pane này",
+      "more-menu": {
+        "label": "Thêm điều khiển của pane",
+        "loop": "Bắt đầu loop",
+        "readback": "Đọc to",
+        "mute": "Đã tắt thông báo"
+      },
       "skill-cast-failed": "Không gửi được skill “{name}” tới pane này",
       "skill-cast-busy": "Loop đang gửi prompt tiếp theo — hãy dùng lại “{name}” sau giây lát",
       "loop-start-failed": "Không bắt đầu được loop với “{name}” trong pane này",
@@ -1461,6 +1467,8 @@
         "agents": "Pane của agent",
         "agentMessages": "Tin nhắn giữa các agent",
         "agentNotify": "Thông báo cho agent",
+        "gitAccounts": "Tài khoản Git",
+        "share": "Chia sẻ lên Navide Cloud",
         "secrets": "Bí mật của plugin Navide"
       },
       "shellLabel": "Tệp thực thi shell",
@@ -1566,6 +1574,9 @@
         "allowedPreInstall": "Được cho phép mà không hỏi: nó được cài trước Navide 0.2.31, phiên bản chưa ghi lại sự đồng ý khi cài.",
         "declined": "Bạn đã không cho phép khi nó sắp khởi động, nên Navide không hỏi lại cho phiên bản này và nó vẫn tắt. Nhấn Cho phép để chạy nó.",
         "writeAllowed": "Được thay đổi tệp trong {path}",
+        "webPortAllowed": "Được thao tác các trang web bạn đã đăng nhập",
+        "webPortDenied": "Không được thao tác trang web; phần còn lại của plugin Navide vẫn chạy",
+        "webPortUnanswered": "Từ Navide 0.2.53 nó cũng có thể thao tác các trang web bạn đã đăng nhập; chưa được cho phép",
         "revoke": "Thu hồi",
         "violation": "Đã dừng sau khi vượt giới hạn {kind}.",
         "kinds": {
@@ -1796,7 +1807,9 @@
           "web": "duyệt trang web bằng thông tin đăng nhập của bạn và giữ lại",
           "agentMessages": "đọc nội dung tin nhắn giữa các agent của bạn",
           "secrets": "lưu khóa API của riêng nó đã mã hóa trên thiết bị của bạn",
-          "agentNotify": "gửi thông báo tới các khung agent, khi bạn cho phép"
+          "agentNotify": "gửi thông báo tới các khung agent, khi bạn cho phép",
+          "gitAccounts": "dùng tài khoản Git bạn đã lưu thông qua Navide, không bao giờ thấy token",
+          "share": "đăng tài liệu kế hoạch lên tài khoản Navide Cloud của bạn và luôn hỏi bạn trước"
         },
         "intro": {
           "title": "Biến Navide thành của bạn, với các plugin Navide đã xác minh.",
@@ -1821,7 +1834,9 @@
           "v2Only": "Chế độ nhà phát triển chỉ tải thư mục Manifest v2.",
           "reservedId": "Thư mục nhà phát triển không được dùng id dành riêng {id}.",
           "changed": "Quyền hoặc backend của {id} đã thay đổi; hãy chọn lại thư mục.",
-          "takenDown": "{id} đã bị Navide gỡ xuống và không thể tải từ thư mục. ({detail})"
+          "takenDown": "{id} đã bị Navide gỡ xuống và không thể tải từ thư mục. ({detail})",
+          "notFound": "Thư mục mà liên kết navide://dev chỉ định không tồn tại.",
+          "notAFolder": "Liên kết navide://dev chỉ định một tệp, không phải thư mục."
         },
         "title": "Chế độ nhà phát triển",
         "switch": "Bật Chế độ nhà phát triển",
@@ -1887,7 +1902,14 @@
           "mayChange": "Nội dung của nó có thể thay đổi bất cứ lúc nào. Dấu vân tay chỉ ghi lại những gì thư mục chứa lúc được tải; Navide không dùng nó để từ chối tải.",
           "consentScope": "Thay đổi tệp trong thư mục, kể cả chính chương trình backend gốc, sẽ không hỏi lại bạn. Thay đổi quyền hoặc backend đã khai báo thì có: nó bị gỡ tải cho đến khi bạn đồng ý lại."
         },
-        "selfHostedQuarantine": "{id} {version} đến từ Registry tự lưu trữ và chưa được tải. Hãy bật Chế độ nhà phát triển hoặc cài nó từ Navide Marketplace."
+        "selfHostedQuarantine": "{id} {version} đến từ Registry tự lưu trữ và chưa được tải. Hãy bật Chế độ nhà phát triển hoặc cài nó từ Navide Marketplace.",
+        "linkRequest": "Được khởi chạy bởi deep link navide://dev, không phải từ cửa sổ này. Chỉ phê duyệt nếu chính bạn đã chạy nó. Thư mục {folder}",
+        "linkNeedsMode": "Một deep link navide://dev yêu cầu tải thư mục {folder}. Hãy bật Chế độ nhà phát triển để xem xét; không có gì được tải cho đến khi bạn phê duyệt.",
+        "linkTurnOn": "Bật Chế độ nhà phát triển…",
+        "linkDismiss": "Bỏ qua",
+        "linkAlreadyLoaded": "{id} đã được tải từ thư mục này và tự tải lại khi tệp thay đổi.",
+        "linkAsks": "Một deep link navide://dev yêu cầu tải thư mục {folder}. Không có gì được đọc hay tải cho đến khi bạn xem xét và phê duyệt.",
+        "linkReview": "Xem xét…"
       },
       "registryTrust": {
         "errors": {
@@ -1942,7 +1964,7 @@
         "publisherTitle": "Tin cậy nhà phát hành",
         "permissionsTitle": "Xác nhận quyền của plugin Navide",
         "publisherRisk": "Tin cậy nhà phát hành {publisher} cho {id}. Chữ ký Registry hợp lệ chứng minh gói còn nguyên vẹn, không chứng minh bạn muốn chạy mã của nhà phát hành này.",
-        "backendRisk": "{name} chứa một chương trình backend gốc. Xác nhận nghĩa là cho phép chương trình này chạy, và Navide sẽ không hỏi lại trừ khi chương trình hoặc quyền của nó thay đổi; bạn có thể tắt backend gốc trong Cài đặt → Plugin Navide → Nhà phát triển và mã gốc. Chương trình chỉ chạy trong sandbox của hệ điều hành và không có mạng riêng (Seatbelt trên macOS, bubblewrap trên Linux); nơi Navide không có sandbox, kể cả Windows hiện tại, chương trình sẽ không chạy.",
+        "backendRisk": "{name} chứa một chương trình backend gốc. Xác nhận nghĩa là cho phép chương trình này chạy, và Navide sẽ không hỏi lại trừ khi chương trình hoặc quyền của nó thay đổi; bạn có thể tắt backend gốc trong Cài đặt → Plugin Navide → Nhà phát triển và mã gốc. Chương trình chỉ chạy trong sandbox của hệ điều hành và không có mạng riêng (Seatbelt trên macOS, bubblewrap trên Linux, AppContainer trên Windows); nếu máy tính này không dùng được sandbox đó, chương trình sẽ không chạy.",
         "sensitiveRisk": "{name} yêu cầu các khả năng nhạy cảm: {capabilities}.",
         "signed": "Đã ký và xác minh",
         "unsigned": "Chưa ký — chưa được xác minh bằng mật mã",
@@ -1951,11 +1973,13 @@
         "cancel": "Hủy",
         "capability": {
           "fs": "Đọc và ghi tệp trong workspace của bạn.",
-          "aiCli": "Khởi chạy các CLI agent AI đã thiết lập trong Navide, gửi dữ liệu nhập và đọc mọi thứ chúng xuất ra; cũng có thể giữ AI CLI chạy nền sau khi đóng cửa sổ của nó.",
+          "aiCli": "Khởi chạy các CLI agent AI đã thiết lập trong Navide, gửi dữ liệu nhập và đọc mọi thứ chúng xuất ra; cũng có thể giữ AI CLI chạy nền sau khi đóng cửa sổ của nó. Cũng có thể giao một việc cho khung agent trong cửa sổ chính; Navide luôn hỏi bạn trước mỗi lần.",
           "web": "Có thể mở và duyệt bất kỳ trang web nào; thông tin đăng nhập trang web được giữ trên máy tính này; agent dùng thông tin đăng nhập của bạn trong plugin Navide này (chúng có thể thay bạn gửi yêu cầu trên các trang web) và có thể đọc mọi trang nó mở cùng trạng thái đăng nhập; sau khi bạn tiếp quản, các script agent đang chạy trong trang chỉ dừng khi bạn tải lại trang; khi bạn giao một trang cho agent, chính plugin Navide này cũng có thể chạy script trong trang đó và đọc nội dung cùng trạng thái đăng nhập; nó có thể mở nhiều trang web cùng lúc và mỗi trang đều dùng bộ nhớ.",
           "agents": "Xem các pane agent của bạn, pane nào đã mở pane nào và khi nào chúng nhắn tin cho nhau, nhưng không xem được nội dung tin nhắn.",
           "agentMessages": "Đọc toàn văn tin nhắn giữa các agent của bạn; nội dung có thể chứa mã, nội dung tệp hoặc bí mật.",
           "agentNotify": "Gửi thông báo tới các khung agent khi bạn cho phép; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn.",
+          "gitAccounts": "Dùng tài khoản Git bạn đã lưu thông qua Navide sau khi bạn cho phép từng tài khoản; chỉ thấy tên, máy chủ, tên người dùng và bốn ký tự cuối, không bao giờ thấy token.",
+          "share": "Đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng.",
           "secrets": "Lưu khóa API và token của chính nó ở dạng mã hóa trên máy tính này; Navide không bao giờ tải lên hay hiển thị chúng.",
           "shell": "Chạy lệnh trên máy tính của bạn.",
           "terminal": "Mở và điều khiển terminal của Navide."
@@ -8268,6 +8292,16 @@
     "plans-retry-running": "Đang thử lại…",
     "plans-retry-failed": "Thử lại không thành công: {reason}",
     "plans-recovery-reason": "Plans v2 đã bị rút lại trong session này ({reason}).",
+    "plans-recovery-title": "Không thể khởi động Plans",
+    "plans-reinstall-marketplace": "Cài đặt lại từ Navide Marketplace",
+    "plans-reinstall-failed": "Không thể mở Navide Marketplace: {reason}",
+    "mini-ide-recovery-title": "Không thể khởi động Mini-IDE",
+    "mini-ide-recovery-kind-diff": "Không thể mở bản diff vì Mini-IDE không khả dụng.",
+    "mini-ide-recovery-kind-file": "Không thể mở tệp vì Mini-IDE không khả dụng.",
+    "mini-ide-recovery-kind-bare": "Không thể mở Mini-IDE.",
+    "mini-ide-recovery-reason": "Lý do: {reason}",
+    "mini-ide-retry": "Thử lại Mini-IDE",
+    "mini-ide-repair-done": "Đã sửa bản ghi lưu trữ. Hãy thử lại để mở Mini-IDE.",
     "plans-backend-stopped": "Backend Plans cho “{folder}” đã dừng sau nhiều lần lỗi liên tiếp. Hãy mở Plans cho workspace này để khởi động lại hoặc khởi động lại Navide.",
     "plugin-staged-not-activated": "Plugin Navide {plugin} {version} đã được cài nhưng không kích hoạt được khi Navide khởi động: {reason}. Hãy mở Cài đặt → Plugin Navide để khởi động lại hoặc loại bỏ nó.",
     "yolo-mode": "Chế độ YOLO",
@@ -8446,6 +8480,8 @@
     "backend-pill-down": "backend ngừng hoạt động",
     "backend-pill-connecting": "đang kết nối…",
     "backend-pill-restarting": "đang khởi động lại {attempt}/{max}…",
+    "backend-pill-title": "Trạng thái backend: {state} · {url}",
+    "backend-pill-title-no-url": "Trạng thái backend: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "đang xử lý…",
     "backend-restart": "Khởi động lại",
@@ -9148,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "Nội dung gõ không tới được lệnh: {error}. Những gì đã gõ từ đó (ví dụ mật khẩu) không được nhận.",
+    "quiet": "Không có đầu ra trong {seconds} giây. Một số trình cài đặt tải xuống nhiều phút mà không hiển thị gì, nên có lẽ nó vẫn đang chạy. Nếu vẫn bị treo, hãy hủy và chạy lệnh ở trên trong terminal của bạn.",
     "running": "Đang chạy — nếu lệnh hỏi mật khẩu hoặc xác nhận, hãy gõ vào đây.",
     "exited-ok": "Đã xong (mã thoát 0).",
     "exited-fail": "Không thành công (mã thoát {code}). Đầu ra ở trên cho biết lý do.",
@@ -10307,6 +10344,11 @@
       "desc": "Tắt mục này sẽ ngắt kết nối mọi nền tảng ngay lập tức."
     },
     "single-receiver-hint": "Bot này chỉ giao tin nhắn được cho một chương trình. Nếu Claude Code --channels hoặc một chương trình bot khác cũng dùng nó, hai bên sẽ giành tin nhắn của nhau.",
+    "plugin-hint": "Do Plugin Navide {plugin} cung cấp; Plugin Navide này thay bạn gửi và nhận tin nhắn của bot này. Nội dung nhận được sẽ được đánh dấu là nội dung bên ngoài, và yêu cầu quyền chỉ có thể được phê duyệt trên máy tính này. Token của bot này được gửi đến: {hosts}.",
+    "plugin-hosts": {
+      "changed": "Plugin Navide giờ gửi token của bot này đến: {hosts}. Bot chỉ khởi động sau khi bạn cho phép các máy chủ này.",
+      "confirm": "Cho phép và khởi động"
+    },
     "section": {
       "platforms": "Nền tảng"
     },
@@ -11858,6 +11900,16 @@
     "scanHeading": "Lần quét lúc phát hành đã tìm thấy gì",
     "scanHeadingLocal": "Lần quét tệp này của Navide đã tìm thấy gì",
     "declaredHeading": "Plugin Navide này khai báo gì",
+    "agentInstructions": {
+      "heading": "Chỉ dẫn plugin Navide này đưa cho các tác tử AI",
+      "intro": "Khi plugin Navide này được bật, đoạn văn này được thêm vào phần Navide cho mọi tác tử AI biết, đặt sau chỉ dẫn riêng của Navide và ghi rõ tên của nó."
+    },
+    "backendWeb": "Phần backend gốc của nó cũng có thể tự mở và thao tác các trang web này: dùng thông tin đăng nhập của bạn trên các trang đó, đọc nội dung trang và trạng thái đăng nhập, và có thể thay bạn thao tác trên trang web.",
+    "backendWebUpload": "Nó cũng có thể tải tệp từ không gian làm việc bạn mở nó lên các trang web.",
+    "sandboxRequest": {
+      "heading": "Plugin Navide này yêu cầu chạy không có sandbox",
+      "body": "Navide chỉ chạy mã gốc ngoài sandbox cho các plugin Navide chính thức. Mã gốc của plugin Navide này chạy trong sandbox, giống mọi plugin Navide bên thứ ba khác; những gì khác nó làm không thay đổi."
+    },
     "registryHeading": "Bản ghi của Navide Registry (không có chữ ký)",
     "provenance": {
       "local": "Navide đọc từ manifest riêng của gói. Nó không có chữ ký của Navide Registry và Navide chưa xem xét nó.",
@@ -11876,8 +11928,8 @@
     "summary": {
       "nativeBackend": "Kèm mã gốc (chạy trong sandbox)",
       "files": {
-        "read": "Đọc tệp trong dự án của bạn",
-        "readWrite": "Đọc và ghi tệp trong dự án của bạn"
+        "read": "Đọc tệp trong dự án của bạn và được thông báo khi dự án được mở",
+        "readWrite": "Đọc và ghi tệp trong dự án của bạn và được thông báo khi dự án được mở"
       },
       "shell": {
         "allowlist": "Chạy lệnh: {executables}",
@@ -11893,10 +11945,15 @@
       "agents": "Xem các pane agent trong dự án này, pane nào đã mở pane nào, nhật ký gửi tin nhắn (không có nội dung) và danh sách phiên (không có nội dung hội thoại)",
       "agentMessages": "Đọc toàn văn tin nhắn giữa các agent trong dự án này; nội dung có thể chứa mã, nội dung tệp hoặc bí mật",
       "agentNotify": "Có thể gửi thông báo tới các khung agent của dự án này khi bạn bật trong Cài đặt; thông báo đến dưới dạng dữ liệu, không phải chỉ dẫn",
+      "gitAccounts": "Có thể push và pull bằng tài khoản Git bạn đã lưu trong Navide sau khi bạn cho phép từng tài khoản; Navide gửi yêu cầu nên không bao giờ thấy token",
+      "share": "Có thể đăng tài liệu kế hoạch của dự án này qua tài khoản Navide Cloud của bạn và gửi liên kết vào các cuộc trò chuyện của bạn; Navide hỏi bạn trước mỗi lần đăng và cho thấy kết quả quét thông tin xác thực",
+      "channelAdapters": "Có thể thay bạn gửi và nhận tin nhắn {platforms}: chuyển tin nhắn trò chuyện vào các ô agent bạn liên kết và đọc những gì các ô đó trả lời. Plugin Navide này quyết định ai đang nói trong các cuộc trò chuyện đó, nên không thể phê duyệt yêu cầu quyền từ đó. Token của bot được gửi đến: {hosts}",
       "secrets": "Lưu khóa API và token của chính nó ở dạng mã hóa trên máy tính này; Navide không bao giờ tải lên hay hiển thị chúng",
       "ui": "Hiển thị chế độ xem riêng",
       "agentTools": "Cung cấp công cụ cho agent gọi ({read} chỉ đọc, {write} có ghi)",
       "network": "Các chế độ xem của nó có thể kết nối tới: {hosts}",
+      "networkBackend": "Backend của nó có thể kết nối qua Navide tới: {hosts}",
+      "networkBackendAllPorts": "với {hosts}, phạm vi này gồm mọi dịch vụ và cổng trên máy tính này hoặc tại địa chỉ đó",
       "noPermissions": "Không khai báo quyền nào"
     },
     "scan": {

@@ -614,6 +614,17 @@ describe('several workspaces in one window', () => {
     expect(around).toContain('[restore] project.peek returned nothing')
   })
 
+  it('brings the held workspaces panes back after a reload too', () => {
+    // A reload claims nothing from main (it hands its copy out once), yet the
+    // renderer's panes are gone all the same. Gated on a relaunch claim, the
+    // restore left every held-but-not-viewed workspace at 0 / 0 while its
+    // records were still on disk (plan_dfc9d6, "wsB shows 0/0").
+    const at = appSource.indexOf('takeRestoredAdoptedWorkspaces')
+    const around = appSource.slice(at, at + 1600)
+    expect(around).not.toContain('if (restored.length) {')
+    expect(around).toContain('for (const path of extraWorkspaces.value) {')
+  })
+
   it('still ties the history pane to the primary workspace', () => {
     // Deliberately NOT widened: spawn history follows the workspace the window
     // was opened with.

@@ -28,7 +28,10 @@ export function editorOpenParamsForAbsolutePath(params: Record<string, string>):
 }
 
 const fields = {
-  'ui.openPluginWindow': { contributionKey: 'string', path: 'string?', line: 'number?', grant: 'string?' },
+  'ui.openPluginWindow': {
+    contributionKey: 'string', path: 'string?', line: 'number?', grant: 'string?', sidebar: 'string?',
+    repositoryPath: 'string?', name: 'string?', staged: 'boolean?', commit: 'string?', base: 'string?', compare: 'string?',
+  },
   'ui.pickFile': { title: 'string?' },
   'ui.pickWorkspace': { defaultPath: 'string?' },
   'ui.resolvePath': { path: 'string', grant: 'string?' },
@@ -60,8 +63,16 @@ export function validateEditorNativeRequest(address: string, value: unknown): va
     (args.line === undefined || (Number.isInteger(args.line) && Number(args.line) >= 1)) &&
     (address !== 'ui.openPluginWindow' ||
       (typeof args.contributionKey === 'string' && args.contributionKey.length > 0 &&
-        (args.path !== undefined || (args.grant === undefined && args.line === undefined))))
+        // Without a path, a grant is a directory grant (ui.openEditorWindow's).
+        (args.path !== undefined || args.line === undefined) &&
+        (args.repositoryPath === undefined
+          ? GIT_TARGET_FIELDS.every((key) => args[key] === undefined)
+          : args.grant === undefined && args.line === undefined && args.sidebar === undefined)))
 }
+
+/** ui.openPluginWindow fields that only a Git target (`repositoryPath`) takes,
+ *  the ones ui.openGitWindow has. */
+const GIT_TARGET_FIELDS = ['name', 'staged', 'commit', 'base', 'compare'] as const
 
 export interface EditorNativeHost {
   openPluginWindow(args: {
@@ -69,6 +80,10 @@ export interface EditorNativeHost {
     workspacePath: string
     filePath?: string
     line?: number
+    sidebar?: string
+    /** A Git target: `workspacePath` is then the repository root and these
+     *  are what ui.openGitWindow passes for the same request. */
+    git?: { filepath?: string; name?: string; staged?: boolean; commit?: string; base?: string; compare?: string }
   }): Promise<EditorNativeResults['ui.openPluginWindow']>
   pickFile(title?: string): Promise<string | null>
   pickWorkspace(defaultPath?: string): Promise<string | null>
@@ -134,13 +149,30 @@ export class EditorNativeCapability {
     }
     switch (address) {
       case 'ui.openPluginWindow': {
+        if (args.repositoryPath !== undefined) {
+          // A Git target, checked as ui.openGitWindow checks it.
+          const root = repository()
+          if (args.path !== undefined && !isWorkspaceContainedPath(root, String(args.path))) throw new Error('Git file is outside the repository')
+          requireDispatch()
+          return this.host.openPluginWindow({
+            contributionKey: String(args.contributionKey),
+            workspacePath: root,
+            git: {
+              filepath: args.path as string | undefined, name: args.name as string | undefined,
+              staged: args.staged as boolean | undefined, commit: args.commit as string | undefined,
+              base: args.base as string | undefined, compare: args.compare as string | undefined,
+            },
+          })
+        }
         const filePath = args.path === undefined ? undefined : target()
+        const windowWorkspace = args.path === undefined ? workspace() : context.workspacePath
         requireDispatch()
         return this.host.openPluginWindow({
           contributionKey: String(args.contributionKey),
-          workspacePath: context.workspacePath,
+          workspacePath: windowWorkspace,
           ...(filePath === undefined ? {} : { filePath }),
           ...(args.line === undefined ? {} : { line: Number(args.line) }),
+          ...(args.sidebar === undefined ? {} : { sidebar: String(args.sidebar) }),
         })
       }
       case 'ui.resolvePath': return target()

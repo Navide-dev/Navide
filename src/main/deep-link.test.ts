@@ -24,12 +24,14 @@ import {
   registerDeepLinkIpc,
 } from './deep-link'
 import {
+  DEEP_LINK_DEV_FOLDER_CHANNEL,
   DEEP_LINK_OPEN_CHANNEL,
   DEEP_LINK_PUBLISH_CHANNEL,
   DEEP_LINK_READY_CHANNEL,
   MAX_DEEP_LINK_LENGTH,
   deepLinkFromArgv,
   parseDeepLink,
+  parseDevFolderDeepLink,
   parsePublishDeepLink,
 } from '../shared/deepLink'
 
@@ -415,5 +417,63 @@ describe('parsePublishDeepLink (navide-plugin publish --via-navide)', () => {
     router.handle('navide://publish?path=%2Ftmp%2Fx-1.0.0-universal.vsix')
     ready = true
     expect(router.ready(contents as never)).toEqual([{ kind: 'publish', path: '/tmp/x-1.0.0-universal.vsix', target: null }])
+  })
+})
+
+describe('parseDevFolderDeepLink (navide-plugin dev)', () => {
+  it('accepts navide://dev?path=<absolute folder>, decoded', () => {
+    expect(parseDevFolderDeepLink('navide://dev?path=%2Ftmp%2Fmy%20plugin')).toEqual({
+      ok: true,
+      target: { kind: 'dev-folder', path: '/tmp/my plugin' },
+    })
+    expect(parseDevFolderDeepLink('NAVIDE://DEV?path=C%3A%5Cdev%5Cplugin')).toEqual({
+      ok: true,
+      target: { kind: 'dev-folder', path: 'C:\\dev\\plugin' },
+    })
+  })
+
+  it.each([
+    ['no path', 'navide://dev?'],
+    ['relative path', 'navide://dev?path=plugin'],
+    ['network path (slashes)', 'navide://dev?path=%2F%2Fhost%2Fshare'],
+    ['network path (backslashes)', 'navide://dev?path=%5C%5Chost%5Cshare'],
+    ['two paths', 'navide://dev?path=%2Fa&path=%2Fb'],
+    ['extra parameter', 'navide://dev?path=%2Fa&consent=1'],
+    ['control character', 'navide://dev?path=%2Fa%0Ab'],
+    ['other host', 'navide://devx?path=%2Fa'],
+    ['raw space', 'navide://dev?path=/a b'],
+    ['too long', `navide://dev?path=%2F${'a'.repeat(4100)}`],
+  ])('rejects %s', (_label, url) => {
+    expect(parseDevFolderDeepLink(url).ok).toBe(false)
+  })
+
+  it('routes a dev link on its own channel, never as an extension or a publish form', () => {
+    const contents = fakeContents(9)
+    const router = createDeepLinkRouter({
+      pickTarget: () => contents as never,
+      reveal: () => {},
+      ensureWindow: () => {},
+      log: () => {},
+    })
+    router.ready(contents as never)
+    router.handle('navide://dev?path=%2Ftmp%2Fplugin')
+    expect(contents.sent).toEqual([[DEEP_LINK_DEV_FOLDER_CHANNEL, { kind: 'dev-folder', path: '/tmp/plugin' }]])
+    // A burst of the same link opens the consent once.
+    router.handle('navide://dev?path=%2Ftmp%2Fplugin')
+    expect(contents.sent).toHaveLength(1)
+  })
+
+  it('queues a dev link until a window is ready', () => {
+    const contents = fakeContents(10)
+    let ready = false
+    const router = createDeepLinkRouter({
+      pickTarget: () => (ready ? (contents as never) : null),
+      reveal: () => {},
+      ensureWindow: () => {},
+      log: () => {},
+    })
+    router.handle('navide://dev?path=%2Ftmp%2Fplugin')
+    ready = true
+    expect(router.ready(contents as never)).toEqual([{ kind: 'dev-folder', path: '/tmp/plugin' }])
   })
 })

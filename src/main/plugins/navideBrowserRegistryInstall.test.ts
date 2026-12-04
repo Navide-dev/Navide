@@ -334,7 +334,9 @@ describe('(b) agent tools of a registry-installed navide.browser', () => {
 })
 
 describe('(c) look-alikes do not get first-party treatment', () => {
-  it('acme.browser from the Registry goes the third-party path: switch and consent required, no web port', async () => {
+  // G8 (0.2.53): `web` is a public port, so a third-party package that
+  // declares it gets it, through the third-party gate and its own consent.
+  it('acme.browser from the Registry goes the third-party path: switch and consent required', async () => {
     register()
     const activation = await installFromRegistry('acme.browser')
     expect(firstPartyBackendLaunchSpec(activation)).toBeNull()
@@ -342,7 +344,7 @@ describe('(c) look-alikes do not get first-party treatment', () => {
     const spec = thirdPartyBackendLaunchSpec(activation)
     expect(spec).not.toBeNull()
     expect(isThirdPartyLaunchSpec(spec!)).toBe(true)
-    expect(spec!.approvedBridgePorts).not.toContain('web')
+    expect(spec!.approvedBridgePorts).toContain('web')
 
     const { host, sent } = agentToolsHost([], [spec!])
     await host.refresh()
@@ -485,12 +487,32 @@ describe('reserved navide.* rules stay as on main for everything else', () => {
     }
   })
 
-  it('a registry-installed reserved package that is not on the first-party list can be neither removed nor disabled', async () => {
+  // G8 (0.2.53): first-party is decided by source, not by a list of ids. A
+  // navide.* package with a backend from the Official Registry is Navide's
+  // own Marketplace package: the user who installed it may disable or remove it.
+  it('a registry-installed navide.* package with a backend is a Marketplace first-party package', async () => {
     register()
     await installFromRegistry('navide.spoof')
-    await expect(call('plugins:remove', { id: 'navide.spoof' })).rejects.toThrow(/cannot be removed/)
-    await expect(call('plugins:setDisabled', { id: 'navide.spoof', disabled: true })).rejects.toThrow(/cannot be disabled/)
-    expect(manager.canDisablePlugin('navide.spoof')).toBe(false)
+    expect(manager.canDisablePlugin('navide.spoof')).toBe(true)
+    await expect(call('plugins:setDisabled', { id: 'navide.spoof', disabled: true })).resolves.toBeDefined()
+    await expect(call('plugins:remove', { id: 'navide.spoof' })).resolves.toEqual({ ok: true })
+  })
+
+  // G8 lock: the source rule that lets a Marketplace navide.* package be
+  // disabled and removed never reaches the App's own plugins, even when one
+  // arrives from the Registry with a backend (the case the rule matches).
+  it('the bundled Git, Plans, Mini-IDE and Browser keep their disable and remove rules under the G8 source rule', async () => {
+    register(OFFICIAL_TRUST)
+    await installFromRegistry('navide.browser')
+    await installFromRegistry('navide.plans', browserPackage('navide.plans', 'navide', false))
+    await installFromRegistry('navide.spoof')
+    expect(manager.canDisablePlugin('navide.spoof')).toBe(true)
+    for (const id of ['navide.browser', 'navide.plans', 'navide.git', 'navide.mini-ide']) {
+      expect(manager.isMarketplaceFirstPartyPackage(id, 'official-registry', true), id).toBe(false)
+      expect(manager.canDisablePlugin(id, 'official-registry', true), id).toBe(false)
+      expect(manager.canDisablePlugin(id, 'factory-bundled', true), id).toBe(false)
+      await expect(call('plugins:remove', { id }), id).rejects.toThrow(/cannot be removed/)
+    }
   })
 
   it('a registry-installed navide.plans keeps its rules: not removable, not an installed-package switch', async () => {

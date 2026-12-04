@@ -15,6 +15,7 @@ import {
 import { guardKey, type GuardStore } from '../composables/useGuard'
 import { vendorRunsYolo } from '../lib/guardYolo'
 import { channelBotLabel, channelBotName, formatChannelIdentity } from '../lib/channelIdentity'
+import { channelPlatformLabel } from '../platform/channels'
 import { channelBotSearchFields, filterChannelEntries } from '../lib/channelSearch'
 import { useAgentMessaging } from '../composables/useAgentMessaging'
 import ChannelLinkGuide from './ChannelLinkGuide.vue'
@@ -97,7 +98,7 @@ const popStyle = ref<Record<string, string>>({})
 const unguardedYolo = ref(false)
 
 function platformName(platform: string): string {
-  return t(`channels.platform.${platform}`)
+  return channelPlatformLabel(t, platform)
 }
 
 function canCreate(platform: ChannelPlatform, account: string): boolean {

@@ -78,7 +78,7 @@ describe('App shell grid', () => {
   })
 
   it('drops the status bar row when the layout hides it', () => {
-    expect(appSource).toContain('<div v-if="shellLayout.chrome.statusbar" class="statusbar">')
+    expect(appSource).toContain('<div v-if="shellLayout.chrome.statusbar" ref="statusBarEl" class="statusbar"')
     expect(appSource).toContain("'--chrome-bottom': shellLayout.chrome.statusbar ? '24px' : '0px'")
   })
 })

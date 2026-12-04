@@ -28,7 +28,7 @@ V2_RESERVED_COMMAND_HEADS: frozenset[str] = frozenset({"workbench", "ui", "edito
 # src/main/plugins/pluginBackendSupervisor.ts); an agent tool forwarded to any
 # other name could never be served, so publish refuses it.
 _AGENT_TOOL_METHOD_RE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
-V2_SYSTEM_NAMESPACES: frozenset[str] = frozenset({"fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify"})
+V2_SYSTEM_NAMESPACES: frozenset[str] = frozenset({"fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share"})
 V2_SHELL_MODES: frozenset[str] = frozenset({"allowlist", "full"})
 MAX_EXTENSION_PACK_MEMBERS = 20
 # Manifest-level guard for recognizable source/script filenames. Proving that
@@ -136,6 +136,19 @@ class ManifestV2Receives(ManifestV2Model):
         return value
 
 
+class ManifestV2ViewSidebar(ManifestV2Model):
+    """0.2.53: a left view's own sidebar tab, ordered among plugin tabs only."""
+
+    pinned: bool | None = None
+    order: int | None = Field(default=None, ge=0, le=1000)
+
+
+class ManifestV2ViewLauncher(ManifestV2Model):
+    """0.2.53: whether the titlebar offers a button for a window view."""
+
+    titlebar: bool | None = None
+
+
 class ManifestV2View(ManifestV2Model):
     id: str = Field(pattern=r"^[a-z][a-z0-9-]*$")
     kind: Literal["custom"]
@@ -148,6 +161,8 @@ class ManifestV2View(ManifestV2Model):
     receives: ManifestV2Receives | None = None
     #: 0.2.40: the Host may open the view hidden to answer its agent tools.
     headless: bool | None = None
+    sidebar: ManifestV2ViewSidebar | None = None
+    launcher: ManifestV2ViewLauncher | None = None
 
     @field_validator("icon")
     @classmethod
@@ -180,6 +195,10 @@ class ManifestV2View(ManifestV2Model):
             raise ValueError("receives is only valid for a window view")
         if self.headless and self.location in ("window", "detail"):
             raise ValueError(f"headless is not valid for a {self.location} view")
+        if self.sidebar is not None and self.location != "left":
+            raise ValueError("sidebar is only valid for a left view")
+        if self.launcher is not None and self.location != "window":
+            raise ValueError("launcher is only valid for a window view")
         return self
 
 
@@ -321,6 +340,67 @@ class ManifestV2Contributes(ManifestV2Model):
         return self
 
 
+_CHANNEL_TEXT_RE = r"^[^\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]+$"
+CHANNEL_REQUIRED_METHODS = ("channel.start", "channel.stop", "channel.send")
+CHANNEL_REQUIRED_EVENTS = ("channel.inbound", "channel.status")
+
+
+class ManifestV2ChannelField(ManifestV2Model):
+    key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    label: str = Field(min_length=1, max_length=60, pattern=_CHANNEL_TEXT_RE)
+    secret: bool | None = None
+    optional: bool | None = None
+
+    @field_validator("key")
+    @classmethod
+    def _check_key(cls, value: str) -> str:
+        if value in ("account", "name", "secret_hint"):
+            raise ValueError("is a key Navide keeps for itself")
+        return value
+
+
+class ManifestV2ChannelCredential(ManifestV2Model):
+    fields: list[ManifestV2ChannelField] = Field(min_length=1, max_length=8)
+
+    @field_validator("fields")
+    @classmethod
+    def _check_unique(cls, value: list[ManifestV2ChannelField]) -> list[ManifestV2ChannelField]:
+        keys = [field.key for field in value]
+        if len(set(keys)) != len(keys):
+            raise ValueError("must contain unique keys")
+        return value
+
+
+class ManifestV2ChannelCapabilities(ManifestV2Model):
+    edit: bool | None = None
+    typing: bool | None = None
+
+
+class ManifestV2ChannelAdapter(ManifestV2Model):
+    """One chat platform the backend speaks (API 1.5.0, channelAdapters.ts)."""
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")
+    displayName: str = Field(min_length=1, max_length=40, pattern=_CHANNEL_TEXT_RE)
+    hosts: list[str] = Field(min_length=1, max_length=8)
+    textLimit: int | None = Field(default=None, ge=200, le=65536)
+    capabilities: ManifestV2ChannelCapabilities | None = None
+    credential: ManifestV2ChannelCredential
+
+    @field_validator("hosts")
+    @classmethod
+    def _check_hosts(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value) or any("*" in host or host != host.lower() for host in value):
+            raise ValueError("must contain unique lowercase hosts and no wildcard")
+        return value
+
+    @field_validator("textLimit", mode="before")
+    @classmethod
+    def _reject_bool_limit(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("must be an integer")
+        return value
+
+
 class ManifestV2Backend(ManifestV2Model):
     entry: str = Field(min_length=1)
     protocolVersion: Literal[1]
@@ -330,6 +410,23 @@ class ManifestV2Backend(ManifestV2Model):
     # Kept as plain JSON: every field rule is validate_agent_tools' (the
     # contract module, checked on the whole manifest in ManifestV2).
     agentTools: list[dict[str, Any]] | None = Field(default=None, min_length=1)
+    # First-party handoff only (Plan P5): the Host believes it only for a
+    # running navide.plans from the Official Registry or the App bundle.
+    provides: list[Literal["plans.provisioning", "plans.history"]] | None = Field(default=None, min_length=1)
+    # G8 (Navide 0.2.53+): a request to run outside the OS sandbox. Navide
+    # grants it only to a navide.* package from the Official Registry or the
+    # App bundle; any other package is accepted, warned about, and sandboxed.
+    sandbox: Literal["none"] | None = None
+    # API 1.5.0 / Navide 0.2.53+; cross-checked against methods, events and
+    # permissions.network in ManifestV2._check_channel_adapters.
+    channelAdapters: list[ManifestV2ChannelAdapter] | None = Field(default=None, min_length=1, max_length=4)
+
+    @field_validator("provides")
+    @classmethod
+    def _check_duties(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("must not repeat a duty")
+        return value
 
     @field_validator("methods", "events")
     @classmethod
@@ -404,11 +501,42 @@ _NETWORK_HOST_RE = re.compile(
 )
 
 
+_NETWORK_IPV4_RE = re.compile(
+    r"^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$"
+)
+
+
+def _unreachable_network_host(host: str) -> bool:
+    """A numeric last label other than a whole IPv4 address (``*.0.0.1``,
+    ``2130706433``: URL parsing turns those into an address) (C2, 0.2.53)."""
+    if re.search(r"(^|\.)\d+$", host) is None:
+        return False
+    return _NETWORK_IPV4_RE.fullmatch(host) is None
+
+
+def _link_local_network_host(host: str) -> bool:
+    """A link-local / cloud metadata IPv4 host: refused only with
+    ``backend: true`` (the backend's network port never reaches one); a
+    views-only declaration stays valid as before."""
+    return host.startswith("169.254.") and _NETWORK_IPV4_RE.fullmatch(host) is not None
+
+
 class ManifestV2Network(ManifestV2Model):
     """Hosts the package's views may connect to; enforced by the plugin
-    frame's connect-src on the App, disclosed here."""
+    frame's connect-src on the App, disclosed here. ``backend: true`` (API
+    1.5.0 / Navide 0.2.53+) lets the native backend reach the same hosts
+    through the Host's ``network`` bridge port."""
 
     hosts: list[str] = Field(min_length=1, max_length=32)
+    backend: Literal[True] | None = None
+
+    @field_validator("backend", mode="before")
+    @classmethod
+    def _check_backend(cls, value: Any) -> Any:
+        # Exactly JSON true: Literal[True] alone would also take 1.
+        if value is not None and value is not True:
+            raise ValueError("permissions.network.backend must be true when present")
+        return value
 
     @field_validator("hosts")
     @classmethod
@@ -420,7 +548,19 @@ class ManifestV2Network(ManifestV2Model):
                 "must contain lowercase DNS hosts such as api.example.com, optionally starting with *., "
                 "with no scheme, port or path"
             )
+        if any(_unreachable_network_host(host) for host in value):
+            raise ValueError(
+                "must not contain a numeric last label except a whole IPv4 address without a wildcard"
+            )
         return value
+
+    @model_validator(mode="after")
+    def _check_backend_link_local(self) -> "ManifestV2Network":
+        if self.backend and any(_link_local_network_host(host) for host in self.hosts):
+            raise ValueError(
+                "permissions.network.hosts must not contain a link-local (169.254.0.0/16) address with backend: true"
+            )
+        return self
 
 
 AGENT_EVENTS = (
@@ -460,8 +600,8 @@ class ManifestV2Permissions(ManifestV2Model):
     ``permissions.shell`` keeps comparing a mode string.
     """
 
-    system: list[Literal["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify"]] | None = Field(
-        default=None, min_length=1, max_length=7
+    system: list[Literal["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share"]] | None = Field(
+        default=None, min_length=1, max_length=10
     )
     shell: Literal["allowlist", "full"] | None = None
     shellExecutables: list[str] | None = Field(default=None, min_length=1, max_length=32)
@@ -541,6 +681,14 @@ class ManifestV2Permissions(ManifestV2Model):
         return value
 
 
+#: Longest ``agentInstructions`` (Host twin: AGENT_INSTRUCTIONS_MAX_LENGTH).
+AGENT_INSTRUCTIONS_MAX_LENGTH = 4000
+_AGENT_INSTRUCTIONS_FORBIDDEN = re.compile(
+    "[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029"
+    "\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff\U000e0000-\U000e007f]"
+)
+
+
 class ManifestV2(ManifestV2Model):
     schemaVersion: Literal[2]
     apiVersion: str = Field(pattern=r"^[~^]?\d+\.\d+\.\d+$")
@@ -551,6 +699,9 @@ class ManifestV2(ManifestV2Model):
     engines: ManifestV2Engines | None = None
     permissions: ManifestV2Permissions
     marketplace: ManifestV2Marketplace
+    agentInstructions: str | None = None
+    """0.2.53: plain text for AI agents, appended to the Navide MCP server
+    instructions under a label naming the plugin while it is enabled."""
     contributes: ManifestV2Contributes | None = None
     backend: ManifestV2Backend | None = None
     extensionPack: list[str] | None = Field(
@@ -606,12 +757,38 @@ class ManifestV2(ManifestV2Model):
         return value
 
     @model_validator(mode="after")
+    def _check_backend_sandbox_engines(self) -> "ManifestV2":
+        # G8: refused at publish so an older App is never offered it.
+        if self.backend is not None and self.backend.sandbox is not None:
+            from .native_backend import backend_sandbox_problem
+
+            problem = backend_sandbox_problem(self.engines.navide if self.engines else None)
+            if problem:
+                raise ValueError(problem)
+        return self
+
+    @field_validator("agentInstructions")
+    @classmethod
+    def _check_agent_instructions(cls, value: str | None) -> str | None:
+        # Length in UTF-16 code units, as the Host counts it.
+        if value is not None and (
+            value.strip() == ""
+            or len(value.encode("utf-16-le", "surrogatepass")) // 2 > AGENT_INSTRUCTIONS_MAX_LENGTH
+            or _AGENT_INSTRUCTIONS_FORBIDDEN.search(value)
+        ):
+            raise ValueError(
+                f"agentInstructions must be non-empty plain text of at most {AGENT_INSTRUCTIONS_MAX_LENGTH} "
+                "characters with no control characters (line feed and tab excepted) and no invisible characters"
+            )
+        return value
+
+    @model_validator(mode="after")
     def _check_runtime_surface(self) -> ManifestV2:
         if self.extensionPack is not None:
             if self.id in self.extensionPack:
                 raise ValueError("extensionPack must not list the pack itself")
-            if self.contributes is not None or self.backend is not None:
-                raise ValueError("an extension pack must not declare contributes or backend")
+            if self.contributes is not None or self.backend is not None or self.agentInstructions is not None:
+                raise ValueError("an extension pack must not declare contributes, backend or agentInstructions")
             if (
                 self.permissions.system is not None
                 or self.permissions.shell is not None
@@ -623,10 +800,13 @@ class ManifestV2(ManifestV2Model):
                 raise ValueError("an extension pack must not request permissions")
         elif self.contributes is None and self.backend is None:
             raise ValueError("manifest must declare contributes or backend")
+        if self.permissions.network is not None and self.permissions.network.backend and self.backend is None:
+            raise ValueError("permissions.network.backend needs a backend")
         if self.publisher != self.namespace:
             raise ValueError("publisher must match id namespace")
         self._check_commands()
         self._check_contributed_extras()
+        self._check_channel_adapters()
         return self
 
     def _check_contributed_extras(self) -> None:
@@ -655,6 +835,35 @@ class ManifestV2(ManifestV2Model):
             for index, entry in enumerate(getattr(contributes, field) or []):
                 if entry.command not in commands:
                     raise ValueError(f"contributes.{field}[{index}].command {entry.command!r} is not one of contributes.commands")
+
+    def _check_channel_adapters(self) -> None:
+        adapters = self.backend.channelAdapters if self.backend is not None else None
+        if not adapters:
+            return
+        network = self.permissions.network
+        if network is None or getattr(network, "backend", None) is not True:
+            raise ValueError("backend.channelAdapters needs permissions.network.backend: true")
+        methods = set(self.backend.methods or [])
+        events = set(self.backend.events or [])
+        for name in CHANNEL_REQUIRED_METHODS:
+            if name not in methods:
+                raise ValueError(f"backend.channelAdapters needs {name!r} in backend.methods")
+        for name in CHANNEL_REQUIRED_EVENTS:
+            if name not in events:
+                raise ValueError(f"backend.channelAdapters needs {name!r} in backend.events")
+        declared = set(network.hosts)
+        ids: set[str] = set()
+        for index, adapter in enumerate(adapters):
+            if adapter.id in ids:
+                raise ValueError(f"backend.channelAdapters[{index}].id {adapter.id!r} is repeated")
+            ids.add(adapter.id)
+            for host in adapter.hosts:
+                if host not in declared:
+                    raise ValueError(f"backend.channelAdapters[{index}].hosts {host!r} is not in permissions.network.hosts")
+            caps = adapter.capabilities
+            for flag, method in (("edit", "channel.edit"), ("typing", "channel.typing")):
+                if caps is not None and getattr(caps, flag) is True and method not in methods:
+                    raise ValueError(f"backend.channelAdapters[{index}].capabilities.{flag} needs {method!r} in backend.methods")
 
     def _check_commands(self) -> None:
         contributes = self.contributes
