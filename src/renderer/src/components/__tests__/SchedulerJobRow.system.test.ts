@@ -84,7 +84,7 @@ describe('SchedulerJobRow – system jobs are read-only', () => {
   afterEach(() => wrapper?.unmount())
 
   it('shows a lock and the 系統 tag, and no edit / toggle / run / adopt / keep / retarget / repair', async () => {
-    wrapper = mountRow(systemJob({ owner: { kind: 'system', feature: 'evolve', workspace: WS, expires_at: 1 } }))
+    wrapper = mountRow(systemJob({ owner: { kind: 'system', feature: 'evolve', workspace: WS } }))
     await flushPromises()
     expect(wrapper.find('[data-test="lock"]').exists()).toBe(true)
     expect(wrapper.get('[data-test="system-tag"]').text()).toBe('系統')
@@ -160,7 +160,7 @@ describe('SchedulerJobRow – system jobs are read-only', () => {
         expect(api.isSystem(job)).toBe(true)
         expect(api.systemWorkspace(job)).toBe(WS)
         expect(api.ownerLabel(job)).toBe('')
-        expect(api.expiryLabel(job)).toBe('')
+        expect(api.untilLabel(job)).toBe('')
         return () => h('div')
       },
     })

@@ -8119,13 +8119,11 @@
       "all-off-restart": "Ein bereits laufender Bereich behält den Kanal, mit dem er gestartet wurde, bis er neu gestartet wird."
     },
     "scheduler": {
-      "hint": "Wie oft geplante Aufträge pro Tag laufen. Die Standardwerte sind die, die Navide schon immer verwendet hat.",
+      "hint": "Wie oft geplante Aufträge höchstens pro Tag laufen. Standardmäßig ohne Grenze.",
       "per-job": "Ausführungen pro Tag je Auftrag",
       "per-job-hint": "Für Aufträge ohne eigene Tagesanzahl.",
       "agent-job": "Ausführungen pro Tag je Agent-Auftrag",
       "agent-job-hint": "Wie oft ein einzelner von einem Agenten erstellter Auftrag höchstens pro Tag läuft.",
-      "agent-total": "Ausführungen pro Tag über alle Agent-Aufträge",
-      "agent-total-hint": "Alle von Agenten erstellten Aufträge zusammen. Ein Lauf, dessen Ziel-CLI kein Kontingent mehr hat, wird weiterhin übersprungen.",
       "no-cap": "Ohne Obergrenze",
       "save-failed": "Die Zeitplan-Einstellung konnte nicht gespeichert werden"
     },
@@ -9807,6 +9805,7 @@
     "weekly-at": "Jeden {days} um {time}",
     "day-separator": ", ",
     "once-at": "Einmalig: {time}",
+    "until": "Endet {time}",
     "once-done": "Erledigt (einmal ausgeführt)",
     "skip": {
       "no_window": "Übersprungen: kein Fenster",
@@ -9816,6 +9815,8 @@
       "missed": "Übersprungen: Termin verpasst",
       "interrupted": "Übersprungen: unterbrochen",
       "budget_global": "Übersprungen: Tageskontingent der Agents aufgebraucht",
+      "runaway": "Angehalten: viel öfter gestartet als geplant, läuft bald von selbst weiter",
+      "ended": "Beendet: Die Endzeit ist erreicht",
       "deferred_resource": "Verschoben: Arbeitsspeicher kritisch, läuft nach Erholung",
       "expired": "Abgelaufen: Agent-Auftrag seit 7 Tagen nicht erneuert",
       "unknown": "Übersprungen",
@@ -9869,6 +9870,10 @@
       "err-tz": "Ungültige Zeitzone (verwenden Sie einen IANA-Namen wie Europe/Berlin)",
       "err-days": "Wählen Sie mindestens einen Tag",
       "err-once": "Wählen Sie ein Datum und eine Uhrzeit in der Zukunft",
+      "err-until": "Wählen Sie ein Datum und eine Uhrzeit in der Zukunft",
+      "until": "Endzeit",
+      "until-clear": "Entfernen",
+      "until-hint": "Der Auftrag schaltet sich zu diesem Zeitpunkt aus und bleibt in der Liste. Leer lassen, damit er weiterläuft.",
       "err-workspace": "Wählen Sie einen Arbeitsbereich",
       "err-target": "Wählen Sie einen Zielbereich",
       "err-text": "Geben Sie eine Anweisung ein",
@@ -9888,15 +9893,11 @@
       "gone": "Ersteller geschlossen",
       "gone-title": "Der Bereich, der diesen Auftrag erstellt hat, ist geschlossen; Agents können ihn jetzt nur noch lesen, und Sie verwalten ihn",
       "adopt": "Übernehmen",
-      "expires-in": "Läuft in {n} T. ab",
-      "expires-title": "Ein periodischer Auftrag eines Agent deaktiviert sich 7 Tage nach dem letzten Speichern oder Aktivieren selbst",
-      "keep": "Behalten",
       "updated-by": "Zuletzt geändert von {name}"
     },
     "limit": {
-      "meter": "Aktivierte Agent-Aufträge {n}/{max} · Ausführungen heute {runs}/{runsMax}",
-      "enabled-full": "Agents haben das Limit für aktivierte Aufträge erreicht ({n}/{max}) und können keine weiteren hinzufügen oder aktivieren; Ihre eigenen Aufträge sind nicht betroffen",
-      "runs-full": "Agent-Aufträge haben die heutigen Ausführungen aufgebraucht ({runs}/{max}); ihre restlichen Termine werden bis morgen übersprungen"
+      "meter": "Aktivierte Agent-Aufträge {n}",
+      "create-burst": "{name} hat in 10 Minuten {n} Aufträge erstellt ({time})"
     }
   },
   "turn-stats": {

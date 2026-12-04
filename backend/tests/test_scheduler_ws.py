@@ -87,8 +87,10 @@ def changed(events: list) -> list:
 
 
 async def test_all_handlers_are_registered() -> None:
-    for name in ("list", "upsert", "remove", "set_enabled", "run_now", "runs", "adopt", "keep"):
+    for name in ("list", "upsert", "remove", "set_enabled", "run_now", "runs", "adopt"):
         assert ws_handlers.lookup(f"scheduler.{name}") is not None
+    # Jobs no longer expire by age, so there is nothing to keep.
+    assert ws_handlers.lookup("scheduler.keep") is None
 
 
 async def test_list(wired) -> None:
@@ -189,25 +191,14 @@ async def test_adopt_makes_a_job_the_users(wired) -> None:
     assert (await call(session, "scheduler.adopt", {"id": "nope"}))["payload"]["ok"] is False
 
 
-async def test_keep_stops_an_agent_job_from_expiring(wired) -> None:
-    session = _Session()
-    job = await create(session)
-    await wired["service"].store.put_job({**job, "owner": {"kind": "external", "expires_at": 5}})
-    wired["events"].clear()
-    assert (await call(session, "scheduler.keep", {}))["error"]["code"] == "BAD_REQUEST"
-    reply = await call(session, "scheduler.keep", {"id": job["id"]})
-    assert reply["payload"]["job"]["owner"] == {"kind": "external", "expires_at": None}
-    assert changed(wired["events"])[0][1] is session
-
-
 async def test_settings_get_and_set(wired) -> None:
     session = _Session()
     reply = await call(session, "scheduler.settings.get", {})
     assert reply["payload"] == {"ok": True, "settings": {
-        "max_runs_per_day": 24, "agent_max_runs_per_day": 288, "agent_runs_per_day": 300,
+        "max_runs_per_day": None, "agent_max_runs_per_day": None,
     }}
-    reply = await call(session, "scheduler.settings.set", {"settings": {"agent_runs_per_day": None}})
-    assert reply["payload"]["settings"]["agent_runs_per_day"] is None
+    reply = await call(session, "scheduler.settings.set", {"settings": {"agent_max_runs_per_day": 50}})
+    assert reply["payload"]["settings"]["agent_max_runs_per_day"] == 50
     assert len(changed(wired["events"])) == 1
     reply = await call(session, "scheduler.settings.set", {"settings": {"max_runs_per_day": 0}})
     assert reply["ok"] is False and reply["error"]["code"] == "BAD_REQUEST"

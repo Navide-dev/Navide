@@ -10488,9 +10488,10 @@ async def scheduler_list(
     or {kind: "external"}), and `owner_gone` is true when the creating pane is
     gone — such a job is the user's to change now. `limits` reports the agent
     limits (see scheduler_upsert, LIMITS) and how much of them is in use:
-    yours_enabled, agent_enabled, agent_runs_today. The daily run counts in it
-    (max_runs_per_day, agent_max_runs_per_day, agent_runs_per_day) are the
-    user's current settings; null means the user set none.
+    yours_enabled, agent_enabled, agent_create_bursts (recent creation bursts,
+    {owner, count, at}). The daily run counts in it
+    (max_runs_per_day, agent_max_runs_per_day) are the user's current
+    settings; null, the default, means none.
 
     A pane sees a job aimed at another workspace as metadata only, marked
     `redacted: true`: its action keeps just kind and workspace (no text, pane
@@ -10537,22 +10538,27 @@ async def scheduler_list(
 
 @server.tool()
 async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
-    """Create a scheduled job, or update one (pass its `id`). Returns {ok, job}.
+    """Create a scheduled job, or update one (pass its `id`). Returns {ok, job},
+    plus `advisory` when your repeating job has no end (it is saved anyway).
+
+    GIVE A REPEATING JOB AN END. A watch, a reminder series or any job meant
+    for a while should carry schedule.until; it is then disabled by itself
+    when that time passes (state.disabled_reason "ended") and kept listed.
 
     A job wakes a CLI pane on a timetable and sends it an instruction. It fires
     ONLY WHILE NAVIDE IS RUNNING: a slot missed while the app was closed is run
     once on the next start (catch_up "once") or dropped (catch_up "skip").
 
     UNATTENDED RUNS SPEND QUOTA. Every run is a turn the target agent pays for,
-    with nobody watching. Each job runs at most max_runs_per_day times a day
-    (its own policy value, else the user's setting — 24 unless changed; see
+    with nobody watching. A job runs at most max_runs_per_day times a day only
+    when its policy or the user's setting names one (none by default; see
     scheduler_list limits), a run whose target CLI is marked out of quota is
     skipped, and failures back
     off 30s → 1m → 5m → 15m → 60m. Pick the slowest schedule that does the job.
 
     Skips are not errors: "no_window" (no Navide window open), "busy" (this
     job's previous message is still queued at the pane), "budget" (daily cap or
-    quota), "budget_global" (agent jobs' daily total), "expired" (see LIMITS),
+    quota), "runaway" (see LIMITS), "ended" (schedule.until passed),
     "target_gone" (pane_id no longer names a pane). A message to a pane
     that is mid-turn is queued by the normal delivery path and runs as "ok".
 
@@ -10571,17 +10577,18 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
     answers code "SCHEDULER_CROSS_WORKSPACE"); a caller with no pane identity
     has no own workspace and is not limited this way.
 
-    LIMITS on agents' jobs (the user's own jobs have none): at most 10 enabled
-    jobs of yours and 100 enabled agent jobs in all; every_ms at least 300000
-    (5 minutes); and two daily run counts the user sets in Settings →
-    Scheduler, 288 and 300 unless changed, either of which may be off
-    (scheduler_list `limits` has the current values, null when off): runs a
-    day for one job (agent_max_runs_per_day — also the most max_runs_per_day
-    may be), and runs a day across all agent jobs (agent_runs_per_day, your
-    run_now included) — past that a slot is skipped as "budget_global". A
-    periodic job of yours disables itself 7 days after you
-    last saved or enabled it (skip reason "expired"; the user can keep it), so
-    save or re-enable it to keep it going. A finished once job of yours is
+    LIMITS on agents' jobs (the user's own jobs have none): no cap on how many
+    you keep enabled; every_ms at least 300000
+    (5 minutes); runs a day for one job only if the user sets
+    agent_max_runs_per_day in Settings → Scheduler (off by default;
+    scheduler_list `limits` has it — also the most max_runs_per_day may be).
+    There is no daily total across jobs. A job that starts far more often than
+    its schedule within 10 minutes (say, run_now in a loop) is held for 30
+    minutes — skip reason "runaway", run_now answers limit "runaway" — and
+    you are told; your other jobs keep running. Creating more than 20 jobs in
+    10 minutes (deleting and re-creating included) is never refused, but you
+    are told and the user sees it. A job does not expire by age; set
+    schedule.until for an end. A finished once job of yours is
     deleted 30 days after it ran. A limit answers {ok: false, code:
     "SCHEDULER_LIMIT", limit, max, used, error}; `max` is the bound (the
     minimum, for "min_every_ms").
@@ -10609,6 +10616,11 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
         {kind: "once",   at_ms}                  one run at that moment (at most 1 min
                                                  in the past, at most 10 years ahead)
         {kind: "once",   in_ms}                  shorthand: saved as at_ms = now + in_ms
+        every / daily / weekly also take an optional until: an ISO 8601 time
+        ("2026-12-31T18:00:00+08:00") or date ("2026-12-31" = the end of that
+        day), read in tz when it has no offset. Saved as until_ms and listed
+        as both; at that time the job is disabled ("ended"), not deleted. Left
+        out on an update, the stored end stays; null clears it.
       action — {kind: "message", workspace, pane_id?, pane_name?, text}: wake that
         CLI pane (a closed-idle restore placeholder is opened first) and send
         `text`, exactly as cli_send(open_target=True) would. At least one of
@@ -10633,7 +10645,7 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
         default workspace is its own.
       policy — optional {catch_up: "once" | "skip", max_runs_per_day, timeout_s,
         heavy}; defaults "once" and 1800; with no max_runs_per_day (or null, on
-        an update) the job follows the user's setting. heavy: true marks a job
+        an update) the job follows the user's setting (no cap by default). heavy: true marks a job
         that loads the machine (a pipeline, a batch run): while memory is
         critical its scheduled run waits (last_skip_reason "deferred_resource")
         and runs once memory recovers; run_now never waits. Off by default.

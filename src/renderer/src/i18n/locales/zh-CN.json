@@ -8119,13 +8119,11 @@
       "all-off-restart": "已经开着的分格会保留原本的通道，直到重新启动。"
     },
     "scheduler": {
-      "hint": "调度工作每天运行几次。默认值与 Navide 一直以来的做法相同。",
+      "hint": "计划任务每天最多运行几次。默认不限制。",
       "per-job": "每个调度工作每天最多几次",
       "per-job-hint": "调度工作没有自己设置每日次数时，按这个值。",
       "agent-job": "agent 创建的单个调度工作每天最多几次",
       "agent-job-hint": "由 agent 创建的任一调度工作，一天最多运行的次数。",
-      "agent-total": "agent 创建的所有调度工作每天合计最多几次",
-      "agent-total-hint": "所有由 agent 创建的调度工作合计。目标 CLI 额度用完时，那一次仍会跳过。",
       "no-cap": "不限",
       "save-failed": "调度设置未能保存"
     },
@@ -9807,6 +9805,7 @@
     "weekly-at": "每{days} {time}",
     "day-separator": "、",
     "once-at": "一次：{time}",
+    "until": "{time} 结束",
     "once-done": "已运行（一次）",
     "skip": {
       "no_window": "略过：无窗口",
@@ -9816,6 +9815,8 @@
       "missed": "略过：错过时段",
       "interrupted": "略过：运行中断",
       "budget_global": "略过：agent 每日总量已满",
+      "runaway": "暂停：触发次数远超计划，稍后自动恢复",
+      "ended": "已结束：到了设定的结束时间",
       "deferred_resource": "因资源延后：内存吃紧，恢复后补跑",
       "expired": "已过期：agent job 7 天未更新",
       "unknown": "略过",
@@ -9869,6 +9870,10 @@
       "err-tz": "无效的时区（请用 IANA 名称，例如 Asia/Taipei）",
       "err-days": "至少选一天",
       "err-once": "请选择未来的日期与时间",
+      "err-until": "请选择未来的日期与时间",
+      "until": "结束时间",
+      "until-clear": "清除",
+      "until-hint": "到这个时间会自动停用，计划任务仍保留在列表里。留空就一直运行。",
       "err-workspace": "请选择工作区",
       "err-target": "请选择目标分格",
       "err-text": "请输入指令内容",
@@ -9888,15 +9893,11 @@
       "gone": "创建者已关闭",
       "gone-title": "创建这个 job 的分格已关闭；agent 现在只能读取，由你管理",
       "adopt": "改为我的",
-      "expires-in": "{n} 天后过期",
-      "expires-title": "agent 创建的周期 job 会在最后一次保存或激活的 7 天后自动禁用",
-      "keep": "保留",
       "updated-by": "最后由 {name} 修改"
     },
     "limit": {
-      "meter": "agent 激活中 {n}/{max} · 今日运行 {runs}/{runsMax}",
-      "enabled-full": "agent 的激活中 job 已达上限（{n}/{max}），agent 无法再添加或激活；你的 job 不受影响",
-      "runs-full": "agent job 今日运行已达上限（{runs}/{max}），其余时段会略过到明天"
+      "meter": "agent 激活中 {n}",
+      "create-burst": "{name} 在 10 分钟内创建了 {n} 个计划任务（{time}）"
     }
   },
   "turn-stats": {

@@ -29,7 +29,7 @@ const target = computed(() => props.api.targetLabel(props.job))
 const desc = computed(() => describeSchedule(props.job.schedule, tr, props.job.state))
 const owner = computed(() => props.api.creatorLabel(props.job))
 const startsPipeline = computed(() => props.job.action.kind === 'pipeline_start')
-const expiry = computed(() => props.api.expiryLabel(props.job))
+const until = computed(() => props.api.untilLabel(props.job))
 const updatedBy = computed(() => props.api.updatedByLabel(props.job))
 const system = computed(() => props.api.isSystem(props.job))
 const name = computed(() => props.api.displayName(props.job))
@@ -81,12 +81,7 @@ function manage(): void {
           {{ t('scheduler.owner.adopt') }}
         </button>
       </span>
-      <span v-if="expiry && !system" class="sj-claim sj-expiry" data-test="expiry" :title="t('scheduler.owner.expires-title')">
-        {{ expiry }}
-        <button class="sj-claim-btn" data-test="keep" :disabled="busy" @click="api.claim(job, 'keep')">
-          {{ t('scheduler.owner.keep') }}
-        </button>
-      </span>
+      <span v-if="until" class="sj-claim sj-until" v-truncate data-test="until">{{ until }}</span>
       <span class="sj-src">Navide</span>
       <button v-if="system" class="sj-manage" data-test="manage" :title="job.action.workspace" @click="manage">
         {{ t('scheduler.system.manage') }}

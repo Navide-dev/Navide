@@ -8119,13 +8119,11 @@
       "all-off-restart": "Un pane déjà en cours garde le canal avec lequel il a démarré jusqu’à son redémarrage."
     },
     "scheduler": {
-      "hint": "Combien de fois par jour les tâches planifiées s’exécutent. Les valeurs par défaut sont celles que Navide a toujours utilisées.",
+      "hint": "Nombre maximal d’exécutions par jour des tâches planifiées. Aucune limite par défaut.",
       "per-job": "Exécutions par jour et par tâche",
       "per-job-hint": "Pour les tâches qui ne fixent pas leur propre nombre quotidien.",
       "agent-job": "Exécutions par jour par tâche d’agent",
       "agent-job-hint": "Le nombre maximal d’exécutions par jour d’une tâche créée par un agent.",
-      "agent-total": "Exécutions par jour pour l’ensemble des tâches d’agents",
-      "agent-total-hint": "Toutes les tâches créées par des agents, additionnées. Une exécution dont la CLI cible n’a plus de quota reste ignorée.",
       "no-cap": "Sans plafond",
       "save-failed": "Impossible d’enregistrer le réglage du planificateur"
     },
@@ -9807,6 +9805,7 @@
     "weekly-at": "Chaque {days} à {time}",
     "day-separator": ", ",
     "once-at": "Une fois : {time}",
+    "until": "Se termine {time}",
     "once-done": "Terminée (exécutée une fois)",
     "skip": {
       "no_window": "Ignorée : aucune fenêtre",
@@ -9816,6 +9815,8 @@
       "missed": "Ignorée : créneau manqué",
       "interrupted": "Ignorée : interrompue",
       "budget_global": "Ignorée : total quotidien des agents épuisé",
+      "runaway": "En pause : lancée bien plus souvent que prévu, reprend d’elle-même sous peu",
+      "ended": "Terminée : son heure de fin est passée",
       "deferred_resource": "Reportée : mémoire critique, s'exécute dès le retour à la normale",
       "expired": "Expirée : tâche d’agent non renouvelée depuis 7 jours",
       "unknown": "Ignorée",
@@ -9869,6 +9870,10 @@
       "err-tz": "Fuseau horaire non valide (utilisez un nom IANA comme Europe/Paris).",
       "err-days": "Choisissez au moins un jour.",
       "err-once": "Choisissez une date et une heure dans le futur.",
+      "err-until": "Choisissez une date et une heure dans le futur.",
+      "until": "Heure de fin",
+      "until-clear": "Effacer",
+      "until-hint": "La tâche se désactive d’elle-même à cette heure et reste dans la liste. Laissez vide pour qu’elle continue.",
       "err-workspace": "Choisissez un espace de travail.",
       "err-target": "Choisissez un pane cible.",
       "err-text": "Saisissez une instruction.",
@@ -9888,15 +9893,11 @@
       "gone": "Créateur fermé",
       "gone-title": "Le pane qui a créé cette tâche est fermé ; les agents peuvent seulement la lire désormais, et c’est à vous de la gérer",
       "adopt": "Me l’approprier",
-      "expires-in": "Expire dans {n} j",
-      "expires-title": "La tâche périodique d’un agent se désactive 7 jours après son dernier enregistrement ou sa dernière activation",
-      "keep": "Conserver",
       "updated-by": "Dernière modification par {name}"
     },
     "limit": {
-      "meter": "Tâches d’agent activées {n}/{max} · exécutions aujourd’hui {runs}/{runsMax}",
-      "enabled-full": "Les agents ont atteint la limite de tâches activées ({n}/{max}) et ne peuvent plus en ajouter ni en activer ; vos propres tâches ne sont pas concernées",
-      "runs-full": "Les tâches d’agent ont utilisé les exécutions du jour ({runs}/{max}) ; leurs créneaux restants sont ignorés jusqu’à demain"
+      "meter": "Tâches d’agent activées {n}",
+      "create-burst": "{name} a créé {n} tâches en 10 minutes ({time})"
     }
   },
   "turn-stats": {

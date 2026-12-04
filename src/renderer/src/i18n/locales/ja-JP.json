@@ -8119,13 +8119,11 @@
       "all-off-restart": "実行中のペインは、再起動するまで起動時のチャネルを保持します。"
     },
     "scheduler": {
-      "hint": "スケジュールジョブを 1 日に何回実行するか。既定値は Navide がこれまで使ってきた値です。",
+      "hint": "スケジュールジョブを 1 日に何回まで実行するか。既定では制限しません。",
       "per-job": "ジョブごとの 1 日の実行回数",
       "per-job-hint": "1 日の回数を個別に設定していないジョブに使われます。",
       "agent-job": "agent のジョブ 1 つあたりの 1 日の実行回数",
       "agent-job-hint": "agent が作成したジョブ 1 つが 1 日に実行される最大回数です。",
-      "agent-total": "agent のジョブ全体の 1 日の実行回数",
-      "agent-total-hint": "agent が作成したすべてのジョブの合計です。対象 CLI のクォータが尽きている回は引き続きスキップされます。",
       "no-cap": "無制限",
       "save-failed": "スケジュールの設定を保存できませんでした"
     },
@@ -9807,6 +9805,7 @@
     "weekly-at": "毎週 {days} {time}",
     "day-separator": "・",
     "once-at": "1 回：{time}",
+    "until": "{time} に終了",
     "once-done": "実行済み（1 回）",
     "skip": {
       "no_window": "スキップ：ウィンドウなし",
@@ -9816,6 +9815,8 @@
       "missed": "スキップ：時刻を逃した",
       "interrupted": "スキップ：中断",
       "budget_global": "スキップ：agent の 1 日の合計に到達",
+      "runaway": "一時停止：予定を大きく超えて起動したため、しばらくすると自動で再開します",
+      "ended": "終了：設定した終了日時を過ぎました",
       "deferred_resource": "リソースのため延期：メモリが逼迫、回復後に実行",
       "expired": "期限切れ：agent のジョブが 7 日間更新されていません",
       "unknown": "スキップ",
@@ -9869,6 +9870,10 @@
       "err-tz": "無効なタイムゾーンです（Asia/Taipei などの IANA 名）",
       "err-days": "少なくとも 1 日選んでください",
       "err-once": "未来の日時を選んでください",
+      "err-until": "未来の日時を選んでください",
+      "until": "終了日時",
+      "until-clear": "クリア",
+      "until-hint": "この日時になると自動で無効になり、一覧には残ります。空欄なら実行を続けます。",
       "err-workspace": "workspace を選択してください",
       "err-target": "対象 pane を選択してください",
       "err-text": "指示内容を入力してください",
@@ -9888,15 +9893,11 @@
       "gone": "作成者は終了済み",
       "gone-title": "このジョブを作成した pane は閉じられました。agent は読み取りのみで、管理はあなたが行います",
       "adopt": "自分のものにする",
-      "expires-in": "{n} 日後に期限切れ",
-      "expires-title": "agent が作成した定期ジョブは、最後に保存または有効化してから 7 日後に自動で無効になります",
-      "keep": "保持",
       "updated-by": "最終変更：{name}"
     },
     "limit": {
-      "meter": "agent 有効 {n}/{max} · 本日の実行 {runs}/{runsMax}",
-      "enabled-full": "agent の有効なジョブが上限（{n}/{max}）に達したため、agent は追加や有効化ができません。あなたのジョブには影響しません",
-      "runs-full": "agent のジョブは本日の実行上限（{runs}/{max}）に達しました。残りの時間枠は明日までスキップされます"
+      "meter": "agent 有効 {n}",
+      "create-burst": "{name} が 10 分間に {n} 件のジョブを作成しました（{time}）"
     }
   },
   "turn-stats": {

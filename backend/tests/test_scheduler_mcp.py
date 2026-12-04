@@ -96,7 +96,7 @@ async def test_tools_are_registered_with_their_arguments() -> None:
     for name, args in expected.items():
         assert name in tools, name
         assert set(tools[name].inputSchema.get("properties") or {}) == args
-    assert "24" in (tools["scheduler_upsert"].description or "")
+    assert "runaway" in (tools["scheduler_upsert"].description or "")
 
 
 async def test_tools_drive_the_same_service_and_announce_changes(wired) -> None:

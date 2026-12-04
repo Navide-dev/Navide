@@ -32,7 +32,6 @@ import {
  *  ignored while the backend is still waking the pane (NT-ClawLaunch's rule). */
 const GRACE_MS = 60_000
 const RPC_TIMEOUT_MS = 15_000
-const DAY_MS = 86_400_000
 
 export type Light = 'running' | 'off' | 'err' | 'skip' | 'ok' | 'new'
 
@@ -165,43 +164,32 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
     return isAgent(job.updated_by) ? t('scheduler.owner.updated-by', { name: whoLabel(job.updated_by as JobOwner) }) : ''
   }
 
-  /** '' unless this is an enabled agent job that will expire. */
-  function expiryLabel(job: SchedulerJob): string {
-    const at = job.owner?.expires_at
-    if (!job.enabled || !isAgent(job.owner) || typeof at !== 'number') return ''
-    return t('scheduler.owner.expires-in', { n: Math.max(0, Math.ceil((at - now.value) / DAY_MS)) })
+  /** '' unless the job has an end (schedule.until). */
+  function untilLabel(job: SchedulerJob): string {
+    const until = job.schedule.kind === 'once' ? undefined : job.schedule.until_ms
+    if (typeof until !== 'number') return ''
+    return t('scheduler.until', { time: new Date(until).toLocaleString() })
   }
 
   const agentEnabled = computed(() => jobs.value.filter((j) => j.enabled && isAgent(j.owner)).length)
 
-  /** One-line notices for the panel: agents at their enabled-job or daily-run limit. */
-  const limitNotices = computed(() => {
-    const lim = limits.value
-    if (!lim) return [] as { key: string; text: string }[]
-    const out: { key: string; text: string }[] = []
-    if (agentEnabled.value >= lim.agent_enabled_total)
-      out.push({
-        key: 'enabled',
-        text: t('scheduler.limit.enabled-full', { n: agentEnabled.value, max: lim.agent_enabled_total }),
-      })
-    if (lim.agent_runs_per_day !== null && lim.agent_runs_today >= lim.agent_runs_per_day)
-      out.push({
-        key: 'runs',
-        text: t('scheduler.limit.runs-full', { runs: lim.agent_runs_today, max: lim.agent_runs_per_day }),
-      })
-    return out
-  })
+  /** One-line notices for the panel: an agent that created many jobs in a short time. */
+  const limitNotices = computed(() =>
+    (limits.value?.agent_create_bursts ?? []).map((burst) => ({
+      key: `burst-${burst.owner.pane_id ?? burst.owner.kind}-${burst.at}`,
+      text: t('scheduler.limit.create-burst', {
+        name: whoLabel(burst.owner),
+        n: burst.count,
+        time: formatClock(burst.at),
+      }),
+    })),
+  )
 
   /** '' until any agent job exists. */
   const limitMeter = computed(() => {
     const lim = limits.value
     if (!lim || !jobs.value.some((j) => isAgent(j.owner))) return ''
-    return t('scheduler.limit.meter', {
-      n: agentEnabled.value,
-      max: lim.agent_enabled_total,
-      runs: lim.agent_runs_today,
-      runsMax: lim.agent_runs_per_day ?? '∞',
-    })
+    return t('scheduler.limit.meter', { n: agentEnabled.value })
   })
 
   /** Only what the timeline's time column cannot say: a backoff hold. */
@@ -301,8 +289,8 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
     }
   }
 
-  /** "Make it mine" (the job becomes the user's) or "keep" (it stops expiring). */
-  async function claim(job: SchedulerJob, how: 'adopt' | 'keep'): Promise<void> {
+  /** "Make it mine": the job becomes the user's. */
+  async function claim(job: SchedulerJob, how: 'adopt'): Promise<void> {
     if (pendingId.value) return
     pendingId.value = job.id
     try {
@@ -360,7 +348,7 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
     creatorLabel,
     ownerTitle,
     updatedByLabel,
-    expiryLabel,
+    untilLabel,
     limits,
     limitNotices,
     limitMeter,

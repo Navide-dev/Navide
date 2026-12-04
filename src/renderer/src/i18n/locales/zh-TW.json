@@ -8119,13 +8119,11 @@
       "all-off-restart": "已經開著的分格會保留原本的通道，直到重新啟動。"
     },
     "scheduler": {
-      "hint": "排程每天執行幾次。預設值和 Navide 一直以來的做法相同。",
+      "hint": "排程每天最多執行幾次。預設不限制。",
       "per-job": "每個排程每天最多幾次",
       "per-job-hint": "排程沒有自己設定每日次數時，照這個值。",
       "agent-job": "Agent 建的單一排程每天最多幾次",
       "agent-job-hint": "由 agent 建立的任一個排程，一天最多執行的次數。",
-      "agent-total": "Agent 建的所有排程每天加總最多幾次",
-      "agent-total-hint": "所有由 agent 建立的排程加總。目標 CLI 額度用完時，那一次仍會略過。",
       "no-cap": "不限制",
       "save-failed": "排程設定沒有存成功"
     },
@@ -9807,6 +9805,7 @@
     "weekly-at": "每{days} {time}",
     "day-separator": "、",
     "once-at": "一次：{time}",
+    "until": "{time} 結束",
     "once-done": "已執行（一次）",
     "skip": {
       "no_window": "略過：無視窗",
@@ -9816,6 +9815,8 @@
       "missed": "略過：錯過時段",
       "interrupted": "略過：執行中斷",
       "budget_global": "略過：agent 每日總量已滿",
+      "runaway": "暫停：觸發次數遠超過排程，稍後自動恢復",
+      "ended": "已結束：到了設定的結束時間",
       "deferred_resource": "因資源延後：記憶體吃緊，恢復後補跑",
       "expired": "已過期：agent job 7 天未更新",
       "unknown": "略過",
@@ -9869,6 +9870,10 @@
       "err-tz": "無效的時區（請用 IANA 名稱，例如 Asia/Taipei）",
       "err-days": "至少選一天",
       "err-once": "請選擇未來的日期與時間",
+      "err-until": "請選擇未來的日期與時間",
+      "until": "結束時間",
+      "until-clear": "清除",
+      "until-hint": "到這個時間會自動停用，排程仍保留在清單裡。留空就一直執行。",
       "err-workspace": "請選擇工作區",
       "err-target": "請選擇目標分格",
       "err-text": "請輸入指令內容",
@@ -9888,15 +9893,11 @@
       "gone": "建立者已關閉",
       "gone-title": "建立這個 job 的分格已關閉；agent 現在只能讀取，由你管理",
       "adopt": "改為我的",
-      "expires-in": "{n} 天後過期",
-      "expires-title": "agent 建立的週期 job 會在最後一次儲存或啟用的 7 天後自動停用",
-      "keep": "保留",
       "updated-by": "最後由 {name} 修改"
     },
     "limit": {
-      "meter": "agent 啟用中 {n}/{max} · 今日執行 {runs}/{runsMax}",
-      "enabled-full": "agent 的啟用中 job 已達上限（{n}/{max}），agent 無法再新增或啟用；你的 job 不受影響",
-      "runs-full": "agent job 今日執行已達上限（{runs}/{max}），其餘時段會略過到明天"
+      "meter": "agent 啟用中 {n}",
+      "create-burst": "{name} 在 10 分鐘內建立了 {n} 個排程（{time}）"
     }
   },
   "turn-stats": {

@@ -7,9 +7,10 @@ Two tables in the global ``navide.db``:
   state write never rewrites what the user configured.
 - ``scheduler_runs`` — append-only run history, trimmed to the newest
   :data:`RUNS_PER_JOB` rows of a job on every append.
-- ``scheduler_usage`` (schema v3) — dispatched runs of agent-owned jobs per
-  local day. Kept apart from the run history because deleting a job deletes
-  its runs, which would otherwise let an agent reset its own daily total.
+- ``scheduler_usage`` (schema v3) held the agents' daily run total. No longer
+  read or written since that total was removed; the table and its rows are
+  kept as they are. Schema v5 resets the old default run caps (24 / 288 / 300)
+  the settings stored, so saved settings follow the new default: no cap.
 
 Schema v2 adds ``owner`` (who created the job) and ``updated_by`` (who
 last changed it) to ``scheduler_jobs``. Rows that predate v2 — and any written
@@ -36,6 +37,9 @@ from .db import Database
 _COMPONENT = "scheduler"
 #: The kv row holding the user's run caps (Settings → Scheduler).
 SETTINGS_KEY = "scheduler.settings"
+#: The kv row holding agents' recent job creations and the burst notices they
+#: raised. Kept apart from scheduler_jobs so deleting a job does not erase it.
+CREATIONS_KEY = "scheduler.agent_creations"
 
 #: Run-history rows kept per job; older rows are pruned on append.
 RUNS_PER_JOB = 200
@@ -93,6 +97,33 @@ def _drop_default_run_caps(cur: sqlite3.Cursor) -> None:
             cur.execute("UPDATE scheduler_jobs SET policy = ? WHERE id = ?", (_dumps(policy), row[0]))
 
 
+def _drop_daily_totals(cur: sqlite3.Cursor) -> None:
+    """No daily total across jobs any more, and no default per-job cap. A value
+    the user saved that equals an old default cannot be told from the default
+    itself, so it goes too; any other value they chose is kept. The unused
+    scheduler_usage table stays."""
+    row = cur.execute("SELECT value FROM kv WHERE key = ?", (SETTINGS_KEY,)).fetchone()
+    stored = _loads_or(row[0], None) if row is not None else None
+    if not isinstance(stored, dict):
+        return
+    kept = {
+        key: value for key, value in stored.items()
+        if key != "agent_runs_per_day" and (key, value) not in (("max_runs_per_day", 24), ("agent_max_runs_per_day", 288))
+    }
+    cur.execute("UPDATE kv SET value = ? WHERE key = ?", (_dumps(kept), SETTINGS_KEY))
+
+
+def _drop_auto_expiry(cur: sqlite3.Cursor) -> None:
+    """Agents' periodic jobs no longer expire by age: drop the expiry stamped
+    in each owner (a date, or null where the user chose to keep the job).
+    Nothing else changes; a job already disabled by an expiry stays as it is."""
+    for row in cur.execute("SELECT id, owner FROM scheduler_jobs").fetchall():
+        owner = _loads_or(row[1], None)
+        if isinstance(owner, dict) and "expires_at" in owner:
+            owner.pop("expires_at")
+            cur.execute("UPDATE scheduler_jobs SET owner = ? WHERE id = ?", (_dumps(owner), row[0]))
+
+
 def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
@@ -144,6 +175,8 @@ class SchedulerStore:
         db.migrate(_COMPONENT, 2, _add_owners)
         db.migrate(_COMPONENT, 3, _create_usage)
         db.migrate(_COMPONENT, 4, _drop_default_run_caps)
+        db.migrate(_COMPONENT, 5, _drop_daily_totals)
+        db.migrate(_COMPONENT, 6, _drop_auto_expiry)
 
     # ── sync bodies (always called through to_thread) ────────────────────
 
@@ -270,21 +303,6 @@ class SchedulerStore:
             ).fetchone()
         return int(row[0])
 
-    def _usage(self, day: str) -> int:
-        with self.db.transaction() as cur:
-            row = cur.execute("SELECT runs FROM scheduler_usage WHERE day = ?", (day,)).fetchone()
-        return int(row[0]) if row is not None else 0
-
-    def _add_usage(self, day: str) -> None:
-        with self.db.transaction() as cur:
-            # Only today's row is ever read, so older days are dropped here.
-            cur.execute("DELETE FROM scheduler_usage WHERE day <> ?", (day,))
-            cur.execute(
-                "INSERT INTO scheduler_usage (day, runs) VALUES (?, 1)"
-                " ON CONFLICT(day) DO UPDATE SET runs = runs + 1",
-                (day,),
-            )
-
     # ── async API ────────────────────────────────────────────────────────
 
     async def list_jobs(self) -> list[dict[str, Any]]:
@@ -322,15 +340,16 @@ class SchedulerStore:
     async def count_dispatched_since(self, job_id: str, since: int) -> int:
         return await asyncio.to_thread(self._count_dispatched_since, job_id, since)
 
-    async def usage(self, day: str) -> int:
-        return await asyncio.to_thread(self._usage, day)
-
-    async def add_usage(self, day: str) -> None:
-        await asyncio.to_thread(self._add_usage, day)
-
     async def get_settings(self) -> dict[str, Any]:
         stored = await asyncio.to_thread(self.db.kv_get, SETTINGS_KEY, None)
         return stored if isinstance(stored, dict) else {}
 
     async def set_settings(self, settings: dict[str, Any], now: int) -> None:
         await asyncio.to_thread(partial(self.db.kv_set, SETTINGS_KEY, settings, now=now))
+
+    async def get_creations(self) -> dict[str, Any]:
+        stored = await asyncio.to_thread(self.db.kv_get, CREATIONS_KEY, None)
+        return stored if isinstance(stored, dict) else {}
+
+    async def set_creations(self, creations: dict[str, Any], now: int) -> None:
+        await asyncio.to_thread(partial(self.db.kv_set, CREATIONS_KEY, creations, now=now))
