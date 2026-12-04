@@ -60,6 +60,7 @@ All notable released changes to Navide will be documented in this file. The form
   - In a narrow window with several panes, each pane header keeps its name and its "…" menu, and the tab row stays readable with the side panel open.
   - Every CLI tile in the first-run wizard names its vendor.
   - Settings hints and pane messages no longer show internal details.
+- Unofficial CLI notice (0.2.54): when a pane starts a CLI program that does not identify as the vendor's official release, Navide tells you in a short notice in your language, instead of printing a line in the pane's terminal.
 
 ### Known limitations
 
