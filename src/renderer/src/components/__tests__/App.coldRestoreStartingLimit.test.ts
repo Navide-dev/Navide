@@ -22,9 +22,11 @@ describe('cold restore holds a slot until the pane is ready', () => {
     const settled = body('realizeRestoredPaneSettled')
     expect(settled).toContain('await realizeRestoredPane(paneId, true)')
     expect(settled).toContain('realizedPaneIds.get(paneId)')
-    expect(settled).toMatch(/preparationStatus === 'ready'/)
-    expect(settled).toMatch(/preparationStatus === 'failed'/)
-    expect(settled).toContain('COLD_RESTORE_SETTLE_TIMEOUT_MS')
+    expect(settled).toContain('await waitForPanePrepSettled(newId)')
+    const wait = body('waitForPanePrepSettled')
+    expect(wait).toMatch(/preparationStatus === 'ready'/)
+    expect(wait).toMatch(/preparationStatus === 'failed'/)
+    expect(wait).toContain('COLD_RESTORE_SETTLE_TIMEOUT_MS')
   })
 
   it('records which pane a placeholder became', () => {
@@ -34,10 +36,12 @@ describe('cold restore holds a slot until the pane is ready', () => {
   it('runs every throttled restore batch through the settled limit', () => {
     const advance = body('advanceRestoreSession')
     const limited = advance.match(
-      /runWithConcurrency\(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled\)/g,
+      /runWithConcurrency\(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote\)/g,
     ) ?? []
     // all/fresh, auto, interrupted, and a cold restore under the remaining scopes.
     expect(limited.length).toBe(4)
+    // realizeAndNote is the settled realize, noting the id for the F retry.
+    expect(advance).toContain('const newId = await realizeRestoredPaneSettled(paneId)')
     expect(advance).not.toContain('ALL_SCOPE_RESTORE_CONCURRENCY')
   })
 

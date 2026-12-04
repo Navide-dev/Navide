@@ -353,6 +353,7 @@ import {
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
+import { retryInterruptedResumes, type InterruptedAttempt, type InterruptedFinal } from './lib/interruptedRetry'
 import { requestAgentPush } from './lib/agentPushRequest'
 import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, realizeSettled, sessionHeldElsewhere, type SessionHolder } from './lib/paneOpenAnswer'
 import { flushSettingsOnExit, initSettingsBackend, onSettingsChanged, settingsGet, settingsReady, settingsRemove, settingsSet } from '@navide/plugin-ui/shared'
@@ -10218,14 +10219,32 @@ async function flushPtyLostResumes(): Promise<void> {
       { type: 'error', duration: 8000 }
     )
   }
-  if (kids.length > 0) {
-    const reasons = new Map<string, InterruptedNotResumedReason>()
-    for (const { id, reason } of plan.notResumed) {
-      if (reason === 'over-limit' || reason === 'crash-loop') reasons.set(id, reason)
-    }
-    for (const id of failedIds) reasons.set(id, 'failed')
-    notifyInterruptedParents(kids, 'backend-restart', resumedIds, reasons)
-  }
+  // F: what the wave did not bring back is retried with backoff and the
+  // working panes over the cap follow in batches; a crash loop retries nothing
+  // (its plan resumes nothing and lists no over-limit pane). Parents are told
+  // once that is over.
+  const overLimit = plan.notResumed.filter((p) => p.reason === 'over-limit').map((p) => p.id)
+  const crashLooped = plan.notResumed.filter((p) => p.reason === 'crash-loop').map((p) => p.id)
+  // A failed rebuild may already have swapped in its (failed) replacement.
+  const handedIn = new Map<string, string>(lost.map(({ id }) => [id, replacedIds.get(id) ?? id]))
+  resumeLeftBehindInBackground(
+    failedIds.map((id) => {
+      const current = replacedIds.get(id) ?? id
+      return { id: current, error: (paneRefs[current]?.error as string | null | undefined) ?? null }
+    }),
+    overLimit,
+    true,
+    (finals) => {
+      if (kids.length === 0) return
+      const outcome = new Map<string, InterruptedFinal>(finals)
+      for (const id of resumedIds) {
+        const current = handedIn.get(id) ?? id
+        outcome.set(current, { resumed: true, id: current })
+      }
+      for (const id of crashLooped) outcome.set(id, { resumed: false, id, reason: 'crash-loop' })
+      notifyInterruptedOutcome(kids, 'backend-restart', handedIn, outcome)
+    },
+  )
   const nameOf = (id: string): string => names.get(id) ?? id
   announcements.noteBackendRestart({
     crashLoop,
@@ -16069,6 +16088,19 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
     : []
   const interruptedKids = interrupted.length > 0 ? interruptedChildren(session.workspacePath) : []
   const ids = [...new Set([...scopeIds, ...interrupted])].filter((id) => !restoreOpensOnlyOnRequest(id))
+  // F: the interrupted placeholders over the cap come back in background
+  // batches after this wave, instead of staying down until someone asks.
+  const overflow = interrupted.length > 0
+    ? panes.value
+      .filter((p) => !p.realized && p.interruptedAtLaunch && normWs(p.workspacePath) === normWs(session.workspacePath))
+      .map((p) => p.id)
+      .filter((id) => !ids.includes(id) && !restoreOpensOnlyOnRequest(id))
+    : []
+  const newIdOf = new Map<string, string>()
+  const realizeAndNote = async (paneId: string): Promise<void> => {
+    const newId = await realizeRestoredPaneSettled(paneId)
+    if (newId) newIdOf.set(paneId, newId)
+  }
   // Queued until the batch is done: a wake checks these as well as the panes restoring now
   // (one that has finished is realized, which the wake checks anyway).
   for (const id of ids) scheduledRestoreIds.add(id)
@@ -16093,19 +16125,19 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
   const unthrottledBatch = decision === 'fresh' && trigger === 'cold'
   try {
     if (unthrottledBatch || (decision === 'resume' && session.scope === 'all')) {
-      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)
+      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote)
     } else if (decision === 'resume' && session.scope === 'auto') {
       // Auto brings back every pane live at the last close: same ceiling as 'all'.
-      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)
+      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote)
     } else if (interrupted.length > 0) {
       // The interrupted panes ride on top of the scope's pick: same ceiling as
       // an 'all' restore.
-      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)
+      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote)
     } else if (trigger !== 'cold') {
       await Promise.all(ids.map((paneId) => realizeRestoredPane(paneId, true)))
     } else {
       // A cold restore under 'single'/'page'/'tab': a big tab is still a batch.
-      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)
+      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote)
     }
   } finally {
     for (const id of ids) scheduledRestoreIds.delete(id)
@@ -16114,15 +16146,37 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
   if (reconnected > 0) {
     notifyRestore.toast(i18n.global.t('reconnect.auto-toast', { count: reconnected }), { type: 'success' })
   }
-  if (interruptedKids.length > 0) {
-    // A child the relaunch tried and that is still a placeholder failed; one
-    // it never tried was over the cap. The parent is told which.
-    const tried = new Set(ids)
-    const reasons = new Map<string, InterruptedNotResumedReason>(
-      interruptedKids.map((kid) => [kid.placeholderId, tried.has(kid.placeholderId) ? 'failed' : 'over-limit']),
-    )
-    notifyInterruptedParents(interruptedKids, 'relaunch', undefined, reasons)
+  // F: an interrupted pane the wave did not bring back is retried with
+  // backoff, and the ones over the cap follow in batches; each parent is told
+  // once, when that is over, what came back and why the rest did not.
+  const failed = interrupted.flatMap((id) => {
+    const current = newIdOf.get(id) ?? id
+    const pane = panes.value.find((p) => p.id === current)
+    if (!pane || (pane.realized && !paneEndedOrFailed(current))) return []
+    return [{ id: current, error: (paneRefs[current]?.error as string | null | undefined) ?? null }]
+  })
+  const handedIn = new Map<string, string>(interrupted.map((id) => [id, newIdOf.get(id) ?? id]))
+  resumeLeftBehindInBackground(failed, overflow, false, (finals) => {
+    if (interruptedKids.length > 0) notifyInterruptedOutcome(interruptedKids, 'relaunch', handedIn, finals)
+  })
+}
+
+/** Tell each parent how its interrupted children ended, once the background
+ *  retries are over. `handedIn`: the id each placeholder was retried under. */
+function notifyInterruptedOutcome(
+  kids: readonly InterruptedChild[],
+  cause: 'relaunch' | 'backend-restart',
+  handedIn: ReadonlyMap<string, string>,
+  finals: ReadonlyMap<string, InterruptedFinal>,
+): void {
+  const resumedIds = new Set<string>()
+  const reasons = new Map<string, InterruptedNotResumedReason>()
+  for (const kid of kids) {
+    const final = finals.get(handedIn.get(kid.placeholderId) ?? kid.placeholderId)
+    if (final ? final.resumed : paneRunningByName(kid.name)) resumedIds.add(kid.placeholderId)
+    else if (final && !final.resumed) reasons.set(kid.placeholderId, final.reason)
   }
+  notifyInterruptedParents(kids, cause, resumedIds, reasons)
 }
 
 /** A placeholder no restore batch opens by itself (opensOnlyOnRequest). */
@@ -16133,16 +16187,99 @@ function restoreOpensOnlyOnRequest(paneId: string): boolean {
 
 /** Realize one placeholder of a restore batch and hold the batch slot until the
  *  new pane's prep settles (ready, failed or gone), at most
- *  COLD_RESTORE_SETTLE_TIMEOUT_MS. */
-async function realizeRestoredPaneSettled(paneId: string): Promise<void> {
+ *  COLD_RESTORE_SETTLE_TIMEOUT_MS. Returns the realized pane's id, or null when
+ *  it is still a placeholder. */
+async function realizeRestoredPaneSettled(paneId: string): Promise<string | null> {
   const outcome = await realizeRestoredPane(paneId, true)
   const newId = realizedPaneIds.get(paneId)
   realizedPaneIds.delete(paneId)
-  if ((outcome !== 'opened' && outcome !== 'fresh') || !newId) return
-  await waitUntil(() => {
-    const pane = panes.value.find((p) => p.id === newId)
+  if ((outcome !== 'opened' && outcome !== 'fresh') || !newId) return null
+  await waitForPanePrepSettled(newId)
+  return newId
+}
+
+function waitForPanePrepSettled(paneId: string): Promise<unknown> {
+  return waitUntil(() => {
+    const pane = panes.value.find((p) => p.id === paneId)
     return !pane || pane.preparationStatus === 'ready' || pane.preparationStatus === 'failed'
   }, COLD_RESTORE_SETTLE_TIMEOUT_MS)
+}
+
+/** A pane whose CLI failed to start or ended: one a retry may rebuild. */
+function paneEndedOrFailed(paneId: string): boolean {
+  const status = paneRefs[paneId]?.status as string | undefined
+  if (status === 'error' || status === 'exited') return true
+  return panes.value.find((p) => p.id === paneId)?.preparationStatus === 'failed'
+}
+
+/** Whether a CLI runs under this messaging name now — how a child the user
+ *  opened or rebuilt themselves (under a new id) is found. */
+function paneRunningByName(name: string): boolean {
+  return panes.value.some((p) => p.messagingName === name && p.realized && !paneEndedOrFailed(p.id))
+}
+
+async function settledResumeAttempt(paneId: string): Promise<InterruptedAttempt> {
+  await waitForPanePrepSettled(paneId)
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane) return { outcome: 'gone' }
+  if (!pane.realized || paneEndedOrFailed(paneId)) {
+    return { outcome: 'failed', id: paneId, error: (paneRefs[paneId]?.error as string | null | undefined) ?? null }
+  }
+  return { outcome: 'resumed', id: paneId }
+}
+
+/** F: one background try at bringing an interrupted pane back — realize a
+ *  placeholder, rebuild a pane whose CLI ended or failed to start. Never takes
+ *  a pane from the user: a placeholder they are opening, a pane that is
+ *  running, or one whose rebuild is in flight counts as theirs. `afterLoss`:
+ *  the backend restart's panes, whose CLI is gone however their status reads
+ *  (the wave rebuilds them with forceWhenRunning too). */
+async function retryInterruptedPane(paneId: string, afterLoss: boolean): Promise<InterruptedAttempt> {
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane) return { outcome: 'gone' }
+  if (!pane.realized) {
+    if (restoringPanePromises.has(paneId)) return { outcome: 'taken-over', id: paneId }
+    const newId = await realizeRestoredPaneSettled(paneId)
+    return newId ? settledResumeAttempt(newId) : { outcome: 'failed', id: paneId, error: null }
+  }
+  if (!afterLoss && !paneEndedOrFailed(paneId)) return { outcome: 'taken-over', id: paneId }
+  let replaced: string | null = null
+  const failure = await rebuildPaneViaResume(paneId, {
+    suppressBusyToast: true,
+    forceWhenRunning: afterLoss,
+    offerContinue: true,
+    onReplaced: (newId) => { replaced = newId },
+  })
+  const current: string = replaced ?? paneId
+  if (failure === 'missing-pane') return { outcome: 'gone' }
+  if (failure === 'busy' || failure === 'locked' || failure === 'declined') return { outcome: 'taken-over', id: current }
+  if (failure) {
+    return { outcome: 'failed', id: current, error: (paneRefs[current]?.error as string | null | undefined) ?? failure }
+  }
+  return settledResumeAttempt(current)
+}
+
+/** F: retry what a wave left behind and bring the rest of the cap back in
+ *  batches, off the wave's path, then hand `done` how each one ended. */
+function resumeLeftBehindInBackground(
+  failed: { id: string; error?: string | null }[],
+  overflow: string[],
+  afterLoss: boolean,
+  done: (finals: ReadonlyMap<string, InterruptedFinal>) => void,
+): void {
+  if (failed.length === 0 && overflow.length === 0) {
+    done(new Map())
+    return
+  }
+  void retryInterruptedResumes(failed, overflow, {
+    attempt: (id) => retryInterruptedPane(id, afterLoss),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    batchSize: INTERRUPTED_RESUME_LIMIT,
+    concurrency: COLD_RESTORE_STARTING_LIMIT,
+  }).then(done, (err) => {
+    diagLog(terminalPort, 'interrupted-retry', `failed: ${String((err as Error)?.message ?? err)}`)
+    done(new Map())
+  })
 }
 
 /** The placeholders a relaunch resumes by itself in one workspace: the

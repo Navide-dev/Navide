@@ -46,7 +46,7 @@ describe('a fresh restore batch has a ceiling', () => {
     // The fix adds a case; it must not replace one. (The ceiling itself became
     // the prep-settled cold restore limit — App.coldRestoreStartingLimit.test.ts.)
     expect(advance).toContain(
-      'await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)'
+      'await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote)'
     )
   })
 
