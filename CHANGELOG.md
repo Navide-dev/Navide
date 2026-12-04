@@ -32,6 +32,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Settings (0.2.54): search finds single settings, not just pages, and jumps to the row; Cmd/Ctrl+F focuses the search. The CLI agent drawer shows the exact command a new pane runs, with Copy. An empty agent list explains what to do next.
 - Menus and tooltips (0.2.54): renaming a pane or a file checks the name as you type (blank, already taken, or containing a slash) and explains why; pane and workspace menus line up their icons, show shortcuts, and say why an item is greyed out; icon buttons show their name and shortcut in the same tooltip across the App.
 - Messages delivered at the end of a Claude Code turn (0.2.54) no longer show up as a "Stop hook" error on Claude Code versions that support it; older versions keep the previous behavior.
+- Dependencies (0.2.54): Electron 45.5.0; mermaid 12.4.0, @dagrejs/dagre 3.1.4, marked 18.3.0 and ws 8.23.1; in the backend, anthropic 2.15.0, boto3 1.44.12 (botocore 1.44.18), certifi 2026.11.20 and watchdog 7.1.1.
 
 ### Fixed
 
@@ -58,6 +59,7 @@ All notable released changes to Navide will be documented in this file. The form
 ### Development
 
 - VM retest scripts: the eight items the 0.2.53 round left (Git window and Browser checks, official plugins inside the App's resources, the Plans backend process name, slower run completion, the sibling-failure runs, an `--engines` override for probe builds, and a Linux guest on tart).
+- Build and CI dependencies: @types/node 22.20.7 and vue-tsc 3.3.14; GitHub Actions setup-uv 10.4.0, setup-go 7.1.0 and pnpm/action-setup 6.1.1. tar stays on 7.x, which the packaging toolchain still requires.
 - MCP tool and instruction digests re-pinned for the limit changes; test fixtures updated for the queued-messages badge; CI runs the backend suite when the shared arena preferences change.
 
 ## [0.2.53] — 2026-12-04
