@@ -11360,10 +11360,16 @@ async def terminal_kill_surface(session: "Session", msg_id: str, msg_type: str, 
             # Only a panel's own record: the store never lets a panel take over
             # a window pane's, and ending the panel must not retire one either.
             project = await run_in_db_thread(app.project_store.load_or_create, workspace_path)
-            if any(p.pane_id == pane_id and p.surface == surface for p in project.panes):
+            record = next((p for p in project.panes if p.pane_id == pane_id and p.surface == surface), None)
+            if record is not None:
                 await run_in_db_thread(app.project_store.record_manual_pane_unspawn, workspace_path, pane_id=pane_id)
+                if record.session_home_id and record.session_home_id != pane_id:
+                    await _reclaim_codex_home(record.session_home_id)
         except Exception:  # noqa: BLE001 — the PTY is down; a lost record update must not fail the close
             log.exception("terminal.kill_surface: retiring %s in %s failed", pane_id, workspace_path)
+    for pane_id in ended:
+        # A panel's Codex home goes the way a window pane's does (#983).
+        await _reclaim_codex_home(pane_id)
     await session.send_json(
         make_response(msg_id, msg_type, {"ok": True, "pane_ids": list(ended), "failed": failed})
     )
@@ -12973,14 +12979,20 @@ async def pipeline_slot_unspawn(session: "Session", msg_id: str, msg_type: str, 
     # A pipeline slot is closed through the same paths as a manual pane, so it
     # needs the same sweep: the record is now 'removed' and nothing will point
     # at the process again.
-    pane_id = next(
-        (p.pane_id for p in project.panes
+    slot = next(
+        (p for p in project.panes
          if p.origin == "pipeline"
          and p.stage_index == stage_index
          and p.slot_label == slot_label),
-        "",
+        None,
     )
+    pane_id = slot.pane_id if slot is not None else ""
     await _sweep_pane_ptys(session, pane_id)
+    # And the same Codex home reclaim as manual_pane.unspawn: pipeline panes
+    # never went through it, so every Codex slot left its home behind (#983).
+    for home_id in dict.fromkeys([pane_id, slot.session_home_id if slot is not None else ""]):
+        if home_id:
+            await _reclaim_codex_home(str(home_id))
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
