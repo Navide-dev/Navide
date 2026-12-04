@@ -127,6 +127,7 @@ from .cli_risk_store import CliRiskStore
 from .sync_engine import SyncStore
 from .history_store import HistoryStore
 from .agent_message_log import AgentMessageLog
+from .agent_message_status import AgentMessageStatus
 from .account_switch_log import AccountSwitchLog
 from . import failover_notice
 from .preview_log import MAX_ROWS as PREVIEW_MAX_ROWS, PreviewLog
@@ -265,6 +266,8 @@ dev_time_store = DevTimeStore(
 )
 # Cross-workspace by construction, so it lives in the global database.
 agent_message_log = AgentMessageLog(db=database)
+# What became of each cli_send, past the MCP server's in-memory cache.
+agent_message_status = AgentMessageStatus(db=database)
 # Switches an agent or a chat button made without the user's click (D7).
 account_switch_log = AccountSwitchLog(db=database)
 codex_home_manager = CodexHomeManager()
@@ -1387,6 +1390,47 @@ _frozen_keepalive_task: "asyncio.Task[None] | None" = None
 _mcp_connect_watch_task: "asyncio.Task[None] | None" = None
 _parked_message_watch_task: "asyncio.Task[None] | None" = None
 _PARKED_MESSAGE_SWEEP_S = 60.0
+_message_log_purge_task: "asyncio.Task[None] | None" = None
+_MESSAGE_LOG_PURGE_FIRST_S = 60.0
+_MESSAGE_LOG_PURGE_EVERY_S = 3600.0
+#: Pause between two purge batches, so a large backlog is cleared a little at a
+#: time and every other write gets the db thread in between.
+_MESSAGE_LOG_PURGE_GAP_S = 0.05
+
+
+async def _message_log_purge_loop() -> None:
+    """Hourly: delete message-log and cli_send-status rows older than the
+    user's retention setting, in batches, until a batch comes back short."""
+    await asyncio.sleep(_MESSAGE_LOG_PURGE_FIRST_S)
+    while True:
+        try:
+            await purge_expired_messages()
+        except Exception as err:  # noqa: BLE001 — the loop must survive
+            log.warning("message log purge failed: %s", err)
+        await asyncio.sleep(_MESSAGE_LOG_PURGE_EVERY_S)
+
+
+async def purge_expired_messages(batch: int | None = None) -> int:
+    """One full purge pass; returns the rows deleted."""
+    from .agent_message_log import PURGE_BATCH_ROWS
+
+    batch = batch or PURGE_BATCH_ROWS
+    now_ms = int(time.time() * 1000)
+    cutoff = await run_in_db_thread(agent_message_log.cutoff_ms, now_ms)
+    if cutoff is None:
+        return 0
+    total = 0
+    for purge in (
+        lambda: agent_message_log.purge_expired(now_ms, batch),
+        lambda: agent_message_status.purge_before(cutoff, batch),
+    ):
+        while True:
+            deleted = await run_in_db_thread(purge)
+            total += deleted
+            if deleted < batch:
+                break
+            await asyncio.sleep(_MESSAGE_LOG_PURGE_GAP_S)
+    return total
 
 _SESSION_ARCHIVE_FIRST_S = 600
 _SESSION_ARCHIVE_EVERY_S = 86_400
@@ -1421,7 +1465,7 @@ async def _drain_broadcasts() -> None:
 
 @app.on_event("shutdown")
 async def _stop_mcp_connect_watch() -> None:
-    for task in (_mcp_connect_watch_task, _parked_message_watch_task):
+    for task in (_mcp_connect_watch_task, _parked_message_watch_task, _message_log_purge_task):
         if task is not None:
             task.cancel()
 
@@ -3419,6 +3463,9 @@ async def _start_log_watcher() -> None:
     )
     # A cli_send parked on a restore placeholder for 10 minutes: tell the user.
     _parked_message_watch_task = asyncio.create_task(_parked_message_watch())
+    # Messages and cli_send outcomes older than the user's retention setting.
+    global _message_log_purge_task
+    _message_log_purge_task = asyncio.create_task(_message_log_purge_loop())
 
     # Frozen onefile build only: keep the extraction directory from being
     # purged as idle temp while the backend stays up (see frozen_env).

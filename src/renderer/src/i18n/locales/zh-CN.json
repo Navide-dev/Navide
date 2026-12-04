@@ -1372,6 +1372,10 @@
           "title": "调度每日次数",
           "summary": "调度工作与 agent 调度工作每天运行几次"
         },
+        "general-message-log-retention": {
+          "title": "消息记录保留天数",
+          "summary": "分格之间的消息要保留多久"
+        },
         "local-accounts": {
           "title": "本机账号",
           "summary": "一页看完这台电脑上的 CLI 账号、Git、聊天 bot、Navide 插件与 Webhook 密钥：状态与存放位置，密钥不上云。"
@@ -7382,7 +7386,8 @@
       "experimental": "实验功能",
       "theme": "主题",
       "other": "其他",
-      "scheduler": "调度"
+      "scheduler": "调度",
+      "message-log": "消息记录"
     },
     "p2p": {
       "title": "连接",
@@ -8140,6 +8145,13 @@
       "unit-minutes": "分钟",
       "unit-days": "天",
       "save-failed": "调度设置未能保存"
+    },
+    "message-log": {
+      "retention": "消息保留",
+      "retention-hint": "分格之间超过这个天数的消息会被删除。",
+      "unit-days": "天",
+      "keep-all": "全部保留",
+      "save-failed": "无法保存消息记录设置"
     },
     "localAccounts": {
       "notice": "这里列出 Navide 在这台电脑上保管的账号与密钥。密钥只存在这台电脑的钥匙串或加密文件，不会上传到 Navide Cloud；本页只显示名称与状态，不显示任何密钥值。",

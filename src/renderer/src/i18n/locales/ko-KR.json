@@ -1372,6 +1372,10 @@
           "title": "예약 하루 실행 횟수",
           "summary": "예약 작업과 agent 작업이 하루에 몇 번 실행되는지"
         },
+        "general-message-log-retention": {
+          "title": "메시지 기록 보관 기간",
+          "summary": "pane 간 메시지를 얼마나 보관할지"
+        },
         "local-accounts": {
           "title": "로컬 계정",
           "summary": "이 컴퓨터의 CLI 계정, Git, 채팅 bot, Navide 플러그인과 Webhook 키를 한 목록으로: 상태와 보관 위치. 키는 클라우드로 가지 않습니다."
@@ -7382,7 +7386,8 @@
       "experimental": "실험 기능",
       "theme": "테마",
       "other": "기타",
-      "scheduler": "예약"
+      "scheduler": "예약",
+      "message-log": "메시지 기록"
     },
     "p2p": {
       "title": "연결",
@@ -8140,6 +8145,13 @@
       "unit-minutes": "분",
       "unit-days": "일",
       "save-failed": "예약 설정을 저장하지 못했습니다"
+    },
+    "message-log": {
+      "retention": "메시지 보관 기간",
+      "retention-hint": "이보다 오래된 pane 간 메시지는 삭제됩니다.",
+      "unit-days": "일",
+      "keep-all": "모두 보관",
+      "save-failed": "메시지 기록 설정을 저장하지 못했습니다"
     },
     "localAccounts": {
       "notice": "Navide가 이 컴퓨터에 보관하는 계정과 키입니다. 키는 이 컴퓨터의 키체인이나 암호화된 파일에만 있고 Navide Cloud로 업로드되지 않습니다. 이 페이지는 이름과 상태만 보여 주며 키 값은 보여 주지 않습니다.",

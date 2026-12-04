@@ -1372,6 +1372,10 @@
           "title": "Số lần chạy mỗi ngày của lịch",
           "summary": "Số lần mỗi ngày các tác vụ theo lịch và tác vụ agent được chạy"
         },
+        "general-message-log-retention": {
+          "title": "Thời gian giữ nhật ký tin nhắn",
+          "summary": "Giữ tin nhắn giữa các pane trong bao lâu"
+        },
         "local-accounts": {
           "title": "Tài khoản cục bộ",
           "summary": "Tài khoản CLI, Git, bot chat, khóa plugin Navide và webhook trên máy này trong một danh sách: trạng thái và nơi lưu. Khóa không bao giờ lên đám mây."
@@ -7382,7 +7386,8 @@
       "experimental": "Tính năng thử nghiệm",
       "theme": "Chủ đề",
       "other": "Khác",
-      "scheduler": "Lịch chạy"
+      "scheduler": "Lịch chạy",
+      "message-log": "Nhật ký tin nhắn"
     },
     "p2p": {
       "title": "Kết nối",
@@ -8140,6 +8145,13 @@
       "unit-minutes": "phút",
       "unit-days": "ngày",
       "save-failed": "Không lưu được cài đặt lịch chạy"
+    },
+    "message-log": {
+      "retention": "Giữ tin nhắn trong",
+      "retention-hint": "Tin nhắn giữa các pane cũ hơn mức này sẽ bị xóa.",
+      "unit-days": "ngày",
+      "keep-all": "Giữ tất cả",
+      "save-failed": "Không lưu được cài đặt nhật ký tin nhắn"
     },
     "localAccounts": {
       "notice": "Đây là các tài khoản và khóa Navide giữ trên máy này. Khóa chỉ nằm trong chuỗi khóa hoặc tệp mã hóa của máy này và không bao giờ được tải lên Navide Cloud. Trang này chỉ hiện tên và trạng thái, không bao giờ hiện giá trị khóa.",

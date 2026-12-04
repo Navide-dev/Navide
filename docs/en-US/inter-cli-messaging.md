@@ -959,7 +959,7 @@ opened after the switch has the new file from the outset.
 | Pending messages per target pane | No limit — one per turn, in order; the pane header shows **N waiting** and `cli_get_status` reports `ui.queuedMessages` |
 | Ping-pong loop | 6 alternating repeats between the same two panes pause repeats between them for 10 minutes |
 | Backlog notice | A sender whose message lands 20th or later in a pane's queue is told once (a `still held` notice) |
-| Delivery log | last 500 settled rows; a waiting row is never dropped |
+| Delivery log | the Messages panel shows the last 500 settled rows (a waiting row is never dropped); the database keeps every message for the retention in Settings → General → Message log — 30 days by default, or keep all — and expired rows are deleted hourly in small batches |
 | Global pause | Messages panel header |
 
 Volume is never what stops a message: a commander handing out twenty tasks in a

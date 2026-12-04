@@ -15,6 +15,12 @@ every read and the prune order by ``created_at`` plus the backend-assigned
 ``from``/``to`` are reserved-ish words in SQL, hence the
 ``sender``/``recipient`` columns.
 
+Rows are kept for the user's retention setting (``retention_days``: 30 days
+by default, or no limit), not by count: ``purge_expired`` removes what has aged
+out in small batches from a background loop, so a write never pays for it.
+Every read is an index range with a LIMIT (see ``_add_lookup_indexes``), so its
+cost does not grow with the number of rows kept.
+
 Surviving a backend restart is this store's entire purpose, so — unlike
 history_store, which serves hot per-run tails — there is no in-memory mirror:
 ``tail()`` always reads the database, and what it returns is exactly what is
@@ -24,6 +30,7 @@ caller; it simply means the data was not persisted.
 
 from __future__ import annotations
 
+import heapq
 import logging
 import sqlite3
 from threading import RLock
@@ -35,11 +42,22 @@ log = logging.getLogger("agent_team_backend.agent_message_log")
 
 _COMPONENT = "agent_message_log"
 
-MAX_ROWS = 500  # rows kept on disk
-# The store can never retain more than MAX_ROWS, so a larger batch is mostly
-# work thrown away; cap it so a renderer bug cannot block the event loop
-# (append() is a synchronous sqlite call made from an async handler).
+MAX_ROWS = 500  # the most rows one read returns (a page, not what is kept)
+# Cap a batch so a renderer bug cannot block the event loop (append() is a
+# synchronous sqlite call made from an async handler). The renderer sends a
+# handful of rows at a time; its whole in-memory log is 500 rows.
 MAX_APPEND_ROWS = MAX_ROWS * 2
+
+#: kv key of the retention setting: days as an int, JSON null for "keep
+#: everything". Absent means DEFAULT_RETENTION_DAYS.
+RETENTION_KV_KEY = "agent_message_log.retention_days"
+DEFAULT_RETENTION_DAYS = 30
+MAX_RETENTION_DAYS = 36500
+DAY_MS = 86_400_000
+#: Rows one purge batch deletes. Small enough that a batch holds the write lock
+#: for milliseconds, so a purge of a large backlog never stalls a send.
+PURGE_BATCH_ROWS = 1000
+_UNSET = object()
 # Characters, not bytes: a CJK message can occupy ~3x this in UTF-8.
 MAX_CONTENT_CHARS = 64 * 1024  # one runaway message must not bloat the db
 _TRUNCATION_MARKER = "…[truncated]"
@@ -195,6 +213,48 @@ def _add_workspaces(cur: sqlite3.Cursor) -> None:
     cur.execute("ALTER TABLE agent_message_log ADD COLUMN recipient_workspace TEXT")
 
 
+def _add_lookup_indexes(cur: sqlite3.Cursor) -> None:
+    """v7: an index for every way a row is looked up, now that the table is no
+    longer capped at 500 rows.
+
+    Each read is an equality on one leading column followed by the
+    ``(created_at, seq)`` order it pages in, so SQLite walks the index
+    backwards from the newest row and stops at the LIMIT — the cost is the
+    page size, not the table size. Indexes only: no row is moved or rewritten.
+    """
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS agent_message_log_sender"
+        " ON agent_message_log (sender, created_at, seq)"
+    )
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS agent_message_log_recipient"
+        " ON agent_message_log (recipient, created_at, seq)"
+    )
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS agent_message_log_recipient_status"
+        " ON agent_message_log (recipient, status, created_at, seq)"
+    )
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS agent_message_log_correlation"
+        " ON agent_message_log (correlation_id)"
+    )
+
+
+def parse_cursor(value: Any) -> tuple[int, int] | None:
+    """A ``before`` cursor (``"<created_at>:<seq>"``) as a tuple, or None."""
+    if not value:
+        return None
+    created, _, seq = str(value).partition(":")
+    try:
+        return int(created), int(seq)
+    except ValueError:
+        return None
+
+
+def _cursor_of(row: dict[str, Any]) -> str:
+    return f"{row['created_at']}:{row['seq']}"
+
+
 def _clamp_content(content: str) -> str:
     if len(content) <= MAX_CONTENT_CHARS:
         return content
@@ -290,6 +350,7 @@ class AgentMessageLog:
         self._db.migrate(_COMPONENT, 4, _add_kind)
         self._db.migrate(_COMPONENT, 5, _add_threading)
         self._db.migrate(_COMPONENT, 6, _add_workspaces)
+        self._db.migrate(_COMPONENT, 7, _add_lookup_indexes)
         self._seq = self._read_max_seq()
 
     def _read_max_seq(self) -> int:
@@ -343,12 +404,6 @@ class AgentMessageLog:
                         f" VALUES ({', '.join('?' * (len(_COLUMNS) + 1))})"
                         f" ON CONFLICT(uid) DO UPDATE SET {_CONFLICT_UPDATE}",
                         values,
-                    )
-                    cur.execute(
-                        "DELETE FROM agent_message_log WHERE uid NOT IN"
-                        " (SELECT uid FROM agent_message_log"
-                        "  ORDER BY created_at DESC, seq DESC LIMIT ?)",
-                        (MAX_ROWS,),
                     )
             except sqlite3.Error as err:
                 log.warning("agent message log append failed: %s", err)
@@ -442,16 +497,13 @@ class AgentMessageLog:
         with self._lock:
             try:
                 with self._db.transaction() as cur:
-                    found = cur.execute(
-                        f"SELECT {', '.join(_COLUMNS)} FROM agent_message_log"
-                        " WHERE recipient = ? AND status IN ('queued', 'delivering')"
-                        " ORDER BY created_at DESC, seq DESC LIMIT ?",
-                        (recipient, limit),
-                    ).fetchall()
+                    found = self._newest_by_status(
+                        cur, _COLUMNS, recipient, ("queued", "delivering"), limit
+                    )
             except sqlite3.Error as err:
                 log.warning("agent message log pending read failed: %s", err)
                 return []
-        return [dict(row) for row in reversed(found)]
+        return found
 
     def incoming(
         self,
@@ -503,13 +555,11 @@ class AgentMessageLog:
         (``notice``) or a spawned pane's unreported turn (``fallback``) — a
         caller that treats every row as peer mail will answer Navide.
 
-        Two things a caller must not read into an empty list. A sqlite failure
+        A caller must not read too much into an empty list: a sqlite failure
         is logged and swallowed, as everywhere else in this module, and comes
         back as ``[]`` — indistinguishable from a genuinely empty inbox, so
-        "no rows" is never proof that nothing was sent. And the table is
-        globally capped at ``MAX_ROWS`` across *every* workspace and pane, not
-        per recipient, so a busy log can prune this recipient's older messages
-        before it ever reads them.
+        "no rows" is never proof that nothing was sent. Rows older than the
+        retention setting are gone, too.
         """
         recipient = str(recipient or "")
         if not recipient:
@@ -531,17 +581,151 @@ class AgentMessageLog:
         with self._lock:
             try:
                 with self._db.transaction() as cur:
-                    found = cur.execute(
-                        f"SELECT {', '.join(columns)} FROM agent_message_log"
-                        f" WHERE recipient = ? AND status IN"
-                        f" ({', '.join('?' * len(statuses))})"
-                        " ORDER BY created_at DESC, seq DESC LIMIT ?",
-                        (recipient, *statuses, limit),
-                    ).fetchall()
+                    found = self._newest_by_status(cur, columns, recipient, statuses, limit)
             except sqlite3.Error as err:
                 log.warning("agent message log incoming read failed: %s", err)
                 return []
-        return [dict(row) for row in reversed(found)]
+        return found
+
+    @staticmethod
+    def _newest(
+        cur: sqlite3.Cursor,
+        columns: tuple[str, ...],
+        where: str,
+        params: tuple[Any, ...],
+        limit: int,
+        before: tuple[int, int] | None = None,
+    ) -> list[dict[str, Any]]:
+        """The newest ``limit`` rows matching ``where`` (equalities on an
+        index's leading columns), newest first, each with its ``seq``.
+        ``before`` keeps only rows older than that ``(created_at, seq)``."""
+        if before is not None:
+            where += " AND (created_at, seq) < (?, ?)"
+            params = (*params, *before)
+        cols = ", ".join(dict.fromkeys((*columns, "seq")))
+        return [
+            dict(row)
+            for row in cur.execute(
+                f"SELECT {cols} FROM agent_message_log WHERE {where}"
+                " ORDER BY created_at DESC, seq DESC LIMIT ?",
+                (*params, limit),
+            ).fetchall()
+        ]
+
+    @classmethod
+    def _merge_newest(cls, parts: list[list[dict[str, Any]]], limit: int) -> list[dict[str, Any]]:
+        """Merge newest-first lists into one newest-first list of ``limit``,
+        each uid once."""
+        seen: set[str] = set()
+        out: list[dict[str, Any]] = []
+        for row in heapq.merge(*parts, key=lambda r: (r["created_at"], r["seq"]), reverse=True):
+            if row["uid"] in seen:
+                continue
+            seen.add(row["uid"])
+            out.append(row)
+            if len(out) >= limit:
+                break
+        return out
+
+    @classmethod
+    def _newest_by_status(
+        cls,
+        cur: sqlite3.Cursor,
+        columns: tuple[str, ...],
+        recipient: str,
+        statuses: tuple[str, ...],
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """One indexed read per status, merged; oldest first, without ``seq``
+        unless it was asked for."""
+        parts = [
+            cls._newest(cur, (*columns, "uid"), "recipient = ? AND status = ?", (recipient, status), limit)
+            for status in statuses
+        ]
+        rows = cls._merge_newest(parts, limit)
+        keep = set(columns)
+        return [{k: v for k, v in row.items() if k in keep} for row in reversed(rows)]
+
+    def history(
+        self, names: list[str], limit: int = 50, before: Any = None
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Rows ``names`` sent or received, newest ``limit`` older than the
+        ``before`` cursor, returned oldest first, plus the cursor of the next
+        (older) page or None when there is none.
+
+        Two indexed reads per name (as sender, as recipient), each stopping at
+        ``limit + 1`` rows, so a page costs the same however long the history.
+        """
+        names = sorted({str(n) for n in names if n})
+        if not names:
+            return [], None
+        limit = max(1, min(int(limit), MAX_ROWS))
+        cursor = parse_cursor(before)
+        with self._lock:
+            try:
+                with self._db.transaction() as cur:
+                    parts = [
+                        self._newest(cur, _COLUMNS, f"{side} = ?", (name,), limit + 1, cursor)
+                        for name in names
+                        for side in ("sender", "recipient")
+                    ]
+            except sqlite3.Error as err:
+                log.warning("agent message log history read failed: %s", err)
+                return [], None
+        rows = self._merge_newest(parts, limit + 1)
+        more = len(rows) > limit
+        rows = rows[:limit]
+        next_cursor = _cursor_of(rows[-1]) if more and rows else None
+        return list(reversed(rows)), next_cursor
+
+    # ───────────────────────── Retention ────────────────────────────
+    def retention_days(self) -> int | None:
+        """Days a row is kept; None keeps everything. 30 until the user sets it."""
+        value = self._db.kv_get(RETENTION_KV_KEY, _UNSET)
+        if value is _UNSET:
+            return DEFAULT_RETENTION_DAYS
+        if value is None:
+            return None
+        try:
+            days = int(value)
+        except (TypeError, ValueError, OverflowError):
+            return DEFAULT_RETENTION_DAYS
+        return min(max(days, 1), MAX_RETENTION_DAYS)
+
+    def set_retention_days(self, days: int | None, *, now: int) -> int | None:
+        """Store the setting (None = keep everything); raises ValueError for a
+        value outside 1..MAX_RETENTION_DAYS."""
+        if days is not None:
+            if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_RETENTION_DAYS:
+                raise ValueError(f"retention_days must be 1..{MAX_RETENTION_DAYS} or null")
+        self._db.kv_set(RETENTION_KV_KEY, days, now=now)
+        return days
+
+    def cutoff_ms(self, now_ms: int) -> int | None:
+        """Rows created before this are expired; None when nothing expires."""
+        days = self.retention_days()
+        return None if days is None else now_ms - days * DAY_MS
+
+    def purge_expired(self, now_ms: int, batch: int = PURGE_BATCH_ROWS) -> int:
+        """Delete up to ``batch`` rows older than the retention setting, oldest
+        first; returns how many. The caller repeats while a full batch comes
+        back, yielding in between (see app._message_log_purge_loop)."""
+        cutoff = self.cutoff_ms(now_ms)
+        if cutoff is None:
+            return 0
+        with self._lock:
+            try:
+                with self._db.transaction() as cur:
+                    cur.execute(
+                        "DELETE FROM agent_message_log WHERE uid IN"
+                        " (SELECT uid FROM agent_message_log WHERE created_at < ?"
+                        "  ORDER BY created_at, seq LIMIT ?)",
+                        (cutoff, max(1, int(batch))),
+                    )
+                    return cur.rowcount if cur.rowcount > 0 else 0
+            except sqlite3.Error as err:
+                log.warning("agent message log purge failed: %s", err)
+                return 0
 
     def by_correlation(self, keys: list[str]) -> dict[str, dict[str, Any]]:
         """``sender``, ``content``, ``created_at`` and ``status`` of the newest row per

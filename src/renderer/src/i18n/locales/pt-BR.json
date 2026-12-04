@@ -1372,6 +1372,10 @@
           "title": "Execuções diárias do agendador",
           "summary": "Quantas vezes por dia as tarefas agendadas e as de agents são executadas"
         },
+        "general-message-log-retention": {
+          "title": "Retenção do histórico de mensagens",
+          "summary": "Por quanto tempo as mensagens entre panes são mantidas"
+        },
         "local-accounts": {
           "title": "Contas locais",
           "summary": "Contas de CLI, Git, bots de chat e chaves de plug-ins do Navide e de webhooks deste computador em uma lista: estado e onde cada uma fica. As chaves nunca vão para a nuvem."
@@ -7382,7 +7386,8 @@
       "experimental": "Recursos experimentais",
       "theme": "Tema",
       "other": "Outros",
-      "scheduler": "Agendador"
+      "scheduler": "Agendador",
+      "message-log": "Histórico de mensagens"
     },
     "p2p": {
       "title": "Conexão",
@@ -8140,6 +8145,13 @@
       "unit-minutes": "min",
       "unit-days": "dias",
       "save-failed": "Não foi possível salvar a configuração do agendador"
+    },
+    "message-log": {
+      "retention": "Manter mensagens por",
+      "retention-hint": "Mensagens entre panes mais antigas são excluídas.",
+      "unit-days": "dias",
+      "keep-all": "Manter tudo",
+      "save-failed": "Não foi possível salvar a configuração do histórico de mensagens"
     },
     "localAccounts": {
       "notice": "Estas são as contas e chaves que o Navide guarda neste computador. As chaves ficam nas chaves do sistema ou em arquivos criptografados deste computador e nunca são enviadas ao Navide Cloud. Esta página mostra só nomes e estados, nunca uma chave.",

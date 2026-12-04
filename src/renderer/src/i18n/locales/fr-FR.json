@@ -1372,6 +1372,10 @@
           "title": "Exécutions quotidiennes du planificateur",
           "summary": "Combien de fois par jour s’exécutent les tâches planifiées et celles des agents"
         },
+        "general-message-log-retention": {
+          "title": "Conservation de l’historique des messages",
+          "summary": "Durée de conservation des messages entre panes"
+        },
         "local-accounts": {
           "title": "Comptes locaux",
           "summary": "Comptes CLI, Git, bots de discussion, clés des plugins Navide et des webhooks de cet ordinateur dans une liste : état et emplacement. Les clés ne vont jamais dans le cloud."
@@ -7382,7 +7386,8 @@
       "experimental": "Fonctions expérimentales",
       "theme": "Thème",
       "other": "Autres",
-      "scheduler": "Planificateur"
+      "scheduler": "Planificateur",
+      "message-log": "Historique des messages"
     },
     "p2p": {
       "title": "Connexion",
@@ -8140,6 +8145,13 @@
       "unit-minutes": "min",
       "unit-days": "jours",
       "save-failed": "Impossible d’enregistrer le réglage du planificateur"
+    },
+    "message-log": {
+      "retention": "Conserver les messages pendant",
+      "retention-hint": "Les messages entre panes plus anciens sont supprimés.",
+      "unit-days": "jours",
+      "keep-all": "Tout conserver",
+      "save-failed": "Impossible d’enregistrer le réglage de l’historique des messages"
     },
     "localAccounts": {
       "notice": "Voici les comptes et clés que Navide garde sur cet ordinateur. Les clés restent dans le trousseau ou des fichiers chiffrés de cet ordinateur et ne sont jamais envoyées à Navide Cloud. Cette page affiche seulement des noms et des états, jamais une clé.",

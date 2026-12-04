@@ -1372,6 +1372,10 @@
           "title": "Ejecuciones diarias del programador",
           "summary": "Cuántas veces al día se ejecutan las tareas programadas y las de agents"
         },
+        "general-message-log-retention": {
+          "title": "Conservación del historial de mensajes",
+          "summary": "Cuánto tiempo se conservan los mensajes entre panes"
+        },
         "local-accounts": {
           "title": "Cuentas locales",
           "summary": "Cuentas de CLI, Git, bots de chat y claves de plugins y webhooks de este equipo en una lista: estado y dónde se guarda cada una. Las claves nunca van a la nube."
@@ -7382,7 +7386,8 @@
       "experimental": "Funciones experimentales",
       "theme": "Tema",
       "other": "Otros",
-      "scheduler": "Programador"
+      "scheduler": "Programador",
+      "message-log": "Historial de mensajes"
     },
     "p2p": {
       "title": "Conexión",
@@ -8140,6 +8145,13 @@
       "unit-minutes": "min",
       "unit-days": "días",
       "save-failed": "No se pudo guardar el ajuste del programador"
+    },
+    "message-log": {
+      "retention": "Conservar mensajes durante",
+      "retention-hint": "Los mensajes entre panes más antiguos se eliminan.",
+      "unit-days": "días",
+      "keep-all": "Conservar todo",
+      "save-failed": "No se pudo guardar el ajuste del historial de mensajes"
     },
     "localAccounts": {
       "notice": "Estas son las cuentas y claves que Navide guarda en este equipo. Las claves se quedan en el llavero o en archivos cifrados de este equipo y nunca se suben a Navide Cloud. Esta página solo muestra nombres y estados, nunca una clave.",

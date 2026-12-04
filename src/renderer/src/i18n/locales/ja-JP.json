@@ -1372,6 +1372,10 @@
           "title": "スケジュールの 1 日の実行回数",
           "summary": "スケジュールジョブと agent のジョブを 1 日に何回実行するか"
         },
+        "general-message-log-retention": {
+          "title": "メッセージ履歴の保存期間",
+          "summary": "ペイン間のメッセージを保存する期間"
+        },
         "local-accounts": {
           "title": "ローカルアカウント",
           "summary": "このコンピューターの CLI アカウント、Git、チャット bot、Navide プラグインと Webhook のキーを一覧表示：状態と保存場所。キーはクラウドに送られません。"
@@ -7382,7 +7386,8 @@
       "experimental": "実験的な機能",
       "theme": "テーマ",
       "other": "その他",
-      "scheduler": "スケジュール"
+      "scheduler": "スケジュール",
+      "message-log": "メッセージ履歴"
     },
     "p2p": {
       "title": "接続",
@@ -8140,6 +8145,13 @@
       "unit-minutes": "分",
       "unit-days": "日",
       "save-failed": "スケジュールの設定を保存できませんでした"
+    },
+    "message-log": {
+      "retention": "メッセージの保存期間",
+      "retention-hint": "これより古いペイン間のメッセージは削除されます。",
+      "unit-days": "日",
+      "keep-all": "すべて保存",
+      "save-failed": "メッセージ履歴の設定を保存できませんでした"
     },
     "localAccounts": {
       "notice": "Navide がこのコンピューターに保管しているアカウントとキーです。キーはこのコンピューターのキーチェーンまたは暗号化ファイルにのみ保存され、Navide Cloud にはアップロードされません。このページは名前と状態だけを表示し、キーの値は表示しません。",
