@@ -3903,6 +3903,22 @@ one is open, or within 3 seconds after the user cancelled one, is answered
 `USER_CANCELLED` with no dialog. The `aiCli` disclosure on the install card says so. Navide
 0.2.52 and older answer `METHOD_NOT_FOUND`.
 
+Since Navide 0.2.54 `aiCli.dispatch` also takes an optional `paneId`: one
+agent pane of the workspace, as `agents.listPanes` reports it (reading that
+list needs `agents`; the dispatch itself does not). The pane must be running
+`agentKey`; the Host looks the pane up in its own roster and the dialog names
+it with the name Navide shows, never a name the package supplies. When the
+user sends it, the text goes to that pane only, never to another pane and
+never to a new one: a pane that is in the middle of a turn gets it once it is
+idle (the call then answers `{ok: false, reason: "pane-busy"}` if that takes
+longer than about 50 seconds), and a pane that is waiting on the user (a
+permission box or a question), has exited, or is not an agent pane of the
+workspace answers `{ok: false, reason: "pane-busy"}` or
+`{ok: false, reason: "pane-not-found"}`. An unknown pane id is answered
+`pane-not-found` before any dialog. Navide 0.2.53 refuses the field with
+`INVALID_ARGUMENT`, so a package that supports both falls back to the call
+without `paneId`.
+
 `aiCli.startSession` accepts an allowlisted `profileId`, terminal display
 dimensions, the existing optional YOLO choice and an opaque start request ID.
 Optional `persistView` on start/resume selects Host-owned terminal persistence;

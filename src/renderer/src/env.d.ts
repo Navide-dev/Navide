@@ -315,7 +315,7 @@ declare global {
         handler: (args: { workspace_path: string; rel_path: string; ok: boolean; reason?: string }) => void
       ) => () => void
       onAiCliDispatch: (
-        handler: (args: { id: string; workspace_path: string; agent_key: string; prompt: string }) => void
+        handler: (args: { id: string; workspace_path: string; agent_key: string; prompt: string; pane_id?: string }) => void
       ) => () => void
       reportAiCliDispatchResult: (args: { id: string; ok: boolean; reason?: string }) => void
       getCliPaneBuffer: (

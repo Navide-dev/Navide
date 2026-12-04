@@ -49,6 +49,8 @@ export interface AiCliDispatchPayload {
   workspace_path?: unknown
   agent_key?: unknown
   prompt?: unknown
+  /** The one pane the user confirmed; absent: reuse an idle pane or spawn. */
+  pane_id?: unknown
 }
 
 /**
@@ -59,19 +61,21 @@ export interface AiCliDispatchPayload {
 export function validateAiCliDispatch(
   payload: AiCliDispatchPayload | null | undefined,
   currentWorkspace: string
-): { prompt: string; agentKey: string } | null {
+): { prompt: string; agentKey: string; paneId?: string } | null {
   if (!payload || typeof payload.prompt !== 'string' || !payload.prompt.trim()) return null
+  if (payload.pane_id !== undefined && (typeof payload.pane_id !== 'string' || !payload.pane_id)) return null
   const valid = validatePlanDispatch(
     { workspace_path: payload.workspace_path, rel_path: payload.prompt, agent_key: payload.agent_key },
     currentWorkspace
   )
-  return valid ? { prompt: payload.prompt, agentKey: valid.agentKey } : null
+  if (!valid) return null
+  return { prompt: payload.prompt, agentKey: valid.agentKey, ...(payload.pane_id ? { paneId: payload.pane_id } : {}) }
 }
 
 /** Outcome of a dispatch attempt inside the main window. */
 export type PlanDispatchOutcome =
   | { ok: true }
-  | { ok: false; reason: 'pane-spawn-failed' | 'pane-exited' | 'inject-failed' }
+  | { ok: false; reason: 'pane-spawn-failed' | 'pane-exited' | 'inject-failed' | 'pane-not-found' | 'pane-busy' }
 
 /**
  * Run a dispatch attempt and report its outcome exactly once — success,
@@ -132,4 +136,29 @@ export function pickReusablePane<T extends ReusablePaneCandidate>(
         !p.isLogin
     ) ?? null
   )
+}
+
+/**
+ * Whether a dispatch may type into the one pane the user confirmed: it must
+ * still be a live, non-sign-in pane of that agent in this workspace. 'idle'
+ * means type now; 'wait' means it is working on a turn (type once it is idle);
+ * anything else is a reason to refuse. 'awaiting' is refused for the reason
+ * pickReusablePane gives: the text would land in the permission box or the
+ * question instead of starting a turn.
+ */
+export function targetPaneState<T extends ReusablePaneCandidate & { id: string }>(
+  panes: T[],
+  paneId: string,
+  agentKey: string,
+  workspacePath: string
+): 'idle' | 'wait' | 'pane-not-found' | 'pane-busy' {
+  const ws = normalizeWorkspace(workspacePath)
+  const pane = panes.find((p) => p.id === paneId)
+  if (!pane || pane.agentKey !== agentKey || normalizeWorkspace(pane.workspacePath) !== ws || pane.isLogin) {
+    return 'pane-not-found'
+  }
+  if (!pane.sessionId || pane.status === 'exited' || pane.status === 'error') return 'pane-not-found'
+  if (pane.status === 'idle') return 'idle'
+  if (pane.status === 'running' || pane.status === 'starting') return 'wait'
+  return 'pane-busy'
 }

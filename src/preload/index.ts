@@ -1239,11 +1239,11 @@ contextBridge.exposeInMainWorld('agentTeam', {
   // Main-window side receiver for a package's aiCli.dispatch, which the user
   // has already confirmed in the Host. Returns a disposer.
   onAiCliDispatch: (
-    handler: (args: { id: string; workspace_path: string; agent_key: string; prompt: string }) => void
+    handler: (args: { id: string; workspace_path: string; agent_key: string; prompt: string; pane_id?: string }) => void
   ): (() => void) => {
     const listener = (
       _event: unknown,
-      args: { id: string; workspace_path: string; agent_key: string; prompt: string }
+      args: { id: string; workspace_path: string; agent_key: string; prompt: string; pane_id?: string }
     ): void => handler(args)
     ipcRenderer.on('aiCli:dispatch', listener)
     return () => ipcRenderer.removeListener('aiCli:dispatch', listener)
