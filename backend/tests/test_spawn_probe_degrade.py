@@ -75,6 +75,11 @@ def _point_probe_at_shim(monkeypatch, shim: list[str]) -> None:
     )
     monkeypatch.setattr(app.osplat.paths, "launch_argv", lambda _exe, _args: shim)
     monkeypatch.setattr(app, "_SPAWN_PROBE_TIMEOUT_S", _PROBE_TEST_BUDGET_S)
+    # One attempt: these tests bound a single probe run. Each retry of a timed
+    # out shim would add its full cost to the elapsed time they measure (and
+    # leave another descendant behind); the retry itself has its own tests in
+    # test_spawn_probe_load_misreport.py.
+    monkeypatch.setattr(app, "_SPAWN_PROBE_RETRY_DELAYS_S", ())
 
 
 def _wait_for_pid_file(monkeypatch, pid_file: Path) -> None:
@@ -228,6 +233,20 @@ def test_probe_still_returns_when_tree_cleanup_fails(tmp_path, monkeypatch, capl
     monkeypatch.setattr(app.osplat.process_tree, "kill_group", fail_tree_cleanup)
     _wait_for_pid_file(monkeypatch, descendant_pid)
 
+    # The descendant survives the failed kill and holds both pipes, so the
+    # reader joins after the kill are where a failed cleanup costs time.
+    # Record what they are allowed to wait, not only the wall clock.
+    join_timeouts: list[float] = []
+    real_thread = app.threading.Thread
+
+    class _RecordingThread(real_thread):
+        def join(self, timeout=None):
+            if self.name.startswith("spawn-probe-"):
+                join_timeouts.append(timeout)
+            return super().join(timeout)
+
+    monkeypatch.setattr(app.threading, "Thread", _RecordingThread)
+
     started = time.monotonic()
     with caplog.at_level(logging.WARNING):
         result = _probe_agent_cli_for_spawn("claude")
@@ -238,6 +257,13 @@ def test_probe_still_returns_when_tree_cleanup_fails(tmp_path, monkeypatch, capl
         assert result is not None and result["reason"] == "timeout"
         assert elapsed < _PROBE_TEST_CEILING_S, "failed tree cleanup delayed the timed probe"
         assert "simulated tree cleanup failure" in caplog.text
+        # After the kill both readers share one cleanup window: the second
+        # join gets only what the first left of it.
+        cleanup_joins = join_timeouts[-2:]
+        assert len(cleanup_joins) == 2
+        assert sum(cleanup_joins) <= app._SPAWN_PROBE_CLEANUP_TIMEOUT_S + 0.05, (
+            f"the reader joins after a failed cleanup may wait {cleanup_joins}"
+        )
     finally:
         # The fallback killed the direct child; the helper is the test's to reap.
         _reap(descendant)

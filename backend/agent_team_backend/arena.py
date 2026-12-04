@@ -362,12 +362,27 @@ def load_run(ws: str, run_id: str) -> dict[str, Any]:
     return _check_record(run, ws, run_id)
 
 
+#: Tries of the record's final rename. On Windows a rename onto a file
+#: another handle has open fails with PermissionError, and readers do not
+#: take answer_lock (load_run on the status poll, list_runs): a filed answer
+#: saved while the window polled was dropped. The reader lets go within
+#: milliseconds, so wait for it, about a second at most.
+_SAVE_REPLACE_TRIES = 10
+
+
 def save_run(run: dict[str, Any]) -> None:
     path = _record_path(run["workspace"], run["id"])
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(run, ensure_ascii=False, indent=1), "utf-8")
-    os.replace(tmp, path)
+    for attempt in range(1, _SAVE_REPLACE_TRIES + 1):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == _SAVE_REPLACE_TRIES:
+                raise
+            time.sleep(0.02 * attempt)
 
 
 def list_runs(ws: str) -> list[dict[str, Any]]:

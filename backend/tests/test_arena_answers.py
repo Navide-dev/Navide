@@ -223,6 +223,30 @@ async def test_tokens_are_fixed_once_the_settle_window_has_passed(ws: Path, _cle
 
 
 @pytest.mark.asyncio
+async def test_an_answer_is_filed_while_a_reader_holds_the_record(
+    ws: Path, _clean: FakeLedger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows refuses a rename onto a file another handle has open: the
+    status poll reading the record must not make the filed answer vanish."""
+    run = arena.start_answer_run(str(ws), "q", THREE[:2])
+    arena_answers.arm(str(ws), run["id"], "A", "p-a", _clean)
+    real_replace = arena.os.replace
+    refused: list[str] = []
+
+    def held_open(src: Any, dst: Any) -> None:
+        if len(refused) < 3:
+            refused.append(str(dst))
+            raise PermissionError(5, "Access is denied", str(dst))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(arena.os, "replace", held_open)
+    arena_answers.on_hook_reply("p-a", "answer", False)
+    await _until_done(ws, run["id"])
+    assert len(refused) == 3
+    assert arena.load_run(str(ws), run["id"])["candidates"][0]["answer"] == "answer"
+
+
+@pytest.mark.asyncio
 async def test_closing_the_run_unarms_it_and_no_reply_is_filed_into_it(ws: Path, _clean: FakeLedger) -> None:
     run = arena.start_answer_run(str(ws), "q", THREE[:2])
     arena_answers.arm(str(ws), run["id"], "A", "p-a", _clean)
