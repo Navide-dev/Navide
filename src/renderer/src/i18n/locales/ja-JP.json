@@ -9805,6 +9805,7 @@
     "weekly-at": "毎週 {days} {time}",
     "day-separator": "・",
     "once-at": "1 回：{time}",
+    "until": "{time} に終了",
     "once-done": "実行済み（1 回）",
     "skip": {
       "no_window": "スキップ：ウィンドウなし",
@@ -9815,6 +9816,7 @@
       "interrupted": "スキップ：中断",
       "budget_global": "スキップ：agent の 1 日の合計に到達",
       "runaway": "一時停止：予定を大きく超えて起動したため、しばらくすると自動で再開します",
+      "ended": "終了：設定した終了日時を過ぎました",
       "deferred_resource": "リソースのため延期：メモリが逼迫、回復後に実行",
       "expired": "期限切れ：agent のジョブが 7 日間更新されていません",
       "unknown": "スキップ",
@@ -9868,6 +9870,10 @@
       "err-tz": "無効なタイムゾーンです（Asia/Taipei などの IANA 名）",
       "err-days": "少なくとも 1 日選んでください",
       "err-once": "未来の日時を選んでください",
+      "err-until": "未来の日時を選んでください",
+      "until": "終了日時",
+      "until-clear": "クリア",
+      "until-hint": "この日時になると自動で無効になり、一覧には残ります。空欄なら実行を続けます。",
       "err-workspace": "workspace を選択してください",
       "err-target": "対象 pane を選択してください",
       "err-text": "指示内容を入力してください",
@@ -9887,9 +9893,6 @@
       "gone": "作成者は終了済み",
       "gone-title": "このジョブを作成した pane は閉じられました。agent は読み取りのみで、管理はあなたが行います",
       "adopt": "自分のものにする",
-      "expires-in": "{n} 日後に期限切れ",
-      "expires-title": "agent が作成した定期ジョブは、最後に保存または有効化してから 7 日後に自動で無効になります",
-      "keep": "保持",
       "updated-by": "最終変更：{name}"
     },
     "limit": {

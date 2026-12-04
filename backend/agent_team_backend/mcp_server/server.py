@@ -10538,7 +10538,12 @@ async def scheduler_list(
 
 @server.tool()
 async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
-    """Create a scheduled job, or update one (pass its `id`). Returns {ok, job}.
+    """Create a scheduled job, or update one (pass its `id`). Returns {ok, job},
+    plus `advisory` when your repeating job has no end (it is saved anyway).
+
+    GIVE A REPEATING JOB AN END. A watch, a reminder series or any job meant
+    for a while should carry schedule.until; it is then disabled by itself
+    when that time passes (state.disabled_reason "ended") and kept listed.
 
     A job wakes a CLI pane on a timetable and sends it an instruction. It fires
     ONLY WHILE NAVIDE IS RUNNING: a slot missed while the app was closed is run
@@ -10553,7 +10558,7 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
 
     Skips are not errors: "no_window" (no Navide window open), "busy" (this
     job's previous message is still queued at the pane), "budget" (daily cap or
-    quota), "runaway" (see LIMITS), "expired" (see LIMITS),
+    quota), "runaway" (see LIMITS), "ended" (schedule.until passed),
     "target_gone" (pane_id no longer names a pane). A message to a pane
     that is mid-turn is queued by the normal delivery path and runs as "ok".
 
@@ -10582,10 +10587,8 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
     minutes — skip reason "runaway", run_now answers limit "runaway" — and
     you are told; your other jobs keep running. Creating more than 20 jobs in
     10 minutes (deleting and re-creating included) is never refused, but you
-    are told and the user sees it. A
-    periodic job of yours disables itself 7 days after you
-    last saved or enabled it (skip reason "expired"; the user can keep it), so
-    save or re-enable it to keep it going. A finished once job of yours is
+    are told and the user sees it. A job does not expire by age; set
+    schedule.until for an end. A finished once job of yours is
     deleted 30 days after it ran. A limit answers {ok: false, code:
     "SCHEDULER_LIMIT", limit, max, used, error}; `max` is the bound (the
     minimum, for "min_every_ms").
@@ -10613,6 +10616,11 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
         {kind: "once",   at_ms}                  one run at that moment (at most 1 min
                                                  in the past, at most 10 years ahead)
         {kind: "once",   in_ms}                  shorthand: saved as at_ms = now + in_ms
+        every / daily / weekly also take an optional until: an ISO 8601 time
+        ("2026-12-31T18:00:00+08:00") or date ("2026-12-31" = the end of that
+        day), read in tz when it has no offset. Saved as until_ms and listed
+        as both; at that time the job is disabled ("ended"), not deleted. Left
+        out on an update, the stored end stays; null clears it.
       action — {kind: "message", workspace, pane_id?, pane_name?, text}: wake that
         CLI pane (a closed-idle restore placeholder is opened first) and send
         `text`, exactly as cli_send(open_target=True) would. At least one of

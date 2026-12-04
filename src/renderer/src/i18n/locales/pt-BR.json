@@ -9805,6 +9805,7 @@
     "weekly-at": "Semanalmente ({days}) às {time}",
     "day-separator": ", ",
     "once-at": "Uma vez: {time}",
+    "until": "Termina {time}",
     "once-done": "Concluída (executada uma vez)",
     "skip": {
       "no_window": "Ignorada: nenhuma janela",
@@ -9815,6 +9816,7 @@
       "interrupted": "Ignorada: interrompida",
       "budget_global": "Ignorada: o total diário dos agents se esgotou",
       "runaway": "Em pausa: iniciada muito mais vezes do que o agendado; retoma sozinha em breve",
+      "ended": "Encerrada: o horário de término passou",
       "deferred_resource": "Adiada: memória crítica, roda quando se recuperar",
       "expired": "Expirada: tarefa de agent não renovada em 7 dias",
       "unknown": "Ignorada",
@@ -9868,6 +9870,10 @@
       "err-tz": "Fuso horário inválido (use um nome IANA, como America/Sao_Paulo)",
       "err-days": "Escolha pelo menos um dia",
       "err-once": "Escolha uma data e um horário no futuro",
+      "err-until": "Escolha uma data e um horário no futuro",
+      "until": "Horário de término",
+      "until-clear": "Limpar",
+      "until-hint": "A tarefa se desativa sozinha nesse horário e continua na lista. Deixe em branco para continuar executando.",
       "err-workspace": "Escolha um workspace",
       "err-target": "Escolha um pane de destino",
       "err-text": "Digite uma instrução",
@@ -9887,9 +9893,6 @@
       "gone": "Criador fechado",
       "gone-title": "O pane que criou esta tarefa foi fechado; agora os agents só podem lê-la, e cabe a você gerenciá-la",
       "adopt": "Tornar minha",
-      "expires-in": "Expira em {n} d",
-      "expires-title": "Uma tarefa periódica de agent se desativa 7 dias depois de ter sido salva ou ativada pela última vez",
-      "keep": "Manter",
       "updated-by": "Alterada pela última vez por {name}"
     },
     "limit": {

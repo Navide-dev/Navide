@@ -9805,6 +9805,7 @@
     "weekly-at": "매주 {days} {time}",
     "day-separator": ", ",
     "once-at": "한 번: {time}",
+    "until": "{time}에 종료",
     "once-done": "완료(한 번 실행)",
     "skip": {
       "no_window": "건너뜀: 창 없음",
@@ -9815,6 +9816,7 @@
       "interrupted": "건너뜀: 중단됨",
       "budget_global": "건너뜀: agent 일일 총량 소진",
       "runaway": "일시 중지: 예약보다 훨씬 자주 실행되어 잠시 후 자동으로 다시 실행됩니다",
+      "ended": "종료됨: 설정한 종료 시각이 지났습니다",
       "deferred_resource": "리소스로 연기됨: 메모리 부족, 회복되면 실행",
       "expired": "만료됨: agent 작업이 7일 동안 갱신되지 않음",
       "unknown": "건너뜀",
@@ -9868,6 +9870,10 @@
       "err-tz": "잘못된 시간대예요(Asia/Taipei 같은 IANA 이름을 사용하세요)",
       "err-days": "요일을 하나 이상 선택하세요",
       "err-once": "미래의 날짜와 시간을 선택하세요",
+      "err-until": "미래의 날짜와 시간을 선택하세요",
+      "until": "종료 시각",
+      "until-clear": "지우기",
+      "until-hint": "이 시각이 되면 자동으로 꺼지고 목록에는 남습니다. 비워 두면 계속 실행합니다.",
       "err-workspace": "작업 영역을 선택하세요",
       "err-target": "대상 pane을 선택하세요",
       "err-text": "지시 내용을 입력하세요",
@@ -9887,9 +9893,6 @@
       "gone": "생성자 닫힘",
       "gone-title": "이 작업을 만든 pane이 닫혔어요. 이제 agent는 읽기만 할 수 있고 관리는 내가 해요",
       "adopt": "내 작업으로 가져오기",
-      "expires-in": "{n}일 후 만료",
-      "expires-title": "agent의 주기 작업은 마지막으로 저장하거나 사용 설정한 지 7일 후 자동으로 사용 중지돼요",
-      "keep": "유지",
       "updated-by": "마지막 변경: {name}"
     },
     "limit": {

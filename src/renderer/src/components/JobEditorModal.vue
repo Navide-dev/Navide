@@ -73,6 +73,10 @@ const onceAt = ref('')
  *  field keeps the stored moment (seconds included) instead of re-deriving it. */
 let onceInitial = ''
 let onceInitialMs: number | null = null
+/** A repeating job's end, `<input type="datetime-local">`; '' = none. */
+const untilAt = ref('')
+let untilInitial = ''
+let untilInitialMs: number | null = null
 const workspace = ref('')
 /** Select value: a pane id, or `NAME_PREFIX + name` for a job that was created
  *  by name only (MCP) and has no pane id to show. */
@@ -117,6 +121,9 @@ function reset(job: SchedulerJob | null): void {
   // A new once job defaults to an hour from now, on the minute.
   onceAt.value = toLocalInput(onceInitialMs ?? Math.ceil((Date.now() + HOUR_MS) / MINUTE_MS) * MINUTE_MS)
   onceInitial = onceInitialMs === null ? '' : onceAt.value
+  untilInitialMs = s && s.kind !== 'once' && typeof s.until_ms === 'number' ? s.until_ms : null
+  untilAt.value = untilInitialMs === null ? '' : toLocalInput(untilInitialMs)
+  untilInitial = untilAt.value
   workspace.value = job?.action.workspace ?? ''
   target.value = job?.action.pane_id
     ? job.action.pane_id
@@ -253,11 +260,26 @@ const onceMs = computed(() => {
   return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime()
 })
 
+/** null = no end. NaN = not a valid time. */
+const untilMs = computed<number | null>(() => {
+  if (!untilAt.value) return null
+  if (untilInitialMs !== null && untilAt.value === untilInitial) return untilInitialMs
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(untilAt.value)
+  if (!m) return Number.NaN
+  return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime()
+})
+
 function toggleDay(d: number): void {
   days.value = days.value.includes(d) ? days.value.filter((x) => x !== d) : [...days.value, d]
 }
 
 const schedule = computed<JobSchedule>(() => {
+  const repeating = repeatingSchedule()
+  // null clears a stored end; a number sets it.
+  return repeating ? { ...repeating, until_ms: untilMs.value } : { kind: 'once', at_ms: onceMs.value }
+})
+
+function repeatingSchedule(): Exclude<JobSchedule, { kind: 'once' }> | null {
   if (freq.value === 'every') {
     const everyMs = Math.round(Number(everyMin.value)) * MINUTE_MS
     const prev = props.job?.schedule
@@ -267,10 +289,10 @@ const schedule = computed<JobSchedule>(() => {
       ? { kind: 'every', every_ms: everyMs, anchor_ms: anchor }
       : { kind: 'every', every_ms: everyMs }
   }
-  if (freq.value === 'once') return { kind: 'once', at_ms: onceMs.value }
+  if (freq.value === 'once') return null
   if (freq.value === 'daily') return { kind: 'daily', at: at.value, tz: tz.value.trim() }
   return { kind: 'weekly', days: [...days.value].sort((a, b) => a - b), at: at.value, tz: tz.value.trim() }
-})
+}
 
 const errors = computed<Record<string, string>>(() => {
   const e: Record<string, string> = {}
@@ -290,6 +312,10 @@ const errors = computed<Record<string, string>>(() => {
     else if (!isValidTimeZone(tz.value.trim())) e.schedule = t('scheduler.editor.err-tz')
     else if (freq.value === 'weekly' && days.value.length === 0)
       e.schedule = t('scheduler.editor.err-days')
+  }
+  if (freq.value !== 'once' && untilMs.value !== null) {
+    const ms = untilMs.value
+    if (Number.isNaN(ms) || (ms !== untilInitialMs && ms <= now.value)) e.until = t('scheduler.editor.err-until')
   }
   if (!workspace.value) e.workspace = t('scheduler.editor.err-workspace')
   if (actionKind.value === 'pipeline_start') {
@@ -470,6 +496,18 @@ async function remove(): Promise<void> {
               {{ shownErrors.schedule }}
             </span>
             <span v-if="preview" class="je-preview" data-test="next-preview">{{ preview }}</span>
+          </div>
+
+          <div v-if="freq !== 'once'" class="je-field">
+            <span class="je-k">{{ t('scheduler.editor.until') }}</span>
+            <div class="je-row">
+              <input v-model="untilAt" class="nv-input je-once" data-field="until" type="datetime-local" />
+              <button v-if="untilAt" type="button" class="nv-btn" data-test="until-clear" @click="untilAt = ''">
+                {{ t('scheduler.editor.until-clear') }}
+              </button>
+            </div>
+            <span v-if="shownErrors.until" class="je-err" data-error="until">{{ shownErrors.until }}</span>
+            <span v-else class="je-preview">{{ t('scheduler.editor.until-hint') }}</span>
           </div>
 
           <label class="je-field">

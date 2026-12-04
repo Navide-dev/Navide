@@ -32,7 +32,6 @@ import {
  *  ignored while the backend is still waking the pane (NT-ClawLaunch's rule). */
 const GRACE_MS = 60_000
 const RPC_TIMEOUT_MS = 15_000
-const DAY_MS = 86_400_000
 
 export type Light = 'running' | 'off' | 'err' | 'skip' | 'ok' | 'new'
 
@@ -165,11 +164,11 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
     return isAgent(job.updated_by) ? t('scheduler.owner.updated-by', { name: whoLabel(job.updated_by as JobOwner) }) : ''
   }
 
-  /** '' unless this is an enabled agent job that will expire. */
-  function expiryLabel(job: SchedulerJob): string {
-    const at = job.owner?.expires_at
-    if (!job.enabled || !isAgent(job.owner) || typeof at !== 'number') return ''
-    return t('scheduler.owner.expires-in', { n: Math.max(0, Math.ceil((at - now.value) / DAY_MS)) })
+  /** '' unless the job has an end (schedule.until). */
+  function untilLabel(job: SchedulerJob): string {
+    const until = job.schedule.kind === 'once' ? undefined : job.schedule.until_ms
+    if (typeof until !== 'number') return ''
+    return t('scheduler.until', { time: new Date(until).toLocaleString() })
   }
 
   const agentEnabled = computed(() => jobs.value.filter((j) => j.enabled && isAgent(j.owner)).length)
@@ -290,8 +289,8 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
     }
   }
 
-  /** "Make it mine" (the job becomes the user's) or "keep" (it stops expiring). */
-  async function claim(job: SchedulerJob, how: 'adopt' | 'keep'): Promise<void> {
+  /** "Make it mine": the job becomes the user's. */
+  async function claim(job: SchedulerJob, how: 'adopt'): Promise<void> {
     if (pendingId.value) return
     pendingId.value = job.id
     try {
@@ -349,7 +348,7 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
     creatorLabel,
     ownerTitle,
     updatedByLabel,
-    expiryLabel,
+    untilLabel,
     limits,
     limitNotices,
     limitMeter,

@@ -3,6 +3,7 @@ are never limited."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,7 +19,6 @@ from agent_team_backend.mcp_server import wiring as plan_mcp_wiring
 from agent_team_backend.scheduler import (
     AGENT_CREATE_BURST,
     AGENT_CREATE_BURST_WINDOW_MS,
-    AGENT_EXPIRE_MS,
     AGENT_ONCE_KEEP_MS,
     RUNAWAY_BACKOFF_MS,
     SchedulerService,
@@ -305,54 +305,122 @@ async def test_the_user_may_run_a_held_job(env) -> None:
     await settle(env)
 
 
-async def test_agent_periodic_job_expires_after_seven_days(env) -> None:
+async def test_agent_jobs_no_longer_expire_by_age(env) -> None:
     me = agent(env, "a")
     mine = (await env.service.upsert(job(env, schedule={"kind": "daily", "at": "03:00", "tz": "UTC"}), me))["job"]
-    assert mine["owner"]["expires_at"] == env.service.now_ms() + AGENT_EXPIRE_MS
-    env.clock.advance_ms(AGENT_EXPIRE_MS - 1)
-    await env.service.tick()
-    await settle(env)
-    assert (await env.service.store.get_job(mine["id"]))["enabled"] is True
-    env.clock.advance_ms(1)
-    await env.service.tick()
+    assert "expires_at" not in mine["owner"]
+    for _ in range(10):
+        env.clock.advance_ms(DAY)
+        await env.service.tick()
+        await settle(env)
     stored = await env.service.store.get_job(mine["id"])
-    assert stored["enabled"] is False and stored["state"]["last_skip_reason"] == "expired"
-    assert (await env.service.runs(mine["id"]))["runs"][0]["reason"] == "expired"
-    # Re-enabling gives it another seven days.
-    assert await env.service.set_enabled(mine["id"], True, me) == {"ok": True}
-    stored = await env.service.store.get_job(mine["id"])
-    assert stored["owner"]["expires_at"] == env.service.now_ms() + AGENT_EXPIRE_MS
-    assert stored["owner"]["pane_id"] == "a"
+    assert stored["enabled"] is True
+    assert [r["status"] for r in (await env.service.runs(mine["id"]))["runs"]] == ["ok"] * 10
 
 
-async def test_owner_saving_renews_and_keep_stops_expiry(env) -> None:
+def _iso(env, ms_from_now: int) -> str:
+    return sched_mod.until_iso(env.service.now_ms() + ms_from_now)
+
+
+async def test_a_job_ends_at_its_until_and_is_kept(env) -> None:
     me = agent(env, "a")
-    mine = (await env.service.upsert(job(env), me))["job"]
-    env.clock.advance_ms(DAY)
-    renewed = (await env.service.upsert({"id": mine["id"], "name": "renamed"}, me))["job"]
-    assert renewed["owner"]["expires_at"] == env.service.now_ms() + AGENT_EXPIRE_MS
-    # A window edit does not renew it.
-    edited = (await env.service.upsert({"id": mine["id"], "name": "by user"}))["job"]
-    assert edited["owner"]["expires_at"] == renewed["owner"]["expires_at"]
-    kept = await env.service.keep(mine["id"])
-    assert kept["ok"] is True and kept["job"]["owner"]["expires_at"] is None
-    assert kept["job"]["owner"]["pane_id"] == "a"
-    # An agent's save never undoes the user's keep.
-    assert (await env.service.upsert({"id": mine["id"], "name": "x"}, me))["job"]["owner"][
-        "expires_at"
-    ] is None
-    env.clock.advance_ms(AGENT_EXPIRE_MS + DAY)
-    await env.service.tick()
-    await settle(env)
-    assert (await env.service.store.get_job(mine["id"]))["enabled"] is True
-    user_job = (await env.service.upsert(job(env)))["job"]
-    assert (await env.service.keep(user_job["id"]))["ok"] is False
+    answer = await env.service.upsert(
+        job(env, schedule={"kind": "every", "every_ms": 10 * MINUTE, "until": _iso(env, 35 * MINUTE)}), me
+    )
+    assert "advisory" not in answer
+    mine = answer["job"]
+    until = mine["schedule"]["until_ms"]
+    assert until == (int(env.service.now_ms() / 1000) + 35 * 60) * 1000
+    assert mine["schedule"]["until"] == sched_mod.until_iso(until)
+    listed = next(j for j in (await env.service.list())["jobs"] if j["id"] == mine["id"])
+    assert listed["schedule"]["until_ms"] == until and "until" in listed["schedule"]
+    for _ in range(4):
+        env.clock.advance_ms(10 * MINUTE)
+        await env.service.tick()
+        await settle(env)
+    stored = await env.service.store.get_job(mine["id"])
+    assert stored["enabled"] is False
+    assert (stored["state"]["last_skip_reason"], stored["state"]["disabled_reason"]) == ("ended", "ended")
+    runs = (await env.service.runs(mine["id"]))["runs"]
+    assert [r["status"] for r in reversed(runs)] == ["ok", "ok", "ok", "skipped"]
+    assert runs[0]["reason"] == "ended"
+    # Kept, and not re-enabled while its end is past; clearing the end allows it.
+    refused = await env.service.set_enabled(mine["id"], True, me)
+    assert refused["ok"] is False and "until" in refused["error"]
+    cleared = await env.service.upsert({"id": mine["id"], "schedule": {"kind": "every", "every_ms": 10 * MINUTE, "until": None}, "enabled": True}, me)
+    assert cleared["ok"] is True and "until_ms" not in cleared["job"]["schedule"]
+    assert cleared["job"]["enabled"] is True and cleared["job"]["state"]["disabled_reason"] is None
+
+
+async def test_until_parsing_and_keeping(env) -> None:
+    me = agent(env, "a")
+    daily = {"kind": "daily", "at": "09:00", "tz": "Asia/Taipei"}
+    # A bare date is the end of that day in the job's tz.
+    saved = (await env.service.upsert(job(env, schedule={**daily, "until": "2027-02-01"}), me))["job"]
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    end = datetime(2027, 2, 1, 23, 59, 59, 999000, tzinfo=ZoneInfo("Asia/Taipei"))
+    assert saved["schedule"]["until_ms"] == int(end.timestamp() * 1000)
+    # Changing the time keeps the end; null clears it.
+    moved = (await env.service.upsert({"id": saved["id"], "schedule": {**daily, "at": "10:00"}}, me))["job"]
+    assert moved["schedule"]["until_ms"] == saved["schedule"]["until_ms"]
+    for bad in ("yesterday", "2020-01-01", 3.5):
+        with pytest.raises(sched_mod.JobInvalid):
+            await env.service.upsert(job(env, schedule={**daily, "until": bad}), me)
+    with pytest.raises(sched_mod.JobInvalid):
+        await env.service.upsert(job(env, schedule={"kind": "once", "in_ms": MINUTE, "until": "2027-01-01"}), me)
+
+
+async def test_a_repeating_agent_job_without_an_end_is_saved_with_an_advisory(env) -> None:
+    me = agent(env, "a")
+    answer = await env.service.upsert(job(env), me)
+    assert answer["ok"] is True and answer["advisory"] == sched_mod.UNTIL_ADVISORY
+    assert (await env.service.store.get_job(answer["job"]["id"]))["enabled"] is True
+    # Not for a once job, nor for the user's own job.
+    assert "advisory" not in await env.service.upsert(job(env, schedule={"kind": "once", "in_ms": MINUTE}), me)
+    assert "advisory" not in await env.service.upsert(job(env))
+
+
+async def test_v5_database_drops_the_auto_expiry_and_keeps_every_job_running(tmp_path: Path) -> None:
+    from agent_team_backend.scheduler_store import (
+        _add_owners, _create_scheduler_schema, _create_usage, _drop_daily_totals, _drop_default_run_caps,
+    )
+
+    db = Database(tmp_path / "navide.db")
+    steps = (_create_scheduler_schema, _add_owners, _create_usage, _drop_default_run_caps, _drop_daily_totals)
+    for version, step in enumerate(steps, 1):
+        db.migrate("scheduler", version, step)
+    owner = {"kind": "pane", "pane_id": "a", "pane_name": "a", "workspace": "/w"}
+    rows = (
+        ("soon", 1, {**owner, "expires_at": int(T0 * 1000) + MINUTE}),  # would expire in a minute
+        ("kept", 1, {**owner, "expires_at": None}),  # the user pressed keep
+        ("user", 1, {"kind": "user"}),
+    )
+    with db.transaction() as cur:
+        for job_id, enabled, who in rows:
+            cur.execute(
+                "INSERT INTO scheduler_jobs (id, name, enabled, created_at, updated_at, schedule, action,"
+                " policy, state, owner) VALUES (?, 'j', ?, 0, 0, ?, ?, '{}', ?, ?)",
+                (job_id, enabled, '{"kind":"every","every_ms":600000,"anchor_ms":0}',
+                 '{"kind":"message","workspace":"/w","pane_name":"p","text":"go"}',
+                 '{"next_run_at":%d}' % (int(T0 * 1000) + 10 * MINUTE), json.dumps(who)),
+            )
+    service = SchedulerService(SchedulerStore(db), clock=Clock(), bridge=Bridge())
+    assert db.schema_version("scheduler") == 6
+    for job_id, _enabled, who in rows:
+        stored = await service.store.get_job(job_id)
+        assert stored["enabled"] is True and "expires_at" not in stored["owner"], job_id
+        assert stored["owner"] == {k: v for k, v in who.items() if k != "expires_at"}
+    service.clock.advance_ms(30 * DAY)
+    await service.tick()
+    for job_id, _enabled, _who in rows:
+        assert (await service.store.get_job(job_id))["enabled"] is True, job_id
+    db.close()
 
 
 async def test_once_jobs_do_not_expire_and_agents_are_deleted_after_thirty_days(env) -> None:
     once = {"kind": "once", "in_ms": MINUTE}
     mine = (await env.service.upsert(job(env, schedule=once), agent(env, "a")))["job"]
-    assert "expires_at" not in mine["owner"]
     theirs = (await env.service.upsert(job(env, schedule=once)))["job"]
     env.clock.advance_ms(MINUTE)
     await env.service.tick()
@@ -386,7 +454,7 @@ async def test_mcp_limit_answer_and_list_limits(env) -> None:
         "max_runs_per_day": None,
         "agent_enabled": 1,
         "agent_min_every_ms": 300_000, "agent_max_runs_per_day": None,
-        "agent_expire_ms": AGENT_EXPIRE_MS, "agent_once_keep_ms": AGENT_ONCE_KEEP_MS,
+        "agent_once_keep_ms": AGENT_ONCE_KEEP_MS,
         "agent_create_burst": 20, "agent_create_burst_window_ms": 600_000, "agent_create_bursts": [],
         "yours_enabled": 1,
     }
@@ -410,7 +478,7 @@ async def test_v4_database_drops_the_daily_total_setting_and_keeps_the_data(tmp_
         cur.execute(job_row, ('{"kind":"every","every_ms":600000}',))
         cur.execute("INSERT INTO scheduler_usage (day, runs) VALUES ('2026-12-03', 300)")
     SchedulerStore(db)
-    assert db.schema_version("scheduler") == 5
+    assert db.schema_version("scheduler") >= 5
     with db.transaction() as cur:
         # The old table and its rows stay; nothing reads or writes them any more.
         assert [tuple(r) for r in cur.execute("SELECT day, runs FROM scheduler_usage")] == [("2026-12-03", 300)]

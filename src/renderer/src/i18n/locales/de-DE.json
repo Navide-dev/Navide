@@ -9805,6 +9805,7 @@
     "weekly-at": "Jeden {days} um {time}",
     "day-separator": ", ",
     "once-at": "Einmalig: {time}",
+    "until": "Endet {time}",
     "once-done": "Erledigt (einmal ausgeführt)",
     "skip": {
       "no_window": "Übersprungen: kein Fenster",
@@ -9815,6 +9816,7 @@
       "interrupted": "Übersprungen: unterbrochen",
       "budget_global": "Übersprungen: Tageskontingent der Agents aufgebraucht",
       "runaway": "Angehalten: viel öfter gestartet als geplant, läuft bald von selbst weiter",
+      "ended": "Beendet: Die Endzeit ist erreicht",
       "deferred_resource": "Verschoben: Arbeitsspeicher kritisch, läuft nach Erholung",
       "expired": "Abgelaufen: Agent-Auftrag seit 7 Tagen nicht erneuert",
       "unknown": "Übersprungen",
@@ -9868,6 +9870,10 @@
       "err-tz": "Ungültige Zeitzone (verwenden Sie einen IANA-Namen wie Europe/Berlin)",
       "err-days": "Wählen Sie mindestens einen Tag",
       "err-once": "Wählen Sie ein Datum und eine Uhrzeit in der Zukunft",
+      "err-until": "Wählen Sie ein Datum und eine Uhrzeit in der Zukunft",
+      "until": "Endzeit",
+      "until-clear": "Entfernen",
+      "until-hint": "Der Auftrag schaltet sich zu diesem Zeitpunkt aus und bleibt in der Liste. Leer lassen, damit er weiterläuft.",
       "err-workspace": "Wählen Sie einen Arbeitsbereich",
       "err-target": "Wählen Sie einen Zielbereich",
       "err-text": "Geben Sie eine Anweisung ein",
@@ -9887,9 +9893,6 @@
       "gone": "Ersteller geschlossen",
       "gone-title": "Der Bereich, der diesen Auftrag erstellt hat, ist geschlossen; Agents können ihn jetzt nur noch lesen, und Sie verwalten ihn",
       "adopt": "Übernehmen",
-      "expires-in": "Läuft in {n} T. ab",
-      "expires-title": "Ein periodischer Auftrag eines Agent deaktiviert sich 7 Tage nach dem letzten Speichern oder Aktivieren selbst",
-      "keep": "Behalten",
       "updated-by": "Zuletzt geändert von {name}"
     },
     "limit": {

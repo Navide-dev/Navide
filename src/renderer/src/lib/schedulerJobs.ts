@@ -5,10 +5,18 @@
 // `state.next_run_at`, which is the only value that is actually honoured.
 import { weekdayKey, type Translate } from './cronDescribe'
 
+/** A repeating job's optional end: past `until_ms` the backend disables it
+ *  (reason 'ended'). `until` is the same moment as ISO text, read-only. Sent as
+ *  null it clears the end; left out, the stored end stays. */
+export interface JobEnd {
+  until_ms?: number | null
+  until?: string
+}
+
 export type JobSchedule =
-  | { kind: 'every'; every_ms: number; anchor_ms?: number }
-  | { kind: 'daily'; at: string; tz: string }
-  | { kind: 'weekly'; days: number[]; at: string; tz: string }
+  | ({ kind: 'every'; every_ms: number; anchor_ms?: number } & JobEnd)
+  | ({ kind: 'daily'; at: string; tz: string } & JobEnd)
+  | ({ kind: 'weekly'; days: number[]; at: string; tz: string } & JobEnd)
   /** One run at `at_ms`; the backend disables the job after it. */
   | { kind: 'once'; at_ms: number }
 
@@ -48,7 +56,10 @@ export type SkipReason =
   | 'budget_global'
   /** Held: the job started far more often than its schedule allows. */
   | 'runaway'
+  /** Before jobs stopped expiring by age; kept for old run rows. */
   | 'expired'
+  /** Its end (schedule.until) passed; the job is disabled and kept. */
+  | 'ended'
   /** A heavy job held while memory is critical; it runs once the level drops. */
   | 'deferred_resource'
 
@@ -76,8 +87,7 @@ export interface JobState {
 }
 
 /** Who created a job (`owner`) or last changed it (`updated_by`). A job saved
- *  before owners were recorded is the user's (`legacy`). On an agent's periodic
- *  job `expires_at` is when it disables itself; null means the user kept it. */
+ *  before owners were recorded is the user's (`legacy`). */
 export interface JobOwner {
   /** 'system' = owned by the app itself (workspace self-evolution): read-only
    *  everywhere, managed from that workspace's evolve panel. */
@@ -88,7 +98,6 @@ export interface JobOwner {
   pane_name?: string
   workspace?: string
   legacy?: boolean
-  expires_at?: number | null
 }
 
 /** An agent that created many jobs in a short time (`count` of them, at `at`). */

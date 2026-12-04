@@ -868,7 +868,7 @@ can also be turned off; `scheduler_list`'s `limits` reports the current values
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `scheduler_list` | — | `{ok, jobs, now, limits}` — every job, including ones you may not change. Each job carries `owner` (`{kind: "user"}`, `{kind: "pane", pane_id, pane_name, workspace}` or `{kind: "external"}`; an agent's periodic job also has `expires_at`), `updated_by`, `owner_gone` (the creating pane is closed) and `editable` (whether you may change it). `limits` is `{agent_enabled, agent_create_bursts, agent_min_every_ms, agent_max_runs_per_day, agent_expire_ms, agent_once_keep_ms, yours_enabled}` |
+| `scheduler_list` | — | `{ok, jobs, now, limits}` — every job, including ones you may not change. Each job carries `owner` (`{kind: "user"}`, `{kind: "pane", pane_id, pane_name, workspace}` or `{kind: "external"}`), `updated_by`, `owner_gone` (the creating pane is closed) and `editable` (whether you may change it). `limits` is `{agent_enabled, agent_create_bursts, agent_min_every_ms, agent_max_runs_per_day, agent_once_keep_ms, yours_enabled}` |
 | `scheduler_upsert` | `job` | Create (no `id`) or update (with `id`) a job; returns `{ok, job}`, or `{ok: false, error}` for an invalid definition. An update sends only what changes: omitted fields keep their stored value, `policy` merges key by key, and a sent `action` is validated whole. `schedule` is `{kind: "every", every_ms, anchor_ms?}`, `{kind: "daily", at: "HH:MM", tz}` `{kind: "weekly", days: [1..7], at, tz}` or `{kind: "once", at_ms}` — `{kind: "once", in_ms}` is accepted and saved as `at_ms = now + in_ms` (at most 1 minute in the past, at most 10 years ahead). A once job runs a single time and then disables itself whatever the outcome, so "wake me in an hour" is `{kind: "once", in_ms: 3600000}`, not `every`; `action` is `{kind: "message", workspace, pane_id?, pane_name?, text}`, or `{kind: "pipeline_start", workspace, pipeline_id | pipeline_name, task}`, which starts a pipeline run the way `pipeline_start` does — every run opens CLI panes and spends their quota; the pipeline is checked when the job is saved — one that does not exist, or a name matching more than one, is refused then with `error_code: "pipeline_not_found"` — and resolved again each run, a window is never opened, and no window holding the workspace, an unknown or ambiguous pipeline, or a start the window refuses makes the run an error (reason `no_window`, `pipeline_not_found`, …), not a skip; `policy` is optional `{catch_up, max_runs_per_day, timeout_s}`. For a pane caller `workspace` defaults to its own, and an action naming no pane targets the caller's own pane, and it may only target panes in its own workspace. Updating needs a job you created |
 | `scheduler_remove` | `id` | Deletes a job you created and its run history |
 | `scheduler_set_enabled` | `id`, `enabled` | Pause or resume; resuming waits for the next slot instead of firing one that passed. Resuming a once job whose moment has passed answers `{ok: false, error}` — give it a new time. Only a job you created; resuming counts toward the enabled-job limits |
@@ -880,7 +880,7 @@ first, and a pane that is mid-turn queues the message as usual. `pane_id` pins
 one pane; if it no longer names a pane the run is skipped as `target_gone`,
 never redirected to another pane of the same name. The other skip reasons —
 `no_window`, `busy` (this job's previous message is still queued), `budget`,
-`runaway` and `expired` (both below) — are not errors and do not trigger
+`runaway` (below) and `ended` — are not errors and do not trigger
 backoff.
 
 **Ownership.** Every job records who created it (`owner`) and who last changed
@@ -910,10 +910,14 @@ no workspace of their own the workspace rule does not apply to them.
 There is no daily total across jobs: one job's trouble never stops the others.
 
 A refusal answers `{ok: false, code: "SCHEDULER_LIMIT", limit, max, used, error}`;
-`max` is the bound (the minimum, for `min_every_ms`). An agent's periodic job
-disables itself (skip reason `expired`) 7 days after it was last saved or
-enabled by its owner, or re-enabled by anyone; the user can keep it from
-expiring. An agent's finished once job is deleted 30 days after it ran.
+`max` is the bound (the minimum, for `min_every_ms`). No job expires by age.
+A repeating job (`every`, `daily`, `weekly`) may carry `schedule.until`, an ISO
+8601 time or date (a bare date is the end of that day, read in the job's `tz`):
+when it passes, the job is disabled with the reason `ended` and kept in the
+list. Left out on an update, the stored end stays; `null` clears it. An
+agent saving a repeating job with no end gets `advisory` in the answer; the
+job is saved all the same. An agent's finished once job is deleted 30 days
+after it ran.
 
 ### CLI permissions
 

@@ -19,9 +19,13 @@ window shows it read-only — only the feature that owns it, acting as that same
 system owner. A system job is not an agent's: no agent limits, no expiry.
 
 Jobs an agent owns are also limited (the user's own jobs are not): no
-interval under AGENT_MIN_EVERY_MS, a periodic job disables itself
-AGENT_EXPIRE_MS after it was last saved or enabled unless the user keeps it,
-and a finished once job is deleted AGENT_ONCE_KEEP_MS after it ran.
+interval under AGENT_MIN_EVERY_MS, and a finished once job is deleted
+AGENT_ONCE_KEEP_MS after it ran.
+
+A repeating job may carry an end, ``schedule.until_ms`` (saved from an ISO
+``until``): once it passes, the job is disabled with the reason "ended" and
+kept. Nothing else ends a job by age; a job aimed at a pane that stays gone is
+disabled by the target_gone rule instead.
 
 There is no daily total across jobs: one job's trouble must never stop the
 others. What guards against a runaway is per job: a job that starts far more
@@ -84,6 +88,11 @@ CATCH_UP_SPACING_S = 5.0
 #: missed job as "no_window".
 CATCH_UP_WINDOW_WAIT_S = 120.0
 CATCH_UP_SETTLE_S = 10.0
+#: What an agent hears when it saves a repeating job with no end.
+UNTIL_ADVISORY = (
+    "this job repeats with no end; if it is meant to last only a while (a watch, "
+    "a reminder series), set schedule.until so it stops by itself"
+)
 #: How long one run waits for the receiving window's delivery verdict — the
 #: same wait cli_send's wait_for_delivery_s performs.
 DELIVERY_WAIT_S = 30.0
@@ -113,8 +122,8 @@ SKIP_MISSED = "missed"
 SKIP_INTERRUPTED = "interrupted"
 #: A job held because it started far more often than its schedule allows.
 SKIP_RUNAWAY = "runaway"
-#: An agent-owned periodic job disabled because it expired.
-SKIP_EXPIRED = "expired"
+#: A repeating job disabled because its schedule.until passed.
+SKIP_ENDED = "ended"
 #: A commander-targeted job whose commander's body is not in the job's workspace.
 SKIP_COMMANDER_WORKSPACE_MISMATCH = "commander_workspace_mismatch"
 #: A heavy job's slot held back while memory is critical; it runs once the
@@ -140,7 +149,6 @@ AGENT_CREATE_BURST = 20
 AGENT_CREATE_BURST_WINDOW_MS = 10 * 60_000
 AGENT_BURST_NOTICE_KEEP_MS = 24 * 3600 * 1000
 AGENT_MIN_EVERY_MS = 5 * 60_000
-AGENT_EXPIRE_MS = 7 * 24 * 3600 * 1000
 AGENT_ONCE_KEEP_MS = 30 * 24 * 3600 * 1000
 
 #: Runaway guard: a job that started at least
@@ -287,10 +295,65 @@ def _valid_at(value: Any) -> str:
     return value.strip()
 
 
+def _until_ms(value: Any, tz: str | None) -> int:
+    """An ISO ``until`` as epoch ms. A bare date means the end of that day, and
+    a time with no offset is read in the schedule's tz (else this machine's)."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise JobInvalid("schedule.until must be an ISO 8601 date or time")
+    if isinstance(value, int):
+        return _int(value, "schedule.until_ms", 0, 2**53)
+    text = value.strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            when = datetime.fromisoformat(text) + timedelta(days=1, milliseconds=-1)
+        else:
+            when = datetime.fromisoformat(text)
+    except ValueError:
+        raise JobInvalid("schedule.until must be an ISO 8601 date or time") from None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=_zone(tz)) if tz else when.astimezone()
+    return int(when.timestamp() * 1000)
+
+
+def _with_until(
+    schedule: dict[str, Any], raw: dict[str, Any], now_ms: int, previous: dict | None
+) -> dict[str, Any]:
+    """Add the optional end to a repeating schedule. Left out, the previous end
+    stays (changing the time does not drop it); null clears it."""
+    if "until" in raw:
+        given = raw["until"]
+    elif "until_ms" in raw:
+        given = raw["until_ms"]
+    else:
+        given = (previous or {}).get("until_ms")
+        if given is not None:
+            schedule["until_ms"] = given
+        return schedule
+    if given is None:
+        return schedule
+    until = _until_ms(given, schedule.get("tz"))
+    if until <= now_ms and until != (previous or {}).get("until_ms"):
+        raise JobInvalid("schedule.until is in the past; pick a future time")
+    schedule["until_ms"] = until
+    return schedule
+
+
+def until_iso(until_ms: int) -> str:
+    return datetime.fromtimestamp(until_ms / 1000).astimezone().isoformat(timespec="seconds")
+
+
 def _normalize_schedule(raw: Any, now_ms: int, previous: dict | None) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise JobInvalid("schedule must be an object")
     kind = raw.get("kind")
+    if kind == "once" and raw.get("until") is not None:
+        raise JobInvalid("schedule.until is for repeating jobs; a once job runs a single time")
+    if kind in ("every", "daily", "weekly"):
+        return _with_until(_schedule_of_kind(raw, kind, now_ms, previous), raw, now_ms, previous)
+    return _schedule_of_kind(raw, kind, now_ms, previous)
+
+
+def _schedule_of_kind(raw: dict[str, Any], kind: Any, now_ms: int, previous: dict | None) -> dict[str, Any]:
     if kind == "every":
         every = _int(raw.get("every_ms"), "schedule.every_ms", MIN_EVERY_MS, MAX_EVERY_MS)
         anchor = raw.get("anchor_ms")
@@ -635,24 +698,6 @@ def _agent_definition_limit(job: dict[str, Any], cap: int | None) -> dict[str, A
     return None
 
 
-def _stamp_expiry(job: dict[str, Any], now: int, *, refresh: bool) -> None:
-    """Set an agent-owned periodic job's expiry; a once job has none.
-
-    ``expires_at: None`` means the user chose to keep the job; that is never
-    overwritten.
-    """
-    owner = dict(job.get("owner") or USER)
-    if not is_agent(owner):
-        return
-    if job["schedule"]["kind"] == "once":
-        owner.pop("expires_at", None)
-    elif "expires_at" in owner and owner["expires_at"] is None:
-        return
-    elif refresh or "expires_at" not in owner:
-        owner["expires_at"] = now + AGENT_EXPIRE_MS
-    job["owner"] = owner
-
-
 def _creator_key(owner: dict[str, Any]) -> str:
     """One agent creator: a pane by its id, anything else by its kind."""
     return str(owner.get("pane_id") or owner.get("kind") or "external")
@@ -667,8 +712,13 @@ def runaway_bound(schedule: dict[str, Any]) -> int:
 
 
 def view(job: dict[str, Any]) -> dict[str, Any]:
-    """A job as clients see it: with ``owner_gone`` for a pane owner that is gone."""
-    return {**job, "owner_gone": owner_gone(job.get("owner") or USER)}
+    """A job as clients see it: with ``owner_gone`` for a pane owner that is
+    gone, and a repeating job's end also as ISO ``schedule.until``."""
+    out = {**job, "owner_gone": owner_gone(job.get("owner") or USER)}
+    until = (job.get("schedule") or {}).get("until_ms")
+    if until is not None:
+        out["schedule"] = {**job["schedule"], "until": until_iso(int(until))}
+    return out
 
 
 # ── bridge to the existing delivery path ────────────────────────────────────
@@ -1434,7 +1484,7 @@ class SchedulerService:
                 nearest = at if nearest is None else min(nearest, at)
 
             for job in await self.store.list_jobs():
-                if await self._sweep_agent_job(job, now):
+                if await self._sweep_job(job, now):
                     continue
                 state = job["state"]
                 running_at = state.get("running_at")
@@ -1470,29 +1520,30 @@ class SchedulerService:
         finally:
             self._ticking = False
 
-    async def _sweep_agent_job(self, job: dict[str, Any], now: int) -> bool:
-        """Expire or delete an agent-owned job whose time is up; True if it was."""
-        owner = job.get("owner") or USER
-        if not is_agent(owner) or job["state"].get("running_at") is not None:
+    async def _sweep_job(self, job: dict[str, Any], now: int) -> bool:
+        """End a job whose schedule.until passed, or delete an agent's finished
+        once job; True if either happened."""
+        if job["state"].get("running_at") is not None:
             return False
-        expires = owner.get("expires_at")
-        if job["enabled"] and isinstance(expires, int) and now >= expires:
+        until = job["schedule"].get("until_ms")
+        if job["enabled"] and until is not None and now >= int(until):
             async with self._lock:
                 fresh = await self.store.get_job(job["id"])
                 if fresh is None or not fresh["enabled"] or fresh["state"].get("running_at"):
                     return True
                 state = fresh["state"]
                 state["last_status"] = "skipped"
-                state["last_skip_reason"] = SKIP_EXPIRED
+                state["last_skip_reason"] = SKIP_ENDED
+                state["disabled_reason"] = SKIP_ENDED
                 await self.store.set_enabled(job["id"], False, state, now)
                 await self.store.append_run(job["id"], {
                     "started_at": now, "ended_at": now, "status": "skipped",
-                    "reason": SKIP_EXPIRED,
-                    "detail": "an agent's periodic job stops 7 days after it was last saved "
-                    "or enabled, unless the user keeps it",
+                    "reason": SKIP_ENDED, "detail": f"its end, {until_iso(int(until))}, has passed",
                 })
             await self._changed()
             return True
+        if not is_agent(job.get("owner")):
+            return False
         if (
             not job["enabled"] and job["schedule"]["kind"] == "once"
             and now - int(job["updated_at"]) >= AGENT_ONCE_KEEP_MS
@@ -1853,7 +1904,6 @@ class SchedulerService:
             "agent_enabled": sum(1 for j in jobs if j["enabled"] and is_agent(j["owner"])),
             "agent_min_every_ms": AGENT_MIN_EVERY_MS,
             "agent_max_runs_per_day": settings["agent_max_runs_per_day"],
-            "agent_expire_ms": AGENT_EXPIRE_MS,
             "agent_once_keep_ms": AGENT_ONCE_KEEP_MS,
             "agent_create_burst": AGENT_CREATE_BURST,
             "agent_create_burst_window_ms": AGENT_CREATE_BURST_WINDOW_MS,
@@ -1909,12 +1959,10 @@ class SchedulerService:
                 )
             job["owner"] = existing["owner"] if existing else owner_of(actor)
             job["updated_by"] = owner_of(actor)
-            enabling = job["enabled"] and (existing is None or not existing["enabled"])
             if is_agent(actor):
                 refusal = _agent_definition_limit(job, (await self.settings())["agent_max_runs_per_day"])
                 if refusal is not None:
                     return refusal
-            _stamp_expiry(job, now, refresh=is_agent(actor) or enabling)
             await self.store.put_job(job)
             burst = await self._note_creation(actor, now) if existing is None and is_agent(actor) else None
         self.wake()
@@ -1926,7 +1974,10 @@ class SchedulerService:
                     await notify(owner_of(actor), burst)
                 except Exception as err:  # noqa: BLE001 — the jobs are saved either way
                     log.warning("scheduler: creation-burst notice failed: %s", err)
-        return {"ok": True, "job": view(job)}
+        answer: dict[str, Any] = {"ok": True, "job": view(job)}
+        if is_agent(actor) and job["schedule"]["kind"] != "once" and job["schedule"].get("until_ms") is None:
+            answer["advisory"] = UNTIL_ADVISORY
+        return answer
 
     async def remove(self, job_id: str, actor: dict[str, Any] = USER) -> dict[str, Any]:
         async with self._lock:
@@ -1956,23 +2007,6 @@ class SchedulerService:
             await self.store.put_job(job)
         return {"ok": True, "job": view(job)}
 
-    async def keep(self, job_id: str) -> dict[str, Any]:
-        """Stop an agent's job from expiring ("keep"); only a window calls this."""
-        async with self._lock:
-            job = await self.store.get_job(job_id)
-            if job is None:
-                return {"ok": False, "error": f'unknown job id "{job_id}"'}
-            if is_system(job.get("owner")):
-                return _system_job(job)
-            if not is_agent(job["owner"]):
-                return {"ok": False, "error": "only an agent's job expires"}
-            job["owner"] = {**job["owner"], "expires_at": None}
-            job["updated_by"] = dict(USER)
-            job["updated_at"] = self.now_ms()
-            await self.store.put_job(job)
-        self.wake()
-        return {"ok": True, "job": view(job)}
-
     async def set_enabled(
         self, job_id: str, enabled: bool, actor: dict[str, Any] = USER
     ) -> dict[str, Any]:
@@ -1982,10 +2016,13 @@ class SchedulerService:
                 return {"ok": False, "error": f'unknown job id "{job_id}"'}
             if not may_change(actor, job):
                 return _not_owner(job)
-            owner = None
             if enabled and not job["enabled"]:
-                _stamp_expiry(job, self.now_ms(), refresh=True)
-                owner = job["owner"]
+                until = job["schedule"].get("until_ms")
+                if until is not None and int(until) <= self.now_ms():
+                    return {
+                        "ok": False,
+                        "error": "this job's end (schedule.until) has passed; change or clear it first",
+                    }
             state = job["state"]
             if enabled and not job["enabled"]:
                 # Re-enabling never fires a slot that passed while disabled.
@@ -1999,7 +2036,7 @@ class SchedulerService:
                 _clear_target_gone(state)
                 state["rebound_needs_enable"] = False
             await self.store.set_enabled(
-                job_id, enabled, state, self.now_ms(), updated_by=owner_of(actor), owner=owner
+                job_id, enabled, state, self.now_ms(), updated_by=owner_of(actor)
             )
         self.wake()
         return {"ok": True}

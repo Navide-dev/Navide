@@ -763,7 +763,7 @@ job はすぐにパネルにも表示されます —— 変更のたびに `sch
 
 | Tool | パラメータ | 内容 |
 |---|---|---|
-| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 変更できない job も含めてすべてを返します。各 job には `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}`、`{kind: "external"}` のいずれか。agent の定期 job には `expires_at` も付きます）、`updated_by`、`owner_gone`（作成した Pane が閉じられた）、`editable`（変更できるか）が付きます。`limits` は `{agent_enabled, agent_create_bursts, agent_min_every_ms, agent_max_runs_per_day, agent_expire_ms, agent_once_keep_ms, yours_enabled}` |
+| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 変更できない job も含めてすべてを返します。各 job には `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}`、`{kind: "external"}` のいずれか）、`updated_by`、`owner_gone`（作成した Pane が閉じられた）、`editable`（変更できるか）が付きます。`limits` は `{agent_enabled, agent_create_bursts, agent_min_every_ms, agent_max_runs_per_day, agent_once_keep_ms, yours_enabled}` |
 | `scheduler_upsert` | `job` | job を作成（`id` なし）または更新（`id` あり）。`{ok, job}` を返し、定義が不正なら `{ok: false, error}`。更新時は変える項目だけを送れば済みます：送らなかった項目は保存済みの値のまま、`policy` はキーごとにマージ、送った `action` は丸ごと検証されます。`schedule` は `{kind: "every", every_ms, anchor_ms?}`、`{kind: "daily", at: "HH:MM", tz}`、`{kind: "weekly", days: [1..7], at, tz}`、`{kind: "once", at_ms}` のいずれか。`{kind: "once", in_ms}` も受け付け、保存時に `at_ms = now + in_ms` に換算します（現在より 1 分以上前、または 10 年より先は不可）。once job は一度だけ実行され、結果にかかわらずその後自動で無効になります。「1 時間後に起こして」は `every` ではなく `{kind: "once", in_ms: 3600000}` です。`action` は `{kind: "message", workspace, pane_id?, pane_name?, text}`、または `{kind: "pipeline_start", workspace, pipeline_id | pipeline_name, task}` です。後者は `pipeline_start` と同じ方法で Pipeline の実行を開始し、実行のたびに CLI Pane を開いてクォータを消費します。Pipeline は job の保存時に確認され（存在しないもの、または名前が複数に一致するものはその時点で `error_code: "pipeline_not_found"` で拒否されます）、実行ごとに改めて解決されます。ウィンドウは決して開きません。Workspace を開いているウィンドウが無い、Pipeline が見つからない・曖昧、またはウィンドウが開始を拒否した場合、その回はスキップではなくエラー（reason `no_window`、`pipeline_not_found` など）になります。`policy` は省略可能な `{catch_up, max_runs_per_day, timeout_s}`。Pane からの呼び出しでは `workspace` の既定は自分の Workspace で、Pane を指定しない action は呼び出し元自身の Pane が対象になります。対象にできるのは自分の Workspace の Pane だけです。更新できるのは自分が作成した job だけです |
 | `scheduler_remove` | `id` | 自分が作成した job とその実行履歴を削除 |
 | `scheduler_set_enabled` | `id`、`enabled` | 一時停止または再開。再開時は過ぎたスロットを実行せず、次のスロットを待ちます。時刻を過ぎた once job は再開できず `{ok: false, error}` を返すので、新しい時刻を設定してください。自分が作成した job のみ。再開は有効 job の上限に数えられます |
@@ -774,7 +774,7 @@ job はすぐにパネルにも表示されます —— 変更のたびに `sch
 先に開かれ、作業中の Pane には通常どおりキューされます。`pane_id` は 1 つの Pane を固定し、
 その Pane がもう存在しなければ実行は `target_gone` としてスキップされ、同名の別 Pane に
 送られることはありません。その他のスキップ理由 —— `no_window`、`busy`（この job の前回の
-メッセージがまだキューにある）、`budget`、および後述の `runaway` と `expired` —— は
+メッセージがまだキューにある）、`budget`、および後述の `runaway` と `ended` —— は
 エラーではなく、バックオフも起きません。
 
 **所有権。** 各 job には作成者（`owner`）と最終変更者（`updated_by`）が記録されます。Navide の
@@ -801,9 +801,12 @@ Pane は引き継ぎません。パネルには「自分のものにする」が
 job をまたいだ 1 日の合計はありません。1 つの job の問題で他の job が止まることはありません。
 
 上限を超えると `{ok: false, code: "SCHEDULER_LIMIT", limit, max, used, error}` を返します。
-`max` は境界値です（`min_every_ms` では最小値）。agent の定期 job は、所有者が最後に保存・有効化
-してから、または誰かが再度有効化してから 7 日後に自動で無効になります（スキップ理由 `expired`）。
-ユーザーは期限切れにならないよう保持できます。agent の once job は実行から 30 日後に削除されます。
+`max` は境界値です（`min_every_ms` では最小値）。job が古くなって期限切れになることはありません。
+繰り返し実行する job（`every`、`daily`、`weekly`）には `schedule.until`（ISO 8601 の日時または日付。
+日付だけならその日の終わりで、job の `tz` で解釈）を付けられます。その時刻を過ぎると job は無効になり
+（理由 `ended`）、一覧には残ります。更新時に省略すると既存の終了日時を保持し、`null` で消去します。
+agent が終了日時のない繰り返し job を保存すると、応答に `advisory` が付きます（job は作成されます）。
+agent の once job は実行から 30 日後に削除されます。
 
 ### CLI の権限
 

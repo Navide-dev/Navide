@@ -688,7 +688,7 @@ WS 訊息）同一個後端排程器，所以在這裡建立的 job 會立刻出
 
 | Tool | 參數 | 作用 |
 |---|---|---|
-| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 列出所有 job，包括你不能修改的。每個 job 帶有 `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}` 或 `{kind: "external"}`；agent 建的週期 job 另有 `expires_at`）、`updated_by`、`owner_gone`（建立者分格已關閉）與 `editable`（你能否修改）。`limits` 為 `{agent_enabled, agent_create_bursts, agent_min_every_ms, agent_max_runs_per_day, agent_expire_ms, agent_once_keep_ms, yours_enabled}` |
+| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 列出所有 job，包括你不能修改的。每個 job 帶有 `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}` 或 `{kind: "external"}`）、`updated_by`、`owner_gone`（建立者分格已關閉）與 `editable`（你能否修改）。`limits` 為 `{agent_enabled, agent_create_bursts, agent_min_every_ms, agent_max_runs_per_day, agent_once_keep_ms, yours_enabled}` |
 | `scheduler_upsert` | `job` | 建立（不帶 `id`）或更新（帶 `id`）job；回 `{ok, job}`，定義不合法時回 `{ok: false, error}`。更新時只需傳要改的欄位：沒傳的欄位保留原值，`policy` 逐鍵合併，有傳 `action` 則整個驗證。`schedule` 是 `{kind: "every", every_ms, anchor_ms?}`、`{kind: "daily", at: "HH:MM", tz}` 、`{kind: "weekly", days: [1..7], at, tz}` 或 `{kind: "once", at_ms}` —— 也接受 `{kind: "once", in_ms}`，存檔時換算成 `at_ms = now + in_ms`（最多早於現在 1 分鐘、最晚 10 年後）。once job 只跑一次，跑完不論結果都會自動停用，所以「一小時後叫醒我」要用 `{kind: "once", in_ms: 3600000}`，不是 `every`；`action` 是 `{kind: "message", workspace, pane_id?, pane_name?, text}`，或 `{kind: "pipeline_start", workspace, pipeline_id | pipeline_name, task}`：後者用和 `pipeline_start` 相同的方式啟動一輪 Pipeline，每次執行都會開 CLI 分格並消耗額度；Pipeline 在儲存 job 時就會檢查（不存在、或名稱對上不只一個時，當下以 `error_code: "pipeline_not_found"` 拒絕），每次執行時再重新解析，排程絕不開視窗，沒有視窗開著該 workspace、Pipeline 找不到或重名、或視窗拒絕啟動時，這一輪記為錯誤（reason `no_window`、`pipeline_not_found` 等），不是略過；`policy` 可省略，為 `{catch_up, max_runs_per_day, timeout_s}`。分格呼叫端省略 `workspace` 時預設為自己的 Workspace，沒指定分格時目標就是呼叫者自己的分格，而且只能指定自己 Workspace 裡的分格。更新只限自己建的 job |
 | `scheduler_remove` | `id` | 刪除自己建的 job 與其執行紀錄 |
 | `scheduler_set_enabled` | `id`、`enabled` | 暫停或恢復；恢復後等下一個槽，不會補跑暫停期間經過的槽。時間已過的 once job 無法恢復，會回 `{ok: false, error}`，請改設新的時間。只限自己建的 job；恢復時計入啟用中的上限 |
@@ -698,7 +698,7 @@ WS 訊息）同一個後端排程器，所以在這裡建立的 job 會立刻出
 每次執行就是 `cli_send(open_target=True)`：被回收成 placeholder 的分格會先被喚醒，
 正在忙的分格照常排隊。`pane_id` 精確指定一個分格；它若已不存在，這次執行記為略過
 `target_gone`，絕不改送到同名的其他分格。其他略過原因 —— `no_window`、`busy`（這個 job
-上一則訊息還在排隊）、`budget`，以及下方說明的 `runaway` 與 `expired` —— 都不是錯誤，
+上一則訊息還在排隊）、`budget`，以及下方說明的 `runaway` 與 `ended` —— 都不是錯誤，
 也不會觸發退避。
 
 **擁有權。** 每個 job 都記錄建立者（`owner`）與最後修改者（`updated_by`）。在 Navide 視窗建的
@@ -723,9 +723,11 @@ Workspace 裡的分格（否則回 `{ok: false, code: "SCHEDULER_CROSS_WORKSPACE
 不設跨 job 的每日總量：單一 job 出問題，不會讓其他 job 停擺。
 
 超過上限時回 `{ok: false, code: "SCHEDULER_LIMIT", limit, max, used, error}`；`max` 是上下限值
-（`min_every_ms` 時為最小值）。agent 建的週期 job 在擁有者最後一次儲存或啟用、或任何人重新
-啟用的 7 天後自動停用（略過原因 `expired`）；使用者可以設為保留、不再到期。agent 建的 once
-job 跑完 30 天後自動刪除。
+（`min_every_ms` 時為最小值）。job 不會因為時間久了而過期。重複執行的 job（`every`、`daily`、
+`weekly`）可以帶 `schedule.until`（ISO 8601 時間或日期；只寫日期代表當天結束，依 job 的 `tz`
+解讀）；到了這個時間 job 會自動停用，原因記為 `ended`，仍保留在清單裡。更新時沒帶就保留原本的結束
+時間，傳 `null` 則清除。agent 存了沒有結束時間的重複 job，回應會附 `advisory` 提醒，job 照樣建立。
+agent 建的 once job 跑完 30 天後自動刪除。
 
 ### CLI 權限
 

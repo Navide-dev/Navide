@@ -9805,6 +9805,7 @@
     "weekly-at": "Cada {days} a las {time}",
     "day-separator": ", ",
     "once-at": "Una vez: {time}",
+    "until": "Termina {time}",
     "once-done": "Hecha (se ejecutó una vez)",
     "skip": {
       "no_window": "Omitida: sin ventana",
@@ -9815,6 +9816,7 @@
       "interrupted": "Omitida: interrumpida",
       "budget_global": "Omitida: total diario de los agents agotado",
       "runaway": "En pausa: se inició muchas más veces de lo programado; se reanuda sola en breve",
+      "ended": "Terminada: ha pasado su hora de fin",
       "deferred_resource": "Aplazada: memoria crítica, se ejecuta al recuperarse",
       "expired": "Caducada: tarea de agent no renovada en 7 días",
       "unknown": "Omitida",
@@ -9868,6 +9870,10 @@
       "err-tz": "Zona horaria no válida (usa un nombre IANA como Asia/Taipei)",
       "err-days": "Elige al menos un día",
       "err-once": "Elige una fecha y una hora futuras",
+      "err-until": "Elige una fecha y una hora futuras",
+      "until": "Hora de fin",
+      "until-clear": "Quitar",
+      "until-hint": "La tarea se desactiva sola a esta hora y sigue en la lista. Déjalo vacío para que siga ejecutándose.",
       "err-workspace": "Elige un área de trabajo",
       "err-target": "Elige un pane de destino",
       "err-text": "Escribe una instrucción",
@@ -9887,9 +9893,6 @@
       "gone": "Creador cerrado",
       "gone-title": "El pane que creó esta tarea está cerrado; ahora los agents solo pueden leerla y te corresponde gestionarla",
       "adopt": "Hacerla mía",
-      "expires-in": "Caduca dentro de {n} d",
-      "expires-title": "La tarea periódica de un agent se desactiva sola 7 días después de que se guardara o activara por última vez",
-      "keep": "Conservar",
       "updated-by": "Último cambio de {name}"
     },
     "limit": {

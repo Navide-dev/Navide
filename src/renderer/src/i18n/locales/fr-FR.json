@@ -9805,6 +9805,7 @@
     "weekly-at": "Chaque {days} à {time}",
     "day-separator": ", ",
     "once-at": "Une fois : {time}",
+    "until": "Se termine {time}",
     "once-done": "Terminée (exécutée une fois)",
     "skip": {
       "no_window": "Ignorée : aucune fenêtre",
@@ -9815,6 +9816,7 @@
       "interrupted": "Ignorée : interrompue",
       "budget_global": "Ignorée : total quotidien des agents épuisé",
       "runaway": "En pause : lancée bien plus souvent que prévu, reprend d’elle-même sous peu",
+      "ended": "Terminée : son heure de fin est passée",
       "deferred_resource": "Reportée : mémoire critique, s'exécute dès le retour à la normale",
       "expired": "Expirée : tâche d’agent non renouvelée depuis 7 jours",
       "unknown": "Ignorée",
@@ -9868,6 +9870,10 @@
       "err-tz": "Fuseau horaire non valide (utilisez un nom IANA comme Europe/Paris).",
       "err-days": "Choisissez au moins un jour.",
       "err-once": "Choisissez une date et une heure dans le futur.",
+      "err-until": "Choisissez une date et une heure dans le futur.",
+      "until": "Heure de fin",
+      "until-clear": "Effacer",
+      "until-hint": "La tâche se désactive d’elle-même à cette heure et reste dans la liste. Laissez vide pour qu’elle continue.",
       "err-workspace": "Choisissez un espace de travail.",
       "err-target": "Choisissez un pane cible.",
       "err-text": "Saisissez une instruction.",
@@ -9887,9 +9893,6 @@
       "gone": "Créateur fermé",
       "gone-title": "Le pane qui a créé cette tâche est fermé ; les agents peuvent seulement la lire désormais, et c’est à vous de la gérer",
       "adopt": "Me l’approprier",
-      "expires-in": "Expire dans {n} j",
-      "expires-title": "La tâche périodique d’un agent se désactive 7 jours après son dernier enregistrement ou sa dernière activation",
-      "keep": "Conserver",
       "updated-by": "Dernière modification par {name}"
     },
     "limit": {

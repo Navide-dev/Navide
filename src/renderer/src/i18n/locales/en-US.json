@@ -9805,6 +9805,7 @@
     "weekly-at": "Every {days} at {time}",
     "day-separator": ", ",
     "once-at": "Once: {time}",
+    "until": "Ends {time}",
     "once-done": "Done (ran once)",
     "skip": {
       "no_window": "Skipped: no window",
@@ -9815,6 +9816,7 @@
       "interrupted": "Skipped: interrupted",
       "budget_global": "Skipped: agents' daily total used up",
       "runaway": "Held: started far more often than scheduled; resumes on its own shortly",
+      "ended": "Ended: its end time has passed",
       "deferred_resource": "Deferred: memory is critical, runs once it recovers",
       "expired": "Expired: agent job not renewed in 7 days",
       "unknown": "Skipped",
@@ -9868,6 +9870,10 @@
       "err-tz": "Invalid time zone (use an IANA name such as Asia/Taipei)",
       "err-days": "Pick at least one day",
       "err-once": "Pick a date and time in the future",
+      "err-until": "Pick a date and time in the future",
+      "until": "End time",
+      "until-clear": "Clear",
+      "until-hint": "The job turns itself off at this time and stays in the list. Leave empty to keep it running.",
       "err-workspace": "Choose a workspace",
       "err-target": "Choose a target pane",
       "err-text": "Enter an instruction",
@@ -9887,9 +9893,6 @@
       "gone": "Creator closed",
       "gone-title": "The pane that created this job is closed; agents can only read it now, and it is yours to manage",
       "adopt": "Make It Mine",
-      "expires-in": "Expires in {n} d",
-      "expires-title": "An agent's periodic job disables itself 7 days after it was last saved or enabled",
-      "keep": "Keep",
       "updated-by": "Last changed by {name}"
     },
     "limit": {

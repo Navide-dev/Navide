@@ -113,6 +113,17 @@ def _drop_daily_totals(cur: sqlite3.Cursor) -> None:
     cur.execute("UPDATE kv SET value = ? WHERE key = ?", (_dumps(kept), SETTINGS_KEY))
 
 
+def _drop_auto_expiry(cur: sqlite3.Cursor) -> None:
+    """Agents' periodic jobs no longer expire by age: drop the expiry stamped
+    in each owner (a date, or null where the user chose to keep the job).
+    Nothing else changes; a job already disabled by an expiry stays as it is."""
+    for row in cur.execute("SELECT id, owner FROM scheduler_jobs").fetchall():
+        owner = _loads_or(row[1], None)
+        if isinstance(owner, dict) and "expires_at" in owner:
+            owner.pop("expires_at")
+            cur.execute("UPDATE scheduler_jobs SET owner = ? WHERE id = ?", (_dumps(owner), row[0]))
+
+
 def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
@@ -165,6 +176,7 @@ class SchedulerStore:
         db.migrate(_COMPONENT, 3, _create_usage)
         db.migrate(_COMPONENT, 4, _drop_default_run_caps)
         db.migrate(_COMPONENT, 5, _drop_daily_totals)
+        db.migrate(_COMPONENT, 6, _drop_auto_expiry)
 
     # ── sync bodies (always called through to_thread) ────────────────────
 
