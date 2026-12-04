@@ -9893,8 +9893,8 @@
       "updated-by": "마지막 변경: {name}"
     },
     "limit": {
-      "meter": "agent 작업 사용 중 {n}/{max}",
-      "enabled-full": "agent가 사용 중인 작업 한도({n}/{max})에 도달해 더 추가하거나 사용 설정할 수 없어요. 내 작업에는 영향이 없어요"
+      "meter": "agent 작업 사용 중 {n}",
+      "create-burst": "{name}이(가) 10분 동안 작업 {n}개를 만들었습니다({time})"
     }
   },
   "turn-stats": {

@@ -37,6 +37,9 @@ from .db import Database
 _COMPONENT = "scheduler"
 #: The kv row holding the user's run caps (Settings → Scheduler).
 SETTINGS_KEY = "scheduler.settings"
+#: The kv row holding agents' recent job creations and the burst notices they
+#: raised. Kept apart from scheduler_jobs so deleting a job does not erase it.
+CREATIONS_KEY = "scheduler.agent_creations"
 
 #: Run-history rows kept per job; older rows are pruned on append.
 RUNS_PER_JOB = 200
@@ -331,3 +334,10 @@ class SchedulerStore:
 
     async def set_settings(self, settings: dict[str, Any], now: int) -> None:
         await asyncio.to_thread(partial(self.db.kv_set, SETTINGS_KEY, settings, now=now))
+
+    async def get_creations(self) -> dict[str, Any]:
+        stored = await asyncio.to_thread(self.db.kv_get, CREATIONS_KEY, None)
+        return stored if isinstance(stored, dict) else {}
+
+    async def set_creations(self, creations: dict[str, Any], now: int) -> None:
+        await asyncio.to_thread(partial(self.db.kv_set, CREATIONS_KEY, creations, now=now))

@@ -91,10 +91,17 @@ export interface JobOwner {
   expires_at?: number | null
 }
 
-/** The agent limits `scheduler.list` reports, and how much of them is in use. */
+/** An agent that created many jobs in a short time (`count` of them, at `at`). */
+export interface CreateBurst {
+  owner: JobOwner
+  count: number
+  at: number
+}
+
+/** What `scheduler.list` reports about agents' jobs. */
 export interface SchedulerLimits {
-  agent_enabled_total: number
   agent_enabled: number
+  agent_create_bursts?: CreateBurst[]
 }
 
 export interface SchedulerJob {

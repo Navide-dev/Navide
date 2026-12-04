@@ -18,9 +18,8 @@ a job through this module's public API — not an agent and not the user, whose
 window shows it read-only — only the feature that owns it, acting as that same
 system owner. A system job is not an agent's: no agent limits, no expiry.
 
-Jobs an agent owns are also limited (the user's own jobs are not): at most
-AGENT_ENABLED_PER_OWNER enabled per owner and AGENT_ENABLED_TOTAL enabled in
-all, no interval under AGENT_MIN_EVERY_MS, a periodic job disables itself
+Jobs an agent owns are also limited (the user's own jobs are not): no
+interval under AGENT_MIN_EVERY_MS, a periodic job disables itself
 AGENT_EXPIRE_MS after it was last saved or enabled unless the user keeps it,
 and a finished once job is deleted AGENT_ONCE_KEEP_MS after it ran.
 
@@ -130,8 +129,16 @@ CROSS_WORKSPACE = "SCHEDULER_CROSS_WORKSPACE"
 #: A skip is still not an error; this is the one skip that stops a job.
 TARGET_GONE_DISABLE_AFTER = 3
 
-AGENT_ENABLED_PER_OWNER = 10
-AGENT_ENABLED_TOTAL = 100
+#: There is no cap on how many jobs agents keep enabled, per agent or in all.
+#: Creation burst: one agent creating more than AGENT_CREATE_BURST jobs within
+#: AGENT_CREATE_BURST_WINDOW_MS is told so, and the Schedule panel shows it for
+#: AGENT_BURST_NOTICE_KEEP_MS. Nothing is refused. Twice the old per-agent
+#: ceiling of 10 enabled jobs, in ten minutes, is past any setup a person asks
+#: for and what a create loop (or a delete-and-recreate loop) looks like.
+#: Creations are kept in their own record, so deleting a job does not erase one.
+AGENT_CREATE_BURST = 20
+AGENT_CREATE_BURST_WINDOW_MS = 10 * 60_000
+AGENT_BURST_NOTICE_KEEP_MS = 24 * 3600 * 1000
 AGENT_MIN_EVERY_MS = 5 * 60_000
 AGENT_EXPIRE_MS = 7 * 24 * 3600 * 1000
 AGENT_ONCE_KEEP_MS = 30 * 24 * 3600 * 1000
@@ -646,6 +653,11 @@ def _stamp_expiry(job: dict[str, Any], now: int, *, refresh: bool) -> None:
     job["owner"] = owner
 
 
+def _creator_key(owner: dict[str, Any]) -> str:
+    """One agent creator: a pane by its id, anything else by its kind."""
+    return str(owner.get("pane_id") or owner.get("kind") or "external")
+
+
 def runaway_bound(schedule: dict[str, Any]) -> int:
     """Starts within RUNAWAY_WINDOW_MS that mark a job as running away."""
     slots = 1
@@ -953,6 +965,23 @@ class LiveBridge:
             "id": job.get("id"), "name": name, "reason": SKIP_TARGET_GONE,
             "pane_id": target, "count": count,
         }))
+
+    async def notify_create_burst(self, owner: dict[str, Any], count: int) -> None:
+        """Tell an agent's pane it has created ``count`` jobs in a short time."""
+        from .mcp_server import server as mcp
+
+        pane = _owner_pane(owner) if owner.get("kind") == "pane" else None
+        if pane is None:
+            return
+        text = (
+            f"[Navide scheduler] You created {count} scheduled jobs in the last "
+            f"{AGENT_CREATE_BURST_WINDOW_MS // 60_000} minutes. They were all saved, and the "
+            "user can see this in the Schedule panel. If a loop is creating (or deleting and "
+            "re-creating) jobs, stop it and reuse one job with scheduler_upsert instead."
+        )
+        answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False)
+        if not answer.get("ok"):
+            log.warning("scheduler: could not tell owner pane %s: %s", pane, answer.get("error"))
 
     async def notify_runaway(self, job: dict[str, Any], used: int) -> None:
         """Tell ``job``'s owner pane it is held as a runaway. Without a live
@@ -1561,29 +1590,29 @@ class SchedulerService:
         await self._changed()
         return {"ok": True, "settings": dict(settings)}
 
-    async def _agent_enable_limit(
-        self, actor: dict[str, Any], job_id: str | None
-    ) -> dict[str, Any] | None:
-        """Refusal when ``actor`` enabling one more job would pass a limit.
-        Only agent-owned jobs count, and ``job_id`` itself is not counted."""
-        enabled = [
-            other for other in await self.store.list_jobs()
-            if other["enabled"] and other["id"] != job_id and is_agent(other.get("owner"))
+    async def _note_creation(self, actor: dict[str, Any], now: int) -> int | None:
+        """Record that ``actor`` created a job. Returns its creations in the
+        window when this one makes a burst nobody was told of yet, else None."""
+        record = await self.store.get_creations()
+        key = _creator_key(owner_of(actor))
+        since = now - AGENT_CREATE_BURST_WINDOW_MS
+        times = {
+            who: [at for at in stamps if at > since]
+            for who, stamps in (record.get("creations") or {}).items()
+        }
+        times[key] = [*times.get(key, []), now]
+        notices = [
+            n for n in record.get("notices") or [] if n.get("at", 0) > now - AGENT_BURST_NOTICE_KEEP_MS
         ]
-        mine = sum(1 for other in enabled if may_change(actor, other))
-        if mine >= AGENT_ENABLED_PER_OWNER:
-            return _limit(
-                "per_owner_enabled", AGENT_ENABLED_PER_OWNER, mine,
-                f"you already have {mine} enabled jobs, the most an agent may have; "
-                "disable or remove one of yours first, or ask the user",
-            )
-        if len(enabled) >= AGENT_ENABLED_TOTAL:
-            return _limit(
-                "global_enabled", AGENT_ENABLED_TOTAL, len(enabled),
-                f"agents already have {len(enabled)} enabled jobs between them, the most "
-                "allowed; disable or remove one of yours first, or ask the user",
-            )
-        return None
+        count = len(times[key])
+        told = any(n.get("key") == key and n.get("at", 0) > since for n in notices)
+        burst = count > AGENT_CREATE_BURST and not told
+        if burst:
+            notices.append({"key": key, "owner": owner_of(actor), "count": count, "at": now})
+        await self.store.set_creations(
+            {"creations": {who: stamps for who, stamps in times.items() if stamps}, "notices": notices}, now
+        )
+        return count if burst else None
 
     def _deferring(self) -> bool:
         return defer_heavy_enabled() and resource_monitor.current_level() == resource_monitor.CRITICAL
@@ -1821,13 +1850,19 @@ class SchedulerService:
         settings = await self.settings()
         limits = {
             "max_runs_per_day": settings["max_runs_per_day"],
-            "agent_enabled_per_owner": AGENT_ENABLED_PER_OWNER,
-            "agent_enabled_total": AGENT_ENABLED_TOTAL,
             "agent_enabled": sum(1 for j in jobs if j["enabled"] and is_agent(j["owner"])),
             "agent_min_every_ms": AGENT_MIN_EVERY_MS,
             "agent_max_runs_per_day": settings["agent_max_runs_per_day"],
             "agent_expire_ms": AGENT_EXPIRE_MS,
             "agent_once_keep_ms": AGENT_ONCE_KEEP_MS,
+            "agent_create_burst": AGENT_CREATE_BURST,
+            "agent_create_burst_window_ms": AGENT_CREATE_BURST_WINDOW_MS,
+            # Agents that created jobs in a burst lately: {owner, count, at}.
+            "agent_create_bursts": [
+                {"owner": n["owner"], "count": n["count"], "at": n["at"]}
+                for n in (await self.store.get_creations()).get("notices") or []
+                if n.get("at", 0) > now - AGENT_BURST_NOTICE_KEEP_MS
+            ],
         }
         return {"ok": True, "jobs": jobs, "now": now, "limits": limits}
 
@@ -1877,13 +1912,20 @@ class SchedulerService:
             enabling = job["enabled"] and (existing is None or not existing["enabled"])
             if is_agent(actor):
                 refusal = _agent_definition_limit(job, (await self.settings())["agent_max_runs_per_day"])
-                if refusal is None and enabling:
-                    refusal = await self._agent_enable_limit(actor, job["id"])
                 if refusal is not None:
                     return refusal
             _stamp_expiry(job, now, refresh=is_agent(actor) or enabling)
             await self.store.put_job(job)
+            burst = await self._note_creation(actor, now) if existing is None and is_agent(actor) else None
         self.wake()
+        if burst is not None:
+            await self._changed()
+            notify = getattr(self.bridge, "notify_create_burst", None)
+            if notify is not None:
+                try:
+                    await notify(owner_of(actor), burst)
+                except Exception as err:  # noqa: BLE001 — the jobs are saved either way
+                    log.warning("scheduler: creation-burst notice failed: %s", err)
         return {"ok": True, "job": view(job)}
 
     async def remove(self, job_id: str, actor: dict[str, Any] = USER) -> dict[str, Any]:
@@ -1942,10 +1984,6 @@ class SchedulerService:
                 return _not_owner(job)
             owner = None
             if enabled and not job["enabled"]:
-                if is_agent(actor):
-                    refusal = await self._agent_enable_limit(actor, job_id)
-                    if refusal is not None:
-                        return refusal
                 _stamp_expiry(job, self.now_ms(), refresh=True)
                 owner = job["owner"]
             state = job["state"]

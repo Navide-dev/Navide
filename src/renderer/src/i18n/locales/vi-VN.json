@@ -9893,8 +9893,8 @@
       "updated-by": "Thay đổi gần nhất bởi {name}"
     },
     "limit": {
-      "meter": "Tác vụ agent đang bật {n}/{max}",
-      "enabled-full": "Agent đã chạm giới hạn số tác vụ được bật ({n}/{max}) và không thêm hay bật thêm được; tác vụ của riêng bạn không bị ảnh hưởng"
+      "meter": "Tác vụ agent đang bật {n}",
+      "create-burst": "{name} đã tạo {n} tác vụ trong 10 phút ({time})"
     }
   },
   "turn-stats": {

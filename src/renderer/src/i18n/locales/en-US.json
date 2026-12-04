@@ -9893,8 +9893,8 @@
       "updated-by": "Last changed by {name}"
     },
     "limit": {
-      "meter": "Agent jobs enabled {n}/{max}",
-      "enabled-full": "Agents have reached the enabled-job limit ({n}/{max}) and cannot add or enable more; your own jobs are not affected"
+      "meter": "Agent jobs enabled {n}",
+      "create-burst": "{name} created {n} jobs within 10 minutes ({time})"
     }
   },
   "turn-stats": {

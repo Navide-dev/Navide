@@ -9893,8 +9893,8 @@
       "updated-by": "最后由 {name} 修改"
     },
     "limit": {
-      "meter": "agent 激活中 {n}/{max}",
-      "enabled-full": "agent 的激活中 job 已达上限（{n}/{max}），agent 无法再添加或激活；你的 job 不受影响"
+      "meter": "agent 激活中 {n}",
+      "create-burst": "{name} 在 10 分钟内创建了 {n} 个计划任务（{time}）"
     }
   },
   "turn-stats": {

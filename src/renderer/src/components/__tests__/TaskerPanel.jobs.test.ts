@@ -10,7 +10,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref, type Component } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import type { useBackend } from '../../composables/useBackend'
-import type { SchedulerJob } from '../../lib/schedulerJobs'
+import { formatClock, type SchedulerJob } from '../../lib/schedulerJobs'
 
 const t = (key: string, params?: Record<string, unknown>): string =>
   params ? i18n.global.t(key, params) : i18n.global.t(key)
@@ -617,7 +617,7 @@ describe('TaskerPanel — Navide jobs', () => {
   })
 
   const AGENT = { kind: 'pane' as const, pane_id: PANE_B, pane_name: '排程功能', workspace: WS }
-  const LIMITS = { agent_enabled_total: 100, agent_enabled: 1 }
+  const LIMITS = { agent_enabled: 1, agent_create_bursts: [] }
 
   it('labels agent jobs with their creator, expiry and last editor; the user\'s carry none', async () => {
     const expires = Date.now() + 3 * 86_400_000 - 1000
@@ -642,7 +642,7 @@ describe('TaskerPanel — Navide jobs', () => {
     expect(ext.find('[data-test="expiry"]').exists()).toBe(false)
     expect(ext.find('[data-test="updated-by"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="agent-meter"]').text()).toBe(
-      t('scheduler.limit.meter', { n: 2, max: 100 })
+      t('scheduler.limit.meter', { n: 2 })
     )
     expect(wrapper.find('[data-test^="agent-limit-"]').exists()).toBe(false)
   })
@@ -665,22 +665,21 @@ describe('TaskerPanel — Navide jobs', () => {
     expect(callsOf('scheduler.keep').map((c) => c.payload)).toEqual([{ id: 'expiring' }])
   })
 
-  it('shows the agent limit notices once agents reach them', async () => {
-    wire.jobs = Array.from({ length: 100 }, (_, i) => job(`a${i}`, { owner: AGENT }))
+  it('shows a notice when an agent created many jobs in a short time, and none past 100 enabled', async () => {
+    wire.jobs = Array.from({ length: 101 }, (_, i) => job(`a${i}`, { owner: AGENT }))
+    const at = Date.now() - 60_000
     wire.overrides.set('scheduler.list', {
       ok: true,
       jobs: wire.jobs,
       now: Date.now(),
-      limits: { ...LIMITS, agent_enabled: 100 },
+      limits: { agent_enabled: 101, agent_create_bursts: [{ owner: AGENT, count: 21, at }] },
     })
     wrapper = await mountSection()
-    expect(wrapper.get('[data-test="agent-limit-enabled"]').text()).toBe(
-      t('scheduler.limit.enabled-full', { n: 100, max: 100 })
+    const notices = wrapper.findAll('[data-test^="agent-limit-"]')
+    expect(notices).toHaveLength(1)
+    expect(notices[0].text()).toBe(
+      t('scheduler.limit.create-burst', { name: '排程功能', n: 21, time: formatClock(at) })
     )
-    expect(wrapper.find('[data-test="agent-limit-runs"]').exists()).toBe(false)
-    // Disabling one (the broadcast carries the new list) clears the first notice.
-    emit('scheduler.changed', { jobs: [job('a0', { owner: AGENT, enabled: false }), ...wire.jobs.slice(1)] })
-    await nextTick()
-    expect(wrapper.find('[data-test="agent-limit-enabled"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="agent-meter"]').text()).toBe(t('scheduler.limit.meter', { n: 101 }))
   })
 })

@@ -9893,8 +9893,8 @@
       "updated-by": "Dernière modification par {name}"
     },
     "limit": {
-      "meter": "Tâches d’agent activées {n}/{max}",
-      "enabled-full": "Les agents ont atteint la limite de tâches activées ({n}/{max}) et ne peuvent plus en ajouter ni en activer ; vos propres tâches ne sont pas concernées"
+      "meter": "Tâches d’agent activées {n}",
+      "create-burst": "{name} a créé {n} tâches en 10 minutes ({time})"
     }
   },
   "turn-stats": {

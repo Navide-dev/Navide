@@ -9893,8 +9893,8 @@
       "updated-by": "Zuletzt geändert von {name}"
     },
     "limit": {
-      "meter": "Aktivierte Agent-Aufträge {n}/{max}",
-      "enabled-full": "Agents haben das Limit für aktivierte Aufträge erreicht ({n}/{max}) und können keine weiteren hinzufügen oder aktivieren; Ihre eigenen Aufträge sind nicht betroffen"
+      "meter": "Aktivierte Agent-Aufträge {n}",
+      "create-burst": "{name} hat in 10 Minuten {n} Aufträge erstellt ({time})"
     }
   },
   "turn-stats": {

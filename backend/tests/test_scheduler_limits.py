@@ -16,8 +16,8 @@ from agent_team_backend.db import Database
 from agent_team_backend.mcp_server import server as plan_mcp
 from agent_team_backend.mcp_server import wiring as plan_mcp_wiring
 from agent_team_backend.scheduler import (
-    AGENT_ENABLED_PER_OWNER,
-    AGENT_ENABLED_TOTAL,
+    AGENT_CREATE_BURST,
+    AGENT_CREATE_BURST_WINDOW_MS,
     AGENT_EXPIRE_MS,
     AGENT_ONCE_KEEP_MS,
     RUNAWAY_BACKOFF_MS,
@@ -45,6 +45,7 @@ class Bridge:
     def __init__(self) -> None:
         self.delivered: list = []
         self.runaways: list = []
+        self.bursts: list = []
 
     def has_window(self) -> bool:
         return True
@@ -58,6 +59,9 @@ class Bridge:
     async def deliver(self, action) -> dict:
         self.delivered.append(action)
         return {"status": "ok", "msg_key": None}
+
+    async def notify_create_burst(self, owner, count) -> None:
+        self.bursts.append((owner.get("pane_id"), count))
 
     async def notify_runaway(self, job, used) -> None:
         self.runaways.append((job["id"], used))
@@ -104,51 +108,90 @@ async def settle(env) -> None:
         await task
 
 
-async def test_each_agent_may_have_ten_enabled_jobs(env) -> None:
+async def test_an_agent_may_keep_more_than_ten_jobs_enabled(env) -> None:
     me = agent(env, "a")
-    for _ in range(AGENT_ENABLED_PER_OWNER):
+    for _ in range(15):
         assert (await env.service.upsert(job(env), me))["ok"] is True
-    refused = await env.service.upsert(job(env), me)
-    assert refused == {
-        "ok": False, "code": "SCHEDULER_LIMIT", "limit": "per_owner_enabled",
-        "max": 10, "used": 10, "error": refused["error"],
-    }
-    # A disabled job is not counted, but enabling it is checked.
     parked = (await env.service.upsert(job(env, enabled=False), me))["job"]
-    again = await env.service.set_enabled(parked["id"], True, me)
-    assert again["code"] == "SCHEDULER_LIMIT" and again["limit"] == "per_owner_enabled"
-    assert (await env.service.upsert({"id": parked["id"], "enabled": True}, me))["limit"] == (
-        "per_owner_enabled"
-    )
-    # Another agent has its own ten.
+    assert await env.service.set_enabled(parked["id"], True, me) == {"ok": True}
+    assert (await env.service.list())["limits"]["agent_enabled"] == 16
+    assert env.bridge.bursts == []
+
+
+async def test_a_creation_burst_is_saved_and_reported_once(env) -> None:
+    me = agent(env, "a")
+    for _ in range(AGENT_CREATE_BURST):
+        assert (await env.service.upsert(job(env), me))["ok"] is True
+    assert env.bridge.bursts == []
+    # One past the threshold: still saved, and the creator is told once.
+    for _ in range(5):
+        assert (await env.service.upsert(job(env), me))["ok"] is True
+    assert env.bridge.bursts == [("a", AGENT_CREATE_BURST + 1)]
+    bursts = (await env.service.list())["limits"]["agent_create_bursts"]
+    assert [(b["owner"]["pane_id"], b["count"]) for b in bursts] == [("a", AGENT_CREATE_BURST + 1)]
+    # Another agent's creations are its own count.
     assert (await env.service.upsert(job(env), agent(env, "b")))["ok"] is True
-    # Freeing one makes room. Under the frozen clock every job shares one
-    # created_at, so list order falls to the random id: pick one of a's own
-    # enabled jobs rather than whichever job happens to sort first.
-    first = next(
-        j for j in (await env.service.list())["jobs"]
-        if j["enabled"] and j["owner"]["pane_id"] == "a"
-    )
-    assert (await env.service.set_enabled(first["id"], False, me))["ok"] is True
-    assert (await env.service.set_enabled(parked["id"], True, me)) == {"ok": True}
+    assert len(env.bridge.bursts) == 1
+    # A new burst after the window is reported again.
+    env.clock.advance_ms(AGENT_CREATE_BURST_WINDOW_MS)
+    for _ in range(AGENT_CREATE_BURST + 1):
+        await env.service.upsert(job(env, enabled=False), me)
+    assert len(env.bridge.bursts) == 2
 
 
-async def test_agents_may_have_a_hundred_enabled_jobs_between_them(env) -> None:
-    for n in range(AGENT_ENABLED_TOTAL // AGENT_ENABLED_PER_OWNER):
+async def test_steady_creation_and_edits_never_count_as_a_burst(env) -> None:
+    me = agent(env, "a")
+    first = (await env.service.upsert(job(env), me))["job"]
+    for n in range(60):
+        await env.service.upsert({"id": first["id"], "name": f"edit {n}"}, me)
+    for _ in range(40):
+        env.clock.advance_ms(MINUTE)
+        assert (await env.service.upsert(job(env, enabled=False), me))["ok"] is True
+    # The user's own creations are never counted.
+    for _ in range(30):
+        await env.service.upsert(job(env))
+    assert env.bridge.bursts == []
+    assert (await env.service.list())["limits"]["agent_create_bursts"] == []
+
+
+async def test_a_delete_and_recreate_loop_is_a_burst_and_each_job_is_still_watched(env) -> None:
+    """Deleting a job does not reset the creation count, and a re-created job
+    gets no fresh runaway allowance of its own beyond the per-job bound."""
+    me = agent(env, "a")
+    current = None
+    for _ in range(AGENT_CREATE_BURST + 1):
+        if current is not None:
+            assert (await env.service.remove(current, me))["ok"] is True
+        current = (await env.service.upsert(job(env), me))["job"]["id"]
+    assert env.bridge.bursts == [("a", AGENT_CREATE_BURST + 1)]
+    assert len((await env.service.list())["jobs"]) == 1
+    # The last re-created job is held on its own once it starts in a loop.
+    for _ in range(10):
+        assert (await env.service.run_now(current, me))["ok"] is True
+        await settle(env)
+    assert (await env.service.run_now(current, me))["limit"] == "runaway"
+    assert env.bridge.runaways == [(current, 10)]
+
+
+async def test_agents_may_keep_more_than_a_hundred_jobs_enabled(env) -> None:
+    # Ten agents, ten jobs each, then more: no machine-wide cap on enabled jobs.
+    for n in range(10):
         me = agent(env, f"p{n}")
-        for _ in range(AGENT_ENABLED_PER_OWNER):
+        for _ in range(10):
             assert (await env.service.upsert(job(env), me))["ok"] is True
-    refused = await env.service.upsert(job(env), agent(env, "late"))
-    assert refused["code"] == "SCHEDULER_LIMIT" and refused["limit"] == "global_enabled"
-    assert (refused["max"], refused["used"]) == (100, 100)
-    # The user's jobs neither count nor are limited.
-    for _ in range(3):
-        assert (await env.service.upsert(job(env)))["ok"] is True
+    late = agent(env, "late")
+    assert (await env.service.upsert(job(env), late))["ok"] is True
+    parked = (await env.service.upsert(job(env, enabled=False), late))["job"]
+    assert await env.service.set_enabled(parked["id"], True, late) == {"ok": True}
     listed = await env.service.list()
-    assert listed["limits"]["agent_enabled"] == 100
-    # The user may still enable an agent's job past the limit.
-    parked = (await env.service.upsert(job(env, enabled=False), agent(env, "late2")))["job"]
-    assert (await env.service.set_enabled(parked["id"], True)) == {"ok": True}
+    assert listed["limits"]["agent_enabled"] == 102
+    assert "agent_enabled_total" not in listed["limits"]
+    # Every one of them still fires on schedule.
+    env.clock.advance_ms(10 * MINUTE)
+    await env.service.tick()
+    await settle(env)
+    assert len(env.bridge.delivered) == 102
+    assert env.bridge.bursts == []
 
 
 async def test_agent_interval_and_daily_cap_bounds(env) -> None:
@@ -171,7 +214,7 @@ async def test_agent_interval_and_daily_cap_bounds(env) -> None:
 
 async def test_users_jobs_have_no_limits(env) -> None:
     fast = job(env, schedule={"kind": "every", "every_ms": MINUTE}, policy={"max_runs_per_day": 1440})
-    for _ in range(AGENT_ENABLED_PER_OWNER + 1):
+    for _ in range(11):
         assert (await env.service.upsert(fast))["ok"] is True
     user_job = (await env.service.list())["jobs"][0]
     assert "expires_at" not in user_job["owner"]
@@ -341,9 +384,10 @@ async def test_mcp_limit_answer_and_list_limits(env) -> None:
     limits = (await plan_mcp.scheduler_list(_pane_ctx("a")))["limits"]
     assert limits == {
         "max_runs_per_day": None,
-        "agent_enabled_per_owner": 10, "agent_enabled_total": 100, "agent_enabled": 1,
+        "agent_enabled": 1,
         "agent_min_every_ms": 300_000, "agent_max_runs_per_day": None,
         "agent_expire_ms": AGENT_EXPIRE_MS, "agent_once_keep_ms": AGENT_ONCE_KEEP_MS,
+        "agent_create_burst": 20, "agent_create_burst_window_ms": 600_000, "agent_create_bursts": [],
         "yours_enabled": 1,
     }
 

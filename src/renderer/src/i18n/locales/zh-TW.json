@@ -9893,8 +9893,8 @@
       "updated-by": "最後由 {name} 修改"
     },
     "limit": {
-      "meter": "agent 啟用中 {n}/{max}",
-      "enabled-full": "agent 的啟用中 job 已達上限（{n}/{max}），agent 無法再新增或啟用；你的 job 不受影響"
+      "meter": "agent 啟用中 {n}",
+      "create-burst": "{name} 在 10 分鐘內建立了 {n} 個排程（{time}）"
     }
   },
   "turn-stats": {

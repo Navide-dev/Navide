@@ -9893,8 +9893,8 @@
       "updated-by": "最終変更：{name}"
     },
     "limit": {
-      "meter": "agent 有効 {n}/{max}",
-      "enabled-full": "agent の有効なジョブが上限（{n}/{max}）に達したため、agent は追加や有効化ができません。あなたのジョブには影響しません"
+      "meter": "agent 有効 {n}",
+      "create-burst": "{name} が 10 分間に {n} 件のジョブを作成しました（{time}）"
     }
   },
   "turn-stats": {

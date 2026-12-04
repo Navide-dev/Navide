@@ -10488,7 +10488,8 @@ async def scheduler_list(
     or {kind: "external"}), and `owner_gone` is true when the creating pane is
     gone — such a job is the user's to change now. `limits` reports the agent
     limits (see scheduler_upsert, LIMITS) and how much of them is in use:
-    yours_enabled, agent_enabled. The daily run counts in it
+    yours_enabled, agent_enabled, agent_create_bursts (recent creation bursts,
+    {owner, count, at}). The daily run counts in it
     (max_runs_per_day, agent_max_runs_per_day) are the user's current
     settings; null, the default, means none.
 
@@ -10571,15 +10572,17 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
     answers code "SCHEDULER_CROSS_WORKSPACE"); a caller with no pane identity
     has no own workspace and is not limited this way.
 
-    LIMITS on agents' jobs (the user's own jobs have none): at most 10 enabled
-    jobs of yours and 100 enabled agent jobs in all; every_ms at least 300000
+    LIMITS on agents' jobs (the user's own jobs have none): no cap on how many
+    you keep enabled; every_ms at least 300000
     (5 minutes); runs a day for one job only if the user sets
     agent_max_runs_per_day in Settings → Scheduler (off by default;
     scheduler_list `limits` has it — also the most max_runs_per_day may be).
     There is no daily total across jobs. A job that starts far more often than
     its schedule within 10 minutes (say, run_now in a loop) is held for 30
     minutes — skip reason "runaway", run_now answers limit "runaway" — and
-    you are told; your other jobs keep running. A
+    you are told; your other jobs keep running. Creating more than 20 jobs in
+    10 minutes (deleting and re-creating included) is never refused, but you
+    are told and the user sees it. A
     periodic job of yours disables itself 7 days after you
     last saved or enabled it (skip reason "expired"; the user can keep it), so
     save or re-enable it to keep it going. A finished once job of yours is

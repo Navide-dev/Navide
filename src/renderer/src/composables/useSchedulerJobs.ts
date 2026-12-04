@@ -174,27 +174,23 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
 
   const agentEnabled = computed(() => jobs.value.filter((j) => j.enabled && isAgent(j.owner)).length)
 
-  /** One-line notices for the panel: agents at their enabled-job limit. */
-  const limitNotices = computed(() => {
-    const lim = limits.value
-    if (!lim) return [] as { key: string; text: string }[]
-    const out: { key: string; text: string }[] = []
-    if (agentEnabled.value >= lim.agent_enabled_total)
-      out.push({
-        key: 'enabled',
-        text: t('scheduler.limit.enabled-full', { n: agentEnabled.value, max: lim.agent_enabled_total }),
-      })
-    return out
-  })
+  /** One-line notices for the panel: an agent that created many jobs in a short time. */
+  const limitNotices = computed(() =>
+    (limits.value?.agent_create_bursts ?? []).map((burst) => ({
+      key: `burst-${burst.owner.pane_id ?? burst.owner.kind}-${burst.at}`,
+      text: t('scheduler.limit.create-burst', {
+        name: whoLabel(burst.owner),
+        n: burst.count,
+        time: formatClock(burst.at),
+      }),
+    })),
+  )
 
   /** '' until any agent job exists. */
   const limitMeter = computed(() => {
     const lim = limits.value
     if (!lim || !jobs.value.some((j) => isAgent(j.owner))) return ''
-    return t('scheduler.limit.meter', {
-      n: agentEnabled.value,
-      max: lim.agent_enabled_total,
-    })
+    return t('scheduler.limit.meter', { n: agentEnabled.value })
   })
 
   /** Only what the timeline's time column cannot say: a backoff hold. */
