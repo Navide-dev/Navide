@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { usePipelineDag } from '../../composables/usePipelineDag'
-import { applyGraphOps, deriveGraphFromStages, deriveStagesFromGraph, validateGraph, type PipelineGraph } from '../pipelineGraph'
-import { buildDagPlan, createRunState, kickoffHints, rejectGate, takeRetry } from '../pipelineDagRun'
+import { applyGraphOps, applyPipelineLimits, DEFAULT_LIMITS, deriveGraphFromStages, deriveStagesFromGraph, validateGraph, type PipelineGraph } from '../pipelineGraph'
+import { buildDagPlan, createRunState, kickoffHints, rejectGate, rejectStalls, STALL_REPEATS, takeRetry } from '../pipelineDagRun'
 import type { Stage } from '../../data/stages'
 
 function stage(id: string, labels: string[]): Stage {
@@ -20,17 +20,17 @@ function withRetry(retry: unknown): PipelineGraph {
 }
 
 describe('retry policy: validation (mirrors the backend)', () => {
-  it('accepts maxTries 1..5 and waitMs 0..300000 on a slot', () => {
-    expect(validateGraph(withRetry({ maxTries: 5, waitMs: 300000 }))).toEqual([])
+  it('accepts maxTries 1..20 and waitMs 0..1800000 on a slot by default', () => {
+    expect(validateGraph(withRetry({ maxTries: 20, waitMs: 1_800_000 }))).toEqual([])
     expect(validateGraph(withRetry({ maxTries: 1 }))).toEqual([])
   })
 
   it.each([
-    [{ maxTries: 0 }, 'node n-01-0: retry.maxTries must be an integer 1..5'],
-    [{ maxTries: 6 }, 'node n-01-0: retry.maxTries must be an integer 1..5'],
-    [{ maxTries: 2.5 }, 'node n-01-0: retry.maxTries must be an integer 1..5'],
-    [{ maxTries: 2, waitMs: -1 }, 'node n-01-0: retry.waitMs must be an integer 0..300000'],
-    [{ maxTries: 2, waitMs: 300001 }, 'node n-01-0: retry.waitMs must be an integer 0..300000'],
+    [{ maxTries: 0 }, 'node n-01-0: retry.maxTries must be an integer 1..20'],
+    [{ maxTries: 21 }, 'node n-01-0: retry.maxTries must be an integer 1..20'],
+    [{ maxTries: 2.5 }, 'node n-01-0: retry.maxTries must be an integer 1..20'],
+    [{ maxTries: 2, waitMs: -1 }, 'node n-01-0: retry.waitMs must be an integer 0..1800000'],
+    [{ maxTries: 2, waitMs: 1_800_001 }, 'node n-01-0: retry.waitMs must be an integer 0..1800000'],
     [{ maxTries: 2, backoff: 2 }, 'node n-01-0: retry takes only maxTries and waitMs'],
     [[2], 'node n-01-0: retry must be {maxTries, waitMs?}'],
   ])('refuses %j', (retry, msg) => {
@@ -131,5 +131,41 @@ describe('usePipelineDag reads ---NODE-FAILED--- only where it is asked for', ()
     expect(dag.reportedFailure(0, 'a', failed)).toBe('')
     expect(dag.nodeStates.value['n-01-0']).toMatchObject({ status: 'running', attempts: 2 })
     expect(dag.retryAfterFailure(0, 'a', 'broke twice')).toBeNull()
+  })
+})
+
+describe('retry and loop ceilings set to no limit', () => {
+  beforeEach(() => applyPipelineLimits({ max_tries: null, max_retry_wait_ms: null, max_loops: null }))
+  afterEach(() => applyPipelineLimits(DEFAULT_LIMITS))
+
+  it('take values past the old ceilings, and still refuse less than one', () => {
+    expect(validateGraph(withRetry({ maxTries: 500, waitMs: 86_400_000 }))).toEqual([])
+    expect(validateGraph(withRetry({ maxTries: 0 }))).toContain('node n-01-0: retry.maxTries must be an integer 1 or more')
+  })
+})
+
+describe('no-progress check', () => {
+  it('flags the third identical failure in a row, and a different one starts over', () => {
+    const g = withRetry({ maxTries: 20 })
+    const plan = buildDagPlan(g, deriveStagesFromGraph(g, STAGES))
+    const state = createRunState(plan)
+    expect(STALL_REPEATS).toBe(3)
+    expect(takeRetry(plan, state, 'n-01-0', 'boom')?.stalled).toBe(false)
+    expect(takeRetry(plan, state, 'n-01-0', 'boom')?.stalled).toBe(false)
+    expect(takeRetry(plan, state, 'n-01-0', 'other')?.stalled).toBe(false)
+    expect(takeRetry(plan, state, 'n-01-0', 'other')?.stalled).toBe(false)
+    expect(takeRetry(plan, state, 'n-01-0', 'other')?.stalled).toBe(true)
+  })
+
+  it('a gate sent back with the same comment a third time would stall; an empty comment never does', () => {
+    const g = deriveGraphFromStages(STAGES)
+    const plan = buildDagPlan(g, deriveStagesFromGraph(g, STAGES))
+    const state = createRunState(plan)
+    expect(rejectStalls(state, 'gate', 'fix the tests')).toBe(false)
+    state.repeats = { gate: { reason: 'fix the tests', count: 2 } }
+    expect(rejectStalls(state, 'gate', 'fix the tests')).toBe(true)
+    expect(rejectStalls(state, 'gate', 'fix the lint')).toBe(false)
+    state.repeats = { gate: { reason: '', count: 9 } }
+    expect(rejectStalls(state, 'gate', '')).toBe(false)
   })
 })

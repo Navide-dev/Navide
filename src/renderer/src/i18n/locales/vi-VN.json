@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "Tài khoản cục bộ",
           "summary": "Tài khoản CLI, Git, bot chat, khóa plugin Navide và webhook trên máy này trong một danh sách: trạng thái và nơi lưu. Khóa không bao giờ lên đám mây."
+        },
+        "general-pipeline-limits": {
+          "title": "Giới hạn pipeline",
+          "summary": "Vòng lặp, thử lại, thời gian chờ và độ lồng pipeline con"
         }
       },
       "no-results": "Không có cài đặt phù hợp"
@@ -7398,7 +7402,8 @@
       "theme": "Chủ đề",
       "other": "Khác",
       "scheduler": "Lịch chạy",
-      "message-log": "Nhật ký tin nhắn"
+      "message-log": "Nhật ký tin nhắn",
+      "pipelines": "Pipeline"
     },
     "p2p": {
       "title": "Kết nối",
@@ -8214,6 +8219,19 @@
         "file": "Tệp chỉ chủ sở hữu đọc · không lên đám mây",
         "safeStorage": "Tệp mã hóa · không lên đám mây"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "Số lần gửi lại tối đa mỗi vòng",
+      "max-loops-hint": "Một liên kết gửi lại được lặp tối đa bao nhiêu lần trong một lần chạy.",
+      "max-tries": "Số lần thử tối đa mỗi bước",
+      "max-tries-hint": "Một bước lỗi được thử tổng cộng tối đa bao nhiêu lần.",
+      "max-depth": "Độ lồng tối đa của pipeline con",
+      "max-depth-hint": "Có thể chạy bao nhiêu pipeline lồng vào nhau.",
+      "max-wait": "Thời gian chờ tối đa giữa các lần thử",
+      "max-wait-hint": "Một bước được chờ lâu nhất bao lâu trước khi thử lại.",
+      "no-cap": "Không giới hạn",
+      "unit-minutes": "phút",
+      "save-failed": "Không lưu được cài đặt pipeline"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "confirm-new-conversation-body": "{agent} không tiếp tục cuộc hội thoại trên tài khoản khác được. Chuyển sang {target} sẽ giữ nguyên pane này (trên tài khoản cũ, không tiếp tục) và mở một cuộc hội thoại mới trên {target}. Thông tin xác thực chỉ thay đổi nếu bạn xác nhận.",
       "confirm-new-conversation-confirm": "Giữ pane này và mở cuộc hội thoại mới",
       "confirm-new-conversation-cancel": "Hủy, giữ tài khoản hiện tại"
-    }
+    },
+    "webhook-paused": "Webhook “{name}” đã tạm dừng",
+    "webhook-paused-note": "Nó nhận {count} yêu cầu trở lên trong một phút. Hãy kiểm tra nguồn gửi rồi bật lại trong Cài đặt → Webhooks.",
+    "pipeline-stalled": "Pipeline “{name}” đã tạm dừng",
+    "pipeline-stalled-note": "“{step}” cứ lặp lại cùng một kết quả mà không tiến triển. Xử lý xong, hãy bấm Tiếp tục."
   },
   "clock": {
     "title": "Thời gian",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "Các pipeline con sẽ gọi nhau thành vòng lặp, hoặc gọi một pipeline không còn tồn tại.",
       "no-graph": "Pipeline chưa tải xong. Hãy thử lại sau giây lát.",
       "other": "Thay đổi đó sẽ làm hỏng pipeline.",
-      "other-at": "Thay đổi đó sẽ làm hỏng pipeline tại {label}."
+      "other-at": "Thay đổi đó sẽ làm hỏng pipeline tại {label}.",
+      "max-loops-no-max": "Liên kết gửi lại từ {label} cần số lần lặp là số nguyên từ 1 trở lên.",
+      "retry-config-no-max": "Cài đặt thử lại của {label} nằm ngoài phạm vi: ít nhất 1 lần thử và thời gian chờ từ 0 ms trở lên."
     },
     "gate": {
       "confirm-title": "Kết thúc lần chạy?",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "{name} đã trả về công việc nhiều lần nhất mà liên kết cho phép, nên trả về lần nữa sẽ kết thúc lần chạy là thất bại. Các pane vẫn mở.",
       "confirm-button": "Kết thúc lần chạy",
       "rejected-failed": "{name} đã bị trả về và lần chạy kết thúc là thất bại.",
-      "ends-run-hint": "Trả về ở đây sẽ kết thúc lần chạy."
+      "ends-run-hint": "Trả về ở đây sẽ kết thúc lần chạy.",
+      "stalled": "Pipeline “{name}” đã tạm dừng: “{step}” cứ lặp lại cùng một kết quả mà không tiến triển. Xử lý xong, hãy bấm Tiếp tục."
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "Chạy lại bước bị lỗi này: lượt chạy tiếp tục từ bước này, hoặc khởi động lại từ bước này nếu các bước sau đã chạy",
       "retry-node": "Thử lại bước này",
       "retry-wait": "Chờ trước mỗi lần thử lại (giây)",
-      "retry-help": "Một lần thử lỗi (tác vụ không tới được agent, hoặc agent báo lỗi) sẽ chạy lại ở cùng bước, tối đa {max} lần thử.",
+      "retry-help": "Một lần thử lỗi (tác vụ không tới được agent, hoặc agent báo lỗi) sẽ chạy lại ở cùng bước, cho đến khi hết số lần thử đặt ở đây.",
       "retry-tries": "Tổng số lần thử",
       "retry-title": "Thử lại khi lỗi",
       "aria": "Cài đặt cho {name}",
@@ -12607,7 +12632,7 @@
     "perDay": "mỗi ngày",
     "minutes": "phút chờ",
     "minutesUnit": "phút",
-    "rate": "{minute}/phút · {day}/ngày",
+    "rate": "{minute} · {day}",
     "enable": "Bật {name}",
     "state": {
       "off": "Tắt",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "Không kết nối được kho khóa của hệ thống. Hãy mở khóa rồi thử lại.",
       "UNATTENDED_UNSUPPORTED": "Chưa có trên Windows.",
       "NOT_FOUND": "Trigger này không còn tồn tại.",
-      "BAD_REQUEST": "Hãy kiểm tra giá trị. Giới hạn tối đa 60 mỗi phút và 500 mỗi ngày, thời gian chờ từ 5 đến 240 phút.",
+      "BAD_REQUEST": "Hãy kiểm tra giá trị. Thời gian chờ từ 5 đến 240 phút.",
       "generic": "Không thành công. Hãy thử lại."
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "Biểu mẫu có giá trị không hợp lệ",
       "form-public": "Đã công khai biểu mẫu",
       "bad-csrf": "Biểu mẫu không có token hợp lệ",
-      "cross-site": "Biểu mẫu gửi từ trang khác"
+      "cross-site": "Biểu mẫu gửi từ trang khác",
+      "burst-paused": "Quá nhiều yêu cầu trong một phút, trình kích hoạt đã tạm dừng",
+      "paused": "Đã tạm dừng"
     },
     "rotateForm": "Thay địa chỉ",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "Ngày",
       "select": "Danh sách",
       "checkbox": "Hộp chọn"
-    }
+    },
+    "rateMinute": "{n}/phút",
+    "rateDay": "{n}/ngày",
+    "noMinuteLimit": "Không giới hạn mỗi phút",
+    "noDayLimit": "Không giới hạn mỗi ngày",
+    "noLimit": "Không giới hạn"
   },
   "token-views": {
     "by-model": "Theo mô hình",

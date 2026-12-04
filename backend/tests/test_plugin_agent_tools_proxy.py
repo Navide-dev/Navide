@@ -232,7 +232,10 @@ pytestmark = pytest.mark.asyncio
 #: 8ffb1fd0…): cli_check_message, cli_inbox_summary and cli_message_log
 #: describe the database retention, and cli_message_log takes `before`.
 #: No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "b6b4df4f22f361a67f9342f2e9b19feecfaf716e3f77b3f5179225af84ad68f2"
+#: Re-pinned for the 0.2.54 pipeline ceilings (previous pin b6b4df4f…): the
+#: pipeline_graph description gives maxLoops, retry and nesting as the user's
+#: Settings → Pipelines ceilings and the same-result pause. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "471a3679ed8acc14ab6dc976bc7132dda0c053030b2b99e293aea0339dc45c2c"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -530,7 +533,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for the scheduler daily-total removal (previous pin dcbb0e73…).
 #: Re-pinned with MAIN for the 0.2.54 limit removals (previous pin 93571ea7…).
 #: Re-pinned with MAIN for the 0.2.54 persisted message log (previous pin 2f451b4e…).
-ACP_ON_TOOLS_LIST_SHA256 = "c1dd07be668a7e3cf92ef90ec63d9636ae528c2ef583df5ced26a8f88f963d15"
+#: Re-pinned with MAIN for the 0.2.54 pipeline ceilings (previous pin c1dd07be…).
+ACP_ON_TOOLS_LIST_SHA256 = "2d2d99950c9dd4bf7795267679add14562d76032cd9510f48fca76b56f360c67"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

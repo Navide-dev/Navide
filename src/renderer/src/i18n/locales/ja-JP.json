@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "ローカルアカウント",
           "summary": "このコンピューターの CLI アカウント、Git、チャット bot、Navide プラグインと Webhook のキーを一覧表示：状態と保存場所。キーはクラウドに送られません。"
+        },
+        "general-pipeline-limits": {
+          "title": "パイプラインの上限",
+          "summary": "ループ、再試行、待ち時間、サブパイプラインの階層"
         }
       },
       "no-results": "一致する設定はありません"
@@ -7398,7 +7402,8 @@
       "theme": "テーマ",
       "other": "その他",
       "scheduler": "スケジュール",
-      "message-log": "メッセージ履歴"
+      "message-log": "メッセージ履歴",
+      "pipelines": "パイプライン"
     },
     "p2p": {
       "title": "接続",
@@ -8214,6 +8219,19 @@
         "file": "本人のみ読めるファイル · クラウドに送らない",
         "safeStorage": "暗号化ファイル · クラウドに送らない"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "差し戻しの最大回数",
+      "max-loops-hint": "1 回の実行で 1 本の差し戻しリンクを繰り返せる回数。",
+      "max-tries": "ステップごとの最大試行回数",
+      "max-tries-hint": "失敗したステップを合計で何回まで試すか。",
+      "max-depth": "サブパイプラインの最大階層",
+      "max-depth-hint": "パイプラインの中から呼び出せる階層の深さ。",
+      "max-wait": "再試行までの最長待ち時間",
+      "max-wait-hint": "失敗したステップが再試行まで待てる最長時間。",
+      "no-cap": "上限なし",
+      "unit-minutes": "分",
+      "save-failed": "パイプライン設定を保存できませんでした"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "blocked": "前回の切り替えの整合性を確認するまで、この CLI のアカウント切り替えを停止しています。",
       "reconcile": "整合性の確認を完了",
       "reconcile-as": "現在有効なアカウントは {label} です"
-    }
+    },
+    "webhook-paused": "Webhook「{name}」を一時停止しました",
+    "webhook-paused-note": "1 分以内に {count} 件以上のリクエストがありました。送信元を確認してから、設定 → Webhook で再度オンにしてください。",
+    "pipeline-stalled": "パイプライン「{name}」を一時停止しました",
+    "pipeline-stalled-note": "「{step}」で同じ結果が続き、進展がありません。対処後に「再開」を押してください。"
   },
   "clock": {
     "title": "時刻",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "サブ Pipeline 同士が循環して呼び出すか、存在しないパイプラインを呼び出しています。",
       "no-graph": "パイプラインをまだ読み込んでいません。少ししてからもう一度お試しください。",
       "other": "この変更を行うとパイプラインが壊れます。",
-      "other-at": "この変更を行うと「{label}」でパイプラインが壊れます。"
+      "other-at": "この変更を行うと「{label}」でパイプラインが壊れます。",
+      "max-loops-no-max": "{label} からの差し戻しの繰り返し回数は 1 以上の整数にしてください。",
+      "retry-config-no-max": "{label} の再試行設定が範囲外です：1 回以上、待ち時間は 0 ミリ秒以上にしてください。"
     },
     "gate": {
       "confirm-title": "実行を終了しますか？",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "「{name}」は接続で許された回数だけすでに差し戻しているため、もう一度差し戻すと実行は失敗として終了します。ペインは開いたままです。",
       "confirm-button": "実行を終了",
       "rejected-failed": "「{name}」が差し戻され、実行は失敗として終了しました。",
-      "ends-run-hint": "ここで差し戻すと実行は終了します。"
+      "ends-run-hint": "ここで差し戻すと実行は終了します。",
+      "stalled": "パイプライン「{name}」を一時停止しました：「{step}」で同じ結果が続き、進展がありません。対処後に「再開」を押してください。"
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "失敗したステップをもう一度実行します: ここから resume し、後続のステップが実行済みならここから再スタートします",
       "retry-node": "このステップをリトライ",
       "retry-wait": "リトライ前の待機（秒）",
-      "retry-help": "失敗した試行（タスクが Agent に届かなかった、または Agent が失敗を報告した）は同じステップで再実行され、合計で最大 {max} 回まで試します。",
+      "retry-help": "失敗した試行（タスクが Agent に届かなかった、または Agent が失敗を報告した）は同じステップで再実行され、ここで設定した回数まで試します。",
       "retry-tries": "試行回数（合計）",
       "retry-title": "失敗時にリトライ",
       "aria": "{name} の設定",
@@ -12607,7 +12632,7 @@
     "perDay": "回／日",
     "minutes": "分待機",
     "minutesUnit": "分",
-    "rate": "{minute} 回/分・{day} 回/日",
+    "rate": "{minute}・{day}",
     "enable": "{name} を有効にする",
     "state": {
       "off": "オフ",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "システムのキー保管場所に接続できません。ロックを解除してからもう一度お試しください。",
       "UNATTENDED_UNSUPPORTED": "Windows ではまだ使えません。",
       "NOT_FOUND": "このトリガーはもうありません。",
-      "BAD_REQUEST": "値を確認してください。上限は毎分 60 回、毎日 500 回、待ち時間は 5〜240 分です。",
+      "BAD_REQUEST": "値を確認してください。待ち時間は 5〜240 分です。",
       "generic": "うまくいきませんでした。もう一度お試しください。"
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "フォームの値が不正",
       "form-public": "フォームを公開",
       "bad-csrf": "有効なトークンのないフォーム",
-      "cross-site": "他のサイトからのフォーム"
+      "cross-site": "他のサイトからのフォーム",
+      "burst-paused": "1 分間のリクエストが多すぎるため一時停止",
+      "paused": "一時停止中"
     },
     "rotateForm": "アドレスを交換",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "日付",
       "select": "リスト",
       "checkbox": "チェックボックス"
-    }
+    },
+    "rateMinute": "{n} 回/分",
+    "rateDay": "{n} 回/日",
+    "noMinuteLimit": "毎分の上限なし",
+    "noDayLimit": "毎日の上限なし",
+    "noLimit": "上限なし"
   },
   "token-views": {
     "by-model": "モデル別",

@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "Cuentas locales",
           "summary": "Cuentas de CLI, Git, bots de chat y claves de plugins y webhooks de este equipo en una lista: estado y dónde se guarda cada una. Las claves nunca van a la nube."
+        },
+        "general-pipeline-limits": {
+          "title": "Límites de pipelines",
+          "summary": "Bucles, reintentos, espera entre reintentos y anidación de sub-pipelines"
         }
       },
       "no-results": "No hay ajustes que coincidan"
@@ -7398,7 +7402,8 @@
       "theme": "Tema",
       "other": "Otros",
       "scheduler": "Programador",
-      "message-log": "Historial de mensajes"
+      "message-log": "Historial de mensajes",
+      "pipelines": "Límites de pipelines"
     },
     "p2p": {
       "title": "Conexión",
@@ -8214,6 +8219,19 @@
         "file": "Archivo solo del propietario · no va a la nube",
         "safeStorage": "Archivo cifrado · no va a la nube"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "Máximo de devoluciones por bucle",
+      "max-loops-hint": "Cuántas veces puede repetirse un enlace de devolución en una ejecución.",
+      "max-tries": "Máximo de intentos por paso",
+      "max-tries-hint": "Cuántos intentos en total puede tener un paso fallido.",
+      "max-depth": "Anidación máxima de sub-pipelines",
+      "max-depth-hint": "Cuántos pipelines pueden ejecutarse uno dentro de otro.",
+      "max-wait": "Espera máxima entre intentos",
+      "max-wait-hint": "Lo máximo que un paso puede esperar antes de reintentar.",
+      "no-cap": "Sin límite",
+      "unit-minutes": "minutos",
+      "save-failed": "No se pudo guardar el ajuste del pipeline"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "confirm-new-conversation-body": "{agent} no puede reanudar su conversación en otra cuenta. Cambiar a {target} deja este pane como está (en la cuenta anterior, sin reanudar) y abre una conversación nueva en {target}. Las credenciales solo cambian si lo confirmas.",
       "confirm-new-conversation-confirm": "Conservar este pane y abrir una conversación nueva",
       "confirm-new-conversation-cancel": "Cancelar y mantener la cuenta actual"
-    }
+    },
+    "webhook-paused": "El webhook «{name}» se pausó",
+    "webhook-paused-note": "Recibió {count} o más solicitudes en un minuto. Revisa de dónde vienen y vuelve a activarlo en Ajustes → Webhooks.",
+    "pipeline-stalled": "El pipeline «{name}» se pausó",
+    "pipeline-stalled-note": "«{step}» sigue dando el mismo resultado sin avanzar. Resuélvelo y pulsa Reanudar."
   },
   "clock": {
     "title": "Hora",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "Las subpipelines se llamarían entre sí en bucle o llamarían a una pipeline que ya no existe.",
       "no-graph": "La pipeline aún no se ha cargado. Inténtalo de nuevo en un momento.",
       "other": "Ese cambio rompería la pipeline.",
-      "other-at": "Ese cambio rompería la pipeline en {label}."
+      "other-at": "Ese cambio rompería la pipeline en {label}.",
+      "max-loops-no-max": "El enlace de devolución desde {label} necesita un número entero de repeticiones, 1 o más.",
+      "retry-config-no-max": "Los reintentos de {label} están fuera de rango: al menos 1 intento y una espera de 0 ms o más."
     },
     "gate": {
       "confirm-title": "¿Terminar la ejecución?",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "{name} ya ha devuelto el trabajo tantas veces como permite su enlace, así que devolverlo otra vez termina la ejecución como fallida. Los paneles siguen abiertos.",
       "confirm-button": "Terminar la ejecución",
       "rejected-failed": "{name} se ha devuelto y la ejecución ha terminado como fallida.",
-      "ends-run-hint": "Devolver aquí termina la ejecución."
+      "ends-run-hint": "Devolver aquí termina la ejecución.",
+      "stalled": "El pipeline «{name}» se pausó: «{step}» sigue dando el mismo resultado sin avanzar. Resuélvelo y pulsa Reanudar."
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "Volver a ejecutar este paso fallido: la ejecución se reanuda en él, o se reinicia desde él si los pasos posteriores ya se ejecutaron",
       "retry-node": "Reintentar este paso",
       "retry-wait": "Espera antes de cada reintento (segundos)",
-      "retry-help": "Un intento fallido (la tarea no llegó al agente o el agente informó de un fallo) se vuelve a ejecutar en el mismo paso, hasta {max} intentos en total.",
+      "retry-help": "Un intento fallido (la tarea no llegó al agente o el agente informó de un fallo) se vuelve a ejecutar en el mismo paso, hasta los intentos que fijes aquí.",
       "retry-tries": "Intentos en total",
       "retry-title": "Reintentar si falla",
       "aria": "Ajustes de {name}",
@@ -12607,7 +12632,7 @@
     "perDay": "por día",
     "minutes": "min de espera",
     "minutesUnit": "minutos",
-    "rate": "{minute}/min · {day}/día",
+    "rate": "{minute} · {day}",
     "enable": "Habilitar {name}",
     "state": {
       "off": "Desactivado",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "No se pudo acceder al almacén de claves del sistema. Desbloquéalo e inténtalo de nuevo.",
       "UNATTENDED_UNSUPPORTED": "Aún no disponible en Windows.",
       "NOT_FOUND": "Este disparador ya no existe.",
-      "BAD_REQUEST": "Revisa los valores. Los límites llegan a 60 por minuto y 500 por día, y la espera va de 5 a 240 minutos.",
+      "BAD_REQUEST": "Revisa los valores. La espera va de 5 a 240 minutos.",
       "generic": "No ha funcionado. Inténtalo de nuevo."
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "Formulario con valores no válidos",
       "form-public": "Formulario hecho público",
       "bad-csrf": "Formulario sin un token válido",
-      "cross-site": "Formulario enviado desde otro sitio"
+      "cross-site": "Formulario enviado desde otro sitio",
+      "burst-paused": "Demasiadas solicitudes en un minuto; disparador en pausa",
+      "paused": "En pausa"
     },
     "rotateForm": "Sustituir dirección",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "Fecha",
       "select": "Lista",
       "checkbox": "Casilla"
-    }
+    },
+    "rateMinute": "{n} por min",
+    "rateDay": "{n}/día",
+    "noMinuteLimit": "Sin límite por minuto",
+    "noDayLimit": "Sin límite diario",
+    "noLimit": "Sin límite"
   },
   "token-views": {
     "by-model": "Por modelo",

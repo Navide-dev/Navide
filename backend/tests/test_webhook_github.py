@@ -433,6 +433,23 @@ class TestDelivery:
         assert await server.post(GOOD, signature=signature) == 404
         assert server.host.calls == []
 
+    async def test_unsigned_floods_never_pause_the_trigger(self, server, monkeypatch) -> None:
+        from agent_team_backend import webhook_triggers
+
+        monkeypatch.setattr(webhook_triggers, "BURST_MIN", 3)
+        server.trigger["per_minute"] = 0
+        for _ in range(6):
+            assert await server.post(GOOD, signature="garbage") == 404
+        assert await server.post(GOOD) == 202
+        assert "paused" not in outcomes(server)
+
+    async def test_signed_floods_do(self, server, monkeypatch) -> None:
+        from agent_team_backend import webhook_triggers
+
+        monkeypatch.setattr(webhook_triggers, "BURST_MIN", 2)
+        server.trigger["per_minute"] = 0
+        assert [await server.post(GOOD) for _ in range(3)][-1] == 503
+
     async def test_the_old_sha1_header_counts_for_nothing(self, server) -> None:
         sha1 = "sha1=" + hmac.new(SECRET.encode(), GOOD, hashlib.sha1).hexdigest()  # noqa: S324 - the header being refused
         assert await server.post(GOOD, signature="", extra={"X-Hub-Signature": sha1}) == 404

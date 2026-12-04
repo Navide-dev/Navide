@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "本机账号",
           "summary": "一页看完这台电脑上的 CLI 账号、Git、聊天 bot、Navide 插件与 Webhook 密钥：状态与存放位置，密钥不上云。"
+        },
+        "general-pipeline-limits": {
+          "title": "流程上限",
+          "summary": "循环、重试、重试等待与子流程层数"
         }
       },
       "no-results": "找不到相符设置"
@@ -7398,7 +7402,8 @@
       "theme": "主题",
       "other": "其他",
       "scheduler": "调度",
-      "message-log": "消息记录"
+      "message-log": "消息记录",
+      "pipelines": "流程"
     },
     "p2p": {
       "title": "连接",
@@ -8214,6 +8219,19 @@
         "file": "本机文件（仅本人可读）· 不上云",
         "safeStorage": "加密文件 · 不上云"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "退回循环最多几次",
+      "max-loops-hint": "一条退回连接在一次运行中最多重复几次。",
+      "max-tries": "每个步骤最多尝试几次",
+      "max-tries-hint": "失败的步骤总共最多尝试几次。",
+      "max-depth": "子流程最多几层",
+      "max-depth-hint": "流程里调用流程，最多可以叠几层。",
+      "max-wait": "重试前最长等待",
+      "max-wait-hint": "步骤失败后，再试之前最长可以等多久。",
+      "no-cap": "不限制",
+      "unit-minutes": "分钟",
+      "save-failed": "流程设置没有保存成功"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "confirm-new-conversation-body": "{agent} 无法在另一个账号上接续对话。切换到 {target} 会保留此分格原状（留在旧账号、不接续），并以 {target} 另开一个新对话。你确认后才会更动凭据。",
       "confirm-new-conversation-confirm": "保留此分格并另开新对话",
       "confirm-new-conversation-cancel": "取消，维持目前账号"
-    }
+    },
+    "webhook-paused": "Webhook“{name}”已暂停",
+    "webhook-paused-note": "一分钟内收到 {count} 次以上请求。确认来源后，到设置 → Webhook 重新开启。",
+    "pipeline-stalled": "流程“{name}”已暂停",
+    "pipeline-stalled-note": "“{step}”一直得到相同结果，没有进展。处理后按“继续”。"
   },
   "clock": {
     "title": "时间信息",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "子 Pipeline 会互相调用形成循环，或调用了已不存在的 pipeline。",
       "no-graph": "pipeline 还没加载完成，请稍后再试。",
       "other": "这个修改会让 pipeline 无法运行。",
-      "other-at": "这个修改会让 pipeline 在“{label}”无法运行。"
+      "other-at": "这个修改会让 pipeline 在“{label}”无法运行。",
+      "max-loops-no-max": "{label} 的退回连接重复次数需为 1 以上的整数。",
+      "retry-config-no-max": "{label} 的重试设置超出范围：至少尝试 1 次，等待时间 0 毫秒以上。"
     },
     "gate": {
       "confirm-title": "要结束这次运行吗？",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "“{name}”的退回次数已达连接上限，再退回会让这次运行以失败结束。分格会保留。",
       "confirm-button": "结束运行",
       "rejected-failed": "“{name}”已退回，这次运行以失败结束。",
-      "ends-run-hint": "在这里退回会结束这次运行。"
+      "ends-run-hint": "在这里退回会结束这次运行。",
+      "stalled": "流程“{name}”已暂停：“{step}”一直得到相同结果，没有进展。处理后按“继续”。"
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "重新运行这个失败的步骤：从它这里 resume，后面的步骤已运行过时则从它重新开始",
       "retry-node": "重试此步骤",
       "retry-wait": "每次重试前等待（秒）",
-      "retry-help": "失败的一次（任务没有送到 agent，或 agent 报告失败）会在同一步骤再运行一次，总共最多 {max} 次。",
+      "retry-help": "失败的一次（任务没有送到 agent，或 agent 报告失败）会在同一步骤再运行一次，直到用完这里设置的次数。",
       "retry-tries": "总尝试次数",
       "retry-title": "失败时重试",
       "aria": "{name} 的设置",
@@ -12607,7 +12632,7 @@
     "perDay": "次/天",
     "minutes": "分钟等待",
     "minutesUnit": "分钟",
-    "rate": "{minute} 次/分 · {day} 次/天",
+    "rate": "{minute} · {day}",
     "enable": "启用 {name}",
     "state": {
       "off": "关闭",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "无法连接系统的密钥保护区，请解锁后重试。",
       "UNATTENDED_UNSUPPORTED": "Windows 暂不支持。",
       "NOT_FOUND": "这个触发器已不存在。",
-      "BAD_REQUEST": "请检查数值。上限是每分钟 60 次、每天 500 次，等待时间是 5 到 240 分钟。",
+      "BAD_REQUEST": "请检查数值。等待时间是 5 到 240 分钟。",
       "generic": "操作未成功，请重试。"
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "表单内容不正确",
       "form-public": "表单已设为公开",
       "bad-csrf": "表单没有有效的令牌",
-      "cross-site": "表单来自其他网站"
+      "cross-site": "表单来自其他网站",
+      "burst-paused": "一分钟内请求过多，触发已暂停",
+      "paused": "已暂停"
     },
     "rotateForm": "更换地址",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "日期",
       "select": "下拉列表",
       "checkbox": "复选框"
-    }
+    },
+    "rateMinute": "{n} 次/分",
+    "rateDay": "{n} 次/天",
+    "noMinuteLimit": "每分钟不限",
+    "noDayLimit": "每天不限",
+    "noLimit": "不限"
   },
   "token-views": {
     "by-model": "按模型",

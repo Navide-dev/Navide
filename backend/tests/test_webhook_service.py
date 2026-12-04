@@ -135,12 +135,46 @@ class TestAccept:
         assert len(env.window.started) == 1
 
     async def test_the_daily_limit_holds_and_deleting_does_not_reset_it(self, env) -> None:
+        env.trigger = {**env.trigger, "per_day": 20}
         for _ in range(env.trigger["per_day"]):
             env.store.count_run(env.trigger["id"], svc.today())
         status, retry_after, outcome = await accept(env)
         assert (status, outcome) == (429, "daily-limit") and retry_after > 0
         env.store.delete(env.trigger["id"])
         assert env.store.runs_on(env.trigger["id"], svc.today()) == env.trigger["per_day"]
+
+    async def test_no_daily_limit_by_default_even_past_the_old_ceiling(self, env) -> None:
+        assert env.trigger["per_day"] == 0
+        for _ in range(501):
+            env.store.count_run(env.trigger["id"], svc.today())
+        assert (await accept(env))[0] == 202
+        await settle(env)
+
+    async def test_a_flood_turns_the_trigger_off_and_tells_the_user(self, env, monkeypatch) -> None:
+        from agent_team_backend import app, channels
+
+        events, owner = [], []
+
+        async def broadcast(event, **_):
+            events.append(event)
+
+        class Manager:
+            async def notify_owner(self, key, **fields):
+                owner.append((key, fields))
+
+        monkeypatch.setattr(app, "broadcast", broadcast)
+        monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+        env.store.set_enabled(env.trigger["id"], True)
+        await env.service.pause_for_burst(env.trigger["id"], 100)
+        trigger = next(t for t in env.store.list() if t["id"] == env.trigger["id"])
+        assert trigger["enabled"] is False
+        assert env.store.events(env.trigger["id"])[0]["outcome"] == "burst-paused"
+        assert [e["payload"] for e in events] == [{"id": env.trigger["id"], "name": "CI", "count": 100}]
+        assert events[0]["type"] == "webhook.trigger_paused"
+        assert owner == [("webhook_burst_paused", {"name": "CI", "count": 100})]
+        # Already off: a second report changes nothing and tells no one again.
+        await env.service.pause_for_burst(env.trigger["id"], 100)
+        assert len(events) == 1
 
     async def test_a_failed_start_is_audited_without_its_error_text(self, env) -> None:
         env.window.answer = {"ok": False, "error_code": "not-started", "error": "secret task text"}

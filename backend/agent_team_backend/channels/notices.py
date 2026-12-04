@@ -82,6 +82,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ 排程「{name}」這次沒有送出：{reason}。請到 Navide 的通知中心按「重新指定目標」，或在排程面板按「重新綁定」選一個分格。",
         "schedule_reason_gone": "目標分格已不存在",
         "schedule_reason_wake": "目標分格沒有開著，喚醒失敗（{code}）",
+        "webhook_burst_paused": "⏸ Webhook「{name}」一分鐘內收到 {count} 次以上請求，已先暫停。確認來源後，到 Navide 的設定 → Webhook 重新開啟。",
+        "pipeline_stalled": "⏸ 流程「{name}」在「{step}」重複出現相同結果，沒有進展，已先暫停。處理後到 Navide 按「繼續」。",
     },
     "en-US": {
         "received_busy": "Received; waiting for the pane to be free…",
@@ -159,6 +161,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ Scheduled job \"{name}\" was not sent this time: {reason}. In Navide, press \"Retarget\" on its notice, or \"Rebind\" in the Schedule panel, to pick a pane.",
         "schedule_reason_gone": "its target pane no longer exists",
         "schedule_reason_wake": "its target pane is not open and could not be woken ({code})",
+        "webhook_burst_paused": "⏸ Webhook \"{name}\" got {count} or more requests within a minute and was paused. Check where they come from, then turn it back on in Navide under Settings → Webhooks.",
+        "pipeline_stalled": "⏸ Pipeline \"{name}\" kept getting the same result at \"{step}\" without progress and was paused. Sort it out, then press Resume in Navide.",
     },
     "ja-JP": {
         "received_busy": "受け取りました。pane が空くのを待っています…",
@@ -236,6 +240,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ スケジュール「{name}」は今回送信されませんでした：{reason}。Navide の通知で「対象を再指定」を押すか、スケジュールパネルの「再バインド」でペインを選んでください。",
         "schedule_reason_gone": "対象ペインが存在しません",
         "schedule_reason_wake": "対象ペインが開いておらず、起動できませんでした（{code}）",
+        "webhook_burst_paused": "⏸ Webhook「{name}」が 1 分以内に {count} 件以上のリクエストを受けたため、一時停止しました。送信元を確認してから、Navide の設定 → Webhook で再度オンにしてください。",
+        "pipeline_stalled": "⏸ パイプライン「{name}」は「{step}」で同じ結果が続き進展がないため、一時停止しました。対処後、Navide で「再開」を押してください。",
     },
     "zh-CN": {
         "received_busy": "已收到，等分格空闲…",
@@ -313,6 +319,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ 调度“{name}”这次没有发出：{reason}。请在 Navide 的通知中心按“重新指定目标”，或在调度面板按“重新绑定”选择一个分格。",
         "schedule_reason_gone": "目标分格已不存在",
         "schedule_reason_wake": "目标分格没有打开，唤醒失败（{code}）",
+        "webhook_burst_paused": "⏸ Webhook“{name}”一分钟内收到 {count} 次以上请求，已先暂停。确认来源后，到 Navide 的设置 → Webhook 重新开启。",
+        "pipeline_stalled": "⏸ 流程“{name}”在“{step}”反复出现相同结果，没有进展，已先暂停。处理后到 Navide 按“继续”。",
     },
     "ko-KR": {
         "received_busy": "받았어요. pane이 비기를 기다리는 중…",
@@ -390,6 +398,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ 예약 작업 \"{name}\"이(가) 이번에 전송되지 않았어요: {reason}. Navide 알림에서 \"대상 다시 지정\"을 누르거나 일정 패널의 \"다시 연결\"로 pane을 고르세요.",
         "schedule_reason_gone": "대상 pane이 더 이상 없어요",
         "schedule_reason_wake": "대상 pane이 열려 있지 않아 깨우지 못했어요 ({code})",
+        "webhook_burst_paused": "⏸ Webhook \"{name}\"이(가) 1분 안에 요청을 {count}번 이상 받아 일시 중지했어요. 출처를 확인한 뒤 Navide의 설정 → Webhook에서 다시 켜세요.",
+        "pipeline_stalled": "⏸ 파이프라인 \"{name}\"이(가) \"{step}\"에서 같은 결과만 반복되어 진행이 없어 일시 중지했어요. 해결한 뒤 Navide에서 \"재개\"를 누르세요.",
     },
     "es-ES": {
         "received_busy": "Recibido; esperando a que el pane quede libre…",
@@ -467,6 +477,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ La tarea programada «{name}» no se envió esta vez: {reason}. En Navide, pulsa «Cambiar destino» en su aviso o «Volver a vincular» en el panel Programación para elegir un pane.",
         "schedule_reason_gone": "su pane de destino ya no existe",
         "schedule_reason_wake": "su pane de destino no está abierto y no se pudo despertar ({code})",
+        "webhook_burst_paused": "⏸ El webhook «{name}» recibió {count} o más solicitudes en un minuto y se pausó. Revisa de dónde vienen y vuelve a activarlo en Navide, en Ajustes → Webhooks.",
+        "pipeline_stalled": "⏸ El pipeline «{name}» obtuvo el mismo resultado en «{step}» sin avanzar y se pausó. Resuélvelo y pulsa Reanudar en Navide.",
     },
     "fr-FR": {
         "received_busy": "Reçu ; en attente que le pane se libère…",
@@ -544,6 +556,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ La tâche planifiée « {name} » n’a pas été envoyée cette fois : {reason}. Dans Navide, appuyez sur « Changer de cible » dans sa notification, ou sur « Relier » dans le panneau Planification, pour choisir un pane.",
         "schedule_reason_gone": "son pane cible n’existe plus",
         "schedule_reason_wake": "son pane cible n’est pas ouvert et n’a pas pu être réveillé ({code})",
+        "webhook_burst_paused": "⏸ Le webhook « {name} » a reçu {count} requêtes ou plus en une minute et a été mis en pause. Vérifiez leur provenance, puis réactivez-le dans Navide, sous Réglages → Webhooks.",
+        "pipeline_stalled": "⏸ Le pipeline « {name} » obtenait toujours le même résultat à « {step} » sans progresser et a été mis en pause. Réglez le problème, puis appuyez sur Reprendre dans Navide.",
     },
     "de-DE": {
         "received_busy": "Erhalten; warte, bis das pane frei ist…",
@@ -621,6 +635,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ Der geplante Auftrag „{name}“ wurde diesmal nicht gesendet: {reason}. Tippen Sie in Navide in der Mitteilung auf „Ziel neu wählen“ oder im Zeitplan-Panel auf „Neu binden“, um einen Bereich zu wählen.",
         "schedule_reason_gone": "sein Zielbereich existiert nicht mehr",
         "schedule_reason_wake": "sein Zielbereich ist nicht geöffnet und konnte nicht geweckt werden ({code})",
+        "webhook_burst_paused": "⏸ Der Webhook „{name}“ hat innerhalb einer Minute {count} oder mehr Anfragen erhalten und wurde pausiert. Prüfen Sie die Herkunft und schalten Sie ihn in Navide unter Einstellungen → Webhooks wieder ein.",
+        "pipeline_stalled": "⏸ Die Pipeline „{name}“ kam bei „{step}“ immer wieder zum selben Ergebnis ohne Fortschritt und wurde pausiert. Beheben Sie das Problem und tippen Sie in Navide auf „Fortsetzen“.",
     },
     "pt-BR": {
         "received_busy": "Recebido; aguardando o pane ficar livre…",
@@ -698,6 +714,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ A tarefa agendada “{name}” não foi enviada desta vez: {reason}. No Navide, toque em “Redefinir destino” no aviso ou em “Reatribuir” no painel Agendamento para escolher um pane.",
         "schedule_reason_gone": "o pane de destino não existe mais",
         "schedule_reason_wake": "o pane de destino não está aberto e não pôde ser despertado ({code})",
+        "webhook_burst_paused": "⏸ O webhook “{name}” recebeu {count} ou mais solicitações em um minuto e foi pausado. Confira de onde vêm e ative-o de novo no Navide, em Configurações → Webhooks.",
+        "pipeline_stalled": "⏸ O pipeline “{name}” teve o mesmo resultado em “{step}” sem avançar e foi pausado. Resolva e toque em Retomar no Navide.",
     },
     "ru-RU": {
         "received_busy": "Получено; ждём, пока pane освободится…",
@@ -775,6 +793,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ Задание по расписанию «{name}» на этот раз не отправлено: {reason}. В Navide нажмите «Сменить цель» в уведомлении или «Переназначить» на панели «Расписание», чтобы выбрать панель.",
         "schedule_reason_gone": "его целевой панели больше нет",
         "schedule_reason_wake": "целевая панель не открыта, и её не удалось разбудить ({code})",
+        "webhook_burst_paused": "⏸ Вебхук «{name}» получил {count} или больше запросов за минуту и приостановлен. Проверьте, откуда они приходят, и снова включите его в Navide: Настройки → Webhooks.",
+        "pipeline_stalled": "⏸ Конвейер «{name}» раз за разом получал один и тот же результат на шаге «{step}» без продвижения и приостановлен. Устраните причину и нажмите «Продолжить» в Navide.",
     },
     "vi-VN": {
         "received_busy": "Đã nhận; đang chờ pane rảnh…",
@@ -852,6 +872,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "schedule_not_sent": "⏰ Tác vụ theo lịch “{name}” lần này chưa được gửi: {reason}. Trong Navide, hãy bấm “Chọn lại đích” trên thông báo, hoặc “Gắn lại” trong bảng Lịch chạy, để chọn một pane.",
         "schedule_reason_gone": "pane đích không còn",
         "schedule_reason_wake": "pane đích chưa mở và không đánh thức được ({code})",
+        "webhook_burst_paused": "⏸ Webhook “{name}” nhận {count} yêu cầu trở lên trong một phút nên đã tạm dừng. Hãy kiểm tra nguồn gửi rồi bật lại trong Navide tại Cài đặt → Webhooks.",
+        "pipeline_stalled": "⏸ Pipeline “{name}” cứ lặp lại cùng một kết quả ở “{step}” mà không tiến triển nên đã tạm dừng. Xử lý xong, hãy bấm Tiếp tục trong Navide.",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"

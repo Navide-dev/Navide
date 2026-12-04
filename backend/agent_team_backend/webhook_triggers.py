@@ -38,10 +38,17 @@ _SETTINGS_KEY = "webhook.listener"
 KINDS = ("webhook", "form", "github")
 #: A delivery seen again inside this window is not run again.
 DUPLICATE_WINDOW_S = 24 * 60 * 60
-DEFAULT_PER_MINUTE = 6
-DEFAULT_PER_DAY = 20
-MAX_PER_MINUTE = 60
-MAX_PER_DAY = 500
+#: Per trigger, set by the user; 0 means no limit.
+DEFAULT_PER_MINUTE = 30
+DEFAULT_PER_DAY = 0
+#: The defaults before the user could lift them: a trigger still on both is
+#: moved to the new defaults once (migration 6).
+_OLD_DEFAULTS = (6, 20)
+#: A trigger that receives at least burst_bound(per_minute) requests within
+#: BURST_WINDOW_S is paused and the user told, whatever its own limits say.
+BURST_WINDOW_S = 60.0
+BURST_MIN = 100
+BURST_FACTOR = 2
 DEFAULT_APPROVAL_TIMEOUT_MIN = 30
 MIN_APPROVAL_TIMEOUT_MIN = 5
 MAX_APPROVAL_TIMEOUT_MIN = 240
@@ -137,6 +144,18 @@ def _add_run_sessions(cur: sqlite3.Cursor) -> None:
     )
 
 
+def _lift_old_defaults(cur: sqlite3.Cursor) -> None:
+    cur.execute(
+        "UPDATE webhook_triggers SET per_minute = ?, per_day = ? WHERE per_minute = ? AND per_day = ?",
+        (DEFAULT_PER_MINUTE, DEFAULT_PER_DAY, *_OLD_DEFAULTS),
+    )
+
+
+def burst_bound(per_minute: int) -> int:
+    """Requests within BURST_WINDOW_S that mark a trigger as flooded."""
+    return max(BURST_MIN, BURST_FACTOR * per_minute)
+
+
 def _add_github(cur: sqlite3.Cursor) -> None:
     cur.execute("ALTER TABLE webhook_triggers ADD COLUMN github_secret BLOB")
     cur.execute("ALTER TABLE webhook_triggers ADD COLUMN github_events TEXT NOT NULL DEFAULT '[]'")
@@ -202,10 +221,10 @@ def _check(
         raise WebhookInvalid("a trigger needs a pipeline")
     if kind not in KINDS:
         raise WebhookInvalid(f"unknown trigger kind {kind!r}")
-    if not 1 <= per_minute <= MAX_PER_MINUTE:
-        raise WebhookInvalid(f"per_minute must be 1..{MAX_PER_MINUTE}")
-    if not 1 <= per_day <= MAX_PER_DAY:
-        raise WebhookInvalid(f"per_day must be 1..{MAX_PER_DAY}")
+    if per_minute < 0:
+        raise WebhookInvalid("per_minute must be 0 (no limit) or more")
+    if per_day < 0:
+        raise WebhookInvalid("per_day must be 0 (no limit) or more")
     if not MIN_APPROVAL_TIMEOUT_MIN <= approval_timeout_min <= MAX_APPROVAL_TIMEOUT_MIN:
         raise WebhookInvalid(f"approval_timeout_min must be {MIN_APPROVAL_TIMEOUT_MIN}..{MAX_APPROVAL_TIMEOUT_MIN}")
 
@@ -220,6 +239,7 @@ class WebhookStore:
         db.migrate(_COMPONENT, 3, _add_github)
         db.migrate(_COMPONENT, 4, _add_forms)
         db.migrate(_COMPONENT, 5, _add_run_sessions)
+        db.migrate(_COMPONENT, 6, _lift_old_defaults)
 
     def create(
         self,

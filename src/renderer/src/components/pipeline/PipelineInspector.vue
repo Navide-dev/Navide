@@ -16,8 +16,7 @@ import { builtinTextForUi } from '../../lib/builtinPipelineText'
 import {
   edgeId,
   isPropertyVisible,
-  MAX_RETRY_WAIT_MS,
-  MAX_TRIES_CEILING,
+  LIMITS,
   upstreamOf,
   type GraphEdge,
   type GraphEdgeKind,
@@ -114,8 +113,8 @@ function editRetry(field: 'maxTries' | 'waitS', value: number): void {
   if (!node || (node.kind !== 'slot' && node.kind !== 'subpipeline') || props.locked || !Number.isFinite(value)) return
   const tries = Math.round(field === 'maxTries' ? value : (node.retry?.maxTries ?? 1))
   const waitMs = Math.round(field === 'waitS' ? value * 1000 : (node.retry?.waitMs ?? 0))
-  const maxTries = Math.min(MAX_TRIES_CEILING, Math.max(1, tries))
-  const retry = maxTries > 1 ? { maxTries, waitMs: Math.min(MAX_RETRY_WAIT_MS, Math.max(0, waitMs)) } : null
+  const maxTries = Math.min(LIMITS.max_tries ?? Infinity, Math.max(1, tries))
+  const retry = maxTries > 1 ? { maxTries, waitMs: Math.min(LIMITS.max_retry_wait_ms ?? Infinity, Math.max(0, waitMs)) } : null
   if (JSON.stringify(retry) === JSON.stringify(node.retry ?? null)) return
   emit('edit', t('pipelineEditor.history.retry'), [{ op: 'set_retry', id: node.id, retry }])
 }
@@ -449,7 +448,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           <label class="pi-field">
             <span class="pi-label">{{ t('pipelineEditor.inspector.retry-tries') }}</span>
             <input
-              type="number" min="1" :max="MAX_TRIES_CEILING" step="1" data-field="retry-tries"
+              type="number" min="1" :max="LIMITS.max_tries ?? undefined" step="1" data-field="retry-tries"
               :value="n.retry?.maxTries ?? 1" :disabled="locked" @change="editRetry('maxTries', Number(valueOf($event)))"
             />
           </label>
@@ -585,15 +584,15 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           <label class="pi-field">
             <span class="pi-label">{{ t('pipelineEditor.inspector.retry-tries') }}</span>
             <input
-              type="number" min="1" :max="MAX_TRIES_CEILING" step="1" data-field="retry-tries"
+              type="number" min="1" :max="LIMITS.max_tries ?? undefined" step="1" data-field="retry-tries"
               :value="n.retry?.maxTries ?? 1" :disabled="locked" @change="editRetry('maxTries', Number(valueOf($event)))"
             />
-            <span class="pi-help">{{ t('pipelineEditor.inspector.retry-help', { max: MAX_TRIES_CEILING }) }}</span>
+            <span class="pi-help">{{ t('pipelineEditor.inspector.retry-help') }}</span>
           </label>
           <label v-if="(n.retry?.maxTries ?? 1) > 1" class="pi-field">
             <span class="pi-label">{{ t('pipelineEditor.inspector.retry-wait') }}</span>
             <input
-              type="number" min="0" :max="MAX_RETRY_WAIT_MS / 1000" step="1" data-field="retry-wait"
+              type="number" min="0" :max="LIMITS.max_retry_wait_ms === null ? undefined : LIMITS.max_retry_wait_ms / 1000" step="1" data-field="retry-wait"
               :value="(n.retry?.waitMs ?? 0) / 1000" :disabled="locked" @change="editRetry('waitS', Number(valueOf($event)))"
             />
           </label>

@@ -69,7 +69,7 @@ class TestPureHelpers:
         assert pg.validate_graph(g) == []
         assert not pg.is_linear_graph(g)
         g["edges"].append({"id": "fwd", "from": "n-01-0", "to": "n-03-0", "kind": "reject"})
-        g["edges"].append({"id": "big", "from": "n-03-0", "to": "n-01-0", "kind": "reject", "maxLoops": 99})
+        g["edges"].append({"id": "big", "from": "n-03-0", "to": "n-01-0", "kind": "reject", "maxLoops": 101})
         errs = "\n".join(pg.validate_graph(g))
         assert "fwd must point to an upstream" in errs
         assert "big: maxLoops" in errs
@@ -207,16 +207,16 @@ class TestRetryPolicy:
         return g
 
     def test_accepts_bounds_on_a_slot(self):
-        assert pg.validate_graph(self.graph({"maxTries": 5, "waitMs": 300000})) == []
+        assert pg.validate_graph(self.graph({"maxTries": 20, "waitMs": 1_800_000})) == []
         assert pg.validate_graph(self.graph({"maxTries": 1})) == []
 
     @pytest.mark.parametrize("retry, msg", [
-        ({"maxTries": 0}, "node n-01-0: retry.maxTries must be an integer 1..5"),
-        ({"maxTries": 6}, "node n-01-0: retry.maxTries must be an integer 1..5"),
-        ({"maxTries": 2.5}, "node n-01-0: retry.maxTries must be an integer 1..5"),
-        ({"maxTries": True}, "node n-01-0: retry.maxTries must be an integer 1..5"),
-        ({"maxTries": 2, "waitMs": -1}, "node n-01-0: retry.waitMs must be an integer 0..300000"),
-        ({"maxTries": 2, "waitMs": 300001}, "node n-01-0: retry.waitMs must be an integer 0..300000"),
+        ({"maxTries": 0}, "node n-01-0: retry.maxTries must be an integer 1..20"),
+        ({"maxTries": 21}, "node n-01-0: retry.maxTries must be an integer 1..20"),
+        ({"maxTries": 2.5}, "node n-01-0: retry.maxTries must be an integer 1..20"),
+        ({"maxTries": True}, "node n-01-0: retry.maxTries must be an integer 1..20"),
+        ({"maxTries": 2, "waitMs": -1}, "node n-01-0: retry.waitMs must be an integer 0..1800000"),
+        ({"maxTries": 2, "waitMs": 1_800_001}, "node n-01-0: retry.waitMs must be an integer 0..1800000"),
         ({"maxTries": 2, "backoff": 2}, "node n-01-0: retry takes only maxTries and waitMs"),
         ([2], "node n-01-0: retry must be {maxTries, waitMs?}"),
     ])

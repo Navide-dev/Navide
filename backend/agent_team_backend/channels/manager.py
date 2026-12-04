@@ -4756,6 +4756,18 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an automatic pause notice to %s failed: %s", b.platform, exc)
 
+    async def notify_owner(self, key: str, **fields: Any) -> None:
+        """A notice (channels.notices `key`) about nothing pane-bound, such as a
+        webhook paused for a flood, to the main bot's direct chats in the
+        user's language."""
+        lang = prompt_skills.language(await self._ui_settings())
+        text = notices.text(lang, key, **fields)
+        for b in self._owner_chats():
+            try:
+                await self.mirror.send(b.location(), redact.redact_text(text))
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: an owner notice to %s failed: %s", b.platform, exc)
+
     async def notify_shipped_digest(self, text: str, workspace: str = "") -> int:
         """A workspace's daily Shipped Log digest (already masked by the plugin), to
         the direct chats bound to that workspace's panes; without a workspace, the

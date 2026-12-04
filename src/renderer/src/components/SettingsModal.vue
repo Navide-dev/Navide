@@ -179,6 +179,7 @@ import ResourceLimitsSection from './settings/ResourceLimitsSection.vue'
 import SessionArchiveSection from './settings/SessionArchiveSection.vue'
 import SchedulerRunsSection from './settings/SchedulerRunsSection.vue'
 import MessageLogRetentionSection from './settings/MessageLogRetentionSection.vue'
+import PipelineLimitsSection from './settings/PipelineLimitsSection.vue'
 import VoiceSettingsSection from './settings/VoiceSettingsSection.vue'
 import { formatBytes } from '../lib/formatBytes'
 import { UI_SCALE_STEPS, formatUiScale, getUiScale, setUiScale } from '../lib/uiScale'
@@ -1320,6 +1321,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     group: t('settings.nav.group.general'),
     summary: t('settings.search.item.general-message-log-retention.summary'),
     keywords: 'message log messages history retention keep days delete unlimited 訊息 紀錄 保留 天數 刪除 不限',
+  },
+  {
+    id: 'general-pipeline-limits',
+    tab: 'general',
+    section: 'general-pipeline-max-loops',
+    title: t('settings.search.item.general-pipeline-limits.title'),
+    group: t('settings.nav.group.general'),
+    summary: t('settings.search.item.general-pipeline-limits.summary'),
+    keywords: 'pipeline workflow loop send back retry tries wait sub-pipeline nesting depth limit unlimited 流程 工作流程 迴圈 退回 重試 次數 等待 子流程 巢狀 層數 上限 不限',
   },
   {
     id: 'general-quota-failover-loop',
@@ -4469,6 +4479,8 @@ watch(activeTab, (tab) => {
           <SchedulerRunsSection :backend="backend" />
 
           <MessageLogRetentionSection :backend="backend" />
+
+          <PipelineLimitsSection :backend="backend" />
 
           <SettingsSection :label="$t('settings.section.settings-management')">
             <SettingsCard data-settings-section="settings-management">

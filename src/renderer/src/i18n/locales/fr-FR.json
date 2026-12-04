@@ -1390,6 +1390,10 @@
         "local-accounts": {
           "title": "Comptes locaux",
           "summary": "Comptes CLI, Git, bots de discussion, clés des plugins Navide et des webhooks de cet ordinateur dans une liste : état et emplacement. Les clés ne vont jamais dans le cloud."
+        },
+        "general-pipeline-limits": {
+          "title": "Limites des pipelines",
+          "summary": "Boucles, relances, attente entre relances et imbrication des sous-pipelines"
         }
       },
       "no-results": "Aucun paramètre correspondant"
@@ -7398,7 +7402,8 @@
       "theme": "Thème",
       "other": "Autres",
       "scheduler": "Planificateur",
-      "message-log": "Historique des messages"
+      "message-log": "Historique des messages",
+      "pipelines": "Limites des pipelines"
     },
     "p2p": {
       "title": "Connexion",
@@ -8214,6 +8219,19 @@
         "file": "Fichier réservé au propriétaire · pas dans le cloud",
         "safeStorage": "Fichier chiffré · pas dans le cloud"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "Renvois maximum par boucle",
+      "max-loops-hint": "Combien de fois un lien de renvoi peut se répéter au cours d’une exécution.",
+      "max-tries": "Tentatives maximum par étape",
+      "max-tries-hint": "Combien de tentatives au total une étape échouée peut avoir.",
+      "max-depth": "Imbrication maximale des sous-pipelines",
+      "max-depth-hint": "Combien de pipelines peuvent s’exécuter les uns dans les autres.",
+      "max-wait": "Attente maximale entre deux tentatives",
+      "max-wait-hint": "Le plus longtemps qu’une étape peut attendre avant de réessayer.",
+      "no-cap": "Sans limite",
+      "unit-minutes": "min",
+      "save-failed": "Impossible d’enregistrer le réglage du pipeline"
     }
   },
   "label": {
@@ -8924,7 +8942,11 @@
       "confirm-new-conversation-body": "{agent} ne peut pas reprendre sa conversation sur un autre compte. Passer à {target} laisse ce pane tel quel (sur l’ancien compte, non repris) et ouvre une nouvelle conversation sur {target}. Les identifiants ne changent que si vous confirmez.",
       "confirm-new-conversation-confirm": "Garder ce pane et ouvrir une nouvelle conversation",
       "confirm-new-conversation-cancel": "Annuler et garder le compte actuel"
-    }
+    },
+    "webhook-paused": "Le webhook « {name} » est en pause",
+    "webhook-paused-note": "Il a reçu {count} requêtes ou plus en une minute. Vérifiez leur provenance, puis réactivez-le dans Réglages → Webhooks.",
+    "pipeline-stalled": "Le pipeline « {name} » est en pause",
+    "pipeline-stalled-note": "« {step} » donne toujours le même résultat sans progresser. Réglez le problème, puis appuyez sur Reprendre."
   },
   "clock": {
     "title": "Heure",
@@ -10981,7 +11003,9 @@
       "subpipeline-links": "Des sous-pipelines s’appelleraient en boucle, ou appelleraient un pipeline qui n’existe plus.",
       "no-graph": "Le pipeline n’est pas encore chargé. Réessayez dans un instant.",
       "other": "Cette modification casserait le pipeline.",
-      "other-at": "Cette modification casserait le pipeline à {label}."
+      "other-at": "Cette modification casserait le pipeline à {label}.",
+      "max-loops-no-max": "Le lien de renvoi depuis {label} doit se répéter un nombre entier de fois, 1 ou plus.",
+      "retry-config-no-max": "Les relances de {label} sont hors limites : au moins 1 tentative, et une attente de 0 ms ou plus."
     },
     "gate": {
       "confirm-title": "Terminer l’exécution ?",
@@ -10989,7 +11013,8 @@
       "confirm-exhausted": "{name} a déjà renvoyé le travail autant de fois que son lien le permet. Le renvoyer encore termine l’exécution en échec. Les volets restent ouverts.",
       "confirm-button": "Terminer l’exécution",
       "rejected-failed": "{name} a été renvoyé et l’exécution s’est terminée en échec.",
-      "ends-run-hint": "Renvoyer ici termine l’exécution."
+      "ends-run-hint": "Renvoyer ici termine l’exécution.",
+      "stalled": "Le pipeline « {name} » est en pause : « {step} » donne toujours le même résultat sans progresser. Réglez le problème, puis appuyez sur Reprendre."
     }
   },
   "pipelineEditor": {
@@ -11102,7 +11127,7 @@
       "retry-node-help": "Relancer cette étape en échec : l’exécution reprend à cette étape, ou redémarre depuis elle si des étapes suivantes ont déjà tourné",
       "retry-node": "Réessayer cette étape",
       "retry-wait": "Attente avant chaque nouvelle tentative (secondes)",
-      "retry-help": "Une tentative échouée (la tâche n’a pas atteint l’agent, ou l’agent a signalé un échec) est relancée sur la même étape, jusqu’à {max} tentatives au total.",
+      "retry-help": "Une tentative échouée (la tâche n’a pas atteint l’agent, ou l’agent a signalé un échec) est relancée sur la même étape, jusqu’au nombre de tentatives réglé ici.",
       "retry-tries": "Tentatives au total",
       "retry-title": "Réessayer en cas d’échec",
       "aria": "Paramètres de {name}",
@@ -12607,7 +12632,7 @@
     "perDay": "par jour",
     "minutes": "min d’attente",
     "minutesUnit": "minutes",
-    "rate": "{minute}/min · {day}/jour",
+    "rate": "{minute} · {day}",
     "enable": "Activer {name}",
     "state": {
       "off": "Désactivé",
@@ -12663,7 +12688,7 @@
       "KEY_UNAVAILABLE": "Le stockage de clés du système est inaccessible. Déverrouillez-le et réessayez.",
       "UNATTENDED_UNSUPPORTED": "Pas encore disponible sous Windows.",
       "NOT_FOUND": "Ce déclencheur n’existe plus.",
-      "BAD_REQUEST": "Vérifiez les valeurs. Les limites vont jusqu’à 60 par minute et 500 par jour, et l’attente de 5 à 240 minutes.",
+      "BAD_REQUEST": "Vérifiez les valeurs. L’attente va de 5 à 240 minutes.",
       "generic": "Cela n’a pas fonctionné. Réessayez."
     },
     "outcome": {
@@ -12695,7 +12720,9 @@
       "form-invalid": "Formulaire aux valeurs non valides",
       "form-public": "Formulaire rendu public",
       "bad-csrf": "Formulaire sans jeton valide",
-      "cross-site": "Formulaire envoyé depuis un autre site"
+      "cross-site": "Formulaire envoyé depuis un autre site",
+      "burst-paused": "Trop de requêtes en une minute, déclencheur en pause",
+      "paused": "En pause"
     },
     "rotateForm": "Remplacer l’adresse",
     "fieldType": {
@@ -12706,7 +12733,12 @@
       "date": "Date",
       "select": "Liste",
       "checkbox": "Case à cocher"
-    }
+    },
+    "rateMinute": "{n} par min",
+    "rateDay": "{n}/jour",
+    "noMinuteLimit": "Pas de limite par minute",
+    "noDayLimit": "Pas de limite par jour",
+    "noLimit": "Sans limite"
   },
   "token-views": {
     "by-model": "Par modèle",

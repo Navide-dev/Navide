@@ -80,9 +80,9 @@ secrets were removed, and how many steps need review. None of this blocks
   edge: the next step runs only when it fails. A workflow that is its own
   error workflow (Settings → Error Workflow) has its Error Trigger steps
   wired as error edges from every step.
-- **Retry On Fail** becomes the step's retry: at most 5 tries in all and
-  300000 ms between them. The report marks any node whose n8n settings were
-  higher.
+- **Retry On Fail** becomes the step's retry, within the tries and wait set
+  in **Settings → General → Pipelines** (20 tries and 1800000 ms by default).
+  The report marks any node whose n8n settings were higher.
 - A loop (Loop Over Items, or an IF that leads back to an earlier node) is
   merged into one step that processes the items one by one, or repeats until
   the condition that leaves the loop holds. A Wait inside the loop pauses

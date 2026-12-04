@@ -135,6 +135,7 @@ function iconOf(item: Announcement): string {
   if (item.kind === 'plugin-agent') return '⏻'
   if (item.kind === 'plugin-staged') return '⟳'
   if (item.kind === 'plugin-switch') return '⇄'
+  if (item.kind === 'webhook' || item.kind === 'pipeline') return '⏸'
   return '⬆'
 }
 

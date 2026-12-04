@@ -1020,14 +1020,17 @@ def convert_n8n_workflow(
             w = n.get("waitBetweenTries", 1000)
             t = int(t) if isinstance(t, (int, float)) and not isinstance(t, bool) else 3
             w = int(w) if isinstance(w, (int, float)) and not isinstance(w, bool) else 1000
-            applied = {"maxTries": max(1, min(t, pg.MAX_TRIES_CEILING)), "waitMs": max(0, min(w, pg.MAX_RETRY_WAIT_MS))}
+            # A ceiling turned off caps nothing: the requested value stands in for it.
+            max_t = pg.LIMITS["max_tries"] if pg.LIMITS["max_tries"] is not None else t
+            max_w = pg.LIMITS["max_retry_wait_ms"] if pg.LIMITS["max_retry_wait_ms"] is not None else w
+            applied = {"maxTries": max(1, min(t, max_t)), "waitMs": max(0, min(w, max_w))}
             capped = applied["maxTries"] != t or applied["waitMs"] != w
             retry_note[m] = {"requested": {"maxTries": t, "waitMs": w}, "applied": applied, "capped": capped}
             if capped:
                 warn("retry-capped", f"\"{m}\" retries {t} times {w} ms apart in n8n; Navide allows at most "
-                                     f"{pg.MAX_TRIES_CEILING} tries {pg.MAX_RETRY_WAIT_MS} ms apart, so it uses "
+                                     f"{max_t} tries {max_w} ms apart, so it uses "
                                      f"{applied['maxTries']} tries {applied['waitMs']} ms apart",
-                     node=m, tries=t, waitMs=w, maxTries=pg.MAX_TRIES_CEILING, maxWaitMs=pg.MAX_RETRY_WAIT_MS,
+                     node=m, tries=t, waitMs=w, maxTries=max_t, maxWaitMs=max_w,
                      usedTries=applied["maxTries"], usedWaitMs=applied["waitMs"])
             tries, waits = max(tries, applied["maxTries"]), max(waits, applied["waitMs"])
         if tries and is_slot_group[gid[g]]:

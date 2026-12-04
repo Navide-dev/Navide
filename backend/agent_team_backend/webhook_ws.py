@@ -212,6 +212,7 @@ async def _reconcile() -> None:
             on_audit=service.audit,
             loop=asyncio.get_running_loop(),
             guard_enabled=_guard_on,
+            on_burst=_paused_for_burst,
         )
         listener.update(snapshot)
         # The body filter's character class takes 0.3-1 s to build; built in a
@@ -239,6 +240,13 @@ async def _reconcile() -> None:
             )
     else:
         _listener.update(snapshot)
+
+
+async def _paused_for_burst(trigger_id: str, bound: int) -> None:
+    """The listener saw a trigger flooded: turned off until the user turns it
+    back on, and the listener refreshed to match."""
+    await _service().pause_for_burst(trigger_id, bound)
+    await reconcile()
 
 
 async def _status() -> dict[str, Any]:
@@ -308,8 +316,9 @@ async def webhook_trigger_create(session: Any, msg_id: str, msg_type: str, paylo
             workspace=str(payload.get("workspace_path") or ""),
             pipeline_id=str(payload.get("pipeline_id") or ""),
             kind=str(payload.get("kind") or "webhook"),
-            per_minute=int(payload.get("per_minute") or webhook_triggers.DEFAULT_PER_MINUTE),
-            per_day=int(payload.get("per_day") or webhook_triggers.DEFAULT_PER_DAY),
+            # 0 is "no limit", not "unset".
+            per_minute=int(payload.get("per_minute", webhook_triggers.DEFAULT_PER_MINUTE)),
+            per_day=int(payload.get("per_day", webhook_triggers.DEFAULT_PER_DAY)),
             no_gate_ack=payload.get("no_gate_ack") is True,
             approval_timeout_min=int(
                 payload.get("approval_timeout_min") or webhook_triggers.DEFAULT_APPROVAL_TIMEOUT_MIN

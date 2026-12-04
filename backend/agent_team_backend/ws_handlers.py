@@ -15229,6 +15229,13 @@ for _name, _webhook_handler in webhook_ws.HANDLERS.items():
     handler(_name)(_webhook_handler)
 
 
+# ── Pipeline ceilings (pipeline.limits.*) ──────────────────────────────────
+from . import pipeline_limits  # noqa: E402
+
+for _name, _limits_handler in pipeline_limits.HANDLERS.items():
+    handler(_name)(_limits_handler)
+
+
 # ── Commanders (commander.*) ───────────────────────────────────────────────
 from . import commander_ws  # noqa: E402
 
