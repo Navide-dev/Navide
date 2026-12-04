@@ -730,6 +730,27 @@ function fromMoreMenu(action: () => void): void {
   action()
 }
 onBeforeUnmount(() => closeMoreMenu())
+// What a narrow header could not show: badges dropped or cut short there are
+// named in the "…" tip. Read from the row itself on hover, since only layout
+// knows which ones fit. The name and the controls the menu offers are left out.
+const NOT_LISTED = '.pipe-tag, .title, .title-edit, .auto-name-mark, .role-chip, .ps-anchor, .multi-answer-btn, .rich-toggle, .readback-toggle, .muted-inline'
+const hiddenBadgeText = ref('')
+function collectHiddenBadges(): void {
+  const btn = moreBtnRef.value
+  const row = btn?.parentElement
+  if (!btn || !row) return
+  const box = row.getBoundingClientRect()
+  hiddenBadgeText.value = [...row.children]
+    .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== btn && !el.matches(NOT_LISTED))
+    .filter((el) => {
+      const r = el.getBoundingClientRect()
+      const gone = el.getClientRects().length === 0 || r.top >= box.bottom || r.left >= box.right
+      return gone || el.scrollWidth > el.clientWidth + 1
+    })
+    .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' · ')
+}
 const cliFoldedBadges = computed(() => {
   if (agentView.value) return 0
   const live = displayStatus.value !== 'exited' && displayStatus.value !== 'error'
@@ -1328,6 +1349,7 @@ onMounted(() => {
           v-truncate
           class="queued-inline"
           data-testid="queued-messages"
+          :data-n="queuedMessages"
           :title="$t('pane.terminal.queued-messages-title')"
         >{{ $t('pane.terminal.queued-messages', { n: queuedMessages }) }}</span>
         <template v-if="!agentView">
@@ -1570,8 +1592,11 @@ onMounted(() => {
           aria-haspopup="menu"
           :aria-controls="moreMenuId"
           :aria-expanded="moreMenuPos ? 'true' : 'false'"
-          v-icon-tip="$t('agentPane.header.more-badges', { n: cliFoldedBadges })"
+          :data-queued="queuedMessages || undefined"
+          v-icon-tip="{ label: $t('agentPane.header.more-badges', { n: cliFoldedBadges }), desc: hiddenBadgeText || undefined }"
           :aria-label="$t('pane.terminal.more-menu.label')"
+          @mouseenter="collectHiddenBadges"
+          @focus="collectHiddenBadges"
           @click.stop="toggleMoreMenu"
           @dblclick.stop
         >…</button>
@@ -2694,26 +2719,64 @@ onMounted(() => {
   .pane:not(.pane-agent) .header-main :deep(.pane-channel),
   .pane:not(.pane-agent) .header-main :deep(.pch-chip) { flex-shrink: 0; }
   .pane:not(.pane-agent) .header-main :deep(.pch-chip) { padding: 1px 6px; }
-  /* Last to give way: a long status word (de-DE "IM LEERLAUF") ellipsizes
-     rather than push the chat and "…" buttons out of the row. */
-  .pane:not(.pane-agent) .header-main > .status { flex-shrink: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
-  /* Ranked by position: the row clips from its end, so the name and "…" go
-     first and every badge after them. "…" can no longer be pushed out of a
-     narrow pane by the badges it sits behind; the status comes next. */
-  .pane:not(.pane-agent) .header-main > * { order: 3; }
+  /* Nothing is cut in half against the corner buttons: a badge that does not
+     fit wraps to a second line the row never shows, and "…" names it. The
+     height is one line: the tallest badge ("…", 3xs text plus 6px) or the name. */
+  .pane:not(.pane-agent) .header-main { flex-wrap: wrap; align-content: flex-start; height: max(calc(var(--font-3xs) + 6px), 1lh); }
+  /* Ranked by position: the row drops badges from its end, so the name and
+     "…" go first and every badge after them. "…" can no longer be pushed out
+     of a narrow pane by the badges it sits behind; the status and the waiting
+     messages come next. */
+  .pane:not(.pane-agent) .header-main > * { order: 4; }
   .pane:not(.pane-agent) .header-main > .pipe-tag,
   .pane:not(.pane-agent) .header-main > .title,
   .pane:not(.pane-agent) .header-main > .title-edit,
   .pane:not(.pane-agent) .header-main > .auto-name-mark { order: 0; }
   .pane:not(.pane-agent) .header-main > .header-more { order: 1; }
   .pane:not(.pane-agent) .header-main > .status { order: 2; }
+  .pane:not(.pane-agent) .header-main > .queued-inline { order: 3; }
+}
+/* No room for words: the status shrinks to its coloured dot and the queue to
+   its count. Both keep their meaning in the "…" tip, never a clipped word. */
+@container cli-pane-header (max-width: 300px) {
+  .pane:not(.pane-agent) .header-main > .status {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: currentColor;
+    text-indent: 12px;
+    overflow: hidden;
+  }
+  .pane:not(.pane-agent) .header-main > .queued-inline { font-size: 0; padding: 1px 5px; }
+  .pane:not(.pane-agent) .header-main > .queued-inline::before { content: attr(data-n); font-size: var(--font-3xs); }
 }
 /* Too narrow for the name and "…" side by side (four panes next to an open
    side panel): the name takes the first line, "…" the second, and the other
-   badges step out; the sidebar row still shows the status. */
+   badges step out into the "…" tip; the sidebar row still shows the status.
+   Waiting messages stay in sight as a count on "…" itself. */
 @container cli-pane-header (max-width: 140px) {
-  .pane:not(.pane-agent) .header-main { flex-wrap: wrap; row-gap: 2px; }
+  .pane:not(.pane-agent) .header-main { flex-wrap: wrap; row-gap: 2px; height: auto; }
   .pane:not(.pane-agent) .header-main > :not(.pipe-tag, .title, .title-edit, .header-more) { display: none; }
+  .pane:not(.pane-agent) .header-main:not(:has(> .header-more)) > .queued-inline { display: inline-block; }
+  .pane:not(.pane-agent) .header-more[data-queued] { position: relative; margin-right: 8px; }
+  .pane:not(.pane-agent) .header-more[data-queued]::after {
+    content: attr(data-queued);
+    position: absolute;
+    top: -5px;
+    right: -8px;
+    min-width: 12px;
+    padding: 0 3px;
+    box-sizing: border-box;
+    border-radius: 99px;
+    font-size: 9px;
+    line-height: 12px;
+    text-align: center;
+    background: var(--accent-emphasis);
+    color: var(--text-on-emphasis);
+  }
 }
 .xterm-host.agent-with-panel { margin-right: 200px; }
 .xterm-host.agent-panel-folded { margin-right: 18px; }
