@@ -3,7 +3,7 @@ import type { ResourceViolation } from './pluginBackendResourceWatchdog'
 import { createHash, generateKeyPairSync, sign as edSign } from 'node:crypto'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { homedir, tmpdir } from 'node:os'
+import { homedir, tmpdir, totalmem } from 'node:os'
 import { isWindows, platformId, setPlatformId } from '../../shared/osplat'
 import { AI_CLI_PROFILES } from '../../shared/aiCliProfiles'
 import { backendEntryOnDisk } from './installedPlugins'
@@ -462,6 +462,8 @@ import { NativeBackendRefusal, ThirdPartyBackendController, thirdPartyBackendLau
 import { readInstalledManifestV2, type ThirdPartyLaunchSpec } from './pluginThirdPartyBackends'
 import { PluginAgentToolsHost } from './pluginAgentToolsHost'
 import { pluginWebViewRegistry } from './pluginWebViewHost'
+import { _resetPluginLimitsForTest, setPluginLimitSettingsReader } from './pluginLimitSettings'
+import { autoMemoryCap, WEB_VIEW_ESTIMATE_BYTES } from '../../shared/limitSettings'
 import { HOST_DEFAULT_EXECUTION_POLICY, FAIL_CLOSED_EXECUTION_POLICY } from './executionPolicy'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
 
@@ -19955,27 +19957,78 @@ describe('web.* view capabilities (Host web view registry)', () => {
     expect(a.host.children).toHaveLength(1)
   })
 
-  it('attaches several views at once and answers RESOURCE_LIMIT past the view cap', async () => {
+  it('attaches several views at once and answers RESOURCE_LIMIT past a number the user set', async () => {
+    setPluginLimitSettingsReader(() => ({
+      'agentTeam.plugins.webViewsPerPlugin': 32,
+      'agentTeam.plugins.webViewsAttached': 8,
+    }))
+    try {
+      const mgr = newManager()
+      const a = await openWeb(mgr, 'acme.web-caps')
+      const ids: string[] = []
+      for (let index = 0; index < 32; index++) {
+        ids.push((await a.call('create', { space: `s-${index}` }, gesture)).result!.viewId as string)
+      }
+      await expect(a.call('create', { space: 'one-more' }, gesture)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'RESOURCE_LIMIT', message: 'web view limit reached (LIMIT_REACHED)' },
+      })
+      await a.call('attach', { viewId: ids[0], rect: { x: 0, y: 0, width: 50, height: 50 } })
+      await a.call('attach', { viewId: ids[1], rect: { x: 50, y: 0, width: 50, height: 50 } })
+      expect(pluginWebViewRegistry().list('acme.web-caps').filter(view => view.attached).map(view => view.viewId))
+        .toEqual([ids[0], ids[1]])
+      for (const viewId of ids.slice(2, 9)) await a.call('attach', { viewId, rect: { x: 0, y: 0, width: 10, height: 10 } })
+      await expect(a.call('attach', { viewId: ids[9], rect: { x: 0, y: 0, width: 10, height: 10 } })).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'RESOURCE_LIMIT' },
+      })
+      pluginWebViewRegistry().destroyPlugin('acme.web-caps')
+    } finally {
+      _resetPluginLimitsForTest()
+    }
+  })
+
+  it('sizes the default "auto" view caps from physical memory, not a fixed number', async () => {
+    _resetPluginLimitsForTest()
+    const cap = autoMemoryCap(totalmem(), WEB_VIEW_ESTIMATE_BYTES)
     const mgr = newManager()
-    const a = await openWeb(mgr, 'acme.web-caps')
+    const a = await openWeb(mgr, 'acme.web-caps-auto')
     const ids: string[] = []
-    for (let index = 0; index < 32; index++) {
-      ids.push((await a.call('create', { space: `s-${index}` }, gesture)).result!.viewId as string)
+    for (let index = 0; index < cap; index++) {
+      const created = await a.call('create', { space: `s-${index}` }, gesture)
+      expect(created.ok).toBe(true)
+      ids.push(created.result!.viewId as string)
     }
     await expect(a.call('create', { space: 'one-more' }, gesture)).resolves.toMatchObject({
       ok: false,
-      error: { code: 'RESOURCE_LIMIT', message: 'web view limit reached (LIMIT_REACHED)' },
-    })
-    await a.call('attach', { viewId: ids[0], rect: { x: 0, y: 0, width: 50, height: 50 } })
-    await a.call('attach', { viewId: ids[1], rect: { x: 50, y: 0, width: 50, height: 50 } })
-    expect(pluginWebViewRegistry().list('acme.web-caps').filter(view => view.attached).map(view => view.viewId))
-      .toEqual([ids[0], ids[1]])
-    for (const viewId of ids.slice(2, 9)) await a.call('attach', { viewId, rect: { x: 0, y: 0, width: 10, height: 10 } })
-    await expect(a.call('attach', { viewId: ids[9], rect: { x: 0, y: 0, width: 10, height: 10 } })).resolves.toMatchObject({
-      ok: false,
       error: { code: 'RESOURCE_LIMIT' },
     })
-    pluginWebViewRegistry().destroyPlugin('acme.web-caps')
+    for (const viewId of ids) {
+      await expect(a.call('attach', { viewId, rect: { x: 0, y: 0, width: 10, height: 10 } })).resolves.toMatchObject({ ok: true })
+    }
+    pluginWebViewRegistry().destroyPlugin('acme.web-caps-auto')
+  })
+
+  it('never refuses a view or an attach when the user chose no limit', async () => {
+    setPluginLimitSettingsReader(() => ({
+      'agentTeam.plugins.webViewsPerPlugin': 'unlimited',
+      'agentTeam.plugins.webViewsAttached': 'unlimited',
+    }))
+    try {
+      const mgr = newManager()
+      const a = await openWeb(mgr, 'acme.web-caps-unlimited')
+      const count = autoMemoryCap(totalmem(), WEB_VIEW_ESTIMATE_BYTES) + 8
+      for (let index = 0; index < count; index++) {
+        const created = await a.call('create', { space: `s-${index}` }, gesture)
+        expect(created.ok).toBe(true)
+        await expect(a.call('attach', { viewId: created.result!.viewId, rect: { x: 0, y: 0, width: 10, height: 10 } }))
+          .resolves.toMatchObject({ ok: true })
+      }
+      expect(pluginWebViewRegistry().list('acme.web-caps-unlimited').filter(view => view.attached)).toHaveLength(count)
+      pluginWebViewRegistry().destroyPlugin('acme.web-caps-unlimited')
+    } finally {
+      _resetPluginLimitsForTest()
+    }
   })
 
   it('follows the plugin view bounds and visibility, and keeps views running after the view closes', async () => {
