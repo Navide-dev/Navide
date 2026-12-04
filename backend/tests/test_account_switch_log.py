@@ -69,3 +69,83 @@ def test_a_closed_database_is_swallowed(tmp_path: Any) -> None:
     assert log.record_request(source="mcp", requester="b", agent_key="claude", to_profile_id="p", reason="x") is None
     assert log.finish(1, "switched") is False
     assert log.list_recent() == []
+
+
+def test_an_open_request_is_found_until_its_route_settles_it(tmp_path: Any) -> None:
+    clock = _Clock()
+    log = _store(tmp_path, clock)
+    row_id = log.record_request(source="telegram", requester="t", agent_key="claude", to_profile_id="p-2", reason="")
+    assert log.has_open_request("claude", "p-2")
+    assert not log.has_open_request("claude", "p-3")
+    log.finish(row_id, "switched")
+    assert not log.has_open_request("claude", "p-2")
+    # A queued request stands for the switch the window runs later, however
+    # long the pane stays busy (bounded at a day).
+    queued = log.record_request(source="mcp", requester="b", agent_key="claude", to_profile_id="p-5", reason="")
+    log.finish(queued, "queued")
+    clock.now += 3600
+    assert log.has_open_request("claude", "p-5")
+    clock.now += 86400
+    assert not log.has_open_request("claude", "p-5")
+    # A requested row only counts for the last few minutes.
+    stale = log.record_request(source="mcp", requester="b", agent_key="claude", to_profile_id="p-4", reason="")
+    clock.now += 301
+    assert stale is not None and not log.has_open_request("claude", "p-4")
+
+
+async def test_a_switch_made_in_the_window_is_recorded_as_manual_ui(tmp_path: Any, monkeypatch: Any) -> None:
+    from agent_team_backend import app, ws_handlers
+
+    log = _store(tmp_path)
+    monkeypatch.setattr(app, "account_switch_log", log, raising=False)
+    await ws_handlers._audit_manual_switch("claude", "p-1", "p-2")
+    rows = log.list_recent()
+    assert [(r["source"], r["from_profile_id"], r["to_profile_id"], r["status"]) for r in rows] == [
+        ("manual-ui", "p-1", "p-2", "switched"),
+    ]
+
+
+async def test_a_switch_an_agent_asked_for_is_not_recorded_twice(tmp_path: Any, monkeypatch: Any) -> None:
+    from agent_team_backend import app, ws_handlers
+
+    log = _store(tmp_path)
+    monkeypatch.setattr(app, "account_switch_log", log, raising=False)
+    log.record_request(source="mcp", requester="builder", agent_key="claude", to_profile_id="p-2", reason="")
+    await ws_handlers._audit_manual_switch("claude", None, "p-2")
+    assert [r["source"] for r in log.list_recent()] == ["mcp"]
+
+
+async def test_a_queued_agent_switch_run_later_leaves_one_row(tmp_path: Any, monkeypatch: Any) -> None:
+    from agent_team_backend import app, ws_handlers
+
+    clock = _Clock()
+    log = _store(tmp_path, clock)
+    monkeypatch.setattr(app, "account_switch_log", log, raising=False)
+    row = log.record_request(source="mcp", requester="builder", agent_key="claude", to_profile_id="p-2", reason="")
+    log.finish(row, "queued")
+    clock.now += 1800  # the pane stays busy for half an hour
+    await ws_handlers._audit_manual_switch("claude", "p-1", "p-2")
+    log.finish(row, "switched", from_profile_id="p-1")
+    assert [(r["source"], r["status"]) for r in log.list_recent()] == [("mcp", "switched")]
+
+
+async def test_a_stale_request_does_not_hide_a_window_switch(tmp_path: Any, monkeypatch: Any) -> None:
+    from agent_team_backend import app, ws_handlers
+
+    clock = _Clock()
+    log = _store(tmp_path, clock)
+    monkeypatch.setattr(app, "account_switch_log", log, raising=False)
+    log.record_request(source="telegram", requester="t", agent_key="claude", to_profile_id="p-2", reason="")
+    clock.now += 301
+    await ws_handlers._audit_manual_switch("claude", "p-1", "p-2")
+    assert sorted(r["source"] for r in log.list_recent()) == ["manual-ui", "telegram"]
+
+
+async def test_switching_back_onto_the_active_account_is_not_a_switch(tmp_path: Any, monkeypatch: Any) -> None:
+    from agent_team_backend import app, ws_handlers
+
+    log = _store(tmp_path)
+    monkeypatch.setattr(app, "account_switch_log", log, raising=False)
+    await ws_handlers._audit_manual_switch("claude", "p-2", "p-2")
+    await ws_handlers._audit_manual_switch("claude", None, None)
+    assert log.list_recent() == []

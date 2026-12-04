@@ -48,15 +48,17 @@ describe('quota failover wiring: reports', () => {
 })
 
 describe('quota failover wiring: prepare readiness', () => {
-  const body = functionBody('quotaPaneReadiness')
+  const body = functionBody('judgeQuotaPaneReadiness')
 
   it('is a turn boundary judged by the messaging hold, never silence', () => {
     expect(body).toContain('messagingHoldKey(paneId)')
-    expect(body).toContain("if (hold !== null) return { ready: false, reason: 'busy' }")
+    expect(body).toContain("if (hold !== null && !onLimitMenu) return { ready: false, reason: 'busy' }")
   })
 
   it('refuses a pane parked on a permission box or holding unsent input, and waits on a busy one', () => {
-    expect(body).toContain("if (status === 'awaiting') return { ready: false, reason: 'permission-pending' }")
+    expect(body).toContain("if (status === 'awaiting' && !onLimitMenu) return { ready: false, reason: 'permission-pending' }")
+    // Only the flag AND the live limit menu on screen make a pane restartable.
+    expect(body).toContain('paneParkedOnLimitMenu(pane.usageLimitAt, screen)')
     expect(body).toContain("return { ready: false, reason: 'input-pending' }")
     expect(body).toContain("status === 'starting' ? { ready: false, reason: 'busy' }")
   })
@@ -69,7 +71,7 @@ describe('quota failover wiring: prepare readiness', () => {
     expect(body).toContain('await canResumeSession(pane.agentKey, pane.workspacePath, sessionId)')
     expect(body).toContain("if (onDisk !== true) return { ready: false, reason: onDisk === false ? 'no-session' : 'not-resumable' }")
     // The probe is async; a pane that started working meanwhile is busy again.
-    expect(body).toContain("if (messagingHoldKey(paneId) !== null) return { ready: false, reason: 'busy' }")
+    expect(body).toContain("if (messagingHoldKey(paneId) !== null && !onLimitMenu) return { ready: false, reason: 'busy' }")
   })
 })
 

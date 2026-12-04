@@ -3520,6 +3520,37 @@ def _record_switch_back(agent_key: str, failure: str) -> None:
                  detail=f"{detail}; {failure}" if failure else detail)
 
 
+async def _audit_manual_switch(agent_key: str, from_id: str | None, to_id: str | None) -> None:
+    """The account switch log row of a switch made in the window itself (the
+    account menu, Settings). A switch an agent or a chat asked for reaches this
+    handler too, through the window, but its route already wrote a row that is
+    still open; that one is settled by its own route, so none is added here.
+    Best effort: the switch already happened."""
+    from . import app
+
+    log_ = getattr(app, "account_switch_log", None)
+    if log_ is None:
+        return
+    to_slot = to_id or DEFAULT_SLOT_ID
+    if (from_id or DEFAULT_SLOT_ID) == to_slot:
+        # The account prompt's "switch back" onto the account already active:
+        # the live login was restored, the account did not change.
+        return
+    try:
+        if await asyncio.to_thread(log_.has_open_request, agent_key, to_slot):
+            return
+        row = await asyncio.to_thread(
+            log_.record_request, source="manual-ui", requester="ui", agent_key=agent_key,
+            to_profile_id=to_slot, reason="switched in the Navide window",
+        )
+        if row is not None:
+            await asyncio.to_thread(
+                log_.finish, row, "switched", from_profile_id=from_id or DEFAULT_SLOT_ID,
+            )
+    except Exception:  # noqa: BLE001
+        app.log.exception("account_switch_log: manual switch row failed")
+
+
 @handler("cli_profiles.set_default")
 async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Switch the agent's active account: capture the live credentials into the
@@ -3988,6 +4019,7 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
         await app.quota_failover.on_manual_switch(agent_key, profile_id)
     except Exception:  # noqa: BLE001 — the switch itself succeeded and was answered
         app.log.exception("quota_failover: manual switch hook failed")
+    await _audit_manual_switch(agent_key, current_id, profile_id)
     # `forced` is what makes every window restart its panes of this agent. A
     # hot-swap agent's panes must never be restarted, so the flag stays False
     # for them even when the caller passed force=true.

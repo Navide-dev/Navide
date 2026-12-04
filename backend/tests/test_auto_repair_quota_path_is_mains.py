@@ -95,12 +95,22 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: built-in Default included once another account owns ~/.claude. Before,
 #: the ~/.claude reading was filed under the active account and Default was
 #: never read, so failover had no figure for its candidates.
+#: quota_failover was updated deliberately in 0.2.53 (12-04 weekly exhaustion
+#: that never failed over; Navide指揮-approved fix/quota-failover-not-firing-0253):
+#: a report is filed under the account the pane's running process records, not
+#: a stale history pin; a run refused before it proposed any switch no longer
+#: swallows the active account's exhaustion; the usage poll opens an incident
+#: for the spent active account (once per window, never from a reading older
+#: than the last switch, never under the "off" policy) and supersedes such a
+#: stopped run by the same rule as a pane's report; "no-candidate" is
+#: announced at once; incidents log their opening and stop. The budget, the
+#: ranking and the switch transaction are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "1a20ab2a901c7b4505bf9eeef4470bbb1aecd534796d66df1137ec2079a1748f", frozenset(),
+        "08e03556697531d88b408140534ce5ebcf9908ee3ee76a171f9e7c5a93b7f852", frozenset(),
     ),
 }
 

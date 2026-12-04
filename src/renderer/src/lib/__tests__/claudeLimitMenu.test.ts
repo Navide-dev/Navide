@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { leaveLimitMenuAndResume, LIMIT_MENU_DISMISS_KEY, screenShowsLimitMenu } from '../claudeLimitMenu'
+import { leaveLimitMenuAndResume, LIMIT_MENU_DISMISS_KEY, paneParkedOnLimitMenu, screenShowsLimitMenu } from '../claudeLimitMenu'
 
 // The real screen, as backend/tests/channels/test_manager.py records it.
 const MENU = [
@@ -82,5 +82,29 @@ describe('claudeLimitMenu', () => {
   it('reports a continue that could not go in', async () => {
     const f = fake([MENU, PROMPT], false)
     expect(await leaveLimitMenuAndResume(f.deps)).toBe('resume-failed')
+  })
+})
+
+// A permission box under a lit quota badge (the case a failover restart must
+// never mistake for the limit menu).
+const PERMISSION = [
+  ' Do you want to make this edit to app.ts?',
+  ' ❯ 1. Yes',
+  '   2. Yes, allow all edits during this session (shift+tab)',
+  '   3. No, and tell Claude what to do differently (esc)',
+].join('\n')
+
+describe('paneParkedOnLimitMenu', () => {
+  it('is parked when the limit was flagged and the live menu is on screen', () => {
+    expect(paneParkedOnLimitMenu(Date.now(), MENU)).toBe(true)
+  })
+
+  it('is not parked on a permission prompt, even with the limit flagged', () => {
+    expect(paneParkedOnLimitMenu(Date.now(), PERMISSION)).toBe(false)
+  })
+
+  it('is not parked on the menu text alone when no limit was flagged', () => {
+    expect(paneParkedOnLimitMenu(null, MENU)).toBe(false)
+    expect(paneParkedOnLimitMenu(undefined, MENU)).toBe(false)
   })
 })

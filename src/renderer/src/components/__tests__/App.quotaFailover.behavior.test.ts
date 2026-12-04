@@ -12,12 +12,15 @@ import { detectUsageLimit, QUOTA_READING_VETO, usageLimitDue, usageResumeAt } fr
 vi.mock('@navide/plugin-ui/shared', () => ({ settingsGet: (_: string, fallback: unknown) => fallback, settingsSet: vi.fn() }))
 import { loopBackoffMs, loopContinueReady, loopInjectFailures, loopSettleMs, loopStallVerdict, loopWaitingOnSubagents, LOOP_INJECT_FAIL_LIMIT } from '../../lib/completion'
 import {
+  failoverContinueText,
   LOOP_FAILOVER_RESUME_SETTING_KEY,
   LOOP_FAILOVER_RESUME_TIMEOUT_MS,
   loopFailoverResumeStep,
+  promptSafeAccountName,
+  shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
 } from '../../lib/loopFailoverResume'
-import { leaveLimitMenuAndResume } from '../../lib/claudeLimitMenu'
+import { leaveLimitMenuAndResume, paneParkedOnLimitMenu } from '../../lib/claudeLimitMenu'
 
 // Execute the actual App functions, with IO replaced at their boundaries.
 // Mounting App would start terminal/backend lifecycles; copying the functions
@@ -457,10 +460,97 @@ describe('App quota reading consumers and gate authority', () => {
 })
 
 
+function restartScope(interrupted: Array<[string, string]> = []) {
+  return {
+    failoverInterruptedPanes: new Map(interrupted),
+    shouldContinueAfterFailoverRestart,
+    armFailoverContinue: vi.fn(),
+  }
+}
+
+const LIMIT_MENU_SCREEN = [
+  "  ⎿  You've hit your weekly limit · resets Dec 5 at 9pm (Asia/Taipei)",
+  ' What do you want to do?',
+  ' ❯ 1. Stop and wait for limit to reset',
+  '   2. Wait here, then continue automatically at Dec 5 at 9pm',
+  '   3. Switch to usage credits',
+  ' Enter to confirm · Esc to cancel',
+].join('\n')
+const PERMISSION_SCREEN = [
+  ' Do you want to make this edit to app.ts?',
+  ' ❯ 1. Yes',
+  '   2. No, and tell Claude what to do differently (esc)',
+].join('\n')
+
+describe('App quota readiness on the limit menu', () => {
+  function readiness(screen: string, opts: { status: string, hold: string | null, limitAt: number | null, onDisk?: boolean, seenAt?: number | null }) {
+    const pane = { id: 'p1', realized: true, agentKey: 'claude', workspacePath: '/ws', usageLimitAt: opts.limitAt, usageLimitSeenAt: opts.seenAt ?? null }
+    const scope = {
+      panes: ref([pane]),
+      paneRefs: { p1: { displayStatus: opts.status, readScreenTail: () => screen } },
+      AWAITING_SCREEN_LINES: 25,
+      paneParkedOnLimitMenu,
+      failoverInterruptedPanes: new Map<string, string>(),
+      messagingHoldKey: () => opts.hold,
+      paneResumeSessionId: () => 'sess-1',
+      agentSpecs: [{ agentKey: 'claude', resumeArgs: ['--resume'] }],
+      paneCanRebuild: () => true,
+      canResumeSession: async () => opts.onDisk ?? true,
+    }
+    const fns = appFunctions(['quotaPaneReadiness', 'judgeQuotaPaneReadiness', 'forgetFailoverInterrupted'], scope)
+    return {
+      run: (tx = 'tx-1') => fns.quotaPaneReadiness('p1', { needsResume: true, transactionId: tx }),
+      forget: (tx: string) => fns.forgetFailoverInterrupted(tx),
+      interrupted: scope.failoverInterruptedPanes,
+      pane,
+    }
+  }
+
+  it('a pane parked on the limit menu is ready for a restart, and is noted as interrupted', async () => {
+    const r = readiness(LIMIT_MENU_SCREEN, { status: 'running', hold: 'mid-turn', limitAt: Date.now() })
+    expect(await r.run()).toEqual({ ready: true, sessionId: 'sess-1', resumable: true })
+    expect(r.interrupted.get('p1')).toBe('tx-1')
+  })
+
+  it('a limit hit long ago (flag no longer lit) leaves no mark, whatever usageLimitSeenAt says', async () => {
+    const r = readiness('', { status: 'idle', hold: null, limitAt: null, seenAt: Date.now() - 86_400_000 })
+    expect((await r.run()).ready).toBe(true)
+    expect(r.interrupted.size).toBe(0)
+  })
+
+  it('a pane that is not ready leaves no mark, and clears an older one', async () => {
+    const r = readiness(LIMIT_MENU_SCREEN, { status: 'running', hold: 'mid-turn', limitAt: Date.now(), onDisk: false })
+    r.interrupted.set('p1', 'tx-0')
+    expect(await r.run()).toEqual({ ready: false, reason: 'no-session' })
+    expect(r.interrupted.size).toBe(0)
+  })
+
+  it('the mark goes when its transaction ends, committed or withdrawn', async () => {
+    const r = readiness(LIMIT_MENU_SCREEN, { status: 'running', hold: 'mid-turn', limitAt: Date.now() })
+    await r.run('tx-1')
+    r.forget('tx-other')
+    expect(r.interrupted.get('p1')).toBe('tx-1')
+    r.forget('tx-1')
+    expect(r.interrupted.size).toBe(0)
+  })
+
+  it('a permission prompt under a lit limit badge is never taken for the menu', async () => {
+    const r = readiness(PERMISSION_SCREEN, { status: 'awaiting', hold: 'mid-turn', limitAt: Date.now() })
+    expect(await r.run()).toEqual({ ready: false, reason: 'permission-pending' })
+    expect(r.interrupted.has('p1')).toBe(false)
+  })
+
+  it('the menu on screen without the limit flag is not enough', async () => {
+    const r = readiness(LIMIT_MENU_SCREEN, { status: 'running', hold: 'mid-turn', limitAt: null })
+    expect(await r.run()).toEqual({ ready: false, reason: 'busy' })
+  })
+})
+
 describe('App quota spawn hooks', () => {
   it('passes the committed transaction into native resume while preserving scrollback and conversation', async () => {
     const rebuild = vi.fn(async (_id: string, opts: any) => { opts.onReplaced('new-pane') })
     const fns = appFunctions(['quotaRestartPane'], {
+      ...restartScope(),
       rebuildPaneViaResume: rebuild, panes: ref([{ id: 'new-pane' }]),
       paneRefs: { 'new-pane': { sessionId: 'new-term' } }, paneResumeSessionId: () => 'expected-session',
     })
@@ -479,6 +569,7 @@ describe('App quota spawn hooks', () => {
     const startLoopLimitWatcher = vi.fn()
     const fns = appFunctions(['quotaRestartPane', 'loopResumesAfterFailover'], {
       rebuildPaneViaResume: rebuild, panes, paneRefs: { 'new-pane': { sessionId: 'new-term' } },
+      ...restartScope(),
       paneResumeSessionId: () => 's', bumpLoopGen: vi.fn(), startLoopLimitWatcher,
       loopFailoverResumeArmed: armed, ...loopFailoverScope(enabled),
     })
@@ -493,6 +584,61 @@ describe('App quota spawn hooks', () => {
       expect(revived.loopActive).toBeUndefined()
       expect(revived.resumeContinueAvailable).toBe(true)
       expect(armed.size).toBe(0)
+    }
+  })
+
+  it.each([
+    ['the quota stopped it in this transaction', [['old-pane', 'tx-1']], true],
+    ['it was noted by another transaction', [['old-pane', 'tx-0']], false],
+    ['the user stopped it (never noted as interrupted)', [], false],
+  ])('a restarted pane is told to carry on only when %s', async (_label, interrupted, armed) => {
+    const rebuild = vi.fn(async (_id: string, opts: any) => { opts.onReplaced('new-pane') })
+    const scope = restartScope(interrupted as Array<[string, string]>)
+    const fns = appFunctions(['quotaRestartPane', 'loopResumesAfterFailover'], {
+      ...scope,
+      rebuildPaneViaResume: rebuild, panes: ref([{ id: 'old-pane' }, { id: 'new-pane' }]),
+      paneRefs: { 'new-pane': { sessionId: 'new-term' } }, paneResumeSessionId: () => 's',
+      loopFailoverResumeArmed: new Map(), ...loopFailoverScope(false),
+    })
+    const ev = { transactionId: 'tx-1', fromSlotId: 'a12', toSlotId: 'a10', state: 'committed', switchMode: 'restart', restartStrategy: 'resume' }
+    await fns.quotaRestartPane({ paneId: 'old-pane' }, ev)
+    if (armed) expect(scope.armFailoverContinue).toHaveBeenCalledWith('new-pane', ev)
+    else expect(scope.armFailoverContinue).not.toHaveBeenCalled()
+    expect(scope.failoverInterruptedPanes.size).toBe(0)
+  })
+
+  it('the carry-on message goes in once, when the resumed CLI is free and no limit is lit', async () => {
+    vi.useFakeTimers()
+    try {
+      const pane: Record<string, any> = { id: 'new-pane', usageLimitAt: null, resumeContinueAvailable: true }
+      const inject = vi.fn(async () => true)
+      let status = 'running'
+      const fns = appFunctions(['armFailoverContinue'], {
+        panes: ref([pane]),
+        paneRefs: { 'new-pane': { get displayStatus() { return status } } },
+        // Both accounts are named after their email: the text must not carry it.
+        cliProfilesApi: {
+          identityFor: () => ({ email: 'someone@example.com' }),
+          findProfile: (id: string | null) => ({ name: id === 'a12' ? 'Account 12' : 'someone@example.com' }),
+          aliasFor: () => undefined,
+        },
+        failoverContinueText, loopFailoverResumeStep, promptSafeAccountName,
+        messagingHoldKey: () => null,
+        acquireInjectionSlot: async () => {}, releaseInjectionSlot: () => {},
+        injectPane: inject, LOOP_LIMIT_POLL_MS: 5000,
+      })
+      fns.armFailoverContinue('new-pane', { agentKey: 'claude', fromSlotId: 'a12', toSlotId: 'a10' })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(inject).not.toHaveBeenCalled()
+      status = 'idle'
+      await vi.advanceTimersByTimeAsync(5000)
+      await vi.advanceTimersByTimeAsync(15000)
+      expect(inject).toHaveBeenCalledTimes(1)
+      expect(inject).toHaveBeenCalledWith('new-pane', failoverContinueText('Account 12', 'Account a10'), 'failover-continue', true)
+      expect(String((inject.mock.calls[0] as unknown[])[1])).not.toContain('@')
+      expect(pane.resumeContinueAvailable).toBe(false)
+    } finally {
+      vi.useRealTimers()
     }
   })
 

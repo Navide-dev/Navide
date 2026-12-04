@@ -1,3 +1,4 @@
+import { DEFAULT_PROFILE_ID, type AccountLabelSource } from './accountLabel'
 import type {
   FailoverMode,
   FailoverRestartStrategy,
@@ -43,4 +44,45 @@ export function loopFailoverResumeStep(input: {
 }): 'wait' | 'resume' | 'give-up' {
   if (!input.limitLit && input.promptFree) return 'resume'
   return input.now - input.armedAt >= LOOP_FAILOVER_RESUME_TIMEOUT_MS ? 'give-up' : 'wait'
+}
+
+/** What a pane the quota interrupted is told once a failover restart brought
+ *  it back on the new account. Says where it comes from, and that finished
+ *  steps are not to be run again. */
+export function failoverContinueText(from: string, to: string): string {
+  return `[Navide] 額度已從 ${from} 切換到 ${to}，請從中斷處繼續；已完成的步驟不要重做。`
+}
+
+/** Whether a restarted pane gets that message: only one the quota stopped
+ *  mid-turn (it sat on the limit menu, or printed the limit sentence) and
+ *  whose loop does not resume it already. A pane the user stopped, or one
+ *  that was simply idle under an exhausted account, is left at its prompt. */
+export function shouldContinueAfterFailoverRestart(input: {
+  interruptedByLimit: boolean
+  loopResumes: boolean
+  restartStrategy: FailoverRestartStrategy
+}): boolean {
+  return input.interruptedByLimit && !input.loopResumes && input.restartStrategy === 'resume'
+}
+
+/** An account's name as it may be typed into a CLI conversation, which goes
+ *  into the transcript and to the vendor: the user's alias or the account's
+ *  own name, never an email. A name that is an email (an account Navide added
+ *  is named after the address it signed in with), or no name at all, becomes
+ *  a neutral one: "Default" or "Account <slot prefix>". */
+export function promptSafeAccountName(
+  source: AccountLabelSource | null | undefined,
+  agentKey: string,
+  profileId: string | null | undefined,
+): string {
+  // A transaction names the default slot as null or "__default__".
+  const id = profileId || DEFAULT_PROFILE_ID
+  const slot = id === DEFAULT_PROFILE_ID ? null : id
+  const safe = (name: string | undefined): string | null => {
+    const trimmed = (name ?? '').trim()
+    return trimmed && !trimmed.includes('@') ? trimmed : null
+  }
+  return safe(source?.aliasFor?.(agentKey, slot))
+    ?? safe(source?.findProfile(slot)?.name)
+    ?? (slot === null ? 'Default' : `Account ${id.slice(0, 8)}`)
 }

@@ -119,6 +119,11 @@ def add_stuck_listener(listener: Callable[[dict[str, Any]], Any]) -> Callable[[]
     return remove
 
 
+def _poll_report_done(task: asyncio.Task[Any]) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        log.warning("quota_failover: opening an incident from the usage poll failed: %s", task.exception())
+
+
 def _listener_done(task: asyncio.Task[Any]) -> None:
     if not task.cancelled() and task.exception() is not None:
         log.error("quota_failover: a commit listener failed", exc_info=task.exception())
@@ -1193,6 +1198,12 @@ class QuotaFailoverService:
         # When each agent's pool last swapped (monotonic): recorded turn ends
         # older than this belong to the outgoing account.
         self._last_commit_monotonic: dict[str, float] = {}
+        # When each agent's active account last changed (wall clock, any
+        # route): a usage reading taken before it is not the new account's.
+        self._last_switch_at: dict[str, float] = {}
+        # (agent, slot, window kind, resetsAt) the usage poll already opened
+        # an incident for: one exhausted window opens at most one.
+        self._poll_opened: set[tuple[str, str, str, str]] = set()
 
     # ── policy / epoch / state ────────────────────────────────────────────
 
@@ -1358,6 +1369,7 @@ class QuotaFailoverService:
 
     def _bump_epoch(self, agent_key: str) -> int:
         self._epochs[agent_key] = self._epochs.get(agent_key, 0) + 1
+        self._last_switch_at[agent_key] = self._now()
         return self._epochs[agent_key]
 
     def budget(self, agent_key: str, auth_scope: str | None = None) -> dict[str, Any]:
@@ -1549,7 +1561,26 @@ class QuotaFailoverService:
             return False, "structured-stale-epoch"
         return True, "structured"
 
-    async def report(self, payload: dict[str, Any]) -> tuple[Incident, bool]:
+    @staticmethod
+    def _running_account(pane_id: str) -> str | None:
+        """The account the pane's running process was started on, as its live
+        terminal records it (the spawn writes ``profile_id`` / the account dir
+        and nothing rewrites it for the life of the process). That is who the
+        CLI is spending, whatever the pane's bookkeeping pin says: the pin can
+        name an account the pane left days ago, or one since deleted. None for
+        a pane with no live terminal or one that records no account (the
+        history answers those)."""
+        if not pane_id:
+            return None
+        try:
+            from .mcp_server.pane_accounts import _account_dir_profile
+
+            account, _fixed = _account_dir_profile(pane_id)
+        except Exception:  # noqa: BLE001 — attribution falls back to the history
+            return None
+        return account or None
+
+    async def report(self, payload: dict[str, Any], *, _slot_id: str | None = None) -> tuple[Incident, bool]:
         from . import app
         from .pane_account_history import UNKNOWN_PROFILE_ID
         from .profiles_store import SUPPORTED_AGENT_KEYS
@@ -1585,6 +1616,12 @@ class QuotaFailoverService:
         # that has since moved on.
         slot_id = app.pane_account_history.profile_at(pane_id, at) if pane_id else UNKNOWN_PROFILE_ID
         attribution = "pane-history"
+        running = self._running_account(pane_id) if agent_key in SUPPORTED_AGENT_KEYS else None
+        if _slot_id is not None:
+            # The usage poll's own reading of the active account.
+            slot_id, attribution = _slot_id, "usage-poll"
+        elif running is not None:
+            slot_id, attribution = running, "terminal"
         if slot_id == UNKNOWN_PROFILE_ID:
             if agent_key in SUPPORTED_AGENT_KEYS:
                 attribution = "unknown"
@@ -1636,6 +1673,15 @@ class QuotaFailoverService:
             return incident, created
         prior = self._open_incident_for_scope(agent_key, auth_scope)
         created = False
+        if prior is not None and self._supersedable(prior, slot_id):
+            # The earlier run stopped before it ever proposed a switch (it was
+            # filed under an account that is not the active one, or found no
+            # target then). The active account running out is not a chain
+            # from it: it gets its own run, with its own automatic attempt.
+            log.info("quota_failover: incident %s (%s) superseded by exhaustion of active %s",
+                     prior.id, prior.outgoing_slot_id, slot_id)
+            self._close_incident(prior, "notify-stopped", "superseded", now)
+            prior = None
         if prior is not None and prior.outgoing_slot_id == slot_id:
             # The same account running out again — including a window's late
             # report of the exhaustion that was already switched away from
@@ -1677,10 +1723,21 @@ class QuotaFailoverService:
             incident.panes[pane_id] = workspace_path
         incident.updated_at = now
 
+        if created:
+            log.info("quota_failover: incident %s opened for %s:%s (%s, %s, auto=%s)",
+                     incident.id, agent_key, slot_id, source, attribution, incident.auto_allowed)
         if created and incident.auto_allowed and self.policy_mode() == "auto":
             await self._try_automatic(incident)
         await self._broadcast_changed()
         return incident, created
+
+    def _supersedable(self, prior: Incident, slot_id: str) -> bool:
+        """An open run that stopped before it ever proposed a switch, filed
+        under another account, while ``slot_id`` — the active account — ran
+        out: that exhaustion gets a run of its own instead of chaining."""
+        return (prior.outgoing_slot_id != slot_id and not prior.transaction_ids
+                and prior.state == "notify-stopped"
+                and slot_id == self._current_slot(prior.agent_key))
 
     def _switched_onto(self, agent_key: str, auth_scope: str, slot_id: str) -> Incident | None:
         """The most recent incident (open or retained) whose committed
@@ -1770,6 +1827,14 @@ class QuotaFailoverService:
         incident.state = "notify-stopped"
         incident.reason = reason
         incident.updated_at = self._now()
+        log.info("quota_failover: incident %s (%s:%s) stopped: %s",
+                 incident.id, incident.agent_key, incident.outgoing_slot_id, reason)
+        if reason == "no-candidate":
+            # Nothing to switch to: the panes stay where they are (no limit
+            # menu option is ever chosen), and the user hears it now, not at
+            # the first reminder.
+            incident.stopped_at = incident.updated_at
+            self._notify_stuck(incident, reason, incident.updated_at, final=False)
 
     def _close_incident(self, incident: Incident, state: str, reason: str | None, now: float) -> None:
         incident.state = state
@@ -3014,6 +3079,57 @@ class QuotaFailoverService:
                     changed = True
         if changed:
             self._schedule_broadcast()
+        if exhausted:
+            self._open_from_reading(agent_key, slot_id, snapshot, fetched, now)
+
+    def _open_from_reading(
+        self, agent_key: str, slot_id: str, snapshot: dict[str, Any], fetched: float, now: float,
+    ) -> None:
+        """The usage poll read the ACTIVE account at 100 %: that is an
+        exhaustion signal of its own, not only a pane's sentence. Without it a
+        run depends on some pane reporting, and on that report being filed
+        under the right account. Bounded three ways: once per exhausted window
+        (its kind and reset), never from a reading taken before the account
+        last changed (a switch waits for the new account's own reading), and
+        never while an incident for the pool is open — unless that one stopped
+        before it proposed any switch and names another account, which the
+        report supersedes as it does a pane's. The budget still decides whether
+        a switch may follow. Under the "notify" policy this only opens the
+        incident and announces it: nothing switches until the user confirms
+        (only "auto" switches on its own)."""
+        from .profiles_store import SUPPORTED_AGENT_KEYS
+
+        if agent_key not in SUPPORTED_AGENT_KEYS or self.policy_mode() == "off":
+            return
+        if fetched <= self._last_switch_at.get(agent_key, 0.0):
+            return
+        if slot_id != self._current_slot(agent_key):
+            return
+        spent = [w for w in _binding_windows(snapshot) if _window_exhausted(w, now)]
+        if not spent:
+            return
+        keys = {(agent_key, slot_id, str(w.get("kind") or ""), str(w.get("resetsAt") or "")) for w in spent}
+        if keys <= self._poll_opened:
+            return
+        auth_scope = auth_scope_for(agent_key, self._profile(agent_key, slot_id))
+        prior = self._open_incident_for_scope(agent_key, auth_scope)
+        if prior is not None and not self._supersedable(prior, slot_id):
+            return
+        self._poll_opened |= keys
+        window = spent[0]
+        payload = {
+            "agent_key": agent_key, "pane_id": "", "workspace_path": "",
+            "at": _now_iso(fetched), "resets_at": window.get("resetsAt"),
+            "window_kind": window.get("kind"), "signal": TRUSTED_SIGNAL,
+            "source": "usage-window",
+            "idempotency_key": f"poll:{agent_key}:{slot_id}:{window.get('kind')}:{window.get('resetsAt')}",
+        }
+        try:
+            task = asyncio.get_running_loop().create_task(self.report(payload, _slot_id=slot_id))
+        except RuntimeError:  # no loop (a synchronous caller): nothing to schedule on
+            self._poll_opened -= keys
+            return
+        task.add_done_callback(_poll_report_done)
 
     # ── manual route hook ─────────────────────────────────────────────────
 

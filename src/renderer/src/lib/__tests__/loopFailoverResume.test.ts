@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import {
+  failoverContinueText,
   LOOP_FAILOVER_RESUME_TIMEOUT_MS,
   loopFailoverResumeStep,
+  promptSafeAccountName,
+  shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
 } from '../loopFailoverResume'
 
@@ -68,5 +71,49 @@ describe('lib/loopFailoverResume loopFailoverResumeStep', () => {
     expect(loopFailoverResumeStep({
       armedAt, now: armedAt + LOOP_FAILOVER_RESUME_TIMEOUT_MS, limitLit: true, promptFree: true,
     })).toBe('give-up')
+  })
+})
+
+describe('continuing a pane the quota interrupted, after a failover restart', () => {
+  it('names where the message comes from and both accounts', () => {
+    const text = failoverContinueText('Account 12', 'Account 10')
+    expect(text.startsWith('[Navide]')).toBe(true)
+    expect(text).toContain('Account 12')
+    expect(text).toContain('Account 10')
+    expect(text).toContain('已完成的步驟不要重做')
+  })
+
+  it('continues only a pane the limit stopped, on its resumed conversation', () => {
+    const base = { interruptedByLimit: true, loopResumes: false, restartStrategy: 'resume' as const }
+    expect(shouldContinueAfterFailoverRestart(base)).toBe(true)
+    // Stopped by the user, or idle when the account ran out: left alone.
+    expect(shouldContinueAfterFailoverRestart({ ...base, interruptedByLimit: false })).toBe(false)
+    // Its loop resumes it already: no second message.
+    expect(shouldContinueAfterFailoverRestart({ ...base, loopResumes: true })).toBe(false)
+    // A fresh conversation is not the interrupted task.
+    expect(shouldContinueAfterFailoverRestart({ ...base, restartStrategy: 'new-conversation' })).toBe(false)
+  })
+})
+
+describe('account names typed into a conversation', () => {
+  const source = (profiles: Record<string, string>, aliases: Record<string, string> = {}) => ({
+    identityFor: () => ({ email: 'someone@example.com' }),
+    findProfile: (id: string | null | undefined) => (id && profiles[id] ? { name: profiles[id] } : undefined),
+    aliasFor: (_agent: string, id: string | null) => aliases[id ?? '__default__'],
+  })
+
+  it('uses the alias, then the account name, and never the email', () => {
+    expect(promptSafeAccountName(source({ a10: 'Account 10' }, { a10: 'Work' }), 'claude', 'a10')).toBe('Work')
+    expect(promptSafeAccountName(source({ a10: 'Account 10' }), 'claude', 'a10')).toBe('Account 10')
+  })
+
+  it('falls back to a neutral name when the only name is an email', () => {
+    const named = source({ f166ae8f: 'someone@example.com' }, { f166ae8f: 'other@example.com' })
+    expect(promptSafeAccountName(named, 'claude', 'f166ae8f')).toBe('Account f166ae8f')
+    expect(promptSafeAccountName(named, 'claude', '__default__')).toBe('Default')
+    expect(promptSafeAccountName(named, 'claude', null)).toBe('Default')
+    const text = failoverContinueText(
+      promptSafeAccountName(named, 'claude', 'f166ae8f'), promptSafeAccountName(named, 'claude', '__default__'))
+    expect(text).not.toContain('@')
   })
 })

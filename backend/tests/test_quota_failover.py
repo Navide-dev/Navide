@@ -1476,6 +1476,11 @@ async def _stopped_claude_incident(h: Harness, *, resets_in: float = 7 * 86400) 
     incident, _ = await h.service.report(h.report_payload(
         "claude", "pane-1", resets_at=iso(h.clock.now() + resets_in), window_kind="weekly"))
     assert incident.state == "notify-stopped" and incident.reason == "no-candidate"
+    # No account to switch to is announced the moment it stops (see
+    # test_quota_failover_attribution); the reminders below follow it.
+    await asyncio.sleep(0)
+    assert [e["payload"]["reason"] for e in h.events_of("quota_failover.stuck")] == ["no-candidate"]
+    h.events.clear()
     return incident
 
 
@@ -1557,7 +1562,8 @@ async def test_stuck_listeners_hear_reminders(h: Harness) -> None:
         await asyncio.sleep(0)
     finally:
         remove()
-    assert [e["incidentId"] for e in heard] == [incident.id]
+    # The notice at the stop, then the reminder.
+    assert [(e["incidentId"], e["reminders"]) for e in heard] == [(incident.id, 0), (incident.id, 1)]
 
 
 @pytest.mark.asyncio
