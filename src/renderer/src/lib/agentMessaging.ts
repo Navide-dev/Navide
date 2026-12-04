@@ -661,11 +661,18 @@ export function renderInterruptedChildrenNotice(
 }
 
 /** Why an interrupted child was not brought back, when the caller knows. */
-export type InterruptedNotResumedReason = 'over-limit' | 'failed' | 'crash-loop'
+export type InterruptedNotResumedReason =
+  | 'over-limit'
+  | 'failed'
+  | 'crash-loop'
+  | 'queue-timeout'
+  | 'create-timeout'
 
 const NOT_RESUMED_REASON_TEXT: Record<InterruptedNotResumedReason, string> = {
   'over-limit': '超過一次自動接回的上限，沒有嘗試接回',
-  failed: '嘗試接回但沒有成功，電腦忙碌時常見',
+  failed: '嘗試接回，背景重試 3 次仍沒有成功',
+  'queue-timeout': '排隊等候開啟逾時，背景重試 3 次仍沒有成功，電腦忙碌時常見',
+  'create-timeout': '終端機建立逾時，背景重試 3 次仍沒有成功，電腦忙碌時常見',
   'crash-loop': '後端短時間內反覆崩潰，沒有自動接回',
 }
 

@@ -59,7 +59,7 @@ describe('renderInterruptedChildrenNotice names why a child was not resumed', ()
       { name: 'w-failed', resumed: false, reason: 'failed' },
     ])
     expect(out).toMatch(/w-over[^\n]*仍是還原佔位[^\n]*上限[^\n]*沒有嘗試/)
-    expect(out).toMatch(/w-failed[^\n]*嘗試接回但沒有成功/)
+    expect(out).toMatch(/w-failed[^\n]*背景重試 3 次仍沒有成功/)
     expect(out).toContain('open_target')
     const backend = renderInterruptedChildrenNotice(
       [{ name: 'w-loop', resumed: false, reason: 'crash-loop' }], 'backend-restart',
@@ -68,18 +68,30 @@ describe('renderInterruptedChildrenNotice names why a child was not resumed', ()
     expect(backend).not.toContain('open_target')
   })
 
+  it('says a queue timeout and a create timeout apart', () => {
+    const out = renderInterruptedChildrenNotice([
+      { name: 'w-queue', resumed: false, reason: 'queue-timeout' },
+      { name: 'w-create', resumed: false, reason: 'create-timeout' },
+    ])
+    expect(out).toMatch(/w-queue[^\n]*排隊等候開啟逾時[^\n]*重試 3 次/)
+    expect(out).toMatch(/w-create[^\n]*終端機建立逾時[^\n]*重試 3 次/)
+  })
+
   it('tells the parent how to wake a placeholder only when one is left', () => {
     expect(renderInterruptedChildrenNotice([{ name: 'w', resumed: true }])).not.toContain('open_target')
   })
 })
 
 describe('the relaunch and backend-restart paths pass the reason', () => {
-  it('derives failed from tried and over-limit from untried placeholders', async () => {
+  it('hands failed and over-the-cap panes to the background retry', async () => {
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')
     const app = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
-    expect(app).toContain("tried.has(kid.placeholderId) ? 'failed' : 'over-limit'")
-    expect(app).toContain("if (reason === 'over-limit' || reason === 'crash-loop') reasons.set(id, reason)")
-    expect(app).toContain("for (const id of failedIds) reasons.set(id, 'failed')")
+    // F: both waves hand what they left behind to the background retry and
+    // tell parents only once it is over.
+    expect(app).toContain("resumeLeftBehindInBackground(failed, overflow, false, (finals) => {")
+    expect(app).toContain("notifyInterruptedOutcome(interruptedKids, 'relaunch', handedIn, finals)")
+    expect(app).toContain("notifyInterruptedOutcome(kids, 'backend-restart', handedIn, outcome)")
+    expect(app).toContain("for (const id of crashLooped) outcome.set(id, { resumed: false, id, reason: 'crash-loop' })")
   })
 })
