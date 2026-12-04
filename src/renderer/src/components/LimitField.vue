@@ -14,11 +14,13 @@ const props = withDefaults(defineProps<{
   autoValue?: number
   /** What "auto" comes to now, shown beside it ("Auto (currently about 39)"). */
   autoHint?: string
+  /** What the "no limit" choice is called, when it means something else here (e.g. "No alert"). */
+  unlimitedLabel?: string
   min?: number
   step?: number
   label: string
   testid?: string
-}>(), { unlimitedValue: 0, autoValue: undefined, autoHint: undefined, min: 1, step: 1, testid: undefined })
+}>(), { unlimitedValue: 0, autoValue: undefined, autoHint: undefined, unlimitedLabel: undefined, min: 1, step: 1, testid: undefined })
 
 const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
 const { t } = useI18n()
@@ -63,7 +65,7 @@ function onNumber(event: Event): void {
         {{ autoHint ? t('limitField.auto-hint', { n: autoHint }) : t('limitField.auto') }}
       </option>
       <option value="number">{{ t('limitField.number') }}</option>
-      <option value="unlimited">{{ t('limitField.unlimited') }}</option>
+      <option value="unlimited">{{ unlimitedLabel ?? t('limitField.unlimited') }}</option>
     </select>
     <input
       v-if="kind === 'number'"

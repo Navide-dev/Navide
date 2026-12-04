@@ -4918,6 +4918,24 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a critical-memory notice to %s failed: %s", b.platform, exc)
 
+    async def notify_disk_low(self, disk: dict[str, Any], folders: list[dict[str, Any]]) -> None:
+        """The main bot's direct chats, in the user's language: a disk Navide works on is
+        running out of space (disk_monitor), with the temp folders that grew the most.
+        Advisory: nothing is deleted. A notice about no one pane: _owner_chats."""
+        lang = prompt_skills.language(await self._ui_settings())
+        text = quick_menu.text(
+            lang, "disk_low", path=disk.get("path") or "-", free=_size(disk.get("free_bytes")),
+            total=_size(disk.get("total_bytes")), threshold=_size(disk.get("threshold_bytes")),
+        )
+        if folders:
+            lines = "\n".join(f"• {f.get('path') or f.get('name')} +{_size(f.get('grew'))}" for f in folders)
+            text += "\n" + quick_menu.text(lang, "disk_low_growth", folders=lines)
+        for b in self._owner_chats():
+            try:
+                await self.mirror.send(b.location(), redact.redact_text(text))
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: a low-disk notice to %s failed: %s", b.platform, exc)
+
     def _from_owner_chat(self, msg: InboundMessage) -> bool:
         """Whether ``msg`` came from one of the main bot's direct chats (_owner_chats)."""
         return msg.account == DEFAULT_ACCOUNT and msg.location_key() in {

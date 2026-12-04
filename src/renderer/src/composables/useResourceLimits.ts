@@ -14,6 +14,7 @@ import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/s
 import {
   autoMemoryCap,
   CLI_ESTIMATE_BYTES,
+  DISK_FREE_LIMIT,
   PLUGIN_LIMITS,
   readLimit,
   type LimitSpec,
@@ -190,6 +191,10 @@ const pluginLimitValues = Object.fromEntries(
   pluginLimitNames.map((name) => [name, ref<LimitValue>(readPluginLimit(name))]),
 ) as Record<PluginLimitName, Ref<LimitValue>>
 
+/** Low disk space alert threshold in GB, or "unlimited" (off). */
+const readDiskFree = (): LimitValue => readLimit(DISK_FREE_LIMIT, settingsGet<unknown>(DISK_FREE_LIMIT.key, undefined))
+const diskFree = ref<LimitValue>(readDiskFree())
+
 /** Memory pressure monitor, its critical snapshot and its chat alert (plan
  *  mac-1129_572d9a S1/S7/S5); each on unless stored false, as resource_monitor.py reads them. */
 const readOn = (key: string): boolean => settingsGet<unknown>(key, true) !== false
@@ -214,6 +219,7 @@ onSettingsChanged((keys) => {
     if (keys.includes(PLUGIN_LIMITS[name].key)) pluginLimitValues[name].value = readPluginLimit(name)
   }
   for (const [key, value] of resourceSwitches) if (keys.includes(key)) value.value = readOn(key)
+  if (keys.includes(DISK_FREE_LIMIT.key)) diskFree.value = readDiskFree()
   for (const limit of limits) {
     if (keys.includes(limit.key)) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
   }
@@ -285,6 +291,17 @@ export function setPluginLimit(name: PluginLimitName, next: LimitValue): boolean
   return true
 }
 
+/** Store the low disk space threshold if valid; returns whether it was accepted. */
+export function setDiskFree(next: LimitValue): boolean {
+  if (next === 'auto') return false
+  if (typeof next === 'number' && (!Number.isInteger(next) || next < DISK_FREE_LIMIT.min || next > DISK_FREE_LIMIT.max)) {
+    return false
+  }
+  diskFree.value = next
+  settingsSet(DISK_FREE_LIMIT.key, next)
+  return true
+}
+
 export function setDeferHeavyJobs(on: boolean): void {
   deferHeavyJobs.value = on
   settingsSet(DEFER_HEAVY_JOBS_KEY, on)
@@ -326,6 +343,7 @@ export function useResourceLimits() {
     resourceMonitor,
     resourceSnapshot,
     resourceAlerts,
+    diskFree,
   }
 }
 
@@ -337,6 +355,7 @@ export function _resetResourceLimitsForTest(): void {
   deferHeavyJobs.value = readDeferHeavyJobs()
   memoryReclaimMaxMode.value = readLiveCliMode()
   for (const name of pluginLimitNames) pluginLimitValues[name].value = readPluginLimit(name)
+  diskFree.value = readDiskFree()
   totalMemoryBytes.value = 0
   totalMemoryAsked = false
   for (const [key, value] of resourceSwitches) value.value = readOn(key)
