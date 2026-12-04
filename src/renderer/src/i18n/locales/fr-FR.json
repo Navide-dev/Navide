@@ -8119,12 +8119,18 @@
       "all-off-restart": "Un pane déjà en cours garde le canal avec lequel il a démarré jusqu’à son redémarrage."
     },
     "scheduler": {
-      "hint": "Nombre maximal d’exécutions par jour des tâches planifiées. Aucune limite par défaut.",
+      "hint": "Le nombre d’exécutions des tâches planifiées et leur intervalle.",
       "per-job": "Exécutions par jour et par tâche",
       "per-job-hint": "Pour les tâches qui ne fixent pas leur propre nombre quotidien.",
       "agent-job": "Exécutions par jour par tâche d’agent",
       "agent-job-hint": "Le nombre maximal d’exécutions par jour d’une tâche créée par un agent.",
+      "agent-min-every": "Intervalle minimal des tâches d’agent",
+      "agent-min-every-hint": "Une tâche créée par un agent ne se répète pas plus souvent que cela.",
+      "max-every": "Intervalle maximal",
+      "max-every-hint": "La durée maximale entre deux exécutions d’une tâche répétée.",
       "no-cap": "Sans plafond",
+      "unit-minutes": "min",
+      "unit-days": "jours",
       "save-failed": "Impossible d’enregistrer le réglage du planificateur"
     },
     "localAccounts": {
@@ -9866,6 +9872,7 @@
       "next-preview": "Prochaine exécution : {time} ({schedule})",
       "err-name": "Saisissez un nom.",
       "err-every": "Saisissez un nombre entier de minutes entre 1 et {max}.",
+      "err-every-no-max": "Saisissez un nombre entier de minutes, 1 ou plus.",
       "err-time": "L’heure doit être au format HH:MM.",
       "err-tz": "Fuseau horaire non valide (utilisez un nom IANA comme Europe/Paris).",
       "err-days": "Choisissez au moins un jour.",

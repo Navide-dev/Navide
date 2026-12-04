@@ -8119,12 +8119,18 @@
       "all-off-restart": "Un pane que ya está en ejecución conserva el canal con el que se inició hasta que se reinicie."
     },
     "scheduler": {
-      "hint": "Cuántas veces al día como máximo se ejecutan las tareas programadas. Sin límite por defecto.",
+      "hint": "Cuántas veces se ejecutan las tareas programadas y cada cuánto.",
       "per-job": "Ejecuciones al día por tarea",
       "per-job-hint": "Para las tareas que no fijan su propio número diario.",
       "agent-job": "Ejecuciones al día por tarea de agent",
       "agent-job-hint": "El máximo de veces al día que se ejecuta una tarea creada por un agent.",
+      "agent-min-every": "Intervalo mínimo de las tareas de agents",
+      "agent-min-every-hint": "Una tarea creada por un agent no se repite con más frecuencia que esta.",
+      "max-every": "Intervalo máximo",
+      "max-every-hint": "Lo máximo que una tarea repetida puede esperar entre ejecuciones.",
       "no-cap": "Sin tope",
+      "unit-minutes": "min",
+      "unit-days": "días",
       "save-failed": "No se pudo guardar el ajuste del programador"
     },
     "localAccounts": {
@@ -9866,6 +9872,7 @@
       "next-preview": "Siguiente ejecución: {time} ({schedule})",
       "err-name": "Escribe un nombre",
       "err-every": "Escribe un número entero de minutos entre 1 y {max}",
+      "err-every-no-max": "Escribe un número entero de minutos, 1 o más",
       "err-time": "La hora debe tener el formato HH:MM",
       "err-tz": "Zona horaria no válida (usa un nombre IANA como Asia/Taipei)",
       "err-days": "Elige al menos un día",

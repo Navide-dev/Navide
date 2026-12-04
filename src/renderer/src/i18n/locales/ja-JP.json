@@ -8119,12 +8119,18 @@
       "all-off-restart": "実行中のペインは、再起動するまで起動時のチャネルを保持します。"
     },
     "scheduler": {
-      "hint": "スケジュールジョブを 1 日に何回まで実行するか。既定では制限しません。",
+      "hint": "スケジュールの実行回数と間隔です。",
       "per-job": "ジョブごとの 1 日の実行回数",
       "per-job-hint": "1 日の回数を個別に設定していないジョブに使われます。",
       "agent-job": "agent のジョブ 1 つあたりの 1 日の実行回数",
       "agent-job-hint": "agent が作成したジョブ 1 つが 1 日に実行される最大回数です。",
+      "agent-min-every": "Agent のジョブの最短間隔",
+      "agent-min-every-hint": "agent が作成した繰り返しジョブは、これより短い間隔では実行されません。",
+      "max-every": "繰り返しの最長間隔",
+      "max-every-hint": "繰り返しジョブの実行と実行の間隔の上限です。",
       "no-cap": "無制限",
+      "unit-minutes": "分",
+      "unit-days": "日",
       "save-failed": "スケジュールの設定を保存できませんでした"
     },
     "localAccounts": {
@@ -9866,6 +9872,7 @@
       "next-preview": "次回実行：{time}（{schedule}）",
       "err-name": "名前を入力してください",
       "err-every": "1〜{max} の整数（分）を入力してください",
+      "err-every-no-max": "1 以上の整数（分）を入力してください",
       "err-time": "時刻は HH:MM 形式で入力してください",
       "err-tz": "無効なタイムゾーンです（Asia/Taipei などの IANA 名）",
       "err-days": "少なくとも 1 日選んでください",

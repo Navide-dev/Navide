@@ -378,7 +378,7 @@ describe('TaskerPanel — Navide jobs', () => {
 
     await editorOf(wrapper).get('[data-freq="every"]').trigger('click')
     await editorOf(wrapper).get('[data-field="every"]').setValue(0)
-    expect(editorOf(wrapper).get('[data-error="schedule"]').text()).toBe(t('scheduler.editor.err-every', { max: 10080 }))
+    expect(editorOf(wrapper).get('[data-error="schedule"]').text()).toBe(t('scheduler.editor.err-every', { max: 366 * 24 * 60 }))
     await editorOf(wrapper).get('[data-field="every"]').setValue(15)
     expect(editorOf(wrapper).find('[data-error="schedule"]').exists()).toBe(false)
 
@@ -542,6 +542,41 @@ describe('TaskerPanel — Navide jobs', () => {
     await flushPromises()
     const sent = callsOf('scheduler.upsert')[0].payload.job as { policy: Record<string, unknown> }
     expect(sent.policy.max_runs_per_day).toBeNull()
+  })
+
+  it('every: up to 366 days by default, the longest interval in Settings, or none', async () => {
+    wire.roster = [{ pane_id: PANE_A, name: '週報', workspace_path: WS, workspace_label: 'proj', agent_key: 'claude' }]
+    const DAY_MIN = 24 * 60
+    // Opens a new job's editor on "every", with its errors shown (a save was tried).
+    const openEvery = async (): Promise<VueWrapper> => {
+      wrapper?.unmount()
+      const w = await mountSection()
+      wrapper = w
+      await w.get('[data-test="add-job"]').trigger('click')
+      await flushPromises()
+      await editorOf(w).get('[data-freq="every"]').trigger('click')
+      await editorOf(w).get('[data-test="save"]').trigger('click')
+      await flushPromises()
+      return w
+    }
+    const every = async (w: VueWrapper, minutes: number) => {
+      await editorOf(w).get('[data-field="every"]').setValue(minutes)
+      return editorOf(w).find('[data-error="schedule"]')
+    }
+    let w = await openEvery()
+    expect((await every(w, 1)).exists()).toBe(false)
+    expect((await every(w, 366 * DAY_MIN)).exists()).toBe(false)
+    expect((await every(w, 367 * DAY_MIN)).text()).toBe(t('scheduler.editor.err-every', { max: 366 * DAY_MIN }))
+
+    wire.overrides.set('scheduler.settings.get', { ok: true, settings: { max_runs_per_day: null, max_every_ms: null } })
+    w = await openEvery()
+    expect((await every(w, 3650 * DAY_MIN)).exists()).toBe(false)
+    expect(editorOf(w).get('[data-field="every"]').attributes('max')).toBeUndefined()
+    expect((await every(w, 0)).text()).toBe(t('scheduler.editor.err-every-no-max'))
+
+    wire.overrides.set('scheduler.settings.get', { ok: true, settings: { max_runs_per_day: null, max_every_ms: 7 * 86_400_000 } })
+    w = await openEvery()
+    expect((await every(w, 8 * DAY_MIN)).text()).toBe(t('scheduler.editor.err-every', { max: 7 * DAY_MIN }))
   })
 
   it('creates a once job from a date and time, and refuses one in the past', async () => {

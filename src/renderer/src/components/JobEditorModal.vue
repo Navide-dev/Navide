@@ -57,8 +57,9 @@ type Freq = 'every' | 'daily' | 'weekly' | 'once'
 const FREQS: Freq[] = ['every', 'daily', 'weekly', 'once']
 /** ISO weekdays, Monday first. */
 const DAYS = [1, 2, 3, 4, 5, 6, 7]
-/** backend bounds: every_ms 60 000 … 7 days; max_runs_per_day 1 … 1440. */
-const EVERY_MAX_MIN = 7 * 24 * 60
+/** backend bounds: every_ms from 60 000 to the user's max_every_ms setting
+ * (366 days unless changed; null is no bound); max_runs_per_day 1 … 1440. */
+const everyMaxMin = ref<number | null>(366 * 24 * 60)
 const RUNS_MAX = 1440
 
 const name = ref('')
@@ -144,8 +145,14 @@ function reset(job: SchedulerJob | null): void {
 async function loadSettingRuns(): Promise<void> {
   if (props.backend.status.value !== 'connected') return
   try {
-    const resp = await props.backend.send<{ settings?: { max_runs_per_day: number | null } }>('scheduler.settings.get', {})
-    if (resp.ok && resp.payload?.settings) settingRuns.value = resp.payload.settings.max_runs_per_day
+    const resp = await props.backend.send<{
+      settings?: { max_runs_per_day: number | null; max_every_ms?: number | null }
+    }>('scheduler.settings.get', {})
+    if (resp.ok && resp.payload?.settings) {
+      settingRuns.value = resp.payload.settings.max_runs_per_day
+      const longest = resp.payload.settings.max_every_ms
+      if (longest !== undefined) everyMaxMin.value = longest === null ? null : Math.floor(longest / MINUTE_MS)
+    }
   } catch {
     // Keep the default.
   }
@@ -299,8 +306,11 @@ const errors = computed<Record<string, string>>(() => {
   if (!name.value.trim()) e.name = t('scheduler.editor.err-name')
   if (freq.value === 'every') {
     const n = Number(everyMin.value)
-    if (!Number.isInteger(n) || n < 1 || n > EVERY_MAX_MIN)
-      e.schedule = t('scheduler.editor.err-every', { max: EVERY_MAX_MIN })
+    const max = everyMaxMin.value
+    if (!Number.isInteger(n) || n < 1 || (max !== null && n > max))
+      e.schedule = max === null
+        ? t('scheduler.editor.err-every-no-max')
+        : t('scheduler.editor.err-every', { max })
   } else if (freq.value === 'once') {
     const ms = onceMs.value
     // The stored moment of a job being re-saved may lie in the past; a new one
@@ -466,7 +476,7 @@ async function remove(): Promise<void> {
                 data-field="every"
                 type="number"
                 min="1"
-                :max="EVERY_MAX_MIN"
+                :max="everyMaxMin ?? undefined"
               />
               <span class="je-unit">{{ t('scheduler.editor.minutes') }}</span>
             </div>

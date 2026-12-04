@@ -196,6 +196,12 @@ async def test_agents_may_keep_more_than_a_hundred_jobs_enabled(env) -> None:
 
 async def test_agent_interval_and_daily_cap_bounds(env) -> None:
     me = agent(env, "a")
+    # One minute by default: 60 s is saved, 59 s is refused.
+    assert (await env.service.upsert(job(env, schedule={"kind": "every", "every_ms": MINUTE}), me))["ok"] is True
+    with pytest.raises(sched_mod.JobInvalid):
+        await env.service.upsert(job(env, schedule={"kind": "every", "every_ms": MINUTE - 1_000}), me)
+    # The user raises the agents' shortest interval: it applies at once.
+    await env.service.set_settings({"agent_min_every_ms": 5 * MINUTE})
     too_fast = await env.service.upsert(
         job(env, schedule={"kind": "every", "every_ms": 5 * MINUTE - 1}), me
     )
@@ -208,6 +214,8 @@ async def test_agent_interval_and_daily_cap_bounds(env) -> None:
         {"id": ok["job"]["id"], "schedule": {"kind": "every", "every_ms": MINUTE}}, me
     )
     assert faster["limit"] == "min_every_ms"
+    # The user's own jobs do not follow the agents' setting.
+    assert (await env.service.upsert(job(env, schedule={"kind": "every", "every_ms": MINUTE})))["ok"] is True
     # No per-job daily cap for agents by default.
     assert (await env.service.upsert(job(env, policy={"max_runs_per_day": 1440}), me))["ok"] is True
 
@@ -292,6 +300,39 @@ async def test_scheduled_slots_never_count_as_a_runaway(env) -> None:
         await settle(env)
     assert {r["status"] for r in (await env.service.runs(fast["id"], 200))["runs"]} == {"ok"}
     assert env.bridge.runaways == []
+
+
+async def test_an_agent_job_every_minute_for_two_hours_is_never_a_runaway(env) -> None:
+    me = agent(env, "a")
+    fast = (await env.service.upsert(job(env, schedule={"kind": "every", "every_ms": MINUTE}), me))["job"]
+    for _ in range(120):
+        env.clock.advance_ms(MINUTE)
+        await env.service.tick()
+        await settle(env)
+    runs = (await env.service.runs(fast["id"], 200))["runs"]
+    assert len(runs) == 120 and {r["status"] for r in runs} == {"ok"}
+    assert env.bridge.runaways == []
+
+
+async def test_the_longest_interval_follows_the_setting(env) -> None:
+    me = agent(env, "a")
+    # 366 days by default, for anyone's job; one more day is refused.
+    assert (await env.service.upsert(job(env, schedule={"kind": "every", "every_ms": 366 * DAY}), me))["ok"] is True
+    for actor in (me, None):
+        with pytest.raises(sched_mod.JobInvalid, match=str(366 * DAY)):
+            args = (job(env, schedule={"kind": "every", "every_ms": 367 * DAY}),)
+            await (env.service.upsert(*args, actor) if actor else env.service.upsert(*args))
+    # A lower setting applies at once; a job saved before keeps its interval.
+    kept = (await env.service.upsert(job(env, schedule={"kind": "every", "every_ms": 30 * DAY})))["job"]
+    await env.service.set_settings({"max_every_ms": 7 * DAY})
+    with pytest.raises(sched_mod.JobInvalid):
+        await env.service.upsert(job(env, schedule={"kind": "every", "every_ms": 8 * DAY}))
+    assert (await env.service.upsert({"id": kept["id"], "name": "renamed"}))["ok"] is True
+    # Off: no longest interval at all.
+    await env.service.set_settings({"max_every_ms": None})
+    assert (await env.service.list())["limits"]["max_every_ms"] is None
+    far = job(env, schedule={"kind": "every", "every_ms": 3650 * DAY})
+    assert (await env.service.upsert(far, me))["ok"] is True
 
 
 async def test_the_user_may_run_a_held_job(env) -> None:
@@ -444,6 +485,7 @@ def _pane_ctx(pane_id: str) -> Any:
 
 async def test_mcp_limit_answer_and_list_limits(env) -> None:
     agent(env, "a")
+    await env.service.set_settings({"agent_min_every_ms": 5 * MINUTE})
     raw = job(env, schedule={"kind": "every", "every_ms": MINUTE})
     refused = await plan_mcp.scheduler_upsert(raw, _pane_ctx("a"))
     assert set(refused) == {"ok", "code", "limit", "max", "used", "error"}
@@ -453,7 +495,8 @@ async def test_mcp_limit_answer_and_list_limits(env) -> None:
     assert limits == {
         "max_runs_per_day": None,
         "agent_enabled": 1,
-        "agent_min_every_ms": 300_000, "agent_max_runs_per_day": None,
+        "agent_min_every_ms": 5 * MINUTE, "agent_max_runs_per_day": None,
+        "max_every_ms": 366 * DAY,
         "agent_once_keep_ms": AGENT_ONCE_KEEP_MS,
         "agent_create_burst": 20, "agent_create_burst_window_ms": 600_000, "agent_create_bursts": [],
         "yours_enabled": 1,
@@ -483,7 +526,10 @@ async def test_v4_database_drops_the_daily_total_setting_and_keeps_the_data(tmp_
         # The old table and its rows stay; nothing reads or writes them any more.
         assert [tuple(r) for r in cur.execute("SELECT day, runs FROM scheduler_usage")] == [("2026-12-03", 300)]
     service = SchedulerService(SchedulerStore(db), clock=Clock(), bridge=Bridge())
-    assert await service.settings() == {"max_runs_per_day": None, "agent_max_runs_per_day": 50}
+    assert await service.settings() == {
+        "max_runs_per_day": None, "agent_max_runs_per_day": 50,
+        "agent_min_every_ms": MINUTE, "max_every_ms": 366 * DAY,
+    }
     kept = await service.store.get_job("kept")
     assert kept["enabled"] is True and kept["policy"] == {"catch_up": "once", "max_runs_per_day": 5}
     assert kept["schedule"] == {"kind": "every", "every_ms": 600000}
@@ -503,10 +549,15 @@ async def scheduled_runs(env, job_id: str, slots: int) -> list[tuple[str, str | 
 
 
 async def test_settings_default_to_no_cap_and_validate(env) -> None:
-    assert await env.service.settings() == {"max_runs_per_day": None, "agent_max_runs_per_day": None}
+    defaults = {"agent_min_every_ms": MINUTE, "max_every_ms": 366 * DAY}
+    assert await env.service.settings() == {"max_runs_per_day": None, "agent_max_runs_per_day": None, **defaults}
     changed = await env.service.set_settings({"max_runs_per_day": 100, "agent_max_runs_per_day": 50})
-    assert changed["settings"] == {"max_runs_per_day": 100, "agent_max_runs_per_day": 50}
-    for bad in ({"max_runs_per_day": 0}, {"agent_max_runs_per_day": 1441}, {"max_runs_per_day": "x"}, []):
+    assert changed["settings"] == {"max_runs_per_day": 100, "agent_max_runs_per_day": 50, **defaults}
+    bads = (
+        {"max_runs_per_day": 0}, {"agent_max_runs_per_day": 1441}, {"max_runs_per_day": "x"}, [],
+        {"agent_min_every_ms": MINUTE - 1}, {"agent_min_every_ms": None}, {"max_every_ms": MINUTE - 1},
+    )
+    for bad in bads:
         with pytest.raises(sched_mod.JobInvalid):
             await env.service.set_settings(bad)
     # The old daily total is no setting any more; naming it changes nothing.

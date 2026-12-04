@@ -19,8 +19,10 @@ window shows it read-only — only the feature that owns it, acting as that same
 system owner. A system job is not an agent's: no agent limits, no expiry.
 
 Jobs an agent owns are also limited (the user's own jobs are not): no
-interval under AGENT_MIN_EVERY_MS, and a finished once job is deleted
-AGENT_ONCE_KEEP_MS after it ran.
+interval under the user's agent_min_every_ms setting (one minute by default),
+and a finished once job is deleted AGENT_ONCE_KEEP_MS after it ran. Any job's
+interval is at most the user's max_every_ms setting (366 days by default, or
+none).
 
 A repeating job may carry an end, ``schedule.until_ms`` (saved from an ISO
 ``until``): once it passes, the job is disabled with the reason "ended" and
@@ -100,7 +102,9 @@ DELIVERY_WAIT_S = 30.0
 PIPELINE_PROBE_S = 3.0
 
 MIN_EVERY_MS = 60_000
-MAX_EVERY_MS = 7 * 24 * 3600 * 1000
+#: The widest interval when the user's max_every_ms setting is off: a
+#: technical bound only, far past any schedule a person sets.
+EVERY_CEILING_MS = 100 * 365 * 24 * 3600 * 1000
 #: A once job may be saved up to this far in the past (it then fires right
 #: away) and no further ahead than MAX_ONCE_AHEAD_MS.
 ONCE_PAST_GRACE_MS = 60_000
@@ -148,7 +152,6 @@ TARGET_GONE_DISABLE_AFTER = 3
 AGENT_CREATE_BURST = 20
 AGENT_CREATE_BURST_WINDOW_MS = 10 * 60_000
 AGENT_BURST_NOTICE_KEEP_MS = 24 * 3600 * 1000
-AGENT_MIN_EVERY_MS = 5 * 60_000
 AGENT_ONCE_KEEP_MS = 30 * 24 * 3600 * 1000
 
 #: Runaway guard: a job that started at least
@@ -160,15 +163,25 @@ RUNAWAY_MIN_RUNS = 10
 RUNAWAY_FACTOR = 3
 RUNAWAY_BACKOFF_MS = 30 * 60_000
 
-#: The run counts the user sets in Settings → Scheduler; None means "no cap",
-#: the default. max_runs_per_day is any job's daily runs unless its policy
-#: names its own, agent_max_runs_per_day the most one agent job may run (or
-#: name) a day.
+#: What the user sets in Settings → Scheduler. For the run counts None means
+#: "no cap", the default: max_runs_per_day is any job's daily runs unless its
+#: policy names its own, agent_max_runs_per_day the most one agent job may run
+#: (or name) a day. agent_min_every_ms is the shortest interval of an agent's
+#: job (never off, never under MIN_EVERY_MS); max_every_ms the longest interval
+#: of any job, None for no bound.
 DEFAULT_SETTINGS: dict[str, int | None] = {
     "max_runs_per_day": None,
     "agent_max_runs_per_day": None,
+    "agent_min_every_ms": MIN_EVERY_MS,
+    "max_every_ms": 366 * 24 * 3600 * 1000,
 }
-_SETTINGS_MAX = {"max_runs_per_day": 1440, "agent_max_runs_per_day": 1440}
+#: Per key: (lowest, highest, may be None).
+_SETTINGS_BOUNDS: dict[str, tuple[int, int, bool]] = {
+    "max_runs_per_day": (1, 1440, True),
+    "agent_max_runs_per_day": (1, 1440, True),
+    "agent_min_every_ms": (MIN_EVERY_MS, EVERY_CEILING_MS, False),
+    "max_every_ms": (MIN_EVERY_MS, EVERY_CEILING_MS, True),
+}
 
 
 #: The actor behind a change made in a Navide window.
@@ -355,7 +368,7 @@ def _normalize_schedule(raw: Any, now_ms: int, previous: dict | None) -> dict[st
 
 def _schedule_of_kind(raw: dict[str, Any], kind: Any, now_ms: int, previous: dict | None) -> dict[str, Any]:
     if kind == "every":
-        every = _int(raw.get("every_ms"), "schedule.every_ms", MIN_EVERY_MS, MAX_EVERY_MS)
+        every = _int(raw.get("every_ms"), "schedule.every_ms", MIN_EVERY_MS, EVERY_CEILING_MS)
         anchor = raw.get("anchor_ms")
         if anchor is None:
             # Keep the phase an unchanged interval already had.
@@ -670,9 +683,12 @@ def normalize_settings(raw: Any, previous: dict[str, Any] | None = None) -> dict
     if not isinstance(raw, dict):
         raise JobInvalid("settings must be an object")
     settings = {**DEFAULT_SETTINGS, **(previous or {})}
-    for key, bound in _SETTINGS_MAX.items():
-        if key in raw:
-            settings[key] = None if raw[key] is None else _int(raw[key], key, 1, bound)
+    for key, (low, high, may_be_off) in _SETTINGS_BOUNDS.items():
+        if key not in raw:
+            continue
+        if raw[key] is None and not may_be_off:
+            raise JobInvalid(f"{key} cannot be turned off")
+        settings[key] = None if raw[key] is None else _int(raw[key], key, low, high)
     return {key: settings[key] for key in DEFAULT_SETTINGS}
 
 
@@ -681,14 +697,27 @@ def _lowest(*caps: int | None) -> int | None:
     return min(present) if present else None
 
 
-def _agent_definition_limit(job: dict[str, Any], cap: int | None) -> dict[str, Any] | None:
+def _every_too_long(job: dict[str, Any], longest: int | None) -> str | None:
+    """Why ``job``'s interval is past the user's max_every_ms, or None."""
     schedule = job["schedule"]
-    if schedule["kind"] == "every" and schedule["every_ms"] < AGENT_MIN_EVERY_MS:
+    if longest is None or schedule["kind"] != "every" or schedule["every_ms"] <= longest:
+        return None
+    return (
+        f"schedule.every_ms must be at most {longest} "
+        "(the longest interval in the user's Settings → Scheduler)"
+    )
+
+
+def _agent_definition_limit(job: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any] | None:
+    schedule = job["schedule"]
+    shortest = int(settings["agent_min_every_ms"])
+    if schedule["kind"] == "every" and schedule["every_ms"] < shortest:
         return _limit(
-            "min_every_ms", AGENT_MIN_EVERY_MS, schedule["every_ms"],
-            "an agent's job may run at most every 5 minutes (every_ms >= 300000); "
+            "min_every_ms", shortest, schedule["every_ms"],
+            f"an agent's job may run at most every {shortest} ms (the user's setting); "
             "to watch a pane, use cli_wait_idle instead",
         )
+    cap = settings["agent_max_runs_per_day"]
     runs = job["policy"].get("max_runs_per_day")
     if runs is not None and cap is not None and int(runs) > cap:
         return _limit(
@@ -1902,7 +1931,8 @@ class SchedulerService:
         limits = {
             "max_runs_per_day": settings["max_runs_per_day"],
             "agent_enabled": sum(1 for j in jobs if j["enabled"] and is_agent(j["owner"])),
-            "agent_min_every_ms": AGENT_MIN_EVERY_MS,
+            "agent_min_every_ms": settings["agent_min_every_ms"],
+            "max_every_ms": settings["max_every_ms"],
             "agent_max_runs_per_day": settings["agent_max_runs_per_day"],
             "agent_once_keep_ms": AGENT_ONCE_KEEP_MS,
             "agent_create_burst": AGENT_CREATE_BURST,
@@ -1959,8 +1989,15 @@ class SchedulerService:
                 )
             job["owner"] = existing["owner"] if existing else owner_of(actor)
             job["updated_by"] = owner_of(actor)
+            settings = await self.settings()
+            # An unchanged schedule is not re-checked: lowering the setting
+            # must not stop a rename of a job saved under the old one.
+            if existing is None or job["schedule"] != existing["schedule"]:
+                too_long = _every_too_long(job, settings["max_every_ms"])
+                if too_long is not None:
+                    raise JobInvalid(too_long)
             if is_agent(actor):
-                refusal = _agent_definition_limit(job, (await self.settings())["agent_max_runs_per_day"])
+                refusal = _agent_definition_limit(job, settings)
                 if refusal is not None:
                     return refusal
             await self.store.put_job(job)
