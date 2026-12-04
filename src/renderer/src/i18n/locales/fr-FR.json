@@ -13722,5 +13722,25 @@
       "reclaim-none": "Aucun des volets sélectionnés ne peut être libéré pour l’instant",
       "workspace-reclaim-none": "Aucun volet inactif à libérer"
     }
+  },
+  "settings-agent": {
+    "an-agent": "Un agent",
+    "changed": "{caller} a changé « {setting} » de {from} à {to}",
+    "undone": "Modification annulée",
+    "undo-failed": "Impossible d'annuler la modification : {error}",
+    "title": "Modifier un réglage ?",
+    "body": "{caller} a rempli cette modification. Rien ne change tant que vous ne l'avez pas confirmée.",
+    "setting": "Réglage",
+    "current": "Actuel",
+    "proposed": "Nouvelle valeur",
+    "reason": "Motif",
+    "filled-by-agent": "Rempli par un agent",
+    "confirm": "Modifier",
+    "decline": "Laisser tel quel",
+    "decide-failed": "Impossible d'appliquer la modification : {error}",
+    "no-limit": "Sans limite",
+    "on": "Activé",
+    "off": "Désactivé",
+    "auto": "Automatique"
   }
 }

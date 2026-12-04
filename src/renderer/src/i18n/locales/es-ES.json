@@ -13722,5 +13722,25 @@
       "reclaim-none": "Ninguno de los paneles seleccionados se puede liberar ahora",
       "workspace-reclaim-none": "No hay paneles inactivos que liberar"
     }
+  },
+  "settings-agent": {
+    "an-agent": "Un agente",
+    "changed": "{caller} cambió «{setting}» de {from} a {to}",
+    "undone": "Cambio deshecho",
+    "undo-failed": "No se pudo deshacer el cambio: {error}",
+    "title": "¿Cambiar un ajuste?",
+    "body": "{caller} rellenó este cambio. No se aplica hasta que lo confirmes.",
+    "setting": "Ajuste",
+    "current": "Ahora",
+    "proposed": "Cambiar a",
+    "reason": "Motivo",
+    "filled-by-agent": "Rellenado por un agente",
+    "confirm": "Cambiar",
+    "decline": "Dejar como está",
+    "decide-failed": "No se pudo aplicar el cambio: {error}",
+    "no-limit": "Sin límite",
+    "on": "Activado",
+    "off": "Desactivado",
+    "auto": "Automático"
   }
 }

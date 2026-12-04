@@ -13722,5 +13722,25 @@
       "reclaim-none": "選択したペインはどれも今はメモリを解放できません",
       "workspace-reclaim-none": "メモリを解放できる待機中のペインはありません"
     }
+  },
+  "settings-agent": {
+    "an-agent": "エージェント",
+    "changed": "{caller} が「{setting}」を {from} から {to} に変更しました",
+    "undone": "元に戻しました",
+    "undo-failed": "元に戻せませんでした：{error}",
+    "title": "この設定を変更しますか？",
+    "body": "{caller} がこの変更を入力しました。確認するまで変更されません。",
+    "setting": "設定",
+    "current": "現在",
+    "proposed": "変更後",
+    "reason": "理由",
+    "filled-by-agent": "エージェントが入力",
+    "confirm": "変更する",
+    "decline": "このままにする",
+    "decide-failed": "変更を適用できませんでした：{error}",
+    "no-limit": "制限なし",
+    "on": "オン",
+    "off": "オフ",
+    "auto": "自動"
   }
 }

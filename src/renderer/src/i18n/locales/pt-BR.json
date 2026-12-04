@@ -13722,5 +13722,25 @@
       "reclaim-none": "Nenhum dos painéis selecionados pode ser liberado agora",
       "workspace-reclaim-none": "Nenhum painel ocioso para liberar"
     }
+  },
+  "settings-agent": {
+    "an-agent": "Um agente",
+    "changed": "{caller} mudou “{setting}” de {from} para {to}",
+    "undone": "Alteração desfeita",
+    "undo-failed": "Não foi possível desfazer a alteração: {error}",
+    "title": "Alterar uma configuração?",
+    "body": "{caller} preencheu esta alteração. Nada muda até você confirmar.",
+    "setting": "Configuração",
+    "current": "Agora",
+    "proposed": "Mudar para",
+    "reason": "Motivo",
+    "filled-by-agent": "Preenchido por um agente",
+    "confirm": "Alterar",
+    "decline": "Manter como está",
+    "decide-failed": "Não foi possível aplicar a alteração: {error}",
+    "no-limit": "Sem limite",
+    "on": "Ligado",
+    "off": "Desligado",
+    "auto": "Automático"
   }
 }

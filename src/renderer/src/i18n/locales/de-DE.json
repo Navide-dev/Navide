@@ -13722,5 +13722,25 @@
       "reclaim-none": "Keiner der ausgewählten Bereiche kann gerade freigegeben werden",
       "workspace-reclaim-none": "Keine untätigen Bereiche zum Freigeben"
     }
+  },
+  "settings-agent": {
+    "an-agent": "Ein Agent",
+    "changed": "{caller} hat „{setting}“ von {from} auf {to} geändert",
+    "undone": "Änderung rückgängig gemacht",
+    "undo-failed": "Änderung konnte nicht rückgängig gemacht werden: {error}",
+    "title": "Einstellung ändern?",
+    "body": "{caller} hat diese Änderung ausgefüllt. Sie gilt erst, wenn du sie bestätigst.",
+    "setting": "Einstellung",
+    "current": "Jetzt",
+    "proposed": "Ändern auf",
+    "reason": "Grund",
+    "filled-by-agent": "Von einem Agenten ausgefüllt",
+    "confirm": "Ändern",
+    "decline": "So lassen",
+    "decide-failed": "Änderung konnte nicht übernommen werden: {error}",
+    "no-limit": "Keine Grenze",
+    "on": "An",
+    "off": "Aus",
+    "auto": "Automatisch"
   }
 }

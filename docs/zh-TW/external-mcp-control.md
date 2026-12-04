@@ -755,6 +755,26 @@ agent 建的 once job 跑完 30 天後自動刪除。
 該廠商此刻真的會被帶著啟動的旗標，空字串代表不帶。完全沒有略過旗標的廠商（grok、
 opencode、pi）不管開關怎麼設都永遠是空的。
 
+### 設定
+
+| 工具 | 參數 | 用途 |
+|---|---|---|
+| `settings_list` | `category`, `tier`, `query` | 列出 agent 看得到的設定，每項是 `{key, title, category, tier, scope, settings_path, description, type, range, unit, default, value, safer, agent_access}`。c 層設定沒有 `type`、`default`、`value` |
+| `settings_get` | `key` | 跟列表同樣格式的一項，加上最近 3 筆變更（`recent_changes`） |
+| `settings_set` | `key`, `value`, `reason` | 改一項設定。a 層：`{status: "applied", previous, value, change_id}`。b 層：`{status: "needs-user", approval_id, expires_at}`。c 層：`error_code: "settings_human_only"` 並附 `settings_path` |
+| `settings_reset` | `reason`，`key` 或 `change_id` | 改回預設值（`key`），或復原某一筆變更（`change_id`）；分層判斷和 `settings_set` 一樣 |
+| `settings_request_status` | `approval_id`, `wait_s` | b 層變更的進度：`pending`、`completed`（附 `change_id`）、`rejected`、`failed`、`expired` |
+
+agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`），附型別、範圍、預設值與層級；
+沒列的 key 對這些工具來說不存在，所以使用者的設定文件不會被整份改寫。改之前先問使用者：
+`reason` 必填，而且會顯示給使用者看。
+
+- **a 層**：只影響使用者自己的使用體驗、隨時改得回來（卡住程序提醒、測試 worker 上限、資源提醒等）。直接寫入。每個主視窗都會顯示誰把什麼從多少改成多少，附「復原」按鈕；變更記在設定稽核紀錄裡，用 `settings_reset` 帶 `change_id` 也能復原。
+- **b 層**：影響其他分格、成本、安全或外部服務（自動回收、同時執行的 CLI 上限、Navide 外掛上限、排程與 Pipeline 上限、聊天訊息頻率、訊息紀錄保留天數、Guard）。值不會變：主視窗會顯示標示「由 Agent 填寫」的草稿，使用者在那裡確認或拒絕。用 `settings_request_status` 追蹤。
+- **c 層**：信任、配對、金鑰與權限略過（yolo、各 CLI 的覆寫、信任的 SSH 主機與容器、裝置、憑證、App Lock）。任何工具都不能改，也絕不回傳值。要關掉 yolo，用 `cli_permission_settings` 帶 `yolo=false`；其他請用 `ui_invoke` 的 `ui.settings.open` 幫使用者打開設定頁。
+
+有 `safer` 的設定依方向分層：往安全的方向改（降低上限、延長保留天數、打開 Guard）會當成 a 層直接生效，反方向則要使用者確認。只有 CLI 分格可以改設定（否則回 `pane-caller-required`），紀錄才寫得出是哪個分格。請求存在記憶體裡，後端重啟就會清掉。這些工具只處理這台機器的設定。
+
 ## Resources
 
 三個唯讀 URI。Resource 是 Client 代表使用者去列出與讀取的 —— 把某個 Resource 附進

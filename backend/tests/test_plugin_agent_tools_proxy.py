@@ -235,7 +235,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for the 0.2.54 pipeline ceilings (previous pin b6b4df4f…): the
 #: pipeline_graph description gives maxLoops, retry and nesting as the user's
 #: Settings → Pipelines ceilings and the same-result pause. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "471a3679ed8acc14ab6dc976bc7132dda0c053030b2b99e293aea0339dc45c2c"
+#: Re-pinned for the 0.2.54 settings tools (previous pin 471a3679…): the
+#: cli_permission_settings description points at settings_list and
+#: settings_set for the other settings. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "6de426528f5f990f972ac8f4e8272b51e324518b92caff7f60e9016e92ef56d7"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -257,6 +260,9 @@ GROUP_CHAT_CORE_TOOLS = frozenset({"group_list", "group_read", "group_say", "gro
                                    "group_moderate_end", "group_intervene"})
 #: Ask several (0.2.52, arena_tools.py), registered after the group chat tools.
 ARENA_CORE_TOOLS = frozenset({"cli_multi_ask"})
+#: The settings tools (0.2.54, settings_tools.py), registered after cli_multi_ask.
+SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
+                                 "settings_request_status"})
 #: Core tools added after that digest by plan mcp_614482 (read-only failover state and accounts, account sign-in).
 ACCOUNT_CORE_TOOLS = frozenset({"cli_failover_state", "cli_accounts_list", "cli_account_sign_in", "cli_account_switch"})
 #: Core tools added after that digest by plan mcp-navide-0-2-27 W3 (developer forms, marketplace_forms.py).
@@ -492,7 +498,7 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
     added = (B2C_CORE_TOOLS | ACCOUNT_CORE_TOOLS | FORM_CORE_TOOLS | TESTPLACE_CORE_TOOLS | W1_CORE_TOOLS
              | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
              | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
-             | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS)
+             | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -534,7 +540,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for the 0.2.54 limit removals (previous pin 93571ea7…).
 #: Re-pinned with MAIN for the 0.2.54 persisted message log (previous pin 2f451b4e…).
 #: Re-pinned with MAIN for the 0.2.54 pipeline ceilings (previous pin c1dd07be…).
-ACP_ON_TOOLS_LIST_SHA256 = "2d2d99950c9dd4bf7795267679add14562d76032cd9510f48fca76b56f360c67"
+#: Re-pinned with MAIN for the 0.2.54 settings tools (previous pin 2d2d9995…).
+ACP_ON_TOOLS_LIST_SHA256 = "73836c68fce168ce32e4bc37ecb107662c1fe51e8b8708e036c41b3358ae8224"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -545,7 +552,7 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
         added = (B2C_CORE_TOOLS | ACCOUNT_CORE_TOOLS | FORM_CORE_TOOLS | TESTPLACE_CORE_TOOLS | W1_CORE_TOOLS
                  | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
                  | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
-                 | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS)
+                 | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()

@@ -839,6 +839,27 @@ agent の once job は実行から 30 日後に削除されます。
 起動されるときに実際に付くフラグで、空文字列は「付かない」です。バイパスフラグを一切
 持たないベンダー（grok、opencode、pi）は、スイッチがどうであれ常に空です。
 
+### 設定
+
+| ツール | パラメータ | 内容 |
+|---|---|---|
+| `settings_list` | `category`, `tier`, `query` | エージェントが見られる設定の一覧。各項目は `{key, title, category, tier, scope, settings_path, description, type, range, unit, default, value, safer, agent_access}`。tier c の設定には `type`、`default`、`value` がない |
+| `settings_get` | `key` | 一覧と同じ形の 1 件と、直近 3 件の変更（`recent_changes`） |
+| `settings_set` | `key`, `value`, `reason` | 設定を 1 つ変える。tier a：`{status: "applied", previous, value, change_id}`。tier b：`{status: "needs-user", approval_id, expires_at}`。tier c：`error_code: "settings_human_only"` と `settings_path` |
+| `settings_reset` | `reason`、`key` または `change_id` | 既定値に戻す（`key`）か、1 件の変更を元に戻す（`change_id`）。階層の判定は `settings_set` と同じ |
+| `settings_request_status` | `approval_id`, `wait_s` | tier b の変更の状況：`pending`、`completed`（`change_id` 付き）、`rejected`、`failed`、`expired` |
+
+エージェントが触れる設定は、型・範囲・既定値・階層とともに 1 つの登録表
+（`settings_registry.py`）に載っています。載っていないキーはこれらのツールには存在しないので、
+ユーザー設定の文書全体を書き換えることはできません。変える前にユーザーに確認してください。
+`reason` は必須で、ユーザーに表示されます。
+
+- **tier a** — ユーザー自身の使い勝手だけに関わり、すぐ戻せるもの（停止したプロセスの通知、テスト worker の上限、リソースの通知など）。すぐに書き込みます。すべてのメインウィンドウに、誰が何をどの値からどの値に変えたかが「元に戻す」ボタン付きで表示され、変更は設定の監査記録に残ります。`settings_reset` に `change_id` を渡しても元に戻せます。
+- **tier b** — 他のペイン、コスト、セキュリティ、外部サービスに関わるもの（自動回収、同時に動かす CLI の上限、Navide プラグインの上限、スケジューラと Pipeline の上限、チャットのメッセージ頻度、メッセージログの保存期間、Guard）。値は変わりません。メインウィンドウに「エージェントが入力」と示した下書きが表示され、ユーザーがそこで確定か却下を選びます。`settings_request_status` で追ってください。
+- **tier c** — 信頼、ペアリング、鍵、権限のバイパス（yolo、CLI ごとの上書き、信頼済みの SSH ホストとコンテナ、デバイス、認証情報、App Lock）。どのツールも変更できず、値も一切返しません。yolo を切るには `cli_permission_settings` に `yolo=false` を渡します。それ以外は `ui_invoke` の `ui.settings.open` でユーザーのためにページを開いてください。
+
+`safer` を持つ設定は方向で階層が決まります。安全側への変更（上限を下げる、保存期間を延ばす、Guard をオンにする）は tier a としてすぐ反映し、逆方向はユーザーの確認が必要です。変更できるのは CLI ペインだけで（それ以外は `pane-caller-required`）、記録にそのペインが残ります。依頼はメモリ上にあり、バックエンドを再起動すると消えます。これらのツールが扱うのはこのマシンの設定だけです。
+
 ## Resources
 
 三つの読み取り専用 URI です。Resource は Client がユーザーの代わりに一覧・読み取り

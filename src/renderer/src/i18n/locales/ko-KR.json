@@ -13722,5 +13722,25 @@
       "reclaim-none": "선택한 pane은 지금 모두 회수할 수 없습니다",
       "workspace-reclaim-none": "회수할 유휴 pane이 없습니다"
     }
+  },
+  "settings-agent": {
+    "an-agent": "에이전트",
+    "changed": "{caller}이(가) “{setting}”을(를) {from}에서 {to}(으)로 바꿨습니다",
+    "undone": "되돌렸습니다",
+    "undo-failed": "되돌리지 못했습니다: {error}",
+    "title": "이 설정을 바꿀까요?",
+    "body": "{caller}이(가) 이 변경을 작성했습니다. 확인하기 전에는 바뀌지 않습니다.",
+    "setting": "설정",
+    "current": "현재",
+    "proposed": "변경 후",
+    "reason": "이유",
+    "filled-by-agent": "에이전트가 작성",
+    "confirm": "바꾸기",
+    "decline": "그대로 두기",
+    "decide-failed": "변경을 적용하지 못했습니다: {error}",
+    "no-limit": "제한 없음",
+    "on": "켜짐",
+    "off": "꺼짐",
+    "auto": "자동"
   }
 }

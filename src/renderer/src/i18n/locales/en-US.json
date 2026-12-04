@@ -13722,5 +13722,25 @@
       "reclaim-none": "None of the selected panes can be reclaimed now",
       "workspace-reclaim-none": "No idle panes to reclaim"
     }
+  },
+  "settings-agent": {
+    "an-agent": "An agent",
+    "changed": "{caller} changed “{setting}” from {from} to {to}",
+    "undone": "Change undone",
+    "undo-failed": "Couldn't undo the change: {error}",
+    "title": "Change a setting?",
+    "body": "{caller} filled in this change. Nothing changes until you confirm it.",
+    "setting": "Setting",
+    "current": "Now",
+    "proposed": "Change to",
+    "reason": "Reason",
+    "filled-by-agent": "Filled in by an agent",
+    "confirm": "Change it",
+    "decline": "Keep as is",
+    "decide-failed": "Couldn't apply the change: {error}",
+    "no-limit": "No limit",
+    "on": "On",
+    "off": "Off",
+    "auto": "Auto"
   }
 }
