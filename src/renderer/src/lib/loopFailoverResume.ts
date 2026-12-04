@@ -44,3 +44,22 @@ export function loopFailoverResumeStep(input: {
   if (!input.limitLit && input.promptFree) return 'resume'
   return input.now - input.armedAt >= LOOP_FAILOVER_RESUME_TIMEOUT_MS ? 'give-up' : 'wait'
 }
+
+/** What a pane the quota interrupted is told once a failover restart brought
+ *  it back on the new account. Says where it comes from, and that finished
+ *  steps are not to be run again. */
+export function failoverContinueText(from: string, to: string): string {
+  return `[Navide] 額度已從 ${from} 切換到 ${to}，請從中斷處繼續；已完成的步驟不要重做。`
+}
+
+/** Whether a restarted pane gets that message: only one the quota stopped
+ *  mid-turn (it sat on the limit menu, or printed the limit sentence) and
+ *  whose loop does not resume it already. A pane the user stopped, or one
+ *  that was simply idle under an exhausted account, is left at its prompt. */
+export function shouldContinueAfterFailoverRestart(input: {
+  interruptedByLimit: boolean
+  loopResumes: boolean
+  restartStrategy: FailoverRestartStrategy
+}): boolean {
+  return input.interruptedByLimit && !input.loopResumes && input.restartStrategy === 'resume'
+}

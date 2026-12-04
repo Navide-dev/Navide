@@ -73,3 +73,13 @@ export async function leaveLimitMenuAndResume(deps: LimitMenuDeps): Promise<Limi
   await deps.sleep(deps.settleMs ?? 400)
   return (await deps.resume()) ? 'resumed' : 'resume-failed'
 }
+
+/** A pane is parked on the limit menu only when BOTH witnesses agree: the
+ *  health watch flagged the limit (`usageLimitAt`) and the live menu is the
+ *  last thing on screen. Either alone is not enough — a permission box under a
+ *  lit badge, or the menu's words quoted while nothing was flagged, is not a
+ *  pane the quota stopped. Such a pane may be restarted for an account switch:
+ *  the menu goes with the old process, and no option on it is ever chosen. */
+export function paneParkedOnLimitMenu(usageLimitAt: number | null | undefined, screen: string): boolean {
+  return usageLimitAt != null && screenShowsLimitMenu(screen)
+}

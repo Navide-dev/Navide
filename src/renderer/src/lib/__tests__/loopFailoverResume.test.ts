@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
+  failoverContinueText,
   LOOP_FAILOVER_RESUME_TIMEOUT_MS,
   loopFailoverResumeStep,
+  shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
 } from '../loopFailoverResume'
 
@@ -68,5 +70,26 @@ describe('lib/loopFailoverResume loopFailoverResumeStep', () => {
     expect(loopFailoverResumeStep({
       armedAt, now: armedAt + LOOP_FAILOVER_RESUME_TIMEOUT_MS, limitLit: true, promptFree: true,
     })).toBe('give-up')
+  })
+})
+
+describe('continuing a pane the quota interrupted, after a failover restart', () => {
+  it('names where the message comes from and both accounts', () => {
+    const text = failoverContinueText('Account 12', 'Account 10')
+    expect(text.startsWith('[Navide]')).toBe(true)
+    expect(text).toContain('Account 12')
+    expect(text).toContain('Account 10')
+    expect(text).toContain('已完成的步驟不要重做')
+  })
+
+  it('continues only a pane the limit stopped, on its resumed conversation', () => {
+    const base = { interruptedByLimit: true, loopResumes: false, restartStrategy: 'resume' as const }
+    expect(shouldContinueAfterFailoverRestart(base)).toBe(true)
+    // Stopped by the user, or idle when the account ran out: left alone.
+    expect(shouldContinueAfterFailoverRestart({ ...base, interruptedByLimit: false })).toBe(false)
+    // Its loop resumes it already: no second message.
+    expect(shouldContinueAfterFailoverRestart({ ...base, loopResumes: true })).toBe(false)
+    // A fresh conversation is not the interrupted task.
+    expect(shouldContinueAfterFailoverRestart({ ...base, restartStrategy: 'new-conversation' })).toBe(false)
   })
 })
