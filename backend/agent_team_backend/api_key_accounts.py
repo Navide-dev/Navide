@@ -411,7 +411,7 @@ async def take_over(service: Any, incident: Any) -> bool:
     outcome = "folder-login-takeover" if folder_login else "api-key-takeover"
     target = folder_login or target
     # The same row an automatic swap writes, so this move counts against the
-    # same 5-hour ceiling. Written first: a move that cannot be counted is not
+    # same 10-minute spacing. Written first: a move that cannot be counted is not
     # made.
     try:
         _record_move(service, incident, target["id"])

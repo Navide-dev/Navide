@@ -354,8 +354,8 @@ class _Service:
         self.stopped.append(reason)
 
     def _budget_retry_after(self, agent_key: str, auth_scope: str) -> float:
-        used = self.store.automatic_swaps(agent_key, auth_scope, since=self._now() - quota_failover.AUTO_BUDGET_WINDOW_S)
-        return 1.0 if len(used) >= quota_failover.AUTO_BUDGET_MAX else 0.0
+        last = self.store.last_automatic_swap(agent_key, auth_scope)
+        return 0.0 if last is None else max(0.0, last + quota_failover.AUTO_MIN_GAP_S - self._now())
 
 
 def _incident(agent: str = "claude", number: int = 1, outgoing: str = "__default__") -> SimpleNamespace:
@@ -422,9 +422,8 @@ def test_take_over_counts_against_the_budget(
     events = _capture_events(monkeypatch)
     service = _Service(tmp_path)
 
-    for number in range(quota_failover.AUTO_BUDGET_MAX):
-        assert asyncio.run(ak.take_over(service, _incident(number=number))) is True
-    assert len(service.store.automatic_swaps("claude", "claude", since=0.0)) == quota_failover.AUTO_BUDGET_MAX
+    assert asyncio.run(ak.take_over(service, _incident(number=1))) is True
+    assert len(service.store.automatic_swaps("claude", "claude", since=0.0)) == 1
     moved = [e for e in events if e["type"] == ak.TAKEOVER_EVENT]
 
     store.set_pane_default("claude", None)

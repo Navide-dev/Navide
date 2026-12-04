@@ -12,8 +12,10 @@ that decides whether credentials move lives here:
   exhaustion lands in the same incident, so a multi-window app switches once.
 - ``candidates`` — a pure ranking over the per-account usage snapshots.
 - ``budget`` — automatic swaps that actually moved credentials, persisted in
-  ``navide.db`` so a backend restart does not reset the 3-per-5h / 10-minute
-  spacing. Manual switches keep their own, separate 60-second rule in
+  ``navide.db`` so a backend restart does not reset the 10-minute spacing.
+  There is no ceiling on how many automatic swaps a window may hold: a run
+  that lands on an exhausted account stops (``chained-exhaustion``) and never
+  switches back, which is what keeps two accounts from bouncing. Manual switches keep their own, separate 60-second rule in
   ``ws_handlers.cli_profiles_set_default``.
 - ``transactions`` — a switch in flight. Hot vendors commit directly under the
   agent's ``switch_lock``; restart vendors go through prepare → ack → commit,
@@ -57,8 +59,6 @@ POLICY_MODES = ("off", "notify", "auto")
 DEFAULT_POLICY_MODE = "notify"
 
 # Automatic swaps only. Persisted; a no-op or a refused switch never counts.
-AUTO_BUDGET_MAX = 3
-AUTO_BUDGET_WINDOW_S = 5 * 3600.0
 AUTO_MIN_GAP_S = 600.0
 
 # How long a window has to answer a prepare (ready / busy / cannot) before the
@@ -857,12 +857,25 @@ def _create_schema(cur: sqlite3.Cursor) -> None:
     )
 
 
+def _create_counted_index(cur: sqlite3.Cursor) -> None:
+    # Only the rows the budget counts (QuotaFailoverStore._COUNTED), newest
+    # last: reading the latest one, or the few inside the 10-minute gap, is an
+    # index seek however long the audit history grows. The WHERE clause must
+    # stay textually the one the queries use, or SQLite will not pick it.
+    cur.execute(
+        "CREATE INDEX quota_failover_switches_counted"
+        " ON quota_failover_switches (agent_key, auth_scope, at)"
+        " WHERE automatic = 1 AND (swapped = 1 OR state = 'swapping')"
+    )
+
+
 class QuotaFailoverStore:
     """Policy (kv) plus the swap audit / budget table in the global database."""
 
     def __init__(self, db: Database) -> None:
         self._db = db
         self._db.migrate(_COMPONENT, 1, _create_schema)
+        self._db.migrate(_COMPONENT, 2, _create_counted_index)
 
     def policy(self) -> dict[str, Any]:
         doc = self._db.kv_get(_POLICY_KV_KEY)
@@ -903,7 +916,7 @@ class QuotaFailoverStore:
     # A row counts against the budget when the credentials moved (swapped=1)
     # OR when the intent was written and nothing came after ("swapping"): the
     # process may have died mid-swap, and a budget that assumed it did not
-    # would let a restart loop around the ceiling.
+    # would let a restart slip past the 10-minute spacing.
     _COUNTED = "(swapped = 1 OR state = 'swapping')"
 
     def automatic_swaps(self, agent_key: str, auth_scope: str, *, since: float) -> list[float]:
@@ -916,14 +929,29 @@ class QuotaFailoverStore:
             ).fetchall()
         return [float(r["at"]) for r in rows]
 
+    _LAST_SWAP_SQL = (
+        "SELECT at FROM quota_failover_switches"
+        f" WHERE agent_key = ? AND auth_scope = ? AND automatic = 1 AND {_COUNTED}"
+        " ORDER BY at DESC LIMIT 1"
+    )
+    _RECENT_SWAPS_SQL = (
+        "SELECT COUNT(*) AS n FROM quota_failover_switches"
+        f" WHERE agent_key = ? AND auth_scope = ? AND automatic = 1 AND {_COUNTED}"
+        " AND at > ?"
+    )
+
     def last_automatic_swap(self, agent_key: str, auth_scope: str) -> float | None:
+        """The latest counted swap: one row off quota_failover_switches_counted."""
         with self._db.transaction() as cur:
-            row = cur.execute(
-                "SELECT MAX(at) AS at FROM quota_failover_switches"
-                f" WHERE agent_key = ? AND auth_scope = ? AND automatic = 1 AND {self._COUNTED}",
-                (agent_key, auth_scope),
-            ).fetchone()
-        return float(row["at"]) if row is not None and row["at"] is not None else None
+            row = cur.execute(self._LAST_SWAP_SQL, (agent_key, auth_scope)).fetchone()
+        return float(row["at"]) if row is not None else None
+
+    def recent_automatic_swaps(self, agent_key: str, auth_scope: str, *, since: float) -> int:
+        """How many counted swaps are newer than ``since`` — an index range
+        over that span only, never the whole history."""
+        with self._db.transaction() as cur:
+            row = cur.execute(self._RECENT_SWAPS_SQL, (agent_key, auth_scope, since)).fetchone()
+        return int(row["n"])
 
     def unreconciled_rows(self) -> list[dict[str, Any]]:
         """Swaps whose bookkeeping never caught up with the live state: the
@@ -1375,19 +1403,15 @@ class QuotaFailoverService:
     def budget(self, agent_key: str, auth_scope: str | None = None) -> dict[str, Any]:
         scope = auth_scope or capability(agent_key)["authScope"]
         now = self._now()
-        used = self.store.automatic_swaps(agent_key, scope, since=now - AUTO_BUDGET_WINDOW_S)
+        # Two index reads, independent of how long the audit history is:
+        # the latest swap (for the gap) and how many fall inside the gap.
         last = self.store.last_automatic_swap(agent_key, scope)
-        next_allowed = 0.0
-        if len(used) >= AUTO_BUDGET_MAX:
-            next_allowed = max(next_allowed, used[0] + AUTO_BUDGET_WINDOW_S)
-        if last is not None:
-            next_allowed = max(next_allowed, last + AUTO_MIN_GAP_S)
+        next_allowed = last + AUTO_MIN_GAP_S if last is not None else 0.0
         return {
             "agentKey": agent_key,
             "authScope": scope,
-            "used": len(used),
-            "limit": AUTO_BUDGET_MAX,
-            "windowSec": int(AUTO_BUDGET_WINDOW_S),
+            # Automatic swaps inside the last minGapSec, not a lifetime count.
+            "used": self.store.recent_automatic_swaps(agent_key, scope, since=now - AUTO_MIN_GAP_S),
             "minGapSec": int(AUTO_MIN_GAP_S),
             "nextAllowedAt": _now_iso(next_allowed) if next_allowed > now else None,
         }
@@ -2194,7 +2218,7 @@ class QuotaFailoverService:
             if retry_after > 0:
                 raise FailoverRefused(
                     "AUTO_BUDGET_EXHAUSTED",
-                    f"automatic switch budget spent; next allowed in {retry_after:.0f}s",
+                    f"automatic switches are spaced; next allowed in {retry_after:.0f}s",
                     {"retryAfter": retry_after, "budget": self.budget(agent_key, auth_scope)},
                 )
         bound_to_candidates = bool(automatic or incident_id)

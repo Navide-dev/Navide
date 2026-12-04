@@ -12333,7 +12333,7 @@ _FAILOVER_UNRECONCILED_FIELDS = (
     "liveSlotId", "reason",
 )
 _FAILOVER_BUDGET_FIELDS = (
-    "agentKey", "authScope", "used", "limit", "windowSec", "minGapSec", "nextAllowedAt",
+    "agentKey", "authScope", "used", "minGapSec", "nextAllowedAt",
 )
 
 
@@ -12358,14 +12358,15 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
     incidents, transactions, recentIncidents, recentTransactions}, plus
     `agent` when a filter was applied.
       - `policy` is the user's setting: "off", "notify" (ask before switching)
-        or "auto" (switch on its own, within the budget).
+        or "auto" (switch on its own, at most once every ten minutes).
       - `auditDegraded` true means the switch record could not be written, and
         automatic switching is stopped until it can.
       - `capabilities` maps a vendor to how its account can be switched
         (`method` "hot" / "restart" / "manual", `supported`).
-      - `budget` maps an account pool to the AUTOMATIC switches it has used in
-        the window ({used, limit, windowSec, minGapSec, nextAllowedAt}).
-        Switches made by hand do not count against it.
+      - `budget` maps an account pool to its AUTOMATIC switches
+        ({used, minGapSec, nextAllowedAt}; `used` counts those in the last
+        minGapSec seconds): there is no cap on how many, only a minimum gap
+        between two. Switches made by hand do not count.
       - `unreconciled` maps a vendor to the swap blocking it
         ({transactionId, fromSlotId, toSlotId, liveSlotId, reason}).
       - `incidents` / `transactions` are what is open now; the `recent*` lists

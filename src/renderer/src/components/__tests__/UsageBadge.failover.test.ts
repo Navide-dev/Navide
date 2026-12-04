@@ -43,7 +43,6 @@ vi.mock('../../composables/useQuotaFailover', async (importOriginal) => {
     useQuotaFailover: () => ({
       state: fo.state,
       capabilityFor: (k: string) => fo.state.value?.capabilities[k],
-      budgetFor: (k: string) => Object.values(fo.state.value?.budget ?? {}).find((b) => b.agentKey === k),
       previewCandidates: fo.previewCandidates,
       setPolicy: fo.setPolicy,
     }),
@@ -71,7 +70,7 @@ function state(mode: FailoverMode, used = 1): FailoverState {
       },
     },
     budget: {
-      claude: { agentKey: 'claude', authScope: 'claude', used, limit: 3, windowSec: 18000, minGapSec: 600, nextAllowedAt: null },
+      claude: { agentKey: 'claude', authScope: 'claude', used, minGapSec: 600, nextAllowedAt: null },
     },
     epochs: {},
     incidents: [],
@@ -139,7 +138,7 @@ describe('UsageBadge ▸ when quota runs out', () => {
     await open(w)
     const select = w.get('.usage-pop-head [data-testid="pop-failover-mode"]')
     expect((select.element as HTMLSelectElement).value).toBe('auto')
-    expect(select.attributes('title')).toBe(i18n.global.t('usage.auto-switch-left', { n: 2 }))
+    expect(select.attributes('title') ?? '').toBe('')
     expect(fo.previewCandidates).toHaveBeenCalledWith('claude')
     const tagged = w.findAll('[data-testid="pop-tag-next"]')
     expect(tagged).toHaveLength(1)
