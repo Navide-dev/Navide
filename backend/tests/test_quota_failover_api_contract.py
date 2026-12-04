@@ -32,7 +32,6 @@ from agent_team_backend.db import Database
 from agent_team_backend.pane_account_history import PaneAccountHistory
 from agent_team_backend.profiles_store import CliProfilesStore
 from agent_team_backend.quota_failover import (
-    AUTO_BUDGET_MAX,
     DEFAULT_SLOT_ID,
     QuotaFailoverService,
 )
@@ -341,7 +340,7 @@ async def test_registry_claude_auto_switches_once_and_budget_counts_one(rig) -> 
 
     state = ok(await call(s, "quota_failover.get_state", {}, msg_id="after"))
     assert state["budget"]["claude"]["used"] == 1
-    assert state["budget"]["claude"]["limit"] == AUTO_BUDGET_MAX
+    assert "limit" not in state["budget"]["claude"] and "windowSec" not in state["budget"]["claude"]
     assert state["epochs"]["claude"] == 1
     (tx,) = state["transactions"]
     assert tx["automatic"] is True and tx["state"] == "committed" and tx["swapped"] is True

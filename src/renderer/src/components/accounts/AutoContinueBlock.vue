@@ -64,11 +64,6 @@ async function loadNext(): Promise<void> {
 }
 watch([() => props.agentKey, mode, supported], () => void loadNext(), { immediate: true })
 
-const left = computed(() => {
-  const b = quotaFailover.budgetFor(props.agentKey)
-  return b ? Math.max(0, b.limit - b.used) : null
-})
-
 // The switch log sits at the bottom of the page (account-switch-log).
 const logCount = ref<number | null>(null)
 onMounted(async () => {
@@ -119,7 +114,6 @@ function queuedText(job: { to: string; paneName?: string; waiting: number }): st
       </span>
       <span v-if="mode === 'notify'" class="ac-note warn" data-testid="auto-continue-note">{{ t('usage.auto-switch-notify-only') }}</span>
       <span v-else-if="mode === 'off'" class="ac-note" data-testid="auto-continue-note">{{ t('usage.auto-switch-off-only') }}</span>
-      <span v-else-if="mode === 'auto' && left !== null" class="ac-note" data-testid="auto-continue-left">{{ t('usage.auto-switch-left', { n: left }) }}</span>
       <span v-if="mode !== 'off'" class="ac-note">{{ t('usage.auto-switch-order') }}</span>
       <button v-if="logCount !== null" type="button" class="ac-link" data-testid="auto-continue-log" @click="openLog">
         {{ t('usage.auto-switch-log', { n: logCount }) }}
