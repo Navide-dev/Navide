@@ -35,3 +35,24 @@ def test_defaults_and_bounds_match() -> None:
     assert eval(_ts_const("EVOLVE_RECLAIM_MAX_MINUTES")) == resource_limits.EVOLVE_RECLAIM_MAX_MINUTES  # noqa: S307 — a literal product
     assert int(_ts_const("STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES")) == resource_limits.STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES
     assert eval(_ts_const("STUCK_CHILD_TIMEOUT_MAX_MINUTES")) == resource_limits.STUCK_CHILD_TIMEOUT_MAX_MINUTES  # noqa: S307 — a literal product
+
+
+def test_file_tree_batch_matches() -> None:
+    assert _ts_const("FILE_TREE_BATCH_KEY") == repr(resource_limits.FILE_TREE_BATCH_KEY)
+    assert int(_ts_const("FILE_TREE_BATCH_DEFAULT")) == resource_limits.FILE_TREE_BATCH_DEFAULT
+
+
+def test_arena_max_matches_the_arena_prefs() -> None:
+    prefs = (Path(__file__).resolve().parents[2] / "src" / "renderer" / "src" / "composables"
+             / "useArenaPrefs.ts").read_text(encoding="utf-8")
+    assert f"ARENA_MAX_CANDIDATES_KEY = {resource_limits.ARENA_MAX_CANDIDATES_KEY!r}" in prefs
+    assert f"ARENA_MAX_CANDIDATES_DEFAULT = {resource_limits.ARENA_MAX_CANDIDATES_DEFAULT}" in prefs
+
+
+def test_zero_means_no_limit_and_junk_reads_the_default() -> None:
+    assert resource_limits.arena_max_candidates({}) == 8
+    assert resource_limits.arena_max_candidates({resource_limits.ARENA_MAX_CANDIDATES_KEY: 0}) is None
+    assert resource_limits.arena_max_candidates({resource_limits.ARENA_MAX_CANDIDATES_KEY: "x"}) == 8
+    assert resource_limits.file_tree_batch_size({}) == 2_000
+    assert resource_limits.file_tree_batch_size({resource_limits.FILE_TREE_BATCH_KEY: 0}) is None
+    assert resource_limits.file_tree_batch_size({resource_limits.FILE_TREE_BATCH_KEY: 500}) == 500

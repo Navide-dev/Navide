@@ -26,6 +26,8 @@ import {
   setEvolveReclaimMinutes,
   setTestMaxWorkers,
   setStuckChildTimeoutMinutes,
+  setFileTreeBatchSize,
+  FILE_TREE_BATCH_DEFAULT,
   setTrackDetached,
   STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES,
   STUCK_CHILD_TIMEOUT_MAX_MINUTES,
@@ -35,6 +37,12 @@ import {
   TEST_MAX_WORKERS_ON_DEFAULT,
   useResourceLimits,
 } from '../../composables/useResourceLimits'
+import {
+  ARENA_MAX_CANDIDATES_DEFAULT,
+  setArenaMaxCandidates,
+  useArenaPrefs,
+} from '../../composables/useArenaPrefs'
+import LimitField from '../LimitField.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingsCard from './SettingsCard.vue'
 import SettingRow from './SettingRow.vue'
@@ -53,7 +61,9 @@ const { t } = useI18n()
 const {
   testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached, deferHeavyJobs,
   memoryReclaim, memoryReclaimIdle, memoryReclaimMax, resourceMonitor, resourceSnapshot, resourceAlerts,
+  fileTreeBatchSize,
 } = useResourceLimits()
+const { arenaMaxCandidates } = useArenaPrefs()
 
 // Memory auto-reclaim: an out-of-range entry is not stored; the field goes back.
 function onMemoryReclaimIdle(event: Event): void {
@@ -459,6 +469,41 @@ function onStuckChildValue(event: Event): void {
           </button>
         </div>
       </div>
+      <SettingRow
+        data-settings-section="limits-file-tree-batch"
+        :title="t('settings.limits.file-tree-batch')"
+        :description="t('settings.limits.file-tree-batch-hint')"
+        fold-description
+      >
+        <template #control>
+          <LimitField
+            :model-value="fileTreeBatchSize"
+            :default-number="FILE_TREE_BATCH_DEFAULT"
+            :min="1"
+            :step="100"
+            :label="t('settings.limits.file-tree-batch')"
+            testid="limit-file-tree-batch"
+            @update:model-value="setFileTreeBatchSize"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-arena-max"
+        :title="t('settings.limits.arena-max')"
+        :description="t('settings.limits.arena-max-hint')"
+        fold-description
+      >
+        <template #control>
+          <LimitField
+            :model-value="arenaMaxCandidates"
+            :default-number="ARENA_MAX_CANDIDATES_DEFAULT"
+            :min="2"
+            :label="t('settings.limits.arena-max')"
+            testid="limit-arena-max"
+            @update:model-value="setArenaMaxCandidates"
+          />
+        </template>
+      </SettingRow>
     </SettingsCard>
   </SettingsSection>
 </template>

@@ -4,6 +4,7 @@
 import { computed, ref, watch } from 'vue'
 import { useDialogFocus } from '../composables/useDialogFocus'
 import {
+  ARENA_SIDE_BY_SIDE,
   arenaDiffLines,
   defaultMixPicks,
   formatElapsed,
@@ -364,7 +365,7 @@ useDialogFocus(root)
                   </span>
                 </li>
               </ul>
-              <div class="cols" :style="{ gridTemplateColumns: `repeat(${run.candidates.length}, minmax(0, 1fr))` }">
+              <div class="cols" :class="{ scroll: run.candidates.length > ARENA_SIDE_BY_SIDE }" :style="{ gridTemplateColumns: `repeat(${run.candidates.length}, ${run.candidates.length > ARENA_SIDE_BY_SIDE ? 'minmax(260px, 1fr)' : 'minmax(0, 1fr)'})` }">
                 <div v-for="c in run.candidates" :key="c.id" class="col" data-testid="arena-diff-col">
                   <div class="col-hdr">{{ c.id }} · {{ c.model || c.agent }}</div>
                   <div v-if="diffs[c.id] === null" class="muted pad">{{ $t('arena.compare.unchanged') }}</div>
@@ -542,6 +543,8 @@ button {
 .dots i { font-style: normal; font-size: 10px; width: 14px; text-align: center; border-radius: 7px; color: var(--text-secondary); opacity: 0.35; }
 .dots i.hit { opacity: 1; background: var(--accent-subtle); color: var(--accent-fg); font-weight: 700; }
 .cols { display: grid; gap: 8px; min-width: 0; }
+/* More models than fit side by side: the columns keep a readable width and scroll. */
+.cols.scroll { overflow-x: auto; }
 .col { min-width: 0; border: 1px solid var(--border-default); border-radius: var(--radius-sm); overflow: hidden; display: flex; flex-direction: column; }
 .col-hdr { padding: 5px 8px; background: var(--bg-subtle); font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--border-default); }
 .pad { padding: 8px; }

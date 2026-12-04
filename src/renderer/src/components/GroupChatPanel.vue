@@ -14,9 +14,13 @@ import { useGroupChats } from '../composables/useGroupChats'
 import { useDialogFocus } from '../composables/useDialogFocus'
 import { planSaveErrorText } from '../lib/planSaveError'
 import GroupChatMessage from './GroupChatMessage.vue'
+import LimitField from './LimitField.vue'
 import {
   USER_SENDER,
   budgetRatio,
+  budgetUsageTitle,
+  GROUP_BUDGET_AUTO,
+  GROUP_BUDGET_DEFAULT_NUMBER,
   completeMention,
   mentionQuery,
   type GroupMemberMode,
@@ -205,7 +209,7 @@ watch(() => store.thread.value.length, async () => {
 })
 
 // ── settings ──
-const budget = ref(50_000)
+const budget = ref(GROUP_BUDGET_AUTO)
 const policy = ref<GroupOfflinePolicy>('free')
 const commanderChoice = ref('')
 watch(() => [chat.value?.id, settingsOpen.value], () => {
@@ -268,7 +272,7 @@ async function removeChat(): Promise<void> {
               <template v-if="chat.quiet"> · {{ t('groupChat.quiet') }}</template>
             </span>
           </div>
-          <div class="gcp-usage" :title="t('groupChat.usage.title', { used: chat.used_last_hour.toLocaleString(), total: chat.budget_per_hour.toLocaleString() })" data-testid="group-chat-usage">
+          <div class="gcp-usage" :title="budgetUsageTitle(t, chat)" data-testid="group-chat-usage">
             <span class="gcp-usage-label">{{ t('groupChat.usage.label', { pct: usagePct }) }}</span>
             <span class="gcp-usage-bar"><span class="gcp-usage-fill" :class="{ high: usagePct >= 80 }" :style="{ width: usagePct + '%' }"></span></span>
           </div>
@@ -298,7 +302,7 @@ async function removeChat(): Promise<void> {
           <div class="gcp-banner-text">
             <span class="gcp-banner-topic" v-truncate>{{ t('groupChat.segment.banner', { topic: segment.topic }) }}</span>
             <span class="gcp-banner-meta">
-              {{ segmentState }} · {{ t('groupChat.segment.round', { round: Math.min(segment.round, segment.max_rounds), max: segment.max_rounds }) }}
+              {{ segmentState }} · {{ segment.max_rounds ? t('groupChat.segment.round', { round: Math.min(segment.round, segment.max_rounds), max: segment.max_rounds }) : t('groupChat.segment.round-open', { round: segment.round }) }}
               · {{ t('groupChat.segment.usage', { pct: segmentPct }) }}
             </span>
           </div>
@@ -333,10 +337,18 @@ async function removeChat(): Promise<void> {
                 <option v-for="m in chat.members" :key="m.pane_id" :value="m.pane_id">{{ m.name || m.pane_id }}</option>
               </select>
             </label>
-            <label class="gcp-field">
+            <div class="gcp-field">
               <span class="gcp-lb">{{ t('groupChat.settings.budget') }}</span>
-              <input v-model.number="budget" type="number" min="1000" step="1000" data-testid="group-chat-settings-budget" />
-            </label>
+              <LimitField
+                v-model="budget"
+                :auto-value="GROUP_BUDGET_AUTO"
+                :default-number="GROUP_BUDGET_DEFAULT_NUMBER"
+                :min="1000"
+                :step="1000"
+                :label="t('groupChat.settings.budget')"
+                testid="group-chat-settings-budget"
+              />
+            </div>
           </div>
           <label class="gcp-field">
             <span class="gcp-lb">{{ t('groupChat.settings.offline') }}</span>

@@ -1158,7 +1158,11 @@
       "resource-snapshot": "危急時留診斷快照",
       "resource-snapshot-hint": "記憶體達到「危急」時，在 app 資料夾的 diagnostics/ 寫一份快照（前 30 名程序、程序與分格對照、swap、負載、排程佇列；不含訊息內容與金鑰），保留最近 10 份。",
       "resource-alerts": "危急時 Telegram 告警",
-      "resource-alerts-hint": "記憶體達到「危急」時，由主 bot 傳訊息告訴你可用記憶體、swap 和佔最多記憶體的 5 個分格，附「回收閒置分格」按鈕（你按了才執行）。每 30 分鐘最多一則。"
+      "resource-alerts-hint": "記憶體達到「危急」時，由主 bot 傳訊息告訴你可用記憶體、swap 和佔最多記憶體的 5 個分格，附「回收閒置分格」按鈕（你按了才執行）。每 30 分鐘最多一則。",
+      "file-tree-batch": "檔案樹每次載入",
+      "file-tree-batch-hint": "資料夾項目很多時，一次載入這麼多項，最下方可以再載入，捲到底也會自動載入。選「不限」會一次全部載入。",
+      "arena-max": "模型擂台最多幾個模型",
+      "arena-max-hint": "同時比較或同時提問時最多幾個模型。每個模型會開一個分格。"
     },
     "search": {
       "placeholder": "搜尋設定…",
@@ -12841,7 +12845,8 @@
       "estimate-budget": "最多花費：全部到上限共 US$ {total}。",
       "starting": "啟動中…",
       "go": "開始比較",
-      "failed": "無法發起比較。"
+      "failed": "無法發起比較。",
+      "models-min": "參賽模型（至少 {min} 個）"
     },
     "kickoff": {
       "check": "完成後請執行 `{cmd}`，並回報是否通過。"
@@ -13055,7 +13060,8 @@
         "new-pane": "開一個新分格（或你選的分格），以題目和這份答案開場。",
         "plan": "在這個工作區建立一份草稿 plan，內容是題目和這份答案。",
         "code-arena": "打開模型擂台，用題目和這份答案當作任務。"
-      }
+      },
+      "answerers-min": "回答者（至少 {min} 個）"
     }
   },
   "remoteDevcontainer": {
@@ -13493,7 +13499,8 @@
     "quiet": "已安靜",
     "usage": {
       "label": "用量 {pct}%",
-      "title": "本小時已用 {used}／{total} tokens"
+      "title": "本小時已用 {used}／{total} tokens",
+      "title-unlimited": "本小時已用 {used} tokens，不限預算"
     },
     "segment": {
       "tag": "主持中",
@@ -13509,7 +13516,8 @@
       "lines": "{count} 則發言",
       "conclusion": "結論",
       "save-plan": "存成 plan",
-      "saved": "已存成 plan：{path}（可在 Plan 視圖打開）"
+      "saved": "已存成 plan：{path}（可在 Plan 視圖打開）",
+      "round-open": "第 {round} 輪"
     },
     "panel": {
       "members": "{count} 位成員",
@@ -13566,5 +13574,14 @@
       "cancel": "取消",
       "submit": "建立"
     }
+  },
+  "limitField": {
+    "auto": "自動",
+    "number": "指定數字",
+    "unlimited": "不限"
+  },
+  "explorer": {
+    "load-more": "再載入（還有 {n} 項）",
+    "loading-more": "正在載入"
   }
 }

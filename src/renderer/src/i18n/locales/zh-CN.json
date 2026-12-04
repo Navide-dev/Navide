@@ -1158,7 +1158,11 @@
       "resource-snapshot": "危急时留诊断快照",
       "resource-snapshot-hint": "内存达到“危急”时，在 app 数据文件夹的 diagnostics/ 写一份快照（前 30 名进程、进程与分格对照、swap、负载、计划任务队列；不含消息内容与密钥），保留最近 10 份。",
       "resource-alerts": "危急时 Telegram 告警",
-      "resource-alerts-hint": "内存达到“危急”时，由主 bot 发消息告诉你可用内存、swap 和占用内存最多的 5 个分格，附“回收闲置分格”按钮（你点了才执行）。每 30 分钟最多一条。"
+      "resource-alerts-hint": "内存达到“危急”时，由主 bot 发消息告诉你可用内存、swap 和占用内存最多的 5 个分格，附“回收闲置分格”按钮（你点了才执行）。每 30 分钟最多一条。",
+      "file-tree-batch": "文件树每次加载",
+      "file-tree-batch-hint": "文件夹项目很多时，一次加载这么多项，最下方可以再加载，滚到底也会自动加载。选“不限”会一次全部加载。",
+      "arena-max": "模型擂台最多几个模型",
+      "arena-max-hint": "同时比较或同时提问时最多几个模型。每个模型会开一个窗格。"
     },
     "search": {
       "placeholder": "搜索设置…",
@@ -12841,7 +12845,8 @@
       "estimate-budget": "最多花费：全部到上限共 US$ {total}。",
       "starting": "启动中…",
       "go": "开始比较",
-      "failed": "无法发起比较。"
+      "failed": "无法发起比较。",
+      "models-min": "参赛模型（至少 {min} 个）"
     },
     "kickoff": {
       "check": "完成后请运行 `{cmd}`，并报告是否通过。"
@@ -13055,7 +13060,8 @@
         "new-pane": "打开一个新窗格（或你选的窗格），以题目和这份答案开场。",
         "plan": "在这个工作区创建一份草稿 plan，内容是题目和这份答案。",
         "code-arena": "打开模型擂台，用题目和这份答案作为任务。"
-      }
+      },
+      "answerers-min": "回答者（至少 {min} 个）"
     }
   },
   "remoteDevcontainer": {
@@ -13493,7 +13499,8 @@
     "quiet": "已安静",
     "usage": {
       "label": "用量 {pct}%",
-      "title": "本小时已用 {used}／{total} tokens"
+      "title": "本小时已用 {used}／{total} tokens",
+      "title-unlimited": "本小时已用 {used} tokens，不限预算"
     },
     "segment": {
       "tag": "主持中",
@@ -13509,7 +13516,8 @@
       "lines": "{count} 条发言",
       "conclusion": "结论",
       "save-plan": "存成 plan",
-      "saved": "已存成 plan：{path}（可在 Plan 视图打开）"
+      "saved": "已存成 plan：{path}（可在 Plan 视图打开）",
+      "round-open": "第 {round} 轮"
     },
     "panel": {
       "members": "{count} 位成员",
@@ -13566,5 +13574,14 @@
       "cancel": "取消",
       "submit": "创建"
     }
+  },
+  "limitField": {
+    "auto": "自动",
+    "number": "指定数字",
+    "unlimited": "不限"
+  },
+  "explorer": {
+    "load-more": "再加载（还有 {n} 项）",
+    "loading-more": "正在加载"
   }
 }

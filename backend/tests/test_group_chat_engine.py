@@ -692,3 +692,71 @@ async def test_the_window_sees_the_order_under_current_pane_ids(engine, fake):
     fake.aliases["p2"] = "p2b"
     view = await engine.view(cid)
     assert view["segment"]["order"] == ["p2b", "p3"]
+
+
+# ── limits the user sets (plan_054cc6 B6) ──
+
+async def test_an_unlimited_budget_never_holds_messages_back(engine, fake):
+    cid = chat(engine, budget_per_hour=0)
+    engine.store.record_delivery(cid, "p1", 50_000_000, now=int(fake.now))
+    await engine.post_user(cid, "hello")
+    await settle()
+    assert sorted(p for p, _ in fake.sent) == ["p1", "p2", "p3"]
+    assert not any(e["type"] == "group_chat.budget_spent" for e in fake.events)
+    assert not any("80%" in m.text for m in engine.store.messages(cid) if m.kind == "system")
+    assert (await engine.view(cid))["budget_effective"] == 0
+
+
+async def test_the_auto_budget_is_sized_from_the_members(engine, fake):
+    cid = chat(engine)  # new chats start on auto
+    assert (await engine.view(cid))["budget_effective"] == 75_000
+    # 60,000 is past the old fixed 50,000 but under auto's 75,000 for three members.
+    engine.store.record_delivery(cid, "p1", 50_000, now=int(fake.now))
+    await engine.post_user(cid, "hello")
+    await settle()
+    assert sorted(p for p, _ in fake.sent) == ["p1", "p2", "p3"]
+    assert not any(e["type"] == "group_chat.budget_spent" for e in fake.events)
+
+
+async def test_no_round_limit_goes_past_twenty_rounds(engine, fake):
+    cid = led(engine, budget_per_hour=0, max_rounds=0)
+    seg = await engine.start_segment(cid, "p1", topic="t", order=["beta", "gamma"], reason="r")
+    assert seg.max_rounds == 0 and seg.budget_tokens == 0
+    await settle()
+    for i in range(25):
+        await engine.say(cid, "p2", f"beta point {i}")
+        await engine.say(cid, "p3", f"gamma point {i}")
+        await settle()
+    seg = engine.store.active_segment(cid)
+    assert seg.state == "active" and seg.round == 26
+    assert "（第 26 輪，" in fake.to("p2")[-1]
+
+
+async def test_a_whole_round_of_passes_converges_early(engine, fake):
+    cid = led(engine, max_rounds=0)
+    await engine.start_segment(cid, "p1", topic="t", order=["beta", "gamma"], reason="r")
+    await settle()
+    await engine.say(cid, "p2", "my view")
+    await engine.pass_(cid, "p3")
+    await settle()
+    assert engine.store.active_segment(cid).state == "active"  # beta still added something
+    await engine.say(cid, "p2", "one more point")
+    await settle()
+    # Everyone in the order passes one after another: nothing new is coming.
+    await engine.pass_(cid, "p3")
+    await engine.pass_(cid, "p2")
+    await settle()
+    assert engine.store.active_segment(cid).state == "closing"
+    assert any("整輪都沒有新內容" in x.text for x in engine.store.messages(cid) if x.kind == "moderation")
+
+
+async def test_a_round_limit_still_converges_when_set(engine, fake):
+    cid = led(engine, max_rounds=2)
+    await engine.start_segment(cid, "p1", topic="t", order=["beta", "gamma"], reason="r")
+    await settle()
+    for i in range(2):
+        await engine.say(cid, "p2", f"b{i}")
+        await engine.say(cid, "p3", f"g{i}")
+        await settle()
+    assert engine.store.active_segment(cid).state == "closing"
+    assert any("已進行 2 輪" in x.text for x in engine.store.messages(cid) if x.kind == "moderation")

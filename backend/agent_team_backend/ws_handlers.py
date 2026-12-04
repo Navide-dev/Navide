@@ -1052,7 +1052,7 @@ async def editor_complete(session: "Session", msg_id: str, msg_type: str, payloa
 # loop and stall every other in-flight request on the connection.
 @handler("fs.list_dir")
 async def fs_list_dir(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from . import app
+    from . import app, resource_limits
 
     mode = payload.get("mode", "display")
     if mode not in ("display", "discovery"):
@@ -1067,7 +1067,14 @@ async def fs_list_dir(session: "Session", msg_id: str, msg_type: str, payload: d
     # place before the scan below reports the tree it is watching.
     await asyncio.to_thread(app._watch_plans_workspace, ws_path, rel)
     show_hidden = bool(payload.get("show_hidden", False))
-    result = await asyncio.to_thread(app.fs_service.list_dir, ws_path, rel, show_hidden=show_hidden, mode=mode)
+    try:
+        offset = max(0, int(payload.get("offset") or 0))
+    except (TypeError, ValueError):
+        offset = 0
+    # Entries per batch: Settings → file tree (0 there lists a folder whole).
+    batch = resource_limits.file_tree_batch_size(resource_limits.current())
+    result = await asyncio.to_thread(app.fs_service.list_dir, ws_path, rel, show_hidden=show_hidden, mode=mode,
+                                     offset=offset, batch=batch)
     await session.send_json(make_response(msg_id, msg_type, result))
 
 

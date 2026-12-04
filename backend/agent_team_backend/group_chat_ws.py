@@ -23,7 +23,9 @@ import logging
 from typing import Any
 
 from .group_chat_engine import GroupChatEngine, Seams
-from .group_chat_store import GroupChatInvalid, GroupChatNotFound, GroupChatStore
+from .group_chat_store import (
+    DEFAULT_BUDGET_PER_HOUR, DEFAULT_MAX_ROUNDS, GroupChatInvalid, GroupChatNotFound, GroupChatStore,
+)
 from .ipc import make_error, make_event, make_response
 
 log = logging.getLogger("agent_team_backend.group_chat_ws")
@@ -225,8 +227,8 @@ async def group_chat_create(session: Any, msg_id: str, msg_type: str, payload: d
         chat = await asyncio.to_thread(
             eng.store.create, name=str(payload.get("name") or ""), members=members,
             workspace=str(payload.get("workspace") or ""), commander_kind=kind, commander_ref=ref,
-            budget_per_hour=payload.get("budget_per_hour") or 50_000,
-            max_rounds=payload.get("max_rounds") or 3,
+            budget_per_hour=payload.get("budget_per_hour", DEFAULT_BUDGET_PER_HOUR),
+            max_rounds=payload.get("max_rounds", DEFAULT_MAX_ROUNDS),
             offline_policy=str(payload.get("offline_policy") or "free"),
             summary_writer=str(payload.get("summary_writer") or ""),
         )

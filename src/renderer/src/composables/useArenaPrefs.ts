@@ -49,6 +49,29 @@ export function setMultiAnswerEnabled(on: boolean): void {
   settingsSet(MULTI_ANSWER_KEY, on)
 }
 
+// How many models one run may line up (code arena and Ask several alike).
+// 0 is no limit. Shared with the backend (resource_limits.ARENA_MAX_CANDIDATES_KEY),
+// which checks it again when a run starts.
+export const ARENA_MAX_CANDIDATES_KEY = 'agentTeam.limits.arenaMaxCandidates'
+export const ARENA_MAX_CANDIDATES_DEFAULT = 8
+
+function loadMax(): number {
+  const raw = settingsGet<number>(ARENA_MAX_CANDIDATES_KEY, ARENA_MAX_CANDIDATES_DEFAULT)
+  return Number.isInteger(raw) && raw >= 0 ? raw : ARENA_MAX_CANDIDATES_DEFAULT
+}
+
+const arenaMaxCandidates = ref<number>(loadMax())
+
+onSettingsChanged((keys) => {
+  if (keys.includes(ARENA_MAX_CANDIDATES_KEY)) arenaMaxCandidates.value = loadMax()
+})
+
+export function setArenaMaxCandidates(n: number): void {
+  if (!Number.isInteger(n) || n < 0 || arenaMaxCandidates.value === n) return
+  arenaMaxCandidates.value = n
+  settingsSet(ARENA_MAX_CANDIDATES_KEY, n)
+}
+
 export function useArenaPrefs() {
-  return { arenaEnabled, multiAnswerEnabled }
+  return { arenaEnabled, multiAnswerEnabled, arenaMaxCandidates }
 }

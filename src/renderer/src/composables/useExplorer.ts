@@ -14,6 +14,9 @@ interface ListDirResult {
   ok: boolean
   entries?: FsEntry[]
   truncated?: boolean
+  /** The folder has more: ask again from here for the next batch. */
+  next_offset?: number
+  total?: number
   error?: string
 }
 
@@ -21,7 +24,17 @@ interface FetchDirResult {
   ok: boolean
   entries: FsEntry[]
   truncated: boolean
+  nextOffset: number
+  total: number
   error: string
+}
+
+/** A folder listed in batches that has more to load. */
+export interface DirMore {
+  /** Where the next batch starts. */
+  next: number
+  /** Entries in the folder. */
+  total: number
 }
 
 const SHOW_HIDDEN_KEY = 'agentTeam.explorerShowHidden'
@@ -52,6 +65,8 @@ export function useExplorer(
   const error = ref('')
   /** Dirs whose last listing was capped by the backend (`truncated: true`). */
   const truncatedDirs = ref<Set<string>>(new Set())
+  /** Dirs listed in batches with more to load (`next_offset`). */
+  const moreDirs = ref<Map<string, DirMore>>(new Map())
   /** Per-dir load errors so a failed expand is visible instead of rendering empty. */
   const dirErrors = ref<Map<string, string>>(new Map())
 
@@ -70,26 +85,39 @@ export function useExplorer(
     return workspacePath.value || ''
   }
 
-  async function fetchDir(rel: string): Promise<FetchDirResult> {
+  async function fetchDir(rel: string, offset = 0): Promise<FetchDirResult> {
+    const failed = (msg: string): FetchDirResult => {
+      error.value = msg
+      return { ok: false, entries: [], truncated: false, nextOffset: 0, total: 0, error: msg }
+    }
     try {
       const resp = await backend.send<ListDirResult>('fs.list_dir', {
         workspace_path: ws(),
         rel_path: rel,
         show_hidden: showHidden.value,
+        ...(offset ? { offset } : {}),
       })
       const payload = resp.payload
-      if (!payload?.ok) {
-        const msg = payload?.error || resp.error?.message || 'failed to list directory'
-        error.value = msg
-        return { ok: false, entries: [], truncated: false, error: msg }
-      }
+      if (!payload?.ok) return failed(payload?.error || resp.error?.message || 'failed to list directory')
       error.value = ''
-      return { ok: true, entries: payload.entries ?? [], truncated: !!payload.truncated, error: '' }
+      return {
+        ok: true,
+        entries: payload.entries ?? [],
+        truncated: !!payload.truncated,
+        nextOffset: payload.next_offset ?? 0,
+        total: payload.total ?? 0,
+        error: '',
+      }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'failed to list directory'
-      error.value = msg
-      return { ok: false, entries: [], truncated: false, error: msg }
+      return failed(err instanceof Error ? err.message : 'failed to list directory')
     }
+  }
+
+  function setMore(rel: string, res: FetchDirResult): void {
+    const more = new Map(moreDirs.value)
+    if (res.nextOffset > 0) more.set(rel, { next: res.nextOffset, total: res.total })
+    else more.delete(rel)
+    moreDirs.value = more
   }
 
   /** Load (and cache) the children of `rel`. Returns the cached list. */
@@ -97,8 +125,18 @@ export function useExplorer(
     const currentWs = ws()
     if (!currentWs) return []
     loadingDirs.value = new Set(loadingDirs.value).add(rel)
+    // A refresh keeps every batch already loaded, so the tree does not shrink.
+    const loadedUpTo = moreDirs.value.get(rel)?.next ?? 0
     try {
       const res = await fetchDir(rel)
+      while (res.ok && res.nextOffset > 0 && res.nextOffset < loadedUpTo && ws() === currentWs) {
+        const page = await fetchDir(rel, res.nextOffset)
+        if (!page.ok) break
+        res.entries = [...res.entries, ...page.entries]
+        res.nextOffset = page.nextOffset
+        res.total = page.total
+        res.truncated = page.truncated
+      }
       // Discard results if the workspace changed while the request was in flight.
       if (ws() !== currentWs) return res.entries
       if (!res.ok) {
@@ -119,10 +157,33 @@ export function useExplorer(
       if (res.truncated) trunc.add(rel)
       else trunc.delete(rel)
       truncatedDirs.value = trunc
+      setMore(rel, res)
       const next = new Map(childrenCache.value)
       next.set(rel, res.entries)
       childrenCache.value = next
       return res.entries
+    } finally {
+      const s = new Set(loadingDirs.value)
+      s.delete(rel)
+      loadingDirs.value = s
+    }
+  }
+
+  /** Append the next batch of a folder listed in batches. */
+  async function loadMore(rel: string): Promise<void> {
+    const currentWs = ws()
+    const more = moreDirs.value.get(rel)
+    if (!currentWs || !more || loadingDirs.value.has(rel)) return
+    loadingDirs.value = new Set(loadingDirs.value).add(rel)
+    try {
+      const res = await fetchDir(rel, more.next)
+      if (ws() !== currentWs || !res.ok) return
+      const have = childrenCache.value.get(rel) ?? []
+      const seen = new Set(have.map((e) => e.rel_path))
+      const next = new Map(childrenCache.value)
+      next.set(rel, [...have, ...res.entries.filter((e) => !seen.has(e.rel_path))])
+      childrenCache.value = next
+      setMore(rel, res)
     } finally {
       const s = new Set(loadingDirs.value)
       s.delete(rel)
@@ -185,6 +246,7 @@ export function useExplorer(
     childrenCache.value = cache
     loadingDirs.value = new Set([...loadingDirs.value].filter((k) => !matches(k)))
     truncatedDirs.value = new Set([...truncatedDirs.value].filter((k) => !matches(k)))
+    moreDirs.value = new Map([...moreDirs.value].filter(([k]) => !matches(k)))
     dirErrors.value = new Map([...dirErrors.value].filter(([k]) => !matches(k)))
   }
 
@@ -245,6 +307,7 @@ export function useExplorer(
     expanded.value = new Set()
     error.value = ''
     truncatedDirs.value = new Set()
+    moreDirs.value = new Map()
     dirErrors.value = new Map()
   })
 
@@ -254,10 +317,12 @@ export function useExplorer(
     showHidden,
     error,
     truncatedDirs,
+    moreDirs,
     dirErrors,
     isExpanded,
     isLoading,
     loadDir,
+    loadMore,
     toggleDir,
     reloadAll,
     refreshVisible,
