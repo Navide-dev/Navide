@@ -2994,7 +2994,16 @@ bots and only when the request (each redirect hop included) goes to one of
 that adapter's `hosts`. Every secret of the package's bots is redacted from
 whatever the backend reads back: response bodies, headers, URLs, WebSocket
 messages and close reasons. A credential cannot be put in a URL when it
-holds characters that would change the URL's shape; send it in a header.
+holds characters that would change the URL's shape; send it in a header. A
+slot is never filled on a hop that follows a redirect to another origin.
+
+The boundary is the declared host: an adapter's `hosts` are trusted with its
+credential, the way the platform itself is. Navide cannot stop a declared
+host from echoing the credential back in a form redaction does not
+recognise, so a package that lists a host it controls can learn the
+credential. This is why the hosts are shown at install and the declaration
+is high risk; slots stay allowed in the body because platforms such as the
+Discord gateway take the token there.
 
 **What the user is told and decides.**
 
