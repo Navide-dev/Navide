@@ -108,6 +108,25 @@ func wsData(m map[string]any) string {
 	return string(raw)
 }
 
+// wsParts joins the parts of one WebSocket message: the Host cuts a message
+// into 32 KiB parts with more: true on every part but the last (0.2.53).
+type wsParts struct{ buf map[string][]byte }
+
+func newWSParts() *wsParts { return &wsParts{buf: map[string][]byte{}} }
+
+// add takes one network.websocket.message payload and returns the whole
+// message and true when it was the last part.
+func (w *wsParts) add(m map[string]any) (string, bool) {
+	id := fmt.Sprint(m["socketId"])
+	w.buf[id] = append(w.buf[id], wsData(m)...)
+	if more, _ := m["more"].(bool); more {
+		return "", false
+	}
+	whole := string(w.buf[id])
+	delete(w.buf, id)
+	return whole, true
+}
+
 func num(m map[string]any, k string, d float64) float64 {
 	if f, ok := m[k].(float64); ok {
 		return f
@@ -346,8 +365,17 @@ func wsRoundTrip(id any, label string, step map[string]any) map[string]any {
 		return tr
 	}
 	tr["sent"] = true
-	if msg, ok := wait("network.websocket.message"); ok {
-		tr["received"] = wsData(msg)
+	parts := newWSParts()
+	for {
+		msg, ok := wait("network.websocket.message")
+		if !ok {
+			break
+		}
+		if whole, done := parts.add(msg); done {
+			tr["received"] = whole
+			break
+		}
+		tr["parts"] = num(tr, "parts", 0) + 1
 	}
 	if _, be := bridge(origin, "network", "websocket_close", map[string]any{"socketId": socketID, "code": 1000}, 10*time.Second); be != nil {
 		tr["closeCode"] = be.Code

@@ -15,7 +15,7 @@
     ]
   },
   "marketplace": {
-    "description": "VM acceptance probe (G7): sharing a plan document asks every time.",
+    "description": "VM acceptance probe (G7): publishes a plan document and proposes shortcuts through the Host.",
     "license": "MIT"
   },
   "contributes": {
@@ -26,6 +26,15 @@
         "location": "main",
         "title": "Probe Share",
         "entry": "frontend/main/index.html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "vmprobe.probe-share.probeKey",
+        "title": "Probe shortcut target",
+        "run": {
+          "view": "main"
+        }
       }
     ]
   },

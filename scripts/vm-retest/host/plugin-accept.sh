@@ -16,7 +16,7 @@ p="${1:-}"; kit="${2:-}"; out="${3:-}"; need_any_platform "$p"
 [ -f "$kit/build-report.json" ] && [ -n "$out" ] || die "usage: plugin-accept.sh <linux|windows|macos> <kit dir with build-report.json> <out dir> [phase ...]"
 shift 3
 phases=("$@")
-[ ${#phases[@]} -gt 0 ] || phases=(setup install sandbox lifetime network crash regress p1 errpanel channel gitcreds share browserport aidispatch watchdog crashcpu stop)
+[ ${#phases[@]} -gt 0 ] || phases=(setup install sandbox lifetime network crash regress p1 errpanel channel gitcreds share keys browserport aidispatch watchdog crashcpu stop)
 mkdir -p "$out/$p"
 
 g() {  # run one driver phase in the guest; the driver's own exit code is the phase's
