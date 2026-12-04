@@ -96,6 +96,8 @@ interface Props {
   restoring?: boolean
   /** Runtime-only LOOP badge state — lit after the loop prompt was injected. */
   loopActive?: boolean
+  /** Inter-CLI messages still waiting to be delivered to this pane. */
+  queuedMessages?: number
   /** Epoch ms of the scheduled session-limit auto-resume; set while the loop
    *  is paused waiting for the CLI quota to reset. */
   loopWaitUntil?: number | null
@@ -1314,6 +1316,13 @@ onMounted(() => {
           @click.stop="openLoginCard(true)"
         >{{ $t('remoteDevcontainer.badge', { host: remote.host, container: remote.container }) }}</span>
         <span v-if="isCommander" class="commander-inline" :title="$t('pane.terminal.commander-tooltip')">{{ $t('label.manager-badge') }}</span>
+        <span
+          v-if="queuedMessages"
+          v-truncate
+          class="queued-inline"
+          data-testid="queued-messages"
+          :title="$t('pane.terminal.queued-messages-title')"
+        >{{ $t('pane.terminal.queued-messages', { n: queuedMessages }) }}</span>
         <template v-if="!agentView">
         <span
           v-if="loopActive"
@@ -2119,6 +2128,16 @@ onMounted(() => {
   border-radius: 999px;
   padding: 1px 6px;
   letter-spacing: 0.2px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.queued-inline {
+  font-size: var(--font-3xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  padding: 1px 6px;
   white-space: nowrap;
   flex-shrink: 0;
 }

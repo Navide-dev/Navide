@@ -2567,7 +2567,7 @@ async def _send_to_group(
     carries no group id — so the recipient set is asked of the window that owns
     the sender, and each recipient is then delivered to through the ordinary
     single-message path. That is what keeps a broadcast's per-recipient
-    rate-limit budget, idle hold and delivery report identical to a direct send.
+    loop guard, idle hold and delivery report identical to a direct send.
     """
     from agent_team_backend import agent_messaging
 
@@ -2760,11 +2760,11 @@ async def _dispatch_delivery(
                 "from_agent_key": sender.agent_key if sender else "",
                 "cross_workspace": cross_workspace,
                 "content": text,
-                # The frontend applies the per-pair rate limit when it sends;
-                # a message that entered here never passed through that, so the
-                # receiving window has to apply it instead. Without this, two
+                # The frontend runs its ping-pong loop guard when it sends; a
+                # message that entered here never passed through that, so the
+                # receiving window has to run it instead. Without this, two
                 # agents replying to each other through cli_send have no loop
-                # guard at all. A chat channel is a person typing, capped by the
+                # guard at all. The field name predates the guard. A chat channel is a person typing, capped by the
                 # channel layer instead (channels/manager.py CHAT_RATE_MAX).
                 "rate_limit": origin != "channel",
                 # Only present for a reply — see the docstring.
@@ -2865,7 +2865,7 @@ async def cli_send(
     The answer is a different shape — {ok, broadcast, group_id, delivered_to,
     recipients: [{name, pane_id, msg_key, accepted, reason?}]} — with ONE
     msg_key per recipient, because each is an ordinary independent message:
-    its own rate-limit budget, its own idle hold, its own delivery report. Pass
+    its own loop-guard check, its own idle hold, its own delivery report. Pass
     each key to cli_check_message separately; `wait_for_delivery_s` does not
     apply to a broadcast and is ignored. An empty `recipients` means your group
     has nobody else in it — not a failure.
@@ -3580,9 +3580,9 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
                       someone using the Messages panel. Nothing went wrong and
                       nothing is waiting; resend only if you still mean it.
 
-    `reason` values come from the receiving window: "rate-limit" (too many
-    messages between the same pair too quickly), "queue-full" (the target's
-    pending-message queue is at its cap), "inject-failed" (typing it into the
+    `reason` values come from the receiving window: "loop-paused" (you and
+    the target kept sending each other the same messages, so repeats between
+    you are held for a few minutes; send something new, or wait), "inject-failed" (typing it into the
     pane did not take), "pane-closed" (the target went away before delivery),
     "no-report" (the delivery attempt never reported an outcome). Two reasons
     do NOT mean something went wrong: "read" pairs with "delivered" and means
@@ -4543,6 +4543,8 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
     {status, buffer, logPath?, awaitingKind?, kickoff?, agentLabel?, model?,
     effort?, profileId?, loginExpired?, usageLimitUntil?} straight from the
     renderer; it is omitted (not a failure) when the window does not reply.
+    `ui.queuedMessages` is how many messages are waiting to be typed into the
+    pane: there is no cap, every message waits its turn, one per turn.
     `mcp: "never-connected"` appears when the pane's CLI has been up for
     three minutes without once reaching Navide's tool server, so its Navide
     tools are missing; `mcp: "disconnected"` when it was connected, lost the

@@ -14445,7 +14445,7 @@ async def agent_msg_push(
     """Hand an envelope to a pane's push channel instead of typing it in.
 
     The window that owns the pane decides whether to push — it holds the queue,
-    the rate limit and the idle gate — so this only performs the transport and
+    the loop guard and the idle gate — so this only performs the transport and
     reports whether it landed. A `false` answer is not a failed message: the
     caller retries the same envelope over the PTY, which is what every pane did
     before it had a channel at all.

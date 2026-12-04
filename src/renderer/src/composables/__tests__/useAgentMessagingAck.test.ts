@@ -3,7 +3,6 @@ import {
   useAgentMessaging,
   _resetMessagingForTest,
   ACK_REASON,
-  RATE_LIMIT_MAX,
   type MessageReason,
   type MessagingDeps,
 } from '../useAgentMessaging'
@@ -57,15 +56,11 @@ describe('useAgentMessaging — ack messages', () => {
     expect(delivered).toEqual([])
   })
 
-  it('spends the pair rate-limit budget like any other send', () => {
-    for (let i = 0; i < RATE_LIMIT_MAX; i++) {
-      expect(m.sendMessage('claude-1', 'codex-1', `ack ${i}`, { kind: 'ack' }).status).toBe(
-        'delivered',
-      )
+  it('is never loop-guarded: acks the recipient never sees cannot provoke an answer', () => {
+    for (let i = 0; i < 10; i++) {
+      expect(m.sendMessage('claude-1', 'codex-1', 'got it', { kind: 'ack' }).status).toBe('delivered')
+      expect(m.sendMessage('codex-1', 'claude-1', 'got it', { kind: 'ack' }).status).toBe('delivered')
     }
-    const over = m.sendMessage('claude-1', 'codex-1', 'one too many', { kind: 'ack' })
-    expect(over.status).toBe('failed')
-    expect(over.reason?.key).toBe('rate-limit')
     expect(m.queuedCountFor('p2')).toBe(0)
   })
 

@@ -3524,7 +3524,7 @@ function onTurnCompleteForMessaging(paneId: string, text: string, timestamp: str
 
 // ── Agent-initiated pane spawning (SPAWN blocks) ────────────────────────────
 /** Feedback to the requesting pane, as a system notice: the ordinary messaging
- *  queue (idle gate, delivery log, Navide's own rate-limit pair) carrying text
+ *  queue (idle gate, delivery log; never loop-guarded) carrying text
  *  that is injected verbatim. Identical treatment to a delivery-failure notice,
  *  and for the same reason — an envelope would announce a sender named Navide
  *  and ask for a reply to a handle nothing can address. */
@@ -4793,6 +4793,13 @@ onMounted(() => {
       backend
         .send('agent_msg.hold_update', { msg_key: msgKey, hold: hold ?? null })
         .catch(() => { /* an MCP caller just sees the message as queued */ })
+    },
+    notifyLoopPaused: (a, b, minutes) => {
+      const title = i18n.global.t('msg.loop-paused-title')
+      const body = i18n.global.t('msg.loop-paused-body', { a, b, minutes })
+      notifyRestore.toast(`${title} — ${body}`, { type: 'info' })
+      const paneId = messaging.paneIdOf(b) ?? messaging.paneIdOf(a)
+      if (paneId) sysNotify.notifyPaneState(paneId, 'attention', title, body)
     },
     persistAppend: msgLog.persistAppend,
     persistUpdate: msgLog.persistUpdate,
@@ -13241,7 +13248,7 @@ registerCommand('ui.pane.getStatus', (args) => {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw new Error(`ui.pane.getStatus: pane "${paneId}" not found`)
   const ref = paneRefs[paneId]
-  const reply = buildPaneStatusReply(
+  const status = buildPaneStatusReply(
     pane,
     ref
       ? {
@@ -13253,6 +13260,8 @@ registerCommand('ui.pane.getStatus', (args) => {
         }
       : null,
   )
+  // Messages still waiting to be typed into this pane (cli_get_status `ui`).
+  const reply = { ...status, queuedMessages: messaging.queuedCountFor(paneId) }
   // What the pane is waiting on, for the chat-channel permission relay.
   const screen = !pane.isLogin && ref?.displayStatus === 'awaiting' ? (ref.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '' : ''
   if (!screen.trim()) return reply
@@ -19402,8 +19411,8 @@ backend.on('agent_msg.deliver', (raw) => {
     fromAgent: ev.from_agent_key,
     content: ev.content,
     remoteWorkspace: ev.from_workspace_path,
-    // Senders that bypassed sendMessage (the MCP tools) carry no rate-limit
-    // accounting of their own.
+    // Senders that bypassed sendMessage (the MCP tools) were never run past the
+    // ping-pong loop guard; the wire name predates it.
     rateLimit: !!ev.rate_limit,
     // Set when this message answers one this window sent; an id we never handed
     // out (or an older backend that drops the field) leaves the row unlinked.
@@ -19415,8 +19424,6 @@ backend.on('agent_msg.deliver', (raw) => {
     // An MCP caller with no pane: a MSG reply to it would bounce (hasReplyRoute).
     noReplyRoute: !hasReplyRoute(ev),
     ...(ev.submit === false ? { prefill: true } : {}),
-    // A chat line past the queue cap waits in overflow instead of failing.
-    ...(ev.origin === 'channel' ? { overflow: true } : {}),
   })
   if (!accepted) return
   // Say where the instruction came from — another machine, a chat channel or
@@ -28519,6 +28526,7 @@ function paneIsCommander(p: ActivePane): boolean {
           :mention-candidates="mentionCandidatesFor"
           @mention-pick="rememberMentionPick"
           :loop-active="p.loopActive"
+          :queued-messages="messaging.queuedCounts.value[p.id] ?? 0"
           :loop-wait-until="p.loopWaitUntil"
           :loop-estimate-reset-at="p.loopEstimateResetAt"
           :loop-estimate-weekly="p.loopEstimateWeekly"

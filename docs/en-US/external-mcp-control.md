@@ -145,9 +145,9 @@ group ID below with values returned for the target workspace:
 other agent read it. `cli_check_message` closes that loop: `status` is
 `queued` (broadcast, no window has reported back — a message held for a busy
 pane stays here until it is actually injected), `delivered`, or `failed`.
-On `failed`, `reason` is the receiving window's verdict: `rate-limit` (too
-many messages between the same pair too quickly), `queue-full` (the target's
-pending-message queue is at its cap), `inject-failed` (typing it into the
+On `failed`, `reason` is the receiving window's verdict: `loop-paused` (the
+two panes kept sending each other the same messages, so repeats between them
+are held for a few minutes), `inject-failed` (typing it into the
 pane did not take), `pane-closed` (the target went away before delivery), or
 `no-report` (the attempt never reported an outcome).
 
@@ -217,7 +217,7 @@ made a group is not silently a no-op.
 The answer is a different shape —
 `{ok, broadcast: "group", group_id, delivered_to, recipients: [{name, pane_id, msg_key, accepted, reason?}]}` —
 carrying one `msg_key` **per recipient**, because each recipient is an ordinary
-independent message: its own per-pair rate-limit budget, its own idle hold, its
+independent message: its own loop-guard check, its own idle hold, its
 own delivery report. Everything above therefore applies one recipient at a time,
 and each key is passed to `cli_check_message` separately; `wait_for_delivery_s`
 does not apply to a broadcast and is ignored. A recipient that went away between

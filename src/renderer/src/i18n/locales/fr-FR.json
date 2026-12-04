@@ -414,7 +414,6 @@
     "hold-busy": "La cible n’est pas prête à recevoir",
     "hold-paused": "La remise est suspendue",
     "hold-behind": "En attente (messages devant : {n})",
-    "hold-queue-full": "File pleine — en attente dans la file de réserve, messages avant : {n}",
     "hold-gone": "Le pane cible n’existe plus",
     "hold-not-ready": "Le pane cible n’est pas en cours d’exécution",
     "hold-starting": "Le pane cible est encore en train de démarrer",
@@ -432,6 +431,9 @@
     "reason-self-send": "Un pane ne peut pas s’envoyer de message à lui-même",
     "reason-rate-limit": "Limite de débit : au plus {max} messages toutes les {seconds} s entre les deux mêmes panes",
     "reason-queue-full": "La cible a déjà {cap} messages en attente",
+    "reason-loop-paused": "En pause, car ces deux panes s’envoyaient sans cesse les mêmes messages. Les répétitions sont retenues {minutes} min et tout message nouveau passe",
+    "loop-paused-title": "Boucle de messages en pause",
+    "loop-paused-body": "{a} et {b} s’envoyaient sans cesse les mêmes messages. Les répétitions entre eux sont retenues {minutes} min.",
     "reason-pane-closed": "Le pane cible a été fermé avant la remise",
     "reason-dropped": "Retiré du journal avant d’avoir pu être remis",
     "reason-inject-failed": "Échec de l’injection : la CLI cible n’a jamais affiché le message",
@@ -724,6 +726,8 @@
       "mcp-never-connected-badge": "⚠ Outils non connectés",
       "mcp-never-connected-tooltip": "La CLI de ce panneau tourne depuis 3 minutes et ses outils Navide ne se sont jamais connectés — cliquez pour reconnecter quand il est inactif",
       "mcp-never-connected-title": "Outils Navide non connectés : {name}",
+      "queued-messages": "{n} en attente",
+      "queued-messages-title": "Messages en attente de remise à ce pane",
       "mcp-never-connected-body": "Le panneau « {name} » est ouvert depuis 3 minutes et ses outils Navide ne se sont jamais connectés.",
       "mcp-disconnected-title": "Outils Navide déconnectés : {name}",
       "mcp-disconnected-body": "Le panneau « {name} » a perdu sa connexion aux outils Navide. Navide le reconnecte automatiquement. S’il ne revient pas, appuyez sur Reconnecter.",
@@ -4581,10 +4585,10 @@
               "cause": "La cible mène une longue tâche et n’est pas encore inactive",
               "fix": "Normal – attendez qu’il ait fini. Au bout de 2 minutes, l’expéditeur est prévenu que le message est toujours retenu, et vous pouvez le retirer depuis le panneau avec « Retirer » ; seul un message vers une autre fenêtre est marqué en échec, après 30 minutes."
             },
-            "rateLimit": {
-              "symptom": "Le panneau indique « Limite de débit : 5 messages au plus par 60 s entre les deux mêmes panes »",
-              "cause": "Plus de 5 messages pour une même paire source → cible en 60 secondes",
-              "fix": "En général, deux agents pris dans une boucle inutile – allez voir de quoi ils parlent"
+            "loopPaused": {
+              "symptom": "Un message entre deux panes échoue, car ils s’envoyaient sans cesse les mêmes messages",
+              "cause": "Les deux panes se sont répondu avec le même texte plusieurs fois de suite",
+              "fix": "En général, deux agents pris dans une boucle inutile – allez voir de quoi ils parlent. Tout message nouveau passe, et la pause se lève d’elle-même après 10 minutes"
             },
             "paused": {
               "symptom": "Rien ne bouge dans le panneau des messages",

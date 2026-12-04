@@ -23,7 +23,7 @@ Free discussion rules (the default, and the only mode without a commander):
   are delivered (a turn already running is not interrupted).
 
 Delivery goes through the same path ``cli_send`` uses (``deliver`` seam:
-mcp_server._dispatch_delivery), so the idle gate, the queue, the rate limit,
+mcp_server._dispatch_delivery), so the idle gate, the queue, the loop guard,
 the message log and Navide Guard apply unchanged. Members answer with the
 ``group_say`` / ``group_pass`` tools; a member that just answers in text is
 heard too, from the Stop hook's ``last_assistant_message`` or the log's turn

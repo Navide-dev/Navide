@@ -414,7 +414,6 @@
     "hold-busy": "El destino no está listo para recibir",
     "hold-paused": "La entrega está en pausa",
     "hold-behind": "Esperando turno: mensajes por delante: {n}",
-    "hold-queue-full": "La cola está llena — en la cola de reserva, mensajes por delante: {n}",
     "hold-gone": "El pane de destino ya no existe",
     "hold-not-ready": "El pane de destino no se está ejecutando",
     "hold-starting": "El pane de destino aún está arrancando",
@@ -432,6 +431,9 @@
     "reason-self-send": "Un pane no puede enviarse mensajes a sí mismo",
     "reason-rate-limit": "Límite de frecuencia: {max} mensajes como máximo cada {seconds} s entre los mismos dos panes",
     "reason-queue-full": "El destino ya tiene {cap} mensajes esperando",
+    "reason-loop-paused": "En pausa porque estos dos panes se enviaban una y otra vez los mismos mensajes. Las repeticiones se retienen {minutes} min y lo nuevo se entrega",
+    "loop-paused-title": "Bucle de mensajes en pausa",
+    "loop-paused-body": "{a} y {b} se enviaban una y otra vez los mismos mensajes. Las repeticiones entre ellos se retienen {minutes} min.",
     "reason-pane-closed": "El pane de destino se cerró antes de la entrega",
     "reason-dropped": "Se eliminó del registro antes de poder entregarse",
     "reason-inject-failed": "Falló la inyección: la CLI de destino nunca mostró el mensaje",
@@ -724,6 +726,8 @@
       "mcp-never-connected-badge": "⚠ Herramientas sin conectar",
       "mcp-never-connected-tooltip": "La CLI de este panel lleva 3 minutos en marcha y sus herramientas de Navide nunca se conectaron — haz clic para reconectar cuando esté inactivo",
       "mcp-never-connected-title": "Herramientas de Navide sin conectar: {name}",
+      "queued-messages": "{n} en espera",
+      "queued-messages-title": "Mensajes que esperan entregarse a este pane",
       "mcp-never-connected-body": "El panel «{name}» lleva 3 minutos abierto y sus herramientas de Navide no se han conectado.",
       "mcp-disconnected-title": "Herramientas de Navide desconectadas: {name}",
       "mcp-disconnected-body": "El panel «{name}» perdió la conexión con las herramientas de Navide. Navide lo está reconectando automáticamente. Si no se recupera, pulsa Reconectar.",
@@ -4581,10 +4585,10 @@
               "cause": "El destino está con una tarea larga y aún no ha quedado inactivo",
               "fix": "Es normal: espera a que termine. A los 2 minutos se avisa al remitente de que el mensaje sigue retenido y puedes retirarlo desde el panel con «Retirar»; solo un mensaje a otra ventana se marca como fallido, a los 30 minutos."
             },
-            "rateLimit": {
-              "symptom": "El panel dice «Límite de frecuencia: 5 mensajes como máximo cada 60 s entre los mismos dos panes»",
-              "cause": "Más de 5 mensajes para un par origen → destino en 60 segundos",
-              "fix": "Normalmente son dos agents atrapados en un bucle sin sentido: ve a ver de qué están hablando"
+            "loopPaused": {
+              "symptom": "Un mensaje entre dos panes falla porque se enviaban una y otra vez los mismos mensajes",
+              "cause": "Los dos panes se respondieron con el mismo texto varias veces seguidas",
+              "fix": "Suelen ser dos agentes atrapados en un bucle inútil; mira de qué están hablando. Lo nuevo se sigue entregando y la pausa termina sola a los 10 minutos"
             },
             "paused": {
               "symptom": "No se mueve nada en el panel de mensajes",

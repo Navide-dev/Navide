@@ -564,11 +564,14 @@ export function renderFailureNotice(to: string, reasonText: string, content: str
  * still be delivered when the target frees up. What it buys the sender is the
  * chance to decide — wait, ask someone else, or tell the user — instead of
  * assuming the work was handed over minutes ago.
+ *
+ * `minutes` is null for the backlog notice, sent the moment a message joins a
+ * long queue rather than after it has waited.
  */
 export function renderStaleNotice(
   to: string,
   holdText: string,
-  minutes: number,
+  minutes: number | null,
   content: string,
 ): string {
   const excerpt = Array.from(content.replace(/\s+/g, ' ').trim())
@@ -576,7 +579,7 @@ export function renderStaleNotice(
     .join('')
   return (
     `${MSG_STALE_PREFIX} — to: ${to}\n` +
-    `reason: ${holdText} — waiting ${minutes} min so far\n` +
+    `reason: ${holdText}${minutes === null ? '' : ` — waiting ${minutes} min so far`}\n` +
     `（原訊息開頭：${sanitizeMessageContent(excerpt)}）`
   )
 }

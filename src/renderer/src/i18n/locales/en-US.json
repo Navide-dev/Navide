@@ -414,7 +414,6 @@
     "hold-busy": "Target is not ready to receive",
     "hold-paused": "Delivery is paused",
     "hold-behind": "Waiting in line — messages ahead: {n}",
-    "hold-queue-full": "Queue is full — kept in overflow, messages ahead: {n}",
     "hold-gone": "Target pane no longer exists",
     "hold-not-ready": "Target pane is not running",
     "hold-starting": "Target pane is still starting up",
@@ -432,6 +431,9 @@
     "reason-self-send": "A pane cannot message itself",
     "reason-rate-limit": "Rate limit: at most {max} messages per {seconds}s between the same two panes",
     "reason-queue-full": "The target already has {cap} messages waiting",
+    "reason-loop-paused": "Paused because these two panes kept sending each other the same messages. Repeats are held for {minutes} min, and anything new goes through",
+    "loop-paused-title": "Message loop paused",
+    "loop-paused-body": "{a} and {b} kept sending each other the same messages. Repeats between them are held for {minutes} min.",
     "reason-pane-closed": "The target pane closed before delivery",
     "reason-dropped": "Dropped from the log before it could be delivered",
     "reason-inject-failed": "Injection failed — the target CLI never echoed the message",
@@ -724,6 +726,8 @@
       "mcp-never-connected-badge": "⚠ Tools not connected",
       "mcp-never-connected-tooltip": "This pane's CLI has been up for 3 minutes and its Navide tools never connected — click to reconnect while idle",
       "mcp-never-connected-title": "Navide tools not connected: {name}",
+      "queued-messages": "{n} waiting",
+      "queued-messages-title": "Messages waiting to be delivered to this pane",
       "mcp-never-connected-body": "Pane \"{name}\" has been up for 3 minutes and its Navide tools never connected.",
       "mcp-disconnected-title": "Navide tools disconnected: {name}",
       "mcp-disconnected-body": "Pane \"{name}\" lost its connection to the Navide tools. Navide is reconnecting it automatically. If it does not come back, press Reconnect.",
@@ -4581,10 +4585,10 @@
               "cause": "The target is on a long task and has not gone idle yet",
               "fix": "Normal — wait for it to finish. After 2 minutes the sender is told the message is still held, and you can withdraw it from the panel with \"Withdraw\"; only a message to another window is marked failed, after 30 minutes."
             },
-            "rateLimit": {
-              "symptom": "The panel says \"Rate limit: at most 5 messages per 60s between the same two panes\"",
-              "cause": "More than 5 messages for one source → target pair within 60 seconds",
-              "fix": "Usually two agents stuck in a pointless loop — go and see what they are talking about"
+            "loopPaused": {
+              "symptom": "A message between two panes fails, saying they kept sending each other the same messages",
+              "cause": "The two panes answered each other with the same text several times in a row",
+              "fix": "Usually two agents stuck in a pointless loop — go and see what they are talking about. Anything new still goes through, and the pause lifts by itself after 10 minutes"
             },
             "paused": {
               "symptom": "Nothing moves in the messages panel",

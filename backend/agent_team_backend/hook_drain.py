@@ -7,7 +7,7 @@ that: a hook answering `{"decision": "block", "reason": "<text>"}` keeps the
 agent from stopping and hands it that text as the next thing to do. The input
 box is never touched.
 
-The queue itself stays in the renderer (that is where the rate limit, the log
+The queue itself stays in the renderer (that is where the loop guard, the log
 and the FIFO live), so the Stop hook's HTTP request turns into one targeted
 question to the window that owns the pane, bounded by a short timeout: a hook
 blocks the agent for as long as it runs, so a window that is slow to answer

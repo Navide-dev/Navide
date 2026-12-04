@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   useAgentMessaging,
   _resetMessagingForTest,
-  QUEUE_CAP,
   READ_RESERVE_TIMEOUT_MS,
   type MessageReason,
   type MessagingDeps,
@@ -191,22 +190,18 @@ describe('useAgentMessaging — recipient-initiated read', () => {
     expect(msg.status).toBe('delivered')
   })
 
-  it('gives the freed slot back to the queue cap', () => {
+  it('counts a reserved row as waiting until the read settles', () => {
     idlePanes.clear()
-    // Two senders, because one pair may only send RATE_LIMIT_MAX (5).
-    for (let i = 0; i < 5; i += 1) m.sendMessage('sender', 'target', `a${i}`)
-    for (let i = 0; i < QUEUE_CAP - 5; i += 1) m.sendMessage('sender2', 'target', `b${i}`)
-    expect(pending('target')).toHaveLength(QUEUE_CAP)
+    for (let i = 0; i < 12; i += 1) m.sendMessage('sender', 'target', `a${i}`)
+    expect(pending('target')).toHaveLength(12)
 
     const head = m.findByUid(m.messages.value[0].uid)!
     m.reserveIncoming('p2', [head.uid])
-    // While merely reserved the slot is still occupied — the row has not left.
-    // Fresh senders for the two probes: the per-pair rate limit is checked
-    // before the cap, and both senders above have spent their budget.
-    expect(m.sendMessage('sender3', 'target', 'too many').reason?.key).toBe('queue-full')
+    // While merely reserved the row has not left its queue.
+    expect(m.queuedCountFor('p2')).toBe(12)
 
     m.settleIncomingRead('p2', [head.uid], true)
-    expect(m.sendMessage('sender4', 'target', 'now there is room').status).toBe('queued')
+    expect(m.queuedCountFor('p2')).toBe(11)
   })
 
   // ── 5. THE one that matters: a hand-over that did not land ────────────────
