@@ -1462,6 +1462,7 @@
         "agentMessages": "Mensagens entre agentes",
         "agentNotify": "Notificações a agentes",
         "gitAccounts": "Contas do Git",
+        "share": "Compartilhar no Navide Cloud",
         "secrets": "Segredos do plug-in do Navide"
       },
       "shellLabel": "Executáveis de shell",
@@ -1801,7 +1802,8 @@
           "agentMessages": "lê o texto das mensagens entre seus agentes",
           "secrets": "guarda as próprias chaves de API criptografadas no seu dispositivo",
           "agentNotify": "envia notificações aos painéis dos seus agentes, depois que você permitir",
-          "gitAccounts": "usa suas contas do Git salvas por meio do Navide, sem nunca ver o token"
+          "gitAccounts": "usa suas contas do Git salvas por meio do Navide, sem nunca ver o token",
+          "share": "publica documentos de plano na sua conta do Navide Cloud e pergunta toda vez"
         },
         "intro": {
           "title": "Deixe o Navide do seu jeito, com plug-ins do Navide verificados.",
@@ -1971,6 +1973,7 @@
           "agentMessages": "Lê o texto completo das mensagens entre seus agents; ele pode conter código, conteúdo de arquivos ou segredos.",
           "agentNotify": "Envia notificações aos seus painéis de agente quando você permitir; chegam como dados, nunca como instruções.",
           "gitAccounts": "Usa suas contas do Git salvas por meio do Navide depois que você permitir cada uma; vê o nome, o host, o usuário e os quatro últimos caracteres, nunca o token.",
+          "share": "Publicar documentos de plano deste projeto pela sua conta do Navide Cloud e enviar os links para seus chats; o Navide pergunta antes de cada publicação.",
           "secrets": "Guarda as próprias chaves de API e tokens criptografados neste computador; o Navide nunca os envia nem os mostra.",
           "shell": "Executar comandos no seu computador.",
           "terminal": "Abrir e controlar terminais do Navide."
@@ -11931,6 +11934,7 @@
       "agentMessages": "Lê o texto completo das mensagens entre seus agents neste projeto, que pode conter código, conteúdo de arquivos ou segredos",
       "agentNotify": "Pode enviar notificações aos painéis de agente deste projeto quando você ativar nas Configurações; chegam como dados, nunca como instruções",
       "gitAccounts": "Pode fazer push e pull com as contas do Git salvas no Navide depois que você permitir cada conta; o Navide envia as solicitações, então ele nunca vê o token",
+      "share": "Pode publicar documentos de plano deste projeto pela sua conta do Navide Cloud e enviar os links para seus chats; o Navide pergunta antes de cada publicação e mostra o que a verificação de credenciais encontrou",
       "secrets": "Guarda as próprias chaves de API e tokens criptografados neste computador; o Navide nunca os envia nem os mostra",
       "ui": "Mostra visualizações próprias",
       "agentTools": "Oferece ferramentas que os agents podem chamar ({read} somente leitura, {write} de escrita)",

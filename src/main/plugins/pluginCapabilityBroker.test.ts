@@ -443,11 +443,12 @@ describe('Issue 03/04 public Host planner', () => {
     ['shareCaps', {}],
     ['shareCreate', { path: '.agent-team/plans/example.html' }],
     ['shareChatTargets', {}],
-  ])('requires first-party eligibility for share links: ui.%s', (method, args) => {
+  ])('opens share links to a third party only through a declared, approved share: ui.%s', (method, args) => {
     const plansBinding = { ...binding, pluginId: 'navide.plans' }
     const plansPolicy = manifestV2CapabilityPolicy({ system: ['ui'] })
     const shareCall = call({ pluginId: 'navide.plans', ns: 'ui', method, args })
 
+    // Navide's own package: unchanged, no share permission needed.
     expect(planPublicCapabilityCall(shareCall, plansPolicy, context({
       runtimeBinding: plansBinding,
       userGrant: { packageVersion: '1.0.0', system: ['ui'] },
@@ -457,11 +458,53 @@ describe('Issue 03/04 public Host planner', () => {
       runtimeBinding: plansBinding,
       userGrant: { packageVersion: '1.0.0', system: ['ui'] },
       publisherEligible: false,
-    }))).toMatchObject({ kind: 'deny', response: { error: { code: 'CAPABILITY_DENIED' } } })
+    }))).toMatchObject({ kind: 'deny', response: { error: { code: 'CAPABILITY_DENIED', message: expect.stringContaining('"share"') } } })
+
+    const acmeBinding = { ...binding, pluginId: 'acme.share' }
+    const acmeCall = call({ pluginId: 'acme.share', ns: 'ui', method, args })
+    const sharePolicy = manifestV2CapabilityPolicy({ system: ['ui', 'share'] })
+    expect(planPublicCapabilityCall(acmeCall, sharePolicy, context({
+      runtimeBinding: acmeBinding,
+      userGrant: { packageVersion: '1.0.0', system: ['ui', 'share'] },
+      publisherEligible: false,
+    }))).toMatchObject({ kind: 'allow', plan: { address: `ui.${method}` } })
+    // Declared but not approved for this version.
+    expect(planPublicCapabilityCall(acmeCall, sharePolicy, context({
+      runtimeBinding: acmeBinding,
+      userGrant: { packageVersion: '1.0.0', system: ['ui'] },
+      publisherEligible: false,
+    }))).toMatchObject({ kind: 'deny', response: { error: { code: 'CAPABILITY_DENIED', message: expect.stringContaining("'share'") } } })
+  })
+
+  it('keeps a third-party share out of an agent\'s reach unless the policy names share', () => {
+    const acmeBinding = { ...binding, pluginId: 'acme.share' }
+    const acmeCall = call({ pluginId: 'acme.share', ns: 'ui', method: 'shareCreate', args: { path: '.agent-team/plans/example.html' } })
+    const sharePolicy = manifestV2CapabilityPolicy({ system: ['ui', 'share'] })
+    const agentContext = (system: Array<'ui' | 'share'>) => context({
+      runtimeBinding: acmeBinding,
+      userGrant: { packageVersion: '1.0.0', system: ['ui', 'share'] },
+      publisherEligible: false,
+      initiator: { kind: 'agent', source: 'mcp', id: 'agent-1' },
+      executionPolicy: { policy: { schemaVersion: 1, mode: 'allowlist', system, shell: [] }, revision: 1, state: 'user' },
+    })
+    expect(planPublicCapabilityCall(acmeCall, sharePolicy, agentContext(['ui'])))
+      .toMatchObject({ kind: 'deny', response: { error: { code: 'CAPABILITY_DENIED', message: 'agent execution policy denied the operation' } } })
+    expect(planPublicCapabilityCall(acmeCall, sharePolicy, agentContext(['ui', 'share'])))
+      .toMatchObject({ kind: 'allow' })
+  })
+
+  it('lets any package with ui reach ui.writeKeybindings: a third-party write is reviewed by the Host', () => {
+    const uiCall = call({ pluginId: 'acme.ui', ns: 'ui', method: 'writeKeybindings', args: { content: '[]' } })
+    for (const publisherEligible of [true, false]) {
+      expect(planPublicCapabilityCall(uiCall, manifestV2CapabilityPolicy({ system: ['ui'] }), context({
+        runtimeBinding: { ...binding, pluginId: 'acme.ui' },
+        userGrant: { packageVersion: '1.0.0', system: ['ui'] },
+        publisherEligible,
+      }))).toMatchObject({ kind: 'allow', plan: { address: 'ui.writeKeybindings' } })
+    }
   })
 
   it.each([
-    ['writeKeybindings', { content: '[]' }],
     ['listGitAccounts', {}],
     ['getGitAccountBinding', {}],
     ['addGitAccount', { label: 'l', host: 'github.com', username: 'u', token: 't' }],

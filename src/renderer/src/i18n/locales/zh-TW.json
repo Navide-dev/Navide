@@ -1462,6 +1462,7 @@
         "agentMessages": "agent 訊息",
         "agentNotify": "Agent 通知",
         "gitAccounts": "Git 帳號",
+        "share": "分享到 Navide Cloud",
         "secrets": "Navide 外掛金鑰"
       },
       "shellLabel": "Shell 可執行檔",
@@ -1801,7 +1802,8 @@
           "agentMessages": "讀取代理之間的訊息內容",
           "secrets": "在你的裝置上加密保存自己的 API 金鑰",
           "agentNotify": "經你同意後通知你的代理分格",
-          "gitAccounts": "經由 Navide 使用你儲存的 Git 帳號，看不到 token"
+          "gitAccounts": "經由 Navide 使用你儲存的 Git 帳號，看不到 token",
+          "share": "會把計畫文件發佈到你的 Navide Cloud 帳號，每次都會先問你"
         },
         "intro": {
           "title": "讓 Navide 更合你用，每個 Navide 外掛都經過驗證。",
@@ -1971,6 +1973,7 @@
           "agentMessages": "讀取 agent 之間訊息的完整內文；內文可能包含程式碼、檔案內容或機密。",
           "agentNotify": "在你允許後通知你的 agent 分格；通知是資料，不會當成指令。",
           "gitAccounts": "在你逐一允許後，經由 Navide 使用你儲存的 Git 帳號；只看得到名稱、主機、使用者名稱與末四碼，看不到 token。",
+          "share": "透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你。",
           "secrets": "Navide 外掛會在本機加密保存它自己的金鑰與 token；Navide 不會上傳、不會顯示。",
           "shell": "在你的電腦上執行指令。",
           "terminal": "開啟並操作 Navide 終端機。"
@@ -11931,6 +11934,7 @@
       "agentMessages": "可讀取這個專案裡 agent 之間訊息的完整內文，內文可能包含程式碼、檔案內容或機密",
       "agentNotify": "在你於設定開啟後，可以通知這個專案的 agent 分格；通知是資料，不會當成指令",
       "gitAccounts": "在你逐一允許每個帳號後，可以用你在 Navide 儲存的 Git 帳號推送與拉取；請求由 Navide 代發，看不到 token",
+      "share": "可以透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你，並顯示憑證掃描的結果",
       "secrets": "Navide 外掛會在本機加密保存它自己的金鑰，Navide 不會上傳、不會顯示",
       "ui": "顯示自己的畫面",
       "agentTools": "提供 agent 可呼叫的工具（唯讀 {read} 個、寫入 {write} 個）",

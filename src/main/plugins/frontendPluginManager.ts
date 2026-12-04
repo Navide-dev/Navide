@@ -97,7 +97,7 @@ import { GIT_SIDEBAR_EVENT, GIT_SIDEBAR_HOST_COMMANDS, GIT_SIDEBAR_METHODS, gitS
 import { gitPluginUsesPrivateBridge } from './officialPluginVersions'
 import { pluginConsentKey, type GitAccountUseConsentStore, type PluginUserConsentRequest } from './pluginUserConsent'
 import { agentsOperation } from './agentsCapability'
-import { AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
+import { AiCliDispatchDialogGate, AiCliDispatchError, type AiCliDispatchOutcome } from './aiCliDispatch'
 import { PUBLIC_ISSUE_METHODS, issueRequest } from './issueCapability'
 import { MINI_IDE_PLUGIN_REQUIRES } from '../../shared/pluginCapabilities'
 import {
@@ -189,6 +189,7 @@ import {
 } from './editorFilesystemCapability'
 import { EDITOR_AI_METHODS, EditorAiCapability } from './editorAiCapability'
 import { EditorNativeCapability, EDITOR_NATIVE_METHODS, type EditorNativeHost } from './editorNativeCapability'
+import { reviewKeybindingProposal } from './pluginKeybindingProposal'
 import { EditorSelectionGrants } from './editorSelectionGrants'
 import { EDITOR_PREFERENCE_METHODS, projectEditorPreferences } from './editorPreferenceCapability'
 import { aiTerminalStorageIdentity, type AiTerminalStorageIdentity } from './aiTerminalStorage'
@@ -1433,6 +1434,44 @@ const HOST_RESIZE_EVENTS = [
   'resize', 'resized', 'maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen',
 ] as const
 const HOST_RESIZE_SETTLE_MS = 150
+
+/** Where the Host asks the user about what a third-party package wants done on
+ *  their behalf (API 1.5.0, Navide 0.2.53). Navide's own packages never reach
+ *  it: their share and keybinding calls behave as before. */
+export interface ThirdPartyReviewHost {
+  /** 'publish' only when the user chose Publish and, if any finding was only
+   *  warned about, ticked the checkbox; 'unconfirmed' when they chose Publish
+   *  without it. */
+  confirmSharePublish(prompt: {
+    pluginId: string
+    pluginName: string
+    packageVersion: string
+    workspacePath: string
+    fileName: string
+    title: string
+    findings: Array<{ line: number; category: string; action: string }>
+    requireLogin?: boolean
+    /** When the link would expire if published now (ISO 8601). */
+    expiresAt: string
+    /** The document, for the dialog's Open document: the workspace and the
+     *  path under its plans root, as ui.openPlansWindow passes them. */
+    document: { workspacePath: string; relPath: string }
+  }): Promise<'publish' | 'cancel' | 'unconfirmed'>
+  confirmShareChat(prompt: {
+    pluginId: string
+    pluginName: string
+    title: string
+    chat: { name: string; platform: string } | null
+  }): Promise<boolean>
+  readKeybindings(): Promise<{ ok: boolean; content?: string; error?: string }>
+  writeKeybindings(content: string): Promise<{ ok: boolean; error?: string }>
+  confirmKeybindings(prompt: {
+    pluginId: string
+    pluginName: string
+    packageVersion: string
+    additions: Array<{ key: string; command: string; title: string }>
+  }): Promise<boolean>
+}
 
 export class FrontendPluginManager {
   private readonly descriptorSources = new Map<string, 'installed-catalog' | 'factory-bundle' | 'host-bundled'>()
@@ -6998,6 +7037,17 @@ export class FrontendPluginManager {
     this.filePickerHost = host
   }
 
+  private thirdPartyReviewHost: ThirdPartyReviewHost | null = null
+  /** One open question per package and method, and none of any method for a
+   *  moment after the user declined one of the package's dialogs. Shared with
+   *  the Host's aiCli.dispatch dialog (index.ts), so declining one cools the
+   *  package's share and keybinding questions down too. */
+  readonly pluginDialogGate = new AiCliDispatchDialogGate(() => Date.now())
+
+  setThirdPartyReviewHost(host: ThirdPartyReviewHost | null): void {
+    this.thirdPartyReviewHost = host
+  }
+
   notifyEditorKeybindingsChanged(content: string): void {
     for (const plugin of this.running.values()) {
       const binding = plugin.capabilityContext?.runtimeBinding
@@ -7503,6 +7553,10 @@ export class FrontendPluginManager {
         if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('agent execution policy denied the operation')
         return { ok: this.hostShellHandlers.revealPath(requested).ok }
       }
+    }
+
+    if (plan.address === 'ui.writeKeybindings' && !plugin.capabilityContext?.publisherEligible) {
+      return this.reviewThirdPartyKeybindings(plan, plugin)
     }
 
     if ((EDITOR_NATIVE_METHODS as readonly string[]).includes(plan.address)) {
@@ -9693,6 +9747,7 @@ export class FrontendPluginManager {
   ): Promise<Record<string, unknown>> {
     let type = 'share.caps'
     let payload: Record<string, unknown> = {}
+    let shareDocument: { workspacePath: string; relPath: string } | null = null
     if (plan.address === 'ui.shareCreate') {
       if (!workspacePath) throw new Error('share capability requires a workspace')
       const path = typeof plan.args.path === 'string' ? plan.args.path : ''
@@ -9706,6 +9761,7 @@ export class FrontendPluginManager {
       // must open that file, not re-resolve the string it was checked by.
       const canonicalDoc = resolveWorkspaceRelativePath(root, relativePath.replace(/\\/g, '/'), false)
       if (!canonicalDoc) throw new Error('share path is outside the plans directory')
+      shareDocument = { workspacePath, relPath: relativePath.split(sep).join('/') }
       type = 'share.create'
       payload = {
         path: canonicalDoc,
@@ -9719,6 +9775,15 @@ export class FrontendPluginManager {
     if (plan.address === 'ui.shareChatTargets') type = 'channels.share_targets'
     const client = this.ensureBackend() ?? await this.waitForFirstBackend()
     if (!client) return { ok: false, code: 'BACKEND_UNAVAILABLE', message: 'backend not connected' }
+    if (type === 'share.create' && shareDocument && !plugin.capabilityContext?.publisherEligible) {
+      // A third-party package: the user sees the file and the scan, and says
+      // yes, every time (API 1.5.0). The backend then publishes only the text
+      // they saw: a file changed since is refused.
+      const confirmed = await this.confirmThirdPartyShare(plan, plugin, workspacePath ?? '', client, payload, shareDocument)
+      if ('code' in confirmed) return confirmed
+      // The publish is recorded as the package's, so the Share list can tell.
+      payload = { ...payload, expectSha256: confirmed.sha256, createdByPlugin: plugin.id }
+    }
     const response = await client.send(type, payload, 60_000, {
       beforeDispatch: () => this.publicPlanCanDispatch(plan, plugin),
     })
@@ -9755,6 +9820,161 @@ export class FrontendPluginManager {
         expiresAt: created.expiresAt,
         masked: Array.isArray(created.masked) ? created.masked : [],
       },
+    }
+  }
+
+  private shareBackendError(response: { error?: { code?: string; message?: string; details?: Record<string, unknown> } | null }): {
+    ok: false; code: string; message: string; reason?: string
+  } {
+    const reason = response.error?.details?.reason
+    return {
+      ok: false,
+      code: response.error?.code ?? 'BACKEND_ERROR',
+      message: response.error?.message ?? '',
+      ...(typeof reason === 'string' ? { reason } : {}),
+    }
+  }
+
+  private thirdPartyLabel(plugin: RunningPlugin): { pluginName: string; packageVersion: string } {
+    const descriptor = this.enabledDescriptors().find((candidate) => candidate.id === plugin.id)
+    return {
+      pluginName: descriptor?.displayName ?? plugin.id,
+      packageVersion: plugin.capabilityContext?.runtimeBinding?.packageVersion ?? '',
+    }
+  }
+
+  /** The third-party share.create confirmations: the publish itself, then the
+   *  chat post when one was asked for. Nothing reaches Navide Cloud before both
+   *  answers are yes. */
+  private async confirmThirdPartyShare(
+    plan: PublicCapabilityExecutionPlan,
+    plugin: RunningPlugin,
+    workspacePath: string,
+    client: WsClient,
+    payload: Record<string, unknown>,
+    document: { workspacePath: string; relPath: string },
+  ): Promise<{ sha256: string } | { ok: false; code: string; message: string; reason?: string }> {
+    const review = this.thirdPartyReviewHost
+    if (!review) return { ok: false, code: 'USER_CANCELLED', message: 'the Host cannot ask the user here' }
+    if (!this.pluginDialogGate.begin(plugin.id, 'ui.shareCreate')) {
+      return this.pluginDialogGate.isOpen(plugin.id, 'ui.shareCreate')
+        ? { ok: false, code: 'SHARE_PENDING', message: 'the user has not answered the previous request yet' }
+        : { ok: false, code: 'USER_CANCELLED', message: 'the user just declined a publish; try again in a moment' }
+    }
+    let declined = false
+    try {
+      const beforeDispatch = () => this.publicPlanCanDispatch(plan, plugin)
+      // An unlinked or old Navide Cloud answers before the user is asked.
+      const caps = await client.send('share.caps', {}, 60_000, { beforeDispatch })
+      if (!caps.ok) return this.shareBackendError(caps)
+      const preview = await client.send('share.preview', {
+        path: payload.path,
+        kind: 'plan',
+        ...(typeof payload.ttlSeconds === 'number' ? { ttlSeconds: payload.ttlSeconds } : {}),
+      }, 60_000, { beforeDispatch })
+      if (!preview.ok) return this.shareBackendError(preview)
+      const seen = toPayload(preview.payload)
+      const sha256 = typeof seen.sha256 === 'string' ? seen.sha256 : ''
+      const ttlSeconds = typeof seen.ttlSeconds === 'number' ? seen.ttlSeconds : 0
+      if (!sha256 || ttlSeconds <= 0) return { ok: false, code: 'BACKEND_ERROR', message: 'the backend sent no preview' }
+      const findings = Array.isArray(seen.findings)
+        ? seen.findings.flatMap((finding) => {
+            const { line, category, action } = toPayload(finding)
+            return typeof line === 'number' && typeof category === 'string' && typeof action === 'string'
+              ? [{ line, category, action }]
+              : []
+          })
+        : []
+      const label = this.thirdPartyLabel(plugin)
+      const title = typeof seen.title === 'string' ? seen.title : ''
+      const answer = await review.confirmSharePublish({
+        pluginId: plugin.id,
+        ...label,
+        workspacePath,
+        fileName: typeof seen.fileName === 'string' ? seen.fileName : '',
+        title,
+        findings,
+        ...(typeof payload.requireLogin === 'boolean' ? { requireLogin: payload.requireLogin } : {}),
+        expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
+        document,
+      })
+      if (answer === 'unconfirmed') {
+        declined = true
+        return { ok: false, code: 'USER_CANCELLED', message: 'the flagged lines were not confirmed; nothing was published' }
+      }
+      if (answer !== 'publish') {
+        declined = true
+        return { ok: false, code: 'USER_CANCELLED', message: 'the user did not publish' }
+      }
+      if (payload.sendToChat === true) {
+        let chat: { name: string; platform: string } | null = null
+        if (typeof payload.chatId === 'string') {
+          const targets = await client.send('channels.share_targets', {}, 60_000, { beforeDispatch })
+          const chats = targets.ok ? toPayload(targets.payload).chats : undefined
+          const match = Array.isArray(chats)
+            ? chats.map(toPayload).find((candidate) => candidate.chatId === payload.chatId)
+            : undefined
+          if (!match || typeof match.name !== 'string' || typeof match.platform !== 'string') {
+            return { ok: false, code: 'INVALID_ARGUMENT', message: 'chatId is not one of the user\'s chats' }
+          }
+          chat = { name: match.name, platform: match.platform }
+        }
+        if (!await review.confirmShareChat({ pluginId: plugin.id, pluginName: label.pluginName, title, chat })) {
+          declined = true
+          return { ok: false, code: 'USER_CANCELLED', message: 'the user did not post the link; nothing was published' }
+        }
+      }
+      return { sha256 }
+    } finally {
+      this.pluginDialogGate.end(plugin.id, declined, 'ui.shareCreate')
+    }
+  }
+
+  /** A third-party ui.writeKeybindings: a proposal the Host reviews against the
+   *  user's file and the core keys (pluginKeybindingProposal) and the user
+   *  applies. The result keeps the method's shape: {ok} or {ok: false, error}. */
+  private async reviewThirdPartyKeybindings(
+    plan: PublicCapabilityExecutionPlan,
+    plugin: RunningPlugin,
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('editor native operation denied')
+    const review = this.thirdPartyReviewHost
+    if (!review) return { ok: false, error: 'USER_CANCELLED' }
+    if (!this.pluginDialogGate.begin(plugin.id, 'ui.writeKeybindings')) {
+      return { ok: false, error: this.pluginDialogGate.isOpen(plugin.id, 'ui.writeKeybindings') ? 'PENDING' : 'USER_CANCELLED' }
+    }
+    let declined = false
+    try {
+      const current = await review.readKeybindings()
+      if (!current.ok) return { ok: false, error: 'unreadable-current' }
+      const commands = this.enabledDescriptors().find((candidate) => candidate.id === plugin.id)?.commands ?? []
+      const result = reviewKeybindingProposal({
+        current: current.content ?? '[]',
+        proposed: String(plan.args.content),
+        ownCommands: commands.map((command) => command.id),
+      })
+      if (!result.ok) return { ok: false, error: result.detail ? `${result.reason}: ${result.detail}` : result.reason }
+      const applied = await review.confirmKeybindings({
+        pluginId: plugin.id,
+        ...this.thirdPartyLabel(plugin),
+        additions: result.additions.map((addition) => ({
+          key: addition.key,
+          command: addition.command,
+          title: commands.find((command) => command.id === addition.command)?.title ?? addition.command,
+        })),
+      })
+      if (!applied) {
+        declined = true
+        return { ok: false, error: 'USER_CANCELLED' }
+      }
+      if (!this.publicPlanCanDispatch(plan, plugin)) throw new Error('editor native operation denied')
+      // The user may have edited their shortcuts while the question was open:
+      // apply to the file as it is now, or not at all.
+      const now = await review.readKeybindings()
+      if (!now.ok || (now.content ?? '[]') !== (current.content ?? '[]')) return { ok: false, error: 'changed' }
+      return review.writeKeybindings(result.content)
+    } finally {
+      this.pluginDialogGate.end(plugin.id, declined, 'ui.writeKeybindings')
     }
   }
 

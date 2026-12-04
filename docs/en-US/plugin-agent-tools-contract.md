@@ -456,6 +456,7 @@ in this order, each only when it applies:
 | `agentMessages` | `system` contains `agentMessages` | `{}` |
 | `secrets` | `system` contains `secrets` | `{}` |
 | `agentNotify` | `system` contains `agentNotify` | `{}` |
+| `share` | `system` contains `share` | `{}` |
 | `ui` | `system` contains `ui` | `{}` |
 | `agentTools` | at least one tool | `{read: <count>, write: <count>}` |
 | `network` | `permissions.network.hosts` declared | `{hosts}` sorted, after `networkViaShell` |
@@ -476,6 +477,7 @@ none apply. Reasons are listed in this fixed order:
 | `system.agentMessages` | `system` contains `agentMessages` (the text of messages between agents) | high |
 | `system.secrets` | `system` contains `secrets` (the package's own API keys and tokens, encrypted on this device) | high |
 | `system.agentNotify` | `system` contains `agentNotify` (notifications into the agent panes of its workspace, 0.2.40) | high |
+| `system.share` | `system` contains `share` (publishing plan documents through the user's Navide Cloud account, 0.2.53) | high |
 | `shell.allowlist` | `shell` is `allowlist` | high |
 | `shell.executables` | the package declares executables beyond the Host's three (C2) | high |
 | `nativeBackend` | the manifest has `backend` | high |

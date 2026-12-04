@@ -33,9 +33,9 @@
         "system": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 9,
+          "maxItems": 10,
           "uniqueItems": true,
-          "items": { "enum": ["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts"] },
+          "items": { "enum": ["fs", "ui", "aiCli", "web", "agents", "agentMessages", "secrets", "agentNotify", "gitAccounts", "share"] },
           "if": { "contains": { "const": "agentMessages" } },
           "then": { "contains": { "const": "agents" } }
         },

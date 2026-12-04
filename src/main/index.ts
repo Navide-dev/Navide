@@ -80,13 +80,21 @@ import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
 import { webAgentWritePrompt } from './browserAgentStrings'
+import {
+  keybindingProposalPromptText,
+  shareChatPromptText,
+  shareNeedsWarnedConfirmation,
+  sharePublishPromptText,
+  type PromptText,
+} from './pluginReviewPrompts'
+import { writeKeybindingsFileAtomic } from './keybindingsFile'
 import { loadPluginDir, type PluginActivationCatalogEntry } from './plugins/installedPlugins'
 import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTrust'
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
 import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDialog } from './plugins/pluginLocalInstall'
 import { pluginUserConsentText } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
-import { AiCliDispatchDialogGate, aiCliDispatchDialogText } from './plugins/aiCliDispatch'
+import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
 import {
   BackendPluginError,
@@ -4095,6 +4103,76 @@ frontendPluginManager.setOpenPlansWindowHandler((workspacePath, relPath) =>
   openPlanWindow(workspacePath, relPath)
 )
 
+// A third-party package's share and keybinding writes, asked of the user each
+// time (API 1.5.0). Package text is shown with nothing hidden in it, after
+// where the package came from (card K3).
+async function askThirdPartyReview(
+  pluginId: string,
+  text: PromptText,
+): Promise<{ confirmed: boolean; checked: boolean; open: boolean }> {
+  const source = agentApprovalSourceNote(
+    installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === pluginId)),
+  )
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: text.title,
+    message: text.message,
+    detail: [source, text.detail].filter(Boolean).join('\n\n'),
+    buttons: text.openLabel ? [...text.buttons, text.openLabel] : text.buttons,
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    ...(text.checkboxLabel ? { checkboxLabel: text.checkboxLabel, checkboxChecked: false } : {}),
+  }
+  const parent = nativeBackendDialogParent()
+  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+  return {
+    confirmed: result.response === 1,
+    checked: result.checkboxChecked === true,
+    open: text.openLabel !== undefined && result.response === 2,
+  }
+}
+
+frontendPluginManager.setThirdPartyReviewHost({
+  confirmSharePublish: async (prompt) => {
+    const text = sharePublishPromptText(currentUiLocale(), {
+      ...prompt,
+      pluginName: revealUnsafeLineText(prompt.pluginName),
+      packageVersion: revealUnsafeLineText(prompt.packageVersion),
+      fileName: revealUnsafeLineText(prompt.fileName),
+      title: revealUnsafeLineText(prompt.title),
+    })
+    let answer = await askThirdPartyReview(prompt.pluginId, text)
+    // Open document first: the Plans window shows it, then the same question
+    // comes back. The scan and the checksum are the ones already taken, so a
+    // change made meanwhile is still refused at publish.
+    while (answer.open) {
+      await openPlanWindow(prompt.document.workspacePath, prompt.document.relPath)
+      answer = await askThirdPartyReview(prompt.pluginId, text)
+    }
+    if (!answer.confirmed) return 'cancel'
+    return shareNeedsWarnedConfirmation(prompt.findings) && !answer.checked ? 'unconfirmed' : 'publish'
+  },
+  confirmShareChat: async (prompt) => (await askThirdPartyReview(prompt.pluginId, shareChatPromptText(currentUiLocale(), {
+    pluginName: revealUnsafeLineText(prompt.pluginName),
+    title: revealUnsafeLineText(prompt.title),
+    chat: prompt.chat
+      ? { name: revealUnsafeLineText(prompt.chat.name), platform: revealUnsafeLineText(prompt.chat.platform) }
+      : null,
+  }))).confirmed,
+  readKeybindings: () => readKeybindingsFile(),
+  writeKeybindings: (content) => writeKeybindingsFile(content),
+  confirmKeybindings: async (prompt) => (await askThirdPartyReview(prompt.pluginId, keybindingProposalPromptText(currentUiLocale(), {
+    pluginName: revealUnsafeLineText(prompt.pluginName),
+    packageVersion: revealUnsafeLineText(prompt.packageVersion),
+    additions: prompt.additions.map((addition) => ({
+      key: addition.key,
+      command: revealUnsafeLineText(addition.command),
+      title: revealUnsafeLineText(addition.title),
+    })),
+  }))).confirmed,
+})
+
 // Manifest v2 plans are executed by the Host-owned adapters. In particular,
 // Git's public fs/ui/aiCli calls resolve their workspace and executable/profile
 // identities here; the package never receives a backend socket or raw shell.
@@ -5568,7 +5646,9 @@ frontendPluginManager.setPlansShellHandlers({ dispatchExecution: dispatchPlanExe
 const AI_CLI_DISPATCH_RESULT_TIMEOUT_MS = 60_000
 const pendingAiCliDispatches = new Map<string, { senderId: number; settle: (outcome: { ok: boolean; reason?: string }) => void }>()
 
-const aiCliDispatchDialogGate = new AiCliDispatchDialogGate()
+// Shared with the package's share and keybinding questions: declining one
+// cools all of them down for that package.
+const aiCliDispatchDialogGate = frontendPluginManager.pluginDialogGate
 frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, parent, canDispatch }) => {
   const profile = (AI_CLI_PROFILES as Record<string, { label?: string }>)[agentKey]
   const { title, message, detail, buttons } = aiCliDispatchDialogText(
@@ -6181,7 +6261,7 @@ async function writeKeybindingsFile(
   if (typeof content !== 'string') return { ok: false, error: 'invalid content' }
   const filePath = join(app.getPath('userData'), 'keybindings.json')
   try {
-    await writeFile(filePath, content, 'utf-8')
+    await writeKeybindingsFileAtomic(filePath, content)
     // Each renderer keeps its own key resolver, so the Mini IDE / Git / Plan
     // windows would otherwise run the shipped defaults until reopened.
     for (const win of BrowserWindow.getAllWindows()) {

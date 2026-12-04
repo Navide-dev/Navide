@@ -44,6 +44,7 @@ DISCLOSURE_RISK_RULES = (
     ("system.secrets", "high"),
     ("system.agentNotify", "high"),
     ("system.gitAccounts", "high"),
+    ("system.share", "high"),
     ("shell.allowlist", "high"),
     ("shell.executables", "high"),
     ("nativeBackend", "high"),
@@ -250,6 +251,8 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
         present.add("system.agentNotify")
     if "gitAccounts" in system:
         present.add("system.gitAccounts")
+    if "share" in system:
+        present.add("system.share")
     if shell and shell["mode"] == "allowlist":
         present.add("shell.allowlist")
     if declared_executables:
@@ -293,6 +296,8 @@ def compute_disclosure(manifest: dict[str, Any]) -> ManifestDisclosure:
         clauses.append({"key": "agentNotify", "params": {}})
     if "gitAccounts" in system:
         clauses.append({"key": "gitAccounts", "params": {}})
+    if "share" in system:
+        clauses.append({"key": "share", "params": {}})
     if "ui" in system:
         clauses.append({"key": "ui", "params": {}})
     if tools:

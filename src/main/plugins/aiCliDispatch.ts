@@ -123,29 +123,37 @@ export function aiCliDispatchDialogText(
 /** Cooldown after the user cancels a dispatch dialog. */
 export const AI_CLI_DISPATCH_CANCEL_COOLDOWN_MS = 3_000
 
-/** At most one dispatch dialog per package at a time, and none for a short
- *  while after the user cancelled one, so a package cannot stack dialogs or
- *  reopen one the moment it is dismissed. `begin` answers false when the
- *  request must be declined without a dialog. */
+/** At most one dialog per package and method at a time, and none of any
+ *  method for a short while after the user cancelled one of that package's
+ *  dialogs (aiCli.dispatch, ui.shareCreate, ui.writeKeybindings share one
+ *  instance), so a package cannot stack dialogs or reopen one the moment it is
+ *  dismissed. `begin` answers false when the request must be declined without
+ *  a dialog. */
 export class AiCliDispatchDialogGate {
   private readonly open = new Set<string>()
   private readonly cooldownUntil = new Map<string, number>()
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  begin(pluginId: string): boolean {
-    if (this.open.has(pluginId)) return false
+  /** A dialog of this package and method is on screen now. */
+  isOpen(pluginId: string, method = 'aiCli.dispatch'): boolean {
+    return this.open.has(`${pluginId}\u0000${method}`)
+  }
+
+  begin(pluginId: string, method = 'aiCli.dispatch'): boolean {
+    const key = `${pluginId}\u0000${method}`
+    if (this.open.has(key)) return false
     const until = this.cooldownUntil.get(pluginId)
     if (until !== undefined) {
       if (this.now() < until) return false
       this.cooldownUntil.delete(pluginId)
     }
-    this.open.add(pluginId)
+    this.open.add(key)
     return true
   }
 
-  end(pluginId: string, cancelled: boolean): void {
-    this.open.delete(pluginId)
+  end(pluginId: string, cancelled: boolean, method = 'aiCli.dispatch'): void {
+    this.open.delete(`${pluginId}\u0000${method}`)
     if (cancelled) this.cooldownUntil.set(pluginId, this.now() + AI_CLI_DISPATCH_CANCEL_COOLDOWN_MS)
   }
 }
