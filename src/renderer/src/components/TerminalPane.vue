@@ -375,8 +375,12 @@ function describeStartupFailure(reason: string, details: Record<string, unknown>
   if (key) return i18n.global.t(key, { cli })
   // The CLI started and died at once: an exit code or signal and its uptime
   // come with it (create's early death, a fast terminal.exit).
-  const code = details.signal || details.exit_code
-  if (typeof details.uptime_ms !== 'number' || (typeof code !== 'number' && typeof code !== 'string')) return undefined
+  if (typeof details.uptime_ms !== 'number') return undefined
+  if (typeof details.signal === 'string' && details.signal) {
+    return i18n.global.t('pane.terminal.startup-signaled', { cli, signal: details.signal })
+  }
+  const code = details.exit_code
+  if (typeof code !== 'number') return undefined
   return i18n.global.t('pane.terminal.startup-exited', { cli, code })
 }
 

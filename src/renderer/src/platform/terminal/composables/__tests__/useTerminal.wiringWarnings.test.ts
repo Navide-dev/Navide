@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createMockBackend, withScope } from './mockBackend'
+import { resetTerminalCrashLoop, terminalCrashKey } from '../../lib/terminalLifecycle'
 
 // Issue #109: a pane the backend could not wire to navide's MCP (Windows
 // without symlink privilege) looked healthy while every navide tool was
@@ -174,7 +175,7 @@ describe('useTerminal — wiring warnings from the create ack', () => {
     expect(words).toHaveBeenCalledWith('busy', { reason: 'busy', binary_path: '' })
     expect(result.status.value).toBe('error')
     expect(result.error.value).toBe('The system is busy; try again')
-    expect(writes.some((line) => line.includes('[error] The system is busy; try again'))).toBe(true)
+    expect(writes.some((line) => line.includes('The system is busy; try again') && !line.includes('[error]'))).toBe(true)
     expect(writes.some((line) => line.includes('startup check did not finish'))).toBe(false)
     const diags = mock.sent.filter((r) => r.type === 'client.diagnostic').map((r) => String(r.payload.message))
     expect(diags.some((m) => m.includes('startup check did not finish'))).toBe(true)
@@ -212,6 +213,9 @@ describe('useTerminal — wiring warnings from the create ack', () => {
 
   async function exitedAfterAck(exit: Record<string, unknown>, agentKey = 'claude') {
     const words = vi.fn((reason: string) => `words for ${reason}`)
+    // Every case spawns the same command: earlier fast exits must not count
+    // toward this one's crash loop.
+    resetTerminalCrashLoop(terminalCrashKey({ agentKey, cwd: '/tmp', command: 'claude' }))
     const mock = createMockBackend()
     mock.setResponse('terminal.create', { terminal_session_id: 'sess-1', pid: 42 })
     const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend, { describeStartupFailure: words }))
@@ -230,7 +234,7 @@ describe('useTerminal — wiring warnings from the create ack', () => {
     const { result, scope, words, mock } = await exitedAfterAck({ exit_code: code, uptime_ms: 2500, startup_probe: shellMiss })
     expect(words).toHaveBeenCalledWith('not_found', expect.objectContaining({ exit_code: code }))
     expect(result.status.value).toBe('exited')
-    expect(writes.some((line) => line.includes('[session] words for not_found'))).toBe(true)
+    expect(writes.some((line) => line.includes('words for not_found') && !line.includes('[session]'))).toBe(true)
     const diags = mock.sent.filter((r) => r.type === 'client.diagnostic').map((r) => String(r.payload.message))
     expect(diags.some((m) => m.includes(`exited with code ${code}`))).toBe(true)
     scope.stop()
@@ -249,11 +253,61 @@ describe('useTerminal — wiring warnings from the create ack', () => {
     scope.stop()
   })
 
-  it('leaves a fast 127 of a CLI the probe found alone: a wrapper missed a name', async () => {
+  it('does not read a fast 127 of a CLI the probe found as missing: a wrapper missed a name', async () => {
     const { scope, words } = await exitedAfterAck({
       exit_code: 127, uptime_ms: 500, startup_probe: { binary_path: '/usr/bin/claude' },
     })
+    expect(words).not.toHaveBeenCalledWith('not_found', expect.anything())
+    expect(words).toHaveBeenCalledWith('exited', expect.objectContaining({ exit_code: 127 }))
+    scope.stop()
+  })
+
+  // 12-05 release 0.2.54 re-check 4: a fake CLI exited 3 31ms after create
+  // succeeded and the pane printed "[session] Process exited with code 3 31ms
+  // after spawn — /private/tmp/…/bin/claude" in English, binary path and all.
+  const found = { binary_path: '/private/tmp/fake/bin/claude' }
+
+  it.each([
+    ['exit 3', { exit_code: 3, uptime_ms: 31 }],
+    ['a signal', { exit_code: null, signal: 'SIGKILL', uptime_ms: 31 }],
+  ])('tells %s inside the startup window in the host\'s words, raw line to diagnostics', async (_label, exit) => {
+    const { scope, words, mock } = await exitedAfterAck({ ...exit, startup_probe: found })
+    expect(words).toHaveBeenCalledWith('exited', expect.objectContaining(exit))
+    expect(writes.some((line) => line.includes('words for exited'))).toBe(true)
+    expect(writes.some((line) => line.includes('[session]') || line.includes(found.binary_path))).toBe(false)
+    const diags = mock.sent.filter((r) => r.type === 'client.diagnostic').map((r) => String(r.payload.message))
+    expect(diags.some((m) => m.includes('Process') && m.includes(found.binary_path))).toBe(true)
+    scope.stop()
+  })
+
+  it.each([
+    ['exit 3 past the startup window', { exit_code: 3, uptime_ms: 10_001 }, 'claude', 'exited with code 3'],
+    ['a clean exit 0', { exit_code: 0, uptime_ms: 31 }, 'claude', 'exited with code 0'],
+    ['a plain terminal pane\'s exit 3', { exit_code: 3, uptime_ms: 31 }, 'terminal', 'exited with code 3'],
+  ])('keeps the [session] line for %s', async (_label, exit, agentKey, raw) => {
+    const { scope, words } = await exitedAfterAck({ ...exit, startup_probe: found }, agentKey)
     expect(words).not.toHaveBeenCalled()
+    expect(writes.some((line) => line.includes('[session]') && line.includes(raw))).toBe(true)
+    scope.stop()
+  })
+
+  it('keeps the binary path of a described create failure off the screen', async () => {
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', null, {
+      ok: false,
+      error: {
+        code: 'CLI_PROBE_FAILED',
+        message: 'Process died 13ms after spawn (exit code 3)',
+        details: { reason: 'exit', exit_code: 3, uptime_ms: 13, signal: null, binary_path: found.binary_path },
+      },
+    })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend, { describeStartupFailure: () => 'exited at once' }))
+    result.mount(document.createElement('div'))
+    await result.spawn({ command: 'claude', cwd: '/tmp' })
+    expect(writes.some((line) => line.includes('exited at once') && !line.includes('[error]'))).toBe(true)
+    expect(writes.some((line) => line.includes('[binary]') || line.includes(found.binary_path))).toBe(false)
+    const diags = mock.sent.filter((r) => r.type === 'client.diagnostic').map((r) => String(r.payload.message))
+    expect(diags.some((m) => m.includes(found.binary_path))).toBe(true)
     scope.stop()
   })
 })

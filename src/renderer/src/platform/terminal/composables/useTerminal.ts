@@ -21,7 +21,7 @@ import { extractClipboardImage } from '../lib/clipboardImage'
 import { readStyledScreen, type ScreenRow, type ScreenSource } from '../lib/liveScreenRows'
 import { stopWebglCursorBlink } from '../lib/webglCursorBlink'
 import { createThrottledDiag, diagLog } from '../lib/diagLog'
-import { TERMINAL_CREATE_MAX_MS, TERMINAL_CREATE_TIMEOUT_MS, withProgressDeadline, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, shellMissedCli, terminalCrashKey } from '../lib/terminalLifecycle'
+import { TERMINAL_CREATE_MAX_MS, TERMINAL_CREATE_TIMEOUT_MS, withProgressDeadline, cliExitedAtStartup, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, shellMissedCli, terminalCrashKey } from '../lib/terminalLifecycle'
 import { settingsGet, settingsSet, setContext } from '@navide/plugin-ui/shared'
 import {
   createTerminalInputHandlers,
@@ -2770,19 +2770,28 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       error.value = crashState.open
         ? `${formatTerminalExit(payload)}. Automatic rebuild stopped after ${crashState.count} fast crashes.`
         : ''
-      // The login shell could not find the CLI: say so in the user's words,
-      // like a probe miss; the raw exit line goes to the diagnostic log.
-      const notFound = !crashState.open && activeAgentKey && activeAgentKey !== 'terminal' && shellMissedCli(payload)
-        ? describeStartupFailure?.('not_found', { ...payload })
-        : undefined
-      if (notFound) diagLog(terminalPort, 'startup-exit', `pane=${paneId} ${formatTerminalExit(payload)}`, 'warning')
+      // A CLI whose startup failed — the login shell could not find it, or it
+      // exited non-zero or was killed inside the startup window — is told in
+      // the user's words; the raw exit line (binary path included) goes to the
+      // diagnostic log. A clean or late exit keeps the [session] line.
+      const cliPane = !crashState.open && !!activeAgentKey && activeAgentKey !== 'terminal'
+      const startupWords = !cliPane
+        ? undefined
+        : shellMissedCli(payload)
+          ? describeStartupFailure?.('not_found', { ...payload })
+          : cliExitedAtStartup(payload)
+            ? describeStartupFailure?.('exited', { ...payload })
+            : undefined
+      if (startupWords) diagLog(terminalPort, 'startup-exit', `pane=${paneId} ${formatTerminalExit(payload)}`, 'warning')
       rememberSessionId('')  // the PTY is gone — don't try to reattach to it
       // Session ended cleanly — discard its scrollback snapshot so a future
       // pane with the same key doesn't see stale output from a closed session.
       snapshotDiscarded = true
       try { localStorage.removeItem(scrollSnapKey()) } catch {}
       const color = crashState.open ? 31 : 33
-      term.writeln(`\r\n\x1b[${color}m[session] ${error.value || notFound || formatTerminalExit(payload)}\x1b[0m`)
+      term.writeln(startupWords
+        ? `\r\n\x1b[${color}m${startupWords}\x1b[0m`
+        : `\r\n\x1b[${color}m[session] ${error.value || formatTerminalExit(payload)}\x1b[0m`)
       cleanupSession()
     })
   }
@@ -3218,10 +3227,16 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         const failureReason = typeof failureDetails.reason === 'string' ? failureDetails.reason : ''
         const described = failureReason ? describeStartupFailure?.(failureReason, failureDetails) : undefined
         error.value = described ?? resp.error?.message ?? 'spawn failed'
-        // The backend's own wording still reaches a bug report.
-        if (described && resp.error?.message) diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${resp.error.message}`, 'warning')
-        term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
         const binaryPath = String(resp.error?.details?.binary_path ?? '')
+        if (described) {
+          // The user's words alone on screen; the backend's own wording and
+          // the binary path still reach a bug report.
+          const raw = [resp.error?.message, binaryPath].filter(Boolean).join(' — ')
+          if (raw) diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${raw}`, 'warning')
+          term.writeln(`\r\n\x1b[31m${described}\x1b[0m`)
+          return
+        }
+        term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
         if (binaryPath && !error.value.includes(binaryPath)) {
           term.writeln(`\x1b[31m[binary] ${binaryPath}\x1b[0m`)
         }

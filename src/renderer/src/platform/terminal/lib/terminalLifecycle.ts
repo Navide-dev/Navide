@@ -116,7 +116,7 @@ const SHELL_NOT_FOUND_EXIT_CODES: ReadonlySet<number> = new Set([127, 9009])
 export const CLI_STARTUP_WINDOW_MS = 10_000
 
 /** The parts of a terminal.exit that say whether the shell missed the CLI. */
-export type StartupExitDetails = Pick<Partial<TerminalExitDetails>, 'exit_code' | 'uptime_ms' | 'startup_probe'>
+export type StartupExitDetails = Pick<Partial<TerminalExitDetails>, 'exit_code' | 'uptime_ms' | 'signal' | 'startup_probe'>
 
 /** The pane's login shell could not find the CLI either: the probe missed it
  *  on the backend's PATH and let the spawn through, and the shell answered
@@ -130,6 +130,15 @@ export function shellMissedCli(exit: StartupExitDetails): boolean {
     && SHELL_NOT_FOUND_EXIT_CODES.has(exit.exit_code)
     && typeof exit.uptime_ms === 'number'
     && exit.uptime_ms <= CLI_STARTUP_WINDOW_MS
+}
+
+/** A CLI pane's process failed inside the startup window for a reason other
+ *  than the shell missing the CLI: a non-zero exit code or a signal. A clean
+ *  exit 0, or any exit past startup, is the session simply ending. */
+export function cliExitedAtStartup(exit: StartupExitDetails): boolean {
+  if (shellMissedCli(exit)) return false
+  if (typeof exit.uptime_ms !== 'number' || exit.uptime_ms > CLI_STARTUP_WINDOW_MS) return false
+  return !!exit.signal || (typeof exit.exit_code === 'number' && exit.exit_code !== 0)
 }
 
 export function formatTerminalExit(exit: TerminalExitDetails): string {
