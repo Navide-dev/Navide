@@ -157,6 +157,11 @@ export interface AgentMessage {
   remote?: 'outbound' | 'inbound'
   /** The other workspace involved, for display in the log panel. */
   remoteWorkspace?: string
+  /** An 'inbound' row the backend routed between two panes of the same
+   *  workspace (an MCP cli_send, say): it keeps the inbound delivery rules but
+   *  did not cross a workspace boundary, so the log shows no cross-workspace
+   *  badge for it. */
+  sameWorkspace?: boolean
 }
 
 /** A log row as the backend store holds it (snake_case DB columns; `from`/`to`
@@ -486,7 +491,9 @@ function toPersistedRow(m: AgentMessage): PersistedMessageRow {
     content: m.content,
     reason: m.reason ? encodeReason(m.reason) : undefined,
     delivered_at: m.deliveredAt,
-    remote: m.remote,
+    // A same-workspace row is stored as a plain one: `remote` is what marks a
+    // restored row as cross-workspace, and nothing else reads it once restored.
+    remote: m.sameWorkspace ? undefined : m.remote,
     remote_workspace: m.remoteWorkspace,
     sender_agent: m.fromAgent,
     recipient_agent: m.toAgent,
@@ -1230,6 +1237,15 @@ function dispatchRemote(
   })()
 }
 
+/** Workspace fields of an inbound row: the sender's workspace when the message
+ *  crossed one, the sameWorkspace marker when the backend says it did not. */
+function inboundScope(args: {
+  remoteWorkspace?: string
+  crossWorkspace?: boolean
+}): Pick<AgentMessage, 'remoteWorkspace' | 'sameWorkspace'> {
+  return args.crossWorkspace === false ? { sameWorkspace: true } : { remoteWorkspace: args.remoteWorkspace }
+}
+
 /**
  * Accept a cross-workspace message addressed to a pane in THIS window. Returns
  * false when the target is not ours, which is how each window filters the
@@ -1262,6 +1278,9 @@ function acceptRemoteMessage(args: {
   noReplyRoute?: boolean
   /** cli_send submit: false to a plain terminal: typed without Enter. */
   prefill?: boolean
+  /** The backend's cross_workspace flag. Only an explicit false marks the row
+   *  sameWorkspace; absent keeps the cross-workspace badge. */
+  crossWorkspace?: boolean
 }): boolean {
   if (!deps) return false
   const localName = nameByPane.get(args.targetPaneId)
@@ -1288,7 +1307,7 @@ function acceptRemoteMessage(args: {
       reason: loop,
       createdAt: deps.now(),
       remote: 'inbound',
-      remoteWorkspace: args.remoteWorkspace,
+      ...inboundScope(args),
       correlationId: args.msgKey,
     }
     stampAgents(rejected, args.fromAgent, agentByPane.get(args.targetPaneId))
@@ -1306,7 +1325,7 @@ function acceptRemoteMessage(args: {
     status: 'queued',
     createdAt: deps.now(),
     remote: 'inbound',
-    remoteWorkspace: args.remoteWorkspace,
+    ...inboundScope(args),
     // Set before the row is logged: this is the id the SENDER already knows the
     // message by, and it is what lets a recipient reading over MCP name the
     // same message its sender does.

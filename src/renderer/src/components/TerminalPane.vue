@@ -2695,6 +2695,23 @@ onMounted(() => {
   /* Last to give way: a long status word (de-DE "IM LEERLAUF") ellipsizes
      rather than push the chat and "…" buttons out of the row. */
   .pane:not(.pane-agent) .header-main > .status { flex-shrink: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+  /* Ranked by position: the row clips from its end, so the name and "…" go
+     first and every badge after them. "…" can no longer be pushed out of a
+     narrow pane by the badges it sits behind; the status comes next. */
+  .pane:not(.pane-agent) .header-main > * { order: 3; }
+  .pane:not(.pane-agent) .header-main > .pipe-tag,
+  .pane:not(.pane-agent) .header-main > .title,
+  .pane:not(.pane-agent) .header-main > .title-edit,
+  .pane:not(.pane-agent) .header-main > .auto-name-mark { order: 0; }
+  .pane:not(.pane-agent) .header-main > .header-more { order: 1; }
+  .pane:not(.pane-agent) .header-main > .status { order: 2; }
+}
+/* Too narrow for the name and "…" side by side (four panes next to an open
+   side panel): the name takes the first line, "…" the second, and the other
+   badges step out; the sidebar row still shows the status. */
+@container cli-pane-header (max-width: 140px) {
+  .pane:not(.pane-agent) .header-main { flex-wrap: wrap; row-gap: 2px; }
+  .pane:not(.pane-agent) .header-main > :not(.pipe-tag, .title, .title-edit, .header-more) { display: none; }
 }
 .xterm-host.agent-with-panel { margin-right: 200px; }
 .xterm-host.agent-panel-folded { margin-right: 18px; }
