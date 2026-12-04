@@ -874,18 +874,46 @@ bridge requests on.
   out). The body returned in the answer is at most 128 KiB (`truncated: true`
   beyond that), because one bridge answer is at most 192 KiB. For a larger
   body pass `streamBody: true`: the body then arrives before the answer as
-  `network.fetch.body` events `{data, encoding: "base64", more}` on the call
-  or subscription that made the request, in parts of 32 KiB with `more: true`
+  `network.fetch.body` events `{requestId, data, encoding: "base64", more}`
+  on the call or subscription that made the request (`requestId` is the
+  bridge request's `id`, so several fetches of one call keep apart), in parts of 32 KiB with `more: true`
   on every part but the last, up to the user's response limit (16 MiB by
   default; `truncated: true` beyond it). The answer's `body` is empty and
   `bodyBytes` counts what the events carried. A request without
   `streamBody` keeps the 128 KiB answer, so a backend written before
-  Navide 0.2.54 works unchanged; a backend that wants the full limit passes
-  `streamBody: true` and joins the parts itself (no SDK helper sends bridge
-  requests for a backend yet). When the backend reads its
+  Navide 0.2.54 works unchanged. **Use the SDK helper instead of the raw
+  request:** the Python SDK's `HostBridge.network_fetch` (below) passes
+  `streamBody: true` and joins the parts, so it gets the whole body up to
+  the user's limit with no further code. When the backend reads its
   events slower than they arrive, the Host stops reading the response until
   the backlog drains.
 - A `fetch` has no bridge timeout: its `timeoutMs` is its only one.
+- **`navide_plugin_sdk.HostBridge` (Python SDK).** The backend keeps its own
+  Backend Wire loop and hands each frame it reads to `bridge.handle(frame)`
+  first; frames the bridge takes (answers to its requests and their
+  `network.fetch.body` parts) need nothing more. A request handler then
+  fetches in one call, from a worker thread, with the `origin` of the
+  request it is serving:
+
+  ```python
+  from navide_plugin_sdk import BridgeError, HostBridge
+
+  bridge = HostBridge(write_frame)   # write_frame(dict): one JSON line on stdout
+  # in the read loop:  if bridge.handle(frame): continue
+  response = bridge.network_fetch(origin, "https://api.example.com/items")
+  items = response.json()            # also .body (bytes), .text(), .status, .headers, .ok
+  ```
+
+  `network_fetch` takes `method`, `headers`, `body` (`str`, or `bytes` sent
+  base64), `timeout_ms`, `follow_redirects` and `timeout` (seconds to wait
+  for the answer; on expiry it cancels the request and raises
+  `BridgeError("TIMEOUT")`). A failed request raises `BridgeError` with the
+  Host's code; a body past the user's response limit raises
+  `BridgeError("RESPONSE_TOO_LARGE")` rather than returning part of it. A
+  non-2xx status is a response, not an error. `bridge.call(origin, port,
+  operation, arguments)` sends any other bridge request. There is no
+  JavaScript counterpart: `@navide/plugin-sdk` is the view-side SDK, and a
+  Node.js backend ships as its own executable with no Navide package in it.
 - `websocket_open` is a long-lived request, like a filesystem `watch`: it has
   no bridge timeout and answers when the socket closes. Messages arrive as
   events on the call or subscription that opened it: `network.websocket.open`

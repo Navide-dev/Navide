@@ -1,7 +1,9 @@
 # `navide-plugin-sdk`
 
 The public Python surface a Navide plugin backend builds against: the path
-guard, the staged write path and plan versions, standard library only. A
+guard, the staged write path, plan versions and Host bridge requests
+(`HostBridge.network_fetch` returns a whole response body), standard library
+only. A
 backend imports `navide_plugin_sdk` and never `agent_team_backend`.
 
 ```bash

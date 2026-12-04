@@ -20,13 +20,17 @@ from .fs_write import (
     write_file,
     write_part,
 )
+from .host_bridge import BridgeError, FetchResponse, HostBridge
 from .path_guard import FsError, _resolve_safe as resolve_safe
 
 API_VERSION = "1.0.0"
 
 __all__ = [
     "API_VERSION",
+    "BridgeError",
+    "FetchResponse",
     "FsError",
+    "HostBridge",
     "WRITE_PART_MAX_BYTES",
     "plan_history",
     "plan_meta",
