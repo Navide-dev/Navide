@@ -5,8 +5,8 @@ import { createMockBackend, withScope } from './mockBackend'
 // Issue #109: a pane the backend could not wire to navide's MCP (Windows
 // without symlink privilege) looked healthy while every navide tool was
 // missing. The create ack now carries `wiring_warnings`, and the composable
-// prints each one into the pane right after the startup-probe line — the only
-// place the user was already looking.
+// prints each one into the pane — the only place the user was already looking.
+// The startup-probe line itself goes to diagnostics only.
 //
 // xterm won't boot in happy-dom, so it's mocked; the mock records writeln().
 
@@ -85,16 +85,52 @@ describe('useTerminal — wiring warnings from the create ack', () => {
     return { result, scope, mock }
   }
 
-  it('prints every warning into the pane, after the startup probe', async () => {
+  it('prints every warning into the pane', async () => {
     const { result, scope } = await spawned({
       startup_probe: { binary_path: '/usr/bin/agy' },
       wiring_warnings: ['navide MCP not wired: symbolic links are not available'],
     })
     expect(result.status.value).toBe('running')
-    const probe = writes.findIndex((line) => line.includes('[startup probe]'))
-    const mcp = writes.findIndex((line) => line.includes('[mcp] navide MCP not wired: symbolic links'))
-    expect(probe).toBeGreaterThanOrEqual(0)
-    expect(mcp).toBeGreaterThan(probe)
+    expect(writes.some((line) => line.includes('[mcp] navide MCP not wired: symbolic links'))).toBe(true)
+    scope.stop()
+  })
+
+  it('keeps every startup-probe line out of the pane and in diagnostics', async () => {
+    const { result, scope, mock } = await spawned({
+      startup_probe: { binary_path: '/usr/bin/claude', version: '2.9.0', duration_ms: 29, warning: 'version mismatch' },
+    })
+    expect(result.status.value).toBe('running')
+    expect(writes.some((line) => line.includes('[startup probe]'))).toBe(false)
+    const diags = mock.sent.filter((r) => r.type === 'client.diagnostic').map((r) => String(r.payload.message))
+    expect(diags.some((m) => m.includes('/usr/bin/claude v2.9.0, 29ms'))).toBe(true)
+    expect(diags.some((m) => m.includes('version mismatch'))).toBe(true)
+    scope.stop()
+  })
+
+  it('reports a binary that is not the official CLI to the host, not the pane', async () => {
+    const onUnofficialCli = vi.fn()
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', {
+      terminal_session_id: 'sess-1',
+      pid: 42,
+      startup_probe: { binary_path: '/usr/bin/grok', warning: 'grok does not identify as Grok Build' },
+    })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend, { onUnofficialCli }))
+    result.mount(document.createElement('div'))
+    await result.spawn({ command: 'grok', cwd: '/tmp' })
+    expect(onUnofficialCli).toHaveBeenCalledTimes(1)
+    expect(writes.some((line) => line.includes('does not identify'))).toBe(false)
+    scope.stop()
+  })
+
+  it('does not report an official CLI', async () => {
+    const onUnofficialCli = vi.fn()
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', { terminal_session_id: 'sess-1', pid: 42, startup_probe: { binary_path: '/usr/bin/grok' } })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend, { onUnofficialCli }))
+    result.mount(document.createElement('div'))
+    await result.spawn({ command: 'grok', cwd: '/tmp' })
+    expect(onUnofficialCli).not.toHaveBeenCalled()
     scope.stop()
   })
 
@@ -112,7 +148,6 @@ describe('useTerminal — wiring warnings from the create ack', () => {
       startup_probe: { binary_path: '/usr/bin/claude', version: '2.1.304', untested_version: note },
     })
     expect(result.status.value).toBe('running')
-    expect(writes.some((line) => line.includes('[startup probe] /usr/bin/claude v2.1.304'))).toBe(true)
     expect(writes.some((line) => line.includes('has not been tested'))).toBe(false)
     expect(mock.sent.some((r) => r.type === 'client.diagnostic' && String(r.payload.message).includes(note))).toBe(true)
     scope.stop()

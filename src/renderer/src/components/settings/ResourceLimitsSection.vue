@@ -258,6 +258,7 @@ function onStuckChildValue(event: Event): void {
       >
         <template #control>
           <input
+            class="nv-input rl-number"
             type="number"
             :min="TEST_MAX_WORKERS_MIN"
             :max="TEST_MAX_WORKERS_MAX"
@@ -456,6 +457,7 @@ function onStuckChildValue(event: Event): void {
       >
         <template #control>
           <input
+            class="nv-input rl-number"
             type="number"
             :min="FOCUSED_RECLAIM_MIN_HOURS"
             :max="FOCUSED_RECLAIM_MAX_HOURS"
@@ -488,6 +490,7 @@ function onStuckChildValue(event: Event): void {
       >
         <template #control>
           <input
+            class="nv-input rl-number"
             type="number"
             :min="EVOLVE_RECLAIM_MIN_MINUTES"
             :max="EVOLVE_RECLAIM_MAX_MINUTES"
@@ -519,6 +522,7 @@ function onStuckChildValue(event: Event): void {
       >
         <template #control>
           <input
+            class="nv-input rl-number"
             type="number"
             :min="STUCK_CHILD_TIMEOUT_MIN_MINUTES"
             :max="STUCK_CHILD_TIMEOUT_MAX_MINUTES"
@@ -551,7 +555,7 @@ function onStuckChildValue(event: Event): void {
         fold-description
       >
         <template #control>
-          <button type="button" data-testid="limit-spotlight-open" @click="openSpotlightSettings">
+          <button type="button" class="nv-btn nv-btn--sm" data-testid="limit-spotlight-open" @click="openSpotlightSettings">
             {{ t('settings.limits.spotlight-open') }}
           </button>
         </template>
@@ -574,7 +578,7 @@ function onStuckChildValue(event: Event): void {
         </template>
       </SettingRow>
       <div v-if="trackDetached" class="rl-detached">
-        <button type="button" :disabled="detachedBusy" data-testid="limit-detached-find" @click="findLeftovers">
+        <button type="button" class="nv-btn nv-btn--sm" :disabled="detachedBusy" data-testid="limit-detached-find" @click="findLeftovers">
           {{ t('settings.limits.detached-find') }}
         </button>
         <p v-if="detachedError" class="rl-error" role="alert" data-testid="limit-detached-error">{{ detachedError }}</p>
@@ -586,7 +590,7 @@ function onStuckChildValue(event: Event): void {
             <code v-truncate class="rl-cmd">{{ item.command }}</code>
             <span class="rl-meta">PID {{ item.pid }} · {{ leftoverMeta(item) }}</span>
           </div>
-          <button type="button" :disabled="detachedBusy" data-testid="limit-detached-stop" @click="stopLeftover(item)">
+          <button type="button" class="nv-btn nv-btn--sm" :disabled="detachedBusy" data-testid="limit-detached-stop" @click="stopLeftover(item)">
             {{ t('settings.limits.detached-stop') }}
           </button>
         </div>

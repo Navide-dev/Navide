@@ -556,6 +556,10 @@ interface UseTerminalOptions {
   /** A file picked from the ⌘-click picker that the host could not open.
    *  Reported rather than shown here, like onClipboardFailure. */
   onOpenFileFailure?: (filepath: string) => void
+  /** The startup probe found that the binary is not the official CLI it is
+   *  named after (a same-named program from someone else). Reported rather
+   *  than shown here, like onClipboardFailure: the pane owns i18n and toasts. */
+  onUnofficialCli?: () => void
   /** Vendor-specific terminal behavior is supplied by the plugin-shell owner. */
   agentProfileFor?: TerminalAgentProfileResolver
 }
@@ -709,6 +713,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
 
   const agentProfile = (agentKey?: string): TerminalAgentProfile | undefined =>
     terminalSpecFor(agentKey, opts?.agentProfileFor)
+  // spawn() takes its own `opts`, which shadows this one inside it.
+  const onUnofficialCli = opts?.onUnofficialCli
 
   const term = new Terminal({
     // Option+drag forces normal text selection even while a TUI has mouse
@@ -3212,13 +3218,20 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       resumeSpawnedAt.value = opts.isResume ? Date.now() : 0
       navideDirs.value = resp.payload.navide_dirs ?? []
       status.value = 'running'
+      // The startup probe's path, version and timing are developer details for
+      // diagnostics only; a binary that is not the official CLI is the one thing
+      // the user needs to know, and the host shows it as a notice. Nothing is
+      // written into the pane.
       const probe = resp.payload.startup_probe
       if (probe?.binary_path) {
         const version = probe.version ? ` v${probe.version}` : ''
         const duration = typeof probe.duration_ms === 'number' ? `, ${probe.duration_ms}ms` : ''
-        term.writeln(`\x1b[2m[startup probe] ${probe.binary_path}${version}${duration}\x1b[0m`)
+        diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${probe.binary_path}${version}${duration}`)
       }
-      if (probe?.warning) term.writeln(`\x1b[33m[startup probe] ${probe.warning}\x1b[0m`)
+      if (probe?.warning) {
+        diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${probe.warning}`, 'warning')
+        onUnofficialCli?.()
+      }
       // A CLI newer than the last verified version still starts; there is
       // nothing for the user to do, so the note goes to diagnostics only.
       if (probe?.untested_version) diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${probe.untested_version}`)

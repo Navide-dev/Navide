@@ -79,6 +79,7 @@ function onNoCap(event: Event): void {
       <span class="cr-control">
         <input
           v-if="max !== null"
+          class="nv-input cr-number"
           type="number"
           min="1"
           :max="MAX"
@@ -106,6 +107,7 @@ function onNoCap(event: Event): void {
 
 <style scoped>
 .cr-control { display: inline-flex; align-items: center; gap: 10px; }
+.cr-number { width: 96px; box-sizing: border-box; }
 .cr-no-cap { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-row-desc); white-space: nowrap; }
 .cr-error { display: block; margin-top: 4px; font-size: var(--font-row-desc); color: var(--danger-fg); }
 </style>
