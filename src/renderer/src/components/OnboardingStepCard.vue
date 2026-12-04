@@ -50,7 +50,7 @@ defineEmits<{ (e: 'toggle'): void }>()
             <span v-if="blockedTag" class="oc-tag oc-tag-blocked">{{ blockedTag }}</span>
           </span>
           <span v-if="subtitle || meta" v-truncate class="oc-sub">
-            {{ subtitle }}<span v-if="meta" class="oc-meta">{{ meta }}</span>
+            <span v-if="subtitle">{{ subtitle }}</span><span v-if="meta" class="oc-meta">{{ meta }}</span>
           </span>
         </span>
         <span v-if="done" class="oc-installed">✓ {{ $t('onboard.installed-tag') }}</span>
@@ -299,7 +299,7 @@ defineEmits<{ (e: 'toggle'): void }>()
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.oc-sub .oc-meta {
+.oc-sub .oc-meta:not(:first-child) {
   margin-left: 6px;
 }
 .oc-installed {

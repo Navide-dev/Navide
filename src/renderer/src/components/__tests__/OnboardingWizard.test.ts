@@ -338,13 +338,13 @@ describe('OnboardingWizard', () => {
     await flushPromises()
 
     expect(installRuns(mock).map((s) => s.payload.dep_id)).toEqual(['homebrew'])
-    // Homebrew has no card here: its failure lands on the card that ran it.
+    // Homebrew has no card here: its failure lands under the card that ran
+    // it, once, in the install terminal's summary.
     const card = wrapper.findAll('.oc-card.expanded')[0]
-    expect(card.find('.oc-error').text()).toContain('Exited with code 1')
-    expect(card.find('.oc-error').text()).toContain('install homebrew')
-    expect(wrapper.get('[data-testid="install-terminal-summary"]').text()).toContain(
-      i18n.global.t('install-terminal.detail-code', { code: 1 })
-    )
+    expect(card.find('.oc-error').exists()).toBe(false)
+    const summary = wrapper.get('[data-testid="install-terminal-summary"]').text()
+    expect(summary).toContain(i18n.global.t('install-terminal.detail-code', { code: 1 }))
+    expect(summary).toContain('install homebrew')
   })
 
   it('waits for a running prerequisite before the next link', async () => {
@@ -423,8 +423,8 @@ describe('OnboardingWizard', () => {
     await flushPromises()
 
     const card = wrapper.get('.oc-card.expanded')
-    expect(card.get('.oc-error').attributes('role')).toBe('alert')
-    expect(card.get('.oc-error').text()).toContain('Exited with code 1')
+    expect(wrapper.get('[data-testid="install-terminal-summary"]').attributes('role')).toBe('alert')
+    expect(wrapper.get('[data-testid="install-terminal-summary"]').classes()).toContain('is-failed')
     expect(card.find('.oc-notice').exists()).toBe(false)
 
     await wrapper.findAll('.oc-head')[1].trigger('click')

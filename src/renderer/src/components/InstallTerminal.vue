@@ -429,6 +429,7 @@ onUnmounted(teardown)
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  color: var(--text-primary, inherit);
 }
 .it-quiet {
   margin: 0;

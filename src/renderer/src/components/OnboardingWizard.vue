@@ -120,6 +120,14 @@ function cardError(card: OnboardDep): string {
   return ''
 }
 
+/** The card's error. An open card leaves out a failed exit the install
+ *  terminal under it already shows with its last output lines; collapsed, the
+ *  error still flags the card. */
+function cardErrorShown(card: OnboardDep): string {
+  const repeated = activeKey.value === card.id && terminals.hasTerminal(card.id) && failureFor(card)?.failure.exited
+  return repeated ? '' : cardError(card)
+}
+
 /** A prerequisite this app can install joins the chain the Install button runs,
  *  so it is announced up front: a fresh machine has failed at nothing yet. */
 function cardNotice(card: OnboardDep): string {
@@ -448,13 +456,13 @@ async function saveComplete(): Promise<boolean> {
             :notice="cardNotice(d)"
             :warning="cardBlock(d)"
             :blocked-tag="blockedNames(d) && $t('onboard.needs-prereq', { names: blockedNames(d) })"
-            :error="cardError(d)"
+            :error="cardErrorShown(d)"
             @toggle="togglePick(d.id)"
           >
             <template v-if="d.status !== 'ok'" #inline>
               <button
                 v-if="d.can_install && !manualBlockers(d).length"
-                class="ob-btn primary ob-tile-btn"
+                class="ob-btn ob-tile-btn"
                 :disabled="busy"
                 @click="installFromTile(d)"
               >
@@ -917,6 +925,8 @@ async function saveComplete(): Promise<boolean> {
 .ob-cli-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* A card opened full width leaves no hole beside the tile before it. */
+  grid-auto-flow: row dense;
 }
 .ob-cli-cell {
   min-width: 0;

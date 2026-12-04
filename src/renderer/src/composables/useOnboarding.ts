@@ -262,6 +262,8 @@ export interface InstallFailure {
   command: string
   /** Set when the command itself exited 0 but the dep is still not detected. */
   ranButUndetected: boolean
+  /** The command ran and exited badly: its terminal already says how. */
+  exited?: boolean
 }
 
 /** onboarding.run answers once the PTY is spawned, not when the command ends;
@@ -635,7 +637,7 @@ export function useOnboarding(backend: ReturnType<typeof useBackend>) {
         // Homebrew exits non-zero on "already installed" often enough that the
         // command can fail while the tool is in fact present: no red card then.
         if (after?.status === 'ok') clearInstallError(dep.id)
-        else setInstallError(dep.id, { message: reason, command, ranButUndetected: false })
+        else setInstallError(dep.id, { message: reason, command, ranButUndetected: false, exited: true })
         return { ...r, ok: false, error: reason, exit_code: exit.exitCode, cancelled: exit.cancelled }
       }
       if (after?.status === 'ok') {
