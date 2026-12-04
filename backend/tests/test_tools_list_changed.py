@@ -4,6 +4,8 @@ for the rest (plan 0-2-53_5cd18e P2, 0.2.53).
 The goldens below were computed on origin/integration/0.2.53 @ 2b3b6ee5a,
 before this change, with the script in the P2 delivery note: the ten plan_*
 entries of tools/list, the server instructions and initialize's capabilities.
+INSTRUCTIONS_SHA256 was re-pinned in 0.2.54 for the message-log retention
+wording (fix/message-log-persist, 71a369f02).
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from agent_team_backend.mcp_server import (
 )
 
 PLAN_ENTRIES_SHA256 = "25753938e7e2145ce099306249d85520033c42bee426986a0ee8fba7c03adabb"
-INSTRUCTIONS_SHA256 = "19c2e1ad77435576ef3c509f73ca42e33f9a913a779ee0e3ff3b97c496c6b0ff"
+INSTRUCTIONS_SHA256 = "943e202640eb388736415fcfa918de95e38df3616dc28490f29df8f939a05d17"
 CAPABILITIES = {
     "experimental": {},
     "prompts": {"listChanged": False},
