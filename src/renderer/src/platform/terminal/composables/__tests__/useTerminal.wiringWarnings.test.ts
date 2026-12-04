@@ -82,7 +82,7 @@ describe('useTerminal — wiring warnings from the create ack', () => {
     const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend))
     result.mount(document.createElement('div'))
     await result.spawn({ command: 'agy', cwd: '/tmp' })
-    return { result, scope }
+    return { result, scope, mock }
   }
 
   it('prints every warning into the pane, after the startup probe', async () => {
@@ -105,17 +105,16 @@ describe('useTerminal — wiring warnings from the create ack', () => {
     scope.stop()
   })
 
-  it('prints the untested-version line after the probe line (version drift)', async () => {
+  it('keeps the untested-version note out of the pane and in diagnostics (version drift)', async () => {
     const note = 'Claude Code 2.1.304 is newer than the last version Navide verified (2.1.278); '
       + 'it should work, but this version has not been tested'
-    const { result, scope } = await spawned({
+    const { result, scope, mock } = await spawned({
       startup_probe: { binary_path: '/usr/bin/claude', version: '2.1.304', untested_version: note },
     })
     expect(result.status.value).toBe('running')
-    const probe = writes.findIndex((line) => line.includes('[startup probe] /usr/bin/claude v2.1.304'))
-    const drift = writes.findIndex((line) => line.includes(`[startup probe] ${note}`))
-    expect(probe).toBeGreaterThanOrEqual(0)
-    expect(drift).toBeGreaterThan(probe)
+    expect(writes.some((line) => line.includes('[startup probe] /usr/bin/claude v2.1.304'))).toBe(true)
+    expect(writes.some((line) => line.includes('has not been tested'))).toBe(false)
+    expect(mock.sent.some((r) => r.type === 'client.diagnostic' && String(r.payload.message).includes(note))).toBe(true)
     scope.stop()
   })
 })

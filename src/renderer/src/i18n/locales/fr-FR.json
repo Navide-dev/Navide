@@ -1124,9 +1124,9 @@
       "save-failed": "Impossible d’enregistrer les réglages d’archive"
     },
     "limits": {
-      "hint": "Limites facultatives qui empêchent Navide et les agents qu’il exécute de surcharger cette machine. Chacune est désactivée, ou conserve le comportement précédent de Navide, tant que vous ne la modifiez pas.",
+      "hint": "Limites facultatives qui empêchent Navide et les agents qu’il exécute de surcharger cet ordinateur. Rien ne change tant que vous n’en modifiez pas une.",
       "test-workers": "Limiter les workers de test dans les nouveaux panes",
-      "test-workers-hint": "Les nouveaux panes reçoivent NAVIDE_TEST_MAX_WORKERS. Les repos qui la lisent (c’est le cas de la configuration vitest de ce repo) lancent les tests avec au plus ce nombre de workers, afin que plusieurs panes qui testent en même temps ne saturent pas le processeur. Les panes déjà ouverts conservent leur environnement.",
+      "test-workers-hint": "Les tests lancés dans les nouveaux panes utilisent au plus ce nombre de workers, afin que plusieurs panes qui testent en même temps ne saturent pas le processeur. S’applique aux projets dont la configuration de tests respecte cette limite. Les panes déjà ouverts ne sont pas concernés.",
       "test-workers-value": "Nombre maximal de workers par exécution de tests",
       "evolve-reclaim": "Libérer les panes d’auto-évolution qui dépassent leur délai",
       "evolve-reclaim-hint": "Quand une exécution d’auto-évolution dépasse son délai sans rendre compte, son pane est libéré (transformé en carte que vous pouvez reprendre d’un clic, jamais fermé) une fois inactif et ce délai écoulé. Désactivez cette option pour laisser ces panes tourner, comme avant.",
@@ -1156,9 +1156,9 @@
       "memory-reclaim-idle": "Inactif depuis au moins (minutes)",
       "memory-reclaim-max": "Nombre maximal de CLI en même temps",
       "resource-monitor": "Surveillance de la pression mémoire",
-      "resource-monitor-hint": "Lit toutes les 15 secondes la pression mémoire, le swap, la charge et la mémoire compressée de cet ordinateur et affiche Normale / Alerte / Critique dans la barre d’état. Lecture seule : rien n’est jamais arrêté ni récupéré.",
+      "resource-monitor-hint": "Affiche la pression mémoire de cet ordinateur en Normale / Alerte / Critique dans la barre d’état. Simple indicateur : rien n’est jamais arrêté ni récupéré.",
       "resource-snapshot": "Instantané de diagnostic en cas critique",
-      "resource-snapshot-hint": "Quand la mémoire passe à Critique, écrit un instantané dans diagnostics/ du dossier de données de l’app (les 30 premiers processus, le panneau de chacun, le swap, la charge, la file du planificateur ; ni texte de message ni secret). Les 10 plus récents sont conservés.",
+      "resource-snapshot-hint": "Quand la mémoire passe à Critique, enregistre un instantané de diagnostic dans le dossier de données de Navide : les processus qui utilisent le plus de mémoire et le pane de chacun. Ni texte de message ni secret. Les 10 plus récents sont conservés.",
       "resource-alerts": "Alerte Telegram en cas critique",
       "resource-alerts-hint": "Quand la mémoire passe à Critique, le bot principal vous indique la mémoire disponible, le swap et les 5 panneaux qui en utilisent le plus, avec un bouton « Récupérer les panneaux inactifs » qui n’agit que si vous appuyez dessus. Au plus une alerte toutes les 30 minutes.",
       "disk-free": "Alerte d’espace disque faible (Go)",
@@ -1181,7 +1181,7 @@
       "plugin-network-sockets": "Connexions en direct simultanées d’un plugin Navide"
     },
     "search": {
-      "placeholder": "Rechercher dans les paramètres…",
+      "placeholder": "Rechercher un paramètre…",
       "item": {
         "cliExtensions": {
           "title": "Extensions",
@@ -2346,7 +2346,14 @@
       "delete-confirm-title": "Supprimer le rôle « {label} » ?",
       "cannot-undo": "Cette action est irréversible.",
       "reset-confirm-title": "Rétablir tous les rôles par défaut ?",
-      "reset-confirm-body": "Tous les rôles personnalisés seront supprimés. Cette action est irréversible."
+      "reset-confirm-body": "Tous les rôles personnalisés seront supprimés. Cette action est irréversible.",
+      "default-label": {
+        "pm": "Chef de produit",
+        "backend": "Ingénieur backend",
+        "frontend": "Ingénieur frontend",
+        "mobile": "Ingénieur d’applications mobiles",
+        "qa": "Ingénieur QA / tests"
+      }
     },
     "tab": {
       "roles": "🎭 Rôles",
@@ -2468,7 +2475,7 @@
           "title": "Vue d’ensemble des paramètres",
           "p1": "La fenêtre des réglages s’ouvre avec <kbd class=\"syh-kbd\">{settingsKey}</kbd> ; le bouton en forme d’engrenage dans la barre de titre mène au même endroit. La barre latérale gauche est divisée en {groupCount} groupes, soit <strong>{tabCount} onglets</strong> au total.",
           "h1": "Le champ de recherche",
-          "p2": "Sous l’en-tête de la barre latérale se trouve un champ de recherche dont le texte indicatif est <code>Rechercher dans les paramètres…</code>. Il recherche dans les titres des paramètres, leur section et leurs mots-clés <strong>dans tous les onglets</strong> (dans la langue actuelle de l’interface et avec les mots-clés indexés), et affiche au plus 8 résultats ; cliquer sur l’un d’eux ouvre l’onglet correspondant et fait défiler jusqu’à la section (à une exception près : « Stockage » ferme les paramètres et ouvre directement le Resource Manager). Sans résultat, il affiche <code>Aucun paramètre correspondant</code>. <kbd class=\"syh-kbd\">Esc</kbd> le vide.",
+          "p2": "Sous l’en-tête de la barre latérale se trouve un champ de recherche dont le texte indicatif est <code>Rechercher un paramètre…</code>. Il recherche dans les titres des paramètres, leur section et leurs mots-clés <strong>dans tous les onglets</strong> (dans la langue actuelle de l’interface et avec les mots-clés indexés), et affiche au plus 8 résultats ; cliquer sur l’un d’eux ouvre l’onglet correspondant et fait défiler jusqu’à la section (à une exception près : « Stockage » ferme les paramètres et ouvre directement le Resource Manager). Sans résultat, il affiche <code>Aucun paramètre correspondant</code>. <kbd class=\"syh-kbd\">Esc</kbd> le vide.",
           "callout": {
             "title": "L’index de recherche n’est pas exhaustif",
             "text": "L’index est une liste tenue à la main, et <strong>les onglets {agents}, {layout}, {notifications}, {security} et {channels} n’y ont aucune entrée</strong> : rien de ce qu’ils contiennent n’est donc trouvable, il faut les ouvrir vous-même. Une entrée CLI Agents ouvre directement le panneau de réglages d’une CLI (voir la rubrique « Agents CLI et comptes »)."
@@ -7677,7 +7684,7 @@
       "title": "Agents CLI",
       "hint": "Activer et réordonner les agents CLI du menu des nouveaux panes. Ouvrez une carte pour gérer l’agent correspondant. Au moins un doit rester activé.",
       "acp-title": "ACP (expérimental)",
-      "acp-hint": "Exécute les agents via l’Agent Client Protocol, Navide dessinant la conversation à la place de l’écran propre à la CLI. Ajoute « Claude Code (ACP) » au menu ＋, qui nécessite l’adaptateur Claude Code ACP (installé à la première utilisation). Expérimental. L’agent demande les autorisations dans son pane, n’a pas encore les outils MCP de Navide, et un pane ACP n’est pas restauré après un redémarrage.",
+      "acp-hint": "Exécute les agents via l’Agent Client Protocol, Navide dessinant la conversation à la place de l’écran propre à la CLI. Ajoute « Claude Code (ACP) » au menu ＋, qui nécessite l’adaptateur Claude Code ACP (installé à la première utilisation). Expérimental. L’agent demande les autorisations dans son pane, ne peut pas utiliser les outils Navide, et un pane ACP n’est pas restauré après un redémarrage.",
       "acp-toggle": "Proposer les agents ACP dans le menu ＋",
       "drag-hint": "Faire glisser pour réordonner",
       "search": "Rechercher un agent…",
@@ -8606,7 +8613,8 @@
     "region-switching": "Passage de {title} à la version {version}…",
     "region-unavailable": "{title} indisponible",
     "view-mode-persona": "Persona — chaque volet est une personne dans un bureau ; sa posture montre ce qu'il fait",
-    "plugin-backend-crash-loop": "Le plugin Navide « {name} » plante sans cesse. Navide continue de le redémarrer."
+    "plugin-backend-crash-loop": "Le plugin Navide « {name} » plante sans cesse. Navide continue de le redémarrer.",
+    "all-types": "tous les types"
   },
   "layout": {
     "expand": "Développer le panneau",

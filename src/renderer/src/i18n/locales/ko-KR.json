@@ -1124,9 +1124,9 @@
       "save-failed": "보관 설정을 저장하지 못했습니다"
     },
     "limits": {
-      "hint": "Navide와 Navide가 실행하는 agent가 이 컴퓨터에 과부하를 주지 않도록 하는 선택적 제한이에요. 직접 바꾸기 전까지는 각각 꺼져 있거나 Navide의 이전 동작을 따라요.",
+      "hint": "Navide와 Navide가 실행하는 agent가 이 컴퓨터에 과부하를 주지 않도록 하는 선택적 제한이에요. 직접 바꾸기 전에는 아무것도 달라지지 않아요.",
       "test-workers": "새 pane의 테스트 러너 worker 수 제한",
-      "test-workers-hint": "새 pane에 NAVIDE_TEST_MAX_WORKERS가 설정돼요. 이 값을 읽는 repo(이 repo의 vitest 설정이 그래요)는 최대 그 수만큼의 worker로 테스트를 실행해서, 여러 pane이 동시에 테스트해도 CPU가 포화되지 않아요. 이미 열린 pane은 기존 환경을 유지해요.",
+      "test-workers-hint": "새 pane에서 실행하는 테스트는 최대 이 수만큼의 worker를 써서, 여러 pane이 동시에 테스트해도 CPU가 포화되지 않아요. 이 한도를 따르는 테스트 설정이 있는 프로젝트에 적용돼요. 이미 열린 pane에는 영향이 없어요.",
       "test-workers-value": "테스트 실행당 최대 worker 수",
       "evolve-reclaim": "시간 초과된 자기 진화 pane 회수",
       "evolve-reclaim-hint": "자기 진화 실행이 보고 없이 시간 제한을 넘기면, 유휴 상태가 되고 이 시간이 지난 뒤 pane을 회수해요(한 번 클릭으로 재개할 수 있는 카드가 되며 닫히지는 않아요). 끄면 이전처럼 그런 pane을 계속 실행해 둬요.",
@@ -1156,9 +1156,9 @@
       "memory-reclaim-idle": "최소 유휴 시간(분)",
       "memory-reclaim-max": "동시에 실행할 CLI 상한",
       "resource-monitor": "메모리 압박 모니터",
-      "resource-monitor-hint": "15초마다 이 컴퓨터의 메모리 압박, 스왑, 부하, 압축 메모리를 읽어 상태 표시줄에 \"정상/경고/위험\"을 표시합니다. 읽기만 하며 아무것도 중지하거나 회수하지 않습니다.",
+      "resource-monitor-hint": "이 컴퓨터의 메모리 압박을 상태 표시줄에 \"정상/경고/위험\"으로 표시합니다. 표시만 하며 아무것도 중지하거나 회수하지 않습니다.",
       "resource-snapshot": "위험할 때 진단 스냅샷 저장",
-      "resource-snapshot-hint": "메모리가 \"위험\"이 되면 앱 데이터 폴더의 diagnostics/에 스냅샷을 씁니다(상위 30개 프로세스, 프로세스와 pane 대응, 스왑, 부하, 예약 작업 대기열. 메시지 내용과 비밀 정보는 포함하지 않음). 최근 10개를 보관합니다.",
+      "resource-snapshot-hint": "메모리가 \"위험\"이 되면 Navide 데이터 폴더에 진단 스냅샷을 저장합니다. 메모리를 가장 많이 쓰는 프로세스와 각각이 어느 pane에 속하는지 담깁니다. 메시지 내용과 비밀 정보는 포함하지 않습니다. 최근 10개를 보관합니다.",
       "resource-alerts": "위험할 때 Telegram 알림",
       "resource-alerts-hint": "메모리가 \"위험\"이 되면 메인 bot이 사용 가능한 메모리, 스왑, 메모리를 가장 많이 쓰는 pane 5개를 알려 주고 \"유휴 pane 회수\" 버튼을 붙입니다(누를 때만 실행). 알림은 30분에 최대 1번입니다.",
       "disk-free": "디스크 공간 부족 알림(GB)",
@@ -2346,7 +2346,14 @@
       "delete-confirm-title": "역할 \"{label}\"을(를) 삭제할까요?",
       "cannot-undo": "이 작업은 되돌릴 수 없어요.",
       "reset-confirm-title": "모든 역할을 기본값으로 재설정할까요?",
-      "reset-confirm-body": "모든 사용자 지정 역할이 제거돼요. 이 작업은 되돌릴 수 없어요."
+      "reset-confirm-body": "모든 사용자 지정 역할이 제거돼요. 이 작업은 되돌릴 수 없어요.",
+      "default-label": {
+        "pm": "제품 관리자",
+        "backend": "백엔드 엔지니어",
+        "frontend": "프런트엔드 엔지니어",
+        "mobile": "모바일 앱 엔지니어",
+        "qa": "QA/테스트 엔지니어"
+      }
     },
     "tab": {
       "roles": "🎭 역할",
@@ -7677,7 +7684,7 @@
       "title": "CLI Agent",
       "hint": "새 pane 메뉴에 표시할 CLI agent를 켜고 순서를 바꿔요. 카드를 열면 해당 agent를 관리할 수 있어요. 최소 하나는 켜 두어야 해요.",
       "acp-title": "ACP (실험적)",
-      "acp-hint": "Agent Client Protocol로 에이전트를 실행하여 CLI 자체 화면 대신 Navide가 대화를 그립니다. ＋ 메뉴에 “Claude Code (ACP)”가 추가되며, Claude Code ACP 어댑터(처음 사용할 때 설치)가 필요합니다. 실험적 기능입니다. 권한 요청은 pane 안에서 묻고, 에이전트는 아직 Navide MCP 도구를 쓸 수 없으며, ACP pane은 재시작 후 복원되지 않습니다.",
+      "acp-hint": "Agent Client Protocol로 에이전트를 실행하여 CLI 자체 화면 대신 Navide가 대화를 그립니다. ＋ 메뉴에 “Claude Code (ACP)”가 추가되며, Claude Code ACP 어댑터(처음 사용할 때 설치)가 필요합니다. 실험적 기능입니다. 권한 요청은 pane 안에서 묻고, 에이전트는 Navide 도구를 쓸 수 없으며, ACP pane은 재시작 후 복원되지 않습니다.",
       "acp-toggle": "＋ 메뉴에 ACP 에이전트 표시",
       "drag-hint": "드래그해서 순서 변경",
       "search": "agent 찾기…",
@@ -8606,7 +8613,8 @@
     "region-switching": "{title}을(를) {version}(으)로 전환하는 중…",
     "region-unavailable": "{title}을(를) 사용할 수 없어요",
     "view-mode-persona": "페르소나 — 각 창이 사무실의 사람이 되어 동작으로 상태를 보여 줍니다",
-    "plugin-backend-crash-loop": "Navide 플러그인 “{name}”이(가) 계속 중단돼요. Navide가 계속 다시 시작해요."
+    "plugin-backend-crash-loop": "Navide 플러그인 “{name}”이(가) 계속 중단돼요. Navide가 계속 다시 시작해요.",
+    "all-types": "모든 유형"
   },
   "layout": {
     "expand": "패널 펼치기",

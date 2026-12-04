@@ -1124,9 +1124,9 @@
       "save-failed": "No se pudieron guardar los ajustes de archivo"
     },
     "limits": {
-      "hint": "Límites opcionales que evitan que Navide y los agents que ejecuta sobrecarguen este equipo. Cada uno está desactivado, o con el comportamiento anterior de Navide, hasta que lo cambies.",
+      "hint": "Límites opcionales que evitan que Navide y los agents que ejecuta sobrecarguen este equipo. Nada cambia hasta que ajustes alguno.",
       "test-workers": "Limitar los procesos de pruebas en los panes nuevos",
-      "test-workers-hint": "Los panes nuevos reciben NAVIDE_TEST_MAX_WORKERS. Los repos que la leen (la configuración de vitest de este repo lo hace) ejecutan las pruebas con como máximo ese número de procesos, para que varios panes probando a la vez no saturen la CPU. Los panes ya abiertos conservan su entorno.",
+      "test-workers-hint": "Las pruebas que se ejecutan en panes nuevos usan como máximo este número de procesos, para que varios panes probando a la vez no saturen la CPU. Se aplica a los proyectos cuya configuración de pruebas respeta este límite. Los panes ya abiertos no se ven afectados.",
       "test-workers-value": "Máximo de procesos por ejecución de pruebas",
       "evolve-reclaim": "Liberar los panes de autoevolución que superen el tiempo",
       "evolve-reclaim-hint": "Cuando una ejecución de autoevolución supera su límite de tiempo sin informar, su pane se libera (se convierte en una tarjeta que puedes reanudar con un clic; nunca se cierra) en cuanto está inactivo y ha pasado este tiempo. Desactívalo para dejar esos panes en ejecución, como antes.",
@@ -1156,9 +1156,9 @@
       "memory-reclaim-idle": "Inactivo al menos (minutos)",
       "memory-reclaim-max": "Máximo de CLI en marcha a la vez",
       "resource-monitor": "Monitor de presión de memoria",
-      "resource-monitor-hint": "Lee cada 15 segundos la presión de memoria, el swap, la carga y la memoria comprimida de este ordenador y muestra Normal / Aviso / Crítico en la barra de estado. Solo lee: nunca detiene ni recupera nada.",
+      "resource-monitor-hint": "Muestra la presión de memoria de este ordenador como Normal / Aviso / Crítico en la barra de estado. Solo informa: nunca detiene ni recupera nada.",
       "resource-snapshot": "Instantánea de diagnóstico en estado crítico",
-      "resource-snapshot-hint": "Cuando la memoria pasa a Crítico, escribe una instantánea en diagnostics/ dentro de la carpeta de datos de la app (los 30 procesos principales, a qué panel pertenece cada uno, swap, carga y la cola del programador; sin texto de mensajes ni secretos). Se conservan las 10 más recientes.",
+      "resource-snapshot-hint": "Cuando la memoria pasa a Crítico, guarda una instantánea de diagnóstico en la carpeta de datos de Navide: qué procesos usan más memoria y a qué pane pertenece cada uno. Sin texto de mensajes ni secretos. Se conservan las 10 más recientes.",
       "resource-alerts": "Alerta de Telegram en estado crítico",
       "resource-alerts-hint": "Cuando la memoria pasa a Crítico, el bot principal te indica la memoria disponible, el swap y los 5 paneles que más memoria usan, con un botón «Recuperar paneles inactivos» que solo actúa si lo pulsas. Como mucho una alerta cada 30 minutos.",
       "disk-free": "Aviso de poco espacio en disco (GB)",
@@ -2346,7 +2346,14 @@
       "delete-confirm-title": "¿Eliminar el rol «{label}»?",
       "cannot-undo": "Esta acción no se puede deshacer.",
       "reset-confirm-title": "¿Restablecer todos los roles a los valores predeterminados?",
-      "reset-confirm-body": "Se quitarán todos los roles personalizados. Esta acción no se puede deshacer."
+      "reset-confirm-body": "Se quitarán todos los roles personalizados. Esta acción no se puede deshacer.",
+      "default-label": {
+        "pm": "Gerente de producto",
+        "backend": "Ingeniero de backend",
+        "frontend": "Ingeniero de frontend",
+        "mobile": "Ingeniero de apps móviles",
+        "qa": "Ingeniero de QA y pruebas"
+      }
     },
     "tab": {
       "roles": "🎭 Roles",
@@ -7677,7 +7684,7 @@
       "title": "Agents de CLI",
       "hint": "Activa y reordena los agents CLI en el menú de panes nuevos. Abre una tarjeta para gestionar ese agent. Al menos uno debe seguir activado.",
       "acp-title": "ACP (experimental)",
-      "acp-hint": "Ejecuta agentes mediante el Agent Client Protocol, de modo que Navide dibuja la conversación en lugar de la pantalla propia de la CLI. Añade «Claude Code (ACP)» al menú ＋, que necesita el adaptador Claude Code ACP (se instala en el primer uso). Experimental. El agente pide permisos en su pane, aún no tiene las herramientas MCP de Navide y un pane ACP no se restaura tras reiniciar.",
+      "acp-hint": "Ejecuta agentes mediante el Agent Client Protocol, de modo que Navide dibuja la conversación en lugar de la pantalla propia de la CLI. Añade «Claude Code (ACP)» al menú ＋, que necesita el adaptador Claude Code ACP (se instala en el primer uso). Experimental. El agente pide permisos en su pane, no puede usar las herramientas de Navide y un pane ACP no se restaura tras reiniciar.",
       "acp-toggle": "Ofrecer agentes ACP en el menú ＋",
       "drag-hint": "Arrastra para reordenar",
       "search": "Buscar un agent…",
@@ -8606,7 +8613,8 @@
     "region-switching": "Cambiando {title} a {version}…",
     "region-unavailable": "{title} no disponible",
     "view-mode-persona": "Persona — cada panel es una persona en una oficina; su postura muestra lo que hace",
-    "plugin-backend-crash-loop": "El plugin de Navide «{name}» sigue fallando. Navide lo sigue reiniciando."
+    "plugin-backend-crash-loop": "El plugin de Navide «{name}» sigue fallando. Navide lo sigue reiniciando.",
+    "all-types": "todos los tipos"
   },
   "layout": {
     "expand": "Desplegar panel",

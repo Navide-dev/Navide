@@ -9,7 +9,7 @@
 import { DEFAULT_LOOP_PROMPT, LOOP_PROMPT_SETTING_KEY } from './loopPrompt'
 import { settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import { i18n } from '@navide/plugin-ui/foundation'
-import { PROMPT_SKILL_SEED, seedText } from './promptSkillSeed'
+import { PROMPT_SKILL_SEED, localizedSeedText, seedText } from './promptSkillSeed'
 
 export const PROMPT_SKILLS_SETTING_KEY = 'prompt-skills'
 
@@ -194,11 +194,13 @@ export function normalizePromptSkills(raw: unknown, legacyPrompt = DEFAULT_LOOP_
     const rawId = asString(e.id).trim()
     const id = rawId && !ids.includes(rawId) ? rawId : nextSkillId(ids, name)
     ids.push(id)
+    const seeded = id === PROMPT_SKILL_SEED.id
+    const locale = i18n.global.locale.value
     skills.push({
       id,
-      name,
+      name: seeded ? localizedSeedText('name', name, locale) : name,
       icon: asIcon(e.icon),
-      description: asString(e.description),
+      description: seeded ? localizedSeedText('description', asString(e.description), locale) : asString(e.description),
       prompt,
       resumePrompt: asString(e.resumePrompt),
       maxTurns: asTurns(e.maxTurns),

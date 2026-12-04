@@ -1124,9 +1124,9 @@
       "save-failed": "Não foi possível salvar as configurações de arquivo"
     },
     "limits": {
-      "hint": "Limites opcionais que impedem o Navide e os agents que ele executa de sobrecarregar esta máquina. Cada um fica desativado, ou com o comportamento anterior do Navide, até que você o altere.",
+      "hint": "Limites opcionais que impedem o Navide e os agents que ele executa de sobrecarregar este computador. Nada muda até você ajustar algum.",
       "test-workers": "Limitar os workers de teste nos novos panes",
-      "test-workers-hint": "Os novos panes recebem NAVIDE_TEST_MAX_WORKERS. Repos que leem essa variável (a configuração do vitest deste repo lê) executam os testes com no máximo esse número de workers, para que vários panes testando ao mesmo tempo não saturem a CPU. Os panes já abertos mantêm o ambiente deles.",
+      "test-workers-hint": "Os testes executados em novos panes usam no máximo esse número de workers, para que vários panes testando ao mesmo tempo não saturem a CPU. Vale para projetos cuja configuração de testes respeita esse limite. Os panes já abertos não são afetados.",
       "test-workers-value": "Máximo de workers por execução de testes",
       "evolve-reclaim": "Liberar os panes de autoevolução que excederem o tempo",
       "evolve-reclaim-hint": "Quando uma execução de autoevolução passa do limite de tempo sem informar resultado, o pane dela é liberado (vira um cartão que você retoma com um clique; nunca é fechado) assim que fica ocioso e esse tempo passa. Desative para deixar esses panes em execução, como antes.",
@@ -1156,9 +1156,9 @@
       "memory-reclaim-idle": "Ocioso há pelo menos (minutos)",
       "memory-reclaim-max": "Máximo de CLIs rodando ao mesmo tempo",
       "resource-monitor": "Monitor de pressão de memória",
-      "resource-monitor-hint": "Lê a cada 15 segundos a pressão de memória, o swap, a carga e a memória comprimida deste computador e mostra Normal / Alerta / Crítico na barra de status. Só lê: nunca para nem recupera nada.",
+      "resource-monitor-hint": "Mostra a pressão de memória deste computador como Normal / Alerta / Crítico na barra de status. Só informa: nunca para nem recupera nada.",
       "resource-snapshot": "Snapshot de diagnóstico em estado crítico",
-      "resource-snapshot-hint": "Quando a memória fica Crítica, grava um snapshot em diagnostics/ na pasta de dados do app (os 30 maiores processos, a qual painel cada um pertence, swap, carga e a fila do agendador; sem texto de mensagens nem segredos). Os 10 mais recentes são mantidos.",
+      "resource-snapshot-hint": "Quando a memória fica Crítica, salva um snapshot de diagnóstico na pasta de dados do Navide: quais processos usam mais memória e a qual pane cada um pertence. Sem texto de mensagens nem segredos. Os 10 mais recentes são mantidos.",
       "resource-alerts": "Alerta no Telegram em estado crítico",
       "resource-alerts-hint": "Quando a memória fica Crítica, o bot principal informa a memória disponível, o swap e os 5 painéis que mais usam memória, com um botão \"Recuperar painéis ociosos\" que só age se você tocar nele. No máximo um alerta a cada 30 minutos.",
       "disk-free": "Alerta de pouco espaço em disco (GB)",
@@ -2346,7 +2346,14 @@
       "delete-confirm-title": "Excluir o papel “{label}”?",
       "cannot-undo": "Esta ação não pode ser desfeita.",
       "reset-confirm-title": "Redefinir todos os papéis para os padrões?",
-      "reset-confirm-body": "Todos os papéis personalizados serão removidos. Esta ação não pode ser desfeita."
+      "reset-confirm-body": "Todos os papéis personalizados serão removidos. Esta ação não pode ser desfeita.",
+      "default-label": {
+        "pm": "Gerente de produto",
+        "backend": "Engenheiro de back-end",
+        "frontend": "Engenheiro de front-end",
+        "mobile": "Engenheiro de apps móveis",
+        "qa": "Engenheiro de QA e testes"
+      }
     },
     "tab": {
       "roles": "🎭 Papéis",
@@ -7677,7 +7684,7 @@
       "title": "Agents de CLI",
       "hint": "Ative e reordene os agents de CLI no menu de novos panes. Abra um cartão para gerenciar esse agent. Pelo menos um precisa continuar ativado.",
       "acp-title": "ACP (experimental)",
-      "acp-hint": "Executa agentes pelo Agent Client Protocol, para que o Navide desenhe a conversa em vez da tela própria da CLI. Adiciona “Claude Code (ACP)” ao menu ＋, que precisa do adaptador Claude Code ACP (instalado no primeiro uso). Experimental. O agente pede permissões no próprio pane, ainda não tem as ferramentas MCP do Navide e um pane ACP não é restaurado após reiniciar.",
+      "acp-hint": "Executa agentes pelo Agent Client Protocol, para que o Navide desenhe a conversa em vez da tela própria da CLI. Adiciona “Claude Code (ACP)” ao menu ＋, que precisa do adaptador Claude Code ACP (instalado no primeiro uso). Experimental. O agente pede permissões no próprio pane, não pode usar as ferramentas do Navide e um pane ACP não é restaurado após reiniciar.",
       "acp-toggle": "Oferecer agentes ACP no menu ＋",
       "drag-hint": "Arraste para reordenar",
       "search": "Encontrar um agent…",
@@ -8606,7 +8613,8 @@
     "region-switching": "Mudando {title} para {version}…",
     "region-unavailable": "{title} indisponível",
     "view-mode-persona": "Persona — cada painel é uma pessoa em um escritório; a postura mostra o que ele está fazendo",
-    "plugin-backend-crash-loop": "O plugin do Navide “{name}” continua travando. O Navide continua reiniciando-o."
+    "plugin-backend-crash-loop": "O plugin do Navide “{name}” continua travando. O Navide continua reiniciando-o.",
+    "all-types": "todos os tipos"
   },
   "layout": {
     "expand": "Expandir painel",

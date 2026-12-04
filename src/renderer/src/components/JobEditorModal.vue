@@ -690,6 +690,12 @@ async function remove(): Promise<void> {
 .je-num {
   width: 90px;
 }
+/* The daily cap's placeholder names the setting it follows; give it the
+   field's full width so it is not cut off. */
+.je-policy .je-num {
+  width: 100%;
+  box-sizing: border-box;
+}
 .je-time {
   width: 110px;
 }

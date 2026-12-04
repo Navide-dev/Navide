@@ -1124,9 +1124,9 @@
       "save-failed": "Không thể lưu cài đặt lưu trữ"
     },
     "limits": {
-      "hint": "Các giới hạn tùy chọn giúp Navide và các agent nó chạy không làm quá tải máy này. Mỗi giới hạn đều tắt hoặc giữ hành vi trước đây của Navide, cho đến khi bạn thay đổi.",
+      "hint": "Các giới hạn tùy chọn giúp Navide và các agent nó chạy không làm quá tải máy tính này. Không có gì thay đổi cho đến khi bạn chỉnh một mục.",
       "test-workers": "Giới hạn số worker chạy test trong pane mới",
-      "test-workers-hint": "Pane mới nhận NAVIDE_TEST_MAX_WORKERS. Repo nào đọc biến này (cấu hình vitest của repo này có đọc) sẽ chạy test với tối đa chừng ấy worker, để nhiều pane cùng chạy test không làm nghẽn CPU. Pane đang mở giữ nguyên môi trường của chúng.",
+      "test-workers-hint": "Test chạy trong pane mới dùng tối đa chừng ấy worker, để nhiều pane cùng chạy test không làm nghẽn CPU. Áp dụng cho dự án có cấu hình test tuân theo giới hạn này. Pane đang mở không bị ảnh hưởng.",
       "test-workers-value": "Số worker tối đa mỗi lần chạy test",
       "evolve-reclaim": "Thu hồi pane tự tiến hóa bị quá giờ",
       "evolve-reclaim-hint": "Khi một lượt tự tiến hóa vượt giới hạn thời gian mà không báo cáo, pane của nó sẽ được thu hồi (biến thành thẻ có thể tiếp tục bằng một cú nhấp, không bao giờ bị đóng) khi đã rảnh và đã qua khoảng thời gian này. Tắt để những pane đó tiếp tục chạy như trước.",
@@ -1156,9 +1156,9 @@
       "memory-reclaim-idle": "Rảnh ít nhất (phút)",
       "memory-reclaim-max": "Số CLI chạy cùng lúc tối đa",
       "resource-monitor": "Theo dõi áp lực bộ nhớ",
-      "resource-monitor-hint": "Cứ 15 giây đọc áp lực bộ nhớ, swap, tải và vùng nén của máy tính này, rồi hiển thị Bình thường / Cảnh báo / Nguy cấp trên thanh trạng thái. Chỉ đọc: không bao giờ dừng hay thu hồi gì.",
+      "resource-monitor-hint": "Hiển thị áp lực bộ nhớ của máy tính này là Bình thường / Cảnh báo / Nguy cấp trên thanh trạng thái. Chỉ hiển thị: không bao giờ dừng hay thu hồi gì.",
       "resource-snapshot": "Ảnh chụp chẩn đoán khi nguy cấp",
-      "resource-snapshot-hint": "Khi bộ nhớ chuyển sang Nguy cấp, ghi một ảnh chụp vào diagnostics/ trong thư mục dữ liệu của ứng dụng (30 tiến trình lớn nhất, tiến trình thuộc pane nào, swap, tải, hàng đợi lịch chạy; không có nội dung tin nhắn hay khóa bí mật). Giữ 10 bản mới nhất.",
+      "resource-snapshot-hint": "Khi bộ nhớ chuyển sang Nguy cấp, lưu một ảnh chụp chẩn đoán vào thư mục dữ liệu của Navide: tiến trình nào dùng nhiều bộ nhớ nhất và mỗi tiến trình thuộc pane nào. Không có nội dung tin nhắn hay khóa bí mật. Giữ 10 bản mới nhất.",
       "resource-alerts": "Cảnh báo Telegram khi nguy cấp",
       "resource-alerts-hint": "Khi bộ nhớ chuyển sang Nguy cấp, bot chính báo cho bạn bộ nhớ còn trống, swap và 5 pane dùng nhiều bộ nhớ nhất, kèm nút \"Thu hồi pane nhàn rỗi\" chỉ chạy khi bạn bấm. Tối đa một cảnh báo mỗi 30 phút.",
       "disk-free": "Cảnh báo sắp hết dung lượng đĩa (GB)",
@@ -2346,7 +2346,14 @@
       "delete-confirm-title": "Xóa vai trò “{label}”?",
       "cannot-undo": "Không thể hoàn tác thao tác này.",
       "reset-confirm-title": "Đặt lại mọi vai trò về mặc định?",
-      "reset-confirm-body": "Mọi vai trò tùy chỉnh sẽ bị xóa. Không thể hoàn tác thao tác này."
+      "reset-confirm-body": "Mọi vai trò tùy chỉnh sẽ bị xóa. Không thể hoàn tác thao tác này.",
+      "default-label": {
+        "pm": "Quản lý sản phẩm",
+        "backend": "Kỹ sư backend",
+        "frontend": "Kỹ sư frontend",
+        "mobile": "Kỹ sư ứng dụng di động",
+        "qa": "Kỹ sư QA / kiểm thử"
+      }
     },
     "tab": {
       "roles": "🎭 Vai trò",
@@ -7677,7 +7684,7 @@
       "title": "CLI agent",
       "hint": "Bật và sắp xếp lại các CLI agent trong menu pane mới. Mở một thẻ để quản lý agent đó. Phải luôn có ít nhất một agent được bật.",
       "acp-title": "ACP (thử nghiệm)",
-      "acp-hint": "Chạy agent qua Agent Client Protocol, để Navide vẽ cuộc trò chuyện thay cho màn hình riêng của CLI. Thêm “Claude Code (ACP)” vào menu ＋, mục này cần adapter Claude Code ACP (cài khi dùng lần đầu). Thử nghiệm. Agent hỏi quyền ngay trong pane của nó, chưa có công cụ MCP của Navide, và pane ACP không được khôi phục sau khi khởi động lại.",
+      "acp-hint": "Chạy agent qua Agent Client Protocol, để Navide vẽ cuộc trò chuyện thay cho màn hình riêng của CLI. Thêm “Claude Code (ACP)” vào menu ＋, mục này cần adapter Claude Code ACP (cài khi dùng lần đầu). Thử nghiệm. Agent hỏi quyền ngay trong pane của nó, không dùng được công cụ Navide, và pane ACP không được khôi phục sau khi khởi động lại.",
       "acp-toggle": "Hiển thị agent ACP trong menu ＋",
       "drag-hint": "Kéo để sắp xếp lại",
       "search": "Tìm agent…",
@@ -8606,7 +8613,8 @@
     "region-switching": "Đang chuyển {title} sang {version}…",
     "region-unavailable": "{title} không khả dụng",
     "view-mode-persona": "Nhân vật — mỗi ô là một người trong văn phòng; tư thế cho biết ô đang làm gì",
-    "plugin-backend-crash-loop": "Plugin Navide “{name}” liên tục bị lỗi. Navide vẫn tiếp tục khởi động lại nó."
+    "plugin-backend-crash-loop": "Plugin Navide “{name}” liên tục bị lỗi. Navide vẫn tiếp tục khởi động lại nó.",
+    "all-types": "mọi loại"
   },
   "layout": {
     "expand": "Mở rộng bảng",

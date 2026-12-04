@@ -1124,9 +1124,9 @@
       "save-failed": "無法儲存歸檔設定"
     },
     "limits": {
-      "hint": "選用的限制，避免 Navide 與它啟動的 agent 把這台電腦壓垮。每一項在你調整之前都是關閉，或維持 Navide 原本的行為。",
+      "hint": "選用的限制，避免 Navide 與它啟動的 agent 把這台電腦壓垮。你沒調整之前，一切照舊。",
       "test-workers": "限制新分格的測試 worker 數",
-      "test-workers-hint": "新開的分格會帶 NAVIDE_TEST_MAX_WORKERS。有讀這個變數的 repo（本 repo 的 vitest 設定有讀）跑測試時最多只用這麼多 worker，多個分格同時跑測試也不會把 CPU 吃滿。已開的分格維持原本的環境。",
+      "test-workers-hint": "新開的分格跑測試時最多只用這麼多 worker，多個分格同時跑測試也不會把 CPU 吃滿。只對會遵循這個上限的專案測試設定有效。已開的分格不受影響。",
       "test-workers-value": "每次測試最多 worker 數",
       "evolve-reclaim": "回收逾時的自我進化分格",
       "evolve-reclaim-hint": "自我進化 run 超過時限卻沒回報時，等它閒置且超過這段時間後回收它的分格（變成點一下就能接續的卡片，不會關閉）。關掉就和以前一樣讓這類分格繼續開著。",
@@ -1156,9 +1156,9 @@
       "memory-reclaim-idle": "至少閒置（分鐘）",
       "memory-reclaim-max": "同時執行的 CLI 上限",
       "resource-monitor": "記憶體壓力監看",
-      "resource-monitor-hint": "每 15 秒讀取這台電腦的記憶體壓力、swap、負載與壓縮區，在狀態列顯示「正常／警告／危急」。只讀取，不會停止或回收任何東西。",
+      "resource-monitor-hint": "在狀態列顯示這台電腦的記憶體壓力：「正常／警告／危急」。只負責顯示，不會停止或回收任何東西。",
       "resource-snapshot": "危急時留診斷快照",
-      "resource-snapshot-hint": "記憶體達到「危急」時，在 app 資料夾的 diagnostics/ 寫一份快照（前 30 名程序、程序與分格對照、swap、負載、排程佇列；不含訊息內容與金鑰），保留最近 10 份。",
+      "resource-snapshot-hint": "記憶體達到「危急」時，在 Navide 的資料夾留一份診斷快照：哪些程序最吃記憶體、各屬於哪個分格。不含訊息內容與金鑰。保留最近 10 份。",
       "resource-alerts": "危急時 Telegram 告警",
       "resource-alerts-hint": "記憶體達到「危急」時，由主 bot 傳訊息告訴你可用記憶體、swap 和佔最多記憶體的 5 個分格，附「回收閒置分格」按鈕（你按了才執行）。每 30 分鐘最多一則。",
       "disk-free": "磁碟空間不足提醒（GB）",
@@ -2346,7 +2346,14 @@
       "delete-confirm-title": "刪除角色「{label}」？",
       "cannot-undo": "此操作無法復原。",
       "reset-confirm-title": "將所有角色重設為預設值？",
-      "reset-confirm-body": "所有自訂角色將被移除。此操作無法復原。"
+      "reset-confirm-body": "所有自訂角色將被移除。此操作無法復原。",
+      "default-label": {
+        "pm": "產品經理",
+        "backend": "後端工程師",
+        "frontend": "前端工程師",
+        "mobile": "行動 App 工程師",
+        "qa": "QA／測試工程師"
+      }
     },
     "tab": {
       "roles": "🎭 角色",
@@ -7677,7 +7684,7 @@
       "title": "CLI Agents",
       "hint": "啟用並排序新增分格選單中的 CLI agent；順序也會套用到 Ctrl+數字快捷鍵。開啟卡片即可管理該 agent，至少須保留一個啟用。",
       "acp-title": "ACP（實驗）",
-      "acp-hint": "以 Agent Client Protocol 執行 agent，由 Navide 繪製對話，不顯示 CLI 自己的畫面。＋ 選單會多出「Claude Code（ACP）」，需要 Claude Code ACP adapter（第一次使用時安裝）。實驗功能：權限請求在分格內詢問、agent 暫時沒有 Navide MCP 工具、ACP 分格在重新啟動後不會還原。",
+      "acp-hint": "以 Agent Client Protocol 執行 agent，由 Navide 繪製對話，不顯示 CLI 自己的畫面。＋ 選單會多出「Claude Code（ACP）」，需要 Claude Code ACP adapter（第一次使用時安裝）。實驗功能：權限請求在分格內詢問、agent 無法使用 Navide 工具、ACP 分格在重新啟動後不會還原。",
       "acp-toggle": "在 ＋ 選單提供 ACP agent",
       "drag-hint": "拖曳以排序",
       "search": "搜尋 agent…",
@@ -8606,7 +8613,8 @@
     "region-switching": "正在把 {title} 切換到 {version}…",
     "region-unavailable": "{title} 無法使用",
     "view-mode-persona": "擬人 — 每個分格是辦公室裡的一個小人，看動作就知道它在做什麼",
-    "plugin-backend-crash-loop": "Navide 外掛「{name}」一直當掉，Navide 會繼續重新啟動它。"
+    "plugin-backend-crash-loop": "Navide 外掛「{name}」一直當掉，Navide 會繼續重新啟動它。",
+    "all-types": "所有類型"
   },
   "layout": {
     "expand": "展開面板",

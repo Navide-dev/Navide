@@ -12133,6 +12133,17 @@ async def project_rename_pane(session: "Session", msg_id: str, msg_type: str, pa
     ws_raw = payload.get("workspace_path", "") or ""
     pane_id = payload.get("pane_id", "") or ""
     custom_name = (payload.get("custom_name", "") or "").strip()
+    # A rename may not put "/" or "\\" in the name: "/" separates <folder>/<pane>
+    # in a message address. `initial` marks a name carried in at open or resume
+    # (validated where it was first given, or stored before this check), which
+    # is re-asserted, not chosen here.
+    if custom_name and not payload.get("initial") and ("/" in custom_name or "\\" in custom_name):
+        await session.send_json(make_response(msg_id, msg_type, {
+            "ok": False,
+            "error": 'a pane name may not contain "/" or "\\"',
+            "error_code": "invalid-name",
+        }))
+        return
     if pane_id:
         project = await run_in_db_thread(app.project_store.rename_pane,
             ws_raw, pane_id=pane_id, custom_name=custom_name

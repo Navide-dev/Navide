@@ -100,6 +100,7 @@ function onNoCap(row: Row, event: Event): void {
           <span class="sr-control">
             <input
               v-if="settings && settings[row.key] !== null"
+              class="nv-input sr-number"
               type="number"
               min="1"
               :max="row.max"
@@ -134,6 +135,7 @@ function onNoCap(row: Row, event: Event): void {
 .sr-hint { margin: 0 0 8px; font-size: var(--font-row-desc); color: var(--text-secondary); line-height: 1.4; }
 .sr-error { margin: 8px 0; font-size: var(--font-row-desc); color: var(--danger-fg); }
 .sr-control { display: inline-flex; align-items: center; gap: 10px; }
+.sr-number { width: 96px; box-sizing: border-box; }
 .sr-unit { font-size: var(--font-row-desc); color: var(--text-secondary); white-space: nowrap; }
 .sr-no-cap { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-row-desc); white-space: nowrap; }
 </style>

@@ -452,6 +452,14 @@ const disclosurePageShown = computed(() => activeTab.value === 'extensions' && p
 const installedPageShown = computed(() => activeTab.value === 'extensions' && pluginsPage.value === 'plugins')
 const visitedDisclosureOverview = ref(false)
 watch(disclosurePageShown, (shown) => { if (shown) visitedDisclosureOverview.value = true }, { immediate: true })
+// One-shot timers (row seeks, "copied" resets) that must not fire after the
+// modal unmounts: they touch the DOM or this component's state.
+const pendingTimers = new Set<ReturnType<typeof setTimeout>>()
+function later(fn: () => void, ms: number): void {
+  const id = setTimeout(() => { pendingTimers.delete(id); fn() }, ms)
+  pendingTimers.add(id)
+}
+
 // A plugin card's link: the Disclosure page, then that plugin's entry once the
 // overview (loaded on first view) has rendered it.
 function openDisclosureOverview(id?: string): void {
@@ -466,9 +474,9 @@ function openDisclosureOverview(id?: string): void {
       entry.querySelector<HTMLDetailsElement>('details.nv-overview-record')?.setAttribute('open', '')
       entry.scrollIntoView({ block: 'start', behavior: 'smooth' })
     }
-    else if (++tries < 20) setTimeout(seek, 100)
+    else if (++tries < 20) later(seek, 100)
   }
-  setTimeout(seek, 50)
+  later(seek, 50)
 }
 // initialTab is only read once at mount by the ref initializer above; when the
 // modal is already open and a new tab is requested (e.g. the ui.settings.open
@@ -615,7 +623,7 @@ async function copyLaunchCommand(k: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(effectiveLaunchCommand(k))
     launchCommandCopied.value = k
-    setTimeout(() => { if (launchCommandCopied.value === k) launchCommandCopied.value = '' }, 1500)
+    later(() => { if (launchCommandCopied.value === k) launchCommandCopied.value = '' }, 1500)
   } catch { /* clipboard unavailable — no-op */ }
 }
 
@@ -1648,7 +1656,7 @@ function flashSettingsRow(title: string, tries = 0): void {
   const row = [...(page?.querySelectorAll<HTMLElement>('.setting-row') ?? [])]
     .find((el) => el.querySelector('.setting-row-title')?.textContent?.trim().startsWith(title))
   if (!row) {
-    if (tries < 20) setTimeout(() => flashSettingsRow(title, tries + 1), 100)
+    if (tries < 20) later(() => flashSettingsRow(title, tries + 1), 100)
     return
   }
   row.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
@@ -2681,6 +2689,8 @@ onUnmounted(() => {
   onboarding.dispose()
   if (previewTimer) { clearTimeout(previewTimer); previewTimer = null }
   if (p2pTimer) { clearInterval(p2pTimer); p2pTimer = null }
+  for (const id of pendingTimers) clearTimeout(id)
+  pendingTimers.clear()
 })
 
 // ── Analyzer tab local state ──────────────────────────────────────────────────
@@ -3085,7 +3095,7 @@ async function eaCopyUrl(): Promise<void> {
   try {
     await navigator.clipboard.writeText(eaUrl.value)
     eaCopied.value = true
-    setTimeout(() => { eaCopied.value = false }, 1500)
+    later(() => { eaCopied.value = false }, 1500)
   } catch { /* clipboard unavailable — no-op */ }
 }
 
@@ -3180,8 +3190,8 @@ watch(activeTab, (tab) => {
                   data-testid="settings-search-row"
                   @click="openSettingsRowResult(hit)"
                 >
-                  <span class="s-search-result-title" v-truncate><template v-for="(run, i) in settingsSearchHighlight(hit.title)" :key="i"><mark v-if="run.hit" class="s-search-mark">{{ run.text }}</mark><template v-else>{{ run.text }}</template></template></span>
-                  <span class="s-search-result-path" v-truncate>{{ hit.path }}</span>
+                  <span class="s-search-result-title"><template v-for="(run, i) in settingsSearchHighlight(hit.title)" :key="i"><mark v-if="run.hit" class="s-search-mark">{{ run.text }}</mark><template v-else>{{ run.text }}</template></template></span>
+                  <span class="s-search-result-path">{{ hit.path }}</span>
                 </button>
               </template>
               <div v-if="settingsSearchResults.length" class="s-search-heading">{{ $t('settings.search.group-pages', { n: settingsSearchResults.length }) }}</div>
@@ -3193,7 +3203,7 @@ watch(activeTab, (tab) => {
                 @click="openSettingsSearchResult(item)"
               >
                 <span class="s-search-result-main">
-                  <span class="s-search-result-title" v-truncate><template v-for="(run, i) in settingsSearchHighlight(item.title)" :key="i"><mark v-if="run.hit" class="s-search-mark">{{ run.text }}</mark><template v-else>{{ run.text }}</template></template></span>
+                  <span class="s-search-result-title"><template v-for="(run, i) in settingsSearchHighlight(item.title)" :key="i"><mark v-if="run.hit" class="s-search-mark">{{ run.text }}</mark><template v-else>{{ run.text }}</template></template></span>
                   <span class="s-search-result-group">{{ item.group }}</span>
                 </span>
                 <span class="s-search-result-summary">{{ item.summary }}</span>
@@ -5729,7 +5739,7 @@ watch(activeTab, (tab) => {
   font-size: var(--font-xs);
   padding: 0 10px;
   /* Room for the shortcut hint at the right end. */
-  padding-right: 52px;
+  padding-right: 40px;
 }
 .s-search-input:focus {
   outline: none;
@@ -5781,12 +5791,12 @@ watch(activeTab, (tab) => {
   min-width: 0;
 }
 .s-search-result-title {
+  /* The list is only as wide as the sidebar: wrap long names, never cut them. */
+  min-width: 0;
   font-size: var(--font-xs);
   font-weight: 600;
   color: var(--text-bright);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .s-search-result-group {
   flex-shrink: 0;
@@ -5837,9 +5847,7 @@ watch(activeTab, (tab) => {
   margin-top: 2px;
   font-size: var(--font-2xs);
   color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .s-search-mark {
   background: var(--accent-subtle);
@@ -6011,8 +6019,9 @@ watch(activeTab, (tab) => {
 .cli-agent-drawer .perm-row { flex-wrap: wrap; }
 .cli-agent-drawer .perm-name { display: none; }
 .cli-agent-drawer .perm-flag { flex-basis: 100%; }
-.cli-agent-drawer .launch-env-table { table-layout: fixed; }
-.cli-agent-drawer .launch-env-table td:last-child, .cli-agent-drawer .launch-env-table th:last-child { width: 62px; }
+/* Auto layout: the button column sizes to its label (a fixed 62px clipped
+   longer ones such as de-DE "Hinzufügen"); the inputs give way instead. */
+.cli-agent-drawer .launch-env-table .launch-input { min-width: 0; }
 .cli-agent-drawer .launch-env-table .launch-input { width: 100%; box-sizing: border-box; }
 .cli-agent-drawer .env-name { display: table-cell; overflow-wrap: anywhere; }
 .cli-drawer-enter-active .cli-agent-drawer, .cli-drawer-leave-active .cli-agent-drawer { transition: transform .18s ease; }
