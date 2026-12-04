@@ -32,6 +32,23 @@
         "title": "Probe Channel",
         "entry": "frontend/main/index.html"
       }
+    ]
+  },
+  "backend": {
+    "entry": "backend/probe",
+    "protocolVersion": 1,
+    "activation": "startup",
+    "methods": [
+      "probe.plan",
+      "probe.step",
+      "probe.save",
+      "channel.start",
+      "channel.stop",
+      "channel.send"
+    ],
+    "events": [
+      "channel.inbound",
+      "channel.status"
     ],
     "channelAdapters": [
       {
@@ -86,23 +103,6 @@
           ]
         }
       }
-    ]
-  },
-  "backend": {
-    "entry": "backend/probe",
-    "protocolVersion": 1,
-    "activation": "startup",
-    "methods": [
-      "probe.plan",
-      "probe.step",
-      "probe.save",
-      "channel.start",
-      "channel.stop",
-      "channel.send"
-    ],
-    "events": [
-      "channel.inbound",
-      "channel.status"
     ]
   }
 }

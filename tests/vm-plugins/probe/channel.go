@@ -165,6 +165,7 @@ func (r *channelRun) websocket() {
 	events := eventsFor(origin)
 	for {
 		closed := make(chan *bridgeError, 1)
+		parts := newWSParts()
 		go func() {
 			_, be := bridge(origin, "network", "websocket_open", map[string]any{"url": r.wsURL + "?token=" + secretSlot(r.ref)}, 24*time.Hour)
 			closed <- be
@@ -187,7 +188,10 @@ func (r *channelRun) websocket() {
 				case "network.websocket.open":
 					r.status(true, "")
 				case "network.websocket.message":
-					data := wsData(e.Payload)
+					data, done := parts.add(e.Payload)
+					if !done {
+						continue
+					}
 					debugNote("bodies", data)
 					var m map[string]any
 					if json.Unmarshal([]byte(data), &m) == nil && m["type"] == "message" {

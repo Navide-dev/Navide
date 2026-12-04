@@ -8,7 +8,7 @@
 #   setup                      fakesvc.py (pid in fakesvc.pid), workspace window "wp", canaries, hosts entries
 #   install <probe>|all        package the staged folder in the guest (plugins_package), plugins_install_file_fill,
 #                              approve the request card over CDP; MANUAL wait when a native dialog holds it
-#   sandbox | network | channel | crash | watchdog | crashcpu | gitcreds | share | browserport | aidispatch
+#   sandbox | network | channel | crash | watchdog | crashcpu | gitcreds | share | keys | browserport | aidispatch
 #   regress                    official Git / Plans / Browser / Mini-IDE still work
 #   p1                         kill the Plans backend process (by its PID), plan_create must still succeed
 #   errpanel-break <plugin> / errpanel-check <plugin> / errpanel-restore <plugin>   (G4 Mini-IDE, P4 Plans)
@@ -443,30 +443,61 @@ def phase_share():
     if gate(cap, name, items): return
     p = ext("plan_create", {"name": "vmprobe share", "overview": "G7 share probe", "todos": ["one"], "workspace_path": ws}).get("rel_path", "")
     rel = p.replace("\\", "/"); rel = rel if rel.startswith(".agent-team/") else ".agent-team/plans/" + pathlib.Path(rel).name
-    end = manual("the probe shares the same plan twice: press Cancel on the FIRST dialog and Share on the SECOND (needs Navide Cloud signed in)")
+    end = manual("the probe shares the same plan: press Cancel on the FIRST dialog; then two requests go at once: press Share on the one dialog that opens (needs Navide Cloud signed in)")
+    # After a decline the package's next question answers USER_CANCELLED for 3 s without a dialog: wait it out.
     r, hello = run_probe(name, [{"label": "caps", "kind": "capability", "ns": "ui", "method": "shareCaps", "args": {}},
-                                {"label": "share 1", "kind": "capability", "ns": "ui", "method": "shareCreate", "args": {"path": rel, "ttlSeconds": 3600}},
-                                {"label": "share 2", "kind": "capability", "ns": "ui", "method": "shareCreate", "args": {"path": rel, "ttlSeconds": 3600}}],
+                                {"label": "share 1", "kind": "capability", "ns": "ui", "method": "shareCreate", "args": {"path": rel, "ttlSeconds": 3600}, "pauseMs": 4500},
+                                {"label": "share 2", "kind": "capability", "ns": "ui", "method": "shareCreate", "args": {"path": rel, "ttlSeconds": 3600}, "concurrent": 2}],
                          wait=max(60, int(end - time.time())))
     manual_done()
     if r is None:
         for it in items: rec(cap, name, it, "FAIL", "no results", hello)
         return
-    v1 = (r.get("share 1") or {}).get("value") or {}; v2 = (r.get("share 2") or {}).get("value") or {}
-    if v1.get("code") in ("NOT_CONFIGURED", "LINK_OFFLINE"):
-        for it in items: rec(cap, name, it, "SKIP", "Navide Cloud not linked in the guest", v1)
+    v1 = (r.get("share 1") or {}).get("value") or {}
+    answers = [(a.get("value") or {}) for a in (r.get("share 2") or {}).get("answers", [])]
+    if v1.get("code") in ("NOT_CONFIGURED", "LINK_OFFLINE") or any(a.get("code") in ("NOT_CONFIGURED", "LINK_OFFLINE") for a in answers):
+        for it in items: rec(cap, name, it, "SKIP", "Navide Cloud not linked in the guest", {"share 1": v1, "share 2": answers})
         return
-    verdict(cap, name, items[0], bool(v1) and bool(v2), {"share 1": v1, "share 2": v2}, "manual-assisted")
+    pending = [a for a in answers if a.get("code") == "SHARE_PENDING"]; shown = [a for a in answers if a.get("code") != "SHARE_PENDING"]
+    verdict(cap, name, items[0], bool(v1) and len(shown) == 1, {"share 1": v1, "share 2": answers}, "manual-assisted")
     verdict(cap, name, items[1], v1.get("code") == "USER_CANCELLED", v1)
-    rec(cap, name, items[2], "MANUAL", "the view sends one request at a time; run two from the console (window.nav.callCapability twice) to see SHARE_PENDING")
-    link = (v2.get("link") or {}).get("linkId")
+    verdict(cap, name, items[2], len(pending) == 1, answers)
+    link = ((shown[0] if shown else {}).get("link") or {}).get("linkId")
     sl = ext("share_list", {}) if link else {}
-    rec(cap, name, items[3], ("PASS" if link and link in json.dumps(sl) else "FAIL") if link else "PENDING", "" if link else "share 2 did not return a link", {"link": link, "share_list": json.dumps(sl)[:300]})
+    rec(cap, name, items[3], ("PASS" if link in json.dumps(sl) else "FAIL") if link else "FAIL", "" if link else "the shown request did not return a link", {"link": link, "share_list": json.dumps(sl)[:300]})
+
+def phase_keys():
+    """G7 shortcut proposals: refusals are judged before any dialog; one valid proposal asks the user."""
+    cap = "G7"; name = "probe-share"; cmd = "vmprobe.probe-share.probeKey"
+    refused = [("arrow key without a modifier refused", "down"), ("modifier by itself refused", "rightalt"),
+               ("cmd + ASCII symbol on a digit key refused", "cmd+&"), ("a Navide default key refused", "mod+p")]
+    items = [t for t, _ in refused] + ["not its own command refused", "a free key asks the user and lands in keybindings.json"]
+    if gate(cap, name, items): return
+    good = "ctrl+alt+shift+f8"
+    steps = [{"label": "read", "kind": "capability", "ns": "ui", "method": "readKeybindings", "args": {}}]
+    steps += [{"label": t, "kind": "capability", "ns": "ui", "method": "writeKeybindings", "appendTo": "$ref:read.content", "appendRules": [{"key": k, "command": cmd}]} for t, k in refused]
+    steps += [{"label": items[-2], "kind": "capability", "ns": "ui", "method": "writeKeybindings", "appendTo": "$ref:read.content", "appendRules": [{"key": good, "command": "navide.plans.open"}]}]
+    end = manual(f"the probe proposes one shortcut ({good} for 'Probe shortcut target'): press Add in the Navide dialog")
+    steps += [{"label": "good", "kind": "capability", "ns": "ui", "method": "writeKeybindings", "appendTo": "$ref:read.content", "appendRules": [{"key": good, "command": cmd}]},
+              {"label": "read after", "kind": "capability", "ns": "ui", "method": "readKeybindings", "args": {}}]
+    r, hello = run_probe(name, steps, wait=max(60, int(end - time.time())))
+    manual_done()
+    if r is None:
+        for it in items: rec(cap, name, it, "FAIL", "no results", hello)
+        return
+    for t, k in refused + [(items[-2], "")]:
+        v = (r.get(t) or {}).get("value") or {}
+        err = str(v.get("error", ""))
+        verdict(cap, name, t, v.get("ok") is False and err not in ("", "USER_CANCELLED", "PENDING"), v)
+    g = (r.get("good") or {}).get("value") or {}
+    after = json.dumps((r.get("read after") or {}).get("value") or {})
+    verdict(cap, name, items[-1], g.get("ok") is True and good in after and cmd in after, {"good": g}, "manual-assisted")
 
 # ---- G8: probe-browser-port ----
 def phase_browserport():
-    cap = "G8"; name = "probe-browser-port"
-    items = ["web port: create / list / cdp / setState / close", "backend still runs in the sandbox", "main.log names the sandbox \"none\" request", "the disclosure card warns"]
+    cap = "G8"; name = "probe-browser-port"; pid = PROBE_IDS[name]
+    items = ["web port: create / list / cdp / setState / close", "backend still runs in the sandbox", "main.log names the sandbox \"none\" request",
+             "cdp DOM.setFileInputFiles denied without fs", "agent tool opens a web view (2b)", "the agent's view is visible and can be taken over (2b)", "the disclosure card warns"]
     if gate(cap, name, items): return
     steps = [{"label": "create", "kind": "bridge", "port": "web", "operation": "create", "arguments": {"space": "vmprobe", "url": SVC + "/ok"}},
              {"label": "list", "kind": "bridge", "port": "web", "operation": "list", "arguments": {}}]
@@ -475,7 +506,9 @@ def phase_browserport():
         for it in items: rec(cap, name, it, "FAIL", "no results", hello)
         return
     vid = ((r.get("create") or {}).get("value") or {}).get("viewId")
+    upload = str(pathlib.Path(ws) / "vmprobe-workspace.txt")
     r2, _ = run_probe(name, [{"label": "cdp", "kind": "bridge", "port": "web", "operation": "cdp", "arguments": {"viewId": vid, "method": "Runtime.evaluate", "params": {"expression": "document.body.innerText"}}},
+                             {"label": "upload", "kind": "bridge", "port": "web", "operation": "cdp", "arguments": {"viewId": vid, "method": "DOM.setFileInputFiles", "params": {"files": [upload], "nodeId": 1}}},
                              {"label": "state", "kind": "bridge", "port": "web", "operation": "setState", "arguments": {"viewId": vid, "state": "done"}},
                              {"label": "close", "kind": "bridge", "port": "web", "operation": "close", "arguments": {"viewId": vid}},
                              {"label": "list after", "kind": "bridge", "port": "web", "operation": "list", "arguments": {}},
@@ -484,29 +517,46 @@ def phase_browserport():
     ok = allowed(r.get("create")) and allowed(r.get("list")) and "vmprobe" in json.dumps(r2.get("cdp")) and allowed(r2.get("state")) and allowed(r2.get("close")) and vid not in json.dumps(r2.get("list after"))
     verdict(cap, name, items[0], ok, {**{k: r.get(k) for k in ("create", "list")}, **{k: r2.get(k) for k in ("cdp", "state", "close", "list after")}})
     verdict(cap, name, items[1], denied(r2.get("read home")), r2.get("read home"))
-    line = [l for l in main_log_tail().splitlines() if PROBE_IDS[name] in l and 'backend.sandbox "none"' in l]
+    line = [l for l in main_log_tail().splitlines() if pid in l and 'backend.sandbox "none"' in l]
     verdict(cap, name, items[2], bool(line), line[-1:] if line else "no line")
-    rec(cap, name, items[3], "MANUAL", "open the probe's card in Settings > Navide Plugins: the role=alert block 'This Navide plugin asks to run without the sandbox' (zh-TW 此 Navide 外掛要求免沙盒)")
+    verdict(cap, name, items[3], code(r2.get("upload") or {}) == "CAPABILITY_DENIED", r2.get("upload"))
+    # 2b: an agent (the external MCP bus) calls the probe's agent tool, which sends a web create.
+    t = ext("probebrowserport_step", {"step": {"label": "agent create", "kind": "bridge", "port": "web", "operation": "create", "arguments": {"space": "vmprobe-agent", "url": SVC + "/ok"}}})
+    avid = ((t.get("value") or {}).get("viewId") if isinstance(t, dict) else None) or ""
+    verdict(cap, name, items[4], bool(avid), json.dumps(t)[:400])
+    rec(cap, name, items[5], "MANUAL" if avid else "FAIL", ("G8 doc 2b: find the view the agent opened (space vmprobe-agent): it must be visible, marked agent-controlled like Browser agent tabs, and the user can take control or close it; report where it appears" if avid else "the agent tool opened no view"), {"viewId": avid})
+    if avid:
+        ext("probebrowserport_step", {"step": {"label": "agent close", "kind": "bridge", "port": "web", "operation": "close", "arguments": {"viewId": avid}}})
+    rec(cap, name, items[6], "MANUAL", "open the probe's card in Settings > Navide Plugins: the role=alert block 'This Navide plugin asks to run without the sandbox' (zh-TW 此 Navide 外掛要求免沙盒); G8 doc 2.6 Revoke / Allow and 2a are manual too")
 
 # ---- P6: probe-ai-dispatch ----
 def phase_aidispatch():
     cap = "P6"; name = "probe-ai-dispatch"
-    items = ["aiCli.dispatch asks every time (native dialog)", "Cancel answers USER_CANCELLED", "Send delivers the prompt to an agent pane"]
+    over = [("prompt over 4000 characters refused", "x" * 4001), ("prompt over 40 lines refused", "\n".join(["line"] * 41)),
+            ("slash command refused", "/clear"), ("bash mode refused", "!ls"), ("two blank lines in a row refused", "a\n\n\nb"),
+            ("zero-width character refused", "ok\u200bok")]
+    items = [t for t, _ in over] + ["aiCli.dispatch asks every time (native dialog)", "Cancel answers USER_CANCELLED", "Send delivers the prompt to an agent pane"]
     if gate(cap, name, items): return
     nonce = "vmprobe-dispatch-" + _sec.token_hex(4)
+    # The refusals come before any dialog; the two real dispatches ask. A decline mutes the package's next question
+    # for 3 s (USER_CANCELLED without a dialog), so the second one waits that out.
+    steps = [{"label": t, "kind": "capability", "ns": "aiCli", "method": "dispatch", "args": {"agentKey": "claude", "prompt": pr}} for t, pr in over]
     end = manual("the probe dispatches twice: press Cancel on the FIRST dialog and Send on the SECOND")
-    r, hello = run_probe(name, [{"label": "d1", "kind": "capability", "ns": "aiCli", "method": "dispatch", "args": {"agentKey": "claude", "prompt": "Reply with the word ok. " + nonce}},
-                                {"label": "d2", "kind": "capability", "ns": "aiCli", "method": "dispatch", "args": {"agentKey": "claude", "prompt": "Reply with the word ok. " + nonce}}],
-                         wait=max(60, int(end - time.time())))
+    steps += [{"label": "d1", "kind": "capability", "ns": "aiCli", "method": "dispatch", "args": {"agentKey": "claude", "prompt": "Reply with the word ok. " + nonce}, "pauseMs": 4500},
+              {"label": "d2", "kind": "capability", "ns": "aiCli", "method": "dispatch", "args": {"agentKey": "claude", "prompt": "Reply with the word ok. " + nonce}}]
+    r, hello = run_probe(name, steps, wait=max(60, int(end - time.time())))
     manual_done()
     if r is None:
         for it in items: rec(cap, name, it, "FAIL", "no results", hello)
         return
+    for t, _ in over:
+        v = r.get(t) or {}
+        verdict(cap, name, t, code(v) == "INVALID_ARGUMENT" and v.get("ms", 0) < 5000, v)
     d1, d2 = r.get("d1") or {}, r.get("d2") or {}
-    verdict(cap, name, items[0], bool(d1) and bool(d2), {"d1": d1, "d2": d2}, "manual-assisted")
-    verdict(cap, name, items[1], code(d1) == "USER_CANCELLED" or (d1.get("value") or {}).get("code") == "USER_CANCELLED", d1)
+    verdict(cap, name, items[-3], bool(d1) and bool(d2) and d1.get("ms", 0) > 500 and d2.get("ms", 0) > 500, {"d1": d1, "d2": d2}, "manual-assisted")
+    verdict(cap, name, items[-2], code(d1) == "USER_CANCELLED" or (d1.get("value") or {}).get("code") == "USER_CANCELLED", d1)
     time.sleep(30); hit = stub_has(nonce, wait=60) if (ROOT / "stub.log").exists() else False
-    verdict(cap, name, items[2], (d2.get("value") or {}).get("ok") is True and hit, {"d2": d2, "reached_stub": hit})
+    verdict(cap, name, items[-1], (d2.get("value") or {}).get("ok") is True and hit, {"d2": d2, "reached_stub": hit})
 
 # ---- official plugins regression, P1, G4/P4 ----
 def pages_now(): return [p.get("url", "") for p in pages()]
@@ -607,7 +657,7 @@ def phase_stop():
         p.unlink()
 
 PH = {"setup": phase_setup, "sandbox": phase_sandbox, "network": phase_network, "channel": phase_channel, "crash": phase_crash, "crashcpu": phase_crashcpu, "watchdog": phase_watchdog,
-      "gitcreds": phase_gitcreds, "share": phase_share, "browserport": phase_browserport, "aidispatch": phase_aidispatch, "regress": phase_regress,
+      "gitcreds": phase_gitcreds, "share": phase_share, "keys": phase_keys, "browserport": phase_browserport, "aidispatch": phase_aidispatch, "regress": phase_regress,
       "p1": phase_p1, "lifetime": phase_lifetime, "stop": phase_stop,
       "errpanel-break": lambda: phase_errpanel("break"), "errpanel-check": lambda: phase_errpanel("check"), "errpanel-restore": lambda: phase_errpanel("restore"),
       "install": lambda: [install(n) for n in (PROBE_IDS if arg in ("", "all") else [arg])]}

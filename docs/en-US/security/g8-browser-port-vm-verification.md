@@ -86,9 +86,10 @@ does not hold stops the round and is reported.
 
 ## 2b. Tabs a third-party backend opens for an agent
 
-1. MANUAL; needs a probe with an agent tool that sends a `web` `create`
-   (ask the kit pane, or use any third-party package with one). Call it from
-   an agent pane. **Must**: the user can see the view it opened (in the
+1. AUTO, then MANUAL. The probe's agent tool `probebrowserport_step` sends a
+   `web` `create` (space `vmprobe-agent`); the kit's `browserport` phase calls
+   it through the external MCP bus and records the `viewId`, and it can also
+   be called from an agent pane. **Must**: the user can see the view it opened (in the
    package's view, marked as agent-controlled like Browser agent tabs) and can
    take control or close it; report exactly where it appears and what the
    user can do with it.

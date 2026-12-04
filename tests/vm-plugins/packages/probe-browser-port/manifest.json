@@ -38,6 +38,27 @@
       "probe.step",
       "probe.save"
     ],
-    "sandbox": "none"
+    "sandbox": "none",
+    "agentTools": [
+      {
+        "name": "probebrowserport_step",
+        "method": "probe.step",
+        "risk": "write",
+        "title": "Run one probe step",
+        "description": "VM acceptance only: run one web-port probe step (G8 2b) and return what happened.",
+        "timeoutMs": 60000,
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "step"
+          ],
+          "properties": {
+            "step": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    ]
   }
 }

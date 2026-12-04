@@ -6,7 +6,9 @@
 // has written probe-config.json with a new runId, it runs each step in order:
 //   kind "capability" -> window.nav.callCapability(ns, method, args) from this view
 //   anything else     -> backend probe.step (native, bridge or ws), a user call
-// ("$ref:" args are filled from earlier results), and hands the results to probe.save, which writes probe-results.json in the
+// ("$ref:" args are filled from earlier results; "appendRules" builds a
+// ui.writeKeybindings proposal from the file "appendTo" names; "concurrent: n"
+// sends n copies at once and records every answer), and hands the results to probe.save, which writes probe-results.json in the
 // backend's data directory for the driver to collect.
 window.nav.ready()
 const out = document.getElementById('out')
@@ -45,13 +47,32 @@ function resolveRefs(value, done) {
   return value
 }
 
+// G7: the current keybindings content plus the step's rules, the whole file
+// as ui.writeKeybindings wants it (existing rules unchanged, new ones added).
+function withRules(content, rules) {
+  const text = typeof content === 'string' && content.trim() ? content : '[]'
+  try {
+    const list = JSON.parse(text)
+    if (Array.isArray(list)) return JSON.stringify(list.concat(rules), null, 2)
+  } catch { /* JSONC: insert before the closing bracket */ }
+  const end = text.lastIndexOf(']')
+  const body = text.slice(0, end).trimEnd()
+  const sep = /\[\s*$/.test(body) ? '' : ','
+  return body + sep + '\n' + rules.map((r) => JSON.stringify(r)).join(',\n') + '\n' + text.slice(end)
+}
+
+const capRecord = (label, r) => ({ label, ok: !!r.ok, code: r.error ? r.error.code : undefined, message: r.error ? r.error.message : undefined, value: r.result })
+
 async function runStep(rawStep, done) {
   const step = resolveRefs(rawStep, done)
+  if (step.appendRules) step.args = { ...(step.args || {}), content: withRules(step.appendTo, step.appendRules) }
   const started = Date.now()
   let rec
-  if (step.kind === 'capability') {
-    const r = await capability(step.ns, step.method, step.args)
-    rec = { label: step.label, ok: !!r.ok, code: r.error ? r.error.code : undefined, message: r.error ? r.error.message : undefined, value: r.result }
+  if (step.kind === 'capability' && step.concurrent > 1) {
+    const all = await Promise.all(Array.from({ length: step.concurrent }, () => capability(step.ns, step.method, step.args)))
+    rec = { label: step.label, ok: all.some((r) => r.ok), answers: all.map((r) => capRecord(step.label, r)) }
+  } else if (step.kind === 'capability') {
+    rec = capRecord(step.label, await capability(step.ns, step.method, step.args))
   } else {
     const r = await backend('probe.step', { step }, (step.timeoutMs || 30000) + 5000)
     rec = r.ok ? r.result : { label: step.label, ok: false, code: r.error ? r.error.code : 'NO_ANSWER', message: r.error ? r.error.message : undefined, transport: 'backend-call' }

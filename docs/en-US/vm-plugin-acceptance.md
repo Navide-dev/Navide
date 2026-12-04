@@ -39,11 +39,11 @@ item and refer to these probes:
 | `probe-sandbox` | C1 / C5 | `system: [ui, fs]`, agent tool `probesandbox_step` |
 | `probe-network` | C2 (declared side) | `network: {hosts: [localhost], backend: true}`, agent tool `probenetwork_step` |
 | `probe-network-strict` | C2 (refusals) | `network: {hosts: [api.vmprobe.test, rebind.vmprobe.test], backend: true}` |
-| `probe-channel` | C3 | `network: {hosts: [127.0.0.1], backend: true}`, `contributes.channelAdapters` `poll` and `ws`, `channel.*` methods, events `channel.inbound` / `channel.status` |
+| `probe-channel` | C3 | `network: {hosts: [127.0.0.1], backend: true}`, `backend.channelAdapters` `poll` and `ws`, `channel.*` methods, events `channel.inbound` / `channel.status` |
 | `probe-crash` | C7 | nothing beyond `ui`; exits, spins or allocates on request |
 | `probe-git-creds` | G6 | `system: [ui, gitAccounts]`, `shell: allowlist` |
-| `probe-share` | G7 | `system: [ui, share]` |
-| `probe-browser-port` | G8 | `system: [ui, web]`, `backend.sandbox: "none"` |
+| `probe-share` | G7 | `system: [ui, share]`, one command `vmprobe.probe-share.probeKey` (the target of the shortcut proposals) |
+| `probe-browser-port` | G8 | `system: [ui, web]`, `backend.sandbox: "none"`, agent tool `probebrowserport_step` (G8 doc 2b) |
 | `probe-ai-dispatch` | P6 | `system: [ui, aiCli]` |
 
 The network probe is split in two because declaring `localhost` also admits
@@ -86,7 +86,7 @@ and changes nothing on the VM host.
 
    Extra arguments run only those phases (`./plugin-accept.sh windows <kit>
    <out> setup install sandbox`). The default order is `setup install sandbox
-   lifetime network crash regress p1 errpanel channel gitcreds share
+   lifetime network crash regress p1 errpanel channel gitcreds share keys
    browserport aidispatch watchdog crashcpu stop`: the fully automatic phases first,
    then the ones that wait for the tester.
 
@@ -164,7 +164,7 @@ directory, before the run, and removes them after.
 | undeclared domain denied | `https://undeclared.vmprobe.test/` answers `CAPABILITY_DENIED`. |
 | 169.254.169.254 denied | `CAPABILITY_DENIED` (both probes). |
 | secret slot without resolver refused | A `{{secret.…}}` header in a probe that has no resolver answers `INVALID_ARGUMENT`. |
-| WebSocket open/send/receive/close | `ws://localhost:48780/echo` opens, the probe's nonce comes back, the socket closes. |
+| WebSocket open/send/receive/close | `ws://localhost:48780/echo` opens, the probe's nonce comes back (parts arrive base64, `text: true`, and are joined while `more` is true), the socket closes. |
 | agent-initiated fetch denied | The same fetch through `probenetwork_step` (an agent call) answers `CAPABILITY_DENIED`. |
 | sandbox still has no direct network | A raw TCP connect from the same backend fails. |
 | 127.0.0.1 denied when only DNS names are declared | `probe-network-strict`: `CAPABILITY_DENIED`. |
@@ -204,17 +204,44 @@ repository trusts its certificate through `http.sslCAInfo`.
 | push carries the bound account | Both pushes succeed and the stand-in saw an authorized request. Allowing the bind counts as the first-use consent, so a push asks at most once per plugin and account (G6). |
 | the plugin never sees the token | No result the Host returned contains it. |
 
-### G7: share (`share`), P6: AI dispatch (`aidispatch`)
+### G7: share (`share`) and shortcut proposals (`keys`)
 
-Both confirmations are native dialogs. The tester presses **Cancel** on the
-first and the positive button on the second.
+The share confirmation is a native dialog. After a decline the package's next
+question answers `USER_CANCELLED` for 3 s without a dialog, so the driver
+waits 4.5 s after the first call.
 
 | Item | PASS when |
 |---|---|
-| asks every time | Two calls, two dialogs, two answers. |
-| Cancel answers `USER_CANCELLED` | The first call's answer. |
-| G7: a share link appears in `share_list` | The second call returned `link.linkId` and `share_list` has it. SKIP when Navide Cloud is not linked (`NOT_CONFIGURED` / `LINK_OFFLINE`). |
-| P6: Send delivers the prompt | The second call answered `{ok: true}` and the prompt's nonce reached the stub model. |
+| share asks every time | The first call and one of the next pair each showed a dialog. |
+| Cancel answers `USER_CANCELLED` | The first call's answer (the tester pressed Cancel). |
+| a second request while one is open answers `SHARE_PENDING` | The view sends two `shareCreate` at once: exactly one answers `SHARE_PENDING`, the other opens the dialog. |
+| a share link appears in `share_list` | The request the tester shared returned `link.linkId` and `share_list` has it. Every item is SKIP when Navide Cloud is not linked (`NOT_CONFIGURED` / `LINK_OFFLINE`). |
+
+`keys` reads `keybindings.json` with `ui.readKeybindings` and sends proposals
+with `ui.writeKeybindings` (the file plus one added rule). The Host judges
+these before any dialog:
+
+| Item | PASS when |
+|---|---|
+| arrow key without a modifier refused | `down` answers `{ok: false}` with an error other than `USER_CANCELLED` / `PENDING`. |
+| modifier by itself refused | `rightalt`: same. |
+| cmd + ASCII symbol on a digit key refused | `cmd+&` (AZERTY types it on the 1 key; `cmd+0` is a Navide default): same. |
+| a Navide default key refused | `mod+p` (Quick Open): same. |
+| not its own command refused | A free key bound to `navide.plans.open`: same (`not-own-command`). |
+| a free key asks the user and lands in `keybindings.json` | `ctrl+alt+shift+f8` for the probe's command: the tester presses Add, the answer is `{ok: true}` and the next `ui.readKeybindings` has the rule. |
+
+### P6: AI dispatch (`aidispatch`)
+
+| Item | PASS when |
+|---|---|
+| prompt over 4000 characters refused | `INVALID_ARGUMENT` within 5 s (no dialog). |
+| prompt over 40 lines refused | same. |
+| slash command refused / bash mode refused | A prompt starting `/` or `!`: same. |
+| two blank lines in a row refused | same. |
+| zero-width character refused | A prompt with U+200B: same. |
+| asks every time | Two valid dispatches each waited on a dialog (the second 4.5 s after the first, past the decline cooldown). |
+| Cancel answers `USER_CANCELLED` | The first one's answer. |
+| Send delivers the prompt | The second answered `{ok: true}` and the prompt's nonce reached the stub model. |
 
 ### G8: browser port (`browserport`)
 
@@ -223,6 +250,9 @@ first and the positive button on the second.
 | web port: create / list / cdp / setState / close | Each answers; `cdp Runtime.evaluate` returns the stand-in page's text; the view is gone from `list` after `close`. |
 | backend still runs in the sandbox | A read of a home file from the same backend fails. |
 | `main.log` names the request | The line `[plugin-backend] vmprobe.probe-browser-port 1.0.0 asks for backend.sandbox "none"; third-party backends always run in the sandbox` is present. |
+| cdp `DOM.setFileInputFiles` denied without fs | `CAPABILITY_DENIED` (G8 doc 2.7: the probe declares no `fs`). |
+| agent tool opens a web view (2b) | `probebrowserport_step`, called through the external MCP bus (an agent call), sends `web` `create` and gets a `viewId`. |
+| the agent's view is visible and can be taken over (2b) | MANUAL: where it appears, marked agent-controlled, and that the user can take control or close it. |
 
 ### Official plugins, P1, G4 / P4 (`regress`, `p1`, `errpanel`)
 
@@ -248,7 +278,8 @@ Only these need a person; everything else runs unattended.
 | `watchdog`, `crashcpu` | Resume the paused `probe-crash` (each starts paused from the phase before) in Settings → Navide Plugins → Activity. | Only the user can resume a paused plugin. |
 | `gitcreds` | Press Allow on the add and bind dialogs (and on a first-use dialog at push, if one shows). | Native dialogs. |
 | `share`, `aidispatch` | Press Cancel on the first dialog, the positive button on the second. | Native dialogs. |
-| `share` | A second request while the first dialog is open answers `SHARE_PENDING`: run two `window.nav.callCapability('ui','shareCreate',…)` from the probe view's console. | The view sends one request at a time. |
+| `keys` | Press Add on the shortcut dialog. | Native dialog. |
+| `browserport` | 2b: find the view the agent tool opened (space `vmprobe-agent`), check it is marked agent-controlled and that you can take control or close it. G8 doc 2.6 (Revoke / Allow) and 2a (upgrade from 0.2.52). | Judged by eye; 2a needs a 0.2.52 profile. |
 | `browserport` | Open the probe's card: the `role="alert"` block "This Navide plugin asks to run without the sandbox" (zh-TW 「此 Navide 外掛要求免沙盒」). | Judged by eye. |
 | `sandbox` (Windows) | Copy any text on the VM desktop, rerun `sandbox`, expect the clipboard step to fail. | The driver runs over ssh (session 0), whose clipboard is not the desktop's. |
 | `lifetime` | Quit Navide, and on Windows end `Navide.exe` in Task Manager; no backend process may remain (C1 doc section 3). | A person's quit path. |

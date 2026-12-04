@@ -10,6 +10,7 @@ import base64, json, os, pathlib, queue, secrets, socket, struct, subprocess, sy
 HERE = pathlib.Path(__file__).resolve().parent
 FAKESVC = HERE.parents[1] / "scripts" / "vm-retest" / "guest" / "fakesvc.py"
 SVC = "http://127.0.0.1:48780"
+PART = 8
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}
 RUNTIME = {"pluginId": "vmprobe.probe-channel", "packageVersion": "1.0.0", "workspaceId": None, "instanceId": None,
            "contributionKey": None, "hostWindowId": None, "initiator": {"kind": "user", "id": "selftest"}}
@@ -73,7 +74,10 @@ class Host:
                 if n == 126: n = struct.unpack(">H", f_.read(2))[0]
                 data = f_.read(n)
                 if h[0] & 15 == 8: break
-                self.send({"jsonrpc": "2.0", "method": "navide/host/event", "params": {"origin": origin, "event": "network.websocket.message", "payload": {"socketId": sid, "data": base64.b64encode(self.redact(data.decode()).encode()).decode(), "encoding": "base64", "text": True, "more": False}}})
+                # Parts of PART bytes with more: true but on the last, like the Host's 32 KiB parts (small here, to exercise joining).
+                whole = self.redact(data.decode()).encode(); cuts = [whole[k:k + PART] for k in range(0, len(whole), PART)] or [b""]
+                for k, part in enumerate(cuts):
+                    self.send({"jsonrpc": "2.0", "method": "navide/host/event", "params": {"origin": origin, "event": "network.websocket.message", "payload": {"socketId": sid, "data": base64.b64encode(part).decode(), "encoding": "base64", "text": True, "more": k < len(cuts) - 1}}})
             return self.ok(i, {"socketId": sid, "code": 1000, "reason": "", "wasClean": True})
         if op == "websocket_send":
             d = a["data"].encode(); m = secrets.token_bytes(4)
@@ -96,8 +100,8 @@ def main():
         step = lambda s: h.call("probe.step", {"step": s})["result"]["value"]
         v = step({"label": "f", "kind": "bridge", "port": "network", "operation": "fetch", "arguments": {"url": SVC + "/ok"}})
         check("fetch through the network port", v["ok"] and "vmprobe" in v["value"]["body"], v)
-        v = step({"label": "w", "kind": "ws", "url": "ws://127.0.0.1:48780/echo", "send": "hello-ws"})
-        check("WebSocket open/send/receive/close", v.get("ok") and v.get("received") == "hello-ws" and v.get("closed"), v)
+        v = step({"label": "w", "kind": "ws", "url": "ws://127.0.0.1:48780/echo", "send": "hello-ws-joined-from-parts"})
+        check("WebSocket open/send/receive/close, parts joined", v.get("ok") and v.get("received") == "hello-ws-joined-from-parts" and v.get("closed") and v.get("parts", 0) >= 2, v)
         v = step({"label": "n", "kind": "native", "op": "write"}); check("native own-dir write", v["ok"], v)
         h.send({"jsonrpc": "2.0", "id": "sub-1", "method": "subscriptions/listen", "params": {"_meta": META, "notifications": {"dev.navide/pluginEvents": ["channel.inbound", "channel.status"]}, "runtime": RUNTIME}})
         time.sleep(0.5)
