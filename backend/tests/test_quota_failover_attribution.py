@@ -58,6 +58,18 @@ def _pane(h: Harness, pane_id: str, *, pin: str, runs_on: str | None) -> None:
 async def _drain() -> None:
     for _ in range(50):
         await asyncio.sleep(0)
+    # A poll-opened report hops to a worker thread (vault_to_thread) to plan
+    # its switch, which no number of loop ticks waits for: on a loaded runner
+    # the incident was still "detected" when the test looked. Wait for the
+    # report tasks the poll spawned to finish, bounded.
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 10.0
+    me = asyncio.current_task()
+    while loop.time() < deadline and any(
+        not t.done() and t is not me and getattr(t.get_coro(), "__qualname__", "").endswith(".report")
+        for t in asyncio.all_tasks()
+    ):
+        await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio
