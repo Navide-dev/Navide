@@ -180,7 +180,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, type ReclaimCandidate } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -23045,6 +23045,39 @@ function projectPaneFromActive(pane: ActivePane): ProjectPane {
   }
 }
 
+/** reclaimIdlePane for the reclaims nobody asked for (the timed sweep, memory
+ *  auto-reclaim, a finished pipeline stage): a pane whose CLI still has work
+ *  running below it — a background shell, a test queue, a recording — is kept
+ *  for the next round instead. Both outcomes go to ui_diagnostics. */
+async function autoReclaimIdlePane(paneId: string, source: string): Promise<boolean> {
+  let probe: ReclaimProbe | null = null
+  try {
+    probe = (await backend.send<ReclaimProbe>('pane.reclaim_probe', { pane_id: paneId }))?.payload ?? null
+  } catch {
+    probe = null
+  }
+  const tail = (paneRefs[paneId]?.readScreenTail?.(RECLAIM_SCREEN_LINES) as unknown as string | undefined) ?? ''
+  const hold = liveWorkHold(probe, tail)
+  if (hold) {
+    recordDiagnostic({
+      level: 'warn', code: 'reclaim.deferred', paneId,
+      message: `${source}: kept for the next round — ${hold === 'live-children'
+        ? `still running: ${describeProcesses(probe?.work, probe?.work_count ?? 0)}`
+        : 'process tree unreadable and the screen shows a running shell'}`,
+    })
+    return false
+  }
+  const reclaimed = await reclaimIdlePane(paneId)
+  if (reclaimed) {
+    recordDiagnostic({
+      level: 'warn', code: 'reclaim.done', paneId,
+      message: `${source}: reclaimed; alive below the CLI: ${probe?.probe_ok
+        ? describeProcesses(probe.alive, probe.alive_count) : 'unknown (process tree unreadable)'}`,
+    })
+  }
+  return reclaimed
+}
+
 /** Kill one idle pane's CLI and leave the placeholder in its seat. */
 async function reclaimIdlePane(paneId: string): Promise<boolean> {
   const pane = panes.value.find((p) => p.id === paneId)
@@ -23189,7 +23222,7 @@ async function reclaimCompletedStagePanes(stageIndex: number): Promise<void> {
         continue
       }
     }
-    if (await reclaimIdlePane(paneId)) {
+    if (await autoReclaimIdlePane(paneId, 'pipeline-stage')) {
       pipelineLog(`Stage ${stage.id} ♻ reclaimed ${label} — CLI stopped, conversation kept`)
     }
   }
@@ -23221,7 +23254,7 @@ async function sweepIdlePanes(): Promise<void> {
       const after = panes.value.find((p) => p.id === paneId)
       if (!after || reclaimBlockedBy(reclaimCandidate(after), RECLAIM_NOW_THRESHOLD_MS, Date.now()) !== null) continue
     }
-    if (await reclaimIdlePane(paneId)) reclaimed++
+    if (await autoReclaimIdlePane(paneId, 'idle-sweep')) reclaimed++
   }
   if (reclaimed === 0) return
   // Logged, not announced: the sweep runs on a timer the user did not ask for,
@@ -23340,7 +23373,7 @@ async function autoReclaimPanes(paneIds: string[], idleMinutes: number): Promise
     if (!pane || autoReclaimBlockedBy(reclaimCandidate(pane), idleMinutes, Date.now()) !== null) continue
     const name = paneNotifyLabel(pane) || paneId.slice(0, 8)
     try {
-      if (await reclaimIdlePane(paneId)) names.push(name)
+      if (await autoReclaimIdlePane(paneId, 'memory-auto-reclaim')) names.push(name)
     } catch (err) {
       console.warn('[auto-reclaim] reclaim failed', paneId, err)
     }

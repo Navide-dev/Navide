@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   autoReclaimBlockedBy,
+  describeProcesses,
+  liveWorkHold,
+  screenShowsLiveShells,
+  type ReclaimProbe,
   IDLE_RECLAIM_DEFAULT_MINUTES,
   IDLE_RECLAIM_MIN_MINUTES,
   IDLE_RECLAIM_NEVER,
@@ -390,5 +394,41 @@ describe('autoReclaimBlockedBy', () => {
     const recent = idleForHours({ lastTouchedAt: NOW - 30_000 })
     expect(autoReclaimBlockedBy(recent, 0, NOW)).toBe('too-recent')
     expect(autoReclaimBlockedBy(recent, Number.NaN, NOW)).toBe('too-recent')
+  })
+})
+
+describe('background work keeps a pane from the automatic reclaims', () => {
+  const probe = (work: number, ok = true): ReclaimProbe => ({
+    probe_ok: ok,
+    work: Array.from({ length: Math.min(work, 10) }, (_, i) => ({ pid: 100 + i, command: `node job${i}.js` })),
+    alive: [],
+    work_count: work,
+    alive_count: work,
+  })
+
+  it('waits while the process tree shows work, whatever the screen says', () => {
+    expect(liveWorkHold(probe(1), '')).toBe('live-children')
+  })
+
+  it('goes ahead when the tree shows none, even with a stale shell line on screen', () => {
+    expect(liveWorkHold(probe(0), 'Baked for 3m 52s · done 2:17 · shell still running')).toBeNull()
+  })
+
+  it('falls back to the screen only when the tree could not be read', () => {
+    expect(liveWorkHold(probe(0, false), 'Baked for 3m 52s · shell still running')).toBe('screen-shells')
+    expect(liveWorkHold(null, '  ⏵⏵ bypass permissions on · 2 shells')).toBe('screen-shells')
+    expect(liveWorkHold(null, '> ')).toBeNull()
+  })
+
+  it('recognises the shell hints the CLI prints', () => {
+    expect(screenShowsLiveShells('1 shell')).toBe(true)
+    expect(screenShowsLiveShells('3 background shells')).toBe(true)
+    expect(screenShowsLiveShells('shells still running')).toBe(true)
+    expect(screenShowsLiveShells('open a shell here')).toBe(false)
+  })
+
+  it('names the processes and how many more there are', () => {
+    expect(describeProcesses(probe(12).work, 12)).toMatch(/^100 node job0\.js; .*\(\+2 more\)$/)
+    expect(describeProcesses([], 0)).toBe('none')
   })
 })

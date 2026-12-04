@@ -234,3 +234,42 @@ export function autoReclaimBlockedBy(pane: ReclaimCandidate, idleMinutes: number
   const minutes = Number.isFinite(idleMinutes) && idleMinutes >= 1 ? idleMinutes : 1
   return reclaimBlockedBy(pane, minutes * 60_000, now)
 }
+
+/** What the backend found below a pane's CLI (`pane.reclaim_probe`,
+ *  reclaim_guard.py): `work` is what the CLI started and is still running — a
+ *  background shell and everything under it — `alive` every live process
+ *  below it. Each lists at most ten, command lines already redacted. */
+export interface ReclaimProbe {
+  probe_ok: boolean
+  work: { pid: number; command: string }[]
+  alive: { pid: number; command: string }[]
+  work_count: number
+  alive_count: number
+}
+
+/** Lines of the screen's bottom read for the shell hint below. */
+export const RECLAIM_SCREEN_LINES = 6
+
+/** Claude Code's own word for it: "shell still running", "2 shells". */
+const LIVE_SHELLS_ON_SCREEN = /shells? still running|\b\d+\s+(?:background\s+)?shells?\b/i
+
+export function screenShowsLiveShells(tail: string): boolean {
+  return LIVE_SHELLS_ON_SCREEN.test(tail)
+}
+
+/** Why an automatic reclaim waits for another round, or null to go ahead.
+ *
+ *  The process tree decides whenever it could be read. The screen is only a
+ *  fallback for when it could not: a line like "shell still running" can stay
+ *  on screen after the shell is done, so on its own it is not proof. */
+export function liveWorkHold(probe: ReclaimProbe | null, screenTail: string): 'live-children' | 'screen-shells' | null {
+  if (probe?.probe_ok) return probe.work_count > 0 ? 'live-children' : null
+  return screenShowsLiveShells(screenTail) ? 'screen-shells' : null
+}
+
+/** "123 node perf.js; 456 zsh -c …" for a diagnostics entry. */
+export function describeProcesses(list: { pid: number; command: string }[] | undefined, total: number): string {
+  const shown = (list ?? []).map((p) => `${p.pid} ${p.command}`).join('; ')
+  const more = total > (list?.length ?? 0) ? ` (+${total - (list?.length ?? 0)} more)` : ''
+  return shown ? shown + more : 'none'
+}
