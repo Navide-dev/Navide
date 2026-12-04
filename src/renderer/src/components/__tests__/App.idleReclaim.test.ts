@@ -140,6 +140,13 @@ describe('idle reclaim wiring', () => {
     expect(sweep).toContain('if (!pane || !paneReclaimable(pane, Date.now())) continue')
   })
 
+  it('does nothing at all while the master switch is off, before any other check', () => {
+    const sweep = block('async function sweepIdlePanes(', 'onMounted(() => {')
+    const master = sweep.indexOf('if (!autoReclaimAllOn()) return')
+    expect(master).toBeGreaterThan(-1)
+    expect(master).toBeLessThan(sweep.indexOf('if (!idleReclaimEnabled.value) return'))
+  })
+
   it('does nothing at all while the setting is off', () => {
     const sweep = block('async function sweepIdlePanes(', 'onMounted(() => {')
     expect(sweep).toContain('if (!idleReclaimEnabled.value) return')

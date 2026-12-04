@@ -181,7 +181,7 @@ import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
 import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, type ReclaimCandidate } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
-import { useResourceLimits } from './composables/useResourceLimits'
+import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
 import { findConsecutiveQuestionBlocks, findScreenSentinel, findSentinel } from '@navide/terminal'
 import {
@@ -22926,6 +22926,9 @@ async function reclaimCompletedStagePanes(stageIndex: number): Promise<void> {
 let _idleReclaimTimer: number | null = null
 
 async function sweepIdlePanes(): Promise<void> {
+  // The master switch in Settings → Resource limits stops this and the
+  // backend's memory reclaim together.
+  if (!autoReclaimAllOn()) return
   if (!idleReclaimEnabled.value) return
   // "Never" is a threshold the timer can never reach, so the sweep stops here
   // rather than measuring ages it would refuse to act on. Manual reclaim is

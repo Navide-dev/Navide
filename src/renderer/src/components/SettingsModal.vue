@@ -1658,6 +1658,12 @@ function flashSettingsRow(title: string, tries = 0): void {
   row.addEventListener('animationend', () => row.classList.remove('setting-row--flash'), { once: true })
 }
 
+// General's "reclaim idle CLIs" row points at the master switch it now sits under.
+function openAutoReclaimSetting(): void {
+  settingsCrumbSection.value = t('settings.section.resource-limits')
+  flashSettingsRow(t('settings.limits.auto-reclaim'))
+}
+
 async function openSettingsRowResult(hit: SettingsRowHit): Promise<void> {
   settingsSearchQuery.value = ''
   activeTab.value = hit.entry.tab
@@ -4316,34 +4322,12 @@ watch(activeTab, (tab) => {
               <SettingRow
                 data-settings-section="general-idle-reclaim"
                 :title="$t('settings.general.idle-reclaim')"
-                :description="$t('settings.general.idle-reclaim-hint')"
+                :description="$t('settings.general.idle-reclaim-moved')"
               >
                 <template #control>
-                  <ToggleSwitch
-                    v-model="idleReclaimEnabledModel"
-                    :aria-label="$t('settings.general.idle-reclaim')"
-                  />
-                </template>
-              </SettingRow>
-
-              <SettingRow
-                v-if="idleReclaimEnabledModel"
-                data-settings-section="general-idle-reclaim-after"
-                :title="$t('settings.general.idle-reclaim-after')"
-                :description="$t('settings.general.idle-reclaim-after-hint')"
-              >
-                <template #control>
-                  <select
-                    :value="idleReclaimMinutesModel"
-                    @change="onIdleReclaimMinutesChange(($event.target as HTMLSelectElement).value)"
-                  >
-                    <option value="15">{{ $t('settings.general.idle-reclaim-15m') }}</option>
-                    <option value="30">{{ $t('settings.general.idle-reclaim-30m') }}</option>
-                    <option value="60">{{ $t('settings.general.idle-reclaim-1h') }}</option>
-                    <option value="180">{{ $t('settings.general.idle-reclaim-3h') }}</option>
-                    <option value="480">{{ $t('settings.general.idle-reclaim-8h') }}</option>
-                    <option value="never">{{ $t('settings.general.idle-reclaim-never') }}</option>
-                  </select>
+                  <button type="button" class="reclaim-now-btn" data-testid="general-idle-reclaim-open" @click="openAutoReclaimSetting">
+                    {{ $t('settings.general.idle-reclaim-open') }}
+                  </button>
                 </template>
               </SettingRow>
 
@@ -4676,7 +4660,12 @@ watch(activeTab, (tab) => {
             </SettingsCard>
           </SettingsSection>
 
-          <ResourceLimitsSection :backend="backend" />
+          <ResourceLimitsSection
+            v-model:idle-reclaim-enabled="idleReclaimEnabledModel"
+            :idle-reclaim-minutes="idleReclaimMinutesModel"
+            :backend="backend"
+            @update:idle-reclaim-minutes="onIdleReclaimMinutesChange"
+          />
 
           <SessionArchiveSection :backend="backend" />
 

@@ -63,6 +63,10 @@ export const TRACK_DETACHED_KEY = 'agentTeam.limits.trackDetachedServers'
 /** Memory auto-reclaim of idle, finished panes (plan mac-1129_572d9a, S2); on
  *  unless explicitly off. See auto_reclaim.py — the keys and defaults must match. */
 export const MEMORY_RECLAIM_KEY = 'agentTeam.resources.autoReclaim'
+/** The master switch over both automatic reclaims: the window's timed idle
+ *  sweep and the backend's memory reclaim. On unless explicitly off; see
+ *  auto_reclaim.AUTO_RECLAIM_ALL_KEY. */
+export const AUTO_RECLAIM_ALL_KEY = 'agentTeam.resources.autoReclaimIdlePanes'
 export const MEMORY_RECLAIM_IDLE_KEY = 'agentTeam.resources.idleMinutes'
 export const MEMORY_RECLAIM_IDLE_DEFAULT = 10
 export const MEMORY_RECLAIM_IDLE_MIN = 1
@@ -135,6 +139,18 @@ function readMemoryReclaim(): boolean {
 
 const memoryReclaim = ref(readMemoryReclaim())
 
+function readAutoReclaimAll(): boolean {
+  const raw = settingsGet<unknown>(AUTO_RECLAIM_ALL_KEY, true)
+  return !(raw === false || raw === 0 || raw === '0' || raw === 'false')
+}
+
+const autoReclaimAll = ref(readAutoReclaimAll())
+
+/** Whether panes may be reclaimed without being asked (the timed sweep reads it). */
+export function autoReclaimAllOn(): boolean {
+  return autoReclaimAll.value
+}
+
 function readDeferHeavyJobs(): boolean {
   return settingsGet<unknown>(DEFER_HEAVY_JOBS_KEY, true) !== false
 }
@@ -189,6 +205,7 @@ const resourceSwitches: Array<[string, Ref<boolean>]> = [
 onSettingsChanged((keys) => {
   if (keys.includes(TRACK_DETACHED_KEY)) trackDetached.value = readTrackDetached()
   if (keys.includes(MEMORY_RECLAIM_KEY)) memoryReclaim.value = readMemoryReclaim()
+  if (keys.includes(AUTO_RECLAIM_ALL_KEY)) autoReclaimAll.value = readAutoReclaimAll()
   if (keys.includes(DEFER_HEAVY_JOBS_KEY)) deferHeavyJobs.value = readDeferHeavyJobs()
   if (keys.includes(MEMORY_RECLAIM_MAX_MODE_KEY) || keys.includes(MEMORY_RECLAIM_MAX_KEY)) {
     memoryReclaimMaxMode.value = readLiveCliMode()
@@ -233,6 +250,11 @@ export function setFocusedReclaimHours(next: number): boolean {
 export function setTrackDetached(on: boolean): void {
   trackDetached.value = on
   settingsSet(TRACK_DETACHED_KEY, on)
+}
+
+export function setAutoReclaimAll(on: boolean): void {
+  autoReclaimAll.value = on
+  settingsSet(AUTO_RECLAIM_ALL_KEY, on)
 }
 
 export function setMemoryReclaim(on: boolean): void {
@@ -296,6 +318,7 @@ export function useResourceLimits() {
     stuckChildTimeoutMinutes: stuckChildTimeoutMinutes.value,
     fileTreeBatchSize: fileTreeBatchSize.value,
     trackDetached,
+    autoReclaimAll,
     memoryReclaim,
     memoryReclaimIdle: memoryReclaimIdle.value,
     memoryReclaimMax: memoryReclaimMax.value,
@@ -310,6 +333,7 @@ export function useResourceLimits() {
 export function _resetResourceLimitsForTest(): void {
   trackDetached.value = readTrackDetached()
   memoryReclaim.value = readMemoryReclaim()
+  autoReclaimAll.value = readAutoReclaimAll()
   deferHeavyJobs.value = readDeferHeavyJobs()
   memoryReclaimMaxMode.value = readLiveCliMode()
   for (const name of pluginLimitNames) pluginLimitValues[name].value = readPluginLimit(name)
