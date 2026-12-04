@@ -5,6 +5,8 @@
 #   section in progress (that item is re-run afterwards); < LO (default 20) for 2 minutes -> unpause and log it.
 #   Exits when wfull.py ends. When the total pause passes 1 hour it logs that once (the run owner reports it) and goes
 #   on supervising. Pass "paused" as the fifth argument to take over a VM that is paused right now.
+#   A tart Linux guest (LINUX_BACKEND=tart) cannot be paused: the same rule logs "HIGH LOAD" with the section in
+#   progress (re-run it) and "load back" instead of pausing and resuming.
 set -u
 . "$(dirname "$0")/env.sh"
 p="${1:-}"; need_platform "$p"; f="${2:-}"; log="${3:-}"; tot="${4:-0}"; HI="${HI:-40}"; LO="${LO:-20}"
@@ -29,6 +31,14 @@ while [ "$st" = paused ] || alive; do
   l="$(tail -1 "$f" | awk '{print $2}')"; i="${l%.*}"
   if [ "$i" -ge "$HI" ]; then hi=$((hi+1)); else hi=0; fi
   if [ "$i" -lt "$LO" ]; then lo=$((lo+1)); else lo=0; fi
+  if is_tart "$p"; then
+    if [ "$st" = running ] && [ "$hi" -ge 6 ]; then
+      st=high; echo "HIGH LOAD $(date +%T) load(1m) $(tail -6 "$f" | awk '{print $2}' | tr '\n' ' ')| in progress: $(section) (tart: not paused; re-run it)" >> "$log"
+    elif [ "$st" = high ] && [ "$lo" -ge 24 ]; then
+      st=running; echo "load back $(date +%T) load(1m) $(tail -1 "$f" | awk '{print $2, $3, $4}')" >> "$log"
+    fi
+    sleep 5; continue
+  fi
   if [ "$st" = running ] && [ "$hi" -ge 6 ]; then
     s="$(section)"; "$HERE/vm.sh" "$p" pause; st=paused; since=$(date +%s)
     echo "pause $(date +%T) load(1m) $(tail -6 "$f" | awk '{print $2}' | tr '\n' ' ')| in progress: $s (re-run it)" >> "$log"

@@ -566,15 +566,19 @@ def phase_regress():
     for pid in ("navide.git", "navide.plans", "navide.browser", "navide.mini-ide"):
         i = inv.get(pid) or {}
         verdict(cap, pid, "installed, enabled, not quarantined", i.get("enabled") is True and not i.get("quarantined"), i)
-    before = len(pages_now()); g = ext("ui_invoke", {"workspace_path": ws, "action": "ui.window.openGit"}); time.sleep(6)
-    verdict(cap, "navide.git", "Git window opens", g.get("ok") is not False and len(pages_now()) > before, {"answer": json.dumps(g)[:200], "pages": [u[:80] for u in pages_now()]})
+    # An open Git window is reused, so the page count need not grow: pass when a Git page is there afterwards.
+    # Plugin views load from the package folder (file://…/navide.git/…), so the URL names the plugin.
+    def git_pages(): return [u for u in pages_now() if "navide.git" in u.lower()]
+    before = git_pages(); g = ext("ui_invoke", {"workspace_path": ws, "action": "ui.window.openGit"}); time.sleep(6); after = git_pages()
+    verdict(cap, "navide.git", "Git window opens", g.get("ok") is not False and bool(after), {"answer": json.dumps(g)[:200], "git_pages_before": len(before), "git_pages": [u[:80] for u in after]})
     p = ext("plan_create", {"name": "vmprobe regression", "overview": "official Plans check", "todos": ["one"], "workspace_path": ws})
     rel = p.get("rel_path", ""); rd = ext("plan_read", {"rel_path": rel, "workspace_path": ws}) if rel else {}
     verdict(cap, "navide.plans", "plan_create and plan_read", bool(rel) and "vmprobe regression" in json.dumps(rd), {"create": json.dumps(p)[:200]})
     before = len(pages_now()); o = ext("ui_invoke", {"workspace_path": ws, "action": "ui.window.openPlans"}); time.sleep(6)
     verdict(cap, "navide.plans", "Plans window opens", o.get("ok") is not False, {"answer": json.dumps(o)[:200], "new_pages": len(pages_now()) - before})
-    b = ext("browser_open", {"space": "vmprobe-regress", "url": SVC + "/ok"}); s = ext("browser_snapshot", {"space": "vmprobe-regress", "scope": "full"})
-    c = ext("browser_close", {"space": "vmprobe-regress", "all": True})
+    # A caller without a pane must name the workspace (browser_* contract).
+    b = ext("browser_open", {"space": "vmprobe-regress", "url": SVC + "/ok", "workspace_path": ws}); s = ext("browser_snapshot", {"space": "vmprobe-regress", "scope": "full", "workspace_path": ws})
+    c = ext("browser_close", {"space": "vmprobe-regress", "all": True, "workspace_path": ws})
     verdict(cap, "navide.browser", "browser_open / snapshot / close on a local page", "vmprobe" in json.dumps(s), {"open": json.dumps(b)[:200], "close": json.dumps(c)[:120]})
     rec(cap, "navide.mini-ide", "Mini-IDE opens a workspace file and saves", "MANUAL", "open vmprobe-workspace.txt from the explorer in Mini-IDE, edit, save; no MCP action opens Mini-IDE")
     rec(cap, "navide.plans", "Plans window buttons Dispatch and Open in browser (P6)", "MANUAL", "both ask in a native dialog now (aiCli.dispatch / ui.openPath)")
@@ -593,7 +597,9 @@ def phase_p1():
     cap = "P1"
     ext("plan_list", {"workspace_path": ws})  # make sure the Plans backend runs
     # The Plans backend executable lives in the installed navide.plans package; Electron's own processes carry --type=.
-    procs = [p for p in backend_pids("navide.plans") if "--type=" not in p[1]]
+    # The executable is navide-plans(.exe) under official-artifacts/navide.plans/ or the data directory's copy.
+    procs = [p for p in backend_pids("navide.plans") + backend_pids("navide-plans") if "--type=" not in p[1]]
+    procs = list(dict.fromkeys(procs))
     if not procs: return rec(cap, "navide.plans", "kill the Plans backend, plan_create still succeeds", "SKIP", "no Plans backend process found", backend_pids("plans")[:5])
     pid = procs[0][0]; pst["p1_killed"] = pid; save()
     try: os.kill(pid, signal.SIGTERM)
@@ -604,30 +610,51 @@ def phase_p1():
     blog = [l for l in (data_dir() / "logs" / "backend.log").read_text("utf-8", "replace").splitlines()[-4000:] if "plans core fallback" in l][-3:]
     verdict(cap, "navide.plans", "kill the Plans backend, plan_create still succeeds", "rel_path" in json.dumps(p),
             {"killed": procs[0], "seconds": round(time.time() - t0, 1), "plan_create": json.dumps(p)[:200], "main_log": log, "backend_log": blog})
-def entry_of(plugin):
-    """The installed copy's manifest.json and the file errpanel-break renames (backend entry, else first view entry)."""
-    for m in data_dir().rglob("manifest.json"):
-        try: d = json.loads(m.read_text("utf-8"))
-        except (OSError, ValueError): continue
-        if d.get("id") == plugin and "stage" not in str(m):
+def resources_dirs():
+    """Where the App keeps its bundled official plugins (resources/official-artifacts). NAVIDE_RESOURCES overrides."""
+    env = os.environ.get("NAVIDE_RESOURCES")
+    if env: return [pathlib.Path(env)]
+    if WIN:
+        c = [pathlib.Path(os.environ.get("LOCALAPPDATA", ""), "Programs", "Navide", "resources"), pathlib.Path(os.environ.get("ProgramFiles", ""), "Navide", "resources")]
+    elif sys.platform == "darwin":
+        c = [pathlib.Path("/Applications/Navide.app/Contents/Resources"), pathlib.Path.home() / "Applications/Navide.app/Contents/Resources"]
+    else:
+        c = [pathlib.Path("/opt/Navide/resources")]
+    return [d for d in c if (d / "official-artifacts").is_dir()]
+def entries_of(plugin):
+    """Every installed copy's file errpanel-break renames (backend entry, else first view entry): the data directory's
+    copy, and on a fresh install the App's bundled copies under resources/official-artifacts."""
+    roots = [data_dir()] + [d / "official-artifacts" for d in resources_dirs()]; out = []
+    for root in roots:
+        for m in root.rglob("manifest.json"):
+            try: d = json.loads(m.read_text("utf-8"))
+            except (OSError, ValueError): continue
+            if d.get("id") != plugin or "stage" in m.parts: continue
             e = (d.get("backend") or {}).get("entry") or next((v["entry"] for v in (d.get("contributes") or {}).get("views", []) if v.get("entry")), None)
-            if e:
-                f = m.parent / e
-                if WIN and not f.exists() and f.with_suffix(".exe").exists(): f = f.with_suffix(".exe")
-                if f.exists() or f.with_name(f.name + ".vmprobe-off").exists(): return f
-    return None
+            if not e: continue
+            f = m.parent / e
+            if WIN and not f.exists() and f.with_suffix(".exe").exists(): f = f.with_suffix(".exe")
+            if f.exists() or f.with_name(f.name + ".vmprobe-off").exists(): out.append(f)
+    return out
 PANEL = {"navide.plans": r"Plans could not start|Plans 無法啟動|無法啟動", "navide.mini-ide": r"Mini-IDE (could not start|無法啟動)|Mini-IDE"}
 def phase_errpanel(action):
-    plugin = arg; cap = "P4" if plugin == "navide.plans" else "G4"; f = entry_of(plugin)
+    plugin = arg; cap = "P4" if plugin == "navide.plans" else "G4"
     if action == "break":
-        if not f: return rec(cap, plugin, "break the installed entry", "SKIP", "entry not found")
-        f.rename(f.with_name(f.name + ".vmprobe-off")); pst.setdefault("broken", {})[plugin] = str(f); save()
-        return rec(cap, plugin, "installed entry renamed (restart the app next)", "PASS", "", str(f))
+        fs = [f for f in entries_of(plugin) if f.exists()]
+        if not fs: return rec(cap, plugin, "break the installed entry", "SKIP", "entry not found", {"searched": [str(data_dir())] + [str(d) for d in resources_dirs()]})
+        for f in fs: f.rename(f.with_name(f.name + ".vmprobe-off"))
+        pst.setdefault("broken", {})[plugin] = [str(f) for f in fs]; save()
+        return rec(cap, plugin, "installed entry renamed (restart the app next)", "PASS", "", [str(f) for f in fs])
     if action == "restore":
-        p = pathlib.Path(pst.get("broken", {}).get(plugin, ""))
-        off = p.with_name(p.name + ".vmprobe-off")
-        if off.exists(): off.rename(p)
-        return rec(cap, plugin, "installed entry restored", "PASS" if p.exists() else "FAIL", "", str(p))
+        ps = pst.get("broken", {}).get(plugin) or []
+        if isinstance(ps, str): ps = [ps]
+        if not ps: return rec(cap, plugin, "installed entry restored", "SKIP", "nothing was broken")
+        for p in map(pathlib.Path, ps):
+            off = p.with_name(p.name + ".vmprobe-off")
+            if off.exists(): off.rename(p)
+        ok = all(pathlib.Path(p).exists() for p in ps)
+        if ok: pst["broken"].pop(plugin, None); save()
+        return rec(cap, plugin, "installed entry restored", "PASS" if ok else "FAIL", "", ps)
     if plugin == "navide.plans": ext("ui_invoke", {"workspace_path": ws, "action": "ui.window.openPlans"})
     time.sleep(8); txt = Cdp(main_page(ws)).ev("document.body.innerText") or ""; shot(f"errpanel-{plugin}", ws)
     hit = re.search(PANEL[plugin], txt)

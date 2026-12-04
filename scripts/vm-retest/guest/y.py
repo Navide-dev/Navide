@@ -1,5 +1,5 @@
 # Retest driver. usage: y.py <root> <cmd> <ws> [args]
-#   setup <ws> | go <ws> <webhook|schedule|mcp> <done|hold> <label> | abort <ws> | panes <ws> | resume <ws> | launches
+#   setup <ws> | go <ws> <webhook|schedule|mcp> <done|hold|fail> <label> | abort <ws> | panes <ws> | resume <ws> | launches
 import sys
 ROOTP, cmd, name = sys.argv[1:4]; ARGS = sys.argv[4:]; sys.argv = ["d", ROOTP, "x"]
 exec(open(ROOTP + "/drv.py").read().split("PH = {")[0])
@@ -88,19 +88,23 @@ elif cmd == "go":
     new = [p for p in run_dirs() if p.name not in before]; L = new[-1] if new else None
     state_ = "no-run"
     if L:
-        end = time.time() + (45 if mode == "done" else 12)
+        # Y_DONE_S: a "done" run can take minutes to wrap up its last stage on a loaded guest; polling stops as soon as it ends
+        end = time.time() + (int(os.environ.get("Y_DONE_S", "300")) if mode == "done" else 12)
         while time.time() < end:
             state_ = outcome(L)
             if state_ != "running": break
             time.sleep(2)
     old = others(n, seen); panes = panes_of(L) if L else []; prior = ys[name].get("panes", []); ys[name]["panes"] = sorted(set(prior) | set(panes))
     fresh = bool(panes) and not (set(panes) & set(prior)); expect = "completed" if mode == "done" else "running"
-    rec(f"{name} {label}: {via} task reached", reached, {"answer": str(ans)[:200], "nonce": n})
-    rec(f"{name} {label}: kickoff in a fresh conversation", reached and not old, {"prior_nonces_in_request": old})
-    rec(f"{name} {label}: run on a new pane", fresh, {"panes": panes, "prior": prior})
-    rec(f"{name} {label}: run ends {expect}", state_ == expect, {"state": state_, "tail": [x[11:90] for x in lines(L)[-3:]] if L else []})
+    # mode "fail": the run is meant to fail (sibcheck.py), which judges it; the generic items would only report that failure
+    skip = mode == "fail"
+    def grec(item, ok, detail): rec(item, None if skip else ok, detail, "judged by sibcheck.py" if skip else "")
+    grec(f"{name} {label}: {via} task reached", reached, {"answer": str(ans)[:200], "nonce": n})
+    grec(f"{name} {label}: kickoff in a fresh conversation", reached and not old, {"prior_nonces_in_request": old})
+    grec(f"{name} {label}: run on a new pane", fresh, {"panes": panes, "prior": prior})
+    grec(f"{name} {label}: run ends {expect}", state_ == expect, {"state": state_, "tail": [x[11:90] for x in lines(L)[-3:]] if L else []})
     if L: print("   spawns", [(e.get("stage_id"), str(e.get("pane_id"))[:8]) for e in events(L) if e.get("event") == "stage_spawn"], [x[11:70] for x in lines(L) if "skipped —" in x])
-    if not reached or state_ != expect:
+    if not skip and (not reached or state_ != expect):
         print("\n".join(x[11:110] for x in lines(L)) if L else "no run dir")
 elif cmd == "abort":
     print(ui_abort(Cdp(main_page(ws))))

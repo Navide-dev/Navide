@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // Build the VM acceptance probe packages.
 //
-//   node tests/vm-plugins/build.mjs [--target linux-arm64,win32-arm64,darwin-arm64] [--out <dir>]
+//   node tests/vm-plugins/build.mjs [--target linux-arm64,win32-arm64,darwin-arm64] [--out <dir>] [--engines <range>]
+//
+// --engines rewrites engines.navide in the staged copies only (packages/ is
+// untouched), for a dry-run build that still carries the previous version
+// (0.2.53 round: the build said 0.2.52 and every probe asked for >=0.2.53).
+// The override is written into build-report.json.
 //
 // For each target: cross-compiles the shared Go backend (tests/vm-plugins/probe,
 // standard library only, CGO off), stages every package under packages/ with
@@ -26,6 +31,7 @@ const opt = (name, fallback) => {
 }
 const targets = opt('--target', 'linux-arm64,win32-arm64,darwin-arm64').split(',')
 const outRoot = resolve(opt('--out', join(here, 'dist')))
+const engines = opt('--engines', '')
 const cli = join(repo, 'packages/plugin-sdk/bin/navide-plugin.mjs')
 const GO = { linux: 'linux', win32: 'windows', darwin: 'darwin' }
 
@@ -58,6 +64,10 @@ function stageTarget(target, dir) {
     cpSync(join(here, 'view/main.js'), join(stage, 'frontend/main/main.js'))
     cpSync(binary, join(stage, 'backend', exe))
     const manifest = JSON.parse(readFileSync(join(stage, 'manifest.json'), 'utf8'))
+    if (engines) {
+      manifest.engines = { ...manifest.engines, navide: engines }
+      writeFileSync(join(stage, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+    }
     writeFileSync(join(stage, 'README.md'), `# ${manifest.name}\n\n${manifest.marketplace.description}\nTest package for the Navide VM acceptance run; never published.\n`)
     const files = ['manifest.json', 'README.md', 'frontend/main/index.html', 'frontend/main/main.js', `backend/${exe}`]
     writeFileSync(join(stage, 'artifact-files.json'), `${JSON.stringify({ files }, null, 2)}\n`)
@@ -80,7 +90,7 @@ for (const [name, s] of Object.entries(hostStages)) {
 for (const target of targets) {
   const dir = join(outRoot, target)
   const stages = stageTarget(target, dir)
-  const report = { target, builtAt: new Date().toISOString(), packages: {} }
+  const report = { target, builtAt: new Date().toISOString(), ...(engines ? { enginesOverride: engines } : {}), packages: {} }
   for (const [name, s] of Object.entries(stages)) {
     let r
     if (!verdict[name].ok) {
