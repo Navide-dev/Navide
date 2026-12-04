@@ -110,7 +110,7 @@ Rules the parser applies:
 
 `to: all` (or `to: *`, case-insensitive) fans the message out to every other
 pane **in the same workspace window**. Each recipient gets an ordinary
-independent message — its own queue slot, rate-limit budget, and log row.
+independent message — its own queue slot and log row.
 Broadcast never crosses a workspace.
 
 `cli_send` adds a second, narrower broadcast for MCP callers: `to: "group"`
@@ -730,7 +730,7 @@ killed, the machine slept — the message is failed after about 30 minutes.
 Settings → CLI Agents → ACP (experimental) is on). An ACP pane runs its agent
 over the Agent Client Protocol with no terminal, and is otherwise an ordinary
 pane: it has a handle, `cli_list_targets` lists it and `cli_send` reaches it.
-The window queues, rate-limits, logs acks, renders the envelope and holds the
+The window queues, loop-guards, logs acks, renders the envelope and holds the
 message mid-turn as for any pane, then hands it to the backend (`acp.prompt`)
 as `session/prompt`. Delivered means the backend accepted the prompt — sent,
 or queued behind a running turn — not that the agent read or answered it; with
@@ -762,9 +762,8 @@ What that changes:
 - **The idle gate does not apply either.** The pane is not idle, it is *ending
   a turn*, which is the moment the hook fires.
 - **The guards that decide whether a message may go out still apply.** Global
-  pause, FIFO order, the per-target queue, and the per-pair rate limit — the
-  last of which is spent when a message is sent, so anything already queued has
-  paid for it.
+  pause, FIFO order, the per-target queue, and the loop guard — the last of
+  which runs when a message is sent, so anything already queued has passed it.
 
 The window that owns the pane is asked, and it **reserves** the message rather
 than consuming it: the row is held in flight — invisible to the ordinary queue,
@@ -818,7 +817,7 @@ that is not their input box. Where one exists, Navide uses it and falls back to
 typing when it does not work out.
 
 A push is not a different message. It takes the same queue, the same FIFO
-order, the same rate limit and the same global pause; only the last step
+order, the same loop guard and the same global pause; only the last step
 changes. In the Messages panel the row carries a **via `<channel>`** badge,
 which — like `via hook` — is in-memory only.
 
@@ -956,14 +955,31 @@ opened after the switch has the new file from the outset.
 
 | Guard | Limit |
 |---|---|
-| Rate limit per sender→target pair | 5 messages per 60s, messages relayed in from another device included (a chat channel sender: 30, see Channels) |
-| Pending messages per target pane | 10 |
-| Delivery log | last 500 rows |
+| Messages per sender→target pair | No limit |
+| Pending messages per target pane | No limit — one per turn, in order; the pane header shows **N waiting** and `cli_get_status` reports `ui.queuedMessages` |
+| Ping-pong loop | 6 alternating repeats between the same two panes pause repeats between them for 10 minutes |
+| Backlog notice | A sender whose message lands 20th or later in a pane's queue is told once (a `still held` notice) |
+| Delivery log | last 500 settled rows; a waiting row is never dropped |
 | Global pause | Messages panel header |
 
-The pair budget is what stops two agents from talking each other into a loop. A
-retry from the panel spends it like any other send. Delivery-failure notices
-carry their own separate budget, so feedback can never consume a sender's quota.
+Volume is never what stops a message: a commander handing out twenty tasks in a
+minute, or ten panes reporting to one at once, all queue and all go in. What the
+loop guard stops is two agents answering each other forever. It counts messages
+that alternate between the same two panes where each repeats (word overlap of
+80% or more) what its own side said last time; the sixth such
+echo in a row pauses the pair, fails that message as `loop-paused`, tells the
+sender as for any failure, and shows the user a notification. While paused,
+only repeats are refused — a message with something new in it ends the pause —
+and the pause lapses after 10 minutes on its own. Acks and Navide's own notices
+are never counted. A retry from the panel goes through the guard like any other
+send. Messages sent through `cli_send` are checked by the receiving window,
+and messages from another device the same way; a chat channel sender is a
+person and is not checked here (see Channels).
+
+The backlog notice is not a cap — the message is queued like any other. A pane
+takes one message per turn, so the twentieth in line waits twenty turns, usually
+far longer than the two minutes after which a sender would otherwise hear about
+it. One notice per sender per backlog; it resets once the queue drops below 20.
 
 Who the sender is, for an MCP caller, is the pane its Navide MCP connection was
 wired for: each pane's connection carries a token minted for that pane alone,
@@ -1064,7 +1080,8 @@ still never persisted.
 |---|---|
 | `unknown-target` | No pane with that handle |
 | `self-send` | A pane addressed itself |
-| `rate-limit` / `queue-full` | A guard rail above |
+| `loop-paused` | The ping-pong loop guard above |
+| `rate-limit` / `queue-full` | Only on rows logged before these limits were removed |
 | `pane-closed` | The target closed before delivery |
 | `inject-failed` / `inject-error` | Typing it into the pane did not take |
 | `window-reloaded` | The window reloaded while it was in flight |
@@ -1109,7 +1126,7 @@ discussion between the members, not a single-topic thread. It relays only: it
 never grants, revokes or changes a member's permissions, account or mode.
 
 Every packet goes through the same delivery path as `cli_send`
-(`_dispatch_delivery`), so the idle gate, the queue, the per-pair rate limit,
+(`_dispatch_delivery`), so the idle gate, the queue, the loop guard,
 the message log and Navide Guard apply unchanged. A packet is the chat rules,
 the summary and the messages the member has not seen, capped at 1,500 tokens.
 Members answer with `group_say` (one message per packet, at most 300

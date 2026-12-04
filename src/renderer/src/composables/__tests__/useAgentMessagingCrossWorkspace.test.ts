@@ -2,8 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   useAgentMessaging,
   _resetMessagingForTest,
-  RATE_LIMIT_MAX,
-  QUEUE_CAP,
+  LOOP_ECHO_THRESHOLD,
   encodeReason,
   type MessageReason,
   type MessagingDeps,
@@ -170,18 +169,32 @@ describe('useAgentMessaging — cross-workspace routing', () => {
     expect(msg.reason?.key).toBe('unknown-target')
   })
 
-  it('applies the per-pair rate limit to cross-workspace sends', async () => {
+  it('routes every cross-workspace send, with no per-pair cap', async () => {
     m.registerPane('p1', 'claude', 'sender')
-    for (let i = 0; i < RATE_LIMIT_MAX; i++) {
-      m.sendMessage('sender', 'beta/reviewer', `msg ${i}`)
-    }
-    await flush()
-    const blocked = m.sendMessage('sender', 'beta/reviewer', 'one too many')
+    for (let i = 0; i < 20; i++) m.sendMessage('sender', 'beta/reviewer', `task ${i}`)
     await flush()
 
-    expect(routed).toHaveLength(RATE_LIMIT_MAX)
-    expect(blocked.status).toBe('failed')
-    expect(blocked.reason?.key).toBe('rate-limit')
+    expect(routed).toHaveLength(20)
+  })
+
+  it('pauses a ping-pong loop with a cross-workspace pane', async () => {
+    m.registerPane('p1', 'claude', 'sender')
+    m.registerPane('p2', 'claude', 'reviewer')
+    let blocked = m.sendMessage('sender', 'beta/peer', 'thanks')
+    for (let i = 0; i < LOOP_ECHO_THRESHOLD; i++) {
+      if (i % 2 === 0) {
+        m.acceptRemoteMessage({ msgKey: `in${i}`, targetPaneId: 'p1', fromDisplay: 'beta/peer', content: 'welcome', rateLimit: true })
+      } else blocked = m.sendMessage('sender', 'beta/peer', 'thanks')
+    }
+    // The fourth echo is the inbound one: refused and reported back.
+    reports = []
+    m.acceptRemoteMessage({ msgKey: 'loop', targetPaneId: 'p1', fromDisplay: 'beta/peer', content: 'welcome', rateLimit: true })
+    await flush()
+
+    expect(blocked.status).not.toBe('failed')
+    const refused = reports.filter((r) => !r.ok)
+    expect(refused).toEqual([expect.objectContaining({ msgKey: 'loop', ok: false })])
+    expect(refused[0].reason?.key).toBe('loop-paused')
   })
 
   it('refuses to route when the sender is not a registered pane', async () => {
@@ -576,37 +589,26 @@ describe('useAgentMessaging — cross-workspace routing', () => {
     expect(reports[0].reason?.key).toBe('inject-failed')
   })
 
-  it('applies the rate limit to inbound messages that ask for it', async () => {
+  it('accepts every inbound message that asks for the loop guard, with no count cap', async () => {
     m.registerPane('p2', 'claude', 'reviewer')
-    for (let i = 0; i < RATE_LIMIT_MAX; i++) {
+    for (let i = 0; i < 20; i++) {
       m.acceptRemoteMessage({
         msgKey: `k${i}`,
         targetPaneId: 'p2',
-        fromDisplay: 'alpha/spammer',
-        content: `msg ${i}`,
+        fromDisplay: 'alpha/sender',
+        content: `report ${i}`,
         rateLimit: true,
       })
       await flush()
     }
-    reports = []
-    m.acceptRemoteMessage({
-      msgKey: 'over',
-      targetPaneId: 'p2',
-      fromDisplay: 'alpha/spammer',
-      content: 'one too many',
-      rateLimit: true,
-    })
-    await flush()
 
-    expect(reports).toHaveLength(1)
-    expect(reports[0]).toMatchObject({ msgKey: 'over', ok: false })
-    expect(reports[0].reason?.key).toBe('rate-limit')
-    expect(delivered).toHaveLength(RATE_LIMIT_MAX)
+    expect(reports.every((r) => r.ok)).toBe(true)
+    expect(delivered).toHaveLength(20)
   })
 
   it('leaves inbound messages that carry their own accounting unlimited', async () => {
     m.registerPane('p2', 'claude', 'reviewer')
-    for (let i = 0; i < RATE_LIMIT_MAX + 2; i++) {
+    for (let i = 0; i < 7; i++) {
       m.acceptRemoteMessage({
         msgKey: `k${i}`,
         targetPaneId: 'p2',
@@ -615,12 +617,12 @@ describe('useAgentMessaging — cross-workspace routing', () => {
       })
       await flush()
     }
-    expect(delivered).toHaveLength(RATE_LIMIT_MAX + 2)
+    expect(delivered).toHaveLength(7)
   })
 
-  it('rejects an inbound message when the target queue is full', async () => {
+  it('queues an inbound message however long the target queue is', async () => {
     m.registerPane('p3', 'claude', 'busy') // not idle → queue never drains
-    for (let i = 0; i < QUEUE_CAP; i++) {
+    for (let i = 0; i < 30; i++) {
       m.acceptRemoteMessage({
         msgKey: `k${i}`,
         targetPaneId: 'p3',
@@ -628,18 +630,9 @@ describe('useAgentMessaging — cross-workspace routing', () => {
         content: `msg ${i}`,
       })
     }
-    reports = []
-    const accepted = m.acceptRemoteMessage({
-      msgKey: 'overflow',
-      targetPaneId: 'p3',
-      fromDisplay: 'alpha/sender',
-      content: 'too much',
-    })
 
-    expect(accepted).toBe(true)
-    expect(reports).toEqual([
-      { msgKey: 'overflow', ok: false, reason: { key: 'queue-full', params: { cap: QUEUE_CAP } } },
-    ])
+    expect(reports).toEqual([])
+    expect(m.queuedCountFor('p3')).toBe(30)
   })
 
   it('sanitizes markers in inbound content so it cannot re-trigger the parser', async () => {
@@ -718,31 +711,38 @@ describe('useAgentMessaging — cross-workspace routing', () => {
     expect(msg.status).toBe('failed')
   })
 
-  it('does not hand out a fresh rate-limit budget per target spelling', async () => {
+  it('treats every spelling of a remote target as one pair for the loop guard', async () => {
     m.registerPane('p1', 'claude', 'sender')
-    const spellings = [
-      'beta/reviewer',
-      '/ws/beta/reviewer',
-      'parent/beta/reviewer',
-      'beta/reviewer',
-      '/ws/beta/reviewer',
-    ]
-    for (const to of spellings) m.sendMessage('sender', to, 'hi')
-    await flush()
-    const blocked = m.sendMessage('sender', 'parent/beta/reviewer', 'one too many')
+    const inbound = (key: string, from: string) =>
+      m.acceptRemoteMessage({ msgKey: key, targetPaneId: 'p1', fromDisplay: from, content: 'welcome', rateLimit: true })
+    const spellings = ['beta/reviewer', '/ws/beta/reviewer', 'parent/beta/reviewer']
+    m.sendMessage('sender', spellings[0], 'thanks')
+    // LOOP_ECHO_THRESHOLD echoes, the last one inbound, each under a new spelling.
+    for (let i = 0; i < LOOP_ECHO_THRESHOLD; i++) {
+      const spelling = spellings[(i + 1) % spellings.length]
+      if (i === LOOP_ECHO_THRESHOLD - 1) reports = []
+      if (i % 2 === 0) inbound(`in${i}`, spelling)
+      else m.sendMessage('sender', spelling, 'thanks')
+    }
+    inbound('last', spellings[2])
     await flush()
 
-    expect(routed).toHaveLength(RATE_LIMIT_MAX)
-    expect(blocked.status).toBe('failed')
-    expect(blocked.reason?.key).toBe('rate-limit')
+    const refused = reports.filter((r) => !r.ok)
+    expect(refused).toHaveLength(1)
+    expect(refused[0]).toMatchObject({ msgKey: 'last' })
+    expect(refused[0].reason?.key).toBe('loop-paused')
   })
 
-  it('keeps separate rate-limit budgets for local panes whose names contain a slash', async () => {
+  it('keeps separate loop-guard pairs for local panes whose names contain a slash', async () => {
     m.registerPane('p1', 'claude', 'sender')
     m.registerPane('p2', 'claude', 'fix/bug')
     m.registerPane('p3', 'claude', 'feat/bug')
-    for (let i = 0; i < RATE_LIMIT_MAX; i++) m.sendMessage('sender', 'fix/bug', `m${i}`)
-    const other = m.sendMessage('sender', 'feat/bug', 'still allowed')
+    let last = m.sendMessage('sender', 'fix/bug', 'thanks')
+    for (let i = 0; i <= LOOP_ECHO_THRESHOLD; i++) {
+      last = i % 2 === 0 ? m.sendMessage('fix/bug', 'sender', 'welcome') : m.sendMessage('sender', 'fix/bug', 'thanks')
+    }
+    expect(last.reason?.key).toBe('loop-paused')
+    const other = m.sendMessage('sender', 'feat/bug', 'thanks')
     await flush()
 
     expect(other.status).not.toBe('failed')

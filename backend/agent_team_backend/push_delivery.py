@@ -21,7 +21,7 @@ three mechanisms and does the I/O:
   this backend until there is something to say; answering it wakes an idle
   agent with the message as a system reminder, without touching the input box.
 
-Ownership is unchanged: the queue, the rate limit, the log and the FIFO all
+Ownership is unchanged: the queue, the loop guard, the log and the FIFO all
 stay in the renderer, which decides per message whether to push and falls back
 to the PTY the moment a push does not land. Nothing here is a delivery
 guarantee — see ``deliver`` for what each mechanism can actually prove.

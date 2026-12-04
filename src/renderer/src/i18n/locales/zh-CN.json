@@ -414,7 +414,6 @@
     "hold-busy": "目标尚未就绪，无法接收",
     "hold-paused": "投递已暂停",
     "hold-behind": "前面还有 {n} 则消息",
-    "hold-queue-full": "队列已满，先放在候补队列（前面还有 {n} 条）",
     "hold-gone": "目标分格已不存在",
     "hold-not-ready": "目标分格未在运行",
     "hold-starting": "目标分格仍在启动中",
@@ -432,6 +431,9 @@
     "reason-self-send": "分格不能传消息给自己",
     "reason-rate-limit": "频率上限：同两个分格之间每 {seconds} 秒最多 {max} 则",
     "reason-queue-full": "目标已有 {cap} 则消息在排队",
+    "reason-loop-paused": "这两个分格一直互传相同的消息，已暂停。重复的内容暂停 {minutes} 分钟，新内容照常发送",
+    "loop-paused-title": "消息循环已暂停",
+    "loop-paused-body": "{a} 和 {b} 一直互传相同的消息，两者之间重复的内容暂停 {minutes} 分钟。",
     "reason-pane-closed": "目标分格在投递前已关闭",
     "reason-dropped": "消息在投递前已从记录中移除",
     "reason-inject-failed": "注入失败 — 目标 CLI 没有回应这则消息",
@@ -724,6 +726,8 @@
       "mcp-never-connected-badge": "⚠ 工具未连接",
       "mcp-never-connected-tooltip": "这个分格的 CLI 已开启 3 分钟，Navide 工具一直没有连上，空闲时点一下重连",
       "mcp-never-connected-title": "Navide 工具未连接：{name}",
+      "queued-messages": "{n} 则待送",
+      "queued-messages-title": "等待送进这个分格的消息",
       "mcp-never-connected-body": "分格“{name}”已开启 3 分钟，Navide 工具还没连上。",
       "mcp-disconnected-title": "Navide 工具连接中断：{name}",
       "mcp-disconnected-body": "分格“{name}”的 Navide 工具连接已断开，Navide 正在自动重新连接。如果一直没有恢复，请点“重连”。",
@@ -4581,10 +4585,10 @@
               "cause": "对方正在跑长任务，还没闲下来",
               "fix": "正常——等它做完。排超过 2 分钟时发送方会收到“还在等”的通知，你也可以在面板上按“撤回”收回；只有发往其他窗口的消息会在 30 分钟后标成失败。"
             },
-            "rateLimit": {
-              "symptom": "面板写出“频率上限：同两个分格之间每 60 秒最多 5 则”",
-              "cause": "同一组来源 → 目标 60 秒内超过 5 则",
-              "fix": "通常代表两个 agent 在无效往返，去看看它们在聊什么"
+            "loopPaused": {
+              "symptom": "两个分格之间的消息失败，说明它们一直互传相同的消息",
+              "cause": "这两个分格连续多次用相同的内容互相回复",
+              "fix": "通常代表两个 agent 在无效往返，去看看它们在聊什么。新内容仍会发送，暂停 10 分钟后自动解除"
             },
             "paused": {
               "symptom": "消息面板一则都没动",

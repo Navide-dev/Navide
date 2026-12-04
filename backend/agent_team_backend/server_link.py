@@ -30,8 +30,8 @@ every 30 seconds forever while the user sees nothing at all.
 
 **Delivery reuses the on-machine path rather than duplicating it.** A message
 relayed in from another device is broadcast as the same ``agent_msg.deliver``
-event a local ``cli_send`` produces, so the receiving window's idle gate, rate
-limit, queue cap and message log all apply unchanged; this module only adds the
+event a local ``cli_send`` produces, so the receiving window's idle gate, loop
+guard, queue and message log all apply unchanged; this module only adds the
 receiver-side policy check the on-machine path does not need, and translates the
 window's ``agent_msg.delivered`` verdict back into ``messages.ack``.
 """
@@ -690,8 +690,8 @@ def _reason_key(reason: str) -> str:
 
     The server stores ``reason`` verbatim and never interprets it, so the keys
     forwarded here are exactly the ones a sender already reads back from
-    ``cli_check_message`` on one machine — "rate-limit", "queue-full",
-    "inject-failed", "pane-closed". Translating them into a second vocabulary
+    ``cli_check_message`` on one machine — "loop-paused", "inject-failed",
+    "pane-closed". Translating them into a second vocabulary
     would give the same failure two names.
     """
     try:
@@ -4792,7 +4792,7 @@ class ServerLink:
                     "from_agent_key": "",
                     "cross_workspace": True,
                     "content": text,
-                    # Nothing applied the per-pair rate limit on the way in, so
+                    # Nothing ran the ping-pong loop guard on the way in, so
                     # the receiving window has to. Without it two agents
                     # answering each other across devices have no loop guard.
                     "rate_limit": True,

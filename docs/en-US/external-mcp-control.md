@@ -145,9 +145,9 @@ group ID below with values returned for the target workspace:
 other agent read it. `cli_check_message` closes that loop: `status` is
 `queued` (broadcast, no window has reported back — a message held for a busy
 pane stays here until it is actually injected), `delivered`, or `failed`.
-On `failed`, `reason` is the receiving window's verdict: `rate-limit` (too
-many messages between the same pair too quickly), `queue-full` (the target's
-pending-message queue is at its cap), `inject-failed` (typing it into the
+On `failed`, `reason` is the receiving window's verdict: `loop-paused` (the
+two panes kept sending each other the same messages, so repeats between them
+are held for a few minutes), `inject-failed` (typing it into the
 pane did not take), `pane-closed` (the target went away before delivery), or
 `no-report` (the attempt never reported an outcome).
 

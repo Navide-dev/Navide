@@ -414,7 +414,6 @@
     "hold-busy": "Đích chưa sẵn sàng nhận",
     "hold-paused": "Việc gửi đang tạm dừng",
     "hold-behind": "Đang xếp hàng — số tin nhắn phía trước: {n}",
-    "hold-queue-full": "Hàng đợi đã đầy — đang chờ ở hàng đợi dự phòng, còn {n} tin phía trước",
     "hold-gone": "Pane đích không còn tồn tại",
     "hold-not-ready": "Pane đích không chạy",
     "hold-starting": "Pane đích vẫn đang khởi động",
@@ -432,6 +431,9 @@
     "reason-self-send": "Pane không thể tự nhắn tin cho chính mình",
     "reason-rate-limit": "Giới hạn tần suất: tối đa {max} tin nhắn mỗi {seconds} giây giữa cùng hai pane",
     "reason-queue-full": "Đích đã có {cap} tin nhắn đang chờ",
+    "reason-loop-paused": "Đã tạm dừng vì hai pane này cứ gửi cho nhau cùng một tin nhắn. Nội dung lặp lại bị giữ {minutes} phút, nội dung mới vẫn được gửi",
+    "loop-paused-title": "Đã tạm dừng vòng lặp tin nhắn",
+    "loop-paused-body": "{a} và {b} cứ gửi cho nhau cùng một tin nhắn. Nội dung lặp lại giữa hai bên bị giữ {minutes} phút.",
     "reason-pane-closed": "Pane đích đã đóng trước khi gửi tới",
     "reason-dropped": "Bị loại khỏi nhật ký trước khi kịp gửi",
     "reason-inject-failed": "Không chèn được — CLI đích không bao giờ hiển thị lại tin nhắn",
@@ -724,6 +726,8 @@
       "mcp-never-connected-badge": "⚠ Công cụ chưa kết nối",
       "mcp-never-connected-tooltip": "CLI của khung này đã chạy 3 phút nhưng công cụ Navide chưa từng kết nối — bấm để kết nối lại khi rảnh",
       "mcp-never-connected-title": "Công cụ Navide chưa kết nối: {name}",
+      "queued-messages": "{n} tin chờ gửi",
+      "queued-messages-title": "Tin nhắn đang chờ gửi vào pane này",
       "mcp-never-connected-body": "Khung \"{name}\" đã mở 3 phút nhưng công cụ Navide chưa từng kết nối.",
       "mcp-disconnected-title": "Mất kết nối công cụ Navide: {name}",
       "mcp-disconnected-body": "Khung \"{name}\" đã mất kết nối với công cụ Navide. Navide đang tự kết nối lại. Nếu vẫn không khôi phục, hãy bấm Kết nối lại.",
@@ -4581,10 +4585,10 @@
               "cause": "Đích đang làm một việc dài và chưa rảnh",
               "fix": "Bình thường — chờ nó xong. Sau 2 phút bên gửi được báo là tin vẫn đang bị giữ, và bạn có thể rút lại trong bảng bằng “Rút lại”; chỉ tin gửi sang cửa sổ khác mới bị đánh dấu thất bại, sau 30 phút."
             },
-            "rateLimit": {
-              "symptom": "Bảng báo “Giới hạn tần suất: tối đa 5 tin mỗi 60 giây giữa cùng hai pane”",
-              "cause": "Hơn 5 tin cho một cặp nguồn → đích trong vòng 60 giây",
-              "fix": "Thường là hai agent mắc kẹt trong một vòng lặp vô nghĩa — hãy xem chúng đang nói gì"
+            "loopPaused": {
+              "symptom": "Tin nhắn giữa hai pane bị lỗi vì chúng cứ gửi cho nhau cùng một tin nhắn",
+              "cause": "Hai pane trả lời nhau bằng cùng một nội dung nhiều lần liên tiếp",
+              "fix": "Thường là hai agent mắc kẹt trong một vòng lặp vô ích — hãy xem chúng đang nói gì. Nội dung mới vẫn được gửi và lệnh tạm dừng tự hết sau 10 phút"
             },
             "paused": {
               "symptom": "Bảng tin nhắn không có gì chuyển động",

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   useAgentMessaging,
   _resetMessagingForTest,
-  RATE_LIMIT_MAX,
+  LOOP_ECHO_THRESHOLD,
   type MessageReason,
   type MessagingDeps,
 } from '../useAgentMessaging'
@@ -221,13 +221,21 @@ describe('useAgentMessaging — Stop-hook drain', () => {
     expect(m.drainForHook('p2')).toContain('PING')
   })
 
-  it('cannot produce a message the pair rate limit already refused', () => {
-    for (let i = 0; i < RATE_LIMIT_MAX; i += 1) m.sendMessage('sender', 'target', `m${i}`)
-    const refused = m.sendMessage('sender', 'target', 'one too many')
+  it('cannot produce a message the loop guard already refused', () => {
+    // target opens, then the two repeat themselves until the guard trips on
+    // sender's message — the LOOP_ECHO_THRESHOLD-th echo.
+    let refused = m.sendMessage('target', 'sender', 'you are welcome')
+    let toTarget = 0
+    for (let i = 0; i <= LOOP_ECHO_THRESHOLD; i += 1) {
+      if (i % 2 === 0) {
+        refused = m.sendMessage('sender', 'target', 'thanks')
+        if (refused.status === 'queued') toTarget += 1
+      } else refused = m.sendMessage('target', 'sender', 'you are welcome')
+    }
 
     expect(refused.status).toBe('failed')
-    expect(refused.reason?.key).toBe('rate-limit')
-    for (let i = 0; i < RATE_LIMIT_MAX; i += 1) {
+    expect(refused.reason?.key).toBe('loop-paused')
+    for (let i = 0; i < toTarget; i += 1) {
       expect(m.drainForHook('p2')).not.toBeNull()
       m.settleHookDrain('p2', true)
     }

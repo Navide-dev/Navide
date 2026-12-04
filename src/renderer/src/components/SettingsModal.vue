@@ -1425,7 +1425,7 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     title: t('settings.help.topic.messaging'),
     group: t('settings.nav.help'),
     summary: t('settings.search.item.help-cli-messaging.summary'),
-    keywords: 'help guide messaging message send cli agent pane cross workspace address broadcast queue rate limit troubleshooting 說明 教學 訊息 傳訊 互傳 傳送 指令 位址 跨工作區 廣播 佇列 頻率 疑難排解 怎麼用',
+    keywords: 'help guide messaging message send cli agent pane cross workspace address broadcast queue loop troubleshooting 說明 教學 訊息 傳訊 互傳 傳送 指令 位址 跨工作區 廣播 佇列 頻率 疑難排解 怎麼用',
   },
   {
     id: 'help-workspace',

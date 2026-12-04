@@ -414,7 +414,6 @@
     "hold-busy": "Das Ziel ist nicht empfangsbereit",
     "hold-paused": "Die Zustellung ist pausiert",
     "hold-behind": "Wartet in der Reihe – Nachrichten davor: {n}",
-    "hold-queue-full": "Warteschlange voll — in der Reserve-Warteschlange, Nachrichten davor: {n}",
     "hold-gone": "Der Zielbereich existiert nicht mehr",
     "hold-not-ready": "Der Zielbereich läuft nicht",
     "hold-starting": "Der Zielbereich startet noch",
@@ -432,6 +431,9 @@
     "reason-self-send": "Ein Bereich kann sich nicht selbst eine Nachricht senden",
     "reason-rate-limit": "Ratenbegrenzung: höchstens {max} Nachrichten pro {seconds} s zwischen denselben zwei Bereichen",
     "reason-queue-full": "Beim Ziel warten bereits {cap} Nachrichten",
+    "reason-loop-paused": "Pausiert, weil diese beiden Bereiche sich immer wieder dieselben Nachrichten geschickt haben. Wiederholungen werden {minutes} Min. zurückgehalten, Neues geht durch",
+    "loop-paused-title": "Nachrichtenschleife pausiert",
+    "loop-paused-body": "{a} und {b} haben sich immer wieder dieselben Nachrichten geschickt. Wiederholungen zwischen ihnen werden {minutes} Min. zurückgehalten.",
     "reason-pane-closed": "Der Zielbereich wurde vor der Zustellung geschlossen",
     "reason-dropped": "Aus dem Protokoll entfernt, bevor sie zugestellt werden konnte",
     "reason-inject-failed": "Einspeisen fehlgeschlagen – die Ziel-CLI hat die Nachricht nie angezeigt",
@@ -724,6 +726,8 @@
       "mcp-never-connected-badge": "⚠ Werkzeuge nicht verbunden",
       "mcp-never-connected-tooltip": "Die CLI dieses Bereichs läuft seit 3 Minuten, aber ihre Navide-Werkzeuge haben sich nie verbunden – klicken, um im Leerlauf neu zu verbinden",
       "mcp-never-connected-title": "Navide-Werkzeuge nicht verbunden: {name}",
+      "queued-messages": "{n} wartend",
+      "queued-messages-title": "Nachrichten, die auf die Zustellung an diesen Bereich warten",
       "mcp-never-connected-body": "Der Bereich „{name}“ läuft seit 3 Minuten, aber seine Navide-Werkzeuge haben sich nie verbunden.",
       "mcp-disconnected-title": "Navide-Werkzeuge getrennt: {name}",
       "mcp-disconnected-body": "Der Bereich „{name}“ hat die Verbindung zu den Navide-Werkzeugen verloren. Navide verbindet ihn automatisch neu. Falls er nicht zurückkommt, tippe auf „Neu verbinden“.",
@@ -4581,10 +4585,10 @@
               "cause": "Das Ziel arbeitet an einer langen Aufgabe und ist noch nicht im Leerlauf",
               "fix": "Normal – warten Sie, bis es fertig ist. Nach 2 Minuten erfährt der Absender, dass die Nachricht noch zurückgehalten wird, und Sie können sie im Panel mit „Zurückziehen“ zurückziehen; nur eine Nachricht an ein anderes Fenster wird nach 30 Minuten als fehlgeschlagen markiert."
             },
-            "rateLimit": {
-              "symptom": "Das Panel meldet „Ratenbegrenzung: höchstens 5 Nachrichten pro 60 s zwischen denselben zwei Bereichen“",
-              "cause": "Mehr als 5 Nachrichten für ein Paar Quelle → Ziel innerhalb von 60 Sekunden",
-              "fix": "Meist hängen zwei Agents in einer sinnlosen Schleife – sehen Sie nach, worüber sie reden"
+            "loopPaused": {
+              "symptom": "Eine Nachricht zwischen zwei Bereichen schlägt fehl, weil sie sich immer wieder dieselben Nachrichten geschickt haben",
+              "cause": "Die beiden Bereiche haben sich mehrmals hintereinander mit demselben Text geantwortet",
+              "fix": "Meist hängen zwei Agenten in einer sinnlosen Schleife – sieh nach, worüber sie reden. Neues geht weiterhin durch, und die Pause endet nach 10 Minuten von selbst"
             },
             "paused": {
               "symptom": "Im Nachrichten-Panel bewegt sich nichts",
