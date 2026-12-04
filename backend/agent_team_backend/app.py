@@ -4423,7 +4423,9 @@ async def cli_hook(vendor: str, request: Request) -> Any:
         # is either a valid decision object or nothing at all: an unrecognized
         # object on a hook's stdout is reported to the user as a hook error.
         if blocked_envelope:
-            return JSONResponse({"decision": "block", "reason": blocked_envelope})
+            from . import claude_hooks
+
+            return JSONResponse(claude_hooks.stop_delivery_body(blocked_envelope))
         return Response(status_code=200)
     return {"ok": True}
 

@@ -754,6 +754,12 @@ Claude Code runs a Stop hook when a turn ends, and a Stop hook may answer
 claude pane's turn ends with a message waiting for it, the hook's answer *is*
 the message: Claude picks it up as its next instruction and keeps working.
 
+The answer is Stop's `hookSpecificOutput.additionalContext` when the installed
+Claude Code is 2.1.163 or newer: the transcript shows it as "Stop hook says:"
+followed by the message. Older builds, and a version Navide could not read, get
+`decision: block` instead, which every build continues on but shows as "Stop
+hook reported a problem" — a delivered message that reads like an error.
+
 What that changes:
 
 - **The input box is never touched.** No bracketed paste, no Enter, no verified

@@ -379,3 +379,44 @@ def test_forgetting_a_pane_clears_its_streak() -> None:
 async def _drain_once() -> None:
     _register(FakeWindow("envelope"))
     assert await hook_drain.drain_for_stop_hook("pane-1", stop_hook_active=False) == "envelope"
+
+
+# 12-04 Windows report: every message handed over at Stop showed as "Stop hook
+# reported a problem" with a "stop hook problem" notice. Claude Code 2.1.163
+# takes additionalContext on Stop: same continuation, no error label. Measured
+# on 2.1.336 (macOS): the context form printed "Stop hook says: <message>", no
+# problem notice, and the model acted on it; the block form printed "Stop hook
+# reported a problem". Either way the next Stop carries stop_hook_active=true,
+# so the loop guard keeps working.
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        ((2, 1, 163), "context"),
+        ((2, 1, 336), "context"),
+        ((2, 1, 162), "block"),
+        (None, "block"),
+    ],
+)
+def test_the_stop_delivery_form_follows_the_installed_claude(
+    client: TestClient, events: list[dict], monkeypatch: pytest.MonkeyPatch,
+    version: tuple[int, ...] | None, expected: str,
+) -> None:
+    from agent_team_backend import claude_hooks
+
+    monkeypatch.setattr(claude_hooks, "_known_claude_version", lambda: version)
+    window = FakeWindow("[Navide MSG] from: builder\nrun the suite")
+    _register(window)
+
+    resp = _stop(client)
+
+    assert resp.status_code == 200
+    if expected == "context":
+        assert resp.json() == {"hookSpecificOutput": {
+            "hookEventName": "Stop",
+            "additionalContext": "[Navide MSG] from: builder\nrun the suite",
+        }}
+    else:
+        assert resp.json() == {"decision": "block", "reason": "[Navide MSG] from: builder\nrun the suite"}
+    # Delivered either way: the message left the queue and the pane keeps working.
+    assert window.requests[0]["pane_id"] == "pane-1"
+    assert _last_activity(events)["event_type"] == "agent_active"
