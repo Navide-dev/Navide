@@ -91,11 +91,14 @@ def test_folders_on_one_disk_are_read_once(tmp_path: Path) -> None:
 
 def test_disks_without_a_device_number_are_told_apart_by_drive() -> None:
     import ntpath
+    import posixpath
 
     no_dev = lambda p: SimpleNamespace(st_dev=0)  # noqa: E731 — a filesystem that reports none
     assert dm._disk_id("C:\\Users\\me\\AppData\\Local\\Temp", stat=no_dev, pathmod=ntpath) == "path:c:"
     assert dm._disk_id("D:\\work", stat=no_dev, pathmod=ntpath) == "path:d:"
-    assert dm._disk_id("/home/me", stat=no_dev) == "path:" + os.path.abspath("/home/me")[:1].lower()
+    # Without a drive the key is the root; pinned to posixpath because on a
+    # Windows host the native abspath of "/home/me" gains the cwd's drive.
+    assert dm._disk_id("/home/me", stat=no_dev, pathmod=posixpath) == "path:/"
 
 
 def test_an_unreadable_disk_is_skipped(tmp_path: Path) -> None:
