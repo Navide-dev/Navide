@@ -12,11 +12,13 @@ const props = withDefaults(defineProps<{
   unlimitedValue?: number
   /** Leave out when the limit has no "auto". */
   autoValue?: number
+  /** What "auto" comes to now, shown beside it ("Auto (currently about 39)"). */
+  autoHint?: string
   min?: number
   step?: number
   label: string
   testid?: string
-}>(), { unlimitedValue: 0, autoValue: undefined, min: 1, step: 1, testid: undefined })
+}>(), { unlimitedValue: 0, autoValue: undefined, autoHint: undefined, min: 1, step: 1, testid: undefined })
 
 const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
 const { t } = useI18n()
@@ -57,7 +59,9 @@ function onNumber(event: Event): void {
       :data-testid="testid ? `${testid}-kind` : undefined"
       @change="onKind(($event.target as HTMLSelectElement).value)"
     >
-      <option v-if="autoValue !== undefined" value="auto">{{ t('limitField.auto') }}</option>
+      <option v-if="autoValue !== undefined" value="auto">
+        {{ autoHint ? t('limitField.auto-hint', { n: autoHint }) : t('limitField.auto') }}
+      </option>
       <option value="number">{{ t('limitField.number') }}</option>
       <option value="unlimited">{{ t('limitField.unlimited') }}</option>
     </select>

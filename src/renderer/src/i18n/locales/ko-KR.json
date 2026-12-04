@@ -1162,7 +1162,18 @@
       "file-tree-batch": "파일 트리 한 번에 불러오기",
       "file-tree-batch-hint": "항목이 많은 폴더는 한 번에 이만큼 불러옵니다. 목록 끝에서 더 불러오거나 맨 아래까지 스크롤하면 이어서 불러옵니다. \"제한 없음\"은 한 번에 모두 불러옵니다.",
       "arena-max": "모델 비교 최대 모델 수",
-      "arena-max-hint": "한 번의 비교나 동시 질문에 넣을 수 있는 모델 수입니다. 모델마다 창이 하나씩 열립니다."
+      "arena-max-hint": "한 번의 비교나 동시 질문에 넣을 수 있는 모델 수입니다. 모델마다 창이 하나씩 열립니다.",
+      "plugins-hint": "Navide 플러그인이 사용할 수 있는 양이에요. 메모리가 부족하면 아무도 사용하거나 보고 있지 않은 Navide 플러그인 웹 페이지를 닫아요.",
+      "plugin-web-views": "Navide 플러그인당 웹 페이지 수",
+      "plugin-web-views-shown": "Navide 플러그인이 한 번에 표시하는 웹 페이지 수",
+      "plugin-upload-files": "Navide 플러그인 업로드 1회당 파일 수",
+      "plugin-upload-size": "Navide 플러그인 업로드 1회당 크기(MB)",
+      "plugin-backend-restarts": "중단된 Navide 플러그인 백엔드 재시작 횟수(10분당)",
+      "plugin-backend-restarts-hint": "재시작할 때마다 이전보다 오래 기다리며 최대 5분이에요. Navide 플러그인이 계속 중단되면 알려 드려요.",
+      "plugin-network-response": "Navide 플러그인 다운로드 크기(MB)",
+      "plugin-network-timeout": "Navide 플러그인 요청 대기 시간(초)",
+      "plugin-network-requests": "Navide 플러그인 동시 요청 수",
+      "plugin-network-sockets": "Navide 플러그인 동시 실시간 연결 수"
     },
     "search": {
       "placeholder": "설정 검색…",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "Stage {count}개가 모두 성공적으로 끝났어요",
     "region-switching": "{title}을(를) {version}(으)로 전환하는 중…",
     "region-unavailable": "{title}을(를) 사용할 수 없어요",
-    "view-mode-persona": "페르소나 — 각 창이 사무실의 사람이 되어 동작으로 상태를 보여 줍니다"
+    "view-mode-persona": "페르소나 — 각 창이 사무실의 사람이 되어 동작으로 상태를 보여 줍니다",
+    "plugin-backend-crash-loop": "Navide 플러그인 “{name}”이(가) 계속 중단돼요. Navide가 계속 다시 시작해요."
   },
   "layout": {
     "expand": "패널 펼치기",
@@ -13590,7 +13602,8 @@
   "limitField": {
     "auto": "자동",
     "number": "숫자 지정",
-    "unlimited": "제한 없음"
+    "unlimited": "제한 없음",
+    "auto-hint": "자동(현재 약 {n}개)"
   },
   "explorer": {
     "load-more": "더 불러오기 ({n}개 남음)",

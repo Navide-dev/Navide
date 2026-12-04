@@ -1162,7 +1162,18 @@
       "file-tree-batch": "Cây tệp: số mục mỗi lần tải",
       "file-tree-batch-hint": "Thư mục có nhiều mục sẽ tải từng phần với số lượng này. Tải thêm ở cuối danh sách hoặc cuộn xuống dưới cùng. \"Không giới hạn\" tải cả thư mục một lần.",
       "arena-max": "Số mô hình tối đa mỗi lần so sánh",
-      "arena-max-hint": "Số mô hình tối đa trong một lần so sánh hoặc hỏi chung. Mỗi mô hình mở một khung riêng."
+      "arena-max-hint": "Số mô hình tối đa trong một lần so sánh hoặc hỏi chung. Mỗi mô hình mở một khung riêng.",
+      "plugins-hint": "Mức plugin Navide được dùng. Khi thiếu bộ nhớ, các trang web của plugin Navide không ai dùng và không hiển thị sẽ bị đóng.",
+      "plugin-web-views": "Số trang web mỗi plugin Navide",
+      "plugin-web-views-shown": "Số trang web một plugin Navide hiển thị cùng lúc",
+      "plugin-upload-files": "Số tệp mỗi lần plugin Navide tải lên",
+      "plugin-upload-size": "Dung lượng mỗi lần plugin Navide tải lên (MB)",
+      "plugin-backend-restarts": "Số lần khởi động lại backend plugin Navide bị lỗi (mỗi 10 phút)",
+      "plugin-backend-restarts-hint": "Mỗi lần khởi động lại chờ lâu hơn lần trước, tối đa 5 phút. Nếu plugin Navide liên tục bị lỗi, Navide sẽ báo cho bạn.",
+      "plugin-network-response": "Dung lượng tải xuống của plugin Navide (MB)",
+      "plugin-network-timeout": "Thời gian chờ yêu cầu của plugin Navide (giây)",
+      "plugin-network-requests": "Số yêu cầu plugin Navide cùng lúc",
+      "plugin-network-sockets": "Số kết nối trực tiếp của plugin Navide cùng lúc"
     },
     "search": {
       "placeholder": "Tìm cài đặt…",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "Đã hoàn tất thành công cả {count} giai đoạn",
     "region-switching": "Đang chuyển {title} sang {version}…",
     "region-unavailable": "{title} không khả dụng",
-    "view-mode-persona": "Nhân vật — mỗi ô là một người trong văn phòng; tư thế cho biết ô đang làm gì"
+    "view-mode-persona": "Nhân vật — mỗi ô là một người trong văn phòng; tư thế cho biết ô đang làm gì",
+    "plugin-backend-crash-loop": "Plugin Navide “{name}” liên tục bị lỗi. Navide vẫn tiếp tục khởi động lại nó."
   },
   "layout": {
     "expand": "Mở rộng bảng",
@@ -13590,7 +13602,8 @@
   "limitField": {
     "auto": "Tự động",
     "number": "Đặt số",
-    "unlimited": "Không giới hạn"
+    "unlimited": "Không giới hạn",
+    "auto-hint": "Tự động (hiện khoảng {n})"
   },
   "explorer": {
     "load-more": "Tải thêm (còn {n})",

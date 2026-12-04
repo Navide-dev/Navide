@@ -1162,7 +1162,18 @@
       "file-tree-batch": "ファイルツリーの一度の読み込み数",
       "file-tree-batch-hint": "項目の多いフォルダーは一度にこの数だけ読み込みます。一覧の最後で続きを読み込めるほか、いちばん下までスクロールしても読み込みます。「上限なし」はすべてを一度に読み込みます。",
       "arena-max": "モデル比較の最大モデル数",
-      "arena-max-hint": "一度の比較や同時質問に含められるモデル数です。モデルごとにペインが 1 つ開きます。"
+      "arena-max-hint": "一度の比較や同時質問に含められるモデル数です。モデルごとにペインが 1 つ開きます。",
+      "plugins-hint": "Navide プラグインが使える量です。メモリが不足すると、使われておらず表示もされていない Navide プラグインの Web ページは閉じられます。",
+      "plugin-web-views": "Navide プラグインごとの Web ページ数",
+      "plugin-web-views-shown": "Navide プラグインが同時に表示する Web ページ数",
+      "plugin-upload-files": "Navide プラグインの 1 回のアップロードのファイル数",
+      "plugin-upload-size": "Navide プラグインの 1 回のアップロードのサイズ（MB）",
+      "plugin-backend-restarts": "クラッシュした Navide プラグインのバックエンドを再起動する回数（10 分あたり）",
+      "plugin-backend-restarts-hint": "再起動のたびに待ち時間が長くなり、最長 5 分です。Navide プラグインのクラッシュが続くとお知らせします。",
+      "plugin-network-response": "Navide プラグインのダウンロードサイズ（MB）",
+      "plugin-network-timeout": "Navide プラグインのリクエスト待ち時間（秒）",
+      "plugin-network-requests": "Navide プラグインの同時リクエスト数",
+      "plugin-network-sockets": "Navide プラグインの同時ライブ接続数"
     },
     "search": {
       "placeholder": "設定を検索…",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "全 {count} ステージが正常に完了しました",
     "region-switching": "{title} を {version} に切り替えています…",
     "region-unavailable": "{title} は利用できません",
-    "view-mode-persona": "ペルソナ — 各ペインがオフィスの人物になり、動作で状態がわかります"
+    "view-mode-persona": "ペルソナ — 各ペインがオフィスの人物になり、動作で状態がわかります",
+    "plugin-backend-crash-loop": "Navide プラグイン「{name}」がクラッシュを繰り返しています。Navide は再起動を続けます。"
   },
   "layout": {
     "expand": "パネルを展開",
@@ -13590,7 +13602,8 @@
   "limitField": {
     "auto": "自動",
     "number": "数値を指定",
-    "unlimited": "上限なし"
+    "unlimited": "上限なし",
+    "auto-hint": "自動（現在は約 {n}）"
   },
   "explorer": {
     "load-more": "さらに読み込む（残り {n} 件）",

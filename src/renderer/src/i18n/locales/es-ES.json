@@ -1162,7 +1162,18 @@
       "file-tree-batch": "Árbol de archivos: elementos por tanda",
       "file-tree-batch-hint": "Una carpeta con muchos elementos carga esta cantidad cada vez. Carga más al final de la lista o desplázate hasta abajo. «Sin límite» carga toda la carpeta de una vez.",
       "arena-max": "Máximo de modelos por comparación",
-      "arena-max-hint": "Cuántos modelos puede incluir una comparación o una pregunta compartida. Cada modelo abre su propio panel."
+      "arena-max-hint": "Cuántos modelos puede incluir una comparación o una pregunta compartida. Cada modelo abre su propio panel.",
+      "plugins-hint": "Lo que pueden usar los plugins de Navide. Cuando falta memoria, se cierran las páginas web de plugins de Navide que nadie usa ni mira.",
+      "plugin-web-views": "Páginas web por plugin de Navide",
+      "plugin-web-views-shown": "Páginas web que un plugin de Navide muestra a la vez",
+      "plugin-upload-files": "Archivos por subida de un plugin de Navide",
+      "plugin-upload-size": "Tamaño de una subida de un plugin de Navide (MB)",
+      "plugin-backend-restarts": "Reinicios del backend de un plugin de Navide que falla (cada 10 minutos)",
+      "plugin-backend-restarts-hint": "Cada reinicio espera más que el anterior, hasta 5 minutos. Si un plugin de Navide sigue fallando, Navide te avisa.",
+      "plugin-network-response": "Tamaño de descarga de un plugin de Navide (MB)",
+      "plugin-network-timeout": "Espera de solicitudes de un plugin de Navide (segundos)",
+      "plugin-network-requests": "Solicitudes a la vez de un plugin de Navide",
+      "plugin-network-sockets": "Conexiones en vivo a la vez de un plugin de Navide"
     },
     "search": {
       "placeholder": "Buscar en los ajustes…",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "Las {count} etapas terminaron correctamente",
     "region-switching": "Cambiando {title} a {version}…",
     "region-unavailable": "{title} no disponible",
-    "view-mode-persona": "Persona — cada panel es una persona en una oficina; su postura muestra lo que hace"
+    "view-mode-persona": "Persona — cada panel es una persona en una oficina; su postura muestra lo que hace",
+    "plugin-backend-crash-loop": "El plugin de Navide «{name}» sigue fallando. Navide lo sigue reiniciando."
   },
   "layout": {
     "expand": "Desplegar panel",
@@ -13590,7 +13602,8 @@
   "limitField": {
     "auto": "Automático",
     "number": "Fijar un número",
-    "unlimited": "Sin límite"
+    "unlimited": "Sin límite",
+    "auto-hint": "Automático (ahora unos {n})"
   },
   "explorer": {
     "load-more": "Cargar más (quedan {n})",

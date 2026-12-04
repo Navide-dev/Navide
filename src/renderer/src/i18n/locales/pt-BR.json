@@ -1162,7 +1162,18 @@
       "file-tree-batch": "Árvore de arquivos: itens por lote",
       "file-tree-batch-hint": "Uma pasta com muitos itens carrega esta quantidade por vez. Carregue mais no fim da lista ou role até o final. \"Sem limite\" carrega a pasta inteira de uma vez.",
       "arena-max": "Máximo de modelos por comparação",
-      "arena-max-hint": "Quantos modelos uma comparação ou pergunta conjunta pode incluir. Cada modelo abre seu próprio painel."
+      "arena-max-hint": "Quantos modelos uma comparação ou pergunta conjunta pode incluir. Cada modelo abre seu próprio painel.",
+      "plugins-hint": "O que os plugins do Navide podem usar. Quando falta memória, as páginas web de plugins do Navide que ninguém está usando nem vendo são fechadas.",
+      "plugin-web-views": "Páginas web por plugin do Navide",
+      "plugin-web-views-shown": "Páginas web que um plugin do Navide mostra ao mesmo tempo",
+      "plugin-upload-files": "Arquivos por envio de um plugin do Navide",
+      "plugin-upload-size": "Tamanho de um envio de um plugin do Navide (MB)",
+      "plugin-backend-restarts": "Reinícios do back-end de um plugin do Navide que trava (a cada 10 minutos)",
+      "plugin-backend-restarts-hint": "Cada reinício espera mais que o anterior, até 5 minutos. Se um plugin do Navide continuar travando, o Navide avisa você.",
+      "plugin-network-response": "Tamanho de download de um plugin do Navide (MB)",
+      "plugin-network-timeout": "Espera de solicitações de um plugin do Navide (segundos)",
+      "plugin-network-requests": "Solicitações ao mesmo tempo de um plugin do Navide",
+      "plugin-network-sockets": "Conexões ao vivo ao mesmo tempo de um plugin do Navide"
     },
     "search": {
       "placeholder": "Pesquisar configurações…",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "Todas as {count} etapas foram concluídas com sucesso",
     "region-switching": "Mudando {title} para {version}…",
     "region-unavailable": "{title} indisponível",
-    "view-mode-persona": "Persona — cada painel é uma pessoa em um escritório; a postura mostra o que ele está fazendo"
+    "view-mode-persona": "Persona — cada painel é uma pessoa em um escritório; a postura mostra o que ele está fazendo",
+    "plugin-backend-crash-loop": "O plugin do Navide “{name}” continua travando. O Navide continua reiniciando-o."
   },
   "layout": {
     "expand": "Expandir painel",
@@ -13590,7 +13602,8 @@
   "limitField": {
     "auto": "Automático",
     "number": "Definir um número",
-    "unlimited": "Sem limite"
+    "unlimited": "Sem limite",
+    "auto-hint": "Automático (agora cerca de {n})"
   },
   "explorer": {
     "load-more": "Carregar mais (faltam {n})",

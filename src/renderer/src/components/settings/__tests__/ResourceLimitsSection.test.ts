@@ -14,6 +14,7 @@ import { settingsGet } from '@navide/plugin-ui/shared'
 import { __resetSettingsForTest } from '@navide/plugin-ui/shared/testing'
 
 import ResourceLimitsSection from '../ResourceLimitsSection.vue'
+import { PLUGIN_LIMITS } from '../../../../../shared/limitSettings'
 import { createMockBackend } from '../../../composables/__tests__/mockBackend'
 import {
   DEFER_HEAVY_JOBS_KEY,
@@ -22,6 +23,7 @@ import {
   MEMORY_RECLAIM_IDLE_KEY,
   MEMORY_RECLAIM_KEY,
   MEMORY_RECLAIM_MAX_KEY,
+  MEMORY_RECLAIM_MAX_MODE_KEY,
   STUCK_CHILD_TIMEOUT_KEY,
   TRACK_DETACHED_KEY,
   TEST_MAX_WORKERS_KEY,
@@ -119,12 +121,25 @@ describe('Resource limits — memory auto-reclaim', () => {
     _resetResourceLimitsForTest()
   })
 
-  it('is on at 10 minutes and 40 CLIs by default without writing anything', () => {
+  it('is on at 10 minutes and an automatic CLI limit by default without writing anything', () => {
     const w = mountSection()
     expect(w.get('[data-testid="limit-memory-reclaim-toggle"]').attributes('aria-checked')).toBe('true')
     expect((w.get('[data-testid="limit-memory-reclaim-idle"]').element as HTMLInputElement).value).toBe('10')
-    expect((w.get('[data-testid="limit-memory-reclaim-max"]').element as HTMLInputElement).value).toBe('40')
+    expect((w.get('[data-testid="limit-memory-reclaim-max-kind"]').element as HTMLSelectElement).value).toBe('auto')
+    expect(w.find('[data-testid="limit-memory-reclaim-max-number"]').exists()).toBe(false)
     expect(settingsGet(MEMORY_RECLAIM_KEY, 'unset')).toBe('unset')
+    expect(settingsGet(MEMORY_RECLAIM_MAX_MODE_KEY, 'unset')).toBe('unset')
+  })
+
+  it('stores the no-limit and number modes the backend reads', async () => {
+    const w = mountSection()
+    const mode = w.get('[data-testid="limit-memory-reclaim-max-kind"]')
+    await mode.setValue('unlimited')
+    expect(settingsGet(MEMORY_RECLAIM_MAX_MODE_KEY, '')).toBe('unlimited')
+    await mode.setValue('number')
+    expect(settingsGet(MEMORY_RECLAIM_MAX_MODE_KEY, '')).toBe('manual')
+    expect(settingsGet(MEMORY_RECLAIM_MAX_KEY, 0)).toBe(40)
+    expect((w.get('[data-testid="limit-memory-reclaim-max-number"]').element as HTMLInputElement).value).toBe('40')
   })
 
   it('switching it off stores false and hides the values', async () => {
@@ -132,7 +147,7 @@ describe('Resource limits — memory auto-reclaim', () => {
     await w.get('[data-testid="limit-memory-reclaim-toggle"]').trigger('click')
     expect(settingsGet(MEMORY_RECLAIM_KEY, true)).toBe(false)
     expect(w.find('[data-testid="limit-memory-reclaim-idle"]').exists()).toBe(false)
-    expect(w.find('[data-testid="limit-memory-reclaim-max"]').exists()).toBe(false)
+    expect(w.find('[data-testid="limit-memory-reclaim-max-kind"]').exists()).toBe(false)
   })
 
   it('stores changed minutes and limit, and ignores an out-of-range one', async () => {
@@ -140,7 +155,8 @@ describe('Resource limits — memory auto-reclaim', () => {
     const idle = w.get('[data-testid="limit-memory-reclaim-idle"]')
     await idle.setValue('25')
     await idle.trigger('change')
-    const max = w.get('[data-testid="limit-memory-reclaim-max"]')
+    await w.get('[data-testid="limit-memory-reclaim-max-kind"]').setValue('number')
+    const max = w.get('[data-testid="limit-memory-reclaim-max-number"]')
     await max.setValue('12')
     await max.trigger('change')
     expect(settingsGet(MEMORY_RECLAIM_IDLE_KEY, 0)).toBe(25)
@@ -408,5 +424,68 @@ describe('Resource limits — memory pressure monitor, snapshot and alert', () =
     expect(backend).toContain(`SNAPSHOT_KEY = "${RESOURCE_SNAPSHOT_SETTING_KEY}"`)
     expect(backend).toContain(`ALERTS_KEY = "${RESOURCE_ALERTS_SETTING_KEY}"`)
     for (const [, key] of SWITCHES) expect(key.startsWith('agentTeam.resources.')).toBe(true)
+  })
+})
+
+// Plugin limits (plan_054cc6 B11–B13): each a number, no limit, or automatic.
+describe('Resource limits — plugins', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  it('shows the defaults without writing anything', () => {
+    const w = mountSection()
+    const mode = (name: string): string =>
+      (w.get(`[data-testid="limit-plugin-${name}-kind"]`).element as HTMLSelectElement).value
+    expect(mode('webViewsPerPlugin')).toBe('auto')
+    expect(mode('webViewsAttached')).toBe('auto')
+    expect(mode('backendRestarts')).toBe('unlimited')
+    expect((w.get('[data-testid="limit-plugin-uploadFiles-number"]').element as HTMLInputElement).value).toBe('100')
+    expect((w.get('[data-testid="limit-plugin-uploadTotalMb-number"]').element as HTMLInputElement).value).toBe('2048')
+    expect((w.get('[data-testid="limit-plugin-networkResponseMb-number"]').element as HTMLInputElement).value).toBe('16')
+    expect((w.get('[data-testid="limit-plugin-networkTimeoutSeconds-number"]').element as HTMLInputElement).value).toBe('120')
+    expect((w.get('[data-testid="limit-plugin-networkRequests-number"]').element as HTMLInputElement).value).toBe('64')
+    expect((w.get('[data-testid="limit-plugin-networkWebSockets-number"]').element as HTMLInputElement).value).toBe('64')
+    expect(settingsGet(PLUGIN_LIMITS.uploadFiles.key, 'unset')).toBe('unset')
+  })
+
+  it('stores a number, no limit, and refuses an out-of-range number', async () => {
+    const w = mountSection()
+    const field = w.get('[data-testid="limit-plugin-networkRequests-number"]')
+    await field.setValue('8')
+    await field.trigger('change')
+    expect(settingsGet(PLUGIN_LIMITS.networkRequests.key, 0)).toBe(8)
+    await field.setValue('0')
+    await field.trigger('change')
+    expect(settingsGet(PLUGIN_LIMITS.networkRequests.key, 0)).toBe(8)
+    await w.get('[data-testid="limit-plugin-networkRequests-kind"]').setValue('unlimited')
+    expect(settingsGet(PLUGIN_LIMITS.networkRequests.key, 0)).toBe('unlimited')
+    await w.get('[data-testid="limit-plugin-backendRestarts-kind"]').setValue('number')
+    expect(settingsGet(PLUGIN_LIMITS.backendRestarts.key, 0)).toBe(10)
+  })
+
+  it('shows what automatic comes to on this machine', async () => {
+    const api = window as unknown as { agentTeam?: { getTotalMemory?: () => Promise<number> } }
+    api.agentTeam = { getTotalMemory: async () => 32 * 1024 ** 3 }
+    try {
+      _resetResourceLimitsForTest()
+      const w = mountSection()
+      await flushPromises()
+      const autoText = (testid: string): string =>
+        w.get(`[data-testid="${testid}-kind"]`).find('option[value="auto"]').text()
+      expect(autoText('limit-memory-reclaim-max')).toBe(i18n.global.t('limitField.auto-hint', { n: '39' }))
+      expect(autoText('limit-plugin-webViewsPerPlugin')).toBe(i18n.global.t('limitField.auto-hint', { n: '65' }))
+    } finally {
+      delete api.agentTeam
+    }
+  })
+
+  it('offers automatic only where the limit is sized from memory', () => {
+    const w = mountSection()
+    const options = (name: string): string[] =>
+      w.get(`[data-testid="limit-plugin-${name}-kind"]`).findAll('option').map((o) => (o.element as HTMLOptionElement).value)
+    expect(options('webViewsPerPlugin')).toEqual(['auto', 'number', 'unlimited'])
+    expect(options('uploadFiles')).toEqual(['number', 'unlimited'])
   })
 })

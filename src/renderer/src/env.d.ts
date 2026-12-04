@@ -115,6 +115,7 @@ declare global {
       onPluginActivationFailed: (cb: (change: PluginActivationFailed) => void) => () => void
       onPlansRecoveryChanged: (cb: (change: PlansRecoveryChanged) => void) => () => void
       onPlansBackendStopped: (cb: (stopped: { workspacePath: string }) => void) => () => void
+      onPluginBackendCrashLoop?: (cb: (notice: { pluginId: string; name: string }) => void) => () => void
       onPluginAgentAction?: (cb: (notice: {
         action: 'disable' | 'enable' | 'update'
         pluginId: string
@@ -135,6 +136,8 @@ declare global {
       pickWorkspace: (defaultPath?: string) => Promise<string | null>
       newWorkspace: () => Promise<NewWorkspaceResult>
       getHomeDir: () => Promise<string>
+      getTotalMemory?: () => Promise<number>
+      reclaimIdlePluginWebViews?: (idleMinutes: number) => Promise<number>
       dockSurfaceProvided?: (surface: string) => Promise<boolean>
       listOpenWorkspaces: () => Promise<string[]>
       focusWorkspaceWindow: (workspacePath: string) => Promise<boolean>

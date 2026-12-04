@@ -1162,7 +1162,18 @@
       "file-tree-batch": "File tree batch size",
       "file-tree-batch-hint": "A folder with many items loads this many at a time. Load more from the end of the list, or scroll to the bottom. \"No limit\" loads the whole folder at once.",
       "arena-max": "Most models per arena",
-      "arena-max-hint": "How many models one comparison or one shared question may include. Each model opens its own pane."
+      "arena-max-hint": "How many models one comparison or one shared question may include. Each model opens its own pane.",
+      "plugins-hint": "What Navide plugins may use. When memory runs short, Navide plugin web pages nobody is using or looking at are closed.",
+      "plugin-web-views": "Web pages per Navide plugin",
+      "plugin-web-views-shown": "Web pages a Navide plugin shows at once",
+      "plugin-upload-files": "Files per Navide plugin upload",
+      "plugin-upload-size": "Size of one Navide plugin upload (MB)",
+      "plugin-backend-restarts": "Restarts of a crashing Navide plugin backend (per 10 minutes)",
+      "plugin-backend-restarts-hint": "Each restart waits longer than the one before, up to 5 minutes. If a Navide plugin keeps crashing, Navide tells you.",
+      "plugin-network-response": "Navide plugin download size (MB)",
+      "plugin-network-timeout": "Navide plugin request wait (seconds)",
+      "plugin-network-requests": "Navide plugin requests at once",
+      "plugin-network-sockets": "Navide plugin live connections at once"
     },
     "search": {
       "placeholder": "Search settings…",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "All {count} stages finished successfully",
     "region-switching": "Switching {title} to {version}…",
     "region-unavailable": "{title} unavailable",
-    "view-mode-persona": "Persona — each pane is a person in an office; their pose shows what it is doing"
+    "view-mode-persona": "Persona — each pane is a person in an office; their pose shows what it is doing",
+    "plugin-backend-crash-loop": "The Navide plugin “{name}” keeps crashing. Navide keeps restarting it."
   },
   "layout": {
     "expand": "Expand Panel",
@@ -13590,7 +13602,8 @@
   "limitField": {
     "auto": "Auto",
     "number": "Set a number",
-    "unlimited": "No limit"
+    "unlimited": "No limit",
+    "auto-hint": "Auto (currently about {n})"
   },
   "explorer": {
     "load-more": "Load more ({n} left)",

@@ -13,7 +13,6 @@ import {
   FOCUSED_RECLAIM_ON_DEFAULT,
   MEMORY_RECLAIM_IDLE_MAX,
   MEMORY_RECLAIM_IDLE_MIN,
-  MEMORY_RECLAIM_MAX_MAX,
   MEMORY_RECLAIM_MAX_MIN,
   setDeferHeavyJobs,
   setResourceAlerts,
@@ -23,6 +22,10 @@ import {
   setMemoryReclaim,
   setMemoryReclaimIdle,
   setMemoryReclaimMax,
+  setMemoryReclaimMaxMode,
+  setPluginLimit,
+  autoLimitHint,
+  MEMORY_RECLAIM_MAX_DEFAULT,
   setEvolveReclaimMinutes,
   setTestMaxWorkers,
   setStuckChildTimeoutMinutes,
@@ -43,6 +46,7 @@ import {
   useArenaPrefs,
 } from '../../composables/useArenaPrefs'
 import LimitField from '../LimitField.vue'
+import { PLUGIN_LIMITS, type LimitSpec, type LimitValue, type PluginLimitName } from '../../../../shared/limitSettings'
 import SettingsSection from './SettingsSection.vue'
 import SettingsCard from './SettingsCard.vue'
 import SettingRow from './SettingRow.vue'
@@ -61,7 +65,7 @@ const { t } = useI18n()
 const {
   testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached, deferHeavyJobs,
   memoryReclaim, memoryReclaimIdle, memoryReclaimMax, resourceMonitor, resourceSnapshot, resourceAlerts,
-  fileTreeBatchSize,
+  fileTreeBatchSize, memoryReclaimMaxMode, pluginLimits,
 } = useResourceLimits()
 const { arenaMaxCandidates } = useArenaPrefs()
 
@@ -71,9 +75,42 @@ function onMemoryReclaimIdle(event: Event): void {
   if (!setMemoryReclaimIdle(Number(input.value))) input.value = String(memoryReclaimIdle.value)
 }
 
-function onMemoryReclaimMax(event: Event): void {
-  const input = event.target as HTMLInputElement
-  if (!setMemoryReclaimMax(Number(input.value))) input.value = String(memoryReclaimMax.value)
+// LimitField holds one number: these stand for "no limit" and "automatic".
+const UNLIMITED_FIELD = 0
+const AUTO_FIELD = -1
+const toField = (value: LimitValue): number =>
+  value === 'unlimited' ? UNLIMITED_FIELD : value === 'auto' ? AUTO_FIELD : value
+const fromField = (value: number): LimitValue =>
+  value === UNLIMITED_FIELD ? 'unlimited' : value === AUTO_FIELD ? 'auto' : value
+
+// The live-CLI limit: automatic (from memory, the default), a number, or none.
+function liveCliField(): number {
+  return memoryReclaimMaxMode.value === 'manual' ? memoryReclaimMax.value : toField(memoryReclaimMaxMode.value)
+}
+
+function onLiveCliField(next: number): void {
+  const value = fromField(next)
+  if (value === 'auto' || value === 'unlimited') setMemoryReclaimMaxMode(value)
+  else if (setMemoryReclaimMax(value)) setMemoryReclaimMaxMode('manual')
+}
+
+// What a Navide plugin's web views and native backend may use.
+interface PluginLimitRow { name: PluginLimitName; title: string; hint?: string; numberDefault: number }
+const pluginLimitRows: PluginLimitRow[] = [
+  { name: 'webViewsPerPlugin', title: 'plugin-web-views', numberDefault: 32 },
+  { name: 'webViewsAttached', title: 'plugin-web-views-shown', numberDefault: 9 },
+  { name: 'uploadFiles', title: 'plugin-upload-files', numberDefault: 100 },
+  { name: 'uploadTotalMb', title: 'plugin-upload-size', numberDefault: 2048 },
+  { name: 'backendRestarts', title: 'plugin-backend-restarts', hint: 'plugin-backend-restarts-hint', numberDefault: 10 },
+  { name: 'networkResponseMb', title: 'plugin-network-response', numberDefault: 16 },
+  { name: 'networkTimeoutSeconds', title: 'plugin-network-timeout', numberDefault: 120 },
+  { name: 'networkRequests', title: 'plugin-network-requests', numberDefault: 64 },
+  { name: 'networkWebSockets', title: 'plugin-network-sockets', numberDefault: 64 },
+]
+const hasAuto = (name: PluginLimitName): boolean => 'autoPerItemBytes' in PLUGIN_LIMITS[name]
+const pluginAutoHint = (name: PluginLimitName): string | undefined => {
+  const spec: LimitSpec = PLUGIN_LIMITS[name]
+  return spec.autoPerItemBytes ? autoLimitHint(spec.autoPerItemBytes) : undefined
 }
 
 function onTestWorkersToggle(on: boolean): void {
@@ -303,13 +340,16 @@ function onStuckChildValue(event: Event): void {
         :title="t('settings.limits.memory-reclaim-max')"
       >
         <template #control>
-          <input
-            type="number"
+          <LimitField
+            :model-value="liveCliField()"
+            :default-number="MEMORY_RECLAIM_MAX_DEFAULT"
+            :unlimited-value="UNLIMITED_FIELD"
+            :auto-value="AUTO_FIELD"
+            :auto-hint="autoLimitHint()"
             :min="MEMORY_RECLAIM_MAX_MIN"
-            :max="MEMORY_RECLAIM_MAX_MAX"
-            :value="memoryReclaimMax"
-            data-testid="limit-memory-reclaim-max"
-            @change="onMemoryReclaimMax"
+            :label="t('settings.limits.memory-reclaim-max')"
+            testid="limit-memory-reclaim-max"
+            @update:model-value="onLiveCliField"
           />
         </template>
       </SettingRow>
@@ -505,11 +545,37 @@ function onStuckChildValue(event: Event): void {
         </template>
       </SettingRow>
     </SettingsCard>
+    <p class="rl-hint rl-subhead">{{ t('settings.limits.plugins-hint') }}</p>
+    <SettingsCard>
+      <SettingRow
+        v-for="row in pluginLimitRows"
+        :key="row.name"
+        :data-settings-section="`limits-plugin-${row.title}`"
+        :title="t(`settings.limits.${row.title}`)"
+        :description="row.hint ? t(`settings.limits.${row.hint}`) : undefined"
+        :fold-description="!!row.hint"
+      >
+        <template #control>
+          <LimitField
+            :model-value="toField(pluginLimits[row.name].value)"
+            :default-number="row.numberDefault"
+            :unlimited-value="UNLIMITED_FIELD"
+            :auto-value="hasAuto(row.name) ? AUTO_FIELD : undefined"
+            :auto-hint="pluginAutoHint(row.name)"
+            :min="PLUGIN_LIMITS[row.name].min"
+            :label="t(`settings.limits.${row.title}`)"
+            :testid="`limit-plugin-${row.name}`"
+            @update:model-value="(value: number) => setPluginLimit(row.name, fromField(value))"
+          />
+        </template>
+      </SettingRow>
+    </SettingsCard>
   </SettingsSection>
 </template>
 
 <style scoped>
 .rl-hint { margin: 0 0 8px; font-size: var(--font-row-desc); color: var(--text-secondary); line-height: 1.4; }
+.rl-subhead { margin-top: 16px; }
 .rl-error { margin: 8px 0; font-size: var(--font-row-desc); color: var(--danger-fg); }
 .rl-detached { padding: 8px 12px 12px; }
 .rl-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border-muted); }

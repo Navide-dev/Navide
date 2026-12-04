@@ -2376,8 +2376,12 @@ export class PluginBackendSupervisor {
       controller,
     }
     // A filesystem watch and a backend WebSocket (C2) live until cancelled or
-    // closed; every other request has the bridge timeout.
-    if (request.operation !== 'watch' && !(request.port === 'network' && request.operation === 'websocket_open')) {
+    // closed, and a backend fetch keeps its own `timeoutMs` (the user's
+    // limit, plan_054cc6 B11); every other request has the bridge timeout.
+    if (
+      request.operation !== 'watch' &&
+      !(request.port === 'network' && (request.operation === 'websocket_open' || request.operation === 'fetch'))
+    ) {
       pending.timeoutTimer = setTimeout(
         () => this.timeoutBridgeRequest(request.id),
         this.bridgeTimeoutMs,

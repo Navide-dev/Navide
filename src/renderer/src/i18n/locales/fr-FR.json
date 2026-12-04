@@ -1162,7 +1162,18 @@
       "file-tree-batch": "Arborescence : éléments par lot",
       "file-tree-batch-hint": "Un dossier comportant beaucoup d’éléments en charge ce nombre à la fois. Chargez la suite en fin de liste ou faites défiler jusqu’en bas. « Sans limite » charge tout le dossier d’un coup.",
       "arena-max": "Nombre maximal de modèles comparés",
-      "arena-max-hint": "Nombre de modèles qu’une comparaison ou une question commune peut inclure. Chaque modèle ouvre son propre volet."
+      "arena-max-hint": "Nombre de modèles qu’une comparaison ou une question commune peut inclure. Chaque modèle ouvre son propre volet.",
+      "plugins-hint": "Ce que les plugins Navide peuvent utiliser. Quand la mémoire manque, les pages web de plugin Navide que personne n’utilise ni ne regarde sont fermées.",
+      "plugin-web-views": "Pages web par plugin Navide",
+      "plugin-web-views-shown": "Pages web affichées en même temps par plugin Navide",
+      "plugin-upload-files": "Fichiers par envoi d’un plugin Navide",
+      "plugin-upload-size": "Taille d’un envoi d’un plugin Navide (Mo)",
+      "plugin-backend-restarts": "Redémarrages du backend d’un plugin Navide qui plante (par 10 minutes)",
+      "plugin-backend-restarts-hint": "Chaque redémarrage attend plus longtemps que le précédent, 5 minutes au plus. Si un plugin Navide plante sans cesse, Navide vous prévient.",
+      "plugin-network-response": "Taille des téléchargements d’un plugin Navide (Mo)",
+      "plugin-network-timeout": "Attente des requêtes d’un plugin Navide (secondes)",
+      "plugin-network-requests": "Requêtes simultanées d’un plugin Navide",
+      "plugin-network-sockets": "Connexions en direct simultanées d’un plugin Navide"
     },
     "search": {
       "placeholder": "Rechercher dans les paramètres…",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "Les {count} étapes se sont terminées avec succès",
     "region-switching": "Passage de {title} à la version {version}…",
     "region-unavailable": "{title} indisponible",
-    "view-mode-persona": "Persona — chaque volet est une personne dans un bureau ; sa posture montre ce qu'il fait"
+    "view-mode-persona": "Persona — chaque volet est une personne dans un bureau ; sa posture montre ce qu'il fait",
+    "plugin-backend-crash-loop": "Le plugin Navide « {name} » plante sans cesse. Navide continue de le redémarrer."
   },
   "layout": {
     "expand": "Développer le panneau",
@@ -13590,7 +13602,8 @@
   "limitField": {
     "auto": "Automatique",
     "number": "Nombre précis",
-    "unlimited": "Sans limite"
+    "unlimited": "Sans limite",
+    "auto-hint": "Automatique (environ {n} actuellement)"
   },
   "explorer": {
     "load-more": "Charger plus ({n} restants)",

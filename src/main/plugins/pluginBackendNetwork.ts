@@ -34,8 +34,8 @@
  * Activity rows and error messages carry that host only, never a URL, path or
  * header.
  *
- * Load: at most BACKEND_FETCH_MAX_IN_FLIGHT fetches of one plugin run at once;
- * more wait their turn (none is refused). A WebSocket whose events the backend
+ * Load: at most the user's request limit of fetches of one plugin run at once
+ * (default 64, or none); more wait their turn (none is refused). A WebSocket whose events the backend
  * reads slower than they arrive is paused until the backlog drains.
  */
 
@@ -50,23 +50,47 @@ import { WebSocket } from 'ws'
 import { networkHostMatches } from '../../shared/pluginDisclosureScan'
 import { PlansBridgeError, type PlansBridgeContext } from './plansBridge'
 import type { JsonValue } from './pluginBackendSupervisor'
+import { pluginLimits } from './pluginLimitSettings'
+import { MB } from '../../shared/limitSettings'
 
 export const BACKEND_NETWORK_OPERATIONS = ['fetch', 'websocket_open', 'websocket_send', 'websocket_close'] as const
-/** Raw response body bytes a `fetch` returns; the rest is cut (`truncated`). */
+/** Raw response body bytes a `fetch` returns in its answer; the rest is cut
+ *  (`truncated`). With `streamBody` the body comes as events instead, up to
+ *  the user's response limit (default 16 MB). */
 export const BACKEND_FETCH_MAX_BODY_BYTES = 128 * 1024
 /** The encoded `fetch` result must stay under the bridge's 192 KiB result cap. */
 const FETCH_RESULT_BUDGET_BYTES = 180 * 1024
 export const BACKEND_FETCH_DEFAULT_TIMEOUT_MS = 20_000
-/** Below the bridge's 30 s request timeout, so a slow host is a TIMEOUT, not a hung bridge. */
-export const BACKEND_FETCH_MAX_TIMEOUT_MS = 25_000
+/** The longest `timeoutMs` when the user set no limit (what a timer holds). */
+const FETCH_TIMEOUT_CEILING_MS = 2 ** 31 - 1
 export const BACKEND_FETCH_MAX_REDIRECTS = 5
-export const BACKEND_WEBSOCKET_MAX_SOCKETS = 16
 /** One WebSocket message, reassembled; larger closes the socket with 1009. */
 export const BACKEND_WEBSOCKET_MAX_MESSAGE_BYTES = 16 * 1024 * 1024
 /** Raw bytes per `network.websocket.message` event, sent base64-encoded. */
 export const BACKEND_WEBSOCKET_CHUNK_BYTES = 32 * 1024
-/** Fetches of one plugin that run at once; further ones wait, none is refused. */
-export const BACKEND_FETCH_MAX_IN_FLIGHT = 16
+/** What a backend may use, from Settings → General → Resource limits
+ *  (plan_054cc6 B11); null is no limit. Only amounts: which hosts may be
+ *  reached, and the user's consent, are checked the same whatever they are. */
+export interface BackendNetworkLimits {
+  /** Largest `timeoutMs`. Default 120 s. */
+  timeoutMs: number | null
+  /** Fetches of one plugin that run at once; further ones wait, none is refused. Default 64. */
+  requests: number | null
+  /** Open WebSockets of one plugin. Default 64. */
+  webSockets: number | null
+  /** Largest body a `streamBody` fetch delivers. Default 16 MB. */
+  responseBytes: number | null
+}
+
+export function backendNetworkLimits(): BackendNetworkLimits {
+  const limits = pluginLimits()
+  return {
+    timeoutMs: limits.networkTimeoutSeconds === null ? null : limits.networkTimeoutSeconds * 1000,
+    requests: limits.networkRequests,
+    webSockets: limits.networkWebSockets,
+    responseBytes: limits.networkResponseMb === null ? null : limits.networkResponseMb * MB,
+  }
+}
 /** Queued Host event bytes of the backend above which its WebSockets pause reading. */
 export const BACKEND_WEBSOCKET_BACKPRESSURE_BYTES = 1024 * 1024
 const WEBSOCKET_HANDSHAKE_TIMEOUT_MS = 20_000
@@ -208,6 +232,8 @@ export interface BackendNetworkDeps {
   resolver(): BackendNetworkCredentialResolver | null
   /** Tests only: the resolver of DNS names (default `dns.lookup`). */
   lookup?: typeof dnsLookup
+  /** The user's limits (default: the settings, see backendNetworkLimits). */
+  limits?: () => BackendNetworkLimits
 }
 
 interface FetchSlots {
@@ -347,6 +373,10 @@ export class BackendNetwork {
     this.lookupImpl = deps.lookup ?? dnsLookup
   }
 
+  private limits(): BackendNetworkLimits {
+    return (this.deps.limits ?? backendNetworkLimits)()
+  }
+
   dispatch(caller: BackendNetworkCaller, operation: string, args: JsonValue, context: PlansBridgeContext): Promise<JsonValue> {
     switch (operation) {
       case 'fetch': return this.fetch(caller, args, context)
@@ -377,7 +407,8 @@ export class BackendNetwork {
       this.fetchSlots.set(pluginId, slots)
     }
     const own = slots
-    if (own.active >= BACKEND_FETCH_MAX_IN_FLIGHT) {
+    const most = this.limits().requests
+    if (most !== null && own.active >= most) {
       await new Promise<void>((resolvePromise, reject) => {
         const turn = (): void => {
           signal.removeEventListener('abort', onAbort)
@@ -518,7 +549,7 @@ export class BackendNetwork {
   private async fetch(caller: BackendNetworkCaller, raw: JsonValue, context: PlansBridgeContext): Promise<JsonValue> {
     const what = 'network.fetch'
     const args = record(raw, what)
-    onlyKeys(args, ['url', 'method', 'headers', 'body', 'bodyEncoding', 'responseEncoding', 'timeoutMs', 'followRedirects'], what)
+    onlyKeys(args, ['url', 'method', 'headers', 'body', 'bodyEncoding', 'responseEncoding', 'timeoutMs', 'followRedirects', 'streamBody'], what)
     if (typeof args.url !== 'string') throw new PlansBridgeError('INVALID_ARGUMENT', `${what}.url must be a string`)
     const method = (optionalString(args, 'method', what) ?? 'GET').toUpperCase()
     if (!FETCH_METHODS.has(method)) throw new PlansBridgeError('INVALID_ARGUMENT', `${what}.method must be one of ${[...FETCH_METHODS].join(', ')}`)
@@ -529,17 +560,23 @@ export class BackendNetwork {
     if (rawBody !== undefined && bodyEncoding === 'base64' && hasSlot(rawBody)) {
       throw new PlansBridgeError('INVALID_ARGUMENT', 'a base64 body cannot carry credential slots')
     }
-    const timeoutValue = args.timeoutMs ?? BACKEND_FETCH_DEFAULT_TIMEOUT_MS
-    if (typeof timeoutValue !== 'number' || !Number.isInteger(timeoutValue) || timeoutValue < 1 || timeoutValue > BACKEND_FETCH_MAX_TIMEOUT_MS) {
-      throw new PlansBridgeError('INVALID_ARGUMENT', `${what}.timeoutMs must be an integer from 1 to ${BACKEND_FETCH_MAX_TIMEOUT_MS}`)
+    const limits = this.limits()
+    const maxTimeout = limits.timeoutMs ?? FETCH_TIMEOUT_CEILING_MS
+    const timeoutValue = args.timeoutMs ?? Math.min(BACKEND_FETCH_DEFAULT_TIMEOUT_MS, maxTimeout)
+    if (typeof timeoutValue !== 'number' || !Number.isInteger(timeoutValue) || timeoutValue < 1 || timeoutValue > maxTimeout) {
+      throw new PlansBridgeError('INVALID_ARGUMENT', `${what}.timeoutMs must be an integer from 1 to ${maxTimeout}`)
     }
     if (args.followRedirects !== undefined && typeof args.followRedirects !== 'boolean') {
       throw new PlansBridgeError('INVALID_ARGUMENT', `${what}.followRedirects must be a boolean`)
     }
+    if (args.streamBody !== undefined && typeof args.streamBody !== 'boolean') {
+      throw new PlansBridgeError('INVALID_ARGUMENT', `${what}.streamBody must be a boolean`)
+    }
     const follow = args.followRedirects !== false
+    const stream = args.streamBody === true ? { context, maxBytes: limits.responseBytes } : null
 
-    // The timeout covers the whole call, a wait for a fetch slot included, so
-    // it stays under the bridge's own request timeout.
+    // The timeout covers the whole call, a wait for a fetch slot included; the
+    // bridge has no timeout of its own for a fetch.
     const timeout = new AbortController()
     const timer = setTimeout(() => timeout.abort('timeout'), timeoutValue)
     const signal = AbortSignal.any([context.signal, timeout.signal])
@@ -593,7 +630,9 @@ export class BackendNetwork {
           target = next.href
           continue
         }
-        const result = await this.readResponse(response, url, resolved.redact, currentMethod, responseEncoding)
+        const result = stream
+          ? await this.streamResponse(response, url, resolved.redact, currentMethod, stream.context, stream.maxBytes)
+          : await this.readResponse(response, url, resolved.redact, currentMethod, responseEncoding)
         this.deps.record(caller, host, 'allowed')
         return result
       }
@@ -643,6 +682,99 @@ export class BackendNetwork {
     })
   }
 
+  /** The answer's headers: redacted, without what a decoded body no longer has. */
+  private responseHeaders(response: IncomingMessage, decoded: boolean, redact: readonly string[]): Record<string, string> {
+    const headers: Record<string, string> = {}
+    for (const [name, value] of Object.entries(response.headers)) {
+      if (value === undefined) continue
+      if (decoded && (name === 'content-encoding' || name === 'content-length')) continue
+      headers[name] = redactString(Array.isArray(value) ? value.join(', ') : value, redact)
+    }
+    return headers
+  }
+
+  private decoded(response: IncomingMessage): { stream: Readable; decoder: Readable | null } {
+    const coding = String(response.headers['content-encoding'] ?? '').trim().toLowerCase()
+    const decoder = coding === 'gzip' || coding === 'x-gzip' ? createGunzip()
+      : coding === 'deflate' ? createInflate()
+        : coding === 'br' ? createBrotliDecompress()
+          : null
+    return { stream: decoder ? response.pipe(decoder) : response, decoder }
+  }
+
+  /** `streamBody`: the body as `network.fetch.body` events of at most
+   *  BACKEND_WEBSOCKET_CHUNK_BYTES (base64, `more` on every part but the
+   *  last), up to `maxBytes` (null: all of it); the answer carries no body.
+   *  A backend reading its events slower than they come pauses the read. */
+  private async streamResponse(
+    response: IncomingMessage,
+    url: URL,
+    redact: readonly string[],
+    method: string,
+    context: PlansBridgeContext,
+    maxBytes: number | null,
+  ): Promise<JsonValue> {
+    const { stream, decoder } = this.decoded(response)
+    // The last bytes of what was read wait for the next chunk, so a secret
+    // cut between two chunks is whole when it is redacted.
+    const hold = Math.max(longestSecret(redact) - 1, 0)
+    let carry: Buffer = Buffer.alloc(0)
+    let sent = 0
+    let truncated = false
+    const backlog = context.eventBacklog
+    const emit = async (bytes: Buffer, last: boolean): Promise<void> => {
+      let offset = 0
+      do {
+        const part = bytes.subarray(offset, offset + BACKEND_WEBSOCKET_CHUNK_BYTES)
+        offset += part.length
+        const more = !last || offset < bytes.length
+        if (part.length === 0 && more) return
+        context.emit('network.fetch.body', { data: part.toString('base64'), encoding: 'base64', more })
+        sent += part.length
+      } while (offset < bytes.length)
+      while (backlog && !context.signal.aborted && backlog.bytes() > BACKEND_WEBSOCKET_BACKPRESSURE_BYTES) {
+        await backlog.drained()
+      }
+    }
+    const room = (): number => (maxBytes === null ? Infinity : maxBytes - sent)
+    try {
+      if (method !== 'HEAD') {
+        for await (const chunk of stream) {
+          if (context.signal.aborted) throw new PlansBridgeError('USER_CANCELLED')
+          const all = redactBuffer(Buffer.concat([carry, chunk as Buffer]), redact)
+          const ready = all.subarray(0, Math.max(all.length - hold, 0))
+          carry = all.subarray(ready.length)
+          if (ready.length >= room()) {
+            await emit(ready.subarray(0, room()), false)
+            truncated = true
+            carry = Buffer.alloc(0)
+            break
+          }
+          await emit(ready, false)
+        }
+      }
+      if (!truncated && carry.length > room()) {
+        carry = carry.subarray(0, room())
+        truncated = true
+      }
+      await emit(carry, true)
+    } finally {
+      response.destroy()
+      decoder?.destroy()
+    }
+    return {
+      status: response.statusCode ?? 0,
+      statusText: redactString(response.statusMessage ?? '', redact),
+      headers: this.responseHeaders(response, decoder !== null, redact),
+      url: redactString(url.href, redact),
+      body: '',
+      bodyEncoding: 'base64',
+      bodyBytes: sent,
+      bodyStreamed: true,
+      truncated,
+    }
+  }
+
   private async readResponse(
     response: IncomingMessage,
     url: URL,
@@ -650,12 +782,7 @@ export class BackendNetwork {
     method: string,
     encoding: 'utf8' | 'base64',
   ): Promise<JsonValue> {
-    const coding = String(response.headers['content-encoding'] ?? '').trim().toLowerCase()
-    const decoder = coding === 'gzip' || coding === 'x-gzip' ? createGunzip()
-      : coding === 'deflate' ? createInflate()
-        : coding === 'br' ? createBrotliDecompress()
-          : null
-    const stream: Readable = decoder ? response.pipe(decoder) : response
+    const { stream, decoder } = this.decoded(response)
     // Read past the cap by the longest secret, so a secret that starts before
     // the cut is whole when it is redacted.
     const window = BACKEND_FETCH_MAX_BODY_BYTES + longestSecret(redact)
@@ -680,12 +807,7 @@ export class BackendNetwork {
     }
     let body = redactBuffer(Buffer.concat(chunks), redact)
     let truncated = more || body.length > BACKEND_FETCH_MAX_BODY_BYTES
-    const headers: Record<string, string> = {}
-    for (const [name, value] of Object.entries(response.headers)) {
-      if (value === undefined) continue
-      if (decoder && (name === 'content-encoding' || name === 'content-length')) continue
-      headers[name] = redactString(Array.isArray(value) ? value.join(', ') : value, redact)
-    }
+    const headers = this.responseHeaders(response, decoder !== null, redact)
     let limit = BACKEND_FETCH_MAX_BODY_BYTES
     for (;;) {
       const cut = encoding === 'utf8' ? utf8Cut(body, limit) : Math.min(body.length, limit)
@@ -717,8 +839,9 @@ export class BackendNetwork {
     if (!Array.isArray(protocols) || protocols.some((entry) => typeof entry !== 'string' || !HEADER_NAME.test(entry))) {
       throw new PlansBridgeError('INVALID_ARGUMENT', `${what}.protocols must be an array of protocol tokens`)
     }
-    if (this.openSockets(caller.pluginId) >= BACKEND_WEBSOCKET_MAX_SOCKETS) {
-      throw new PlansBridgeError('RESOURCE_LIMIT', `at most ${BACKEND_WEBSOCKET_MAX_SOCKETS} open WebSockets per Navide plugin`)
+    const maxSockets = this.limits().webSockets
+    if (maxSockets !== null && this.openSockets(caller.pluginId) >= maxSockets) {
+      throw new PlansBridgeError('RESOURCE_LIMIT', `at most ${maxSockets} open WebSockets per Navide plugin (Settings → General → Resource limits)`)
     }
     const admitted = this.admit(caller, args.url, { secure: 'wss:', plain: 'ws:' })
     const { host, local } = admitted

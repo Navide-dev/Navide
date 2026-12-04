@@ -1162,7 +1162,18 @@
       "file-tree-batch": "檔案樹每次載入",
       "file-tree-batch-hint": "資料夾項目很多時，一次載入這麼多項，最下方可以再載入，捲到底也會自動載入。選「不限」會一次全部載入。",
       "arena-max": "模型擂台最多幾個模型",
-      "arena-max-hint": "同時比較或同時提問時最多幾個模型。每個模型會開一個分格。"
+      "arena-max-hint": "同時比較或同時提問時最多幾個模型。每個模型會開一個分格。",
+      "plugins-hint": "Navide 外掛可以使用的量。記憶體吃緊時，沒人在用、也沒顯示的 Navide 外掛網頁會被關閉。",
+      "plugin-web-views": "每個 Navide 外掛的網頁數",
+      "plugin-web-views-shown": "每個 Navide 外掛同時顯示的網頁數",
+      "plugin-upload-files": "Navide 外掛每次上傳的檔案數",
+      "plugin-upload-size": "Navide 外掛每次上傳的大小（MB）",
+      "plugin-backend-restarts": "Navide 外掛後端當掉時的重新啟動次數（每 10 分鐘）",
+      "plugin-backend-restarts-hint": "每次重新啟動前等得比上次久，最長 5 分鐘。Navide 外掛一直當掉時會通知你。",
+      "plugin-network-response": "Navide 外掛下載的大小（MB）",
+      "plugin-network-timeout": "Navide 外掛請求等待時間（秒）",
+      "plugin-network-requests": "Navide 外掛同時發出的請求數",
+      "plugin-network-sockets": "Navide 外掛同時開啟的即時連線數"
     },
     "search": {
       "placeholder": "搜尋設定…",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "{count} 個階段全部順利完成",
     "region-switching": "正在把 {title} 切換到 {version}…",
     "region-unavailable": "{title} 無法使用",
-    "view-mode-persona": "擬人 — 每個分格是辦公室裡的一個小人，看動作就知道它在做什麼"
+    "view-mode-persona": "擬人 — 每個分格是辦公室裡的一個小人，看動作就知道它在做什麼",
+    "plugin-backend-crash-loop": "Navide 外掛「{name}」一直當掉，Navide 會繼續重新啟動它。"
   },
   "layout": {
     "expand": "展開面板",
@@ -13590,7 +13602,8 @@
   "limitField": {
     "auto": "自動",
     "number": "指定數字",
-    "unlimited": "不限"
+    "unlimited": "不限",
+    "auto-hint": "自動（目前約 {n} 個）"
   },
   "explorer": {
     "load-more": "再載入（還有 {n} 項）",

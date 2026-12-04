@@ -7572,6 +7572,7 @@ let stopPluginContributionChanges: (() => void) | null = null
 let stopPluginActivationFailed: (() => void) | null = null
 let stopPlansRecoveryChanged: (() => void) | null = null
 let stopPlansBackendStopped: (() => void) | null = null
+let stopPluginBackendCrashLoop: (() => void) | null = null
 // The Mini-IDE could not be opened (G4): the error panel shows the last notice.
 const miniIdeUnavailable = ref<{ kind: 'diff' | 'file' | 'bare'; reason: string; storage: boolean; requestId?: string } | null>(null)
 let stopMiniIdeUnavailable: (() => void) | null = null
@@ -7593,6 +7594,9 @@ onMounted(() => {
   }) ?? null
   stopPlansBackendStopped = window.agentTeam?.onPlansBackendStopped?.(({ workspacePath }) => {
     notifyRestore.toast(plansBackendStoppedNotice(workspacePath), { type: 'error' })
+  }) ?? null
+  stopPluginBackendCrashLoop = window.agentTeam?.onPluginBackendCrashLoop?.(({ name }) => {
+    notifyRestore.toast(i18n.global.t('label.plugin-backend-crash-loop', { name }), { type: 'error' })
   }) ?? null
   stopMiniIdeUnavailable = window.agentTeam?.onMiniIdeUnavailable?.((notice) => {
     miniIdeUnavailable.value = notice
@@ -7654,6 +7658,8 @@ onUnmounted(() => {
   stopPlansRecoveryChanged = null
   stopPlansBackendStopped?.()
   stopPlansBackendStopped = null
+  stopPluginBackendCrashLoop?.()
+  stopPluginBackendCrashLoop = null
   stopMiniIdeUnavailable?.()
   stopMiniIdeUnavailable = null
   stopPluginAgentAction?.()
@@ -12953,7 +12959,11 @@ registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
   }
 })
 registerCommand('ui.pane.autoReclaim', async (args) => {
-  const a = (args as { idleMinutes?: unknown } | undefined) ?? {}
+  const a = (args as { idleMinutes?: unknown; reason?: unknown } | undefined) ?? {}
+  // Under memory pressure idle plugin web views go too (plan_054cc6 B12).
+  if (a.reason === 'pressure') {
+    void window.agentTeam?.reclaimIdlePluginWebViews?.(Number(a.idleMinutes))?.catch(() => 0)
+  }
   return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
 })
 // Where a pane sits: its tab group and its parent. Both halves are optional

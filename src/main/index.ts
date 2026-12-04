@@ -5,7 +5,7 @@ import { guardLastWindowClose } from './last-window-close'
 import { join, dirname, basename, isAbsolute, relative, sep } from 'node:path'
 import { writeFile, readFile, mkdir } from 'node:fs/promises'
 import { chmodSync, readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
-import { release as osRelease, tmpdir } from 'node:os'
+import { release as osRelease, tmpdir, totalmem } from 'node:os'
 import { spawn } from 'node:child_process'
 import {
   startBackend,
@@ -207,6 +207,9 @@ import { watchConsoleMessages, watchProcessGone } from './renderer-diagnostics'
 import { PDF_PARTITION } from './channel-pdf'
 import { recordMainFault, setMainLedgerDataDir } from './error-ledger'
 import { createPlansBackendStoppedRelay } from './plansBackendStoppedRelay'
+import { createPluginCrashLoopRelay } from './pluginCrashLoopRelay'
+import { setPluginLimitSettingsReader } from './plugins/pluginLimitSettings'
+import { pluginWebViewRegistry } from './plugins/pluginWebViewHost'
 import { createPluginAgentActionRelay } from './pluginAgentActionRelay'
 import { createPluginStagedCandidateRelay } from './pluginStagedCandidateRelay'
 import { isAppWindowSender, UNTRUSTED_SENDER } from './ipcSender'
@@ -917,6 +920,7 @@ async function createWindow(
   // A Plans notice that found no loaded main window is handed to this one.
   win.webContents.on('did-finish-load', () => plansBackendStoppedRelay.flush(win))
   win.webContents.on('did-finish-load', () => pluginAgentActionRelay.flush(win))
+  win.webContents.on('did-finish-load', () => pluginCrashLoopRelay.flush(win))
   win.webContents.on('did-finish-load', () => flushPluginSecretsNotices(win))
   win.webContents.on('did-finish-load', () => pluginStagedCandidateRelay.flush(win))
   win.on('focus', () => { mainWindow = win })
@@ -1488,8 +1492,17 @@ const nativeBackendStore = new NativeBackendStore(nativeBackendRoot)
 // Plan B1-b: the third-party agent-tool catalog. Created once the installed
 // activation catalog exists (below); until then nothing can change it.
 let agentToolsHost: PluginAgentToolsHost | null = null
+// B13: a native backend that keeps crashing is still restarted; the main
+// window says so, held until one has loaded.
+const pluginCrashLoopRelay = createPluginCrashLoopRelay({ window: () => mainWindow })
+// The plugin limits of Settings → General → Resource limits, read from ui_settings.
+setPluginLimitSettingsReader(readUiSettings)
 const thirdPartyBackends = new ThirdPartyBackendController({
   store: nativeBackendStore,
+  onRepeatedCrashes: (notice) => {
+    warnMain(`[plugin-backend] ${notice.pluginId} keeps crashing; still restarting it`)
+    pluginCrashLoopRelay.notify(notice)
+  },
   // Card K4: a developer folder's consent is bound to the folder and its
   // declared permissions and backend, not to content that changes as the
   // developer works; every other package binds to its exact content.
@@ -3443,6 +3456,14 @@ ipcMain.handle('workspace:new', async (): Promise<NewWorkspaceResult> => {
 })
 
 ipcMain.handle('app:home-dir', () => app.getPath('home'))
+// Physical memory, for what the "auto" limits in Settings → General → Resource limits come to.
+ipcMain.handle('app:total-memory', () => totalmem())
+// Memory auto-reclaim under pressure (plan_054cc6 B12): close plugin web views
+// nobody has used for the idle time and nothing shows. Answers how many closed.
+ipcMain.handle('plugins:web-reclaim-idle', (_event, idleMinutes: unknown) => {
+  if (typeof idleMinutes !== 'number' || !Number.isFinite(idleMinutes) || idleMinutes < 1) return 0
+  return pluginWebViewRegistry().reclaimIdle(idleMinutes * 60_000)
+})
 
 /**
  * Read the current UI theme id from the backend-owned ui_settings.json ('' when
