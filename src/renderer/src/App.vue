@@ -20309,7 +20309,7 @@ backend.on('terminal.exit', (raw) => {
   }
   // Any other non-zero exit of an agent CLI used to look exactly like the user
   // quitting it. Keep the code for the title-bar badge, and record it.
-  pane.exitFault = paneExitFault(ev.exit_code, pane.agentKey, ev.startup_probe?.reason)
+  pane.exitFault = paneExitFault(ev.exit_code, pane.agentKey, shellMissedCli(ev))
   // ssh's own failure code: the SSH pane's banner reconnects only on it.
   if (pane.sshRemote) pane.sshExitCode = typeof ev.exit_code === 'number' ? ev.exit_code : null
   if (pane.exitFault) {

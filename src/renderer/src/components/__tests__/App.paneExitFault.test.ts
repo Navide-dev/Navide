@@ -18,7 +18,7 @@ describe('App.vue terminal.exit — non-zero exits are flagged and recorded', ()
   const handler = block("backend.on('terminal.exit', (raw) => {", "backend.on('terminal.input_blocked'")
 
   it('keeps the exit fault on the pane and records it as an error diagnostic', () => {
-    expect(handler).toContain('pane.exitFault = paneExitFault(ev.exit_code, pane.agentKey, ev.startup_probe?.reason)')
+    expect(handler).toContain('pane.exitFault = paneExitFault(ev.exit_code, pane.agentKey, shellMissedCli(ev))')
     expect(handler).toMatch(/recordDiagnostic\(\{\s*level: 'error',\s*code: 'pane\.exit'/)
   })
 
