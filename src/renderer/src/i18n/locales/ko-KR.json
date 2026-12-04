@@ -3019,7 +3019,7 @@
             }
           },
           "p2": "시스템 수준은 건드리려면 root 권한이 필요하고 Navide는 이를 절대 요청하지 않기 때문에 읽기 전용이에요. 인터페이스뿐 아니라 백엔드에서도 막아요. 특히 데몬은 대개 상태를 <code>State unknown (requires root)</code>로만 표시할 수 있어요. 모든 행을 펼치면 일정 / 명령 / 원본 줄, 또는 레이블 / 범위 / Plist 경로 / 마지막 종료 코드 / 상태가 표시돼요. 제거는 각 행의 ⋯ 메뉴에 있으며, LaunchAgent를 제거하면 <strong>언로드하고 plist를 영구 삭제</strong>하므로 먼저 확인을 요청해요.",
-          "note2": "crontab과 launchd 행에는 <strong>\"지금 실행\"과 \"Finder에서 보기\"가 없고</strong>, 비활성화/활성화와 제거만 있어요. Navide 자체 작업(Navide에서 만들었거나 에이전트가 <code>scheduler_upsert</code>로 만든 것)은 더 많은 걸 할 수 있어요. 스위치와 <em>{runNow}</em>가 있고, 이름을 누르면 <em>{edit}</em>이 열리며 <em>{remove}</em>도 거기 있어요. 실패한 작업에는 <em>{repair}</em>, 만든 pane이 닫힌 작업에는 <em>{adopt}</em>, 곧 스스로 꺼질 에이전트의 주기 작업에는 <em>{keep}</em>, 대상 pane이 사라진 작업에는 <em>{retarget}</em>이 나타나요. <em>{systemTag}</em> 태그가 붙은 작업(자기 진화)은 잠겨 있어요. 목록 위에 <em>{rescan}</em>과 마지막 검색 시간이 있어요.",
+          "note2": "crontab과 launchd 행에는 <strong>\"지금 실행\"과 \"Finder에서 보기\"가 없고</strong>, 비활성화/활성화와 제거만 있어요. Navide 자체 작업(Navide에서 만들었거나 에이전트가 <code>scheduler_upsert</code>로 만든 것)은 더 많은 걸 할 수 있어요. 스위치와 <em>{runNow}</em>가 있고, 이름을 누르면 <em>{edit}</em>이 열리며 <em>{remove}</em>도 거기 있어요. 실패한 작업에는 <em>{repair}</em>, 만든 pane이 닫힌 작업에는 <em>{adopt}</em>, 대상 pane이 사라진 작업에는 <em>{retarget}</em>이 나타나요. <em>{systemTag}</em> 태그가 붙은 작업(자기 진화)은 잠겨 있어요. 목록 위에 <em>{rescan}</em>과 마지막 검색 시간이 있어요.",
           "h4": "UI에서 여는 다른 창",
           "otherTable": {
             "window": "창",

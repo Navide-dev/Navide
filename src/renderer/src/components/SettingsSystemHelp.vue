@@ -276,7 +276,6 @@ const helpVars = computed(() => ({
   edit: t('scheduler.edit'),
   repair: t('scheduler.repair'),
   adopt: t('scheduler.owner.adopt'),
-  keep: t('scheduler.owner.keep'),
   retarget: t('scheduler.retarget'),
   remove: t('scheduler.editor.remove'),
   systemTag: t('scheduler.system.tag'),

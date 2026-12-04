@@ -22,8 +22,10 @@ export type IconTipValue = IconTip | string | null | undefined
 export const ICON_TIP_DELAY_MS = 400
 const TIP_CLASS = 'navide-icon-tip'
 
+// Above every dialog (the highest sits at --z-modal + 400) so a tip shows on
+// buttons inside one, and just under the notification band.
 const STYLE = `
-.${TIP_CLASS}{position:fixed;z-index:2147483000;max-width:min(320px,calc(100vw - 16px));
+.${TIP_CLASS}{position:fixed;z-index:calc(var(--z-toast, 3000) - 1);max-width:min(320px,calc(100vw - 16px));
 padding:5px 8px;border-radius:6px;border:1px solid var(--border-default,#30363d);
 background:var(--bg-overlay,#161b22);color:var(--text-bright,#e6edf3);
 font:12px/1.4 -apple-system,BlinkMacSystemFont,"PingFang TC","Segoe UI",sans-serif;
