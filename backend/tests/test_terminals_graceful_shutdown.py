@@ -65,8 +65,22 @@ def job_holds_tree(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPat
 
 def _force_down(pid: int) -> None:
     """Test cleanup: a session's proc is a Popen on POSIX but a bare
-    pid/poll/wait handle on Windows, which has no kill()."""
-    os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+    pid/poll/wait handle on Windows, which has no kill(). Already gone is
+    fine: Windows answers Access denied, not ProcessLookupError, for a
+    process its Job Object has just ended."""
+    try:
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+@pytest.mark.parametrize("err", [PermissionError(13, "Access is denied"), ProcessLookupError()])
+def test_force_down_ignores_a_process_that_is_already_gone(monkeypatch, err) -> None:
+    def gone(pid: int, sig: int) -> None:
+        raise err
+
+    monkeypatch.setattr(os, "kill", gone)
+    _force_down(12345)
 
 
 async def _noop_emit(event: dict[str, Any]) -> None:
