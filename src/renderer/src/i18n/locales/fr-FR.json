@@ -1396,7 +1396,10 @@
           "summary": "Boucles, relances, attente entre relances et imbrication des sous-pipelines"
         }
       },
-      "no-results": "Aucun paramètre correspondant"
+      "no-results": "Aucun paramètre correspondant",
+      "group-settings": "Paramètres ({n})",
+      "group-pages": "Rubriques ({n})",
+      "path-label": "Emplacement"
     },
     "management": {
       "title": "Gestion des paramètres",
@@ -7736,6 +7739,11 @@
       "command-placeholder": "Laisser vide pour utiliser la valeur par défaut",
       "command-shadows-model": "Avec une commande de lancement, vous écrivez toute la ligne vous-même ; Navide n’y ajoute donc plus rien : le modèle et l’effort ci-dessus, l’option de contournement des autorisations et tout argument propre au pane sont omis. Videz ce champ pour les retrouver.",
       "command-shadows-resume": "Elle ne s’applique en outre qu’à un NOUVEAU pane. La reconstruction d’un pane, ou sa restauration après un redémarrage, doit recréer la commande de reprise selon la syntaxe propre au fournisseur – ces panes démarrent donc avec la commande par défaut, pas avec celle-ci. Navide ne peut pas fusionner les deux : il n’a aucun moyen de savoir où placer un identifiant dans une ligne que vous avez écrite.",
+      "effective-label": "Commande exécutée",
+      "effective-copy": "Copier",
+      "effective-copied": "Copié",
+      "effective-hint": "L’indicateur de contournement suit « {permission} » plus bas. Une commande de lancement saisie au-dessus remplace cette ligne.",
+      "effective-hint-custom": "Votre commande de lancement, exécutée telle quelle.",
       "env-title": "Variables d’environnement",
       "env-col-name": "Variable",
       "env-col-value": "Valeur",
@@ -7745,7 +7753,7 @@
       "env-value-placeholder": "Valeur",
       "env-reserved-chip": "Non transmise",
       "env-reserved-warn": "Navide gère lui-même cette variable ; une valeur définie ici n’atteint donc jamais la CLI. Vous pouvez tout de même l’enregistrer – elle prendra effet le jour où Navide cessera de la gérer.",
-      "reserved-note": "Variables gérées par Navide lui-même et non transmises : {list}",
+      "reserved-summary": "{n} variables gérées par Navide, non transmises à la CLI",
       "restart-note": "Tout cela est figé dans un pane à son démarrage. Toute modification ici concerne les panes lancés ensuite ; un pane déjà en cours conserve ce avec quoi il a démarré jusqu’à ce qu’il soit reconstruit ou restauré."
     },
     "cliPermission": {
@@ -12828,7 +12836,9 @@
       "closed": "fermé",
       "color": "Couleur",
       "command": "Commande de lancement",
-      "empty": "Aucun agent pour l’instant. Ajoutez-en un depuis le bloc Agents du menu ＋.",
+      "empty": "Installez Hermes Agent ou OpenClaw, puis ajoutez-en un depuis le bloc Agents du menu ＋. Il apparaîtra ici.",
+      "empty-title": "Aucun agent permanent pour l’instant",
+      "empty-action": "Installer depuis Agents CLI",
       "flags": "Modèle et options",
       "flags-note": "Les variables d’environnement et l’interrupteur de permissions sont partagés avec la page Agents CLI. L’agent garde ses propres clés.",
       "go-channels": "Ouvrir Paramètres → Canaux",

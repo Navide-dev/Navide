@@ -1396,7 +1396,10 @@
           "summary": "Schleifen, Wiederholungen, Wartezeit und Verschachtelung von Unter-Pipelines"
         }
       },
-      "no-results": "Keine passenden Einstellungen"
+      "no-results": "Keine passenden Einstellungen",
+      "group-settings": "Einstellungen ({n})",
+      "group-pages": "Seiten ({n})",
+      "path-label": "Aktueller Ort"
     },
     "management": {
       "title": "Einstellungsverwaltung",
@@ -7736,6 +7739,11 @@
       "command-placeholder": "Leer lassen, um den Standard zu verwenden",
       "command-shadows-model": "Mit einem Startbefehl schreiben Sie die gesamte Zeile selbst, daher ergänzt Navide nichts mehr: Modell und Aufwand oben, das Flag zum Umgehen der Berechtigungen und jedes bereichsspezifische Argument entfallen. Leeren Sie dieses Feld, um sie zurückzubekommen.",
       "command-shadows-resume": "Er gilt außerdem nur für einen NEUEN Bereich. Beim Neuaufbau eines Bereichs oder beim Wiederherstellen nach einem Neustart muss der Fortsetzungsbefehl aus der Syntax des Herstellers neu gebildet werden – diese Bereiche starten daher mit dem Standardbefehl, nicht mit diesem. Navide kann beides nicht zusammenführen: Es kann nicht wissen, wohin eine ID in einer von Ihnen geschriebenen Zeile gehört.",
+      "effective-label": "Wird ausgeführt als",
+      "effective-copy": "Kopieren",
+      "effective-copied": "Kopiert",
+      "effective-hint": "Das Umgehungs-Flag folgt „{permission}“ weiter unten. Ein oben eingetragener Startbefehl ersetzt diese Zeile.",
+      "effective-hint-custom": "Ihr Startbefehl, genau so ausgeführt, wie er dasteht.",
       "env-title": "Umgebungsvariablen",
       "env-col-name": "Variable",
       "env-col-value": "Wert",
@@ -7745,7 +7753,7 @@
       "env-value-placeholder": "Wert",
       "env-reserved-chip": "Wird nicht weitergegeben",
       "env-reserved-warn": "Navide verwaltet diese Variable selbst, daher erreicht ein hier gesetzter Wert die CLI nie. Sie können ihn trotzdem speichern – er wirkt ab dem Tag, an dem Navide sie nicht mehr verwaltet.",
-      "reserved-note": "Variablen, die Navide selbst verwaltet und nicht weitergibt: {list}",
+      "reserved-summary": "{n} Variablen, die Navide selbst verwaltet und nicht an die CLI weitergibt",
       "restart-note": "All dies wird beim Start eines Bereichs festgelegt. Änderungen hier wirken sich auf danach gestartete Bereiche aus; ein bereits laufender Bereich behält seine Startwerte, bis er neu aufgebaut oder wiederhergestellt wird."
     },
     "cliPermission": {
@@ -12828,7 +12836,9 @@
       "closed": "geschlossen",
       "color": "Farbe",
       "command": "Startbefehl",
-      "empty": "Noch keine Agenten. Über den Agenten-Block im ＋-Menü hinzufügen.",
+      "empty": "Installieren Sie Hermes Agent oder OpenClaw und fügen Sie dann einen über den Agenten-Block im ＋-Menü hinzu. Er erscheint dann hier.",
+      "empty-title": "Noch keine dauerhaften Agenten",
+      "empty-action": "Unter CLI-Agents installieren",
       "flags": "Modell und Flags",
       "flags-note": "Umgebungsvariablen und der Berechtigungsschalter werden mit der Seite CLI-Agents geteilt. Der Agent verwaltet seine Schlüssel selbst.",
       "go-channels": "Einstellungen → Kanäle öffnen",

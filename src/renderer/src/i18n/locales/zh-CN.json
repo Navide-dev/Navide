@@ -1396,7 +1396,10 @@
           "summary": "循环、重试、重试等待与子流程层数"
         }
       },
-      "no-results": "找不到相符设置"
+      "no-results": "找不到相符设置",
+      "group-settings": "设置项（{n}）",
+      "group-pages": "页面（{n}）",
+      "path-label": "所在位置"
     },
     "management": {
       "title": "设置管理",
@@ -7736,6 +7739,11 @@
       "command-placeholder": "留空＝使用默认",
       "command-shadows-model": "设了启动指令，就等于整条命令由你自己写，Navide 不会再往里面加东西：上面的模型与 effort、权限略过旗标、以及各分格专属参数全都不会加上去。清空这一栏即可恢复。",
       "command-shadows-resume": "另外它只对“新开的分格”生效。对分格按 rebuild、或重启后还原分格，都必须依该厂商的语法重组 resume 指令，所以那些分格会用默认指令启动，不会用这一条。Navide 无法把两者合并：它无从得知 session id 该插进你写的这条指令的哪个位置。",
+      "effective-label": "实际会执行",
+      "effective-copy": "复制",
+      "effective-copied": "已复制",
+      "effective-hint": "略过权限的标志跟着下方「{permission}」走；上面填了启动命令，就改跑你写的那一行。",
+      "effective-hint-custom": "这是你写的启动命令，会原样执行。",
       "env-title": "环境变量",
       "env-col-name": "变量",
       "env-col-value": "值",
@@ -7745,7 +7753,7 @@
       "env-value-placeholder": "值",
       "env-reserved-chip": "不会传进去",
       "env-reserved-warn": "这个变量由 Navide 自己管理，所以在这里设的值不会进到 CLI。你仍然可以存起来——哪天 Navide 不再管它，它就会开始生效。",
-      "reserved-note": "由 Navide 自己管理、不会传进 CLI 的变量：{list}",
+      "reserved-summary": "Navide 自己管理的变量 {n} 个，不会传进 CLI",
       "restart-note": "以上全部都是在分格启动当下定案的。这里的改动只影响之后开的分格；已经在跑的分格会维持启动时的设置，直到它被 rebuild 或还原。"
     },
     "cliPermission": {
@@ -12828,7 +12836,9 @@
       "closed": "已关闭",
       "color": "代表色",
       "command": "启动命令",
-      "empty": "还没有 Agent。从＋菜单的 Agent 区新增。",
+      "empty": "装好 Hermes Agent 或 OpenClaw 后，从＋菜单的 Agent 区新增，就会出现在这里。",
+      "empty-title": "还没有常驻型 Agent",
+      "empty-action": "到 CLI 代理安装",
       "flags": "模型与标志",
       "flags-note": "环境变量与权限开关和“CLI 代理”页共用；Agent 的密钥由它自己保管。",
       "go-channels": "前往“设置 → 聊天室”",

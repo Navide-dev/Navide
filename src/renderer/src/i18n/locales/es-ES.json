@@ -1396,7 +1396,10 @@
           "summary": "Bucles, reintentos, espera entre reintentos y anidación de sub-pipelines"
         }
       },
-      "no-results": "No hay ajustes que coincidan"
+      "no-results": "No hay ajustes que coincidan",
+      "group-settings": "Ajustes ({n})",
+      "group-pages": "Páginas ({n})",
+      "path-label": "Ubicación"
     },
     "management": {
       "title": "Gestión de ajustes",
@@ -7736,6 +7739,11 @@
       "command-placeholder": "Déjalo vacío para usar el predeterminado",
       "command-shadows-model": "Un comando de inicio significa que escribes la línea completa, así que Navide deja de añadirle cosas: el modelo y el esfuerzo de arriba, la opción para omitir permisos y cualquier argumento por pane quedan fuera. Vacía este campo para recuperarlos.",
       "command-shadows-resume": "Además, solo se aplica a un pane NUEVO. Reconstruir un pane, o restaurarlo tras un reinicio, obliga a reconstruir el comando de reanudación con la sintaxis propia del proveedor, así que esos panes se inician con el comando predeterminado, no con este. Navide no puede combinar los dos: no tiene forma de saber dónde va un id dentro de una línea que escribiste tú.",
+      "effective-label": "Se ejecuta como",
+      "effective-copy": "Copiar",
+      "effective-copied": "Copiado",
+      "effective-hint": "La opción de omitir permisos sigue a «{permission}», más abajo. Un comando de inicio escrito arriba sustituye esta línea.",
+      "effective-hint-custom": "Tu comando de inicio, ejecutado tal cual.",
       "env-title": "Variables de entorno",
       "env-col-name": "Variable",
       "env-col-value": "Valor",
@@ -7745,7 +7753,7 @@
       "env-value-placeholder": "Valor",
       "env-reserved-chip": "No se transmite",
       "env-reserved-warn": "Navide gestiona esta variable por sí mismo, así que un valor definido aquí nunca llega a la CLI. Puedes guardarlo igualmente: empezará a funcionar el día en que Navide deje de gestionarla.",
-      "reserved-note": "Variables que Navide gestiona por sí mismo y no transmite: {list}",
+      "reserved-summary": "{n} variables que gestiona Navide y no se pasan a la CLI",
       "restart-note": "Todo esto queda fijado en un pane al iniciarse. Cambiar algo aquí afecta a los panes que se creen después; un pane que ya está en ejecución conserva lo que tenía al iniciarse hasta que se reconstruya o restaure."
     },
     "cliPermission": {
@@ -12828,7 +12836,9 @@
       "closed": "cerrado",
       "color": "Color",
       "command": "Comando de inicio",
-      "empty": "Aún no hay agentes. Añade uno desde el bloque de agentes del menú ＋.",
+      "empty": "Instala Hermes Agent u OpenClaw y añade uno desde el bloque de agentes del menú ＋. Aparecerá aquí.",
+      "empty-title": "Aún no hay agentes permanentes",
+      "empty-action": "Instalar desde Agents de CLI",
       "flags": "Modelo y opciones",
       "flags-note": "Las variables de entorno y el interruptor de permisos se comparten con la página Agents de CLI. El agente guarda sus propias claves.",
       "go-channels": "Abrir Ajustes → Channels",

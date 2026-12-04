@@ -8,6 +8,7 @@ import { formatChannelIdentity } from '../../lib/channelIdentity'
 import { describeSchedule, type SchedulerJob } from '../../lib/schedulerJobs'
 import { paneStatusLabelText } from '../../lib/paneStatusLabel'
 import { revealPath } from '../../composables/hostShell'
+import SettingsEmptyState from './SettingsEmptyState.vue'
 import {
   AGENT_COLORS,
   AGENT_COLOR_HEX,
@@ -139,7 +140,18 @@ const spec = computed(() => AGENT_SPECS.find((s) => s.agentKey === selected.valu
 <template>
   <div class="agents-pane" data-testid="agents-settings">
     <p class="s-page-intro">{{ t('agentPane.settings.intro') }}</p>
-    <div v-if="!agents.length" class="ag-empty" data-testid="agents-empty">{{ t('agentPane.settings.empty') }}</div>
+    <SettingsEmptyState
+      v-if="!agents.length"
+      class="ag-empty"
+      data-testid="agents-empty"
+      :title="t('agentPane.settings.empty-title')"
+      :message="t('agentPane.settings.empty')"
+    >
+      <template #icon>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="6" r="3"/><path d="M3 13.5c.8-2.2 2.7-3.3 5-3.3s4.2 1.1 5 3.3"/><path d="M12.2 2.2l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5Z"/></svg>
+      </template>
+      <button type="button" class="nv-btn nv-btn--primary" data-testid="agents-empty-install" @click="emit('go-tab', 'cliAgents')">{{ t('agentPane.settings.empty-action') }}</button>
+    </SettingsEmptyState>
     <div v-else class="ag-layout">
       <nav class="ag-list" :aria-label="t('agentPane.settings.list')">
         <div class="ag-list-title">{{ t('agentPane.settings.list') }}</div>
@@ -274,7 +286,7 @@ const spec = computed(() => AGENT_SPECS.find((s) => s.agentKey === selected.valu
 
 <style scoped>
 .agents-pane { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.ag-empty { color: var(--text-secondary); padding: 24px 0; }
+.ag-empty { margin-top: 8px; padding: 40px 16px; }
 .ag-layout { display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); gap: 16px; min-width: 0; }
 .ag-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ag-list-title { font-weight: 600; margin-bottom: 2px; }

@@ -1396,7 +1396,10 @@
           "summary": "Loops, retries, retry wait and sub-pipeline nesting"
         }
       },
-      "no-results": "No matching settings"
+      "no-results": "No matching settings",
+      "group-settings": "Settings ({n})",
+      "group-pages": "Pages ({n})",
+      "path-label": "Location"
     },
     "management": {
       "title": "Settings management",
@@ -7736,6 +7739,11 @@
       "command-placeholder": "Leave empty to use the default",
       "command-shadows-model": "A launch command means you are writing the whole line, so Navide stops adding to it: the model and effort above, the permission-bypass flag and any per-pane argument are all left off. Clear this field to get them back.",
       "command-shadows-resume": "It also applies to a FRESH pane only. Rebuilding a pane, or restoring one after a restart, has to rebuild the resume command from the vendor's own syntax — so those panes launch on the default command, not this one. Navide cannot merge the two: it has no way to know where an id belongs inside a line you wrote.",
+      "effective-label": "Runs as",
+      "effective-copy": "Copy",
+      "effective-copied": "Copied",
+      "effective-hint": "The bypass flag follows {permission} below. A launch command typed above replaces this line.",
+      "effective-hint-custom": "Your launch command, run exactly as written.",
       "env-title": "Environment variables",
       "env-col-name": "Variable",
       "env-col-value": "Value",
@@ -7745,7 +7753,7 @@
       "env-value-placeholder": "Value",
       "env-reserved-chip": "Not passed through",
       "env-reserved-warn": "Navide manages this variable itself, so a value set here never reaches the CLI. You can still save it — it starts working the day Navide stops managing it.",
-      "reserved-note": "Variables Navide manages itself and will not pass through: {list}",
+      "reserved-summary": "{n} variables Navide manages itself, not passed to the CLI",
       "restart-note": "All of this is fixed into a pane when it starts. Changing anything here affects panes spawned afterwards; a pane already running keeps what it started with until it is rebuilt or restored."
     },
     "cliPermission": {
@@ -12828,7 +12836,9 @@
       "closed": "closed",
       "color": "Colour",
       "command": "Launch command",
-      "empty": "No agents yet. Add one from the Agents block of the ＋ menu.",
+      "empty": "Install Hermes Agent or OpenClaw, then add one from the Agents block of the ＋ menu. It shows up here.",
+      "empty-title": "No long-lived agents yet",
+      "empty-action": "Install from CLI Agents",
       "flags": "Model and flags",
       "flags-note": "Environment variables and the permission switch are shared with the CLI Agents page. The agent keeps its own keys.",
       "go-channels": "Open Settings → Channels",

@@ -1396,7 +1396,10 @@
           "summary": "루프, 재시도, 재시도 대기, 하위 파이프라인 깊이"
         }
       },
-      "no-results": "일치하는 설정이 없어요"
+      "no-results": "일치하는 설정이 없어요",
+      "group-settings": "설정 항목 ({n})",
+      "group-pages": "페이지 ({n})",
+      "path-label": "현재 위치"
     },
     "management": {
       "title": "설정 관리",
@@ -7736,6 +7739,11 @@
       "command-placeholder": "비워 두면 기본값을 써요",
       "command-shadows-model": "실행 명령을 지정하면 한 줄 전체를 직접 쓰는 것이라 Navide가 더 이상 덧붙이지 않아요. 위의 모델과 effort, 권한 우회 플래그, pane별 인수가 모두 빠져요. 다시 쓰려면 이 필드를 비우세요.",
       "command-shadows-resume": "또한 새 pane에만 적용돼요. pane을 다시 빌드하거나 재시작 후 복원할 때는 공급업체 자체 문법으로 재개 명령을 다시 만들어야 해서, 그런 pane은 이 명령이 아니라 기본 명령으로 실행돼요. 직접 쓴 줄 안에서 id가 어디에 들어가야 하는지 알 방법이 없어서 Navide가 둘을 합칠 수 없어요.",
+      "effective-label": "실제 실행 명령",
+      "effective-copy": "복사",
+      "effective-copied": "복사됨",
+      "effective-hint": "권한 우회 플래그는 아래 「{permission}」 설정을 따릅니다. 위에 시작 명령을 입력하면 이 줄 대신 그 명령이 실행됩니다.",
+      "effective-hint-custom": "입력한 시작 명령이 그대로 실행됩니다.",
       "env-title": "환경 변수",
       "env-col-name": "변수",
       "env-col-value": "값",
@@ -7745,7 +7753,7 @@
       "env-value-placeholder": "값",
       "env-reserved-chip": "전달 안 됨",
       "env-reserved-warn": "이 변수는 Navide가 직접 관리해서 여기서 설정한 값은 CLI에 전달되지 않아요. 그래도 저장할 수는 있으며, Navide가 관리를 멈추는 날부터 적용돼요.",
-      "reserved-note": "Navide가 직접 관리하며 전달하지 않는 변수: {list}",
+      "reserved-summary": "Navide가 직접 관리하는 변수 {n}개 (CLI에 전달되지 않음)",
       "restart-note": "이 설정은 모두 pane이 시작될 때 고정돼요. 여기서 바꾼 내용은 이후에 생성되는 pane에 적용되고, 이미 실행 중인 pane은 다시 빌드하거나 복원할 때까지 시작할 때의 설정을 유지해요."
     },
     "cliPermission": {
@@ -12828,7 +12836,9 @@
       "closed": "닫힘",
       "color": "색상",
       "command": "실행 명령",
-      "empty": "아직 Agent가 없습니다. ＋ 메뉴의 Agent 영역에서 추가하세요.",
+      "empty": "Hermes Agent나 OpenClaw를 설치한 뒤 ＋ 메뉴의 Agent 영역에서 추가하면 여기에 표시됩니다.",
+      "empty-title": "아직 상주형 Agent가 없습니다",
+      "empty-action": "CLI Agent에서 설치",
       "flags": "모델과 플래그",
       "flags-note": "환경 변수와 권한 스위치는 CLI Agent 페이지와 공유합니다. Agent의 키는 Agent가 직접 관리합니다.",
       "go-channels": "설정 → 채널 열기",
