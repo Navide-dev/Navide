@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
 import errno
 import functools
 import hashlib
@@ -5035,6 +5036,76 @@ def _drain_probe_pipe(stream: Any, sink: list[str]) -> None:
         pass
 
 
+#: Descendants a failed tree kill left running during one probe, as
+#: (pid, create_time): every attempt of a retried probe can add more. Set by
+#: _probe_agent_cli_for_spawn for the length of one probe and handed to
+#: _reap_probe_survivors when it ends.
+_probe_survivors: contextvars.ContextVar[list[tuple[int, float]] | None] = contextvars.ContextVar(
+    "probe_survivors", default=None
+)
+
+
+def _note_probe_survivors(pid: int) -> None:
+    """Record the probe's descendants while its root still links them.
+
+    Called once the tree kill has failed and before the root is killed
+    directly: after that the descendants are reparented and nothing ties
+    them to this probe any more. The creation time keeps a recycled pid
+    from being taken for one of them later."""
+    survivors = _probe_survivors.get()
+    if survivors is None:
+        return
+    import psutil
+
+    try:
+        children = psutil.Process(pid).children(recursive=True)
+    except psutil.Error:
+        return
+    for child in children:
+        try:
+            survivors.append((child.pid, child.create_time()))
+        except psutil.Error:
+            pass
+
+
+def _kill_probe_survivor(process: Any) -> None:
+    process.kill()
+
+
+def _reap_probe_survivors(survivors: list[tuple[int, float]]) -> None:
+    """Kill what the probe's failed tree kills left behind, once, after the
+    probe has returned. Runs on its own thread: the spawn never waits for it.
+    A process still running after this is logged with its masked command."""
+    import psutil
+
+    from .cli_risk_store import redact_command
+
+    targets = []
+    for pid, created in survivors:
+        try:
+            process = psutil.Process(pid)
+            if process.create_time() != created:
+                continue  # gone, and the pid now belongs to someone else
+        except psutil.Error:
+            continue
+        try:
+            _kill_probe_survivor(process)
+        except (psutil.Error, OSError):
+            pass
+        targets.append(process)
+    _gone, alive = psutil.wait_procs(targets, timeout=_SPAWN_PROBE_CLEANUP_TIMEOUT_S)
+    for process in alive:
+        try:
+            command = " ".join(process.cmdline())
+        except psutil.Error:
+            command = "?"
+        log.warning(
+            "startup probe left pid %s running after its final cleanup: %s",
+            process.pid,
+            redact_command(command),
+        )
+
+
 def _kill_probe_process(proc: subprocess.Popen[str]) -> None:
     """Kill the probe and its descendants, then reap it — every step bounded.
 
@@ -5054,6 +5125,7 @@ def _kill_probe_process(proc: subprocess.Popen[str]) -> None:
             proc.pid,
             err,
         )
+        _note_probe_survivors(proc.pid)
         try:
             proc.kill()
         except OSError as kill_err:
@@ -5248,6 +5320,28 @@ def _program_lookup_inconclusive(dep: Any, names: "tuple[str, ...]") -> bool:
 
 
 def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) -> dict[str, Any] | None:
+    """Resolve and smoke-test an agent CLI before allocating its PTY.
+
+    Whatever the attempts' failed tree kills left running is killed once more
+    when the probe ends, succeeded or not, on a thread of its own so the
+    spawn is not held up by it (see _reap_probe_survivors).
+    """
+    survivors: list[tuple[int, float]] = []
+    token = _probe_survivors.set(survivors)
+    try:
+        return _probe_agent_cli_attempts(agent_key, requested_command)
+    finally:
+        _probe_survivors.reset(token)
+        if survivors:
+            threading.Thread(
+                target=_reap_probe_survivors,
+                args=(survivors,),
+                name="spawn-probe-reaper",
+                daemon=True,
+            ).start()
+
+
+def _probe_agent_cli_attempts(agent_key: str, requested_command: Any = None) -> dict[str, Any] | None:
     """Resolve and smoke-test an agent CLI before allocating its PTY.
 
     Environmental/transient failures (timeout, exec error) DEGRADE to a warning
