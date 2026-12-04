@@ -8119,13 +8119,11 @@
       "all-off-restart": "Pane đang chạy giữ kênh mà nó khởi động cùng cho đến khi được khởi động lại."
     },
     "scheduler": {
-      "hint": "Số lần mỗi ngày các tác vụ theo lịch được chạy. Giá trị mặc định là giá trị Navide vẫn luôn dùng.",
+      "hint": "Số lần tối đa mỗi ngày các tác vụ đã lên lịch được chạy. Mặc định không giới hạn.",
       "per-job": "Số lần chạy mỗi ngày cho mỗi tác vụ",
       "per-job-hint": "Áp dụng cho tác vụ không tự đặt số lần mỗi ngày.",
       "agent-job": "Số lần chạy mỗi ngày cho mỗi tác vụ của agent",
       "agent-job-hint": "Số lần tối đa một tác vụ do agent tạo được chạy trong một ngày.",
-      "agent-total": "Tổng số lần chạy mỗi ngày của các tác vụ agent",
-      "agent-total-hint": "Cộng dồn mọi tác vụ do agent tạo. Lần chạy mà CLI đích đã hết hạn mức vẫn bị bỏ qua.",
       "no-cap": "Không đặt mức trần",
       "save-failed": "Không lưu được cài đặt lịch chạy"
     },
@@ -9816,6 +9814,7 @@
       "missed": "Đã bỏ qua: lỡ khung giờ",
       "interrupted": "Đã bỏ qua: bị gián đoạn",
       "budget_global": "Đã bỏ qua: tổng số lần chạy trong ngày của agent đã hết",
+      "runaway": "Tạm dừng: được kích hoạt nhiều hơn hẳn so với lịch, sẽ tự chạy lại sau ít phút",
       "deferred_resource": "Đã hoãn: bộ nhớ ở mức nguy cấp, sẽ chạy khi hồi phục",
       "expired": "Đã hết hạn: tác vụ của agent không được gia hạn trong 7 ngày",
       "unknown": "Đã bỏ qua",
@@ -9894,9 +9893,8 @@
       "updated-by": "Thay đổi gần nhất bởi {name}"
     },
     "limit": {
-      "meter": "Tác vụ agent đang bật {n}/{max} · lần chạy hôm nay {runs}/{runsMax}",
-      "enabled-full": "Agent đã chạm giới hạn số tác vụ được bật ({n}/{max}) và không thêm hay bật thêm được; tác vụ của riêng bạn không bị ảnh hưởng",
-      "runs-full": "Tác vụ của agent đã dùng hết số lần chạy hôm nay ({runs}/{max}); các khung còn lại bị bỏ qua đến ngày mai"
+      "meter": "Tác vụ agent đang bật {n}/{max}",
+      "enabled-full": "Agent đã chạm giới hạn số tác vụ được bật ({n}/{max}) và không thêm hay bật thêm được; tác vụ của riêng bạn không bị ảnh hưởng"
     }
   },
   "turn-stats": {

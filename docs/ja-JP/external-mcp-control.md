@@ -756,14 +756,14 @@ CLI Pane への定時メッセージ。この 6 つの Tool は、スケジュ�
 job はすぐにパネルにも表示されます —— 変更のたびに `scheduler.changed` がブロードキャスト
 されます。job は **Navide の実行中にだけ** 発火します。App を閉じていた間に逃したスロットは、
 次回起動時に一度だけ実行される（`catch_up: "once"`、既定）か、破棄されます（`"skip"`）。
-無人実行はクォータを消費します：各 job は 1 日 `max_runs_per_day` 回（job 自身の policy の値、なければユーザーの設定。既定 24）までで、
+無人実行はクォータを消費します：各 job は 1 日 `max_runs_per_day` 回（job 自身の policy の値、なければユーザーの設定。既定は無制限）までで、
 失敗時は 30s → 1m → 5m → 15m → 60m でバックオフします。
 この 1 日の回数と下表の agent の 2 つの実行回数（288 と 300）は、ユーザーが「設定 → スケジュール」で変更でき、無制限にもできます。
 `scheduler_list` の `limits` が現在の値を返します（無制限なら `null`）。
 
 | Tool | パラメータ | 内容 |
 |---|---|---|
-| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 変更できない job も含めてすべてを返します。各 job には `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}`、`{kind: "external"}` のいずれか。agent の定期 job には `expires_at` も付きます）、`updated_by`、`owner_gone`（作成した Pane が閉じられた）、`editable`（変更できるか）が付きます。`limits` は `{agent_enabled_per_owner, agent_enabled_total, agent_enabled, agent_min_every_ms, agent_max_runs_per_day, agent_runs_per_day, agent_runs_today, agent_expire_ms, agent_once_keep_ms, yours_enabled}` |
+| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 変更できない job も含めてすべてを返します。各 job には `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}`、`{kind: "external"}` のいずれか。agent の定期 job には `expires_at` も付きます）、`updated_by`、`owner_gone`（作成した Pane が閉じられた）、`editable`（変更できるか）が付きます。`limits` は `{agent_enabled_per_owner, agent_enabled_total, agent_enabled, agent_min_every_ms, agent_max_runs_per_day, agent_expire_ms, agent_once_keep_ms, yours_enabled}` |
 | `scheduler_upsert` | `job` | job を作成（`id` なし）または更新（`id` あり）。`{ok, job}` を返し、定義が不正なら `{ok: false, error}`。更新時は変える項目だけを送れば済みます：送らなかった項目は保存済みの値のまま、`policy` はキーごとにマージ、送った `action` は丸ごと検証されます。`schedule` は `{kind: "every", every_ms, anchor_ms?}`、`{kind: "daily", at: "HH:MM", tz}`、`{kind: "weekly", days: [1..7], at, tz}`、`{kind: "once", at_ms}` のいずれか。`{kind: "once", in_ms}` も受け付け、保存時に `at_ms = now + in_ms` に換算します（現在より 1 分以上前、または 10 年より先は不可）。once job は一度だけ実行され、結果にかかわらずその後自動で無効になります。「1 時間後に起こして」は `every` ではなく `{kind: "once", in_ms: 3600000}` です。`action` は `{kind: "message", workspace, pane_id?, pane_name?, text}`、または `{kind: "pipeline_start", workspace, pipeline_id | pipeline_name, task}` です。後者は `pipeline_start` と同じ方法で Pipeline の実行を開始し、実行のたびに CLI Pane を開いてクォータを消費します。Pipeline は job の保存時に確認され（存在しないもの、または名前が複数に一致するものはその時点で `error_code: "pipeline_not_found"` で拒否されます）、実行ごとに改めて解決されます。ウィンドウは決して開きません。Workspace を開いているウィンドウが無い、Pipeline が見つからない・曖昧、またはウィンドウが開始を拒否した場合、その回はスキップではなくエラー（reason `no_window`、`pipeline_not_found` など）になります。`policy` は省略可能な `{catch_up, max_runs_per_day, timeout_s}`。Pane からの呼び出しでは `workspace` の既定は自分の Workspace で、Pane を指定しない action は呼び出し元自身の Pane が対象になります。対象にできるのは自分の Workspace の Pane だけです。更新できるのは自分が作成した job だけです |
 | `scheduler_remove` | `id` | 自分が作成した job とその実行履歴を削除 |
 | `scheduler_set_enabled` | `id`、`enabled` | 一時停止または再開。再開時は過ぎたスロットを実行せず、次のスロットを待ちます。時刻を過ぎた once job は再開できず `{ok: false, error}` を返すので、新しい時刻を設定してください。自分が作成した job のみ。再開は有効 job の上限に数えられます |
@@ -774,7 +774,7 @@ job はすぐにパネルにも表示されます —— 変更のたびに `sch
 先に開かれ、作業中の Pane には通常どおりキューされます。`pane_id` は 1 つの Pane を固定し、
 その Pane がもう存在しなければ実行は `target_gone` としてスキップされ、同名の別 Pane に
 送られることはありません。その他のスキップ理由 —— `no_window`、`busy`（この job の前回の
-メッセージがまだキューにある）、`budget`、および後述の `budget_global` と `expired` —— は
+メッセージがまだキューにある）、`budget`、および後述の `runaway` と `expired` —— は
 エラーではなく、バックオフも起きません。
 
 **所有権。** 各 job には作成者（`owner`）と最終変更者（`updated_by`）が記録されます。Navide の
@@ -795,8 +795,11 @@ Pane は引き継ぎません。パネルには「自分のものにする」が
 |---|---|---|
 | agent ごとの有効な job | 10 | 追加や有効化は拒否（`limit: "per_owner_enabled"`） |
 | agent 全体の有効な job | 100 | 追加や有効化は拒否（`limit: "global_enabled"`）。ユーザーの job は数えません |
-| 最短間隔 | `every_ms` ≥ 300000（5 分）、`max_runs_per_day` ≤ 288 | 保存は拒否（`limit: "min_every_ms"` または `"max_runs_per_day"`） |
-| agent の job 全体の 1 日の実行回数 | 300（ローカルの日付単位） | 予定のスロットは `budget_global` としてスキップ。agent の `run_now` は拒否され（`limit: "agent_runs_per_day"`）、`run_now` も合計に数えられます。job を削除してもリセットされません |
+| 最短間隔 | `every_ms` ≥ 300000（5 分） | 保存は拒否（`limit: "min_every_ms"`） |
+| agent の job 1 つの 1 日の実行回数 | ユーザーが「設定 → スケジュール」で設定しない限り無制限 | それより大きい `max_runs_per_day` の保存は拒否（`limit: "max_runs_per_day"`） |
+| 暴走検知 | 10 分間に max(10, 3 × 予定回数) 回以上起動 | その job だけを 30 分保留（スキップ理由 `runaway`）し、作成した Pane に通知。agent によるその job の `run_now` は拒否（`limit: "runaway"`）。他の job はそのまま動きます |
+
+job をまたいだ 1 日の合計はありません。1 つの job の問題で他の job が止まることはありません。
 
 上限を超えると `{ok: false, code: "SCHEDULER_LIMIT", limit, max, used, error}` を返します。
 `max` は境界値です（`min_every_ms` では最小値）。agent の定期 job は、所有者が最後に保存・有効化

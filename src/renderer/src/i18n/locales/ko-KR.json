@@ -8119,13 +8119,11 @@
       "all-off-restart": "이미 실행 중인 pane은 다시 시작할 때까지 처음 시작한 채널을 유지해요."
     },
     "scheduler": {
-      "hint": "예약 작업이 하루에 몇 번 실행되는지 정합니다. 기본값은 Navide가 지금까지 사용해 온 값입니다.",
+      "hint": "예약된 작업을 하루에 몇 번까지 실행할지 정합니다. 기본값은 제한 없음입니다.",
       "per-job": "작업별 하루 실행 횟수",
       "per-job-hint": "하루 횟수를 따로 정하지 않은 작업에 적용됩니다.",
       "agent-job": "agent 작업 하나의 하루 실행 횟수",
       "agent-job-hint": "agent가 만든 작업 하나가 하루에 실행되는 최대 횟수입니다.",
-      "agent-total": "agent 작업 전체의 하루 실행 횟수",
-      "agent-total-hint": "agent가 만든 모든 작업의 합계입니다. 대상 CLI의 할당량이 소진된 회차는 계속 건너뜁니다.",
       "no-cap": "제한 없음",
       "save-failed": "예약 설정을 저장하지 못했습니다"
     },
@@ -9816,6 +9814,7 @@
       "missed": "건너뜀: 시간 놓침",
       "interrupted": "건너뜀: 중단됨",
       "budget_global": "건너뜀: agent 일일 총량 소진",
+      "runaway": "일시 중지: 예약보다 훨씬 자주 실행되어 잠시 후 자동으로 다시 실행됩니다",
       "deferred_resource": "리소스로 연기됨: 메모리 부족, 회복되면 실행",
       "expired": "만료됨: agent 작업이 7일 동안 갱신되지 않음",
       "unknown": "건너뜀",
@@ -9894,9 +9893,8 @@
       "updated-by": "마지막 변경: {name}"
     },
     "limit": {
-      "meter": "agent 작업 사용 중 {n}/{max} · 오늘 실행 {runs}/{runsMax}",
-      "enabled-full": "agent가 사용 중인 작업 한도({n}/{max})에 도달해 더 추가하거나 사용 설정할 수 없어요. 내 작업에는 영향이 없어요",
-      "runs-full": "agent 작업이 오늘 실행 횟수({runs}/{max})를 모두 썼어요. 남은 일정은 내일까지 건너뛰어요"
+      "meter": "agent 작업 사용 중 {n}/{max}",
+      "enabled-full": "agent가 사용 중인 작업 한도({n}/{max})에 도달해 더 추가하거나 사용 설정할 수 없어요. 내 작업에는 영향이 없어요"
     }
   },
   "turn-stats": {

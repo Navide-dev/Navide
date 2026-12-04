@@ -172,7 +172,7 @@ async def test_system_put_toggles_and_keeps_the_id(env) -> None:
     assert len((await env.service.list())["jobs"]) == 1
 
 
-async def test_system_job_never_expires_and_does_not_spend_agent_runs(env) -> None:
+async def test_system_job_never_expires(env) -> None:
     job = await put_system(env)
     # Far past the agent expiry: the sweep leaves it enabled.
     later = NOW_S + (sched_mod.AGENT_EXPIRE_MS / 1000) * 3
@@ -189,7 +189,6 @@ async def test_system_job_never_expires_and_does_not_spend_agent_runs(env) -> No
     await task
     assert env.bridge.evolve == [(env.ws, True)]
     assert env.bridge.messages == []
-    assert await env.service.store.usage(sched_mod._usage_day(int(later * 1000))) == 0  # noqa: SLF001
 
 
 async def test_a_due_evolve_job_fires_through_deliver_evolve(env) -> None:

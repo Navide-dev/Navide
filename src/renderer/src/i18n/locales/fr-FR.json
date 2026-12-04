@@ -8119,13 +8119,11 @@
       "all-off-restart": "Un pane déjà en cours garde le canal avec lequel il a démarré jusqu’à son redémarrage."
     },
     "scheduler": {
-      "hint": "Combien de fois par jour les tâches planifiées s’exécutent. Les valeurs par défaut sont celles que Navide a toujours utilisées.",
+      "hint": "Nombre maximal d’exécutions par jour des tâches planifiées. Aucune limite par défaut.",
       "per-job": "Exécutions par jour et par tâche",
       "per-job-hint": "Pour les tâches qui ne fixent pas leur propre nombre quotidien.",
       "agent-job": "Exécutions par jour par tâche d’agent",
       "agent-job-hint": "Le nombre maximal d’exécutions par jour d’une tâche créée par un agent.",
-      "agent-total": "Exécutions par jour pour l’ensemble des tâches d’agents",
-      "agent-total-hint": "Toutes les tâches créées par des agents, additionnées. Une exécution dont la CLI cible n’a plus de quota reste ignorée.",
       "no-cap": "Sans plafond",
       "save-failed": "Impossible d’enregistrer le réglage du planificateur"
     },
@@ -9816,6 +9814,7 @@
       "missed": "Ignorée : créneau manqué",
       "interrupted": "Ignorée : interrompue",
       "budget_global": "Ignorée : total quotidien des agents épuisé",
+      "runaway": "En pause : lancée bien plus souvent que prévu, reprend d’elle-même sous peu",
       "deferred_resource": "Reportée : mémoire critique, s'exécute dès le retour à la normale",
       "expired": "Expirée : tâche d’agent non renouvelée depuis 7 jours",
       "unknown": "Ignorée",
@@ -9894,9 +9893,8 @@
       "updated-by": "Dernière modification par {name}"
     },
     "limit": {
-      "meter": "Tâches d’agent activées {n}/{max} · exécutions aujourd’hui {runs}/{runsMax}",
-      "enabled-full": "Les agents ont atteint la limite de tâches activées ({n}/{max}) et ne peuvent plus en ajouter ni en activer ; vos propres tâches ne sont pas concernées",
-      "runs-full": "Les tâches d’agent ont utilisé les exécutions du jour ({runs}/{max}) ; leurs créneaux restants sont ignorés jusqu’à demain"
+      "meter": "Tâches d’agent activées {n}/{max}",
+      "enabled-full": "Les agents ont atteint la limite de tâches activées ({n}/{max}) et ne peuvent plus en ajouter ni en activer ; vos propres tâches ne sont pas concernées"
     }
   },
   "turn-stats": {

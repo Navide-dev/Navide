@@ -9,7 +9,7 @@ import SettingRow from './SettingRow.vue'
 /**
  * Settings → General → Scheduler: how many times scheduled jobs run a day.
  * The backend keeps the values (scheduler.settings.get / .set); null means
- * the user chose no cap. The defaults are what Navide always did.
+ * no cap, the default.
  */
 const props = defineProps<{
   backend: Pick<ReturnType<typeof useBackend>, 'send'>
@@ -17,15 +17,15 @@ const props = defineProps<{
 
 const { t } = useI18n()
 
-type Key = 'max_runs_per_day' | 'agent_max_runs_per_day' | 'agent_runs_per_day'
+type Key = 'max_runs_per_day' | 'agent_max_runs_per_day'
 type RunSettings = Record<Key, number | null>
 
 const ROWS: Array<{ key: Key; label: string; max: number }> = [
   { key: 'max_runs_per_day', label: 'per-job', max: 1440 },
   { key: 'agent_max_runs_per_day', label: 'agent-job', max: 1440 },
-  { key: 'agent_runs_per_day', label: 'agent-total', max: 100_000 },
 ]
-const DEFAULTS: RunSettings = { max_runs_per_day: 24, agent_max_runs_per_day: 288, agent_runs_per_day: 300 }
+/** The number a cap starts from when "no cap" is unticked. */
+const FIRST_CAP: RunSettings = { max_runs_per_day: 24, agent_max_runs_per_day: 288 }
 
 const settings = ref<RunSettings | null>(null)
 const busy = ref(false)
@@ -67,7 +67,7 @@ function onValue(key: Key, max: number, event: Event): void {
 
 function onNoCap(key: Key, event: Event): void {
   const off = (event.target as HTMLInputElement).checked
-  void save(key, off ? null : DEFAULTS[key])
+  void save(key, off ? null : FIRST_CAP[key])
 }
 </script>
 

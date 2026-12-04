@@ -8119,13 +8119,11 @@
       "all-off-restart": "已經開著的分格會保留原本的通道，直到重新啟動。"
     },
     "scheduler": {
-      "hint": "排程每天執行幾次。預設值和 Navide 一直以來的做法相同。",
+      "hint": "排程每天最多執行幾次。預設不限制。",
       "per-job": "每個排程每天最多幾次",
       "per-job-hint": "排程沒有自己設定每日次數時，照這個值。",
       "agent-job": "Agent 建的單一排程每天最多幾次",
       "agent-job-hint": "由 agent 建立的任一個排程，一天最多執行的次數。",
-      "agent-total": "Agent 建的所有排程每天加總最多幾次",
-      "agent-total-hint": "所有由 agent 建立的排程加總。目標 CLI 額度用完時，那一次仍會略過。",
       "no-cap": "不限制",
       "save-failed": "排程設定沒有存成功"
     },
@@ -9816,6 +9814,7 @@
       "missed": "略過：錯過時段",
       "interrupted": "略過：執行中斷",
       "budget_global": "略過：agent 每日總量已滿",
+      "runaway": "暫停：觸發次數遠超過排程，稍後自動恢復",
       "deferred_resource": "因資源延後：記憶體吃緊，恢復後補跑",
       "expired": "已過期：agent job 7 天未更新",
       "unknown": "略過",
@@ -9894,9 +9893,8 @@
       "updated-by": "最後由 {name} 修改"
     },
     "limit": {
-      "meter": "agent 啟用中 {n}/{max} · 今日執行 {runs}/{runsMax}",
-      "enabled-full": "agent 的啟用中 job 已達上限（{n}/{max}），agent 無法再新增或啟用；你的 job 不受影響",
-      "runs-full": "agent job 今日執行已達上限（{runs}/{max}），其餘時段會略過到明天"
+      "meter": "agent 啟用中 {n}/{max}",
+      "enabled-full": "agent 的啟用中 job 已達上限（{n}/{max}），agent 無法再新增或啟用；你的 job 不受影響"
     }
   },
   "turn-stats": {

@@ -8119,13 +8119,11 @@
       "all-off-restart": "已经开着的分格会保留原本的通道，直到重新启动。"
     },
     "scheduler": {
-      "hint": "调度工作每天运行几次。默认值与 Navide 一直以来的做法相同。",
+      "hint": "计划任务每天最多运行几次。默认不限制。",
       "per-job": "每个调度工作每天最多几次",
       "per-job-hint": "调度工作没有自己设置每日次数时，按这个值。",
       "agent-job": "agent 创建的单个调度工作每天最多几次",
       "agent-job-hint": "由 agent 创建的任一调度工作，一天最多运行的次数。",
-      "agent-total": "agent 创建的所有调度工作每天合计最多几次",
-      "agent-total-hint": "所有由 agent 创建的调度工作合计。目标 CLI 额度用完时，那一次仍会跳过。",
       "no-cap": "不限",
       "save-failed": "调度设置未能保存"
     },
@@ -9816,6 +9814,7 @@
       "missed": "略过：错过时段",
       "interrupted": "略过：运行中断",
       "budget_global": "略过：agent 每日总量已满",
+      "runaway": "暂停：触发次数远超计划，稍后自动恢复",
       "deferred_resource": "因资源延后：内存吃紧，恢复后补跑",
       "expired": "已过期：agent job 7 天未更新",
       "unknown": "略过",
@@ -9894,9 +9893,8 @@
       "updated-by": "最后由 {name} 修改"
     },
     "limit": {
-      "meter": "agent 激活中 {n}/{max} · 今日运行 {runs}/{runsMax}",
-      "enabled-full": "agent 的激活中 job 已达上限（{n}/{max}），agent 无法再添加或激活；你的 job 不受影响",
-      "runs-full": "agent job 今日运行已达上限（{runs}/{max}），其余时段会略过到明天"
+      "meter": "agent 激活中 {n}/{max}",
+      "enabled-full": "agent 的激活中 job 已达上限（{n}/{max}），agent 无法再添加或激活；你的 job 不受影响"
     }
   },
   "turn-stats": {

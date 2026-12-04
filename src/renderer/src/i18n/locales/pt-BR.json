@@ -8119,13 +8119,11 @@
       "all-off-restart": "Um pane já em execução mantém o canal com que iniciou até ser reiniciado."
     },
     "scheduler": {
-      "hint": "Quantas vezes por dia as tarefas agendadas são executadas. Os padrões são os que o Navide sempre usou.",
+      "hint": "Quantas vezes por dia, no máximo, as tarefas agendadas são executadas. Sem limite por padrão.",
       "per-job": "Execuções por dia por tarefa",
       "per-job-hint": "Para tarefas que não definem a própria contagem diária.",
       "agent-job": "Execuções por dia por tarefa de agent",
       "agent-job-hint": "O máximo de vezes por dia que uma tarefa criada por um agent é executada.",
-      "agent-total": "Execuções por dia somando as tarefas de agents",
-      "agent-total-hint": "Todas as tarefas criadas por agents, somadas. Uma execução cujo CLI de destino está sem cota continua sendo pulada.",
       "no-cap": "Sem teto",
       "save-failed": "Não foi possível salvar a configuração do agendador"
     },
@@ -9816,6 +9814,7 @@
       "missed": "Ignorada: horário perdido",
       "interrupted": "Ignorada: interrompida",
       "budget_global": "Ignorada: o total diário dos agents se esgotou",
+      "runaway": "Em pausa: iniciada muito mais vezes do que o agendado; retoma sozinha em breve",
       "deferred_resource": "Adiada: memória crítica, roda quando se recuperar",
       "expired": "Expirada: tarefa de agent não renovada em 7 dias",
       "unknown": "Ignorada",
@@ -9894,9 +9893,8 @@
       "updated-by": "Alterada pela última vez por {name}"
     },
     "limit": {
-      "meter": "Tarefas de agent ativadas {n}/{max} · execuções hoje {runs}/{runsMax}",
-      "enabled-full": "Os agents atingiram o limite de tarefas ativadas ({n}/{max}) e não podem adicionar nem ativar mais; suas próprias tarefas não são afetadas",
-      "runs-full": "As tarefas de agent já usaram as execuções de hoje ({runs}/{max}); os horários restantes delas são ignorados até amanhã"
+      "meter": "Tarefas de agent ativadas {n}/{max}",
+      "enabled-full": "Os agents atingiram o limite de tarefas ativadas ({n}/{max}) e não podem adicionar nem ativar mais; suas próprias tarefas não são afetadas"
     }
   },
   "turn-stats": {

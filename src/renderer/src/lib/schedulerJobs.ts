@@ -44,7 +44,10 @@ export type SkipReason =
   | 'target_gone'
   | 'missed'
   | 'interrupted'
+  /** Before the agents' daily total was removed; kept for old run rows. */
   | 'budget_global'
+  /** Held: the job started far more often than its schedule allows. */
+  | 'runaway'
   | 'expired'
   /** A heavy job held while memory is critical; it runs once the level drops. */
   | 'deferred_resource'
@@ -88,13 +91,10 @@ export interface JobOwner {
   expires_at?: number | null
 }
 
-/** The agent limits `scheduler.list` reports, and how much of them is in use.
- *  agent_runs_per_day is the user's setting; null = no cap. */
+/** The agent limits `scheduler.list` reports, and how much of them is in use. */
 export interface SchedulerLimits {
   agent_enabled_total: number
   agent_enabled: number
-  agent_runs_per_day: number | null
-  agent_runs_today: number
 }
 
 export interface SchedulerJob {

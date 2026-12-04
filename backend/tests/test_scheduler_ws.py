@@ -204,10 +204,10 @@ async def test_settings_get_and_set(wired) -> None:
     session = _Session()
     reply = await call(session, "scheduler.settings.get", {})
     assert reply["payload"] == {"ok": True, "settings": {
-        "max_runs_per_day": 24, "agent_max_runs_per_day": 288, "agent_runs_per_day": 300,
+        "max_runs_per_day": None, "agent_max_runs_per_day": None,
     }}
-    reply = await call(session, "scheduler.settings.set", {"settings": {"agent_runs_per_day": None}})
-    assert reply["payload"]["settings"]["agent_runs_per_day"] is None
+    reply = await call(session, "scheduler.settings.set", {"settings": {"agent_max_runs_per_day": 50}})
+    assert reply["payload"]["settings"]["agent_max_runs_per_day"] == 50
     assert len(changed(wired["events"])) == 1
     reply = await call(session, "scheduler.settings.set", {"settings": {"max_runs_per_day": 0}})
     assert reply["ok"] is False and reply["error"]["code"] == "BAD_REQUEST"

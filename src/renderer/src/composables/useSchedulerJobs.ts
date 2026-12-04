@@ -174,7 +174,7 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
 
   const agentEnabled = computed(() => jobs.value.filter((j) => j.enabled && isAgent(j.owner)).length)
 
-  /** One-line notices for the panel: agents at their enabled-job or daily-run limit. */
+  /** One-line notices for the panel: agents at their enabled-job limit. */
   const limitNotices = computed(() => {
     const lim = limits.value
     if (!lim) return [] as { key: string; text: string }[]
@@ -183,11 +183,6 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
       out.push({
         key: 'enabled',
         text: t('scheduler.limit.enabled-full', { n: agentEnabled.value, max: lim.agent_enabled_total }),
-      })
-    if (lim.agent_runs_per_day !== null && lim.agent_runs_today >= lim.agent_runs_per_day)
-      out.push({
-        key: 'runs',
-        text: t('scheduler.limit.runs-full', { runs: lim.agent_runs_today, max: lim.agent_runs_per_day }),
       })
     return out
   })
@@ -199,8 +194,6 @@ export function useSchedulerJobs(backend: ReturnType<typeof useBackend>) {
     return t('scheduler.limit.meter', {
       n: agentEnabled.value,
       max: lim.agent_enabled_total,
-      runs: lim.agent_runs_today,
-      runsMax: lim.agent_runs_per_day ?? '∞',
     })
   })
 

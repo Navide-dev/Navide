@@ -8119,13 +8119,11 @@
       "all-off-restart": "Ein bereits laufender Bereich behält den Kanal, mit dem er gestartet wurde, bis er neu gestartet wird."
     },
     "scheduler": {
-      "hint": "Wie oft geplante Aufträge pro Tag laufen. Die Standardwerte sind die, die Navide schon immer verwendet hat.",
+      "hint": "Wie oft geplante Aufträge höchstens pro Tag laufen. Standardmäßig ohne Grenze.",
       "per-job": "Ausführungen pro Tag je Auftrag",
       "per-job-hint": "Für Aufträge ohne eigene Tagesanzahl.",
       "agent-job": "Ausführungen pro Tag je Agent-Auftrag",
       "agent-job-hint": "Wie oft ein einzelner von einem Agenten erstellter Auftrag höchstens pro Tag läuft.",
-      "agent-total": "Ausführungen pro Tag über alle Agent-Aufträge",
-      "agent-total-hint": "Alle von Agenten erstellten Aufträge zusammen. Ein Lauf, dessen Ziel-CLI kein Kontingent mehr hat, wird weiterhin übersprungen.",
       "no-cap": "Ohne Obergrenze",
       "save-failed": "Die Zeitplan-Einstellung konnte nicht gespeichert werden"
     },
@@ -9816,6 +9814,7 @@
       "missed": "Übersprungen: Termin verpasst",
       "interrupted": "Übersprungen: unterbrochen",
       "budget_global": "Übersprungen: Tageskontingent der Agents aufgebraucht",
+      "runaway": "Angehalten: viel öfter gestartet als geplant, läuft bald von selbst weiter",
       "deferred_resource": "Verschoben: Arbeitsspeicher kritisch, läuft nach Erholung",
       "expired": "Abgelaufen: Agent-Auftrag seit 7 Tagen nicht erneuert",
       "unknown": "Übersprungen",
@@ -9894,9 +9893,8 @@
       "updated-by": "Zuletzt geändert von {name}"
     },
     "limit": {
-      "meter": "Aktivierte Agent-Aufträge {n}/{max} · Ausführungen heute {runs}/{runsMax}",
-      "enabled-full": "Agents haben das Limit für aktivierte Aufträge erreicht ({n}/{max}) und können keine weiteren hinzufügen oder aktivieren; Ihre eigenen Aufträge sind nicht betroffen",
-      "runs-full": "Agent-Aufträge haben die heutigen Ausführungen aufgebraucht ({runs}/{max}); ihre restlichen Termine werden bis morgen übersprungen"
+      "meter": "Aktivierte Agent-Aufträge {n}/{max}",
+      "enabled-full": "Agents haben das Limit für aktivierte Aufträge erreicht ({n}/{max}) und können keine weiteren hinzufügen oder aktivieren; Ihre eigenen Aufträge sind nicht betroffen"
     }
   },
   "turn-stats": {

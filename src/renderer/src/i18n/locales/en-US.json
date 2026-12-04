@@ -8119,13 +8119,11 @@
       "all-off-restart": "A pane already running keeps the channel it started with until it is restarted."
     },
     "scheduler": {
-      "hint": "How many times scheduled jobs run each day. The defaults are what Navide has always used.",
+      "hint": "How many times scheduled jobs run each day. There is no cap unless you set one.",
       "per-job": "Runs a day per job",
       "per-job-hint": "For jobs that don't set their own daily count.",
       "agent-job": "Runs a day per agent job",
       "agent-job-hint": "The most one job created by an agent runs in a day.",
-      "agent-total": "Runs a day across agent jobs",
-      "agent-total-hint": "All jobs created by agents, added together. A run whose target CLI is out of quota is still skipped.",
       "no-cap": "No cap",
       "save-failed": "Couldn't save the scheduler setting"
     },
@@ -9816,6 +9814,7 @@
       "missed": "Skipped: missed slot",
       "interrupted": "Skipped: interrupted",
       "budget_global": "Skipped: agents' daily total used up",
+      "runaway": "Held: started far more often than scheduled; resumes on its own shortly",
       "deferred_resource": "Deferred: memory is critical, runs once it recovers",
       "expired": "Expired: agent job not renewed in 7 days",
       "unknown": "Skipped",
@@ -9894,9 +9893,8 @@
       "updated-by": "Last changed by {name}"
     },
     "limit": {
-      "meter": "Agent jobs enabled {n}/{max} · runs today {runs}/{runsMax}",
-      "enabled-full": "Agents have reached the enabled-job limit ({n}/{max}) and cannot add or enable more; your own jobs are not affected",
-      "runs-full": "Agent jobs have used today's runs ({runs}/{max}); their remaining slots are skipped until tomorrow"
+      "meter": "Agent jobs enabled {n}/{max}",
+      "enabled-full": "Agents have reached the enabled-job limit ({n}/{max}) and cannot add or enable more; your own jobs are not affected"
     }
   },
   "turn-stats": {

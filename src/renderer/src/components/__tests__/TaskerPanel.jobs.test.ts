@@ -617,7 +617,7 @@ describe('TaskerPanel — Navide jobs', () => {
   })
 
   const AGENT = { kind: 'pane' as const, pane_id: PANE_B, pane_name: '排程功能', workspace: WS }
-  const LIMITS = { agent_enabled_total: 100, agent_enabled: 1, agent_runs_per_day: 300, agent_runs_today: 12 }
+  const LIMITS = { agent_enabled_total: 100, agent_enabled: 1 }
 
   it('labels agent jobs with their creator, expiry and last editor; the user\'s carry none', async () => {
     const expires = Date.now() + 3 * 86_400_000 - 1000
@@ -642,7 +642,7 @@ describe('TaskerPanel — Navide jobs', () => {
     expect(ext.find('[data-test="expiry"]').exists()).toBe(false)
     expect(ext.find('[data-test="updated-by"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="agent-meter"]').text()).toBe(
-      t('scheduler.limit.meter', { n: 2, max: 100, runs: 12, runsMax: 300 })
+      t('scheduler.limit.meter', { n: 2, max: 100 })
     )
     expect(wrapper.find('[data-test^="agent-limit-"]').exists()).toBe(false)
   })
@@ -671,15 +671,13 @@ describe('TaskerPanel — Navide jobs', () => {
       ok: true,
       jobs: wire.jobs,
       now: Date.now(),
-      limits: { ...LIMITS, agent_enabled: 100, agent_runs_today: 300 },
+      limits: { ...LIMITS, agent_enabled: 100 },
     })
     wrapper = await mountSection()
     expect(wrapper.get('[data-test="agent-limit-enabled"]').text()).toBe(
       t('scheduler.limit.enabled-full', { n: 100, max: 100 })
     )
-    expect(wrapper.get('[data-test="agent-limit-runs"]').text()).toBe(
-      t('scheduler.limit.runs-full', { runs: 300, max: 300 })
-    )
+    expect(wrapper.find('[data-test="agent-limit-runs"]').exists()).toBe(false)
     // Disabling one (the broadcast carries the new list) clears the first notice.
     emit('scheduler.changed', { jobs: [job('a0', { owner: AGENT, enabled: false }), ...wire.jobs.slice(1)] })
     await nextTick()

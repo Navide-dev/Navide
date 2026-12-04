@@ -10488,9 +10488,9 @@ async def scheduler_list(
     or {kind: "external"}), and `owner_gone` is true when the creating pane is
     gone — such a job is the user's to change now. `limits` reports the agent
     limits (see scheduler_upsert, LIMITS) and how much of them is in use:
-    yours_enabled, agent_enabled, agent_runs_today. The daily run counts in it
-    (max_runs_per_day, agent_max_runs_per_day, agent_runs_per_day) are the
-    user's current settings; null means the user set none.
+    yours_enabled, agent_enabled. The daily run counts in it
+    (max_runs_per_day, agent_max_runs_per_day) are the user's current
+    settings; null, the default, means none.
 
     A pane sees a job aimed at another workspace as metadata only, marked
     `redacted: true`: its action keeps just kind and workspace (no text, pane
@@ -10544,15 +10544,15 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
     once on the next start (catch_up "once") or dropped (catch_up "skip").
 
     UNATTENDED RUNS SPEND QUOTA. Every run is a turn the target agent pays for,
-    with nobody watching. Each job runs at most max_runs_per_day times a day
-    (its own policy value, else the user's setting — 24 unless changed; see
+    with nobody watching. A job runs at most max_runs_per_day times a day only
+    when its policy or the user's setting names one (none by default; see
     scheduler_list limits), a run whose target CLI is marked out of quota is
     skipped, and failures back
     off 30s → 1m → 5m → 15m → 60m. Pick the slowest schedule that does the job.
 
     Skips are not errors: "no_window" (no Navide window open), "busy" (this
     job's previous message is still queued at the pane), "budget" (daily cap or
-    quota), "budget_global" (agent jobs' daily total), "expired" (see LIMITS),
+    quota), "runaway" (see LIMITS), "expired" (see LIMITS),
     "target_gone" (pane_id no longer names a pane). A message to a pane
     that is mid-turn is queued by the normal delivery path and runs as "ok".
 
@@ -10573,12 +10573,13 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
 
     LIMITS on agents' jobs (the user's own jobs have none): at most 10 enabled
     jobs of yours and 100 enabled agent jobs in all; every_ms at least 300000
-    (5 minutes); and two daily run counts the user sets in Settings →
-    Scheduler, 288 and 300 unless changed, either of which may be off
-    (scheduler_list `limits` has the current values, null when off): runs a
-    day for one job (agent_max_runs_per_day — also the most max_runs_per_day
-    may be), and runs a day across all agent jobs (agent_runs_per_day, your
-    run_now included) — past that a slot is skipped as "budget_global". A
+    (5 minutes); runs a day for one job only if the user sets
+    agent_max_runs_per_day in Settings → Scheduler (off by default;
+    scheduler_list `limits` has it — also the most max_runs_per_day may be).
+    There is no daily total across jobs. A job that starts far more often than
+    its schedule within 10 minutes (say, run_now in a loop) is held for 30
+    minutes — skip reason "runaway", run_now answers limit "runaway" — and
+    you are told; your other jobs keep running. A
     periodic job of yours disables itself 7 days after you
     last saved or enabled it (skip reason "expired"; the user can keep it), so
     save or re-enable it to keep it going. A finished once job of yours is
@@ -10633,7 +10634,7 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
         default workspace is its own.
       policy — optional {catch_up: "once" | "skip", max_runs_per_day, timeout_s,
         heavy}; defaults "once" and 1800; with no max_runs_per_day (or null, on
-        an update) the job follows the user's setting. heavy: true marks a job
+        an update) the job follows the user's setting (no cap by default). heavy: true marks a job
         that loads the machine (a pipeline, a batch run): while memory is
         critical its scheduled run waits (last_skip_reason "deferred_resource")
         and runs once memory recovers; run_now never waits. Off by default.

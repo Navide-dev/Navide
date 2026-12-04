@@ -20,11 +20,16 @@ system owner. A system job is not an agent's: no agent limits, no expiry.
 
 Jobs an agent owns are also limited (the user's own jobs are not): at most
 AGENT_ENABLED_PER_OWNER enabled per owner and AGENT_ENABLED_TOTAL enabled in
-all, no interval under AGENT_MIN_EVERY_MS, AGENT_RUNS_PER_DAY_TOTAL runs a day
-between them (an agent's run_now included; the run counts are the user's
-to change in Settings → Scheduler), a periodic job disables itself
+all, no interval under AGENT_MIN_EVERY_MS, a periodic job disables itself
 AGENT_EXPIRE_MS after it was last saved or enabled unless the user keeps it,
 and a finished once job is deleted AGENT_ONCE_KEEP_MS after it ran.
+
+There is no daily total across jobs: one job's trouble must never stop the
+others. What guards against a runaway is per job: a job that starts far more
+often than its schedule allows within RUNAWAY_WINDOW_MS (an agent calling
+run_now on it in a loop, say) is held for RUNAWAY_BACKOFF_MS and its owner pane
+is told; every other job keeps running. A per-job ``max_runs_per_day`` is
+still honoured when a job or the user's settings name one; none is the default.
 
 A job marked ``policy.heavy`` is deferred, not skipped, while the machine's
 memory is critical (resource_monitor): its slot waits with ``deferred_at`` set
@@ -107,8 +112,8 @@ SKIP_BUDGET = "budget"
 SKIP_TARGET_GONE = "target_gone"
 SKIP_MISSED = "missed"
 SKIP_INTERRUPTED = "interrupted"
-#: An agent-owned job skipped because agent jobs used up the day's total.
-SKIP_BUDGET_GLOBAL = "budget_global"
+#: A job held because it started far more often than its schedule allows.
+SKIP_RUNAWAY = "runaway"
 #: An agent-owned periodic job disabled because it expired.
 SKIP_EXPIRED = "expired"
 #: A commander-targeted job whose commander's body is not in the job's workspace.
@@ -128,21 +133,27 @@ TARGET_GONE_DISABLE_AFTER = 3
 AGENT_ENABLED_PER_OWNER = 10
 AGENT_ENABLED_TOTAL = 100
 AGENT_MIN_EVERY_MS = 5 * 60_000
-AGENT_MAX_RUNS_PER_DAY = 288
-AGENT_RUNS_PER_DAY_TOTAL = 300
 AGENT_EXPIRE_MS = 7 * 24 * 3600 * 1000
 AGENT_ONCE_KEEP_MS = 30 * 24 * 3600 * 1000
 
-#: The run counts the user sets in Settings → Scheduler; None means "no cap".
-#: max_runs_per_day is any job's daily runs unless its policy names its own,
-#: agent_max_runs_per_day the most one agent job may run (or name) a day, and
-#: agent_runs_per_day all agent jobs' runs a day together.
+#: Runaway guard: a job that started at least
+#: max(RUNAWAY_MIN_RUNS, RUNAWAY_FACTOR x its scheduled slots) times within
+#: RUNAWAY_WINDOW_MS is held for RUNAWAY_BACKOFF_MS. Scheduled slots alone never
+#: reach it; only extra starts (run_now, a re-armed once job) can.
+RUNAWAY_WINDOW_MS = 10 * 60_000
+RUNAWAY_MIN_RUNS = 10
+RUNAWAY_FACTOR = 3
+RUNAWAY_BACKOFF_MS = 30 * 60_000
+
+#: The run counts the user sets in Settings → Scheduler; None means "no cap",
+#: the default. max_runs_per_day is any job's daily runs unless its policy
+#: names its own, agent_max_runs_per_day the most one agent job may run (or
+#: name) a day.
 DEFAULT_SETTINGS: dict[str, int | None] = {
-    "max_runs_per_day": 24,
-    "agent_max_runs_per_day": AGENT_MAX_RUNS_PER_DAY,
-    "agent_runs_per_day": AGENT_RUNS_PER_DAY_TOTAL,
+    "max_runs_per_day": None,
+    "agent_max_runs_per_day": None,
 }
-_SETTINGS_MAX = {"max_runs_per_day": 1440, "agent_max_runs_per_day": 1440, "agent_runs_per_day": 100_000}
+_SETTINGS_MAX = {"max_runs_per_day": 1440, "agent_max_runs_per_day": 1440}
 
 
 #: The actor behind a change made in a Navide window.
@@ -635,9 +646,12 @@ def _stamp_expiry(job: dict[str, Any], now: int, *, refresh: bool) -> None:
     job["owner"] = owner
 
 
-def _usage_day(now_ms: int) -> str:
-    """The local calendar day the agent run total is counted in."""
-    return datetime.fromtimestamp(now_ms / 1000).date().isoformat()
+def runaway_bound(schedule: dict[str, Any]) -> int:
+    """Starts within RUNAWAY_WINDOW_MS that mark a job as running away."""
+    slots = 1
+    if schedule.get("kind") == "every":
+        slots = -(-RUNAWAY_WINDOW_MS // int(schedule["every_ms"]))
+    return max(RUNAWAY_MIN_RUNS, RUNAWAY_FACTOR * slots)
 
 
 def view(job: dict[str, Any]) -> dict[str, Any]:
@@ -939,6 +953,26 @@ class LiveBridge:
             "id": job.get("id"), "name": name, "reason": SKIP_TARGET_GONE,
             "pane_id": target, "count": count,
         }))
+
+    async def notify_runaway(self, job: dict[str, Any], used: int) -> None:
+        """Tell ``job``'s owner pane it is held as a runaway. Without a live
+        owner pane the job's row in the Schedule panel says it instead."""
+        from .mcp_server import server as mcp
+
+        owner = job.get("owner") or USER
+        pane = _owner_pane(owner) if owner.get("kind") == "pane" else None
+        if pane is None:
+            return
+        minutes = RUNAWAY_BACKOFF_MS // 60_000
+        text = (
+            f'[Navide scheduler] Your job "{job.get("name") or job.get("id")}" (id {job.get("id")}) '
+            f"started {used} times in {RUNAWAY_WINDOW_MS // 60_000} minutes, far more than its "
+            f"schedule, so it is held for {minutes} minutes; your other jobs keep running. "
+            "If something keeps calling scheduler_run_now on it, stop that loop."
+        )
+        answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False)
+        if not answer.get("ok"):
+            log.warning("scheduler: could not tell owner pane %s: %s", pane, answer.get("error"))
 
 
 # ── commanders (0.2.51) ────────────────────────────────────────────────────
@@ -1482,13 +1516,35 @@ class SchedulerService:
                 return SKIP_BUDGET
         if await self.bridge.budget_limited(job["action"]):
             return SKIP_BUDGET
-        if is_agent(job.get("owner")) and await self._agent_runs_spent(now):
-            return SKIP_BUDGET_GLOBAL
         return None
 
-    async def _agent_runs_spent(self, now: int) -> bool:
-        total = (await self.settings())["agent_runs_per_day"]
-        return total is not None and await self.store.usage(_usage_day(now)) >= total
+    async def _runaway_starts(self, job: dict[str, Any], now: int) -> int | None:
+        """The job's starts in the window when they make it a runaway, else None."""
+        used = await self.store.count_dispatched_since(job["id"], now - RUNAWAY_WINDOW_MS)
+        return used if used >= runaway_bound(job["schedule"]) else None
+
+    async def _hold_runaway(self, job_id: str, now: int, used: int) -> None:
+        """Hold one runaway job and tell its owner; no other job is touched."""
+        async with self._lock:
+            job = await self.store.get_job(job_id)
+            if job is None or job["state"].get("running_at") is not None:
+                return
+            state = job["state"]
+            state["backoff_until"] = now + RUNAWAY_BACKOFF_MS
+            state["last_status"] = "skipped"
+            state["last_skip_reason"] = SKIP_RUNAWAY
+            await self.store.set_state(job_id, state)
+            await self.store.append_run(job_id, {
+                "started_at": now, "ended_at": now, "status": "skipped", "reason": SKIP_RUNAWAY,
+                "detail": f"started {used} times in {RUNAWAY_WINDOW_MS // 60_000} minutes",
+            })
+        await self._changed()
+        notify = getattr(self.bridge, "notify_runaway", None)
+        if notify is not None:
+            try:
+                await notify(job, used)
+            except Exception as err:  # noqa: BLE001 — the job is held either way
+                log.warning("scheduler: runaway notice failed: %s", err)
 
     async def settings(self) -> dict[str, int | None]:
         """The user's run caps (Settings → Scheduler), read once and cached."""
@@ -1592,12 +1648,14 @@ class SchedulerService:
                     await self._record_skip(fresh, now, reason, None)
             await self._changed()
             return None
-        return await self._start(job["id"], manual=False, count=is_agent(job.get("owner")))
+        used = await self._runaway_starts(job, now)
+        if used is not None:
+            await self._hold_runaway(job["id"], now, used)
+            return None
+        return await self._start(job["id"], manual=False)
 
-    async def _start(
-        self, job_id: str, *, manual: bool, count: bool = False
-    ) -> asyncio.Task | None:
-        """Start a run. ``count`` adds it to the day's agent run total."""
+    async def _start(self, job_id: str, *, manual: bool) -> asyncio.Task | None:
+        """Start a run."""
         async with self._lock:
             job = await self.store.get_job(job_id)
             if job is None or job["state"].get("running_at") is not None:
@@ -1614,8 +1672,6 @@ class SchedulerService:
                 job["state"]["deferred_at"] = None
             # Written before anything is dispatched: this is the reentry lock.
             await self.store.set_state(job_id, job["state"])
-            if count:
-                await self.store.add_usage(_usage_day(started))
             task = asyncio.create_task(self._execute(job, started, manual))
             self._runs[job_id] = (task, manual)
             plugin_host_events.on_schedule_fired(job, manual)
@@ -1770,8 +1826,6 @@ class SchedulerService:
             "agent_enabled": sum(1 for j in jobs if j["enabled"] and is_agent(j["owner"])),
             "agent_min_every_ms": AGENT_MIN_EVERY_MS,
             "agent_max_runs_per_day": settings["agent_max_runs_per_day"],
-            "agent_runs_per_day": settings["agent_runs_per_day"],
-            "agent_runs_today": await self.store.usage(_usage_day(now)),
             "agent_expire_ms": AGENT_EXPIRE_MS,
             "agent_once_keep_ms": AGENT_ONCE_KEEP_MS,
         }
@@ -1927,6 +1981,7 @@ class SchedulerService:
         action = (pending or {}).get("action") or {}
         if action.get("kind") == "pipeline_start" and not await self.bridge.window_holds(action["workspace"]):
             return {"ok": False, "error": _no_window_detail(action["workspace"]), "error_code": SKIP_NO_WINDOW}
+        runaway: tuple[str, int, int] | None = None
         async with self._lock:
             job = await self.store.get_job(job_id)
             if job is None:
@@ -1937,18 +1992,28 @@ class SchedulerService:
                 return {"ok": False, "error": "that job is already running"}
             if is_agent(actor):
                 now = self.now_ms()
-                used = await self.store.usage(_usage_day(now))
-                total = (await self.settings())["agent_runs_per_day"]
-                if total is not None and used >= total:
+                bound = runaway_bound(job["schedule"])
+                held = job["state"].get("backoff_until")
+                if job["state"].get("last_skip_reason") == SKIP_RUNAWAY and held is not None and now < held:
                     return _limit(
-                        "agent_runs_per_day", total, used,
-                        "agents' jobs have used up today's runs; try again tomorrow, "
-                        "or ask the user to run it",
+                        "runaway", bound, bound,
+                        "this job is held for starting far more often than its schedule; "
+                        "it resumes by itself, or the user may run it",
                     )
-            if job["state"].get("backoff_until") is not None:
+                used = await self.store.count_dispatched_since(job_id, now - RUNAWAY_WINDOW_MS)
+                if used >= bound:
+                    runaway = (job_id, now, used)
+            if runaway is None and job["state"].get("backoff_until") is not None:
                 job["state"]["backoff_until"] = None
                 await self.store.set_state(job_id, job["state"])
-        task = await self._start(job_id, manual=True, count=is_agent(actor))
+        if runaway is not None:
+            await self._hold_runaway(*runaway)
+            return _limit(
+                "runaway", runaway_bound(job["schedule"]), runaway[2],
+                "this job started far more often than its schedule, so it is held for "
+                f"{RUNAWAY_BACKOFF_MS // 60_000} minutes; the user's and other jobs keep running",
+            )
+        task = await self._start(job_id, manual=True)
         if task is None:
             return {"ok": False, "error": "that job is already running"}
         return {"ok": True, "enqueued": True}

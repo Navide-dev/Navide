@@ -20,9 +20,8 @@ from agent_team_backend.scheduler import (
     AGENT_ENABLED_TOTAL,
     AGENT_EXPIRE_MS,
     AGENT_ONCE_KEEP_MS,
-    AGENT_RUNS_PER_DAY_TOTAL,
+    RUNAWAY_BACKOFF_MS,
     SchedulerService,
-    _usage_day,
 )
 from agent_team_backend.scheduler_store import SchedulerStore
 
@@ -45,6 +44,7 @@ class Clock:
 class Bridge:
     def __init__(self) -> None:
         self.delivered: list = []
+        self.runaways: list = []
 
     def has_window(self) -> bool:
         return True
@@ -58,6 +58,9 @@ class Bridge:
     async def deliver(self, action) -> dict:
         self.delivered.append(action)
         return {"status": "ok", "msg_key": None}
+
+    async def notify_runaway(self, job, used) -> None:
+        self.runaways.append((job["id"], used))
 
 
 @pytest.fixture
@@ -99,11 +102,6 @@ def job(env, **extra: Any) -> dict[str, Any]:
 async def settle(env) -> None:
     for task, _manual in list(env.service._runs.values()):  # noqa: SLF001
         await task
-
-
-async def fill_usage(env, runs: int) -> None:
-    for _ in range(runs):
-        await env.service.store.add_usage(_usage_day(env.service.now_ms()))
 
 
 async def test_each_agent_may_have_ten_enabled_jobs(env) -> None:
@@ -167,9 +165,8 @@ async def test_agent_interval_and_daily_cap_bounds(env) -> None:
         {"id": ok["job"]["id"], "schedule": {"kind": "every", "every_ms": MINUTE}}, me
     )
     assert faster["limit"] == "min_every_ms"
-    greedy = await env.service.upsert(job(env, policy={"max_runs_per_day": 289}), me)
-    assert (greedy["limit"], greedy["max"], greedy["used"]) == ("max_runs_per_day", 288, 289)
-    assert (await env.service.upsert(job(env, policy={"max_runs_per_day": 288}), me))["ok"] is True
+    # No per-job daily cap for agents by default.
+    assert (await env.service.upsert(job(env, policy={"max_runs_per_day": 1440}), me))["ok"] is True
 
 
 async def test_users_jobs_have_no_limits(env) -> None:
@@ -178,66 +175,91 @@ async def test_users_jobs_have_no_limits(env) -> None:
         assert (await env.service.upsert(fast))["ok"] is True
     user_job = (await env.service.list())["jobs"][0]
     assert "expires_at" not in user_job["owner"]
-    await fill_usage(env, AGENT_RUNS_PER_DAY_TOTAL)
     assert await env.service.run_now(user_job["id"]) == {"ok": True, "enqueued": True}
     await settle(env)
-    # Scheduled runs of the user's job are not held back by the agents' total.
     env.clock.advance_ms(MINUTE)
     await env.service.tick()
     await settle(env)
     runs = (await env.service.runs(user_job["id"]))["runs"]
     assert [r["status"] for r in runs] == ["ok", "ok"]
-    assert await env.service.store.usage(_usage_day(env.service.now_ms())) == 300
 
 
-async def test_agent_runs_share_a_daily_total_including_run_now(env) -> None:
+async def test_agent_jobs_have_no_daily_total(env) -> None:
+    """The old 300-a-day total across agent jobs is gone: past it, every
+    agent job keeps firing on schedule and run_now keeps working."""
+    jobs = [
+        (await env.service.upsert(job(env, schedule={"kind": "every", "every_ms": 5 * MINUTE}), agent(env, p)))["job"]
+        for p in ("a", "b")
+    ]
+    for _ in range(160):
+        env.clock.advance_ms(5 * MINUTE)
+        await env.service.tick()
+        await settle(env)
+    for mine in jobs:
+        statuses = {r["status"] for r in (await env.service.runs(mine["id"], 200))["runs"]}
+        assert statuses == {"ok"}
+    assert len(env.bridge.delivered) == 320
+    assert await env.service.run_now(jobs[0]["id"], agent(env, "a")) == {"ok": True, "enqueued": True}
+    await settle(env)
+    assert "agent_runs_per_day" not in (await env.service.list())["limits"]
+
+
+async def test_a_runaway_job_is_held_alone_and_its_owner_told(env) -> None:
     me = agent(env, "a")
-    mine = (await env.service.upsert(job(env), me))["job"]
-    await fill_usage(env, AGENT_RUNS_PER_DAY_TOTAL - 1)
-    # The 300th run is allowed and counted…
-    assert await env.service.run_now(mine["id"], me) == {"ok": True, "enqueued": True}
-    await settle(env)
-    assert (await env.service.list())["limits"]["agent_runs_today"] == 300
-    # …the 301st is refused.
-    refused = await env.service.run_now(mine["id"], me)
-    assert refused == {
-        "ok": False, "code": "SCHEDULER_LIMIT", "limit": "agent_runs_per_day",
-        "max": 300, "used": 300, "error": refused["error"],
-    }
-    # A scheduled slot of an agent's job is skipped as budget_global.
-    env.clock.advance_ms(10 * MINUTE)
-    await env.service.tick()
-    await settle(env)
-    runs = (await env.service.runs(mine["id"]))["runs"]
-    assert runs[0]["status"] == "skipped" and runs[0]["reason"] == "budget_global"
-    # The user may still run it, and that is not counted.
-    assert (await env.service.run_now(mine["id"]))["ok"] is True
-    await settle(env)
-    assert await env.service.store.usage(_usage_day(env.service.now_ms())) == 300
-    # The total starts again the next day.
-    env.clock.advance_ms(DAY)
-    assert (await env.service.run_now(mine["id"], me))["ok"] is True
-    await settle(env)
-    assert await env.service.store.usage(_usage_day(env.service.now_ms())) == 1
-
-
-async def test_scheduled_agent_runs_are_counted(env) -> None:
-    mine = (await env.service.upsert(job(env), agent(env, "a")))["job"]
+    loop = (await env.service.upsert(job(env), me))["job"]
+    calm = (await env.service.upsert(job(env), agent(env, "b")))["job"]
     user_job = (await env.service.upsert(job(env)))["job"]
+    # An agent calling run_now on its own job in a loop: ten starts in the
+    # window are allowed, the next one holds the job.
+    for _ in range(10):
+        assert await env.service.run_now(loop["id"], me) == {"ok": True, "enqueued": True}
+        await settle(env)
+    held = await env.service.run_now(loop["id"], me)
+    assert (held["code"], held["limit"], held["used"]) == ("SCHEDULER_LIMIT", "runaway", 10)
+    assert env.bridge.runaways == [(loop["id"], 10)]
+    state = (await env.service.store.get_job(loop["id"]))["state"]
+    assert state["last_skip_reason"] == "runaway"
+    assert state["backoff_until"] == env.service.now_ms() + RUNAWAY_BACKOFF_MS
+    assert (await env.service.runs(loop["id"]))["runs"][0]["reason"] == "runaway"
+    # Held: the agent's next run_now is refused without counting again.
+    assert (await env.service.run_now(loop["id"], me))["limit"] == "runaway"
+    assert env.bridge.runaways == [(loop["id"], 10)]
+    # Every other job keeps running, on schedule and by hand.
+    assert await env.service.run_now(calm["id"], agent(env, "b")) == {"ok": True, "enqueued": True}
+    await settle(env)
     env.clock.advance_ms(10 * MINUTE)
+    before = len(env.bridge.delivered)
     await env.service.tick()
     await settle(env)
-    assert await env.service.store.usage(_usage_day(env.service.now_ms())) == 1
-    assert {mine["id"], user_job["id"]} == {j["id"] for j in (await env.service.list())["jobs"]}
-
-
-async def test_deleting_a_job_does_not_reset_the_total(env) -> None:
-    me = agent(env, "a")
-    mine = (await env.service.upsert(job(env), me))["job"]
-    await env.service.run_now(mine["id"], me)
+    fired = env.bridge.delivered[before:]
+    assert len(fired) == 2  # calm and the user's job; the runaway waits
+    assert [r["status"] for r in (await env.service.runs(user_job["id"]))["runs"]] == ["ok"]
+    # The hold ends by itself and the job runs on schedule again.
+    env.clock.advance_ms(RUNAWAY_BACKOFF_MS)
+    await env.service.tick()
     await settle(env)
-    await env.service.remove(mine["id"], me)
-    assert await env.service.store.usage(_usage_day(env.service.now_ms())) == 1
+    assert (await env.service.runs(loop["id"]))["runs"][0]["status"] == "ok"
+
+
+async def test_scheduled_slots_never_count_as_a_runaway(env) -> None:
+    fast = (await env.service.upsert(job(env, schedule={"kind": "every", "every_ms": MINUTE})))["job"]
+    for _ in range(40):
+        env.clock.advance_ms(MINUTE)
+        await env.service.tick()
+        await settle(env)
+    assert {r["status"] for r in (await env.service.runs(fast["id"], 200))["runs"]} == {"ok"}
+    assert env.bridge.runaways == []
+
+
+async def test_the_user_may_run_a_held_job(env) -> None:
+    me = agent(env, "a")
+    loop = (await env.service.upsert(job(env), me))["job"]
+    for _ in range(11):
+        await env.service.run_now(loop["id"], me)
+        await settle(env)
+    assert (await env.service.store.get_job(loop["id"]))["state"]["last_skip_reason"] == "runaway"
+    assert await env.service.run_now(loop["id"]) == {"ok": True, "enqueued": True}
+    await settle(env)
 
 
 async def test_agent_periodic_job_expires_after_seven_days(env) -> None:
@@ -318,27 +340,30 @@ async def test_mcp_limit_answer_and_list_limits(env) -> None:
     await plan_mcp.scheduler_upsert(job(env), _pane_ctx("a"))
     limits = (await plan_mcp.scheduler_list(_pane_ctx("a")))["limits"]
     assert limits == {
-        "max_runs_per_day": 24,
+        "max_runs_per_day": None,
         "agent_enabled_per_owner": 10, "agent_enabled_total": 100, "agent_enabled": 1,
-        "agent_min_every_ms": 300_000, "agent_max_runs_per_day": 288,
-        "agent_runs_per_day": 300, "agent_runs_today": 0,
+        "agent_min_every_ms": 300_000, "agent_max_runs_per_day": None,
         "agent_expire_ms": AGENT_EXPIRE_MS, "agent_once_keep_ms": AGENT_ONCE_KEEP_MS,
         "yours_enabled": 1,
     }
 
 
-async def test_v2_database_gains_the_usage_table(tmp_path: Path) -> None:
-    from agent_team_backend.scheduler_store import _add_owners, _create_scheduler_schema
+async def test_v4_database_drops_the_daily_total_and_default_caps(tmp_path: Path) -> None:
+    from agent_team_backend.scheduler_store import (
+        SETTINGS_KEY, _add_owners, _create_scheduler_schema, _create_usage, _drop_default_run_caps,
+    )
 
     db = Database(tmp_path / "navide.db")
-    db.migrate("scheduler", 1, _create_scheduler_schema)
-    db.migrate("scheduler", 2, _add_owners)
-    store = SchedulerStore(db)
-    assert db.schema_version("scheduler") >= 3
-    await store.add_usage("2027-01-01")
-    await store.add_usage("2027-01-01")
-    await store.add_usage("2027-01-02")
-    assert (await store.usage("2027-01-01"), await store.usage("2027-01-02")) == (0, 1)
+    for version, step in enumerate((_create_scheduler_schema, _add_owners, _create_usage, _drop_default_run_caps), 1):
+        db.migrate("scheduler", version, step)
+    # Saved once from Settings: the old defaults ride along with a real choice.
+    db.kv_set(SETTINGS_KEY, {"max_runs_per_day": 24, "agent_max_runs_per_day": 50, "agent_runs_per_day": 300}, now=0)
+    SchedulerStore(db)
+    assert db.schema_version("scheduler") == 5
+    with db.transaction() as cur:
+        assert cur.execute("SELECT name FROM sqlite_master WHERE name = 'scheduler_usage'").fetchone() is None
+    service = SchedulerService(SchedulerStore(db), clock=Clock(), bridge=Bridge())
+    assert await service.settings() == {"max_runs_per_day": None, "agent_max_runs_per_day": 50}
     db.close()
 
 
@@ -354,22 +379,20 @@ async def scheduled_runs(env, job_id: str, slots: int) -> list[tuple[str, str | 
     return [(r["status"], r.get("reason")) for r in reversed(runs)]
 
 
-async def test_settings_default_to_the_old_constants_and_validate(env) -> None:
-    assert await env.service.settings() == {
-        "max_runs_per_day": 24, "agent_max_runs_per_day": 288, "agent_runs_per_day": 300,
-    }
-    changed = await env.service.set_settings({"max_runs_per_day": None, "agent_runs_per_day": 1000})
-    assert changed["settings"] == {
-        "max_runs_per_day": None, "agent_max_runs_per_day": 288, "agent_runs_per_day": 1000,
-    }
-    for bad in ({"max_runs_per_day": 0}, {"agent_max_runs_per_day": 1441}, {"agent_runs_per_day": "x"}, []):
+async def test_settings_default_to_no_cap_and_validate(env) -> None:
+    assert await env.service.settings() == {"max_runs_per_day": None, "agent_max_runs_per_day": None}
+    changed = await env.service.set_settings({"max_runs_per_day": 100, "agent_max_runs_per_day": 50})
+    assert changed["settings"] == {"max_runs_per_day": 100, "agent_max_runs_per_day": 50}
+    for bad in ({"max_runs_per_day": 0}, {"agent_max_runs_per_day": 1441}, {"max_runs_per_day": "x"}, []):
         with pytest.raises(sched_mod.JobInvalid):
             await env.service.set_settings(bad)
+    # The old daily total is no setting any more; naming it changes nothing.
+    assert (await env.service.set_settings({"agent_runs_per_day": 5}))["settings"] == changed["settings"]
     # Persisted: a fresh service over the same database reads them back.
     fresh = SchedulerService(SchedulerStore(env.db), clock=env.clock, bridge=env.bridge)
-    assert (await fresh.settings())["agent_runs_per_day"] == 1000
+    assert (await fresh.settings())["agent_max_runs_per_day"] == 50
     limits = (await env.service.list())["limits"]
-    assert (limits["max_runs_per_day"], limits["agent_runs_per_day"]) == (None, 1000)
+    assert (limits["max_runs_per_day"], limits["agent_max_runs_per_day"]) == (100, 50)
 
 
 async def test_a_job_without_its_own_cap_follows_the_setting(env) -> None:
@@ -393,13 +416,6 @@ async def test_agent_caps_follow_the_settings_and_may_be_off(env) -> None:
     assert (greedy["limit"], greedy["max"], greedy["used"]) == ("max_runs_per_day", 10, 11)
     await env.service.set_settings({"agent_max_runs_per_day": None})
     assert (await env.service.upsert(job(env, policy={"max_runs_per_day": 1440}), me))["ok"] is True
-    # The agents' daily total off: run_now is never refused for it.
-    mine = (await env.service.upsert(job(env), me))["job"]
-    await fill_usage(env, AGENT_RUNS_PER_DAY_TOTAL)
-    assert (await env.service.run_now(mine["id"], me))["code"] == "SCHEDULER_LIMIT"
-    await env.service.set_settings({"agent_runs_per_day": None})
-    assert await env.service.run_now(mine["id"], me) == {"ok": True, "enqueued": True}
-    await settle(env)
 
 
 async def test_an_agent_job_following_the_setting_still_meets_the_agent_cap(env) -> None:
@@ -426,7 +442,7 @@ async def test_v3_database_drops_the_old_default_cap(tmp_path: Path) -> None:
                 (job_id, policy),
             )
     store = SchedulerStore(db)
-    assert db.schema_version("scheduler") == 4
+    assert db.schema_version("scheduler") >= 4
     assert (await store.get_job("a"))["policy"] == {"catch_up": "once", "timeout_s": 1800}
     assert (await store.get_job("b"))["policy"]["max_runs_per_day"] == 5
     db.close()
