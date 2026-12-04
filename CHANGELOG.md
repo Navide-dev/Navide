@@ -50,6 +50,16 @@ All notable released changes to Navide will be documented in this file. The form
 - Webhook triggers (0.2.54): only requests that pass the signature or token check count toward pausing a trigger, so someone who only knows its address cannot turn it off.
 - Navide Marketplace (0.2.54): download links and their Copy buttons on a plugin's page no longer return "not found".
 - Going back to 0.2.53 (0.2.54): data written by 0.2.54 no longer harms 0.2.53. 0.2.53 no longer cuts the message log to 500 rows, does not refuse every webhook request when a trigger has no limit, does not treat a group chat on Auto or No limit as out of budget, and does not put its old daily caps back on schedules.
+- Automatic reclaim no longer stops background work (0.2.54): an idle pane whose CLI still has work running in the background, such as a test run, a build or a recording, is kept until that work ends, and reclaimed after. Each time a pane is kept for this reason it is recorded. Reclaiming a pane yourself works as before.
+- Screens (0.2.54):
+  - A pane name containing a slash or backslash is refused wherever you rename a pane, with the reason shown.
+  - In dark themes, the number fields for schedules, the message log, pipelines and the idle time before a reclaim are no longer white.
+  - In German and other long languages, the Add button in the CLI agent drawer, the settings search box and its results, and the schedule's daily limit field are no longer cut off.
+  - The built-in loop prompt, the starter role names, the history filter and alerts appear in the language you chose.
+  - A message between two panes of the same workspace is no longer marked as coming from another workspace.
+  - In a narrow window with several panes, each pane header keeps its name and its "…" menu, and the tab row stays readable with the side panel open.
+  - Every CLI tile in the first-run wizard names its vendor.
+  - Settings hints and pane messages no longer show internal details.
 
 ### Known limitations
 
