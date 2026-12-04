@@ -828,4 +828,30 @@ describe('useAgentMessaging — cross-workspace routing', () => {
     expect(msg.status).toBe('delivered')
     expect(delivered[0].paneId).toBe('p2')
   })
+
+  it('marks a same-workspace inbound row so it shows no cross-workspace badge', async () => {
+    const appended: Array<{ remote?: string }> = []
+    m.configureMessaging({ ...deps, persistAppend: (rows) => { appended.push(...rows) } })
+    m.registerPane('p1', 'claude', 'receiver')
+    m.acceptRemoteMessage({
+      msgKey: 'k-same', targetPaneId: 'p1', fromDisplay: 'sender', content: 'hi',
+      remoteWorkspace: '/ws/alpha', crossWorkspace: false,
+    })
+    const row = m.messages.value[0]
+    expect(row.remote).toBe('inbound')
+    expect(row.sameWorkspace).toBe(true)
+    expect(row.remoteWorkspace).toBeUndefined()
+    expect(appended[0].remote).toBeUndefined()
+  })
+
+  it('keeps the cross-workspace fields when the backend says it crossed', async () => {
+    m.registerPane('p1', 'claude', 'receiver')
+    m.acceptRemoteMessage({
+      msgKey: 'k-cross', targetPaneId: 'p1', fromDisplay: 'beta/peer', content: 'hi',
+      remoteWorkspace: '/ws/beta', crossWorkspace: true,
+    })
+    const row = m.messages.value[0]
+    expect(row.sameWorkspace).toBeUndefined()
+    expect(row.remoteWorkspace).toBe('/ws/beta')
+  })
 })

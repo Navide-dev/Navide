@@ -19658,6 +19658,9 @@ backend.on('agent_msg.deliver', (raw) => {
     // Senders that bypassed sendMessage (the MCP tools) were never run past the
     // ping-pong loop guard; the wire name predates it.
     rateLimit: !!ev.rate_limit,
+    // A same-workspace MCP send also arrives here; only a real crossing gets
+    // the cross-workspace badge.
+    crossWorkspace: ev.cross_workspace,
     // Set when this message answers one this window sent; an id we never handed
     // out (or an older backend that drops the field) leaves the row unlinked.
     replyTo: ev.reply_to,

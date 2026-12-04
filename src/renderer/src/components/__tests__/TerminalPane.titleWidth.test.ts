@@ -39,3 +39,15 @@ describe('TerminalPane – CLI header name width', () => {
     expect(body).toMatch(/min-width:\s*min\(7em, 40%\);/)
   })
 })
+
+describe('TerminalPane – CLI header "…" in a narrow pane', () => {
+  it('ranks the name and "…" ahead of every badge, so the row clips badges first', () => {
+    expect(style).toMatch(/\.pane:not\(\.pane-agent\) \.header-main > \* \{ order: 3; \}/)
+    expect(style).toMatch(/\.pane:not\(\.pane-agent\) \.header-main > \.header-more \{ order: 1; \}/)
+    expect(style).toMatch(/\.pane:not\(\.pane-agent\) \.header-main > \.auto-name-mark \{ order: 0; \}/)
+  })
+
+  it('keeps only the name and "…" when they cannot share one line', () => {
+    expect(style).toMatch(/\.header-main > :not\(\.pipe-tag, \.title, \.title-edit, \.header-more\) \{ display: none; \}/)
+  })
+})
