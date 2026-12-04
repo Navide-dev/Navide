@@ -1053,6 +1053,10 @@ mod imp {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn();
+        if let Err(err) = &grandchild {
+            // The OS error is the only clue to an image-specific refusal.
+            println!("spawn_child_error={err}");
+        }
         check("spawn_child", true, grandchild.is_ok());
         if let Ok(child) = grandchild {
             let _ = fs::write(data.join("grandchild.pid"), child.id().to_string());
