@@ -9900,7 +9900,8 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
       if (!markRemoved) await sendQuiet<{ ok: boolean }>('manual_pane.release_pty', { pane_id: paneId })
     }
   }
-  if (markRemoved && pane?.origin === 'pipeline' && pane.slotLabel && stageIndex >= 0) {
+  const slotUnspawn = markRemoved && pane?.origin === 'pipeline' && !!pane.slotLabel && stageIndex >= 0
+  if (slotUnspawn) {
     await sendQuiet<ProjectPayload>('pipeline.slot_unspawn', {
       workspace_path: pane.workspacePath,
       stage_index: stageIndex,
@@ -9916,7 +9917,9 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
   if (markRemoved && !keepInList && pane?.sshRemote?.tmuxSession) {
     void sendQuiet('remote_ssh.end_session', { remote: { kind: 'ssh', ...pane.sshRemote } })
   }
-  if (opts.markRemoved !== false && pane != null && pane.origin !== 'pipeline') {
+  // A pipeline pane with no slot to unspawn goes this way too: the store skips
+  // pipeline records, but its PTY is swept and its Codex home reclaimed (#983).
+  if (opts.markRemoved !== false && pane != null && (pane.origin !== 'pipeline' || !slotUnspawn)) {
     await sendQuiet<ProjectPayload>('manual_pane.unspawn', {
       workspace_path: pane.workspacePath,
       pane_id: pane.id,
