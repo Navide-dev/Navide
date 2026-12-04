@@ -3019,7 +3019,7 @@
             }
           },
           "p2": "系统层唯读是因为动它们需要 root，而 Navide 从不要求——后端也挡着，不只是界面不给按。尤其 daemon 的状态多半只能显示成 <code>状态未知（需 root）</code>。每一行可展开看 调度／指令／原始内容，或 Label／层级／plist 路径／上次结束码／状态。移除放在每一行的 ⋯ 菜单里；移除 LaunchAgent 会<strong>卸载并永久删除它的 plist</strong>，会先跳确认。",
-          "note2": "crontab 与 launchd 的行<strong>没有“立刻运行”也没有“在 Finder 显示”</strong>，只有禁用／启用与移除两种动作。Navide 自己的定时任务（在 Navide 里创建，或由 Agent 用 <code>scheduler_upsert</code> 创建）能做的更多：有开关、有 <em>{runNow}</em>，点名称会打开 <em>{edit}</em>，<em>{remove}</em> 也在那里。运行失败的任务会出现 <em>{repair}</em>；创建它的分格关掉了，会出现 <em>{adopt}</em>；Agent 的周期任务快要自动停用时，会出现 <em>{keep}</em>；目标分格不见了，会出现 <em>{retarget}</em>。标着 <em>{systemTag}</em> 的任务（自我进化）锁定不能改。列表上方有 <em>{rescan}</em> 与上次扫描时间。",
+          "note2": "crontab 与 launchd 的行<strong>没有“立刻运行”也没有“在 Finder 显示”</strong>，只有禁用／启用与移除两种动作。Navide 自己的定时任务（在 Navide 里创建，或由 Agent 用 <code>scheduler_upsert</code> 创建）能做的更多：有开关、有 <em>{runNow}</em>，点名称会打开 <em>{edit}</em>，<em>{remove}</em> 也在那里。运行失败的任务会出现 <em>{repair}</em>；创建它的分格关掉了，会出现 <em>{adopt}</em>；目标分格不见了，会出现 <em>{retarget}</em>。标着 <em>{systemTag}</em> 的任务（自我进化）锁定不能改。列表上方有 <em>{rescan}</em> 与上次扫描时间。",
           "h4": "其他从 UI 开的窗口",
           "otherTable": {
             "window": "窗口",

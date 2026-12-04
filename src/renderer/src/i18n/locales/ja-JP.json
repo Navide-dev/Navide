@@ -3019,7 +3019,7 @@
             }
           },
           "p2": "システムレベルの変更には root が必要ですが、Navide は要求しないため読み取り専用です。画面だけでなく、バックエンドでも変更を拒否します。特にデーモンは、通常は状態を <code>状態不明（root が必要）</code>としか表示できません。各行を展開すると、スケジュール / コマンド / 元の行、またはラベル / 範囲 / Plist のパス / 最後の終了コード / 状態を表示します。削除は各行の ⋯ メニューにあります。LaunchAgent を削除すると、<strong>アンロードして plist を完全に削除します</strong>。事前に確認が表示されます。",
-          "note2": "crontab と launchd の行には<strong>「今すぐ実行」や「Finder で表示」はありません</strong>。無効化・有効化と削除のみです。Navide 自身のジョブ（Navide 内で作成したもの、またはエージェントが <code>scheduler_upsert</code> で作成したもの）はもっと操作できます。スイッチと <em>{runNow}</em> があり、名前をクリックすると <em>{edit}</em> が開き、<em>{remove}</em> もそこにあります。失敗したジョブには <em>{repair}</em>、作成元のペインが閉じたジョブには <em>{adopt}</em>、まもなく自動で無効になるエージェントの定期ジョブには <em>{keep}</em>、対象のペインがなくなったジョブには <em>{retarget}</em> が表示されます。<em>{systemTag}</em> タグの付いたジョブ（自己進化）はロックされています。一覧の上に <em>{rescan}</em> と最終スキャン時刻があります。",
+          "note2": "crontab と launchd の行には<strong>「今すぐ実行」や「Finder で表示」はありません</strong>。無効化・有効化と削除のみです。Navide 自身のジョブ（Navide 内で作成したもの、またはエージェントが <code>scheduler_upsert</code> で作成したもの）はもっと操作できます。スイッチと <em>{runNow}</em> があり、名前をクリックすると <em>{edit}</em> が開き、<em>{remove}</em> もそこにあります。失敗したジョブには <em>{repair}</em>、作成元のペインが閉じたジョブには <em>{adopt}</em>、対象のペインがなくなったジョブには <em>{retarget}</em> が表示されます。<em>{systemTag}</em> タグの付いたジョブ（自己進化）はロックされています。一覧の上に <em>{rescan}</em> と最終スキャン時刻があります。",
           "h4": "画面から開くその他のウィンドウ",
           "otherTable": {
             "window": "ウィンドウ",
