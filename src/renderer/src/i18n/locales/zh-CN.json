@@ -630,6 +630,7 @@
       "startup-not-found": "找不到 {cli}，请确认已经安装。",
       "startup-busy": "系统繁忙，{cli} 的启动检查超时，请稍后再试。",
       "startup-exited": "{cli} 启动后立即退出了（代码 {code}）。",
+      "startup-signaled": "{cli} 启动后立即被停止了（信号 {signal}）。",
       "idle-reclaimed": "已回收 {count} 个闲置的 CLI 以释放内存 — 到该分格点“点击以续接”卡片即可继续",
       "click-to-resume": "点击以续接",
       "interrupted-at-launch": "重开时工作中",

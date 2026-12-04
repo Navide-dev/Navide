@@ -630,6 +630,7 @@
       "startup-not-found": "Không tìm thấy {cli}. Hãy kiểm tra xem đã cài đặt chưa.",
       "startup-busy": "Hệ thống đang bận nên bước kiểm tra khởi động {cli} bị quá thời gian. Hãy thử lại sau giây lát.",
       "startup-exited": "{cli} đã thoát ngay sau khi khởi động (mã {code}).",
+      "startup-signaled": "{cli} đã bị dừng ngay sau khi khởi động (tín hiệu {signal}).",
       "idle-reclaimed": "Đã thu hồi {count} pane CLI đang rảnh để giải phóng bộ nhớ — nhấp vào thẻ “Nhấp để tiếp tục” trong pane để đưa nó trở lại",
       "click-to-resume": "Nhấp để tiếp tục",
       "interrupted-at-launch": "Đang làm việc lúc khởi động lại",
