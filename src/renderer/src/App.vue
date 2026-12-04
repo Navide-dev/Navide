@@ -10274,16 +10274,23 @@ function mcpReconnected(paneId: string): void {
 
 /** Claude Code's in-place reconnect of Navide's server (wiring SERVER_NAME). */
 const MCP_RECONNECT_COMMAND = '/mcp reconnect navide'
+const MCP_RECONNECT_NOT_RUNNING_HINT =
+  "The pane's CLI is not running, so there is nothing to reconnect: rebuild the pane (focus it, then workbench.action.rebuildFocusedPane) or ask the user to restart it."
 
 /** ui.pane.reconnectMcp: only the in-place half of reconnectPaneMcp, for the
  *  backend's automatic retry and a commander's ui_invoke (2026-11-22: neither
  *  the pane nor its commander could type /mcp). Never the rebuild — that ends
  *  the CLI's background work and stays the user's click. The reason goes back
  *  so the backend counts only a try that went in. */
-async function reconnectPaneMcpInPlace(paneId: string): Promise<{ sent: boolean; reason?: string; status?: string; hold?: string }> {
+async function reconnectPaneMcpInPlace(paneId: string): Promise<{ sent: boolean; reason?: string; status?: string; hold?: string; hint?: string }> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane?.realized) return { sent: false, reason: 'not-open' }
   const status = paneRefs[paneId]?.displayStatus as string | undefined
+  // A pane whose CLI failed to start or exited has no CLI to type into:
+  // calling that "busy" sent callers to wait and retry what can never work.
+  if (status === 'error' || status === 'exited') {
+    return { sent: false, reason: 'not-running', status, hint: MCP_RECONNECT_NOT_RUNNING_HINT }
+  }
   if (status !== 'idle') return { sent: false, reason: 'busy', status }
   if (pane.agentKey !== 'claude') return { sent: false, reason: 'unsupported-cli' }
   const hold = messagingHoldKey(paneId)
