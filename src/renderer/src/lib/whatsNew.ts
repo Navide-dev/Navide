@@ -137,6 +137,10 @@ export const WHATS_NEW_CHROME = {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     version: '0.2.53',
+    videos: [
+      { url: 'https://youtu.be/06HLqVEun98', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/seOZW4blJg0', kind: 'shorts' },
+    ],
     title: {
       'zh-TW': '第三方外掛更強：Windows 沙盒、經 Navide 連網、聊天平台與 Git 帳號',
       'en-US': 'Stronger Third-Party Plugins: a Windows Sandbox, Network Through Navide, Chat Platforms and Git Accounts',
