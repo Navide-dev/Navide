@@ -228,7 +228,11 @@ pytestmark = pytest.mark.asyncio
 #: limit and queue cap; cli_failover_state describes the minimum gap in place
 #: of the switch budget; scheduler_list and scheduler_upsert describe the
 #: user's agent_min_every_ms and max_every_ms bounds. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "8ffb1fd0b47a2be3ebf812f20e70fab4ec091c7e133a01d06c44bec2cb5d916a"
+#: Re-pinned for the 0.2.54 persisted message log (previous pin
+#: 8ffb1fd0…): cli_check_message, cli_inbox_summary and cli_message_log
+#: describe the database retention, and cli_message_log takes `before`.
+#: No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "b6b4df4f22f361a67f9342f2e9b19feecfaf716e3f77b3f5179225af84ad68f2"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -525,7 +529,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.53 scheduler_list overflow (previous pin e0c4e97a…).
 #: Re-pinned with MAIN for the scheduler daily-total removal (previous pin dcbb0e73…).
 #: Re-pinned with MAIN for the 0.2.54 limit removals (previous pin 93571ea7…).
-ACP_ON_TOOLS_LIST_SHA256 = "2f451b4e4b2f746653ff1b7999e18b83a7935c2188c46e1964cf8f47af34c917"
+#: Re-pinned with MAIN for the 0.2.54 persisted message log (previous pin 2f451b4e…).
+ACP_ON_TOOLS_LIST_SHA256 = "c1dd07be668a7e3cf92ef90ec63d9636ae528c2ef583df5ced26a8f88f963d15"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

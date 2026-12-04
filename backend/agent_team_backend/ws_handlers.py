@@ -14718,6 +14718,34 @@ async def agent_msg_log_clear(session: "Session", msg_id: str, msg_type: str, pa
     await session.send_json(make_response(msg_id, msg_type, {"deleted": deleted}))
 
 
+@handler("agent_msg.log_settings_get")
+async def agent_msg_log_settings_get(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """How long the message log is kept (Settings → Messages); null keeps everything."""
+    from . import app
+
+    days = await run_in_db_thread(app.agent_message_log.retention_days)
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "retention_days": days}))
+
+
+@handler("agent_msg.log_settings_set")
+async def agent_msg_log_settings_set(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """Change the retention: ``retention_days`` is 1..36500, or null for no limit.
+    A shorter retention is applied at once, in the background."""
+    from . import app
+
+    try:
+        days = await run_in_db_thread(
+            app.agent_message_log.set_retention_days,
+            payload.get("retention_days"),
+            now=int(time.time() * 1000),
+        )
+    except ValueError as err:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", str(err)))
+        return
+    asyncio.create_task(app.purge_expired_messages())
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "retention_days": days}))
+
+
 # ── Preview record track (preview.log_*) ────────────────────────────────────
 # The preview panel's record track is backend-authored and per-workspace. The
 # watcher and the MCP tools write straight into the store; these handlers cover

@@ -1368,6 +1368,10 @@
           "title": "Tägliche Ausführungen im Zeitplan",
           "summary": "Wie oft geplante Aufträge und Agent-Aufträge pro Tag laufen"
         },
+        "general-message-log-retention": {
+          "title": "Aufbewahrung des Nachrichtenverlaufs",
+          "summary": "Wie lange Nachrichten zwischen Bereichen aufbewahrt werden"
+        },
         "local-accounts": {
           "title": "Lokale Konten",
           "summary": "CLI-Konten, Git, Chat-Bots, Schlüssel der Navide-Plug-ins und Webhooks auf diesem Computer in einer Liste: Status und Speicherort. Schlüssel gehen nie in die Cloud."
@@ -7378,7 +7382,8 @@
       "experimental": "Experimentelle Funktionen",
       "theme": "Design",
       "other": "Sonstiges",
-      "scheduler": "Zeitplan"
+      "scheduler": "Zeitplan",
+      "message-log": "Nachrichtenverlauf"
     },
     "p2p": {
       "title": "Verbindung",
@@ -8136,6 +8141,13 @@
       "unit-minutes": "Min.",
       "unit-days": "Tage",
       "save-failed": "Die Zeitplan-Einstellung konnte nicht gespeichert werden"
+    },
+    "message-log": {
+      "retention": "Nachrichten aufbewahren für",
+      "retention-hint": "Ältere Nachrichten zwischen Bereichen werden gelöscht.",
+      "unit-days": "Tage",
+      "keep-all": "Alle behalten",
+      "save-failed": "Die Einstellung für den Nachrichtenverlauf konnte nicht gespeichert werden"
     },
     "localAccounts": {
       "notice": "Das sind die Konten und Schlüssel, die Navide auf diesem Computer aufbewahrt. Schlüssel bleiben im Schlüsselbund oder in verschlüsselten Dateien dieses Computers und werden nie zu Navide Cloud hochgeladen. Diese Seite zeigt nur Namen und Status, nie einen Schlüssel.",

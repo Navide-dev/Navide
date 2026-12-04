@@ -56,7 +56,7 @@ from agent_team_backend import acp_mcp
 from agent_team_backend import osplat as _osplat
 from agent_team_backend import pipeline_liveness
 from agent_team_backend.fs_service import FsError
-from agent_team_backend.db_executor import run_in_db_thread
+from agent_team_backend.db_executor import run_in_db_thread, submit_to_db_thread
 from agent_team_backend.pending_registry import TIMEOUT, PendingRegistry
 # Workspace normalisation, not a plan dependency: preview_* resolves a
 # workspace the same way plans do, and both must agree on what one root means.
@@ -160,9 +160,9 @@ server = NavideMCP(
         "returns a msg_key — pass it to cli_check_message to find out whether "
         "the message was delivered, failed (with a reason) or still queued; "
         "a send refused outright returns ok: false and no msg_key at all. "
-        "That table is backend memory, not a log: only the last hour and the "
-        "last 500 sends, gone on restart, so an unknown key means "
-        "\"no longer tracked\", not \"never sent\". To rename a pane "
+        "Sends are kept in Navide's local database for the user's message "
+        "retention (30 days unless they changed it), restarts included, so an "
+        "unknown key means never sent from here or older than that. To rename a pane "
         "(yours, or one you opened), use cli_rename_pane — do not reopen its "
         "session under a new name and reclaim the old pane.\n"
         "\n"
@@ -3221,9 +3221,11 @@ async def _send(
 # ── Delivery outcome of a cli_send (cli_check_message) ─────────────────────
 # msg_key is minted per cli_send call and exists nowhere else in the backend:
 # the SQLite message log is keyed by a separate uid the renderer owns, and the
-# sending window's own map of msg_key lives in renderer memory. So the outcome
-# is tracked here, in memory, bounded by both a count and a TTL — a restart
-# loses it, which is fine for a key nothing outlives the process anyway.
+# sending window's own map of msg_key lives in renderer memory. The live state
+# (holds, waiters) is tracked here, in memory; every send and every outcome is
+# also written to the agent_message_status table, which cli_check_message
+# reads for a key this cache no longer holds. The cache itself stays bounded
+# by both a count and a TTL.
 _MESSAGE_STATUS_MAX = 500
 _MESSAGE_STATUS_TTL_S = 3600.0
 # How long a message may sit in "queued" before it stops reading as "on its way"
@@ -3258,6 +3260,16 @@ def _prune_message_status(now: float) -> None:
         _mcp_message_status.pop(next(iter(_mcp_message_status)))
 
 
+def _persist_status(method: str, *args: Any, **kwargs: Any) -> None:
+    """Queue a write to the agent_message_status table; never raises."""
+    try:
+        from agent_team_backend import app
+
+        submit_to_db_thread(getattr(app.agent_message_status, method), *args, **kwargs)
+    except Exception as err:  # noqa: BLE001 — the send itself already happened
+        _log.warning("message status not persisted: %s", err)
+
+
 def _tracking_window_s(now: float) -> float:
     """How far back the send-status table's records reach, in seconds.
 
@@ -3277,6 +3289,10 @@ def _tracking_window_s(now: float) -> float:
 def _record_message_sent(msg_key: str, target: str, origin: str, text: str) -> None:
     now = time.monotonic()
     _prune_message_status(now)
+    excerpt = "".join(list(" ".join(text.split()))[:_INBOX_EXCERPT_CHARS])
+    _persist_status(
+        "record_sent", msg_key, created_at=int(time.time() * 1000), target=target, origin=origin, excerpt=excerpt
+    )
     _mcp_message_status[msg_key] = {
         "status": "queued",
         "target": target,
@@ -3293,7 +3309,7 @@ def _record_message_sent(msg_key: str, target: str, origin: str, text: str) -> N
         # this, but a pane id may contain anything, so it is kept as its own
         # field rather than parsed back out of the key.
         "origin": origin,
-        "excerpt": "".join(list(" ".join(text.split()))[:_INBOX_EXCERPT_CHARS]),
+        "excerpt": excerpt,
     }
 
 
@@ -3435,30 +3451,40 @@ def record_delivery_result(msg_key: str, ok: bool, reason: str) -> bool:
     """Record a receiving window's agent_msg.delivered verdict for cli_check_message.
 
     Returns False for a msg_key this server never sent (every message the UI
-    sends goes through the same event), which is not an error.
+    sends goes through the same event), which is not an error. The outcome is
+    written to the table either way: a key this cache has dropped (or a
+    restart has) may still be one of ours.
     """
     entry = _mcp_message_status.get(msg_key)
-    if entry is None:
-        return False
     decoded = _decode_reason(reason) if reason else None
+    if entry is None:
+        _persist_status("settle", msg_key, status=_settled_status(ok, decoded), reason=decoded,
+                        settled_at=int(time.time() * 1000))
+        return False
     # A withdrawal comes back down the delivered path with ok=False, but it is
     # not a failure: nothing went wrong and nothing should be resent. Collapsing
     # it into "failed" would invite exactly the resend the withdrawal was meant
     # to prevent — the same reason "read" is reported as delivered.
-    if not ok and decoded == "cancelled":
-        entry["status"] = "cancelled"
-    elif not ok and decoded == "delivery-unconfirmed":
-        # Typed and submitted into a resumed CLI that has not shown it yet. Not
-        # a failure either: resending on it may dispatch the work twice. The
-        # window reports again, ok, if the transcript shows it later.
-        entry["status"] = "unconfirmed"
-    else:
-        entry["status"] = "delivered" if ok else "failed"
+    entry["status"] = _settled_status(ok, decoded)
     entry["reason"] = decoded
     entry["delivered_at"] = time.monotonic()
+    _persist_status("settle", msg_key, status=entry["status"], reason=decoded,
+                    settled_at=int(time.time() * 1000))
     _clear_hold(entry)
     _settle_status_waiters(msg_key)
     return True
+
+
+def _settled_status(ok: bool, decoded: str | None) -> str:
+    """The status a delivery verdict settles a message on."""
+    if not ok and decoded == "cancelled":
+        return "cancelled"
+    if not ok and decoded == "delivery-unconfirmed":
+        # Typed and submitted into a resumed CLI that has not shown it yet. Not
+        # a failure either: resending on it may dispatch the work twice. The
+        # window reports again, ok, if the transcript shows it later.
+        return "unconfirmed"
+    return "delivered" if ok else "failed"
 
 
 def _clear_hold(entry: dict[str, Any]) -> None:
@@ -3480,9 +3506,12 @@ def record_remote_ack(msg_key: str, state: str, reason: str) -> bool:
     Returns False for a msg_key this server never sent, which is not an error.
     """
     entry = _mcp_message_status.get(msg_key)
+    status = state if state in _REMOTE_ACK_STATES else "failed"
+    _persist_status("settle", msg_key, status=status, reason=reason or None,
+                    settled_at=int(time.time() * 1000))
     if entry is None:
         return False
-    entry["status"] = state if state in _REMOTE_ACK_STATES else "failed"
+    entry["status"] = status
     entry["reason"] = reason or None
     entry["delivered_at"] = time.monotonic()
     _clear_hold(entry)
@@ -3618,10 +3647,13 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     point at which waiting longer is probably not the answer, so read `hold`
     and decide whether to wait, address someone else, or tell the user.
 
-    Bounds: this is in-memory backend state, not a log. It is lost on backend
-    restart, keeps only the last hour, and only the most recent 500
-    sends — an unknown `msg_key` means "not tracked any more", not "never
-    sent". Returns {ok: false, error} for an unknown key.
+    Every send and its outcome are kept in Navide's local database for the
+    user's message-log retention (30 days unless they changed it), so a
+    message can be looked up after a backend restart and however many sends
+    came after it. `hold`, `held_for_s` and a wait in progress are live
+    state: after a restart a message still "queued" carries neither. An
+    unknown `msg_key` means it was never sent from here or is older than the
+    retention. Returns {ok: false, error} for an unknown key.
     """
     try:
         _resolve_caller(ctx)
@@ -3630,11 +3662,7 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     key = (msg_key or "").strip()
     entry = _mcp_message_status.get(key)
     if entry is None:
-        return {
-            "ok": False,
-            "error": f"unknown msg_key {key!r} — it was never sent from here, or it "
-            "aged out of the in-memory table (last hour only)",
-        }
+        return await _stored_status(key)
     now = time.monotonic()
     status: dict[str, Any] = {
         "ok": True,
@@ -3649,6 +3677,35 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
         status["settled_after_s"] = round(entry["delivered_at"] - entry["created_at"], 1)
     status.update(_hold_view(entry, now))
     if _is_stale(entry, now):
+        status["stale"] = True
+    return status
+
+
+async def _stored_status(key: str) -> dict[str, Any]:
+    """cli_check_message's answer from the agent_message_status table, for a
+    key the in-memory cache does not hold."""
+    from agent_team_backend import app
+
+    row = await run_in_db_thread(app.agent_message_status.get, key) if key else None
+    if row is None:
+        return {
+            "ok": False,
+            "error": f"unknown msg_key {key!r} — it was never sent from here, or it "
+            "is older than the message log's retention",
+        }
+    now_ms = int(time.time() * 1000)
+    status: dict[str, Any] = {
+        "ok": True,
+        "msg_key": key,
+        "status": row["status"],
+        "target": row["target"],
+        "age_seconds": round((now_ms - row["created_at"]) / 1000, 1),
+    }
+    if row["reason"]:
+        status["reason"] = row["reason"]
+    if row["settled_at"] is not None:
+        status["settled_after_s"] = round((row["settled_at"] - row["created_at"]) / 1000, 1)
+    if row["status"] == "queued" and now_ms - row["created_at"] >= _STALE_HOLD_S * 1000:
         status["stale"] = True
     return status
 
@@ -3673,10 +3730,11 @@ async def cli_inbox_summary(ctx: Context) -> dict[str, Any]:
     Returns {ok, count, messages: [{msg_key, target, status, age_seconds,
     stale?, reason?, hold?, held_for_s?, excerpt}], tracked, tracking_since_s},
     newest send last. `excerpt` is the first 60 characters of what you sent, so
-    a message is recognizable without keeping every msg_key. The same in-memory
-    bounds as cli_check_message apply: the last hour, the last 500
-    sends, gone on backend restart. An empty list means nothing of yours is
-    stuck — it never means nothing was sent.
+    a message is recognizable without keeping every msg_key. This reads the
+    backend's in-memory record of recent sends: the last hour and the last
+    500, gone on backend restart — cli_check_message
+    still answers for an older msg_key. An empty list means nothing of yours
+    is stuck — it never means nothing was sent.
 
     `tracked` and `tracking_since_s` are what make that last sentence checkable
     instead of a warning you have to remember. `tracked` is how many of YOUR
@@ -7835,11 +7893,6 @@ _PROMPT_SKILL_FIELDS = (
 
 #: How many of the caller's own messages one read may return.
 _MESSAGE_LOG_MAX_LIMIT = 200
-#: Rows read before the privacy filter runs. The log is one flat tail of
-#: everybody's messages, so reaching `limit` of the caller's own means
-#: over-reading; this is the store's own retention cap, so the over-read can
-#: never grow into a full-table scan.
-_MESSAGE_LOG_SCAN_ROWS = 500
 
 
 def _pick(source: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
@@ -8345,33 +8398,36 @@ async def skills_list(ctx: Context) -> dict[str, Any]:
 
 
 @server.tool()
-async def cli_message_log(ctx: Context, limit: int = 50) -> dict[str, Any]:
+async def cli_message_log(ctx: Context, limit: int = 50, before: str = "") -> dict[str, Any]:
     """Read your own message history — what you sent and what reached you.
 
     cli_inbox_summary reports only your sends that are stuck, and
     cli_pending_incoming only what has not been delivered yet. Neither answers
     "what did we already say to each other": once a message lands it leaves
     both of those, and after a compaction it is gone from your context too.
-    This is the persisted log, so it survives a backend restart. Read-only —
-    reading here never takes a message off anyone's queue.
+    This is the persisted log, so it survives a backend restart, and it keeps
+    every message for the user's retention setting (30 days unless they
+    changed it). Read-only — reading here never takes a message off anyone's
+    queue.
 
     limit is how many of your own messages come back (1..200, newest last).
+    before pages back: pass the `next_before` of the previous answer to get the
+    messages just older than that page.
 
     Only your own messages are returned: a row is yours when you are its sender
     or its recipient, matched on your current messaging name. Everybody else's
     traffic is not readable from here, and a message queued for a name you have
     since been renamed away from stops matching as yours.
 
-    Returns {ok, count, messages, scanned, truncated}. Each message is {uid,
+    Returns {ok, count, messages, truncated, next_before?}. Each message is {uid,
     created_at (epoch milliseconds), status, sender, recipient, direction,
     excerpt} plus, when set, kind / reason / delivered_at / correlation_id /
     reply_to / remote / remote_workspace. `direction` is "sent" when you were
     the sender, "received" otherwise. `excerpt` is 200 characters with the
     whitespace flattened; cli_read_incoming is what returns a message in full.
 
-    `truncated` true means older messages of yours were cut off — either by
-    `limit`, or by the window of recent rows this scans. `scanned` is how many
-    rows that window held.
+    `truncated` true means you have older messages than this page; pass
+    `next_before` as `before` to read them.
     """
     try:
         caller = _resolve_caller(ctx)
@@ -8397,13 +8453,13 @@ async def cli_message_log(ctx: Context, limit: int = 50) -> dict[str, Any]:
     # Both forms: a message from another workspace was addressed to the
     # qualified name, one from this window to the bare one.
     mine = {me.name, me.qualified_name}
-    rows = await asyncio.to_thread(app.agent_message_log.tail, _MESSAGE_LOG_SCAN_ROWS)
+    rows, next_before = await asyncio.to_thread(
+        app.agent_message_log.history, sorted(mine), limit, before or None
+    )
     messages: list[dict[str, Any]] = []
     for row in rows:
         sender = str(row.get("sender") or "")
         recipient = str(row.get("recipient") or "")
-        if sender not in mine and recipient not in mine:
-            continue
         excerpt = "".join(
             list(" ".join(str(row.get("content") or "").split()))[
                 :_INCOMING_EXCERPT_CHARS
@@ -8430,15 +8486,15 @@ async def cli_message_log(ctx: Context, limit: int = 50) -> dict[str, Any]:
             if row.get(key):
                 message[key] = row[key]
         messages.append(message)
-    truncated = len(messages) > limit or len(rows) >= _MESSAGE_LOG_SCAN_ROWS
-    messages = messages[-limit:]
-    return {
+    answer: dict[str, Any] = {
         "ok": True,
         "count": len(messages),
         "messages": messages,
-        "scanned": len(rows),
-        "truncated": truncated,
+        "truncated": next_before is not None,
     }
+    if next_before:
+        answer["next_before"] = next_before
+    return answer
 
 
 # ── Second round: clearing the feed / tokens / instruction files / closing ──

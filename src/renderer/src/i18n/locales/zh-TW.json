@@ -1368,6 +1368,10 @@
           "title": "排程每日次數",
           "summary": "排程與 agent 排程每天執行幾次"
         },
+        "general-message-log-retention": {
+          "title": "訊息紀錄保留天數",
+          "summary": "分格之間的訊息要保留多久"
+        },
         "local-accounts": {
           "title": "本機帳號",
           "summary": "一頁看完這台電腦上的 CLI 帳號、Git、聊天室 bot、Navide 外掛與 Webhook 金鑰：狀態與存放位置，金鑰不上雲。"
@@ -7378,7 +7382,8 @@
       "experimental": "實驗功能",
       "theme": "主題",
       "other": "其他",
-      "scheduler": "排程"
+      "scheduler": "排程",
+      "message-log": "訊息紀錄"
     },
     "p2p": {
       "title": "連線",
@@ -8136,6 +8141,13 @@
       "unit-minutes": "分鐘",
       "unit-days": "天",
       "save-failed": "排程設定沒有存成功"
+    },
+    "message-log": {
+      "retention": "訊息保留",
+      "retention-hint": "分格之間超過這個天數的訊息會被刪除。",
+      "unit-days": "天",
+      "keep-all": "全部保留",
+      "save-failed": "無法儲存訊息紀錄設定"
     },
     "localAccounts": {
       "notice": "這裡列出 Navide 在這台電腦上保管的帳號與金鑰。金鑰只存在這台電腦的鑰匙圈或加密檔，不會上傳到 Navide Cloud；本頁只顯示名稱與狀態，不顯示任何金鑰值。",

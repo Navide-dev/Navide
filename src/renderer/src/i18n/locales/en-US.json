@@ -1368,6 +1368,10 @@
           "title": "Scheduler daily runs",
           "summary": "How many times scheduled jobs and agent jobs run each day"
         },
+        "general-message-log-retention": {
+          "title": "Message log retention",
+          "summary": "How long messages between panes are kept"
+        },
         "local-accounts": {
           "title": "Local accounts",
           "summary": "CLI accounts, Git, chat bots, Navide plugin and webhook keys on this computer in one list: state and where each is kept. Keys never go to the cloud."
@@ -7378,7 +7382,8 @@
       "experimental": "Experimental features",
       "theme": "Theme",
       "other": "Other",
-      "scheduler": "Scheduler"
+      "scheduler": "Scheduler",
+      "message-log": "Message log"
     },
     "p2p": {
       "title": "Connection",
@@ -8136,6 +8141,13 @@
       "unit-minutes": "minutes",
       "unit-days": "days",
       "save-failed": "Couldn't save the scheduler setting"
+    },
+    "message-log": {
+      "retention": "Keep messages for",
+      "retention-hint": "Messages between panes older than this are deleted.",
+      "unit-days": "days",
+      "keep-all": "Keep all",
+      "save-failed": "Couldn't save the message log setting"
     },
     "localAccounts": {
       "notice": "These are the accounts and keys Navide keeps on this computer. Keys stay in this computer's keychain or encrypted files and are never uploaded to Navide Cloud. This page shows names and states only, never a key.",
