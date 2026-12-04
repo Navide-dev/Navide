@@ -674,6 +674,69 @@ const rolePickerShown = computed(
 const roleLabel = computed(
   () => props.roles?.find((r) => r.key === props.roleKey)?.label ?? props.roleKey
 )
+
+/** A narrow CLI header folds its controls (role, loop, ask several, view
+ *  toggle, readback, mute) behind "…"; this counts the ones it would fold.
+ *  The "…" opens them as a floating menu over the terminal, so the header
+ *  stays one row at every width. */
+const moreBtnRef = ref<HTMLElement | null>(null)
+const moreMenuRef = ref<HTMLElement | null>(null)
+const moreMenuPos = ref<{ right: number; top: number } | null>(null)
+const moreMenuId = `pane-more-menu-${props.paneId}`
+function moreMenuItems(): HTMLElement[] {
+  return [...(moreMenuRef.value?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? [])]
+}
+function onMoreMenuOutside(e: MouseEvent): void {
+  const t = e.target as Node | null
+  if (t && (moreMenuRef.value?.contains(t) || moreBtnRef.value?.contains(t))) return
+  closeMoreMenu()
+}
+function closeMoreMenu(refocus = false): void {
+  if (!moreMenuPos.value) return
+  moreMenuPos.value = null
+  document.removeEventListener('mousedown', onMoreMenuOutside, true)
+  if (refocus) moreBtnRef.value?.focus()
+}
+function toggleMoreMenu(): void {
+  if (moreMenuPos.value) { closeMoreMenu(); return }
+  const r = moreBtnRef.value?.getBoundingClientRect()
+  moreMenuPos.value = { right: Math.max(4, window.innerWidth - (r?.right ?? 0)), top: (r?.bottom ?? 0) + 4 }
+  document.addEventListener('mousedown', onMoreMenuOutside, true)
+  void nextTick(() => moreMenuItems()[0]?.focus())
+}
+function onMoreMenuKey(e: KeyboardEvent): void {
+  if (e.key === 'Escape') { e.preventDefault(); closeMoreMenu(true); return }
+  if (e.key === 'Tab') { closeMoreMenu(); return }
+  const items = moreMenuItems()
+  if (!items.length) return
+  const at = items.indexOf(document.activeElement as HTMLElement)
+  const next = e.key === 'ArrowDown' ? (at + 1) % items.length
+    : e.key === 'ArrowUp' ? (at - 1 + items.length) % items.length
+      : e.key === 'Home' ? 0
+        : e.key === 'End' ? items.length - 1
+          : -1
+  if (next < 0) return
+  e.preventDefault()
+  items[next].focus()
+}
+/** Runs one menu action and closes the menu, focus back on "…". */
+function fromMoreMenu(action: () => void): void {
+  closeMoreMenu(true)
+  action()
+}
+onBeforeUnmount(() => closeMoreMenu())
+const cliFoldedBadges = computed(() => {
+  if (agentView.value) return 0
+  const live = displayStatus.value !== 'exited' && displayStatus.value !== 'error'
+  return [
+    rolePickerShown.value,
+    live && (!props.loopActive || castableSkills.value.length > 0),
+    !!props.askSeveral && live,
+    !!props.agentKey && props.agentKey !== 'terminal',
+    !!props.readbackAvailable,
+    !!props.muted
+  ].filter(Boolean).length
+})
 const roleChipRef = ref<HTMLElement | null>(null)
 const roleMenuPos = ref<{ left: number; top: number } | null>(null)
 function onRoleMenuOutside(): void { closeRoleMenu() }
@@ -1254,6 +1317,7 @@ onMounted(() => {
         <template v-if="!agentView">
         <span
           v-if="loopActive"
+          v-truncate
           class="loop-inline"
           :class="{ waiting: loopWaitUntil != null }"
           role="button"
@@ -1299,6 +1363,7 @@ onMounted(() => {
         <template v-if="!agentView">
         <span
           v-if="loginExpired"
+          v-truncate
           class="login-expired-inline"
           role="button"
           :title="$t('pane.terminal.login-expired-tooltip')"
@@ -1306,6 +1371,7 @@ onMounted(() => {
         >{{ $t('pane.terminal.login-expired-badge') }}</span>
         <span
           v-if="switchInterrupted"
+          v-truncate
           class="switch-interrupted-inline"
           role="button"
           :title="$t('pane.terminal.switch-interrupted-tooltip', { account: switchInterrupted.account })"
@@ -1313,6 +1379,7 @@ onMounted(() => {
         >{{ $t('pane.terminal.switch-interrupted-badge') }}</span>
         <span
           v-if="mcpNeverConnected"
+          v-truncate
           class="mcp-never-connected-inline"
           role="button"
           :title="$t('pane.terminal.mcp-never-connected-tooltip')"
@@ -1321,16 +1388,19 @@ onMounted(() => {
         </template>
         <span
           v-if="exitCode != null && (displayStatus === 'exited' || displayStatus === 'error')"
+          v-truncate
           class="exit-fault-inline"
           :title="$t('pane.terminal.exit-fault-tooltip', { code: exitCode })"
         >{{ $t('pane.terminal.exit-fault-badge', { code: exitCode }) }}</span>
         <span
           v-if="stuckSince != null && displayStatus !== 'exited' && displayStatus !== 'error'"
+          v-truncate
           class="stuck-inline"
           :title="$t('pane.terminal.stuck-tooltip', { minutes: PANE_STUCK_AFTER_MS / 60_000 })"
         >{{ $t('pane.terminal.stuck-badge', { minutes: PANE_STUCK_AFTER_MS / 60_000 }) }}</span>
         <span
           v-if="staleConfig?.length && displayStatus !== 'exited' && displayStatus !== 'error'"
+          v-truncate
           class="stale-config-inline"
           role="button"
           data-testid="stale-config-badge"
@@ -1343,6 +1413,7 @@ onMounted(() => {
         >{{ $t('pane.terminal.stale-config-badge') }}</span>
         <span
           v-if="updateAvailable && !agentView"
+          v-truncate
           class="update-available-inline"
           role="button"
           data-testid="update-available-badge"
@@ -1352,6 +1423,7 @@ onMounted(() => {
         <template v-if="!agentView">
         <span
           v-if="usageLimitHit"
+          v-truncate
           class="usage-limit-inline"
           role="button"
           :title="usageLimitUntil != null
@@ -1363,6 +1435,7 @@ onMounted(() => {
           : $t('pane.terminal.usage-limit-badge-unknown') }}</span>
         <span
           v-if="usageLimitHit && quotaSwitchOffered && !remote"
+          v-truncate
           class="usage-limit-switch"
           role="button"
           data-testid="usage-limit-switch"
@@ -1383,6 +1456,7 @@ onMounted(() => {
         />
         <PaneGuardBadge :pane-id="paneId" :compact="loginExpired && usageLimitHit" />
         <span
+          v-truncate
           class="status"
           :data-status="displayStatus"
           :style="statusBadgeVars"
@@ -1471,6 +1545,124 @@ onMounted(() => {
           >{{ $t('pane.rich.rich') }}</button>
         </div>
         <PaneChannelButton :pane-id="paneId" :pane-name="title" :agent-key="agentKey" />
+        <button
+          v-if="cliFoldedBadges > 0"
+          ref="moreBtnRef"
+          type="button"
+          class="header-more"
+          data-testid="header-more-badges"
+          aria-haspopup="menu"
+          :aria-controls="moreMenuId"
+          :aria-expanded="moreMenuPos ? 'true' : 'false'"
+          :title="$t('agentPane.header.more-badges', { n: cliFoldedBadges })"
+          :aria-label="$t('pane.terminal.more-menu.label')"
+          @click.stop="toggleMoreMenu"
+          @dblclick.stop
+        >…</button>
+        <Teleport to="body">
+          <div
+            v-if="moreMenuPos"
+            :id="moreMenuId"
+            ref="moreMenuRef"
+            class="more-menu"
+            role="menu"
+            data-testid="header-more-menu"
+            :aria-label="$t('pane.terminal.more-menu.label')"
+            :style="{ right: `${moreMenuPos.right}px`, top: `${moreMenuPos.top}px` }"
+            @keydown="onMoreMenuKey"
+            @click.stop
+          >
+            <template v-if="rolePickerShown">
+              <div class="more-menu-head" role="presentation">{{ $t('pipelineEditor.inspector.role') }}</div>
+              <button
+                v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? [])]"
+                :key="opt.key || '__none'"
+                type="button"
+                class="more-menu-item"
+                role="menuitemradio"
+                tabindex="-1"
+                :aria-checked="opt.key === (roleKey ?? '') ? 'true' : 'false'"
+                :data-role-key="opt.key"
+                @click="fromMoreMenu(() => pickRole(opt.key))"
+              ><span class="more-menu-mark" aria-hidden="true">{{ opt.key === (roleKey ?? '') ? '●' : '' }}</span><span v-truncate class="more-menu-text">{{ opt.label }}</span></button>
+              <div class="more-menu-sep" role="separator" />
+            </template>
+            <template v-if="displayStatus !== 'exited' && displayStatus !== 'error' && (!loopActive || castableSkills.length > 0)">
+              <button
+                v-if="!loopActive"
+                type="button"
+                class="more-menu-item"
+                role="menuitem"
+                tabindex="-1"
+                data-testid="more-menu-loop"
+                :title="$t('pane.terminal.loop-tooltip')"
+                @click="fromMoreMenu(() => emit('toggle-loop'))"
+              ><span class="more-menu-mark" aria-hidden="true">∞</span><span v-truncate class="more-menu-text">{{ $t('pane.terminal.more-menu.loop') }}</span></button>
+              <button
+                v-for="skill in castableSkills"
+                :key="skill.id"
+                type="button"
+                class="more-menu-item"
+                role="menuitem"
+                tabindex="-1"
+                :title="skill.description"
+                @click="fromMoreMenu(() => emit('toggle-loop', skill.id))"
+              ><span class="more-menu-mark" aria-hidden="true">∞</span><span v-truncate class="more-menu-text">{{ skill.name }}</span></button>
+            </template>
+            <button
+              v-if="askSeveral && displayStatus !== 'exited' && displayStatus !== 'error'"
+              type="button"
+              class="more-menu-item"
+              role="menuitem"
+              tabindex="-1"
+              data-testid="more-menu-ask-several"
+              :title="$t('arena.answer.header-tooltip')"
+              @click="fromMoreMenu(() => askSeveral?.())"
+            ><span class="more-menu-mark" aria-hidden="true" /><span v-truncate class="more-menu-text">{{ $t('arena.answer.header-button') }}</span></button>
+            <template v-if="agentKey && agentKey !== 'terminal'">
+              <div class="more-menu-sep" role="separator" />
+              <div class="more-menu-head" role="presentation">{{ $t('pane.rich.group') }}</div>
+              <button
+                v-for="opt in [{ rich: false, label: $t('pane.rich.terminal') }, { rich: true, label: $t('pane.rich.rich') }]"
+                :key="String(opt.rich)"
+                type="button"
+                class="more-menu-item"
+                role="menuitemradio"
+                tabindex="-1"
+                :data-testid="opt.rich ? 'more-menu-rich' : 'more-menu-terminal'"
+                :disabled="!richSupported"
+                :title="richSupported ? undefined : $t('pane.rich.unsupported')"
+                :aria-checked="(richMode && richSupported) === opt.rich ? 'true' : 'false'"
+                @click="fromMoreMenu(() => (richMode = opt.rich))"
+              ><span class="more-menu-mark" aria-hidden="true">{{ (richMode && richSupported) === opt.rich ? '●' : '' }}</span><span v-truncate class="more-menu-text">{{ opt.label }}</span></button>
+            </template>
+            <template v-if="readbackAvailable || muted">
+              <div class="more-menu-sep" role="separator" />
+              <button
+                v-if="readbackAvailable"
+                type="button"
+                class="more-menu-item"
+                role="menuitemcheckbox"
+                tabindex="-1"
+                data-testid="more-menu-readback"
+                :aria-checked="readback ? 'true' : 'false'"
+                :title="$t(readback ? 'pane.terminal.readback-on-tooltip' : 'pane.terminal.readback-off-tooltip')"
+                @click="fromMoreMenu(() => emit('toggle-readback'))"
+              ><span class="more-menu-mark" aria-hidden="true">{{ readback ? '✓' : '' }}</span><span v-truncate class="more-menu-text">{{ $t('pane.terminal.more-menu.readback') }}</span></button>
+              <button
+                v-if="muted"
+                type="button"
+                class="more-menu-item"
+                role="menuitemcheckbox"
+                tabindex="-1"
+                data-testid="more-menu-mute"
+                aria-checked="true"
+                :title="$t('pane.terminal.muted-tooltip')"
+                @click="fromMoreMenu(() => emit('toggle-mute'))"
+              ><span class="more-menu-mark" aria-hidden="true">✓</span><span v-truncate class="more-menu-text">{{ $t('pane.terminal.more-menu.mute') }}</span></button>
+            </template>
+          </div>
+        </Teleport>
         <template v-if="agentView">
         <span
           v-if="agentNextRun"
@@ -2359,6 +2551,120 @@ onMounted(() => {
 .pane.pane-agent-narrow:not(.agent-badges-open) .header-main :deep(.pane-guard) { display: none; }
 .pane.pane-agent-narrow .header-main > .agent-more-badges { order: 5; }
 .pane.pane-agent-narrow.agent-badges-open .header-main { flex-wrap: wrap; }
+/* CLI pane header, ranked: name > status > account > chat > warnings > the
+   rest. The row never runs under the corner buttons, the name keeps a readable
+   width, and as the header narrows the extras give way in three steps:
+   warnings drop to their icon, the controls fold behind "…", then the chat
+   chip keeps only its icon. Every folded label stays in its tooltip. */
+.pane:not(.pane-agent) .header-main { min-width: 0; overflow: hidden; }
+.pane:not(.pane-agent) .header-main > .title { flex: 1 1 min(7em, 40%); min-width: min(7em, 40%); max-width: max-content; }
+.pane:not(.pane-agent) .header-sub { color: var(--text-muted); }
+/* Text notices give way before the name and the primary badges: they shrink
+   to their leading mark plus an ellipsis, the full text in the tooltip. */
+.pane:not(.pane-agent) .header-main > .loop-inline,
+.pane:not(.pane-agent) .header-main > .login-expired-inline,
+.pane:not(.pane-agent) .header-main > .switch-interrupted-inline,
+.pane:not(.pane-agent) .header-main > .mcp-never-connected-inline,
+.pane:not(.pane-agent) .header-main > .exit-fault-inline,
+.pane:not(.pane-agent) .header-main > .stuck-inline,
+.pane:not(.pane-agent) .header-main > .stale-config-inline,
+.pane:not(.pane-agent) .header-main > .update-available-inline,
+.pane:not(.pane-agent) .header-main > .usage-limit-inline,
+.pane:not(.pane-agent) .header-main > .usage-limit-switch {
+  /* Sized from a small basis up to its full text, so a wrapping (opened)
+     header lays them out from the basis instead of breaking the line. */
+  flex: 1 1 2.6em;
+  min-width: 2.6em;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.header-more {
+  display: none;
+  flex: none;
+  font: inherit;
+  font-size: var(--font-3xs);
+  line-height: 1;
+  padding: 2px 6px;
+  border: 1px solid var(--border-muted);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.header-more:hover,
+.header-more[aria-expanded='true'] { color: var(--text-primary); background: var(--bg-muted); }
+/* Floats over the terminal under "…": opening it never moves the header. */
+.more-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  max-width: 260px;
+  max-height: min(420px, calc(100vh - 16px));
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-ui);
+}
+.more-menu-head {
+  padding: 4px 8px 2px;
+  font-size: var(--font-3xs);
+  color: var(--text-secondary);
+}
+.more-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  padding: 3px 8px;
+  font: inherit;
+  font-size: var(--font-2xs);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.more-menu-item:hover:not(:disabled),
+.more-menu-item:focus-visible { background: var(--bg-muted); outline: none; }
+.more-menu-item:disabled { opacity: 0.5; cursor: default; }
+.more-menu-mark { flex: none; width: 12px; text-align: center; color: var(--accent-fg); }
+.more-menu-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more-menu-sep { height: 1px; margin: 4px 2px; background: var(--border-muted); }
+@container cli-pane-header (max-width: 1000px) {
+  .pane:not(.pane-agent) .header-main :deep(.pgd-label),
+  .pane:not(.pane-agent) .header-main :deep(.cli-risk-label),
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip-level) { display: none; }
+  .pane:not(.pane-agent) .header-main :deep(.pgd-badge),
+  .pane:not(.pane-agent) .header-main :deep(.cli-risk-inline) { padding: 1px 2px; }
+}
+@container cli-pane-header (max-width: 820px) {
+  .pane:not(.pane-agent) .header-main { gap: 6px; }
+  .pane:not(.pane-agent) .header-more { display: inline-flex; }
+  .pane:not(.pane-agent) .header-main > .role-chip,
+  .pane:not(.pane-agent) .header-main :deep(.ps-anchor),
+  .pane:not(.pane-agent) .header-main > .multi-answer-btn,
+  .pane:not(.pane-agent) .header-main > .rich-toggle,
+  .pane:not(.pane-agent) .header-main > .readback-toggle,
+  .pane:not(.pane-agent) .header-main > .muted-inline { display: none; }
+}
+@container cli-pane-header (max-width: 520px) {
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip-label),
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip-x) { display: none; }
+  .pane:not(.pane-agent) .header-main { gap: 4px; }
+  .pane:not(.pane-agent) .header-main :deep(.pane-channel),
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip) { flex-shrink: 0; }
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip) { padding: 1px 6px; }
+  /* Last to give way: a long status word (de-DE "IM LEERLAUF") ellipsizes
+     rather than push the chat and "…" buttons out of the row. */
+  .pane:not(.pane-agent) .header-main > .status { flex-shrink: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+}
 .xterm-host.agent-with-panel { margin-right: 200px; }
 .xterm-host.agent-panel-folded { margin-right: 18px; }
 .xterm-host.drag-over,

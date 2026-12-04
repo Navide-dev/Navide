@@ -670,6 +670,12 @@
       "location-tab": "Tab: {name}",
       "location-workspace": "Dự án: {name}",
       "loop-tooltip": "Loop — gửi prompt loop đã cấu hình tới pane này",
+      "more-menu": {
+        "label": "Thêm điều khiển của pane",
+        "loop": "Bắt đầu loop",
+        "readback": "Đọc to",
+        "mute": "Đã tắt thông báo"
+      },
       "skill-cast-failed": "Không gửi được skill “{name}” tới pane này",
       "skill-cast-busy": "Loop đang gửi prompt tiếp theo — hãy dùng lại “{name}” sau giây lát",
       "loop-start-failed": "Không bắt đầu được loop với “{name}” trong pane này",
