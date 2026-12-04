@@ -267,3 +267,25 @@ async def test_one_failing_kill_does_not_stop_the_others(tmp_path: Path, store: 
         {"pane_id": "git-a", "terminal_session_id": "t-git-a", "error": "kill failed"}
     ]
     assert [p.spawn_status for p in store.load_or_create(ws_b).panes] == ["removed"]
+
+
+@pytest.mark.asyncio
+async def test_reclaims_the_codex_home_of_each_panel_it_ends(
+    tmp_path: Path, store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#983: a panel's Codex home was never reclaimed when its surface closed."""
+    reclaimed: list[str] = []
+    monkeypatch.setattr(
+        app, "codex_home_manager",
+        SimpleNamespace(panes_root=tmp_path / "panes", reclaim=lambda h: reclaimed.append(h) or True),
+    )
+    ws = str(tmp_path)
+    store.record_manual_pane_spawn(
+        ws, pane_id="dock-plans", agent="codex", origin="plan-window", surface="plans",
+        session_home_id="home-kept",
+    )
+    session = _session(FakeTerminals([_term("t-plans", "dock-plans", _dock_meta(ws, "plans"))]))
+
+    await _kill_surface(session, {"surface": "plans", "workspace_path": ws})
+
+    assert sorted(reclaimed) == ["dock-plans", "home-kept"]

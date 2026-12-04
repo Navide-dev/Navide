@@ -30,6 +30,7 @@ import time
 import tomllib
 
 import psutil
+from send2trash import send2trash
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import AccountSwitchSpec, Dep, McpWiring, SkillsWiring, VendorRuntimeContext, VendorSpec, command_text
@@ -1524,8 +1525,9 @@ class CodexHomeManager:
         owns a session (see `owns_session`), and a home holding a real (not
         symlinked) auth.json — a fresh-install login that
         `promote_stranded_auth` has not adopted yet. A home that is itself a
-        symlink is unlinked, never followed; nested symlinks (the shared
-        config entries) are removed as links by rmtree.
+        symlink is unlinked, never followed. A real home goes to the trash,
+        not rmtree, so a wrong call is recoverable; when the trash refuses it
+        the home is kept.
         """
         safe_id = self._safe_home_id(home_id)
         if not _NAVIDE_HOME_ID.match(safe_id):
@@ -1541,7 +1543,11 @@ class CodexHomeManager:
         auth = pane_home / "auth.json"
         if auth.is_file() and not auth.is_symlink():
             return False
-        shutil.rmtree(pane_home)
+        try:
+            send2trash(str(pane_home))
+        except Exception as err:  # noqa: BLE001 - no usable trash: keep the home
+            log.warning("moving codex pane home %s to the trash failed; kept: %s", pane_home, err)
+            return False
         self._drop_hook_trust(pane_home)
         return True
 
