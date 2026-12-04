@@ -9184,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "Typing did not reach the command: {error}. Anything typed since (e.g. a password) was not received.",
+    "quiet": "Nothing printed for {seconds}s. Some installers download for minutes without output, so it is probably still working. If it stays stuck, cancel it and run the command above in your own terminal.",
     "running": "Running — if it asks for a password or a confirmation, type it here.",
     "exited-ok": "Finished (exit code 0).",
     "exited-fail": "Failed with exit code {code}. The output above says why.",

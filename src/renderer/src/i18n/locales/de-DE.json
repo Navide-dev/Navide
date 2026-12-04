@@ -9184,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "Die Eingabe hat den Befehl nicht erreicht: {error}. Alles seither Eingegebene (z. B. ein Passwort) wurde nicht empfangen.",
+    "quiet": "Seit {seconds} s keine Ausgabe. Manche Installer laden minutenlang ohne Ausgabe herunter, er läuft also wahrscheinlich noch. Wenn es hängen bleibt, brechen Sie ab und führen Sie den Befehl oben in Ihrem eigenen Terminal aus.",
     "running": "Läuft – wenn nach einem Passwort oder einer Bestätigung gefragt wird, geben Sie es hier ein.",
     "exited-ok": "Abgeschlossen (Exit-Code 0).",
     "exited-fail": "Mit Exit-Code {code} fehlgeschlagen. Die Ausgabe oben nennt den Grund.",

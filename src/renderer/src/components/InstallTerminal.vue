@@ -55,6 +55,17 @@ let fitAddon: FitAddon | null = null
 let resizeObserver: ResizeObserver | null = null
 let detachOutput: (() => void) | null = null
 
+/** Seconds of silence before the window says the run is still alive. */
+const QUIET_NOTICE_SEC = 30
+/** Seconds since the shown run last printed; reset by every chunk. */
+const quietSec = ref(0)
+let quietTimer: ReturnType<typeof setInterval> | null = null
+// Some installers print nothing for minutes (Antigravity's install.ps1
+// downloads ~250 MB with its progress off): say it is still running, and how
+// to run it by hand, instead of a blank screen that reads as a hang.
+const quiet = computed(() =>
+  !!run.value && run.value.state !== 'exited' && live.value && quietSec.value >= QUIET_NOTICE_SEC)
+
 const statusText = computed(() => {
   const current = run.value
   if (!current) return ''
@@ -113,12 +124,19 @@ function bind(): void {
   const term = ensureTerminal()
   if (!term) return
   term.reset()
-  detachOutput = props.onboarding.attachRunOutput((data) => terminal?.write(data))
+  quietSec.value = 0
+  if (quietTimer === null) quietTimer = setInterval(() => { quietSec.value += 1 }, 1000)
+  detachOutput = props.onboarding.attachRunOutput((data) => {
+    quietSec.value = 0
+    terminal?.write(data)
+  })
   fit()
   if (run.value.state !== 'exited') term.focus()
 }
 
 function teardown(): void {
+  if (quietTimer !== null) clearInterval(quietTimer)
+  quietTimer = null
   detachOutput?.()
   detachOutput = null
   resizeObserver?.disconnect()
@@ -171,6 +189,9 @@ onUnmounted(teardown)
       <p v-if="run.inputError" class="it-error" role="alert" data-testid="install-terminal-input-error">
         {{ t('install-terminal.input-lost', { error: run.inputError }) }}
       </p>
+      <p v-if="quiet" class="it-quiet" role="status" data-testid="install-terminal-quiet">
+        {{ t('install-terminal.quiet', { seconds: quietSec }) }}
+      </p>
       <footer class="it-foot">
         <span
           class="it-status"
@@ -203,6 +224,11 @@ onUnmounted(teardown)
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+}
+.it-quiet {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary, inherit);
 }
 .it-head {
   display: flex;

@@ -9184,6 +9184,7 @@
   },
   "install-terminal": {
     "input-lost": "O que foi digitado não chegou ao comando: {error}. Nada do que foi digitado desde então (por exemplo, uma senha) foi recebido.",
+    "quiet": "Nenhuma saída há {seconds} s. Alguns instaladores baixam por minutos sem mostrar nada, então provavelmente ainda está funcionando. Se continuar travado, cancele e execute o comando acima no seu próprio terminal.",
     "running": "Em execução – se pedir uma senha ou uma confirmação, digite aqui.",
     "exited-ok": "Concluído (código de saída 0).",
     "exited-fail": "Falhou com o código de saída {code}. A saída acima explica o motivo.",

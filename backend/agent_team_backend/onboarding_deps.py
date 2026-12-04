@@ -1353,12 +1353,17 @@ def run_argv(command: str) -> list[str]:
         # call operator makes it a command.
         if command.startswith(("'", '"')):
             command = "& " + command
+        # `-Command` echoes nothing, and an `irm ... | iex` installer can stay
+        # silent for minutes (Antigravity's turns its progress off while it
+        # downloads ~250 MB), leaving a blank screen that reads as a hang.
+        # The first line says what is running.
+        echo = "Write-Host '> " + command.replace("'", "''") + "'\n"
         # `npm` resolves to npm.ps1, which the default Restricted / AllSigned
         # policy refuses to load. Bypass is scoped to this one process: the
         # user's own policy is untouched, and it covers every .ps1 shim.
         return [
             "powershell.exe", "-NoLogo", "-ExecutionPolicy", "Bypass",
-            "-Command", command + _POWERSHELL_EXIT_TAIL,
+            "-Command", echo + command + _POWERSHELL_EXIT_TAIL,
         ]
     shell = os.environ.get("SHELL") or "/bin/bash"
     name = os.path.basename(shell)
