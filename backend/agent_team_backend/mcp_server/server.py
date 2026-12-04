@@ -6824,6 +6824,10 @@ _UI_INVOKE_SLOW_ACTIONS = frozenset({
     # Runs the window's own switch, which may restart idle panes
     # (cli_account_switch, request_account_switch): the same budget as the sign-in.
     "ui.accounts.switch",
+    # Kills the focused pane's CLI and resumes it in a new one: a terminal.kill
+    # and a terminal.create back to back, past the default budget even on an
+    # idle host, so a rebuild that succeeded read as ui_action_timeout.
+    "workbench.action.rebuildFocusedPane",
 })
 _ui_invoke_pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
