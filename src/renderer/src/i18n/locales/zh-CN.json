@@ -1162,7 +1162,18 @@
       "file-tree-batch": "文件树每次加载",
       "file-tree-batch-hint": "文件夹项目很多时，一次加载这么多项，最下方可以再加载，滚到底也会自动加载。选“不限”会一次全部加载。",
       "arena-max": "模型擂台最多几个模型",
-      "arena-max-hint": "同时比较或同时提问时最多几个模型。每个模型会开一个窗格。"
+      "arena-max-hint": "同时比较或同时提问时最多几个模型。每个模型会开一个窗格。",
+      "plugins-hint": "Navide 插件可以使用的量。内存紧张时，没人在用、也没显示的 Navide 插件网页会被关闭。",
+      "plugin-web-views": "每个 Navide 插件的网页数",
+      "plugin-web-views-shown": "每个 Navide 插件同时显示的网页数",
+      "plugin-upload-files": "Navide 插件每次上传的文件数",
+      "plugin-upload-size": "Navide 插件每次上传的大小（MB）",
+      "plugin-backend-restarts": "Navide 插件后端崩溃时的重新启动次数（每 10 分钟）",
+      "plugin-backend-restarts-hint": "每次重新启动前等得比上次久，最长 5 分钟。Navide 插件一直崩溃时会通知你。",
+      "plugin-network-response": "Navide 插件下载的大小（MB）",
+      "plugin-network-timeout": "Navide 插件请求等待时间（秒）",
+      "plugin-network-requests": "Navide 插件同时发出的请求数",
+      "plugin-network-sockets": "Navide 插件同时打开的实时连接数"
     },
     "search": {
       "placeholder": "搜索设置…",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "{count} 个阶段全部顺利完成",
     "region-switching": "正在把 {title} 切换到 {version}…",
     "region-unavailable": "{title} 无法使用",
-    "view-mode-persona": "拟人 — 每个分格是办公室里的一个小人，看动作就知道它在做什么"
+    "view-mode-persona": "拟人 — 每个分格是办公室里的一个小人，看动作就知道它在做什么",
+    "plugin-backend-crash-loop": "Navide 插件“{name}”一直崩溃，Navide 会继续重新启动它。"
   },
   "layout": {
     "expand": "展开面板",

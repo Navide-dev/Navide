@@ -12,6 +12,13 @@ import { ref, type Ref } from 'vue'
 
 import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/shared'
 import {
+  PLUGIN_LIMITS,
+  readLimit,
+  type LimitSpec,
+  type LimitValue,
+  type PluginLimitName,
+} from '../../../shared/limitSettings'
+import {
   RESOURCE_ALERTS_SETTING_KEY,
   RESOURCE_MONITOR_SETTING_KEY,
   RESOURCE_SNAPSHOT_SETTING_KEY,
@@ -62,6 +69,11 @@ export const MEMORY_RECLAIM_MAX_KEY = 'agentTeam.resources.maxLiveClis'
 export const MEMORY_RECLAIM_MAX_DEFAULT = 40
 export const MEMORY_RECLAIM_MAX_MIN = 1
 export const MEMORY_RECLAIM_MAX_MAX = 500
+/** How the live-CLI limit is set: sized from memory (default), the number
+ *  above, or none. A number stored without a mode is "manual". See
+ *  auto_reclaim.max_live_clis_of — the rule must match. */
+export const MEMORY_RECLAIM_MAX_MODE_KEY = 'agentTeam.resources.maxLiveClisMode'
+export type LiveCliMode = 'auto' | 'manual' | 'unlimited'
 
 /** Hold heavy scheduled jobs while memory is critical and run them once it
  *  recovers; on unless stored false. See scheduler.DEFER_HEAVY_KEY — the
@@ -127,6 +139,22 @@ function readDeferHeavyJobs(): boolean {
 
 const deferHeavyJobs = ref(readDeferHeavyJobs())
 
+function readLiveCliMode(): LiveCliMode {
+  const raw = settingsGet<unknown>(MEMORY_RECLAIM_MAX_MODE_KEY, null)
+  if (raw === 'auto' || raw === 'manual' || raw === 'unlimited') return raw
+  return settingsGet<unknown>(MEMORY_RECLAIM_MAX_KEY, null) !== null ? 'manual' : 'auto'
+}
+
+const memoryReclaimMaxMode = ref<LiveCliMode>(readLiveCliMode())
+
+/** Plugin limits (plan_054cc6 B11–B13): each a number, "unlimited", or "auto". */
+const pluginLimitNames = Object.keys(PLUGIN_LIMITS) as PluginLimitName[]
+const readPluginLimit = (name: PluginLimitName): LimitValue =>
+  readLimit(PLUGIN_LIMITS[name], settingsGet<unknown>(PLUGIN_LIMITS[name].key, undefined))
+const pluginLimitValues = Object.fromEntries(
+  pluginLimitNames.map((name) => [name, ref<LimitValue>(readPluginLimit(name))]),
+) as Record<PluginLimitName, Ref<LimitValue>>
+
 /** Memory pressure monitor, its critical snapshot and its chat alert (plan
  *  mac-1129_572d9a S1/S7/S5); each on unless stored false, as resource_monitor.py reads them. */
 const readOn = (key: string): boolean => settingsGet<unknown>(key, true) !== false
@@ -143,6 +171,12 @@ onSettingsChanged((keys) => {
   if (keys.includes(TRACK_DETACHED_KEY)) trackDetached.value = readTrackDetached()
   if (keys.includes(MEMORY_RECLAIM_KEY)) memoryReclaim.value = readMemoryReclaim()
   if (keys.includes(DEFER_HEAVY_JOBS_KEY)) deferHeavyJobs.value = readDeferHeavyJobs()
+  if (keys.includes(MEMORY_RECLAIM_MAX_MODE_KEY) || keys.includes(MEMORY_RECLAIM_MAX_KEY)) {
+    memoryReclaimMaxMode.value = readLiveCliMode()
+  }
+  for (const name of pluginLimitNames) {
+    if (keys.includes(PLUGIN_LIMITS[name].key)) pluginLimitValues[name].value = readPluginLimit(name)
+  }
   for (const [key, value] of resourceSwitches) if (keys.includes(key)) value.value = readOn(key)
   for (const limit of limits) {
     if (keys.includes(limit.key)) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
@@ -195,6 +229,21 @@ export function setMemoryReclaimMax(next: number): boolean {
   return setIntLimit(memoryReclaimMax, next)
 }
 
+export function setMemoryReclaimMaxMode(mode: LiveCliMode): void {
+  memoryReclaimMaxMode.value = mode
+  settingsSet(MEMORY_RECLAIM_MAX_MODE_KEY, mode)
+}
+
+/** Store a plugin limit if it is valid for it; returns whether it was accepted. */
+export function setPluginLimit(name: PluginLimitName, next: LimitValue): boolean {
+  const spec: LimitSpec = PLUGIN_LIMITS[name]
+  if (next === 'auto' && !spec.autoPerItemBytes) return false
+  if (typeof next === 'number' && (!Number.isInteger(next) || next < spec.min || next > spec.max)) return false
+  pluginLimitValues[name].value = next
+  settingsSet(spec.key, next)
+  return true
+}
+
 export function setDeferHeavyJobs(on: boolean): void {
   deferHeavyJobs.value = on
   settingsSet(DEFER_HEAVY_JOBS_KEY, on)
@@ -219,6 +268,8 @@ export function setResourceAlerts(on: boolean): void {
 
 export function useResourceLimits() {
   return {
+    memoryReclaimMaxMode,
+    pluginLimits: pluginLimitValues,
     testMaxWorkers: testMaxWorkers.value,
     evolveReclaimMinutes: evolveReclaimMinutes.value,
     focusedReclaimHours: focusedReclaimHours.value,
@@ -240,6 +291,8 @@ export function _resetResourceLimitsForTest(): void {
   trackDetached.value = readTrackDetached()
   memoryReclaim.value = readMemoryReclaim()
   deferHeavyJobs.value = readDeferHeavyJobs()
+  memoryReclaimMaxMode.value = readLiveCliMode()
+  for (const name of pluginLimitNames) pluginLimitValues[name].value = readPluginLimit(name)
   for (const [key, value] of resourceSwitches) value.value = readOn(key)
   for (const limit of limits) limit.value.value = readInt(limit.key, limit.fallback, limit.low, limit.high)
 }

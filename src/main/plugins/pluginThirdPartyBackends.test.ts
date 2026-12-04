@@ -13,7 +13,6 @@ import { OwnerOnlyJsonPersistence } from './ownerOnlyJsonPersistence'
 import { isWindows } from '../../shared/osplat'
 import {
   stdoutPendingOf,
-  BACKEND_RESTART_DELAYS_MS,
   backendPermissionsKey,
   agentToolsDigest,
   consentedAgentMethods,
@@ -23,6 +22,10 @@ import {
   preInstallConsentCandidates,
   NativeBackendRefusal,
   ThirdPartyBackendController,
+  backendRestartDelay,
+  noteBackendFailure,
+  BACKEND_CRASH_NOTICE_AFTER,
+  BACKEND_RESTART_MAX_DELAY_MS,
   thirdPartyBackendLaunchSpec,
   type NativeBackendConsentPrompt,
   type ThirdPartyLaunchSpec,
@@ -36,6 +39,12 @@ import {
   type ResourceNotifyMode,
   type ResourceViolation,
 } from './pluginBackendResourceWatchdog'
+import { setPluginLimitSettingsReader } from './pluginLimitSettings'
+
+// These tests pin a budget of three restarts (the user's setting; the default
+// is no limit) and the backoff's first three delays: 1 s, 2 s, 4 s.
+const BACKEND_RESTART_DELAYS_MS = [1_000, 2_000, 4_000] as const
+setPluginLimitSettingsReader(() => ({ 'agentTeam.plugins.backendRestarts': 3 }))
 
 const DARWIN: BackendSandboxProbe = { platform: 'darwin', sandboxExec: () => SANDBOX_EXEC_PATH, bubblewrap: () => null }
 
@@ -761,6 +770,43 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('crash breaker and resource violations', 
     expect((await instance.status(spec)).status).toBe('ready')
     now += 1
     expect(admission.noteFailure()).toBe(BACKEND_RESTART_DELAYS_MS[0])
+  })
+
+  it('backs off 1 s, 2 s, 4 s … up to 5 minutes', () => {
+    expect([1, 2, 3, 4].map(backendRestartDelay)).toEqual([1_000, 2_000, 4_000, 8_000])
+    expect(backendRestartDelay(9)).toBe(256_000)
+    expect(backendRestartDelay(10)).toBe(BACKEND_RESTART_MAX_DELAY_MS)
+    expect(backendRestartDelay(500)).toBe(BACKEND_RESTART_MAX_DELAY_MS)
+  })
+
+  it('restarts however often a backend fails when no limit is set', () => {
+    const failures = new Map<string, number[]>()
+    for (let index = 0; index < 50; index += 1) {
+      expect(noteBackendFailure(failures, 'acme.x', index * 1_000, null)).not.toBeNull()
+    }
+    expect(noteBackendFailure(failures, 'acme.y', 0, 2)).toBe(1_000)
+    expect(noteBackendFailure(failures, 'acme.y', 1, 2)).toBe(2_000)
+    expect(noteBackendFailure(failures, 'acme.y', 2, 2)).toBeNull()
+  })
+
+  it('tells the user once when a backend keeps crashing, and keeps restarting it', async () => {
+    setPluginLimitSettingsReader(() => ({}))
+    try {
+      let now = 0
+      const onRepeatedCrashes = vi.fn()
+      const { instance } = controller({ promptConsent: allow, now: () => now, onRepeatedCrashes })
+      const spec = writePackage()
+      const admission = await instance.admit(spec)
+      for (let index = 0; index < BACKEND_CRASH_NOTICE_AFTER + 5; index += 1) {
+        expect(admission.noteFailure()).not.toBeNull()
+        now += 1
+      }
+      expect(onRepeatedCrashes).toHaveBeenCalledTimes(1)
+      expect(onRepeatedCrashes).toHaveBeenCalledWith({ pluginId: spec.pluginId, name: spec.thirdParty.name })
+      expect((await instance.status(spec)).status).not.toBe('stopped-after-crashes')
+    } finally {
+      setPluginLimitSettingsReader(() => ({ 'agentTeam.plugins.backendRestarts': 3 }))
+    }
   })
 
   it('forgets failures outside the crash window', async () => {

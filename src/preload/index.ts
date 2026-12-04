@@ -132,6 +132,20 @@ function isMiniIdeUnavailable(payload: unknown): payload is MiniIdeUnavailable {
   )
 }
 
+export interface PluginBackendCrashLoop {
+  pluginId: string
+  name: string
+}
+
+function isPluginBackendCrashLoop(payload: unknown): payload is PluginBackendCrashLoop {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    typeof (payload as { pluginId?: unknown }).pluginId === 'string' &&
+    typeof (payload as { name?: unknown }).name === 'string'
+  )
+}
+
 function isPlansBackendStopped(payload: unknown): payload is PlansBackendStopped {
   return (
     typeof payload === 'object' &&
@@ -790,6 +804,14 @@ contextBridge.exposeInMainWorld('agentTeam', {
     ipcRenderer.on('plans:backendStopped', listener)
     return () => ipcRenderer.removeListener('plans:backendStopped', listener)
   },
+  // A plugin's native backend keeps crashing; the Host keeps restarting it.
+  onPluginBackendCrashLoop: (cb: (notice: PluginBackendCrashLoop) => void): (() => void) => {
+    const listener = (_event: unknown, payload: unknown): void => {
+      if (isPluginBackendCrashLoop(payload)) cb(payload)
+    }
+    ipcRenderer.on('plugins:backendCrashLoop', listener)
+    return () => ipcRenderer.removeListener('plugins:backendCrashLoop', listener)
+  },
   // An agent disabled or enabled a Navide plugin (B2-c): who, and the undo.
   onPluginAgentAction: (cb: (notice: PluginAgentActionNotice) => void): (() => void) => {
     const listener = (_event: unknown, payload: unknown): void => {
@@ -854,6 +876,7 @@ contextBridge.exposeInMainWorld('agentTeam', {
     ipcRenderer.invoke('workspace:pick', defaultPath),
   newWorkspace: (): Promise<NewWorkspaceResult> => ipcRenderer.invoke('workspace:new'),
   getHomeDir: (): Promise<string> => ipcRenderer.invoke('app:home-dir'),
+  reclaimIdlePluginWebViews: (idleMinutes: number): Promise<number> => ipcRenderer.invoke('plugins:web-reclaim-idle', idleMinutes),
   dockSurfaceProvided: (surface: string): Promise<boolean> => ipcRenderer.invoke('plugins:dockSurfaceProvided', surface),
   listOpenWorkspaces: (): Promise<string[]> => ipcRenderer.invoke('workspace:listOpen'),
   focusWorkspaceWindow: (workspacePath: string): Promise<boolean> =>

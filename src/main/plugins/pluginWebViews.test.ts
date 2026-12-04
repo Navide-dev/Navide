@@ -1,12 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   isPluginWebGuest,
   looksSecret,
-  MAX_ATTACHED_VIEWS,
-  MAX_VIEWS_PER_PLUGIN,
   NO_FRAME_MESSAGE,
   PluginWebViewRegistry,
   SCREENSHOT_CAPTURE_WAIT_MS,
@@ -17,6 +15,7 @@ import {
   type WebGuestSession,
   type WebGuestView,
   type WebHostSurface,
+  type WebViewLimits,
 } from './pluginWebViews'
 import type { WebViewInfo } from './webCapability'
 
@@ -100,6 +99,16 @@ class FakeSession extends FakeEmitter implements WebGuestSession {
   async clearHostResolverCache(): Promise<void> { this.hostsCleared += 1 }
 }
 
+// The limits these tests pin (the user's settings; the view counts default to
+// automatic and uploads to 100 files and 2 GB).
+const MAX_VIEWS_PER_PLUGIN = 32
+const MAX_ATTACHED_VIEWS = 9
+let webLimits: WebViewLimits
+const pinnedLimits = (): WebViewLimits => ({
+  viewsPerPlugin: MAX_VIEWS_PER_PLUGIN, attachedViews: MAX_ATTACHED_VIEWS, uploadFiles: 16, uploadBytes: 64 * 1024 * 1024,
+})
+beforeEach(() => { webLimits = pinnedLimits() })
+
 function setup() {
   const views: FakeView[] = []
   const sessions = new Map<string, FakeSession>()
@@ -119,6 +128,7 @@ function setup() {
       return session
     },
     onChanged: (pluginId, list) => changes.push({ pluginId, views: list }),
+    limits: () => webLimits,
   })
   return { registry, views, sessions, changes }
 }
@@ -1057,6 +1067,24 @@ describe('file upload', () => {
     expect(views[0].webContents.sent.at(-1)?.method).toBe('DOM.setFileInputFiles')
   })
 
+  it('takes any number of files with no file limit, and counts the byte limit across all of them', async () => {
+    const { registry, views, workspace, caller, viewId } = fixture()
+    writeFileSync(join(workspace, 'ten.txt'), 'x'.repeat(10))
+    webLimits = { ...webLimits, uploadFiles: null, uploadBytes: 25 }
+    await registry.cdp('navide.browser', viewId, 'DOM.setFileInputFiles', upload(Array(20).fill(join(workspace, 'a.txt'))), caller)
+    await registry.cdp('navide.browser', viewId, 'DOM.setFileInputFiles', upload([join(workspace, 'ten.txt'), join(workspace, 'ten.txt')]), caller)
+    const sent = views[0].webContents.sent.length
+    const error = await rejectionOf(registry.cdp('navide.browser', viewId, 'DOM.setFileInputFiles',
+      upload([join(workspace, 'ten.txt'), join(workspace, 'ten.txt'), join(workspace, 'ten.txt')]), caller))
+    expect(error.code).toBe('CAPABILITY_DENIED')
+    expect(views[0].webContents.sent).toHaveLength(sent)
+    webLimits = { ...webLimits, uploadBytes: null }
+    await registry.cdp('navide.browser', viewId, 'DOM.setFileInputFiles',
+      upload([join(workspace, 'ten.txt'), join(workspace, 'ten.txt'), join(workspace, 'ten.txt')]), caller)
+    const copies = (views[0].webContents.sent.at(-1)?.params as { files: string[] }).files
+    expect(copies.map((copy) => readFileSync(copy, 'utf8'))).toEqual(['x'.repeat(10), 'x'.repeat(10), 'x'.repeat(10)])
+  })
+
   it('refuses an upload with no caller, a caller without a workspace, or a workspace at the root', async () => {
     const { registry, views, workspace } = fixture()
     const shared = registry.create('navide.browser', { space: 'shared' }, 'user')
@@ -1067,5 +1095,36 @@ describe('file upload', () => {
       expect(error.code, JSON.stringify(caller)).toBe('CAPABILITY_DENIED')
     }
     expect(views[1].webContents.sent).toEqual([])
+  })
+})
+
+describe('PluginWebViewRegistry — the user\'s limits and memory pressure', () => {
+  it('creates and attaches past the pinned counts when the user set no limit', () => {
+    webLimits = { ...webLimits, viewsPerPlugin: null, attachedViews: null }
+    const { registry } = setup()
+    const surface = host()
+    const ids = Array.from({ length: MAX_VIEWS_PER_PLUGIN + 3 }, (_, index) => registry.create('navide.browser', { space: `s-${index}` }, 'user').viewId)
+    for (const viewId of ids.slice(0, MAX_ATTACHED_VIEWS + 2)) registry.attach('navide.browser', viewId, { x: 0, y: 0, width: 10, height: 10 }, surface)
+    expect(registry.list('navide.browser').filter(view => view.attached)).toHaveLength(MAX_ATTACHED_VIEWS + 2)
+  })
+
+  it('closes only idle views nothing shows under memory pressure', () => {
+    vi.useFakeTimers()
+    try {
+      const { registry } = setup()
+      const surface = host()
+      const idle = registry.create('navide.browser', { space: 'idle' }, 'user').viewId
+      const shown = registry.create('navide.browser', { space: 'shown' }, 'user').viewId
+      const agent = registry.create('navide.browser', { space: 'agent' }, 'agent').viewId
+      registry.attach('navide.browser', shown, { x: 0, y: 0, width: 10, height: 10 }, surface)
+      vi.advanceTimersByTime(5 * 60_000)
+      const fresh = registry.create('navide.browser', { space: 'fresh' }, 'user').viewId
+      expect(registry.reclaimIdle(60_000)).toBe(1)
+      const left = registry.list('navide.browser').map(view => view.viewId)
+      expect(left).not.toContain(idle)
+      expect(left).toEqual(expect.arrayContaining([shown, agent, fresh]))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

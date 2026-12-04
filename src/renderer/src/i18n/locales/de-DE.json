@@ -1162,7 +1162,18 @@
       "file-tree-batch": "Dateibaum: Einträge pro Abschnitt",
       "file-tree-batch-hint": "Ordner mit vielen Einträgen laden jeweils so viele. Am Listenende lädst du mehr, oder du scrollst ganz nach unten. „Keine Grenze“ lädt den ganzen Ordner auf einmal.",
       "arena-max": "Höchstzahl Modelle im Vergleich",
-      "arena-max-hint": "So viele Modelle darf ein Vergleich oder eine gemeinsame Frage umfassen. Jedes Modell öffnet einen eigenen Bereich."
+      "arena-max-hint": "So viele Modelle darf ein Vergleich oder eine gemeinsame Frage umfassen. Jedes Modell öffnet einen eigenen Bereich.",
+      "plugins-hint": "Was Navide-Plugins nutzen dürfen. Wird der Speicher knapp, werden Webseiten von Navide-Plugins geschlossen, die niemand nutzt oder ansieht.",
+      "plugin-web-views": "Webseiten pro Navide-Plugin",
+      "plugin-web-views-shown": "Gleichzeitig angezeigte Webseiten pro Navide-Plugin",
+      "plugin-upload-files": "Dateien pro Upload eines Navide-Plugins",
+      "plugin-upload-size": "Größe eines Uploads eines Navide-Plugins (MB)",
+      "plugin-backend-restarts": "Neustarts eines abstürzenden Backends eines Navide-Plugins (pro 10 Minuten)",
+      "plugin-backend-restarts-hint": "Jeder Neustart wartet länger als der vorige, höchstens 5 Minuten. Stürzt ein Navide-Plugin immer wieder ab, sagt Navide Bescheid.",
+      "plugin-network-response": "Downloadgröße von Navide-Plugins (MB)",
+      "plugin-network-timeout": "Wartezeit für Anfragen von Navide-Plugins (Sekunden)",
+      "plugin-network-requests": "Gleichzeitige Anfragen von Navide-Plugins",
+      "plugin-network-sockets": "Gleichzeitige Live-Verbindungen von Navide-Plugins"
     },
     "search": {
       "placeholder": "Einstellungen durchsuchen …",
@@ -8562,7 +8573,8 @@
     "all-stages-finished": "Alle {count} Stufen erfolgreich abgeschlossen",
     "region-switching": "{title} wird auf {version} umgestellt …",
     "region-unavailable": "{title} nicht verfügbar",
-    "view-mode-persona": "Persona — jeder Bereich ist eine Person im Büro; ihre Haltung zeigt, was er tut"
+    "view-mode-persona": "Persona — jeder Bereich ist eine Person im Büro; ihre Haltung zeigt, was er tut",
+    "plugin-backend-crash-loop": "Das Navide-Plugin „{name}“ stürzt immer wieder ab. Navide startet es weiter neu."
   },
   "layout": {
     "expand": "Panel aufklappen",
