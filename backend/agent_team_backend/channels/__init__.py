@@ -46,7 +46,7 @@ def default_seams() -> Seams:
     from ..ipc import make_event
     from ..mcp_server import server as mcp
 
-    async def deliver(pane_id: str, text: str, from_display: str) -> dict[str, Any]:
+    async def deliver(pane_id: str, text: str, from_display: str, msg_key: str = "") -> dict[str, Any]:
         res = agent_messaging.resolve_pane_id("", pane_id)
         if res.pane is None:
             return {"ok": False, "error": res.error or "pane is gone"}
@@ -66,10 +66,16 @@ def default_seams() -> Seams:
                 target, text, caller=mcp._Caller(kind="host"), me="",
                 cross_workspace=res.cross_workspace, from_display=from_display, origin="channel",
                 taint_detail=f"chat message from {from_display}", taint_source="remote",
+                msg_key=msg_key,
             )
         except mcp.TerminalExternalRefused as refused:
             return {"ok": False, "error": str(refused)}
         return {"ok": True, "msg_key": msg_key, "pane_id": target.pane_id}
+
+    def handed_status(msg_key: str) -> str:
+        from .. import app
+
+        return str(app.agent_message_log.by_correlation([msg_key]).get(msg_key, {}).get("status") or "")
 
     async def await_verdict(msg_key: str, timeout: float) -> dict[str, Any]:
         await mcp._await_delivery(msg_key, timeout)
@@ -443,6 +449,7 @@ def default_seams() -> Seams:
 
     return Seams(
         deliver=deliver, await_verdict=await_verdict, interrupt=interrupt, pane_state=pane_state,
+        handed_status=handed_status,
         awaiting_info=awaiting_info, answer=answer, limit_info=limit_info, cli_health=cli_health, resolve_pane=resolve_pane, broadcast=broadcast,
         read_secret=read_secret, write_secret=write_secret, pane_workspace=pane_workspace,
         pane_directory=pane_directory, inherit_taint=inherit_taint,

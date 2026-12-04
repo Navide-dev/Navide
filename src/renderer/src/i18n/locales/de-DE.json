@@ -10328,6 +10328,12 @@
       "title": "Hinweise beim Öffnen von Freigabelinks",
       "desc": "Wenn ein neues Gerät einen auf diesem Computer erstellten Freigabelink öffnet, die verbundenen Chats informieren (die URL des Links wird nie gesendet). Erfordert Navide Cloud."
     },
+    "chatRate": {
+      "title": "Nachrichten pro Minute",
+      "desc": "Wie viele Nachrichten ein Chatmitglied pro Minute in dasselbe pane senden darf. Dieselbe Nachricht, die in kurzer Zeit immer wieder gesendet wird, wird automatisch pausiert.",
+      "no-cap": "Kein Limit",
+      "save-failed": "Die Einstellung konnte nicht gespeichert werden"
+    },
     "nav": "Kanäle",
     "platform": {
       "telegram": "Telegram",

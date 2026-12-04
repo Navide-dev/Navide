@@ -10328,6 +10328,12 @@
       "title": "Avisos de enlaces compartidos abiertos",
       "desc": "Cuando un dispositivo nuevo abre un enlace compartido creado en este ordenador, avisar a los chats vinculados (nunca se envía la URL del enlace). Requiere Navide Cloud."
     },
+    "chatRate": {
+      "title": "Mensajes por minuto",
+      "desc": "Cuántos mensajes puede enviar cada miembro del chat a un mismo pane por minuto. Un mismo mensaje enviado una y otra vez en poco tiempo se pausa automáticamente.",
+      "no-cap": "Sin límite",
+      "save-failed": "No se pudo guardar el ajuste"
+    },
     "nav": "Channels",
     "platform": {
       "telegram": "Telegram",

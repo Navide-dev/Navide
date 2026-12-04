@@ -2700,9 +2700,13 @@ async def _dispatch_delivery(
     entry: Any, text: str, *, caller: "_Caller", me: str, cross_workspace: bool,
     reply_to: str = "", kind: str = "", from_display: str = "",
     origin: str = "", taint_detail: str = "", taint_source: str = "agent",
-    prefill: bool = False,
+    prefill: bool = False, msg_key: str = "",
 ) -> str:
     """Hand one message to the windows and record it; returns its msg_key.
+
+    ``msg_key`` reuses a key the message was handed over under before (a chat message
+    replayed after a backend restart): a window that already took that key does not
+    take it again. Empty mints a new one.
 
     Shared by the single-target send and the group broadcast, which differ only
     in how they pick recipients — every message is delivered, rate-limited, held
@@ -2728,7 +2732,7 @@ async def _dispatch_delivery(
     if origin in ("channel", "remote") and getattr(entry, "agent_key", "") == _TERMINAL_AGENT:
         raise TerminalExternalRefused(TERMINAL_EXTERNAL_ERROR)
     sender = agent_messaging.get(me) if me else None
-    msg_key = f"{me or caller.kind}:mcp:{secrets.token_hex(8)}"
+    msg_key = msg_key or f"{me or caller.kind}:mcp:{secrets.token_hex(8)}"
     if kind != "ack" and (caller.kind in ("pane", "external") or taint_detail):
         # Navide Guard: text from another agent or an MCP client taints the
         # target. A host caller passes taint_detail when the text is

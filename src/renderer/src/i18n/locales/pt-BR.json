@@ -10328,6 +10328,12 @@
       "title": "Avisos de abertura de link compartilhado",
       "desc": "Quando um novo dispositivo abre um link de compartilhamento criado neste computador, avisar os chats vinculados (a URL do link nunca é enviada). Requer o Navide Cloud."
     },
+    "chatRate": {
+      "title": "Mensagens por minuto",
+      "desc": "Quantas mensagens cada membro do chat pode enviar para o mesmo pane por minuto. A mesma mensagem enviada várias vezes em pouco tempo é pausada automaticamente.",
+      "no-cap": "Sem limite",
+      "save-failed": "Não foi possível salvar a configuração"
+    },
     "nav": "Canais",
     "platform": {
       "telegram": "Telegram",

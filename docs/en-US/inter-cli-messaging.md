@@ -1385,10 +1385,20 @@ not grant access.
   Once 10 wait for one pane (`BACKLOG_NOTICE_AT`: each goes in on its own turn,
   so the last waits through ten turns), the chat is told how many, once, until
   that pane's chat queue empties.
-- A chat sender is a person, so the 5-per-60s pair limit for agents does not
-  apply. Instead each sender may send 30 messages per pane per 60s; past that
-  the chat is told the message was not delivered and how many seconds to wait
-  before resending.
+- A chat sender is a person, so the pair limit for agents does not apply. By
+  default there is no cap on how many lines a sender sends into a pane; Settings
+  → Channels → Messages per minute sets one (1 to 1000 per sender per pane per
+  60s, or no limit), and past it the chat is told the message was not delivered
+  and how many seconds to wait before resending. A resend loop is caught
+  instead: the same text from one sender into one pane more than 3 times within
+  60s (`REPEAT_LIMIT`, `REPEAT_WINDOW_S`) is not delivered and the chat is told
+  once; other text still goes in, and that text goes in again once it has not
+  come for 60s. Messages kept earlier (for a wake, a prompt or a login) are not
+  counted again when they go in.
+- A chat message handed to a pane carries its msg_key in its unsettled row.
+  When only the backend restarts, the replay hands it over under the same key:
+  a window still holding it does not take it twice, and one the message log
+  shows delivered is settled without sending.
 - While the pane works, one status message is edited in place (at most once a
   second, abandoned after 3 failed edits) and a typing indicator is refreshed
   every 4 s. After 30 minutes without a turn end the indicators stop; the reply

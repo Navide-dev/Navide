@@ -35,6 +35,7 @@ import ChannelAccessRows from './ChannelAccessRows.vue'
 import ChannelAgentRequests from './ChannelAgentRequests.vue'
 import ChannelBotNav, { type ChannelNavGroup, type ChannelNavGroupAction, type ChannelNavGrouping, type ChannelNavItem, type ChannelNavSort } from './ChannelBotNav.vue'
 import ChannelChatBindings from './ChannelChatBindings.vue'
+import ChannelChatRateRow from './ChannelChatRateRow.vue'
 import SettingsCard from './SettingsCard.vue'
 import SettingRow from './SettingRow.vue'
 import SettingsNotice from './SettingsNotice.vue'
@@ -901,6 +902,7 @@ function removeEntry(entry: ChannelAllowEntry): void {
           />
         </template>
       </SettingRow>
+      <ChannelChatRateRow :backend="props.backend" />
     </SettingsCard>
     <p v-if="listError || store.error.value" class="ch-error ch-list-error" role="alert">{{ listError || store.error.value }}</p>
     <ChannelAgentRequests :store="store" @fill="fillAgentRequest" />

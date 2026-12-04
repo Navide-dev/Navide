@@ -10328,6 +10328,12 @@
       "title": "Thông báo liên kết chia sẻ được mở",
       "desc": "Khi một thiết bị mới mở liên kết chia sẻ tạo trên máy tính này, báo cho các cuộc trò chuyện đã gắn (URL của liên kết không bao giờ được gửi). Cần Navide Cloud."
     },
+    "chatRate": {
+      "title": "Tin nhắn mỗi phút",
+      "desc": "Số tin một thành viên trò chuyện có thể gửi vào cùng một pane mỗi phút. Cùng một tin được gửi lặp lại nhiều lần trong thời gian ngắn sẽ tự động tạm dừng.",
+      "no-cap": "Không giới hạn",
+      "save-failed": "Không lưu được cài đặt"
+    },
     "nav": "Kênh",
     "platform": {
       "telegram": "Telegram",

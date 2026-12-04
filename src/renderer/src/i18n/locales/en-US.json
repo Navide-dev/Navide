@@ -10328,6 +10328,12 @@
       "title": "Share link opened notices",
       "desc": "When a new device opens a share link made on this computer, tell the bound chats (the link's URL is never sent). Requires Navide Cloud."
     },
+    "chatRate": {
+      "title": "Messages per minute",
+      "desc": "How many messages one chat member may send into one pane per minute. The same message sent over and over in a short time is paused automatically.",
+      "no-cap": "No limit",
+      "save-failed": "Could not save the setting"
+    },
     "nav": "Channels",
     "platform": {
       "telegram": "Telegram",

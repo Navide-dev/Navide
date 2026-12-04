@@ -92,6 +92,63 @@ async def test_a_message_not_yet_delivered_survives_a_restart(tmp_path, monkeypa
         e.db.close()
 
 
+async def _backend_restarted(tmp_path, old: Env, window_keys: set[str], handed: dict[str, str]) -> Env:
+    """Only the backend restarts: the window, and what it holds, outlive it."""
+    await old.m.stop()
+    old.db.close()
+    e = Env(tmp_path)
+    e.fake.window_keys = window_keys
+    e.fake.handed = handed
+    await e.m.start()
+    assert (await e.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    return e
+
+
+async def test_a_backend_restart_alone_sends_nothing_twice(tmp_path) -> None:
+    first = Env(tmp_path)
+    await first.m.start()
+    assert (await first.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    first.store.add_allow("telegram", "7", "alice", 1)
+    first.store.bind("pane-1", Location("telegram", "default", "-100", "50", "api"))
+    for text in ("one", "two", "three"):
+        await first.inbound(text)
+    assert [d[1] for d in first.fake.delivered] == ["one", "two", "three"]
+    # The window delivered "one" (its log says so, the backend stopped before hearing it);
+    # "two" and "three" still wait in its queue.
+    e = await _backend_restarted(tmp_path, first, window_keys={"k1", "k2", "k3"},
+                                 handed={"k1": "delivered", "k2": "queued", "k3": "queued"})
+    try:
+        await _until(lambda: sorted(k for k in e.fake.reused if k) == ["k2", "k3"])
+        assert e.fake.delivered == []  # nothing typed into the pane a second time
+        await _until(lambda: len(_rows(e)) == 2)  # "one" settled from the log
+        e.fake.verdicts.update({"k2": {"status": "delivered"}, "k3": {"status": "delivered"}})
+        await _until(lambda: _rows(e) == [])
+        assert e.fake.delivered == []
+    finally:
+        await e.m.stop()
+        e.db.close()
+
+
+async def test_a_full_restart_sends_the_queued_ones_again_in_order(tmp_path) -> None:
+    first = Env(tmp_path)
+    await first.m.start()
+    assert (await first.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    first.store.add_allow("telegram", "7", "alice", 1)
+    first.store.bind("pane-1", Location("telegram", "default", "-100", "50", "api"))
+    for text in ("one", "two"):
+        await first.inbound(text)
+    # The window restarted too: it never saw these keys, and its log still says queued.
+    e = await _backend_restarted(tmp_path, first, window_keys=set(),
+                                 handed={"k1": "queued", "k2": "queued"})
+    try:
+        await _until(lambda: len(e.fake.delivered) == 2)
+        assert [d[1] for d in e.fake.delivered] == ["one", "two"]
+        assert e.fake.reused == ["k1", "k2"]
+    finally:
+        await e.m.stop()
+        e.db.close()
+
+
 async def test_an_unsettled_message_over_a_day_old_is_reported_not_sent(tmp_path) -> None:
     first = Env(tmp_path)
     await first.m.start()

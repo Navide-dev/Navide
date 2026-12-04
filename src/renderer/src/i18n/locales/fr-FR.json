@@ -10328,6 +10328,12 @@
       "title": "Avis d’ouverture des liens de partage",
       "desc": "Quand un nouvel appareil ouvre un lien de partage créé sur cet ordinateur, prévenir les chats liés (l’URL du lien n’est jamais envoyée). Nécessite Navide Cloud."
     },
+    "chatRate": {
+      "title": "Messages par minute",
+      "desc": "Nombre de messages qu’un membre du chat peut envoyer dans un même pane par minute. Un même message envoyé encore et encore en peu de temps est mis en pause automatiquement.",
+      "no-cap": "Sans limite",
+      "save-failed": "Impossible d’enregistrer le réglage"
+    },
     "nav": "Canaux",
     "platform": {
       "telegram": "Telegram",
