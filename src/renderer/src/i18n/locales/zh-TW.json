@@ -8123,12 +8123,18 @@
       "all-off-restart": "已經開著的分格會保留原本的通道，直到重新啟動。"
     },
     "scheduler": {
-      "hint": "排程每天最多執行幾次。預設不限制。",
+      "hint": "排程的執行次數與間隔。",
       "per-job": "每個排程每天最多幾次",
       "per-job-hint": "排程沒有自己設定每日次數時，照這個值。",
       "agent-job": "Agent 建的單一排程每天最多幾次",
       "agent-job-hint": "由 agent 建立的任一個排程，一天最多執行的次數。",
+      "agent-min-every": "Agent 排程最短間隔",
+      "agent-min-every-hint": "由 agent 建立的重複排程，間隔不能比這個短。",
+      "max-every": "排程週期最長",
+      "max-every-hint": "重複排程兩次執行之間最長可以隔多久。",
       "no-cap": "不限制",
+      "unit-minutes": "分鐘",
+      "unit-days": "天",
       "save-failed": "排程設定沒有存成功"
     },
     "localAccounts": {
@@ -9869,6 +9875,7 @@
       "next-preview": "下次執行：{time}（{schedule}）",
       "err-name": "請輸入名稱",
       "err-every": "請輸入 1 到 {max} 之間的整數分鐘",
+      "err-every-no-max": "請輸入 1 以上的整數分鐘",
       "err-time": "時間格式須為 HH:MM",
       "err-tz": "無效的時區（請用 IANA 名稱，例如 Asia/Taipei）",
       "err-days": "至少選一天",

@@ -196,6 +196,7 @@ async def test_settings_get_and_set(wired) -> None:
     reply = await call(session, "scheduler.settings.get", {})
     assert reply["payload"] == {"ok": True, "settings": {
         "max_runs_per_day": None, "agent_max_runs_per_day": None,
+        "agent_min_every_ms": 60_000, "max_every_ms": 366 * 86_400_000,
     }}
     reply = await call(session, "scheduler.settings.set", {"settings": {"agent_max_runs_per_day": 50}})
     assert reply["payload"]["settings"]["agent_max_runs_per_day"] == 50

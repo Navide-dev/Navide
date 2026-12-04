@@ -8123,12 +8123,18 @@
       "all-off-restart": "A pane already running keeps the channel it started with until it is restarted."
     },
     "scheduler": {
-      "hint": "How many times scheduled jobs run each day. There is no cap unless you set one.",
+      "hint": "How often scheduled jobs run, and how far apart.",
       "per-job": "Runs a day per job",
       "per-job-hint": "For jobs that don't set their own daily count.",
       "agent-job": "Runs a day per agent job",
       "agent-job-hint": "The most one job created by an agent runs in a day.",
+      "agent-min-every": "Shortest interval for agent jobs",
+      "agent-min-every-hint": "A job created by an agent repeats no more often than this.",
+      "max-every": "Longest interval",
+      "max-every-hint": "The longest a repeating job may wait between runs.",
       "no-cap": "No cap",
+      "unit-minutes": "minutes",
+      "unit-days": "days",
       "save-failed": "Couldn't save the scheduler setting"
     },
     "localAccounts": {
@@ -9869,6 +9875,7 @@
       "next-preview": "Next run: {time} ({schedule})",
       "err-name": "Enter a name",
       "err-every": "Enter a whole number of minutes from 1 to {max}",
+      "err-every-no-max": "Enter a whole number of minutes, 1 or more",
       "err-time": "Time must be HH:MM",
       "err-tz": "Invalid time zone (use an IANA name such as Asia/Taipei)",
       "err-days": "Pick at least one day",

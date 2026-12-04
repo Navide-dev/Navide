@@ -8123,12 +8123,18 @@
       "all-off-restart": "Um pane já em execução mantém o canal com que iniciou até ser reiniciado."
     },
     "scheduler": {
-      "hint": "Quantas vezes por dia, no máximo, as tarefas agendadas são executadas. Sem limite por padrão.",
+      "hint": "Quantas vezes as tarefas agendadas são executadas e com que intervalo.",
       "per-job": "Execuções por dia por tarefa",
       "per-job-hint": "Para tarefas que não definem a própria contagem diária.",
       "agent-job": "Execuções por dia por tarefa de agent",
       "agent-job-hint": "O máximo de vezes por dia que uma tarefa criada por um agent é executada.",
+      "agent-min-every": "Intervalo mínimo das tarefas de agents",
+      "agent-min-every-hint": "Uma tarefa criada por um agent não se repete com mais frequência que isso.",
+      "max-every": "Intervalo máximo",
+      "max-every-hint": "O máximo que uma tarefa repetida pode esperar entre execuções.",
       "no-cap": "Sem teto",
+      "unit-minutes": "min",
+      "unit-days": "dias",
       "save-failed": "Não foi possível salvar a configuração do agendador"
     },
     "localAccounts": {
@@ -9869,6 +9875,7 @@
       "next-preview": "Próxima execução: {time} ({schedule})",
       "err-name": "Digite um nome",
       "err-every": "Digite um número inteiro de minutos entre 1 e {max}",
+      "err-every-no-max": "Digite um número inteiro de minutos, 1 ou mais",
       "err-time": "O horário deve estar no formato HH:MM",
       "err-tz": "Fuso horário inválido (use um nome IANA, como America/Sao_Paulo)",
       "err-days": "Escolha pelo menos um dia",

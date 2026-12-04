@@ -1309,7 +1309,7 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     title: t('settings.search.item.general-scheduler-runs.title'),
     group: t('settings.nav.group.general'),
     summary: t('settings.search.item.general-scheduler-runs.summary'),
-    keywords: 'scheduler schedule job runs per day daily agent cap unlimited 排程 每天 次數 上限 不限制 agent',
+    keywords: 'scheduler schedule job runs per day daily agent cap unlimited interval shortest longest minutes days 排程 每天 次數 上限 不限制 agent 間隔 最短 最長 週期 分鐘 天',
   },
   {
     id: 'general-quota-failover-loop',

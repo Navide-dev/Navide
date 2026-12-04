@@ -10493,7 +10493,9 @@ async def scheduler_list(
     yours_enabled, agent_enabled, agent_create_bursts (recent creation bursts,
     {owner, count, at}). The daily run counts in it
     (max_runs_per_day, agent_max_runs_per_day) are the user's current
-    settings; null, the default, means none.
+    settings; null, the default, means none. So are agent_min_every_ms (the
+    shortest interval of your jobs) and max_every_ms (the longest interval of
+    any job; null means no bound).
 
     A pane sees a job aimed at another workspace as metadata only, marked
     `redacted: true`: its action keeps just kind and workspace (no text, pane
@@ -10580,8 +10582,9 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
     has no own workspace and is not limited this way.
 
     LIMITS on agents' jobs (the user's own jobs have none): no cap on how many
-    you keep enabled; every_ms at least 300000
-    (5 minutes); runs a day for one job only if the user sets
+    you keep enabled; every_ms at least the user's agent_min_every_ms in
+    Settings → Scheduler (60000, one minute, by default; scheduler_list
+    `limits` has it); runs a day for one job only if the user sets
     agent_max_runs_per_day in Settings → Scheduler (off by default;
     scheduler_list `limits` has it — also the most max_runs_per_day may be).
     There is no daily total across jobs. A job that starts far more often than
@@ -10611,8 +10614,11 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
     and updated_by are recorded by Navide; anything sent there is ignored.
 
       schedule — one of:
-        {kind: "every",  every_ms, anchor_ms?}   every N ms (60000 .. 7 days),
-                                                 on a grid from anchor_ms (default: now)
+        {kind: "every",  every_ms, anchor_ms?}   every N ms, on a grid from anchor_ms
+                                                 (default: now); at least 60000, at most
+                                                 the user's max_every_ms in Settings →
+                                                 Scheduler (366 days by default; null in
+                                                 scheduler_list `limits` = no bound)
         {kind: "daily",  at: "HH:MM", tz}        tz is an IANA zone, e.g. "Asia/Taipei"
         {kind: "weekly", days: [1..7], at, tz}   1 = Monday .. 7 = Sunday
         {kind: "once",   at_ms}                  one run at that moment (at most 1 min

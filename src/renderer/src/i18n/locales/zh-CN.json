@@ -8123,12 +8123,18 @@
       "all-off-restart": "已经开着的分格会保留原本的通道，直到重新启动。"
     },
     "scheduler": {
-      "hint": "计划任务每天最多运行几次。默认不限制。",
+      "hint": "调度的运行次数与间隔。",
       "per-job": "每个调度工作每天最多几次",
       "per-job-hint": "调度工作没有自己设置每日次数时，按这个值。",
       "agent-job": "agent 创建的单个调度工作每天最多几次",
       "agent-job-hint": "由 agent 创建的任一调度工作，一天最多运行的次数。",
+      "agent-min-every": "Agent 调度最短间隔",
+      "agent-min-every-hint": "由 agent 创建的重复调度，间隔不能比这个短。",
+      "max-every": "调度周期最长",
+      "max-every-hint": "重复调度两次运行之间最长可以隔多久。",
       "no-cap": "不限",
+      "unit-minutes": "分钟",
+      "unit-days": "天",
       "save-failed": "调度设置未能保存"
     },
     "localAccounts": {
@@ -9869,6 +9875,7 @@
       "next-preview": "下次运行：{time}（{schedule}）",
       "err-name": "请输入名称",
       "err-every": "请输入 1 到 {max} 之间的整数分钟",
+      "err-every-no-max": "请输入 1 以上的整数分钟",
       "err-time": "时间格式须为 HH:MM",
       "err-tz": "无效的时区（请用 IANA 名称，例如 Asia/Taipei）",
       "err-days": "至少选一天",

@@ -8123,12 +8123,18 @@
       "all-off-restart": "이미 실행 중인 pane은 다시 시작할 때까지 처음 시작한 채널을 유지해요."
     },
     "scheduler": {
-      "hint": "예약된 작업을 하루에 몇 번까지 실행할지 정합니다. 기본값은 제한 없음입니다.",
+      "hint": "예약 작업의 실행 횟수와 간격입니다.",
       "per-job": "작업별 하루 실행 횟수",
       "per-job-hint": "하루 횟수를 따로 정하지 않은 작업에 적용됩니다.",
       "agent-job": "agent 작업 하나의 하루 실행 횟수",
       "agent-job-hint": "agent가 만든 작업 하나가 하루에 실행되는 최대 횟수입니다.",
+      "agent-min-every": "agent 작업의 최소 간격",
+      "agent-min-every-hint": "agent가 만든 반복 작업은 이보다 짧은 간격으로 실행되지 않습니다.",
+      "max-every": "반복 최대 간격",
+      "max-every-hint": "반복 작업의 실행 사이 간격의 최댓값입니다.",
       "no-cap": "제한 없음",
+      "unit-minutes": "분",
+      "unit-days": "일",
       "save-failed": "예약 설정을 저장하지 못했습니다"
     },
     "localAccounts": {
@@ -9869,6 +9875,7 @@
       "next-preview": "다음 실행: {time}({schedule})",
       "err-name": "이름을 입력하세요",
       "err-every": "1에서 {max} 사이의 정수 분을 입력하세요",
+      "err-every-no-max": "1 이상의 정수 분을 입력하세요",
       "err-time": "시간은 HH:MM 형식이어야 해요",
       "err-tz": "잘못된 시간대예요(Asia/Taipei 같은 IANA 이름을 사용하세요)",
       "err-days": "요일을 하나 이상 선택하세요",

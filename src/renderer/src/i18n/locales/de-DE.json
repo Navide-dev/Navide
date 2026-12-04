@@ -8123,12 +8123,18 @@
       "all-off-restart": "Ein bereits laufender Bereich behält den Kanal, mit dem er gestartet wurde, bis er neu gestartet wird."
     },
     "scheduler": {
-      "hint": "Wie oft geplante Aufträge höchstens pro Tag laufen. Standardmäßig ohne Grenze.",
+      "hint": "Wie oft geplante Aufträge laufen und in welchem Abstand.",
       "per-job": "Ausführungen pro Tag je Auftrag",
       "per-job-hint": "Für Aufträge ohne eigene Tagesanzahl.",
       "agent-job": "Ausführungen pro Tag je Agent-Auftrag",
       "agent-job-hint": "Wie oft ein einzelner von einem Agenten erstellter Auftrag höchstens pro Tag läuft.",
+      "agent-min-every": "Kürzester Abstand für Agenten-Aufträge",
+      "agent-min-every-hint": "Ein von einem Agenten erstellter Auftrag wiederholt sich höchstens so oft.",
+      "max-every": "Längster Abstand",
+      "max-every-hint": "So lange darf ein wiederholter Auftrag höchstens zwischen zwei Läufen warten.",
       "no-cap": "Ohne Obergrenze",
+      "unit-minutes": "Min.",
+      "unit-days": "Tage",
       "save-failed": "Die Zeitplan-Einstellung konnte nicht gespeichert werden"
     },
     "localAccounts": {
@@ -9869,6 +9875,7 @@
       "next-preview": "Nächste Ausführung: {time} ({schedule})",
       "err-name": "Geben Sie einen Namen ein",
       "err-every": "Geben Sie eine ganze Zahl an Minuten von 1 bis {max} ein",
+      "err-every-no-max": "Geben Sie eine ganze Zahl an Minuten ab 1 ein",
       "err-time": "Die Uhrzeit muss im Format HH:MM sein",
       "err-tz": "Ungültige Zeitzone (verwenden Sie einen IANA-Namen wie Europe/Berlin)",
       "err-days": "Wählen Sie mindestens einen Tag",
