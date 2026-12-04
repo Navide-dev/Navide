@@ -1357,7 +1357,7 @@ class TerminalService:
         # slow snapshot never blocks the event loop — a batch of kills on
         # workspace switch would otherwise stall unrelated requests (e.g. the
         # Welcome screen's workspace.list_recent) past their 10s timeout.
-        descendants = await asyncio.to_thread(_descendant_pids, session.proc.pid)
+        descendants = await self._descendants_for_kill(session)
         # Read the foreground group BEFORE _close() shuts the master fd.
         fg_pgid = session.handle.foreground_group()
 
@@ -1450,6 +1450,23 @@ class TerminalService:
                 fg_pgid=fg_pgid,
             )
         )
+
+    async def _descendants_for_kill(
+        self, session: TerminalSession
+    ) -> dict[int, str]:
+        """The descendant set kill() hands to the breakaway sweep.
+
+        A child inside a Job Object (Windows) dies with its whole tree when
+        the job is terminated, so a fresh table read adds nothing the job
+        does not already reach — and on Windows that read is one psutil call
+        per process, 9-19s for ~300 processes on a loaded host, which pushed
+        terminal.kill past its reply deadline with 25 panes open. The
+        snapshot loop's cached set still covers anything that escaped the
+        job. Everywhere else the fresh snapshot stays: killpg misses a
+        setsid'd grandchild born after the last loop tick."""
+        if osplat.process_tree.contains_tree(session.proc.pid):
+            return dict(session.descendants)
+        return await asyncio.to_thread(_descendant_pids, session.proc.pid)
 
     async def wait_until_reaped(
         self, session_id: str, timeout: float | None = None

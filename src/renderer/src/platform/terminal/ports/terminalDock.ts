@@ -114,6 +114,13 @@ export interface TerminalOutputEvent {
 
 export type TerminalExitEvent = TerminalExitDetails & { terminal_session_id: string }
 
+/** A terminal.create still working: one per slow step it finishes. */
+export interface TerminalCreateProgressEvent {
+  pane_id: string
+  create_generation: string
+  step: string
+}
+
 export interface TerminalFileListResult {
   files?: string[]
 }
@@ -187,6 +194,9 @@ export interface TerminalDockPort {
 
   onOutput(callback: (payload: TerminalOutputEvent) => void): () => void
   onExit(callback: (payload: TerminalExitEvent) => void): () => void
+  /** Steps a terminal.create reports while it works. Optional: a port without
+   *  it keeps each create on one fixed deadline. */
+  onCreateProgress?(callback: (payload: TerminalCreateProgressEvent) => void): () => void
 
   listFiles(workspacePath: string, query: string, maxResults: number): Promise<PortResponse<TerminalFileListResult>>
   /** `workspace_label` / `qualified_name` are the `<folder>/<pane>` addressing

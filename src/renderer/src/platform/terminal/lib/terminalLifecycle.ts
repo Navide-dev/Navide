@@ -22,6 +22,38 @@ export interface CrashLoopState {
 }
 
 export const TERMINAL_CREATE_TIMEOUT_MS = 30_000
+// terminal.kill answers once the kill is issued, but a loaded host (dozens of
+// panes, CPU pinned) can still hold that past the generic 10s request
+// deadline; a timed-out kill drops the pane while the backend finishes late.
+export const TERMINAL_KILL_TIMEOUT_MS = 30_000
+// A create whose backend reports progress (terminal.create.progress) is failed
+// after TERMINAL_CREATE_TIMEOUT_MS without a step, not after that long in all:
+// on a host with dozens of panes and the CPU pinned each step is slow, yet the
+// create is moving. This is the ceiling however many steps arrive.
+export const TERMINAL_CREATE_MAX_MS = 180_000
+
+/** A deadline that counts from the last sign of progress. `promise` rejects
+ *  with `request <label> timeout` — the wording the fixed deadline used — when
+ *  `stallMs` passes without a `progress()` call. */
+export function withProgressDeadline<T>(
+  run: Promise<T>,
+  stallMs: number,
+  label: string,
+): { promise: Promise<T>; progress: () => void } {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let fail: (err: Error) => void = () => {}
+  const arm = (): void => {
+    if (timer !== null) clearTimeout(timer)
+    timer = setTimeout(() => fail(new Error(`request ${label} timeout`)), stallMs)
+  }
+  const stalled = new Promise<never>((_, reject) => { fail = reject })
+  arm()
+  const promise = Promise.race([run, stalled]).finally(() => {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+  })
+  return { promise, progress: () => { if (timer !== null) arm() } }
+}
 
 const FAST_EXIT_MS = 1_000
 // Windows NTSTATUS for a process torn down by a console control event

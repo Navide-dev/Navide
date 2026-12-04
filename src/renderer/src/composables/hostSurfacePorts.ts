@@ -7,12 +7,14 @@ import { pinFreshSessionAtLaunch } from '../lib/sessionHeal'
 import { dockRestoreFromResponse } from '../lib/dockWindow'
 import type {
   DockAgentMessage,
+  TerminalCreateProgressEvent,
   TerminalCreateRequest,
   TerminalDockPort,
   TerminalExitEvent,
   TerminalFileListResult,
   TerminalOutputEvent,
 } from '@navide/terminal'
+import { TERMINAL_KILL_TIMEOUT_MS } from '@navide/terminal'
 
 type HostBackend = ReturnType<typeof useBackend>
 
@@ -77,7 +79,7 @@ export function createHostTerminalDockPort(backend: HostBackend): TerminalDockPo
       terminal_session_id: sessionId,
       force,
       ...(options?.retireRestore ? { retire_restore: true } : {}),
-    }),
+    }, TERMINAL_KILL_TIMEOUT_MS),
     redraw: (sessionId, cols, rows) => send('terminal.redraw', {
       terminal_session_id: sessionId,
       cols,
@@ -87,6 +89,8 @@ export function createHostTerminalDockPort(backend: HostBackend): TerminalDockPo
       backend.on('terminal.output' as never, (payload) => callback(payload as TerminalOutputEvent)),
     onExit: (callback: (payload: TerminalExitEvent) => void) =>
       backend.on('terminal.exit' as never, (payload) => callback(payload as TerminalExitEvent)),
+    onCreateProgress: (callback: (payload: TerminalCreateProgressEvent) => void) =>
+      backend.on('terminal.create.progress' as never, (payload) => callback(payload as TerminalCreateProgressEvent)),
     listFiles: (workspacePath, query, maxResults) => send<TerminalFileListResult>('fs.list_files_flat', {
       workspace_path: workspacePath,
       query,

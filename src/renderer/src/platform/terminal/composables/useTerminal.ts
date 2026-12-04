@@ -21,7 +21,7 @@ import { extractClipboardImage } from '../lib/clipboardImage'
 import { readStyledScreen, type ScreenRow, type ScreenSource } from '../lib/liveScreenRows'
 import { stopWebglCursorBlink } from '../lib/webglCursorBlink'
 import { createThrottledDiag, diagLog } from '../lib/diagLog'
-import { TERMINAL_CREATE_TIMEOUT_MS, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, terminalCrashKey } from '../lib/terminalLifecycle'
+import { TERMINAL_CREATE_MAX_MS, TERMINAL_CREATE_TIMEOUT_MS, withProgressDeadline, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, terminalCrashKey } from '../lib/terminalLifecycle'
 import { settingsGet, settingsSet, setContext } from '@navide/plugin-ui/shared'
 import {
   createTerminalInputHandlers,
@@ -636,6 +636,10 @@ export function _resetWebglProbeForTests(): void {
 // send their create and sit in 'starting' with nothing to time out. A single
 // healthy spawn is dominated by the near-8s CLI probe, so 45s absorbs several
 // normal drain rounds and still fails loudly long before "stuck forever".
+// Counted from the queue's last movement, not from joining it: a restore of
+// many panes on a loaded host drains slowly but steadily, and failing a pane
+// that is still moving up the line left it a placeholder after a relaunch
+// (12-04 Windows report). A queue nobody leaves still fails at 45s.
 const RESUME_QUEUE_TIMEOUT_MS = 45_000
 
 let _resumeSpawnActive = 0
@@ -644,7 +648,7 @@ let _resumeSpawnActive = 0
 // it actually took the baton — handing the slot to a waiter that already gave up
 // would destroy it (the active count would never come back down), so the
 // releaser keeps walking the queue until someone accepts or it runs out.
-interface ResumeSpawnWaiter { grant(): boolean }
+interface ResumeSpawnWaiter { grant(): boolean; moved(): void }
 const _resumeSpawnWaiters: ResumeSpawnWaiter[] = []
 
 async function acquireResumeSpawnSlot(): Promise<void> {
@@ -657,6 +661,15 @@ async function acquireResumeSpawnSlot(): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | null = null
+    const expire = (): void => {
+      if (settled) return
+      settled = true
+      const at = _resumeSpawnWaiters.indexOf(waiter)
+      if (at >= 0) _resumeSpawnWaiters.splice(at, 1)  // no slot may be sent our way
+      reject(new Error(
+        `resume spawn queue timed out after ${Math.round(RESUME_QUEUE_TIMEOUT_MS / 1000)}s`
+      ))
+    }
     const waiter: ResumeSpawnWaiter = {
       grant(): boolean {
         if (settled) return false
@@ -665,16 +678,13 @@ async function acquireResumeSpawnSlot(): Promise<void> {
         resolve()
         return true
       },
+      moved(): void {
+        if (settled) return
+        if (timer !== null) clearTimeout(timer)
+        timer = setTimeout(expire, RESUME_QUEUE_TIMEOUT_MS)
+      },
     }
-    timer = setTimeout(() => {
-      if (settled) return
-      settled = true
-      const at = _resumeSpawnWaiters.indexOf(waiter)
-      if (at >= 0) _resumeSpawnWaiters.splice(at, 1)  // no slot may be sent our way
-      reject(new Error(
-        `resume spawn queue timed out after ${Math.round(RESUME_QUEUE_TIMEOUT_MS / 1000)}s`
-      ))
-    }, RESUME_QUEUE_TIMEOUT_MS)
+    timer = setTimeout(expire, RESUME_QUEUE_TIMEOUT_MS)
     _resumeSpawnWaiters.push(waiter)
   })
 }
@@ -683,7 +693,11 @@ function releaseResumeSpawnSlot(): void {
   // Pass the baton to the first waiter still alive (the count stays put); only
   // when nobody takes it does the slot actually go back to the pool.
   while (_resumeSpawnWaiters.length > 0) {
-    if (_resumeSpawnWaiters.shift()!.grant()) return
+    if (_resumeSpawnWaiters.shift()!.grant()) {
+      // The line moved: everyone still in it gets a fresh wait.
+      for (const waiter of _resumeSpawnWaiters) waiter.moved()
+      return
+    }
   }
   _resumeSpawnActive--
 }
@@ -3130,7 +3144,12 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       earlyOutput = new Map()
       earlyOutputBytes = 0
       const earlyUnsub = terminalPort.onOutput((p) => holdEarlyOutput(p.terminal_session_id, p.data))
-      const resp = await terminalPort.create({
+      // A backend that reports its steps gets a deadline that counts from the
+      // last one (see withProgressDeadline); the starting age App reads for
+      // recovery moves with it, so a create that is moving is not "stale".
+      const onProgress = terminalPort.onCreateProgress
+      let progressUnsub: () => void = () => {}
+      const createCall = terminalPort.create({
         paneId,
         createGeneration,
         agentKey: opts.agentKey ?? null,
@@ -3151,7 +3170,21 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         replacesTerminalId: replacesPtyId || null,
         quotaTransactionId: opts.quotaTransactionId,
         quotaOriginalPaneId: opts.quotaOriginalPaneId,
-      }, TERMINAL_CREATE_TIMEOUT_MS).finally(earlyUnsub)
+      }, onProgress ? TERMINAL_CREATE_MAX_MS : TERMINAL_CREATE_TIMEOUT_MS)
+      let created: Promise<Awaited<typeof createCall>> = createCall
+      if (onProgress) {
+        const deadline = withProgressDeadline(createCall, TERMINAL_CREATE_TIMEOUT_MS, 'terminal.create')
+        progressUnsub = onProgress.call(terminalPort, (p) => {
+          if (p.pane_id !== paneId || p.create_generation !== createGeneration) return
+          if (startingStartedAt.value !== null) startingStartedAt.value = Date.now()
+          deadline.progress()
+        })
+        created = deadline.promise
+      }
+      const resp = await created.finally(() => {
+        earlyUnsub()
+        progressUnsub()
+      })
       // A cancellation or replacement can land while the RPC is in flight.
       // The backend cancellation owns rollback; a late result must never bind
       // its PTY or overwrite the newer pane state.

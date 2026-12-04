@@ -119,6 +119,7 @@ describe('reconnecting a pane without the user (ui.pane.reconnectMcp)', () => {
   it('only types the non-interactive command into an idle, unheld claude pane', () => {
     const fn = inPlace()
     expect(fn).toContain("if (status !== 'idle') return { sent: false, reason: 'busy', status }")
+    expect(fn.indexOf("reason: 'not-running'")).toBeLessThan(fn.indexOf("reason: 'busy'"))
     expect(fn).toContain("if (pane.agentKey !== 'claude') return { sent: false, reason: 'unsupported-cli' }")
     expect(fn).toContain("if (hold !== null) return { sent: false, reason: 'held', hold }")
     expect(fn).toContain("await injectPane(paneId, MCP_RECONNECT_COMMAND, 'mcp-reconnect', true)")
@@ -129,5 +130,18 @@ describe('reconnecting a pane without the user (ui.pane.reconnectMcp)', () => {
     expect(fn).not.toContain('rebuildPaneViaResume')
     expect(fn).not.toContain('rebuildPaneClean')
     expect(command()).not.toContain('rebuildPane')
+  })
+})
+
+describe('a pane whose CLI never started is not "busy" (ui.pane.reconnectMcp)', () => {
+  // 12-04 Windows report: terminal.create timed out under load, the pane sat in
+  // error, and every reconnect answered "busy" — callers waited and retried a
+  // reconnect that had no CLI to go into.
+  it('answers not-running with a rebuild hint for an error or exited pane', () => {
+    const at = appSource.indexOf('async function reconnectPaneMcpInPlace(')
+    const fn = appSource.slice(at, appSource.indexOf('\n}\n', at))
+    expect(fn).toContain("if (status === 'error' || status === 'exited') {")
+    expect(fn).toContain("return { sent: false, reason: 'not-running', status, hint: MCP_RECONNECT_NOT_RUNNING_HINT }")
+    expect(appSource).toMatch(/const MCP_RECONNECT_NOT_RUNNING_HINT =\n\s+".*rebuildFocusedPane/)
   })
 })

@@ -412,6 +412,10 @@ class WindowsProcessTree:
     def descendants(self, pid: int) -> list[int]:
         return walk_descendants(children_map(self.snapshot()), pid)
 
+    def contains_tree(self, pid: int) -> bool:
+        with _jobs_lock:
+            return pid in _jobs
+
     def group_of(self, pid: int) -> int:
         if not psutil.pid_exists(pid):
             raise ProcessLookupError(pid)
