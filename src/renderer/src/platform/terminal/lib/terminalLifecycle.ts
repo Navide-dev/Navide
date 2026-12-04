@@ -6,6 +6,10 @@ export interface TerminalStartupProbe {
   warning?: string
   /** The CLI is newer than the version Navide last verified it at; disclosure only. */
   untested_version?: string
+  /** Why the probe did not vouch for the binary (`not_found`: no CLI on the backend's PATH). */
+  reason?: string
+  /** The spawn went ahead anyway, leaving the pane's shell the last word. */
+  degraded?: boolean
 }
 
 export interface TerminalExitDetails {
@@ -103,6 +107,29 @@ export function isTerminalCrashLoopOpen(key: string): boolean {
 
 export function resetTerminalCrashLoop(key: string): void {
   crashLoops.delete(key)
+}
+
+// Mirrors app.SHELL_NOT_FOUND_EXIT_CODES / CLI_STARTUP_WINDOW_MS in the backend.
+// A shell's "command not found": POSIX shells exit 127, cmd.exe 9009.
+const SHELL_NOT_FOUND_EXIT_CODES: ReadonlySet<number> = new Set([127, 9009])
+/** How long after spawn a CLI pane's exit still counts as its startup failing. */
+export const CLI_STARTUP_WINDOW_MS = 10_000
+
+/** The parts of a terminal.exit that say whether the shell missed the CLI. */
+export type StartupExitDetails = Pick<Partial<TerminalExitDetails>, 'exit_code' | 'uptime_ms' | 'startup_probe'>
+
+/** The pane's login shell could not find the CLI either: the probe missed it
+ *  on the backend's PATH and let the spawn through, and the shell answered
+ *  "not found" inside the startup window. A plain terminal pane carries no
+ *  probe, and a 127 past startup is something typed into the CLI, so neither
+ *  matches. */
+export function shellMissedCli(exit: StartupExitDetails): boolean {
+  return exit.startup_probe?.reason === 'not_found'
+    && !!exit.startup_probe.degraded
+    && typeof exit.exit_code === 'number'
+    && SHELL_NOT_FOUND_EXIT_CODES.has(exit.exit_code)
+    && typeof exit.uptime_ms === 'number'
+    && exit.uptime_ms <= CLI_STARTUP_WINDOW_MS
 }
 
 export function formatTerminalExit(exit: TerminalExitDetails): string {

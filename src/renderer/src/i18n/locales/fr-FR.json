@@ -629,6 +629,7 @@
       "unofficial-cli": "Le {cli} du volet {pane} n’est pas la version officielle et risque de ne pas fonctionner correctement.",
       "startup-not-found": "{cli} est introuvable. Vérifiez qu’il est bien installé.",
       "startup-busy": "Le système est surchargé et la vérification de démarrage de {cli} a pris trop de temps. Réessayez dans un instant.",
+      "startup-exited": "{cli} s’est arrêté juste après son démarrage (code {code}).",
       "idle-reclaimed": "{count} pane CLI inactif libéré pour récupérer de la mémoire – cliquez sur la carte « Cliquer pour reprendre » dans le pane pour le faire revenir | {count} panes CLI inactifs libérés pour récupérer de la mémoire – cliquez sur la carte « Cliquer pour reprendre » dans un pane pour le faire revenir",
       "click-to-resume": "Cliquer pour reprendre",
       "interrupted-at-launch": "Actif au redémarrage",

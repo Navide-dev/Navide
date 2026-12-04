@@ -629,6 +629,7 @@
       "unofficial-cli": "{cli} in „{pane}“ ist nicht die offizielle Version und funktioniert möglicherweise nicht richtig.",
       "startup-not-found": "{cli} wurde nicht gefunden. Prüfen Sie, ob es installiert ist.",
       "startup-busy": "Das System ist ausgelastet, die Startprüfung von {cli} hat zu lange gedauert. Versuchen Sie es gleich noch einmal.",
+      "startup-exited": "{cli} wurde direkt nach dem Start beendet (Code {code}).",
       "idle-reclaimed": "{count} CLI-Bereich im Leerlauf freigegeben, um Arbeitsspeicher freizumachen – klicken Sie im Bereich auf die Karte „Zum Fortsetzen klicken“, um ihn zurückzuholen | {count} CLI-Bereiche im Leerlauf freigegeben, um Arbeitsspeicher freizumachen – klicken Sie in einem Bereich auf die Karte „Zum Fortsetzen klicken“, um ihn zurückzuholen",
       "click-to-resume": "Zum Fortsetzen klicken",
       "interrupted-at-launch": "Beim Neustart aktiv",
