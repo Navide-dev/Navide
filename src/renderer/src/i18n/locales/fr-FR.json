@@ -8525,7 +8525,6 @@
     "grid-toolbar": "Disposition en grille",
     "grid-custom-columns": "Colonnes personnalisées",
     "grid-custom-rows": "Lignes personnalisées",
-    "titlebar-settings": "Paramètres ({key})",
     "drag-reorder": "Faire glisser pour réordonner ou cliquer pour donner le focus",
     "docked-in-sidebar": "Ancré dans la barre latérale",
     "stage-manager-tooltip": "Gestionnaire d’étapes – pilote le déroulement et décide de ---STAGE-DONE---",
@@ -13640,5 +13639,52 @@
   "explorer": {
     "load-more": "Charger plus ({n} restants)",
     "loading-more": "Chargement"
+  },
+  "iconTip": {
+    "rebuild": "Reconstruire (reprendre la conversation)",
+    "rebuild-desc": "Rouvre ce volet sur la même conversation pour nettoyer un affichage abîmé. Le tour en cours est interrompu.",
+    "view-mode": {
+      "grid": "Grille",
+      "sidebar": "Barre latérale",
+      "spotlight": "Projecteur",
+      "fullscreen": "Plein écran",
+      "persona": "Personnages"
+    },
+    "view-mode-desc": {
+      "grid": "Afficher tous les panes",
+      "sidebar": "Afficher le pane sélectionné avec la liste des agents actifs",
+      "spotlight": "Afficher le pane sélectionné avec des vignettes",
+      "fullscreen": "Remplir l’espace de travail avec le pane sélectionné",
+      "persona": "Chaque volet est une personne dans un bureau, sa posture montre ce qu’il fait"
+    }
+  },
+  "nameCheck": {
+    "empty": "Le nom ne peut pas être vide",
+    "pane-taken": "« {name} » est déjà le nom d’un autre volet de cet espace de travail",
+    "pane-hint": "Les autres volets et commandants envoient des messages à ce volet sous ce nom",
+    "separator": "Les noms ne peuvent pas contenir de barre oblique",
+    "file-taken": "Ce dossier contient déjà « {name} »",
+    "file-new-hint": "Sera créé dans « {folder} »",
+    "file-rename-hint": "Seul le nom change, l’élément reste au même endroit"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "Rien n’est en cours",
+      "no-role": "Ce volet n’a pas de rôle",
+      "no-address": "Ce volet ne peut pas recevoir de messages",
+      "pick-other-pane": "Cliquez d’abord sur l’autre volet où vous écrivez",
+      "no-schedules": "Aucune planification à mettre en pause",
+      "no-memory": "Pas encore de dossier mémoire",
+      "no-identity": "Ce volet n’a pas de réglages d’Agent",
+      "reclaim-not-open": "Ce volet n’est pas encore ouvert",
+      "reclaim-no-resume": "Pas encore de conversation à reprendre",
+      "reclaim-untouched": "Pas encore utilisé",
+      "reclaim-draft": "Le champ de saisie contient du texte non envoyé",
+      "reclaim-queued": "Des messages attendent d’être remis",
+      "reclaim-watched": "Un autre volet ou flux l’attend",
+      "reclaim-busy": "Encore au travail, il pourra être libéré une fois inactif",
+      "reclaim-none": "Aucun des volets sélectionnés ne peut être libéré pour l’instant",
+      "workspace-reclaim-none": "Aucun volet inactif à libérer"
+    }
   }
 }

@@ -8525,7 +8525,6 @@
     "grid-toolbar": "Grid layout",
     "grid-custom-columns": "Custom columns",
     "grid-custom-rows": "Custom rows",
-    "titlebar-settings": "Settings ({key})",
     "drag-reorder": "Drag to reorder or click to focus",
     "docked-in-sidebar": "Docked in sidebar",
     "stage-manager-tooltip": "Stage manager — controls flow and decides ---STAGE-DONE---",
@@ -13640,5 +13639,52 @@
   "explorer": {
     "load-more": "Load more ({n} left)",
     "loading-more": "Loading"
+  },
+  "iconTip": {
+    "rebuild": "Rebuild (resume conversation)",
+    "rebuild-desc": "Restarts this pane on the same conversation to clear a garbled screen. Interrupts the current turn.",
+    "view-mode": {
+      "grid": "Grid",
+      "sidebar": "Sidebar",
+      "spotlight": "Spotlight",
+      "fullscreen": "Fullscreen",
+      "persona": "Persona"
+    },
+    "view-mode-desc": {
+      "grid": "Show all panes",
+      "sidebar": "Show the selected pane with the Active agents list",
+      "spotlight": "Show the selected pane with thumbnails",
+      "fullscreen": "Fill the workspace with the selected pane",
+      "persona": "Each pane is a person in an office; their pose shows what it is doing"
+    }
+  },
+  "nameCheck": {
+    "empty": "The name can’t be blank",
+    "pane-taken": "“{name}” is already another pane’s name in this workspace",
+    "pane-hint": "Other panes and commanders send messages to this pane by this name",
+    "separator": "Names can’t contain slashes",
+    "file-taken": "This folder already has “{name}”",
+    "file-new-hint": "Will be created in “{folder}”",
+    "file-rename-hint": "Only the name changes; the item stays where it is"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "Nothing is running right now",
+      "no-role": "This pane has no role",
+      "no-address": "This pane can’t receive messages",
+      "pick-other-pane": "First click the other pane you are typing in",
+      "no-schedules": "No schedules to pause",
+      "no-memory": "No memory folder yet",
+      "no-identity": "This pane has no Agent settings",
+      "reclaim-not-open": "This pane isn’t open yet",
+      "reclaim-no-resume": "No conversation to resume yet",
+      "reclaim-untouched": "Not used yet",
+      "reclaim-draft": "The input box has unsent text",
+      "reclaim-queued": "Messages are waiting to be delivered",
+      "reclaim-watched": "Another pane or pipeline is waiting on it",
+      "reclaim-busy": "Still working; it can be reclaimed once idle",
+      "reclaim-none": "None of the selected panes can be reclaimed now",
+      "workspace-reclaim-none": "No idle panes to reclaim"
+    }
   }
 }

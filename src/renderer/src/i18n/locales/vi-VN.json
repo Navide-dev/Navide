@@ -8525,7 +8525,6 @@
     "grid-toolbar": "Bố cục lưới",
     "grid-custom-columns": "Số cột tùy chỉnh",
     "grid-custom-rows": "Số hàng tùy chỉnh",
-    "titlebar-settings": "Cài đặt ({key})",
     "drag-reorder": "Kéo để sắp xếp lại hoặc nhấp để chọn",
     "docked-in-sidebar": "Đã neo vào thanh bên",
     "stage-manager-tooltip": "Quản lý giai đoạn — điều phối luồng và quyết định ---STAGE-DONE---",
@@ -13640,5 +13639,52 @@
   "explorer": {
     "load-more": "Tải thêm (còn {n})",
     "loading-more": "Đang tải"
+  },
+  "iconTip": {
+    "rebuild": "Dựng lại (tiếp tục cuộc trò chuyện)",
+    "rebuild-desc": "Mở lại pane này với cùng cuộc trò chuyện để dọn màn hình bị lỗi. Lượt đang chạy sẽ bị ngắt.",
+    "view-mode": {
+      "grid": "Lưới",
+      "sidebar": "Thanh bên",
+      "spotlight": "Tiêu điểm",
+      "fullscreen": "Toàn màn hình",
+      "persona": "Nhân vật"
+    },
+    "view-mode-desc": {
+      "grid": "Hiện mọi pane",
+      "sidebar": "Hiện pane đã chọn cùng danh sách agent đang hoạt động",
+      "spotlight": "Hiện pane đã chọn cùng ảnh thu nhỏ",
+      "fullscreen": "Pane đã chọn lấp đầy workspace",
+      "persona": "Mỗi ô là một người trong văn phòng; tư thế cho biết ô đang làm gì"
+    }
+  },
+  "nameCheck": {
+    "empty": "Tên không được để trống",
+    "pane-taken": "“{name}” đã là tên của một pane khác trong workspace này",
+    "pane-hint": "Các pane khác và chỉ huy gửi tin nhắn đến pane này bằng tên này",
+    "separator": "Tên không được chứa dấu gạch chéo",
+    "file-taken": "Thư mục này đã có “{name}”",
+    "file-new-hint": "Sẽ được tạo trong “{folder}”",
+    "file-rename-hint": "Chỉ đổi tên, vị trí giữ nguyên"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "Hiện không có việc đang chạy",
+      "no-role": "Pane này chưa có vai trò",
+      "no-address": "Pane này không nhận được tin nhắn",
+      "pick-other-pane": "Hãy bấm vào pane khác mà bạn đang gõ trước",
+      "no-schedules": "Không có lịch nào để tạm dừng",
+      "no-memory": "Chưa có thư mục bộ nhớ",
+      "no-identity": "Pane này không có cài đặt Agent",
+      "reclaim-not-open": "Pane này chưa được mở",
+      "reclaim-no-resume": "Chưa có cuộc trò chuyện để tiếp tục",
+      "reclaim-untouched": "Chưa được dùng",
+      "reclaim-draft": "Ô nhập còn văn bản chưa gửi",
+      "reclaim-queued": "Có tin nhắn đang chờ gửi đến",
+      "reclaim-watched": "Một pane hoặc luồng khác đang chờ nó",
+      "reclaim-busy": "Vẫn đang làm việc; rảnh rồi mới thu hồi được",
+      "reclaim-none": "Hiện không pane nào đã chọn thu hồi được",
+      "workspace-reclaim-none": "Không có pane rảnh nào để thu hồi"
+    }
   }
 }

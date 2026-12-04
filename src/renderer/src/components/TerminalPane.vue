@@ -22,6 +22,7 @@ import { statusBadgeStyle } from '../composables/useStatusBadgePrefs'
 import { setBatchDragImage } from '../lib/batchDragImage'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import { vIconTip } from '../lib/iconTip'
 import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
 import RebuildIcon from './RebuildIcon.vue'
 import UsageBadge from './UsageBadge.vue'
@@ -1195,10 +1196,14 @@ onMounted(() => {
       class="rebuild-btn"
       :disabled="rebuilding || !canRebuild"
       @click.stop="emit('rebuild')"
-      :title="canRebuild ? $t('pane.terminal.rebuild-tooltip') : $t('pane.terminal.rebuild-tooltip-disabled')"
+      v-icon-tip="{
+        label: $t('iconTip.rebuild'),
+        command: 'workbench.action.rebuildFocusedPane',
+        desc: canRebuild ? $t('iconTip.rebuild-desc') : $t('pane.terminal.rebuild-tooltip-disabled'),
+      }"
       :aria-label="canRebuild ? $t('pane.terminal.rebuild-tooltip') : $t('pane.terminal.rebuild-tooltip-disabled')"
     ><RebuildIcon /></button>
-    <button class="minimize-btn" @click.stop="emit('minimize')" :title="$t('pane.terminal.minimize-tooltip')">⊟</button>
+    <button class="minimize-btn" @click.stop="emit('minimize')" v-icon-tip="$t('pane.terminal.minimize-tooltip')">⊟</button>
     <header
       ref="headerRef"
       :class="['pane-header', { 'drag-over': isReorderDragOver }]"
@@ -1563,7 +1568,7 @@ onMounted(() => {
           aria-haspopup="menu"
           :aria-controls="moreMenuId"
           :aria-expanded="moreMenuPos ? 'true' : 'false'"
-          :title="$t('agentPane.header.more-badges', { n: cliFoldedBadges })"
+          v-icon-tip="$t('agentPane.header.more-badges', { n: cliFoldedBadges })"
           :aria-label="$t('pane.terminal.more-menu.label')"
           @click.stop="toggleMoreMenu"
           @dblclick.stop
@@ -2576,7 +2581,14 @@ onMounted(() => {
    warnings drop to their icon, the controls fold behind "…", then the chat
    chip keeps only its icon. Every folded label stays in its tooltip. */
 .pane:not(.pane-agent) .header-main { min-width: 0; overflow: hidden; }
-.pane:not(.pane-agent) .header-main > .title { flex: 1 1 min(7em, 40%); min-width: min(7em, 40%); max-width: max-content; }
+/* The floor never exceeds the name itself: min-width outranks max-width, so a
+   plain min(7em, 40%) held a short name at 7em and pushed the next badge away. */
+.pane:not(.pane-agent) .header-main > .title {
+  flex: 1 1 min(7em, 40%);
+  min-width: min(7em, 40%);
+  min-width: calc-size(max-content, min(size, 7em, 40%));
+  max-width: max-content;
+}
 .pane:not(.pane-agent) .header-sub { color: var(--text-muted); }
 /* Text notices give way before the name and the primary badges: they shrink
    to their leading mark plus an ellipsis, the full text in the tooltip. */

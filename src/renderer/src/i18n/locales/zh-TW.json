@@ -8525,7 +8525,6 @@
     "grid-toolbar": "格線版面",
     "grid-custom-columns": "自訂欄數",
     "grid-custom-rows": "自訂列數",
-    "titlebar-settings": "設定（{key}）",
     "drag-reorder": "拖曳可重新排序，點一下可切換焦點",
     "docked-in-sidebar": "已收合到側欄",
     "stage-manager-tooltip": "階段管理者 — 負責控場，並決定何時輸出 ---STAGE-DONE---",
@@ -13640,5 +13639,52 @@
   "explorer": {
     "load-more": "再載入（還有 {n} 項）",
     "loading-more": "正在載入"
+  },
+  "iconTip": {
+    "rebuild": "重建（接續對話）",
+    "rebuild-desc": "以原對話重新開啟這個分格，清除跑版的畫面。進行中的回合會中斷。",
+    "view-mode": {
+      "grid": "格狀",
+      "sidebar": "側欄",
+      "spotlight": "聚光",
+      "fullscreen": "全螢幕",
+      "persona": "擬人"
+    },
+    "view-mode-desc": {
+      "grid": "同時顯示所有分格",
+      "sidebar": "顯示選取的分格，旁邊列出執行中的 agent",
+      "spotlight": "放大選取的分格，其餘縮成縮圖",
+      "fullscreen": "選取的分格佔滿整個工作區",
+      "persona": "每個分格是辦公室裡的一個小人，看動作就知道它在做什麼"
+    }
+  },
+  "nameCheck": {
+    "empty": "名稱不能空白",
+    "pane-taken": "「{name}」已經是這個工作區另一個分格的名稱",
+    "pane-hint": "其他分格和指揮會用這個名稱傳訊息給它",
+    "separator": "名稱不能包含斜線",
+    "file-taken": "這個資料夾裡已經有「{name}」",
+    "file-new-hint": "會建立在「{folder}」裡",
+    "file-rename-hint": "只改名稱，位置不變"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "目前沒有進行中的工作",
+      "no-role": "這個分格沒有設定角色",
+      "no-address": "這個分格不能收訊息",
+      "pick-other-pane": "先點一下要輸入訊息的其他分格",
+      "no-schedules": "沒有排程可以暫停",
+      "no-memory": "還沒有記憶資料夾",
+      "no-identity": "這個分格沒有對應的 Agent 設定",
+      "reclaim-not-open": "這個分格還沒開啟",
+      "reclaim-no-resume": "還沒有可以接續的對話",
+      "reclaim-untouched": "還沒開始使用",
+      "reclaim-draft": "輸入框裡還有沒送出的文字",
+      "reclaim-queued": "還有訊息等著送進來",
+      "reclaim-watched": "其他分格或流程正在等它",
+      "reclaim-busy": "還在工作中，閒下來才能回收",
+      "reclaim-none": "選取的分格目前都不能回收",
+      "workspace-reclaim-none": "沒有閒置的分格可以回收"
+    }
   }
 }

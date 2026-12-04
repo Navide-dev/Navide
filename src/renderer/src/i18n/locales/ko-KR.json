@@ -8525,7 +8525,6 @@
     "grid-toolbar": "그리드 레이아웃",
     "grid-custom-columns": "사용자 지정 열",
     "grid-custom-rows": "사용자 지정 행",
-    "titlebar-settings": "설정({key})",
     "drag-reorder": "끌어서 순서 변경, 클릭해서 포커스",
     "docked-in-sidebar": "사이드바에 고정됨",
     "stage-manager-tooltip": "단계 매니저 — 흐름을 제어하고 ---STAGE-DONE---을 결정해요",
@@ -13640,5 +13639,52 @@
   "explorer": {
     "load-more": "더 불러오기 ({n}개 남음)",
     "loading-more": "불러오는 중"
+  },
+  "iconTip": {
+    "rebuild": "다시 빌드(대화 이어서)",
+    "rebuild-desc": "같은 대화로 이 pane을 다시 열어 깨진 화면을 정리합니다. 진행 중인 턴은 중단됩니다.",
+    "view-mode": {
+      "grid": "그리드",
+      "sidebar": "사이드바",
+      "spotlight": "스포트라이트",
+      "fullscreen": "전체 화면",
+      "persona": "페르소나"
+    },
+    "view-mode-desc": {
+      "grid": "모든 pane 표시",
+      "sidebar": "선택한 pane과 활성 agent 목록 표시",
+      "spotlight": "선택한 pane과 미리 보기 썸네일 표시",
+      "fullscreen": "선택한 pane으로 작업 영역 채우기",
+      "persona": "각 창이 사무실의 사람이 되어 동작으로 상태를 보여 줍니다"
+    }
+  },
+  "nameCheck": {
+    "empty": "이름을 비워 둘 수 없습니다",
+    "pane-taken": "‘{name}’은(는) 이 작업 영역의 다른 pane 이름입니다",
+    "pane-hint": "다른 pane과 커맨더가 이 이름으로 메시지를 보냅니다",
+    "separator": "이름에 슬래시를 쓸 수 없습니다",
+    "file-taken": "이 폴더에 이미 ‘{name}’이(가) 있습니다",
+    "file-new-hint": "‘{folder}’에 만들어집니다",
+    "file-rename-hint": "이름만 바뀌고 위치는 그대로입니다"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "지금 진행 중인 작업이 없습니다",
+      "no-role": "이 pane에는 역할이 없습니다",
+      "no-address": "이 pane은 메시지를 받을 수 없습니다",
+      "pick-other-pane": "먼저 입력 중인 다른 pane을 클릭하세요",
+      "no-schedules": "일시 중지할 예약이 없습니다",
+      "no-memory": "아직 메모리 폴더가 없습니다",
+      "no-identity": "이 pane에는 Agent 설정이 없습니다",
+      "reclaim-not-open": "이 pane은 아직 열리지 않았습니다",
+      "reclaim-no-resume": "아직 이어갈 대화가 없습니다",
+      "reclaim-untouched": "아직 사용하지 않았습니다",
+      "reclaim-draft": "입력창에 보내지 않은 텍스트가 있습니다",
+      "reclaim-queued": "전달을 기다리는 메시지가 있습니다",
+      "reclaim-watched": "다른 pane이나 흐름이 이 pane을 기다리고 있습니다",
+      "reclaim-busy": "작업 중입니다. 유휴 상태가 되면 회수할 수 있습니다",
+      "reclaim-none": "선택한 pane은 지금 모두 회수할 수 없습니다",
+      "workspace-reclaim-none": "회수할 유휴 pane이 없습니다"
+    }
   }
 }

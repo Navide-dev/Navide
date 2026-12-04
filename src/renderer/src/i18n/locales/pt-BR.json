@@ -8525,7 +8525,6 @@
     "grid-toolbar": "Layout em grade",
     "grid-custom-columns": "Colunas personalizadas",
     "grid-custom-rows": "Linhas personalizadas",
-    "titlebar-settings": "Configurações ({key})",
     "drag-reorder": "Arraste para reordenar ou clique para focar",
     "docked-in-sidebar": "Encaixado na barra lateral",
     "stage-manager-tooltip": "Gerente da etapa: controla o fluxo e decide ---STAGE-DONE---",
@@ -13640,5 +13639,52 @@
   "explorer": {
     "load-more": "Carregar mais (faltam {n})",
     "loading-more": "Carregando"
+  },
+  "iconTip": {
+    "rebuild": "Reconstruir (retomar a conversa)",
+    "rebuild-desc": "Reabre este painel na mesma conversa para limpar uma tela bagunçada. Interrompe o turno em andamento.",
+    "view-mode": {
+      "grid": "Grade",
+      "sidebar": "Barra lateral",
+      "spotlight": "Destaque",
+      "fullscreen": "Tela cheia",
+      "persona": "Personagens"
+    },
+    "view-mode-desc": {
+      "grid": "Mostrar todos os panes",
+      "sidebar": "Mostrar o pane selecionado com a lista de agents ativos",
+      "spotlight": "Mostrar o pane selecionado com miniaturas",
+      "fullscreen": "O pane selecionado ocupa todo o workspace",
+      "persona": "Cada painel é uma pessoa em um escritório; a postura mostra o que ele está fazendo"
+    }
+  },
+  "nameCheck": {
+    "empty": "O nome não pode ficar em branco",
+    "pane-taken": "“{name}” já é o nome de outro painel neste workspace",
+    "pane-hint": "Outros painéis e comandantes enviam mensagens a este painel por este nome",
+    "separator": "Nomes não podem ter barras",
+    "file-taken": "Esta pasta já tem “{name}”",
+    "file-new-hint": "Será criado em “{folder}”",
+    "file-rename-hint": "Só o nome muda; o item continua no mesmo lugar"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "Nada em andamento agora",
+      "no-role": "Este painel não tem papel",
+      "no-address": "Este painel não recebe mensagens",
+      "pick-other-pane": "Primeiro clique no outro painel em que você está digitando",
+      "no-schedules": "Nenhum agendamento para pausar",
+      "no-memory": "Ainda não há pasta de memória",
+      "no-identity": "Este painel não tem configurações de Agent",
+      "reclaim-not-open": "Este painel ainda não foi aberto",
+      "reclaim-no-resume": "Ainda não há conversa para retomar",
+      "reclaim-untouched": "Ainda não foi usado",
+      "reclaim-draft": "A caixa de entrada tem texto não enviado",
+      "reclaim-queued": "Há mensagens aguardando entrega",
+      "reclaim-watched": "Outro painel ou fluxo está esperando por ele",
+      "reclaim-busy": "Ainda trabalhando; pode ser liberado quando ficar ocioso",
+      "reclaim-none": "Nenhum dos painéis selecionados pode ser liberado agora",
+      "workspace-reclaim-none": "Nenhum painel ocioso para liberar"
+    }
   }
 }

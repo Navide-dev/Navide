@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { shallowMount, type VueWrapper } from '@vue/test-utils'
+import { shallowMount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import ControlPane from '../ControlPane.vue'
 
 // Every workspace heading offers ↻ (rebuild this project's CLIs) and the
@@ -218,12 +218,17 @@ describe('ControlPane – reclaim a whole workspace', () => {
   let wrapper: VueWrapper
   afterEach(() => wrapper?.unmount())
 
+  /** A row's label, without the reason line a greyed-out row adds under it. */
+  const rowLabel = (o: DOMWrapper<Element>) => {
+    const why = o.find('.ws-ctx-why')
+    return (why.exists() ? o.text().replace(why.text(), '') : o.text()).trim()
+  }
   /** Right-click the nth heading and read its menu rows by label. */
   const ctxOf = async (w: VueWrapper, n: number) => {
     await w.findAll('.ws-head')[n].trigger('contextmenu')
     const opts = w.findAll('.ws-ctx-opt')
     const byLabel = (key: string) => {
-      const hit = opts.find((o) => o.text() === key)
+      const hit = opts.find((o) => rowLabel(o) === key)
       if (!hit) throw new Error(`no row "${key}"; menu reads: ${opts.map((o) => o.text()).join(' | ')}`)
       return hit
     }
@@ -258,16 +263,20 @@ describe('ControlPane – reclaim a whole workspace', () => {
     wrapper = mountWith({ reclaimableByWorkspace: { [B]: 2 } })
     expect((await moreReclaim(wrapper, 0)).attributes('disabled')).toBeDefined()
     expect((await moreReclaim(wrapper, 1)).attributes('disabled')).toBeUndefined()
-    expect((await ctxOf(wrapper, 0)).reclaimEmpty.attributes('disabled')).toBeDefined()
-    expect((await ctxOf(wrapper, 1)).reclaim.attributes('disabled')).toBeUndefined()
+    const empty = (await ctxOf(wrapper, 0)).reclaimEmpty
+    expect(empty.attributes('disabled')).toBeDefined()
+    expect(empty.find('.ws-ctx-why').text()).toBe('paneMenu.why.workspace-reclaim-none')
+    const reclaim = (await ctxOf(wrapper, 1)).reclaim
+    expect(reclaim.attributes('disabled')).toBeUndefined()
+    expect(reclaim.find('.ws-ctx-why').exists()).toBe(false)
   })
 
   // The count is the only thing that tells you what the row is about to take.
   it('labels the row with that workspace\'s own count', async () => {
     wrapper = mountWith({ reclaimableByWorkspace: { [B]: 2 } })
-    expect((await ctxOf(wrapper, 1)).all.map((o) => o.text()))
+    expect((await ctxOf(wrapper, 1)).all.map(rowLabel))
       .toContain('action.reclaim-workspace-count')
-    expect((await ctxOf(wrapper, 0)).all.map((o) => o.text()))
+    expect((await ctxOf(wrapper, 0)).all.map(rowLabel))
       .toContain('action.reclaim-workspace')
   })
 

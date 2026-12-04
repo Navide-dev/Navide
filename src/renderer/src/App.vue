@@ -426,7 +426,11 @@ import {
   screenShowsHookTrustPrompt
 } from './lib/sessionMarkerTurn'
 import { entryBelongsToWorkspace, filterWorkspaceEntries, historyEntriesFor, historyEntryLabel, isHistoryEntryRemoved, legacyHistoryLogPath, manualLogFileName, updateHistoryCustomName, type HistoryCleanupMode, type HistoryDeletePreview, type HistoryDeleteTarget, type SpawnHistoryEntry, type WorkspaceIdentity } from './lib/spawnHistory'
-import { executeCommand, formatKeySpec, initKeybindingsPort, invokeCommand, listCommands, useKeybindings, registerCommand, setContext, settingsKeySpec } from '@navide/plugin-ui/shared'
+import { executeCommand, initKeybindingsPort, invokeCommand, listCommands, useKeybindings, registerCommand, setContext } from '@navide/plugin-ui/shared'
+import { commandKey, vIconTip } from './lib/iconTip'
+import { mentionWhyKey, reclaimWhyKey } from './lib/paneMenuWhy'
+import { checkName, type NameProblem } from './lib/nameCheck'
+import MenuIcon from './components/MenuIcon.vue'
 import { useUiActionBus } from './composables/useUiActionBus'
 import { describeUiActions } from './composables/uiActionCatalog'
 import { isPluginCommand, pluginActionFacts, syncPluginCommands } from './lib/pluginCommands'
@@ -26405,6 +26409,26 @@ const ctxMentionAddress = computed<string | null>(() => {
   return panes.value.find((p) => p.id === m.paneId)?.messagingName ?? null
 })
 
+// The small line under a greyed-out menu item: why it cannot be used now.
+const ctxMentionWhy = computed<string | null>(() => {
+  const m = paneCtxMenu.value
+  if (!m || ctxIsBatch.value) return null
+  return mentionWhyKey({
+    hasAddress: !!panes.value.find((p) => p.id === m.paneId)?.messagingName,
+    focusId: effectiveFocusPaneId.value ?? null,
+    paneId: m.paneId,
+  })
+})
+const ctxReclaimWhy = computed<string | null>(() => {
+  const m = paneCtxMenu.value
+  if (!m || ctxIsBatch.value) return null
+  const pane = panes.value.find((p) => p.id === m.paneId)
+  const block = pane ? namedReclaimBlockedBy(reclaimCandidate(pane), Date.now()) : null
+  return block ? reclaimWhyKey(block) : null
+})
+// Read when the menu opens, so a key the user re-bound shows here at once.
+const ctxCloseKey = computed(() => (paneCtxMenu.value ? commandKey('workbench.action.closeActivePane') : ''))
+
 // Deliberately NOT injectText: no Enter is sent, matching the @-menu and the
 // pane-drop mention. The user writes the message after the address and submits
 // it themselves.
@@ -26662,9 +26686,21 @@ function requestLlmPaneName(paneId: string, rawMaterial: string): void {
   })()
 }
 
+// Checked as the user types: a pane name is the address other panes and
+// commanders send to, so a blank or duplicate name is held back.
+const renamePaneProblem = computed<NameProblem | null>(() => {
+  const r = renamingPane.value
+  if (!r) return null
+  const self = panes.value.find((p) => p.id === r.paneId)
+  const taken = panes.value
+    .filter((p) => p.id !== r.paneId && p.workspacePath === self?.workspacePath)
+    .map((p) => p.customName || p.autoName || p.agentLabel)
+  return checkName(r.value, { taken })
+})
+
 function confirmRenamePane(): void {
   const r = renamingPane.value
-  if (!r) return
+  if (!r || renamePaneProblem.value) return
   setPaneCustomName(r.paneId, r.value)
   renamingPane.value = null
 }
@@ -27924,7 +27960,7 @@ function paneIsCommander(p: ActivePane): boolean {
             class="titlebar-ws-btn titlebar-back"
             @mousedown.stop
             @click="onSwitchWorkspace"
-            :title="$t('action.switch-workspace')"
+            v-icon-tip="$t('action.switch-workspace')"
           >↺</button>
           <span class="titlebar-name titlebar-name--ws" v-truncate>{{ workspaceBaseName }}</span>
           <span v-if="workspaceDisplayPath" class="titlebar-path" v-truncate>{{ workspaceDisplayPath }}</span>
@@ -27933,7 +27969,7 @@ function paneIsCommander(p: ActivePane): boolean {
           <button
             v-if="workspaceDisplayPath"
             class="titlebar-reveal"
-            :title="$t('action.open-in-finder')"
+            v-icon-tip="$t('action.open-in-finder')"
             :aria-label="$t('action.open-in-finder')"
             @click="revealWorkspaceFolder(currentWorkspace)"
           >
@@ -28002,7 +28038,7 @@ function paneIsCommander(p: ActivePane): boolean {
         class="titlebar-ws-btn"
         @mousedown.stop
         @click="reattachThisWindow"
-        :title="$t('action.reattach-group')"
+        v-icon-tip="$t('action.reattach-group')"
       >⇲</button>
       <button
         class="titlebar-account titlebar-channels"
@@ -28010,7 +28046,7 @@ function paneIsCommander(p: ActivePane): boolean {
         data-testid="titlebar-channel-monitor"
         @mousedown.stop
         @click="openChannelMonitor"
-        :title="$t('channels.monitor.open')"
+        v-icon-tip="$t('channels.monitor.open')"
       >
         <svg class="titlebar-channels-mark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 8.7 8.7 0 0 1-3.8-.9L3 21l1.8-5.1a8.1 8.1 0 0 1-.8-3.6A8.4 8.4 0 0 1 12.5 4 8.4 8.4 0 0 1 21 11.5z" />
@@ -28025,12 +28061,12 @@ function paneIsCommander(p: ActivePane): boolean {
         type="button"
         @mousedown.stop
         @click="openAccountModal"
-        :title="p2pAccountLabel || $t('action.sign-in')"
+        v-icon-tip="p2pAccountLabel || $t('action.sign-in')"
       >
         <NavideCloudMark variant="solid" class="titlebar-account-mark" />
         <span v-if="p2pAccountLabel" class="titlebar-account-dot" :class="p2pAccountDotClass"></span>
       </button>
-      <button class="titlebar-gear" @mousedown.stop @click="showSettings = true" :title="$t('label.titlebar-settings', { key: formatKeySpec(settingsKeySpec()) })">
+      <button class="titlebar-gear" @mousedown.stop @click="showSettings = true" v-icon-tip="{ label: $t('action.settings'), command: 'workbench.action.openSettings' }">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"/>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -29102,60 +29138,60 @@ function paneIsCommander(p: ActivePane): boolean {
       <div ref="paneCtxMenuEl" class="pane-ctx" :style="{ left: paneCtxMenu.x + 'px', top: paneCtxMenu.y + 'px' }" @click.stop @mousedown.stop>
         <template v-if="ctxIsBatch">
           <div class="pane-ctx-header">{{ $t('action.selected-count', { count: ctxTargetIds.length }) }}</div>
-          <div class="pane-ctx-item" @click="batchInterrupt(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.interrupt-selected') }}</div>
-          <div class="pane-ctx-item" @click="batchRebuild(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.rebuild-selected') }}</div>
+          <div class="pane-ctx-item" @click="batchInterrupt(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="stop" />{{ $t('action.interrupt-selected') }}</div>
+          <div class="pane-ctx-item" @click="batchRebuild(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="rebuild" />{{ $t('action.rebuild-selected') }}</div>
           <div class="pane-ctx-sep"></div>
-          <div class="pane-ctx-item" @click="batchMinimize(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.minimize-selected') }}</div>
-          <div class="pane-ctx-item" @click="batchRestore(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.restore-selected') }}</div>
+          <div class="pane-ctx-item" @click="batchMinimize(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="minimize" />{{ $t('action.minimize-selected') }}</div>
+          <div class="pane-ctx-item" @click="batchRestore(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="restore" />{{ $t('action.restore-selected') }}</div>
           <div
             class="pane-ctx-item"
             :class="{ disabled: !ctxReclaimableIds.length }"
             :title="$t('action.reclaim-selected-title')"
             @click="reclaimSelectedFromMenu()"
-          >{{ $t('action.reclaim-selected', { count: ctxReclaimableIds.length }) }}</div>
+          ><MenuIcon name="reclaim" />{{ $t('action.reclaim-selected', { count: ctxReclaimableIds.length }) }}<span v-if="!ctxReclaimableIds.length" class="pane-ctx-why">{{ $t('paneMenu.why.reclaim-none') }}</span></div>
           <div class="pane-ctx-sep"></div>
-          <div class="pane-ctx-item" @click="setSelectedPaneMutedFromMenu()">{{ ctxAllMuted ? $t('action.unmute-selected') : $t('action.mute-selected') }}</div>
+          <div class="pane-ctx-item" @click="setSelectedPaneMutedFromMenu()"><MenuIcon :name="ctxAllMuted ? 'volume' : 'volume-off'" />{{ ctxAllMuted ? $t('action.unmute-selected') : $t('action.mute-selected') }}</div>
           <div class="pane-ctx-sep"></div>
-          <div class="pane-ctx-item danger" @click="batchKill(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.remove-selected') }}</div>
+          <div class="pane-ctx-item danger" @click="batchKill(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="remove" />{{ $t('action.remove-selected') }}</div>
         </template>
         <template v-else>
-        <div class="pane-ctx-item" @click="onSetFocus(paneCtxMenu!.paneId); closePaneCtxMenu()">{{ $t('action.focus') }}</div>
+        <div class="pane-ctx-item" @click="onSetFocus(paneCtxMenu!.paneId); closePaneCtxMenu()"><MenuIcon name="focus" />{{ $t('action.focus') }}</div>
         <div
           v-if="paneCtxView?.isMinimized"
           class="pane-ctx-item"
           @click="restorePane(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.restore') }}</div>
-        <div class="pane-ctx-item" @click="startRenamePane(paneCtxMenu!.paneId)">{{ $t('action.rename') }}</div>
+        ><MenuIcon name="restore" />{{ $t('action.restore') }}</div>
+        <div class="pane-ctx-item" @click="startRenamePane(paneCtxMenu!.paneId)"><MenuIcon name="rename" />{{ $t('action.rename') }}</div>
         <div
           class="pane-ctx-item"
           :title="$t('pluginNotify.paneMenu.title')"
           @click="void pluginNotifyRefusals.toggle(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ pluginNotifyRefusals.refuses(paneCtxMenu!.paneId) ? $t('pluginNotify.paneMenu.accept') : $t('pluginNotify.paneMenu.refuse') }}</div>
-        <div class="pane-ctx-item" @click="togglePaneMuted(paneCtxMenu!.paneId); closePaneCtxMenu()">{{ paneCtxView?.isMuted ? $t('action.unmute') : $t('action.mute') }}</div>
+        ><MenuIcon :name="pluginNotifyRefusals.refuses(paneCtxMenu!.paneId) ? 'bell' : 'bell-off'" />{{ pluginNotifyRefusals.refuses(paneCtxMenu!.paneId) ? $t('pluginNotify.paneMenu.accept') : $t('pluginNotify.paneMenu.refuse') }}</div>
+        <div class="pane-ctx-item" @click="togglePaneMuted(paneCtxMenu!.paneId); closePaneCtxMenu()"><MenuIcon :name="paneCtxView?.isMuted ? 'volume' : 'volume-off'" />{{ paneCtxView?.isMuted ? $t('action.unmute') : $t('action.mute') }}</div>
         <div
           v-if="paneCtxColsCapped"
           class="pane-ctx-item"
           :title="$t('action.fit-width-title')"
           @click="paneRefs[paneCtxMenu!.paneId]?.unlockCols?.(); closePaneCtxMenu()"
-        >{{ $t('action.fit-width') }}</div>
+        ><MenuIcon name="fit-width" />{{ $t('action.fit-width') }}</div>
         <div
           class="pane-ctx-item"
           :class="{ disabled: !ctxMentionAddress }"
           :title="$t('action.send-message-title')"
           @click="mentionPaneInFocusedPane(paneCtxMenu!.paneId)"
-        >{{ $t('action.send-message') }}</div>
+        ><MenuIcon name="send" />{{ $t('action.send-message') }}<span v-if="ctxMentionWhy" class="pane-ctx-why">{{ $t(ctxMentionWhy) }}</span></div>
         <div
           v-if="isGhostPane(paneCtxView)"
           class="pane-ctx-item"
           @click="openReconnectPicker(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('reconnect.menu-item') }}</div>
+        ><MenuIcon name="reconnect" />{{ $t('reconnect.menu-item') }}</div>
         <div
           v-if="paneCtxView && paneCtxView.agentKey !== 'terminal' && !commanders.bodyPanes.value.has(paneCtxView.id)"
           class="pane-ctx-item"
           data-testid="ctx-commander-upgrade"
           :title="$t('commander.action.upgrade-tooltip')"
           @click="commanders.openCreate(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('commander.action.upgrade') }}</div>
+        ><MenuIcon name="star" />{{ $t('commander.action.upgrade') }}</div>
         <template v-if="(arenaEnabled || multiAnswerEnabled) && paneCtxView && paneCtxView.agentKey !== 'terminal'">
           <div class="pane-ctx-sep"></div>
           <div
@@ -29163,64 +29199,63 @@ function paneIsCommander(p: ActivePane): boolean {
             class="pane-ctx-item"
             data-testid="ctx-multi-answer"
             @click="openMultiAnswer(paneCtxMenu!.paneId); closePaneCtxMenu()"
-          >{{ $t('arena.answer.ctx') }}</div>
+          ><MenuIcon name="ask" />{{ $t('arena.answer.ctx') }}</div>
           <div
             v-if="arenaEnabled"
             class="pane-ctx-item"
             data-testid="ctx-arena"
             @click="openArenaFromPane(paneCtxMenu!.paneId); closePaneCtxMenu()"
-          >{{ $t('arena.ctx.compare') }} <span class="pane-ctx-hint">{{ $t('arena.experimental') }}</span></div>
+          ><MenuIcon name="compare" />{{ $t('arena.ctx.compare') }} <span class="pane-ctx-hint">{{ $t('arena.experimental') }}</span></div>
         </template>
         <div class="pane-ctx-sep"></div>
         <div
           class="pane-ctx-item"
           :class="{ disabled: paneCtxView?.status !== 'running' }"
           @click="onInterrupt(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.interrupt') }}</div>
+        ><MenuIcon name="stop" />{{ $t('action.interrupt') }}<span v-if="paneCtxView?.status !== 'running'" class="pane-ctx-why">{{ $t('paneMenu.why.not-running') }}</span></div>
         <template v-if="ctxAgent">
           <div
             class="pane-ctx-item"
             data-testid="ctx-agent-wake"
             :class="{ disabled: !ctxAgent.canWake }"
-            :title="ctxAgent.canWake ? '' : $t('agentPane.action.wake-none')"
             @click="ctxAgent.canWake && agentConsole.wakeNow(ctxAgent.paneId, ctxAgent.name); closePaneCtxMenu()"
-          >{{ $t('agentPane.menu.wake') }}</div>
+          ><MenuIcon name="wake" />{{ $t('agentPane.menu.wake') }}<span v-if="!ctxAgent.canWake" class="pane-ctx-why">{{ $t('agentPane.action.wake-none') }}</span></div>
           <div
             class="pane-ctx-item"
             data-testid="ctx-agent-pause"
             :class="{ disabled: !ctxAgent.hasJobs }"
             @click="ctxAgent.hasJobs && agentConsole.setSchedulesPaused(ctxAgent.paneId, ctxAgent.name, ctxAgent.anyEnabled); closePaneCtxMenu()"
-          >{{ ctxAgent.anyEnabled || !ctxAgent.hasJobs ? $t('agentPane.action.pause-schedules') : $t('agentPane.action.resume-schedules') }}</div>
+          ><MenuIcon name="pause" />{{ ctxAgent.anyEnabled || !ctxAgent.hasJobs ? $t('agentPane.action.pause-schedules') : $t('agentPane.action.resume-schedules') }}<span v-if="!ctxAgent.hasJobs" class="pane-ctx-why">{{ $t('paneMenu.why.no-schedules') }}</span></div>
           <div class="pane-ctx-sep"></div>
-          <div class="pane-ctx-item" data-testid="ctx-agent-channels" @click="openSettingsAt('channels'); closePaneCtxMenu()">{{ $t('agentPane.menu.channels') }}</div>
+          <div class="pane-ctx-item" data-testid="ctx-agent-channels" @click="openSettingsAt('channels'); closePaneCtxMenu()"><MenuIcon name="chat" />{{ $t('agentPane.menu.channels') }}</div>
           <div
             class="pane-ctx-item"
             data-testid="ctx-agent-memory"
             :class="{ disabled: !ctxAgent.memory?.root || ctxAgent.memory.status === 'missing' }"
-            :title="ctxAgent.memory?.root ? ctxAgent.memory.root : $t('agentPane.panel.memory-empty')"
+            :title="ctxAgent.memory?.root || undefined"
             @click="ctxAgent.memory?.root && ctxAgent.memory.status !== 'missing' && revealPath(ctxAgent.memory.root); closePaneCtxMenu()"
-          >{{ $t('agentPane.menu.memory-folder') }}</div>
-          <div class="pane-ctx-item" data-testid="ctx-agent-panel" @click="paneRefs[ctxAgent.paneId]?.toggleAgentPanel?.(); closePaneCtxMenu()">{{ $t('agentPane.menu.toggle-panel') }}</div>
+          ><MenuIcon name="folder" />{{ $t('agentPane.menu.memory-folder') }}<span v-if="!ctxAgent.memory?.root || ctxAgent.memory.status === 'missing'" class="pane-ctx-why">{{ $t('paneMenu.why.no-memory') }}</span></div>
+          <div class="pane-ctx-item" data-testid="ctx-agent-panel" @click="paneRefs[ctxAgent.paneId]?.toggleAgentPanel?.(); closePaneCtxMenu()"><MenuIcon name="panel" />{{ $t('agentPane.menu.toggle-panel') }}</div>
           <div
             class="pane-ctx-item"
             data-testid="ctx-agent-settings"
             :class="{ disabled: !ctxAgent.identity }"
             @click="ctxAgent.identity && openSettingsAgents(ctxAgent.identity.id); closePaneCtxMenu()"
-          >{{ $t('agentPane.action.settings') }}</div>
+          ><MenuIcon name="settings" />{{ $t('agentPane.action.settings') }}<span v-if="!ctxAgent.identity" class="pane-ctx-why">{{ $t('paneMenu.why.no-identity') }}</span></div>
         </template>
         <template v-else>
         <div
           class="pane-ctx-item"
           :class="{ disabled: paneCtxView?.status !== 'running' || !paneCtxView?.roleKey }"
           @click="onReinject(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.reapply-role') }}</div>
+        ><MenuIcon name="role" />{{ $t('action.reapply-role') }}<span v-if="paneCtxView?.status !== 'running' || !paneCtxView?.roleKey" class="pane-ctx-why">{{ $t(paneCtxView?.status !== 'running' ? 'paneMenu.why.not-running' : 'paneMenu.why.no-role') }}</span></div>
         <div class="pane-ctx-sep"></div>
         <div
           class="pane-ctx-item"
           :class="{ disabled: !ctxReclaimable }"
           :title="$t('action.reclaim-title')"
           @click="reclaimPaneFromMenu(paneCtxMenu!.paneId)"
-        >{{ $t('action.reclaim') }}</div>
+        ><MenuIcon name="reclaim" />{{ $t('action.reclaim') }}<span v-if="ctxReclaimWhy" class="pane-ctx-why">{{ $t(ctxReclaimWhy) }}</span></div>
         </template>
         <div
           v-if="ctxFixChildrenTarget"
@@ -29231,7 +29266,7 @@ function paneIsCommander(p: ActivePane): boolean {
             ? $t('action.fix-children-account-default')
             : $t('action.fix-children-account-title', { account: followAccountLabel(ctxFixChildrenTarget) })"
           @click="void fixDescendantsToAccount(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ ctxFixChildrenTarget === DEFAULT_SLOT_ID
+        ><MenuIcon name="account" />{{ ctxFixChildrenTarget === DEFAULT_SLOT_ID
           ? $t('action.fix-children-account-mine', { count: ctxDescendantIds.length })
           : $t('action.fix-children-account', { count: ctxDescendantIds.length, account: followAccountLabel(ctxFixChildrenTarget) }) }}</div>
         <div
@@ -29239,7 +29274,7 @@ function paneIsCommander(p: ActivePane): boolean {
           class="pane-ctx-item danger"
           :title="$t('action.remove-children-title')"
           @click="killDescendants(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.remove-children', { count: ctxDescendantIds.length }) }}</div>
+        ><MenuIcon name="remove" />{{ $t('action.remove-children', { count: ctxDescendantIds.length }) }}</div>
         <template v-if="pluginPaneActions.length">
           <div class="pane-ctx-sep"></div>
           <div
@@ -29248,22 +29283,22 @@ function paneIsCommander(p: ActivePane): boolean {
             class="pane-ctx-item"
             :title="pluginSlotTitle(item)"
             @click="runPluginCommand(item.commandId, { paneId: paneCtxMenu!.paneId }); closePaneCtxMenu()"
-          >{{ pluginSlotLabel(item) }} <span class="pane-ctx-plugin">· {{ revealInvisibleText(item.pluginName) }}</span></div>
+          ><MenuIcon name="plugin" />{{ pluginSlotLabel(item) }} <span class="pane-ctx-plugin">· {{ revealInvisibleText(item.pluginName) }}</span></div>
           <div class="pane-ctx-sep"></div>
         </template>
-        <div class="pane-ctx-item danger" @click="onKill(paneCtxMenu!.paneId); closePaneCtxMenu()">{{ ctxAgent ? $t('agentPane.menu.close-keep') : $t('action.remove') }}</div>
+        <div class="pane-ctx-item danger" @click="onKill(paneCtxMenu!.paneId); closePaneCtxMenu()"><MenuIcon name="remove" />{{ ctxAgent ? $t('agentPane.menu.close-keep') : $t('action.remove') }}<kbd v-if="ctxCloseKey" class="pane-ctx-key">{{ ctxCloseKey }}</kbd></div>
         <div
           v-if="ctxAgent?.identity"
           class="pane-ctx-item danger"
           data-testid="ctx-agent-stop"
           @click="void onStopAgentIdentity(ctxAgent.identity.id); closePaneCtxMenu()"
-        >{{ $t('agentPane.menu.stop-remove') }}</div>
+        ><MenuIcon name="trash" />{{ $t('agentPane.menu.stop-remove') }}</div>
         <div
           v-if="ctxDescendantIds.length"
           class="pane-ctx-item danger"
           :title="$t('action.remove-with-children-title')"
           @click="killWithDescendants(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.remove-with-children', { count: ctxDescendantIds.length + 1 }) }}</div>
+        ><MenuIcon name="trash" />{{ $t('action.remove-with-children', { count: ctxDescendantIds.length + 1 }) }}</div>
         </template>
       </div>
     </Teleport>
@@ -29299,14 +29334,31 @@ function paneIsCommander(p: ActivePane): boolean {
               ref="renameInput"
               v-model="renamingPane.value"
               class="pane-rename-input"
+              :class="{ invalid: renamePaneProblem }"
               type="text"
-              @keydown.enter="confirmRenamePane"
+              :aria-invalid="renamePaneProblem ? 'true' : 'false'"
+              aria-describedby="pane-rename-note"
+              @keydown.enter="!$event.isComposing && confirmRenamePane()"
               @keydown.esc="renamingPane = null"
             />
+            <p
+              id="pane-rename-note"
+              class="name-check-note"
+              :class="{ invalid: renamePaneProblem }"
+              data-testid="pane-rename-note"
+            >{{ renamePaneProblem === 'empty'
+              ? $t('nameCheck.empty')
+              : renamePaneProblem === 'taken'
+                ? $t('nameCheck.pane-taken', { name: renamingPane.value.trim() })
+                : $t('nameCheck.pane-hint') }}</p>
           </div>
           <footer>
-            <button class="stall-btn" @click="renamingPane = null">{{ $t('action.cancel') }}</button>
-            <button class="stall-btn primary" @click="confirmRenamePane">{{ $t('action.rename') }}</button>
+            <button class="stall-btn" @click="renamingPane = null">{{ $t('action.cancel') }}<kbd class="btn-key">Esc</kbd></button>
+            <button
+              class="stall-btn primary"
+              :disabled="!!renamePaneProblem"
+              @click="confirmRenamePane"
+            >{{ $t('action.rename') }}<kbd class="btn-key">↵</kbd></button>
           </footer>
         </div>
       </div>
@@ -31356,8 +31408,14 @@ function paneIsCommander(p: ActivePane): boolean {
   margin-bottom: 4px;
 }
 .pane-ctx-hint { color: var(--text-secondary); font-size: var(--font-3xs); }
+/* Icon column, label, then a right-aligned key cap; a greyed-out item adds a
+   second line saying why, under the label. */
 .pane-ctx-item {
-  padding: 6px 14px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 5px 12px 5px 10px;
   font-size: var(--font-xs);
   color: var(--text-primary);
   cursor: pointer;
@@ -31366,7 +31424,21 @@ function paneIsCommander(p: ActivePane): boolean {
 .pane-ctx-item:hover { background: var(--accent-emphasis); color: var(--text-on-emphasis); }
 .pane-ctx-item.danger { color: var(--danger-bright); }
 .pane-ctx-item.danger:hover { background: var(--danger-emphasis); color: var(--text-on-emphasis); }
-.pane-ctx-item.disabled { opacity: 0.4; pointer-events: none; }
+.pane-ctx-item.disabled { color: var(--text-disabled); pointer-events: none; }
+.pane-ctx-key {
+  margin-left: 16px;
+  font: inherit;
+  font-size: var(--font-3xs);
+  color: var(--text-muted);
+}
+.pane-ctx-item:hover .pane-ctx-key,
+.pane-ctx-item.danger .pane-ctx-key { color: inherit; }
+.pane-ctx-why {
+  grid-column: 2 / -1;
+  margin-top: 1px;
+  font-size: var(--font-3xs);
+  color: var(--text-muted);
+}
 .pane-ctx-item.muted { opacity: 0.4; }
 .pane-ctx-sep { height: 1px; background: var(--border-default); margin: 4px 0; }
 .pane-rename-input {
@@ -31380,6 +31452,25 @@ function paneIsCommander(p: ActivePane): boolean {
   color: var(--text-bright);
 }
 .pane-rename-input:focus { outline: none; border-color: var(--accent-emphasis); }
+.pane-rename-input.invalid,
+.pane-rename-input.invalid:focus { border-color: var(--danger-fg); }
+.name-check-note {
+  margin: 6px 0 0;
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.name-check-note.invalid { color: var(--danger-fg); }
+.stall-btn:disabled { opacity: 0.5; cursor: default; }
+.btn-key {
+  margin-left: 8px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: inherit;
+  font-size: var(--font-3xs);
+  opacity: 0.7;
+}
 </style>
 <style>
 html,
