@@ -74,7 +74,7 @@ async def test_start_dedupes_slugs_and_bounds_candidate_count(repo: Path) -> Non
     with pytest.raises(arena.ArenaError):
         await _start(repo, TWO[:1])
     with pytest.raises(arena.ArenaError):
-        await _start(repo, TWO * 3)
+        await _start(repo, TWO * 5)  # 10, over the default of 8
     with pytest.raises(arena.ArenaError):
         await _start(repo, [{"agent": "terminal"}, {"agent": "claude"}])
 

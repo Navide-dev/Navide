@@ -119,4 +119,21 @@ describe('GroupChatCreateDialog', () => {
     await submit()
     expect(backend.sent.some((s) => s.type === 'group_chat.create')).toBe(false)
   })
+
+  it('starts on the auto budget and three rounds, and takes no round limit', async () => {
+    const { backend } = await setup()
+    await name('limits')
+    await tick(0)
+    expect((q('group-chat-create-budget-kind') as HTMLSelectElement).value).toBe('auto')
+    expect((q('group-chat-create-rounds-number') as HTMLInputElement).value).toBe('3')
+    const rounds = q('group-chat-create-rounds-kind') as HTMLSelectElement
+    rounds.value = 'unlimited'
+    rounds.dispatchEvent(new Event('change'))
+    await flushPromises()
+    expect(q('group-chat-create-rounds-number')).toBeNull()
+    await submit()
+    expect(backend.sent.find((s) => s.type === 'group_chat.create')?.payload).toMatchObject({
+      budget_per_hour: -1, max_rounds: 0,
+    })
+  })
 })

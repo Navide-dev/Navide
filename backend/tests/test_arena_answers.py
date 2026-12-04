@@ -273,3 +273,35 @@ def test_a_source_pane_id_of_the_wrong_shape_invalidates_the_record(ws: Path) ->
         path.write_text(json.dumps(data), "utf-8")
         with pytest.raises(arena.ArenaError):
             arena.load_run(str(ws), run["id"])
+
+
+# ── how many models a run may line up (plan_054cc6 B8) ──
+
+def _lineup(n: int) -> list[dict[str, str]]:
+    return [{"agent": "claude", "model": f"m{i}"} for i in range(n)]
+
+
+def test_eight_models_by_default_and_a_ninth_is_refused(ws: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(arena.resource_limits, "current", lambda: {})
+    run = arena.start_answer_run(str(ws), "q", _lineup(8))
+    assert [c["id"] for c in run["candidates"]] == list("ABCDEFGH")
+    assert arena.load_run(str(ws), run["id"])["candidates"][7]["id"] == "H"
+    with pytest.raises(arena.ArenaError, match="2-8"):
+        arena.start_answer_run(str(ws), "q", _lineup(9))
+
+
+def test_no_limit_takes_more_than_the_old_four_and_eight(ws: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(arena.resource_limits, "current", lambda: {"agentTeam.limits.arenaMaxCandidates": 0})
+    run = arena.start_answer_run(str(ws), "q", _lineup(30))
+    ids = [c["id"] for c in run["candidates"]]
+    assert ids[:5] == list("ABCDE") and ids[25:] == ["Z", "AA", "AB", "AC", "AD"]
+    assert len(arena.load_run(str(ws), run["id"])["candidates"]) == 30
+    with pytest.raises(arena.ArenaError, match="at least 2"):
+        arena.start_answer_run(str(ws), "q", _lineup(1))
+
+
+def test_a_saved_run_still_opens_after_the_limit_is_lowered(ws: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(arena.resource_limits, "current", lambda: {"agentTeam.limits.arenaMaxCandidates": 6})
+    run = arena.start_answer_run(str(ws), "q", _lineup(6))
+    monkeypatch.setattr(arena.resource_limits, "current", lambda: {"agentTeam.limits.arenaMaxCandidates": 3})
+    assert len(arena.load_run(str(ws), run["id"])["candidates"]) == 6

@@ -1158,7 +1158,11 @@
       "resource-snapshot": "Diagnostic snapshot when critical",
       "resource-snapshot-hint": "When memory turns Critical, writes a snapshot to diagnostics/ in the app data folder (top 30 processes, which pane each belongs to, swap, load, the scheduler queue; no message text or secrets). The newest 10 are kept.",
       "resource-alerts": "Telegram alert when critical",
-      "resource-alerts-hint": "When memory turns Critical, the main bot tells you the available memory, swap and the 5 panes using the most memory, with a \"Reclaim idle panes\" button that runs only when you press it. At most one alert every 30 minutes."
+      "resource-alerts-hint": "When memory turns Critical, the main bot tells you the available memory, swap and the 5 panes using the most memory, with a \"Reclaim idle panes\" button that runs only when you press it. At most one alert every 30 minutes.",
+      "file-tree-batch": "File tree batch size",
+      "file-tree-batch-hint": "A folder with many items loads this many at a time. Load more from the end of the list, or scroll to the bottom. \"No limit\" loads the whole folder at once.",
+      "arena-max": "Most models per arena",
+      "arena-max-hint": "How many models one comparison or one shared question may include. Each model opens its own pane."
     },
     "search": {
       "placeholder": "Search settings…",
@@ -12841,7 +12845,8 @@
       "estimate-budget": "Worst case: US$ {total} in total at the cap.",
       "starting": "Starting…",
       "go": "Start comparison",
-      "failed": "The comparison could not be started."
+      "failed": "The comparison could not be started.",
+      "models-min": "Models (at least {min})"
     },
     "kickoff": {
       "check": "When you are done, run `{cmd}` and report whether it passes."
@@ -13055,7 +13060,8 @@
         "new-pane": "A new pane (or one you pick) starts from the question and this answer.",
         "plan": "A draft plan holding the question and this answer, in this workspace's plans.",
         "code-arena": "Opens the model arena with the question and this answer as the task."
-      }
+      },
+      "answerers-min": "Answerers (at least {min})"
     }
   },
   "remoteDevcontainer": {
@@ -13493,7 +13499,8 @@
     "quiet": "Quiet",
     "usage": {
       "label": "Usage {pct}%",
-      "title": "{used} of {total} tokens used this hour"
+      "title": "{used} of {total} tokens used this hour",
+      "title-unlimited": "{used} tokens used this hour, no budget limit"
     },
     "segment": {
       "tag": "Moderating",
@@ -13509,7 +13516,8 @@
       "lines": "{count} messages",
       "conclusion": "Conclusion",
       "save-plan": "Save as plan",
-      "saved": "Saved as plan: {path} (open it in the Plan view)"
+      "saved": "Saved as plan: {path} (open it in the Plan view)",
+      "round-open": "Round {round}"
     },
     "panel": {
       "members": "{count} members",
@@ -13566,5 +13574,14 @@
       "cancel": "Cancel",
       "submit": "Create"
     }
+  },
+  "limitField": {
+    "auto": "Auto",
+    "number": "Set a number",
+    "unlimited": "No limit"
+  },
+  "explorer": {
+    "load-more": "Load more ({n} left)",
+    "loading-more": "Loading"
   }
 }

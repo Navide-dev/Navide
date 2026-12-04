@@ -56,9 +56,11 @@ interface Row {
 
 interface DirNote {
   dirRel: string
-  kind: 'error' | 'truncated'
+  kind: 'error' | 'truncated' | 'more'
   message: string
   depth: number
+  /** kind 'more': entries not loaded yet. */
+  remaining?: number
 }
 
 // Flatten the lazily-loaded cache + expanded set into a render list, plus
@@ -74,7 +76,9 @@ const treeView = computed<{ rows: Row[]; notes: Map<string, DirNote[]> }>(() => 
     const list = notes.get(anchor) ?? []
     const err = explorer.dirErrors.value.get(dirRel)
     if (err) list.push({ dirRel, kind: 'error', message: err, depth })
-    if (explorer.truncatedDirs.value.has(dirRel)) list.push({ dirRel, kind: 'truncated', message: '', depth })
+    const more = explorer.moreDirs.value.get(dirRel)
+    if (more) list.push({ dirRel, kind: 'more', message: '', depth, remaining: Math.max(0, more.total - more.next) })
+    else if (explorer.truncatedDirs.value.has(dirRel)) list.push({ dirRel, kind: 'truncated', message: '', depth })
     if (list.length) notes.set(anchor, list)
   }
   const walk = (rel: string, depth: number): void => {
@@ -92,6 +96,18 @@ const treeView = computed<{ rows: Row[]; notes: Map<string, DirNote[]> }>(() => 
   return { rows: out, notes }
 })
 const rows = computed<Row[]>(() => treeView.value.rows)
+
+// A folder listed in batches loads its next batch from the "load more" row,
+// or by itself when the tree is scrolled to the bottom (the bottom-most such
+// row is the one in view there).
+const LOAD_MORE_EDGE_PX = 48
+function onTreeScroll(e: Event): void {
+  const el = e.target as HTMLElement
+  if (el.scrollTop + el.clientHeight < el.scrollHeight - LOAD_MORE_EDGE_PX) return
+  let last: DirNote | undefined
+  for (const list of treeView.value.notes.values()) for (const n of list) if (n.kind === 'more') last = n
+  if (last) void explorer.loadMore(last.dirRel)
+}
 
 const wsName = computed(() => {
   // A blank alias is the same as none — that is how clearing one works.
@@ -720,6 +736,7 @@ defineExpose({ revealFile, focusTree })
       @dragover="onTreeDragOver"
       @dragleave="onTreeDragLeave"
       @drop="onTreeDrop"
+      @scroll.passive="onTreeScroll"
     >
       <template v-for="(row, rowIdx) in rows" :key="row.entry.rel_path">
         <div
@@ -747,15 +764,27 @@ defineExpose({ revealFile, focusTree })
             {{ statusFor(row.entry.rel_path)!.letter }}
           </span>
         </div>
-        <div
-          v-for="note in treeView.notes.get(row.entry.rel_path) ?? []"
-          :key="`${note.kind}:${note.dirRel}`"
-          class="exp-note" v-truncate
-          :class="note.kind"
-          :style="{ paddingLeft: 20 + note.depth * 12 + 'px' }"
-        >
-          {{ note.kind === 'error' ? $t('label.dir-list-error', { message: note.message }) : $t('label.list-truncated') }}
-        </div>
+        <template v-for="note in treeView.notes.get(row.entry.rel_path) ?? []" :key="`${note.kind}:${note.dirRel}`">
+          <button
+            v-if="note.kind === 'more'"
+            type="button"
+            class="exp-note more" v-truncate
+            :style="{ paddingLeft: 20 + note.depth * 12 + 'px' }"
+            :disabled="explorer.isLoading(note.dirRel)"
+            data-testid="explorer-load-more"
+            @click.stop="explorer.loadMore(note.dirRel)"
+          >
+            {{ explorer.isLoading(note.dirRel) ? $t('explorer.loading-more') : $t('explorer.load-more', { n: note.remaining!.toLocaleString() }) }}
+          </button>
+          <div
+            v-else
+            class="exp-note" v-truncate
+            :class="note.kind"
+            :style="{ paddingLeft: 20 + note.depth * 12 + 'px' }"
+          >
+            {{ note.kind === 'error' ? $t('label.dir-list-error', { message: note.message }) : $t('label.list-truncated') }}
+          </div>
+        </template>
       </template>
 
       <div v-if="rows.length === 0 && workspacePath" class="exp-empty">
@@ -972,6 +1001,18 @@ defineExpose({ revealFile, focusTree })
 }
 .exp-note.error { color: var(--danger-fg); }
 .exp-note.truncated { color: var(--attention-fg); }
+.exp-note.more {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-style: normal;
+  color: var(--accent-fg);
+  cursor: pointer;
+}
+.exp-note.more:hover:not(:disabled) { text-decoration: underline; }
+.exp-note.more:disabled { color: var(--text-muted); cursor: default; }
 
 /* Inline prompt */
 .exp-prompt-overlay {

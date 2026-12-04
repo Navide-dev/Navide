@@ -1158,7 +1158,11 @@
       "resource-snapshot": "Instantané de diagnostic en cas critique",
       "resource-snapshot-hint": "Quand la mémoire passe à Critique, écrit un instantané dans diagnostics/ du dossier de données de l’app (les 30 premiers processus, le panneau de chacun, le swap, la charge, la file du planificateur ; ni texte de message ni secret). Les 10 plus récents sont conservés.",
       "resource-alerts": "Alerte Telegram en cas critique",
-      "resource-alerts-hint": "Quand la mémoire passe à Critique, le bot principal vous indique la mémoire disponible, le swap et les 5 panneaux qui en utilisent le plus, avec un bouton « Récupérer les panneaux inactifs » qui n’agit que si vous appuyez dessus. Au plus une alerte toutes les 30 minutes."
+      "resource-alerts-hint": "Quand la mémoire passe à Critique, le bot principal vous indique la mémoire disponible, le swap et les 5 panneaux qui en utilisent le plus, avec un bouton « Récupérer les panneaux inactifs » qui n’agit que si vous appuyez dessus. Au plus une alerte toutes les 30 minutes.",
+      "file-tree-batch": "Arborescence : éléments par lot",
+      "file-tree-batch-hint": "Un dossier comportant beaucoup d’éléments en charge ce nombre à la fois. Chargez la suite en fin de liste ou faites défiler jusqu’en bas. « Sans limite » charge tout le dossier d’un coup.",
+      "arena-max": "Nombre maximal de modèles comparés",
+      "arena-max-hint": "Nombre de modèles qu’une comparaison ou une question commune peut inclure. Chaque modèle ouvre son propre volet."
     },
     "search": {
       "placeholder": "Rechercher dans les paramètres…",
@@ -12841,7 +12845,8 @@
       "estimate-budget": "Au pire : US$ {total} au total au plafond.",
       "starting": "Démarrage…",
       "go": "Lancer la comparaison",
-      "failed": "Impossible de lancer la comparaison."
+      "failed": "Impossible de lancer la comparaison.",
+      "models-min": "Modèles (au moins {min})"
     },
     "kickoff": {
       "check": "Une fois terminé, exécute `{cmd}` et indique si cela réussit."
@@ -13055,7 +13060,8 @@
         "new-pane": "Un nouveau volet (ou celui choisi) démarre avec la question et cette réponse.",
         "plan": "Un brouillon de plan avec la question et cette réponse dans cet espace de travail.",
         "code-arena": "Ouvre l'arène des modèles avec la question et cette réponse comme tâche."
-      }
+      },
+      "answerers-min": "Répondants (au moins {min})"
     }
   },
   "remoteDevcontainer": {
@@ -13493,7 +13499,8 @@
     "quiet": "Calme",
     "usage": {
       "label": "Utilisation {pct} %",
-      "title": "{used} sur {total} tokens utilisés cette heure"
+      "title": "{used} sur {total} tokens utilisés cette heure",
+      "title-unlimited": "{used} jetons utilisés cette heure, budget sans limite"
     },
     "segment": {
       "tag": "Animation en cours",
@@ -13509,7 +13516,8 @@
       "lines": "{count} interventions",
       "conclusion": "Synthèse finale",
       "save-plan": "Enregistrer comme plan",
-      "saved": "Enregistré comme plan : {path} (à ouvrir dans la vue Plan)"
+      "saved": "Enregistré comme plan : {path} (à ouvrir dans la vue Plan)",
+      "round-open": "Tour {round}"
     },
     "panel": {
       "members": "{count} membres",
@@ -13566,5 +13574,14 @@
       "cancel": "Annuler",
       "submit": "Créer"
     }
+  },
+  "limitField": {
+    "auto": "Automatique",
+    "number": "Nombre précis",
+    "unlimited": "Sans limite"
+  },
+  "explorer": {
+    "load-more": "Charger plus ({n} restants)",
+    "loading-more": "Chargement"
   }
 }

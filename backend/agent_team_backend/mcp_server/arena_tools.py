@@ -1,4 +1,4 @@
-"""cli_multi_ask: a pane asks one question of 2-4 panes and gets their answers
+"""cli_multi_ask: a pane asks one question of several panes and gets their answers
 (Ask several, the arena's answer mode, plan c2c210 P5).
 
 The run is the same one the window's Ask several dialog starts: arena.py
@@ -68,8 +68,12 @@ async def _wait(workspace: str, run_id: str, wait_s: float) -> dict[str, Any]:
 def _answerers(caller_pane: str, workspace: str, raw: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """The lineup as arena.start_answer_run takes it: a named pane of the
     caller's workspace (borrowed), or a CLI and model for a new pane."""
-    if not isinstance(raw, list) or not arena.MIN_CANDIDATES <= len(raw) <= arena.MAX_CANDIDATES:
-        return [], _refused("bad-answerers", f"answerers: give {arena.MIN_CANDIDATES}-{arena.MAX_CANDIDATES}")
+    if not isinstance(raw, list):
+        return [], _refused("bad-answerers", "answerers must be a list")
+    try:
+        arena.check_lineup_size(len(raw), "answerers")
+    except arena.ArenaError as err:
+        return [], _refused("bad-answerers", str(err))
     out: list[dict[str, Any]] = []
     for item in raw:
         if not isinstance(item, dict):
@@ -101,7 +105,10 @@ async def cli_multi_ask(
     wait_s: float = 0,
     budget_usd: float = 0,
 ) -> dict[str, Any]:
-    """Ask one question of 2-4 CLI panes at once and get their answers side by side.
+    """Ask one question of several CLI panes at once and get their answers side by side.
+
+    Give at least 2 answerers and at most the user's setting (8 unless they
+    changed it; it may have no limit). Each new answerer opens a pane.
 
     Each answerer is either `{"pane": "<name>"}`, a pane of your own workspace
     (it is borrowed: the question is queued until it is idle, it is never

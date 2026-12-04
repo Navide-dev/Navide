@@ -33,11 +33,21 @@ from .db import Database
 _COMPONENT = "group_chats"
 SCHEMA_VERSION = 1
 
-DEFAULT_BUDGET_PER_HOUR = 50_000
+#: budget_per_hour values with a meaning of their own: "auto" sizes the hour's
+#: budget from the member count (``auto_budget``), "unlimited" has none.
+BUDGET_AUTO = -1
+BUDGET_UNLIMITED = 0
+#: Old chats keep the number they were created with; new ones start on auto.
+LEGACY_BUDGET_PER_HOUR = 50_000
+DEFAULT_BUDGET_PER_HOUR = BUDGET_AUTO
 MIN_BUDGET_PER_HOUR = 1_000
 MAX_BUDGET_PER_HOUR = 10_000_000
+#: Auto budget: this much per member, never under the floor.
+AUTO_BUDGET_PER_MEMBER = 25_000
+AUTO_BUDGET_FLOOR = 50_000
 DEFAULT_MAX_ROUNDS = 3
-MAX_ROUNDS_LIMIT = 20
+#: max_rounds 0: no round limit (a segment still ends when nobody adds anything).
+ROUNDS_UNLIMITED = 0
 DEFAULT_SEGMENT_WORD_LIMIT = 150
 MAX_NAME = 64
 MAX_TEXT = 20_000
@@ -183,7 +193,7 @@ def _create_schema(cur: sqlite3.Cursor) -> None:
         " workspace TEXT NOT NULL DEFAULT '',"
         " commander_kind TEXT NOT NULL DEFAULT '',"
         " commander_ref TEXT NOT NULL DEFAULT '',"
-        f" budget_per_hour INTEGER NOT NULL DEFAULT {DEFAULT_BUDGET_PER_HOUR},"
+        f" budget_per_hour INTEGER NOT NULL DEFAULT {LEGACY_BUDGET_PER_HOUR},"
         f" max_rounds INTEGER NOT NULL DEFAULT {DEFAULT_MAX_ROUNDS},"
         " offline_policy TEXT NOT NULL DEFAULT 'free',"
         " summary_writer TEXT NOT NULL DEFAULT '',"
@@ -290,6 +300,28 @@ def _check_int(value: Any, what: str, low: int, high: int) -> int:
     return number
 
 
+def _check_budget(value: Any) -> int:
+    if value in (BUDGET_AUTO, BUDGET_UNLIMITED, "auto", "unlimited"):
+        return BUDGET_AUTO if value in (BUDGET_AUTO, "auto") else BUDGET_UNLIMITED
+    return _check_int(value, "budget_per_hour", MIN_BUDGET_PER_HOUR, MAX_BUDGET_PER_HOUR)
+
+
+def _check_rounds(value: Any) -> int:
+    return _check_int(value, "max_rounds", ROUNDS_UNLIMITED, 2**31 - 1)
+
+
+def auto_budget(member_count: int) -> int:
+    """The hour's budget a chat on "auto" gets: grows with its members."""
+    return max(AUTO_BUDGET_FLOOR, AUTO_BUDGET_PER_MEMBER * max(0, member_count))
+
+
+def effective_budget(budget_per_hour: int, member_count: int) -> int:
+    """Tokens the chat may spend this hour; 0 means no budget."""
+    if budget_per_hour == BUDGET_AUTO:
+        return auto_budget(member_count)
+    return max(0, budget_per_hour)
+
+
 def _check_choice(value: Any, what: str, choices: tuple[str, ...]) -> str:
     value = str(value or "")
     if value not in choices:
@@ -318,10 +350,9 @@ class GroupChatStore:
         if "commander_ref" in values:
             out["commander_ref"] = str(values["commander_ref"] or "").strip()[:128]
         if "budget_per_hour" in values:
-            out["budget_per_hour"] = _check_int(values["budget_per_hour"], "budget_per_hour",
-                                                MIN_BUDGET_PER_HOUR, MAX_BUDGET_PER_HOUR)
+            out["budget_per_hour"] = _check_budget(values["budget_per_hour"])
         if "max_rounds" in values:
-            out["max_rounds"] = _check_int(values["max_rounds"], "max_rounds", 1, MAX_ROUNDS_LIMIT)
+            out["max_rounds"] = _check_rounds(values["max_rounds"])
         if "offline_policy" in values:
             out["offline_policy"] = _check_choice(values["offline_policy"], "offline_policy", OFFLINE_POLICIES)
         if "summary_writer" in values:
@@ -579,7 +610,7 @@ class GroupChatStore:
         seg = GroupSegment(
             id=uuid.uuid4().hex, chat_id=chat_id, topic=topic[:500], order=list(dict.fromkeys(order)),
             word_limit=_check_int(word_limit, "word_limit", 20, 2000),
-            max_rounds=_check_int(max_rounds, "max_rounds", 1, MAX_ROUNDS_LIMIT),
+            max_rounds=_check_rounds(max_rounds),
             budget_tokens=max(0, int(budget_tokens)), reason=mask_secrets(reason)[:500], started_at=now,
         )
         with self.db.transaction() as cur:
@@ -632,7 +663,8 @@ class GroupChatStore:
 
 
 __all__ = [
-    "COMMANDER_KINDS", "DEFAULT_BUDGET_PER_HOUR", "DEFAULT_MAX_ROUNDS", "KINDS", "MEMBER_MODES",
-    "OFFLINE_POLICIES", "USER_SENDER", "GroupChat", "GroupChatInvalid", "GroupChatNotFound", "GroupChatStore",
-    "GroupMember", "GroupMessage", "GroupSegment", "estimate_tokens", "one_line",
+    "BUDGET_AUTO", "BUDGET_UNLIMITED", "COMMANDER_KINDS", "DEFAULT_BUDGET_PER_HOUR", "DEFAULT_MAX_ROUNDS", "KINDS",
+    "MEMBER_MODES", "OFFLINE_POLICIES", "ROUNDS_UNLIMITED", "USER_SENDER", "GroupChat", "GroupChatInvalid",
+    "GroupChatNotFound", "GroupChatStore", "GroupMember", "GroupMessage", "GroupSegment", "auto_budget",
+    "effective_budget", "estimate_tokens", "one_line",
 ]

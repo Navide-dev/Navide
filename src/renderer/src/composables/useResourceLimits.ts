@@ -68,6 +68,11 @@ export const MEMORY_RECLAIM_MAX_MAX = 500
  *  backend treats anything but false as on, and so does this. */
 export const DEFER_HEAVY_JOBS_KEY = 'agentTeam.resources.deferHeavyJobs'
 
+/** Entries the file tree loads per batch of one folder; 0 loads a folder
+ *  whole. See resource_limits.FILE_TREE_BATCH_KEY — the defaults must match. */
+export const FILE_TREE_BATCH_KEY = 'agentTeam.limits.fileTreeBatchSize'
+export const FILE_TREE_BATCH_DEFAULT = 2000
+
 /** An integer in [low, high] read from settings; anything else is `fallback`. */
 function readInt(key: string, fallback: number, low: number, high: number): number {
   const raw = settingsGet<unknown>(key, fallback)
@@ -97,6 +102,7 @@ const focusedReclaimHours = intLimit(FOCUSED_RECLAIM_KEY, 0, 0, FOCUSED_RECLAIM_
 const evolveReclaimMinutes = intLimit(EVOLVE_RECLAIM_KEY, EVOLVE_RECLAIM_DEFAULT_MINUTES, 0, EVOLVE_RECLAIM_MAX_MINUTES)
 const memoryReclaimIdle = intLimit(MEMORY_RECLAIM_IDLE_KEY, MEMORY_RECLAIM_IDLE_DEFAULT, MEMORY_RECLAIM_IDLE_MIN, MEMORY_RECLAIM_IDLE_MAX)
 const memoryReclaimMax = intLimit(MEMORY_RECLAIM_MAX_KEY, MEMORY_RECLAIM_MAX_DEFAULT, MEMORY_RECLAIM_MAX_MIN, MEMORY_RECLAIM_MAX_MAX)
+const fileTreeBatchSize = intLimit(FILE_TREE_BATCH_KEY, FILE_TREE_BATCH_DEFAULT, 0, 2 ** 31 - 1)
 const stuckChildTimeoutMinutes = intLimit(
   STUCK_CHILD_TIMEOUT_KEY, STUCK_CHILD_TIMEOUT_DEFAULT_MINUTES, 0, STUCK_CHILD_TIMEOUT_MAX_MINUTES,
 )
@@ -163,6 +169,10 @@ export function setStuckChildTimeoutMinutes(next: number): boolean {
   return setIntLimit(stuckChildTimeoutMinutes, next)
 }
 
+export function setFileTreeBatchSize(next: number): boolean {
+  return setIntLimit(fileTreeBatchSize, next)
+}
+
 export function setFocusedReclaimHours(next: number): boolean {
   return setIntLimit(focusedReclaimHours, next)
 }
@@ -213,6 +223,7 @@ export function useResourceLimits() {
     evolveReclaimMinutes: evolveReclaimMinutes.value,
     focusedReclaimHours: focusedReclaimHours.value,
     stuckChildTimeoutMinutes: stuckChildTimeoutMinutes.value,
+    fileTreeBatchSize: fileTreeBatchSize.value,
     trackDetached,
     memoryReclaim,
     memoryReclaimIdle: memoryReclaimIdle.value,

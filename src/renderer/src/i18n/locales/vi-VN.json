@@ -1158,7 +1158,11 @@
       "resource-snapshot": "Ảnh chụp chẩn đoán khi nguy cấp",
       "resource-snapshot-hint": "Khi bộ nhớ chuyển sang Nguy cấp, ghi một ảnh chụp vào diagnostics/ trong thư mục dữ liệu của ứng dụng (30 tiến trình lớn nhất, tiến trình thuộc pane nào, swap, tải, hàng đợi lịch chạy; không có nội dung tin nhắn hay khóa bí mật). Giữ 10 bản mới nhất.",
       "resource-alerts": "Cảnh báo Telegram khi nguy cấp",
-      "resource-alerts-hint": "Khi bộ nhớ chuyển sang Nguy cấp, bot chính báo cho bạn bộ nhớ còn trống, swap và 5 pane dùng nhiều bộ nhớ nhất, kèm nút \"Thu hồi pane nhàn rỗi\" chỉ chạy khi bạn bấm. Tối đa một cảnh báo mỗi 30 phút."
+      "resource-alerts-hint": "Khi bộ nhớ chuyển sang Nguy cấp, bot chính báo cho bạn bộ nhớ còn trống, swap và 5 pane dùng nhiều bộ nhớ nhất, kèm nút \"Thu hồi pane nhàn rỗi\" chỉ chạy khi bạn bấm. Tối đa một cảnh báo mỗi 30 phút.",
+      "file-tree-batch": "Cây tệp: số mục mỗi lần tải",
+      "file-tree-batch-hint": "Thư mục có nhiều mục sẽ tải từng phần với số lượng này. Tải thêm ở cuối danh sách hoặc cuộn xuống dưới cùng. \"Không giới hạn\" tải cả thư mục một lần.",
+      "arena-max": "Số mô hình tối đa mỗi lần so sánh",
+      "arena-max-hint": "Số mô hình tối đa trong một lần so sánh hoặc hỏi chung. Mỗi mô hình mở một khung riêng."
     },
     "search": {
       "placeholder": "Tìm cài đặt…",
@@ -12841,7 +12845,8 @@
       "estimate-budget": "Tối đa: tổng cộng US$ {total} khi chạm trần.",
       "starting": "Đang bắt đầu…",
       "go": "Bắt đầu so sánh",
-      "failed": "Không thể bắt đầu so sánh."
+      "failed": "Không thể bắt đầu so sánh.",
+      "models-min": "Mô hình (ít nhất {min})"
     },
     "kickoff": {
       "check": "Khi xong, hãy chạy `{cmd}` và báo lại có đạt hay không."
@@ -13055,7 +13060,8 @@
         "new-pane": "Một ô mới (hoặc ô bạn chọn) bắt đầu từ câu hỏi và câu trả lời này.",
         "plan": "Một plan nháp chứa câu hỏi và câu trả lời này trong workspace.",
         "code-arena": "Mở đấu trường mô hình với câu hỏi và câu trả lời này làm nhiệm vụ."
-      }
+      },
+      "answerers-min": "Người trả lời (ít nhất {min})"
     }
   },
   "remoteDevcontainer": {
@@ -13493,7 +13499,8 @@
     "quiet": "Yên lặng",
     "usage": {
       "label": "Mức dùng {pct}%",
-      "title": "Đã dùng {used}/{total} token trong giờ này"
+      "title": "Đã dùng {used}/{total} token trong giờ này",
+      "title-unlimited": "Đã dùng {used} token trong giờ này, không giới hạn ngân sách"
     },
     "segment": {
       "tag": "Đang điều phối",
@@ -13509,7 +13516,8 @@
       "lines": "{count} tin nhắn",
       "conclusion": "Kết luận",
       "save-plan": "Lưu thành plan",
-      "saved": "Đã lưu thành plan: {path} (mở trong khung Plan)"
+      "saved": "Đã lưu thành plan: {path} (mở trong khung Plan)",
+      "round-open": "Vòng {round}"
     },
     "panel": {
       "members": "{count} thành viên",
@@ -13566,5 +13574,14 @@
       "cancel": "Hủy",
       "submit": "Tạo"
     }
+  },
+  "limitField": {
+    "auto": "Tự động",
+    "number": "Đặt số",
+    "unlimited": "Không giới hạn"
+  },
+  "explorer": {
+    "load-more": "Tải thêm (còn {n})",
+    "loading-more": "Đang tải"
   }
 }

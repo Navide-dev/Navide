@@ -1158,7 +1158,11 @@
       "resource-snapshot": "Instantánea de diagnóstico en estado crítico",
       "resource-snapshot-hint": "Cuando la memoria pasa a Crítico, escribe una instantánea en diagnostics/ dentro de la carpeta de datos de la app (los 30 procesos principales, a qué panel pertenece cada uno, swap, carga y la cola del programador; sin texto de mensajes ni secretos). Se conservan las 10 más recientes.",
       "resource-alerts": "Alerta de Telegram en estado crítico",
-      "resource-alerts-hint": "Cuando la memoria pasa a Crítico, el bot principal te indica la memoria disponible, el swap y los 5 paneles que más memoria usan, con un botón «Recuperar paneles inactivos» que solo actúa si lo pulsas. Como mucho una alerta cada 30 minutos."
+      "resource-alerts-hint": "Cuando la memoria pasa a Crítico, el bot principal te indica la memoria disponible, el swap y los 5 paneles que más memoria usan, con un botón «Recuperar paneles inactivos» que solo actúa si lo pulsas. Como mucho una alerta cada 30 minutos.",
+      "file-tree-batch": "Árbol de archivos: elementos por tanda",
+      "file-tree-batch-hint": "Una carpeta con muchos elementos carga esta cantidad cada vez. Carga más al final de la lista o desplázate hasta abajo. «Sin límite» carga toda la carpeta de una vez.",
+      "arena-max": "Máximo de modelos por comparación",
+      "arena-max-hint": "Cuántos modelos puede incluir una comparación o una pregunta compartida. Cada modelo abre su propio panel."
     },
     "search": {
       "placeholder": "Buscar en los ajustes…",
@@ -12841,7 +12845,8 @@
       "estimate-budget": "Peor caso: US$ {total} en total con el tope.",
       "starting": "Iniciando…",
       "go": "Iniciar comparación",
-      "failed": "No se pudo iniciar la comparación."
+      "failed": "No se pudo iniciar la comparación.",
+      "models-min": "Modelos (al menos {min})"
     },
     "kickoff": {
       "check": "Cuando termines, ejecuta `{cmd}` e informa si pasa."
@@ -13055,7 +13060,8 @@
         "new-pane": "Un panel nuevo (o el que elijas) empieza con la pregunta y esta respuesta.",
         "plan": "Un borrador de plan con la pregunta y esta respuesta en este espacio de trabajo.",
         "code-arena": "Abre la arena de modelos con la pregunta y esta respuesta como tarea."
-      }
+      },
+      "answerers-min": "Respondedores (al menos {min})"
     }
   },
   "remoteDevcontainer": {
@@ -13493,7 +13499,8 @@
     "quiet": "En silencio",
     "usage": {
       "label": "Uso {pct} %",
-      "title": "{used} de {total} tokens usados esta hora"
+      "title": "{used} de {total} tokens usados esta hora",
+      "title-unlimited": "{used} tokens usados esta hora, sin límite de presupuesto"
     },
     "segment": {
       "tag": "Moderando",
@@ -13509,7 +13516,8 @@
       "lines": "{count} mensajes",
       "conclusion": "Conclusión",
       "save-plan": "Guardar como plan",
-      "saved": "Guardado como plan: {path} (ábrelo en la vista Plan)"
+      "saved": "Guardado como plan: {path} (ábrelo en la vista Plan)",
+      "round-open": "Ronda {round}"
     },
     "panel": {
       "members": "{count} miembros",
@@ -13566,5 +13574,14 @@
       "cancel": "Cancelar",
       "submit": "Crear"
     }
+  },
+  "limitField": {
+    "auto": "Automático",
+    "number": "Fijar un número",
+    "unlimited": "Sin límite"
+  },
+  "explorer": {
+    "load-more": "Cargar más (quedan {n})",
+    "loading-more": "Cargando"
   }
 }

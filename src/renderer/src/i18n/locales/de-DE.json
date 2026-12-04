@@ -1158,7 +1158,11 @@
       "resource-snapshot": "Diagnose-Snapshot bei kritischem Stand",
       "resource-snapshot-hint": "Wird der Speicher kritisch, wird ein Snapshot nach diagnostics/ im App-Datenordner geschrieben (die 30 größten Prozesse, zu welchem Bereich sie gehören, Swap, Last, die Warteschlange des Planers; keine Nachrichtentexte oder Geheimnisse). Die neuesten 10 bleiben erhalten.",
       "resource-alerts": "Telegram-Warnung bei kritischem Stand",
-      "resource-alerts-hint": "Wird der Speicher kritisch, nennt dir der Haupt-Bot freien Speicher, Swap und die 5 Bereiche mit dem meisten Speicher, mit einer Schaltfläche „Inaktive Bereiche zurückholen“, die nur auf deinen Tipp hin ausgeführt wird. Höchstens eine Warnung alle 30 Minuten."
+      "resource-alerts-hint": "Wird der Speicher kritisch, nennt dir der Haupt-Bot freien Speicher, Swap und die 5 Bereiche mit dem meisten Speicher, mit einer Schaltfläche „Inaktive Bereiche zurückholen“, die nur auf deinen Tipp hin ausgeführt wird. Höchstens eine Warnung alle 30 Minuten.",
+      "file-tree-batch": "Dateibaum: Einträge pro Abschnitt",
+      "file-tree-batch-hint": "Ordner mit vielen Einträgen laden jeweils so viele. Am Listenende lädst du mehr, oder du scrollst ganz nach unten. „Keine Grenze“ lädt den ganzen Ordner auf einmal.",
+      "arena-max": "Höchstzahl Modelle im Vergleich",
+      "arena-max-hint": "So viele Modelle darf ein Vergleich oder eine gemeinsame Frage umfassen. Jedes Modell öffnet einen eigenen Bereich."
     },
     "search": {
       "placeholder": "Einstellungen durchsuchen …",
@@ -12841,7 +12845,8 @@
       "estimate-budget": "Höchstens: insgesamt US$ {total} bei voller Grenze.",
       "starting": "Wird gestartet…",
       "go": "Vergleich starten",
-      "failed": "Der Vergleich konnte nicht gestartet werden."
+      "failed": "Der Vergleich konnte nicht gestartet werden.",
+      "models-min": "Modelle (mindestens {min})"
     },
     "kickoff": {
       "check": "Wenn du fertig bist, führe `{cmd}` aus und melde, ob es erfolgreich ist."
@@ -13055,7 +13060,8 @@
         "new-pane": "Ein neuer Bereich (oder einer Ihrer Wahl) beginnt mit der Frage und dieser Antwort.",
         "plan": "Ein Plan-Entwurf mit Frage und Antwort in diesem Arbeitsbereich.",
         "code-arena": "Öffnet die Modell-Arena mit Frage und Antwort als Aufgabe."
-      }
+      },
+      "answerers-min": "Antwortende (mindestens {min})"
     }
   },
   "remoteDevcontainer": {
@@ -13493,7 +13499,8 @@
     "quiet": "Ruhig",
     "usage": {
       "label": "Verbrauch {pct} %",
-      "title": "{used} von {total} Tokens in dieser Stunde verbraucht"
+      "title": "{used} von {total} Tokens in dieser Stunde verbraucht",
+      "title-unlimited": "{used} Tokens in dieser Stunde, kein Budgetlimit"
     },
     "segment": {
       "tag": "Moderation läuft",
@@ -13509,7 +13516,8 @@
       "lines": "{count} Beiträge",
       "conclusion": "Fazit",
       "save-plan": "Als Plan speichern",
-      "saved": "Als Plan gespeichert: {path} (in der Plan-Ansicht öffnen)"
+      "saved": "Als Plan gespeichert: {path} (in der Plan-Ansicht öffnen)",
+      "round-open": "Runde {round}"
     },
     "panel": {
       "members": "{count} Mitglieder",
@@ -13566,5 +13574,14 @@
       "cancel": "Abbrechen",
       "submit": "Anlegen"
     }
+  },
+  "limitField": {
+    "auto": "Automatisch",
+    "number": "Zahl festlegen",
+    "unlimited": "Keine Grenze"
+  },
+  "explorer": {
+    "load-more": "Mehr laden ({n} übrig)",
+    "loading-more": "Wird geladen"
   }
 }

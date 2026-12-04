@@ -7,9 +7,12 @@ import pytest
 
 from agent_team_backend.db import Database
 from agent_team_backend.group_chat_store import (
+    BUDGET_AUTO,
+    BUDGET_UNLIMITED,
     GroupChatInvalid,
     GroupChatNotFound,
     GroupChatStore,
+    effective_budget,
     estimate_tokens,
 )
 
@@ -27,7 +30,8 @@ def store(db):
 def test_create_keeps_members_in_join_order_and_defaults(store):
     chat = store.create(name="設計討論", members=["p2", "p1", "p2", "p3"], now=10)
     assert [m.pane_id for m in store.members(chat.id)] == ["p2", "p1", "p3"]
-    assert chat.budget_per_hour == 50_000 and chat.max_rounds == 3 and chat.offline_policy == "free"
+    # New chats start on the auto budget; three rounds stays the default.
+    assert chat.budget_per_hour == BUDGET_AUTO and chat.max_rounds == 3 and chat.offline_policy == "free"
     assert chat.commander_kind == "" and store.get(chat.id) == chat
     assert [c.id for c in store.list()] == [chat.id]
 
@@ -136,3 +140,24 @@ def test_estimate_tokens_counts_wide_characters_one_each():
     assert estimate_tokens("") == 0
     assert estimate_tokens("你好") == 2
     assert estimate_tokens("abcdefgh") == 2
+
+
+def test_budget_takes_auto_unlimited_or_a_number_and_rounds_take_no_limit(store):
+    assert store.create(name="A", members=["p1"], budget_per_hour="unlimited").budget_per_hour == BUDGET_UNLIMITED
+    assert store.create(name="A", members=["p1"], budget_per_hour="auto").budget_per_hour == BUDGET_AUTO
+    assert store.create(name="A", members=["p1"], budget_per_hour=5_000_000).budget_per_hour == 5_000_000
+    with pytest.raises(GroupChatInvalid):
+        store.create(name="A", members=["p1"], budget_per_hour=-5)
+    # Twenty was the ceiling: no limit (0) and any number above it are taken.
+    assert store.create(name="A", members=["p1"], max_rounds=0).max_rounds == 0
+    assert store.create(name="A", members=["p1"], max_rounds=50).max_rounds == 50
+    with pytest.raises(GroupChatInvalid):
+        store.create(name="A", members=["p1"], max_rounds=-1)
+
+
+def test_the_auto_budget_grows_with_the_members():
+    assert effective_budget(BUDGET_AUTO, 1) == 50_000
+    assert effective_budget(BUDGET_AUTO, 3) == 75_000
+    assert effective_budget(BUDGET_AUTO, 8) == 200_000
+    assert effective_budget(BUDGET_UNLIMITED, 8) == 0
+    assert effective_budget(30_000, 8) == 30_000

@@ -115,3 +115,33 @@ def spawn_env(settings: Mapping[str, Any]) -> dict[str, str]:
     if cap:
         env[TEST_WORKERS_ENV] = str(cap)
     return env
+
+
+# How many models one arena run (and one cli_multi_ask) may line up. 0 is no
+# limit; unset or malformed reads the default. Each model gets its own pane
+# (and, in a code run, its own worktree).
+ARENA_MAX_CANDIDATES_KEY = "agentTeam.limits.arenaMaxCandidates"
+ARENA_MAX_CANDIDATES_DEFAULT = 8
+
+
+def arena_max_candidates(settings: Mapping[str, Any]) -> int | None:
+    """The most models one run may compare, or None for no limit."""
+    value = _int_setting(settings, ARENA_MAX_CANDIDATES_KEY, low=0, high=2**31 - 1)
+    if value is None:
+        return ARENA_MAX_CANDIDATES_DEFAULT
+    return value or None
+
+
+# Entries one file-tree listing returns per batch; the tree asks for the next
+# batch when it needs it. 0 lists a folder whole. Unset or malformed reads the
+# default.
+FILE_TREE_BATCH_KEY = "agentTeam.limits.fileTreeBatchSize"
+FILE_TREE_BATCH_DEFAULT = 2_000
+
+
+def file_tree_batch_size(settings: Mapping[str, Any]) -> int | None:
+    """Entries per file-tree batch, or None to list a folder whole."""
+    value = _int_setting(settings, FILE_TREE_BATCH_KEY, low=0, high=2**31 - 1)
+    if value is None:
+        return FILE_TREE_BATCH_DEFAULT
+    return value or None

@@ -1158,7 +1158,11 @@
       "resource-snapshot": "Snapshot de diagnóstico em estado crítico",
       "resource-snapshot-hint": "Quando a memória fica Crítica, grava um snapshot em diagnostics/ na pasta de dados do app (os 30 maiores processos, a qual painel cada um pertence, swap, carga e a fila do agendador; sem texto de mensagens nem segredos). Os 10 mais recentes são mantidos.",
       "resource-alerts": "Alerta no Telegram em estado crítico",
-      "resource-alerts-hint": "Quando a memória fica Crítica, o bot principal informa a memória disponível, o swap e os 5 painéis que mais usam memória, com um botão \"Recuperar painéis ociosos\" que só age se você tocar nele. No máximo um alerta a cada 30 minutos."
+      "resource-alerts-hint": "Quando a memória fica Crítica, o bot principal informa a memória disponível, o swap e os 5 painéis que mais usam memória, com um botão \"Recuperar painéis ociosos\" que só age se você tocar nele. No máximo um alerta a cada 30 minutos.",
+      "file-tree-batch": "Árvore de arquivos: itens por lote",
+      "file-tree-batch-hint": "Uma pasta com muitos itens carrega esta quantidade por vez. Carregue mais no fim da lista ou role até o final. \"Sem limite\" carrega a pasta inteira de uma vez.",
+      "arena-max": "Máximo de modelos por comparação",
+      "arena-max-hint": "Quantos modelos uma comparação ou pergunta conjunta pode incluir. Cada modelo abre seu próprio painel."
     },
     "search": {
       "placeholder": "Pesquisar configurações…",
@@ -12841,7 +12845,8 @@
       "estimate-budget": "Pior caso: US$ {total} no total no teto.",
       "starting": "Iniciando…",
       "go": "Iniciar comparação",
-      "failed": "Não foi possível iniciar a comparação."
+      "failed": "Não foi possível iniciar a comparação.",
+      "models-min": "Modelos (pelo menos {min})"
     },
     "kickoff": {
       "check": "Quando terminar, execute `{cmd}` e informe se passou."
@@ -13055,7 +13060,8 @@
         "new-pane": "Um painel novo (ou o escolhido) começa com a pergunta e esta resposta.",
         "plan": "Um rascunho de plan com a pergunta e esta resposta neste espaço de trabalho.",
         "code-arena": "Abre a arena de modelos com a pergunta e esta resposta como tarefa."
-      }
+      },
+      "answerers-min": "Respondentes (pelo menos {min})"
     }
   },
   "remoteDevcontainer": {
@@ -13493,7 +13499,8 @@
     "quiet": "Em silêncio",
     "usage": {
       "label": "Uso {pct}%",
-      "title": "{used} de {total} tokens usados nesta hora"
+      "title": "{used} de {total} tokens usados nesta hora",
+      "title-unlimited": "{used} tokens usados nesta hora, sem limite de orçamento"
     },
     "segment": {
       "tag": "Moderando",
@@ -13509,7 +13516,8 @@
       "lines": "{count} mensagens",
       "conclusion": "Conclusão",
       "save-plan": "Salvar como plano",
-      "saved": "Salvo como plano: {path} (abra na visualização Plan)"
+      "saved": "Salvo como plano: {path} (abra na visualização Plan)",
+      "round-open": "Rodada {round}"
     },
     "panel": {
       "members": "{count} membros",
@@ -13566,5 +13574,14 @@
       "cancel": "Cancelar",
       "submit": "Criar"
     }
+  },
+  "limitField": {
+    "auto": "Automático",
+    "number": "Definir um número",
+    "unlimited": "Sem limite"
+  },
+  "explorer": {
+    "load-more": "Carregar mais (faltam {n})",
+    "loading-more": "Carregando"
   }
 }
