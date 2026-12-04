@@ -339,7 +339,9 @@ async def test_repeated_committed_create_reuses_same_terminal() -> None:
     await app.handle_message(session, create_message())
 
     assert len(session.terminals.created) == 1  # type: ignore[attr-defined]
-    assert [message["payload"]["terminal_session_id"] for message in session.websocket.sent] == [  # type: ignore[attr-defined]
+    # terminal.create.progress events come before each answer.
+    answers = [m for m in session.websocket.sent if m.get("type") != "terminal.create.progress"]  # type: ignore[attr-defined]
+    assert [message["payload"]["terminal_session_id"] for message in answers] == [
         "term-1",
         "term-1",
     ]

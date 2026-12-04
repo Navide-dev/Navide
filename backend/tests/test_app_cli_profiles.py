@@ -1863,7 +1863,7 @@ async def test_terminal_create_unknown_login_profile_rejected(
 ) -> None:
     session = await _create_login_pane("claude", "nope")
 
-    response = session.websocket.sent[0]  # type: ignore[attr-defined]
+    response = [m for m in session.websocket.sent if "ok" in m][0]  # type: ignore[attr-defined]
     assert response["ok"] is False
     assert response["error"]["code"] == "BAD_REQUEST"
     assert session.terminals.created == []  # type: ignore[attr-defined]
@@ -1876,7 +1876,7 @@ async def test_terminal_create_login_profile_wrong_agent_rejected(
 
     session = await _create_login_pane("codex", profile["id"])
 
-    response = session.websocket.sent[0]  # type: ignore[attr-defined]
+    response = [m for m in session.websocket.sent if "ok" in m][0]  # type: ignore[attr-defined]
     assert response["ok"] is False
     assert response["error"]["code"] == "BAD_REQUEST"
     assert session.terminals.created == []  # type: ignore[attr-defined]
