@@ -1596,7 +1596,7 @@ SPEC = VendorSpec(
     # Copilot CLI ships `copilot update` but no doctor subcommand;
     # COPILOT_AUTO_UPDATE=false is its autoupdate opt-out and COPILOT_HOME
     # relocates its config/session root.
-    install_dep=Dep("copilot", "GitHub Copilot CLI", "GitHub Copilot coding agent CLI", "agent_cli",
+    install_dep=Dep("copilot", "GitHub Copilot CLI (GitHub)", "GitHub Copilot coding agent CLI", "agent_cli",
         ["copilot", "--version"], r"(\d+\.\d+\.\d+)",
         install_cmd="brew install --cask copilot-cli",
         # VS Code's own `copilot` stand-in, see Dep.shim_dirs.

@@ -380,7 +380,7 @@ SPEC = VendorSpec(
     quota_exhausted_patterns=(
         r"(LLM usage limit reached|LLM credits exhausted|hit your ChatGPT usage limit|usage_limited\(provider_quota\))",
     ),
-    install_dep=Dep("mcode", "MiniMax Code", "MiniMax terminal coding agent", "agent_cli",
+    install_dep=Dep("mcode", "MiniMax Code (MiniMax)", "MiniMax terminal coding agent", "agent_cli",
         ["mcode", "--version"], r"(\d+\.\d+\.\d+)",
         install_cmd="npm install -g @minimax-ai/code", needs_terminal=True,
         requires_binaries=("npm",), optional=True,

@@ -733,7 +733,7 @@ SPEC = VendorSpec(
     # opt-out; its global state home is fixed at ~/.aider (no relocating
     # env), so config_home_env stays empty. `aider --version` prints
     # `aider X.Y.Z`.
-    install_dep=Dep("aider", "Aider", "Aider AI pair-programming CLI", "agent_cli",
+    install_dep=Dep("aider", "Aider (Aider-AI)", "Aider AI pair-programming CLI", "agent_cli",
         ["aider", "--version"], r"(\d+\.\d+\.\d+)",
         install_cmd="curl -LsSf https://aider.chat/install.sh | sh",
         needs_terminal=True, requires_binaries=("curl",), optional=True,
