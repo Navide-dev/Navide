@@ -186,4 +186,74 @@ describe('useTerminal — wiring warnings from the create ack', () => {
     expect(result.error.value).toBe('Claude Code startup check did not finish: the system is busy')
     scope.stop()
   })
+  // 12-05 release 0.2.54 re-check 3: with claude gone from every PATH, the
+  // pane's login shell exited 127 13ms after spawn and the pane said only
+  // "[error] Process died 13ms after spawn (exit code 127)" in English.
+  it('describes a CLI that died right after spawn in the host\'s words', async () => {
+    const words = vi.fn((reason: string, details: Record<string, unknown>) => `exited ${reason} ${details.exit_code}`)
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', null, {
+      ok: false,
+      error: {
+        code: 'CLI_PROBE_FAILED',
+        message: 'Process died 13ms after spawn (exit code 1)',
+        details: { reason: 'exit', exit_code: 1, uptime_ms: 13, signal: null, binary_path: '' },
+      },
+    })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend, { describeStartupFailure: words }))
+    result.mount(document.createElement('div'))
+    await result.spawn({ command: 'claude', cwd: '/tmp' })
+    expect(result.error.value).toBe('exited exit 1')
+    expect(writes.some((line) => line.includes('Process died'))).toBe(false)
+    const diags = mock.sent.filter((r) => r.type === 'client.diagnostic').map((r) => String(r.payload.message))
+    expect(diags.some((m) => m.includes('Process died 13ms after spawn'))).toBe(true)
+    scope.stop()
+  })
+
+  async function exitedAfterAck(exit: Record<string, unknown>, agentKey = 'claude') {
+    const words = vi.fn((reason: string) => `words for ${reason}`)
+    const mock = createMockBackend()
+    mock.setResponse('terminal.create', { terminal_session_id: 'sess-1', pid: 42 })
+    const { result, scope } = withScope(() => useTerminal('pane-1', mock.backend, { describeStartupFailure: words }))
+    result.mount(document.createElement('div'))
+    await result.spawn({ command: 'claude', cwd: '/tmp', agentKey })
+    mock.emit('terminal.exit', { terminal_session_id: 'sess-1', reason: 'exit', signal: null, ...exit })
+    return { result, scope, mock, words }
+  }
+
+  const shellMiss = { reason: 'not_found', degraded: true, binary_path: '' }
+
+  it.each([
+    ['a login shell (macOS, Linux)', 127],
+    ['cmd.exe (Windows)', 9009],
+  ])('reads a not-found exit from %s at startup as the CLI missing', async (_shell, code) => {
+    const { result, scope, words, mock } = await exitedAfterAck({ exit_code: code, uptime_ms: 2500, startup_probe: shellMiss })
+    expect(words).toHaveBeenCalledWith('not_found', expect.objectContaining({ exit_code: code }))
+    expect(result.status.value).toBe('exited')
+    expect(writes.some((line) => line.includes('[session] words for not_found'))).toBe(true)
+    const diags = mock.sent.filter((r) => r.type === 'client.diagnostic').map((r) => String(r.payload.message))
+    expect(diags.some((m) => m.includes(`exited with code ${code}`))).toBe(true)
+    scope.stop()
+  })
+
+  it('does not read a 127 long after startup as the CLI missing', async () => {
+    const { scope, words } = await exitedAfterAck({ exit_code: 127, uptime_ms: 600_000, startup_probe: shellMiss })
+    expect(words).not.toHaveBeenCalled()
+    expect(writes.some((line) => line.includes('exited with code 127'))).toBe(true)
+    scope.stop()
+  })
+
+  it('leaves a plain terminal pane\'s 127 alone: that is a mistyped command', async () => {
+    const { scope, words } = await exitedAfterAck({ exit_code: 127, uptime_ms: 500, startup_probe: null }, 'terminal')
+    expect(words).not.toHaveBeenCalled()
+    scope.stop()
+  })
+
+  it('leaves a fast 127 of a CLI the probe found alone: a wrapper missed a name', async () => {
+    const { scope, words } = await exitedAfterAck({
+      exit_code: 127, uptime_ms: 500, startup_probe: { binary_path: '/usr/bin/claude' },
+    })
+    expect(words).not.toHaveBeenCalled()
+    scope.stop()
+  })
 })

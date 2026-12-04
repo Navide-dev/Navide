@@ -21,7 +21,7 @@ import { extractClipboardImage } from '../lib/clipboardImage'
 import { readStyledScreen, type ScreenRow, type ScreenSource } from '../lib/liveScreenRows'
 import { stopWebglCursorBlink } from '../lib/webglCursorBlink'
 import { createThrottledDiag, diagLog } from '../lib/diagLog'
-import { TERMINAL_CREATE_MAX_MS, TERMINAL_CREATE_TIMEOUT_MS, withProgressDeadline, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, terminalCrashKey } from '../lib/terminalLifecycle'
+import { TERMINAL_CREATE_MAX_MS, TERMINAL_CREATE_TIMEOUT_MS, withProgressDeadline, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, shellMissedCli, terminalCrashKey } from '../lib/terminalLifecycle'
 import { settingsGet, settingsSet, setContext } from '@navide/plugin-ui/shared'
 import {
   createTerminalInputHandlers,
@@ -560,9 +560,10 @@ interface UseTerminalOptions {
    *  named after (a same-named program from someone else). Reported rather
    *  than shown here, like onClipboardFailure: the pane owns i18n and toasts. */
   onUnofficialCli?: () => void
-  /** The words for a startup check that stopped the spawn (the CLI is not
-   *  installed, the system was too busy to check), keyed by the backend's
-   *  `reason`. Undefined keeps the backend's message. The pane owns i18n. */
+  /** The words for a startup that failed (the CLI is not installed, the
+   *  system was too busy to check, the CLI died right after spawn), keyed by
+   *  the backend's `reason`. Undefined keeps the backend's message. The pane
+   *  owns i18n. */
   describeStartupFailure?: (reason: string, details: Record<string, unknown>) => string | undefined
   /** Vendor-specific terminal behavior is supplied by the plugin-shell owner. */
   agentProfileFor?: TerminalAgentProfileResolver
@@ -2769,13 +2770,19 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       error.value = crashState.open
         ? `${formatTerminalExit(payload)}. Automatic rebuild stopped after ${crashState.count} fast crashes.`
         : ''
+      // The login shell could not find the CLI: say so in the user's words,
+      // like a probe miss; the raw exit line goes to the diagnostic log.
+      const notFound = !crashState.open && activeAgentKey && activeAgentKey !== 'terminal' && shellMissedCli(payload)
+        ? describeStartupFailure?.('not_found', { ...payload })
+        : undefined
+      if (notFound) diagLog(terminalPort, 'startup-exit', `pane=${paneId} ${formatTerminalExit(payload)}`, 'warning')
       rememberSessionId('')  // the PTY is gone — don't try to reattach to it
       // Session ended cleanly — discard its scrollback snapshot so a future
       // pane with the same key doesn't see stale output from a closed session.
       snapshotDiscarded = true
       try { localStorage.removeItem(scrollSnapKey()) } catch {}
       const color = crashState.open ? 31 : 33
-      term.writeln(`\r\n\x1b[${color}m[session] ${error.value || formatTerminalExit(payload)}\x1b[0m`)
+      term.writeln(`\r\n\x1b[${color}m[session] ${error.value || notFound || formatTerminalExit(payload)}\x1b[0m`)
       cleanupSession()
     })
   }

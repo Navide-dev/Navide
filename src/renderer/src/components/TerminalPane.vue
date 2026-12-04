@@ -361,19 +361,23 @@ function onUnofficialCli(): void {
   notifyToast(i18n.global.t('pane.terminal.unofficial-cli', { pane: props.title, cli }), { type: 'error' })
 }
 
-// A startup check that stopped the spawn, in the user's words; any other
-// failure keeps the backend's message.
+// A startup that failed, in the user's words; any other failure keeps the
+// backend's message.
 const STARTUP_FAILURE_KEYS: Record<string, string> = {
   not_found: 'pane.terminal.startup-not-found',
   busy: 'pane.terminal.startup-busy',
 }
 
-function describeStartupFailure(reason: string): string | undefined {
-  const key = STARTUP_FAILURE_KEYS[reason]
-  if (!key) return undefined
+function describeStartupFailure(reason: string, details: Record<string, unknown> = {}): string | undefined {
   const spec = agentProfileFor(props.agentKey)
   const cli = spec ? cliName(spec) : (props.agentKey ?? '')
-  return i18n.global.t(key, { cli })
+  const key = STARTUP_FAILURE_KEYS[reason]
+  if (key) return i18n.global.t(key, { cli })
+  // The CLI started and died at once: an exit code or signal and its uptime
+  // come with it (create's early death, a fast terminal.exit).
+  const code = details.signal || details.exit_code
+  if (typeof details.uptime_ms !== 'number' || (typeof code !== 'number' && typeof code !== 'string')) return undefined
+  return i18n.global.t('pane.terminal.startup-exited', { cli, code })
 }
 
 const terminal = useTerminal(props.paneId, props.terminalPort, {

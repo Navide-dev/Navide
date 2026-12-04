@@ -9719,6 +9719,26 @@ async def _create_progress(session: "Session", pane_id: str, generation: str, st
         pass
 
 
+async def _send_cli_missing(session: "Session", agent_key: str, payload: dict) -> None:
+    """Tell the window a CLI is not installed, so it opens the guided install."""
+    from . import app
+
+    dep = app.onboarding_deps.DEPS_BY_ID.get(agent_key)
+    missing: dict[str, Any] = {
+        "agent_key": agent_key,
+        "label": dep.label if dep else agent_key,
+        "reason": "not_found",
+    }
+    # Carry the pane id only when there really is one. An empty string
+    # used to go out for a spawn that named no pane, and the window
+    # reads a falsy pane id as "no pane at all" — the branch that
+    # bypasses the don't-ask-again opt-out (see promptCliInstall).
+    pane_id = str(payload.get("pane_id") or "")
+    if pane_id:
+        missing["pane_id"] = pane_id
+    await session.send_json(make_event("cli.missing", missing))
+
+
 async def _terminal_create_impl(
     session: "Session",
     msg_id: str,
@@ -9792,20 +9812,7 @@ async def _terminal_create_impl(
         # from a dead pane full of red text — tell the window so it can open the
         # guided install. The error still propagates and cancels the spawn.
         if probe_error.details.get("reason") == "not_found":
-            dep = app.onboarding_deps.DEPS_BY_ID.get(agent_key)
-            missing: dict[str, Any] = {
-                "agent_key": agent_key,
-                "label": dep.label if dep else agent_key,
-                "reason": "not_found",
-            }
-            # Carry the pane id only when there really is one. An empty string
-            # used to go out for a spawn that named no pane, and the window
-            # reads a falsy pane id as "no pane at all" — the branch that
-            # bypasses the don't-ask-again opt-out (see promptCliInstall).
-            pane_id = str(payload.get("pane_id") or "")
-            if pane_id:
-                missing["pane_id"] = pane_id
-            await session.send_json(make_event("cli.missing", missing))
+            await _send_cli_missing(session, agent_key, payload)
         raise
     if startup_probe:
         # A degraded not_found probe deliberately sends no cli.missing. The
@@ -9813,8 +9820,9 @@ async def _terminal_create_impl(
         # CLI, and the window opens the install wizard on cli.missing
         # unconditionally — announcing "not installed" for a CLI about to run
         # puts that wizard over a working pane. One that really is absent exits
-        # 127, and the window's terminal.exit handler offers the install then,
-        # once the shell has confirmed it.
+        # 127 (cmd.exe: 9009) once the shell has confirmed it: dead before the
+        # create answers, the check below sends cli.missing; later, the
+        # window's terminal.exit handler offers the install.
         metadata["startup_probe"] = startup_probe
     # The vendor's own auto-update switch, only when the user opted out of it.
     env.update(app.onboarding_deps.spawn_env_for(agent_key))
@@ -10724,6 +10732,17 @@ async def _terminal_create_impl(
             "startup_probe": startup_probe,
         }
         cause = getattr(term, "exit_signal", None) or f"exit code {getattr(term, 'exit_code', None)}"
+        if app.shell_lookup_missed_cli(startup_probe, details["exit_code"], details["uptime_ms"]):
+            # The login shell had the last word on the name and did not find
+            # it either: the same verdict as a direct spawn's probe miss.
+            dep = app.onboarding_deps.DEPS_BY_ID.get(agent_key)
+            details["reason"] = "not_found"
+            await _send_cli_missing(session, agent_key, payload)
+            raise app.AgentCliProbeError(
+                f"{dep.label if dep else agent_key} not found: the login shell could not "
+                f"resolve it either ({cause}, {details['uptime_ms']}ms after spawn)",
+                details,
+            )
         raise app.AgentCliProbeError(
             f"Process died {getattr(term, 'uptime_ms', None)}ms after spawn ({cause})",
             details,

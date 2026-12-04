@@ -246,6 +246,7 @@ import { terminalMultilineRefusal } from './lib/terminalInput'
 import { recordDiagnostic, readDiagnostics, diagnosticsNextSeq, setDiagnosticSink, injectFailedMessage } from './lib/uiDiagnostics'
 import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnostics'
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
+import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
 import { paneStuckSince } from './lib/paneStuck'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
@@ -20260,14 +20261,15 @@ backend.on('session.detected', (raw) => {
 // A dead PTY can never produce a session id — drop the marker so the pane's
 // "detecting session ID" spinner stops instead of spinning forever (the exit
 // event otherwise dead-ends inside useTerminal and never reaches pane state).
-// exit=127 means the shell could not find the agent command: the CLI is not
-// installed, so offer guided install via the onboarding dep registry (dep ids
-// match agentKeys).
+// exit=127 (cmd.exe: 9009) right after spawn means the shell could not find
+// the agent command: the CLI is not installed, so offer guided install via the
+// onboarding dep registry (dep ids match agentKeys).
 backend.on('terminal.exit', (raw) => {
   const ev = raw as {
     pane_id?: string
     exit_code?: number | null
-    startup_probe?: { agent_key?: string; reason?: string } | null
+    uptime_ms?: number | null
+    startup_probe?: { agent_key?: string; reason?: string; degraded?: boolean } | null
   }
   if (!ev?.pane_id) return
   const pane = panes.value.find((p) => p.id === ev.pane_id)
@@ -20278,7 +20280,7 @@ backend.on('terminal.exit', (raw) => {
     // for a spawn it let through on a probe miss, so answer the shell's own
     // verdict here. The probe's agent key is the only one the event carries.
     const agentKey = ev.startup_probe?.agent_key
-    if (ev.exit_code === 127 && ev.startup_probe?.reason === 'not_found' && agentKey && agentKey !== 'terminal') {
+    if (shellMissedCli(ev) && agentKey && agentKey !== 'terminal') {
       void promptCliInstall(agentKey, agentKey, ev.pane_id)
     }
     return
@@ -20300,8 +20302,9 @@ backend.on('terminal.exit', (raw) => {
   }
   // 127 alone is not "this CLI is missing": when the spawn probe found the CLI,
   // it is some other name in the launch line (a wrapper, a helper in a custom
-  // command). Only a probe that missed it too makes the 127 a verdict.
-  if (ev.exit_code === 127 && pane.agentKey !== 'terminal' && ev.startup_probe?.reason === 'not_found') {
+  // command), and long after startup it is something typed into the CLI. Only
+  // a probe that missed it too, at startup, makes the 127 a verdict.
+  if (shellMissedCli(ev) && pane.agentKey !== 'terminal') {
     void promptCliInstall(pane.agentKey, pane.agentLabel, pane.id)
   }
   // Any other non-zero exit of an agent CLI used to look exactly like the user

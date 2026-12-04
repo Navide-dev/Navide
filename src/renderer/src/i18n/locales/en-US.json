@@ -629,6 +629,7 @@
       "unofficial-cli": "The {cli} in {pane} is not the official version and may not work properly.",
       "startup-not-found": "Could not find {cli}. Check that it is installed.",
       "startup-busy": "The system is busy and the startup check for {cli} timed out. Try again in a moment.",
+      "startup-exited": "{cli} exited right after starting (code {code}).",
       "idle-reclaimed": "Reclaimed {count} idle CLI pane to free memory — click the “Click to resume” card in the pane to bring it back | Reclaimed {count} idle CLI panes to free memory — click the “Click to resume” card in a pane to bring it back",
       "click-to-resume": "Click to resume",
       "interrupted-at-launch": "Working at restart",

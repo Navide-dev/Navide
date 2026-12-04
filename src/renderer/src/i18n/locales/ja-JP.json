@@ -629,6 +629,7 @@
       "unofficial-cli": "「{pane}」の {cli} は公式版ではないため、正しく動作しない可能性があります。",
       "startup-not-found": "{cli} が見つかりません。インストールされているか確認してください。",
       "startup-busy": "システムが混み合っているため、{cli} の起動チェックがタイムアウトしました。少し待ってからもう一度お試しください。",
+      "startup-exited": "{cli} は起動直後に終了しました（コード {code}）。",
       "idle-reclaimed": "メモリを解放するため、待機中の CLI ペイン {count} 個を休止しました。各ペインの「クリックして再開」カードから再開できます",
       "click-to-resume": "クリックして再開",
       "interrupted-at-launch": "再起動時に作業中",

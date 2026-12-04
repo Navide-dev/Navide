@@ -4832,6 +4832,32 @@ class AgentCliProbeError(RuntimeError):
         self.details = details
 
 
+#: How a shell reports a command it could not find: POSIX shells exit 127,
+#: cmd.exe exits 9009 ("is not recognized as an internal or external command").
+SHELL_NOT_FOUND_EXIT_CODES = frozenset({127, 9009})
+#: How long after spawn a CLI pane's exit still counts as its startup failing.
+#: Past it, a 127 is the CLI's own business (or something typed into it).
+CLI_STARTUP_WINDOW_MS = 10_000
+
+
+def shell_lookup_missed_cli(startup_probe: Any, exit_code: Any, uptime_ms: Any) -> bool:
+    """Whether a CLI pane's exit is its shell failing to find the CLI.
+
+    Only a spawn the probe let through on a backend-PATH miss (the pane's
+    login shell got the last word on the name), ending with the shell's
+    not-found code inside the startup window. A plain terminal pane has no
+    startup probe, so a mistyped command there never matches.
+    """
+    return (
+        isinstance(startup_probe, dict)
+        and startup_probe.get("reason") == "not_found"
+        and bool(startup_probe.get("degraded"))
+        and exit_code in SHELL_NOT_FOUND_EXIT_CODES
+        and isinstance(uptime_ms, int)
+        and 0 <= uptime_ms <= CLI_STARTUP_WINDOW_MS
+    )
+
+
 def _with_replaced_executable(command: Any, text: str, executable: str) -> Any:
     """Swap the command's first token, preserving flags and the list wrapper."""
     first_token = re.match(r"^\s*(?:'[^']*'|\"[^\"]*\"|\S+)", text)
