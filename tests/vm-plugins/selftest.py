@@ -73,7 +73,7 @@ class Host:
                 if n == 126: n = struct.unpack(">H", f_.read(2))[0]
                 data = f_.read(n)
                 if h[0] & 15 == 8: break
-                self.send({"jsonrpc": "2.0", "method": "navide/host/event", "params": {"origin": origin, "event": "network.websocket.message", "payload": {"socketId": sid, "data": self.redact(data.decode()), "encoding": "utf8", "more": False}}})
+                self.send({"jsonrpc": "2.0", "method": "navide/host/event", "params": {"origin": origin, "event": "network.websocket.message", "payload": {"socketId": sid, "data": base64.b64encode(self.redact(data.decode()).encode()).decode(), "encoding": "base64", "text": True, "more": False}}})
             return self.ok(i, {"socketId": sid, "code": 1000, "reason": "", "wasClean": True})
         if op == "websocket_send":
             d = a["data"].encode(); m = secrets.token_bytes(4)

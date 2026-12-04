@@ -59,6 +59,7 @@ function context(
 }
 
 const base = (): string => `http://127.0.0.1:${port}`
+const b64 = (text: string): string => Buffer.from(text).toString('base64')
 
 beforeEach(async () => {
   rows = []
@@ -312,6 +313,9 @@ describe('network.fetch', () => {
     expect(result.url).toContain('/lower/[redacted]')
     expect(result.headers.location).toBe('/lower/[redacted]')
     expect(redactionForms(['Ab C'])).toEqual(expect.arrayContaining(['Ab C', 'ab c', 'Ab%20C', 'ab%20c']))
+    // Mixed: the original case with lowercase hex, and + for a space (review item 2).
+    expect(redactionForms(['Ab/C D'])).toEqual(expect.arrayContaining(['Ab%2fC%20D', 'Ab%2FC+D', 'Ab%2fC+D', 'ab%2fc+d']))
+    expect(redactBuffer(Buffer.from('q=Ab%2fC+D&x=1'), redactionForms(['Ab/C D'])).toString()).toBe('q=[redacted]&x=1')
   })
 
   it('checks the declaration on the URL before replacement, and a resolver may not move the host', async () => {
@@ -394,9 +398,9 @@ describe('network.websocket', () => {
     const net = network()
     const { closed, socketId, emit } = await open(net)
     await expect(net.dispatch(caller(), 'websocket_send', { socketId, data: 'hi' }, context())).resolves.toEqual({ sent: true })
-    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('network.websocket.message', { socketId, data: 'echo:hi', encoding: 'utf8', more: false }))
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('network.websocket.message', { socketId, data: b64('echo:hi'), encoding: 'base64', text: true, more: false }))
     await net.dispatch(caller(), 'websocket_send', { socketId, data: Buffer.from([1, 2]).toString('base64'), encoding: 'base64' }, context())
-    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('network.websocket.message', { socketId, data: 'AQI=', encoding: 'base64', more: false }))
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('network.websocket.message', { socketId, data: 'AQI=', encoding: 'base64', text: false, more: false }))
     await net.dispatch(caller(), 'websocket_close', { socketId, code: 1000 }, context())
     await expect(closed).resolves.toMatchObject({ socketId, code: 1000 })
     expect(net.openSockets('acme.relay')).toBe(0)
@@ -411,8 +415,25 @@ describe('network.websocket', () => {
       const parts = emit.mock.calls.filter(([event]) => event === 'network.websocket.message').map(([, payload]) => payload)
       expect(parts.length).toBeGreaterThan(1)
       expect(parts.at(-1).more).toBe(false)
-      expect(parts.map((part: { data: string }) => part.data).join('')).toBe('y'.repeat(70 * 1024))
+      expect(parts.map((part: { data: string }) => Buffer.from(part.data, 'base64').toString()).join('')).toBe('y'.repeat(70 * 1024))
     })
+    await net.dispatch(caller(), 'websocket_close', { socketId }, context())
+    await closed
+  })
+
+  it('sends a text message of control characters at 4/3 of its size, not JSON-escaped (review item 1)', async () => {
+    const net = network()
+    const { socketId, emit, closed } = await open(net)
+    const [server] = [...wss.clients]
+    const payload = '\u0001'.repeat(64 * 1024)
+    server.send(payload)
+    await vi.waitFor(() => expect(emit.mock.calls.filter(([event]) => event === 'network.websocket.message').length).toBe(2))
+    const parts = emit.mock.calls.filter(([event]) => event === 'network.websocket.message').map(([, value]) => value as { data: string; text: boolean })
+    for (const part of parts) {
+      expect(part.text).toBe(true)
+      expect(Buffer.byteLength(JSON.stringify(part))).toBeLessThan(32 * 1024 * 4 / 3 + 200)
+    }
+    expect(parts.map((part) => Buffer.from(part.data, 'base64').toString()).join('')).toBe(payload)
     await net.dispatch(caller(), 'websocket_close', { socketId }, context())
     await closed
   })
@@ -432,7 +453,7 @@ describe('network.websocket', () => {
     const net = network()
     const { closed, socketId, emit } = await open(net)
     await net.dispatch(caller(), 'websocket_send', { socketId, data: 'id {{secret.t}}' }, context())
-    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('network.websocket.message', { socketId, data: 'echo:id [redacted]', encoding: 'utf8', more: false }))
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith('network.websocket.message', { socketId, data: b64('echo:id [redacted]'), encoding: 'base64', text: true, more: false }))
     await net.dispatch(caller(), 'websocket_close', { socketId }, context())
     await closed
   })

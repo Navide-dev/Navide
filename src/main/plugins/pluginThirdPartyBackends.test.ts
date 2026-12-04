@@ -8,7 +8,7 @@ import { BackendPluginError } from './pluginBackendSupervisor'
 import { PlansBridgeError, type PlansBridgeContext, type PlansFilesystemPort } from './plansBridge'
 import { SANDBOX_EXEC_PATH, appContainerCapabilities, type BackendSandboxProbe } from './pluginBackendSandbox'
 import { NativeBackendStore } from './pluginNativeBackendStore'
-import { firstPartyBridgePorts } from './pluginFirstPartyBackends'
+import { FIRST_PARTY_PORT_NAMESPACE } from './pluginFirstPartyBackends'
 import { OwnerOnlyJsonPersistence } from './ownerOnlyJsonPersistence'
 import { isWindows } from '../../shared/osplat'
 import {
@@ -203,9 +203,10 @@ describe('thirdPartyBackendLaunchSpec', () => {
     for (const path of manifests) {
       const raw = JSON.parse(readFileSync(path, 'utf8'))
       expect(raw.permissions?.network?.backend, path).toBeUndefined()
-      // A first-party backend is projected from its own port list, never the network port.
-      expect(firstPartyBridgePorts(raw.id) ?? [], path).not.toContain('network')
     }
+    // A first-party backend's ports come from its declared system permissions,
+    // and no permission maps to the network port.
+    expect(Object.keys(FIRST_PARTY_PORT_NAMESPACE)).not.toContain('network')
   })
 
   it('never projects a backend that declares no methods', () => {

@@ -64,6 +64,8 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["hosts"],
+          "if": { "required": ["backend"] },
+          "then": { "properties": { "hosts": { "items": { "not": { "pattern": "^169\\.254\\..*$" } } } } },
           "description": "Hosts the package's views may connect to (fetch, XHR, WebSocket, EventSource), and with backend: true its native backend through the Host's network bridge port. The Host records and discloses the list; the backend sandbox itself never opens.",
           "properties": {
             "backend": {
@@ -78,11 +80,11 @@
               "items": {
                 "type": "string",
                 "maxLength": 253,
-                "description": "Lowercase DNS labels, optionally one leading *. wildcard standing for one or more labels; no scheme, port, path or user info. A numeric last label only as a whole IPv4 address without a wildcard, never a link-local one (169.254.0.0/16).",
+                "description": "Lowercase DNS labels, optionally one leading *. wildcard standing for one or more labels; no scheme, port, path or user info. A numeric last label only as a whole IPv4 address without a wildcard; with backend: true, never a link-local one (169.254.0.0/16).",
                 "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
                 "anyOf": [
                   { "pattern": "^(.*\\.)?[0-9]*[a-z-][a-z0-9-]*$" },
-                  { "pattern": "^(?!169\\.254\\.)(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$" }
+                  { "pattern": "^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$" }
                 ]
               }
             }

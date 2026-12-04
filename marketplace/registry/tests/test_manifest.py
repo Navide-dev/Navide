@@ -391,8 +391,6 @@ def test_manifest_v2_network_hosts_are_accepted_as_declared() -> None:
         ["*.0.0.1"],  # a wildcard over a numeric last label (C2 review)
         ["2130706433"],  # an integer spelling of an address
         ["127.1"],  # a short IPv4 spelling
-        ["169.254.169.254"],  # cloud metadata, link-local
-        ["169.254.0.1"],
     ],
 )
 def test_manifest_v2_network_hosts_rejected(hosts: list[str]) -> None:
@@ -406,6 +404,16 @@ def test_manifest_v2_network_keeps_whole_ipv4_addresses_and_digit_labels() -> No
     manifest = contract_manifest("network-hosts.json")
     manifest["permissions"]["network"] = {"hosts": ["127.0.0.1", "10.0.0.5", "localhost", "api.1password.com", "a.b2c"]}
     assert parse_manifest(manifest).permissions.network.hosts == ["127.0.0.1", "10.0.0.5", "localhost", "api.1password.com", "a.b2c"]
+
+
+def test_manifest_v2_network_link_local_refused_only_with_backend() -> None:
+    views = contract_manifest("network-hosts.json")
+    views["permissions"]["network"] = {"hosts": ["169.254.169.254"]}
+    assert parse_manifest(views).permissions.network.hosts == ["169.254.169.254"]
+    backend = contract_manifest("network-backend.json")
+    backend["permissions"]["network"] = {"hosts": ["api.example.com", "169.254.169.254"], "backend": True}
+    with pytest.raises(ManifestError, match="link-local"):
+        parse_manifest(backend)
 
 
 def test_manifest_v2_network_rejects_unknown_keys_and_extension_packs() -> None:

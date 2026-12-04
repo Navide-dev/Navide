@@ -870,8 +870,11 @@ bridge requests on.
   no bridge timeout and answers when the socket closes. Messages arrive as
   events on the call or subscription that opened it: `network.websocket.open`
   `{socketId, protocol}`, then `network.websocket.message` `{socketId, data,
-  encoding, more}`, a message being split into parts of 32 KiB with `more:
-  true` on every part but the last. A message is at most 16 MiB (larger closes
+  encoding, text, more}`: `data` is always base64 (`encoding: "base64"`), so a
+  message costs 4/3 of its bytes on the bridge whatever it holds; `text` is
+  `true` for a text frame, whose parts are cut on UTF-8 boundaries so each
+  decodes alone. A message is split into parts of 32 KiB with `more: true` on
+  every part but the last. A message is at most 16 MiB (larger closes
   the socket with 1009). Cancelling the open request — its call or
   subscription ends, the plugin is disabled or stops — closes the socket with
   1001. Ping and pong are the Host's. A package may hold 16 sockets at a time
@@ -894,7 +897,8 @@ bridge requests on.
   way (`https://2130706433/` and `https://0x7f.1/` are `127.0.0.1`, which a
   wildcard never admits). A link-local or cloud metadata address
   (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`) is refused even when it is
-  declared word for word, and the manifest refuses declaring one. IPv6
+  declared word for word, and a manifest with `backend: true` refuses
+  declaring one (a views-only declaration keeps it, as before). IPv6
   addresses that embed an IPv4 address (`::ffff:a.b.c.d`, `::a.b.c.d`, NAT64
   `64:ff9b::/96`) are judged as that IPv4 address. Invalid arguments are `INVALID_ARGUMENT`, a slow host
   `TIMEOUT`, a failed connection or handshake `BACKEND_UNAVAILABLE` with the

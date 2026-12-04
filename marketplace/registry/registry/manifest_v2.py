@@ -444,11 +444,17 @@ _NETWORK_IPV4_RE = re.compile(
 
 def _unreachable_network_host(host: str) -> bool:
     """A numeric last label other than a whole IPv4 address (``*.0.0.1``,
-    ``2130706433``: URL parsing turns those into an address), or a link-local /
-    cloud metadata IPv4 address (C2, 0.2.53)."""
+    ``2130706433``: URL parsing turns those into an address) (C2, 0.2.53)."""
     if re.search(r"(^|\.)\d+$", host) is None:
         return False
-    return _NETWORK_IPV4_RE.fullmatch(host) is None or host.startswith("169.254.")
+    return _NETWORK_IPV4_RE.fullmatch(host) is None
+
+
+def _link_local_network_host(host: str) -> bool:
+    """A link-local / cloud metadata IPv4 host: refused only with
+    ``backend: true`` (the backend's network port never reaches one); a
+    views-only declaration stays valid as before."""
+    return host.startswith("169.254.") and _NETWORK_IPV4_RE.fullmatch(host) is not None
 
 
 class ManifestV2Network(ManifestV2Model):
@@ -480,10 +486,17 @@ class ManifestV2Network(ManifestV2Model):
             )
         if any(_unreachable_network_host(host) for host in value):
             raise ValueError(
-                "must not contain a numeric last label except a whole IPv4 address without a wildcard, "
-                "and never a link-local (169.254.0.0/16) address"
+                "must not contain a numeric last label except a whole IPv4 address without a wildcard"
             )
         return value
+
+    @model_validator(mode="after")
+    def _check_backend_link_local(self) -> "ManifestV2Network":
+        if self.backend and any(_link_local_network_host(host) for host in self.hosts):
+            raise ValueError(
+                "permissions.network.hosts must not contain a link-local (169.254.0.0/16) address with backend: true"
+            )
+        return self
 
 
 AGENT_EVENTS = (

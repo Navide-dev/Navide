@@ -12,7 +12,8 @@
     "network": {
       "hosts": [
         "169.254.169.254"
-      ]
+      ],
+      "backend": true
     }
   },
   "marketplace": {

@@ -63,8 +63,7 @@ export const BACKEND_FETCH_MAX_REDIRECTS = 5
 export const BACKEND_WEBSOCKET_MAX_SOCKETS = 16
 /** One WebSocket message, reassembled; larger closes the socket with 1009. */
 export const BACKEND_WEBSOCKET_MAX_MESSAGE_BYTES = 16 * 1024 * 1024
-/** Raw bytes per `network.websocket.message` event: even JSON-escaped at worst
- *  (six bytes a byte) one event stays under the bridge's 256 KiB event cap. */
+/** Raw bytes per `network.websocket.message` event, sent base64-encoded. */
 export const BACKEND_WEBSOCKET_CHUNK_BYTES = 32 * 1024
 /** Fetches of one plugin that run at once; further ones wait, none is refused. */
 export const BACKEND_FETCH_MAX_IN_FLIGHT = 16
@@ -279,18 +278,22 @@ function hostOf(url: URL): string {
 }
 
 /** Every form a secret may take in a URL or header once a server echoes it:
- *  plain, percent-encoded (as a component, a path and a query), each lowercased. */
+ *  plain, percent-encoded (as a component, a path, a query, and form-encoded
+ *  with `+` for a space), each with upper- and lowercase hex, and lowercased. */
 export function redactionForms(secrets: readonly string[]): string[] {
   const forms = new Set<string>()
   for (const secret of secrets) {
     if (!secret) continue
-    const encoded = [secret, encodeURIComponent(secret)]
+    const component = encodeURIComponent(secret)
+    const encoded = [secret, component, component.replace(/%20/g, '+'), new URLSearchParams({ s: secret }).toString().slice(2)]
     try {
       encoded.push(new URL(`https://h/${secret}`).pathname.slice(1), new URL(`https://h/?${secret}`).search.slice(1))
     } catch { /* a secret no URL can carry */ }
     for (const form of encoded) {
       if (!form) continue
       forms.add(form)
+      // The original case with lowercase hex (`Ab%2fC`), and all lowercase.
+      forms.add(form.replace(/%[0-9A-F]{2}/g, (hex) => hex.toLowerCase()))
       forms.add(form.toLowerCase())
     }
   }
@@ -773,7 +776,9 @@ export class BackendNetwork {
           Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer),
           socket.redact,
         )
-        const encoding = isBinary ? 'base64' : 'utf8'
+        // Every part travels base64-encoded (4/3 of its bytes), never as a
+        // JSON string a control character would escape to six bytes; a text
+        // frame is still cut on UTF-8 boundaries, so each part decodes alone.
         let offset = 0
         do {
           const rest = buffer.subarray(offset)
@@ -781,7 +786,7 @@ export class BackendNetwork {
           const part = rest.subarray(0, size)
           offset += size
           context.emit('network.websocket.message', {
-            socketId, data: part.toString(encoding), encoding, more: offset < buffer.length,
+            socketId, data: part.toString('base64'), encoding: 'base64', text: !isBinary, more: offset < buffer.length,
           })
         } while (offset < buffer.length)
         if (!paused && backlog && backlog.bytes() > BACKEND_WEBSOCKET_BACKPRESSURE_BYTES) void relieve()

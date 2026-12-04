@@ -10,6 +10,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -92,6 +93,20 @@ func envReport(rt map[string]any) map[string]any {
 }
 
 func str(m map[string]any, k string) string { s, _ := m[k].(string); return s }
+
+// wsData is a network.websocket.message part's bytes as text: the Host sends
+// every part base64-encoded (0.2.53), text frames cut on UTF-8 boundaries.
+func wsData(m map[string]any) string {
+	data := str(m, "data")
+	if str(m, "encoding") != "base64" {
+		return data
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
 
 func num(m map[string]any, k string, d float64) float64 {
 	if f, ok := m[k].(float64); ok {
@@ -332,7 +347,7 @@ func wsRoundTrip(id any, label string, step map[string]any) map[string]any {
 	}
 	tr["sent"] = true
 	if msg, ok := wait("network.websocket.message"); ok {
-		tr["received"] = msg["data"]
+		tr["received"] = wsData(msg)
 	}
 	if _, be := bridge(origin, "network", "websocket_close", map[string]any{"socketId": socketID, "code": 1000}, 10*time.Second); be != nil {
 		tr["closeCode"] = be.Code

@@ -760,10 +760,17 @@ const V2_NETWORK_IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|
 
 /** A host no URL can mean as written: a numeric last label other than a whole
  *  IPv4 address (`*.0.0.1`, `2130706433`; URL parsing turns those into an
- *  address), or a link-local / cloud metadata IPv4 address (C2, 0.2.53). */
+ *  address) (C2, 0.2.53). */
 export function isUnreachableNetworkHost(host: string): boolean {
   if (!/(^|\.)\d+$/.test(host)) return false
-  return !V2_NETWORK_IPV4.test(host) || host.startsWith('169.254.')
+  return !V2_NETWORK_IPV4.test(host)
+}
+
+/** A link-local / cloud metadata IPv4 host, which the backend's `network`
+ *  port never reaches: refused only with `backend: true`, so a views-only
+ *  declaration stays valid as before (C2, 0.2.53). */
+export function isLinkLocalNetworkHost(host: string): boolean {
+  return host.startsWith('169.254.') && V2_NETWORK_IPV4.test(host)
 }
 
 function parseNetwork(value: unknown): PluginManifestV2Network {
@@ -784,7 +791,11 @@ function parseNetwork(value: unknown): PluginManifestV2Network {
   }
   const numeric = hosts.find(isUnreachableNetworkHost)
   if (numeric !== undefined) {
-    fail(`manifest permissions.network.hosts contains ${JSON.stringify(numeric)}; a numeric last label is allowed only as a whole IPv4 address without a wildcard, and never a link-local (169.254.0.0/16) one`)
+    fail(`manifest permissions.network.hosts contains ${JSON.stringify(numeric)}; a numeric last label is allowed only as a whole IPv4 address without a wildcard`)
+  }
+  const linkLocal = network.backend === true ? hosts.find(isLinkLocalNetworkHost) : undefined
+  if (linkLocal !== undefined) {
+    fail(`manifest permissions.network.hosts contains the link-local address ${JSON.stringify(linkLocal)}; with backend: true a link-local (169.254.0.0/16) host is refused, because the backend's network port never reaches one`)
   }
   return { hosts, ...(network.backend === true ? { backend: true as const } : {}) }
 }
