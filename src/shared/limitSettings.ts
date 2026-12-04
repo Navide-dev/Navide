@@ -54,6 +54,13 @@ export const PLUGIN_LIMITS = {
 
 export type PluginLimitName = keyof typeof PLUGIN_LIMITS
 
+/** Free space, in GB, below which a workspace or temp disk is told about
+ *  (plan windows_79d712, feat-disk); "unlimited" is no alert. The backend
+ *  reads it in disk_monitor.py — the key and default must match. */
+export const DISK_FREE_LIMIT = {
+  key: 'agentTeam.resources.diskFreeGb', fallback: 10, min: 1, max: 1_000_000,
+} as const satisfies LimitSpec
+
 /** A stored value as the user meant it; anything unreadable is the default.
  *  Values may arrive JSON-encoded (main reads ui_settings.json raw). */
 export function readLimit(spec: LimitSpec, raw: unknown): LimitValue {

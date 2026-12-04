@@ -42,6 +42,7 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.resource-limits', title: 'settings.limits.resource-monitor', description: 'settings.limits.resource-monitor-hint' },
   { tab: 'general', section: 'settings.section.resource-limits', title: 'settings.limits.resource-snapshot', description: 'settings.limits.resource-snapshot-hint' },
   { tab: 'general', section: 'settings.section.resource-limits', title: 'settings.limits.resource-alerts', description: 'settings.limits.resource-alerts-hint' },
+  { tab: 'general', section: 'settings.section.resource-limits', title: 'settings.limits.disk-free', description: 'settings.limits.disk-free-hint' },
   { tab: 'general', section: 'settings.section.resource-limits', title: 'settings.limits.auto-reclaim', description: 'settings.limits.auto-reclaim-hint' },
   { tab: 'general', section: 'settings.section.resource-limits', title: 'settings.general.idle-reclaim-after', description: 'settings.general.idle-reclaim-after-hint' },
   { tab: 'general', section: 'settings.section.resource-limits', title: 'settings.limits.memory-reclaim', description: 'settings.limits.memory-reclaim-hint' },

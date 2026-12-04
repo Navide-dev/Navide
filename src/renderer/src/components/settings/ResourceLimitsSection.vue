@@ -15,6 +15,7 @@ import {
   MEMORY_RECLAIM_IDLE_MIN,
   MEMORY_RECLAIM_MAX_MIN,
   setDeferHeavyJobs,
+  setDiskFree,
   setResourceAlerts,
   setResourceMonitor,
   setResourceSnapshot,
@@ -47,7 +48,7 @@ import {
   useArenaPrefs,
 } from '../../composables/useArenaPrefs'
 import LimitField from '../LimitField.vue'
-import { PLUGIN_LIMITS, type LimitSpec, type LimitValue, type PluginLimitName } from '../../../../shared/limitSettings'
+import { DISK_FREE_LIMIT, PLUGIN_LIMITS, type LimitSpec, type LimitValue, type PluginLimitName } from '../../../../shared/limitSettings'
 import SettingsSection from './SettingsSection.vue'
 import SettingsCard from './SettingsCard.vue'
 import SettingRow from './SettingRow.vue'
@@ -73,7 +74,7 @@ const { t } = useI18n()
 const {
   testMaxWorkers, evolveReclaimMinutes, focusedReclaimHours, stuckChildTimeoutMinutes, trackDetached, deferHeavyJobs,
   autoReclaimAll, memoryReclaim, memoryReclaimIdle, memoryReclaimMax, resourceMonitor, resourceSnapshot, resourceAlerts,
-  fileTreeBatchSize, memoryReclaimMaxMode, pluginLimits,
+  fileTreeBatchSize, memoryReclaimMaxMode, pluginLimits, diskFree,
 } = useResourceLimits()
 const { arenaMaxCandidates } = useArenaPrefs()
 
@@ -308,6 +309,25 @@ function onStuckChildValue(event: Event): void {
             :aria-label="t('settings.limits.resource-alerts')"
             data-testid="limit-resource-alerts-toggle"
             @update:model-value="setResourceAlerts"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        data-settings-section="limits-disk-free"
+        :title="t('settings.limits.disk-free')"
+        :description="t('settings.limits.disk-free-hint')"
+        fold-description
+      >
+        <template #control>
+          <LimitField
+            :model-value="toField(diskFree)"
+            :default-number="DISK_FREE_LIMIT.fallback"
+            :unlimited-value="UNLIMITED_FIELD"
+            :unlimited-label="t('settings.limits.disk-free-off')"
+            :min="DISK_FREE_LIMIT.min"
+            :label="t('settings.limits.disk-free')"
+            testid="limit-disk-free"
+            @update:model-value="(value: number) => setDiskFree(fromField(value))"
           />
         </template>
       </SettingRow>

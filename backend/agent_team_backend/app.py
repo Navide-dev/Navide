@@ -3598,6 +3598,10 @@ async def _start_log_watcher() -> None:
     from . import resource_monitor
 
     resource_monitor.start()
+    # Free space on the workspace and temp disks, told when low (disk_monitor).
+    from . import disk_monitor
+
+    disk_monitor.start()
     # Plugin `agents.*` events (metadata only); the Host routes them by grant.
     plugin_host_events.start(asyncio.get_running_loop())
 
@@ -3782,6 +3786,9 @@ async def _stop_log_watcher() -> None:
         from . import resource_monitor
 
         await resource_monitor.stop()
+        from . import disk_monitor
+
+        await disk_monitor.stop()
         await channels.stop()
         await server_link.stop()
     finally:

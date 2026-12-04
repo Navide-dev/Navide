@@ -14,7 +14,7 @@ import { settingsGet } from '@navide/plugin-ui/shared'
 import { __resetSettingsForTest } from '@navide/plugin-ui/shared/testing'
 
 import ResourceLimitsSection from '../ResourceLimitsSection.vue'
-import { PLUGIN_LIMITS } from '../../../../../shared/limitSettings'
+import { DISK_FREE_LIMIT, PLUGIN_LIMITS } from '../../../../../shared/limitSettings'
 import { createMockBackend } from '../../../composables/__tests__/mockBackend'
 import {
   AUTO_RECLAIM_ALL_KEY,
@@ -526,5 +526,43 @@ describe('Resource limits — plugins', () => {
       w.get(`[data-testid="limit-plugin-${name}-kind"]`).findAll('option').map((o) => (o.element as HTMLOptionElement).value)
     expect(options('webViewsPerPlugin')).toEqual(['auto', 'number', 'unlimited'])
     expect(options('uploadFiles')).toEqual(['number', 'unlimited'])
+  })
+})
+
+// Low disk space alert (plan windows_79d712, feat-disk): a number of GB, or no alert.
+describe('Resource limits — low disk space alert', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  it('alerts below 10 GB by default without writing anything', () => {
+    const w = mountSection()
+    expect((w.get('[data-testid="limit-disk-free-kind"]').element as HTMLSelectElement).value).toBe('number')
+    expect((w.get('[data-testid="limit-disk-free-number"]').element as HTMLInputElement).value).toBe('10')
+    expect(settingsGet(DISK_FREE_LIMIT.key, 'unset')).toBe('unset')
+  })
+
+  it('names the off choice for what it does, and offers no automatic', () => {
+    const w = mountSection()
+    const options = w.get('[data-testid="limit-disk-free-kind"]').findAll('option')
+    expect(options.map((o) => (o.element as HTMLOptionElement).value)).toEqual(['number', 'unlimited'])
+    expect(options[1].text()).toBe(i18n.global.t('settings.limits.disk-free-off'))
+  })
+
+  it('stores a changed threshold and the off choice the backend reads', async () => {
+    const w = mountSection()
+    await w.get('[data-testid="limit-disk-free-number"]').setValue('25')
+    expect(settingsGet(DISK_FREE_LIMIT.key, 0)).toBe(25)
+    await w.get('[data-testid="limit-disk-free-kind"]').setValue('unlimited')
+    expect(settingsGet(DISK_FREE_LIMIT.key, 0)).toBe('unlimited')
+    expect(w.find('[data-testid="limit-disk-free-number"]').exists()).toBe(false)
+  })
+
+  it('uses the key and default disk_monitor.py reads', () => {
+    const backend = readFileSync(resolve(here, '../../../../../../backend/agent_team_backend/disk_monitor.py'), 'utf8')
+    expect(backend).toContain(`DISK_FREE_KEY = "${DISK_FREE_LIMIT.key}"`)
+    expect(backend).toContain(`DISK_FREE_DEFAULT_GB = ${DISK_FREE_LIMIT.fallback}`)
+    expect(backend).toContain(`DISK_FREE_MIN_GB = ${DISK_FREE_LIMIT.min}`)
   })
 })
