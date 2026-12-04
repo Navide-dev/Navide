@@ -222,7 +222,13 @@ pytestmark = pytest.mark.asyncio
 #: then the per-agent and machine-wide enabled-job caps and the creation-burst
 #: notice, then the 7-day expiry for schedule.until and its advisory. No other
 #: tool changed.
-MAIN_TOOLS_LIST_SHA256 = "2ac2a1546df99be8f765f0543a6e592e811237452bb4e265c8241bf89ae82f51"
+#: Re-pinned for the 0.2.54 limit removals merged together (previous pin
+#: 2ac2a154…): cli_send, cli_check_message and cli_get_status describe the
+#: messaging loop guard and ui.queuedMessages in place of the per-pair rate
+#: limit and queue cap; cli_failover_state describes the minimum gap in place
+#: of the switch budget; scheduler_list and scheduler_upsert describe the
+#: user's agent_min_every_ms and max_every_ms bounds. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "8ffb1fd0b47a2be3ebf812f20e70fab4ec091c7e133a01d06c44bec2cb5d916a"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -518,7 +524,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.52 pane_id-only addressing (previous pin 6c99e94e…).
 #: Re-pinned with MAIN for 0.2.53 scheduler_list overflow (previous pin e0c4e97a…).
 #: Re-pinned with MAIN for the scheduler daily-total removal (previous pin dcbb0e73…).
-ACP_ON_TOOLS_LIST_SHA256 = "93571ea79f403a0d3bda816c5205a3a5ddf748b45be6181a8cc147522b185f82"
+#: Re-pinned with MAIN for the 0.2.54 limit removals (previous pin 93571ea7…).
+ACP_ON_TOOLS_LIST_SHA256 = "2f451b4e4b2f746653ff1b7999e18b83a7935c2188c46e1964cf8f47af34c917"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
