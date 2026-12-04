@@ -5537,8 +5537,11 @@ async function injectText(
       aborted,
       onHold: (held) => {
         if (held) {
+          // Not a fault: the message is still on its way and is never resent.
+          // A loaded host hits this constantly, and as a warning it read as
+          // dozens of errors in the diagnostics (12-04 Windows report).
           recordDiagnostic({
-            level: 'warn',
+            level: 'info',
             code: 'inject.silent-wait',
             message: `content not echoed within ${readyTimeout}ms and the pane printed nothing — waiting, not resending`,
             paneId
