@@ -607,6 +607,13 @@ start writes the ACE across the whole folder tree, which takes longer for a
 large folder (later starts find it and skip the work). Removing the plugin
 revokes both ACEs and deletes the AppContainer profile.
 
+Known limitation (Windows Server 2025): that OS refuses an AppContainer
+opening the `NUL` device, which Windows 10 and 11 allow. The backend's own
+standard streams are unaffected, but a child it starts with input or output
+sent to `NUL` (Node `stdio: 'ignore'`, Python `subprocess.DEVNULL`, Rust
+`Stdio::null()`) fails to start there. A backend that has to run on Windows
+Server 2025 should start its children with pipes instead.
+
 The child's `HOME`, `TMPDIR`/`TEMP` and `XDG_*` (on Windows also `USERPROFILE`,
 `TMP`, `APPDATA` and `LOCALAPPDATA`) point at its private data directory, which
 is also its working directory, so a PyInstaller one-file
