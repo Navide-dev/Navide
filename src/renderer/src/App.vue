@@ -220,7 +220,7 @@ import {
   loadCliAgentPrefsFromProject,
   applyingRemoteCliAgentPrefs
 } from './composables/useCliAgentPrefs'
-import { pickReusablePane, runReportedDispatch, validateAiCliDispatch, validatePlanDispatch, type AiCliDispatchPayload, type PlanDispatchOutcome, type PlanDispatchPayload } from './lib/planDispatch'
+import { pickReusablePane, runReportedDispatch, targetPaneState, validateAiCliDispatch, validatePlanDispatch, type AiCliDispatchPayload, type PlanDispatchOutcome, type PlanDispatchPayload } from './lib/planDispatch'
 import { planExecutionPrompt } from './lib/planExecutePrompt'
 import {
   composerHoldsPayload, echoEvidenceSince, echoTimeoutFor, framedComposerHolds, injectionVerified, normalizeForMatch,
@@ -9421,9 +9421,45 @@ async function onAiCliDispatch(payload: AiCliDispatchPayload): Promise<void> {
     return
   }
   await runReportedDispatch(
-    () => dispatchPromptToPane(valid.prompt, valid.agentKey, 'plugin-dispatch'),
+    () => valid.paneId
+      ? dispatchPromptToChosenPane(valid.prompt, valid.agentKey, valid.paneId)
+      : dispatchPromptToPane(valid.prompt, valid.agentKey, 'plugin-dispatch'),
     (ok, reason) => window.agentTeam?.reportAiCliDispatchResult?.({ id, ok, ...(reason ? { reason } : {}) })
   )
+}
+
+// How long a chosen pane that is mid-turn may take to become idle before the
+// dispatch gives up; main stops waiting for an answer at 60 seconds.
+const CHOSEN_PANE_IDLE_WAIT_MS = 50_000
+
+// aiCli.dispatch with a pane the user confirmed: type into that pane only,
+// once it is idle; never another pane, never a new one.
+async function dispatchPromptToChosenPane(prompt: string, agentKey: string, paneId: string): Promise<PlanDispatchOutcome> {
+  const stateNow = (): ReturnType<typeof targetPaneState> => targetPaneState(
+    panes.value.map((p) => ({
+      id: p.id,
+      agentKey: p.agentKey,
+      workspacePath: p.workspacePath,
+      status: (paneRefs[p.id]?.displayStatus as string | undefined) ?? 'starting',
+      sessionId: (paneRefs[p.id]?.sessionId as string | undefined) ?? undefined,
+      isLogin: p.isLogin,
+    })),
+    paneId,
+    agentKey,
+    currentWorkspace.value
+  )
+  const deadline = Date.now() + CHOSEN_PANE_IDLE_WAIT_MS
+  let state = stateNow()
+  while (state === 'wait' && Date.now() < deadline) {
+    await new Promise((resolveWait) => setTimeout(resolveWait, 500))
+    state = stateNow()
+  }
+  if (state === 'wait') return { ok: false, reason: 'pane-busy' }
+  if (state !== 'idle') return { ok: false, reason: state }
+  noteViewJump('plugin dispatch (chosen pane)', { paneId })
+  selectPane(paneId, { userInitiated: false })
+  const injected = await injectPane(paneId, prompt, 'plugin-dispatch', true)
+  return injected ? { ok: true } : { ok: false, reason: 'inject-failed' }
 }
 
 async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<PlanDispatchOutcome> {

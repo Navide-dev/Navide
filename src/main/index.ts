@@ -5674,10 +5674,10 @@ const pendingAiCliDispatches = new Map<string, { senderId: number; settle: (outc
 // Shared with the package's share and keybinding questions: declining one
 // cools all of them down for that package.
 const aiCliDispatchDialogGate = frontendPluginManager.pluginDialogGate
-frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, parent, canDispatch }) => {
+frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, pane, parent, canDispatch }) => {
   const profile = (AI_CLI_PROFILES as Record<string, { label?: string }>)[agentKey]
   const { title, message, detail, buttons } = aiCliDispatchDialogText(
-    { pluginName: pluginId, agentLabel: profile?.label ?? agentKey, text: prompt },
+    { pluginName: pluginId, agentLabel: profile?.label ?? agentKey, text: prompt, ...(pane ? { paneName: pane.name } : {}) },
     currentUiLocale(),
   )
   const options: Electron.MessageBoxOptions = { type: 'question', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true }
@@ -5712,7 +5712,9 @@ frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, 
         resolveOutcome(outcome)
       },
     })
-    win.webContents.send('aiCli:dispatch', { id, workspace_path: workspacePath, agent_key: agentKey, prompt })
+    win.webContents.send('aiCli:dispatch', {
+      id, workspace_path: workspacePath, agent_key: agentKey, prompt, ...(pane ? { pane_id: pane.paneId } : {}),
+    })
   })
 })
 
