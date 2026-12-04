@@ -1575,7 +1575,7 @@
         "declined": "Você recusou quando ele ia iniciar, então o Navide não pergunta de novo para esta versão e ele continua desligado. Pressione Permitir para executá-lo.",
         "writeAllowed": "Pode alterar arquivos em {path}",
         "webPortAllowed": "Pode operar páginas da web em que você fez login",
-        "webPortDenied": "Não pode operar páginas da web; o restante do plug-in funciona",
+        "webPortDenied": "Não pode operar páginas da web; o restante do plug-in do Navide funciona",
         "webPortUnanswered": "Desde o Navide 0.2.53 também pode operar páginas da web em que você fez login; ainda não permitido",
         "revoke": "Revogar",
         "violation": "Parado após exceder o limite de {kind}.",

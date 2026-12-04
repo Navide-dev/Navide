@@ -1575,7 +1575,7 @@
         "declined": "Lo rechazaste cuando iba a iniciarse, así que Navide no vuelve a preguntar por esta versión y sigue desactivado. Pulsa Permitir para ejecutarlo.",
         "writeAllowed": "Puede modificar archivos en {path}",
         "webPortAllowed": "Puede manejar páginas web en las que has iniciado sesión",
-        "webPortDenied": "No puede manejar páginas web; el resto del complemento funciona",
+        "webPortDenied": "No puede manejar páginas web; el resto del complemento de Navide funciona",
         "webPortUnanswered": "Desde Navide 0.2.53 también puede manejar páginas web en las que has iniciado sesión; aún no se ha permitido",
         "revoke": "Revocar",
         "violation": "Detenido tras superar su límite de {kind}.",

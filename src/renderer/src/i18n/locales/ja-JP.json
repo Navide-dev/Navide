@@ -1575,7 +1575,7 @@
         "declined": "起動しようとしたときに許可しなかったため、このバージョンについて Navide はもう確認せず、オフのままです。実行するには「許可」を押してください。",
         "writeAllowed": "{path} のファイル変更を許可済み",
         "webPortAllowed": "サインイン済みの Web ページを操作できます",
-        "webPortDenied": "Web ページの操作は許可されていません（プラグインのほかの機能は動きます）",
+        "webPortDenied": "Web ページの操作は許可されていません（Navide プラグインのほかの機能は動きます）",
         "webPortUnanswered": "Navide 0.2.53 からサインイン済みの Web ページも操作できます（まだ許可されていません）",
         "revoke": "取り消す",
         "violation": "{kind}の上限を超えたため停止しました。",

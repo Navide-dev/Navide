@@ -1575,7 +1575,7 @@
         "declined": "시작하려고 할 때 허용하지 않아서 Navide가 이 버전에 대해 다시 묻지 않고 꺼진 상태로 둬요. 실행하려면 허용을 누르세요.",
         "writeAllowed": "{path}에서 파일을 변경할 수 있음",
         "webPortAllowed": "로그인된 웹 페이지를 조작할 수 있음",
-        "webPortDenied": "웹 페이지 조작이 허용되지 않음(플러그인의 다른 기능은 실행됨)",
+        "webPortDenied": "웹 페이지 조작이 허용되지 않음(Navide 플러그인의 다른 기능은 실행됨)",
         "webPortUnanswered": "Navide 0.2.53부터 로그인된 웹 페이지도 조작할 수 있음(아직 허용되지 않음)",
         "revoke": "취소",
         "violation": "{kind} 한도를 초과해서 중지되었어요.",

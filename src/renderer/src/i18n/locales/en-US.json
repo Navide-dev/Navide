@@ -1575,7 +1575,7 @@
         "declined": "You declined it when it was about to start, so Navide does not ask again for this version and it stays off. Press Allow to run it.",
         "writeAllowed": "May change files in {path}",
         "webPortAllowed": "Can operate web pages you are signed in to",
-        "webPortDenied": "Not allowed to operate web pages; the rest of the plugin runs",
+        "webPortDenied": "Not allowed to operate web pages; the rest of the Navide plugin runs",
         "webPortUnanswered": "Since Navide 0.2.53 it can also operate web pages you are signed in to; not allowed yet",
         "revoke": "Revoke",
         "violation": "Stopped after exceeding its {kind} limit.",

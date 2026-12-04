@@ -1575,7 +1575,7 @@
         "declined": "它要啟動時你選擇不允許，所以 Navide 不會再為這個版本詢問，它會保持關閉。按「允許」即可執行。",
         "writeAllowed": "可修改 {path} 中的檔案",
         "webPortAllowed": "可操作你已登入的網頁",
-        "webPortDenied": "不允許操作網頁，外掛其他功能照常執行",
+        "webPortDenied": "不允許操作網頁，Navide 外掛其他功能照常執行",
         "webPortUnanswered": "Navide 0.2.53 起它也能操作你已登入的網頁，尚未允許",
         "revoke": "撤銷",
         "violation": "因超過{kind}上限而被停止。",
