@@ -182,6 +182,15 @@ pub fn parse_remove(args: &[String]) -> Result<(String, Vec<String>), String> {
     Ok((name, paths))
 }
 
+/// Windows Server 2025 (build 26100, a server product type) refuses an
+/// AppContainer opening `\\.\NUL`, which Windows 11 on the same build allows.
+/// The selftest reports that denial as a known limitation of that OS only;
+/// anywhere else it is a failure. `product_type` is OSVERSIONINFOEXW's
+/// wProductType (1 = workstation, 2 = domain controller, 3 = server).
+pub fn nul_denial_is_known_limitation(build: u32, product_type: u8) -> bool {
+    build == 26100 && product_type != 1
+}
+
 fn fail(message: impl std::fmt::Display) -> ExitCode {
     eprintln!("navide-sandbox: {message}");
     ExitCode::from(HELPER_FAILURE)
@@ -206,7 +215,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::{fail, option, parse_remove, parse_run, RunArgs, HELPER_FAILURE};
+    use super::{fail, nul_denial_is_known_limitation, option, parse_remove, parse_run, RunArgs, HELPER_FAILURE};
     use std::ffi::{c_void, OsStr};
     use std::fs;
     use std::mem::{size_of, zeroed};
@@ -999,6 +1008,40 @@ mod imp {
         }
     }
 
+    /// OSVERSIONINFOEXW, read through RtlGetVersion: unlike GetVersionExW
+    /// it reports the real build whatever the executable's manifest says.
+    #[repr(C)]
+    struct OsVersionInfoEx {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform_id: u32,
+        csd_version: [u16; 128],
+        service_pack_major: u16,
+        service_pack_minor: u16,
+        suite_mask: u16,
+        product_type: u8,
+        reserved: u8,
+    }
+
+    #[link(name = "ntdll", kind = "raw-dylib")]
+    extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfoEx) -> i32;
+    }
+
+    fn os_version() -> (u32, u8) {
+        unsafe {
+            let mut info: OsVersionInfoEx = zeroed();
+            info.size = size_of::<OsVersionInfoEx>() as u32;
+            if RtlGetVersion(&mut info) == 0 {
+                (info.build, info.product_type)
+            } else {
+                (0, 0)
+            }
+        }
+    }
+
     fn child_selftest(args: &[String]) -> ExitCode {
         let data = PathBuf::from(option(args, "--data").unwrap_or_default());
         let outside_read = option(args, "--outside-read").unwrap_or_default();
@@ -1047,11 +1090,13 @@ mod imp {
             .stderr(Stdio::null())
             .spawn();
         check("breakaway_from_job", false, breakaway.is_ok());
+        // Opening NUL is checked on its own below; the grandchild uses pipes,
+        // so this line proves only that a child can be started in the job.
         let grandchild = Command::new(&me)
             .args(["__child", "sleep"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn();
         if let Err(err) = &grandchild {
             // The OS error is the only clue to an image-specific refusal.
@@ -1060,6 +1105,21 @@ mod imp {
         check("spawn_child", true, grandchild.is_ok());
         if let Ok(child) = grandchild {
             let _ = fs::write(data.join("grandchild.pid"), child.id().to_string());
+        }
+        // A backend's own child with stdin ignored (Node 'ignore', Python
+        // subprocess.DEVNULL) opens NUL by name, as Stdio::null() does.
+        let (build, product_type) = os_version();
+        println!("os_build={build} os_product_type={product_type}");
+        let nul = fs::OpenOptions::new().read(true).write(true).open(r"\\.\NUL");
+        match &nul {
+            Err(err) if nul_denial_is_known_limitation(build, product_type) => {
+                println!("open_nul=denied KNOWN LIMITATION (Windows Server 2025: {err})");
+            }
+            Err(err) => {
+                println!("open_nul_error={err}");
+                check("open_nul", true, false);
+            }
+            Ok(_) => check("open_nul", true, true),
         }
         if failures == 0 {
             ExitCode::SUCCESS
@@ -1084,6 +1144,17 @@ mod tests {
         assert_eq!(command_line("a", &strings(&["", "x y", "q\"t", "end\\"])), "a \"\" \"x y\" \"q\\\"t\" end\\");
         assert_eq!(command_line("a", &strings(&["d i r\\"])), "a \"d i r\\\\\"");
         assert_eq!(command_line("a", &strings(&["a\\\\\"b"])), "a \"a\\\\\\\\\\\"b\"");
+    }
+
+    #[test]
+    fn only_server_2025_excuses_a_nul_denial() {
+        assert!(nul_denial_is_known_limitation(26100, 3));
+        assert!(nul_denial_is_known_limitation(26100, 2));
+        // Windows 11 24H2 shares the build but is a workstation.
+        assert!(!nul_denial_is_known_limitation(26100, 1));
+        assert!(!nul_denial_is_known_limitation(20348, 3)); // Server 2022
+        assert!(!nul_denial_is_known_limitation(22631, 1)); // Windows 11 23H2
+        assert!(!nul_denial_is_known_limitation(0, 0)); // version unknown
     }
 
     #[test]

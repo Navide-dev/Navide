@@ -55,7 +55,19 @@ with exactly these values:
 | `loopback_seen_by_host` | `no` |
 | `grandchild_alive_before_job_close`, `grandchild_killed_with_job` | `yes` |
 | `revoked_on_remove` | `yes` (the container's ACEs are gone and its profile deleted) |
+| `open_nul` | `allowed`; on Windows Server 2025 only (`os_build=26100` with `os_product_type` 2 or 3) the line reads `open_nul=denied KNOWN LIMITATION` and does not fail the selftest |
 | `probe exit` | `0` (its child also failed to read a canary outside the container) |
+
+Known limitation (0.2.53): Windows Server 2025 refuses an AppContainer
+opening the `NUL` device, which Windows 11 on the same build allows (found on
+the `windows-2025` CI runner: `failed to open NUL device for child stdin:
+Access is denied. (os error 5)`). The backend's own standard streams come
+from the helper and are unaffected, but a child the backend starts with its
+input ignored (Node `stdio: 'ignore'`, Python `subprocess.DEVNULL`) fails to
+start there. Giving the container `NUL` would mean changing the access list
+of a system-wide device object, which the helper does not do. The selftest
+starts its grandchild with pipes, so `spawn_child` measures only whether a
+child can start, and reports `NUL` on the separate `open_nul` line.
 
 `internet_control_from_host` is the helper's own connection to the internet,
 made before the child's. It **must** be `reachable` for `connect_internet=denied`

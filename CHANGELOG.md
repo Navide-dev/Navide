@@ -52,6 +52,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Group chats: **Save as plan** on a conclusion card needs the Plans plugin in the desktop app.
 - Ask several: an answer is collected only from CLIs that Navide can read a turn's end from (Claude Code's Stop hook, or a CLI with a log reader); a pane that never reports one is marked failed when the time limit (15 minutes by default) runs out. Judge and merge panes have no time limit; stop them from the answer board.
 - Windows: garbled text in the CLI install terminal was reported but could not be reproduced on a test VM, so it is not fixed in this release.
+- Windows plugin backend sandbox: on Windows Server 2025 a third-party backend cannot open the `NUL` device from inside its AppContainer, so a child it starts with its input or output ignored (Node `stdio: 'ignore'`, Python `subprocess.DEVNULL`) fails to start; children started with pipes work. Windows 10 and 11 are not affected. Allowing it would mean changing the access list of a system-wide device, which Navide does not do.
 
 ## [0.2.51] — 2026-12-01
 

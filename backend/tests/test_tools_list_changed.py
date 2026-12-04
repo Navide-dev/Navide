@@ -194,7 +194,9 @@ async def test_a_supported_pane_is_told_when_tools_list_changes(
         stream = await _open_stream(served, "p1", token, events)
         try:
             assert await _wait(lambda: tools_list_changed.recorded_panes() == ["p1"])
-            assert events == ["status:200"]
+            # The server records the pane before the client has read the
+            # response headers; wait for them, as the unsupported case does.
+            assert await _wait(lambda: events == ["status:200"])
             # Unchanged list: nobody is told anything.
             assert await tools_list_changed.check() == 0
 
