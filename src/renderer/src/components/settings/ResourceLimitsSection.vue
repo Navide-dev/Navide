@@ -348,6 +348,7 @@ function onStuckChildValue(event: Event): void {
       >
         <template #control>
           <select
+            class="nv-input"
             :value="idleReclaimMinutes"
             :aria-label="t('settings.general.idle-reclaim-after')"
             data-testid="limit-idle-reclaim-after"
@@ -412,7 +413,6 @@ function onStuckChildValue(event: Event): void {
           />
         </template>
       </SettingRow>
-      </div>
       <SettingRow
         data-settings-section="limits-focused-reclaim"
         :title="t('settings.limits.focused-reclaim')"
@@ -444,6 +444,7 @@ function onStuckChildValue(event: Event): void {
           />
         </template>
       </SettingRow>
+      </div>
       <SettingRow
         data-settings-section="limits-evolve-reclaim"
         :title="t('settings.limits.evolve-reclaim')"

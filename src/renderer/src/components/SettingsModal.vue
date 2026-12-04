@@ -5741,7 +5741,9 @@ watch(activeTab, (tab) => {
   top: calc(100% + 8px);
   left: 0;
   z-index: calc(var(--z-modal) + 131);
-  width: min(420px, 78vw);
+  /* As wide as the search box: the sidebar scrolls, so anything wider is cut off. */
+  width: 100%;
+  box-sizing: border-box;
   max-height: min(420px, 64vh);
   overflow-y: auto;
   background: var(--bg-base);
