@@ -11,6 +11,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Schedules can end on a date (0.2.54): a repeating job can be given an end time; when it passes, the job is turned off and kept. An agent that saves a repeating job with no end is reminded to give it one.
 - Reclaim switch (0.2.54): Settings → Resource limits has one switch, **Reclaim idle panes automatically** (on by default, as before). Turning it off stops both automatic reclaims; reclaiming a pane by hand still works.
 - Plugins (0.2.54): a plugin can hand a task to one chosen agent pane (`aiCli.dispatch` with `paneId`), named in the confirmation dialog; the Mini IDE uses it to send line notes to the pane you pick. The Python plugin SDK's `HostBridge.network_fetch` returns the whole response body, up to your response limit.
+- Results of slow window actions (0.2.54): when `ui_invoke` stops waiting before a window action finishes, the action keeps running, and the answer now carries an `invocation_id`. The new `ui_invoke_result` tool tells whether it is still running or done, with its result or error, so an agent no longer repeats work that already went through. Results are kept for an hour (the newest 200). Signing in and switching accounts are still cancelled on timeout.
 
 ### Changed
 
@@ -47,13 +48,16 @@ All notable released changes to Navide will be documented in this file. The form
 - Panes that did not come back after a restart (0.2.54): Navide retries them in the background a few times and brings back the ones over the restore limit in later batches; the parent pane is told once what came back and why the rest did not.
 - Webhook triggers (0.2.54): only requests that pass the signature or token check count toward pausing a trigger, so someone who only knows its address cannot turn it off.
 - Navide Marketplace (0.2.54): download links and their Copy buttons on a plugin's page no longer return "not found".
+- Going back to 0.2.53 (0.2.54): data written by 0.2.54 no longer harms 0.2.53. 0.2.53 no longer cuts the message log to 500 rows, does not refuse every webhook request when a trigger has no limit, does not treat a group chat on Auto or No limit as out of budget, and does not put its old daily caps back on schedules.
 
 ### Known limitations
 
+- Going back to 0.2.53: a webhook trigger or group chat set to No limit or Auto shows a very large number in 0.2.53's settings; lower it before saving there. Nothing is lost.
 - Plans: the built-in fallback (the local `plan_*` writer and the legacy Plans pane) stays one more release.
 
 ### Development
 
+- VM retest scripts: the eight items the 0.2.53 round left (Git window and Browser checks, official plugins inside the App's resources, the Plans backend process name, slower run completion, the sibling-failure runs, an `--engines` override for probe builds, and a Linux guest on tart).
 - MCP tool and instruction digests re-pinned for the limit changes; test fixtures updated for the queued-messages badge; CI runs the backend suite when the shared arena preferences change.
 
 ## [0.2.53] — 2026-12-04
