@@ -64,8 +64,11 @@ async def test_queued_messages_survive_a_restart_and_go_in_in_order(tmp_path) ->
     await _until(lambda: len(_rows(first)) == len(texts) - 1)
     e = await _restarted(tmp_path, first)
     try:
-        await _until(lambda: len(e.fake.delivered) == len(texts) - 1)
+        # The replay is queued by the time the bot is up: wait for the jobs to run, not for a
+        # deadline a slow host (Windows CI's disk) can overshoot handing 24 messages over.
+        await e.m.wait_idle()
         assert [d[1] for d in e.fake.delivered] == texts[1:]
+        assert len(_rows(e)) == len(texts) - 1  # each row stays until its pane has it
     finally:
         await e.m.stop()
         e.db.close()

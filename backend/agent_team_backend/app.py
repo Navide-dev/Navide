@@ -5045,12 +5045,58 @@ _probe_survivors: contextvars.ContextVar[list[tuple[int, float]] | None] = conte
 )
 
 
-def _note_probe_survivors(pid: int) -> None:
-    """Record the probe's descendants while its root still links them.
+def _probe_root_created(pid: int) -> float | None:
+    """The probe root's creation time, read while it surely still runs."""
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time()
+    except psutil.Error:
+        return None
+
+
+def _children_of_gone_root(pid: int, created: float) -> list[Any]:
+    """The subtree of a root that has exited, found by the ppids its children
+    still carry.
+
+    Windows: the probe runs in no job, and a root that has exited cannot be
+    asked for its children, which is also why its tree kill failed. But
+    Windows never reparents, so each child still names the root as its parent.
+    A child older than the root had an earlier owner of that pid as its
+    parent, and is left alone. On POSIX an orphan names init instead, so this
+    finds nothing there, where the group kill does not need the root anyway.
+    """
+    import psutil
+
+    try:
+        table = psutil._ppid_map()
+    except psutil.Error:
+        return []
+    found: list[Any] = []
+    parents = [(pid, created)]
+    while parents:
+        parent, parent_created = parents.pop()
+        for child_pid, ppid in table.items():
+            if ppid != parent or child_pid == parent:
+                continue
+            try:
+                child = psutil.Process(child_pid)
+                child_created = child.create_time()
+            except psutil.Error:
+                continue
+            if child_created < parent_created:
+                continue
+            found.append(child)
+            parents.append((child_pid, child_created))
+    return found
+
+
+def _note_probe_survivors(pid: int, created: float | None) -> None:
+    """Record the probe's descendants while their ppids still link them.
 
     Called once the tree kill has failed and before the root is killed
-    directly: after that the descendants are reparented and nothing ties
-    them to this probe any more. The creation time keeps a recycled pid
+    directly: after that, on POSIX, the descendants are reparented and nothing
+    ties them to this probe any more. The creation time keeps a recycled pid
     from being taken for one of them later."""
     survivors = _probe_survivors.get()
     if survivors is None:
@@ -5060,7 +5106,7 @@ def _note_probe_survivors(pid: int) -> None:
     try:
         children = psutil.Process(pid).children(recursive=True)
     except psutil.Error:
-        return
+        children = _children_of_gone_root(pid, created) if created is not None else []
     for child in children:
         try:
             survivors.append((child.pid, child.create_time()))
@@ -5106,7 +5152,7 @@ def _reap_probe_survivors(survivors: list[tuple[int, float]]) -> None:
         )
 
 
-def _kill_probe_process(proc: subprocess.Popen[str]) -> None:
+def _kill_probe_process(proc: subprocess.Popen[str], created: float | None) -> None:
     """Kill the probe and its descendants, then reap it — every step bounded.
 
     The child leads its own POSIX session (`start_new_session=True`), so
@@ -5125,7 +5171,7 @@ def _kill_probe_process(proc: subprocess.Popen[str]) -> None:
             proc.pid,
             err,
         )
-        _note_probe_survivors(proc.pid)
+        _note_probe_survivors(proc.pid, created)
         try:
             proc.kill()
         except OSError as kill_err:
@@ -5164,6 +5210,7 @@ def _run_spawn_probe(command: list[str]) -> subprocess.CompletedProcess[str]:
         # kill_group walks the subtree instead.
         start_new_session=True,
     )
+    created = _probe_root_created(proc.pid)
     stdout_chunks: list[str] = []
     stderr_chunks: list[str] = []
     assert proc.stdout is not None and proc.stderr is not None
@@ -5194,7 +5241,7 @@ def _run_spawn_probe(command: list[str]) -> subprocess.CompletedProcess[str]:
         if any(reader.is_alive() for reader in readers):
             raise subprocess.TimeoutExpired(command, _SPAWN_PROBE_TIMEOUT_S)
     except BaseException:
-        _kill_probe_process(proc)
+        _kill_probe_process(proc, created)
         # One cleanup window for both readers: when the tree kill failed, a
         # surviving descendant holds both pipes, and joining each reader for
         # the full window doubled what the failed cleanup cost the probe.
