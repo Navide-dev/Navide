@@ -1124,9 +1124,9 @@
       "save-failed": "Could not save the archive settings"
     },
     "limits": {
-      "hint": "Optional limits that keep Navide and the agents it runs from overloading this machine. Each one is off, or at Navide's previous behavior, until you change it.",
+      "hint": "Optional limits that keep Navide and the agents it runs from overloading this computer. Nothing changes until you adjust one.",
       "test-workers": "Cap test-runner workers in new panes",
-      "test-workers-hint": "New panes get NAVIDE_TEST_MAX_WORKERS. Repos that read it (this repo's vitest config does) run tests with at most that many workers, so several panes testing at once don't saturate the CPU. Panes already open keep their environment.",
+      "test-workers-hint": "Tests run in new panes use at most this many workers, so several panes testing at once don't overload the CPU. Applies to projects whose test setup follows this limit. Panes already open are not affected.",
       "test-workers-value": "Maximum workers per test run",
       "evolve-reclaim": "Reclaim self-evolution panes that time out",
       "evolve-reclaim-hint": "When a self-evolution run passes its time limit without reporting, its pane is reclaimed (turned into a card you can resume with one click, never closed) once it is idle and this long has passed. Turn off to leave such panes running, as before.",
@@ -1156,9 +1156,9 @@
       "memory-reclaim-idle": "Idle for at least (minutes)",
       "memory-reclaim-max": "Most CLIs running at once",
       "resource-monitor": "Memory pressure monitor",
-      "resource-monitor-hint": "Reads this computer's memory pressure, swap, load and compressor every 15 seconds and shows Normal / Warning / Critical in the status bar. Read-only: it never stops or reclaims anything.",
+      "resource-monitor-hint": "Shows this computer's memory pressure as Normal / Warning / Critical in the status bar. It only watches: it never stops or reclaims anything.",
       "resource-snapshot": "Diagnostic snapshot when critical",
-      "resource-snapshot-hint": "When memory turns Critical, writes a snapshot to diagnostics/ in the app data folder (top 30 processes, which pane each belongs to, swap, load, the scheduler queue; no message text or secrets). The newest 10 are kept.",
+      "resource-snapshot-hint": "When memory turns Critical, saves a diagnostic snapshot in Navide's data folder: which processes use the most memory and which pane each belongs to. No message text or secrets. The 10 most recent are kept.",
       "resource-alerts": "Telegram alert when critical",
       "resource-alerts-hint": "When memory turns Critical, the main bot tells you the available memory, swap and the 5 panes using the most memory, with a \"Reclaim idle panes\" button that runs only when you press it. At most one alert every 30 minutes.",
       "disk-free": "Low disk space alert (GB)",
@@ -2346,7 +2346,14 @@
       "delete-confirm-title": "Delete role \"{label}\"?",
       "cannot-undo": "This action cannot be undone.",
       "reset-confirm-title": "Reset all roles to defaults?",
-      "reset-confirm-body": "All custom roles will be removed. This action cannot be undone."
+      "reset-confirm-body": "All custom roles will be removed. This action cannot be undone.",
+      "default-label": {
+        "pm": "Product Manager",
+        "backend": "Backend Engineer",
+        "frontend": "Frontend Engineer",
+        "mobile": "Mobile App Engineer",
+        "qa": "QA / Test Engineer"
+      }
     },
     "tab": {
       "roles": "🎭 Roles",
@@ -7677,7 +7684,7 @@
       "title": "CLI Agents",
       "hint": "Enable and reorder the CLI agents in the new-pane menu. Open a card to manage that agent. At least one must stay enabled.",
       "acp-title": "ACP (experimental)",
-      "acp-hint": "Runs agents over the Agent Client Protocol, so Navide draws the conversation instead of the CLI's own screen. Adds “Claude Code (ACP)” to the ＋ menu, which needs the Claude Code ACP adapter (installed on first use). Experimental. The agent asks for permissions in its pane, has no Navide MCP tools yet, and an ACP pane is not restored after a restart.",
+      "acp-hint": "Runs agents over the Agent Client Protocol, so Navide draws the conversation instead of the CLI's own screen. Adds “Claude Code (ACP)” to the ＋ menu, which needs the Claude Code ACP adapter (installed on first use). Experimental. The agent asks for permissions in its pane, can’t use Navide tools, and an ACP pane is not restored after a restart.",
       "acp-toggle": "Offer ACP agents in the ＋ menu",
       "drag-hint": "Drag to reorder",
       "search": "Find an agent…",
@@ -8606,7 +8613,8 @@
     "region-switching": "Switching {title} to {version}…",
     "region-unavailable": "{title} unavailable",
     "view-mode-persona": "Persona — each pane is a person in an office; their pose shows what it is doing",
-    "plugin-backend-crash-loop": "The Navide plugin “{name}” keeps crashing. Navide keeps restarting it."
+    "plugin-backend-crash-loop": "The Navide plugin “{name}” keeps crashing. Navide keeps restarting it.",
+    "all-types": "all types"
   },
   "layout": {
     "expand": "Expand Panel",

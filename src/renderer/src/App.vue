@@ -3756,6 +3756,7 @@ async function createRequestedPane(
     workspace_path: parent.workspacePath,
     pane_id: paneId,
     custom_name: req.name,
+    initial: true,
   })
   // spawnPane returns the id even when terminal.create failed — the pane object
   // is in the list either way, with no PTY behind it. Report that as a failure
@@ -3888,6 +3889,7 @@ async function createStandaloneRequestedPane(
     workspace_path: workspacePath,
     pane_id: paneId,
     custom_name: req.name,
+    initial: true,
   })
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane || pane.preparationStatus === 'failed') return null
@@ -9320,6 +9322,7 @@ async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: str
         workspace_path: payload.workspacePath,
         pane_id: paneId,
         custom_name: payload.customName,
+        initial: true,
       })
     }
     const pane = panes.value.find((p) => p.id === paneId)
@@ -9691,6 +9694,7 @@ async function onManualResume(payload: { agentKey: string, workspacePath: string
         workspace_path: workspacePath,
         pane_id: paneId,
         custom_name: payload.customName ?? '',
+        initial: true,
       })
     }
     return true
@@ -12956,6 +12960,7 @@ registerCommand('ui.pane.create', async (args) => {
       workspace_path: currentWorkspace.value,
       pane_id: paneId,
       custom_name: a.name,
+      initial: true,
     })
   }
   // Roleless manual pane: scheduleInjection early-returns for it before its
@@ -13099,7 +13104,7 @@ registerCommand('ui.pane.place', async (args) => {
   }
 })
 // cli_rename_pane's window half: the same rename as editing the title
-// (setPaneCustomName), except that a name another pane holds is refused with a
+// (setPaneCustomName, with the dialog's checks), except that a name another pane holds is refused with a
 // code instead of opening the collision prompt — nobody is at the keyboard to
 // answer it. CLI panes only (they hold a messaging handle), placeholders
 // included. The answer carries the handle actually applied.
@@ -13115,6 +13120,12 @@ registerCommand('ui.pane.rename', async (args) => {
   const title = (a.name ?? '').trim()
   if (!title || title.includes('\n')) {
     throw Object.assign(new Error('ui.pane.rename: the name must be one non-empty line'), { code: 'invalid-name' })
+  }
+  if (/[/\\]/.test(title)) {
+    throw Object.assign(
+      new Error('ui.pane.rename: the name may not contain "/" or "\\" — "/" separates a folder from a pane in an address'),
+      { code: 'invalid-name' },
+    )
   }
   const owner = messaging.paneIdOf(title.replaceAll('/', '-'))
   if (owner !== null && owner !== pane.id) {
@@ -26744,6 +26755,13 @@ async function setPaneCustomName(paneId: string, rawName: string): Promise<void>
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) return
   const name = rawName.trim()
+  // The inline title editors (pane header, sidebar, history, agents settings)
+  // land here without the dialog's live check; a slash separates <folder>/<pane>
+  // in an address, so the rename is refused and the old name stays.
+  if (/[/\\]/.test(name)) {
+    notifyRestore.toast(i18n.global.t('nameCheck.separator'), { type: 'error' })
+    return
+  }
   const nextCustomName = name && name !== pane.agentLabel ? name : undefined
   // Keep the messaging handle in sync with the title — the name you see IS the
   // address CLIs use. A non-empty title that collides with another pane's
@@ -26911,7 +26929,8 @@ function requestLlmPaneName(paneId: string, rawMaterial: string): void {
 }
 
 // Checked as the user types: a pane name is the address other panes and
-// commanders send to, so a blank or duplicate name is held back.
+// commanders send to, so a blank, duplicate or slash-bearing name (a slash
+// separates <folder>/<pane> in an address) is held back.
 const renamePaneProblem = computed<NameProblem | null>(() => {
   const r = renamingPane.value
   if (!r) return null
@@ -26919,7 +26938,7 @@ const renamePaneProblem = computed<NameProblem | null>(() => {
   const taken = panes.value
     .filter((p) => p.id !== r.paneId && p.workspacePath === self?.workspacePath)
     .map((p) => p.customName || p.autoName || p.agentLabel)
-  return checkName(r.value, { taken })
+  return checkName(r.value, { taken, noSeparators: true })
 })
 
 function confirmRenamePane(): void {
@@ -29576,7 +29595,9 @@ function paneIsCommander(p: ActivePane): boolean {
               ? $t('nameCheck.empty')
               : renamePaneProblem === 'taken'
                 ? $t('nameCheck.pane-taken', { name: renamingPane.value.trim() })
-                : $t('nameCheck.pane-hint') }}</p>
+                : renamePaneProblem === 'separator'
+                  ? $t('nameCheck.separator')
+                  : $t('nameCheck.pane-hint') }}</p>
           </div>
           <footer>
             <button class="stall-btn" @click="renamingPane = null">{{ $t('action.cancel') }}<kbd class="btn-key">Esc</kbd></button>

@@ -15,3 +15,10 @@ export function seedText(field: 'name' | 'description', locale: string): string 
   if (locale in texts) return texts[locale as SeedLanguage]
   return isUiLocale(locale) ? texts['en-US'] : texts['zh-TW']
 }
+
+/** `value` in `locale` when it is the builtin skill's untouched seed text (in
+ *  any language), so it follows the UI language; anything the user wrote is
+ *  kept as written. */
+export function localizedSeedText(field: 'name' | 'description', value: string, locale: string): string {
+  return (Object.values(seed[field]) as string[]).includes(value) ? seedText(field, locale) : value
+}

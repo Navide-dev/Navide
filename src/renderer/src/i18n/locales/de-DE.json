@@ -1124,9 +1124,9 @@
       "save-failed": "Die Archiveinstellungen konnten nicht gespeichert werden"
     },
     "limits": {
-      "hint": "Optionale Grenzen, die verhindern, dass Navide und die von Navide gestarteten Agents diesen Rechner überlasten. Jede ist ausgeschaltet bzw. entspricht dem bisherigen Verhalten von Navide, bis Sie sie ändern.",
+      "hint": "Optionale Grenzen, die verhindern, dass Navide und die von Navide gestarteten Agents diesen Computer überlasten. Es ändert sich nichts, bis Sie eine davon anpassen.",
       "test-workers": "Test-Worker in neuen Bereichen begrenzen",
-      "test-workers-hint": "Neue Bereiche erhalten NAVIDE_TEST_MAX_WORKERS. Repos, die diese Variable lesen (die vitest-Konfiguration dieses Repos tut das), führen Tests mit höchstens so vielen Workern aus, damit mehrere gleichzeitig testende Bereiche die CPU nicht auslasten. Bereits geöffnete Bereiche behalten ihre Umgebung.",
+      "test-workers-hint": "Tests in neuen Bereichen nutzen höchstens so viele Worker, damit mehrere gleichzeitig testende Bereiche die CPU nicht auslasten. Gilt für Projekte, deren Testkonfiguration diese Grenze beachtet. Bereits geöffnete Bereiche sind nicht betroffen.",
       "test-workers-value": "Maximale Worker pro Testlauf",
       "evolve-reclaim": "Selbstentwicklungsbereiche nach Zeitüberschreitung freigeben",
       "evolve-reclaim-hint": "Wenn ein Selbstentwicklungslauf sein Zeitlimit ohne Bericht überschreitet, wird sein Bereich freigegeben (in eine Karte umgewandelt, die Sie mit einem Klick fortsetzen können – nie geschlossen), sobald er im Leerlauf ist und diese Zeit vergangen ist. Ausschalten, um solche Bereiche wie bisher weiterlaufen zu lassen.",
@@ -1156,9 +1156,9 @@
       "memory-reclaim-idle": "Mindestens untätig (Minuten)",
       "memory-reclaim-max": "Höchstens gleichzeitig laufende CLIs",
       "resource-monitor": "Speicherdruck überwachen",
-      "resource-monitor-hint": "Liest alle 15 Sekunden Speicherdruck, Swap, Last und komprimierten Speicher dieses Computers und zeigt Normal / Warnung / Kritisch in der Statusleiste. Nur lesend: Es wird nie etwas angehalten oder zurückgeholt.",
+      "resource-monitor-hint": "Zeigt den Speicherdruck dieses Computers als Normal / Warnung / Kritisch in der Statusleiste. Nur eine Anzeige: Es wird nie etwas angehalten oder zurückgeholt.",
       "resource-snapshot": "Diagnose-Snapshot bei kritischem Stand",
-      "resource-snapshot-hint": "Wird der Speicher kritisch, wird ein Snapshot nach diagnostics/ im App-Datenordner geschrieben (die 30 größten Prozesse, zu welchem Bereich sie gehören, Swap, Last, die Warteschlange des Planers; keine Nachrichtentexte oder Geheimnisse). Die neuesten 10 bleiben erhalten.",
+      "resource-snapshot-hint": "Wird der Speicher kritisch, speichert Navide einen Diagnose-Snapshot in seinem Datenordner: welche Prozesse am meisten Speicher belegen und zu welchem Bereich sie gehören. Keine Nachrichtentexte oder Geheimnisse. Die neuesten 10 bleiben erhalten.",
       "resource-alerts": "Telegram-Warnung bei kritischem Stand",
       "resource-alerts-hint": "Wird der Speicher kritisch, nennt dir der Haupt-Bot freien Speicher, Swap und die 5 Bereiche mit dem meisten Speicher, mit einer Schaltfläche „Inaktive Bereiche zurückholen“, die nur auf deinen Tipp hin ausgeführt wird. Höchstens eine Warnung alle 30 Minuten.",
       "disk-free": "Warnung bei wenig Speicherplatz (GB)",
@@ -1181,7 +1181,7 @@
       "plugin-network-sockets": "Gleichzeitige Live-Verbindungen von Navide-Plugins"
     },
     "search": {
-      "placeholder": "Einstellungen durchsuchen …",
+      "placeholder": "Einstellungen suchen …",
       "item": {
         "cliExtensions": {
           "title": "Erweiterungen",
@@ -2346,7 +2346,14 @@
       "delete-confirm-title": "Rolle „{label}“ löschen?",
       "cannot-undo": "Diese Aktion kann nicht rückgängig gemacht werden.",
       "reset-confirm-title": "Alle Rollen auf Standard zurücksetzen?",
-      "reset-confirm-body": "Alle eigenen Rollen werden entfernt. Diese Aktion kann nicht rückgängig gemacht werden."
+      "reset-confirm-body": "Alle eigenen Rollen werden entfernt. Diese Aktion kann nicht rückgängig gemacht werden.",
+      "default-label": {
+        "pm": "Produktmanager",
+        "backend": "Backend-Entwickler",
+        "frontend": "Frontend-Entwickler",
+        "mobile": "Entwickler für mobile Apps",
+        "qa": "QA-/Testingenieur"
+      }
     },
     "tab": {
       "roles": "🎭 Rollen",
@@ -2468,7 +2475,7 @@
           "title": "Einstellungen im Überblick",
           "p1": "Das Einstellungsfenster öffnet sich mit <kbd class=\"syh-kbd\">{settingsKey}</kbd>; das Zahnrad in der Titelleiste führt an dieselbe Stelle. Die linke Seitenleiste ist in {groupCount} Gruppen geteilt, insgesamt <strong>{tabCount} Tabs</strong>.",
           "h1": "Das Suchfeld",
-          "p2": "Unter der Überschrift der Seitenleiste befindet sich ein Suchfeld mit dem Platzhalter <code>Einstellungen durchsuchen …</code>. Es durchsucht Titel, Abschnitte und Stichwörter der Einstellungen <strong>über alle Tabs hinweg</strong> (in der aktuellen Oberflächensprache und mit den indizierten Stichwörtern) und listet höchstens 8 Ergebnisse auf; ein Klick auf ein Ergebnis wechselt zu dessen Tab und scrollt zum Abschnitt (mit einer Ausnahme: „Speicher“ schließt die Einstellungen und öffnet direkt die Ressourcenverwaltung). Ohne Treffer erscheint <code>Keine passenden Einstellungen</code>. <kbd class=\"syh-kbd\">Esc</kbd> leert das Feld.",
+          "p2": "Unter der Überschrift der Seitenleiste befindet sich ein Suchfeld mit dem Platzhalter <code>Einstellungen suchen …</code>. Es durchsucht Titel, Abschnitte und Stichwörter der Einstellungen <strong>über alle Tabs hinweg</strong> (in der aktuellen Oberflächensprache und mit den indizierten Stichwörtern) und listet höchstens 8 Ergebnisse auf; ein Klick auf ein Ergebnis wechselt zu dessen Tab und scrollt zum Abschnitt (mit einer Ausnahme: „Speicher“ schließt die Einstellungen und öffnet direkt die Ressourcenverwaltung). Ohne Treffer erscheint <code>Keine passenden Einstellungen</code>. <kbd class=\"syh-kbd\">Esc</kbd> leert das Feld.",
           "callout": {
             "title": "Der Suchindex ist nicht vollständig",
             "text": "Der Index ist eine von Hand gepflegte Liste, und <strong>die Tabs {agents}, {layout}, {notifications}, {security} und {channels} haben überhaupt keine Einträge</strong>, sodass sich darin nichts suchen lässt – Sie müssen sie selbst öffnen. Ein Eintrag unter „CLI-Agents“ öffnet direkt die Einstellungsleiste einer CLI (siehe das Thema „CLI-Agents und Konten“)."
@@ -7677,7 +7684,7 @@
       "title": "CLI-Agents",
       "hint": "CLI-Agents im Menü für neue Bereiche aktivieren und neu anordnen. Öffnen Sie eine Karte, um den jeweiligen Agent zu verwalten. Mindestens einer muss aktiviert bleiben.",
       "acp-title": "ACP (experimentell)",
-      "acp-hint": "Führt Agents über das Agent Client Protocol aus, sodass Navide die Unterhaltung statt des eigenen CLI-Bildschirms zeichnet. Fügt dem ＋-Menü „Claude Code (ACP)“ hinzu, das den Claude Code ACP-Adapter benötigt (wird bei der ersten Verwendung installiert). Experimentell. Der Agent fragt Berechtigungen im Bereich ab, hat noch keine Navide-MCP-Tools, und ein ACP-Bereich wird nach einem Neustart nicht wiederhergestellt.",
+      "acp-hint": "Führt Agents über das Agent Client Protocol aus, sodass Navide die Unterhaltung statt des eigenen CLI-Bildschirms zeichnet. Fügt dem ＋-Menü „Claude Code (ACP)“ hinzu, das den Claude Code ACP-Adapter benötigt (wird bei der ersten Verwendung installiert). Experimentell. Der Agent fragt Berechtigungen im Bereich ab, kann keine Navide-Werkzeuge nutzen, und ein ACP-Bereich wird nach einem Neustart nicht wiederhergestellt.",
       "acp-toggle": "ACP-Agents im ＋-Menü anbieten",
       "drag-hint": "Zum Neuanordnen ziehen",
       "search": "Agent suchen …",
@@ -8606,7 +8613,8 @@
     "region-switching": "{title} wird auf {version} umgestellt …",
     "region-unavailable": "{title} nicht verfügbar",
     "view-mode-persona": "Persona — jeder Bereich ist eine Person im Büro; ihre Haltung zeigt, was er tut",
-    "plugin-backend-crash-loop": "Das Navide-Plugin „{name}“ stürzt immer wieder ab. Navide startet es weiter neu."
+    "plugin-backend-crash-loop": "Das Navide-Plugin „{name}“ stürzt immer wieder ab. Navide startet es weiter neu.",
+    "all-types": "alle Typen"
   },
   "layout": {
     "expand": "Panel aufklappen",

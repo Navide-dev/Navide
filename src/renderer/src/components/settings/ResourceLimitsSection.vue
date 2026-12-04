@@ -405,6 +405,7 @@ function onStuckChildValue(event: Event): void {
       >
         <template #control>
           <input
+            class="nv-input rl-number"
             type="number"
             :min="MEMORY_RECLAIM_IDLE_MIN"
             :max="MEMORY_RECLAIM_IDLE_MAX"
@@ -660,6 +661,7 @@ function onStuckChildValue(event: Event): void {
 .rl-sub > * + * { border-top: 1px solid var(--settings-card-divider, var(--border-muted)); }
 .rl-sub :deep(.setting-row) { padding-left: calc(var(--space-row-x) + 20px); }
 .rl-subhead { margin-top: 16px; }
+.rl-number { width: 96px; box-sizing: border-box; }
 .rl-error { margin: 8px 0; font-size: var(--font-row-desc); color: var(--danger-fg); }
 .rl-detached { padding: 8px 12px 12px; }
 .rl-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border-muted); }

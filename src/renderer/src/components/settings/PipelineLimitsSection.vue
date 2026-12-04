@@ -97,6 +97,7 @@ function onNoCap(row: Row, event: Event): void {
           <span class="pl-control">
             <input
               v-if="settings && settings[row.key] !== null"
+              class="nv-input pl-number"
               type="number"
               min="1"
               :value="shown(row)"
@@ -129,6 +130,7 @@ function onNoCap(row: Row, event: Event): void {
 <style scoped>
 .pl-error { margin: 8px 0; font-size: var(--font-row-desc); color: var(--danger-fg); }
 .pl-control { display: inline-flex; align-items: center; gap: 10px; }
+.pl-number { width: 96px; box-sizing: border-box; }
 .pl-unit { font-size: var(--font-row-desc); color: var(--text-secondary); white-space: nowrap; }
 .pl-no-cap { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-row-desc); white-space: nowrap; }
 </style>

@@ -910,6 +910,43 @@ async def test_rename_pane_handler_patches_full_store(
     assert stored[0]["customName"] == "Live name"
 
 
+async def test_rename_pane_handler_refuses_a_slash_but_not_an_initial_name(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A rename may not put a slash in the name; a name carried in at open or
+    resume (`initial`) is re-asserted as stored."""
+    from agent_team_backend import app, ws_handlers
+
+    store = ProjectStore()
+    store.save(store.load_or_create(str(tmp_path)))
+    store.set_ui_state(
+        str(tmp_path), spawn_history=[_entry("p1", workspacePath=str(tmp_path))]
+    )
+    app.spawn_history_store.merge(
+        str(tmp_path), [_entry("p1", workspacePath=str(tmp_path))]
+    )
+    monkeypatch.setattr(app, "project_store", store)
+
+    async def no_broadcast(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(app, "broadcast", no_broadcast)
+
+    ws = FakeWebSocket()
+    session = app.Session(ws)  # type: ignore[arg-type]
+    fn = ws_handlers.lookup("project.rename_pane")
+    assert fn is not None
+    await fn(session, "m1", "project.rename_pane", {
+        "workspace_path": str(tmp_path), "pane_id": "p1", "custom_name": "team/lead",
+    })
+    assert "customName" not in _stored_entries(tmp_path)[0]
+
+    await fn(session, "m2", "project.rename_pane", {
+        "workspace_path": str(tmp_path), "pane_id": "p1", "custom_name": "old/name", "initial": True,
+    })
+    assert _stored_entries(tmp_path)[0]["customName"] == "old/name"
+
+
 async def test_renamed_pane_is_never_auto_named_again(
     tmp_path: Path, monkeypatch
 ) -> None:

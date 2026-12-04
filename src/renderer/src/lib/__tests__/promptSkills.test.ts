@@ -220,6 +220,20 @@ describe('builtinPromptSkills', () => {
     expect(seedText('name', 'it-IT')).toBe(PROMPT_SKILL_SEED.name['zh-TW'])
     expect(seedText('name', 'ko-KR')).toBe(PROMPT_SKILL_SEED.name['ko-KR'])
   })
+
+  it('a saved builtin with its seed name follows the UI language; a renamed one keeps its name', () => {
+    const before = i18n.global.locale.value
+    try {
+      const saved = { ...builtinPromptSkills()[0], name: PROMPT_SKILL_SEED.name['zh-TW'], description: PROMPT_SKILL_SEED.description['zh-TW'] }
+      i18n.global.locale.value = 'de-DE'
+      const [skill] = normalizePromptSkills([saved])
+      expect(skill.name).toBe(PROMPT_SKILL_SEED.name['de-DE'])
+      expect(skill.description).toBe(PROMPT_SKILL_SEED.description['de-DE'])
+      expect(normalizePromptSkills([{ ...saved, name: 'Mein Loop' }])[0].name).toBe('Mein Loop')
+    } finally {
+      i18n.global.locale.value = before
+    }
+  })
 })
 
 describe('ringGeometry', () => {

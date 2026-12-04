@@ -79,6 +79,7 @@ function onKeepAll(event: Event): void {
           <span class="ml-control">
             <input
               v-if="days != null"
+              class="nv-input ml-number"
               type="number"
               min="1"
               :max="MAX_DAYS"
@@ -110,6 +111,7 @@ function onKeepAll(event: Event): void {
 <style scoped>
 .ml-error { margin: 8px 0; font-size: var(--font-row-desc); color: var(--danger-fg); }
 .ml-control { display: inline-flex; align-items: center; gap: 10px; }
+.ml-number { width: 96px; box-sizing: border-box; }
 .ml-unit { font-size: var(--font-row-desc); color: var(--text-secondary); white-space: nowrap; }
 .ml-keep-all { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-row-desc); white-space: nowrap; }
 </style>

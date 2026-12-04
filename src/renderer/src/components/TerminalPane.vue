@@ -43,6 +43,7 @@ import { RICH_OUTPUT_VENDORS } from '../lib/richTurns'
 import { agentConsoleKey } from '../composables/useAgentConsole'
 import type { AgentPaneInfo } from '../lib/agentIdentity'
 import type { Role } from '../data/roles'
+import { roleDisplayLabel } from '../lib/roleLabel'
 import { SSH_MCP_CLIS, SSH_TERMINAL, sshTargetLabel, type SshRemoteTarget } from '../composables/useSshRemotePrefs'
 import { useSshReconnect } from '../composables/useSshReconnect'
 import { clearSwitchInterrupted, switchInterruptedMark } from '../composables/useSwitchInterrupted'
@@ -674,9 +675,10 @@ const agentView = computed<AgentPaneInfo | undefined>(
 const rolePickerShown = computed(
   () => !!props.setRole && !!props.agentKey && props.agentKey !== 'terminal' && !agentView.value
 )
-const roleLabel = computed(
-  () => props.roles?.find((r) => r.key === props.roleKey)?.label ?? props.roleKey
-)
+const roleLabel = computed(() => {
+  const role = props.roles?.find((r) => r.key === props.roleKey)
+  return role ? roleDisplayLabel(role, (k) => i18n.global.t(k)) : props.roleKey
+})
 
 /** A narrow CLI header folds its controls (role, loop, ask several, view
  *  toggle, readback, mute) behind "…"; this counts the ones it would fold.
@@ -1268,7 +1270,7 @@ onMounted(() => {
             @mousedown.stop
           >
             <button
-              v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? [])]"
+              v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? []).map((r) => ({ key: r.key, label: roleDisplayLabel(r, $t) }))]"
               :key="opt.key || '__none'"
               type="button"
               class="role-menu-item"
@@ -1589,7 +1591,7 @@ onMounted(() => {
             <template v-if="rolePickerShown">
               <div class="more-menu-head" role="presentation">{{ $t('pipelineEditor.inspector.role') }}</div>
               <button
-                v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? [])]"
+                v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? []).map((r) => ({ key: r.key, label: roleDisplayLabel(r, $t) }))]"
                 :key="opt.key || '__none'"
                 type="button"
                 class="more-menu-item"
