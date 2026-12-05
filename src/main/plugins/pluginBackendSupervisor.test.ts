@@ -52,6 +52,12 @@ vi.mock('node:fs', async (importOriginal) =>
   (await import('../../../tests/support/noFsync')).withoutFsyncSync(await importOriginal()))
 vi.mock('node:fs/promises', async (importOriginal) =>
   (await import('../../../tests/support/noFsync')).withoutHandleSync(await importOriginal()))
+// What reaches main.log, the only log a packaged run keeps.
+const mainLog = vi.hoisted(() => ({ warnings: [] as string[] }))
+vi.mock('../main-log', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../main-log')>()),
+  warnMain: (line: string) => { mainLog.warnings.push(line) },
+}))
 
 const fixture = fileURLToPath(new URL('./test-fixtures/backend-wire-child.mjs', import.meta.url))
 const packagedFixtureEnabled = process.env.NAVIDE_TEST_PACKAGED_PLANS === '1'
@@ -2417,15 +2423,21 @@ describe('PluginBackendSupervisor', () => {
     const killSignals = (child: ChildProcessWithoutNullStreams): Array<string | number | undefined> =>
       (child as unknown as { killSignals: Array<string | number | undefined> }).killSignals
 
+    mainLog.warnings.length = 0
     const patient = make(2_000)
     await patient.start()
     await patient.close()
     expect(killSignals(children[0])).toEqual([])
+    expect(mainLog.warnings).toEqual([])
 
     const hasty = make()
     await hasty.start()
     await hasty.close()
     expect(killSignals(children[1])[0]).toBe('SIGTERM')
+    // A killed onefile child leaves its extraction behind: say so in main.log,
+    // with which plugin, which process and how long it was given.
+    expect(mainLog.warnings).toHaveLength(1)
+    expect(mainLog.warnings[0]).toMatch(/acme\.backend pid=2 still running \d+ms after its stdin closed; sending SIGTERM/)
   })
 
   it('tells onChildSpawn about each child\'s first health reply and its exit', async () => {

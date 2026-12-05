@@ -20,7 +20,7 @@ import {
 } from './backend'
 import { answerWindowChallenge, backendChangedTargets, backendInfoFor } from './backendIpc'
 import { abandonPendingBackends } from './backend-pending'
-import { extractionDirTracker, pluginBackendTmpDir, prepareBackendTmpDir } from './backend-tmpdir'
+import { extractionDirTracker, pluginBackendTmpDir, prepareBackendTmpDir, sweepExtractionDirsAfterQuit } from './backend-tmpdir'
 import { installApplicationMenu, type AppMenuHooks, type ClosedWindowMenuEntry, type RecentMenuEntry } from './menu'
 import { planReopen } from './reopen-closed-window'
 import { AI_CLI_PROFILES } from '../shared/aiCliProfiles'
@@ -7296,12 +7296,25 @@ async function runQuitBackendStop(): Promise<void> {
   // takes that one down.
   abandonPendingBackends()
   traceQuit('teardown-backend-stop')
-  if (b) await withDeadline(b.stop(), BACKEND_STOP_WAIT_MS)
+  if (b && !(await withDeadline(b.stop(), BACKEND_STOP_WAIT_MS))) {
+    traceQuit('teardown-backend-stop-timeout', `after ${BACKEND_STOP_WAIT_MS}ms`)
+  }
   traceQuit('teardown-plugin-backends-stop')
-  await withDeadline(
+  if (!(await withDeadline(
     frontendPluginManager.closeBackendPlugins(),
     PLUGIN_BACKEND_STOP_WAIT_MS,
-  )
+  ))) {
+    // Name what the plugin teardown is still waiting for: the quit goes on
+    // without it, and nothing else would say why it took the full budget.
+    traceQuit(
+      'teardown-plugin-backends-timeout',
+      `after ${PLUGIN_BACKEND_STOP_WAIT_MS}ms; still waiting for: ${frontendPluginManager.describePendingBackendClose()}`,
+    )
+  }
+  // Every child is down now (or still running, which the sweep leaves alone):
+  // remove what a killed onefile child could not, while the files may still
+  // be locked for a moment. Bounded to about a second.
+  await sweepExtractionDirsAfterQuit()
 }
 
 // Not on will-quit: a will-quit listener can still prevent the quit, and only

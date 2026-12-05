@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { warnMain } from './main-log'
 
 /**
  * Where the packaged backend keeps its temporary files: a directory of its
@@ -115,7 +116,7 @@ export class ExtractionDirTracker {
 
   constructor(
     private readonly dir: string,
-    private readonly warn: (message: string) => void = (message) => console.warn(message),
+    private readonly warn: (message: string) => void = warnMain,
   ) {}
 
   /** Call right before spawning a child into the directory. Drops every
@@ -183,13 +184,48 @@ export class ExtractionDirTracker {
     }
   }
 
-  private remove(name: string): void {
+  /**
+   * Call once every child has been stopped (the quit, after the plugin
+   * backends): remove each `_MEI*` left in the directory. A killed onefile
+   * child on Windows leaves its directory behind, and removing it the moment
+   * the bootloader exits can fail while the files are still locked (its
+   * Python process going down, a virus scanner). Each failure is retried
+   * every `retryMs` within about `budgetMs`, so the quit is held at most that
+   * long; what is still locked after that is logged and left for the sweep
+   * before the next spawn. Does nothing while any child is running.
+   */
+  async sweepAfterExit(
+    retryMs = 100,
+    budgetMs = 1000,
+    sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  ): Promise<void> {
+    const attempts = Math.max(1, Math.floor(budgetMs / retryMs))
+    let pending = this.live.size > 0 ? [] : [...(this.extractionDirs() ?? [])]
+    for (let attempt = 1; pending.length > 0; attempt++) {
+      const last = attempt >= attempts
+      pending = pending.filter((name) => !this.remove(name, last))
+      if (last || pending.length === 0) return
+      await sleep(retryMs)
+      // A child spawned meanwhile may be unpacking into the directory.
+      if (this.live.size > 0) return
+    }
+  }
+
+  /** Remove one extraction directory; false when it is still there. */
+  private remove(name: string, logFailure = true): boolean {
+    const path = join(this.dir, name)
     try {
-      rmSync(join(this.dir, name), { recursive: true, force: true })
+      rmSync(path, { recursive: true, force: true })
+      return true
     } catch (error) {
       // Windows keeps a file open by a process that is still going locked;
       // the next sweep tries again.
-      this.warn(`[plugin-backend] could not remove ${name}: ${error instanceof Error ? error.message : String(error)}`)
+      if (logFailure) {
+        const code = (error as NodeJS.ErrnoException | null)?.code
+        const message = error instanceof Error ? error.message : String(error)
+        this.warn(`[plugin-backend] could not remove ${path}${code ? ` (${code})` : ''}: ${message}`)
+      }
+      return false
     }
   }
 }
@@ -205,4 +241,11 @@ export function extractionDirTracker(dir: string): ExtractionDirTracker {
     trackers.set(dir, tracker)
   }
   return tracker
+}
+
+/** After the quit has stopped every backend: the last chance this run gets to
+ * remove the extraction directories a killed child left behind
+ * ({@link ExtractionDirTracker.sweepAfterExit}), every directory at once. */
+export async function sweepExtractionDirsAfterQuit(): Promise<void> {
+  await Promise.all([...trackers.values()].map((tracker) => tracker.sweepAfterExit()))
 }

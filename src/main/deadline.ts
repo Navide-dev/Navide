@@ -11,14 +11,15 @@
 /**
  * Await `work`, giving up after `ms`. Resolves either way — a rejection is a
  * finished step, not a reason to abort the shutdown — and always clears its
- * timer so a pending wait cannot keep the process alive.
+ * timer so a pending wait cannot keep the process alive. Answers false when
+ * the deadline, not the work, ended the wait.
  */
-export async function withDeadline(work: Promise<unknown>, ms: number): Promise<void> {
+export async function withDeadline(work: Promise<unknown>, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    await Promise.race([
-      work.then(() => undefined, () => undefined),
-      new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) }),
+    return await Promise.race([
+      work.then(() => true, () => true),
+      new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), ms) }),
     ])
   } finally {
     if (timer !== undefined) clearTimeout(timer)

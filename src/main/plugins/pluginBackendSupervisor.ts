@@ -28,6 +28,7 @@ import {
 } from './pluginCapabilityBroker'
 import type { ExecutionPolicySnapshot } from './executionPolicy'
 import type { ExtractionDirObserver } from '../backend-tmpdir'
+import { warnMain } from '../main-log'
 import type { PluginSystemNamespace } from './pluginManifestV2'
 import type { PluginChannelAdapter } from '../../../packages/plugin-contracts/src/index'
 import type { DisclosureAgentTool, DisclosurePermissions } from '../../shared/pluginDisclosure'
@@ -3245,6 +3246,12 @@ export class PluginBackendSupervisor {
     if (generation.exited) return Promise.resolve()
     if (generation.terminationTask && !force) return generation.terminationTask
     const child = generation.child
+    const startedAt = Date.now()
+    // A onefile child that is killed cannot remove its own extraction
+    // directory, so every escalation is worth a line in main.log.
+    const logEscalation = (step: string): void => {
+      warnMain(`[plugin-backend] ${this.activation.pluginId} pid=${child.pid ?? '?'} still running ${Date.now() - startedAt}ms after ${force ? 'a forced stop' : 'its stdin closed'}; ${step}`)
+    }
     const task = (async (): Promise<void> => {
       if (force) {
         generation.outputQueue = []
@@ -3270,12 +3277,14 @@ export class PluginBackendSupervisor {
         }
       }
       if (await waitForExit(generation.exitPromise, force ? this.shutdownTimeoutMs : this.gracefulExitMs)) return
+      logEscalation('sending SIGTERM')
       try {
         child.kill('SIGTERM')
       } catch {
         /* already gone */
       }
       if (await waitForExit(generation.exitPromise, this.shutdownTimeoutMs)) return
+      logEscalation('sending SIGKILL')
       try {
         child.kill('SIGKILL')
       } catch {
