@@ -708,3 +708,45 @@ describe('screenShowsNewTail (ConPTY diff rendering)', () => {
     expect(screenShowsNewTail('', task, '')).toBe(false)
   })
 })
+
+// Once the clipped summary counts as the echo, a narrow pane reaches Enter.
+// An Enter that did not take must then still read as "held in the box", or a
+// task left sitting unsent is reported as sent.
+describe('a clipped summary still in a 23-column box after Enter', () => {
+  const COLS = 23
+  const rule = '─'.repeat(COLS)
+  const row = (s: string): string => s.slice(0, COLS).padEnd(COLS)
+  const tail = normalizeForMatch('不可放進 code block）').slice(-TAIL_MATCH_LEN)
+  // As the 0.2.54 Windows run drew it: the box at 23x6, summary cut before "]".
+  const stillHeld = [row('~\\wh\\wh1'), rule, row('❯  [Pasted text #1 +2 lines]'), rule, row('ctrl+g to edit')].join('\n')
+  // The submit took: the summary is echoed ABOVE the box, the box is empty.
+  const released = [row('> [Pasted text #1 +2 lines]'), rule, row('❯ '), rule, row('esc to interrupt')].join('\n')
+
+  it('is not a submit — Enter left the clipped summary in the box', () => {
+    expect(stillHeld).not.toContain(']')
+    const submit = submitEvidence({
+      tailWasOnScreen: false, tail, screen: stillHeld, grownBy: 40, visibleScreen: stillHeld,
+    })
+    expect(submit).toBeNull()
+    expect(kickoffVerified('placeholder', submit, true)).toBe(false)
+  })
+
+  it('reads as held by the framed box and by the composer check', () => {
+    expect(framedComposerHolds(stillHeld, tail)).toBe(true)
+    expect(composerHoldsPayload(stillHeld, tail)).toBe(true)
+  })
+
+  it('reads as released when the clipped summary is only above the box', () => {
+    expect(framedComposerHolds(released, tail)).toBe(false)
+    const submit = submitEvidence({
+      tailWasOnScreen: false, tail, screen: released, grownBy: 40, visibleScreen: released,
+    })
+    expect(submit).toBe('growth')
+    expect(kickoffVerified('placeholder', submit, true)).toBe(true)
+  })
+
+  it('answers unconfirmed, not growth, for a clipped summary with no box to locate', () => {
+    const frameless = [row('> [Pasted text #3 +12 lines]'), 'working…'].join('\n')
+    expect(submitEvidence({ tailWasOnScreen: false, tail, screen: frameless, grownBy: 40 })).toBe('unconfirmed')
+  })
+})

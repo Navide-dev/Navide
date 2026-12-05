@@ -216,10 +216,18 @@ export const PASTE_PLACEHOLDER_RE = /\[pasted?\s*text\b[^\]]*\]/i
  *  ~23 columns wide clips the summary at its right edge — "[Pasted text #1 +2"
  *  with the "]" cut off — so PASTE_PLACEHOLDER_RE never matched, the kickoff
  *  read as "never appeared" and was cleared out of a box that held it
- *  (0.2.54 Windows high-load run, 25 panes in one window). Only used on what
- *  arrived after we typed (pastePlaceholderSince): an opening alone is too
- *  little to trust anywhere older text could supply it. */
-export const PASTE_PLACEHOLDER_START_RE = /\[pasted?\s*text\s*#/gi
+ *  (0.2.54 Windows high-load run, 25 panes in one window). On the stream it
+ *  counts only for what arrived after we typed (pastePlaceholderSince); on a
+ *  rendered screen, which holds only the current state, see showsPastePlaceholder. */
+export const PASTE_PLACEHOLDER_START_RE = /\[pasted?\s*text\s*#/i
+
+/** Does this rendered screen (or a part of it) show a collapsed-paste
+ *  summary, whole or clipped at the pane's edge? Used where the answer means
+ *  "still held in the box": a clipped summary read as absent there reported
+ *  an Enter that never took as a submit. */
+function showsPastePlaceholder(screen: string): boolean {
+  return PASTE_PLACEHOLDER_RE.test(screen) || PASTE_PLACEHOLDER_START_RE.test(screen)
+}
 
 /** Did a collapsed-paste summary arrive in the last `grownBy` characters of
  *  `buffer`? A whole summary may start up to PLACEHOLDER_MARGIN characters
@@ -231,7 +239,7 @@ function pastePlaceholderSince(buffer: string, grownBy: number): boolean {
   const region = buffer.slice(-(grownBy + PLACEHOLDER_MARGIN))
   if (PASTE_PLACEHOLDER_RE.test(region)) return true
   const boundary = region.length - Math.min(grownBy, region.length)
-  for (const m of region.matchAll(PASTE_PLACEHOLDER_START_RE)) {
+  for (const m of region.matchAll(new RegExp(PASTE_PLACEHOLDER_START_RE.source, 'gi'))) {
     if (m.index + m[0].length > boundary) return true
   }
   return false
@@ -328,7 +336,7 @@ export function echoEvidenceSince(
  *  rendered bottom of the visible screen (useTerminal.readScreenTail). */
 export function composerHoldsPayload(screen: string, tail: string): boolean {
   if (!tail) return false
-  return normalizeForMatch(screen).includes(tail) || PASTE_PLACEHOLDER_RE.test(screen)
+  return normalizeForMatch(screen).includes(tail) || showsPastePlaceholder(screen)
 }
 
 /** Is the FRAMED input box holding our payload — its tail or a collapsed
@@ -341,7 +349,7 @@ export function composerHoldsPayload(screen: string, tail: string): boolean {
 export function framedComposerHolds(screen: string, tail: string): boolean | null {
   const framed = framedComposer(screen)
   if (framed === null) return null
-  return (!!tail && normalizeForMatch(framed).includes(tail)) || PASTE_PLACEHOLDER_RE.test(framed)
+  return (!!tail && normalizeForMatch(framed).includes(tail)) || showsPastePlaceholder(framed)
 }
 
 /** Lines at the bottom of the visible screen that hold the input box. Small
@@ -455,8 +463,8 @@ export function submitEvidence(opts: {
   const visible = opts.visibleScreen ?? opts.screen
   const framed = framedComposer(visible)
   if (framed !== null) {
-    if (PASTE_PLACEHOLDER_RE.test(framed)) return null
-  } else if (opts.grownBy > 0 && PASTE_PLACEHOLDER_RE.test(visible)) {
+    if (showsPastePlaceholder(framed)) return null
+  } else if (opts.grownBy > 0 && showsPastePlaceholder(visible)) {
     return 'unconfirmed'
   }
   return opts.grownBy > 0 ? 'growth' : null
