@@ -30,12 +30,16 @@ the agent had started and was still running.
 
 A shell left open with nothing to do is not work either: a CLI may keep one
 (Codex's unified exec keeps any process it started until it exits, so an
-interactive ``bash`` the model opened stays). A shell with no non-shell process
-below it whose CPU time has not grown since the previous probe is such a shell
-and does not hold the pane. Its first sighting has nothing to compare with and
-counts as work; so does a shell burning CPU (a ``while`` loop) and any shell
-with a program below it (``sleep 600`` included). Nothing is ever cut off by a
-count or a timeout: work holds the pane for as long as it runs.
+interactive ``bash`` the model opened stays). An interactive shell (no ``-c``,
+script, ``cmd /c`` or ``-Command`` on its command line) with no non-shell
+process below it whose CPU time has not grown since the previous probe is such
+a shell and does not hold the pane. Its first sighting has nothing to compare
+with and counts as work; so does a shell burning CPU (a ``while`` loop), any
+shell with a program below it (``sleep 600`` included) and any shell running a
+command, however quiet: ``while :; do read x; done`` waits without CPU, and on
+Windows the ``sleep`` of a Git Bash loop is not always in the table. Nothing is
+ever cut off by a count or a timeout: work holds the pane for as long as it
+runs.
 """
 
 from __future__ import annotations
@@ -128,12 +132,12 @@ class ShellCpuHistory:
 HISTORY = ShellCpuHistory()
 
 
-def _tokens(command: str) -> list[str]:
+def _tokens(command: str, limit: int = 4) -> list[str]:
     """The first few words of a command line, quoted paths kept whole."""
     out: list[str] = []
     for m in re.finditer(r'"([^"]*)"|(\S+)', command):
         out.append(m.group(1) if m.group(1) is not None else m.group(2))
-        if len(out) >= 4:
+        if len(out) >= limit:
             break
     return out
 
@@ -193,6 +197,47 @@ def is_resident_shell(command: str) -> bool:
     return False
 
 
+#: Shell options whose value is the next word, not a script to run.
+_POSIX_VALUE_OPTIONS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
+_PS_VALUE_OPTIONS = frozenset({
+    "executionpolicy", "ep", "ex", "windowstyle", "w", "workingdirectory", "wd",
+    "configurationname", "config", "outputformat", "of", "o", "inputformat", "if",
+    "version", "v", "settingsfile", "settings", "psconsolefile",
+})
+_PS_COMMAND_OPTIONS = ("command", "file", "encodedcommand")
+
+
+def runs_command(command: str) -> bool:
+    """A shell given a command or a script to run (``bash -c ...``,
+    ``bash loop.sh``, ``cmd /c ...``, ``powershell -Command ...``), as opposed
+    to an interactive one waiting for input. It runs until that command ends,
+    however quiet it is meanwhile."""
+    words = _tokens(command, limit=64)
+    prog = _program(words[0]) if words else ""
+    args = iter(words[1:])
+    for arg in args:
+        if prog == "cmd":
+            if arg.lower() in ("/c", "/k", "/r"):
+                return True
+            continue
+        if prog in ("powershell", "pwsh"):
+            if not arg.startswith(("-", "/")):
+                return True  # a positional command or script
+            name = arg.lstrip("-/").lower()
+            if name in _PS_VALUE_OPTIONS:
+                next(args, None)
+            elif name in ("c", "f", "e", "ec") or (len(name) >= 3 and any(o.startswith(name) for o in _PS_COMMAND_OPTIONS)):
+                return True
+            continue
+        if arg in _POSIX_VALUE_OPTIONS:
+            next(args, None)
+        elif not arg.startswith(("-", "+")):
+            return True  # a script file
+        elif not arg.startswith("--") and "c" in arg[1:]:
+            return True  # -c, -lc, -ic ...
+    return False
+
+
 def work_pids(
     root_pid: int, snap: dict[int, Any], command_of: CommandOf, idle_shell: IdleShell | None = None,
 ) -> list[int]:
@@ -235,7 +280,8 @@ def work_pids(
 def _idle_shells(pids: list[int], command_of: CommandOf, idle_shell: IdleShell) -> bool:
     # Every shell is read (not stopped at the first busy one) so each has a
     # reading to compare with next round.
-    if not all(program_of(command_of(p) or "") in SHELLS for p in pids):
+    commands = [command_of(p) or "" for p in pids]
+    if not all(program_of(c) in SHELLS and not runs_command(c) for c in commands):
         return False
     return all([idle_shell(p) for p in pids])
 
