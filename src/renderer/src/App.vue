@@ -180,7 +180,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipWorthLogging, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -1698,8 +1698,25 @@ const confirmBeforeCloseWorkspace = makeStickyBool('agentTeam.confirmCloseWorksp
 // machine, and the pane sitting on it has not been touched in hours. Reclaiming
 // returns it to the same cold-restore placeholder a restart would show, so the
 // conversation is one click away rather than gone.
-const idleReclaimEnabled = makeStickyBool('agentTeam.idleReclaim', true)
+// Read with idleReclaimSwitchOn rather than makeStickyBool: an agent or script
+// writes this key as a JSON boolean, and makeStickyBool reads anything but '1'
+// as off. The Settings toggle still writes '1'/'0'.
+const idleReclaimEnabled = ref<boolean>(idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true)))
+watch(idleReclaimEnabled, (v) => settingsSet('agentTeam.idleReclaim', v ? '1' : '0'))
 const idleReclaimMinutes = makeStickyStr('agentTeam.idleReclaimMinutes', '30')
+// Follow a change made in another window (or written through the backend) live.
+// Both refs are read once at setup, so without this the sweep in every other
+// window kept the switch and the threshold it launched with until a restart.
+// Read the same way as at setup; a value the watchers write back reads the same
+// in every window, so the echo settles after one round.
+onUnmounted(onSettingsChanged((keys) => {
+  if (keys.includes('agentTeam.idleReclaim')) {
+    idleReclaimEnabled.value = idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true))
+  }
+  if (keys.includes('agentTeam.idleReclaimMinutes')) {
+    idleReclaimMinutes.value = settingsGet('agentTeam.idleReclaimMinutes', '30')
+  }
+}))
 // Settings → Resource limits: also reclaim the focused pane after N hours (0 = never).
 const { focusedReclaimHours } = useResourceLimits()
 // Non-null once main starts tearing the app down. Quitting runs into seconds
@@ -22995,6 +23012,35 @@ function paneReclaimable(pane: ActivePane, now: number): boolean {
   ) === null
 }
 
+/** Why the timed sweep keeps each pane, logged once per change of reason. */
+const idleSweepSkips = createReclaimSkipLog()
+
+/** The sweep's candidates. A pane kept although it is past the threshold (or
+ *  never touched) has its reason sent to the local diagnostics ledger (warn:
+ *  info never reaches it); one kept for being in use is not logged. Placeholders
+ *  are left out: there is nothing to reclaim, and every reclaimed pane becomes one. */
+function idleSweepDue(now: number): string[] {
+  const thresholdMs = idleReclaimThresholdMs(idleReclaimMinutes.value)
+  const due: string[] = []
+  for (const pane of panes.value) {
+    const candidate = reclaimCandidate(pane)
+    const blocked = focusedReclaimBlockedBy(candidate, thresholdMs, focusedReclaimHours.value * 3_600_000, now)
+    if (blocked === null || blocked === 'not-realized') {
+      idleSweepSkips.forget(pane.id)
+      if (blocked === null) due.push(pane.id)
+      continue
+    }
+    if (!reclaimSkipWorthLogging(blocked, candidate.lastTouchedAt, thresholdMs, now)) continue
+    if (!idleSweepSkips.note(pane.id, blocked)) continue
+    recordDiagnostic({
+      level: 'warn', code: 'reclaim.skipped', paneId: pane.id,
+      message: describeReclaimSkip(paneNotifyLabel(pane) || pane.id.slice(0, 8), blocked, candidate.lastTouchedAt, thresholdMs, now),
+    })
+  }
+  idleSweepSkips.prune(new Set(panes.value.map((p) => p.id)))
+  return due
+}
+
 /** The saved record a placeholder needs, rebuilt from the live pane.
  *
  *  Mirrors the shape cold restore reads back from the backend (see the
@@ -23234,17 +23280,29 @@ async function reclaimCompletedStagePanes(stageIndex: number): Promise<void> {
 
 let _idleReclaimTimer: number | null = null
 
+/** Whether this window has already logged that its sweep is switched off. */
+let idleSweepOffLogged = false
+
 async function sweepIdlePanes(): Promise<void> {
   // The master switch in Settings → Resource limits stops this and the
   // backend's memory reclaim together.
-  if (!autoReclaimAllOn()) return
-  if (!idleReclaimEnabled.value) return
   // "Never" is a threshold the timer can never reach, so the sweep stops here
   // rather than measuring ages it would refuse to act on. Manual reclaim is
   // untouched: this setting is about the timer, not about the button.
-  if (idleReclaimDisabled(idleReclaimMinutes.value)) return
+  const off = !autoReclaimAllOn() ? 'autoReclaimIdlePanes is off'
+    : !idleReclaimEnabled.value ? 'idleReclaim is off'
+    : idleReclaimDisabled(idleReclaimMinutes.value) ? 'threshold is never'
+    : null
+  if (off) {
+    // Once per switch to off, not every round: a sweep that never runs leaves
+    // no other trace of why nothing was reclaimed.
+    if (!idleSweepOffLogged) recordDiagnostic({ level: 'warn', code: 'reclaim.sweep-off', message: `idle-sweep: not running — ${off}` })
+    idleSweepOffLogged = true
+    return
+  }
+  idleSweepOffLogged = false
   const now = Date.now()
-  const due = panes.value.filter((p) => paneReclaimable(p, now)).map((p) => p.id)
+  const due = idleSweepDue(now)
   if (due.length === 0) return
   let reclaimed = 0
   for (const paneId of due) {
@@ -23258,7 +23316,10 @@ async function sweepIdlePanes(): Promise<void> {
       const after = panes.value.find((p) => p.id === paneId)
       if (!after || reclaimBlockedBy(reclaimCandidate(after), RECLAIM_NOW_THRESHOLD_MS, Date.now()) !== null) continue
     }
-    if (await autoReclaimIdlePane(paneId, 'idle-sweep')) reclaimed++
+    if (await autoReclaimIdlePane(paneId, 'idle-sweep')) {
+      reclaimed++
+      idleSweepSkips.forget(paneId)
+    }
   }
   if (reclaimed === 0) return
   // Logged, not announced: the sweep runs on a timer the user did not ask for,

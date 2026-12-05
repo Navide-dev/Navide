@@ -142,21 +142,24 @@ describe('idle reclaim wiring', () => {
 
   it('does nothing at all while the master switch is off, before any other check', () => {
     const sweep = block('async function sweepIdlePanes(', 'onMounted(() => {')
-    const master = sweep.indexOf('if (!autoReclaimAllOn()) return')
+    const master = sweep.indexOf("!autoReclaimAllOn() ? 'autoReclaimIdlePanes is off'")
     expect(master).toBeGreaterThan(-1)
-    expect(master).toBeLessThan(sweep.indexOf('if (!idleReclaimEnabled.value) return'))
+    expect(master).toBeLessThan(sweep.indexOf("!idleReclaimEnabled.value ? 'idleReclaim is off'"))
+    // Any off reason returns before a single pane is judged.
+    expect(sweep.indexOf('    return\n')).toBeLessThan(sweep.indexOf('idleSweepDue(now)'))
   })
 
   it('does nothing at all while the setting is off', () => {
     const sweep = block('async function sweepIdlePanes(', 'onMounted(() => {')
-    expect(sweep).toContain('if (!idleReclaimEnabled.value) return')
+    expect(sweep).toContain("!idleReclaimEnabled.value ? 'idleReclaim is off'")
+    expect(sweep).toContain('if (off) {')
   })
 
   // "Never" is a threshold the timer can never reach. The sweep stops on it
   // outright rather than measuring ages it would refuse to act on.
   it('does nothing at all while the threshold is never', () => {
     const sweep = block('async function sweepIdlePanes(', 'onMounted(() => {')
-    expect(sweep).toContain('if (idleReclaimDisabled(idleReclaimMinutes.value)) return')
+    expect(sweep).toContain("idleReclaimDisabled(idleReclaimMinutes.value) ? 'threshold is never'")
   })
 
   // The setting governs the timer. A user who switched off the sweep did not
@@ -341,5 +344,67 @@ describe('automatic reclaims and background work', () => {
     const fn = block('async function reclaimPanesNow(', '/** How long the auto-reclaim notice')
     expect(fn).toContain('await reclaimIdlePane(paneId)')
     expect(fn).not.toContain('autoReclaimIdlePane')
+  })
+})
+
+// Each window reads the switch and the threshold once at setup. A change made in
+// another window (or written through the backend) reaches this one only as a
+// settings broadcast; without following it, this window's sweep kept judging
+// panes against the value it launched with — 30 minutes after the user picked 15.
+describe('the timed sweep follows settings changed elsewhere', () => {
+  const follow = () => block("const idleReclaimMinutes = makeStickyStr('agentTeam.idleReclaimMinutes'", '// Settings → Resource limits')
+
+  it('updates the threshold from a broadcast', () => {
+    const fn = follow()
+    expect(fn).toContain('onSettingsChanged(')
+    expect(fn).toContain("keys.includes('agentTeam.idleReclaimMinutes')")
+    expect(fn).toContain("idleReclaimMinutes.value = settingsGet('agentTeam.idleReclaimMinutes', '30')")
+  })
+
+  it('updates the on/off switch from a broadcast, read as at setup', () => {
+    const fn = follow()
+    expect(fn).toContain("keys.includes('agentTeam.idleReclaim')")
+    expect(fn).toContain("idleReclaimEnabled.value = idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true))")
+  })
+
+  // ui.settings.set from a script stores JSON true; makeStickyBool read that as
+  // off and the sweep returned on its second line in every reloaded window.
+  it('reads the switch with idleReclaimSwitchOn, not makeStickyBool', () => {
+    expect(appSource).not.toContain("makeStickyBool('agentTeam.idleReclaim'")
+    expect(appSource).toContain("ref<boolean>(idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true)))")
+  })
+})
+
+// Every pane the sweep keeps says why in the local diagnostics ledger, once per
+// change of reason — the evidence a "why was this not reclaimed" question needs.
+describe('the timed sweep records why it kept a pane', () => {
+  const dueFn = () => block('function idleSweepDue(', 'let _idleReclaimTimer')
+
+  it('logs a changed reason to the ledger as reclaim.skipped', () => {
+    const fn = dueFn()
+    expect(fn).toContain('idleSweepSkips.note(pane.id, blocked)')
+    expect(fn.indexOf('reclaimSkipWorthLogging(blocked')).toBeLessThan(fn.indexOf('idleSweepSkips.note(pane.id, blocked)'))
+    expect(fn).toContain("code: 'reclaim.skipped'")
+    expect(fn).toContain("level: 'warn'")
+    expect(fn).toContain('idleSweepSkips.prune(')
+  })
+
+  it('is what the sweep picks its candidates with, and clears a reclaimed pane', () => {
+    const sweep = block('async function sweepIdlePanes(', '/** Panes the user could reclaim')
+    expect(sweep).toContain('const due = idleSweepDue(now)')
+    expect(sweep).toContain('idleSweepSkips.forget(paneId)')
+  })
+})
+
+// A switched-off sweep returns before judging any pane; say so once per switch
+// to off, so "nothing was reclaimed" has a trace.
+describe('the timed sweep records being switched off', () => {
+  const sweep = () => block('async function sweepIdlePanes(', '/** Panes the user could reclaim')
+
+  it('logs reclaim.sweep-off once, and re-arms when the sweep runs again', () => {
+    const fn = sweep()
+    expect(fn).toContain("code: 'reclaim.sweep-off'")
+    expect(fn).toContain('if (!idleSweepOffLogged) recordDiagnostic(')
+    expect(fn).toContain('idleSweepOffLogged = false')
   })
 })

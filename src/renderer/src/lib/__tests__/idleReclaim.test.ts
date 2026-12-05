@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   autoReclaimBlockedBy,
+  createReclaimSkipLog,
+  idleReclaimSwitchOn,
+  reclaimSkipWorthLogging,
+  describeReclaimSkip,
   describeProcesses,
   liveWorkHold,
   screenShowsLiveShells,
@@ -430,5 +434,81 @@ describe('background work keeps a pane from the automatic reclaims', () => {
   it('names the processes and how many more there are', () => {
     expect(describeProcesses(probe(12).work, 12)).toMatch(/^100 node job0\.js; .*\(\+2 more\)$/)
     expect(describeProcesses([], 0)).toBe('none')
+  })
+})
+
+// The timed sweep runs every 60s; a pane kept for the same reason must not add
+// a ledger entry each round, only when the reason changes.
+describe('createReclaimSkipLog', () => {
+  it('reports a reason once, and again only when it changes', () => {
+    const log = createReclaimSkipLog()
+    expect(log.note('a', 'focused')).toBe(true)
+    expect(log.note('a', 'focused')).toBe(false)
+    expect(log.note('a', 'focused')).toBe(false)
+    expect(log.note('a', 'too-recent')).toBe(true)
+    expect(log.note('a', 'too-recent')).toBe(false)
+    expect(log.note('b', 'too-recent')).toBe(true)
+  })
+
+  it('forgets a reclaimed pane and prunes closed ones', () => {
+    const log = createReclaimSkipLog()
+    log.note('a', 'focused')
+    log.note('b', 'focused')
+    log.forget('a')
+    expect(log.note('a', 'focused')).toBe(true)
+    log.prune(new Set(['a']))
+    expect(log.note('b', 'focused')).toBe(true)
+    expect(log.note('a', 'focused')).toBe(false)
+  })
+})
+
+describe('describeReclaimSkip', () => {
+  it('names the pane, the reason, the idle minutes and the threshold', () => {
+    const now = 100 * 60_000
+    expect(describeReclaimSkip('rB', 'focused', now - 42 * 60_000 - 5_000, 15 * 60_000, now))
+      .toBe('idle-sweep: kept rB — focused; idle 42 min, threshold 15 min')
+    expect(describeReclaimSkip('rB', 'never-touched', 0, 30 * 60_000, now))
+      .toBe('idle-sweep: kept rB — never-touched; idle never touched, threshold 30 min')
+  })
+})
+
+// The Settings toggle stores '1'/'0'; ui.settings.set from a script or an agent
+// stores JSON. Both must mean the same thing, and a missing value means on.
+describe('idleReclaimSwitchOn', () => {
+  it('reads JSON true and the toggle\'s "1" alike as on, and missing as on', () => {
+    expect(idleReclaimSwitchOn(true)).toBe(true)
+    expect(idleReclaimSwitchOn('1')).toBe(true)
+    expect(idleReclaimSwitchOn(null)).toBe(true)
+    expect(idleReclaimSwitchOn(undefined)).toBe(true)
+  })
+
+  it('reads every spelling of off as off', () => {
+    for (const off of [false, 0, '0', 'false']) expect(idleReclaimSwitchOn(off)).toBe(false)
+  })
+})
+
+describe('a threshold stored as a JSON number', () => {
+  it('is read, not thrown on', () => {
+    expect(idleReclaimThresholdMs(15 as unknown as string)).toBe(15 * 60_000)
+    expect(idleReclaimDisabled(15 as unknown as string)).toBe(false)
+  })
+})
+
+// Only a pane quiet past the threshold yet still kept is worth an entry; a pane
+// in use flips through too-recent / not-idle / focused every turn.
+describe('reclaimSkipWorthLogging', () => {
+  const now = 100 * 60_000
+  const threshold = 15 * 60_000
+
+  it('logs a pane past the threshold, or never touched, kept for another reason', () => {
+    expect(reclaimSkipWorthLogging('focused', now - 20 * 60_000, threshold, now)).toBe(true)
+    expect(reclaimSkipWorthLogging('has-queued-messages', now - threshold, threshold, now)).toBe(true)
+    expect(reclaimSkipWorthLogging('never-touched', 0, threshold, now)).toBe(true)
+  })
+
+  it('does not log a pane in use', () => {
+    expect(reclaimSkipWorthLogging('too-recent', now - 5 * 60_000, threshold, now)).toBe(false)
+    expect(reclaimSkipWorthLogging('not-idle', now - 40 * 60_000, threshold, now)).toBe(false)
+    expect(reclaimSkipWorthLogging('focused', now - 5 * 60_000, threshold, now)).toBe(false)
   })
 })

@@ -194,6 +194,56 @@ export function namedReclaimBlockedBy(pane: ReclaimCandidate, now: number): Recl
   return reclaimBlockedBy({ ...pane, focused: false }, RECLAIM_NOW_THRESHOLD_MS, now)
 }
 
+/** The last reason the timed sweep logged for each pane it kept, so a pane
+ *  kept for the same reason is logged once rather than every round.
+ *
+ *  `note` answers whether this reason is news for the pane. `forget` drops a
+ *  pane (reclaimed, or no longer blocked, so a later block is news again);
+ *  `prune` drops every pane not in `liveIds` (closed). */
+export function createReclaimSkipLog() {
+  const last = new Map<string, ReclaimBlock>()
+  return {
+    note(paneId: string, reason: ReclaimBlock): boolean {
+      if (last.get(paneId) === reason) return false
+      last.set(paneId, reason)
+      return true
+    },
+    forget(paneId: string): void {
+      last.delete(paneId)
+    },
+    prune(liveIds: ReadonlySet<string>): void {
+      for (const id of last.keys()) if (!liveIds.has(id)) last.delete(id)
+    },
+  }
+}
+
+/** Whether a kept pane is worth a ledger entry: it has been quiet past the
+ *  threshold (or never touched) and something else is still keeping it.
+ *  too-recent and not-idle are a pane in use — every busy pane flips through
+ *  them each turn, and logging them would bury the entries that matter. */
+export function reclaimSkipWorthLogging(
+  reason: ReclaimBlock,
+  lastTouchedAt: number,
+  thresholdMs: number,
+  now: number,
+): boolean {
+  if (reason === 'too-recent' || reason === 'not-idle') return false
+  return lastTouchedAt === 0 || now - lastTouchedAt >= thresholdMs
+}
+
+/** "rB kept — focused; idle 42 min, threshold 15 min" for a reclaim.skipped
+ *  entry. Names, reasons and times only: no screen or draft text. */
+export function describeReclaimSkip(
+  label: string,
+  reason: ReclaimBlock,
+  lastTouchedAt: number,
+  thresholdMs: number,
+  now: number,
+): string {
+  const idle = lastTouchedAt > 0 ? `${Math.floor((now - lastTouchedAt) / 60_000)} min` : 'never touched'
+  return `idle-sweep: kept ${label} — ${reason}; idle ${idle}, threshold ${Math.round(thresholdMs / 60_000)} min`
+}
+
 /** Lower bound on the configured threshold, so a bad stored value cannot turn
  *  the sweep into "reclaim as soon as it stops typing". */
 export const IDLE_RECLAIM_MIN_MINUTES = 15
@@ -206,9 +256,19 @@ export const IDLE_RECLAIM_DEFAULT_MINUTES = 30
  *  same word the resume-behavior select already uses for the same idea. */
 export const IDLE_RECLAIM_NEVER = 'never'
 
+/** The stored on/off switch of the timed sweep (`agentTeam.idleReclaim`).
+ *
+ *  On unless explicitly off, like the other reclaim switches. The Settings
+ *  toggle writes '1'/'0', but ui.settings.set from an agent or a script writes
+ *  JSON booleans: reading only '1' as on turned a stored `true` into "off" and
+ *  stopped the sweep in every window that loaded it. */
+export function idleReclaimSwitchOn(raw: unknown): boolean {
+  return !(raw === false || raw === 0 || raw === '0' || raw === 'false')
+}
+
 /** Whether the stored threshold switches the timed sweep off entirely. */
 export function idleReclaimDisabled(stored: string): boolean {
-  return stored.trim().toLowerCase() === IDLE_RECLAIM_NEVER
+  return String(stored).trim().toLowerCase() === IDLE_RECLAIM_NEVER
 }
 
 export function idleReclaimThresholdMs(stored: string): number {
@@ -217,7 +277,8 @@ export function idleReclaimThresholdMs(stored: string): number {
   // means a caller that forgot still reclaims nothing, instead of quietly
   // reclaiming on the 30-minute default the user just switched off.
   if (idleReclaimDisabled(stored)) return Number.POSITIVE_INFINITY
-  const parsed = Number.parseInt(stored, 10)
+  // String(): a JSON number from ui.settings.set must not throw in the sweep.
+  const parsed = Number.parseInt(String(stored), 10)
   const minutes = Number.isFinite(parsed)
     ? Math.max(parsed, IDLE_RECLAIM_MIN_MINUTES)
     : IDLE_RECLAIM_DEFAULT_MINUTES
