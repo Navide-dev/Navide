@@ -354,6 +354,28 @@ def _reaper() -> threading.Thread | None:
     return next((t for t in threading.enumerate() if t.name == "spawn-probe-reaper"), None)
 
 
+def _record_final_cleanup(monkeypatch) -> dict:
+    """Record the probe's final cleanup as it runs, and when it has finished.
+
+    Looking the reaper thread up after the probe returned is a race: it may
+    already have killed everything and exited by then, which a loaded runner's
+    scheduling makes likely. Recorded from inside the cleanup, the test sees
+    that it ran, on which thread, and can wait for it to finish."""
+    record: dict = {"done": threading.Event()}
+    real_reap = app._reap_probe_survivors
+
+    def recording_reap(survivors):
+        record["thread"] = threading.current_thread().name
+        record["survivors"] = list(survivors)
+        try:
+            real_reap(survivors)
+        finally:
+            record["done"].set()
+
+    monkeypatch.setattr(app, "_reap_probe_survivors", recording_reap)
+    return record
+
+
 @pytest.fixture(params=["direct", "launcher"])
 def probe_root(request):
     """The probe's root is the shim itself, or a launcher that started it."""
@@ -385,13 +407,14 @@ def test_a_retried_probe_kills_what_each_failed_tree_kill_left(
     """Every attempt whose tree kill failed leaves a helper; the probe's final
     cleanup kills all of them, not only the last attempt's."""
     pid_dir, _secret = _retrying_probe_with_failed_tree_kills(tmp_path, monkeypatch, probe_root)
+    cleanup = _record_final_cleanup(monkeypatch)
     with caplog.at_level(logging.WARNING):
         result = _probe_agent_cli_for_spawn("claude")
-        reaper = _reaper()
-        assert reaper is not None
-        reaper.join(timeout=5)
+        finished = cleanup["done"].wait(timeout=5)
     helpers = _helpers(pid_dir)
     try:
+        assert finished, "the final cleanup did not run, or did not finish"
+        assert cleanup["thread"] == "spawn-probe-reaper"
         assert result is not None and result["reason"] == "timeout"
         assert result is not None and len(helpers) == 2
         for helper in helpers:
@@ -478,17 +501,16 @@ def test_windows_kills_a_helper_whose_probe_root_already_exited(tmp_path, monkey
             yield proc
 
     monkeypatch.setattr(psutil, "process_iter", windows_process_iter)
+    cleanup = _record_final_cleanup(monkeypatch)
 
     with caplog.at_level(logging.WARNING):
         result = _probe_agent_cli_for_spawn("claude")
-        reaper = _reaper()
-        if reaper is not None:
-            reaper.join(timeout=5)
+        finished = cleanup["done"].wait(timeout=5)
     helper = _process(helper_pid)
     try:
         assert result is not None and result["reason"] == "timeout"
         assert "process-tree cleanup failed" in caplog.text
-        assert reaper is not None, "nothing was recorded for the final cleanup"
+        assert finished, "nothing was recorded for the final cleanup"
         _assert_dead(helper, timeout=1.0)
     finally:
         _reap(helper)
