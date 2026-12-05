@@ -467,17 +467,17 @@ def test_windows_kills_a_helper_whose_probe_root_already_exited(tmp_path, monkey
         return proc
 
     monkeypatch.setattr(app.subprocess, "Popen", recording_popen)
-    real_ppid_map = psutil._ppid_map
+    real_process_iter = psutil.process_iter
 
-    def windows_ppid_map():
+    def windows_process_iter(*args, **kwargs):
         # POSIX hands the orphaned helper to init; Windows keeps the stale ppid.
-        table = real_ppid_map()
         helper = _process(helper_pid)
-        if helper is not None and roots:
-            table[helper.pid] = roots[-1]
-        return table
+        for proc in real_process_iter(*args, **kwargs):
+            if helper is not None and roots and proc.pid == helper.pid:
+                proc.info = {**proc.info, "ppid": roots[-1]}
+            yield proc
 
-    monkeypatch.setattr(psutil, "_ppid_map", windows_ppid_map)
+    monkeypatch.setattr(psutil, "process_iter", windows_process_iter)
 
     with caplog.at_level(logging.WARNING):
         result = _probe_agent_cli_for_spawn("claude")

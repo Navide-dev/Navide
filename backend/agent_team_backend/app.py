@@ -5057,7 +5057,7 @@ def _probe_root_created(pid: int) -> float | None:
 
 def _children_of_gone_root(pid: int, created: float) -> list[Any]:
     """The subtree of a root that has exited, found by the ppids its children
-    still carry.
+    still carry, from one read of the process table.
 
     Windows: the probe runs in no job, and a root that has exited cannot be
     asked for its children, which is also why its tree kill failed. But
@@ -5065,29 +5065,36 @@ def _children_of_gone_root(pid: int, created: float) -> list[Any]:
     A child older than the root had an earlier owner of that pid as its
     parent, and is left alone. On POSIX an orphan names init instead, so this
     finds nothing there, where the group kill does not need the root anyway.
+
+    Only while no process holds the root's pid. On Windows the probe's own
+    handle keeps it from being reused; on POSIX the root was reaped and its
+    pid may already belong to another process, whose children must not be
+    taken for the probe's. Checked before and after the table is read.
     """
     import psutil
 
+    if psutil.pid_exists(pid):
+        return []
     try:
-        table = psutil._ppid_map()
+        table = [
+            (p, p.info["ppid"], p.info["create_time"])
+            for p in psutil.process_iter(["ppid", "create_time"])
+        ]
     except psutil.Error:
         return []
     found: list[Any] = []
     parents = [(pid, created)]
     while parents:
         parent, parent_created = parents.pop()
-        for child_pid, ppid in table.items():
-            if ppid != parent or child_pid == parent:
-                continue
-            try:
-                child = psutil.Process(child_pid)
-                child_created = child.create_time()
-            except psutil.Error:
+        for child, ppid, child_created in table:
+            if ppid != parent or child.pid == parent or child_created is None:
                 continue
             if child_created < parent_created:
                 continue
             found.append(child)
-            parents.append((child_pid, child_created))
+            parents.append((child.pid, child_created))
+    if psutil.pid_exists(pid):
+        return []
     return found
 
 
