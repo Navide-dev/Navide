@@ -225,13 +225,32 @@ async def test_a_stuck_wave_does_not_hold_the_next_one_past_the_gap(monkeypatch)
     monkeypatch.setattr(terminals, "_SHUTDOWN_WAVE_SIZE", 1)
     monkeypatch.setattr(terminals, "_SHUTDOWN_WAVE_GAP_S", 0.1)
     svc = TerminalService(_collect([]))
-    for i in range(3):
+    sessions = [
         svc.create(
             pane_id=f"p{i}", agent_key=None,
             command=["sh", "-c", 'trap "" TERM; sleep 30'], cwd="/",
         )
+        for i in range(3)
+    ]
+    roots = {s.proc.pid for s in sessions}
     await asyncio.sleep(0.3)  # let the traps install
-    started = time.monotonic()
-    await svc.kill_all(grace=0.3)
-    # Two gaps (0.2s) + the grace (0.3s) + SIGKILL reap, not 3 x grace.
-    assert time.monotonic() - started < 2.0
+    # When each root got its SIGTERM. Timed from the waves themselves, not
+    # around kill_all: its process snapshot and per-session lookups come before
+    # the first wave and take what a loaded runner gives them.
+    term_at: list[float] = []
+    real_kill = osplat.process_tree.kill_group
+
+    def recording(gid: int, *, force: bool) -> None:
+        if not force and gid in roots:
+            term_at.append(time.monotonic())
+        real_kill(gid, force=force)
+
+    monkeypatch.setattr(osplat.process_tree, "kill_group", recording)
+    grace = 2.0
+    await svc.kill_all(grace=grace)
+    assert len(term_at) == 3
+    # No wave exits (TERM is trapped), so each next wave goes out when the
+    # 0.1s gap runs out. The bound is far above the gap, for a loaded runner,
+    # and far below the grace a wave stuck behind the last one would wait.
+    for earlier, later in zip(term_at, term_at[1:]):
+        assert later - earlier < grace / 2
