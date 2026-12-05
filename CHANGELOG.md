@@ -69,6 +69,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Tasks sent to a new narrow pane (0.2.54): when a pane is too narrow to show the whole task in its input box, Navide no longer reports that the task failed and clears it from the box. When a task really does not reach the box, the reason now includes the pane's size.
 - Very short panes (0.2.54): a pane shorter than 12 rows still gives its CLI 12 rows and shows the bottom of the screen, so Claude Code keeps updating while it works and tasks and messages reach it. Before, at 8 rows or fewer, the pane looked frozen during a turn and messages were held until it ended.
 - A pane whose screen output could not be delivered no longer stays blank for good: Navide stops waiting after a while and carries on with the next output.
+- Answering an old question from chat (0.2.54): when you answer a question that has already changed in the pane, the new question is sent to the chat once, and answering it works. Before, it could appear twice and the first copy's buttons did nothing.
 
 ### Known limitations
 
