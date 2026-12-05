@@ -77,3 +77,132 @@ export function prepareBackendTmpDir(dir: string, sweep = true): string | null {
   }
   return dir
 }
+
+/** What a supervisor reports about one child it spawned into a tracked directory. */
+export interface ExtractionDirObserver {
+  /** The child answered its first health check: its `_MEI*` exists by now. */
+  started(): void
+  /** The child exited (or never started). Safe to call more than once. */
+  exited(): void
+}
+
+interface ExtractionTicket {
+  /** `_MEI*` names present right before this child was spawned; null when unreadable. */
+  before: Set<string> | null
+  /** Another child of this directory was starting at the same time. */
+  overlapped: boolean
+  resolved: boolean
+  /** Resolved without telling which directory is its own. */
+  unknown: boolean
+  /** The child's own `_MEI*`, once attributed. */
+  name: string | null
+}
+
+/**
+ * Which `_MEI*` extraction directory in one plugin temp directory belongs to
+ * which running child. A onefile bootloader removes its own directory only
+ * when it gets to exit normally; one that was killed (on Windows, every kill
+ * is TerminateProcess) leaves it behind, about 19MB a child.
+ *
+ * Each child's directory is found by comparing the entries before its spawn
+ * with those after its first health reply. Two children starting at the same
+ * time cannot be told apart, so neither is attributed: such a child protects
+ * every directory (no sweep) until it exits. Never removing a running child's
+ * directory matters more than removing every leftover.
+ */
+export class ExtractionDirTracker {
+  private readonly live = new Set<ExtractionTicket>()
+
+  constructor(
+    private readonly dir: string,
+    private readonly warn: (message: string) => void = (message) => console.warn(message),
+  ) {}
+
+  /** Call right before spawning a child into the directory. Drops every
+   * `_MEI*` no running child can be using, then starts tracking the new one. */
+  beforeSpawn(): ExtractionDirObserver {
+    this.sweep()
+    const ticket: ExtractionTicket = {
+      before: this.extractionDirs(),
+      overlapped: false,
+      resolved: false,
+      unknown: false,
+      name: null,
+    }
+    for (const other of this.live) {
+      if (other.resolved) continue
+      other.overlapped = true
+      ticket.overlapped = true
+    }
+    this.live.add(ticket)
+    return {
+      started: () => this.resolve(ticket),
+      exited: () => this.exited(ticket),
+    }
+  }
+
+  private extractionDirs(): Set<string> | null {
+    try {
+      return new Set(readdirSync(this.dir).filter((name) => name.startsWith('_MEI')))
+    } catch {
+      return null
+    }
+  }
+
+  private resolve(ticket: ExtractionTicket): void {
+    if (ticket.resolved) return
+    ticket.resolved = true
+    const before = ticket.before
+    const now = ticket.overlapped || !before ? null : this.extractionDirs()
+    if (!before || !now) {
+      ticket.unknown = true
+      return
+    }
+    const owned = new Set([...this.live].map((other) => other.name))
+    const added = [...now].filter((name) => !before.has(name) && !owned.has(name))
+    // None added: the child unpacks nothing here (not a onefile build).
+    if (added.length === 1) ticket.name = added[0]
+    else if (added.length > 1) ticket.unknown = true
+  }
+
+  private exited(ticket: ExtractionTicket): void {
+    if (!this.live.has(ticket)) return
+    this.resolve(ticket)
+    this.live.delete(ticket)
+    if (ticket.name) this.remove(ticket.name)
+  }
+
+  private sweep(): void {
+    // A running child whose directory is unknown may be using any of them.
+    for (const ticket of this.live) {
+      if (!ticket.resolved || ticket.unknown) return
+    }
+    const owned = new Set([...this.live].map((ticket) => ticket.name))
+    for (const name of this.extractionDirs() ?? []) {
+      if (!owned.has(name)) this.remove(name)
+    }
+  }
+
+  private remove(name: string): void {
+    try {
+      rmSync(join(this.dir, name), { recursive: true, force: true })
+    } catch (error) {
+      // Windows keeps a file open by a process that is still going locked;
+      // the next sweep tries again.
+      this.warn(`[plugin-backend] could not remove ${name}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+}
+
+const trackers = new Map<string, ExtractionDirTracker>()
+
+/** The one tracker for `dir`: every child spawned into a directory has to be
+ * known to the same tracker, or a sweep could remove a running child's files. */
+export function extractionDirTracker(dir: string): ExtractionDirTracker {
+  let tracker = trackers.get(dir)
+  if (!tracker) {
+    tracker = new ExtractionDirTracker(dir)
+    trackers.set(dir, tracker)
+  }
+  return tracker
+}

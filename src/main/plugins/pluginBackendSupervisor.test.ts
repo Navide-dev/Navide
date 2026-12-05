@@ -2393,6 +2393,76 @@ describe('PluginBackendSupervisor', () => {
     expect(signals).toContain('SIGTERM')
   })
 
+  it('gives a child gracefulExitMs to exit on its own after its stdin closes', async () => {
+    const children: ChildProcessWithoutNullStreams[] = []
+    const make = (gracefulExitMs?: number): PluginBackendSupervisor => {
+      const supervisor = new PluginBackendSupervisor(activation, {
+        environment: {},
+        shutdownTimeoutMs: 5,
+        ...(gracefulExitMs === undefined ? {} : { gracefulExitMs }),
+        spawnProcess: () => {
+          const child = makeControlledChild(children.length + 1)
+          // Like a onefile bootloader: it exits a little after stdin closes,
+          // once it has removed its extraction directory.
+          child.stdin.on('finish', () => {
+            setTimeout(() => child.emit('exit', 0, null), 50)
+          })
+          children.push(child)
+          return child
+        },
+      })
+      supervisors.push(supervisor)
+      return supervisor
+    }
+    const killSignals = (child: ChildProcessWithoutNullStreams): Array<string | number | undefined> =>
+      (child as unknown as { killSignals: Array<string | number | undefined> }).killSignals
+
+    const patient = make(2_000)
+    await patient.start()
+    await patient.close()
+    expect(killSignals(children[0])).toEqual([])
+
+    const hasty = make()
+    await hasty.start()
+    await hasty.close()
+    expect(killSignals(children[1])[0]).toBe('SIGTERM')
+  })
+
+  it('tells onChildSpawn about each child\'s first health reply and its exit', async () => {
+    const events: string[] = []
+    let child: ChildProcessWithoutNullStreams | undefined
+    const supervisor = makeSupervisor({
+      shutdownTimeoutMs: 5,
+      onChildSpawn: () => {
+        events.push(`spawn:${child === undefined}`)
+        return { started: () => events.push('started'), exited: () => events.push('exited') }
+      },
+      spawnProcess: () => {
+        child = makeControlledChild(1)
+        return child
+      },
+    })
+    supervisors.push(supervisor)
+    await supervisor.start()
+    expect(events).toEqual(['spawn:true', 'started'])
+    await supervisor.close()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(events).toEqual(['spawn:true', 'started', 'exited'])
+  })
+
+  it('tells onChildSpawn about a spawn that throws', async () => {
+    const events: string[] = []
+    const supervisor = makeSupervisor({
+      onChildSpawn: () => ({ started: () => events.push('started'), exited: () => events.push('exited') }),
+      spawnProcess: () => {
+        throw new Error('spawn failed')
+      },
+    })
+    supervisors.push(supervisor)
+    await expect(supervisor.start()).rejects.toMatchObject({ code: 'BACKEND_UNAVAILABLE' })
+    expect(events).toEqual(['exited'])
+  })
+
   it('does not respawn a child when close races a restart drain', async () => {
     const children: ChildProcessWithoutNullStreams[] = []
     const supervisor = makeSupervisor({
