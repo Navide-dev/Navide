@@ -53,6 +53,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Navide Marketplace (0.2.54): download links and their Copy buttons on a plugin's page no longer return "not found".
 - Going back to 0.2.53 (0.2.54): data written by 0.2.54 no longer harms 0.2.53. 0.2.53 no longer cuts the message log to 500 rows, does not refuse every webhook request when a trigger has no limit, does not treat a group chat on Auto or No limit as out of budget, and does not put its old daily caps back on schedules.
 - Automatic reclaim no longer stops background work (0.2.54): an idle pane whose CLI still has work running in the background, such as a test run, a build or a recording, is kept until that work ends, and reclaimed after. A shell that is only sitting open with nothing running does not hold a pane back. Each time a pane is kept for this reason it is recorded. Reclaiming a pane yourself works as before.
+- Reclaiming idle panes on a timer (0.2.54): a change to the idle time or the on/off switch made in another window, or by an agent, now takes effect at once in every open window instead of after a restart, and the switch is no longer read as off when an agent turned it on. When a pane stays open past the idle time, the reason is recorded.
 - Screens (0.2.54):
   - A pane name containing a slash or backslash is refused wherever you rename a pane, with the reason shown.
   - In dark themes, the number fields for schedules, the message log, pipelines and the idle time before a reclaim are no longer white.
