@@ -242,9 +242,19 @@ export const IDLE_RECLAIM_DEFAULT_MINUTES = 30
  *  same word the resume-behavior select already uses for the same idea. */
 export const IDLE_RECLAIM_NEVER = 'never'
 
+/** The stored on/off switch of the timed sweep (`agentTeam.idleReclaim`).
+ *
+ *  On unless explicitly off, like the other reclaim switches. The Settings
+ *  toggle writes '1'/'0', but ui.settings.set from an agent or a script writes
+ *  JSON booleans: reading only '1' as on turned a stored `true` into "off" and
+ *  stopped the sweep in every window that loaded it. */
+export function idleReclaimSwitchOn(raw: unknown): boolean {
+  return !(raw === false || raw === 0 || raw === '0' || raw === 'false')
+}
+
 /** Whether the stored threshold switches the timed sweep off entirely. */
 export function idleReclaimDisabled(stored: string): boolean {
-  return stored.trim().toLowerCase() === IDLE_RECLAIM_NEVER
+  return String(stored).trim().toLowerCase() === IDLE_RECLAIM_NEVER
 }
 
 export function idleReclaimThresholdMs(stored: string): number {
@@ -253,7 +263,8 @@ export function idleReclaimThresholdMs(stored: string): number {
   // means a caller that forgot still reclaims nothing, instead of quietly
   // reclaiming on the 30-minute default the user just switched off.
   if (idleReclaimDisabled(stored)) return Number.POSITIVE_INFINITY
-  const parsed = Number.parseInt(stored, 10)
+  // String(): a JSON number from ui.settings.set must not throw in the sweep.
+  const parsed = Number.parseInt(String(stored), 10)
   const minutes = Number.isFinite(parsed)
     ? Math.max(parsed, IDLE_RECLAIM_MIN_MINUTES)
     : IDLE_RECLAIM_DEFAULT_MINUTES

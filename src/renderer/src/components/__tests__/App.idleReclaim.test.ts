@@ -358,10 +358,17 @@ describe('the timed sweep follows settings changed elsewhere', () => {
     expect(fn).toContain("idleReclaimMinutes.value = settingsGet('agentTeam.idleReclaimMinutes', '30')")
   })
 
-  it('updates the on/off switch from a broadcast, read as makeStickyBool reads it', () => {
+  it('updates the on/off switch from a broadcast, read as at setup', () => {
     const fn = follow()
     expect(fn).toContain("keys.includes('agentTeam.idleReclaim')")
-    expect(fn).toContain("idleReclaimEnabled.value = stored === null ? true : stored === '1'")
+    expect(fn).toContain("idleReclaimEnabled.value = idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true))")
+  })
+
+  // ui.settings.set from a script stores JSON true; makeStickyBool read that as
+  // off and the sweep returned on its second line in every reloaded window.
+  it('reads the switch with idleReclaimSwitchOn, not makeStickyBool', () => {
+    expect(appSource).not.toContain("makeStickyBool('agentTeam.idleReclaim'")
+    expect(appSource).toContain("ref<boolean>(idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true)))")
   })
 })
 

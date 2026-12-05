@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   autoReclaimBlockedBy,
   createReclaimSkipLog,
+  idleReclaimSwitchOn,
   describeReclaimSkip,
   describeProcesses,
   liveWorkHold,
@@ -467,5 +468,27 @@ describe('describeReclaimSkip', () => {
       .toBe('idle-sweep: kept rB — focused; idle 42 min, threshold 15 min')
     expect(describeReclaimSkip('rB', 'never-touched', 0, 30 * 60_000, now))
       .toBe('idle-sweep: kept rB — never-touched; idle never touched, threshold 30 min')
+  })
+})
+
+// The Settings toggle stores '1'/'0'; ui.settings.set from a script or an agent
+// stores JSON. Both must mean the same thing, and a missing value means on.
+describe('idleReclaimSwitchOn', () => {
+  it('reads JSON true and the toggle\'s "1" alike as on, and missing as on', () => {
+    expect(idleReclaimSwitchOn(true)).toBe(true)
+    expect(idleReclaimSwitchOn('1')).toBe(true)
+    expect(idleReclaimSwitchOn(null)).toBe(true)
+    expect(idleReclaimSwitchOn(undefined)).toBe(true)
+  })
+
+  it('reads every spelling of off as off', () => {
+    for (const off of [false, 0, '0', 'false']) expect(idleReclaimSwitchOn(off)).toBe(false)
+  })
+})
+
+describe('a threshold stored as a JSON number', () => {
+  it('is read, not thrown on', () => {
+    expect(idleReclaimThresholdMs(15 as unknown as string)).toBe(15 * 60_000)
+    expect(idleReclaimDisabled(15 as unknown as string)).toBe(false)
   })
 })

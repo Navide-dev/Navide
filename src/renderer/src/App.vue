@@ -180,7 +180,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -1698,17 +1698,20 @@ const confirmBeforeCloseWorkspace = makeStickyBool('agentTeam.confirmCloseWorksp
 // machine, and the pane sitting on it has not been touched in hours. Reclaiming
 // returns it to the same cold-restore placeholder a restart would show, so the
 // conversation is one click away rather than gone.
-const idleReclaimEnabled = makeStickyBool('agentTeam.idleReclaim', true)
+// Read with idleReclaimSwitchOn rather than makeStickyBool: an agent or script
+// writes this key as a JSON boolean, and makeStickyBool reads anything but '1'
+// as off. The Settings toggle still writes '1'/'0'.
+const idleReclaimEnabled = ref<boolean>(idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true)))
+watch(idleReclaimEnabled, (v) => settingsSet('agentTeam.idleReclaim', v ? '1' : '0'))
 const idleReclaimMinutes = makeStickyStr('agentTeam.idleReclaimMinutes', '30')
 // Follow a change made in another window (or written through the backend) live.
 // Both refs are read once at setup, so without this the sweep in every other
 // window kept the switch and the threshold it launched with until a restart.
-// Read the same way makeStickyBool/makeStickyStr do; the echo their watchers
-// write back is the value the cache already holds.
+// Read the same way as at setup; a value the watchers write back reads the same
+// in every window, so the echo settles after one round.
 onUnmounted(onSettingsChanged((keys) => {
   if (keys.includes('agentTeam.idleReclaim')) {
-    const stored = settingsGet<string | null>('agentTeam.idleReclaim', null)
-    idleReclaimEnabled.value = stored === null ? true : stored === '1'
+    idleReclaimEnabled.value = idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true))
   }
   if (keys.includes('agentTeam.idleReclaimMinutes')) {
     idleReclaimMinutes.value = settingsGet('agentTeam.idleReclaimMinutes', '30')
