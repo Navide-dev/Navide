@@ -50,8 +50,8 @@ def test_floor_value() -> None:
 async def test_resize_below_floor_is_clamped(rows: int) -> None:
     handle = _RecordingHandle()
     session = _session_with(handle)
-    session.terminals.resize("t1", 23, rows)
-    assert handle.sizes == [(MIN_PTY_ROWS, 23)]
+    session.terminals.resize("t1", 40, rows)
+    assert handle.sizes == [(MIN_PTY_ROWS, 40)]
 
 
 @pytest.mark.asyncio
@@ -68,10 +68,10 @@ async def test_resize_at_normal_height_is_untouched() -> None:
 async def test_force_redraw_jitter_never_drops_below_floor(rows: int) -> None:
     handle = _RecordingHandle()
     session = _session_with(handle)
-    session.terminals.force_redraw("t1", 23, rows)
+    session.terminals.force_redraw("t1", 40, rows)
     # Still two different sizes (that is what raises SIGWINCH), both >= floor,
     # and the PTY is left at the floor.
-    assert handle.sizes == [(11, 23), (10, 23)]
+    assert handle.sizes == [(11, 40), (10, 40)]
 
 
 @pytest.mark.asyncio
@@ -88,7 +88,7 @@ async def test_spawn_plan_applies_floor(tmp_path, rows: int, expected: int) -> N
     session = app.Session(SimpleNamespace())  # type: ignore[arg-type]
     plan = session.terminals._plan_spawn(
         pane_id="p1", agent_key=None, command=[sys.executable], cwd=str(tmp_path),
-        cols=23, rows=rows, env=None, env_remove=None, metadata=None,
+        cols=40, rows=rows, env=None, env_remove=None, metadata=None,
         output_log_file="", spawn_command=None,
     )
     assert plan.rows == expected

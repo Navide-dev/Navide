@@ -62,9 +62,9 @@ describe('createResizeController — minimum rows', () => {
   }
 
   it.each([1, 4, 9])('a %i-row container sends the floor to the backend and sizes xterm to match', async (rows) => {
-    await fitTo(23, rows)
-    expect(resizes).toEqual([[23, MIN_PTY_ROWS]])
-    expect([term.cols, term.rows]).toEqual([23, MIN_PTY_ROWS])
+    await fitTo(40, rows)
+    expect(resizes).toEqual([[40, MIN_PTY_ROWS]])
+    expect([term.cols, term.rows]).toEqual([40, MIN_PTY_ROWS])
   })
 
   it('a normal height is untouched', async () => {
@@ -76,20 +76,20 @@ describe('createResizeController — minimum rows', () => {
   })
 
   it('FitAddon.fit() is floored too (the spawn path)', () => {
-    proposed = { cols: 23, rows: 4 }
+    proposed = { cols: 40, rows: 4 }
     fit.fit()
     expect(term.rows).toBe(MIN_PTY_ROWS)
   })
 
   it('a too-short container clips xterm bottom-aligned, and lets go once tall enough', async () => {
-    await fitTo(23, 4)
+    await fitTo(40, 4)
     expect(host.dataset.rowsClipped).toBe('1')
     expect(host.style.overflow).toBe('hidden')
     expect(host.style.display).toBe('flex')
     expect(host.style.flexDirection).toBe('column')
     expect(host.style.justifyContent).toBe('flex-end')
 
-    await fitTo(23, 20)
+    await fitTo(40, 20)
     expect(host.dataset.rowsClipped).toBeUndefined()
     expect(host.style.overflow).toBe('')
     expect(host.style.display).toBe('')

@@ -13,31 +13,54 @@ type ResizeRequest = (sessionId: string, cols: number, rows: number) => Promise<
 // backend applies the same floor (terminals.MIN_PTY_ROWS).
 export const MIN_PTY_ROWS = 10
 
-// Keep every fit at or above MIN_PTY_ROWS. Patched on the addon instance
-// because FitAddon.fit() calls this.proposeDimensions() too, so the floor
-// reaches every path that sizes xterm: applyFit, the reconciler, the spawn's
-// fit, and the fresh-spawn refit. xterm and the PTY therefore always agree on
-// the row count; a container shorter than the floor clips xterm instead, laid
-// out bottom-aligned so the rows a CLI is writing at (its prompt, the cursor)
-// stay in view.
-function floorFitRows(fit: FitAddon): void {
+// Fewest columns xterm (and so the PTY) is ever given. The row threshold above
+// moves with width: in a narrow pane Claude Code's prompt and status lines wrap
+// and eat rows, so 10 rows is only known to be enough from 23 columns up (23 x 9
+// is measured fine). 24 is that width plus one column of margin. The backend
+// applies the same floor (terminals.MIN_PTY_COLS).
+export const MIN_PTY_COLS = 24
+
+function setFlag(host: HTMLElement, key: 'rowsClipped' | 'colsClipped', on: boolean): void {
+  if (on) host.dataset[key] = '1'
+  else delete host.dataset[key]
+}
+
+// Keep every fit at or above MIN_PTY_ROWS x MIN_PTY_COLS. Patched on the addon
+// instance because FitAddon.fit() calls this.proposeDimensions() too, so the
+// floor reaches every path that sizes xterm: applyFit, the reconciler, the
+// spawn's fit, and the fresh-spawn refit. xterm and the PTY therefore always
+// agree on the size; a container smaller than the floor clips xterm instead.
+// Too short: laid out bottom-aligned, so the rows a CLI is writing at (its
+// prompt, the cursor) stay in view. Too narrow: xterm keeps its left edge, so
+// only the right side is cut off and the prompt marker stays visible.
+//
+// The host is the element xterm was opened in (.xterm-host in TerminalPane,
+// .ai-cli-xterm-host in AiCliTerminal). Neither has a :style or v-show binding,
+// so Vue never rewrites these inline styles; TerminalPane does bind :class,
+// which replaces className on every patch, so a class toggled from here would
+// be dropped. Inline styles plus data attributes are what survive.
+function floorFitDims(fit: FitAddon): void {
   const original = fit.proposeDimensions
   if (typeof original !== 'function') return
   const propose = original.bind(fit)
   fit.proposeDimensions = () => {
     const dims = propose()
-    if (!dims || !Number.isFinite(dims.rows)) return dims
+    if (!dims || !Number.isFinite(dims.rows) || !Number.isFinite(dims.cols)) return dims
     const host = (fit as any)._terminal?.element?.parentElement as HTMLElement | undefined
-    const clipped = dims.rows < MIN_PTY_ROWS
-    if (host && (host.dataset.rowsClipped === '1') !== clipped) {
-      if (clipped) host.dataset.rowsClipped = '1'
-      else delete host.dataset.rowsClipped
-      host.style.overflow = clipped ? 'hidden' : ''
-      host.style.display = clipped ? 'flex' : ''
-      host.style.flexDirection = clipped ? 'column' : ''
-      host.style.justifyContent = clipped ? 'flex-end' : ''
+    const clipRows = dims.rows < MIN_PTY_ROWS
+    const clipCols = dims.cols < MIN_PTY_COLS
+    if (host && ((host.dataset.rowsClipped === '1') !== clipRows || (host.dataset.colsClipped === '1') !== clipCols)) {
+      setFlag(host, 'rowsClipped', clipRows)
+      setFlag(host, 'colsClipped', clipCols)
+      host.style.overflow = clipRows || clipCols ? 'hidden' : ''
+      host.style.display = clipRows ? 'flex' : ''
+      host.style.flexDirection = clipRows ? 'column' : ''
+      host.style.justifyContent = clipRows ? 'flex-end' : ''
     }
-    return clipped ? { cols: dims.cols, rows: MIN_PTY_ROWS } : dims
+    return {
+      cols: Math.max(dims.cols, MIN_PTY_COLS),
+      rows: Math.max(dims.rows, MIN_PTY_ROWS),
+    }
   }
 }
 
@@ -49,7 +72,7 @@ export interface ResizeController {
   readonly ackedRows: number
   /** Cap cols at a fixed width; null lifts the cap. See colsCap below. */
   setColsCap(cap: number | null): void
-  /** Apply the active cap to a proposed column count. */
+  /** Apply the active cap to a proposed column count, then the MIN_PTY_COLS floor. */
   capCols(cols: number): number
   attachObserver(el: HTMLElement): void
   dispose(): void
@@ -69,7 +92,7 @@ export function createResizeController(
   getPendingSpawn: () => boolean,
   onCreateWhenMeasurable: () => void,
 ): ResizeController {
-  floorFitRows(fit)
+  floorFitDims(fit)
   // How long the container must be quiet before we fit + send resize.
   // Also the quiet-gap gate in armResizeRedraw.
   const RESIZE_QUIET_MS = 250
@@ -117,8 +140,12 @@ export function createResizeController(
     colsCap = cap !== null && cap > 0 ? cap : null
   }
 
+  // The floor comes after the cap: a cap taken from a pane that was narrower
+  // than MIN_PTY_COLS must not take the PTY below it. Every caller that turns
+  // proposeDimensions() into a size goes through here, so this is the final
+  // column count for xterm and the backend alike.
   function capCols(cols: number): number {
-    return colsCap === null ? cols : Math.min(cols, colsCap)
+    return Math.max(MIN_PTY_COLS, colsCap === null ? cols : Math.min(cols, colsCap))
   }
 
   function sendResize(cols: number, rows: number): Promise<boolean> {
