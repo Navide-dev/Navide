@@ -217,6 +217,20 @@ export function createReclaimSkipLog() {
   }
 }
 
+/** Whether a kept pane is worth a ledger entry: it has been quiet past the
+ *  threshold (or never touched) and something else is still keeping it.
+ *  too-recent and not-idle are a pane in use — every busy pane flips through
+ *  them each turn, and logging them would bury the entries that matter. */
+export function reclaimSkipWorthLogging(
+  reason: ReclaimBlock,
+  lastTouchedAt: number,
+  thresholdMs: number,
+  now: number,
+): boolean {
+  if (reason === 'too-recent' || reason === 'not-idle') return false
+  return lastTouchedAt === 0 || now - lastTouchedAt >= thresholdMs
+}
+
 /** "rB kept — focused; idle 42 min, threshold 15 min" for a reclaim.skipped
  *  entry. Names, reasons and times only: no screen or draft text. */
 export function describeReclaimSkip(

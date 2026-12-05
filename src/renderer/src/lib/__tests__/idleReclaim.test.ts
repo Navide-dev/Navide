@@ -3,6 +3,7 @@ import {
   autoReclaimBlockedBy,
   createReclaimSkipLog,
   idleReclaimSwitchOn,
+  reclaimSkipWorthLogging,
   describeReclaimSkip,
   describeProcesses,
   liveWorkHold,
@@ -490,5 +491,24 @@ describe('a threshold stored as a JSON number', () => {
   it('is read, not thrown on', () => {
     expect(idleReclaimThresholdMs(15 as unknown as string)).toBe(15 * 60_000)
     expect(idleReclaimDisabled(15 as unknown as string)).toBe(false)
+  })
+})
+
+// Only a pane quiet past the threshold yet still kept is worth an entry; a pane
+// in use flips through too-recent / not-idle / focused every turn.
+describe('reclaimSkipWorthLogging', () => {
+  const now = 100 * 60_000
+  const threshold = 15 * 60_000
+
+  it('logs a pane past the threshold, or never touched, kept for another reason', () => {
+    expect(reclaimSkipWorthLogging('focused', now - 20 * 60_000, threshold, now)).toBe(true)
+    expect(reclaimSkipWorthLogging('has-queued-messages', now - threshold, threshold, now)).toBe(true)
+    expect(reclaimSkipWorthLogging('never-touched', 0, threshold, now)).toBe(true)
+  })
+
+  it('does not log a pane in use', () => {
+    expect(reclaimSkipWorthLogging('too-recent', now - 5 * 60_000, threshold, now)).toBe(false)
+    expect(reclaimSkipWorthLogging('not-idle', now - 40 * 60_000, threshold, now)).toBe(false)
+    expect(reclaimSkipWorthLogging('focused', now - 5 * 60_000, threshold, now)).toBe(false)
   })
 })
