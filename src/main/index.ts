@@ -20,7 +20,7 @@ import {
 } from './backend'
 import { answerWindowChallenge, backendChangedTargets, backendInfoFor } from './backendIpc'
 import { abandonPendingBackends } from './backend-pending'
-import { pluginBackendTmpDir, prepareBackendTmpDir } from './backend-tmpdir'
+import { extractionDirTracker, pluginBackendTmpDir, prepareBackendTmpDir } from './backend-tmpdir'
 import { installApplicationMenu, type AppMenuHooks, type ClosedWindowMenuEntry, type RecentMenuEntry } from './menu'
 import { planReopen } from './reopen-closed-window'
 import { AI_CLI_PROFILES } from '../shared/aiCliProfiles'
@@ -1370,8 +1370,8 @@ async function preflightCandidateBackend(
     approvedEvents: [],
     approvedBridgePorts: [],
   }
-  // Same temp directory as the plugin's views get, never swept here: those
-  // views may be running while a new version is checked.
+  // Same temp directory as the plugin's views get, and the same tracker, so
+  // neither sweeps the other's running child.
   const tmpDir = app.isPackaged ? pluginBackendTmpDir(backendDataDir(process.env), launch.pluginId) : null
   const preparedTmpDir = tmpDir ? prepareBackendTmpDir(tmpDir, false) : null
   const supervisor = new PluginBackendSupervisor(launch, {
@@ -1379,6 +1379,7 @@ async function preflightCandidateBackend(
       ? { ...createPluginBackendChildEnvironment(), TMPDIR: preparedTmpDir, TMP: preparedTmpDir, TEMP: preparedTmpDir }
       : createPluginBackendChildEnvironment(),
     beforeSpawn: () => verifyCurrentInstalledBackendTrust(launch),
+    ...(preparedTmpDir ? { onChildSpawn: () => extractionDirTracker(preparedTmpDir).beforeSpawn() } : {}),
   })
   try {
     await supervisor.start()
