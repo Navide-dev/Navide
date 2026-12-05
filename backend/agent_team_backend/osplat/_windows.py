@@ -889,6 +889,21 @@ class WindowsTerminalHandle:
             self._callback = None
             self._paused = True
 
+    def stall_state(self) -> dict[str, object]:
+        """The reader's state, for terminals' output stall probe (read-only)."""
+        with self._lock:
+            state: dict[str, object] = {
+                "queued": self._queued,
+                "chunks": len(self._chunks),
+                "paused": self._paused,
+                "scheduled": self._scheduled,
+                "eof": self._eof,
+                "has_callback": self._callback is not None,
+            }
+        state["pump_alive"] = self._pump is not None and self._pump.is_alive()
+        state["watcher_alive"] = self._watcher is not None and self._watcher.is_alive()
+        return state
+
     def _run_pump(self, pty: Any) -> None:
         """Worker: block on the ConPTY output until EOF, queueing every chunk.
 

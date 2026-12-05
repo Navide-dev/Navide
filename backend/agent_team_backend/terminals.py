@@ -338,6 +338,23 @@ _READER_SUSPEND_WARN_MS = 100
 # input blocked".  Past this bound the reader resumes and the pressure lands on
 # our own output buffer instead (see _BUF_CAP's drop policy).
 _READER_PAUSE_MAX_MS = 1000
+# How long a drain waits for one output frame to reach the window before it
+# stops waiting and drops the rest of that flush.  It does not cancel the send
+# already on the wire (stopping a websocket write half way would tear the
+# frame); it only stops holding the session's next flush behind it, which is
+# what left a pane's screen and log silent for good when a send never
+# returned.  The same bound a broadcast gets per window
+# (app.BROADCAST_SEND_TIMEOUT_S); the connection itself is given up on only
+# at app.SEND_BYTES_TIMEOUT_S.
+_DRAIN_PIECE_TIMEOUT_S = 10.0
+# The output stall probe (_probe_output_stalls): how often it looks; how long
+# a session must have printed nothing; and how much later than its last
+# output its CLI must have been seen working (hook or conversation log) — a
+# turn's own end lands a moment after the frame that shows it, so an idle
+# pane never reads as stalled.
+_STALL_PROBE_INTERVAL_S = 30.0
+_STALL_SILENT_S = 60.0
+_STALL_ACTIVITY_MARGIN_S = 10.0
 # Output buffered per session before the OOM guard kicks in.  With no drain in
 # flight it forces an immediate flush; with one already stalled on the WS it
 # drops the OLDEST chunks instead, so memory stays bounded while the reader
@@ -555,9 +572,23 @@ class TerminalService:
         self,
         emit: EventSink,
         token_event_sink: TokenEventSink | None = None,
+        *,
+        activity_at: Callable[[str], float | None] | None = None,
     ) -> None:
         self._sessions: dict[str, TerminalSession] = {}
         self._emit = emit
+        # When a pane's CLI was last seen working through its hooks or its
+        # conversation log (time.monotonic), for the output stall probe only.
+        self._activity_at = activity_at
+        # Output frames a drain stopped waiting for (_emit_frame): still on
+        # their way out, held here so the loop does not drop them mid-send.
+        self._stray_sends: set[asyncio.Task[None]] = set()
+        # Output stall probe state: when each session last produced output
+        # (time.monotonic), the sessions it has reported stalled (-> that last
+        # output), and its pending timer.
+        self._last_output_at: dict[str, float] = {}
+        self._stalled: dict[str, float] = {}
+        self._stall_probe: asyncio.TimerHandle | None = None
         self._token_event_sink = token_event_sink
         self._loop = asyncio.get_event_loop()
         # The crash-recovery registry lives in the data dir this service was
@@ -844,6 +875,8 @@ class TerminalService:
             if log_fp is not None:
                 _register_live_log(session.id, output_log_file)
             handle.start_reading(self._loop, lambda: self._on_readable(session))
+            self._last_output_at[session.id] = time.monotonic()
+            self._arm_stall_probe()
         except BaseException:
             if session is not None:
                 self._sessions.pop(session.id, None)
@@ -1271,12 +1304,13 @@ class TerminalService:
         #    this is one await even under a CLI that never stops printing.
         task = self._drain_tasks.get(session.id)
         if task is not None:
-            try:
-                await asyncio.shield(task)
-            except Exception as err:  # noqa: BLE001
+            # wait(), not shield(): _close cancels a drain, and a cancelled
+            # one must end this wait rather than cancel the resize with it.
+            await asyncio.wait({task})
+            if not task.cancelled() and task.exception() is not None:
                 log.warning(
                     "resize barrier: in-flight drain for session %s failed: %s",
-                    session.id, err,
+                    session.id, task.exception(),
                 )
             if session.closed:
                 self._out_buf_bytes.pop(session.id, None)
@@ -1292,6 +1326,7 @@ class TerminalService:
                 break
             if not chunk:
                 break
+            self._note_output(session)
             self._out_buffers.setdefault(session.id, []).append(chunk)
             self._out_buf_bytes[session.id] = (
                 self._out_buf_bytes.get(session.id, 0) + len(chunk)
@@ -1309,9 +1344,44 @@ class TerminalService:
         if not chunks:
             return
         combined = b"".join(chunks)
-        for piece in self._split_chunks(combined):
-            await self._emit(self._build_output_frame(session, piece))
+        await self._emit_pieces(session, combined)
         self._mirror_flush_to_log(session, combined)
+
+    async def _emit_pieces(self, session: TerminalSession, combined: bytes) -> None:
+        """Send one flush's payload in pieces, giving up on the rest of it when
+        a piece is not taken within _DRAIN_PIECE_TIMEOUT_S."""
+        pieces = self._split_chunks(combined)
+        for i, piece in enumerate(pieces):
+            if await self._emit_frame(session, piece):
+                continue
+            log.warning(
+                "pty output drain stalled session=%s agent=%s waited=%.0fs "
+                "dropped=%d bytes (window not taking output)",
+                session.id, session.agent_key, _DRAIN_PIECE_TIMEOUT_S,
+                sum(len(p) for p in pieces[i + 1:]),
+            )
+            return
+
+    async def _emit_frame(self, session: TerminalSession, piece: bytes) -> bool:
+        """Send one output frame; False when the window has not taken it
+        within _DRAIN_PIECE_TIMEOUT_S.  The send is left running then, not
+        cancelled (see _DRAIN_PIECE_TIMEOUT_S), and kept in _stray_sends."""
+        send = self._loop.create_task(self._emit(self._build_output_frame(session, piece)))
+        try:
+            done, _ = await asyncio.wait({send}, timeout=_DRAIN_PIECE_TIMEOUT_S)
+        finally:
+            if not send.done():
+                self._stray_sends.add(send)
+                send.add_done_callback(self._stray_send_done)
+        if not done:
+            return False
+        send.result()  # an emit that raised raises here, as a direct await did
+        return True
+
+    def _stray_send_done(self, task: asyncio.Task[None]) -> None:
+        self._stray_sends.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.warning("late pty output send failed: %s", task.exception())
 
     def interrupt(self, session_id: str) -> None:
         session = self._require(session_id)
@@ -1986,6 +2056,7 @@ class TerminalService:
         """Buffer one drained batch of raw bytes and schedule (or force) a
         flush. No decoding here — bytes ship verbatim in binary frames and the
         frontend's streaming decoder handles chunk-split multi-byte chars."""
+        self._note_output(session)
         buf = self._out_buffers.setdefault(session.id, [])
         buf.append(chunk)
         window = self._recent_chunks.setdefault(session.id, deque(maxlen=512))
@@ -2027,6 +2098,74 @@ class TerminalService:
                 session,
             )
             self._out_handles[session.id] = handle
+
+    def _note_output(self, session: TerminalSession) -> None:
+        """The PTY produced output: the stall probe's clock, and the end of a
+        stall it reported."""
+        now = time.monotonic()
+        self._last_output_at[session.id] = now
+        last = self._stalled.pop(session.id, None)
+        if last is not None:
+            log.warning(
+                "pty output recovered session=%s agent=%s after=%.0fs",
+                session.id, session.agent_key, now - last,
+            )
+
+    def _arm_stall_probe(self) -> None:
+        if self._stall_probe is None:
+            self._stall_probe = self._loop.call_later(
+                _STALL_PROBE_INTERVAL_S, self._probe_output_stalls
+            )
+
+    def _probe_output_stalls(self) -> None:
+        """Log a session whose PTY has gone silent while its CLI keeps working.
+
+        Read-only: it changes nothing about the session, only records where
+        the output stopped — the backend's flush state and, where the handle
+        offers one, its reader's — so a silent pane can be told apart as
+        stuck here or upstream of the PTY. Once per episode: the next output
+        logs its recovery (_note_output)."""
+        self._stall_probe = None
+        now = time.monotonic()
+        for session in list(self._sessions.values()):
+            if session.closed or session.id in self._stalled:
+                continue
+            last = self._last_output_at.get(session.id)
+            if last is None or now - last < _STALL_SILENT_S:
+                continue
+            try:
+                active = self._activity_at(session.pane_id) if self._activity_at else None
+            except Exception:  # noqa: BLE001 — a diagnostic never breaks the loop
+                active = None
+            if active is None or active - last < _STALL_ACTIVITY_MARGIN_S:
+                continue
+            self._stalled[session.id] = last
+            log.warning(
+                "pty output stalled session=%s agent=%s pane=%s silent=%.0fs "
+                "cli_active_ago=%.0fs %s",
+                session.id, session.agent_key, session.pane_id, now - last,
+                now - active, self._stall_state(session),
+            )
+        if self._sessions:
+            self._arm_stall_probe()
+
+    def _stall_state(self, session: TerminalSession) -> str:
+        barrier = self._resize_barriers.get(session.id)
+        fields: dict[str, object] = {
+            "draining": session.id in self._drain_tasks,
+            "barrier_locked": bool(barrier is not None and barrier.locked()),
+            "flush_timer": session.id in self._out_handles,
+            "out_buf_bytes": self._out_buf_bytes.get(session.id, 0),
+            "input_pending": len(self._in_buffers.get(session.id) or b""),
+            "stray_sends": len(self._stray_sends),
+        }
+        handle_state = getattr(session.handle, "stall_state", None)
+        if callable(handle_state):
+            try:
+                fields.update(handle_state())
+            except Exception as err:  # noqa: BLE001
+                fields["handle_state_error"] = repr(err)
+        return " ".join(f"{key}={value}" for key, value in fields.items())
 
     def _window_bytes(self, session_id: str, *, now: float | None = None) -> int:
         """Bytes read from this PTY within the last _FAST_PATH_WINDOW_S,
@@ -2102,22 +2241,25 @@ class TerminalService:
             except (ValueError, OSError) as err:
                 log.warning("re-add reader for session %s failed: %s", session.id, err)
 
+        def _forget_pause_timer() -> None:
+            # Only this drain's own: after _close cancels a drain, the drain
+            # _close starts for the last output may already hold the slot.
+            if self._pause_timers.get(session.id) is pause_timer:
+                del self._pause_timers[session.id]
+
         def _resume_early() -> None:
-            self._pause_timers.pop(session.id, None)
+            _forget_pause_timer()
             _resume_reader()
 
-        self._pause_timers[session.id] = self._loop.call_later(
-            _READER_PAUSE_MAX_MS / 1000, _resume_early
-        )
+        pause_timer = self._loop.call_later(_READER_PAUSE_MAX_MS / 1000, _resume_early)
+        self._pause_timers[session.id] = pause_timer
 
         async def _drain() -> None:
             try:
-                for piece in self._split_chunks(combined):
-                    await self._emit(self._build_output_frame(session, piece))
+                await self._emit_pieces(session, combined)
             finally:
-                timer = self._pause_timers.pop(session.id, None)
-                if timer is not None:
-                    timer.cancel()
+                pause_timer.cancel()
+                _forget_pause_timer()
                 # Nothing is read from the PTY for this whole span, so a long
                 # one is the backpressure path reaching the CLI.
                 held_until = resumed_at if resumed_at is not None else self._loop.time()
@@ -2128,7 +2270,8 @@ class TerminalService:
                         session.id, session.agent_key, held_ms, len(combined),
                     )
                 _resume_reader()
-                self._drain_tasks.pop(session.id, None)
+                if self._drain_tasks.get(session.id) is asyncio.current_task():
+                    del self._drain_tasks[session.id]
                 if session.closed:
                     # _close ran mid-drain: the fd is gone (its number may
                     # already be reused), so no further pause/resume — drop
@@ -2257,6 +2400,15 @@ class TerminalService:
         if timer:
             timer.cancel()
         self._resize_barriers.pop(session.id, None)
+        # A drain still waiting on the window would hold this last flush
+        # behind it — for good, when the window stopped taking output, and
+        # its task with it. Cancel it: the frame it has on the wire still
+        # goes out (_emit_frame), what it had not sent yet is dropped.
+        drain = self._drain_tasks.pop(session.id, None)
+        if drain is not None:
+            drain.cancel()
+        self._last_output_at.pop(session.id, None)
+        self._stalled.pop(session.id, None)
         self._flush_output(session)
         # The transport ships raw bytes, so nothing is ever held back there —
         # but the log-mirror decoder may still hold a final chunk that ended
