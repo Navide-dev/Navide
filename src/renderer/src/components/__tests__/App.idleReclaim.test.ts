@@ -343,3 +343,24 @@ describe('automatic reclaims and background work', () => {
     expect(fn).not.toContain('autoReclaimIdlePane')
   })
 })
+
+// Each window reads the switch and the threshold once at setup. A change made in
+// another window (or written through the backend) reaches this one only as a
+// settings broadcast; without following it, this window's sweep kept judging
+// panes against the value it launched with — 30 minutes after the user picked 15.
+describe('the timed sweep follows settings changed elsewhere', () => {
+  const follow = () => block("const idleReclaimMinutes = makeStickyStr('agentTeam.idleReclaimMinutes'", '// Settings → Resource limits')
+
+  it('updates the threshold from a broadcast', () => {
+    const fn = follow()
+    expect(fn).toContain('onSettingsChanged(')
+    expect(fn).toContain("keys.includes('agentTeam.idleReclaimMinutes')")
+    expect(fn).toContain("idleReclaimMinutes.value = settingsGet('agentTeam.idleReclaimMinutes', '30')")
+  })
+
+  it('updates the on/off switch from a broadcast, read as makeStickyBool reads it', () => {
+    const fn = follow()
+    expect(fn).toContain("keys.includes('agentTeam.idleReclaim')")
+    expect(fn).toContain("idleReclaimEnabled.value = stored === null ? true : stored === '1'")
+  })
+})
