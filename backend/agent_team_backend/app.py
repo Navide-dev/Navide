@@ -437,6 +437,18 @@ _SESSIONS: set["Session"] = set()
 #: holding up the other windows and the caller; its ws ping closes it if it is
 #: really gone.
 BROADCAST_SEND_TIMEOUT_S = 10.0
+#: Longest one terminal-output frame may wait to go out on a window's socket,
+#: send lock and socket together, before that connection is given up on:
+#: marked dead and closed, so the window reconnects and reattaches its panes.
+#: That costs the window a reconnect, so it is kept far above anything a loaded
+#: but working window shows — the longest reader holds logged under load are a
+#: few seconds — and six times the bound after which a terminal drain merely
+#: stops waiting for a frame (terminals._DRAIN_PIECE_TIMEOUT_S, equal to
+#: BROADCAST_SEND_TIMEOUT_S). Only a socket that took nothing for a full minute
+#: reaches it.
+SEND_BYTES_TIMEOUT_S = 60.0
+#: Closes of connections given up on by send_bytes, held until they finish.
+_STALL_CLOSES: set["asyncio.Task[None]"] = set()
 #: Broadcasts allowed in flight at once. Past it a broadcast is delivered in
 #: the caller's own task, as before this existed, so a flood of events cannot
 #: grow without bound.
@@ -955,17 +967,44 @@ class Session:
             return
         started = time.monotonic()
         try:
-            async with self._send_lock:
-                acquired = time.monotonic()
-                # Re-check under the lock — same disconnect swarm as send_json.
-                if self.dead:
-                    return
-                await self.websocket.send_bytes(data)
+            async with asyncio.timeout(SEND_BYTES_TIMEOUT_S):
+                async with self._send_lock:
+                    acquired = time.monotonic()
+                    # Re-check under the lock — same disconnect swarm as send_json.
+                    if self.dead:
+                        return
+                    await self.websocket.send_bytes(data)
             self._note_send_timing(started, acquired, time.monotonic())
+        except TimeoutError:
+            self._give_up_stalled(time.monotonic() - started)
         except (RuntimeError, WebSocketDisconnect, ClientDisconnected) as err:
             self.dead = True
             _SESSIONS.discard(self)
             log.debug("ws peer gone (%s); marking session %#x dead", type(err).__name__, id(self))
+
+    def _give_up_stalled(self, waited: float) -> None:
+        """A terminal frame waited SEND_BYTES_TIMEOUT_S: the connection is not
+        taking output. Mark it dead like a peer that went away, and close it so
+        the window notices and reconnects instead of sitting on a socket the
+        backend no longer writes to."""
+        if self.dead:
+            return
+        self.dead = True
+        _SESSIONS.discard(self)
+        log.warning(
+            "ws send stalled %.0fs; closing session %#x so its window reconnects",
+            waited, id(self),
+        )
+        task = asyncio.get_running_loop().create_task(self._close_stalled())
+        _STALL_CLOSES.add(task)
+        task.add_done_callback(_STALL_CLOSES.discard)
+
+    async def _close_stalled(self) -> None:
+        # Bounded: the close frame goes out on the same socket that stalled.
+        try:
+            await asyncio.wait_for(self.websocket.close(code=1011), 5.0)
+        except Exception as err:  # noqa: BLE001 — best effort; ws ping is the fallback
+            log.debug("close of stalled session %#x failed: %r", id(self), err)
 
     def _note_send_timing(self, started: float, acquired: float, done: float) -> None:
         """Split a slow send into lock contention vs transport backpressure.
@@ -1359,7 +1398,7 @@ def get_terminals() -> TerminalService:
     TerminalService.__init__ binds to the running event loop."""
     global _TERMINALS
     if _TERMINALS is None:
-        _TERMINALS = TerminalService(emit=_active_emit)
+        _TERMINALS = TerminalService(emit=_active_emit, activity_at=_pane_cli_activity_at)
     return _TERMINALS
 
 
@@ -1814,6 +1853,17 @@ def _note_turn_end_gap(key: str, source: str, now: float) -> None:
         log.log(level, "turn end for %s: %s first, %s %.2fs later", key, first[0], source, gap)
         return
     _turn_end_first[key] = (source, now)
+
+
+def _pane_cli_activity_at(pane_id: str) -> float | None:
+    """When the pane's CLI was last seen working through its hooks or its
+    conversation log (time.monotonic), else None. For terminals' output stall
+    probe: a pane that prints nothing while this keeps moving has a PTY
+    stream that stopped somewhere."""
+    entry = _pane_activity.get(_current_pane_id(pane_id))
+    if entry is None or entry.get("source") not in ("hook", "log"):
+        return None
+    return float(entry["ts_monotonic"])
 
 
 def _record_pane_activity(

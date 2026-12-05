@@ -295,8 +295,12 @@ async def test_close_mid_drain_never_touches_the_fd_again():
     closed_at = len(handle.calls)
 
     emit.gate.set()
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
+    # A few loop turns: the drain's send runs as a task of its own (bounded
+    # by _DRAIN_PIECE_TIMEOUT_S), not as a direct await.
+    for _ in range(20):
+        if session.id not in svc._drain_tasks:
+            break
+        await asyncio.sleep(0)
     assert session.id not in svc._drain_tasks
     assert handle.calls[closed_at:] == []
     assert session.id not in svc._out_buffers
