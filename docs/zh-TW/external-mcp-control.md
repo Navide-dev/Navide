@@ -453,7 +453,7 @@ watcher 兜底，以 `source: "watcher"` 且無歸屬的形式記錄。因此 `p
 | Tool | 參數 | 功能 |
 |---|---|---|
 | `cli_usage` | `agent=""` | 各家 CLI 還剩多少額度，以 Navide 追蹤到的為準。把工作交給別的分格之前值得先看：`cli_send` 對一個方案已經耗盡的 CLI 一樣會照排不誤，訊息送到了、只是換對方在那裡失敗。`agent` 可把答案縮到單一廠商鍵（`claude`、`codex`……），就是 `cli_whoami` 回報的那個 `agent_key`；留空則回傳所有被追蹤的廠商。回傳 `{ok, providers, accounts, enabled, intervalSec}`，有過濾時再加上 `agent`：`providers` 是廠商鍵對應它當下的快照，`accounts` 是廠商鍵對應該廠商的各帳號快照（僅限 Navide 會追蹤多組登入的廠商），以帳號 slot 為鍵。這些數字是各廠商自己的，原樣呈現，Navide 既不重算也不加註，所以請讀該廠商實際給的欄位，不要預期所有廠商同一種形狀。`enabled: false` 代表額度輪詢被關掉了，這裡的東西只是最後一次讀到的值。完全沒有條目的廠商，是 Navide 讀不到它的額度 —— 這跟「這家還有額度」不是同一句話 |
-| `cli_failover_state` | `agent=""` | Navide 額度用完自動切換目前的狀態：對用完額度的 CLI 帳號正在做什麼、還能做什麼。唯讀 —— 不刷新、不切換、不確認，也不讀任何憑證。`agent` 可把答案縮到單一廠商鍵。回傳 `{ok, policy, auditDegraded, capabilities, budget, unreconciled, incidents, transactions, recentIncidents, recentTransactions}`，有過濾時再加上 `agent`。`policy` 是 `off` / `notify` / `auto`；`budget` 依帳號池計算**自動**切換已用幾次（`{used, limit, windowSec, minGapSec, nextAllowedAt}`），手動切換不算在內；列在 `unreconciled` 的廠商在使用者於 Navide 處理那次做到一半的切換之前，任何切換都會被拒。各列只傳指名的欄位：帳號以 slot id 表示，live 登入的身分與指紋、錯誤原文、從分格輸出擷取的證據一律不回傳 |
+| `cli_failover_state` | `agent=""` | Navide 額度用完自動切換目前的狀態：對用完額度的 CLI 帳號正在做什麼、還能做什麼。唯讀 —— 不刷新、不切換、不確認，也不讀任何憑證。`agent` 可把答案縮到單一廠商鍵。回傳 `{ok, policy, auditDegraded, capabilities, budget, unreconciled, incidents, transactions, recentIncidents, recentTransactions}`，有過濾時再加上 `agent`。`policy` 是 `off` / `notify` / `auto`；`budget` 依帳號池列出**自動**切換（`{used, minGapSec, nextAllowedAt}`，`used` 是最近 `minGapSec` 秒內的次數）——不限次數，只要求兩次之間的最短間隔——手動切換不算在內；列在 `unreconciled` 的廠商在使用者於 Navide 處理那次做到一半的切換之前，任何切換都會被拒。各列只傳指名的欄位：帳號以 slot id 表示，live 登入的身分與指紋、錯誤原文、從分格輸出擷取的證據一律不回傳 |
 | `cli_accounts_list` | `agent=""` | Navide 保存的 CLI 帳號，以及每家 CLI 目前用哪一個 —— 就是 Settings → Accounts 列出的那些帳號，只從 Navide 的帳號設定檔讀取。回傳 `{ok, accounts, active, defaultNames, paneDefaults, panes}`，有過濾時再加上 `agent`：`accounts` 是每個新增過的帳號 `{id, agentKey, name, scope?, createdAt}`；`active` 是廠商對應目前使用的帳號，`"__default__"` 代表內建的 Default 列；`defaultNames` 是 Default 列的自訂名稱；`paneDefaults` 是新分格釘選的帳號（與 `active` 不同時才有）；`panes` 是有帳號的廠商每個開著的本機分格 `{paneId, name, address, agentKey, profileId, runsOn}`，標出它目前實際用的帳號（`runsOn` 與 `cli_get_status` 的 `account` 相同，為 `"account-dir"` 或 `"live"`）。`name` 是使用者幫帳號取的名稱；Navide 自動登記的帳號會用登入的 email 當名稱，所以名稱可能是 email。不含是否已登入：那得讀取憑證本身（claude 是 Keychain），這個工具永遠不讀。唯讀 每一列帶 `authKind`，API key 帳號為 `"api-key"`；金鑰本身絕不回傳。 |
 | `cli_account_sign_in` | `agent`、`profile_id`、`reason`、`mode="isolated"` | 開啟 Navide 本來就有的某個 CLI 帳號登入流程 —— 就是 Settings → Accounts 會開的那個登入分格，在呼叫者的視窗裡執行 CLI 自己的登入指令 —— 使用者只需在瀏覽器完成。使用者在主視窗的確認框按同意之前，什麼都不會開；確認框預設停在「取消」，列出廠商、帳號（名稱；Navide 自動登記的帳號名稱就是它的 email，所以可能顯示 email）、提出要求的分格、登入分格會開在哪個 workspace（就是呼叫者的 workspace），以及 agent 給的 `reason`（必填，超過 300 字截斷，有截斷時確認框會註明），標明由 agent 提供，不可見字元會顯示出來。工具呼叫被取消或逾時、或視窗和後端斷線時，還開著的確認框會以 `confirm-timeout` 關閉，不開任何分格。使用者拒絕、在期限前沒回答（比視窗的等待時間早一個一般 UI 動作的等待時間）、已有別的 agent 的登入在等確認，或視窗在這段期間離開呼叫者的 workspace，都不會開任何分格，分別回傳 `declined`、`confirm-timeout`、`busy`、`wrong-workspace` 或 `workspace-changed`。`mode` 為 `isolated` 時，停用中的帳號在它自己的私有 home 登入；為 `folder` 時，claude 帳號在它自己的設定資料夾登入。目前使用中的帳號、內建 Default，以及登入時會取代 live 憑證的廠商，一律以 `needs-user` 拒絕；不會切換帳號。只限 CLI 分格呼叫。回傳 `{ok, status: "started", agent, profile_id, mode, login_pane_id}` 或 `{ok: false, error, error_code}`。不回傳任何 token、代碼或網址，登入分格印出的內容其他分格也讀不到：它不寫 log、`cli_read_log` 拒絕讀取、`cli_get_status` 不帶它的文字、聊天室也不能連接到它。`ui_invoke` 對 `ui.accounts.*` 一律以 `ui_dedicated_tool` 拒絕 API key 帳號沒有登入流程，會回 `api-key-account` 拒絕。 |
 | `cli_account_switch` | `agent`、`profile_id`、`reason`、`pane_id?` | 直接把某個 CLI 切換到它的另一個帳號（`profile_id` 用 `cli_accounts_list` 列出的值，內建 Default 用 `__default__`），不需要使用者確認（0.2.42）。走的是主視窗自己的切換，和在 Settings → Accounts 按一下相同；改變的是該 CLI 的 **live 登入**，所有沒有固定帳號的分格都跑在它上面：claude 是熱切換（不重啟任何分格，執行中的分格從下一個請求起改用新帳號），其他 CLI 會用新登入重開分格；跑在帳號自己資料夾裡的 claude 分格不受影響。**`pane_id`**（只限 claude）改成只動那一個分格，和帳號徽章的「只換這個分格」相同：它會在 `profile_id` 自己的資料夾裡接著原本的對話重新開啟，live 登入和其他分格都不變（`switched-pane`；拒絕時回 `unknown-pane`、`unsupported`、`needs-user`）。正在工作的分格（不論在哪個 Navide 視窗）不會被中斷：使用者手動切換時會先詢問的情況，這裡改成立刻回 `queued` 與 `waiting`（還在等幾個分格），等那些分格閒置後自動完成；所以移動呼叫者自己的分格一律是 `queued`，在這一輪結束後才換。同一個 CLI（或同一個分格）有較新的要求時，取代排隊中的舊要求；排隊期間帳號被其他方式換過，排隊的切換就取消。`reason` 必填（超過 300 字截斷）。切換後主視窗會跳出非模態通知，列出發起的分格、帳號和理由（不可見字元會顯示出來）；每一筆要求都會在 Settings → Accounts 最下方的帳號切換紀錄保存 90 天。Navide 拒絕的切換只回 `refused` 與它的 `code`（例如 `SWITCH_RATE_LIMITED`、`LIVE_DRIFT`）。只限 CLI 分格呼叫。回傳 `{ok, status: "switched" \| "switched-signed-out" \| "switched-pane" \| "queued", agent, profile_id, from, to, request_id}`（`from`、`to` 是顯示名稱：別名或帳號名稱；Navide 自動登記的帳號名稱就是它的 email）或 `{ok: false, error, error_code}`。不回傳任何憑證或 token。`ui_invoke` 對 `ui.accounts.*` 一律以 `ui_dedicated_tool` 拒絕。API key 帳號會回 `api-key-account` 拒絕：只有使用者能決定花這筆錢。 |
@@ -578,7 +578,7 @@ Stage 是從這張圖推導出來的：Slot 節點依（沿 `main`、`branch`、
 | `pipeline_resume` | `workspace_path` | 把被 Abort 或中斷的那一輪，從它停下來的地方接著跑 —— 這是 `pipeline_abort` 的另一半。記錄中的執行會從最後一個完成的 Stage 之後接續，並 Spawn 該 Stage 的分格，所以**這會開 CLI 分格並消耗它們的額度**；但已經做出來的進度會保留下來：相對於 `pipeline_reset` 與 `pipeline_restart`，這是回到一輪執行裡的非破壞性作法。恢復時是對著它當初啟動時的那個 Pipeline 進行，若作用中的 Pipeline 已經換過會先換回來；而如果那個樣板已經不在，或它的 Stage 數已經到不了記錄中的索引，恢復會停下來並說明原因，而不是拿一個不相干的 Stage 去跑這一輪的任務。在 Gate 上被 Abort 的那一輪，恢復後會回到等待同一個 Gate，`pipeline_gate` 決定之前不會 Spawn 任何分格；如果那個 Gate 已經不在這個 Pipeline 裡，就照一般方式恢復。回傳 `{ok, result, error}`，`result` 帶 `{workspacePath, state, stageIndex, stages}`；`ok` 為 false 代表什麼都沒恢復 —— 沒有記錄中的執行，或已經有一輪在跑 |
 | `pipeline_reset` | `workspace_path` | **有破壞性，而且範圍比名字聽起來大。** `pipeline_abort` 是暫停編排、讓分格活著等你恢復；Reset 則是把這個 Workspace 裡的**每一個** 分格都拆掉 —— Pipeline 開的**和**使用者或其他 Agent 手動開的都一樣 —— 並把記錄中那一輪的狀態設回 idle。只有狀態會變：這一輪的任務、Stage、Log 檔與執行目錄都保留為歷史，但 `pipeline_status` 不再把它報成進行中，也不會再提供恢復。之後沒有恢復可言，也沒有復原。先讀 `pipeline_status` 看這一輪跑到哪、用 `cli_list_targets` 看有哪些分格即將被關掉；如果只是想停下這一輪，`pipeline_abort` 會保住這些工作。回傳 `{ok, result, error}`，`result` 帶 `{workspacePath, state, stageIndex}` |
 | `pipeline_restart` | `workspace_path` | **有破壞性，而且會開 CLI 分格並消耗它們的額度。** 把目前這一輪整個丟掉 —— Pipeline 開的分格全部關閉、記錄的進度全部作廢 —— 然後用同一段任務、同一個 Pipeline 從第一個 Stage 重跑，所以已經跑完的那些 Stage 是付過錢又再跑一次。沒有復原。任務先取自記錄中的執行、其次才是畫面上的任務欄位，兩者都沒有的 Workspace 會被拒絕；已經有一輪在 `running` 時也會被拒絕（要先 Abort）。先讀 `pipeline_status`：一輪已經跑到第三個 Stage，就是三個 Stage 的工作要重做；如果目的只是越過一個卡住的 Stage，`pipeline_next` 不會浪費已經花掉的部分，`pipeline_restart_from` 則會保留指定節點之前的 Stage。回傳 `{ok, result, error}`，`result` 帶 `{pipelineId, stages, workspacePath, state, stageIndex}` |
-| `pipeline_gate` | `op`、`node_id`、`comment`、`workspace_path` | 讓這一輪正停著等待的 Gate 通過或退回 —— 先讀 `pipeline_status` 的 `gate`（它的 `prompt` 說明要檢查什麼），看過工作成果再決定。`op` 為 `pass`：執行接著跑下一個 Stage，所以**這會開 CLI 分格並消耗它們的額度**。`op` 為 `reject`：沿著該 Gate 的 reject 邊往回走，從它指向的節點起的 Stage 重跑，並把 `comment` 放在它們的 Kickoff 前面，讓 Agent 知道要修什麼；每條 reject 邊有迴圈次數上限（`maxLoops`，1–10，預設 2），用完之後、或 Gate 沒有 reject 邊時，退回會讓這一輪以失敗結束。`node_id` 可省略；有給的話必須是這一輪正在等的那個 Gate，避免決定到不是你讀過的那個。回傳 `{ok, result, error}`，`result` 帶 `{gateId, state, stageIndex}`；`ok` 為 false 代表沒有執行在等 Gate（或不是在等那一個），什麼都沒變。不認得的 `op` 是 `bad_op` |
+| `pipeline_gate` | `op`、`node_id`、`comment`、`workspace_path` | 讓這一輪正停著等待的 Gate 通過或退回 —— 先讀 `pipeline_status` 的 `gate`（它的 `prompt` 說明要檢查什麼），看過工作成果再決定。`op` 為 `pass`：執行接著跑下一個 Stage，所以**這會開 CLI 分格並消耗它們的額度**。`op` 為 `reject`：沿著該 Gate 的 reject 邊往回走，從它指向的節點起的 Stage 重跑，並把 `comment` 放在它們的 Kickoff 前面，讓 Agent 知道要修什麼；每條 reject 邊有迴圈次數上限（`maxLoops`，1 以上，預設 2，最多到使用者在**設定 → 流程**設的上限，預設 100）；同一個 Gate 連續 3 次以相同的 comment 退回時，這一輪會暫停並通知使用者，用完之後、或 Gate 沒有 reject 邊時，退回會讓這一輪以失敗結束。`node_id` 可省略；有給的話必須是這一輪正在等的那個 Gate，避免決定到不是你讀過的那個。回傳 `{ok, result, error}`，`result` 帶 `{gateId, state, stageIndex}`；`ok` 為 false 代表沒有執行在等 Gate（或不是在等那一個），什麼都沒變。不認得的 `op` 是 `bad_op` |
 | `pipeline_restart_from` | `node_id`、`task`、`workspace_path` | 從某個節點、而不是從第一個 Stage，開始一輪新的執行。**這會關掉 Pipeline 的分格、開新的分格並消耗它們的額度。** 該節點所在 Stage 之前的 Stage 不會重跑：沿用它們最後記錄的產出當 Context，和釘選（pin）節點一樣 —— 前面 Stage 的成果沒問題、只有後面需要重做時，比整輪重跑的 `pipeline_restart` 便宜。`node_id` 來自 `pipeline_graph` 的 `get`（或 `pipeline_status` 的 `nodes`）；`task` 預設是記錄中那一輪的任務。已經有一輪在跑（先 Abort）或沒有任務時會被拒絕。回傳 `{ok, result, error}`，`result` 帶 `{workspacePath, state, stageIndex}` |
 
 啟動與中止都是 Renderer 的工作 —— 後端自己的 `pipeline.start` handler 只寫執行
@@ -630,17 +630,17 @@ Renderer 管，所以它們分別走 `ui.pipeline.next`／`.resume`／`.reset`�
 | `role_define` | `upsert`／`rename` | `properties`（選填） | 這個 Role 的 Slot 要顯示的設定表單：一個 `{name, type, label?, description?, default?, options?, required?, displayOptions?}` 清單，`type` 是 `string`、`text`、`template`、`number`、`boolean`、`options` 之一（`options` 需要一個 `{value, label?}` 的 `options` 清單）。`displayOptions` 是 `{show?, hide?}`，把另一個屬性的名稱對應到會顯示或隱藏這一個的值。省略時保留該 Role 既有的 properties；`[]` 會清空。Slot 的值存在 `params` |
 | `role_define` | `reset` | — | 有破壞性：丟掉每一個 Role（自訂的也一樣），放回內建那一組。指著種子組沒有的 Role 的那些 Slot 會被清空，而不是留著懸空的指向，所以 Pipeline 活得下來，但那些 Slot 失去了 Role、必須重新選角。沒有復原 |
 | `pipeline_graph` | `get` | — | 回傳 `{graph, derived, stages}` |
-| `pipeline_graph` | `apply` | `ops` | 一串全有或全無套用的編輯：`add_node`（`node` 為 `{id, kind: slot／gate／trigger／subpipeline, label?, position, slot?, gate?: {prompt?}}`，可用 `after`／`before` 的節點 id 接上 `main` 邊 —— 既有的 `after`→`before` 邊會被取代，也就是把節點插到那條邊上）、`remove_node`（`id`，`reconnect?` 會把上游接到下游）、`update_node`、`move_node`、`add_edge`（`edge` 為 `{id?, from, to, kind?: main／reject／branch／error, maxLoops?, when?}`）、`remove_edge`、`set_gate`（`id`、`prompt?`）、`set_pin`（`id`、`pinned` —— 被釘選的 Slot 之後的執行會跳過並沿用它最後的產出）、`set_retry`（`id`、`retry` 為 `{maxTries, waitMs?}` 或 `null` —— Slot 失敗的一次（Kickoff 沒送到，或 Agent 回報 `---NODE-FAILED---`）會在同一個分格再跑，`maxTries` 總共 1–5 次、`waitMs` 間隔 0–300000，用完才走 error 邊或讓這一輪失敗）與 `set_stage_meta`（`stageId` 加上該層推導出的 Stage 的中繼資料） |
+| `pipeline_graph` | `apply` | `ops` | 一串全有或全無套用的編輯：`add_node`（`node` 為 `{id, kind: slot／gate／trigger／subpipeline, label?, position, slot?, gate?: {prompt?}}`，可用 `after`／`before` 的節點 id 接上 `main` 邊 —— 既有的 `after`→`before` 邊會被取代，也就是把節點插到那條邊上）、`remove_node`（`id`，`reconnect?` 會把上游接到下游）、`update_node`、`move_node`、`add_edge`（`edge` 為 `{id?, from, to, kind?: main／reject／branch／error, maxLoops?, when?}`）、`remove_edge`、`set_gate`（`id`、`prompt?`）、`set_pin`（`id`、`pinned` —— 被釘選的 Slot 之後的執行會跳過並沿用它最後的產出）、`set_retry`（`id`、`retry` 為 `{maxTries, waitMs?}` 或 `null` —— Slot 失敗的一次（Kickoff 沒送到，或 Agent 回報 `---NODE-FAILED---`）會在同一個分格再跑，`maxTries` 總次數與 `waitMs` 間隔各自最多到使用者在**設定 → 流程**設的上限（預設 20 次、1800000 ms），用完才走 error 邊或讓這一輪失敗；同樣的失敗連續 3 次時，這一輪會暫停並通知使用者）與 `set_stage_meta`（`stageId` 加上該層推導出的 Stage 的中繼資料） |
 | `pipeline_graph` | `set` | `graph` | `{version: 1, nodes, edges}`；整張取代 |
 
 **圖的規則。** 寫入的圖必須讓 `main`、`branch`、`error` 邊不成環；唯一允許的迴圈是 `reject` 邊，它必須
-指向上游節點，並帶 `maxLoops` 1–10（預設 2）。被退回的 Gate 會沿著 reject 邊往回走、
+指向上游節點，並帶 `maxLoops` 1 以上（預設 2，最多到**設定 → 流程**的上限，預設 100）。被退回的 Gate 會沿著 reject 邊往回走、
 從那裡最多重跑這麼多次，之後這一輪就失敗。圖裡有 Gate、reject 迴圈或跨層邊的 Pipeline
 無法用 Stage 清單表達，所以 `stage_define` 的 `upsert`、`delete`、`reorder` 對它會以
 `error_code: "graph_nonlinear"` 拒絕 —— 請改用 `pipeline_graph` 編輯。圖仍是線性的
 Pipeline 則照常可用，圖也會跟著更新。
 
-**子 Pipeline。** `subpipeline` 節點（`subpipeline: {pipelineId, task?, wait?: true}`）會執行另一條 Pipeline 並等它完成。這一輪會在節點這裡掛起，它的分格保留不關。子 Pipeline 在同一個 workspace 以一般的一輪執行。子 Pipeline 完成後，它最後幾個步驟的摘要和結構化產出就是這個節點的產出，父 run 接著從下一個 Stage 繼續。`task` 是子 run 的任務，留空時用父 run 的任務，可以使用 `{{task}}`、`{{prev.summary}}`、`{{node.<id>.output}}`。子 run 會繼承父 run 的 Guard taint。子 run 失敗時這個節點就失敗，接著和 Slot 一樣走重試（`set_retry`）或 error 邊。父 run 等待期間，這個 workspace 不能啟動其他一輪：啟動會被拒絕並寫明父 run 的名稱，直到它被 resume 或 reset。中止時，子 run 和父 run 會一起暫停；resume 時先接續子 run，再接續父 run。reset 會把兩者都清掉。跨 Pipeline 的呼叫不能成環：A → B → A 在儲存時就會被拒絕，被指定的 Pipeline 也必須存在。巢狀最多 3 層。子 run 執行期間，`pipeline_status` 會帶 `run_stack`（等待中的父 run）、`parent` 和 `depth`。開著的分格數是各層加總，最多是 3 輪的份量。沒有 subpipeline 節點的圖，行為和以前完全相同。
+**子 Pipeline。** `subpipeline` 節點（`subpipeline: {pipelineId, task?, wait?: true}`）會執行另一條 Pipeline 並等它完成。這一輪會在節點這裡掛起，它的分格保留不關。子 Pipeline 在同一個 workspace 以一般的一輪執行。子 Pipeline 完成後，它最後幾個步驟的摘要和結構化產出就是這個節點的產出，父 run 接著從下一個 Stage 繼續。`task` 是子 run 的任務，留空時用父 run 的任務，可以使用 `{{task}}`、`{{prev.summary}}`、`{{node.<id>.output}}`。子 run 會繼承父 run 的 Guard taint。子 run 失敗時這個節點就失敗，接著和 Slot 一樣走重試（`set_retry`）或 error 邊。父 run 等待期間，這個 workspace 不能啟動其他一輪：啟動會被拒絕並寫明父 run 的名稱，直到它被 resume 或 reset。中止時，子 run 和父 run 會一起暫停；resume 時先接續子 run，再接續父 run。reset 會把兩者都清掉。跨 Pipeline 的呼叫不能成環：A → B → A 在儲存時就會被拒絕，被指定的 Pipeline 也必須存在。巢狀最多到使用者在**設定 → 流程**設的層數（預設 5 層）。子 run 執行期間，`pipeline_status` 會帶 `run_stack`（等待中的父 run）、`parent` 和 `depth`。開著的分格數是各層加總。沒有 subpipeline 節點的圖，行為和以前完全相同。
 
 **branch 邊與 error 邊。** 兩者都從 Slot 出發。`branch` 邊帶 `when`：是字串時，與該 Slot 的
 Agent 獨立一行回報的 `---BRANCH:<code>: <value>---` 比對（不分大小寫；`"default"` 在該 Slot 其他
@@ -682,14 +682,14 @@ Pipeline 的執行則不受影響。`workspace_path` 指的是「要檢查哪個
 WS 訊息）同一個後端排程器，所以在這裡建立的 job 會立刻出現在面板上 —— 每次變更都會廣播
 `scheduler.changed`。job **只在 Navide 執行中觸發**；App 關閉期間錯過的槽，下次啟動時補跑一次
 （`catch_up: "once"`，預設）或直接略過（`"skip"`）。無人值守會燒額度：每個 job 每日最多執行
-`max_runs_per_day` 次（job 自己的 policy 值，沒有就照使用者的設定，預設 24），失敗時退避 30s → 1m → 5m → 15m → 60m。
+`max_runs_per_day` 次（job 自己的 policy 值，沒有就照使用者的設定，預設不限），失敗時退避 30s → 1m → 5m → 15m → 60m。
 這個每日次數，以及下表兩個 agent 執行次數（288 與 300），都由使用者在「設定 → 排程」調整，也可以選不限制；
 `scheduler_list` 的 `limits` 會回報目前的值（不限制時為 `null`）。
 
 | Tool | 參數 | 作用 |
 |---|---|---|
-| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 列出所有 job，包括你不能修改的。每個 job 帶有 `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}` 或 `{kind: "external"}`；agent 建的週期 job 另有 `expires_at`）、`updated_by`、`owner_gone`（建立者分格已關閉）與 `editable`（你能否修改）。`limits` 為 `{agent_enabled_per_owner, agent_enabled_total, agent_enabled, agent_min_every_ms, agent_max_runs_per_day, agent_runs_per_day, agent_runs_today, agent_expire_ms, agent_once_keep_ms, yours_enabled}` |
-| `scheduler_upsert` | `job` | 建立（不帶 `id`）或更新（帶 `id`）job；回 `{ok, job}`，定義不合法時回 `{ok: false, error}`。更新時只需傳要改的欄位：沒傳的欄位保留原值，`policy` 逐鍵合併，有傳 `action` 則整個驗證。`schedule` 是 `{kind: "every", every_ms, anchor_ms?}`、`{kind: "daily", at: "HH:MM", tz}` 、`{kind: "weekly", days: [1..7], at, tz}` 或 `{kind: "once", at_ms}` —— 也接受 `{kind: "once", in_ms}`，存檔時換算成 `at_ms = now + in_ms`（最多早於現在 1 分鐘、最晚 10 年後）。once job 只跑一次，跑完不論結果都會自動停用，所以「一小時後叫醒我」要用 `{kind: "once", in_ms: 3600000}`，不是 `every`；`action` 是 `{kind: "message", workspace, pane_id?, pane_name?, text}`，或 `{kind: "pipeline_start", workspace, pipeline_id | pipeline_name, task}`：後者用和 `pipeline_start` 相同的方式啟動一輪 Pipeline，每次執行都會開 CLI 分格並消耗額度；Pipeline 在儲存 job 時就會檢查（不存在、或名稱對上不只一個時，當下以 `error_code: "pipeline_not_found"` 拒絕），每次執行時再重新解析，排程絕不開視窗，沒有視窗開著該 workspace、Pipeline 找不到或重名、或視窗拒絕啟動時，這一輪記為錯誤（reason `no_window`、`pipeline_not_found` 等），不是略過；`policy` 可省略，為 `{catch_up, max_runs_per_day, timeout_s}`。分格呼叫端省略 `workspace` 時預設為自己的 Workspace，沒指定分格時目標就是呼叫者自己的分格，而且只能指定自己 Workspace 裡的分格。更新只限自己建的 job |
+| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 列出所有 job，包括你不能修改的。每個 job 帶有 `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}` 或 `{kind: "external"}`）、`updated_by`、`owner_gone`（建立者分格已關閉）與 `editable`（你能否修改）。`limits` 為 `{agent_enabled, agent_create_bursts, agent_min_every_ms, max_every_ms, agent_max_runs_per_day, agent_once_keep_ms, yours_enabled}`；`agent_min_every_ms` 與 `max_every_ms` 是使用者目前的設定（`max_every_ms: null` 代表不限） |
+| `scheduler_upsert` | `job` | 建立（不帶 `id`）或更新（帶 `id`）job；回 `{ok, job}`，定義不合法時回 `{ok: false, error}`。更新時只需傳要改的欄位：沒傳的欄位保留原值，`policy` 逐鍵合併，有傳 `action` 則整個驗證。`schedule` 是 `{kind: "every", every_ms, anchor_ms?}`（`every_ms` 至少 60000，最多到「設定 → 排程」的排程週期最長：預設 366 天，使用者可設成不限）、`{kind: "daily", at: "HH:MM", tz}` 、`{kind: "weekly", days: [1..7], at, tz}` 或 `{kind: "once", at_ms}` —— 也接受 `{kind: "once", in_ms}`，存檔時換算成 `at_ms = now + in_ms`（最多早於現在 1 分鐘、最晚 10 年後）。once job 只跑一次，跑完不論結果都會自動停用，所以「一小時後叫醒我」要用 `{kind: "once", in_ms: 3600000}`，不是 `every`；`action` 是 `{kind: "message", workspace, pane_id?, pane_name?, text}`，或 `{kind: "pipeline_start", workspace, pipeline_id | pipeline_name, task}`：後者用和 `pipeline_start` 相同的方式啟動一輪 Pipeline，每次執行都會開 CLI 分格並消耗額度；Pipeline 在儲存 job 時就會檢查（不存在、或名稱對上不只一個時，當下以 `error_code: "pipeline_not_found"` 拒絕），每次執行時再重新解析，排程絕不開視窗，沒有視窗開著該 workspace、Pipeline 找不到或重名、或視窗拒絕啟動時，這一輪記為錯誤（reason `no_window`、`pipeline_not_found` 等），不是略過；`policy` 可省略，為 `{catch_up, max_runs_per_day, timeout_s}`。分格呼叫端省略 `workspace` 時預設為自己的 Workspace，沒指定分格時目標就是呼叫者自己的分格，而且只能指定自己 Workspace 裡的分格。更新只限自己建的 job |
 | `scheduler_remove` | `id` | 刪除自己建的 job 與其執行紀錄 |
 | `scheduler_set_enabled` | `id`、`enabled` | 暫停或恢復；恢復後等下一個槽，不會補跑暫停期間經過的槽。時間已過的 once job 無法恢復，會回 `{ok: false, error}`，請改設新的時間。只限自己建的 job；恢復時計入啟用中的上限 |
 | `scheduler_run_now` | `id` | 立刻執行一次，不等結束就回 `{ok, enqueued}`；會清除失敗退避。只限自己建的 job，這次執行計入 agent 每日總量。沒有視窗開著其 workspace 的 `pipeline_start` job，會在任何東西執行前以 `error_code: "no_window"` 拒絕 —— 請先開啟該 workspace |
@@ -698,7 +698,7 @@ WS 訊息）同一個後端排程器，所以在這裡建立的 job 會立刻出
 每次執行就是 `cli_send(open_target=True)`：被回收成 placeholder 的分格會先被喚醒，
 正在忙的分格照常排隊。`pane_id` 精確指定一個分格；它若已不存在，這次執行記為略過
 `target_gone`，絕不改送到同名的其他分格。其他略過原因 —— `no_window`、`busy`（這個 job
-上一則訊息還在排隊）、`budget`，以及下方說明的 `budget_global` 與 `expired` —— 都不是錯誤，
+上一則訊息還在排隊）、`budget`，以及下方說明的 `runaway` 與 `ended` —— 都不是錯誤，
 也不會觸發退避。
 
 **擁有權。** 每個 job 都記錄建立者（`owner`）與最後修改者（`updated_by`）。在 Navide 視窗建的
@@ -715,15 +715,19 @@ Workspace 裡的分格（否則回 `{ok: false, code: "SCHEDULER_CROSS_WORKSPACE
 
 | 上限 | 數值 | 超過時 |
 |---|---|---|
-| 每個 agent 的啟用中 job | 10 | 再新增或啟用會被拒絕（`limit: "per_owner_enabled"`） |
-| 全體 agent 的啟用中 job | 100 | 再新增或啟用會被拒絕（`limit: "global_enabled"`）；使用者的 job 不計入 |
-| 最短間隔 | `every_ms` ≥ 300000（5 分鐘）；`max_runs_per_day` ≤ 288 | 存檔被拒絕（`limit: "min_every_ms"` 或 `"max_runs_per_day"`） |
-| 全體 agent job 每日執行次數 | 300（以本機日期計） | 排定的時段記為略過 `budget_global`；agent 的 `run_now` 會被拒絕（`limit: "agent_runs_per_day"`），且 `run_now` 也計入總量。刪除 job 不會歸零 |
+| 建立次數暴增 | 同一個 agent 10 分鐘內建立超過 20 個（刪除再重建也算） | 不會拒絕：通知該 agent 的分格，排程面板顯示一天 |
+| 最短間隔 | `every_ms` ≥ 使用者在「設定 → 排程」設定的值（預設 60000，即 1 分鐘） | 存檔被拒絕（`limit: "min_every_ms"`） |
+| 單一 agent job 每日執行次數 | 不限，除非使用者在「設定 → 排程」設定 | 存成更大的 `max_runs_per_day` 會被拒絕（`limit: "max_runs_per_day"`） |
+| 失控偵測 | 10 分鐘內啟動次數達 max(10, 3 × 排定次數) | 只有該 job 暫停 30 分鐘（略過原因 `runaway`），並通知建立者分格；agent 對它的 `run_now` 會被拒絕（`limit: "runaway"`）。其他 job 照常執行 |
+
+不設跨 job 的每日總量：單一 job 出問題，不會讓其他 job 停擺。
 
 超過上限時回 `{ok: false, code: "SCHEDULER_LIMIT", limit, max, used, error}`；`max` 是上下限值
-（`min_every_ms` 時為最小值）。agent 建的週期 job 在擁有者最後一次儲存或啟用、或任何人重新
-啟用的 7 天後自動停用（略過原因 `expired`）；使用者可以設為保留、不再到期。agent 建的 once
-job 跑完 30 天後自動刪除。
+（`min_every_ms` 時為最小值）。job 不會因為時間久了而過期。重複執行的 job（`every`、`daily`、
+`weekly`）可以帶 `schedule.until`（ISO 8601 時間或日期；只寫日期代表當天結束，依 job 的 `tz`
+解讀）；到了這個時間 job 會自動停用，原因記為 `ended`，仍保留在清單裡。更新時沒帶就保留原本的結束
+時間，傳 `null` 則清除。agent 存了沒有結束時間的重複 job，回應會附 `advisory` 提醒，job 照樣建立。
+agent 建的 once job 跑完 30 天後自動刪除。
 
 ### CLI 權限
 
@@ -750,6 +754,26 @@ job 跑完 30 天後自動刪除。
 略過，`yolo: false` 也不代表沒有一家會。單一 CLI 的答案在 `agents[].skipFlag` —— 那是
 該廠商此刻真的會被帶著啟動的旗標，空字串代表不帶。完全沒有略過旗標的廠商（grok、
 opencode、pi）不管開關怎麼設都永遠是空的。
+
+### 設定
+
+| 工具 | 參數 | 用途 |
+|---|---|---|
+| `settings_list` | `category`, `tier`, `query` | 列出 agent 看得到的設定，每項是 `{key, title, category, tier, scope, settings_path, description, type, range, unit, default, value, safer, agent_access}`。c 層設定沒有 `type`、`default`、`value` |
+| `settings_get` | `key` | 跟列表同樣格式的一項，加上最近 3 筆變更（`recent_changes`） |
+| `settings_set` | `key`, `value`, `reason` | 改一項設定。a 層：`{status: "applied", previous, value, change_id}`。b 層：`{status: "needs-user", approval_id, expires_at}`。c 層：`error_code: "settings_human_only"` 並附 `settings_path` |
+| `settings_reset` | `reason`，`key` 或 `change_id` | 改回預設值（`key`），或復原某一筆變更（`change_id`）；分層判斷和 `settings_set` 一樣 |
+| `settings_request_status` | `approval_id`, `wait_s` | b 層變更的進度：`pending`、`completed`（附 `change_id`）、`rejected`、`failed`、`expired` |
+
+agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`），附型別、範圍、預設值與層級；
+沒列的 key 對這些工具來說不存在，所以使用者的設定文件不會被整份改寫。改之前先問使用者：
+`reason` 必填，而且會顯示給使用者看。
+
+- **a 層**：只影響使用者自己的使用體驗、隨時改得回來（卡住程序提醒、測試 worker 上限、資源提醒等）。直接寫入。每個主視窗都會顯示誰把什麼從多少改成多少，附「復原」按鈕；變更記在設定稽核紀錄裡，用 `settings_reset` 帶 `change_id` 也能復原。
+- **b 層**：影響其他分格、成本、安全或外部服務（自動回收、同時執行的 CLI 上限、Navide 外掛上限、排程與 Pipeline 上限、聊天訊息頻率、訊息紀錄保留天數、Guard）。值不會變：主視窗會顯示標示「由 Agent 填寫」的草稿，使用者在那裡確認或拒絕。用 `settings_request_status` 追蹤。
+- **c 層**：信任、配對、金鑰與權限略過（yolo、各 CLI 的覆寫、信任的 SSH 主機與容器、裝置、憑證、App Lock）。任何工具都不能改，也絕不回傳值。要關掉 yolo，用 `cli_permission_settings` 帶 `yolo=false`；其他請用 `ui_invoke` 的 `ui.settings.open` 幫使用者打開設定頁。
+
+有 `safer` 的設定依方向分層：往安全的方向改（降低上限、延長保留天數、打開 Guard）會當成 a 層直接生效，反方向則要使用者確認。只有 CLI 分格可以改設定（否則回 `pane-caller-required`），紀錄才寫得出是哪個分格。請求存在記憶體裡，後端重啟就會清掉。這些工具只處理這台機器的設定。
 
 ## Resources
 

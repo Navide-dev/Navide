@@ -450,6 +450,13 @@ class ProcessTree(Protocol):
         """Every pid below `pid` (children, grandchildren, ...) from one snapshot."""
         ...
 
+    def contains_tree(self, pid: int) -> bool:
+        """Whether a `kill_group` on `pid` already reaches every descendant,
+        including ones started after any snapshot. True for a Windows pane
+        whose child sits in a Job Object; False on POSIX, where a grandchild
+        that called setsid escapes the group and only a fresh snapshot finds it."""
+        ...
+
     def group_of(self, pid: int) -> int:
         """The group id a `kill_group` on this process needs; ProcessLookupError when gone."""
         ...

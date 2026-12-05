@@ -2000,15 +2000,16 @@ class ProjectStore:
         completed, so the resume after the child continues at next_index) and
         the project waits for the child (state "suspended"). Raises ValueError
         when no run is going or the nesting limit is reached."""
-        from .pipeline_graph import MAX_SUBPIPELINE_DEPTH
+        from .pipeline_graph import LIMITS
 
+        max_depth = LIMITS["max_subpipeline_depth"]
         with self._save_lock:
             project = self.load_or_create(workspace_path)
             if project.state != "running":
                 raise ValueError("only a running run can call a sub-pipeline")
-            if len(project.run_stack) + 1 >= MAX_SUBPIPELINE_DEPTH:
+            if max_depth is not None and len(project.run_stack) + 1 >= max_depth:
                 raise ValueError(
-                    f"sub-pipelines nest at most {MAX_SUBPIPELINE_DEPTH} deep; "
+                    f"sub-pipelines nest at most {max_depth} deep; "
                     f"this run is already at depth {len(project.run_stack) + 1}"
                 )
             now = _now_iso()

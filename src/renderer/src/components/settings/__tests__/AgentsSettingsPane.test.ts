@@ -44,6 +44,12 @@ describe('AgentsSettingsPane', () => {
     expect(wrapper.find('[data-testid="agents-empty"]').exists()).toBe(true)
   })
 
+  it('points an empty list at the page that installs agents', async () => {
+    const { wrapper } = mountPane([])
+    await wrapper.find('[data-testid="agents-empty-install"]').trigger('click')
+    expect(wrapper.emitted('go-tab')).toEqual([['cliAgents']])
+  })
+
   it('lists every identity and selects the focused one', () => {
     const { wrapper } = mountPane(undefined, 'b')
     expect(wrapper.findAll('[data-testid="agents-item"]')).toHaveLength(2)

@@ -138,8 +138,10 @@ def _build_curl_command(port_file: str, event_kind: str, endpoint: str = "claude
 
     The Stop hook keeps the response body, because that is where Claude Code
     reads a hook's decision from: an inter-CLI message waiting for this pane
-    comes back as `{"decision": "block", ...}` and becomes the agent's next
-    instruction without ever touching its input box (see `hook_drain`). Nothing
+    comes back as Stop's `additionalContext` (Claude Code 2.1.163+, see
+    `stop_delivery_body`; `{"decision": "block", ...}` before it) and becomes the
+    agent's next instruction without ever touching its input box (see
+    `hook_drain`). Nothing
     to deliver means an empty body, which is exactly "no decision to report".
     Every other event still discards it — their responses are acks, and an
     unrecognized object on a hook's stdout is reported as a hook error.
@@ -298,6 +300,26 @@ def _windows_guard_script(port_file: str) -> Path | None:
         log.warning("could not write the guard hook script %s: %s", script, err)
         return None
     return script
+
+
+#: Claude Code 2.1.163 (changelog): "Stop and SubagentStop hooks can now return
+#: hookSpecificOutput.additionalContext to give Claude feedback and keep the turn
+#: going without being labeled a hook error". Before it a message handed over at
+#: Stop has to go as `decision: block`, which every build since shows as "Stop
+#: hook reported a problem" plus a "stop hook problem" notice — users read each
+#: delivered message as an error (12-04 Windows report). An unknown version
+#: keeps the block: it is the one form every build continues the turn on.
+_STOP_CONTEXT_SINCE = (2, 1, 163)
+
+
+def stop_delivery_body(envelope: str) -> dict[str, Any]:
+    """The Stop hook's answer that hands ``envelope`` to Claude and keeps its
+    turn going: additionalContext where the installed CLI takes it (shown as
+    "Stop hook says:", no error), else the block every build understands."""
+    version = _known_claude_version()
+    if version is not None and version >= _STOP_CONTEXT_SINCE:
+        return {"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": envelope}}
+    return {"decision": "block", "reason": envelope}
 
 
 def _known_claude_version() -> tuple[int, ...] | None:

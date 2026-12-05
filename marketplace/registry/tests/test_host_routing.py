@@ -3,6 +3,7 @@ legacy API host (host_routing.py)."""
 
 from __future__ import annotations
 
+import re
 import urllib.parse
 
 import pytest
@@ -99,6 +100,36 @@ def test_store_serves_package_assets_for_its_pages(store, legacy) -> None:
     # type), it is the route answering, not a host refusal or redirect.
     resp = store.get("/extensions/acme/hello/1.0.0/assets/README.md")
     assert resp.status_code not in (301, 404), resp.text
+
+
+def _download_links(html: str) -> tuple[str, str]:
+    href = re.search(r'<a class="download-link" href="([^"]+)"', html)
+    copy = re.search(r'<code class="download-url" id="copy-download-1" data-copy-text="([^"]+)"', html)
+    assert href and copy, html
+    return href.group(1), copy.group(1)
+
+
+def test_store_detail_download_and_copy_point_at_the_api_host(store, legacy) -> None:
+    _publish(legacy)
+    href, copied = _download_links(store.get("/extensions/acme/hello").text)
+    url = f"https://{LEGACY}{PREFIX}/api/extensions/acme/hello/1.0.0/download"
+    assert href == url
+    assert copied == url
+    # The storefront itself does not serve the API; the API host does.
+    assert store.get(urllib.parse.urlsplit(url).path).status_code == 404
+    assert legacy.get(urllib.parse.urlsplit(url).path).status_code == 200
+
+
+def test_other_host_detail_download_and_copy_point_at_the_api_host(app, legacy) -> None:
+    _publish(legacy)
+    other = _client(app, "http://10.0.0.5")
+    resp = other.get(f"{PREFIX}/extensions/acme/hello")
+    assert resp.status_code == 200
+    href, copied = _download_links(resp.text)
+    url = f"https://{LEGACY}{PREFIX}/api/extensions/acme/hello/1.0.0/download"
+    assert href == url
+    assert copied == url
+    assert legacy.get(urllib.parse.urlsplit(url).path).status_code == 200
 
 
 def test_store_sends_developer_pages_to_the_console(store) -> None:

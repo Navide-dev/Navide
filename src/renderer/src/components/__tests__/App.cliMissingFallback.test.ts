@@ -33,8 +33,9 @@ describe('terminal.exit offers the install for a dock that has no pane', () => {
     expect(noPaneEnd).toBeGreaterThan(noPaneStart)
   })
 
-  it('prompts only when the shell confirmed a probe miss (127 + not_found)', () => {
-    expect(noPane).toContain("ev.exit_code === 127 && ev.startup_probe?.reason === 'not_found'")
+  // shellMissedCli: 127 (cmd.exe 9009) at startup + a degraded not_found probe.
+  it('prompts only when the shell confirmed a probe miss at startup', () => {
+    expect(noPane).toContain('if (shellMissedCli(ev) && agentKey')
   })
 
   it('takes the agent key from the probe, and never prompts for a plain terminal', () => {
@@ -54,11 +55,12 @@ describe('terminal.exit offers the install for a dock that has no pane', () => {
   })
 
   it('reads startup_probe off the event, which the backend puts on terminal.exit', () => {
-    expect(listener).toContain('startup_probe?: { agent_key?: string; reason?: string } | null')
+    expect(listener).toContain('startup_probe?: { agent_key?: string; reason?: string; degraded?: boolean } | null')
+    expect(listener).toContain('uptime_ms?: number | null')
   })
 
   it("leaves the pane's own 127 prompt in place, after the no-pane branch", () => {
-    const paneCheckIdx = listener.indexOf('if (ev.exit_code === 127 && pane.agentKey !== \'terminal\'')
+    const paneCheckIdx = listener.indexOf('if (shellMissedCli(ev) && pane.agentKey !== \'terminal\'')
     expect(paneCheckIdx).toBeGreaterThan(noPaneEnd)
     expect(listener).toContain('promptCliInstall(pane.agentKey, pane.agentLabel, pane.id)')
   })
@@ -67,9 +69,7 @@ describe('terminal.exit offers the install for a dock that has no pane', () => {
   // launch line (a wrapper, a helper in a custom command) — not a CLI that is
   // missing. Only a probe that also missed it makes the 127 a verdict.
   it("asks the pane's 127 for the probe's not_found too, like the no-pane branch", () => {
-    expect(listener).toContain(
-      "if (ev.exit_code === 127 && pane.agentKey !== 'terminal' && ev.startup_probe?.reason === 'not_found') {"
-    )
+    expect(listener).toContain("if (shellMissedCli(ev) && pane.agentKey !== 'terminal') {")
   })
 })
 

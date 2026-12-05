@@ -901,7 +901,7 @@ SPEC = VendorSpec(
     # (no config-home env) — both stay empty. `cursor-agent` is declared as an
     # alternate so a machine still carrying the legacy binary is detected and
     # spawnable instead of being reported as not installed.
-    install_dep=Dep("cursor", "Cursor CLI", "Cursor terminal coding agent CLI", "agent_cli",
+    install_dep=Dep("cursor", "Cursor CLI (Anysphere)", "Cursor terminal coding agent CLI", "agent_cli",
         ["agent", "--version"], r"^(\d+\.\d+\.\d+)",
         alt_commands=("cursor-agent",),
         # Cursor prints a bare version (`2026.08.25-3e8eec8`); a squatter on

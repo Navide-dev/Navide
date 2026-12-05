@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 import pytest
@@ -1139,6 +1140,42 @@ async def test_log_clear_handler_keeps_in_flight_messages(message_log: Any) -> N
     })
     assert session.websocket.sent[0]["payload"] == {"deleted": 1}  # type: ignore[attr-defined]
     assert [r["uid"] for r in message_log.tail()] == ["a:1"]
+
+
+@pytest.mark.asyncio
+async def test_log_retention_settings_round_trip_and_purge_at_once(
+    message_log: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = int(time.time() * 1000)
+    message_log.append([_log_row("old:1", now - 10 * 86_400_000), _log_row("new:1", now)])
+    purged: list[bool] = []
+
+    async def fake_purge() -> int:
+        purged.append(True)
+        return message_log.purge_expired(int(time.time() * 1000))
+
+    monkeypatch.setattr(app, "purge_expired_messages", fake_purge)
+    session = _session()
+    await app.handle_message(session, {"id": "rs1", "type": "agent_msg.log_settings_get", "payload": {}})
+    assert session.websocket.sent[0]["payload"] == {"ok": True, "retention_days": 30}  # type: ignore[attr-defined]
+
+    await app.handle_message(session, {
+        "id": "rs2", "type": "agent_msg.log_settings_set", "payload": {"retention_days": 7},
+    })
+    assert session.websocket.sent[1]["payload"] == {"ok": True, "retention_days": 7}  # type: ignore[attr-defined]
+    await asyncio.sleep(0)
+    assert purged and [r["uid"] for r in message_log.tail()] == ["new:1"]
+
+    await app.handle_message(session, {
+        "id": "rs3", "type": "agent_msg.log_settings_set", "payload": {"retention_days": None},
+    })
+    assert session.websocket.sent[2]["payload"] == {"ok": True, "retention_days": None}  # type: ignore[attr-defined]
+
+    await app.handle_message(session, {
+        "id": "rs4", "type": "agent_msg.log_settings_set", "payload": {"retention_days": 0},
+    })
+    assert session.websocket.sent[3]["error"]["code"] == "BAD_REQUEST"  # type: ignore[attr-defined]
+    assert message_log.retention_days() is None
 
 
 @pytest.mark.asyncio

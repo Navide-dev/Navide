@@ -511,7 +511,7 @@ Watcher がフォールバックとして拾い、`source: "watcher"`、帰属�
 | Tool | パラメータ | 動作 |
 |---|---|---|
 | `cli_usage` | `agent=""` | 各ベンダーの CLI クォータがどれだけ残っているか、Navide が追跡している通りに返します。他の Pane に仕事を渡す前に確認する価値があります: `cli_send` は、プランを使い切った CLI に対しても実行できる CLI に対するのと同じように Task を Queue し、メッセージは届いた上で相手がそこで失敗するだけになります。`cli_open_agent` でどのベンダーを開くか決める前にも同じことが言えます。`agent` は答えを一つのベンダーキー（`claude`、`codex`…）に絞ります — `cli_whoami` が `agent_key` として報告するのと同じキーです。空なら追跡中の全ベンダーが返ります。`{ok, providers, accounts, enabled, intervalSec}` を返し、フィルタしたときは `agent` も付きます: `providers` はベンダーキーから現在の Snapshot への対応、`accounts` は Navide が複数ログインを追跡しているベンダーについて、アカウント Slot をキーとした各アカウントの Snapshot です。数値はベンダー自身のものをそのまま返しており、Navide は再計算も注釈もしないため、すべてが同じ形をしていると期待せず、そのベンダーが実際に返すフィールドを読んでください。`enabled: false` はクォータの polling が切られていることを意味し、ここにあるのは最後に読めた値だけです。エントリがまったく無いベンダーは Navide がクォータを読めないベンダーであり、「クォータが残っている」という主張とは別物です |
-| `cli_failover_state` | `agent=""` | Navide の利用枠自動切り替えの現状：利用枠を使い切った CLI アカウントに対して何をしているか、まだ何ができるか。読み取り専用です — 更新・切り替え・確認は一切行わず、認証情報も読みません。`agent` は答えを一つのベンダーキーに絞ります。`{ok, policy, auditDegraded, capabilities, budget, unreconciled, incidents, transactions, recentIncidents, recentTransactions}` を返し、フィルタしたときは `agent` も付きます。`policy` は `off` / `notify` / `auto`、`budget` はアカウントプールごとの**自動**切り替えの使用回数（`{used, limit, windowSec, minGapSec, nextAllowedAt}`）で、手動の切り替えは数えません。`unreconciled` に載ったベンダーは、途中で止まった切り替えをユーザーが Navide で解決するまで、あらゆる切り替えを拒否します。各行は名前を挙げたフィールドだけを渡します：アカウントは slot id で示し、ライブログインの身元と指紋、エラーの原文、Pane の出力から拾った証拠は返しません |
+| `cli_failover_state` | `agent=""` | Navide の利用枠自動切り替えの現状：利用枠を使い切った CLI アカウントに対して何をしているか、まだ何ができるか。読み取り専用です — 更新・切り替え・確認は一切行わず、認証情報も読みません。`agent` は答えを一つのベンダーキーに絞ります。`{ok, policy, auditDegraded, capabilities, budget, unreconciled, incidents, transactions, recentIncidents, recentTransactions}` を返し、フィルタしたときは `agent` も付きます。`policy` は `off` / `notify` / `auto`、`budget` はアカウントプールごとの**自動**切り替えです（`{used, minGapSec, nextAllowedAt}`。`used` は直近 `minGapSec` 秒以内の回数）。回数の上限はなく、2 回の間の最短間隔だけがあります。手動の切り替えは数えません。`unreconciled` に載ったベンダーは、途中で止まった切り替えをユーザーが Navide で解決するまで、あらゆる切り替えを拒否します。各行は名前を挙げたフィールドだけを渡します：アカウントは slot id で示し、ライブログインの身元と指紋、エラーの原文、Pane の出力から拾った証拠は返しません |
 | `cli_accounts_list` | `agent=""` | Navide が保持する CLI アカウントと、各 CLI が今どれで動いているか — Settings → Accounts に並ぶアカウントを、Navide のアカウントストアだけから読みます。`{ok, accounts, active, defaultNames, paneDefaults, panes}` を返し、フィルタしたときは `agent` も付きます：`accounts` は追加済みの各アカウント `{id, agentKey, name, scope?, createdAt}`、`active` はベンダーごとに使用中のアカウントで `"__default__"` は組み込みの Default 行、`defaultNames` は Default 行に付けた名前、`paneDefaults` は新しい Pane が固定されるアカウント（`active` と異なるときのみ）、`panes` はアカウントを持つベンダーの開いているローカル Pane ごとの `{paneId, name, address, agentKey, profileId, runsOn}` で、今動いているアカウントを示します（`runsOn` は `cli_get_status` の `account` と同じく `"account-dir"` か `"live"`）。`name` はユーザーがアカウントに付けた名前です。Navide が自動で追加したアカウントはサインインしたメールアドレスが名前になるため、名前がメールアドレスのこともあります。サインイン状態は含みません：それには認証情報そのもの（claude は Keychain）を読む必要があり、このツールは決して読みません。読み取り専用 各行に `authKind` があり、API キーアカウントは `"api-key"` です。キー本体が返されることはありません。 |
 | `cli_account_sign_in` | `agent`、`profile_id`、`reason`、`mode="isolated"` | Navide に既にある CLI アカウントのサインインを開きます — Settings → Accounts が開くのと同じサインイン Pane で、呼び出し元のウィンドウで CLI 自身のログインコマンドを実行します — ユーザーはブラウザで完了するだけです。メインウィンドウの確認ダイアログでユーザーが同意するまで何も開きません。ダイアログは「キャンセル」にフォーカスした状態で始まり、ベンダー、アカウント（名前。Navide が自動で追加したアカウントの名前はそのメールアドレスなので、メールアドレスが表示されることもあります）、要求した Pane、サインイン Pane を開くワークスペース（呼び出し元のワークスペース）、エージェントの `reason`（必須、300 文字で切り詰め、切り詰めた場合はダイアログに表示）をエージェントが記入したものとして、不可視文字を見える形で表示します。ツール呼び出しがキャンセルまたはタイムアウトした場合や、ウィンドウがバックエンドとの接続を失った場合、開いている確認は `confirm-timeout` として閉じ、何も開きません。拒否、期限内の無応答（ウィンドウの待ち時間より通常の UI 操作一回分早い）、別のエージェントのサインインが確認待ち、またはその間にウィンドウが呼び出し元のワークスペースを離れた場合は何も開かず、それぞれ `declined`、`confirm-timeout`、`busy`、`wrong-workspace`、`workspace-changed` を返します。`mode` が `isolated` なら待機中のアカウントを専用の home で、`folder` なら claude アカウントを自身の設定フォルダ内でサインインさせます。使用中のアカウント、組み込みの Default、サインイン中にライブの認証情報を置き換えるベンダーは `needs-user` で拒否し、切り替えは一切行いません。CLI Pane からのみ呼べます。`{ok, status: "started", agent, profile_id, mode, login_pane_id}` または `{ok: false, error, error_code}` を返します。トークン・コード・URL は返らず、サインイン Pane の出力は他の Pane から読めません：ログを書かず、`cli_read_log` は拒否し、`cli_get_status` はその文字を含めず、チャットも接続できません。`ui_invoke` は `ui.accounts.*` を `ui_dedicated_tool` で拒否します API キーアカウントにはサインインがなく、`api-key-account` で拒否されます。 |
 | `cli_account_switch` | `agent`、`profile_id`、`reason`、`pane_id?` | CLI を別のアカウントに直接切り替えます（`profile_id` は `cli_accounts_list` が示すもの、組み込みの Default は `__default__`）。ユーザーへの確認はありません（0.2.42）。ウィンドウ自身の切り替え、つまり Settings → Accounts でのクリックと同じもので、変わるのはアカウントに固定されていないすべての Pane が使う CLI の**ライブのログイン**です。claude はホットに切り替わり（Pane は再起動せず、実行中の Pane は次のリクエストから新しいアカウントを使います）、他の CLI は新しいログインで Pane を開き直します。アカウント専用フォルダ内の claude Pane は動きません。**`pane_id`**（claude のみ）を指定すると、バッジの「この Pane だけ切り替え」と同じくその Pane だけを `profile_id` 専用フォルダで会話を続けたまま開き直し、ライブのログインと他の Pane はそのままです（`switched-pane`。拒否は `unknown-pane`、`unsupported`、`needs-user`）。作業中の Pane は、どの Navide ウィンドウにあっても中断されません。ユーザーのクリックなら再起動前に確認する場面では、すぐに `queued` と `waiting`（待っている Pane の数）を返し、それらがアイドルになると自動で完了します。そのため呼び出し元自身の Pane の移動は常に `queued` で、そのターンの後に行われます。同じ CLI（または同じ Pane）への新しい要求は待機中の要求を置き換え、待機中に別の方法でアカウントが変わった場合は取り消されます。`reason` は必須です（300 文字で切り詰め）。切り替え後、ウィンドウに要求元の Pane、アカウント、理由（不可視文字は見える形）を示すモーダルでない通知が出て、すべての要求は Settings → Accounts 下部のアカウント切り替え履歴に 90 日間残ります。Navide が拒否した切り替えは `refused` とその `code`（例：`SWITCH_RATE_LIMITED`、`LIVE_DRIFT`）だけを返します。CLI Pane からのみ呼べます。`{ok, status: "switched" \| "switched-signed-out" \| "switched-pane" \| "queued", agent, profile_id, from, to, request_id}`（`from` と `to` は表示名で、別名またはアカウント名。Navide が自動で追加したアカウントの名前はそのメールアドレスです）または `{ok: false, error, error_code}` を返します。認証情報・トークンは返りません。`ui_invoke` は `ui.accounts.*` を `ui_dedicated_tool` で拒否します。API キーアカウントは `api-key-account` で拒否されます。費用を使うかどうかを選べるのはユーザーだけです。 |
@@ -638,7 +638,7 @@ Trigger をエッジでつないだもの — そして Stage はこのグラフ
 | `pipeline_resume` | `workspace_path` | Abort または中断された実行を、止まったところから続けます — `pipeline_abort` のもう半分です。記録された実行は最後に完了した Stage の次から拾い直され、その Stage の Pane が Spawn されるので**これは CLI Pane を開き、そのクォータを消費します**が、既に得た進捗は保たれます: `pipeline_reset` や `pipeline_restart` と違い、実行に戻る非破壊的な方法です。実行は開始時の Pipeline に対して再開され、Active な Pipeline が変わっていれば戻されます。そのテンプレートが失われていたり、Stage 数が記録されたインデックスに届かなくなっていた場合は、この実行の Task を無関係な Stage で走らせるのではなく、再開を止めて理由を告げます。Gate で止まっている間に Abort された実行は、再開すると同じ Gate の待機に戻り、`pipeline_gate` が決めるまで Pane は Spawn されません。その Gate がもう Pipeline に無ければ通常どおり再開します。`{ok, result, error}` を返し、`result` は `{workspacePath, state, stageIndex, stages}` を運びます。`ok` が false なら何も再開していません — 記録された実行が無いか、既に実行中です |
 | `pipeline_reset` | `workspace_path` | **破壊的であり、名前から想像するより広い範囲に及びます。** オーケストレーションを一時停止して Pane を再開可能なまま残す `pipeline_abort` と違い、Reset は Workspace の**すべての** Pane を壊します — Pipeline が開いたもの**も**、ユーザーや他の Agent が手で開いたものもです — そして記録された実行の状態を idle にします。変わるのは状態だけです: 実行の Task・Stage・ログファイル・実行ディレクトリは履歴として残りますが、`pipeline_status` はそれを進行中と報告しなくなり、再開も提示されません。その後の再開は無く、Undo もありません。実行がどこまで進んだかは `pipeline_status`、これから閉じられる Pane は `cli_list_targets` で読んでください。実行を止めたいだけなら `pipeline_abort` が作業を残します。`{ok, result, error}` を返し、`result` は `{workspacePath, state, stageIndex}` を運びます |
 | `pipeline_restart` | `workspace_path` | **破壊的であり、CLI Pane を開いてそのクォータを消費します。** 現在の実行を捨て — Pipeline が開いた Pane はすべて閉じられ、記録された進捗は破棄されます — 同じ Pipeline を同じ Task で Stage 1 から走らせ直します。つまり既に終わっていた Stage は、支払い済みのうえでもう一度走ります。Undo はありません。Task はまず記録された実行から、次に画面上の Task フィールドから取るため、どちらも無い Workspace は拒否されます。既に `running` の実行がある場合も拒否されます（先に Abort）。まず `pipeline_status` を読んでください: 三つ目の Stage まで進んだ実行は三 Stage 分のやり直しであり、詰まった Stage を越えたいだけなら `pipeline_next` は支払い済みの分を無駄にせず、`pipeline_restart_from` は選んだノードより前の Stage を残します。`{ok, result, error}` を返し、`result` は `{pipelineId, stages, workspacePath, state, stageIndex}` を運びます |
-| `pipeline_gate` | `op`, `node_id`, `comment`, `workspace_path` | 実行が止まって待っている Gate を通過させるか差し戻します — まず `pipeline_status` の `gate`（その `prompt` が何を確認すべきかを述べます）を読み、作業を見てから決めてください。`op` が `pass`: 実行は次の Stage へ続くので、**これは CLI Pane を開き、そのクォータを消費します**。`op` が `reject`: Gate の reject エッジを遡り、その行き先から後の Stage をもう一度走らせ、何を直すべきか Agent に伝わるよう `comment` をそれらの Kickoff の前に置きます。各 reject エッジにはループ回数の上限（`maxLoops`、1〜10、既定 2）があり、使い切った後、または Gate に reject エッジが無い場合、差し戻すと実行は失敗として終わります。`node_id` は任意です。渡す場合は実行が待っている Gate でなければならず、読んだものと違う Gate を決めてしまうことを防ぎます。`{ok, result, error}` を返し、`result` は `{gateId, state, stageIndex}` を運びます。`ok` が false なら Gate を（あるいはその Gate を）待っている実行が無く、何も変わっていません。知らない `op` は `bad_op` です |
+| `pipeline_gate` | `op`, `node_id`, `comment`, `workspace_path` | 実行が止まって待っている Gate を通過させるか差し戻します — まず `pipeline_status` の `gate`（その `prompt` が何を確認すべきかを述べます）を読み、作業を見てから決めてください。`op` が `pass`: 実行は次の Stage へ続くので、**これは CLI Pane を開き、そのクォータを消費します**。`op` が `reject`: Gate の reject エッジを遡り、その行き先から後の Stage をもう一度走らせ、何を直すべきか Agent に伝わるよう `comment` をそれらの Kickoff の前に置きます。各 reject エッジにはループ回数の上限（`maxLoops`、1 以上、既定 2、ユーザーの**設定 → パイプライン**の上限まで、既定 100）があり、同じ Gate を同じ comment で 3 回続けて差し戻すと実行は一時停止してユーザーに通知します。上限を使い切った後、または Gate に reject エッジが無い場合、差し戻すと実行は失敗として終わります。`node_id` は任意です。渡す場合は実行が待っている Gate でなければならず、読んだものと違う Gate を決めてしまうことを防ぎます。`{ok, result, error}` を返し、`result` は `{gateId, state, stageIndex}` を運びます。`ok` が false なら Gate を（あるいはその Gate を）待っている実行が無く、何も変わっていません。知らない `op` は `bad_op` です |
 | `pipeline_restart_from` | `node_id`, `task`, `workspace_path` | Stage 1 ではなく一つのノードから Pipeline の新しい実行を始めます。**これは Pipeline の Pane を閉じ、新しい Pane を開いてそのクォータを消費します。** ノードの Stage より前の Stage は走らせ直さず、最後に記録された出力を Context として再利用します（Pin されたノードと同じ）— 前の Stage の成果は良く、後の Stage だけやり直したいとき、すべてを走らせ直す `pipeline_restart` より安く済みます。`node_id` は `pipeline_graph` の `get`（または `pipeline_status` の `nodes`）から取ります。`task` の既定は記録された実行の Task です。実行が進行中（先に Abort）、または Task が無い場合は拒否されます。`{ok, result, error}` を返し、`result` は `{workspacePath, state, stageIndex}` を運びます |
 
 開始と中止は Renderer の仕事です — Backend 自身の `pipeline.start` handler は実行
@@ -694,18 +694,18 @@ Renderer のものなので、それぞれ `ui.pipeline.next` / `.resume` / `.re
 | `role_define` | `upsert` / `rename` | `properties`（任意） | この Role の Slot が表示する設定フォーム: `{name, type, label?, description?, default?, options?, required?, displayOptions?}` のリストで、`type` は `string`・`text`・`template`・`number`・`boolean`・`options` のいずれか（`options` には `{value, label?}` の `options` リストが必要）。`displayOptions` は `{show?, hide?}` で、別のプロパティ名を、このプロパティを表示または非表示にする値に対応させます。省略すると Role の既存の properties を保ち、`[]` で消します。Slot はその値を `params` に保存します |
 | `role_define` | `reset` | — | 破壊的: 独自のものも含めてすべての Role を捨て、組み込みの集合を戻します。シード集合に無い Role を指名していた Slot は、宙ぶらりんのままではなく空にされるので、Pipeline は生き残りますが、それらの Slot は Role を失い、キャスティングし直しになります。Undo はありません |
 | `pipeline_graph` | `get` | — | `{graph, derived, stages}` を返します |
-| `pipeline_graph` | `apply` | `ops` | 全か無かで適用される編集のリスト: `add_node`（`node` は `{id, kind: slot / gate / trigger / subpipeline, label?, position, slot?, gate?: {prompt?}}`、`after` / `before` のノード id で `main` エッジを張れます — 既存の `after`→`before` エッジは置き換えられ、つまりノードをそのエッジ上に挿入します）、`remove_node`（`id`、`reconnect?` で上流を下流につなぎ直す）、`update_node`、`move_node`、`add_edge`（`edge` は `{id?, from, to, kind?: main / reject / branch / error, maxLoops?, when?}`）、`remove_edge`、`set_gate`（`id`、`prompt?`）、`set_pin`（`id`、`pinned` — Pin された Slot は以降の実行で飛ばされ、最後の出力が再利用されます）、`set_retry`（`id`、`retry` は `{maxTries, waitMs?}` または `null` — Slot の失敗した試行（Kickoff が届かなかった、または Agent が `---NODE-FAILED---` を報告した）は同じ Pane で再実行され、`maxTries` は合計 1〜5 回、`waitMs` は 0〜300000 の間隔で、その後に error エッジか実行の失敗へ進みます）、`set_stage_meta`（`stageId` と、その層が導く Stage のメタデータ） |
+| `pipeline_graph` | `apply` | `ops` | 全か無かで適用される編集のリスト: `add_node`（`node` は `{id, kind: slot / gate / trigger / subpipeline, label?, position, slot?, gate?: {prompt?}}`、`after` / `before` のノード id で `main` エッジを張れます — 既存の `after`→`before` エッジは置き換えられ、つまりノードをそのエッジ上に挿入します）、`remove_node`（`id`、`reconnect?` で上流を下流につなぎ直す）、`update_node`、`move_node`、`add_edge`（`edge` は `{id?, from, to, kind?: main / reject / branch / error, maxLoops?, when?}`）、`remove_edge`、`set_gate`（`id`、`prompt?`）、`set_pin`（`id`、`pinned` — Pin された Slot は以降の実行で飛ばされ、最後の出力が再利用されます）、`set_retry`（`id`、`retry` は `{maxTries, waitMs?}` または `null` — Slot の失敗した試行（Kickoff が届かなかった、または Agent が `---NODE-FAILED---` を報告した）は同じ Pane で再実行され、`maxTries` の合計回数と `waitMs` の間隔はそれぞれユーザーの**設定 → パイプライン**の上限まで（既定 20 回、1800000 ms）で、同じ失敗が 3 回続くと実行は一時停止してユーザーに通知し、それ以外は使い切った後に error エッジか実行の失敗へ進みます）、`set_stage_meta`（`stageId` と、その層が導く Stage のメタデータ） |
 | `pipeline_graph` | `set` | `graph` | `{version: 1, nodes, edges}`。グラフ全体を置き換えます |
 
 **グラフの規則。** グラフの書き込みは `main`・`branch`・`error` エッジに閉路を作ってはいけません。唯一の
-ループは `reject` エッジで、上流のノードを指し、`maxLoops` 1〜10（既定 2）を持つ必要が
+ループは `reject` エッジで、上流のノードを指し、`maxLoops` 1 以上（既定 2、**設定 → パイプライン**の上限まで、既定 100）を持つ必要が
 あります。差し戻された Gate は reject エッジを遡り、そこから最大その回数だけ走らせ直し、
 その後は実行が失敗します。Gate・reject ループ・層をまたぐエッジを持つグラフの Pipeline は
 Stage リストとして表せないため、`stage_define` の `upsert`・`delete`・`reorder` は
 `error_code: "graph_nonlinear"` で拒否されます — `pipeline_graph` で編集してください。
 グラフがまだ線形の Pipeline ではそれらは動作し、グラフも追随します。
 
-**サブ Pipeline。** `subpipeline` ノード（`subpipeline: {pipelineId, task?, wait?: true}`）は別の Pipeline を実行し、その完了を待ちます。実行はこのノードで一時停止し、その Pane は開いたままになります。子 Pipeline は同じ Workspace で通常の実行として動きます。子が完了すると、その最後のステップの要約と構造化出力がこのノードの出力になり、親は次の Stage から再開します。`task` は子のタスクで、空なら親のタスクを使います。`{{task}}`、`{{prev.summary}}`、`{{node.<id>.output}}` を使えます。子は親の実行の Guard taint を引き継ぎます。子が失敗するとこのノードが失敗し、Slot と同じように、その後リトライ（`set_retry`）するか error エッジへ進みます。親が待っている間、その Workspace では他の実行を開始できません。開始は親の名前付きで拒否され、resume か reset するまで続きます。中止すると子と親の両方が一時停止し、resume すると子、次に親の順で続きます。reset すると両方が消えます。Pipeline をまたぐ呼び出しはループにできず（A → B → A は保存時に拒否され、指定した Pipeline は存在しなければなりません）、入れ子は最大 3 実行までです。子の実行中、`pipeline_status` は `run_stack`（待機中の親）、`parent`、`depth` を返します。開いている Pane は各階層の分を合計した数になり、最大で 3 実行分です。subpipeline ノードの無いグラフは、これまでとまったく同じに動きます。
+**サブ Pipeline。** `subpipeline` ノード（`subpipeline: {pipelineId, task?, wait?: true}`）は別の Pipeline を実行し、その完了を待ちます。実行はこのノードで一時停止し、その Pane は開いたままになります。子 Pipeline は同じ Workspace で通常の実行として動きます。子が完了すると、その最後のステップの要約と構造化出力がこのノードの出力になり、親は次の Stage から再開します。`task` は子のタスクで、空なら親のタスクを使います。`{{task}}`、`{{prev.summary}}`、`{{node.<id>.output}}` を使えます。子は親の実行の Guard taint を引き継ぎます。子が失敗するとこのノードが失敗し、Slot と同じように、その後リトライ（`set_retry`）するか error エッジへ進みます。親が待っている間、その Workspace では他の実行を開始できません。開始は親の名前付きで拒否され、resume か reset するまで続きます。中止すると子と親の両方が一時停止し、resume すると子、次に親の順で続きます。reset すると両方が消えます。Pipeline をまたぐ呼び出しはループにできず（A → B → A は保存時に拒否され、指定した Pipeline は存在しなければなりません）、入れ子はユーザーの**設定 → パイプライン**の階層まで（既定 5 実行）です。子の実行中、`pipeline_status` は `run_stack`（待機中の親）、`parent`、`depth` を返します。開いている Pane は各階層の分を合計した数になります。subpipeline ノードの無いグラフは、これまでとまったく同じに動きます。
 
 **branch エッジと error エッジ。** どちらも Slot から出ます。`branch` エッジは `when` を
 持ちます: 文字列なら、その Slot の Agent が独立した行に `---BRANCH:<code>: <value>---` と報告した値と
@@ -756,15 +756,15 @@ CLI Pane への定時メッセージ。この 6 つの Tool は、スケジュ�
 job はすぐにパネルにも表示されます —— 変更のたびに `scheduler.changed` がブロードキャスト
 されます。job は **Navide の実行中にだけ** 発火します。App を閉じていた間に逃したスロットは、
 次回起動時に一度だけ実行される（`catch_up: "once"`、既定）か、破棄されます（`"skip"`）。
-無人実行はクォータを消費します：各 job は 1 日 `max_runs_per_day` 回（job 自身の policy の値、なければユーザーの設定。既定 24）までで、
+無人実行はクォータを消費します：各 job は 1 日 `max_runs_per_day` 回（job 自身の policy の値、なければユーザーの設定。既定は無制限）までで、
 失敗時は 30s → 1m → 5m → 15m → 60m でバックオフします。
 この 1 日の回数と下表の agent の 2 つの実行回数（288 と 300）は、ユーザーが「設定 → スケジュール」で変更でき、無制限にもできます。
 `scheduler_list` の `limits` が現在の値を返します（無制限なら `null`）。
 
 | Tool | パラメータ | 内容 |
 |---|---|---|
-| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 変更できない job も含めてすべてを返します。各 job には `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}`、`{kind: "external"}` のいずれか。agent の定期 job には `expires_at` も付きます）、`updated_by`、`owner_gone`（作成した Pane が閉じられた）、`editable`（変更できるか）が付きます。`limits` は `{agent_enabled_per_owner, agent_enabled_total, agent_enabled, agent_min_every_ms, agent_max_runs_per_day, agent_runs_per_day, agent_runs_today, agent_expire_ms, agent_once_keep_ms, yours_enabled}` |
-| `scheduler_upsert` | `job` | job を作成（`id` なし）または更新（`id` あり）。`{ok, job}` を返し、定義が不正なら `{ok: false, error}`。更新時は変える項目だけを送れば済みます：送らなかった項目は保存済みの値のまま、`policy` はキーごとにマージ、送った `action` は丸ごと検証されます。`schedule` は `{kind: "every", every_ms, anchor_ms?}`、`{kind: "daily", at: "HH:MM", tz}`、`{kind: "weekly", days: [1..7], at, tz}`、`{kind: "once", at_ms}` のいずれか。`{kind: "once", in_ms}` も受け付け、保存時に `at_ms = now + in_ms` に換算します（現在より 1 分以上前、または 10 年より先は不可）。once job は一度だけ実行され、結果にかかわらずその後自動で無効になります。「1 時間後に起こして」は `every` ではなく `{kind: "once", in_ms: 3600000}` です。`action` は `{kind: "message", workspace, pane_id?, pane_name?, text}`、または `{kind: "pipeline_start", workspace, pipeline_id | pipeline_name, task}` です。後者は `pipeline_start` と同じ方法で Pipeline の実行を開始し、実行のたびに CLI Pane を開いてクォータを消費します。Pipeline は job の保存時に確認され（存在しないもの、または名前が複数に一致するものはその時点で `error_code: "pipeline_not_found"` で拒否されます）、実行ごとに改めて解決されます。ウィンドウは決して開きません。Workspace を開いているウィンドウが無い、Pipeline が見つからない・曖昧、またはウィンドウが開始を拒否した場合、その回はスキップではなくエラー（reason `no_window`、`pipeline_not_found` など）になります。`policy` は省略可能な `{catch_up, max_runs_per_day, timeout_s}`。Pane からの呼び出しでは `workspace` の既定は自分の Workspace で、Pane を指定しない action は呼び出し元自身の Pane が対象になります。対象にできるのは自分の Workspace の Pane だけです。更新できるのは自分が作成した job だけです |
+| `scheduler_list` | — | `{ok, jobs, now, limits}` —— 変更できない job も含めてすべてを返します。各 job には `owner`（`{kind: "user"}`、`{kind: "pane", pane_id, pane_name, workspace}`、`{kind: "external"}` のいずれか）、`updated_by`、`owner_gone`（作成した Pane が閉じられた）、`editable`（変更できるか）が付きます。`limits` は `{agent_enabled, agent_create_bursts, agent_min_every_ms, max_every_ms, agent_max_runs_per_day, agent_once_keep_ms, yours_enabled}`。`agent_min_every_ms` と `max_every_ms` はユーザーの現在の設定です（`max_every_ms: null` は上限なし） |
+| `scheduler_upsert` | `job` | job を作成（`id` なし）または更新（`id` あり）。`{ok, job}` を返し、定義が不正なら `{ok: false, error}`。更新時は変える項目だけを送れば済みます：送らなかった項目は保存済みの値のまま、`policy` はキーごとにマージ、送った `action` は丸ごと検証されます。`schedule` は `{kind: "every", every_ms, anchor_ms?}`（`every_ms` は 60000 以上、「設定 → スケジュール」の最長間隔以下。既定は 366 日で、ユーザーは上限なしにもできます）、`{kind: "daily", at: "HH:MM", tz}`、`{kind: "weekly", days: [1..7], at, tz}`、`{kind: "once", at_ms}` のいずれか。`{kind: "once", in_ms}` も受け付け、保存時に `at_ms = now + in_ms` に換算します（現在より 1 分以上前、または 10 年より先は不可）。once job は一度だけ実行され、結果にかかわらずその後自動で無効になります。「1 時間後に起こして」は `every` ではなく `{kind: "once", in_ms: 3600000}` です。`action` は `{kind: "message", workspace, pane_id?, pane_name?, text}`、または `{kind: "pipeline_start", workspace, pipeline_id | pipeline_name, task}` です。後者は `pipeline_start` と同じ方法で Pipeline の実行を開始し、実行のたびに CLI Pane を開いてクォータを消費します。Pipeline は job の保存時に確認され（存在しないもの、または名前が複数に一致するものはその時点で `error_code: "pipeline_not_found"` で拒否されます）、実行ごとに改めて解決されます。ウィンドウは決して開きません。Workspace を開いているウィンドウが無い、Pipeline が見つからない・曖昧、またはウィンドウが開始を拒否した場合、その回はスキップではなくエラー（reason `no_window`、`pipeline_not_found` など）になります。`policy` は省略可能な `{catch_up, max_runs_per_day, timeout_s}`。Pane からの呼び出しでは `workspace` の既定は自分の Workspace で、Pane を指定しない action は呼び出し元自身の Pane が対象になります。対象にできるのは自分の Workspace の Pane だけです。更新できるのは自分が作成した job だけです |
 | `scheduler_remove` | `id` | 自分が作成した job とその実行履歴を削除 |
 | `scheduler_set_enabled` | `id`、`enabled` | 一時停止または再開。再開時は過ぎたスロットを実行せず、次のスロットを待ちます。時刻を過ぎた once job は再開できず `{ok: false, error}` を返すので、新しい時刻を設定してください。自分が作成した job のみ。再開は有効 job の上限に数えられます |
 | `scheduler_run_now` | `id` | 今すぐ一度実行し、終了を待たずに `{ok, enqueued}` を返します。失敗バックオフを解除します。自分が作成した job のみで、この実行は agent の 1 日の合計に数えられます。Workspace を開いているウィンドウが無い `pipeline_start` job は、何も実行されないうちに `error_code: "no_window"` で拒否されます — 先に Workspace を開いてください |
@@ -774,7 +774,7 @@ job はすぐにパネルにも表示されます —— 変更のたびに `sch
 先に開かれ、作業中の Pane には通常どおりキューされます。`pane_id` は 1 つの Pane を固定し、
 その Pane がもう存在しなければ実行は `target_gone` としてスキップされ、同名の別 Pane に
 送られることはありません。その他のスキップ理由 —— `no_window`、`busy`（この job の前回の
-メッセージがまだキューにある）、`budget`、および後述の `budget_global` と `expired` —— は
+メッセージがまだキューにある）、`budget`、および後述の `runaway` と `ended` —— は
 エラーではなく、バックオフも起きません。
 
 **所有権。** 各 job には作成者（`owner`）と最終変更者（`updated_by`）が記録されます。Navide の
@@ -793,15 +793,20 @@ Pane は引き継ぎません。パネルには「自分のものにする」が
 
 | 上限 | 値 | 超えたとき |
 |---|---|---|
-| agent ごとの有効な job | 10 | 追加や有効化は拒否（`limit: "per_owner_enabled"`） |
-| agent 全体の有効な job | 100 | 追加や有効化は拒否（`limit: "global_enabled"`）。ユーザーの job は数えません |
-| 最短間隔 | `every_ms` ≥ 300000（5 分）、`max_runs_per_day` ≤ 288 | 保存は拒否（`limit: "min_every_ms"` または `"max_runs_per_day"`） |
-| agent の job 全体の 1 日の実行回数 | 300（ローカルの日付単位） | 予定のスロットは `budget_global` としてスキップ。agent の `run_now` は拒否され（`limit: "agent_runs_per_day"`）、`run_now` も合計に数えられます。job を削除してもリセットされません |
+| 作成の急増 | 1 つの agent が 10 分間に 20 件を超えて作成（削除して作り直す場合も数えます） | 拒否はしません。その agent の Pane に通知し、スケジュールパネルに 1 日表示します |
+| 最短間隔 | `every_ms` ≥ ユーザーが「設定 → スケジュール」で設定した値（既定は 60000、つまり 1 分） | 保存は拒否（`limit: "min_every_ms"`） |
+| agent の job 1 つの 1 日の実行回数 | ユーザーが「設定 → スケジュール」で設定しない限り無制限 | それより大きい `max_runs_per_day` の保存は拒否（`limit: "max_runs_per_day"`） |
+| 暴走検知 | 10 分間に max(10, 3 × 予定回数) 回以上起動 | その job だけを 30 分保留（スキップ理由 `runaway`）し、作成した Pane に通知。agent によるその job の `run_now` は拒否（`limit: "runaway"`）。他の job はそのまま動きます |
+
+job をまたいだ 1 日の合計はありません。1 つの job の問題で他の job が止まることはありません。
 
 上限を超えると `{ok: false, code: "SCHEDULER_LIMIT", limit, max, used, error}` を返します。
-`max` は境界値です（`min_every_ms` では最小値）。agent の定期 job は、所有者が最後に保存・有効化
-してから、または誰かが再度有効化してから 7 日後に自動で無効になります（スキップ理由 `expired`）。
-ユーザーは期限切れにならないよう保持できます。agent の once job は実行から 30 日後に削除されます。
+`max` は境界値です（`min_every_ms` では最小値）。job が古くなって期限切れになることはありません。
+繰り返し実行する job（`every`、`daily`、`weekly`）には `schedule.until`（ISO 8601 の日時または日付。
+日付だけならその日の終わりで、job の `tz` で解釈）を付けられます。その時刻を過ぎると job は無効になり
+（理由 `ended`）、一覧には残ります。更新時に省略すると既存の終了日時を保持し、`null` で消去します。
+agent が終了日時のない繰り返し job を保存すると、応答に `advisory` が付きます（job は作成されます）。
+agent の once job は実行から 30 日後に削除されます。
 
 ### CLI の権限
 
@@ -833,6 +838,27 @@ Pane は引き継ぎません。パネルには「自分のものにする」が
 しないことを意味しません。CLI ごとの答えは `agents[].skipFlag` — そのベンダーが今まさに
 起動されるときに実際に付くフラグで、空文字列は「付かない」です。バイパスフラグを一切
 持たないベンダー（grok、opencode、pi）は、スイッチがどうであれ常に空です。
+
+### 設定
+
+| ツール | パラメータ | 内容 |
+|---|---|---|
+| `settings_list` | `category`, `tier`, `query` | エージェントが見られる設定の一覧。各項目は `{key, title, category, tier, scope, settings_path, description, type, range, unit, default, value, safer, agent_access}`。tier c の設定には `type`、`default`、`value` がない |
+| `settings_get` | `key` | 一覧と同じ形の 1 件と、直近 3 件の変更（`recent_changes`） |
+| `settings_set` | `key`, `value`, `reason` | 設定を 1 つ変える。tier a：`{status: "applied", previous, value, change_id}`。tier b：`{status: "needs-user", approval_id, expires_at}`。tier c：`error_code: "settings_human_only"` と `settings_path` |
+| `settings_reset` | `reason`、`key` または `change_id` | 既定値に戻す（`key`）か、1 件の変更を元に戻す（`change_id`）。階層の判定は `settings_set` と同じ |
+| `settings_request_status` | `approval_id`, `wait_s` | tier b の変更の状況：`pending`、`completed`（`change_id` 付き）、`rejected`、`failed`、`expired` |
+
+エージェントが触れる設定は、型・範囲・既定値・階層とともに 1 つの登録表
+（`settings_registry.py`）に載っています。載っていないキーはこれらのツールには存在しないので、
+ユーザー設定の文書全体を書き換えることはできません。変える前にユーザーに確認してください。
+`reason` は必須で、ユーザーに表示されます。
+
+- **tier a** — ユーザー自身の使い勝手だけに関わり、すぐ戻せるもの（停止したプロセスの通知、テスト worker の上限、リソースの通知など）。すぐに書き込みます。すべてのメインウィンドウに、誰が何をどの値からどの値に変えたかが「元に戻す」ボタン付きで表示され、変更は設定の監査記録に残ります。`settings_reset` に `change_id` を渡しても元に戻せます。
+- **tier b** — 他のペイン、コスト、セキュリティ、外部サービスに関わるもの（自動回収、同時に動かす CLI の上限、Navide プラグインの上限、スケジューラと Pipeline の上限、チャットのメッセージ頻度、メッセージログの保存期間、Guard）。値は変わりません。メインウィンドウに「エージェントが入力」と示した下書きが表示され、ユーザーがそこで確定か却下を選びます。`settings_request_status` で追ってください。
+- **tier c** — 信頼、ペアリング、鍵、権限のバイパス（yolo、CLI ごとの上書き、信頼済みの SSH ホストとコンテナ、デバイス、認証情報、App Lock）。どのツールも変更できず、値も一切返しません。yolo を切るには `cli_permission_settings` に `yolo=false` を渡します。それ以外は `ui_invoke` の `ui.settings.open` でユーザーのためにページを開いてください。
+
+`safer` を持つ設定は方向で階層が決まります。安全側への変更（上限を下げる、保存期間を延ばす、Guard をオンにする）は tier a としてすぐ反映し、逆方向はユーザーの確認が必要です。変更できるのは CLI ペインだけで（それ以外は `pane-caller-required`）、記録にそのペインが残ります。依頼はメモリ上にあり、バックエンドを再起動すると消えます。これらのツールが扱うのはこのマシンの設定だけです。
 
 ## Resources
 

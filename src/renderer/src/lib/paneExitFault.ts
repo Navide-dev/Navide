@@ -11,17 +11,17 @@ export interface PaneExitFault {
  * same as one the user quit, and nothing recorded the code.
  *
  * A plain terminal's shell is left alone, since its exit code is whatever the
- * user's last command returned. A 127 the spawn probe already explained as a
- * missing CLI has its own install prompt.
+ * user's last command returned. An exit the shell gave for a CLI it could not
+ * find (shellMissedCli: 127, or 9009 from cmd.exe) has its own install prompt.
  */
 export function paneExitFault(
   exitCode: number | null | undefined,
   agentKey: string,
-  probeReason?: string,
+  cliMissing = false,
   now: number = Date.now(),
 ): PaneExitFault | null {
   if (typeof exitCode !== 'number' || exitCode === 0) return null
   if (agentKey === 'terminal') return null
-  if (exitCode === 127 && probeReason === 'not_found') return null
+  if (cliMissing) return null
   return { code: exitCode, at: now }
 }

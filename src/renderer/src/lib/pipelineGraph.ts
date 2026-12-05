@@ -43,14 +43,39 @@
 import type { Stage, StageSlot } from '../data/stages'
 
 export const GRAPH_VERSION = 1
-/** Default and ceiling for a reject edge's loop budget. */
+/** Default for a reject edge's loop budget. */
 export const DEFAULT_MAX_LOOPS = 2
-export const MAX_LOOPS_CEILING = 10
-/** Bounds of a slot node's retry policy (maxTries counts the first try). */
-export const MAX_TRIES_CEILING = 5
-export const MAX_RETRY_WAIT_MS = 300_000
-/** How deep sub-pipelines may nest at run time (the outermost run is depth 1). */
-export const MAX_SUBPIPELINE_DEPTH = 3
+
+/** Ceilings the user sets (Settings → Pipelines), null for no limit: a reject
+ *  edge's maxLoops, a node's retry maxTries (the first try included) and
+ *  waitMs, and how deep sub-pipelines nest at run time (the outermost run is
+ *  depth 1). Mirrors pipeline_graph.DEFAULT_LIMITS. */
+export interface PipelineLimits {
+  max_loops: number | null
+  max_tries: number | null
+  max_retry_wait_ms: number | null
+  max_subpipeline_depth: number | null
+}
+export const DEFAULT_LIMITS: Readonly<PipelineLimits> = {
+  max_loops: 100,
+  max_tries: 20,
+  max_retry_wait_ms: 30 * 60_000,
+  max_subpipeline_depth: 5,
+}
+/** The ceilings in force, kept in step with the backend's (applyPipelineLimits). */
+export const LIMITS: PipelineLimits = { ...DEFAULT_LIMITS }
+
+export function applyPipelineLimits(next: Partial<PipelineLimits> | null | undefined): void {
+  if (next) Object.assign(LIMITS, next)
+}
+
+function over(value: number, ceiling: number | null): boolean {
+  return ceiling !== null && value > ceiling
+}
+
+function range(low: number, ceiling: number | null): string {
+  return ceiling !== null ? `${low}..${ceiling}` : `${low} or more`
+}
 
 export interface GraphPosition {
   x: number
@@ -118,9 +143,9 @@ export interface GraphNode {
 }
 
 export interface RetryPolicy {
-  /** Tries in all, the first one included: 1..MAX_TRIES_CEILING. */
+  /** Tries in all, the first one included: 1..LIMITS.max_tries. */
   maxTries: number
-  /** Wait before each retry: 0..MAX_RETRY_WAIT_MS (default 0). */
+  /** Wait before each retry: 0..LIMITS.max_retry_wait_ms (default 0). */
   waitMs?: number
 }
 
@@ -147,7 +172,7 @@ export interface GraphEdge {
    *  result; 'error' is forward flow taken only when the source slot failed. */
   kind?: GraphEdgeKind
   /** Reject edges only: how many times the loop may be taken in one run.
-   *  Defaults to DEFAULT_MAX_LOOPS; 1..MAX_LOOPS_CEILING. */
+   *  Defaults to DEFAULT_MAX_LOOPS; 1..LIMITS.max_loops. */
   maxLoops?: number
   /** Branch edges only (required there). */
   when?: BranchWhen
@@ -387,11 +412,11 @@ function retryErrors(n: GraphNode): CodedErrors {
   const push = (message: string): void => { errors.push(['retry-config', message]) }
   if (Object.keys(o).some((k) => k !== 'maxTries' && k !== 'waitMs')) push(`node ${n.id}: retry takes only maxTries and waitMs`)
   const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
-  if (!isInt(o.maxTries) || o.maxTries < 1 || o.maxTries > MAX_TRIES_CEILING) {
-    push(`node ${n.id}: retry.maxTries must be an integer 1..${MAX_TRIES_CEILING}`)
+  if (!isInt(o.maxTries) || o.maxTries < 1 || over(o.maxTries, LIMITS.max_tries)) {
+    push(`node ${n.id}: retry.maxTries must be an integer ${range(1, LIMITS.max_tries)}`)
   }
-  if (o.waitMs !== undefined && (!isInt(o.waitMs) || o.waitMs < 0 || o.waitMs > MAX_RETRY_WAIT_MS)) {
-    push(`node ${n.id}: retry.waitMs must be an integer 0..${MAX_RETRY_WAIT_MS}`)
+  if (o.waitMs !== undefined && (!isInt(o.waitMs) || o.waitMs < 0 || over(o.waitMs, LIMITS.max_retry_wait_ms))) {
+    push(`node ${n.id}: retry.waitMs must be an integer ${range(0, LIMITS.max_retry_wait_ms)}`)
   }
   return errors
 }
@@ -607,7 +632,11 @@ export function graphProblems(graph: PipelineGraph): GraphProblem[] {
       add('no-position', `node ${n.id} needs a numeric position`, n.id)
     }
     if (n.retry != null) {
-      for (const [code, m] of retryErrors(n)) add(code, m, n.id, { maxTries: MAX_TRIES_CEILING, maxWaitMs: MAX_RETRY_WAIT_MS })
+      // Either ceiling turned off reads as the wording without an upper bound.
+      const bounded = LIMITS.max_tries !== null && LIMITS.max_retry_wait_ms !== null
+      for (const [code, m] of retryErrors(n)) {
+        add(bounded ? code : 'retry-config-no-max', m, n.id, bounded ? { maxTries: LIMITS.max_tries!, maxWaitMs: LIMITS.max_retry_wait_ms! } : undefined)
+      }
     }
   }
   const edgeIds = new Set<string>()
@@ -630,8 +659,10 @@ export function graphProblems(graph: PipelineGraph): GraphProblem[] {
     if (kind === 'reject') {
       if (nodes.get(e.from)!.kind === 'trigger') add('reject-from-trigger', `reject edge ${e.id} cannot start at a trigger`, e.from)
       const m = e.maxLoops ?? DEFAULT_MAX_LOOPS
-      if (!Number.isInteger(m) || m < 1 || m > MAX_LOOPS_CEILING) {
-        add('max-loops-range', `reject edge ${e.id}: maxLoops must be an integer 1..${MAX_LOOPS_CEILING}`, e.from, { max: MAX_LOOPS_CEILING })
+      if (!Number.isInteger(m) || m < 1 || over(m, LIMITS.max_loops)) {
+        const message = `reject edge ${e.id}: maxLoops must be an integer ${range(1, LIMITS.max_loops)}`
+        if (LIMITS.max_loops === null) add('max-loops-no-max', message, e.from)
+        else add('max-loops-range', message, e.from, { max: LIMITS.max_loops })
       }
     } else if (known) {
       succ.get(e.from)!.push(e.to)

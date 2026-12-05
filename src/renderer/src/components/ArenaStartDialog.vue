@@ -2,21 +2,24 @@
 // Model arena: the "start a comparison" dialog. Collects the task, the lineup
 // and the limits; App.vue does the starting (arena.start, then one pane per
 // candidate) and hands back `busy` / `error`. Two modes: code (experimental,
-// one worktree per model) and answer ("Ask several", one question to 2-4
-// panes, no git; an answerer may be a pane that is already open).
+// one worktree per model) and answer ("Ask several", one question to several
+// panes, no git; an answerer may be a pane that is already open). How many
+// rows a lineup may have is the Settings maximum (useArenaPrefs).
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import type { AgentSpec } from '@navide/plugin-shell'
 import { supportsModel } from '@navide/plugin-shell'
 import { useDialogFocus } from '../composables/useDialogFocus'
+import { useArenaPrefs } from '../composables/useArenaPrefs'
 import {
   ARENA_DEFAULT_BUDGET_USD,
   ARENA_DEFAULT_TIME_LIMIT_MIN,
-  ARENA_MAX_CANDIDATES,
   ARENA_MIN_CANDIDATES,
   ARENA_MODEL_SUGGESTIONS,
   ARENA_ANSWER_DEFAULT_TIME_LIMIT_MIN,
   accountName,
+  arenaCanAdd,
+  arenaCandidateId,
   defaultArenaLineup,
   sharedAccountRows,
   type ArenaAnswerInput,
@@ -165,9 +168,16 @@ const root = ref<HTMLElement | null>(null)
 const taskBox = ref<HTMLTextAreaElement | null>(null)
 useDialogFocus(root, () => taskBox.value)
 
+const { arenaMaxCandidates } = useArenaPrefs()
+const canAdd = computed(() => arenaCanAdd(rowCount.value, arenaMaxCandidates.value))
+/** The lineup label: "2–8" under a maximum, "at least 2" without one. */
+const lineupLabel = (key: 'arena.answer.answerers' | 'arena.start.models'): string => arenaMaxCandidates.value
+  ? t(key, { min: ARENA_MIN_CANDIDATES, max: arenaMaxCandidates.value })
+  : t(`${key}-min`, { min: ARENA_MIN_CANDIDATES })
+
 function addRow(): void {
   const rows = mode.value === 'answer' ? answerers.value : lineup.value
-  if (rows.length >= ARENA_MAX_CANDIDATES) return
+  if (!canAdd.value) return
   const first = specs.value[0]?.agentKey ?? 'claude'
   if (mode.value === 'answer') answerers.value.push({ agent: first, model: '', paneId: '', account: '' })
   else lineup.value.push({ agent: first, model: '' })
@@ -244,9 +254,9 @@ function submit(): void {
         </label>
 
         <div v-if="mode === 'answer'" class="field">
-          <span class="lb">{{ $t('arena.answer.answerers', { min: ARENA_MIN_CANDIDATES, max: ARENA_MAX_CANDIDATES }) }}</span>
+          <span class="lb">{{ lineupLabel('arena.answer.answerers') }}</span>
           <div v-for="(row, i) in answerers" :key="i" class="cand ans" data-testid="arena-answerer-row">
-            <span class="cid">{{ 'ABCD'[i] }}</span>
+            <span class="cid">{{ arenaCandidateId(i) }}</span>
             <select :value="row.paneId" :aria-label="$t('arena.answer.pane')" data-testid="arena-answerer-pane" @change="pickPane(row, ($event.target as HTMLSelectElement).value)">
               <option value="">{{ $t('arena.answer.new-pane') }}</option>
               <option v-for="p in panes" :key="p.id" :value="p.id" :disabled="p.id !== row.paneId && takenPanes.has(p.id)">{{ p.name }}</option>
@@ -291,7 +301,7 @@ function submit(): void {
               <span class="cost">{{ $t('arena.answer.row-estimate', { tokens: (estRow(i)!.input_tokens + estRow(i)!.output_tokens).toLocaleString(), usd: fmtUsd(estRow(i)!.usd) }) }}</span>
             </div>
           </div>
-          <button v-if="answerers.length < ARENA_MAX_CANDIDATES" class="ghost add" @click="addRow">＋ {{ $t('arena.answer.add') }}</button>
+          <button v-if="canAdd" class="ghost add" @click="addRow">＋ {{ $t('arena.answer.add') }}</button>
         </div>
 
         <div v-if="mode === 'code'" class="two">
@@ -306,9 +316,9 @@ function submit(): void {
         </div>
 
         <div v-if="mode === 'code'" class="field">
-          <span class="lb">{{ $t('arena.start.models', { min: ARENA_MIN_CANDIDATES, max: ARENA_MAX_CANDIDATES }) }}</span>
+          <span class="lb">{{ lineupLabel('arena.start.models') }}</span>
           <div v-for="(row, i) in lineup" :key="i" class="cand" data-testid="arena-candidate-row">
-            <span class="cid">{{ 'ABCD'[i] }}</span>
+            <span class="cid">{{ arenaCandidateId(i) }}</span>
             <select v-model="row.agent" :aria-label="$t('arena.start.cli')">
               <option v-for="s in specs" :key="s.agentKey" :value="s.agentKey">{{ s.label }}</option>
             </select>
@@ -325,7 +335,7 @@ function submit(): void {
             </datalist>
             <button class="ghost" :disabled="lineup.length <= ARENA_MIN_CANDIDATES" :aria-label="$t('arena.start.remove')" @click="removeRow(i)">−</button>
           </div>
-          <button v-if="lineup.length < ARENA_MAX_CANDIDATES" class="ghost add" @click="addRow">＋ {{ $t('arena.start.add') }}</button>
+          <button v-if="canAdd" class="ghost add" @click="addRow">＋ {{ $t('arena.start.add') }}</button>
         </div>
 
         <div class="two">

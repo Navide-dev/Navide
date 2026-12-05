@@ -96,10 +96,15 @@ def list_dir(
     rel_path: str = "",
     show_hidden: bool = False,
     mode: str = "display",
+    offset: int = 0,
+    batch: int | None = _MAX_DIR_ENTRIES,
 ) -> dict[str, Any]:
     """List a single directory level (lazy; never recurses).
 
     mode="display":
+        One batch of ``batch`` entries starting at ``offset`` (None: the whole
+        folder). A folder with more answers ``next_offset`` and ``total``, plus
+        ``truncated: True`` for callers that read only the first batch.
         Dirs first, then files, each alphabetical. Dotfiles are excluded unless
         ``show_hidden`` is True — including ``.agent-team``, which is surfaced as a
         normal hidden dir but shows only its user-facing ``plans/``, ``reports/``
@@ -125,6 +130,8 @@ def list_dir(
     root = Path(workspace_path).resolve()
     entries: list[dict[str, Any]] = []
     truncated = False
+    next_offset = 0
+    total = 0
     try:
         if mode == "discovery":
             with os.scandir(target) as it:
@@ -149,9 +156,13 @@ def list_dir(
             # os.scandir() caches is_dir() from the readdir result — no extra stat() per entry.
             with os.scandir(target) as it:
                 scan = sorted(it, key=lambda e: (not e.is_dir(), e.name.lower()))
-            if len(scan) > _MAX_DIR_ENTRIES:
-                scan = scan[:_MAX_DIR_ENTRIES]
+            total = len(scan)
+            start = max(0, int(offset or 0))
+            end = total if batch is None else start + max(1, int(batch))
+            scan = scan[start:end]
+            if end < total:
                 truncated = True
+                next_offset = end
             internal_root = root / PROJECT_DIR_NAME
             for de in scan:
                 name = de.name
@@ -169,6 +180,9 @@ def list_dir(
     }
     if truncated:
         result["truncated"] = True
+    if next_offset:
+        result["next_offset"] = next_offset
+        result["total"] = total
     return result
 
 

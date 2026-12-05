@@ -126,7 +126,7 @@ class _Audit:
     becomes one row with a count, flushed once a minute."""
 
     #: Outcomes that are folded, because anyone can produce them at will.
-    FOLDED = frozenset({"rate-limited", "bad-key", "bad-signature", "bad-csrf", "cross-site", "unknown", "foreign-host", "web-origin", "headers-too-large"})
+    FOLDED = frozenset({"rate-limited", "paused", "bad-key", "bad-signature", "bad-csrf", "cross-site", "unknown", "foreign-host", "web-origin", "headers-too-large"})
 
     def __init__(self, emit: Callable[[list[dict[str, Any]]], None]) -> None:
         self.emit = emit
@@ -176,6 +176,7 @@ class WebhookListener:
         on_audit: Callable[[list[dict[str, Any]]], None],
         loop: asyncio.AbstractEventLoop,
         guard_enabled: Callable[[], bool],
+        on_burst: Callable[[str, int], Awaitable[None]] | None = None,
     ) -> None:
         self._wanted_port = port
         self.port = 0
@@ -184,6 +185,7 @@ class WebhookListener:
         self._accept = accept
         self._main_loop = loop
         self._guard_enabled = guard_enabled
+        self._on_burst = on_burst
         self._triggers: dict[str, dict[str, Any]] = {}
         self._forms: dict[str, dict[str, Any]] = {}
         self._form_secret = secrets.token_bytes(32)
@@ -191,6 +193,10 @@ class WebhookListener:
         self._global = RateLimiter(GLOBAL_PER_MINUTE, 60.0)
         self._failed = RateLimiter(FAILED_PER_MINUTE, 60.0)
         self._per_trigger: dict[str, RateLimiter] = {}
+        self._bursts: dict[str, RateLimiter] = {}
+        #: Flooded triggers, refused here until the snapshot no longer holds
+        #: them (the service disabled them) and the user turns them back on.
+        self._paused: set[str] = set()
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
         self._sock: socket.socket | None = None
@@ -198,6 +204,9 @@ class WebhookListener:
 
     def update(self, triggers: dict[str, dict[str, Any]]) -> None:
         self._triggers = dict(triggers)
+        self._paused &= set(triggers)
+        for trigger_id in set(self._bursts) - set(triggers):
+            del self._bursts[trigger_id]
         self._forms = {t["token_hash"]: t for t in triggers.values() if t["kind"] == "form" and t["token_hash"]}
 
     def _bind(self) -> socket.socket:
@@ -311,11 +320,33 @@ class WebhookListener:
         if retry_after:
             raise _Refused(429, "rate-limited", retry_after, trigger_id)
 
-    def _trigger_limiter(self, trigger: dict[str, Any]) -> RateLimiter:
-        limiter = self._per_trigger.get(trigger["id"])
+    def _limit_trigger(self, trigger: dict[str, Any]) -> None:
+        """A paused trigger is refused, then the trigger's own per-minute limit
+        (0: none). Comes before the body is read, so it costs no memory."""
+        trigger_id = trigger["id"]
+        if trigger_id in self._paused:
+            raise _Refused(503, "paused", trigger_id=trigger_id)
+        if not trigger["per_minute"]:
+            return
+        limiter = self._per_trigger.get(trigger_id)
         if limiter is None or limiter.limit != trigger["per_minute"]:
-            limiter = self._per_trigger[trigger["id"]] = RateLimiter(trigger["per_minute"], 60.0)
-        return limiter
+            limiter = self._per_trigger[trigger_id] = RateLimiter(trigger["per_minute"], 60.0)
+        self._limit(limiter, trigger_id)
+
+    def _count_burst(self, trigger: dict[str, Any]) -> None:
+        """The flood check, only ever for a request that proved itself (its
+        key, its signature or the form's token): turning a trigger off is not
+        something anyone who merely knows its address may do."""
+        trigger_id = trigger["id"]
+        bound = webhook_triggers.burst_bound(trigger["per_minute"])
+        burst = self._bursts.get(trigger_id)
+        if burst is None or burst.limit != bound:
+            burst = self._bursts[trigger_id] = RateLimiter(bound, webhook_triggers.BURST_WINDOW_S)
+        if burst.allow():
+            self._paused.add(trigger_id)
+            if self._on_burst is not None:
+                asyncio.run_coroutine_threadsafe(self._on_burst(trigger_id, bound), self._main_loop)
+            raise _Refused(503, "paused", trigger_id=trigger_id)
 
     @staticmethod
     def _bearer(value: str) -> str:
@@ -348,7 +379,12 @@ class WebhookListener:
             raise _Refused(404, "bad-key", trigger_id=trigger_id)
         if not self._guard_enabled():
             raise _Refused(503, "guard-off", trigger_id=trigger_id)
-        self._limit(self._trigger_limiter(trigger), trigger_id)
+        # The key matched: this caller counts toward the flood check, even
+        # when the per-minute limit then holds it back.
+        if trigger_id in self._paused:
+            raise _Refused(503, "paused", trigger_id=trigger_id)
+        self._count_burst(trigger)
+        self._limit_trigger(trigger)
         length = headers.get("content-length", "")
         if length.isdigit() and int(length) > MAX_BODY:
             raise _Refused(413, "too-large", trigger_id=trigger_id)
@@ -388,7 +424,7 @@ class WebhookListener:
             raise _Refused(403, "cross-site", trigger_id=trigger_id)
         if not self._guard_enabled():
             raise _Refused(503, "guard-off", trigger_id=trigger_id)
-        self._limit(self._trigger_limiter(trigger), trigger_id)
+        self._limit_trigger(trigger)
         length = headers.get("content-length", "")
         if length.isdigit() and int(length) > MAX_BODY:
             raise _Refused(413, "too-large", trigger_id=trigger_id)
@@ -399,6 +435,7 @@ class WebhookListener:
             values = webhook_form.parse_body(webhook_payload.read_body(raw, "application/x-www-form-urlencoded"))
             if not webhook_form.csrf_valid(self._form_secret, trigger_id, values.get("_csrf", ""), now):
                 raise _Refused(403, "bad-csrf", trigger_id=trigger_id)
+            self._count_burst(trigger)
             text = webhook_form.submission_text(fields, values)
         except webhook_payload.PayloadError as err:
             raise _Refused(err.status, err.reason, trigger_id=trigger_id) from None
@@ -417,7 +454,7 @@ class WebhookListener:
         """The signature covers the body, so the body comes first: size and
         rate, then the signature, and only then is a byte of it parsed."""
         trigger_id = trigger["id"]
-        self._limit(self._trigger_limiter(trigger), trigger_id)
+        self._limit_trigger(trigger)
         length = headers.get("content-length", "")
         if length.isdigit() and int(length) > MAX_GITHUB_BODY:
             raise _Refused(413, "too-large", trigger_id=trigger_id)
@@ -428,6 +465,7 @@ class WebhookListener:
         if not webhook_github.signature_valid(secret, raw, headers.get(webhook_github.SIGNATURE_HEADER, "")):
             self._limit(self._failed, trigger_id)
             raise _Refused(404, "bad-signature", trigger_id=trigger_id)
+        self._count_burst(trigger)
         if not self._guard_enabled():
             raise _Refused(503, "guard-off", trigger_id=trigger_id)
         if headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":

@@ -96,6 +96,10 @@ cd scripts/vm-retest/host
 ./vm.sh linux stop && ./vm.sh linux revert
 ```
 
+When the Linux base is a tart VM (`base-linux`), set `LINUX_BACKEND=tart`: `vm.sh linux revert` clones `LINUX_BASE`
+into `LINUX_VM` and `start`/`stop`/`ip` use tart. A tart VM cannot be paused, so `load-supervisor.sh` only logs
+`HIGH LOAD` with the section in progress (re-run that item) and `load back`; revert first, since `start` needs the clone.
+
 ### Windows
 
 Windows uses the same steps, with `windows-up.sh <dir with the .exe>` in place of `linux-up.sh`.
@@ -128,7 +132,7 @@ only), the `restore.*` warnings from the app's `logs/errors.jsonl`, and the wind
 files with the rest; without them a pane missing after a restart cannot be told apart from one never recorded.
 
 The test account is the image's own `admin`, which logs on to the desktop by itself, so `open -a` over ssh starts
-the app in that session. `tart run --no-graphics` runs detached on the VM host (`~/vm-retest-tart/run.pid` there),
+the app in that session. `tart run --no-graphics` runs detached on the VM host (`~/vm-retest-tart/<vm>.pid` there),
 so no Fusion or tart window opens.
 
 The cirruslabs vanilla image ships with Gatekeeper assessments disabled (`spctl --status` says "assessments

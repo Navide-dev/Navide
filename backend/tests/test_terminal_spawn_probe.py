@@ -10,6 +10,13 @@ import pytest
 from agent_team_backend import app
 
 
+@pytest.fixture(autouse=True)
+def _no_probe_retry_wait(monkeypatch):
+    """A failed probe now retries after a backoff; these tests are about what
+    the final attempt reports, not about waiting for it."""
+    monkeypatch.setattr(app, "_sleep_before_probe_retry", lambda _delay: None)
+
+
 def _resolves_to(monkeypatch: pytest.MonkeyPatch, target: str | None) -> None:
     """Where the launch seam finds the CLI — the probe's only PATH lookup."""
     monkeypatch.setattr(

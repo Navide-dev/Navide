@@ -979,7 +979,7 @@ SPEC = VendorSpec(
     make_log_reader=PiLogReader,
     # Pi ships `pi update` but no doctor subcommand; PI_SKIP_VERSION_CHECK is
     # its own opt-out for the startup version check.
-    install_dep=Dep("pi", "Pi", "Pi coding agent CLI", "agent_cli",
+    install_dep=Dep("pi", "Pi (Earendil)", "Pi coding agent CLI", "agent_cli",
         ["pi", "--version"], r"(\d+\.\d+\.\d+)",
         # --ignore-scripts matches pi's official Quick Start.
         install_cmd="npm install -g --ignore-scripts @earendil-works/pi-coding-agent",

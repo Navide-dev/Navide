@@ -13,6 +13,8 @@ export const AI_CLI_DISPATCH_MAX_PROMPT = 4000
  *  padded with blank lines, could push text the user never sees below it. */
 export const AI_CLI_DISPATCH_MAX_LINES = 40
 const MAX_AGENT_KEY = 64
+/** A pane id as the agents namespace reports it (`agents.listPanes`). */
+const MAX_PANE_ID = 128
 // The prompt is typed into a terminal: an escape or other control character
 // could drive the terminal itself, so only tab and line feed may pass. The
 // Unicode line and paragraph separators would break the dialog's lines.
@@ -50,6 +52,9 @@ function hasWideGap(prompt: string): boolean {
 export interface AiCliDispatchRequest {
   agentKey: string
   prompt: string
+  /** Navide 0.2.54+: type into this agent pane of the workspace instead of
+   *  an idle one or a new one. It must be a pane of `agentKey`. */
+  paneId?: string
 }
 
 export interface AiCliDispatchOutcome {
@@ -67,7 +72,11 @@ export class AiCliDispatchError extends Error {
 export function validateAiCliDispatchRequest(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
-  if (Object.keys(record).some((key) => key !== 'agentKey' && key !== 'prompt')) return false
+  if (Object.keys(record).some((key) => key !== 'agentKey' && key !== 'prompt' && key !== 'paneId')) return false
+  if (record.paneId !== undefined && !(
+    typeof record.paneId === 'string' && record.paneId.length > 0 && record.paneId.length <= MAX_PANE_ID &&
+    /^[\w.:-]+$/.test(record.paneId)
+  )) return false
   return typeof record.agentKey === 'string' && record.agentKey.length > 0 &&
     record.agentKey.length <= MAX_AGENT_KEY && Object.hasOwn(AI_CLI_PROFILES, record.agentKey) &&
     typeof record.prompt === 'string' && record.prompt.trim().length > 0 &&
@@ -81,6 +90,9 @@ interface DispatchDialogStrings {
   title: string
   message: (plugin: string, agent: string) => string
   detailLead: string
+  /** The package named one pane: the text goes there and nowhere else. */
+  paneMessage: (plugin: string, pane: string, agent: string) => string
+  paneDetailLead: string
   buttons: [string, string]
 }
 
@@ -89,18 +101,24 @@ const STRINGS: HostStringTable<DispatchDialogStrings> = {
     title: 'Send a task to an AI agent',
     message: (plugin, agent) => `${plugin} wants to send this task to ${agent}.`,
     detailLead: 'Navide will use an idle pane of this agent in the main window, or open a new one, and type the text below into it.',
+    paneMessage: (plugin, pane, agent) => `${plugin} wants to send this task to the pane ${pane} (${agent}).`,
+    paneDetailLead: 'Navide will type the text below into that pane in the main window, once it is idle.',
     buttons: ['Cancel', 'Send'],
   },
   'zh-TW': {
     title: '把工作交給 AI 代理',
     message: (plugin, agent) => `${plugin} 要把這項工作交給 ${agent}。`,
     detailLead: 'Navide 會在主視窗使用這個代理的閒置分格，或開一個新的分格，然後輸入下面這段文字。',
+    paneMessage: (plugin, pane, agent) => `${plugin} 要把這項工作交給分格「${pane}」（${agent}）。`,
+    paneDetailLead: 'Navide 會在那個分格閒置時，把下面這段文字輸入進去。',
     buttons: ['取消', '送出'],
   },
   'ja-JP': {
     title: 'AI エージェントにタスクを送る',
     message: (plugin, agent) => `${plugin} がこのタスクを ${agent} に送ろうとしています。`,
     detailLead: 'Navide はメインウィンドウでこのエージェントの空いているペインを使うか、新しいペインを開き、下のテキストを入力します。',
+    paneMessage: (plugin, pane, agent) => `${plugin} がこのタスクをペイン「${pane}」（${agent}）に送ろうとしています。`,
+    paneDetailLead: 'Navide はそのペインが空いたときに、下のテキストを入力します。',
     buttons: ['キャンセル', '送信'],
   },
 }
@@ -108,14 +126,17 @@ const STRINGS: HostStringTable<DispatchDialogStrings> = {
 /** The confirmation shown before every dispatch. Button 0 sends nothing, so
  *  dismissing the dialog is always safe. */
 export function aiCliDispatchDialogText(
-  prompt: { pluginName: string; agentLabel: string; text: string },
+  prompt: { pluginName: string; agentLabel: string; text: string; paneName?: string },
   locale: SupportedLocale,
 ): { title: string; message: string; detail: string; buttons: string[] } {
   const strings = hostStrings(STRINGS, locale)
+  const plugin = revealUnsafeLineText(prompt.pluginName)
+  const agent = revealUnsafeLineText(prompt.agentLabel)
+  const toPane = prompt.paneName !== undefined
   return {
     title: strings.title,
-    message: strings.message(revealUnsafeLineText(prompt.pluginName), revealUnsafeLineText(prompt.agentLabel)),
-    detail: `${strings.detailLead}\n\n${revealInvisibleText(prompt.text)}`,
+    message: toPane ? strings.paneMessage(plugin, revealUnsafeLineText(prompt.paneName!), agent) : strings.message(plugin, agent),
+    detail: `${toPane ? strings.paneDetailLead : strings.detailLead}\n\n${revealInvisibleText(prompt.text)}`,
     buttons: [...strings.buttons],
   }
 }

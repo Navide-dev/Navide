@@ -50,6 +50,7 @@ from watchdog.events import (
 from watchdog.observers import Observer
 
 from . import osplat
+from .fs_observer import make_observer
 from .gitignore import GitIgnore
 
 log = logging.getLogger("agent_team_backend.git_watcher")
@@ -425,7 +426,7 @@ class GitWatcher:
         with self._inbox_lock:
             self._inbox = {}
             self._drain_queued = False
-        self._observer = Observer()
+        self._observer = make_observer()
         self._observer.start()
         log.info("GitWatcher started (debounce %.0fms)", self._debounce_s * 1000)
 

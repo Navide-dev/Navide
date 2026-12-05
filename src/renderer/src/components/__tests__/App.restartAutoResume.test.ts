@@ -109,7 +109,9 @@ describe('resuming the interrupted panes on a relaunch', () => {
 describe('telling the parent', () => {
   it('notifies parents after the cold batch', () => {
     const body = fn('advanceRestoreSession')
-    expect(body).toMatch(/notifyInterruptedParents\(interruptedKids\)/)
+    // F: once the background retries of what the batch left behind are over.
+    expect(body).toContain("notifyInterruptedOutcome(interruptedKids, 'relaunch', handedIn, finals)")
+    expect(fn('notifyInterruptedOutcome')).toContain('notifyInterruptedParents(kids, cause, resumedIds, reasons)')
   })
 
   it('sends one notice per parent, as a notice, listing who came back', () => {
@@ -117,5 +119,20 @@ describe('telling the parent', () => {
     expect(body).toContain('renderInterruptedChildrenNotice(')
     expect(body).toContain("{ kind: 'notice' }")
     expect(body).toContain('NOTICE_SENDER')
+  })
+})
+
+describe('F: background retry never fights the user', () => {
+  it('leaves a placeholder being opened, a running pane and a rebuild in flight alone', () => {
+    const body = fn('retryInterruptedPane')
+    expect(body).toContain("if (restoringPanePromises.has(paneId)) return { outcome: 'taken-over', id: paneId }")
+    expect(body).toContain("if (!afterLoss && !paneEndedOrFailed(paneId)) return { outcome: 'taken-over', id: paneId }")
+    expect(body).toContain("if (failure === 'busy' || failure === 'locked' || failure === 'declined') return { outcome: 'taken-over', id: current }")
+  })
+
+  it('runs off the wave, in batches of the cap', () => {
+    const body = fn('resumeLeftBehindInBackground')
+    expect(body).toContain('void retryInterruptedResumes(')
+    expect(body).toContain('batchSize: INTERRUPTED_RESUME_LIMIT')
   })
 })

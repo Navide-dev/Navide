@@ -857,7 +857,7 @@ bridge requests on.
 
 | Operation | Arguments | Answer |
 |---|---|---|
-| `fetch` | `url` (required); `method` (`GET` default, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`); `headers` (name → single-line string); `body` (string) with `bodyEncoding` (`utf8` default or `base64`); `responseEncoding` (`utf8` default or `base64`); `timeoutMs` (1–25000, default 20000); `followRedirects` (default `true`, at most 5) | `{status, statusText, headers, url, body, bodyEncoding, bodyBytes, truncated}`; header names lowercase, values joined with `, ` |
+| `fetch` | `url` (required); `method` (`GET` default, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`); `headers` (name → single-line string); `body` (string) with `bodyEncoding` (`utf8` default or `base64`); `responseEncoding` (`utf8` default or `base64`); `timeoutMs` (from 1 up to the user's limit, 120000 by default; default 20000); `followRedirects` (default `true`, at most 5); `streamBody` (default `false`) | `{status, statusText, headers, url, body, bodyEncoding, bodyBytes, truncated}`; header names lowercase, values joined with `, `; with `streamBody`, also `bodyStreamed: true` and an empty `body` |
 | `websocket_open` | `url` (required); `headers`; `protocols` (array of tokens) | when the socket closes: `{socketId, code, reason, wasClean}` |
 | `websocket_send` | `socketId`, `data`, `encoding` (`utf8` = text frame, default; `base64` = binary frame) | `{sent: true}` |
 | `websocket_close` | `socketId`; `code` (1000 or 3000–4999); `reason` (≤ 123 bytes) | `{closing: true}` |
@@ -871,8 +871,49 @@ bridge requests on.
   `Authorization`, `Cookie` and every header that carries a credential slot,
   as a browser's `fetch` does. A redirect response's body is not read.
 - A `gzip`, `deflate` or `br` body is decoded (and `content-encoding` left
-  out). The body returned is at most 128 KiB (`truncated: true` beyond that),
-  because one bridge answer is at most 192 KiB.
+  out). The body returned in the answer is at most 128 KiB (`truncated: true`
+  beyond that), because one bridge answer is at most 192 KiB. For a larger
+  body pass `streamBody: true`: the body then arrives before the answer as
+  `network.fetch.body` events `{requestId, data, encoding: "base64", more}`
+  on the call or subscription that made the request (`requestId` is the
+  bridge request's `id`, so several fetches of one call keep apart), in parts of 32 KiB with `more: true`
+  on every part but the last, up to the user's response limit (16 MiB by
+  default; `truncated: true` beyond it). The answer's `body` is empty and
+  `bodyBytes` counts what the events carried. A request without
+  `streamBody` keeps the 128 KiB answer, so a backend written before
+  Navide 0.2.54 works unchanged. **Use the SDK helper instead of the raw
+  request:** the Python SDK's `HostBridge.network_fetch` (below) passes
+  `streamBody: true` and joins the parts, so it gets the whole body up to
+  the user's limit with no further code. When the backend reads its
+  events slower than they arrive, the Host stops reading the response until
+  the backlog drains.
+- A `fetch` has no bridge timeout: its `timeoutMs` is its only one.
+- **`navide_plugin_sdk.HostBridge` (Python SDK).** The backend keeps its own
+  Backend Wire loop and hands each frame it reads to `bridge.handle(frame)`
+  first; frames the bridge takes (answers to its requests and their
+  `network.fetch.body` parts) need nothing more. A request handler then
+  fetches in one call, from a worker thread, with the `origin` of the
+  request it is serving:
+
+  ```python
+  from navide_plugin_sdk import BridgeError, HostBridge
+
+  bridge = HostBridge(write_frame)   # write_frame(dict): one JSON line on stdout
+  # in the read loop:  if bridge.handle(frame): continue
+  response = bridge.network_fetch(origin, "https://api.example.com/items")
+  items = response.json()            # also .body (bytes), .text(), .status, .headers, .ok
+  ```
+
+  `network_fetch` takes `method`, `headers`, `body` (`str`, or `bytes` sent
+  base64), `timeout_ms`, `follow_redirects` and `timeout` (seconds to wait
+  for the answer; on expiry it cancels the request and raises
+  `BridgeError("TIMEOUT")`). A failed request raises `BridgeError` with the
+  Host's code; a body past the user's response limit raises
+  `BridgeError("RESPONSE_TOO_LARGE")` rather than returning part of it. A
+  non-2xx status is a response, not an error. `bridge.call(origin, port,
+  operation, arguments)` sends any other bridge request. There is no
+  JavaScript counterpart: `@navide/plugin-sdk` is the view-side SDK, and a
+  Node.js backend ships as its own executable with no Navide package in it.
 - `websocket_open` is a long-lived request, like a filesystem `watch`: it has
   no bridge timeout and answers when the socket closes. Messages arrive as
   events on the call or subscription that opened it: `network.websocket.open`
@@ -884,12 +925,19 @@ bridge requests on.
   every part but the last. A message is at most 16 MiB (larger closes
   the socket with 1009). Cancelling the open request — its call or
   subscription ends, the plugin is disabled or stops — closes the socket with
-  1001. Ping and pong are the Host's. A package may hold 16 sockets at a time
-  (`RESOURCE_LIMIT` beyond). When the backend reads its events slower than a
+  1001. Ping and pong are the Host's. A package may hold as many sockets at a
+  time as the user's limit (64 by default, or no limit; `RESOURCE_LIMIT`
+  beyond). When the backend reads its events slower than a
   server sends, the Host stops reading that socket (TCP slows the server)
   until the backlog drains: backpressure, never a dropped message.
-- At most 16 `fetch` calls of one package run at a time; more wait their turn
-  and none is refused. `timeoutMs` covers the wait.
+- At most the user's limit of `fetch` calls of one package (64 by default, or
+  no limit) run at a time; more wait their turn and none is refused.
+  `timeoutMs` covers the wait.
+- The four amounts above (response size, longest timeout, requests at once,
+  open sockets) are the user's to set in Settings → General → Resource limits,
+  each a number or no limit. They change only how much a backend may use:
+  which hosts it may reach, and the user's consent, are checked the same
+  whatever they are.
 - Ports are not restricted. A declared `localhost` or IPv4 address therefore
   reaches every service and port on that machine, and the disclosure says so.
 - Errors: an undeclared host, or a declared DNS name reached over plain
@@ -2410,8 +2458,8 @@ view) come from `@navide/plugin-contracts`.
 | Address | Request → result | Rule |
 |---|---|---|
 | `web.list` | `{}` → `{views: WebViewInfo[]}` | Every view of this package |
-| `web.create` | `{space, url?}` → `{viewId}` | User gesture. `owner` and `control` start as `user`. A package has at most 32 live views; past that it is `RESOURCE_LIMIT` |
-| `web.attach` | `{viewId, rect: {x, y, width, height}}` → `{ok}` | Draws the view over the caller's own view at `rect`, in coordinates relative to that view and clamped inside it. Several views may be attached at once, each at its own `rect` (a tiled grid), up to 9 per package; attaching a tenth is `RESOURCE_LIMIT`. Calling it again for an attached view moves it; a view attached to another of the package's views moves there |
+| `web.create` | `{space, url?}` → `{viewId}` | User gesture. `owner` and `control` start as `user`. A package has at most the user's limit of live views (see below); past that it is `RESOURCE_LIMIT` |
+| `web.attach` | `{viewId, rect: {x, y, width, height}}` → `{ok}` | Draws the view over the caller's own view at `rect`, in coordinates relative to that view and clamped inside it. Several views may be attached at once, each at its own `rect` (a tiled grid), up to the user's limit per package (see below); attaching one more is `RESOURCE_LIMIT`. Calling it again for an attached view moves it; a view attached to another of the package's views moves there |
 | `web.detach` | `{viewId}` → `{ok}` | Takes the view off screen; it keeps running |
 | `web.navigate` | `{viewId, url?, action?}` → `{ok}` | Exactly one of `url` or `action` (`back`, `forward`, `reload`, `stop`). A user action: on an agent-owned view, `control` passes to `user` |
 | `web.setOwner` | `{viewId, owner: "agent" \| "user"}` → `{ok}` | User gesture; hands a space to an agent or takes it back |
@@ -2432,6 +2480,13 @@ and `y` at least 0, `width` and `height` from 1 to 16384. Unknown fields are
 
 The `web.changed` event carries `{views: WebViewInfo[]}` whenever any view of
 the package changes. It is delivered only to views of the same package.
+
+Both caps are the user's to set in Settings → General → Resource limits:
+**Automatic** (the default, sized from the machine's physical memory: 30% of
+it at about 150 MB a view, never fewer than 4; 32 GB allows 65), a number,
+or no limit. Creating a view is never refused for memory: under memory
+pressure the memory auto-reclaim closes views nobody has used for its idle
+time and nothing shows (detached, no agent running them, no dialog open).
 
 The Host's own code for both caps is `LIMIT_REACHED`. The view-side contract
 has no such code, so `web.*` answers `RESOURCE_LIMIT`; the Bridge port answers
@@ -2507,7 +2562,7 @@ belongs to no pane: every pane sees it, and may drive it while `owner` and
 | Operation | Arguments → result | Rule |
 |---|---|---|
 | `list` | `{}` → `{views}` | A view whose `owner` is `user` is listed with `url` and `title` empty and no `note` or `dialog`: the agent learns that the user's Space exists and who controls it, not what is open in it. `web.list` in the package UI is unredacted |
-| `create` | `{space, url?}` → `{viewId}` | `owner` and `control` are `agent`, `state` is `running`; the view runs in the background, unattached and without background throttling. `LIMIT_REACHED` once the package has 32 live views |
+| `create` | `{space, url?}` → `{viewId}` | `owner` and `control` are `agent`, `state` is `running`; the view runs in the background, unattached and without background throttling. `LIMIT_REACHED` once the package has the user's limit of live views |
 | `close` | `{viewId}` | Only a view whose `owner` is `agent` |
 | `cdp` | `{viewId, method, params?}` → `{result}` | One Chrome DevTools Protocol command (`Domain.method`, at most 128 characters; `params` a plain object) from the Host allowlist (see [Host-enforced boundaries](#host-enforced-boundaries)); any other method is `CAPABILITY_DENIED`. The debugger attaches to that one view only. Refused with `USER_IN_CONTROL` while `owner` or `control` is `user`, with `reason` `user-owned`, `manual_takeover`, `agent_handoff` (the agent's own `setState` `need-action`) or `permission` |
 | `setState` | `{viewId, state, note?}` | `note` at most 500 characters; `need-action` also sets `control` to `user`, and reloads the page first when `agentScriptSinceLoad` is set |
@@ -2551,12 +2606,15 @@ someone it is not.
   Script run with `Runtime.evaluate` still acts inside the page with the
   page's own sign-in, as the disclosure says.
 - **File uploads stay inside the workspace.** `DOM.setFileInputFiles` is
-  passed on only when `params.files` is 1 to 16 absolute paths and each one,
+  passed on only when `params.files` is 1 to the user's file limit (100 by
+  default, or no limit) of absolute paths and each one,
   with symbolic links resolved, is an existing regular file strictly inside
   the workspace of the pane behind the call (also resolved; a workspace at
   the file system root contains nothing). Each file is then opened without
-  following a final link, must still be the same file and at most 64 MiB,
-  and is copied owner-only into a Host-private directory; the page receives
+  following a final link, must still be the same file and fit what is left of
+  the call's byte limit (2 GiB for all its files together by default, or no
+  limit; both limits are in Settings → General → Resource limits), and is
+  copied owner-only into a Host-private directory; the page receives
   the copy (deleted when the view closes), and the other params pass
   unchanged. No pane, no workspace, a relative path, a missing file, a
   directory or any path outside is `CAPABILITY_DENIED`.
@@ -3568,9 +3626,14 @@ use the approved workspace storage partition with idempotent migration from
 the legacy local preference keys. Backend subscriptions, workspace binding,
 timeouts, cancellation, Grant revocation, and crash cleanup remain Host-owned
 and settle through the same Backend Wire lifecycle. A child that fails is
-restarted by the Host after 1 s, 5 s and 30 s; a fourth failure within 10
-minutes keeps it stopped (first-party and third-party children alike, each
-bound view with its own budget). A third-party child's crash, restart and
+restarted by the Host after 1 s, then 2 s, 4 s and so on, doubling with each
+failure within 10 minutes up to 5 minutes between restarts (first-party and
+third-party children alike, each bound view with its own count). By default
+it is restarted however often it fails; the user can set a number of
+restarts within 10 minutes in Settings → General → Resource limits, after
+which it stays stopped. When a third-party child has failed three times
+within 10 minutes, the user is told that the plugin keeps crashing; it is not
+disabled. A third-party child's crash, restart and
 stop-after-crashes are counted in its Activity under `backend.<crashed>`,
 `backend.<restarted>` and `backend.<stopped-after-crashes>`, and a child the
 Host gave up on is written to main.log. While a Plans child is down, Plans
@@ -3839,6 +3902,22 @@ seconds without an answer, or the pane's own failure such as
 one is open, or within 3 seconds after the user cancelled one, is answered
 `USER_CANCELLED` with no dialog. The `aiCli` disclosure on the install card says so. Navide
 0.2.52 and older answer `METHOD_NOT_FOUND`.
+
+Since Navide 0.2.54 `aiCli.dispatch` also takes an optional `paneId`: one
+agent pane of the workspace, as `agents.listPanes` reports it (reading that
+list needs `agents`; the dispatch itself does not). The pane must be running
+`agentKey`; the Host looks the pane up in its own roster and the dialog names
+it with the name Navide shows, never a name the package supplies. When the
+user sends it, the text goes to that pane only, never to another pane and
+never to a new one: a pane that is in the middle of a turn gets it once it is
+idle (the call then answers `{ok: false, reason: "pane-busy"}` if that takes
+longer than about 50 seconds), and a pane that is waiting on the user (a
+permission box or a question), has exited, or is not an agent pane of the
+workspace answers `{ok: false, reason: "pane-busy"}` or
+`{ok: false, reason: "pane-not-found"}`. An unknown pane id is answered
+`pane-not-found` before any dialog. Navide 0.2.53 refuses the field with
+`INVALID_ARGUMENT`, so a package that supports both falls back to the call
+without `paneId`.
 
 `aiCli.startSession` accepts an allowlisted `profileId`, terminal display
 dimensions, the existing optional YOLO choice and an opaque start request ID.

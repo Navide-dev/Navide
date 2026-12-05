@@ -17,7 +17,13 @@ import type {
 import { BackendPluginError, PluginBackendSupervisor } from './pluginBackendSupervisor'
 import { createProductionPlansBridgeDispatcher, createTestPlansFilesystemPort } from './plansBridge'
 import { MAX_BACKEND_TIMEOUT_MS } from './pluginBackendLimits'
-import { BACKEND_CRASH_WINDOW_MS, BACKEND_RESTART_DELAYS_MS } from './pluginThirdPartyBackends'
+import { BACKEND_CRASH_WINDOW_MS } from './pluginThirdPartyBackends'
+import { setPluginLimitSettingsReader } from './pluginLimitSettings'
+
+// These tests pin a budget of three restarts (the user's setting; the default
+// is no limit) and the backoff's first three delays: 1 s, 2 s, 4 s.
+const BACKEND_RESTART_DELAYS_MS = [1_000, 2_000, 4_000] as const
+setPluginLimitSettingsReader(() => ({ 'agentTeam.plugins.backendRestarts': 3 }))
 
 const fixture = fileURLToPath(new URL('./test-fixtures/backend-wire-child.mjs', import.meta.url))
 const packagedFixture = join(process.cwd(), 'dist-test-fixtures/plans/backend/navide-plans')

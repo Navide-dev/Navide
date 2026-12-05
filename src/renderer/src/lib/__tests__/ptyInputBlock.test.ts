@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   awaitEcho, awaitInputUnblocked, createInputBlockTracker, needsInputWait,
-  INPUT_BLOCK_PROBE_MS, MESSAGE_OUTPUT_ROUNDS, PROBE_SESSION_GONE,
+  INPUT_BLOCK_PROBE_MS, MESSAGE_OUTPUT_ROUNDS, MESSAGE_UNECHOED_GRACE_MS, PROBE_SESSION_GONE,
   type EchoWatchDeps, type InputWaitDeps,
 } from '../ptyInputBlock'
 
@@ -231,18 +231,38 @@ describe('awaitEcho', () => {
   })
 
   it('gives up the message path after MESSAGE_OUTPUT_ROUNDS painting rounds with no tail', async () => {
-    const h = harness({ maxSilentRounds: null })
+    const h = harness({ maxSilentRounds: null, unechoedGraceMs: 0 })
     const run = awaitEcho({ ...h.deps, sleep: async (ms) => { await h.deps.sleep(ms); h.print(10) } })
     await expect(run).resolves.toEqual({ outcome: 'unechoed' })
     expect(h.clock()).toBeGreaterThanOrEqual(MESSAGE_OUTPUT_ROUNDS * 1_000)
     expect(h.clock()).toBeLessThan(MESSAGE_OUTPUT_ROUNDS * 1_000 + 400)
   })
 
+  // 12-04 Windows report: ~25 panes, CPU pinned. The CLI kept repainting its
+  // footer and read the paste ~40s late; the old three-round give-up (~18s)
+  // had already cleared the box, so the message failed and its late paste was
+  // left in the composer.
+  it('keeps waiting through painting rounds on a loaded host until the grace is over', async () => {
+    const lateAt = 40_000
+    const h = harness({ maxSilentRounds: null, echoed: () => (h.clock() >= lateAt ? 'tail' : null) })
+    const run = awaitEcho({ ...h.deps, sleep: async (ms) => { await h.deps.sleep(ms); h.print(10) } })
+    await expect(run).resolves.toEqual({ outcome: 'ready', echo: 'tail' })
+    expect(h.clock()).toBeGreaterThanOrEqual(lateAt)
+  })
+
+  it('still gives up a painting-but-never-echoing message once the grace is over', async () => {
+    const h = harness({ maxSilentRounds: null })
+    const run = awaitEcho({ ...h.deps, sleep: async (ms) => { await h.deps.sleep(ms); h.print(10) } })
+    await expect(run).resolves.toEqual({ outcome: 'unechoed' })
+    expect(h.clock()).toBeGreaterThanOrEqual(MESSAGE_UNECHOED_GRACE_MS)
+    expect(h.clock()).toBeLessThan(MESSAGE_UNECHOED_GRACE_MS + 1_400)
+  })
+
   // Silence is waited out without limit; only painting rounds count toward
   // the cap, and they need not be consecutive.
   it('does not count silent rounds toward the painting cap', async () => {
     let polls = 0
-    const h = harness({ maxSilentRounds: null })
+    const h = harness({ maxSilentRounds: null, unechoedGraceMs: 0 })
     const run = awaitEcho({
       ...h.deps,
       // Rounds 1 and 3 paint, rounds 2 and 4–10 are silent, round 11 paints.

@@ -445,9 +445,9 @@ class TestUnattended:
 class TestLimits:
     async def test_a_change_reaches_the_listener_and_stays_in_bounds(self, env) -> None:
         trigger_id = await enabled_trigger()
-        answer = await call("webhook.trigger.update", id=trigger_id, per_minute=60, per_day=500, approval_timeout_min=240)
-        assert answer["ok"] and webhook_ws._listener._triggers[trigger_id]["per_minute"] == 60
-        for bad in ({"per_minute": 61}, {"per_day": 501}, {"approval_timeout_min": 4}, {"per_day": "x"}):
+        answer = await call("webhook.trigger.update", id=trigger_id, per_minute=600, per_day=0, approval_timeout_min=240)
+        assert answer["ok"] and webhook_ws._listener._triggers[trigger_id]["per_minute"] == 600
+        for bad in ({"per_minute": -1}, {"per_day": -1}, {"approval_timeout_min": 4}, {"per_day": "x"}):
             limits = {"per_minute": 6, "per_day": 20, "approval_timeout_min": 30, **bad}
             assert (await call("webhook.trigger.update", id=trigger_id, **limits))["error"]["code"] == "BAD_REQUEST"
 

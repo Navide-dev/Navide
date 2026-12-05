@@ -239,4 +239,57 @@ describe('useExplorer', () => {
     expect(result.buildStatusMap(null).size).toBe(0)
     scope.stop()
   })
+
+  describe('a folder listed in batches', () => {
+    const TOTAL = 5000
+    const BATCH = 2000
+    const big = Array.from({ length: TOTAL }, (_, i): FsEntry => ({
+      name: `f${String(i).padStart(5, '0')}`, rel_path: `big/f${String(i).padStart(5, '0')}`,
+      is_dir: false, is_hidden: false, is_noise: false,
+    }))
+    /** A backend that answers fs.list_dir one batch at a time, as list_dir does. */
+    function paged() {
+      const mock = createMockBackend('connected')
+      const offsets: number[] = []
+      ;(mock.backend as unknown as { send: unknown }).send = async (_type: string, payload: Record<string, unknown> = {}) => {
+        const offset = Number(payload.offset ?? 0)
+        offsets.push(offset)
+        const end = offset + BATCH
+        const more = end < TOTAL ? { truncated: true, next_offset: end, total: TOTAL } : {}
+        return { id: 't', type: 'fs.list_dir', ok: true, error: null, timestamp: '', payload: { ok: true, entries: big.slice(offset, end), ...more } }
+      }
+      return { mock, offsets }
+    }
+
+    it('loads all 5,000 entries batch by batch, then has no more', async () => {
+      const { mock, offsets } = paged()
+      const { result, scope } = withScope(() => useExplorer(mock.backend, ref('/ws')))
+      await result.loadDir('big')
+      expect(result.childrenCache.value.get('big')).toHaveLength(BATCH)
+      expect(result.moreDirs.value.get('big')).toEqual({ next: BATCH, total: TOTAL })
+      await result.loadMore('big')
+      await result.loadMore('big')
+      const names = result.childrenCache.value.get('big')!.map((e) => e.name)
+      expect(names).toHaveLength(TOTAL)
+      expect(new Set(names).size).toBe(TOTAL)
+      expect(names[TOTAL - 1]).toBe('f04999')
+      expect(result.moreDirs.value.has('big')).toBe(false)
+      expect(offsets).toEqual([0, 2000, 4000])
+      await result.loadMore('big') // nothing left: no request
+      expect(offsets).toHaveLength(3)
+      scope.stop()
+    })
+
+    it('a refresh keeps the batches already loaded', async () => {
+      const { mock } = paged()
+      const { result, scope } = withScope(() => useExplorer(mock.backend, ref('/ws')))
+      await result.loadDir('big')
+      await result.loadMore('big')
+      expect(result.childrenCache.value.get('big')).toHaveLength(4000)
+      await result.loadDir('big')
+      expect(result.childrenCache.value.get('big')).toHaveLength(4000)
+      expect(result.moreDirs.value.get('big')).toEqual({ next: 4000, total: TOTAL })
+      scope.stop()
+    })
+  })
 })

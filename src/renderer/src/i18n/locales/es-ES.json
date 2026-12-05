@@ -414,7 +414,6 @@
     "hold-busy": "El destino no está listo para recibir",
     "hold-paused": "La entrega está en pausa",
     "hold-behind": "Esperando turno: mensajes por delante: {n}",
-    "hold-queue-full": "La cola está llena — en la cola de reserva, mensajes por delante: {n}",
     "hold-gone": "El pane de destino ya no existe",
     "hold-not-ready": "El pane de destino no se está ejecutando",
     "hold-starting": "El pane de destino aún está arrancando",
@@ -432,6 +431,9 @@
     "reason-self-send": "Un pane no puede enviarse mensajes a sí mismo",
     "reason-rate-limit": "Límite de frecuencia: {max} mensajes como máximo cada {seconds} s entre los mismos dos panes",
     "reason-queue-full": "El destino ya tiene {cap} mensajes esperando",
+    "reason-loop-paused": "En pausa porque estos dos panes se enviaban una y otra vez los mismos mensajes. Las repeticiones se retienen {minutes} min y lo nuevo se entrega",
+    "loop-paused-title": "Bucle de mensajes en pausa",
+    "loop-paused-body": "{a} y {b} se enviaban una y otra vez los mismos mensajes. Las repeticiones entre ellos se retienen {minutes} min.",
     "reason-pane-closed": "El pane de destino se cerró antes de la entrega",
     "reason-dropped": "Se eliminó del registro antes de poder entregarse",
     "reason-inject-failed": "Falló la inyección: la CLI de destino nunca mostró el mensaje",
@@ -624,6 +626,11 @@
       "clipboard-send-failed": "Solo una parte de lo pegado llegó a {pane}; el resto se perdió por el camino",
       "clipboard-send-failed-all": "Lo pegado nunca llegó a {pane}: se perdieron {chars} caracteres por el camino",
       "open-file-failed": "No se pudo abrir {file}: el editor no respondió",
+      "unofficial-cli": "El {cli} del panel {pane} no es la versión oficial y puede que no funcione correctamente.",
+      "startup-not-found": "No se encuentra {cli}. Comprueba que esté instalado.",
+      "startup-busy": "El sistema está ocupado y la comprobación de inicio de {cli} tardó demasiado. Inténtalo de nuevo en un momento.",
+      "startup-exited": "{cli} se cerró justo después de iniciarse (código {code}).",
+      "startup-signaled": "{cli} se detuvo justo después de iniciarse (señal {signal}).",
       "idle-reclaimed": "Se liberó {count} pane de CLI inactivo para liberar memoria: haz clic en la tarjeta «Haz clic para reanudar» del pane para recuperarlo | Se liberaron {count} panes de CLI inactivos para liberar memoria: haz clic en la tarjeta «Haz clic para reanudar» de un pane para recuperarlo",
       "click-to-resume": "Haz clic para reanudar",
       "interrupted-at-launch": "Trabajando al reiniciar",
@@ -724,6 +731,8 @@
       "mcp-never-connected-badge": "⚠ Herramientas sin conectar",
       "mcp-never-connected-tooltip": "La CLI de este panel lleva 3 minutos en marcha y sus herramientas de Navide nunca se conectaron — haz clic para reconectar cuando esté inactivo",
       "mcp-never-connected-title": "Herramientas de Navide sin conectar: {name}",
+      "queued-messages": "{n} en espera",
+      "queued-messages-title": "Mensajes que esperan entregarse a este pane",
       "mcp-never-connected-body": "El panel «{name}» lleva 3 minutos abierto y sus herramientas de Navide no se han conectado.",
       "mcp-disconnected-title": "Herramientas de Navide desconectadas: {name}",
       "mcp-disconnected-body": "El panel «{name}» perdió la conexión con las herramientas de Navide. Navide lo está reconectando automáticamente. Si no se recupera, pulsa Reconectar.",
@@ -1106,12 +1115,12 @@
     "archive": {
       "hint": "Comprime los registros de sesión de Claude Code en los que nadie ha escrito desde hace un tiempo y, si quieres, los sube a tu propio bucket de S3. Todo está desactivado hasta que lo actives.",
       "compress": "Comprimir registros de sesión inactivos",
-      "compress-hint": "Una vez al día, cada registro de sesión de Claude Code inactivo durante los días indicados recibe una copia .zst a su lado, y Navide comprueba que se descomprime en los mismos bytes. Las sesiones que usa un panel abierto no se tocan.",
+      "compress-hint": "Una vez al día, cada registro de sesión de Claude Code inactivo durante los días indicados recibe una copia comprimida a su lado, y Navide comprueba que restaura exactamente el original. Las sesiones que usa un panel abierto no se tocan.",
       "idle-days": "Días sin escrituras antes de comprimir",
-      "remove-originals": "Eliminar el original cuando el .zst esté verificado",
-      "remove-originals-hint": "Libera espacio en disco. Un registro eliminado ya no se puede reanudar en Claude Code ni leer en el panel Token, pero el .zst conserva cada byte. Desactivado conserva ambos archivos.",
+      "remove-originals": "Eliminar el original cuando la copia comprimida esté verificada",
+      "remove-originals-hint": "Libera espacio en disco. Un registro eliminado ya no se puede reanudar en Claude Code ni leer en el panel Token, pero la copia comprimida conserva cada byte. Desactivado conserva ambos archivos.",
       "upload": "Subir los archivos a tu propio bucket de S3",
-      "upload-hint": "Envía cada .zst a tu propio bucket, bajo el prefijo de abajo, cifrado por S3. Las credenciales salen de la cadena estándar de AWS (variables de entorno, un perfil de ~/.aws o SSO). Navide nunca guarda una clave de AWS.",
+      "upload-hint": "Envía cada copia comprimida a tu propio bucket, bajo el prefijo de abajo, cifrado por S3. Las credenciales salen de la cadena estándar de AWS (variables de entorno, un perfil de ~/.aws o SSO). Navide nunca guarda una clave de AWS.",
       "upload-after-days": "Días antes de subir un archivo",
       "bucket": "Bucket de S3",
       "prefix": "Prefijo de clave",
@@ -1120,20 +1129,20 @@
       "save-failed": "No se pudieron guardar los ajustes de archivo"
     },
     "limits": {
-      "hint": "Límites opcionales que evitan que Navide y los agents que ejecuta sobrecarguen este equipo. Cada uno está desactivado, o con el comportamiento anterior de Navide, hasta que lo cambies.",
+      "hint": "Límites opcionales que evitan que Navide y los agents que ejecuta sobrecarguen este equipo. Nada cambia hasta que ajustes alguno.",
       "test-workers": "Limitar los procesos de pruebas en los panes nuevos",
-      "test-workers-hint": "Los panes nuevos reciben NAVIDE_TEST_MAX_WORKERS. Los repos que la leen (la configuración de vitest de este repo lo hace) ejecutan las pruebas con como máximo ese número de procesos, para que varios panes probando a la vez no saturen la CPU. Los panes ya abiertos conservan su entorno.",
+      "test-workers-hint": "Las pruebas que se ejecutan en panes nuevos usan como máximo este número de procesos, para que varios panes probando a la vez no saturen la CPU. Se aplica a los proyectos cuya configuración de pruebas respeta este límite. Los panes ya abiertos no se ven afectados.",
       "test-workers-value": "Máximo de procesos por ejecución de pruebas",
       "evolve-reclaim": "Liberar los panes de autoevolución que superen el tiempo",
       "evolve-reclaim-hint": "Cuando una ejecución de autoevolución supera su límite de tiempo sin informar, su pane se libera (se convierte en una tarjeta que puedes reanudar con un clic; nunca se cierra) en cuanto está inactivo y ha pasado este tiempo. Desactívalo para dejar esos panes en ejecución, como antes.",
       "evolve-reclaim-value": "Minutos tras el tiempo límite",
       "stuck-child": "Avisar a los paneles de procesos atascados",
-      "stuck-child-hint": "Cuando un proceso que inició un panel de agente (un servidor de desarrollo, un script de navegador, una prueba) no avanza en CPU durante este tiempo, Navide avisa una vez a ese panel con el PID para que lo detenga con el PID que anotó. Navide nunca detiene el proceso por su cuenta. Quedan fuera los servidores en escucha y los auxiliares del propio CLI.",
+      "stuck-child-hint": "Cuando un proceso que inició un panel de agente (un servidor de desarrollo, un script de navegador, una prueba) no avanza durante este tiempo, Navide avisa una vez a ese panel para que el agente lo detenga. Navide nunca detiene el proceso por su cuenta. Quedan fuera los servidores que esperan conexiones y los auxiliares del propio CLI.",
       "stuck-child-value": "Minutos sin avance",
       "defer-heavy-jobs": "Aplazar tareas programadas pesadas con memoria crítica",
-      "defer-heavy-jobs-hint": "Las tareas programadas marcadas como pesadas (policy.heavy) esperan mientras la memoria está en estado crítico y luego se ejecutan una tras otra, en orden, al recuperarse. Nada se cancela ni se descarta. Las que ejecutas a mano y las no marcadas nunca esperan.",
+      "defer-heavy-jobs-hint": "Las tareas programadas marcadas como pesadas esperan mientras la memoria está en estado crítico y luego se ejecutan una tras otra, en orden, al recuperarse. Nada se cancela ni se descarta. Las que ejecutas a mano y las no marcadas nunca esperan.",
       "detached": "Seguir los servidores que dejan los panes cerrados",
-      "detached-hint": "Los panes nuevos reciben una variable inerte NAVIDE_PANE_MARK. Un servidor de desarrollo que un agent inició en segundo plano la hereda, así que, cuando su pane ya no existe, puede aparecer aquí. No se detiene nada a menos que hagas clic en «Detener».",
+      "detached-hint": "Un servidor de desarrollo que un agent inició en segundo plano desde un pane nuevo puede aparecer aquí cuando ese pane ya no existe. No se detiene nada a menos que hagas clic en «Detener».",
       "detached-find": "Buscar servidores restantes",
       "detached-empty": "Ningún pane cerrado ha dejado servidores.",
       "detached-stop": "Detener",
@@ -1143,18 +1152,38 @@
       "focused-reclaim-hint": "La liberación por inactividad (arriba) nunca toma el pane que cada ventana tiene enfocado, así que ese pane mantiene su CLI en ejecución el tiempo que sea. Con esto activado, un pane enfocado en el que nadie ha escrito ni ha recibido salida durante este tiempo también se libera: se convierte en una tarjeta que puedes reanudar con un clic; nunca se cierra. Un pane que espera una respuesta o que contiene texto sin enviar se conserva igualmente.",
       "focused-reclaim-value": "Horas sin tocar",
       "spotlight": "Indexación de Spotlight",
-      "spotlight-hint": "Spotlight ya omite node_modules y las carpetas ocultas de Navide, pero indexa la salida de compilación (dist, out, build) y los worktrees adicionales de tus repos, lo que puede mantenerlo ocupado mientras los agents compilan y prueban. Navide no cambia esto por ti: añade tú esas carpetas a la lista de privacidad de búsqueda de Spotlight.",
+      "spotlight-hint": "Spotlight indexa la salida de compilación (dist, out, build) y los worktrees adicionales de tus repos, lo que puede mantenerlo ocupado mientras los agents compilan y prueban. Navide no cambia esto por ti: añade tú esas carpetas a la lista de privacidad de búsqueda de Spotlight.",
       "spotlight-open": "Abrir ajustes de Spotlight",
+      "auto-reclaim": "Recuperar paneles inactivos automáticamente",
+      "auto-reclaim-hint": "Desactivado, ningún panel se recupera por sí solo, por mucho que lleve inactivo o por poca memoria que quede. Puedes seguir recuperándolos a mano. El panel enfocado, uno que espera tu respuesta y uno con una programación se conservan siempre.",
       "memory-reclaim": "Recuperar paneles inactivos cuando falta memoria",
       "memory-reclaim-hint": "Si la memoria sigue escasa durante 2 minutos, o hay más CLI en marcha que el límite de abajo, Navide recupera los paneles terminados que llevan más tiempo inactivos: cada uno pasa a ser una tarjeta que reanudas con un clic, nunca se cierra. Un panel que está trabajando, espera tu respuesta, tiene el foco, ejecuta un bucle o una programación, o guarda texto sin enviar o mensajes en cola se conserva siempre.",
       "memory-reclaim-idle": "Inactivo al menos (minutos)",
       "memory-reclaim-max": "Máximo de CLI en marcha a la vez",
       "resource-monitor": "Monitor de presión de memoria",
-      "resource-monitor-hint": "Lee cada 15 segundos la presión de memoria, el swap, la carga y la memoria comprimida de este ordenador y muestra Normal / Aviso / Crítico en la barra de estado. Solo lee: nunca detiene ni recupera nada.",
+      "resource-monitor-hint": "Muestra la presión de memoria de este ordenador como Normal / Aviso / Crítico en la barra de estado. Solo informa: nunca detiene ni recupera nada.",
       "resource-snapshot": "Instantánea de diagnóstico en estado crítico",
-      "resource-snapshot-hint": "Cuando la memoria pasa a Crítico, escribe una instantánea en diagnostics/ dentro de la carpeta de datos de la app (los 30 procesos principales, a qué panel pertenece cada uno, swap, carga y la cola del programador; sin texto de mensajes ni secretos). Se conservan las 10 más recientes.",
+      "resource-snapshot-hint": "Cuando la memoria pasa a Crítico, guarda una instantánea de diagnóstico en la carpeta de datos de Navide: qué procesos usan más memoria y a qué pane pertenece cada uno. Sin texto de mensajes ni secretos. Se conservan las 10 más recientes.",
       "resource-alerts": "Alerta de Telegram en estado crítico",
-      "resource-alerts-hint": "Cuando la memoria pasa a Crítico, el bot principal te indica la memoria disponible, el swap y los 5 paneles que más memoria usan, con un botón «Recuperar paneles inactivos» que solo actúa si lo pulsas. Como mucho una alerta cada 30 minutos."
+      "resource-alerts-hint": "Cuando la memoria pasa a Crítico, el bot principal te indica la memoria disponible, el swap y los 5 paneles que más memoria usan, con un botón «Recuperar paneles inactivos» que solo actúa si lo pulsas. Como mucho una alerta cada 30 minutos.",
+      "disk-free": "Aviso de poco espacio en disco (GB)",
+      "disk-free-hint": "Cuando el disco de un espacio de trabajo o de la carpeta temporal tenga menos espacio libre que esto, el bot principal te avisa y muestra las carpetas temporales que más han crecido últimamente. Solo avisa: no borra nada ni pausa ningún trabajo. Como máximo un aviso por disco cada 6 horas.",
+      "disk-free-off": "Sin aviso",
+      "file-tree-batch": "Árbol de archivos: elementos por tanda",
+      "file-tree-batch-hint": "Una carpeta con muchos elementos carga esta cantidad cada vez. Carga más al final de la lista o desplázate hasta abajo. «Sin límite» carga toda la carpeta de una vez.",
+      "arena-max": "Máximo de modelos por comparación",
+      "arena-max-hint": "Cuántos modelos puede incluir una comparación o una pregunta compartida. Cada modelo abre su propio panel.",
+      "plugins-hint": "Lo que pueden usar los plugins de Navide. Cuando falta memoria, se cierran las páginas web de plugins de Navide que nadie usa ni mira.",
+      "plugin-web-views": "Páginas web por plugin de Navide",
+      "plugin-web-views-shown": "Páginas web que un plugin de Navide muestra a la vez",
+      "plugin-upload-files": "Archivos por subida de un plugin de Navide",
+      "plugin-upload-size": "Tamaño de una subida de un plugin de Navide (MB)",
+      "plugin-backend-restarts": "Reinicios del backend de un plugin de Navide que falla (cada 10 minutos)",
+      "plugin-backend-restarts-hint": "Cada reinicio espera más que el anterior, hasta 5 minutos. Si un plugin de Navide sigue fallando, Navide te avisa.",
+      "plugin-network-response": "Tamaño de descarga de un plugin de Navide (MB)",
+      "plugin-network-timeout": "Espera de solicitudes de un plugin de Navide (segundos)",
+      "plugin-network-requests": "Solicitudes a la vez de un plugin de Navide",
+      "plugin-network-sockets": "Conexiones en vivo a la vez de un plugin de Navide"
     },
     "search": {
       "placeholder": "Buscar en los ajustes…",
@@ -1364,12 +1393,23 @@
           "title": "Ejecuciones diarias del programador",
           "summary": "Cuántas veces al día se ejecutan las tareas programadas y las de agents"
         },
+        "general-message-log-retention": {
+          "title": "Conservación del historial de mensajes",
+          "summary": "Cuánto tiempo se conservan los mensajes entre panes"
+        },
         "local-accounts": {
           "title": "Cuentas locales",
           "summary": "Cuentas de CLI, Git, bots de chat y claves de plugins y webhooks de este equipo en una lista: estado y dónde se guarda cada una. Las claves nunca van a la nube."
+        },
+        "general-pipeline-limits": {
+          "title": "Límites de pipelines",
+          "summary": "Bucles, reintentos, espera entre reintentos y anidación de sub-pipelines"
         }
       },
-      "no-results": "No hay ajustes que coincidan"
+      "no-results": "No hay ajustes que coincidan",
+      "group-settings": "Ajustes ({n})",
+      "group-pages": "Páginas ({n})",
+      "path-label": "Ubicación"
     },
     "management": {
       "title": "Gestión de ajustes",
@@ -2214,6 +2254,8 @@
       "confirm-close-workspace-hint": "Preguntar antes de que la barra lateral cierre un espacio de trabajo y termine sus panes de CLI.",
       "idle-reclaim": "Liberar las CLI inactivas",
       "idle-reclaim-hint": "Termina las CLI inactivas para liberar memoria y deja cada pane como un marcador que se reanuda con un clic (nunca el pane enfocado, uno que espera tu respuesta o uno con texto sin enviar).",
+      "idle-reclaim-moved": "Se ajusta en «Recuperar paneles inactivos automáticamente», dentro de Límites de recursos.",
+      "idle-reclaim-open": "Abrir ajuste",
       "idle-reclaim-after": "Liberar tras",
       "idle-reclaim-after-hint": "Cuánto tiempo debe pasar un pane sin salida del agent ni pulsaciones de teclas antes de liberarlo.",
       "idle-reclaim-15m": "15 minutos",
@@ -2309,7 +2351,14 @@
       "delete-confirm-title": "¿Eliminar el rol «{label}»?",
       "cannot-undo": "Esta acción no se puede deshacer.",
       "reset-confirm-title": "¿Restablecer todos los roles a los valores predeterminados?",
-      "reset-confirm-body": "Se quitarán todos los roles personalizados. Esta acción no se puede deshacer."
+      "reset-confirm-body": "Se quitarán todos los roles personalizados. Esta acción no se puede deshacer.",
+      "default-label": {
+        "pm": "Gerente de producto",
+        "backend": "Ingeniero de backend",
+        "frontend": "Ingeniero de frontend",
+        "mobile": "Ingeniero de apps móviles",
+        "qa": "Ingeniero de QA y pruebas"
+      }
     },
     "tab": {
       "roles": "🎭 Roles",
@@ -2982,7 +3031,7 @@
             }
           },
           "p2": "El nivel de sistema es de solo lectura porque tocarlo requiere root, y Navide nunca lo pide: también lo bloquea el backend, no solo la interfaz. Los daemons en particular normalmente solo pueden mostrar su estado como <code>Estado desconocido (requiere root)</code>. Cada fila se despliega para mostrar Programación / Comando / Línea original, o Etiqueta / Ámbito / Ruta del plist / Último código de salida / Estado. Eliminar está en el menú ⋯ de cada fila; eliminar un LaunchAgent <strong>lo descarga y borra su plist de forma permanente</strong>, y pide confirmación antes.",
-          "note2": "En las filas de crontab y launchd <strong>no hay «ejecutar ahora» ni «mostrar en el Finder»</strong>, solo desactivar/activar y eliminar. Las tareas propias de Navide (creadas en Navide o por un agente con <code>scheduler_upsert</code>) permiten más: un interruptor, <em>{runNow}</em>, y su nombre abre <em>{edit}</em>, donde también está <em>{remove}</em>. Una tarea que falla muestra <em>{repair}</em>, una cuyo pane creador se cerró ofrece <em>{adopt}</em>, la tarea periódica de un agente a punto de desactivarse sola ofrece <em>{keep}</em>, y una cuyo pane de destino ya no existe ofrece <em>{retarget}</em>. Las tareas marcadas <em>{systemTag}</em> (autoevolución) están bloqueadas. Encima de la lista están <em>{rescan}</em> y la hora del último análisis.",
+          "note2": "En las filas de crontab y launchd <strong>no hay «ejecutar ahora» ni «mostrar en el Finder»</strong>, solo desactivar/activar y eliminar. Las tareas propias de Navide (creadas en Navide o por un agente con <code>scheduler_upsert</code>) permiten más: un interruptor, <em>{runNow}</em>, y su nombre abre <em>{edit}</em>, donde también está <em>{remove}</em>. Una tarea que falla muestra <em>{repair}</em>, una cuyo pane creador se cerró ofrece <em>{adopt}</em>, y una cuyo pane de destino ya no existe ofrece <em>{retarget}</em>. Las tareas marcadas <em>{systemTag}</em> (autoevolución) están bloqueadas. Encima de la lista están <em>{rescan}</em> y la hora del último análisis.",
           "h4": "Las demás ventanas que se abren desde la interfaz",
           "otherTable": {
             "window": "Ventana",
@@ -4581,10 +4630,10 @@
               "cause": "El destino está con una tarea larga y aún no ha quedado inactivo",
               "fix": "Es normal: espera a que termine. A los 2 minutos se avisa al remitente de que el mensaje sigue retenido y puedes retirarlo desde el panel con «Retirar»; solo un mensaje a otra ventana se marca como fallido, a los 30 minutos."
             },
-            "rateLimit": {
-              "symptom": "El panel dice «Límite de frecuencia: 5 mensajes como máximo cada 60 s entre los mismos dos panes»",
-              "cause": "Más de 5 mensajes para un par origen → destino en 60 segundos",
-              "fix": "Normalmente son dos agents atrapados en un bucle sin sentido: ve a ver de qué están hablando"
+            "loopPaused": {
+              "symptom": "Un mensaje entre dos panes falla porque se enviaban una y otra vez los mismos mensajes",
+              "cause": "Los dos panes se respondieron con el mismo texto varias veces seguidas",
+              "fix": "Suelen ser dos agentes atrapados en un bucle inútil; mira de qué están hablando. Lo nuevo se sigue entregando y la pausa termina sola a los 10 minutos"
             },
             "paused": {
               "symptom": "No se mueve nada en el panel de mensajes",
@@ -7374,7 +7423,9 @@
       "experimental": "Funciones experimentales",
       "theme": "Tema",
       "other": "Otros",
-      "scheduler": "Programador"
+      "scheduler": "Programador",
+      "message-log": "Historial de mensajes",
+      "pipelines": "Límites de pipelines"
     },
     "p2p": {
       "title": "Conexión",
@@ -7638,7 +7689,7 @@
       "title": "Agents de CLI",
       "hint": "Activa y reordena los agents CLI en el menú de panes nuevos. Abre una tarjeta para gestionar ese agent. Al menos uno debe seguir activado.",
       "acp-title": "ACP (experimental)",
-      "acp-hint": "Ejecuta agentes mediante el Agent Client Protocol, de modo que Navide dibuja la conversación en lugar de la pantalla propia de la CLI. Añade «Claude Code (ACP)» al menú ＋, que necesita el adaptador Claude Code ACP (se instala en el primer uso). Experimental. El agente pide permisos en su pane, aún no tiene las herramientas MCP de Navide y un pane ACP no se restaura tras reiniciar.",
+      "acp-hint": "Ejecuta agentes mediante el Agent Client Protocol, de modo que Navide dibuja la conversación en lugar de la pantalla propia de la CLI. Añade «Claude Code (ACP)» al menú ＋, que necesita el adaptador Claude Code ACP (se instala en el primer uso). Experimental. El agente pide permisos en su pane, no puede usar las herramientas de Navide y un pane ACP no se restaura tras reiniciar.",
       "acp-toggle": "Ofrecer agentes ACP en el menú ＋",
       "drag-hint": "Arrastra para reordenar",
       "search": "Buscar un agent…",
@@ -7707,6 +7758,11 @@
       "command-placeholder": "Déjalo vacío para usar el predeterminado",
       "command-shadows-model": "Un comando de inicio significa que escribes la línea completa, así que Navide deja de añadirle cosas: el modelo y el esfuerzo de arriba, la opción para omitir permisos y cualquier argumento por pane quedan fuera. Vacía este campo para recuperarlos.",
       "command-shadows-resume": "Además, solo se aplica a un pane NUEVO. Reconstruir un pane, o restaurarlo tras un reinicio, obliga a reconstruir el comando de reanudación con la sintaxis propia del proveedor, así que esos panes se inician con el comando predeterminado, no con este. Navide no puede combinar los dos: no tiene forma de saber dónde va un id dentro de una línea que escribiste tú.",
+      "effective-label": "Se ejecuta como",
+      "effective-copy": "Copiar",
+      "effective-copied": "Copiado",
+      "effective-hint": "La opción de omitir permisos sigue a «{permission}», más abajo. Un comando de inicio escrito arriba sustituye esta línea.",
+      "effective-hint-custom": "Tu comando de inicio, ejecutado tal cual.",
       "env-title": "Variables de entorno",
       "env-col-name": "Variable",
       "env-col-value": "Valor",
@@ -7716,7 +7772,7 @@
       "env-value-placeholder": "Valor",
       "env-reserved-chip": "No se transmite",
       "env-reserved-warn": "Navide gestiona esta variable por sí mismo, así que un valor definido aquí nunca llega a la CLI. Puedes guardarlo igualmente: empezará a funcionar el día en que Navide deje de gestionarla.",
-      "reserved-note": "Variables que Navide gestiona por sí mismo y no transmite: {list}",
+      "reserved-summary": "{n} variables que gestiona Navide y no se pasan a la CLI",
       "restart-note": "Todo esto queda fijado en un pane al iniciarse. Cambiar algo aquí afecta a los panes que se creen después; un pane que ya está en ejecución conserva lo que tenía al iniciarse hasta que se reconstruya o restaure."
     },
     "cliPermission": {
@@ -8119,15 +8175,26 @@
       "all-off-restart": "Un pane que ya está en ejecución conserva el canal con el que se inició hasta que se reinicie."
     },
     "scheduler": {
-      "hint": "Cuántas veces al día se ejecutan las tareas programadas. Los valores predeterminados son los que Navide ha usado siempre.",
+      "hint": "Cuántas veces se ejecutan las tareas programadas y cada cuánto.",
       "per-job": "Ejecuciones al día por tarea",
       "per-job-hint": "Para las tareas que no fijan su propio número diario.",
       "agent-job": "Ejecuciones al día por tarea de agent",
       "agent-job-hint": "El máximo de veces al día que se ejecuta una tarea creada por un agent.",
-      "agent-total": "Ejecuciones al día entre todas las tareas de agents",
-      "agent-total-hint": "Todas las tareas creadas por agents, sumadas. Una ejecución cuya CLI de destino no tiene cuota se sigue omitiendo.",
+      "agent-min-every": "Intervalo mínimo de las tareas de agents",
+      "agent-min-every-hint": "Una tarea creada por un agent no se repite con más frecuencia que esta.",
+      "max-every": "Intervalo máximo",
+      "max-every-hint": "Lo máximo que una tarea repetida puede esperar entre ejecuciones.",
       "no-cap": "Sin tope",
+      "unit-minutes": "min",
+      "unit-days": "días",
       "save-failed": "No se pudo guardar el ajuste del programador"
+    },
+    "message-log": {
+      "retention": "Conservar mensajes durante",
+      "retention-hint": "Los mensajes entre panes más antiguos se eliminan.",
+      "unit-days": "días",
+      "keep-all": "Conservar todo",
+      "save-failed": "No se pudo guardar el ajuste del historial de mensajes"
     },
     "localAccounts": {
       "notice": "Estas son las cuentas y claves que Navide guarda en este equipo. Las claves se quedan en el llavero o en archivos cifrados de este equipo y nunca se suben a Navide Cloud. Esta página solo muestra nombres y estados, nunca una clave.",
@@ -8179,6 +8246,19 @@
         "file": "Archivo solo del propietario · no va a la nube",
         "safeStorage": "Archivo cifrado · no va a la nube"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "Máximo de devoluciones por bucle",
+      "max-loops-hint": "Cuántas veces puede repetirse un enlace de devolución en una ejecución.",
+      "max-tries": "Máximo de intentos por paso",
+      "max-tries-hint": "Cuántos intentos en total puede tener un paso fallido.",
+      "max-depth": "Anidación máxima de sub-pipelines",
+      "max-depth-hint": "Cuántos pipelines pueden ejecutarse uno dentro de otro.",
+      "max-wait": "Espera máxima entre intentos",
+      "max-wait-hint": "Lo máximo que un paso puede esperar antes de reintentar.",
+      "no-cap": "Sin límite",
+      "unit-minutes": "minutos",
+      "save-failed": "No se pudo guardar el ajuste del pipeline"
     }
   },
   "label": {
@@ -8472,7 +8552,6 @@
     "grid-toolbar": "Disposición en cuadrícula",
     "grid-custom-columns": "Columnas personalizadas",
     "grid-custom-rows": "Filas personalizadas",
-    "titlebar-settings": "Ajustes ({key})",
     "drag-reorder": "Arrastra para reordenar o haz clic para enfocar",
     "docked-in-sidebar": "Acoplado en la barra lateral",
     "stage-manager-tooltip": "Gestor de la etapa: controla el flujo y decide ---STAGE-DONE---",
@@ -8538,7 +8617,9 @@
     "all-stages-finished": "Las {count} etapas terminaron correctamente",
     "region-switching": "Cambiando {title} a {version}…",
     "region-unavailable": "{title} no disponible",
-    "view-mode-persona": "Persona — cada panel es una persona en una oficina; su postura muestra lo que hace"
+    "view-mode-persona": "Persona — cada panel es una persona en una oficina; su postura muestra lo que hace",
+    "plugin-backend-crash-loop": "El plugin de Navide «{name}» sigue fallando. Navide lo sigue reiniciando.",
+    "all-types": "todos los tipos"
   },
   "layout": {
     "expand": "Desplegar panel",
@@ -8790,7 +8871,7 @@
         "folder-login-takeover-unrecorded": "No se pudo registrar el cambio a la otra cuenta de suscripción, así que no se movió nada.",
         "folder-login-takeover-failed": "El cambio a la otra cuenta de suscripción falló. No se movió nada. Aun así cuenta para el límite de cambios automáticos.",
         "no-candidate": "No hay ninguna cuenta a la que cambiar. Inicia sesión en otra cuenta o espera al restablecimiento.",
-        "auto_budget_exhausted": "Se ha alcanzado el límite de cambios automáticos. Cambia manualmente o espera a que pase la ventana.",
+        "auto_budget_exhausted": "Entre cambios automáticos pasan al menos 10 minutos. Cambia manualmente o vuelve a intentarlo en unos minutos.",
         "chained-exhaustion": "{target} también se ha agotado. No se ha probado nada más.",
         "pane-unowned": "Un pane de este cambio no pertenece a ninguna ventana abierta.",
         "pane-no-session": "Un pane no tiene ninguna session que reanudar, así que no se ha cambiado nada.",
@@ -8888,7 +8969,11 @@
       "confirm-new-conversation-body": "{agent} no puede reanudar su conversación en otra cuenta. Cambiar a {target} deja este pane como está (en la cuenta anterior, sin reanudar) y abre una conversación nueva en {target}. Las credenciales solo cambian si lo confirmas.",
       "confirm-new-conversation-confirm": "Conservar este pane y abrir una conversación nueva",
       "confirm-new-conversation-cancel": "Cancelar y mantener la cuenta actual"
-    }
+    },
+    "webhook-paused": "El webhook «{name}» se pausó",
+    "webhook-paused-note": "Recibió {count} o más solicitudes en un minuto. Revisa de dónde vienen y vuelve a activarlo en Ajustes → Webhooks.",
+    "pipeline-stalled": "El pipeline «{name}» se pausó",
+    "pipeline-stalled-note": "«{step}» sigue dando el mismo resultado sin avanzar. Resuélvelo y pulsa Reanudar."
   },
   "clock": {
     "title": "Hora",
@@ -9186,8 +9271,6 @@
     "input-lost": "Lo escrito no llegó al comando: {error}. No se ha recibido nada de lo escrito desde entonces (p. ej., una contraseña).",
     "quiet": "Sin salida desde hace {seconds} s. Algunos instaladores descargan durante minutos sin mostrar nada, así que probablemente sigue funcionando. Si se queda atascado, cancélalo y ejecuta el comando de arriba en tu propia terminal.",
     "running": "En ejecución: si pide una contraseña o una confirmación, escríbela aquí.",
-    "exited-ok": "Terminado (código de salida 0).",
-    "exited-fail": "Falló con el código de salida {code}. La salida de arriba explica por qué.",
     "signal": "Detenido por {signal}.",
     "cancelled": "Cancelado.",
     "lost": "Se perdió la conexión con el backend, así que se detuvo el comando.",
@@ -9195,7 +9278,25 @@
     "close": "Cerrar salida",
     "fallback-title": "No se pudo iniciar el terminal integrado",
     "fallback-desc": "Ejecuta el comando en una ventana externa de Terminal y vuelve a detectar.",
-    "open-in-terminal": "Abrir en Terminal"
+    "open-in-terminal": "Abrir en Terminal",
+    "checking": "Comprobando el resultado…",
+    "installed": "Instalado. Listo para usar en un pane.",
+    "undetected": "El comando terminó, pero {label} todavía no se detecta.",
+    "done": "Terminado.",
+    "install-failed": "La instalación no terminó",
+    "failed": "El comando no terminó",
+    "detail-version": "Versión {version}",
+    "detail-took": "Tardó {duration}",
+    "detail-code": "Código de salida {code}",
+    "step-run": "Ejecutar el comando de instalación",
+    "step-detect": "Volver a detectar",
+    "step-version": "Versión detectada",
+    "step-no-version": "No se encuentra {label}",
+    "show-output": "Mostrar toda la salida ({count} línea) | Mostrar toda la salida ({count} líneas)",
+    "hide-output": "Ocultar salida",
+    "retry": "Reintentar",
+    "copy-error": "Copiar error",
+    "copied": "Copiado"
   },
   "cli-install": {
     "kicker": "Instalación guiada",
@@ -9527,7 +9628,7 @@
     "settings-refresh-minutes": "{n} min",
     "settings-hint": "Muestra la cuota de 11 proveedores de CLI, solo lectura, desde la API de uso de cada proveedor (en Claude, desde su panel /usage integrado).",
     "failover-title": "Cambio de cuenta cuando se agota la cuota",
-    "failover-hint": "Qué hace Navide cuando una cuenta de CLI agota su cuota: nada, mostrar las cuentas a las que cambiar (predeterminado) o cambiar automáticamente, como máximo 3 veces cada 5 horas por CLI.",
+    "failover-hint": "Qué hace Navide cuando una cuenta de CLI agota su cuota: nada, mostrar las cuentas a las que cambiar (predeterminado) o cambiar automáticamente, con al menos 10 minutos entre cambios.",
     "failover-loop-title": "Reanudar un loop justo después de cambiar cuando se agota la cuota",
     "failover-loop-hint": "Cuando un pane en loop agota la cuota, cambia a una cuenta con cuota y continúa de inmediato; requiere «Cambiar automáticamente».",
     "follow-switch-title": "Mover los panes fijados al cambiar de cuenta de Claude",
@@ -9540,7 +9641,6 @@
     "auto-switch-off-only": "No pasa nada; cambias tú a mano.",
     "auto-switch-next": "Siguiente: {name}",
     "auto-switch-next-none": "Ninguna otra cuenta tiene cuota ahora",
-    "auto-switch-left": "Quedan {n} cambios automáticos en 5 horas",
     "auto-switch-block-hint": "Lo que hace Navide cuando se agota la cuota de una cuenta. Es el mismo ajuste que «Cambio de cuenta cuando se agota la cuota» en General; cambiarlo en un sitio lo cambia en ambos.",
     "auto-switch-next-headroom": "Siguiente: {name} (queda un {pct} %)",
     "auto-switch-order": "Orden: primero la cuenta con lectura actual y más cuota restante",
@@ -9651,7 +9751,13 @@
     "installed-not-detected": "El comando ha terminado, pero {label} sigue sin detectarse. Puede que necesite una sesión de shell nueva o que se haya instalado fuera del PATH.",
     "installed-still-outdated": "La instalación ha terminado, pero el {label} que se encuentra en el PATH sigue siendo la versión antigua {version}. Puede que la nueva esté detrás de la copia del sistema: coloca su directorio antes en el PATH y vuelve a detectar. El orden corregido del PATH se aplica al volver a detectar, sin reiniciar.",
     "installed-still-outdated-python": "La instalación ha terminado, pero el {label} que se encuentra en el PATH sigue siendo la versión antigua {version}. Corrígelo de una de estas formas y vuelve a detectar: ejecuta brew link --overwrite python{'@'}3.x (con la versión que instalaste) o añade eval \"$(/opt/homebrew/bin/brew shellenv)\" a ~/.zprofile para que Homebrew vaya antes que la copia del sistema.",
-    "custom-model-placeholder": "p. ej., codellama:7b, gemma3:4b"
+    "custom-model-placeholder": "p. ej., codellama:7b, gemma3:4b",
+    "detected-title": "Detectados ({count}) · listos para usar",
+    "available-title": "Disponibles para instalar ({count})",
+    "search-placeholder": "Buscar agents…",
+    "search-empty": "Ningún agent coincide con «{query}».",
+    "show-all": "Mostrar todos ({count})",
+    "installed-tag": "Instalado"
   },
   "executions": {
     "last-scan": "Último escaneo {time}",
@@ -9807,6 +9913,7 @@
     "weekly-at": "Cada {days} a las {time}",
     "day-separator": ", ",
     "once-at": "Una vez: {time}",
+    "until": "Termina {time}",
     "once-done": "Hecha (se ejecutó una vez)",
     "skip": {
       "no_window": "Omitida: sin ventana",
@@ -9816,6 +9923,8 @@
       "missed": "Omitida: franja perdida",
       "interrupted": "Omitida: interrumpida",
       "budget_global": "Omitida: total diario de los agents agotado",
+      "runaway": "En pausa: se inició muchas más veces de lo programado; se reanuda sola en breve",
+      "ended": "Terminada: ha pasado su hora de fin",
       "deferred_resource": "Aplazada: memoria crítica, se ejecuta al recuperarse",
       "expired": "Caducada: tarea de agent no renovada en 7 días",
       "unknown": "Omitida",
@@ -9865,10 +9974,15 @@
       "next-preview": "Siguiente ejecución: {time} ({schedule})",
       "err-name": "Escribe un nombre",
       "err-every": "Escribe un número entero de minutos entre 1 y {max}",
+      "err-every-no-max": "Escribe un número entero de minutos, 1 o más",
       "err-time": "La hora debe tener el formato HH:MM",
       "err-tz": "Zona horaria no válida (usa un nombre IANA como Asia/Taipei)",
       "err-days": "Elige al menos un día",
       "err-once": "Elige una fecha y una hora futuras",
+      "err-until": "Elige una fecha y una hora futuras",
+      "until": "Hora de fin",
+      "until-clear": "Quitar",
+      "until-hint": "La tarea se desactiva sola a esta hora y sigue en la lista. Déjalo vacío para que siga ejecutándose.",
       "err-workspace": "Elige un área de trabajo",
       "err-target": "Elige un pane de destino",
       "err-text": "Escribe una instrucción",
@@ -9888,15 +10002,11 @@
       "gone": "Creador cerrado",
       "gone-title": "El pane que creó esta tarea está cerrado; ahora los agents solo pueden leerla y te corresponde gestionarla",
       "adopt": "Hacerla mía",
-      "expires-in": "Caduca dentro de {n} d",
-      "expires-title": "La tarea periódica de un agent se desactiva sola 7 días después de que se guardara o activara por última vez",
-      "keep": "Conservar",
       "updated-by": "Último cambio de {name}"
     },
     "limit": {
-      "meter": "Tareas de agents activas {n}/{max} · ejecuciones hoy {runs}/{runsMax}",
-      "enabled-full": "Los agents han alcanzado el límite de tareas activas ({n}/{max}) y no pueden añadir ni activar más; tus propias tareas no se ven afectadas",
-      "runs-full": "Las tareas de agents han agotado las ejecuciones de hoy ({runs}/{max}); sus franjas restantes se omiten hasta mañana"
+      "meter": "Tareas de agents activas {n}",
+      "create-burst": "{name} creó {n} tareas en 10 minutos ({time})"
     }
   },
   "turn-stats": {
@@ -10076,6 +10186,10 @@
   },
   "resource": {
     "title": "Administrador de recursos",
+    "disk-low-title": "Poco espacio en disco",
+    "disk-low-body": "El disco de {path} solo tiene {free} libres (de {total}). Libera los archivos que ya no necesites.",
+    "disk-low-growth": "Carpetas de la carpeta temporal que más han crecido últimamente:\n{folders}",
+    "disk-low-settings": "Abrir ajustes",
     "statusbar-title": "Recursos de CLI",
     "close": "Cerrar",
     "cpu": "CPU",
@@ -10316,6 +10430,12 @@
     "shareOpenNotify": {
       "title": "Avisos de enlaces compartidos abiertos",
       "desc": "Cuando un dispositivo nuevo abre un enlace compartido creado en este ordenador, avisar a los chats vinculados (nunca se envía la URL del enlace). Requiere Navide Cloud."
+    },
+    "chatRate": {
+      "title": "Mensajes por minuto",
+      "desc": "Cuántos mensajes puede enviar cada miembro del chat a un mismo pane por minuto. Un mismo mensaje enviado una y otra vez en poco tiempo se pausa automáticamente.",
+      "no-cap": "Sin límite",
+      "save-failed": "No se pudo guardar el ajuste"
     },
     "nav": "Channels",
     "platform": {
@@ -10936,7 +11056,9 @@
       "subpipeline-links": "Las subpipelines se llamarían entre sí en bucle o llamarían a una pipeline que ya no existe.",
       "no-graph": "La pipeline aún no se ha cargado. Inténtalo de nuevo en un momento.",
       "other": "Ese cambio rompería la pipeline.",
-      "other-at": "Ese cambio rompería la pipeline en {label}."
+      "other-at": "Ese cambio rompería la pipeline en {label}.",
+      "max-loops-no-max": "El enlace de devolución desde {label} necesita un número entero de repeticiones, 1 o más.",
+      "retry-config-no-max": "Los reintentos de {label} están fuera de rango: al menos 1 intento y una espera de 0 ms o más."
     },
     "gate": {
       "confirm-title": "¿Terminar la ejecución?",
@@ -10944,7 +11066,8 @@
       "confirm-exhausted": "{name} ya ha devuelto el trabajo tantas veces como permite su enlace, así que devolverlo otra vez termina la ejecución como fallida. Los paneles siguen abiertos.",
       "confirm-button": "Terminar la ejecución",
       "rejected-failed": "{name} se ha devuelto y la ejecución ha terminado como fallida.",
-      "ends-run-hint": "Devolver aquí termina la ejecución."
+      "ends-run-hint": "Devolver aquí termina la ejecución.",
+      "stalled": "El pipeline «{name}» se pausó: «{step}» sigue dando el mismo resultado sin avanzar. Resuélvelo y pulsa Reanudar."
     }
   },
   "pipelineEditor": {
@@ -11057,7 +11180,7 @@
       "retry-node-help": "Volver a ejecutar este paso fallido: la ejecución se reanuda en él, o se reinicia desde él si los pasos posteriores ya se ejecutaron",
       "retry-node": "Reintentar este paso",
       "retry-wait": "Espera antes de cada reintento (segundos)",
-      "retry-help": "Un intento fallido (la tarea no llegó al agente o el agente informó de un fallo) se vuelve a ejecutar en el mismo paso, hasta {max} intentos en total.",
+      "retry-help": "Un intento fallido (la tarea no llegó al agente o el agente informó de un fallo) se vuelve a ejecutar en el mismo paso, hasta los intentos que fijes aquí.",
       "retry-tries": "Intentos en total",
       "retry-title": "Reintentar si falla",
       "aria": "Ajustes de {name}",
@@ -12562,7 +12685,7 @@
     "perDay": "por día",
     "minutes": "min de espera",
     "minutesUnit": "minutos",
-    "rate": "{minute}/min · {day}/día",
+    "rate": "{minute} · {day}",
     "enable": "Habilitar {name}",
     "state": {
       "off": "Desactivado",
@@ -12618,7 +12741,7 @@
       "KEY_UNAVAILABLE": "No se pudo acceder al almacén de claves del sistema. Desbloquéalo e inténtalo de nuevo.",
       "UNATTENDED_UNSUPPORTED": "Aún no disponible en Windows.",
       "NOT_FOUND": "Este disparador ya no existe.",
-      "BAD_REQUEST": "Revisa los valores. Los límites llegan a 60 por minuto y 500 por día, y la espera va de 5 a 240 minutos.",
+      "BAD_REQUEST": "Revisa los valores. La espera va de 5 a 240 minutos.",
       "generic": "No ha funcionado. Inténtalo de nuevo."
     },
     "outcome": {
@@ -12650,7 +12773,9 @@
       "form-invalid": "Formulario con valores no válidos",
       "form-public": "Formulario hecho público",
       "bad-csrf": "Formulario sin un token válido",
-      "cross-site": "Formulario enviado desde otro sitio"
+      "cross-site": "Formulario enviado desde otro sitio",
+      "burst-paused": "Demasiadas solicitudes en un minuto; disparador en pausa",
+      "paused": "En pausa"
     },
     "rotateForm": "Sustituir dirección",
     "fieldType": {
@@ -12661,7 +12786,12 @@
       "date": "Fecha",
       "select": "Lista",
       "checkbox": "Casilla"
-    }
+    },
+    "rateMinute": "{n} por min",
+    "rateDay": "{n}/día",
+    "noMinuteLimit": "Sin límite por minuto",
+    "noDayLimit": "Sin límite diario",
+    "noLimit": "Sin límite"
   },
   "token-views": {
     "by-model": "Por modelo",
@@ -12751,7 +12881,9 @@
       "closed": "cerrado",
       "color": "Color",
       "command": "Comando de inicio",
-      "empty": "Aún no hay agentes. Añade uno desde el bloque de agentes del menú ＋.",
+      "empty": "Instala Hermes Agent u OpenClaw y añade uno desde el bloque de agentes del menú ＋. Aparecerá aquí.",
+      "empty-title": "Aún no hay agentes permanentes",
+      "empty-action": "Instalar desde Agents de CLI",
       "flags": "Modelo y opciones",
       "flags-note": "Las variables de entorno y el interruptor de permisos se comparten con la página Agents de CLI. El agente guarda sus propias claves.",
       "go-channels": "Abrir Ajustes → Channels",
@@ -12824,7 +12956,8 @@
       "estimate-budget": "Peor caso: US$ {total} en total con el tope.",
       "starting": "Iniciando…",
       "go": "Iniciar comparación",
-      "failed": "No se pudo iniciar la comparación."
+      "failed": "No se pudo iniciar la comparación.",
+      "models-min": "Modelos (al menos {min})"
     },
     "kickoff": {
       "check": "Cuando termines, ejecuta `{cmd}` e informa si pasa."
@@ -13038,7 +13171,8 @@
         "new-pane": "Un panel nuevo (o el que elijas) empieza con la pregunta y esta respuesta.",
         "plan": "Un borrador de plan con la pregunta y esta respuesta en este espacio de trabajo.",
         "code-arena": "Abre la arena de modelos con la pregunta y esta respuesta como tarea."
-      }
+      },
+      "answerers-min": "Respondedores (al menos {min})"
     }
   },
   "remoteDevcontainer": {
@@ -13476,7 +13610,8 @@
     "quiet": "En silencio",
     "usage": {
       "label": "Uso {pct} %",
-      "title": "{used} de {total} tokens usados esta hora"
+      "title": "{used} de {total} tokens usados esta hora",
+      "title-unlimited": "{used} tokens usados esta hora, sin límite de presupuesto"
     },
     "segment": {
       "tag": "Moderando",
@@ -13492,7 +13627,8 @@
       "lines": "{count} mensajes",
       "conclusion": "Conclusión",
       "save-plan": "Guardar como plan",
-      "saved": "Guardado como plan: {path} (ábrelo en la vista Plan)"
+      "saved": "Guardado como plan: {path} (ábrelo en la vista Plan)",
+      "round-open": "Ronda {round}"
     },
     "panel": {
       "members": "{count} miembros",
@@ -13549,5 +13685,82 @@
       "cancel": "Cancelar",
       "submit": "Crear"
     }
+  },
+  "limitField": {
+    "auto": "Automático",
+    "number": "Fijar un número",
+    "unlimited": "Sin límite",
+    "auto-hint": "Automático (ahora unos {n})"
+  },
+  "explorer": {
+    "load-more": "Cargar más (quedan {n})",
+    "loading-more": "Cargando"
+  },
+  "iconTip": {
+    "rebuild": "Reconstruir (continuar la conversación)",
+    "rebuild-desc": "Vuelve a abrir este panel con la misma conversación para limpiar una pantalla desordenada. Interrumpe el turno en curso.",
+    "view-mode": {
+      "grid": "Cuadrícula",
+      "sidebar": "Barra lateral",
+      "spotlight": "Foco",
+      "fullscreen": "Pantalla completa",
+      "persona": "Personajes"
+    },
+    "view-mode-desc": {
+      "grid": "Mostrar todos los panes",
+      "sidebar": "Mostrar el pane seleccionado con la lista de agents activos",
+      "spotlight": "Mostrar el pane seleccionado con miniaturas",
+      "fullscreen": "El pane seleccionado ocupa toda el área de trabajo",
+      "persona": "Cada panel es una persona en una oficina; su postura muestra lo que hace"
+    }
+  },
+  "nameCheck": {
+    "empty": "El nombre no puede estar vacío",
+    "pane-taken": "«{name}» ya es el nombre de otro panel en este espacio de trabajo",
+    "pane-hint": "Otros paneles y comandantes envían mensajes a este panel con este nombre",
+    "separator": "Los nombres no pueden tener barras",
+    "file-taken": "Esta carpeta ya tiene «{name}»",
+    "file-new-hint": "Se creará en «{folder}»",
+    "file-rename-hint": "Solo cambia el nombre; el elemento se queda donde está"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "No hay nada en curso",
+      "no-role": "Este panel no tiene rol",
+      "no-address": "Este panel no puede recibir mensajes",
+      "pick-other-pane": "Primero haz clic en el otro panel donde escribes",
+      "no-schedules": "No hay programaciones que pausar",
+      "no-memory": "Todavía no hay carpeta de memoria",
+      "no-identity": "Este panel no tiene ajustes de Agent",
+      "reclaim-not-open": "Este panel aún no está abierto",
+      "reclaim-no-resume": "Aún no hay conversación que continuar",
+      "reclaim-untouched": "Aún no se ha usado",
+      "reclaim-draft": "Hay texto sin enviar en el cuadro de entrada",
+      "reclaim-queued": "Hay mensajes esperando para entregarse",
+      "reclaim-watched": "Otro panel o flujo lo está esperando",
+      "reclaim-busy": "Sigue trabajando; se podrá liberar cuando esté inactivo",
+      "reclaim-none": "Ninguno de los paneles seleccionados se puede liberar ahora",
+      "workspace-reclaim-none": "No hay paneles inactivos que liberar"
+    }
+  },
+  "settings-agent": {
+    "an-agent": "Un agente",
+    "changed": "{caller} cambió «{setting}» de {from} a {to}",
+    "undone": "Cambio deshecho",
+    "undo-failed": "No se pudo deshacer el cambio: {error}",
+    "title": "¿Cambiar un ajuste?",
+    "body": "{caller} rellenó este cambio. No se aplica hasta que lo confirmes.",
+    "setting": "Ajuste",
+    "current": "Ahora",
+    "proposed": "Cambiar a",
+    "reason": "Motivo",
+    "filled-by-agent": "Rellenado por un agente",
+    "confirm": "Cambiar",
+    "decline": "Dejar como está",
+    "decide-failed": "No se pudo aplicar el cambio: {error}",
+    "no-limit": "Sin límite",
+    "on": "Activado",
+    "off": "Desactivado",
+    "auto": "Automático"
   }
 }

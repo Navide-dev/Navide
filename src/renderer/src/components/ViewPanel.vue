@@ -1,29 +1,31 @@
 <script setup lang="ts">
+import { vIconTip } from '../lib/iconTip'
+
 export type LayoutMode = 'auto' | 'grid' | 'spotlight' | 'fullscreen' | 'persona'
 
 defineProps<{ modelValue: LayoutMode }>()
 const emit = defineEmits<{ (e: 'update:modelValue', v: LayoutMode): void }>()
 
-// [mode, glyph, tooltip KEY]. The key rather than the text: this array is
+// [mode, glyph, tooltip key suffix]. The key rather than the text: this array is
 // evaluated once at setup, so a resolved string would freeze at whichever
 // language was active then. `$t` in the template re-resolves on a switch.
 const modes: [LayoutMode, string, string][] = [
-  ['grid',       '⊞', 'label.view-mode-grid'],
-  ['auto',       '◧', 'label.view-mode-sidebar'],
-  ['spotlight',  '◎', 'label.view-mode-spotlight'],
-  ['fullscreen', '⧉', 'label.view-mode-fullscreen'],
+  ['grid',       '⊞', 'grid'],
+  ['auto',       '◧', 'sidebar'],
+  ['spotlight',  '◎', 'spotlight'],
+  ['fullscreen', '⧉', 'fullscreen'],
   // Glyph drawn in CSS (.persona-ico): no text glyph reads as "a person".
-  ['persona',    '',  'label.view-mode-persona'],
+  ['persona',    '',  'persona'],
 ]
 </script>
 
 <template>
   <div class="view-panel" role="toolbar" :aria-label="$t('label.view-mode-toolbar')">
     <button
-      v-for="[mode, icon, titleKey] in modes"
+      v-for="[mode, icon, tipKey] in modes"
       :key="mode"
       :class="['mode-btn', { active: modelValue === mode }]"
-      :title="$t(titleKey)"
+      v-icon-tip="{ label: $t(`iconTip.view-mode.${tipKey}`), desc: $t(`iconTip.view-mode-desc.${tipKey}`) }"
       :aria-pressed="modelValue === mode"
       @click="emit('update:modelValue', mode)"
     ><span v-if="mode === 'persona'" class="persona-ico" aria-hidden="true" /><template v-else>{{ icon }}</template></button>

@@ -26,7 +26,6 @@ vi.mock('../../composables/useQuotaFailover', async (importOriginal) => {
     useQuotaFailover: () => ({
       state: fo.state,
       capabilityFor: (k: string) => fo.state.value?.capabilities[k],
-      budgetFor: (k: string) => Object.values(fo.state.value?.budget ?? {}).find((b) => b.agentKey === k),
       previewCandidates: fo.previewCandidates,
       setPolicy: fo.setPolicy,
     }),
@@ -43,7 +42,7 @@ function state(mode: FailoverMode, used = 1): FailoverState {
       },
     },
     budget: {
-      claude: { agentKey: 'claude', authScope: 'claude', used, limit: 3, windowSec: 18000, minGapSec: 600, nextAllowedAt: null },
+      claude: { agentKey: 'claude', authScope: 'claude', used, minGapSec: 600, nextAllowedAt: null },
     },
     epochs: {},
     incidents: [],
@@ -85,13 +84,14 @@ beforeEach(() => {
 })
 
 describe('AutoContinueBlock', () => {
-  it('shows the mode, the next account with its quota, the budget, the order and the log count', async () => {
+  it('shows the mode, the next account with its quota, the order and the log count', async () => {
     fo.state.value = state('auto', 1)
     const { wrapper, send } = mountBlock([{}, {}])
     await flushPromises()
     expect((wrapper.get('[data-testid="auto-continue-mode"]').element as HTMLSelectElement).value).toBe('auto')
     expect(wrapper.get('[data-testid="auto-continue-next"]').text()).toBe(t('usage.auto-switch-next-headroom', { name: 'Account B', pct: 82 }))
-    expect(wrapper.get('[data-testid="auto-continue-left"]').text()).toBe(t('usage.auto-switch-left', { n: 2 }))
+    // No count of switches left: automatic switching has no cap, only a gap.
+    expect(wrapper.find('[data-testid="auto-continue-left"]').exists()).toBe(false)
     expect(wrapper.text()).toContain(t('usage.auto-switch-order'))
     expect(wrapper.get('[data-testid="auto-continue-log"]').text()).toBe(t('usage.auto-switch-log', { n: 2 }))
     expect(send).toHaveBeenCalledWith('account_switch_log.list', { limit: 200 })

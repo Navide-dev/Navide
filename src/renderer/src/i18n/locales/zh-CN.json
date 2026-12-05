@@ -414,7 +414,6 @@
     "hold-busy": "目标尚未就绪，无法接收",
     "hold-paused": "投递已暂停",
     "hold-behind": "前面还有 {n} 则消息",
-    "hold-queue-full": "队列已满，先放在候补队列（前面还有 {n} 条）",
     "hold-gone": "目标分格已不存在",
     "hold-not-ready": "目标分格未在运行",
     "hold-starting": "目标分格仍在启动中",
@@ -432,6 +431,9 @@
     "reason-self-send": "分格不能传消息给自己",
     "reason-rate-limit": "频率上限：同两个分格之间每 {seconds} 秒最多 {max} 则",
     "reason-queue-full": "目标已有 {cap} 则消息在排队",
+    "reason-loop-paused": "这两个分格一直互传相同的消息，已暂停。重复的内容暂停 {minutes} 分钟，新内容照常发送",
+    "loop-paused-title": "消息循环已暂停",
+    "loop-paused-body": "{a} 和 {b} 一直互传相同的消息，两者之间重复的内容暂停 {minutes} 分钟。",
     "reason-pane-closed": "目标分格在投递前已关闭",
     "reason-dropped": "消息在投递前已从记录中移除",
     "reason-inject-failed": "注入失败 — 目标 CLI 没有回应这则消息",
@@ -624,6 +626,11 @@
       "clipboard-send-failed": "只有部分内容送达 {pane} — 其余在发送途中遗失",
       "clipboard-send-failed-all": "粘贴的内容完全没有送达 {pane} — {chars} 个字符在发送途中遗失",
       "open-file-failed": "无法打开 {file} — 编辑器没有回应",
+      "unofficial-cli": "“{pane}”使用的 {cli} 不是官方版本，可能无法正常运行。",
+      "startup-not-found": "找不到 {cli}，请确认已经安装。",
+      "startup-busy": "系统繁忙，{cli} 的启动检查超时，请稍后再试。",
+      "startup-exited": "{cli} 启动后立即退出了（代码 {code}）。",
+      "startup-signaled": "{cli} 启动后立即被停止了（信号 {signal}）。",
       "idle-reclaimed": "已回收 {count} 个闲置的 CLI 以释放内存 — 到该分格点“点击以续接”卡片即可继续",
       "click-to-resume": "点击以续接",
       "interrupted-at-launch": "重开时工作中",
@@ -724,6 +731,8 @@
       "mcp-never-connected-badge": "⚠ 工具未连接",
       "mcp-never-connected-tooltip": "这个分格的 CLI 已开启 3 分钟，Navide 工具一直没有连上，空闲时点一下重连",
       "mcp-never-connected-title": "Navide 工具未连接：{name}",
+      "queued-messages": "{n} 则待送",
+      "queued-messages-title": "等待送进这个分格的消息",
       "mcp-never-connected-body": "分格“{name}”已开启 3 分钟，Navide 工具还没连上。",
       "mcp-disconnected-title": "Navide 工具连接中断：{name}",
       "mcp-disconnected-body": "分格“{name}”的 Navide 工具连接已断开，Navide 正在自动重新连接。如果一直没有恢复，请点“重连”。",
@@ -1106,12 +1115,12 @@
     "archive": {
       "hint": "把一段时间没有写入的 Claude Code 会话记录压缩起来，需要的话再上传到你自己的 S3 存储桶。这里每一项都默认关闭，你打开才会执行。",
       "compress": "压缩闲置的会话记录",
-      "compress-hint": "每天一次，把闲置达到设定天数的 Claude Code 会话记录在旁边另存一份 .zst，并确认解压后与原文件逐字节相同。打开的分格正在使用的会话不会被处理。",
+      "compress-hint": "每天一次，把闲置达到设定天数的 Claude Code 会话记录在旁边另存一份压缩文件，并确认解压后与原文件完全相同。打开的分格正在使用的会话不会被处理。",
       "idle-days": "多少天没有写入才压缩",
-      "remove-originals": ".zst 验证通过后删除原文件",
-      "remove-originals-hint": "可以释放磁盘空间。原文件删除后，Claude Code 就不能再接续那个会话，Token 面板也读不到它，但 .zst 保留了每一个字节。关闭时两份都保留。",
+      "remove-originals": "压缩文件验证通过后删除原文件",
+      "remove-originals-hint": "可以释放磁盘空间。原文件删除后，Claude Code 就不能再接续那个会话，Token 面板也读不到它，但压缩文件保留了完整内容。关闭时两份都保留。",
       "upload": "上传到你自己的 S3 存储桶",
-      "upload-hint": "把每份 .zst 上传到你自己的存储桶，放在下方的前缀之下，由 S3 端加密。凭证走 AWS 标准链（环境变量、~/.aws 配置文件或 SSO），Navide 不会保存任何 AWS 密钥。",
+      "upload-hint": "把每份压缩文件 上传到你自己的存储桶，放在下方的前缀之下，由 S3 端加密。凭证走 AWS 标准链（环境变量、~/.aws 配置文件或 SSO），Navide 不会保存任何 AWS 密钥。",
       "upload-after-days": "多少天后上传",
       "bucket": "S3 存储桶",
       "prefix": "对象前缀",
@@ -1120,20 +1129,20 @@
       "save-failed": "无法保存归档设置"
     },
     "limits": {
-      "hint": "选用的限制，避免 Navide 与它启动的 agent 把这台电脑压垮。每一项在你调整之前都是关闭，或维持 Navide 原本的行为。",
+      "hint": "选用的限制，避免 Navide 与它启动的 agent 把这台电脑压垮。你没调整之前，一切照旧。",
       "test-workers": "限制新分格的测试 worker 数",
-      "test-workers-hint": "新开的分格会带 NAVIDE_TEST_MAX_WORKERS。有读这个变量的 repo（本 repo 的 vitest 设置有读）跑测试时最多只用这么多 worker，多个分格同时跑测试也不会把 CPU 吃满。已开的分格维持原本的环境。",
+      "test-workers-hint": "新开的分格跑测试时最多只用这么多 worker，多个分格同时跑测试也不会把 CPU 吃满。只对会遵循这个上限的项目测试设置有效。已开的分格不受影响。",
       "test-workers-value": "每次测试最多 worker 数",
       "evolve-reclaim": "回收超时的自我进化分格",
       "evolve-reclaim-hint": "自我进化 run 超过时限却没回报时，等它闲置且超过这段时间后回收它的分格（变成点一下就能接续的卡片，不会关闭）。关掉就和以前一样让这类分格继续开着。",
       "evolve-reclaim-value": "超时后几分钟",
       "stuck-child": "提示卡住的子进程",
-      "stuck-child-hint": "Agent 分格启动的进程（dev server、浏览器脚本、测试）超过这段时间没有 CPU 进展时，Navide 会通知启动它的分格一次并附上 PID，让它用自己记下的 PID 结束。Navide 不会自己结束进程；正在监听的服务器和 CLI 自己的辅助进程不计在内。",
+      "stuck-child-hint": "Agent 分格启动的进程（dev server、浏览器脚本、测试）超过这段时间没有进展时，Navide 会通知启动它的分格一次，让 agent 自己结束它。Navide 不会自己结束进程；等待连接的服务器和 CLI 自己的辅助进程不计在内。",
       "stuck-child-value": "多少分钟没有进展",
       "defer-heavy-jobs": "内存危急时延后重型计划任务",
-      "defer-heavy-jobs-hint": "标为重型（policy.heavy）的计划任务在内存危急时先排队，恢复后依次补跑，不会取消或丢弃。手动运行的、未标为重型的任务都不受影响。",
+      "defer-heavy-jobs-hint": "标为重型的计划任务在内存危急时先排队，恢复后依次补跑，不会取消或丢弃。手动运行的、未标为重型的任务都不受影响。",
       "detached": "追踪已关闭分格遗留的服务器",
-      "detached-hint": "新开的分格会带一个不影响任何行为的 NAVIDE_PANE_MARK 变量。agent 在背景启动的开发服务器会继承它，所以分格关掉后还能在这里列出来。除非你按“停止”，否则不会停掉任何进程。",
+      "detached-hint": "agent 从新开的分格在后台启动的开发服务器，分格关掉后还能在这里列出来。除非你按“停止”，否则不会停掉任何进程。",
       "detached-find": "寻找遗留的服务器",
       "detached-empty": "没有已关闭分格遗留的服务器。",
       "detached-stop": "停止",
@@ -1143,18 +1152,38 @@
       "focused-reclaim-hint": "闲置回收（上方）从不回收每个窗口目前聚焦的分格，所以那个分格不管放多久 CLI 都一直开着。打开后，聚焦中的分格若这么久都没人输入、也没有输出，也会被回收——变成点一下就能接续的卡片，不会关闭。在等你回答或有未送出文字的分格仍会保留。",
       "focused-reclaim-value": "多久未动（小时）",
       "spotlight": "Spotlight 索引",
-      "spotlight-hint": "Spotlight 本来就会略过 node_modules 与 Navide 自己的隐藏文件夹，但会索引 repo 里的建置输出（dist、out、build）与额外的 worktree，agent 建置、跑测试时可能让它一直忙碌。Navide 不会替你更改这项设置：请自行把这些文件夹加入 Spotlight 的搜索隐私清单。",
+      "spotlight-hint": "Spotlight 会索引 repo 里的建置输出（dist、out、build）与额外的 worktree，agent 建置、跑测试时可能让它一直忙碌。Navide 不会替你更改这项设置：请自行把这些文件夹加入 Spotlight 的搜索隐私清单。",
       "spotlight-open": "打开 Spotlight 设置",
+      "auto-reclaim": "自动回收闲置分格",
+      "auto-reclaim-hint": "关掉后，不论闲置多久、内存多吃紧，都不会自动回收分格；仍可随时手动回收。焦点所在、等你回答和有排程的分格一律保留。",
       "memory-reclaim": "内存吃紧时回收闲置分格",
       "memory-reclaim-hint": "内存持续吃紧 2 分钟，或同时运行的 CLI 超过下方上限时，Navide 会从闲置最久、已完成的分格开始回收——变成点一下就能接续的卡片，不会关闭。工作中、等你回答、聚焦中、有 loop 或排程、有未发送文字或排队消息的分格一律保留。",
       "memory-reclaim-idle": "至少闲置（分钟）",
       "memory-reclaim-max": "同时运行的 CLI 上限",
       "resource-monitor": "内存压力监看",
-      "resource-monitor-hint": "每 15 秒读取这台电脑的内存压力、swap、负载与压缩区，在状态栏显示“正常／警告／危急”。只读取，不会停止或回收任何东西。",
+      "resource-monitor-hint": "在状态栏显示这台电脑的内存压力：“正常／警告／危急”。只负责显示，不会停止或回收任何东西。",
       "resource-snapshot": "危急时留诊断快照",
-      "resource-snapshot-hint": "内存达到“危急”时，在 app 数据文件夹的 diagnostics/ 写一份快照（前 30 名进程、进程与分格对照、swap、负载、计划任务队列；不含消息内容与密钥），保留最近 10 份。",
+      "resource-snapshot-hint": "内存达到“危急”时，在 Navide 的数据文件夹留一份诊断快照：哪些进程最占内存、各属于哪个分格。不含消息内容与密钥。保留最近 10 份。",
       "resource-alerts": "危急时 Telegram 告警",
-      "resource-alerts-hint": "内存达到“危急”时，由主 bot 发消息告诉你可用内存、swap 和占用内存最多的 5 个分格，附“回收闲置分格”按钮（你点了才执行）。每 30 分钟最多一条。"
+      "resource-alerts-hint": "内存达到“危急”时，由主 bot 发消息告诉你可用内存、swap 和占用内存最多的 5 个分格，附“回收闲置分格”按钮（你点了才执行）。每 30 分钟最多一条。",
+      "disk-free": "磁盘空间不足提醒（GB）",
+      "disk-free-hint": "工作区或临时文件夹所在的磁盘剩余空间低于这个数值时，由主 bot 发消息提醒你，并列出临时文件夹里最近增长最多的文件夹。只提醒，不会删除文件或暂停工作。同一块磁盘每 6 小时最多一条。",
+      "disk-free-off": "不提醒",
+      "file-tree-batch": "文件树每次加载",
+      "file-tree-batch-hint": "文件夹项目很多时，一次加载这么多项，最下方可以再加载，滚到底也会自动加载。选“不限”会一次全部加载。",
+      "arena-max": "模型擂台最多几个模型",
+      "arena-max-hint": "同时比较或同时提问时最多几个模型。每个模型会开一个窗格。",
+      "plugins-hint": "Navide 插件可以使用的量。内存紧张时，没人在用、也没显示的 Navide 插件网页会被关闭。",
+      "plugin-web-views": "每个 Navide 插件的网页数",
+      "plugin-web-views-shown": "每个 Navide 插件同时显示的网页数",
+      "plugin-upload-files": "Navide 插件每次上传的文件数",
+      "plugin-upload-size": "Navide 插件每次上传的大小（MB）",
+      "plugin-backend-restarts": "Navide 插件后端崩溃时的重新启动次数（每 10 分钟）",
+      "plugin-backend-restarts-hint": "每次重新启动前等得比上次久，最长 5 分钟。Navide 插件一直崩溃时会通知你。",
+      "plugin-network-response": "Navide 插件下载的大小（MB）",
+      "plugin-network-timeout": "Navide 插件请求等待时间（秒）",
+      "plugin-network-requests": "Navide 插件同时发出的请求数",
+      "plugin-network-sockets": "Navide 插件同时打开的实时连接数"
     },
     "search": {
       "placeholder": "搜索设置…",
@@ -1364,12 +1393,23 @@
           "title": "调度每日次数",
           "summary": "调度工作与 agent 调度工作每天运行几次"
         },
+        "general-message-log-retention": {
+          "title": "消息记录保留天数",
+          "summary": "分格之间的消息要保留多久"
+        },
         "local-accounts": {
           "title": "本机账号",
           "summary": "一页看完这台电脑上的 CLI 账号、Git、聊天 bot、Navide 插件与 Webhook 密钥：状态与存放位置，密钥不上云。"
+        },
+        "general-pipeline-limits": {
+          "title": "流程上限",
+          "summary": "循环、重试、重试等待与子流程层数"
         }
       },
-      "no-results": "找不到相符设置"
+      "no-results": "找不到相符设置",
+      "group-settings": "设置项（{n}）",
+      "group-pages": "页面（{n}）",
+      "path-label": "所在位置"
     },
     "management": {
       "title": "设置管理",
@@ -2214,6 +2254,8 @@
       "confirm-close-workspace-hint": "侧栏关闭工作区并结束其中的 CLI 分格前先询问。",
       "idle-reclaim": "回收闲置的 CLI",
       "idle-reclaim-hint": "结束闲置的 CLI 以释放内存，分格保留为点一下就能接续的占位（不含焦点所在、等你回答或有未送出文字的分格）。",
+      "idle-reclaim-moved": "在「资源限制」的「自动回收闲置分格」下设置。",
+      "idle-reclaim-open": "前往设置",
       "idle-reclaim-after": "闲置多久后回收",
       "idle-reclaim-after-hint": "一个分格要多久没有 agent 输出、也没有按键，才会被回收。",
       "idle-reclaim-15m": "15 分钟",
@@ -2309,7 +2351,14 @@
       "delete-confirm-title": "删除角色“{label}”？",
       "cannot-undo": "此操作无法恢复。",
       "reset-confirm-title": "将所有角色重设为默认值？",
-      "reset-confirm-body": "所有自订角色将被移除。此操作无法恢复。"
+      "reset-confirm-body": "所有自订角色将被移除。此操作无法恢复。",
+      "default-label": {
+        "pm": "产品经理",
+        "backend": "后端工程师",
+        "frontend": "前端工程师",
+        "mobile": "移动应用工程师",
+        "qa": "QA／测试工程师"
+      }
     },
     "tab": {
       "roles": "🎭 角色",
@@ -2982,7 +3031,7 @@
             }
           },
           "p2": "系统层唯读是因为动它们需要 root，而 Navide 从不要求——后端也挡着，不只是界面不给按。尤其 daemon 的状态多半只能显示成 <code>状态未知（需 root）</code>。每一行可展开看 调度／指令／原始内容，或 Label／层级／plist 路径／上次结束码／状态。移除放在每一行的 ⋯ 菜单里；移除 LaunchAgent 会<strong>卸载并永久删除它的 plist</strong>，会先跳确认。",
-          "note2": "crontab 与 launchd 的行<strong>没有“立刻运行”也没有“在 Finder 显示”</strong>，只有禁用／启用与移除两种动作。Navide 自己的定时任务（在 Navide 里创建，或由 Agent 用 <code>scheduler_upsert</code> 创建）能做的更多：有开关、有 <em>{runNow}</em>，点名称会打开 <em>{edit}</em>，<em>{remove}</em> 也在那里。运行失败的任务会出现 <em>{repair}</em>；创建它的分格关掉了，会出现 <em>{adopt}</em>；Agent 的周期任务快要自动停用时，会出现 <em>{keep}</em>；目标分格不见了，会出现 <em>{retarget}</em>。标着 <em>{systemTag}</em> 的任务（自我进化）锁定不能改。列表上方有 <em>{rescan}</em> 与上次扫描时间。",
+          "note2": "crontab 与 launchd 的行<strong>没有“立刻运行”也没有“在 Finder 显示”</strong>，只有禁用／启用与移除两种动作。Navide 自己的定时任务（在 Navide 里创建，或由 Agent 用 <code>scheduler_upsert</code> 创建）能做的更多：有开关、有 <em>{runNow}</em>，点名称会打开 <em>{edit}</em>，<em>{remove}</em> 也在那里。运行失败的任务会出现 <em>{repair}</em>；创建它的分格关掉了，会出现 <em>{adopt}</em>；目标分格不见了，会出现 <em>{retarget}</em>。标着 <em>{systemTag}</em> 的任务（自我进化）锁定不能改。列表上方有 <em>{rescan}</em> 与上次扫描时间。",
           "h4": "其他从 UI 开的窗口",
           "otherTable": {
             "window": "窗口",
@@ -4581,10 +4630,10 @@
               "cause": "对方正在跑长任务，还没闲下来",
               "fix": "正常——等它做完。排超过 2 分钟时发送方会收到“还在等”的通知，你也可以在面板上按“撤回”收回；只有发往其他窗口的消息会在 30 分钟后标成失败。"
             },
-            "rateLimit": {
-              "symptom": "面板写出“频率上限：同两个分格之间每 60 秒最多 5 则”",
-              "cause": "同一组来源 → 目标 60 秒内超过 5 则",
-              "fix": "通常代表两个 agent 在无效往返，去看看它们在聊什么"
+            "loopPaused": {
+              "symptom": "两个分格之间的消息失败，说明它们一直互传相同的消息",
+              "cause": "这两个分格连续多次用相同的内容互相回复",
+              "fix": "通常代表两个 agent 在无效往返，去看看它们在聊什么。新内容仍会发送，暂停 10 分钟后自动解除"
             },
             "paused": {
               "symptom": "消息面板一则都没动",
@@ -7374,7 +7423,9 @@
       "experimental": "实验功能",
       "theme": "主题",
       "other": "其他",
-      "scheduler": "调度"
+      "scheduler": "调度",
+      "message-log": "消息记录",
+      "pipelines": "流程"
     },
     "p2p": {
       "title": "连接",
@@ -7638,7 +7689,7 @@
       "title": "CLI Agents",
       "hint": "激活并排序新建分格菜单中的 CLI agent；顺序也会应用到 Ctrl+数字快捷键。打开卡片即可管理该 agent，至少须保留一个激活。",
       "acp-title": "ACP（实验）",
-      "acp-hint": "以 Agent Client Protocol 运行 agent，由 Navide 绘制对话，不显示 CLI 自己的界面。＋ 菜单会多出“Claude Code（ACP）”，需要 Claude Code ACP adapter（首次使用时安装）。实验功能：权限请求在分格内询问、agent 暂时没有 Navide MCP 工具、ACP 分格在重新启动后不会恢复。",
+      "acp-hint": "以 Agent Client Protocol 运行 agent，由 Navide 绘制对话，不显示 CLI 自己的界面。＋ 菜单会多出“Claude Code（ACP）”，需要 Claude Code ACP adapter（首次使用时安装）。实验功能：权限请求在分格内询问、agent 无法使用 Navide 工具、ACP 分格在重新启动后不会恢复。",
       "acp-toggle": "在 ＋ 菜单提供 ACP agent",
       "drag-hint": "拖曳以排序",
       "search": "搜索 agent…",
@@ -7707,6 +7758,11 @@
       "command-placeholder": "留空＝使用默认",
       "command-shadows-model": "设了启动指令，就等于整条命令由你自己写，Navide 不会再往里面加东西：上面的模型与 effort、权限略过旗标、以及各分格专属参数全都不会加上去。清空这一栏即可恢复。",
       "command-shadows-resume": "另外它只对“新开的分格”生效。对分格按 rebuild、或重启后还原分格，都必须依该厂商的语法重组 resume 指令，所以那些分格会用默认指令启动，不会用这一条。Navide 无法把两者合并：它无从得知 session id 该插进你写的这条指令的哪个位置。",
+      "effective-label": "实际会执行",
+      "effective-copy": "复制",
+      "effective-copied": "已复制",
+      "effective-hint": "略过权限的标志跟着下方「{permission}」走；上面填了启动命令，就改跑你写的那一行。",
+      "effective-hint-custom": "这是你写的启动命令，会原样执行。",
       "env-title": "环境变量",
       "env-col-name": "变量",
       "env-col-value": "值",
@@ -7716,7 +7772,7 @@
       "env-value-placeholder": "值",
       "env-reserved-chip": "不会传进去",
       "env-reserved-warn": "这个变量由 Navide 自己管理，所以在这里设的值不会进到 CLI。你仍然可以存起来——哪天 Navide 不再管它，它就会开始生效。",
-      "reserved-note": "由 Navide 自己管理、不会传进 CLI 的变量：{list}",
+      "reserved-summary": "Navide 自己管理的变量 {n} 个，不会传进 CLI",
       "restart-note": "以上全部都是在分格启动当下定案的。这里的改动只影响之后开的分格；已经在跑的分格会维持启动时的设置，直到它被 rebuild 或还原。"
     },
     "cliPermission": {
@@ -8119,15 +8175,26 @@
       "all-off-restart": "已经开着的分格会保留原本的通道，直到重新启动。"
     },
     "scheduler": {
-      "hint": "调度工作每天运行几次。默认值与 Navide 一直以来的做法相同。",
+      "hint": "调度的运行次数与间隔。",
       "per-job": "每个调度工作每天最多几次",
       "per-job-hint": "调度工作没有自己设置每日次数时，按这个值。",
       "agent-job": "agent 创建的单个调度工作每天最多几次",
       "agent-job-hint": "由 agent 创建的任一调度工作，一天最多运行的次数。",
-      "agent-total": "agent 创建的所有调度工作每天合计最多几次",
-      "agent-total-hint": "所有由 agent 创建的调度工作合计。目标 CLI 额度用完时，那一次仍会跳过。",
+      "agent-min-every": "Agent 调度最短间隔",
+      "agent-min-every-hint": "由 agent 创建的重复调度，间隔不能比这个短。",
+      "max-every": "调度周期最长",
+      "max-every-hint": "重复调度两次运行之间最长可以隔多久。",
       "no-cap": "不限",
+      "unit-minutes": "分钟",
+      "unit-days": "天",
       "save-failed": "调度设置未能保存"
+    },
+    "message-log": {
+      "retention": "消息保留",
+      "retention-hint": "分格之间超过这个天数的消息会被删除。",
+      "unit-days": "天",
+      "keep-all": "全部保留",
+      "save-failed": "无法保存消息记录设置"
     },
     "localAccounts": {
       "notice": "这里列出 Navide 在这台电脑上保管的账号与密钥。密钥只存在这台电脑的钥匙串或加密文件，不会上传到 Navide Cloud；本页只显示名称与状态，不显示任何密钥值。",
@@ -8179,6 +8246,19 @@
         "file": "本机文件（仅本人可读）· 不上云",
         "safeStorage": "加密文件 · 不上云"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "退回循环最多几次",
+      "max-loops-hint": "一条退回连接在一次运行中最多重复几次。",
+      "max-tries": "每个步骤最多尝试几次",
+      "max-tries-hint": "失败的步骤总共最多尝试几次。",
+      "max-depth": "子流程最多几层",
+      "max-depth-hint": "流程里调用流程，最多可以叠几层。",
+      "max-wait": "重试前最长等待",
+      "max-wait-hint": "步骤失败后，再试之前最长可以等多久。",
+      "no-cap": "不限制",
+      "unit-minutes": "分钟",
+      "save-failed": "流程设置没有保存成功"
     }
   },
   "label": {
@@ -8472,7 +8552,6 @@
     "grid-toolbar": "格线版面",
     "grid-custom-columns": "自订栏数",
     "grid-custom-rows": "自订行数",
-    "titlebar-settings": "设置（{key}）",
     "drag-reorder": "拖曳可重新排序，点一下可切换焦点",
     "docked-in-sidebar": "已收合到侧栏",
     "stage-manager-tooltip": "阶段管理者 — 负责控场，并决定何时输出 ---STAGE-DONE---",
@@ -8538,7 +8617,9 @@
     "all-stages-finished": "{count} 个阶段全部顺利完成",
     "region-switching": "正在把 {title} 切换到 {version}…",
     "region-unavailable": "{title} 无法使用",
-    "view-mode-persona": "拟人 — 每个分格是办公室里的一个小人，看动作就知道它在做什么"
+    "view-mode-persona": "拟人 — 每个分格是办公室里的一个小人，看动作就知道它在做什么",
+    "plugin-backend-crash-loop": "Navide 插件“{name}”一直崩溃，Navide 会继续重新启动它。",
+    "all-types": "所有类型"
   },
   "layout": {
     "expand": "展开面板",
@@ -8790,7 +8871,7 @@
         "folder-login-takeover-unrecorded": "无法记录移到另一个订阅账号的操作，所以没有移动。",
         "folder-login-takeover-failed": "移到另一个订阅账号失败，没有移动。这次仍计入自动切换次数。",
         "no-candidate": "没有可切换的账号。可登录其他账号，或等待重置。",
-        "auto_budget_exhausted": "已达自动切换上限。可手动切换，或等窗口过期。",
+        "auto_budget_exhausted": "自动切换两次至少间隔 10 分钟。可手动切换，或几分钟后再试。",
         "chained-exhaustion": "{target} 也已耗尽。未再尝试其他账号。",
         "pane-unowned": "此次切换中有分格不属于任何打开中的窗口。",
         "pane-no-session": "有分格没有可接续的 session，未进行切换。",
@@ -8888,7 +8969,11 @@
       "confirm-new-conversation-body": "{agent} 无法在另一个账号上接续对话。切换到 {target} 会保留此分格原状（留在旧账号、不接续），并以 {target} 另开一个新对话。你确认后才会更动凭据。",
       "confirm-new-conversation-confirm": "保留此分格并另开新对话",
       "confirm-new-conversation-cancel": "取消，维持目前账号"
-    }
+    },
+    "webhook-paused": "Webhook“{name}”已暂停",
+    "webhook-paused-note": "一分钟内收到 {count} 次以上请求。确认来源后，到设置 → Webhook 重新开启。",
+    "pipeline-stalled": "流程“{name}”已暂停",
+    "pipeline-stalled-note": "“{step}”一直得到相同结果，没有进展。处理后按“继续”。"
   },
   "clock": {
     "title": "时间信息",
@@ -9186,8 +9271,6 @@
     "input-lost": "输入没有送达指令：{error}。之后输入的内容（例如密码）都没有被收到。",
     "quiet": "已经 {seconds} 秒没有输出。有些安装程序下载时好几分钟都不显示任何内容，多半仍在进行。如果一直卡住，请取消，改在自己的终端中运行上方的命令。",
     "running": "运行中——如果要求输入密码或确认，直接在这里输入。",
-    "exited-ok": "已完成（结束码 0）。",
-    "exited-fail": "失败，结束码 {code}。原因请看上方输出。",
     "signal": "已被 {signal} 中止。",
     "cancelled": "已取消。",
     "lost": "与后端的连接中断，指令已停止。",
@@ -9195,7 +9278,25 @@
     "close": "关闭输出",
     "fallback-title": "内置终端无法启动",
     "fallback-desc": "改在外部终端窗口运行这个指令，完成后再重新侦测。",
-    "open-in-terminal": "在终端打开"
+    "open-in-terminal": "在终端打开",
+    "checking": "正在确认安装结果…",
+    "installed": "已安装，可以在分格里使用",
+    "undetected": "命令已完成，但还检测不到 {label}",
+    "done": "已完成",
+    "install-failed": "安装没有完成",
+    "failed": "命令没有完成",
+    "detail-version": "版本 {version}",
+    "detail-took": "用时 {duration}",
+    "detail-code": "结束码 {code}",
+    "step-run": "执行安装命令",
+    "step-detect": "重新检测",
+    "step-version": "读到版本",
+    "step-no-version": "检测不到 {label}",
+    "show-output": "显示完整输出（{count} 行）",
+    "hide-output": "收起输出",
+    "retry": "重试",
+    "copy-error": "复制错误",
+    "copied": "已复制"
   },
   "cli-install": {
     "kicker": "引导安装",
@@ -9527,7 +9628,7 @@
     "settings-refresh-minutes": "{n} 分钟",
     "settings-hint": "以只读方式显示 11 家 CLI 提供商的额度，来自各家的用量 API（Claude 则来自内置的 /usage 面板）。",
     "failover-title": "额度耗尽时的账号切换",
-    "failover-hint": "CLI 账号额度用完时 Navide 的做法：不处理、列出可切换的账号（默认），或自动切换（每个 CLI 每 5 小时最多 3 次）。",
+    "failover-hint": "CLI 账号额度用完时 Navide 的做法：不处理、列出可切换的账号（默认），或自动切换（两次至少间隔 10 分钟）。",
     "failover-loop-title": "循环遇到额度耗尽时，切换后立即继续",
     "failover-loop-hint": "跑 loop 的分格额度用完时，切到还有额度的账号并立刻继续；需要选“自动切换”。",
     "follow-switch-title": "切换 Claude 账号时，固定账号的分格一起换",
@@ -9540,7 +9641,6 @@
     "auto-switch-off-only": "不做任何处理，需要自己手动切换。",
     "auto-switch-next": "下一个：{name}",
     "auto-switch-next-none": "目前没有其他账号还有额度",
-    "auto-switch-left": "5 小时内还能自动切换 {n} 次",
     "auto-switch-block-hint": "账号额度用完时 Navide 的做法。和“一般”页的“额度耗尽时的账号切换”是同一个设置，改哪一边都会同步。",
     "auto-switch-next-headroom": "下一个：{name}（剩 {pct}%）",
     "auto-switch-order": "接续顺序：有最新读数、剩余额度最多的账号优先",
@@ -9651,7 +9751,13 @@
     "installed-not-detected": "指令已运行完成，但仍侦测不到 {label}。可能需要新的终端工作阶段，或它安装在 PATH 之外。",
     "installed-still-outdated": "安装完成了，但 PATH 上找到的仍是旧版 {label} {version}。新版可能排在系统内置版本后面 — 把它的目录移到 PATH 前面再重新侦测。调整好 PATH 顺序后，重新侦测就会生效，不必重启。",
     "installed-still-outdated-python": "安装完成了，但 PATH 上找到的仍是旧版 {label} {version}。任选一种修法后重新侦测：运行 brew link --overwrite python{'@'}3.x（换成你安装的版本），或在 ~/.zprofile 加入 eval \"$(/opt/homebrew/bin/brew shellenv)\"，让 Homebrew 排在系统内置版本前面。",
-    "custom-model-placeholder": "例如 codellama:7b、gemma3:4b"
+    "custom-model-placeholder": "例如 codellama:7b、gemma3:4b",
+    "detected-title": "已检测到 {count} 个 · 可直接使用",
+    "available-title": "可安装 {count} 个",
+    "search-placeholder": "搜索 agent…",
+    "search-empty": "没有符合“{query}”的 agent。",
+    "show-all": "显示全部 {count} 个",
+    "installed-tag": "已安装"
   },
   "executions": {
     "last-scan": "上次扫描 {time}",
@@ -9807,6 +9913,7 @@
     "weekly-at": "每{days} {time}",
     "day-separator": "、",
     "once-at": "一次：{time}",
+    "until": "{time} 结束",
     "once-done": "已运行（一次）",
     "skip": {
       "no_window": "略过：无窗口",
@@ -9816,6 +9923,8 @@
       "missed": "略过：错过时段",
       "interrupted": "略过：运行中断",
       "budget_global": "略过：agent 每日总量已满",
+      "runaway": "暂停：触发次数远超计划，稍后自动恢复",
+      "ended": "已结束：到了设定的结束时间",
       "deferred_resource": "因资源延后：内存吃紧，恢复后补跑",
       "expired": "已过期：agent job 7 天未更新",
       "unknown": "略过",
@@ -9865,10 +9974,15 @@
       "next-preview": "下次运行：{time}（{schedule}）",
       "err-name": "请输入名称",
       "err-every": "请输入 1 到 {max} 之间的整数分钟",
+      "err-every-no-max": "请输入 1 以上的整数分钟",
       "err-time": "时间格式须为 HH:MM",
       "err-tz": "无效的时区（请用 IANA 名称，例如 Asia/Taipei）",
       "err-days": "至少选一天",
       "err-once": "请选择未来的日期与时间",
+      "err-until": "请选择未来的日期与时间",
+      "until": "结束时间",
+      "until-clear": "清除",
+      "until-hint": "到这个时间会自动停用，计划任务仍保留在列表里。留空就一直运行。",
       "err-workspace": "请选择工作区",
       "err-target": "请选择目标分格",
       "err-text": "请输入指令内容",
@@ -9888,15 +10002,11 @@
       "gone": "创建者已关闭",
       "gone-title": "创建这个 job 的分格已关闭；agent 现在只能读取，由你管理",
       "adopt": "改为我的",
-      "expires-in": "{n} 天后过期",
-      "expires-title": "agent 创建的周期 job 会在最后一次保存或激活的 7 天后自动禁用",
-      "keep": "保留",
       "updated-by": "最后由 {name} 修改"
     },
     "limit": {
-      "meter": "agent 激活中 {n}/{max} · 今日运行 {runs}/{runsMax}",
-      "enabled-full": "agent 的激活中 job 已达上限（{n}/{max}），agent 无法再添加或激活；你的 job 不受影响",
-      "runs-full": "agent job 今日运行已达上限（{runs}/{max}），其余时段会略过到明天"
+      "meter": "agent 激活中 {n}",
+      "create-burst": "{name} 在 10 分钟内创建了 {n} 个计划任务（{time}）"
     }
   },
   "turn-stats": {
@@ -10076,6 +10186,10 @@
   },
   "resource": {
     "title": "资源控管",
+    "disk-low-title": "磁盘空间不足",
+    "disk-low-body": "{path} 所在的磁盘只剩 {free}（共 {total}）。请清理不需要的文件。",
+    "disk-low-growth": "临时文件夹里最近增长最多的文件夹：\n{folders}",
+    "disk-low-settings": "前往设置",
     "statusbar-title": "CLI 资源",
     "close": "关闭",
     "cpu": "CPU",
@@ -10316,6 +10430,12 @@
     "shareOpenNotify": {
       "title": "分享链接打开通知",
       "desc": "新的设备打开这台电脑创建的分享链接时，通知已绑定的聊天室（不含链接网址）。需要 Navide Cloud。"
+    },
+    "chatRate": {
+      "title": "每分钟消息上限",
+      "desc": "每位聊天成员每分钟最多可以发送几条进同一个分格。同一句话短时间内重复发送时会自动暂停。",
+      "no-cap": "不限",
+      "save-failed": "无法保存设置"
     },
     "nav": "聊天室",
     "platform": {
@@ -10936,7 +11056,9 @@
       "subpipeline-links": "子 Pipeline 会互相调用形成循环，或调用了已不存在的 pipeline。",
       "no-graph": "pipeline 还没加载完成，请稍后再试。",
       "other": "这个修改会让 pipeline 无法运行。",
-      "other-at": "这个修改会让 pipeline 在“{label}”无法运行。"
+      "other-at": "这个修改会让 pipeline 在“{label}”无法运行。",
+      "max-loops-no-max": "{label} 的退回连接重复次数需为 1 以上的整数。",
+      "retry-config-no-max": "{label} 的重试设置超出范围：至少尝试 1 次，等待时间 0 毫秒以上。"
     },
     "gate": {
       "confirm-title": "要结束这次运行吗？",
@@ -10944,7 +11066,8 @@
       "confirm-exhausted": "“{name}”的退回次数已达连接上限，再退回会让这次运行以失败结束。分格会保留。",
       "confirm-button": "结束运行",
       "rejected-failed": "“{name}”已退回，这次运行以失败结束。",
-      "ends-run-hint": "在这里退回会结束这次运行。"
+      "ends-run-hint": "在这里退回会结束这次运行。",
+      "stalled": "流程“{name}”已暂停：“{step}”一直得到相同结果，没有进展。处理后按“继续”。"
     }
   },
   "pipelineEditor": {
@@ -11057,7 +11180,7 @@
       "retry-node-help": "重新运行这个失败的步骤：从它这里 resume，后面的步骤已运行过时则从它重新开始",
       "retry-node": "重试此步骤",
       "retry-wait": "每次重试前等待（秒）",
-      "retry-help": "失败的一次（任务没有送到 agent，或 agent 报告失败）会在同一步骤再运行一次，总共最多 {max} 次。",
+      "retry-help": "失败的一次（任务没有送到 agent，或 agent 报告失败）会在同一步骤再运行一次，直到用完这里设置的次数。",
       "retry-tries": "总尝试次数",
       "retry-title": "失败时重试",
       "aria": "{name} 的设置",
@@ -12562,7 +12685,7 @@
     "perDay": "次/天",
     "minutes": "分钟等待",
     "minutesUnit": "分钟",
-    "rate": "{minute} 次/分 · {day} 次/天",
+    "rate": "{minute} · {day}",
     "enable": "启用 {name}",
     "state": {
       "off": "关闭",
@@ -12618,7 +12741,7 @@
       "KEY_UNAVAILABLE": "无法连接系统的密钥保护区，请解锁后重试。",
       "UNATTENDED_UNSUPPORTED": "Windows 暂不支持。",
       "NOT_FOUND": "这个触发器已不存在。",
-      "BAD_REQUEST": "请检查数值。上限是每分钟 60 次、每天 500 次，等待时间是 5 到 240 分钟。",
+      "BAD_REQUEST": "请检查数值。等待时间是 5 到 240 分钟。",
       "generic": "操作未成功，请重试。"
     },
     "outcome": {
@@ -12650,7 +12773,9 @@
       "form-invalid": "表单内容不正确",
       "form-public": "表单已设为公开",
       "bad-csrf": "表单没有有效的令牌",
-      "cross-site": "表单来自其他网站"
+      "cross-site": "表单来自其他网站",
+      "burst-paused": "一分钟内请求过多，触发已暂停",
+      "paused": "已暂停"
     },
     "rotateForm": "更换地址",
     "fieldType": {
@@ -12661,7 +12786,12 @@
       "date": "日期",
       "select": "下拉列表",
       "checkbox": "复选框"
-    }
+    },
+    "rateMinute": "{n} 次/分",
+    "rateDay": "{n} 次/天",
+    "noMinuteLimit": "每分钟不限",
+    "noDayLimit": "每天不限",
+    "noLimit": "不限"
   },
   "token-views": {
     "by-model": "按模型",
@@ -12751,7 +12881,9 @@
       "closed": "已关闭",
       "color": "代表色",
       "command": "启动命令",
-      "empty": "还没有 Agent。从＋菜单的 Agent 区新增。",
+      "empty": "装好 Hermes Agent 或 OpenClaw 后，从＋菜单的 Agent 区新增，就会出现在这里。",
+      "empty-title": "还没有常驻型 Agent",
+      "empty-action": "到 CLI 代理安装",
       "flags": "模型与标志",
       "flags-note": "环境变量与权限开关和“CLI 代理”页共用；Agent 的密钥由它自己保管。",
       "go-channels": "前往“设置 → 聊天室”",
@@ -12824,7 +12956,8 @@
       "estimate-budget": "最多花费：全部到上限共 US$ {total}。",
       "starting": "启动中…",
       "go": "开始比较",
-      "failed": "无法发起比较。"
+      "failed": "无法发起比较。",
+      "models-min": "参赛模型（至少 {min} 个）"
     },
     "kickoff": {
       "check": "完成后请运行 `{cmd}`，并报告是否通过。"
@@ -13038,7 +13171,8 @@
         "new-pane": "打开一个新窗格（或你选的窗格），以题目和这份答案开场。",
         "plan": "在这个工作区创建一份草稿 plan，内容是题目和这份答案。",
         "code-arena": "打开模型擂台，用题目和这份答案作为任务。"
-      }
+      },
+      "answerers-min": "回答者（至少 {min} 个）"
     }
   },
   "remoteDevcontainer": {
@@ -13476,7 +13610,8 @@
     "quiet": "已安静",
     "usage": {
       "label": "用量 {pct}%",
-      "title": "本小时已用 {used}／{total} tokens"
+      "title": "本小时已用 {used}／{total} tokens",
+      "title-unlimited": "本小时已用 {used} tokens，不限预算"
     },
     "segment": {
       "tag": "主持中",
@@ -13492,7 +13627,8 @@
       "lines": "{count} 条发言",
       "conclusion": "结论",
       "save-plan": "存成 plan",
-      "saved": "已存成 plan：{path}（可在 Plan 视图打开）"
+      "saved": "已存成 plan：{path}（可在 Plan 视图打开）",
+      "round-open": "第 {round} 轮"
     },
     "panel": {
       "members": "{count} 位成员",
@@ -13549,5 +13685,82 @@
       "cancel": "取消",
       "submit": "创建"
     }
+  },
+  "limitField": {
+    "auto": "自动",
+    "number": "指定数字",
+    "unlimited": "不限",
+    "auto-hint": "自动（目前约 {n} 个）"
+  },
+  "explorer": {
+    "load-more": "再加载（还有 {n} 项）",
+    "loading-more": "正在加载"
+  },
+  "iconTip": {
+    "rebuild": "重建（接续对话）",
+    "rebuild-desc": "以原对话重新打开这个分格，清除错乱的画面。进行中的回合会中断。",
+    "view-mode": {
+      "grid": "格状",
+      "sidebar": "侧栏",
+      "spotlight": "聚光",
+      "fullscreen": "全屏幕",
+      "persona": "拟人"
+    },
+    "view-mode-desc": {
+      "grid": "同时显示所有分格",
+      "sidebar": "显示选取的分格，旁边列出运行中的 agent",
+      "spotlight": "放大选取的分格，其余缩成缩略图",
+      "fullscreen": "选取的分格占满整个工作区",
+      "persona": "每个分格是办公室里的一个小人，看动作就知道它在做什么"
+    }
+  },
+  "nameCheck": {
+    "empty": "名称不能为空",
+    "pane-taken": "“{name}”已经是这个工作区另一个分格的名称",
+    "pane-hint": "其他分格和指挥会用这个名称给它发消息",
+    "separator": "名称不能包含斜杠",
+    "file-taken": "这个文件夹里已经有“{name}”",
+    "file-new-hint": "会创建在“{folder}”里",
+    "file-rename-hint": "只改名称，位置不变"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "当前没有进行中的工作",
+      "no-role": "这个分格没有设置角色",
+      "no-address": "这个分格不能接收消息",
+      "pick-other-pane": "先点一下要输入消息的其他分格",
+      "no-schedules": "没有可以暂停的计划任务",
+      "no-memory": "还没有记忆文件夹",
+      "no-identity": "这个分格没有对应的 Agent 设置",
+      "reclaim-not-open": "这个分格还没打开",
+      "reclaim-no-resume": "还没有可以接续的对话",
+      "reclaim-untouched": "还没开始使用",
+      "reclaim-draft": "输入框里还有没发送的文字",
+      "reclaim-queued": "还有消息等着送进来",
+      "reclaim-watched": "其他分格或流程正在等它",
+      "reclaim-busy": "还在工作中，空闲后才能回收",
+      "reclaim-none": "选中的分格目前都不能回收",
+      "workspace-reclaim-none": "没有空闲的分格可以回收"
+    }
+  },
+  "settings-agent": {
+    "an-agent": "某个 Agent",
+    "changed": "{caller} 把“{setting}”从 {from} 改成 {to}",
+    "undone": "已撤销",
+    "undo-failed": "无法撤销：{error}",
+    "title": "要更改这项设置吗？",
+    "body": "{caller} 填好了这项更改，你确认后才会生效。",
+    "setting": "设置",
+    "current": "当前",
+    "proposed": "改为",
+    "reason": "原因",
+    "filled-by-agent": "由 Agent 填写",
+    "confirm": "更改",
+    "decline": "保持不变",
+    "decide-failed": "无法应用更改：{error}",
+    "no-limit": "不限制",
+    "on": "开",
+    "off": "关",
+    "auto": "自动"
   }
 }

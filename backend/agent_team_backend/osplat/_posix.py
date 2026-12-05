@@ -128,6 +128,9 @@ class PosixProcessTree:
         launchd (ppid 1) and the ancestry is gone."""
         return walk_descendants(children_map(_ps_snapshot()), pid)
 
+    def contains_tree(self, pid: int) -> bool:
+        return False
+
     def group_of(self, pid: int) -> int:
         return os.getpgid(pid)
 

@@ -268,7 +268,7 @@ async def test_only_tokens_wait_for_ingestion_interval(
         def join(self, timeout: float) -> None:
             pass
 
-    monkeypatch.setattr("agent_team_backend.log_readers.watcher.Observer", _Observer)
+    monkeypatch.setattr("agent_team_backend.log_readers.watcher.make_observer", _Observer)
 
     token_events: list[str] = []
     activity_events: list[str] = []

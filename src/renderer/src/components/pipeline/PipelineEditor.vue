@@ -38,7 +38,7 @@ import {
   uniqueLabel,
   type LaneBadge,
 } from '../../lib/pipelineGraphEdits'
-import { applyGraphOps, DEFAULT_MAX_LOOPS, MAX_LOOPS_CEILING } from '../../lib/pipelineGraph'
+import { applyGraphOps, applyPipelineLimits, DEFAULT_MAX_LOOPS, LIMITS, type PipelineLimits } from '../../lib/pipelineGraph'
 import { backendErrorText, detailsAction, graphProblemText, runErrorText } from '../../lib/pipelineErrors'
 import PipelineSwimlane, { type LaneTarget } from './PipelineSwimlane.vue'
 import PipelineCanvas from './PipelineCanvas.vue'
@@ -339,7 +339,7 @@ const edgeEndName = (id: string): string => { const n = byId.value.get(id); retu
 /** The contract has no edge update, so a new budget is the same link removed
  *  and re-added — one command, one undo. */
 async function setLoops(e: GraphEdge, n: number): Promise<void> {
-  const next = Math.min(MAX_LOOPS_CEILING, Math.max(1, n))
+  const next = Math.min(LIMITS.max_loops ?? Infinity, Math.max(1, n))
   if (next === loopsOf(e)) return
   await apply(t('pipelineEditor.history.loop-budget'), [
     { op: 'remove_edge', id: e.id },
@@ -547,6 +547,13 @@ function onDocPointer(e: PointerEvent): void {
   if (pop && !pop.contains(e.target as Node)) quick.value = null
 }
 onMounted(() => document.addEventListener('pointerdown', onDocPointer, true))
+// The user's ceilings, so the editor checks a graph as the backend will.
+onMounted(async () => {
+  try {
+    const resp = await props.backend.send<{ settings?: PipelineLimits }>('pipeline.limits.get', {})
+    if (resp.ok) applyPipelineLimits(resp.payload?.settings)
+  } catch { /* the defaults stand; the backend checks every save anyway */ }
+})
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer, true))
 
 // The canvas loses (or regains) the inspector's width when it opens or closes;
@@ -709,7 +716,7 @@ const saveText = computed(() => {
           <span class="pe-stepper">
             <button type="button" :disabled="locked || loopsOf(selectedRejectEdge) <= 1" :aria-label="t('pipelineEditor.edge.fewer')" @click="setLoops(selectedRejectEdge, loopsOf(selectedRejectEdge) - 1)">−</button>
             <span class="pe-stepper-value" aria-live="polite">{{ t('pipelineEditor.edge.max', { n: loopsOf(selectedRejectEdge) }) }}</span>
-            <button type="button" :disabled="locked || loopsOf(selectedRejectEdge) >= MAX_LOOPS_CEILING" :aria-label="t('pipelineEditor.edge.more')" @click="setLoops(selectedRejectEdge, loopsOf(selectedRejectEdge) + 1)">+</button>
+            <button type="button" :disabled="locked || (LIMITS.max_loops !== null && loopsOf(selectedRejectEdge) >= LIMITS.max_loops)" :aria-label="t('pipelineEditor.edge.more')" @click="setLoops(selectedRejectEdge, loopsOf(selectedRejectEdge) + 1)">+</button>
           </span>
           <button type="button" class="pe-text-btn" :disabled="locked" @click="removeEdge(selectedRejectEdge.id)">{{ t('pipelineEditor.edge.remove') }}</button>
         </div>

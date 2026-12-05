@@ -34,8 +34,8 @@ describe('graphProblems', () => {
   it('carries the range for a reject loop count out of bounds', () => {
     const g = base()
     const [w, r] = g.nodes.filter((n) => n.kind === 'slot').map((n) => n.id)
-    const bad = applyGraphOps(g, [{ op: 'add_edge', edge: { id: 'rej', from: r, to: w, kind: 'reject', maxLoops: 99 } }])
-    expect(graphProblems(bad)).toEqual([expect.objectContaining({ code: 'max-loops-range', nodeId: r, params: { max: 10 } })])
+    const bad = applyGraphOps(g, [{ op: 'add_edge', edge: { id: 'rej', from: r, to: w, kind: 'reject', maxLoops: 101 } }])
+    expect(graphProblems(bad)).toEqual([expect.objectContaining({ code: 'max-loops-range', nodeId: r, params: { max: 100 } })])
   })
 
   it('validateGraph returns the same sentences, in the same order', () => {

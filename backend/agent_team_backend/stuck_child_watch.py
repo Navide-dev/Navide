@@ -37,6 +37,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
@@ -70,6 +71,39 @@ _NOTICED_FILE = "stuck-child-noticed.json"
 
 #: A remembered start time and a probed one closer than this are one process.
 _SAME_START_S = 1.0
+
+#: Windows console hosts: every console program a pane starts gets one, and it
+#: lives exactly as long as that program, idle by design. The program itself
+#: is what gets watched; naming its conhost too only adds noise.
+_CONSOLE_HOSTS = frozenset({"conhost.exe", "openconsole.exe"})
+
+
+def _is_console_host(argv: tuple[str, ...]) -> bool:
+    if not argv:
+        return False
+    # Windows reports conhost as "\??\C:\Windows\system32\conhost.exe 0xffffffff -ForceV1",
+    # sometimes as one argv string: take the last path segment, then its first word.
+    tail = re.split(r"[\\/]", argv[0].strip().strip('"'))[-1].split()
+    return bool(tail) and tail[0].lower() in _CONSOLE_HOSTS
+
+
+def _waiting_on(pid: int, facts: dict[int, "ProcFacts"], active: set[int]) -> bool:
+    """Whether a process below `pid` is still making progress: a shell such as
+    cmd.exe or sh that waits on a working child uses no CPU itself, and is
+    not stuck while that child works."""
+    children: dict[int, list[int]] = {}
+    for child, fact in facts.items():
+        children.setdefault(fact.ppid, []).append(child)
+    stack, seen = list(children.get(pid, [])), {pid}
+    while stack:
+        cur = stack.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        if cur in active:
+            return True
+        stack.extend(children.get(cur, []))
+    return False
 
 
 @dataclass(frozen=True)
@@ -320,7 +354,8 @@ class StuckChildWatch:
             if root_facts is None:
                 continue
             hooks = hook_pids(tracked, facts, root)
-            stuck: list[StuckProcess] = []
+            candidates: list[tuple[int, str, ProcFacts]] = []
+            active: set[int] = set()
             for pid, ident in tracked.items():
                 fact = facts.get(pid)
                 if fact is None or fact.started_at - root_facts.started_at < STARTUP_GRACE_S:
@@ -331,9 +366,17 @@ class StuckChildWatch:
                 progress = self._progress.get(key)
                 if progress is None or fact.cpu_s - progress.cpu_s >= CPU_PROGRESS_EPSILON_S:
                     self._progress[key] = _Progress(now, fact.cpu_s)
+                    active.add(pid)
                     continue
                 if now - progress.since < window or self._listening(pid):
+                    active.add(pid)
                     continue
+                candidates.append((pid, ident, fact))
+            stuck: list[StuckProcess] = []
+            for pid, ident, fact in candidates:
+                if _is_console_host(fact.argv) or _waiting_on(pid, facts, active):
+                    continue
+                key = (pid, ident)
                 noticed[key] = fact.started_at
                 self._progress.pop(key, None)
                 stuck.append(StuckProcess(pid, fact.started_at, command_summary(fact.argv)))

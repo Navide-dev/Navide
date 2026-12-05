@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { PlansBridgeError } from './plansBridge'
-import { MAX_VIEWS_PER_PLUGIN, PluginWebViewRegistry, type WebGuestSession, type WebGuestView } from './pluginWebViews'
+import { PluginWebViewRegistry, type WebGuestSession, type WebGuestView } from './pluginWebViews'
+
+/** The view count these tests pin (the user's setting; the default is automatic). */
+const MAX_VIEWS_PER_PLUGIN = 32
 import { dispatchWebBridge } from './webBridge'
 import type { WebViewInfo } from './webCapability'
 
@@ -64,6 +67,7 @@ function setup() {
     },
     session: () => session,
     onChanged: () => {},
+    limits: () => ({ viewsPerPlugin: MAX_VIEWS_PER_PLUGIN, attachedViews: 9, uploadFiles: 16, uploadBytes: 64 * 1024 * 1024 }),
   })
   return { registry, sent, guests }
 }

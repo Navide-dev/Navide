@@ -5,7 +5,7 @@
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { useGroupChats } from '../composables/useGroupChats'
-import { budgetRatio, type GroupChatView } from '../lib/groupChat'
+import { budgetRatio, budgetUsageTitle, type GroupChatView } from '../lib/groupChat'
 
 const { t } = useI18n()
 const store = useGroupChats()
@@ -47,7 +47,7 @@ function subLine(c: GroupChatView): string {
         <span class="gc-text">
           <span class="gc-name" v-truncate>{{ c.name }}</span>
           <span class="gc-sub" v-truncate>{{ subLine(c) }}</span>
-          <span class="gc-meter" :title="t('groupChat.usage.title', { used: c.used_last_hour.toLocaleString(), total: c.budget_per_hour.toLocaleString() })">
+          <span class="gc-meter" :title="budgetUsageTitle(t, c)">
             <span class="gc-meter-fill" :class="{ high: budgetRatio(c) >= 0.8 }" :style="{ width: Math.round(budgetRatio(c) * 100) + '%' }"></span>
           </span>
         </span>

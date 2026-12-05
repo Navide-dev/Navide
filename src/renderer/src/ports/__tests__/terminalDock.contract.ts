@@ -88,7 +88,7 @@ export function runTerminalDockContract(createHarness: () => TerminalDockContrac
         { type: 'terminal.reattach', payload: { terminal_session_ids: ['session-1'], cols: 120, rows: 32 } },
         { type: 'terminal.resize', payload: { terminal_session_id: 'session-1', cols: 121, rows: 32 } },
         { type: 'terminal.interrupt', payload: { terminal_session_id: 'session-1' } },
-        { type: 'terminal.kill', payload: { terminal_session_id: 'session-1', force: true } },
+        { type: 'terminal.kill', payload: { terminal_session_id: 'session-1', force: true }, timeoutMs: 30_000 },
         { type: 'terminal.redraw', payload: { terminal_session_id: 'session-1', cols: 121, rows: 32 } },
         { type: 'fs.list_files_flat', payload: { workspace_path: '/workspace', query: 'src', max_results: 20 } },
         { type: 'agent_msg.list', payload: {} },
@@ -101,8 +101,8 @@ export function runTerminalDockContract(createHarness: () => TerminalDockContrac
       await harness.port.kill('session-1', true, { retireRestore: true })
       await harness.port.kill('session-2', false, { retireRestore: false })
       expect(harness.sent).toEqual([
-        { type: 'terminal.kill', payload: { terminal_session_id: 'session-1', force: true, retire_restore: true } },
-        { type: 'terminal.kill', payload: { terminal_session_id: 'session-2', force: false } },
+        { type: 'terminal.kill', payload: { terminal_session_id: 'session-1', force: true, retire_restore: true }, timeoutMs: 30_000 },
+        { type: 'terminal.kill', payload: { terminal_session_id: 'session-2', force: false }, timeoutMs: 30_000 },
       ])
     })
 

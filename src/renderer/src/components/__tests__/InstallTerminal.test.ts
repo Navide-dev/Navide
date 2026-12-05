@@ -4,7 +4,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import InstallTerminal from '../InstallTerminal.vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { createMockBackend } from '../../composables/__tests__/mockBackend'
-import { useOnboarding } from '../../composables/useOnboarding'
+import { useOnboarding, type OnboardDep, type OnboardStatus } from '../../composables/useOnboarding'
 
 // xterm needs a real canvas and layout; the component only needs a screen it
 // can write to and read keystrokes from.
@@ -111,15 +111,121 @@ describe('InstallTerminal', () => {
     wrapper = await startRun()
     await exitRun({ exit_code: 0 })
 
-    expect(statusText(wrapper)).toBe(i18n.global.t('install-terminal.exited-ok'))
+    expect(statusText(wrapper)).toBe(i18n.global.t('install-terminal.done'))
+    expect(wrapper.get('[data-testid="install-terminal-summary"]').classes()).toContain('is-done')
   })
 
   it('reports a failing exit with its code', async () => {
     wrapper = await startRun()
     await exitRun({ exit_code: 3 })
 
-    expect(statusText(wrapper)).toBe(i18n.global.t('install-terminal.exited-fail', { code: 3 }))
-    expect(wrapper.get('[data-testid="install-terminal-status"]').classes()).toContain('is-failed')
+    expect(statusText(wrapper)).toBe(i18n.global.t('install-terminal.failed'))
+    const summary = wrapper.get('[data-testid="install-terminal-summary"]')
+    expect(summary.classes()).toContain('is-failed')
+    expect(summary.text()).toContain(i18n.global.t('install-terminal.detail-code', { code: 3 }))
+  })
+
+  it('folds the output away once the run exits, behind a toggle that counts its lines', async () => {
+    wrapper = await startRun()
+    const screen = () => wrapper!.get('.it-screen').element as HTMLElement
+    mock.emit('terminal.output', { terminal_session_id: 'run-1', data: new TextEncoder().encode('one\r\ntwo\r\n') })
+    expect(screen().style.display).toBe('')
+
+    await exitRun({ exit_code: 0 })
+
+    expect(screen().style.display).toBe('none')
+    const toggle = wrapper.get('[data-testid="install-terminal-toggle-output"]')
+    expect(toggle.text()).toBe(i18n.global.t('install-terminal.show-output', 2))
+    await toggle.trigger('click')
+    expect(screen().style.display).toBe('')
+  })
+
+  it('shows the last output lines of a failure, and copies them with the command', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    wrapper = await startRun()
+    mock.emit('terminal.output', {
+      terminal_session_id: 'run-1',
+      data: new TextEncoder().encode('a\r\nb\r\n\x1b[31merror: externally-managed\x1b[0m\r\nprogress 10%\rprogress 100%\r\nhint: see PEP 668\r\n'),
+    })
+    await exitRun({ exit_code: 1 })
+
+    expect(wrapper.get('[data-testid="install-terminal-tail"]').text()).toBe(
+      'b\nerror: externally-managed\nprogress 100%\nhint: see PEP 668')
+    await wrapper.get('[data-testid="install-terminal-copy"]').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('claude update'))
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('hint: see PEP 668'))
+    expect(wrapper.get('[data-testid="install-terminal-copy"]').text()).toBe(i18n.global.t('install-terminal.copied'))
+  })
+
+  it('offers Retry only to a surface that handles it, and the external terminal for the command', async () => {
+    const openTerminal = vi.fn(() => Promise.resolve({ ok: true }))
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = { openTerminal }
+    wrapper = await startRun()
+    await exitRun({ exit_code: 1 })
+    expect(wrapper.find('[data-testid="install-terminal-retry"]').exists()).toBe(false)
+
+    const onRetry = vi.fn()
+    await wrapper.setProps({ onRetry })
+    await wrapper.get('[data-testid="install-terminal-retry"]').trigger('click')
+    expect(onRetry).toHaveBeenCalledOnce()
+
+    await wrapper.get('[data-testid="install-terminal-run-external"]').trigger('click')
+    await flushPromises()
+    expect(openTerminal).toHaveBeenCalledWith('claude update')
+  })
+
+  describe('an install', () => {
+    function grok(over: Partial<OnboardDep> = {}): OnboardDep {
+      return {
+        id: 'grok', label: 'Grok Build (SpaceXAI)', description: '', group: 'agent_cli',
+        status: 'missing', version: '', min_version: '', optional: true, needs_terminal: false,
+        can_install: true, docs_url: '', ...over,
+      } as OnboardDep
+    }
+    function status(dep: OnboardDep): OnboardStatus {
+      return {
+        deps: [dep], models: [], model_catalog: [], complete: false,
+        cli_health: { entries: [], findings: [], fingerprint: '', dismissed: false, needs_attention: false },
+        gate: {} as OnboardStatus['gate'],
+      } as OnboardStatus
+    }
+
+    async function install(after: OnboardDep): Promise<VueWrapper> {
+      mock.setResponse('onboarding.status', status(grok()))
+      await onboarding.refresh()
+      mock.setResponse('onboarding.run', { ok: true, run_id: 'run-1', command: 'curl -fsSL https://x.ai/cli/install.sh | bash' })
+      void onboarding.install(onboarding.deps.value[0])
+      await flushPromises()
+      const w = mount(InstallTerminal, { props: { onboarding }, global: { plugins: [i18n] } })
+      await flushPromises()
+      mock.setResponse('onboarding.status', status(after))
+      await exitRun({ exit_code: 0 })
+      return w
+    }
+
+    it('walks from the command to the version it found', async () => {
+      wrapper = await install(grok({ status: 'ok', version: '0.9.4' }))
+
+      expect(statusText(wrapper)).toBe(i18n.global.t('install-terminal.installed'))
+      const summary = wrapper.get('[data-testid="install-terminal-summary"]')
+      expect(summary.text()).toContain(i18n.global.t('install-terminal.detail-version', { version: '0.9.4' }))
+      const steps = summary.findAll('.it-steps li').map((li) => li.text())
+      expect(steps).toHaveLength(3)
+      expect(steps[0]).toContain('curl -fsSL https://x.ai/cli/install.sh | bash')
+      expect(steps[1]).toContain(i18n.global.t('install-terminal.step-detect'))
+      expect(steps[2]).toContain('grok 0.9.4')
+    })
+
+    it('says so when the command finished but nothing was detected', async () => {
+      wrapper = await install(grok())
+
+      expect(statusText(wrapper)).toBe(
+        i18n.global.t('install-terminal.undetected', { label: 'Grok Build (SpaceXAI)' }))
+      expect(wrapper.get('[data-testid="install-terminal-summary"]').classes()).toContain('is-undetected')
+      expect(wrapper.findAll('.it-steps li.is-fail')).toHaveLength(1)
+    })
   })
 
   it('offers Cancel only while running, and Cancel kills the run', async () => {

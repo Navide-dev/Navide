@@ -4,8 +4,7 @@ import {
   _resetMessagingForTest,
   isBroadcastTarget,
   encodeReason,
-  RATE_LIMIT_MAX,
-  QUEUE_CAP,
+  LOOP_ECHO_THRESHOLD,
   NOTICE_SENDER,
   type AgentMessage,
   type MessagingDeps,
@@ -169,37 +168,12 @@ describe('useAgentMessaging', () => {
       expect(msg.reason?.key).toBe('self-send')
     })
 
-    it('rate-limits a sender→target pair independently', () => {
+    it('queues every message from one sender, with no per-pair or queue cap', () => {
       idlePanes.clear() // keep everything queued
-      for (let i = 0; i < RATE_LIMIT_MAX; i++) {
-        expect(m.sendMessage('claude-1', 'codex-1', `n${i}`).status).toBe('queued')
+      for (let i = 0; i < 30; i++) {
+        expect(m.sendMessage('claude-1', 'codex-1', `task ${i}`).status).toBe('queued')
       }
-      expect(m.sendMessage('claude-1', 'codex-1', 'over').status).toBe('failed')
-      // other pair unaffected
-      expect(m.sendMessage('codex-1', 'claude-1', 'x').status).toBe('queued')
-    })
-
-    it('rate limit window slides with time', () => {
-      idlePanes.clear()
-      for (let i = 0; i < RATE_LIMIT_MAX; i++) m.sendMessage('claude-1', 'codex-1', `n${i}`)
-      clock += 61_000
-      expect(m.sendMessage('claude-1', 'codex-1', 'later').status).toBe('queued')
-    })
-
-    it('caps the per-target queue', () => {
-      idlePanes.clear()
-      m.registerPane('p3', 'grok') // grok-1
-      m.registerPane('p4', 'kimi') // kimi-1
-      // Fill the target queue from multiple senders (each within its own
-      // pair rate limit: QUEUE_CAP = 2 × RATE_LIMIT_MAX).
-      for (const sender of ['claude-1', 'grok-1']) {
-        for (let i = 0; i < RATE_LIMIT_MAX; i++) {
-          expect(m.sendMessage(sender, 'codex-1', `${sender}-${i}`).status).toBe('queued')
-        }
-      }
-      const over = m.sendMessage('kimi-1', 'codex-1', 'over')
-      expect(over.status).toBe('failed')
-      expect(over.reason?.key).toBe('queue-full')
+      expect(m.queuedCountFor('p2')).toBe(30)
     })
   })
 
@@ -341,14 +315,13 @@ describe('useAgentMessaging', () => {
       expect(m.sendBroadcast('claude-1', 'anyone?')).toEqual([])
     })
 
-    it('broadcast still honours the per-pair rate limit', () => {
+    it('queues every broadcast, with no per-pair cap', () => {
       idlePanes.clear() // keep everything queued
       m.registerPane('p1', 'claude') // claude-1
       m.registerPane('p2', 'codex') // codex-1
-      for (let i = 0; i < RATE_LIMIT_MAX; i++) {
+      for (let i = 0; i < 12; i++) {
         expect(m.sendBroadcast('claude-1', `n${i}`)[0].status).toBe('queued')
       }
-      expect(m.sendBroadcast('claude-1', 'over')[0].status).toBe('failed')
     })
   })
 
@@ -878,16 +851,19 @@ describe('useAgentMessaging', () => {
       expect(m.messages.value).toHaveLength(3)
     })
 
-    it('spends the pair budget, so retrying cannot bypass the rate limit', () => {
+    it('goes through the loop guard, so retrying cannot bypass a paused loop', () => {
       m.registerPane('p2', 'codex', 'beta')
-      for (let i = 0; i < RATE_LIMIT_MAX; i++) m.sendMessage('alpha', 'beta', `msg ${i}`)
-      const blocked = m.sendMessage('alpha', 'beta', 'over the limit')
-      expect(blocked.status).toBe('failed')
+      // A first exchange, then LOOP_ECHO_THRESHOLD repeats of it.
+      let last = m.sendMessage('alpha', 'beta', 'thanks!')
+      for (let i = 0; i <= LOOP_ECHO_THRESHOLD; i++) {
+        last = i % 2 === 0 ? m.sendMessage('beta', 'alpha', 'you are welcome!') : m.sendMessage('alpha', 'beta', 'thanks!')
+      }
+      expect(last.reason?.key).toBe('loop-paused')
 
-      const retried = m.retryMessage(blocked.id)
+      const retried = m.retryMessage(last.id)
 
       expect(retried?.status).toBe('failed')
-      expect(retried?.reason?.key).toBe('rate-limit')
+      expect(retried?.reason?.key).toBe('loop-paused')
     })
 
     it('ignores an unknown id and anything that did not fail', () => {
@@ -999,15 +975,11 @@ describe('useAgentMessaging', () => {
       expect(notices()[0].to).toBe('claude-1')
     })
 
-    it('carries its own rate-limit pair, so it cannot flood or starve the sender', () => {
+    it('is never loop-guarded, so every failure is reported and the sender is untouched', () => {
       idlePanes.clear()
-      for (let i = 0; i < RATE_LIMIT_MAX + 2; i++) m.sendMessage('claude-1', 'ghost', `n${i}`)
+      for (let i = 0; i < 7; i++) m.sendMessage('claude-1', 'ghost', 'same text')
 
-      // Navide→claude-1 is a pair of its own: the overflow notices are dropped
-      // (and never answered with further notices)…
-      expect(notices().filter((n) => n.status === 'queued')).toHaveLength(RATE_LIMIT_MAX)
-      expect(notices().filter((n) => n.reason?.key === 'rate-limit')).toHaveLength(2)
-      // …while the sender's own budget is untouched.
+      expect(notices().filter((n) => n.status === 'queued')).toHaveLength(7)
       expect(m.sendMessage('claude-1', 'codex-1', 'still allowed').status).toBe('queued')
     })
   })

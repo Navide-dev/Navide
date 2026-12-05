@@ -18,6 +18,10 @@
 #   MACOS_VM          the round's throwaway clone (vm.sh macos revert deletes it and clones MACOS_BASE again)
 #   MACOS_USER        test account in the guest (the cirruslabs image's own "admin")
 #   TART              tart binary on the VM host
+#   Linux guest on tart instead of Fusion (the 0.2.53 round's base-linux is a tart VM):
+#   LINUX_BACKEND     fusion (default) or tart
+#   LINUX_BASE        the clean tart VM a Linux round is cloned from (LINUX_BACKEND=tart)
+#   LINUX_VM          the round's throwaway Linux clone (vm.sh linux revert deletes it and clones LINUX_BASE again)
 #   The guest working folder is always ~/wh (several guest scripts assume it).
 [ -n "${VM_RETEST_ENV:-}" ] && [ -f "$VM_RETEST_ENV" ] && . "$VM_RETEST_ENV"
 
@@ -38,6 +42,9 @@ MACOS_BASE="${MACOS_BASE:-base-macos}"
 MACOS_VM="${MACOS_VM:-navide-macos-run}"
 MACOS_USER="${MACOS_USER:-admin}"
 TART="${TART:-/opt/homebrew/bin/tart}"
+LINUX_BACKEND="${LINUX_BACKEND:-fusion}"
+LINUX_BASE="${LINUX_BASE:-base-linux}"
+LINUX_VM="${LINUX_VM:-navide-linux-run}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GUEST_DIR="$(cd "$HERE/../guest" && pwd)"
@@ -69,15 +76,20 @@ vmr() {
   else ssh "${HOST_SSH_OPTS[@]}" "$VM_HOST" "$(printf '%q ' "$VMRUN" -T fusion "$@")"; fi
 }
 
+# tart guests: macOS always, Linux when LINUX_BACKEND=tart
+is_tart() { [ "$1" = macos ] || { [ "$1" = linux ] && [ "$LINUX_BACKEND" = tart ]; }; }
+tart_vm_of() { case "$1" in macos) echo "$MACOS_VM" ;; linux) echo "$LINUX_VM" ;; esac; }
+tart_base_of() { case "$1" in macos) echo "$MACOS_BASE" ;; linux) echo "$LINUX_BASE" ;; esac; }
+
 vmx_of() { case "$1" in linux) echo "$LINUX_VMX" ;; windows) echo "$WINDOWS_VMX" ;; *) die "platform is linux or windows" ;; esac; }
 snapshot_of() { case "$1" in linux) echo "$LINUX_SNAPSHOT" ;; windows) echo "$WINDOWS_SNAPSHOT" ;; esac; }
 user_of() { case "$1" in linux) echo "$LINUX_USER" ;; windows) echo "$WINDOWS_USER" ;; macos) echo "$MACOS_USER" ;; esac; }
 
 guest_of() {
   local p="$1" a
-  if [ "$p" = macos ]; then  # tart ip waits for the guest's DHCP lease
-    a="$(tartr ip --wait 120 "$MACOS_VM" 2>/dev/null | tr -d '\r')"
-    printf '%s' "$a" | grep -Eq '^[0-9]+(\.[0-9]+){3}$' || die "no address for the macos guest (is $MACOS_VM running?)"
+  if is_tart "$p"; then  # tart ip waits for the guest's DHCP lease
+    a="$(tartr ip --wait 120 "$(tart_vm_of "$p")" 2>/dev/null | tr -d '\r')"
+    printf '%s' "$a" | grep -Eq '^[0-9]+(\.[0-9]+){3}$' || die "no address for the $p guest (is $(tart_vm_of "$p") running?)"
     echo "$a"; return
   fi
   case "$p" in linux) a="$LINUX_GUEST" ;; windows) a="$WINDOWS_GUEST" ;; esac

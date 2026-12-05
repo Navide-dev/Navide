@@ -171,7 +171,7 @@ function vendorOf(agentKey: string | undefined, handle: string): string | null {
         <div class="msg-meta">
           <span class="msg-time">{{ fmtTime(msg.createdAt) }}</span>
           <span class="msg-st" :data-st="msg.status">{{ $t(`msg.status-${msg.status}`) }}</span>
-          <span v-if="msg.remote" class="msg-xws" :title="msg.remoteWorkspace">
+          <span v-if="msg.remote && !msg.sameWorkspace" class="msg-xws" :title="msg.remoteWorkspace">
             {{ $t('msg.cross-workspace-badge') }}
           </span>
           <span v-if="msg.inReplyTo" class="msg-reply" :title="repliedTo(msg)?.content">

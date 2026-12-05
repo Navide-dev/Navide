@@ -944,7 +944,8 @@ async def test_terminal_create_probe_failure_returns_details_without_spawning(
     })
 
     assert session.terminals.created == []  # type: ignore[attr-defined]
-    response = session.websocket.sent[0]  # type: ignore[attr-defined]
+    # terminal.create.progress events come before the answer.
+    response = next(m for m in session.websocket.sent if m.get("type") != "terminal.create.progress")  # type: ignore[attr-defined]
     assert response["ok"] is False
     assert response["error"]["code"] == "CLI_PROBE_FAILED"
     assert response["error"]["details"]["signal"] == "SIGKILL"
@@ -981,7 +982,8 @@ async def test_terminal_create_rejects_child_that_died_before_ack() -> None:
         },
     })
 
-    response = session.websocket.sent[0]  # type: ignore[attr-defined]
+    # terminal.create.progress events come before the answer.
+    response = next(m for m in session.websocket.sent if m.get("type") != "terminal.create.progress")  # type: ignore[attr-defined]
     assert response["ok"] is False
     assert response["error"]["code"] == "CLI_PROBE_FAILED"
     assert response["error"]["details"]["uptime_ms"] == 42
@@ -1615,3 +1617,134 @@ async def test_terminal_create_gives_a_hook_pane_token_vendor_its_token(
     else:
         assert guard_hooks.PANE_TOKEN_ENV not in env
         assert "guard_pane_token" not in created["metadata"]
+
+
+# 12-05 release 0.2.54 re-check 3: claude was on no PATH at all. The probe let
+# the spawn through for the login shell to resolve, the shell exited 127 13ms
+# later, and the pane showed "Process died 13ms after spawn (exit code 127)"
+# with no install wizard. The shell's not-found is the same verdict as a
+# direct spawn's probe miss.
+_SHELL_MISS_PROBE = {
+    "agent_key": "claude",
+    "binary_path": "",
+    "resolved_path": "",
+    "probe_command": ["claude", "--version"],
+    "duration_ms": 0,
+    "reason": "not_found",
+    "degraded": True,
+    "version": None,
+}
+
+
+def _dies_at_spawn(session: app.Session, *, exit_code: int, uptime_ms: int = 13) -> None:
+    def create_closed(**kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(
+            id="dead-term",
+            pane_id=kwargs["pane_id"],
+            command=kwargs["command"],
+            proc=SimpleNamespace(pid=1234),
+            closed=True,
+            close_reason="exit",
+            exit_code=exit_code,
+            exit_signal=None,
+            uptime_ms=uptime_ms,
+        )
+
+    session.terminals.create = create_closed  # type: ignore[method-assign]
+
+
+def _create_answer(session: app.Session) -> dict[str, Any]:
+    return next(  # terminal.create.progress events come before the answer.
+        m for m in session.websocket.sent  # type: ignore[attr-defined]
+        if m.get("type") not in ("terminal.create.progress", "event")
+        and "ok" in m
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("platform_id", "exit_code"),
+    [("darwin", 127), ("linux", 127), ("win32", 9009)],
+    ids=["macos-login-shell", "linux-login-shell", "windows-cmd"],
+)
+async def test_shell_not_finding_the_cli_at_startup_is_the_cli_missing(
+    monkeypatch: pytest.MonkeyPatch, platform_id: str, exit_code: int,
+) -> None:
+    monkeypatch.setattr(osplat, "platform_id", platform_id)
+    monkeypatch.setattr(app, "_probe_agent_cli_for_spawn", lambda *_a: dict(_SHELL_MISS_PROBE))
+    session = _session()
+    _dies_at_spawn(session, exit_code=exit_code)
+
+    await app.handle_message(session, {
+        "id": "shell-miss",
+        "type": "terminal.create",
+        "payload": {"pane_id": "claude-pane", "agent_key": "claude", "command": "claude", "cwd": "/ws"},
+    })
+
+    response = _create_answer(session)
+    assert response["ok"] is False
+    assert response["error"]["details"]["reason"] == "not_found"
+    assert response["error"]["details"]["exit_code"] == exit_code
+    missing = _events(session, "cli.missing")
+    assert len(missing) == 1
+    assert missing[0] == {
+        "agent_key": "claude",
+        "label": app.onboarding_deps.DEPS_BY_ID["claude"].label,
+        "reason": "not_found",
+        "pane_id": "claude-pane",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_mistyped_command_in_a_terminal_pane_is_not_a_missing_cli() -> None:
+    # A plain terminal pane has no startup probe: its 127 is the user's own.
+    session = _session()
+    _dies_at_spawn(session, exit_code=127)
+
+    await app.handle_message(session, {
+        "id": "typo",
+        "type": "terminal.create",
+        "payload": {"pane_id": "term-pane", "agent_key": "terminal", "command": "claud", "cwd": "/ws"},
+    })
+
+    response = _create_answer(session)
+    assert response["ok"] is False
+    assert response["error"]["details"]["reason"] == "exit"
+    assert "Process died" in response["error"]["message"]
+    assert _events(session, "cli.missing") == []
+
+
+@pytest.mark.asyncio
+async def test_a_127_from_a_cli_the_probe_found_is_not_a_missing_cli() -> None:
+    # The autouse probe found the binary: some other name in the launch line
+    # (a wrapper, a helper) is what the shell could not find.
+    session = _session()
+    _dies_at_spawn(session, exit_code=127)
+
+    await app.handle_message(session, {
+        "id": "wrapper",
+        "type": "terminal.create",
+        "payload": {"pane_id": "claude-pane", "agent_key": "claude", "command": "claude", "cwd": "/ws"},
+    })
+
+    assert _create_answer(session)["error"]["details"]["reason"] == "exit"
+    assert _events(session, "cli.missing") == []
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "uptime_ms", "probe", "expected"),
+    [
+        (127, 13, _SHELL_MISS_PROBE, True),
+        (9009, 13, _SHELL_MISS_PROBE, True),
+        (127, app.CLI_STARTUP_WINDOW_MS, _SHELL_MISS_PROBE, True),
+        # Past startup a 127 is something typed into the CLI, not its absence.
+        (127, app.CLI_STARTUP_WINDOW_MS + 1, _SHELL_MISS_PROBE, False),
+        (1, 13, _SHELL_MISS_PROBE, False),
+        (127, None, _SHELL_MISS_PROBE, False),
+        (127, 13, {**_SHELL_MISS_PROBE, "degraded": False}, False),
+        (127, 13, {"binary_path": "/usr/bin/claude", "version": "1.0.0"}, False),
+        (127, 13, None, False),
+    ],
+)
+def test_shell_lookup_missed_cli(exit_code: int, uptime_ms: Any, probe: Any, expected: bool) -> None:
+    assert app.shell_lookup_missed_cli(probe, exit_code, uptime_ms) is expected

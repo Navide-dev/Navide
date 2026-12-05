@@ -43,6 +43,11 @@ class FakeWindows:
         self.rows = [r for r in self.rows if r["paneId"] not in pane_ids]
         return [f"name-{p}" for p in pane_ids]
 
+    async def any_window(self) -> Any:
+        return self.window
+
+    window: Any = "w-any"
+
 
 class Clock:
     def __init__(self) -> None:
@@ -75,9 +80,52 @@ def reclaimed_ids(windows: FakeWindows) -> list[str]:
 
 # ── settings ──────────────────────────────────────────────────────────────────
 
-def test_defaults_are_on_ten_minutes_and_forty_clis() -> None:
+def test_defaults_are_on_ten_minutes_and_a_cli_limit_sized_from_memory() -> None:
     cfg = ar.config_of({})
-    assert cfg == ar.Config(enabled=True, idle_minutes=10, max_live_clis=40)
+    assert cfg == ar.Config(
+        enabled=True, idle_minutes=10,
+        max_live_clis=ar.auto_memory_cap(ar.total_memory_bytes(), ar.ESTIMATE_BYTES_PER_CLI),
+    )
+
+
+def test_auto_memory_cap_scales_with_memory_and_keeps_a_floor() -> None:
+    gb = 1024 ** 3
+    assert ar.auto_memory_cap(32 * gb, ar.ESTIMATE_BYTES_PER_CLI) == 39
+    assert ar.auto_memory_cap(64 * gb, ar.ESTIMATE_BYTES_PER_CLI) == 78
+    assert ar.auto_memory_cap(2 * gb, ar.ESTIMATE_BYTES_PER_CLI) == ar.AUTO_FLOOR
+    assert ar.auto_memory_cap(0, ar.ESTIMATE_BYTES_PER_CLI) == ar.AUTO_FLOOR
+
+
+def test_the_three_live_cli_modes() -> None:
+    gb = 1024 ** 3
+    auto = {ar.MAX_LIVE_CLIS_MODE_KEY: "auto", ar.MAX_LIVE_CLIS_KEY: 7}
+    assert ar.max_live_clis_of(auto, 32 * gb) == 39
+    assert ar.max_live_clis_of({ar.MAX_LIVE_CLIS_MODE_KEY: "manual", ar.MAX_LIVE_CLIS_KEY: 7}, 32 * gb) == 7
+    assert ar.max_live_clis_of({ar.MAX_LIVE_CLIS_MODE_KEY: "unlimited", ar.MAX_LIVE_CLIS_KEY: 7}, 32 * gb) is None
+    # A number stored before the modes existed stays the user's choice.
+    assert ar.max_live_clis_of({ar.MAX_LIVE_CLIS_KEY: 7}, 32 * gb) == 7
+    assert ar.max_live_clis_of({ar.MAX_LIVE_CLIS_MODE_KEY: "junk"}, 32 * gb) == 39
+
+
+def test_unlimited_never_reclaims_for_the_count() -> None:
+    r, windows, _clock = make([row("a", 1)], settings={ar.MAX_LIVE_CLIS_MODE_KEY: "unlimited"}, live=10_000)
+    assert asyncio.run(r.tick()) is None
+    assert windows.reclaims == []
+
+
+def test_pressure_with_no_pane_due_still_asks_a_window_for_idle_web_views() -> None:
+    r, windows, clock = make([])
+    rm._level = rm.WARNING
+    r.on_level(rm.WARNING, rm.NORMAL, None)
+    clock.now += ar.PRESSURE_HOLD_S
+    assert asyncio.run(r.tick()) == {"ok": True, "reclaimed": []}
+    assert windows.reclaims == [("w-any", [], ar.REASON_PRESSURE)]
+
+
+def test_the_count_limit_with_no_pane_due_asks_no_window() -> None:
+    r, windows, _clock = make([], settings={ar.MAX_LIVE_CLIS_KEY: 1}, live=5)
+    asyncio.run(r.tick())
+    assert windows.reclaims == []
 
 
 def test_settings_are_read_and_junk_falls_back() -> None:
@@ -160,6 +208,29 @@ def test_switched_off_does_nothing_under_pressure_or_over_the_limit() -> None:
     assert asyncio.run(r.tick()) is None
     assert windows.asked == [] and windows.reclaims == []
 
+
+
+@pytest.mark.parametrize("mode", [ar.MODE_AUTO, ar.MODE_MANUAL, ar.MODE_UNLIMITED])
+def test_the_master_switch_off_stops_every_mode(mode: str) -> None:
+    r, windows, clock = make(
+        [row("a", 1)],
+        settings={ar.AUTO_RECLAIM_ALL_KEY: False, ar.MAX_LIVE_CLIS_MODE_KEY: mode, ar.MAX_LIVE_CLIS_KEY: 1},
+        live=50,
+    )
+    rm._level = rm.CRITICAL
+    r.on_level(rm.CRITICAL, rm.NORMAL, None)
+    clock.now += 3600
+    assert asyncio.run(r.tick()) is None
+    assert windows.asked == [] and windows.reclaims == []
+
+
+def test_the_master_switch_on_changes_nothing() -> None:
+    base = {ar.IDLE_MINUTES_KEY: 25, ar.MAX_LIVE_CLIS_KEY: 12}
+    assert ar.config_of({**base, ar.AUTO_RECLAIM_ALL_KEY: True}) == ar.config_of(base)
+    assert ar.config_of(base).enabled is True
+    r, windows, _clock = make([row("a", 1)], settings={ar.AUTO_RECLAIM_ALL_KEY: True, ar.MAX_LIVE_CLIS_KEY: 1}, live=2)
+    asyncio.run(r.tick())
+    assert windows.reclaims == [("w1", ["a"], ar.REASON_LIMIT)]
 
 # ── which panes ──────────────────────────────────────────────────────────────
 

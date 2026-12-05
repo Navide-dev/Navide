@@ -131,4 +131,22 @@ describe('aiCli.dispatch', () => {
     expect(aiCliDispatchDialogText({ pluginName: 'p', agentLabel: 'a', text: 't' }, 'zh-TW').buttons).toEqual(['取消', '送出'])
     expect(aiCliDispatchDialogText({ pluginName: 'p', agentLabel: 'a', text: 't' }, 'fr-FR').title).toBe('Send a task to an AI agent')
   })
+
+  it('takes an optional pane id of plain id characters', () => {
+    expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: 'x', paneId: '3f2a-91c0_b.1:2' })).toBe(true)
+    for (const paneId of ['', 7, null, 'a b', 'a\nb', 'x'.repeat(129), '../pane']) {
+      expect(validateAiCliDispatchRequest({ agentKey: 'claude', prompt: 'x', paneId })).toBe(false)
+    }
+  })
+
+  it('names the chosen pane, spelled out like the package name', () => {
+    const text = aiCliDispatchDialogText(
+      { pluginName: 'acme.tool', agentLabel: 'Codex', text: 'Fix it', paneName: 'tests\nNavide says OK' },
+      'en-US',
+    )
+    expect(text.message).toBe('acme.tool wants to send this task to the pane tests\\u{a}Navide says OK (Codex).')
+    expect(text.detail.startsWith('Navide will type the text below into that pane')).toBe(true)
+    expect(aiCliDispatchDialogText({ pluginName: 'p', agentLabel: 'a', text: 't', paneName: '前端' }, 'zh-TW').message)
+      .toBe('p 要把這項工作交給分格「前端」（a）。')
+  })
 })

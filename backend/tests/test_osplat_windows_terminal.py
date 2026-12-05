@@ -26,6 +26,14 @@ from agent_team_backend.osplat.spec import ProcInfo
 WAIT_TIMEOUT = 0x00000102
 
 
+@pytest.fixture(autouse=True)
+def _no_background_enlist(monkeypatch):
+    """The post-spawn job sweep runs on its own thread and has its own tests
+    (test_osplat_windows_job_enlist.py); here it would add kernel32 calls to
+    the exact sequences these tests check, at a time no test controls."""
+    monkeypatch.setattr(_windows, "_enlist_in_background", lambda job, pid: None)
+
+
 class _FakeKernel32:
     """Records every kernel32 call; handles are dealt from a counter."""
 

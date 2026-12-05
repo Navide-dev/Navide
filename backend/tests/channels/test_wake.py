@@ -175,7 +175,7 @@ async def test_a_binding_without_a_wake_target_is_only_told_as_before(env: Env) 
 async def test_offline_pane_offers_a_wake_and_keeps_the_message(env: Env) -> None:
     fw = _wakeable(env)
     await env.inbound("please run the tests")
-    notice = _zh("offline_wake", max=wake.STASH_MAX, minutes=int(wake.STASH_TTL_S // 60))
+    notice = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
     assert env.tg.texts()[-1] == notice
     assert env.tg.buttons[notice] == WAKE_BUTTONS
     assert env.fake.delivered == [] and fw.calls == []
@@ -265,29 +265,30 @@ async def test_a_wake_refused_up_front_does_not_start_the_cooldown(env: Env) -> 
     assert len(fw.calls) == 2
 
 
-async def test_cooldown_and_daily_cap(tmp_path) -> None:
+async def test_fifteen_wakes_a_day_all_go_through_and_the_cooldown_stays(tmp_path) -> None:
     clock = FakeClock()
     env = await _make_env(tmp_path, clock)
-    # Pinned so a run that crosses local midnight does not reset the cap halfway.
-    env.m._wake_limits.today = lambda: "today"
     try:
         fw = _wakeable(env)
-        # A failed wake that got as far as opening something: counted, with the short cooldown.
+        # A failed wake that got as far as opening something: the short cooldown.
         fw.result = {"ok": False, "code": "window-not-ready", "started": True}
         await _press_wake(env)
         await _press_wake(env)
         assert len(fw.calls) == 1
         assert env.tg.texts()[-1] == _zh("cooldown", wait=int(wake.FAILED_COOLDOWN_S) + 1)
-        for _ in range(wake.DAILY_MAX - 1):
+        fw.result = {"ok": True, "pane_id": "pane-1b"}
+        # No daily cap: one binding woken fifteen times in a day, each one goes through.
+        for n in range(15):
             clock.t += wake.COOLDOWN_S
+            env.fake.gone.update({"pane-1", "pane-1b"})  # closed again at the computer
             await _press_wake(env)
-        assert len(fw.calls) == wake.DAILY_MAX
-        clock.t += wake.COOLDOWN_S
+            assert len(fw.calls) == n + 2
+            assert env.tg.texts()[-1] == _zh("woke")
+        # A second wake within 5 minutes of the last is still refused by the cooldown.
+        env.fake.gone.update({"pane-1", "pane-1b"})
         await _press_wake(env)
-        assert len(fw.calls) == wake.DAILY_MAX and env.tg.texts()[-1] == _zh("daily", max=wake.DAILY_MAX)
-        env.m._wake_limits.today = lambda: "tomorrow"
-        await _press_wake(env)
-        assert len(fw.calls) == wake.DAILY_MAX + 1
+        assert len(fw.calls) == 16
+        assert env.tg.texts()[-1] == _zh("cooldown", wait=int(wake.COOLDOWN_S) + 1)
     finally:
         await env.m.stop()
         env.db.close()
@@ -417,19 +418,18 @@ async def test_the_offline_reply_states_the_keeping_limits(env: Env) -> None:
     _wakeable(env)
     await env.inbound("hello")
     for lang in ("zh-TW", "en-US", "ja-JP"):
-        notice = wake.text(lang, "offline_wake", max=wake.STASH_MAX, minutes=int(wake.STASH_TTL_S // 60))
-        assert str(wake.STASH_MAX) in notice and str(int(wake.STASH_TTL_S // 60)) in notice
-    assert env.tg.texts()[-1] == _zh("offline_wake", max=wake.STASH_MAX, minutes=int(wake.STASH_TTL_S // 60))
+        notice = wake.text(lang, "offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+        assert str(int(wake.STASH_TTL_S // 60)) in notice
+    assert env.tg.texts()[-1] == _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
 
 
-async def test_a_message_pushed_out_of_the_kept_list_is_reported(env: Env, monkeypatch) -> None:
-    monkeypatch.setattr(wake, "STASH_MAX", 2)
+async def test_fifty_kept_messages_all_go_in_in_order_on_a_wake(env: Env) -> None:
     _wakeable(env)
-    for text in ("first", "second", "third"):
+    texts = [f"kept {n}" for n in range(50)]
+    for text in texts:
         await env.inbound(text)
-    assert _zh("not_sent_overflow", max=2, count=1, items="「first」") in env.tg.texts()
     await _press_wake(env)
-    assert [d[1] for d in env.fake.delivered] == ["second", "third"]
+    assert [d[1] for d in env.fake.delivered] == texts
 
 
 async def test_expired_kept_messages_are_reported_not_dropped_silently(tmp_path) -> None:
@@ -450,8 +450,8 @@ async def test_expired_kept_messages_are_reported_not_dropped_silently(tmp_path)
 
 
 async def test_kept_messages_lost_to_a_restart_are_reported(env: Env) -> None:
-    _wakeable(env)
-    await env.inbound("kept before the restart")
+    # Previews an older Navide saved for kept messages it did not keep across a restart.
+    env.store.set_kept_previews({"telegram:default:-100:50": ["kept before the restart"]})
     factory = env.m._factory_for
     await env.m.stop()
     restarted = mgr_mod.ChannelManager(env.store, env.fake.seams(), factory_for=factory, clock=env.clock)
@@ -1024,34 +1024,37 @@ async def test_seam_refuses_resume_behavior_ask_without_opening_anything(seam) -
     assert seam.opened_ws == [] and seam.placeholder_calls == []
 
 
-async def test_kept_messages_over_the_queue_limit_are_listed_not_dropped(env: Env, monkeypatch) -> None:
-    # Review LOW-7: MAX_QUEUED_PER_PANE stays; what does not fit is named in the chat.
-    monkeypatch.setattr(mgr_mod, "MAX_QUEUED_PER_PANE", 2)
+async def test_kept_messages_go_in_before_the_new_one_past_the_old_queue_limit(env: Env) -> None:
     _wakeable(env)
-    for text in ("kept 1", "kept 2", "kept 3"):
+    kept = [f"kept {n}" for n in range(25)]
+    for text in kept:
         await env.inbound(text)
     env.fake.gone.discard("pane-1")
     await env.inbound("new")
-    # One slot stays for the new message; the kept ones that do not fit are listed.
-    assert [d[1] for d in env.fake.delivered] == ["kept 1", "new"]
-    assert _zh("not_sent_queue_full", count=2, items="「kept 2」、「kept 3」") in env.tg.texts()
+    assert [d[1] for d in env.fake.delivered] == [*kept, "new"]
 
 
-async def test_kept_messages_over_the_queue_limit_on_a_wake_are_listed(env: Env, monkeypatch) -> None:
-    monkeypatch.setattr(mgr_mod, "MAX_QUEUED_PER_PANE", 2)
-    _wakeable(env)
-    for text in ("kept 1", "kept 2", "kept 3"):
-        await env.inbound(text)
+async def test_a_kept_message_survives_a_restart_and_goes_in_on_the_wake(env: Env) -> None:
+    fw = _wakeable(env)
+    await env.inbound("kept before the restart")
+    factory = env.m._factory_for
+    await env.m.stop()
+    restarted = mgr_mod.ChannelManager(env.store, env.fake.seams(), factory_for=factory, clock=env.clock)
+    env.m = restarted
+    fw.install()
+    await restarted.start()
+    await restarted.wait_idle()
+    assert _zh("not_sent_restart", count=1, items="「kept before the restart」") not in env.tg.texts()
+    assert env.fake.delivered == []
     await _press_wake(env)
-    assert [d[1] for d in env.fake.delivered] == ["kept 1", "kept 2"]
-    assert _zh("not_sent_queue_full", count=1, items="「kept 3」") in env.tg.texts()
+    assert [d[1] for d in env.fake.delivered] == ["kept before the restart"]
 
 
 async def test_a_lost_list_waits_for_its_bot_and_is_then_deleted(env: Env) -> None:
     # Review LOW-8: a bot that does not start on the restart is told once it does, and the
     # previews do not stay in sqlite after that.
-    _wakeable(env)
-    await env.inbound("kept before the restart")
+    # Previews an older Navide saved for its kept messages, which a restart lost.
+    env.store.set_kept_previews({"telegram:default:-100:50": ["kept before the restart"]})
     factory = env.m._factory_for
     await env.m.stop()
     env.store.set_account_enabled("telegram", False)
@@ -1069,8 +1072,7 @@ async def test_a_lost_list_waits_for_its_bot_and_is_then_deleted(env: Env) -> No
 
 async def test_a_lost_list_is_kept_when_its_notice_fails_and_told_on_the_next_start(env: Env) -> None:
     # Review LOW-10: _notice swallows a send failure; the previews must stay until told.
-    _wakeable(env)
-    await env.inbound("kept before the restart")
+    env.store.set_kept_previews({"telegram:default:-100:50": ["kept before the restart"]})
     factory = env.m._factory_for
     await env.m.stop()
     restarted = mgr_mod.ChannelManager(env.store, env.fake.seams(), factory_for=factory, clock=env.clock)
@@ -1100,6 +1102,7 @@ async def test_unbinding_the_chat_forgets_its_previews(env: Env) -> None:
     env.store.set_lost_previews({"telegram:default:-100:50": ["from before"]})
     await env.m.unbind("pane-1")
     assert env.store.lost_previews() == {} and env.store.kept_previews() == {}
+    assert env.store.inbound("telegram", "default") == []  # nor do its kept messages
 
 
 async def test_removing_the_bot_forgets_its_previews(env: Env) -> None:
@@ -1176,7 +1179,7 @@ async def test_every_wake_text_follows_the_navide_language(env: Env, lang: str) 
     env.fake.settings = {"agent-team:language": lang}
     await env.inbound("hello")
     offer = env.tg.texts()[-1]
-    assert offer == wake.text(lang, "offline_wake", max=wake.STASH_MAX, minutes=int(wake.STASH_TTL_S // 60))
+    assert offer == wake.text(lang, "offline_wake", minutes=int(wake.STASH_TTL_S // 60))
     assert env.tg.buttons[offer] == [(wake.text(lang, "button"), WAKE_CALLBACK),
                                      (wake.text(lang, "unlink_button"), UNLINK_CALLBACK)]
     fw.result = {"ok": False, "code": "window-refused", "started": True}
@@ -1213,7 +1216,7 @@ async def test_wake_texts_fall_back_like_every_channel_text(env: Env, saved, lan
     await env.inbound("hello")
     offer = env.tg.texts()[-1]
     assert env.tg.buttons[offer] == wake_buttons(lang)
-    assert offer == wake.text(lang, "offline_wake", max=wake.STASH_MAX, minutes=int(wake.STASH_TTL_S // 60))
+    assert offer == wake.text(lang, "offline_wake", minutes=int(wake.STASH_TTL_S // 60))
 
 
 async def test_mattermost_wakes_with_the_bare_word_and_still_with_the_command(env: Env) -> None:

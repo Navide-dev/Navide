@@ -26,7 +26,7 @@ import { convenienceText } from '../lib/convenienceText'
 
 export type AnnouncementKind =
   | 'release' | 'update' | 'quota' | 'scheduler' | 'evolve' | 'share' | 'convenience' | 'plugin-agent' | 'plugin-staged' | 'plugin-switch'
-  | 'backend-restart'
+  | 'backend-restart' | 'webhook' | 'pipeline'
 /** The button an update row offers, when its status affords one. */
 export type AnnouncementAction = 'download' | 'install'
 
@@ -423,6 +423,51 @@ function noteSchedulerDisabled(notice: SchedulerDisabledNotice, at: number = Dat
   const id = schedulerAnnouncementId(notice.id, at)
   if (schedulerNotices.value.some((n) => schedulerAnnouncementId(n.notice.id, n.at) === id)) return
   schedulerNotices.value = [{ notice, at }, ...schedulerNotices.value]
+}
+
+/** What the backend's `webhook.trigger_paused` event carries: a trigger it
+ *  turned off after `count` or more requests within a minute. */
+export interface WebhookPausedNotice {
+  id: string
+  name: string
+  count: number
+}
+
+/** A pipeline run this window paused because one step kept coming back with
+ *  the same result. */
+export interface PipelineStalledNotice {
+  id: string
+  name: string
+  step: string
+}
+
+/** Pause notices this window heard, newest first. Not persisted: the trigger
+ *  shows as off in Settings, and the run's Resume banner stays. */
+const pauseNotices = ref<Array<{ kind: 'webhook' | 'pipeline'; key: string; title: string; note: string; at: number }>>([])
+
+function pauseItems(): Announcement[] {
+  return pauseNotices.value.map(({ kind, key, title, note, at }) => ({
+    id: `${kind}-paused:${key}:${at}`, kind, title, highlights: [], note, createdAt: at, read: false,
+  }))
+}
+
+function noteWebhookPaused(notice: WebhookPausedNotice, at: number = Date.now()): void {
+  if (!notice?.id) return
+  const t = i18n.global.t
+  pauseNotices.value = [{
+    kind: 'webhook', key: notice.id, at,
+    title: t('announce.webhook-paused', { name: notice.name }),
+    note: t('announce.webhook-paused-note', { count: notice.count }),
+  }, ...pauseNotices.value]
+}
+
+function notePipelineStalled(notice: PipelineStalledNotice, at: number = Date.now()): void {
+  const t = i18n.global.t
+  pauseNotices.value = [{
+    kind: 'pipeline', key: notice.id || notice.name, at,
+    title: t('announce.pipeline-stalled', { name: notice.name }),
+    note: t('announce.pipeline-stalled-note', { step: notice.step }),
+  }, ...pauseNotices.value]
 }
 
 /** What the backend's `scheduler.job_not_sent` event carries: one run of a job
@@ -1071,7 +1116,7 @@ const QUOTA_REASON_FALLBACK: Record<string, string> = {
   'folder-login-takeover': 'Panes moved to another subscription account.',
   'folder-login-takeover-unrecorded': 'The move to the other subscription account could not be recorded, so nothing moved.',
   'folder-login-takeover-failed': 'The move to the other subscription account failed. Nothing moved. It still counts toward the automatic switch limit.',
-  auto_budget_exhausted: 'Automatic switch limit reached. Switch manually or wait for the window to pass.',
+  auto_budget_exhausted: 'Automatic switches are at least 10 minutes apart. Switch manually or try again in a few minutes.',
   'chained-exhaustion': '{target} ran out as well. Nothing else was tried.',
   'pane-unowned': 'A pane in this switch belongs to no open window.',
   'pane-no-session': 'A pane has no session to resume, so nothing was switched.',
@@ -1345,6 +1390,7 @@ const items: ComputedRef<Announcement[]> = computed(() => {
     ...pluginSwitchItems(),
     ...shareItems(),
     ...evolveItems(),
+    ...pauseItems(),
     ...schedulerItems(),
     ...schedulerNotSentItems(),
     ...backendRestartItems(),
@@ -1462,6 +1508,8 @@ export function useAnnouncements() {
     setUpdateSource,
     noteBackendUpgrade,
     noteSchedulerDisabled,
+    noteWebhookPaused,
+    notePipelineStalled,
     noteSchedulerNotSent,
     noteBackendRestart,
     dropBackendRestartPane,

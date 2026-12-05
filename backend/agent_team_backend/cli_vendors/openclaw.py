@@ -530,7 +530,7 @@ SPEC = VendorSpec(
     resume_id_from_command=_resume_id_from_command,
     session_exists=_session_exists,
     make_log_reader=OpenclawLogReader,
-    install_dep=Dep("openclaw", "OpenClaw", "OpenClaw personal AI assistant", "agent_cli",
+    install_dep=Dep("openclaw", "OpenClaw (OpenClaw Foundation)", "OpenClaw personal AI assistant", "agent_cli",
         ["openclaw", "--version"], r"(\d+\.\d+\.\d+)",
         # The official installer is `curl | bash`; Navide does not run it.
         optional=True, docs_url="https://docs.openclaw.ai/install"),

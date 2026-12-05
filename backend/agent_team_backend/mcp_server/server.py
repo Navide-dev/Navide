@@ -56,7 +56,7 @@ from agent_team_backend import acp_mcp
 from agent_team_backend import osplat as _osplat
 from agent_team_backend import pipeline_liveness
 from agent_team_backend.fs_service import FsError
-from agent_team_backend.db_executor import run_in_db_thread
+from agent_team_backend.db_executor import run_in_db_thread, submit_to_db_thread
 from agent_team_backend.pending_registry import TIMEOUT, PendingRegistry
 # Workspace normalisation, not a plan dependency: preview_* resolves a
 # workspace the same way plans do, and both must agree on what one root means.
@@ -160,9 +160,9 @@ server = NavideMCP(
         "returns a msg_key — pass it to cli_check_message to find out whether "
         "the message was delivered, failed (with a reason) or still queued; "
         "a send refused outright returns ok: false and no msg_key at all. "
-        "That table is backend memory, not a log: only the last hour and the "
-        "last 500 sends, gone on restart, so an unknown key means "
-        "\"no longer tracked\", not \"never sent\". To rename a pane "
+        "Sends are kept in Navide's local database for the user's message "
+        "retention (30 days unless they changed it), restarts included, so an "
+        "unknown key means never sent from here or older than that. To rename a pane "
         "(yours, or one you opened), use cli_rename_pane — do not reopen its "
         "session under a new name and reclaim the old pane.\n"
         "\n"
@@ -2567,7 +2567,7 @@ async def _send_to_group(
     carries no group id — so the recipient set is asked of the window that owns
     the sender, and each recipient is then delivered to through the ordinary
     single-message path. That is what keeps a broadcast's per-recipient
-    rate-limit budget, idle hold and delivery report identical to a direct send.
+    loop guard, idle hold and delivery report identical to a direct send.
     """
     from agent_team_backend import agent_messaging
 
@@ -2700,9 +2700,13 @@ async def _dispatch_delivery(
     entry: Any, text: str, *, caller: "_Caller", me: str, cross_workspace: bool,
     reply_to: str = "", kind: str = "", from_display: str = "",
     origin: str = "", taint_detail: str = "", taint_source: str = "agent",
-    prefill: bool = False,
+    prefill: bool = False, msg_key: str = "",
 ) -> str:
     """Hand one message to the windows and record it; returns its msg_key.
+
+    ``msg_key`` reuses a key the message was handed over under before (a chat message
+    replayed after a backend restart): a window that already took that key does not
+    take it again. Empty mints a new one.
 
     Shared by the single-target send and the group broadcast, which differ only
     in how they pick recipients — every message is delivered, rate-limited, held
@@ -2728,7 +2732,7 @@ async def _dispatch_delivery(
     if origin in ("channel", "remote") and getattr(entry, "agent_key", "") == _TERMINAL_AGENT:
         raise TerminalExternalRefused(TERMINAL_EXTERNAL_ERROR)
     sender = agent_messaging.get(me) if me else None
-    msg_key = f"{me or caller.kind}:mcp:{secrets.token_hex(8)}"
+    msg_key = msg_key or f"{me or caller.kind}:mcp:{secrets.token_hex(8)}"
     if kind != "ack" and (caller.kind in ("pane", "external") or taint_detail):
         # Navide Guard: text from another agent or an MCP client taints the
         # target. A host caller passes taint_detail when the text is
@@ -2760,11 +2764,11 @@ async def _dispatch_delivery(
                 "from_agent_key": sender.agent_key if sender else "",
                 "cross_workspace": cross_workspace,
                 "content": text,
-                # The frontend applies the per-pair rate limit when it sends;
-                # a message that entered here never passed through that, so the
-                # receiving window has to apply it instead. Without this, two
+                # The frontend runs its ping-pong loop guard when it sends; a
+                # message that entered here never passed through that, so the
+                # receiving window has to run it instead. Without this, two
                 # agents replying to each other through cli_send have no loop
-                # guard at all. A chat channel is a person typing, capped by the
+                # guard at all. The field name predates the guard. A chat channel is a person typing, capped by the
                 # channel layer instead (channels/manager.py CHAT_RATE_MAX).
                 "rate_limit": origin != "channel",
                 # Only present for a reply — see the docstring.
@@ -2865,7 +2869,7 @@ async def cli_send(
     The answer is a different shape — {ok, broadcast, group_id, delivered_to,
     recipients: [{name, pane_id, msg_key, accepted, reason?}]} — with ONE
     msg_key per recipient, because each is an ordinary independent message:
-    its own rate-limit budget, its own idle hold, its own delivery report. Pass
+    its own loop-guard check, its own idle hold, its own delivery report. Pass
     each key to cli_check_message separately; `wait_for_delivery_s` does not
     apply to a broadcast and is ignored. An empty `recipients` means your group
     has nobody else in it — not a failure.
@@ -3221,9 +3225,11 @@ async def _send(
 # ── Delivery outcome of a cli_send (cli_check_message) ─────────────────────
 # msg_key is minted per cli_send call and exists nowhere else in the backend:
 # the SQLite message log is keyed by a separate uid the renderer owns, and the
-# sending window's own map of msg_key lives in renderer memory. So the outcome
-# is tracked here, in memory, bounded by both a count and a TTL — a restart
-# loses it, which is fine for a key nothing outlives the process anyway.
+# sending window's own map of msg_key lives in renderer memory. The live state
+# (holds, waiters) is tracked here, in memory; every send and every outcome is
+# also written to the agent_message_status table, which cli_check_message
+# reads for a key this cache no longer holds. The cache itself stays bounded
+# by both a count and a TTL.
 _MESSAGE_STATUS_MAX = 500
 _MESSAGE_STATUS_TTL_S = 3600.0
 # How long a message may sit in "queued" before it stops reading as "on its way"
@@ -3258,6 +3264,16 @@ def _prune_message_status(now: float) -> None:
         _mcp_message_status.pop(next(iter(_mcp_message_status)))
 
 
+def _persist_status(method: str, *args: Any, **kwargs: Any) -> None:
+    """Queue a write to the agent_message_status table; never raises."""
+    try:
+        from agent_team_backend import app
+
+        submit_to_db_thread(getattr(app.agent_message_status, method), *args, **kwargs)
+    except Exception as err:  # noqa: BLE001 — the send itself already happened
+        _log.warning("message status not persisted: %s", err)
+
+
 def _tracking_window_s(now: float) -> float:
     """How far back the send-status table's records reach, in seconds.
 
@@ -3277,6 +3293,10 @@ def _tracking_window_s(now: float) -> float:
 def _record_message_sent(msg_key: str, target: str, origin: str, text: str) -> None:
     now = time.monotonic()
     _prune_message_status(now)
+    excerpt = "".join(list(" ".join(text.split()))[:_INBOX_EXCERPT_CHARS])
+    _persist_status(
+        "record_sent", msg_key, created_at=int(time.time() * 1000), target=target, origin=origin, excerpt=excerpt
+    )
     _mcp_message_status[msg_key] = {
         "status": "queued",
         "target": target,
@@ -3293,7 +3313,7 @@ def _record_message_sent(msg_key: str, target: str, origin: str, text: str) -> N
         # this, but a pane id may contain anything, so it is kept as its own
         # field rather than parsed back out of the key.
         "origin": origin,
-        "excerpt": "".join(list(" ".join(text.split()))[:_INBOX_EXCERPT_CHARS]),
+        "excerpt": excerpt,
     }
 
 
@@ -3435,30 +3455,40 @@ def record_delivery_result(msg_key: str, ok: bool, reason: str) -> bool:
     """Record a receiving window's agent_msg.delivered verdict for cli_check_message.
 
     Returns False for a msg_key this server never sent (every message the UI
-    sends goes through the same event), which is not an error.
+    sends goes through the same event), which is not an error. The outcome is
+    written to the table either way: a key this cache has dropped (or a
+    restart has) may still be one of ours.
     """
     entry = _mcp_message_status.get(msg_key)
-    if entry is None:
-        return False
     decoded = _decode_reason(reason) if reason else None
+    if entry is None:
+        _persist_status("settle", msg_key, status=_settled_status(ok, decoded), reason=decoded,
+                        settled_at=int(time.time() * 1000))
+        return False
     # A withdrawal comes back down the delivered path with ok=False, but it is
     # not a failure: nothing went wrong and nothing should be resent. Collapsing
     # it into "failed" would invite exactly the resend the withdrawal was meant
     # to prevent — the same reason "read" is reported as delivered.
-    if not ok and decoded == "cancelled":
-        entry["status"] = "cancelled"
-    elif not ok and decoded == "delivery-unconfirmed":
-        # Typed and submitted into a resumed CLI that has not shown it yet. Not
-        # a failure either: resending on it may dispatch the work twice. The
-        # window reports again, ok, if the transcript shows it later.
-        entry["status"] = "unconfirmed"
-    else:
-        entry["status"] = "delivered" if ok else "failed"
+    entry["status"] = _settled_status(ok, decoded)
     entry["reason"] = decoded
     entry["delivered_at"] = time.monotonic()
+    _persist_status("settle", msg_key, status=entry["status"], reason=decoded,
+                    settled_at=int(time.time() * 1000))
     _clear_hold(entry)
     _settle_status_waiters(msg_key)
     return True
+
+
+def _settled_status(ok: bool, decoded: str | None) -> str:
+    """The status a delivery verdict settles a message on."""
+    if not ok and decoded == "cancelled":
+        return "cancelled"
+    if not ok and decoded == "delivery-unconfirmed":
+        # Typed and submitted into a resumed CLI that has not shown it yet. Not
+        # a failure either: resending on it may dispatch the work twice. The
+        # window reports again, ok, if the transcript shows it later.
+        return "unconfirmed"
+    return "delivered" if ok else "failed"
 
 
 def _clear_hold(entry: dict[str, Any]) -> None:
@@ -3480,9 +3510,12 @@ def record_remote_ack(msg_key: str, state: str, reason: str) -> bool:
     Returns False for a msg_key this server never sent, which is not an error.
     """
     entry = _mcp_message_status.get(msg_key)
+    status = state if state in _REMOTE_ACK_STATES else "failed"
+    _persist_status("settle", msg_key, status=status, reason=reason or None,
+                    settled_at=int(time.time() * 1000))
     if entry is None:
         return False
-    entry["status"] = state if state in _REMOTE_ACK_STATES else "failed"
+    entry["status"] = status
     entry["reason"] = reason or None
     entry["delivered_at"] = time.monotonic()
     _clear_hold(entry)
@@ -3580,9 +3613,9 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
                       someone using the Messages panel. Nothing went wrong and
                       nothing is waiting; resend only if you still mean it.
 
-    `reason` values come from the receiving window: "rate-limit" (too many
-    messages between the same pair too quickly), "queue-full" (the target's
-    pending-message queue is at its cap), "inject-failed" (typing it into the
+    `reason` values come from the receiving window: "loop-paused" (you and
+    the target kept sending each other the same messages, so repeats between
+    you are held for a few minutes; send something new, or wait), "inject-failed" (typing it into the
     pane did not take), "pane-closed" (the target went away before delivery),
     "no-report" (the delivery attempt never reported an outcome). Two reasons
     do NOT mean something went wrong: "read" pairs with "delivered" and means
@@ -3618,10 +3651,13 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     point at which waiting longer is probably not the answer, so read `hold`
     and decide whether to wait, address someone else, or tell the user.
 
-    Bounds: this is in-memory backend state, not a log. It is lost on backend
-    restart, keeps only the last hour, and only the most recent 500
-    sends — an unknown `msg_key` means "not tracked any more", not "never
-    sent". Returns {ok: false, error} for an unknown key.
+    Every send and its outcome are kept in Navide's local database for the
+    user's message-log retention (30 days unless they changed it), so a
+    message can be looked up after a backend restart and however many sends
+    came after it. `hold`, `held_for_s` and a wait in progress are live
+    state: after a restart a message still "queued" carries neither. An
+    unknown `msg_key` means it was never sent from here or is older than the
+    retention. Returns {ok: false, error} for an unknown key.
     """
     try:
         _resolve_caller(ctx)
@@ -3630,11 +3666,7 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     key = (msg_key or "").strip()
     entry = _mcp_message_status.get(key)
     if entry is None:
-        return {
-            "ok": False,
-            "error": f"unknown msg_key {key!r} — it was never sent from here, or it "
-            "aged out of the in-memory table (last hour only)",
-        }
+        return await _stored_status(key)
     now = time.monotonic()
     status: dict[str, Any] = {
         "ok": True,
@@ -3649,6 +3681,35 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
         status["settled_after_s"] = round(entry["delivered_at"] - entry["created_at"], 1)
     status.update(_hold_view(entry, now))
     if _is_stale(entry, now):
+        status["stale"] = True
+    return status
+
+
+async def _stored_status(key: str) -> dict[str, Any]:
+    """cli_check_message's answer from the agent_message_status table, for a
+    key the in-memory cache does not hold."""
+    from agent_team_backend import app
+
+    row = await run_in_db_thread(app.agent_message_status.get, key) if key else None
+    if row is None:
+        return {
+            "ok": False,
+            "error": f"unknown msg_key {key!r} — it was never sent from here, or it "
+            "is older than the message log's retention",
+        }
+    now_ms = int(time.time() * 1000)
+    status: dict[str, Any] = {
+        "ok": True,
+        "msg_key": key,
+        "status": row["status"],
+        "target": row["target"],
+        "age_seconds": round((now_ms - row["created_at"]) / 1000, 1),
+    }
+    if row["reason"]:
+        status["reason"] = row["reason"]
+    if row["settled_at"] is not None:
+        status["settled_after_s"] = round((row["settled_at"] - row["created_at"]) / 1000, 1)
+    if row["status"] == "queued" and now_ms - row["created_at"] >= _STALE_HOLD_S * 1000:
         status["stale"] = True
     return status
 
@@ -3673,10 +3734,11 @@ async def cli_inbox_summary(ctx: Context) -> dict[str, Any]:
     Returns {ok, count, messages: [{msg_key, target, status, age_seconds,
     stale?, reason?, hold?, held_for_s?, excerpt}], tracked, tracking_since_s},
     newest send last. `excerpt` is the first 60 characters of what you sent, so
-    a message is recognizable without keeping every msg_key. The same in-memory
-    bounds as cli_check_message apply: the last hour, the last 500
-    sends, gone on backend restart. An empty list means nothing of yours is
-    stuck — it never means nothing was sent.
+    a message is recognizable without keeping every msg_key. This reads the
+    backend's in-memory record of recent sends: the last hour and the last
+    500, gone on backend restart — cli_check_message
+    still answers for an older msg_key. An empty list means nothing of yours
+    is stuck — it never means nothing was sent.
 
     `tracked` and `tracking_since_s` are what make that last sentence checkable
     instead of a warning you have to remember. `tracked` is how many of YOUR
@@ -4543,6 +4605,8 @@ async def cli_get_status(target: PaneAddress, ctx: Context, pane_id: str = "") -
     {status, buffer, logPath?, awaitingKind?, kickoff?, agentLabel?, model?,
     effort?, profileId?, loginExpired?, usageLimitUntil?} straight from the
     renderer; it is omitted (not a failure) when the window does not reply.
+    `ui.queuedMessages` is how many messages are waiting to be typed into the
+    pane: there is no cap, every message waits its turn, one per turn.
     `mcp: "never-connected"` appears when the pane's CLI has been up for
     three minutes without once reaching Navide's tool server, so its Navide
     tools are missing; `mcp: "disconnected"` when it was connected, lost the
@@ -6760,13 +6824,48 @@ _UI_INVOKE_SLOW_ACTIONS = frozenset({
     # Runs the window's own switch, which may restart idle panes
     # (cli_account_switch, request_account_switch): the same budget as the sign-in.
     "ui.accounts.switch",
+    # Kills the focused pane's CLI and resumes it in a new one: a terminal.kill
+    # and a terminal.create back to back, past the default budget even on an
+    # idle host, so a rebuild that succeeded read as ui_action_timeout.
+    "workbench.action.rebuildFocusedPane",
 })
 _ui_invoke_pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
+#: An action that outlived its wait keeps running in the window, and its answer
+#: used to be dropped on arrival: the caller saw ui_action_timeout and redid
+#: work that had in fact gone through (12-04 Windows report). Each timed-out
+#: invocation is kept here under its request id until its answer arrives, so
+#: ui_invoke_result can read it back. Bounded both ways — kept an hour, at most
+#: the newest _UI_LATE_RESULT_MAX — so nobody has to clean it up.
+_UI_LATE_RESULT_TTL_S = 3600.0
+_UI_LATE_RESULT_MAX = 200
+_ui_late_results: "dict[str, dict[str, Any]]" = {}
+
+
+def _prune_ui_late_results(now: float) -> None:
+    for key in [k for k, v in _ui_late_results.items() if now - v["since"] > _UI_LATE_RESULT_TTL_S]:
+        del _ui_late_results[key]
+    while len(_ui_late_results) > _UI_LATE_RESULT_MAX:
+        del _ui_late_results[next(iter(_ui_late_results))]
+
+
+def _expect_ui_late_result(request_id: str, action: str | None) -> None:
+    now = time.time()
+    _ui_late_results[request_id] = {"action": action, "since": now, "result": None}
+    _prune_ui_late_results(now)
+
 
 def resolve_ui_invoke(request_id: str, result: dict[str, Any]) -> bool:
-    """Hand a renderer window's ui.invoke.result to the waiting MCP call."""
-    return _ui_invoke_pending.resolve(request_id, result)
+    """Hand a renderer window's ui.invoke.result to the waiting MCP call, or,
+    for one whose wait already ran out, keep it for ui_invoke_result."""
+    if _ui_invoke_pending.resolve(request_id, result):
+        return True
+    late = _ui_late_results.get(request_id)
+    if late is None or late["result"] is not None:
+        return False
+    late["result"] = result
+    late["finished_at"] = time.time()
+    return True
 
 
 def _pane_caller(pane_id: str) -> _Caller:
@@ -6994,12 +7093,26 @@ async def _ui_request(
         raise
     if result is TIMEOUT:
         _withdraw_ui_request(action, request_id, owner if payload["addressed"] else None)
-        return _ui_timeout_error(
+        error = _ui_timeout_error(
             workspace_path,
             timeout,
             addressed=bool(payload["addressed"]),
             global_action=(action or op) if is_global else None,
         )
+        if (
+            op == "invoke"
+            and action not in _UI_INVOKE_WITHDRAWN_ACTIONS
+            and error["error_code"] == "ui_action_timeout"
+        ):
+            # A window took it and it was not withdrawn, so it may still
+            # finish: its answer is kept.
+            _expect_ui_late_result(request_id, action)
+            error["invocation_id"] = request_id
+            error["error"] += (
+                ". A timeout is not a failure: the action may still finish. Check "
+                "ui_invoke_result with this invocation_id before doing it again"
+            )
+        return error
     return result
 
 
@@ -7178,6 +7291,37 @@ async def ui_list_actions(workspace_path: str, ctx: Context) -> dict[str, Any]:
 
 
 @server.tool()
+async def ui_invoke_result(invocation_id: str, ctx: Context) -> dict[str, Any]:
+    """Read how a ui_invoke that timed out ended.
+
+    A ui_invoke that answers ui_action_timeout has not failed: the action may
+    still be running in the window, and doing it again can do it twice. Its
+    answer carries an `invocation_id`; pass that here before retrying.
+
+    Returns {ok: true, status: "running", action} while no answer has come, and
+    {ok: true, status: "done", action, result} once it has — `result` is the
+    answer ui_invoke would have given ({ok, result, error, ...}): check
+    result.ok for whether the action itself succeeded. An id that was never
+    issued, or is older than an hour, answers ok false with error_code
+    "ui_invocation_unknown"; only a timed-out ui_invoke issues one, and an
+    action that waits on the user (sign-in, account switch) is withdrawn on
+    timeout, so it gets none.
+    """
+    _resolve_caller(ctx)
+    _prune_ui_late_results(time.time())
+    late = _ui_late_results.get(invocation_id)
+    if late is None:
+        return {
+            "ok": False,
+            "error": f"no timed-out ui_invoke {invocation_id!r} is known: the id is wrong or over an hour old",
+            "error_code": "ui_invocation_unknown",
+        }
+    if late["result"] is None:
+        return {"ok": True, "status": "running", "action": late["action"]}
+    return {"ok": True, "status": "done", "action": late["action"], "result": late["result"]}
+
+
+@server.tool()
 async def ui_invoke(
     workspace_path: str, action: str, ctx: Context, args: dict[str, Any] | None = None, snapshot: bool = False
 ) -> dict[str, Any]:
@@ -7193,6 +7337,10 @@ async def ui_invoke(
     any one live Navide window instead of broadcast to all. Errors if no
     window owns workspace_path (or, for ui.workspace.open, no window is open
     at all) within 15s.
+
+    A timeout (error_code "ui_action_timeout") is not a failure: the window
+    may still finish the action. The answer then carries an `invocation_id`;
+    look it up with ui_invoke_result before doing the action again.
 
     An action the window refuses answers ok false with its `error` sentence;
     a refusal the action names with a reason also carries `error_code` (and
@@ -7833,11 +7981,6 @@ _PROMPT_SKILL_FIELDS = (
 
 #: How many of the caller's own messages one read may return.
 _MESSAGE_LOG_MAX_LIMIT = 200
-#: Rows read before the privacy filter runs. The log is one flat tail of
-#: everybody's messages, so reaching `limit` of the caller's own means
-#: over-reading; this is the store's own retention cap, so the over-read can
-#: never grow into a full-table scan.
-_MESSAGE_LOG_SCAN_ROWS = 500
 
 
 def _pick(source: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
@@ -8343,33 +8486,36 @@ async def skills_list(ctx: Context) -> dict[str, Any]:
 
 
 @server.tool()
-async def cli_message_log(ctx: Context, limit: int = 50) -> dict[str, Any]:
+async def cli_message_log(ctx: Context, limit: int = 50, before: str = "") -> dict[str, Any]:
     """Read your own message history — what you sent and what reached you.
 
     cli_inbox_summary reports only your sends that are stuck, and
     cli_pending_incoming only what has not been delivered yet. Neither answers
     "what did we already say to each other": once a message lands it leaves
     both of those, and after a compaction it is gone from your context too.
-    This is the persisted log, so it survives a backend restart. Read-only —
-    reading here never takes a message off anyone's queue.
+    This is the persisted log, so it survives a backend restart, and it keeps
+    every message for the user's retention setting (30 days unless they
+    changed it). Read-only — reading here never takes a message off anyone's
+    queue.
 
     limit is how many of your own messages come back (1..200, newest last).
+    before pages back: pass the `next_before` of the previous answer to get the
+    messages just older than that page.
 
     Only your own messages are returned: a row is yours when you are its sender
     or its recipient, matched on your current messaging name. Everybody else's
     traffic is not readable from here, and a message queued for a name you have
     since been renamed away from stops matching as yours.
 
-    Returns {ok, count, messages, scanned, truncated}. Each message is {uid,
+    Returns {ok, count, messages, truncated, next_before?}. Each message is {uid,
     created_at (epoch milliseconds), status, sender, recipient, direction,
     excerpt} plus, when set, kind / reason / delivered_at / correlation_id /
     reply_to / remote / remote_workspace. `direction` is "sent" when you were
     the sender, "received" otherwise. `excerpt` is 200 characters with the
     whitespace flattened; cli_read_incoming is what returns a message in full.
 
-    `truncated` true means older messages of yours were cut off — either by
-    `limit`, or by the window of recent rows this scans. `scanned` is how many
-    rows that window held.
+    `truncated` true means you have older messages than this page; pass
+    `next_before` as `before` to read them.
     """
     try:
         caller = _resolve_caller(ctx)
@@ -8395,13 +8541,13 @@ async def cli_message_log(ctx: Context, limit: int = 50) -> dict[str, Any]:
     # Both forms: a message from another workspace was addressed to the
     # qualified name, one from this window to the bare one.
     mine = {me.name, me.qualified_name}
-    rows = await asyncio.to_thread(app.agent_message_log.tail, _MESSAGE_LOG_SCAN_ROWS)
+    rows, next_before = await asyncio.to_thread(
+        app.agent_message_log.history, sorted(mine), limit, before or None
+    )
     messages: list[dict[str, Any]] = []
     for row in rows:
         sender = str(row.get("sender") or "")
         recipient = str(row.get("recipient") or "")
-        if sender not in mine and recipient not in mine:
-            continue
         excerpt = "".join(
             list(" ".join(str(row.get("content") or "").split()))[
                 :_INCOMING_EXCERPT_CHARS
@@ -8428,15 +8574,15 @@ async def cli_message_log(ctx: Context, limit: int = 50) -> dict[str, Any]:
             if row.get(key):
                 message[key] = row[key]
         messages.append(message)
-    truncated = len(messages) > limit or len(rows) >= _MESSAGE_LOG_SCAN_ROWS
-    messages = messages[-limit:]
-    return {
+    answer: dict[str, Any] = {
         "ok": True,
         "count": len(messages),
         "messages": messages,
-        "scanned": len(rows),
-        "truncated": truncated,
+        "truncated": next_before is not None,
     }
+    if next_before:
+        answer["next_before"] = next_before
+    return answer
 
 
 # ── Second round: clearing the feed / tokens / instruction files / closing ──
@@ -9944,8 +10090,11 @@ async def pipeline_graph(
            its last output reused)
         {op:"set_retry", id, retry:{maxTries, waitMs?} | null}  (a slot's failed
            try — its kickoff never landed, or it reported ---NODE-FAILED--- —
-           runs again on the same pane, maxTries 1..5 tries in all, waitMs
-           0..300000 apart, before its error edge or the run fails; null clears)
+           runs again on the same pane, maxTries 1 or more tries in all, waitMs
+           0 or more ms apart, each at most the user's Settings → Pipelines
+           ceiling (20 tries, 1800000 ms by default), before its error edge or
+           the run fails; the same failure 3 times in a row pauses the run and
+           tells the user; null clears)
         {op:"set_stage_meta", stageId, title?, shortTitle?, question?,
            description?, sentinel?, allowQuestions?, docQuery?,
            recommendedRoles?}  (metadata of the stage a layer derives to)
@@ -9953,8 +10102,10 @@ async def pipeline_graph(
 
     Rules a write must satisfy: main, branch and error edges form no cycle;
     the only loops are "reject" edges, which must point to an upstream node and carry maxLoops
-    1..10 (default 2) — a rejected gate follows its reject edge back and re-runs
-    from there at most that many times, then the run fails. "branch" and
+    1 or more (default 2; at most the user's Settings → Pipelines ceiling, 100
+    by default) — a rejected gate follows its reject edge back and re-runs
+    from there at most that many times, then the run fails; the same
+    send-back comment 3 times in a row pauses the run and tells the user. "branch" and
     "error" edges start at a slot. A branch edge carries `when`: a string
     matched (case-insensitively) against the value the agent reports with
     ---BRANCH:<code>: <value>--- ("default" is taken when no other branch of
@@ -9980,8 +10131,9 @@ async def pipeline_graph(
     {{task}}, {{prev.summary}} and {{node.<id>.output}}. A child that fails
     fails the node, which then retries (set_retry) or takes its error edge
     like a slot. Calls may not loop across pipelines (A → B → A is refused,
-    and every pipeline named must exist) and nest at most 3 runs deep. A
-    graph without subpipeline nodes runs exactly as before.
+    and every pipeline named must exist) and nest at most as deep as the
+    user's Settings → Pipelines ceiling (5 runs by default). A graph without
+    subpipeline nodes runs exactly as before.
 
     Refused while the workspace's run is using this pipeline (error_code
     "pipeline_running"), like stage_define. `pipeline_id` empty means the
@@ -10488,9 +10640,12 @@ async def scheduler_list(
     or {kind: "external"}), and `owner_gone` is true when the creating pane is
     gone — such a job is the user's to change now. `limits` reports the agent
     limits (see scheduler_upsert, LIMITS) and how much of them is in use:
-    yours_enabled, agent_enabled, agent_runs_today. The daily run counts in it
-    (max_runs_per_day, agent_max_runs_per_day, agent_runs_per_day) are the
-    user's current settings; null means the user set none.
+    yours_enabled, agent_enabled, agent_create_bursts (recent creation bursts,
+    {owner, count, at}). The daily run counts in it
+    (max_runs_per_day, agent_max_runs_per_day) are the user's current
+    settings; null, the default, means none. So are agent_min_every_ms (the
+    shortest interval of your jobs) and max_every_ms (the longest interval of
+    any job; null means no bound).
 
     A pane sees a job aimed at another workspace as metadata only, marked
     `redacted: true`: its action keeps just kind and workspace (no text, pane
@@ -10537,22 +10692,27 @@ async def scheduler_list(
 
 @server.tool()
 async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
-    """Create a scheduled job, or update one (pass its `id`). Returns {ok, job}.
+    """Create a scheduled job, or update one (pass its `id`). Returns {ok, job},
+    plus `advisory` when your repeating job has no end (it is saved anyway).
+
+    GIVE A REPEATING JOB AN END. A watch, a reminder series or any job meant
+    for a while should carry schedule.until; it is then disabled by itself
+    when that time passes (state.disabled_reason "ended") and kept listed.
 
     A job wakes a CLI pane on a timetable and sends it an instruction. It fires
     ONLY WHILE NAVIDE IS RUNNING: a slot missed while the app was closed is run
     once on the next start (catch_up "once") or dropped (catch_up "skip").
 
     UNATTENDED RUNS SPEND QUOTA. Every run is a turn the target agent pays for,
-    with nobody watching. Each job runs at most max_runs_per_day times a day
-    (its own policy value, else the user's setting — 24 unless changed; see
+    with nobody watching. A job runs at most max_runs_per_day times a day only
+    when its policy or the user's setting names one (none by default; see
     scheduler_list limits), a run whose target CLI is marked out of quota is
     skipped, and failures back
     off 30s → 1m → 5m → 15m → 60m. Pick the slowest schedule that does the job.
 
     Skips are not errors: "no_window" (no Navide window open), "busy" (this
     job's previous message is still queued at the pane), "budget" (daily cap or
-    quota), "budget_global" (agent jobs' daily total), "expired" (see LIMITS),
+    quota), "runaway" (see LIMITS), "ended" (schedule.until passed),
     "target_gone" (pane_id no longer names a pane). A message to a pane
     that is mid-turn is queued by the normal delivery path and runs as "ok".
 
@@ -10571,17 +10731,19 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
     answers code "SCHEDULER_CROSS_WORKSPACE"); a caller with no pane identity
     has no own workspace and is not limited this way.
 
-    LIMITS on agents' jobs (the user's own jobs have none): at most 10 enabled
-    jobs of yours and 100 enabled agent jobs in all; every_ms at least 300000
-    (5 minutes); and two daily run counts the user sets in Settings →
-    Scheduler, 288 and 300 unless changed, either of which may be off
-    (scheduler_list `limits` has the current values, null when off): runs a
-    day for one job (agent_max_runs_per_day — also the most max_runs_per_day
-    may be), and runs a day across all agent jobs (agent_runs_per_day, your
-    run_now included) — past that a slot is skipped as "budget_global". A
-    periodic job of yours disables itself 7 days after you
-    last saved or enabled it (skip reason "expired"; the user can keep it), so
-    save or re-enable it to keep it going. A finished once job of yours is
+    LIMITS on agents' jobs (the user's own jobs have none): no cap on how many
+    you keep enabled; every_ms at least the user's agent_min_every_ms in
+    Settings → Scheduler (60000, one minute, by default; scheduler_list
+    `limits` has it); runs a day for one job only if the user sets
+    agent_max_runs_per_day in Settings → Scheduler (off by default;
+    scheduler_list `limits` has it — also the most max_runs_per_day may be).
+    There is no daily total across jobs. A job that starts far more often than
+    its schedule within 10 minutes (say, run_now in a loop) is held for 30
+    minutes — skip reason "runaway", run_now answers limit "runaway" — and
+    you are told; your other jobs keep running. Creating more than 20 jobs in
+    10 minutes (deleting and re-creating included) is never refused, but you
+    are told and the user sees it. A job does not expire by age; set
+    schedule.until for an end. A finished once job of yours is
     deleted 30 days after it ran. A limit answers {ok: false, code:
     "SCHEDULER_LIMIT", limit, max, used, error}; `max` is the bound (the
     minimum, for "min_every_ms").
@@ -10602,13 +10764,21 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
     and updated_by are recorded by Navide; anything sent there is ignored.
 
       schedule — one of:
-        {kind: "every",  every_ms, anchor_ms?}   every N ms (60000 .. 7 days),
-                                                 on a grid from anchor_ms (default: now)
+        {kind: "every",  every_ms, anchor_ms?}   every N ms, on a grid from anchor_ms
+                                                 (default: now); at least 60000, at most
+                                                 the user's max_every_ms in Settings →
+                                                 Scheduler (366 days by default; null in
+                                                 scheduler_list `limits` = no bound)
         {kind: "daily",  at: "HH:MM", tz}        tz is an IANA zone, e.g. "Asia/Taipei"
         {kind: "weekly", days: [1..7], at, tz}   1 = Monday .. 7 = Sunday
         {kind: "once",   at_ms}                  one run at that moment (at most 1 min
                                                  in the past, at most 10 years ahead)
         {kind: "once",   in_ms}                  shorthand: saved as at_ms = now + in_ms
+        every / daily / weekly also take an optional until: an ISO 8601 time
+        ("2026-12-31T18:00:00+08:00") or date ("2026-12-31" = the end of that
+        day), read in tz when it has no offset. Saved as until_ms and listed
+        as both; at that time the job is disabled ("ended"), not deleted. Left
+        out on an update, the stored end stays; null clears it.
       action — {kind: "message", workspace, pane_id?, pane_name?, text}: wake that
         CLI pane (a closed-idle restore placeholder is opened first) and send
         `text`, exactly as cli_send(open_target=True) would. At least one of
@@ -10633,7 +10803,7 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
         default workspace is its own.
       policy — optional {catch_up: "once" | "skip", max_runs_per_day, timeout_s,
         heavy}; defaults "once" and 1800; with no max_runs_per_day (or null, on
-        an update) the job follows the user's setting. heavy: true marks a job
+        an update) the job follows the user's setting (no cap by default). heavy: true marks a job
         that loads the machine (a pipeline, a batch run): while memory is
         critical its scheduled run waits (last_skip_reason "deferred_resource")
         and runs once memory recovers; run_now never waits. Off by default.
@@ -10856,6 +11026,9 @@ async def cli_permission_settings(
     pane's window, and a caller with no pane that names nothing simply gets
     whichever window is open. There is no per-project version of this setting
     to reach by passing a different path.
+
+    For Navide's other settings (resource limits, the scheduler, Guard and
+    more), see settings_list and settings_set.
 
     ok false with error_code "ui_no_window" means no Navide window was open to
     ask.
@@ -12319,7 +12492,7 @@ _FAILOVER_UNRECONCILED_FIELDS = (
     "liveSlotId", "reason",
 )
 _FAILOVER_BUDGET_FIELDS = (
-    "agentKey", "authScope", "used", "limit", "windowSec", "minGapSec", "nextAllowedAt",
+    "agentKey", "authScope", "used", "minGapSec", "nextAllowedAt",
 )
 
 
@@ -12344,14 +12517,15 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
     incidents, transactions, recentIncidents, recentTransactions}, plus
     `agent` when a filter was applied.
       - `policy` is the user's setting: "off", "notify" (ask before switching)
-        or "auto" (switch on its own, within the budget).
+        or "auto" (switch on its own, at most once every ten minutes).
       - `auditDegraded` true means the switch record could not be written, and
         automatic switching is stopped until it can.
       - `capabilities` maps a vendor to how its account can be switched
         (`method` "hot" / "restart" / "manual", `supported`).
-      - `budget` maps an account pool to the AUTOMATIC switches it has used in
-        the window ({used, limit, windowSec, minGapSec, nextAllowedAt}).
-        Switches made by hand do not count against it.
+      - `budget` maps an account pool to its AUTOMATIC switches
+        ({used, minGapSec, nextAllowedAt}; `used` counts those in the last
+        minGapSec seconds): there is no cap on how many, only a minimum gap
+        between two. Switches made by hand do not count.
       - `unreconciled` maps a vendor to the swap blocking it
         ({transactionId, fromSlotId, toSlotId, liveSlotId, reason}).
       - `incidents` / `transactions` are what is open now; the `recent*` lists
@@ -13244,3 +13418,5 @@ from . import commander_tools as _commander_tools  # noqa: E402,F401
 # Registered after it (0.2.52): the group_* tools a member pane speaks with.
 from . import group_chat_tools as _group_chat_tools  # noqa: E402,F401
 from . import arena_tools as _arena_tools  # noqa: E402,F401
+# Registered after it (0.2.54): the settings_* tools (plan cli-settings-mcp_9b3777).
+from . import settings_tools as _settings_tools  # noqa: E402,F401

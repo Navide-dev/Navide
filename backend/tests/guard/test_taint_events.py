@@ -53,7 +53,7 @@ def test_event_links_to_the_logged_message_text(message_log):
     _log_row(message_log, "u1", "k1", "請檢查 git status\nand report")
     (event,) = taint.taint_events("p1")
     assert event["message"] == {"sender": "alpha/sender", "content": "請檢查 git status\nand report",
-                                "created_at": 1_000}
+                                "created_at": 1_000, "status": "delivered"}
 
 
 def test_pruned_or_unkeyed_message_is_none_not_empty():

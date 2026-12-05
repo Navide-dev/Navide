@@ -366,10 +366,6 @@ const showFailover = computed(() => {
   const cap = quotaFailover.capabilityFor(props.agentKey)
   return !!(failoverMode.value && cap?.supported && cap.hasSlots && props.cliProfiles.hasProfiles(props.agentKey))
 })
-const failoverLeft = computed(() => {
-  const b = quotaFailover.budgetFor(props.agentKey)
-  return b ? Math.max(0, b.limit - b.used) : null
-})
 /** Profile id of the next account ('' = the built-in Default), or null. */
 const failoverNextId = ref<string | null>(null)
 const failoverBusy = ref(false)
@@ -381,7 +377,7 @@ async function loadFailoverNext(): Promise<void> {
 const failoverModeTitle = computed(() => {
   if (failoverMode.value === 'notify') return t('usage.auto-switch-notify-only')
   if (failoverMode.value === 'off') return t('usage.auto-switch-off-only')
-  return failoverLeft.value !== null ? t('usage.auto-switch-left', { n: failoverLeft.value }) : ''
+  return ''
 })
 function isFailoverNext(profileId: string): boolean {
   return showFailover.value && failoverMode.value !== 'off' && failoverNextId.value === profileId && activeProfileId.value !== profileId

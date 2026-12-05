@@ -425,7 +425,7 @@ class WebhookService:
                 # 200, not an error: GitHub shows it as delivered, and the audit
                 # row is where a redelivery that did nothing can be looked up.
                 return 200, 0, "duplicate"
-            if await asyncio.to_thread(self.store.runs_on, trigger["id"], today()) >= trigger["per_day"]:
+            if trigger["per_day"] and await asyncio.to_thread(self.store.runs_on, trigger["id"], today()) >= trigger["per_day"]:
                 return 429, _seconds_to_midnight(), "daily-limit"
             problem = await asyncio.to_thread(self.binding_problem, trigger)
             if problem:
@@ -509,6 +509,28 @@ class WebhookService:
         active = self._active.get(workspace)
         if active is not None and workspace not in self._starting:
             self.audit([{"trigger_id": active["trigger_id"], "outcome": "start-failed", "status": 0, "detail": "kickoff"}])
+
+    async def pause_for_burst(self, trigger_id: str, bound: int) -> None:
+        """The listener saw at least `bound` requests for one trigger within a
+        minute: it is turned off until the user turns it back on, and told so
+        in every window and the main bot's direct chats."""
+        from . import app
+        from .channels import get_manager
+        from .ipc import make_event
+
+        trigger = next((t for t in await asyncio.to_thread(self.store.list) if t["id"] == trigger_id), None)
+        if trigger is None or not trigger["enabled"]:
+            return
+        await asyncio.to_thread(self.store.set_enabled, trigger_id, False)
+        self.audit([{"trigger_id": trigger_id, "outcome": "burst-paused", "status": 0, "count": bound}])
+        notice = {"id": trigger_id, "name": trigger["name"], "count": bound}
+        try:
+            await app.broadcast(make_event("webhook.trigger_paused", notice))
+            manager = get_manager()
+            if manager is not None:
+                await manager.notify_owner("webhook_burst_paused", name=trigger["name"], count=bound)
+        except Exception:  # noqa: BLE001 - the pause stands even when telling fails
+            log.exception("webhook: the pause notice failed")
 
     def audit(self, events: list[dict[str, Any]]) -> None:
         now = int(time.time())

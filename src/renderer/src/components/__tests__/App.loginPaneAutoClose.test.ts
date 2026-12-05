@@ -6,6 +6,7 @@ import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { loginPaneExitAction, loginPaneRestartable } from '../../lib/loginPaneLifecycle'
+import { shellMissedCli } from '../../platform/terminal/lib/terminalLifecycle'
 
 // A sign-in pane opened with no account slot (the install dialog's sign-in,
 // the live account's sign-in) used to sit EXITED after `codex login` printed
@@ -62,6 +63,7 @@ function harness(opts: { loginCommand: boolean }) {
     setPrepStatus: vi.fn(),
     syncViews: vi.fn(),
     promptCliInstall: vi.fn(),
+    shellMissedCli,
     paneExitFault: (code: number | null) => (code ? { code } : null),
     recordDiagnostic: vi.fn(),
     acp: { owns: () => false },

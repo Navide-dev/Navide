@@ -228,6 +228,21 @@ describe('useAnnouncements', () => {
     expect(a.unreadCount.value).toBe(before)
   })
 
+  it('a paused webhook and a stalled pipeline each surface as an unread row', async () => {
+    store.set(READ_IDS_KEY, [])
+    const { useAnnouncements, i18n } = await load()
+    const a = useAnnouncements()
+    const before = a.unreadCount.value
+    a.noteWebhookPaused({ id: 't1', name: 'CI', count: 100 }, 1_800_000_000_000)
+    a.notePipelineStalled({ id: 'p1', name: 'Build', step: 'review' }, 1_800_000_000_001)
+    const hook = a.items.value.find((i) => i.kind === 'webhook')!
+    expect(hook.title).toBe(i18n.global.t('announce.webhook-paused', { name: 'CI' }))
+    expect(hook.note).toBe(i18n.global.t('announce.webhook-paused-note', { count: 100 }))
+    const run = a.items.value.find((i) => i.kind === 'pipeline')!
+    expect(run.note).toBe(i18n.global.t('announce.pipeline-stalled-note', { step: 'review' }))
+    expect(a.unreadCount.value).toBe(before + 2)
+  })
+
   it('a scheduled run that missed its pane is one row per job, with Retarget', async () => {
     store.set(READ_IDS_KEY, [])
     const { useAnnouncements, i18n } = await load()

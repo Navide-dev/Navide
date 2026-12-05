@@ -2007,7 +2007,7 @@ if (workspacePath && initialDiffFile) openDiff({ filepath: initialDiffFile, stag
             :workspace-path="fileWs(f)"
             :rel-path="f.relPath"
             :backend="backend"
-            @dirty="(v) => markDirty(tabKey(f), v)"
+            @dirty="(v: boolean) => markDirty(tabKey(f), v)"
           />
           <!-- File preview: media/PDF/binary files in preview mode. -->
           <div

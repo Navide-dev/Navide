@@ -110,6 +110,7 @@ const OUTCOMES = new Set([
   'bad-key', 'bad-signature', 'run-active', 'no-window', 'app-locked', 'guard-off', 'vendor-refused', 'no-gate',
   'awaiting-approval', 'approval-timeout', 'run-timeout', 'interrupted', 'secret-lost', 'key-unavailable',
   'unattended-on', 'unattended-off', 'no-gate-acknowledged', 'form-invalid', 'form-public', 'bad-csrf', 'cross-site',
+  'burst-paused', 'paused',
 ])
 
 export function outcomeKey(outcome: string): string {

@@ -18,6 +18,7 @@ import logging
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -25,6 +26,7 @@ import psutil
 import pytest
 
 from agent_team_backend import app
+from agent_team_backend.osplat import _windows
 # AgentCliProbeError is referenced as app.AgentCliProbeError (not a bare import)
 # so pytest.raises resolves the class through the live module: other tests
 # importlib.reload agent_team_backend.app, which rebinds the class to a new
@@ -39,6 +41,13 @@ from agent_team_backend.app import (
 _PROBE_TEST_BUDGET_S = 0.5
 #: The probe must return well under this even when its tree kill is sabotaged.
 _PROBE_TEST_CEILING_S = 5.0
+
+
+@pytest.fixture(autouse=True)
+def _no_probe_retry_wait(monkeypatch):
+    """A failed probe now retries after a backoff; these tests are about what
+    the final attempt reports, not about waiting for it."""
+    monkeypatch.setattr(app, "_sleep_before_probe_retry", lambda _delay: None)
 
 
 @pytest.fixture
@@ -68,6 +77,11 @@ def _point_probe_at_shim(monkeypatch, shim: list[str]) -> None:
     )
     monkeypatch.setattr(app.osplat.paths, "launch_argv", lambda _exe, _args: shim)
     monkeypatch.setattr(app, "_SPAWN_PROBE_TIMEOUT_S", _PROBE_TEST_BUDGET_S)
+    # One attempt: these tests bound a single probe run. Each retry of a timed
+    # out shim would add its full cost to the elapsed time they measure (and
+    # leave another descendant behind); the retry itself has its own tests in
+    # test_spawn_probe_load_misreport.py.
+    monkeypatch.setattr(app, "_SPAWN_PROBE_RETRY_DELAYS_S", ())
 
 
 def _wait_for_pid_file(monkeypatch, pid_file: Path) -> None:
@@ -221,6 +235,20 @@ def test_probe_still_returns_when_tree_cleanup_fails(tmp_path, monkeypatch, capl
     monkeypatch.setattr(app.osplat.process_tree, "kill_group", fail_tree_cleanup)
     _wait_for_pid_file(monkeypatch, descendant_pid)
 
+    # The descendant survives the failed kill and holds both pipes, so the
+    # reader joins after the kill are where a failed cleanup costs time.
+    # Record what they are allowed to wait, not only the wall clock.
+    join_timeouts: list[float] = []
+    real_thread = app.threading.Thread
+
+    class _RecordingThread(real_thread):
+        def join(self, timeout=None):
+            if self.name.startswith("spawn-probe-"):
+                join_timeouts.append(timeout)
+            return super().join(timeout)
+
+    monkeypatch.setattr(app.threading, "Thread", _RecordingThread)
+
     started = time.monotonic()
     with caplog.at_level(logging.WARNING):
         result = _probe_agent_cli_for_spawn("claude")
@@ -231,9 +259,261 @@ def test_probe_still_returns_when_tree_cleanup_fails(tmp_path, monkeypatch, capl
         assert result is not None and result["reason"] == "timeout"
         assert elapsed < _PROBE_TEST_CEILING_S, "failed tree cleanup delayed the timed probe"
         assert "simulated tree cleanup failure" in caplog.text
+        # After the kill both readers share one cleanup window: the second
+        # join gets only what the first left of it.
+        cleanup_joins = join_timeouts[-2:]
+        assert len(cleanup_joins) == 2
+        assert sum(cleanup_joins) <= app._SPAWN_PROBE_CLEANUP_TIMEOUT_S + 0.05, (
+            f"the reader joins after a failed cleanup may wait {cleanup_joins}"
+        )
     finally:
         # The fallback killed the direct child; the helper is the test's to reap.
         _reap(descendant)
+
+
+def _orphaning_shim(pid_dir: Path, secret: str) -> list[str]:
+    """A CLI whose every run leaves a helper holding the pipes, its pid in a
+    file of its own; the helper's command line carries a credential."""
+    return [
+        sys.executable, "-u", "-c",
+        "import os, subprocess, sys, time\n"
+        "helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)',"
+        " '--api-key', sys.argv[2]])\n"
+        "open(os.path.join(sys.argv[1], f'{os.getpid()}.pid'), 'w').write(str(helper.pid))\n"
+        "time.sleep(30)\n",
+        str(pid_dir),
+        secret,
+    ]
+
+
+def _via_launcher(argv: list[str]) -> list[str]:
+    """Run argv under a process that only starts it and waits, the way a
+    Windows venv's python.exe (a launcher) starts the real interpreter: the
+    pid the probe gets is the launcher's, not the shim's own."""
+    return [
+        sys.executable, "-c",
+        "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))",
+        *argv,
+    ]
+
+
+def _wait_for_each_run(monkeypatch, pid_dir: Path) -> None:
+    """Like _wait_for_pid_file, once per attempt: each run adds one file.
+
+    Counted, not looked up by `proc.pid`: the file is named after the shim's
+    own pid, which is not the pid `Popen` returns when the interpreter is a
+    launcher (a Windows venv's python.exe; see _via_launcher)."""
+    real_popen = app.subprocess.Popen
+
+    def reported() -> int:
+        count = 0
+        for pid_file in pid_dir.glob("*.pid"):
+            try:
+                int(pid_file.read_text(encoding="utf-8"))
+                count += 1
+            except (OSError, ValueError):
+                pass  # created, not written yet
+        return count
+
+    def popen_and_wait(*args, **kwargs):
+        command = args[0] if args else kwargs.get("args")
+        if not isinstance(command, (list, tuple)) or str(pid_dir) not in command:
+            return real_popen(*args, **kwargs)
+        before = reported()
+        proc = real_popen(*args, **kwargs)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if reported() > before:
+                return proc
+            time.sleep(0.01)
+        proc.kill()
+        proc.wait(timeout=5)
+        raise AssertionError("probe shim did not report its helper pid")
+
+    monkeypatch.setattr(app.subprocess, "Popen", popen_and_wait)
+
+
+def _helpers(pid_dir: Path) -> list[psutil.Process | None]:
+    return [_process(f) for f in sorted(pid_dir.glob("*.pid"))]
+
+
+def _reap_runs(pid_dir: Path, helpers: list[psutil.Process | None]) -> None:
+    """Each shim first, by the pid its file is named after: under a launcher
+    the shim outlives the killed probe root, and its helper is not reaped
+    while the shim that started it still runs."""
+    for pid_file in pid_dir.glob("*.pid"):
+        try:
+            _reap(psutil.Process(int(pid_file.stem)))
+        except (psutil.Error, ValueError):
+            pass
+    for helper in helpers:
+        _reap(helper)
+
+
+def _reaper() -> threading.Thread | None:
+    return next((t for t in threading.enumerate() if t.name == "spawn-probe-reaper"), None)
+
+
+def _record_final_cleanup(monkeypatch) -> dict:
+    """Record the probe's final cleanup as it runs, and when it has finished.
+
+    Looking the reaper thread up after the probe returned is a race: it may
+    already have killed everything and exited by then, which a loaded runner's
+    scheduling makes likely. Recorded from inside the cleanup, the test sees
+    that it ran, on which thread, and can wait for it to finish."""
+    record: dict = {"done": threading.Event()}
+    real_reap = app._reap_probe_survivors
+
+    def recording_reap(survivors):
+        record["thread"] = threading.current_thread().name
+        record["survivors"] = list(survivors)
+        try:
+            real_reap(survivors)
+        finally:
+            record["done"].set()
+
+    monkeypatch.setattr(app, "_reap_probe_survivors", recording_reap)
+    return record
+
+
+@pytest.fixture(params=["direct", "launcher"])
+def probe_root(request):
+    """The probe's root is the shim itself, or a launcher that started it."""
+    return request.param
+
+
+def _retrying_probe_with_failed_tree_kills(
+    tmp_path, monkeypatch, probe_root: str
+) -> tuple[Path, str]:
+    pid_dir = tmp_path / "helpers"
+    pid_dir.mkdir()
+    secret = "sk-" + "probe" * 6  # built at run time, never a real key
+    shim = _orphaning_shim(pid_dir, secret)
+    _point_probe_at_shim(monkeypatch, _via_launcher(shim) if probe_root == "launcher" else shim)
+    monkeypatch.setattr(app, "_SPAWN_PROBE_RETRY_DELAYS_S", (0.0,))  # two attempts
+    monkeypatch.setattr(app, "_SPAWN_PROBE_CLEANUP_TIMEOUT_S", 0.25)
+
+    def fail_tree_cleanup(_pid, *, force):
+        raise OSError("simulated tree cleanup failure")
+
+    monkeypatch.setattr(app.osplat.process_tree, "kill_group", fail_tree_cleanup)
+    _wait_for_each_run(monkeypatch, pid_dir)
+    return pid_dir, secret
+
+
+def test_a_retried_probe_kills_what_each_failed_tree_kill_left(
+    tmp_path, monkeypatch, caplog, probe_root
+):
+    """Every attempt whose tree kill failed leaves a helper; the probe's final
+    cleanup kills all of them, not only the last attempt's."""
+    pid_dir, _secret = _retrying_probe_with_failed_tree_kills(tmp_path, monkeypatch, probe_root)
+    cleanup = _record_final_cleanup(monkeypatch)
+    with caplog.at_level(logging.WARNING):
+        result = _probe_agent_cli_for_spawn("claude")
+        finished = cleanup["done"].wait(timeout=5)
+    helpers = _helpers(pid_dir)
+    try:
+        assert finished, "the final cleanup did not run, or did not finish"
+        assert cleanup["thread"] == "spawn-probe-reaper"
+        assert result is not None and result["reason"] == "timeout"
+        assert result is not None and len(helpers) == 2
+        for helper in helpers:
+            _assert_dead(helper, timeout=1.0)
+        assert "running after its final cleanup" not in caplog.text
+    finally:
+        _reap_runs(pid_dir, helpers)
+
+
+def test_a_helper_the_final_cleanup_cannot_kill_is_logged_without_holding_the_probe(
+    tmp_path, monkeypatch, caplog, probe_root
+):
+    """The final cleanup runs after the probe has returned, and what it
+    cannot kill is logged with its pid and a masked command line."""
+    pid_dir, secret = _retrying_probe_with_failed_tree_kills(tmp_path, monkeypatch, probe_root)
+    release = threading.Event()
+
+    def stuck_kill(_process):
+        release.wait(10)  # a kill that does not land; held until the probe returned
+
+    monkeypatch.setattr(app, "_kill_probe_survivor", stuck_kill)
+    with caplog.at_level(logging.WARNING):
+        started = time.monotonic()
+        result = _probe_agent_cli_for_spawn("claude")
+        elapsed = time.monotonic() - started
+        reaper = _reaper()
+        reaper_was_running = reaper is not None and reaper.is_alive()
+        release.set()
+        if reaper is not None:
+            reaper.join(timeout=5)
+    helpers = _helpers(pid_dir)
+    try:
+        assert result is not None and result["reason"] == "timeout"
+        assert reaper_was_running, "the probe waited for its final cleanup"
+        assert elapsed < _PROBE_TEST_CEILING_S
+        assert len(helpers) == 2
+        for helper in helpers:
+            assert helper is not None
+            assert f"left pid {helper.pid} running after its final cleanup" in caplog.text
+        assert "--api-key" in caplog.text
+        assert secret not in caplog.text
+    finally:
+        _reap_runs(pid_dir, helpers)
+
+
+def test_windows_kills_a_helper_whose_probe_root_already_exited(tmp_path, monkeypatch, caplog):
+    """Windows: the probe runs in no job, and a root that has exited cannot be
+    walked for its subtree, so the tree kill fails. Nothing reparents there:
+    the helper still names the dead root as its parent, and the final
+    cleanup has to find it by that."""
+    helper_pid = tmp_path / "helper.pid"
+    shim = [
+        sys.executable, "-u", "-c",
+        "import subprocess, sys, time\n"
+        "helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+        "open(sys.argv[1], 'w').write(str(helper.pid))\n"
+        "time.sleep(0.2)\n",  # the CLI exits; its helper keeps the pipes
+        str(helper_pid),
+    ]
+    monkeypatch.setattr(app.osplat, "platform_id", "win32")
+    monkeypatch.setattr(app.osplat, "paths", _windows.paths)
+    monkeypatch.setattr(app.osplat, "process_tree", _windows.WindowsProcessTree())
+    _point_probe_at_shim(monkeypatch, shim)
+    monkeypatch.setattr(app, "_SPAWN_PROBE_CLEANUP_TIMEOUT_S", 0.25)
+    _wait_for_pid_file(monkeypatch, helper_pid)
+
+    roots: list[int] = []
+    real_popen = app.subprocess.Popen
+
+    def recording_popen(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        roots.append(proc.pid)
+        return proc
+
+    monkeypatch.setattr(app.subprocess, "Popen", recording_popen)
+    real_process_iter = psutil.process_iter
+
+    def windows_process_iter(*args, **kwargs):
+        # POSIX hands the orphaned helper to init; Windows keeps the stale ppid.
+        helper = _process(helper_pid)
+        for proc in real_process_iter(*args, **kwargs):
+            if helper is not None and roots and proc.pid == helper.pid:
+                proc.info = {**proc.info, "ppid": roots[-1]}
+            yield proc
+
+    monkeypatch.setattr(psutil, "process_iter", windows_process_iter)
+    cleanup = _record_final_cleanup(monkeypatch)
+
+    with caplog.at_level(logging.WARNING):
+        result = _probe_agent_cli_for_spawn("claude")
+        finished = cleanup["done"].wait(timeout=5)
+    helper = _process(helper_pid)
+    try:
+        assert result is not None and result["reason"] == "timeout"
+        assert "process-tree cleanup failed" in caplog.text
+        assert finished, "nothing was recorded for the final cleanup"
+        _assert_dead(helper, timeout=1.0)
+    finally:
+        _reap(helper)
 
 
 def test_spawn_probe_isolates_stdin_and_its_own_session(monkeypatch):
@@ -325,11 +605,13 @@ def test_shell_wrapped_spawns_degrade(monkeypatch, command):
     ["claude", "--dangerously-skip-permissions"],  # plugin ai.cli.start argv
     "claude --dangerously-skip-permissions",       # Windows agent pane string
 ])
-def test_direct_exec_spawns_still_block(monkeypatch, command):
+def test_direct_exec_spawns_still_block(monkeypatch, tmp_path, command):
     """No shell stands between the spawn and the CLI on these two paths, so
     nothing will re-resolve the name — the miss IS the verdict. Degrading here
     would only hand the user terminals.create's bare FileNotFoundError in
     place of an error naming the CLI and the probe command."""
+    # A PATH that really holds no claude: the miss is re-checked on disk.
+    monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setattr(
         app.osplat.paths, "resolve_program", lambda _name, *, path=None: None
     )
@@ -356,3 +638,25 @@ def test_healthy_probe_returns_version(fake_claude, monkeypatch):
 
 def test_probe_timeout_is_aligned_to_eight_seconds():
     assert _SPAWN_PROBE_TIMEOUT_S == 8
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="zombies are POSIX")
+def test_an_unreaped_probe_root_still_counts_as_the_probes_own():
+    """A root that exited but was not waited for is a zombie holding its own
+    pid: its children must still be walked, not skipped as a reused pid."""
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        created = psutil.Process(proc.pid).create_time()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                if psutil.Process(proc.pid).status() == psutil.STATUS_ZOMBIE:
+                    break
+            except psutil.ZombieProcess:
+                break
+            time.sleep(0.02)
+        assert not app._pid_held_by_another(proc.pid, created)
+        assert app._pid_held_by_another(proc.pid, created - 1.0)
+    finally:
+        proc.wait()
+    assert not app._pid_held_by_another(proc.pid, created)

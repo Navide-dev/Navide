@@ -78,6 +78,14 @@ def effective(settings: dict[str, Any]) -> list[dict[str, Any]]:
         raw_id = (entry.get("id") if isinstance(entry.get("id"), str) else "").strip()
         skill_id = raw_id if raw_id and raw_id not in ids else _next_id(ids, name)
         ids.append(skill_id)
+        seed = load_seed()
+        if skill_id == seed["id"]:
+            # The builtin's untouched seed text follows the language (localizedSeedText).
+            lang = language(settings)
+            if name in seed["name"].values():
+                name = seed["name"][lang]
+            if entry.get("description") in seed["description"].values():
+                entry = {**entry, "description": seed["description"][lang]}
         skills.append({**entry, "id": skill_id, "name": name or skill_id, "prompt": prompt,
                        "enabled": entry.get("enabled") is not False,
                        "isDefault": entry.get("isDefault") is True})

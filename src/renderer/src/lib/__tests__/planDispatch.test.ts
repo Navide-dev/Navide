@@ -4,6 +4,7 @@ import {
   validatePlanDispatch,
   pickReusablePane,
   runReportedDispatch,
+  targetPaneState,
   type PlanDispatchOutcome,
   type ReusablePaneCandidate,
 } from '../planDispatch'
@@ -160,5 +161,43 @@ describe('lib/planDispatch validateAiCliDispatch', () => {
       { prompt: 7 },
     ]) expect(validateAiCliDispatch(dispatch(overrides), WS)).toBeNull()
     expect(validateAiCliDispatch(null, WS)).toBeNull()
+  })
+})
+
+describe('lib/planDispatch validateAiCliDispatch with a chosen pane', () => {
+  const dispatch = (overrides: Record<string, unknown> = {}) => ({
+    id: 'd1', workspace_path: WS, agent_key: 'codex', prompt: 'Run the tests.', ...overrides,
+  })
+
+  it('passes the pane id through and refuses a malformed one', () => {
+    expect(validateAiCliDispatch(dispatch({ pane_id: 'p1' }), WS)).toEqual({ prompt: 'Run the tests.', agentKey: 'codex', paneId: 'p1' })
+    expect(validateAiCliDispatch(dispatch({ pane_id: '' }), WS)).toBeNull()
+    expect(validateAiCliDispatch(dispatch({ pane_id: 3 }), WS)).toBeNull()
+  })
+})
+
+describe('lib/planDispatch targetPaneState', () => {
+  const pane = (overrides: Partial<ReusablePaneCandidate> & { id: string }): ReusablePaneCandidate & { id: string } => ({
+    agentKey: 'claude', workspacePath: WS, status: 'idle', sessionId: `pty-${overrides.id}`, ...overrides,
+  })
+
+  it('types into an idle pane now and waits for one mid-turn', () => {
+    expect(targetPaneState([pane({ id: 'a' })], 'a', 'claude', WS)).toBe('idle')
+    expect(targetPaneState([pane({ id: 'a', status: 'running' })], 'a', 'claude', `${WS}/`)).toBe('wait')
+    expect(targetPaneState([pane({ id: 'a', status: 'starting' })], 'a', 'claude', WS)).toBe('wait')
+  })
+
+  it('refuses a pane waiting on the user', () => {
+    expect(targetPaneState([pane({ id: 'a', status: 'awaiting' })], 'a', 'claude', WS)).toBe('pane-busy')
+  })
+
+  it('never falls back to another pane', () => {
+    const panes = [pane({ id: 'other' })]
+    expect(targetPaneState(panes, 'a', 'claude', WS)).toBe('pane-not-found')
+    expect(targetPaneState([pane({ id: 'a', agentKey: 'codex' })], 'a', 'claude', WS)).toBe('pane-not-found')
+    expect(targetPaneState([pane({ id: 'a', workspacePath: '/elsewhere' })], 'a', 'claude', WS)).toBe('pane-not-found')
+    expect(targetPaneState([pane({ id: 'a', isLogin: true })], 'a', 'claude', WS)).toBe('pane-not-found')
+    expect(targetPaneState([pane({ id: 'a', sessionId: undefined })], 'a', 'claude', WS)).toBe('pane-not-found')
+    expect(targetPaneState([pane({ id: 'a', status: 'exited' })], 'a', 'claude', WS)).toBe('pane-not-found')
   })
 })

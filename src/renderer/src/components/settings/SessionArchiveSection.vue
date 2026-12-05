@@ -87,6 +87,7 @@ onMounted(() => call('archive.settings.get', {}))
         <SettingRow data-settings-section="archive-idle-days" :title="t('settings.archive.idle-days')">
           <template #control>
             <input
+              class="nv-input sa-number"
               type="number"
               min="1"
               :value="settings.idle_days"
@@ -130,6 +131,7 @@ onMounted(() => call('archive.settings.get', {}))
         <SettingRow data-settings-section="archive-upload-after-days" :title="t('settings.archive.upload-after-days')">
           <template #control>
             <input
+              class="nv-input sa-number"
               type="number"
               min="1"
               :value="settings.upload_after_days"
@@ -140,17 +142,18 @@ onMounted(() => call('archive.settings.get', {}))
         </SettingRow>
         <SettingRow data-settings-section="archive-bucket" :title="t('settings.archive.bucket')">
           <template #control>
-            <input type="text" :value="settings.s3_bucket" data-testid="archive-bucket" @change="saveText('s3_bucket', $event)" />
+            <input class="nv-input" type="text" :value="settings.s3_bucket" data-testid="archive-bucket" @change="saveText('s3_bucket', $event)" />
           </template>
         </SettingRow>
         <SettingRow data-settings-section="archive-prefix" :title="t('settings.archive.prefix')">
           <template #control>
-            <input type="text" :value="settings.s3_prefix" data-testid="archive-prefix" @change="saveText('s3_prefix', $event)" />
+            <input class="nv-input" type="text" :value="settings.s3_prefix" data-testid="archive-prefix" @change="saveText('s3_prefix', $event)" />
           </template>
         </SettingRow>
         <SettingRow data-settings-section="archive-region" :title="t('settings.archive.region')">
           <template #control>
             <input
+              class="nv-input"
               type="text"
               :value="settings.s3_region"
               :placeholder="t('settings.archive.region-placeholder')"
@@ -167,5 +170,6 @@ onMounted(() => call('archive.settings.get', {}))
 
 <style scoped>
 .sa-hint { margin: 0 0 8px; font-size: var(--font-row-desc); color: var(--text-secondary); line-height: 1.4; }
+.sa-number { width: 96px; box-sizing: border-box; }
 .sa-error { margin: 8px 0 0; font-size: var(--font-row-desc); color: var(--danger, var(--text-primary)); }
 </style>

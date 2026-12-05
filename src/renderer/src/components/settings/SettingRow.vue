@@ -54,6 +54,20 @@ const folded = computed(() => (props.foldDescription && props.description ? lead
   gap: 12px var(--space-row-x);
   padding: var(--space-row-y) var(--space-row-x);
 }
+/* A Settings search hit lands here: the row lights up, then fades. */
+.setting-row.setting-row--flash {
+  animation: setting-row-flash 1.8s ease-out;
+}
+@keyframes setting-row-flash {
+  0%, 40% {
+    background: var(--accent-subtle);
+    box-shadow: inset 0 0 0 1px var(--accent-fg);
+  }
+  100% {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
 /* The text keeps a readable basis; a control too wide to sit beside it wraps
    onto its own line instead of squeezing the text to one word per line. */
 .setting-row-text {

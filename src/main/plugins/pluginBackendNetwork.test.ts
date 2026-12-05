@@ -7,9 +7,7 @@ import type { PlansBridgeContext } from './plansBridge'
 import type { JsonValue } from './pluginBackendSupervisor'
 import {
   BACKEND_FETCH_MAX_BODY_BYTES,
-  BACKEND_FETCH_MAX_IN_FLIGHT,
   BACKEND_WEBSOCKET_BACKPRESSURE_BYTES,
-  BACKEND_WEBSOCKET_MAX_SOCKETS,
   BackendNetwork,
   isLocalAddress,
   isNeverAddress,
@@ -17,9 +15,17 @@ import {
   redactionForms,
   type BackendNetworkCaller,
   type BackendNetworkCredentialResolver,
+  type BackendNetworkLimits,
 } from './pluginBackendNetwork'
 
 type Row = { host: string; outcome: string; undeclared?: boolean }
+
+// Smaller than the defaults (64 each), so the limit tests stay quick.
+const BACKEND_FETCH_MAX_IN_FLIGHT = 16
+const BACKEND_WEBSOCKET_MAX_SOCKETS = 16
+let limits: BackendNetworkLimits = {
+  timeoutMs: 120_000, requests: BACKEND_FETCH_MAX_IN_FLIGHT, webSockets: BACKEND_WEBSOCKET_MAX_SOCKETS, responseBytes: 16 * 1024 * 1024,
+}
 
 let server: Server
 let port = 0
@@ -34,6 +40,7 @@ function network(): BackendNetwork {
     record: (_caller, host, outcome, undeclared) => rows.push({ host, outcome, ...(undeclared ? { undeclared } : {}) }),
     resolver: () => resolver,
     lookup: lookup as never,
+    limits: () => limits,
   })
 }
 
@@ -62,6 +69,9 @@ const base = (): string => `http://127.0.0.1:${port}`
 const b64 = (text: string): string => Buffer.from(text).toString('base64')
 
 beforeEach(async () => {
+  limits = {
+    timeoutMs: 120_000, requests: BACKEND_FETCH_MAX_IN_FLIGHT, webSockets: BACKEND_WEBSOCKET_MAX_SOCKETS, responseBytes: 16 * 1024 * 1024,
+  }
   rows = []
   resolver = null
   closedSockets = 0
@@ -74,6 +84,12 @@ beforeEach(async () => {
     if (url.pathname === '/redirect') {
       response.writeHead(302, { location: url.searchParams.get('to') ?? '/' })
       return response.end()
+    }
+    if (url.pathname === '/secret-split') {
+      response.writeHead(200, { 'content-type': 'text/plain' })
+      response.write('before sekret-')
+      setTimeout(() => response.end('value after'), 20)
+      return
     }
     if (url.pathname === '/big') {
       response.writeHead(200, { 'content-type': 'text/plain' })
@@ -264,8 +280,49 @@ describe('network.fetch', () => {
     expect(zipped.headers).not.toHaveProperty('content-encoding')
   })
 
+  it('streams a body past the answer cap as network.fetch.body events (streamBody)', async () => {
+    const emit = vi.fn()
+    const result = await network().dispatch(caller(), 'fetch', { url: `${base()}/big`, streamBody: true }, context(undefined, emit)) as Record<string, any>
+    const parts = emit.mock.calls.filter(([event]) => event === 'network.fetch.body').map(([, payload]) => payload)
+    const body = Buffer.concat(parts.map((part) => Buffer.from(part.data, 'base64')))
+    expect(body.length).toBe(BACKEND_FETCH_MAX_BODY_BYTES + 5000)
+    expect(parts.slice(0, -1).every((part) => part.more === true)).toBe(true)
+    expect(parts.at(-1).more).toBe(false)
+    expect(parts.every((part) => part.requestId === 'bridge:1')).toBe(true)
+    expect(result).toMatchObject({ body: '', bodyStreamed: true, bodyBytes: BACKEND_FETCH_MAX_BODY_BYTES + 5000, truncated: false })
+  })
+
+  it('cuts a streamed body at the user limit, and streams all of it with no limit', async () => {
+    limits = { ...limits, responseBytes: 1000 }
+    const emit = vi.fn()
+    const cut = await network().dispatch(caller(), 'fetch', { url: `${base()}/big`, streamBody: true }, context(undefined, emit)) as Record<string, any>
+    expect(cut).toMatchObject({ bodyBytes: 1000, truncated: true })
+    limits = { ...limits, responseBytes: null }
+    const all = await network().dispatch(caller(), 'fetch', { url: `${base()}/big`, streamBody: true }, context()) as Record<string, any>
+    expect(all).toMatchObject({ bodyBytes: BACKEND_FETCH_MAX_BODY_BYTES + 5000, truncated: false })
+  })
+
+  it('redacts a secret cut between two streamed chunks', async () => {
+    resolver = ({ url, headers }) => ({ url, headers, redact: ['sekret-value'] })
+    const emit = vi.fn()
+    await network().dispatch(caller(), 'fetch', { url: `${base()}/secret-split`, streamBody: true }, context(undefined, emit))
+    const body = Buffer.concat(emit.mock.calls.filter(([event]) => event === 'network.fetch.body')
+      .map(([, payload]) => Buffer.from(payload.data, 'base64'))).toString()
+    expect(body).not.toContain('sekret-value')
+    expect(body).toContain('before')
+    expect(body).toContain('after')
+  })
+
+  it('takes the longest timeout from the user limit, and any with no limit', async () => {
+    limits = { ...limits, timeoutMs: 5_000 }
+    await expect(network().dispatch(caller(), 'fetch', { url: base(), timeoutMs: 5_001 }, context())).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+    limits = { ...limits, timeoutMs: null }
+    const result = await network().dispatch(caller(), 'fetch', { url: `${base()}/echo`, timeoutMs: 600_000 }, context()) as Record<string, any>
+    expect(result.status).toBe(200)
+  })
+
   it('refuses invalid arguments', async () => {
-    const cases: JsonValue[] = [{}, { url: 'ftp://127.0.0.1/' }, { url: base(), method: 'TRACE' }, { url: base(), timeoutMs: 60_000 }, { url: base(), extra: 1 }]
+    const cases: JsonValue[] = [{}, { url: 'ftp://127.0.0.1/' }, { url: base(), method: 'TRACE' }, { url: base(), timeoutMs: 120_001 }, { url: base(), streamBody: 'yes' }, { url: base(), extra: 1 }]
     for (const args of cases) {
       await expect(network().dispatch(caller(), 'fetch', args, context()), JSON.stringify(args)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
     }
@@ -493,6 +550,18 @@ describe('network.websocket', () => {
     await vi.waitFor(() => expect(messages()).toBe(count))
     await net.dispatch(caller(), 'websocket_close', { socketId }, context())
     await closed
+  })
+
+  it('allows more sockets than the default with no limit set', async () => {
+    limits = { ...limits, webSockets: null }
+    const net = network()
+    const opened = []
+    for (let i = 0; i < BACKEND_WEBSOCKET_MAX_SOCKETS + 2; i++) opened.push(await open(net))
+    expect(net.openSockets('acme.relay')).toBe(BACKEND_WEBSOCKET_MAX_SOCKETS + 2)
+    for (const { socketId, closed } of opened) {
+      await net.dispatch(caller(), 'websocket_close', { socketId }, context())
+      await closed
+    }
   })
 
   it(`allows at most ${BACKEND_WEBSOCKET_MAX_SOCKETS} sockets per plugin`, async () => {

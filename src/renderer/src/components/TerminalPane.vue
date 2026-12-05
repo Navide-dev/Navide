@@ -18,10 +18,12 @@ import { usePromptSkills } from '../composables/usePromptSkills'
 import { castablePromptSkills } from '../lib/promptSkills'
 import { paneStatusLabelText } from '../lib/paneStatusLabel'
 import { VENDORS_REPORTING_INTERRUPT } from '../lib/agentMessaging'
+import { cliName } from '../lib/helpCliFacts'
 import { statusBadgeStyle } from '../composables/useStatusBadgePrefs'
 import { setBatchDragImage } from '../lib/batchDragImage'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import { vIconTip } from '../lib/iconTip'
 import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
 import RebuildIcon from './RebuildIcon.vue'
 import UsageBadge from './UsageBadge.vue'
@@ -42,6 +44,7 @@ import { RICH_OUTPUT_VENDORS } from '../lib/richTurns'
 import { agentConsoleKey } from '../composables/useAgentConsole'
 import type { AgentPaneInfo } from '../lib/agentIdentity'
 import type { Role } from '../data/roles'
+import { roleDisplayLabel } from '../lib/roleLabel'
 import { SSH_MCP_CLIS, SSH_TERMINAL, sshTargetLabel, type SshRemoteTarget } from '../composables/useSshRemotePrefs'
 import { useSshReconnect } from '../composables/useSshReconnect'
 import { clearSwitchInterrupted, switchInterruptedMark } from '../composables/useSwitchInterrupted'
@@ -96,6 +99,8 @@ interface Props {
   restoring?: boolean
   /** Runtime-only LOOP badge state — lit after the loop prompt was injected. */
   loopActive?: boolean
+  /** Inter-CLI messages still waiting to be delivered to this pane. */
+  queuedMessages?: number
   /** Epoch ms of the scheduled session-limit auto-resume; set while the loop
    *  is paused waiting for the CLI quota to reset. */
   loopWaitUntil?: number | null
@@ -350,6 +355,35 @@ function onOpenFileFailure(filepath: string): void {
   notifyToast(i18n.global.t('pane.terminal.open-file-failed', { file: filepath }), { type: 'error' })
 }
 
+function onUnofficialCli(): void {
+  const spec = agentProfileFor(props.agentKey)
+  const cli = spec ? cliName(spec) : (props.agentKey ?? '')
+  notifyToast(i18n.global.t('pane.terminal.unofficial-cli', { pane: props.title, cli }), { type: 'error' })
+}
+
+// A startup that failed, in the user's words; any other failure keeps the
+// backend's message.
+const STARTUP_FAILURE_KEYS: Record<string, string> = {
+  not_found: 'pane.terminal.startup-not-found',
+  busy: 'pane.terminal.startup-busy',
+}
+
+function describeStartupFailure(reason: string, details: Record<string, unknown> = {}): string | undefined {
+  const spec = agentProfileFor(props.agentKey)
+  const cli = spec ? cliName(spec) : (props.agentKey ?? '')
+  const key = STARTUP_FAILURE_KEYS[reason]
+  if (key) return i18n.global.t(key, { cli })
+  // The CLI started and died at once: an exit code or signal and its uptime
+  // come with it (create's early death, a fast terminal.exit).
+  if (typeof details.uptime_ms !== 'number') return undefined
+  if (typeof details.signal === 'string' && details.signal) {
+    return i18n.global.t('pane.terminal.startup-signaled', { cli, signal: details.signal })
+  }
+  const code = details.exit_code
+  if (typeof code !== 'number') return undefined
+  return i18n.global.t('pane.terminal.startup-exited', { cli, code })
+}
+
 const terminal = useTerminal(props.paneId, props.terminalPort, {
   workspacePath: props.workspacePath,
   onClear: () => emit('rebuild-clean'),
@@ -361,6 +395,8 @@ const terminal = useTerminal(props.paneId, props.terminalPort, {
   onFirstOutput: () => emit('first-output'),
   onClipboardFailure,
   onOpenFileFailure,
+  onUnofficialCli,
+  describeStartupFailure,
   onPtyLostWhileDisconnected: () => emit('pty-lost'),
   // A remote pane's key is 'remote'; its PTY carries the TUI of the CLI run
   // in the container or on the SSH host, so paste, Shift+Enter and snapshots
@@ -671,9 +707,10 @@ const agentView = computed<AgentPaneInfo | undefined>(
 const rolePickerShown = computed(
   () => !!props.setRole && !!props.agentKey && props.agentKey !== 'terminal' && !agentView.value
 )
-const roleLabel = computed(
-  () => props.roles?.find((r) => r.key === props.roleKey)?.label ?? props.roleKey
-)
+const roleLabel = computed(() => {
+  const role = props.roles?.find((r) => r.key === props.roleKey)
+  return role ? roleDisplayLabel(role, (k) => i18n.global.t(k)) : props.roleKey
+})
 
 /** A narrow CLI header folds its controls (role, loop, ask several, view
  *  toggle, readback, mute) behind "…"; this counts the ones it would fold.
@@ -725,6 +762,27 @@ function fromMoreMenu(action: () => void): void {
   action()
 }
 onBeforeUnmount(() => closeMoreMenu())
+// What a narrow header could not show: badges dropped or cut short there are
+// named in the "…" tip. Read from the row itself on hover, since only layout
+// knows which ones fit. The name and the controls the menu offers are left out.
+const NOT_LISTED = '.pipe-tag, .title, .title-edit, .auto-name-mark, .role-chip, .ps-anchor, .multi-answer-btn, .rich-toggle, .readback-toggle, .muted-inline'
+const hiddenBadgeText = ref('')
+function collectHiddenBadges(): void {
+  const btn = moreBtnRef.value
+  const row = btn?.parentElement
+  if (!btn || !row) return
+  const box = row.getBoundingClientRect()
+  hiddenBadgeText.value = [...row.children]
+    .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== btn && !el.matches(NOT_LISTED))
+    .filter((el) => {
+      const r = el.getBoundingClientRect()
+      const gone = el.getClientRects().length === 0 || r.top >= box.bottom || r.left >= box.right
+      return gone || el.scrollWidth > el.clientWidth + 1
+    })
+    .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' · ')
+}
 const cliFoldedBadges = computed(() => {
   if (agentView.value) return 0
   const live = displayStatus.value !== 'exited' && displayStatus.value !== 'error'
@@ -1193,10 +1251,14 @@ onMounted(() => {
       class="rebuild-btn"
       :disabled="rebuilding || !canRebuild"
       @click.stop="emit('rebuild')"
-      :title="canRebuild ? $t('pane.terminal.rebuild-tooltip') : $t('pane.terminal.rebuild-tooltip-disabled')"
+      v-icon-tip="{
+        label: $t('iconTip.rebuild'),
+        command: 'workbench.action.rebuildFocusedPane',
+        desc: canRebuild ? $t('iconTip.rebuild-desc') : $t('pane.terminal.rebuild-tooltip-disabled'),
+      }"
       :aria-label="canRebuild ? $t('pane.terminal.rebuild-tooltip') : $t('pane.terminal.rebuild-tooltip-disabled')"
     ><RebuildIcon /></button>
-    <button class="minimize-btn" @click.stop="emit('minimize')" :title="$t('pane.terminal.minimize-tooltip')">⊟</button>
+    <button class="minimize-btn" @click.stop="emit('minimize')" v-icon-tip="$t('pane.terminal.minimize-tooltip')">⊟</button>
     <header
       ref="headerRef"
       :class="['pane-header', { 'drag-over': isReorderDragOver }]"
@@ -1261,7 +1323,7 @@ onMounted(() => {
             @mousedown.stop
           >
             <button
-              v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? [])]"
+              v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? []).map((r) => ({ key: r.key, label: roleDisplayLabel(r, $t) }))]"
               :key="opt.key || '__none'"
               type="button"
               class="role-menu-item"
@@ -1314,6 +1376,14 @@ onMounted(() => {
           @click.stop="openLoginCard(true)"
         >{{ $t('remoteDevcontainer.badge', { host: remote.host, container: remote.container }) }}</span>
         <span v-if="isCommander" class="commander-inline" :title="$t('pane.terminal.commander-tooltip')">{{ $t('label.manager-badge') }}</span>
+        <span
+          v-if="queuedMessages"
+          v-truncate
+          class="queued-inline"
+          data-testid="queued-messages"
+          :data-n="queuedMessages"
+          :title="$t('pane.terminal.queued-messages-title')"
+        >{{ $t('pane.terminal.queued-messages', { n: queuedMessages }) }}</span>
         <template v-if="!agentView">
         <span
           v-if="loopActive"
@@ -1554,8 +1624,11 @@ onMounted(() => {
           aria-haspopup="menu"
           :aria-controls="moreMenuId"
           :aria-expanded="moreMenuPos ? 'true' : 'false'"
-          :title="$t('agentPane.header.more-badges', { n: cliFoldedBadges })"
+          :data-queued="queuedMessages || undefined"
+          v-icon-tip="{ label: $t('agentPane.header.more-badges', { n: cliFoldedBadges }), desc: hiddenBadgeText || undefined }"
           :aria-label="$t('pane.terminal.more-menu.label')"
+          @mouseenter="collectHiddenBadges"
+          @focus="collectHiddenBadges"
           @click.stop="toggleMoreMenu"
           @dblclick.stop
         >…</button>
@@ -1575,7 +1648,7 @@ onMounted(() => {
             <template v-if="rolePickerShown">
               <div class="more-menu-head" role="presentation">{{ $t('pipelineEditor.inspector.role') }}</div>
               <button
-                v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? [])]"
+                v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? []).map((r) => ({ key: r.key, label: roleDisplayLabel(r, $t) }))]"
                 :key="opt.key || '__none'"
                 type="button"
                 class="more-menu-item"
@@ -2122,6 +2195,16 @@ onMounted(() => {
   white-space: nowrap;
   flex-shrink: 0;
 }
+.queued-inline {
+  font-size: var(--font-3xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .loop-inline {
   font-size: var(--font-3xs);
   font-weight: 600;
@@ -2557,7 +2640,14 @@ onMounted(() => {
    warnings drop to their icon, the controls fold behind "…", then the chat
    chip keeps only its icon. Every folded label stays in its tooltip. */
 .pane:not(.pane-agent) .header-main { min-width: 0; overflow: hidden; }
-.pane:not(.pane-agent) .header-main > .title { flex: 1 1 min(7em, 40%); min-width: min(7em, 40%); max-width: max-content; }
+/* The floor never exceeds the name itself: min-width outranks max-width, so a
+   plain min(7em, 40%) held a short name at 7em and pushed the next badge away. */
+.pane:not(.pane-agent) .header-main > .title {
+  flex: 1 1 min(7em, 40%);
+  min-width: min(7em, 40%);
+  min-width: calc-size(max-content, min(size, 7em, 40%));
+  max-width: max-content;
+}
 .pane:not(.pane-agent) .header-sub { color: var(--text-muted); }
 /* Text notices give way before the name and the primary badges: they shrink
    to their leading mark plus an ellipsis, the full text in the tooltip. */
@@ -2661,9 +2751,64 @@ onMounted(() => {
   .pane:not(.pane-agent) .header-main :deep(.pane-channel),
   .pane:not(.pane-agent) .header-main :deep(.pch-chip) { flex-shrink: 0; }
   .pane:not(.pane-agent) .header-main :deep(.pch-chip) { padding: 1px 6px; }
-  /* Last to give way: a long status word (de-DE "IM LEERLAUF") ellipsizes
-     rather than push the chat and "…" buttons out of the row. */
-  .pane:not(.pane-agent) .header-main > .status { flex-shrink: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+  /* Nothing is cut in half against the corner buttons: a badge that does not
+     fit wraps to a second line the row never shows, and "…" names it. The
+     height is one line: the tallest badge ("…", 3xs text plus 6px) or the name. */
+  .pane:not(.pane-agent) .header-main { flex-wrap: wrap; align-content: flex-start; height: max(calc(var(--font-3xs) + 6px), 1lh); }
+  /* Ranked by position: the row drops badges from its end, so the name and
+     "…" go first and every badge after them. "…" can no longer be pushed out
+     of a narrow pane by the badges it sits behind; the status and the waiting
+     messages come next. */
+  .pane:not(.pane-agent) .header-main > * { order: 4; }
+  .pane:not(.pane-agent) .header-main > .pipe-tag,
+  .pane:not(.pane-agent) .header-main > .title,
+  .pane:not(.pane-agent) .header-main > .title-edit,
+  .pane:not(.pane-agent) .header-main > .auto-name-mark { order: 0; }
+  .pane:not(.pane-agent) .header-main > .header-more { order: 1; }
+  .pane:not(.pane-agent) .header-main > .status { order: 2; }
+  .pane:not(.pane-agent) .header-main > .queued-inline { order: 3; }
+}
+/* No room for words: the status shrinks to its coloured dot and the queue to
+   its count. Both keep their meaning in the "…" tip, never a clipped word. */
+@container cli-pane-header (max-width: 300px) {
+  .pane:not(.pane-agent) .header-main > .status {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: currentColor;
+    text-indent: 12px;
+    overflow: hidden;
+  }
+  .pane:not(.pane-agent) .header-main > .queued-inline { font-size: 0; padding: 1px 5px; }
+  .pane:not(.pane-agent) .header-main > .queued-inline::before { content: attr(data-n); font-size: var(--font-3xs); }
+}
+/* Too narrow for the name and "…" side by side (four panes next to an open
+   side panel): the name takes the first line, "…" the second, and the other
+   badges step out into the "…" tip; the sidebar row still shows the status.
+   Waiting messages stay in sight as a count on "…" itself. */
+@container cli-pane-header (max-width: 140px) {
+  .pane:not(.pane-agent) .header-main { flex-wrap: wrap; row-gap: 2px; height: auto; }
+  .pane:not(.pane-agent) .header-main > :not(.pipe-tag, .title, .title-edit, .header-more) { display: none; }
+  .pane:not(.pane-agent) .header-main:not(:has(> .header-more)) > .queued-inline { display: inline-block; }
+  .pane:not(.pane-agent) .header-more[data-queued] { position: relative; margin-right: 8px; }
+  .pane:not(.pane-agent) .header-more[data-queued]::after {
+    content: attr(data-queued);
+    position: absolute;
+    top: -5px;
+    right: -8px;
+    min-width: 12px;
+    padding: 0 3px;
+    box-sizing: border-box;
+    border-radius: 99px;
+    font-size: 9px;
+    line-height: 12px;
+    text-align: center;
+    background: var(--accent-emphasis);
+    color: var(--text-on-emphasis);
+  }
 }
 .xterm-host.agent-with-panel { margin-right: 200px; }
 .xterm-host.agent-panel-folded { margin-right: 18px; }

@@ -14,18 +14,22 @@ import { settingsGet } from '@navide/plugin-ui/shared'
 import { __resetSettingsForTest } from '@navide/plugin-ui/shared/testing'
 
 import ResourceLimitsSection from '../ResourceLimitsSection.vue'
+import { DISK_FREE_LIMIT, PLUGIN_LIMITS } from '../../../../../shared/limitSettings'
 import { createMockBackend } from '../../../composables/__tests__/mockBackend'
 import {
+  AUTO_RECLAIM_ALL_KEY,
   DEFER_HEAVY_JOBS_KEY,
   EVOLVE_RECLAIM_KEY,
   FOCUSED_RECLAIM_KEY,
   MEMORY_RECLAIM_IDLE_KEY,
   MEMORY_RECLAIM_KEY,
   MEMORY_RECLAIM_MAX_KEY,
+  MEMORY_RECLAIM_MAX_MODE_KEY,
   STUCK_CHILD_TIMEOUT_KEY,
   TRACK_DETACHED_KEY,
   TEST_MAX_WORKERS_KEY,
   _resetResourceLimitsForTest,
+  autoReclaimAllOn,
 } from '../../../composables/useResourceLimits'
 import {
   RESOURCE_ALERTS_SETTING_KEY,
@@ -111,6 +115,41 @@ describe('Resource limits — evolve timeout reclaim', () => {
   })
 })
 
+// One switch over both automatic reclaims: the timed idle sweep and the
+// memory reclaim. On by default, writing nothing; off hides both paths' rows.
+describe('Resource limits — automatic reclaim master switch', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  it('is on by default, writes nothing, and shows both paths under it', () => {
+    const w = mountSection()
+    expect(w.get('[data-testid="limit-auto-reclaim-toggle"]').attributes('aria-checked')).toBe('true')
+    expect(settingsGet(AUTO_RECLAIM_ALL_KEY, 'unset')).toBe('unset')
+    expect(autoReclaimAllOn()).toBe(true)
+    const details = w.get('[data-testid="limit-auto-reclaim-details"]')
+    expect(details.find('[data-testid="limit-idle-reclaim-toggle"]').exists()).toBe(true)
+    expect(details.find('[data-testid="limit-memory-reclaim-toggle"]').exists()).toBe(true)
+  })
+
+  it('switching it off stores false, stops the sweep and hides both paths', async () => {
+    const w = mountSection()
+    await w.get('[data-testid="limit-auto-reclaim-toggle"]').trigger('click')
+    expect(settingsGet(AUTO_RECLAIM_ALL_KEY, 'unset')).toBe(false)
+    expect(autoReclaimAllOn()).toBe(false)
+    expect(w.find('[data-testid="limit-auto-reclaim-details"]').exists()).toBe(false)
+  })
+
+  it('hands the timed sweep settings back to the page that owns them', async () => {
+    const w = mountSection()
+    await w.get('[data-testid="limit-idle-reclaim-toggle"]').trigger('click')
+    expect(w.emitted('update:idleReclaimEnabled')).toEqual([[false]])
+    await w.get('[data-testid="limit-idle-reclaim-after"]').setValue('60')
+    expect(w.emitted('update:idleReclaimMinutes')).toEqual([['60']])
+  })
+})
+
 // Memory auto-reclaim (plan mac-1129_572d9a, S2): on by default, and each value
 // lands under the key backend auto_reclaim.py reads.
 describe('Resource limits — memory auto-reclaim', () => {
@@ -119,12 +158,25 @@ describe('Resource limits — memory auto-reclaim', () => {
     _resetResourceLimitsForTest()
   })
 
-  it('is on at 10 minutes and 40 CLIs by default without writing anything', () => {
+  it('is on at 10 minutes and an automatic CLI limit by default without writing anything', () => {
     const w = mountSection()
     expect(w.get('[data-testid="limit-memory-reclaim-toggle"]').attributes('aria-checked')).toBe('true')
     expect((w.get('[data-testid="limit-memory-reclaim-idle"]').element as HTMLInputElement).value).toBe('10')
-    expect((w.get('[data-testid="limit-memory-reclaim-max"]').element as HTMLInputElement).value).toBe('40')
+    expect((w.get('[data-testid="limit-memory-reclaim-max-kind"]').element as HTMLSelectElement).value).toBe('auto')
+    expect(w.find('[data-testid="limit-memory-reclaim-max-number"]').exists()).toBe(false)
     expect(settingsGet(MEMORY_RECLAIM_KEY, 'unset')).toBe('unset')
+    expect(settingsGet(MEMORY_RECLAIM_MAX_MODE_KEY, 'unset')).toBe('unset')
+  })
+
+  it('stores the no-limit and number modes the backend reads', async () => {
+    const w = mountSection()
+    const mode = w.get('[data-testid="limit-memory-reclaim-max-kind"]')
+    await mode.setValue('unlimited')
+    expect(settingsGet(MEMORY_RECLAIM_MAX_MODE_KEY, '')).toBe('unlimited')
+    await mode.setValue('number')
+    expect(settingsGet(MEMORY_RECLAIM_MAX_MODE_KEY, '')).toBe('manual')
+    expect(settingsGet(MEMORY_RECLAIM_MAX_KEY, 0)).toBe(40)
+    expect((w.get('[data-testid="limit-memory-reclaim-max-number"]').element as HTMLInputElement).value).toBe('40')
   })
 
   it('switching it off stores false and hides the values', async () => {
@@ -132,7 +184,7 @@ describe('Resource limits — memory auto-reclaim', () => {
     await w.get('[data-testid="limit-memory-reclaim-toggle"]').trigger('click')
     expect(settingsGet(MEMORY_RECLAIM_KEY, true)).toBe(false)
     expect(w.find('[data-testid="limit-memory-reclaim-idle"]').exists()).toBe(false)
-    expect(w.find('[data-testid="limit-memory-reclaim-max"]').exists()).toBe(false)
+    expect(w.find('[data-testid="limit-memory-reclaim-max-kind"]').exists()).toBe(false)
   })
 
   it('stores changed minutes and limit, and ignores an out-of-range one', async () => {
@@ -140,7 +192,8 @@ describe('Resource limits — memory auto-reclaim', () => {
     const idle = w.get('[data-testid="limit-memory-reclaim-idle"]')
     await idle.setValue('25')
     await idle.trigger('change')
-    const max = w.get('[data-testid="limit-memory-reclaim-max"]')
+    await w.get('[data-testid="limit-memory-reclaim-max-kind"]').setValue('number')
+    const max = w.get('[data-testid="limit-memory-reclaim-max-number"]')
     await max.setValue('12')
     await max.trigger('change')
     expect(settingsGet(MEMORY_RECLAIM_IDLE_KEY, 0)).toBe(25)
@@ -335,7 +388,9 @@ describe('Resource limits — placement', () => {
   it('sits in Settings → General', () => {
     const modal = readFileSync(resolve(here, '../../SettingsModal.vue'), 'utf8')
     const general = modal.slice(modal.indexOf(`v-show="activeTab === 'general'"`), modal.indexOf(`v-show="activeTab === 'appearance'"`))
-    expect(general).toContain('<ResourceLimitsSection :backend="backend"')
+    expect(general).toContain('<ResourceLimitsSection')
+    expect(general).toContain(':backend="backend"')
+    expect(general).toContain('v-model:idle-reclaim-enabled="idleReclaimEnabledModel"')
   })
 
   it.each(['en-US', 'zh-TW', 'ja-JP'] as const)('has its strings in %s', (locale) => {
@@ -408,5 +463,106 @@ describe('Resource limits — memory pressure monitor, snapshot and alert', () =
     expect(backend).toContain(`SNAPSHOT_KEY = "${RESOURCE_SNAPSHOT_SETTING_KEY}"`)
     expect(backend).toContain(`ALERTS_KEY = "${RESOURCE_ALERTS_SETTING_KEY}"`)
     for (const [, key] of SWITCHES) expect(key.startsWith('agentTeam.resources.')).toBe(true)
+  })
+})
+
+// Plugin limits (plan_054cc6 B11–B13): each a number, no limit, or automatic.
+describe('Resource limits — plugins', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  it('shows the defaults without writing anything', () => {
+    const w = mountSection()
+    const mode = (name: string): string =>
+      (w.get(`[data-testid="limit-plugin-${name}-kind"]`).element as HTMLSelectElement).value
+    expect(mode('webViewsPerPlugin')).toBe('auto')
+    expect(mode('webViewsAttached')).toBe('auto')
+    expect(mode('backendRestarts')).toBe('unlimited')
+    expect((w.get('[data-testid="limit-plugin-uploadFiles-number"]').element as HTMLInputElement).value).toBe('100')
+    expect((w.get('[data-testid="limit-plugin-uploadTotalMb-number"]').element as HTMLInputElement).value).toBe('2048')
+    expect((w.get('[data-testid="limit-plugin-networkResponseMb-number"]').element as HTMLInputElement).value).toBe('16')
+    expect((w.get('[data-testid="limit-plugin-networkTimeoutSeconds-number"]').element as HTMLInputElement).value).toBe('120')
+    expect((w.get('[data-testid="limit-plugin-networkRequests-number"]').element as HTMLInputElement).value).toBe('64')
+    expect((w.get('[data-testid="limit-plugin-networkWebSockets-number"]').element as HTMLInputElement).value).toBe('64')
+    expect(settingsGet(PLUGIN_LIMITS.uploadFiles.key, 'unset')).toBe('unset')
+  })
+
+  it('stores a number, no limit, and refuses an out-of-range number', async () => {
+    const w = mountSection()
+    const field = w.get('[data-testid="limit-plugin-networkRequests-number"]')
+    await field.setValue('8')
+    await field.trigger('change')
+    expect(settingsGet(PLUGIN_LIMITS.networkRequests.key, 0)).toBe(8)
+    await field.setValue('0')
+    await field.trigger('change')
+    expect(settingsGet(PLUGIN_LIMITS.networkRequests.key, 0)).toBe(8)
+    await w.get('[data-testid="limit-plugin-networkRequests-kind"]').setValue('unlimited')
+    expect(settingsGet(PLUGIN_LIMITS.networkRequests.key, 0)).toBe('unlimited')
+    await w.get('[data-testid="limit-plugin-backendRestarts-kind"]').setValue('number')
+    expect(settingsGet(PLUGIN_LIMITS.backendRestarts.key, 0)).toBe(10)
+  })
+
+  it('shows what automatic comes to on this machine', async () => {
+    const api = window as unknown as { agentTeam?: { getTotalMemory?: () => Promise<number> } }
+    api.agentTeam = { getTotalMemory: async () => 32 * 1024 ** 3 }
+    try {
+      _resetResourceLimitsForTest()
+      const w = mountSection()
+      await flushPromises()
+      const autoText = (testid: string): string =>
+        w.get(`[data-testid="${testid}-kind"]`).find('option[value="auto"]').text()
+      expect(autoText('limit-memory-reclaim-max')).toBe(i18n.global.t('limitField.auto-hint', { n: '39' }))
+      expect(autoText('limit-plugin-webViewsPerPlugin')).toBe(i18n.global.t('limitField.auto-hint', { n: '65' }))
+    } finally {
+      delete api.agentTeam
+    }
+  })
+
+  it('offers automatic only where the limit is sized from memory', () => {
+    const w = mountSection()
+    const options = (name: string): string[] =>
+      w.get(`[data-testid="limit-plugin-${name}-kind"]`).findAll('option').map((o) => (o.element as HTMLOptionElement).value)
+    expect(options('webViewsPerPlugin')).toEqual(['auto', 'number', 'unlimited'])
+    expect(options('uploadFiles')).toEqual(['number', 'unlimited'])
+  })
+})
+
+// Low disk space alert (plan windows_79d712, feat-disk): a number of GB, or no alert.
+describe('Resource limits — low disk space alert', () => {
+  beforeEach(() => {
+    __resetSettingsForTest()
+    _resetResourceLimitsForTest()
+  })
+
+  it('alerts below 10 GB by default without writing anything', () => {
+    const w = mountSection()
+    expect((w.get('[data-testid="limit-disk-free-kind"]').element as HTMLSelectElement).value).toBe('number')
+    expect((w.get('[data-testid="limit-disk-free-number"]').element as HTMLInputElement).value).toBe('10')
+    expect(settingsGet(DISK_FREE_LIMIT.key, 'unset')).toBe('unset')
+  })
+
+  it('names the off choice for what it does, and offers no automatic', () => {
+    const w = mountSection()
+    const options = w.get('[data-testid="limit-disk-free-kind"]').findAll('option')
+    expect(options.map((o) => (o.element as HTMLOptionElement).value)).toEqual(['number', 'unlimited'])
+    expect(options[1].text()).toBe(i18n.global.t('settings.limits.disk-free-off'))
+  })
+
+  it('stores a changed threshold and the off choice the backend reads', async () => {
+    const w = mountSection()
+    await w.get('[data-testid="limit-disk-free-number"]').setValue('25')
+    expect(settingsGet(DISK_FREE_LIMIT.key, 0)).toBe(25)
+    await w.get('[data-testid="limit-disk-free-kind"]').setValue('unlimited')
+    expect(settingsGet(DISK_FREE_LIMIT.key, 0)).toBe('unlimited')
+    expect(w.find('[data-testid="limit-disk-free-number"]').exists()).toBe(false)
+  })
+
+  it('uses the key and default disk_monitor.py reads', () => {
+    const backend = readFileSync(resolve(here, '../../../../../../backend/agent_team_backend/disk_monitor.py'), 'utf8')
+    expect(backend).toContain(`DISK_FREE_KEY = "${DISK_FREE_LIMIT.key}"`)
+    expect(backend).toContain(`DISK_FREE_DEFAULT_GB = ${DISK_FREE_LIMIT.fallback}`)
+    expect(backend).toContain(`DISK_FREE_MIN_GB = ${DISK_FREE_LIMIT.min}`)
   })
 })

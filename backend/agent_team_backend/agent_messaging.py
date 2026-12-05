@@ -3,7 +3,7 @@
 Renderer windows mirror their local pane handles here. The backend is the only
 process that sees every workspace at once, so it owns target resolution for
 `to: <folder>/<pane>` addresses. Delivery itself stays in the frontend
-(injectPane), so the idle gate, per-pair rate limit, queue cap and message log
+(injectPane), so the idle gate, loop guard, queue and message log
 all keep working exactly as before.
 
 Name uniqueness is per workspace — the same handle may exist in two different

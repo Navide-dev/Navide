@@ -1495,6 +1495,9 @@ export class FrontendPluginManager {
     workspacePath: string
     agentKey: string
     prompt: string
+    /** The one pane to type into, already checked to be an agent pane of
+     *  this workspace running `agentKey`; absent: an idle pane or a new one. */
+    pane?: { paneId: string; name: string }
     parent: BrowserWindow | null
     canDispatch: () => boolean
   }) => Promise<AiCliDispatchOutcome | null>) | null = null
@@ -10074,11 +10077,29 @@ export class FrontendPluginManager {
       if (!handler || !workspacePath || !canDispatch()) {
         throw new AiCliDispatchError('CAPABILITY_DENIED', 'AI CLI dispatch is unavailable')
       }
+      const agentKey = String(plan.args.agentKey)
+      let pane: { paneId: string; name: string } | undefined
+      if (typeof plan.args.paneId === 'string') {
+        // The dialog names the pane, so the name comes from the Host's own
+        // roster, never from the package; a pane of another workspace or of
+        // another agent is not a target.
+        const listed = await this.sendPublicBackend(
+          'agents.public',
+          { workspace_path: resolve(workspacePath), operation: 'list_panes', arguments: {} },
+          canDispatch,
+        ) as { panes?: Array<{ paneId?: unknown; name?: unknown; agentKey?: unknown; offline?: unknown }> } | null
+        const match = listed?.panes?.find((entry) => entry.paneId === plan.args.paneId)
+        if (!match || match.agentKey !== agentKey || match.offline === true || typeof match.name !== 'string') {
+          return { ok: false, reason: 'pane-not-found' }
+        }
+        pane = { paneId: String(plan.args.paneId), name: match.name }
+      }
       const outcome = await handler({
         pluginId: plugin.id,
         workspacePath,
-        agentKey: String(plan.args.agentKey),
+        agentKey,
         prompt: String(plan.args.prompt),
+        ...(pane ? { pane } : {}),
         parent: plugin.hostWindow.isDestroyed() ? null : plugin.hostWindow,
         canDispatch,
       })

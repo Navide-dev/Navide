@@ -9,7 +9,7 @@ def touch(n): open(os.path.join(root, n), "w").close()
 for i in range(int(a), int(b) + 1):
     y("cardabort", ws); y("abort", ws); y("mcp", ws, "pipeline_reset"); y("dismiss", ws)
     touch("stub.log.wkrole"); touch("stub.log.notool")
-    o = y("go", ws, "webhook", "hold", f"sib{i}"); time.sleep(60)
+    o = y("go", ws, "webhook", "fail", f"sib{i}"); time.sleep(60)
     n = (re.findall(r"Y[0-9a-f]{12}", o) or ["?"])[0]
     f = sorted(glob.glob(os.path.join(root, ws, ".agent-team", "runs", "*", "pipeline.log")))[-1]
     ev = [json.loads(l[l.find("{"):]) for l in open(f, encoding="utf-8", errors="replace")]

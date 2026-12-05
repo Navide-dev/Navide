@@ -13,7 +13,14 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { useGroupChats } from '../composables/useGroupChats'
 import { useCommanders } from '../composables/useCommanders'
 import { useDialogFocus } from '../composables/useDialogFocus'
-import type { GroupOfflinePolicy } from '../lib/groupChat'
+import {
+  GROUP_BUDGET_AUTO,
+  GROUP_BUDGET_DEFAULT_NUMBER,
+  GROUP_ROUNDS_DEFAULT,
+  GROUP_ROUNDS_UNLIMITED,
+  type GroupOfflinePolicy,
+} from '../lib/groupChat'
+import LimitField from './LimitField.vue'
 
 export interface GroupChatCreatePane {
   id: string
@@ -39,8 +46,8 @@ const selected = ref<string[]>([])
 const commander = ref('')
 /** The user picked the commander themselves: stop following the first member. */
 const commanderTouched = ref(false)
-const budget = ref(50_000)
-const maxRounds = ref(3)
+const budget = ref(GROUP_BUDGET_AUTO)
+const maxRounds = ref(GROUP_ROUNDS_DEFAULT)
 const policy = ref<GroupOfflinePolicy>('free')
 
 const open = computed(() => store.createOpen.value)
@@ -58,8 +65,8 @@ watch(open, (now) => {
   selected.value = []
   commander.value = ''
   commanderTouched.value = false
-  budget.value = 50_000
-  maxRounds.value = 3
+  budget.value = GROUP_BUDGET_AUTO
+  maxRounds.value = GROUP_ROUNDS_DEFAULT
   policy.value = 'free'
 })
 
@@ -172,14 +179,28 @@ async function submit(): Promise<void> {
           <p class="gcc-hint">{{ commander ? t('groupChat.create.commander-hint') : t('groupChat.create.no-commander-hint') }}</p>
 
           <div class="gcc-two">
-            <label class="gcc-field">
+            <div class="gcc-field">
               <span class="gcc-lb">{{ t('groupChat.create.budget') }}</span>
-              <input v-model.number="budget" type="number" min="1000" step="1000" data-testid="group-chat-create-budget" />
-            </label>
-            <label class="gcc-field">
+              <LimitField
+                v-model="budget"
+                :auto-value="GROUP_BUDGET_AUTO"
+                :default-number="GROUP_BUDGET_DEFAULT_NUMBER"
+                :min="1000"
+                :step="1000"
+                :label="t('groupChat.create.budget')"
+                testid="group-chat-create-budget"
+              />
+            </div>
+            <div class="gcc-field">
               <span class="gcc-lb">{{ t('groupChat.create.rounds') }}</span>
-              <input v-model.number="maxRounds" type="number" min="1" max="20" data-testid="group-chat-create-rounds" />
-            </label>
+              <LimitField
+                v-model="maxRounds"
+                :unlimited-value="GROUP_ROUNDS_UNLIMITED"
+                :default-number="GROUP_ROUNDS_DEFAULT"
+                :label="t('groupChat.create.rounds')"
+                testid="group-chat-create-rounds"
+              />
+            </div>
           </div>
           <label class="gcc-field">
             <span class="gcc-lb">{{ t('groupChat.settings.offline') }}</span>

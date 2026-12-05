@@ -166,6 +166,13 @@ class TestListener:
         assert (await server.post({"f0": "Ann"}, csrf="1.2"))[0] == 403
         assert server.host.calls == []
 
+    async def test_submissions_without_a_valid_token_never_pause_the_form(self, server, monkeypatch) -> None:
+        monkeypatch.setattr(webhook_triggers, "BURST_MIN", 2)
+        server.trigger["per_minute"] = 0
+        for _ in range(5):
+            assert (await server.post({"f0": "Ann"}, csrf="1.2"))[0] == 403
+        assert (await server.post({"f0": "Ann"}))[0] == 200
+
     async def test_another_origin(self, server) -> None:
         assert (await server.post({"f0": "Ann"}, origin="https://evil.example"))[0] == 403
 
