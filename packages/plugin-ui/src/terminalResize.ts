@@ -5,6 +5,42 @@ import type { PortResponse } from './shared'
 
 type ResizeRequest = (sessionId: string, cols: number, rows: number) => Promise<PortResponse>
 
+// Fewest rows xterm (and so the PTY) is ever given. Measured at 23 columns,
+// Claude Code stops repainting mid-turn at 7 and 8 rows and is fine from 9, so
+// a kickoff into a shorter pane fails and a send never sees its echo (at 1 row
+// on macOS it prints nothing at all). 10 is that threshold plus one row of
+// margin, for other Claude versions or a status line that grows a row. The
+// backend applies the same floor (terminals.MIN_PTY_ROWS).
+export const MIN_PTY_ROWS = 10
+
+// Keep every fit at or above MIN_PTY_ROWS. Patched on the addon instance
+// because FitAddon.fit() calls this.proposeDimensions() too, so the floor
+// reaches every path that sizes xterm: applyFit, the reconciler, the spawn's
+// fit, and the fresh-spawn refit. xterm and the PTY therefore always agree on
+// the row count; a container shorter than the floor clips xterm instead, laid
+// out bottom-aligned so the rows a CLI is writing at (its prompt, the cursor)
+// stay in view.
+function floorFitRows(fit: FitAddon): void {
+  const original = fit.proposeDimensions
+  if (typeof original !== 'function') return
+  const propose = original.bind(fit)
+  fit.proposeDimensions = () => {
+    const dims = propose()
+    if (!dims || !Number.isFinite(dims.rows)) return dims
+    const host = (fit as any)._terminal?.element?.parentElement as HTMLElement | undefined
+    const clipped = dims.rows < MIN_PTY_ROWS
+    if (host && (host.dataset.rowsClipped === '1') !== clipped) {
+      if (clipped) host.dataset.rowsClipped = '1'
+      else delete host.dataset.rowsClipped
+      host.style.overflow = clipped ? 'hidden' : ''
+      host.style.display = clipped ? 'flex' : ''
+      host.style.flexDirection = clipped ? 'column' : ''
+      host.style.justifyContent = clipped ? 'flex-end' : ''
+    }
+    return clipped ? { cols: dims.cols, rows: MIN_PTY_ROWS } : dims
+  }
+}
+
 export interface ResizeController {
   applyFit(): void
   sendResizeNow(): void
@@ -33,6 +69,7 @@ export function createResizeController(
   getPendingSpawn: () => boolean,
   onCreateWhenMeasurable: () => void,
 ): ResizeController {
+  floorFitRows(fit)
   // How long the container must be quiet before we fit + send resize.
   // Also the quiet-gap gate in armResizeRedraw.
   const RESIZE_QUIET_MS = 250
