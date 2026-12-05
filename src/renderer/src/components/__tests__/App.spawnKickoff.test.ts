@@ -160,3 +160,16 @@ describe('deliverAgentMessage marks delivered-pending before the Enter, not afte
     expect(branch).toContain('clearDeliveredPending?.()')
   })
 })
+
+describe('a kickoff injectPane gave up on says why', () => {
+  // A failed verdict with no reason left cli_open_agent's advisories empty
+  // (0.2.54 Windows high-load run): the caller could not tell the task had
+  // been cleared from a 23-column pane's input box.
+  it('reports the terminal size, the cleared box and the resend route', () => {
+    const src = kickoff()
+    expect(src).toContain("} else if (outcome === 'failed') {")
+    expect(src).toContain('injectFailedMessage(paneRefs[paneId]?.terminalSize?.())')
+    expect(src).toContain('the task was cleared from')
+    expect(src).toContain('resend it with cli_send')
+  })
+})
