@@ -402,3 +402,18 @@ def test_an_interactive_shell_left_quiet_is_still_released(command) -> None:
     rows = {**rows, shell: (rows[shell][0], command)}
     cpu = FakeCpu({shell: (50.0, 0.02)})
     assert rounds(rows, root, cpu, FakeClock(), 3) == [1, 0, 0]
+
+
+def test_the_vm_git_bash_launcher_and_its_msys_bash_running_a_loop_keep_the_pane() -> None:
+    # 0.2.54 Windows VM, verbatim from the reclaim.deferred entry: Git's
+    # launcher and the MSYS bash it starts, both `-c`. sleep.exe is not in the
+    # tree (its parent is an MSYS fork that has exited) and neither bash uses
+    # CPU while it waits, which is how the pane was reclaimed a minute later.
+    rows, root, launcher = IDLE_SHELL["windows"]
+    rows = {
+        **rows,
+        launcher: (rows[launcher][0], '"C:\\Program Files\\Git\\bin\\bash.exe" -c "while :; do sleep 3600; done"'),
+        703: (launcher, '"C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe" -c "while :; do sleep 3600; done"'),
+    }
+    cpu = FakeCpu({launcher: (50.0, 0.0), 703: (50.1, 0.031)})
+    assert rounds(rows, root, cpu, FakeClock(), 4) == [2, 2, 2, 2]
