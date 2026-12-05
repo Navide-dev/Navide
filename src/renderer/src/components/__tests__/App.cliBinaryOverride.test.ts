@@ -65,12 +65,18 @@ function harness(
     cliHealthGuide,
     scheduleOnboardingRetry: vi.fn(),
     notifyRestore: { toast: vi.fn() },
+    // checkOnboarding calls this module-level import last; without it the
+    // eval'd copy threw a ReferenceError into its own fail-open catch.
+    showPortableRemovalNotice: vi.fn(async () => {}),
     i18n: { global: { t: (key: string, params?: Record<string, unknown>) => `${key} ${JSON.stringify(params ?? {})}` } },
   }
   const checkOnboarding = new Function(...Object.keys(deps), `${javascript}; return checkOnboarding`)(
     ...Object.values(deps),
   ) as () => Promise<void>
-  return { checkOnboarding, send, settings, cliHealthGuide, toast: deps.notifyRestore.toast }
+  return {
+    checkOnboarding, send, settings, cliHealthGuide, toast: deps.notifyRestore.toast,
+    retry: deps.scheduleOnboardingRetry, portableNotice: deps.showPortableRemovalNotice,
+  }
 }
 
 describe('legacy agentTeam.cliBinary.<key> values move to the backend', () => {
@@ -95,6 +101,15 @@ describe('legacy agentTeam.cliBinary.<key> values move to the backend', () => {
     // Removed once persisted, so a stale value can never overwrite a later
     // choice made in CLI management on the next launch.
     expect(settings).toEqual({})
+  })
+
+  it('finishes without falling into the fail-open path', async () => {
+    const { checkOnboarding, retry, portableNotice } = harness(statusWith(noFindings), statusWith(noFindings), {})
+
+    await checkOnboarding()
+
+    expect(portableNotice).toHaveBeenCalledTimes(1)
+    expect(retry).not.toHaveBeenCalled()
   })
 
   it('re-reads status after migrating, so the guide opens on the post-override findings', async () => {
