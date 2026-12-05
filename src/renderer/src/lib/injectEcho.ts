@@ -212,6 +212,31 @@ export function growthNeededFor(normalizedLength: number): number {
  *  landed kickoff as "never appeared", cleared it and pasted it again. */
 export const PASTE_PLACEHOLDER_RE = /\[pasted?\s*text\b[^\]]*\]/i
 
+/** The opening of that summary, closing bracket not required. A pane only
+ *  ~23 columns wide clips the summary at its right edge — "[Pasted text #1 +2"
+ *  with the "]" cut off — so PASTE_PLACEHOLDER_RE never matched, the kickoff
+ *  read as "never appeared" and was cleared out of a box that held it
+ *  (0.2.54 Windows high-load run, 25 panes in one window). Only used on what
+ *  arrived after we typed (pastePlaceholderSince): an opening alone is too
+ *  little to trust anywhere older text could supply it. */
+export const PASTE_PLACEHOLDER_START_RE = /\[pasted?\s*text\s*#/gi
+
+/** Did a collapsed-paste summary arrive in the last `grownBy` characters of
+ *  `buffer`? A whole summary may start up to PLACEHOLDER_MARGIN characters
+ *  before the grown region (a composer redraw straddles the boundary); a
+ *  clipped one counts only when its opening ends inside the grown region, so
+ *  one left on screen from before we typed is never taken for ours. */
+function pastePlaceholderSince(buffer: string, grownBy: number): boolean {
+  if (grownBy <= 0) return false
+  const region = buffer.slice(-(grownBy + PLACEHOLDER_MARGIN))
+  if (PASTE_PLACEHOLDER_RE.test(region)) return true
+  const boundary = region.length - Math.min(grownBy, region.length)
+  for (const m of region.matchAll(PASTE_PLACEHOLDER_START_RE)) {
+    if (m.index + m[0].length > boundary) return true
+  }
+  return false
+}
+
 /** Chars either side of the grown region to search for the placeholder. The
  *  summary can straddle the boundary when the TUI redraws the composer rather
  *  than appending to it. */
@@ -263,9 +288,7 @@ export function echoEvidence(
   // in the one case it was written for. The label is load-bearing now that
   // kickoffVerified trusts a payload-observing echo and refuses a growth-only
   // one, and the two are only ever told apart here.
-  if (grownBy > 0 && PASTE_PLACEHOLDER_RE.test(buffer.slice(-(grownBy + PLACEHOLDER_MARGIN)))) {
-    return 'placeholder'
-  }
+  if (pastePlaceholderSince(buffer, grownBy)) return 'placeholder'
   if (grownBy >= growthNeededFor(normalizedLength)) return 'growth'
   return null
 }

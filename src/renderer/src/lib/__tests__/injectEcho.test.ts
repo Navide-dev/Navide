@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  composerHoldsPayload, echoEvidence, echoLanded, echoTimeoutFor, growthNeededFor, injectionVerified,
+  composerHoldsPayload, echoEvidence, echoEvidenceSince, echoLanded, echoTimeoutFor, growthNeededFor, injectionVerified,
   composerFromScreen, framedComposerHolds, kickoffVerified, normalizeForMatch, submitBaseline, submitEvidence,
   submitLanded, TAIL_MATCH_LEN, screenShowsNewTail,
 } from '../injectEcho'
@@ -190,6 +190,43 @@ describe('echoEvidence', () => {
     for (const c of cases) {
       expect(echoLanded(...c)).toBe(echoEvidence(...c) !== null)
     }
+  })
+})
+
+// 0.2.54 Windows high-load run: 25 panes in one window left each about 23
+// columns. Claude Code's collapsed-paste summary was clipped at the pane's
+// right edge — "[Pasted text #1 +2" with no "]" — so the kickoff read as
+// "never appeared" and giveUp cleared a task that was sitting in the box.
+describe('echoEvidenceSince — a summary clipped by a narrow pane', () => {
+  const COLS = 23
+  const row = (s: string): string => s.slice(0, COLS).padEnd(COLS)
+  // A 23-column composer drawn after the paste: the summary loses its "]".
+  const clippedBox = ['─'.repeat(COLS), row('❯ [Pasted text #1 +2 lines]'), '─'.repeat(COLS)].join('\n')
+  const tail = 'reportbacktoNavide指揮withcli_send'
+
+  it('takes the clipped summary as the paste landing', () => {
+    expect(row('❯ [Pasted text #1 +2 lines]')).not.toContain(']')
+    const before = 'x'.repeat(200)
+    const buffer = before + clippedBox
+    expect(echoEvidenceSince(buffer, tail, clippedBox.length, 400)).toBe('placeholder')
+  })
+
+  it('matches the clipped summary with the spaces skipped by column moves', () => {
+    const buffer = 'x'.repeat(200) + '❯[Pastedtext#1+2'
+    expect(echoEvidenceSince(buffer, tail, '❯[Pastedtext#1+2'.length, 400)).toBe('placeholder')
+  })
+
+  it('does not take a clipped summary already on screen before we typed', () => {
+    // The old summary sits just above the boundary, inside the margin the
+    // whole-summary check searches; what arrived since is a short repaint.
+    const before = 'x'.repeat(200) + clippedBox
+    const grown = '\n  esc to interrupt'
+    expect(echoEvidenceSince(before + grown, tail, grown.length, 400)).toBeNull()
+  })
+
+  it('does not take an opening that ended before the grown region', () => {
+    const buffer = 'x'.repeat(50) + '[Pasted text #' + 'y'.repeat(6)
+    expect(echoEvidence(buffer, 'nomatch', 6, 400)).toBeNull()
   })
 })
 

@@ -4337,6 +4337,11 @@ async function kickoffRequestedPane(
       const reason = `kickoff typed ${KICKOFF_MAX_ATTEMPTS}× and never verified — ${unverifiedReason}`
       recordDiagnostic({ level: 'warn', code: 'spawn.kickoff-failed', message: reason, paneId })
       emitKickoffVerdict('failed', reason)
+    } else if (outcome === 'failed') {
+      // injectPane gave up: whatever it typed was cleared from the input box.
+      emitKickoffVerdict('failed',
+        `${injectFailedMessage(paneRefs[paneId]?.terminalSize?.())} — the task was cleared from ` +
+        'the input box; resend it with cli_send')
     } else {
       emitKickoffVerdict(outcome)
     }
