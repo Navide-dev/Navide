@@ -26,6 +26,7 @@ import psutil
 import pytest
 
 from agent_team_backend import app
+from agent_team_backend.osplat import _windows
 # AgentCliProbeError is referenced as app.AgentCliProbeError (not a bare import)
 # so pytest.raises resolves the class through the live module: other tests
 # importlib.reload agent_team_backend.app, which rebinds the class to a new
@@ -285,23 +286,46 @@ def _orphaning_shim(pid_dir: Path, secret: str) -> list[str]:
     ]
 
 
+def _via_launcher(argv: list[str]) -> list[str]:
+    """Run argv under a process that only starts it and waits, the way a
+    Windows venv's python.exe (a launcher) starts the real interpreter: the
+    pid the probe gets is the launcher's, not the shim's own."""
+    return [
+        sys.executable, "-c",
+        "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))",
+        *argv,
+    ]
+
+
 def _wait_for_each_run(monkeypatch, pid_dir: Path) -> None:
-    """Like _wait_for_pid_file, once per attempt: each run adds one file."""
+    """Like _wait_for_pid_file, once per attempt: each run adds one file.
+
+    Counted, not looked up by `proc.pid`: the file is named after the shim's
+    own pid, which is not the pid `Popen` returns when the interpreter is a
+    launcher (a Windows venv's python.exe; see _via_launcher)."""
     real_popen = app.subprocess.Popen
 
-    def popen_and_wait(*args, **kwargs):
-        proc = real_popen(*args, **kwargs)
-        command = args[0] if args else kwargs.get("args")
-        if not isinstance(command, (list, tuple)) or str(pid_dir) not in command:
-            return proc
-        pid_file = pid_dir / f"{proc.pid}.pid"
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:
+    def reported() -> int:
+        count = 0
+        for pid_file in pid_dir.glob("*.pid"):
             try:
                 int(pid_file.read_text(encoding="utf-8"))
-                return proc
+                count += 1
             except (OSError, ValueError):
-                time.sleep(0.01)
+                pass  # created, not written yet
+        return count
+
+    def popen_and_wait(*args, **kwargs):
+        command = args[0] if args else kwargs.get("args")
+        if not isinstance(command, (list, tuple)) or str(pid_dir) not in command:
+            return real_popen(*args, **kwargs)
+        before = reported()
+        proc = real_popen(*args, **kwargs)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if reported() > before:
+                return proc
+            time.sleep(0.01)
         proc.kill()
         proc.wait(timeout=5)
         raise AssertionError("probe shim did not report its helper pid")
@@ -313,15 +337,37 @@ def _helpers(pid_dir: Path) -> list[psutil.Process | None]:
     return [_process(f) for f in sorted(pid_dir.glob("*.pid"))]
 
 
+def _reap_runs(pid_dir: Path, helpers: list[psutil.Process | None]) -> None:
+    """Each shim first, by the pid its file is named after: under a launcher
+    the shim outlives the killed probe root, and its helper is not reaped
+    while the shim that started it still runs."""
+    for pid_file in pid_dir.glob("*.pid"):
+        try:
+            _reap(psutil.Process(int(pid_file.stem)))
+        except (psutil.Error, ValueError):
+            pass
+    for helper in helpers:
+        _reap(helper)
+
+
 def _reaper() -> threading.Thread | None:
     return next((t for t in threading.enumerate() if t.name == "spawn-probe-reaper"), None)
 
 
-def _retrying_probe_with_failed_tree_kills(tmp_path, monkeypatch) -> tuple[Path, str]:
+@pytest.fixture(params=["direct", "launcher"])
+def probe_root(request):
+    """The probe's root is the shim itself, or a launcher that started it."""
+    return request.param
+
+
+def _retrying_probe_with_failed_tree_kills(
+    tmp_path, monkeypatch, probe_root: str
+) -> tuple[Path, str]:
     pid_dir = tmp_path / "helpers"
     pid_dir.mkdir()
     secret = "sk-" + "probe" * 6  # built at run time, never a real key
-    _point_probe_at_shim(monkeypatch, _orphaning_shim(pid_dir, secret))
+    shim = _orphaning_shim(pid_dir, secret)
+    _point_probe_at_shim(monkeypatch, _via_launcher(shim) if probe_root == "launcher" else shim)
     monkeypatch.setattr(app, "_SPAWN_PROBE_RETRY_DELAYS_S", (0.0,))  # two attempts
     monkeypatch.setattr(app, "_SPAWN_PROBE_CLEANUP_TIMEOUT_S", 0.25)
 
@@ -333,10 +379,12 @@ def _retrying_probe_with_failed_tree_kills(tmp_path, monkeypatch) -> tuple[Path,
     return pid_dir, secret
 
 
-def test_a_retried_probe_kills_what_each_failed_tree_kill_left(tmp_path, monkeypatch, caplog):
+def test_a_retried_probe_kills_what_each_failed_tree_kill_left(
+    tmp_path, monkeypatch, caplog, probe_root
+):
     """Every attempt whose tree kill failed leaves a helper; the probe's final
     cleanup kills all of them, not only the last attempt's."""
-    pid_dir, _secret = _retrying_probe_with_failed_tree_kills(tmp_path, monkeypatch)
+    pid_dir, _secret = _retrying_probe_with_failed_tree_kills(tmp_path, monkeypatch, probe_root)
     with caplog.at_level(logging.WARNING):
         result = _probe_agent_cli_for_spawn("claude")
         reaper = _reaper()
@@ -350,16 +398,15 @@ def test_a_retried_probe_kills_what_each_failed_tree_kill_left(tmp_path, monkeyp
             _assert_dead(helper, timeout=1.0)
         assert "running after its final cleanup" not in caplog.text
     finally:
-        for helper in helpers:
-            _reap(helper)
+        _reap_runs(pid_dir, helpers)
 
 
 def test_a_helper_the_final_cleanup_cannot_kill_is_logged_without_holding_the_probe(
-    tmp_path, monkeypatch, caplog
+    tmp_path, monkeypatch, caplog, probe_root
 ):
     """The final cleanup runs after the probe has returned, and what it
     cannot kill is logged with its pid and a masked command line."""
-    pid_dir, secret = _retrying_probe_with_failed_tree_kills(tmp_path, monkeypatch)
+    pid_dir, secret = _retrying_probe_with_failed_tree_kills(tmp_path, monkeypatch, probe_root)
     release = threading.Event()
 
     def stuck_kill(_process):
@@ -387,8 +434,64 @@ def test_a_helper_the_final_cleanup_cannot_kill_is_logged_without_holding_the_pr
         assert "--api-key" in caplog.text
         assert secret not in caplog.text
     finally:
-        for helper in helpers:
-            _reap(helper)
+        _reap_runs(pid_dir, helpers)
+
+
+def test_windows_kills_a_helper_whose_probe_root_already_exited(tmp_path, monkeypatch, caplog):
+    """Windows: the probe runs in no job, and a root that has exited cannot be
+    walked for its subtree, so the tree kill fails. Nothing reparents there:
+    the helper still names the dead root as its parent, and the final
+    cleanup has to find it by that."""
+    helper_pid = tmp_path / "helper.pid"
+    shim = [
+        sys.executable, "-u", "-c",
+        "import subprocess, sys, time\n"
+        "helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+        "open(sys.argv[1], 'w').write(str(helper.pid))\n"
+        "time.sleep(0.2)\n",  # the CLI exits; its helper keeps the pipes
+        str(helper_pid),
+    ]
+    monkeypatch.setattr(app.osplat, "platform_id", "win32")
+    monkeypatch.setattr(app.osplat, "paths", _windows.paths)
+    monkeypatch.setattr(app.osplat, "process_tree", _windows.WindowsProcessTree())
+    _point_probe_at_shim(monkeypatch, shim)
+    monkeypatch.setattr(app, "_SPAWN_PROBE_CLEANUP_TIMEOUT_S", 0.25)
+    _wait_for_pid_file(monkeypatch, helper_pid)
+
+    roots: list[int] = []
+    real_popen = app.subprocess.Popen
+
+    def recording_popen(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        roots.append(proc.pid)
+        return proc
+
+    monkeypatch.setattr(app.subprocess, "Popen", recording_popen)
+    real_process_iter = psutil.process_iter
+
+    def windows_process_iter(*args, **kwargs):
+        # POSIX hands the orphaned helper to init; Windows keeps the stale ppid.
+        helper = _process(helper_pid)
+        for proc in real_process_iter(*args, **kwargs):
+            if helper is not None and roots and proc.pid == helper.pid:
+                proc.info = {**proc.info, "ppid": roots[-1]}
+            yield proc
+
+    monkeypatch.setattr(psutil, "process_iter", windows_process_iter)
+
+    with caplog.at_level(logging.WARNING):
+        result = _probe_agent_cli_for_spawn("claude")
+        reaper = _reaper()
+        if reaper is not None:
+            reaper.join(timeout=5)
+    helper = _process(helper_pid)
+    try:
+        assert result is not None and result["reason"] == "timeout"
+        assert "process-tree cleanup failed" in caplog.text
+        assert reaper is not None, "nothing was recorded for the final cleanup"
+        _assert_dead(helper, timeout=1.0)
+    finally:
+        _reap(helper)
 
 
 def test_spawn_probe_isolates_stdin_and_its_own_session(monkeypatch):
