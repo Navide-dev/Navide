@@ -1,7 +1,7 @@
 """No PTY is ever sized below MIN_PTY_ROWS.
 
-Measured at 23 columns, Claude Code stops repainting mid-turn at 7 and 8 rows
-(kickoffs fail, sends never see their echo) and is fine from 9; at 1 row
+Measured at 23 columns, Claude Code always stops repainting mid-turn at 7 and
+8 rows (kickoffs fail, sends never see their echo) and 9 is unreliable; at 1 row
 (macOS) it prints nothing. The renderer keeps xterm
 at the same floor; these pin the backend backstop for resize, force_redraw's
 jitter, and the spawn size.
@@ -41,12 +41,12 @@ def _session_with(handle: _RecordingHandle) -> app.Session:
 
 
 def test_floor_value() -> None:
-    # 9 rows is the measured threshold; 10 keeps one row of margin.
-    assert MIN_PTY_ROWS == 10
+    # 9 rows is unreliable (a Tip line moves the threshold); 12 keeps margin.
+    assert MIN_PTY_ROWS == 12
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("rows", [1, 4, 9])
+@pytest.mark.parametrize("rows", [1, 4, 9, 11])
 async def test_resize_below_floor_is_clamped(rows: int) -> None:
     handle = _RecordingHandle()
     session = _session_with(handle)
@@ -64,14 +64,14 @@ async def test_resize_at_normal_height_is_untouched() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("rows", [1, 4, 9, 10])
+@pytest.mark.parametrize("rows", [1, 4, 9, 11, 12])
 async def test_force_redraw_jitter_never_drops_below_floor(rows: int) -> None:
     handle = _RecordingHandle()
     session = _session_with(handle)
     session.terminals.force_redraw("t1", 40, rows)
     # Still two different sizes (that is what raises SIGWINCH), both >= floor,
     # and the PTY is left at the floor.
-    assert handle.sizes == [(11, 40), (10, 40)]
+    assert handle.sizes == [(13, 40), (12, 40)]
 
 
 @pytest.mark.asyncio
@@ -83,7 +83,7 @@ async def test_force_redraw_at_normal_height_still_jitters_down() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("rows,expected", [(2, 10), (30, 30)])
+@pytest.mark.parametrize("rows,expected", [(2, 12), (11, 12), (30, 30)])
 async def test_spawn_plan_applies_floor(tmp_path, rows: int, expected: int) -> None:
     session = app.Session(SimpleNamespace())  # type: ignore[arg-type]
     plan = session.terminals._plan_spawn(

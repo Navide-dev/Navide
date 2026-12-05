@@ -114,7 +114,7 @@ describe('createResizeController — minimum columns', () => {
 
   it('too narrow and too short: both floors, clipped and bottom-aligned', async () => {
     await fitTo(3, 2)
-    expect(resizes).toEqual([[MIN_PTY_COLS, 10]])
+    expect(resizes).toEqual([[MIN_PTY_COLS, 12]])
     expect(host.dataset.colsClipped).toBe('1')
     expect(host.dataset.rowsClipped).toBe('1')
     expect(host.style.overflow).toBe('hidden')
