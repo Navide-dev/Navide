@@ -180,7 +180,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -23009,6 +23009,33 @@ function paneReclaimable(pane: ActivePane, now: number): boolean {
   ) === null
 }
 
+/** Why the timed sweep keeps each pane, logged once per change of reason. */
+const idleSweepSkips = createReclaimSkipLog()
+
+/** The sweep's candidates, with every kept pane's reason sent to the local
+ *  diagnostics ledger (warn: info never reaches it). Placeholders are left out:
+ *  there is nothing to reclaim, and every reclaimed pane becomes one. */
+function idleSweepDue(now: number): string[] {
+  const thresholdMs = idleReclaimThresholdMs(idleReclaimMinutes.value)
+  const due: string[] = []
+  for (const pane of panes.value) {
+    const candidate = reclaimCandidate(pane)
+    const blocked = focusedReclaimBlockedBy(candidate, thresholdMs, focusedReclaimHours.value * 3_600_000, now)
+    if (blocked === null || blocked === 'not-realized') {
+      idleSweepSkips.forget(pane.id)
+      if (blocked === null) due.push(pane.id)
+      continue
+    }
+    if (!idleSweepSkips.note(pane.id, blocked)) continue
+    recordDiagnostic({
+      level: 'warn', code: 'reclaim.skipped', paneId: pane.id,
+      message: describeReclaimSkip(paneNotifyLabel(pane) || pane.id.slice(0, 8), blocked, candidate.lastTouchedAt, thresholdMs, now),
+    })
+  }
+  idleSweepSkips.prune(new Set(panes.value.map((p) => p.id)))
+  return due
+}
+
 /** The saved record a placeholder needs, rebuilt from the live pane.
  *
  *  Mirrors the shape cold restore reads back from the backend (see the
@@ -23258,7 +23285,7 @@ async function sweepIdlePanes(): Promise<void> {
   // untouched: this setting is about the timer, not about the button.
   if (idleReclaimDisabled(idleReclaimMinutes.value)) return
   const now = Date.now()
-  const due = panes.value.filter((p) => paneReclaimable(p, now)).map((p) => p.id)
+  const due = idleSweepDue(now)
   if (due.length === 0) return
   let reclaimed = 0
   for (const paneId of due) {
@@ -23272,7 +23299,10 @@ async function sweepIdlePanes(): Promise<void> {
       const after = panes.value.find((p) => p.id === paneId)
       if (!after || reclaimBlockedBy(reclaimCandidate(after), RECLAIM_NOW_THRESHOLD_MS, Date.now()) !== null) continue
     }
-    if (await autoReclaimIdlePane(paneId, 'idle-sweep')) reclaimed++
+    if (await autoReclaimIdlePane(paneId, 'idle-sweep')) {
+      reclaimed++
+      idleSweepSkips.forget(paneId)
+    }
   }
   if (reclaimed === 0) return
   // Logged, not announced: the sweep runs on a timer the user did not ask for,

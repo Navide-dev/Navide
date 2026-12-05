@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   autoReclaimBlockedBy,
+  createReclaimSkipLog,
+  describeReclaimSkip,
   describeProcesses,
   liveWorkHold,
   screenShowsLiveShells,
@@ -430,5 +432,40 @@ describe('background work keeps a pane from the automatic reclaims', () => {
   it('names the processes and how many more there are', () => {
     expect(describeProcesses(probe(12).work, 12)).toMatch(/^100 node job0\.js; .*\(\+2 more\)$/)
     expect(describeProcesses([], 0)).toBe('none')
+  })
+})
+
+// The timed sweep runs every 60s; a pane kept for the same reason must not add
+// a ledger entry each round, only when the reason changes.
+describe('createReclaimSkipLog', () => {
+  it('reports a reason once, and again only when it changes', () => {
+    const log = createReclaimSkipLog()
+    expect(log.note('a', 'focused')).toBe(true)
+    expect(log.note('a', 'focused')).toBe(false)
+    expect(log.note('a', 'focused')).toBe(false)
+    expect(log.note('a', 'too-recent')).toBe(true)
+    expect(log.note('a', 'too-recent')).toBe(false)
+    expect(log.note('b', 'too-recent')).toBe(true)
+  })
+
+  it('forgets a reclaimed pane and prunes closed ones', () => {
+    const log = createReclaimSkipLog()
+    log.note('a', 'focused')
+    log.note('b', 'focused')
+    log.forget('a')
+    expect(log.note('a', 'focused')).toBe(true)
+    log.prune(new Set(['a']))
+    expect(log.note('b', 'focused')).toBe(true)
+    expect(log.note('a', 'focused')).toBe(false)
+  })
+})
+
+describe('describeReclaimSkip', () => {
+  it('names the pane, the reason, the idle minutes and the threshold', () => {
+    const now = 100 * 60_000
+    expect(describeReclaimSkip('rB', 'focused', now - 42 * 60_000 - 5_000, 15 * 60_000, now))
+      .toBe('idle-sweep: kept rB — focused; idle 42 min, threshold 15 min')
+    expect(describeReclaimSkip('rB', 'never-touched', 0, 30 * 60_000, now))
+      .toBe('idle-sweep: kept rB — never-touched; idle never touched, threshold 30 min')
   })
 })

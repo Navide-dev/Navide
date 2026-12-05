@@ -194,6 +194,42 @@ export function namedReclaimBlockedBy(pane: ReclaimCandidate, now: number): Recl
   return reclaimBlockedBy({ ...pane, focused: false }, RECLAIM_NOW_THRESHOLD_MS, now)
 }
 
+/** The last reason the timed sweep logged for each pane it kept, so a pane
+ *  kept for the same reason is logged once rather than every round.
+ *
+ *  `note` answers whether this reason is news for the pane. `forget` drops a
+ *  pane (reclaimed, or no longer blocked, so a later block is news again);
+ *  `prune` drops every pane not in `liveIds` (closed). */
+export function createReclaimSkipLog() {
+  const last = new Map<string, ReclaimBlock>()
+  return {
+    note(paneId: string, reason: ReclaimBlock): boolean {
+      if (last.get(paneId) === reason) return false
+      last.set(paneId, reason)
+      return true
+    },
+    forget(paneId: string): void {
+      last.delete(paneId)
+    },
+    prune(liveIds: ReadonlySet<string>): void {
+      for (const id of last.keys()) if (!liveIds.has(id)) last.delete(id)
+    },
+  }
+}
+
+/** "rB kept — focused; idle 42 min, threshold 15 min" for a reclaim.skipped
+ *  entry. Names, reasons and times only: no screen or draft text. */
+export function describeReclaimSkip(
+  label: string,
+  reason: ReclaimBlock,
+  lastTouchedAt: number,
+  thresholdMs: number,
+  now: number,
+): string {
+  const idle = lastTouchedAt > 0 ? `${Math.floor((now - lastTouchedAt) / 60_000)} min` : 'never touched'
+  return `idle-sweep: kept ${label} — ${reason}; idle ${idle}, threshold ${Math.round(thresholdMs / 60_000)} min`
+}
+
 /** Lower bound on the configured threshold, so a bad stored value cannot turn
  *  the sweep into "reclaim as soon as it stops typing". */
 export const IDLE_RECLAIM_MIN_MINUTES = 15

@@ -364,3 +364,23 @@ describe('the timed sweep follows settings changed elsewhere', () => {
     expect(fn).toContain("idleReclaimEnabled.value = stored === null ? true : stored === '1'")
   })
 })
+
+// Every pane the sweep keeps says why in the local diagnostics ledger, once per
+// change of reason — the evidence a "why was this not reclaimed" question needs.
+describe('the timed sweep records why it kept a pane', () => {
+  const dueFn = () => block('function idleSweepDue(', 'let _idleReclaimTimer')
+
+  it('logs a changed reason to the ledger as reclaim.skipped', () => {
+    const fn = dueFn()
+    expect(fn).toContain('idleSweepSkips.note(pane.id, blocked)')
+    expect(fn).toContain("code: 'reclaim.skipped'")
+    expect(fn).toContain("level: 'warn'")
+    expect(fn).toContain('idleSweepSkips.prune(')
+  })
+
+  it('is what the sweep picks its candidates with, and clears a reclaimed pane', () => {
+    const sweep = block('async function sweepIdlePanes(', '/** Panes the user could reclaim')
+    expect(sweep).toContain('const due = idleSweepDue(now)')
+    expect(sweep).toContain('idleSweepSkips.forget(paneId)')
+  })
+})
