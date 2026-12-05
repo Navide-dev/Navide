@@ -93,8 +93,13 @@ describe('free mode widens the stage, not the owning actions', () => {
   })
 
   it('follows a mode changed in another window, except in a detached one', () => {
-    const at = appSource.indexOf('onSettingsChanged(')
+    // App.vue has several onSettingsChanged subscriptions; anchor on the one
+    // whose callback reads the sidebar mode key.
+    const handler = appSource.indexOf('keys.includes(SIDEBAR_MODE_KEY)')
+    expect(handler).toBeGreaterThan(-1)
+    const at = appSource.lastIndexOf('onSettingsChanged(', handler)
     expect(at).toBeGreaterThan(-1)
+    expect(handler - at).toBeLessThan(100)
     const sub = appSource.slice(at - 200, at + 400)
     expect(sub).toContain('!isDetachedWindow')
     expect(sub).toContain('keys.includes(SIDEBAR_MODE_KEY)')

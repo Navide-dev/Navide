@@ -6,6 +6,7 @@ import { transformWithEsbuild } from 'vite'
 import {
   RECLAIM_NOW_THRESHOLD_MS,
   RECLAIM_SCREEN_LINES,
+  createReclaimSkipLog,
   describeProcesses,
   focusedForReclaim,
   liveWorkHold,
@@ -223,6 +224,8 @@ async function load(opts: Options = {}) {
     'describeProcesses',
     'RECLAIM_SCREEN_LINES',
     'recordDiagnostic',
+    // The block also creates the idle sweep's skip log at top level.
+    'createReclaimSkipLog',
     code,
   )
   const api = factory(
@@ -292,6 +295,7 @@ async function load(opts: Options = {}) {
     describeProcesses,
     RECLAIM_SCREEN_LINES,
     (entry: { code: string; paneId?: string; message: string }) => diagnostics.push(entry),
+    createReclaimSkipLog,
   )
   const paneById = (id: string): TestPane | undefined => panes.value.find((p) => p.id === id)
   const histFor = (id: string): HistEntry | undefined =>
