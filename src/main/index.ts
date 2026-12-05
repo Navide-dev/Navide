@@ -20,7 +20,7 @@ import {
 } from './backend'
 import { answerWindowChallenge, backendChangedTargets, backendInfoFor } from './backendIpc'
 import { abandonPendingBackends } from './backend-pending'
-import { extractionDirTracker, pluginBackendTmpDir, prepareBackendTmpDir } from './backend-tmpdir'
+import { extractionDirTracker, pluginBackendTmpDir, prepareBackendTmpDir, sweepExtractionDirsAfterQuit } from './backend-tmpdir'
 import { installApplicationMenu, type AppMenuHooks, type ClosedWindowMenuEntry, type RecentMenuEntry } from './menu'
 import { planReopen } from './reopen-closed-window'
 import { AI_CLI_PROFILES } from '../shared/aiCliProfiles'
@@ -7302,6 +7302,10 @@ async function runQuitBackendStop(): Promise<void> {
     frontendPluginManager.closeBackendPlugins(),
     PLUGIN_BACKEND_STOP_WAIT_MS,
   )
+  // Every child is down now (or still running, which the sweep leaves alone):
+  // remove what a killed onefile child could not, while the files may still
+  // be locked for a moment. Bounded to about a second.
+  await sweepExtractionDirsAfterQuit()
 }
 
 // Not on will-quit: a will-quit listener can still prevent the quit, and only

@@ -5,10 +5,28 @@ import { join } from 'node:path'
 
 import {
   ExtractionDirTracker,
+  extractionDirTracker,
   persistentBackendTmpDir,
   pluginBackendTmpDir,
   prepareBackendTmpDir,
+  sweepExtractionDirsAfterQuit,
 } from './backend-tmpdir'
+
+// Lets a test make removals fail the way Windows does while a file is still
+// open (EBUSY); every other call goes to the real rmSync.
+const rmControl = vi.hoisted(() => ({ busy: null as null | ((path: string) => boolean) }))
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...actual,
+    rmSync: (path: import('node:fs').PathLike, options?: import('node:fs').RmOptions) => {
+      if (rmControl.busy?.(String(path))) {
+        throw Object.assign(new Error(`EBUSY: resource busy or locked, rmdir '${String(path)}'`), { code: 'EBUSY' })
+      }
+      actual.rmSync(path, options)
+    },
+  }
+})
 
 // The packaged backend gets a temp directory under the data dir, which no OS
 // temp cleaner sweeps (2026-11-08: macOS purged the onefile extraction under a
@@ -16,6 +34,7 @@ import {
 
 const made: string[] = []
 afterEach(() => {
+  rmControl.busy = null
   for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
@@ -209,5 +228,97 @@ describe('ExtractionDirTracker', () => {
     }
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('_MEIlocked'))
     expect(existsSync(join(locked, '_MEIlocked'))).toBe(true)
+  })
+})
+
+// Windows 0.2.54 VM: a Plans child killed after its 3s grace left its 19MB
+// _MEI* behind at quit. Removing it the moment the bootloader exits can fail
+// while the files are still locked, and nothing tried again before the app
+// was gone.
+describe('ExtractionDirTracker after the quit', () => {
+  function unpack(dir: string, name: string): void {
+    mkdirSync(join(dir, name))
+  }
+
+  it('removes an extraction whose removal at exit failed (EBUSY)', async () => {
+    const dir = scratch()
+    const warn = vi.fn()
+    const tracker = new ExtractionDirTracker(dir, warn)
+    const child = tracker.beforeSpawn()
+    unpack(dir, '_MEIkilled')
+    child.started()
+    const sleep = vi.fn(async () => {})
+    // Locked at exit and for the first two retries, then released.
+    rmControl.busy = (path) => path.endsWith('_MEIkilled') && sleep.mock.calls.length < 2
+    child.exited()
+    expect(existsSync(join(dir, '_MEIkilled'))).toBe(true)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('EBUSY'))
+    warn.mockClear()
+
+    await tracker.sweepAfterExit(100, 1000, sleep)
+    expect(readdirSync(dir)).toEqual([])
+    expect(sleep).toHaveBeenCalledTimes(2)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('gives up after about a second, logs the path and code, and does not throw', async () => {
+    const dir = scratch()
+    const warn = vi.fn()
+    const tracker = new ExtractionDirTracker(dir, warn)
+    unpack(dir, '_MEIstuck')
+    rmControl.busy = (path) => path.endsWith('_MEIstuck')
+    const sleep = vi.fn(async () => {})
+
+    await expect(tracker.sweepAfterExit(100, 1000, sleep)).resolves.toBeUndefined()
+    expect(sleep).toHaveBeenCalledTimes(9)
+    expect(sleep).toHaveBeenCalledWith(100)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(join(dir, '_MEIstuck')))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('(EBUSY)'))
+    expect(existsSync(join(dir, '_MEIstuck'))).toBe(true)
+  })
+
+  it('leaves every extraction alone while a child is still running', async () => {
+    const dir = scratch()
+    const tracker = new ExtractionDirTracker(dir, vi.fn())
+    const running = tracker.beforeSpawn()
+    unpack(dir, '_MEIrunning')
+    running.started()
+    unpack(dir, '_MEIleftover')
+
+    await tracker.sweepAfterExit(100, 1000, async () => {})
+    expect(readdirSync(dir).sort()).toEqual(['_MEIleftover', '_MEIrunning'])
+    running.exited()
+  })
+
+  it('stops retrying once a new child is spawned into the directory', async () => {
+    const dir = scratch()
+    const tracker = new ExtractionDirTracker(dir, vi.fn())
+    unpack(dir, '_MEIlocked')
+    rmControl.busy = (path) => path.endsWith('_MEIlocked')
+    let spawned: ReturnType<ExtractionDirTracker['beforeSpawn']> | null = null
+    const sleep = vi.fn(async () => {
+      spawned = tracker.beforeSpawn()
+    })
+
+    await tracker.sweepAfterExit(100, 1000, sleep)
+    expect(sleep).toHaveBeenCalledTimes(1)
+    expect(existsSync(join(dir, '_MEIlocked'))).toBe(true)
+    ;(spawned as ReturnType<ExtractionDirTracker['beforeSpawn']> | null)?.exited()
+  })
+
+  it('sweeps every tracked directory after the quit', async () => {
+    const dir = scratch()
+    const tracker = extractionDirTracker(dir)
+    const child = tracker.beforeSpawn()
+    unpack(dir, '_MEIquit')
+    child.started()
+    rmControl.busy = (path) => path.endsWith('_MEIquit')
+    child.exited()
+    rmControl.busy = null
+    expect(existsSync(join(dir, '_MEIquit'))).toBe(true)
+
+    await sweepExtractionDirsAfterQuit()
+    expect(readdirSync(dir)).toEqual([])
   })
 })

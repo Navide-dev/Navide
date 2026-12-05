@@ -50,6 +50,12 @@ vi.mock('./backend', async (importOriginal) => {
     },
   }
 })
+// The extraction-directory sweep that runs once the plugin backends are down.
+const quitOrder = vi.hoisted(() => ({ events: [] as string[] }))
+vi.mock('./backend-tmpdir', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./backend-tmpdir')>()),
+  sweepExtractionDirsAfterQuit: async () => { quitOrder.events.push('sweep extraction dirs') },
+}))
 vi.mock('electron', () => {
   const app = {
     isPackaged: false,
@@ -587,7 +593,10 @@ describe('the last window closing quits like Cmd+Q (Linux, Windows)', () => {
     it('stops the backends and exits once the deadline passes', { timeout: 60_000 }, async () => {
       const { closeLastWindow } = await bootLastWindow()
       const { frontendPluginManager } = await import('./plugins/frontendPluginManager')
-      const closeBackendPlugins = vi.spyOn(frontendPluginManager, 'closeBackendPlugins').mockResolvedValue(undefined as never)
+      quitOrder.events.length = 0
+      const closeBackendPlugins = vi.spyOn(frontendPluginManager, 'closeBackendPlugins').mockImplementation(async () => {
+        quitOrder.events.push('close plugin backends')
+      })
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         closeLastWindow()
@@ -600,6 +609,9 @@ describe('the last window closing quits like Cmd+Q (Linux, Windows)', () => {
         expect(appState.exits).toEqual([0])
         expect(backendState.events).toEqual(['quit stage saving', 'quit stage stopping'])
         expect(closeBackendPlugins).toHaveBeenCalledTimes(1)
+        // What a killed onefile child left behind is removed only after every
+        // plugin backend is down.
+        expect(quitOrder.events).toEqual(['close plugin backends', 'sweep extraction dirs'])
       } finally {
         vi.useRealTimers()
       }
