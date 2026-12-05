@@ -197,6 +197,11 @@ export function useBackend() {
     return window.agentTeam?.stopBackend?.() ?? Promise.resolve()
   }
 
+  // Set on scope dispose. init() polls main for up to the health-check
+  // timeout; a backend handle torn down meanwhile (an unmounted window, a
+  // test's teardown) must stop polling and never connect a disposed client.
+  let disposed = false
+
   async function init(): Promise<void> {
     let info: BackendInfo = { status: 'starting' }
     // Poll until main settles on ready/error. Main's give-up point is the
@@ -211,10 +216,12 @@ export function useBackend() {
     } catch { /* setting unavailable — fall back to the default */ }
     const deadline = Date.now() + healthTimeoutSec * 1000 + 5_000
     while (Date.now() < deadline) {
+      if (disposed) return
       info = (await window.agentTeam?.getBackendInfo?.()) ?? { status: 'starting' }
       if (info.status === 'ready' || info.status === 'error') break
       await new Promise((r) => setTimeout(r, 300))
     }
+    if (disposed) return
     if (info.status !== 'ready' || !info.wsUrl) {
       status.value = 'error'
       lastError.value = info.error ?? 'backend did not start'
@@ -240,6 +247,7 @@ export function useBackend() {
   })
 
   onScopeDispose(() => {
+    disposed = true
     offSystemResumed?.()
     client.dispose('ws not open')
   })

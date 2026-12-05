@@ -379,15 +379,21 @@ _SHUTDOWN_WAVE_SIZE = 16
 _SHUTDOWN_WAVE_GAP_S = 0.25
 # How long _escalate_kill's post-SIGKILL `proc.wait` can hold the reap.
 _REAP_CONFIRM_S = 1.0
-# Fewest rows a PTY is ever given. Measured at 23 columns, Claude Code stops
-# repainting mid-turn at 7 and 8 rows and is fine from 9, so a kickoff into a
-# shorter pane fails and a send never sees its echo (at 1 row on macOS it
-# prints nothing at all). 10 is that threshold plus one row of margin, for
-# other Claude versions or a status line that grows a row. The renderer keeps
+# Fewest rows a PTY is ever given. Measured at 23 columns, Claude Code always
+# stops repainting mid-turn at 7 and 8 rows, so a kickoff into a shorter pane
+# fails and a send never sees its echo (at 1 row on macOS it prints nothing at
+# all). 9 rows is unreliable: whether a Tip or version notice line is showing
+# moves the threshold. 12 leaves two to three rows of margin. The renderer keeps
 # xterm at the same floor (MIN_PTY_ROWS in
 # packages/plugin-ui/src/terminalResize.ts), so for the app this clamp is a
 # no-op; it is the backstop for any other caller.
-MIN_PTY_ROWS = 10
+MIN_PTY_ROWS = 12
+# Fewest columns a PTY is ever given. The row threshold above moves with width:
+# a narrow pane wraps Claude Code's prompt and status lines, which eats rows.
+# 24 columns, one more than the measured 23, under the 12-row floor leaves
+# margin. The renderer floors xterm at the same width (MIN_PTY_COLS in
+# packages/plugin-ui/src/terminalResize.ts) and clips it on the right.
+MIN_PTY_COLS = 24
 # Slack on top of the bounded work wait_until_reaped() covers: two executor
 # hops (`proc.wait`, and the poll loops' scheduling) that can queue behind
 # other lifecycle calls on a loaded machine. Not a budget for a full-system
@@ -790,6 +796,7 @@ class TerminalService:
         if not shutil.which(argv[0]):
             raise FileNotFoundError(f"executable not found: {argv[0]}")
         rows = max(rows, MIN_PTY_ROWS)
+        cols = max(cols, MIN_PTY_COLS)
 
         final_env = os.environ.copy()
         final_env["TERM"] = final_env.get("TERM", "xterm-256color")
@@ -1265,7 +1272,7 @@ class TerminalService:
         session = self._require(session_id)
         if session.closed:
             return
-        session.handle.resize(max(rows, MIN_PTY_ROWS), cols)
+        session.handle.resize(max(rows, MIN_PTY_ROWS), max(cols, MIN_PTY_COLS))
 
     def force_redraw(self, session_id: str, cols: int, rows: int) -> None:
         """Nudge the PTY size to raise SIGWINCH so a TUI repaints after reattach.
@@ -1273,11 +1280,12 @@ class TerminalService:
         set a transient off-by-one row then the real size. This is how a
         reattaching renderer recovers the screen — there is no output buffer.
         Both sizes stay at or above MIN_PTY_ROWS: at the floor the nudge goes
-        one row up instead of down."""
+        one row up instead of down. Columns stay at or above MIN_PTY_COLS."""
         session = self._sessions.get(session_id)
         if not session or session.closed:
             return
         rows = max(rows, MIN_PTY_ROWS)
+        cols = max(cols, MIN_PTY_COLS)
         session.handle.resize(rows - 1 if rows > MIN_PTY_ROWS else rows + 1, cols)
         session.handle.resize(rows, cols)
 

@@ -67,7 +67,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Unofficial CLI notice (0.2.54): when a pane starts a CLI program that does not identify as the vendor's official release, Navide tells you in a short notice in your language, instead of printing a line in the pane's terminal.
 - Plugin temporary files on Windows (0.2.54): closing a window, reloading it or quitting Navide no longer leaves about 19MB of a plugin's temporary files behind each time; each plugin now cleans up its own files when it closes.
 - Tasks sent to a new narrow pane (0.2.54): when a pane is too narrow to show the whole task in its input box, Navide no longer reports that the task failed and clears it from the box. When a task really does not reach the box, the reason now includes the pane's size.
-- Very short panes (0.2.54): a pane shorter than 10 rows still gives its CLI 10 rows and shows the bottom of the screen, so Claude Code keeps updating while it works and tasks and messages reach it. Before, at 8 rows or fewer, the pane looked frozen during a turn and messages were held until it ended.
+- Very short panes (0.2.54): a pane shorter than 12 rows still gives its CLI 12 rows and shows the bottom of the screen, so Claude Code keeps updating while it works and tasks and messages reach it. Before, at 8 rows or fewer, the pane looked frozen during a turn and messages were held until it ended.
 - A pane whose screen output could not be delivered no longer stays blank for good: Navide stops waiting after a while and carries on with the next output.
 
 ### Known limitations
