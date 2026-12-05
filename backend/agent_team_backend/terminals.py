@@ -598,6 +598,11 @@ class TerminalService:
         # Output frames a drain stopped waiting for (_emit_frame): still on
         # their way out, held here so the loop does not drop them mid-send.
         self._stray_sends: set[asyncio.Task[None]] = set()
+        # The drain _close started for a session's last output, which its
+        # terminal.exit waits for (_emit_exit): that drain creates its sends
+        # a loop turn after it starts, so an exit emitted beside it would
+        # reach the window ahead of the output.
+        self._final_drains: dict[str, asyncio.Task[None]] = {}
         # Output stall probe state: when each session last produced output
         # (time.monotonic), the sessions it has reported stalled (-> that last
         # output), and its pending timer.
@@ -2431,6 +2436,9 @@ class TerminalService:
         self._last_output_at.pop(session.id, None)
         self._stalled.pop(session.id, None)
         self._flush_output(session)
+        final_drain = self._drain_tasks.get(session.id)
+        if final_drain is not None:
+            self._final_drains[session.id] = final_drain
         # The transport ships raw bytes, so nothing is ever held back there —
         # but the log-mirror decoder may still hold a final chunk that ended
         # mid-character. Flush its tail into the log before the fp closes.
@@ -2464,6 +2472,14 @@ class TerminalService:
             task = self._loop.create_task(self._settle_exit(session))
             self._exit_settles.add(task)
             task.add_done_callback(self._exit_settles.discard)
+
+    async def _emit_exit(self, event: dict[str, Any], final_drain: asyncio.Task[None] | None) -> None:
+        """Send terminal.exit once the output read before it has been sent:
+        the window gets the command's last lines ahead of its exit. The wait
+        is bounded by the drain's own per-frame bound (_DRAIN_PIECE_TIMEOUT_S)."""
+        if final_drain is not None:
+            await asyncio.wait({final_drain})
+        await self._emit(event)
 
     async def _close_after_reap(self, session: TerminalSession, uptime_ms: int) -> None:
         """The rest of an EOF close whose child was not yet reapable: wait for
@@ -2514,7 +2530,7 @@ class TerminalService:
                 "startup_probe": session.metadata.get("startup_probe"),
             },
         )
-        self._loop.create_task(self._emit(event))
+        self._loop.create_task(self._emit_exit(event, self._final_drains.pop(session.id, None)))
         self._sessions.pop(session.id, None)
         child_gone = session.proc.poll() is not None
         # Child died on its own (no kill() ran, so no on-demand descendant
