@@ -360,3 +360,45 @@ def test_read_cpu_reads_this_process_and_misses_a_dead_pid() -> None:
     created, cpu = rg.read_cpu(os.getpid())
     assert created > 0 and cpu > 0
     assert rg.read_cpu(2 ** 22 + 12345) is None
+
+
+# --- A shell running a command (`-c`, a script, `cmd /c`, `-Command`) is
+# never idle, however quiet: `while :; do read x; done` or a loop whose
+# `sleep` is not in the table (Git Bash on Windows) uses no CPU while it waits.
+
+#: The command line of a shell, below the CLI of each platform, running a loop.
+COMMAND_SHELLS = {
+    "macos-c": ("macos", "/bin/bash -c while :; do read -r x <&3; done"),
+    "macos-lc": ("macos", "/bin/zsh -lc 'while :; do sleep 3600; done'"),
+    "linux-script": ("linux", "/bin/bash /home/u/loop.sh"),
+    "linux-opts-then-c": ("linux", "/bin/bash --norc -o pipefail -c 'tail -f log'"),
+    "windows-git-bash": ("windows", '"C:\\Program Files\\Git\\bin\\bash.exe" -c "while :; do sleep 3600; done"'),
+    "windows-msys-bash": ("windows", '"C:\\Program Files\\Git\\usr\\bin\\bash.exe" --login -c "while :; do sleep 3600; done"'),
+    "windows-cmd": ("windows", "cmd.exe /c ping -t localhost"),
+    "windows-powershell": ("windows", "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command Start-Sleep 3600"),
+    "windows-pwsh-file": ("windows", "pwsh -NoLogo -File C:\\loop.ps1"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(COMMAND_SHELLS))
+def test_a_quiet_shell_running_a_command_keeps_the_pane(case) -> None:
+    platform, command = COMMAND_SHELLS[case]
+    rows, root, shell = IDLE_SHELL[platform]
+    rows = {**rows, shell: (rows[shell][0], command)}
+    cpu = FakeCpu({shell: (50.0, 0.02)})
+    assert rounds(rows, root, cpu, FakeClock(), 4) == [1, 1, 1, 1]
+
+
+@pytest.mark.parametrize("command", [
+    "/bin/bash",
+    "/bin/bash -l",
+    "/bin/bash --rcfile /tmp/rc -i",
+    '"C:\\Program Files\\Git\\bin\\bash.exe" --login -i',
+    "cmd.exe",
+    "powershell.exe -NoLogo -NoExit -ExecutionPolicy Bypass",
+])
+def test_an_interactive_shell_left_quiet_is_still_released(command) -> None:
+    rows, root, shell = IDLE_SHELL["linux"]
+    rows = {**rows, shell: (rows[shell][0], command)}
+    cpu = FakeCpu({shell: (50.0, 0.02)})
+    assert rounds(rows, root, cpu, FakeClock(), 3) == [1, 0, 0]
