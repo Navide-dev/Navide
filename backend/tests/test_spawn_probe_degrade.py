@@ -616,3 +616,25 @@ def test_healthy_probe_returns_version(fake_claude, monkeypatch):
 
 def test_probe_timeout_is_aligned_to_eight_seconds():
     assert _SPAWN_PROBE_TIMEOUT_S == 8
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="zombies are POSIX")
+def test_an_unreaped_probe_root_still_counts_as_the_probes_own():
+    """A root that exited but was not waited for is a zombie holding its own
+    pid: its children must still be walked, not skipped as a reused pid."""
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        created = psutil.Process(proc.pid).create_time()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                if psutil.Process(proc.pid).status() == psutil.STATUS_ZOMBIE:
+                    break
+            except psutil.ZombieProcess:
+                break
+            time.sleep(0.02)
+        assert not app._pid_held_by_another(proc.pid, created)
+        assert app._pid_held_by_another(proc.pid, created - 1.0)
+    finally:
+        proc.wait()
+    assert not app._pid_held_by_another(proc.pid, created)
