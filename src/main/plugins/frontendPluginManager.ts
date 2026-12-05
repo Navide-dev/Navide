@@ -1584,6 +1584,8 @@ export class FrontendPluginManager {
     }
   }
 
+  /** The step {@link closeBackendPlugins} is waiting on; null when it is not running. */
+  private backendCloseStage: 'channel bridge reset' | 'plugin backend host close' | null = null
   /** What {@link closeBackendPlugins} unregistered, for {@link reopenBackendPlugins}. */
   private activationsBeforeClose: BackendPluginLaunchSpec[] = []
   /** Package-local Backend Wire children receive only Host-approved temp paths. */
@@ -13882,7 +13884,9 @@ export class FrontendPluginManager {
   }
 
   async closeBackendPlugins(): Promise<void> {
+    this.backendCloseStage = 'channel bridge reset'
     await this.channelBridge.reset().catch(() => undefined)
+    this.backendCloseStage = 'plugin backend host close'
     for (const calls of this.pendingBackendCalls.values()) {
       for (const controller of calls.values()) controller.abort()
     }
@@ -13903,6 +13907,15 @@ export class FrontendPluginManager {
     this.headlessPlansWorkspacePaths.clear()
     this.activationsBeforeClose = this.pluginBackendHost.registeredActivations()
     await this.pluginBackendHost.close()
+    this.backendCloseStage = null
+  }
+
+  /** Where {@link closeBackendPlugins} is, for a quit that gave up waiting on it. */
+  describePendingBackendClose(): string {
+    if (!this.backendCloseStage) return 'nothing (not closing)'
+    if (this.backendCloseStage !== 'plugin backend host close') return this.backendCloseStage
+    const work = this.pluginBackendHost.pendingCloseWork()
+    return `${this.backendCloseStage}: ${work.length > 0 ? work.join('; ') : 'nothing left in the host'}`
   }
 
   /** Undo {@link closeBackendPlugins} for an app that keeps running (a quit

@@ -169,6 +169,12 @@ function servesAgentTools(activation: BackendPluginLaunchSpec): boolean {
   return activation.thirdParty !== undefined || isFirstPartyAgentToolPlugin(activation.pluginId)
 }
 
+/** What one unbind is waiting on, for {@link PluginBackendHost.pendingCloseWork}. */
+interface UnbindProgress {
+  pluginId: string
+  phase: 'binding' | 'backend stop' | 'done'
+}
+
 function backendKey(pluginId: string, packageVersion: string): string {
   return `${pluginId}\u0000${packageVersion}`
 }
@@ -336,7 +342,7 @@ export class PluginBackendHost {
   private readonly packageRevocations = new Map<string, Promise<void>>()
   private readonly unbindTasks = new Map<
     string,
-    { packageKey: string; task: Promise<void> }
+    { packageKey: string; task: Promise<void>; progress: UnbindProgress }
   >()
   private reservedChildSlots = 0
   private childSlotPeak = 0
@@ -911,6 +917,7 @@ export class PluginBackendHost {
     const view = this.views.get(instanceId)
     if (!view) return
     const packageKey = backendKey(view.activation.pluginId, view.activation.packageVersion)
+    const progress: UnbindProgress = { pluginId: view.activation.pluginId, phase: 'binding' }
     const task = (async (): Promise<void> => {
       this.views.delete(instanceId)
       this.firstPartyFailures.delete(instanceId)
@@ -938,15 +945,18 @@ export class PluginBackendHost {
       } catch {
         // A failed binding has no child to close; callers already receive it.
       }
+      progress.phase = 'backend stop'
       try {
         await view.supervisor?.close()
       } catch (error) {
         this.retainChildSlot(view)
         throw error
+      } finally {
+        progress.phase = 'done'
       }
       this.releaseChildSlot(view)
     })()
-    this.unbindTasks.set(instanceId, { packageKey, task })
+    this.unbindTasks.set(instanceId, { packageKey, task, progress })
     try {
       await task
     } finally {
@@ -1267,6 +1277,23 @@ export class PluginBackendHost {
         idle.waking = undefined
       })
     await idle.waking
+  }
+
+  /** What {@link close} would still be waiting on: each unbind not finished
+   * (plugin, view id and the step it is in), each package revocation, and any
+   * view bound but not yet being unbound. For a quit's log, not for control. */
+  pendingCloseWork(): string[] {
+    const work: string[] = []
+    for (const [instanceId, view] of this.views) {
+      work.push(`${view.activation.pluginId} view ${instanceId} still bound`)
+    }
+    for (const [instanceId, { progress }] of this.unbindTasks) {
+      work.push(`${progress.pluginId} view ${instanceId} unbinding (${progress.phase})`)
+    }
+    for (const key of this.packageRevocations.keys()) {
+      work.push(`revocation of ${key.replace('\u0000', '@')}`)
+    }
+    return work
   }
 
   async close(): Promise<void> {

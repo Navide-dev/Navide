@@ -617,6 +617,29 @@ describe('the last window closing quits like Cmd+Q (Linux, Windows)', () => {
       }
     })
 
+    it('names what the plugin teardown is still waiting for when it runs out of time', { timeout: 60_000 }, async () => {
+      const { closeLastWindow } = await bootLastWindow()
+      const { frontendPluginManager } = await import('./plugins/frontendPluginManager')
+      vi.spyOn(frontendPluginManager, 'closeBackendPlugins').mockReturnValue(new Promise(() => {}))
+      vi.spyOn(frontendPluginManager, 'describePendingBackendClose').mockReturnValue('navide.plans view v-1 unbinding (binding)')
+      const logged: string[] = []
+      const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { logged.push(args.join(' ')) })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        closeLastWindow()
+        await vi.advanceTimersByTimeAsync(0)
+        // The stalled-quit backstop starts the teardown; the plugin step then
+        // takes its whole budget.
+        await vi.advanceTimersByTimeAsync(30_000 + 250 + 6_000 + 100)
+        expect(logged).toContainEqual(expect.stringMatching(
+          /quit-trace teardown-plugin-backends-timeout after 6000ms; still waiting for: navide\.plans view v-1 unbinding \(binding\)/,
+        ))
+      } finally {
+        vi.useRealTimers()
+        log.mockRestore()
+      }
+    })
+
     it('does nothing once the quit reached quit', { timeout: 60_000 }, async () => {
       const { closeLastWindow, quit } = await bootLastWindow()
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
