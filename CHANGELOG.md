@@ -65,6 +65,8 @@ All notable released changes to Navide will be documented in this file. The form
   - Opening a pane for a CLI that is not installed now says so in your language and opens the installer, instead of a line in English in the terminal. Other start-up failures are also explained in your language.
   - Settings hints and pane messages no longer show internal details.
 - Unofficial CLI notice (0.2.54): when a pane starts a CLI program that does not identify as the vendor's official release, Navide tells you in a short notice in your language, instead of printing a line in the pane's terminal.
+- Plugin temporary files on Windows (0.2.54): closing a window, reloading it or quitting Navide no longer leaves about 19MB of a plugin's temporary files behind each time; each plugin now cleans up its own files when it closes.
+- Tasks sent to a new narrow pane (0.2.54): when a pane is too narrow to show the whole task in its input box, Navide no longer reports that the task failed and clears it from the box. When a task really does not reach the box, the reason now includes the pane's size.
 
 ### Known limitations
 
