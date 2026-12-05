@@ -3244,7 +3244,11 @@ class ChannelManager:
         relayed again for the chat to pick from."""
         self.relay.take(request.id)
         self._spawn(self._settle_prompt(request, "relay_superseded"))
-        self._awaiting_unmark(request.pane_id)
+        shown = self._awaiting_shown.get(request.pane_id)
+        if not (shown and shown.request_id != request.id and self.relay.get(shown.request_id)):
+            # A probe that already relayed the new prompt keeps it: relaying it
+            # again would expire the id the chat was just shown.
+            self._awaiting_unmark(request.pane_id)
         route = self.mirror.route(request.pane_id)
         self._spawn(self._follow_up(request.pane_id, request.loc, route.child if route else ""))
         await self._reply(msg, notices.text(await self._lang(), "relay_prompt_changed"))
