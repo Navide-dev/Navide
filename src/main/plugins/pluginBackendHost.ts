@@ -251,8 +251,11 @@ function defaultSupervisor(
 
 /** How long a packaged first-party child on Windows may take to exit after
  * its stdin closes. Views close in parallel, so a quit waits this once, well
- * inside the quit's plugin-backend budget (PLUGIN_BACKEND_STOP_WAIT_MS). */
-export const WINDOWS_ONEFILE_GRACEFUL_EXIT_MS = 3000
+ * inside the quit's plugin-backend budget (PLUGIN_BACKEND_STOP_WAIT_MS, 6s):
+ * with the call drain, the output drain and the SIGTERM and SIGKILL waits
+ * (250ms each) a child that never exits is waited on for at most 5s. 3s was measured too short on the
+ * 0.2.54 Windows VM: a Plans child up for four minutes needed 3.16s. */
+export const WINDOWS_ONEFILE_GRACEFUL_EXIT_MS = 4000
 
 /** The failure a first-party child reports once it has failed too often to be
  * restarted again; the original error stays its cause. */
