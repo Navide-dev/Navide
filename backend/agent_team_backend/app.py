@@ -5066,14 +5066,15 @@ def _children_of_gone_root(pid: int, created: float) -> list[Any]:
     parent, and is left alone. On POSIX an orphan names init instead, so this
     finds nothing there, where the group kill does not need the root anyway.
 
-    Only while no process holds the root's pid. On Windows the probe's own
-    handle keeps it from being reused; on POSIX the root was reaped and its
-    pid may already belong to another process, whose children must not be
-    taken for the probe's. Checked before and after the table is read.
+    Only while the root's pid is not held by another process. On Windows the
+    probe's own handle keeps it from being reused, and an unreaped POSIX root
+    is a zombie that still holds it; but a reaped POSIX root's pid may
+    already belong to another process, whose children must not be taken for
+    the probe's. Checked before and after the table is read.
     """
     import psutil
 
-    if psutil.pid_exists(pid):
+    if _pid_held_by_another(pid, created):
         return []
     try:
         table = [
@@ -5093,9 +5094,22 @@ def _children_of_gone_root(pid: int, created: float) -> list[Any]:
                 continue
             found.append(child)
             parents.append((child.pid, child_created))
-    if psutil.pid_exists(pid):
+    if _pid_held_by_another(pid, created):
         return []
     return found
+
+
+def _pid_held_by_another(pid: int, created: float) -> bool:
+    """Whether `pid` now names a process other than the one created at
+    `created`. The root itself, a zombie included, does not count."""
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time() != created
+    except (psutil.NoSuchProcess, psutil.ZombieProcess):
+        return False
+    except psutil.Error:
+        return True
 
 
 def _note_probe_survivors(pid: int, created: float | None) -> None:
