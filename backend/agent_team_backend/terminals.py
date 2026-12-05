@@ -362,14 +362,15 @@ _SHUTDOWN_WAVE_SIZE = 16
 _SHUTDOWN_WAVE_GAP_S = 0.25
 # How long _escalate_kill's post-SIGKILL `proc.wait` can hold the reap.
 _REAP_CONFIRM_S = 1.0
-# Fewest rows a PTY is ever given. At 4 rows Claude Code cannot draw its
-# input box, so a kickoff into the pane fails and a send never sees its echo;
-# at 1 row (macOS) it prints nothing at all. 8 is the smallest height that
-# still leaves the input box and its status lines a margin. The renderer keeps
+# Fewest rows a PTY is ever given. Measured at 23 columns, Claude Code stops
+# repainting mid-turn at 7 and 8 rows and is fine from 9, so a kickoff into a
+# shorter pane fails and a send never sees its echo (at 1 row on macOS it
+# prints nothing at all). 10 is that threshold plus one row of margin, for
+# other Claude versions or a status line that grows a row. The renderer keeps
 # xterm at the same floor (MIN_PTY_ROWS in
 # packages/plugin-ui/src/terminalResize.ts), so for the app this clamp is a
 # no-op; it is the backstop for any other caller.
-MIN_PTY_ROWS = 8
+MIN_PTY_ROWS = 10
 # Slack on top of the bounded work wait_until_reaped() covers: two executor
 # hops (`proc.wait`, and the poll loops' scheduling) that can queue behind
 # other lifecycle calls on a loaded machine. Not a budget for a full-system

@@ -5,10 +5,10 @@ import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import { createResizeController, type ResizeController } from '../useTerminalResize'
 
-// At 4 rows Claude Code cannot draw its input box (kickoffs fail, sends never
-// see their echo), so nothing that sizes xterm — and through it the PTY — may go below the floor.
+// Measured at 23 columns, Claude Code stops repainting mid-turn at 7 and 8 rows
+// (kickoffs fail, sends never see their echo) and is fine from 9, so nothing that sizes xterm — and through it the PTY — may go below the floor.
 // Mirrors MIN_PTY_ROWS in packages/plugin-ui/src/terminalResize.ts.
-const MIN_PTY_ROWS = 8
+const MIN_PTY_ROWS = 10
 
 describe('createResizeController — minimum rows', () => {
   let host: HTMLElement
@@ -61,7 +61,7 @@ describe('createResizeController — minimum rows', () => {
     await vi.advanceTimersByTimeAsync(50)
   }
 
-  it.each([1, 4, MIN_PTY_ROWS - 1])('a %i-row container sends the floor to the backend and sizes xterm to match', async (rows) => {
+  it.each([1, 4, 9])('a %i-row container sends the floor to the backend and sizes xterm to match', async (rows) => {
     await fitTo(23, rows)
     expect(resizes).toEqual([[23, MIN_PTY_ROWS]])
     expect([term.cols, term.rows]).toEqual([23, MIN_PTY_ROWS])

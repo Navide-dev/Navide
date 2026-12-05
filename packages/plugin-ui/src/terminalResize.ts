@@ -5,12 +5,13 @@ import type { PortResponse } from './shared'
 
 type ResizeRequest = (sessionId: string, cols: number, rows: number) => Promise<PortResponse>
 
-// Fewest rows xterm (and so the PTY) is ever given. At 4 rows Claude Code
-// cannot draw its input box, so a kickoff into the pane fails and a send never
-// sees its echo; at 1 row (macOS) it prints nothing at all. 8 is the smallest
-// height that still leaves the input box and its status lines a margin. The
+// Fewest rows xterm (and so the PTY) is ever given. Measured at 23 columns,
+// Claude Code stops repainting mid-turn at 7 and 8 rows and is fine from 9, so
+// a kickoff into a shorter pane fails and a send never sees its echo (at 1 row
+// on macOS it prints nothing at all). 10 is that threshold plus one row of
+// margin, for other Claude versions or a status line that grows a row. The
 // backend applies the same floor (terminals.MIN_PTY_ROWS).
-export const MIN_PTY_ROWS = 8
+export const MIN_PTY_ROWS = 10
 
 // Keep every fit at or above MIN_PTY_ROWS. Patched on the addon instance
 // because FitAddon.fit() calls this.proposeDimensions() too, so the floor
