@@ -141,9 +141,33 @@ def test_a_changed_probe_reinstalls_and_an_unchanged_one_does_not(monkeypatch) -
     assert claude_hooks._known_claude_version() == (2, 1, 287) and installs == ["p"]
     claude_hooks._refresh_claude_version("p")
     assert installs == ["p"]
+    monkeypatch.setattr(claude_hooks, "_probe_claude_version", lambda: (2, 1, 300))
+    claude_hooks._refresh_claude_version("p")
+    assert claude_hooks._known_claude_version() == (2, 1, 300) and installs == ["p", "p"]
+
+
+def test_a_probe_with_no_answer_keeps_the_known_version(monkeypatch) -> None:
+    # `claude --version` timing out on a loaded machine must not drop the hooks
+    # back to the unknown-version set.
+    store: dict = {}
+
+    class FakeDb:
+        def kv_get(self, key, default=None):
+            return store.get(key, default)
+
+        def kv_set(self, key, value, *, now):
+            store[key] = value
+
+    from agent_team_backend import onboarding_deps
+
+    monkeypatch.setattr(onboarding_deps, "_get_db", lambda: FakeDb())
+    installs: list[str] = []
+    monkeypatch.setattr(claude_hooks, "install_hooks", lambda port_file, **_kw: installs.append(port_file))
+    monkeypatch.setattr(claude_hooks, "_probe_claude_version", lambda: (2, 1, 329))
+    claude_hooks._refresh_claude_version("p")
     monkeypatch.setattr(claude_hooks, "_probe_claude_version", lambda: None)
     claude_hooks._refresh_claude_version("p")
-    assert claude_hooks._known_claude_version() is None and installs == ["p", "p"]
+    assert claude_hooks._known_claude_version() == (2, 1, 329) and installs == ["p"]
 
 
 def test_the_posix_guard_hook_is_unchanged(monkeypatch, tmp_path) -> None:

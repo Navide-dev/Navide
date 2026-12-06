@@ -360,7 +360,14 @@ def _refresh_claude_version(port_file: str) -> None:
     (on Windows) with the PowerShell guard.
     """
     version = _probe_claude_version()
-    if version == _known_claude_version():
+    known = _known_claude_version()
+    if version == known:
+        return
+    if version is None and known is not None:
+        # A probe that timed out or failed is no evidence the CLI changed; on a
+        # loaded machine `claude --version` can miss its deadline. Dropping the
+        # known version would fall the hooks back to the unknown-version set.
+        log.info("Claude Code version probe gave no answer; keeping %s", known)
         return
     from .onboarding_deps import _get_db
 
