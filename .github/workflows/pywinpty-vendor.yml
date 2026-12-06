@@ -32,6 +32,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  committed:
+    name: Committed wheels
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the wheels against the README and sources.json
+        run: python3 -I backend/vendor/pywinpty/verify_wheels.py
+
   build:
     name: Build and test (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}

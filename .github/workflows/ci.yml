@@ -89,7 +89,10 @@ jobs:
         id: pip-audit
         continue-on-error: true
         run: |
-          uv --project backend export --format requirements-txt --no-hashes --no-emit-project > /tmp/backend-requirements.txt
+          # The vendored pywinpty wheels (backend/vendor/wheels) are local paths
+          # with no PyPI identity to look advisories up by; their sources are
+          # pinned and audited in backend/vendor/pywinpty. Drop them here.
+          uv --project backend export --format requirements-txt --no-hashes --no-emit-project | grep -v '^\./vendor/wheels/' > /tmp/backend-requirements.txt
           set +e
           uv --project backend run --with pip-audit pip-audit -r /tmp/backend-requirements.txt --format json --output /tmp/pip-audit.json
           rc=$?
