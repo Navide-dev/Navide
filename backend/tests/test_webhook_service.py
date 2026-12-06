@@ -46,6 +46,10 @@ class Window:
         self.sticky: set[str] = set()
         #: What reclaim answers before it goes through, per pane.
         self.settling: dict[str, list[str]] = {}
+        #: Why reclaim keeps a pane, per pane: focused, stopped and the like.
+        self.refusing: dict[str, str] = {}
+        #: Why even a forced reclaim keeps a pane: the guards on its record.
+        self.record_kept: dict[str, str] = {}
         self.calls: list[str] = []
 
     async def probe(self, workspace: str) -> bool:
@@ -80,7 +84,9 @@ class Window:
     async def reclaim(self, workspace: str, pane_id: str, *, force: bool = False) -> str | None:
         self.calls.append(f"{'force' if force else 'reclaim'} {pane_id}")
         if force:
-            return None
+            return self.record_kept.get(pane_id)
+        if pane_id in self.refusing:
+            return self.refusing[pane_id]
         if pane_id in self.awaiting:
             return "not-idle"
         if self.settling.get(pane_id):
@@ -1071,6 +1077,83 @@ class TestWatchdog:
         watched.clock.now += svc.RUN_CAP_S
         await watched.env.service.tick()
         assert watched.env.window.abort_reason == "run-timeout"
+
+
+@pytest.fixture
+async def unattended(env, monkeypatch):
+    monkeypatch.setattr(svc.guard_fail_closed, "unattended_supported", lambda: True)
+    env.store.set_unattended(env.trigger["id"], True)
+    env.trigger = {**env.trigger, "unattended": True}
+    await started_run(env)
+    launch(env, "claude", pane="p")
+    clock = Clock(env, monkeypatch)
+    run = next(iter(env.service._active.values()))
+    run["started_at"] = clock.now
+    assert run["unattended"] == 1 and env.service._guarded["p"][1] is True
+    return SimpleNamespace(env=env, clock=clock, run=run)
+
+
+def stop_detail(env, outcome: str = "approval-timeout") -> str | None:
+    return next(e for e in env.store.events(env.trigger["id"]) if e["outcome"] == outcome)["detail"]
+
+
+class TestUnattendedStop:
+    """0.2.54 Linux VM (9c6e92f4b): the prompt was answered No, the pane went
+    idle, and reclaim refused it as focused. Its claude, still started with
+    --dangerously-skip-permissions, would carry the stopped run on for
+    whoever typed into it or sent it a message."""
+
+    async def stop(self, watched) -> None:
+        watched.env.window.awaiting = {"p"}
+        await watched.env.service.tick()
+        watched.clock.now += 30 * 60
+        await watched.env.service.tick()
+
+    @pytest.mark.parametrize("refusal", ["focused", "stopped"])
+    async def test_a_pane_reclaim_keeps_is_closed(self, unattended, refusal) -> None:
+        env = unattended.env
+        env.window.refusing = {"p": refusal}
+        await self.stop(unattended)
+        reclaims = [c for c in env.window.calls if c.startswith(("reclaim", "force"))]
+        assert reclaims == ["reclaim p", "force p"]
+        assert stop_detail(env) == "1 pane(s) closed (unattended run stopped)"
+
+    async def test_a_pane_reclaimed_cleanly_is_not_forced(self, unattended) -> None:
+        await self.stop(unattended)
+        assert not any(c.startswith("force") for c in unattended.env.window.calls)
+        assert stop_detail(unattended.env) is None
+
+    async def test_the_run_cap_closes_it_too(self, unattended) -> None:
+        env = unattended.env
+        env.window.refusing = {"p": "focused"}
+        unattended.clock.now += svc.RUN_CAP_S
+        await env.service.tick()
+        assert "force p" in env.window.calls
+        assert stop_detail(env, "run-timeout") == "1 pane(s) closed (unattended run stopped)"
+
+    async def test_a_pane_its_record_keeps_is_reported(self, unattended) -> None:
+        env = unattended.env
+        env.window.refusing = {"p": "focused"}
+        env.window.record_kept = {"p": "not-resumable"}
+        await self.stop(unattended)
+        assert stop_detail(env) == "1 pane(s) not reclaimed: p not-resumable"
+
+    async def test_only_this_runs_panes_are_forced(self, unattended) -> None:
+        env = unattended.env
+        env.service._guarded["other"] = ("another-run", True)
+        env.window.refusing = {"p": "focused", "other": "focused"}
+        await self.stop(unattended)
+        assert "force p" in env.window.calls
+        assert not any(c.endswith(" other") for c in env.window.calls)
+
+    @pytest.mark.parametrize("refusal", ["focused", "stopped"])
+    async def test_an_attended_run_is_never_forced_off_its_prompt(self, watched, refusal) -> None:
+        env = watched.env
+        assert watched.run["unattended"] == 0 and env.service._guarded["p"][1] is False
+        env.window.refusing = {"p": refusal}
+        await self.stop(watched)
+        assert not any(c.startswith("force") for c in env.window.calls)
+        assert stop_detail(env) == f"1 pane(s) not reclaimed: p {refusal}"
 
 
     async def test_a_finished_run_closes_without_a_word(self, watched) -> None:
