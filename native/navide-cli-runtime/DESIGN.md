@@ -12,9 +12,11 @@ runs this crate.
 
 | Field | Meaning | Read by |
 |---|---|---|
-| `key`, `label`, `kind` | identity, display name, CLI or Agent (the ＋ menu block) | both sides |
+| `key`, `label` | identity, display name | both sides |
+| `kind` | CLI or Agent (the ＋ menu block) | renderer |
 | `order.menu`, `order.registry` | place in the renderer's agent specs and in the backend's vendor registry; unique, with gaps | both sides |
-| `launch.program`, `base_args`, `yolo_args` | the default command and the permission-bypass arguments | renderer |
+| `launch.program` | the program of the default command | both sides (the renderer, and the backend's regression guard) |
+| `launch.base_args`, `yolo_args` | the rest of the default command, and the permission-bypass arguments | renderer |
 | `launch.model`, `effort`, `efforts` | argument templates (`{}` is the value) and the closed effort vocabulary | both sides |
 | `launch.env_defaults`, `env_strip` | environment a spawn adds when unset, and home relocators it strips | backend |
 | `interrupt` | the byte(s) that interrupt the CLI in its PTY | backend |
@@ -86,7 +88,9 @@ renderer's tests run cargo.
   process and requires the same bytes, so `_declared.resume_id` is held to the
   whole corpus.
 - `agents/__tests__/mainRecording.test.ts` does the same for every renderer
-  agent spec, whole.
+  agent spec field, recording the three argument builders (`modelArgs`,
+  `effortArgs`, `resumeArgs`) by their output and other functions by a
+  placeholder.
 
 ## Tests
 

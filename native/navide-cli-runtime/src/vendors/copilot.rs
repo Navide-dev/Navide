@@ -21,13 +21,9 @@ pub static CLI: Cli = Cli {
         ..Launch::of("copilot")
     },
     resume: Resume {
-        // NOTE the `=` form. Verified against 1.0.78 `--help`: this flag is
-        // scoped to an id that already exists ("optionally specify existing
-        // session ID, task ID, ID prefix, or name"), while the
-        // create-if-missing behaviour lives on a DIFFERENT flag, --session-id
-        // ("Resume an existing session or task by ID, or set the UUID for a
-        // new session"). Whether `--resume=` still creates on a miss, as an
-        // older note said, cannot be settled without a live session.
+        // 1.0.78 `--help` documents `--resume` for a session that already
+        // exists ("optionally specify existing session ID, task ID, ID
+        // prefix, or name").
         args: Some(&["--resume={id}"]),
         parse: Some(ResumeParse {
             programs: &["copilot"],

@@ -25,7 +25,10 @@ the session id each saved command names, the instruction-file table) and
 builders by their output, other functions by a placeholder). The
 recordings are script output (first recorded at `3f38ece98`), never edited by
 hand. A new CLI changes what they record, so rerun both
-scripts and commit the result; the diff should show only your CLI:
+scripts and commit the result; the diff should show only your CLI. If your
+CLI's program is not its key, add it to `PROGRAMS` in `record_main.py` first:
+otherwise no corpus command starts with it, and the script stops for a CLI
+that can resume by id.
 
 ```bash
 uv --project backend run python backend/tests/record_main.py
@@ -59,9 +62,11 @@ NAVIDE_RECORD_MAIN=1 bun run vitest run src/renderer/src/platform/plugin-shell/a
    that way. A CLI listed in `_MIGRATED_READERS` is also checked to be a
    hidden import of the packaged app, which the whole-package collection
    already satisfies. Shipping no reader has one consequence worth knowing up
-   front: Navide cannot learn the id of a session it started, so set
-   `supports_session_resume=False` (it defaults to **True**) and leave
-   `resumeArgs` out of the frontend spec — the two sides are cross-checked.
+   front: Navide cannot learn the id of a session it started, so a CLI that
+   cannot resume by id declares `resume: Resume::NONE` in its `<key>.rs` (as
+   devin, kiro and mcode do). Both spreads then follow it: `declared()` leaves
+   `supports_session_resume` False and the frontend spec has no
+   `resumeArgs`. Do not set either by hand.
 5. Set `memory_sources` on your `SPEC`, naming the instruction file your CLI
    reads (`AGENTS.md` for most). `native_memory.py` builds its table from
    every vendor's rows, so nothing there changes. Every vendor must have sources or be
@@ -239,7 +244,8 @@ Still by hand, each failing a test when a new key is missing:
   `tests/fixtures/cli-regression/catalog.json` and `<key>.json` beside it, and
   its row in `tests/cli/vendorContracts.test.ts`;
 - `backend/tests/test_cli_vendors_registry.py` — the
-  `test_vendors_without_session_ids` set when `supports_session_resume=False`;
+  `test_vendors_without_session_ids` set when the declaration has
+  `resume: Resume::NONE`;
 - `src/renderer/src/lib/helpCliFacts.ts` — `MCP_WIRED` and `NO_LOG_READER`
   (held to the registry by `test_help_cli_facts_mirror_the_registry`);
 - `src/renderer/src/lib/submitTurnConfirm.ts` — `TURN_START_SIGNAL` (`true`
