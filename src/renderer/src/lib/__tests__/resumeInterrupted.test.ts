@@ -5,6 +5,7 @@ import {
   interruptedRestoreTargetIds,
   normalizeResumeInterruptedOnLaunch,
   turnStateForStatus,
+  turnStateToPersist,
   wasInterruptedAtLaunch,
 } from '../resumeBehavior'
 
@@ -113,5 +114,38 @@ describe('interruptedRestoreTargetIds', () => {
 
   it('returns nothing with a zero limit', () => {
     expect(interruptedRestoreTargetIds({ pending: [pane('a', true)], visibleIds: [], limit: 0 })).toEqual([])
+  })
+})
+
+describe('turnStateToPersist', () => {
+  const claude = (lastActiveAt: number, lastTurnCompleteAt: number) =>
+    ({ trustsTurnEnd: true, lastActiveAt, lastTurnCompleteAt })
+
+  it('keeps a quiet turn working: the badge read idle after 10 s of silence, no turn end came', () => {
+    // 0.2.54 F: h11/h15/h17 were mid-turn at quit with a screen that did not
+    // repaint; the badge went idle, the relaunch forgot them.
+    expect(turnStateToPersist('idle', claude(5_000, 1_000))).toBe('working')
+    expect(wasInterruptedAtLaunch({ last_turn_state: turnStateToPersist('idle', claude(5_000, 1_000))! })).toBe(true)
+  })
+
+  it('records a pane whose turn end arrived as idle, so it is not resumed', () => {
+    expect(turnStateToPersist('idle', claude(5_000, 6_000))).toBe('idle')
+    expect(turnStateToPersist('idle', claude(0, 0))).toBe('idle')
+    expect(wasInterruptedAtLaunch({ last_turn_state: turnStateToPersist('idle', claude(5_000, 6_000))! })).toBe(false)
+  })
+
+  it('leaves a CLI whose turn end is inferred from silence to its badge', () => {
+    expect(turnStateToPersist('idle', { trustsTurnEnd: false, lastActiveAt: 5_000, lastTurnCompleteAt: 1_000 })).toBe('idle')
+  })
+
+  it('still says working for a running or awaiting badge', () => {
+    expect(turnStateToPersist('running', claude(0, 0))).toBe('working')
+    expect(turnStateToPersist('awaiting', claude(1_000, 5_000))).toBe('working')
+  })
+
+  it('writes nothing for states that say nothing about a turn, clocks or not', () => {
+    for (const status of ['', 'starting', 'exited', 'error', 'stopped']) {
+      expect(turnStateToPersist(status, claude(5_000, 1_000))).toBeNull()
+    }
   })
 })

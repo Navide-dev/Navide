@@ -344,7 +344,7 @@ import {
   runWithConcurrency,
   stripPinnedSessionId,
   stripDeadOpencodeAutoFlag,
-  turnStateForStatus,
+  turnStateToPersist,
   waitUntil,
   wasInterruptedAtLaunch,
   wasLiveAtLastLaunch,
@@ -708,7 +708,13 @@ onMounted(() => {
     // lets the window unload, so `beforeunload` below is too late for a quit.
     // The setting the dialog itself just changed ("don't show again") is the
     // one this most often saves.
-    if (stage === 'saving') flushSettingsOnExit()
+    if (stage === 'saving') {
+      flushSettingsOnExit()
+      // The last turn states too, while the backend is still up: the poll
+      // writes them once a second, and a turn that started since would be
+      // missing from the next launch's interrupted list.
+      syncPaneBusy()
+    }
   })
   // Clicking a system notification focuses the originating pane.
   window.agentTeam?.onFocusPane?.((paneId) => {
@@ -2900,13 +2906,15 @@ function paneDisplayStatus(pane: ActivePane): DisplayStatus | '' {
  *  Deduped on the pair: only changes cross the wire. */
 const paneBusyReported = new Map<string, string>()
 function reportPaneBusy(paneId: string, busy: boolean, status: string): void {
+  // Ahead of the dedupe: the turn clocks it also reads move without the pair
+  // moving, and it dedupes its own writes.
+  persistPaneTurnState(paneId, status)
   const mark = `${busy}\u0000${status}`
   if (paneBusyReported.get(paneId) === mark) return
   paneBusyReported.set(paneId, mark)
   backend
     .send('agent_msg.set_busy', { pane_id: paneId, busy, status })
     .catch(() => { /* advisory only */ })
-  persistPaneTurnState(paneId, status)
 }
 
 /** Re-derive every registered pane's busy state. Polled rather than driven off
@@ -2920,8 +2928,10 @@ function syncPaneBusy(): void {
 }
 
 /** Record whether a pane is working, so a manual relaunch knows which panes it
- *  interrupted. Fed the badge word reportPaneBusy was just given, so the two
- *  never disagree. Only a real turn state is written, and only when it changes.
+ *  interrupted. Fed the badge word reportPaneBusy was just given, and for a CLI
+ *  that reports its turn end, the turn clocks too (turnStateToPersist): a turn
+ *  that went quiet is still working. Only a real turn state is written, and
+ *  only when it changes.
  *  Skipped while a restore still has the pane parked (resuming, or waiting on
  *  its continue button): its work is unfinished, and writing its idle prompt
  *  would make the next relaunch forget it. */
@@ -2932,9 +2942,16 @@ function persistPaneTurnState(paneId: string, status: string): void {
   // Another workspace's pane (detach leaves them behind): the backend would
   // create an empty project for it rather than find the record.
   if (!isLocalWorkspace(pane.workspacePath)) return
-  const state = turnStateForStatus(status)
+  const lastActiveAt = paneLastActiveAt.get(pane.id) ?? 0
+  const lastTurnCompleteAt = paneTurnCompleteAt.get(pane.id) ?? 0
+  const state = turnStateToPersist(status, {
+    trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
+    lastActiveAt,
+    lastTurnCompleteAt,
+  })
   if (!state || paneTurnStatePersisted.get(pane.id) === state) return
   paneTurnStatePersisted.set(pane.id, state)
+  diagLog(terminalPort, 'turn-state', `pane=${pane.id} state=${state} badge=${status} lastActiveAt=${lastActiveAt} lastTurnCompleteAt=${lastTurnCompleteAt}`)
   backend
     .send('project.set_pane_resume_state', {
       workspace_path: pane.workspacePath, pane_id: pane.id, last_turn_state: state,
@@ -15748,6 +15765,7 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
         deferredRestore: { saved, workspacePath, batch: coldBatch! },
         interruptedAtLaunch: wasInterruptedAtLaunch(saved) || undefined,
       }
+      diagLog(terminalPort, 'interrupted-at-launch', `pane=${saved.pane_id} interrupted=${!!placeholder.interruptedAtLaunch} last_turn_state=${saved.last_turn_state || '-'} report_pending=${!!saved.report_pending}`)
       // Register the handle now rather than on realize. `messagingName` is what
       // the @-mention menu filters on and what mirrors the pane into the
       // cross-workspace registry, so a restored-but-not-yet-opened pane was

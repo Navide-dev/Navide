@@ -17,7 +17,7 @@ describe('queued settings survive an exit', () => {
     const start = appSource.indexOf('onQuitProgress')
     expect(start).toBeGreaterThan(-1)
     const block = appSource.slice(start, start + 600)
-    expect(block).toContain("if (stage === 'saving') flushSettingsOnExit()")
+    expect(block).toMatch(/if \(stage === 'saving'\) \{\s*flushSettingsOnExit\(\)/)
   })
 
   it('flushes on the teardowns that are not a quit', () => {

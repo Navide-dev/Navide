@@ -87,6 +87,10 @@ RECOVERY_SETTLE_S = 10.0
 #: Vendors whose CLI connects to its MCP servers while it starts.
 EAGER_AGENTS = frozenset({"claude"})
 _UP_STATUSES = frozenset({"idle", "running", "awaiting"})
+#: The window's badge words for a CLI that is no longer running. Its stream
+#: closed because the process ended, not because it gave up on the server, so
+#: it is neither flagged nor reconnected (a reconnect has nothing to type into).
+_EXITED_STATUSES = frozenset({"exited", "error"})
 
 #: Presented pane id -> wall-clock time of its last accepted /plan-mcp request.
 _last_seen: dict[str, float] = {}
@@ -103,6 +107,8 @@ _open_streams: dict[str, int] = {}
 _closed_at: dict[str, float] = {}
 #: Pane ids already reported disconnected by sweep_dropped().
 _reported_dropped: set[str] = set()
+#: Pane ids whose dropped stream sweep_dropped() already logged as an exited CLI.
+_logged_exited: set[str] = set()
 #: (start, end) monotonic times of the latest loop stall past STALL_RECHECK_S.
 _last_long_stall: tuple[float, float] | None = None
 #: Pane id -> (automatic reconnects typed in, monotonic time of the last one),
@@ -128,7 +134,7 @@ def cli_started(pane_id: str) -> None:
             _cleared.append(i)
         for table in (_last_seen, _up_since, _open_streams, _closed_at, _auto_tries):
             table.pop(i, None)
-        for reported in (_reported, _reported_dropped, _gave_up):
+        for reported in (_reported, _reported_dropped, _gave_up, _logged_exited):
             reported.discard(i)
 
 
@@ -208,6 +214,8 @@ def state(pane_id: str, now: float | None = None) -> str:
         return ""
     now = time.monotonic() if now is None else now
     if last_connect(entry.pane_id) is not None:
+        if entry.display_status in _EXITED_STATUSES:
+            return ""
         return STATE_DISCONNECTED if _dropped(entry.pane_id, now) else ""
     since = _up_since.get(entry.pane_id)
     if since is None or now - since < NEVER_CONNECTED_AFTER_S:
@@ -247,11 +255,23 @@ def sweep_dropped(now: float | None = None) -> list[agent_messaging.RegisteredPa
     reconnected for take_cleared()."""
     now = time.monotonic() if now is None else now
     dropped: set[str] = set()
+    exited: set[str] = set()
     newly: list[agent_messaging.RegisteredPane] = []
     for entry in agent_messaging.list_panes():
         if not _judged(entry) or last_connect(entry.pane_id) is None:
             continue
         if not _dropped(entry.pane_id, now):
+            continue
+        if entry.display_status in _EXITED_STATUSES:
+            # Logged once, never flagged: the stream went with the process.
+            exited.add(entry.pane_id)
+            if entry.pane_id not in _logged_exited:
+                _logged_exited.add(entry.pane_id)
+                log.info(
+                    "mcp connect watch: event=pane_disconnected pane=%s name=%r cli_exited=true status=%s "
+                    "(not flagged, not reconnected)",
+                    entry.pane_id, entry.name, entry.display_status,
+                )
             continue
         dropped.add(entry.pane_id)
         if entry.offline_since is None and entry.pane_id not in _reported_dropped:
@@ -261,7 +281,7 @@ def sweep_dropped(now: float | None = None) -> list[agent_messaging.RegisteredPa
                          if t is not None)
             log.warning(
                 "mcp connect watch: event=pane_disconnected pane=%s name=%r stream_closed_s_ago=%.0f grace_s=%.0f "
-                "after_long_stall=%s",
+                "after_long_stall=%s cli_exited=false",
                 entry.pane_id, entry.name, now - closed, _grace(closed), _grace(closed) == DROPPED_AFTER_STALL_S,
             )
     _cleared.extend(
@@ -269,6 +289,7 @@ def sweep_dropped(now: float | None = None) -> list[agent_messaging.RegisteredPa
         if p not in dropped and agent_messaging.current(p) is not None and state(p, now) == ""
     )
     _reported_dropped.intersection_update(dropped)
+    _logged_exited.intersection_update(exited)
     known = {e.pane_id for e in agent_messaging.list_panes()}
     # The /plan-mcp listener may run on its own thread (own_loop): copy a
     # table before walking it, and drop with pop.
@@ -442,6 +463,7 @@ def _reset_for_test() -> None:
     _open_streams.clear()
     _closed_at.clear()
     _reported_dropped.clear()
+    _logged_exited.clear()
     _cleared.clear()
     _last_seen.clear()
     _up_since.clear()
