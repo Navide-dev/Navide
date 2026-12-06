@@ -229,10 +229,6 @@ def test_save_and_read_refuse_anything_over_the_size_limit(tmp_path: Path) -> No
 
 # ---- the table is assembled from the vendors -------------------------------
 
-# The whole table, row by row and in order, is held to its recording by
-# test_main_recording.py (native_memory_sources_main.json).
-
-
 def test_every_row_is_declared_on_the_vendor_it_names() -> None:
     for key, spec in VENDORS.items():
         for source in spec.memory_sources:

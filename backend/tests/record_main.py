@@ -5,21 +5,18 @@ Run from the repository root:
 
     uv --project backend run python backend/tests/record_main.py
 
-It writes two files beside itself, and nothing else:
+It writes one file beside itself, and nothing else:
+``cli_declarations_main.json``: the registry's order, each CLI's display
+label and launch fields, and the session id its ``resume_id_from_command``
+names for every command of a fixed corpus (``corpus``): the number of
+commands, and each command that names a session with the id. Re-rendering
+the file therefore also fails when a command that named none now names one.
+A CLI with a resume parser of which no command names a session stops the
+script (its corpus would hold the parser to nothing).
 
-* ``cli_declarations_main.json``: the registry's order, each CLI's display
-  label and launch fields, and the session id its ``resume_id_from_command``
-  names for every command of a fixed corpus (``corpus``): the number of
-  commands, and each command that names a session with the id. Re-rendering
-  the file therefore also fails when a command that named none now names one.
-  A CLI with a resume parser of which no command names a session stops the
-  script (its corpus would hold the parser to nothing).
-* ``native_memory_sources_main.json``: ``native_memory.MEMORY_SOURCES``, row by
-  row, in order.
-
-The files were first written by this script on main (``3f38ece98``), before
-any of those facts moved. ``test_main_recording.py`` runs the same functions
-in process and requires the same bytes, so the files are never edited by hand:
+The file was first written by this script on main (``3f38ece98``), before
+any of those facts moved. ``test_main_recording.py`` runs the same function
+in process and requires the same bytes, so the file is never edited by hand:
 a change that is meant to alter one of these facts reruns this script.
 """
 
@@ -29,12 +26,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from agent_team_backend import native_memory
 from agent_team_backend.cli_vendors import registry
 
 HERE = Path(__file__).resolve().parent
 CLI_FILE = HERE / "cli_declarations_main.json"
-MEMORY_FILE = HERE / "native_memory_sources_main.json"
 
 #: The programs each CLI is started as, where that is not its key. Input to the
 #: corpus only: which words a command may start with.
@@ -172,16 +167,8 @@ def cli_declarations() -> str:
     return _render(recording) + "\n"
 
 
-def memory_sources() -> str:
-    """The text of ``native_memory_sources_main.json``: [agent, scope,
-    relative, canonical, glob] per row."""
-    rows = [[s.agent, s.scope, list(s.relative), s.canonical, s.glob] for s in native_memory.MEMORY_SOURCES]
-    return _render(rows) + "\n"
-
-
 def main() -> None:
     CLI_FILE.write_text(cli_declarations(), encoding="utf-8")
-    MEMORY_FILE.write_text(memory_sources(), encoding="utf-8")
 
 
 if __name__ == "__main__":

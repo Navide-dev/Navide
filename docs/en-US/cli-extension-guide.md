@@ -105,9 +105,9 @@ declaration says how):
    `NAVIDE_DECLARATIONS_WRITE=1 cargo test --offline --manifest-path native/navide-cli-runtime/Cargo.toml --test checked_in`.
    Run without the variable (plain `cargo test`), that test fails when either
    copy is not what the source writes.
-3. The two recordings, rerun by their scripts (see
-   [Adding a CLI vendor](../adding-a-cli-vendor.md#declaration)): they record
-   every registered CLI, so a new one is a new entry in each.
+3. The recording, rerun by its script (see
+   [Adding a CLI vendor](../adding-a-cli-vendor.md#declaration)): it records
+   every registered CLI, so a new one is a new entry in it.
 
 No shared file is edited for that: not `registry.py`, not `agents/index.ts`.
 A declared CLI with no vendor file on a side is registered there from its
@@ -146,17 +146,16 @@ integrated (a log reader module, an install entry, the hand-kept test lists):
 [Adding a CLI vendor](../adding-a-cli-vendor.md) has that list. Those are the
 tests' requirements for a fully supported CLI, not registration.
 
-What the specs held before the declarations is pinned by recordings made at
-`3f38ece98` by script (`backend/tests/record_main.py`,
-`agents/__tests__/mainRecording.test.ts`): every label, launch field and
-registry position, the session id each hand-written parser read out of 19,102
-commands per CLI (28,650 for cursor, which has two program names), the
-instruction-file table, and every agent spec field, with the three argument
-builders (`modelArgs`, `effortArgs`, `resumeArgs`) recorded by their output
-and other functions by a placeholder. A declaration cannot drift from the
-recordings without a test saying so. The one resume-id reader of
-the declarations is the backend's (`_declared.resume_id`), held to the whole
-corpus by `test_main_recording.py`.
+What the backend specs held before the declarations is pinned by a recording
+made at `3f38ece98` by script (`backend/tests/record_main.py`): every label,
+launch field and registry position, and the session id each hand-written
+parser read out of 19,102 commands per CLI (28,650 for cursor, which has two
+program names). A declaration cannot drift from the recording without a test
+saying so. The one resume-id reader of the declarations is the backend's
+(`_declared.resume_id`), held to the whole corpus by `test_main_recording.py`.
+The renderer's agent specs are not recorded: `tests/cli/vendorContracts.test.ts`
+holds each CLI's command, permission flag, model, effort and resume arguments
+to a hand-written table.
 
 Account switching (added 2026-09-21) is declared the same way: an
 `AccountSwitchSpec` on the vendor spec names the credential pool, the switch

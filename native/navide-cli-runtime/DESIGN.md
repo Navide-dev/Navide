@@ -72,13 +72,13 @@ The JSON is checked in twice:
 rewrites both; it is the one way to write them. Neither the backend's nor the
 renderer's tests run cargo.
 
-## How it is held to the recordings
+## How it is held to the recording
 
 - `backend/tests/record_main.py` recorded, at `3f38ece98`, every label, the
   registry order, each CLI's launch fields, and the session id each CLI's
   hand-written parser read out of a fixed corpus of saved commands (19,102
   per CLI, 28,650 for cursor, which has two program names), into
-  `backend/tests/cli_declarations_main.json`, plus the instruction-file table.
+  `backend/tests/cli_declarations_main.json`.
   The corpus spells each flag with every separator the declarations
   distinguish (`flag value`, `flag=value`, `flag = value`, `flag =value`,
   `flag==value`, `flag= value`) and with quoted values that carry outer
@@ -86,10 +86,6 @@ renderer's tests run cargo.
   session in the corpus. `test_main_recording.py` re-renders the recording in
   process and requires the same bytes, so `_declared.resume_id` is held to the
   whole corpus.
-- `agents/__tests__/mainRecording.test.ts` does the same for every renderer
-  agent spec field, recording the three argument builders (`modelArgs`,
-  `effortArgs`, `resumeArgs`) by their output and other functions by a
-  placeholder.
 
 ## Tests
 

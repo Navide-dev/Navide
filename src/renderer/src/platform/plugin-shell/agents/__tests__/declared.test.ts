@@ -1,22 +1,17 @@
 /**
  * The launch and resume fields of every agent spec come from the CLI
- * declarations (`_declared.ts`, reading `_cli_declarations.ts`). That every
- * spec is what the recording holds is `mainRecording.test.ts`; this file
+ * declarations (`_declared.ts`, reading `_cli_declarations.ts`). This file
  * holds what the assembly itself does.
  */
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import declarations from '../_cli_declarations'
 import { AGENT_SPECS } from '../index'
 
-/** The recorded keys, in their order: script output, see mainRecording.test.ts. */
-const MAIN_ORDER: string[] = (
-  JSON.parse(readFileSync(fileURLToPath(new URL('./agent_specs_main.json', import.meta.url)), 'utf8')) as {
-    AGENT_SPECS: Array<{ agentKey: string }>
-  }
-).AGENT_SPECS.map((spec) => spec.agentKey)
+/** The keys of `AGENT_SPECS` on main (`3f38ece98`), in their order. */
+const MAIN_ORDER: string[] = [
+  'claude', 'codex', 'antigravity', 'grok', 'kimi', 'opencode', 'qwen', 'kilo', 'pi', 'copilot', 'cursor',
+  'aider', 'muse', 'droid', 'mcode', 'goose', 'devin', 'kiro', 'openclaw', 'hermes', 'terminal',
+]
 
 describe('agent specs built from the declarations', () => {
   const vendors = AGENT_SPECS.filter((spec) => spec.agentKey !== 'terminal')

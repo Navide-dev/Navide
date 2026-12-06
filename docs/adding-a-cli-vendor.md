@@ -18,21 +18,17 @@ and regenerate the two checked-in copies of the declarations
 ["Exactly which files a new CLI needs"](en-US/cli-extension-guide.md#exactly-which-files-a-new-cli-needs)
 has the steps.
 
-Two tests hold every registered CLI to a recording:
-`backend/tests/test_main_recording.py` (labels, registry order, launch fields,
-the session id each saved command names, the instruction-file table) and
-`agents/__tests__/mainRecording.test.ts` (every agent spec field; the argument
-builders by their output, other functions by a placeholder). The
-recordings are script output (first recorded at `3f38ece98`), never edited by
-hand. A new CLI changes what they record, so rerun both
-scripts and commit the result; the diff should show only your CLI. If your
-CLI's program is not its key, add it to `PROGRAMS` in `record_main.py` first:
-otherwise no corpus command starts with it, and the script stops for a CLI
-that can resume by id.
+`backend/tests/test_main_recording.py` holds every registered CLI to a
+recording (labels, registry order, launch fields, the session id each saved
+command names). The recording is script output (first recorded at
+`3f38ece98`), never edited by hand. A new CLI changes what it records, so
+rerun the script and commit the result; the diff should show only your CLI.
+If your CLI's program is not its key, add it to `PROGRAMS` in
+`record_main.py` first: otherwise no corpus command starts with it, and the
+script stops for a CLI that can resume by id.
 
 ```bash
 uv --project backend run python backend/tests/record_main.py
-NAVIDE_RECORD_MAIN=1 bun run vitest run src/renderer/src/platform/plugin-shell/agents/__tests__/mainRecording.test.ts
 ```
 
 ## Backend
