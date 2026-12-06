@@ -1,0 +1,475 @@
+{
+ "vendor": "qwen",
+ "file": "qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+ "sidecars": {},
+ "as_written": [],
+ "python_reads": [
+  "turns"
+ ],
+ "images": "data/rich-images",
+ "steps": [
+  {
+   "mode": "write",
+   "text": "{\"uuid\": \"u1\", \"parentUuid\": \"\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:01.000Z\", \"type\": \"user\", \"provenance\": \"real_user\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"text\": \"what is this\"}, {\"inlineData\": {\"mimeType\": \"image/png\", \"data\": \"iVBORw0KGgowMDAwMDAwMA==\"}}, {\"inlineData\": {\"mimeType\": \"text/plain\", \"data\": \"aGk=\"}}, {\"inlineData\": {\"mimeType\": \"IMAGE/PNG\", \"data\": \"iVBORw0KGgowMDAwMDAwMA==\"}}, {\"inlineData\": {\"mimeType\": \"image/png\", \"data\": \"not base64\"}}, {\"inlineData\": {\"mimeType\": \"image/tiff\", \"data\": \"iVBORw0KGgowMDAwMDAwMA==\"}}]}}\n{\"uuid\": \"a1\", \"parentUuid\": \"u1\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:02.000Z\", \"type\": \"assistant\", \"provenance\": \"assistant_output\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"model\", \"parts\": [{\"text\": \"Let me look.\"}, {\"functionCall\": {\"id\": \"c1\", \"name\": \"run_shell_command\", \"args\": {\"command\": \"ls\", \"path\": \"/tmp/é\", \"n\": [1, 2.5, null], \"deep\": {}}}}, {\"functionCall\": {\"id\": \"c2\", \"name\": \"no_args\"}}, {\"functionCall\": {\"id\": 7, \"name\": \"long_text\", \"args\": \"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}}]}}\n{\"uuid\": \"t0\", \"parentUuid\": \"a1\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:03.000Z\", \"type\": \"tool_result\", \"provenance\": \"tool_result\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"text\": \"not a response\"}]}}\n{\"uuid\": \"t1\", \"parentUuid\": \"t0\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:04.000Z\", \"type\": \"tool_result\", \"provenance\": \"tool_result\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"functionResponse\": {\"id\": \"c-t1-0\", \"name\": \"tool\", \"response\": {\"output\": \"a.py\"}}}, {\"functionResponse\": {\"id\": \"c-t1-1\", \"name\": \"tool\", \"response\": {\"output\": {\"files\": [\"é\", 1.0]}}}}, {\"functionResponse\": {\"id\": \"c-t1-2\", \"name\": \"tool\"}}, {\"functionResponse\": {\"id\": \"c-t1-3\", \"name\": \"tool\", \"response\": {\"other\": 1}}}]}, \"toolCallResult\": {\"callId\": \"c-t1-0\", \"status\": \"success\"}}\n{\"uuid\": \"t2\", \"parentUuid\": \"t1\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:05.000Z\", \"type\": \"tool_result\", \"provenance\": \"tool_result\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"functionResponse\": {\"id\": \"c-t2-0\", \"name\": \"tool\", \"response\": {\"error\": \"no such file\"}}}]}, \"toolCallResult\": {\"callId\": \"c-t2-0\", \"status\": \"error\"}}\n",
+   "mtime": 1792000000,
+   "now": 1792000001,
+   "expect": {
+    "usage": {
+     "events": [],
+     "checkpoint": {
+      "kind": "jsonl",
+      "offset": 6676,
+      "anchor": "c1010c81f1562a96",
+      "recent_keys": []
+     }
+    },
+    "activity": [
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:1",
+      "timestamp": "2026-10-20T10:00:01.000Z",
+      "detail": "user",
+      "text": "what is this",
+      "entries": [
+       {
+        "kind": "prompt",
+        "text": "what is this"
+       },
+       {
+        "kind": "image",
+        "label": "[Image #1]",
+        "path": "<root>/data/rich-images/c0295895294e8c09163174d7fc01ded672a5a386e212c86c6b784d55b995990a.png"
+       },
+       {
+        "kind": "image",
+        "label": "[Image #2]"
+       },
+       {
+        "kind": "image",
+        "label": "[Image #3]"
+       }
+      ],
+      "full": "what is this"
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:2",
+      "timestamp": "2026-10-20T10:00:02.000Z",
+      "detail": "assistant",
+      "text": "",
+      "entries": [
+       {
+        "kind": "text",
+        "text": "Let me look."
+       },
+       {
+        "kind": "tool_call",
+        "id": "c1",
+        "name": "run_shell_command",
+        "input": "{\n  \"command\": \"ls\",\n  \"path\": \"/tmp/é\",\n  \"n\": [\n    1,\n    2.5,\n    null\n  ],\n  \"deep\": {}\n}"
+       },
+       {
+        "kind": "tool_call",
+        "id": "c2",
+        "name": "no_args",
+        "input": "null"
+       },
+       {
+        "kind": "tool_call",
+        "id": "7",
+        "name": "long_text",
+        "input": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "truncated": true
+       }
+      ]
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:4",
+      "timestamp": "2026-10-20T10:00:04.000Z",
+      "detail": "tool_result",
+      "text": "",
+      "entries": [
+       {
+        "kind": "tool_result",
+        "id": "c-t1-0",
+        "output": "a.py"
+       },
+       {
+        "kind": "tool_result",
+        "id": "c-t1-1",
+        "output": "{\"files\": [\"é\", 1.0]}"
+       },
+       {
+        "kind": "tool_result",
+        "id": "c-t1-2",
+        "output": ""
+       },
+       {
+        "kind": "tool_result",
+        "id": "c-t1-3",
+        "output": ""
+       }
+      ]
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:5",
+      "timestamp": "2026-10-20T10:00:05.000Z",
+      "detail": "tool_result",
+      "text": "",
+      "entries": [
+       {
+        "kind": "tool_result",
+        "id": "c-t2-0",
+        "output": "no such file",
+        "is_error": true
+       }
+      ]
+     }
+    ],
+    "bag": [
+     "act_hw::5",
+     "qwen_text::Let me look.",
+     "qwen_turn::{\"idx\": 0, \"flushed\": false, \"ts\": \"2026-10-20T10:00:02.000Z\"}"
+    ]
+   }
+  },
+  {
+   "mode": "append",
+   "text": "{\"uuid\": \"t3\", \"parentUuid\": \"t2\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:06.000Z\", \"type\": \"tool_result\", \"provenance\": \"tool_result\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"functionResponse\": {\"id\": \"c-t3-0\", \"name\": \"tool\", \"response\": {\"error\": null, \"output\": \"x\"}}}, {\"functionResponse\": {\"id\": \"c-t3-1\", \"name\": \"tool\", \"response\": {\"error\": {\"code\": 2}}}}]}, \"toolCallResult\": {\"callId\": \"c-t3-0\", \"status\": \"success\"}}\n{\"uuid\": \"t4\", \"parentUuid\": \"t3\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:07.000Z\", \"type\": \"tool_result\", \"provenance\": \"tool_result\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"functionResponse\": {\"id\": \"c-t4-0\", \"name\": \"tool\", \"response\": {\"output\": \"ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\"}}}]}, \"toolCallResult\": {\"callId\": \"c-t4-0\", \"status\": \"success\"}}\n{\"uuid\": \"a2\", \"parentUuid\": \"t4\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:08.000Z\", \"type\": \"assistant\", \"provenance\": \"assistant_output\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"model\", \"parts\": [{\"text\": \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"}]}}\n{\"uuid\": \"a3\", \"parentUuid\": \"a2\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:09.000Z\", \"type\": \"assistant\", \"provenance\": \"assistant_output\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"model\": \"qwen3-coder-plus\", \"message\": {\"role\": \"model\", \"parts\": [{\"text\": \"One file.\"}]}, \"usageMetadata\": {\"promptTokenCount\": 900, \"candidatesTokenCount\": 20, \"cachedContentTokenCount\": 100, \"thoughtsTokenCount\": 0, \"totalTokenCount\": 920}, \"contextWindowSize\": 1000000}\n{\"uuid\": \"u2\", \"parentUuid\": \"a3\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:10.000Z\", \"type\": \"user\", \"provenance\": \"real_user\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"text\": \"again\"}, {\"inlineData\": {\"mimeType\": \"image/png\", \"data\": \"iVBORw0KGgowMDAwMDAwMA==\"}}]}}\n{\"uuid\": \"u3\", \"parentUuid\": \"u2\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:11.000Z\", \"type\": \"user\", \"provenance\": \"real_user\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"text\": \"<wrapped>\"}, {\"inlineData\": {\"mimeType\": \"image/jpeg\", \"data\": \"iVBORw0KGgowMDAwMDAwMA==\"}}]}}\n",
+   "mtime": 1792000002,
+   "now": 1792000003,
+   "expect": {
+    "usage": {
+     "events": [
+      {
+       "vendor": "qwen",
+       "input_tokens": 900,
+       "output_tokens": 20,
+       "cwd": "/Users/me/proj",
+       "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+       "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+       "dedup_key": "a3",
+       "timestamp": "2026-10-20T10:00:09.000Z",
+       "model": "qwen3-coder-plus",
+       "checkpoint": {
+        "kind": "jsonl",
+        "offset": 20584,
+        "anchor": "3e949e9ddb75ecad",
+        "recent_keys": [
+         "a3"
+        ]
+       },
+       "raw": {},
+       "cache_read_tokens": 100,
+       "cache_creation_tokens": 0,
+       "cli_version": "0.25.3"
+      }
+     ],
+     "checkpoint": {
+      "kind": "jsonl",
+      "offset": 21343,
+      "anchor": "3e949e9ddb75ecad",
+      "recent_keys": [
+       "a3"
+      ]
+     }
+    },
+    "activity": [
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:6",
+      "timestamp": "2026-10-20T10:00:06.000Z",
+      "detail": "tool_result",
+      "text": "",
+      "entries": [
+       {
+        "kind": "tool_result",
+        "id": "c-t3-0",
+        "output": "",
+        "is_error": true
+       },
+       {
+        "kind": "tool_result",
+        "id": "c-t3-1",
+        "output": "{\"code\": 2}",
+        "is_error": true
+       }
+      ]
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:7",
+      "timestamp": "2026-10-20T10:00:07.000Z",
+      "detail": "tool_result",
+      "text": "",
+      "entries": [
+       {
+        "kind": "tool_result",
+        "id": "c-t4-0",
+        "output": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+        "truncated": true
+       }
+      ]
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:8",
+      "timestamp": "2026-10-20T10:00:08.000Z",
+      "detail": "assistant",
+      "text": "",
+      "entries": [
+       {
+        "kind": "text",
+        "text": "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n…\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+       }
+      ]
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:9",
+      "timestamp": "2026-10-20T10:00:09.000Z",
+      "detail": "assistant",
+      "text": "",
+      "entries": [
+       {
+        "kind": "text",
+        "text": "One file."
+       }
+      ]
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "turn_complete",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "turn:0",
+      "timestamp": "2026-10-20T10:00:09.000Z",
+      "detail": "boundary",
+      "text": "One file.",
+      "entries": []
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:10",
+      "timestamp": "2026-10-20T10:00:10.000Z",
+      "detail": "user",
+      "text": "again",
+      "entries": [
+       {
+        "kind": "prompt",
+        "text": "again"
+       },
+       {
+        "kind": "image",
+        "label": "[Image #1]",
+        "path": "<root>/data/rich-images/c0295895294e8c09163174d7fc01ded672a5a386e212c86c6b784d55b995990a.png"
+       }
+      ],
+      "full": "again"
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "turn_complete",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "turn:1",
+      "timestamp": "2026-10-20T10:00:10.000Z",
+      "detail": "boundary",
+      "text": "",
+      "entries": []
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:11",
+      "timestamp": "2026-10-20T10:00:11.000Z",
+      "detail": "user",
+      "text": "",
+      "entries": [
+       {
+        "kind": "image",
+        "label": "[Image #1]",
+        "path": "<root>/data/rich-images/c0295895294e8c09163174d7fc01ded672a5a386e212c86c6b784d55b995990a.jpg"
+       }
+      ]
+     }
+    ],
+    "bag": [
+     "act_hw::11",
+     "qwen_turn::{\"idx\": 2, \"flushed\": false, \"ts\": \"2026-10-20T10:00:11.000Z\"}"
+    ]
+   }
+  },
+  {
+   "mode": "append",
+   "text": "{\"uuid\": \"t5\", \"parentUuid\": \"u3\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:12.000Z\", \"type\": \"tool_result\", \"provenance\": \"tool_result\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"functionResponse\": {\"id\": \"c-t5-0\", \"name\": \"tool\", \"response\": {\"output\": \"Background agent launched successfully.\\ntask_id: rev-7 (internal ID)\\nworking\"}}}, {\"functionResponse\": {\"id\": \"c-t5-1\", \"name\": \"tool\", \"response\": {\"output\": \"Background shell started.\\nid: bg_4c21\\npid: 4242\"}}}, {\"functionResponse\": {\"id\": \"c-t5-2\", \"name\": \"tool\", \"response\": {\"output\": \"Background shell started. is just file text\"}}}]}, \"toolCallResult\": {\"callId\": \"c-t5-0\", \"status\": \"success\"}}\n",
+   "mtime": 1792000002,
+   "now": 1792000004,
+   "expect": {
+    "usage": {
+     "events": [],
+     "checkpoint": {
+      "kind": "jsonl",
+      "offset": 22114,
+      "anchor": "623fa61abf63e471",
+      "recent_keys": [
+       "a3"
+      ]
+     }
+    },
+    "activity": [
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:12",
+      "timestamp": "2026-10-20T10:00:12.000Z",
+      "detail": "tool_result",
+      "text": "",
+      "entries": [
+       {
+        "kind": "tool_result",
+        "id": "c-t5-0",
+        "output": "Background agent launched successfully.\ntask_id: rev-7 (internal ID)\nworking"
+       },
+       {
+        "kind": "tool_result",
+        "id": "c-t5-1",
+        "output": "Background shell started.\nid: bg_4c21\npid: 4242"
+       },
+       {
+        "kind": "tool_result",
+        "id": "c-t5-2",
+        "output": "Background shell started. is just file text"
+       }
+      ]
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "bg:12",
+      "timestamp": "2026-10-20T10:00:12.000Z",
+      "detail": "background:start",
+      "text": "rev-7\nbg_4c21",
+      "entries": []
+     }
+    ],
+    "bag": [
+     "act_hw::12",
+     "qwen_turn::{\"idx\": 2, \"flushed\": false, \"ts\": \"2026-10-20T10:00:11.000Z\"}"
+    ]
+   }
+  },
+  {
+   "mode": "append",
+   "text": "",
+   "mtime": 1792000002,
+   "now": 1792000020,
+   "expect": {
+    "usage": {
+     "events": [],
+     "checkpoint": {
+      "kind": "jsonl",
+      "offset": 22114,
+      "anchor": "623fa61abf63e471",
+      "recent_keys": [
+       "a3"
+      ]
+     }
+    },
+    "activity": [
+     {
+      "vendor": "qwen",
+      "event_type": "turn_complete",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "turn:2",
+      "timestamp": "2026-10-20T10:00:11.000Z",
+      "detail": "idle",
+      "text": "",
+      "entries": []
+     }
+    ],
+    "bag": [
+     "act_hw::12",
+     "qwen_turn::{\"idx\": 2, \"flushed\": true, \"ts\": \"2026-10-20T10:00:11.000Z\"}"
+    ]
+   }
+  }
+ ],
+ "turns": [
+  {
+   "turn_index": 1,
+   "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+   "started_at": "2026-10-20T10:00:01.000Z",
+   "ended_at": "2026-10-20T10:00:09.000Z",
+   "prompt_excerpt": "what is this",
+   "input": 900,
+   "cache_read": 0,
+   "cache_creation": 0,
+   "output": 20,
+   "calls": [
+    {
+     "ts": "2026-10-20T10:00:09.000Z",
+     "model": "qwen3-coder-plus",
+     "input": 900,
+     "cache_read": 0,
+     "cache_creation": 0,
+     "output": 20,
+     "cli_version": ""
+    }
+   ],
+   "model_calls": null,
+   "cli_version": ""
+  }
+ ]
+}
