@@ -551,8 +551,7 @@ jobs:
         run: cargo test --locked --manifest-path native/navide-stt/Cargo.toml
 
   # The CLI declarations crate. Its tests hold the two checked-in copies of the
-  # declarations and the resume-id reader to its source, so the backend and
-  # frontend jobs build no Rust.
+  # declarations to its source, so the backend and frontend jobs build no Rust.
   cli-runtime:
     name: CLI declarations crate
     needs: changes
