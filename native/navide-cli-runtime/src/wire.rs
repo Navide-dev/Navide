@@ -368,12 +368,12 @@ pub fn serve_with(input: impl BufRead, output: impl Write + Send + 'static, work
                 break;
             }
         }
-        if line.iter().all(u8::is_ascii_whitespace) {
-            continue;
-        }
+        // The cap first: a line past it is refused even when it is blank.
         let parsed = if line.len() > HELD_MAX_BYTES {
             let error = format!("bad request: the line is longer than the runtime's {} MiB read cap", HELD_MAX_BYTES >> 20);
             Err(json!({"id": null, "ok": false, "kind": "request", "error": error}))
+        } else if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
         } else {
             parse_request(&line)
         };
@@ -666,9 +666,10 @@ mod tests {
         assert_eq!(answers.len(), 5);
     }
 
-    /// The crate review's Blocker 2: a request line past the read cap is never
-    /// held whole. It is refused as a bad request, the rest of it is skipped,
-    /// and the next line is served.
+    /// The crate review's Blocker 2: a request line past the read cap is
+    /// refused as a bad request, the rest of it is skipped, and the next line
+    /// is served. That it is never held whole is measured in
+    /// `tests/bounded_reads.rs`.
     #[test]
     fn a_request_line_past_the_read_cap_is_refused_and_the_next_one_is_served() {
         fn handler(_: &mut Observers, req: Request) -> Result<Value, Failure> {

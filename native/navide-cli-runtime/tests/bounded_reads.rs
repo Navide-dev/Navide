@@ -4,14 +4,23 @@
 //! fold's state, whatever the file's size.
 //!
 //! Measured with a counting allocator (this test binary's own): the most
-//! bytes live at once during each call, above what was live before it.
-use navide_cli_runtime::observe::{ActivityState, Observer};
+//! bytes live at once during each call, above what was live before it. The
+//! count is the whole process's, so the tests here take turns.
+use navide_cli_runtime::observe::{ActivityState, Observer, HELD_MAX_BYTES};
 use navide_cli_runtime::vendors::qwen;
-use serde_json::Map;
+use navide_cli_runtime::wire;
+use serde_json::{Map, Value};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 struct Counting;
 
@@ -95,6 +104,7 @@ const BOUND: usize = 4 * MIB;
 
 #[test]
 fn a_large_file_is_read_a_line_at_a_time() {
+    let _alone = alone();
     let dir = dir();
     let pad = "x".repeat(1000);
     // A Qwen Code chat none of whose records is usage, activity or a turn,
@@ -128,4 +138,43 @@ fn a_large_file_is_read_a_line_at_a_time() {
 
     let over: Vec<_> = peaks.iter().filter(|(_, peak)| *peak > BOUND).collect();
     assert!(over.is_empty(), "held more than {} MiB at once: {over:?}", BOUND / MIB);
+}
+
+/// What the process wrote, read back after `serve_with` has finished.
+#[derive(Clone, Default)]
+struct Shared(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Shared {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A request line is bounded as a transcript line is: one of four times the
+/// cap (streamed, never built here) is read at most one byte past the cap,
+/// then refused, its rest skipped, and the next line served. The line is
+/// all spaces, so the refusal also shows the cap is checked before the
+/// blank-line skip.
+#[test]
+fn a_request_line_past_the_cap_is_never_held_whole() {
+    let _alone = alone();
+    let long = std::io::repeat(b' ').take(4 * HELD_MAX_BYTES as u64);
+    let input = std::io::BufReader::new(long.chain(&b"\n{\"id\":2,\"op\":\"ping\"}\n"[..]));
+    let out = Shared::default();
+    let (peak, served) = peak_of(|| wire::serve_with(input, out.clone(), 1, wire::ANSWER_MAX_BYTES, wire::handle));
+    served.unwrap();
+    // The line read up to the cap and one byte: a `Vec` that doubles holds at
+    // most twice that. Reading the whole line would hold four times the cap.
+    let bound = 3 * HELD_MAX_BYTES;
+    eprintln!("request line: peak {:.2} MiB over a {} MiB line", peak as f64 / MIB as f64, 4 * HELD_MAX_BYTES / MIB);
+    assert!(peak < bound, "held {peak} bytes at once, more than {bound}");
+    let bytes = out.0.lock().unwrap().clone();
+    let answers: Vec<Value> = String::from_utf8(bytes).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    assert_eq!((answers[0]["id"].clone(), answers[0]["kind"].clone()), (Value::Null, Value::from("request")), "{}", answers[0]);
+    assert_eq!((answers[1]["id"].clone(), answers[1]["ok"].clone()), (Value::from(2), Value::from(true)), "{}", answers[1]);
 }

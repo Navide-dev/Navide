@@ -13,7 +13,9 @@ counts at the end, and fails when a call fell back on a fault (a process that
 died or stalled, an error answer), when a call declined a store (no
 declaration on this build declines one), or when the runtime answered none of
 the calls of a CLI the built process says it observes (its ``observes``
-answer, asked of the binary directly).
+answer, asked of the binary directly), so a selection whose every call of
+such a CLI is one the declaration hands to Python fails too: a selection run
+with this plugin must include a call the runtime answers.
 
 The runtime is built from the checkout's source first
 (``tests/cli_runtime_build.py``); a run that cannot build it is an error, not
@@ -62,9 +64,25 @@ def pytest_configure(config: pytest.Config) -> None:
     except (pytest.skip.Exception, pytest.fail.Exception) as stopped:
         # A suite run with the switch on and nothing to switch to proves nothing.
         raise pytest.UsageError(f"cli_runtime_on needs navide-cli-runtime built from source: {stopped}") from None
-    asked = subprocess.run([str(exe), "serve"], input='{"id": 1, "op": "observes"}\n', capture_output=True,
-                           text=True, timeout=60, check=True)
-    OBSERVED.update(key for key in json.loads(asked.stdout)["result"] if key != cli_runtime.RUNTIME_KEY)
+    # A process that fails, stalls or prints something else is a setup error,
+    # as a failed build is.
+    try:
+        asked = subprocess.run([str(exe), "serve"], input='{"id": 1, "op": "observes"}\n', capture_output=True,
+                               text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as failed:
+        raise pytest.UsageError(f"cli_runtime_on: navide-cli-runtime's handshake did not run: {failed}") from None
+    observes = None
+    if asked.returncode == 0:
+        try:
+            observes = json.loads(asked.stdout)["result"]
+        except (ValueError, LookupError, TypeError):
+            pass
+    if not isinstance(observes, dict):
+        raise pytest.UsageError(
+            f"cli_runtime_on: navide-cli-runtime did not answer its handshake: exit status {asked.returncode}, "
+            f"stdout {asked.stdout[:400]!r}, stderr {asked.stderr[-400:]!r}"
+        )
+    OBSERVED.update(key for key in observes if key != cli_runtime.RUNTIME_KEY)
     seen: set[type] = set()
     for spec in VENDORS.values():
         if spec.make_log_reader is None:
@@ -86,7 +104,10 @@ def unexpected(calls: dict[str, dict[str, int]]) -> list[str]:
         if counts["unsupported"] and vendor not in EXPECTED_UNSUPPORTED:
             problems.append(f"{vendor}: {counts['unsupported']} call(s) declined a store, which no declaration expects")
         if vendor in OBSERVED and not counts["rust"] and any(counts.values()):
-            problems.append(f"{vendor}: the runtime answered none of its {sum(counts.values())} call(s)")
+            problems.append(
+                f"{vendor}: the runtime answered none of the CLI's {sum(counts.values())} call(s); a selection run "
+                "with this plugin must include a call the runtime answers"
+            )
     return problems
 
 
