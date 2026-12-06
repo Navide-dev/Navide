@@ -89,6 +89,8 @@ jobs:
         id: pip-audit
         continue-on-error: true
         run: |
+          # A failed export must fail this step, not hand pip-audit a short list.
+          set -o pipefail
           # The vendored pywinpty wheels (backend/vendor/wheels) are local paths
           # with no PyPI identity to look advisories up by; their sources are
           # pinned and audited in backend/vendor/pywinpty. Drop them here.
@@ -128,6 +130,10 @@ jobs:
               if req.marker is None or req.marker.evaluate(env):
                   print(f"{req.name}{req.specifier}")
           PY
+          # The vendored pywinpty wheel was dropped from the list above (a local
+          # path has no PyPI identity). It is pywinpty 3.1.0's source with
+          # handle-leak patches, so audit it under that upstream version.
+          echo "pywinpty==3.1.0" >> /tmp/backend-requirements-win-arm64.txt
           grep -c . /tmp/backend-requirements-win-arm64.txt
           grep '^cryptography==' /tmp/backend-requirements-win-arm64.txt
           uv --project backend run --with pip-audit pip-audit --no-deps --disable-pip -r /tmp/backend-requirements-win-arm64.txt

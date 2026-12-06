@@ -17,6 +17,7 @@ from __future__ import annotations
 import collections
 import gc
 import os
+import platform
 import subprocess
 import sys
 import textwrap
@@ -24,7 +25,17 @@ import time
 
 import pytest
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="ConPTY is Windows-only")
+#: Where backend/pyproject.toml installs the vendored wheel. Anywhere else the
+#: PyPI wheel, leaks included, is installed, and these tests would only fail.
+VENDORED = (
+    sys.platform == "win32"
+    and sys.version_info[:2] == (3, 12)
+    and platform.machine().upper() in ("AMD64", "ARM64")
+)
+
+pytestmark = pytest.mark.skipif(
+    not VENDORED, reason="the vendored pywinpty wheel is for CPython 3.12 on Windows x64/arm64"
+)
 
 if sys.platform == "win32":
     import ctypes

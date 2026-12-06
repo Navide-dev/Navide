@@ -67,6 +67,11 @@ The build is byte-reproducible on the same runner image: `build.py` links with
 the committed wheel to match its fresh build (`verify_wheels.py --built`), which
 ties the committed binaries to the sources and patches in the same commit.
 
+Reproducible means the same toolchain, though. When the GitHub runner image or
+its MSVC changes, the extension module changes with it and that check goes red
+without anything here having changed: rebuild the wheels from the workflow's
+artifacts and commit them again (see Updating).
+
 ## Committed wheels
 
 Built by `pywinpty vendor build` run 47688353172 (at commit cb169fc0e),

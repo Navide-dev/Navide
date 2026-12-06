@@ -12,7 +12,7 @@ All notable released changes to Navide will be documented in this file. The form
   - An automatic switch no longer gives up when a pane starts working just before the switch: it waits for that pane, as it already did before asking.
   - A pane stopped by its usage limit counts as finished, so it no longer looks busy while it waits.
   - A switch an agent or a chat asked for is recorded as done once it happens, with the account names, instead of staying "queued".
-- Windows (0.2.55): opening and closing panes no longer leaves system handles behind in Navide's background process. Each pane used to leave six, so a long session kept growing in memory, and every new pane also replaced the background process's standard input and output. Navide now ships its own build of the terminal library (pywinpty 3.1.0 with these fixes) for 64-bit Windows on x64 and Arm.
+- Windows (0.2.55): opening and closing many panes no longer makes Navide's background process slowly use more memory over a long session.
 
 ## [0.2.54] — 2026-12-06
 

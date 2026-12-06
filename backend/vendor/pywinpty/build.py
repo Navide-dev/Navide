@@ -53,14 +53,14 @@ def run(*cmd: str, cwd: Path | None = None, env: dict[str, str] | None = None) -
 
 
 def reproducible_env(work: Path) -> dict[str, str]:
-    """The build environment: no winpty-agent, and inputs that make the
+    """The build environment: no winpty-agent or nuget, and inputs that make the
     extension module byte-reproducible on a machine with the same toolchain,
     so a committed wheel can be checked against a fresh build of its sources.
 
     `/Brepro` drops the MSVC linker's timestamps; the path remaps take the
     build and cargo directories out of the binary.
     """
-    env = env_without_winpty_agent()
+    env = env_without_probed_tools()
     cargo_home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
     env["RUSTFLAGS"] = " ".join([
         "-C link-arg=/Brepro",
@@ -71,22 +71,27 @@ def reproducible_env(work: Path) -> dict[str, str]:
     return env
 
 
-def env_without_winpty_agent() -> dict[str, str]:
-    """This environment with every PATH directory holding winpty-agent dropped.
+#: Tools the two build scripts go looking for on PATH. winpty-rs compiles the
+#: WinPTY backend in when it finds winpty-agent (Git for Windows ships one);
+#: both scripts run `nuget install` for an unpinned ConPTY package when the
+#: binaries main() places are missing. Neither may happen here.
+PROBED_TOOLS = ("winpty-agent", "nuget")
 
-    winpty-rs's build script compiles the WinPTY backend in when it finds
-    winpty-agent on PATH (Git for Windows ships one); this build is ConPTY only.
-    """
+
+def env_without_probed_tools() -> dict[str, str]:
+    """This environment with every PATH directory holding a probed tool dropped."""
     env = dict(os.environ)
     kept = []
     for entry in env.get("PATH", "").split(os.pathsep):
-        if entry and any((Path(entry) / name).is_file() for name in ("winpty-agent.exe", "winpty-agent")):
-            print(f"dropping {entry} from PATH (it holds winpty-agent)", flush=True)
+        held = [t for t in PROBED_TOOLS if entry and any((Path(entry) / n).is_file() for n in (f"{t}.exe", t))]
+        if held:
+            print(f"dropping {entry} from PATH (it holds {', '.join(held)})", flush=True)
             continue
         kept.append(entry)
     env["PATH"] = os.pathsep.join(kept)
-    if shutil.which("winpty-agent", path=env["PATH"]):
-        raise SystemExit("winpty-agent is still on PATH")
+    for tool in PROBED_TOOLS:
+        if shutil.which(tool, path=env["PATH"]):
+            raise SystemExit(f"{tool} is still on PATH")
     return env
 
 
