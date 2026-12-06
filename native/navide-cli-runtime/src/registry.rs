@@ -13,7 +13,7 @@ each_vendor!(registry);
 
 /// Every declaration, sorted by key, as the checked-in
 /// `cli_declarations.json` holds it (pretty JSON and a final newline).
-pub fn launch_json() -> String {
+pub fn declarations_json() -> String {
     let mut text = serde_json::to_string_pretty(ALL).expect("declarations are plain data");
     text.push('\n');
     text

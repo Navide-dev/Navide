@@ -1,5 +1,5 @@
-//! The checked-in copies of the declarations are what `registry::launch_json`
-//! writes. The backend's vendor registry and the frontend's agent specs are
+//! The checked-in copies of the declarations are what
+//! `registry::declarations_json` writes. The backend's vendor registry and the frontend's agent specs are
 //! built from those copies, so a declaration changed without regenerating
 //! them fails here, under plain `cargo test`.
 //!
@@ -8,7 +8,7 @@
 use navide_cli_runtime::registry;
 use std::path::{Path, PathBuf};
 
-/// The backend's copy: the JSON as `launch_json` writes it.
+/// The backend's copy: the JSON as `declarations_json` writes it.
 const BACKEND: &str = "backend/agent_team_backend/cli_declarations.json";
 /// The frontend's copy: the same JSON as a typed constant, so the agent keys
 /// are a literal union at compile time (a `.json` import widens them to
@@ -32,8 +32,8 @@ fn repo() -> PathBuf {
 }
 
 #[test]
-fn the_checked_in_declarations_are_what_launch_json_writes() {
-    let json = registry::launch_json();
+fn the_checked_in_declarations_are_what_declarations_json_writes() {
+    let json = registry::declarations_json();
     let copies = [(BACKEND, json.clone()), (FRONTEND, typescript(&json))];
     let write = std::env::var("NAVIDE_DECLARATIONS_WRITE").as_deref() == Ok("1");
     for (file, expected) in copies {

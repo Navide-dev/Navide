@@ -54,7 +54,7 @@ reader of them is the backend's `cli_vendors/_declared.py` (`resume_id`, its
 - `build.rs` lists `src/vendors/` and generates the module list and an
   `each_vendor!` macro over it. Adding a CLI edits no shared Rust file.
 - `src/registry.rs`: `ALL`, every declared CLI sorted by key, and
-  `launch_json()`, `ALL` as pretty JSON in field order.
+  `declarations_json()`, `ALL` as pretty JSON in field order.
 - `src/lib.rs`: the modules, nothing else.
 
 ## The checked-in copies
@@ -67,8 +67,8 @@ The JSON is checked in twice:
 - `src/renderer/src/platform/plugin-shell/agents/_cli_declarations.ts`, the
   same JSON as a typed constant, read by `agents/_declared.ts`.
 
-`tests/checked_in.rs` fails when either copy is not what `launch_json()`
-returns. From the repository root,
+`tests/checked_in.rs` fails when either copy is not what
+`declarations_json()` returns. From the repository root,
 `NAVIDE_DECLARATIONS_WRITE=1 cargo test --offline --manifest-path native/navide-cli-runtime/Cargo.toml --test checked_in`
 rewrites both; it is the one way to write them. Neither the backend's nor the
 renderer's tests run cargo.
@@ -96,5 +96,5 @@ renderer's tests run cargo.
 
 | Test | Holds |
 |---|---|
-| `tests/checked_in.rs` | both copies equal `launch_json()` |
+| `tests/checked_in.rs` | both copies equal `declarations_json()` |
 | `tests/declarations.rs` | each `src/vendors/<key>.rs` declares the CLI it is named after, once; orders unique; launch declarations complete |
