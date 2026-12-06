@@ -101,7 +101,7 @@ import { createMessageLogPersistence } from './composables/useMessageLogPersiste
 import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason } from './lib/agentMessaging'
 import {
   evaluateTurnSpawns,
@@ -2788,6 +2788,23 @@ const paneTurnCompleteTimes = new Map<string, number[]>()
 // MOST RECENT signal was "working" vs "turn ended" — the core of the CLI-state
 // model that replaces buffer-guessing.
 const paneLastActiveAt = new Map<string, number>()
+/** When Claude's transcript last recorded "[Request interrupted by user…]".
+ *  An ESC ends the turn without a Stop hook, so without this the turn clocks
+ *  read the pane as mid-turn until its next turn end. Read only by
+ *  paneQuietTurnInFlight, so nothing that waits on a real turn end fires. */
+const paneTurnInterruptedAt = new Map<string, number>()
+
+/** A turn its screen no longer shows (see quietTurnInFlight): what the
+ *  relaunch's interrupted list and the reclaim guard read instead of a badge
+ *  that went idle after seconds without output. */
+function paneQuietTurnInFlight(pane: ActivePane): boolean {
+  return quietTurnInFlight({
+    trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
+    lastActiveAt: paneLastActiveAt.get(pane.id) ?? 0,
+    lastTurnEndAt: Math.max(paneTurnCompleteAt.get(pane.id) ?? 0, paneTurnInterruptedAt.get(pane.id) ?? 0),
+    now: Date.now(),
+  })
+}
 /** When the pane's current (or last) turn started — the first agent_active
  *  after a turn end. Read by the quota failover settle (see noteTurnComplete). */
 const paneTurnStartedAt = new Map<string, number>()
@@ -2942,16 +2959,11 @@ function persistPaneTurnState(paneId: string, status: string): void {
   // Another workspace's pane (detach leaves them behind): the backend would
   // create an empty project for it rather than find the record.
   if (!isLocalWorkspace(pane.workspacePath)) return
-  const lastActiveAt = paneLastActiveAt.get(pane.id) ?? 0
-  const lastTurnCompleteAt = paneTurnCompleteAt.get(pane.id) ?? 0
-  const state = turnStateToPersist(status, {
-    trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
-    lastActiveAt,
-    lastTurnCompleteAt,
-  })
+  const quietTurn = paneQuietTurnInFlight(pane)
+  const state = turnStateToPersist(status, quietTurn)
   if (!state || paneTurnStatePersisted.get(pane.id) === state) return
   paneTurnStatePersisted.set(pane.id, state)
-  diagLog(terminalPort, 'turn-state', `pane=${pane.id} state=${state} badge=${status} lastActiveAt=${lastActiveAt} lastTurnCompleteAt=${lastTurnCompleteAt}`)
+  diagLog(terminalPort, 'turn-state', `pane=${pane.id} state=${state} badge=${status} quietTurn=${quietTurn} lastActiveAt=${paneLastActiveAt.get(pane.id) ?? 0} lastTurnCompleteAt=${paneTurnCompleteAt.get(pane.id) ?? 0} lastInterruptedAt=${paneTurnInterruptedAt.get(pane.id) ?? 0}`)
   backend
     .send('project.set_pane_resume_state', {
       workspace_path: pane.workspacePath, pane_id: pane.id, last_turn_state: state,
@@ -19369,8 +19381,13 @@ backend.on('agent.activity', (raw) => {
         paneTurnStartedAt.set(ev.pane_id, Date.now())
       }
       paneLastActiveAt.set(ev.pane_id, Date.now())
-      // Claude's "[Request interrupted by user]": the STOP took effect.
-      if (ev.detail === INTERRUPT_ACTIVITY_DETAIL) paneRefs[ev.pane_id]?.noteInterruptEvidence?.()
+      // Claude's "[Request interrupted by user]": the STOP took effect, and the
+      // turn is over — no Stop hook follows an ESC.
+      if (ev.detail === INTERRUPT_ACTIVITY_DETAIL) {
+        // Stamped with the activity it closes, so that activity is not in flight.
+        paneTurnInterruptedAt.set(ev.pane_id, paneLastActiveAt.get(ev.pane_id) ?? Date.now())
+        paneRefs[ev.pane_id]?.noteInterruptEvidence?.()
+      }
       // A turn the agent started on its own ends a STOP badge, user records
       // included: see agentTurnActivityAt.
       paneRefs[ev.pane_id]?.markAgentTurnStart?.(agentTurnActivityAt(ev.timestamp, Date.now()))
@@ -23003,8 +23020,7 @@ function reclaimCandidate(pane: ActivePane): ReclaimCandidate {
     spawnReportPending: !!pane.spawnReportPending,
     hasRef: !!ref,
     displayStatus: (ref?.displayStatus as unknown as string) ?? '',
-    turnInFlight: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey) &&
-      (paneLastActiveAt.get(pane.id) ?? 0) > (paneTurnCompleteAt.get(pane.id) ?? 0),
+    turnInFlight: paneQuietTurnInFlight(pane),
     hasDraft: !!(ref?.hasDraft as unknown as boolean),
     lastTouchedAt: Math.max(activity, key),
     managerRouting: paneHeldByStageRouter(pane.id),

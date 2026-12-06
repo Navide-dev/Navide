@@ -777,6 +777,27 @@ export function isTurnInFlight(
   return now - lastActiveAt < bound
 }
 
+/** How long a quiet turn (activity newer than its last turn end, no output
+ *  since) still counts as in flight for the relaunch's interrupted list and the
+ *  reclaim guard. A lost turn end would otherwise pin a pane as working for
+ *  good: never reclaimed while memory is short, resumed at every relaunch. One
+ *  tool call or one model request rarely runs this long; one that does is at
+ *  worst reclaimable again, which is what it was before quiet turns counted. */
+export const QUIET_TURN_STALE_MS = 30 * 60_000
+
+/** Whether a pane is in a turn its screen no longer shows: for a CLI that
+ *  reports its turn end, activity newer than that end (or than an interrupt,
+ *  which ends a turn without one), within QUIET_TURN_STALE_MS. */
+export function quietTurnInFlight(t: {
+  trustsTurnEnd: boolean
+  lastActiveAt: number
+  lastTurnEndAt: number
+  now: number
+}): boolean {
+  if (!t.trustsTurnEnd || t.lastActiveAt <= t.lastTurnEndAt) return false
+  return t.now - t.lastActiveAt < QUIET_TURN_STALE_MS
+}
+
 /**
  * The pane status the messaging gate judges. The STOP badge ('stopped') is the
  * record of an interrupt and stays until a person types into the pane, so read

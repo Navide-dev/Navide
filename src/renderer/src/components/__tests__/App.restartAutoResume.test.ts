@@ -44,12 +44,10 @@ describe('recording what a pane was doing', () => {
 
   it('writes only real turn states, deduped, and never for a pane still parked by a restore', () => {
     const body = fn('persistPaneTurnState')
-    expect(body).toContain('turnStateToPersist(status, {')
-    // A quiet turn stays working until its turn end (0.2.54 F): the clocks come
-    // from the log reader, and only vendors that report a turn end trust them.
-    expect(body).toContain('lastActiveAt = paneLastActiveAt.get(pane.id)')
-    expect(body).toContain('lastTurnCompleteAt = paneTurnCompleteAt.get(pane.id)')
-    expect(body).toContain('trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey)')
+    // A quiet turn stays working until its turn end (0.2.54 F), from the same
+    // turn clocks the reclaim guard reads.
+    expect(body).toContain('const quietTurn = paneQuietTurnInFlight(pane)')
+    expect(body).toContain('turnStateToPersist(status, quietTurn)')
     expect(body).toMatch(/diagLog\(terminalPort, 'turn-state'/)
     // A resumed pane waiting on its continue button has unfinished work: writing
     // its idle prompt would make the next relaunch forget it.
