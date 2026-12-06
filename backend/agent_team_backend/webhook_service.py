@@ -860,9 +860,16 @@ class WebhookService:
         """Abort, take the panes off whatever prompt holds them, and free them.
         A permission prompt is answered "No", which refuses the call that was
         waiting; any other pane is interrupted. A pane still on its prompt that
-        will not be reclaimed is closed, keeping its card to resume from."""
+        will not be reclaimed is closed, keeping its card to resume from.
+
+        An unattended run's pane is closed whatever kept it (focus, a stopped
+        or idle CLI): its CLI skips every permission prompt, so left alive a
+        keystroke or cli_send would carry the stopped run on with nobody
+        asked. Only this run's own panes, and the reclaim's record guards
+        (not resumable, rebuilding, still owed elsewhere) still keep one."""
         await self.window.abort(workspace, outcome)
         panes = self._panes_of(run)
+        bypassed = {pane for pane in panes if run.get("unattended") or self._guarded[pane][1]}
         held = {pane for pane in panes if await self.window.pane_awaiting(workspace, pane)}
         for pane in panes:
             if pane in held:
@@ -873,9 +880,14 @@ class WebhookService:
             await asyncio.sleep(SETTLE_S)
         kept: list[str] = []
         closed: list[str] = []
+        closed_unattended: list[str] = []
         for pane in panes:
             reason = await self._reclaim(workspace, pane)
-            if reason is not None and await self.window.pane_awaiting(workspace, pane):
+            if reason is not None and pane in bypassed:
+                reason = await self.window.reclaim(workspace, pane, force=True)
+                if reason is None:
+                    closed_unattended.append(pane)
+            elif reason is not None and await self.window.pane_awaiting(workspace, pane):
                 # Its prompt did not go: nobody may answer it for good, so the
                 # CLI goes, and only from this stopped run's own pane.
                 reason = await self.window.reclaim(workspace, pane, force=True)
@@ -884,6 +896,8 @@ class WebhookService:
             if reason is not None:
                 kept.append(f"{pane[:8]} {reason}")
         notes = [f"{len(kept)} pane(s) not reclaimed: {', '.join(kept)}"] if kept else []
+        if closed_unattended:
+            notes.append(f"{len(closed_unattended)} pane(s) closed (unattended run stopped)")
         if closed:
             notes.append(f"{len(closed)} pane(s) closed at a prompt")
         self.audit([{
