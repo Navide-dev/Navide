@@ -9,9 +9,11 @@ in production.
 
 A routed call that ends on Python would pass every test while proving nothing
 about the runtime, so the run counts each call's outcome per CLI, prints the
-counts at the end, and fails when one fell back on a fault (a process that
-died or stalled, an error answer) or declined a store (no declaration on this
-build declines one).
+counts at the end, and fails when a call fell back on a fault (a process that
+died or stalled, an error answer), when a call declined a store (no
+declaration on this build declines one), or when the runtime answered none of
+the calls of a CLI the built process says it observes (its ``observes``
+answer, asked of the binary directly).
 
 The runtime is built from the checkout's source first
 (``tests/cli_runtime_build.py``); a run that cannot build it is an error, not
@@ -20,6 +22,8 @@ a skip.
 
 from __future__ import annotations
 
+import json
+import subprocess
 from typing import Any
 
 import pytest
@@ -29,6 +33,10 @@ import pytest
 #: CLI that is not listed here must never decline; qwen's declaration declines
 #: nothing, so the list is empty.
 EXPECTED_UNSUPPORTED: dict[str, str] = {}
+
+#: The CLIs the built process observes, from its own handshake answer: not
+#: through the seam, so a seam that hands every call to Python still fails.
+OBSERVED: set[str] = set()
 
 
 def _route(cls: type) -> None:
@@ -50,10 +58,13 @@ def pytest_configure(config: pytest.Config) -> None:
     from tests import cli_runtime_build
 
     try:
-        cli_runtime_build.binary()
+        exe = cli_runtime_build.binary()
     except (pytest.skip.Exception, pytest.fail.Exception) as stopped:
         # A suite run with the switch on and nothing to switch to proves nothing.
         raise pytest.UsageError(f"cli_runtime_on needs navide-cli-runtime built from source: {stopped}") from None
+    asked = subprocess.run([str(exe), "serve"], input='{"id": 1, "op": "observes"}\n', capture_output=True,
+                           text=True, timeout=60, check=True)
+    OBSERVED.update(key for key in json.loads(asked.stdout)["result"] if key != cli_runtime.RUNTIME_KEY)
     seen: set[type] = set()
     for spec in VENDORS.values():
         if spec.make_log_reader is None:
@@ -74,6 +85,8 @@ def unexpected(calls: dict[str, dict[str, int]]) -> list[str]:
             problems.append(f"{vendor}: {counts['fallback']} call(s) fell back to Python on a fault")
         if counts["unsupported"] and vendor not in EXPECTED_UNSUPPORTED:
             problems.append(f"{vendor}: {counts['unsupported']} call(s) declined a store, which no declaration expects")
+        if vendor in OBSERVED and not counts["rust"] and any(counts.values()):
+            problems.append(f"{vendor}: the runtime answered none of its {sum(counts.values())} call(s)")
     return problems
 
 

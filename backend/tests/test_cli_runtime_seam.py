@@ -537,26 +537,30 @@ def test_a_call_that_arrives_as_the_process_dies_does_not_wait_out_its_timeout(t
     client.close()
 
 
-#: Answers every reader call with an error of the kind a panic gives.
-ANSWERS_PANIC = """
+#: Answers every reader call with an error of kind __KIND__ and a long message.
+ANSWERS_LONG_ERROR = """
 for line in sys.stdin:
     request = json.loads(line)
     if request["op"] == "observes":
         print(json.dumps({"id": request["id"], "ok": True, "result": __OBSERVES__}), flush=True)
     else:
-        print(json.dumps({"id": request["id"], "ok": False, "kind": "panic", "error": "panic: a rule"}), flush=True)
+        print(json.dumps({"id": request["id"], "ok": False, "kind": "__KIND__", "error": "e" * 5000}), flush=True)
 """
 
 
+@pytest.mark.parametrize("kind", ["panic", "request"])
 def test_an_error_answered_on_every_poll_is_logged_once_and_counted_every_time(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seam, caplog: pytest.LogCaptureFixture, routes: int) -> None:
-    monkeypatch.setenv(cli_runtime.BINARY_ENV, str(_stand_in(tmp_path, ANSWERS_PANIC)))
+        kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seam, caplog: pytest.LogCaptureFixture,
+        routes: int) -> None:
+    monkeypatch.setenv(cli_runtime.BINARY_ENV, str(_stand_in(tmp_path, ANSWERS_LONG_ERROR.replace("__KIND__", kind))))
     reader, chat = _qwen(tmp_path)
     seam.apply(True)
     with caplog.at_level(logging.WARNING, logger=cli_runtime.log.name):
         for _ in range(5):
             assert reader.parse_incremental(chat, {}).events == []
-    assert len([r for r in caplog.records if "could not answer" in r.getMessage()]) == 1
+    said = [r.getMessage() for r in caplog.records if "could not answer" in r.getMessage()]
+    assert len(said) == 1
+    assert "e" * (cli_runtime.STDERR_LINE_CHARS + 1) not in said[0], "the error is cut"
     assert seam.status()["calls"]["qwen"]["fallback"] == 5 * routes  # every poll, once per route
     assert seam.status()["state"] == "running", "an error answer is not a dead process"
 

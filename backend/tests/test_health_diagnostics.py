@@ -8,6 +8,8 @@ route its answer: a failure to measure drops the block, not the response.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -36,6 +38,26 @@ def test_health_reports_the_rust_cli_runtime_switch(client: TestClient) -> None:
     assert set(runtime) == {"enabled", "state", "binary", "failures", "runtime", "calls"}
     assert set(runtime["runtime"]) == {"version", "unusable"}
     assert isinstance(runtime["enabled"], bool) and isinstance(runtime["calls"], dict)
+
+
+def test_health_reads_the_rust_cli_runtime_status_off_the_event_loop(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It looks the binary up on disk, with the switch off as well."""
+    on_loop: list[bool] = []
+
+    def status() -> dict:
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return {}
+
+    monkeypatch.setattr(app_module._cli_runtime, "status", status)
+
+    assert client.get("/health").json()["diagnostics"]["cli_runtime"] == {}
+    assert on_loop == [False]
 
 
 def test_health_still_answers_when_measuring_fails(

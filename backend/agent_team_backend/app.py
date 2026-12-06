@@ -3973,7 +3973,8 @@ async def health() -> dict[str, Any]:
             "loop_lag_ms": await _loop_lag_ms(loop),
             "default_pool": _default_pool_reading(loop),
             # The switch, the process, and who answered each CLI's reader calls.
-            "cli_runtime": _cli_runtime.status(),
+            # Off the loop: it looks the binary up on disk, also with the switch off.
+            "cli_runtime": await asyncio.to_thread(_cli_runtime.status),
         }
     except Exception as err:  # noqa: BLE001 — fail open
         log.debug("health diagnostics unavailable: %s", err)

@@ -709,8 +709,9 @@ def _call(vendor: str, op: str, handover: "dict | None" = None, **fields: Any) -
             _errors_logged.add((vendor, str(kind)))
         if not said:
             # A panic's message can quote a transcript: only its place is said.
+            # Any other error is cut as the place is.
             what = (f"at {str(answer.get('at') or 'an unknown place')[:STDERR_LINE_CHARS]}" if kind == "panic"
-                    else answer.get("error"))
+                    else str(answer.get("error") or "")[:STDERR_LINE_CHARS])
             log.warning("navide-cli-runtime could not answer %s for %s (%s): %s; further such answers are "
                         "counted, not logged", op, vendor, kind, what)
     return None
