@@ -21,8 +21,9 @@ describe('claude switch restart in App.vue', () => {
     expect(body).toContain('switchMovesPane(p.id, agentKey, (id) => accountFollow.has(id))')
     expect(body).toContain('restartPaneForAccountSwitch(id, agentKey, {')
     expect(body).toContain('announceSwitchInterrupted(agentKey, newPaneId, previousPaneId)')
-    // A deferred (unattended) claude restart keeps the scrollback too.
-    expect(body).toMatch(/agentKey === FOLLOW_SWITCH_AGENT \? \{ preserveScrollback: true \}/)
+    // A deferred (unattended) restart goes through the same helper, which
+    // keeps a claude pane's scrollback (lib/accountSwitchRestart).
+    expect(body).toContain('await restartPaneForAccountSwitch(p.id, agentKey, {')
   })
 
   it('a pane the usage limit stopped is told to carry on, its opener is told, and its old banner is not a new hit', () => {

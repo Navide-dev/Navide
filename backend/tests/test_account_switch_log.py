@@ -171,6 +171,28 @@ async def test_a_queued_switch_is_settled_where_it_lands_without_the_windows_rep
     assert [r["source"] for r in log.list_recent()].count("manual-ui") == 0
 
 
+async def test_a_queued_switch_onto_a_signed_out_account_is_settled_as_such(tmp_path: Any, monkeypatch: Any) -> None:
+    """The requester must hear the account needs signing in again, not just
+    "switched": the early settle is the only notice it gets."""
+    from agent_team_backend import app, ws_handlers
+    from agent_team_backend.mcp_server import server as mcp
+
+    log = _store(tmp_path)
+    monkeypatch.setattr(app, "account_switch_log", log, raising=False)
+    monkeypatch.setattr(app, "cli_profiles_store", _Profiles({"p-1": "Account 1", "p-2": "Account 2"}), raising=False)
+    row = log.record_request(source="telegram", requester="telegram:x", agent_key="claude", to_profile_id="p-2", reason="")
+    log.finish(row, "queued")
+    told: list[dict[str, Any]] = []
+
+    async def on_done(done: dict[str, Any]) -> None:
+        told.append(done)
+
+    monkeypatch.setitem(mcp._switch_settled_callbacks, str(row), on_done)
+    await ws_handlers._audit_manual_switch("claude", "p-1", "p-2", needs_login=True)
+    assert (log.get(row) or {}).get("status") == "switched-signed-out"
+    assert [d["status"] for d in told] == ["switched-signed-out"]
+
+
 async def test_a_stale_request_does_not_hide_a_window_switch(tmp_path: Any, monkeypatch: Any) -> None:
     from agent_team_backend import app, ws_handlers
 

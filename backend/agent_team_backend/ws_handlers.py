@@ -3580,7 +3580,9 @@ def _record_switch_back(agent_key: str, failure: str) -> None:
                  detail=f"{detail}; {failure}" if failure else detail)
 
 
-async def _audit_manual_switch(agent_key: str, from_id: str | None, to_id: str | None) -> None:
+async def _audit_manual_switch(
+    agent_key: str, from_id: str | None, to_id: str | None, *, needs_login: bool = False,
+) -> None:
     """The account switch log row of a switch made in the window itself (the
     account menu, Settings). A switch an agent or a chat asked for reaches this
     handler too, through the window, but its route already wrote a row that is
@@ -3617,7 +3619,9 @@ async def _audit_manual_switch(agent_key: str, from_id: str | None, to_id: str |
                 }
             for row_id in rows:
                 await settle_account_switch({
-                    "request_id": str(row_id), "status": "switched",
+                    # As the window would report it: switched, but the account
+                    # switched to has to be signed in again.
+                    "request_id": str(row_id), "status": "switched-signed-out" if needs_login else "switched",
                     "from_profile_id": from_slot, **names,
                 })
             return
@@ -4101,7 +4105,7 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
         await app.quota_failover.on_manual_switch(agent_key, profile_id)
     except Exception:  # noqa: BLE001 — the switch itself succeeded and was answered
         app.log.exception("quota_failover: manual switch hook failed")
-    await _audit_manual_switch(agent_key, current_id, profile_id)
+    await _audit_manual_switch(agent_key, current_id, profile_id, needs_login=login_reason is not None)
     # `forced` is what makes every window restart its panes of this agent. A
     # hot-swap agent's panes must never be restarted, so the flag stays False
     # for them even when the caller passed force=true.

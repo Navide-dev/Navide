@@ -10931,6 +10931,23 @@ async function restartAgentPanes(
     const status = (paneRef?.displayStatus ?? paneRef?.status) as string | undefined
     return paneNeedsAccountRestart(p, agentKey, status) && switchMovesPane(p.id, agentKey, (id) => accountFollow.has(id))
   })
+  // A pane the usage limit stopped is told to carry on once it is back, and
+  // its old banner is not taken for the new account running out — whether it
+  // restarts now or, below, once it is idle.
+  const limitDeps = {
+    atLimit: (paneId: string) =>
+      opts?.limitedAtSwitch?.has(paneId) === true || panes.value.find((p) => p.id === paneId)?.usageLimitAt != null,
+    replacedAtLimit: (newPaneId: string, previousPaneId: string) =>
+      carryLimitDismissal(
+        opts?.limitedAtSwitch?.get(previousPaneId) ?? panes.value.find((p) => p.id === previousPaneId)?.usageLimitUntil,
+        newPaneId,
+      ),
+    resumedFromLimit: (newPaneId: string, previousPaneId: string) => {
+      const profileId = cliProfilesApi.defaultProfileId(agentKey)
+      armPaneContinue(newPaneId, switchContinueText(promptSafeAccountName(cliProfilesApi, agentKey, profileId)))
+      announceResumedFromLimit(agentKey, newPaneId, previousPaneId, profileId ?? '__default__')
+    },
+  }
   // A switch nobody clicked (cli_account_switch, a chat button) never stops a
   // turn: a pane at work is restarted once it is idle (plan agent-0-2-42_3f728e).
   if (opts?.unattended) {
@@ -10939,9 +10956,13 @@ async function restartAgentPanes(
         key: `restart:${p.id}`,
         waiting: () => (accountSwitchBusy(p.id) ? 1 : 0),
         run: async () => {
-          const failure = await rebuildPaneViaResume(p.id, {
-            suppressBusyToast: true,
-            ...(agentKey === FOLLOW_SWITCH_AGENT ? { preserveScrollback: true } : {}),
+          const failure = await restartPaneForAccountSwitch(p.id, agentKey, {
+            // Idle by now: nothing is cut off, and a pane busy again is
+            // queued again rather than forced.
+            running: () => false,
+            rebuild: (id, { forceWhenRunning: _force, ...rest }) => rebuildPaneViaResume(id, rest),
+            interrupted: () => {},
+            ...limitDeps,
           })
           return failure === 'busy' ? { status: 'queued' } : { status: failure ? 'refused' : 'restarted' }
         },
@@ -10971,18 +10992,7 @@ async function restartAgentPanes(
       running: (paneId) => countPanesBusyForRebuild([paneId]) > 0,
       rebuild: rebuildPaneViaResume,
       interrupted: (newPaneId, previousPaneId) => announceSwitchInterrupted(agentKey, newPaneId, previousPaneId),
-      atLimit: (paneId) =>
-        opts?.limitedAtSwitch?.has(paneId) === true || panes.value.find((p) => p.id === paneId)?.usageLimitAt != null,
-      replacedAtLimit: (newPaneId, previousPaneId) =>
-        carryLimitDismissal(
-          opts?.limitedAtSwitch?.get(previousPaneId) ?? panes.value.find((p) => p.id === previousPaneId)?.usageLimitUntil,
-          newPaneId,
-        ),
-      resumedFromLimit: (newPaneId, previousPaneId) => {
-        const profileId = cliProfilesApi.defaultProfileId(agentKey)
-        armPaneContinue(newPaneId, switchContinueText(promptSafeAccountName(cliProfilesApi, agentKey, profileId)))
-        announceResumedFromLimit(agentKey, newPaneId, previousPaneId, profileId ?? '__default__')
-      },
+      ...limitDeps,
     }),
     pipelineLog,
     (failed, total) =>

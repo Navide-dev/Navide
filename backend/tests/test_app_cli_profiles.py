@@ -1092,6 +1092,31 @@ async def test_set_default_claude_announces_the_new_account_before_any_poll(
     assert refreshed == []
 
 
+async def test_set_default_onto_a_signed_out_account_tells_the_switch_record(
+    store: CliProfilesStore, events: list[dict[str, Any]], vault: FakeVault,
+    monkeypatch: Any,
+) -> None:
+    """A queued request this switch carries out is settled where the switch
+    lands; it must learn the account has to be signed in again."""
+    from agent_team_backend import ws_handlers
+
+    audited: list[tuple[str, str | None, str | None, bool]] = []
+
+    async def audit(agent_key: str, from_id: str | None, to_id: str | None, *, needs_login: bool = False) -> None:
+        audited.append((agent_key, from_id, to_id, needs_login))
+
+    monkeypatch.setattr(ws_handlers, "_audit_manual_switch", audit)
+    session = _session()
+    profile = store.create(agent_key="claude", name="Work")
+    await app.handle_message(session, {
+        "id": "an4",
+        "type": "cli_profiles.set_default",
+        "payload": {"agent_key": "claude", "profile_id": profile["id"]},
+    })
+    assert session.websocket.sent[0]["payload"]["needsLogin"] is True  # type: ignore[attr-defined]
+    assert [a[3] for a in audited] == [True]
+
+
 async def _record_announce(sink: list, slot_id: str | None, reading: bool) -> None:
     sink.append((slot_id, reading))
 

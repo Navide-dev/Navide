@@ -98,6 +98,56 @@ describe('a manual switch of a pane stopped at its usage limit', () => {
   })
 })
 
+describe('an unattended switch that finds a pane at the limit still busy', () => {
+  it('restarts it once idle and still tells it to carry on, with its opener told and its reset carried', async () => {
+    const old = { id: 'p-limit', agentKey: 'claude', usageLimitAt: null, usageLimitUntil: null }
+    const queued: Array<{ run: () => Promise<{ status: string }> }> = []
+    let busy = true
+    const rebuild = vi.fn(async (_id: string, opts: { onReplaced: (id: string) => void; forceWhenRunning?: boolean }) => {
+      opts.onReplaced('p-new')
+      return undefined
+    })
+    const armPaneContinue = vi.fn()
+    const announceResumedFromLimit = vi.fn()
+    const carryLimitDismissal = vi.fn()
+    const fns = appFunctions(['restartAgentPanes'], {
+      panes: ref([old]),
+      paneRefs: {},
+      paneNeedsAccountRestart: () => true,
+      switchMovesPane: () => true,
+      accountFollow: new Map(),
+      accountSwitchBusy: () => busy,
+      accountSwitchQueue: { enqueue: (job: { run: () => Promise<{ status: string }> }) => queued.push(job) },
+      pipelineLog: () => {},
+      paneResumeSessionId: () => 'sess',
+      runAccountRestartBatch: async (ids: string[], run: (id: string) => Promise<unknown>) => { for (const id of ids) await run(id) },
+      restartPaneForAccountSwitch,
+      countPanesBusyForRebuild: () => 0,
+      rebuildPaneViaResume: rebuild,
+      announceSwitchInterrupted: vi.fn(),
+      carryLimitDismissal,
+      armPaneContinue,
+      announceResumedFromLimit,
+      switchContinueText,
+      promptSafeAccountName: () => 'Account 10',
+      cliProfilesApi: { defaultProfileId: () => 'a10' },
+      FOLLOW_SWITCH_AGENT: 'claude',
+      notifyRestore: { toast: vi.fn() },
+      i18n: { global: { t: (k: string) => k } },
+    })
+    await fns.restartAgentPanes('claude', { unattended: true, limitedAtSwitch: new Map([['p-limit', 1234]]) })
+    expect(rebuild).not.toHaveBeenCalled()
+    expect(queued).toHaveLength(1)
+    busy = false
+    expect(await queued[0].run()).toEqual({ status: 'restarted' })
+    // Idle by then: never forced.
+    expect((rebuild.mock.calls[0] as unknown[])[1]).not.toHaveProperty('forceWhenRunning')
+    expect(carryLimitDismissal).toHaveBeenCalledWith(1234, 'p-new')
+    expect(armPaneContinue).toHaveBeenCalledWith('p-new', switchContinueText('Account 10'))
+    expect(announceResumedFromLimit).toHaveBeenCalledWith('claude', 'p-new', 'p-limit', 'a10')
+  })
+})
+
 describe('the reset carried onto a replacement pane', () => {
   it('survives the watcher start, so the resumed repaint is not a new hit', () => {
     vi.useFakeTimers()
