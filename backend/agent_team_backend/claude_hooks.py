@@ -69,6 +69,10 @@ _HOOK_EVENTS: dict[str, str] = {
     "PermissionRequest": "permission_request",
     "PostToolUse": "post_tool_use",
     "PostToolUseFailure": "post_tool_use_failure",
+    # Fires instead of Stop when an API error ends the turn (a usage limit, an
+    # auth failure). Without it a pane at the limit menu never ends its turn
+    # for the backend, and an account switch waits on it as if it were busy.
+    "StopFailure": "stop_failure",
 }
 
 #: The three events written only for a Claude Code that knows all of them. A
@@ -81,6 +85,10 @@ _PERMISSION_HOLD_EVENTS: frozenset[str] = frozenset(
     {"PermissionRequest", "PostToolUse", "PostToolUseFailure"}
 )
 _PERMISSION_HOLD_SINCE = (2, 1, 15)
+
+#: StopFailure is new in Claude Code 2.1.78 (its CHANGELOG). An older or
+#: unknown version does not get it, for the same whole-file reason as above.
+_STOP_FAILURE_SINCE = (2, 1, 78)
 
 #: Report-only events that fire once per tool call. Claude Code runs a command
 #: hook flagged `"async": true` in the background without waiting for it, so
@@ -567,6 +575,7 @@ def install_hooks(
 
     version = _known_claude_version()
     permission_hold = version is not None and version >= _PERMISSION_HOLD_SINCE
+    stop_failure = version is not None and version >= _STOP_FAILURE_SINCE
 
     added = 0
     for event_name in [*_HOOK_EVENTS, *(e for e in _REWAKE_EVENTS if e not in _HOOK_EVENTS)]:
@@ -599,7 +608,8 @@ def install_hooks(
         ours: list[dict[str, Any]] = []
         # Gated off, the prior entries stripped above are simply not written
         # back, which is also how a downgraded Claude Code loses them.
-        gated_off = event_name in _PERMISSION_HOLD_EVENTS and not permission_hold
+        gated_off = (event_name in _PERMISSION_HOLD_EVENTS and not permission_hold
+                     or event_name == "StopFailure" and not stop_failure)
         if event_kind and not gated_off and f"{event_name}:{event_kind}" not in skip:
             signal = osplat.scripts.hook_entry(_build_curl_command(port_file, event_kind))
             if event_name in _ASYNC_EVENTS:

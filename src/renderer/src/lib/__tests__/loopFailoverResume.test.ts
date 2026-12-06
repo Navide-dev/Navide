@@ -6,6 +6,7 @@ import {
   promptSafeAccountName,
   shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
+  switchContinueText,
 } from '../loopFailoverResume'
 
 type Input = Parameters<typeof shouldResumeLoopAfterFailover>[0]
@@ -79,6 +80,13 @@ describe('continuing a pane the quota interrupted, after a failover restart', ()
     const text = failoverContinueText('Account 12', 'Account 10')
     expect(text.startsWith('[Navide]')).toBe(true)
     expect(text).toContain('Account 12')
+    expect(text).toContain('Account 10')
+    expect(text).toContain('已完成的步驟不要重做')
+  })
+
+  it('after a switch that was not the failover, names the account the pane is on now', () => {
+    const text = switchContinueText('Account 10')
+    expect(text.startsWith('[Navide]')).toBe(true)
     expect(text).toContain('Account 10')
     expect(text).toContain('已完成的步驟不要重做')
   })

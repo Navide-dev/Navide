@@ -1296,13 +1296,30 @@ async def test_a_pane_spawned_during_prepare_blocks_the_commit(h: Harness) -> No
 
 
 @pytest.mark.asyncio
-async def test_a_turn_starting_after_the_ack_blocks_the_commit(h: Harness) -> None:
+async def test_a_turn_starting_after_the_ack_waits_then_switches(h: Harness) -> None:
+    """12-06: one pane of 38 turned busy between its ack and the commit, and
+    the whole automatic switch was cancelled for good. Busy waits instead."""
     s = h.session()
-    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1"), (s, "t2", "pane-2")])
     h.activity["pane-1"] = {"event_type": "agent_active", "text": "", "ts_monotonic": 1.0}
+    await h.service.ack(_ready(tx.id, "pane-2", "sess-2"))
     await h.service.ack(_ready(tx.id, "pane-1"))
-    assert tx.state == "cancelled" and tx.reason == "pane-became-busy"
+    assert tx.state == "waiting-safe" and tx.open
+    assert incident.state == "waiting-safe" and incident.open
+    assert tx.panes["pane-1"]["ack"] == "busy" and tx.panes["pane-2"]["ack"] == "ready"
     assert h.vault.switch_calls == []
+    # Still working: the backend looks again later and asks nobody yet.
+    sent_before = len(s.websocket.sent)  # type: ignore[attr-defined]
+    await h.service.tick(f"recommit:{tx.id}")
+    assert tx.state == "waiting-safe"
+    assert [m for m in s.websocket.sent[sent_before:] if m["type"] == "quota_failover.prepare"] == []  # type: ignore[attr-defined]
+    # The turn ends: the parked pane alone is asked again, and its ready commits.
+    h.activity["pane-1"] = {"event_type": "turn_complete", "text": "", "ts_monotonic": 2.0}
+    await h.service.tick(f"recommit:{tx.id}")
+    again = [m for m in s.websocket.sent[sent_before:] if m["type"] == "quota_failover.prepare"]  # type: ignore[attr-defined]
+    assert len(again) == 1 and [p["paneId"] for p in again[0]["payload"]["panes"]] == ["pane-1"]
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    assert tx.state == "committed" and len(h.vault.switch_calls) == 1
 
 
 @pytest.mark.asyncio

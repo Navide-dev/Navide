@@ -465,6 +465,7 @@ function restartScope(interrupted: Array<[string, string]> = []) {
     failoverInterruptedPanes: new Map(interrupted),
     shouldContinueAfterFailoverRestart,
     armFailoverContinue: vi.fn(),
+    carryLimitDismissal: vi.fn(),
   }
 }
 
@@ -607,13 +608,28 @@ describe('App quota spawn hooks', () => {
     expect(scope.failoverInterruptedPanes.size).toBe(0)
   })
 
+  it('hands the limit the old pane sat at to its replacement, so the resumed repaint is not a new hit', async () => {
+    const rebuild = vi.fn(async (_id: string, opts: any) => { opts.onReplaced('new-pane') })
+    const scope = restartScope()
+    const fns = appFunctions(['quotaRestartPane', 'loopResumesAfterFailover'], {
+      ...scope,
+      rebuildPaneViaResume: rebuild, panes: ref([{ id: 'old-pane', usageLimitUntil: 1234 }, { id: 'new-pane' }]),
+      paneRefs: { 'new-pane': { sessionId: 'new-term' } }, paneResumeSessionId: () => 's',
+      loopFailoverResumeArmed: new Map(), ...loopFailoverScope(false),
+    })
+    await fns.quotaRestartPane({ paneId: 'old-pane' }, { transactionId: 'tx-1', state: 'committed', switchMode: 'restart', restartStrategy: 'resume' })
+    expect(scope.carryLimitDismissal).toHaveBeenCalledWith(1234, 'new-pane')
+  })
+
   it('the carry-on message goes in once, when the resumed CLI is free and no limit is lit', async () => {
     vi.useFakeTimers()
     try {
       const pane: Record<string, any> = { id: 'new-pane', usageLimitAt: null, resumeContinueAvailable: true }
       const inject = vi.fn(async () => true)
       let status = 'running'
-      const fns = appFunctions(['armFailoverContinue'], {
+      const sendQuiet = vi.fn(async () => {})
+      const fns = appFunctions(['armFailoverContinue', 'armPaneContinue', 'announceResumedFromLimit'], {
+        sendQuiet,
         panes: ref([pane]),
         paneRefs: { 'new-pane': { get displayStatus() { return status } } },
         // Both accounts are named after their email: the text must not carry it.
@@ -637,6 +653,10 @@ describe('App quota spawn hooks', () => {
       expect(inject).toHaveBeenCalledWith('new-pane', failoverContinueText('Account 12', 'Account a10'), 'failover-continue', true)
       expect(String((inject.mock.calls[0] as unknown[])[1])).not.toContain('@')
       expect(pane.resumeContinueAvailable).toBe(false)
+      // Whoever opened the pane hears it is back (switch_resume_notice).
+      expect(sendQuiet).toHaveBeenCalledWith('cli_profiles.switch_resumed', expect.objectContaining({
+        pane_id: 'new-pane', agent_key: 'claude', profile_id: 'a10',
+      }))
     } finally {
       vi.useRealTimers()
     }

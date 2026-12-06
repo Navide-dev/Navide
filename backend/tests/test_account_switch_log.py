@@ -129,6 +129,36 @@ async def test_a_queued_agent_switch_run_later_leaves_one_row(tmp_path: Any, mon
     assert [(r["source"], r["status"]) for r in log.list_recent()] == [("mcp", "switched")]
 
 
+async def test_a_queued_switch_is_settled_where_it_lands_without_the_windows_report(
+    tmp_path: Any, monkeypatch: Any,
+) -> None:
+    """12-06: a chat's switch was queued, ran 30 seconds later, and its row
+    stayed "queued" for good, because the window's settle report never came."""
+    from agent_team_backend import app, ws_handlers
+    from agent_team_backend.mcp_server import server as mcp
+
+    log = _store(tmp_path)
+    monkeypatch.setattr(app, "account_switch_log", log, raising=False)
+    row = log.record_request(source="telegram", requester="telegram:x", agent_key="claude", to_profile_id="p-2", reason="")
+    log.finish(row, "queued")
+    pane_row = log.record_request(source="mcp", requester="b", agent_key="claude", to_profile_id="p-2",
+                                  reason="", pane_name="worker")
+    log.finish(pane_row, "queued")
+    told: list[dict[str, Any]] = []
+
+    async def on_done(done: dict[str, Any]) -> None:
+        told.append(done)
+
+    monkeypatch.setitem(mcp._switch_settled_callbacks, str(row), on_done)
+    await ws_handlers._audit_manual_switch("claude", "p-1", "p-2")
+    got = log.get(row)
+    assert got is not None and got["status"] == "switched" and got["from_profile_id"] == "p-1"
+    assert [d["status"] for d in told] == ["switched"]
+    # A pane move is its own request: a CLI-wide switch does not settle it.
+    assert (log.get(pane_row) or {}).get("status") == "queued"
+    assert [r["source"] for r in log.list_recent()].count("manual-ui") == 0
+
+
 async def test_a_stale_request_does_not_hide_a_window_switch(tmp_path: Any, monkeypatch: Any) -> None:
     from agent_team_backend import app, ws_handlers
 

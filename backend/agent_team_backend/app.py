@@ -4327,7 +4327,10 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     # is what agent_active already says. Its own contribution — the pending
     # count below — rides on the broadcast instead, so no consumer has to learn
     # a new event_type to keep working.
-    if event_kind == "stop":
+    if event_kind in ("stop", "stop_failure"):
+        # stop_failure: an API error ended the turn (Claude Code fires it
+        # instead of Stop). The turn is over all the same; nothing is drained
+        # into it, since its reply is ignored.
         event_type = "turn_complete"
     elif event_kind in (
         "pre_tool_use", "notification", "subagent_stop",

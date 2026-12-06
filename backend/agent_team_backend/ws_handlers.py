@@ -3478,6 +3478,37 @@ async def cli_profiles_switch_interrupted(
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "told": told}))
 
 
+@handler("cli_profiles.switch_resumed")
+async def cli_profiles_switch_resumed(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """A window restarted a pane the usage limit had stopped onto another
+    account, and told it to carry on: tell the pane that opened it. ``pane_id``
+    is the restarted pane, ``previous_pane_id`` the id it had before ("" when
+    unchanged); ``profile_id`` the account it now runs on."""
+    from . import app, switch_resume_notice
+    from .account_switch_verify import _account_label
+
+    pane_id = str(payload.get("pane_id") or "")
+    if not pane_id:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "pane_id is required"))
+        return
+    agent_key = str(payload.get("agent_key") or "claude")
+    profile_id = str(payload.get("profile_id") or DEFAULT_SLOT_ID)
+    told = ""
+    try:
+        told = await switch_resume_notice.notify_opener(
+            pane_id=pane_id, previous_pane_id=str(payload.get("previous_pane_id") or ""),
+            pane_name=str(payload.get("pane_name") or "")[:80],
+            account=switch_resume_notice.prompt_safe_account(
+                _account_label(app, agent_key, profile_id), profile_id,
+            ),
+        )
+    except Exception:  # noqa: BLE001 — a notice never fails the caller
+        app.log.exception("account switch: resumed-pane opener notice failed")
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "told": told}))
+
+
 @handler("cli_profiles.set_pane_default")
 async def cli_profiles_set_pane_default(
     session: "Session", msg_id: str, msg_type: str, payload: dict
@@ -3567,6 +3598,17 @@ async def _audit_manual_switch(agent_key: str, from_id: str | None, to_id: str |
         return
     try:
         if await asyncio.to_thread(log_.has_open_request, agent_key, to_slot):
+            # A queued request is the one this switch carries out: settle it
+            # here, where the switch landed, rather than only on the window's
+            # report, which can be lost under load. A later report for the
+            # same row just writes its own outcome over this one.
+            from .mcp_server.server import settle_account_switch
+
+            for row_id in await asyncio.to_thread(log_.queued_requests, agent_key, to_slot):
+                await settle_account_switch({
+                    "request_id": str(row_id), "status": "switched",
+                    "from_profile_id": from_id or DEFAULT_SLOT_ID,
+                })
             return
         row = await asyncio.to_thread(
             log_.record_request, source="manual-ui", requester="ui", agent_key=agent_key,

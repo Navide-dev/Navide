@@ -331,6 +331,34 @@ def test_stop_hook_records_pane_activity_so_wait_idle_sees_it(
         app_module._pane_activity.clear()
 
 
+def test_stop_failure_hook_ends_a_working_turn(client: TestClient, events: list[dict], monkeypatch) -> None:
+    """A usage limit fires StopFailure, never Stop: the pane must stop reading
+    as working, or an account switch waits on it for good (12-06)."""
+    app_module._pane_activity.clear()
+    monkeypatch.setattr(
+        app_module.attribution, "pane_for_session", lambda _sid: ("pl", "/ws/alpha", "")
+    )
+    try:
+        client.post(
+            "/hooks/claude",
+            headers={"X-Agent-Team-Event": "pre_tool_use"},
+            json={"session_id": "s-1", "cwd": "/ws/alpha", "tool_name": "Bash"},
+        )
+        assert app_module._pane_activity["pl"]["event_type"] == "agent_active"
+        response = client.post(
+            "/hooks/claude",
+            headers={"X-Agent-Team-Event": "stop_failure"},
+            json={"session_id": "s-1", "cwd": "/ws/alpha", "error": "rate_limit"},
+        )
+        assert response.status_code == 200
+        assert app_module._pane_activity["pl"]["event_type"] == "turn_complete"
+        last = [e for e in events if e["type"] == "agent.activity"][-1]["payload"]
+        assert last["event_type"] == "turn_complete"
+        assert last["detail"] == "hook:stop_failure"
+    finally:
+        app_module._pane_activity.clear()
+
+
 def test_stop_hook_does_not_blank_the_turn_text_the_log_reader_recorded(stepped_wall, 
     client: TestClient, events: list[dict], monkeypatch
 ) -> None:

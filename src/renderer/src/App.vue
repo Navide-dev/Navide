@@ -407,6 +407,7 @@ import {
   promptSafeAccountName,
   shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
+  switchContinueText,
 } from './lib/loopFailoverResume'
 import { isLoopSkill, resolvePromptSkill } from './lib/promptSkills'
 import { usePromptSkills } from './composables/usePromptSkills'
@@ -6920,6 +6921,20 @@ interface PaneHealthWatcher {
   loginScreenHits: number | null
 }
 const paneHealthWatchers = new Map<string, PaneHealthWatcher>()
+/** Reset times carried from a pane an account switch moved off its usage
+ *  limit onto its replacement, which may not have a watcher yet. */
+const carriedLimitDismissals = new Map<string, number>()
+
+/** An account switch rebuilt a pane that sat at its usage limit. The resumed
+ *  CLI repaints its history, old limit banner included, into new bytes: mark
+ *  that reset as dismissed on the replacement so the repaint is not taken for
+ *  the new account running out (12-06: it opened an incident against it). */
+function carryLimitDismissal(until: number | null | undefined, newPaneId: string): void {
+  if (until == null) return
+  carriedLimitDismissals.set(newPaneId, until)
+  const w = paneHealthWatchers.get(newPaneId)
+  if (w) w.dismissedLimitUntil = until
+}
 // Panes with an in-flight fix-login injection, so a second badge click can't
 // start a concurrent second "/login" injection during the multi-second await.
 const loginFixInFlight = new Set<string>()
@@ -6933,6 +6948,7 @@ function loginScreenHits(pane: ActivePane, ref: NonNullable<(typeof paneRefs)[st
 }
 
 function stopPaneHealthWatcher(paneId: string): void {
+  carriedLimitDismissals.delete(paneId)
   const watcher = paneHealthWatchers.get(paneId)
   if (watcher !== undefined) {
     clearInterval(watcher.timer)
@@ -7289,7 +7305,7 @@ function startPaneHealthWatcher(paneId: string): void {
     timer: 0,
     baseline: paneCleanBytes(paneId),
     limitBaseline: paneCleanBytes(paneId),
-    dismissedLimitUntil: null,
+    dismissedLimitUntil: carriedLimitDismissals.get(paneId) ?? null,
     dismissedReadingAt: null,
     limitProfileId: null,
     warmedUp: false,
@@ -10930,6 +10946,14 @@ async function restartAgentPanes(agentKey: string, opts?: { unattended?: boolean
       running: (paneId) => countPanesBusyForRebuild([paneId]) > 0,
       rebuild: rebuildPaneViaResume,
       interrupted: (newPaneId, previousPaneId) => announceSwitchInterrupted(agentKey, newPaneId, previousPaneId),
+      atLimit: (paneId) => panes.value.find((p) => p.id === paneId)?.usageLimitAt != null,
+      replacedAtLimit: (newPaneId, previousPaneId) =>
+        carryLimitDismissal(panes.value.find((p) => p.id === previousPaneId)?.usageLimitUntil, newPaneId),
+      resumedFromLimit: (newPaneId, previousPaneId) => {
+        const profileId = cliProfilesApi.defaultProfileId(agentKey)
+        armPaneContinue(newPaneId, switchContinueText(promptSafeAccountName(cliProfilesApi, agentKey, profileId)))
+        announceResumedFromLimit(agentKey, newPaneId, previousPaneId, profileId ?? '__default__')
+      },
     }),
     pipelineLog,
     (failed, total) =>
@@ -12177,6 +12201,7 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
     : null
   const interrupted = failoverInterruptedPanes.get(pane.paneId) === ev.transactionId
   failoverInterruptedPanes.delete(pane.paneId)
+  const oldLimitUntil = old?.usageLimitUntil
   const carryOn = shouldContinueAfterFailoverRestart({
     interruptedByLimit: interrupted,
     loopResumes: !!carryLoop,
@@ -12190,6 +12215,7 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
     quotaOriginalPaneId: pane.originalPaneId ?? pane.paneId,
     onReplaced: (id) => {
       newPaneId = id
+      carryLimitDismissal(oldLimitUntil, id)
       if (carryOn) armFailoverContinue(id, ev)
       const revived = carryLoop ? panes.value.find((p) => p.id === id) : undefined
       if (!carryLoop || !revived) return
@@ -12220,10 +12246,30 @@ async function quotaRestartPane(pane: PrepareEventPane, ev: QuotaCommitEvent): P
  *  the same injection gate as every unsolicited message. */
 function armFailoverContinue(paneId: string, ev: QuotaCommitEvent): void {
   // Typed into the conversation (transcript, vendor): names only, no email.
-  const text = failoverContinueText(
+  armPaneContinue(paneId, failoverContinueText(
     promptSafeAccountName(cliProfilesApi, ev.agentKey, ev.fromSlotId),
     promptSafeAccountName(cliProfilesApi, ev.agentKey, ev.toSlotId),
-  )
+  ))
+  announceResumedFromLimit(ev.agentKey, paneId, '', ev.toSlotId ?? '__default__')
+}
+
+/** A pane the usage limit stopped is back on another account: have the
+ *  backend tell the pane that opened it (the pane itself is told by
+ *  armPaneContinue). */
+function announceResumedFromLimit(agentKey: string, paneId: string, previousPaneId: string, profileId: string): void {
+  const pane = panes.value.find((p) => p.id === paneId)
+  void sendQuiet('cli_profiles.switch_resumed', {
+    pane_id: paneId,
+    previous_pane_id: previousPaneId,
+    pane_name: pane ? (pane.messagingName || pane.customName || pane.autoName || pane.agentLabel) : '',
+    agent_key: agentKey,
+    profile_id: profileId,
+  })
+}
+
+/** Once the restarted CLI is free at its prompt and no limit is lit, type
+ *  `text` into it (once); past the timeout fall back to the Continue button. */
+function armPaneContinue(paneId: string, text: string): void {
   const armedAt = Date.now()
   let sending = false
   const timer = window.setInterval(() => {

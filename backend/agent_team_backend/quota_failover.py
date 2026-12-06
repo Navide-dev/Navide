@@ -71,6 +71,10 @@ WAIT_SAFE_MAX_S = 30 * 60.0
 # After a commit: how long the incident waits for evidence that the target
 # account actually works before it says "switched, quota unconfirmed".
 SETTLE_TIMEOUT_S = 120.0
+# A pane the commit found working (it started a turn after its ack): how often
+# the backend looks again before asking its window once more.
+BUSY_RECHECK_S = 15.0
+BUSY_AT_COMMIT = "busy-at-commit"
 # An open incident that stopped (notify-stopped) waits for someone to act on
 # it; nobody may be watching the window. The user is reminded this long after
 # it stopped and again every STUCK_REMIND_EVERY_S, and the incident expires
@@ -2496,6 +2500,7 @@ class QuotaFailoverService:
 
     def _close_transaction(self, tx: Transaction, state: str, reason: str, now: float) -> None:
         self._disarm_timer(tx.id)
+        self._disarm_timer(f"recommit:{tx.id}")
         tx.state = state
         tx.reason = reason
         tx.closed_at = now
@@ -2557,8 +2562,12 @@ class QuotaFailoverService:
                 if self._scope_unknown_panes(live):
                     self._fail(tx, incident, "cancelled", "pane-scope-unknown", now)
                     return
-                if any(self._pane_busy(p["paneId"]) for p in live if p["paneId"]):
-                    self._fail(tx, incident, "cancelled", "pane-became-busy", now)
+                busy = [p for p in live if p["paneId"] and self._pane_busy(p["paneId"])]
+                if busy:
+                    # A pane started a turn after its window said it was idle.
+                    # Busy waits, as it does at the ack: the transaction goes
+                    # back to waiting-safe and the panes are asked again.
+                    self._park_busy(tx, incident, busy, now)
                     return
             profile_to = self._profile(tx.agent_key, tx.to_slot_id)
             if tx.to_slot_id != DEFAULT_SLOT_ID:
@@ -2734,6 +2743,63 @@ class QuotaFailoverService:
             if self._budget_retry_after(tx.agent_key, tx.auth_scope) > 0:
                 return "auto_budget_exhausted"
         return None
+
+    def _park_busy(self, tx: Transaction, incident: Incident, busy: list[dict[str, Any]], now: float) -> None:
+        """Commit found ``busy`` panes working: wait instead of cancelling.
+
+        The panes' acks no longer hold, so they are marked busy and asked
+        again (``recommit:<id>``) once the backend no longer sees them
+        working; the waiting-safe ceiling (WAIT_SAFE_MAX_S) still applies."""
+        for p in busy:
+            entry = tx.panes.get(p["paneId"] or p["termId"])
+            if entry is not None:
+                entry["ack"] = "busy"
+                entry["ackReason"] = BUSY_AT_COMMIT
+        if tx.state != "waiting-safe":
+            tx.state = "waiting-safe"
+            tx.waiting_since = now
+            self._arm_timer(tx.id, WAIT_SAFE_MAX_S)
+        incident.state = "waiting-safe"
+        incident.updated_at = now
+        self._arm_timer(f"recommit:{tx.id}", BUSY_RECHECK_S)
+
+    async def _recommit(self, tx: Transaction, incident: Incident) -> None:
+        """Ask again for the panes the commit found working, once none of
+        them is still working; their windows answer as they did to prepare."""
+        from .ipc import make_event
+
+        parked = [p for p in tx.panes.values() if p.get("ackReason") == BUSY_AT_COMMIT]
+        if any(p["paneId"] and self._pane_busy(p["paneId"]) for p in parked):
+            self._arm_timer(f"recommit:{tx.id}", BUSY_RECHECK_S)
+            return
+        by_owner: dict[Any, list[dict[str, Any]]] = {}
+        for pane in parked:
+            owner = self._owner_of(pane["termId"])
+            if owner is None or getattr(owner, "dead", False):
+                self._fail(tx, incident, "cancelled", "pane-unowned", self._now())
+                await self._broadcast_changed()
+                return
+            pane["ack"] = None
+            pane["ackReason"] = None
+            by_owner.setdefault(owner, []).append(pane)
+        for owner, panes in by_owner.items():
+            await owner.send_json(make_event("quota_failover.prepare", {
+                "transactionId": tx.id,
+                "incidentId": incident.id,
+                "agentKey": tx.agent_key,
+                "authScope": tx.auth_scope,
+                "fromSlotId": tx.from_slot_id,
+                "toSlotId": tx.to_slot_id,
+                "restartStrategy": tx.restart_strategy,
+                "automatic": tx.automatic,
+                "deadlineAt": _now_iso((tx.waiting_since or self._now()) + WAIT_SAFE_MAX_S),
+                "panes": [
+                    {"paneId": p["paneId"], "termId": p["termId"],
+                     "agentKey": p["agentKey"], "workspacePath": p["workspacePath"]}
+                    for p in panes
+                ],
+            }))
+        await self._broadcast_changed()
 
     def _settle_stopped(self, incident: Incident, reason: str, now: float) -> None:
         """A transaction closed while its commit was waiting: the incident it
@@ -3286,6 +3352,12 @@ class QuotaFailoverService:
         now = self._now()
         if key.startswith("stuck:"):
             await self._stuck_due(key[len("stuck:"):], now)
+            return
+        if key.startswith("recommit:"):
+            tx = self.transactions.get(key[len("recommit:"):])
+            incident = self.incidents.get(tx.incident_id) if tx is not None else None
+            if tx is not None and incident is not None and tx.open and tx.state == "waiting-safe":
+                await self._recommit(tx, incident)
             return
         if key.startswith("settle:"):
             tx = self.transactions.get(key[len("settle:"):])

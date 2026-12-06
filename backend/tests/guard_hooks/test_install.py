@@ -124,6 +124,30 @@ def test_claude_permission_hold_events_need_a_claude_that_knows_them(
         assert (event in hooks) is written, event
 
 
+@pytest.mark.parametrize("version, written", [
+    (None, False),
+    ((2, 1, 77), False),
+    ((2, 1, 78), True),
+    ((2, 1, 303), True),
+])
+def test_claude_stop_failure_reports_a_turn_an_api_error_ended(
+    tmp_path, monkeypatch, version, written
+) -> None:
+    # A usage limit ends the turn with StopFailure, never Stop (Claude Code
+    # 2.1.78+); without it the pane stayed "working" for the backend.
+    monkeypatch.setattr(claude_hooks, "_known_claude_version", lambda: version)
+    settings = tmp_path / "settings.json"
+    claude_hooks.install_hooks("/tmp/port-file", settings_file=settings)
+
+    hooks = json.loads(settings.read_text())["hooks"]
+    if written:
+        assert _ours(hooks["StopFailure"]) == [
+            osplat.scripts.hook_entry(_build_curl_command("/tmp/port-file", "stop_failure"))
+        ]
+    else:
+        assert "StopFailure" not in hooks
+
+
 def test_claude_gated_off_leaves_the_guard_and_every_other_event_byte_identical(
     tmp_path, monkeypatch
 ) -> None:
@@ -133,7 +157,7 @@ def test_claude_gated_off_leaves_the_guard_and_every_other_event_byte_identical(
     claude_hooks.install_hooks("/tmp/port-file", settings_file=gated)
 
     written, kept = json.loads(full.read_text())["hooks"], json.loads(gated.read_text())["hooks"]
-    assert set(written) - set(kept) == set(_HOLD_EVENTS)
+    assert set(written) - set(kept) == {*_HOLD_EVENTS, "StopFailure"}
     # PreToolUse carries the Guard hook: the whole event, not just its entries.
     assert len(_ours(kept["PreToolUse"])) == 2
     for event in kept:
