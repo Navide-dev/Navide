@@ -1,0 +1,42 @@
+[package]
+name = "navide-cli-runtime"
+version = "0.1.0"
+edition = "2021"
+# The oldest toolchain that builds the crate with the pinned dependencies in
+# Cargo.lock: 1.85 builds and tests it, 1.80 cannot even read the lock's
+# `hashbrown 0.17.1` (it needs the `edition2024` Cargo feature, stable from
+# 1.85). Raise it when a dependency pin asks for more.
+rust-version = "1.85"
+publish = false
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "navide-cli-runtime"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+# preserve_order: records keep their key order (a model map's first entry
+# is the model, as `next(iter(dict))` is in main), and checkpoints keep
+# main's key order.
+# unbounded_depth: only `pyjson` uses it, to tell a record nested past
+# serde_json's 128 levels (which Python's `json` reads) from a corrupt one.
+# float_roundtrip: a float literal is read to the nearest double, as Python's
+# `float()` reads it; the default parse is a bit off on some long literals
+# (`7778832.333359063409924`), and its `repr` then differs from Python's.
+serde_json = { version = "=1.0.150", features = ["preserve_order", "unbounded_depth", "float_roundtrip"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.186"
+
+# `wire::answer` catches a panic in one request with `catch_unwind` and keeps
+# serving; that only works with `panic = "unwind"`, the default. Setting
+# `panic = "abort"` here would turn every caught panic into a dead process,
+# and no test runs under the release profile to say so.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

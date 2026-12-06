@@ -2,6 +2,12 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- CLI runtime: an experimental `rustCliRuntime` setting, off by default, that reads qwen's token usage, activity and turns through a Rust helper, `navide-cli-runtime`, instead of the Python reader; every other CLI stays on Python. Off, nothing changes and nothing starts; on, a missing or failing helper sends the call back to the Python reader. There is no Settings toggle yet; see `native/navide-cli-runtime/DESIGN.md`.
+
 ## [0.2.54] — 2026-12-06
 
 ### Added
