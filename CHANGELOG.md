@@ -74,6 +74,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Panes working quietly at quit (0.2.54): a pane that was in the middle of a turn when you quit is resumed after the restart, even if its screen showed nothing for a while. A turn you stopped with Esc counts as finished.
 - Automatic reclaim (0.2.54) no longer reclaims a pane in the middle of a turn, even when its screen is quiet.
 - Focusing a pane that does not exist (0.2.54) is now refused with an error, instead of reporting success.
+- Unattended runs that time out: the pane waiting at a prompt is now answered with No and closed, and the run log says it stopped because nobody answered in time. Before, the pane could stay open at the prompt while the log said every pane had been closed, and the stop was recorded as a user abort.
 
 ### Known limitations
 
