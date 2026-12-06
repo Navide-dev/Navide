@@ -40,7 +40,6 @@ describe('CI path filter rules', () => {
     'native/navide-cli-runtime/Cargo.lock',
     'backend/agent_team_backend/cli_declarations.json',
     'src/renderer/src/platform/plugin-shell/agents/_cli_declarations.ts',
-    'backend/tests/cli_declarations_main.json',
     '.github/workflows/ci.yml',
     'scripts/ci-changed-scopes.mjs',
   ])('runs the CLI declarations crate group when %s changes', (file) => {
@@ -59,11 +58,11 @@ describe('CI path filter rules', () => {
       expect(tracked.some((file) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry)), entry).toBe(true)
     }
     // The crate's tests name what they read outside the crate as repository
-    // paths in `const NAME: &str = "..."` (tests/checked_in.rs, tests/resume.rs).
+    // paths in `const NAME: &str = "..."` (tests/checked_in.rs).
     const sources = tracked.filter((file) => file.startsWith('native/navide-cli-runtime/') && file.endsWith('.rs'))
     const read = sources.flatMap((source) =>
       [...readFileSync(source, 'utf8').matchAll(/^const \w+: &str = "([\w./-]+\/[\w./-]+)";/gm)].map((m) => m[1]))
-    expect(read.length, 'the scan finds the copies and the recording').toBeGreaterThanOrEqual(3)
+    expect(read.length, 'the scan finds both copies').toBeGreaterThanOrEqual(2)
     expect(read.filter((file) => !CLI_RUNTIME.includes(file)), 'add these to CLI_RUNTIME').toEqual([])
   })
 

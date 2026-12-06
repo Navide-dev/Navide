@@ -49,14 +49,13 @@ export const BACKEND_SHARED = [
   'backend/tests/cli_regression/support/',
 ]
 
-// What the CLI declarations crate's job reads: the crate, the two checked-in
-// copies of its output and the recording its resume test reads, plus this
-// filter and the workflow that runs it. No other change can affect that job.
+// What the CLI declarations crate's job reads: the crate and the two
+// checked-in copies of its output, plus this filter and the workflow that
+// runs it. No other change can affect that job.
 export const CLI_RUNTIME = [
   'native/navide-cli-runtime/',
   'backend/agent_team_backend/cli_declarations.json',
   'src/renderer/src/platform/plugin-shell/agents/_cli_declarations.ts',
-  'backend/tests/cli_declarations_main.json',
   '.github/workflows/ci.yml',
   'scripts/ci-changed-scopes.mjs',
 ]
