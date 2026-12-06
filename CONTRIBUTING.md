@@ -51,6 +51,9 @@ for the packaged Plans fixture, and macOS 13+ on Apple silicon, Linux x64, or Wi
 Node.js 22.12+ (22.x) and pnpm 10+ are still needed for `./release.sh`, `./build.sh`
 and the one test that plays an external plugin author who uses pnpm. Node.js is
 also needed for the `node scripts/…` helpers run directly below.
+Rust 1.85+ (`rust-version` of `native/navide-cli-runtime`) is needed only to
+test that crate, not to run the app, which does not call it yet:
+`cargo test --locked --manifest-path native/navide-cli-runtime/Cargo.toml`.
 
 ```bash
 git clone https://github.com/Navide-dev/Navide.git
