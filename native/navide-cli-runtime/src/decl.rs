@@ -1,34 +1,16 @@
 //! The declaration schema: how one CLI is launched and resumed, as typed
 //! static data.
 //!
-//! A file under `src/vendors/` declares one CLI as a `pub static CLI: Cli`
-//! and a marker type `V` implementing `Vendor`. The registry is generic over
-//! that type, so a vendor is reached through its type, never through a table
-//! of trait objects. What differs between CLIs only in syntax (a flag's
-//! name, the `=` or the spaced form, which occurrence of a repeated flag
-//! wins) is a value here, read by one shared scan (the backend's
-//! `cli_vendors/_declared.py`).
+//! A file under `src/vendors/` declares one CLI as a `pub static CLI: Cli`;
+//! `registry::ALL` lists every one. What differs between CLIs only in
+//! syntax (a flag's name, the `=` or the spaced form, which occurrence of a
+//! repeated flag wins) is a value here, read by one shared scan (the
+//! backend's `cli_vendors/_declared.py`).
 use serde::Serialize;
 
 pub type Str = &'static str;
 
 /// One declared CLI.
-pub trait Vendor: 'static {
-    const CLI: &'static Cli;
-}
-
-/// Declares `pub struct V` for a CLI whose declaration is its `CLI` static
-/// alone: launched and resumed, with nothing else of it described here.
-#[macro_export]
-macro_rules! unobserved {
-    ($cli:ident) => {
-        pub struct V;
-        impl $crate::decl::Vendor for V {
-            const CLI: &'static $crate::decl::Cli = &$cli;
-        }
-    };
-}
-
 #[derive(Debug, Serialize)]
 pub struct Cli {
     pub key: Str,

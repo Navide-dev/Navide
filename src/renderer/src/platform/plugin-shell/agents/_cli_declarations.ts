@@ -1,7 +1,8 @@
-// Generated from native/navide-cli-runtime/src/vendors/*.rs: the output of
-// `navide-cli-runtime declarations launch`, as a typed constant. Never edited
-// by hand. `NAVIDE_DECLARATIONS_WRITE=1 cargo test --test checked_in` (in
-// native/navide-cli-runtime) rewrites it together with the backend's copy.
+// Generated from native/navide-cli-runtime/src/vendors/*.rs: the JSON of
+// backend/agent_team_backend/cli_declarations.json, as a typed constant. Never
+// edited by hand. From the repository root,
+// `NAVIDE_DECLARATIONS_WRITE=1 cargo test --offline --manifest-path native/navide-cli-runtime/Cargo.toml --test checked_in`
+// rewrites it together with the backend's copy.
 export default [
   {
     "key": "aider",

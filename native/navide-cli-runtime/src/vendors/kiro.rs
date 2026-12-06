@@ -23,5 +23,3 @@ pub static CLI: Cli = Cli {
     resume: Resume::NONE,
     interrupt: b"\x03",
 };
-
-crate::unobserved!(CLI);

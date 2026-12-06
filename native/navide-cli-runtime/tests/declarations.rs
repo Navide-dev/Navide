@@ -1,22 +1,23 @@
 //! What the compiler cannot check about a declaration, for every CLI.
-use navide_cli_runtime::decl::*;
-use navide_cli_runtime::registry::{self, Visit, ALL};
+use navide_cli_runtime::registry::ALL;
+use std::path::Path;
 
 #[test]
 fn every_vendor_file_declares_the_cli_it_is_named_after_once() {
-    #[derive(Default)]
-    struct Seen(Vec<&'static str>);
-    impl Visit for Seen {
-        fn vendor<V: Vendor>(&mut self, file: &'static str) {
-            let key = V::CLI.key;
-            assert_eq!(key, file, "src/vendors/{file}.rs declares the CLI it is named after");
-            assert!(!self.0.contains(&key), "{key} is declared twice");
-            self.0.push(key);
-        }
-    }
-    let mut seen = Seen::default();
-    registry::each(&mut seen);
-    assert_eq!(seen.0, ALL.iter().map(|cli| cli.key).collect::<Vec<_>>(), "the registry lists every vendor file once, in order");
+    // `ALL` lists the files sorted by name, so the keys must be the file
+    // names in the same order: a file declaring another CLI's key, or the
+    // same key in two files, breaks the match.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("vendors");
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .expect("src/vendors is readable")
+        .map(|entry| entry.expect("a directory entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .map(|path| path.file_stem().expect("a file name").to_string_lossy().into_owned())
+        .filter(|stem| !stem.starts_with('_'))
+        .collect();
+    files.sort();
+    let keys: Vec<&str> = ALL.iter().map(|cli| cli.key).collect();
+    assert_eq!(keys, files, "each src/vendors/<key>.rs declares the CLI <key>, once");
 }
 
 #[test]

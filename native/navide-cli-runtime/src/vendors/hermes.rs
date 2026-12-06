@@ -26,5 +26,3 @@ pub static CLI: Cli = Cli {
     },
     interrupt: b"\x03",
 };
-
-crate::unobserved!(CLI);

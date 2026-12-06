@@ -1,6 +1,5 @@
 //! Lists `src/vendors/*.rs`, so a new CLI is one new file there and never an
-//! edit to shared code. Each file must export `pub struct V` implementing
-//! `crate::decl::Vendor` (`unobserved!` writes it from the file's `CLI`).
+//! edit to shared code. Each file declares `pub static CLI: crate::decl::Cli`.
 //! The generated file declares the modules and a macro that hands their
 //! names on (`src/registry.rs` builds the registry from it).
 use std::fmt::Write as _;
