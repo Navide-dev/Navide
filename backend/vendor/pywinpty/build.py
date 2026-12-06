@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -46,9 +47,28 @@ def fetch(url: str, dest: Path, expected: str) -> Path:
     return dest
 
 
-def run(*cmd: str, cwd: Path | None = None) -> None:
+def run(*cmd: str, cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
     print("+", " ".join(cmd), flush=True)
-    subprocess.run(cmd, cwd=cwd, check=True)
+    subprocess.run(cmd, cwd=cwd, check=True, env=env)
+
+
+def env_without_winpty_agent() -> dict[str, str]:
+    """This environment with every PATH directory holding winpty-agent dropped.
+
+    winpty-rs's build script compiles the WinPTY backend in when it finds
+    winpty-agent on PATH (Git for Windows ships one); this build is ConPTY only.
+    """
+    env = dict(os.environ)
+    kept = []
+    for entry in env.get("PATH", "").split(os.pathsep):
+        if entry and any((Path(entry) / name).is_file() for name in ("winpty-agent.exe", "winpty-agent")):
+            print(f"dropping {entry} from PATH (it holds winpty-agent)", flush=True)
+            continue
+        kept.append(entry)
+    env["PATH"] = os.pathsep.join(kept)
+    if shutil.which("winpty-agent", path=env["PATH"]):
+        raise SystemExit("winpty-agent is still on PATH")
+    return env
 
 
 def main() -> None:
@@ -63,10 +83,6 @@ def main() -> None:
     unknown = set(args.omit) - set(src["patches"])
     if unknown:
         raise SystemExit(f"--omit names no patch: {sorted(unknown)}")
-    if shutil.which("winpty-agent"):
-        # winpty-rs's build script compiles the WinPTY backend in when it
-        # finds winpty-agent on PATH; this build ships ConPTY only.
-        raise SystemExit("winpty-agent is on PATH; remove it so WinPTY is not linked")
 
     work = args.work.resolve()
     if work.exists():
@@ -126,7 +142,10 @@ def main() -> None:
     cargo.write_text(text)
 
     dist = work / "dist"
-    run(sys.executable, "-m", "maturin", "build", "--release", "--interpreter", sys.executable, "--out", str(dist), cwd=py_dir)
+    run(
+        sys.executable, "-m", "maturin", "build", "--release", "--interpreter", sys.executable,
+        "--out", str(dist), cwd=py_dir, env=env_without_winpty_agent(),
+    )
     wheels = list(dist.glob("*.whl"))
     if len(wheels) != 1:
         raise SystemExit(f"expected one wheel, got {wheels}")
