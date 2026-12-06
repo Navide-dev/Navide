@@ -19,7 +19,7 @@ use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
 pub use activity::{ActivityState, TurnState, Walk};
-pub use file::{Jsonl, TextLog, HAS_FILE_IDENTITY};
+pub use file::{Jsonl, HAS_FILE_IDENTITY};
 
 #[derive(Debug)]
 pub enum Error {
@@ -212,8 +212,8 @@ impl TurnUsage {
 }
 
 /// How records are stored: the format, its cursor and the checkpoint a usage
-/// read keeps. The mechanics live in the implementation (`Jsonl`,
-/// `TextLog`); a declaration picks one with `Vendor::Backend` and fills that
+/// read keeps. The mechanics live in the implementation (`Jsonl`); a
+/// declaration picks one with `Vendor::Backend` and fills that
 /// backend's own `Spec`, so the observer is compiled against exactly one
 /// backend and no combination has to be ruled out at run time.
 pub trait Backend<V: Vendor>: Sized + 'static {
@@ -225,9 +225,6 @@ pub trait Backend<V: Vendor>: Sized + 'static {
     /// bookkeeping), used by inferred turns.
     fn usage(file: &File<'_, V>, checkpoint: &Map<String, Value>, full: bool, memo: &mut Memo) -> Result<UsageRead, Error>;
 
-    /// Whether the declaration reads usage at all (inferred turns need it).
-    fn has_usage(spec: &Self::Spec) -> bool;
-
     /// Every usage rule the declaration holds, whatever variant it is in.
     fn usage_rules(spec: &'static Self::Spec) -> Vec<&'static UsageRule<V>>;
 
@@ -237,14 +234,6 @@ pub trait Backend<V: Vendor>: Sized + 'static {
     /// The cursor's part of the watcher's seen-keys bag.
     fn load(spec: &'static Self::Spec, bag: &[String], state: &mut ActivityState);
     fn store(spec: &'static Self::Spec, state: &ActivityState, bag: &mut Vec<String>);
-
-    /// Whether `exact_turns` is implemented.
-    const EXACT_TURNS: bool = false;
-
-    /// Turns the transcript names itself; only a line transcript has them.
-    fn exact_turns(_file: &File<'_, V>, _turns: &'static crate::decl::ExactTurns<V>, _session_id: &str) -> Result<Vec<TurnUsage>, Error> {
-        Err(Error::Unsupported("exact turns need a line transcript".to_owned()))
-    }
 }
 
 /// One transcript being read, with its declaration.
@@ -397,7 +386,7 @@ impl<V: Vendor> Observer<V> {
             return Ok(Vec::new());
         }
         let now = self.now();
-        let store = entries::Store::new(self.images.as_deref(), &self.wrote).beside(path);
+        let store = entries::Store::new(self.images.as_deref(), &self.wrote);
         activity::walk(&File { path, spec: self.spec }, state, &mut self.memo, now, Some(store))
     }
 
@@ -431,7 +420,6 @@ impl<V: Vendor> Observer<V> {
             let file = File { path, spec: this.spec };
             match &this.spec.turns {
                 Turns::None => Ok(Vec::new()),
-                Turns::Exact(exact) => V::Backend::exact_turns(&file, exact, session_id),
                 Turns::Inferred => this.inferred_turns(&file, session_id),
             }
         })
@@ -445,7 +433,7 @@ impl<V: Vendor> Observer<V> {
             // main's does with no cache named, so an image main's store would
             // write or touch declines the call.
             let mut scratch = Memo::default();
-            let store = entries::Store::new(None, &self.wrote).beside(file.path);
+            let store = entries::Store::new(None, &self.wrote);
             activity::walk(file, &mut ActivityState::default(), &mut scratch, now, Some(store))?
         } else {
             Vec::new()

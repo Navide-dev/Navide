@@ -8,10 +8,10 @@ use super::{trace, ActivityEvent, Backend, Error, File, Memo};
 use crate::decl::{Activity, Clock, Effect, Emit, EventKind, Needs, Num, Rule, SlotKey, TurnOp, TurnStamp, Vendor};
 use crate::expr::{self, Scope, Slots};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// The open (or last) inferred turn: main's `{idx, ts | last_ms, flushed, cancelled}`.
+/// The open (or last) inferred turn: main's `{idx, ts | last_ms, flushed}`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TurnState {
     pub idx: i64,
@@ -21,8 +21,6 @@ pub struct TurnState {
     pub ms: i64,
     #[serde(default)]
     pub flushed: bool,
-    #[serde(default)]
-    pub cancelled: bool,
 }
 
 /// Everything a file's walks carry from one call to the next.
@@ -31,9 +29,6 @@ pub struct ActivityState {
     /// Line cursor: the highest line already walked (main's `act_hw::N`).
     #[serde(default)]
     pub hw: usize,
-    /// Byte cursor: a JSONL tail checkpoint.
-    #[serde(default)]
-    pub cursor: Map<String, Value>,
     /// The declaration's kept slots, by their names.
     #[serde(default)]
     pub slots: BTreeMap<String, String>,
@@ -54,12 +49,11 @@ enum Flow {
 pub struct At {
     pub line: usize,
     pub end: u64,
-    pub fresh: bool,
 }
 
 impl At {
     pub fn line(line: usize, end: u64) -> Self {
-        At { line, end, fresh: true }
+        At { line, end }
     }
 }
 
@@ -95,11 +89,8 @@ impl<'a, V: Vendor> Walk<'a, V> {
             line: at.line,
             offset: at.end,
             slots: &self.slots,
-            cancelled: self.turn.as_ref().is_some_and(|t| t.cancelled),
-            entry_key: "",
             now: self.now,
             emitted: self.out.len(),
-            fresh: at.fresh,
             resumed: self.resumed,
             totals: (0, 0),
         }
@@ -241,7 +232,7 @@ impl<'a, V: Vendor> Walk<'a, V> {
 
     fn open_turn(&mut self, ts: String, ms: i64) {
         let idx = self.turn.as_ref().map_or(0, |t| t.idx + 1);
-        self.turn = Some(TurnState { idx, ts, ms, flushed: false, cancelled: false });
+        self.turn = Some(TurnState { idx, ts, ms, flushed: false });
     }
 
     /// Close the open turn: one `turn_complete` carrying the pending reply.
@@ -295,16 +286,6 @@ impl<'a, V: Vendor> Walk<'a, V> {
                 let ms = ms.as_ref().map(|n| self.num(n, record, at));
                 self.close_turn(detail, ms);
             }
-            TurnOp::Cancel { detail, ms } => {
-                let ms = ms.as_ref().map(|n| self.num(n, record, at));
-                self.close_turn(detail, ms);
-                if let Some(turn) = self.turn.as_mut() {
-                    turn.cancelled = true;
-                    if let Some(slot) = self.spec().turn_text {
-                        self.put(slot, String::new());
-                    }
-                }
-            }
         }
     }
 }
@@ -317,19 +298,12 @@ fn kind_name(kind: EventKind) -> &'static str {
     }
 }
 
-/// Run slot effects (`Set`, `When`, …) outside an activity walk: usage and
-/// turns keep per-file values with the same vocabulary. What they emit, and
-/// what they do to the tracker, has nothing to act on there and is dropped.
+/// Run slot effects (`Set`, `When`, …) outside an activity walk: usage keeps
+/// per-file values with the same vocabulary. What they emit, and what they
+/// do to the tracker, has nothing to act on there and is dropped.
 pub(crate) fn slot_effects<V: Vendor>(file: &File<'_, V>, effects: &'static [Effect<V>], record: &Value, at: At, slots: &mut Slots<V>) {
     let mut walk = Walk::new(file, std::mem::take(slots), None, 0.0);
     walk.effects(effects, record, at);
-    *slots = walk.slots;
-}
-
-/// Run every matching rule's slot effects over one record (turns use this).
-pub(crate) fn slot_rules<V: Vendor>(file: &File<'_, V>, rules: &'static [Rule<V>], record: &Value, at: At, slots: &mut Slots<V>) {
-    let mut walk = Walk::new(file, std::mem::take(slots), None, 0.0);
-    walk.rules(rules, record, at);
     *slots = walk.slots;
 }
 

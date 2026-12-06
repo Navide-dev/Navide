@@ -5,7 +5,6 @@ pub mod decl;
 pub mod expr;
 pub mod observe;
 pub mod pyjson;
-pub mod text;
 pub mod time;
 pub mod wire;
 

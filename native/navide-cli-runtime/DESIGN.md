@@ -28,7 +28,7 @@ Adding a CLI is its file: no registry edit, no second declaration site.
 pub struct V;
 impl Vendor for V {
     type Slot = Slot;        // slots! { Cwd = "cwd", Reply = "reply" }
-    type Ext = Ext;          // what only this CLI extracts (NoExt: nothing)
+    type Ext = Ext;          // what only this CLI extracts
     type Backend = Jsonl;    // how its records are stored
     const KEY: Str = "key";
     const OBSERVE: Option<&'static Observe<Self>> = Some(&OBSERVE);
@@ -48,8 +48,7 @@ What this buys, as the compiler checks it:
 - **Slots are typed.** `slots!` makes an enum; `Text::Slot(Slot::Reply)` with
   a misspelt slot does not compile, and a slot lookup is an array index.
 - **A backend has its own declaration type** (`Backend::Spec`:
-  `JsonlRecords`, `TextRecords`). A byte cursor over a plain-text log cannot
-  be written down.
+  `JsonlRecords`). A mode the backend does not run cannot be written down.
 
 ## What is shared data, and what is a vendor's own
 
@@ -91,21 +90,18 @@ is one declaration file.** How records are stored is where tailing, state and
 checkpoints live, and that is the core's job (`Backend`):
 
 - `Jsonl`: a JSON object per line. Usage reads a byte tail with identity,
-  shrink and anchor checks (`FileUsage`: per record with a recent-key window,
-  cumulative totals differenced, or a sidecar snapshot). Activity walks lines
-  from a dense mark (`LineCursor::Lines`) or a byte cursor (`Bytes`), from a
-  resume point the observer keeps between calls.
-- `TextLog`: plain text, each line a `{"line"}` record; the walk replays the
-  whole file and only lines past the mark emit.
+  shrink and anchor checks (`FileUsage`: one event per record, with a
+  recent-key window). Activity walks lines from a dense mark
+  (`LineCursor::Lines`), from a resume point the observer keeps between
+  calls.
 
-qwen uses `Jsonl`. A CLI with a store none of these describes needs a new
-variant there, with its checkpoint format, and that is a reviewed change to
-`observe/`, not a vendor file.
+qwen uses `Jsonl`, and it is the only store and the only mode on this branch.
+A CLI whose store this does not describe needs a new variant there, with its
+checkpoint format, and that is a reviewed change to `observe/`, not a vendor
+file.
 
-Text files read like main's text mode: invalid UTF-8 dropped, and `\r\n` and
-a lone `\r` end a line as `\n` does, in the walk and in the whole-file usage
-pass behind turns. The byte tail splits on `\n` only, as main's binary
-`readline` does. A naive ISO timestamp is local time, as Python's
+The byte tail splits on `\n` only, as main's binary `readline` does. A naive
+ISO timestamp is local time, as Python's
 `fromisoformat().timestamp()` reads it: `time.rs` follows CPython's algorithm
 over `libc::localtime_r`.
 
@@ -208,8 +204,7 @@ the process fails, and logs a panic answer by its kind and place only.
 - **Every declared rule has a record.** While it replays, the parity test
   traces which activity and usage rules matched (`observe/trace.rs`, off
   outside tests: one relaxed atomic load per matched rule) and fails for a
-  rule no fixture reaches. Not traced: the effects inside a rule and the
-  parts of an exact-turns declaration.
+  rule no fixture reaches. Not traced: the effects inside a rule.
 - **Python's half of the dialect.** `tests/json_dialect.json`,
   `tests/python_text_cases.json` and `tests/base64_cases.json` record what
   Python answers; `backend/tests/test_cli_runtime_json.py` holds the
@@ -268,6 +263,14 @@ capped.
 - **The database backend** (SQLite stores, their usage and walk modes, the
   read-problem reports a reader keeps) comes with the first CLI that stores
   its records in a database.
+- **The other file stores and modes** come back each with the first CLI that
+  needs it: a plain-text transcript backend (its whole-file replay walk and
+  text-mode line reading); a byte cursor for the activity walk; usage read
+  as running totals differenced, or from a sidecar snapshot document (with
+  main's legacy seen-set checkpoint); turns the transcript names itself
+  (exact turns); an image named by a URL (a blob beside the transcript or a
+  data URL); a cancelled turn in the tracker; and extra values for the cost
+  ledger (`raw`).
 - **The launch and resume declarations** (one declaration per CLI for how it
   is launched and resumed, exported to the backend and the frontend) come
   after, as their own refactor.

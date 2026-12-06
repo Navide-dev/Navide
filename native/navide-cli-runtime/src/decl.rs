@@ -17,7 +17,7 @@
 //! usage read keeps) is a `Backend`, and a new store shape is a change to the
 //! core by design: that is where tailing, state and checkpoints live. Each
 //! backend has its own declaration type, so a combination the core cannot
-//! run (a byte cursor over a plain-text log) cannot be written down.
+//! run cannot be written down.
 use crate::expr::Scope;
 use crate::observe::Backend;
 use serde::Serialize;
@@ -30,7 +30,7 @@ pub type Str = &'static str;
 pub trait Vendor: Sized + Debug + 'static {
     /// The per-file values its rules keep (`slots!`).
     type Slot: SlotKey;
-    /// The values only this CLI extracts (`NoExt` when it has none).
+    /// The values only this CLI extracts.
     type Ext: Copy + Debug + Serialize + Send + Sync + 'static;
     /// How its records are stored.
     type Backend: Backend<Self>;
@@ -101,24 +101,6 @@ macro_rules! slots {
 
 pub use crate::slots;
 
-/// The slots of a CLI that keeps none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum NoSlot {}
-
-impl SlotKey for NoSlot {
-    const ALL: &'static [Self] = &[];
-    fn index(self) -> usize {
-        match self {}
-    }
-    fn name(self) -> Str {
-        match self {}
-    }
-}
-
-/// The extractions of a CLI the shared vocabulary covers.
-#[derive(Debug, Clone, Copy, Serialize)]
-pub enum NoExt {}
-
 // ---- observe ----------------------------------------------------------------
 
 #[derive(Debug, Serialize)]
@@ -141,7 +123,7 @@ pub struct Observe<V: Vendor> {
     /// The backend's own declaration: the usage mode, the cursor.
     pub records: <V::Backend as Backend<V>>::Spec,
     pub activity: Activity<V>,
-    pub turns: Turns<V>,
+    pub turns: Turns,
 }
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
@@ -276,8 +258,8 @@ pub enum Text<V: Vendor> {
     Line,
     /// Byte offset just past the record.
     Offset,
-    /// The running input and output totals a cumulative or snapshot usage
-    /// read is crediting (decimal).
+    /// The running input and output totals a usage read is crediting
+    /// (decimal; no usage mode on this branch keeps totals, so 0).
     TotalIn,
     TotalOut,
     /// The vendor's own (`Vendor::text`).
@@ -323,13 +305,11 @@ pub struct Reading<V: Vendor> {
     pub cli_version: Text<V>,
     pub cwd: Text<V>,
     pub session_id: Text<V>,
-    /// Extra values for the cost ledger: `(nested key path, value)`.
-    pub raw: &'static [(Path, RawValue<V>)],
 }
 
 impl<V: Vendor> Reading<V> {
     /// A reading of `input` and `output` under `key`: no cache split, no
-    /// model, version, stamp, cwd or session, nothing for the ledger.
+    /// model, version, stamp, cwd or session.
     pub const fn of(input: Num<V>, output: Num<V>, key: Text<V>) -> Self {
         Reading {
             input,
@@ -344,16 +324,8 @@ impl<V: Vendor> Reading<V> {
             cli_version: Text::Lit(""),
             cwd: Text::Lit(""),
             session_id: Text::Lit(""),
-            raw: &[],
         }
     }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(bound = "")]
-pub enum RawValue<V: Vendor> {
-    Num(Num<V>),
-    Text(Text<V>),
 }
 
 // ---- activity ---------------------------------------------------------------
@@ -376,7 +348,7 @@ pub struct Activity<V: Vendor> {
     /// reader wrote it; the line mark is always main's `act_hw::N`.
     pub kept: &'static [Kept<V>],
     /// The inferred-turn tracker as one JSON key: `{idx, flushed, ts}` for a
-    /// `TurnStamp::Text` tracker, `{idx, last_ms, flushed[, cancelled]}` for `Millis`.
+    /// `TurnStamp::Text` tracker, `{idx, last_ms, flushed}` for `Millis`.
     pub turn_key: Option<TurnKey>,
 }
 
@@ -600,14 +572,9 @@ pub enum Image<V: Vendor> {
     /// Base64 `data` of media type `mime`, written once to the image cache
     /// (`rich_images.store_inline`); the step names the cached file.
     Inline { mime: Text<V>, data: Path },
-    /// An image URL, as main's `_image_path` reads it: `<prefix><mime>;<digest>`
-    /// names the file `<dir>/<digest>` beside the transcript, whose bytes are
-    /// cached as that media type; any other URL is a data URL
-    /// (`rich_images.store_data_url`).
-    BlobRef { url: Text<V>, prefix: Str, dir: Str },
 }
 
-/// Operations on the core's inferred-turn tracker (`{idx, ts, ms, flushed, cancelled}`).
+/// Operations on the core's inferred-turn tracker (`{idx, ts, ms, flushed}`).
 #[derive(Debug, Serialize)]
 #[serde(bound = "")]
 pub enum TurnOp<V: Vendor> {
@@ -619,138 +586,21 @@ pub enum TurnOp<V: Vendor> {
     Touch { ts: Option<Text<V>>, ms: Option<Num<V>> },
     /// Close the open turn with `detail` (stamped with the max of its ms and the record's).
     Close { detail: Str, ms: Option<Num<V>> },
-    /// Close (if open) with `detail` and mark the turn cancelled.
-    Cancel { detail: Str, ms: Option<Num<V>> },
 }
 
 // ---- turns ------------------------------------------------------------------
 
 #[derive(Debug, Serialize)]
-#[serde(bound = "")]
-pub enum Turns<V: Vendor> {
+pub enum Turns {
     /// No per-turn usage (no token records, or none a turn can be cut from).
     None,
     /// Usage cut on `turn_complete` timestamps (main's base reader).
     Inferred,
-    /// The transcript names its own turns.
-    Exact(&'static ExactTurns<V>),
-}
-
-#[derive(Debug, Serialize)]
-#[serde(bound = "")]
-pub struct ExactTurns<V: Vendor> {
-    /// Slots that start the pass with another value than the file's.
-    pub slots: &'static [Seed<V>],
-    pub filter: SessionFilter<V>,
-    /// Slot updates made while walking (they run before `skip`).
-    pub effects: &'static [Rule<V>],
-    /// Records skipped before any turn rule.
-    pub skip: Option<Pred<V>>,
-    pub open: Option<TurnOpen<V>>,
-    pub call: TurnCall<V>,
-    pub close: Option<TurnClose<V>>,
-    /// The whole file must be UTF-8 (main opens it strictly and raises);
-    /// else a line that is not is skipped.
-    pub strict_utf8: bool,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(bound = "")]
-pub enum SessionFilter<V: Vendor> {
-    /// A requested session id is ignored.
-    Ignore,
-    /// A requested id must be the file's session slot or its stem.
-    File,
-    /// Records whose own session id differs are skipped.
-    Record(Text<V>),
-}
-
-#[derive(Debug, Serialize)]
-#[serde(bound = "")]
-pub struct TurnOpen<V: Vendor> {
-    pub when: Pred<V>,
-    pub mode: OpenMode<V>,
-    pub prompt: Text<V>,
-    pub merge: PromptMerge,
-    pub started: Text<V>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(bound = "")]
-pub enum OpenMode<V: Vendor> {
-    /// One turn per key; a later record with the same key rejoins it.
-    ByKey(Text<V>),
-    /// Every matching record starts a new turn.
-    Each,
-    /// Join the open turn; start one when none is open.
-    Join,
-}
-
-#[derive(Debug, Serialize, Clone, Copy)]
-pub enum PromptMerge {
-    /// `turn_excerpt` of the prompt.
-    Excerpt,
-    /// `merge_prompt_excerpt`: the first typed prompt wins.
-    Merge,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(bound = "")]
-pub struct TurnCall<V: Vendor> {
-    pub when: Pred<V>,
-    /// One call per entry of an object; `None`: one call, read off the record.
-    pub each: Option<Each>,
-    /// Paths are relative to the entry when iterating.
-    pub input: Num<V>,
-    pub cache_read: Num<V>,
-    pub cache_creation: Num<V>,
-    pub output: Num<V>,
-    /// `input` counts the cache parts too: subtract them.
-    pub input_includes_cache: bool,
-    /// The counters are running totals: calls are their deltas.
-    pub cumulative: bool,
-    /// A call whose counters are all zero is not a call.
-    pub skip_zero: bool,
-    pub key: Option<Text<V>>,
-    pub key_invalid: Str,
-    pub model: Text<V>,
-    pub ts: Text<V>,
-    pub cli_version: Text<V>,
-    pub orphan: Orphan,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Each {
-    /// The object whose entries are calls (the entry's key is `Scope::entry_key`).
-    pub map: Path,
-    /// Used as the single entry, with an empty key, when `map` is missing or empty.
-    pub fallback: Path,
-}
-
-#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
-pub enum Orphan {
-    /// A call before any open turn is dropped.
-    Drop,
-    /// Until the first open, each call is its own turn.
-    OwnTurnUntilFirstOpen,
-    /// The call is attached to the turn its close record makes.
-    ToClose,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(bound = "")]
-pub struct TurnClose<V: Vendor> {
-    pub when: Pred<V>,
-    pub ended: Text<V>,
-    pub session: Option<Text<V>>,
-    pub model_calls: Option<Num<V>>,
-    /// Drop a closed turn whose four counters are all zero.
-    pub drop_empty: bool,
 }
 
 // ---- records: one declaration type per backend ------------------------------
 
-pub use crate::observe::{Jsonl, TextLog};
+pub use crate::observe::Jsonl;
 
 /// `Jsonl`: one transcript per session, a JSON object per line.
 #[derive(Debug, Serialize)]
@@ -764,23 +614,6 @@ pub struct JsonlRecords<V: Vendor> {
 pub enum LineCursor {
     /// Dense line high-water mark (resumable by byte offset).
     Lines,
-    /// A byte cursor over complete records (rewrites restart it), kept in the
-    /// bag as `key + json(checkpoint, sort_keys)`.
-    Bytes { key: Str },
-}
-
-/// `TextLog`: one plain-text transcript per session (Markdown history). Each
-/// complete line is a record `{"line": text}`, invalid UTF-8 dropped and the
-/// line ending removed. Every activity walk replays the whole file: the
-/// lines up to the mark run the rules again with `Scope::fresh` false, so
-/// the state they set is rebuilt instead of stored; a new line still
-/// unterminated ends the walk before it. A usage checkpoint names itself
-/// `kind`.
-#[derive(Debug, Serialize)]
-#[serde(bound = "")]
-pub struct TextRecords<V: Vendor> {
-    pub kind: Str,
-    pub usage: Option<FileUsage<V>>,
 }
 
 /// Token usage read from a file's tail.
@@ -817,8 +650,6 @@ impl<V: Vendor> FileUsage<V> {
 pub enum Restore {
     /// Whenever the cursor restarts (rewrite, shrink, replacement).
     UnlessRotated,
-    /// Only when the file is a different one (identity changed).
-    UnlessReplaced,
 }
 
 #[derive(Debug, Serialize, Clone, Copy)]
@@ -828,16 +659,4 @@ pub enum FileMode {
     /// a rewrite; `credited`: a full re-read after a rewrite replays the
     /// already-credited count silently (`credited_count`).
     PerRecord { window: usize, keep_on_rotation: bool, credited: bool },
-    /// The record carries running totals: one event per read with the delta.
-    /// `stamp`: constants every checkpoint carries; a checkpoint with totals
-    /// but without them re-derives its baseline from the last totals record
-    /// before its offset.
-    Cumulative { stamp: &'static [(Str, i64)] },
-    /// The running totals live in one JSON document beside the transcript
-    /// (`<stem><suffix>`, rewritten in place), not in its records: the rules
-    /// read that document, and each read yields the delta since the totals
-    /// last credited. The checkpoint is main's legacy seen-set
-    /// (`{"kind": "legacy", "legacy_seen": [...]}`): the credited keys plus one
-    /// `mark + "<in>:<out>"` key. A shrink re-baselines without an event.
-    Snapshot { suffix: Str, mark: Str },
 }

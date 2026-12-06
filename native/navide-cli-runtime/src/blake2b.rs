@@ -1,8 +1,7 @@
 //! BLAKE2b (RFC 7693), unkeyed, any digest length up to 64 bytes.
 //!
 //! A checkpoint's `anchor` is `hashlib.blake2b(bytes, digest_size=8)` in hex
-//! (main's contract). Reused from the evaluation crate, where it was checked
-//! against Python's own output.
+//! (main's contract). The tests below check it against `hashlib`'s output.
 const IV: [u64; 8] = [
     0x6a09e667f3bcc908,
     0xbb67ae8584caa73b,

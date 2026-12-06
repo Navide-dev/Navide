@@ -1,15 +1,12 @@
-//! The file backends. `Jsonl`: a byte-offset tail with identity, shrink and
+//! The file backend. `Jsonl`: a byte-offset tail with identity, shrink and
 //! anchor checks (main's `read_jsonl_tail`), and the dense line walk activity
 //! uses (main's `ActivityLines` plus the readers' shared walk loop).
-//! `TextLog`: the same tail over plain text, and a walk that replays the
-//! whole file.
 use super::activity::{At, Walk};
-use super::{bag, usage, ActivityState, Backend, Error, File, Memo, TurnUsage, UsageRead, HELD_MAX_BYTES};
+use super::{usage, ActivityState, Backend, Error, File, Memo, UsageRead, HELD_MAX_BYTES};
 use crate::blake2b;
-use crate::decl::{ExactTurns, JsonlRecords, LineCursor, TextRecords, UsageRule, Vendor};
+use crate::decl::{JsonlRecords, LineCursor, UsageRule, Vendor};
 use crate::expr::{py_int, py_str_opt, py_strip};
 use crate::pyjson::{self, Parsed};
-use crate::text::ignore_invalid;
 use serde_json::{Map, Value};
 use std::fs::{File as FsFile, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
@@ -18,10 +15,6 @@ use std::path::Path;
 /// One transcript per session, a JSON object per line.
 #[derive(Debug)]
 pub struct Jsonl;
-
-/// One plain-text transcript per session.
-#[derive(Debug)]
-pub struct TextLog;
 
 impl<V: Vendor<Backend = Jsonl>> Backend<V> for Jsonl {
     type Spec = JsonlRecords<V>;
@@ -34,10 +27,6 @@ impl<V: Vendor<Backend = Jsonl>> Backend<V> for Jsonl {
             Some(spec) => usage::from_file(file, spec, checkpoint, false, |from| read_tail(file.path, from)),
             None => Ok(UsageRead::unchanged(checkpoint)),
         }
-    }
-
-    fn has_usage(spec: &Self::Spec) -> bool {
-        spec.usage.is_some()
     }
 
     fn usage_rules(spec: &'static Self::Spec) -> Vec<&'static UsageRule<V>> {
@@ -60,69 +49,7 @@ impl<V: Vendor<Backend = Jsonl>> Backend<V> for Jsonl {
                 }
                 walk.decode_error = end.decode_error;
             }
-            LineCursor::Bytes { .. } => {
-                let tail = read_tail(path, &state.cursor)?;
-                if !tail.rotated {
-                    walk.restore(state);
-                }
-                state.cursor = tail.each(|end, record| {
-                    if let Some(record) = record {
-                        walk.record(record, At::line(0, end));
-                    }
-                })?;
-            }
         }
-        Ok(())
-    }
-
-    fn load(spec: &'static Self::Spec, bag: &[String], state: &mut ActivityState) {
-        if let LineCursor::Bytes { key } = spec.cursor {
-            if let Some(Value::Object(cursor)) = bag::find(bag, key).and_then(|raw| serde_json::from_str::<Value>(raw).ok()) {
-                state.cursor = cursor;
-            }
-        }
-    }
-
-    fn store(spec: &'static Self::Spec, state: &ActivityState, bag: &mut Vec<String>) {
-        if let LineCursor::Bytes { key } = spec.cursor {
-            let cursor = (!state.cursor.is_empty()).then(|| bag::py_json(&Value::Object(state.cursor.clone()), false, true));
-            bag::replace(bag, key, cursor);
-        }
-    }
-
-    const EXACT_TURNS: bool = true;
-
-    fn exact_turns(file: &File<'_, V>, turns: &'static ExactTurns<V>, session_id: &str) -> Result<Vec<TurnUsage>, Error> {
-        super::turns::exact(file, turns, session_id)
-    }
-}
-
-impl<V: Vendor<Backend = TextLog>> Backend<V> for TextLog {
-    type Spec = TextRecords<V>;
-
-    fn usage(file: &File<'_, V>, checkpoint: &Map<String, Value>, full: bool, _memo: &mut Memo) -> Result<UsageRead, Error> {
-        let records = file.records();
-        match &records.usage {
-            // main's whole-file pass opens the file in text mode: every line
-            // counts, the unterminated last one included.
-            Some(spec) if full => usage::from_file(file, spec, checkpoint, true, |_| whole_text(file.path, records.kind)),
-            Some(spec) => usage::from_file(file, spec, checkpoint, false, |from| read_text_tail(file.path, from, records.kind)),
-            None => Ok(UsageRead::unchanged(checkpoint)),
-        }
-    }
-
-    fn has_usage(spec: &Self::Spec) -> bool {
-        spec.usage.is_some()
-    }
-
-    fn usage_rules(spec: &'static Self::Spec) -> Vec<&'static UsageRule<V>> {
-        spec.usage.iter().flat_map(|usage| usage.rules).collect()
-    }
-
-    fn walk(walk: &mut Walk<'_, V>, state: &mut ActivityState, _memo: &mut Memo) -> Result<(), Error> {
-        walk.restore(state);
-        let last = walk_text(walk.file.path, state.hw, |line, record, fresh| walk.record(record, At { fresh, ..At::line(line, 0) }))?;
-        state.hw = state.hw.max(last);
         Ok(())
     }
 
@@ -212,8 +139,6 @@ pub(crate) fn whole_file(path: &Path, what: &'static str) -> Result<Option<Vec<u
 enum Decode {
     /// A JSON object per line.
     Json,
-    /// A `{"line": text}` record per line of a plain-text transcript.
-    Text,
 }
 
 impl Decode {
@@ -223,7 +148,6 @@ impl Decode {
     /// `Error::PythonReads`, and the offset stays before it (see `pyjson`).
     fn record(self, line: &[u8], committed: u64) -> Result<Option<Value>, Error> {
         match self {
-            Decode::Text => Ok(Some(text_record(&ignore_invalid(line)))),
             Decode::Json => {
                 let Ok(text) = std::str::from_utf8(line) else { return Ok(None) };
                 if is_blank(text) {
@@ -247,9 +171,6 @@ enum Lines {
     /// line included, as main's strict text-mode whole-file pass reads it
     /// (see `each_line`).
     AllJson,
-    /// Every line of a plain-text transcript, as main's text-mode file yields
-    /// them (see `text_lines`), the unterminated last one included.
-    Whole,
 }
 
 /// A transcript's records, opened: the rotation checks are done, and `each`
@@ -259,8 +180,6 @@ enum Lines {
 pub struct Tail {
     /// The cursor restarted at 0 (rewrite, shrink, replacement).
     pub rotated: bool,
-    /// The file is a different one than the checkpoint's.
-    pub replaced: bool,
     reader: BufReader<FsFile>,
     lines: Lines,
     /// The checkpoint `each` completes.
@@ -292,20 +211,6 @@ impl Tail {
                 visit(number as u64, value.filter(|v| v.is_object()));
                 true
             })?,
-            Lines::Whole => {
-                // Offsets in the decoded text: they only tell the lines apart.
-                // A line end is ASCII, so decoding line by line drops the
-                // same bytes as decoding the whole file, and no `\r\n` is
-                // split between two reads.
-                let mut at = 0;
-                while next_line(&mut reader, &mut line)? {
-                    let text = ignore_invalid(&line);
-                    for piece in text_lines(&text) {
-                        visit((at + piece.end) as u64, Some(&text_record(piece.text)));
-                    }
-                    at += text.len();
-                }
-            }
         }
         Ok(next)
     }
@@ -316,30 +221,11 @@ pub fn read_tail(path: &Path, checkpoint: &Map<String, Value>) -> Result<Tail, E
     tail(path, checkpoint, "jsonl", Decode::Json)
 }
 
-/// The same tail over a plain-text transcript: every complete line is a
-/// `{"line": text}` record.
-pub fn read_text_tail(path: &Path, checkpoint: &Map<String, Value>, kind: &str) -> Result<Tail, Error> {
-    tail(path, checkpoint, kind, Decode::Text)
-}
-
 /// Every JSON record of a transcript (main's whole-file text-mode pass).
 fn whole_json(path: &Path) -> Result<Tail, Error> {
     let mut next = Map::new();
     next.insert("kind".into(), "jsonl".into());
-    Ok(Tail { rotated: false, replaced: false, reader: BufReader::new(FsFile::open(path)?), lines: Lines::AllJson, next })
-}
-
-/// Every line of a plain-text transcript (main's whole-file text-mode pass).
-fn whole_text(path: &Path, kind: &str) -> Result<Tail, Error> {
-    let mut next = Map::new();
-    next.insert("kind".into(), kind.into());
-    Ok(Tail { rotated: false, replaced: false, reader: BufReader::new(FsFile::open(path)?), lines: Lines::Whole, next })
-}
-
-fn text_record(line: &str) -> Value {
-    let mut record = Map::new();
-    record.insert("line".into(), line.trim_end_matches(['\r', '\n']).into());
-    Value::Object(record)
+    Ok(Tail { rotated: false, reader: BufReader::new(FsFile::open(path)?), lines: Lines::AllJson, next })
 }
 
 fn tail(path: &Path, checkpoint: &Map<String, Value>, kind: &str, decode: Decode) -> Result<Tail, Error> {
@@ -354,7 +240,6 @@ fn tail(path: &Path, checkpoint: &Map<String, Value>, kind: &str, decode: Decode
     if offset != 0 && !rotated && !prior_anchor.is_empty() && anchor(&mut file, offset)? != prior_anchor {
         rotated = true;
     }
-    let replaced = rotated && !prior_identity.is_empty() && prior_identity != identity;
     if rotated {
         offset = 0;
     }
@@ -366,7 +251,7 @@ fn tail(path: &Path, checkpoint: &Map<String, Value>, kind: &str, decode: Decode
     next.insert("offset".into(), offset.into());
     next.insert("identity".into(), identity.into());
     next.insert("anchor".into(), String::new().into());
-    Ok(Tail { rotated, replaced, reader: BufReader::new(file), lines: Lines::After { offset, decode }, next })
+    Ok(Tail { rotated, reader: BufReader::new(file), lines: Lines::After { offset, decode }, next })
 }
 
 /// Where a walk of a file stopped: `(mark line, byte offset just past it,
@@ -490,62 +375,6 @@ pub fn walk_lines(
     }
     let resume = resume_at.map(|offset| LineResume { line: last_line, offset, inode });
     Ok(WalkEnd { last_line, resume, decode_error })
-}
-
-/// One line of a text-mode read.
-pub struct TextLine<'t> {
-    /// 1-based.
-    pub number: usize,
-    pub text: &'t str,
-    /// False for a last line with no line ending yet.
-    pub terminated: bool,
-    /// Offset just past the line (and its ending) in the decoded text.
-    pub end: usize,
-}
-
-/// The lines of a text as Python's text-mode file yields them (universal
-/// newlines): `\n`, `\r\n` and a lone `\r` each end a line, and what follows
-/// the last ending is a line too.
-pub fn text_lines(text: &str) -> impl Iterator<Item = TextLine<'_>> {
-    let mut at = 0;
-    let mut number = 0;
-    std::iter::from_fn(move || {
-        let rest = &text[at..];
-        if rest.is_empty() {
-            return None;
-        }
-        number += 1;
-        let (len, width) = match rest.find(['\r', '\n']) {
-            Some(found) => (found, if rest[found..].starts_with("\r\n") { 2 } else { 1 }),
-            None => (rest.len(), 0),
-        };
-        at += len + width;
-        Some(TextLine { number, text: &rest[..len], terminated: width > 0, end: at })
-    })
-}
-
-/// A replay walk over a plain-text transcript: every line from the top, read
-/// as main's text-mode `open(errors="ignore")` reads it (invalid UTF-8
-/// dropped), with whether it is past `high_water`. A new line still
-/// unterminated ends the walk before it. Returns the last line walked. The
-/// file is read a line at a time (see `Lines::Whole`).
-pub fn walk_text(path: &Path, high_water: usize, mut visit: impl FnMut(usize, &Value, bool)) -> Result<usize, Error> {
-    let mut reader = BufReader::new(FsFile::open(path)?);
-    let mut raw = Vec::new();
-    let mut last_line = high_water;
-    let mut number = 0;
-    'file: while next_line(&mut reader, &mut raw)? {
-        for line in text_lines(&ignore_invalid(&raw)) {
-            number += 1;
-            let fresh = number > high_water;
-            if fresh && !line.terminated {
-                break 'file;
-            }
-            last_line = number;
-            visit(number, &text_record(line.text), fresh);
-        }
-    }
-    Ok(last_line)
 }
 
 /// Every JSON record of the file with its 1-based line number, for the
@@ -912,11 +741,9 @@ mod tests {
             let f = file_with(format!("{{\"n\":1}}\n{long}{{\"n\":3}}\n").as_bytes());
             let reads = [
                 ("tail", declined(read_all(read_tail(&f.path, &Map::new())).map(drop))),
-                ("text tail", declined(read_all(read_text_tail(&f.path, &Map::new(), "k")).map(drop))),
-                ("whole text", declined(read_all(whole_text(&f.path, "k")).map(drop))),
+                ("whole pass", declined(read_all(whole_json(&f.path)).map(drop))),
                 ("line walk", declined(walk_lines(&f.path, 0, None, |_| {}).map(drop))),
                 ("line walk past it", declined(walk_lines(&f.path, 2, None, |_| {}).map(drop))),
-                ("text walk", declined(walk_text(&f.path, 0, |_, _, _| {}).map(drop))),
                 ("strict pass", declined(all_lines(&f.path, 0, true, |_, _, _| true))),
                 ("lossy pass", declined(all_lines(&f.path, 0, false, |_, _, _| true))),
             ];
@@ -944,7 +771,7 @@ mod tests {
     }
 
     /// A sidecar document main's reader reads whole (a slot's JSON document
-    /// beside the transcript, a usage snapshot) is read whole up to the cap,
+    /// beside the transcript) is read whole up to the cap,
     /// and past it the call is declined, not read as missing.
     #[test]
     fn a_sidecar_document_past_the_cap_declines_the_call() {
@@ -962,33 +789,6 @@ mod tests {
         assert!(declined(super::super::init(&CWD, &transcript)), "a slot's document");
         assert!(matches!(whole_file(&document, "a sidecar document"), Err(Error::Unsupported(_))), "any document read whole");
         let _ = std::fs::remove_dir_all(&dir.path);
-    }
-
-    /// Read a line at a time, a plain-text transcript gives the lines (and
-    /// offsets) the whole decoded file gives: `\r\n`, a lone `\r`, invalid
-    /// bytes before a line end and an unterminated last line.
-    #[test]
-    fn a_text_read_line_by_line_is_the_whole_file_read() {
-        let bytes = b"a\r\nb\rc\n\xe2\x82\nd\xff\re\n\n\rf";
-        let f = file_with(bytes);
-        let text = ignore_invalid(bytes);
-        let whole: Vec<(u64, Option<Value>)> = text_lines(&text).map(|l| (l.end as u64, Some(text_record(l.text)))).collect();
-        assert_eq!(read_all(whole_text(&f.path, "k")).unwrap().records, whole);
-        let mut walked = Vec::new();
-        let last = walk_text(&f.path, 0, |n, record, fresh| walked.push((n, record["line"].as_str().unwrap().to_owned(), fresh))).unwrap();
-        let lines: Vec<(usize, String, bool)> = text_lines(&text).filter(|l| l.terminated).map(|l| (l.number, l.text.to_owned(), true)).collect();
-        assert_eq!((walked, last), (lines, 8), "the unterminated `f` waits");
-        let mut replayed = Vec::new();
-        walk_text(&f.path, 5, |n, _, fresh| replayed.push((n, fresh))).unwrap();
-        assert_eq!(replayed, (1..=8).map(|n| (n, n > 5)).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn text_lines_follow_universal_newlines() {
-        let lines: Vec<(usize, &str, bool)> = text_lines("a\r\nb\rc\n\nd").map(|l| (l.number, l.text, l.terminated)).collect();
-        assert_eq!(lines, [(1, "a", true), (2, "b", true), (3, "c", true), (4, "", true), (5, "d", false)]);
-        assert_eq!(text_lines("").count(), 0);
-        assert_eq!(text_lines("x\n").map(|l| l.end).collect::<Vec<_>>(), [2]);
     }
 
     #[test]

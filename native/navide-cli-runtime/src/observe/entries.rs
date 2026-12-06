@@ -92,18 +92,11 @@ pub struct Store<'a> {
     /// The observer's flag, set at the write itself, so a walk that panics
     /// after it still leaves it said.
     wrote: &'a Cell<bool>,
-    /// The transcript being walked: a `BlobRef` image's file is beside it.
-    transcript: Option<&'a Path>,
 }
 
 impl<'a> Store<'a> {
     pub fn new(dir: Option<&'a Path>, wrote: &'a Cell<bool>) -> Self {
-        Store { dir, wrote, transcript: None }
-    }
-
-    /// The store for a walk of `transcript`.
-    pub fn beside(self, transcript: &'a Path) -> Self {
-        Store { transcript: Some(transcript), ..self }
+        Store { dir, wrote }
     }
 
     /// `rich_images.store_inline`: the cached file's path, or "" when this is
@@ -149,57 +142,6 @@ impl<'a> Store<'a> {
             return String::new();
         }
         path.to_string_lossy().into_owned()
-    }
-
-    /// main's `_image_path`: a `<prefix><mime>;<digest>` URL is the file
-    /// `<dir>/<digest>` beside the transcript, cached as `mime` (main encodes
-    /// its bytes and calls `store_inline`, which decodes them again); any
-    /// other URL is `store_data_url`'s.
-    pub fn url(&mut self, url: &str, prefix: &str, dir: &str) -> String {
-        let Some(reference) = url.strip_prefix(prefix) else { return self.data_url(url) };
-        let (mime, digest) = reference.split_once(';').unwrap_or((reference, ""));
-        if digest.is_empty() || digest.contains(['/', '\\']) {
-            return String::new();
-        }
-        // `Path.stat` raises `ValueError` on a NUL, which main's reader does not catch.
-        if digest.contains('\0') {
-            expr::decline();
-            return String::new();
-        }
-        let Some(blob) = self.transcript.and_then(Path::parent).map(|at| at.join(dir).join(digest)) else { return String::new() };
-        if std::fs::metadata(&blob).map_or(true, |meta| meta.len() > IMAGE_MAX_BYTES as u64) {
-            return String::new();
-        }
-        let Some(ext) = extension(&mime.to_lowercase()) else { return String::new() };
-        match super::file::whole_file(&blob, "an image file") {
-            Ok(Some(raw)) => self.raw(ext, &raw),
-            Ok(None) => String::new(),
-            // A read the runtime hands over (past its read cap, grown since
-            // the size check): not "no image", the call declines.
-            Err(_) => {
-                expr::decline();
-                String::new()
-            }
-        }
-    }
-
-    /// `rich_images.store_data_url`: `^data:(image/[a-z+.-]+);base64,(.*)$`,
-    /// case ignored, the data running to the end.
-    fn data_url(&mut self, url: &str) -> String {
-        // Nothing the pattern takes before its `,` is a `,`.
-        let Some((head, data)) = url.split_once(',') else { return String::new() };
-        // Ignoring case, Python's `re` also takes `ſ`, `ı`, `İ` and the
-        // Kelvin sign for ASCII letters.
-        if !head.is_ascii() {
-            expr::decline();
-            return String::new();
-        }
-        let lower = head.to_ascii_lowercase();
-        let Some(subtype) = lower.strip_prefix("data:image/").and_then(|rest| rest.strip_suffix(";base64")) else { return String::new() };
-        if subtype.is_empty() || !subtype.bytes().all(|b| b.is_ascii_lowercase() || b"+.-".contains(&b)) {
-            return String::new();
-        }
-        self.base64(&head["data:".len()..head.len() - ";base64".len()], data)
     }
 }
 
@@ -346,7 +288,6 @@ impl Builder<'_, '_> {
                 let label = format!("[Image #{}]", self.images);
                 let path = match image {
                     Image::Inline { mime, data } => self.store.inline(&expr::text(mime, s), get(s.record, data)),
-                    Image::BlobRef { url, prefix, dir } => self.store.url(&expr::text(url, s), prefix, dir),
                 };
                 self.out.push(Entry::Image { label, path });
             }
@@ -504,95 +445,6 @@ mod tests {
         let meta = std::fs::metadata(&path).unwrap();
         assert!(meta.modified().unwrap() > old, "the use clock moved");
         assert_eq!(meta.permissions().mode() & 0o777, 0o400, "nothing else changed");
-    }
-
-    /// The paths `Image::BlobRef` gives, one URL at a time, beside the
-    /// transcript `<dir>/agents/main/wire.jsonl`, and whether the call declined.
-    fn blob_ref_paths(dir: &Dir, urls: &[&str], beside: bool) -> Vec<(String, bool)> {
-        use crate::decl::Text;
-        use crate::vendors::qwen::V;
-        static STEPS: &[Step<V>] = &[Step::Image(Image::BlobRef { url: Text::Str(&["url"]), prefix: "blobref:", dir: "blobs" })];
-        let transcript = dir.0.join("agents").join("main").join("wire.jsonl");
-        let cache = dir.0.join("rich-images");
-        let slots = crate::expr::Slots::<V>::default();
-        let wrote = Cell::new(false);
-        let store = Store::new(Some(&cache), &wrote);
-        let mut store = if beside { store.beside(&transcript) } else { store };
-        urls.iter()
-            .map(|url| {
-                crate::expr::take_declined();
-                let record = json!({"url": url});
-                let entries = build(STEPS, &Scope::of(&record, &slots), "", &mut store);
-                let [Entry::Image { label, path }] = &entries[..] else { panic!("{entries:?}") };
-                assert_eq!(label, "[Image #1]");
-                (path.clone(), crate::expr::take_declined())
-            })
-            .collect()
-    }
-
-    /// main's `_image_path`: a `blobref:<mime>;<digest>` URL is the file
-    /// `blobs/<digest>` beside the transcript, cached under its media type
-    /// when it is at most `IMAGE_MAX_BYTES`; a digest that is empty or holds a
-    /// path separator is none. Any other URL is a data URL,
-    /// `^data:(image/[a-z+.-]+);base64,(.*)$` with case ignored.
-    #[test]
-    fn an_image_url_is_a_blob_beside_the_transcript_or_a_data_url() {
-        let dir = scratch("blobref");
-        let blobs = dir.0.join("agents").join("main").join("blobs");
-        std::fs::create_dir_all(&blobs).unwrap();
-        std::fs::write(blobs.join("d1"), b"raw image bytes").unwrap();
-        std::fs::write(blobs.join("empty"), b"").unwrap();
-        std::fs::File::create(blobs.join("big")).unwrap().set_len(IMAGE_MAX_BYTES as u64 + 1).unwrap();
-        std::fs::File::create(blobs.join("at-limit")).unwrap().set_len(IMAGE_MAX_BYTES as u64).unwrap();
-        let cached = |raw: &[u8], ext: &str| dir.0.join("rich-images").join(format!("{}.{ext}", crate::sha256::hex_digest(raw))).to_string_lossy().into_owned();
-        let pixel = crate::base64::decode(PIXEL).unwrap();
-        let data_url = format!("data:image/png;base64,{PIXEL}");
-        let shouting = format!("DATA:IMAGE/PNG;BASE64,{PIXEL}");
-        let cases: Vec<(&str, String)> = vec![
-            ("blobref:image/png;d1", cached(b"raw image bytes", "png")),
-            ("blobref:IMAGE/JPEG;d1", cached(b"raw image bytes", "jpg")),
-            ("blobref:image/png;at-limit", cached(&vec![0; IMAGE_MAX_BYTES], "png")),
-            ("blobref:image/png;big", String::new()),
-            ("blobref:image/png;empty", String::new()),
-            ("blobref:image/tiff;d1", String::new()),
-            ("blobref:image/png;missing", String::new()),
-            ("blobref:image/png;", String::new()),
-            ("blobref:image/png", String::new()),
-            ("blobref:image/png;../blobs/d1", String::new()),
-            ("blobref:image/png;..\\d1", String::new()),
-            ("blobref:image/png;..", String::new()),
-            ("Blobref:image/png;d1", String::new()),
-            (&data_url, cached(&pixel, "png")),
-            (&shouting, cached(&pixel, "png")),
-            ("data:image/tiff;base64,iVBORw0KGgowMDAwMDAwMA==", String::new()),
-            ("data:image/png;base64,not base64", String::new()),
-            ("data:image/png;base64,", String::new()),
-            ("data:image/;base64,iVBORw0KGgowMDAwMDAwMA==", String::new()),
-            ("data:image/png;charset=x;base64,iVBORw0KGgowMDAwMDAwMA==", String::new()),
-            ("data:text/plain;base64,iVBORw0KGgowMDAwMDAwMA==", String::new()),
-            ("https://example.com/a.png", String::new()),
-            ("", String::new()),
-        ];
-        let urls: Vec<&str> = cases.iter().map(|(url, _)| *url).collect();
-        let got = blob_ref_paths(&dir, &urls, true);
-        for ((url, wanted), (path, declined)) in cases.iter().zip(&got) {
-            assert_eq!((path, *declined), (wanted, false), "{url}");
-        }
-        assert_eq!(std::fs::read(&got[0].0).unwrap(), b"raw image bytes");
-        // Without the transcript there is no file beside it.
-        assert_eq!(blob_ref_paths(&dir, &["blobref:image/png;d1"], false), [(String::new(), false)]);
-    }
-
-    /// Where main's reader would raise or read the URL otherwise, the call
-    /// declines: a digest holding a NUL (`Path.stat` raises `ValueError`), and
-    /// a data URL whose head before the first `,` is not ASCII (Python's
-    /// case-blind match folds `ſ`, `ı`, `İ` and the Kelvin sign into ASCII
-    /// letters). A NUL beside a separator is still none, as in main.
-    #[test]
-    fn an_image_url_main_would_raise_on_or_read_otherwise_declines() {
-        let dir = scratch("blobref-declines");
-        let got = blob_ref_paths(&dir, &["blobref:image/png;d\0x","data:ımage/png;base64,iVBORw0KGgowMDAwMDAwMA==", "blobref:image/png;a/\0"], true);
-        assert_eq!(got, [(String::new(), true), (String::new(), true), (String::new(), false)]);
     }
 
     #[test]

@@ -47,16 +47,10 @@ pub struct Scope<'a, V: Vendor> {
     pub line: usize,
     pub offset: u64,
     pub slots: &'a Slots<V>,
-    /// The inferred-turn tracker's turn was cancelled.
-    pub cancelled: bool,
-    /// The key of the map entry being iterated (turn calls over a map).
-    pub entry_key: &'a str,
     /// The walk's clock (seconds since the epoch) and the events it has
     /// emitted so far; 0 outside an activity walk.
     pub now: f64,
     pub emitted: usize,
-    /// False only for a line a replay walk already walked.
-    pub fresh: bool,
     /// The line walk started past the file's first line.
     pub resumed: bool,
     /// `Text::TotalIn` / `TotalOut`.
@@ -66,7 +60,7 @@ pub struct Scope<'a, V: Vendor> {
 impl<'a, V: Vendor> Scope<'a, V> {
     /// A record seen outside any walk: no clock, no walk facts.
     pub fn of(record: &'a Value, slots: &'a Slots<V>) -> Scope<'a, V> {
-        Scope { record, line: 0, offset: 0, slots, cancelled: false, entry_key: "", now: 0.0, emitted: 0, fresh: true, resumed: false, totals: (0, 0) }
+        Scope { record, line: 0, offset: 0, slots, now: 0.0, emitted: 0, resumed: false, totals: (0, 0) }
     }
 
     pub fn with_record<'b>(&'b self, record: &'b Value) -> Scope<'b, V> {

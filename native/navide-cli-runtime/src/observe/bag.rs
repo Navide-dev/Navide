@@ -65,7 +65,6 @@ pub fn load<V: Vendor>(spec: &'static Observe<V>, bag: &[String]) -> ActivitySta
                 ts: if millis { String::new() } else { t.get("ts").filter(|v| truthy(v)).map(py_str).unwrap_or_default() },
                 ms: if millis { t.get("last_ms").and_then(py_int_raw).unwrap_or(0) } else { 0 },
                 flushed: t.get("flushed").is_some_and(truthy),
-                cancelled: t.get("cancelled").is_some_and(truthy),
             });
         }
     }
@@ -102,9 +101,6 @@ pub fn store<V: Vendor>(spec: &'static Observe<V>, after: &ActivityState, bag: &
                 } else {
                     m.insert("flushed".into(), t.flushed.into());
                     m.insert("ts".into(), t.ts.clone().into());
-                }
-                if t.cancelled {
-                    m.insert("cancelled".into(), true.into());
                 }
                 Some(py_json(&Value::Object(m), turn.compact, false))
             }

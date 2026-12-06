@@ -1,7 +1,7 @@
 //! SHA-256 (FIPS 180-4), only for the name of a cached inline image
 //! (`hashlib.sha256(raw).hexdigest()`, `rich_images.store_inline`): an
-//! identifier, not a security use. Hand-written, like `blake2b` and `md5`, to
-//! keep the dependency list short.
+//! identifier, not a security use. Hand-written, like `blake2b`, to keep the
+//! dependency list short.
 
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
