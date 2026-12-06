@@ -52,6 +52,25 @@ def run(*cmd: str, cwd: Path | None = None, env: dict[str, str] | None = None) -
     subprocess.run(cmd, cwd=cwd, check=True, env=env)
 
 
+def reproducible_env(work: Path) -> dict[str, str]:
+    """The build environment: no winpty-agent, and inputs that make the
+    extension module byte-reproducible on a machine with the same toolchain,
+    so a committed wheel can be checked against a fresh build of its sources.
+
+    `/Brepro` drops the MSVC linker's timestamps; the path remaps take the
+    build and cargo directories out of the binary.
+    """
+    env = env_without_winpty_agent()
+    cargo_home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
+    env["RUSTFLAGS"] = " ".join([
+        "-C link-arg=/Brepro",
+        f"--remap-path-prefix={work}=/build",
+        f"--remap-path-prefix={cargo_home}=/cargo",
+    ])
+    env["SOURCE_DATE_EPOCH"] = "315532800"
+    return env
+
+
 def env_without_winpty_agent() -> dict[str, str]:
     """This environment with every PATH directory holding winpty-agent dropped.
 
@@ -153,7 +172,7 @@ def main() -> None:
     dist = work / "dist"
     run(
         sys.executable, "-m", "maturin", "build", "--release", "--interpreter", sys.executable,
-        "--out", str(dist), cwd=py_dir, env=env_without_winpty_agent(),
+        "--out", str(dist), cwd=py_dir, env=reproducible_env(work),
     )
     wheels = list(dist.glob("*.whl"))
     if len(wheels) != 1:

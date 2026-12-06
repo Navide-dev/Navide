@@ -87,6 +87,13 @@ jobs:
           path: ${{ runner.temp }}\wheels\*.whl
           if-no-files-found: error
 
+      - name: The committed wheel is what these sources build
+        # The build is byte-reproducible (build.py: /Brepro, path remaps), so
+        # a committed wheel that differs from this build in any file was not
+        # built from the sources and patches in this commit. Runs after the
+        # upload so a changed patch still yields wheels to commit.
+        run: python -I backend/vendor/pywinpty/verify_wheels.py --built "$env:RUNNER_TEMP\wheels"
+
   mutation:
     name: Without ${{ matrix.omit }}
     runs-on: windows-latest

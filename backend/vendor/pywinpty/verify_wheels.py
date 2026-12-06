@@ -5,10 +5,16 @@ ConPTY binaries are the official ones (sources.json), it carries no WinPTY
 backend, and its version is sources.json's. Runs anywhere (no Windows needed).
 
     python -I verify_wheels.py
+    python -I verify_wheels.py --built DIR   # also: a fresh build reproduces them
+
+With --built, every wheel in DIR must match the committed wheel of the same
+name file by file: the build is byte-reproducible (see build.py), so this ties
+the committed binaries to the sources and patches here.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import re
@@ -21,7 +27,15 @@ WHEELS = HERE.parent / "wheels"
 ARCH = {"win_amd64": "x64", "win_arm64": "arm64"}
 
 
+def contents(path: Path) -> dict[str, str]:
+    with zipfile.ZipFile(path) as zf:
+        return {n: hashlib.sha256(zf.read(n)).hexdigest() for n in zf.namelist()}
+
+
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--built", type=Path)
+    args = ap.parse_args()
     src = json.loads((HERE / "sources.json").read_text())
     listed = dict(re.findall(r"\| `(pywinpty-[^`]+\.whl)` \| `([0-9a-f]{64})` \|", (HERE / "README.md").read_text()))
     present = {p.name for p in WHEELS.glob("*.whl")}
@@ -46,6 +60,18 @@ def main() -> int:
                     problems.append(f"{name}: {key} is not the official binary")
             if any(n.endswith(("winpty.dll", "winpty-agent.exe")) for n in names):
                 problems.append(f"{name}: carries the WinPTY backend")
+    if args.built is not None:
+        built = sorted(args.built.glob("*.whl"))
+        if not built:
+            problems.append(f"no wheel in {args.built}")
+        for wheel in built:
+            if wheel.name not in present:
+                problems.append(f"{wheel.name}: no committed wheel of that name")
+                continue
+            ours, theirs = contents(wheel), contents(WHEELS / wheel.name)
+            for name in sorted(ours.keys() | theirs.keys()):
+                if ours.get(name) != theirs.get(name):
+                    problems.append(f"{wheel.name}: {name} differs from a fresh build")
     for line in problems:
         print(line)
     print("ok" if not problems else f"{len(problems)} problem(s)")
