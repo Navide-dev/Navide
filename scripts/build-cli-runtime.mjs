@@ -14,8 +14,8 @@
 // made after it must carry no runtime at all (the backend then stays on
 // Python) rather than an older runtime beside newer readers and declarations.
 //
-// Windows is not supported: the runtime has no file identity and no PTY off
-// Unix, so it observes nothing there, and no Windows package carries it. On
+// Windows is not supported: the runtime has no file identity off Unix, so it
+// observes nothing there, and no Windows package carries it. On
 // Windows this script does nothing, whatever the variable says.
 //
 // cargo decides what is stale, so the build always runs; with nothing changed

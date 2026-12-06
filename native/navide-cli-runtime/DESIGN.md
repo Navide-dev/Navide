@@ -180,6 +180,14 @@ Every call's outcome is counted per CLI (`rust`, `unsupported`,
   `NAVIDE_CLI_RUNTIME_ANSWER_MAX_BYTES` lowers the runtime's cap for tests
   only (never below 1024 bytes, so a decline fits within it); the backend
   never sets it.
+- **A request line.** `serve` reads each request line with a bounded read of
+  `HELD_MAX_BYTES`; a longer line is skipped to its line end and answered
+  with a `request` error, and the next request is served.
+- **A stderr line.** The seam reads the process's stderr a bounded piece at a
+  time (`STDERR_LINE_CHARS * 4` bytes), keeps the first piece of a line and
+  drops the rest of it, and keeps at most `STDERR_LINE_CHARS` (200)
+  characters of a line in its tail; an error text an answer carries is cut
+  to the same length before it is logged.
 
 ### Panics
 
@@ -204,7 +212,9 @@ the process fails, and logs a panic answer by its kind and place only.
 - **Every declared rule has a record.** While it replays, the parity test
   traces which activity and usage rules matched (`observe/trace.rs`, off
   outside tests: one relaxed atomic load per matched rule) and fails for a
-  rule no fixture reaches. Not traced: the effects inside a rule.
+  rule no fixture reaches. A rule counts as reached when its condition
+  matched; what its effects extract is held by the fixtures' recorded
+  events, not by the trace. Not traced: the effects inside a rule.
 - **Python's half of the dialect.** `tests/json_dialect.json`,
   `tests/python_text_cases.json` and `tests/base64_cases.json` record what
   Python answers; `backend/tests/test_cli_runtime_json.py` holds the
@@ -213,11 +223,14 @@ the process fails, and logs a panic answer by its kind and place only.
   on, prints who answered each routed call per CLI, and fails on a fallback
   or on a declined store.
 
-The backend tests that run the runtime never use a binary built earlier:
-`backend/tests/cli_runtime_build.py` has cargo bring the release build up to
-date first. Where cargo is expected (`NAVIDE_CLI_RUNTIME_REQUIRED=1`: CI's
-`cli-runtime` job) a runtime that cannot be built fails the test; a job that
-compiles no Rust says so (`=0`) and those tests skip there.
+The backend tests that run the runtime never use a binary older than its
+source: where cargo is on `PATH`, `backend/tests/cli_runtime_build.py` has
+cargo bring the release build up to date first; with no cargo, a release build
+is used only when it is newer than every source of the crate, and the tests
+that need it skip otherwise. Where cargo is expected
+(`NAVIDE_CLI_RUNTIME_REQUIRED=1`: CI's `cli-runtime` job) a runtime that
+cannot be built fails the test; a job that compiles no Rust says so (`=0`)
+and those tests skip there.
 
 ## Known differences from the Python reader, not fixed
 
@@ -237,7 +250,10 @@ normal use does not produce them:
 
 Some declines are wider than they need to be (`str()` of a dict where main
 only compares it, a text outside ASCII that Python would also refuse as a
-number); they cost a Python read, never an answer. A declining record in a
+number, and a `turns` call for a session holding an inline image, which goes
+to Python because main's turns pass writes the image to the cache and the
+runtime's turns walk writes nothing); they cost a Python read, never an
+answer. A declining record in a
 file's first line keeps that file on Python, because the header slot is read
 from the start on every call.
 
