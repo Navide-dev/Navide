@@ -70,6 +70,10 @@ All notable released changes to Navide will be documented in this file. The form
 - Very short panes (0.2.54): a pane shorter than 12 rows still gives its CLI 12 rows and shows the bottom of the screen, so Claude Code keeps updating while it works and tasks and messages reach it. Before, at 8 rows or fewer, the pane looked frozen during a turn and messages were held until it ended.
 - A pane whose screen output could not be delivered no longer stays blank for good: Navide stops waiting after a while and carries on with the next output.
 - Answering an old question from chat (0.2.54): when you answer a question that has already changed in the pane, the new question is sent to the chat once, and answering it works. Before, it could appear twice and the first copy's buttons did nothing.
+- Claude Code tips (0.2.54): Claude panes start with the spinner tips turned off. A long tip could fill a short pane and keep it from updating mid-turn. If you turned tips on in your own Claude Code settings, your choice is kept.
+- Panes working quietly at quit (0.2.54): a pane that was in the middle of a turn when you quit is resumed after the restart, even if its screen showed nothing for a while. A turn you stopped with Esc counts as finished.
+- Automatic reclaim (0.2.54) no longer reclaims a pane in the middle of a turn, even when its screen is quiet.
+- Focusing a pane that does not exist (0.2.54) is now refused with an error, instead of reporting success.
 
 ### Known limitations
 
@@ -80,6 +84,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 - VM retest scripts: the eight items the 0.2.53 round left (Git window and Browser checks, official plugins inside the App's resources, the Plans backend process name, slower run completion, the sibling-failure runs, an `--engines` override for probe builds, and a Linux guest on tart).
 - Build and CI dependencies: @types/node 22.20.7 and vue-tsc 3.3.14; GitHub Actions setup-uv 10.4.0, setup-go 7.1.0 and pnpm/action-setup 6.1.1. tar stays on 7.x, which the packaging toolchain still requires.
+- Guard fail-closed settings for unattended Claude panes are written as plain JSON with owner-only access on every platform; on Windows they were encrypted, which Claude Code could not read. Unattended panes are not offered on Windows yet, so no Windows user was affected.
 - MCP tool and instruction digests re-pinned for the limit changes; test fixtures updated for the queued-messages badge; CI runs the backend suite when the shared arena preferences change.
 
 ## [0.2.53] — 2026-12-04
