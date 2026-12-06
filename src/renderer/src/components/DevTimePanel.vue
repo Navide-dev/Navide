@@ -118,8 +118,14 @@ const paneRows = computed(() => {
 })
 
 // Same command the MCP ui_invoke path uses; App owns the focus logic.
+// A row can outlive its pane (the totals come from the backend), and focus
+// refuses an id the window no longer has: that click does nothing, as before.
 function focusPane(paneId: string): void {
-  executeCommand('ui.pane.focus', { paneId })
+  try {
+    executeCommand('ui.pane.focus', { paneId })
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code !== 'unknown-pane-id') throw err
+  }
 }
 
 // ─────────────────────── Footer ───────────────────────────────────────────

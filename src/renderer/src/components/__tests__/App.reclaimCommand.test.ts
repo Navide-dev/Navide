@@ -64,7 +64,7 @@ describe('ui.pane.reclaim wiring', () => {
 
   it('demands a pane id and says where one comes from', () => {
     expect(cmd).toContain('reclaimRequestPaneIds(args)')
-    expect(cmd).toContain('throw new Error(`ui.pane.reclaim requires ${PANE_ID_HINT}')
+    expect(cmd).toContain("throw new Error(missingPaneIdMessage('ui.pane.reclaim', args, true))")
   })
 
   it('goes through the status bar path with its guards, focus included', () => {

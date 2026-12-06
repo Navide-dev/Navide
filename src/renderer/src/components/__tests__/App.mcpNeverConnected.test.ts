@@ -112,7 +112,7 @@ describe('reconnecting a pane without the user (ui.pane.reconnectMcp)', () => {
   it('is registered and documented in the action catalog', () => {
     const catalog = readFileSync(resolve(process.cwd(), 'src/renderer/src/composables/uiActionCatalog.ts'), 'utf8')
     expect(catalog).toContain("'ui.pane.reconnectMcp': { args: '{paneId}'")
-    expect(command()).toContain('if (!paneId) throw new Error(`ui.pane.reconnectMcp requires ${PANE_ID_HINT}`)')
+    expect(command()).toContain("if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.reconnectMcp', args))")
     expect(command()).toContain('return reconnectPaneMcpInPlace(paneId)')
   })
 

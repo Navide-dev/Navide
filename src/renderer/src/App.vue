@@ -184,6 +184,7 @@ import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, create
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
+import { missingPaneIdMessage, unknownPaneIdError } from './lib/paneIdArg'
 import { findConsecutiveQuestionBlocks, findScreenSentinel, findSentinel } from '@navide/terminal'
 import {
   buildCliPaneBufferReply,
@@ -13033,7 +13034,7 @@ registerCommand('ui.pane.create', async (args) => {
 const PANE_ID_HINT = 'a pane id, not a pane name: cli_list_targets reports it as pane_id, and ui_snapshot lists panes[].id'
 registerCommand('ui.pane.close', async (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.close requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.close', args))
   // Gathered BEFORE the kill, because none of it is knowable afterwards.
   // Creating a pane hands back advisories; closing one used to answer nothing
   // at all, so an agent could end another's turn, drop the messages queued for
@@ -13057,7 +13058,10 @@ registerCommand('ui.pane.close', async (args) => {
 })
 registerCommand('ui.pane.focus', (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.focus requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.focus', args))
+  // Checked before anything moves: an unknown id used to clear the focus,
+  // note a jump and answer ok, so the caller believed the pane was on screen.
+  if (!panes.value.some((p) => p.id === paneId)) throw unknownPaneIdError('ui.pane.focus', paneId)
   noteViewJump('mcp ui.pane.focus', { paneId })
   onFocusPane(paneId)
 })
@@ -13068,7 +13072,7 @@ registerCommand('ui.pane.focus', (args) => {
 // are part of the answer, not an error, because a batch can half succeed.
 registerCommand('ui.pane.reclaim', async (args) => {
   const ids = reclaimRequestPaneIds(args)
-  if (!ids.length) throw new Error(`ui.pane.reclaim requires ${PANE_ID_HINT} (or an array of them)`)
+  if (!ids.length) throw new Error(missingPaneIdMessage('ui.pane.reclaim', args, true))
   const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
   await reclaimPanesNow(ids, false, outcome, 'agent')
   return {
@@ -13116,7 +13120,7 @@ registerCommand('ui.pane.autoReclaim', async (args) => {
 // was applied. Same write paths as dragging a pane in the sidebar.
 registerCommand('ui.pane.place', async (args) => {
   const a = (args as { paneId?: string; runGroupId?: string; spawnedBy?: string } | undefined) ?? {}
-  if (!a.paneId) throw new Error(`ui.pane.place requires ${PANE_ID_HINT}`)
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.place', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw new Error(`ui.pane.place: pane "${a.paneId}" not found`)
   if (a.runGroupId === undefined && a.spawnedBy === undefined) {
@@ -13163,7 +13167,7 @@ registerCommand('ui.pane.place', async (args) => {
 // included. The answer carries the handle actually applied.
 registerCommand('ui.pane.rename', async (args) => {
   const a = (args as { paneId?: string; name?: string } | undefined) ?? {}
-  if (!a.paneId) throw new Error(`ui.pane.rename requires ${PANE_ID_HINT}`)
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.rename', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw new Error(`ui.pane.rename: pane "${a.paneId}" not found`)
   const oldName = messaging.nameOf(pane.id)
@@ -13199,7 +13203,7 @@ registerCommand('ui.pane.rename', async (args) => {
 // an alias), so the answer carries the id it is known by now.
 registerCommand('ui.pane.open', async (args) => {
   const { paneId, requireResume } = (args as { paneId?: string; requireResume?: boolean } | undefined) ?? {}
-  if (!paneId) throw new Error(`ui.pane.open requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.open', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw new Error(`unknown pane ${paneId}`)
   const required = requireResume === true
@@ -13223,7 +13227,7 @@ registerCommand('ui.pane.open', async (args) => {
 // the caller to read `ok: true` as "the agent stopped".
 registerCommand('ui.pane.interrupt', async (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.interrupt requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.interrupt', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw new Error(`ui.pane.interrupt: pane "${paneId}" not found`)
   // Read BEFORE the interrupt: it changes the very status being reported, so
@@ -13247,7 +13251,7 @@ registerCommand('ui.pane.interrupt', async (args) => {
 // commander's way in. In place only, idle panes only (reconnectPaneMcpInPlace).
 registerCommand('ui.pane.reconnectMcp', async (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.reconnectMcp requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.reconnectMcp', args))
   if (!panes.value.some((p) => p.id === paneId)) throw new Error(`ui.pane.reconnectMcp: pane "${paneId}" not found`)
   return reconnectPaneMcpInPlace(paneId)
 })
@@ -13259,7 +13263,7 @@ registerCommand('ui.pane.reconnectMcp', async (args) => {
 // results, so the backend can relay the reason.
 registerCommand('ui.pane.setModel', async (args) => {
   const a = (args ?? {}) as { paneId?: string; model?: string; effort?: string }
-  if (!a.paneId) throw new Error(`ui.pane.setModel requires ${PANE_ID_HINT}`)
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.setModel', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw new Error(`ui.pane.setModel: pane "${a.paneId}" not found`)
   const model = (a.model ?? '').trim()
@@ -13402,7 +13406,7 @@ registerCommand('ui.groupPeers', (args) => {
 
 registerCommand('ui.pane.getStatus', (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.getStatus requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.getStatus', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw new Error(`ui.pane.getStatus: pane "${paneId}" not found`)
   const ref = paneRefs[paneId]
@@ -13431,7 +13435,7 @@ registerCommand('ui.pane.getStatus', (args) => {
 // backend can relay the reason to the chat.
 registerCommand('ui.pane.sendKeys', async (args) => {
   const a = (args ?? {}) as { paneId?: string; answer?: PaneAnswer; expected?: { prompt: string; options: string[] } }
-  if (!a.paneId) throw new Error(`ui.pane.sendKeys requires ${PANE_ID_HINT}`)
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.sendKeys', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw new Error(`ui.pane.sendKeys: pane "${a.paneId}" not found`)
   const ref = paneRefs[a.paneId]

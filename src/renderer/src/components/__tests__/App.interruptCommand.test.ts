@@ -60,7 +60,7 @@ describe('ui.pane.interrupt wiring', () => {
   )
 
   it('demands a pane id and says where one comes from', () => {
-    expect(cmd).toContain('if (!paneId) throw new Error(`ui.pane.interrupt requires ${PANE_ID_HINT}`)')
+    expect(cmd).toContain("if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.interrupt', args))")
   })
 
   it('refuses a pane it cannot find rather than silently doing nothing', () => {
