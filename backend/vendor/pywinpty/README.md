@@ -61,11 +61,11 @@ architectures, tests the wheels, and runs the four `--omit` builds, each of
 which must turn its patch's tests red. It runs when anything here, the wheels,
 the handle tests or the workflow changes.
 
-Rust builds are not bit-reproducible across machines, so a rebuild will not
-match the committed wheel's sha256. To audit a committed wheel, compare its
-contents: every file except `winpty/_winpty.cp312-*.pyd` and the dist-info
-`RECORD` must match a fresh build, and the two ConPTY binaries must match the
-hashes in `sources.json`.
+The build is byte-reproducible on the same runner image: `build.py` links with
+`/Brepro`, remaps the build and cargo directories, and sets
+`SOURCE_DATE_EPOCH`. The workflow's build job therefore requires every file of
+the committed wheel to match its fresh build (`verify_wheels.py --built`), which
+ties the committed binaries to the sources and patches in the same commit.
 
 ## Committed wheels
 
