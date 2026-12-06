@@ -6,9 +6,17 @@ pub static CLI: Cli = Cli {
     label: "OpenClaw",
     kind: Kind::Agent,
     order: Order { menu: 190, registry: 180 },
-    // The TUI on the local embedded runtime (a bare `openclaw` attaches to a gateway).
-    launch: Launch { base_args: &["tui", "--local"], ..Launch::of("openclaw") },
+    // No permission-bypass flag. No model flag: the TUI has none (`agent
+    // --model` is non-interactive; `models set` changes the global default).
+    launch: Launch {
+        // The TUI on the local embedded runtime. A bare `openclaw` would
+        // attach to a running Gateway instead; Navide never starts the
+        // Gateway, and `--local` leaves no background process behind.
+        base_args: &["tui", "--local"],
+        ..Launch::of("openclaw")
+    },
     resume: Resume {
+        // `tui --session <key>` reattaches the session with that key.
         args: Some(&["--session", "{id}"]),
         parse: Some(ResumeParse {
             programs: &["openclaw"],

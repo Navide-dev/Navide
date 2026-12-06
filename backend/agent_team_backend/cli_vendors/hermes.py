@@ -524,11 +524,6 @@ HermesLogReader.workspace_match = _workspace_match
 HermesLogReader.pane_cwd_match = _pane_cwd_match
 
 
-# The Navide session name a `hermes chat --continue <name>` launch targets is
-# read by the launch declaration (native/navide-cli-runtime/src/vendors/
-# hermes.rs; see _declared).
-
-
 def _session_exists(workspace_path: str, session_id: str) -> bool:
     # One shared store; an unreadable store is unknown, so assume resumable.
     found = HermesLogReader().has_session(session_id)
@@ -560,9 +555,6 @@ SPEC = VendorSpec(
     expected_hosts=(),
     data_dirs=lambda ctx: (_home(ctx),),
     data_dir_env_vars=("HERMES_HOME", "LOCALAPPDATA"),
-    # Resume by session name, and no model / effort (`-m` and `--reasoning`
-    # are refused on a `--continue` launch, see the module docstring): the
-    # launch declaration.
     **declared("hermes"),
     session_exists=_session_exists,
     make_log_reader=HermesLogReader,

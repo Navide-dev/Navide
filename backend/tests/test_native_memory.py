@@ -229,7 +229,7 @@ def test_save_and_read_refuse_anything_over_the_size_limit(tmp_path: Path) -> No
 
 # ---- the table is assembled from the vendors -------------------------------
 
-# The whole table, row by row and in order, is held to main's by
+# The whole table, row by row and in order, is held to its recording by
 # test_main_recording.py (native_memory_sources_main.json).
 
 
@@ -245,7 +245,7 @@ def test_a_workspace_that_is_a_cli_s_user_directory_lists_the_file_under_the_fir
     workspace: `~/.codex/AGENTS.md` is codex's user row (`.codex/AGENTS.md`) and
     every project row `AGENTS.md`. `candidates` keeps the scope and the relative
     path of the first row to reach a path, and codex's rows come before every
-    project `AGENTS.md` row (`native_memory._PRECEDENCE`), as on main."""
+    project `AGENTS.md` row (`native_memory._PRECEDENCE`)."""
     home = _home(tmp_path)
     workspace = home / ".codex"
     target = _write(workspace, ("AGENTS.md",))
@@ -255,7 +255,7 @@ def test_a_workspace_that_is_a_cli_s_user_directory_lists_the_file_under_the_fir
     assert {"codex", "antigravity", "kimi"} <= set(listed.readers)
 
 
-def test_a_cli_main_did_not_list_comes_after_main_s_in_registry_order() -> None:
+def test_a_cli_the_precedence_does_not_name_comes_after_the_named_ones_in_registry_order() -> None:
     """Every registered CLI has its place without an edit to the precedence:
     the ones it names first, in its order, then the rest by registry order."""
     named = [key for key in native_memory._PRECEDENCE if key in VENDORS]

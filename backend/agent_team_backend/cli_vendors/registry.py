@@ -1,7 +1,8 @@
 """The vendor registry: one entry per declared CLI. Nothing is registered here.
 
-Which CLIs exist, and in which order, is the Rust runtime's declarations
-(``cli_declarations.json``, read by ``_declared``). What the backend does for
+Which CLIs exist, and in which order, is the CLI declarations of
+``native/navide-cli-runtime/src/vendors/`` (``cli_declarations.json``, read by
+``_declared``). What the backend does for
 a CLI beyond launching and resuming it (credentials, install detection, its
 log reader, ...) lives in ``<key>.py`` beside this file, which exports
 ``SPEC``; the registry imports that module by the CLI's key. A declared CLI

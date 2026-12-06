@@ -1,14 +1,14 @@
 /**
- * How each CLI is launched and resumed, read from the runtime's declarations.
+ * How each CLI is launched and resumed, read from the CLI declarations.
  *
  * `native/navide-cli-runtime/src/vendors/<key>.rs` declares a CLI once.
  * `_cli_declarations.ts` is the launch and resume part of every declaration,
- * printed by `navide-cli-runtime declarations launch`. It is generated, never
+ * written by the crate's `tests/checked_in.rs`. It is generated, never
  * edited: the same output as the JSON the backend's vendor registry reads
  * (`backend/agent_team_backend/cli_declarations.json`), written as a typed
  * constant and kept inside this module because plugin-shell imports nothing
- * from outside itself. The crate's own test (`tests/checked_in.rs`) fails
- * when either copy is not what the source prints, and rewrites both. A spec
+ * from outside itself. That test fails when either copy is not what the
+ * declarations give, and rewrites both. A spec
  * file spreads `declared('<key>')` instead of retyping the command and its
  * flags:
  *

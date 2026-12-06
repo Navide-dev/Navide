@@ -5,9 +5,6 @@ import type { AgentSpec } from './types'
 
 export const SPEC = {
   agentKey: 'qwen',
-  // Label, command, flags and resume arguments: the launch declaration.
-  // Effort is settings-only (model.reasoningEffort) plus the in-session
-  // /effort command; no launch flag.
   ...declared('qwen'),
   needsSessionMarker: true,
   turnEndInferredFromSilence: true,

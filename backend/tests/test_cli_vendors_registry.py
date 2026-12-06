@@ -96,20 +96,19 @@ def test_registry_matches_expected_vendor_set() -> None:
         assert spec.label
 
 
-# The order of main's hand-kept registry tuple: script output recorded on main
-# (record_main.py). The order reaches callers that iterate VENDORS, so it must
-# stay what it was; it is each declaration's `order.registry`.
-MAIN_REGISTRY_ORDER = tuple(
+# The registry order record_main.py recorded. The order reaches callers that
+# iterate VENDORS, so it must stay; it is each declaration's `order.registry`.
+RECORDED_REGISTRY_ORDER = tuple(
     json.loads((REPO_ROOT / "backend" / "tests" / "cli_declarations_main.json").read_text(encoding="utf-8"))[
         "registry_order"
     ]
 )
 
 
-def test_registry_is_discovered_in_mains_order() -> None:
-    # Main's CLIs keep their relative order; a CLI declared later takes its
-    # own place among them, so only the recorded keys are compared.
-    assert tuple(key for key in registry.VENDORS if key in MAIN_REGISTRY_ORDER) == MAIN_REGISTRY_ORDER
+def test_registry_is_discovered_in_the_recorded_order() -> None:
+    # The recorded CLIs keep their relative order; a CLI declared later takes
+    # its own place among them, so only the recorded keys are compared.
+    assert tuple(key for key in registry.VENDORS if key in RECORDED_REGISTRY_ORDER) == RECORDED_REGISTRY_ORDER
     # Each registered spec that has a module is that module's own SPEC.
     for key, spec in registry.VENDORS.items():
         if (VENDORS_DIR / f"{key}.py").exists():
@@ -148,8 +147,8 @@ def test_a_declared_cli_with_no_module_is_registered_from_its_declaration(monkey
         assert spec.install_dep is None and spec.account_switch is None and spec.make_log_reader is None
         keys = list(registry.VENDORS)
         assert keys.index("no_such_vendor_module") == keys.index("devin") + 1
-        # Main's CLIs are all still there, in their order.
-        assert [key for key in keys if key in MAIN_REGISTRY_ORDER] == list(MAIN_REGISTRY_ORDER)
+        # The recorded CLIs are all still there, in their order.
+        assert [key for key in keys if key in RECORDED_REGISTRY_ORDER] == list(RECORDED_REGISTRY_ORDER)
     finally:
         monkeypatch.undo()
         importlib.reload(registry)

@@ -884,9 +884,7 @@ async def fetch_pi(home: Path, env: dict | None = None) -> dict:
 
 # `pi --session-id <id>` resumes when the id exists and creates a NEW session
 # under that id otherwise — either way the id names this pane's session, so
-# it is claimed like Claude's --session-id. Flag guard as usual.
-# The parsing itself is the launch declaration's
-# (native/navide-cli-runtime/src/vendors/pi.rs; see _declared).
+# it is claimed like Claude's --session-id.
 
 
 def _session_exists(workspace_path: str, session_id: str) -> bool:
@@ -971,8 +969,6 @@ SPEC = VendorSpec(
     ),
     # Late-bound (module global at call time) so tests can monkeypatch.
     fetch_usage=lambda home: fetch_pi(home),
-    # Model and effort support, the home variables a spawn strips and
-    # resume-id parsing: the launch declaration.
     **declared("pi"),
     session_exists=_session_exists,
     make_log_reader=PiLogReader,

@@ -566,9 +566,6 @@ DroidLogReader.pane_cwd_match = _pane_cwd_match
 
 
 # ---- resume / session ------------------------------------------------------
-# `-r` and `--resume` are the same option (droid --help, 0.204.0); how a launch
-# names the session it resumes is declared with the rest of the launch
-# (native/navide-cli-runtime/src/vendors/droid.rs; see _declared).
 
 
 def _session_path(workspace_path: str, session_id: str) -> Path | None:
@@ -658,7 +655,6 @@ SPEC = VendorSpec(
         resume="native",
         todo="key/blob layout read from the 0.206.0 bundle (machine-wide keyring key, no path binding); identity unreadable; keytar branch (Linux/Windows) not seen running; no real-account round-trip recorded",
     ),
-    # The home variables a spawn strips and resume-id parsing: the launch declaration.
     **declared("droid"),
     session_path=_session_path,
     session_exists=_session_exists,

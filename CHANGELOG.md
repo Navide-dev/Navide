@@ -6,7 +6,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 ### Changed
 
-- CLI declarations (contributors only): how each CLI is launched and resumed — its label, menu and registry order, program and flags, model and effort arguments, spawn environment, interrupt key and resume syntax — is declared once in `native/navide-cli-runtime/src/vendors/<key>.rs`, and the backend's vendor registry and the renderer's agent specs are built from that declaration's checked-in output. Each CLI's instruction files and its "none" reasons move onto its own vendor spec, and adding a CLI registers nothing by hand. Every launch command, resume id, label and order is unchanged, held to recordings made on the previous release; nothing ships or runs from Rust.
+- CLI declarations (contributors only): how each CLI is launched and resumed — its label, menu and registry order, program and flags, model and effort arguments, spawn environment, interrupt key and resume syntax — is declared once in `native/navide-cli-runtime/src/vendors/<key>.rs`, and the backend's vendor registry and the renderer's agent specs are built from that declaration's checked-in output. Each CLI's instruction files and its "none" reasons move onto its own vendor spec, and adding a CLI registers nothing by hand. Every launch command, resume id, label and order is unchanged, held to recordings made on main before this change; nothing ships or runs from Rust.
 
 ## [0.2.53] — 2026-12-04
 

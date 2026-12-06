@@ -62,10 +62,10 @@ def test_every_vendor_has_a_verified_version_or_says_why_it_has_none() -> None:
         assert bool(_effective(spec)) != bool(spec.cli_unverified_reason), (
             f"{key}: declare a verified version, or `cli_unverified_reason` (never both)"
         )
-    # The ones main left unverified still are (OpenClaw and Hermes Agent, wired
-    # from their docs; Devin CLI and Kiro CLI, docs read 2026-11-07 and
-    # 2026-11-12, no binary installed), and main's sixteen still are verified,
-    # by key: a CLI added later is in neither set and needs no edit here.
+    # Pinned by key: OpenClaw and Hermes Agent (wired from their docs) and
+    # Devin CLI and Kiro CLI (docs read 2026-11-07 and 2026-11-12, no binary
+    # installed) are unverified, and the sixteen below are verified. A CLI
+    # added later is in neither set and needs no edit here.
     unverified = {key for key, spec in VENDORS.items() if spec.cli_unverified_reason}
     assert {"openclaw", "hermes", "devin", "kiro"} <= unverified
     verified = {key for key, _ in _VERIFIED}

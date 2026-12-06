@@ -88,8 +88,6 @@ SPEC = VendorSpec(
     ),
     data_dirs=lambda ctx: (_home(ctx),),
     data_dir_env_vars=("KIRO_HOME",),
-    # No resume by id, model and effort support and the effort vocabulary, and
-    # the home variable a spawn strips: the launch declaration.
     **declared("kiro"),
     mcp_wiring=McpWiring(
         config=McpServerConfig(

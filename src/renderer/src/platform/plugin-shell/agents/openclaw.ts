@@ -11,18 +11,6 @@ const KEY_PREFIX = 'agent:main:navide-'
 
 export const SPEC = {
   agentKey: 'openclaw',
-  // Label, command, resume arguments and the vendor kind (an agent): the
-  // launch declaration.
-  //
-  // Command (`openclaw tui --local`): the TUI on the local embedded runtime.
-  // A bare `openclaw` would attach to a running Gateway instead; Navide never
-  // starts the Gateway, and `--local` leaves no background process behind.
-  //
-  // No permission-bypass flag. No modelArgs: the TUI has no model flag
-  // (`agent --model` is non-interactive; `models set` changes the global
-  // default).
-  //
-  // Resume: `tui --session <key>` reattaches the session with that key.
   ...declared('openclaw'),
   // Wider than the pattern derived from the declaration: other arguments may
   // sit between `tui` and the flag, in the `=` or the spaced form.

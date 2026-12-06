@@ -99,8 +99,8 @@ pub struct ResumeParse {
     /// What stands between a flag and its value.
     pub separator: Separator,
     /// Which occurrence wins when a flag repeats. `Whitespace` picks among
-    /// the occurrences whose value has the right shape (main's regexes
-    /// backtrack past a bad one); `Literal` lets the first occurrence decide.
+    /// the occurrences whose value has the right shape, skipping past a bad
+    /// one; `Literal` lets the first occurrence decide.
     pub pick: Pick,
     pub value: ValueShape,
 }

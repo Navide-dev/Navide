@@ -5,10 +5,6 @@ import type { AgentSpec } from './types'
 
 export const SPEC = {
   agentKey: 'kimi',
-  // Label, command, flags and resume arguments: the launch declaration.
-  // Effort lives in ~/.kimi-code/config.toml ([thinking] effort) and an
-  // invalid value is silently clamped there, so it is not exposed here.
-  // Resume (`--session <id>`): the id is the `session_<uuid>` dir name.
   ...declared('kimi'),
   // Short flag is uppercase `-S` (verified with `kimi --help`); kimi does not
   // accept a lowercase `-s`, so it is not matched here.

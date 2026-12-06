@@ -13,7 +13,9 @@ add a vendor (full guide: ``docs/adding-a-cli-vendor.md``):
    implement it — ``None`` means the app treats that capability as
    unsupported for your vendor (it does NOT fall back to another vendor).
 4. Add a log reader section below if your CLI writes local conversation
-   logs, plus ``backend/tests/vendors/test_<key>.py``.
+   logs, plus ``backend/tests/vendors/test_<key>.py``. Either way add
+   ``log_readers/<key>.py``, which the registry test requires for every CLI:
+   the reader's shim, or an empty placeholder like ``log_readers/devin.py``.
 5. Add the frontend spec in ``src/renderer/src/platform/plugin-shell/agents/<key>.ts``
    (found by its name too).
 6. Run the structural tests — they tell you what is missing or forbidden:

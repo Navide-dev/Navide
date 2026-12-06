@@ -667,10 +667,6 @@ async def fetch_kimi(home: Path, env: dict | None = None) -> dict:
 
 # ---- resume / session ------------------------------------------------------
 
-# The session id of a `kimi ... --session <id>` / `-S <id>` command (never a
-# following flag) is read by the launch declaration
-# (native/navide-cli-runtime/src/vendors/kimi.rs; see _declared).
-
 
 def _session_exists(workspace_path: str, session_id: str) -> bool:
     # Sessions live at ~/.kimi-code/sessions/wd_*/<id>/; verify the id really
@@ -751,8 +747,6 @@ SPEC = VendorSpec(
     cli_verified_version="2.2.0",
     # Late-bound (module global at call time) so tests can monkeypatch.
     fetch_usage=lambda home: fetch_kimi(home),
-    # Model support, the spawn environment (the ESC reassembly window, the
-    # home variable stripped) and resume-id parsing: the launch declaration.
     **declared("kimi"),
     session_exists=_session_exists,
     make_log_reader=KimiLogReader,

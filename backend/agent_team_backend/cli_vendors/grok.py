@@ -684,12 +684,6 @@ GrokLogReader.workspace_match = _workspace_match
 GrokLogReader.pane_cwd_match = _pane_cwd_match
 
 
-# How a launch names the session it resumes (`-r` / `--resume`, a UUID only:
-# grok also accepts titles, and only a UUID identifies the transcript) is
-# declared with the rest of the launch
-# (native/navide-cli-runtime/src/vendors/grok.rs; see _declared).
-
-
 def _session_path(workspace_path: str, session_id: str) -> Path | None:
     """The transcript the resume preflight checks, or None when it cannot be
     named.
@@ -980,8 +974,6 @@ SPEC = VendorSpec(
     ),
     # Late-bound (module global at call time) so tests can monkeypatch.
     fetch_usage=lambda home: fetch_grok(home),
-    # Model support, the home variables a spawn strips and resume-id
-    # parsing: the launch declaration.
     **declared("grok"),
     make_log_reader=GrokLogReader,
     # Newly answerable: sessions live at a path derived from the cwd and the

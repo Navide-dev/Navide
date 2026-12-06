@@ -1,8 +1,9 @@
 /**
  * CONTRIBUTOR TEMPLATE — copy to `<your_key>.ts` and fill in. Nothing else
  * registers it: `index.ts` finds every spec file here, and lists it where the
- * CLI's declaration says (`order.menu`). A CLI that needs nothing below
- * beyond its declaration needs no file at all. Files starting with `_` are
+ * CLI's declaration says (`order.menu`). Every registered CLI has one, even
+ * when it holds nothing beyond its declaration: the backend's registry test
+ * requires it. Files starting with `_` are
  * never registered. Full guide: docs/adding-a-cli-vendor.md.
  */
 

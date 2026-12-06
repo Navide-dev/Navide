@@ -82,8 +82,8 @@ in the Rust crate `native/navide-cli-runtime`, and neither spec retypes it:
   and settings; `order.registry`: the backend's vendor registry). The numbers
   leave gaps: a new CLI takes a free one and no other file changes.
 
-`navide-cli-runtime declarations launch` prints that part of every
-declaration as JSON. The output is checked in twice:
+That part of every declaration is written out as JSON by the crate's
+`tests/checked_in.rs` and checked in twice:
 `backend/agent_team_backend/cli_declarations.json` for the vendor registry,
 and `src/renderer/src/platform/plugin-shell/agents/_cli_declarations.ts` for
 the agent specs: the same JSON as a typed constant, so the agent keys are a
@@ -96,26 +96,24 @@ To exist in the app (it appears in the menus, launches, and resumes if its
 declaration says how):
 
 1. `native/navide-cli-runtime/src/vendors/<key>.rs`: a `pub static CLI: Cli`
-   followed by `crate::unobserved!(CLI);` (which implements the crate's
-   `Vendor` trait for it). The crate's `build.rs` lists the directory, so no
-   shared Rust file is edited. `native/navide-cli-runtime/tests/extensibility.rs`
-   is a complete CLI declared in one file, and `DESIGN.md` beside the crate
-   explains the vocabulary.
-2. The two generated copies, rewritten by one command in
-   `native/navide-cli-runtime` and committed:
-   `NAVIDE_DECLARATIONS_WRITE=1 cargo test --test checked_in`. Run without the
-   variable (plain `cargo test`), that test fails when either copy is not
-   what the source prints. It needs no built binary.
+   and nothing else. The crate's `build.rs` lists the directory, so no shared
+   Rust file is edited; the crate's `tests/declarations.rs` checks that each
+   file declares the CLI it is named after, once. `DESIGN.md` beside the
+   crate explains the vocabulary.
+2. The two generated copies, rewritten from the repository root by one
+   command and committed:
+   `NAVIDE_DECLARATIONS_WRITE=1 cargo test --offline --manifest-path native/navide-cli-runtime/Cargo.toml --test checked_in`.
+   Run without the variable (plain `cargo test`), that test fails when either
+   copy is not what the source writes.
 3. The two recordings, rerun by their scripts (see
    [Adding a CLI vendor](../adding-a-cli-vendor.md#declaration)): they record
    every registered CLI, so a new one is a new entry in each.
 
 No shared file is edited for that: not `registry.py`, not `agents/index.ts`.
 A declared CLI with no vendor file on a side is registered there from its
-declaration alone, and the structural tests check only the files that exist
-(a backend test and a frontend test declare a fake CLI to show it). The
-repository's tests still ask every registered CLI for its regression
-inventory entry and a few hand-kept lists:
+declaration alone (a backend test and a frontend test declare a fake CLI to
+show it). The repository's tests still ask every registered CLI for its
+vendor files, its regression inventory entry and a few hand-kept lists:
 [Adding a CLI vendor](../adding-a-cli-vendor.md#other-hand-kept-lists) has
 them.
 
@@ -148,15 +146,17 @@ integrated (a log reader module, an install entry, the hand-kept test lists):
 [Adding a CLI vendor](../adding-a-cli-vendor.md) has that list. Those are the
 tests' requirements for a fully supported CLI, not registration.
 
-What the specs held before the declarations is pinned by recordings made on
-main by script (`backend/tests/record_main.py`,
+What the specs held before the declarations is pinned by recordings made at
+`3f38ece98` by script (`backend/tests/record_main.py`,
 `agents/__tests__/mainRecording.test.ts`): every label, launch field and
-registry position, the session id each of main's parsers read out of 8,630
-commands per CLI (12,942 for cursor, which has two program names), the
-instruction-file table, and every agent spec whole. A
-declaration cannot drift from what the specs used to say without a test
-saying so. The Rust resume-id reader (`tests/resume.rs`) and the Python one
-(`_declared.resume_id`) are both held to the same recorded file.
+registry position, the session id each hand-written parser read out of 19,102
+commands per CLI (28,650 for cursor, which has two program names), the
+instruction-file table, and every agent spec field, with the three argument
+builders (`modelArgs`, `effortArgs`, `resumeArgs`) recorded by their output
+and other functions by a placeholder. A declaration cannot drift from the
+recordings without a test saying so. The one resume-id reader of
+the declarations is the backend's (`_declared.resume_id`), held to the whole
+corpus by `test_main_recording.py`.
 
 Account switching (added 2026-09-21) is declared the same way: an
 `AccountSwitchSpec` on the vendor spec names the credential pool, the switch

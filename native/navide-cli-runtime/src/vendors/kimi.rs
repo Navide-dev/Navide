@@ -6,7 +6,8 @@ pub static CLI: Cli = Cli {
     label: "Kimi Code CLI (Moonshot AI)",
     kind: Kind::Cli,
     order: Order { menu: 50, registry: 130 },
-    // Effort lives in config.toml, not on the command line.
+    // No effort flag: effort lives in ~/.kimi-code/config.toml ([thinking]
+    // effort), and an invalid value is silently clamped there.
     launch: Launch {
         yolo_args: &["--yolo"],
         model: Some(&["--model", "{}"]),
@@ -18,6 +19,7 @@ pub static CLI: Cli = Cli {
         ..Launch::of("kimi")
     },
     resume: Resume {
+        // The id is the `session_<uuid>` dir name.
         args: Some(&["--session", "{id}"]),
         parse: Some(ResumeParse {
             programs: &["kimi"],

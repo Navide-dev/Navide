@@ -697,11 +697,6 @@ SPEC = VendorSpec(
     data_dirs=None,
     # Verified 2026-08-15: aider's package never mentions "skill".
     skills_supported=False,
-    # The only vendor here with no session ids at all: resume is
-    # `--chat-history-file <path> --restore-chat-history`, so there is nothing
-    # for a caller to name. cli_open_agent refuses `session_id` on this key
-    # rather than opening a pane that restores something else. That, and the
-    # history-file variables a spawn strips, are the launch declaration's.
     **declared("aider"),
     # Multi-account = one provider API key per profile, parked in and
     # restored to ``~/.aider/oauth-keys.env`` (see AIDER_KEYS_FILE_REL).

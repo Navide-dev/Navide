@@ -1,9 +1,10 @@
 /**
  * The agent specs, assembled. Nothing is registered here.
  *
- * Which CLIs exist, and where each sits in the menus, is the runtime's
- * declarations (`_cli_declarations.ts`, generated from
- * `native/navide-cli-runtime/src/vendors/<key>.rs`). What the app knows about
+ * Which CLIs exist, and where each sits in the menus, comes from the CLI
+ * declarations (`_cli_declarations.ts`, written by the crate's
+ * tests/checked_in.rs from `native/navide-cli-runtime/src/vendors/<key>.rs`).
+ * What the app knows about
  * a CLI beyond launching and resuming it lives in `<key>.ts` beside this
  * file, which exports `SPEC`; every such file is found by `import.meta.glob`.
  * A declared CLI with no file gets its spec from the declaration alone. A

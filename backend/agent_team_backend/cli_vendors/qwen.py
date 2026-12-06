@@ -996,10 +996,6 @@ async def fetch_qwen(home: Path, env: dict | None = None) -> dict:
 
 # ---- resume / session ------------------------------------------------------
 
-# The session id of a `qwen ... --resume <id>` / `-r <id>` command is read by
-# the launch declaration (native/navide-cli-runtime/src/vendors/qwen.rs; see
-# _declared).
-
 
 def _session_path(workspace_path: str, session_id: str) -> Path:
     # Qwen Code reuses Claude's cwd encoding for its per-project dirs; the
@@ -1133,8 +1129,6 @@ SPEC = VendorSpec(
         resume="native",
         todo="a Coding Plan key in the pane environment outranks both files and cannot be switched; no real-account round-trip recorded",
     ),
-    # Model support, the home variables a spawn strips and resume-id
-    # parsing: the launch declaration.
     **declared("qwen"),
     session_path=_session_path,
     session_exists=_session_exists,

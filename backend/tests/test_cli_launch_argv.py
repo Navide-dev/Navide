@@ -31,9 +31,9 @@ from agent_team_backend.mcp_server import pane_home
 from agent_team_backend.mcp_server import wiring as mcp_wiring
 from agent_team_backend.terminals import TerminalService
 
-# The CLIs main had. They must stay registered, so launch coverage cannot
-# silently shrink. A CLI declared later needs no entry: the argv case below is
-# parametrised over everything registered, so it is covered on its own.
+# The CLIs pinned here by hand. They must stay registered, so launch coverage
+# cannot silently shrink. A CLI declared later needs no entry: the argv case
+# below is parametrised over everything registered, so it is covered on its own.
 EXPECTED_VENDORS = frozenset({
     "aider", "antigravity", "claude", "codex", "copilot", "cursor", "devin", "droid", "kiro",
     "goose", "grok", "hermes", "kilo", "kimi", "mcode", "muse", "opencode",
@@ -182,7 +182,7 @@ async def _create(session: app.Session, *, agent_key: str, command: str | list[s
     })
 
 
-def test_inventory_holds_every_cli_main_had() -> None:
+def test_inventory_holds_every_pinned_cli() -> None:
     assert EXPECTED_VENDORS <= frozenset(VENDORS)
 
 

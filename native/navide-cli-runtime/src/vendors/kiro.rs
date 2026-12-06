@@ -1,4 +1,4 @@
-//! Kiro CLI (AWS). No reader names a session Navide started.
+//! Kiro CLI (AWS).
 use crate::decl::*;
 
 pub static CLI: Cli = Cli {
@@ -7,8 +7,13 @@ pub static CLI: Cli = Cli {
     kind: Kind::Cli,
     order: Order { menu: 180, registry: 140 },
     launch: Launch {
-        // `kiro` alone opens the IDE.
+        // `kiro-cli chat` opens the interactive chat (`kiro` alone opens the
+        // IDE). `--v3` pins the V3 agent harness, the one Navide's turn-end
+        // hook is written for (kiro.dev/docs/reference/cli-commands, read
+        // 2026-11-12).
         base_args: &["chat", "--v3"],
+        // Trusts every tool; interactive V3 shows a confirmation warning
+        // first. From the docs, not a live install.
         yolo_args: &["--trust-all-tools"],
         // `--model <MODEL>` and `--effort <LEVEL>` are flags of `chat`, spaced
         // form (kiro.dev/docs/reference/cli-commands and /docs/models/effort,
@@ -20,6 +25,8 @@ pub static CLI: Cli = Cli {
         env_strip: &["KIRO_HOME"],
         ..Launch::of("kiro-cli")
     },
+    // `--resume-id <ID>` exists, but nothing can name the id of a session
+    // Navide started (see cli_vendors/kiro.py).
     resume: Resume::NONE,
     interrupt: b"\x03",
 };

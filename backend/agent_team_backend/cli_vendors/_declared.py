@@ -1,10 +1,10 @@
-"""How each CLI is launched and resumed: read from the Rust runtime's declarations.
+"""How each CLI is launched and resumed: read from the CLI declarations.
 
 ``native/navide-cli-runtime/src/vendors/<key>.rs`` declares a CLI once.
 ``cli_declarations.json`` (beside the package) is that declaration's launch
-and resume part, printed by ``navide-cli-runtime declarations launch`` and
-checked in (the crate's ``tests/checked_in.rs`` fails when it is not what the
-source prints), so the backend needs no binary to read it. It is also the
+and resume part, written and checked in by the crate's
+``tests/checked_in.rs`` (which fails when it is not what the source writes),
+so the backend runs no Rust to read it. It is also the
 list of CLIs there are and their order (``registry.py``). A vendor module
 spreads ``declared(key)`` into its ``VendorSpec`` instead of keeping its own
 copy of:
@@ -14,7 +14,8 @@ copy of:
 * the environment defaults a spawn adds and the home variables it strips;
 * the interrupt byte;
 * whether a session can be resumed by id, and how a saved command names the
-  session it resumes (``resume_id``).
+  session it resumes (``resume_id``, the one reader of a declaration's
+  ``resume.parse``).
 
 The frontend's agent specs read the same output for the arguments themselves
 (``src/renderer/src/platform/plugin-shell/agents/_declared.ts``, from the same

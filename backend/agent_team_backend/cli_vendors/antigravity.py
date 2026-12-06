@@ -893,10 +893,6 @@ async def fetch_antigravity(home: Path) -> dict:
 
 # ---- session ---------------------------------------------------------------
 
-# The conversation an `agy --conversation <id>` launch resumes is read by the
-# launch declaration (native/navide-cli-runtime/src/vendors/antigravity.rs;
-# see _declared).
-
 
 def _session_path(workspace_path: str, session_id: str) -> Path:
     # Each conversation is a SQLite db; the id is the filename stem accepted
@@ -981,7 +977,6 @@ SPEC = VendorSpec(
     ),
     # Late-bound (module global at call time) so tests can monkeypatch.
     fetch_usage=lambda home: fetch_antigravity(home),
-    # Model and effort support and resume-id parsing: the launch declaration.
     **declared("antigravity"),
     session_path=_session_path,
     make_log_reader=AntigravityLogReader,

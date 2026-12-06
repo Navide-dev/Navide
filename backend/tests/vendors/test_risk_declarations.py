@@ -108,7 +108,7 @@ def test_every_vendor_declares_data_dirs_or_says_why_it_has_none():
             assert spec.data_dirs_none_reason, f"{key}: declare `data_dirs`, or `data_dirs_none_reason`"
         else:
             assert not spec.data_dirs_none_reason, f"{key} declares both"
-    # The roots pinned above are main's: each is still declared. A CLI declared
+    # Every CLI with a root pinned above still declares one. A CLI declared
     # later is not in DEFAULT_ROOTS and needs no entry there.
     assert set(DEFAULT_ROOTS) <= set(registry.VENDORS)
     assert all(registry.VENDORS[key].data_dirs is not None for key in DEFAULT_ROOTS)

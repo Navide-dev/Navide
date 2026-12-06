@@ -1428,9 +1428,6 @@ async def fetch_copilot(home: Path, env: dict | None = None) -> dict:
 # `copilot --resume=<id>` (or `--resume <id>`) resumes when the id exists and
 # silently starts a blank NEW session under that UUID when it does not — so
 # the id names this pane's session either way and preflight matters.
-# The session id of a `copilot ... --resume=<id>` / `--resume <id>` command is
-# read by the launch declaration (native/navide-cli-runtime/src/vendors/
-# copilot.rs; see _declared).
 
 
 def _session_path(workspace_path: str, session_id: str) -> Path:
@@ -1585,8 +1582,6 @@ SPEC = VendorSpec(
     install_hooks=_install_hooks,
     # Late-bound (module global at call time) so tests can monkeypatch.
     fetch_usage=lambda home: fetch_copilot(home),
-    # Model and effort support, the home variable a spawn strips and
-    # resume-id parsing: the launch declaration.
     **declared("copilot"),
     session_path=_session_path,
     session_exists=_session_exists,

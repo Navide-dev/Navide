@@ -5,19 +5,6 @@ import type { AgentSpec } from './types'
 
 export const SPEC = {
   agentKey: 'cursor',
-  // Label, command, flags and resume arguments: the launch declaration.
-  //
-  // Command: official docs and the install script both use `agent`;
-  // `cursor-agent` is the legacy symlink the installer still creates. Users
-  // can override the command. (Cursor is not installed locally — sourced from
-  // https://cursor.com/docs/cli/reference/parameters and https://cursor.com/install.)
-  //
-  // Effort is encoded in the model id (`gpt-5.3-codex-high`), so there is no
-  // separate flag and asking for one is refused. The bracket form
-  // `model[effort=high]` that --help mentions has no official documentation
-  // and is reported to fail; it is not offered here.
-  //
-  // Unattended: --force (official alias --yolo) auto-approves all commands.
   ...declared('cursor'),
   needsSessionMarker: true,
   // Executable is `agent` (the installer also creates the legacy

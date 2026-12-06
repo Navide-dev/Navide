@@ -10,6 +10,10 @@ pub static CLI: Cli = Cli {
         yolo_args: &["--dangerously-skip-permissions"],
         model: Some(&["--model", "{}"]),
         effort: Some(&["--effort", "{}"]),
+        // Listed because `--effort` warns and falls back to the default on an
+        // unknown value (exit 0), so an unchecked typo would run at the wrong
+        // effort and look like it worked. `ultracode` is deliberately absent:
+        // it is a Claude Code orchestration mode, not a model effort level.
         efforts: &["low", "medium", "high", "xhigh", "max"],
         // Claude Code gives the first MCP connect 30s (MCP_TIMEOUT) and stops
         // after three retries; a mass restore slowed /plan-mcp past that and left

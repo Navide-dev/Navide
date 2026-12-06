@@ -908,7 +908,6 @@ SPEC = VendorSpec(
         resume="native",
         todo="layout from Meta's launcher script only (the binary's own writer not inspected); META_API_KEY in the pane env shadows the file; no real-account round-trip recorded",
     ),
-    # Model and effort support and resume-id parsing: the launch declaration.
     **declared("muse"),
     session_exists=_session_exists,
     make_log_reader=MuseLogReader,

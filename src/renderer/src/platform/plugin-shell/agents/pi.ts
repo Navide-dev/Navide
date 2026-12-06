@@ -5,18 +5,6 @@ import type { AgentSpec } from './types'
 
 export const SPEC = {
   agentKey: 'pi',
-  // Label, command, flags and resume arguments: the launch declaration.
-  //
-  // Effort (`--thinking`): like claude, pi warns and continues on an unknown
-  // level rather than failing, so the vocabulary is declared and checked
-  // before launch. pi also accepts `provider/id:<thinking>` in --model; the
-  // flag is used instead so the two arguments stay independent.
-  //
-  // no skipPermissionFlag: pi has no permission system at all
-  // (bash/edit tools execute directly, nothing to bypass)
-  //
-  // Resume (`--session-id <id>`) creates a NEW session when the id doesn't
-  // exist, resumes when it does.
   ...declared('pi'),
   needsSessionMarker: true,
   turnEndInferredFromSilence: true,

@@ -6,6 +6,8 @@ pub static CLI: Cli = Cli {
     label: "Qwen Code (Alibaba Cloud)",
     kind: Kind::Cli,
     order: Order { menu: 70, registry: 200 },
+    // No effort flag: effort is settings-only (model.reasoningEffort) plus the
+    // in-session /effort command.
     launch: Launch { yolo_args: &["--yolo"], model: Some(&["--model", "{}"]), env_strip: &["QWEN_HOME", "QWEN_RUNTIME_DIR"], ..Launch::of("qwen") },
     resume: Resume {
         args: Some(&["--resume", "{id}"]),

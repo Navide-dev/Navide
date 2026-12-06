@@ -8,7 +8,7 @@
 use navide_cli_runtime::registry;
 use std::path::{Path, PathBuf};
 
-/// The backend's copy: the JSON as printed.
+/// The backend's copy: the JSON as `launch_json` writes it.
 const BACKEND: &str = "backend/agent_team_backend/cli_declarations.json";
 /// The frontend's copy: the same JSON as a typed constant, so the agent keys
 /// are a literal union at compile time (a `.json` import widens them to
@@ -32,7 +32,7 @@ fn repo() -> PathBuf {
 }
 
 #[test]
-fn the_checked_in_declarations_are_what_the_source_prints() {
+fn the_checked_in_declarations_are_what_launch_json_writes() {
     let json = registry::launch_json();
     let copies = [(BACKEND, json.clone()), (FRONTEND, typescript(&json))];
     let write = std::env::var("NAVIDE_DECLARATIONS_WRITE").as_deref() == Ok("1");

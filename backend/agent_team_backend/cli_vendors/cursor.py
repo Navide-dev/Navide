@@ -795,11 +795,6 @@ async def fetch_cursor(home: Path) -> dict:
 
 # ---- resume / session ------------------------------------------------------
 
-# Cursor CLI's binary is `agent` (legacy installs: `cursor-agent`); both take
-# --resume=<id> / --resume <id>.
-# The launch declaration reads both forms, for `agent` and `cursor-agent`
-# (native/navide-cli-runtime/src/vendors/cursor.rs; see _declared).
-
 
 def _session_path(workspace_path: str, session_id: str) -> Path | None:
     # The session path has a project-hash segment the id alone can't name —
@@ -900,7 +895,6 @@ SPEC = VendorSpec(
     ),
     # Late-bound (module global at call time) so tests can monkeypatch.
     fetch_usage=lambda home: fetch_cursor(home),
-    # Model support and resume-id parsing: the launch declaration.
     **declared("cursor"),
     session_path=_session_path,
     session_exists=_session_exists,

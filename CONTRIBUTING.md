@@ -248,9 +248,9 @@ CI installs, typechecks, tests and builds on Bun (`bun install --frozen-lockfile
   spec read that declaration with `declared(...)`, and nothing is registered by
   hand — never an `if agent_key == "<yours>"` branch in a shared module.
 - After changing a declaration, regenerate the checked-in copies the backend
-  and frontend read, in `native/navide-cli-runtime`, and commit them with it:
-  `NAVIDE_DECLARATIONS_WRITE=1 cargo test --test checked_in`. Plain
-  `cargo test` fails with that command's name when they are stale.
+  and frontend read, from the repository root, and commit them with it:
+  `NAVIDE_DECLARATIONS_WRITE=1 cargo test --offline --manifest-path native/navide-cli-runtime/Cargo.toml --test checked_in`.
+  Plain `cargo test` fails with that command when they are stale.
 
 **Tests that have to pass on macOS, Linux and Windows**
 

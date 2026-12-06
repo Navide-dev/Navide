@@ -34,20 +34,6 @@ function uuid7(): string {
 
 export const SPEC = {
   agentKey: 'grok',
-  // Label, command, flags and resume arguments: the launch declaration.
-  //
-  // `reasoning_effort` exists only in grok's API payload, not as a flag.
-  //
-  // no skipPermissionFlag: this CLI does have `--always-approve` and
-  // `--permission-mode` (verified in `grok --help`, 1.0.30), but wiring either
-  // one in is a change to how panes run, not part of reading its logs — so the
-  // permission surface stays unwired until that is decided on its own.
-  // `--sandbox` / `--no-sandbox` pre-answer the per-workspace host-vs-sandbox
-  // question (stored in ~/.grok/workspace-trust.json); a sandbox choice, not a
-  // permission bypass.
-  //
-  // Resume: `-r` resumes; `-s`/`--session-id` NAMES A NEW session and errors
-  // on an existing id, so the two are not interchangeable. Ids are UUIDv7.
   ...declared('grok'),
   // No turnEndInferredFromSilence: the official CLI writes an explicit
   // `turn_completed` record into updates.jsonl and the reader emits its

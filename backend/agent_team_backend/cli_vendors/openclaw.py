@@ -493,11 +493,6 @@ OpenclawLogReader.workspace_match = _workspace_match
 OpenclawLogReader.pane_cwd_match = _pane_cwd_match
 
 
-# The session key an `openclaw tui … --session <key>` launch targets is read
-# by the launch declaration (native/navide-cli-runtime/src/vendors/
-# openclaw.rs; see _declared).
-
-
 def _session_exists(workspace_path: str, session_id: str) -> bool:
     # Unknown (unreadable store, or keys not recorded) assumes resumable; a
     # fresh launch and a resume run the same `--session <key>` anyway.
@@ -527,7 +522,6 @@ SPEC = VendorSpec(
     # docs.openclaw.ai/concepts/agent-workspace), else ~/.openclaw.
     data_dirs=lambda ctx: (ctx.path(ctx.env.get("OPENCLAW_STATE_DIR") or ctx.home / ".openclaw"),),
     data_dir_env_vars=("OPENCLAW_STATE_DIR",),
-    # Resume by session key: the launch declaration.
     **declared("openclaw"),
     session_exists=_session_exists,
     make_log_reader=OpenclawLogReader,

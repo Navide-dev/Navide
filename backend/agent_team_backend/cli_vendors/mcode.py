@@ -341,18 +341,6 @@ SPEC = VendorSpec(
     # Relocation and legacy fallback verified against mcode 0.4.12 above.
     data_dirs=lambda ctx: (ctx.path(ctx.env.get("MINIMAX_DATA_DIR") or ctx.env.get("MAVIS_DATA_DIR") or ctx.home / ".minimax"),),
     data_dir_env_vars=("MINIMAX_DATA_DIR", "MAVIS_DATA_DIR"),
-    # `--session <id>` exists on the interactive command, but resume also
-    # needs something able to NAME the id of a session Navide started, and
-    # that is the log reader mcode does not have yet (see the module
-    # docstring for the SQLite schema it would read). Declared False so the
-    # default True does not advertise a resume that would find no id —
-    # unlike aider, this is a missing reader, not a missing concept.
-    #
-    # MINIMAX_DATA_DIR relocates the entire data root — config, auth, session
-    # SQLite — and the CLI also honours MAVIS_DATA_DIR as a legacy fallback.
-    # Navide strips rather than injects these variables, so both names must be
-    # guarded or the fallback can redirect a pane to a different account and
-    # session store. Both facts are the launch declaration's.
     **declared("mcode"),
     # `mcode login` (add `--region global` for a non-mainland account, which
     # is a choice the user makes in the CLI's own flow, not something Navide

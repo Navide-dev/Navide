@@ -11,24 +11,6 @@ const SESSION_PREFIX = 'navide-'
 
 export const SPEC = {
   agentKey: 'hermes',
-  // Label, command, flags, resume arguments and the vendor kind (an agent):
-  // the launch declaration.
-  //
-  // Command: `hermes chat` is the same interactive chat a bare `hermes` opens
-  // (it honours display.interface too), on Windows as well. The subcommand,
-  // because `--create-if-missing` — what lets Navide name the session — only
-  // exists there (`hermes chat --help`).
-  //
-  // Unattended: `chat --yolo` skips the dangerous-command approval prompt.
-  //
-  // No modelArgs / effortArgs: every pane launches through `--continue`, and
-  // Hermes v0.23.1 refuses `-m` / `--reasoning` on any `--continue` launch,
-  // creation included (exit 2, "creation overrides are unsupported on
-  // resume"). Its `/model` and `/reasoning` slash commands work only when
-  // typed raw into the PTY, which no launch path does yet.
-  //
-  // Resume: `--continue <name>` resumes the latest session in that name's
-  // lineage (Hermes titles a continuation `<name> #2`).
   ...declared('hermes'),
   // Wider than the pattern derived from the declaration: other arguments may
   // sit between `chat` and the flag, and `-c` is its short form.

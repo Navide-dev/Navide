@@ -8,12 +8,16 @@ pub static CLI: Cli = Cli {
     order: Order { menu: 20, registry: 40 },
     launch: Launch {
         yolo_args: &["--dangerously-bypass-approvals-and-sandbox"],
-        // Effort is a config override (`-c model_reasoning_effort=…`), not a flag.
+        // No effort flag: codex takes it as a config override
+        // (`-c model_reasoning_effort=<value>`), a different injection shape
+        // than every other CLI; declaring none refuses `effort` rather than
+        // guessing.
         model: Some(&["--model", "{}"]),
         env_strip: &["CODEX_HOME"],
         ..Launch::of("codex")
     },
     resume: Resume {
+        // A subcommand, NOT a --flag.
         args: Some(&["resume", "{id}"]),
         parse: Some(ResumeParse {
             programs: &["codex"],

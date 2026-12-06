@@ -5,8 +5,6 @@ import type { AgentSpec } from './types'
 
 export const SPEC = {
   agentKey: 'antigravity',
-  // Label, command, flags, the effort levels and resume arguments: the launch
-  // declaration (native/navide-cli-runtime/src/vendors/antigravity.rs).
   ...declared('antigravity'),
   needsSessionMarker: true,
   bracketedPaste: true,

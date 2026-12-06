@@ -1205,10 +1205,6 @@ async def fetch_opencode(home: Path, env: dict | None = None) -> dict:
 
 # ---- resume / session ------------------------------------------------------
 
-# The session id of an `opencode ... --session <id>` / `-s <id>` command is
-# read by the launch declaration (native/navide-cli-runtime/src/vendors/
-# opencode.rs; see _declared).
-
 
 def _session_exists(workspace_path: str, session_id: str) -> bool:
     # Every session lives in one shared SQLite db; ask the reader so a stale
@@ -1340,8 +1336,6 @@ SPEC = VendorSpec(
     # Late-bound (module global at call time) so tests can monkeypatch.
     fetch_usage=lambda home: fetch_opencode(home),
     fetch_usage_from_context=lambda ctx: fetch_opencode(ctx.home, dict(ctx.env)),
-    # Model support, the config variables a spawn strips and resume-id
-    # parsing: the launch declaration.
     **declared("opencode"),
     session_exists=_session_exists,
     make_log_reader=OpencodeLogReader,

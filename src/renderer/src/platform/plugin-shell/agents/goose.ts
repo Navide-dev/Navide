@@ -5,19 +5,6 @@ import type { AgentSpec } from './types'
 
 export const SPEC = {
   agentKey: 'goose',
-  // Label, command and resume arguments: the launch declaration.
-  //
-  // Command: bare `goose` opens a new interactive session once a provider is
-  // configured, and runs `goose configure` first when none is (1.55.0).
-  //
-  // no skipPermissionFlag: goose has no such flag. Approval is the GOOSE_MODE
-  // setting (auto — the default — approve, smart_approve, chat), so a pane
-  // runs with whatever mode the user configured.
-  //
-  // Resume (`session -r --session-id <id>`): `--session-id` only resumes
-  // (`-r`); a new session cannot be given an id at launch, so the pane binds
-  // through the kickoff marker. An unknown id exits with "no such session
-  // exists", which the backend preflight checks.
   ...declared('goose'),
   needsSessionMarker: true,
   supportsRebuild: true,

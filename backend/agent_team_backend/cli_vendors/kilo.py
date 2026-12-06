@@ -303,10 +303,6 @@ async def fetch_kilo(home: Path, env: dict | None = None, *, bound_store: bool =
 
 # ---- resume / session ------------------------------------------------------
 
-# Kilo Code keeps OpenCode's resume flags (`--session <id>` / `-s <id>`, never
-# a following flag as the id); the launch declaration reads them
-# (native/navide-cli-runtime/src/vendors/kilo.rs; see _declared).
-
 
 def _session_exists(workspace_path: str, session_id: str) -> bool:
     # One shared SQLite db, same as OpenCode; ask the reader so a stale
@@ -422,19 +418,6 @@ SPEC = VendorSpec(
     # Late-bound (module global at call time) so tests can monkeypatch.
     fetch_usage=lambda home: fetch_kilo(home),
     fetch_usage_from_context=lambda ctx: fetch_kilo(ctx.home, dict(ctx.env), bound_store=True),
-    # Model support, resume-id parsing and the variables a spawn strips are
-    # the launch declaration's. It strips KILO_CONFIG_DIR and KILO_CONFIG:
-    # only the env vars Kilo actually documents (kilo-config.md defines
-    # KILO_CONFIG, KILO_CONFIG_DIR, KILO_CONFIG_CONTENT and
-    # KILO_DISABLE_PROJECT_CONFIG — there is no KILO_DB, so listing it stripped
-    # a variable no Kilo build reads):
-    # https://github.com/Kilo-Org/kilocode/blob/main/packages/opencode/src/kilocode/skills/kilo-config.md
-    # NOTE (unverified — kilo is not installed here, this is documentation-only):
-    # neither of these relocates kilo.db / auth.json. KILO_CONFIG_DIR only
-    # APPENDS to the config search list, so it is not an isolation lever; the
-    # real lever is XDG_DATA_HOME, which is a general-purpose variable and
-    # cannot go in this strip-list. Kilo's data locations can be confirmed on a
-    # machine that has it installed with `kilo debug paths`.
     **declared("kilo"),
     session_exists=_session_exists,
     make_log_reader=KiloLogReader,

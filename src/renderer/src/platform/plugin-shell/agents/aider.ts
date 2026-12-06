@@ -11,10 +11,6 @@ import type { AgentSpec } from './types'
 
 export const SPEC = {
   agentKey: 'aider',
-  // Label, command and flags: the launch declaration. No model flag,
-  // deliberately: aider passes any model string straight through to litellm,
-  // so a wrong value cannot be caught before launch. Its unattended flag,
-  // --yes-always, auto-confirms every prompt (edits, shell commands, adds).
   ...declared('aider'),
   // Give every pane its own chat history: the default shared
   // `<git-root>/.aider.chat.history.md` merges all panes' token accounting.

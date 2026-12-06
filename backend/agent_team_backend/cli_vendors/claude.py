@@ -1630,8 +1630,6 @@ async def fetch_claude_account_dir(config_dir: Path) -> dict:
 
 
 # ---- resume / session ------------------------------------------------------
-# How a launch names the session it resumes is declared with the rest of the
-# launch (native/navide-cli-runtime/src/vendors/claude.rs; see _declared).
 
 
 def _session_path(workspace_path: str, session_id: str) -> Path:
@@ -1902,8 +1900,6 @@ SPEC = VendorSpec(
     # The vault's claude behavior branches (Keychain dual-track, oauthAccount,
     # wiped guard, login CLAUDE_CONFIG_DIR + env removals) are the documented
     # exemption list and are NOT routed through this spec.
-    # Model and effort support, the home variables a spawn strips, the
-    # interrupt byte and resume-id parsing: the launch declaration.
     **declared("claude"),
     session_path=_session_path,
     session_exists=_session_exists,

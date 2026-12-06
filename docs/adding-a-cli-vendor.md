@@ -13,16 +13,18 @@ syntax, label, kind) and where it sits in the app's lists is declared once,
 in `native/navide-cli-runtime/src/vendors/<key>.rs`, and both spec files read
 it through `declared(<key>)` instead of retyping it. Write that file first
 and regenerate the two checked-in copies of the declarations
-(`NAVIDE_DECLARATIONS_WRITE=1 cargo test --test checked_in` in the crate):
+(from the repository root,
+`NAVIDE_DECLARATIONS_WRITE=1 cargo test --offline --manifest-path native/navide-cli-runtime/Cargo.toml --test checked_in`):
 ["Exactly which files a new CLI needs"](en-US/cli-extension-guide.md#exactly-which-files-a-new-cli-needs)
 has the steps.
 
 Two tests hold every registered CLI to a recording:
 `backend/tests/test_main_recording.py` (labels, registry order, launch fields,
 the session id each saved command names, the instruction-file table) and
-`agents/__tests__/mainRecording.test.ts` (every agent spec, whole). The
-recordings are script output, first written on main before these facts moved,
-and never edited by hand. A new CLI changes what they record, so rerun both
+`agents/__tests__/mainRecording.test.ts` (every agent spec field; the argument
+builders by their output, other functions by a placeholder). The
+recordings are script output (first recorded at `3f38ece98`), never edited by
+hand. A new CLI changes what they record, so rerun both
 scripts and commit the result; the diff should show only your CLI:
 
 ```bash
@@ -47,11 +49,10 @@ NAVIDE_RECORD_MAIN=1 bun run vitest run src/renderer/src/platform/plugin-shell/a
    module in it, and fails if a module on disk is not in it.
 3. If the CLI writes local conversation logs, implement the log reader in
    your vendor file and set `make_log_reader`.
-4. If you wrote a reader, add `backend/agent_team_backend/log_readers/<key>.py`
-   as a re-export shim (copy any existing one): a spec that sets
-   `make_log_reader` must have it. A CLI without a reader needs no file there
-   (the empty placeholders of devin, kiro and mcode exist because main had
-   them, and a test holds main's CLIs to their files). Listing the class in
+4. Add `backend/agent_team_backend/log_readers/<key>.py`: a re-export shim
+   (copy any existing one) if you wrote a reader, else an empty placeholder
+   like those of devin, kiro and mcode. `test_cli_vendors_registry.py`
+   requires one per registered CLI. Listing the class in
    `log_readers/__init__.py` (`_MIGRATED_READERS` and `__all__`) is optional
    and nothing asks for it: it only lets `from agent_team_backend.log_readers
    import <Key>LogReader` resolve, so add it only if code imports the reader
@@ -79,8 +80,8 @@ NAVIDE_RECORD_MAIN=1 bun run vitest run src/renderer/src/platform/plugin-shell/a
    `SNAPSHOT` is a hand-kept copy of the entries main had, compared by id and
    relative order only. Your own `Dep` is stated in your vendor file and
    covered by `tests/vendors/test_<key>.py`. (`test_cli_declarations.py` and
-   `agents/__tests__/declared.test.ts` need no entry either: they hold the
-   declared CLIs to each other.)
+   `agents/__tests__/declared.test.ts` need no entry either: they read the
+   declarations as they are.)
    Pin your data roots there too: `test_risk_declarations.py` checks only
    that they resolve under the pane home, so the values of `data_dirs` are
    asserted by your own test file or by nobody.
@@ -202,16 +203,21 @@ The steps above are not the whole set. A few lists also name every vendor, and
 each one fails a test, not a build, when a new key is missing — so they are
 easy to find only after a red run.
 
-Several lists that used to name every vendor now derive from the
-declarations or from the vendor's own spec, or name only the CLIs main had
-(`EXPECTED_KEYS`, `EXPECTED_VENDORS`, `DEFAULT_ROOTS`, the install-deps
-`SNAPSHOT`, the flagless-vendor list), so they are not edited for a new CLI.
-What the CLI states in its own files instead:
+`EXPECTED_KEYS` in `backend/tests/test_cli_vendors_registry.py` is one of
+them: it is the whole vendor set, compared with the registry for equality, as
+are the log-reader package, the install-detection table and the frontend spec
+files.
+
+Several other lists derive from the declarations or from the vendor's own
+spec, or pin only a fixed set of CLIs (`EXPECTED_VENDORS`, `DEFAULT_ROOTS`,
+the install-deps `SNAPSHOT`, the flagless-vendor list), so they are not edited
+for a new CLI. What the CLI
+states in its own files instead:
 
 - `memory_sources` on its `VendorSpec` (the instruction files Settings →
   Memory scans; `native_memory.py` assembles the table from every vendor's
-  rows, main's CLIs first in their old order, then the rest by registry
-  order);
+  rows, the CLIs `native_memory._PRECEDENCE` names first in its order, then
+  the rest by registry order);
 - a verified version (`cli_verified_version`, or the account-switch
   evidence), or `cli_unverified_reason` when it was wired from docs with no
   install to run (`test_spawn_probe_version_drift.py`);
@@ -352,9 +358,9 @@ uv --project backend run pytest backend/tests
 bun run test:run && bun run typecheck
 ```
 
-The registry test is your checklist for the files a CLI of main's kind keeps
-(vendor module, log reader module, frontend spec): it fails naming the missing
-file for every CLI main had, and holds yours to the declaration. The lists
+The registry test is your checklist for the files every CLI keeps (vendor
+module, log reader module, frontend spec): it fails naming the missing file
+for every registered CLI, and holds yours to the declaration. The lists
 under [Other hand-kept lists](#other-hand-kept-lists) are what is left to do
 by hand. It also rejects forbidden imports (vendor modules may import only `base`,
 `_declared`, `_protocols`, the standard library, and httpx — never another vendor

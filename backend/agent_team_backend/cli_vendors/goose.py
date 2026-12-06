@@ -420,9 +420,6 @@ GooseLogReader.pane_cwd_match = _pane_cwd_match
 
 
 # ---- resume / session ------------------------------------------------------
-# `goose session -r --session-id <id>` (also `s` for session): how a launch
-# names the session it resumes is declared with the rest of the launch
-# (native/navide-cli-runtime/src/vendors/goose.rs; see _declared).
 
 
 def _session_exists(workspace_path: str, session_id: str) -> bool:

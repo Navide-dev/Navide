@@ -2038,8 +2038,6 @@ async def fetch_codex(codex_home: Path) -> dict:
 
 
 # ---- resume / session ------------------------------------------------------
-# How a launch names the session it resumes is declared with the rest of the
-# launch (native/navide-cli-runtime/src/vendors/codex.rs; see _declared).
 
 
 def _session_exists(workspace_path: str, session_id: str) -> bool:
@@ -2146,8 +2144,6 @@ SPEC = VendorSpec(
         Path(os.environ["CODEX_HOME"]) if os.environ.get("CODEX_HOME")
         else home / ".codex"
     ),
-    # Model support, the home variable a spawn strips, the interrupt byte
-    # (Esc) and resume-id parsing: the launch declaration.
     **declared("codex"),
     session_exists=_session_exists,
     make_log_reader=CodexLogReader,
