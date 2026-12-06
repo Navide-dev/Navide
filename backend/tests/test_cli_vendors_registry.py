@@ -38,10 +38,10 @@ CLI_AGENTS_HELP = (
 def _frontend_declaration(path: Path, source: str) -> dict | None:
     """The declaration a frontend spec file takes its launch and resume
     fields from, by spreading `...declared('<key>')` (`agents/_declared.ts`,
-    which reads `agents/cli_declarations.ts`: the backend's
-    `cli_declarations.json` as a typed constant, held equal to it by
-    `test_cli_declarations.py`); None for a file that spreads none (the plain
-    terminal). A spec must spread its own key: another vendor's declaration
+    which reads `agents/_cli_declarations.ts`: the backend's
+    `cli_declarations.json` as a typed constant, both held to their source by
+    the crate's `tests/checked_in.rs`); None for a file that spreads none (the
+    plain terminal). A spec must spread its own key: another vendor's declaration
     would launch the wrong program under this vendor's name."""
     spread = re.search(r"\.\.\.declared\('([a-z]+)'\)", source)
     if spread is None:
@@ -57,8 +57,6 @@ def _frontend_declaration(path: Path, source: str) -> dict | None:
     return entries[0]
 
 
-# The CLIs main had. A CLI declared after them needs no entry here: this is
-# what must stay registered, not every CLI there is.
 EXPECTED_KEYS = {
     "aider", "antigravity", "claude", "codex", "copilot", "cursor", "devin", "kiro",
     "droid", "goose", "grok", "hermes", "kilo", "kimi", "mcode", "muse",
@@ -91,9 +89,7 @@ ALLOWED_THIRD_PARTY = {"httpx", "psutil", "yaml"}
 
 
 def test_registry_matches_expected_vendor_set() -> None:
-    assert EXPECTED_KEYS <= set(registry.VENDORS)
-    # Every registered CLI is a declared one, whether or not it has a module.
-    assert set(registry.VENDORS) == set(_declared.declarations())
+    assert set(registry.VENDORS) == EXPECTED_KEYS
     for key, spec in registry.VENDORS.items():
         assert isinstance(spec, VendorSpec)
         assert spec.key == key
@@ -121,19 +117,17 @@ def test_registry_is_discovered_in_mains_order() -> None:
             assert spec is module.SPEC, f"{key}: the registry holds its module's SPEC"
 
 
-def test_every_cli_main_had_still_has_its_vendor_module_and_log_reader_module() -> None:
-    """The adapters are optional for a CLI declared later, but not for the ones
-    main had: a module deleted by mistake would otherwise leave that CLI
+def test_every_registered_cli_has_its_vendor_module_and_log_reader_module() -> None:
+    """A vendor module deleted by mistake would otherwise leave its CLI
     registered from its declaration alone. ``log_readers/<key>.py`` is held
-    even where it is the empty placeholder (devin, kiro, mcode). Only the CLIs
-    in ``EXPECTED_KEYS`` are asked: a new CLI edits nothing here."""
+    even where it is the empty placeholder (devin, kiro, mcode)."""
     missing = [
         str(path.relative_to(REPO_ROOT))
-        for key in sorted(EXPECTED_KEYS)
+        for key in sorted(registry.VENDORS)
         for path in (VENDORS_DIR / f"{key}.py", VENDORS_DIR.parent / "log_readers" / f"{key}.py")
         if not path.is_file()
     ]
-    assert not missing, f"adapter files of CLIs main had are gone: {missing}"
+    assert not missing, f"adapter files of registered CLIs are gone: {missing}"
 
 
 def test_a_declared_cli_with_no_module_is_registered_from_its_declaration(monkeypatch) -> None:
@@ -174,8 +168,7 @@ def test_registry_matches_install_detection_deps() -> None:
     from agent_team_backend.onboarding_deps import DEPS
 
     dep_ids = {dep.id for dep in DEPS}
-    # A vendor with no `install_dep` (a declaration-only CLI) has no entry.
-    assert {key for key, spec in registry.VENDORS.items() if spec.install_dep is not None} <= dep_ids
+    assert set(registry.VENDORS) <= dep_ids
     assert dep_ids - set(registry.VENDORS) == NON_VENDOR_DEPS
 
 
@@ -186,12 +179,7 @@ def test_registry_matches_log_reader_package() -> None:
         if not path.stem.startswith("_")
         and path.stem not in {"base", "watcher", "attribution"}
     }
-    # Every reader module belongs to a registered CLI; a CLI may have none.
-    assert reader_modules <= set(registry.VENDORS)
-    # A reader a spec makes is the one its module names.
-    for key, spec in registry.VENDORS.items():
-        if spec.make_log_reader is not None:
-            assert key in reader_modules, f"{key} makes a log reader but has no log_readers/{key}.py"
+    assert reader_modules == set(registry.VENDORS)
 
 
 def test_registry_matches_frontend_agent_specs() -> None:
@@ -205,9 +193,7 @@ def test_registry_matches_frontend_agent_specs() -> None:
             continue
         source = path.read_text(encoding="utf-8")
         frontend_keys |= set(re.findall(r"agentKey: '([a-z]+)'", source))
-    # Every spec file belongs to a registered CLI; a CLI may have no file
-    # (the frontend lists it from its declaration alone).
-    assert frontend_keys - NON_VENDOR_AGENT_KEYS <= set(registry.VENDORS)
+    assert frontend_keys - NON_VENDOR_AGENT_KEYS == set(registry.VENDORS)
 
 
 # The supported-CLI sentence of each README: (file, the sentence's count and
@@ -685,7 +671,6 @@ def test_model_capability_matches_the_frontend_agent_spec() -> None:
     frontend_model: set[str] = set()
     frontend_effort: set[str] = set()
     frontend_efforts: dict[str, tuple[str, ...]] = {}
-    with_file: set[str] = set()
     for path in FRONTEND_AGENTS_DIR.glob("*.ts"):
         if path.stem.startswith("_") or path.stem in {"index", "types"}:
             continue
@@ -693,7 +678,6 @@ def test_model_capability_matches_the_frontend_agent_spec() -> None:
         keys = set(re.findall(r"agentKey: '([a-z]+)'", source))
         assert len(keys) == 1, f"{path.name} declares agentKeys {sorted(keys)}"
         key = keys.pop()
-        with_file.add(key)
         # What `declared(key)` hands the spec, and anything the file still
         # types by hand on top of it.
         launch = (_frontend_declaration(path, source) or {"launch": {}})["launch"]
@@ -705,16 +689,6 @@ def test_model_capability_matches_the_frontend_agent_spec() -> None:
         if listed:
             frontend_efforts[key] = tuple(re.findall(r"'([^']+)'", listed.group(1)))
         elif launch.get("efforts"):
-            frontend_efforts[key] = tuple(launch["efforts"])
-    # A CLI with no spec file is listed by the frontend from its declaration
-    # alone, so that is what the frontend says about it.
-    for key in sorted(set(registry.VENDORS) - with_file):
-        launch = _declared.declarations()[key]["launch"]
-        if launch.get("model"):
-            frontend_model.add(key)
-        if launch.get("effort"):
-            frontend_effort.add(key)
-        if launch.get("efforts"):
             frontend_efforts[key] = tuple(launch["efforts"])
 
     backend_model = {k for k, s in registry.VENDORS.items() if s.supports_model}
@@ -751,7 +725,6 @@ def test_session_resume_capability_matches_the_frontend_agent_spec() -> None:
     successful resume until someone reads the transcript.
     """
     frontend_id_resume: set[str] = set()
-    with_file: set[str] = set()
     for path in FRONTEND_AGENTS_DIR.glob("*.ts"):
         if path.stem.startswith("_") or path.stem in {"index", "types"}:
             continue
@@ -759,17 +732,12 @@ def test_session_resume_capability_matches_the_frontend_agent_spec() -> None:
         keys = set(re.findall(r"agentKey: '([a-z]+)'", source))
         assert len(keys) == 1, f"{path.name} declares agentKeys {sorted(keys)}"
         key = keys.pop()
-        with_file.add(key)
         # resumeArgs takes an id; resumeWithoutId (aider) restores from a file
         # and has no id to be named. The spec gets resumeArgs from its
         # declaration's resume arguments (or still types it by hand).
         declaration = _frontend_declaration(path, source)
         if (declaration and declaration["resume"]["args"]) or re.search(r"^\s+resumeArgs:", source, re.M):
             frontend_id_resume.add(key)
-    # A CLI with no spec file resumes as its declaration says.
-    frontend_id_resume |= {
-        key for key in set(registry.VENDORS) - with_file if _declared.declarations()[key]["resume"]["args"]
-    }
 
     backend_id_resume = {
         k for k, s in registry.VENDORS.items() if s.supports_session_resume
@@ -797,9 +765,8 @@ def test_vendors_without_session_ids() -> None:
     """
     assert registry.VENDORS["aider"].supports_session_resume is False
     assert registry.VENDORS["mcode"].supports_session_resume is False
-    # Main's CLIs only: a CLI declared later may have no session ids too.
     others = {
-        k for k, s in registry.VENDORS.items() if not s.supports_session_resume and k in EXPECTED_KEYS
+        k for k, s in registry.VENDORS.items() if not s.supports_session_resume
     }
     # devin: sessions exist (-c / -r <id>) but their store is undocumented
     # and no reader is written yet.

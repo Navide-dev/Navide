@@ -134,6 +134,18 @@ def test_every_vendor_module_is_a_declared_cli():
     )
 
 
+def test_the_cli_declarations_ship():
+    # cli_vendors/_declared.py reads the declarations JSON when the registry is
+    # imported; without it the packaged backend cannot start, and PyInstaller
+    # would not have said so.
+    from agent_team_backend.cli_vendors import _declared
+
+    path = _declared.FILE.relative_to(BACKEND_ROOT)
+    assert (path.as_posix(), path.parent.as_posix()) in set(_keyword("datas")), (
+        f"{path.as_posix()} is missing from the spec's datas"
+    )
+
+
 def test_every_lazy_log_reader_vendor_is_a_hidden_import():
     # log_readers/__init__.py resolves each migrated reader through a PEP 562
     # __getattr__ that calls importlib.import_module, which the graph walk
