@@ -125,7 +125,10 @@ describe('App.vue wiring', () => {
     // 0.2.40: without it every Claude STOP would read "STOP not applied".
     const at = appSource.indexOf("ev.event_type === 'agent_active'")
     const branch = appSource.slice(at, at + 4000)
-    expect(branch).toContain('if (ev.detail === INTERRUPT_ACTIVITY_DETAIL) paneRefs[ev.pane_id]?.noteInterruptEvidence?.()')
+    const guard = branch.indexOf('if (ev.detail === INTERRUPT_ACTIVITY_DETAIL) {')
+    expect(guard).toBeGreaterThan(-1)
+    const body = branch.slice(guard, branch.indexOf('\n      }', guard))
+    expect(body).toContain('paneRefs[ev.pane_id]?.noteInterruptEvidence?.()')
     const pane = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/TerminalPane.vue'), 'utf8')
     expect(pane).toContain('noteInterruptEvidence: terminal.noteInterruptEvidence')
     expect(pane).toContain("reportsInterrupt: () => VENDORS_REPORTING_INTERRUPT.has(props.agentKey ?? '')")
