@@ -27,7 +27,7 @@ pub struct Cli {
 /// ascending. No two CLIs share a number (`tests/declarations.rs`), and the
 /// numbers leave gaps, so a new CLI takes a free one and no other file
 /// changes.
-#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Serialize)]
 pub struct Order {
     /// The frontend's agent specs: the spawn menus and the settings lists.
     pub menu: u16,
@@ -37,7 +37,7 @@ pub struct Order {
     pub registry: u16,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Cli,
@@ -105,7 +105,7 @@ pub struct ResumeParse {
     pub value: ValueShape,
 }
 
-#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Serialize)]
 pub enum Tokens {
     /// Whitespace split of the command's last element (a shell wrapper's script).
     Whitespace,
@@ -114,7 +114,7 @@ pub enum Tokens {
     Literal,
 }
 
-#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Serialize)]
 pub enum Separator {
     /// The value is the token after the flag.
     Space,
@@ -128,13 +128,13 @@ pub enum Separator {
     Run,
 }
 
-#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Serialize)]
 pub enum Pick {
     First,
     Last,
 }
 
-#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Serialize)]
 pub enum ValueShape {
     Any,
     /// Must not start with `-`.
