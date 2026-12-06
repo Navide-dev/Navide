@@ -193,3 +193,39 @@ def test_claude_settings_add_to_the_pane_file(tmp_path, monkeypatch) -> None:
     assert entries[0]["hooks"][0]["command"] == "regular"
     assert gfc.ENV in entries[1]["hooks"][0]["command"]
     assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+
+
+class _WindowsLikeSecretFiles:
+    """Windows' two write shapes, as far as a reader can tell: write_private
+    is DPAPI (here only its magic prefix, enough to break a JSON parse),
+    write_private_plain is the content as-is."""
+
+    def write_private(self, path: Path, data: bytes) -> None:
+        path.write_bytes(b"NAVIDE-DPAPI-1\n" + data)
+
+    def write_private_plain(self, path: Path, data: bytes) -> None:
+        path.write_bytes(data)
+
+    def make_private_dir(self, path: Path) -> None:
+        path.mkdir(parents=True, exist_ok=True)
+
+
+def test_claude_settings_are_plain_json_claude_can_parse_on_windows(tmp_path, monkeypatch) -> None:
+    """Claude Code parses the file itself: a DPAPI blob stops an unattended
+    pane at its "Settings Error" dialog, and continuing drops the Guard hook."""
+    from agent_team_backend import claude_hooks, osplat
+
+    base = tmp_path / "settings.json"
+    base.write_text(json.dumps({"hooks": {}}))
+    monkeypatch.setattr(claude_hooks, "pane_settings_path", lambda: base)
+    monkeypatch.setattr(osplat, "secret_files", _WindowsLikeSecretFiles())
+
+    target = gfc.claude_settings(str(tmp_path / "port"))
+
+    entries = json.loads(target.read_bytes())["hooks"]["PreToolUse"]
+    assert gfc.ENV in entries[0]["hooks"][0]["command"]
+    quiet = claude_hooks.quiet_spinner_tips(
+        f"claude --settings {osplat.paths.quote_arg(str(target))}", config_dir=tmp_path / "config", cwd=""
+    )
+    assert "quiet-tips" in quiet
+    assert json.loads(claude_hooks.quiet_tips_path(target).read_bytes())["hooks"]["PreToolUse"] == entries

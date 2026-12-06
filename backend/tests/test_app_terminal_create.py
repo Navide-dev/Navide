@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import app, guard_hooks, osplat
+from agent_team_backend import app, claude_hooks, guard_hooks, osplat
 
 
 class FakeWebSocket:
@@ -1126,7 +1126,9 @@ async def test_ordinary_spawn_is_not_rewritten(monkeypatch: pytest.MonkeyPatch) 
     })
 
     created = session.terminals.created[0]  # type: ignore[attr-defined]
-    assert created["command"][-1] == "claude --dangerously-skip-permissions"
+    # Only spinner tips off is added (test_claude_spinner_tips).
+    tips = osplat.paths.quote_arg(str(claude_hooks.quiet_tips_path()))
+    assert created["command"][-1] == f"claude --dangerously-skip-permissions --settings {tips}"
 
 
 def _stub_identity(monkeypatch: pytest.MonkeyPatch, signed_in: bool) -> None:
