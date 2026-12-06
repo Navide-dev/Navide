@@ -207,8 +207,11 @@ def test_spawn_leaves_std_handles_alone(restore_std_handles):
     process's std handles, so the NUL stdin `isolate_stdin_from_children`
     sets up survives every pane."""
     winpty = pytest.importorskip("winpty")
+    # Read inside the test body: pytest's fd capture re-dups fds 1 and 2
+    # between setup and call, which moves the stdout/stderr handles itself.
+    before = [_kernel32.GetStdHandle(n) for n in _STD_HANDLES]
     _open_and_close_pty(winpty)
-    assert [_kernel32.GetStdHandle(n) for n in _STD_HANDLES] == restore_std_handles
+    assert [_kernel32.GetStdHandle(n) for n in _STD_HANDLES] == before
 
 
 def test_child_output_reaches_the_pseudoconsole(restore_std_handles):
