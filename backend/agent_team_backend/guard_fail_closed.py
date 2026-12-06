@@ -105,7 +105,10 @@ def claude_settings(port_file: str) -> Path:
     target = fail_closed_settings_path()
     secret_files.make_private_dir(target.parent)
     staging = target.with_name(f".{target.name}.new")
-    secret_files.write_private(staging, json.dumps(settings).encode())
+    # Plain: Claude Code parses it (write_private is DPAPI on Windows). It
+    # holds no secret: the hook reads the auth header from its own file and
+    # the pane token from the environment when it fires.
+    secret_files.write_private_plain(staging, json.dumps(settings).encode())
     os.replace(staging, target)
     return target
 

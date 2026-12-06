@@ -751,8 +751,7 @@ def _write_quiet_tips(source: Path | None) -> Path:
 
     data: dict[str, Any] = {}
     if source is not None:
-        # read_private: the fail-closed file is written with write_private.
-        loaded = json.loads(secret_files.read_private(source).decode("utf-8"))
+        loaded = json.loads(source.read_text(encoding="utf-8"))
         if not isinstance(loaded, dict):
             raise ValueError(f"{source} is not a JSON object")
         data = loaded
