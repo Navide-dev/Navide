@@ -80,6 +80,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 - Going back to 0.2.53: a webhook trigger or group chat set to No limit or Auto shows a very large number in 0.2.53's settings; lower it before saving there. Nothing is lost.
 - Plans: the built-in fallback (the local `plan_*` writer and the legacy Plans pane) stays one more release.
+- Windows: each pane you open and close leaves a small amount of system memory (about 50 KB) held by Navide's background process, which is released when Navide restarts. It comes from the terminal library Navide uses on Windows and will be fixed in a later release.
 
 ### Development
 
