@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import app, osplat
+from agent_team_backend import app, claude_hooks, osplat
 from agent_team_backend.cli_vendors.registry import vendor as cli_vendor
 from agent_team_backend.plugins import wiring as plugin_wiring
 from agent_team_backend.mcp_server import auth as plan_mcp_auth, pane_home, wiring as plan_mcp_wiring
@@ -668,10 +668,12 @@ async def test_terminal_create_wires_claude_pane(
     # the caller token) — in a 0600 per-pane file, never in the command line.
     created = session.terminals.created[0]  # type: ignore[attr-defined]
     path = plan_mcp_wiring.write_spawn_config("claude", 4567, "pane-1")
+    tips = osplat.paths.quote_arg(str(claude_hooks.quiet_tips_path()))
     assert created["command"][2] == (
         f"claude --dangerously-skip-permissions --mcp-config {osplat.paths.quote_arg(str(path))}"
+        f" --settings {tips}"
     )
-    url = _config_file(created["command"][2])["mcpServers"]["navide"]["url"]
+    url = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["navide"]["url"]
     assert "pane=pane-1" in url
     assert plan_mcp_wiring.caller_token("pane-1") in url
     assert plan_mcp_wiring.caller_token("pane-1") not in created["command"][2]

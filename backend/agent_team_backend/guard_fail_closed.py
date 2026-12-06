@@ -74,6 +74,13 @@ def hook_command(*, vendor: str, port_file: str, url_path: str, headers: tuple[s
     ])
 
 
+def fail_closed_settings_path() -> Path:
+    """Where `claude_settings` writes: beside the pane file it starts from."""
+    from . import claude_hooks
+
+    return claude_hooks.pane_settings_path().with_name("settings-fail-closed.json")
+
+
 def claude_settings(port_file: str) -> Path:
     """A settings file for an unattended Claude pane. `--settings` takes one
     file, so this is the pane file every other pane gets, when there is one,
@@ -95,7 +102,7 @@ def claude_settings(port_file: str) -> Path:
     settings.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
         {"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": 10}]}
     )
-    target = base.with_name("settings-fail-closed.json")
+    target = fail_closed_settings_path()
     secret_files.make_private_dir(target.parent)
     staging = target.with_name(f".{target.name}.new")
     secret_files.write_private(staging, json.dumps(settings).encode())

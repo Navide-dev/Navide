@@ -10229,6 +10229,21 @@ async def _terminal_create_impl(
         from . import claude_hooks
 
         payload["command"] = claude_hooks.wire_spawn(payload["command"])
+    # Spinner tips off unless the user's own settings say otherwise: in a
+    # narrow pane the tip wraps and Claude Code stops repainting mid-turn.
+    # After every other --settings source, so it merges into theirs.
+    if agent_key == "claude" and not login_subcommand:
+        from . import claude_hooks
+
+        config_dir = env.get("CLAUDE_CONFIG_DIR") or (
+            "" if "CLAUDE_CONFIG_DIR" in (env_remove or []) else os.environ.get("CLAUDE_CONFIG_DIR", "")
+        )
+        payload["command"] = await asyncio.to_thread(
+            claude_hooks.quiet_spinner_tips,
+            payload["command"],
+            config_dir=Path(config_dir) if config_dir else Path.home() / ".claude",
+            cwd=str(payload.get("cwd") or ""),
+        )
     # Skills wiring mirrors ~/.codex/hooks.json into the per-pane CODEX_HOME,
     # and codex keys hook trust by that path — without this every spawn stops
     # at "Hooks need review". CODEX_HOME is final only after all wiring above.
