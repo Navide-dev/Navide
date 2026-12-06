@@ -370,6 +370,16 @@ Sessions should publish structured progress back to the Project Intelligence Lay
   environment is the same reduced set as above. Recent and trusted targets
   live in `ui_settings` (`sshRemoteRecent`, `sshRemoteTrusted`), which no sync
   scope, settings bundle or workspace backup reads.
+- The Rust CLI runtime (`native/navide-cli-runtime`, experimental, off by
+  default behind the `rustCliRuntime` UI setting) is a child process of the
+  backend, started only while the setting is on. It talks JSON lines over its
+  stdin and stdout and opens no listener. It reads the transcript files the
+  backend names (today qwen's only, the ones main's Python reader reads) and
+  writes inline images into the backend's image cache; it holds no
+  credentials. Its answers are not trusted further than a reader's: one the
+  backend cannot read, or one past the answer cap, goes back to the Python
+  reader, and a panic is logged by its kind and place, never its text
+  (`native/navide-cli-runtime/DESIGN.md`).
 - Local API-key file permissions are defense in depth, not a secret vault.
 - Git history and run artifacts can preserve data after a working file is deleted.
 - A pane's identity on the Navide MCP endpoint (`/plan-mcp?pane=<id>`) is
