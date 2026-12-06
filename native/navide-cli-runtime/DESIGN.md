@@ -1,9 +1,8 @@
 # navide-cli-runtime: design
 
-This crate is where each CLI Navide runs is declared once. It holds the launch
-and resume part of every declaration, and its tests write that part as JSON;
-the backend and the renderer read the written copies, and nothing in the app
-runs this crate.
+This crate is where each CLI Navide runs is declared once. It holds every
+CLI's declaration, and its tests write them as JSON; the backend and the
+renderer read the written copies, and nothing in the app runs this crate.
 
 ## What a declaration holds
 

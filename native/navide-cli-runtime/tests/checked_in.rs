@@ -1,7 +1,7 @@
 //! The checked-in copies of the declarations are what
-//! `registry::declarations_json` writes. The backend's vendor registry and the frontend's agent specs are
-//! built from those copies, so a declaration changed without regenerating
-//! them fails here, under plain `cargo test`.
+//! `registry::declarations_json` writes. The backend's vendor registry and
+//! the frontend's agent specs are built from those copies, so a declaration
+//! changed without regenerating them fails here, under plain `cargo test`.
 //!
 //! This test is also the one way to write them; from the repository root:
 //! `NAVIDE_DECLARATIONS_WRITE=1 cargo test --offline --manifest-path native/navide-cli-runtime/Cargo.toml --test checked_in`.

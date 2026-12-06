@@ -62,11 +62,11 @@ NAVIDE_RECORD_MAIN=1 bun run vitest run src/renderer/src/platform/plugin-shell/a
    that way. A CLI listed in `_MIGRATED_READERS` is also checked to be a
    hidden import of the packaged app, which the whole-package collection
    already satisfies. Shipping no reader has one consequence worth knowing up
-   front: Navide cannot learn the id of a session it started, so a CLI that
-   cannot resume by id declares `resume: Resume::NONE` in its `<key>.rs` (as
-   devin, kiro and mcode do). Both spreads then follow it: `declared()` leaves
-   `supports_session_resume` False and the frontend spec has no
-   `resumeArgs`. Do not set either by hand.
+   front: Navide cannot learn the id of a session it started, so a CLI whose
+   session id Navide cannot learn (aider, devin, kiro and mcode) declares
+   `resume: Resume::NONE` in its `<key>.rs`. Both spreads then follow it:
+   `declared()` leaves `supports_session_resume` False and the frontend spec
+   has no `resumeArgs`. Do not set either by hand.
 5. Set `memory_sources` on your `SPEC`, naming the instruction file your CLI
    reads (`AGENTS.md` for most). `native_memory.py` builds its table from
    every vendor's rows, so nothing there changes. Every vendor must have sources or be

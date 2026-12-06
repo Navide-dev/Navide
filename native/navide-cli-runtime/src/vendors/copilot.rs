@@ -21,9 +21,11 @@ pub static CLI: Cli = Cli {
         ..Launch::of("copilot")
     },
     resume: Resume {
-        // 1.0.78 `--help` documents `--resume` for a session that already
-        // exists ("optionally specify existing session ID, task ID, ID
-        // prefix, or name").
+        // The `=` form: 1.0.78 `--help` gives `--resume` an optional value
+        // ("optionally specify existing session ID, task ID, ID prefix, or
+        // name"), and `=` keeps the id attached to the flag. For what a
+        // missing id does, see the note above `_session_path` in
+        // `backend/agent_team_backend/cli_vendors/copilot.py`.
         args: Some(&["--resume={id}"]),
         parse: Some(ResumeParse {
             programs: &["copilot"],
