@@ -2755,10 +2755,13 @@ class QuotaFailoverService:
             if entry is not None:
                 entry["ack"] = "busy"
                 entry["ackReason"] = BUSY_AT_COMMIT
-        if tx.state != "waiting-safe":
+        if tx.state != "waiting-safe" or tx.waiting_since is None:
             tx.state = "waiting-safe"
-            tx.waiting_since = now
-            self._arm_timer(tx.id, WAIT_SAFE_MAX_S)
+            tx.waiting_since = tx.waiting_since or now
+        # ack() disarmed the ceiling before this commit: arm it again on every
+        # park, counted from when the waiting began, so a pane that never
+        # reads as free still ends the run at WAIT_SAFE_MAX_S.
+        self._arm_timer(tx.id, max(0.0, tx.waiting_since + WAIT_SAFE_MAX_S - now))
         incident.state = "waiting-safe"
         incident.updated_at = now
         self._arm_timer(f"recommit:{tx.id}", BUSY_RECHECK_S)
@@ -2768,20 +2771,31 @@ class QuotaFailoverService:
         them is still working; their windows answer as they did to prepare."""
         from .ipc import make_event
 
-        parked = [p for p in tx.panes.values() if p.get("ackReason") == BUSY_AT_COMMIT]
+        by_owner: dict[Any, list[dict[str, Any]]] = {}
+        for key, pane in list(tx.panes.items()):
+            if pane.get("ackReason") != BUSY_AT_COMMIT:
+                continue
+            owner = self._owner_of(pane["termId"])
+            term = getattr(getattr(owner, "terminals", None), "get", lambda _t: None)(pane["termId"])
+            if owner is None or getattr(owner, "dead", False) or term is None or getattr(term, "closed", False):
+                # Closed while it waited: there is nothing left to move, and
+                # the commit re-lists the live panes anyway.
+                del tx.panes[key]
+                continue
+            by_owner.setdefault(owner, []).append(pane)
+        parked = [p for panes in by_owner.values() for p in panes]
         if any(p["paneId"] and self._pane_busy(p["paneId"]) for p in parked):
             self._arm_timer(f"recommit:{tx.id}", BUSY_RECHECK_S)
             return
-        by_owner: dict[Any, list[dict[str, Any]]] = {}
+        if not parked:
+            if all(p["ack"] == "ready" for p in tx.panes.values()):
+                self._disarm_timer(tx.id)
+                await self._commit(tx, incident)
+            await self._broadcast_changed()
+            return
         for pane in parked:
-            owner = self._owner_of(pane["termId"])
-            if owner is None or getattr(owner, "dead", False):
-                self._fail(tx, incident, "cancelled", "pane-unowned", self._now())
-                await self._broadcast_changed()
-                return
             pane["ack"] = None
             pane["ackReason"] = None
-            by_owner.setdefault(owner, []).append(pane)
         for owner, panes in by_owner.items():
             await owner.send_json(make_event("quota_failover.prepare", {
                 "transactionId": tx.id,

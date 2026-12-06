@@ -120,13 +120,15 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: ("pane-became-busy"). The transaction goes back to waiting-safe
 #: (_park_busy) and the backend asks that pane's window again once it is no
 #: longer working (recommit:<id>, _recommit), under the same WAIT_SAFE_MAX_S
-#: ceiling. Detection, ranking, the budget and the swap are unchanged.
+#: ceiling, re-armed on every park from when the waiting began. A parked pane
+#: closed while it waits drops out instead of cancelling the switch.
+#: Detection, ranking, the budget and the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "74509689819dc3be910eb981ea23f30ba25b7f0ed272a1edfe931a2b99c2a7f9", frozenset(),
+        "c258176eb513b2288763d52f4d1a733e96d636a94d6a4f669b7e7caaf6f7d11d", frozenset(),
     ),
 }
 

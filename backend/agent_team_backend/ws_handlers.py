@@ -3602,12 +3602,23 @@ async def _audit_manual_switch(agent_key: str, from_id: str | None, to_id: str |
             # here, where the switch landed, rather than only on the window's
             # report, which can be lost under load. A later report for the
             # same row just writes its own outcome over this one.
+            from .account_switch_verify import _account_label
             from .mcp_server.server import settle_account_switch
 
-            for row_id in await asyncio.to_thread(log_.queued_requests, agent_key, to_slot):
+            rows = await asyncio.to_thread(log_.queued_requests, agent_key, to_slot)
+            if rows:
+                # The requester hears the switch landed now, with the names
+                # the window's own report would carry. That report, when it
+                # comes, is about the panes' restart, not the switch.
+                from_slot = from_id or DEFAULT_SLOT_ID
+                names = {
+                    "from": _account_label(app, agent_key, from_slot),
+                    "to": _account_label(app, agent_key, to_slot),
+                }
+            for row_id in rows:
                 await settle_account_switch({
                     "request_id": str(row_id), "status": "switched",
-                    "from_profile_id": from_id or DEFAULT_SLOT_ID,
+                    "from_profile_id": from_slot, **names,
                 })
             return
         row = await asyncio.to_thread(

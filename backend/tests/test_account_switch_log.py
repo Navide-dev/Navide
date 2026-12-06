@@ -18,6 +18,17 @@ class _Clock:
         return self.now
 
 
+class _Profiles:
+    def __init__(self, names: dict[str, str]) -> None:
+        self._names = names
+
+    def get(self, profile_id: str) -> dict[str, str] | None:
+        return {"name": self._names[profile_id]} if profile_id in self._names else None
+
+    def list(self) -> dict[str, Any]:
+        return {"defaultNames": {}}
+
+
 def _store(tmp_path: Any, clock: _Clock | None = None) -> AccountSwitchLog:
     return AccountSwitchLog(Database(tmp_path / "navide.db"), clock=clock or _Clock())
 
@@ -150,10 +161,11 @@ async def test_a_queued_switch_is_settled_where_it_lands_without_the_windows_rep
         told.append(done)
 
     monkeypatch.setitem(mcp._switch_settled_callbacks, str(row), on_done)
+    monkeypatch.setattr(app, "cli_profiles_store", _Profiles({"p-1": "Account 1", "p-2": "Account 2"}), raising=False)
     await ws_handlers._audit_manual_switch("claude", "p-1", "p-2")
     got = log.get(row)
     assert got is not None and got["status"] == "switched" and got["from_profile_id"] == "p-1"
-    assert [d["status"] for d in told] == ["switched"]
+    assert [(d["status"], d["from"], d["to"]) for d in told] == [("switched", "Account 1", "Account 2")]
     # A pane move is its own request: a CLI-wide switch does not settle it.
     assert (log.get(pane_row) or {}).get("status") == "queued"
     assert [r["source"] for r in log.list_recent()].count("manual-ui") == 0

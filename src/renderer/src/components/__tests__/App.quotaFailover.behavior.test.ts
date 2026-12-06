@@ -466,6 +466,7 @@ function restartScope(interrupted: Array<[string, string]> = []) {
     shouldContinueAfterFailoverRestart,
     armFailoverContinue: vi.fn(),
     carryLimitDismissal: vi.fn(),
+    paneHealthWatchers: new Map<string, { dismissedLimitUntil: number | null }>(),
   }
 }
 
@@ -603,7 +604,7 @@ describe('App quota spawn hooks', () => {
     })
     const ev = { transactionId: 'tx-1', fromSlotId: 'a12', toSlotId: 'a10', state: 'committed', switchMode: 'restart', restartStrategy: 'resume' }
     await fns.quotaRestartPane({ paneId: 'old-pane' }, ev)
-    if (armed) expect(scope.armFailoverContinue).toHaveBeenCalledWith('new-pane', ev)
+    if (armed) expect(scope.armFailoverContinue).toHaveBeenCalledWith('new-pane', ev, 'old-pane')
     else expect(scope.armFailoverContinue).not.toHaveBeenCalled()
     expect(scope.failoverInterruptedPanes.size).toBe(0)
   })
@@ -614,6 +615,22 @@ describe('App quota spawn hooks', () => {
     const fns = appFunctions(['quotaRestartPane', 'loopResumesAfterFailover'], {
       ...scope,
       rebuildPaneViaResume: rebuild, panes: ref([{ id: 'old-pane', usageLimitUntil: 1234 }, { id: 'new-pane' }]),
+      paneRefs: { 'new-pane': { sessionId: 'new-term' } }, paneResumeSessionId: () => 's',
+      loopFailoverResumeArmed: new Map(), ...loopFailoverScope(false),
+    })
+    await fns.quotaRestartPane({ paneId: 'old-pane' }, { transactionId: 'tx-1', state: 'committed', switchMode: 'restart', restartStrategy: 'resume' })
+    expect(scope.carryLimitDismissal).toHaveBeenCalledWith(1234, 'new-pane')
+  })
+
+  it('still hands the reset over when the commit broadcast cleared the flag first', async () => {
+    const rebuild = vi.fn(async (_id: string, opts: any) => { opts.onReplaced('new-pane') })
+    const scope = restartScope()
+    // clearPaneUsageLimits ran on cli_profiles.changed: the flag is gone and
+    // the reset sits on the old pane's watcher.
+    scope.paneHealthWatchers.set('old-pane', { dismissedLimitUntil: 1234 })
+    const fns = appFunctions(['quotaRestartPane', 'loopResumesAfterFailover'], {
+      ...scope,
+      rebuildPaneViaResume: rebuild, panes: ref([{ id: 'old-pane', usageLimitUntil: null }, { id: 'new-pane' }]),
       paneRefs: { 'new-pane': { sessionId: 'new-term' } }, paneResumeSessionId: () => 's',
       loopFailoverResumeArmed: new Map(), ...loopFailoverScope(false),
     })
@@ -643,7 +660,7 @@ describe('App quota spawn hooks', () => {
         acquireInjectionSlot: async () => {}, releaseInjectionSlot: () => {},
         injectPane: inject, LOOP_LIMIT_POLL_MS: 5000,
       })
-      fns.armFailoverContinue('new-pane', { agentKey: 'claude', fromSlotId: 'a12', toSlotId: 'a10' })
+      fns.armFailoverContinue('new-pane', { agentKey: 'claude', fromSlotId: 'a12', toSlotId: 'a10' }, 'old-pane')
       await vi.advanceTimersByTimeAsync(5000)
       expect(inject).not.toHaveBeenCalled()
       status = 'idle'
@@ -655,7 +672,7 @@ describe('App quota spawn hooks', () => {
       expect(pane.resumeContinueAvailable).toBe(false)
       // Whoever opened the pane hears it is back (switch_resume_notice).
       expect(sendQuiet).toHaveBeenCalledWith('cli_profiles.switch_resumed', expect.objectContaining({
-        pane_id: 'new-pane', agent_key: 'claude', profile_id: 'a10',
+        pane_id: 'new-pane', previous_pane_id: 'old-pane', agent_key: 'claude', profile_id: 'a10',
       }))
     } finally {
       vi.useRealTimers()

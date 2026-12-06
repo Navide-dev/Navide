@@ -27,12 +27,12 @@ describe('claude switch restart in App.vue', () => {
 
   it('a pane the usage limit stopped is told to carry on, its opener is told, and its old banner is not a new hit', () => {
     const body = fn('restartAgentPanes')
-    expect(body).toContain('atLimit: (paneId) => panes.value.find((p) => p.id === paneId)?.usageLimitAt != null')
-    expect(body).toContain('carryLimitDismissal(panes.value.find((p) => p.id === previousPaneId)?.usageLimitUntil, newPaneId)')
+    expect(body).toContain('opts?.limitedAtSwitch?.has(paneId) === true')
+    expect(body).toContain('opts?.limitedAtSwitch?.get(previousPaneId)')
     expect(body).toContain('armPaneContinue(newPaneId, switchContinueText(')
     expect(body).toContain('announceResumedFromLimit(agentKey, newPaneId, previousPaneId,')
     expect(fn('announceResumedFromLimit')).toContain("sendQuiet('cli_profiles.switch_resumed', {")
-    expect(fn('startPaneHealthWatcher')).toContain('dismissedLimitUntil: carriedLimitDismissals.get(paneId) ?? null')
+    expect(fn('startPaneHealthWatcher')).toContain('dismissedLimitUntil: carriedLimit,')
   })
 
   it('announces an interrupted turn on the pane, as a toast and to the bound chats', () => {

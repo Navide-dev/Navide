@@ -1323,6 +1323,40 @@ async def test_a_turn_starting_after_the_ack_waits_then_switches(h: Harness) -> 
 
 
 @pytest.mark.asyncio
+async def test_a_pane_busy_at_every_commit_still_ends_at_the_wait_ceiling(h: Harness) -> None:
+    """ack() disarms the ceiling before each commit; a second park must arm it
+    again, or a pane that keeps reading busy holds the run open for good."""
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
+    h.activity["pane-1"] = {"event_type": "agent_active", "text": "", "ts_monotonic": 1.0}
+    await h.service.ack(_ready(tx.id, "pane-1"))  # commit -> busy -> parked
+    assert tx.state == "waiting-safe"
+    h.activity["pane-1"] = {"event_type": "turn_complete", "text": "", "ts_monotonic": 2.0}
+    await h.service.tick(f"recommit:{tx.id}")
+    h.activity["pane-1"] = {"event_type": "agent_active", "text": "", "ts_monotonic": 3.0}
+    await h.service.ack(_ready(tx.id, "pane-1"))  # commit again -> busy again
+    assert tx.state == "waiting-safe" and tx.id in h.service._timers
+    await h.service.tick(tx.id)
+    assert tx.state == "cancelled" and tx.reason == "wait-timeout"
+    assert incident.state == "notify-stopped" and h.vault.switch_calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_parked_pane_closed_while_waiting_drops_out_and_the_switch_goes_on(h: Harness) -> None:
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1"), (s, "t2", "pane-2")])
+    h.activity["pane-1"] = {"event_type": "agent_active", "text": "", "ts_monotonic": 1.0}
+    await h.service.ack(_ready(tx.id, "pane-2", "sess-2"))
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    assert tx.state == "waiting-safe"
+    s.terminals.registry["t1"].closed = True  # type: ignore[attr-defined]
+    h.owners.pop("t1")
+    await h.service.tick(f"recommit:{tx.id}")
+    assert "pane-1" not in tx.panes
+    assert tx.state == "committed" and len(h.vault.switch_calls) == 1
+
+
+@pytest.mark.asyncio
 async def test_prepare_and_wait_deadlines_stop_the_run(h: Harness) -> None:
     s = h.session()
     incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
