@@ -9,10 +9,11 @@ It writes two files beside itself, and nothing else:
 
 * ``cli_declarations_main.json``: the registry's order, each CLI's display
   label and launch fields, and the session id its ``resume_id_from_command``
-  names for every command of a fixed corpus (``corpus``). The commands that
-  name a session are listed with the id; of the others, every
-  ``UNNAMED_EVERY``-th is listed. ``native/navide-cli-runtime/tests/resume.rs``
-  asserts the runtime's resume-id reader against the same file.
+  names for every command of a fixed corpus (``corpus``): the number of
+  commands, and each command that names a session with the id. Re-rendering
+  the file therefore also fails when a command that named none now names one.
+  A CLI with a resume parser of which no command names a session stops the
+  script (its corpus would hold the parser to nothing).
 * ``native_memory_sources_main.json``: ``native_memory.MEMORY_SOURCES``, row by
   row, in order.
 
@@ -35,9 +36,6 @@ HERE = Path(__file__).resolve().parent
 CLI_FILE = HERE / "cli_declarations_main.json"
 MEMORY_FILE = HERE / "native_memory_sources_main.json"
 
-#: Of the corpus commands that name no session, every this-many-th is listed.
-UNNAMED_EVERY = 100
-
 #: The programs each CLI is started as, where that is not its key. Input to the
 #: corpus only: which words a command may start with.
 PROGRAMS: dict[str, tuple[str, ...]] = {
@@ -52,13 +50,30 @@ _VALUES = ("abc123", _UUID, _UUID.upper(), "-x", "--yolo", "agent:main:navide-1"
 _FLAGS = ("--resume", "-r", "--session", "-s", "-S", "--session-id", "--continue", "-c", "--conversation",
           "--thread")
 _SUBS = ("resume", "session", "s", "chat", "tui")
+#: The flags given the separator shapes behind a subcommand too.
+_SUB_FLAGS = ("--session-id", "--session")
+
+
+def _separated(flag: str, value: str) -> list[str]:
+    """``flag`` and ``value`` apart by more than one space or one ``=``, and
+    the value quoted with whitespace around it."""
+    return [
+        f"{flag} = {value}",
+        f"{flag} ={value}",
+        f"{flag}=={value}",
+        f"{flag}= {value}",
+        f"{flag} '{value} '",
+        f"{flag} ' {value}'",
+        f"{flag}='{value} '",
+    ]
 
 
 def corpus(key: str) -> list[Any]:
     """Every shape a saved launch command takes, for one CLI: its programs and
-    another, every resume flag any CLI has, in the spaced and ``=`` forms,
-    repeated, after ``--``, behind subcommands, shell-wrapped, and not a
-    command at all. Deterministic: entries are compared by position."""
+    another, every resume flag any CLI has, in the spaced and ``=`` forms and
+    the looser ones of ``_separated``, repeated, after ``--``, behind
+    subcommands, shell-wrapped, and not a command at all. Deterministic:
+    entries are compared by position."""
     programs = [*PROGRAMS.get(key, (key,)), "other-cli"]
     plain: list[str] = []
     for prog in programs:
@@ -74,6 +89,7 @@ def corpus(key: str) -> list[Any]:
                     f"{prog} {flag} {value} -- tail",
                     f"{prog} chat {flag} {value}",
                     f"{prog} tui --local {flag} {value}",
+                    *(f"{prog} {shape}" for shape in _separated(flag, value)),
                 ]
             for sub in _SUBS:
                 plain += [
@@ -82,6 +98,7 @@ def corpus(key: str) -> list[Any]:
                     f"{prog} {sub} --session-id={value} -r",
                     f"{prog} {sub} --continue {value}",
                     f"{prog} {sub} --session={value}",
+                    *(f"{prog} {sub} -r {shape}" for flag in _SUB_FLAGS for shape in _separated(flag, value)),
                 ]
         plain += [prog, f"{prog} ", f"  {prog}   --resume   spaced  ", f"FOO=1 {prog} --resume abc", f"{prog}\t-r\tabc"]
     wrapped: list[Any] = []
@@ -116,14 +133,15 @@ def _resume(key: str) -> dict[str, Any]:
     parse = registry.VENDORS[key].resume_id_from_command
     commands = corpus(key)
     named: list[list[Any]] = []
-    unnamed: list[Any] = []
     for command in commands:
         found = parse(command) if parse else ""
         if found:
             named.append([command, found])
-        else:
-            unnamed.append(command)
-    return {"commands": len(commands), "named": named, "unnamed": unnamed[::UNNAMED_EVERY]}
+    if parse and not named:
+        # A corpus whose commands never start with the CLI's program would
+        # hold the parser to nothing: add the program to PROGRAMS.
+        raise SystemExit(f"{key}: has a resume parser, but no corpus command names a session")
+    return {"commands": len(commands), "named": named}
 
 
 def _render(value: Any, depth: int = 0) -> str:
