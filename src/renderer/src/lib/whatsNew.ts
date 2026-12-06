@@ -137,6 +137,10 @@ export const WHATS_NEW_CHROME = {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     version: '0.2.54',
+    videos: [
+      { url: 'https://youtu.be/3fI8DI371hY', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/lazZB5F51D4', kind: 'shorts' },
+    ],
     title: {
       'zh-TW': 'agent 幫你改設定、低磁碟提醒、排程可設結束日、Windows 忙碌時更穩定',
       'en-US': 'Agents Change Settings for You, a Low Disk Alert, Schedules That End and a Steadier Windows',
