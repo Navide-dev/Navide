@@ -2,8 +2,7 @@
 
 Navide supports one CLI agent per vendor file. Adding a vendor is a
 self-contained PR: its declaration, two new spec files (found by their names;
-nothing registers them, and the packaged backend collects them), and the test
-lists and docs under [Other hand-kept lists](#other-hand-kept-lists).
+nothing registers them), and the test lists and docs under [Other hand-kept lists](#other-hand-kept-lists).
 You never need to read or modify the shared orchestration code.
 
 ## Declaration
@@ -40,12 +39,12 @@ uv --project backend run python backend/tests/record_main.py
    "unsupported" for your vendor — the app degrades gracefully.
 2. Do not register it: `cli_vendors/registry.py` imports the module named
    after each declared key, in the order the declarations give
-   (`order.registry`). The packaged app needs no entry either: the PyInstaller
-   spec collects every module of the `cli_vendors` package
-   (`collect_submodules`, with `on_error="raise"` so a module that fails to
-   import fails the build instead of being left out), and
-   `test_pyinstaller_spec.py` runs that collection, requires the registry
-   module in it, and fails if a module on disk is not in it.
+   (`order.registry`). The packaged app needs one line: add
+   `agent_team_backend.cli_vendors.<key>` to `hiddenimports` in
+   `backend/agent_team_backend.spec`, because the registry imports the module
+   by name and PyInstaller's graph walk cannot see that.
+   `test_pyinstaller_spec.py` fails for a vendor module on disk that is not
+   listed there.
 3. If the CLI writes local conversation logs, implement the log reader in
    your vendor file and set `make_log_reader`.
 4. Add `backend/agent_team_backend/log_readers/<key>.py`: a re-export shim
@@ -56,8 +55,8 @@ uv --project backend run python backend/tests/record_main.py
    and nothing asks for it: it only lets `from agent_team_backend.log_readers
    import <Key>LogReader` resolve, so add it only if code imports the reader
    that way. A CLI listed in `_MIGRATED_READERS` is also checked to be a
-   hidden import of the packaged app, which the whole-package collection
-   already satisfies. Shipping no reader has one consequence worth knowing up
+   hidden import of the packaged app, which the step 2 entry already
+   satisfies. Shipping no reader has one consequence worth knowing up
    front: Navide cannot learn the id of a session it started, so a CLI whose
    session id Navide cannot learn (aider, devin, kiro and mcode) declares
    `resume: Resume::NONE` in its `<key>.rs`. Both spreads then follow it:
@@ -230,11 +229,12 @@ states in its own files instead:
   declaration's `launch.program`. A second name the CLI answers to (an alias
   or a legacy binary) is not declared anywhere: add it by hand to the alias
   set beside it in `backend/tests/cli_regression/support/isolation.py`, or
-  the guard will not refuse a real run of it;
-- nothing in `backend/agent_team_backend.spec`: it collects every vendor
-  module.
+  the guard will not refuse a real run of it.
 
 Still by hand, each failing a test when a new key is missing:
+
+- `backend/agent_team_backend.spec` — `agent_team_backend.cli_vendors.<key>`
+  in `hiddenimports` (`test_pyinstaller_spec.py`);
 
 - the regression inventory entry and fixture,
   `tests/fixtures/cli-regression/catalog.json` and `<key>.json` beside it, and

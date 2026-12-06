@@ -126,10 +126,10 @@ that needs it; each is found by its name:
    `supports_model`, `supports_effort`, `known_efforts`,
    `spawn_env_defaults`, `home_env_vars`, `interrupt_key`,
    `supports_session_resume` and `resume_id_from_command`; do not set these
-   by hand. The packaged backend needs no entry for it: the PyInstaller spec
-   collects every module of the package (`collect_submodules`, because the
-   registry imports it by name and the graph walk cannot see that), and
-   `test_pyinstaller_spec.py` runs that collection.
+   by hand. The packaged backend needs it listed in the PyInstaller spec's
+   `hiddenimports` (`agent_team_backend.cli_vendors.<key>`), because the
+   registry imports it by name and the graph walk cannot see that;
+   `test_pyinstaller_spec.py` fails for a vendor module that is not listed.
 5. `src/renderer/src/platform/plugin-shell/agents/<key>.ts`, exporting `SPEC`
    (capability flags, prompt patterns, quota semantics). Spread
    `...declared('<key>')` (`agents/_declared.ts`): it supplies `label`,

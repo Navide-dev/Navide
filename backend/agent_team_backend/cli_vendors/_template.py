@@ -21,9 +21,10 @@ add a vendor (full guide: ``docs/adding-a-cli-vendor.md``):
 6. Run the structural tests — they tell you what is missing or forbidden:
    ``uv --project backend run pytest backend/tests/test_cli_vendors_registry.py``
 
-Nothing needs adding to the PyInstaller spec: it collects every module of
-this package (``collect_submodules``), and ``cli_declarations.json`` is
-bundled once for all vendors.
+Add ``agent_team_backend.cli_vendors.<key>`` to ``hiddenimports`` in
+``backend/agent_team_backend.spec``: the registry imports this module by name,
+which PyInstaller cannot see. ``cli_declarations.json`` is bundled once for
+all vendors.
 
 Import rules (CI-enforced): only ``base``, ``_declared``, ``_protocols``, the
 standard library, and httpx. Never import another vendor module or any
