@@ -131,6 +131,15 @@ def main() -> None:
         shutil.copy2(exe, dest / "OpenConsole.exe")
     shutil.copy2(lib, rs_dir / "target" / "release" / "conpty.lib")
 
+    # maturin leaves out what .gitignore lists, and pywinpty's ignores every
+    # .exe and .dll; its own release workflow deletes those two lines first.
+    gitignore = py_dir / ".gitignore"
+    lines = gitignore.read_text().splitlines(keepends=True)
+    kept = [line for line in lines if line.strip() not in ("*.exe", "*.dll")]
+    if len(lines) - len(kept) != 2:
+        raise SystemExit("pywinpty .gitignore does not list *.exe and *.dll once each")
+    gitignore.write_text("".join(kept))
+
     # Point pywinpty at the patched crate and give the wheel its own version.
     cargo = py_dir / "Cargo.toml"
     text = cargo.read_text()
