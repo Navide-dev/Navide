@@ -23,7 +23,7 @@ function snapshot(over: Partial<DevTimeSnapshot> = {}): DevTimeSnapshot {
   }
 }
 
-function mountPanel(snap: DevTimeSnapshot = snapshot()) {
+function mountPanel(snap: DevTimeSnapshot = snapshot(), errorHandler?: (err: unknown) => void) {
   const backend = {
     status: ref('connected'),
     send: vi.fn(async () => ({ ok: true, payload: snap })),
@@ -40,7 +40,10 @@ function mountPanel(snap: DevTimeSnapshot = snapshot()) {
       ],
     },
     // Params are echoed so a test can read what the interpolation received.
-    global: { mocks: { $t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key } },
+    global: {
+      mocks: { $t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key },
+      ...(errorHandler ? { config: { errorHandler } } : {}),
+    },
   })
   return { w, backend }
 }
@@ -101,6 +104,22 @@ describe('DevTimePanel', () => {
 
     await w.findAll('tr.pane-row')[1].trigger('click')
     expect(focus).toHaveBeenCalledWith({ paneId: 'p2' })
+    w.unmount()
+  })
+
+  it('clicking the row of a pane that is gone does nothing and raises no error', async () => {
+    const focus = vi.fn(() => {
+      throw Object.assign(new Error('no such pane'), { code: 'unknown-pane-id' })
+    })
+    registerCommand('ui.pane.focus', focus)
+    const errorHandler = vi.fn()
+    const { w } = mountPanel(undefined, errorHandler)
+    await new Promise((r) => setTimeout(r, 0))
+    await w.vm.$nextTick()
+
+    await w.findAll('tr.pane-row')[1].trigger('click')
+    expect(focus).toHaveBeenCalledWith({ paneId: 'p2' })
+    expect(errorHandler).not.toHaveBeenCalled()
     w.unmount()
   })
 })
