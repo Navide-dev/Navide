@@ -184,9 +184,10 @@ Every call's outcome is counted per CLI (`rust`, `unsupported`,
   `NAVIDE_CLI_RUNTIME_ANSWER_MAX_BYTES` lowers the runtime's cap for tests
   only (never below 1024 bytes, so a decline fits within it); the backend
   never sets it.
-- **A request line.** `serve` reads each request line with a bounded read of
-  `HELD_MAX_BYTES`; a longer line is skipped to its line end and answered
-  with a `request` error, and the next request is served.
+- **A request line.** `serve` reads each request line with a bounded read
+  that stops one byte past `HELD_MAX_BYTES`; a longer line, blank or not, is
+  skipped to its line end and answered with a `request` error, and the next
+  request is served.
 - **A stderr line.** The seam reads the process's stderr a bounded piece at a
   time (`STDERR_LINE_CHARS * 4` bytes), keeps the first piece of a line and
   drops the rest of it, and keeps at most `STDERR_LINE_CHARS` (200)
@@ -239,7 +240,7 @@ and those tests skip there.
 ## Known differences from the Python reader, not fixed
 
 The rule is that the runtime answers exactly as main's reader does or
-declines the call. Two places fall short of it, and are not fixed because
+declines the call. Four places fall short of it, and are not fixed because
 normal use does not produce them:
 
 - **A turn-state bag the readers did not write** (no `idx`, a non-numeric
@@ -247,6 +248,16 @@ normal use does not produce them:
   keeps the extra keys, while the runtime reads the number as 0, answers, and
   writes the bag back without them (`observe/bag.rs`). The watcher writes
   every bag itself.
+- **A transcript line that is JSON but not an object** (`null`, a list, a
+  number, a string): main's whole-file pass behind `turns` calls `.get` on it
+  and raises, so the session reads as an error; the runtime skips the line
+  and answers. qwen writes one JSON object per line.
+- **A lone `\r` in a transcript**: the whole-file pass behind `turns` ends a
+  line at `\n` only, while main's text-mode read (`open(encoding="utf-8")`)
+  also ends one at a lone `\r`. A JSON string cannot hold a raw `\r` (both
+  parsers refuse an unescaped control character), so one could only sit
+  between a record's tokens or before its `\n`; qwen writes each record as a
+  JSON object followed by `\n`, and a `\r\n` line end reads the same in both.
 - **A fixture step named in `python_reads`**: the crate's replay and the
   parity tests check that the runtime declined it, not which rule declined,
   so a decline for another reason passes. That is a limit of the tests, not

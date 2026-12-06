@@ -17,7 +17,7 @@ Whether a run builds it is decided by where cargo is expected:
   that drive ``serve`` use the release build only when it is newer than every
   source of the crate, and skip otherwise; nothing older than the source runs.
 * Windows: skipped. The runtime is not built or shipped there (it has no file
-  identity or PTY off Unix, so it observes nothing).
+  identity off Unix, so it observes nothing).
 """
 
 from __future__ import annotations
