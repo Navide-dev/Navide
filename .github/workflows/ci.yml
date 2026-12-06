@@ -27,6 +27,7 @@ jobs:
     outputs:
       backend: ${{ steps.scopes.outputs.backend }}
       frontend: ${{ steps.scopes.outputs.frontend }}
+      cli_runtime: ${{ steps.scopes.outputs.cli_runtime }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -551,14 +552,16 @@ jobs:
           CMAKE_PROJECT_INCLUDE_BEFORE: ${{ github.workspace }}/native/navide-stt/portable.cmake
         run: cargo test --locked --manifest-path native/navide-stt/Cargo.toml
 
-  # The Rust CLI runtime (native/navide-cli-runtime), a library no app code
-  # calls yet. The crate's own tests replay the parity fixtures; the backend
-  # job checks the fixtures against the Python readers. Linux and macOS only:
-  # the runtime is not built on Windows.
+  # The Rust CLI runtime (native/navide-cli-runtime): every CLI's declaration
+  # and qwen's reader, a library no app code calls. Its tests hold the two
+  # checked-in copies of the declarations to its source, so the backend and
+  # frontend jobs build no Rust, and replay the reader's parity fixtures; the
+  # backend job checks those fixtures against the Python readers. Linux and
+  # macOS only: the reader is not built on Windows.
   cli-runtime:
     name: Rust CLI runtime (${{ matrix.platform }})
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.cli_runtime != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -656,7 +659,7 @@ jobs:
     # except a group the path filter (the changes job) chose not to run.
     name: Lint and test
     if: ${{ always() }}
-    needs: [changes, static, frontend, build-artifacts, pnpm-lockfile, backend, cli-runtime, registry, dependency-audit, stt-sidecar, hello-helper]
+    needs: [changes, static, frontend, build-artifacts, pnpm-lockfile, backend, registry, dependency-audit, stt-sidecar, hello-helper, cli-runtime]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -669,13 +672,14 @@ jobs:
           BUILD_ARTIFACTS_RESULT: ${{ needs['build-artifacts'].result }}
           PNPM_LOCKFILE_RESULT: ${{ needs['pnpm-lockfile'].result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
-          CLI_RUNTIME_RESULT: ${{ needs['cli-runtime'].result }}
           REGISTRY_RESULT: ${{ needs.registry.result }}
           AUDIT_RESULT: ${{ needs['dependency-audit'].result }}
           STT_RESULT: ${{ needs['stt-sidecar'].result }}
           HELLO_RESULT: ${{ needs['hello-helper'].result }}
+          CLI_RUNTIME_RESULT: ${{ needs['cli-runtime'].result }}
           RUN_FRONTEND: ${{ needs.changes.outputs.frontend }}
           RUN_BACKEND: ${{ needs.changes.outputs.backend }}
+          RUN_CLI_RUNTIME: ${{ needs.changes.outputs.cli_runtime }}
         run: |
           # "skipped" passes only when the filter said exactly "false"; a job
           # that ran must succeed whatever the filter said.
@@ -690,8 +694,8 @@ jobs:
           check build-artifacts "$BUILD_ARTIFACTS_RESULT" "$RUN_FRONTEND"
           check pnpm-lockfile "$PNPM_LOCKFILE_RESULT" "$RUN_FRONTEND"
           check backend "$BACKEND_RESULT" "$RUN_BACKEND"
-          check cli-runtime "$CLI_RUNTIME_RESULT" "$RUN_BACKEND"
           check registry "$REGISTRY_RESULT"
           check dependency-audit "$AUDIT_RESULT"
           check stt-sidecar "$STT_RESULT"
           check hello-helper "$HELLO_RESULT"
+          check cli-runtime "$CLI_RUNTIME_RESULT" "$RUN_CLI_RUNTIME"

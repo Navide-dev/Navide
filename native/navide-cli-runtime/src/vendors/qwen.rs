@@ -1,9 +1,35 @@
-//! Qwen Code. Chats: `~/.qwen/projects/<encoded cwd>/chats[/archive]/<session>.jsonl`.
+//! Qwen Code (Alibaba Cloud). Chats: `~/.qwen/projects/<encoded cwd>/chats[/archive]/<session>.jsonl`.
 //! No end-of-turn record: the next real prompt or 8 s of quiet closes a turn.
 use crate::decl::*;
 use crate::expr::{self, py_space, tag_values, Scope};
 use serde::Serialize;
 use serde_json::Value;
+
+pub static CLI: Cli = Cli {
+    key: "qwen",
+    label: "Qwen Code (Alibaba Cloud)",
+    kind: Kind::Cli,
+    order: Order { menu: 70, registry: 200 },
+    // No effort flag: effort is settings-only (model.reasoningEffort) plus the
+    // in-session /effort command.
+    launch: Launch { yolo_args: &["--yolo"], model: Some(&["--model", "{}"]), env_strip: &["QWEN_HOME", "QWEN_RUNTIME_DIR"], ..Launch::of("qwen") },
+    resume: Resume {
+        args: Some(&["--resume", "{id}"]),
+        parse: Some(ResumeParse {
+            programs: &["qwen"],
+            tokens: Tokens::Whitespace,
+            subcommand: &[],
+            id_after_subcommand: false,
+            flags: &["--resume", "-r"],
+            separator: Separator::Space,
+            pick: Pick::Last,
+            value: ValueShape::NoDash,
+        }),
+    },
+    interrupt: b"\x03",
+};
+
+// ---- records ----------------------------------------------------------------
 
 #[derive(Debug)]
 pub struct V;
@@ -24,7 +50,7 @@ impl Vendor for V {
     type Slot = Slot;
     type Ext = Ext;
     type Backend = Jsonl;
-    const KEY: Str = "qwen";
+    const KEY: Str = CLI.key;
     const OBSERVE: Option<&'static Observe<Self>> = Some(&OBSERVE);
 
     fn text(ext: Ext, scope: &Scope<'_, Self>) -> String {

@@ -50,6 +50,17 @@ export const BACKEND_SHARED = [
   'backend/tests/cli_regression/support/',
 ]
 
+// What the CLI declarations crate's job reads: the crate and the two
+// checked-in copies of its output, plus this filter and the workflow that
+// runs it. No other change can affect that job.
+export const CLI_RUNTIME = [
+  'native/navide-cli-runtime/',
+  'backend/agent_team_backend/cli_declarations.json',
+  'src/renderer/src/platform/plugin-shell/agents/_cli_declarations.ts',
+  '.github/workflows/ci.yml',
+  'scripts/ci-changed-scopes.mjs',
+]
+
 const matches = (file, patterns) =>
   patterns.some((p) => (p.endsWith('/') ? file.startsWith(p) : file === p))
 
@@ -61,12 +72,19 @@ export function isBackendOnly(file) {
   return matches(file, BACKEND_ONLY) && !matches(file, BACKEND_SHARED)
 }
 
-/** @returns {{ backend: boolean, frontend: boolean }} which groups must run */
+export function isCliRuntime(file) {
+  return matches(file, CLI_RUNTIME)
+}
+
+/** @returns {{ backend: boolean, frontend: boolean, cliRuntime: boolean }} which groups must run */
 export function scopes({ event, files }) {
-  if (event !== 'pull_request' || !files || files.length === 0) return { backend: true, frontend: true }
+  if (event !== 'pull_request' || !files || files.length === 0) {
+    return { backend: true, frontend: true, cliRuntime: true }
+  }
   return {
     backend: !files.every(isFrontendOnly),
     frontend: !files.every(isBackendOnly),
+    cliRuntime: files.some(isCliRuntime),
   }
 }
 
@@ -93,10 +111,9 @@ function main() {
     const side = isFrontendOnly(file) ? 'frontend-only' : isBackendOnly(file) ? 'backend-only' : 'shared'
     process.stdout.write(`  ${side.padEnd(13)} ${file}\n`)
   }
-  process.stdout.write(`backend=${result.backend}\nfrontend=${result.frontend}\n`)
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `backend=${result.backend}\nfrontend=${result.frontend}\n`)
-  }
+  const verdicts = `backend=${result.backend}\nfrontend=${result.frontend}\ncli_runtime=${result.cliRuntime}\n`
+  process.stdout.write(verdicts)
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, verdicts)
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main()

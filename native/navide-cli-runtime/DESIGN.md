@@ -2,26 +2,100 @@
 
 ## Shape
 
-The crate reads what an agent CLI writes about its own session (token usage,
-activity, per-turn usage) from a declaration of that CLI. A CLI is one file,
-`src/vendors/<key>.rs`. On this branch there is one: **qwen**.
+This crate is where each CLI Navide runs is declared once. A CLI is one
+file, `src/vendors/<key>.rs`, and it declares two things:
 
 | What | Where | State |
 |------|-------|-------|
-| observe | `observe/`, `decl::Observe`, `vendors/qwen.rs` | **A library only**: token usage, activity events and per-turn usage for qwen, held to main's Python reader by the parity fixtures. No app code calls it. |
+| launch and resume | `pub static CLI: Cli` in every vendor file, `decl::Cli` | **Every CLI.** The crate's tests write the declarations as JSON; the backend's vendor registry and the renderer's agent specs read the written copies. |
+| observe | `impl Vendor for V` in a vendor file, `observe/`, `decl::Observe` | **qwen only**: token usage, activity events and per-turn usage, held to main's Python reader by the parity fixtures. No app code calls it. |
 
-The crate is a library: no binary, no wire and no backend seam. Every CLI,
-qwen included, is read by main's Python reader, as before. Launch and resume
-are not here: the frontend and the backend keep their own specs for every
-CLI, unchanged. The crate has no database backend and no PTY code.
+The crate is a library: no binary, no wire and no backend seam, and nothing
+in the app runs it. Every CLI, qwen included, is read by main's Python
+reader, as before. The crate has no database backend and no PTY code.
 
-`build.rs` lists `src/vendors/` and generates the module list and one macro
-(`each_vendor!`); `registry.rs` expands that into everything keyed by name.
-Adding a CLI is its file: no registry edit, no second declaration site.
-`tests/extensibility.rs` declares a CLI the crate has never seen, outside
-`src/`, and runs its lifecycle.
+`build.rs` lists `src/vendors/` and generates the module list and two
+macros: `each_vendor!` over every file, and `each_observed!` over the files
+that hold the line `impl Vendor for V {`. `registry.rs` expands them into
+`ALL` (every `CLI`) and the observers keyed by name. Adding a CLI is its
+file: no registry edit, no second declaration site. `tests/extensibility.rs`
+declares a CLI the crate has never seen, outside `src/`, and runs its
+lifecycle.
 
-## A vendor is a type (`decl::Vendor`)
+## What a launch and resume declaration holds
+
+`src/vendors/<key>.rs` declares one CLI as `pub static CLI: Cli`
+(`src/decl.rs`):
+
+| Field | Meaning | Read by |
+|---|---|---|
+| `key`, `label` | identity, display name | both sides |
+| `kind` | CLI or Agent (the ＋ menu block) | renderer |
+| `order.menu`, `order.registry` | place in the renderer's agent specs and in the backend's vendor registry; unique, with gaps | both sides |
+| `launch.program` | the program of the default command | both sides (the renderer, and the backend's regression guard) |
+| `launch.base_args`, `yolo_args` | the rest of the default command, and the permission-bypass arguments | renderer |
+| `launch.model`, `effort`, `efforts` | argument templates (`{}` is the value) and the closed effort vocabulary | both sides |
+| `launch.env_defaults`, `env_strip` | environment a spawn adds when unset, and home relocators it strips | backend |
+| `interrupt` | the byte(s) that interrupt the CLI in its PTY | backend |
+| `resume.args` | resume arguments after the program (`{id}` is the session id) | both sides |
+| `resume.parse` | how a saved launch command names the session it resumes | backend |
+
+A comment that explains why a value is what it is sits next to that value in
+`<key>.rs`.
+
+`resume.parse` is data, not code:
+
+- `programs`: the program names accepted;
+- `tokens`: `Whitespace` for a shell wrapper's script, `Literal` for a literal
+  invocation with known wrappers unwrapped;
+- `subcommand` and `id_after_subcommand`: an optional subcommand, and whether
+  the id follows it directly;
+- `flags`: the flags that name the session;
+- `separator`: what stands between a flag and its value. `Space` takes only
+  `--flag value`; `SpaceOrEquals(shape)` also takes `--flag=value` when the
+  value has that shape; `Run` takes any run of spaces and `=` (`--flag = x`,
+  `--flag==x`), and the value may itself start with `=`;
+- `pick`: which occurrence of a repeated flag wins (`First`, `Last`);
+- `value`: the value shape, one of `Any`, `NoDash`, `Uuid`, `Prefix(p)`
+  (starts with `p`) and `TrimmedPrefix(p)` (starts with `p`, no surrounding
+  whitespace).
+
+What differs between CLIs only in syntax is one of these values. The one
+reader of them is the backend's `cli_vendors/_declared.py` (`resume_id`, its
+`_scan`). A Rust reader arrives with the part of the app that calls it.
+
+### The checked-in copies
+
+`registry::declarations_json()` writes `ALL` as pretty JSON in field order.
+The JSON is checked in twice:
+
+- `backend/agent_team_backend/cli_declarations.json`, read by
+  `cli_vendors/_declared.py` (`declared(key)` gives the `VendorSpec` fields,
+  `resume_id` reads `resume.parse`);
+- `src/renderer/src/platform/plugin-shell/agents/_cli_declarations.ts`, the
+  same JSON as a typed constant, read by `agents/_declared.ts`.
+
+`tests/checked_in.rs` fails when either copy is not what
+`declarations_json()` returns. From the repository root,
+`NAVIDE_DECLARATIONS_WRITE=1 cargo test --offline --manifest-path native/navide-cli-runtime/Cargo.toml --test checked_in`
+rewrites both; it is the one way to write them. Neither the backend's nor the
+renderer's tests run cargo.
+
+### How it is held to the recording
+
+`backend/tests/record_main.py` recorded, at `3f38ece98`, every label, the
+registry order, each CLI's launch fields, and the session id each CLI's
+hand-written parser read out of a fixed corpus of saved commands (19,102 per
+CLI, 28,650 for cursor, which has two program names), into
+`backend/tests/cli_declarations_main.json`. The corpus spells each flag with
+every separator the declarations distinguish (`flag value`, `flag=value`,
+`flag = value`, `flag =value`, `flag==value`, `flag= value`) and with quoted
+values that carry outer whitespace. The recorder fails when a CLI with a
+resume parser names no session in the corpus. `test_main_recording.py`
+re-renders the recording in process and requires the same bytes, so
+`_declared.resume_id` is held to the whole corpus.
+
+## A vendor whose records are read is a type (`decl::Vendor`)
 
 ```rust
 pub struct V;
@@ -29,7 +103,7 @@ impl Vendor for V {
     type Slot = Slot;        // slots! { Cwd = "cwd", Reply = "reply" }
     type Ext = Ext;          // what only this CLI extracts
     type Backend = Jsonl;    // how its records are stored
-    const KEY: Str = "key";
+    const KEY: Str = CLI.key; // the file's own launch declaration names it
     const OBSERVE: Option<&'static Observe<Self>> = Some(&OBSERVE);
     fn text(ext: Ext, scope: &Scope<'_, Self>) -> String { … }   // optional
 }
@@ -142,6 +216,11 @@ reads it; an answer is never cut. No `read_to_end`, `read_to_string` or
   `tests/python_text_cases.json` and `tests/base64_cases.json` record what
   Python answers; `backend/tests/test_cli_runtime_json.py` holds the
   recordings to Python, the crate's tests hold the runtime to them.
+- **The launch and resume declarations.** `tests/checked_in.rs`: both
+  checked-in copies equal `declarations_json()`. `tests/declarations.rs`:
+  each `src/vendors/<key>.rs` declares the CLI it is named after, once; every
+  observed CLI is a declared one; orders are unique; launch declarations are
+  complete.
 
 ## Known differences from the Python reader, not fixed
 
@@ -182,8 +261,9 @@ from the start on every call.
 - **The seam**: a `serve` binary that answers the backend's reader calls, the
   backend wiring behind a switch, off by default, and its packaging. That is
   its own pull request, on top of this one.
-- **One CLI per pull request**, each with its declaration file, its parity
-  scenarios and fixtures recorded from main's reader.
+- **One CLI's reader per pull request**, each an `impl Vendor for V` added
+  to its declaration file, with its parity scenarios and fixtures recorded
+  from main's reader.
 - **The database backend** (SQLite stores, their usage and walk modes, the
   read-problem reports a reader keeps) comes with the first CLI that stores
   its records in a database.
@@ -196,9 +276,6 @@ from the start on every call.
   (exact turns); an image named by a URL (a blob beside the transcript or a
   data URL); a cancelled turn in the tracker; and extra values for the cost
   ledger (`raw`).
-- **The launch and resume declarations** (one declaration per CLI for how it
-  is launched and resumed, exported to the backend and the frontend) come
-  after, as their own refactor.
 
 ## Decisions recorded
 
