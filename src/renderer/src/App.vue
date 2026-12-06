@@ -101,7 +101,7 @@ import { createMessageLogPersistence } from './composables/useMessageLogPersiste
 import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason } from './lib/agentMessaging'
 import {
   evaluateTurnSpawns,
@@ -344,7 +344,7 @@ import {
   runWithConcurrency,
   stripPinnedSessionId,
   stripDeadOpencodeAutoFlag,
-  turnStateForStatus,
+  turnStateToPersist,
   waitUntil,
   wasInterruptedAtLaunch,
   wasLiveAtLastLaunch,
@@ -708,7 +708,13 @@ onMounted(() => {
     // lets the window unload, so `beforeunload` below is too late for a quit.
     // The setting the dialog itself just changed ("don't show again") is the
     // one this most often saves.
-    if (stage === 'saving') flushSettingsOnExit()
+    if (stage === 'saving') {
+      flushSettingsOnExit()
+      // The last turn states too, while the backend is still up: the poll
+      // writes them once a second, and a turn that started since would be
+      // missing from the next launch's interrupted list.
+      syncPaneBusy()
+    }
   })
   // Clicking a system notification focuses the originating pane.
   window.agentTeam?.onFocusPane?.((paneId) => {
@@ -2782,6 +2788,23 @@ const paneTurnCompleteTimes = new Map<string, number[]>()
 // MOST RECENT signal was "working" vs "turn ended" — the core of the CLI-state
 // model that replaces buffer-guessing.
 const paneLastActiveAt = new Map<string, number>()
+/** When Claude's transcript last recorded "[Request interrupted by user…]".
+ *  An ESC ends the turn without a Stop hook, so without this the turn clocks
+ *  read the pane as mid-turn until its next turn end. Read only by
+ *  paneQuietTurnInFlight, so nothing that waits on a real turn end fires. */
+const paneTurnInterruptedAt = new Map<string, number>()
+
+/** A turn its screen no longer shows (see quietTurnInFlight): what the
+ *  relaunch's interrupted list and the reclaim guard read instead of a badge
+ *  that went idle after seconds without output. */
+function paneQuietTurnInFlight(pane: ActivePane): boolean {
+  return quietTurnInFlight({
+    trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
+    lastActiveAt: paneLastActiveAt.get(pane.id) ?? 0,
+    lastTurnEndAt: Math.max(paneTurnCompleteAt.get(pane.id) ?? 0, paneTurnInterruptedAt.get(pane.id) ?? 0),
+    now: Date.now(),
+  })
+}
 /** When the pane's current (or last) turn started — the first agent_active
  *  after a turn end. Read by the quota failover settle (see noteTurnComplete). */
 const paneTurnStartedAt = new Map<string, number>()
@@ -2900,13 +2923,15 @@ function paneDisplayStatus(pane: ActivePane): DisplayStatus | '' {
  *  Deduped on the pair: only changes cross the wire. */
 const paneBusyReported = new Map<string, string>()
 function reportPaneBusy(paneId: string, busy: boolean, status: string): void {
+  // Ahead of the dedupe: the turn clocks it also reads move without the pair
+  // moving, and it dedupes its own writes.
+  persistPaneTurnState(paneId, status)
   const mark = `${busy}\u0000${status}`
   if (paneBusyReported.get(paneId) === mark) return
   paneBusyReported.set(paneId, mark)
   backend
     .send('agent_msg.set_busy', { pane_id: paneId, busy, status })
     .catch(() => { /* advisory only */ })
-  persistPaneTurnState(paneId, status)
 }
 
 /** Re-derive every registered pane's busy state. Polled rather than driven off
@@ -2920,8 +2945,10 @@ function syncPaneBusy(): void {
 }
 
 /** Record whether a pane is working, so a manual relaunch knows which panes it
- *  interrupted. Fed the badge word reportPaneBusy was just given, so the two
- *  never disagree. Only a real turn state is written, and only when it changes.
+ *  interrupted. Fed the badge word reportPaneBusy was just given, and for a CLI
+ *  that reports its turn end, the turn clocks too (turnStateToPersist): a turn
+ *  that went quiet is still working. Only a real turn state is written, and
+ *  only when it changes.
  *  Skipped while a restore still has the pane parked (resuming, or waiting on
  *  its continue button): its work is unfinished, and writing its idle prompt
  *  would make the next relaunch forget it. */
@@ -2932,9 +2959,11 @@ function persistPaneTurnState(paneId: string, status: string): void {
   // Another workspace's pane (detach leaves them behind): the backend would
   // create an empty project for it rather than find the record.
   if (!isLocalWorkspace(pane.workspacePath)) return
-  const state = turnStateForStatus(status)
+  const quietTurn = paneQuietTurnInFlight(pane)
+  const state = turnStateToPersist(status, quietTurn)
   if (!state || paneTurnStatePersisted.get(pane.id) === state) return
   paneTurnStatePersisted.set(pane.id, state)
+  diagLog(terminalPort, 'turn-state', `pane=${pane.id} state=${state} badge=${status} quietTurn=${quietTurn} lastActiveAt=${paneLastActiveAt.get(pane.id) ?? 0} lastTurnCompleteAt=${paneTurnCompleteAt.get(pane.id) ?? 0} lastInterruptedAt=${paneTurnInterruptedAt.get(pane.id) ?? 0}`)
   backend
     .send('project.set_pane_resume_state', {
       workspace_path: pane.workspacePath, pane_id: pane.id, last_turn_state: state,
@@ -15748,6 +15777,7 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
         deferredRestore: { saved, workspacePath, batch: coldBatch! },
         interruptedAtLaunch: wasInterruptedAtLaunch(saved) || undefined,
       }
+      diagLog(terminalPort, 'interrupted-at-launch', `pane=${saved.pane_id} interrupted=${!!placeholder.interruptedAtLaunch} last_turn_state=${saved.last_turn_state || '-'} report_pending=${!!saved.report_pending}`)
       // Register the handle now rather than on realize. `messagingName` is what
       // the @-mention menu filters on and what mirrors the pane into the
       // cross-workspace registry, so a restored-but-not-yet-opened pane was
@@ -19351,8 +19381,13 @@ backend.on('agent.activity', (raw) => {
         paneTurnStartedAt.set(ev.pane_id, Date.now())
       }
       paneLastActiveAt.set(ev.pane_id, Date.now())
-      // Claude's "[Request interrupted by user]": the STOP took effect.
-      if (ev.detail === INTERRUPT_ACTIVITY_DETAIL) paneRefs[ev.pane_id]?.noteInterruptEvidence?.()
+      // Claude's "[Request interrupted by user]": the STOP took effect, and the
+      // turn is over — no Stop hook follows an ESC.
+      if (ev.detail === INTERRUPT_ACTIVITY_DETAIL) {
+        // Stamped with the activity it closes, so that activity is not in flight.
+        paneTurnInterruptedAt.set(ev.pane_id, paneLastActiveAt.get(ev.pane_id) ?? Date.now())
+        paneRefs[ev.pane_id]?.noteInterruptEvidence?.()
+      }
       // A turn the agent started on its own ends a STOP badge, user records
       // included: see agentTurnActivityAt.
       paneRefs[ev.pane_id]?.markAgentTurnStart?.(agentTurnActivityAt(ev.timestamp, Date.now()))
@@ -22985,6 +23020,7 @@ function reclaimCandidate(pane: ActivePane): ReclaimCandidate {
     spawnReportPending: !!pane.spawnReportPending,
     hasRef: !!ref,
     displayStatus: (ref?.displayStatus as unknown as string) ?? '',
+    turnInFlight: paneQuietTurnInFlight(pane),
     hasDraft: !!(ref?.hasDraft as unknown as boolean),
     lastTouchedAt: Math.max(activity, key),
     managerRouting: paneHeldByStageRouter(pane.id),

@@ -20,6 +20,22 @@ function fn(name: string): string {
 }
 
 describe('recording what a pane was doing', () => {
+  it('writes the turn state on every tick, not only when the busy pair changes', () => {
+    // The turn clocks move without the badge moving; behind the dedupe, a turn
+    // that started quietly was never written.
+    const body = fn('reportPaneBusy')
+    expect(body.indexOf('persistPaneTurnState(paneId, status)')).toBeGreaterThan(-1)
+    expect(body.indexOf('persistPaneTurnState(paneId, status)')).toBeLessThan(body.indexOf('paneBusyReported.get(paneId) === mark'))
+  })
+
+  it('writes the last turn states while the quit still has a backend', () => {
+    expect(appSource).toMatch(/if \(stage === 'saving'\) \{\s*flushSettingsOnExit\(\)[\s\S]*?syncPaneBusy\(\)\s*\}/)
+  })
+
+  it('logs why each restored pane is or is not interrupted', () => {
+    expect(appSource).toMatch(/interruptedAtLaunch: wasInterruptedAtLaunch\(saved\) \|\| undefined,\s*\}\s*diagLog\(terminalPort, 'interrupted-at-launch'/)
+  })
+
   it('persists the turn state from the badge word reported to the registry', () => {
     // One expression for the badge word (see AccountModal.network.test.ts):
     // the recorder takes the status reportPaneBusy was handed, not a copy.
@@ -28,7 +44,11 @@ describe('recording what a pane was doing', () => {
 
   it('writes only real turn states, deduped, and never for a pane still parked by a restore', () => {
     const body = fn('persistPaneTurnState')
-    expect(body).toContain('turnStateForStatus(status)')
+    // A quiet turn stays working until its turn end (0.2.54 F), from the same
+    // turn clocks the reclaim guard reads.
+    expect(body).toContain('const quietTurn = paneQuietTurnInFlight(pane)')
+    expect(body).toContain('turnStateToPersist(status, quietTurn)')
+    expect(body).toMatch(/diagLog\(terminalPort, 'turn-state'/)
     // A resumed pane waiting on its continue button has unfinished work: writing
     // its idle prompt would make the next relaunch forget it.
     expect(body).toContain('pane.resumeContinueAvailable')

@@ -91,6 +91,24 @@ describe('idle reclaim wiring', () => {
     expect(fn).toContain('hasQueuedMessages: messaging.queuedCountFor(pane.id) > 0')
   })
 
+  // The turn clocks, not the badge: a quiet turn reads idle on the badge
+  // (0.2.54: h15 reclaimed mid-turn by the limit sweep).
+  it('tells the guard about a turn still in flight, from the turn clocks', () => {
+    const fn = block('function reclaimCandidate(', 'function paneHeldByStageRouter(')
+    expect(fn).toContain('turnInFlight: paneQuietTurnInFlight(pane)')
+  })
+
+  // An ESC writes "[Request interrupted by user…]" to the transcript and fires
+  // no Stop hook: without it the pane stayed in flight until its next turn end,
+  // unreclaimable however short memory got.
+  it('ends the quiet turn at an interrupt as well as at a turn end', () => {
+    const quiet = block('function paneQuietTurnInFlight(', '\n}\n')
+    expect(quiet).toContain('trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey)')
+    expect(quiet).toMatch(/lastTurnEndAt: Math\.max\(paneTurnCompleteAt\.get\(pane\.id\) \?\? 0, paneTurnInterruptedAt\.get\(pane\.id\) \?\? 0\)/)
+    const handler = block("} else if (ev.event_type === 'agent_active') {", 'markAgentTurnStart')
+    expect(handler).toMatch(/paneLastActiveAt\.set\(ev\.pane_id, Date\.now\(\)\)[\s\S]*if \(ev\.detail === INTERRUPT_ACTIVITY_DETAIL\) \{[\s\S]*?paneTurnInterruptedAt\.set\(ev\.pane_id, paneLastActiveAt\.get\(ev\.pane_id\) \?\? Date\.now\(\)\)/)
+  })
+
   // Both roles, because the manager is not the only pane a router scrapes —
   // it is only the one that stays idle longest.
   it('counts a router-held pane in either role', () => {

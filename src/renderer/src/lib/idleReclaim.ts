@@ -34,6 +34,11 @@ export interface ReclaimCandidate {
   hasRef: boolean
   /** 'idle' | 'running' | 'awaiting' | … — the pane's own badge state. */
   displayStatus: string
+  /** A turn the CLI reported starting and has not reported ending (a vendor
+   *  whose turn end is reported, not inferred from silence). The badge reads
+   *  idle after seconds without output, so a long, quiet turn — one tool call,
+   *  a pane too small to repaint — looked idle and was reclaimed mid-turn. */
+  turnInFlight: boolean
   /** Typed but unsent text. It lives only in the CLI's input line. */
   hasDraft: boolean
   /** Newest of (agent output, user keystroke). 0 when neither ever happened. */
@@ -70,6 +75,7 @@ export type ReclaimBlock =
   | 'stage-watched'
   | 'has-queued-messages'
   | 'not-idle'
+  | 'mid-turn'
   | 'has-draft'
   | 'never-touched'
   | 'too-recent'
@@ -129,6 +135,7 @@ export function reclaimBlockedBy(
   // 'awaiting' is the CLI holding a question open. That pane is idle by every
   // timing measure and is the single worst one to take away.
   if (pane.displayStatus !== 'idle') return 'not-idle'
+  if (pane.turnInFlight) return 'mid-turn'
   if (pane.hasDraft) return 'has-draft'
   // No signal at all is not evidence of age — leave it alone rather than treat
   // it as infinitely old.

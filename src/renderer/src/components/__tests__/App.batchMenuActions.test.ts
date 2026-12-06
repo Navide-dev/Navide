@@ -30,7 +30,7 @@ function pane(id: string, overrides: Partial<ReclaimCandidate> = {}): TestPane {
     rebuilding: false, loopActive: false, preparationStatus: 'ready', injectionStatus: 'done',
     spawnReportPending: false, hasRef: true, displayStatus: 'idle', hasDraft: false,
     lastTouchedAt: Date.now() - 1_000, managerRouting: false, globalManagerRouting: false,
-    stageWatched: false, hasQueuedMessages: false, ...overrides,
+    stageWatched: false, hasQueuedMessages: false, turnInFlight: false, ...overrides,
   }
 }
 
