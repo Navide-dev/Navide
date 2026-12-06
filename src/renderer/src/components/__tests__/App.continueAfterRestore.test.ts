@@ -91,7 +91,9 @@ describe('the flag lifecycle', () => {
       (c) => !c.includes('paneId: string') // drop the declaration itself
     )
     expect(calls.length).toBeGreaterThan(2)
-    expect(calls.filter((c) => c.includes('offerContinue'))).toHaveLength(3)
+    // F: the background retry of an interrupted pane is a fourth such rebuild.
+    expect(calls.filter((c) => c.includes('offerContinue'))).toHaveLength(4)
+    expect(fn('retryInterruptedPane')).toContain('offerContinue: true')
     expect(fn('flushPtyLostResumes')).toContain('offerContinue: true')
     expect(fn('quotaRestartPane')).toContain('offerContinue: true')
   })

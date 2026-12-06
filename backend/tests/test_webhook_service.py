@@ -42,6 +42,14 @@ class Window:
         self.status: dict[str, Any] = {"active": True, "state": "running", "gate": {}}
         self.awaiting: set[str] = set()
         self.stuck: set[str] = set()
+        #: Panes whose prompt stays up whatever is pressed.
+        self.sticky: set[str] = set()
+        #: What reclaim answers before it goes through, per pane.
+        self.settling: dict[str, list[str]] = {}
+        #: Why reclaim keeps a pane, per pane: focused, stopped and the like.
+        self.refusing: dict[str, str] = {}
+        #: Why even a forced reclaim keeps a pane: the guards on its record.
+        self.record_kept: dict[str, str] = {}
         self.calls: list[str] = []
 
     async def probe(self, workspace: str) -> bool:
@@ -60,15 +68,30 @@ class Window:
     async def pane_awaiting(self, workspace: str, pane_id: str) -> bool:
         return pane_id in self.awaiting
 
-    async def abort(self, workspace: str) -> None:
+    async def abort(self, workspace: str, reason: str) -> None:
         self.calls.append("abort")
+        self.abort_reason = reason
+
+    async def deny(self, workspace: str, pane_id: str) -> bool:
+        self.calls.append(f"deny {pane_id}")
+        if pane_id not in self.sticky:
+            self.awaiting.discard(pane_id)
+        return True
 
     async def interrupt(self, workspace: str, pane_id: str) -> None:
         self.calls.append(f"interrupt {pane_id}")
 
-    async def reclaim(self, workspace: str, pane_id: str) -> bool:
-        self.calls.append(f"reclaim {pane_id}")
-        return pane_id not in self.stuck
+    async def reclaim(self, workspace: str, pane_id: str, *, force: bool = False) -> str | None:
+        self.calls.append(f"{'force' if force else 'reclaim'} {pane_id}")
+        if force:
+            return self.record_kept.get(pane_id)
+        if pane_id in self.refusing:
+            return self.refusing[pane_id]
+        if pane_id in self.awaiting:
+            return "not-idle"
+        if self.settling.get(pane_id):
+            return self.settling[pane_id].pop(0)
+        return "not-idle" if pane_id in self.stuck else None
 
     async def start(self, workspace: str, task: str, pipeline_id: str, taint_detail: str) -> dict[str, Any]:
         self.started.append({"workspace": workspace, "task": task, "pipeline_id": pipeline_id, "detail": taint_detail})
@@ -135,12 +158,46 @@ class TestAccept:
         assert len(env.window.started) == 1
 
     async def test_the_daily_limit_holds_and_deleting_does_not_reset_it(self, env) -> None:
+        env.trigger = {**env.trigger, "per_day": 20}
         for _ in range(env.trigger["per_day"]):
             env.store.count_run(env.trigger["id"], svc.today())
         status, retry_after, outcome = await accept(env)
         assert (status, outcome) == (429, "daily-limit") and retry_after > 0
         env.store.delete(env.trigger["id"])
         assert env.store.runs_on(env.trigger["id"], svc.today()) == env.trigger["per_day"]
+
+    async def test_no_daily_limit_by_default_even_past_the_old_ceiling(self, env) -> None:
+        assert env.trigger["per_day"] == 0
+        for _ in range(501):
+            env.store.count_run(env.trigger["id"], svc.today())
+        assert (await accept(env))[0] == 202
+        await settle(env)
+
+    async def test_a_flood_turns_the_trigger_off_and_tells_the_user(self, env, monkeypatch) -> None:
+        from agent_team_backend import app, channels
+
+        events, owner = [], []
+
+        async def broadcast(event, **_):
+            events.append(event)
+
+        class Manager:
+            async def notify_owner(self, key, **fields):
+                owner.append((key, fields))
+
+        monkeypatch.setattr(app, "broadcast", broadcast)
+        monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+        env.store.set_enabled(env.trigger["id"], True)
+        await env.service.pause_for_burst(env.trigger["id"], 100)
+        trigger = next(t for t in env.store.list() if t["id"] == env.trigger["id"])
+        assert trigger["enabled"] is False
+        assert env.store.events(env.trigger["id"])[0]["outcome"] == "burst-paused"
+        assert [e["payload"] for e in events] == [{"id": env.trigger["id"], "name": "CI", "count": 100}]
+        assert events[0]["type"] == "webhook.trigger_paused"
+        assert owner == [("webhook_burst_paused", {"name": "CI", "count": 100})]
+        # Already off: a second report changes nothing and tells no one again.
+        await env.service.pause_for_burst(env.trigger["id"], 100)
+        assert len(events) == 1
 
     async def test_a_failed_start_is_audited_without_its_error_text(self, env) -> None:
         env.window.answer = {"ok": False, "error_code": "not-started", "error": "secret task text"}
@@ -869,6 +926,7 @@ class Clock:
         self.now = 1_000_000.0
         env.service._clock = lambda: self.now
         monkeypatch.setattr(svc, "SETTLE_S", 0)
+        monkeypatch.setattr(svc, "RECLAIM_RETRY_S", 0)
 
 
 @pytest.fixture
@@ -954,7 +1012,149 @@ class TestWatchdog:
         await env.service.tick()
         watched.clock.now += 30 * 60
         await env.service.tick()
-        assert any(e["detail"] == "1 pane(s) not reclaimed" for e in env.store.events(env.trigger["id"]))
+        assert any(e["detail"] == "1 pane(s) not reclaimed: p not-idle" for e in env.store.events(env.trigger["id"]))
+
+    # 0.2.54 Linux VM (f2ceec56f, a2): a sudo the Guard asked about sat on its
+    # prompt 30 minutes; the run stopped, but Ctrl-C left the prompt up,
+    # reclaim refused the pane as not-idle, and the stop was logged as clean.
+
+    async def test_a_prompt_nobody_answered_is_answered_no_and_the_pane_freed(self, watched) -> None:
+        env = watched.env
+        env.window.awaiting = {"p"}
+        await env.service.tick()
+        watched.clock.now += 30 * 60
+        await env.service.tick()
+        calls = [c for c in env.window.calls if c != "status"]
+        assert calls == ["abort", "deny p", "reclaim p"]
+        assert env.window.abort_reason == "approval-timeout"
+        event = next(e for e in env.store.events(env.trigger["id"]) if e["outcome"] == "approval-timeout")
+        assert event["detail"] is None
+
+    async def test_a_pane_still_settling_is_asked_again(self, watched) -> None:
+        env = watched.env
+        env.window.awaiting = {"p"}
+        env.window.settling = {"p": ["not-idle", "mid-turn"]}
+        await env.service.tick()
+        watched.clock.now += 30 * 60
+        await env.service.tick()
+        assert [c for c in env.window.calls if c.startswith(("reclaim", "force"))] == ["reclaim p"] * 3
+        event = next(e for e in env.store.events(env.trigger["id"]) if e["outcome"] == "approval-timeout")
+        assert event["detail"] is None
+
+    async def test_a_prompt_that_stays_up_closes_the_pane(self, watched) -> None:
+        env = watched.env
+        env.window.awaiting = {"p"}
+        env.window.sticky = {"p"}
+        await env.service.tick()
+        watched.clock.now += 30 * 60
+        await env.service.tick()
+        reclaims = [c for c in env.window.calls if c.startswith(("reclaim", "force"))]
+        assert reclaims == ["reclaim p"] * svc.RECLAIM_TRIES + ["force p"]
+        event = next(e for e in env.store.events(env.trigger["id"]) if e["outcome"] == "approval-timeout")
+        assert event["detail"] == "1 pane(s) closed at a prompt"
+
+    async def test_a_pane_off_its_prompt_is_never_forced(self, watched) -> None:
+        env = watched.env
+        env.window.status["gate"] = {"nodeId": "g"}
+        env.window.stuck = {"p"}
+        await env.service.tick()
+        watched.clock.now += 30 * 60
+        await env.service.tick()
+        assert not any(c.startswith("force") for c in env.window.calls)
+        assert "interrupt p" in env.window.calls and "deny p" not in env.window.calls
+
+    async def test_only_the_stopped_runs_panes_are_touched(self, watched) -> None:
+        env = watched.env
+        env.service._guarded["other"] = ("another-run", True)
+        env.window.awaiting = {"p", "other"}
+        env.window.sticky = {"p", "other"}
+        await env.service.tick()
+        watched.clock.now += 30 * 60
+        await env.service.tick()
+        assert not any(c.endswith(" other") for c in env.window.calls)
+
+    async def test_the_run_cap_names_itself_as_the_reason(self, watched) -> None:
+        watched.clock.now += svc.RUN_CAP_S
+        await watched.env.service.tick()
+        assert watched.env.window.abort_reason == "run-timeout"
+
+
+@pytest.fixture
+async def unattended(env, monkeypatch):
+    monkeypatch.setattr(svc.guard_fail_closed, "unattended_supported", lambda: True)
+    env.store.set_unattended(env.trigger["id"], True)
+    env.trigger = {**env.trigger, "unattended": True}
+    await started_run(env)
+    launch(env, "claude", pane="p")
+    clock = Clock(env, monkeypatch)
+    run = next(iter(env.service._active.values()))
+    run["started_at"] = clock.now
+    assert run["unattended"] == 1 and env.service._guarded["p"][1] is True
+    return SimpleNamespace(env=env, clock=clock, run=run)
+
+
+def stop_detail(env, outcome: str = "approval-timeout") -> str | None:
+    return next(e for e in env.store.events(env.trigger["id"]) if e["outcome"] == outcome)["detail"]
+
+
+class TestUnattendedStop:
+    """0.2.54 Linux VM (9c6e92f4b): the prompt was answered No, the pane went
+    idle, and reclaim refused it as focused. Its claude, still started with
+    --dangerously-skip-permissions, would carry the stopped run on for
+    whoever typed into it or sent it a message."""
+
+    async def stop(self, watched) -> None:
+        watched.env.window.awaiting = {"p"}
+        await watched.env.service.tick()
+        watched.clock.now += 30 * 60
+        await watched.env.service.tick()
+
+    @pytest.mark.parametrize("refusal", ["focused", "stopped"])
+    async def test_a_pane_reclaim_keeps_is_closed(self, unattended, refusal) -> None:
+        env = unattended.env
+        env.window.refusing = {"p": refusal}
+        await self.stop(unattended)
+        reclaims = [c for c in env.window.calls if c.startswith(("reclaim", "force"))]
+        assert reclaims == ["reclaim p", "force p"]
+        assert stop_detail(env) == "1 pane(s) closed (unattended run stopped)"
+
+    async def test_a_pane_reclaimed_cleanly_is_not_forced(self, unattended) -> None:
+        await self.stop(unattended)
+        assert not any(c.startswith("force") for c in unattended.env.window.calls)
+        assert stop_detail(unattended.env) is None
+
+    async def test_the_run_cap_closes_it_too(self, unattended) -> None:
+        env = unattended.env
+        env.window.refusing = {"p": "focused"}
+        unattended.clock.now += svc.RUN_CAP_S
+        await env.service.tick()
+        assert "force p" in env.window.calls
+        assert stop_detail(env, "run-timeout") == "1 pane(s) closed (unattended run stopped)"
+
+    async def test_a_pane_its_record_keeps_is_reported(self, unattended) -> None:
+        env = unattended.env
+        env.window.refusing = {"p": "focused"}
+        env.window.record_kept = {"p": "not-resumable"}
+        await self.stop(unattended)
+        assert stop_detail(env) == "1 pane(s) not reclaimed: p not-resumable"
+
+    async def test_only_this_runs_panes_are_forced(self, unattended) -> None:
+        env = unattended.env
+        env.service._guarded["other"] = ("another-run", True)
+        env.window.refusing = {"p": "focused", "other": "focused"}
+        await self.stop(unattended)
+        assert "force p" in env.window.calls
+        assert not any(c.endswith(" other") for c in env.window.calls)
+
+    @pytest.mark.parametrize("refusal", ["focused", "stopped"])
+    async def test_an_attended_run_is_never_forced_off_its_prompt(self, watched, refusal) -> None:
+        env = watched.env
+        assert watched.run["unattended"] == 0 and env.service._guarded["p"][1] is False
+        env.window.refusing = {"p": refusal}
+        await self.stop(watched)
+        assert not any(c.startswith("force") for c in env.window.calls)
+        assert stop_detail(env) == f"1 pane(s) not reclaimed: p {refusal}"
+
 
     async def test_a_finished_run_closes_without_a_word(self, watched) -> None:
         env = watched.env
@@ -1205,3 +1405,55 @@ class TestUnattended:
         monkeypatch.setattr(svc.guard_fail_closed, "unattended_supported", lambda: False)
         await self.run(env)
         assert launch(env, "claude") == "claude --permission-mode default"
+
+
+class TestLiveWindowStop:
+    """What the window answers, read the way it means it."""
+
+    @pytest.fixture
+    def replies(self, monkeypatch):
+        from agent_team_backend.mcp_server import server as mcp
+
+        sent: list[dict[str, Any]] = []
+        answers: list[dict[str, Any]] = []
+
+        async def ui_request(workspace: str, kind: str, **kwargs: Any) -> dict[str, Any]:
+            sent.append(kwargs)
+            return answers.pop(0)
+
+        monkeypatch.setattr(mcp, "_ui_request", ui_request)
+        return SimpleNamespace(sent=sent, answers=answers)
+
+    async def test_a_refused_reclaim_is_not_taken_for_a_reclaim(self, replies) -> None:
+        replies.answers.append({"ok": True, "result": {"reclaimed": [], "refused": [{"paneId": "p", "reason": "not-idle"}]}})
+        assert await svc.LiveWindow().reclaim(WS, "p") == "not-idle"
+
+    async def test_a_reclaimed_pane_answers_none(self, replies) -> None:
+        replies.answers.append({"ok": True, "result": {"reclaimed": ["p"], "refused": []}})
+        assert await svc.LiveWindow().reclaim(WS, "p") is None
+        assert replies.sent[0]["args"] == {"paneId": "p"}
+
+    async def test_a_failed_request_says_why(self, replies) -> None:
+        replies.answers.append({"ok": False, "error_code": "ui_action_timeout"})
+        assert await svc.LiveWindow().reclaim(WS, "p") == "ui_action_timeout"
+
+    async def test_force_is_asked_for_by_name(self, replies) -> None:
+        replies.answers.append({"ok": True, "result": {"reclaimed": ["p"], "refused": []}})
+        await svc.LiveWindow().reclaim(WS, "p", force=True)
+        assert replies.sent[0]["args"] == {"paneId": "p", "force": True}
+
+    async def test_the_prompt_is_answered_no(self, replies) -> None:
+        replies.answers.append({"ok": True, "result": {"ok": True, "sent": True}})
+        assert await svc.LiveWindow().deny(WS, "p") is True
+        assert replies.sent[0]["action"] == "ui.pane.sendKeys"
+        assert replies.sent[0]["args"]["answer"] == {"kind": "permission", "choice": "deny"}
+
+    async def test_a_prompt_the_keys_did_not_reach_says_so(self, replies) -> None:
+        replies.answers.append({"ok": True, "result": {"ok": False, "sent": False, "error": "pane is not awaiting"}})
+        assert await svc.LiveWindow().deny(WS, "p") is False
+
+    async def test_the_abort_carries_its_reason(self, replies) -> None:
+        replies.answers.append({"ok": True, "result": {}})
+        await svc.LiveWindow().abort(WS, "approval-timeout")
+        assert replies.sent[0]["action"] == "ui.pipeline.abort"
+        assert replies.sent[0]["args"] == {"reason": "approval-timeout"}

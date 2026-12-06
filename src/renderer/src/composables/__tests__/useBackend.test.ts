@@ -331,6 +331,24 @@ describe('useBackend init() deadline', () => {
     expect(FakeWebSocket.instances).toHaveLength(1)
   })
 
+  it('stops polling, and never connects, once the scope is disposed', async () => {
+    const getBackendInfo = vi.fn().mockResolvedValue({ status: 'starting' })
+    setup({
+      getBackendInfo,
+      readHealthCheckTimeout: vi.fn().mockResolvedValue({ ok: true, timeoutSec: 120 }),
+      onBackendChanged: vi.fn()
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    scope.stop()
+    const calls = getBackendInfo.mock.calls.length
+
+    // A torn-down window (or test environment) must not keep touching window.
+    getBackendInfo.mockResolvedValue(READY_INFO)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(getBackendInfo).toHaveBeenCalledTimes(calls)
+    expect(FakeWebSocket.instances).toHaveLength(0)
+  })
+
   it('gives up with an error once the configured deadline passes', async () => {
     const backend = setup({
       getBackendInfo: vi.fn().mockResolvedValue({ status: 'starting' }),

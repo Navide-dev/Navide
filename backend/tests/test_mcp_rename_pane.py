@@ -123,6 +123,21 @@ async def test_a_taken_name_is_the_windows_refusal(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.asyncio
+async def test_a_name_with_a_slash_is_refused_before_the_window_is_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed()
+    calls = _window(monkeypatch)
+
+    for bad in ("team/lead", "team\\lead"):
+        result = await pane_rename_tool.cli_rename_pane("child", bad, _ctx())
+        assert result["ok"] is False
+        assert result["error_code"] == "invalid-name"
+    assert calls == []
+    assert agent_messaging.current("pc").name == "child"
+
+
+@pytest.mark.asyncio
 async def test_a_pane_the_caller_did_not_open_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     _seed()
     calls = _window(monkeypatch)

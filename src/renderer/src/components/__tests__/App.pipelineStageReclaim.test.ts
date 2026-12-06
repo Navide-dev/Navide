@@ -5,7 +5,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { transformWithEsbuild } from 'vite'
 import {
   RECLAIM_NOW_THRESHOLD_MS,
+  RECLAIM_SCREEN_LINES,
+  createReclaimSkipLog,
+  describeProcesses,
   focusedForReclaim,
+  liveWorkHold,
   idleReclaimThresholdMs,
   namedReclaimBlockedBy,
   reclaimBlockedBy,
@@ -90,6 +94,8 @@ interface Options {
   /** The cross-stage Manager slot, as deriveGlobalManager reports it. */
   globalManager?: { stageId: string; slotLabel: string } | null
   stageIndex?: number
+  /** Panes whose CLI still runs a background command. */
+  liveWorkPaneIds?: string[]
 }
 
 /** Three stages of two slots each, plus a Manager slot in stage 01. */
@@ -169,6 +175,8 @@ async function load(opts: Options = {}) {
   const killed: { paneId: string; opts: Record<string, unknown> }[] = []
   const activateStage = vi.fn(async (_index: number) => {})
   const backendSends: { type: string; payload: Record<string, unknown> }[] = []
+  const liveWork = new Set(opts.liveWorkPaneIds ?? [])
+  const diagnostics: { code: string; paneId?: string; message: string }[] = []
   const factory = new Function(
     'pipeline',
     'stagesApi',
@@ -212,6 +220,14 @@ async function load(opts: Options = {}) {
     // The real helper: with no evolve badge (the switch off) it sends nothing.
     'retroBeforeReclaim',
     'routerDeliveries',
+    'liveWorkHold',
+    'describeProcesses',
+    'RECLAIM_SCREEN_LINES',
+    'recordDiagnostic',
+    // The block also creates the idle sweep's skip log at top level.
+    'createReclaimSkipLog',
+    // reclaimCandidate's turn clocks: no turn in flight for these panes.
+    'paneQuietTurnInFlight',
     code,
   )
   const api = factory(
@@ -268,15 +284,26 @@ async function load(opts: Options = {}) {
     {
       send: vi.fn(async (type: string, payload: Record<string, unknown>) => {
         backendSends.push({ type, payload })
+        if (type === 'pane.reclaim_probe' && liveWork.has(String(payload.pane_id))) {
+          const work = [{ pid: 4242, command: 'node perf.js' }]
+          return { ok: true, payload: { probe_ok: true, work, alive: work, work_count: 1, alive_count: 1 } }
+        }
+        return undefined
       }),
     },
     retroBeforeReclaim,
     { clear: vi.fn() },
+    liveWorkHold,
+    describeProcesses,
+    RECLAIM_SCREEN_LINES,
+    (entry: { code: string; paneId?: string; message: string }) => diagnostics.push(entry),
+    createReclaimSkipLog,
+    () => false,
   )
   const paneById = (id: string): TestPane | undefined => panes.value.find((p) => p.id === id)
   const histFor = (id: string): HistEntry | undefined =>
     spawnHistory.value.find((e) => e.paneId === id)
-  return { api, pipeline, panes, paneById, histFor, killed, activateStage, spawnHistory, backendSends }
+  return { api, pipeline, panes, paneById, histFor, killed, activateStage, spawnHistory, backendSends, diagnostics }
 }
 
 describe('advancing a stage reclaims the stage it just finished', () => {
@@ -381,5 +408,17 @@ describe('the final stage is left running', () => {
     expect(paneById('S3-w1')?.realized).toBe(true)
     expect(paneById('S3-w2')?.realized).toBe(true)
     expect(killed).toEqual([])
+  })
+})
+
+describe('a pane still running a background command', () => {
+  it('is kept at the hand-off and the reason is recorded', async () => {
+    const { api, paneById, killed, diagnostics } = await load({ liveWorkPaneIds: ['S1-w1'] })
+    await api.onPipelineNext()
+    expect(paneById('S1-w1')?.realized).toBe(true)
+    expect(killed.map((k) => k.paneId)).toEqual(['S1-mgr'])
+    expect(diagnostics.find((d) => d.paneId === 'S1-w1')).toMatchObject({ code: 'reclaim.deferred' })
+    expect(diagnostics.find((d) => d.paneId === 'S1-w1')?.message).toContain('4242 node perf.js')
+    expect(diagnostics.find((d) => d.paneId === 'S1-mgr')).toMatchObject({ code: 'reclaim.done' })
   })
 })

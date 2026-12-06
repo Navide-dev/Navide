@@ -227,6 +227,7 @@ def _server_does_links(monkeypatch, answer: bool | Exception) -> list[int]:
 
 async def test_the_switch_over_ws(env: Env, monkeypatch) -> None:
     assert "channels.get_share_open_notify" in ws_api.MESSAGE_TYPES
+    assert "channels.get_chat_rate" in ws_api.MESSAGE_TYPES and "channels.set_chat_rate" in ws_api.MESSAGE_TYPES
     assert "channels.set_share_open_notify" in ws_api.MESSAGE_TYPES
     monkeypatch.setattr(server_link, "link_state", lambda: server_link.STATE_CONNECTED)
     _server_does_links(monkeypatch, True)
@@ -289,3 +290,13 @@ async def test_share_targets_is_empty_without_cloud(env: Env, links: FakeLinks, 
 
     monkeypatch.setattr(server_link, "local_device_id", no_device)
     assert await ws_api._dispatch(env.m, "channels.share_targets", {}) == {"ok": True, "chats": []}
+
+
+async def test_the_chat_rate_setting_is_no_cap_or_a_whole_number(env: Env) -> None:
+    assert await ws_api._dispatch(env.m, "channels.get_chat_rate", {}) == {"ok": True, "max": None}
+    assert await ws_api._dispatch(env.m, "channels.set_chat_rate", {"max": 40}) == {"ok": True, "max": 40}
+    assert env.m.store.chat_rate_max() == 40
+    for bad in (0, -1, 1001, 2.5, True, "40"):
+        assert (await ws_api._dispatch(env.m, "channels.set_chat_rate", {"max": bad}))["ok"] is False
+    assert env.m.store.chat_rate_max() == 40
+    assert await ws_api._dispatch(env.m, "channels.set_chat_rate", {"max": None}) == {"ok": True, "max": None}

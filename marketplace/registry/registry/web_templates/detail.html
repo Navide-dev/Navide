@@ -97,7 +97,7 @@
       <p>{% if 'universal' in latest_targets %}Or download the package directly (all platforms):{% else %}Or download the package for a platform directly:{% endif %}</p>
       <ul class="download-list">
         {% for t in latest_targets %}
-        {% set url = base ~ '/api/extensions/' ~ ext.namespace ~ '/' ~ ext.name ~ '/' ~ latest_version ~ '/download' ~ ('' if t == 'universal' else '?target=' ~ t) %}
+        {% set url = api ~ '/api/extensions/' ~ ext.namespace ~ '/' ~ ext.name ~ '/' ~ latest_version ~ '/download' ~ ('' if t == 'universal' else '?target=' ~ t) %}
         <li><a class="download-link" href="{{ url }}">⬇ {{ 'All platforms' if t == 'universal' else t }}</a>
           <div class="copy-block">
             <code class="download-url" id="copy-download-{{ loop.index }}" data-copy-text="{{ url }}">GET {{ url }}</code>

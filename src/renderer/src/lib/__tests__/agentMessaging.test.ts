@@ -41,6 +41,8 @@ import {
   MSG_FORMAT_PREFIX,
   MSG_FALLBACK_PREFIX,
   renderFallbackReport,
+  QUIET_TURN_STALE_MS,
+  quietTurnInFlight,
 } from '../agentMessaging'
 
 describe('parseMessages', () => {
@@ -959,5 +961,32 @@ describe('renderFallbackReport', () => {
 
   it('is recognized as Navide-injected text', () => {
     expect(isInjectedMessageText(renderFallbackReport('done'))).toBe(true)
+  })
+})
+
+describe('quietTurnInFlight', () => {
+  const NOW = 1_700_000_000_000
+  const claude = (lastActiveAt: number, lastTurnEndAt: number, now = NOW) =>
+    quietTurnInFlight({ trustsTurnEnd: true, lastActiveAt, lastTurnEndAt, now })
+
+  it('is in flight while activity is newer than the last turn end, output or not', () => {
+    expect(claude(NOW - 60_000, NOW - 120_000)).toBe(true)
+  })
+
+  it('ends at a turn end, and at an interrupt stamped with the activity it closes', () => {
+    // "[Request interrupted by user]" arrives as activity and ends the turn in
+    // the same event; the end is stamped with that activity's own time.
+    expect(claude(NOW - 60_000, NOW - 60_000)).toBe(false)
+    expect(claude(NOW - 60_000, NOW - 30_000)).toBe(false)
+  })
+
+  it('lapses after QUIET_TURN_STALE_MS with no turn end, so a lost one cannot pin the pane', () => {
+    expect(QUIET_TURN_STALE_MS).toBe(30 * 60_000)
+    expect(claude(NOW - QUIET_TURN_STALE_MS + 1_000, 0)).toBe(true)
+    expect(claude(NOW - QUIET_TURN_STALE_MS, 0)).toBe(false)
+  })
+
+  it('leaves a CLI whose turn end is inferred from silence to its badge', () => {
+    expect(quietTurnInFlight({ trustsTurnEnd: false, lastActiveAt: NOW - 1_000, lastTurnEndAt: 0, now: NOW })).toBe(false)
   })
 })

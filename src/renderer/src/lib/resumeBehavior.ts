@@ -62,6 +62,19 @@ export function turnStateForStatus(status: string): 'working' | 'idle' | null {
   return null
 }
 
+/** The turn state to persist for a relaunch. The badge word alone misses a
+ *  turn that went quiet: the badge drops to idle after a few seconds without
+ *  output (a long tool call, a pane too small to repaint), and a relaunch then
+ *  forgot that pane. `quietTurn` is such a turn still under way
+ *  (agentMessaging quietTurnInFlight): only its end, an interrupt or its fuse
+ *  makes it idle. Null whenever the badge says nothing about a turn
+ *  (placeholder, booting, exited, stopped), as turnStateForStatus. */
+export function turnStateToPersist(status: string, quietTurn: boolean): 'working' | 'idle' | null {
+  const fromBadge = turnStateForStatus(status)
+  if (fromBadge === null) return null
+  return quietTurn ? 'working' : fromBadge
+}
+
 /** Whether a saved pane was interrupted by the app closing: it was working, or
  *  it still owed its parent a report — its first turn never ended, even if it
  *  went quiet long enough for the badge to read idle. */

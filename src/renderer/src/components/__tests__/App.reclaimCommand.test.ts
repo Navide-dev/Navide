@@ -26,7 +26,7 @@ describe('reclaimPanesNow', () => {
   )
 
   it('keeps its existing callers on the same signature and guards', () => {
-    expect(fn).toContain('async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource): Promise<number> {')
+    expect(fn).toContain('async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force = false): Promise<number> {')
     expect(fn).toContain('namedReclaimBlockedBy(reclaimCandidate(pane), Date.now())')
     expect(fn).toContain('reclaimBlockedBy(reclaimCandidate(pane), RECLAIM_NOW_THRESHOLD_MS, Date.now())')
   })
@@ -64,7 +64,7 @@ describe('ui.pane.reclaim wiring', () => {
 
   it('demands a pane id and says where one comes from', () => {
     expect(cmd).toContain('reclaimRequestPaneIds(args)')
-    expect(cmd).toContain('throw new Error(`ui.pane.reclaim requires ${PANE_ID_HINT}')
+    expect(cmd).toContain("throw new Error(missingPaneIdMessage('ui.pane.reclaim', args, true))")
   })
 
   it('goes through the status bar path with its guards, focus included', () => {
@@ -72,6 +72,13 @@ describe('ui.pane.reclaim wiring', () => {
     // bar refuses, and an agent naming a pane is not the user picking it.
     expect(cmd).toContain("await reclaimPanesNow(ids, false, outcome, 'agent')")
     expect(cmd).not.toContain('reclaimIdlePane(')
+  })
+
+  it('forces only on an explicit force flag, with the forced guard and no retrospective', () => {
+    // The backend stopping a webhook run whose pane is still on a prompt.
+    expect(cmd).toContain('?.force === true')
+    expect(cmd).toContain('await reclaimPanesNow(ids, false, outcome, undefined, true)')
+    expect(block('async function reclaimPanesNow(', '\n/** The reclaimable count per workspace')).toContain('forcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())')
   })
 
   it('answers which panes went and why the others stayed', () => {

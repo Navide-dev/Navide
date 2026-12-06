@@ -73,6 +73,32 @@ export interface DagRunState {
   looped: boolean
   /** slot node id → retries taken this run (see RetryPolicy). */
   retries: Record<string, number>
+  /** node id → the last failure (or send-back comment) and how many times in
+   *  a row it came back unchanged: the no-progress check (STALL_REPEATS). */
+  repeats?: Record<string, { reason: string; count: number }>
+}
+
+/** The same failure of one step, or the same send-back comment on one gate,
+ *  this many times in a row reads as no progress: the run pauses and the user
+ *  is told, rather than spending the rest of its tries or loops. */
+export const STALL_REPEATS = 3
+
+/** Note `reason` for `id`; true when it has now come back STALL_REPEATS times
+ *  in a row. An empty send-back comment never counts. */
+function noteRepeat(state: DagRunState, id: string, reason: string): boolean {
+  const repeats = (state.repeats ??= {})
+  const last = repeats[id]
+  const count = last && last.reason === reason ? last.count + 1 : 1
+  repeats[id] = { reason, count }
+  return count >= STALL_REPEATS
+}
+
+/** Whether sending `gateId` back now with `comment` would repeat the same
+ *  comment STALL_REPEATS times in a row. Reads only. */
+export function rejectStalls(state: DagRunState, gateId: string, comment: string): boolean {
+  if (!comment.trim()) return false
+  const last = state.repeats?.[gateId]
+  return !!last && last.reason === comment && last.count + 1 >= STALL_REPEATS
 }
 
 export type RejectResult =
@@ -226,6 +252,7 @@ export function rejectGate(
   }
   state.loops[edge.id] = count
   state.looped = true
+  if (comment.trim()) noteRepeat(state, gateId, comment)
   const targetLayer = plan.nodeLayer[edge.to] ?? 0
   // Everything from the target's layer on runs again: gates go back to
   // pending, non-pinned slot nodes back to pending.
@@ -443,6 +470,9 @@ export interface RetryTurn {
   waitMs: number
   /** Put in front of the retried kickoff. */
   note: string
+  /** The step failed the same way STALL_REPEATS times in a row: the caller
+   *  pauses the run instead of starting this try. */
+  stalled: boolean
 }
 
 /** Take one retry of `nodeId` after a failed try: the node goes back to
@@ -461,6 +491,7 @@ export function takeRetry(plan: DagPlan, state: DagRunState, nodeId: string, rea
     maxTries: policy.maxTries,
     waitMs: policy.waitMs,
     note: `[重試 第 ${attempt}/${policy.maxTries} 次 — 上次失敗：${reason}]`,
+    stalled: noteRepeat(state, nodeId, reason),
   }
 }
 

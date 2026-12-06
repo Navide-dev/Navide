@@ -51,8 +51,6 @@ export interface FailoverBudget {
   agentKey: string
   authScope: string
   used: number
-  limit: number
-  windowSec: number
   minGapSec: number
   nextAllowedAt: string | null
 }
@@ -926,13 +924,6 @@ function capabilityFor(agentKey: string): FailoverCapability | undefined {
   return state.value?.capabilities[agentKey]
 }
 
-/** The automatic-switch budget of this agent's own credential pool. */
-function budgetFor(agentKey: string): FailoverBudget | undefined {
-  const scope = state.value?.capabilities[agentKey]?.authScope
-  const rows = Object.values(state.value?.budget ?? {}).filter((b) => b.agentKey === agentKey)
-  return rows.find((b) => b.authScope === scope) ?? rows[0]
-}
-
 /** Who an automatic switch would pick next, for the quota popover. Read on
  *  demand only — the backend checks each slot's login state to rank them —
  *  and kept for a minute so reopening the popover does not read again. */
@@ -1023,7 +1014,6 @@ export function useQuotaFailover() {
     cancel,
     noteTurnComplete,
     capabilityFor,
-    budgetFor,
     previewCandidates,
     agentHasActiveTransaction,
     __resetQuotaFailoverForTest,

@@ -103,7 +103,7 @@ async def estimate(
     q_tokens = question_tokens(question or "")
     rows: list[dict[str, Any]] = []
     suggestions: dict[str, str | None] = {}
-    for index, item in enumerate(candidates[:4]):
+    for index, item in enumerate(candidates):
         item = item if isinstance(item, dict) else {}
         agent = str(item.get("agent") or "")
         model = str(item.get("model") or "")

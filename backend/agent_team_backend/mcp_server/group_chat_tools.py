@@ -61,7 +61,8 @@ async def group_list(ctx: Context) -> dict[str, Any]:
     with group_say, or group_pass when you have nothing new to add.
 
     Each entry: {id, name, members: [{pane_id, name, mode}], commander_pane,
-    summary, used_last_hour, budget_per_hour, quiet, segment}.
+    summary, used_last_hour, budget_per_hour (tokens this hour; 0 = no budget),
+    quiet, segment}.
     Returns {ok, chats: [...]} or {ok: false, error}.
     """
     me, error = _me(ctx)
@@ -76,7 +77,7 @@ async def group_list(ctx: Context) -> dict[str, Any]:
             "id": view["id"], "name": view["name"],
             "members": [{"pane_id": m["pane_id"], "name": m["name"], "mode": m["mode"]} for m in view["members"]],
             "commander_pane": view["commander_pane"], "summary": view["summary"],
-            "used_last_hour": view["used_last_hour"], "budget_per_hour": view["budget_per_hour"],
+            "used_last_hour": view["used_last_hour"], "budget_per_hour": view["budget_effective"],
             "quiet": view["quiet"], "segment": view["segment"],
         })
     return {"ok": True, "chats": chats}
@@ -215,8 +216,10 @@ async def group_moderate_start(
     pane ids). Navide then hands the floor to one member at a time — only that
     member receives the topic, the summary and this segment's messages — and
     cuts each answer at `word_limit` characters. After `max_rounds` rounds (0 =
-    the chat's setting) or 80 % of the segment's budget (40 % of what is left of
-    the hour) you are asked for the conclusion. `reason` is shown in the chat.
+    the chat's setting, which may have no limit), a whole round in which every
+    speaker passed, or 80 % of the segment's budget (40 % of what is left of
+    the hour, when the chat has one) you are asked for the conclusion.
+    `reason` is shown in the chat.
     Returns {ok, segment_id} or {ok: false, error_code?, error}.
     """
     async def run(eng: Any, me: str) -> dict[str, Any]:

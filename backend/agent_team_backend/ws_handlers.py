@@ -1052,7 +1052,7 @@ async def editor_complete(session: "Session", msg_id: str, msg_type: str, payloa
 # loop and stall every other in-flight request on the connection.
 @handler("fs.list_dir")
 async def fs_list_dir(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from . import app
+    from . import app, resource_limits
 
     mode = payload.get("mode", "display")
     if mode not in ("display", "discovery"):
@@ -1067,7 +1067,14 @@ async def fs_list_dir(session: "Session", msg_id: str, msg_type: str, payload: d
     # place before the scan below reports the tree it is watching.
     await asyncio.to_thread(app._watch_plans_workspace, ws_path, rel)
     show_hidden = bool(payload.get("show_hidden", False))
-    result = await asyncio.to_thread(app.fs_service.list_dir, ws_path, rel, show_hidden=show_hidden, mode=mode)
+    try:
+        offset = max(0, int(payload.get("offset") or 0))
+    except (TypeError, ValueError):
+        offset = 0
+    # Entries per batch: Settings → file tree (0 there lists a folder whole).
+    batch = resource_limits.file_tree_batch_size(resource_limits.current())
+    result = await asyncio.to_thread(app.fs_service.list_dir, ws_path, rel, show_hidden=show_hidden, mode=mode,
+                                     offset=offset, batch=batch)
     await session.send_json(make_response(msg_id, msg_type, result))
 
 
@@ -2506,12 +2513,34 @@ async def git_push_force(session: "Session", msg_id: str, msg_type: str, payload
 
 
 # ── Codex home cleanup (codex_home.cleanup) ─────────────────────────────────
+async def _watch_codex_home_sessions(codex_home: Path) -> None:
+    """Watch one live pane home's sessions/ instead of all of ~/.codex-panes
+    (#983). Created here, before codex runs, so the subscription exists for
+    the first rollout; codex itself creates the same directory."""
+    from . import app
+
+    watcher = app._log_watcher
+    if watcher is None:
+        return
+    sessions = codex_home / "sessions"
+    try:
+        await asyncio.to_thread(sessions.mkdir, parents=False, exist_ok=True)
+    except OSError as err:
+        app.log.debug("creating %s failed: %s", sessions, err)
+        return
+    await asyncio.to_thread(watcher.watch_dir, sessions, "codex pane sessions")
+
+
 async def _reclaim_codex_home(home_id: str) -> None:
     """Drop a pane home its pane no longer needs (#121). reclaim() keeps any
     home that still owns a resumable session, so this is safe to call for
     every pane that goes away; a manager without it (test fakes) is a no-op."""
     from . import app
 
+    if home_id and app._log_watcher is not None:
+        panes_root = getattr(app.codex_home_manager, "panes_root", None)
+        if panes_root is not None:
+            app._log_watcher.unwatch_dir(Path(panes_root) / home_id / "sessions")
     reclaim = getattr(app.codex_home_manager, "reclaim", None)
     if not home_id or not callable(reclaim):
         return
@@ -9676,6 +9705,40 @@ def _record_dock_spawn(payload: dict, metadata: dict, agent_key: str, term_id: s
         log.exception("terminal.create: recording dock pane %s failed", pane_id)
 
 
+async def _create_progress(session: "Session", pane_id: str, generation: str, step: str) -> None:
+    """Tell the window a terminal.create is still moving. Its deadline counts
+    from the last step rather than from the request, so a create on a loaded
+    host (a login-shell PATH refresh, an 8s CLI probe, a reap, a ConPTY spawn,
+    each slow under a pinned CPU) is not failed while it is making progress.
+    Best effort: a window that is gone has nothing to extend."""
+    try:
+        await session.send_json(make_event("terminal.create.progress", {
+            "pane_id": pane_id, "create_generation": generation, "step": step,
+        }))
+    except Exception:  # noqa: BLE001 — a lost progress note must not fail the create
+        pass
+
+
+async def _send_cli_missing(session: "Session", agent_key: str, payload: dict) -> None:
+    """Tell the window a CLI is not installed, so it opens the guided install."""
+    from . import app
+
+    dep = app.onboarding_deps.DEPS_BY_ID.get(agent_key)
+    missing: dict[str, Any] = {
+        "agent_key": agent_key,
+        "label": dep.label if dep else agent_key,
+        "reason": "not_found",
+    }
+    # Carry the pane id only when there really is one. An empty string
+    # used to go out for a spawn that named no pane, and the window
+    # reads a falsy pane id as "no pane at all" — the branch that
+    # bypasses the don't-ask-again opt-out (see promptCliInstall).
+    pane_id = str(payload.get("pane_id") or "")
+    if pane_id:
+        missing["pane_id"] = pane_id
+    await session.send_json(make_event("cli.missing", missing))
+
+
 async def _terminal_create_impl(
     session: "Session",
     msg_id: str,
@@ -9709,7 +9772,9 @@ async def _terminal_create_impl(
         for key, value in vendor_spec.spawn_env_defaults:
             if key not in os.environ:
                 env.setdefault(key, value)
+    await _create_progress(session, str(payload["pane_id"]), generation, "started")
     await app._ensure_fresh_path_for_spawn(agent_key)
+    await _create_progress(session, str(payload["pane_id"]), generation, "path")
     payload["command"] = app._command_with_persisted_cli_binary(
         agent_key, payload.get("command")
     )
@@ -9741,25 +9806,13 @@ async def _terminal_create_impl(
             _CLI_PROBE_EXECUTOR,
             app._probe_agent_cli_for_spawn, agent_key, payload.get("command"),
         )
+        await _create_progress(session, str(payload["pane_id"]), generation, "probe")
     except app.AgentCliProbeError as probe_error:
         # A CLI that simply is not installed is not an error the user can act on
         # from a dead pane full of red text — tell the window so it can open the
         # guided install. The error still propagates and cancels the spawn.
         if probe_error.details.get("reason") == "not_found":
-            dep = app.onboarding_deps.DEPS_BY_ID.get(agent_key)
-            missing: dict[str, Any] = {
-                "agent_key": agent_key,
-                "label": dep.label if dep else agent_key,
-                "reason": "not_found",
-            }
-            # Carry the pane id only when there really is one. An empty string
-            # used to go out for a spawn that named no pane, and the window
-            # reads a falsy pane id as "no pane at all" — the branch that
-            # bypasses the don't-ask-again opt-out (see promptCliInstall).
-            pane_id = str(payload.get("pane_id") or "")
-            if pane_id:
-                missing["pane_id"] = pane_id
-            await session.send_json(make_event("cli.missing", missing))
+            await _send_cli_missing(session, agent_key, payload)
         raise
     if startup_probe:
         # A degraded not_found probe deliberately sends no cli.missing. The
@@ -9767,8 +9820,9 @@ async def _terminal_create_impl(
         # CLI, and the window opens the install wizard on cli.missing
         # unconditionally — announcing "not installed" for a CLI about to run
         # puts that wizard over a working pane. One that really is absent exits
-        # 127, and the window's terminal.exit handler offers the install then,
-        # once the shell has confirmed it.
+        # 127 (cmd.exe: 9009) once the shell has confirmed it: dead before the
+        # create answers, the check below sends cli.missing; later, the
+        # window's terminal.exit handler offers the install.
         metadata["startup_probe"] = startup_probe
     # The vendor's own auto-update switch, only when the user opted out of it.
     env.update(app.onboarding_deps.spawn_env_for(agent_key))
@@ -10056,6 +10110,8 @@ async def _terminal_create_impl(
             metadata["session_home_id"] = session_home.name
         # else: session lives in the real ~/.codex — resume with the
         # default env so codex can find it.
+        if env.get("CODEX_HOME"):
+            await _watch_codex_home_sessions(Path(env["CODEX_HOME"]))
         if not is_login:
             payload["command"] = await asyncio.to_thread(
                 codex_session_hooks.wire, payload["command"], env, metadata,
@@ -10173,6 +10229,21 @@ async def _terminal_create_impl(
         from . import claude_hooks
 
         payload["command"] = claude_hooks.wire_spawn(payload["command"])
+    # Spinner tips off unless the user's own settings say otherwise: in a
+    # narrow pane the tip wraps and Claude Code stops repainting mid-turn.
+    # After every other --settings source, so it merges into theirs.
+    if agent_key == "claude" and not login_subcommand:
+        from . import claude_hooks
+
+        config_dir = env.get("CLAUDE_CONFIG_DIR") or (
+            "" if "CLAUDE_CONFIG_DIR" in (env_remove or []) else os.environ.get("CLAUDE_CONFIG_DIR", "")
+        )
+        payload["command"] = await asyncio.to_thread(
+            claude_hooks.quiet_spinner_tips,
+            payload["command"],
+            config_dir=Path(config_dir) if config_dir else Path.home() / ".claude",
+            cwd=str(payload.get("cwd") or ""),
+        )
     # Skills wiring mirrors ~/.codex/hooks.json into the per-pane CODEX_HOME,
     # and codex keys hook trust by that path — without this every spawn stops
     # at "Hooks need review". CODEX_HOME is final only after all wiring above.
@@ -10247,6 +10318,7 @@ async def _terminal_create_impl(
                         create_pane_id,
                     )
                     raise _TerminalCreateReapTimeout(replaces_tid)
+                await _create_progress(session, create_pane_id, generation, "reaped")
             else:
                 app.log.warning(
                     "terminal.create: replaces_terminal_id %s is another live "
@@ -10292,6 +10364,7 @@ async def _terminal_create_impl(
         # held the loop 3.3s on a cold VM), so a terminal.create.cancel can
         # land while it runs. That cancel's rollback found no term_id yet and
         # is already spent, so this create must put the child down itself.
+        await _create_progress(session, str(payload["pane_id"]), generation, "spawn")
         term = await session.terminals.create_async(
             pane_id=payload["pane_id"],
             agent_key=agent_key,
@@ -10674,6 +10747,17 @@ async def _terminal_create_impl(
             "startup_probe": startup_probe,
         }
         cause = getattr(term, "exit_signal", None) or f"exit code {getattr(term, 'exit_code', None)}"
+        if app.shell_lookup_missed_cli(startup_probe, details["exit_code"], details["uptime_ms"]):
+            # The login shell had the last word on the name and did not find
+            # it either: the same verdict as a direct spawn's probe miss.
+            dep = app.onboarding_deps.DEPS_BY_ID.get(agent_key)
+            details["reason"] = "not_found"
+            await _send_cli_missing(session, agent_key, payload)
+            raise app.AgentCliProbeError(
+                f"{dep.label if dep else agent_key} not found: the login shell could not "
+                f"resolve it either ({cause}, {details['uptime_ms']}ms after spawn)",
+                details,
+            )
         raise app.AgentCliProbeError(
             f"Process died {getattr(term, 'uptime_ms', None)}ms after spawn ({cause})",
             details,
@@ -11203,6 +11287,18 @@ async def terminal_interrupt(session: "Session", msg_id: str, msg_type: str, pay
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
 
 
+@handler("pane.reclaim_probe")
+async def pane_reclaim_probe(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """What a pane's CLI is still running below it, asked by the window before
+    an automatic reclaim (reclaim_guard)."""
+    from . import reclaim_guard
+
+    result = await asyncio.to_thread(
+        reclaim_guard.probe_pane, str(payload.get("pane_id") or ""), session.terminals,
+    )
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
 @handler("terminal.kill")
 @outlives_requester
 async def terminal_kill(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
@@ -11310,10 +11406,16 @@ async def terminal_kill_surface(session: "Session", msg_id: str, msg_type: str, 
             # Only a panel's own record: the store never lets a panel take over
             # a window pane's, and ending the panel must not retire one either.
             project = await run_in_db_thread(app.project_store.load_or_create, workspace_path)
-            if any(p.pane_id == pane_id and p.surface == surface for p in project.panes):
+            record = next((p for p in project.panes if p.pane_id == pane_id and p.surface == surface), None)
+            if record is not None:
                 await run_in_db_thread(app.project_store.record_manual_pane_unspawn, workspace_path, pane_id=pane_id)
+                if record.session_home_id and record.session_home_id != pane_id:
+                    await _reclaim_codex_home(record.session_home_id)
         except Exception:  # noqa: BLE001 — the PTY is down; a lost record update must not fail the close
             log.exception("terminal.kill_surface: retiring %s in %s failed", pane_id, workspace_path)
+    for pane_id in ended:
+        # A panel's Codex home goes the way a window pane's does (#983).
+        await _reclaim_codex_home(pane_id)
     await session.send_json(
         make_response(msg_id, msg_type, {"ok": True, "pane_ids": list(ended), "failed": failed})
     )
@@ -12077,6 +12179,17 @@ async def project_rename_pane(session: "Session", msg_id: str, msg_type: str, pa
     ws_raw = payload.get("workspace_path", "") or ""
     pane_id = payload.get("pane_id", "") or ""
     custom_name = (payload.get("custom_name", "") or "").strip()
+    # A rename may not put "/" or "\\" in the name: "/" separates <folder>/<pane>
+    # in a message address. `initial` marks a name carried in at open or resume
+    # (validated where it was first given, or stored before this check), which
+    # is re-asserted, not chosen here.
+    if custom_name and not payload.get("initial") and ("/" in custom_name or "\\" in custom_name):
+        await session.send_json(make_response(msg_id, msg_type, {
+            "ok": False,
+            "error": 'a pane name may not contain "/" or "\\"',
+            "error_code": "invalid-name",
+        }))
+        return
     if pane_id:
         project = await run_in_db_thread(app.project_store.rename_pane,
             ws_raw, pane_id=pane_id, custom_name=custom_name
@@ -12923,14 +13036,20 @@ async def pipeline_slot_unspawn(session: "Session", msg_id: str, msg_type: str, 
     # A pipeline slot is closed through the same paths as a manual pane, so it
     # needs the same sweep: the record is now 'removed' and nothing will point
     # at the process again.
-    pane_id = next(
-        (p.pane_id for p in project.panes
+    slot = next(
+        (p for p in project.panes
          if p.origin == "pipeline"
          and p.stage_index == stage_index
          and p.slot_label == slot_label),
-        "",
+        None,
     )
+    pane_id = slot.pane_id if slot is not None else ""
     await _sweep_pane_ptys(session, pane_id)
+    # And the same Codex home reclaim as manual_pane.unspawn: pipeline panes
+    # never went through it, so every Codex slot left its home behind (#983).
+    for home_id in dict.fromkeys([pane_id, slot.session_home_id if slot is not None else ""]):
+        if home_id:
+            await _reclaim_codex_home(str(home_id))
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
@@ -14445,7 +14564,7 @@ async def agent_msg_push(
     """Hand an envelope to a pane's push channel instead of typing it in.
 
     The window that owns the pane decides whether to push — it holds the queue,
-    the rate limit and the idle gate — so this only performs the transport and
+    the loop guard and the idle gate — so this only performs the transport and
     reports whether it landed. A `false` answer is not a failed message: the
     caller retries the same envelope over the PTY, which is what every pane did
     before it had a channel at all.
@@ -14718,6 +14837,34 @@ async def agent_msg_log_clear(session: "Session", msg_id: str, msg_type: str, pa
     await session.send_json(make_response(msg_id, msg_type, {"deleted": deleted}))
 
 
+@handler("agent_msg.log_settings_get")
+async def agent_msg_log_settings_get(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """How long the message log is kept (Settings → Messages); null keeps everything."""
+    from . import app
+
+    days = await run_in_db_thread(app.agent_message_log.retention_days)
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "retention_days": days}))
+
+
+@handler("agent_msg.log_settings_set")
+async def agent_msg_log_settings_set(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """Change the retention: ``retention_days`` is 1..36500, or null for no limit.
+    A shorter retention is applied at once, in the background."""
+    from . import app
+
+    try:
+        days = await run_in_db_thread(
+            app.agent_message_log.set_retention_days,
+            payload.get("retention_days"),
+            now=int(time.time() * 1000),
+        )
+    except ValueError as err:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", str(err)))
+        return
+    asyncio.create_task(app.purge_expired_messages())
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "retention_days": days}))
+
+
 # ── Preview record track (preview.log_*) ────────────────────────────────────
 # The preview panel's record track is backend-authored and per-workspace. The
 # watcher and the MCP tools write straight into the store; these handlers cover
@@ -14952,22 +15099,6 @@ async def scheduler_adopt(session: "Session", msg_id: str, msg_type: str, payloa
         await _scheduler_bad_request(session, msg_id, msg_type, "scheduler.adopt needs an id")
         return
     result = await scheduler.get_service().adopt(job_id)
-    await session.send_json(make_response(msg_id, msg_type, result))
-    if result.get("ok"):
-        await scheduler.broadcast_changed(exclude=session)
-
-
-@handler("scheduler.keep")
-async def scheduler_keep(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    """Stop an agent's periodic job from expiring. Not an MCP tool, for the same
-    reason as scheduler.adopt: the expiry exists to outlive a forgetful agent."""
-    from . import scheduler
-
-    job_id = _scheduler_id(payload)
-    if job_id is None:
-        await _scheduler_bad_request(session, msg_id, msg_type, "scheduler.keep needs an id")
-        return
-    result = await scheduler.get_service().keep(job_id)
     await session.send_json(make_response(msg_id, msg_type, result))
     if result.get("ok"):
         await scheduler.broadcast_changed(exclude=session)
@@ -15208,6 +15339,22 @@ from . import webhook_ws  # noqa: E402
 
 for _name, _webhook_handler in webhook_ws.HANDLERS.items():
     handler(_name)(_webhook_handler)
+
+
+# ── Pipeline ceilings (pipeline.limits.*) ──────────────────────────────────
+from . import pipeline_limits  # noqa: E402
+
+for _name, _limits_handler in pipeline_limits.HANDLERS.items():
+    handler(_name)(_limits_handler)
+
+
+# ── Agent setting changes (settings.agent_request.*, settings.revert) ──────
+# Main windows only: an agent's tier b draft is confirmed here, and the undo
+# button on its tier a change lands here (settings_changes).
+from . import settings_changes  # noqa: E402
+
+for _name, _settings_handler in settings_changes.HANDLERS.items():
+    handler(_name)(_settings_handler)
 
 
 # ── Commanders (commander.*) ───────────────────────────────────────────────

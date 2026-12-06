@@ -51,7 +51,7 @@ const troubleshooting = [
   'stuckQueued',
   'kickoffFailed',
   'deviceOffline',
-  'rateLimit',
+  'loopPaused',
   'paused',
 ] as const
 

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { transformWithEsbuild } from 'vite'
+import { pipelineAbortReason } from '../../lib/pipelineAbortReason'
 import {
   cliPermissionKey,
   parseCliPermissionMode,
@@ -170,6 +171,7 @@ async function loadActions(stubs: Stubs): Promise<Record<string, Handler>> {
     'confirmPipelineAbort',
     'interruptedRunWorkspace',
     'abortInterruptedRun',
+    'pipelineAbortReason',
     code,
   )
   factory(
@@ -196,6 +198,7 @@ async function loadActions(stubs: Stubs): Promise<Record<string, Handler>> {
     stubs.confirmPipelineAbort,
     () => stubs.interruptedRunWorkspace.value,
     stubs.abortInterruptedRun,
+    pipelineAbortReason,
   )
   return handlers
 }
@@ -349,7 +352,18 @@ describe('ui.pipeline.abort', () => {
     const handlers = await loadActions(stubs)
     const result = await handlers['ui.pipeline.abort']()
     expect(stubs.onPipelineAbort).toHaveBeenCalledTimes(1)
+    expect(stubs.onPipelineAbort).toHaveBeenCalledWith('user')
     expect(result).toEqual({ workspacePath: '/tmp/ws', state: 'aborted' })
+  })
+
+  it('passes on the reason the backend stopped a webhook run for, and nothing else', async () => {
+    const stubs = makeStubs({ state: 'running' })
+    const handlers = await loadActions(stubs)
+    await handlers['ui.pipeline.abort']({ reason: 'approval-timeout' })
+    expect(stubs.onPipelineAbort).toHaveBeenLastCalledWith('approval-timeout')
+    stubs.pipeline.state = 'running'
+    await handlers['ui.pipeline.abort']({ reason: 'made-up' })
+    expect(stubs.onPipelineAbort).toHaveBeenLastCalledWith('user')
   })
 
   it('refuses when no run is in progress', async () => {

@@ -752,3 +752,41 @@ async def test_run_tells_the_chats_after_failed_tries_and_never_after_a_working_
     assert sorted(window) == ["fails", "works"]  # the window hears at once
     assert watch.auto_tries("fails") == watch.AUTO_RECONNECT_MAX_TRIES
     assert given_up == [("fails", watch.STATE_DISCONNECTED)]  # the chats only for the one that failed
+
+
+@pytest.mark.parametrize("status", ["exited", "error"])
+def test_a_pane_whose_cli_ended_is_not_flagged_or_reconnected(
+    status: str, caplog: pytest.LogCaptureFixture,
+) -> None:
+    # 2026-12-06 (0.2.54 G): four panes whose CLI had ended were logged as
+    # "MCP disconnected" 90 s after the process took its stream with it, which
+    # sent the investigation after the MCP link instead of the exit.
+    import logging
+
+    _dropped_pane(status=status)
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.mcp_connect_watch"):
+        assert watch.sweep_dropped(now=1000.0 + 91) == []
+        assert watch.sweep_dropped(now=1000.0 + 200) == []
+    assert watch.state("p1", now=1000.0 + 91) == ""
+    assert watch.due_reconnects(now=1000.0 + 91) == []
+    assert watch.sweep_given_up(now=1000.0 + 1000) == []
+    assert caplog.text.count("cli_exited=true") == 1
+    assert "event=pane_disconnected pane=p1" in caplog.text
+
+
+def test_a_flagged_pane_whose_cli_then_ends_loses_its_badge() -> None:
+    _dropped_pane()
+    assert [e.pane_id for e in watch.sweep_dropped(now=1000.0 + 91)] == ["p1"]
+    agent_messaging.set_busy("p1", False, "exited")
+
+    assert watch.sweep_dropped(now=1000.0 + 120) == []
+    assert watch.take_cleared() == ["p1"]
+
+
+def test_a_live_pane_disconnect_says_its_cli_is_running(caplog: pytest.LogCaptureFixture) -> None:
+    import logging
+
+    _dropped_pane()
+    with caplog.at_level(logging.WARNING, logger="agent_team_backend.mcp_connect_watch"):
+        watch.sweep_dropped(now=1000.0 + 91)
+    assert "cli_exited=false" in caplog.text

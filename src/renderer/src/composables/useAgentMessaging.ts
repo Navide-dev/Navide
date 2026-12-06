@@ -1,4 +1,4 @@
-import { readonly, ref } from 'vue'
+import { readonly, ref, shallowRef } from 'vue'
 import {
   renderEnvelope,
   renderFailureNotice,
@@ -23,8 +23,9 @@ import { normalizeForMatch, TAIL_MATCH_LEN } from '../lib/injectEcho'
  * unit tests inject fakes and call _resetMessagingForTest().
  *
  * Delivery discipline: one in-flight injection per target pane, only when the
- * pane is idle, FIFO per target. Loop guards: per sender→target rate limit,
- * per-target queue cap, global pause switch. A message that has not been taken
+ * pane is idle, FIFO per target. No count or rate cap: every message waits its
+ * turn. Loop guards: a two-pane ping-pong detector (see checkLoop) and the
+ * global pause switch. A message that has not been taken
  * off its queue yet can still be withdrawn — see cancelMessage().
  */
 
@@ -156,6 +157,11 @@ export interface AgentMessage {
   remote?: 'outbound' | 'inbound'
   /** The other workspace involved, for display in the log panel. */
   remoteWorkspace?: string
+  /** An 'inbound' row the backend routed between two panes of the same
+   *  workspace (an MCP cli_send, say): it keeps the inbound delivery rules but
+   *  did not cross a workspace boundary, so the log shows no cross-workspace
+   *  badge for it. */
+  sameWorkspace?: boolean
 }
 
 /** A log row as the backend store holds it (snake_case DB columns; `from`/`to`
@@ -301,6 +307,9 @@ export interface MessagingDeps {
    *  caller can read the hold this panel shows. Called only when a message's
    *  hold KEY changes — never on the per-second re-annotation. */
   reportHold?: (msgKey: string, hold: MessageHold | null) => void
+  /** Tell the user two panes were caught answering each other in a loop and
+   *  messages between them are paused. Called once per pause. */
+  notifyLoopPaused?: (a: string, b: string, minutes: number) => void
   /** Mirror the log into the backend store. All three are optional — without
    *  them the log stays in-memory only, exactly as it was before. The caller
    *  batches; these are called once per row/transition. */
@@ -309,9 +318,45 @@ export interface MessagingDeps {
   persistClear?: (keepStatuses: MessageStatus[]) => void
 }
 
-export const RATE_LIMIT_MAX = 5
-export const RATE_LIMIT_WINDOW_MS = 60_000
-export const QUEUE_CAP = 10
+/**
+ * Ping-pong loop guard. There is no per-pair rate and no queue cap: a commander
+ * handing out twenty tasks in a minute, or ten panes reporting to one at once,
+ * is normal traffic and every message waits its turn. What still has to stop is
+ * two agents answering each other forever, so the guard looks for that shape
+ * and nothing else: messages that ALTERNATE between the same two panes, each
+ * one repeating (see LOOP_SIMILARITY) what its own side said last time.
+ *
+ * LOOP_ECHO_THRESHOLD such echoes in a row pause the pair — three full round
+ * trips of the same exchange after it was first said, which an agent doing
+ * real work does not produce (each new task or report differs). Only repeated
+ * content is refused while paused; a message with something new in it ends the
+ * pause, and the pause also lapses after LOOP_PAUSE_MS on its own.
+ */
+export const LOOP_ECHO_THRESHOLD = 6
+export const LOOP_WINDOW_MS = 10 * 60_000
+export const LOOP_PAUSE_MS = 10 * 60_000
+/** Jaccard similarity of two messages' word sets (CJK counted per character)
+ *  at or above which one counts as repeating the other. High enough that a new
+ *  task never matches the last one ("Task 3: …" and "Task 4: …" differ), low
+ *  enough that a line reworded by a word or two still does. */
+export const LOOP_SIMILARITY = 0.8
+/** Turns remembered per pair; the detector only ever looks a few back. */
+const LOOP_HISTORY = 8
+/**
+ * Queue depth at which a sender is told the target is backed up. Not a cap —
+ * the message is queued like any other. A pane takes one message per turn, so
+ * the twentieth in line waits twenty turns, typically far longer than the
+ * two-minute STALE_HOLD_MS a sender would otherwise wait to hear about it;
+ * telling the sender at once lets it decide to wait, reroute or tell the user.
+ * One notice per sender per backlog: it is reset once the queue drops below.
+ */
+export const BACKLOG_NOTICE_AT = 20
+/**
+ * Settled rows kept in the in-memory log. A row still queued or delivering is
+ * never evicted — the queue has no cap, and evicting a waiting row would drop
+ * its message (see capLog). Every row is also written to the backend store on
+ * append, so memory holds only what the panel shows plus the waiting texts.
+ */
 const LOG_CAP = 500
 /** Backstop for an outbound cross-workspace message whose target window never
  *  reports back (window killed mid-queue, machine slept). Deliberately long: the
@@ -352,11 +397,6 @@ export const STALE_HOLD_MS = 120_000
  */
 export const READ_RESERVE_TIMEOUT_MS = 30_000
 
-const RATE_LIMIT_REASON: MessageReason = {
-  key: 'rate-limit',
-  params: { max: RATE_LIMIT_MAX, seconds: RATE_LIMIT_WINDOW_MS / 1000 },
-}
-const QUEUE_FULL_REASON: MessageReason = { key: 'queue-full', params: { cap: QUEUE_CAP } }
 
 /** A plain shell pane's agentKey. A message to one is typed in verbatim and
  *  run as a command line, so it gets no envelope, no reply hint and no
@@ -375,7 +415,7 @@ const TERMINAL_EXTERNAL_REASON = rawReason('external content is never typed into
 
 /** Handle Navide writes its own messages under — delivery-failure notices here,
  *  SPAWN feedback in App.vue. Reserved rather than merely unregistered: a pane
- *  answering to it would share the feedback rate-limit budget, and paneIdOf()
+ *  answering to it would be mistaken for Navide by the loop guard, and paneIdOf()
  *  would hand Navide's own notices to that pane instead of failing. */
 export const NOTICE_SENDER = 'Navide'
 /** Verdict for an outbound message the receiving window never answered for.
@@ -451,7 +491,9 @@ function toPersistedRow(m: AgentMessage): PersistedMessageRow {
     content: m.content,
     reason: m.reason ? encodeReason(m.reason) : undefined,
     delivered_at: m.deliveredAt,
-    remote: m.remote,
+    // A same-workspace row is stored as a plain one: `remote` is what marks a
+    // restored row as cross-workspace, and nothing else reads it once restored.
+    remote: m.sameWorkspace ? undefined : m.remote,
     remote_workspace: m.remoteWorkspace,
     sender_agent: m.fromAgent,
     recipient_agent: m.toAgent,
@@ -486,6 +528,14 @@ function fromPersistedRow(row: PersistedMessageRow): AgentMessage {
 }
 
 const messages = ref<AgentMessage[]>([])
+/** `messages` by id, holding the same reactive rows. pump() looks up every
+ *  queued row every second, and a linear scan per lookup made a long backlog
+ *  cost queue × log on each tick. Kept in step wherever the log is assigned. */
+const messageById = new Map<number, AgentMessage>()
+function reindexMessages(): void {
+  messageById.clear()
+  for (const m of messages.value) messageById.set(m.id, m)
+}
 const paused = ref(false)
 
 const nameByPane = new Map<string, string>()
@@ -501,8 +551,15 @@ const envelopes = new Map<number, string>()
 /** Ids of terminal messages to type without Enter (cli_send submit: false).
  *  Ids are never reused, so an entry left behind cannot misfire. */
 const prefills = new Set<number>()
-/** Enqueue timestamps per `${from}→${to}` pair, for rate limiting. */
-const pairSends = new Map<string, number[]>()
+/** One side's message, as the loop guard remembers it. */
+interface LoopTurn { side: string; words: Set<string>; at: number }
+/** Loop-guard state per unordered pair; see LOOP_ECHO_THRESHOLD. */
+const pairLoops = new Map<string, { turns: LoopTurn[]; echoes: number; pausedUntil: number }>()
+/** Senders already told a target is backed up, by target pane id. */
+const backlogWarned = new Map<string, Set<string>>()
+/** Messages waiting per pane, as a reactive copy for the pane header. The
+ *  queues themselves stay plain Maps; pump() refreshes this every second. */
+const queuedCounts = shallowRef<Readonly<Record<string, number>>>({})
 /** msgKeys this window has already accepted, newest last. The backend
  *  broadcasts each routed message exactly once, but a window holding two
  *  sockets (a connect() race) hears every broadcast twice — and each copy
@@ -675,7 +732,7 @@ function suggestName(base: string): string {
 
 // ── Queue ──────────────────────────────────────────────────────────────────
 function findMessage(id: number): AgentMessage | undefined {
-  return messages.value.find((m) => m.id === id)
+  return messageById.get(id)
 }
 
 function failMessage(id: number, reason: MessageReason): void {
@@ -769,10 +826,7 @@ function annotateHold(q: number[], headKey: string | null): void {
   q.forEach((id, i) => {
     const m = findMessage(id)
     if (!m || m.status !== 'queued') return
-    // Past the cap only chat-channel messages exist (see acceptRemoteMessage's
-    // `overflow`): kept rather than refused, and said so.
-    if (i >= QUEUE_CAP) setHold(m, { key: 'queue-full', n: i })
-    else if (i > 0) setHold(m, { key: 'behind', n: i })
+    if (i > 0) setHold(m, { key: 'behind', n: i })
     else if (headKey) setHold(m, { key: headKey })
     else setHold(m, undefined)
   })
@@ -831,11 +885,35 @@ function repersist(m: AgentMessage): void {
   deps?.persistAppend?.([toPersistedRow(m)])
 }
 
+/** Trim a log to LOG_CAP by dropping its OLDEST SETTLED rows. A queued or
+ *  delivering row is never dropped, so a backlog longer than the cap keeps
+ *  every waiting message and the log simply runs over until it drains. */
+function capLog(list: AgentMessage[]): { kept: AgentMessage[]; evicted: AgentMessage[] } {
+  let excess = list.length - LOG_CAP
+  if (excess <= 0) return { kept: list, evicted: [] }
+  const kept: AgentMessage[] = []
+  const evicted: AgentMessage[] = []
+  for (const m of list) {
+    if (excess > 0 && m.status !== 'queued' && m.status !== 'delivering') {
+      evicted.push(m)
+      excess--
+    } else kept.push(m)
+  }
+  return { kept, evicted }
+}
+
 function pushLog(m: AgentMessage): void {
   messages.value.push(m)
+  // The reactive row, not `m`: a change made through findMessage must reach the panel.
+  messageById.set(m.id, messages.value[messages.value.length - 1])
   if (messages.value.length > LOG_CAP) {
-    for (const evicted of messages.value.splice(0, messages.value.length - LOG_CAP)) {
-      envelopes.delete(evicted.id)
+    const { kept, evicted } = capLog(messages.value)
+    if (evicted.length) {
+      messages.value = kept
+      for (const e of evicted) {
+        envelopes.delete(e.id)
+        messageById.delete(e.id)
+      }
     }
   }
   // The store prunes to the same 500 rows independently, so the eviction above
@@ -870,29 +948,104 @@ function hydrateLog(rows: PersistedMessageRow[]): void {
     m.status = 'failed'
     m.reason = HYDRATE_LOST_REASON
   }
-  messages.value = [...restored, ...live].slice(-LOG_CAP)
+  messages.value = capLog([...restored, ...live]).kept
+  reindexMessages()
 }
 
-/** Rate-limit key for a sender→target pair.
- *
- *  Local targets key on the exact handle, exactly as before — a pane may
- *  legitimately be named `fix/bug`, and it must keep its own budget.
- *
- *  A remotely-routed target instead keys on the pane name alone: the backend
- *  accepts several spellings of the same address (folder basename, path suffix,
- *  absolute path), and one budget per spelling would multiply the limit. */
-function pairKey(from: string, to: string, remote: boolean): string {
-  if (!remote) return `${from}→${to}`
-  const t = to.trim()
+/** A pane's name as the loop guard knows it. A pane of this window keys on
+ *  its exact handle — one may legitimately be named `fix/bug` and another
+ *  `feat/bug`. Any other address keys on its last path segment, so the several
+ *  spellings the backend accepts for one remote address (folder basename, path
+ *  suffix, absolute path) all land on the same pair. */
+function loopSide(name: string): string {
+  if (paneByName.has(name)) return name
+  const t = name.trim()
   const slash = t.lastIndexOf('/')
-  return `${from}→remote:${slash === -1 ? t : t.slice(slash + 1)}`
+  return slash === -1 ? t : t.slice(slash + 1)
 }
 
-function overRateLimit(from: string, to: string, now: number, remote = false): boolean {
-  const key = pairKey(from, to, remote)
-  const stamps = (pairSends.get(key) ?? []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS)
-  pairSends.set(key, stamps)
-  return stamps.length >= RATE_LIMIT_MAX
+const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+
+/** The words a message is compared by: lower-cased, CJK text split per
+ *  character since it has no spaces. */
+function loopWords(content: string): Set<string> {
+  const words = new Set<string>()
+  for (const w of content.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    if (CJK_RE.test(w)) for (const ch of w) words.add(ch)
+    else words.add(w)
+  }
+  return words
+}
+
+function repeats(a: Set<string>, b: Set<string>): boolean {
+  if (a.size === 0 && b.size === 0) return true
+  let shared = 0
+  for (const w of a) if (b.has(w)) shared++
+  return shared / (a.size + b.size - shared) >= LOOP_SIMILARITY
+}
+
+function loopReason(pausedUntil: number, now: number): MessageReason {
+  return { key: 'loop-paused', params: { minutes: Math.max(1, Math.ceil((pausedUntil - now) / 60_000)) } }
+}
+
+/**
+ * Run one message past the ping-pong guard (see LOOP_ECHO_THRESHOLD). Returns
+ * the reason to fail it with when it is part of a paused loop, or null — and
+ * records it — when it may go. Navide's own notices, acks (never injected, so
+ * they cannot provoke an answer) and anything else outside an agent pair are
+ * not passed in.
+ */
+function checkLoop(from: string, to: string, content: string, now: number): MessageReason | null {
+  const a = loopSide(from)
+  const b = loopSide(to)
+  const key = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`
+  let st = pairLoops.get(key)
+  if (st && st.pausedUntil && now >= st.pausedUntil) st = undefined
+  if (!st) {
+    st = { turns: [], echoes: 0, pausedUntil: 0 }
+    pairLoops.set(key, st)
+  }
+  st.turns = st.turns.filter((t) => now - t.at < LOOP_WINDOW_MS)
+  const words = loopWords(content)
+  if (st.pausedUntil) {
+    if (st.turns.some((t) => repeats(t.words, words))) return loopReason(st.pausedUntil, now)
+    // Something new from one side: the loop is broken, start over.
+    st = { turns: [], echoes: 0, pausedUntil: 0 }
+    pairLoops.set(key, st)
+  }
+  const last = st.turns.at(-1)
+  let ownLast: LoopTurn | undefined
+  for (let i = st.turns.length - 1; i >= 0 && !ownLast; i--) if (st.turns[i].side === a) ownLast = st.turns[i]
+  st.echoes = last && last.side !== a && ownLast && repeats(ownLast.words, words) ? st.echoes + 1 : 0
+  st.turns.push({ side: a, words, at: now })
+  if (st.turns.length > LOOP_HISTORY) st.turns.splice(0, st.turns.length - LOOP_HISTORY)
+  if (st.echoes < LOOP_ECHO_THRESHOLD) return null
+  st.pausedUntil = now + LOOP_PAUSE_MS
+  const reason = loopReason(st.pausedUntil, now)
+  deps?.notifyLoopPaused?.(from, to, Number(reason.params?.minutes))
+  return reason
+}
+
+/** Tell a pane's sender, once per backlog, that its message joined a long
+ *  queue — see BACKLOG_NOTICE_AT. Called right after the message is queued. */
+function noteBacklog(targetPane: string, msg: AgentMessage, q: number[]): void {
+  if (q.length < BACKLOG_NOTICE_AT) {
+    backlogWarned.delete(targetPane)
+    return
+  }
+  if (msg.kind || msg.remote === 'inbound' || !paneByName.has(msg.from)) return
+  const warned = backlogWarned.get(targetPane) ?? new Set<string>()
+  if (warned.has(msg.from)) return
+  warned.add(msg.from)
+  backlogWarned.set(targetPane, warned)
+  // The two-minute stale notice would only repeat this.
+  msg.staleNotified = true
+  sendMessage(
+    NOTICE_SENDER,
+    msg.from,
+    renderStaleNotice(msg.to, holdToEnglish('behind', { n: q.length - 1 }), null, msg.content),
+    { kind: 'notice' },
+  )
 }
 
 /** Report an inbound cross-workspace message's outcome back to the sending
@@ -960,30 +1113,21 @@ function sendMessage(from: string, to: string, content: string, opts: SendOption
     failMessage(msg.id, { key: 'self-send' })
     return msg
   }
-  if (overRateLimit(from, to, now)) {
-    failMessage(msg.id, RATE_LIMIT_REASON)
-    return msg
-  }
-  const q = queues.get(targetPane) ?? []
-  if (q.length >= QUEUE_CAP) {
-    failMessage(msg.id, QUEUE_FULL_REASON)
-    return msg
-  }
-
-  const key = pairKey(from, to, false)
-  pairSends.set(key, [...(pairSends.get(key) ?? []), now])
   if (msg.kind === 'ack') {
     // Never enqueued, so pumpPane can never reach it and deliverAgentMessage is
     // never called: this is the only point that can guarantee the recipient's
     // input box is left alone. The row stays in the log for the user to read.
-    //
-    // Deliberately AFTER the rate limit and queue cap checks, and after the
-    // pair's budget is spent above: an ack still costs the loop guard, or it
-    // would be a hole through the rate limit that two agents acking each other
-    // could ride forever.
+    // Nor is it run past the loop guard: an ack the recipient never sees
+    // cannot provoke an answer.
     markLoggedOnly(msg)
     return msg
   }
+  const loop = msg.kind || from === NOTICE_SENDER ? null : checkLoop(from, to, content, now)
+  if (loop) {
+    failMessage(msg.id, loop)
+    return msg
+  }
+  const q = queues.get(targetPane) ?? []
   const toTerminal = agentByPane.get(targetPane) === TERMINAL_AGENT_KEY
   // Any labelled message left here (a notice or a fallback report; an ack
   // returned above) is prose for an agent, never a command line.
@@ -1016,6 +1160,7 @@ function sendMessage(from: string, to: string, content: string, opts: SendOption
   }
   q.push(msg.id)
   queues.set(targetPane, q)
+  noteBacklog(targetPane, msg, q)
   return msg
 }
 
@@ -1032,9 +1177,8 @@ function routeFailureReason(result: RouteResult, to: string): MessageReason {
 /**
  * Hand a `<folder>/<pane>` target to the backend registry. The message stays
  * `queued` here until the receiving window reports back, so the log reflects
- * what actually happened rather than assuming success. The per-pair rate limit
- * applies exactly as it does locally; the queue cap belongs to the receiving
- * window, which owns the target's queue.
+ * what actually happened rather than assuming success. The loop guard applies
+ * exactly as it does locally; the queue belongs to the receiving window.
  */
 function dispatchRemote(
   msg: AgentMessage,
@@ -1054,12 +1198,11 @@ function dispatchRemote(
     failMessage(msg.id, { key: 'unknown-target', params: { to } })
     return
   }
-  if (overRateLimit(from, to, now, true)) {
-    failMessage(msg.id, RATE_LIMIT_REASON)
+  const loop = msg.kind === 'ack' ? null : checkLoop(from, to, content, now)
+  if (loop) {
+    failMessage(msg.id, loop)
     return
   }
-  const key = pairKey(from, to, true)
-  pairSends.set(key, [...(pairSends.get(key) ?? []), now])
 
   msg.remote = 'outbound'
   // The target's queue lives in another window, so nothing local explains this
@@ -1094,6 +1237,15 @@ function dispatchRemote(
   })()
 }
 
+/** Workspace fields of an inbound row: the sender's workspace when the message
+ *  crossed one, the sameWorkspace marker when the backend says it did not. */
+function inboundScope(args: {
+  remoteWorkspace?: string
+  crossWorkspace?: boolean
+}): Pick<AgentMessage, 'remoteWorkspace' | 'sameWorkspace'> {
+  return args.crossWorkspace === false ? { sameWorkspace: true } : { remoteWorkspace: args.remoteWorkspace }
+}
+
 /**
  * Accept a cross-workspace message addressed to a pane in THIS window. Returns
  * false when the target is not ours, which is how each window filters the
@@ -1108,9 +1260,9 @@ function acceptRemoteMessage(args: {
   remoteWorkspace?: string
   /** The sending pane's CLI vendor, as reported by the backend registry. */
   fromAgent?: string
-  /** Apply the per-pair rate limit here — set for senders that did not pass
+  /** Run the ping-pong loop guard here — set for senders that did not pass
    *  through sendMessage (the MCP tools), which would otherwise have no loop
-   *  guard at all. */
+   *  guard at all. The wire name predates the guard. */
   rateLimit?: boolean
   /** Correlation id the sender echoed back when this message is a reply to one
    *  this window sent. Unknown ids leave the row unlinked. */
@@ -1126,11 +1278,9 @@ function acceptRemoteMessage(args: {
   noReplyRoute?: boolean
   /** cli_send submit: false to a plain terminal: typed without Enter. */
   prefill?: boolean
-  /** From a chat channel: past QUEUE_CAP the message waits at the tail of the
-   *  queue (hold `queue-full`) instead of failing — a person's chat line has
-   *  no agent behind it to send it again. The backend caps how many a chat can
-   *  have queued per pane, so this tail stays bounded. */
-  overflow?: boolean
+  /** The backend's cross_workspace flag. Only an explicit false marks the row
+   *  sameWorkspace; absent keeps the cross-workspace badge. */
+  crossWorkspace?: boolean
 }): boolean {
   if (!deps) return false
   const localName = nameByPane.get(args.targetPaneId)
@@ -1144,30 +1294,27 @@ function acceptRemoteMessage(args: {
     if (oldest !== undefined) acceptedMsgKeys.delete(oldest)
   }
 
-  if (args.rateLimit) {
-    const now = deps.now()
-    if (overRateLimit(args.fromDisplay, localName, now, true)) {
-      const reason = RATE_LIMIT_REASON
-      const rejected: AgentMessage = {
-        ...nextMessageKeys(),
-        from: args.fromDisplay,
-        to: localName,
-        content: args.content,
-        status: 'failed',
-        reason,
-        createdAt: now,
-        remote: 'inbound',
-        remoteWorkspace: args.remoteWorkspace,
-        correlationId: args.msgKey,
-      }
-      stampAgents(rejected, args.fromAgent, agentByPane.get(args.targetPaneId))
-      if (args.replyTo) linkReply(rejected, args.replyTo)
-      pushLog(rejected)
-      deps.reportDelivery?.(args.msgKey, false, reason)
-      return true
+  const loop = args.rateLimit && args.kind !== 'ack'
+    ? checkLoop(args.fromDisplay, localName, args.content, deps.now())
+    : null
+  if (loop) {
+    const rejected: AgentMessage = {
+      ...nextMessageKeys(),
+      from: args.fromDisplay,
+      to: localName,
+      content: args.content,
+      status: 'failed',
+      reason: loop,
+      createdAt: deps.now(),
+      remote: 'inbound',
+      ...inboundScope(args),
+      correlationId: args.msgKey,
     }
-    const key = pairKey(args.fromDisplay, localName, true)
-    pairSends.set(key, [...(pairSends.get(key) ?? []), now])
+    stampAgents(rejected, args.fromAgent, agentByPane.get(args.targetPaneId))
+    if (args.replyTo) linkReply(rejected, args.replyTo)
+    pushLog(rejected)
+    deps.reportDelivery?.(args.msgKey, false, loop)
+    return true
   }
 
   const msg: AgentMessage = {
@@ -1178,7 +1325,7 @@ function acceptRemoteMessage(args: {
     status: 'queued',
     createdAt: deps.now(),
     remote: 'inbound',
-    remoteWorkspace: args.remoteWorkspace,
+    ...inboundScope(args),
     // Set before the row is logged: this is the id the SENDER already knows the
     // message by, and it is what lets a recipient reading over MCP name the
     // same message its sender does.
@@ -1199,11 +1346,6 @@ function acceptRemoteMessage(args: {
   }
 
   const q = queues.get(args.targetPaneId) ?? []
-  if (q.length >= QUEUE_CAP && !args.overflow) {
-    failMessage(msg.id, QUEUE_FULL_REASON)
-    deps.reportDelivery?.(args.msgKey, false, QUEUE_FULL_REASON)
-    return true
-  }
   const toTerminal = agentByPane.get(args.targetPaneId) === TERMINAL_AGENT_KEY
   if (toTerminal && args.external) {
     failMessage(msg.id, TERMINAL_EXTERNAL_REASON)
@@ -1362,7 +1504,7 @@ function expireCorrelations(now: number): void {
 
 /**
  * Broadcast: fan `content` out to every registered pane except `from`, each as
- * an ordinary single-target message (so per-pair rate limit, queue cap, idle
+ * an ordinary single-target message (so the loop guard, the queue, the idle
  * gate and the delivery log all apply per recipient). Returns one log entry per
  * recipient; empty when there is no one else to send to.
  */
@@ -1402,6 +1544,7 @@ function pump(): void {
   // stop a pane going deaf, and a released reservation only goes back to
   // waiting — it delivers nothing.
   expireReadReservations(now)
+  syncQueuedCounts()
   if (paused.value) {
     for (const q of queues.values()) annotateHold(q, 'paused')
     return
@@ -1437,6 +1580,17 @@ function expireStaleTerminalMessages(now: number): void {
  *  back. Counting is the only read — the queue itself stays private. */
 function queuedCountFor(paneId: string): number {
   return queues.get(paneId)?.length ?? 0
+}
+
+/** Refresh `queuedCounts`, replacing it only when a count moved so the pane
+ *  headers do not re-render on every tick. */
+function syncQueuedCounts(): void {
+  const next: Record<string, number> = {}
+  for (const [paneId, q] of queues) if (q.length) next[paneId] = q.length
+  const prev = queuedCounts.value
+  const keys = Object.keys(next)
+  if (keys.length === Object.keys(prev).length && keys.every((k) => prev[k] === next[k])) return
+  queuedCounts.value = next
 }
 
 async function pumpPane(paneId: string): Promise<void> {
@@ -1653,8 +1807,8 @@ function withdrawable(m: AgentMessage): boolean {
  * they type (a message handed over here wakes the agent just the same), and
  * the per-pane in-flight guard (a message being
  * typed into the pane right now must finish before another one starts). The
- * per-pair rate limit needs no check here — it is spent when a message is sent,
- * so anything already queued has paid for itself.
+ * loop guard needs no check here — it runs when a message is sent, so anything
+ * already queued has passed it.
  *
  * The gates that do NOT apply are the ones about the input box: the idle gate
  * (the turn is ending, which is why we were asked) and the typing hold (nothing
@@ -2073,9 +2227,9 @@ function pauseMessaging(): void {
 
 /**
  * Re-send a finished entry as a brand-new message. Everything is re-validated
- * from scratch — target lookup, rate limit, queue cap — so a retry can fail
- * again for a different reason, and it spends the pair's budget like any other
- * send, which is what stops the button from being a loop hole.
+ * from scratch — target lookup, loop guard — so a retry can fail again for a
+ * different reason, and it counts toward the loop guard like any other send,
+ * which is what stops the button from being a loop hole.
  *
  * A retried cross-workspace message is logged as an ordinary send: the original
  * routing key was consumed when its failure was reported, and re-deriving the
@@ -2104,6 +2258,7 @@ const CLEAR_KEEP_STATUSES: MessageStatus[] = ['queued', 'delivering']
 function clearMessageLog(): void {
   // Keep undelivered entries — they are still queued state, not just history.
   messages.value = messages.value.filter((m) => CLEAR_KEEP_STATUSES.includes(m.status))
+  reindexMessages()
   deps?.persistClear?.(CLEAR_KEEP_STATUSES)
 }
 
@@ -2155,6 +2310,7 @@ export function _resetMessagingForTest(): void {
   seq = 0
   bootUid = newBootUid()
   messages.value = []
+  messageById.clear()
   paused.value = false
   nameByPane.clear()
   paneByName.clear()
@@ -2162,7 +2318,9 @@ export function _resetMessagingForTest(): void {
   queues.clear()
   delivering.clear()
   envelopes.clear()
-  pairSends.clear()
+  pairLoops.clear()
+  backlogWarned.clear()
+  queuedCounts.value = {}
   acceptedMsgKeys.clear()
   remoteOutbound.clear()
   remoteInbound.clear()
@@ -2181,6 +2339,7 @@ export function useAgentMessaging() {
   return {
     messages: readonly(messages),
     paused: readonly(paused),
+    queuedCounts: readonly(queuedCounts),
     configureMessaging,
     registerPane,
     renamePane,

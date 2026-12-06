@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Stage } from '../../data/stages'
 import {
   applyGraphOps,
+  DEFAULT_LIMITS,
   deriveGraphFromStages,
   deriveStagesFromGraph,
   isLinearGraph,
@@ -83,7 +84,7 @@ describe('validateGraph', () => {
   it('rejects a reject edge that points downstream or has an unbounded count', () => {
     const g = deriveGraphFromStages(legacy)
     g.edges.push({ id: 'fwd', from: 'n-01-0', to: 'n-03-0', kind: 'reject' })
-    g.edges.push({ id: 'big', from: 'n-03-0', to: 'n-01-0', kind: 'reject', maxLoops: 99 })
+    g.edges.push({ id: 'big', from: 'n-03-0', to: 'n-01-0', kind: 'reject', maxLoops: DEFAULT_LIMITS.max_loops! + 1 })
     const errs = validateGraph(g).join('\n')
     expect(errs).toMatch(/fwd must point to an upstream/)
     expect(errs).toMatch(/big: maxLoops/)

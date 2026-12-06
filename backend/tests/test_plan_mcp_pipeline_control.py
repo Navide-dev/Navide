@@ -1010,3 +1010,20 @@ async def test_the_existing_pipeline_tools_are_left_alone() -> None:
         "workspace_path"
     }
     assert not (tools["pipeline_list"].inputSchema.get("properties") or {})
+
+
+def test_rebuilding_the_focused_pane_gets_the_slow_timeout() -> None:
+    """A rebuild is a kill then a resumed spawn; on the 15s budget a rebuild
+    that went through answered ui_action_timeout and callers ran it again."""
+    assert "workbench.action.rebuildFocusedPane" in plan_mcp._UI_INVOKE_SLOW_ACTIONS
+
+
+@pytest.mark.asyncio
+async def test_an_agent_cannot_name_the_abort_reason(
+    ui_calls: list[dict[str, Any]],
+) -> None:
+    """A webhook run's timeout is the backend's to record; a ui_invoke caller
+    aborts as the user does."""
+    await plan_mcp.ui_invoke("/ws/alpha", "ui.pipeline.abort", _ctx(), {"reason": "approval-timeout"})
+
+    assert [c["args"] for c in ui_calls if c["action"] == "ui.pipeline.abort"] == [{}]

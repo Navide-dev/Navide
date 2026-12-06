@@ -480,6 +480,34 @@ async def test_message_status_table_is_bounded_by_ttl(
     assert old not in plan_mcp._mcp_message_status
 
 
+@pytest.mark.asyncio
+async def test_check_message_answers_from_the_database_after_the_cache_drops_it(
+    captured: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """B9: past the in-memory hour / 500 sends, or after a restart (an empty
+    cache), the outcome is still there."""
+    from agent_team_backend.agent_message_status import AgentMessageStatus
+    from agent_team_backend.db import Database
+    from agent_team_backend.db_executor import run_in_db_thread
+
+    monkeypatch.setattr(app, "agent_message_status", AgentMessageStatus(db=Database(tmp_path / "navide.db")))
+    _seed()
+    key = (await plan_mcp.cli_send("beta/reviewer", "persist me", _ctx()))["msg_key"]
+    plan_mcp._mcp_message_status.clear()  # what a restart leaves
+    plan_mcp.record_delivery_result(key, False, "pane-closed")
+    await run_in_db_thread(lambda: None)  # the queued writes have landed
+
+    status = await plan_mcp.cli_check_message(key, _ctx())
+    assert status["ok"] is True
+    assert status["status"] == "failed"
+    assert status["reason"] == "pane-closed"
+    assert status["target"] == "beta/reviewer"
+    assert "settled_after_s" in status and "hold" not in status
+
+    unknown = await plan_mcp.cli_check_message("no-such-key", _ctx())
+    assert unknown["ok"] is False
+
+
 # ── Listing ────────────────────────────────────────────────────────────────
 @pytest.mark.asyncio
 async def test_list_targets_excludes_the_caller_and_flags_own_workspace() -> None:

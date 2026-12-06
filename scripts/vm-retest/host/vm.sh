@@ -7,31 +7,35 @@
 #   revert   revert to the platform's snapshot (VM must be off)
 #   pause / unpause   freeze or resume the whole VM (used by load-supervisor.sh)
 #   ip       the guest address; state: running or off
-#   macos (tart): start runs `tart run --no-graphics` detached on the VM host (PID in ~/vm-retest-tart/run.pid there);
-#            stop shuts the guest down from inside, falls back to `tart stop`; revert deletes the round's clone and
-#            clones MACOS_BASE again (an APFS copy-on-write clone: seconds, no extra disk); pause/unpause are not used
+#   tart guests (macOS always; Linux with LINUX_BACKEND=tart): start runs `tart run --no-graphics` detached on the VM
+#            host (PID in ~/vm-retest-tart/<vm>.pid there); stop shuts the guest down from inside, falls back to
+#            `tart stop`; revert deletes the round's clone and clones the base again (an APFS copy-on-write clone:
+#            seconds, no extra disk); pause/unpause are not available (load-supervisor.sh only logs high load)
 set -u
 . "$(dirname "$0")/env.sh"
 p="${1:-}"; cmd="${2:-}"; need_any_platform "$p"
-if [ "$p" = macos ]; then
+if is_tart "$p"; then
+  TVM="$(tart_vm_of "$p")"; TBASE="$(tart_base_of "$p")"
   onhost() { if [ -z "$VM_HOST" ]; then bash -c "$1"; else ssh "${HOST_SSH_OPTS[@]}" "$VM_HOST" "$1"; fi; }
-  mstate() { tartr list --format json | python3 -c 'import json,sys; v=[x for x in json.load(sys.stdin) if x["Name"]==sys.argv[1]]; print(v[0]["State"] if v else "missing")' "$MACOS_VM"; }
+  mstate() { tartr list --format json | python3 -c 'import json,sys; v=[x for x in json.load(sys.stdin) if x["Name"]==sys.argv[1]]; print(v[0]["State"] if v else "missing")' "$TVM"; }
   case "$cmd" in
-    start)  [ "$(mstate)" = stopped ] || die "$MACOS_VM is $(mstate)"
-            onhost "mkdir -p ~/vm-retest-tart; nohup $(printf '%q ' "$TART") run --no-graphics $(printf '%q' "$MACOS_VM") > ~/vm-retest-tart/run.log 2>&1 < /dev/null & echo \$! > ~/vm-retest-tart/run.pid; echo started \$(cat ~/vm-retest-tart/run.pid)" ;;
+    start)  [ "$(mstate)" = stopped ] || die "$TVM is $(mstate)"
+            onhost "mkdir -p ~/vm-retest-tart; nohup $(printf '%q ' "$TART") run --no-graphics $(printf '%q' "$TVM") > ~/vm-retest-tart/$(printf '%q' "$TVM").log 2>&1 < /dev/null & echo \$! > ~/vm-retest-tart/$(printf '%q' "$TVM").pid; echo started \$(cat ~/vm-retest-tart/$(printf '%q' "$TVM").pid)" ;;
     stop)
       if [ "$(mstate)" = running ]; then
-        "$HERE/gsh.sh" macos 'sudo -n shutdown -h now' >/dev/null 2>&1
+        if [ "$p" = macos ]; then "$HERE/gsh.sh" macos 'sudo -n shutdown -h now' >/dev/null 2>&1
+        else "$HERE/gsh.sh" linux 'sudo -n poweroff' >/dev/null 2>&1; fi
         for _ in $(seq 1 36); do [ "$(mstate)" = running ] || break; sleep 5; done
-        [ "$(mstate)" = running ] && tartr stop "$MACOS_VM"
+        [ "$(mstate)" = running ] && tartr stop "$TVM"
       fi
-      [ "$(mstate)" = running ] && die "macos VM is still running" || echo "macos VM is off" ;;
-    revert) [ "$(mstate)" = running ] && die "stop the macos VM first"
-            [ "$(mstate)" = missing ] || tartr delete "$MACOS_VM"
-            tartr clone "$MACOS_BASE" "$MACOS_VM" && echo "macos reverted: $MACOS_VM cloned from $MACOS_BASE" ;;
-    ip)     guest_of macos ;;
+      [ "$(mstate)" = running ] && die "$p VM is still running" || echo "$p VM is off" ;;
+    revert) [ "$(mstate)" = running ] && die "stop the $p VM first"
+            [ "$(mstate)" = missing ] || tartr delete "$TVM"
+            tartr clone "$TBASE" "$TVM" && echo "$p reverted: $TVM cloned from $TBASE" ;;
+    ip)     guest_of "$p" ;;
     state)  [ "$(mstate)" = running ] && echo running || echo off ;;
-    *) die "usage: vm.sh macos start|stop|revert|ip|state" ;;
+    pause|unpause) die "pause/unpause: not available for a tart VM" ;;
+    *) die "usage: vm.sh $p start|stop|revert|ip|state" ;;
   esac
   exit 0
 fi

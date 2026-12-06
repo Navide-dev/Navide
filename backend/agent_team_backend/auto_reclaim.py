@@ -11,7 +11,11 @@ When it acts, checked every ``TICK_S``:
 - the resource monitor (R1) has reported ``warning`` or worse for
   ``PRESSURE_HOLD_S`` (2 minutes): ``PRESSURE_BATCH`` panes per round, every
   round, until the level is back to normal or nothing is left to take;
-- more CLIs are alive than ``maxLiveClis``: as many as are over the limit.
+- more CLIs are alive than the live-CLI limit: as many as are over it. The
+  limit has three modes (``maxLiveClisMode``): ``auto`` (the default) sizes it
+  from physical memory, ``manual`` takes ``maxLiveClis``, ``unlimited`` has
+  none. A stored ``maxLiveClis`` without a mode (set before the modes
+  existed) is ``manual``.
 
 What it takes - "idle and done":
 
@@ -20,15 +24,24 @@ What it takes - "idle and done":
   not waiting on an answer, not focused, no unsent input, no queued messages,
   no loop, no pipeline holding it, nothing still owed to its parent, resumable;
 - nothing in it for ``idleMinutes`` (neither output nor a keystroke);
-- no enabled Navide schedule aims at it (checked here, the scheduler is backend).
+- no enabled Navide schedule aims at it (checked here, the scheduler is backend);
+- nothing its CLI started is still running below it - a background shell and
+  what runs in it (reclaim_guard). Such a pane is skipped this round, so the
+  next oldest is taken instead, and asked about again next round.
 
 Oldest first. The window that holds the pane does the reclaim and shows a
 notice that names the panes and goes away by itself; it is logged here too.
 Nothing goes to Telegram from here - the chat notice's "reclaim idle panes"
 button reaches ``reclaim_now`` through ``resource_monitor.set_reclaim_idle``.
 
-Settings (ui_settings): ``agentTeam.resources.autoReclaim`` (default on),
-``agentTeam.resources.idleMinutes``, ``agentTeam.resources.maxLiveClis``.
+Under pressure the window is also asked to close idle plugin web views,
+even when no pane is due (plan_054cc6 B12).
+
+Settings (ui_settings): ``agentTeam.resources.autoReclaimIdlePanes`` (the
+master switch over this and the window's timed idle sweep, default on),
+``agentTeam.resources.autoReclaim`` (default on),
+``agentTeam.resources.idleMinutes``, ``agentTeam.resources.maxLiveClisMode``,
+``agentTeam.resources.maxLiveClis``.
 """
 
 from __future__ import annotations
@@ -36,6 +49,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from functools import lru_cache
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -44,17 +58,29 @@ from . import resource_limits, resource_monitor
 
 log = logging.getLogger(__name__)
 
+#: The master switch: off stops this and the timed idle sweep in App.vue.
+AUTO_RECLAIM_ALL_KEY = "agentTeam.resources.autoReclaimIdlePanes"
 AUTO_RECLAIM_KEY = "agentTeam.resources.autoReclaim"
 IDLE_MINUTES_KEY = "agentTeam.resources.idleMinutes"
 MAX_LIVE_CLIS_KEY = "agentTeam.resources.maxLiveClis"
+MAX_LIVE_CLIS_MODE_KEY = "agentTeam.resources.maxLiveClisMode"
+MODE_AUTO = "auto"
+MODE_MANUAL = "manual"
+MODE_UNLIMITED = "unlimited"
 
 IDLE_MINUTES_DEFAULT = 10
 IDLE_MINUTES_MIN = 1
 IDLE_MINUTES_MAX = 24 * 60
-#: Suggested for a 32 GB machine at ~250 MB a CLI, with room for everything else.
+#: What ``manual`` starts from in the settings page.
 MAX_LIVE_CLIS_DEFAULT = 40
 MAX_LIVE_CLIS_MIN = 1
 MAX_LIVE_CLIS_MAX = 500
+
+#: ``auto``: the share of physical memory CLIs may plan to use, at
+#: ``ESTIMATE_BYTES_PER_CLI`` each, never fewer than ``AUTO_FLOOR``. The same
+#: rule as autoMemoryCap in src/shared/limitSettings.ts - keep them in step.
+AUTO_MEMORY_SHARE = 0.3
+AUTO_FLOOR = 4
 
 #: A warning has to last this long before anything is reclaimed for it.
 PRESSURE_HOLD_S = 120.0
@@ -75,7 +101,40 @@ REASON_LIMIT = "limit"
 class Config:
     enabled: bool
     idle_minutes: int
-    max_live_clis: int
+    #: None: no limit.
+    max_live_clis: int | None
+
+
+def auto_memory_cap(total_bytes: int, per_item_bytes: int) -> int:
+    """How many items of ``per_item_bytes`` fit in ``AUTO_MEMORY_SHARE`` of
+    ``total_bytes``, never fewer than ``AUTO_FLOOR`` (32 GB of CLIs: 39)."""
+    if total_bytes <= 0 or per_item_bytes <= 0:
+        return AUTO_FLOOR
+    return max(AUTO_FLOOR, int(total_bytes * AUTO_MEMORY_SHARE // per_item_bytes))
+
+
+@lru_cache(maxsize=1)
+def total_memory_bytes() -> int:
+    """Physical memory; 0 when it cannot be read (``auto`` then uses the floor)."""
+    try:
+        import psutil
+
+        return int(psutil.virtual_memory().total)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def max_live_clis_of(settings: Mapping[str, Any], total_bytes: int | None = None) -> int | None:
+    """The live-CLI limit the settings ask for; None for no limit."""
+    mode = settings.get(MAX_LIVE_CLIS_MODE_KEY)
+    if mode not in (MODE_AUTO, MODE_MANUAL, MODE_UNLIMITED):
+        mode = MODE_MANUAL if settings.get(MAX_LIVE_CLIS_KEY) is not None else MODE_AUTO
+    if mode == MODE_UNLIMITED:
+        return None
+    if mode == MODE_MANUAL:
+        return _int(settings, MAX_LIVE_CLIS_KEY, MAX_LIVE_CLIS_DEFAULT, MAX_LIVE_CLIS_MIN, MAX_LIVE_CLIS_MAX)
+    total = total_memory_bytes() if total_bytes is None else total_bytes
+    return auto_memory_cap(total, ESTIMATE_BYTES_PER_CLI)
 
 
 def _int(settings: Mapping[str, Any], key: str, default: int, low: int, high: int) -> int:
@@ -89,20 +148,25 @@ def _int(settings: Mapping[str, Any], key: str, default: int, low: int, high: in
     return value if low <= value <= high else default
 
 
+def _on(settings: Mapping[str, Any], key: str) -> bool:
+    """A switch that is on unless explicitly off."""
+    return settings.get(key) not in (False, 0, "0", "false")
+
+
 def config_of(settings: Mapping[str, Any]) -> Config:
     """The settings, each falling back to its default when unset or unreadable."""
     return Config(
-        enabled=settings.get(AUTO_RECLAIM_KEY) not in (False, 0, "0", "false"),
+        enabled=_on(settings, AUTO_RECLAIM_ALL_KEY) and _on(settings, AUTO_RECLAIM_KEY),
         idle_minutes=_int(settings, IDLE_MINUTES_KEY, IDLE_MINUTES_DEFAULT, IDLE_MINUTES_MIN, IDLE_MINUTES_MAX),
-        max_live_clis=_int(settings, MAX_LIVE_CLIS_KEY, MAX_LIVE_CLIS_DEFAULT, MAX_LIVE_CLIS_MIN, MAX_LIVE_CLIS_MAX),
+        max_live_clis=max_live_clis_of(settings),
     )
 
 
 def plan_round(
-    level: str, pressure_since: float | None, now: float, live: int, max_live: int,
+    level: str, pressure_since: float | None, now: float, live: int, max_live: int | None,
 ) -> tuple[int, str | None]:
     """How many panes this round should reclaim, and why; ``(0, None)`` for none."""
-    if live > max_live:
+    if max_live is not None and live > max_live:
         return live - max_live, REASON_LIMIT
     if level != resource_monitor.NORMAL and pressure_since is not None and now - pressure_since >= PRESSURE_HOLD_S:
         return PRESSURE_BATCH, REASON_PRESSURE
@@ -128,9 +192,19 @@ class Windows(Protocol):
         names of the ones it did."""
         ...
 
+    async def any_window(self) -> Any:
+        """One main window, or None when none is open."""
+        ...
+
 
 class LiveWindows:
     """The real windows, asked one by one over the UI action bus."""
+
+    async def any_window(self) -> Any:
+        from . import app
+
+        sessions = app.main_window_sessions()
+        return sessions[0] if sessions else None
 
     async def candidates(self, idle_minutes: int) -> list[dict[str, Any]]:
         from . import app
@@ -174,6 +248,32 @@ def live_cli_count() -> int:
     )
 
 
+async def panes_with_live_work(pane_ids: list[str]) -> set[str]:
+    """The panes whose CLI still runs work it started (reclaim_guard), each
+    written to the error ledger (ui_diagnostics) as deferred."""
+    from . import app, error_ledger, osplat, reclaim_guard
+
+    terminals = app._TERMINALS  # noqa: SLF001 — None before any pane started: nothing to probe
+    if terminals is None or not pane_ids:
+        return set()
+
+    def probe_all() -> list[tuple[str, dict[str, Any]]]:
+        snap = osplat.process_tree.snapshot()
+        return [(p, reclaim_guard.probe_pane(p, terminals, snap=snap)) for p in pane_ids]
+
+    held: set[str] = set()
+    for pane_id, found in await asyncio.to_thread(probe_all):
+        if found["work_count"]:
+            held.add(pane_id)
+            error_ledger.record(
+                "backend", "warn", "reclaim.deferred",
+                "memory-auto-reclaim: kept for the next round — still running: "
+                + reclaim_guard.describe(found["work"], found["work_count"]),
+                pane_id=pane_id,
+            )
+    return held
+
+
 async def scheduled_pane_ids() -> set[str]:
     """Panes an enabled Navide schedule sends to. Unreadable: none, and the
     window's own guards still apply."""
@@ -206,12 +306,14 @@ class AutoReclaimer:
         settings: Callable[[], Mapping[str, Any]] = resource_limits.current,
         live_count: Callable[[], int] = live_cli_count,
         scheduled: Callable[[], Any] = scheduled_pane_ids,
+        live_work: Callable[[list[str]], Any] = panes_with_live_work,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.windows: Windows = windows or LiveWindows()
         self._settings = settings
         self._live_count = live_count
         self._scheduled = scheduled
+        self._live_work = live_work
         self._clock = clock
         self.pressure_since: float | None = None
         self._last: list[dict[str, Any]] = []
@@ -255,12 +357,24 @@ class AutoReclaimer:
             return {"ok": False, "reclaimed": [], "error": "busy"}
         async with self._busy:
             candidates = await self.windows.candidates(idle_minutes)
-            chosen = pick(candidates, await self._scheduled(), need)
+            protected = await self._scheduled()
+            open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in protected]
+            protected |= await self._live_work(open_ids)
+            chosen = pick(candidates, protected, need)
             self._last = pick(candidates, set(), None)
             by_window: dict[int, tuple[Any, list[str]]] = {}
             for row in chosen:
                 window = row.get("window")
                 by_window.setdefault(id(window), (window, []))[1].append(str(row["paneId"]))
+            if not by_window and reason == REASON_PRESSURE:
+                # No pane is due, but the window still closes idle plugin
+                # web views for the pressure (any one window: they live in
+                # the main process).
+                window = next((c.get("window") for c in candidates), None)
+                if window is None:
+                    window = await self.windows.any_window()
+                if window is not None:
+                    by_window[id(window)] = (window, [])
             reclaimed: list[str] = []
             for window, ids in by_window.values():
                 try:

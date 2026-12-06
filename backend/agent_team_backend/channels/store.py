@@ -22,6 +22,9 @@ log = logging.getLogger(__name__)
 COMPONENT = "channels"
 KV_ENABLED = "channels.enabled"
 KV_SHARE_OPEN_NOTIFY = "channels.share_open_notify"
+# A person's cap on chat lines into one pane per minute; absent or null: no cap (the default).
+KV_CHAT_RATE_MAX = "channels.chat_rate_max"
+CHAT_RATE_SETTING_MAX = 1000  # the largest cap the setting takes
 # location key -> previews of the messages kept for a wake, so a restart can say which were lost
 KV_WAKE_KEPT = "channels.wake_kept"
 # the same, carried over from before a restart until each chat's bot is running to be told
@@ -271,6 +274,14 @@ class ChannelStore:
 
     def set_share_open_notify(self, enabled: bool) -> None:
         self._db.kv_set(KV_SHARE_OPEN_NOTIFY, bool(enabled), now=int(time.time()))
+
+    def chat_rate_max(self) -> int | None:
+        """Lines one chat sender may send into one pane per minute, or None for no cap."""
+        value = self._db.kv_get(KV_CHAT_RATE_MAX, None)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else None
+
+    def set_chat_rate_max(self, value: int | None) -> None:
+        self._db.kv_set(KV_CHAT_RATE_MAX, value, now=int(time.time()))
 
     def kept_previews(self) -> dict[str, list[str]]:
         kept = self._db.kv_get(KV_WAKE_KEPT, {})
@@ -624,6 +635,17 @@ class ChannelStore:
     def delete_inbound(self, ids: tuple[int, ...]) -> None:
         if ids:
             self._exec(f"DELETE FROM channel_inbound WHERE id IN ({','.join('?' * len(ids))})", tuple(ids))
+
+    def set_inbound_handed(self, ids: tuple[int, ...], msg_key: str) -> None:
+        """Note on each row the msg_key its message was handed to a window under."""
+        with self._db.transaction() as cur:
+            for row_id in ids:
+                row = cur.execute("SELECT payload FROM channel_inbound WHERE id = ?", (row_id,)).fetchone()
+                if row is None:
+                    continue
+                payload = json.loads(row[0])
+                payload["handed_key"] = msg_key
+                cur.execute("UPDATE channel_inbound SET payload = ? WHERE id = ?", (json.dumps(payload), row_id))
 
     def inbound(self, platform: str, account: str) -> list[tuple[int, float, dict[str, Any]]]:
         """(id, created_at, payload) of one bot's unsettled messages, oldest first."""

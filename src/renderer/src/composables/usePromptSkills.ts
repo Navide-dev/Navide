@@ -3,7 +3,8 @@
 // Module-level state on purpose: the ∞ picker in every pane and the Prompts
 // settings pane must see the same list, and a save in one has to show up in
 // the others without prop plumbing through App.vue.
-import { readonly, ref } from 'vue'
+import { readonly, ref, watch } from 'vue'
+import { i18n } from '@navide/plugin-ui/foundation'
 import { onSettingsChanged } from '@navide/plugin-ui/shared'
 import { LOOP_PROMPT_SETTING_KEY } from '../lib/loopPrompt'
 import {
@@ -38,6 +39,8 @@ function start(): void {
       reloadPromptSkills()
     }
   })
+  // The builtin skill's untouched name follows the UI language.
+  watch(() => i18n.global.locale.value, () => reloadPromptSkills())
 }
 
 export function usePromptSkills(): {

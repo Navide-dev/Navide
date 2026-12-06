@@ -25,7 +25,17 @@ describe('withDeadline', () => {
   })
 
   it('treats a rejection as a finished step rather than aborting the shutdown', async () => {
-    await expect(withDeadline(Promise.reject(new Error('stop failed')), 50)).resolves.toBeUndefined()
+    await expect(withDeadline(Promise.reject(new Error('stop failed')), 50)).resolves.toBe(true)
+  })
+
+  it('says whether the work or the deadline ended the wait', async () => {
+    vi.useFakeTimers()
+    const finished = withDeadline(Promise.resolve(), 6000)
+    await vi.advanceTimersByTimeAsync(0)
+    await expect(finished).resolves.toBe(true)
+    const stuck = withDeadline(new Promise(() => {}), 6000)
+    await vi.advanceTimersByTimeAsync(6000)
+    await expect(stuck).resolves.toBe(false)
   })
 
   it('clears its timer so a finished wait cannot keep the process alive', async () => {

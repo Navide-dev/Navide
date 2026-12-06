@@ -245,6 +245,13 @@ def _kernel32() -> Any:
         k.GetHandleInformation.restype = wintypes.BOOL
         k.SetStdHandle.argtypes = [wintypes.DWORD, wintypes.HANDLE]
         k.SetStdHandle.restype = wintypes.BOOL
+        k.GetCurrentProcess.argtypes = []
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        k.DuplicateHandle.argtypes = [
+            wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE,
+            ctypes.POINTER(wintypes.HANDLE), wintypes.DWORD, wintypes.BOOL, wintypes.DWORD,
+        ]
+        k.DuplicateHandle.restype = wintypes.BOOL
         _k32 = k
     return _k32
 
@@ -308,6 +315,81 @@ def _assign_to_job(job: int, pid: int) -> None:
             raise _win_error()
     finally:
         k.CloseHandle(handle)
+
+
+#: Passes over the new tree before it is taken as fully enlisted: a process the
+#: last pass enlisted may have started a child of its own meanwhile.
+_ENLIST_PASSES = 3
+
+_DUPLICATE_SAME_ACCESS = 0x2
+
+
+def _enlist_in_background(job: int, pid: int) -> None:
+    """Run `_enlist_early_descendants` off the spawn path.
+
+    Each pass reads the process table, and terminal.create must not wait on
+    that on a loaded host (that wait is what made terminal.kill time out).
+    Late is harmless: a process started from now on joins its parent's job, so
+    the sweep only has to find what started in the gap, and that does not grow
+    while it waits. The sweep holds its own duplicate of the job handle, so a
+    pane closed meanwhile cannot leave it assigning into a closed — or reused —
+    handle value; the duplicate is closed when the sweep ends.
+    """
+    k = _kernel32()
+    own = ctypes.c_void_p()
+    me = k.GetCurrentProcess()
+    if not k.DuplicateHandle(me, job, me, ctypes.byref(own), 0, False, _DUPLICATE_SAME_ACCESS):
+        log.debug("job enlist for %s skipped: %s", pid, _win_error())
+        return
+    dup = int(own.value or 0)
+
+    def sweep() -> None:
+        try:
+            _enlist_early_descendants(dup, pid)
+        except Exception as exc:  # noqa: BLE001 — a background sweep must not raise
+            log.debug("job enlist for %s failed: %s", pid, exc)
+        finally:
+            k.CloseHandle(dup)
+
+    threading.Thread(target=sweep, name=f"job-enlist-{pid}", daemon=True).start()
+
+
+def _enlist_early_descendants(job: int, pid: int) -> int:
+    """Put every process the PTY child started before it joined ``job`` into
+    the job too, and return how many were enlisted.
+
+    pywinpty's spawn takes no creation flags and no attribute list, so the
+    child cannot start suspended or inside the job (CREATE_SUSPENDED,
+    PROC_THREAD_ATTRIBUTE_JOB_LIST): it runs for a moment before
+    `_assign_to_job`, and whatever it starts in that moment is outside the job
+    — a grandchild `TerminateJobObject` would never reach, while kill_tree's
+    table walk is skipped because the job kill succeeded. A process inherits
+    its parent's job when it starts, so once everything already running is in,
+    nothing later escapes. Each pass is one table read (`_ppid_map`) and one
+    short-lived handle per process, closed in `_assign_to_job`; no token is
+    opened, which is what leaked under the 0.2.38 suspended-spawn jobs.
+    """
+    enlisted: set[int] = set()
+    for _ in range(_ENLIST_PASSES):
+        try:
+            root = psutil.Process(pid)
+            found = root.children(recursive=True)
+        except psutil.Error:
+            break
+        fresh = [child for child in found if child.pid not in enlisted]
+        if not fresh:
+            break
+        for child in fresh:
+            enlisted.add(child.pid)
+            try:
+                # Same process as listed: a pid recycled since the table read
+                # belongs to someone else and must not join this pane's job.
+                if not child.is_running():
+                    continue
+                _assign_to_job(job, child.pid)
+            except (OSError, psutil.Error) as exc:
+                log.debug("job enlist of %s under %s skipped: %s", child.pid, pid, exc)
+    return len(enlisted)
 
 
 #: Root pid -> (job handle, start-time identity) for every live terminal.
@@ -411,6 +493,10 @@ class WindowsProcessTree:
 
     def descendants(self, pid: int) -> list[int]:
         return walk_descendants(children_map(self.snapshot()), pid)
+
+    def contains_tree(self, pid: int) -> bool:
+        with _jobs_lock:
+            return pid in _jobs
 
     def group_of(self, pid: int) -> int:
         if not psutil.pid_exists(pid):
@@ -803,6 +889,21 @@ class WindowsTerminalHandle:
             self._callback = None
             self._paused = True
 
+    def stall_state(self) -> dict[str, object]:
+        """The reader's state, for terminals' output stall probe (read-only)."""
+        with self._lock:
+            state: dict[str, object] = {
+                "queued": self._queued,
+                "chunks": len(self._chunks),
+                "paused": self._paused,
+                "scheduled": self._scheduled,
+                "eof": self._eof,
+                "has_callback": self._callback is not None,
+            }
+        state["pump_alive"] = self._pump is not None and self._pump.is_alive()
+        state["watcher_alive"] = self._watcher is not None and self._watcher.is_alive()
+        return state
+
     def _run_pump(self, pty: Any) -> None:
         """Worker: block on the ConPTY output until EOF, queueing every chunk.
 
@@ -1127,6 +1228,7 @@ class WindowsTerminalBackend:
         try:
             job = _create_kill_on_close_job()
             _assign_to_job(job, pid)
+            _enlist_in_background(job, pid)
         except OSError as exc:
             # Degraded, not fatal: the pane still works, kill_tree falls
             # back to walking the table, and a backend crash leaks the tree.

@@ -33,12 +33,27 @@ from .db import Database
 _COMPONENT = "group_chats"
 SCHEMA_VERSION = 1
 
-DEFAULT_BUDGET_PER_HOUR = 50_000
+#: budget_per_hour values with a meaning of their own: "auto" sizes the hour's
+#: budget from the member count (``auto_budget``), "unlimited" has none.
+BUDGET_AUTO = -1
+BUDGET_UNLIMITED = 0
+#: Old chats keep the number they were created with; new ones start on auto.
+LEGACY_BUDGET_PER_HOUR = 50_000
+DEFAULT_BUDGET_PER_HOUR = BUDGET_AUTO
 MIN_BUDGET_PER_HOUR = 1_000
 MAX_BUDGET_PER_HOUR = 10_000_000
+#: Auto budget: this much per member, never under the floor.
+AUTO_BUDGET_PER_MEMBER = 25_000
+AUTO_BUDGET_FLOOR = 50_000
 DEFAULT_MAX_ROUNDS = 3
-MAX_ROUNDS_LIMIT = 20
+#: max_rounds 0: no round limit (a segment still ends when nobody adds anything).
+ROUNDS_UNLIMITED = 0
 DEFAULT_SEGMENT_WORD_LIMIT = 150
+#: How the values above are stored. 0.2.53 and older read budget_per_hour,
+#: max_rounds and a segment's budget_tokens as plain caps, where -1 and 0 stop
+#: the chat at once; these are past every real value and never run out there.
+STORED_UNLIMITED = 2**31 - 1
+STORED_BUDGET_AUTO = 2**31 - 2
 MAX_NAME = 64
 MAX_TEXT = 20_000
 
@@ -183,7 +198,7 @@ def _create_schema(cur: sqlite3.Cursor) -> None:
         " workspace TEXT NOT NULL DEFAULT '',"
         " commander_kind TEXT NOT NULL DEFAULT '',"
         " commander_ref TEXT NOT NULL DEFAULT '',"
-        f" budget_per_hour INTEGER NOT NULL DEFAULT {DEFAULT_BUDGET_PER_HOUR},"
+        f" budget_per_hour INTEGER NOT NULL DEFAULT {LEGACY_BUDGET_PER_HOUR},"
         f" max_rounds INTEGER NOT NULL DEFAULT {DEFAULT_MAX_ROUNDS},"
         " offline_policy TEXT NOT NULL DEFAULT 'free',"
         " summary_writer TEXT NOT NULL DEFAULT '',"
@@ -254,8 +269,40 @@ def _row(row: Any, cur: sqlite3.Cursor) -> dict[str, Any]:
     return {d[0]: row[i] for i, d in enumerate(cur.description)}
 
 
+def _stored_budget(value: int) -> int:
+    return {BUDGET_AUTO: STORED_BUDGET_AUTO, BUDGET_UNLIMITED: STORED_UNLIMITED}.get(value, value)
+
+
+def _read_budget(value: int) -> int:
+    return {STORED_BUDGET_AUTO: BUDGET_AUTO, STORED_UNLIMITED: BUDGET_UNLIMITED}.get(value, value)
+
+
+def _stored_unlimited(value: int) -> int:
+    """max_rounds or a segment's budget_tokens: 0 (none) as STORED_UNLIMITED."""
+    return STORED_UNLIMITED if value == 0 else value
+
+
+def _read_unlimited(value: int) -> int:
+    return 0 if value == STORED_UNLIMITED else value
+
+
+def _store_limits_readably(cur: sqlite3.Cursor) -> None:
+    """v2: auto and "no limit" already stored as -1 and 0 move to the stored
+    values above, so an older app does not stop the chat at once."""
+    cur.execute("UPDATE group_chats SET budget_per_hour = ? WHERE budget_per_hour = ?",
+                (STORED_BUDGET_AUTO, BUDGET_AUTO))
+    cur.execute("UPDATE group_chats SET budget_per_hour = ? WHERE budget_per_hour = ?",
+                (STORED_UNLIMITED, BUDGET_UNLIMITED))
+    cur.execute("UPDATE group_chats SET max_rounds = ? WHERE max_rounds = 0", (STORED_UNLIMITED,))
+    cur.execute("UPDATE group_chat_segments SET max_rounds = ? WHERE max_rounds = 0", (STORED_UNLIMITED,))
+    cur.execute("UPDATE group_chat_segments SET budget_tokens = ? WHERE budget_tokens = 0", (STORED_UNLIMITED,))
+
+
 def _chat(r: dict[str, Any]) -> GroupChat:
-    return GroupChat(**{k: r[k] for k in GroupChat.__dataclass_fields__})
+    values = {k: r[k] for k in GroupChat.__dataclass_fields__}
+    values["budget_per_hour"] = _read_budget(values["budget_per_hour"])
+    values["max_rounds"] = _read_unlimited(values["max_rounds"])
+    return GroupChat(**values)
 
 
 def _member(r: dict[str, Any]) -> GroupMember:
@@ -268,6 +315,8 @@ def _message(r: dict[str, Any]) -> GroupMessage:
 
 def _segment(r: dict[str, Any]) -> GroupSegment:
     values = {k: r[k] for k in GroupSegment.__dataclass_fields__ if k != "order"}
+    values["max_rounds"] = _read_unlimited(values["max_rounds"])
+    values["budget_tokens"] = _read_unlimited(values["budget_tokens"])
     return GroupSegment(order=json.loads(r["speaking_order"] or "[]"), **values)
 
 
@@ -290,6 +339,28 @@ def _check_int(value: Any, what: str, low: int, high: int) -> int:
     return number
 
 
+def _check_budget(value: Any) -> int:
+    if value in (BUDGET_AUTO, BUDGET_UNLIMITED, "auto", "unlimited"):
+        return BUDGET_AUTO if value in (BUDGET_AUTO, "auto") else BUDGET_UNLIMITED
+    return _check_int(value, "budget_per_hour", MIN_BUDGET_PER_HOUR, MAX_BUDGET_PER_HOUR)
+
+
+def _check_rounds(value: Any) -> int:
+    return _check_int(value, "max_rounds", ROUNDS_UNLIMITED, 2**31 - 1)
+
+
+def auto_budget(member_count: int) -> int:
+    """The hour's budget a chat on "auto" gets: grows with its members."""
+    return max(AUTO_BUDGET_FLOOR, AUTO_BUDGET_PER_MEMBER * max(0, member_count))
+
+
+def effective_budget(budget_per_hour: int, member_count: int) -> int:
+    """Tokens the chat may spend this hour; 0 means no budget."""
+    if budget_per_hour == BUDGET_AUTO:
+        return auto_budget(member_count)
+    return max(0, budget_per_hour)
+
+
 def _check_choice(value: Any, what: str, choices: tuple[str, ...]) -> str:
     value = str(value or "")
     if value not in choices:
@@ -306,6 +377,7 @@ class GroupChatStore:
     def __init__(self, db: Database) -> None:
         self.db = db
         db.migrate(_COMPONENT, 1, _create_schema)
+        db.migrate(_COMPONENT, 2, _store_limits_readably)
 
     # ── chats ──
 
@@ -318,10 +390,9 @@ class GroupChatStore:
         if "commander_ref" in values:
             out["commander_ref"] = str(values["commander_ref"] or "").strip()[:128]
         if "budget_per_hour" in values:
-            out["budget_per_hour"] = _check_int(values["budget_per_hour"], "budget_per_hour",
-                                                MIN_BUDGET_PER_HOUR, MAX_BUDGET_PER_HOUR)
+            out["budget_per_hour"] = _check_budget(values["budget_per_hour"])
         if "max_rounds" in values:
-            out["max_rounds"] = _check_int(values["max_rounds"], "max_rounds", 1, MAX_ROUNDS_LIMIT)
+            out["max_rounds"] = _check_rounds(values["max_rounds"])
         if "offline_policy" in values:
             out["offline_policy"] = _check_choice(values["offline_policy"], "offline_policy", OFFLINE_POLICIES)
         if "summary_writer" in values:
@@ -363,7 +434,8 @@ class GroupChatStore:
                 " max_rounds, offline_policy, summary_writer, summary, summary_seq, created_at, updated_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, ?, ?)",
                 (chat.id, chat.name, chat.workspace, chat.commander_kind, chat.commander_ref,
-                 chat.budget_per_hour, chat.max_rounds, chat.offline_policy, chat.summary_writer, now, now),
+                 _stored_budget(chat.budget_per_hour), _stored_unlimited(chat.max_rounds), chat.offline_policy,
+                 chat.summary_writer, now, now),
             )
             for pane_id in members:
                 self._add_member(cur, chat.id, pane_id, now)
@@ -391,9 +463,14 @@ class GroupChatStore:
         now = int(time.time()) if now is None else now
         with self.db.transaction() as cur:
             self.get(chat_id)
-            sets = ", ".join(f"{k} = ?" for k in values)
+            stored = dict(values)
+            if "budget_per_hour" in stored:
+                stored["budget_per_hour"] = _stored_budget(stored["budget_per_hour"])
+            if "max_rounds" in stored:
+                stored["max_rounds"] = _stored_unlimited(stored["max_rounds"])
+            sets = ", ".join(f"{k} = ?" for k in stored)
             cur.execute(f"UPDATE group_chats SET {sets}, updated_at = ? WHERE id = ?",
-                        (*values.values(), now, chat_id))
+                        (*stored.values(), now, chat_id))
         return self.get(chat_id)
 
     def set_summary(self, chat_id: str, summary: str, upto_seq: int, *, now: int | None = None) -> None:
@@ -579,7 +656,7 @@ class GroupChatStore:
         seg = GroupSegment(
             id=uuid.uuid4().hex, chat_id=chat_id, topic=topic[:500], order=list(dict.fromkeys(order)),
             word_limit=_check_int(word_limit, "word_limit", 20, 2000),
-            max_rounds=_check_int(max_rounds, "max_rounds", 1, MAX_ROUNDS_LIMIT),
+            max_rounds=_check_rounds(max_rounds),
             budget_tokens=max(0, int(budget_tokens)), reason=mask_secrets(reason)[:500], started_at=now,
         )
         with self.db.transaction() as cur:
@@ -589,8 +666,8 @@ class GroupChatStore:
                 "INSERT INTO group_chat_segments (id, chat_id, topic, speaking_order, word_limit, max_rounds,"
                 " budget_tokens, used_tokens, round, turn, state, reason, conclusion, started_at, ended_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 0, 'active', ?, '', ?, 0)",
-                (seg.id, chat_id, seg.topic, json.dumps(seg.order), seg.word_limit, seg.max_rounds,
-                 seg.budget_tokens, seg.reason, now),
+                (seg.id, chat_id, seg.topic, json.dumps(seg.order), seg.word_limit,
+                 _stored_unlimited(seg.max_rounds), _stored_unlimited(seg.budget_tokens), seg.reason, now),
             )
         return seg
 
@@ -632,7 +709,8 @@ class GroupChatStore:
 
 
 __all__ = [
-    "COMMANDER_KINDS", "DEFAULT_BUDGET_PER_HOUR", "DEFAULT_MAX_ROUNDS", "KINDS", "MEMBER_MODES",
-    "OFFLINE_POLICIES", "USER_SENDER", "GroupChat", "GroupChatInvalid", "GroupChatNotFound", "GroupChatStore",
-    "GroupMember", "GroupMessage", "GroupSegment", "estimate_tokens", "one_line",
+    "BUDGET_AUTO", "BUDGET_UNLIMITED", "COMMANDER_KINDS", "DEFAULT_BUDGET_PER_HOUR", "DEFAULT_MAX_ROUNDS", "KINDS",
+    "MEMBER_MODES", "OFFLINE_POLICIES", "ROUNDS_UNLIMITED", "USER_SENDER", "GroupChat", "GroupChatInvalid",
+    "GroupChatNotFound", "GroupChatStore", "GroupMember", "GroupMessage", "GroupSegment", "auto_budget",
+    "effective_budget", "estimate_tokens", "one_line",
 ]

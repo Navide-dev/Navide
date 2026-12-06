@@ -177,3 +177,29 @@ list_processes = {
     "win32": _memory_pressure.list_processes_windows,
 }[platform_id]
 __all__ += ["list_processes", "read_memory_pressure"]
+
+#: Which environment variables name the user's temp folder, keyed by platform
+#: (the caller can ask about a platform other than this one): POSIX programs
+#: read TMPDIR, Windows programs TEMP and then TMP.
+user_temp_env_keys: dict[str, tuple[str, ...]] = {
+    "darwin": ("TMPDIR",),
+    "linux": ("TMPDIR",),
+    "win32": ("TEMP", "TMP"),
+}
+__all__ += ["user_temp_env_keys"]
+
+# Whether watchdog answers an event-queue overflow by re-walking the watched
+# tree on its reader thread: inotify does (GitHub #983); FSEvents and
+# ReadDirectoryChangesW never re-walk.
+watch_rewalks_on_overflow: bool = {"darwin": False, "linux": True, "win32": False}[platform_id]
+__all__ += ["watch_rewalks_on_overflow"]
+
+def move_to_trash(path: str) -> None:
+    """Move a path to this platform's trash (Finder Trash, the freedesktop
+    trash, the Recycle Bin). Raises when the volume has no usable trash."""
+    from send2trash import send2trash
+
+    send2trash(path)
+
+
+__all__ += ["move_to_trash"]

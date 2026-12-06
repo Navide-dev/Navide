@@ -158,6 +158,14 @@ export async function awaitInputUnblocked<E>(deps: InputWaitDeps<E>): Promise<In
  *  not count — those are waited out. */
 export const MESSAGE_OUTPUT_ROUNDS = 3
 
+/** And for at least this long after it began. On a host with ~25 panes and the
+ *  CPU pinned, a CLI repaints its footer for minutes before it reads a paste;
+ *  giving up after three 6s rounds cleared the box with Ctrl-U while the paste
+ *  was still on its way, and the late paste was then left behind unsubmitted
+ *  (12-04 Windows report: inject.failed, inject.cleared-leftover). The same
+ *  grace a kickoff gets (KICKOFF_ECHO_WAIT_MS). */
+export const MESSAGE_UNECHOED_GRACE_MS = 120_000
+
 export type EchoWatchResult<E> =
   /** Our text is in the composer. */
   | { outcome: 'ready'; echo: E }
@@ -197,6 +205,9 @@ export interface EchoWatchDeps<E> {
    *  and the Ctrl-U each early give-up typed queued behind it unread (0.2.39
    *  Windows VM, `load 12`). */
   waitMs?: number
+  /** An unbounded watch's floor before painting rounds can give up; defaults
+   *  to {@link MESSAGE_UNECHOED_GRACE_MS}. */
+  unechoedGraceMs?: number
   pollMs?: number
 }
 
@@ -236,7 +247,10 @@ export async function awaitEcho<E>(deps: EchoWatchDeps<E>): Promise<EchoWatchRes
         // Output without our tail is not proof the bytes were dropped — the
         // message path never re-pastes, so give the echo another round.
         outputRounds++
-        if (outputRounds >= MESSAGE_OUTPUT_ROUNDS) return { outcome: 'unechoed' }
+        if (
+          outputRounds >= MESSAGE_OUTPUT_ROUNDS &&
+          deps.now() - startedAt >= (deps.unechoedGraceMs ?? MESSAGE_UNECHOED_GRACE_MS)
+        ) return { outcome: 'unechoed' }
         continue
       }
       silentRounds++

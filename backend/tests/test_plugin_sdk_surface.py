@@ -15,7 +15,10 @@ REPO = Path(__file__).resolve().parents[2]
 def test_the_public_names_are_pinned() -> None:
     assert sorted(navide_plugin_sdk.__all__) == [
         "API_VERSION",
+        "BridgeError",
+        "FetchResponse",
         "FsError",
+        "HostBridge",
         "WRITE_PART_MAX_BYTES",
         "plan_history",
         "plan_meta",

@@ -34,6 +34,11 @@ export interface ReclaimCandidate {
   hasRef: boolean
   /** 'idle' | 'running' | 'awaiting' | … — the pane's own badge state. */
   displayStatus: string
+  /** A turn the CLI reported starting and has not reported ending (a vendor
+   *  whose turn end is reported, not inferred from silence). The badge reads
+   *  idle after seconds without output, so a long, quiet turn — one tool call,
+   *  a pane too small to repaint — looked idle and was reclaimed mid-turn. */
+  turnInFlight: boolean
   /** Typed but unsent text. It lives only in the CLI's input line. */
   hasDraft: boolean
   /** Newest of (agent output, user keystroke). 0 when neither ever happened. */
@@ -70,6 +75,7 @@ export type ReclaimBlock =
   | 'stage-watched'
   | 'has-queued-messages'
   | 'not-idle'
+  | 'mid-turn'
   | 'has-draft'
   | 'never-touched'
   | 'too-recent'
@@ -129,6 +135,7 @@ export function reclaimBlockedBy(
   // 'awaiting' is the CLI holding a question open. That pane is idle by every
   // timing measure and is the single worst one to take away.
   if (pane.displayStatus !== 'idle') return 'not-idle'
+  if (pane.turnInFlight) return 'mid-turn'
   if (pane.hasDraft) return 'has-draft'
   // No signal at all is not evidence of age — leave it alone rather than treat
   // it as infinitely old.
@@ -194,6 +201,72 @@ export function namedReclaimBlockedBy(pane: ReclaimCandidate, now: number): Recl
   return reclaimBlockedBy({ ...pane, focused: false }, RECLAIM_NOW_THRESHOLD_MS, now)
 }
 
+/** Guard for the backend closing a stopped webhook run's pane that is still on
+ *  a prompt nobody answered (ui.pane.reclaim with force).
+ *
+ *  The run is over and the prompt was already refused, so what keeps a pane
+ *  in use — focus, the busy or awaiting badge, a turn in flight, unsent text —
+ *  no longer counts. Every guard about the pane's record still applies: one
+ *  that cannot be resumed, is being rebuilt or is still owed to something
+ *  else stays, so the reclaim keeps its card. */
+export function forcedReclaimBlockedBy(pane: ReclaimCandidate, now: number): ReclaimBlock | null {
+  return reclaimBlockedBy(
+    { ...pane, focused: false, displayStatus: 'idle', turnInFlight: false, hasDraft: false },
+    RECLAIM_NOW_THRESHOLD_MS,
+    now,
+  )
+}
+
+/** The last reason the timed sweep logged for each pane it kept, so a pane
+ *  kept for the same reason is logged once rather than every round.
+ *
+ *  `note` answers whether this reason is news for the pane. `forget` drops a
+ *  pane (reclaimed, or no longer blocked, so a later block is news again);
+ *  `prune` drops every pane not in `liveIds` (closed). */
+export function createReclaimSkipLog() {
+  const last = new Map<string, ReclaimBlock>()
+  return {
+    note(paneId: string, reason: ReclaimBlock): boolean {
+      if (last.get(paneId) === reason) return false
+      last.set(paneId, reason)
+      return true
+    },
+    forget(paneId: string): void {
+      last.delete(paneId)
+    },
+    prune(liveIds: ReadonlySet<string>): void {
+      for (const id of last.keys()) if (!liveIds.has(id)) last.delete(id)
+    },
+  }
+}
+
+/** Whether a kept pane is worth a ledger entry: it has been quiet past the
+ *  threshold (or never touched) and something else is still keeping it.
+ *  too-recent and not-idle are a pane in use — every busy pane flips through
+ *  them each turn, and logging them would bury the entries that matter. */
+export function reclaimSkipWorthLogging(
+  reason: ReclaimBlock,
+  lastTouchedAt: number,
+  thresholdMs: number,
+  now: number,
+): boolean {
+  if (reason === 'too-recent' || reason === 'not-idle') return false
+  return lastTouchedAt === 0 || now - lastTouchedAt >= thresholdMs
+}
+
+/** "rB kept — focused; idle 42 min, threshold 15 min" for a reclaim.skipped
+ *  entry. Names, reasons and times only: no screen or draft text. */
+export function describeReclaimSkip(
+  label: string,
+  reason: ReclaimBlock,
+  lastTouchedAt: number,
+  thresholdMs: number,
+  now: number,
+): string {
+  const idle = lastTouchedAt > 0 ? `${Math.floor((now - lastTouchedAt) / 60_000)} min` : 'never touched'
+  return `idle-sweep: kept ${label} — ${reason}; idle ${idle}, threshold ${Math.round(thresholdMs / 60_000)} min`
+}
+
 /** Lower bound on the configured threshold, so a bad stored value cannot turn
  *  the sweep into "reclaim as soon as it stops typing". */
 export const IDLE_RECLAIM_MIN_MINUTES = 15
@@ -206,9 +279,19 @@ export const IDLE_RECLAIM_DEFAULT_MINUTES = 30
  *  same word the resume-behavior select already uses for the same idea. */
 export const IDLE_RECLAIM_NEVER = 'never'
 
+/** The stored on/off switch of the timed sweep (`agentTeam.idleReclaim`).
+ *
+ *  On unless explicitly off, like the other reclaim switches. The Settings
+ *  toggle writes '1'/'0', but ui.settings.set from an agent or a script writes
+ *  JSON booleans: reading only '1' as on turned a stored `true` into "off" and
+ *  stopped the sweep in every window that loaded it. */
+export function idleReclaimSwitchOn(raw: unknown): boolean {
+  return !(raw === false || raw === 0 || raw === '0' || raw === 'false')
+}
+
 /** Whether the stored threshold switches the timed sweep off entirely. */
 export function idleReclaimDisabled(stored: string): boolean {
-  return stored.trim().toLowerCase() === IDLE_RECLAIM_NEVER
+  return String(stored).trim().toLowerCase() === IDLE_RECLAIM_NEVER
 }
 
 export function idleReclaimThresholdMs(stored: string): number {
@@ -217,7 +300,8 @@ export function idleReclaimThresholdMs(stored: string): number {
   // means a caller that forgot still reclaims nothing, instead of quietly
   // reclaiming on the 30-minute default the user just switched off.
   if (idleReclaimDisabled(stored)) return Number.POSITIVE_INFINITY
-  const parsed = Number.parseInt(stored, 10)
+  // String(): a JSON number from ui.settings.set must not throw in the sweep.
+  const parsed = Number.parseInt(String(stored), 10)
   const minutes = Number.isFinite(parsed)
     ? Math.max(parsed, IDLE_RECLAIM_MIN_MINUTES)
     : IDLE_RECLAIM_DEFAULT_MINUTES
@@ -233,4 +317,43 @@ export function idleReclaimThresholdMs(stored: string): number {
 export function autoReclaimBlockedBy(pane: ReclaimCandidate, idleMinutes: number, now: number): ReclaimBlock | null {
   const minutes = Number.isFinite(idleMinutes) && idleMinutes >= 1 ? idleMinutes : 1
   return reclaimBlockedBy(pane, minutes * 60_000, now)
+}
+
+/** What the backend found below a pane's CLI (`pane.reclaim_probe`,
+ *  reclaim_guard.py): `work` is what the CLI started and is still running — a
+ *  background shell and everything under it — `alive` every live process
+ *  below it. Each lists at most ten, command lines already redacted. */
+export interface ReclaimProbe {
+  probe_ok: boolean
+  work: { pid: number; command: string }[]
+  alive: { pid: number; command: string }[]
+  work_count: number
+  alive_count: number
+}
+
+/** Lines of the screen's bottom read for the shell hint below. */
+export const RECLAIM_SCREEN_LINES = 6
+
+/** Claude Code's own word for it: "shell still running", "2 shells". */
+const LIVE_SHELLS_ON_SCREEN = /shells? still running|\b\d+\s+(?:background\s+)?shells?\b/i
+
+export function screenShowsLiveShells(tail: string): boolean {
+  return LIVE_SHELLS_ON_SCREEN.test(tail)
+}
+
+/** Why an automatic reclaim waits for another round, or null to go ahead.
+ *
+ *  The process tree decides whenever it could be read. The screen is only a
+ *  fallback for when it could not: a line like "shell still running" can stay
+ *  on screen after the shell is done, so on its own it is not proof. */
+export function liveWorkHold(probe: ReclaimProbe | null, screenTail: string): 'live-children' | 'screen-shells' | null {
+  if (probe?.probe_ok) return probe.work_count > 0 ? 'live-children' : null
+  return screenShowsLiveShells(screenTail) ? 'screen-shells' : null
+}
+
+/** "123 node perf.js; 456 zsh -c …" for a diagnostics entry. */
+export function describeProcesses(list: { pid: number; command: string }[] | undefined, total: number): string {
+  const shown = (list ?? []).map((p) => `${p.pid} ${p.command}`).join('; ')
+  const more = total > (list?.length ?? 0) ? ` (+${total - (list?.length ?? 0)} more)` : ''
+  return shown ? shown + more : 'none'
 }

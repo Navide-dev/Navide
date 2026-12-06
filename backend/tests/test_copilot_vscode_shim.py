@@ -90,8 +90,11 @@ def test_health_check_reports_no_copilot_for_the_shim(monkeypatch) -> None:
     assert [f for f in health["findings"] if f.get("agent_key") == "copilot"] == []
 
 
-def test_spawn_probe_does_not_run_the_shim(monkeypatch) -> None:
+def test_spawn_probe_does_not_run_the_shim(monkeypatch, tmp_path: Path) -> None:
     _only_shim_on_path(monkeypatch)
+    # A miss is re-checked on disk; a real copilot on this host's PATH would
+    # make it inconclusive, which the scenario does not have.
+    monkeypatch.setenv("PATH", str(tmp_path))
     probed: list[list[str]] = []
 
     def fake_probe(command):

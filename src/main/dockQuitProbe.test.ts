@@ -50,6 +50,12 @@ vi.mock('./backend', async (importOriginal) => {
     },
   }
 })
+// The extraction-directory sweep that runs once the plugin backends are down.
+const quitOrder = vi.hoisted(() => ({ events: [] as string[] }))
+vi.mock('./backend-tmpdir', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./backend-tmpdir')>()),
+  sweepExtractionDirsAfterQuit: async () => { quitOrder.events.push('sweep extraction dirs') },
+}))
 vi.mock('electron', () => {
   const app = {
     isPackaged: false,
@@ -132,6 +138,15 @@ vi.mock('electron', () => {
 })
 
 type BeforeQuit = (event: { preventDefault: () => void }) => Promise<unknown>
+
+// Every test boots its own index.ts. A quit it let through to the native quit
+// leaves real timers armed in that module instance (the 5 s quit-cancel watch,
+// the 30 s quit deadline); under load they fire during a later test and push
+// "did not quit" notices into the shared dialogState. End each quit the way
+// Electron does, with 'quit', which disarms both.
+afterEach(() => {
+  for (const [event, listener] of appListeners) if (event === 'quit') (listener as () => void)()
+})
 
 async function boot(): Promise<{ beforeQuit: BeforeQuit; appQuitting: () => boolean }> {
   await import('./index')
@@ -578,7 +593,10 @@ describe('the last window closing quits like Cmd+Q (Linux, Windows)', () => {
     it('stops the backends and exits once the deadline passes', { timeout: 60_000 }, async () => {
       const { closeLastWindow } = await bootLastWindow()
       const { frontendPluginManager } = await import('./plugins/frontendPluginManager')
-      const closeBackendPlugins = vi.spyOn(frontendPluginManager, 'closeBackendPlugins').mockResolvedValue(undefined as never)
+      quitOrder.events.length = 0
+      const closeBackendPlugins = vi.spyOn(frontendPluginManager, 'closeBackendPlugins').mockImplementation(async () => {
+        quitOrder.events.push('close plugin backends')
+      })
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         closeLastWindow()
@@ -591,8 +609,34 @@ describe('the last window closing quits like Cmd+Q (Linux, Windows)', () => {
         expect(appState.exits).toEqual([0])
         expect(backendState.events).toEqual(['quit stage saving', 'quit stage stopping'])
         expect(closeBackendPlugins).toHaveBeenCalledTimes(1)
+        // What a killed onefile child left behind is removed only after every
+        // plugin backend is down.
+        expect(quitOrder.events).toEqual(['close plugin backends', 'sweep extraction dirs'])
       } finally {
         vi.useRealTimers()
+      }
+    })
+
+    it('names what the plugin teardown is still waiting for when it runs out of time', { timeout: 60_000 }, async () => {
+      const { closeLastWindow } = await bootLastWindow()
+      const { frontendPluginManager } = await import('./plugins/frontendPluginManager')
+      vi.spyOn(frontendPluginManager, 'closeBackendPlugins').mockReturnValue(new Promise(() => {}))
+      vi.spyOn(frontendPluginManager, 'describePendingBackendClose').mockReturnValue('navide.plans view v-1 unbinding (binding)')
+      const logged: string[] = []
+      const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { logged.push(args.join(' ')) })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        closeLastWindow()
+        await vi.advanceTimersByTimeAsync(0)
+        // The stalled-quit backstop starts the teardown; the plugin step then
+        // takes its whole budget.
+        await vi.advanceTimersByTimeAsync(30_000 + 250 + 6_000 + 100)
+        expect(logged).toContainEqual(expect.stringMatching(
+          /quit-trace teardown-plugin-backends-timeout after 6000ms; still waiting for: navide\.plans view v-1 unbinding \(binding\)/,
+        ))
+      } finally {
+        vi.useRealTimers()
+        log.mockRestore()
       }
     })
 

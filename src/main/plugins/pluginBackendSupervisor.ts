@@ -27,6 +27,8 @@ import {
   type AuthenticatedInitiator,
 } from './pluginCapabilityBroker'
 import type { ExecutionPolicySnapshot } from './executionPolicy'
+import type { ExtractionDirObserver } from '../backend-tmpdir'
+import { warnMain } from '../main-log'
 import type { PluginSystemNamespace } from './pluginManifestV2'
 import type { PluginChannelAdapter } from '../../../packages/plugin-contracts/src/index'
 import type { DisclosureAgentTool, DisclosurePermissions } from '../../shared/pluginDisclosure'
@@ -337,6 +339,13 @@ export interface PluginBackendSupervisorOptions {
   healthTimeoutMs?: number
   callTimeoutMs?: number
   shutdownTimeoutMs?: number
+  /** How long a child may take to exit on its own after its stdin closes,
+   * before it is killed (default shutdownTimeoutMs). A onefile bootloader
+   * removes its extraction directory only when it is not killed. */
+  gracefulExitMs?: number
+  /** Called right before each child spawn; the observer hears that child's
+   * first health reply and its exit. */
+  onChildSpawn?: () => ExtractionDirObserver
   drainTimeoutMs?: number
   /** Timeout for one child-to-Host Bridge operation; watches are unbounded. */
   bridgeTimeoutMs?: number
@@ -438,6 +447,7 @@ interface ChildGeneration {
   acceptsArgumentChunks: boolean
   resolveExit?: () => void
   terminationTask?: Promise<void>
+  spawnObserver?: ExtractionDirObserver
   listeners: {
     stdout: (chunk: Buffer | string) => void
     stderr: (chunk: Buffer | string) => void
@@ -1149,6 +1159,14 @@ function takeSpawnTurn(): Promise<void> {
   return turn
 }
 
+function notifyObserver(call: () => void): void {
+  try {
+    call()
+  } catch {
+    // Temp-directory bookkeeping must not change the child's lifecycle.
+  }
+}
+
 function waitForExit(exitPromise: Promise<void>, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     let settled = false
@@ -1215,6 +1233,8 @@ export class PluginBackendSupervisor {
   private readonly healthTimeoutMs: number
   private readonly callTimeoutMs: number
   private readonly shutdownTimeoutMs: number
+  private readonly gracefulExitMs: number
+  private readonly onChildSpawn?: () => ExtractionDirObserver
   private readonly drainTimeoutMs: number
   private readonly bridgeTimeoutMs: number
   private readonly maxFrameBytes: number
@@ -1305,6 +1325,8 @@ export class PluginBackendSupervisor {
     this.healthTimeoutMs = options.healthTimeoutMs ?? 30_000
     this.callTimeoutMs = options.callTimeoutMs ?? 30_000
     this.shutdownTimeoutMs = options.shutdownTimeoutMs ?? 250
+    this.gracefulExitMs = options.gracefulExitMs ?? this.shutdownTimeoutMs
+    this.onChildSpawn = options.onChildSpawn
     this.drainTimeoutMs = options.drainTimeoutMs ?? this.shutdownTimeoutMs
     this.bridgeTimeoutMs = options.bridgeTimeoutMs ?? this.callTimeoutMs
     this.maxFrameBytes = options.maxFrameBytes ?? 1_048_576
@@ -1327,6 +1349,7 @@ export class PluginBackendSupervisor {
       !isPositiveFiniteNumber(this.healthTimeoutMs) ||
       !isAllowedBackendTimeout(this.callTimeoutMs) ||
       !isPositiveFiniteNumber(this.shutdownTimeoutMs) ||
+      !isPositiveFiniteNumber(this.gracefulExitMs) ||
       !isAllowedBackendTimeout(this.drainTimeoutMs) ||
       !isAllowedBackendTimeout(this.bridgeTimeoutMs) ||
       !isPositiveFiniteNumber(this.maxFrameBytes)
@@ -1894,6 +1917,7 @@ export class PluginBackendSupervisor {
       }
       if (this.currentGeneration) {
         this.currentGeneration.acceptsArgumentChunks = response.kind === 'success' && response.argumentChunks === true
+        notifyObserver(() => this.currentGeneration?.spawnObserver?.started())
       }
       this.health = health
       this.state = 'ready'
@@ -1964,12 +1988,28 @@ export class PluginBackendSupervisor {
       env: { ...this.environment },
     }
     let child: ChildProcessWithoutNullStreams
+    let spawnObserver: ExtractionDirObserver | undefined
+    try {
+      spawnObserver = this.onChildSpawn?.()
+    } catch {
+      // Temp-directory bookkeeping must not keep a child from starting.
+    }
     try {
       child = this.spawnProcess(this.activation.entryFile, options)
     } catch (cause) {
+      notifyObserver(() => spawnObserver?.exited())
       this.emitDiagnostic(cause)
       this.failProcess(undefined, 'BACKEND_UNAVAILABLE', false, cause)
       throw new BackendPluginError('BACKEND_UNAVAILABLE', undefined, { cause })
+    }
+    if (spawnObserver) {
+      const observer = spawnObserver
+      // Its own listeners: disposeGeneration removes the generation's, and a
+      // child killed after that still has to report its exit here.
+      child?.once?.('exit', () => notifyObserver(() => observer.exited()))
+      child?.once?.('error', () => {
+        if (child.pid === undefined) notifyObserver(() => observer.exited())
+      })
     }
     if (!child?.stdin || !child.stdout || !child.stderr) {
       const cause = new Error('Child process spawned without stdio streams')
@@ -2004,6 +2044,7 @@ export class PluginBackendSupervisor {
         resolveExit = resolve
       }),
       resolveExit: undefined,
+      spawnObserver,
       listeners: undefined as never,
     }
     generation.resolveExit = resolveExit
@@ -2376,8 +2417,12 @@ export class PluginBackendSupervisor {
       controller,
     }
     // A filesystem watch and a backend WebSocket (C2) live until cancelled or
-    // closed; every other request has the bridge timeout.
-    if (request.operation !== 'watch' && !(request.port === 'network' && request.operation === 'websocket_open')) {
+    // closed, and a backend fetch keeps its own `timeoutMs` (the user's
+    // limit, plan_054cc6 B11); every other request has the bridge timeout.
+    if (
+      request.operation !== 'watch' &&
+      !(request.port === 'network' && (request.operation === 'websocket_open' || request.operation === 'fetch'))
+    ) {
       pending.timeoutTimer = setTimeout(
         () => this.timeoutBridgeRequest(request.id),
         this.bridgeTimeoutMs,
@@ -3201,6 +3246,12 @@ export class PluginBackendSupervisor {
     if (generation.exited) return Promise.resolve()
     if (generation.terminationTask && !force) return generation.terminationTask
     const child = generation.child
+    const startedAt = Date.now()
+    // A onefile child that is killed cannot remove its own extraction
+    // directory, so every escalation is worth a line in main.log.
+    const logEscalation = (step: string): void => {
+      warnMain(`[plugin-backend] ${this.activation.pluginId} pid=${child.pid ?? '?'} still running ${Date.now() - startedAt}ms after ${force ? 'a forced stop' : 'its stdin closed'}; ${step}`)
+    }
     const task = (async (): Promise<void> => {
       if (force) {
         generation.outputQueue = []
@@ -3225,13 +3276,15 @@ export class PluginBackendSupervisor {
           /* already closed */
         }
       }
-      if (await waitForExit(generation.exitPromise, this.shutdownTimeoutMs)) return
+      if (await waitForExit(generation.exitPromise, force ? this.shutdownTimeoutMs : this.gracefulExitMs)) return
+      logEscalation('sending SIGTERM')
       try {
         child.kill('SIGTERM')
       } catch {
         /* already gone */
       }
       if (await waitForExit(generation.exitPromise, this.shutdownTimeoutMs)) return
+      logEscalation('sending SIGKILL')
       try {
         child.kill('SIGKILL')
       } catch {

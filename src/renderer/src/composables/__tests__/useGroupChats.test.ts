@@ -80,8 +80,10 @@ describe('groupChat helpers', () => {
   })
 
   it('reports usage as a 0..1 ratio', () => {
-    expect(budgetRatio({ used_last_hour: 40_000, budget_per_hour: 50_000 })).toBe(0.8)
-    expect(budgetRatio({ used_last_hour: 90_000, budget_per_hour: 50_000 })).toBe(1)
+    expect(budgetRatio({ used_last_hour: 40_000, budget_effective: 50_000 })).toBe(0.8)
+    expect(budgetRatio({ used_last_hour: 90_000, budget_effective: 50_000 })).toBe(1)
+    // No budget: the meter stays empty however much was used.
+    expect(budgetRatio({ used_last_hour: 9_000_000, budget_effective: 0 })).toBe(0)
   })
 
   it('keeps a refused save-as-plan reason so the panel can word it', async () => {

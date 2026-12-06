@@ -414,7 +414,6 @@
     "hold-busy": "La cible n’est pas prête à recevoir",
     "hold-paused": "La remise est suspendue",
     "hold-behind": "En attente (messages devant : {n})",
-    "hold-queue-full": "File pleine — en attente dans la file de réserve, messages avant : {n}",
     "hold-gone": "Le pane cible n’existe plus",
     "hold-not-ready": "Le pane cible n’est pas en cours d’exécution",
     "hold-starting": "Le pane cible est encore en train de démarrer",
@@ -432,6 +431,9 @@
     "reason-self-send": "Un pane ne peut pas s’envoyer de message à lui-même",
     "reason-rate-limit": "Limite de débit : au plus {max} messages toutes les {seconds} s entre les deux mêmes panes",
     "reason-queue-full": "La cible a déjà {cap} messages en attente",
+    "reason-loop-paused": "En pause, car ces deux panes s’envoyaient sans cesse les mêmes messages. Les répétitions sont retenues {minutes} min et tout message nouveau passe",
+    "loop-paused-title": "Boucle de messages en pause",
+    "loop-paused-body": "{a} et {b} s’envoyaient sans cesse les mêmes messages. Les répétitions entre eux sont retenues {minutes} min.",
     "reason-pane-closed": "Le pane cible a été fermé avant la remise",
     "reason-dropped": "Retiré du journal avant d’avoir pu être remis",
     "reason-inject-failed": "Échec de l’injection : la CLI cible n’a jamais affiché le message",
@@ -624,6 +626,11 @@
       "clipboard-send-failed": "Seule une partie du collage a atteint {pane} – le reste s’est perdu en chemin",
       "clipboard-send-failed-all": "Le collage n’a jamais atteint {pane} – {chars} caractères se sont perdus en chemin",
       "open-file-failed": "Impossible d’ouvrir {file} – l’éditeur n’a pas répondu",
+      "unofficial-cli": "Le {cli} du volet {pane} n’est pas la version officielle et risque de ne pas fonctionner correctement.",
+      "startup-not-found": "{cli} est introuvable. Vérifiez qu’il est bien installé.",
+      "startup-busy": "Le système est surchargé et la vérification de démarrage de {cli} a pris trop de temps. Réessayez dans un instant.",
+      "startup-exited": "{cli} s’est arrêté juste après son démarrage (code {code}).",
+      "startup-signaled": "{cli} a été arrêté juste après son démarrage (signal {signal}).",
       "idle-reclaimed": "{count} pane CLI inactif libéré pour récupérer de la mémoire – cliquez sur la carte « Cliquer pour reprendre » dans le pane pour le faire revenir | {count} panes CLI inactifs libérés pour récupérer de la mémoire – cliquez sur la carte « Cliquer pour reprendre » dans un pane pour le faire revenir",
       "click-to-resume": "Cliquer pour reprendre",
       "interrupted-at-launch": "Actif au redémarrage",
@@ -724,6 +731,8 @@
       "mcp-never-connected-badge": "⚠ Outils non connectés",
       "mcp-never-connected-tooltip": "La CLI de ce panneau tourne depuis 3 minutes et ses outils Navide ne se sont jamais connectés — cliquez pour reconnecter quand il est inactif",
       "mcp-never-connected-title": "Outils Navide non connectés : {name}",
+      "queued-messages": "{n} en attente",
+      "queued-messages-title": "Messages en attente de remise à ce pane",
       "mcp-never-connected-body": "Le panneau « {name} » est ouvert depuis 3 minutes et ses outils Navide ne se sont jamais connectés.",
       "mcp-disconnected-title": "Outils Navide déconnectés : {name}",
       "mcp-disconnected-body": "Le panneau « {name} » a perdu sa connexion aux outils Navide. Navide le reconnecte automatiquement. S’il ne revient pas, appuyez sur Reconnecter.",
@@ -1106,12 +1115,12 @@
     "archive": {
       "hint": "Compresse les journaux de session de Claude Code dans lesquels rien n’a été écrit depuis un moment, et les envoie si vous le souhaitez dans votre propre bucket S3. Tout est désactivé ici tant que vous ne l’activez pas.",
       "compress": "Compresser les journaux de session inactifs",
-      "compress-hint": "Une fois par jour, chaque journal de session de Claude Code inactif depuis le nombre de jours choisi reçoit une copie .zst à côté de lui, et Navide vérifie que cette copie se décompresse en octets identiques. Les sessions utilisées par un volet ouvert ne sont pas touchées.",
+      "compress-hint": "Une fois par jour, chaque journal de session de Claude Code inactif depuis le nombre de jours choisi reçoit une copie compressée à côté de lui, et Navide vérifie que cette copie restitue exactement l’original. Les sessions utilisées par un volet ouvert ne sont pas touchées.",
       "idle-days": "Jours sans écriture avant la compression",
-      "remove-originals": "Supprimer l’original une fois le .zst vérifié",
-      "remove-originals-hint": "Libère de l’espace disque. Un journal supprimé ne peut plus être repris dans Claude Code ni lu par le panneau Token, mais le .zst en garde chaque octet. Désactivé, les deux fichiers sont conservés.",
+      "remove-originals": "Supprimer l’original une fois la copie compressée vérifiée",
+      "remove-originals-hint": "Libère de l’espace disque. Un journal supprimé ne peut plus être repris dans Claude Code ni lu par le panneau Token, mais la copie compressée en garde chaque octet. Désactivé, les deux fichiers sont conservés.",
       "upload": "Envoyer les archives dans votre propre bucket S3",
-      "upload-hint": "Envoie chaque .zst dans votre propre bucket, sous le préfixe ci-dessous, chiffré par S3. Les identifiants viennent de la chaîne standard d’AWS (variables d’environnement, un profil ~/.aws ou SSO). Navide ne stocke jamais de clé AWS.",
+      "upload-hint": "Envoie chaque copie compressée dans votre propre bucket, sous le préfixe ci-dessous, chiffrée par S3. Les identifiants viennent de la chaîne standard d’AWS (variables d’environnement, un profil ~/.aws ou SSO). Navide ne stocke jamais de clé AWS.",
       "upload-after-days": "Jours avant l’envoi d’une archive",
       "bucket": "Bucket S3",
       "prefix": "Préfixe des clés",
@@ -1120,20 +1129,20 @@
       "save-failed": "Impossible d’enregistrer les réglages d’archive"
     },
     "limits": {
-      "hint": "Limites facultatives qui empêchent Navide et les agents qu’il exécute de surcharger cette machine. Chacune est désactivée, ou conserve le comportement précédent de Navide, tant que vous ne la modifiez pas.",
+      "hint": "Limites facultatives qui empêchent Navide et les agents qu’il exécute de surcharger cet ordinateur. Rien ne change tant que vous n’en modifiez pas une.",
       "test-workers": "Limiter les workers de test dans les nouveaux panes",
-      "test-workers-hint": "Les nouveaux panes reçoivent NAVIDE_TEST_MAX_WORKERS. Les repos qui la lisent (c’est le cas de la configuration vitest de ce repo) lancent les tests avec au plus ce nombre de workers, afin que plusieurs panes qui testent en même temps ne saturent pas le processeur. Les panes déjà ouverts conservent leur environnement.",
+      "test-workers-hint": "Les tests lancés dans les nouveaux panes utilisent au plus ce nombre de workers, afin que plusieurs panes qui testent en même temps ne saturent pas le processeur. S’applique aux projets dont la configuration de tests respecte cette limite. Les panes déjà ouverts ne sont pas concernés.",
       "test-workers-value": "Nombre maximal de workers par exécution de tests",
       "evolve-reclaim": "Libérer les panes d’auto-évolution qui dépassent leur délai",
       "evolve-reclaim-hint": "Quand une exécution d’auto-évolution dépasse son délai sans rendre compte, son pane est libéré (transformé en carte que vous pouvez reprendre d’un clic, jamais fermé) une fois inactif et ce délai écoulé. Désactivez cette option pour laisser ces panes tourner, comme avant.",
       "evolve-reclaim-value": "Minutes après le dépassement du délai",
       "stuck-child": "Signaler aux volets les processus bloqués",
-      "stuck-child-hint": "Quand un processus lancé par un volet d'agent (un serveur de développement, un script de navigateur, des tests) ne progresse pas en CPU pendant cette durée, Navide prévient ce volet une fois, avec le PID, pour qu'il l'arrête avec le PID qu'il a noté. Navide n'arrête jamais le processus lui-même. Les serveurs en écoute et les auxiliaires du CLI sont exclus.",
+      "stuck-child-hint": "Quand un processus lancé par un volet d'agent (un serveur de développement, un script de navigateur, des tests) ne progresse pas pendant cette durée, Navide prévient ce volet une fois pour que l'agent l'arrête. Navide n'arrête jamais le processus lui-même. Les serveurs en attente de connexions et les auxiliaires du CLI sont exclus.",
       "stuck-child-value": "Minutes sans progression",
       "defer-heavy-jobs": "Reporter les tâches planifiées lourdes quand la mémoire est critique",
-      "defer-heavy-jobs-hint": "Les tâches planifiées marquées lourdes (policy.heavy) attendent tant que la mémoire est critique, puis s'exécutent l'une après l'autre, dans l'ordre, au retour à la normale. Rien n'est annulé ni abandonné. Les tâches lancées à la main et celles non marquées n'attendent jamais.",
+      "defer-heavy-jobs-hint": "Les tâches planifiées marquées lourdes attendent tant que la mémoire est critique, puis s'exécutent l'une après l'autre, dans l'ordre, au retour à la normale. Rien n'est annulé ni abandonné. Les tâches lancées à la main et celles non marquées n'attendent jamais.",
       "detached": "Suivre les serveurs laissés par les panes fermés",
-      "detached-hint": "Les nouveaux panes reçoivent une variable inerte NAVIDE_PANE_MARK. Un serveur de développement lancé en arrière-plan par un agent en hérite, ce qui permet de le lister ici une fois son pane disparu. Rien n’est arrêté tant que vous ne cliquez pas sur « Arrêter ».",
+      "detached-hint": "Un serveur de développement lancé en arrière-plan par un agent depuis un nouveau pane peut être listé ici une fois ce pane fermé. Rien n’est arrêté tant que vous ne cliquez pas sur « Arrêter ».",
       "detached-find": "Rechercher les serveurs restants",
       "detached-empty": "Aucun serveur laissé par des panes fermés.",
       "detached-stop": "Arrêter",
@@ -1143,21 +1152,41 @@
       "focused-reclaim-hint": "La libération des panes inactifs (ci-dessus) ne touche jamais le pane actif de chaque fenêtre ; ce pane garde donc sa CLI en marche aussi longtemps qu’il reste ouvert. Avec cette option, un pane actif dans lequel personne n’a tapé et qui n’a reçu aucune sortie pendant cette durée est lui aussi libéré – transformé en carte que vous pouvez reprendre d’un clic, jamais fermé. Un pane qui attend une réponse ou contient du texte non envoyé est conservé.",
       "focused-reclaim-value": "Heures sans activité",
       "spotlight": "Indexation Spotlight",
-      "spotlight-hint": "Spotlight ignore déjà node_modules et les dossiers cachés de Navide, mais indexe les sorties de build (dist, out, build) et les worktrees supplémentaires de vos repos, ce qui peut l’occuper pendant que les agents compilent et testent. Navide ne modifie pas cela pour vous : ajoutez vous-même ces dossiers à la liste de confidentialité de la recherche Spotlight.",
+      "spotlight-hint": "Spotlight indexe les sorties de build (dist, out, build) et les worktrees supplémentaires de vos repos, ce qui peut l’occuper pendant que les agents compilent et testent. Navide ne modifie pas cela pour vous : ajoutez vous-même ces dossiers à la liste de confidentialité de la recherche Spotlight.",
       "spotlight-open": "Ouvrir les réglages de Spotlight",
+      "auto-reclaim": "Libérer automatiquement les volets inactifs",
+      "auto-reclaim-hint": "Désactivé, aucun volet n’est libéré de lui-même, quelle que soit la durée d’inactivité ou le manque de mémoire. Vous pouvez toujours libérer à la main. Le volet actif, un volet qui attend votre réponse et un volet planifié sont toujours conservés.",
       "memory-reclaim": "Récupérer les volets inactifs quand la mémoire manque",
       "memory-reclaim-hint": "Quand la mémoire reste tendue pendant 2 minutes, ou que plus de CLI tournent que la limite ci-dessous, Navide récupère les volets terminés restés inactifs le plus longtemps — chacun devient une carte que vous reprenez d'un clic, jamais fermée. Un volet qui travaille, attend votre réponse, a le focus, exécute une boucle ou une planification, ou contient du texte non envoyé ou des messages en attente est toujours conservé.",
       "memory-reclaim-idle": "Inactif depuis au moins (minutes)",
       "memory-reclaim-max": "Nombre maximal de CLI en même temps",
       "resource-monitor": "Surveillance de la pression mémoire",
-      "resource-monitor-hint": "Lit toutes les 15 secondes la pression mémoire, le swap, la charge et la mémoire compressée de cet ordinateur et affiche Normale / Alerte / Critique dans la barre d’état. Lecture seule : rien n’est jamais arrêté ni récupéré.",
+      "resource-monitor-hint": "Affiche la pression mémoire de cet ordinateur en Normale / Alerte / Critique dans la barre d’état. Simple indicateur : rien n’est jamais arrêté ni récupéré.",
       "resource-snapshot": "Instantané de diagnostic en cas critique",
-      "resource-snapshot-hint": "Quand la mémoire passe à Critique, écrit un instantané dans diagnostics/ du dossier de données de l’app (les 30 premiers processus, le panneau de chacun, le swap, la charge, la file du planificateur ; ni texte de message ni secret). Les 10 plus récents sont conservés.",
+      "resource-snapshot-hint": "Quand la mémoire passe à Critique, enregistre un instantané de diagnostic dans le dossier de données de Navide : les processus qui utilisent le plus de mémoire et le pane de chacun. Ni texte de message ni secret. Les 10 plus récents sont conservés.",
       "resource-alerts": "Alerte Telegram en cas critique",
-      "resource-alerts-hint": "Quand la mémoire passe à Critique, le bot principal vous indique la mémoire disponible, le swap et les 5 panneaux qui en utilisent le plus, avec un bouton « Récupérer les panneaux inactifs » qui n’agit que si vous appuyez dessus. Au plus une alerte toutes les 30 minutes."
+      "resource-alerts-hint": "Quand la mémoire passe à Critique, le bot principal vous indique la mémoire disponible, le swap et les 5 panneaux qui en utilisent le plus, avec un bouton « Récupérer les panneaux inactifs » qui n’agit que si vous appuyez dessus. Au plus une alerte toutes les 30 minutes.",
+      "disk-free": "Alerte d’espace disque faible (Go)",
+      "disk-free-hint": "Quand le disque d’un espace de travail ou du dossier temporaire a moins d’espace libre que cette valeur, le bot principal vous prévient et indique les dossiers temporaires qui ont le plus grossi récemment. Il ne fait que prévenir : rien n’est supprimé et aucun travail n’est mis en pause. Une alerte par disque toutes les 6 heures au plus.",
+      "disk-free-off": "Pas d’alerte",
+      "file-tree-batch": "Arborescence : éléments par lot",
+      "file-tree-batch-hint": "Un dossier comportant beaucoup d’éléments en charge ce nombre à la fois. Chargez la suite en fin de liste ou faites défiler jusqu’en bas. « Sans limite » charge tout le dossier d’un coup.",
+      "arena-max": "Nombre maximal de modèles comparés",
+      "arena-max-hint": "Nombre de modèles qu’une comparaison ou une question commune peut inclure. Chaque modèle ouvre son propre volet.",
+      "plugins-hint": "Ce que les plugins Navide peuvent utiliser. Quand la mémoire manque, les pages web de plugin Navide que personne n’utilise ni ne regarde sont fermées.",
+      "plugin-web-views": "Pages web par plugin Navide",
+      "plugin-web-views-shown": "Pages web affichées en même temps par plugin Navide",
+      "plugin-upload-files": "Fichiers par envoi d’un plugin Navide",
+      "plugin-upload-size": "Taille d’un envoi d’un plugin Navide (Mo)",
+      "plugin-backend-restarts": "Redémarrages du backend d’un plugin Navide qui plante (par 10 minutes)",
+      "plugin-backend-restarts-hint": "Chaque redémarrage attend plus longtemps que le précédent, 5 minutes au plus. Si un plugin Navide plante sans cesse, Navide vous prévient.",
+      "plugin-network-response": "Taille des téléchargements d’un plugin Navide (Mo)",
+      "plugin-network-timeout": "Attente des requêtes d’un plugin Navide (secondes)",
+      "plugin-network-requests": "Requêtes simultanées d’un plugin Navide",
+      "plugin-network-sockets": "Connexions en direct simultanées d’un plugin Navide"
     },
     "search": {
-      "placeholder": "Rechercher dans les paramètres…",
+      "placeholder": "Rechercher un paramètre…",
       "item": {
         "cliExtensions": {
           "title": "Extensions",
@@ -1364,12 +1393,23 @@
           "title": "Exécutions quotidiennes du planificateur",
           "summary": "Combien de fois par jour s’exécutent les tâches planifiées et celles des agents"
         },
+        "general-message-log-retention": {
+          "title": "Conservation de l’historique des messages",
+          "summary": "Durée de conservation des messages entre panes"
+        },
         "local-accounts": {
           "title": "Comptes locaux",
           "summary": "Comptes CLI, Git, bots de discussion, clés des plugins Navide et des webhooks de cet ordinateur dans une liste : état et emplacement. Les clés ne vont jamais dans le cloud."
+        },
+        "general-pipeline-limits": {
+          "title": "Limites des pipelines",
+          "summary": "Boucles, relances, attente entre relances et imbrication des sous-pipelines"
         }
       },
-      "no-results": "Aucun paramètre correspondant"
+      "no-results": "Aucun paramètre correspondant",
+      "group-settings": "Paramètres ({n})",
+      "group-pages": "Rubriques ({n})",
+      "path-label": "Emplacement"
     },
     "management": {
       "title": "Gestion des paramètres",
@@ -2214,6 +2254,8 @@
       "confirm-close-workspace-hint": "Demander avant que la barre latérale ferme un espace de travail et arrête ses panes CLI.",
       "idle-reclaim": "Libérer les CLI inactives",
       "idle-reclaim-hint": "Arrête les CLI inactives pour libérer de la mémoire et laisse chaque pane en espace réservé à reprendre d’un clic (jamais le pane actif, un pane qui attend votre réponse ou un pane avec du texte non envoyé).",
+      "idle-reclaim-moved": "Se règle sous « Libérer automatiquement les volets inactifs » dans Limites de ressources.",
+      "idle-reclaim-open": "Ouvrir le réglage",
       "idle-reclaim-after": "Libérer après",
       "idle-reclaim-after-hint": "Durée pendant laquelle un pane doit rester sans sortie d’agent ni frappe au clavier avant d’être libéré.",
       "idle-reclaim-15m": "15 minutes",
@@ -2309,7 +2351,14 @@
       "delete-confirm-title": "Supprimer le rôle « {label} » ?",
       "cannot-undo": "Cette action est irréversible.",
       "reset-confirm-title": "Rétablir tous les rôles par défaut ?",
-      "reset-confirm-body": "Tous les rôles personnalisés seront supprimés. Cette action est irréversible."
+      "reset-confirm-body": "Tous les rôles personnalisés seront supprimés. Cette action est irréversible.",
+      "default-label": {
+        "pm": "Chef de produit",
+        "backend": "Ingénieur backend",
+        "frontend": "Ingénieur frontend",
+        "mobile": "Ingénieur d’applications mobiles",
+        "qa": "Ingénieur QA / tests"
+      }
     },
     "tab": {
       "roles": "🎭 Rôles",
@@ -2431,7 +2480,7 @@
           "title": "Vue d’ensemble des paramètres",
           "p1": "La fenêtre des réglages s’ouvre avec <kbd class=\"syh-kbd\">{settingsKey}</kbd> ; le bouton en forme d’engrenage dans la barre de titre mène au même endroit. La barre latérale gauche est divisée en {groupCount} groupes, soit <strong>{tabCount} onglets</strong> au total.",
           "h1": "Le champ de recherche",
-          "p2": "Sous l’en-tête de la barre latérale se trouve un champ de recherche dont le texte indicatif est <code>Rechercher dans les paramètres…</code>. Il recherche dans les titres des paramètres, leur section et leurs mots-clés <strong>dans tous les onglets</strong> (dans la langue actuelle de l’interface et avec les mots-clés indexés), et affiche au plus 8 résultats ; cliquer sur l’un d’eux ouvre l’onglet correspondant et fait défiler jusqu’à la section (à une exception près : « Stockage » ferme les paramètres et ouvre directement le Resource Manager). Sans résultat, il affiche <code>Aucun paramètre correspondant</code>. <kbd class=\"syh-kbd\">Esc</kbd> le vide.",
+          "p2": "Sous l’en-tête de la barre latérale se trouve un champ de recherche dont le texte indicatif est <code>Rechercher un paramètre…</code>. Il recherche dans les titres des paramètres, leur section et leurs mots-clés <strong>dans tous les onglets</strong> (dans la langue actuelle de l’interface et avec les mots-clés indexés), et affiche au plus 8 résultats ; cliquer sur l’un d’eux ouvre l’onglet correspondant et fait défiler jusqu’à la section (à une exception près : « Stockage » ferme les paramètres et ouvre directement le Resource Manager). Sans résultat, il affiche <code>Aucun paramètre correspondant</code>. <kbd class=\"syh-kbd\">Esc</kbd> le vide.",
           "callout": {
             "title": "L’index de recherche n’est pas exhaustif",
             "text": "L’index est une liste tenue à la main, et <strong>les onglets {agents}, {layout}, {notifications}, {security} et {channels} n’y ont aucune entrée</strong> : rien de ce qu’ils contiennent n’est donc trouvable, il faut les ouvrir vous-même. Une entrée CLI Agents ouvre directement le panneau de réglages d’une CLI (voir la rubrique « Agents CLI et comptes »)."
@@ -2982,7 +3031,7 @@
             }
           },
           "p2": "Le niveau système est en lecture seule, car y toucher nécessite les droits root, que Navide ne demande jamais ; le backend le bloque aussi, pas seulement l’interface. Les daemons, en particulier, ne peuvent généralement afficher leur état que sous la forme <code>État inconnu (nécessite root)</code>. Chaque ligne se déplie pour afficher Planification / Commande / Ligne brute, ou Libellé / Portée / Chemin du plist / Dernier code de sortie / État. Supprimer se trouve dans le menu ⋯ de chaque ligne ; supprimer un LaunchAgent <strong>le décharge et efface définitivement son plist</strong>, après confirmation.",
-          "note2": "Pour les lignes crontab et launchd, il n’y a <strong>ni « exécuter maintenant » ni « afficher dans le Finder »</strong>, seulement désactiver/activer et supprimer. Les tâches propres à Navide (créées dans Navide, ou par un agent avec <code>scheduler_upsert</code>) offrent davantage : un interrupteur, <em>{runNow}</em>, et leur nom ouvre <em>{edit}</em>, où se trouve aussi <em>{remove}</em>. Une tâche en échec affiche <em>{repair}</em>, une tâche dont le pane créateur est fermé propose <em>{adopt}</em>, la tâche périodique d’un agent sur le point de se désactiver propose <em>{keep}</em>, et une tâche dont le pane cible a disparu propose <em>{retarget}</em>. Les tâches marquées <em>{systemTag}</em> (auto-évolution) sont verrouillées. Au-dessus de la liste figurent <em>{rescan}</em> et l’heure de la dernière analyse.",
+          "note2": "Pour les lignes crontab et launchd, il n’y a <strong>ni « exécuter maintenant » ni « afficher dans le Finder »</strong>, seulement désactiver/activer et supprimer. Les tâches propres à Navide (créées dans Navide, ou par un agent avec <code>scheduler_upsert</code>) offrent davantage : un interrupteur, <em>{runNow}</em>, et leur nom ouvre <em>{edit}</em>, où se trouve aussi <em>{remove}</em>. Une tâche en échec affiche <em>{repair}</em>, une tâche dont le pane créateur est fermé propose <em>{adopt}</em>, et une tâche dont le pane cible a disparu propose <em>{retarget}</em>. Les tâches marquées <em>{systemTag}</em> (auto-évolution) sont verrouillées. Au-dessus de la liste figurent <em>{rescan}</em> et l’heure de la dernière analyse.",
           "h4": "Les autres fenêtres ouvertes depuis l’interface",
           "otherTable": {
             "window": "Fenêtre",
@@ -4581,10 +4630,10 @@
               "cause": "La cible mène une longue tâche et n’est pas encore inactive",
               "fix": "Normal – attendez qu’il ait fini. Au bout de 2 minutes, l’expéditeur est prévenu que le message est toujours retenu, et vous pouvez le retirer depuis le panneau avec « Retirer » ; seul un message vers une autre fenêtre est marqué en échec, après 30 minutes."
             },
-            "rateLimit": {
-              "symptom": "Le panneau indique « Limite de débit : 5 messages au plus par 60 s entre les deux mêmes panes »",
-              "cause": "Plus de 5 messages pour une même paire source → cible en 60 secondes",
-              "fix": "En général, deux agents pris dans une boucle inutile – allez voir de quoi ils parlent"
+            "loopPaused": {
+              "symptom": "Un message entre deux panes échoue, car ils s’envoyaient sans cesse les mêmes messages",
+              "cause": "Les deux panes se sont répondu avec le même texte plusieurs fois de suite",
+              "fix": "En général, deux agents pris dans une boucle inutile – allez voir de quoi ils parlent. Tout message nouveau passe, et la pause se lève d’elle-même après 10 minutes"
             },
             "paused": {
               "symptom": "Rien ne bouge dans le panneau des messages",
@@ -7374,7 +7423,9 @@
       "experimental": "Fonctions expérimentales",
       "theme": "Thème",
       "other": "Autres",
-      "scheduler": "Planificateur"
+      "scheduler": "Planificateur",
+      "message-log": "Historique des messages",
+      "pipelines": "Limites des pipelines"
     },
     "p2p": {
       "title": "Connexion",
@@ -7638,7 +7689,7 @@
       "title": "Agents CLI",
       "hint": "Activer et réordonner les agents CLI du menu des nouveaux panes. Ouvrez une carte pour gérer l’agent correspondant. Au moins un doit rester activé.",
       "acp-title": "ACP (expérimental)",
-      "acp-hint": "Exécute les agents via l’Agent Client Protocol, Navide dessinant la conversation à la place de l’écran propre à la CLI. Ajoute « Claude Code (ACP) » au menu ＋, qui nécessite l’adaptateur Claude Code ACP (installé à la première utilisation). Expérimental. L’agent demande les autorisations dans son pane, n’a pas encore les outils MCP de Navide, et un pane ACP n’est pas restauré après un redémarrage.",
+      "acp-hint": "Exécute les agents via l’Agent Client Protocol, Navide dessinant la conversation à la place de l’écran propre à la CLI. Ajoute « Claude Code (ACP) » au menu ＋, qui nécessite l’adaptateur Claude Code ACP (installé à la première utilisation). Expérimental. L’agent demande les autorisations dans son pane, ne peut pas utiliser les outils Navide, et un pane ACP n’est pas restauré après un redémarrage.",
       "acp-toggle": "Proposer les agents ACP dans le menu ＋",
       "drag-hint": "Faire glisser pour réordonner",
       "search": "Rechercher un agent…",
@@ -7707,6 +7758,11 @@
       "command-placeholder": "Laisser vide pour utiliser la valeur par défaut",
       "command-shadows-model": "Avec une commande de lancement, vous écrivez toute la ligne vous-même ; Navide n’y ajoute donc plus rien : le modèle et l’effort ci-dessus, l’option de contournement des autorisations et tout argument propre au pane sont omis. Videz ce champ pour les retrouver.",
       "command-shadows-resume": "Elle ne s’applique en outre qu’à un NOUVEAU pane. La reconstruction d’un pane, ou sa restauration après un redémarrage, doit recréer la commande de reprise selon la syntaxe propre au fournisseur – ces panes démarrent donc avec la commande par défaut, pas avec celle-ci. Navide ne peut pas fusionner les deux : il n’a aucun moyen de savoir où placer un identifiant dans une ligne que vous avez écrite.",
+      "effective-label": "Commande exécutée",
+      "effective-copy": "Copier",
+      "effective-copied": "Copié",
+      "effective-hint": "L’indicateur de contournement suit « {permission} » plus bas. Une commande de lancement saisie au-dessus remplace cette ligne.",
+      "effective-hint-custom": "Votre commande de lancement, exécutée telle quelle.",
       "env-title": "Variables d’environnement",
       "env-col-name": "Variable",
       "env-col-value": "Valeur",
@@ -7716,7 +7772,7 @@
       "env-value-placeholder": "Valeur",
       "env-reserved-chip": "Non transmise",
       "env-reserved-warn": "Navide gère lui-même cette variable ; une valeur définie ici n’atteint donc jamais la CLI. Vous pouvez tout de même l’enregistrer – elle prendra effet le jour où Navide cessera de la gérer.",
-      "reserved-note": "Variables gérées par Navide lui-même et non transmises : {list}",
+      "reserved-summary": "{n} variables gérées par Navide, non transmises à la CLI",
       "restart-note": "Tout cela est figé dans un pane à son démarrage. Toute modification ici concerne les panes lancés ensuite ; un pane déjà en cours conserve ce avec quoi il a démarré jusqu’à ce qu’il soit reconstruit ou restauré."
     },
     "cliPermission": {
@@ -8119,15 +8175,26 @@
       "all-off-restart": "Un pane déjà en cours garde le canal avec lequel il a démarré jusqu’à son redémarrage."
     },
     "scheduler": {
-      "hint": "Combien de fois par jour les tâches planifiées s’exécutent. Les valeurs par défaut sont celles que Navide a toujours utilisées.",
+      "hint": "Le nombre d’exécutions des tâches planifiées et leur intervalle.",
       "per-job": "Exécutions par jour et par tâche",
       "per-job-hint": "Pour les tâches qui ne fixent pas leur propre nombre quotidien.",
       "agent-job": "Exécutions par jour par tâche d’agent",
       "agent-job-hint": "Le nombre maximal d’exécutions par jour d’une tâche créée par un agent.",
-      "agent-total": "Exécutions par jour pour l’ensemble des tâches d’agents",
-      "agent-total-hint": "Toutes les tâches créées par des agents, additionnées. Une exécution dont la CLI cible n’a plus de quota reste ignorée.",
+      "agent-min-every": "Intervalle minimal des tâches d’agent",
+      "agent-min-every-hint": "Une tâche créée par un agent ne se répète pas plus souvent que cela.",
+      "max-every": "Intervalle maximal",
+      "max-every-hint": "La durée maximale entre deux exécutions d’une tâche répétée.",
       "no-cap": "Sans plafond",
+      "unit-minutes": "min",
+      "unit-days": "jours",
       "save-failed": "Impossible d’enregistrer le réglage du planificateur"
+    },
+    "message-log": {
+      "retention": "Conserver les messages pendant",
+      "retention-hint": "Les messages entre panes plus anciens sont supprimés.",
+      "unit-days": "jours",
+      "keep-all": "Tout conserver",
+      "save-failed": "Impossible d’enregistrer le réglage de l’historique des messages"
     },
     "localAccounts": {
       "notice": "Voici les comptes et clés que Navide garde sur cet ordinateur. Les clés restent dans le trousseau ou des fichiers chiffrés de cet ordinateur et ne sont jamais envoyées à Navide Cloud. Cette page affiche seulement des noms et des états, jamais une clé.",
@@ -8179,6 +8246,19 @@
         "file": "Fichier réservé au propriétaire · pas dans le cloud",
         "safeStorage": "Fichier chiffré · pas dans le cloud"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "Renvois maximum par boucle",
+      "max-loops-hint": "Combien de fois un lien de renvoi peut se répéter au cours d’une exécution.",
+      "max-tries": "Tentatives maximum par étape",
+      "max-tries-hint": "Combien de tentatives au total une étape échouée peut avoir.",
+      "max-depth": "Imbrication maximale des sous-pipelines",
+      "max-depth-hint": "Combien de pipelines peuvent s’exécuter les uns dans les autres.",
+      "max-wait": "Attente maximale entre deux tentatives",
+      "max-wait-hint": "Le plus longtemps qu’une étape peut attendre avant de réessayer.",
+      "no-cap": "Sans limite",
+      "unit-minutes": "min",
+      "save-failed": "Impossible d’enregistrer le réglage du pipeline"
     }
   },
   "label": {
@@ -8472,7 +8552,6 @@
     "grid-toolbar": "Disposition en grille",
     "grid-custom-columns": "Colonnes personnalisées",
     "grid-custom-rows": "Lignes personnalisées",
-    "titlebar-settings": "Paramètres ({key})",
     "drag-reorder": "Faire glisser pour réordonner ou cliquer pour donner le focus",
     "docked-in-sidebar": "Ancré dans la barre latérale",
     "stage-manager-tooltip": "Gestionnaire d’étapes – pilote le déroulement et décide de ---STAGE-DONE---",
@@ -8538,7 +8617,9 @@
     "all-stages-finished": "Les {count} étapes se sont terminées avec succès",
     "region-switching": "Passage de {title} à la version {version}…",
     "region-unavailable": "{title} indisponible",
-    "view-mode-persona": "Persona — chaque volet est une personne dans un bureau ; sa posture montre ce qu'il fait"
+    "view-mode-persona": "Persona — chaque volet est une personne dans un bureau ; sa posture montre ce qu'il fait",
+    "plugin-backend-crash-loop": "Le plugin Navide « {name} » plante sans cesse. Navide continue de le redémarrer.",
+    "all-types": "tous les types"
   },
   "layout": {
     "expand": "Développer le panneau",
@@ -8790,7 +8871,7 @@
         "folder-login-takeover-unrecorded": "Le passage à l’autre compte d’abonnement n’a pas pu être enregistré, donc rien n’a bougé.",
         "folder-login-takeover-failed": "Le passage à l’autre compte d’abonnement a échoué. Rien n’a bougé. Il compte tout de même dans la limite de changements automatiques.",
         "no-candidate": "Aucun compte vers lequel basculer. Connectez-vous à un autre compte ou attendez la réinitialisation.",
-        "auto_budget_exhausted": "Limite de changements automatiques atteinte. Changez manuellement ou attendez la fin de la fenêtre.",
+        "auto_budget_exhausted": "Les changements automatiques sont espacés d’au moins 10 minutes. Changez manuellement ou réessayez dans quelques minutes.",
         "chained-exhaustion": "{target} est aussi épuisé. Rien d’autre n’a été tenté.",
         "pane-unowned": "Un pane concerné par ce changement n’appartient à aucune fenêtre ouverte.",
         "pane-no-session": "Un pane n’a pas de session à reprendre, rien n’a donc été changé.",
@@ -8888,7 +8969,11 @@
       "confirm-new-conversation-body": "{agent} ne peut pas reprendre sa conversation sur un autre compte. Passer à {target} laisse ce pane tel quel (sur l’ancien compte, non repris) et ouvre une nouvelle conversation sur {target}. Les identifiants ne changent que si vous confirmez.",
       "confirm-new-conversation-confirm": "Garder ce pane et ouvrir une nouvelle conversation",
       "confirm-new-conversation-cancel": "Annuler et garder le compte actuel"
-    }
+    },
+    "webhook-paused": "Le webhook « {name} » est en pause",
+    "webhook-paused-note": "Il a reçu {count} requêtes ou plus en une minute. Vérifiez leur provenance, puis réactivez-le dans Réglages → Webhooks.",
+    "pipeline-stalled": "Le pipeline « {name} » est en pause",
+    "pipeline-stalled-note": "« {step} » donne toujours le même résultat sans progresser. Réglez le problème, puis appuyez sur Reprendre."
   },
   "clock": {
     "title": "Heure",
@@ -9186,8 +9271,6 @@
     "input-lost": "La saisie n’a pas atteint la commande : {error}. Tout ce qui a été saisi depuis (par exemple un mot de passe) n’a pas été reçu.",
     "quiet": "Aucune sortie depuis {seconds} s. Certains installeurs téléchargent pendant plusieurs minutes sans rien afficher : il est probablement toujours en cours. S’il reste bloqué, annulez-le et lancez la commande ci-dessus dans votre propre terminal.",
     "running": "En cours : si un mot de passe ou une confirmation est demandé, saisissez-le ici.",
-    "exited-ok": "Terminé (code de sortie 0).",
-    "exited-fail": "Échec avec le code de sortie {code}. La sortie ci-dessus en indique la raison.",
     "signal": "Arrêté par {signal}.",
     "cancelled": "Annulé.",
     "lost": "La connexion au backend a été perdue, la commande a donc été arrêtée.",
@@ -9195,7 +9278,25 @@
     "close": "Fermer la sortie",
     "fallback-title": "Le terminal intégré n’a pas pu démarrer",
     "fallback-desc": "Exécutez plutôt la commande dans une fenêtre Terminal externe, puis relancez la détection.",
-    "open-in-terminal": "Ouvrir dans Terminal"
+    "open-in-terminal": "Ouvrir dans Terminal",
+    "checking": "Vérification du résultat…",
+    "installed": "Installé. Prêt à l’emploi dans un pane.",
+    "undetected": "La commande est terminée, mais {label} n’est toujours pas détecté.",
+    "done": "Terminé.",
+    "install-failed": "L’installation n’a pas abouti",
+    "failed": "La commande n’a pas abouti",
+    "detail-version": "Version installée : {version}",
+    "detail-took": "Durée {duration}",
+    "detail-code": "Code de sortie {code}",
+    "step-run": "Lancer la commande d’installation",
+    "step-detect": "Détecter à nouveau",
+    "step-version": "Version détectée",
+    "step-no-version": "{label} introuvable",
+    "show-output": "Afficher toute la sortie ({count} ligne) | Afficher toute la sortie ({count} lignes)",
+    "hide-output": "Masquer la sortie",
+    "retry": "Réessayer",
+    "copy-error": "Copier l’erreur",
+    "copied": "Copié"
   },
   "cli-install": {
     "kicker": "Installation guidée",
@@ -9527,7 +9628,7 @@
     "settings-refresh-minutes": "{n} min",
     "settings-hint": "Affiche le quota de 11 fournisseurs de CLI, en lecture seule, via l’API d’utilisation de chacun (pour Claude, via son panneau /usage intégré).",
     "failover-title": "Changement de compte à l’épuisement du quota",
-    "failover-hint": "Ce que fait Navide quand un compte CLI épuise son quota : rien, lister les comptes possibles (par défaut) ou changer automatiquement, au plus 3 fois par 5 heures et par CLI.",
+    "failover-hint": "Ce que fait Navide quand un compte CLI épuise son quota : rien, lister les comptes possibles (par défaut) ou changer automatiquement, avec au moins 10 minutes d’intervalle.",
     "failover-loop-title": "Reprendre une boucle juste après le changement à l’épuisement du quota",
     "failover-loop-hint": "Quand un pane en Loop épuise son quota, passe à un compte qui en a encore et continue aussitôt ; nécessite « Changer automatiquement ».",
     "follow-switch-title": "Déplacer les panes épinglés lors d’un changement de compte Claude",
@@ -9540,7 +9641,6 @@
     "auto-switch-off-only": "Rien ne se passe ; vous changez à la main.",
     "auto-switch-next": "Suivant : {name}",
     "auto-switch-next-none": "Aucun autre compte n'a de quota pour l'instant",
-    "auto-switch-left": "Encore {n} changements automatiques sur 5 heures",
     "auto-switch-block-hint": "Ce que fait Navide quand le quota d'un compte est épuisé. Même réglage que « Changement de compte à l’épuisement du quota » dans Général ; le modifier à un endroit le modifie partout.",
     "auto-switch-next-headroom": "Suivant : {name} ({pct} % restants)",
     "auto-switch-order": "Ordre : d'abord le compte avec une mesure récente et le plus de quota restant",
@@ -9651,7 +9751,13 @@
     "installed-not-detected": "La commande s’est terminée, mais {label} n’est toujours pas détecté. Il faut peut-être une nouvelle session de shell, ou il a été installé hors du PATH.",
     "installed-still-outdated": "L’installation est terminée, mais le {label} trouvé dans le PATH est toujours l’ancienne version {version}. La nouvelle se trouve peut-être derrière la copie système : placez son répertoire plus tôt dans le PATH, puis relancez la détection. Un ordre de PATH corrigé prend effet à la nouvelle détection, sans redémarrage.",
     "installed-still-outdated-python": "L’installation est terminée, mais le {label} trouvé dans le PATH est toujours l’ancienne version {version}. Corrigez-le de l’une des deux façons, puis relancez la détection : exécutez brew link --overwrite python{'@'}3.x (avec la version installée), ou ajoutez eval \"$(/opt/homebrew/bin/brew shellenv)\" à ~/.zprofile pour que Homebrew passe avant la copie système.",
-    "custom-model-placeholder": "par ex. codellama:7b, gemma3:4b"
+    "custom-model-placeholder": "par ex. codellama:7b, gemma3:4b",
+    "detected-title": "Détectés ({count}) · prêts à l’emploi",
+    "available-title": "À installer ({count})",
+    "search-placeholder": "Rechercher un agent…",
+    "search-empty": "Aucun agent ne correspond à « {query} ».",
+    "show-all": "Tout afficher ({count})",
+    "installed-tag": "Installé"
   },
   "executions": {
     "last-scan": "Dernière analyse {time}",
@@ -9807,6 +9913,7 @@
     "weekly-at": "Chaque {days} à {time}",
     "day-separator": ", ",
     "once-at": "Une fois : {time}",
+    "until": "Se termine {time}",
     "once-done": "Terminée (exécutée une fois)",
     "skip": {
       "no_window": "Ignorée : aucune fenêtre",
@@ -9816,6 +9923,8 @@
       "missed": "Ignorée : créneau manqué",
       "interrupted": "Ignorée : interrompue",
       "budget_global": "Ignorée : total quotidien des agents épuisé",
+      "runaway": "En pause : lancée bien plus souvent que prévu, reprend d’elle-même sous peu",
+      "ended": "Terminée : son heure de fin est passée",
       "deferred_resource": "Reportée : mémoire critique, s'exécute dès le retour à la normale",
       "expired": "Expirée : tâche d’agent non renouvelée depuis 7 jours",
       "unknown": "Ignorée",
@@ -9865,10 +9974,15 @@
       "next-preview": "Prochaine exécution : {time} ({schedule})",
       "err-name": "Saisissez un nom.",
       "err-every": "Saisissez un nombre entier de minutes entre 1 et {max}.",
+      "err-every-no-max": "Saisissez un nombre entier de minutes, 1 ou plus.",
       "err-time": "L’heure doit être au format HH:MM.",
       "err-tz": "Fuseau horaire non valide (utilisez un nom IANA comme Europe/Paris).",
       "err-days": "Choisissez au moins un jour.",
       "err-once": "Choisissez une date et une heure dans le futur.",
+      "err-until": "Choisissez une date et une heure dans le futur.",
+      "until": "Heure de fin",
+      "until-clear": "Effacer",
+      "until-hint": "La tâche se désactive d’elle-même à cette heure et reste dans la liste. Laissez vide pour qu’elle continue.",
       "err-workspace": "Choisissez un espace de travail.",
       "err-target": "Choisissez un pane cible.",
       "err-text": "Saisissez une instruction.",
@@ -9888,15 +10002,11 @@
       "gone": "Créateur fermé",
       "gone-title": "Le pane qui a créé cette tâche est fermé ; les agents peuvent seulement la lire désormais, et c’est à vous de la gérer",
       "adopt": "Me l’approprier",
-      "expires-in": "Expire dans {n} j",
-      "expires-title": "La tâche périodique d’un agent se désactive 7 jours après son dernier enregistrement ou sa dernière activation",
-      "keep": "Conserver",
       "updated-by": "Dernière modification par {name}"
     },
     "limit": {
-      "meter": "Tâches d’agent activées {n}/{max} · exécutions aujourd’hui {runs}/{runsMax}",
-      "enabled-full": "Les agents ont atteint la limite de tâches activées ({n}/{max}) et ne peuvent plus en ajouter ni en activer ; vos propres tâches ne sont pas concernées",
-      "runs-full": "Les tâches d’agent ont utilisé les exécutions du jour ({runs}/{max}) ; leurs créneaux restants sont ignorés jusqu’à demain"
+      "meter": "Tâches d’agent activées {n}",
+      "create-burst": "{name} a créé {n} tâches en 10 minutes ({time})"
     }
   },
   "turn-stats": {
@@ -10076,6 +10186,10 @@
   },
   "resource": {
     "title": "Resource Manager",
+    "disk-low-title": "Espace disque faible",
+    "disk-low-body": "Le disque de {path} n’a plus que {free} de libre (sur {total}). Libérez les fichiers dont vous n’avez plus besoin.",
+    "disk-low-growth": "Dossiers du dossier temporaire qui ont le plus grossi récemment :\n{folders}",
+    "disk-low-settings": "Ouvrir les réglages",
     "statusbar-title": "Ressources des CLI",
     "close": "Fermer",
     "cpu": "CPU",
@@ -10316,6 +10430,12 @@
     "shareOpenNotify": {
       "title": "Avis d’ouverture des liens de partage",
       "desc": "Quand un nouvel appareil ouvre un lien de partage créé sur cet ordinateur, prévenir les chats liés (l’URL du lien n’est jamais envoyée). Nécessite Navide Cloud."
+    },
+    "chatRate": {
+      "title": "Messages par minute",
+      "desc": "Nombre de messages qu’un membre du chat peut envoyer dans un même pane par minute. Un même message envoyé encore et encore en peu de temps est mis en pause automatiquement.",
+      "no-cap": "Sans limite",
+      "save-failed": "Impossible d’enregistrer le réglage"
     },
     "nav": "Canaux",
     "platform": {
@@ -10936,7 +11056,9 @@
       "subpipeline-links": "Des sous-pipelines s’appelleraient en boucle, ou appelleraient un pipeline qui n’existe plus.",
       "no-graph": "Le pipeline n’est pas encore chargé. Réessayez dans un instant.",
       "other": "Cette modification casserait le pipeline.",
-      "other-at": "Cette modification casserait le pipeline à {label}."
+      "other-at": "Cette modification casserait le pipeline à {label}.",
+      "max-loops-no-max": "Le lien de renvoi depuis {label} doit se répéter un nombre entier de fois, 1 ou plus.",
+      "retry-config-no-max": "Les relances de {label} sont hors limites : au moins 1 tentative, et une attente de 0 ms ou plus."
     },
     "gate": {
       "confirm-title": "Terminer l’exécution ?",
@@ -10944,7 +11066,8 @@
       "confirm-exhausted": "{name} a déjà renvoyé le travail autant de fois que son lien le permet. Le renvoyer encore termine l’exécution en échec. Les volets restent ouverts.",
       "confirm-button": "Terminer l’exécution",
       "rejected-failed": "{name} a été renvoyé et l’exécution s’est terminée en échec.",
-      "ends-run-hint": "Renvoyer ici termine l’exécution."
+      "ends-run-hint": "Renvoyer ici termine l’exécution.",
+      "stalled": "Le pipeline « {name} » est en pause : « {step} » donne toujours le même résultat sans progresser. Réglez le problème, puis appuyez sur Reprendre."
     }
   },
   "pipelineEditor": {
@@ -11057,7 +11180,7 @@
       "retry-node-help": "Relancer cette étape en échec : l’exécution reprend à cette étape, ou redémarre depuis elle si des étapes suivantes ont déjà tourné",
       "retry-node": "Réessayer cette étape",
       "retry-wait": "Attente avant chaque nouvelle tentative (secondes)",
-      "retry-help": "Une tentative échouée (la tâche n’a pas atteint l’agent, ou l’agent a signalé un échec) est relancée sur la même étape, jusqu’à {max} tentatives au total.",
+      "retry-help": "Une tentative échouée (la tâche n’a pas atteint l’agent, ou l’agent a signalé un échec) est relancée sur la même étape, jusqu’au nombre de tentatives réglé ici.",
       "retry-tries": "Tentatives au total",
       "retry-title": "Réessayer en cas d’échec",
       "aria": "Paramètres de {name}",
@@ -12562,7 +12685,7 @@
     "perDay": "par jour",
     "minutes": "min d’attente",
     "minutesUnit": "minutes",
-    "rate": "{minute}/min · {day}/jour",
+    "rate": "{minute} · {day}",
     "enable": "Activer {name}",
     "state": {
       "off": "Désactivé",
@@ -12618,7 +12741,7 @@
       "KEY_UNAVAILABLE": "Le stockage de clés du système est inaccessible. Déverrouillez-le et réessayez.",
       "UNATTENDED_UNSUPPORTED": "Pas encore disponible sous Windows.",
       "NOT_FOUND": "Ce déclencheur n’existe plus.",
-      "BAD_REQUEST": "Vérifiez les valeurs. Les limites vont jusqu’à 60 par minute et 500 par jour, et l’attente de 5 à 240 minutes.",
+      "BAD_REQUEST": "Vérifiez les valeurs. L’attente va de 5 à 240 minutes.",
       "generic": "Cela n’a pas fonctionné. Réessayez."
     },
     "outcome": {
@@ -12650,7 +12773,9 @@
       "form-invalid": "Formulaire aux valeurs non valides",
       "form-public": "Formulaire rendu public",
       "bad-csrf": "Formulaire sans jeton valide",
-      "cross-site": "Formulaire envoyé depuis un autre site"
+      "cross-site": "Formulaire envoyé depuis un autre site",
+      "burst-paused": "Trop de requêtes en une minute, déclencheur en pause",
+      "paused": "En pause"
     },
     "rotateForm": "Remplacer l’adresse",
     "fieldType": {
@@ -12661,7 +12786,12 @@
       "date": "Date",
       "select": "Liste",
       "checkbox": "Case à cocher"
-    }
+    },
+    "rateMinute": "{n} par min",
+    "rateDay": "{n}/jour",
+    "noMinuteLimit": "Pas de limite par minute",
+    "noDayLimit": "Pas de limite par jour",
+    "noLimit": "Sans limite"
   },
   "token-views": {
     "by-model": "Par modèle",
@@ -12751,7 +12881,9 @@
       "closed": "fermé",
       "color": "Couleur",
       "command": "Commande de lancement",
-      "empty": "Aucun agent pour l’instant. Ajoutez-en un depuis le bloc Agents du menu ＋.",
+      "empty": "Installez Hermes Agent ou OpenClaw, puis ajoutez-en un depuis le bloc Agents du menu ＋. Il apparaîtra ici.",
+      "empty-title": "Aucun agent permanent pour l’instant",
+      "empty-action": "Installer depuis Agents CLI",
       "flags": "Modèle et options",
       "flags-note": "Les variables d’environnement et l’interrupteur de permissions sont partagés avec la page Agents CLI. L’agent garde ses propres clés.",
       "go-channels": "Ouvrir Paramètres → Canaux",
@@ -12824,7 +12956,8 @@
       "estimate-budget": "Au pire : US$ {total} au total au plafond.",
       "starting": "Démarrage…",
       "go": "Lancer la comparaison",
-      "failed": "Impossible de lancer la comparaison."
+      "failed": "Impossible de lancer la comparaison.",
+      "models-min": "Modèles (au moins {min})"
     },
     "kickoff": {
       "check": "Une fois terminé, exécute `{cmd}` et indique si cela réussit."
@@ -13038,7 +13171,8 @@
         "new-pane": "Un nouveau volet (ou celui choisi) démarre avec la question et cette réponse.",
         "plan": "Un brouillon de plan avec la question et cette réponse dans cet espace de travail.",
         "code-arena": "Ouvre l'arène des modèles avec la question et cette réponse comme tâche."
-      }
+      },
+      "answerers-min": "Répondants (au moins {min})"
     }
   },
   "remoteDevcontainer": {
@@ -13476,7 +13610,8 @@
     "quiet": "Calme",
     "usage": {
       "label": "Utilisation {pct} %",
-      "title": "{used} sur {total} tokens utilisés cette heure"
+      "title": "{used} sur {total} tokens utilisés cette heure",
+      "title-unlimited": "{used} jetons utilisés cette heure, budget sans limite"
     },
     "segment": {
       "tag": "Animation en cours",
@@ -13492,7 +13627,8 @@
       "lines": "{count} interventions",
       "conclusion": "Synthèse finale",
       "save-plan": "Enregistrer comme plan",
-      "saved": "Enregistré comme plan : {path} (à ouvrir dans la vue Plan)"
+      "saved": "Enregistré comme plan : {path} (à ouvrir dans la vue Plan)",
+      "round-open": "Tour {round}"
     },
     "panel": {
       "members": "{count} membres",
@@ -13549,5 +13685,82 @@
       "cancel": "Annuler",
       "submit": "Créer"
     }
+  },
+  "limitField": {
+    "auto": "Automatique",
+    "number": "Nombre précis",
+    "unlimited": "Sans limite",
+    "auto-hint": "Automatique (environ {n} actuellement)"
+  },
+  "explorer": {
+    "load-more": "Charger plus ({n} restants)",
+    "loading-more": "Chargement"
+  },
+  "iconTip": {
+    "rebuild": "Reconstruire (reprendre la conversation)",
+    "rebuild-desc": "Rouvre ce volet sur la même conversation pour nettoyer un affichage abîmé. Le tour en cours est interrompu.",
+    "view-mode": {
+      "grid": "Grille",
+      "sidebar": "Barre latérale",
+      "spotlight": "Projecteur",
+      "fullscreen": "Plein écran",
+      "persona": "Personnages"
+    },
+    "view-mode-desc": {
+      "grid": "Afficher tous les panes",
+      "sidebar": "Afficher le pane sélectionné avec la liste des agents actifs",
+      "spotlight": "Afficher le pane sélectionné avec des vignettes",
+      "fullscreen": "Remplir l’espace de travail avec le pane sélectionné",
+      "persona": "Chaque volet est une personne dans un bureau, sa posture montre ce qu’il fait"
+    }
+  },
+  "nameCheck": {
+    "empty": "Le nom ne peut pas être vide",
+    "pane-taken": "« {name} » est déjà le nom d’un autre volet de cet espace de travail",
+    "pane-hint": "Les autres volets et commandants envoient des messages à ce volet sous ce nom",
+    "separator": "Les noms ne peuvent pas contenir de barre oblique",
+    "file-taken": "Ce dossier contient déjà « {name} »",
+    "file-new-hint": "Sera créé dans « {folder} »",
+    "file-rename-hint": "Seul le nom change, l’élément reste au même endroit"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "Rien n’est en cours",
+      "no-role": "Ce volet n’a pas de rôle",
+      "no-address": "Ce volet ne peut pas recevoir de messages",
+      "pick-other-pane": "Cliquez d’abord sur l’autre volet où vous écrivez",
+      "no-schedules": "Aucune planification à mettre en pause",
+      "no-memory": "Pas encore de dossier mémoire",
+      "no-identity": "Ce volet n’a pas de réglages d’Agent",
+      "reclaim-not-open": "Ce volet n’est pas encore ouvert",
+      "reclaim-no-resume": "Pas encore de conversation à reprendre",
+      "reclaim-untouched": "Pas encore utilisé",
+      "reclaim-draft": "Le champ de saisie contient du texte non envoyé",
+      "reclaim-queued": "Des messages attendent d’être remis",
+      "reclaim-watched": "Un autre volet ou flux l’attend",
+      "reclaim-busy": "Encore au travail, il pourra être libéré une fois inactif",
+      "reclaim-none": "Aucun des volets sélectionnés ne peut être libéré pour l’instant",
+      "workspace-reclaim-none": "Aucun volet inactif à libérer"
+    }
+  },
+  "settings-agent": {
+    "an-agent": "Un agent",
+    "changed": "{caller} a changé « {setting} » de {from} à {to}",
+    "undone": "Modification annulée",
+    "undo-failed": "Impossible d'annuler la modification : {error}",
+    "title": "Modifier un réglage ?",
+    "body": "{caller} a rempli cette modification. Rien ne change tant que vous ne l'avez pas confirmée.",
+    "setting": "Réglage",
+    "current": "Actuel",
+    "proposed": "Nouvelle valeur",
+    "reason": "Motif",
+    "filled-by-agent": "Rempli par un agent",
+    "confirm": "Modifier",
+    "decline": "Laisser tel quel",
+    "decide-failed": "Impossible d'appliquer la modification : {error}",
+    "no-limit": "Sans limite",
+    "on": "Activé",
+    "off": "Désactivé",
+    "auto": "Automatique"
   }
 }

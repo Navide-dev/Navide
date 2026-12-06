@@ -73,10 +73,10 @@ _STATE: dict[str, Any] = {
         "codex": {"supported": True, "method": "restart", "authScope": "codex", "hasSlots": True, "scopes": []},
     },
     "budget": {
-        "claude": {"agentKey": "claude", "authScope": "claude", "used": 1, "limit": 3,
-                   "windowSec": 18000, "minGapSec": 600, "nextAllowedAt": None},
-        "codex": {"agentKey": "codex", "authScope": "codex", "used": 0, "limit": 3,
-                  "windowSec": 18000, "minGapSec": 600, "nextAllowedAt": None},
+        "claude": {"agentKey": "claude", "authScope": "claude", "used": 1,
+                   "minGapSec": 600, "nextAllowedAt": None},
+        "codex": {"agentKey": "codex", "authScope": "codex", "used": 0,
+                  "minGapSec": 600, "nextAllowedAt": None},
     },
     "epochs": {"claude": 4, "codex": 2},
     "incidents": [

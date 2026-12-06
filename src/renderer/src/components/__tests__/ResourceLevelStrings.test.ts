@@ -12,6 +12,7 @@ describe('memory pressure strings', () => {
         'settings.limits.resource-monitor', 'settings.limits.resource-monitor-hint',
         'settings.limits.resource-snapshot', 'settings.limits.resource-snapshot-hint',
         'settings.limits.resource-alerts', 'settings.limits.resource-alerts-hint',
+        'settings.limits.disk-free', 'settings.limits.disk-free-hint', 'settings.limits.disk-free-off',
         'resource.label', 'resource.level.normal', 'resource.level.warning', 'resource.level.critical',
         'resource.title-empty',
       ]) {

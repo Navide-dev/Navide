@@ -91,6 +91,24 @@ describe('idle reclaim wiring', () => {
     expect(fn).toContain('hasQueuedMessages: messaging.queuedCountFor(pane.id) > 0')
   })
 
+  // The turn clocks, not the badge: a quiet turn reads idle on the badge
+  // (0.2.54: h15 reclaimed mid-turn by the limit sweep).
+  it('tells the guard about a turn still in flight, from the turn clocks', () => {
+    const fn = block('function reclaimCandidate(', 'function paneHeldByStageRouter(')
+    expect(fn).toContain('turnInFlight: paneQuietTurnInFlight(pane)')
+  })
+
+  // An ESC writes "[Request interrupted by user…]" to the transcript and fires
+  // no Stop hook: without it the pane stayed in flight until its next turn end,
+  // unreclaimable however short memory got.
+  it('ends the quiet turn at an interrupt as well as at a turn end', () => {
+    const quiet = block('function paneQuietTurnInFlight(', '\n}\n')
+    expect(quiet).toContain('trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey)')
+    expect(quiet).toMatch(/lastTurnEndAt: Math\.max\(paneTurnCompleteAt\.get\(pane\.id\) \?\? 0, paneTurnInterruptedAt\.get\(pane\.id\) \?\? 0\)/)
+    const handler = block("} else if (ev.event_type === 'agent_active') {", 'markAgentTurnStart')
+    expect(handler).toMatch(/paneLastActiveAt\.set\(ev\.pane_id, Date\.now\(\)\)[\s\S]*if \(ev\.detail === INTERRUPT_ACTIVITY_DETAIL\) \{[\s\S]*?paneTurnInterruptedAt\.set\(ev\.pane_id, paneLastActiveAt\.get\(ev\.pane_id\) \?\? Date\.now\(\)\)/)
+  })
+
   // Both roles, because the manager is not the only pane a router scrapes —
   // it is only the one that stays idle longest.
   it('counts a router-held pane in either role', () => {
@@ -140,16 +158,26 @@ describe('idle reclaim wiring', () => {
     expect(sweep).toContain('if (!pane || !paneReclaimable(pane, Date.now())) continue')
   })
 
+  it('does nothing at all while the master switch is off, before any other check', () => {
+    const sweep = block('async function sweepIdlePanes(', 'onMounted(() => {')
+    const master = sweep.indexOf("!autoReclaimAllOn() ? 'autoReclaimIdlePanes is off'")
+    expect(master).toBeGreaterThan(-1)
+    expect(master).toBeLessThan(sweep.indexOf("!idleReclaimEnabled.value ? 'idleReclaim is off'"))
+    // Any off reason returns before a single pane is judged.
+    expect(sweep.indexOf('    return\n')).toBeLessThan(sweep.indexOf('idleSweepDue(now)'))
+  })
+
   it('does nothing at all while the setting is off', () => {
     const sweep = block('async function sweepIdlePanes(', 'onMounted(() => {')
-    expect(sweep).toContain('if (!idleReclaimEnabled.value) return')
+    expect(sweep).toContain("!idleReclaimEnabled.value ? 'idleReclaim is off'")
+    expect(sweep).toContain('if (off) {')
   })
 
   // "Never" is a threshold the timer can never reach. The sweep stops on it
   // outright rather than measuring ages it would refuse to act on.
   it('does nothing at all while the threshold is never', () => {
     const sweep = block('async function sweepIdlePanes(', 'onMounted(() => {')
-    expect(sweep).toContain('if (idleReclaimDisabled(idleReclaimMinutes.value)) return')
+    expect(sweep).toContain("idleReclaimDisabled(idleReclaimMinutes.value) ? 'threshold is never'")
   })
 
   // The setting governs the timer. A user who switched off the sweep did not
@@ -302,5 +330,99 @@ describe('the timed sweep and the focused-pane option', () => {
     const fn = block('function paneReclaimable(', '/** The saved record a placeholder needs')
     expect(fn).toContain('focusedReclaimBlockedBy(')
     expect(fn).toContain('focusedReclaimHours.value * 3_600_000')
+  })
+})
+
+// A pane can be idle at its prompt while a command it started in the
+// background is still running (a test queue, a recording). The reclaims
+// nobody asked for check that first; one the user asked for does not.
+describe('automatic reclaims and background work', () => {
+  const autoFn = () => block('async function autoReclaimIdlePane(', '/** Kill one idle pane')
+
+  it('asks the backend what is still running and keeps the pane when something is', () => {
+    const fn = autoFn()
+    expect(fn).toContain("backend.send<ReclaimProbe>('pane.reclaim_probe', { pane_id: paneId }))?.payload")
+    expect(fn).toContain('liveWorkHold(probe, tail)')
+    expect(fn).toContain("code: 'reclaim.deferred'")
+    expect(fn.indexOf("code: 'reclaim.deferred'")).toBeLessThan(fn.indexOf('await reclaimIdlePane(paneId)'))
+  })
+
+  it('records what was still alive when it does reclaim', () => {
+    expect(autoFn()).toContain("code: 'reclaim.done'")
+    expect(autoFn()).toContain('describeProcesses(probe.alive, probe.alive_count)')
+  })
+
+  it('is what the timed sweep, the memory auto-reclaim and a finished stage use', () => {
+    expect(block('async function sweepIdlePanes(', '/** Panes the user could reclaim')).toContain("autoReclaimIdlePane(paneId, 'idle-sweep')")
+    expect(block('async function autoReclaimPanes(', '/** The reclaimable count per workspace')).toContain("autoReclaimIdlePane(paneId, 'memory-auto-reclaim')")
+    expect(block('async function reclaimCompletedStagePanes(', 'let _idleReclaimTimer')).toContain("autoReclaimIdlePane(paneId, 'pipeline-stage')")
+  })
+
+  it('leaves a reclaim the user asked for alone', () => {
+    const fn = block('async function reclaimPanesNow(', '/** How long the auto-reclaim notice')
+    expect(fn).toContain('await reclaimIdlePane(paneId)')
+    expect(fn).not.toContain('autoReclaimIdlePane')
+  })
+})
+
+// Each window reads the switch and the threshold once at setup. A change made in
+// another window (or written through the backend) reaches this one only as a
+// settings broadcast; without following it, this window's sweep kept judging
+// panes against the value it launched with — 30 minutes after the user picked 15.
+describe('the timed sweep follows settings changed elsewhere', () => {
+  const follow = () => block("const idleReclaimMinutes = makeStickyStr('agentTeam.idleReclaimMinutes'", '// Settings → Resource limits')
+
+  it('updates the threshold from a broadcast', () => {
+    const fn = follow()
+    expect(fn).toContain('onSettingsChanged(')
+    expect(fn).toContain("keys.includes('agentTeam.idleReclaimMinutes')")
+    expect(fn).toContain("idleReclaimMinutes.value = settingsGet('agentTeam.idleReclaimMinutes', '30')")
+  })
+
+  it('updates the on/off switch from a broadcast, read as at setup', () => {
+    const fn = follow()
+    expect(fn).toContain("keys.includes('agentTeam.idleReclaim')")
+    expect(fn).toContain("idleReclaimEnabled.value = idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true))")
+  })
+
+  // ui.settings.set from a script stores JSON true; makeStickyBool read that as
+  // off and the sweep returned on its second line in every reloaded window.
+  it('reads the switch with idleReclaimSwitchOn, not makeStickyBool', () => {
+    expect(appSource).not.toContain("makeStickyBool('agentTeam.idleReclaim'")
+    expect(appSource).toContain("ref<boolean>(idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true)))")
+  })
+})
+
+// Every pane the sweep keeps says why in the local diagnostics ledger, once per
+// change of reason — the evidence a "why was this not reclaimed" question needs.
+describe('the timed sweep records why it kept a pane', () => {
+  const dueFn = () => block('function idleSweepDue(', 'let _idleReclaimTimer')
+
+  it('logs a changed reason to the ledger as reclaim.skipped', () => {
+    const fn = dueFn()
+    expect(fn).toContain('idleSweepSkips.note(pane.id, blocked)')
+    expect(fn.indexOf('reclaimSkipWorthLogging(blocked')).toBeLessThan(fn.indexOf('idleSweepSkips.note(pane.id, blocked)'))
+    expect(fn).toContain("code: 'reclaim.skipped'")
+    expect(fn).toContain("level: 'warn'")
+    expect(fn).toContain('idleSweepSkips.prune(')
+  })
+
+  it('is what the sweep picks its candidates with, and clears a reclaimed pane', () => {
+    const sweep = block('async function sweepIdlePanes(', '/** Panes the user could reclaim')
+    expect(sweep).toContain('const due = idleSweepDue(now)')
+    expect(sweep).toContain('idleSweepSkips.forget(paneId)')
+  })
+})
+
+// A switched-off sweep returns before judging any pane; say so once per switch
+// to off, so "nothing was reclaimed" has a trace.
+describe('the timed sweep records being switched off', () => {
+  const sweep = () => block('async function sweepIdlePanes(', '/** Panes the user could reclaim')
+
+  it('logs reclaim.sweep-off once, and re-arms when the sweep runs again', () => {
+    const fn = sweep()
+    expect(fn).toContain("code: 'reclaim.sweep-off'")
+    expect(fn).toContain('if (!idleSweepOffLogged) recordDiagnostic(')
+    expect(fn).toContain('idleSweepOffLogged = false')
   })
 })

@@ -563,13 +563,19 @@ async def test_skills_list_omits_delivery_for_a_caller_with_no_pane_identity(
 
 
 class _FakeMessageLog:
-    def __init__(self, rows: list[dict[str, Any]]) -> None:
-        self._rows = rows
-        self.tail_limits: list[int] = []
+    """The real store over a scratch database, recording each history read."""
 
-    def tail(self, limit: int = 500) -> list[dict[str, Any]]:
-        self.tail_limits.append(limit)
-        return [dict(row) for row in self._rows[-limit:]]
+    def __init__(self, rows: list[dict[str, Any]], tmp_path: Any) -> None:
+        from agent_team_backend.agent_message_log import AgentMessageLog
+        from agent_team_backend.db import Database
+
+        self._store = AgentMessageLog(db=Database(tmp_path / "navide.db"))
+        self._store.append(rows)
+        self.history_limits: list[int] = []
+
+    def history(self, names: list[str], limit: int = 50, before: Any = None) -> Any:
+        self.history_limits.append(limit)
+        return self._store.history(names, limit, before)
 
 
 def _row(uid: str, sender: str, recipient: str, **extra: Any) -> dict[str, Any]:
@@ -596,7 +602,7 @@ def _row(uid: str, sender: str, recipient: str, **extra: Any) -> dict[str, Any]:
 
 @pytest.mark.asyncio
 async def test_cli_message_log_returns_only_the_callers_own_messages(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any,
 ) -> None:
     """Everybody's traffic shares one table. A pane may read its own half of it
     and nothing else."""
@@ -608,7 +614,8 @@ async def test_cli_message_log_returns_only_the_callers_own_messages(
             _row("m2", "builder", "reviewer", correlation_id="k-2"),
             _row("m3", "builder", "someone-else"),
             _row("m4", "beta/remote", "alpha/reviewer", remote="dev-2"),
-        ]
+        ],
+        tmp_path,
     )
     monkeypatch.setattr(backend_app, "agent_message_log", log)
 
@@ -626,11 +633,12 @@ async def test_cli_message_log_returns_only_the_callers_own_messages(
 
 @pytest.mark.asyncio
 async def test_cli_message_log_clamps_the_limit(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any,
 ) -> None:
     agent_messaging.register("pa", "reviewer", "/ws/alpha", agent_key="claude")
     log = _FakeMessageLog(
-        [_row(f"m{i}", "reviewer", "builder") for i in range(300)]
+        [_row(f"m{i}", "reviewer", "builder") for i in range(300)],
+        tmp_path,
     )
     monkeypatch.setattr(backend_app, "agent_message_log", log)
 
@@ -642,24 +650,27 @@ async def test_cli_message_log_clamps_the_limit(
     assert huge["truncated"] is True
     # Newest last: the clamp keeps the tail, not the head.
     assert huge["messages"][-1]["uid"] == "m299"
-    # The read that feeds the filter is bounded too.
-    assert log.tail_limits == [500, 500]
+    # Each read is one page; the next one starts where this ended.
+    assert log.history_limits == [1, 200]
+    older = await plan_mcp.cli_message_log(_ctx(), limit=200, before=huge["next_before"])
+    assert [m["uid"] for m in older["messages"]] == [f"m{i}" for i in range(100)]
+    assert older["truncated"] is False and "next_before" not in older
 
 
 @pytest.mark.asyncio
 async def test_cli_message_log_refuses_a_caller_with_no_pane_identity(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any,
 ) -> None:
     """A host or external caller has no messaging name, so it can own no row —
     and must not be handed everyone else's."""
-    log = _FakeMessageLog([_row("m1", "reviewer", "builder")])
+    log = _FakeMessageLog([_row("m1", "reviewer", "builder")], tmp_path)
     monkeypatch.setattr(backend_app, "agent_message_log", log)
 
     result = await plan_mcp.cli_message_log(_host_ctx())
 
     assert result["ok"] is False
     assert "messages" not in result
-    assert log.tail_limits == []
+    assert log.history_limits == []
 
 
 # ── G. registration ─────────────────────────────────────────────────────────
@@ -686,7 +697,8 @@ async def test_the_inventory_tools_are_registered_with_their_declared_arguments(
         "workspace_path"
     }
     assert set(tools["cli_message_log"].inputSchema.get("properties") or {}) == {
-        "limit"
+        "limit",
+        "before",
     }
     for name in ("workspace_list", "pipeline_list", "skills_list"):
         assert not (tools[name].inputSchema.get("properties") or {})

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  composerHoldsPayload, echoEvidence, echoLanded, echoTimeoutFor, growthNeededFor, injectionVerified,
+  composerHoldsPayload, echoEvidence, echoEvidenceSince, echoLanded, echoTimeoutFor, growthNeededFor, injectionVerified,
   composerFromScreen, framedComposerHolds, kickoffVerified, normalizeForMatch, submitBaseline, submitEvidence,
   submitLanded, TAIL_MATCH_LEN, screenShowsNewTail,
 } from '../injectEcho'
@@ -190,6 +190,43 @@ describe('echoEvidence', () => {
     for (const c of cases) {
       expect(echoLanded(...c)).toBe(echoEvidence(...c) !== null)
     }
+  })
+})
+
+// 0.2.54 Windows high-load run: 25 panes in one window left each about 23
+// columns. Claude Code's collapsed-paste summary was clipped at the pane's
+// right edge — "[Pasted text #1 +2" with no "]" — so the kickoff read as
+// "never appeared" and giveUp cleared a task that was sitting in the box.
+describe('echoEvidenceSince — a summary clipped by a narrow pane', () => {
+  const COLS = 23
+  const row = (s: string): string => s.slice(0, COLS).padEnd(COLS)
+  // A 23-column composer drawn after the paste: the summary loses its "]".
+  const clippedBox = ['─'.repeat(COLS), row('❯ [Pasted text #1 +2 lines]'), '─'.repeat(COLS)].join('\n')
+  const tail = 'reportbacktoNavide指揮withcli_send'
+
+  it('takes the clipped summary as the paste landing', () => {
+    expect(row('❯ [Pasted text #1 +2 lines]')).not.toContain(']')
+    const before = 'x'.repeat(200)
+    const buffer = before + clippedBox
+    expect(echoEvidenceSince(buffer, tail, clippedBox.length, 400)).toBe('placeholder')
+  })
+
+  it('matches the clipped summary with the spaces skipped by column moves', () => {
+    const buffer = 'x'.repeat(200) + '❯[Pastedtext#1+2'
+    expect(echoEvidenceSince(buffer, tail, '❯[Pastedtext#1+2'.length, 400)).toBe('placeholder')
+  })
+
+  it('does not take a clipped summary already on screen before we typed', () => {
+    // The old summary sits just above the boundary, inside the margin the
+    // whole-summary check searches; what arrived since is a short repaint.
+    const before = 'x'.repeat(200) + clippedBox
+    const grown = '\n  esc to interrupt'
+    expect(echoEvidenceSince(before + grown, tail, grown.length, 400)).toBeNull()
+  })
+
+  it('does not take an opening that ended before the grown region', () => {
+    const buffer = 'x'.repeat(50) + '[Pasted text #' + 'y'.repeat(6)
+    expect(echoEvidence(buffer, 'nomatch', 6, 400)).toBeNull()
   })
 })
 
@@ -669,5 +706,47 @@ describe('screenShowsNewTail (ConPTY diff rendering)', () => {
     expect(screenShowsNewTail(screen, screen, tail)).toBe(false)
     expect(screenShowsNewTail('', 'nothing of ours', tail)).toBe(false)
     expect(screenShowsNewTail('', task, '')).toBe(false)
+  })
+})
+
+// Once the clipped summary counts as the echo, a narrow pane reaches Enter.
+// An Enter that did not take must then still read as "held in the box", or a
+// task left sitting unsent is reported as sent.
+describe('a clipped summary still in a 23-column box after Enter', () => {
+  const COLS = 23
+  const rule = '─'.repeat(COLS)
+  const row = (s: string): string => s.slice(0, COLS).padEnd(COLS)
+  const tail = normalizeForMatch('不可放進 code block）').slice(-TAIL_MATCH_LEN)
+  // As the 0.2.54 Windows run drew it: the box at 23x6, summary cut before "]".
+  const stillHeld = [row('~\\wh\\wh1'), rule, row('❯  [Pasted text #1 +2 lines]'), rule, row('ctrl+g to edit')].join('\n')
+  // The submit took: the summary is echoed ABOVE the box, the box is empty.
+  const released = [row('> [Pasted text #1 +2 lines]'), rule, row('❯ '), rule, row('esc to interrupt')].join('\n')
+
+  it('is not a submit — Enter left the clipped summary in the box', () => {
+    expect(stillHeld).not.toContain(']')
+    const submit = submitEvidence({
+      tailWasOnScreen: false, tail, screen: stillHeld, grownBy: 40, visibleScreen: stillHeld,
+    })
+    expect(submit).toBeNull()
+    expect(kickoffVerified('placeholder', submit, true)).toBe(false)
+  })
+
+  it('reads as held by the framed box and by the composer check', () => {
+    expect(framedComposerHolds(stillHeld, tail)).toBe(true)
+    expect(composerHoldsPayload(stillHeld, tail)).toBe(true)
+  })
+
+  it('reads as released when the clipped summary is only above the box', () => {
+    expect(framedComposerHolds(released, tail)).toBe(false)
+    const submit = submitEvidence({
+      tailWasOnScreen: false, tail, screen: released, grownBy: 40, visibleScreen: released,
+    })
+    expect(submit).toBe('growth')
+    expect(kickoffVerified('placeholder', submit, true)).toBe(true)
+  })
+
+  it('answers unconfirmed, not growth, for a clipped summary with no box to locate', () => {
+    const frameless = [row('> [Pasted text #3 +12 lines]'), 'working…'].join('\n')
+    expect(submitEvidence({ tailWasOnScreen: false, tail, screen: frameless, grownBy: 40 })).toBe('unconfirmed')
   })
 })

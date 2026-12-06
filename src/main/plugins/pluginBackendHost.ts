@@ -27,7 +27,8 @@ import {
 } from './plansBridge'
 import { noteBackendFailure, type ThirdPartyAdmission } from './pluginThirdPartyBackends'
 import { isFirstPartyAgentToolPlugin } from './pluginFirstPartyBackends'
-import { prepareBackendTmpDir } from '../backend-tmpdir'
+import { extractionDirTracker, prepareBackendTmpDir } from '../backend-tmpdir'
+import { isWindows } from '../../shared/osplat'
 import {
   canonicalExistingDirectory,
   isWorkspaceContainedPath,
@@ -168,6 +169,12 @@ function servesAgentTools(activation: BackendPluginLaunchSpec): boolean {
   return activation.thirdParty !== undefined || isFirstPartyAgentToolPlugin(activation.pluginId)
 }
 
+/** What one unbind is waiting on, for {@link PluginBackendHost.pendingCloseWork}. */
+interface UnbindProgress {
+  pluginId: string
+  phase: 'binding' | 'backend stop' | 'done'
+}
+
 function backendKey(pluginId: string, packageVersion: string): string {
   return `${pluginId}\u0000${packageVersion}`
 }
@@ -248,6 +255,14 @@ function defaultSupervisor(
   return new PluginBackendSupervisor(activation, options)
 }
 
+/** How long a packaged first-party child on Windows may take to exit after
+ * its stdin closes. Views close in parallel, so a quit waits this once, well
+ * inside the quit's plugin-backend budget (PLUGIN_BACKEND_STOP_WAIT_MS, 6s):
+ * with the call drain, the output drain and the SIGTERM and SIGKILL waits
+ * (250ms each) a child that never exits is waited on for at most 5s. 3s was measured too short on the
+ * 0.2.54 Windows VM: a Plans child up for four minutes needed 3.16s. */
+export const WINDOWS_ONEFILE_GRACEFUL_EXIT_MS = 4000
+
 /** The failure a first-party child reports once it has failed too often to be
  * restarted again; the original error stays its cause. */
 export const BACKEND_RESTART_BUDGET_SPENT_MESSAGE =
@@ -327,7 +342,7 @@ export class PluginBackendHost {
   private readonly packageRevocations = new Map<string, Promise<void>>()
   private readonly unbindTasks = new Map<
     string,
-    { packageKey: string; task: Promise<void> }
+    { packageKey: string; task: Promise<void>; progress: UnbindProgress }
   >()
   private reservedChildSlots = 0
   private childSlotPeak = 0
@@ -446,22 +461,26 @@ export class PluginBackendHost {
     this.pluginTmpDir = resolver
   }
 
-  /** The child environment for one first-party view: the Host map, with its
-   * temp directory moved under the data dir when a resolver is installed.
-   * Leftover `_MEI*` are swept only when no other child of this plugin can be
-   * running -- no other bound view, no unbind still closing one, and no
-   * failed close anywhere whose child may live on. */
-  private firstPartyEnvironment(view: BoundView): Readonly<Record<string, string>> {
-    const pluginId = view.activation.pluginId
-    const dir = this.pluginTmpDir?.(pluginId)
-    if (!dir) return this.environment
-    const othersMayRun =
-      this.retainedChildSlots > 0 ||
-      [...this.views.values()].some((other) => other !== view && other.activation.pluginId === pluginId) ||
-      [...this.unbindTasks.values()].some(({ packageKey }) => packageKey.startsWith(`${pluginId}\u0000`))
-    const prepared = prepareBackendTmpDir(dir, !othersMayRun)
-    if (!prepared) return this.environment
-    return Object.freeze({ ...this.environment, TMPDIR: prepared, TMP: prepared, TEMP: prepared })
+  /** The child options for one first-party view's temp directory: the Host
+   * environment with TMPDIR/TMP/TEMP moved under the data dir when a resolver
+   * is installed. Each child's own `_MEI*` is removed when it exits, and any
+   * no running child owns is swept before the next spawn
+   * ({@link ExtractionDirTracker}). On Windows, where every kill is
+   * TerminateProcess and leaves the bootloader no chance to clean up, the
+   * child gets longer to exit on its own once its stdin closes. */
+  private firstPartyTmpOptions(view: BoundView): Pick<
+    PluginBackendSupervisorOptions,
+    'environment' | 'onChildSpawn' | 'gracefulExitMs'
+  > {
+    const dir = this.pluginTmpDir?.(view.activation.pluginId)
+    const prepared = dir ? prepareBackendTmpDir(dir, false) : null
+    if (!prepared) return { environment: this.environment }
+    const tracker = extractionDirTracker(prepared)
+    return {
+      environment: Object.freeze({ ...this.environment, TMPDIR: prepared, TMP: prepared, TEMP: prepared }),
+      onChildSpawn: () => tracker.beforeSpawn(),
+      ...(isWindows() ? { gracefulExitMs: WINDOWS_ONEFILE_GRACEFUL_EXIT_MS } : {}),
+    }
   }
 
   register(activation: BackendPluginLaunchSpec): void {
@@ -685,7 +704,7 @@ export class PluginBackendHost {
         throw new BackendPluginError('USER_CANCELLED')
       }
       const supervisorOptions: PluginBackendSupervisorOptions = {
-        environment: this.firstPartyEnvironment(view),
+        ...this.firstPartyTmpOptions(view),
         clientInfo: { name: 'navide-host', version: view.activation.packageVersion },
         bridgeDispatcher: this.bridgeDispatcher,
         onNotificationDropped: () => { this.concurrencyFor(view.runtime.pluginId).droppedNotifications++ },
@@ -898,6 +917,7 @@ export class PluginBackendHost {
     const view = this.views.get(instanceId)
     if (!view) return
     const packageKey = backendKey(view.activation.pluginId, view.activation.packageVersion)
+    const progress: UnbindProgress = { pluginId: view.activation.pluginId, phase: 'binding' }
     const task = (async (): Promise<void> => {
       this.views.delete(instanceId)
       this.firstPartyFailures.delete(instanceId)
@@ -925,15 +945,18 @@ export class PluginBackendHost {
       } catch {
         // A failed binding has no child to close; callers already receive it.
       }
+      progress.phase = 'backend stop'
       try {
         await view.supervisor?.close()
       } catch (error) {
         this.retainChildSlot(view)
         throw error
+      } finally {
+        progress.phase = 'done'
       }
       this.releaseChildSlot(view)
     })()
-    this.unbindTasks.set(instanceId, { packageKey, task })
+    this.unbindTasks.set(instanceId, { packageKey, task, progress })
     try {
       await task
     } finally {
@@ -1254,6 +1277,23 @@ export class PluginBackendHost {
         idle.waking = undefined
       })
     await idle.waking
+  }
+
+  /** What {@link close} would still be waiting on: each unbind not finished
+   * (plugin, view id and the step it is in), each package revocation, and any
+   * view bound but not yet being unbound. For a quit's log, not for control. */
+  pendingCloseWork(): string[] {
+    const work: string[] = []
+    for (const [instanceId, view] of this.views) {
+      work.push(`${view.activation.pluginId} view ${instanceId} still bound`)
+    }
+    for (const [instanceId, { progress }] of this.unbindTasks) {
+      work.push(`${progress.pluginId} view ${instanceId} unbinding (${progress.phase})`)
+    }
+    for (const key of this.packageRevocations.keys()) {
+      work.push(`revocation of ${key.replace('\u0000', '@')}`)
+    }
+    return work
   }
 
   async close(): Promise<void> {

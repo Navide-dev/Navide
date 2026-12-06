@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
+import errno
 import functools
 import hashlib
 import hmac
@@ -127,6 +129,7 @@ from .cli_risk_store import CliRiskStore
 from .sync_engine import SyncStore
 from .history_store import HistoryStore
 from .agent_message_log import AgentMessageLog
+from .agent_message_status import AgentMessageStatus
 from .account_switch_log import AccountSwitchLog
 from . import failover_notice
 from .preview_log import MAX_ROWS as PREVIEW_MAX_ROWS, PreviewLog
@@ -265,6 +268,8 @@ dev_time_store = DevTimeStore(
 )
 # Cross-workspace by construction, so it lives in the global database.
 agent_message_log = AgentMessageLog(db=database)
+# What became of each cli_send, past the MCP server's in-memory cache.
+agent_message_status = AgentMessageStatus(db=database)
 # Switches an agent or a chat button made without the user's click (D7).
 account_switch_log = AccountSwitchLog(db=database)
 codex_home_manager = CodexHomeManager()
@@ -432,6 +437,18 @@ _SESSIONS: set["Session"] = set()
 #: holding up the other windows and the caller; its ws ping closes it if it is
 #: really gone.
 BROADCAST_SEND_TIMEOUT_S = 10.0
+#: Longest one terminal-output frame may wait to go out on a window's socket,
+#: send lock and socket together, before that connection is given up on:
+#: marked dead and closed, so the window reconnects and reattaches its panes.
+#: That costs the window a reconnect, so it is kept far above anything a loaded
+#: but working window shows — the longest reader holds logged under load are a
+#: few seconds — and six times the bound after which a terminal drain merely
+#: stops waiting for a frame (terminals._DRAIN_PIECE_TIMEOUT_S, equal to
+#: BROADCAST_SEND_TIMEOUT_S). Only a socket that took nothing for a full minute
+#: reaches it.
+SEND_BYTES_TIMEOUT_S = 60.0
+#: Closes of connections given up on by send_bytes, held until they finish.
+_STALL_CLOSES: set["asyncio.Task[None]"] = set()
 #: Broadcasts allowed in flight at once. Past it a broadcast is delivered in
 #: the caller's own task, as before this existed, so a flood of events cannot
 #: grow without bound.
@@ -950,17 +967,44 @@ class Session:
             return
         started = time.monotonic()
         try:
-            async with self._send_lock:
-                acquired = time.monotonic()
-                # Re-check under the lock — same disconnect swarm as send_json.
-                if self.dead:
-                    return
-                await self.websocket.send_bytes(data)
+            async with asyncio.timeout(SEND_BYTES_TIMEOUT_S):
+                async with self._send_lock:
+                    acquired = time.monotonic()
+                    # Re-check under the lock — same disconnect swarm as send_json.
+                    if self.dead:
+                        return
+                    await self.websocket.send_bytes(data)
             self._note_send_timing(started, acquired, time.monotonic())
+        except TimeoutError:
+            self._give_up_stalled(time.monotonic() - started)
         except (RuntimeError, WebSocketDisconnect, ClientDisconnected) as err:
             self.dead = True
             _SESSIONS.discard(self)
             log.debug("ws peer gone (%s); marking session %#x dead", type(err).__name__, id(self))
+
+    def _give_up_stalled(self, waited: float) -> None:
+        """A terminal frame waited SEND_BYTES_TIMEOUT_S: the connection is not
+        taking output. Mark it dead like a peer that went away, and close it so
+        the window notices and reconnects instead of sitting on a socket the
+        backend no longer writes to."""
+        if self.dead:
+            return
+        self.dead = True
+        _SESSIONS.discard(self)
+        log.warning(
+            "ws send stalled %.0fs; closing session %#x so its window reconnects",
+            waited, id(self),
+        )
+        task = asyncio.get_running_loop().create_task(self._close_stalled())
+        _STALL_CLOSES.add(task)
+        task.add_done_callback(_STALL_CLOSES.discard)
+
+    async def _close_stalled(self) -> None:
+        # Bounded: the close frame goes out on the same socket that stalled.
+        try:
+            await asyncio.wait_for(self.websocket.close(code=1011), 5.0)
+        except Exception as err:  # noqa: BLE001 — best effort; ws ping is the fallback
+            log.debug("close of stalled session %#x failed: %r", id(self), err)
 
     def _note_send_timing(self, started: float, acquired: float, done: float) -> None:
         """Split a slow send into lock contention vs transport backpressure.
@@ -1354,7 +1398,7 @@ def get_terminals() -> TerminalService:
     TerminalService.__init__ binds to the running event loop."""
     global _TERMINALS
     if _TERMINALS is None:
-        _TERMINALS = TerminalService(emit=_active_emit)
+        _TERMINALS = TerminalService(emit=_active_emit, activity_at=_pane_cli_activity_at)
     return _TERMINALS
 
 
@@ -1387,6 +1431,47 @@ _frozen_keepalive_task: "asyncio.Task[None] | None" = None
 _mcp_connect_watch_task: "asyncio.Task[None] | None" = None
 _parked_message_watch_task: "asyncio.Task[None] | None" = None
 _PARKED_MESSAGE_SWEEP_S = 60.0
+_message_log_purge_task: "asyncio.Task[None] | None" = None
+_MESSAGE_LOG_PURGE_FIRST_S = 60.0
+_MESSAGE_LOG_PURGE_EVERY_S = 3600.0
+#: Pause between two purge batches, so a large backlog is cleared a little at a
+#: time and every other write gets the db thread in between.
+_MESSAGE_LOG_PURGE_GAP_S = 0.05
+
+
+async def _message_log_purge_loop() -> None:
+    """Hourly: delete message-log and cli_send-status rows older than the
+    user's retention setting, in batches, until a batch comes back short."""
+    await asyncio.sleep(_MESSAGE_LOG_PURGE_FIRST_S)
+    while True:
+        try:
+            await purge_expired_messages()
+        except Exception as err:  # noqa: BLE001 — the loop must survive
+            log.warning("message log purge failed: %s", err)
+        await asyncio.sleep(_MESSAGE_LOG_PURGE_EVERY_S)
+
+
+async def purge_expired_messages(batch: int | None = None) -> int:
+    """One full purge pass; returns the rows deleted."""
+    from .agent_message_log import PURGE_BATCH_ROWS
+
+    batch = batch or PURGE_BATCH_ROWS
+    now_ms = int(time.time() * 1000)
+    cutoff = await run_in_db_thread(agent_message_log.cutoff_ms, now_ms)
+    if cutoff is None:
+        return 0
+    total = 0
+    for purge in (
+        lambda: agent_message_log.purge_expired(now_ms, batch),
+        lambda: agent_message_status.purge_before(cutoff, batch),
+    ):
+        while True:
+            deleted = await run_in_db_thread(purge)
+            total += deleted
+            if deleted < batch:
+                break
+            await asyncio.sleep(_MESSAGE_LOG_PURGE_GAP_S)
+    return total
 
 _SESSION_ARCHIVE_FIRST_S = 600
 _SESSION_ARCHIVE_EVERY_S = 86_400
@@ -1421,7 +1506,7 @@ async def _drain_broadcasts() -> None:
 
 @app.on_event("shutdown")
 async def _stop_mcp_connect_watch() -> None:
-    for task in (_mcp_connect_watch_task, _parked_message_watch_task):
+    for task in (_mcp_connect_watch_task, _parked_message_watch_task, _message_log_purge_task):
         if task is not None:
             task.cancel()
 
@@ -1768,6 +1853,17 @@ def _note_turn_end_gap(key: str, source: str, now: float) -> None:
         log.log(level, "turn end for %s: %s first, %s %.2fs later", key, first[0], source, gap)
         return
     _turn_end_first[key] = (source, now)
+
+
+def _pane_cli_activity_at(pane_id: str) -> float | None:
+    """When the pane's CLI was last seen working through its hooks or its
+    conversation log (time.monotonic), else None. For terminals' output stall
+    probe: a pane that prints nothing while this keeps moving has a PTY
+    stream that stopped somewhere."""
+    entry = _pane_activity.get(_current_pane_id(pane_id))
+    if entry is None or entry.get("source") not in ("hook", "log"):
+        return None
+    return float(entry["ts_monotonic"])
 
 
 def _record_pane_activity(
@@ -3419,6 +3515,9 @@ async def _start_log_watcher() -> None:
     )
     # A cli_send parked on a restore placeholder for 10 minutes: tell the user.
     _parked_message_watch_task = asyncio.create_task(_parked_message_watch())
+    # Messages and cli_send outcomes older than the user's retention setting.
+    global _message_log_purge_task
+    _message_log_purge_task = asyncio.create_task(_message_log_purge_loop())
 
     # Frozen onefile build only: keep the extraction directory from being
     # purged as idle temp while the backend stays up (see frozen_env).
@@ -3435,6 +3534,14 @@ async def _start_log_watcher() -> None:
         await (await asyncio.to_thread(scheduler.get_service)).start()
     except Exception as err:  # noqa: BLE001
         log.warning("scheduler startup failed: %s", err)
+
+    # The user's pipeline ceilings, in force before any graph is checked.
+    from . import pipeline_limits
+
+    try:
+        pipeline_limits.load(database)
+    except Exception as err:  # noqa: BLE001
+        log.warning("pipeline limits failed to load: %s", err)
 
     # Webhook triggers: empty tables and no listener until the user turns them on.
     from . import webhook_service, webhook_ws
@@ -3543,6 +3650,10 @@ async def _start_log_watcher() -> None:
     from . import resource_monitor
 
     resource_monitor.start()
+    # Free space on the workspace and temp disks, told when low (disk_monitor).
+    from . import disk_monitor
+
+    disk_monitor.start()
     # Plugin `agents.*` events (metadata only); the Host routes them by grant.
     plugin_host_events.start(asyncio.get_running_loop())
 
@@ -3727,6 +3838,9 @@ async def _stop_log_watcher() -> None:
         from . import resource_monitor
 
         await resource_monitor.stop()
+        from . import disk_monitor
+
+        await disk_monitor.stop()
         await channels.stop()
         await server_link.stop()
     finally:
@@ -4368,7 +4482,9 @@ async def cli_hook(vendor: str, request: Request) -> Any:
         # is either a valid decision object or nothing at all: an unrecognized
         # object on a hook's stdout is reported to the user as a hook error.
         if blocked_envelope:
-            return JSONResponse({"decision": "block", "reason": blocked_envelope})
+            from . import claude_hooks
+
+            return JSONResponse(claude_hooks.stop_delivery_body(blocked_envelope))
         return Response(status_code=200)
     return {"ok": True}
 
@@ -4767,6 +4883,32 @@ class AgentCliProbeError(RuntimeError):
         self.details = details
 
 
+#: How a shell reports a command it could not find: POSIX shells exit 127,
+#: cmd.exe exits 9009 ("is not recognized as an internal or external command").
+SHELL_NOT_FOUND_EXIT_CODES = frozenset({127, 9009})
+#: How long after spawn a CLI pane's exit still counts as its startup failing.
+#: Past it, a 127 is the CLI's own business (or something typed into it).
+CLI_STARTUP_WINDOW_MS = 10_000
+
+
+def shell_lookup_missed_cli(startup_probe: Any, exit_code: Any, uptime_ms: Any) -> bool:
+    """Whether a CLI pane's exit is its shell failing to find the CLI.
+
+    Only a spawn the probe let through on a backend-PATH miss (the pane's
+    login shell got the last word on the name), ending with the shell's
+    not-found code inside the startup window. A plain terminal pane has no
+    startup probe, so a mistyped command there never matches.
+    """
+    return (
+        isinstance(startup_probe, dict)
+        and startup_probe.get("reason") == "not_found"
+        and bool(startup_probe.get("degraded"))
+        and exit_code in SHELL_NOT_FOUND_EXIT_CODES
+        and isinstance(uptime_ms, int)
+        and 0 <= uptime_ms <= CLI_STARTUP_WINDOW_MS
+    )
+
+
 def _with_replaced_executable(command: Any, text: str, executable: str) -> Any:
     """Swap the command's first token, preserving flags and the list wrapper."""
     first_token = re.match(r"^\s*(?:'[^']*'|\"[^\"]*\"|\S+)", text)
@@ -4944,7 +5086,144 @@ def _drain_probe_pipe(stream: Any, sink: list[str]) -> None:
         pass
 
 
-def _kill_probe_process(proc: subprocess.Popen[str]) -> None:
+#: Descendants a failed tree kill left running during one probe, as
+#: (pid, create_time): every attempt of a retried probe can add more. Set by
+#: _probe_agent_cli_for_spawn for the length of one probe and handed to
+#: _reap_probe_survivors when it ends.
+_probe_survivors: contextvars.ContextVar[list[tuple[int, float]] | None] = contextvars.ContextVar(
+    "probe_survivors", default=None
+)
+
+
+def _probe_root_created(pid: int) -> float | None:
+    """The probe root's creation time, read while it surely still runs."""
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time()
+    except psutil.Error:
+        return None
+
+
+def _children_of_gone_root(pid: int, created: float) -> list[Any]:
+    """The subtree of a root that has exited, found by the ppids its children
+    still carry, from one read of the process table.
+
+    Windows: the probe runs in no job, and a root that has exited cannot be
+    asked for its children, which is also why its tree kill failed. But
+    Windows never reparents, so each child still names the root as its parent.
+    A child older than the root had an earlier owner of that pid as its
+    parent, and is left alone. On POSIX an orphan names init instead, so this
+    finds nothing there, where the group kill does not need the root anyway.
+
+    Only while the root's pid is not held by another process. On Windows the
+    probe's own handle keeps it from being reused, and an unreaped POSIX root
+    is a zombie that still holds it; but a reaped POSIX root's pid may
+    already belong to another process, whose children must not be taken for
+    the probe's. Checked before and after the table is read.
+    """
+    import psutil
+
+    if _pid_held_by_another(pid, created):
+        return []
+    try:
+        table = [
+            (p, p.info["ppid"], p.info["create_time"])
+            for p in psutil.process_iter(["ppid", "create_time"])
+        ]
+    except psutil.Error:
+        return []
+    found: list[Any] = []
+    parents = [(pid, created)]
+    while parents:
+        parent, parent_created = parents.pop()
+        for child, ppid, child_created in table:
+            if ppid != parent or child.pid == parent or child_created is None:
+                continue
+            if child_created < parent_created:
+                continue
+            found.append(child)
+            parents.append((child.pid, child_created))
+    if _pid_held_by_another(pid, created):
+        return []
+    return found
+
+
+def _pid_held_by_another(pid: int, created: float) -> bool:
+    """Whether `pid` now names a process other than the one created at
+    `created`. The root itself, a zombie included, does not count."""
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time() != created
+    except (psutil.NoSuchProcess, psutil.ZombieProcess):
+        return False
+    except psutil.Error:
+        return True
+
+
+def _note_probe_survivors(pid: int, created: float | None) -> None:
+    """Record the probe's descendants while their ppids still link them.
+
+    Called once the tree kill has failed and before the root is killed
+    directly: after that, on POSIX, the descendants are reparented and nothing
+    ties them to this probe any more. The creation time keeps a recycled pid
+    from being taken for one of them later."""
+    survivors = _probe_survivors.get()
+    if survivors is None:
+        return
+    import psutil
+
+    try:
+        children = psutil.Process(pid).children(recursive=True)
+    except psutil.Error:
+        children = _children_of_gone_root(pid, created) if created is not None else []
+    for child in children:
+        try:
+            survivors.append((child.pid, child.create_time()))
+        except psutil.Error:
+            pass
+
+
+def _kill_probe_survivor(process: Any) -> None:
+    process.kill()
+
+
+def _reap_probe_survivors(survivors: list[tuple[int, float]]) -> None:
+    """Kill what the probe's failed tree kills left behind, once, after the
+    probe has returned. Runs on its own thread: the spawn never waits for it.
+    A process still running after this is logged with its masked command."""
+    import psutil
+
+    from .cli_risk_store import redact_command
+
+    targets = []
+    for pid, created in survivors:
+        try:
+            process = psutil.Process(pid)
+            if process.create_time() != created:
+                continue  # gone, and the pid now belongs to someone else
+        except psutil.Error:
+            continue
+        try:
+            _kill_probe_survivor(process)
+        except (psutil.Error, OSError):
+            pass
+        targets.append(process)
+    _gone, alive = psutil.wait_procs(targets, timeout=_SPAWN_PROBE_CLEANUP_TIMEOUT_S)
+    for process in alive:
+        try:
+            command = " ".join(process.cmdline())
+        except psutil.Error:
+            command = "?"
+        log.warning(
+            "startup probe left pid %s running after its final cleanup: %s",
+            process.pid,
+            redact_command(command),
+        )
+
+
+def _kill_probe_process(proc: subprocess.Popen[str], created: float | None) -> None:
     """Kill the probe and its descendants, then reap it — every step bounded.
 
     The child leads its own POSIX session (`start_new_session=True`), so
@@ -4963,6 +5242,7 @@ def _kill_probe_process(proc: subprocess.Popen[str]) -> None:
             proc.pid,
             err,
         )
+        _note_probe_survivors(proc.pid, created)
         try:
             proc.kill()
         except OSError as kill_err:
@@ -5001,6 +5281,7 @@ def _run_spawn_probe(command: list[str]) -> subprocess.CompletedProcess[str]:
         # kill_group walks the subtree instead.
         start_new_session=True,
     )
+    created = _probe_root_created(proc.pid)
     stdout_chunks: list[str] = []
     stderr_chunks: list[str] = []
     assert proc.stdout is not None and proc.stderr is not None
@@ -5031,9 +5312,13 @@ def _run_spawn_probe(command: list[str]) -> subprocess.CompletedProcess[str]:
         if any(reader.is_alive() for reader in readers):
             raise subprocess.TimeoutExpired(command, _SPAWN_PROBE_TIMEOUT_S)
     except BaseException:
-        _kill_probe_process(proc)
+        _kill_probe_process(proc, created)
+        # One cleanup window for both readers: when the tree kill failed, a
+        # surviving descendant holds both pipes, and joining each reader for
+        # the full window doubled what the failed cleanup cost the probe.
+        cleanup_deadline = time.monotonic() + _SPAWN_PROBE_CLEANUP_TIMEOUT_S
         for reader in readers:
-            reader.join(timeout=_SPAWN_PROBE_CLEANUP_TIMEOUT_S)
+            reader.join(timeout=max(0.0, cleanup_deadline - time.monotonic()))
         raise
     finally:
         # Only close a stream whose reader has finished. Closing one a daemon
@@ -5053,7 +5338,128 @@ def _run_spawn_probe(command: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+#: Backoff between attempts of a startup probe that failed for a reason the
+#: machine's load explains: a probe spawn that timed out or was refused, a
+#: probe killed from outside, a PATH lookup whose file-system calls errored.
+_SPAWN_PROBE_RETRY_DELAYS_S = (1.0, 3.0, 9.0)
+#: Ceiling on all of one probe's attempts and waits together. terminal.create
+#: fails a create that reports no step for 30s, and the probe reports one step.
+_SPAWN_PROBE_RETRY_BUDGET_S = 22.0
+#: errno values that say "not now" rather than "cannot": the process table,
+#: descriptors or memory ran out, or a wait expired.
+_TRANSIENT_PROBE_ERRNOS = frozenset(
+    code for code in (
+        getattr(errno, name, None)
+        for name in ("EAGAIN", "EWOULDBLOCK", "EMFILE", "ENFILE", "ENOMEM",
+                     "ETIMEDOUT", "EINTR", "EBUSY")
+    ) if code is not None
+)
+#: The same, as Windows reports them through OSError.winerror:
+#: ERROR_NOT_ENOUGH_MEMORY, ERROR_OUTOFMEMORY, WAIT_TIMEOUT,
+#: ERROR_NO_SYSTEM_RESOURCES, ERROR_NONPAGED_SYSTEM_RESOURCES,
+#: ERROR_PAGED_SYSTEM_RESOURCES, ERROR_WORKING_SET_QUOTA, ERROR_COMMITMENT_LIMIT,
+#: ERROR_TIMEOUT.
+_TRANSIENT_PROBE_WINERRORS = frozenset({8, 14, 258, 1450, 1451, 1452, 1453, 1455, 1460})
+
+
+def _sleep_before_probe_retry(delay_s: float) -> None:
+    time.sleep(delay_s)
+
+
+def _probe_error_is_transient(err: OSError) -> bool:
+    winerror = getattr(err, "winerror", None)
+    if winerror is not None and winerror in _TRANSIENT_PROBE_WINERRORS:
+        return True
+    return err.errno in _TRANSIENT_PROBE_ERRNOS
+
+
+#: A file another process holds open (an antivirus scan, an npm update
+#: rewriting the shim): ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
+_TRANSIENT_LOOKUP_WINERRORS = frozenset({32, 33})
+
+
+def _lookup_error_is_transient(err: OSError) -> bool:
+    return (_probe_error_is_transient(err)
+            or getattr(err, "winerror", None) in _TRANSIENT_LOOKUP_WINERRORS)
+
+
+#: SIGKILL/SIGTERM from outside: the OOM killer, a watchdog. A crash
+#: (SIGSEGV, SIGABRT) is the binary's own doing and is not retried.
+_PROBE_KILLED_RETURNCODES = frozenset(
+    -int(getattr(signal, name)) for name in ("SIGKILL", "SIGTERM") if hasattr(signal, name)
+)
+
+
+def _probe_was_killed(proc: subprocess.CompletedProcess[str]) -> bool:
+    return proc.returncode in _PROBE_KILLED_RETURNCODES
+
+
+def _resolve_probe_executable(dep: Any, requested_executable: str, known_names: "tuple[str, ...]") -> str:
+    executable = None
+    if requested_executable and _names_a_known_command(requested_executable, known_names):
+        executable = osplat.paths.resolve_program(requested_executable)
+        if executable and onboarding_deps.is_shim(dep, executable):
+            executable = None  # VS Code's stand-in, not the CLI (Dep.shim_dirs)
+    return executable or onboarding_deps.resolve_executable(dep)
+
+
+def _program_lookup_inconclusive(dep: Any, names: "tuple[str, ...]") -> bool:
+    """Whether a PATH miss for `names` could be the file system failing rather
+    than the file being absent.
+
+    shutil.which answers None both when no candidate exists and when checking
+    one raised (os.path.exists and os.access swallow the error). Only the first
+    is a verdict. So every place the lookup would have tried is stat'ed again:
+    an error the load explains, or a runnable file that is there after all,
+    leaves the miss inconclusive. A shim the resolver skips on
+    purpose (Dep.shim_dirs) is not one.
+    """
+    dirs = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    for name in names:
+        candidates = osplat.paths.executable_candidates(name)
+        places = (
+            candidates if os.path.dirname(name)
+            else [os.path.join(d, c) for d in dirs for c in candidates]
+        )
+        for place in places:
+            try:
+                os.stat(place)
+            except OSError as err:
+                # Only an error the load explains. A PATH entry Windows cannot
+                # even name (a quoted dir: WinError 123) or one the user cannot
+                # read fails the same way on every look, and is no file there.
+                if _lookup_error_is_transient(err):
+                    return True
+                continue
+            if (os.path.isfile(place) and osplat.paths.is_executable(Path(place))
+                    and not onboarding_deps.is_shim(dep, place)):
+                return True
+    return False
+
+
 def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) -> dict[str, Any] | None:
+    """Resolve and smoke-test an agent CLI before allocating its PTY.
+
+    Whatever the attempts' failed tree kills left running is killed once more
+    when the probe ends, succeeded or not, on a thread of its own so the
+    spawn is not held up by it (see _reap_probe_survivors).
+    """
+    survivors: list[tuple[int, float]] = []
+    token = _probe_survivors.set(survivors)
+    try:
+        return _probe_agent_cli_attempts(agent_key, requested_command)
+    finally:
+        _probe_survivors.reset(token)
+        if survivors:
+            threading.Thread(
+                target=_reap_probe_survivors,
+                args=(survivors,),
+                name="spawn-probe-reaper",
+                daemon=True,
+            ).start()
+
+
+def _probe_agent_cli_attempts(agent_key: str, requested_command: Any = None) -> dict[str, Any] | None:
     """Resolve and smoke-test an agent CLI before allocating its PTY.
 
     Environmental/transient failures (timeout, exec error) DEGRADE to a warning
@@ -5065,18 +5471,42 @@ def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) ->
     dep = onboarding_deps.DEPS_BY_ID.get(agent_key)
     if dep is None or dep.group != "agent_cli":
         return None
-    executable = None
     try:
         command_parts = osplat.terminal_backend.parse_command(_command_text(requested_command))
     except (ValueError, OSError):
         command_parts = []
     requested_executable = command_parts[0] if command_parts else ""
     known_names = (dep.check_cmd[0], *dep.alt_commands)
-    if requested_executable and _names_a_known_command(requested_executable, known_names):
-        executable = osplat.paths.resolve_program(requested_executable)
-        if executable and onboarding_deps.is_shim(dep, executable):
-            executable = None  # VS Code's stand-in, not the CLI (Dep.shim_dirs)
-    executable = executable or onboarding_deps.resolve_executable(dep)
+    started_all = time.monotonic()
+    executable = _resolve_probe_executable(dep, requested_executable, known_names)
+    if not executable and _spawn_execs_the_cli_directly(requested_command, known_names):
+        # A miss here blocks the spawn, so it has to be a real one. shutil.which
+        # reads a failed stat as "no such file": on a loaded Windows box the
+        # file-system calls behind it error out transiently, and an installed
+        # claude.cmd was reported missing (2026-12-05). Look again while the
+        # lookup itself is what failed.
+        lookup_names = known_names
+        if requested_executable and os.path.dirname(requested_executable):
+            lookup_names = (requested_executable, *known_names)
+        for delay in _SPAWN_PROBE_RETRY_DELAYS_S:
+            if not _program_lookup_inconclusive(dep, lookup_names):
+                break
+            if time.monotonic() - started_all + delay > _SPAWN_PROBE_RETRY_BUDGET_S:
+                break
+            _sleep_before_probe_retry(delay)
+            executable = _resolve_probe_executable(dep, requested_executable, known_names)
+            if executable:
+                break
+        if not executable and _program_lookup_inconclusive(dep, lookup_names):
+            raise AgentCliProbeError(
+                f"{dep.label} startup check did not finish: the system is busy",
+                {
+                    "agent_key": agent_key,
+                    "binary_path": "",
+                    "probe_command": dep.check_cmd,
+                    "reason": "busy",
+                },
+            )
     if not executable:
         if _spawn_execs_the_cli_directly(requested_command, known_names):
             # No shell will get a second look at the name, so the miss is a
@@ -5123,17 +5553,45 @@ def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) ->
     # shim, which only cmd.exe can start. Reported as the probe command too,
     # so the detail names what actually ran.
     command = osplat.paths.launch_argv(executable, dep.check_cmd[1:])
-    started = time.monotonic()
-    try:
-        proc = _run_spawn_probe(command)
-    except subprocess.TimeoutExpired:
+    # A timed-out or refused probe spawn, or a probe killed from outside, is
+    # the machine's load talking, not the binary: try again after a backoff
+    # while the whole probe stays inside its budget.
+    retry_delays = iter(_SPAWN_PROBE_RETRY_DELAYS_S)
+    attempts = 0
+    while True:
+        attempts += 1
+        started = time.monotonic()
+        failure: BaseException | None = None
+        try:
+            proc = _run_spawn_probe(command)
+        except subprocess.TimeoutExpired as err:
+            failure = err
+        except OSError as err:
+            failure = err
+            if not _probe_error_is_transient(err):
+                break
+        else:
+            if not _probe_was_killed(proc):
+                break
+        delay = next(retry_delays, None)
+        if delay is None or (
+            time.monotonic() - started_all + delay + _SPAWN_PROBE_TIMEOUT_S
+            > _SPAWN_PROBE_RETRY_BUDGET_S
+        ):
+            break
+        log.info(
+            "%s startup probe attempt %d failed (%s) — retrying in %.0fs",
+            dep.label, attempts, failure or f"exit {proc.returncode}", delay,
+        )
+        _sleep_before_probe_retry(delay)
+    if isinstance(failure, subprocess.TimeoutExpired):
         # Transient: the box is momentarily overloaded (fork queued behind a
         # swap storm), not a broken binary. Degrade to a warning and let the
         # spawn proceed instead of blocking every CLI.
         duration_ms = max(0, round((time.monotonic() - started) * 1000))
         log.warning(
-            "%s startup probe timed out after %dms (%s) — spawning anyway",
-            dep.label, duration_ms, executable_display,
+            "%s startup probe timed out after %dms (%s, %d attempts) — spawning anyway",
+            dep.label, duration_ms, executable_display, attempts,
         )
         return {
             "agent_key": agent_key,
@@ -5143,15 +5601,16 @@ def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) ->
             "duration_ms": duration_ms,
             "reason": "timeout",
             "degraded": True,
+            "attempts": attempts,
             "version": None,
         }
-    except OSError as err:
-        # Transient: the probe's own fork/exec failed (e.g. EAGAIN under load).
-        # Degrade rather than block — a truly unrunnable binary fails at spawn.
+    if isinstance(failure, OSError):
+        # The probe's own fork/exec failed (e.g. EAGAIN under load). Degrade
+        # rather than block — a truly unrunnable binary fails at spawn.
         duration_ms = max(0, round((time.monotonic() - started) * 1000))
         log.warning(
-            "%s startup probe could not execute %s: %s — spawning anyway",
-            dep.label, executable_display, err,
+            "%s startup probe could not execute %s: %s (%d attempts) — spawning anyway",
+            dep.label, executable_display, failure, attempts,
         )
         return {
             "agent_key": agent_key,
@@ -5161,6 +5620,7 @@ def _probe_agent_cli_for_spawn(agent_key: str, requested_command: Any = None) ->
             "duration_ms": duration_ms,
             "reason": "exec_error",
             "degraded": True,
+            "attempts": attempts,
             "version": None,
         }
 

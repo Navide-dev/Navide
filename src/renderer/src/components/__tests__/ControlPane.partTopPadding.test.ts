@@ -72,14 +72,14 @@ function partTopClasses(wrapper: VueWrapper): string[] {
 // `key` is a built-in tab's id (matched on data-tab) or a plugin tab's own
 // title. Built-in titles are now composed from a locale key and this file stubs
 // $t to echo keys, so matching their text would assert against the stub;
-// plugin titles come from the contribution and are unaffected.
+// plugin tabs are named by the contribution (their aria-label) and are unaffected.
 async function clickTab(wrapper: VueWrapper, key: string): Promise<void> {
   const button = wrapper
     .findAll('.sidebar-tabs .tab-btn, .sidebar-tabs .plugin-tab-btn')
     .find(
       (candidate) =>
         candidate.attributes('data-tab') === key ||
-        candidate.attributes('title')?.includes(key),
+        candidate.attributes('aria-label')?.includes(key),
     )
   expect(button, `no sidebar tab for ${key}`).toBeDefined()
   await button!.trigger('click')

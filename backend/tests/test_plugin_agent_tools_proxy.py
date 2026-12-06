@@ -216,7 +216,32 @@ pytestmark = pytest.mark.asyncio
 #: gains the optional scope, enabled_only, limit and cursor arguments, cuts an
 #: answer past 60,000 characters, and its description documents both. No
 #: other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "70764d79ae6fe960a33984aaeaa73822feea4ff1487731d973d0f3cfaf982d11"
+#: Re-pinned for the scheduler daily-total removal (previous pin 70764d79…):
+#: the scheduler_list and scheduler_upsert descriptions drop the agents' daily
+#: total and the default per-job caps and describe the per-job runaway hold,
+#: then the per-agent and machine-wide enabled-job caps and the creation-burst
+#: notice, then the 7-day expiry for schedule.until and its advisory. No other
+#: tool changed.
+#: Re-pinned for the 0.2.54 limit removals merged together (previous pin
+#: 2ac2a154…): cli_send, cli_check_message and cli_get_status describe the
+#: messaging loop guard and ui.queuedMessages in place of the per-pair rate
+#: limit and queue cap; cli_failover_state describes the minimum gap in place
+#: of the switch budget; scheduler_list and scheduler_upsert describe the
+#: user's agent_min_every_ms and max_every_ms bounds. No other tool changed.
+#: Re-pinned for the 0.2.54 persisted message log (previous pin
+#: 8ffb1fd0…): cli_check_message, cli_inbox_summary and cli_message_log
+#: describe the database retention, and cli_message_log takes `before`.
+#: No other tool changed.
+#: Re-pinned for the 0.2.54 pipeline ceilings (previous pin b6b4df4f…): the
+#: pipeline_graph description gives maxLoops, retry and nesting as the user's
+#: Settings → Pipelines ceilings and the same-result pause. No other tool changed.
+#: Re-pinned for the 0.2.54 settings tools (previous pin 471a3679…): the
+#: cli_permission_settings description points at settings_list and
+#: settings_set for the other settings. No other tool changed.
+#: Re-pinned for 0.2.54 Windows E (previous pin 6de42652…): ui_invoke_result
+#: reads back a ui_invoke that timed out, and the ui_invoke description says a
+#: timeout is not a failure. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "651438ee3c74673d50196eb1e739aa99aef9a7893c6878d9110c9f5023c351e6"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -238,6 +263,9 @@ GROUP_CHAT_CORE_TOOLS = frozenset({"group_list", "group_read", "group_say", "gro
                                    "group_moderate_end", "group_intervene"})
 #: Ask several (0.2.52, arena_tools.py), registered after the group chat tools.
 ARENA_CORE_TOOLS = frozenset({"cli_multi_ask"})
+#: The settings tools (0.2.54, settings_tools.py), registered after cli_multi_ask.
+SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
+                                 "settings_request_status"})
 #: Core tools added after that digest by plan mcp_614482 (read-only failover state and accounts, account sign-in).
 ACCOUNT_CORE_TOOLS = frozenset({"cli_failover_state", "cli_accounts_list", "cli_account_sign_in", "cli_account_switch"})
 #: Core tools added after that digest by plan mcp-navide-0-2-27 W3 (developer forms, marketplace_forms.py).
@@ -473,7 +501,7 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
     added = (B2C_CORE_TOOLS | ACCOUNT_CORE_TOOLS | FORM_CORE_TOOLS | TESTPLACE_CORE_TOOLS | W1_CORE_TOOLS
              | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
              | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
-             | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS)
+             | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -511,7 +539,14 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.51 one login per claude account (previous pin aec75010…).
 #: Re-pinned with MAIN for 0.2.52 pane_id-only addressing (previous pin 6c99e94e…).
 #: Re-pinned with MAIN for 0.2.53 scheduler_list overflow (previous pin e0c4e97a…).
-ACP_ON_TOOLS_LIST_SHA256 = "dcbb0e7323685be9c08c6e57fd9e658740ef68e2cb42f35124151c1f6e2dc72e"
+#: Re-pinned with MAIN for the scheduler daily-total removal (previous pin dcbb0e73…).
+#: Re-pinned with MAIN for the 0.2.54 limit removals (previous pin 93571ea7…).
+#: Re-pinned with MAIN for the 0.2.54 persisted message log (previous pin 2f451b4e…).
+#: Re-pinned with MAIN for the 0.2.54 pipeline ceilings (previous pin c1dd07be…).
+#: Re-pinned with MAIN for the 0.2.54 settings tools (previous pin 2d2d9995…).
+#: Re-pinned for 0.2.54 Windows E (previous pin 73836c68…): ui_invoke_result
+#: and the ui_invoke description, as for MAIN_TOOLS_LIST_SHA256.
+ACP_ON_TOOLS_LIST_SHA256 = "e554d7d57d6ae5e2d4ee68430daed389fe71422ef7c295d1dc5d34ecc0daf612"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -522,7 +557,7 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
         added = (B2C_CORE_TOOLS | ACCOUNT_CORE_TOOLS | FORM_CORE_TOOLS | TESTPLACE_CORE_TOOLS | W1_CORE_TOOLS
                  | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
                  | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
-                 | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS)
+                 | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()

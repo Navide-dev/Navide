@@ -281,6 +281,61 @@ def test_the_per_minute_limit_answers_429_with_retry_after(host):
     assert len(host.accepted) == 2
 
 
+def test_no_per_minute_limit_takes_more_than_the_old_ceiling(host):
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server.update({TRIGGER_ID: record(per_minute=0, per_day=0)})
+    server.start()
+    try:
+        statuses = [request(server.port)[0] for _ in range(61)]
+    finally:
+        server.stop()
+    assert statuses == [202] * 61
+
+
+def test_a_flood_pauses_the_trigger_and_tells_the_main_loop(host, monkeypatch):
+    monkeypatch.setattr(wt, "BURST_MIN", 3)
+    told = []
+
+    async def on_burst(trigger_id, bound):
+        told.append((trigger_id, bound))
+
+    server = wl.WebhookListener(
+        port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop,
+        guard_enabled=lambda: True, on_burst=on_burst,
+    )
+    server.update({TRIGGER_ID: record(per_minute=0)})
+    server.start()
+    try:
+        statuses = [request(server.port)[0] for _ in range(5)]
+        # Still in the snapshot (the service has not turned it off yet): still refused.
+        server.update({TRIGGER_ID: record(per_minute=0)})
+        assert request(server.port)[0] == 503
+        # Turned off, then back on by the user: it runs again.
+        server.update({})
+        server.update({TRIGGER_ID: record(per_minute=0)})
+        assert request(server.port)[0] == 202
+    finally:
+        server.stop()
+    assert statuses == [202, 202, 202, 503, 503]
+    assert len(host.accepted) == 4
+    deadline = time.monotonic() + 5
+    while not told and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert told == [(TRIGGER_ID, 3)]
+
+
+def test_a_limited_caller_still_counts_toward_a_flood(host, monkeypatch):
+    monkeypatch.setattr(wt, "BURST_MIN", 4)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server.update({TRIGGER_ID: record(per_minute=1)})
+    server.start()
+    try:
+        statuses = [request(server.port)[0] for _ in range(6)]
+    finally:
+        server.stop()
+    assert statuses == [202, 429, 429, 429, 503, 503]
+
+
 def test_the_global_limit_covers_requests_for_any_id(host, monkeypatch):
     monkeypatch.setattr(wl, "GLOBAL_PER_MINUTE", 3)
     server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)

@@ -6,7 +6,12 @@
  *   done      → collapses to title + filled checkmark badge
  *   expanded  → title, description and the action slot
  *   upcoming  → title only, dimmed, click to expand
+ *
+ * `compact` turns the collapsed card into a one-line tile (badge, name,
+ * subtitle) with its own `inline` slot beside the head, for a grid of many.
  */
+import { vTruncate } from '@navide/plugin-ui/foundation'
+
 defineProps<{
   title: string
   description?: string
@@ -23,14 +28,39 @@ defineProps<{
    *  log pane sits below the fold and dies with the modal — a fast failure that
    *  only reached the log made the action button look like it did nothing. */
   error?: string
+  /** One-line tile layout while collapsed. */
+  compact?: boolean
+  /** Short letters in the tile's badge. */
+  badge?: string
+  /** The line under a compact card's title. */
+  subtitle?: string
 }>()
 
 defineEmits<{ (e: 'toggle'): void }>()
 </script>
 
 <template>
-  <div class="oc-card" :class="{ done, expanded }">
-    <button type="button" class="oc-head" @click="$emit('toggle')">
+  <div class="oc-card" :class="{ done, expanded, compact }">
+    <div v-if="compact" class="oc-row">
+      <button type="button" class="oc-head" @click="$emit('toggle')">
+        <span v-if="badge" class="oc-badge" aria-hidden="true">{{ badge }}</span>
+        <span class="oc-name">
+          <span class="oc-title">
+            <span v-truncate class="oc-title-text">{{ title }}</span>
+            <span v-if="blockedTag" class="oc-tag oc-tag-blocked">{{ blockedTag }}</span>
+          </span>
+          <span v-if="subtitle || meta" v-truncate class="oc-sub">
+            <span v-if="subtitle">{{ subtitle }}</span><span v-if="meta" class="oc-meta">{{ meta }}</span>
+          </span>
+        </span>
+        <span v-if="done" class="oc-installed">✓ {{ $t('onboard.installed-tag') }}</span>
+        <span v-else-if="error && !expanded" class="oc-alert" aria-hidden="true">!</span>
+      </button>
+      <div v-if="!expanded && $slots.inline" class="oc-inline">
+        <slot name="inline" />
+      </div>
+    </div>
+    <button v-else type="button" class="oc-head" @click="$emit('toggle')">
       <span class="oc-title">
         {{ title }}
         <span v-if="optional" class="oc-tag">{{ $t('label.optional') }}</span>
@@ -202,6 +232,89 @@ defineEmits<{ (e: 'toggle'): void }>()
   font-weight: 700;
   background: var(--danger-emphasis);
   color: var(--text-on-emphasis);
+}
+.oc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 12px;
+}
+.oc-card.compact .oc-head {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 10px 12px;
+}
+.oc-card.compact.expanded .oc-head {
+  padding-bottom: 6px;
+}
+.oc-card.compact {
+  margin-bottom: 0;
+  border-color: var(--border-muted);
+}
+.oc-card.compact.expanded {
+  border-color: var(--border-default);
+}
+.oc-card.compact.done:not(.expanded) {
+  border-color: var(--success-emphasis);
+  background: var(--success-subtle);
+}
+.oc-card.compact .oc-title {
+  flex-wrap: nowrap;
+  font-size: 13.5px;
+  min-width: 0;
+}
+.oc-badge {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 10.5px/1 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
+  border: 1px solid var(--border-muted);
+}
+.oc-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.oc-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.oc-sub {
+  display: block;
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oc-sub .oc-meta:not(:first-child) {
+  margin-left: 6px;
+}
+.oc-installed {
+  flex: none;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--success-fg);
+}
+.oc-inline {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.oc-card.compact .oc-body {
+  padding: 0 14px 14px;
 }
 .oc-actions {
   display: flex;

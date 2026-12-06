@@ -17,7 +17,13 @@ import type {
 import { BackendPluginError, PluginBackendSupervisor } from './pluginBackendSupervisor'
 import { createProductionPlansBridgeDispatcher, createTestPlansFilesystemPort } from './plansBridge'
 import { MAX_BACKEND_TIMEOUT_MS } from './pluginBackendLimits'
-import { BACKEND_CRASH_WINDOW_MS, BACKEND_RESTART_DELAYS_MS } from './pluginThirdPartyBackends'
+import { BACKEND_CRASH_WINDOW_MS } from './pluginThirdPartyBackends'
+import { setPluginLimitSettingsReader } from './pluginLimitSettings'
+
+// These tests pin a budget of three restarts (the user's setting; the default
+// is no limit) and the backoff's first three delays: 1 s, 2 s, 4 s.
+const BACKEND_RESTART_DELAYS_MS = [1_000, 2_000, 4_000] as const
+setPluginLimitSettingsReader(() => ({ 'agentTeam.plugins.backendRestarts': 3 }))
 
 const fixture = fileURLToPath(new URL('./test-fixtures/backend-wire-child.mjs', import.meta.url))
 const packagedFixture = join(process.cwd(), 'dist-test-fixtures/plans/backend/navide-plans')
@@ -79,6 +85,46 @@ function makeHost(entryFile = fixture, extra: Partial<PluginBackendHostOptions> 
 
 describe('PluginBackendHost', () => {
   const hosts: PluginBackendHost[] = []
+
+  // Windows 0.2.54 VM: a quit after reloading two windows waited the full 6s
+  // plugin budget with every child already gone. The quit names what close()
+  // is still waiting on.
+  it('names the views close() is still waiting on, and the step each is in', async () => {
+    // A view still binding when the quit closes the host.
+    let releasePlanRoot!: () => void
+    const planRoot = new Promise<void>((resolve) => { releasePlanRoot = resolve })
+    const binding = new PluginBackendHost({
+      createSupervisor: () => ({ close: async () => {} }) as unknown as PluginBackendSupervisor,
+      resolvePlanRoot: async ({ workspacePath }) => {
+        await planRoot
+        return workspacePath
+      },
+    })
+    binding.register(activation)
+    const bound = binding.bindView(runtime, activation.packageDir, process.cwd()).catch(() => undefined)
+    expect(binding.pendingCloseWork()).toEqual(['navide.plans view view-1 still bound'])
+    const bindingClosed = binding.close()
+    expect(binding.pendingCloseWork()).toEqual(['navide.plans view view-1 unbinding (binding)'])
+    releasePlanRoot()
+    await bound
+    await bindingClosed
+    expect(binding.pendingCloseWork()).toEqual([])
+
+    // A bound view whose backend has not stopped yet.
+    let stopBackend!: () => void
+    const backendStopped = new Promise<void>((resolve) => { stopBackend = resolve })
+    const stopping = new PluginBackendHost({
+      createSupervisor: () => ({ close: () => backendStopped }) as unknown as PluginBackendSupervisor,
+      resolvePlanRoot: async ({ workspacePath }) => workspacePath,
+    })
+    stopping.register(activation)
+    await stopping.bindView(runtime, activation.packageDir, process.cwd())
+    const stoppingClosed = stopping.close()
+    await vi.waitFor(() => expect(stopping.pendingCloseWork()).toEqual(['navide.plans view view-1 unbinding (backend stop)']))
+    stopBackend()
+    await stoppingClosed
+    expect(stopping.pendingCloseWork()).toEqual([])
+  })
 
   afterEach(async () => {
     delete (globalThis as unknown as { nav?: unknown }).nav

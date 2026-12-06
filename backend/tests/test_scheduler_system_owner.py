@@ -122,7 +122,6 @@ async def test_user_window_cannot_change_a_system_job(env) -> None:
         await env.service.run_now(job["id"]),
         await env.service.remove(job["id"]),
         await env.service.adopt(job["id"]),
-        await env.service.keep(job["id"]),
     ]
     for answer in answers:
         assert answer["ok"] is False and answer["code"] == sched_mod.SYSTEM_JOB, answer
@@ -172,12 +171,12 @@ async def test_system_put_toggles_and_keeps_the_id(env) -> None:
     assert len((await env.service.list())["jobs"]) == 1
 
 
-async def test_system_job_never_expires_and_does_not_spend_agent_runs(env) -> None:
+async def test_system_job_never_expires(env) -> None:
     job = await put_system(env)
-    # Far past the agent expiry: the sweep leaves it enabled.
-    later = NOW_S + (sched_mod.AGENT_EXPIRE_MS / 1000) * 3
+    # Far ahead: the sweep leaves it enabled.
+    later = NOW_S + 30 * 86_400
     env.service.clock = lambda: later
-    assert await env.service._sweep_agent_job(  # noqa: SLF001
+    assert await env.service._sweep_job(  # noqa: SLF001
         await env.service.store.get_job(job["id"]), int(later * 1000)
     ) is False
     stored = await env.service.store.get_job(job["id"])
@@ -189,7 +188,6 @@ async def test_system_job_never_expires_and_does_not_spend_agent_runs(env) -> No
     await task
     assert env.bridge.evolve == [(env.ws, True)]
     assert env.bridge.messages == []
-    assert await env.service.store.usage(sched_mod._usage_day(int(later * 1000))) == 0  # noqa: SLF001
 
 
 async def test_a_due_evolve_job_fires_through_deliver_evolve(env) -> None:
@@ -229,17 +227,16 @@ def test_may_change_is_unchanged_for_existing_kinds() -> None:
     assert sched_mod.may_change(system, external_job) is False
 
 
-async def test_agent_job_still_expires_and_user_job_still_does_not(env) -> None:
+async def test_neither_an_agent_job_nor_a_user_job_expires(env) -> None:
     agent = (await plan_mcp.scheduler_upsert({
         "name": "report", "schedule": {"kind": "every", "every_ms": 600_000},
         "action": {"kind": "message", "workspace": env.ws, "pane_name": "alpha", "text": "go"},
     }, pane("a-1")))["job"]
-    assert agent["owner"]["expires_at"] == int(NOW_S * 1000) + sched_mod.AGENT_EXPIRE_MS
+    assert "expires_at" not in agent["owner"]
     user = (await env.service.upsert({
         "name": "mine", "schedule": {"kind": "every", "every_ms": 600_000},
         "action": {"kind": "message", "workspace": env.ws, "pane_name": "alpha", "text": "go"},
     }))["job"]
     assert user["owner"] == {"kind": "user"}
-    # The user can still adopt and keep an agent's job.
-    assert (await env.service.keep(agent["id"]))["ok"] is True
+    # The user can still adopt an agent's job.
     assert (await env.service.adopt(agent["id"]))["ok"] is True

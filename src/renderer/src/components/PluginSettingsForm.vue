@@ -69,6 +69,7 @@ const label = (setting: Setting): string => revealInvisibleText(setting.title)
         <span>{{ label(setting) }}</span>
         <select
           v-if="setting.type === 'enum'"
+          class="nv-select"
           :value="values[setting.key]"
           @change="save(setting, ($event.target as HTMLSelectElement).value)"
         >
@@ -76,6 +77,7 @@ const label = (setting: Setting): string => revealInvisibleText(setting.title)
         </select>
         <input
           v-else-if="setting.type === 'number'"
+          class="nv-input"
           type="number"
           :value="values[setting.key]"
           :min="setting.minimum"
@@ -84,6 +86,7 @@ const label = (setting: Setting): string => revealInvisibleText(setting.title)
         />
         <input
           v-else
+          class="nv-input"
           type="text"
           :value="values[setting.key]"
           :maxlength="setting.maxLength ?? 1024"

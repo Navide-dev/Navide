@@ -124,7 +124,8 @@ const PLURAL_KEYS = [
   'pluginDisclosure.scan.code.eval.frontend',
   'pluginDisclosure.scan.code.eval.backend',
   'pluginDisclosure.registry.secretFindings',
-  'resource.auto-reclaimed'
+  'resource.auto-reclaimed',
+  'install-terminal.show-output'
 ]
 
 function leaves(value: unknown, prefix = ''): Array<[string, string]> {

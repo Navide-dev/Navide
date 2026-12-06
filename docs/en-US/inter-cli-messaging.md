@@ -110,7 +110,7 @@ Rules the parser applies:
 
 `to: all` (or `to: *`, case-insensitive) fans the message out to every other
 pane **in the same workspace window**. Each recipient gets an ordinary
-independent message — its own queue slot, rate-limit budget, and log row.
+independent message — its own queue slot and log row.
 Broadcast never crosses a workspace.
 
 `cli_send` adds a second, narrower broadcast for MCP callers: `to: "group"`
@@ -730,7 +730,7 @@ killed, the machine slept — the message is failed after about 30 minutes.
 Settings → CLI Agents → ACP (experimental) is on). An ACP pane runs its agent
 over the Agent Client Protocol with no terminal, and is otherwise an ordinary
 pane: it has a handle, `cli_list_targets` lists it and `cli_send` reaches it.
-The window queues, rate-limits, logs acks, renders the envelope and holds the
+The window queues, loop-guards, logs acks, renders the envelope and holds the
 message mid-turn as for any pane, then hands it to the backend (`acp.prompt`)
 as `session/prompt`. Delivered means the backend accepted the prompt — sent,
 or queued behind a running turn — not that the agent read or answered it; with
@@ -754,6 +754,12 @@ Claude Code runs a Stop hook when a turn ends, and a Stop hook may answer
 claude pane's turn ends with a message waiting for it, the hook's answer *is*
 the message: Claude picks it up as its next instruction and keeps working.
 
+The answer is Stop's `hookSpecificOutput.additionalContext` when the installed
+Claude Code is 2.1.163 or newer: the transcript shows it as "Stop hook says:"
+followed by the message. Older builds, and a version Navide could not read, get
+`decision: block` instead, which every build continues on but shows as "Stop
+hook reported a problem" — a delivered message that reads like an error.
+
 What that changes:
 
 - **The input box is never touched.** No bracketed paste, no Enter, no verified
@@ -762,9 +768,8 @@ What that changes:
 - **The idle gate does not apply either.** The pane is not idle, it is *ending
   a turn*, which is the moment the hook fires.
 - **The guards that decide whether a message may go out still apply.** Global
-  pause, FIFO order, the per-target queue, and the per-pair rate limit — the
-  last of which is spent when a message is sent, so anything already queued has
-  paid for it.
+  pause, FIFO order, the per-target queue, and the loop guard — the last of
+  which runs when a message is sent, so anything already queued has passed it.
 
 The window that owns the pane is asked, and it **reserves** the message rather
 than consuming it: the row is held in flight — invisible to the ordinary queue,
@@ -818,7 +823,7 @@ that is not their input box. Where one exists, Navide uses it and falls back to
 typing when it does not work out.
 
 A push is not a different message. It takes the same queue, the same FIFO
-order, the same rate limit and the same global pause; only the last step
+order, the same loop guard and the same global pause; only the last step
 changes. In the Messages panel the row carries a **via `<channel>`** badge,
 which — like `via hook` — is in-memory only.
 
@@ -956,14 +961,31 @@ opened after the switch has the new file from the outset.
 
 | Guard | Limit |
 |---|---|
-| Rate limit per sender→target pair | 5 messages per 60s, messages relayed in from another device included (a chat channel sender: 30, see Channels) |
-| Pending messages per target pane | 10 |
-| Delivery log | last 500 rows |
+| Messages per sender→target pair | No limit |
+| Pending messages per target pane | No limit — one per turn, in order; the pane header shows **N waiting** and `cli_get_status` reports `ui.queuedMessages` |
+| Ping-pong loop | 6 alternating repeats between the same two panes pause repeats between them for 10 minutes |
+| Backlog notice | A sender whose message lands 20th or later in a pane's queue is told once (a `still held` notice) |
+| Delivery log | the Messages panel shows the last 500 settled rows (a waiting row is never dropped); the database keeps every message for the retention in Settings → General → Message log — 30 days by default, or keep all — and expired rows are deleted hourly in small batches |
 | Global pause | Messages panel header |
 
-The pair budget is what stops two agents from talking each other into a loop. A
-retry from the panel spends it like any other send. Delivery-failure notices
-carry their own separate budget, so feedback can never consume a sender's quota.
+Volume is never what stops a message: a commander handing out twenty tasks in a
+minute, or ten panes reporting to one at once, all queue and all go in. What the
+loop guard stops is two agents answering each other forever. It counts messages
+that alternate between the same two panes where each repeats (word overlap of
+80% or more) what its own side said last time; the sixth such
+echo in a row pauses the pair, fails that message as `loop-paused`, tells the
+sender as for any failure, and shows the user a notification. While paused,
+only repeats are refused — a message with something new in it ends the pause —
+and the pause lapses after 10 minutes on its own. Acks and Navide's own notices
+are never counted. A retry from the panel goes through the guard like any other
+send. Messages sent through `cli_send` are checked by the receiving window,
+and messages from another device the same way; a chat channel sender is a
+person and is not checked here (see Channels).
+
+The backlog notice is not a cap — the message is queued like any other. A pane
+takes one message per turn, so the twentieth in line waits twenty turns, usually
+far longer than the two minutes after which a sender would otherwise hear about
+it. One notice per sender per backlog; it resets once the queue drops below 20.
 
 Who the sender is, for an MCP caller, is the pane its Navide MCP connection was
 wired for: each pane's connection carries a token minted for that pane alone,
@@ -1064,7 +1086,8 @@ still never persisted.
 |---|---|
 | `unknown-target` | No pane with that handle |
 | `self-send` | A pane addressed itself |
-| `rate-limit` / `queue-full` | A guard rail above |
+| `loop-paused` | The ping-pong loop guard above |
+| `rate-limit` / `queue-full` | Only on rows logged before these limits were removed |
 | `pane-closed` | The target closed before delivery |
 | `inject-failed` / `inject-error` | Typing it into the pane did not take |
 | `window-reloaded` | The window reloaded while it was in flight |
@@ -1109,7 +1132,7 @@ discussion between the members, not a single-topic thread. It relays only: it
 never grants, revokes or changes a member's permissions, account or mode.
 
 Every packet goes through the same delivery path as `cli_send`
-(`_dispatch_delivery`), so the idle gate, the queue, the per-pair rate limit,
+(`_dispatch_delivery`), so the idle gate, the queue, the loop guard,
 the message log and Navide Guard apply unchanged. A packet is the chat rules,
 the summary and the messages the member has not seen, capped at 1,500 tokens.
 Members answer with `group_say` (one message per packet, at most 300
@@ -1296,12 +1319,12 @@ message:
   before anything opens, when no Navide window is open, the CLI is out of quota
   (cached reading), the conversation cannot be resumed, the resume behaviour is
   "never" or "ask", or another pane already runs that conversation.
-- Kept messages (at most 20 per chat, 30 minutes) go in, in order, after a wake
-  or when the pane comes back on its own. Messages pushed out, expired, not
-  fitting the pane's queue (`MAX_QUEUED_PER_PANE`) or lost to a Navide restart
-  are named back to the chat. `stop`, `/cancel` and `/resume` are not kept.
-- One wake at a time across all chats; per chat 5 minutes apart and at most 10
-  a day. A wake refused before anything opened does not count.
+- Kept messages (no limit on how many, 30 minutes each) go in, in order, after
+  a wake or when the pane comes back on its own; they stay in Navide's database,
+  so a Navide restart keeps them for the wake. Expired ones are named back to the
+  chat. `stop`, `/cancel` and `/resume` are not kept.
+- One wake at a time across all chats; per chat 5 minutes apart, with no daily
+  limit. A wake refused before anything opened does not cool down.
 - A wake (button or typed `/wake`) for a pane that is already online is
   answered that it is online and is never sent to the CLI.
 - A closed pane's conversation is woken the same way: the window opens a pane
@@ -1362,12 +1385,26 @@ not grant access.
   `/menu` entry Navide registered in Telegram's `/` menu is removed; a `/menu`
   the user registered with their own wording stays.
 - A busy pane queues the message as usual (holds and the Messages panel are
-  unchanged); the chat gets "已收到，等 pane 空檔…" right away. At most 20 chat
-  messages may wait per pane.
-- A chat sender is a person, so the 5-per-60s pair limit for agents does not
-  apply. Instead each sender may send 30 messages per pane per 60s; past that
-  the chat is told the message was not delivered and how many seconds to wait
-  before resending.
+  unchanged); the chat gets "已收到，等 pane 空檔…" right away. There is no limit
+  on how many chat messages may wait per pane: they go in, in order, and each
+  stays in Navide's database until the pane has it, so a restart sends it again.
+  Once 10 wait for one pane (`BACKLOG_NOTICE_AT`: each goes in on its own turn,
+  so the last waits through ten turns), the chat is told how many, once, until
+  that pane's chat queue empties.
+- A chat sender is a person, so the pair limit for agents does not apply. By
+  default there is no cap on how many lines a sender sends into a pane; Settings
+  → Channels → Messages per minute sets one (1 to 1000 per sender per pane per
+  60s, or no limit), and past it the chat is told the message was not delivered
+  and how many seconds to wait before resending. A resend loop is caught
+  instead: the same text from one sender into one pane more than 3 times within
+  60s (`REPEAT_LIMIT`, `REPEAT_WINDOW_S`) is not delivered and the chat is told
+  once; other text still goes in, and that text goes in again once it has not
+  come for 60s. Messages kept earlier (for a wake, a prompt or a login) are not
+  counted again when they go in.
+- A chat message handed to a pane carries its msg_key in its unsettled row.
+  When only the backend restarts, the replay hands it over under the same key:
+  a window still holding it does not take it twice, and one the message log
+  shows delivered is settled without sending.
 - While the pane works, one status message is edited in place (at most once a
   second, abandoned after 3 failed edits) and a typing indicator is refreshed
   every 4 s. After 30 minutes without a turn end the indicators stop; the reply
@@ -1438,10 +1475,12 @@ random) and at most once an hour per bot.
 
 A chat message is written to Navide's database before the bot confirms it to
 the platform, and stays there until it reaches its pane or the chat has been
-told what happened to it. A Navide restart or crash in between sends it in
+told what happened to it (a message handed to a busy pane counts as reached
+once the pane takes it, not while it waits in the pane's queue). A Navide
+restart or crash in between sends it in
 after the next start; one older than a day is reported to its chat as not sent
 instead. While a pane's CLI reports an expired login, its chat's messages are
-queued (up to 20 per pane), the chat is told so, and they are sent in, in
+queued (no limit on how many), the chat is told so, and they are sent in, in
 order, once the CLI is signed in again. A message queued for over 10 minutes is
 sent in anyway, and the chat is told the CLI may need to sign in again. The backend log records each received
 update (its kind, a hash of the chat and the message id, never the text) and

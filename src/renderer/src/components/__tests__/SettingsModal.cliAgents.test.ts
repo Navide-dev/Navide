@@ -298,6 +298,44 @@ describe('Settings CLI agent cards and drawer', { timeout: 15000 }, () => {
     expect(wrapper!.find('.env-name').exists()).toBe(false)
   })
 
+  it('shows the line a new pane runs, and the typed command once there is one', async () => {
+    settingsSet(cliModelKey('claude'), { model: 'my-model', effort: '' })
+    settingsSet(cliPermissionKey('claude'), 'force-on')
+    await mountModal()
+    await openAgent('claude')
+    const line = () => wrapper!.get('[data-testid="cli-launch-effective"] .launch-effective-command').text()
+    expect(line()).toContain('claude')
+    expect(line()).toContain('--dangerously-skip-permissions')
+    expect(line()).toContain('my-model')
+    await field('settings.cliLaunch.command-label').setValue('claude --custom')
+    await field('settings.cliLaunch.command-label').trigger('change')
+    expect(line()).toBe('$ claude --custom')
+    expect(wrapper!.get('[data-testid="cli-launch-reserved"]').element.tagName).toBe('DETAILS')
+  })
+
+  it('finds a single setting, shows where it lives and opens its page', async () => {
+    await mountModal('appearance')
+    const t = i18n.global.t
+    const title = t('settings.general.confirm-close-pane')
+    const word = title.split(/\s+/)[0]
+    await wrapper!.get('.s-search-input').setValue(word)
+    const hit = wrapper!.findAll('[data-testid="settings-search-row"]').find((entry) => entry.text().includes(title))!
+    expect(hit).toBeDefined()
+    expect(hit.text()).toContain(`${t('settings.nav.general')} › ${t('settings.section.general-behavior')}`)
+    expect(hit.find('mark').text().toLowerCase()).toBe(word.toLowerCase())
+    await hit.trigger('click')
+    await flushPromises()
+    expect(wrapper!.get('.s-search-input').element).toHaveProperty('value', '')
+    expect(wrapper!.get('[data-testid="settings-crumbs"]').text()).toContain(t('settings.section.general-behavior'))
+    expect(wrapper!.get('[data-testid="settings-crumbs"]').text()).toContain(t('settings.nav.general'))
+  })
+
+  it('focuses the search on Cmd/Ctrl+F', async () => {
+    await mountModal('appearance')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true }))
+    expect(document.activeElement).toBe(wrapper!.get('.s-search-input').element)
+  })
+
   it('wraps keyboard focus within the visible drawer controls', async () => {
     await mountModal()
     await openAgent('claude')

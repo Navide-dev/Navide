@@ -44,6 +44,7 @@ const REASONS: Record<ReclaimRefusal, string> = {
   'stage-watched': 'a pipeline stage is waiting on it to report completion',
   'has-queued-messages': 'messages are queued for it and would be dropped',
   'not-idle': 'it is busy or waiting on an answer, not idle',
+  'mid-turn': 'its CLI is still in a turn, even though its screen has gone quiet',
   'has-draft': 'it has unsent text in its input line',
   'never-touched': 'it has shown no activity yet, so its age is unknown',
   'too-recent': 'it was active too recently',

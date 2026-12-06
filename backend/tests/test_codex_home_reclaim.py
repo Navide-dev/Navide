@@ -430,3 +430,61 @@ def test_dropping_hook_trust_keeps_the_config_files_permissions(tmp_path: Path) 
     assert manager.reclaim(PANE_A) is True
 
     assert stat.S_IMODE(os.stat(config).st_mode) == 0o600
+
+
+def test_reclaim_moves_the_home_to_the_trash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#983: removal is recoverable — the home goes to the trash, not rmtree."""
+    manager, _real, _panes = _manager(tmp_path)
+    home = manager.prepare(PANE_A)
+    trashed: list[str] = []
+    monkeypatch.setattr(codex_vendor.osplat, "move_to_trash", trashed.append)
+
+    assert manager.reclaim(PANE_A) is True
+    assert trashed == [str(home)]
+
+
+def test_reclaim_keeps_the_home_when_the_trash_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, _real, _panes = _manager(tmp_path)
+    home = manager.prepare(PANE_A)
+
+    def refuse(_path: str) -> None:
+        raise OSError("no trash on this volume")
+
+    monkeypatch.setattr(codex_vendor.osplat, "move_to_trash", refuse)
+
+    assert manager.reclaim(PANE_A) is False
+    assert home.is_dir()
+
+
+@pytest.mark.asyncio
+async def test_pipeline_slot_unspawn_reclaims_the_codex_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#983: pipeline panes close through pipeline.slot_unspawn, which never
+    reclaimed their homes, so every Codex slot left one behind."""
+    fake_home = FakeCodexHomeManager(tmp_path / "codex-panes")
+    monkeypatch.setattr(app, "codex_home_manager", fake_home)
+    ws = str(tmp_path / "ws")
+    Path(ws).mkdir()
+    app.project_store.start_pipeline(
+        ws,
+        task_description="t",
+        total_stages=1,
+        stage_blueprint=[{"stage_id": "01", "title": "Build",
+                          "slots": [{"label": "Build", "agent": "codex", "role": "eng"}]}],
+    )
+    app.project_store.record_slot_spawn(
+        ws, stage_index=0, slot_label="Build", pane_id=PANE_B, agent="codex",
+        session_home_id=PANE_A,
+    )
+    session = _session(FakeTerminals())
+
+    await app.handle_message(session, {
+        "id": "m1",
+        "type": "pipeline.slot_unspawn",
+        "payload": {"workspace_path": ws, "stage_index": 0, "slot_label": "Build"},
+    })
+
+    assert sorted(fake_home.reclaimed) == sorted([PANE_B, PANE_A])

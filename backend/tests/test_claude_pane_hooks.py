@@ -81,7 +81,15 @@ def spawnable(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _settings_flag() -> str:
-    return f"--settings {paths.quote_arg(str(claude_hooks.pane_settings_path()))}"
+    """How a pane carries the pane file: through its copy with spinner tips
+    off (test_claude_spinner_tips), which holds the same hooks."""
+    quiet = claude_hooks.quiet_tips_path(claude_hooks.pane_settings_path())
+    return f"--settings {paths.quote_arg(str(quiet))}"
+
+
+def _carries_hooks(spawned: str) -> bool:
+    """Whether the pane file (or its quiet copy) is on the command line."""
+    return str(claude_hooks.pane_settings_path().with_suffix("")) in spawned
 
 
 # ── the pane-side file ──────────────────────────────────────────────────────
@@ -298,7 +306,7 @@ async def test_switched_off_no_pane_carries_the_hooks_and_nothing_is_written(hom
     before = _tree(homes["home"])
 
     off = await _spawn("claude")
-    assert "--settings" not in off
+    assert not _carries_hooks(off)
     assert _tree(homes["home"]) == before
 
     convenience_wiring.set_feature("claude.hooks", True, port_file=port)
@@ -324,7 +332,7 @@ async def test_a_shared_entry_that_cannot_be_retracted_keeps_the_shared_hooks_an
 
     assert claude_hooks.hooks_present(shared)
     assert not convenience_wiring.pane_carries_hooks("claude")
-    assert "--settings" not in await _spawn("claude")
+    assert not _carries_hooks(await _spawn("claude"))
 
 
 @pytest.mark.asyncio
@@ -366,5 +374,5 @@ async def test_a_pane_file_that_cannot_be_written_again_starts_the_pane_without_
     spawned = await _spawn("claude --dangerously-skip-permissions")
 
     assert spawned.startswith("claude --dangerously-skip-permissions")
-    assert "--settings" not in spawned
+    assert not _carries_hooks(spawned)
     assert "pane settings" in caplog.text

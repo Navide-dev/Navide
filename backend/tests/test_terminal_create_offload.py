@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import app, ws_handlers
+from agent_team_backend import app, claude_hooks, osplat, ws_handlers
 
 
 class FakeWebSocket:
@@ -210,9 +210,10 @@ async def test_claude_spawn_wiring_uses_to_thread_and_preserves_transformer_resu
     # ahead of the plugin transformers: the endpoint it hands the pane is
     # Navide's own, and a pane that misses it loses every navide tool. The
     # core skills wiring (builtin_features) follows the plugin transformers.
-    assert threaded == ["probe", "wire_command", "wire", "apply_spawn_wiring", "fingerprint"]
+    assert threaded == ["probe", "wire_command", "wire", "apply_spawn_wiring", "fingerprint", "quiet_spinner_tips"]
     # The probe runs in its own pool, never on asyncio's shared default one.
     assert probe_threads[0].startswith("cli-probe")
     created = session.terminals.created[0]  # type: ignore[attr-defined]
-    assert created["command"] == ["/bin/zsh", "-lc", "claude --wired"]
+    tips = osplat.paths.quote_arg(str(claude_hooks.quiet_tips_path()))
+    assert created["command"] == ["/bin/zsh", "-lc", f"claude --wired --settings {tips}"]
     assert session.websocket.sent[-1]["ok"] is True  # type: ignore[attr-defined]

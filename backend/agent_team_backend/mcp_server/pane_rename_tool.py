@@ -66,8 +66,8 @@ async def cli_rename_pane(target: core.PaneAddress, new_name: str, ctx: Context,
     """Rename a CLI pane: its title and the name other panes address it by.
 
     The same rename as double-clicking the pane's title: the same checks
-    (non-empty, one line; "/" is kept in the title but becomes "-" in the
-    address, since it separates `<folder>/<pane>`) and the same write path, so
+    (non-empty, one line, no "/" or "\\" — "/" separates `<folder>/<pane>`
+    in an address; refused with error_code "invalid-name") and the same write path, so
     the title on screen, cli_list_targets, cli_send, cli_get_status and
     cli_list_sessions' pane_name all switch to the new name. A name another
     pane already answers to is refused with error_code "name-taken" — pick
@@ -100,6 +100,12 @@ async def cli_rename_pane(target: core.PaneAddress, new_name: str, ctx: Context,
             "ok": False,
             "error": "only a CLI pane can rename panes: the permission is its own pane and the panes it opened",
             "error_code": "rename-not-permitted",
+        }
+    if "/" in new_name or "\\" in new_name:
+        return {
+            "ok": False,
+            "error": f'name "{new_name.strip()}" contains "/" or "\\"; "/" separates a folder from a pane in an address, so pick a name without either',
+            "error_code": "invalid-name",
         }
     me = caller.pane_id
     result, failure = core._resolve_pane_target(caller, me, target, pane_id)

@@ -101,7 +101,8 @@ import { createMessageLogPersistence } from './composables/useMessageLogPersiste
 import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import type { InterruptedNotResumedReason } from './lib/agentMessaging'
 import {
   evaluateTurnSpawns,
   evaluateSpawnRequest,
@@ -136,6 +137,7 @@ import { signalsAfterKickoff } from './lib/pipelineDagRun'
 import type { NodeRunState } from './lib/pipelineGraph'
 import { detailsAction, startRefusalText, type StartRefusal } from './lib/pipelineErrors'
 import { resetConfirmDialog } from './lib/pipelineResetConfirm'
+import { pipelineAbortLogLine, pipelineAbortReason, type PipelineAbortReason } from './lib/pipelineAbortReason'
 import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
@@ -179,10 +181,11 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, type ReclaimCandidate } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipWorthLogging, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
-import { useResourceLimits } from './composables/useResourceLimits'
+import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
+import { missingPaneIdMessage, unknownPaneIdError } from './lib/paneIdArg'
 import { findConsecutiveQuestionBlocks, findScreenSentinel, findSentinel } from '@navide/terminal'
 import {
   buildCliPaneBufferReply,
@@ -220,7 +223,7 @@ import {
   loadCliAgentPrefsFromProject,
   applyingRemoteCliAgentPrefs
 } from './composables/useCliAgentPrefs'
-import { pickReusablePane, runReportedDispatch, validateAiCliDispatch, validatePlanDispatch, type AiCliDispatchPayload, type PlanDispatchOutcome, type PlanDispatchPayload } from './lib/planDispatch'
+import { pickReusablePane, runReportedDispatch, targetPaneState, validateAiCliDispatch, validatePlanDispatch, type AiCliDispatchPayload, type PlanDispatchOutcome, type PlanDispatchPayload } from './lib/planDispatch'
 import { planExecutionPrompt } from './lib/planExecutePrompt'
 import {
   composerHoldsPayload, echoEvidenceSince, echoTimeoutFor, framedComposerHolds, injectionVerified, normalizeForMatch,
@@ -245,6 +248,7 @@ import { terminalMultilineRefusal } from './lib/terminalInput'
 import { recordDiagnostic, readDiagnostics, diagnosticsNextSeq, setDiagnosticSink, injectFailedMessage } from './lib/uiDiagnostics'
 import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnostics'
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
+import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
 import { paneStuckSince } from './lib/paneStuck'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
@@ -342,7 +346,7 @@ import {
   runWithConcurrency,
   stripPinnedSessionId,
   stripDeadOpencodeAutoFlag,
-  turnStateForStatus,
+  turnStateToPersist,
   waitUntil,
   wasInterruptedAtLaunch,
   wasLiveAtLastLaunch,
@@ -352,6 +356,7 @@ import {
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
+import { retryInterruptedResumes, type InterruptedAttempt, type InterruptedFinal } from './lib/interruptedRetry'
 import { requestAgentPush } from './lib/agentPushRequest'
 import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, realizeSettled, sessionHeldElsewhere, type SessionHolder } from './lib/paneOpenAnswer'
 import { flushSettingsOnExit, initSettingsBackend, onSettingsChanged, settingsGet, settingsReady, settingsRemove, settingsSet } from '@navide/plugin-ui/shared'
@@ -426,7 +431,11 @@ import {
   screenShowsHookTrustPrompt
 } from './lib/sessionMarkerTurn'
 import { entryBelongsToWorkspace, filterWorkspaceEntries, historyEntriesFor, historyEntryLabel, isHistoryEntryRemoved, legacyHistoryLogPath, manualLogFileName, updateHistoryCustomName, type HistoryCleanupMode, type HistoryDeletePreview, type HistoryDeleteTarget, type SpawnHistoryEntry, type WorkspaceIdentity } from './lib/spawnHistory'
-import { executeCommand, formatKeySpec, initKeybindingsPort, invokeCommand, listCommands, useKeybindings, registerCommand, setContext, settingsKeySpec } from '@navide/plugin-ui/shared'
+import { executeCommand, initKeybindingsPort, invokeCommand, listCommands, useKeybindings, registerCommand, setContext } from '@navide/plugin-ui/shared'
+import { commandKey, vIconTip } from './lib/iconTip'
+import { mentionWhyKey, reclaimWhyKey } from './lib/paneMenuWhy'
+import { checkName, type NameProblem } from './lib/nameCheck'
+import MenuIcon from './components/MenuIcon.vue'
 import { useUiActionBus } from './composables/useUiActionBus'
 import { describeUiActions } from './composables/uiActionCatalog'
 import { isPluginCommand, pluginActionFacts, syncPluginCommands } from './lib/pluginCommands'
@@ -444,6 +453,7 @@ import {
   releaseAnnouncementId,
   useAnnouncements,
   type SchedulerDisabledNotice,
+  type WebhookPausedNotice,
   type SchedulerNotSentNotice,
 } from './composables/useAnnouncements'
 import { usePluginAgentRequests } from './composables/usePluginAgentRequests'
@@ -510,6 +520,7 @@ import {
   type AccountDirsGate,
 } from './lib/accountFollowPanes'
 import { idleRebuildable, staleConfigKey, staleEntriesFromStatus, staleParts, type StaleConfigEntry, type StaleConfigPane, type StaleConfigPart, type StaleConfigRow } from './lib/staleConfigPanes'
+import { agentSettingChangeText, type AgentSettingChange } from './lib/settingsAgent'
 import {
   chainsDirLogin,
   dirLoginLanded,
@@ -528,6 +539,7 @@ import { usePermissions } from './composables/usePermissions'
 import { useDisabledBuiltins } from './composables/useDisabledBuiltins'
 import { pluginIdForLayoutView } from '../../shared/legacyViewDeclarations'
 import { plansBackendStoppedNotice } from './composables/plansBackendStoppedNotice'
+import { DISK_LOW_EVENT, DISK_LOW_SETTINGS_SECTION, diskLowNotice } from './lib/diskLowNotice'
 import { pluginStagedCandidateNotice } from './composables/pluginStagedCandidateNotice'
 import navideMark from './assets/navide-mark.png'
 
@@ -558,6 +570,7 @@ const CliHealthGuide = defineAsyncComponent(() => import('./components/CliHealth
 const CliInstallDialog = defineAsyncComponent(() => import('./components/CliInstallDialog.vue'))
 const SkillInstallApprovalDialog = defineAsyncComponent(() => import('./components/SkillInstallApprovalDialog.vue'))
 const PluginAgentRequestDialog = defineAsyncComponent(() => import('./components/PluginAgentRequestDialog.vue'))
+const SettingsAgentRequestDialog = defineAsyncComponent(() => import('./components/SettingsAgentRequestDialog.vue'))
 const AgentSignInConfirmDialog = defineAsyncComponent(() => import('./components/AgentSignInConfirmDialog.vue'))
 const MiniIdeRecoveryPanel = defineAsyncComponent(() => import('./components/MiniIdeRecoveryPanel.vue'))
 const DebugModal = defineAsyncComponent(() => import('./components/DebugModal.vue'))
@@ -697,7 +710,13 @@ onMounted(() => {
     // lets the window unload, so `beforeunload` below is too late for a quit.
     // The setting the dialog itself just changed ("don't show again") is the
     // one this most often saves.
-    if (stage === 'saving') flushSettingsOnExit()
+    if (stage === 'saving') {
+      flushSettingsOnExit()
+      // The last turn states too, while the backend is still up: the poll
+      // writes them once a second, and a turn that started since would be
+      // missing from the next launch's interrupted list.
+      syncPaneBusy()
+    }
   })
   // Clicking a system notification focuses the originating pane.
   window.agentTeam?.onFocusPane?.((paneId) => {
@@ -1687,8 +1706,25 @@ const confirmBeforeCloseWorkspace = makeStickyBool('agentTeam.confirmCloseWorksp
 // machine, and the pane sitting on it has not been touched in hours. Reclaiming
 // returns it to the same cold-restore placeholder a restart would show, so the
 // conversation is one click away rather than gone.
-const idleReclaimEnabled = makeStickyBool('agentTeam.idleReclaim', true)
+// Read with idleReclaimSwitchOn rather than makeStickyBool: an agent or script
+// writes this key as a JSON boolean, and makeStickyBool reads anything but '1'
+// as off. The Settings toggle still writes '1'/'0'.
+const idleReclaimEnabled = ref<boolean>(idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true)))
+watch(idleReclaimEnabled, (v) => settingsSet('agentTeam.idleReclaim', v ? '1' : '0'))
 const idleReclaimMinutes = makeStickyStr('agentTeam.idleReclaimMinutes', '30')
+// Follow a change made in another window (or written through the backend) live.
+// Both refs are read once at setup, so without this the sweep in every other
+// window kept the switch and the threshold it launched with until a restart.
+// Read the same way as at setup; a value the watchers write back reads the same
+// in every window, so the echo settles after one round.
+onUnmounted(onSettingsChanged((keys) => {
+  if (keys.includes('agentTeam.idleReclaim')) {
+    idleReclaimEnabled.value = idleReclaimSwitchOn(settingsGet<unknown>('agentTeam.idleReclaim', true))
+  }
+  if (keys.includes('agentTeam.idleReclaimMinutes')) {
+    idleReclaimMinutes.value = settingsGet('agentTeam.idleReclaimMinutes', '30')
+  }
+}))
 // Settings → Resource limits: also reclaim the focused pane after N hours (0 = never).
 const { focusedReclaimHours } = useResourceLimits()
 // Non-null once main starts tearing the app down. Quitting runs into seconds
@@ -2754,6 +2790,23 @@ const paneTurnCompleteTimes = new Map<string, number[]>()
 // MOST RECENT signal was "working" vs "turn ended" — the core of the CLI-state
 // model that replaces buffer-guessing.
 const paneLastActiveAt = new Map<string, number>()
+/** When Claude's transcript last recorded "[Request interrupted by user…]".
+ *  An ESC ends the turn without a Stop hook, so without this the turn clocks
+ *  read the pane as mid-turn until its next turn end. Read only by
+ *  paneQuietTurnInFlight, so nothing that waits on a real turn end fires. */
+const paneTurnInterruptedAt = new Map<string, number>()
+
+/** A turn its screen no longer shows (see quietTurnInFlight): what the
+ *  relaunch's interrupted list and the reclaim guard read instead of a badge
+ *  that went idle after seconds without output. */
+function paneQuietTurnInFlight(pane: ActivePane): boolean {
+  return quietTurnInFlight({
+    trustsTurnEnd: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey),
+    lastActiveAt: paneLastActiveAt.get(pane.id) ?? 0,
+    lastTurnEndAt: Math.max(paneTurnCompleteAt.get(pane.id) ?? 0, paneTurnInterruptedAt.get(pane.id) ?? 0),
+    now: Date.now(),
+  })
+}
 /** When the pane's current (or last) turn started — the first agent_active
  *  after a turn end. Read by the quota failover settle (see noteTurnComplete). */
 const paneTurnStartedAt = new Map<string, number>()
@@ -2872,13 +2925,15 @@ function paneDisplayStatus(pane: ActivePane): DisplayStatus | '' {
  *  Deduped on the pair: only changes cross the wire. */
 const paneBusyReported = new Map<string, string>()
 function reportPaneBusy(paneId: string, busy: boolean, status: string): void {
+  // Ahead of the dedupe: the turn clocks it also reads move without the pair
+  // moving, and it dedupes its own writes.
+  persistPaneTurnState(paneId, status)
   const mark = `${busy}\u0000${status}`
   if (paneBusyReported.get(paneId) === mark) return
   paneBusyReported.set(paneId, mark)
   backend
     .send('agent_msg.set_busy', { pane_id: paneId, busy, status })
     .catch(() => { /* advisory only */ })
-  persistPaneTurnState(paneId, status)
 }
 
 /** Re-derive every registered pane's busy state. Polled rather than driven off
@@ -2892,8 +2947,10 @@ function syncPaneBusy(): void {
 }
 
 /** Record whether a pane is working, so a manual relaunch knows which panes it
- *  interrupted. Fed the badge word reportPaneBusy was just given, so the two
- *  never disagree. Only a real turn state is written, and only when it changes.
+ *  interrupted. Fed the badge word reportPaneBusy was just given, and for a CLI
+ *  that reports its turn end, the turn clocks too (turnStateToPersist): a turn
+ *  that went quiet is still working. Only a real turn state is written, and
+ *  only when it changes.
  *  Skipped while a restore still has the pane parked (resuming, or waiting on
  *  its continue button): its work is unfinished, and writing its idle prompt
  *  would make the next relaunch forget it. */
@@ -2904,9 +2961,11 @@ function persistPaneTurnState(paneId: string, status: string): void {
   // Another workspace's pane (detach leaves them behind): the backend would
   // create an empty project for it rather than find the record.
   if (!isLocalWorkspace(pane.workspacePath)) return
-  const state = turnStateForStatus(status)
+  const quietTurn = paneQuietTurnInFlight(pane)
+  const state = turnStateToPersist(status, quietTurn)
   if (!state || paneTurnStatePersisted.get(pane.id) === state) return
   paneTurnStatePersisted.set(pane.id, state)
+  diagLog(terminalPort, 'turn-state', `pane=${pane.id} state=${state} badge=${status} quietTurn=${quietTurn} lastActiveAt=${paneLastActiveAt.get(pane.id) ?? 0} lastTurnCompleteAt=${paneTurnCompleteAt.get(pane.id) ?? 0} lastInterruptedAt=${paneTurnInterruptedAt.get(pane.id) ?? 0}`)
   backend
     .send('project.set_pane_resume_state', {
       workspace_path: pane.workspacePath, pane_id: pane.id, last_turn_state: state,
@@ -3524,7 +3583,7 @@ function onTurnCompleteForMessaging(paneId: string, text: string, timestamp: str
 
 // ── Agent-initiated pane spawning (SPAWN blocks) ────────────────────────────
 /** Feedback to the requesting pane, as a system notice: the ordinary messaging
- *  queue (idle gate, delivery log, Navide's own rate-limit pair) carrying text
+ *  queue (idle gate, delivery log; never loop-guarded) carrying text
  *  that is injected verbatim. Identical treatment to a delivery-failure notice,
  *  and for the same reason — an envelope would announce a sender named Navide
  *  and ask for a reply to a handle nothing can address. */
@@ -3746,6 +3805,7 @@ async function createRequestedPane(
     workspace_path: parent.workspacePath,
     pane_id: paneId,
     custom_name: req.name,
+    initial: true,
   })
   // spawnPane returns the id even when terminal.create failed — the pane object
   // is in the list either way, with no PTY behind it. Report that as a failure
@@ -3878,6 +3938,7 @@ async function createStandaloneRequestedPane(
     workspace_path: workspacePath,
     pane_id: paneId,
     custom_name: req.name,
+    initial: true,
   })
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane || pane.preparationStatus === 'failed') return null
@@ -4307,6 +4368,11 @@ async function kickoffRequestedPane(
       const reason = `kickoff typed ${KICKOFF_MAX_ATTEMPTS}× and never verified — ${unverifiedReason}`
       recordDiagnostic({ level: 'warn', code: 'spawn.kickoff-failed', message: reason, paneId })
       emitKickoffVerdict('failed', reason)
+    } else if (outcome === 'failed') {
+      // injectPane gave up: whatever it typed was cleared from the input box.
+      emitKickoffVerdict('failed',
+        `${injectFailedMessage(paneRefs[paneId]?.terminalSize?.())} — the task was cleared from ` +
+        'the input box; resend it with cli_send')
     } else {
       emitKickoffVerdict(outcome)
     }
@@ -4793,6 +4859,13 @@ onMounted(() => {
       backend
         .send('agent_msg.hold_update', { msg_key: msgKey, hold: hold ?? null })
         .catch(() => { /* an MCP caller just sees the message as queued */ })
+    },
+    notifyLoopPaused: (a, b, minutes) => {
+      const title = i18n.global.t('msg.loop-paused-title')
+      const body = i18n.global.t('msg.loop-paused-body', { a, b, minutes })
+      notifyRestore.toast(`${title} — ${body}`, { type: 'info' })
+      const paneId = messaging.paneIdOf(b) ?? messaging.paneIdOf(a)
+      if (paneId) sysNotify.notifyPaneState(paneId, 'attention', title, body)
     },
     persistAppend: msgLog.persistAppend,
     persistUpdate: msgLog.persistUpdate,
@@ -5524,8 +5597,11 @@ async function injectText(
       aborted,
       onHold: (held) => {
         if (held) {
+          // Not a fault: the message is still on its way and is never resent.
+          // A loaded host hits this constantly, and as a warning it read as
+          // dozens of errors in the diagnostics (12-04 Windows report).
           recordDiagnostic({
-            level: 'warn',
+            level: 'info',
             code: 'inject.silent-wait',
             message: `content not echoed within ${readyTimeout}ms and the pane printed nothing — waiting, not resending`,
             paneId
@@ -7565,6 +7641,7 @@ let stopPluginContributionChanges: (() => void) | null = null
 let stopPluginActivationFailed: (() => void) | null = null
 let stopPlansRecoveryChanged: (() => void) | null = null
 let stopPlansBackendStopped: (() => void) | null = null
+let stopPluginBackendCrashLoop: (() => void) | null = null
 // The Mini-IDE could not be opened (G4): the error panel shows the last notice.
 const miniIdeUnavailable = ref<{ kind: 'diff' | 'file' | 'bare'; reason: string; storage: boolean; requestId?: string } | null>(null)
 let stopMiniIdeUnavailable: (() => void) | null = null
@@ -7586,6 +7663,9 @@ onMounted(() => {
   }) ?? null
   stopPlansBackendStopped = window.agentTeam?.onPlansBackendStopped?.(({ workspacePath }) => {
     notifyRestore.toast(plansBackendStoppedNotice(workspacePath), { type: 'error' })
+  }) ?? null
+  stopPluginBackendCrashLoop = window.agentTeam?.onPluginBackendCrashLoop?.(({ name }) => {
+    notifyRestore.toast(i18n.global.t('label.plugin-backend-crash-loop', { name }), { type: 'error' })
   }) ?? null
   stopMiniIdeUnavailable = window.agentTeam?.onMiniIdeUnavailable?.((notice) => {
     miniIdeUnavailable.value = notice
@@ -7647,6 +7727,8 @@ onUnmounted(() => {
   stopPlansRecoveryChanged = null
   stopPlansBackendStopped?.()
   stopPlansBackendStopped = null
+  stopPluginBackendCrashLoop?.()
+  stopPluginBackendCrashLoop = null
   stopMiniIdeUnavailable?.()
   stopMiniIdeUnavailable = null
   stopPluginAgentAction?.()
@@ -9294,6 +9376,7 @@ async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: str
         workspace_path: payload.workspacePath,
         pane_id: paneId,
         custom_name: payload.customName,
+        initial: true,
       })
     }
     const pane = panes.value.find((p) => p.id === paneId)
@@ -9407,9 +9490,45 @@ async function onAiCliDispatch(payload: AiCliDispatchPayload): Promise<void> {
     return
   }
   await runReportedDispatch(
-    () => dispatchPromptToPane(valid.prompt, valid.agentKey, 'plugin-dispatch'),
+    () => valid.paneId
+      ? dispatchPromptToChosenPane(valid.prompt, valid.agentKey, valid.paneId)
+      : dispatchPromptToPane(valid.prompt, valid.agentKey, 'plugin-dispatch'),
     (ok, reason) => window.agentTeam?.reportAiCliDispatchResult?.({ id, ok, ...(reason ? { reason } : {}) })
   )
+}
+
+// How long a chosen pane that is mid-turn may take to become idle before the
+// dispatch gives up; main stops waiting for an answer at 60 seconds.
+const CHOSEN_PANE_IDLE_WAIT_MS = 50_000
+
+// aiCli.dispatch with a pane the user confirmed: type into that pane only,
+// once it is idle; never another pane, never a new one.
+async function dispatchPromptToChosenPane(prompt: string, agentKey: string, paneId: string): Promise<PlanDispatchOutcome> {
+  const stateNow = (): ReturnType<typeof targetPaneState> => targetPaneState(
+    panes.value.map((p) => ({
+      id: p.id,
+      agentKey: p.agentKey,
+      workspacePath: p.workspacePath,
+      status: (paneRefs[p.id]?.displayStatus as string | undefined) ?? 'starting',
+      sessionId: (paneRefs[p.id]?.sessionId as string | undefined) ?? undefined,
+      isLogin: p.isLogin,
+    })),
+    paneId,
+    agentKey,
+    currentWorkspace.value
+  )
+  const deadline = Date.now() + CHOSEN_PANE_IDLE_WAIT_MS
+  let state = stateNow()
+  while (state === 'wait' && Date.now() < deadline) {
+    await new Promise((resolveWait) => setTimeout(resolveWait, 500))
+    state = stateNow()
+  }
+  if (state === 'wait') return { ok: false, reason: 'pane-busy' }
+  if (state !== 'idle') return { ok: false, reason: state }
+  noteViewJump('plugin dispatch (chosen pane)', { paneId })
+  selectPane(paneId, { userInitiated: false })
+  const injected = await injectPane(paneId, prompt, 'plugin-dispatch', true)
+  return injected ? { ok: true } : { ok: false, reason: 'inject-failed' }
 }
 
 async function dispatchPlanToPane(relPath: string, agentKey: string): Promise<PlanDispatchOutcome> {
@@ -9629,6 +9748,7 @@ async function onManualResume(payload: { agentKey: string, workspacePath: string
         workspace_path: workspacePath,
         pane_id: paneId,
         custom_name: payload.customName ?? '',
+        initial: true,
       })
     }
     return true
@@ -9838,7 +9958,8 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
       if (!markRemoved) await sendQuiet<{ ok: boolean }>('manual_pane.release_pty', { pane_id: paneId })
     }
   }
-  if (markRemoved && pane?.origin === 'pipeline' && pane.slotLabel && stageIndex >= 0) {
+  const slotUnspawn = markRemoved && pane?.origin === 'pipeline' && !!pane.slotLabel && stageIndex >= 0
+  if (slotUnspawn) {
     await sendQuiet<ProjectPayload>('pipeline.slot_unspawn', {
       workspace_path: pane.workspacePath,
       stage_index: stageIndex,
@@ -9854,7 +9975,9 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
   if (markRemoved && !keepInList && pane?.sshRemote?.tmuxSession) {
     void sendQuiet('remote_ssh.end_session', { remote: { kind: 'ssh', ...pane.sshRemote } })
   }
-  if (opts.markRemoved !== false && pane != null && pane.origin !== 'pipeline') {
+  // A pipeline pane with no slot to unspawn goes this way too: the store skips
+  // pipeline records, but its PTY is swept and its Codex home reclaimed (#983).
+  if (opts.markRemoved !== false && pane != null && (pane.origin !== 'pipeline' || !slotUnspawn)) {
     await sendQuiet<ProjectPayload>('manual_pane.unspawn', {
       workspace_path: pane.workspacePath,
       pane_id: pane.id,
@@ -10157,7 +10280,32 @@ async function flushPtyLostResumes(): Promise<void> {
       { type: 'error', duration: 8000 }
     )
   }
-  if (kids.length > 0) notifyInterruptedParents(kids, 'backend-restart', resumedIds)
+  // F: what the wave did not bring back is retried with backoff and the
+  // working panes over the cap follow in batches; a crash loop retries nothing
+  // (its plan resumes nothing and lists no over-limit pane). Parents are told
+  // once that is over.
+  const overLimit = plan.notResumed.filter((p) => p.reason === 'over-limit').map((p) => p.id)
+  const crashLooped = plan.notResumed.filter((p) => p.reason === 'crash-loop').map((p) => p.id)
+  // A failed rebuild may already have swapped in its (failed) replacement.
+  const handedIn = new Map<string, string>(lost.map(({ id }) => [id, replacedIds.get(id) ?? id]))
+  resumeLeftBehindInBackground(
+    failedIds.map((id) => {
+      const current = replacedIds.get(id) ?? id
+      return { id: current, error: (paneRefs[current]?.error as string | null | undefined) ?? null }
+    }),
+    overLimit,
+    true,
+    (finals) => {
+      if (kids.length === 0) return
+      const outcome = new Map<string, InterruptedFinal>(finals)
+      for (const id of resumedIds) {
+        const current = handedIn.get(id) ?? id
+        outcome.set(current, { resumed: true, id: current })
+      }
+      for (const id of crashLooped) outcome.set(id, { resumed: false, id, reason: 'crash-loop' })
+      notifyInterruptedOutcome(kids, 'backend-restart', handedIn, outcome)
+    },
+  )
   const nameOf = (id: string): string => names.get(id) ?? id
   announcements.noteBackendRestart({
     crashLoop,
@@ -10220,16 +10368,24 @@ function mcpReconnected(paneId: string): void {
 
 /** Claude Code's in-place reconnect of Navide's server (wiring SERVER_NAME). */
 const MCP_RECONNECT_COMMAND = '/mcp reconnect navide'
+const MCP_RECONNECT_NOT_RUNNING_HINT =
+  "The pane's CLI is not running, so there is nothing to reconnect: rebuild the pane (focus it, then workbench.action.rebuildFocusedPane) or ask the user to restart it."
 
 /** ui.pane.reconnectMcp: only the in-place half of reconnectPaneMcp, for the
  *  backend's automatic retry and a commander's ui_invoke (2026-11-22: neither
  *  the pane nor its commander could type /mcp). Never the rebuild — that ends
  *  the CLI's background work and stays the user's click. The reason goes back
  *  so the backend counts only a try that went in. */
-async function reconnectPaneMcpInPlace(paneId: string): Promise<{ sent: boolean; reason?: string; status?: string; hold?: string }> {
+async function reconnectPaneMcpInPlace(paneId: string): Promise<{ sent: boolean; reason?: string; status?: string; hold?: string; hint?: string; next?: 'rebuild' }> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane?.realized) return { sent: false, reason: 'not-open' }
   const status = paneRefs[paneId]?.displayStatus as string | undefined
+  // A pane whose CLI failed to start or exited has no CLI to type into:
+  // calling that "busy" sent callers to wait and retry what can never work.
+  // `next` is the machine-readable half of the hint: an agent branches on it.
+  if (status === 'error' || status === 'exited') {
+    return { sent: false, reason: 'not-running', status, hint: MCP_RECONNECT_NOT_RUNNING_HINT, next: 'rebuild' }
+  }
   if (status !== 'idle') return { sent: false, reason: 'busy', status }
   if (pane.agentKey !== 'claude') return { sent: false, reason: 'unsupported-cli' }
   const hold = messagingHoldKey(paneId)
@@ -12859,6 +13015,7 @@ registerCommand('ui.pane.create', async (args) => {
       workspace_path: currentWorkspace.value,
       pane_id: paneId,
       custom_name: a.name,
+      initial: true,
     })
   }
   // Roleless manual pane: scheduleInjection early-returns for it before its
@@ -12878,7 +13035,7 @@ registerCommand('ui.pane.create', async (args) => {
 const PANE_ID_HINT = 'a pane id, not a pane name: cli_list_targets reports it as pane_id, and ui_snapshot lists panes[].id'
 registerCommand('ui.pane.close', async (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.close requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.close', args))
   // Gathered BEFORE the kill, because none of it is knowable afterwards.
   // Creating a pane hands back advisories; closing one used to answer nothing
   // at all, so an agent could end another's turn, drop the messages queued for
@@ -12902,7 +13059,10 @@ registerCommand('ui.pane.close', async (args) => {
 })
 registerCommand('ui.pane.focus', (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.focus requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.focus', args))
+  // Checked before anything moves: an unknown id used to clear the focus,
+  // note a jump and answer ok, so the caller believed the pane was on screen.
+  if (!panes.value.some((p) => p.id === paneId)) throw unknownPaneIdError('ui.pane.focus', paneId)
   noteViewJump('mcp ui.pane.focus', { paneId })
   onFocusPane(paneId)
 })
@@ -12913,9 +13073,15 @@ registerCommand('ui.pane.focus', (args) => {
 // are part of the answer, not an error, because a batch can half succeed.
 registerCommand('ui.pane.reclaim', async (args) => {
   const ids = reclaimRequestPaneIds(args)
-  if (!ids.length) throw new Error(`ui.pane.reclaim requires ${PANE_ID_HINT} (or an array of them)`)
+  if (!ids.length) throw new Error(missingPaneIdMessage('ui.pane.reclaim', args, true))
   const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
-  await reclaimPanesNow(ids, false, outcome, 'agent')
+  // `force` comes only from the backend stopping a webhook run whose pane is
+  // still on a prompt nobody answered (ui_invoke refuses it to agents).
+  if ((args as { force?: unknown } | undefined)?.force === true) {
+    await reclaimPanesNow(ids, false, outcome, undefined, true)
+  } else {
+    await reclaimPanesNow(ids, false, outcome, 'agent')
+  }
   return {
     reclaimed: outcome.reclaimed,
     refused: outcome.refused.map((r) => ({
@@ -12946,7 +13112,11 @@ registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
   }
 })
 registerCommand('ui.pane.autoReclaim', async (args) => {
-  const a = (args as { idleMinutes?: unknown } | undefined) ?? {}
+  const a = (args as { idleMinutes?: unknown; reason?: unknown } | undefined) ?? {}
+  // Under memory pressure idle plugin web views go too (plan_054cc6 B12).
+  if (a.reason === 'pressure') {
+    void window.agentTeam?.reclaimIdlePluginWebViews?.(Number(a.idleMinutes))?.catch(() => 0)
+  }
   return { reclaimed: await autoReclaimPanes(reclaimRequestPaneIds(args), Number(a.idleMinutes)) }
 })
 // Where a pane sits: its tab group and its parent. Both halves are optional
@@ -12957,7 +13127,7 @@ registerCommand('ui.pane.autoReclaim', async (args) => {
 // was applied. Same write paths as dragging a pane in the sidebar.
 registerCommand('ui.pane.place', async (args) => {
   const a = (args as { paneId?: string; runGroupId?: string; spawnedBy?: string } | undefined) ?? {}
-  if (!a.paneId) throw new Error(`ui.pane.place requires ${PANE_ID_HINT}`)
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.place', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw new Error(`ui.pane.place: pane "${a.paneId}" not found`)
   if (a.runGroupId === undefined && a.spawnedBy === undefined) {
@@ -12998,13 +13168,13 @@ registerCommand('ui.pane.place', async (args) => {
   }
 })
 // cli_rename_pane's window half: the same rename as editing the title
-// (setPaneCustomName), except that a name another pane holds is refused with a
+// (setPaneCustomName, with the dialog's checks), except that a name another pane holds is refused with a
 // code instead of opening the collision prompt — nobody is at the keyboard to
 // answer it. CLI panes only (they hold a messaging handle), placeholders
 // included. The answer carries the handle actually applied.
 registerCommand('ui.pane.rename', async (args) => {
   const a = (args as { paneId?: string; name?: string } | undefined) ?? {}
-  if (!a.paneId) throw new Error(`ui.pane.rename requires ${PANE_ID_HINT}`)
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.rename', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw new Error(`ui.pane.rename: pane "${a.paneId}" not found`)
   const oldName = messaging.nameOf(pane.id)
@@ -13014,6 +13184,12 @@ registerCommand('ui.pane.rename', async (args) => {
   const title = (a.name ?? '').trim()
   if (!title || title.includes('\n')) {
     throw Object.assign(new Error('ui.pane.rename: the name must be one non-empty line'), { code: 'invalid-name' })
+  }
+  if (/[/\\]/.test(title)) {
+    throw Object.assign(
+      new Error('ui.pane.rename: the name may not contain "/" or "\\" — "/" separates a folder from a pane in an address'),
+      { code: 'invalid-name' },
+    )
   }
   const owner = messaging.paneIdOf(title.replaceAll('/', '-'))
   if (owner !== null && owner !== pane.id) {
@@ -13034,7 +13210,7 @@ registerCommand('ui.pane.rename', async (args) => {
 // an alias), so the answer carries the id it is known by now.
 registerCommand('ui.pane.open', async (args) => {
   const { paneId, requireResume } = (args as { paneId?: string; requireResume?: boolean } | undefined) ?? {}
-  if (!paneId) throw new Error(`ui.pane.open requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.open', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw new Error(`unknown pane ${paneId}`)
   const required = requireResume === true
@@ -13058,7 +13234,7 @@ registerCommand('ui.pane.open', async (args) => {
 // the caller to read `ok: true` as "the agent stopped".
 registerCommand('ui.pane.interrupt', async (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.interrupt requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.interrupt', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw new Error(`ui.pane.interrupt: pane "${paneId}" not found`)
   // Read BEFORE the interrupt: it changes the very status being reported, so
@@ -13082,7 +13258,7 @@ registerCommand('ui.pane.interrupt', async (args) => {
 // commander's way in. In place only, idle panes only (reconnectPaneMcpInPlace).
 registerCommand('ui.pane.reconnectMcp', async (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.reconnectMcp requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.reconnectMcp', args))
   if (!panes.value.some((p) => p.id === paneId)) throw new Error(`ui.pane.reconnectMcp: pane "${paneId}" not found`)
   return reconnectPaneMcpInPlace(paneId)
 })
@@ -13094,7 +13270,7 @@ registerCommand('ui.pane.reconnectMcp', async (args) => {
 // results, so the backend can relay the reason.
 registerCommand('ui.pane.setModel', async (args) => {
   const a = (args ?? {}) as { paneId?: string; model?: string; effort?: string }
-  if (!a.paneId) throw new Error(`ui.pane.setModel requires ${PANE_ID_HINT}`)
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.setModel', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw new Error(`ui.pane.setModel: pane "${a.paneId}" not found`)
   const model = (a.model ?? '').trim()
@@ -13237,11 +13413,11 @@ registerCommand('ui.groupPeers', (args) => {
 
 registerCommand('ui.pane.getStatus', (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
-  if (!paneId) throw new Error(`ui.pane.getStatus requires ${PANE_ID_HINT}`)
+  if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.getStatus', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw new Error(`ui.pane.getStatus: pane "${paneId}" not found`)
   const ref = paneRefs[paneId]
-  const reply = buildPaneStatusReply(
+  const status = buildPaneStatusReply(
     pane,
     ref
       ? {
@@ -13253,6 +13429,8 @@ registerCommand('ui.pane.getStatus', (args) => {
         }
       : null,
   )
+  // Messages still waiting to be typed into this pane (cli_get_status `ui`).
+  const reply = { ...status, queuedMessages: messaging.queuedCountFor(paneId) }
   // What the pane is waiting on, for the chat-channel permission relay.
   const screen = !pane.isLogin && ref?.displayStatus === 'awaiting' ? (ref.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '' : ''
   if (!screen.trim()) return reply
@@ -13264,7 +13442,7 @@ registerCommand('ui.pane.getStatus', (args) => {
 // backend can relay the reason to the chat.
 registerCommand('ui.pane.sendKeys', async (args) => {
   const a = (args ?? {}) as { paneId?: string; answer?: PaneAnswer; expected?: { prompt: string; options: string[] } }
-  if (!a.paneId) throw new Error(`ui.pane.sendKeys requires ${PANE_ID_HINT}`)
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.sendKeys', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw new Error(`ui.pane.sendKeys: pane "${a.paneId}" not found`)
   const ref = paneRefs[a.paneId]
@@ -13425,7 +13603,7 @@ registerCommand('ui.pipeline.abort', async (args) => {
     }
     return { workspacePath: interrupted, state: 'aborted' }
   }
-  await onPipelineAbort()
+  await onPipelineAbort(pipelineAbortReason((args as { reason?: unknown } | undefined)?.reason))
   return { workspacePath: pipeline.workspacePath, state: pipeline.state }
 })
 registerCommand('ui.pipeline.next', async () => {
@@ -15610,6 +15788,7 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
         deferredRestore: { saved, workspacePath, batch: coldBatch! },
         interruptedAtLaunch: wasInterruptedAtLaunch(saved) || undefined,
       }
+      diagLog(terminalPort, 'interrupted-at-launch', `pane=${saved.pane_id} interrupted=${!!placeholder.interruptedAtLaunch} last_turn_state=${saved.last_turn_state || '-'} report_pending=${!!saved.report_pending}`)
       // Register the handle now rather than on realize. `messagingName` is what
       // the @-mention menu filters on and what mirrors the pane into the
       // cross-workspace registry, so a restored-but-not-yet-opened pane was
@@ -15988,6 +16167,19 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
     : []
   const interruptedKids = interrupted.length > 0 ? interruptedChildren(session.workspacePath) : []
   const ids = [...new Set([...scopeIds, ...interrupted])].filter((id) => !restoreOpensOnlyOnRequest(id))
+  // F: the interrupted placeholders over the cap come back in background
+  // batches after this wave, instead of staying down until someone asks.
+  const overflow = interrupted.length > 0
+    ? panes.value
+      .filter((p) => !p.realized && p.interruptedAtLaunch && normWs(p.workspacePath) === normWs(session.workspacePath))
+      .map((p) => p.id)
+      .filter((id) => !ids.includes(id) && !restoreOpensOnlyOnRequest(id))
+    : []
+  const newIdOf = new Map<string, string>()
+  const realizeAndNote = async (paneId: string): Promise<void> => {
+    const newId = await realizeRestoredPaneSettled(paneId)
+    if (newId) newIdOf.set(paneId, newId)
+  }
   // Queued until the batch is done: a wake checks these as well as the panes restoring now
   // (one that has finished is realized, which the wake checks anyway).
   for (const id of ids) scheduledRestoreIds.add(id)
@@ -16012,19 +16204,19 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
   const unthrottledBatch = decision === 'fresh' && trigger === 'cold'
   try {
     if (unthrottledBatch || (decision === 'resume' && session.scope === 'all')) {
-      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)
+      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote)
     } else if (decision === 'resume' && session.scope === 'auto') {
       // Auto brings back every pane live at the last close: same ceiling as 'all'.
-      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)
+      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote)
     } else if (interrupted.length > 0) {
       // The interrupted panes ride on top of the scope's pick: same ceiling as
       // an 'all' restore.
-      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)
+      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote)
     } else if (trigger !== 'cold') {
       await Promise.all(ids.map((paneId) => realizeRestoredPane(paneId, true)))
     } else {
       // A cold restore under 'single'/'page'/'tab': a big tab is still a batch.
-      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeRestoredPaneSettled)
+      await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, realizeAndNote)
     }
   } finally {
     for (const id of ids) scheduledRestoreIds.delete(id)
@@ -16033,7 +16225,37 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
   if (reconnected > 0) {
     notifyRestore.toast(i18n.global.t('reconnect.auto-toast', { count: reconnected }), { type: 'success' })
   }
-  if (interruptedKids.length > 0) notifyInterruptedParents(interruptedKids)
+  // F: an interrupted pane the wave did not bring back is retried with
+  // backoff, and the ones over the cap follow in batches; each parent is told
+  // once, when that is over, what came back and why the rest did not.
+  const failed = interrupted.flatMap((id) => {
+    const current = newIdOf.get(id) ?? id
+    const pane = panes.value.find((p) => p.id === current)
+    if (!pane || (pane.realized && !paneEndedOrFailed(current))) return []
+    return [{ id: current, error: (paneRefs[current]?.error as string | null | undefined) ?? null }]
+  })
+  const handedIn = new Map<string, string>(interrupted.map((id) => [id, newIdOf.get(id) ?? id]))
+  resumeLeftBehindInBackground(failed, overflow, false, (finals) => {
+    if (interruptedKids.length > 0) notifyInterruptedOutcome(interruptedKids, 'relaunch', handedIn, finals)
+  })
+}
+
+/** Tell each parent how its interrupted children ended, once the background
+ *  retries are over. `handedIn`: the id each placeholder was retried under. */
+function notifyInterruptedOutcome(
+  kids: readonly InterruptedChild[],
+  cause: 'relaunch' | 'backend-restart',
+  handedIn: ReadonlyMap<string, string>,
+  finals: ReadonlyMap<string, InterruptedFinal>,
+): void {
+  const resumedIds = new Set<string>()
+  const reasons = new Map<string, InterruptedNotResumedReason>()
+  for (const kid of kids) {
+    const final = finals.get(handedIn.get(kid.placeholderId) ?? kid.placeholderId)
+    if (final ? final.resumed : paneRunningByName(kid.name)) resumedIds.add(kid.placeholderId)
+    else if (final && !final.resumed) reasons.set(kid.placeholderId, final.reason)
+  }
+  notifyInterruptedParents(kids, cause, resumedIds, reasons)
 }
 
 /** A placeholder no restore batch opens by itself (opensOnlyOnRequest). */
@@ -16044,16 +16266,99 @@ function restoreOpensOnlyOnRequest(paneId: string): boolean {
 
 /** Realize one placeholder of a restore batch and hold the batch slot until the
  *  new pane's prep settles (ready, failed or gone), at most
- *  COLD_RESTORE_SETTLE_TIMEOUT_MS. */
-async function realizeRestoredPaneSettled(paneId: string): Promise<void> {
+ *  COLD_RESTORE_SETTLE_TIMEOUT_MS. Returns the realized pane's id, or null when
+ *  it is still a placeholder. */
+async function realizeRestoredPaneSettled(paneId: string): Promise<string | null> {
   const outcome = await realizeRestoredPane(paneId, true)
   const newId = realizedPaneIds.get(paneId)
   realizedPaneIds.delete(paneId)
-  if ((outcome !== 'opened' && outcome !== 'fresh') || !newId) return
-  await waitUntil(() => {
-    const pane = panes.value.find((p) => p.id === newId)
+  if ((outcome !== 'opened' && outcome !== 'fresh') || !newId) return null
+  await waitForPanePrepSettled(newId)
+  return newId
+}
+
+function waitForPanePrepSettled(paneId: string): Promise<unknown> {
+  return waitUntil(() => {
+    const pane = panes.value.find((p) => p.id === paneId)
     return !pane || pane.preparationStatus === 'ready' || pane.preparationStatus === 'failed'
   }, COLD_RESTORE_SETTLE_TIMEOUT_MS)
+}
+
+/** A pane whose CLI failed to start or ended: one a retry may rebuild. */
+function paneEndedOrFailed(paneId: string): boolean {
+  const status = paneRefs[paneId]?.status as string | undefined
+  if (status === 'error' || status === 'exited') return true
+  return panes.value.find((p) => p.id === paneId)?.preparationStatus === 'failed'
+}
+
+/** Whether a CLI runs under this messaging name now — how a child the user
+ *  opened or rebuilt themselves (under a new id) is found. */
+function paneRunningByName(name: string): boolean {
+  return panes.value.some((p) => p.messagingName === name && p.realized && !paneEndedOrFailed(p.id))
+}
+
+async function settledResumeAttempt(paneId: string): Promise<InterruptedAttempt> {
+  await waitForPanePrepSettled(paneId)
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane) return { outcome: 'gone' }
+  if (!pane.realized || paneEndedOrFailed(paneId)) {
+    return { outcome: 'failed', id: paneId, error: (paneRefs[paneId]?.error as string | null | undefined) ?? null }
+  }
+  return { outcome: 'resumed', id: paneId }
+}
+
+/** F: one background try at bringing an interrupted pane back — realize a
+ *  placeholder, rebuild a pane whose CLI ended or failed to start. Never takes
+ *  a pane from the user: a placeholder they are opening, a pane that is
+ *  running, or one whose rebuild is in flight counts as theirs. `afterLoss`:
+ *  the backend restart's panes, whose CLI is gone however their status reads
+ *  (the wave rebuilds them with forceWhenRunning too). */
+async function retryInterruptedPane(paneId: string, afterLoss: boolean): Promise<InterruptedAttempt> {
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane) return { outcome: 'gone' }
+  if (!pane.realized) {
+    if (restoringPanePromises.has(paneId)) return { outcome: 'taken-over', id: paneId }
+    const newId = await realizeRestoredPaneSettled(paneId)
+    return newId ? settledResumeAttempt(newId) : { outcome: 'failed', id: paneId, error: null }
+  }
+  if (!afterLoss && !paneEndedOrFailed(paneId)) return { outcome: 'taken-over', id: paneId }
+  let replaced: string | null = null
+  const failure = await rebuildPaneViaResume(paneId, {
+    suppressBusyToast: true,
+    forceWhenRunning: afterLoss,
+    offerContinue: true,
+    onReplaced: (newId) => { replaced = newId },
+  })
+  const current: string = replaced ?? paneId
+  if (failure === 'missing-pane') return { outcome: 'gone' }
+  if (failure === 'busy' || failure === 'locked' || failure === 'declined') return { outcome: 'taken-over', id: current }
+  if (failure) {
+    return { outcome: 'failed', id: current, error: (paneRefs[current]?.error as string | null | undefined) ?? failure }
+  }
+  return settledResumeAttempt(current)
+}
+
+/** F: retry what a wave left behind and bring the rest of the cap back in
+ *  batches, off the wave's path, then hand `done` how each one ended. */
+function resumeLeftBehindInBackground(
+  failed: { id: string; error?: string | null }[],
+  overflow: string[],
+  afterLoss: boolean,
+  done: (finals: ReadonlyMap<string, InterruptedFinal>) => void,
+): void {
+  if (failed.length === 0 && overflow.length === 0) {
+    done(new Map())
+    return
+  }
+  void retryInterruptedResumes(failed, overflow, {
+    attempt: (id) => retryInterruptedPane(id, afterLoss),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    batchSize: INTERRUPTED_RESUME_LIMIT,
+    concurrency: COLD_RESTORE_STARTING_LIMIT,
+  }).then(done, (err) => {
+    diagLog(terminalPort, 'interrupted-retry', `failed: ${String((err as Error)?.message ?? err)}`)
+    done(new Map())
+  })
 }
 
 /** The placeholders a relaunch resumes by itself in one workspace: the
@@ -16119,15 +16424,17 @@ function notifyInterruptedParents(
   /** Backend restart: the panes the wave rebuilt (a failed rebuild of a live
    *  pane leaves no placeholder to look for). */
   resumedIds?: ReadonlySet<string>,
+  /** Why a child that did not come back was left, by placeholder id. */
+  reasons?: ReadonlyMap<string, InterruptedNotResumedReason>,
 ): void {
-  const byParent = new Map<string, { name: string; resumed: boolean }[]>()
+  const byParent = new Map<string, { name: string; resumed: boolean; reason?: InterruptedNotResumedReason }[]>()
   for (const kid of kids) {
     if (!panes.value.some((p) => p.messagingName === kid.parentName)) continue
     const resumed = resumedIds
       ? resumedIds.has(kid.placeholderId)
       : !panes.value.some((p) => p.id === kid.placeholderId && !p.realized)
     const list = byParent.get(kid.parentName) ?? []
-    list.push({ name: kid.name, resumed })
+    list.push({ name: kid.name, resumed, ...(resumed ? {} : { reason: reasons?.get(kid.placeholderId) }) })
     byParent.set(kid.parentName, list)
   }
   for (const [parentName, children] of byParent) {
@@ -17998,9 +18305,9 @@ function tearDownPipelineOrchestration(): void {
   stageStallPrompt.value = null
 }
 
-async function onPipelineAbort(): Promise<void> {
+async function onPipelineAbort(reason: PipelineAbortReason = 'user'): Promise<void> {
   if (pipeline.state !== 'running') return
-  pipelineLog('Pipeline aborted by user')
+  pipelineLog(pipelineAbortLogLine(reason))
   tearDownPipelineOrchestration()
   await pipelineDag.end('aborted')
   // Abort = PAUSE, not kill: stop the orchestration (watchers/routers/questions)
@@ -18008,12 +18315,26 @@ async function onPipelineAbort(): Promise<void> {
   // resumed later via the Resume banner. (Reset is the destructive one.)
   const resp = await sendQuiet<ProjectPayload>('pipeline.abort', {
     workspace_path: pipeline.workspacePath,
-    reason: 'user'
+    reason
   })
   applyProjectPaths(resp ?? undefined)
   // Refresh existingProject so the Resume banner appears immediately in the
   // same session without requiring the user to switch workspaces and back.
   if (pipeline.workspacePath) await onWorkspaceCheck(pipeline.workspacePath)
+}
+
+/** The run kept coming back to `step` with the same result: pause it (the
+ *  same resumable stop as Abort) and tell the user here and in the main bot's
+ *  chats, rather than spending the rest of its tries or loops. */
+async function pauseStalledRun(step: string, why: string): Promise<void> {
+  if (pipeline.state !== 'running') return
+  const id = runPipelineId.value || pipelinesApi.activePipelineId.value
+  const name = pipelinesApi.pipelines.value.find((p) => p.id === id)?.name || id || '?'
+  pipelineLog(`⏸ ${why} — no progress, pipeline paused`)
+  await onPipelineAbort()
+  notifyRestore.toast(i18n.global.t('pipelineErrors.run.stalled', { name, step }), { type: 'error' })
+  announcements.notePipelineStalled({ id, name, step })
+  void sendQuiet('pipeline.stalled_notice', { name, step })
 }
 
 /** Panes whose last pipeline kickoff was held in their input box, unsent
@@ -18089,8 +18410,12 @@ function kickoffCopyInBox(paneId: string, text: string, stillWanted?: () => bool
 
 /** Re-run one failed slot of the running stage after its retry wait. Nothing
  *  happens if the run stopped or moved on meanwhile. */
-function scheduleSlotRetry(stageIndex: number, slotLabel: string, retry: { attempt: number; maxTries: number; waitMs: number; note: string }): void {
+function scheduleSlotRetry(stageIndex: number, slotLabel: string, retry: { attempt: number; maxTries: number; waitMs: number; note: string; stalled?: boolean }): void {
   const stageLabel = stagesApi.stages.value[stageIndex]?.id ?? String(stageIndex + 1)
+  if (retry.stalled) {
+    void pauseStalledRun(slotLabel, `Stage ${stageLabel}/${slotLabel} failed the same way again`)
+    return
+  }
   pipelineLog(`Stage ${stageLabel}/${slotLabel} ↻ retry ${retry.attempt}/${retry.maxTries}` + (retry.waitMs ? ` in ${retry.waitMs} ms` : ''))
   void (async () => {
     if (retry.waitMs > 0) await sleep(retry.waitMs)
@@ -18280,6 +18605,10 @@ async function onPipelineGateApprove(gateId: string): Promise<boolean> {
 async function onPipelineGateReject(gateId: string, comment = ''): Promise<boolean> {
   if (pipeline.state !== 'running') return false
   const gateLabel = pipelineDag.awaitingGate.value?.label || gateId
+  if (pipelineDag.rejectWouldStall(gateId, comment)) {
+    await pauseStalledRun(gateLabel, `Gate "${gateId}" sent back with the same comment again`)
+    return true
+  }
   const result = pipelineDag.reject(gateId, comment)
   if (!result) return false
   if (result.kind === 'loop') {
@@ -19063,8 +19392,13 @@ backend.on('agent.activity', (raw) => {
         paneTurnStartedAt.set(ev.pane_id, Date.now())
       }
       paneLastActiveAt.set(ev.pane_id, Date.now())
-      // Claude's "[Request interrupted by user]": the STOP took effect.
-      if (ev.detail === INTERRUPT_ACTIVITY_DETAIL) paneRefs[ev.pane_id]?.noteInterruptEvidence?.()
+      // Claude's "[Request interrupted by user]": the STOP took effect, and the
+      // turn is over — no Stop hook follows an ESC.
+      if (ev.detail === INTERRUPT_ACTIVITY_DETAIL) {
+        // Stamped with the activity it closes, so that activity is not in flight.
+        paneTurnInterruptedAt.set(ev.pane_id, paneLastActiveAt.get(ev.pane_id) ?? Date.now())
+        paneRefs[ev.pane_id]?.noteInterruptEvidence?.()
+      }
       // A turn the agent started on its own ends a STOP badge, user records
       // included: see agentTurnActivityAt.
       paneRefs[ev.pane_id]?.markAgentTurnStart?.(agentTurnActivityAt(ev.timestamp, Date.now()))
@@ -19402,9 +19736,12 @@ backend.on('agent_msg.deliver', (raw) => {
     fromAgent: ev.from_agent_key,
     content: ev.content,
     remoteWorkspace: ev.from_workspace_path,
-    // Senders that bypassed sendMessage (the MCP tools) carry no rate-limit
-    // accounting of their own.
+    // Senders that bypassed sendMessage (the MCP tools) were never run past the
+    // ping-pong loop guard; the wire name predates it.
     rateLimit: !!ev.rate_limit,
+    // A same-workspace MCP send also arrives here; only a real crossing gets
+    // the cross-workspace badge.
+    crossWorkspace: ev.cross_workspace,
     // Set when this message answers one this window sent; an id we never handed
     // out (or an older backend that drops the field) leaves the row unlinked.
     replyTo: ev.reply_to,
@@ -19415,8 +19752,6 @@ backend.on('agent_msg.deliver', (raw) => {
     // An MCP caller with no pane: a MSG reply to it would bounce (hasReplyRoute).
     noReplyRoute: !hasReplyRoute(ev),
     ...(ev.submit === false ? { prefill: true } : {}),
-    // A chat line past the queue cap waits in overflow instead of failing.
-    ...(ev.origin === 'channel' ? { overflow: true } : {}),
   })
   if (!accepted) return
   // Say where the instruction came from — another machine, a chat channel or
@@ -19486,6 +19821,34 @@ backend.on('channels.agent_action', (raw) => {
     { type: 'info', duration: 8000 },
   )
 })
+// An agent changed a setting with settings_set (or the user confirmed its
+// draft): every main window says so, with an undo. One notice per pane, so a
+// burst of changes from one agent stays one line.
+backend.on('settings.agent_changed', (raw) => {
+  const change = (raw ?? {}) as AgentSettingChange
+  const text = agentSettingChangeText(i18n.global.t, change)
+  if (!text || !change.id) return
+  notifyRestore.toast(text, {
+    type: 'info',
+    duration: 15000,
+    key: `settings-agent-${change.actor?.pane_id ?? ''}`,
+    action: {
+      label: i18n.global.t('msg.undo'),
+      run: () => {
+        void backend.send<{ ok: boolean; error?: string }>('settings.revert', { change_id: change.id })
+          .then((res) => {
+            const ok = res.ok && res.payload?.ok === true
+            const error = res.payload?.error ?? res.error?.message ?? ''
+            notifyRestore.toast(
+              ok ? i18n.global.t('settings-agent.undone') : i18n.global.t('settings-agent.undo-failed', { error }),
+              { type: ok ? 'success' : 'error' },
+            )
+          })
+          .catch((err) => notifyRestore.toast(i18n.global.t('settings-agent.undo-failed', { error: String(err) }), { type: 'error' }))
+      },
+    },
+  })
+})
 // channels_bot_add_open: show the add-a-bot form for that platform, empty.
 backend.on('channels.agent_form.open', (raw) => {
   const ev = (raw ?? {}) as { platform?: string; requester?: { address?: string; pane_id?: string } }
@@ -19499,6 +19862,25 @@ backend.on('channels.agent_form.open', (raw) => {
 // A new request from a channels_* tool: a bot to add opens its form at once (the
 // agent asked for a form, like the Marketplace *_fill tools); anything the user
 // decides shows on the Channels page, and a toast says so with a way there.
+// A workspace or temp disk running low on space (disk_monitor.py): a notice
+// that stays until dismissed, with the threshold one click away.
+backend.on(DISK_LOW_EVENT, (raw) => {
+  const notice = diskLowNotice(raw)
+  if (!notice) return
+  notifyRestore.toast(notice.message, {
+    type: 'error',
+    duration: 0,
+    title: notice.title,
+    key: notice.key,
+    action: {
+      label: i18n.global.t('resource.disk-low-settings'),
+      run: () => {
+        openSettingsAt('general')
+        void nextTick(() => settingsModalRef.value?.setSection('general', DISK_LOW_SETTINGS_SECTION))
+      },
+    },
+  })
+})
 backend.on('channels.agent_request.changed', (raw) => {
   const req = (raw ?? {}) as Partial<ChannelAgentRequest>
   if (req.status !== 'pending' || !req.id || !req.target) return
@@ -19712,6 +20094,13 @@ backend.on('scheduler.job_disabled', (raw) => {
   const ev = raw as SchedulerDisabledNotice
   if (!ev?.id) return
   announcements.noteSchedulerDisabled(ev)
+})
+
+// A webhook trigger got a flood of requests and was turned off.
+backend.on('webhook.trigger_paused', (raw) => {
+  const ev = raw as WebhookPausedNotice
+  if (!ev?.id) return
+  announcements.noteWebhookPaused(ev)
 })
 
 // One run of a job did not reach its target pane (gone, or not open and the
@@ -19940,14 +20329,15 @@ backend.on('session.detected', (raw) => {
 // A dead PTY can never produce a session id — drop the marker so the pane's
 // "detecting session ID" spinner stops instead of spinning forever (the exit
 // event otherwise dead-ends inside useTerminal and never reaches pane state).
-// exit=127 means the shell could not find the agent command: the CLI is not
-// installed, so offer guided install via the onboarding dep registry (dep ids
-// match agentKeys).
+// exit=127 (cmd.exe: 9009) right after spawn means the shell could not find
+// the agent command: the CLI is not installed, so offer guided install via the
+// onboarding dep registry (dep ids match agentKeys).
 backend.on('terminal.exit', (raw) => {
   const ev = raw as {
     pane_id?: string
     exit_code?: number | null
-    startup_probe?: { agent_key?: string; reason?: string } | null
+    uptime_ms?: number | null
+    startup_probe?: { agent_key?: string; reason?: string; degraded?: boolean } | null
   }
   if (!ev?.pane_id) return
   const pane = panes.value.find((p) => p.id === ev.pane_id)
@@ -19958,7 +20348,7 @@ backend.on('terminal.exit', (raw) => {
     // for a spawn it let through on a probe miss, so answer the shell's own
     // verdict here. The probe's agent key is the only one the event carries.
     const agentKey = ev.startup_probe?.agent_key
-    if (ev.exit_code === 127 && ev.startup_probe?.reason === 'not_found' && agentKey && agentKey !== 'terminal') {
+    if (shellMissedCli(ev) && agentKey && agentKey !== 'terminal') {
       void promptCliInstall(agentKey, agentKey, ev.pane_id)
     }
     return
@@ -19980,13 +20370,14 @@ backend.on('terminal.exit', (raw) => {
   }
   // 127 alone is not "this CLI is missing": when the spawn probe found the CLI,
   // it is some other name in the launch line (a wrapper, a helper in a custom
-  // command). Only a probe that missed it too makes the 127 a verdict.
-  if (ev.exit_code === 127 && pane.agentKey !== 'terminal' && ev.startup_probe?.reason === 'not_found') {
+  // command), and long after startup it is something typed into the CLI. Only
+  // a probe that missed it too, at startup, makes the 127 a verdict.
+  if (shellMissedCli(ev) && pane.agentKey !== 'terminal') {
     void promptCliInstall(pane.agentKey, pane.agentLabel, pane.id)
   }
   // Any other non-zero exit of an agent CLI used to look exactly like the user
   // quitting it. Keep the code for the title-bar badge, and record it.
-  pane.exitFault = paneExitFault(ev.exit_code, pane.agentKey, ev.startup_probe?.reason)
+  pane.exitFault = paneExitFault(ev.exit_code, pane.agentKey, shellMissedCli(ev))
   // ssh's own failure code: the SSH pane's banner reconnects only on it.
   if (pane.sshRemote) pane.sshExitCode = typeof ev.exit_code === 'number' ? ev.exit_code : null
   if (pane.exitFault) {
@@ -22640,6 +23031,7 @@ function reclaimCandidate(pane: ActivePane): ReclaimCandidate {
     spawnReportPending: !!pane.spawnReportPending,
     hasRef: !!ref,
     displayStatus: (ref?.displayStatus as unknown as string) ?? '',
+    turnInFlight: paneQuietTurnInFlight(pane),
     hasDraft: !!(ref?.hasDraft as unknown as boolean),
     lastTouchedAt: Math.max(activity, key),
     managerRouting: paneHeldByStageRouter(pane.id),
@@ -22670,6 +23062,35 @@ function paneReclaimable(pane: ActivePane, now: number): boolean {
     reclaimCandidate(pane), idleReclaimThresholdMs(idleReclaimMinutes.value),
     focusedReclaimHours.value * 3_600_000, now
   ) === null
+}
+
+/** Why the timed sweep keeps each pane, logged once per change of reason. */
+const idleSweepSkips = createReclaimSkipLog()
+
+/** The sweep's candidates. A pane kept although it is past the threshold (or
+ *  never touched) has its reason sent to the local diagnostics ledger (warn:
+ *  info never reaches it); one kept for being in use is not logged. Placeholders
+ *  are left out: there is nothing to reclaim, and every reclaimed pane becomes one. */
+function idleSweepDue(now: number): string[] {
+  const thresholdMs = idleReclaimThresholdMs(idleReclaimMinutes.value)
+  const due: string[] = []
+  for (const pane of panes.value) {
+    const candidate = reclaimCandidate(pane)
+    const blocked = focusedReclaimBlockedBy(candidate, thresholdMs, focusedReclaimHours.value * 3_600_000, now)
+    if (blocked === null || blocked === 'not-realized') {
+      idleSweepSkips.forget(pane.id)
+      if (blocked === null) due.push(pane.id)
+      continue
+    }
+    if (!reclaimSkipWorthLogging(blocked, candidate.lastTouchedAt, thresholdMs, now)) continue
+    if (!idleSweepSkips.note(pane.id, blocked)) continue
+    recordDiagnostic({
+      level: 'warn', code: 'reclaim.skipped', paneId: pane.id,
+      message: describeReclaimSkip(paneNotifyLabel(pane) || pane.id.slice(0, 8), blocked, candidate.lastTouchedAt, thresholdMs, now),
+    })
+  }
+  idleSweepSkips.prune(new Set(panes.value.map((p) => p.id)))
+  return due
 }
 
 /** The saved record a placeholder needs, rebuilt from the live pane.
@@ -22724,6 +23145,39 @@ function projectPaneFromActive(pane: ActivePane): ProjectPane {
     // from being false.
     stopped: (paneRefs[pane.id]?.displayStatus as unknown as string) === 'stopped',
   }
+}
+
+/** reclaimIdlePane for the reclaims nobody asked for (the timed sweep, memory
+ *  auto-reclaim, a finished pipeline stage): a pane whose CLI still has work
+ *  running below it — a background shell, a test queue, a recording — is kept
+ *  for the next round instead. Both outcomes go to ui_diagnostics. */
+async function autoReclaimIdlePane(paneId: string, source: string): Promise<boolean> {
+  let probe: ReclaimProbe | null = null
+  try {
+    probe = (await backend.send<ReclaimProbe>('pane.reclaim_probe', { pane_id: paneId }))?.payload ?? null
+  } catch {
+    probe = null
+  }
+  const tail = (paneRefs[paneId]?.readScreenTail?.(RECLAIM_SCREEN_LINES) as unknown as string | undefined) ?? ''
+  const hold = liveWorkHold(probe, tail)
+  if (hold) {
+    recordDiagnostic({
+      level: 'warn', code: 'reclaim.deferred', paneId,
+      message: `${source}: kept for the next round — ${hold === 'live-children'
+        ? `still running: ${describeProcesses(probe?.work, probe?.work_count ?? 0)}`
+        : 'process tree unreadable and the screen shows a running shell'}`,
+    })
+    return false
+  }
+  const reclaimed = await reclaimIdlePane(paneId)
+  if (reclaimed) {
+    recordDiagnostic({
+      level: 'warn', code: 'reclaim.done', paneId,
+      message: `${source}: reclaimed; alive below the CLI: ${probe?.probe_ok
+        ? describeProcesses(probe.alive, probe.alive_count) : 'unknown (process tree unreadable)'}`,
+    })
+  }
+  return reclaimed
 }
 
 /** Kill one idle pane's CLI and leave the placeholder in its seat. */
@@ -22870,7 +23324,7 @@ async function reclaimCompletedStagePanes(stageIndex: number): Promise<void> {
         continue
       }
     }
-    if (await reclaimIdlePane(paneId)) {
+    if (await autoReclaimIdlePane(paneId, 'pipeline-stage')) {
       pipelineLog(`Stage ${stage.id} ♻ reclaimed ${label} — CLI stopped, conversation kept`)
     }
   }
@@ -22878,14 +23332,29 @@ async function reclaimCompletedStagePanes(stageIndex: number): Promise<void> {
 
 let _idleReclaimTimer: number | null = null
 
+/** Whether this window has already logged that its sweep is switched off. */
+let idleSweepOffLogged = false
+
 async function sweepIdlePanes(): Promise<void> {
-  if (!idleReclaimEnabled.value) return
+  // The master switch in Settings → Resource limits stops this and the
+  // backend's memory reclaim together.
   // "Never" is a threshold the timer can never reach, so the sweep stops here
   // rather than measuring ages it would refuse to act on. Manual reclaim is
   // untouched: this setting is about the timer, not about the button.
-  if (idleReclaimDisabled(idleReclaimMinutes.value)) return
+  const off = !autoReclaimAllOn() ? 'autoReclaimIdlePanes is off'
+    : !idleReclaimEnabled.value ? 'idleReclaim is off'
+    : idleReclaimDisabled(idleReclaimMinutes.value) ? 'threshold is never'
+    : null
+  if (off) {
+    // Once per switch to off, not every round: a sweep that never runs leaves
+    // no other trace of why nothing was reclaimed.
+    if (!idleSweepOffLogged) recordDiagnostic({ level: 'warn', code: 'reclaim.sweep-off', message: `idle-sweep: not running — ${off}` })
+    idleSweepOffLogged = true
+    return
+  }
+  idleSweepOffLogged = false
   const now = Date.now()
-  const due = panes.value.filter((p) => paneReclaimable(p, now)).map((p) => p.id)
+  const due = idleSweepDue(now)
   if (due.length === 0) return
   let reclaimed = 0
   for (const paneId of due) {
@@ -22899,7 +23368,10 @@ async function sweepIdlePanes(): Promise<void> {
       const after = panes.value.find((p) => p.id === paneId)
       if (!after || reclaimBlockedBy(reclaimCandidate(after), RECLAIM_NOW_THRESHOLD_MS, Date.now()) !== null) continue
     }
-    if (await reclaimIdlePane(paneId)) reclaimed++
+    if (await autoReclaimIdlePane(paneId, 'idle-sweep')) {
+      reclaimed++
+      idleSweepSkips.forget(paneId)
+    }
   }
   if (reclaimed === 0) return
   // Logged, not announced: the sweep runs on a timer the user did not ask for,
@@ -22941,7 +23413,7 @@ interface ReclaimOutcome {
  *  `source`, set only by an agent's request (ui.pane.reclaim), lets a
  *  long-running dispatched pane write three lines first (S5b); a reclaim the
  *  user clicked passes none and never waits. */
-async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource): Promise<number> {
+async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force = false): Promise<number> {
   const targets = paneIds ?? reclaimableNowIds.value
   let reclaimed = 0
   for (const paneId of targets) {
@@ -22953,9 +23425,11 @@ async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: Recl
       outcome?.refused.push({ paneId, reason: 'not-found' })
       continue
     }
-    const blocked = named
-      ? namedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
-      : reclaimBlockedBy(reclaimCandidate(pane), RECLAIM_NOW_THRESHOLD_MS, Date.now())
+    const blocked = force
+      ? forcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
+      : named
+        ? namedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
+        : reclaimBlockedBy(reclaimCandidate(pane), RECLAIM_NOW_THRESHOLD_MS, Date.now())
     if (blocked !== null) {
       outcome?.refused.push({ paneId, reason: blocked })
       continue
@@ -23018,7 +23492,7 @@ async function autoReclaimPanes(paneIds: string[], idleMinutes: number): Promise
     if (!pane || autoReclaimBlockedBy(reclaimCandidate(pane), idleMinutes, Date.now()) !== null) continue
     const name = paneNotifyLabel(pane) || paneId.slice(0, 8)
     try {
-      if (await reclaimIdlePane(paneId)) names.push(name)
+      if (await autoReclaimIdlePane(paneId, 'memory-auto-reclaim')) names.push(name)
     } catch (err) {
       console.warn('[auto-reclaim] reclaim failed', paneId, err)
     }
@@ -26322,6 +26796,26 @@ const ctxMentionAddress = computed<string | null>(() => {
   return panes.value.find((p) => p.id === m.paneId)?.messagingName ?? null
 })
 
+// The small line under a greyed-out menu item: why it cannot be used now.
+const ctxMentionWhy = computed<string | null>(() => {
+  const m = paneCtxMenu.value
+  if (!m || ctxIsBatch.value) return null
+  return mentionWhyKey({
+    hasAddress: !!panes.value.find((p) => p.id === m.paneId)?.messagingName,
+    focusId: effectiveFocusPaneId.value ?? null,
+    paneId: m.paneId,
+  })
+})
+const ctxReclaimWhy = computed<string | null>(() => {
+  const m = paneCtxMenu.value
+  if (!m || ctxIsBatch.value) return null
+  const pane = panes.value.find((p) => p.id === m.paneId)
+  const block = pane ? namedReclaimBlockedBy(reclaimCandidate(pane), Date.now()) : null
+  return block ? reclaimWhyKey(block) : null
+})
+// Read when the menu opens, so a key the user re-bound shows here at once.
+const ctxCloseKey = computed(() => (paneCtxMenu.value ? commandKey('workbench.action.closeActivePane') : ''))
+
 // Deliberately NOT injectText: no Enter is sent, matching the @-menu and the
 // pane-drop mention. The user writes the message after the address and submits
 // it themselves.
@@ -26413,6 +26907,13 @@ async function setPaneCustomName(paneId: string, rawName: string): Promise<void>
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) return
   const name = rawName.trim()
+  // The inline title editors (pane header, sidebar, history, agents settings)
+  // land here without the dialog's live check; a slash separates <folder>/<pane>
+  // in an address, so the rename is refused and the old name stays.
+  if (/[/\\]/.test(name)) {
+    notifyRestore.toast(i18n.global.t('nameCheck.separator'), { type: 'error' })
+    return
+  }
   const nextCustomName = name && name !== pane.agentLabel ? name : undefined
   // Keep the messaging handle in sync with the title — the name you see IS the
   // address CLIs use. A non-empty title that collides with another pane's
@@ -26579,9 +27080,22 @@ function requestLlmPaneName(paneId: string, rawMaterial: string): void {
   })()
 }
 
+// Checked as the user types: a pane name is the address other panes and
+// commanders send to, so a blank, duplicate or slash-bearing name (a slash
+// separates <folder>/<pane> in an address) is held back.
+const renamePaneProblem = computed<NameProblem | null>(() => {
+  const r = renamingPane.value
+  if (!r) return null
+  const self = panes.value.find((p) => p.id === r.paneId)
+  const taken = panes.value
+    .filter((p) => p.id !== r.paneId && p.workspacePath === self?.workspacePath)
+    .map((p) => p.customName || p.autoName || p.agentLabel)
+  return checkName(r.value, { taken, noSeparators: true })
+})
+
 function confirmRenamePane(): void {
   const r = renamingPane.value
-  if (!r) return
+  if (!r || renamePaneProblem.value) return
   setPaneCustomName(r.paneId, r.value)
   renamingPane.value = null
 }
@@ -27674,6 +28188,8 @@ function paneIsCommander(p: ActivePane): boolean {
   <!-- An agent's skills_install waits here for the user's approval. -->
   <SkillInstallApprovalDialog :backend="backend" />
   <PluginAgentRequestDialog :backend="backend" />
+  <!-- A setting an agent asked to change (settings_set, tier b) waits here. -->
+  <SettingsAgentRequestDialog :backend="backend" />
   <!-- An agent's cli_account_sign_in waits here for the user's yes. -->
   <AgentSignInConfirmDialog
     v-if="agentSignInConfirm.pending.value"
@@ -27841,7 +28357,7 @@ function paneIsCommander(p: ActivePane): boolean {
             class="titlebar-ws-btn titlebar-back"
             @mousedown.stop
             @click="onSwitchWorkspace"
-            :title="$t('action.switch-workspace')"
+            v-icon-tip="$t('action.switch-workspace')"
           >↺</button>
           <span class="titlebar-name titlebar-name--ws" v-truncate>{{ workspaceBaseName }}</span>
           <span v-if="workspaceDisplayPath" class="titlebar-path" v-truncate>{{ workspaceDisplayPath }}</span>
@@ -27850,7 +28366,7 @@ function paneIsCommander(p: ActivePane): boolean {
           <button
             v-if="workspaceDisplayPath"
             class="titlebar-reveal"
-            :title="$t('action.open-in-finder')"
+            v-icon-tip="$t('action.open-in-finder')"
             :aria-label="$t('action.open-in-finder')"
             @click="revealWorkspaceFolder(currentWorkspace)"
           >
@@ -27919,7 +28435,7 @@ function paneIsCommander(p: ActivePane): boolean {
         class="titlebar-ws-btn"
         @mousedown.stop
         @click="reattachThisWindow"
-        :title="$t('action.reattach-group')"
+        v-icon-tip="$t('action.reattach-group')"
       >⇲</button>
       <button
         class="titlebar-account titlebar-channels"
@@ -27927,7 +28443,7 @@ function paneIsCommander(p: ActivePane): boolean {
         data-testid="titlebar-channel-monitor"
         @mousedown.stop
         @click="openChannelMonitor"
-        :title="$t('channels.monitor.open')"
+        v-icon-tip="$t('channels.monitor.open')"
       >
         <svg class="titlebar-channels-mark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 8.7 8.7 0 0 1-3.8-.9L3 21l1.8-5.1a8.1 8.1 0 0 1-.8-3.6A8.4 8.4 0 0 1 12.5 4 8.4 8.4 0 0 1 21 11.5z" />
@@ -27942,12 +28458,12 @@ function paneIsCommander(p: ActivePane): boolean {
         type="button"
         @mousedown.stop
         @click="openAccountModal"
-        :title="p2pAccountLabel || $t('action.sign-in')"
+        v-icon-tip="p2pAccountLabel || $t('action.sign-in')"
       >
         <NavideCloudMark variant="solid" class="titlebar-account-mark" />
         <span v-if="p2pAccountLabel" class="titlebar-account-dot" :class="p2pAccountDotClass"></span>
       </button>
-      <button class="titlebar-gear" @mousedown.stop @click="showSettings = true" :title="$t('label.titlebar-settings', { key: formatKeySpec(settingsKeySpec()) })">
+      <button class="titlebar-gear" @mousedown.stop @click="showSettings = true" v-icon-tip="{ label: $t('action.settings'), command: 'workbench.action.openSettings' }">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"/>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -28519,6 +29035,7 @@ function paneIsCommander(p: ActivePane): boolean {
           :mention-candidates="mentionCandidatesFor"
           @mention-pick="rememberMentionPick"
           :loop-active="p.loopActive"
+          :queued-messages="messaging.queuedCounts.value[p.id] ?? 0"
           :loop-wait-until="p.loopWaitUntil"
           :loop-estimate-reset-at="p.loopEstimateResetAt"
           :loop-estimate-weekly="p.loopEstimateWeekly"
@@ -29018,60 +29535,60 @@ function paneIsCommander(p: ActivePane): boolean {
       <div ref="paneCtxMenuEl" class="pane-ctx" :style="{ left: paneCtxMenu.x + 'px', top: paneCtxMenu.y + 'px' }" @click.stop @mousedown.stop>
         <template v-if="ctxIsBatch">
           <div class="pane-ctx-header">{{ $t('action.selected-count', { count: ctxTargetIds.length }) }}</div>
-          <div class="pane-ctx-item" @click="batchInterrupt(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.interrupt-selected') }}</div>
-          <div class="pane-ctx-item" @click="batchRebuild(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.rebuild-selected') }}</div>
+          <div class="pane-ctx-item" @click="batchInterrupt(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="stop" />{{ $t('action.interrupt-selected') }}</div>
+          <div class="pane-ctx-item" @click="batchRebuild(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="rebuild" />{{ $t('action.rebuild-selected') }}</div>
           <div class="pane-ctx-sep"></div>
-          <div class="pane-ctx-item" @click="batchMinimize(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.minimize-selected') }}</div>
-          <div class="pane-ctx-item" @click="batchRestore(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.restore-selected') }}</div>
+          <div class="pane-ctx-item" @click="batchMinimize(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="minimize" />{{ $t('action.minimize-selected') }}</div>
+          <div class="pane-ctx-item" @click="batchRestore(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="restore" />{{ $t('action.restore-selected') }}</div>
           <div
             class="pane-ctx-item"
             :class="{ disabled: !ctxReclaimableIds.length }"
             :title="$t('action.reclaim-selected-title')"
             @click="reclaimSelectedFromMenu()"
-          >{{ $t('action.reclaim-selected', { count: ctxReclaimableIds.length }) }}</div>
+          ><MenuIcon name="reclaim" />{{ $t('action.reclaim-selected', { count: ctxReclaimableIds.length }) }}<span v-if="!ctxReclaimableIds.length" class="pane-ctx-why">{{ $t('paneMenu.why.reclaim-none') }}</span></div>
           <div class="pane-ctx-sep"></div>
-          <div class="pane-ctx-item" @click="setSelectedPaneMutedFromMenu()">{{ ctxAllMuted ? $t('action.unmute-selected') : $t('action.mute-selected') }}</div>
+          <div class="pane-ctx-item" @click="setSelectedPaneMutedFromMenu()"><MenuIcon :name="ctxAllMuted ? 'volume' : 'volume-off'" />{{ ctxAllMuted ? $t('action.unmute-selected') : $t('action.mute-selected') }}</div>
           <div class="pane-ctx-sep"></div>
-          <div class="pane-ctx-item danger" @click="batchKill(ctxTargetIds); closePaneCtxMenu()">{{ $t('action.remove-selected') }}</div>
+          <div class="pane-ctx-item danger" @click="batchKill(ctxTargetIds); closePaneCtxMenu()"><MenuIcon name="remove" />{{ $t('action.remove-selected') }}</div>
         </template>
         <template v-else>
-        <div class="pane-ctx-item" @click="onSetFocus(paneCtxMenu!.paneId); closePaneCtxMenu()">{{ $t('action.focus') }}</div>
+        <div class="pane-ctx-item" @click="onSetFocus(paneCtxMenu!.paneId); closePaneCtxMenu()"><MenuIcon name="focus" />{{ $t('action.focus') }}</div>
         <div
           v-if="paneCtxView?.isMinimized"
           class="pane-ctx-item"
           @click="restorePane(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.restore') }}</div>
-        <div class="pane-ctx-item" @click="startRenamePane(paneCtxMenu!.paneId)">{{ $t('action.rename') }}</div>
+        ><MenuIcon name="restore" />{{ $t('action.restore') }}</div>
+        <div class="pane-ctx-item" @click="startRenamePane(paneCtxMenu!.paneId)"><MenuIcon name="rename" />{{ $t('action.rename') }}</div>
         <div
           class="pane-ctx-item"
           :title="$t('pluginNotify.paneMenu.title')"
           @click="void pluginNotifyRefusals.toggle(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ pluginNotifyRefusals.refuses(paneCtxMenu!.paneId) ? $t('pluginNotify.paneMenu.accept') : $t('pluginNotify.paneMenu.refuse') }}</div>
-        <div class="pane-ctx-item" @click="togglePaneMuted(paneCtxMenu!.paneId); closePaneCtxMenu()">{{ paneCtxView?.isMuted ? $t('action.unmute') : $t('action.mute') }}</div>
+        ><MenuIcon :name="pluginNotifyRefusals.refuses(paneCtxMenu!.paneId) ? 'bell' : 'bell-off'" />{{ pluginNotifyRefusals.refuses(paneCtxMenu!.paneId) ? $t('pluginNotify.paneMenu.accept') : $t('pluginNotify.paneMenu.refuse') }}</div>
+        <div class="pane-ctx-item" @click="togglePaneMuted(paneCtxMenu!.paneId); closePaneCtxMenu()"><MenuIcon :name="paneCtxView?.isMuted ? 'volume' : 'volume-off'" />{{ paneCtxView?.isMuted ? $t('action.unmute') : $t('action.mute') }}</div>
         <div
           v-if="paneCtxColsCapped"
           class="pane-ctx-item"
           :title="$t('action.fit-width-title')"
           @click="paneRefs[paneCtxMenu!.paneId]?.unlockCols?.(); closePaneCtxMenu()"
-        >{{ $t('action.fit-width') }}</div>
+        ><MenuIcon name="fit-width" />{{ $t('action.fit-width') }}</div>
         <div
           class="pane-ctx-item"
           :class="{ disabled: !ctxMentionAddress }"
           :title="$t('action.send-message-title')"
           @click="mentionPaneInFocusedPane(paneCtxMenu!.paneId)"
-        >{{ $t('action.send-message') }}</div>
+        ><MenuIcon name="send" />{{ $t('action.send-message') }}<span v-if="ctxMentionWhy" class="pane-ctx-why">{{ $t(ctxMentionWhy) }}</span></div>
         <div
           v-if="isGhostPane(paneCtxView)"
           class="pane-ctx-item"
           @click="openReconnectPicker(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('reconnect.menu-item') }}</div>
+        ><MenuIcon name="reconnect" />{{ $t('reconnect.menu-item') }}</div>
         <div
           v-if="paneCtxView && paneCtxView.agentKey !== 'terminal' && !commanders.bodyPanes.value.has(paneCtxView.id)"
           class="pane-ctx-item"
           data-testid="ctx-commander-upgrade"
           :title="$t('commander.action.upgrade-tooltip')"
           @click="commanders.openCreate(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('commander.action.upgrade') }}</div>
+        ><MenuIcon name="star" />{{ $t('commander.action.upgrade') }}</div>
         <template v-if="(arenaEnabled || multiAnswerEnabled) && paneCtxView && paneCtxView.agentKey !== 'terminal'">
           <div class="pane-ctx-sep"></div>
           <div
@@ -29079,64 +29596,63 @@ function paneIsCommander(p: ActivePane): boolean {
             class="pane-ctx-item"
             data-testid="ctx-multi-answer"
             @click="openMultiAnswer(paneCtxMenu!.paneId); closePaneCtxMenu()"
-          >{{ $t('arena.answer.ctx') }}</div>
+          ><MenuIcon name="ask" />{{ $t('arena.answer.ctx') }}</div>
           <div
             v-if="arenaEnabled"
             class="pane-ctx-item"
             data-testid="ctx-arena"
             @click="openArenaFromPane(paneCtxMenu!.paneId); closePaneCtxMenu()"
-          >{{ $t('arena.ctx.compare') }} <span class="pane-ctx-hint">{{ $t('arena.experimental') }}</span></div>
+          ><MenuIcon name="compare" />{{ $t('arena.ctx.compare') }} <span class="pane-ctx-hint">{{ $t('arena.experimental') }}</span></div>
         </template>
         <div class="pane-ctx-sep"></div>
         <div
           class="pane-ctx-item"
           :class="{ disabled: paneCtxView?.status !== 'running' }"
           @click="onInterrupt(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.interrupt') }}</div>
+        ><MenuIcon name="stop" />{{ $t('action.interrupt') }}<span v-if="paneCtxView?.status !== 'running'" class="pane-ctx-why">{{ $t('paneMenu.why.not-running') }}</span></div>
         <template v-if="ctxAgent">
           <div
             class="pane-ctx-item"
             data-testid="ctx-agent-wake"
             :class="{ disabled: !ctxAgent.canWake }"
-            :title="ctxAgent.canWake ? '' : $t('agentPane.action.wake-none')"
             @click="ctxAgent.canWake && agentConsole.wakeNow(ctxAgent.paneId, ctxAgent.name); closePaneCtxMenu()"
-          >{{ $t('agentPane.menu.wake') }}</div>
+          ><MenuIcon name="wake" />{{ $t('agentPane.menu.wake') }}<span v-if="!ctxAgent.canWake" class="pane-ctx-why">{{ $t('agentPane.action.wake-none') }}</span></div>
           <div
             class="pane-ctx-item"
             data-testid="ctx-agent-pause"
             :class="{ disabled: !ctxAgent.hasJobs }"
             @click="ctxAgent.hasJobs && agentConsole.setSchedulesPaused(ctxAgent.paneId, ctxAgent.name, ctxAgent.anyEnabled); closePaneCtxMenu()"
-          >{{ ctxAgent.anyEnabled || !ctxAgent.hasJobs ? $t('agentPane.action.pause-schedules') : $t('agentPane.action.resume-schedules') }}</div>
+          ><MenuIcon name="pause" />{{ ctxAgent.anyEnabled || !ctxAgent.hasJobs ? $t('agentPane.action.pause-schedules') : $t('agentPane.action.resume-schedules') }}<span v-if="!ctxAgent.hasJobs" class="pane-ctx-why">{{ $t('paneMenu.why.no-schedules') }}</span></div>
           <div class="pane-ctx-sep"></div>
-          <div class="pane-ctx-item" data-testid="ctx-agent-channels" @click="openSettingsAt('channels'); closePaneCtxMenu()">{{ $t('agentPane.menu.channels') }}</div>
+          <div class="pane-ctx-item" data-testid="ctx-agent-channels" @click="openSettingsAt('channels'); closePaneCtxMenu()"><MenuIcon name="chat" />{{ $t('agentPane.menu.channels') }}</div>
           <div
             class="pane-ctx-item"
             data-testid="ctx-agent-memory"
             :class="{ disabled: !ctxAgent.memory?.root || ctxAgent.memory.status === 'missing' }"
-            :title="ctxAgent.memory?.root ? ctxAgent.memory.root : $t('agentPane.panel.memory-empty')"
+            :title="ctxAgent.memory?.root || undefined"
             @click="ctxAgent.memory?.root && ctxAgent.memory.status !== 'missing' && revealPath(ctxAgent.memory.root); closePaneCtxMenu()"
-          >{{ $t('agentPane.menu.memory-folder') }}</div>
-          <div class="pane-ctx-item" data-testid="ctx-agent-panel" @click="paneRefs[ctxAgent.paneId]?.toggleAgentPanel?.(); closePaneCtxMenu()">{{ $t('agentPane.menu.toggle-panel') }}</div>
+          ><MenuIcon name="folder" />{{ $t('agentPane.menu.memory-folder') }}<span v-if="!ctxAgent.memory?.root || ctxAgent.memory.status === 'missing'" class="pane-ctx-why">{{ $t('paneMenu.why.no-memory') }}</span></div>
+          <div class="pane-ctx-item" data-testid="ctx-agent-panel" @click="paneRefs[ctxAgent.paneId]?.toggleAgentPanel?.(); closePaneCtxMenu()"><MenuIcon name="panel" />{{ $t('agentPane.menu.toggle-panel') }}</div>
           <div
             class="pane-ctx-item"
             data-testid="ctx-agent-settings"
             :class="{ disabled: !ctxAgent.identity }"
             @click="ctxAgent.identity && openSettingsAgents(ctxAgent.identity.id); closePaneCtxMenu()"
-          >{{ $t('agentPane.action.settings') }}</div>
+          ><MenuIcon name="settings" />{{ $t('agentPane.action.settings') }}<span v-if="!ctxAgent.identity" class="pane-ctx-why">{{ $t('paneMenu.why.no-identity') }}</span></div>
         </template>
         <template v-else>
         <div
           class="pane-ctx-item"
           :class="{ disabled: paneCtxView?.status !== 'running' || !paneCtxView?.roleKey }"
           @click="onReinject(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.reapply-role') }}</div>
+        ><MenuIcon name="role" />{{ $t('action.reapply-role') }}<span v-if="paneCtxView?.status !== 'running' || !paneCtxView?.roleKey" class="pane-ctx-why">{{ $t(paneCtxView?.status !== 'running' ? 'paneMenu.why.not-running' : 'paneMenu.why.no-role') }}</span></div>
         <div class="pane-ctx-sep"></div>
         <div
           class="pane-ctx-item"
           :class="{ disabled: !ctxReclaimable }"
           :title="$t('action.reclaim-title')"
           @click="reclaimPaneFromMenu(paneCtxMenu!.paneId)"
-        >{{ $t('action.reclaim') }}</div>
+        ><MenuIcon name="reclaim" />{{ $t('action.reclaim') }}<span v-if="ctxReclaimWhy" class="pane-ctx-why">{{ $t(ctxReclaimWhy) }}</span></div>
         </template>
         <div
           v-if="ctxFixChildrenTarget"
@@ -29147,7 +29663,7 @@ function paneIsCommander(p: ActivePane): boolean {
             ? $t('action.fix-children-account-default')
             : $t('action.fix-children-account-title', { account: followAccountLabel(ctxFixChildrenTarget) })"
           @click="void fixDescendantsToAccount(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ ctxFixChildrenTarget === DEFAULT_SLOT_ID
+        ><MenuIcon name="account" />{{ ctxFixChildrenTarget === DEFAULT_SLOT_ID
           ? $t('action.fix-children-account-mine', { count: ctxDescendantIds.length })
           : $t('action.fix-children-account', { count: ctxDescendantIds.length, account: followAccountLabel(ctxFixChildrenTarget) }) }}</div>
         <div
@@ -29155,7 +29671,7 @@ function paneIsCommander(p: ActivePane): boolean {
           class="pane-ctx-item danger"
           :title="$t('action.remove-children-title')"
           @click="killDescendants(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.remove-children', { count: ctxDescendantIds.length }) }}</div>
+        ><MenuIcon name="remove" />{{ $t('action.remove-children', { count: ctxDescendantIds.length }) }}</div>
         <template v-if="pluginPaneActions.length">
           <div class="pane-ctx-sep"></div>
           <div
@@ -29164,22 +29680,22 @@ function paneIsCommander(p: ActivePane): boolean {
             class="pane-ctx-item"
             :title="pluginSlotTitle(item)"
             @click="runPluginCommand(item.commandId, { paneId: paneCtxMenu!.paneId }); closePaneCtxMenu()"
-          >{{ pluginSlotLabel(item) }} <span class="pane-ctx-plugin">· {{ revealInvisibleText(item.pluginName) }}</span></div>
+          ><MenuIcon name="plugin" />{{ pluginSlotLabel(item) }} <span class="pane-ctx-plugin">· {{ revealInvisibleText(item.pluginName) }}</span></div>
           <div class="pane-ctx-sep"></div>
         </template>
-        <div class="pane-ctx-item danger" @click="onKill(paneCtxMenu!.paneId); closePaneCtxMenu()">{{ ctxAgent ? $t('agentPane.menu.close-keep') : $t('action.remove') }}</div>
+        <div class="pane-ctx-item danger" @click="onKill(paneCtxMenu!.paneId); closePaneCtxMenu()"><MenuIcon name="remove" />{{ ctxAgent ? $t('agentPane.menu.close-keep') : $t('action.remove') }}<kbd v-if="ctxCloseKey" class="pane-ctx-key">{{ ctxCloseKey }}</kbd></div>
         <div
           v-if="ctxAgent?.identity"
           class="pane-ctx-item danger"
           data-testid="ctx-agent-stop"
           @click="void onStopAgentIdentity(ctxAgent.identity.id); closePaneCtxMenu()"
-        >{{ $t('agentPane.menu.stop-remove') }}</div>
+        ><MenuIcon name="trash" />{{ $t('agentPane.menu.stop-remove') }}</div>
         <div
           v-if="ctxDescendantIds.length"
           class="pane-ctx-item danger"
           :title="$t('action.remove-with-children-title')"
           @click="killWithDescendants(paneCtxMenu!.paneId); closePaneCtxMenu()"
-        >{{ $t('action.remove-with-children', { count: ctxDescendantIds.length + 1 }) }}</div>
+        ><MenuIcon name="trash" />{{ $t('action.remove-with-children', { count: ctxDescendantIds.length + 1 }) }}</div>
         </template>
       </div>
     </Teleport>
@@ -29215,14 +29731,33 @@ function paneIsCommander(p: ActivePane): boolean {
               ref="renameInput"
               v-model="renamingPane.value"
               class="pane-rename-input"
+              :class="{ invalid: renamePaneProblem }"
               type="text"
-              @keydown.enter="confirmRenamePane"
+              :aria-invalid="renamePaneProblem ? 'true' : 'false'"
+              aria-describedby="pane-rename-note"
+              @keydown.enter="!$event.isComposing && confirmRenamePane()"
               @keydown.esc="renamingPane = null"
             />
+            <p
+              id="pane-rename-note"
+              class="name-check-note"
+              :class="{ invalid: renamePaneProblem }"
+              data-testid="pane-rename-note"
+            >{{ renamePaneProblem === 'empty'
+              ? $t('nameCheck.empty')
+              : renamePaneProblem === 'taken'
+                ? $t('nameCheck.pane-taken', { name: renamingPane.value.trim() })
+                : renamePaneProblem === 'separator'
+                  ? $t('nameCheck.separator')
+                  : $t('nameCheck.pane-hint') }}</p>
           </div>
           <footer>
-            <button class="stall-btn" @click="renamingPane = null">{{ $t('action.cancel') }}</button>
-            <button class="stall-btn primary" @click="confirmRenamePane">{{ $t('action.rename') }}</button>
+            <button class="stall-btn" @click="renamingPane = null">{{ $t('action.cancel') }}<kbd class="btn-key">Esc</kbd></button>
+            <button
+              class="stall-btn primary"
+              :disabled="!!renamePaneProblem"
+              @click="confirmRenamePane"
+            >{{ $t('action.rename') }}<kbd class="btn-key">↵</kbd></button>
           </footer>
         </div>
       </div>
@@ -31272,8 +31807,14 @@ function paneIsCommander(p: ActivePane): boolean {
   margin-bottom: 4px;
 }
 .pane-ctx-hint { color: var(--text-secondary); font-size: var(--font-3xs); }
+/* Icon column, label, then a right-aligned key cap; a greyed-out item adds a
+   second line saying why, under the label. */
 .pane-ctx-item {
-  padding: 6px 14px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 5px 12px 5px 10px;
   font-size: var(--font-xs);
   color: var(--text-primary);
   cursor: pointer;
@@ -31282,7 +31823,21 @@ function paneIsCommander(p: ActivePane): boolean {
 .pane-ctx-item:hover { background: var(--accent-emphasis); color: var(--text-on-emphasis); }
 .pane-ctx-item.danger { color: var(--danger-bright); }
 .pane-ctx-item.danger:hover { background: var(--danger-emphasis); color: var(--text-on-emphasis); }
-.pane-ctx-item.disabled { opacity: 0.4; pointer-events: none; }
+.pane-ctx-item.disabled { color: var(--text-disabled); pointer-events: none; }
+.pane-ctx-key {
+  margin-left: 16px;
+  font: inherit;
+  font-size: var(--font-3xs);
+  color: var(--text-muted);
+}
+.pane-ctx-item:hover .pane-ctx-key,
+.pane-ctx-item.danger .pane-ctx-key { color: inherit; }
+.pane-ctx-why {
+  grid-column: 2 / -1;
+  margin-top: 1px;
+  font-size: var(--font-3xs);
+  color: var(--text-muted);
+}
 .pane-ctx-item.muted { opacity: 0.4; }
 .pane-ctx-sep { height: 1px; background: var(--border-default); margin: 4px 0; }
 .pane-rename-input {
@@ -31296,6 +31851,25 @@ function paneIsCommander(p: ActivePane): boolean {
   color: var(--text-bright);
 }
 .pane-rename-input:focus { outline: none; border-color: var(--accent-emphasis); }
+.pane-rename-input.invalid,
+.pane-rename-input.invalid:focus { border-color: var(--danger-fg); }
+.name-check-note {
+  margin: 6px 0 0;
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.name-check-note.invalid { color: var(--danger-fg); }
+.stall-btn:disabled { opacity: 0.5; cursor: default; }
+.btn-key {
+  margin-left: 8px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: inherit;
+  font-size: var(--font-3xs);
+  opacity: 0.7;
+}
 </style>
 <style>
 html,

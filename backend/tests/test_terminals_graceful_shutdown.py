@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import os
 import re
+import signal
 import sys
 import threading
 import time
@@ -51,6 +53,34 @@ _needs_a_survivable_signal = pytest.mark.skipif(
         "there — a product gap in ShutdownSpec, not a test artefact"
     ),
 )
+
+
+@pytest.fixture(params=[False, True], ids=["no-job", "job-holds-tree"])
+def job_holds_tree(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> bool:
+    """Run on both kill() paths: a fresh descendant snapshot (POSIX), and the
+    cached set kill() uses when a Job Object holds the tree (Windows)."""
+    monkeypatch.setattr(osplat.process_tree, "contains_tree", lambda pid: request.param)
+    return request.param
+
+
+def _force_down(pid: int) -> None:
+    """Test cleanup: a session's proc is a Popen on POSIX but a bare
+    pid/poll/wait handle on Windows, which has no kill(). Already gone is
+    fine: Windows answers Access denied, not ProcessLookupError, for a
+    process its Job Object has just ended."""
+    try:
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+@pytest.mark.parametrize("err", [PermissionError(13, "Access is denied"), ProcessLookupError()])
+def test_force_down_ignores_a_process_that_is_already_gone(monkeypatch, err) -> None:
+    def gone(pid: int, sig: int) -> None:
+        raise err
+
+    monkeypatch.setattr(os, "kill", gone)
+    _force_down(12345)
 
 
 async def _noop_emit(event: dict[str, Any]) -> None:
@@ -269,7 +299,7 @@ async def test_rebuild_shaped_double_kill_still_waits_for_the_first_reap(
 
 
 @pytest.mark.asyncio
-async def test_the_unspawn_sweeps_redundant_kill_costs_no_ps_snapshot() -> None:
+async def test_the_unspawn_sweeps_redundant_kill_costs_no_ps_snapshot(job_holds_tree: bool) -> None:
     """Closing a pane kills its PTY and then sends manual_pane.unspawn, whose
     sweep addresses the same pane. The grace keeps the session registered, so
     that sweep now reaches kill() where it used to find nothing. It must answer
@@ -282,14 +312,16 @@ async def test_the_unspawn_sweeps_redundant_kill_costs_no_ps_snapshot() -> None:
     )
     await asyncio.sleep(0.3)
 
-    snapshots: list[int] = []
-    real_snapshot = terminals_module._descendant_pids
+    # kill()'s descendant read: a fresh `ps`, or the cached set when a job
+    # holds the tree. Either way the redundant kill must not reach it.
+    snapshots: list[str] = []
+    real_snapshot = svc._descendants_for_kill
 
-    def counted(pid: int) -> dict[int, str]:
-        snapshots.append(pid)
-        return real_snapshot(pid)
+    async def counted(s: Any) -> dict[int, str]:
+        snapshots.append(s.id)
+        return await real_snapshot(s)
 
-    terminals_module._descendant_pids = counted  # type: ignore[assignment]
+    svc._descendants_for_kill = counted  # type: ignore[method-assign]
     try:
         await svc.kill(session.id, force=True)        # the pane close
         assert len(snapshots) == 1
@@ -301,14 +333,13 @@ async def test_the_unspawn_sweeps_redundant_kill_costs_no_ps_snapshot() -> None:
 
         assert await svc.wait_until_reaped(session.id) is True
     finally:
-        terminals_module._descendant_pids = real_snapshot  # type: ignore[assignment]
         if session.proc.poll() is None:
-            session.proc.kill()
+            _force_down(session.proc.pid)
     assert session.proc.poll() is not None
 
 
 @pytest.mark.asyncio
-async def test_a_kill_parked_in_the_ps_snapshot_starts_no_second_grace() -> None:
+async def test_a_kill_parked_in_the_ps_snapshot_starts_no_second_grace(job_holds_tree: bool) -> None:
     """kill() snapshots the descendant tree with a full-system `ps` off the
     loop (5s budget). A kill that entered before that await and resumed after
     the child had already gone must not start a grace on the strength of what
@@ -326,13 +357,13 @@ async def test_a_kill_parked_in_the_ps_snapshot_starts_no_second_grace() -> None
     # signal the kill would send from the far side of it.
     gate = threading.Event()
     signals: list[tuple[int, bool]] = []
-    real_snapshot = terminals_module._descendant_pids
+    real_snapshot = svc._descendants_for_kill
 
-    def parked(pid: int) -> dict[int, str]:
-        gate.wait(5.0)
-        return real_snapshot(pid)
+    async def parked(s: Any) -> dict[int, str]:
+        await asyncio.to_thread(gate.wait, 5.0)
+        return await real_snapshot(s)
 
-    terminals_module._descendant_pids = parked  # type: ignore[assignment]
+    svc._descendants_for_kill = parked  # type: ignore[method-assign]
     real_kill_group = osplat.process_tree.kill_group
 
     def spy(gid: int, *, force: bool) -> None:
@@ -351,10 +382,9 @@ async def test_a_kill_parked_in_the_ps_snapshot_starts_no_second_grace() -> None
         gate.set()
         await straggler
     finally:
-        terminals_module._descendant_pids = real_snapshot  # type: ignore[assignment]
         osplat.process_tree.kill_group = real_kill_group  # type: ignore[assignment]
         if session.proc.poll() is None:
-            session.proc.kill()
+            _force_down(session.proc.pid)
 
     assert svc._graceful_kills == {}, "a second grace was registered"
     assert signals == [], "signalled a pgid read from a closed handle"
@@ -414,7 +444,7 @@ def test_a_longer_vendor_grace_widens_the_ceiling_with_it(
 
 
 @pytest.mark.asyncio
-async def test_the_breakaway_ps_sweep_runs_outside_the_reap_wait() -> None:
+async def test_the_breakaway_ps_sweep_runs_outside_the_reap_wait(job_holds_tree: bool) -> None:
     """The sweep is a full-system `ps` with a 5s budget of its own.
 
     Held inside the wait it made the ceiling smaller than the work under it:
@@ -430,12 +460,15 @@ async def test_the_breakaway_ps_sweep_runs_outside_the_reap_wait() -> None:
     )
     await asyncio.sleep(0.3)
 
-    real_descendants = terminals_module._descendant_pids
     real_snapshot = terminals_module._ps_snapshot
     swept = threading.Event()
 
-    # A claude pane with one recorded descendant, so the sweep really runs.
-    terminals_module._descendant_pids = lambda pid: {999999: "999999:fake"}
+    # A claude pane with one recorded descendant, so the sweep really runs —
+    # through kill()'s own read, which skips `ps` when a job holds the tree.
+    async def one_descendant(s: Any) -> dict[int, str]:
+        return {999999: "999999:fake"}
+
+    svc._descendants_for_kill = one_descendant  # type: ignore[method-assign]
 
     released = threading.Event()
 
@@ -471,10 +504,9 @@ async def test_the_breakaway_ps_sweep_runs_outside_the_reap_wait() -> None:
         swept_ran = await _wait_for(swept.is_set, 30.0)
     finally:
         released.set()
-        terminals_module._descendant_pids = real_descendants
         terminals_module._ps_snapshot = real_snapshot
         if session.proc.poll() is None:
-            session.proc.kill()
+            _force_down(session.proc.pid)
 
     assert reaped is True, f"the ps sweep was inside the wait ({waited:.2f}s)"
     assert session.proc.poll() is not None, "released before the child was down"

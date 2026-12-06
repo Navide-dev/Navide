@@ -71,6 +71,7 @@ import {
 import type { JsonValue } from './pluginBackendSupervisor'
 import { hostStrings, type HostStringTable, type SupportedLocale } from '../hostLocale'
 import { infoMain } from '../main-log'
+import { pluginLimits } from './pluginLimitSettings'
 
 /**
  * Admission control for third-party package backends (every package backend
@@ -1202,20 +1203,41 @@ export interface ThirdPartyBackendControllerOptions {
    *  (default 250 ms, 1 s, 2 s). Tests pass short ones. */
   offSaveRetryDelaysMs?: readonly number[]
   spawnImpl?: Parameters<typeof sandboxedSpawnProcess>[2]
+  /** The backend failed BACKEND_CRASH_NOTICE_AFTER times inside the crash
+   *  window and is being restarted again: tell the user. */
+  onRepeatedCrashes?: (notice: { pluginId: string; name: string }) => void
 }
 
-/** Restart delays after consecutive failures; the next one stays down. */
-export const BACKEND_RESTART_DELAYS_MS = [1_000, 5_000, 30_000] as const
+/** The first restart delay; each failure inside the crash window doubles it. */
+export const BACKEND_RESTART_FIRST_DELAY_MS = 1_000
+/** The longest restart delay. */
+export const BACKEND_RESTART_MAX_DELAY_MS = 5 * 60_000
 export const BACKEND_CRASH_WINDOW_MS = 10 * 60_000
+/** Failures inside the crash window after which the user is told the plugin
+ *  keeps crashing (once per run of failures); it is still restarted. */
+export const BACKEND_CRASH_NOTICE_AFTER = 3
+
+/** The delay before restart number `failures` (1-based): 1 s, 2 s, 4 s, …,
+ *  at most BACKEND_RESTART_MAX_DELAY_MS. */
+export function backendRestartDelay(failures: number): number {
+  const exponent = Math.min(Math.max(failures - 1, 0), 30)
+  return Math.min(BACKEND_RESTART_FIRST_DELAY_MS * 2 ** exponent, BACKEND_RESTART_MAX_DELAY_MS)
+}
 
 /** Record one child failure for `key` and return the restart delay, or null
- * once more failures than restart delays fell inside the crash window. */
-export function noteBackendFailure(failures: Map<string, number[]>, key: string, now: number): number | null {
+ * once more than `maxRestarts` failures fell inside the crash window (null:
+ * no limit, the default - plan_054cc6 B13). */
+export function noteBackendFailure(
+  failures: Map<string, number[]>,
+  key: string,
+  now: number,
+  maxRestarts: number | null = pluginLimits().backendRestarts,
+): number | null {
   const recent = (failures.get(key) ?? []).filter((at) => now - at < BACKEND_CRASH_WINDOW_MS)
   recent.push(now)
   failures.set(key, recent)
-  if (recent.length > BACKEND_RESTART_DELAYS_MS.length) return null
-  return BACKEND_RESTART_DELAYS_MS[recent.length - 1]
+  if (maxRestarts !== null && recent.length > maxRestarts) return null
+  return backendRestartDelay(recent.length)
 }
 
 /** The Host shell broker as a third-party backend reaches it. `run` is given
@@ -1639,7 +1661,7 @@ export class ThirdPartyBackendController {
           throw unavailable('the native backend changed since it was allowed', 'needs-consent')
         }
       },
-      noteFailure: () => this.noteFailure(spec.pluginId),
+      noteFailure: () => this.noteFailure(spec),
       ...(workspaceRoot ? { workspaceRoot } : {}),
     }
   }
@@ -1774,9 +1796,18 @@ export class ThirdPartyBackendController {
     return this.store.record(spec.pluginId).consent?.permissionsKey === backendPermissionsKey(spec)
   }
 
-  private noteFailure(pluginId: string): number | null {
-    const delay = noteBackendFailure(this.failures, pluginId, this.now())
-    if (delay === null) this.tripped.add(pluginId)
+  private noteFailure(spec: ThirdPartyLaunchSpec): number | null {
+    const delay = noteBackendFailure(this.failures, spec.pluginId, this.now())
+    if (delay === null) this.tripped.add(spec.pluginId)
+    // Told once when the run of failures reaches the notice count; a quiet
+    // crash window starts the count again.
+    else if (this.failures.get(spec.pluginId)?.length === BACKEND_CRASH_NOTICE_AFTER) {
+      try {
+        this.options.onRepeatedCrashes?.({ pluginId: spec.pluginId, name: spec.thirdParty.name })
+      } catch {
+        // A notice observer must not change the restart.
+      }
+    }
     return delay
   }
 

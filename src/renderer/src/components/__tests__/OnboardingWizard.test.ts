@@ -153,7 +153,7 @@ describe('OnboardingWizard', () => {
 
   describe('saving completion', () => {
     const skip = (w: VueWrapper) => w.findAll('.ob-footer button').find(
-      (button) => button.text() === i18n.global.t('action.skip-for-now'))!
+      (button) => button.text().startsWith(i18n.global.t('action.skip-for-now')))!
 
     it('stays open and says so when skipping could not be saved, then closes on a retry', async () => {
       const mock = createMockBackend('connected')
@@ -187,7 +187,7 @@ describe('OnboardingWizard', () => {
       await steps[steps.length - 1].trigger('click')
 
       await wrapper.findAll('.ob-footer button').find(
-        (button) => button.text() === i18n.global.t('action.open-app'))!.trigger('click')
+        (button) => button.text().startsWith(i18n.global.t('action.open-app')))!.trigger('click')
       await flushPromises()
 
       expect(wrapper.emitted('complete')).toBeUndefined()
@@ -224,7 +224,7 @@ describe('OnboardingWizard', () => {
     wrapper = await open(mock)
 
     const steps = wrapper.findAll('.ob-steps button').map((b) => b.text())
-    expect(steps[0]).toBe(i18n.global.t('onboard.step.agents'))
+    expect(steps[0]).toContain(i18n.global.t('onboard.step.agents'))
     expect(steps).not.toContain(i18n.global.t('onboard.step.environment'))
     expect(wrapper.get('.ob-head').text()).toBe(i18n.global.t('onboard.head.agents'))
   })
@@ -255,7 +255,7 @@ describe('OnboardingWizard', () => {
     expect(gate).not.toContain(i18n.global.t('label.foundation-ready'))
     expect(gate).not.toContain(i18n.global.t('label.ollama-model-ready'))
     const openApp = wrapper.findAll('.ob-footer button').find(
-      (button) => button.text() === i18n.global.t('action.open-app'))!
+      (button) => button.text().startsWith(i18n.global.t('action.open-app')))!
     expect(openApp.attributes('disabled')).toBeUndefined()
     await openApp.trigger('click')
     await flushPromises()
@@ -338,13 +338,13 @@ describe('OnboardingWizard', () => {
     await flushPromises()
 
     expect(installRuns(mock).map((s) => s.payload.dep_id)).toEqual(['homebrew'])
-    // Homebrew has no card here: its failure lands on the card that ran it.
+    // Homebrew has no card here: its failure lands under the card that ran
+    // it, once, in the install terminal's summary.
     const card = wrapper.findAll('.oc-card.expanded')[0]
-    expect(card.find('.oc-error').text()).toContain('Exited with code 1')
-    expect(card.find('.oc-error').text()).toContain('install homebrew')
-    expect(wrapper.get('[data-testid="install-terminal-status"]').text()).toBe(
-      i18n.global.t('install-terminal.exited-fail', { code: 1 })
-    )
+    expect(card.find('.oc-error').exists()).toBe(false)
+    const summary = wrapper.get('[data-testid="install-terminal-summary"]').text()
+    expect(summary).toContain(i18n.global.t('install-terminal.detail-code', { code: 1 }))
+    expect(summary).toContain('install homebrew')
   })
 
   it('waits for a running prerequisite before the next link', async () => {
@@ -423,8 +423,8 @@ describe('OnboardingWizard', () => {
     await flushPromises()
 
     const card = wrapper.get('.oc-card.expanded')
-    expect(card.get('.oc-error').attributes('role')).toBe('alert')
-    expect(card.get('.oc-error').text()).toContain('Exited with code 1')
+    expect(wrapper.get('[data-testid="install-terminal-summary"]').attributes('role')).toBe('alert')
+    expect(wrapper.get('[data-testid="install-terminal-summary"]').classes()).toContain('is-failed')
     expect(card.find('.oc-notice').exists()).toBe(false)
 
     await wrapper.findAll('.oc-head')[1].trigger('click')
@@ -731,8 +731,8 @@ describe('OnboardingWizard', () => {
       expect(terminalOwners(wrapper)).toEqual(['claude', 'codex'])
       const statuses = wrapper.findAll('[data-testid="install-terminal-status"]').map((s) => s.text())
       expect(statuses).toEqual([
-        i18n.global.t('install-terminal.exited-fail', { code: 1 }),
-        i18n.global.t('install-terminal.exited-ok'),
+        i18n.global.t('install-terminal.install-failed'),
+        i18n.global.t('install-terminal.installed'),
       ])
 
       // Closing the held one leaves the live one alone.
@@ -771,7 +771,7 @@ describe('OnboardingWizard', () => {
     expect(wrapper.get('[data-testid="install-terminal-status"]').text()).toBe(
       i18n.global.t('install-terminal.running')
     )
-    const footer = (label: string) => wrapper!.findAll('.ob-footer button').find((b) => b.text() === label)!
+    const footer = (label: string) => wrapper!.findAll('.ob-footer button').find((b) => b.text().startsWith(label))!
     for (const label of ['action.skip-for-now', 'action.next']) {
       expect(footer(i18n.global.t(label)).attributes('disabled'), label).toBeDefined()
     }
@@ -846,6 +846,114 @@ describe('OnboardingWizard', () => {
       const card = wrapper.get('.oc-card.expanded')
       expect(card.findAll('.ob-btn.primary')).toHaveLength(0)
       expect(card.text()).toContain(i18n.global.t('action.re-detect'))
+    })
+  })
+
+  describe('the Agent CLI list', () => {
+    function manyClis(): OnboardStatus {
+      const s = status()
+      const ids = ['claude', 'codex', 'gemini', 'grok', 'kimi', 'opencode', 'kilo', 'qwen', 'droid', 'copilot', 'amp']
+      s.deps = ids.map((id) => dep({
+        id, group: 'agent_cli', optional: true, label: `${id} CLI (${id.toUpperCase()} Inc)`,
+        ...(id === 'droid' || id === 'copilot' ? { status: 'ok', version: '1.0.0' } : {}),
+      }))
+      s.gate = { ...s.gate, has_any_cli: true }
+      return s
+    }
+    const titles = (w: VueWrapper, section: string) =>
+      w.findAll(`.ob-cli-section.is-${section} .oc-title-text`).map((t) => t.text())
+
+    it('puts the detected CLIs first, then the rest as tiles, eight at a time', async () => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', manyClis())
+      wrapper = await open(mock)
+
+      expect(titles(wrapper, 'detected')).toEqual(['droid CLI', 'copilot CLI'])
+      expect(wrapper.get('.ob-cli-section.is-detected .ob-section-title').text()).toBe(
+        i18n.global.t('onboard.detected-title', { count: 2 }))
+      expect(titles(wrapper, 'available')).toHaveLength(8)
+      expect(wrapper.get('.ob-cli-section.is-available .oc-sub').text()).toBe('CLAUDE Inc')
+
+      await wrapper.get('.ob-show-all').trigger('click')
+      expect(titles(wrapper, 'available')).toHaveLength(9)
+      expect(wrapper.find('.ob-show-all').exists()).toBe(false)
+    })
+
+    it('filters the tiles by search, and says when nothing matches', async () => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', manyClis())
+      wrapper = await open(mock)
+
+      await wrapper.get('.ob-search').setValue('QWEN')
+      expect(titles(wrapper, 'available')).toEqual(['qwen CLI'])
+      await wrapper.get('.ob-search').setValue('nothing-like-this')
+      expect(titles(wrapper, 'available')).toEqual([])
+      expect(wrapper.get('.ob-no-match').text()).toBe(
+        i18n.global.t('onboard.search-empty', { query: 'nothing-like-this' }))
+    })
+
+    it('installs from a collapsed tile and opens it to show the run', async () => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', manyClis())
+      withRunsExiting(mock)
+      wrapper = await open(mock)
+
+      const kimi = wrapper.findAll('.ob-cli-section.is-available .ob-cli-cell')
+        .find((c) => c.find('.oc-title-text').text() === 'kimi CLI')!
+      await kimi.get('.ob-tile-btn').trigger('click')
+      await flushPromises()
+
+      expect(installRuns(mock).map((r) => r.payload.dep_id)).toEqual(['kimi'])
+      expect(kimi.classes()).toContain('wide')
+      expect(kimi.find('[data-testid="install-terminal"]').exists()).toBe(true)
+    })
+  })
+
+  describe('step progress and keys', () => {
+    const press = (key: string, target: EventTarget = document.body) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      target.dispatchEvent(event)
+      return flushPromises()
+    }
+
+    it('numbers the steps and counts them', async () => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', status())
+      wrapper = await open(mock)
+
+      expect(wrapper.findAll('.ob-step-num').map((n) => n.text())).toEqual(['1', '2'])
+      expect(wrapper.get('.ob-step-count').text()).toBe('1 / 2')
+      expect(wrapper.get('.ob-progress span').attributes('style')).toContain('width: 50%')
+    })
+
+    it('moves on with Enter and skips with Esc', async () => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', status())
+      mock.setResponse('onboarding.complete', { ok: true })
+      wrapper = await open(mock)
+
+      await press('Enter')
+      expect(wrapper.get('.ob-head').text()).toBe(i18n.global.t('onboard.head.ready-locked'))
+      // Typing in a field is not a command to the wizard.
+      await press('Escape', wrapper.get('select.ob-lang-btn').element)
+      expect(wrapper.emitted('close')).toBeUndefined()
+
+      await press('Escape')
+      expect(wrapper.emitted('close')).toEqual([[]])
+    })
+
+    it('ignores Enter and Esc while a command runs', async () => {
+      const mock = createMockBackend('connected')
+      mock.setResponse('onboarding.status', status())
+      mock.setResponse('onboarding.run', { ok: true, run_id: 'run-1', command: 'npm install -g claude' })
+      wrapper = await open(mock)
+      await wrapper.get('.oc-card.expanded .ob-btn.primary').trigger('click')
+      await flushPromises()
+
+      await press('Enter')
+      await press('Escape')
+      expect(wrapper.get('.ob-head').text()).toBe(i18n.global.t('onboard.head.agents'))
+      expect(wrapper.emitted('close')).toBeUndefined()
     })
   })
 })

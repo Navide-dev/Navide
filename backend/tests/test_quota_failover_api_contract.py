@@ -32,7 +32,6 @@ from agent_team_backend.db import Database
 from agent_team_backend.pane_account_history import PaneAccountHistory
 from agent_team_backend.profiles_store import CliProfilesStore
 from agent_team_backend.quota_failover import (
-    AUTO_BUDGET_MAX,
     DEFAULT_SLOT_ID,
     QuotaFailoverService,
 )
@@ -341,7 +340,7 @@ async def test_registry_claude_auto_switches_once_and_budget_counts_one(rig) -> 
 
     state = ok(await call(s, "quota_failover.get_state", {}, msg_id="after"))
     assert state["budget"]["claude"]["used"] == 1
-    assert state["budget"]["claude"]["limit"] == AUTO_BUDGET_MAX
+    assert "limit" not in state["budget"]["claude"] and "windowSec" not in state["budget"]["claude"]
     assert state["epochs"]["claude"] == 1
     (tx,) = state["transactions"]
     assert tx["automatic"] is True and tx["state"] == "committed" and tx["swapped"] is True
@@ -756,7 +755,8 @@ async def test_target_also_exhausted_or_no_evidence_in_time_stops_and_never_retr
     rig.usage._notify_failover("claude", b, snapshot(used=10, fetched_at=rig.clock.t + 5))
     assert len(rig.vault.switch_calls) == 2
     state = ok(await call(s, "quota_failover.get_state", {}, msg_id="st"))
-    assert state["budget"]["claude"]["used"] == 2
+    # Two automatic swaps, the first now outside the 10-minute gap `used` covers.
+    assert state["budget"]["claude"]["used"] == 1
 
 
 def find_incident(state: dict[str, Any], incident_id: str) -> dict[str, Any] | None:

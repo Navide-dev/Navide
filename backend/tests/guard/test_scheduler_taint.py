@@ -19,6 +19,10 @@ from agent_team_backend.mcp_server import wiring as mcp_wiring
 from agent_team_backend.scheduler import SchedulerService
 from agent_team_backend.scheduler_store import SchedulerStore
 
+# Generous on purpose: a run that is merely slow must not fail; one that never
+# ends still does, and one that ends without its row fails on the assert after it.
+RUN_BUDGET_S = 60.0
+
 
 class _Bridge(sched_mod.LiveBridge):
     def has_window(self) -> bool:
@@ -67,13 +71,15 @@ async def _fire(env, job_id: str) -> None:
     result = await env.service.run_now(job_id)
     assert result.get("ok") is not False, result
 
-    # With DELIVERY_WAIT_S at 0 the run can be over, and gone from the
-    # scheduler's in-flight map, before run_now returns: wait on the run log.
-    async def finished() -> None:
-        while not (await env.service.runs(job_id))["runs"]:
-            await asyncio.sleep(0.01)
-
-    await asyncio.wait_for(finished(), 5)
+    # Wait on the run itself rather than polling the run log: on a loaded Windows
+    # runner its handful of SQLite commits outlasted a 5 s poll, and the poll's own
+    # reads every 10 ms competed with them. With DELIVERY_WAIT_S at 0 the run can
+    # be over, and gone from the in-flight map, before run_now returns; the map
+    # drops a run only after its row is written, so either way the row is due now.
+    entry = env.service._runs.get(job_id)  # noqa: SLF001
+    if entry is not None:
+        await asyncio.wait_for(entry[0], RUN_BUDGET_S)
+    assert (await env.service.runs(job_id))["runs"], "the run ended without recording a run"
 
 
 @pytest.mark.asyncio

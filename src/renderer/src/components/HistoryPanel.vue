@@ -224,7 +224,7 @@ function onLogDividerEnd(): void {
 
     <div class="filters">
       <select v-model="typeFilter" class="flt" :title="$t('label.filter-by-type')">
-        <option v-for="t in typeOptions" :key="t" :value="t">{{ t }}</option>
+        <option v-for="t in typeOptions" :key="t" :value="t">{{ t === 'all' ? $t('label.all-types') : t }}</option>
       </select>
       <select v-model="stageFilter" class="flt" :title="$t('pane.plans.filter-stage')">
         <option v-for="s in stageOptions" :key="s" :value="s">

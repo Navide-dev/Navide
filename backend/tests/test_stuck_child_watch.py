@@ -328,3 +328,37 @@ def test_a_gone_process_is_forgotten_and_its_pid_can_be_told_again() -> None:
     for _ in range(25):
         h.tick()
     assert len(h.sent) == 2
+
+
+def test_a_shell_waiting_on_a_working_child_is_not_stuck() -> None:
+    """A Windows pane's Bash tool runs cmd.exe, which waits (no CPU) while the
+    headless browser test under it works: that wait is not a hang."""
+    h = Harness()
+    h.child(200, argv=("C:\\Windows\\System32\\cmd.exe", "/c", "node", "e2e.js"))
+    h.child(300, argv=("node", "e2e.js"), ppid=200)
+    for _ in range(25):
+        h.facts[300] = replace(h.facts[300], cpu_s=h.facts[300].cpu_s + 5)
+        h.tick()
+    assert h.sent == []
+
+
+def test_a_shell_whose_child_is_stuck_too_is_still_reported() -> None:
+    h = Harness()
+    h.child(200, argv=("cmd.exe", "/c", "node", "hang.js"))
+    h.child(300, argv=("node", "hang.js"), ppid=200)
+    for _ in range(25):
+        h.tick()
+    [(_, text)] = h.sent
+    assert "PID 200" in text and "PID 300" in text
+
+
+def test_windows_console_hosts_are_never_named() -> None:
+    h = Harness()
+    h.child(200, argv=("\\??\\C:\\Windows\\system32\\conhost.exe 0xffffffff -ForceV1",))
+    h.child(201, argv=("C:\\Windows\\System32\\Conhost.exe", "0x4"))
+    h.child(300, argv=("node", "hang.js"))
+    for _ in range(25):
+        h.tick()
+    [(_, text)] = h.sent
+    assert "PID 300" in text
+    assert "PID 200" not in text and "PID 201" not in text

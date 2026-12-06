@@ -30,7 +30,7 @@ def make(store, **over):
 def test_defaults_are_off_and_the_agreed_limits(store):
     trigger, _ = make(store)
     assert trigger["enabled"] is False
-    assert trigger["per_minute"] == 6 and trigger["per_day"] == 20
+    assert trigger["per_minute"] == 30 and trigger["per_day"] == 0
     assert trigger["no_gate_ack"] is False
 
 
@@ -71,7 +71,7 @@ def test_verify_accepts_only_the_current_key(store):
 @pytest.mark.parametrize(
     "over",
     [
-        {"per_minute": 0}, {"per_minute": 61}, {"per_day": 0}, {"per_day": 501},
+        {"per_minute": -1}, {"per_day": -1},
         {"kind": "stripe"}, {"name": ""}, {"workspace": ""}, {"pipeline_id": ""},
     ],
 )
@@ -80,9 +80,29 @@ def test_bad_settings_are_refused(store, over):
         make(store, **over)
 
 
-def test_the_agreed_ceilings_are_accepted(store):
-    trigger, _ = make(store, per_minute=60, per_day=500)
-    assert (trigger["per_minute"], trigger["per_day"]) == (60, 500)
+def test_any_limit_or_none_is_accepted(store):
+    trigger, _ = make(store, per_minute=600, per_day=50_000)
+    assert (trigger["per_minute"], trigger["per_day"]) == (600, 50_000)
+    trigger, _ = make(store, per_minute=0, per_day=0)
+    assert (trigger["per_minute"], trigger["per_day"]) == (0, 0)
+
+
+def test_a_trigger_left_on_the_old_defaults_moves_to_the_new_ones(db):
+    store = wt.WebhookStore(db)
+    kept, _ = make(store, per_minute=6, per_day=50)
+    old, _ = make(store, name="old")
+    with db.transaction() as cur:
+        cur.execute("UPDATE webhook_triggers SET per_minute = 6, per_day = 20 WHERE id = ?", (old["id"],))
+        # Back to before step 6, as a machine upgrading from 0.2.53 is.
+        cur.execute("UPDATE schema_meta SET value = '5' WHERE key = 'schema:webhook'")
+    wt.WebhookStore(db)
+    limits = {t["id"]: (t["per_minute"], t["per_day"]) for t in store.list()}
+    assert limits[old["id"]] == (30, 0)
+    assert limits[kept["id"]] == (6, 50)
+
+
+def test_the_burst_bound_follows_the_per_minute_limit():
+    assert wt.burst_bound(0) == 100 and wt.burst_bound(30) == 100 and wt.burst_bound(80) == 160
 
 
 def test_a_workspace_must_be_absolute(store):

@@ -21,7 +21,7 @@ import { extractClipboardImage } from '../lib/clipboardImage'
 import { readStyledScreen, type ScreenRow, type ScreenSource } from '../lib/liveScreenRows'
 import { stopWebglCursorBlink } from '../lib/webglCursorBlink'
 import { createThrottledDiag, diagLog } from '../lib/diagLog'
-import { TERMINAL_CREATE_TIMEOUT_MS, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, terminalCrashKey } from '../lib/terminalLifecycle'
+import { TERMINAL_CREATE_MAX_MS, TERMINAL_CREATE_TIMEOUT_MS, withProgressDeadline, cliExitedAtStartup, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, shellMissedCli, terminalCrashKey } from '../lib/terminalLifecycle'
 import { settingsGet, settingsSet, setContext } from '@navide/plugin-ui/shared'
 import {
   createTerminalInputHandlers,
@@ -556,6 +556,15 @@ interface UseTerminalOptions {
   /** A file picked from the ⌘-click picker that the host could not open.
    *  Reported rather than shown here, like onClipboardFailure. */
   onOpenFileFailure?: (filepath: string) => void
+  /** The startup probe found that the binary is not the official CLI it is
+   *  named after (a same-named program from someone else). Reported rather
+   *  than shown here, like onClipboardFailure: the pane owns i18n and toasts. */
+  onUnofficialCli?: () => void
+  /** The words for a startup that failed (the CLI is not installed, the
+   *  system was too busy to check, the CLI died right after spawn), keyed by
+   *  the backend's `reason`. Undefined keeps the backend's message. The pane
+   *  owns i18n. */
+  describeStartupFailure?: (reason: string, details: Record<string, unknown>) => string | undefined
   /** Vendor-specific terminal behavior is supplied by the plugin-shell owner. */
   agentProfileFor?: TerminalAgentProfileResolver
 }
@@ -636,6 +645,10 @@ export function _resetWebglProbeForTests(): void {
 // send their create and sit in 'starting' with nothing to time out. A single
 // healthy spawn is dominated by the near-8s CLI probe, so 45s absorbs several
 // normal drain rounds and still fails loudly long before "stuck forever".
+// Counted from the queue's last movement, not from joining it: a restore of
+// many panes on a loaded host drains slowly but steadily, and failing a pane
+// that is still moving up the line left it a placeholder after a relaunch
+// (12-04 Windows report). A queue nobody leaves still fails at 45s.
 const RESUME_QUEUE_TIMEOUT_MS = 45_000
 
 let _resumeSpawnActive = 0
@@ -644,7 +657,7 @@ let _resumeSpawnActive = 0
 // it actually took the baton — handing the slot to a waiter that already gave up
 // would destroy it (the active count would never come back down), so the
 // releaser keeps walking the queue until someone accepts or it runs out.
-interface ResumeSpawnWaiter { grant(): boolean }
+interface ResumeSpawnWaiter { grant(): boolean; moved(): void }
 const _resumeSpawnWaiters: ResumeSpawnWaiter[] = []
 
 async function acquireResumeSpawnSlot(): Promise<void> {
@@ -657,6 +670,15 @@ async function acquireResumeSpawnSlot(): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | null = null
+    const expire = (): void => {
+      if (settled) return
+      settled = true
+      const at = _resumeSpawnWaiters.indexOf(waiter)
+      if (at >= 0) _resumeSpawnWaiters.splice(at, 1)  // no slot may be sent our way
+      reject(new Error(
+        `resume spawn queue timed out after ${Math.round(RESUME_QUEUE_TIMEOUT_MS / 1000)}s`
+      ))
+    }
     const waiter: ResumeSpawnWaiter = {
       grant(): boolean {
         if (settled) return false
@@ -665,16 +687,13 @@ async function acquireResumeSpawnSlot(): Promise<void> {
         resolve()
         return true
       },
+      moved(): void {
+        if (settled) return
+        if (timer !== null) clearTimeout(timer)
+        timer = setTimeout(expire, RESUME_QUEUE_TIMEOUT_MS)
+      },
     }
-    timer = setTimeout(() => {
-      if (settled) return
-      settled = true
-      const at = _resumeSpawnWaiters.indexOf(waiter)
-      if (at >= 0) _resumeSpawnWaiters.splice(at, 1)  // no slot may be sent our way
-      reject(new Error(
-        `resume spawn queue timed out after ${Math.round(RESUME_QUEUE_TIMEOUT_MS / 1000)}s`
-      ))
-    }, RESUME_QUEUE_TIMEOUT_MS)
+    timer = setTimeout(expire, RESUME_QUEUE_TIMEOUT_MS)
     _resumeSpawnWaiters.push(waiter)
   })
 }
@@ -683,7 +702,11 @@ function releaseResumeSpawnSlot(): void {
   // Pass the baton to the first waiter still alive (the count stays put); only
   // when nobody takes it does the slot actually go back to the pool.
   while (_resumeSpawnWaiters.length > 0) {
-    if (_resumeSpawnWaiters.shift()!.grant()) return
+    if (_resumeSpawnWaiters.shift()!.grant()) {
+      // The line moved: everyone still in it gets a fresh wait.
+      for (const waiter of _resumeSpawnWaiters) waiter.moved()
+      return
+    }
   }
   _resumeSpawnActive--
 }
@@ -695,6 +718,9 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
 
   const agentProfile = (agentKey?: string): TerminalAgentProfile | undefined =>
     terminalSpecFor(agentKey, opts?.agentProfileFor)
+  // spawn() takes its own `opts`, which shadows this one inside it.
+  const onUnofficialCli = opts?.onUnofficialCli
+  const describeStartupFailure = opts?.describeStartupFailure
 
   const term = new Terminal({
     // Option+drag forces normal text selection even while a TUI has mouse
@@ -2744,13 +2770,28 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       error.value = crashState.open
         ? `${formatTerminalExit(payload)}. Automatic rebuild stopped after ${crashState.count} fast crashes.`
         : ''
+      // A CLI whose startup failed — the login shell could not find it, or it
+      // exited non-zero or was killed inside the startup window — is told in
+      // the user's words; the raw exit line (binary path included) goes to the
+      // diagnostic log. A clean or late exit keeps the [session] line.
+      const cliPane = !crashState.open && !!activeAgentKey && activeAgentKey !== 'terminal'
+      const startupWords = !cliPane
+        ? undefined
+        : shellMissedCli(payload)
+          ? describeStartupFailure?.('not_found', { ...payload })
+          : cliExitedAtStartup(payload)
+            ? describeStartupFailure?.('exited', { ...payload })
+            : undefined
+      if (startupWords) diagLog(terminalPort, 'startup-exit', `pane=${paneId} ${formatTerminalExit(payload)}`, 'warning')
       rememberSessionId('')  // the PTY is gone — don't try to reattach to it
       // Session ended cleanly — discard its scrollback snapshot so a future
       // pane with the same key doesn't see stale output from a closed session.
       snapshotDiscarded = true
       try { localStorage.removeItem(scrollSnapKey()) } catch {}
       const color = crashState.open ? 31 : 33
-      term.writeln(`\r\n\x1b[${color}m[session] ${error.value || formatTerminalExit(payload)}\x1b[0m`)
+      term.writeln(startupWords
+        ? `\r\n\x1b[${color}m${startupWords}\x1b[0m`
+        : `\r\n\x1b[${color}m[session] ${error.value || formatTerminalExit(payload)}\x1b[0m`)
       cleanupSession()
     })
   }
@@ -3130,7 +3171,12 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       earlyOutput = new Map()
       earlyOutputBytes = 0
       const earlyUnsub = terminalPort.onOutput((p) => holdEarlyOutput(p.terminal_session_id, p.data))
-      const resp = await terminalPort.create({
+      // A backend that reports its steps gets a deadline that counts from the
+      // last one (see withProgressDeadline); the starting age App reads for
+      // recovery moves with it, so a create that is moving is not "stale".
+      const onProgress = terminalPort.onCreateProgress
+      let progressUnsub: () => void = () => {}
+      const createCall = terminalPort.create({
         paneId,
         createGeneration,
         agentKey: opts.agentKey ?? null,
@@ -3151,7 +3197,21 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         replacesTerminalId: replacesPtyId || null,
         quotaTransactionId: opts.quotaTransactionId,
         quotaOriginalPaneId: opts.quotaOriginalPaneId,
-      }, TERMINAL_CREATE_TIMEOUT_MS).finally(earlyUnsub)
+      }, onProgress ? TERMINAL_CREATE_MAX_MS : TERMINAL_CREATE_TIMEOUT_MS)
+      let created: Promise<Awaited<typeof createCall>> = createCall
+      if (onProgress) {
+        const deadline = withProgressDeadline(createCall, TERMINAL_CREATE_TIMEOUT_MS, 'terminal.create')
+        progressUnsub = onProgress.call(terminalPort, (p) => {
+          if (p.pane_id !== paneId || p.create_generation !== createGeneration) return
+          if (startingStartedAt.value !== null) startingStartedAt.value = Date.now()
+          deadline.progress()
+        })
+        created = deadline.promise
+      }
+      const resp = await created.finally(() => {
+        earlyUnsub()
+        progressUnsub()
+      })
       // A cancellation or replacement can land while the RPC is in flight.
       // The backend cancellation owns rollback; a late result must never bind
       // its PTY or overwrite the newer pane state.
@@ -3163,9 +3223,20 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         activeCreateGeneration = null
         void requestCreateCancel(createGeneration)
         status.value = 'error'
-        error.value = resp.error?.message ?? 'spawn failed'
-        term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
+        const failureDetails = (resp.error?.details ?? {}) as Record<string, unknown>
+        const failureReason = typeof failureDetails.reason === 'string' ? failureDetails.reason : ''
+        const described = failureReason ? describeStartupFailure?.(failureReason, failureDetails) : undefined
+        error.value = described ?? resp.error?.message ?? 'spawn failed'
         const binaryPath = String(resp.error?.details?.binary_path ?? '')
+        if (described) {
+          // The user's words alone on screen; the backend's own wording and
+          // the binary path still reach a bug report.
+          const raw = [resp.error?.message, binaryPath].filter(Boolean).join(' — ')
+          if (raw) diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${raw}`, 'warning')
+          term.writeln(`\r\n\x1b[31m${described}\x1b[0m`)
+          return
+        }
+        term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
         if (binaryPath && !error.value.includes(binaryPath)) {
           term.writeln(`\x1b[31m[binary] ${binaryPath}\x1b[0m`)
         }
@@ -3179,14 +3250,23 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       resumeSpawnedAt.value = opts.isResume ? Date.now() : 0
       navideDirs.value = resp.payload.navide_dirs ?? []
       status.value = 'running'
+      // The startup probe's path, version and timing are developer details for
+      // diagnostics only; a binary that is not the official CLI is the one thing
+      // the user needs to know, and the host shows it as a notice. Nothing is
+      // written into the pane.
       const probe = resp.payload.startup_probe
       if (probe?.binary_path) {
         const version = probe.version ? ` v${probe.version}` : ''
         const duration = typeof probe.duration_ms === 'number' ? `, ${probe.duration_ms}ms` : ''
-        term.writeln(`\x1b[2m[startup probe] ${probe.binary_path}${version}${duration}\x1b[0m`)
+        diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${probe.binary_path}${version}${duration}`)
       }
-      if (probe?.warning) term.writeln(`\x1b[33m[startup probe] ${probe.warning}\x1b[0m`)
-      if (probe?.untested_version) term.writeln(`\x1b[2m[startup probe] ${probe.untested_version}\x1b[0m`)
+      if (probe?.warning) {
+        diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${probe.warning}`, 'warning')
+        onUnofficialCli?.()
+      }
+      // A CLI newer than the last verified version still starts; there is
+      // nothing for the user to do, so the note goes to diagnostics only.
+      if (probe?.untested_version) diagLog(terminalPort, 'startup-probe', `pane=${paneId} ${probe.untested_version}`)
       for (const warning of resp.payload.wiring_warnings ?? []) {
         term.writeln(`\x1b[33m[mcp] ${warning}\x1b[0m`)
       }

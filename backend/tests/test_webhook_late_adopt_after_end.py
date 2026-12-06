@@ -64,14 +64,17 @@ class Window:
     async def pane_awaiting(self, workspace: str, pane_id: str) -> bool:
         return False
 
-    async def abort(self, workspace: str) -> None:
+    async def abort(self, workspace: str, reason: str) -> None:
         pass
+
+    async def deny(self, workspace: str, pane_id: str) -> bool:
+        return True
 
     async def interrupt(self, workspace: str, pane_id: str) -> None:
         pass
 
-    async def reclaim(self, workspace: str, pane_id: str) -> bool:
-        return True
+    async def reclaim(self, workspace: str, pane_id: str, *, force: bool = False) -> str | None:
+        return None
 
     async def start(self, workspace: str, task: str, pipeline_id: str, taint_detail: str) -> dict[str, Any]:
         await self.hold.wait()

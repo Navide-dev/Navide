@@ -30,3 +30,9 @@ def test_ui_invoke_documents_reclaim() -> None:
 def test_close_agent_points_at_reclaim() -> None:
     doc = plan_mcp.cli_close_agent.__doc__ or ""
     assert "cli_reclaim_agent" in doc
+
+
+def test_a_forced_reclaim_is_refused_to_every_mcp_caller() -> None:
+    # Only the backend, stopping a webhook run, closes a pane past its guards.
+    refusal = plan_mcp._human_only_refusal("ui.pane.reclaim", {"paneId": "p1", "force": True})
+    assert refusal is not None and refusal["error_code"] == "ui_human_only"

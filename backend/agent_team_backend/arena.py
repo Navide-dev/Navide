@@ -1,4 +1,7 @@
-"""Model arena (experimental): one task, 2-4 models, one git worktree each.
+"""Model arena (experimental): one task, several models, one git worktree each.
+
+How many models a run may line up is a setting (``max_candidates``: 8 by
+default, or no limit).
 
 The window opens one CLI pane per candidate (the same spawn path
 ``cli_open_agent`` uses) with its cwd set to the candidate's worktree; this
@@ -48,6 +51,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
+from . import resource_limits
 from .host_shell import run_allowlisted_text
 from .ipc import make_response
 from .path_guard import FsError
@@ -58,10 +62,32 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MIN_CANDIDATES = 2
-MAX_CANDIDATES = 4
 DEFAULT_TIME_LIMIT_MIN = 30
 DEFAULT_BUDGET_USD = 3.0
-CANDIDATE_IDS = ("A", "B", "C", "D")
+
+
+def max_candidates() -> int | None:
+    """The most models a new run may line up (Settings), or None for no limit."""
+    return resource_limits.arena_max_candidates(resource_limits.current())
+
+
+def candidate_id(index: int) -> str:
+    """A, B, …, Z, AA, AB, … — the label of the index-th candidate."""
+    label = ""
+    index += 1
+    while index:
+        index, rest = divmod(index - 1, 26)
+        label = chr(ord("A") + rest) + label
+    return label
+
+
+def check_lineup_size(count: int, what: str) -> None:
+    """A new lineup's size against MIN_CANDIDATES and the Settings maximum."""
+    most = max_candidates()
+    if count < MIN_CANDIDATES or (most is not None and count > most):
+        span = f"{MIN_CANDIDATES}-{most}" if most is not None else f"at least {MIN_CANDIDATES}"
+        raise ArenaError(f"pick {span} {what}")
+
 MERGE_MODES = ("squash", "merge", "branch")
 
 RECORD_DIR = (".agent-team", "arena")
@@ -192,11 +218,11 @@ def _check_record(run: Any, ws: str, run_id: str) -> dict[str, Any]:
     if not isinstance(run.get("base_sha"), str) or not _SHA_RE.match(run["base_sha"]):
         raise bad("base")
     cands = run.get("candidates")
-    if not isinstance(cands, list) or not MIN_CANDIDATES <= len(cands) <= MAX_CANDIDATES:
+    if not isinstance(cands, list) or len(cands) < MIN_CANDIDATES:
         raise bad("candidates")
     root = Path(ws, *WORKTREE_DIR, f"arena-{run_id}")
     for index, cand in enumerate(cands):
-        if not isinstance(cand, dict) or cand.get("id") != CANDIDATE_IDS[index]:
+        if not isinstance(cand, dict) or cand.get("id") != candidate_id(index):
             raise bad("candidate id")
         slug = cand.get("slug")
         if not isinstance(slug, str) or not _SLUG_OK_RE.match(slug) or slug == "mix":
@@ -220,10 +246,10 @@ def _check_answer_record(run: dict[str, Any], bad: Callable[[str], ArenaError]) 
     be led by; what is checked is that every field the window acts on (a pane
     id it focuses, a status it shows) has the type start_answer_run gave it."""
     cands = run.get("candidates")
-    if not isinstance(cands, list) or not MIN_CANDIDATES <= len(cands) <= MAX_CANDIDATES:
+    if not isinstance(cands, list) or len(cands) < MIN_CANDIDATES:
         raise bad("candidates")
     for index, cand in enumerate(cands):
-        if not isinstance(cand, dict) or cand.get("id") != CANDIDATE_IDS[index]:
+        if not isinstance(cand, dict) or cand.get("id") != candidate_id(index):
             raise bad("candidate id")
         pane = cand.get("pane_id", "")
         if not isinstance(pane, str) or len(pane) > _PANE_ID_MAX:
@@ -251,7 +277,7 @@ def _check_answer_record(run: dict[str, Any], bad: Callable[[str], ArenaError]) 
                 raise bad(f"{kind} pane")
             if extra.get("status") not in ANSWER_STATUSES or not isinstance(extra.get("answer", ""), str):
                 raise bad(f"{kind} state")
-            if kind == "judges" and extra.get("vote", "") not in ("", *CANDIDATE_IDS[:len(cands)]):
+            if kind == "judges" and extra.get("vote", "") not in ("", *(candidate_id(i) for i in range(len(cands)))):
                 # One bad vote is not a reason to hide the whole run: that
                 # vote alone is void, and says why.
                 extra["vote"] = ""
@@ -336,12 +362,27 @@ def load_run(ws: str, run_id: str) -> dict[str, Any]:
     return _check_record(run, ws, run_id)
 
 
+#: Tries of the record's final rename. On Windows a rename onto a file
+#: another handle has open fails with PermissionError, and readers do not
+#: take answer_lock (load_run on the status poll, list_runs): a filed answer
+#: saved while the window polled was dropped. The reader lets go within
+#: milliseconds, so wait for it, about a second at most.
+_SAVE_REPLACE_TRIES = 10
+
+
 def save_run(run: dict[str, Any]) -> None:
     path = _record_path(run["workspace"], run["id"])
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(run, ensure_ascii=False, indent=1), "utf-8")
-    os.replace(tmp, path)
+    for attempt in range(1, _SAVE_REPLACE_TRIES + 1):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == _SAVE_REPLACE_TRIES:
+                raise
+            time.sleep(0.02 * attempt)
 
 
 def list_runs(ws: str) -> list[dict[str, Any]]:
@@ -410,8 +451,7 @@ def _clean_candidates(raw: Any) -> list[dict[str, str]]:
             "model": str(item.get("model") or "").strip(),
             "effort": str(item.get("effort") or "").strip(),
         })
-    if not MIN_CANDIDATES <= len(picked) <= MAX_CANDIDATES:
-        raise ArenaError(f"pick {MIN_CANDIDATES}-{MAX_CANDIDATES} models")
+    check_lineup_size(len(picked), "models")
     return picked
 
 
@@ -457,7 +497,7 @@ async def start_run(
             path = str(root / slug)
             branch = f"arena/{run_id}/{slug}"
             await _git_ok(["worktree", "add", "-b", branch, path, base_sha], ws)
-            made.append({**cand, "id": CANDIDATE_IDS[index], "slug": slug, "branch": branch, "worktree": path})
+            made.append({**cand, "id": candidate_id(index), "slug": slug, "branch": branch, "worktree": path})
     except Exception:
         for done in made:
             await _git(["worktree", "remove", "--force", done["worktree"]], ws)
@@ -530,8 +570,7 @@ def _clean_answer_candidates(raw: Any) -> list[dict[str, Any]]:
                 raise ArenaError("the same pane is picked twice")
             seen.add(pane)
         picked.append(answerer)
-    if not MIN_CANDIDATES <= len(picked) <= MAX_CANDIDATES:
-        raise ArenaError(f"pick {MIN_CANDIDATES}-{MAX_CANDIDATES} answerers")
+    check_lineup_size(len(picked), "answerers")
     return picked
 
 
@@ -565,7 +604,7 @@ def start_answer_run(
         "state": "running",
         "candidates": [
             {
-                **c, "id": CANDIDATE_IDS[index], "status": "queued", "answer": "", "error": "",
+                **c, "id": candidate_id(index), "status": "queued", "answer": "", "error": "",
                 "tokens_base": 0, "tokens": 0, "started_at": 0.0, "finished_at": 0.0,
                 "stopped": "", "rating": 0, "adopted": False, "vote": False,
             }

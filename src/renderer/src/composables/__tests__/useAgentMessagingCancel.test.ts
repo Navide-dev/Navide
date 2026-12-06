@@ -4,8 +4,6 @@ import {
   _resetMessagingForTest,
   encodeReason,
   type MessageReason,
-  QUEUE_CAP,
-  RATE_LIMIT_MAX,
   type MessagingDeps,
   type PersistedMessageUpdate,
 } from '../useAgentMessaging'
@@ -311,26 +309,15 @@ describe('useAgentMessaging — cancel', () => {
   })
 
   // ── Interaction with the rest of the machinery ───────────────────────────
-  it('gives the freed slot back to the queue cap', () => {
+  it('takes a withdrawn row out of the waiting count', () => {
+    m.registerPane('p1', 'claude', 'sender')
     m.registerPane('p2', 'codex', 'target')
     idlePanes.delete('p2')
-    // One pair may only send RATE_LIMIT_MAX before its own guard stops it, so
-    // the cap is reached with several senders.
-    const senders = Array.from({ length: QUEUE_CAP / RATE_LIMIT_MAX }, (_, i) =>
-      m.registerPane(`s${i}`, 'claude', `sender-${i}`)
-    )
-    const sent = senders.flatMap((from) =>
-      Array.from({ length: RATE_LIMIT_MAX }, (_, i) => m.sendMessage(from, 'target', `${from}-${i}`))
-    )
-    expect(sent).toHaveLength(QUEUE_CAP)
-    expect(sent.every((msg) => msg.status === 'queued')).toBe(true)
-
-    // Full: a sender with budget left is still refused.
-    const extra = m.registerPane('sx', 'codex', 'late')
-    expect(m.sendMessage(extra, 'target', 'overflow').reason?.key).toBe('queue-full')
+    const sent = Array.from({ length: 12 }, (_, i) => m.sendMessage('sender', 'target', `task ${i}`))
+    expect(m.queuedCountFor('p2')).toBe(12)
 
     m.cancelMessage(sent[3].id)
-    expect(m.sendMessage(extra, 'target', 'now there is room').status).toBe('queued')
+    expect(m.queuedCountFor('p2')).toBe(11)
   })
 
   it('leaves a withdrawn row withdrawn after a reload, and clears it with the log', () => {

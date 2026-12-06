@@ -163,7 +163,10 @@ async def test_without_a_parent_nothing_pops(wired, ws) -> None:
     assert refused["ok"] is False and refused["error"]["code"] == "BAD_REQUEST"
 
 
-async def test_nesting_stops_at_three_runs_deep(wired, ws) -> None:
+async def test_nesting_stops_at_the_users_depth(wired, ws, monkeypatch) -> None:
+    from agent_team_backend import pipeline_graph
+
+    monkeypatch.setitem(pipeline_graph.LIMITS, "max_subpipeline_depth", 3)
     await _start(ws, "a", "a", 2)
     f1 = (await _suspend(ws, name="A", child="b"))["payload"]["frame_id"]
     await _start(ws, "b", "b", 2, child_of=f1)
@@ -287,3 +290,16 @@ async def test_a_run_without_calls_reports_no_stack(wired, ws) -> None:
     status = mcp._pipeline_status_of(ws)
     assert "run_stack" not in status and "parent" not in status and "depth" not in status
     assert (await _call(ws_handlers.pipeline_stack, {"workspace_path": ws}))["payload"] == {"frames": [], "state": "running"}
+
+
+async def test_no_depth_limit_nests_past_the_old_three(wired, ws, monkeypatch) -> None:
+    from agent_team_backend import pipeline_graph
+
+    monkeypatch.setitem(pipeline_graph.LIMITS, "max_subpipeline_depth", None)
+    await _start(ws, "a", "a", 2)
+    parent = "a"
+    for name, child in (("A", "b"), ("B", "c"), ("C", "d"), ("D", "e"), ("E", "f")):
+        frame = (await _suspend(ws, name=name, child=child))["payload"]["frame_id"]
+        await _start(ws, child, child, 2, child_of=frame)
+        parent = child
+    assert mcp._pipeline_status_of(ws)["depth"] == 6 and parent == "f"

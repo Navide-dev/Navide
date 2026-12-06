@@ -46,8 +46,14 @@ Bodies are limited to 64 KiB of JSON, plain text or urlencoded data.
 | `404` | Unknown trigger, wrong key or foreign host, all alike. |
 | `409` | A run is already going in the workspace, or the pipeline is no longer allowed. Nothing is queued. |
 | `413`, `415`, `400` | Too large, wrong type, or not what it says. |
-| `429` | Over the limit. The defaults are 6 a minute and 20 a day; the most is 60 and 500. |
-| `503` | Guard off, App Lock on, or no window on the workspace. |
+| `429` | Over the limit. The defaults are 30 a minute and no daily limit; either can be any number or no limit. |
+| `503` | Guard off, App Lock on, no window on the workspace, or the trigger was paused. |
+
+A trigger that gets 100 or more requests carrying its key, signature or form
+token within a minute (or twice its per-minute limit, when that is higher) is
+paused: it turns off, and Navide
+tells you in its notices and in your Telegram chats. Check where the requests
+come from, then turn it back on.
 
 Every request, refused ones too, is in the trigger's **Activity**: time, outcome,
 size and a hash of the body, never the key, headers or body.

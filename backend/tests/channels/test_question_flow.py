@@ -102,6 +102,64 @@ async def test_a_stale_answer_relays_the_current_prompt_exactly_once(env: Env) -
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 1})]
 
 
+async def test_a_stale_answer_a_probe_beat_leaves_the_new_prompt_answerable(env: Env) -> None:
+    # The run's probe can relay the new prompt while a stale answer is still being
+    # checked against the screen. Handling that answer must not then mark the pane
+    # unrelayed: the next probe would post the prompt again under another id, and
+    # the id the chat was just shown would expire before anyone could answer it.
+    # The run's own probe is held and the test drives every probe tick itself, so
+    # no scheduling order can skip the race or add a relay of its own.
+    probe = env.m._check_awaiting
+    held = False
+    running = 0
+
+    async def check_awaiting(adapter, pane_id, pending):
+        nonlocal running
+        if held:
+            return
+        running += 1
+        try:
+            await probe(adapter, pane_id, pending)
+        finally:
+            running -= 1
+
+    def tick():
+        return probe(env.tg, "pane-1", env.m._pending["pane-1"])
+
+    changed = env.m._relay_prompt_changed
+
+    async def probe_first(msg, request):
+        # The answer was found stale; before it is handled, a probe tick relays the new prompt.
+        await tick()
+        assert env.m._awaiting_shown["pane-1"].prompt == "New question"
+        await changed(msg, request)
+
+    follow_ups: list[asyncio.Task] = []
+    follow_up = env.m._follow_up
+
+    def track(*args):
+        follow_ups.append(asyncio.ensure_future(follow_up(*args)))
+        return follow_ups[-1]
+
+    env.m._check_awaiting = check_awaiting
+    env.m._relay_prompt_changed = probe_first
+    env.m._follow_up = track
+    rid = await _question(env, ["Keep", "Discard"], prompt="Old question")
+    held = True
+    await _until(lambda: running == 0, timeout=30)  # a tick already under way ends on the old prompt
+    env.fake.prompt = "New question"
+    await env.inbound(f"1 {rid}")
+    assert len(follow_ups) == 1  # the stale answer's own follow-up
+    await asyncio.wait_for(follow_ups[0], 30)
+    new_rid = _relay_id(env)
+    assert new_rid != rid
+    await tick()  # the run's next probe tick: the prompt is already up, nothing to relay
+    assert sum("New question" in t for t in _prompts(env)) == 1
+    assert list(env.m.relay._by_id) == [new_rid]
+    await env.inbound(f"1 {new_rid}")
+    assert env.fake.answers == [("pane-1", {"kind": "question", "option": 1})]
+
+
 def _capture_buttons(env: Env) -> list:
     sent: list = []
     orig = env.tg.send_text

@@ -833,3 +833,45 @@ def test_list_files_flat_sorts_exact_matches_first(tmp_path: Path) -> None:
     ws = str(tmp_path)
     assert _flat(ws, "foo.ts") == ["src/x/Foo.ts", "src/x/AFoo.ts", "src/x/Foo.ts.orig"]
     assert _flat(ws, "x/Foo.ts") == ["src/x/Foo.ts", "src/x/Foo.ts.orig"]
+
+
+# ── a big folder listed in batches (plan_054cc6 B10) ──
+
+def _big_folder(tmp_path: Path, files: int, dirs: int = 0) -> tuple[str, Path]:
+    ws = _ws(tmp_path)
+    big = Path(ws) / "big"
+    big.mkdir()
+    for i in range(dirs):
+        (big / f"d{i:05d}").mkdir()
+    for i in range(files):
+        (big / f"f{i:05d}.txt").write_text("")
+    return ws, big
+
+
+def test_a_5000_entry_folder_comes_whole_in_batches(tmp_path: Path) -> None:
+    ws, _ = _big_folder(tmp_path, 4_990, dirs=10)
+    first = fs_service.list_dir(ws, "big", batch=2_000)
+    assert len(first["entries"]) == 2_000 and first["truncated"] is True
+    assert first["next_offset"] == 2_000 and first["total"] == 5_000
+    names = [e["name"] for e in first["entries"]]
+    offset = first["next_offset"]
+    while offset:
+        page = fs_service.list_dir(ws, "big", offset=offset, batch=2_000)
+        names += [e["name"] for e in page["entries"]]
+        offset = page.get("next_offset", 0)
+    assert len(names) == 5_000 and len(set(names)) == 5_000
+    # Folders first, then files, in one order across the batches.
+    assert names[:10] == [f"d{i:05d}" for i in range(10)] and names[-1] == "f04989.txt"
+    assert "truncated" not in page and "next_offset" not in page
+
+
+def test_no_batching_lists_the_folder_whole(tmp_path: Path) -> None:
+    ws, _ = _big_folder(tmp_path, 2_500)
+    whole = fs_service.list_dir(ws, "big", batch=None)
+    assert len(whole["entries"]) == 2_500 and "truncated" not in whole and "next_offset" not in whole
+
+
+def test_callers_that_do_not_ask_keep_the_first_2000(tmp_path: Path) -> None:
+    ws, _ = _big_folder(tmp_path, 2_100)
+    res = fs_service.list_dir(ws, "big")
+    assert len(res["entries"]) == 2_000 and res["truncated"] is True and res["next_offset"] == 2_000

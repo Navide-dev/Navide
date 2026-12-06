@@ -100,7 +100,7 @@ async def refused_everywhere(job_id: str, ctx: Any) -> list[dict[str, Any]]:
 async def test_owner_and_updated_by_are_recorded(env) -> None:
     created = await by_agent(env)
     identity = {"kind": "pane", "pane_id": "a-1", "pane_name": "alpha", "workspace": env.ws}
-    assert created["owner"] == {**identity, "expires_at": 1_800_000_000_000 + 7 * 86_400_000}
+    assert created["owner"] == identity
     assert created["updated_by"] == identity and created["owner_gone"] is False
     assert (await by_user(env))["owner"] == {"kind": "user"}
     # A window edit keeps the agent as owner but records who changed it.

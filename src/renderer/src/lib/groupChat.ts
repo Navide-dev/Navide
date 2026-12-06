@@ -62,7 +62,9 @@ export interface GroupChatView {
   workspace: string
   commander_kind: GroupCommanderKind
   commander_ref: string
+  /** A number, GROUP_BUDGET_AUTO or GROUP_BUDGET_UNLIMITED. */
   budget_per_hour: number
+  /** 0: no round limit. */
   max_rounds: number
   offline_policy: GroupOfflinePolicy
   summary_writer: string
@@ -75,6 +77,8 @@ export interface GroupChatView {
   commander_online: boolean
   members: GroupMemberView[]
   used_last_hour: number
+  /** Tokens the chat may spend this hour ("auto" worked out); 0 = no budget. */
+  budget_effective: number
   quiet: boolean
   segment: GroupSegment | null
 }
@@ -120,10 +124,28 @@ export interface GroupChatEvents {
   'group_chat.commander_offline': { chat_id: string }
 }
 
-/** Fraction of the hourly budget used, 0..1. */
-export function budgetRatio(chat: Pick<GroupChatView, 'used_last_hour' | 'budget_per_hour'>): number {
-  if (!chat.budget_per_hour) return 0
-  return Math.min(1, Math.max(0, chat.used_last_hour / chat.budget_per_hour))
+/** budget_per_hour values (group_chat_store.BUDGET_AUTO / BUDGET_UNLIMITED). */
+export const GROUP_BUDGET_AUTO = -1
+export const GROUP_BUDGET_UNLIMITED = 0
+export const GROUP_BUDGET_DEFAULT_NUMBER = 50_000
+export const GROUP_ROUNDS_DEFAULT = 3
+export const GROUP_ROUNDS_UNLIMITED = 0
+
+/** Fraction of the hour's budget used, 0..1; 0 when the chat has no budget. */
+export function budgetRatio(chat: Pick<GroupChatView, 'used_last_hour' | 'budget_effective'>): number {
+  if (!chat.budget_effective) return 0
+  return Math.min(1, Math.max(0, chat.used_last_hour / chat.budget_effective))
+}
+
+/** The usage meter's tooltip. */
+export function budgetUsageTitle(
+  t: (key: string, params: Record<string, unknown>) => string,
+  chat: Pick<GroupChatView, 'used_last_hour' | 'budget_effective'>,
+): string {
+  const used = chat.used_last_hour.toLocaleString()
+  return chat.budget_effective
+    ? t('groupChat.usage.title', { used, total: chat.budget_effective.toLocaleString() })
+    : t('groupChat.usage.title-unlimited', { used })
 }
 
 /** The @handle being typed at the end of `text` (cursor at the end), or null. */

@@ -1,15 +1,28 @@
 /**
- * Model arena (experimental): one task sent to 2-4 models, each in its own git
+ * Model arena (experimental): one task sent to several models, each in its own git
  * worktree and CLI pane. The backend (arena.py) owns worktrees, records, diff
  * stats and merges; these are the shapes it answers with and the pure rules
  * the window applies on top.
  */
 
 export const ARENA_MIN_CANDIDATES = 2
-export const ARENA_MAX_CANDIDATES = 4
+/** Up to this many models sit side by side; more wrap or scroll. */
+export const ARENA_SIDE_BY_SIDE = 4
 export const ARENA_DEFAULT_CANDIDATES = 3
 export const ARENA_DEFAULT_TIME_LIMIT_MIN = 30
 export const ARENA_DEFAULT_BUDGET_USD = 3
+
+/** A, B, …, Z, AA, AB, … — the label of the index-th candidate (arena.candidate_id). */
+export function arenaCandidateId(index: number): string {
+  let label = ''
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) label = String.fromCharCode(65 + ((n - 1) % 26)) + label
+  return label
+}
+
+/** Whether a lineup of `count` may grow by one under `max` (0 = no limit). */
+export function arenaCanAdd(count: number, max: number): boolean {
+  return max === 0 || count < max
+}
 
 /** Model ids offered as suggestions per CLI. Free text stays allowed: ids
  *  change with every vendor release, the same reason the spawn dialog's Model

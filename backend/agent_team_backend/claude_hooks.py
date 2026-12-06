@@ -138,8 +138,10 @@ def _build_curl_command(port_file: str, event_kind: str, endpoint: str = "claude
 
     The Stop hook keeps the response body, because that is where Claude Code
     reads a hook's decision from: an inter-CLI message waiting for this pane
-    comes back as `{"decision": "block", ...}` and becomes the agent's next
-    instruction without ever touching its input box (see `hook_drain`). Nothing
+    comes back as Stop's `additionalContext` (Claude Code 2.1.163+, see
+    `stop_delivery_body`; `{"decision": "block", ...}` before it) and becomes the
+    agent's next instruction without ever touching its input box (see
+    `hook_drain`). Nothing
     to deliver means an empty body, which is exactly "no decision to report".
     Every other event still discards it — their responses are acks, and an
     unrecognized object on a hook's stdout is reported as a hook error.
@@ -300,6 +302,26 @@ def _windows_guard_script(port_file: str) -> Path | None:
     return script
 
 
+#: Claude Code 2.1.163 (changelog): "Stop and SubagentStop hooks can now return
+#: hookSpecificOutput.additionalContext to give Claude feedback and keep the turn
+#: going without being labeled a hook error". Before it a message handed over at
+#: Stop has to go as `decision: block`, which every build since shows as "Stop
+#: hook reported a problem" plus a "stop hook problem" notice — users read each
+#: delivered message as an error (12-04 Windows report). An unknown version
+#: keeps the block: it is the one form every build continues the turn on.
+_STOP_CONTEXT_SINCE = (2, 1, 163)
+
+
+def stop_delivery_body(envelope: str) -> dict[str, Any]:
+    """The Stop hook's answer that hands ``envelope`` to Claude and keeps its
+    turn going: additionalContext where the installed CLI takes it (shown as
+    "Stop hook says:", no error), else the block every build understands."""
+    version = _known_claude_version()
+    if version is not None and version >= _STOP_CONTEXT_SINCE:
+        return {"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": envelope}}
+    return {"decision": "block", "reason": envelope}
+
+
 def _known_claude_version() -> tuple[int, ...] | None:
     from .onboarding_deps import _get_db
 
@@ -338,7 +360,14 @@ def _refresh_claude_version(port_file: str) -> None:
     (on Windows) with the PowerShell guard.
     """
     version = _probe_claude_version()
-    if version == _known_claude_version():
+    known = _known_claude_version()
+    if version == known:
+        return
+    if version is None and known is not None:
+        # A probe that timed out or failed is no evidence the CLI changed; on a
+        # loaded machine `claude --version` can miss its deadline. Dropping the
+        # known version would fall the hooks back to the unknown-version set.
+        log.info("Claude Code version probe gave no answer; keeping %s", known)
         return
     from .onboarding_deps import _get_db
 
@@ -658,6 +687,12 @@ def prepare_pane_settings(port_file: str, skip: frozenset[str]) -> Path:
         staging.unlink(missing_ok=True)
         raise OSError(f"could not write {staging}: {result}")
     os.replace(staging, target)
+    # Panes already started on the quiet copy follow the new hooks too.
+    if quiet_tips_path(target).is_file():
+        try:
+            _write_quiet_tips(target)
+        except (OSError, ValueError) as err:
+            log.warning("could not refresh %s: %s", quiet_tips_path(target), err)
     global _prepared_with
     _prepared_with = (port_file, skip)
     # What the probe decides (the exec-form guard, the permission-hold events)
@@ -694,6 +729,99 @@ def append_settings(command: Any, settings: Path) -> Any:
     from .push_delivery import _append_to_command
 
     return _append_to_command(command, f"{SETTINGS_FLAG} {osplat.paths.quote_arg(str(settings))}")
+
+
+# ── Spinner tips: off by default in Navide's panes ─────────────────────────
+
+#: Claude Code's setting for the "Tip: …" line under the spinner. In a narrow
+#: pane that line wraps to several rows, and once the live area (spinner, tip,
+#: prompt, status line) is taller than the pane Claude Code stops repainting
+#: until the turn ends.
+SPINNER_TIPS_KEY = "spinnerTipsEnabled"
+
+_QUIET_TIPS_SUFFIX = ".quiet-tips"
+
+
+def quiet_tips_path(source: Path | None = None) -> Path:
+    """The settings file a pane gets instead of `source` (one of Navide's own):
+    the same content plus spinner tips off. Without a source, a file holding
+    only that."""
+    if source is None:
+        return pane_settings_path().with_name("quiet-tips.json")
+    return source.with_name(f"{source.stem}{_QUIET_TIPS_SUFFIX}{source.suffix}")
+
+
+def _write_quiet_tips(source: Path | None) -> Path:
+    """Write `quiet_tips_path(source)` from `source` as it is now. Raises when
+    either file cannot be read or written."""
+    from .osplat import secret_files
+
+    data: dict[str, Any] = {}
+    if source is not None:
+        loaded = json.loads(source.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            raise ValueError(f"{source} is not a JSON object")
+        data = loaded
+    data[SPINNER_TIPS_KEY] = False
+    target = quiet_tips_path(source)
+    secret_files.make_private_dir(target.parent)
+    secret_files.write_private_plain(target, json.dumps(data, indent=2).encode("utf-8"))
+    return target
+
+
+def user_sets_spinner_tips(config_dir: Path, cwd: str) -> bool:
+    """Whether one of the user's own settings files (user, project, project
+    local) names spinner tips. ``--settings`` outranks all three, so a pane
+    of such a user is given nothing about tips at all."""
+    candidates = [config_dir / "settings.json"]
+    if cwd:
+        candidates += [Path(cwd) / ".claude" / "settings.json", Path(cwd) / ".claude" / "settings.local.json"]
+    for path in candidates:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and SPINNER_TIPS_KEY in data:
+            return True
+    return False
+
+
+def quiet_spinner_tips(command: Any, *, config_dir: Path, cwd: str) -> Any:
+    """``command`` with spinner tips off, unless the user's own settings name
+    them. A ``--settings`` file of Navide's (the pane hooks, the fail-closed
+    copy) is swapped for its quiet copy, which keeps everything it holds;
+    with no ``--settings`` a file holding only the tips setting is added; a
+    ``--settings`` the command's author chose is left alone. Never breaks a
+    spawn: on any failure the command is returned as it was."""
+    from .guard_fail_closed import fail_closed_settings_path
+    from .push_delivery import _command_text, _has_flag
+
+    if user_sets_spinner_tips(config_dir, cwd):
+        return command
+    text = _command_text(command)
+    try:
+        if not _has_flag(text, SETTINGS_FLAG):
+            return append_settings(command, _write_quiet_tips(None))
+        for ours in (pane_settings_path(), fail_closed_settings_path()):
+            flag = f"{SETTINGS_FLAG} {osplat.paths.quote_arg(str(ours))}"
+            if flag in text:
+                quiet = _write_quiet_tips(ours)
+                return _replace_in_command(
+                    command, flag, f"{SETTINGS_FLAG} {osplat.paths.quote_arg(str(quiet))}"
+                )
+    except Exception as err:  # noqa: BLE001 — a spawn is never broken over this
+        log.warning("claude spinner tips left on for this pane: %s", err)
+    return command
+
+
+def _replace_in_command(command: Any, old: str, new: str) -> Any:
+    """``command`` with `old` replaced in the real command (the last element
+    of a shell wrapper), once."""
+    if isinstance(command, list):
+        updated = list(command)
+        updated[-1] = str(updated[-1]).replace(old, new, 1)
+        return updated
+    return str(command).replace(old, new, 1)
 
 
 def hooks_present(settings_file: Path | None = None, *, dev_only: bool = False) -> bool:

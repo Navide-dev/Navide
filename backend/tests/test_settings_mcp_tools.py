@@ -1,0 +1,305 @@
+"""settings_* MCP tools (plan cli-settings-mcp_9b3777).
+
+Tier a changes apply at once, are audited, announced and undoable; tier b
+changes are only drafts until a main window confirms them; tier c settings
+are never written by any path and never show a value.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from agent_team_backend import agent_messaging, pipeline_graph
+from agent_team_backend import settings_changes as changes
+from agent_team_backend import settings_registry as reg
+from agent_team_backend.agent_message_log import AgentMessageLog
+from agent_team_backend.db import Database
+from agent_team_backend.guard import runtime as guard_runtime
+from agent_team_backend.guard.store import GuardStore
+from agent_team_backend.mcp_server import server as mcp
+from agent_team_backend.mcp_server import settings_tools as tools
+from agent_team_backend.ui_settings import UiSettingsStore
+
+STUCK = "agentTeam.resources.stuckChildTimeout"
+RECLAIM = "agentTeam.resources.autoReclaim"
+
+
+class Env:
+    def __init__(self, db: Database, ui: UiSettingsStore) -> None:
+        self.db = db
+        self.ui = ui
+        self.events: list[dict[str, Any]] = []
+        self.broadcasts: list[dict[str, Any]] = []
+        self.caller = mcp._Caller(kind="pane", pane_id="p-41")
+        self.main_window = True
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    from agent_team_backend import app
+
+    db = Database(tmp_path / "navide.db")
+    ui = UiSettingsStore(path=tmp_path / "ui_settings.json", db=db)
+    e = Env(db, ui)
+
+    async def broadcast_main_windows(event: dict) -> None:
+        e.events.append(event)
+
+    async def broadcast(event: dict, *, exclude: Any = None) -> None:
+        e.broadcasts.append(event)
+
+    async def purge() -> None:
+        return None
+
+    monkeypatch.setattr(app, "database", db)
+    monkeypatch.setattr(app, "ui_settings_store", ui)
+    monkeypatch.setattr(app, "agent_message_log", AgentMessageLog(db=db))
+    monkeypatch.setattr(app, "purge_expired_messages", purge)
+    monkeypatch.setattr(app, "broadcast_main_windows", broadcast_main_windows)
+    monkeypatch.setattr(app, "broadcast", broadcast)
+    monkeypatch.setattr(app, "has_main_window", lambda: e.main_window)
+    monkeypatch.setattr(app, "is_main_window", lambda session: getattr(session, "main", False))
+    monkeypatch.setattr(guard_runtime, "_store", GuardStore(db))
+    monkeypatch.setattr(pipeline_graph, "LIMITS", dict(pipeline_graph.DEFAULT_LIMITS))
+    monkeypatch.setattr(mcp, "_resolve_caller", lambda ctx: e.caller)
+    agent_messaging._reset_for_test()
+    agent_messaging.register("p-41", "lead", str(tmp_path), agent_key="claude")
+    changes._set_audit_for_test(changes.SettingsAudit(db))
+    changes.requests._reset_for_test()
+    yield e
+    changes._set_audit_for_test(None)
+    changes.requests._reset_for_test()
+    agent_messaging._reset_for_test()
+
+
+def _types(events: list[dict]) -> list[str]:
+    return [ev["type"] for ev in events]
+
+
+# ── tier a ────────────────────────────────────────────────────────────────
+
+
+async def test_a_tier_change_applies_records_announces_and_undoes(env: Env) -> None:
+    out = await tools.settings_set(STUCK, 0, "the user asked: it keeps waking me", None)
+    assert out == {"ok": True, "status": "applied", "key": STUCK, "previous": 20, "value": 0,
+                   "change_id": out["change_id"]}
+    assert env.ui.get()[STUCK] == 0
+    assert env.broadcasts[-1] == {**env.broadcasts[-1], "type": "ui.settings_changed"}
+    assert env.broadcasts[-1]["payload"]["settings"] == {STUCK: 0}
+    [notice] = env.events
+    assert notice["type"] == changes.CHANGED_EVENT
+    assert notice["payload"]["actor"]["pane_id"] == "p-41"
+    assert notice["payload"]["setting"]["label_key"] == "settings.limits.stuck-child"
+    [row] = changes.audit().recent(STUCK)
+    assert (row["old"], row["new"], row["tier"], row["status"]) == (20, 0, "a", "applied")
+
+    undo = await tools.settings_reset("the user changed their mind", None, change_id=out["change_id"])
+    assert undo["status"] == "applied" and undo["value"] == 20
+    assert env.ui.get()[STUCK] == 20
+    assert changes.audit().get(out["change_id"])["reverted_by"] == undo["change_id"]
+    again = await tools.settings_reset("again", None, change_id=out["change_id"])
+    assert again["error_code"] == "already-reverted"
+
+
+async def test_the_undo_button_in_a_main_window_restores_the_old_value(env: Env) -> None:
+    out = await tools.settings_set(STUCK, 60, "longer", None)
+
+    class Session:
+        main = True
+        sent: list[dict] = []
+
+        async def send_json(self, msg: dict) -> None:
+            self.sent.append(msg)
+
+    session = Session()
+    await changes.ws_revert(session, "m1", "settings.revert", {"change_id": out["change_id"]})
+    assert session.sent[-1]["payload"]["ok"] is True
+    assert env.ui.get()[STUCK] == 20
+    assert changes.audit().recent(STUCK, 1)[0]["actor"] == {"kind": "user"}
+
+
+async def test_values_are_checked_against_type_and_range(env: Env) -> None:
+    bad = await tools.settings_set(STUCK, 99999, "x", None)
+    assert bad["error_code"] == "invalid-value" and "0–1440" in bad["range"]
+    assert (await tools.settings_set(STUCK, True, "x", None))["error_code"] == "invalid-value"
+    assert (await tools.settings_set("agentTeam.resources.alerts", "yes", "x", None))["error_code"] == "invalid-value"
+    assert (await tools.settings_set("nope", 1, "x", None))["error_code"] == "unknown-setting"
+    same = await tools.settings_set(STUCK, 20, "x", None)
+    assert same["status"] == "unchanged"
+    assert STUCK not in env.ui.get() and env.events == []
+
+
+async def test_a_change_needs_a_pane_and_a_reason(env: Env) -> None:
+    assert (await tools.settings_set(STUCK, 0, "  ", None))["error_code"] == "reason-required"
+    env.caller = mcp._Caller(kind="external", pane_id="")
+    assert (await tools.settings_set(STUCK, 0, "r", None))["error_code"] == "pane-caller-required"
+    assert STUCK not in env.ui.get()
+
+
+# ── tier b ────────────────────────────────────────────────────────────────
+
+
+async def test_b_tier_change_is_a_draft_until_a_main_window_confirms(env: Env) -> None:
+    out = await tools.settings_set(RECLAIM, False, "the user wants panes kept", None)
+    assert out["status"] == "needs-user" and out["approval_id"]
+    assert RECLAIM not in env.ui.get()
+    assert _types(env.events) == [changes.REQUEST_EVENT]
+    status = await tools.settings_request_status(out["approval_id"], None)
+    assert status["status"] == "pending" and "requester" not in status
+
+    decided = await changes.decide(out["approval_id"], True)
+    assert decided["status"] == "completed"
+    assert env.ui.get()[RECLAIM] is False
+    [row] = changes.audit().recent(RECLAIM)
+    assert (row["tier"], row["status"], row["request_id"]) == ("b", "approved", out["approval_id"])
+    done = await tools.settings_request_status(out["approval_id"], None)
+    assert done["status"] == "completed" and done["change_id"] == row["id"]
+
+
+async def test_a_turned_down_draft_changes_nothing(env: Env) -> None:
+    out = await tools.settings_set(RECLAIM, False, "r", None)
+    assert (await changes.decide(out["approval_id"], False))["status"] == "rejected"
+    assert RECLAIM not in env.ui.get() and changes.audit().recent() == []
+
+
+async def test_only_the_pane_that_asked_reads_its_request(env: Env) -> None:
+    out = await tools.settings_set(RECLAIM, False, "r", None)
+    env.caller = mcp._Caller(kind="pane", pane_id="p-99")
+    assert (await tools.settings_request_status(out["approval_id"], None))["error_code"] == "unknown-request"
+
+
+async def test_b_tier_without_a_main_window_is_refused(env: Env) -> None:
+    env.main_window = False
+    out = await tools.settings_set(RECLAIM, False, "r", None)
+    assert out["error_code"] == "no-main-window"
+
+
+async def test_only_a_main_window_decides_or_undoes(env: Env) -> None:
+    out = await tools.settings_set(RECLAIM, False, "r", None)
+
+    class Plugin:
+        main = False
+        sent: list[dict] = []
+
+        async def send_json(self, msg: dict) -> None:
+            self.sent.append(msg)
+
+    session = Plugin()
+    await changes.ws_request_decide(session, "m", "settings.agent_request.decide",
+                                    {"approval_id": out["approval_id"], "approve": True})
+    await changes.ws_revert(session, "m", "settings.revert", {"change_id": "x"})
+    assert all(m["type"] == "error" or m.get("error") for m in session.sent)
+    assert RECLAIM not in env.ui.get()
+
+
+@pytest.mark.parametrize(("key", "old", "safer", "looser"), [
+    ("guard.enabled", False, True, None),
+    ("channels.chat_rate_max", 50, 10, 100),
+    ("pipeline.limits.max_loops", 100, 10, None),
+    ("agent_message_log.retention_days", 30, 90, 7),
+    ("agentTeam.plugins.networkRequests", 64, 8, "unlimited"),
+    ("agentTeam.limits.arenaMaxCandidates", 8, 2, 0),
+])
+async def test_direction_decides_the_tier(env: Env, key: str, old: Any, safer: Any, looser: Any) -> None:
+    spec = reg.lookup(key)
+    await spec.store.write(old)
+    applied = await tools.settings_set(key, safer, "safer", None)
+    assert applied["status"] == "applied", applied
+    assert await reg.read(spec) == safer
+    if key == "guard.enabled":
+        looser = False
+    draft = await tools.settings_set(key, looser, "looser", None)
+    assert draft["status"] == "needs-user", draft
+    assert await reg.read(spec) == safer
+
+
+# ── tier c ────────────────────────────────────────────────────────────────
+
+C_SPECS = [spec for spec in reg.specs() if spec.tier == "c"]
+
+
+@pytest.mark.parametrize("spec", C_SPECS, ids=lambda s: s.key)
+async def test_c_tier_is_refused_on_every_path_and_shows_no_value(env: Env, spec: reg.Spec) -> None:
+    env.ui.set({"agentTeam.yolo": "0", "sshRemoteTrusted": ["host-a"], "sync-approvals": {"x": 1}})
+    before = env.ui.get()
+    for value in (True, False, "1", None, 0):
+        out = await tools.settings_set(spec.key, value, "r", None)
+        assert out["error_code"] == "settings_human_only"
+    assert (await tools.settings_reset("r", None, key=spec.key))["error_code"] == "settings_human_only"
+    # A forged draft or audit row for it still cannot be applied from a main window.
+    record = changes.requests.file(key=spec.key, value=True, previous=False, reason="r",
+                                   requester={"pane_id": "p-41"})
+    assert (await changes.decide(record["approval_id"], True))["ok"] is False
+    row = changes.audit().add(key=spec.key, old=True, new=False, tier="a", actor={}, reason="r", status="applied")
+    assert (await changes.revert_by_user(row["id"]))["ok"] is False
+    assert env.ui.get() == before
+    got = await tools.settings_get(spec.key, None)
+    assert "value" not in got["setting"] and "default" not in got["setting"]
+    assert "recent_changes" not in got
+
+
+async def test_yolo_on_is_refused_and_the_switch_is_untouched(env: Env) -> None:
+    env.ui.set({"agentTeam.yolo": "0"})
+    for key in ("agentTeam.yolo", "agentTeam.cliPermission.claude"):
+        out = await tools.settings_set(key, True, "long batch", None)
+        assert out["error_code"] == "settings_human_only"
+    assert env.ui.get()["agentTeam.yolo"] == "0"
+
+
+async def test_list_never_carries_a_trusted_list_or_key_value(env: Env) -> None:
+    marker = "-".join(["trusted", "host", "marker"])
+    env.ui.set({"sshRemoteTrusted": [marker], "remoteDevcontainerTrusted": [marker],
+                "sync-approvals": {marker: True}})
+    listed = await tools.settings_list(None)
+    assert marker not in json.dumps(listed)
+    for entry in listed["settings"]:
+        if entry["tier"] == "c":
+            assert entry["agent_access"] == "none" and "value" not in entry
+
+
+# ── the registry ──────────────────────────────────────────────────────────
+
+
+def test_every_setting_has_a_tier_a_store_and_a_label() -> None:
+    for spec in reg.specs():
+        assert spec.tier in reg.TIERS and spec.type in reg.TYPES
+        if spec.tier == "c":
+            assert spec.type == "hidden"
+            continue
+        assert spec.store is not None and spec.label_key, spec.key
+        assert reg.effective(spec, reg.MISSING) == spec.default
+
+
+@pytest.mark.parametrize(("key", "tier"), [
+    ("agentTeam.resources.stuckChildTimeout", "a"),
+    ("agentTeam.limits.testMaxWorkers", "a"),
+    ("agentTeam.resources.deferHeavyJobs", "a"),
+    ("agentTeam.resources.alerts", "a"),
+    ("agentTeam.resources.autoReclaim", "b"),
+    ("agentTeam.resources.maxLiveClis", "b"),
+    ("agentTeam.plugins.webViewsPerPlugin", "b"),
+    ("scheduler.settings.max_runs_per_day", "b"),
+    ("scheduler.settings.agent_min_every_ms", "b"),
+    ("channels.chat_rate_max", "b"),
+    ("pipeline.limits.max_tries", "b"),
+    ("agent_message_log.retention_days", "b"),
+    ("guard.enabled", "b"),
+    ("agentTeam.yolo", "c"),
+    ("credentials", "c"),
+    ("devices.trust", "c"),
+])
+def test_the_0_2_54_limits_are_tiered(key: str, tier: str) -> None:
+    assert reg.lookup(key).tier == tier
+
+
+async def test_list_filters_and_get_shows_recent_changes(env: Env) -> None:
+    listed = await tools.settings_list(None, query="stuck")
+    assert [s["key"] for s in listed["settings"]] == [STUCK]
+    assert listed["settings"][0]["value"] == 20
+    assert {s["tier"] for s in (await tools.settings_list(None, tier="b"))["settings"]} == {"b"}
+    await tools.settings_set(STUCK, 5, "r", None)
+    got = await tools.settings_get(STUCK, None)
+    assert got["setting"]["value"] == 5 and got["recent_changes"][0]["new"] == 5

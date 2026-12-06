@@ -97,6 +97,22 @@ describe('ExplorerPane – connection states', () => {
     expect(wrapper.find('.exp-note.truncated').exists()).toBe(true)
   })
 
+  it('offers the next batch of a big folder and asks for it from where the first ended', async () => {
+    const { backend, setResponse, sent } = createMockBackend('connected' as BackendStatus)
+    setResponse('fs.list_dir', { ok: true, entries: [FILE_ENTRY], truncated: true, next_offset: 2000, total: 5000 })
+    const wrapper = mountPane(backend)
+    await flushPromises()
+    const more = wrapper.find('[data-testid="explorer-load-more"]')
+    expect(more.exists()).toBe(true)
+    expect(more.text()).toContain('3,000')
+    expect(wrapper.find('.exp-note.truncated').exists()).toBe(false)
+    setResponse('fs.list_dir', { ok: true, entries: [] })
+    await more.trigger('click')
+    await flushPromises()
+    expect(sent.filter((s) => s.type === 'fs.list_dir').at(-1)?.payload).toMatchObject({ offset: 2000 })
+    expect(wrapper.find('[data-testid="explorer-load-more"]').exists()).toBe(false)
+  })
+
   it('renders an inline error note when expanding a dir fails', async () => {
     const { backend, setResponse } = createMockBackend('connected' as BackendStatus)
     setResponse('fs.list_dir', { ok: true, entries: [DIR_ENTRY] })

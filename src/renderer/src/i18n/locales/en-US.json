@@ -414,7 +414,6 @@
     "hold-busy": "Target is not ready to receive",
     "hold-paused": "Delivery is paused",
     "hold-behind": "Waiting in line — messages ahead: {n}",
-    "hold-queue-full": "Queue is full — kept in overflow, messages ahead: {n}",
     "hold-gone": "Target pane no longer exists",
     "hold-not-ready": "Target pane is not running",
     "hold-starting": "Target pane is still starting up",
@@ -432,6 +431,9 @@
     "reason-self-send": "A pane cannot message itself",
     "reason-rate-limit": "Rate limit: at most {max} messages per {seconds}s between the same two panes",
     "reason-queue-full": "The target already has {cap} messages waiting",
+    "reason-loop-paused": "Paused because these two panes kept sending each other the same messages. Repeats are held for {minutes} min, and anything new goes through",
+    "loop-paused-title": "Message loop paused",
+    "loop-paused-body": "{a} and {b} kept sending each other the same messages. Repeats between them are held for {minutes} min.",
     "reason-pane-closed": "The target pane closed before delivery",
     "reason-dropped": "Dropped from the log before it could be delivered",
     "reason-inject-failed": "Injection failed — the target CLI never echoed the message",
@@ -624,6 +626,11 @@
       "clipboard-send-failed": "Only part of the paste reached {pane} — the rest was lost on the way",
       "clipboard-send-failed-all": "The paste never reached {pane} — {chars} characters were lost on the way",
       "open-file-failed": "Could not open {file} — the editor did not respond",
+      "unofficial-cli": "The {cli} in {pane} is not the official version and may not work properly.",
+      "startup-not-found": "Could not find {cli}. Check that it is installed.",
+      "startup-busy": "The system is busy and the startup check for {cli} timed out. Try again in a moment.",
+      "startup-exited": "{cli} exited right after starting (code {code}).",
+      "startup-signaled": "{cli} was stopped right after starting (signal {signal}).",
       "idle-reclaimed": "Reclaimed {count} idle CLI pane to free memory — click the “Click to resume” card in the pane to bring it back | Reclaimed {count} idle CLI panes to free memory — click the “Click to resume” card in a pane to bring it back",
       "click-to-resume": "Click to resume",
       "interrupted-at-launch": "Working at restart",
@@ -724,6 +731,8 @@
       "mcp-never-connected-badge": "⚠ Tools not connected",
       "mcp-never-connected-tooltip": "This pane's CLI has been up for 3 minutes and its Navide tools never connected — click to reconnect while idle",
       "mcp-never-connected-title": "Navide tools not connected: {name}",
+      "queued-messages": "{n} waiting",
+      "queued-messages-title": "Messages waiting to be delivered to this pane",
       "mcp-never-connected-body": "Pane \"{name}\" has been up for 3 minutes and its Navide tools never connected.",
       "mcp-disconnected-title": "Navide tools disconnected: {name}",
       "mcp-disconnected-body": "Pane \"{name}\" lost its connection to the Navide tools. Navide is reconnecting it automatically. If it does not come back, press Reconnect.",
@@ -1106,12 +1115,12 @@
     "archive": {
       "hint": "Compress Claude Code session logs nobody has written to for a while, and upload them to your own S3 bucket if you want. Everything here is off until you turn it on.",
       "compress": "Compress idle session logs",
-      "compress-hint": "Once a day, each Claude Code session log idle for the set number of days gets a .zst copy next to it, and Navide checks that the copy decompresses to the same bytes. Sessions an open pane is using are left alone.",
+      "compress-hint": "Once a day, each Claude Code session log idle for the set number of days gets a compressed copy next to it, and Navide checks that the copy restores the original exactly. Sessions an open pane is using are left alone.",
       "idle-days": "Days without a write before a log is compressed",
-      "remove-originals": "Delete each original once its .zst is verified",
-      "remove-originals-hint": "Frees the disk space. A deleted log can no longer be resumed in Claude Code or read by the Token panel, but the .zst keeps every byte. Off keeps both files.",
+      "remove-originals": "Delete each original once its compressed copy is verified",
+      "remove-originals-hint": "Frees the disk space. A deleted log can no longer be resumed in Claude Code or read by the Token panel, but the compressed copy keeps every byte. Off keeps both files.",
       "upload": "Upload archives to your own S3 bucket",
-      "upload-hint": "Sends each .zst to your own bucket, encrypted by S3, under the prefix below. Credentials come from the standard AWS chain (environment variables, an ~/.aws profile or SSO). Navide never stores an AWS key.",
+      "upload-hint": "Sends each compressed copy to your own bucket, encrypted by S3, under the prefix below. Credentials come from the standard AWS chain (environment variables, an ~/.aws profile or SSO). Navide never stores an AWS key.",
       "upload-after-days": "Days before an archive is uploaded",
       "bucket": "S3 bucket",
       "prefix": "Key prefix",
@@ -1120,20 +1129,20 @@
       "save-failed": "Could not save the archive settings"
     },
     "limits": {
-      "hint": "Optional limits that keep Navide and the agents it runs from overloading this machine. Each one is off, or at Navide's previous behavior, until you change it.",
+      "hint": "Optional limits that keep Navide and the agents it runs from overloading this computer. Nothing changes until you adjust one.",
       "test-workers": "Cap test-runner workers in new panes",
-      "test-workers-hint": "New panes get NAVIDE_TEST_MAX_WORKERS. Repos that read it (this repo's vitest config does) run tests with at most that many workers, so several panes testing at once don't saturate the CPU. Panes already open keep their environment.",
+      "test-workers-hint": "Tests run in new panes use at most this many workers, so several panes testing at once don't overload the CPU. Applies to projects whose test setup follows this limit. Panes already open are not affected.",
       "test-workers-value": "Maximum workers per test run",
       "evolve-reclaim": "Reclaim self-evolution panes that time out",
       "evolve-reclaim-hint": "When a self-evolution run passes its time limit without reporting, its pane is reclaimed (turned into a card you can resume with one click, never closed) once it is idle and this long has passed. Turn off to leave such panes running, as before.",
       "evolve-reclaim-value": "Minutes after the timeout",
       "stuck-child": "Tell panes about stuck processes",
-      "stuck-child-hint": "When a process an agent pane started (a dev server, a browser script, a test run) makes no CPU progress for this long, Navide tells that pane once, with the PID, so it can stop it with the PID it recorded. Navide never stops the process itself. Listening servers and the CLI's own helpers are left out.",
+      "stuck-child-hint": "When a process an agent pane started (a dev server, a browser script, a test run) makes no progress for this long, Navide tells that pane once so the agent can stop it. Navide never stops the process itself. Servers waiting for connections and the CLI's own helpers are left out.",
       "stuck-child-value": "Minutes without progress",
       "defer-heavy-jobs": "Defer heavy scheduled jobs when memory is critical",
-      "defer-heavy-jobs-hint": "Scheduled jobs marked heavy (policy.heavy) wait while the machine's memory is critical, then run one after another, in order, once it recovers. Nothing is cancelled or dropped. Jobs you run by hand and jobs not marked heavy are never held.",
+      "defer-heavy-jobs-hint": "Scheduled jobs marked heavy wait while the machine's memory is critical, then run one after another, in order, once it recovers. Nothing is cancelled or dropped. Jobs you run by hand and jobs not marked heavy are never held.",
       "detached": "Keep track of servers closed panes leave behind",
-      "detached-hint": "New panes get an inert NAVIDE_PANE_MARK variable. A dev server an agent started in the background inherits it, so after its pane is gone it can be listed here. Nothing is stopped unless you click Stop.",
+      "detached-hint": "A dev server an agent starts in the background from a new pane can still be listed here after that pane is closed. Nothing is stopped unless you click Stop.",
       "detached-find": "Find Leftover Servers",
       "detached-empty": "No servers left behind by closed panes.",
       "detached-stop": "Stop",
@@ -1143,18 +1152,38 @@
       "focused-reclaim-hint": "Idle reclaim (above) never takes the pane each window has in focus, so that pane keeps its CLI running however long it sits. With this on, a focused pane nobody has typed in or received output in for this long is reclaimed too — turned into a card you can resume with one click, never closed. A pane waiting for an answer or holding unsent text is still kept.",
       "focused-reclaim-value": "Hours untouched",
       "spotlight": "Spotlight indexing",
-      "spotlight-hint": "Spotlight already skips node_modules and Navide's own hidden folders, but it indexes build output (dist, out, build) and extra worktrees in your repos, which can keep it busy while agents build and test. Navide does not change this for you: add those folders under Spotlight's search privacy list yourself.",
+      "spotlight-hint": "Spotlight indexes build output (dist, out, build) and extra worktrees in your repos, which can keep it busy while agents build and test. Navide does not change this for you: add those folders under Spotlight's search privacy list yourself.",
       "spotlight-open": "Open Spotlight Settings",
+      "auto-reclaim": "Reclaim idle panes automatically",
+      "auto-reclaim-hint": "When off, no pane is reclaimed on its own, however long it sits idle or however short memory runs. You can still reclaim by hand. The focused pane, a pane awaiting your answer and a pane with a schedule are always kept.",
       "memory-reclaim": "Reclaim idle panes when memory runs short",
       "memory-reclaim-hint": "When memory stays tight for 2 minutes, or more CLIs are running than the limit below, Navide reclaims finished panes that have sat idle the longest — each becomes a card you resume with one click, never closed. A pane that is working, waiting for your answer, focused, running a loop or a schedule, or holding unsent text or queued messages is always kept.",
       "memory-reclaim-idle": "Idle for at least (minutes)",
       "memory-reclaim-max": "Most CLIs running at once",
       "resource-monitor": "Memory pressure monitor",
-      "resource-monitor-hint": "Reads this computer's memory pressure, swap, load and compressor every 15 seconds and shows Normal / Warning / Critical in the status bar. Read-only: it never stops or reclaims anything.",
+      "resource-monitor-hint": "Shows this computer's memory pressure as Normal / Warning / Critical in the status bar. It only watches: it never stops or reclaims anything.",
       "resource-snapshot": "Diagnostic snapshot when critical",
-      "resource-snapshot-hint": "When memory turns Critical, writes a snapshot to diagnostics/ in the app data folder (top 30 processes, which pane each belongs to, swap, load, the scheduler queue; no message text or secrets). The newest 10 are kept.",
+      "resource-snapshot-hint": "When memory turns Critical, saves a diagnostic snapshot in Navide's data folder: which processes use the most memory and which pane each belongs to. No message text or secrets. The 10 most recent are kept.",
       "resource-alerts": "Telegram alert when critical",
-      "resource-alerts-hint": "When memory turns Critical, the main bot tells you the available memory, swap and the 5 panes using the most memory, with a \"Reclaim idle panes\" button that runs only when you press it. At most one alert every 30 minutes."
+      "resource-alerts-hint": "When memory turns Critical, the main bot tells you the available memory, swap and the 5 panes using the most memory, with a \"Reclaim idle panes\" button that runs only when you press it. At most one alert every 30 minutes.",
+      "disk-free": "Low disk space alert (GB)",
+      "disk-free-hint": "When the disk holding a workspace or the temp folder has less free space than this, the main bot tells you and lists the temp folders that grew the most recently. It only alerts: nothing is deleted and no work is paused. At most one alert per disk every 6 hours.",
+      "disk-free-off": "No alert",
+      "file-tree-batch": "File tree batch size",
+      "file-tree-batch-hint": "A folder with many items loads this many at a time. Load more from the end of the list, or scroll to the bottom. \"No limit\" loads the whole folder at once.",
+      "arena-max": "Most models per arena",
+      "arena-max-hint": "How many models one comparison or one shared question may include. Each model opens its own pane.",
+      "plugins-hint": "What Navide plugins may use. When memory runs short, Navide plugin web pages nobody is using or looking at are closed.",
+      "plugin-web-views": "Web pages per Navide plugin",
+      "plugin-web-views-shown": "Web pages a Navide plugin shows at once",
+      "plugin-upload-files": "Files per Navide plugin upload",
+      "plugin-upload-size": "Size of one Navide plugin upload (MB)",
+      "plugin-backend-restarts": "Restarts of a crashing Navide plugin backend (per 10 minutes)",
+      "plugin-backend-restarts-hint": "Each restart waits longer than the one before, up to 5 minutes. If a Navide plugin keeps crashing, Navide tells you.",
+      "plugin-network-response": "Navide plugin download size (MB)",
+      "plugin-network-timeout": "Navide plugin request wait (seconds)",
+      "plugin-network-requests": "Navide plugin requests at once",
+      "plugin-network-sockets": "Navide plugin live connections at once"
     },
     "search": {
       "placeholder": "Search settings…",
@@ -1364,12 +1393,23 @@
           "title": "Scheduler daily runs",
           "summary": "How many times scheduled jobs and agent jobs run each day"
         },
+        "general-message-log-retention": {
+          "title": "Message log retention",
+          "summary": "How long messages between panes are kept"
+        },
         "local-accounts": {
           "title": "Local accounts",
           "summary": "CLI accounts, Git, chat bots, Navide plugin and webhook keys on this computer in one list: state and where each is kept. Keys never go to the cloud."
+        },
+        "general-pipeline-limits": {
+          "title": "Pipeline limits",
+          "summary": "Loops, retries, retry wait and sub-pipeline nesting"
         }
       },
-      "no-results": "No matching settings"
+      "no-results": "No matching settings",
+      "group-settings": "Settings ({n})",
+      "group-pages": "Pages ({n})",
+      "path-label": "Location"
     },
     "management": {
       "title": "Settings management",
@@ -2214,6 +2254,8 @@
       "confirm-close-workspace-hint": "Ask before the sidebar closes a workspace and ends its CLI panes.",
       "idle-reclaim": "Reclaim idle CLIs",
       "idle-reclaim-hint": "Ends idle CLIs to free memory, leaving each pane as a click-to-resume placeholder (never the focused pane, one awaiting your answer, or one with unsent text).",
+      "idle-reclaim-moved": "Set under “Reclaim idle panes automatically” in Resource limits.",
+      "idle-reclaim-open": "Open setting",
       "idle-reclaim-after": "Reclaim after",
       "idle-reclaim-after-hint": "How long a pane must go without agent output or a keystroke before it is reclaimed.",
       "idle-reclaim-15m": "15 minutes",
@@ -2309,7 +2351,14 @@
       "delete-confirm-title": "Delete role \"{label}\"?",
       "cannot-undo": "This action cannot be undone.",
       "reset-confirm-title": "Reset all roles to defaults?",
-      "reset-confirm-body": "All custom roles will be removed. This action cannot be undone."
+      "reset-confirm-body": "All custom roles will be removed. This action cannot be undone.",
+      "default-label": {
+        "pm": "Product Manager",
+        "backend": "Backend Engineer",
+        "frontend": "Frontend Engineer",
+        "mobile": "Mobile App Engineer",
+        "qa": "QA / Test Engineer"
+      }
     },
     "tab": {
       "roles": "🎭 Roles",
@@ -2982,7 +3031,7 @@
             }
           },
           "p2": "The system level is read-only because touching it needs root, and Navide never asks for it — the backend blocks it too, not just the interface. Daemons in particular can usually only show their state as <code>State unknown (requires root)</code>. Every row expands to show Schedule / Command / Raw line, or Label / Scope / Plist path / Last exit code / State. Remove sits in each row's ⋯ menu; removing a LaunchAgent <strong>unloads it and permanently deletes its plist</strong>, and asks for confirmation first.",
-          "note2": "For crontab and launchd rows there is <strong>no \"run now\" and no \"reveal in Finder\"</strong>, only disable/enable and remove. Navide's own jobs (created in Navide, or by an agent with <code>scheduler_upsert</code>) have more: a toggle, <em>{runNow}</em>, and their name opens <em>{edit}</em>, where <em>{remove}</em> also sits. A failing job shows <em>{repair}</em>, a job whose creating pane has closed offers <em>{adopt}</em>, an agent's periodic job about to switch itself off offers <em>{keep}</em>, and a job whose target pane is gone offers <em>{retarget}</em>. Jobs tagged <em>{systemTag}</em> (self-evolution) are locked. Above the list are <em>{rescan}</em> and the time of the last scan.",
+          "note2": "For crontab and launchd rows there is <strong>no \"run now\" and no \"reveal in Finder\"</strong>, only disable/enable and remove. Navide's own jobs (created in Navide, or by an agent with <code>scheduler_upsert</code>) have more: a toggle, <em>{runNow}</em>, and their name opens <em>{edit}</em>, where <em>{remove}</em> also sits. A failing job shows <em>{repair}</em>, a job whose creating pane has closed offers <em>{adopt}</em>, and a job whose target pane is gone offers <em>{retarget}</em>. Jobs tagged <em>{systemTag}</em> (self-evolution) are locked. Above the list are <em>{rescan}</em> and the time of the last scan.",
           "h4": "The other windows opened from the UI",
           "otherTable": {
             "window": "Window",
@@ -4581,10 +4630,10 @@
               "cause": "The target is on a long task and has not gone idle yet",
               "fix": "Normal — wait for it to finish. After 2 minutes the sender is told the message is still held, and you can withdraw it from the panel with \"Withdraw\"; only a message to another window is marked failed, after 30 minutes."
             },
-            "rateLimit": {
-              "symptom": "The panel says \"Rate limit: at most 5 messages per 60s between the same two panes\"",
-              "cause": "More than 5 messages for one source → target pair within 60 seconds",
-              "fix": "Usually two agents stuck in a pointless loop — go and see what they are talking about"
+            "loopPaused": {
+              "symptom": "A message between two panes fails, saying they kept sending each other the same messages",
+              "cause": "The two panes answered each other with the same text several times in a row",
+              "fix": "Usually two agents stuck in a pointless loop — go and see what they are talking about. Anything new still goes through, and the pause lifts by itself after 10 minutes"
             },
             "paused": {
               "symptom": "Nothing moves in the messages panel",
@@ -7374,7 +7423,9 @@
       "experimental": "Experimental features",
       "theme": "Theme",
       "other": "Other",
-      "scheduler": "Scheduler"
+      "scheduler": "Scheduler",
+      "message-log": "Message log",
+      "pipelines": "Pipelines"
     },
     "p2p": {
       "title": "Connection",
@@ -7638,7 +7689,7 @@
       "title": "CLI Agents",
       "hint": "Enable and reorder the CLI agents in the new-pane menu. Open a card to manage that agent. At least one must stay enabled.",
       "acp-title": "ACP (experimental)",
-      "acp-hint": "Runs agents over the Agent Client Protocol, so Navide draws the conversation instead of the CLI's own screen. Adds “Claude Code (ACP)” to the ＋ menu, which needs the Claude Code ACP adapter (installed on first use). Experimental. The agent asks for permissions in its pane, has no Navide MCP tools yet, and an ACP pane is not restored after a restart.",
+      "acp-hint": "Runs agents over the Agent Client Protocol, so Navide draws the conversation instead of the CLI's own screen. Adds “Claude Code (ACP)” to the ＋ menu, which needs the Claude Code ACP adapter (installed on first use). Experimental. The agent asks for permissions in its pane, can’t use Navide tools, and an ACP pane is not restored after a restart.",
       "acp-toggle": "Offer ACP agents in the ＋ menu",
       "drag-hint": "Drag to reorder",
       "search": "Find an agent…",
@@ -7707,6 +7758,11 @@
       "command-placeholder": "Leave empty to use the default",
       "command-shadows-model": "A launch command means you are writing the whole line, so Navide stops adding to it: the model and effort above, the permission-bypass flag and any per-pane argument are all left off. Clear this field to get them back.",
       "command-shadows-resume": "It also applies to a FRESH pane only. Rebuilding a pane, or restoring one after a restart, has to rebuild the resume command from the vendor's own syntax — so those panes launch on the default command, not this one. Navide cannot merge the two: it has no way to know where an id belongs inside a line you wrote.",
+      "effective-label": "Runs as",
+      "effective-copy": "Copy",
+      "effective-copied": "Copied",
+      "effective-hint": "The bypass flag follows {permission} below. A launch command typed above replaces this line.",
+      "effective-hint-custom": "Your launch command, run exactly as written.",
       "env-title": "Environment variables",
       "env-col-name": "Variable",
       "env-col-value": "Value",
@@ -7716,7 +7772,7 @@
       "env-value-placeholder": "Value",
       "env-reserved-chip": "Not passed through",
       "env-reserved-warn": "Navide manages this variable itself, so a value set here never reaches the CLI. You can still save it — it starts working the day Navide stops managing it.",
-      "reserved-note": "Variables Navide manages itself and will not pass through: {list}",
+      "reserved-summary": "{n} variables Navide manages itself, not passed to the CLI",
       "restart-note": "All of this is fixed into a pane when it starts. Changing anything here affects panes spawned afterwards; a pane already running keeps what it started with until it is rebuilt or restored."
     },
     "cliPermission": {
@@ -8119,15 +8175,26 @@
       "all-off-restart": "A pane already running keeps the channel it started with until it is restarted."
     },
     "scheduler": {
-      "hint": "How many times scheduled jobs run each day. The defaults are what Navide has always used.",
+      "hint": "How often scheduled jobs run, and how far apart.",
       "per-job": "Runs a day per job",
       "per-job-hint": "For jobs that don't set their own daily count.",
       "agent-job": "Runs a day per agent job",
       "agent-job-hint": "The most one job created by an agent runs in a day.",
-      "agent-total": "Runs a day across agent jobs",
-      "agent-total-hint": "All jobs created by agents, added together. A run whose target CLI is out of quota is still skipped.",
+      "agent-min-every": "Shortest interval for agent jobs",
+      "agent-min-every-hint": "A job created by an agent repeats no more often than this.",
+      "max-every": "Longest interval",
+      "max-every-hint": "The longest a repeating job may wait between runs.",
       "no-cap": "No cap",
+      "unit-minutes": "minutes",
+      "unit-days": "days",
       "save-failed": "Couldn't save the scheduler setting"
+    },
+    "message-log": {
+      "retention": "Keep messages for",
+      "retention-hint": "Messages between panes older than this are deleted.",
+      "unit-days": "days",
+      "keep-all": "Keep all",
+      "save-failed": "Couldn't save the message log setting"
     },
     "localAccounts": {
       "notice": "These are the accounts and keys Navide keeps on this computer. Keys stay in this computer's keychain or encrypted files and are never uploaded to Navide Cloud. This page shows names and states only, never a key.",
@@ -8179,6 +8246,19 @@
         "file": "Owner-only file · not in the cloud",
         "safeStorage": "Encrypted file · not in the cloud"
       }
+    },
+    "pipelineLimits": {
+      "max-loops": "Most send-backs per loop",
+      "max-loops-hint": "How many times one send-back link may repeat in a run.",
+      "max-tries": "Most tries per step",
+      "max-tries-hint": "How many tries in all a failed step may get.",
+      "max-depth": "Deepest sub-pipeline nesting",
+      "max-depth-hint": "How many pipelines may run one inside another.",
+      "max-wait": "Longest wait between tries",
+      "max-wait-hint": "The longest a step may wait before trying again.",
+      "no-cap": "No limit",
+      "unit-minutes": "minutes",
+      "save-failed": "Couldn't save the pipeline setting"
     }
   },
   "label": {
@@ -8472,7 +8552,6 @@
     "grid-toolbar": "Grid layout",
     "grid-custom-columns": "Custom columns",
     "grid-custom-rows": "Custom rows",
-    "titlebar-settings": "Settings ({key})",
     "drag-reorder": "Drag to reorder or click to focus",
     "docked-in-sidebar": "Docked in sidebar",
     "stage-manager-tooltip": "Stage manager — controls flow and decides ---STAGE-DONE---",
@@ -8538,7 +8617,9 @@
     "all-stages-finished": "All {count} stages finished successfully",
     "region-switching": "Switching {title} to {version}…",
     "region-unavailable": "{title} unavailable",
-    "view-mode-persona": "Persona — each pane is a person in an office; their pose shows what it is doing"
+    "view-mode-persona": "Persona — each pane is a person in an office; their pose shows what it is doing",
+    "plugin-backend-crash-loop": "The Navide plugin “{name}” keeps crashing. Navide keeps restarting it.",
+    "all-types": "all types"
   },
   "layout": {
     "expand": "Expand Panel",
@@ -8790,7 +8871,7 @@
         "folder-login-takeover-unrecorded": "The move to the other subscription account could not be recorded, so nothing moved.",
         "folder-login-takeover-failed": "The move to the other subscription account failed. Nothing moved. It still counts toward the automatic switch limit.",
         "no-candidate": "No account to switch to. Sign in to another account or wait for the reset.",
-        "auto_budget_exhausted": "Automatic switch limit reached. Switch manually or wait for the window to pass.",
+        "auto_budget_exhausted": "Automatic switches are at least 10 minutes apart. Switch manually or try again in a few minutes.",
         "chained-exhaustion": "{target} ran out as well. Nothing else was tried.",
         "pane-unowned": "A pane in this switch belongs to no open window.",
         "pane-no-session": "A pane has no session to resume, so nothing was switched.",
@@ -8888,7 +8969,11 @@
       "confirm-new-conversation-body": "{agent} cannot resume its conversation on another account. Switching to {target} keeps this pane as it is (on the old account, not resumed) and opens a new conversation on {target}. Credentials change only if you confirm.",
       "confirm-new-conversation-confirm": "Keep This Pane and Open a New Conversation",
       "confirm-new-conversation-cancel": "Cancel, Keep the Current Account"
-    }
+    },
+    "webhook-paused": "Webhook \"{name}\" was paused",
+    "webhook-paused-note": "It got {count} or more requests within a minute. Check where they come from, then turn it back on in Settings → Webhooks.",
+    "pipeline-stalled": "Pipeline \"{name}\" was paused",
+    "pipeline-stalled-note": "\"{step}\" kept getting the same result without progress. Sort it out, then press Resume."
   },
   "clock": {
     "title": "Time",
@@ -9186,8 +9271,6 @@
     "input-lost": "Typing did not reach the command: {error}. Anything typed since (e.g. a password) was not received.",
     "quiet": "Nothing printed for {seconds}s. Some installers download for minutes without output, so it is probably still working. If it stays stuck, cancel it and run the command above in your own terminal.",
     "running": "Running — if it asks for a password or a confirmation, type it here.",
-    "exited-ok": "Finished (exit code 0).",
-    "exited-fail": "Failed with exit code {code}. The output above says why.",
     "signal": "Stopped by {signal}.",
     "cancelled": "Cancelled.",
     "lost": "The connection to the backend was lost, so the command was stopped.",
@@ -9195,7 +9278,25 @@
     "close": "Close Output",
     "fallback-title": "The built-in terminal could not start",
     "fallback-desc": "Run the command in an external Terminal window instead, then re-detect.",
-    "open-in-terminal": "Open in Terminal"
+    "open-in-terminal": "Open in Terminal",
+    "checking": "Checking the result…",
+    "installed": "Installed. Ready to use in a pane.",
+    "undetected": "The command finished, but {label} is still not detected.",
+    "done": "Finished.",
+    "install-failed": "Installation did not finish",
+    "failed": "The command did not finish",
+    "detail-version": "Version {version}",
+    "detail-took": "Took {duration}",
+    "detail-code": "Exit code {code}",
+    "step-run": "Run the install command",
+    "step-detect": "Re-detect",
+    "step-version": "Found version",
+    "step-no-version": "{label} not found",
+    "show-output": "Show full output ({count} line) | Show full output ({count} lines)",
+    "hide-output": "Hide output",
+    "retry": "Retry",
+    "copy-error": "Copy error",
+    "copied": "Copied"
   },
   "cli-install": {
     "kicker": "Guided install",
@@ -9527,7 +9628,7 @@
     "settings-refresh-minutes": "{n} min",
     "settings-hint": "Shows quota for 11 CLI providers, read-only, from each provider’s usage API (for Claude, from its built-in /usage panel).",
     "failover-title": "Account switch when quota runs out",
-    "failover-hint": "What Navide does when a CLI account runs out of quota: nothing, list accounts to switch to (default), or switch automatically, at most 3 times per 5 hours per CLI.",
+    "failover-hint": "What Navide does when a CLI account runs out of quota: nothing, list accounts to switch to (default), or switch automatically, at least 10 minutes apart.",
     "failover-loop-title": "Resume a loop right after switching when quota runs out",
     "failover-loop-hint": "When a looping pane runs out of quota, switches to an account with quota and continues right away; requires \"Switch automatically\".",
     "follow-switch-title": "Move pinned panes along when switching Claude accounts",
@@ -9540,7 +9641,6 @@
     "auto-switch-off-only": "Nothing happens; you switch by hand.",
     "auto-switch-next": "Next: {name}",
     "auto-switch-next-none": "No other account has quota right now",
-    "auto-switch-left": "{n} automatic switches left in 5 hours",
     "auto-switch-block-hint": "What Navide does when an account's quota runs out. The same setting as \"Account switch when quota runs out\" on General; change it in either place.",
     "auto-switch-next-headroom": "Next: {name} ({pct}% left)",
     "auto-switch-order": "Order: the account with a current reading and the most quota left first",
@@ -9651,7 +9751,13 @@
     "installed-not-detected": "The command finished, but {label} is still not detected. It may need a new shell session, or it landed outside PATH.",
     "installed-still-outdated": "The install finished, but the {label} found on PATH is still the old {version}. The new one may sit behind the system copy — move its directory ahead on PATH, then re-detect. A corrected PATH order takes effect on re-detect, no restart needed.",
     "installed-still-outdated-python": "The install finished, but the {label} found on PATH is still the old {version}. Fix it either way, then re-detect: run brew link --overwrite python{'@'}3.x (with the version you installed), or add eval \"$(/opt/homebrew/bin/brew shellenv)\" to ~/.zprofile so Homebrew comes before the system copy.",
-    "custom-model-placeholder": "e.g. codellama:7b, gemma3:4b"
+    "custom-model-placeholder": "e.g. codellama:7b, gemma3:4b",
+    "detected-title": "Detected ({count}) · ready to use",
+    "available-title": "Available to install ({count})",
+    "search-placeholder": "Search agents…",
+    "search-empty": "No agent matches “{query}”.",
+    "show-all": "Show all ({count})",
+    "installed-tag": "Installed"
   },
   "executions": {
     "last-scan": "Last scan {time}",
@@ -9807,6 +9913,7 @@
     "weekly-at": "Every {days} at {time}",
     "day-separator": ", ",
     "once-at": "Once: {time}",
+    "until": "Ends {time}",
     "once-done": "Done (ran once)",
     "skip": {
       "no_window": "Skipped: no window",
@@ -9816,6 +9923,8 @@
       "missed": "Skipped: missed slot",
       "interrupted": "Skipped: interrupted",
       "budget_global": "Skipped: agents' daily total used up",
+      "runaway": "Held: started far more often than scheduled; resumes on its own shortly",
+      "ended": "Ended: its end time has passed",
       "deferred_resource": "Deferred: memory is critical, runs once it recovers",
       "expired": "Expired: agent job not renewed in 7 days",
       "unknown": "Skipped",
@@ -9865,10 +9974,15 @@
       "next-preview": "Next run: {time} ({schedule})",
       "err-name": "Enter a name",
       "err-every": "Enter a whole number of minutes from 1 to {max}",
+      "err-every-no-max": "Enter a whole number of minutes, 1 or more",
       "err-time": "Time must be HH:MM",
       "err-tz": "Invalid time zone (use an IANA name such as Asia/Taipei)",
       "err-days": "Pick at least one day",
       "err-once": "Pick a date and time in the future",
+      "err-until": "Pick a date and time in the future",
+      "until": "End time",
+      "until-clear": "Clear",
+      "until-hint": "The job turns itself off at this time and stays in the list. Leave empty to keep it running.",
       "err-workspace": "Choose a workspace",
       "err-target": "Choose a target pane",
       "err-text": "Enter an instruction",
@@ -9888,15 +10002,11 @@
       "gone": "Creator closed",
       "gone-title": "The pane that created this job is closed; agents can only read it now, and it is yours to manage",
       "adopt": "Make It Mine",
-      "expires-in": "Expires in {n} d",
-      "expires-title": "An agent's periodic job disables itself 7 days after it was last saved or enabled",
-      "keep": "Keep",
       "updated-by": "Last changed by {name}"
     },
     "limit": {
-      "meter": "Agent jobs enabled {n}/{max} · runs today {runs}/{runsMax}",
-      "enabled-full": "Agents have reached the enabled-job limit ({n}/{max}) and cannot add or enable more; your own jobs are not affected",
-      "runs-full": "Agent jobs have used today's runs ({runs}/{max}); their remaining slots are skipped until tomorrow"
+      "meter": "Agent jobs enabled {n}",
+      "create-burst": "{name} created {n} jobs within 10 minutes ({time})"
     }
   },
   "turn-stats": {
@@ -10076,6 +10186,10 @@
   },
   "resource": {
     "title": "Resource Manager",
+    "disk-low-title": "Low disk space",
+    "disk-low-body": "The disk holding {path} has only {free} free (of {total}). Clear out files you no longer need.",
+    "disk-low-growth": "Folders in the temp folder that grew the most recently:\n{folders}",
+    "disk-low-settings": "Open settings",
     "statusbar-title": "CLI resources",
     "close": "Close",
     "cpu": "CPU",
@@ -10316,6 +10430,12 @@
     "shareOpenNotify": {
       "title": "Share link opened notices",
       "desc": "When a new device opens a share link made on this computer, tell the bound chats (the link's URL is never sent). Requires Navide Cloud."
+    },
+    "chatRate": {
+      "title": "Messages per minute",
+      "desc": "How many messages one chat member may send into one pane per minute. The same message sent over and over in a short time is paused automatically.",
+      "no-cap": "No limit",
+      "save-failed": "Could not save the setting"
     },
     "nav": "Channels",
     "platform": {
@@ -10936,7 +11056,9 @@
       "subpipeline-links": "Sub-pipelines would call each other in a loop, or call a pipeline that no longer exists.",
       "no-graph": "The pipeline has not loaded yet. Try again in a moment.",
       "other": "That change would break the pipeline.",
-      "other-at": "That change would break the pipeline at {label}."
+      "other-at": "That change would break the pipeline at {label}.",
+      "max-loops-no-max": "The send-back link from {label} needs a whole number of repeats, 1 or more.",
+      "retry-config-no-max": "Retry settings on {label} are out of range: at least 1 try, and a wait of 0 ms or more."
     },
     "gate": {
       "confirm-title": "End the run?",
@@ -10944,7 +11066,8 @@
       "confirm-exhausted": "{name} has already sent work back as many times as its link allows, so sending it back again ends the run as failed. The panes stay open.",
       "confirm-button": "End the Run",
       "rejected-failed": "{name} was sent back and the run ended as failed.",
-      "ends-run-hint": "Sending back here ends the run."
+      "ends-run-hint": "Sending back here ends the run.",
+      "stalled": "Pipeline \"{name}\" paused: \"{step}\" keeps getting the same result without progress. Sort it out, then press Resume."
     }
   },
   "pipelineEditor": {
@@ -11057,7 +11180,7 @@
       "retry-node-help": "Run this failed step again: the run resumes at it, or restarts from it when later steps already ran",
       "retry-node": "Retry This Step",
       "retry-wait": "Wait before each retry (seconds)",
-      "retry-help": "A failed try (its task never reached the agent, or the agent reported a failure) runs again on the same step, up to {max} tries in all.",
+      "retry-help": "A failed try (its task never reached the agent, or the agent reported a failure) runs again on the same step, up to the number of tries set here.",
       "retry-tries": "Tries in all",
       "retry-title": "Retry on failure",
       "aria": "Settings for {name}",
@@ -12562,7 +12685,7 @@
     "perDay": "per day",
     "minutes": "min wait",
     "minutesUnit": "minutes",
-    "rate": "{minute}/min · {day}/day",
+    "rate": "{minute} · {day}",
     "enable": "Enable {name}",
     "state": {
       "off": "Off",
@@ -12618,7 +12741,7 @@
       "KEY_UNAVAILABLE": "The system's key store could not be reached. Unlock it and try again.",
       "UNATTENDED_UNSUPPORTED": "Not available on Windows yet.",
       "NOT_FOUND": "This trigger no longer exists.",
-      "BAD_REQUEST": "Check the values. Limits go up to 60 per minute and 500 per day, and the wait from 5 to 240 minutes.",
+      "BAD_REQUEST": "Check the values. The wait goes from 5 to 240 minutes.",
       "generic": "That did not work. Try again."
     },
     "outcome": {
@@ -12650,7 +12773,9 @@
       "form-invalid": "Form sent with invalid values",
       "form-public": "Form made public",
       "bad-csrf": "Form sent without a valid token",
-      "cross-site": "Form sent from another site"
+      "cross-site": "Form sent from another site",
+      "burst-paused": "Too many requests in a minute, trigger paused",
+      "paused": "Paused"
     },
     "rotateForm": "Replace address",
     "fieldType": {
@@ -12661,7 +12786,12 @@
       "date": "Date",
       "select": "List",
       "checkbox": "Checkbox"
-    }
+    },
+    "rateMinute": "{n}/min",
+    "rateDay": "{n}/day",
+    "noMinuteLimit": "No per-minute limit",
+    "noDayLimit": "No daily limit",
+    "noLimit": "No limit"
   },
   "token-views": {
     "by-model": "By model",
@@ -12751,7 +12881,9 @@
       "closed": "closed",
       "color": "Colour",
       "command": "Launch command",
-      "empty": "No agents yet. Add one from the Agents block of the ＋ menu.",
+      "empty": "Install Hermes Agent or OpenClaw, then add one from the Agents block of the ＋ menu. It shows up here.",
+      "empty-title": "No long-lived agents yet",
+      "empty-action": "Install from CLI Agents",
       "flags": "Model and flags",
       "flags-note": "Environment variables and the permission switch are shared with the CLI Agents page. The agent keeps its own keys.",
       "go-channels": "Open Settings → Channels",
@@ -12824,7 +12956,8 @@
       "estimate-budget": "Worst case: US$ {total} in total at the cap.",
       "starting": "Starting…",
       "go": "Start comparison",
-      "failed": "The comparison could not be started."
+      "failed": "The comparison could not be started.",
+      "models-min": "Models (at least {min})"
     },
     "kickoff": {
       "check": "When you are done, run `{cmd}` and report whether it passes."
@@ -13038,7 +13171,8 @@
         "new-pane": "A new pane (or one you pick) starts from the question and this answer.",
         "plan": "A draft plan holding the question and this answer, in this workspace's plans.",
         "code-arena": "Opens the model arena with the question and this answer as the task."
-      }
+      },
+      "answerers-min": "Answerers (at least {min})"
     }
   },
   "remoteDevcontainer": {
@@ -13476,7 +13610,8 @@
     "quiet": "Quiet",
     "usage": {
       "label": "Usage {pct}%",
-      "title": "{used} of {total} tokens used this hour"
+      "title": "{used} of {total} tokens used this hour",
+      "title-unlimited": "{used} tokens used this hour, no budget limit"
     },
     "segment": {
       "tag": "Moderating",
@@ -13492,7 +13627,8 @@
       "lines": "{count} messages",
       "conclusion": "Conclusion",
       "save-plan": "Save as plan",
-      "saved": "Saved as plan: {path} (open it in the Plan view)"
+      "saved": "Saved as plan: {path} (open it in the Plan view)",
+      "round-open": "Round {round}"
     },
     "panel": {
       "members": "{count} members",
@@ -13549,5 +13685,82 @@
       "cancel": "Cancel",
       "submit": "Create"
     }
+  },
+  "limitField": {
+    "auto": "Auto",
+    "number": "Set a number",
+    "unlimited": "No limit",
+    "auto-hint": "Auto (currently about {n})"
+  },
+  "explorer": {
+    "load-more": "Load more ({n} left)",
+    "loading-more": "Loading"
+  },
+  "iconTip": {
+    "rebuild": "Rebuild (resume conversation)",
+    "rebuild-desc": "Restarts this pane on the same conversation to clear a garbled screen. Interrupts the current turn.",
+    "view-mode": {
+      "grid": "Grid",
+      "sidebar": "Sidebar",
+      "spotlight": "Spotlight",
+      "fullscreen": "Fullscreen",
+      "persona": "Persona"
+    },
+    "view-mode-desc": {
+      "grid": "Show all panes",
+      "sidebar": "Show the selected pane with the Active agents list",
+      "spotlight": "Show the selected pane with thumbnails",
+      "fullscreen": "Fill the workspace with the selected pane",
+      "persona": "Each pane is a person in an office; their pose shows what it is doing"
+    }
+  },
+  "nameCheck": {
+    "empty": "The name can’t be blank",
+    "pane-taken": "“{name}” is already another pane’s name in this workspace",
+    "pane-hint": "Other panes and commanders send messages to this pane by this name",
+    "separator": "Names can’t contain slashes",
+    "file-taken": "This folder already has “{name}”",
+    "file-new-hint": "Will be created in “{folder}”",
+    "file-rename-hint": "Only the name changes; the item stays where it is"
+  },
+  "paneMenu": {
+    "why": {
+      "not-running": "Nothing is running right now",
+      "no-role": "This pane has no role",
+      "no-address": "This pane can’t receive messages",
+      "pick-other-pane": "First click the other pane you are typing in",
+      "no-schedules": "No schedules to pause",
+      "no-memory": "No memory folder yet",
+      "no-identity": "This pane has no Agent settings",
+      "reclaim-not-open": "This pane isn’t open yet",
+      "reclaim-no-resume": "No conversation to resume yet",
+      "reclaim-untouched": "Not used yet",
+      "reclaim-draft": "The input box has unsent text",
+      "reclaim-queued": "Messages are waiting to be delivered",
+      "reclaim-watched": "Another pane or pipeline is waiting on it",
+      "reclaim-busy": "Still working; it can be reclaimed once idle",
+      "reclaim-none": "None of the selected panes can be reclaimed now",
+      "workspace-reclaim-none": "No idle panes to reclaim"
+    }
+  },
+  "settings-agent": {
+    "an-agent": "An agent",
+    "changed": "{caller} changed “{setting}” from {from} to {to}",
+    "undone": "Change undone",
+    "undo-failed": "Couldn't undo the change: {error}",
+    "title": "Change a setting?",
+    "body": "{caller} filled in this change. Nothing changes until you confirm it.",
+    "setting": "Setting",
+    "current": "Now",
+    "proposed": "Change to",
+    "reason": "Reason",
+    "filled-by-agent": "Filled in by an agent",
+    "confirm": "Change it",
+    "decline": "Keep as is",
+    "decide-failed": "Couldn't apply the change: {error}",
+    "no-limit": "No limit",
+    "on": "On",
+    "off": "Off",
+    "auto": "Auto"
   }
 }

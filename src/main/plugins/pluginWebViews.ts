@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { closeSync, constants, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, statSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, isAbsolute, join, parse, relative, sep } from 'node:path'
+import { MB } from '../../shared/limitSettings'
+import { pluginLimits } from './pluginLimitSettings'
 import {
   isAllowedWebUrl,
   type WebViewUpload,
@@ -107,6 +109,28 @@ export interface PluginWebViewDeps {
   onChanged(pluginId: string, views: WebViewInfo[]): void
   /** Diagnostic lines for the main log. */
   log?(line: string): void
+  /** The user's limits (default: the settings, see webViewLimits). */
+  limits?(): WebViewLimits
+}
+
+/** How many views a plugin may hold and show, and what an upload may carry,
+ *  from Settings → General → Resource limits (plan_054cc6 B12); null is no
+ *  limit. The view counts default to "auto", sized from physical memory. */
+export interface WebViewLimits {
+  viewsPerPlugin: number | null
+  attachedViews: number | null
+  uploadFiles: number | null
+  uploadBytes: number | null
+}
+
+export function webViewLimits(): WebViewLimits {
+  const limits = pluginLimits()
+  return {
+    viewsPerPlugin: limits.webViewsPerPlugin,
+    attachedViews: limits.webViewsAttached,
+    uploadFiles: limits.uploadFiles,
+    uploadBytes: limits.uploadTotalMb === null ? null : limits.uploadTotalMb * MB,
+  }
 }
 
 export const DEFAULT_CAPTURE_WIDTH = 480
@@ -135,14 +159,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIM
 }
 const MAX_CDP_ERROR_MESSAGE = 500
 const PLUGIN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
-/** Live views per plugin; `create` and popups past it are LIMIT_REACHED. */
-export const MAX_VIEWS_PER_PLUGIN = 32
-/** Views one plugin may have attached at once (a 3×3 grid of Spaces). */
-export const MAX_ATTACHED_VIEWS = 9
 const MAX_DIALOG_TEXT = 500
-const MAX_UPLOAD_FILES = 16
-/** Each uploaded file is copied before the page gets it; this bounds a copy. */
-const MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+/** Bytes copied per read while staging an upload. */
+const UPLOAD_COPY_CHUNK_BYTES = 1024 * 1024
 const DIALOG_TYPES: readonly string[] = ['alert', 'confirm', 'prompt', 'beforeunload']
 
 /** The only CDP methods the plugin may send: exactly what the Navide Browser
@@ -223,6 +242,8 @@ interface WebViewEntry {
   uploadDir: string | null
   /** Disclosed in the view info: what the agent uploaded, and where to. */
   uploads: WebViewUpload[]
+  /** Last time anyone used the view (created, shown, driven, typed into). */
+  usedAt: number
 }
 
 export class PluginWebViewRegistry {
@@ -231,6 +252,34 @@ export class PluginWebViewRegistry {
   private readonly pendingChanges = new Set<string>()
 
   constructor(private readonly deps: PluginWebViewDeps) {}
+
+  private limits(): WebViewLimits {
+    return this.deps.limits ? this.deps.limits() : webViewLimits()
+  }
+
+  private now(): number {
+    return Date.now()
+  }
+
+  /** Memory pressure (the memory auto-reclaim): close views nobody has used
+   *  for `idleMs` and nothing shows - detached, no agent driving them, no
+   *  dialog open. Returns how many were closed. Creating views is never
+   *  refused for memory; this is how the load goes down instead. */
+  reclaimIdle(idleMs: number): number {
+    const cutoff = this.now() - idleMs
+    const plugins = new Set<string>()
+    let closed = 0
+    for (const entry of [...this.views.values()]) {
+      if (entry.host || entry.state === 'running' || entry.state === 'need-action') continue
+      if (entry.dialog || entry.agentInput > 0 || entry.usedAt > cutoff) continue
+      this.destroyEntry(entry)
+      plugins.add(entry.pluginId)
+      closed++
+    }
+    for (const pluginId of plugins) this.changed(pluginId)
+    if (closed > 0) this.deps.log?.(`[plugin-web] closed ${closed} idle view(s) under memory pressure`)
+    return closed
+  }
 
   /** With `caller` (the bridge), another pane's views are left out. */
   list(pluginId: string, caller?: WebAgentCaller): WebViewInfo[] {
@@ -259,7 +308,8 @@ export class PluginWebViewRegistry {
   ): { viewId: string } {
     const partition = webPartitionFor(pluginId)
     if (request.url !== undefined && !isAllowedWebUrl(request.url)) throw new WebViewError('INVALID_ARGUMENT')
-    if (this.countViews(pluginId, false) >= MAX_VIEWS_PER_PLUGIN) throw new WebViewError('LIMIT_REACHED')
+    const most = this.limits().viewsPerPlugin
+    if (most !== null && this.countViews(pluginId, false) >= most) throw new WebViewError('LIMIT_REACHED')
     this.guardSession(partition)
     // An agent's view runs in the background, never attached: it must not be
     // throttled while nobody watches it.
@@ -285,6 +335,7 @@ export class PluginWebViewRegistry {
       dialogListener: false,
       uploadDir: null,
       uploads: [],
+      usedAt: this.now(),
     }
     this.views.set(entry.viewId, entry)
     this.wireGuest(entry)
@@ -296,10 +347,12 @@ export class PluginWebViewRegistry {
   }
 
   /** Stack the view on the caller's plugin view at its own rect; several
-   *  views may be attached at once, up to MAX_ATTACHED_VIEWS per plugin. */
+   *  views may be attached at once, up to the user's limit per plugin. */
   attach(pluginId: string, viewId: string, rect: WebViewRect, host: WebHostSurface): void {
     const entry = this.entry(pluginId, viewId)
-    if (!entry.host && this.countViews(pluginId, true) >= MAX_ATTACHED_VIEWS) throw new WebViewError('LIMIT_REACHED')
+    const most = this.limits().attachedViews
+    if (!entry.host && most !== null && this.countViews(pluginId, true) >= most) throw new WebViewError('LIMIT_REACHED')
+    entry.usedAt = this.now()
     if (entry.host && entry.host.key !== host.key) this.detachEntry(entry)
     if (!entry.host) {
       host.addChildView(entry.view)
@@ -339,6 +392,7 @@ export class PluginWebViewRegistry {
   navigate(pluginId: string, request: { viewId: string; url?: string; action?: 'back' | 'forward' | 'reload' | 'stop' }): void {
     const entry = this.entry(pluginId, request.viewId)
     if (request.url !== undefined && !isAllowedWebUrl(request.url)) throw new WebViewError('INVALID_ARGUMENT')
+    entry.usedAt = this.now()
     this.takeOver(entry, 'manual_takeover')
     const contents = entry.view.webContents
     if (request.url !== undefined) void contents.loadURL(request.url).catch(() => undefined)
@@ -414,6 +468,7 @@ export class PluginWebViewRegistry {
   ): Promise<unknown> {
     const entry = this.entry(pluginId, viewId, caller)
     this.assertAgentInControl(entry)
+    entry.usedAt = this.now()
     if (!CDP_ALLOWED_METHODS.has(method)) throw new WebViewError('CAPABILITY_DENIED')
     if (method === 'Page.navigate' && !isAllowedWebUrl(params?.url)) throw new WebViewError('INVALID_ARGUMENT')
     let uploaded: WebViewUpload[] | null = null
@@ -686,11 +741,13 @@ export class PluginWebViewRegistry {
     files: unknown,
     caller: WebAgentCaller | undefined,
   ): { copies: string[]; records: WebViewUpload[] } {
-    const checked = workspaceFiles(files, caller)
+    const limits = this.limits()
+    const checked = workspaceFiles(files, caller, limits.uploadFiles)
     const root = realpathSync(caller!.workspace as string)
     entry.uploadDir ??= mkdtempSync(join(tmpdir(), 'navide-web-upload-'))
     const batch = mkdtempSync(join(entry.uploadDir, 'u-'))
-    const copies = checked.map((file, index) => copyChecked(file, join(batch, String(index)), caller!.workspace as string))
+    const budget = { left: limits.uploadBytes }
+    const copies = checked.map((file, index) => copyChecked(file, join(batch, String(index)), caller!.workspace as string, budget))
     const at = new Date().toISOString()
     const origin = pageOrigin(entry.view.webContents)
     const records = checked.map((file): WebViewUpload => ({
@@ -828,20 +885,21 @@ export class PluginWebViewRegistry {
   }
 
   private userInput(entry: WebViewEntry): void {
+    entry.usedAt = this.now()
     if (entry.agentInput > 0 || entry.owner !== 'agent' || entry.control === 'user') return
     this.takeOver(entry, 'manual_takeover')
     this.changed(entry.pluginId)
   }
 }
 
-/** `DOM.setFileInputFiles` files: 1 to MAX_UPLOAD_FILES absolute paths, each
+/** `DOM.setFileInputFiles` files: 1 to `maxFiles` (null: any number) absolute paths, each
  *  (symlinks resolved) a regular file strictly inside the calling pane's
  *  workspace (also resolved). Returns the resolved paths, so what the page
  *  gets is what was checked; anything else is CAPABILITY_DENIED. */
-function workspaceFiles(files: unknown, caller: WebAgentCaller | undefined): string[] {
+function workspaceFiles(files: unknown, caller: WebAgentCaller | undefined, maxFiles: number | null): string[] {
   const deny = (): never => { throw new WebViewError('CAPABILITY_DENIED') }
   if (!caller || typeof caller.workspace !== 'string' || !isAbsolute(caller.workspace)) deny()
-  if (!Array.isArray(files) || files.length === 0 || files.length > MAX_UPLOAD_FILES) deny()
+  if (!Array.isArray(files) || files.length === 0 || (maxFiles !== null && files.length > maxFiles)) deny()
   let root: string
   try {
     root = realpathSync(caller!.workspace as string)
@@ -867,9 +925,10 @@ function workspaceFiles(files: unknown, caller: WebAgentCaller | undefined): str
 
 /** Copy one checked file into `directory` (created owner-only) under its own
  *  name. The source is opened without following a final link, must still be a
- *  regular file of at most MAX_UPLOAD_BYTES, and must still be the file its
- *  resolved path inside the workspace names; otherwise CAPABILITY_DENIED. */
-function copyChecked(file: string, directory: string, workspace: string): string {
+ *  regular file that fits what is left of the upload's byte budget (null: no
+ *  limit), and must still be the file its resolved path inside the workspace
+ *  names; otherwise CAPABILITY_DENIED. Copied in chunks, never whole in memory. */
+function copyChecked(file: string, directory: string, workspace: string, budget: { left: number | null }): string {
   const deny = (): never => { throw new WebViewError('CAPABILITY_DENIED') }
   let fd: number
   try {
@@ -879,16 +938,32 @@ function copyChecked(file: string, directory: string, workspace: string): string
   }
   try {
     const opened = fstatSync(fd)
-    if (!opened.isFile() || opened.size > MAX_UPLOAD_BYTES) deny()
+    if (!opened.isFile() || (budget.left !== null && opened.size > budget.left)) deny()
     // The descriptor must be the file the workspace check approved.
-    const [again] = workspaceFiles([file], { paneId: null, workspace })
+    const [again] = workspaceFiles([file], { paneId: null, workspace }, 1)
     const named = statSync(again)
     if (named.dev !== opened.dev || named.ino !== opened.ino) deny()
-    const data = readFileSync(fd)
-    if (data.length > MAX_UPLOAD_BYTES) deny()
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     const copy = join(directory, basename(file))
-    writeFileSync(copy, data, { mode: 0o600, flag: 'wx' })
+    const out = openSync(copy, 'wx', 0o600)
+    let complete = false
+    try {
+      const chunk = Buffer.alloc(UPLOAD_COPY_CHUNK_BYTES)
+      for (;;) {
+        const read = readSync(fd, chunk, 0, chunk.length, null)
+        if (read === 0) break
+        // A file that grew past the budget after the check is refused too.
+        if (budget.left !== null) {
+          if (read > budget.left) deny()
+          budget.left -= read
+        }
+        writeSync(out, chunk, 0, read)
+      }
+      complete = true
+    } finally {
+      closeSync(out)
+      if (!complete) rmSync(copy, { force: true })
+    }
     return copy
   } finally {
     closeSync(fd)

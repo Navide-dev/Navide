@@ -142,24 +142,27 @@ def test_session_meta_cwd_picked_up(fake_codex_session: Path) -> None:
     assert events[0].cwd == "/home/x/work"
 
 
-def test_project_dirs_scan_pane_sessions_but_watch_stable_parent(
+def test_project_dirs_scan_pane_sessions_but_watch_only_the_shared_tree(
     tmp_path: Path,
     set_home,
 ) -> None:
+    """#983: a recursive watch on all of ~/.codex-panes covered every pane
+    home ever made (sqlite WALs, tmp/, shell_snapshots/) and overflowed
+    inotify. Pane sessions are scanned, and watched per live pane only."""
     fake_home = tmp_path / "home"
     set_home(fake_home)
     default_sessions = fake_home / ".codex" / "sessions"
-    pane_sessions = fake_home / ".codex-panes" / "pane-1" / "sessions"
     default_sessions.mkdir(parents=True)
-    pane_sessions.mkdir(parents=True)
+    homes = [fake_home / ".codex-panes" / f"pane-{i}" for i in range(300)]
+    for home in homes:
+        (home / "sessions").mkdir(parents=True)
+        (home / "tmp").mkdir()
+        (home / "state_5.sqlite-wal").write_text("")
 
     reader = CodexLogReader()
 
-    assert default_sessions in reader.project_dirs()
-    assert pane_sessions in reader.project_dirs()
-    assert default_sessions in reader.watch_dirs()
-    assert fake_home / ".codex-panes" in reader.watch_dirs()
-    assert pane_sessions not in reader.watch_dirs()
+    assert homes[0] / "sessions" in reader.project_dirs()
+    assert reader.watch_dirs() == [default_sessions]
 
 
 def test_project_dirs_scan_the_default_tree_once_across_symlinked_pane_homes(

@@ -10,7 +10,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref, type Component } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import type { useBackend } from '../../composables/useBackend'
-import type { SchedulerJob } from '../../lib/schedulerJobs'
+import { formatClock, type SchedulerJob } from '../../lib/schedulerJobs'
 
 const t = (key: string, params?: Record<string, unknown>): string =>
   params ? i18n.global.t(key, params) : i18n.global.t(key)
@@ -378,7 +378,7 @@ describe('TaskerPanel — Navide jobs', () => {
 
     await editorOf(wrapper).get('[data-freq="every"]').trigger('click')
     await editorOf(wrapper).get('[data-field="every"]').setValue(0)
-    expect(editorOf(wrapper).get('[data-error="schedule"]').text()).toBe(t('scheduler.editor.err-every', { max: 10080 }))
+    expect(editorOf(wrapper).get('[data-error="schedule"]').text()).toBe(t('scheduler.editor.err-every', { max: 366 * 24 * 60 }))
     await editorOf(wrapper).get('[data-field="every"]').setValue(15)
     expect(editorOf(wrapper).find('[data-error="schedule"]').exists()).toBe(false)
 
@@ -403,8 +403,44 @@ describe('TaskerPanel — Navide jobs', () => {
       days: [3],
       at: '09:00',
       tz: 'Asia/Taipei',
+      until_ms: null,
     })
     expect(editorOf(wrapper).get('[data-test="editor-error"]').text()).toBe('schedule.at must be HH:MM')
+  })
+
+  it('sets, shows and clears a repeating job\'s end time', async () => {
+    const until = new Date(2031, 0, 2, 18, 30).getTime()
+    wire.jobs = [job('e', { schedule: { kind: 'daily', at: '09:00', tz: 'UTC', until_ms: until } })]
+    wire.roster = [{ pane_id: PANE_A, name: '週報', workspace_path: WS, workspace_label: 'proj', agent_key: 'claude' }]
+    wrapper = await mountSection()
+    expect(row(wrapper, 'e').get('[data-test="until"]').text()).toBe(
+      t('scheduler.until', { time: new Date(until).toLocaleString() })
+    )
+    await row(wrapper, 'e').get('.sj-name').trigger('click')
+    await flushPromises()
+    const field = editorOf(wrapper).get('[data-field="until"]')
+    expect((field.element as HTMLInputElement).value).toBe('2031-01-02T18:30')
+    // Untouched: the stored end goes back as it was.
+    await editorOf(wrapper).get('[data-test="save"]').trigger('click')
+    await flushPromises()
+    expect((callsOf('scheduler.upsert')[0].payload.job as { schedule: { until_ms: unknown } }).schedule.until_ms).toBe(until)
+    // A past end is refused before sending; clearing sends null.
+    await row(wrapper, 'e').get('.sj-name').trigger('click')
+    await flushPromises()
+    await editorOf(wrapper).get('[data-field="until"]').setValue('2020-01-01T00:00')
+    await editorOf(wrapper).get('[data-test="save"]').trigger('click')
+    await flushPromises()
+    expect(editorOf(wrapper).get('[data-error="until"]').text()).toBe(t('scheduler.editor.err-until'))
+    expect(callsOf('scheduler.upsert')).toHaveLength(1)
+    await editorOf(wrapper).get('[data-test="until-clear"]').trigger('click')
+    await editorOf(wrapper).get('[data-test="save"]').trigger('click')
+    await flushPromises()
+    expect((callsOf('scheduler.upsert')[1].payload.job as { schedule: { until_ms: unknown } }).schedule.until_ms).toBeNull()
+    // A once job has no end field.
+    await wrapper.get('[data-test="add-job"]').trigger('click')
+    await flushPromises()
+    await editorOf(wrapper).get('[data-freq="once"]').trigger('click')
+    expect(editorOf(wrapper).find('[data-field="until"]').exists()).toBe(false)
   })
 
   it('creates a job that starts a pipeline: pipeline and task instead of pane and text', async () => {
@@ -506,6 +542,41 @@ describe('TaskerPanel — Navide jobs', () => {
     await flushPromises()
     const sent = callsOf('scheduler.upsert')[0].payload.job as { policy: Record<string, unknown> }
     expect(sent.policy.max_runs_per_day).toBeNull()
+  })
+
+  it('every: up to 366 days by default, the longest interval in Settings, or none', async () => {
+    wire.roster = [{ pane_id: PANE_A, name: '週報', workspace_path: WS, workspace_label: 'proj', agent_key: 'claude' }]
+    const DAY_MIN = 24 * 60
+    // Opens a new job's editor on "every", with its errors shown (a save was tried).
+    const openEvery = async (): Promise<VueWrapper> => {
+      wrapper?.unmount()
+      const w = await mountSection()
+      wrapper = w
+      await w.get('[data-test="add-job"]').trigger('click')
+      await flushPromises()
+      await editorOf(w).get('[data-freq="every"]').trigger('click')
+      await editorOf(w).get('[data-test="save"]').trigger('click')
+      await flushPromises()
+      return w
+    }
+    const every = async (w: VueWrapper, minutes: number) => {
+      await editorOf(w).get('[data-field="every"]').setValue(minutes)
+      return editorOf(w).find('[data-error="schedule"]')
+    }
+    let w = await openEvery()
+    expect((await every(w, 1)).exists()).toBe(false)
+    expect((await every(w, 366 * DAY_MIN)).exists()).toBe(false)
+    expect((await every(w, 367 * DAY_MIN)).text()).toBe(t('scheduler.editor.err-every', { max: 366 * DAY_MIN }))
+
+    wire.overrides.set('scheduler.settings.get', { ok: true, settings: { max_runs_per_day: null, max_every_ms: null } })
+    w = await openEvery()
+    expect((await every(w, 3650 * DAY_MIN)).exists()).toBe(false)
+    expect(editorOf(w).get('[data-field="every"]').attributes('max')).toBeUndefined()
+    expect((await every(w, 0)).text()).toBe(t('scheduler.editor.err-every-no-max'))
+
+    wire.overrides.set('scheduler.settings.get', { ok: true, settings: { max_runs_per_day: null, max_every_ms: 7 * 86_400_000 } })
+    w = await openEvery()
+    expect((await every(w, 8 * DAY_MIN)).text()).toBe(t('scheduler.editor.err-every', { max: 7 * DAY_MIN }))
   })
 
   it('creates a once job from a date and time, and refuses one in the past', async () => {
@@ -617,41 +688,36 @@ describe('TaskerPanel — Navide jobs', () => {
   })
 
   const AGENT = { kind: 'pane' as const, pane_id: PANE_B, pane_name: '排程功能', workspace: WS }
-  const LIMITS = { agent_enabled_total: 100, agent_enabled: 1, agent_runs_per_day: 300, agent_runs_today: 12 }
+  const LIMITS = { agent_enabled: 1, agent_create_bursts: [] }
 
-  it('labels agent jobs with their creator, expiry and last editor; the user\'s carry none', async () => {
-    const expires = Date.now() + 3 * 86_400_000 - 1000
+  it('labels agent jobs with their creator and last editor; the user\'s carry none; nothing expires', async () => {
     wire.jobs = [
       job('mine', { owner: { kind: 'user' } }),
-      job('theirs', { owner: { ...AGENT, expires_at: expires }, updated_by: AGENT }),
-      job('ext', { owner: { kind: 'external', expires_at: null }, updated_by: { kind: 'user' } }),
+      job('theirs', { owner: AGENT, updated_by: AGENT }),
+      job('ext', { owner: { kind: 'external' }, updated_by: { kind: 'user' } }),
     ]
     wire.overrides.set('scheduler.list', { ok: true, jobs: wire.jobs, now: Date.now(), limits: LIMITS })
     wrapper = await mountSection()
     expect(row(wrapper, 'mine').find('[data-test="owner"]').exists()).toBe(false)
-    expect(row(wrapper, 'mine').find('[data-test="expiry"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="expiry"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="keep"]').exists()).toBe(false)
     const theirs = row(wrapper, 'theirs')
     expect(theirs.get('[data-test="owner"]').text()).toBe(t('scheduler.owner.agent', { name: '排程功能' }))
-    expect(theirs.get('[data-test="expiry"]').text()).toContain(t('scheduler.owner.expires-in', { n: 3 }))
     expect(theirs.get('[data-test="updated-by"]').text()).toBe(
       t('scheduler.owner.updated-by', { name: '排程功能' })
     )
     const ext = row(wrapper, 'ext')
     expect(ext.get('[data-test="owner"]').text()).toBe(t('scheduler.owner.external'))
-    // Kept by the user: no expiry; changed by the user: no "last changed by".
-    expect(ext.find('[data-test="expiry"]').exists()).toBe(false)
+    // Changed by the user: no "last changed by".
     expect(ext.find('[data-test="updated-by"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="agent-meter"]').text()).toBe(
-      t('scheduler.limit.meter', { n: 2, max: 100, runs: 12, runsMax: 300 })
+      t('scheduler.limit.meter', { n: 2 })
     )
     expect(wrapper.find('[data-test^="agent-limit-"]').exists()).toBe(false)
   })
 
-  it('offers "make it mine" when the creator is gone, and "keep" on an expiring job', async () => {
-    wire.jobs = [
-      job('orphan', { owner: AGENT, owner_gone: true }),
-      job('expiring', { owner: { ...AGENT, expires_at: Date.now() + 86_400_000 } }),
-    ]
+  it('offers "make it mine" when the creator is gone', async () => {
+    wire.jobs = [job('orphan', { owner: AGENT, owner_gone: true })]
     wrapper = await mountSection()
     const orphan = row(wrapper, 'orphan')
     expect(orphan.get('[data-test="owner-gone"]').text()).toContain(t('scheduler.owner.gone'))
@@ -660,29 +726,23 @@ describe('TaskerPanel — Navide jobs', () => {
     await flushPromises()
     expect(callsOf('scheduler.adopt').map((c) => c.payload)).toEqual([{ id: 'orphan' }])
     expect(callsOf('scheduler.list').length).toBe(before + 1)
-    await row(wrapper, 'expiring').get('[data-test="keep"]').trigger('click')
-    await flushPromises()
-    expect(callsOf('scheduler.keep').map((c) => c.payload)).toEqual([{ id: 'expiring' }])
   })
 
-  it('shows the agent limit notices once agents reach them', async () => {
-    wire.jobs = Array.from({ length: 100 }, (_, i) => job(`a${i}`, { owner: AGENT }))
+  it('shows a notice when an agent created many jobs in a short time, and none past 100 enabled', async () => {
+    wire.jobs = Array.from({ length: 101 }, (_, i) => job(`a${i}`, { owner: AGENT }))
+    const at = Date.now() - 60_000
     wire.overrides.set('scheduler.list', {
       ok: true,
       jobs: wire.jobs,
       now: Date.now(),
-      limits: { ...LIMITS, agent_enabled: 100, agent_runs_today: 300 },
+      limits: { agent_enabled: 101, agent_create_bursts: [{ owner: AGENT, count: 21, at }] },
     })
     wrapper = await mountSection()
-    expect(wrapper.get('[data-test="agent-limit-enabled"]').text()).toBe(
-      t('scheduler.limit.enabled-full', { n: 100, max: 100 })
+    const notices = wrapper.findAll('[data-test^="agent-limit-"]')
+    expect(notices).toHaveLength(1)
+    expect(notices[0].text()).toBe(
+      t('scheduler.limit.create-burst', { name: '排程功能', n: 21, time: formatClock(at) })
     )
-    expect(wrapper.get('[data-test="agent-limit-runs"]').text()).toBe(
-      t('scheduler.limit.runs-full', { runs: 300, max: 300 })
-    )
-    // Disabling one (the broadcast carries the new list) clears the first notice.
-    emit('scheduler.changed', { jobs: [job('a0', { owner: AGENT, enabled: false }), ...wire.jobs.slice(1)] })
-    await nextTick()
-    expect(wrapper.find('[data-test="agent-limit-enabled"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="agent-meter"]').text()).toBe(t('scheduler.limit.meter', { n: 101 }))
   })
 })
