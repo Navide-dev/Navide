@@ -2,6 +2,12 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- CLI runtime: an experimental `rustCliRuntime` setting, off by default, that reads qwen's token usage, activity and turns through a Rust helper, `navide-cli-runtime`, instead of the Python reader; every other CLI stays on Python. Off, nothing changes and nothing starts; on, a missing or failing helper sends the call back to the Python reader. There is no Settings toggle yet; see `native/navide-cli-runtime/DESIGN.md`.
+
 ## [0.2.54] — 2026-12-06
 
 ### Added
@@ -12,7 +18,6 @@ All notable released changes to Navide will be documented in this file. The form
 - Reclaim switch (0.2.54): Settings → Resource limits has one switch, **Reclaim idle panes automatically** (on by default, as before). Turning it off stops both automatic reclaims; reclaiming a pane by hand still works.
 - Plugins (0.2.54): a plugin can hand a task to one chosen agent pane (`aiCli.dispatch` with `paneId`), named in the confirmation dialog; the Mini IDE uses it to send line notes to the pane you pick. The Python plugin SDK's `HostBridge.network_fetch` returns the whole response body, up to your response limit.
 - Results of slow window actions (0.2.54): when `ui_invoke` stops waiting before a window action finishes, the action keeps running, and the answer now carries an `invocation_id`. The new `ui_invoke_result` tool tells whether it is still running or done, with its result or error, so an agent no longer repeats work that already went through. Results are kept for an hour (the newest 200). Signing in and switching accounts are still cancelled on timeout.
-- CLI runtime: an experimental `rustCliRuntime` setting, off by default, that reads qwen's token usage, activity and turns through a Rust helper, `navide-cli-runtime`, instead of the Python reader; every other CLI stays on Python. Off, nothing changes and nothing starts; on, a missing or failing helper sends the call back to the Python reader. There is no Settings toggle yet; see `native/navide-cli-runtime/DESIGN.md`.
 
 ### Changed
 
