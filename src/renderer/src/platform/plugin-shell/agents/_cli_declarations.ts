@@ -81,7 +81,9 @@ export default [
         "flags": [
           "--conversation"
         ],
-        "joined": "NoDash",
+        "separator": {
+          "SpaceOrEquals": "NoDash"
+        },
         "pick": "First",
         "value": "NoDash"
       }
@@ -145,7 +147,7 @@ export default [
         "flags": [
           "--resume"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "Any"
       }
@@ -194,7 +196,7 @@ export default [
         ],
         "id_after_subcommand": true,
         "flags": [],
-        "joined": null,
+        "separator": "Space",
         "pick": "First",
         "value": "Any"
       }
@@ -253,7 +255,9 @@ export default [
         "flags": [
           "--resume"
         ],
-        "joined": "Any",
+        "separator": {
+          "SpaceOrEquals": "Any"
+        },
         "pick": "Last",
         "value": "NoDash"
       }
@@ -300,7 +304,9 @@ export default [
         "flags": [
           "--resume"
         ],
-        "joined": "Any",
+        "separator": {
+          "SpaceOrEquals": "Any"
+        },
         "pick": "Last",
         "value": "NoDash"
       }
@@ -379,7 +385,7 @@ export default [
           "--resume",
           "-r"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "Any"
       }
@@ -426,7 +432,7 @@ export default [
         "flags": [
           "--session-id"
         ],
-        "joined": "NoDash",
+        "separator": "Run",
         "pick": "First",
         "value": "NoDash"
       }
@@ -476,7 +482,9 @@ export default [
           "-r",
           "--resume"
         ],
-        "joined": "Uuid",
+        "separator": {
+          "SpaceOrEquals": "Uuid"
+        },
         "pick": "First",
         "value": "Uuid"
       }
@@ -523,12 +531,14 @@ export default [
           "-c",
           "--continue"
         ],
-        "joined": {
-          "Prefix": "navide-"
+        "separator": {
+          "SpaceOrEquals": {
+            "TrimmedPrefix": "navide-"
+          }
         },
         "pick": "First",
         "value": {
-          "Prefix": "navide-"
+          "TrimmedPrefix": "navide-"
         }
       }
     },
@@ -578,7 +588,7 @@ export default [
           "--session",
           "-s"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }
@@ -633,7 +643,7 @@ export default [
           "--session",
           "-S"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }
@@ -766,7 +776,7 @@ export default [
         ],
         "id_after_subcommand": true,
         "flags": [],
-        "joined": null,
+        "separator": "Space",
         "pick": "First",
         "value": "Any"
       }
@@ -811,8 +821,10 @@ export default [
         "flags": [
           "--session"
         ],
-        "joined": {
-          "Prefix": "agent:"
+        "separator": {
+          "SpaceOrEquals": {
+            "Prefix": "agent:"
+          }
         },
         "pick": "First",
         "value": {
@@ -864,7 +876,7 @@ export default [
           "--session",
           "-s"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }
@@ -924,7 +936,7 @@ export default [
         "flags": [
           "--session-id"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }
@@ -975,7 +987,7 @@ export default [
           "--resume",
           "-r"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }

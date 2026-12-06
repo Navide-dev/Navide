@@ -50,8 +50,27 @@ def _shaped(value: str, shape: Any) -> str | None:
         hexdigits = "0123456789abcdefABCDEF"
         ok = [len(g) for g in groups] == [8, 4, 4, 4, 12] and all(c in hexdigits for g in groups for c in g)
         return value.lower() if ok else None
-    prefix = shape["Prefix"]
+    if "Prefix" in shape:
+        return value if value.startswith(shape["Prefix"]) else None
+    prefix = shape["TrimmedPrefix"]
     return value if value.startswith(prefix) and value.strip() == value else None
+
+
+def _after_run(rest: str, shape: Any) -> tuple[bool, str | None]:
+    """A ``Run`` separator: ``rest`` is the text after the flag (later
+    tokens joined by one space). (False, None) when no run of spaces and
+    ``=`` follows the flag; else the word after the run, or the run's last
+    ``=`` that starts a word of the shape, as a ``[\\s=]+`` regex backtracks."""
+    run = len(rest) - len(rest.lstrip(" ="))
+    if run == 0:
+        return False, None
+    for start in range(run, 0, -1):
+        if start < run and rest[start] != "=":
+            continue
+        value = _shaped(rest[start:].split(" ", 1)[0], shape)
+        if value is not None:
+            return True, value
+    return True, None
 
 
 def _scan(parse: dict[str, Any], tokens: list[str], literal: bool) -> str:
@@ -64,7 +83,7 @@ def _scan(parse: dict[str, Any], tokens: list[str], literal: bool) -> str:
         if parse["id_after_subcommand"]:
             return (_shaped(tokens[2], parse["value"]) if len(tokens) > 2 else None) or ""
         start = 2
-    flags = parse["flags"]
+    flags, separator = parse["flags"], parse["separator"]
     found: list[str] = []
     for i in range(start, len(tokens)):
         token = tokens[i]
@@ -72,12 +91,18 @@ def _scan(parse: dict[str, Any], tokens: list[str], literal: bool) -> str:
             break
         # (True, None): this occurrence names a session, in the wrong shape.
         named, value = False, None
-        if token in flags and i + 1 < len(tokens):
+        if separator == "Run":
+            for flag in flags:
+                if token.startswith(flag):
+                    named, value = _after_run(" ".join(tokens[i:])[len(flag):], parse["value"])
+                    if named:
+                        break
+        elif token in flags and i + 1 < len(tokens):
             named, value = True, _shaped(tokens[i + 1], parse["value"])
-        elif parse["joined"] is not None:
+        elif separator != "Space":
             for flag in flags:
                 if flag.startswith("--") and token.startswith(flag + "="):
-                    named, value = True, _shaped(token[len(flag) + 1:], parse["joined"])
+                    named, value = True, _shaped(token[len(flag) + 1:], separator["SpaceOrEquals"])
                     break
         if not named:
             continue

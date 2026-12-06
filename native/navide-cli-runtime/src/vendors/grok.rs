@@ -25,7 +25,7 @@ pub static CLI: Cli = Cli {
             subcommand: &[],
             id_after_subcommand: false,
             flags: &["-r", "--resume"],
-            joined: Some(ValueShape::Uuid),
+            separator: Separator::SpaceOrEquals(ValueShape::Uuid),
             pick: Pick::First,
             // grok also accepts titles; only a UUID names the transcript.
             value: ValueShape::Uuid,

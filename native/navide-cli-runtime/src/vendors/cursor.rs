@@ -16,7 +16,7 @@ pub static CLI: Cli = Cli {
             subcommand: &[],
             id_after_subcommand: false,
             flags: &["--resume"],
-            joined: Some(ValueShape::Any),
+            separator: Separator::SpaceOrEquals(ValueShape::Any),
             pick: Pick::Last,
             value: ValueShape::NoDash,
         }),

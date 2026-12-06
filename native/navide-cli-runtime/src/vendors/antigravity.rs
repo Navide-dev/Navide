@@ -24,7 +24,7 @@ pub static CLI: Cli = Cli {
             subcommand: &[],
             id_after_subcommand: false,
             flags: &["--conversation"],
-            joined: Some(ValueShape::NoDash),
+            separator: Separator::SpaceOrEquals(ValueShape::NoDash),
             pick: Pick::First,
             value: ValueShape::NoDash,
         }),

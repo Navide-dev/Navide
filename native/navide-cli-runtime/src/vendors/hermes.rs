@@ -19,9 +19,9 @@ pub static CLI: Cli = Cli {
             // Only a Navide-started session name. A continuation's name
             // (`<name> #<n>`) never gets here: `#` is a shell metacharacter,
             // so such a command is not a literal invocation.
-            joined: Some(ValueShape::Prefix("navide-")),
+            separator: Separator::SpaceOrEquals(ValueShape::TrimmedPrefix("navide-")),
             pick: Pick::First,
-            value: ValueShape::Prefix("navide-"),
+            value: ValueShape::TrimmedPrefix("navide-"),
         }),
     },
     interrupt: b"\x03",

@@ -16,7 +16,8 @@ pub static CLI: Cli = Cli {
             subcommand: &["session", "s"],
             id_after_subcommand: false,
             flags: &["--session-id"],
-            joined: Some(ValueShape::NoDash),
+            // `--session-id = x` and `--session-id==x` name `x` too.
+            separator: Separator::Run,
             pick: Pick::First,
             value: ValueShape::NoDash,
         }),

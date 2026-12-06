@@ -77,7 +77,9 @@
         "flags": [
           "--conversation"
         ],
-        "joined": "NoDash",
+        "separator": {
+          "SpaceOrEquals": "NoDash"
+        },
         "pick": "First",
         "value": "NoDash"
       }
@@ -141,7 +143,7 @@
         "flags": [
           "--resume"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "Any"
       }
@@ -190,7 +192,7 @@
         ],
         "id_after_subcommand": true,
         "flags": [],
-        "joined": null,
+        "separator": "Space",
         "pick": "First",
         "value": "Any"
       }
@@ -249,7 +251,9 @@
         "flags": [
           "--resume"
         ],
-        "joined": "Any",
+        "separator": {
+          "SpaceOrEquals": "Any"
+        },
         "pick": "Last",
         "value": "NoDash"
       }
@@ -296,7 +300,9 @@
         "flags": [
           "--resume"
         ],
-        "joined": "Any",
+        "separator": {
+          "SpaceOrEquals": "Any"
+        },
         "pick": "Last",
         "value": "NoDash"
       }
@@ -375,7 +381,7 @@
           "--resume",
           "-r"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "Any"
       }
@@ -422,7 +428,7 @@
         "flags": [
           "--session-id"
         ],
-        "joined": "NoDash",
+        "separator": "Run",
         "pick": "First",
         "value": "NoDash"
       }
@@ -472,7 +478,9 @@
           "-r",
           "--resume"
         ],
-        "joined": "Uuid",
+        "separator": {
+          "SpaceOrEquals": "Uuid"
+        },
         "pick": "First",
         "value": "Uuid"
       }
@@ -519,12 +527,14 @@
           "-c",
           "--continue"
         ],
-        "joined": {
-          "Prefix": "navide-"
+        "separator": {
+          "SpaceOrEquals": {
+            "TrimmedPrefix": "navide-"
+          }
         },
         "pick": "First",
         "value": {
-          "Prefix": "navide-"
+          "TrimmedPrefix": "navide-"
         }
       }
     },
@@ -574,7 +584,7 @@
           "--session",
           "-s"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }
@@ -629,7 +639,7 @@
           "--session",
           "-S"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }
@@ -762,7 +772,7 @@
         ],
         "id_after_subcommand": true,
         "flags": [],
-        "joined": null,
+        "separator": "Space",
         "pick": "First",
         "value": "Any"
       }
@@ -807,8 +817,10 @@
         "flags": [
           "--session"
         ],
-        "joined": {
-          "Prefix": "agent:"
+        "separator": {
+          "SpaceOrEquals": {
+            "Prefix": "agent:"
+          }
         },
         "pick": "First",
         "value": {
@@ -860,7 +872,7 @@
           "--session",
           "-s"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }
@@ -920,7 +932,7 @@
         "flags": [
           "--session-id"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }
@@ -971,7 +983,7 @@
           "--resume",
           "-r"
         ],
-        "joined": null,
+        "separator": "Space",
         "pick": "Last",
         "value": "NoDash"
       }

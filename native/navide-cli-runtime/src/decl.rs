@@ -6,7 +6,8 @@
 //! that type, so a vendor is reached through its type, never through a table
 //! of trait objects. What differs between CLIs only in syntax (a flag's
 //! name, the `=` or the spaced form, which occurrence of a repeated flag
-//! wins) is a value here, read by the shared code in `resume.rs`.
+//! wins) is a value here, read by one shared scan (the backend's
+//! `cli_vendors/_declared.py`).
 use serde::Serialize;
 
 pub type Str = &'static str;
@@ -113,8 +114,8 @@ pub struct ResumeParse {
     /// The id follows the subcommand directly (`codex resume <id>`).
     pub id_after_subcommand: bool,
     pub flags: &'static [Str],
-    /// `--flag=value` is accepted too, with a value of this shape.
-    pub joined: Option<ValueShape>,
+    /// What stands between a flag and its value.
+    pub separator: Separator,
     /// Which occurrence wins when a flag repeats. `Whitespace` picks among
     /// the occurrences whose value has the right shape (main's regexes
     /// backtrack past a bad one); `Literal` lets the first occurrence decide.
@@ -132,6 +133,20 @@ pub enum Tokens {
 }
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+pub enum Separator {
+    /// The value is the token after the flag.
+    Space,
+    /// The token after the flag, or, for a `--` flag, `--flag=value` with a
+    /// value of this shape.
+    SpaceOrEquals(ValueShape),
+    /// Any run of whitespace and `=` (a `[\s=]+` regex): the value is the
+    /// word after the run, or, when that word does not have the value's
+    /// shape, the run's last `=` that starts a word of that shape (the
+    /// regex backtracking into the run).
+    Run,
+}
+
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
     First,
     Last,
@@ -144,6 +159,8 @@ pub enum ValueShape {
     NoDash,
     /// A canonical hyphenated UUID in any case; the id is its lowercase form.
     Uuid,
-    /// Starts with this prefix and has no surrounding whitespace.
+    /// Starts with this prefix.
     Prefix(Str),
+    /// Starts with this prefix and has no surrounding whitespace.
+    TrimmedPrefix(Str),
 }

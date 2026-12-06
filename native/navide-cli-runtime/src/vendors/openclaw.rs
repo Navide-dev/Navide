@@ -16,7 +16,8 @@ pub static CLI: Cli = Cli {
             subcommand: &[],
             id_after_subcommand: false,
             flags: &["--session"],
-            joined: Some(ValueShape::Prefix("agent:")),
+            // A session key is any value that starts `agent:`, whitespace and all.
+            separator: Separator::SpaceOrEquals(ValueShape::Prefix("agent:")),
             pick: Pick::First,
             value: ValueShape::Prefix("agent:"),
         }),
