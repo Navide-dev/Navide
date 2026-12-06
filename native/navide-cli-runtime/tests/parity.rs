@@ -23,19 +23,8 @@ fn norm(value: Value, root: &str) -> Value {
     match value {
         Value::Object(map) => Value::Object(map.into_iter().filter(|(k, _)| k != "identity").map(|(k, v)| (k, norm(v, root))).collect()),
         Value::Array(items) => Value::Array(items.into_iter().map(|v| norm(v, root)).collect()),
-        Value::String(s) => Value::String(drop_identity(&s.replace(root, "<root>"))),
+        Value::String(s) => Value::String(s.replace(root, "<root>")),
         other => other,
-    }
-}
-
-/// A byte cursor serialised into a seen-keys bag key carries `"identity": "…", ` too.
-fn drop_identity(s: &str) -> String {
-    const KEY: &str = "\"identity\": \"";
-    let Some(start) = s.find(KEY) else { return s.to_owned() };
-    let rest = &s[start + KEY.len()..];
-    match rest.find("\", ") {
-        Some(end) => format!("{}{}", &s[..start], &rest[end + 3..]),
-        None => s.to_owned(),
     }
 }
 
@@ -87,7 +76,7 @@ fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
 /// The state the Python reader leaves behind when the runtime hands it a
 /// call (`Error::PythonReads`), put back into the form the runtime reads: the
 /// fixture holds it without the file's `identity` (dev:inode), which the
-/// runtime's own checkpoints and byte-cursor keys carry.
+/// runtime's own checkpoints carry.
 fn with_identity(path: &Path, checkpoint: &Value) -> Map<String, Value> {
     let mut checkpoint = checkpoint.as_object().cloned().unwrap_or_default();
     if matches!(checkpoint.get("kind").and_then(Value::as_str), Some("jsonl")) {
@@ -95,15 +84,6 @@ fn with_identity(path: &Path, checkpoint: &Value) -> Map<String, Value> {
         checkpoint.insert("identity".into(), identity.into());
     }
     checkpoint
-}
-
-/// The same for a seen-keys bag key that holds a byte cursor.
-fn bag_with_identity(path: &Path, key: &str) -> String {
-    if !key.contains("\"kind\": \"jsonl\"") {
-        return key.to_owned();
-    }
-    let identity = navide_cli_runtime::observe::file::identity(&std::fs::metadata(path).unwrap());
-    key.replacen("\"anchor\"", &format!("\"identity\": \"{identity}\", \"anchor\""), 1)
 }
 
 fn replay(fixture: &Path) -> Vec<String> {
@@ -194,7 +174,7 @@ fn replay(fixture: &Path) -> Vec<String> {
         let hands_activity = python_reads.contains(&format!("activity@{n}"));
         let events = match (observer.activity_bag(&path, &mut bag), wants_error, hands_activity) {
             (Err(Error::PythonReads(_)), _, true) => {
-                bag = step["expect"]["bag"].as_array().unwrap().iter().map(|key| bag_with_identity(&path, key.as_str().unwrap())).collect();
+                bag = step["expect"]["bag"].as_array().unwrap().iter().map(|key| key.as_str().unwrap().to_owned()).collect();
                 Vec::new()
             }
             (Ok(events), None, false) => events,

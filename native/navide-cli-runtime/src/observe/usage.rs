@@ -5,7 +5,7 @@ use super::activity::{self, At};
 use super::file::Tail;
 use super::{Error, File, UsageEvent, UsageRead};
 use crate::decl::{FileMode, FileUsage, Reading, Restore, SlotKey, UsageRule, Vendor};
-use crate::expr::{self, py_int, py_str_opt, Scope, Slots};
+use crate::expr::{self, py_str_opt, Scope, Slots};
 use serde_json::{Map, Value};
 use std::collections::{HashSet, VecDeque};
 
@@ -94,16 +94,8 @@ pub(crate) fn from_file<V: Vendor>(
         }
     }
     match spec.mode {
-        FileMode::PerRecord { window, keep_on_rotation, credited } => {
-            per_record(file, spec, slots, checkpoint, tail, Window { size: window, keep_on_rotation, credited: credited && !full }, full)
-        }
+        FileMode::PerRecord { window } => per_record(file, spec, slots, checkpoint, tail, window, full),
     }
-}
-
-struct Window {
-    size: usize,
-    keep_on_rotation: bool,
-    credited: bool,
 }
 
 fn per_record<V: Vendor>(
@@ -112,11 +104,10 @@ fn per_record<V: Vendor>(
     mut slots: Slots<V>,
     checkpoint: &Map<String, Value>,
     tail: Tail,
-    window: Window,
+    size: usize,
     full: bool,
 ) -> Result<UsageRead, Error> {
-    let Window { size, keep_on_rotation, credited } = window;
-    let mut recent: VecDeque<String> = if tail.rotated && !keep_on_rotation {
+    let mut recent: VecDeque<String> = if tail.rotated {
         VecDeque::new()
     } else {
         let kept: Vec<String> = checkpoint
@@ -127,11 +118,6 @@ fn per_record<V: Vendor>(
         kept[kept.len().saturating_sub(size)..].iter().cloned().collect()
     };
     let mut all_seen: HashSet<String> = HashSet::new();
-    let prior_raw = checkpoint.get("credited_count").filter(|v| !v.is_null());
-    let prior = py_int(prior_raw);
-    let mut skip_remaining = if tail.rotated { prior } else { 0 };
-    let mut credited_count = if tail.rotated { 0 } else { prior };
-    let legacy_reread = tail.rotated && prior_raw.is_none();
     let mut events = Vec::new();
     let remember = |recent: &mut VecDeque<String>, key: &str| {
         recent.push_back(key.to_owned());
@@ -161,17 +147,8 @@ fn per_record<V: Vendor>(
                 return;
             }
         } else {
-            if credited && (legacy_reread || skip_remaining > 0) {
-                skip_remaining = (skip_remaining - 1).max(0);
-                credited_count += 1;
-                remember(&mut recent, &key);
-                return;
-            }
             if size > 0 && recent.contains(&key) {
                 return;
-            }
-            if credited {
-                credited_count += 1;
             }
             if size > 0 {
                 remember(&mut recent, &key);
@@ -183,9 +160,6 @@ fn per_record<V: Vendor>(
             cp.insert("recent_keys".into(), recent.iter().cloned().collect::<Vec<_>>().into());
         }
         persist_into(spec, &slots, &mut cp);
-        if credited {
-            cp.insert("credited_count".into(), credited_count.into());
-        }
         own.push(cp);
         events.push(event(file, reading, &s, (input, output), key, Map::new()));
     })?;
@@ -205,9 +179,6 @@ fn per_record<V: Vendor>(
         next.insert("recent_keys".into(), recent.into_iter().collect::<Vec<_>>().into());
     }
     persist_into(spec, &slots, &mut next);
-    if credited {
-        next.insert("credited_count".into(), credited_count.into());
-    }
     Ok(UsageRead { events, checkpoint: next })
 }
 

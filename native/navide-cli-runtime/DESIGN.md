@@ -49,6 +49,10 @@ What this buys, as the compiler checks it:
   a misspelt slot does not compile, and a slot lookup is an array index.
 - **A backend has its own declaration type** (`Backend::Spec`:
   `JsonlRecords`). A mode the backend does not run cannot be written down.
+  Every mode it runs is one qwen reaches, so `LineCursor`, `Restore`,
+  `FileMode` and `observe::file::Decode` hold one variant each today, and
+  `Turns::None` is declared by no CLI, only by a test: each enum is where the
+  next CLI's mode goes.
 
 ## What is shared data, and what is a vendor's own
 
@@ -283,7 +287,8 @@ capped.
   needs it: a plain-text transcript backend (its whole-file replay walk and
   text-mode line reading); a byte cursor for the activity walk; usage read
   as running totals differenced, or from a sidecar snapshot document (with
-  main's legacy seen-set checkpoint); turns the transcript names itself
+  main's legacy seen-set checkpoint); a per-record key window kept across a
+  rewrite, or a credited count replayed silently after one; turns the transcript names itself
   (exact turns); an image named by a URL (a blob beside the transcript or a
   data URL); a cancelled turn in the tracker; and extra values for the cost
   ledger (`raw`).

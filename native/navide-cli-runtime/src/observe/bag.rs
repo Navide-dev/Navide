@@ -1,11 +1,9 @@
 //! The walk state in the log watcher's per-file `seen_keys` bag: read before
 //! a walk, written back after it, in the key formats the declaration names
 //! (main's own, so either reader can pick up where the other stopped). Keys
-//! the declaration does not name are left untouched. The line mark, the kept
-//! slots and the turn tracker are handled here; the cursor's keys by the
-//! backend.
+//! the declaration does not name are left untouched: the line mark, the kept
+//! slots and the turn tracker.
 use super::activity::{ActivityState, TurnState};
-use super::Backend;
 use crate::decl::{KeptForm, Observe, SlotKey, TurnStamp, Vendor};
 use crate::expr::{self, py_int_raw, py_str, truthy};
 use crate::pyjson::{self, Parsed};
@@ -68,7 +66,6 @@ pub fn load<V: Vendor>(spec: &'static Observe<V>, bag: &[String]) -> ActivitySta
             });
         }
     }
-    V::Backend::load(&spec.records, bag, &mut state);
     state
 }
 
@@ -108,7 +105,6 @@ pub fn store<V: Vendor>(spec: &'static Observe<V>, after: &ActivityState, bag: &
         };
         replace(bag, turn.prefix, json);
     }
-    V::Backend::store(&spec.records, after, bag);
 }
 
 /// Python `json.dumps(value, sort_keys=…, separators=…)` with its default

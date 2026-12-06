@@ -638,7 +638,7 @@ impl<V: Vendor> FileUsage<V> {
         FileUsage {
             slots: &[],
             rules,
-            mode: FileMode::PerRecord { window, keep_on_rotation: false, credited: false },
+            mode: FileMode::PerRecord { window },
             persist: &[],
             flags: &[],
             restore: Restore::UnlessRotated,
@@ -655,8 +655,6 @@ pub enum Restore {
 #[derive(Debug, Serialize, Clone, Copy)]
 pub enum FileMode {
     /// One event per record. `window`: dedup keys remembered across reads
-    /// (`recent_keys`; 0 = none kept); `keep_on_rotation`: the window survives
-    /// a rewrite; `credited`: a full re-read after a rewrite replays the
-    /// already-credited count silently (`credited_count`).
-    PerRecord { window: usize, keep_on_rotation: bool, credited: bool },
+    /// (`recent_keys`; 0 = none kept), dropped when the file is rewritten.
+    PerRecord { window: usize },
 }

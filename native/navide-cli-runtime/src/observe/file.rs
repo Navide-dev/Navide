@@ -52,10 +52,6 @@ impl<V: Vendor<Backend = Jsonl>> Backend<V> for Jsonl {
         }
         Ok(())
     }
-
-    fn load(_spec: &'static Self::Spec, _bag: &[String], _state: &mut ActivityState) {}
-
-    fn store(_spec: &'static Self::Spec, _state: &ActivityState, _bag: &mut Vec<String>) {}
 }
 
 const ANCHOR_BYTES: u64 = 512;

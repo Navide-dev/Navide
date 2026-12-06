@@ -230,10 +230,6 @@ pub trait Backend<V: Vendor>: Sized + 'static {
 
     /// Feed the records past the cursor to the walk and move the cursor.
     fn walk(walk: &mut Walk<'_, V>, state: &mut ActivityState, memo: &mut Memo) -> Result<(), Error>;
-
-    /// The cursor's part of the watcher's seen-keys bag.
-    fn load(spec: &'static Self::Spec, bag: &[String], state: &mut ActivityState);
-    fn store(spec: &'static Self::Spec, state: &ActivityState, bag: &mut Vec<String>);
 }
 
 /// One transcript being read, with its declaration.
