@@ -69,13 +69,14 @@ hashes in `sources.json`.
 
 ## Committed wheels
 
-Built by `pywinpty vendor build` run 47687598344 (at commit 328ce04d7),
+Built by `pywinpty vendor build` run 47688353172 (at commit cb169fc0e),
 both tested there (7 passed each) with all four mutation builds red as expected.
+The next run rebuilt them from the same sources and matched every file.
 
 | Wheel | sha256 | Size |
 |---|---|---|
-| `pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl` | `9c6f5506e80e15d68ac1c85299c7e11edbd2b4e10d0dbfac734cae20a7c6ffee` | 872,889 bytes |
-| `pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl` | `d8351f9db4734897a967161e4a663af52e9267ee90a422fafdb08d6d39909b86` | 831,163 bytes |
+| `pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl` | `ef73d412200076279e3951285becaa4d9b2a26190431392f22caf03648a492ca` | 872,809 bytes |
+| `pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl` | `3a320483056c7deb43f28d963c1f4b3c93ddfe3837c3c3699f345c08246a70c8` | 831,155 bytes |
 
 `python -I backend/vendor/pywinpty/verify_wheels.py` checks these against the
 table, `sources.json` and the official ConPTY binaries.
@@ -84,5 +85,6 @@ table, `sources.json` and the official ConPTY binaries.
 
 To change a patch: edit it, push, take the wheels from the workflow run's
 artifacts, replace the files in `backend/vendor/wheels/`, update the table
-above and run `uv lock` in `backend/`. When upstream ships the fixes, return to
+above and run `uv lock --upgrade-package pywinpty --no-cache` in `backend/`
+(plain `uv lock` keeps the old hashes of a replaced local wheel). When upstream ships the fixes, return to
 the PyPI wheel and delete this directory and `backend/vendor/wheels/`.

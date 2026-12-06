@@ -1176,7 +1176,7 @@ resolution-markers = [
     "python_full_version < '3.13' and platform_machine == 'AMD64' and sys_platform == 'win32'",
 ]
 wheels = [
-    { filename = "pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl", hash = "sha256:9c6f5506e80e15d68ac1c85299c7e11edbd2b4e10d0dbfac734cae20a7c6ffee" },
+    { filename = "pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl", hash = "sha256:ef73d412200076279e3951285becaa4d9b2a26190431392f22caf03648a492ca" },
 ]
 
 [[package]]
@@ -1187,7 +1187,7 @@ resolution-markers = [
     "python_full_version < '3.13' and platform_machine == 'ARM64' and sys_platform == 'win32'",
 ]
 wheels = [
-    { filename = "pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl", hash = "sha256:d8351f9db4734897a967161e4a663af52e9267ee90a422fafdb08d6d39909b86" },
+    { filename = "pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl", hash = "sha256:3a320483056c7deb43f28d963c1f4b3c93ddfe3837c3c3699f345c08246a70c8" },
 ]
 
 [[package]]
