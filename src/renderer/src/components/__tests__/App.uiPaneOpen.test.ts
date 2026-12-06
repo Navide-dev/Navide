@@ -31,7 +31,7 @@ function fn(name: string): string {
 
 describe('ui.pane.open', () => {
   it('is registered on the action bus', () => {
-    expect(command('ui.pane.open')).toContain('ui.pane.open requires')
+    expect(command('ui.pane.open')).toContain("missingPaneIdMessage('ui.pane.open', args)")
   })
 
   it('opens the placeholder through the explicit restore path', () => {
