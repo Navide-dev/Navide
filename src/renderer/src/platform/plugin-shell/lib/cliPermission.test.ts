@@ -70,8 +70,9 @@ describe('skipPermissionFlagFor', () => {
   })
 
   it('keeps the six flagless vendors flagless', () => {
-    // The vendors main had without a bypass flag. A CLI added later states its
-    // own flag (or none) in its spec, so this list is a recorded subset.
+    // The vendors main had without a bypass flag, a fixed hand-kept list. A
+    // CLI added later states its own flag (or none) in its spec and is not
+    // added here.
     const flagless = new Set(
       CLI_AGENT_SPECS.filter((spec) => !spec.skipPermissionFlag).map((spec) => spec.agentKey),
     )

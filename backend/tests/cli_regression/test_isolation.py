@@ -97,13 +97,13 @@ def test_guard_refuses_every_declared_cli_program(tmp_path, monkeypatch):
 
     programs = {entry["launch"]["program"] for entry in _declared.declarations().values()}
     assert programs, "no declared programs found"
-    # The names the hand-written list held before it was derived: none may drop out.
-    recorded = {
+    # The names main's hand-written list held, copied by hand: none may drop out.
+    mains = {
         "claude", "codex", "gemini", "kimi", "grok", "qwen", "opencode", "kilo", "kilocode", "cursor-agent",
         "agent", "copilot", "pi", "droid", "aider", "agy", "antigravity", "muse", "mcode", "goose", "openclaw",
         "hermes", "devin", "kiro-cli",
     }
-    for program in sorted(programs | recorded):
+    for program in sorted(programs | mains):
         executable = tmp_path / "installed" / program
         executable.parent.mkdir(exist_ok=True)
         executable.write_text("unused")

@@ -125,8 +125,8 @@ def test_every_cli_main_had_still_has_its_vendor_module_and_log_reader_module() 
     """The adapters are optional for a CLI declared later, but not for the ones
     main had: a module deleted by mistake would otherwise leave that CLI
     registered from its declaration alone. ``log_readers/<key>.py`` is held
-    even where it is the empty placeholder (devin, kiro, mcode). The recorded
-    list is the only one asked: a new CLI edits nothing here."""
+    even where it is the empty placeholder (devin, kiro, mcode). Only the CLIs
+    in ``EXPECTED_KEYS`` are asked: a new CLI edits nothing here."""
     missing = [
         str(path.relative_to(REPO_ROOT))
         for key in sorted(EXPECTED_KEYS)

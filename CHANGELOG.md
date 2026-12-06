@@ -2,6 +2,12 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- CLI declarations (contributors only): how each CLI is launched and resumed — its label, menu and registry order, program and flags, model and effort arguments, spawn environment, interrupt key and resume syntax — is declared once in `native/navide-cli-runtime/src/vendors/<key>.rs`, and the backend's vendor registry and the renderer's agent specs are built from that declaration's checked-in output. Each CLI's instruction files and its "none" reasons move onto its own vendor spec, and adding a CLI registers nothing by hand. Every launch command, resume id, label and order is unchanged, held to recordings made on the previous release; nothing ships or runs from Rust.
+
 ## [0.2.53] — 2026-12-04
 
 ### Added
