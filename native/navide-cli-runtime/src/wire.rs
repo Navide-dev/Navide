@@ -5,13 +5,13 @@
 //! different files are read side by side, so one long read does not hold up
 //! the others. A request that panics answers an error and the process keeps
 //! serving.
-use crate::observe::{Error, HAS_FILE_IDENTITY};
+use crate::observe::{Error, HAS_FILE_IDENTITY, HELD_MAX_BYTES};
 use crate::registry::{AnyObserver, KEYS};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::mpsc::{channel, Sender};
@@ -349,9 +349,11 @@ pub fn serve_with(input: impl BufRead, output: impl Write + Send + 'static, work
     let mut line = Vec::new();
     loop {
         // Bytes, not `lines()`: a line that is not UTF-8 is a bad request to
-        // answer, not an error that ends the process.
+        // answer, not an error that ends the process. Bounded as a transcript
+        // line is (`file::next_line`): a request line of more than
+        // `HELD_MAX_BYTES` bytes, its `\n` included, is never held whole.
         line.clear();
-        match input.read_until(b'\n', &mut line) {
+        match Read::take(&mut input, HELD_MAX_BYTES as u64 + 1).read_until(b'\n', &mut line) {
             Ok(0) => break,
             Ok(_) => {}
             Err(err) => {
@@ -359,10 +361,23 @@ pub fn serve_with(input: impl BufRead, output: impl Write + Send + 'static, work
                 break;
             }
         }
+        // The rest of a line past the cap is skipped, not read.
+        if line.len() > HELD_MAX_BYTES && !line.ends_with(b"\n") {
+            if let Err(err) = input.skip_until(b'\n') {
+                result = Err(err);
+                break;
+            }
+        }
         if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let sent = match parse_request(&line) {
+        let parsed = if line.len() > HELD_MAX_BYTES {
+            let error = format!("bad request: the line is longer than the runtime's {} MiB read cap", HELD_MAX_BYTES >> 20);
+            Err(json!({"id": null, "ok": false, "kind": "request", "error": error}))
+        } else {
+            parse_request(&line)
+        };
+        let sent = match parsed {
             Ok(req) => {
                 let lane = lane(&req, lanes.len());
                 lanes[lane].send(req).map_err(|_| std::io::Error::other("worker gone"))
@@ -649,6 +664,26 @@ mod tests {
         assert!(answers.iter().any(|a| a["id"].is_null() && a["kind"] == "request"));
         assert_eq!(by_id(&answers, 5)["ok"], true, "the line after the bad ones is served");
         assert_eq!(answers.len(), 5);
+    }
+
+    /// The crate review's Blocker 2: a request line past the read cap is never
+    /// held whole. It is refused as a bad request, the rest of it is skipped,
+    /// and the next line is served.
+    #[test]
+    fn a_request_line_past_the_read_cap_is_refused_and_the_next_one_is_served() {
+        fn handler(_: &mut Observers, req: Request) -> Result<Value, Failure> {
+            Ok(req.id)
+        }
+        let long = std::io::repeat(b'x').take(HELD_MAX_BYTES as u64 + 4096);
+        let input = std::io::BufReader::new(long.chain(Cursor::new(b"\n{\"id\":2,\"op\":\"x\"}\n".to_vec())));
+        let out = Shared::default();
+        serve_with(input, out.clone(), 1, ANSWER_MAX_BYTES, handler).unwrap();
+        let bytes = out.0.lock().unwrap().clone();
+        let answers: Vec<Value> = String::from_utf8(bytes).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(answers.len(), 2, "{answers:?}");
+        assert_eq!((answers[0]["id"].clone(), answers[0]["kind"].clone()), (Value::Null, json!("request")));
+        assert!(answers[0]["error"].as_str().unwrap_or_default().contains("read cap"), "{}", answers[0]);
+        assert_eq!(by_id(&answers, 2)["result"], 2, "the next request is served");
     }
 
     #[test]

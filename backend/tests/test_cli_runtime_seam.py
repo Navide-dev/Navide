@@ -839,10 +839,38 @@ sys.exit(3)
 """
 
 
+class _LongestRead:
+    """A pipe that remembers the longest piece read from it at once."""
+
+    def __init__(self, pipe: Any) -> None:
+        self._pipe, self.longest = pipe, 0
+
+    def readline(self, size: int = -1) -> bytes:
+        piece = self._pipe.readline(size)
+        self.longest = max(self.longest, len(piece))
+        return piece
+
+    def __iter__(self) -> Any:
+        return iter(self.readline, b"")
+
+    def close(self) -> None:
+        self._pipe.close()
+
+
 def test_what_the_process_wrote_to_stderr_is_logged_once_bounded_when_it_dies(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seam, caplog: pytest.LogCaptureFixture) -> None:
     monkeypatch.setenv(cli_runtime.BINARY_ENV, str(_stand_in(tmp_path, DIES_LOUDLY)))
     monkeypatch.setattr(cli_runtime, "BACKOFF_BASE_S", 1000.0)
+    pipes: list[_LongestRead] = []
+    real_popen = subprocess.Popen
+
+    def popen(*args: Any, **kwargs: Any) -> Any:
+        child = real_popen(*args, **kwargs)
+        pipes.append(_LongestRead(child.stderr))
+        child.stderr = pipes[-1]
+        return child
+
+    monkeypatch.setattr(cli_runtime.subprocess, "Popen", popen)
     reader, chat = _qwen(tmp_path)
     seam.apply(True)
     with caplog.at_level(logging.WARNING, logger=cli_runtime.log.name):
@@ -852,6 +880,8 @@ def test_what_the_process_wrote_to_stderr_is_logged_once_bounded_when_it_dies(
     assert len(said) == 1, "once, with the failure that counted the process"
     assert "panic at src/observe/file.rs:99" in said[0]
     assert len(said[0]) < 600, "bounded"
+    # The 5,000-byte line was read in pieces: no read held it whole.
+    assert pipes and 0 < max(pipe.longest for pipe in pipes) <= cli_runtime.STDERR_LINE_CHARS * 4
 
 
 def test_an_answer_that_cannot_be_read_falls_back_to_python_not_into_the_watcher(

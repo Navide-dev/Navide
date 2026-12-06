@@ -370,14 +370,18 @@ class _Client:
                 pass
 
     def _drain(self) -> None:
-        """Keep the last lines of stderr, and never let the pipe fill."""
+        """Keep the last lines of stderr, and never let the pipe fill. A line
+        is read in bounded pieces (at most the bytes of ``STDERR_LINE_CHARS``
+        characters): its first piece is kept, the rest is read and dropped."""
         stderr = self._proc.stderr
         assert stderr is not None
         try:
-            for raw in stderr:
-                line = raw.decode("utf-8", "replace").strip()
+            continued = False
+            while raw := stderr.readline(STDERR_LINE_CHARS * 4):
+                line = "" if continued else raw.decode("utf-8", "replace").strip()
                 if line:
                     self._stderr_tail.append(line[:STDERR_LINE_CHARS])
+                continued = not raw.endswith(b"\n")
         except (OSError, ValueError):
             pass
         finally:
