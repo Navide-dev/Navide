@@ -1,0 +1,41 @@
+Navide patch 0001 for winpty-rs 1.0.6 (crate source, CRLF line endings).
+Close client_pipe after duplicating it, and both duplicates once CreatePseudoConsole has made its own copies. Fixes 3 pipe handles leaked per PTY.
+
+diff --git a/src/pty/conpty/pty_impl.rs b/src/pty/conpty/pty_impl.rs
+index 2dfca26..695cfeb 100644
+--- a/src/pty/conpty/pty_impl.rs
++++ b/src/pty/conpty/pty_impl.rs
+@@ -385,6 +385,10 @@ impl PTYImpl for ConPTY {
+                 return Err(string);
+             }
+ 
++            // Both duplicates keep the client end of the pipe open, so the
++            // original handle is no longer needed.
++            let _ = CloseHandle(client_pipe);
++
+             // if !CreatePipe(&mut input_read_side, &mut input_write_side, None, 0).is_ok() {
+             //     result = Error::from_thread().into();
+             //     let result_msg = result.message();
+@@ -403,6 +407,8 @@ impl PTYImpl for ConPTY {
+             {
+                 Ok(pty) => pty,
+                 Err(err) => {
++                    let _ = CloseHandle(input_read_side);
++                    let _ = CloseHandle(output_write_side);
+                     let result_msg = err.message();
+                     let string = OsString::from(result_msg);
+                     return Err(string);
+@@ -411,8 +417,11 @@ impl PTYImpl for ConPTY {
+ 
+             let _ = ShowHidePseudoConsole(pty_handle, false);
+ 
+-            // let _ = CloseHandle(input_read_side);
+-            // let _ = CloseHandle(output_write_side);
++            // The pseudoconsole holds its own duplicates of the client side of
++            // the pipe. Keeping ours open leaked them, and also meant the server
++            // end could never see the client go away.
++            let _ = CloseHandle(input_read_side);
++            let _ = CloseHandle(output_write_side);
+ 
+             // let cleanup_callback = Arc::new((Mutex::<Option<Box<dyn Fn() + Send + 'static>>>::new(None), Condvar::new()));
+             let (cleanup_tx, cleanup_rx) = mpsc::channel::<bool>();

@@ -1,2 +1,4 @@
 * text=auto eol=lf
 src/renderer/src/platform/terminal/composables/__tests__/fixtures/*.bin binary
+backend/vendor/pywinpty/patches/*.patch -text
+backend/vendor/wheels/*.whl binary
