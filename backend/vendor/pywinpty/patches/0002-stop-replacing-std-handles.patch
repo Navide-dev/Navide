@@ -1,0 +1,106 @@
+Navide patch 0002 for winpty-rs 1.0.6 (crate source, CRLF line endings).
+Close CONOUT$/CONIN$ after enabling VT processing instead of installing them with SetStdHandle; start the child with STARTF_USESTDHANDLES and NULL handles (as upstream #137 does). Fixes 2 console handles leaked per PTY and the std handle swap.
+
+diff --git a/src/pty/conpty/pty_impl.rs b/src/pty/conpty/pty_impl.rs
+index 2dfca26..3458cea 100644
+--- a/src/pty/conpty/pty_impl.rs
++++ b/src/pty/conpty/pty_impl.rs
+@@ -17,16 +17,15 @@ use windows::Win32::Storage::FileSystem::{
+     SYNCHRONIZE,
+ };
+ use windows::Win32::System::Console::{
+-    AllocConsole, FreeConsole, GetConsoleMode, GetConsoleWindow, SetConsoleMode, SetStdHandle,
+-    CONSOLE_MODE, COORD, ENABLE_VIRTUAL_TERMINAL_PROCESSING, HPCON, STD_ERROR_HANDLE,
+-    STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
++    AllocConsole, FreeConsole, GetConsoleMode, GetConsoleWindow, SetConsoleMode, CONSOLE_MODE,
++    COORD, ENABLE_VIRTUAL_TERMINAL_PROCESSING, HPCON,
+ };
+ use windows::Win32::System::Pipes::CreatePipe;
+ use windows::Win32::System::Threading::{
+     CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess,
+     InitializeProcThreadAttributeList, UpdateProcThreadAttribute, CREATE_UNICODE_ENVIRONMENT,
+     EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
+-    STARTUPINFOEXW, STARTUPINFOW,
++    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
+ };
+ use windows::Win32::System::WindowsProgramming::RtlInitUnicodeString;
+ use windows::Win32::System::IO::IO_STATUS_BLOCK;
+@@ -134,6 +133,7 @@ impl PTYImpl for ConPTY {
+             );
+ 
+             if let Err(err) = h_in_res {
++                let _ = CloseHandle(h_console);
+                 let result_msg = err.message();
+                 let string = OsString::from(result_msg);
+                 return Err(string);
+@@ -151,6 +151,8 @@ impl PTYImpl for ConPTY {
+             };
+ 
+             if result.is_err() {
++                let _ = CloseHandle(h_console);
++                let _ = CloseHandle(h_in);
+                 let result_msg = result.message();
+                 let string = OsString::from(result_msg);
+                 return Err(string);
+@@ -167,42 +169,16 @@ impl PTYImpl for ConPTY {
+                 Error::from_thread().into()
+             };
+ 
+-            if result.is_err() {
+-                let result_msg = result.message();
+-                let string = OsString::from(result_msg);
+-                return Err(string);
+-            }
+-
+-            // Set new streams
+-            result = if SetStdHandle(STD_OUTPUT_HANDLE, h_console).is_ok() {
+-                S_OK
+-            } else {
+-                Error::from_thread().into()
+-            };
+-
+-            if result.is_err() {
+-                let result_msg = result.message();
+-                let string = OsString::from(result_msg);
+-                return Err(string);
+-            }
++            // The console handles were opened only to turn on VT processing
++            // above. They used to be installed as this process's std handles
++            // (and never closed), which leaked two handles per PTY and replaced
++            // whatever stdin/stdout/stderr the embedding process had set up.
++            // The child does not need them there: `spawn` sets
++            // `STARTF_USESTDHANDLES` with NULL handles, so it attaches to the
++            // pseudoconsole instead of inheriting the parent's std handles.
++            let _ = CloseHandle(h_console);
++            let _ = CloseHandle(h_in);
+ 
+-            result = if SetStdHandle(STD_ERROR_HANDLE, h_console).is_ok() {
+-                S_OK
+-            } else {
+-                Error::from_thread().into()
+-            };
+-
+-            if result.is_err() {
+-                let result_msg = result.message();
+-                let string = OsString::from(result_msg);
+-                return Err(string);
+-            }
+-
+-            result = if SetStdHandle(STD_INPUT_HANDLE, h_in).is_ok() {
+-                S_OK
+-            } else {
+-                Error::from_thread().into()
+-            };
+             if result.is_err() {
+                 let result_msg = result.message();
+                 let string = OsString::from(result_msg);
+@@ -528,6 +504,9 @@ impl PTYImpl for ConPTY {
+             let start_info = STARTUPINFOEXW {
+                 StartupInfo: STARTUPINFOW {
+                     cb: mem::size_of::<STARTUPINFOEXW>() as u32,
++                    // NULL std handles: the child's console comes from the
++                    // pseudoconsole, not from the parent's std handles.
++                    dwFlags: STARTF_USESTDHANDLES,
+                     ..Default::default()
+                 },
+                 lpAttributeList: proc_thread_list,

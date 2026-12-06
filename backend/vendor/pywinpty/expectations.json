@@ -1,0 +1,9 @@
+{
+  "0001-close-pseudoconsole-pipe-handles.patch": ["test_pipe_handles_do_not_accumulate"],
+  "0002-stop-replacing-std-handles.patch": [
+    "test_console_handles_do_not_accumulate",
+    "test_spawn_leaves_std_handles_alone"
+  ],
+  "0003-close-write-overlapped-event.patch": ["test_event_handles_do_not_accumulate"],
+  "0004-close-process-handle-after-threads.patch": ["test_process_handle_outlives_reader_threads"]
+}

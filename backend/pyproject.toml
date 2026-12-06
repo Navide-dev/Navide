@@ -52,7 +52,13 @@ dependencies = [
     # good (0.2.43 Windows CI: 4 stalls in 115 loop rounds on 3.1.2, none in
     # 117 on 3.1.0). 3.1.0 builds winpty-rs 1.0.6, which joins alive_thread
     # before closing the handle.
-    "pywinpty>=3.0,<3.1.1; sys_platform == 'win32'",
+    # On CPython 3.12, which CI and the release build use, the wheel is built
+    # from vendor/pywinpty (pywinpty 3.1.0 on winpty-rs 1.0.6 plus four
+    # handle-leak fixes; see its README) and comes from [tool.uv.sources]
+    # below. Any other Python or architecture keeps the PyPI 3.1.0 wheel, leaks
+    # included.
+    "pywinpty==3.1.0+navide.1; sys_platform == 'win32' and python_version == '3.12' and (platform_machine == 'AMD64' or platform_machine == 'ARM64')",
+    "pywinpty>=3.0,<3.1.1; sys_platform == 'win32' and (python_version != '3.12' or (platform_machine != 'AMD64' and platform_machine != 'ARM64'))",
     "pyyaml>=6.0",
     "send2trash>=2.1.0",
     # TOML serialisation for the pane shims. tomllib reads (stdlib since 3.11)
@@ -135,3 +141,9 @@ ignore = [
 # Tests block on purpose (subprocess fixtures inside async tests); each test
 # runs its own short-lived loop, so nothing user-facing can stall.
 "tests/**" = ["ASYNC"]
+
+[tool.uv.sources]
+pywinpty = [
+    { path = "vendor/wheels/pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl", marker = "sys_platform == 'win32' and platform_machine == 'AMD64' and python_version == '3.12'" },
+    { path = "vendor/wheels/pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl", marker = "sys_platform == 'win32' and platform_machine == 'ARM64' and python_version == '3.12'" },
+]

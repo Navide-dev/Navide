@@ -5,8 +5,10 @@ resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'ARM64' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and platform_machine != 'ARM64' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform != 'win32'",
-    "python_full_version < '3.14' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "python_full_version < '3.14' and platform_machine != 'ARM64' and sys_platform == 'win32'",
+    "python_full_version == '3.13.*' and platform_machine == 'ARM64' and sys_platform == 'win32'",
+    "python_full_version < '3.13' and platform_machine == 'ARM64' and sys_platform == 'win32'",
+    "(python_full_version < '3.14' and platform_machine != 'AMD64' and platform_machine != 'ARM64' and sys_platform == 'win32') or (python_full_version == '3.13.*' and platform_machine == 'AMD64' and sys_platform == 'win32')",
+    "python_full_version < '3.13' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.14' and sys_platform != 'win32'",
 ]
 
@@ -26,7 +28,9 @@ dependencies = [
     { name = "mcp" },
     { name = "openpyxl" },
     { name = "psutil" },
-    { name = "pywinpty", marker = "sys_platform == 'win32'" },
+    { name = "pywinpty", version = "3.1.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.13' and sys_platform == 'win32') or (platform_machine != 'AMD64' and platform_machine != 'ARM64' and sys_platform == 'win32')" },
+    { name = "pywinpty", version = "3.1.0+navide.1", source = { path = "vendor/wheels/pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl" }, marker = "python_full_version < '3.13' and platform_machine == 'AMD64' and sys_platform == 'win32'" },
+    { name = "pywinpty", version = "3.1.0+navide.1", source = { path = "vendor/wheels/pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl" }, marker = "python_full_version < '3.13' and platform_machine == 'ARM64' and sys_platform == 'win32'" },
     { name = "pyyaml" },
     { name = "send2trash" },
     { name = "tomli-w" },
@@ -60,7 +64,9 @@ requires-dist = [
     { name = "mcp", specifier = ">=1.28.1,<2" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "psutil", specifier = ">=7" },
-    { name = "pywinpty", marker = "sys_platform == 'win32'", specifier = ">=3.0,<3.1.1" },
+    { name = "pywinpty", marker = "(python_full_version != '3.12.*' and sys_platform == 'win32') or (platform_machine != 'AMD64' and platform_machine != 'ARM64' and sys_platform == 'win32')", specifier = ">=3.0,<3.1.1" },
+    { name = "pywinpty", marker = "python_full_version == '3.12.*' and platform_machine == 'AMD64' and sys_platform == 'win32'", path = "vendor/wheels/pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl" },
+    { name = "pywinpty", marker = "python_full_version == '3.12.*' and platform_machine == 'ARM64' and sys_platform == 'win32'", path = "vendor/wheels/pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "send2trash", specifier = ">=2.1.0" },
     { name = "tomli-w", specifier = ">=1.0" },
@@ -345,7 +351,8 @@ version = "46.0.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "python_full_version < '3.14' and platform_machine == 'ARM64' and sys_platform == 'win32'",
+    "python_full_version == '3.13.*' and platform_machine == 'ARM64' and sys_platform == 'win32'",
+    "python_full_version < '3.13' and platform_machine == 'ARM64' and sys_platform == 'win32'",
 ]
 dependencies = [
     { name = "cffi", marker = "platform_python_implementation != 'PyPy'" },
@@ -367,7 +374,8 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine != 'ARM64' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform != 'win32'",
-    "python_full_version < '3.14' and platform_machine != 'ARM64' and sys_platform == 'win32'",
+    "(python_full_version < '3.14' and platform_machine != 'AMD64' and platform_machine != 'ARM64' and sys_platform == 'win32') or (python_full_version == '3.13.*' and platform_machine == 'AMD64' and sys_platform == 'win32')",
+    "python_full_version < '3.13' and platform_machine == 'AMD64' and sys_platform == 'win32'",
     "python_full_version < '3.14' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -1138,6 +1146,12 @@ wheels = [
 name = "pywinpty"
 version = "3.1.0"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.14' and platform_machine == 'ARM64' and sys_platform == 'win32'",
+    "python_full_version >= '3.14' and platform_machine != 'ARM64' and sys_platform == 'win32'",
+    "python_full_version == '3.13.*' and platform_machine == 'ARM64' and sys_platform == 'win32'",
+    "(python_full_version < '3.14' and platform_machine != 'AMD64' and platform_machine != 'ARM64' and sys_platform == 'win32') or (python_full_version == '3.13.*' and platform_machine == 'AMD64' and sys_platform == 'win32')",
+]
 sdist = { url = "https://files.pythonhosted.org/packages/1c/73/6bc452ae57820feb8bb6d993ecd91e24643d8f9a05409e8f83c56c852f04/pywinpty-3.1.0.tar.gz", hash = "sha256:14595b68054d61f2f1e90cc2b30be47be201de200ae1851c433d8cded101bce0", size = 16224208, upload-time = "2026-10-15T17:31:05.352Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4f/89/ac7ce4b13b3131c1344c3af4053d70219e92d4c8e35b7182a9365432f7a3/pywinpty-3.1.0-cp312-cp312-win_amd64.whl", hash = "sha256:df249a2d942cbeef71f736119e96d246ea968fe9723dd25e8e439ba81814f85e", size = 2105451, upload-time = "2026-10-15T17:32:18.07Z" },
@@ -1152,6 +1166,28 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/d2/f4/1b91263807eaf5a98b4c00b3c144576e3d4bd8e093d40e447013c3745334/pywinpty-3.1.0-cp315-cp315-win_arm64.whl", hash = "sha256:714e8aa138bc61dcfd26c139d8cb8e7b954ea5c09c98bb014ab9b1f5741e289c", size = 830450, upload-time = "2026-10-15T17:32:55.051Z" },
     { url = "https://files.pythonhosted.org/packages/e9/4a/6d9048716dbf969b31ffacbf8a0a0ff944196807957826601cdc995b4afa/pywinpty-3.1.0-cp315-cp315t-win_amd64.whl", hash = "sha256:c08a2e5fa7a62f31b5965f0be1b92c67394cd5f75dc0a033d45fadc597f0640d", size = 2105086, upload-time = "2026-10-15T17:38:04.937Z" },
     { url = "https://files.pythonhosted.org/packages/a6/19/dece20a98f989c0eb8e35a2300e0357b98a1e8b5e3ea0149fad62ed16c12/pywinpty-3.1.0-cp315-cp315t-win_arm64.whl", hash = "sha256:751d0c727d0e81a246aba722cf0dcb2155fd6bc7b82574b1432f81256157ec73", size = 830443, upload-time = "2026-10-15T17:31:43.136Z" },
+]
+
+[[package]]
+name = "pywinpty"
+version = "3.1.0+navide.1"
+source = { path = "vendor/wheels/pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl" }
+resolution-markers = [
+    "python_full_version < '3.13' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+]
+wheels = [
+    { filename = "pywinpty-3.1.0+navide.1-cp312-cp312-win_amd64.whl", hash = "sha256:ef73d412200076279e3951285becaa4d9b2a26190431392f22caf03648a492ca" },
+]
+
+[[package]]
+name = "pywinpty"
+version = "3.1.0+navide.1"
+source = { path = "vendor/wheels/pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl" }
+resolution-markers = [
+    "python_full_version < '3.13' and platform_machine == 'ARM64' and sys_platform == 'win32'",
+]
+wheels = [
+    { filename = "pywinpty-3.1.0+navide.1-cp312-cp312-win_arm64.whl", hash = "sha256:3a320483056c7deb43f28d963c1f4b3c93ddfe3837c3c3699f345c08246a70c8" },
 ]
 
 [[package]]
