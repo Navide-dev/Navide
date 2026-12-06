@@ -226,6 +226,10 @@ async function load(opts: Options = {}) {
     'recordDiagnostic',
     // The block also creates the idle sweep's skip log at top level.
     'createReclaimSkipLog',
+    // reclaimCandidate's turn clocks: no turn in flight for these panes.
+    'VENDORS_WITHOUT_TURN_END',
+    'paneLastActiveAt',
+    'paneTurnCompleteAt',
     code,
   )
   const api = factory(
@@ -296,6 +300,9 @@ async function load(opts: Options = {}) {
     RECLAIM_SCREEN_LINES,
     (entry: { code: string; paneId?: string; message: string }) => diagnostics.push(entry),
     createReclaimSkipLog,
+    new Set<string>(),
+    new Map<string, number>(),
+    new Map<string, number>(),
   )
   const paneById = (id: string): TestPane | undefined => panes.value.find((p) => p.id === id)
   const histFor = (id: string): HistEntry | undefined =>

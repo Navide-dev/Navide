@@ -23003,6 +23003,8 @@ function reclaimCandidate(pane: ActivePane): ReclaimCandidate {
     spawnReportPending: !!pane.spawnReportPending,
     hasRef: !!ref,
     displayStatus: (ref?.displayStatus as unknown as string) ?? '',
+    turnInFlight: !VENDORS_WITHOUT_TURN_END.has(pane.agentKey) &&
+      (paneLastActiveAt.get(pane.id) ?? 0) > (paneTurnCompleteAt.get(pane.id) ?? 0),
     hasDraft: !!(ref?.hasDraft as unknown as boolean),
     lastTouchedAt: Math.max(activity, key),
     managerRouting: paneHeldByStageRouter(pane.id),

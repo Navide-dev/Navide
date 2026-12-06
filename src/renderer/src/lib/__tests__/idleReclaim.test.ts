@@ -45,9 +45,29 @@ function idleForHours(over: Partial<ReclaimCandidate> = {}): ReclaimCandidate {
     globalManagerRouting: false,
     stageWatched: false,
     hasQueuedMessages: false,
+    turnInFlight: false,
     ...over,
   }
 }
+
+describe('a quiet turn is not idle (0.2.54 VM run: h15 reclaimed mid-FLONG)', () => {
+  // The badge read idle after 10 s without output while the turn's API request
+  // was still out; the limit sweep took the pane and the turn was lost.
+  const quietTurn = { displayStatus: 'idle', turnInFlight: true, lastTouchedAt: NOW - 20 * 60_000 }
+
+  it('is kept by the automatic reclaim however long it has been quiet', () => {
+    expect(autoReclaimBlockedBy(idleForHours(quietTurn), 1, NOW)).toBe('mid-turn')
+  })
+
+  it('is kept by reclaim now and a reclaim aimed at it by name', () => {
+    expect(reclaimBlockedBy(idleForHours(quietTurn), RECLAIM_NOW_THRESHOLD_MS, NOW)).toBe('mid-turn')
+    expect(namedReclaimBlockedBy(idleForHours(quietTurn), NOW)).toBe('mid-turn')
+  })
+
+  it('leaves a pane whose turn end arrived reclaimable', () => {
+    expect(autoReclaimBlockedBy(idleForHours({ ...quietTurn, turnInFlight: false }), 1, NOW)).toBeNull()
+  })
+})
 
 describe('reclaimBlockedBy', () => {
   it('reclaims a pane nobody has touched for longer than the threshold', () => {

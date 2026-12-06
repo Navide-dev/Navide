@@ -91,6 +91,13 @@ describe('idle reclaim wiring', () => {
     expect(fn).toContain('hasQueuedMessages: messaging.queuedCountFor(pane.id) > 0')
   })
 
+  // The turn clocks, not the badge: a quiet turn reads idle on the badge
+  // (0.2.54: h15 reclaimed mid-turn by the limit sweep).
+  it('tells the guard about a turn still in flight, from the turn clocks', () => {
+    const fn = block('function reclaimCandidate(', 'function paneHeldByStageRouter(')
+    expect(fn).toMatch(/turnInFlight: !VENDORS_WITHOUT_TURN_END\.has\(pane\.agentKey\) &&\s*\(paneLastActiveAt\.get\(pane\.id\) \?\? 0\) > \(paneTurnCompleteAt\.get\(pane\.id\) \?\? 0\)/)
+  })
+
   // Both roles, because the manager is not the only pane a router scrapes —
   // it is only the one that stays idle longest.
   it('counts a router-held pane in either role', () => {
