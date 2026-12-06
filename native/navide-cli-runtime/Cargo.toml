@@ -1,0 +1,20 @@
+[package]
+name = "navide-cli-runtime"
+version = "0.1.0"
+edition = "2021"
+# The oldest toolchain that builds the crate with the pinned dependencies in
+# Cargo.lock. Raise it when a dependency pin asks for more.
+rust-version = "1.85"
+publish = false
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "navide-cli-runtime"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.150"
