@@ -122,6 +122,10 @@ def _scenarios() -> dict[str, dict]:
                                  qwen_note("n1", "a3", 10, "bg-7", "completed"),
                                  qwen_note("n2", "n1", 11, "bg-8", "running")], 4, 5),
                 _step("append", [], 4, 14),
+                # The CLI is still writing its last record: complete JSON, no line end yet.
+                {**_step("append", [], 15, 16),
+                 "text": _lines([qwen_t._prompt("u3", "n2", 15, "third prompt")])
+                 + json.dumps(qwen_t._reply("a4", "u3", 16, "third reply", 1700, 25, 1500, 0), ensure_ascii=False)},
             ],
         },
         "qwen_steps": {
@@ -133,6 +137,12 @@ def _scenarios() -> dict[str, dict]:
             "steps": [
                 _step("write", qwen_steps, 0, 1),
                 _step("append", qwen_more, 2, 3),
+                # Background work: an agent and a shell started, and a result that is neither.
+                _step("append", [qwen_result(
+                    "t5", "u3", 12, "success",
+                    {"output": "Background agent launched successfully.\ntask_id: rev-7 (internal ID)\nworking"},
+                    {"output": "Background shell started.\nid: bg_4c21\npid: 4242"},
+                    {"output": "Background shell started. is just file text"})], 2, 4),
                 _step("append", [], 2, 20),
             ],
         },

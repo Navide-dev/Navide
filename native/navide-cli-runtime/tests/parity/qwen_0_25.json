@@ -329,6 +329,69 @@
      "qwen_turn::{\"idx\": 1, \"flushed\": true, \"ts\": \"2026-10-20T10:00:09.000Z\"}"
     ]
    }
+  },
+  {
+   "mode": "append",
+   "text": "{\"uuid\": \"u3\", \"parentUuid\": \"n2\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:15.000Z\", \"type\": \"user\", \"provenance\": \"real_user\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"promptId\": \"p-u3\", \"executionContext\": {\"modelId\": \"qwen3-coder-plus\", \"approvalMode\": \"default\"}, \"message\": {\"role\": \"user\", \"parts\": [{\"text\": \"third prompt\"}]}, \"systemPayload\": {\"displayText\": \"third prompt\"}}\n{\"uuid\": \"a4\", \"parentUuid\": \"u3\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:16.000Z\", \"type\": \"assistant\", \"provenance\": \"assistant_output\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"model\": \"qwen3-coder-plus\", \"message\": {\"role\": \"model\", \"parts\": [{\"text\": \"third reply\"}]}, \"usageMetadata\": {\"promptTokenCount\": 1700, \"candidatesTokenCount\": 25, \"cachedContentTokenCount\": 1500, \"thoughtsTokenCount\": 0, \"totalTokenCount\": 1725}, \"contextWindowSize\": 1000000}",
+   "mtime": 1792000015,
+   "now": 1792000016,
+   "expect": {
+    "usage": {
+     "events": [],
+     "checkpoint": {
+      "kind": "jsonl",
+      "offset": 5676,
+      "anchor": "c050fc70c04bb4b4",
+      "recent_keys": [
+       "a1",
+       "a2",
+       "a3"
+      ]
+     }
+    },
+    "activity": [
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:13",
+      "timestamp": "2026-10-20T10:00:15.000Z",
+      "detail": "user",
+      "text": "third prompt",
+      "entries": [
+       {
+        "kind": "prompt",
+        "text": "third prompt"
+       }
+      ],
+      "full": "third prompt"
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:14",
+      "timestamp": "2026-10-20T10:00:16.000Z",
+      "detail": "assistant",
+      "text": "",
+      "entries": [
+       {
+        "kind": "text",
+        "text": "third reply"
+       }
+      ]
+     }
+    ],
+    "bag": [
+     "act_hw::14",
+     "qwen_text::third reply",
+     "qwen_turn::{\"idx\": 2, \"flushed\": false, \"ts\": \"2026-10-20T10:00:16.000Z\"}"
+    ]
+   }
   }
  ],
  "turns": [
@@ -383,6 +446,30 @@
      "cache_read": 0,
      "cache_creation": 0,
      "output": 35,
+     "cli_version": ""
+    }
+   ],
+   "model_calls": null,
+   "cli_version": ""
+  },
+  {
+   "turn_index": 3,
+   "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+   "started_at": "2026-10-20T10:00:15.000Z",
+   "ended_at": "2026-10-20T10:00:16.000Z",
+   "prompt_excerpt": "third prompt",
+   "input": 1700,
+   "cache_read": 0,
+   "cache_creation": 0,
+   "output": 25,
+   "calls": [
+    {
+     "ts": "2026-10-20T10:00:16.000Z",
+     "model": "qwen3-coder-plus",
+     "input": 1700,
+     "cache_read": 0,
+     "cache_creation": 0,
+     "output": 25,
      "cli_version": ""
     }
    ],

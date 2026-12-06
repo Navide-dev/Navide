@@ -345,6 +345,71 @@
   },
   {
    "mode": "append",
+   "text": "{\"uuid\": \"t5\", \"parentUuid\": \"u3\", \"sessionId\": \"2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25\", \"timestamp\": \"2026-10-20T10:00:12.000Z\", \"type\": \"tool_result\", \"provenance\": \"tool_result\", \"cwd\": \"/Users/me/proj\", \"version\": \"0.25.3\", \"gitBranch\": \"main\", \"message\": {\"role\": \"user\", \"parts\": [{\"functionResponse\": {\"id\": \"c-t5-0\", \"name\": \"tool\", \"response\": {\"output\": \"Background agent launched successfully.\\ntask_id: rev-7 (internal ID)\\nworking\"}}}, {\"functionResponse\": {\"id\": \"c-t5-1\", \"name\": \"tool\", \"response\": {\"output\": \"Background shell started.\\nid: bg_4c21\\npid: 4242\"}}}, {\"functionResponse\": {\"id\": \"c-t5-2\", \"name\": \"tool\", \"response\": {\"output\": \"Background shell started. is just file text\"}}}]}, \"toolCallResult\": {\"callId\": \"c-t5-0\", \"status\": \"success\"}}\n",
+   "mtime": 1792000002,
+   "now": 1792000004,
+   "expect": {
+    "usage": {
+     "events": [],
+     "checkpoint": {
+      "kind": "jsonl",
+      "offset": 22114,
+      "anchor": "623fa61abf63e471",
+      "recent_keys": [
+       "a3"
+      ]
+     }
+    },
+    "activity": [
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "act:12",
+      "timestamp": "2026-10-20T10:00:12.000Z",
+      "detail": "tool_result",
+      "text": "",
+      "entries": [
+       {
+        "kind": "tool_result",
+        "id": "c-t5-0",
+        "output": "Background agent launched successfully.\ntask_id: rev-7 (internal ID)\nworking"
+       },
+       {
+        "kind": "tool_result",
+        "id": "c-t5-1",
+        "output": "Background shell started.\nid: bg_4c21\npid: 4242"
+       },
+       {
+        "kind": "tool_result",
+        "id": "c-t5-2",
+        "output": "Background shell started. is just file text"
+       }
+      ]
+     },
+     {
+      "vendor": "qwen",
+      "event_type": "agent_active",
+      "cwd": "/Users/me/proj",
+      "session_id": "2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25",
+      "file_path": "<root>/qwen/projects/-Users-me-proj/chats/2a0c9d5e-2f4a-4c0e-9b7d-3a5c8e9f0a25.jsonl",
+      "dedup_key": "bg:12",
+      "timestamp": "2026-10-20T10:00:12.000Z",
+      "detail": "background:start",
+      "text": "rev-7\nbg_4c21",
+      "entries": []
+     }
+    ],
+    "bag": [
+     "act_hw::12",
+     "qwen_turn::{\"idx\": 2, \"flushed\": false, \"ts\": \"2026-10-20T10:00:11.000Z\"}"
+    ]
+   }
+  },
+  {
+   "mode": "append",
    "text": "",
    "mtime": 1792000002,
    "now": 1792000020,
@@ -353,8 +418,8 @@
      "events": [],
      "checkpoint": {
       "kind": "jsonl",
-      "offset": 21343,
-      "anchor": "3e949e9ddb75ecad",
+      "offset": 22114,
+      "anchor": "623fa61abf63e471",
       "recent_keys": [
        "a3"
       ]
@@ -375,7 +440,7 @@
      }
     ],
     "bag": [
-     "act_hw::11",
+     "act_hw::12",
      "qwen_turn::{\"idx\": 2, \"flushed\": true, \"ts\": \"2026-10-20T10:00:11.000Z\"}"
     ]
    }

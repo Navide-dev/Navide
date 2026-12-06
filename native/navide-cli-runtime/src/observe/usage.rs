@@ -244,8 +244,8 @@ fn per_record<V: Vendor>(
     let mut next = tail.each(|end, record| {
         let Some(record) = record else { return };
         let at = At::line(0, end);
-        let Some(reading) = apply_rules(file, spec.rules, &record, at, &mut slots) else { return };
-        let s = scope(&record, at, &slots);
+        let Some(reading) = apply_rules(file, spec.rules, record, at, &mut slots) else { return };
+        let s = scope(record, at, &slots);
         let key = expr::text(&reading.key, &s);
         if (reading.key_required && key.is_empty()) || (!reading.key_invalid.is_empty() && key == reading.key_invalid) {
             return;
@@ -379,10 +379,10 @@ fn cumulative<V: Vendor>(
     let mut next = tail.each(|end, record| {
         let Some(record) = record else { return };
         let at = At::line(0, end);
-        let Some(reading) = apply_rules(file, spec.rules, &record, at, &mut slots) else { return };
-        let Some(totals) = counts(reading, &scope(&record, at, &slots)) else { return };
+        let Some(reading) = apply_rules(file, spec.rules, record, at, &mut slots) else { return };
+        let Some(totals) = counts(reading, &scope(record, at, &slots)) else { return };
         latest_totals = totals;
-        latest = Some((record, reading, end));
+        latest = Some((record.clone(), reading, end));
     })?;
     next.insert("input_total".into(), latest_totals.0.into());
     next.insert("output_total".into(), latest_totals.1.into());

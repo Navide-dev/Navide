@@ -28,7 +28,10 @@ impl<V: Vendor<Backend = Jsonl>> Backend<V> for Jsonl {
 
     fn usage(file: &File<'_, V>, checkpoint: &Map<String, Value>, full: bool, _memo: &mut Memo) -> Result<UsageRead, Error> {
         match &file.records().usage {
-            Some(spec) => usage::from_file(file, spec, checkpoint, full, |from| read_tail(file.path, from)),
+            // main's whole-file pass opens the file in strict text mode: every
+            // line counts, the unterminated last one included.
+            Some(spec) if full => usage::from_file(file, spec, checkpoint, true, |_| whole_json(file.path)),
+            Some(spec) => usage::from_file(file, spec, checkpoint, false, |from| read_tail(file.path, from)),
             None => Ok(UsageRead::unchanged(checkpoint)),
         }
     }
@@ -64,7 +67,7 @@ impl<V: Vendor<Backend = Jsonl>> Backend<V> for Jsonl {
                 }
                 state.cursor = tail.each(|end, record| {
                     if let Some(record) = record {
-                        walk.record(&record, At::line(0, end));
+                        walk.record(record, At::line(0, end));
                     }
                 })?;
             }
@@ -240,6 +243,10 @@ impl Decode {
 enum Lines {
     /// The complete lines after `offset` (main's `JsonlTail`).
     After { offset: u64, decode: Decode },
+    /// Every JSON object of the file from the top, the unterminated last
+    /// line included, as main's strict text-mode whole-file pass reads it
+    /// (see `each_line`).
+    AllJson,
     /// Every line of a plain-text transcript, as main's text-mode file yields
     /// them (see `text_lines`), the unterminated last one included.
     Whole,
@@ -265,7 +272,7 @@ impl Tail {
     /// it (`None` for a line main's reader skips; see `Decode::record`), and
     /// return the checkpoint after the last complete line. An error stops the
     /// read; what `visit` saw before it is not to be kept.
-    pub fn each(self, mut visit: impl FnMut(u64, Option<Value>)) -> Result<Map<String, Value>, Error> {
+    pub fn each(self, mut visit: impl FnMut(u64, Option<&Value>)) -> Result<Map<String, Value>, Error> {
         let Tail { mut reader, lines, mut next, .. } = self;
         let mut line = Vec::new();
         match lines {
@@ -274,12 +281,17 @@ impl Tail {
                 // A last line still being written waits for its line end.
                 while next_line(&mut reader, &mut line)? && line.ends_with(b"\n") {
                     committed += line.len() as u64;
-                    visit(committed, decode.record(&line, committed)?);
+                    visit(committed, decode.record(&line, committed)?.as_ref());
                 }
                 let anchor = if committed != 0 { anchor(reader.get_mut(), committed)? } else { String::new() };
                 next.insert("offset".into(), committed.into());
                 next.insert("anchor".into(), anchor.into());
             }
+            // Line numbers in place of offsets: they only tell the records apart.
+            Lines::AllJson => each_line(&mut reader, 0, true, |number, _, value| {
+                visit(number as u64, value.filter(|v| v.is_object()));
+                true
+            })?,
             Lines::Whole => {
                 // Offsets in the decoded text: they only tell the lines apart.
                 // A line end is ASCII, so decoding line by line drops the
@@ -289,7 +301,7 @@ impl Tail {
                 while next_line(&mut reader, &mut line)? {
                     let text = ignore_invalid(&line);
                     for piece in text_lines(&text) {
-                        visit((at + piece.end) as u64, Some(text_record(piece.text)));
+                        visit((at + piece.end) as u64, Some(&text_record(piece.text)));
                     }
                     at += text.len();
                 }
@@ -308,6 +320,13 @@ pub fn read_tail(path: &Path, checkpoint: &Map<String, Value>) -> Result<Tail, E
 /// `{"line": text}` record.
 pub fn read_text_tail(path: &Path, checkpoint: &Map<String, Value>, kind: &str) -> Result<Tail, Error> {
     tail(path, checkpoint, kind, Decode::Text)
+}
+
+/// Every JSON record of a transcript (main's whole-file text-mode pass).
+fn whole_json(path: &Path) -> Result<Tail, Error> {
+    let mut next = Map::new();
+    next.insert("kind".into(), "jsonl".into());
+    Ok(Tail { rotated: false, replaced: false, reader: BufReader::new(FsFile::open(path)?), lines: Lines::AllJson, next })
 }
 
 /// Every line of a plain-text transcript (main's whole-file text-mode pass).
@@ -535,7 +554,17 @@ pub fn walk_text(path: &Path, high_water: usize, mut visit: impl FnMut(usize, &V
 /// and this parser does not is `Error::PythonReads` (`pyjson`). `strict`: a
 /// file that is not UTF-8 is an error, as main's strict text-mode open raises
 /// (else its bad bytes are replaced).
-pub fn all_lines(path: &Path, limit: usize, strict: bool, mut visit: impl FnMut(usize, &str, Option<&Value>) -> bool) -> Result<(), Error> {
+pub fn all_lines(path: &Path, limit: usize, strict: bool, visit: impl FnMut(usize, &str, Option<&Value>) -> bool) -> Result<(), Error> {
+    each_line(&mut BufReader::new(FsFile::open(path)?), limit, strict, visit)
+}
+
+/// `all_lines` over an opened file, from where `reader` stands.
+fn each_line(
+    reader: &mut impl BufRead,
+    limit: usize,
+    strict: bool,
+    mut visit: impl FnMut(usize, &str, Option<&Value>) -> bool,
+) -> Result<(), Error> {
     let mut each = |index: usize, raw: &str| -> Result<bool, Error> {
         let stripped = py_strip(raw);
         let value = if stripped.is_empty() {
@@ -549,7 +578,6 @@ pub fn all_lines(path: &Path, limit: usize, strict: bool, mut visit: impl FnMut(
         };
         Ok(visit(index + 1, stripped, value.as_ref()))
     };
-    let mut reader = BufReader::new(FsFile::open(path)?);
     let mut line = Vec::new();
     if strict {
         // The whole file must be UTF-8 before any line counts: a line that
@@ -557,7 +585,7 @@ pub fn all_lines(path: &Path, limit: usize, strict: bool, mut visit: impl FnMut(
         // and past a line only Python reads (that error waits for it). A
         // line end is ASCII, so checking line by line is checking the file.
         let (mut index, mut looking, mut python) = (0, true, None);
-        while next_line(&mut reader, &mut line)? {
+        while next_line(reader, &mut line)? {
             let Ok(raw) = std::str::from_utf8(&line) else { return Err(Error::Decode { line: index + 1 }) };
             if looking && python.is_none() {
                 match each(index, raw) {
@@ -572,7 +600,7 @@ pub fn all_lines(path: &Path, limit: usize, strict: bool, mut visit: impl FnMut(
     // Line by line, and no further than the caller looks: a header read
     // (a few lines, on every call) must not cost the whole transcript.
     let mut index = 0;
-    while (limit == 0 || index < limit) && next_line(&mut reader, &mut line)? {
+    while (limit == 0 || index < limit) && next_line(reader, &mut line)? {
         if !each(index, &String::from_utf8_lossy(&line))? {
             break;
         }
@@ -603,7 +631,7 @@ mod tests {
         let tail = tail?;
         let rotated = tail.rotated;
         let mut records = Vec::new();
-        let checkpoint = tail.each(|end, record| records.push((end, record)))?;
+        let checkpoint = tail.each(|end, record| records.push((end, record.cloned())))?;
         Ok(Read { records, checkpoint, rotated })
     }
 
