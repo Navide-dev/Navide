@@ -17,6 +17,7 @@ import {
   idleReclaimDisabled,
   idleReclaimThresholdMs,
   namedReclaimBlockedBy,
+  forcedReclaimBlockedBy,
   reclaimBlockedBy,
   RECLAIM_NOW_THRESHOLD_MS,
   type ReclaimCandidate,
@@ -287,6 +288,31 @@ describe('namedReclaimBlockedBy', () => {
   ] as const)('still refuses a focused pane that is %s', (reason, over) => {
     const pane = idleForHours({ lastTouchedAt: NOW - 1_000, focused: true, ...over })
     expect(namedReclaimBlockedBy(pane, NOW)).toBe(reason)
+  })
+})
+
+// The backend closing a stopped webhook run's pane still on a prompt nobody
+// answered (0.2.54 Linux VM, f2ceec56f a2): what keeps a pane in use no longer
+// counts; what keeps its record resumable still does.
+describe('forcedReclaimBlockedBy', () => {
+  it.each([
+    ['awaiting', { displayStatus: 'awaiting' }],
+    ['stopped', { displayStatus: 'stopped' }],
+    ['focused', { focused: true }],
+    ['mid-turn', { turnInFlight: true }],
+    ['holding a draft', { hasDraft: true }],
+  ] as const)('reclaims a pane that is %s', (_label, over) => {
+    expect(forcedReclaimBlockedBy(idleForHours({ lastTouchedAt: NOW - 1_000, ...over }), NOW)).toBeNull()
+  })
+
+  it.each([
+    ['no-resume-id', { resumeSessionId: '' }],
+    ['rebuilding', { rebuilding: true }],
+    ['not-realized', { realized: false }],
+    ['has-queued-messages', { hasQueuedMessages: true }],
+    ['stage-watched', { stageWatched: true }],
+  ] as const)('still refuses a pane that is %s', (reason, over) => {
+    expect(forcedReclaimBlockedBy(idleForHours({ displayStatus: 'awaiting', ...over }), NOW)).toBe(reason)
   })
 })
 

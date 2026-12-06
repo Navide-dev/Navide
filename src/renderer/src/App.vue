@@ -137,6 +137,7 @@ import { signalsAfterKickoff } from './lib/pipelineDagRun'
 import type { NodeRunState } from './lib/pipelineGraph'
 import { detailsAction, startRefusalText, type StartRefusal } from './lib/pipelineErrors'
 import { resetConfirmDialog } from './lib/pipelineResetConfirm'
+import { pipelineAbortLogLine, pipelineAbortReason, type PipelineAbortReason } from './lib/pipelineAbortReason'
 import { useRecentWorkspaces } from './composables/useRecentWorkspaces'
 import { useWorkspaceAliases } from './composables/useWorkspaceAliases'
 import { useAnalyzer, type ClassifyResult } from './composables/useAnalyzer'
@@ -180,7 +181,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipWorthLogging, namedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipWorthLogging, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -13074,7 +13075,13 @@ registerCommand('ui.pane.reclaim', async (args) => {
   const ids = reclaimRequestPaneIds(args)
   if (!ids.length) throw new Error(missingPaneIdMessage('ui.pane.reclaim', args, true))
   const outcome: ReclaimOutcome = { reclaimed: [], refused: [] }
-  await reclaimPanesNow(ids, false, outcome, 'agent')
+  // `force` comes only from the backend stopping a webhook run whose pane is
+  // still on a prompt nobody answered (ui_invoke refuses it to agents).
+  if ((args as { force?: unknown } | undefined)?.force === true) {
+    await reclaimPanesNow(ids, false, outcome, undefined, true)
+  } else {
+    await reclaimPanesNow(ids, false, outcome, 'agent')
+  }
   return {
     reclaimed: outcome.reclaimed,
     refused: outcome.refused.map((r) => ({
@@ -13596,7 +13603,7 @@ registerCommand('ui.pipeline.abort', async (args) => {
     }
     return { workspacePath: interrupted, state: 'aborted' }
   }
-  await onPipelineAbort()
+  await onPipelineAbort(pipelineAbortReason((args as { reason?: unknown } | undefined)?.reason))
   return { workspacePath: pipeline.workspacePath, state: pipeline.state }
 })
 registerCommand('ui.pipeline.next', async () => {
@@ -18298,9 +18305,9 @@ function tearDownPipelineOrchestration(): void {
   stageStallPrompt.value = null
 }
 
-async function onPipelineAbort(): Promise<void> {
+async function onPipelineAbort(reason: PipelineAbortReason = 'user'): Promise<void> {
   if (pipeline.state !== 'running') return
-  pipelineLog('Pipeline aborted by user')
+  pipelineLog(pipelineAbortLogLine(reason))
   tearDownPipelineOrchestration()
   await pipelineDag.end('aborted')
   // Abort = PAUSE, not kill: stop the orchestration (watchers/routers/questions)
@@ -18308,7 +18315,7 @@ async function onPipelineAbort(): Promise<void> {
   // resumed later via the Resume banner. (Reset is the destructive one.)
   const resp = await sendQuiet<ProjectPayload>('pipeline.abort', {
     workspace_path: pipeline.workspacePath,
-    reason: 'user'
+    reason
   })
   applyProjectPaths(resp ?? undefined)
   // Refresh existingProject so the Resume banner appears immediately in the
@@ -23406,7 +23413,7 @@ interface ReclaimOutcome {
  *  `source`, set only by an agent's request (ui.pane.reclaim), lets a
  *  long-running dispatched pane write three lines first (S5b); a reclaim the
  *  user clicked passes none and never waits. */
-async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource): Promise<number> {
+async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: ReclaimOutcome, source?: ReclaimRetroSource, force = false): Promise<number> {
   const targets = paneIds ?? reclaimableNowIds.value
   let reclaimed = 0
   for (const paneId of targets) {
@@ -23418,9 +23425,11 @@ async function reclaimPanesNow(paneIds?: string[], named = false, outcome?: Recl
       outcome?.refused.push({ paneId, reason: 'not-found' })
       continue
     }
-    const blocked = named
-      ? namedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
-      : reclaimBlockedBy(reclaimCandidate(pane), RECLAIM_NOW_THRESHOLD_MS, Date.now())
+    const blocked = force
+      ? forcedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
+      : named
+        ? namedReclaimBlockedBy(reclaimCandidate(pane), Date.now())
+        : reclaimBlockedBy(reclaimCandidate(pane), RECLAIM_NOW_THRESHOLD_MS, Date.now())
     if (blocked !== null) {
       outcome?.refused.push({ paneId, reason: blocked })
       continue

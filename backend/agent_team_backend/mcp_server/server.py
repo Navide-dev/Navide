@@ -6788,6 +6788,10 @@ def _human_only_refusal(action: str, args: dict[str, Any] | None) -> dict[str, A
     """
     if action == "ui.pane.sendKeys":
         error = "ui.pane.sendKeys answers a pane's prompt; only the user can do that, at the computer"
+    elif action == "ui.pane.reclaim" and (args or {}).get("force"):
+        # Closes a pane past its guards: only a stopped webhook run's own
+        # panes, from the backend (webhook_service._stop_run).
+        error = "ui.pane.reclaim with force is the backend's, for a stopped webhook run's panes"
     elif action == "ui.settings.yolo" and (args or {}).get("yolo") is True:
         error = "請在 Settings 由使用者切換: turning the permission bypass on is the user's call"
     else:
@@ -7389,6 +7393,10 @@ async def ui_invoke(
         # this tool is an agent, whatever its args say. Only the scheduler and
         # webhook paths (_start_pipeline_run) name another origin.
         args = {**(args or {}), "origin": "agent"}
+    if action == "ui.pipeline.abort":
+        # The stop reason is the backend's to name (a webhook run's timeout);
+        # a caller of this tool aborts as the user does.
+        args = {key: value for key, value in (args or {}).items() if key != "reason"}
     if action in _PANE_PRIVATE_UI_ACTIONS:
         # Refused here as well as in the window: the renderer check is the one
         # that holds for every path a request can take, this one gives the

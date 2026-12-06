@@ -201,6 +201,22 @@ export function namedReclaimBlockedBy(pane: ReclaimCandidate, now: number): Recl
   return reclaimBlockedBy({ ...pane, focused: false }, RECLAIM_NOW_THRESHOLD_MS, now)
 }
 
+/** Guard for the backend closing a stopped webhook run's pane that is still on
+ *  a prompt nobody answered (ui.pane.reclaim with force).
+ *
+ *  The run is over and the prompt was already refused, so what keeps a pane
+ *  in use — focus, the busy or awaiting badge, a turn in flight, unsent text —
+ *  no longer counts. Every guard about the pane's record still applies: one
+ *  that cannot be resumed, is being rebuilt or is still owed to something
+ *  else stays, so the reclaim keeps its card. */
+export function forcedReclaimBlockedBy(pane: ReclaimCandidate, now: number): ReclaimBlock | null {
+  return reclaimBlockedBy(
+    { ...pane, focused: false, displayStatus: 'idle', turnInFlight: false, hasDraft: false },
+    RECLAIM_NOW_THRESHOLD_MS,
+    now,
+  )
+}
+
 /** The last reason the timed sweep logged for each pane it kept, so a pane
  *  kept for the same reason is logged once rather than every round.
  *

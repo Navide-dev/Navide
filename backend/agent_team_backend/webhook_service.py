@@ -66,6 +66,12 @@ RUN_CAP_S = 4 * 60 * 60
 #: Between interrupting a pane and reclaiming it: a CLI needs a moment to leave
 #: its prompt, and reclaim refuses a pane that is still awaiting.
 SETTLE_S = 3.0
+#: A pane that left its prompt still reads busy until its screen has been quiet
+#: a while (the window's idle confirmation is 10 s): reclaim is asked again,
+#: this often and this many times, while it answers with one of these.
+RECLAIM_RETRY_S = 3.0
+RECLAIM_TRIES = 10
+_RECLAIM_TRANSIENT = frozenset({"not-idle", "mid-turn"})
 
 _SHELL_SYNTAX = re.compile(r"[;&|`<>]|\$\(|\$\{")
 _FIRST_TOKEN = re.compile(r"^\s*(?:'([^']*)'|\"([^\"]*)\"|(\S+))")
@@ -196,9 +202,10 @@ class Window(Protocol):
     async def start(self, workspace: str, task: str, pipeline_id: str, taint_detail: str) -> dict[str, Any]: ...
     async def run_status(self, workspace: str) -> dict[str, Any]: ...
     async def pane_awaiting(self, workspace: str, pane_id: str) -> bool: ...
-    async def abort(self, workspace: str) -> None: ...
+    async def abort(self, workspace: str, reason: str) -> None: ...
+    async def deny(self, workspace: str, pane_id: str) -> bool: ...
     async def interrupt(self, workspace: str, pane_id: str) -> None: ...
-    async def reclaim(self, workspace: str, pane_id: str) -> bool: ...
+    async def reclaim(self, workspace: str, pane_id: str, *, force: bool = False) -> str | None: ...
 
 
 class LiveWindow:
@@ -245,10 +252,24 @@ class LiveWindow:
         result = reply.get("result") if reply.get("ok") else None
         return isinstance(result, dict) and result.get("status") == "awaiting"
 
-    async def abort(self, workspace: str) -> None:
+    async def abort(self, workspace: str, reason: str) -> None:
         from .mcp_server import server as mcp
 
-        await mcp._ui_request(workspace, "invoke", caller=mcp._Caller(kind="host"), action="ui.pipeline.abort", args={})
+        await mcp._ui_request(
+            workspace, "invoke", caller=mcp._Caller(kind="host"), action="ui.pipeline.abort", args={"reason": reason},
+        )
+
+    async def deny(self, workspace: str, pane_id: str) -> bool:
+        """Answer the pane's permission prompt with its "No" (Esc for Claude
+        and Codex): the call that waited is refused, never approved."""
+        from .mcp_server import server as mcp
+
+        reply = await mcp._ui_request(
+            workspace, "invoke", caller=mcp._Caller(kind="host"), route_pane_id=pane_id,
+            action="ui.pane.sendKeys", args={"paneId": pane_id, "answer": {"kind": "permission", "choice": "deny"}},
+        )
+        result = reply.get("result") if reply.get("ok") else None
+        return isinstance(result, dict) and result.get("sent") is True
 
     async def interrupt(self, workspace: str, pane_id: str) -> None:
         from .mcp_server import server as mcp
@@ -257,14 +278,24 @@ class LiveWindow:
             workspace, "invoke", caller=mcp._pane_caller(pane_id), action="ui.pane.interrupt", args={"paneId": pane_id},
         )
 
-    async def reclaim(self, workspace: str, pane_id: str) -> bool:
+    async def reclaim(self, workspace: str, pane_id: str, *, force: bool = False) -> str | None:
+        """None once the pane is reclaimed, else why not. ui.pane.reclaim
+        answers ok with the pane in `refused` when its guards keep it."""
         from .mcp_server import server as mcp
 
+        args: dict[str, Any] = {"paneId": pane_id, **({"force": True} if force else {})}
         reply = await mcp._ui_request(
             workspace, "invoke", caller=mcp._Caller(kind="host"), route_pane_id=pane_id,
-            action="ui.pane.reclaim", args={"paneId": pane_id},
+            action="ui.pane.reclaim", args=args,
         )
-        return bool(reply.get("ok"))
+        if not reply.get("ok"):
+            return str(reply.get("error_code") or "error")
+        result = reply.get("result")
+        if isinstance(result, dict) and pane_id in (result.get("reclaimed") or []):
+            return None
+        refused = result.get("refused") if isinstance(result, dict) else None
+        reasons = [r.get("reason") for r in refused or [] if isinstance(r, dict) and r.get("paneId") == pane_id]
+        return str(reasons[0] or "refused") if reasons else "refused"
 
 
 def today() -> str:
@@ -827,20 +858,49 @@ class WebhookService:
 
     async def _stop_run(self, workspace: str, run: dict[str, Any], outcome: str) -> None:
         """Abort, take the panes off whatever prompt holds them, and free them.
-        The prompt is cancelled, which refuses the call that was waiting."""
-        await self.window.abort(workspace)
+        A permission prompt is answered "No", which refuses the call that was
+        waiting; any other pane is interrupted. A pane still on its prompt that
+        will not be reclaimed is closed, keeping its card to resume from."""
+        await self.window.abort(workspace, outcome)
         panes = self._panes_of(run)
+        held = {pane for pane in panes if await self.window.pane_awaiting(workspace, pane)}
         for pane in panes:
-            await self.window.interrupt(workspace, pane)
+            if pane in held:
+                await self.window.deny(workspace, pane)
+            else:
+                await self.window.interrupt(workspace, pane)
         if panes:
             await asyncio.sleep(SETTLE_S)
-        kept = [pane for pane in panes if not await self.window.reclaim(workspace, pane)]
+        kept: list[str] = []
+        closed: list[str] = []
+        for pane in panes:
+            reason = await self._reclaim(workspace, pane)
+            if reason is not None and await self.window.pane_awaiting(workspace, pane):
+                # Its prompt did not go: nobody may answer it for good, so the
+                # CLI goes, and only from this stopped run's own pane.
+                reason = await self.window.reclaim(workspace, pane, force=True)
+                if reason is None:
+                    closed.append(pane)
+            if reason is not None:
+                kept.append(f"{pane[:8]} {reason}")
+        notes = [f"{len(kept)} pane(s) not reclaimed: {', '.join(kept)}"] if kept else []
+        if closed:
+            notes.append(f"{len(closed)} pane(s) closed at a prompt")
         self.audit([{
             "trigger_id": run["trigger_id"], "outcome": outcome, "status": 0,
-            "detail": f"{len(kept)} pane(s) not reclaimed" if kept else None,
+            "detail": "; ".join(notes) or None,
         }])
         self._ended(workspace, "stopped")
 
+    async def _reclaim(self, workspace: str, pane: str) -> str | None:
+        """Reclaim, asked again while the pane is only still settling."""
+        reason = await self.window.reclaim(workspace, pane)
+        for _ in range(RECLAIM_TRIES - 1):
+            if reason not in _RECLAIM_TRANSIENT:
+                break
+            await asyncio.sleep(RECLAIM_RETRY_S)
+            reason = await self.window.reclaim(workspace, pane)
+        return reason
 
 _service: WebhookService | None = None
 _unavailable = False
