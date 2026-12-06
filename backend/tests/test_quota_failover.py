@@ -1296,13 +1296,64 @@ async def test_a_pane_spawned_during_prepare_blocks_the_commit(h: Harness) -> No
 
 
 @pytest.mark.asyncio
-async def test_a_turn_starting_after_the_ack_blocks_the_commit(h: Harness) -> None:
+async def test_a_turn_starting_after_the_ack_waits_then_switches(h: Harness) -> None:
+    """12-06: one pane of 38 turned busy between its ack and the commit, and
+    the whole automatic switch was cancelled for good. Busy waits instead."""
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1"), (s, "t2", "pane-2")])
+    h.activity["pane-1"] = {"event_type": "agent_active", "text": "", "ts_monotonic": 1.0}
+    await h.service.ack(_ready(tx.id, "pane-2", "sess-2"))
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    assert tx.state == "waiting-safe" and tx.open
+    assert incident.state == "waiting-safe" and incident.open
+    assert tx.panes["pane-1"]["ack"] == "busy" and tx.panes["pane-2"]["ack"] == "ready"
+    assert h.vault.switch_calls == []
+    # Still working: the backend looks again later and asks nobody yet.
+    sent_before = len(s.websocket.sent)  # type: ignore[attr-defined]
+    await h.service.tick(f"recommit:{tx.id}")
+    assert tx.state == "waiting-safe"
+    assert [m for m in s.websocket.sent[sent_before:] if m["type"] == "quota_failover.prepare"] == []  # type: ignore[attr-defined]
+    # The turn ends: the parked pane alone is asked again, and its ready commits.
+    h.activity["pane-1"] = {"event_type": "turn_complete", "text": "", "ts_monotonic": 2.0}
+    await h.service.tick(f"recommit:{tx.id}")
+    again = [m for m in s.websocket.sent[sent_before:] if m["type"] == "quota_failover.prepare"]  # type: ignore[attr-defined]
+    assert len(again) == 1 and [p["paneId"] for p in again[0]["payload"]["panes"]] == ["pane-1"]
+    await h.service.ack(_ready(tx.id, "pane-1"))
+    assert tx.state == "committed" and len(h.vault.switch_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_pane_busy_at_every_commit_still_ends_at_the_wait_ceiling(h: Harness) -> None:
+    """ack() disarms the ceiling before each commit; a second park must arm it
+    again, or a pane that keeps reading busy holds the run open for good."""
     s = h.session()
     incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
     h.activity["pane-1"] = {"event_type": "agent_active", "text": "", "ts_monotonic": 1.0}
+    await h.service.ack(_ready(tx.id, "pane-1"))  # commit -> busy -> parked
+    assert tx.state == "waiting-safe"
+    h.activity["pane-1"] = {"event_type": "turn_complete", "text": "", "ts_monotonic": 2.0}
+    await h.service.tick(f"recommit:{tx.id}")
+    h.activity["pane-1"] = {"event_type": "agent_active", "text": "", "ts_monotonic": 3.0}
+    await h.service.ack(_ready(tx.id, "pane-1"))  # commit again -> busy again
+    assert tx.state == "waiting-safe" and tx.id in h.service._timers
+    await h.service.tick(tx.id)
+    assert tx.state == "cancelled" and tx.reason == "wait-timeout"
+    assert incident.state == "notify-stopped" and h.vault.switch_calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_parked_pane_closed_while_waiting_drops_out_and_the_switch_goes_on(h: Harness) -> None:
+    s = h.session()
+    incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1"), (s, "t2", "pane-2")])
+    h.activity["pane-1"] = {"event_type": "agent_active", "text": "", "ts_monotonic": 1.0}
+    await h.service.ack(_ready(tx.id, "pane-2", "sess-2"))
     await h.service.ack(_ready(tx.id, "pane-1"))
-    assert tx.state == "cancelled" and tx.reason == "pane-became-busy"
-    assert h.vault.switch_calls == []
+    assert tx.state == "waiting-safe"
+    s.terminals.registry["t1"].closed = True  # type: ignore[attr-defined]
+    h.owners.pop("t1")
+    await h.service.tick(f"recommit:{tx.id}")
+    assert "pane-1" not in tx.panes
+    assert tx.state == "committed" and len(h.vault.switch_calls) == 1
 
 
 @pytest.mark.asyncio

@@ -848,14 +848,20 @@ class ClaudeLogReader(LogReader):
                                 dedup_key=f"bg:{line_no}", timestamp=ts,
                                 detail=BACKGROUND_END_DETAIL, text="\n".join(stopped),
                             ))
-                        # end_turn = clean finish, not a tool_use pause.
-                        if stop_reason == "end_turn":
+                        # end_turn = clean finish, not a tool_use pause. A turn
+                        # an API error ended (a usage limit, an auth failure)
+                        # leaves one synthetic assistant row, stop_reason
+                        # "stop_sequence" and isApiErrorMessage set, and fires
+                        # StopFailure instead of Stop: it ended all the same.
+                        api_error = rec.get("isApiErrorMessage") is True
+                        if stop_reason == "end_turn" or api_error:
                             out.append(ActivityEvent(
                                 vendor="claude",
                                 event_type="turn_complete",
                                 cwd=cwd, session_id=session_id, file_path=str(path),
                                 dedup_key=f"turn:{line_no}", timestamp=ts,
-                                detail=stop_reason, text=_assistant_text(msg),
+                                detail="api_error" if api_error else stop_reason,
+                                text=_assistant_text(msg),
                             ))
                     elif rtype in ("tool_use", "user"):
                         # Real human prompts (same test as first_user_prompts:

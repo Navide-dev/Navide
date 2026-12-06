@@ -114,12 +114,21 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: history; the latest counted swap and the count inside the 10-minute gap
 #: come off a partial index (schema step 2, quota_failover_switches_counted),
 #: and `used` is the count inside the gap.
+#: quota_failover was updated deliberately in 0.2.55 (12-06 pane stuck on the
+#: limit menu for two hours; user-authorized 12-06 22:22, plan 0-2-55_2e36ec
+#: F1): a pane the commit finds working no longer cancels the switch
+#: ("pane-became-busy"). The transaction goes back to waiting-safe
+#: (_park_busy) and the backend asks that pane's window again once it is no
+#: longer working (recommit:<id>, _recommit), under the same WAIT_SAFE_MAX_S
+#: ceiling, re-armed on every park from when the waiting began. A parked pane
+#: closed while it waits drops out instead of cancelling the switch.
+#: Detection, ranking, the budget and the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "5f7b46c654201e0f902de4eeab7385d8520d1073f01d613f1be4b22ae3fca262", frozenset(),
+        "c258176eb513b2288763d52f4d1a733e96d636a94d6a4f669b7e7caaf6f7d11d", frozenset(),
     ),
 }
 

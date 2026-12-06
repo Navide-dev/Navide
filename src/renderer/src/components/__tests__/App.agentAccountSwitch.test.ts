@@ -256,7 +256,8 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     expect(h.queue.has('restart:w1')).toBe(true)
     h.status.w1 = 'idle'
     await h.queue.tick()
-    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', { suppressBusyToast: true })
+    // Once idle it is never forced; onReplaced only learns the replacement.
+    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', { suppressBusyToast: true, onReplaced: expect.any(Function) })
     expect(h.confirm).not.toHaveBeenCalled()
   })
 

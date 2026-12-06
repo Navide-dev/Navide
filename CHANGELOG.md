@@ -36,6 +36,12 @@ All notable released changes to Navide will be documented in this file. The form
 
 ### Fixed
 
+- A pane that ran out of usage no longer stays stuck after the account is switched (0.2.55):
+  - Switching accounts, from Settings, a chat or an agent, brings a pane that stopped at its usage limit back on the new account, and it carries on where it stopped. The pane that opened it is told it is back.
+  - Its old usage-limit message no longer makes the new account look used up.
+  - An automatic switch no longer gives up when a pane starts working just before the switch: it waits for that pane, as it already did before asking.
+  - A pane stopped by its usage limit counts as finished, so it no longer looks busy while it waits.
+  - A switch an agent or a chat asked for is recorded as done once it happens, with the account names, instead of staying "queued".
 - Busy Windows computers (0.2.54), seen with about 25 panes and the CPU near 100 %:
   - Closing a pane no longer times out.
   - Opening or restoring a pane fails only when it stops making progress, not after a fixed 30 or 45 seconds.

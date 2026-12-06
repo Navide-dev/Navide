@@ -21,8 +21,19 @@ describe('claude switch restart in App.vue', () => {
     expect(body).toContain('switchMovesPane(p.id, agentKey, (id) => accountFollow.has(id))')
     expect(body).toContain('restartPaneForAccountSwitch(id, agentKey, {')
     expect(body).toContain('announceSwitchInterrupted(agentKey, newPaneId, previousPaneId)')
-    // A deferred (unattended) claude restart keeps the scrollback too.
-    expect(body).toMatch(/agentKey === FOLLOW_SWITCH_AGENT \? \{ preserveScrollback: true \}/)
+    // A deferred (unattended) restart goes through the same helper, which
+    // keeps a claude pane's scrollback (lib/accountSwitchRestart).
+    expect(body).toContain('await restartPaneForAccountSwitch(p.id, agentKey, {')
+  })
+
+  it('a pane the usage limit stopped is told to carry on, its opener is told, and its old banner is not a new hit', () => {
+    const body = fn('restartAgentPanes')
+    expect(body).toContain('opts?.limitedAtSwitch?.has(paneId) === true')
+    expect(body).toContain('opts?.limitedAtSwitch?.get(previousPaneId)')
+    expect(body).toContain('armPaneContinue(newPaneId, switchContinueText(')
+    expect(body).toContain('announceResumedFromLimit(agentKey, newPaneId, previousPaneId,')
+    expect(fn('announceResumedFromLimit')).toContain("sendQuiet('cli_profiles.switch_resumed', {")
+    expect(fn('startPaneHealthWatcher')).toContain('dismissedLimitUntil: carriedLimit,')
   })
 
   it('announces an interrupted turn on the pane, as a toast and to the bound chats', () => {

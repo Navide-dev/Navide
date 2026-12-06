@@ -571,7 +571,9 @@ async def test_pane_that_becomes_busy_after_its_ack_is_not_stopped(rig) -> None:
     # p2 started a turn after its window judged it idle; the commit re-checks.
     app._record_pane_activity("p2", "agent_active", "")
     tx = ok(await call(w2, "quota_failover.ack", ready_ack(tx_id, "p2"), msg_id="a2"))["transaction"]
-    assert tx["state"] == "cancelled" and tx["reason"] == "pane-became-busy"
+    # It waits for p2 instead of giving up the switch.
+    assert tx["state"] == "waiting-safe"
+    assert {p["paneId"]: p["ack"] for p in tx["panes"]} == {"p1": "ready", "p2": "busy"}
     assert rig.vault.switch_calls == []
     assert w1.terminals.killed == [] and w2.terminals.killed == []  # type: ignore[attr-defined]
 

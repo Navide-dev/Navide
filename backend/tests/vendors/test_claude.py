@@ -325,6 +325,47 @@ def test_parse_activity_text_joins_only_text_blocks(
     assert turns[0].text == "第一段\n---PLAN-DONE---"
 
 
+def test_parse_activity_usage_limit_row_ends_the_turn(
+    fake_claude: tuple[ClaudeLogReader, Path],
+) -> None:
+    """A usage limit ends the turn with one synthetic row (stop_sequence,
+    isApiErrorMessage) and fires StopFailure, not Stop. Without a turn end
+    the pane read as working for good, and an account switch waiting on it
+    never came (12-06)."""
+    reader, root = fake_claude
+    session = root / "-tmp-demo" / "limit-1.jsonl"
+    _write_jsonl(session, [
+        {"type": "user", "timestamp": "2026-12-06T11:43:00Z", "message": {"content": "go on"}},
+        {
+            "type": "assistant",
+            "timestamp": "2026-12-06T11:44:00Z",
+            "isApiErrorMessage": True,
+            "error": "rate_limit",
+            "message": {
+                "model": "<synthetic>",
+                "stop_reason": "stop_sequence",
+                "content": [{"type": "text", "text": "You've hit your weekly limit · resets Dec 11 at 12pm (Asia/Taipei)"}],
+            },
+        },
+    ])
+    events = reader.parse_activity(session, set())
+    assert events[-1].event_type == "turn_complete"
+    assert events[-1].detail == "api_error"
+    assert "weekly limit" in events[-1].text
+
+
+def test_parse_activity_a_plain_stop_sequence_is_not_a_turn_end(
+    fake_claude: tuple[ClaudeLogReader, Path],
+) -> None:
+    reader, root = fake_claude
+    session = root / "-tmp-demo" / "stopseq-1.jsonl"
+    _write_jsonl(session, [{
+        "type": "assistant", "timestamp": "2026-12-06T11:44:00Z",
+        "message": {"stop_reason": "stop_sequence", "content": [{"type": "text", "text": "x"}]},
+    }])
+    assert [e for e in reader.parse_activity(session, set()) if e.event_type == "turn_complete"] == []
+
+
 # ── parse_activity: AskUserQuestion ──────────────────────────────────────────
 # The tool that puts a multiple-choice question to the user pauses the turn
 # with stop_reason=tool_use, so it produces NO turn_complete and no text. Left
