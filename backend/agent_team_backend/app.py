@@ -2040,6 +2040,17 @@ def _note_webhook_session(pane_id: str, vendor: str, session_id: str) -> None:
         webhooks.note_pane_session(pane_id, vendor, session_id)
 
 
+def _turn_end_backlog(event_type: str, pane_id: str) -> dict[str, int]:
+    """The pane's output still on its way to the window when a turn ends, as a
+    field for the turn end's broadcast. Under load the turn's last output can
+    queue behind the turn end; the window counts that many bytes as the
+    finished turn's tail instead of new work. Empty on every other event."""
+    if event_type != "turn_complete" or not pane_id or _TERMINALS is None:
+        return {}
+    ids = {pane_id, _current_pane_id(pane_id)}
+    return {"output_backlog_bytes": sum(_TERMINALS.output_backlog_bytes(pid) for pid in ids)}
+
+
 async def _on_log_activity(event: ActivityEvent) -> None:
     """Sink for agent-activity events (agent_active / turn_complete).
 
@@ -2136,6 +2147,7 @@ async def _on_log_activity(event: ActivityEvent) -> None:
             # output, mid-turn words, the prompt in full); each already capped
             # by the reader (log_readers.base *_entry).
             "entries": event.entries,
+            **_turn_end_backlog(event.event_type, pane_id),
         }))
         if await run_in_db_thread(dev_time_store.agent_event,
             attributed.workspace_path, pane_id,
@@ -4465,6 +4477,7 @@ async def cli_hook(vendor: str, request: Request) -> Any:
         # reported"; vendors without these hooks never send the field at all
         # and their panes simply never gate on it.
         "pending_subagents": subagent_tracker.pending(pane_id),
+        **_turn_end_backlog(event_type, pane_id or ""),
     }))
     # Dev time: only real work signals. A notification (idle_prompt /
     # permission_prompt) or a permission_request is mapped to agent_active above

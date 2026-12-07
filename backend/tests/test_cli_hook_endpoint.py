@@ -1145,3 +1145,38 @@ def test_a_log_end_of_an_earlier_turn_does_not_mark_the_hooks_text_posted(steppe
         assert seen == [("pw", "reply two", False)]
     finally:
         app_module._pane_activity.clear()
+
+
+def test_a_turn_end_reports_the_output_still_on_its_way(
+    client: TestClient, events: list[dict], monkeypatch
+) -> None:
+    """Under load the turn's last output can sit in the backend behind the
+    turn end. The broadcast says how much, so the window does not take that
+    late output for new work (0.2.55 B5)."""
+    from types import SimpleNamespace
+
+    app_module._pane_activity.clear()
+    monkeypatch.setattr(
+        app_module.attribution, "pane_for_session", lambda _sid: ("pb", "/ws/alpha", "")
+    )
+    monkeypatch.setattr(
+        app_module, "_TERMINALS",
+        SimpleNamespace(output_backlog_bytes=lambda pane: 4321 if pane == "pb" else 0),
+    )
+    try:
+        client.post(
+            "/hooks/claude",
+            headers={"X-Agent-Team-Event": "pre_tool_use"},
+            json={"session_id": "s-1", "cwd": "/ws/alpha", "tool_name": "Bash"},
+        )
+        client.post(
+            "/hooks/claude",
+            headers={"X-Agent-Team-Event": "stop"},
+            json={"session_id": "s-1", "cwd": "/ws/alpha"},
+        )
+        active, done = [e["payload"] for e in events if e["type"] == "agent.activity"]
+        assert done["event_type"] == "turn_complete"
+        assert done["output_backlog_bytes"] == 4321
+        assert "output_backlog_bytes" not in active
+    finally:
+        app_module._pane_activity.clear()
