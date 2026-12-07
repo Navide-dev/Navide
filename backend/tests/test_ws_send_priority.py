@@ -169,3 +169,71 @@ async def test_priority_lock_handed_then_cancelled_releases() -> None:
     await asyncio.gather(first, second, return_exceptions=True)
     assert got == ["second"]
     assert not lock.locked()
+
+
+class _IdleHandle:
+    def read(self, _n: int) -> bytes:
+        raise BlockingIOError
+
+    def pause_reading(self) -> None:
+        pass
+
+    def resume_reading(self) -> None:
+        pass
+
+
+async def test_turn_end_backlog_counts_frames_the_json_jumped(monkeypatch) -> None:
+    """A turn end that goes out ahead of queued output frames must still count
+    them in output_backlog_bytes (W2's turn-end tail), or the window would take
+    the turn's late output for new work and mark the pane running again."""
+    from types import SimpleNamespace
+
+    from agent_team_backend import terminals
+
+    monkeypatch.setattr(terminals, "_DRAIN_PIECE_TIMEOUT_S", 3600.0)
+    release = asyncio.Event()
+    backlog_when_sent: list[int] = []
+
+    class WireSocket:
+        def __init__(self) -> None:
+            self.sent: list[str] = []
+
+        async def send_bytes(self, data: bytes) -> None:
+            if not self.sent:
+                await release.wait()  # the first frame holds the wire
+            self.sent.append("bytes")
+
+        async def send_json(self, data: dict) -> None:
+            backlog_when_sent.append(svc.output_backlog_bytes("pane-2"))
+            self.sent.append(data["type"])
+
+    sock = WireSocket()
+    window = app_module.Session(sock)  # type: ignore[arg-type]
+
+    async def emit(event) -> None:
+        await window.send_bytes(event)
+
+    svc = terminals.TerminalService(emit)
+    for n in (1, 2):
+        session = SimpleNamespace(
+            id=f"t-{n}", handle=_IdleHandle(), closed=False, pane_id=f"pane-{n}",
+            sequence=0, output_log_fp=None, agent_key="claude",
+        )
+        svc._sessions[session.id] = session
+        svc._out_buffers[session.id] = [b"x" * (100 * n)]
+        svc._out_buf_bytes[session.id] = 100 * n
+        svc._flush_output(session)
+        await asyncio.sleep(0.01)
+    # pane-1's frame is on the wire; pane-2's 200 bytes wait at the lock.
+    assert svc.output_backlog_bytes("pane-2") == 200
+    turn_end = asyncio.create_task(window.send_json({
+        "type": "agent.activity",
+        "payload": {"pane_id": "pane-2", "event_type": "turn_complete"},
+    }))
+    await asyncio.sleep(0.01)
+    release.set()
+    await turn_end
+    await asyncio.sleep(0.01)
+    assert sock.sent == ["bytes", "agent.activity", "bytes"]
+    assert backlog_when_sent == [200]
+    assert svc.output_backlog_bytes("pane-2") == 0
