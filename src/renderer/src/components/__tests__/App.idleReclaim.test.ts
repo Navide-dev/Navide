@@ -464,19 +464,29 @@ describe('idle reclaim — draft wiring', () => {
 
   // A multi-line paste ending in a newline leaves the tracker empty while the
   // box shows "[Pasted text #1 +N lines]": a Claude pane must still read it.
-  it('reads the Claude input box even when nothing was tracked', () => {
+  // A paste goes through noteUserInput, which stamps lastUserKeyAt, so only a
+  // pane nobody ever typed or pasted into may skip the read.
+  it('reads the Claude input box even when nothing was tracked, once anyone typed', () => {
     const fn = draftFn()
-    const claudeCheck = fn.indexOf("=== 'claude'")
-    const emptyReturn = fn.indexOf('return false')
-    expect(claudeCheck).toBeGreaterThan(-1)
-    expect(emptyReturn === -1 || emptyReturn > claudeCheck).toBe(true)
-    expect(fn).toContain('claudeComposerText(paneVisibleScreen(pane.id))')
+    const read = fn.indexOf('claudeComposerText(paneVisibleScreen(pane.id))')
+    expect(read).toBeGreaterThan(-1)
+    const early = fn.slice(0, read).match(/if \(.*\) return false/g) ?? []
+    expect(early).toEqual(['if (!draft.trim() && !lastKeyAt) return false'])
+  })
+
+  // reclaimableNowIds and ctxReclaimWhy are computeds that build a candidate
+  // for every pane; reading each Claude screen there costs on every render.
+  it('skips the screen read for a pane never typed or pasted into', () => {
+    const fn = draftFn()
+    const skip = fn.indexOf('if (!draft.trim() && !lastKeyAt) return false')
+    expect(skip).toBeGreaterThan(-1)
+    expect(skip).toBeLessThan(fn.indexOf('paneVisibleScreen('))
   })
 
   it('hands the decision who typed last and when the last key was', () => {
     const fn = draftFn()
     expect(fn).toContain('navideTypedLast: paneNavideTypedLast(pane.id)')
-    expect(fn).toContain('lastKeyAt:')
+    expect(fn).toMatch(/\blastKeyAt[,:]/)
   })
 
   // The tracker only hears the user's own keys; an injected Enter submits
