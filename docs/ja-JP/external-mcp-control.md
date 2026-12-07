@@ -401,7 +401,7 @@ Host Wiring — だけです。Navide の CLI Pane から、その Pane 自身�
 #### `ui.*` Action リファレンス
 
 次の Action は、このウィンドウが持っていない Pane の id を `error_code`
-`unknown-pane-id` で拒否します：`ui.pane.close`、`ui.pane.focus`、`ui.pane.getStatus`、`ui.pane.open`、`ui.pane.interrupt`、`ui.pane.place`、`ui.pane.rename`、`ui.pane.reconnectMcp`、`ui.pane.setModel`、`ui.pane.sendKeys`、`ui.groupPeers`、`ui.messaging.readIncoming`、`ui.messaging.settleRead`。
+`unknown-pane-id` で拒否します：`ui.pane.close`、`ui.pane.focus`、`ui.pane.getStatus`、`ui.pane.open`、`ui.pane.interrupt`、`ui.pane.place`、`ui.pane.rename`、`ui.pane.reconnectMcp`、`ui.pane.setModel`、`ui.pane.listModels`、`ui.pane.sendKeys`、`ui.groupPeers`、`ui.messaging.readIncoming`、`ui.messaging.settleRead`。
 そのため、すでに存在しない Pane を閉じても成功とは返らず、`cli_close_agent` も同様です。
 複数の id を受け取る `ui.pane.reclaim` は未知の id を `refused` に並べ、`ui.pane.create`
 は Pane の id を受け取りません。
@@ -421,6 +421,7 @@ Host Wiring — だけです。Navide の CLI Pane から、その Pane 自身�
 | `ui.pane.reclaim` | `{paneId}`（単一 id または配列） | 作業を終えた Pane のリソースを解放する：CLI プロセスは終了し、Pane はクリックで再開できるカードとして残る（ステータスバーの「今すぐ回収」と同じ）。ビジーまたは回答待ち、フォーカス中、未送信の入力あり、キュー中のメッセージあり、再開不可の Pane は拒否される。`{reclaimed, refused: [{paneId, reason, detail}]}` を返す |
 | `ui.pane.rename` | `{paneId, name}` | CLI Pane のタイトルとメッセージのアドレスを、名前の衝突ダイアログなしで変更する。`cli_rename_pane` の裏で動くアクションで、エージェントはこのツール経由でのみ使える |
 | `ui.pane.setModel` | `{paneId, model, effort?}` | `/model` のメニューまたはコマンド、あるいは再構築で Pane のモデルを切り替える。`cli_set_model` の裏で動くアクションで、エージェントはこのツール経由でのみ使えます |
+| `ui.pane.listModels` | `{paneId}` | 待機中の claude Pane の `/model` メニューにあるモデルを一覧する。メニューを開いて各行を読み、Esc で閉じます（何も選びません）。`{ok, models: [{id, label, current}]}` を返し、「More models」の下の行とモデル id に対応しない行（「1M context」）は含みません。他の CLI は `unsupported`、待機中でない Pane は `pane-busy`（`hold` 付き）で拒否します。チャットの `/model` メニューが使います |
 | `ui.tab.switch` | `{tabId}` | Active な Stage/Run-group タブを切り替え |
 | `ui.preview.show` | `{kind, …}` | 右レールのプレビューパネルにファイル・diff・インラインスニペットを表示 |
 | `ui.window.openPlans` | `{rel_path?}` | Plan ウィンドウを開く。`rel_path`（`.agent-team/plans/<name>.html`、相対パス、`..` 不可）を渡すとその Plan 1 件に絞って開く |

@@ -419,7 +419,7 @@ window itself instead of this table.
 #### `ui.*` action reference
 
 These actions refuse an id this window has no pane under with `error_code`
-`unknown-pane-id`: `ui.pane.close`, `ui.pane.focus`, `ui.pane.getStatus`, `ui.pane.open`, `ui.pane.interrupt`, `ui.pane.place`, `ui.pane.rename`, `ui.pane.reconnectMcp`, `ui.pane.setModel`, `ui.pane.sendKeys`, `ui.groupPeers`, `ui.messaging.readIncoming` and `ui.messaging.settleRead`.
+`unknown-pane-id`: `ui.pane.close`, `ui.pane.focus`, `ui.pane.getStatus`, `ui.pane.open`, `ui.pane.interrupt`, `ui.pane.place`, `ui.pane.rename`, `ui.pane.reconnectMcp`, `ui.pane.setModel`, `ui.pane.listModels`, `ui.pane.sendKeys`, `ui.groupPeers`, `ui.messaging.readIncoming` and `ui.messaging.settleRead`.
 So closing a pane that is already gone is not reported as a success, and
 `cli_close_agent` answers the same. `ui.pane.reclaim` takes several ids and
 lists an unknown one under `refused` instead; `ui.pane.create` takes no pane
@@ -442,6 +442,7 @@ id.
 | `ui.pane.place` | `{paneId, runGroupId?, spawnedBy?}` | Move a pane to a tab group and/or make it a child of another pane. Each key is optional and independent; `""` is a value (ungrouped tab / root), an absent key is left alone. Group first, then parent. Returns `{paneId, applied, runGroupId, spawnedBy}`. The action behind `cli_place_pane` |
 | `ui.pane.rename` | `{paneId, name}` | Rename a CLI pane's title and messaging handle without the collision prompt. The action behind `cli_rename_pane`, which is the only way an agent reaches it |
 | `ui.pane.setModel` | `{paneId, model, effort?}` | Switch a pane's model through its `/model` picker or command, or by rebuilding it. The action behind `cli_set_model`, which is the only way an agent reaches it |
+| `ui.pane.listModels` | `{paneId}` | List the models an idle claude pane's `/model` picker offers: opens the picker, reads its rows and closes it with Esc, picking nothing. Returns `{ok, models: [{id, label, current}]}`; rows under "More models" and rows no model id names ("1M context") are left out. Refused with `unsupported` for other CLIs and `pane-busy` (with `hold`) for a pane that is not idle. The chat `/model` menu uses it |
 | `ui.tab.switch` | `{tabId}` | Switch the active stage/run-group tab |
 | `ui.preview.show` | `{kind, …}` | Show a file, diff or inline snippet in the right rail's preview panel |
 | `ui.window.openPlans` | `{rel_path?}` | Open the Plan window; with `rel_path` (`.agent-team/plans/<name>.html`, relative, no `..`) it opens focused on that one plan document |

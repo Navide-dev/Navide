@@ -4020,7 +4020,8 @@ class ChannelManager:
     async def _model_listed(self, menu: model_menu.Menu) -> None:
         """On the model step of a claude pane, offer the rows its own /model picker lists
         (the exact models, the one it runs on ticked); the families stay when it cannot
-        be read (a busy pane, no window)."""
+        be read (a busy pane, no window). Rows under "More models" and rows no model id
+        names ("1M context") are not listed, so a pane running on one shows no tick."""
         row = menu.row()
         if menu.step != "model" or row is None or row.agent_key != "claude":
             return
@@ -4157,7 +4158,7 @@ class ChannelManager:
             self.models.close(menu)
             await self._model_settle(msg, menu, self._model_queued_text(
                 row.name, self._model_name(row, menu.model), menu.effort, lang))
-            self._model_queue(msg, row, menu.model, menu.effort, lang)
+            self._model_queue(msg, row, menu.model, menu.effort, lang, restart=menu.restart)
             return
         await self._model_switch(msg, row, menu.model, menu.effort, lang, menu=menu)
 
@@ -4199,11 +4200,12 @@ class ChannelManager:
             if result.get("hold") == "awaiting":
                 body += "\n" + model_menu.text(lang, "busy_awaiting")
             if menu is not None:
-                menu.step = "busy"
+                # The wait keeps what was agreed to: a restart pressed for stays a restart.
+                menu.step, menu.restart = "busy", restart
                 await self._model_show(msg, menu, body=body)
                 return
             await self._reply(msg, body + "\n" + self._model_queued_text(row.name, self._model_name(row, model), effort, lang))
-            self._model_queue(msg, row, model, effort, lang)
+            self._model_queue(msg, row, model, effort, lang, restart=restart)
             return
         if menu is not None:
             self.models.close(menu)
@@ -4230,14 +4232,14 @@ class ChannelManager:
         await self._reply(msg, redact.redact_text("\n".join(lines)))
 
     def _model_queue(self, msg: InboundMessage, row: model_menu.PaneRow, model: str, effort: str,
-                     lang: str) -> None:
+                     lang: str, *, restart: bool) -> None:
         """Switch once the pane is idle; one wait per pane, the newer replacing the older."""
         old = self._model_waits.pop(row.pane_id, None)
         if old is not None:
             task, old_msg, pane, old_shown, old_lang = old
             task.cancel()
             self._spawn(self._reply(old_msg, model_menu.text(old_lang, "replaced", pane=pane, model=old_shown)))
-        task = self._spawn(self._model_wait(msg, row, model, effort, lang))
+        task = self._spawn(self._model_wait(msg, row, model, effort, lang, restart=restart))
         self._model_waits[row.pane_id] = (task, msg, row.name, self._model_shown(model, effort), lang)
 
     async def _model_still_allowed(self, msg: InboundMessage, pane_id: str) -> bool:
@@ -4254,7 +4256,7 @@ class ChannelManager:
         return pane_id in {r.pane_id for r in await self._model_rows(root, binding)}
 
     async def _model_wait(self, msg: InboundMessage, row: model_menu.PaneRow, model: str, effort: str,
-                          lang: str) -> None:
+                          lang: str, *, restart: bool) -> None:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + MODEL_WAIT_TIMEOUT_S
         me = asyncio.current_task()
@@ -4274,11 +4276,11 @@ class ChannelManager:
                     await self._reply(msg, model_menu.text(lang, "expired"))
                     return
                 result = await self._seams.set_model(pane_id, model, effort, self._model_who(msg),
-                                                     restart=bool(effort))
+                                                     restart=restart)
                 if not result.get("ok") and result.get("error_code") == "pane-busy":
                     continue  # busy again the moment it was asked: keep waiting
                 if not result.get("ok") and result.get("error_code") == "needs-restart":
-                    # Nobody is there to ask: not restarted, and the chat says how to.
+                    # Never agreed to a restart and nobody is there to ask: the chat says how to.
                     await self._reply(msg, model_menu.text(lang, "needs_restart_retry", pane=row.name,
                                                            model=self._model_name(row, model)))
                     return

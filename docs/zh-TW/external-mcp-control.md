@@ -348,7 +348,7 @@ Action —— `ui.pane.create`、`ui.preview.show`、`ui.window.openGit` —— 
 #### `ui.*` Action 參考
 
 以下 action 遇到這個視窗沒有的分格 id，會以 `error_code` `unknown-pane-id` 拒絕：
-`ui.pane.close`、`ui.pane.focus`、`ui.pane.getStatus`、`ui.pane.open`、`ui.pane.interrupt`、`ui.pane.place`、`ui.pane.rename`、`ui.pane.reconnectMcp`、`ui.pane.setModel`、`ui.pane.sendKeys`、`ui.groupPeers`、`ui.messaging.readIncoming`、`ui.messaging.settleRead`。
+`ui.pane.close`、`ui.pane.focus`、`ui.pane.getStatus`、`ui.pane.open`、`ui.pane.interrupt`、`ui.pane.place`、`ui.pane.rename`、`ui.pane.reconnectMcp`、`ui.pane.setModel`、`ui.pane.listModels`、`ui.pane.sendKeys`、`ui.groupPeers`、`ui.messaging.readIncoming`、`ui.messaging.settleRead`。
 所以關閉一個已經不存在的分格不會被回報成成功，`cli_close_agent` 也一樣。
 `ui.pane.reclaim` 接多個 id，未知的 id 會列在 `refused` 裡；`ui.pane.create` 不接分格 id。
 
@@ -367,6 +367,7 @@ Action —— `ui.pane.create`、`ui.preview.show`、`ui.window.openGit` —— 
 | `ui.pane.reclaim` | `{paneId}`（單一 id 或陣列） | 回收做完的分格的資源：CLI 行程結束、分格留成可點擊接續的卡片，等同狀態列的「立即回收」。忙碌或等待回答、被聚焦、有未送出輸入、有排隊訊息、無法接續的分格會被拒絕。回傳 `{reclaimed, refused: [{paneId, reason, detail}]}` |
 | `ui.pane.rename` | `{paneId, name}` | 幫 CLI 分格改標題與訊息位址，撞名時不跳對話框。`cli_rename_pane` 背後的動作，agent 只能經由該工具使用 |
 | `ui.pane.setModel` | `{paneId, model, effort?}` | 透過 `/model` 選單或指令，或重建分格來切換模型。`cli_set_model` 背後的動作，agent 只能經由該工具使用 |
+| `ui.pane.listModels` | `{paneId}` | 列出閒置 claude 分格的 `/model` 選單提供的模型：打開選單、讀出各列、按 Esc 關閉，不選任何一列。回傳 `{ok, models: [{id, label, current}]}`；「More models」底下的列，以及沒有對應模型 id 的列（「1M context」）不列出。其他 CLI 回 `unsupported`，分格不閒置時回 `pane-busy`（附 `hold`）。聊天的 `/model` 選單用它 |
 | `ui.tab.switch` | `{tabId}` | 切換作用中的 Stage／Run-group 分頁 |
 | `ui.preview.show` | `{kind, …}` | 在右側 rail 的預覽面板顯示檔案、diff 或內嵌片段 |
 | `ui.window.openPlans` | `{rel_path?}` | 開啟 Plan 視窗；帶 `rel_path`（`.agent-team/plans/<name>.html`，相對路徑、不含 `..`）則聚焦開啟該份 plan |

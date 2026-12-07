@@ -59,7 +59,7 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { awaitingPromptText, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type PaneAnswer } from './lib/paneAnswerKeys'
+import { awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type PaneAnswer } from './lib/paneAnswerKeys'
 import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
 import ResourceSummaryPanel, { type ResourceSummaryRow } from './components/ResourceSummaryPanel.vue'
 import ResourceManagerModal from './components/ResourceManagerModal.vue'
@@ -5053,19 +5053,27 @@ async function setModelViaPicker(paneId: string, model: string): Promise<string 
 
 // ui.pane.listModels: open claude's bare /model picker, read its rows and
 // close it with Esc; nothing is picked. Read from the taller window, since a
-// narrow pane wraps the picker past the 25-row tail. Null when it did not show.
+// narrow pane wraps the picker past the 25-row tail, but only the picker open
+// now (latestModelPicker: its footer in the tail, nothing above its title).
+// Null when it did not show.
 async function readModelPickerChoices(paneId: string): Promise<{ name: string; current: boolean }[] | null> {
   const ref = paneRefs[paneId]
   const sid = ref?.sessionId as string | undefined
   if (!ref || !sid) return null
   const write = (data: string) => backend.send('terminal.input', { terminal_session_id: sid, data })
-  if (!(await injectPane(paneId, '/model', 'set-model', true))) return null
+  if (!(await injectPane(paneId, '/model', 'set-model', true))) {
+    await write('\x1b')
+    return null
+  }
   let choices: { name: string; current: boolean }[] | null = null
   for (const end = Date.now() + MODEL_PICKER_WAIT_MS; !choices && Date.now() < end; ) {
     await sleep(MODEL_PICKER_POLL_MS)
     const text = (ref.readScreenTail?.(MODEL_RESULT_SCREEN_LINES) as string | undefined) ?? ''
-    if (onModelPicker(text)) choices = modelPickerChoices(text)
+    const latest = latestModelPicker(text, AWAITING_SCREEN_LINES)
+    if (latest && onModelPicker(latest)) choices = modelPickerChoices(latest)
   }
+  // No picker but a turn running: "/model" went in as a prompt, and Esc would interrupt it.
+  if (!choices && ref.displayStatus === 'running') return null
   await write('\x1b')
   return choices
 }

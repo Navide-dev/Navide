@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps } from '../paneAnswerKeys'
+import { latestModelPicker, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps } from '../paneAnswerKeys'
 
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'
@@ -345,5 +345,25 @@ describe('modelSwitchDiagnostic', () => {
       expect(line).not.toContain(text)
     }
     expect(Object.values(modelSwitchDiagnostic(screen)).every((v) => Number.isInteger(v))).toBe(true)
+  })
+})
+
+describe('latestModelPicker', () => {
+  const composer = ['', '──────', '❯ ', '──────'].join('\n')
+
+  it('keeps only the picker open now, never an older one above it', () => {
+    const older = LIVE_PICKER.replace('Opus 5.5 ✔ ', 'Opus 5.5   ').replace('Haiku 5.5   ', 'Haiku 5.5 ✔ ')
+    const screen = `${older}\n  ⎿  Kept model as Opus 5.5\n${OFF_LIST_PICKER}`
+    const latest = latestModelPicker(screen, 25)
+    expect(latest).not.toBeNull()
+    expect(modelPickerChoices(latest ?? '')?.filter((c) => c.current)).toEqual([{ name: 'Opus 4.8', current: true }])
+  })
+
+  it('is null once the picker is closed, though its text is still above', () => {
+    expect(latestModelPicker(`${LIVE_PICKER}\n  ⎿  Kept model as Opus 5.5\n${composer}${'\nx'.repeat(30)}`, 25)).toBeNull()
+  })
+
+  it('is null without the session-only footer', () => {
+    expect(latestModelPicker(LIVE_PICKER.replace('s to use this session only', 'Enter to confirm'), 25)).toBeNull()
   })
 })

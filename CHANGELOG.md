@@ -15,7 +15,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 ### Fixed
 
-- `/model` in a chat now lists the exact models the pane's Claude Code offers, the current one ticked, and switches to the one you pick. Picking `opus` on a pane running an older Opus no longer restarts it, and when a switch does need a restart, the chat asks first.
+- `/model` in a chat now lists the exact models the pane's Claude Code offers, the current one ticked, and switches to the one you pick. Picking `opus` on a pane running an older Opus no longer restarts it, and when a switch does need a restart, the chat asks first. To read the list, the pane's model menu opens and closes once, so you may see it flash in the pane.
 - A pane that ran out of usage no longer stays stuck after the account is switched (0.2.55):
   - Switching accounts, from Settings, a chat or an agent, brings a pane that stopped at its usage limit back on the new account, and it carries on where it stopped. The pane that opened it is told it is back.
   - Its old usage-limit message no longer makes the new account look used up.

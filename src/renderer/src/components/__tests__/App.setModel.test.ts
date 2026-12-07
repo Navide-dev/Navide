@@ -117,10 +117,18 @@ describe('ui.pane.listModels: the models a claude pane\'s own picker lists', () 
     expect(list).toContain('} finally {\n    modelSwitchingPanes.delete(pane.id)\n  }')
   })
 
-  it('opens the bare picker, reads its rows, and always closes it with Esc', () => {
+  it('opens the bare picker, reads the one open now, and closes it with Esc', () => {
     expect(reader).toContain("injectPane(paneId, '/model', 'set-model', true)")
+    expect(reader).toContain('latestModelPicker(')
     expect(reader).toContain('modelPickerChoices(')
     expect(reader).toContain("write('\\x1b')")
+    // A failed inject may still have left "/model" in the input box (as in setModelViaPicker).
+    expect(reader).toMatch(/if \(!\(await injectPane\(paneId, '\/model', 'set-model', true\)\)\) \{\n\s+await write\('\\x1b'\)/)
+  })
+
+  it('sends no Esc into a turn that started instead of the picker', () => {
+    expect(reader).toContain("if (!choices && ref.displayStatus === 'running') return null")
+    expect(reader.indexOf("ref.displayStatus === 'running'")).toBeLessThan(reader.lastIndexOf("await write('\\x1b')"))
     expect(reader).not.toContain("'s'")
     expect(reader).not.toContain("'\\r'")
   })

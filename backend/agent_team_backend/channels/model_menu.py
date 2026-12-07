@@ -440,6 +440,7 @@ class Menu:
     model: str = ""
     effort: str = ""
     with_effort: bool = False  # the model step's "also set effort" toggle
+    restart: bool = False  # the person agreed to a restart (an effort, or the restart button)
     message_id: str = ""
     tokens: list[str] = field(default_factory=list)
 

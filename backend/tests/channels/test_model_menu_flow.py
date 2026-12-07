@@ -365,3 +365,47 @@ async def test_a_typed_switch_that_needs_a_restart_asks_too(env: Env) -> None:
     assert switches.restarts == [False]
     await _press(env, _data(_buttons(env), mm.text("zh-TW", "restart_button")))
     assert switches.restarts == [False, True] and switches.calls[-1][1] == "claude-opus-4-1"
+
+
+async def test_a_restart_agreed_to_survives_the_busy_wait(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
+    switches = _setup(env)
+    switches.results += [{"ok": False, "error_code": "needs-restart", "error": "x"},
+                         {"ok": False, "error_code": "pane-busy", "error": "busy", "hold": "mid-turn"},
+                         {"ok": True, "pane_id": "pane-9", "method": "restart"}]
+    await env.inbound("/model")
+    await _press(env, _data(_buttons(env), "Sonnet"))
+    await _press(env, _data(_edited_buttons(env), mm.text("zh-TW", "restart_button")))
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
+    await _press(env, _data(_edited_buttons(env), "閒置後切換"))
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: len(switches.calls) == 3)
+    assert switches.restarts == [False, True, True]
+    await _until(lambda: any("✅" in t for t in env.tg.texts()))
+    assert not any("這次沒有切換" in t for t in env.tg.texts())
+
+
+async def test_without_buttons_a_queued_switch_keeps_its_restart(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
+    switches = _setup(env)
+    env.tg.capabilities = Capabilities(threads=True, create_location=True, edit=True, typing=True,
+                                       buttons=False, text_limit=4000)
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
+    switches.results.append({"ok": False, "error_code": "pane-busy", "error": "busy"})
+    await env.inbound("/model claude-opus-4-1")
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: len(switches.calls) == 2)
+    assert switches.restarts == [True, True]
+
+
+async def test_a_queued_switch_never_agreed_to_restart_says_how(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
+    switches = _setup(env)
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
+    switches.results += [{"ok": False, "error_code": "pane-busy", "error": "busy"},
+                         {"ok": False, "error_code": "needs-restart", "error": "x"}]
+    await env.inbound("/model sonnet")
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: len(switches.calls) == 2)
+    assert switches.restarts == [False, False]
+    await _until(lambda: any("這次沒有切換" in t for t in env.tg.texts()))
