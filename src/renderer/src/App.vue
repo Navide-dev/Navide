@@ -186,6 +186,7 @@ import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
 import { missingPaneIdMessage, unknownPaneIdError } from './lib/paneIdArg'
+import { createRevivalHolds, paneExitedFor } from './lib/paneRevival'
 import { findConsecutiveQuestionBlocks, findScreenSentinel, findSentinel } from '@navide/terminal'
 import {
   buildCliPaneBufferReply,
@@ -4821,11 +4822,13 @@ onMounted(() => {
     idleHoldKey: deliveryHoldKey,
     // The CLI ended and the pane stays on screen: nothing queued for it would
     // ever go in, so the queue fails and each sender is told.
-    paneExited: (paneId) => {
-      if (acp.owns(paneId) || !panes.value.find((p) => p.id === paneId)?.realized) return false
-      const status = paneRefs[paneId]?.displayStatus as string | undefined
-      return status === 'exited' || status === 'error'
-    },
+    paneExited: (paneId) => paneExitedFor({
+      pane: panes.value.find((p) => p.id === paneId),
+      acp: acp.owns(paneId),
+      status: paneRefs[paneId]?.displayStatus as string | undefined,
+      revivingIds: [pendingPtyLostPanes, pendingOffScreenPtyLostPanes, restoringPanePromises, scheduledRestoreIds],
+      holds: revivalHolds,
+    }),
     refuseDelivery: (paneId, envelope) => {
       const target = panes.value.find((p) => p.id === paneId)
       // Only the user types into a CLI sign-in pane: whatever addressed it (an
@@ -10285,6 +10288,10 @@ async function flushPtyLostResumes(): Promise<void> {
   const failedIds: string[] = []
   let resumed = 0
   let failed = 0
+  // Held until the background retries are over: a pane whose rebuild fails
+  // here reads error while it waits for its next try.
+  const revived = revivalNames([...plan.resume, ...plan.notResumed.filter((p) => p.reason === 'over-limit').map((p) => p.id)])
+  revivalHolds.hold(revived)
   await runWithConcurrency(plan.resume, ALL_SCOPE_RESTORE_CONCURRENCY, async (paneId) => {
     const failure = await rebuildPaneViaResume(paneId, {
       suppressBusyToast: true,
@@ -10341,6 +10348,7 @@ async function flushPtyLostResumes(): Promise<void> {
     overLimit,
     true,
     (finals) => {
+      revivalHolds.release(revived)
       if (kids.length === 0) return
       const outcome = new Map<string, InterruptedFinal>(finals)
       for (const id of resumedIds) {
@@ -16284,6 +16292,9 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
   // Queued until the batch is done: a wake checks these as well as the panes restoring now
   // (one that has finished is realized, which the wake checks anyway).
   for (const id of ids) scheduledRestoreIds.add(id)
+  // Held until the background retries are over (see paneRevivalPending).
+  const revived = revivalNames([...interrupted, ...overflow])
+  revivalHolds.hold(revived)
   const reconnectStart = reconnectedCount.value
   // Starting a workspace fresh is the one batch nothing caps. Fresh spawns are
   // deliberately exempt from the resume semaphore — throttling them would stall
@@ -16337,6 +16348,7 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
   })
   const handedIn = new Map<string, string>(interrupted.map((id) => [id, newIdOf.get(id) ?? id]))
   resumeLeftBehindInBackground(failed, overflow, false, (finals) => {
+    revivalHolds.release(revived)
     if (interruptedKids.length > 0) notifyInterruptedOutcome(interruptedKids, 'relaunch', handedIn, finals)
   })
 }
@@ -16383,6 +16395,20 @@ function waitForPanePrepSettled(paneId: string): Promise<unknown> {
     const pane = panes.value.find((p) => p.id === paneId)
     return !pane || pane.preparationStatus === 'ready' || pane.preparationStatus === 'failed'
   }, COLD_RESTORE_SETTLE_TIMEOUT_MS)
+}
+
+/** Panes a relaunch or backend-restart wave is bringing back, by messaging
+ *  name (a rebuild or realize renames the id on every attempt). Held from
+ *  before the wave until its background retries are over; while held, the
+ *  pane's queue waits instead of failing as 'pane-exited' (lib/paneRevival). */
+const revivalHolds = createRevivalHolds()
+
+/** The messaging names of these panes, for a revival hold. */
+function revivalNames(ids: readonly string[]): string[] {
+  return ids.flatMap((id) => {
+    const name = panes.value.find((p) => p.id === id)?.messagingName as string | undefined
+    return name ? [name] : []
+  })
 }
 
 /** A pane whose CLI failed to start or ended: one a retry may rebuild. */

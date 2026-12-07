@@ -14,9 +14,9 @@ All notable released changes to Navide will be documented in this file. The form
   - A switch an agent or a chat asked for is recorded as done once it happens, with the account names, instead of staying "queued".
 - Windows (0.2.55): opening and closing many panes no longer makes Navide's background process slowly use more memory over a long session.
 - Pane commands and messages (0.2.55):
-  - A message sent to a pane whose CLI has ended no longer waits forever: it fails as `pane-exited`, and the sender is told to reopen that pane and send again.
+  - A message sent to a pane whose CLI has ended no longer waits forever: it fails as `pane-exited`, and the sender is told to reopen that pane and send again. While Navide is still bringing the pane back after a restart, the message waits and is delivered once the pane is back.
   - Closing, checking or otherwise acting on a pane id that does not exist now fails with `unknown-pane-id`, instead of reporting success (closing) or an error with no code. `cli_close_agent` no longer says a pane was closed when it was not.
-  - `cli_read_incoming` marks a message as taken only when it really was, not for every id it was given.
+  - `cli_read_incoming` reports consumed only for messages it actually took.
 
 ## [0.2.54] — 2026-12-06
 

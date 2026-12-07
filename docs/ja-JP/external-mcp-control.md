@@ -153,6 +153,9 @@ group ID below with values returned for the target workspace:
 ウィンドウの判定です。`rate-limit`（同じペア間で短時間にメッセージが多すぎる）、
 `queue-full`（対象の保留メッセージ Queue が上限に達している）、`inject-failed`
 （Pane への打ち込みが通らなかった）、`pane-closed`（配信前に対象が消えた）、
+`pane-exited`（対象 Pane の CLI が終了しており、もう戻ってくる見込みがない。Pane を
+開き直してから再送する。再起動やバックエンド再起動がまだリトライしている Pane では、
+メッセージは失敗にならずに待つ）、
 `no-report`（試行が結果を報告しなかった）です。
 
 `unconfirmed`（reason は `delivery-unconfirmed`）はそのどちらでもありません。
@@ -396,6 +399,11 @@ Host Wiring — だけです。Navide の CLI Pane から、その Pane 自身�
 だけです。
 
 #### `ui.*` Action リファレンス
+
+下表のうち `paneId` を 1 つ受け取る Action は、このウィンドウが持っていない Pane の
+id を `error_code` `unknown-pane-id` で拒否します。`ui.pane.close` も同じで、すでに
+存在しない Pane を閉じても成功とは返らず、`cli_close_agent` も同様です。複数の id を
+受け取る `ui.pane.reclaim` は、未知の id を `refused` に並べます。
 
 | Action | Args | 効果 |
 |---|---|---|
