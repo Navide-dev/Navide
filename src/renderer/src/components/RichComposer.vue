@@ -25,6 +25,17 @@ const box = ref<HTMLTextAreaElement | null>(null)
 const agentKey = computed(() => bridge?.agentKey.value ?? '')
 const closed = computed(() => ['exited', 'error'].includes(bridge?.displayStatus.value ?? ''))
 
+/** CLIs whose input line takes @ for a file and / for a command; aider has
+ *  only the commands. Any other CLI's hint names neither. */
+const FILES_AND_COMMANDS = new Set(['claude', 'codex', 'qwen', 'copilot', 'cursor', 'opencode', 'kilo', 'droid'])
+const COMMANDS_ONLY = new Set(['aider'])
+const placeholderKey = computed(() => {
+  if (closed.value) return 'pane.rich.input.closed'
+  if (FILES_AND_COMMANDS.has(agentKey.value)) return 'pane.rich.input.placeholder-files-commands'
+  if (COMMANDS_ONLY.has(agentKey.value)) return 'pane.rich.input.placeholder-commands'
+  return 'pane.rich.input.placeholder'
+})
+
 /** Where the CLI's cursor is in the line, in code points, as far as the keys
  *  sent so far moved it. The box's caret may move without a key reaching the
  *  CLI (a click, ←/→); the CLI's cursor is brought to it before the next edit. */
@@ -301,7 +312,7 @@ onBeforeUnmount(() => clearInterval(poll))
       autocomplete="off"
       :disabled="closed"
       :aria-label="$t('pane.rich.input.label')"
-      :placeholder="closed ? $t('pane.rich.input.closed') : $t('pane.rich.input.placeholder')"
+      :placeholder="$t(placeholderKey)"
       @keydown="onKeydown"
       @beforeinput="onBeforeInput"
       @compositionstart="onCompositionStart"

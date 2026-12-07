@@ -782,6 +782,7 @@
       "copy": "复制",
       "copied": "已复制",
       "you": "你",
+      "open-path": "点击打开",
       "truncated": "…（内容过长已截断，完整内容请切回终端）",
       "full": {
         "truncated": "…（内容过长，先显示前 10 万字）",
@@ -798,6 +799,8 @@
       },
       "input": {
         "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
+        "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，⇧↩ 换行",
+        "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，⇧↩ 换行",
         "label": "给 CLI 的输入",
         "closed": "这个窗格的 CLI 已结束，无法输入。"
       },

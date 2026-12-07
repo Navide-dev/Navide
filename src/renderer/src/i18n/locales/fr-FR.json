@@ -782,6 +782,7 @@
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
+      "open-path": "Cliquer pour ouvrir",
       "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
       "full": {
         "truncated": "… (trop long : les 100 000 premiers caractères sont affichés)",
@@ -798,6 +799,8 @@
       },
       "input": {
         "placeholder": "Message pour la CLI : Entrée envoie, ⇧↩ ajoute une ligne",
+        "placeholder-files-commands": "Message pour la CLI : {'@'} pour les fichiers, / pour les commandes, Entrée envoie, ⇧↩ ajoute une ligne",
+        "placeholder-commands": "Message pour la CLI : / pour les commandes, Entrée envoie, ⇧↩ ajoute une ligne",
         "label": "Saisie pour la CLI",
         "closed": "La CLI de ce panneau est terminée ; impossible de saisir."
       },

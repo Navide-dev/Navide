@@ -782,6 +782,7 @@
       "copy": "Copiar",
       "copied": "Copiado",
       "you": "Tú",
+      "open-path": "Haz clic para abrir",
       "truncated": "…(recortado: vuelve a Terminal para ver la respuesta completa)",
       "full": {
         "truncated": "… (demasiado largo: se muestran los primeros 100.000 caracteres)",
@@ -798,6 +799,8 @@
       },
       "input": {
         "placeholder": "Mensaje para la CLI: Intro envía, ⇧↩ añade una línea",
+        "placeholder-files-commands": "Mensaje para la CLI: {'@'} para archivos, / para comandos, Intro envía, ⇧↩ añade una línea",
+        "placeholder-commands": "Mensaje para la CLI: / para comandos, Intro envía, ⇧↩ añade una línea",
         "label": "Entrada para la CLI",
         "closed": "La CLI de este panel ha terminado; no se puede escribir."
       },

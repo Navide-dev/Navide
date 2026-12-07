@@ -4,6 +4,11 @@ All notable released changes to Navide will be documented in this file. The form
 
 ## [Unreleased]
 
+### Changed
+
+- The Formatted view's input box now says you can type `@` to pick a file and `/` for a command, for the CLIs that support them.
+- File and folder names in the Formatted view show as small labels with an icon for the kind of file. Hover one to see the whole path; a click opens it as before.
+
 ### Fixed
 
 - A pane that ran out of usage no longer stays stuck after the account is switched (0.2.55):

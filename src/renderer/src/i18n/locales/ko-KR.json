@@ -782,6 +782,7 @@
       "copy": "복사",
       "copied": "복사됨",
       "you": "나",
+      "open-path": "클릭하면 열립니다",
       "truncated": "…(너무 길어 잘렸습니다. 전체 답변은 터미널로 돌아가서 보세요)",
       "full": {
         "truncated": "… (내용이 너무 길어 처음 10만 자만 표시합니다)",
@@ -798,6 +799,8 @@
       },
       "input": {
         "placeholder": "CLI에 보낼 메시지: Enter로 전송, ⇧↩로 줄바꿈",
+        "placeholder-files-commands": "CLI에 보낼 메시지: {'@'}로 파일 참조, /로 명령, Enter로 전송, ⇧↩로 줄바꿈",
+        "placeholder-commands": "CLI에 보낼 메시지: /로 명령, Enter로 전송, ⇧↩로 줄바꿈",
         "label": "CLI 입력",
         "closed": "이 창의 CLI가 종료되어 입력할 수 없습니다."
       },
