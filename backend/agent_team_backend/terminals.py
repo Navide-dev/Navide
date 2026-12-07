@@ -653,6 +653,10 @@ class TerminalService:
         # was logged; cleared once the buffer has fully drained so the next
         # overflow reports again.
         self._out_dropped: dict[str, int] = {}
+        # Bytes of the flush a drain (or a resize barrier) is sending that the
+        # window has not taken yet, the frame on the wire included.  With
+        # _out_buf_bytes it is what output_backlog_bytes reports.
+        self._unsent_in_flight: dict[str, int] = {}
         # Per-session pending INPUT bytes not yet accepted by the non-blocking
         # PTY master (EAGAIN / partial write). Drained via add_writer.
         self._in_buffers: dict[str, bytearray] = {}    # session_id -> pending bytes
@@ -1377,16 +1381,49 @@ class TerminalService:
         """Send one flush's payload in pieces, giving up on the rest of it when
         a piece is not taken within _DRAIN_PIECE_TIMEOUT_S."""
         pieces = self._split_chunks(combined)
-        for i, piece in enumerate(pieces):
-            if await self._emit_frame(session, piece):
-                continue
-            log.warning(
-                "pty output drain stalled session=%s agent=%s waited=%.0fs "
-                "dropped=%d bytes (window not taking output)",
-                session.id, session.agent_key, _DRAIN_PIECE_TIMEOUT_S,
-                sum(len(p) for p in pieces[i + 1:]),
-            )
-            return
+        unsent = len(combined)
+        self._unsent_in_flight[session.id] = unsent
+        piece = b""
+        try:
+            for piece in pieces:
+                taken = await self._emit_frame(session, piece)
+                # Taken or not, this frame is out of our hands: an untaken one
+                # is still on the wire (_emit_frame never cancels a send).
+                unsent -= len(piece)
+                self._unsent_in_flight[session.id] = unsent
+                if taken:
+                    continue
+                log.warning(
+                    "pty output drain stalled session=%s agent=%s waited=%.0fs "
+                    "dropped=%d bytes (window not taking output)",
+                    session.id, session.agent_key, _DRAIN_PIECE_TIMEOUT_S, unsent,
+                )
+                self._announce_output_lost(session, unsent)
+                return
+        except asyncio.CancelledError:
+            # _close cancelled the drain mid-frame: that frame still goes out,
+            # what it had not sent yet is dropped.
+            self._announce_output_lost(session, unsent - len(piece))
+            raise
+        finally:
+            self._unsent_in_flight.pop(session.id, None)
+
+    def _announce_output_lost(self, session: TerminalSession, nbytes: int) -> None:
+        """Tell the window that `nbytes` of this session's output will never
+        reach it, so the pane can say so instead of silently showing less."""
+        if nbytes > 0:
+            self._emit_session_event(session, "terminal.output_lost", {"bytes": nbytes})
+
+    def output_backlog_bytes(self, pane_id: str) -> int:
+        """Output a pane's PTYs produced that the window has not taken yet:
+        buffered here, or in a drain still on the wire.  A turn end reports it
+        so the window can tell the turn's own late output from new work."""
+        if not pane_id:
+            return 0
+        return sum(
+            self._out_buf_bytes.get(sid, 0) + self._unsent_in_flight.get(sid, 0)
+            for sid in self.live_session_ids_for_pane(pane_id)
+        )
 
     async def _emit_frame(self, session: TerminalSession, piece: bytes) -> bool:
         """Send one output frame; False when the window has not taken it
@@ -2110,6 +2147,9 @@ class TerminalService:
                     "pty output dropped session=%s agent=%s bytes=%d (ws not draining)",
                     session.id, session.agent_key, dropped,
                 )
+                # Once per episode, like the warning: the window learns that
+                # part of the output is gone, not how much the episode drops.
+                self._announce_output_lost(session, dropped)
             self._out_dropped[session.id] = self._out_dropped.get(session.id, 0) + dropped
         elif buf_size >= _BUF_CAP:
             # Cancel the pending debounce timer and flush now to avoid OOM.
