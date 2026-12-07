@@ -853,7 +853,11 @@ export function isReplayedBeforeResume(timestamp: string | undefined, resumedAt:
  * pane on this machine only: a remote container or SSH host stamps its records
  * by its own clock, which may drift from ours. Not for cursor either: its store
  * has no time per record, so the backend stamps a whole pass with meta.json's
- * time, which a resume can rewrite, putting old records after the cutoff.
+ * time. A relaunch does replay cursor records (the watcher restores the read
+ * position from its checkpoint, so those written between the last poll and
+ * the quit come through), but they carry that pass time, not their own, and a
+ * resume that rewrites meta.json moves it past the cutoff: the filter would
+ * judge them by the wrong time either way.
  */
 export function relaunchReplayCutoff(
   pane: { relaunchInterrupted?: { resumedAt: number }; remote?: unknown; sshRemote?: unknown; agentKey?: string } | undefined,
