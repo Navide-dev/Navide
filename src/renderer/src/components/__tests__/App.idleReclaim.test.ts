@@ -401,9 +401,10 @@ describe('the timed sweep records why it kept a pane', () => {
   it('logs a changed reason to the ledger as reclaim.skipped', () => {
     const fn = dueFn()
     expect(fn).toContain('idleSweepSkips.note(pane.id, blocked)')
-    expect(fn.indexOf('reclaimSkipWorthLogging(blocked')).toBeLessThan(fn.indexOf('idleSweepSkips.note(pane.id, blocked)'))
     expect(fn).toContain("code: 'reclaim.skipped'")
-    expect(fn).toContain("level: 'warn'")
+    // n12: no reason is dropped; reclaimSkipLevel only picks warn or info.
+    expect(fn).not.toContain('reclaimSkipWorthLogging')
+    expect(fn).toContain('level: reclaimSkipLevel(blocked, candidate.lastTouchedAt, thresholdMs, now)')
     expect(fn).toContain('idleSweepSkips.prune(')
   })
 
@@ -411,6 +412,28 @@ describe('the timed sweep records why it kept a pane', () => {
     const sweep = block('async function sweepIdlePanes(', '/** Panes the user could reclaim')
     expect(sweep).toContain('const due = idleSweepDue(now)')
     expect(sweep).toContain('idleSweepSkips.forget(paneId)')
+  })
+})
+
+// n12: the memory auto-reclaim judged every pane silently, so a pane it passed
+// over left no trace at all. Both of its judgments now say why, once per change
+// of reason, like the timed sweep.
+describe('the memory auto-reclaim records why it kept a pane', () => {
+  it('logs the panes it leaves off the candidate list', () => {
+    const fn = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
+    expect(fn).toContain('noteAutoReclaimSkip(p, blocked, idleMinutes, now)')
+  })
+
+  it('logs a pane it judges again and keeps', () => {
+    const fn = block('async function autoReclaimPanes(', '/** ')
+    expect(fn).toContain('noteAutoReclaimSkip(pane, blocked, idleMinutes,')
+  })
+
+  it('logs through the shared skip log with the memory source', () => {
+    const fn = block('function noteAutoReclaimSkip(', '\n}\n')
+    expect(fn).toContain('autoReclaimSkips.note(pane.id, reason)')
+    expect(fn).toContain("code: 'reclaim.skipped'")
+    expect(fn).toContain("'memory-auto-reclaim'")
   })
 })
 

@@ -220,15 +220,18 @@ export function forcedReclaimBlockedBy(pane: ReclaimCandidate, now: number): Rec
 /** The last reason the timed sweep logged for each pane it kept, so a pane
  *  kept for the same reason is logged once rather than every round.
  *
- *  `note` answers whether this reason is news for the pane. `forget` drops a
- *  pane (reclaimed, or no longer blocked, so a later block is news again);
- *  `prune` drops every pane not in `liveIds` (closed). */
+ *  `note` answers whether this reason is news for the pane. not-idle and
+ *  too-recent count as one reason, a pane in use: a busy pane flips between
+ *  them every turn. `forget` drops a pane (reclaimed, or no longer blocked, so
+ *  a later block is news again); `prune` drops every pane not in `liveIds`
+ *  (closed). */
 export function createReclaimSkipLog() {
-  const last = new Map<string, ReclaimBlock>()
+  const last = new Map<string, string>()
+  const key = (reason: ReclaimBlock): string => (reason === 'too-recent' || reason === 'not-idle' ? 'in-use' : reason)
   return {
     note(paneId: string, reason: ReclaimBlock): boolean {
-      if (last.get(paneId) === reason) return false
-      last.set(paneId, reason)
+      if (last.get(paneId) === key(reason)) return false
+      last.set(paneId, key(reason))
       return true
     },
     forget(paneId: string): void {
@@ -240,31 +243,35 @@ export function createReclaimSkipLog() {
   }
 }
 
-/** Whether a kept pane is worth a ledger entry: it has been quiet past the
- *  threshold (or never touched) and something else is still keeping it.
- *  too-recent and not-idle are a pane in use — every busy pane flips through
- *  them each turn, and logging them would bury the entries that matter. */
-export function reclaimSkipWorthLogging(
+/** Where a kept pane's entry goes. Every kept pane is recorded, so "why was it
+ *  not reclaimed" always has an answer (0-2-54_155c0b n12). One quiet past the
+ *  threshold (or never touched) and still kept goes to the ledger (warn). One
+ *  in use (too-recent, not-idle) or not yet due is a breadcrumb (info) in the
+ *  window's own buffer: every busy pane passes through those each turn, and in
+ *  the ledger they would bury the entries that matter. */
+export function reclaimSkipLevel(
   reason: ReclaimBlock,
   lastTouchedAt: number,
   thresholdMs: number,
   now: number,
-): boolean {
-  if (reason === 'too-recent' || reason === 'not-idle') return false
-  return lastTouchedAt === 0 || now - lastTouchedAt >= thresholdMs
+): 'warn' | 'info' {
+  if (reason === 'too-recent' || reason === 'not-idle') return 'info'
+  return lastTouchedAt === 0 || now - lastTouchedAt >= thresholdMs ? 'warn' : 'info'
 }
 
-/** "rB kept — focused; idle 42 min, threshold 15 min" for a reclaim.skipped
- *  entry. Names, reasons and times only: no screen or draft text. */
+/** "idle-sweep: kept rB — focused; idle 42 min, threshold 15 min" for a
+ *  reclaim.skipped entry; `source` names the reclaim that kept it. Names,
+ *  reasons and times only: no screen or draft text. */
 export function describeReclaimSkip(
   label: string,
   reason: ReclaimBlock,
   lastTouchedAt: number,
   thresholdMs: number,
   now: number,
+  source = 'idle-sweep',
 ): string {
   const idle = lastTouchedAt > 0 ? `${Math.floor((now - lastTouchedAt) / 60_000)} min` : 'never touched'
-  return `idle-sweep: kept ${label} — ${reason}; idle ${idle}, threshold ${Math.round(thresholdMs / 60_000)} min`
+  return `${source}: kept ${label} — ${reason}; idle ${idle}, threshold ${Math.round(thresholdMs / 60_000)} min`
 }
 
 /** Lower bound on the configured threshold, so a bad stored value cannot turn
@@ -315,8 +322,12 @@ export function idleReclaimThresholdMs(stored: string): number {
  *  idleMinutes as the threshold. The focused pane is always kept. Anything but
  *  a positive number of minutes reads as one minute, never as "now". */
 export function autoReclaimBlockedBy(pane: ReclaimCandidate, idleMinutes: number, now: number): ReclaimBlock | null {
-  const minutes = Number.isFinite(idleMinutes) && idleMinutes >= 1 ? idleMinutes : 1
-  return reclaimBlockedBy(pane, minutes * 60_000, now)
+  return reclaimBlockedBy(pane, autoReclaimThresholdMs(idleMinutes), now)
+}
+
+/** The memory auto-reclaim's threshold for the user's idleMinutes. */
+export function autoReclaimThresholdMs(idleMinutes: number): number {
+  return (Number.isFinite(idleMinutes) && idleMinutes >= 1 ? idleMinutes : 1) * 60_000
 }
 
 /** What the backend found below a pane's CLI (`pane.reclaim_probe`,
