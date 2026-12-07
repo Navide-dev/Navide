@@ -155,6 +155,8 @@ class WindowsResourceProbe:
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 CREATE_SUSPENDED = 0x00000004
 JobObjectExtendedLimitInformation = 9
+JobObjectBasicProcessIdList = 3
+ERROR_MORE_DATA = 234
 PROCESS_TERMINATE = 0x0001
 PROCESS_SET_QUOTA = 0x0100
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -229,6 +231,10 @@ def _kernel32() -> Any:
         k.AssignProcessToJobObject.restype = wintypes.BOOL
         k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
         k.TerminateJobObject.restype = wintypes.BOOL
+        k.QueryInformationJobObject.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+        ]
+        k.QueryInformationJobObject.restype = wintypes.BOOL
         k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         k.OpenProcess.restype = wintypes.HANDLE
         k.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -413,13 +419,42 @@ def _release_job(pid: int, job: int) -> None:
 
     Only the handle's own job is closed and only its own entry is dropped: a
     pane spawned onto this pid after the first one exited owns the table
-    entry by then, and its job must survive the first pane's close.
+    entry by then, and its job must survive the first pane's close. Closed
+    under the lock, so `job_members` never queries a handle value that was
+    closed and reused for another pane's job meanwhile.
     """
     with _jobs_lock:
         entry = _jobs.get(pid)
         if entry is not None and entry[0] == job:
             del _jobs[pid]
-    _kernel32().CloseHandle(job)
+        _kernel32().CloseHandle(job)
+
+
+#: Largest job member list asked for; a pane job never comes near it.
+_JOB_PIDS_MAX = 65536
+
+
+def _job_pids(job: int) -> list[int]:
+    """Every process in ``job`` (JobObjectBasicProcessIdList), the list grown
+    until it fits; read again when it came back shorter than the job (a
+    process joined between the count and the copy)."""
+    k = _kernel32()
+    room = 64
+    while True:
+        class _List(ctypes.Structure):
+            _fields_ = [
+                ("NumberOfAssignedProcesses", ctypes.c_uint32),
+                ("NumberOfProcessIdsInList", ctypes.c_uint32),
+                ("ProcessIdList", ctypes.c_size_t * room),
+            ]
+
+        buf = _List()
+        ok = k.QueryInformationJobObject(job, JobObjectBasicProcessIdList, ctypes.byref(buf), ctypes.sizeof(buf), None)
+        if ok and (buf.NumberOfProcessIdsInList >= buf.NumberOfAssignedProcesses or room >= _JOB_PIDS_MAX):
+            return [int(buf.ProcessIdList[i]) for i in range(buf.NumberOfProcessIdsInList)]
+        if not ok and (ctypes.get_last_error() != ERROR_MORE_DATA or room >= _JOB_PIDS_MAX):  # type: ignore[attr-defined]
+            raise _win_error()
+        room = min(max(room * 2, int(buf.NumberOfAssignedProcesses) + 16), _JOB_PIDS_MAX)
 
 
 def _terminate_job(pid: int) -> bool:
@@ -508,6 +543,26 @@ class WindowsProcessTree:
             return _start_str(psutil.Process(pid).create_time())
         except psutil.Error:
             return ""
+
+    def job_members(self, pid: int) -> list[int] | None:
+        """Every process in the Job Object made for the terminal rooted at
+        ``pid``, including those the ppid walk cannot reach (Windows never
+        reparents). None when ``pid`` has no job, is not the process its job
+        was made for, or the list cannot be read."""
+        # Held through the query: `_release_job` closes under the same lock, so
+        # the handle cannot be closed and reused for another pane's job here.
+        with _jobs_lock:
+            entry = _jobs.get(pid)
+            if entry is None:
+                return None
+            job, start = entry
+            if not start or self.start_time(pid) != start:
+                return None
+            try:
+                return _job_pids(job)
+            except OSError as exc:
+                log.debug("job members of %s unreadable: %s", pid, exc)
+                return None
 
     def identity(self, pid: int) -> str:
         start = self.start_time(pid)

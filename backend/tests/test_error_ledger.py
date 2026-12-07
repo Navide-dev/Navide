@@ -140,6 +140,24 @@ async def test_the_renderer_records_through_diagnostics_record(ledger) -> None:
     assert entry["pane_id"] == "p1" and entry["workspace"] == "/ws/a"
 
 
+async def test_a_window_entry_names_its_window(ledger) -> None:
+    """0-2-54_155c0b n17 ②: each window records its own reclaim.sweep-off, and
+    without the window three windows read as one entry written three times."""
+    from agent_team_backend import app
+
+    session = _WsSession()
+    session.window_id = "w-7f3a"
+    await app.handle_message(session, {"id": "9", "type": "diagnostics.record", "payload": {
+        "level": "warn", "code": "reclaim.sweep-off", "message": "idle-sweep: not running — idleReclaim is off",
+    }})
+    assert ledger.read()[-1]["window"] == "w-7f3a"
+
+
+def test_an_entry_without_a_window_has_no_window_field(ledger) -> None:
+    ledger.record("renderer", "warn", "c", "m")
+    assert "window" not in ledger.read()[-1]
+
+
 @pytest.mark.parametrize("payload", [
     None, [], {"level": "info", "code": "c", "message": "m"}, {"level": "error", "code": "", "message": "m"},
     {"level": "error", "code": "c", "message": 5},

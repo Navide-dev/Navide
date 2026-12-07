@@ -25,6 +25,10 @@ All notable released changes to Navide will be documented in this file. The form
   - A message sent to a pane whose CLI has ended no longer waits forever: it fails as `pane-exited`, and the sender is told to reopen that pane and send again. While Navide is still bringing the pane back after a restart, the message waits and is delivered once the pane is back.
   - Closing, checking or otherwise acting on a pane id that does not exist now fails with `unknown-pane-id`, instead of reporting success (closing) or an error with no code. `cli_close_agent` no longer says a pane was closed when it was not.
   - `cli_read_incoming` reports consumed only for messages it actually took.
+- Idle pane reclaim (0.2.55):
+  - A pane whose agent started a long job that kept running on its own, after the command that started it had finished, is no longer reclaimed while that job runs.
+  - Every pane an automatic reclaim leaves running now says why in the diagnostics log, including panes still in use or not idle long enough, so "why was this pane not reclaimed" can be answered.
+  - Diagnostics entries now name the window that wrote them, so the same message from two windows no longer looks like a repeat.
 
 ## [0.2.54] — 2026-12-06
 

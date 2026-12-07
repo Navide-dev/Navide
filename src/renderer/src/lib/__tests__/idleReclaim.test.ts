@@ -3,7 +3,7 @@ import {
   autoReclaimBlockedBy,
   createReclaimSkipLog,
   idleReclaimSwitchOn,
-  reclaimSkipWorthLogging,
+  reclaimSkipLevel,
   describeReclaimSkip,
   describeProcesses,
   liveWorkHold,
@@ -496,6 +496,28 @@ describe('createReclaimSkipLog', () => {
     expect(log.note('b', 'too-recent')).toBe(true)
   })
 
+  // A busy pane flips between not-idle and too-recent every turn; now that both
+  // are recorded, that flip must not add two entries per turn.
+  it('takes not-idle and too-recent as one reason, a pane in use', () => {
+    const log = createReclaimSkipLog()
+    expect(log.note('a', 'not-idle')).toBe(true)
+    expect(log.note('a', 'too-recent')).toBe(false)
+    expect(log.note('a', 'not-idle')).toBe(false)
+    expect(log.note('a', 'has-draft')).toBe(true)
+    expect(log.note('a', 'too-recent')).toBe(true)
+  })
+
+  // Review M1: a commander pane kept for focus at 5 minutes idle wrote an info
+  // breadcrumb, and that entry took the slot, so at 12 hours idle — the case
+  // n12 is about — the warn never reached the ledger.
+  it('writes the same reason again once it moves from info to warn', () => {
+    const log = createReclaimSkipLog()
+    expect(log.note('a', 'focused', 'info')).toBe(true)
+    expect(log.note('a', 'focused', 'info')).toBe(false)
+    expect(log.note('a', 'focused', 'warn')).toBe(true)
+    expect(log.note('a', 'focused', 'warn')).toBe(false)
+  })
+
   it('forgets a reclaimed pane and prunes closed ones', () => {
     const log = createReclaimSkipLog()
     log.note('a', 'focused')
@@ -515,6 +537,12 @@ describe('describeReclaimSkip', () => {
       .toBe('idle-sweep: kept rB — focused; idle 42 min, threshold 15 min')
     expect(describeReclaimSkip('rB', 'never-touched', 0, 30 * 60_000, now))
       .toBe('idle-sweep: kept rB — never-touched; idle never touched, threshold 30 min')
+  })
+
+  it('names the reclaim that kept it', () => {
+    const now = 100 * 60_000
+    expect(describeReclaimSkip('rB', 'no-resume-id', now - 3 * 60_000, 30 * 60_000, now, 'memory-auto-reclaim'))
+      .toBe('memory-auto-reclaim: kept rB — no-resume-id; idle 3 min, threshold 30 min')
   })
 })
 
@@ -540,21 +568,25 @@ describe('a threshold stored as a JSON number', () => {
   })
 })
 
-// Only a pane quiet past the threshold yet still kept is worth an entry; a pane
-// in use flips through too-recent / not-idle / focused every turn.
-describe('reclaimSkipWorthLogging', () => {
+// Every kept pane leaves a trace (0-2-54_155c0b n12: a pane kept for being in
+// use, or kept before its threshold, left nothing, so "why was it not
+// reclaimed" could not be answered). Only the level differs: a pane quiet past
+// the threshold yet still kept goes to the ledger (warn); a pane in use, or one
+// not yet due, is a breadcrumb (info) in the window's own buffer.
+describe('reclaimSkipLevel', () => {
   const now = 100 * 60_000
   const threshold = 15 * 60_000
 
-  it('logs a pane past the threshold, or never touched, kept for another reason', () => {
-    expect(reclaimSkipWorthLogging('focused', now - 20 * 60_000, threshold, now)).toBe(true)
-    expect(reclaimSkipWorthLogging('has-queued-messages', now - threshold, threshold, now)).toBe(true)
-    expect(reclaimSkipWorthLogging('never-touched', 0, threshold, now)).toBe(true)
+  it('sends a pane past the threshold, or never touched, kept for another reason to the ledger', () => {
+    expect(reclaimSkipLevel('focused', now - 20 * 60_000, threshold, now)).toBe('warn')
+    expect(reclaimSkipLevel('has-queued-messages', now - threshold, threshold, now)).toBe('warn')
+    expect(reclaimSkipLevel('never-touched', 0, threshold, now)).toBe('warn')
   })
 
-  it('does not log a pane in use', () => {
-    expect(reclaimSkipWorthLogging('too-recent', now - 5 * 60_000, threshold, now)).toBe(false)
-    expect(reclaimSkipWorthLogging('not-idle', now - 40 * 60_000, threshold, now)).toBe(false)
-    expect(reclaimSkipWorthLogging('focused', now - 5 * 60_000, threshold, now)).toBe(false)
+  it('still records a pane in use, or not yet due, as a breadcrumb', () => {
+    expect(reclaimSkipLevel('too-recent', now - 5 * 60_000, threshold, now)).toBe('info')
+    expect(reclaimSkipLevel('not-idle', now - 40 * 60_000, threshold, now)).toBe('info')
+    expect(reclaimSkipLevel('focused', now - 5 * 60_000, threshold, now)).toBe('info')
+    expect(reclaimSkipLevel('no-resume-id', now - 5 * 60_000, threshold, now)).toBe('info')
   })
 })

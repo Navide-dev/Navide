@@ -140,6 +140,9 @@ class FakeTerminals:
     def get(self, sid: str) -> FakeSession | None:
         return FakeSession(self.panes[sid]) if sid in self.panes else None
 
+    def live_sessions(self) -> list[Any]:
+        return [type("S", (), {"pane_id": p})() for p in self.panes]
+
 
 def test_probe_pane_reads_the_panes_live_sessions() -> None:
     terminals = FakeTerminals({"p-mac": 100})
@@ -154,6 +157,7 @@ def test_memory_auto_reclaim_skips_a_pane_with_live_work_and_records_it(monkeypa
     tree = FakeTree(rows)
     monkeypatch.setattr(osplat, "process_tree", tree)
     monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"busy": 100, "idle": 400}))
+    monkeypatch.setattr(ar, "_DEFERRED_LOGGED", {})
     recorded: list[tuple[Any, ...]] = []
     monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: recorded.append((a, kw)))
 
@@ -164,6 +168,54 @@ def test_memory_auto_reclaim_skips_a_pane_with_live_work_and_records_it(monkeypa
     (args, kw), = recorded
     assert args[2] == "reclaim.deferred" and kw == {"pane_id": "busy"}
     assert "node perf.js" in args[3]
+
+
+def test_a_deferred_entry_names_the_window_that_holds_the_pane(monkeypatch) -> None:
+    """0-2-54_155c0b n17 ②: entries from several windows looked like repeats."""
+    from agent_team_backend import app, error_ledger, osplat
+
+    monkeypatch.setattr(osplat, "process_tree", FakeTree(MAC))
+    monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"busy": 100}))
+    monkeypatch.setattr(ar, "_DEFERRED_LOGGED", {})
+    recorded: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: recorded.append((a, kw)))
+
+    asyncio.run(ar.panes_with_live_work(["busy"], windows={"busy": "w-7f3a"}))
+
+    (args, kw), = recorded
+    assert args[2] == "reclaim.deferred" and kw == {"pane_id": "busy", "window": "w-7f3a"}
+
+
+def test_the_auto_reclaim_tells_the_live_work_check_each_panes_window() -> None:
+    class Win:
+        def __init__(self, window_id: str) -> None:
+            self.window_id = window_id
+
+    class FakeWindows:
+        async def candidates(self, idle_minutes: int) -> list[dict[str, Any]]:
+            return [
+                {"paneId": "a", "name": "a", "lastTouchedAt": 1.0, "window": Win("w-1")},
+                {"paneId": "b", "name": "b", "lastTouchedAt": 2.0, "window": Win("w-2")},
+            ]
+
+        async def reclaim(self, window: Any, pane_ids: list[str], idle_minutes: int, reason: str) -> list[str]:
+            return pane_ids
+
+        async def any_window(self) -> Any:
+            return None
+
+    seen: list[dict[str, str] | None] = []
+
+    async def live_work(ids: list[str], windows: dict[str, str] | None = None) -> set[str]:
+        seen.append(windows)
+        return set()
+
+    async def none() -> set[str]:
+        return set()
+
+    r = ar.AutoReclaimer(FakeWindows(), settings=lambda: {}, live_count=lambda: 0, scheduled=none, live_work=live_work)
+    asyncio.run(r.run(1, ar.REASON_PRESSURE, 10))
+    assert seen == [{"a": "w-1", "b": "w-2"}]
 
 
 def test_a_pane_held_by_live_work_is_passed_over_for_the_next_oldest() -> None:
@@ -188,7 +240,7 @@ def test_a_pane_held_by_live_work_is_passed_over_for_the_next_oldest() -> None:
 
     asked: list[list[str]] = []
 
-    async def live_work(ids: list[str]) -> set[str]:
+    async def live_work(ids: list[str], windows: dict[str, str] | None = None) -> set[str]:
         asked.append(list(ids))
         return {"old"}
 
@@ -417,3 +469,171 @@ def test_the_vm_git_bash_launcher_and_its_msys_bash_running_a_loop_keep_the_pane
     }
     cpu = FakeCpu({launcher: (50.0, 0.0), 703: (50.1, 0.031)})
     assert rounds(rows, root, cpu, FakeClock(), 4) == [2, 2, 2, 2]
+
+
+# --- Work the tree walk cannot reach (0-2-54_155c0b n17 ①) -----------------
+
+
+class JobTree(FakeTree):
+    """FakeTree on Windows: ``job_members`` lists the pane job's processes,
+    ``starts`` overrides a pid's start time (default ``s<pid>``)."""
+
+    def __init__(self, rows: dict[int, tuple[int, str]], jobs: dict[int, list[int]] | None = None,
+                 starts: dict[int, str] | None = None) -> None:
+        super().__init__(rows)
+        self.jobs = jobs
+        self.starts = starts or {}
+
+    def snapshot(self) -> dict[int, ProcInfo]:
+        self.snapshots += 1
+        return {pid: ProcInfo(ppid, pid, self.starts.get(pid, f"s{pid}")) for pid, (ppid, _c) in self.rows.items()}
+
+    def job_members(self, pid: int) -> list[int] | None:
+        return None if self.jobs is None else self.jobs.get(pid)
+
+
+class Rounds:
+    """Probes of one pane ``step`` seconds apart, sharing every history."""
+
+    def __init__(self, cpu: dict[int, tuple[float, float]] | None = None, pane: str = "p", root: int = 100) -> None:
+        self.clock = FakeClock()
+        self.cpu = FakeCpu(cpu or {})
+        self.history = rg.ShellCpuHistory(clock=self.clock)
+        self.work_history = rg.WorkHistory()
+        self.terminals = FakeTerminals({pane: root})
+        self.pane = pane
+
+    def probe(self, tree: FakeTree, step: float = 60.0) -> dict[str, Any]:
+        found = rg.probe_pane(self.pane, self.terminals, process_tree=tree, cpu_of=self.cpu,
+                              history=self.history, work_history=self.work_history)
+        self.clock.now += step
+        return found
+
+
+def work_set(found: dict[str, Any]) -> set[int]:
+    return {p["pid"] for p in found["work"]}
+
+
+# Windows never reparents: a process whose parent exited shows ppid 0, so the
+# walk from the CLI cannot reach it. It is still in the pane's job.
+WIN_ROOT = {pid: row for pid, row in WINDOWS.items() if pid < 400}
+WIN_RECORDING = {**WIN_ROOT, 310: (301, "python.exe record.py --minutes 40")}
+WIN_ORPHANED = {**WIN_ROOT, 310: (0, "python.exe record.py --minutes 40")}
+JOB_300 = [300, 301, 302, 303, 304, 305, 310]
+
+
+def test_a_job_member_never_seen_in_the_tree_is_not_work() -> None:
+    """A job has no breakaway: every daemon a tool starts (gpg-agent, a build
+    server) stays in it, and on first sight outside the tree it is one of those
+    far more often than it is the pane's work (review S1)."""
+    found = Rounds({310: (1.0, 0.0)}, root=300).probe(JobTree(WIN_ORPHANED, {300: JOB_300}))
+    assert work_set(found) == {301, 302}
+    assert 310 in {p["pid"] for p in found["alive"]}
+
+
+def test_work_that_left_the_tree_keeps_the_pane_while_it_uses_cpu() -> None:
+    r = Rounds({310: (1.0, 0.0)}, root=300)
+    assert 310 in work_set(r.probe(JobTree(WIN_RECORDING, {300: JOB_300})))
+    for n in range(1, 4):
+        r.cpu.readings[310] = (1.0, 5.0 * n)
+        assert 310 in work_set(r.probe(JobTree(WIN_ORPHANED, {300: JOB_300})))
+
+
+def _detached(rows: dict[int, tuple[int, str]], command: str = "node perf.js") -> dict[int, tuple[int, str]]:
+    """MAC after its background shell 106 exited: 107 went to launchd (ppid 1)."""
+    out = {pid: row for pid, row in rows.items() if pid != 106}
+    out[107] = (1, command)
+    return out
+
+
+def test_a_running_nohup_job_keeps_the_pane_and_is_released_once_gone() -> None:
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)})
+    assert r.probe(JobTree(MAC))["work_count"] == 3
+    for n in range(1, 4):
+        r.cpu.readings[107] = (1.0, 2.0 * n)
+        assert work_set(r.probe(JobTree(_detached(MAC)))) >= {107}
+    gone = {pid: row for pid, row in _detached(MAC).items() if pid not in (107, 108)}
+    assert r.probe(JobTree(gone))["work_count"] == 0
+
+
+def test_an_idle_adopted_daemon_does_not_hold_the_pane() -> None:
+    """A build daemon the job started outlives it and sits quiet (review S2)."""
+    r = Rounds({107: (1.0, 3.0), 108: (1.0, 0.5)})
+    r.probe(JobTree(MAC))
+    assert r.probe(JobTree(_detached(MAC)))["work_count"] == 0
+
+
+@pytest.mark.parametrize("command", [
+    "/opt/homebrew/bin/gpg-agent --homedir /Users/u/.gnupg --use-standard-socket --daemon",
+    "/opt/homebrew/libexec/keyboxd --homedir /Users/u/.gnupg --daemon",
+    "/usr/bin/ssh-agent -l",
+    "/usr/local/libexec/git-core/git fsmonitor--daemon run --detach",
+    "/usr/bin/java -Xmx512m -cp gradle-launcher.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.10",
+    "/opt/android/platform-tools/adb -L tcp:5037 fork-server server --reply-fd 4",
+    "node /x/node_modules/nx/src/daemon/server/start.js",
+    "bazel(x) -server -Xverify:none -jar /x/A-server.jar",
+    "C:\\Program Files\\dotnet\\dotnet.exe C:\\sdk\\Roslyn\\bincore\\VBCSCompiler.dll -pipename:x",
+    "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\MSBuild.exe /nologo /nodemode:1 /nodeReuse:true",
+    "C:\\Windows\\System32\\conhost.exe 0xffffffff -ForceV1",
+    "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\OpenConsole.exe --headless",
+    "C:\\Windows\\System32\\WerFault.exe -u -p 310 -s 1234",
+    "C:\\Windows\\System32\\WerFaultSecure.exe -u -p 310",
+])
+def test_a_daemon_that_left_the_tree_never_holds_the_pane_however_busy(command) -> None:
+    r = Rounds({107: (1.0, 0.0)})
+    rows = {**MAC, 107: (106, command)}
+    r.probe(JobTree(rows))
+    r.cpu.readings[107] = (1.0, 9.0)
+    assert 107 not in work_set(r.probe(JobTree(_detached(rows, command))))
+
+
+def test_a_recycled_pid_is_not_last_rounds_work() -> None:
+    r = Rounds()
+    r.probe(JobTree(MAC))
+    assert r.probe(JobTree(_detached(MAC), starts={107: "other", 108: "other"}))["work_count"] == 0
+
+
+def test_work_is_remembered_per_pane() -> None:
+    r = Rounds()
+    r.probe(JobTree(MAC))
+    other = rg.probe_pane("q", FakeTerminals({"q": 100}), process_tree=JobTree(_detached(MAC)),
+                          cpu_of=r.cpu, history=r.history, work_history=r.work_history)
+    assert other["work_count"] == 0
+
+
+def test_a_closed_panes_remembered_work_is_dropped() -> None:
+    hist = rg.WorkHistory()
+    snap = JobTree(MAC).snapshot()
+    hist.remember("p", [107], snap)
+    hist.remember("q", [107], snap)
+    hist.prune({"q"})
+    assert hist.departed("p", snap) == [] and hist.departed("q", snap) == [107]
+    rg.probe_pane("q", FakeTerminals({}), process_tree=JobTree(MAC), work_history=hist)
+    assert hist.departed("q", snap) == []
+
+
+# --- reclaim.deferred is written once per pane and work, not every round (S4).
+
+
+def test_a_pane_kept_for_the_same_work_is_recorded_once(monkeypatch) -> None:
+    from agent_team_backend import app, error_ledger, osplat
+
+    tree = FakeTree(MAC)
+    monkeypatch.setattr(osplat, "process_tree", tree)
+    monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"busy": 100}))
+    monkeypatch.setattr(ar, "_DEFERRED_LOGGED", {})
+    recorded: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: recorded.append((a, kw)))
+
+    for _ in range(3):
+        assert asyncio.run(ar.panes_with_live_work(["busy"])) == {"busy"}
+    assert len(recorded) == 1
+    tree.rows = {**MAC, 109: (106, "node other.js")}
+    asyncio.run(ar.panes_with_live_work(["busy"]))
+    assert len(recorded) == 2
+    # Released, then held again: news again.
+    tree.rows = {pid: row for pid, row in MAC.items() if pid < 106}
+    assert asyncio.run(ar.panes_with_live_work(["busy"])) == set()
+    tree.rows = MAC
+    asyncio.run(ar.panes_with_live_work(["busy"]))
+    assert len(recorded) == 3

@@ -181,7 +181,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipWorthLogging, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -13207,9 +13207,15 @@ registerCommand('ui.pane.reclaim', async (args) => {
 registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
   const idleMinutes = Number((args as { idleMinutes?: unknown } | undefined)?.idleMinutes)
   const now = Date.now()
+  const due = panes.value.filter((p) => {
+    const blocked = autoReclaimBlockedBy(reclaimCandidate(p), idleMinutes, now)
+    if (blocked === null) autoReclaimSkips.forget(p.id)
+    else noteAutoReclaimSkip(p, blocked, idleMinutes, now)
+    return blocked === null
+  })
+  autoReclaimSkips.prune(new Set(panes.value.map((p) => p.id)))
   return {
-    panes: panes.value
-      .filter((p) => autoReclaimBlockedBy(reclaimCandidate(p), idleMinutes, now) === null)
+    panes: due
       .map((p) => ({
         paneId: p.id,
         name: paneNotifyLabel(p) || p.id.slice(0, 8),
@@ -23203,10 +23209,11 @@ function paneReclaimable(pane: ActivePane, now: number): boolean {
 /** Why the timed sweep keeps each pane, logged once per change of reason. */
 const idleSweepSkips = createReclaimSkipLog()
 
-/** The sweep's candidates. A pane kept although it is past the threshold (or
- *  never touched) has its reason sent to the local diagnostics ledger (warn:
- *  info never reaches it); one kept for being in use is not logged. Placeholders
- *  are left out: there is nothing to reclaim, and every reclaimed pane becomes one. */
+/** The sweep's candidates. Every pane kept says why, once per change of
+ *  reason: one past the threshold (or never touched) in the local diagnostics
+ *  ledger (warn), one in use or not yet due in the window's buffer only (info:
+ *  it never reaches the ledger). Placeholders are left out: there is nothing to
+ *  reclaim, and every reclaimed pane becomes one. */
 function idleSweepDue(now: number): string[] {
   const thresholdMs = idleReclaimThresholdMs(idleReclaimMinutes.value)
   const due: string[] = []
@@ -23218,15 +23225,34 @@ function idleSweepDue(now: number): string[] {
       if (blocked === null) due.push(pane.id)
       continue
     }
-    if (!reclaimSkipWorthLogging(blocked, candidate.lastTouchedAt, thresholdMs, now)) continue
-    if (!idleSweepSkips.note(pane.id, blocked)) continue
+    const level = reclaimSkipLevel(blocked, candidate.lastTouchedAt, thresholdMs, now)
+    if (!idleSweepSkips.note(pane.id, blocked, level)) continue
     recordDiagnostic({
-      level: 'warn', code: 'reclaim.skipped', paneId: pane.id,
+      level, code: 'reclaim.skipped', paneId: pane.id,
       message: describeReclaimSkip(paneNotifyLabel(pane) || pane.id.slice(0, 8), blocked, candidate.lastTouchedAt, thresholdMs, now),
     })
   }
   idleSweepSkips.prune(new Set(panes.value.map((p) => p.id)))
   return due
+}
+
+/** Why the memory auto-reclaim keeps each pane it judges, logged once per
+ *  change of reason on the same terms as the timed sweep. */
+const autoReclaimSkips = createReclaimSkipLog()
+
+function noteAutoReclaimSkip(pane: ActivePane, reason: ReclaimBlock, idleMinutes: number, now: number): void {
+  if (reason === 'not-realized') {
+    autoReclaimSkips.forget(pane.id)
+    return
+  }
+  const lastTouchedAt = reclaimCandidate(pane).lastTouchedAt
+  const thresholdMs = autoReclaimThresholdMs(idleMinutes)
+  const level = reclaimSkipLevel(reason, lastTouchedAt, thresholdMs, now)
+  if (!autoReclaimSkips.note(pane.id, reason, level)) return
+  recordDiagnostic({
+    level, code: 'reclaim.skipped', paneId: pane.id,
+    message: describeReclaimSkip(paneNotifyLabel(pane) || pane.id.slice(0, 8), reason, lastTouchedAt, thresholdMs, now, 'memory-auto-reclaim'),
+  })
 }
 
 /** The saved record a placeholder needs, rebuilt from the live pane.
@@ -23625,7 +23651,12 @@ async function autoReclaimPanes(paneIds: string[], idleMinutes: number): Promise
   const names: string[] = []
   for (const paneId of paneIds) {
     const pane = panes.value.find((p) => p.id === paneId)
-    if (!pane || autoReclaimBlockedBy(reclaimCandidate(pane), idleMinutes, Date.now()) !== null) continue
+    if (!pane) continue
+    const blocked = autoReclaimBlockedBy(reclaimCandidate(pane), idleMinutes, Date.now())
+    if (blocked !== null) {
+      noteAutoReclaimSkip(pane, blocked, idleMinutes, Date.now())
+      continue
+    }
     const name = paneNotifyLabel(pane) || paneId.slice(0, 8)
     try {
       if (await autoReclaimIdlePane(paneId, 'memory-auto-reclaim')) names.push(name)

@@ -40,6 +40,19 @@ command, however quiet: ``while :; do read x; done`` waits without CPU, and on
 Windows the ``sleep`` of a Git Bash loop is not always in the table. Nothing is
 ever cut off by a count or a timeout: work holds the pane for as long as it
 runs.
+
+Work can also leave the tree (0-2-54_155c0b n17 ①): a job started with
+``nohup`` or ``setsid`` is reparented away, and Windows, which never reparents,
+shows a process whose parent exited with ppid 0. Work a previous probe of the
+pane found below the CLI that is still alive (same pid and start time) and
+still using CPU is still work, with everything below it. Being outside the
+tree is not enough on its own: a Windows job has no breakaway, so every daemon
+a tool starts stays in it, and a build server or a credential agent idles
+there for hours. Known daemons (``DAEMON_PROGRAMS``, ``_DAEMON_MARKERS``) never
+count once outside the tree, busy or not. The job's other members are listed as
+alive only. Left uncovered: work that leaves the tree before any probe saw it,
+work outside the tree that waits without CPU, and a pure-builtin loop an
+interactive shell reads from stdin.
 """
 
 from __future__ import annotations
@@ -69,6 +82,22 @@ _RUNNER_SUBCOMMANDS = {"npm": "exec", "pnpm": "dlx", "yarn": "dlx", "uv": "tool"
 _MCP = re.compile(r"mcp", re.IGNORECASE)
 #: ps prints the helper's path unquoted, and it has a space in it.
 _PANE_HELPER_PATH = re.compile(r"(?:^|[\\/])navide-pane(?:\.exe)?(?:\s|$)", re.IGNORECASE)
+
+#: Programs that outlive whatever started them: credential agents, device and
+#: compiler servers, Windows console hosts and error reporting. Outside the
+#: tree they are never the pane's work.
+DAEMON_PROGRAMS = frozenset({
+    "gpg-agent", "keyboxd", "dirmngr", "scdaemon", "ssh-agent", "adb",
+    "vbcscompiler", "conhost", "openconsole", "werfault", "werfaultsecure",
+})
+#: Daemons run by a generic program (java, node, dotnet, git, MSBuild).
+_DAEMON_MARKERS = re.compile(
+    r"fsmonitor--daemon|GradleDaemon|org\.gradle\.launcher\.daemon|kotlin-daemon"
+    r"|[\\/]nx[\\/]src[\\/]daemon[\\/]|A-server\.jar|^bazel\(|VBCSCompiler|/nodeReuse:true"
+    # An unquoted path with a space in it hides the program from program_of.
+    r"|[\\/](?:conhost|openconsole|werfault|werfaultsecure)\.exe\b",
+    re.IGNORECASE,
+)
 
 #: Processes named in an answer, and characters kept of each command line.
 REPORT_LIMIT = 10
@@ -130,6 +159,43 @@ class ShellCpuHistory:
 
 #: Shared by the window's probes and the memory auto-reclaim.
 HISTORY = ShellCpuHistory()
+
+
+class WorkHistory:
+    """The work each pane's last probe found, as (pid, start time), so work
+    that has since left the tree is still known for as long as it runs."""
+
+    def __init__(self) -> None:
+        self._seen: dict[str, set[tuple[int, str]]] = {}
+        self._lock = threading.Lock()
+
+    def departed(self, key: str, snap: dict[int, Any]) -> list[int]:
+        """Last round's work still alive: same pid and the same start time."""
+        with self._lock:
+            seen = list(self._seen.get(key, ()))
+        return [pid for pid, start in seen if pid in snap and snap[pid][2] == start]
+
+    def remember(self, key: str, pids: list[int], snap: dict[int, Any]) -> None:
+        found = {(pid, snap[pid][2]) for pid in pids if pid in snap and snap[pid][2]}
+        with self._lock:
+            if found:
+                self._seen[key] = found
+            else:
+                self._seen.pop(key, None)
+
+    def forget(self, key: str) -> None:
+        with self._lock:
+            self._seen.pop(key, None)
+
+    def prune(self, live_keys: Any) -> None:
+        """Drop every pane not in ``live_keys`` (closed)."""
+        with self._lock:
+            for key in [k for k in self._seen if k not in live_keys]:
+                del self._seen[key]
+
+
+#: Shared by the window's probes and the memory auto-reclaim.
+WORK = WorkHistory()
 
 
 def _tokens(command: str, limit: int = 4) -> list[str]:
@@ -296,9 +362,16 @@ def _describe(pids: list[int], command_of: CommandOf) -> list[dict[str, Any]]:
     return out
 
 
+def is_daemon(command: str) -> bool:
+    """A process that outlives the job that started it (``DAEMON_PROGRAMS``,
+    ``_DAEMON_MARKERS``)."""
+    return program_of(command) in DAEMON_PROGRAMS or bool(_DAEMON_MARKERS.search(command))
+
+
 def probe(
     root_pids: list[int], *, process_tree: Any = None, snap: dict[int, Any] | None = None,
     cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
+    pane_key: str = "", work_history: WorkHistory | None = None,
 ) -> dict[str, Any]:
     """What the pane whose CLI trees start at ``root_pids`` is running.
 
@@ -308,7 +381,11 @@ def probe(
     ``REPORT_LIMIT`` each, command lines redacted and cut to ``COMMAND_LIMIT``.
     ``work_count`` / ``alive_count`` are the full counts. ``snap`` reuses one
     table read across several panes; ``cpu_of`` and ``history`` (default:
-    ``HISTORY``) tell an idle shell from a working one."""
+    ``HISTORY``) tell an idle shell from a working one. Where the process tree
+    lists a root's job (``job_members``, Windows), members the walk did not
+    reach are listed as alive. With ``pane_key``, ``work_history`` keeps this
+    round's work for the next, which counts any of it still alive outside the
+    tree and still using CPU, known daemons left out."""
     history = history or HISTORY
     tree = process_tree or osplat.process_tree
     if snap is None:
@@ -327,9 +404,37 @@ def probe(
     children = children_map(snap)
     work: list[int] = []
     alive: list[int] = []
+    job_members = getattr(tree, "job_members", None)
+    in_tree = set(roots)
     for root in roots:
+        below = walk_descendants(children, root)
+        in_tree.update(below)
         work += work_pids(root, snap, command_of, lambda pid: history.idle(pid, cpu_of))
-        alive += walk_descendants(children, root)
+        alive += below
+        if job_members is not None:
+            alive += [pid for pid in job_members(root) or [] if pid not in in_tree and pid in snap]
+    if pane_key and work_history is not None:
+        def gone_quiet_or_daemon(pid: int) -> bool:
+            return is_daemon(command_of(pid) or "") or history.idle(pid, cpu_of)
+
+        departed = [
+            pid for pid in work_history.departed(pane_key, snap)
+            if pid not in in_tree and not gone_quiet_or_daemon(pid)
+        ]
+        for pid in list(departed):
+            departed += [
+                p for p in walk_descendants(children, pid)
+                if p not in in_tree and p not in departed and not is_daemon(command_of(p) or "")
+            ]
+        alive += departed
+        work += departed
+        # A CPU reading of every piece of work, so next round can tell one
+        # that left the tree and went quiet from one still running.
+        for pid in work:
+            history.idle(pid, cpu_of)
+        work_history.remember(pane_key, work, snap)
+    work = list(dict.fromkeys(work))
+    alive = list(dict.fromkeys(alive))
     return {
         "probe_ok": True,
         "work": _describe(work, command_of),
@@ -342,17 +447,23 @@ def probe(
 def probe_pane(
     pane_id: str, terminals: Any, *, process_tree: Any = None, snap: dict[int, Any] | None = None,
     cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
+    work_history: WorkHistory | None = None,
 ) -> dict[str, Any]:
     """``probe`` for every live CLI session of one pane (blocking: run it in a
-    thread)."""
+    thread), remembering its work across rounds in ``work_history`` (default:
+    ``WORK``)."""
     roots = [
         s.proc.pid
         for sid in terminals.live_session_ids_for_pane(pane_id)
         if (s := terminals.get(sid)) is not None
     ] if pane_id else []
     if not roots:
+        (work_history or WORK).forget(pane_id)
         return {"probe_ok": False, "work": [], "alive": [], "work_count": 0, "alive_count": 0}
-    return probe(roots, process_tree=process_tree, snap=snap, cpu_of=cpu_of, history=history)
+    return probe(
+        roots, process_tree=process_tree, snap=snap, cpu_of=cpu_of, history=history,
+        pane_key=pane_id, work_history=work_history or WORK,
+    )
 
 
 def describe(processes: list[dict[str, Any]], total: int) -> str:
