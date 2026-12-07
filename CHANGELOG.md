@@ -8,7 +8,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 - The Formatted view's input box now says you can type `@` to pick a file and `/` for a command, for the CLIs that support them.
 - File and folder names in the Formatted view show as small labels with an icon for the kind of file. Hover one to see the whole path; a click opens it as before.
-- Formatted view, easier to read back (0.2.55):
+- Formatted view, easier to read back:
   - A long prompt shows its first four lines; **Show all** opens the rest and **Show less** folds it again.
   - Once a turn ends, its steps fold into one line, such as "23 steps · Read 9 files · Changed 4 files · Ran 6 commands". Click it to see every step. Failed steps stay in view.
   - A turn cut off when Navide reopened is marked at its end with the time it was resumed and a **Continue** button. After you press it, the mark says **Continued** and the new turn appears below.
@@ -16,32 +16,35 @@ All notable released changes to Navide will be documented in this file. The form
 ### Fixed
 
 - `/model` in a chat now lists the exact models the pane's Claude Code offers, the current one ticked, and switches to the one you pick. Picking `opus` on a pane running an older Opus no longer restarts it, and when a switch does need a restart, the chat asks first. To read the list, the pane's model menu opens and closes once, so you may see it flash in the pane.
-- A pane that ran out of usage no longer stays stuck after the account is switched (0.2.55):
+- A pane that ran out of usage no longer stays stuck after the account is switched:
   - Switching accounts, from Settings, a chat or an agent, brings a pane that stopped at its usage limit back on the new account, and it carries on where it stopped. The pane that opened it is told it is back.
   - Its old usage-limit message no longer makes the new account look used up.
   - An automatic switch no longer gives up when a pane starts working just before the switch: it waits for that pane, as it already did before asking.
   - A pane stopped by its usage limit counts as finished, so it no longer looks busy while it waits.
   - A switch an agent or a chat asked for is recorded as done once it happens, with the account names, instead of staying "queued".
-- Busy panes no longer slow the rest of the window (0.2.55): while several panes stream a lot of output, clicks, status updates and replies from Navide no longer wait for that output to be drawn first, so the window stays responsive. Each pane's output still arrives in the same order. Output shows up just as fast as before.
-- Windows (0.2.55): opening and closing many panes no longer makes Navide's background process slowly use more memory over a long session.
-- Remote panes (0.2.55): Claude in a remote container or SSH pane now starts with spinner tips off, as local panes already did, so the "Tip" line no longer wraps and stalls a narrow pane mid-turn. If your own Claude settings on that machine turn tips on or off, Navide leaves them alone.
-- Windows and Linux (0.2.55): the full-text tooltip on shortened names no longer covers the window's minimise, maximise and close buttons. It still shows above dialogs, menus and notifications.
-- Webhook triggers (0.2.55): the Unattended explanation in Settings and in the manual now says what really happens to a command Guard rates Critical: it is not refused at once, it waits for an approval nobody gives and does not run, and the run stops after the trigger's wait (30 minutes by default).
-- Pane commands and messages (0.2.55):
-  - A message sent to a pane whose CLI has ended no longer waits forever: it fails as `pane-exited`, and the sender is told to reopen that pane and send again. While Navide is still bringing the pane back after a restart, the message waits and is delivered once the pane is back.
-  - Closing, checking or otherwise acting on a pane id that does not exist now fails with `unknown-pane-id`, instead of reporting success (closing) or an error with no code. `cli_close_agent` no longer says a pane was closed when it was not.
-  - `cli_read_incoming` reports consumed only for messages it actually took.
-- Idle pane reclaim (0.2.55):
+- Busy panes no longer slow the rest of the window: while several panes stream a lot of output, clicks, status updates and replies from Navide no longer wait for that output to be drawn first, so the window stays responsive. Each pane's output still arrives in the same order. Output shows up just as fast as before.
+- Windows: opening and closing many panes no longer makes Navide's background process slowly use more memory over a long session.
+- Remote panes: Claude in a remote container or SSH pane now starts with spinner tips off, as local panes already did, so the "Tip" line no longer wraps and stalls a narrow pane mid-turn. If your own Claude settings on that machine turn tips on or off, Navide leaves them alone.
+- Windows and Linux: the full-text tooltip on shortened names no longer covers the window's minimise, maximise and close buttons. It still shows above dialogs, menus and notifications.
+- Webhook triggers: the Unattended explanation in Settings and in the manual now says what really happens to a command Guard rates Critical: it is not refused at once, it waits for an approval nobody gives and does not run, and the run stops after the trigger's wait (30 minutes by default).
+- Pane commands and messages:
+  - A message sent to a pane whose CLI has ended no longer waits forever: it fails at once with the error `pane-exited` ("the pane's CLI has ended"), and the sender is told to reopen that pane and send again. While Navide is still bringing the pane back after a restart, the message waits and is delivered once the pane is back.
+  - Closing, checking or otherwise acting on a pane id that does not exist now fails with the error `unknown-pane-id` ("no pane has that id"), instead of reporting success (closing) or an error with no code. `cli_close_agent`, the tool an agent uses to close a pane, no longer says a pane was closed when it was not.
+  - `cli_read_incoming`, the tool an agent uses to read the messages sent to it, marks as read only the messages it actually returned.
+- Idle pane reclaim:
   - A pane whose agent started a long job that kept running on its own, after the command that started it had finished, is no longer reclaimed while that job runs.
   - Every pane an automatic reclaim leaves running now says why in the diagnostics log, including panes still in use or not idle long enough, so "why was this pane not reclaimed" can be answered.
   - Diagnostics entries now name the window that wrote them, so the same message from two windows no longer looks like a repeat.
-- Finished panes no longer show as working (0.2.55):
+  - Other work the agent left running, such as a download, a build or an `ssh` session, keeps the pane from being reclaimed only while it is really working: it uses the processor or moves data. A dev server or file watcher that sits idle no longer keeps the pane open. On Linux, network traffic counts too, so an `ssh` session waiting on its connection is no longer mistaken for idle.
+  - After the computer wakes from sleep, a pane is judged by what its work does now, not by readings taken before the sleep.
+  - Windows: reclaiming or closing one pane can no longer end the processes of another pane.
+- Finished panes no longer show as working:
   - When the computer is busy and several panes print at once, a pane whose turn has ended no longer goes back to RUNNING while the end of its output is still arriving, so it can be reclaimed and given its next message.
   - A background pane whose last lines were still on their way when the turn ended no longer shows as working for another 10 seconds.
   - When a pane cannot be reclaimed because it looks busy, the answer says how long after its turn ended the last output came and how long ago that was.
-- Messages to a short pane (0.2.55): a message or task sent while the agent is working is no longer reported as failed just because the pane did not redraw during the turn.
-- Messages delivered without typing (0.2.55): a message handed to a waiting Claude pane is now written to that pane's output log, like a typed one.
-- Lost output is shown (0.2.55): when part of a pane's output could not be shown because the window could not keep up, one notice tells you which panes it happened to, and the log records how much was lost in total.
+- Messages to a short pane: a message or task sent while the agent is working is no longer reported as failed just because the pane did not redraw during the turn.
+- Messages delivered without typing: a message handed to a waiting Claude pane is now written to that pane's output log, like a typed one.
+- Lost output is shown: when part of a pane's output could not be shown because the window could not keep up, one notice tells you which panes it happened to, and the log records how much was lost in total.
 
 ## [0.2.54] — 2026-12-06
 
