@@ -23289,16 +23289,20 @@ function reclaimCandidate(pane: ActivePane): ReclaimCandidate {
 
 /** Unsent text the user typed, however long ago (lib/idleReclaim.ts
  *  reclaimDraftHeld). A Claude pane's box is read even with nothing tracked:
- *  a collapsed paste can leave the tracker empty. */
+ *  a collapsed paste can leave the tracker empty. A pane nobody ever typed or
+ *  pasted into (a paste stamps lastUserKeyAt too) has nothing of the user's
+ *  in it and skips the read: computeds build a candidate for every pane. */
 function paneDraftHeldForReclaim(pane: ActivePane): boolean {
   const ref = paneRefs[pane.id]
   const draft = (ref?.draftText as (() => string) | undefined)?.() ?? ''
+  const lastKeyAt = (ref?.lastUserKeyAt as unknown as number) ?? 0
+  if (!draft.trim() && !lastKeyAt) return false
   const box = paneScreenAgentKey(pane) === 'claude' ? claudeComposerText(paneVisibleScreen(pane.id)) : null
   return reclaimDraftHeld({
     draft,
     box,
     navideTypedLast: paneNavideTypedLast(pane.id),
-    lastKeyAt: (ref?.lastUserKeyAt as unknown as number) ?? 0,
+    lastKeyAt,
     now: Date.now(),
   })
 }
