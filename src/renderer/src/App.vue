@@ -5072,8 +5072,9 @@ async function readModelPickerChoices(paneId: string): Promise<{ name: string; c
     const latest = latestModelPicker(text, AWAITING_SCREEN_LINES)
     if (latest && onModelPicker(latest)) choices = modelPickerChoices(latest)
   }
-  // No picker but a turn running: "/model" went in as a prompt, and Esc would interrupt it.
-  if (!choices && ref.displayStatus === 'running') return null
+  // No picker but a turn running or a prompt up: Esc would interrupt the turn
+  // or dismiss the prompt.
+  if (!choices && (ref.displayStatus === 'running' || ref.displayStatus === 'awaiting')) return null
   await write('\x1b')
   return choices
 }

@@ -126,9 +126,9 @@ describe('ui.pane.listModels: the models a claude pane\'s own picker lists', () 
     expect(reader).toMatch(/if \(!\(await injectPane\(paneId, '\/model', 'set-model', true\)\)\) \{\n\s+await write\('\\x1b'\)/)
   })
 
-  it('sends no Esc into a turn that started instead of the picker', () => {
-    expect(reader).toContain("if (!choices && ref.displayStatus === 'running') return null")
-    expect(reader.indexOf("ref.displayStatus === 'running'")).toBeLessThan(reader.lastIndexOf("await write('\\x1b')"))
+  it('sends no Esc into a turn that started, or a prompt that came up, instead of the picker', () => {
+    expect(reader).toContain("if (!choices && (ref.displayStatus === 'running' || ref.displayStatus === 'awaiting')) return null")
+    expect(reader.indexOf("ref.displayStatus === 'awaiting'")).toBeLessThan(reader.lastIndexOf("await write('\\x1b')"))
     expect(reader).not.toContain("'s'")
     expect(reader).not.toContain("'\\r'")
   })
