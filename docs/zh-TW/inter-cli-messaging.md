@@ -808,7 +808,7 @@ Agent 不必有 Messages 面板可看，也能讀到同一個原因 ——
 | `receiver-error` | 另一台裝置收到了，但處理時出錯；錯誤堆疊在它的 Backend log 裡。重試可能會成功 |
 | `unknown-workspace` / `ambiguous-workspace` | 一個沒有對應到任何開啟中 Workspace、或對應到多個的 `<folder>/<pane>` 位址 |
 | `unknown-target-in-workspace` / `ambiguous-target` | Workspace 解析成功，但分格名稱沒有 —— 或是對應到兩個 |
-| `unknown-pane-id` | 一個在這台機器上指不到任何分格的 `pane_id` —— 去 `cli_list_targets` 讀一個新的。視窗收到任何 `ui.pane.*` 或 `ui.messaging.*` action、但手上沒有那個 id 的分格時，也回同一個 `error_code` |
+| `unknown-pane-id` | 一個在這台機器上指不到任何分格的 `pane_id` —— 去 `cli_list_targets` 讀一個新的。視窗手上沒有那個 id 的分格時，`ui.pane.close`、`ui.pane.focus`、`ui.pane.getStatus`、`ui.pane.open`、`ui.pane.interrupt`、`ui.pane.place`、`ui.pane.rename`、`ui.pane.reconnectMcp`、`ui.pane.setModel`、`ui.pane.sendKeys`、`ui.groupPeers`、`ui.messaging.readIncoming`、`ui.messaging.settleRead` 也回同一個 `error_code`；`ui.pane.reclaim` 則把這種 id 列在 `refused` 裡，`ui.pane.create` 不接分格 id |
 | `no-group` | 沒有分格、因此也沒有群組的呼叫端，要求 `cli_send` 廣播給群組 |
 
 `delivery-unconfirmed` 不在這張表裡，因為它不是失敗：訊息已輸入並送出到剛

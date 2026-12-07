@@ -418,11 +418,12 @@ window itself instead of this table.
 
 #### `ui.*` action reference
 
-Every action below that takes one `paneId` refuses an id this window has no
-pane under with `error_code` `unknown-pane-id` — `ui.pane.close` included, so
-closing a pane that is already gone is not reported as a success, and
+These actions refuse an id this window has no pane under with `error_code`
+`unknown-pane-id`: `ui.pane.close`, `ui.pane.focus`, `ui.pane.getStatus`, `ui.pane.open`, `ui.pane.interrupt`, `ui.pane.place`, `ui.pane.rename`, `ui.pane.reconnectMcp`, `ui.pane.setModel`, `ui.pane.sendKeys`, `ui.groupPeers`, `ui.messaging.readIncoming` and `ui.messaging.settleRead`.
+So closing a pane that is already gone is not reported as a success, and
 `cli_close_agent` answers the same. `ui.pane.reclaim` takes several ids and
-lists an unknown one under `refused` instead.
+lists an unknown one under `refused` instead; `ui.pane.create` takes no pane
+id.
 
 | Action | Args | Effect |
 |---|---|---|

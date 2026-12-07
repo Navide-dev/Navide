@@ -88,10 +88,26 @@ describe('App paneExited — through the messaging queue', () => {
 
   it('keeps an error pane waiting while a wave retries it, and fails it once the retries are over', () => {
     status.set('p2', 'error')
-    holds.hold(['target'])
+    const hold = holds.hold(['p2'])
     const msg = sendAndPump()
     expect(msg.status).toBe('queued')
-    holds.release(['target'])
+    hold.release()
+    m.pump()
+    expect(msg.reason?.key).toBe('pane-exited')
+  })
+
+  it('keeps following the pane when a retry rebuilds it under a new id and name', () => {
+    const hold = holds.hold(['p2'])
+    const msg = sendAndPump()
+    // A failed rebuild swaps in its replacement (spawnPane's replace branch):
+    // queue and hold move to the new id; the handle came back suffixed.
+    panes.set('p2b', { id: 'p2b', realized: true, messagingName: 'target-2' })
+    status.set('p2b', 'error')
+    m.handOverQueue('p2', 'p2b')
+    holds.transfer('p2', 'p2b')
+    m.pump()
+    expect(msg.status).toBe('queued')
+    hold.release()
     m.pump()
     expect(msg.reason?.key).toBe('pane-exited')
   })
@@ -117,19 +133,22 @@ describe('App wiring', () => {
     expect(body).toContain('holds: revivalHolds')
   })
 
-  it('the backend-restart wave holds what it resumes until its retries are over', () => {
-    const body = fn('async function flushPtyLostResumes(')
-    const hold = body.indexOf('revivalHolds.hold(revived)')
-    expect(hold).toBeGreaterThan(-1)
-    expect(hold).toBeLessThan(body.indexOf('await runWithConcurrency(plan.resume'))
-    expect(body.indexOf('revivalHolds.release(revived)')).toBeGreaterThan(body.indexOf('resumeLeftBehindInBackground('))
+  it('a replacement pane takes over the hold with the queue', () => {
+    const start = appSource.indexOf('messaging.configureMessaging({')
+    const body = appSource.slice(start, appSource.indexOf('\n  })\n', start))
+    expect(body).toContain('onQueueHandOver: (fromId, toId) => revivalHolds.transfer(fromId, toId)')
   })
 
-  it('the relaunch wave holds the interrupted panes until its retries are over', () => {
-    const body = fn('async function advanceRestoreSession(')
-    const hold = body.indexOf('revivalHolds.hold(revived)')
-    expect(hold).toBeGreaterThan(-1)
-    expect(hold).toBeLessThan(body.indexOf('await runWithConcurrency(ids'))
-    expect(body.indexOf('revivalHolds.release(revived)')).toBeGreaterThan(body.indexOf('resumeLeftBehindInBackground('))
-  })
+  for (const [wave, work] of [
+    ['async function flushPtyLostResumes(', 'await heldThrough(revival, () => runWithConcurrency(plan.resume'],
+    ['async function advanceRestoreSession(', '} catch (err) {\n    // Its retries would never run to release the hold.\n    revival.release()\n    throw err'],
+  ] as const) {
+    it(`${wave} holds its panes by id, releases them if the wave throws, and after its retries`, () => {
+      const body = fn(wave)
+      const hold = body.indexOf('const revival = revivalHolds.hold(')
+      expect(hold).toBeGreaterThan(-1)
+      expect(body.indexOf(work)).toBeGreaterThan(hold)
+      expect(body.lastIndexOf('revival.release()')).toBeGreaterThan(body.indexOf('resumeLeftBehindInBackground('))
+    })
+  }
 })

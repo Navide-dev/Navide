@@ -347,10 +347,10 @@ Action —— `ui.pane.create`、`ui.preview.show`、`ui.window.openGit` —— 
 
 #### `ui.*` Action 參考
 
-下表中只接一個 `paneId` 的 action，遇到這個視窗沒有的分格 id，一律以 `error_code`
-`unknown-pane-id` 拒絕 —— 包括 `ui.pane.close`，所以關閉一個已經不存在的分格不會被
-回報成成功，`cli_close_agent` 也一樣。`ui.pane.reclaim` 接多個 id，未知的 id 會列在
-`refused` 裡。
+以下 action 遇到這個視窗沒有的分格 id，會以 `error_code` `unknown-pane-id` 拒絕：
+`ui.pane.close`、`ui.pane.focus`、`ui.pane.getStatus`、`ui.pane.open`、`ui.pane.interrupt`、`ui.pane.place`、`ui.pane.rename`、`ui.pane.reconnectMcp`、`ui.pane.setModel`、`ui.pane.sendKeys`、`ui.groupPeers`、`ui.messaging.readIncoming`、`ui.messaging.settleRead`。
+所以關閉一個已經不存在的分格不會被回報成成功，`cli_close_agent` 也一樣。
+`ui.pane.reclaim` 接多個 id，未知的 id 會列在 `refused` 裡；`ui.pane.create` 不接分格 id。
 
 | Action | 參數 | 效果 |
 |---|---|---|
