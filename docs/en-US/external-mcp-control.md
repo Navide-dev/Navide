@@ -148,7 +148,10 @@ pane stays here until it is actually injected), `delivered`, or `failed`.
 On `failed`, `reason` is the receiving window's verdict: `loop-paused` (the
 two panes kept sending each other the same messages, so repeats between them
 are held for a few minutes), `inject-failed` (typing it into the
-pane did not take), `pane-closed` (the target went away before delivery), or
+pane did not take), `pane-closed` (the target went away before delivery),
+`pane-exited` (the target pane's CLI has ended and nothing is bringing it
+back — reopen that pane, then resend; a pane a relaunch or backend restart is
+still retrying keeps its messages waiting instead), or
 `no-report` (the attempt never reported an outcome).
 
 `unconfirmed` (reason `delivery-unconfirmed`) is neither of those: the text
@@ -414,6 +417,12 @@ Call `ui_invoke` with `ui.actions.describe` to get those shapes from the
 window itself instead of this table.
 
 #### `ui.*` action reference
+
+Every action below that takes one `paneId` refuses an id this window has no
+pane under with `error_code` `unknown-pane-id` — `ui.pane.close` included, so
+closing a pane that is already gone is not reported as a success, and
+`cli_close_agent` answers the same. `ui.pane.reclaim` takes several ids and
+lists an unknown one under `refused` instead.
 
 | Action | Args | Effect |
 |---|---|---|

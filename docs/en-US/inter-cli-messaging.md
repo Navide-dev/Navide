@@ -1089,13 +1089,14 @@ still never persisted.
 | `loop-paused` | The ping-pong loop guard above |
 | `rate-limit` / `queue-full` | Only on rows logged before these limits were removed |
 | `pane-closed` | The target closed before delivery |
+| `pane-exited` | The target pane's CLI has ended and nothing is bringing it back (it quit, crashed repeatedly, or a relaunch or backend restart gave up retrying it). The pane is still on screen: reopen it, then resend. While a relaunch or backend restart is still retrying the pane, messages for it wait instead |
 | `inject-failed` / `inject-error` | Typing it into the pane did not take |
 | `window-reloaded` | The window reloaded while it was in flight |
 | `no-report` | The other window never reported an outcome |
 | `receiver-error` | Another device received it but failed while handling it; its backend log has the traceback. Retrying may succeed |
 | `unknown-workspace` / `ambiguous-workspace` | A `<folder>/<pane>` address that matched no open workspace, or several |
 | `unknown-target-in-workspace` / `ambiguous-target` | The workspace resolved, but the pane name did not — or matched twice |
-| `unknown-pane-id` | A `pane_id` that names no pane on this machine — read a fresh one from `cli_list_targets` |
+| `unknown-pane-id` | A `pane_id` that names no pane on this machine — read a fresh one from `cli_list_targets`. A window answers the same `error_code` to any `ui.pane.*` or `ui.messaging.*` action given an id it has no pane under |
 | `no-group` | `cli_send` was asked to broadcast to a group by a caller that has no pane, and therefore no group |
 
 `delivery-unconfirmed` is not in this table because it is not a failure: the

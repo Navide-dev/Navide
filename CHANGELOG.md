@@ -21,6 +21,10 @@ All notable released changes to Navide will be documented in this file. The form
 - Remote panes (0.2.55): Claude in a remote container or SSH pane now starts with spinner tips off, as local panes already did, so the "Tip" line no longer wraps and stalls a narrow pane mid-turn. If your own Claude settings on that machine turn tips on or off, Navide leaves them alone.
 - Windows and Linux (0.2.55): the full-text tooltip on shortened names no longer covers the window's minimise, maximise and close buttons. It still shows above dialogs, menus and notifications.
 - Webhook triggers (0.2.55): the Unattended explanation in Settings and in the manual now says what really happens to a command Guard rates Critical: it is not refused at once, it waits for an approval nobody gives and does not run, and the run stops after the trigger's wait (30 minutes by default).
+- Pane commands and messages (0.2.55):
+  - A message sent to a pane whose CLI has ended no longer waits forever: it fails as `pane-exited`, and the sender is told to reopen that pane and send again. While Navide is still bringing the pane back after a restart, the message waits and is delivered once the pane is back.
+  - Closing, checking or otherwise acting on a pane id that does not exist now fails with `unknown-pane-id`, instead of reporting success (closing) or an error with no code. `cli_close_agent` no longer says a pane was closed when it was not.
+  - `cli_read_incoming` reports consumed only for messages it actually took.
 
 ## [0.2.54] — 2026-12-06
 

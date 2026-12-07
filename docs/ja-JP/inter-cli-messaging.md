@@ -942,13 +942,14 @@ MCP の `cli_send` から、あるいは別の Machine から中継されたも�
 | `self-send` | Pane が自分自身を宛先にした |
 | `rate-limit` / `queue-full` | 上記の Guard Rail |
 | `pane-closed` | 配信前に対象が閉じた |
+| `pane-exited` | 対象 Pane の CLI が終了しており、もう戻ってくる見込みがない（自分で終了した、クラッシュを繰り返した、再起動やバックエンド再起動後のリトライが打ち切られた）。Pane は画面に残っているので、開き直してから再送する。再起動やバックエンド再起動がまだその Pane をリトライしている間は、メッセージは失敗にならずに待つ |
 | `inject-failed` / `inject-error` | Pane への入力が通らなかった |
 | `window-reloaded` | In-flight の間に Window が Reload した |
 | `no-report` | 相手の Window が結果を報告しなかった |
 | `receiver-error` | 別のデバイスが受け取ったが、処理中に失敗した。トレースバックはその Backend の Log にある。再試行で成功する可能性がある |
 | `unknown-workspace` / `ambiguous-workspace` | `<folder>/<pane>` アドレスが、開いている Workspace のどれにも一致しなかった、または複数に一致した |
 | `unknown-target-in-workspace` / `ambiguous-target` | Workspace は解決したが、Pane 名が一致しなかった、または 2 つに一致した |
-| `unknown-pane-id` | このマシンのどの Pane も指さない `pane_id` — `cli_list_targets` から新しいものを読み直す |
+| `unknown-pane-id` | このマシンのどの Pane も指さない `pane_id` — `cli_list_targets` から新しいものを読み直す。ウィンドウが持っていない id で `ui.pane.*` や `ui.messaging.*` の Action を呼んだ場合も、同じ `error_code` が返る |
 | `no-group` | Pane を持たず、したがって Group も持たない呼び出し元が `cli_send` に Group Broadcast を求めた |
 
 `delivery-unconfirmed` がこの表にないのは、失敗ではないからです。メッセージは

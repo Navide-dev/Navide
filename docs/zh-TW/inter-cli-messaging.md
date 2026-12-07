@@ -801,13 +801,14 @@ Agent 不必有 Messages 面板可看，也能讀到同一個原因 ——
 | `self-send` | 某個分格對自己定址 |
 | `rate-limit` / `queue-full` | 上面的某條防護欄 |
 | `pane-closed` | 目標在投遞前就關閉了 |
+| `pane-exited` | 目標分格的 CLI 已結束，而且沒有任何東西會再把它帶起來（它自己結束、連續當掉，或重新啟動／後端重啟後的重試已經放棄）。分格還留在畫面上：重新開啟它，再重送。重新啟動或後端重啟還在重試這個分格時，訊息會繼續等，不會判失敗 |
 | `inject-failed` / `inject-error` | 把它輸入到該分格沒有成功 |
 | `window-reloaded` | 視窗在它傳輸中途重新載入 |
 | `no-report` | 另一個視窗始終沒有回報結果 |
 | `receiver-error` | 另一台裝置收到了，但處理時出錯；錯誤堆疊在它的 Backend log 裡。重試可能會成功 |
 | `unknown-workspace` / `ambiguous-workspace` | 一個沒有對應到任何開啟中 Workspace、或對應到多個的 `<folder>/<pane>` 位址 |
 | `unknown-target-in-workspace` / `ambiguous-target` | Workspace 解析成功，但分格名稱沒有 —— 或是對應到兩個 |
-| `unknown-pane-id` | 一個在這台機器上指不到任何分格的 `pane_id` —— 去 `cli_list_targets` 讀一個新的 |
+| `unknown-pane-id` | 一個在這台機器上指不到任何分格的 `pane_id` —— 去 `cli_list_targets` 讀一個新的。視窗收到任何 `ui.pane.*` 或 `ui.messaging.*` action、但手上沒有那個 id 的分格時，也回同一個 `error_code` |
 | `no-group` | 沒有分格、因此也沒有群組的呼叫端，要求 `cli_send` 廣播給群組 |
 
 `delivery-unconfirmed` 不在這張表裡，因為它不是失敗：訊息已輸入並送出到剛

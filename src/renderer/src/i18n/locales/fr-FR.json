@@ -435,6 +435,7 @@
     "loop-paused-title": "Boucle de messages en pause",
     "loop-paused-body": "{a} et {b} s’envoyaient sans cesse les mêmes messages. Les répétitions entre eux sont retenues {minutes} min.",
     "reason-pane-closed": "Le pane cible a été fermé avant la remise",
+    "reason-pane-exited": "La CLI du pane cible s’est arrêtée — rouvrez ce pane, puis renvoyez le message",
     "reason-dropped": "Retiré du journal avant d’avoir pu être remis",
     "reason-inject-failed": "Échec de l’injection : la CLI cible n’a jamais affiché le message",
     "reason-inject-timeout": "Délai de livraison dépassé : le backend de Navide n’a pas répondu à temps, même après plusieurs essais",

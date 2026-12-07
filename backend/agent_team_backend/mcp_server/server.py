@@ -2518,8 +2518,8 @@ _OPEN_SUCCESSOR_POLL_S = 0.05
 
 def _window_lost_id(ui: dict[str, Any]) -> bool:
     """Whether ui.pane.open was refused because the window holds no pane under that id
-    (the renderer's ``unknown pane <id>``)."""
-    return not ui.get("ok") and str(ui.get("error") or "").startswith("unknown pane")
+    (the renderer's ``unknown-pane-id``)."""
+    return not ui.get("ok") and ui.get("error_code") == "unknown-pane-id"
 
 
 async def _await_successor(pane_id: str) -> Any | None:
@@ -3617,7 +3617,8 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     the target kept sending each other the same messages, so repeats between
     you are held for a few minutes; send something new, or wait), "inject-failed" (typing it into the
     pane did not take), "pane-closed" (the target went away before delivery),
-    "no-report" (the delivery attempt never reported an outcome). Two reasons
+    "pane-exited" (the target pane's CLI has exited; reopen that pane, then
+    resend), "no-report" (the delivery attempt never reported an outcome). Two reasons
     do NOT mean something went wrong: "read" pairs with "delivered" and means
     the recipient took the message with cli_read_incoming instead of having it
     typed in, and "cancelled" pairs with the status of the same name.

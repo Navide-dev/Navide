@@ -141,7 +141,9 @@ group ID below with values returned for the target workspace:
 `delivered` 或 `failed`。在 `failed` 時，`reason` 是接收端視窗的判定：
 `rate-limit`（同一組配對之間短時間內訊息過多）、`queue-full`（目標的待遞送訊息
 佇列已滿）、`inject-failed`（輸入到該分格沒有生效）、`pane-closed`（目標在
-遞送前就消失了），或 `no-report`（該次嘗試從未回報結果）。
+遞送前就消失了）、`pane-exited`（目標分格的 CLI 已結束，而且沒有任何東西會再把它
+帶起來 —— 重新開啟該分格後再重送；重新啟動或後端重啟還在重試的分格，訊息會繼續等），
+或 `no-report`（該次嘗試從未回報結果）。
 
 `unconfirmed`（reason 為 `delivery-unconfirmed`）兩者都不是：文字和 Enter 已送進
 一個剛 resume 的 CLI，但該 CLI 還沒顯示收到。訊息已送出，可能正在執行，所以不要
@@ -344,6 +346,11 @@ Action —— `ui.pane.create`、`ui.preview.show`、`ui.window.openGit` —— 
 記載的參數形狀。
 
 #### `ui.*` Action 參考
+
+下表中只接一個 `paneId` 的 action，遇到這個視窗沒有的分格 id，一律以 `error_code`
+`unknown-pane-id` 拒絕 —— 包括 `ui.pane.close`，所以關閉一個已經不存在的分格不會被
+回報成成功，`cli_close_agent` 也一樣。`ui.pane.reclaim` 接多個 id，未知的 id 會列在
+`refused` 裡。
 
 | Action | 參數 | 效果 |
 |---|---|---|

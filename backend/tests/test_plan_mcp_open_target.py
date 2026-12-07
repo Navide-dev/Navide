@@ -448,9 +448,17 @@ async def test_the_watch_tells_the_windows_about_an_overdue_parked_message(
 
 
 # ── the window rebuilt the pane before its mirror arrived ─────────────────
+#: What the window answers ui.pane.open for an id it has no pane under.
+_UNKNOWN_PC = {
+    "ok": False,
+    "error": 'ui.pane.open: this window has no pane "pc" — take a current id from cli_list_targets or ui_snapshot',
+    "error_code": "unknown-pane-id",
+}
+
+
 def _late_rebind_window(monkeypatch: pytest.MonkeyPatch, delay_s: float) -> list[str]:
     """A window whose restore already rebuilt "pc" as "pc2": asked to open "pc" it
-    answers ``unknown pane pc`` (App.vue ui.pane.open), and its register of "pc2"
+    refuses it as unknown-pane-id (App.vue ui.pane.open), and its register of "pc2"
     with "pc" as a former id reaches the backend ``delay_s`` later. Returns the ids
     ui.pane.open was asked for."""
     opened: list[str] = []
@@ -465,7 +473,7 @@ def _late_rebind_window(monkeypatch: pytest.MonkeyPatch, delay_s: float) -> list
         opened.append(pane_id)
         if pane_id == "pc":
             asyncio.get_running_loop().create_task(rebind_later())
-            return {"ok": False, "error": "unknown pane pc"}
+            return _UNKNOWN_PC
         return {"ok": True, "result": {"realized": True, "reason": "already-open",
                                        "paneId": pane_id, "launchedSessionId": "s1"}}
 
@@ -514,12 +522,12 @@ async def test_an_unknown_id_with_no_rebind_still_fails_after_the_wait(
     monkeypatch.setattr(plan_mcp, "_OPEN_SUCCESSOR_WAIT_S", 0.2)
 
     async def fake_ui_request(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-        return {"ok": False, "error": "unknown pane pc"}
+        return _UNKNOWN_PC
 
     monkeypatch.setattr(plan_mcp, "_ui_request", fake_ui_request)
     result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=True)
 
     assert result["ok"] is False
     assert result["error_code"] == "open-failed"
-    assert result["open"] == {"realized": False, "reason": "unknown pane pc"}
+    assert result["open"] == {"realized": False, "reason": "unknown-pane-id"}
     assert delivered == []
