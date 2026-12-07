@@ -663,11 +663,12 @@ class WindowsProcessTree:
             entry = _jobs.get(pid)
             if entry is not None and entry[0] == job:
                 del _jobs[pid]
-        # Closed as is, limits not cleared first: clearing them before the
-        # close was one of the two steps under suspicion for the leaked Token
-        # objects (see `own_group_spawn_kwargs`). With KILL_ON_JOB_CLOSE still
-        # set, the close ends whatever the child left running in the job.
-        _kernel32().CloseHandle(job)
+            # Closed as is, limits not cleared first: clearing them before the
+            # close was one of the two steps under suspicion for the leaked
+            # Token objects (see `own_group_spawn_kwargs`). With
+            # KILL_ON_JOB_CLOSE still set, the close ends whatever the child
+            # left running in the job. Under the lock, as `_release_job`.
+            _kernel32().CloseHandle(job)
 
     def contain(self, pid: int) -> int | None:
         job = _create_kill_on_close_job()
@@ -688,14 +689,15 @@ class WindowsProcessTree:
                 entry = _jobs.get(pid)
                 if entry is not None and entry[0] == job:
                     del _jobs[pid]
-            _kernel32().CloseHandle(job)
+                _kernel32().CloseHandle(job)
             return
         with _jobs_lock:
             entry = _jobs.pop(pid, None)
+            if entry is not None:
+                # KILL_ON_JOB_CLOSE: closing the last handle ends every
+                # process in the job, the root's or not, the root alive or not.
+                _kernel32().CloseHandle(entry[0])
         if entry is not None:
-            # KILL_ON_JOB_CLOSE: closing the last handle ends every process
-            # in the job, the root's or not, the root alive or not.
-            _kernel32().CloseHandle(entry[0])
             return
         try:
             self.kill_tree(pid, force=True)
