@@ -1,8 +1,10 @@
 """/model in a chat: switch a bound pane's model with two presses (0.2.42).
 
 Step 1 picks a pane (the bound pane and its children, the tree /status shows),
-step 2 a model; an effort is a third, optional step, because only a restart
-can apply one. The switch itself is cli_set_model's (mcp_server.pane_model_tool
+step 2 a model: for claude, the rows the pane's own /model picker lists
+(ui.pane.listModels), else claude's families; an effort is a third, optional
+step, because only a restart can apply one. A switch that would restart the
+pane asks first (the "restart" step). The switch itself is cli_set_model's (mcp_server.pane_model_tool
 .switch_pane_model): claude through its /model picker with `s`, codex with
 `/model <id>`, anything else, or any effort, a restart onto `--model`. Only
 this session changes; the CLI's saved default is left alone.
@@ -63,9 +65,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane}（{agent}）沒有可選的模型清單，請打字：/model {n} <模型 id>",
         "unsupported": "{pane}（{agent}）不能切換模型。",
         "switching": "⏳ 正在把 {pane} 切到 {model}…",
-        "ok": "✅ {pane} 已切到 {model}（{method}）。",
-        "restarted": "分格已重開，id：{old} → {new}",
-        "fallback": "改用重開的原因：{reason}",
+        "ok": "✅ {pane} 已切到 {model}。",
+        "restarted": "分格已重開，名稱、對話與聊天綁定都保留。",
+        "needs_restart": "🔄 {pane} 要重開分格才能切到 {model}，名稱、對話與聊天綁定都會保留。要重開嗎？",
+        "restart_button": "🔄 重開並切換",
+        "needs_restart_retry": "{pane} 要重開分格才能切到 {model}，這次沒有切換。要切換請再傳 /model。",
         "audited": "已寫入 Navide Guard 稽核。",
         "failed": "❌ {pane} 沒有切到 {model}：{error}",
         "busy": "⏳ {pane} 正在執行中，沒有中斷它。",
@@ -92,9 +96,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane} ({agent}) has no model list to pick from. Type: /model {n} <model id>",
         "unsupported": "{pane} ({agent}) cannot switch its model.",
         "switching": "⏳ Switching {pane} to {model}…",
-        "ok": "✅ {pane} is now on {model} ({method}).",
-        "restarted": "The pane restarted, id: {old} → {new}",
-        "fallback": "Restarted because: {reason}",
+        "ok": "✅ {pane} is now on {model}.",
+        "restarted": "The pane restarted; its name, conversation and chat binding are kept.",
+        "needs_restart": "🔄 {pane} has to restart to switch to {model}; its name, conversation and chat binding are kept. Restart it?",
+        "restart_button": "🔄 Restart and switch",
+        "needs_restart_retry": "{pane} has to restart to switch to {model}, so it was not switched. Send /model again to switch.",
         "audited": "Recorded in the Navide Guard audit log.",
         "failed": "❌ {pane} did not switch to {model}: {error}",
         "busy": "⏳ {pane} is working; it was not interrupted.",
@@ -121,9 +127,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane}（{agent}）には選べるモデル一覧がありません。入力してください：/model {n} <モデル id>",
         "unsupported": "{pane}（{agent}）はモデルを切り替えられません。",
         "switching": "⏳ {pane} を {model} に切り替え中…",
-        "ok": "✅ {pane} を {model} に切り替えました（{method}）。",
-        "restarted": "ペインが再起動しました。id：{old} → {new}",
-        "fallback": "再起動した理由：{reason}",
+        "ok": "✅ {pane} を {model} に切り替えました。",
+        "restarted": "ペインを再起動しました。名前・会話・チャットの連携はそのままです。",
+        "needs_restart": "🔄 {pane} を {model} に切り替えるにはペインの再起動が必要です。名前・会話・チャットの連携はそのままです。再起動しますか？",
+        "restart_button": "🔄 再起動して切替",
+        "needs_restart_retry": "{pane} を {model} に切り替えるには再起動が必要なため、切り替えていません。切り替えるには /model をもう一度送ってください。",
         "audited": "Navide Guard の監査ログに記録しました。",
         "failed": "❌ {pane} を {model} に切り替えられませんでした：{error}",
         "busy": "⏳ {pane} は実行中です。中断はしていません。",
@@ -150,9 +158,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane}（{agent}）没有可选的模型列表，请输入：/model {n} <模型 id>",
         "unsupported": "{pane}（{agent}）不能切换模型。",
         "switching": "⏳ 正在把 {pane} 切到 {model}…",
-        "ok": "✅ {pane} 已切到 {model}（{method}）。",
-        "restarted": "分格已重开，id：{old} → {new}",
-        "fallback": "改用重开的原因：{reason}",
+        "ok": "✅ {pane} 已切到 {model}。",
+        "restarted": "分格已重开，名称、对话与聊天绑定都保留。",
+        "needs_restart": "🔄 {pane} 要重开分格才能切到 {model}，名称、对话与聊天绑定都会保留。要重开吗？",
+        "restart_button": "🔄 重开并切换",
+        "needs_restart_retry": "{pane} 要重开分格才能切到 {model}，这次没有切换。要切换请再发 /model。",
         "audited": "已写入 Navide Guard 审计。",
         "failed": "❌ {pane} 没有切到 {model}：{error}",
         "busy": "⏳ {pane} 正在执行中，没有中断它。",
@@ -179,9 +189,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane}({agent})에는 고를 모델 목록이 없어요. 입력하세요: /model {n} <모델 id>",
         "unsupported": "{pane}({agent})은(는) 모델을 바꿀 수 없어요.",
         "switching": "⏳ {pane}을(를) {model}(으)로 전환하는 중…",
-        "ok": "✅ {pane}이(가) {model}(으)로 전환됐어요({method}).",
-        "restarted": "pane이 다시 시작됐어요. id: {old} → {new}",
-        "fallback": "재시작한 이유: {reason}",
+        "ok": "✅ {pane}이(가) {model}(으)로 전환됐어요.",
+        "restarted": "pane을 다시 시작했어요. 이름, 대화, 채팅 연결은 그대로예요.",
+        "needs_restart": "🔄 {pane}을(를) {model}(으)로 바꾸려면 pane을 다시 시작해야 해요. 이름, 대화, 채팅 연결은 그대로예요. 다시 시작할까요?",
+        "restart_button": "🔄 재시작하고 전환",
+        "needs_restart_retry": "{pane}을(를) {model}(으)로 바꾸려면 다시 시작해야 해서 전환하지 않았어요. 전환하려면 /model을 다시 보내 주세요.",
         "audited": "Navide Guard 감사 기록에 남겼어요.",
         "failed": "❌ {pane}을(를) {model}(으)로 전환하지 못했어요: {error}",
         "busy": "⏳ {pane}이(가) 작업 중이에요. 중단하지 않았어요.",
@@ -208,9 +220,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane} ({agent}) no tiene lista de modelos. Escribe: /model {n} <id del modelo>",
         "unsupported": "{pane} ({agent}) no puede cambiar de modelo.",
         "switching": "⏳ Cambiando {pane} a {model}…",
-        "ok": "✅ {pane} usa ahora {model} ({method}).",
-        "restarted": "El pane se reinició, id: {old} → {new}",
-        "fallback": "Se reinició porque: {reason}",
+        "ok": "✅ {pane} usa ahora {model}.",
+        "restarted": "El pane se reinició; conserva su nombre, la conversación y el enlace con el chat.",
+        "needs_restart": "🔄 {pane} tiene que reiniciarse para cambiar a {model}; conserva su nombre, la conversación y el enlace con el chat. ¿Reiniciarlo?",
+        "restart_button": "🔄 Reiniciar y cambiar",
+        "needs_restart_retry": "{pane} tiene que reiniciarse para cambiar a {model}, así que no se cambió. Envía /model de nuevo para cambiarlo.",
         "audited": "Registrado en la auditoría de Navide Guard.",
         "failed": "❌ {pane} no cambió a {model}: {error}",
         "busy": "⏳ {pane} está trabajando; no se interrumpió.",
@@ -237,9 +251,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane} ({agent}) n’a pas de liste de modèles. Tapez : /model {n} <id du modèle>",
         "unsupported": "{pane} ({agent}) ne peut pas changer de modèle.",
         "switching": "⏳ Passage de {pane} à {model}…",
-        "ok": "✅ {pane} utilise maintenant {model} ({method}).",
-        "restarted": "Le pane a redémarré, id : {old} → {new}",
-        "fallback": "Redémarré parce que : {reason}",
+        "ok": "✅ {pane} utilise maintenant {model}.",
+        "restarted": "Le pane a redémarré ; il garde son nom, la conversation et le lien avec le chat.",
+        "needs_restart": "🔄 {pane} doit redémarrer pour passer à {model} ; il garde son nom, la conversation et le lien avec le chat. Le redémarrer ?",
+        "restart_button": "🔄 Redémarrer et changer",
+        "needs_restart_retry": "{pane} doit redémarrer pour passer à {model} : il n’a donc pas changé. Renvoyez /model pour changer.",
         "audited": "Consigné dans l’audit de Navide Guard.",
         "failed": "❌ {pane} n’est pas passé à {model} : {error}",
         "busy": "⏳ {pane} travaille ; il n’a pas été interrompu.",
@@ -266,9 +282,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane} ({agent}) hat keine Modellliste. Tippe: /model {n} <Modell-id>",
         "unsupported": "{pane} ({agent}) kann sein Modell nicht wechseln.",
         "switching": "⏳ {pane} wechselt zu {model}…",
-        "ok": "✅ {pane} läuft jetzt auf {model} ({method}).",
-        "restarted": "Das pane wurde neu gestartet, id: {old} → {new}",
-        "fallback": "Neu gestartet, weil: {reason}",
+        "ok": "✅ {pane} läuft jetzt auf {model}.",
+        "restarted": "Das pane wurde neu gestartet; Name, Gespräch und Chat-Verknüpfung bleiben erhalten.",
+        "needs_restart": "🔄 {pane} muss für {model} neu starten; Name, Gespräch und Chat-Verknüpfung bleiben erhalten. Neu starten?",
+        "restart_button": "🔄 Neu starten und wechseln",
+        "needs_restart_retry": "{pane} muss für {model} neu starten und wurde deshalb nicht umgestellt. Sende /model erneut, um zu wechseln.",
         "audited": "Im Navide-Guard-Audit festgehalten.",
         "failed": "❌ {pane} wurde nicht auf {model} umgestellt: {error}",
         "busy": "⏳ {pane} arbeitet gerade; es wurde nicht unterbrochen.",
@@ -295,9 +313,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane} ({agent}) não tem lista de modelos. Digite: /model {n} <id do modelo>",
         "unsupported": "{pane} ({agent}) não pode trocar de modelo.",
         "switching": "⏳ Trocando {pane} para {model}…",
-        "ok": "✅ {pane} agora usa {model} ({method}).",
-        "restarted": "O pane reiniciou, id: {old} → {new}",
-        "fallback": "Reiniciou porque: {reason}",
+        "ok": "✅ {pane} agora usa {model}.",
+        "restarted": "O pane reiniciou; o nome, a conversa e o vínculo com o chat foram mantidos.",
+        "needs_restart": "🔄 {pane} precisa reiniciar para trocar para {model}; o nome, a conversa e o vínculo com o chat são mantidos. Reiniciar?",
+        "restart_button": "🔄 Reiniciar e trocar",
+        "needs_restart_retry": "{pane} precisa reiniciar para trocar para {model}, então não foi trocado. Envie /model de novo para trocar.",
         "audited": "Registrado na auditoria do Navide Guard.",
         "failed": "❌ {pane} não trocou para {model}: {error}",
         "busy": "⏳ {pane} está trabalhando; não foi interrompido.",
@@ -324,9 +344,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "У {pane} ({agent}) нет списка моделей. Введите: /model {n} <id модели>",
         "unsupported": "{pane} ({agent}) не может сменить модель.",
         "switching": "⏳ Переключаю {pane} на {model}…",
-        "ok": "✅ {pane} теперь на {model} ({method}).",
-        "restarted": "Pane перезапущена, id: {old} → {new}",
-        "fallback": "Перезапущена, потому что: {reason}",
+        "ok": "✅ {pane} теперь на {model}.",
+        "restarted": "Pane перезапущена; имя, разговор и привязка к чату сохранены.",
+        "needs_restart": "🔄 Чтобы перейти на {model}, {pane} нужно перезапустить; имя, разговор и привязка к чату сохранятся. Перезапустить?",
+        "restart_button": "🔄 Перезапустить и сменить",
+        "needs_restart_retry": "Чтобы перейти на {model}, {pane} нужно перезапустить, поэтому модель не сменена. Отправьте /model ещё раз.",
         "audited": "Записано в журнал аудита Navide Guard.",
         "failed": "❌ {pane} не переключена на {model}: {error}",
         "busy": "⏳ {pane} работает; её не прерывали.",
@@ -353,9 +375,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_models": "{pane} ({agent}) không có danh sách mô hình. Hãy gõ: /model {n} <id mô hình>",
         "unsupported": "{pane} ({agent}) không đổi được mô hình.",
         "switching": "⏳ Đang đổi {pane} sang {model}…",
-        "ok": "✅ {pane} đã chuyển sang {model} ({method}).",
-        "restarted": "Pane đã khởi động lại, id: {old} → {new}",
-        "fallback": "Khởi động lại vì: {reason}",
+        "ok": "✅ {pane} đã chuyển sang {model}.",
+        "restarted": "Pane đã khởi động lại; tên, cuộc trò chuyện và liên kết với chat vẫn giữ nguyên.",
+        "needs_restart": "🔄 {pane} cần khởi động lại để đổi sang {model}; tên, cuộc trò chuyện và liên kết với chat vẫn giữ nguyên. Khởi động lại?",
+        "restart_button": "🔄 Khởi động lại và đổi",
+        "needs_restart_retry": "{pane} cần khởi động lại để đổi sang {model} nên chưa đổi. Hãy gửi lại /model để đổi.",
         "audited": "Đã ghi vào nhật ký kiểm tra Navide Guard.",
         "failed": "❌ {pane} chưa đổi sang {model}: {error}",
         "busy": "⏳ {pane} đang làm việc; không bị ngắt.",
@@ -411,7 +435,7 @@ class Menu:
     root_pane_id: str
     panes: list[PaneRow]
     created: float
-    step: str = "pane"  # pane | model | effort | busy
+    step: str = "pane"  # pane | model | effort | busy | restart
     pane_id: str = ""
     model: str = ""
     effort: str = ""
@@ -426,7 +450,7 @@ class Menu:
 @dataclass
 class Press:
     menu: Menu
-    action: str  # pane | model | effort-step (toggle) | effort | back | cancel | wait
+    action: str  # pane | model | effort-step (toggle) | effort | back | cancel | wait | restart
     value: str = ""
 
 
@@ -528,6 +552,8 @@ class ModelMenus:
         nav = [button(text(lang, "back"), "back"), cancel] if len(menu.panes) > 1 else [cancel]
         if menu.step == "busy":
             return "", [[button(text(lang, "wait_button"), "wait")], [cancel]]
+        if menu.step == "restart":
+            return "", [[button(text(lang, "restart_button"), "restart")], [cancel]]
         if menu.step == "effort":
             efforts = [button(e, "effort", e) for e in row.efforts]
             body = text(lang, "pick_effort", pane=row.name, model=menu.model)
@@ -538,7 +564,7 @@ class ModelMenus:
             on = "✓ " if menu.with_effort else ""
             rows.append([button(on + text(lang, "effort_button"), "effort-step")])
         body = text(lang, "pick_model", pane=row.name, agent=row.agent_key,
-                    current=row.model or text(lang, "default"))
+                    current=dict(row.models).get(row.model, row.model) or text(lang, "default"))
         if not row.models:
             n = menu.panes.index(row) + 1
             body += "\n" + text(lang, "no_models", pane=row.name, agent=row.agent_key, n=n)

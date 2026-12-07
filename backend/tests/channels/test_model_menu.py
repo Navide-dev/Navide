@@ -90,7 +90,7 @@ def test_steps_pane_then_model_with_the_current_one_ticked() -> None:
     assert [label for label in _tokens(rows)] == ["pane-1 · claude · opus", "pane-2 · codex · gpt-5.5", "✖ Cancel"]
     menu.step, menu.pane_id = "model", "pane-1"
     body, rows = menus.render(menu)
-    assert "now on: opus" in body
+    assert "now on: Opus" in body
     labels = list(_tokens(rows))
     assert labels[:4] == ["✓ Opus", "Sonnet", "Haiku", "Fable"]
     assert "⚙️ Also set effort (restarts)" in labels and "◀ Other pane" in labels
@@ -183,3 +183,37 @@ async def test_the_default_seam_switches_as_the_chat_and_audits_a_refusal(monkey
     assert (await seams.set_model("p1", "opus", "", "telegram:alice"))["error_code"] == "pane-busy"
     assert audited[0][1] == {"source": "channel", "refused": "pane-busy"}
     assert (await seams.set_model("gone", "opus", "", "x"))["error_code"] == "pane-gone"
+
+
+def test_chat_texts_carry_no_internal_codes() -> None:
+    """What the chat shows is for the person switching: no method or fallback code, no
+    pane id (global rule: UI text never carries internal names)."""
+    for lang, table in mm.STRINGS.items():
+        assert set(table) == set(mm.STRINGS["en-US"]), lang
+        for key, template in table.items():
+            for field in ("{method}", "{reason}", "{old}", "{new}"):
+                assert field not in template, (lang, key)
+        assert "{model}" in table["needs_restart"] and table["restart_button"]
+
+
+async def test_the_default_seam_lists_models_through_the_window(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.channels import default_seams
+    from agent_team_backend.mcp_server import server as mcp
+
+    pane = SimpleNamespace(pane_id="p1", agent_key="claude", workspace_path="/ws")
+    monkeypatch.setattr(agent_messaging, "current", lambda pid: pane if pid == "p1" else None)
+    asked: list[dict] = []
+
+    async def ui_request(workspace_path, op, **kw):
+        asked.append({"workspace_path": workspace_path, "op": op, **kw})
+        return {"ok": True, "result": {"ok": True, "models": [{"id": "default", "label": "Default", "current": True}]}}
+
+    monkeypatch.setattr(mcp, "_ui_request", ui_request)
+    seams = default_seams()
+    assert (await seams.list_models("p1"))["models"][0]["id"] == "default"
+    assert asked[0]["action"] == "ui.pane.listModels" and asked[0]["route_pane_id"] == "p1"
+    assert asked[0]["args"] == {"paneId": "p1"}
+    assert (await seams.list_models("gone"))["error_code"] == "pane-gone"

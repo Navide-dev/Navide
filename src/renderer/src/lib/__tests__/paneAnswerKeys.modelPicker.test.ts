@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { modelConfirmKeys, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps } from '../paneAnswerKeys'
+import { modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps } from '../paneAnswerKeys'
 
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'
@@ -38,10 +38,15 @@ describe('modelPickerKeys', () => {
     expect(modelPickerKeys(picker(0), 'Sonnet')).toEqual([DOWN, DOWN, DOWN, 's'])
   })
 
-  it('takes a bare family only when one row of it is listed', () => {
+  it('takes the newest row of a bare family, as --model does', () => {
     expect(modelPickerKeys(picker(1), 'Opus')).toEqual(['s'])
     const twoOpus = picker(1).replace('3.  Fable 5.2  ', '3.  Opus 5.1   ')
-    expect(modelPickerKeys(twoOpus, 'Opus')).toBeNull()
+    expect(modelPickerKeys(twoOpus, 'Opus')).toEqual(['s'])
+    expect(modelPickerKeys(picker(3).replace('3.  Fable 5.2  ', '3.  Opus 5.1   '), 'Opus')).toEqual([UP, UP, 's'])
+  })
+
+  it('picks the Default row for "Default"', () => {
+    expect(modelPickerKeys(picker(1), 'Default')).toEqual([UP, 's'])
   })
 
   it('never presses a digit or Enter', () => {
@@ -90,6 +95,53 @@ describe('the live picker', () => {
     expect(onModelPicker(LIVE_PICKER)).toBe(true)
     expect(modelPickerKeys(LIVE_PICKER, 'Sonnet 5.5')).toEqual([DOWN, DOWN, 's'])
     expect(modelSwitchResult('❯ /model\n  ⎿  Set model to Sonnet 5.5 for this session only\n❯')).toBe('session')
+  })
+})
+
+// Captured from Claude Code 2.1.337 at 110 columns (12-07): a pane running a
+// model outside the main list gets a row of its own, so a family can show
+// twice. The 12-07 Telegram /model switch to "opus" fell back to a restart
+// here (model-not-in-picker).
+const OFF_LIST_PICKER = [
+  '  Select model',
+  '  Your pick is the default for new sessions. For other models, use --model.',
+  '',
+  '    1.  Default (recommended)  Opus 5.5 · Best for everyday, complex tasks',
+  '    2.  Opus 5.5               For complex work and everyday tasks',
+  '    3.  Fable 5.2              For your toughest challenges',
+  '    4.  Sonnet 5.5             Most efficient for simpler tasks',
+  '    5.  Haiku 5.5              Fastest for quick answers',
+  '  ❯ 6.  Opus 4.8 ✔             Best for everyday, complex tasks',
+  '    ▸   More models',
+  '',
+  '  ● High effort (default) ←/→ to adjust',
+  '',
+  '  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel',
+].join('\n')
+
+describe('a pane on a model outside the main list', () => {
+  it('switches "opus" to the newest Opus row instead of giving up', () => {
+    expect(modelPickerKeys(OFF_LIST_PICKER, 'Opus')).toEqual([UP, UP, UP, UP, 's'])
+    expect(modelPickerKeys(OFF_LIST_PICKER, 'Opus 4.8')).toEqual(['s'])
+    expect(modelPickerKeys(OFF_LIST_PICKER, 'Opus 5.5')).toEqual([UP, UP, UP, UP, 's'])
+  })
+})
+
+describe('modelPickerChoices', () => {
+  it('lists every row of the picker by its name, the current one marked', () => {
+    expect(modelPickerChoices(OFF_LIST_PICKER)).toEqual([
+      { name: 'Default (recommended)', current: false },
+      { name: 'Opus 5.5', current: false },
+      { name: 'Fable 5.2', current: false },
+      { name: 'Sonnet 5.5', current: false },
+      { name: 'Haiku 5.5', current: false },
+      { name: 'Opus 4.8', current: true },
+    ])
+    expect(modelPickerChoices(LIVE_PICKER)?.filter((c) => c.current)).toEqual([{ name: 'Opus 5.5', current: true }])
+  })
+
+  it('is null off the picker', () => {
+    expect(modelPickerChoices('  1. Yes\n  2. No')).toBeNull()
   })
 })
 

@@ -123,12 +123,14 @@ async def cli_set_model(
 
 
 async def switch_pane_model(
-    pane: Any, model: str, effort: str, *, caller: Any, who: str, source: str,
+    pane: Any, model: str, effort: str, *, caller: Any, who: str, source: str, restart: bool = True,
 ) -> dict[str, Any]:
     """The switch itself, shared by cli_set_model and the chat /model menu:
     check the model, ask the pane's window, persist the model on the pane id
     it answers with, and audit it. `pane` is a resolved registry entry; the
-    caller-side checks (own pane, terminal, addressing) are the caller's."""
+    caller-side checks (own pane, terminal, addressing) are the caller's.
+    restart=False (the chat menu, which asks first) answers error_code
+    "needs-restart" where the switch would restart the pane."""
     from agent_team_backend import app
 
     refusal = core._refuse_unsupported_model(pane.agent_key, model, effort)
@@ -141,7 +143,7 @@ async def switch_pane_model(
         caller=caller,
         route_pane_id=pane.pane_id,
         action="ui.pane.setModel",
-        args={"paneId": pane.pane_id, "model": model, "effort": effort},
+        args={"paneId": pane.pane_id, "model": model, "effort": effort, **({} if restart else {"restart": False})},
     )
     if not reply.get("ok"):
         return _refusal(

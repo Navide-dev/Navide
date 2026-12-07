@@ -390,9 +390,13 @@ class Seams:
     # model and effort, what the CLI accepts, and the models this workspace's panes of the
     # same CLI were recorded on; {} when unknown. Blocking (reads the pane records)
     pane_model: Callable[[str], dict[str, Any]] = lambda _pane_id: {}
-    # (pane_id, model, effort, who) -> cli_set_model's answer: {ok, pane_id, method,
-    # fallback?} or {ok: False, error, error_code, hold?}; audited as from `who`
-    set_model: Callable[[str, str, str, str], Awaitable[dict[str, Any]]] = lambda *_a: _no_set_model()
+    # (pane_id, model, effort, who, *, restart=True) -> cli_set_model's answer: {ok, pane_id,
+    # method, fallback?} or {ok: False, error, error_code, hold?}; audited as from `who`.
+    # restart=False answers error_code "needs-restart" instead of restarting the pane
+    set_model: Callable[..., Awaitable[dict[str, Any]]] = lambda *_a, **_k: _no_set_model()
+    # pane_id -> the models an idle claude pane's own /model picker lists (ui.pane.listModels):
+    # {ok: True, models: [{id, label, current}]} or {ok: False, error_code}
+    list_models: Callable[[str], Awaitable[dict[str, Any]]] = lambda _p: _no_list_models()
     # pane_id -> the window's account rows for the pane's CLI (ui.accounts.channelMenu):
     # {status: "ok", agentKey, activeId, fixedCount, rows: [{id, label, remaining, stale,
     # signedOut, active}]}, {status: "unsupported"} for a CLI a chat cannot switch, or
@@ -418,6 +422,10 @@ async def _no_card() -> dict[str, Any]:
 
 async def _no_set_model() -> dict[str, Any]:
     return {"ok": False, "error": "model switching is not available", "error_code": "unavailable"}
+
+
+async def _no_list_models() -> dict[str, Any]:
+    return {"ok": False, "error_code": "unavailable"}
 
 
 async def _no_account() -> dict[str, Any]:
@@ -3997,7 +4005,7 @@ class ChannelManager:
             if index is not None and not 1 <= index <= len(rows):
                 await self._reply(msg, self._model_list(rows, lang))
                 return
-            await self._model_switch(msg, rows[(index or 1) - 1], model, effort, lang)
+            await self._model_switch(msg, rows[(index or 1) - 1], model, effort, lang, root_pane_id=pane_id)
             return
         if not self._menu_buttons(msg):
             await self._reply(msg, self._model_list(rows, lang))
@@ -4006,7 +4014,28 @@ class ChannelManager:
                                   root_pane_id=pane_id, panes=rows)
         if index is not None and 1 <= index <= len(rows):
             menu.step, menu.pane_id = "model", rows[index - 1].pane_id
+        await self._model_listed(menu)
         await self._model_show(msg, menu)
+
+    async def _model_listed(self, menu: model_menu.Menu) -> None:
+        """On the model step of a claude pane, offer the rows its own /model picker lists
+        (the exact models, the one it runs on ticked); the families stay when it cannot
+        be read (a busy pane, no window)."""
+        row = menu.row()
+        if menu.step != "model" or row is None or row.agent_key != "claude":
+            return
+        try:
+            listed = await self._seams.list_models(row.pane_id)
+        except Exception as exc:  # noqa: BLE001 — the families stay
+            log.warning("channels: listing the models of %s failed: %s", row.pane_id, exc)
+            return
+        models = [m for m in (listed.get("models") or []) if m.get("id")] if listed.get("ok") else []
+        if not models:
+            return
+        row.models = tuple((str(m["id"]), str(m.get("label") or m["id"])) for m in models)
+        current = next((str(m["id"]) for m in models if m.get("current")), "")
+        if current:
+            row.model = current
 
     @staticmethod
     def _model_list(rows: list[model_menu.PaneRow], lang: str) -> str:
@@ -4094,7 +4123,18 @@ class ChannelManager:
             return
         if press.action == "pane":
             menu.step, menu.pane_id, menu.with_effort = "model", row.pane_id, False
+            await self._model_listed(menu)
             await self._model_show(msg, menu)
+            return
+        # The model step offered what the menu read when it opened (the picker's rows).
+        shown_row = menu.row()
+        if shown_row is not None:
+            row.models, row.model = shown_row.models, shown_row.model
+        if press.action == "restart":
+            if not menu.model:
+                await expired()
+                return
+            await self._model_switch(msg, row, menu.model, menu.effort, lang, menu=menu, restart=True)
             return
         if press.action == "model":
             if press.value not in {m for m, _ in row.models}:
@@ -4115,7 +4155,8 @@ class ChannelManager:
                 await expired()
                 return
             self.models.close(menu)
-            await self._model_settle(msg, menu, self._model_queued_text(row.name, menu.model, menu.effort, lang))
+            await self._model_settle(msg, menu, self._model_queued_text(
+                row.name, self._model_name(row, menu.model), menu.effort, lang))
             self._model_queue(msg, row, menu.model, menu.effort, lang)
             return
         await self._model_switch(msg, row, menu.model, menu.effort, lang, menu=menu)
@@ -4128,12 +4169,30 @@ class ChannelManager:
         return model_menu.text(lang, "queued", pane=pane, model=self._model_shown(model, effort),
                                minutes=int(MODEL_WAIT_TIMEOUT_S // 60))
 
+    @staticmethod
+    def _model_name(row: model_menu.PaneRow, model: str) -> str:
+        """A model as the menu showed it: the picker row's name for its id."""
+        return dict(row.models).get(model, model)
+
     async def _model_switch(self, msg: InboundMessage, row: model_menu.PaneRow, model: str, effort: str,
-                            lang: str, menu: model_menu.Menu | None = None) -> None:
-        shown = self._model_shown(model, effort)
+                            lang: str, menu: model_menu.Menu | None = None, *,
+                            restart: bool | None = None, root_pane_id: str = "") -> None:
+        """Switch `row` to `model`. A restart happens only when asked for: an effort (its step
+        says it restarts), a press of the restart button, or a chat with no buttons to ask
+        with; otherwise a switch that needs one asks first (the menu's "restart" step)."""
+        shown = self._model_shown(self._model_name(row, model), effort)
+        if restart is None:
+            restart = bool(effort) or not self._menu_buttons(msg)
         if menu is not None:
             await self._model_settle(msg, menu, model_menu.text(lang, "switching", pane=row.name, model=shown))
-        result = await self._seams.set_model(row.pane_id, model, effort, self._model_who(msg))
+        result = await self._seams.set_model(row.pane_id, model, effort, self._model_who(msg), restart=restart)
+        if not result.get("ok") and result.get("error_code") == "needs-restart":
+            if menu is None:
+                menu = self.models.create(location_key=msg.location_key(), sender_id=msg.sender_id, lang=lang,
+                                          root_pane_id=root_pane_id or row.pane_id, panes=[row])
+            menu.step, menu.pane_id, menu.model, menu.effort = "restart", row.pane_id, model, effort
+            await self._model_show(msg, menu, body=model_menu.text(lang, "needs_restart", pane=row.name, model=shown))
+            return
         if not result.get("ok") and result.get("error_code") == "pane-busy":
             # Not interrupted: offered a switch once it is idle (a typed /model asked for it outright).
             body = model_menu.text(lang, "busy", pane=row.name)
@@ -4143,7 +4202,7 @@ class ChannelManager:
                 menu.step = "busy"
                 await self._model_show(msg, menu, body=body)
                 return
-            await self._reply(msg, body + "\n" + self._model_queued_text(row.name, model, effort, lang))
+            await self._reply(msg, body + "\n" + self._model_queued_text(row.name, self._model_name(row, model), effort, lang))
             self._model_queue(msg, row, model, effort, lang)
             return
         if menu is not None:
@@ -4152,14 +4211,12 @@ class ChannelManager:
 
     async def _model_report(self, msg: InboundMessage, row: model_menu.PaneRow, model: str, effort: str,
                             result: dict[str, Any], lang: str) -> None:
-        shown = self._model_shown(model, effort)
+        shown = self._model_shown(self._model_name(row, model), effort)
         if result.get("ok"):
             new_id = str(result.get("pane_id") or row.pane_id)
-            lines = [model_menu.text(lang, "ok", pane=row.name, model=shown, method=str(result.get("method") or ""))]
-            if new_id != row.pane_id:
-                lines.append(model_menu.text(lang, "restarted", old=row.pane_id, new=new_id))
-            if result.get("fallback"):
-                lines.append(model_menu.text(lang, "fallback", reason=str(result["fallback"])))
+            lines = [model_menu.text(lang, "ok", pane=row.name, model=shown)]
+            if new_id != row.pane_id or result.get("method") == "restart":
+                lines.append(model_menu.text(lang, "restarted"))
             lines.append(model_menu.text(lang, "audited"))
             # Shown in the Navide window too: whoever sits there sees who changed which model.
             await self._seams.broadcast("channels.model_switched", {
@@ -4216,9 +4273,15 @@ class ChannelManager:
                 if not await self._model_still_allowed(msg, pane_id):
                     await self._reply(msg, model_menu.text(lang, "expired"))
                     return
-                result = await self._seams.set_model(pane_id, model, effort, self._model_who(msg))
+                result = await self._seams.set_model(pane_id, model, effort, self._model_who(msg),
+                                                     restart=bool(effort))
                 if not result.get("ok") and result.get("error_code") == "pane-busy":
                     continue  # busy again the moment it was asked: keep waiting
+                if not result.get("ok") and result.get("error_code") == "needs-restart":
+                    # Nobody is there to ask: not restarted, and the chat says how to.
+                    await self._reply(msg, model_menu.text(lang, "needs_restart_retry", pane=row.name,
+                                                           model=self._model_name(row, model)))
+                    return
                 await self._model_report(msg, row, model, effort, result, lang)
                 return
             await self._reply(msg, model_menu.text(lang, "timeout", pane=row.name,

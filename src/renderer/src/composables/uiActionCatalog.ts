@@ -47,6 +47,7 @@ export const UI_ACTION_SPECS: Readonly<Record<string, UiActionSpec>> = {
   'ui.pane.focus': { args: '{paneId}', summary: 'Reveal and focus a pane, switching tab if needed' },
   'ui.pane.getStatus': { args: '{paneId}', summary: "Read a pane's status and recent output" },
   'ui.pane.interrupt': { args: '{paneId}', summary: "Press a pane's interrupt key" },
+  'ui.pane.listModels': { args: '{paneId}', summary: "List the models an idle claude pane's /model picker offers (opens the picker, then closes it)" },
   'ui.pane.moveToWindow': { args: '{paneId, to}', summary: 'Move a pane to another window', dedicatedTool: 'window_move_pane' },
   'ui.pane.open': { args: '{paneId}', summary: 'Open a restore placeholder and wait for it' },
   'ui.pane.place': { args: '{paneId, runGroupId?, spawnedBy?}', summary: 'Move a pane to a tab group or under another pane' },

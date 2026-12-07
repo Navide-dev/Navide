@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { claudePickerLabel, liveModelCommand } from '../liveModelSwitch'
+import { claudeModelId, claudePickerLabel, liveModelCommand } from '../liveModelSwitch'
 
 describe('liveModelCommand', () => {
   it('types /model <id> for codex only', () => {
@@ -33,9 +33,29 @@ describe('claudePickerLabel', () => {
     expect(claudePickerLabel('claude-fable-5-2')).toBe('Fable 5.2')
   })
 
+  it('names "default" as the picker\'s Default row', () => {
+    expect(claudePickerLabel('default')).toBe('Default')
+  })
+
   it('does not guess at anything else', () => {
-    for (const id of ['default', 'opus[1m]', 'claude-sonnet-4-5-20250929', 'claude-opus-5-5[1m]', 'gpt-6', '']) {
+    for (const id of ['opus[1m]', 'claude-sonnet-4-5-20250929', 'claude-opus-5-5[1m]', 'gpt-6', '']) {
       expect(claudePickerLabel(id)).toBeNull()
     }
+  })
+})
+
+describe('claudeModelId', () => {
+  it('turns a picker row name back into the id that names it', () => {
+    expect(claudeModelId('Opus 4.8')).toBe('claude-opus-4-8')
+    expect(claudeModelId('Fable 5.2')).toBe('claude-fable-5-2')
+    expect(claudeModelId('Default (recommended)')).toBe('default')
+    for (const id of ['claude-opus-4-8', 'claude-fable-5-2', 'default']) {
+      expect(claudePickerLabel(id)).not.toBeNull()
+    }
+  })
+
+  it('is null for a row no id names', () => {
+    expect(claudeModelId('Opus 5.5 (1M context)')).toBeNull()
+    expect(claudeModelId('Something else')).toBeNull()
   })
 })
