@@ -11670,6 +11670,16 @@ async def terminal_reattach(session: "Session", msg_id: str, msg_type: str, payl
         if BYPASS_DROPPED_METADATA_KEY in metadata:
             bypass_dropped[tid] = metadata[BYPASS_DROPPED_METADATA_KEY]
     response_payload["bypass_dropped"] = bypass_dropped
+    # How long each survivor has been silent, so the reloaded window's idle
+    # reclaim can date the pane instead of reading it as never touched.
+    # Relative milliseconds: the clock is monotonic, the window's is wall time.
+    last_output_at = session.terminals._last_output_at  # noqa: SLF001
+    now = time.monotonic()
+    response_payload["output_idle_ms"] = {
+        tid: int((now - last_output_at[tid]) * 1000)
+        for tid in alive
+        if tid in last_output_at
+    }
     await session.send_json(
         make_response(
             msg_id,

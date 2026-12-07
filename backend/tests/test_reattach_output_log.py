@@ -26,6 +26,8 @@ class RecordingSocket:
 class FakeTerminals:
     def __init__(self, ids: list[str]) -> None:
         self._sessions = {i: SimpleNamespace(id=i, closed=False) for i in ids}
+        # The output stall probe's clock, which reattach reports as idle time.
+        self._last_output_at: dict[str, float] = {}
 
     def get(self, session_id: str) -> SimpleNamespace | None:
         return self._sessions.get(session_id)

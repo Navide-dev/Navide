@@ -23,6 +23,8 @@ class FakeTerminals:
     def __init__(self, *entries: Any) -> None:
         self._sessions = {entry.id: entry for entry in entries}
         self.redraws: list[tuple[Any, ...]] = []
+        # The output stall probe's clock, which reattach reports as idle time.
+        self._last_output_at: dict[str, float] = {}
 
     def get(self, term_id: str) -> Any:
         # The merged quota-failover bookkeeping probes the owner's terminals
