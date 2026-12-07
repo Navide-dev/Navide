@@ -22,6 +22,7 @@ import { cliName } from '../lib/helpCliFacts'
 import { statusBadgeStyle } from '../composables/useStatusBadgePrefs'
 import { setBatchDragImage } from '../lib/batchDragImage'
 import { i18n } from '@navide/plugin-ui/foundation'
+import { windowOutputLostNotice } from '../lib/windowOutputLostNotice'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { vIconTip } from '../lib/iconTip'
 import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
@@ -354,15 +355,8 @@ function onClipboardFailure(reason: ClipboardFailureReason, chars: number): void
   )
 }
 
-// Several drops in a row are one problem to the person reading the pane.
-const OUTPUT_LOST_TOAST_GAP_MS = 10_000
-let lastOutputLostToastAt = 0
-
 function onOutputLost(): void {
-  const now = Date.now()
-  if (now - lastOutputLostToastAt < OUTPUT_LOST_TOAST_GAP_MS) return
-  lastOutputLostToastAt = now
-  notifyToast(i18n.global.t('pane.terminal.output-lost', { pane: props.title }), { type: 'info' })
+  windowOutputLostNotice.note(props.title || props.paneId)
 }
 
 function onOpenFileFailure(filepath: string): void {

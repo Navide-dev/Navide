@@ -1325,8 +1325,13 @@ class TerminalService:
             # its debounce timer may already have fired into nothing.  (A
             # waiting barrier re-acquires on its next turn, so the lock reads
             # free here; the drain this starts is what it will wait on.)
-            if not session.closed and not lock.locked() and self._out_buffers.get(session.id):
-                self._flush_output(session)
+            if not session.closed and not lock.locked():
+                if self._out_buffers.get(session.id):
+                    self._flush_output(session)
+                elif session.id not in self._drain_tasks:
+                    # Everything went out: an overflow episode ends here too.
+                    self._out_dropped.pop(session.id, None)
+                    self._end_drop_episode(session)
 
     async def _drain_output_behind_barrier(self, session: TerminalSession) -> None:
         if session.closed:
