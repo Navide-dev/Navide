@@ -2927,6 +2927,11 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // without one, and the caller then keeps whatever it derived.
       attachedOutputLogFile.value = resp.payload.logs?.[prev] ?? ''
       attachedBypassDropped.value = resp.payload.bypass_dropped?.[prev] ?? ''
+      // This fresh instance's activity clock starts at 0, which idle reclaim
+      // reads as "never touched" and keeps the pane forever. Date it from how
+      // long the PTY has been silent; a backend that does not say counts the
+      // reattach itself as a touch.
+      lastActivityAt.value = Date.now() - (resp.payload.output_idle_ms?.[prev] ?? 0)
     } catch {
       return false  // backend unreachable; let the caller decide (it will spawn)
     }

@@ -184,7 +184,7 @@ export interface TerminalDockPort {
    *  reattaching under a new id cannot derive from its own id.
    *  `bypass_dropped` maps one to the command it really runs, when it was asked
    *  to start with a permission bypass and did not get one. */
-  reattach(sessionIds: string[], cols: number, rows: number): Promise<PortResponse<{ alive: string[]; dead: string[]; logs?: Record<string, string>; bypass_dropped?: Record<string, string> }>>
+  reattach(sessionIds: string[], cols: number, rows: number): Promise<PortResponse<{ alive: string[]; dead: string[]; logs?: Record<string, string>; bypass_dropped?: Record<string, string>; output_idle_ms?: Record<string, number> }>>
   resize(sessionId: string, cols: number, rows: number): Promise<PortResponse>
   interrupt(sessionId: string): Promise<PortResponse>
   /** `retireRestore`: the user stopped this CLI (an embedded panel's Stop), so
