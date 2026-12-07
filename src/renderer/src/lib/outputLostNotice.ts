@@ -12,6 +12,18 @@ export const OUTPUT_LOST_GATHER_MS = 1_000
 /** At most one notice per this gap; panes in between go in the next one. */
 export const OUTPUT_LOST_NOTICE_GAP_MS = 10_000
 
+/** How many pane names a notice spells out; the rest are counted. */
+export const OUTPUT_LOST_LISTED_PANES = 3
+
+/** The panes as the language writes a list ("a, b, and c", "a、b、c"), cut to
+ *  the first OUTPUT_LOST_LISTED_PANES with `more(rest)` closing it. */
+export function paneListText(names: string[], locale: string, more: (count: number) => string): string {
+  const items = names.length > OUTPUT_LOST_LISTED_PANES
+    ? [...names.slice(0, OUTPUT_LOST_LISTED_PANES), more(names.length - OUTPUT_LOST_LISTED_PANES)]
+    : names
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(items)
+}
+
 export interface OutputLostNotice {
   note(paneName: string): void
 }

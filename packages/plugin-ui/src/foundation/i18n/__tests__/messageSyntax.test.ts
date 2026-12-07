@@ -64,6 +64,7 @@ const PLURAL_KEYS = [
   'pane.terminal.session-resumed',
   'pane.terminal.session-resume-failed',
   'pane.terminal.idle-reclaimed',
+  'pane.terminal.output-lost-more',
   'pane.terminal.rebuild-busy-skipped-batch',
   'pane.terminal.rebuild-running-confirm-body-batch',
   'pane.terminal.rebuild-batch-confirm-body',

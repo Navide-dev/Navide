@@ -628,6 +628,7 @@
       "clipboard-send-failed-all": "貼上的內容完全沒有送達 {pane} — {chars} 個字元在傳送途中遺失",
       "open-file-failed": "無法開啟 {file} — 編輯器沒有回應",
       "output-lost": "{panes} 有部分輸出沒有顯示出來：視窗當時來不及接收。",
+      "output-lost-more": "另外 {count} 個分格",
       "unofficial-cli": "「{pane}」用的 {cli} 不是官方版本，可能無法正常運作。",
       "startup-not-found": "找不到 {cli}，請確認已經安裝。",
       "startup-busy": "系統忙碌，{cli} 的啟動檢查逾時，請稍後再試。",

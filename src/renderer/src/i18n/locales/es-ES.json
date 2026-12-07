@@ -628,6 +628,7 @@
       "clipboard-send-failed-all": "Lo pegado nunca llegó a {pane}: se perdieron {chars} caracteres por el camino",
       "open-file-failed": "No se pudo abrir {file}: el editor no respondió",
       "output-lost": "Parte de la salida de {panes} no se mostró: la ventana no pudo seguir el ritmo.",
+      "output-lost-more": "{count} pane más | {count} panes más",
       "unofficial-cli": "El {cli} del panel {pane} no es la versión oficial y puede que no funcione correctamente.",
       "startup-not-found": "No se encuentra {cli}. Comprueba que esté instalado.",
       "startup-busy": "El sistema está ocupado y la comprobación de inicio de {cli} tardó demasiado. Inténtalo de nuevo en un momento.",
