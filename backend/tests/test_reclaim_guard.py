@@ -619,10 +619,20 @@ def test_a_slow_download_outside_the_tree_holds_the_pane_by_its_io() -> None:
     r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)}, io={107: (1.0, 0)})
     r.probe(JobTree(MAC))
     for n in range(1, 4):
-        r.io.readings[107] = (1.0, 64_000 * n)
+        r.io.readings[107] = (1.0, 20_000 * 60 * n)  # 20 KB/s, probes a minute apart
         assert 107 in work_set(r.probe(JobTree(_detached(MAC))))
     # Bytes stop moving and CPU stays flat: released.
     assert 107 not in work_set(r.probe(JobTree(_detached(MAC))))
+
+
+def test_a_heartbeat_log_outside_the_tree_does_not_hold_the_pane() -> None:
+    """Review S11: Windows counts console and pipe writes too, and a dev
+    server's heartbeat line is a few dozen bytes a round."""
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)}, io={107: (1.0, 0)})
+    r.probe(JobTree(MAC))
+    for n in range(1, 4):
+        r.io.readings[107] = (1.0, 60 * n)
+        assert 107 not in work_set(r.probe(JobTree(_detached(MAC))))
 
 
 def test_without_io_readings_the_cpu_alone_decides() -> None:
@@ -649,6 +659,27 @@ def test_read_io_answers_none_where_io_counters_cannot_be_read(monkeypatch) -> N
 
     monkeypatch.setattr(psutil, "Process", NoIo)
     assert rg.read_io(1) is None
+
+    class Counters:
+        read_bytes, write_bytes = 4096, 0
+        read_chars, write_chars = 900_000, 100_000
+
+    class LinuxIo(NoIo):  # Linux: *_chars count sockets and pipes, *_bytes only storage
+        def io_counters(self):
+            return Counters()
+
+    monkeypatch.setattr(psutil, "Process", LinuxIo)
+    assert rg.read_io(1) == (1.0, 1_000_000)
+
+    class StorageOnly:
+        read_bytes, write_bytes = 4096, 512
+
+    class WindowsIo(NoIo):  # no *_chars: read_bytes / write_bytes
+        def io_counters(self):
+            return StorageOnly()
+
+    monkeypatch.setattr(psutil, "Process", WindowsIo)
+    assert rg.read_io(1) == (1.0, 4608)
 
     class Denied(NoIo):
         def io_counters(self):

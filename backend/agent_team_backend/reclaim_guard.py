@@ -46,7 +46,8 @@ Work can also leave the tree (0-2-54_155c0b n17 ①): a job started with
 shows a process whose parent exited with ppid 0. Work a previous probe of the
 pane found below the CLI that is still alive (same pid and start time) and
 still using at least ``ACTIVE_CPU_SHARE`` of a core, or still reading or
-writing bytes (a slow download, ssh, rsync), is still work, with everything
+writing at least ``ACTIVE_IO_BYTES_PER_S`` (a slow download, ssh, rsync; see
+``read_io`` for what each platform counts), is still work, with everything
 below it. Being outside the
 tree is not enough on its own: a Windows job has no breakaway, so every daemon
 a tool starts stays in it, and a build server or a credential agent idles
@@ -127,6 +128,14 @@ ACTIVE_CPU_SHARE = 0.01
 #: (Windows' monotonic clock counts sleep), and the CPU spread over that gap
 #: says nothing about now. Such a reading is taken again, as on first sight.
 STALE_READING_S = 600.0
+#: Average bytes a second work outside the tree must read or write between two
+#: readings at least MIN_SAMPLE_GAP_S apart to hold the pane. A rate, not a
+#: per-reading amount, so the answer does not change with how far apart probes
+#: are (15-60 s). Windows counts console and pipe writes, and a dev server's
+#: heartbeat line is a few dozen bytes a minute (well under 1 B/s); the slowest
+#: download, rsync or ssh transfer worth protecting moves tens of KB/s or more.
+#: 4 KiB/s sits far above the first and below the second.
+ACTIVE_IO_BYTES_PER_S = 4096
 #: ``pid -> (create_time, bytes read + written)``, None when it cannot be read.
 IoOf = Callable[[int], "tuple[float, int] | None"]
 
@@ -144,15 +153,26 @@ def read_cpu(pid: int) -> tuple[float, float] | None:
 
 
 def read_io(pid: int) -> tuple[float, int] | None:
-    """A process's start time and the bytes it has read and written. None
-    where io_counters cannot be read: macOS has none, and another user's
-    process denies it."""
+    """A process's start time and the bytes it has read and written.
+
+    What is counted differs by platform. Linux: ``read_chars`` /
+    ``write_chars``, every byte passed through read and write calls, sockets,
+    pipes and terminals included (``read_bytes`` / ``write_bytes`` there count
+    only what reached storage, so a socket would read as idle). Windows:
+    ``read_bytes`` / ``write_bytes``, every read and write the process made,
+    files, network, pipes and console included. Elsewhere without ``*_chars``:
+    ``read_bytes`` / ``write_bytes``. None where io_counters cannot be read:
+    macOS has none, and another user's process denies it."""
     import psutil
 
     try:
         proc = psutil.Process(pid)
         counters = proc.io_counters()
-        return proc.create_time(), int(counters.read_bytes) + int(counters.write_bytes)
+        if hasattr(counters, "read_chars") and hasattr(counters, "write_chars"):
+            moved = int(counters.read_chars) + int(counters.write_chars)
+        else:
+            moved = int(counters.read_bytes) + int(counters.write_bytes)
+        return proc.create_time(), moved
     except (psutil.Error, OSError, AttributeError, NotImplementedError):
         return None
 
@@ -164,7 +184,7 @@ class ShellCpuHistory:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._seen: dict[tuple[int, float], tuple[float, float]] = {}
-        self._io: dict[tuple[int, float], int] = {}
+        self._io: dict[tuple[int, float], tuple[int, float]] = {}
         self._lock = threading.Lock()
 
     def idle(self, pid: int, cpu_of: CpuOf) -> bool:
@@ -183,18 +203,27 @@ class ShellCpuHistory:
             return now - prev[1] >= MIN_SAMPLE_GAP_S
 
     def note_io(self, pid: int, io_of: IoOf) -> bool:
-        """Record ``pid``'s IO; True when it moved bytes since the last record."""
+        """Record ``pid``'s IO; True when it moved at least
+        ``ACTIVE_IO_BYTES_PER_S`` on average since a record at least
+        ``MIN_SAMPLE_GAP_S`` old. A record too recent to compare with is kept
+        as the baseline."""
         reading = io_of(pid)
         if reading is None:
             return False
         key = (pid, reading[0])
+        now = self._clock()
         with self._lock:
             prev = self._io.get(key)
-            self._io[key] = reading[1]
-        return prev is not None and reading[1] > prev
+            if prev is not None and now - prev[1] < MIN_SAMPLE_GAP_S:
+                return False
+            self._io[key] = (reading[1], now)
+        if prev is None:
+            return False
+        return (reading[1] - prev[0]) / (now - prev[1]) >= ACTIVE_IO_BYTES_PER_S
 
     def active(self, pid: int, cpu_of: CpuOf, share: float = ACTIVE_CPU_SHARE, io_of: IoOf | None = None) -> bool:
-        """True when ``pid`` moved bytes since the last record (``io_of``), or
+        """True when ``pid`` moved bytes at ``ACTIVE_IO_BYTES_PER_S`` or more
+        since the last record (``io_of``), or
         used at least ``share`` of a core since a reading at least
         ``MIN_SAMPLE_GAP_S`` old. A reading too recent to tell, one older than
         ``STALE_READING_S``, an unreadable one or a first sighting: True
