@@ -1270,6 +1270,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // last chunk usually lands inside the coalesce window, so settle it now.
     // Otherwise the deferred clean pass would run AFTER the latch is dropped
     // below, re-latch RUNNING, and the handoff would miss the final text.
+    // An unfocused pane's chunk may still sit in the output coalesce timer, a
+    // step before the clean queue: write it out too, or it re-latches RUNNING
+    // for IDLE_CONFIRM_MS once the timer fires.
+    _flushPendingOutput(true)
     flushPendingClean()
     turnCompleteAt.value = Date.now()
     runningLatched.value = false

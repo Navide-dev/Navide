@@ -163,23 +163,22 @@ describe('useTerminal — output processed after turn_complete', () => {
     expect(result.displayStatus.value).toBe('idle')
   })
 
-  it('an unfocused pane: a chunk that arrived BEFORE turn_complete but sat in the coalesce timer re-latches RUNNING for 10 s', async () => {
+  it('an unfocused pane: a chunk still in the coalesce timer at turn_complete is settled by it and stays idle', async () => {
     const { mock, result } = await spawnedTerminal(false)
     await runTurn(mock)
     await vi.advanceTimersByTimeAsync(200)
     expect(result.displayStatus.value).toBe('running')
     // The turn's last chunk arrives, then turn_complete within the
-    // background coalesce window (100 ms). markTurnComplete flushes only
-    // _pendingClean, not _pendingOutput, so the chunk is cleaned after it.
+    // background coalesce window (100 ms). markTurnComplete must settle the
+    // coalesced output too, so the final text is in cleanBuffer for the
+    // synchronous turn-end readers and cannot re-latch RUNNING afterwards.
     emit(mock, 'final answer\r\n')
     result.markTurnComplete()
-    expect(result.cleanBuffer.value).not.toContain('final answer')
-    await vi.advanceTimersByTimeAsync(200)
     expect(result.cleanBuffer.value).toContain('final answer')
-    expect(result.displayStatus.value).toBe('running')
+    expect(result.displayStatus.value).toBe('idle')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(result.displayStatus.value).toBe('idle')
     await vi.advanceTimersByTimeAsync(9_000)
-    expect(result.displayStatus.value).toBe('running')
-    await vi.advanceTimersByTimeAsync(2_000)
     expect(result.displayStatus.value).toBe('idle')
   })
 })
