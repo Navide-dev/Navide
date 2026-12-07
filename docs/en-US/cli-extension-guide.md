@@ -96,8 +96,10 @@ To exist in the app (it appears in the menus, launches, and resumes if its
 declaration says how):
 
 1. `native/navide-cli-runtime/src/vendors/<key>.rs`: a `pub static CLI: Cli`
-   and nothing else. The crate's `build.rs` lists the directory, so no shared
-   Rust file is edited; the crate's `tests/declarations.rs` checks that each
+   and the line `no_reader!();` (its records are not read by the crate),
+   nothing else. The crate's `build.rs` lists the directory, so no shared
+   Rust file is edited, and fails the build for a file without that line or
+   `reader!();`; the crate's `tests/declarations.rs` checks that each
    file declares the CLI it is named after, once. `DESIGN.md` beside the
    crate explains the vocabulary.
 2. The two generated copies, rewritten from the repository root by one

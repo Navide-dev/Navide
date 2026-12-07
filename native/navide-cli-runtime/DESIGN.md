@@ -8,15 +8,24 @@ file, `src/vendors/<key>.rs`, and it declares two things:
 | What | Where | State |
 |------|-------|-------|
 | launch and resume | `pub static CLI: Cli` in every vendor file, `decl::Cli` | **Every CLI.** The crate's tests write the declarations as JSON; the backend's vendor registry and the renderer's agent specs read the written copies. |
-| observe | `impl Vendor for V` in a vendor file, `observe/`, `decl::Observe` | **qwen only**: token usage, activity events and per-turn usage, held to main's Python reader by the parity fixtures. No app code calls it. |
+| observe | `reader!();` and `impl Vendor for V` in a vendor file, `observe/`, `decl::Observe` | **qwen only**: token usage, activity events and per-turn usage, held to main's Python reader by the parity fixtures. No app code calls it. |
 
 The crate is a library: no binary, no wire and no backend seam, and nothing
 in the app runs it. Every CLI, qwen included, is read by main's Python
 reader, as before. The crate has no database backend and no PTY code.
 
-`build.rs` lists `src/vendors/` and generates the module list and two
+Every vendor file states, on a line of its own, whether its records are
+read: `reader!();` (its `pub struct V` implements `Vendor`) or
+`no_reader!();` (a declaration only; the macro defines the file's
+`pub struct V`). `build.rs` lists `src/vendors/`, fails the build for a file
+that holds neither line or both, and generates the module list and two
 macros: `each_vendor!` over every file, and `each_observed!` over the files
-that hold the line `impl Vendor for V {`. `registry.rs` expands them into
+that state `reader!();`. A mistake does not compile: `reader!();` without a
+`V` that implements `Vendor`, a file stating `no_reader!();` that writes its
+own `V`, and a `no_reader!();` file's `V` that implements `Vendor` in any
+spelling (the generated module list asserts `decl::NotVendor` for it).
+Membership is read from that one line, never from how an `impl` is written.
+`registry.rs` expands the macros into
 `ALL` (every `CLI`) and the observers keyed by name. Adding a CLI is its
 file: no registry edit, no second declaration site. `tests/extensibility.rs`
 declares a CLI the crate has never seen, outside `src/`, and runs its
@@ -99,6 +108,7 @@ re-renders the recording in process and requires the same bytes, so
 
 ```rust
 pub struct V;
+reader!();                   // in place of `no_reader!();`
 impl Vendor for V {
     type Slot = Slot;        // slots! { Cwd = "cwd", Reply = "reply" }
     type Ext = Ext;          // what only this CLI extracts
@@ -262,7 +272,7 @@ from the start on every call.
   backend wiring behind a switch, off by default, and its packaging. That is
   its own pull request, on top of this one.
 - **One CLI's reader per pull request**, each an `impl Vendor for V` added
-  to its declaration file, with its parity scenarios and fixtures recorded
+  to its declaration file, whose `no_reader!();` becomes `reader!();`, with its parity scenarios and fixtures recorded
   from main's reader.
 - **The database backend** (SQLite stores, their usage and walk modes, the
   read-problem reports a reader keeps) comes with the first CLI that stores
