@@ -14,34 +14,55 @@
  * it is in flight. That covers a CLI that quit on its own, a crash loop (the
  * terminal stopped rebuilding it), and a pane whose retries ran out.
  *
- * Waves hold panes by messaging name, not id: a rebuild or a realize gives the
- * pane a new id on every attempt, while the name carries across.
+ * Waves hold panes by id, and a hold follows a pane to the id that replaces it
+ * (transfer, called where the queue is handed over): a rebuild or a realize
+ * gives the pane a new id on every attempt, and its messaging name can change
+ * on the way too (a `-N` suffix, a rename mid-wave).
  */
 
-/** Names a wave is still bringing back. Counted, so two waves over the same
- *  pane release it only when both are done. */
+/** One wave's hold. Released once its background retries are over, or at once
+ *  when the wave itself throws (heldThrough). */
+export interface RevivalHold {
+  release(): void
+}
+
+/** The panes waves are still bringing back. */
 export interface RevivalHolds {
-  hold(names: Iterable<string>): void
-  release(names: Iterable<string>): void
-  has(name: string): boolean
+  hold(paneIds: Iterable<string>): RevivalHold
+  /** The pane under `fromId` is now `toId`: every hold on it follows. */
+  transfer(fromId: string, toId: string): void
+  has(paneId: string): boolean
 }
 
 export function createRevivalHolds(): RevivalHolds {
-  const counts = new Map<string, number>()
+  const active = new Set<Set<string>>()
   return {
-    hold(names) {
-      for (const name of names) if (name) counts.set(name, (counts.get(name) ?? 0) + 1)
+    hold(paneIds) {
+      const ids = new Set([...paneIds].filter(Boolean))
+      active.add(ids)
+      return { release: () => { active.delete(ids) } }
     },
-    release(names) {
-      for (const name of names) {
-        const left = (counts.get(name) ?? 0) - 1
-        if (left > 0) counts.set(name, left)
-        else counts.delete(name)
+    transfer(fromId, toId) {
+      if (!fromId || !toId || fromId === toId) return
+      for (const ids of active) {
+        if (ids.delete(fromId)) ids.add(toId)
       }
     },
-    has(name) {
-      return counts.has(name)
+    has(paneId) {
+      for (const ids of active) if (ids.has(paneId)) return true
+      return false
     },
+  }
+}
+
+/** Run a wave under `hold`: kept when the wave finishes (its retries release
+ *  it), released when the wave throws, since nothing would release it then. */
+export async function heldThrough<T>(hold: RevivalHold, wave: () => Promise<T>): Promise<T> {
+  try {
+    return await wave()
+  } catch (err) {
+    hold.release()
+    throw err
   }
 }
 
@@ -64,7 +85,7 @@ export function paneQueueEnded(p: PaneQueueState): boolean {
 
 export interface PaneExitedContext {
   /** The pane under that id in this window, if any. */
-  pane: { id: string; realized?: boolean; messagingName?: unknown } | undefined
+  pane: { id: string; realized?: boolean } | undefined
   acp: boolean
   status: string | undefined
   /** Id-keyed collections that mean "coming back": the PTY-lost batches, the
@@ -76,7 +97,6 @@ export interface PaneExitedContext {
 /** The messaging queue's paneExited dep, as App.vue supplies it. */
 export function paneExitedFor(c: PaneExitedContext): boolean {
   if (!c.pane) return false
-  const name = typeof c.pane.messagingName === 'string' ? c.pane.messagingName : ''
-  const reviving = c.revivingIds.some((ids) => ids.has(c.pane!.id)) || (!!name && c.holds.has(name))
+  const reviving = c.revivingIds.some((ids) => ids.has(c.pane!.id)) || c.holds.has(c.pane.id)
   return paneQueueEnded({ realized: !!c.pane.realized, acp: c.acp, status: c.status, reviving })
 }

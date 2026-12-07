@@ -949,7 +949,7 @@ MCP の `cli_send` から、あるいは別の Machine から中継されたも�
 | `receiver-error` | 別のデバイスが受け取ったが、処理中に失敗した。トレースバックはその Backend の Log にある。再試行で成功する可能性がある |
 | `unknown-workspace` / `ambiguous-workspace` | `<folder>/<pane>` アドレスが、開いている Workspace のどれにも一致しなかった、または複数に一致した |
 | `unknown-target-in-workspace` / `ambiguous-target` | Workspace は解決したが、Pane 名が一致しなかった、または 2 つに一致した |
-| `unknown-pane-id` | このマシンのどの Pane も指さない `pane_id` — `cli_list_targets` から新しいものを読み直す。ウィンドウが持っていない id で `ui.pane.*` や `ui.messaging.*` の Action を呼んだ場合も、同じ `error_code` が返る |
+| `unknown-pane-id` | このマシンのどの Pane も指さない `pane_id` — `cli_list_targets` から新しいものを読み直す。ウィンドウが持っていない id を `ui.pane.close`、`ui.pane.focus`、`ui.pane.getStatus`、`ui.pane.open`、`ui.pane.interrupt`、`ui.pane.place`、`ui.pane.rename`、`ui.pane.reconnectMcp`、`ui.pane.setModel`、`ui.pane.sendKeys`、`ui.groupPeers`、`ui.messaging.readIncoming`、`ui.messaging.settleRead` に渡した場合も、同じ `error_code` が返る。`ui.pane.reclaim` はそのような id を `refused` に並べ、`ui.pane.create` は Pane の id を受け取らない |
 | `no-group` | Pane を持たず、したがって Group も持たない呼び出し元が `cli_send` に Group Broadcast を求めた |
 
 `delivery-unconfirmed` がこの表にないのは、失敗ではないからです。メッセージは

@@ -269,6 +269,9 @@ export interface MessagingDeps {
    *  fails as 'pane-exited' and each sender is told. A restore placeholder is
    *  not exited: its queue waits for it to be opened. */
   paneExited?: (paneId: string) => boolean
+  /** Told on every handOverQueue(), queued messages or not: the pane under
+   *  `fromId` is now `toId`, for what the window keys on the pane id. */
+  onQueueHandOver?: (fromId: string, toId: string) => void
   /** Why the head message must not be typed into this pane at all, checked
    *  once the gate is open (so it sees the pane as it will be typed into), or
    *  null. A refusal fails the message instead of holding it — waiting would
@@ -711,6 +714,7 @@ function unregisterPane(paneId: string): void {
  *  where it is: that attempt finishes against the pane it started on. */
 function handOverQueue(fromPaneId: string, toPaneId: string): void {
   if (!fromPaneId || !toPaneId || fromPaneId === toPaneId) return
+  deps?.onQueueHandOver?.(fromPaneId, toPaneId)
   const q = queues.get(fromPaneId)
   if (!q || q.length === 0) return
   const kept = delivering.has(fromPaneId) ? q.slice(0, 1) : []

@@ -1096,7 +1096,7 @@ still never persisted.
 | `receiver-error` | Another device received it but failed while handling it; its backend log has the traceback. Retrying may succeed |
 | `unknown-workspace` / `ambiguous-workspace` | A `<folder>/<pane>` address that matched no open workspace, or several |
 | `unknown-target-in-workspace` / `ambiguous-target` | The workspace resolved, but the pane name did not — or matched twice |
-| `unknown-pane-id` | A `pane_id` that names no pane on this machine — read a fresh one from `cli_list_targets`. A window answers the same `error_code` to any `ui.pane.*` or `ui.messaging.*` action given an id it has no pane under |
+| `unknown-pane-id` | A `pane_id` that names no pane on this machine — read a fresh one from `cli_list_targets`. A window answers the same `error_code` when `ui.pane.close`, `ui.pane.focus`, `ui.pane.getStatus`, `ui.pane.open`, `ui.pane.interrupt`, `ui.pane.place`, `ui.pane.rename`, `ui.pane.reconnectMcp`, `ui.pane.setModel`, `ui.pane.sendKeys`, `ui.groupPeers`, `ui.messaging.readIncoming` and `ui.messaging.settleRead` are given an id it has no pane under; `ui.pane.reclaim` lists such an id under `refused` instead, and `ui.pane.create` takes no pane id |
 | `no-group` | `cli_send` was asked to broadcast to a group by a caller that has no pane, and therefore no group |
 
 `delivery-unconfirmed` is not in this table because it is not a failure: the

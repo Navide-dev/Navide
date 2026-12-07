@@ -400,10 +400,11 @@ Host Wiring — だけです。Navide の CLI Pane から、その Pane 自身�
 
 #### `ui.*` Action リファレンス
 
-下表のうち `paneId` を 1 つ受け取る Action は、このウィンドウが持っていない Pane の
-id を `error_code` `unknown-pane-id` で拒否します。`ui.pane.close` も同じで、すでに
-存在しない Pane を閉じても成功とは返らず、`cli_close_agent` も同様です。複数の id を
-受け取る `ui.pane.reclaim` は、未知の id を `refused` に並べます。
+次の Action は、このウィンドウが持っていない Pane の id を `error_code`
+`unknown-pane-id` で拒否します：`ui.pane.close`、`ui.pane.focus`、`ui.pane.getStatus`、`ui.pane.open`、`ui.pane.interrupt`、`ui.pane.place`、`ui.pane.rename`、`ui.pane.reconnectMcp`、`ui.pane.setModel`、`ui.pane.sendKeys`、`ui.groupPeers`、`ui.messaging.readIncoming`、`ui.messaging.settleRead`。
+そのため、すでに存在しない Pane を閉じても成功とは返らず、`cli_close_agent` も同様です。
+複数の id を受け取る `ui.pane.reclaim` は未知の id を `refused` に並べ、`ui.pane.create`
+は Pane の id を受け取りません。
 
 | Action | Args | 効果 |
 |---|---|---|
