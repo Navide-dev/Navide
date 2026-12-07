@@ -627,6 +627,7 @@
       "clipboard-send-failed": "Seule une partie du collage a atteint {pane} – le reste s’est perdu en chemin",
       "clipboard-send-failed-all": "Le collage n’a jamais atteint {pane} – {chars} caractères se sont perdus en chemin",
       "open-file-failed": "Impossible d’ouvrir {file} – l’éditeur n’a pas répondu",
+      "output-lost": "Une partie de la sortie de {pane} n’a pas été affichée : la fenêtre n’a pas suivi.",
       "unofficial-cli": "Le {cli} du volet {pane} n’est pas la version officielle et risque de ne pas fonctionner correctement.",
       "startup-not-found": "{cli} est introuvable. Vérifiez qu’il est bien installé.",
       "startup-busy": "Le système est surchargé et la vérification de démarrage de {cli} a pris trop de temps. Réessayez dans un instant.",

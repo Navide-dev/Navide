@@ -9349,6 +9349,13 @@ async def cli_reclaim_agent(target: PaneAddress, ctx: Context, pane_id: str = ""
         "reason": str(refused.get("reason") or "unknown"),
         "error": str(refused.get("detail") or "the window did not reclaim this pane"),
         "error_code": "reclaim-refused",
+        # not-idle only: whether the pane is busy or its finished turn's output
+        # is still arriving.
+        **{
+            key: refused[key]
+            for key in ("output_after_turn_end_ms", "last_clean_age_ms")
+            if key in refused
+        },
     }
 
 

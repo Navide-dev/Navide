@@ -457,3 +457,37 @@ async def test_pushes_without_a_push_id_are_each_delivered(
     await _push(_session(), pane_id="pane-1", text="a")
     await _push(_session(), pane_id="pane-1", text="a")
     assert calls == ["a", "a"]
+
+
+@pytest.mark.asyncio
+async def test_a_landed_rewake_push_is_marked_in_the_pane_log(broadcasts, monkeypatch) -> None:
+    """A message typed into a pane leaves a "→ sent" block in its output log;
+    one the rewake hook took never went through the PTY and left nothing, so
+    the log could not show the message ever reached the pane (0.2.55 B7)."""
+    from types import SimpleNamespace
+
+    marked: list[tuple[str, str, str]] = []
+    terminals = SimpleNamespace(
+        live_session_ids_for_pane=lambda pane: ["t-1"] if pane == "pane-1" else [],
+        log_sent=lambda sid, label, text: marked.append((sid, label, text)),
+    )
+    monkeypatch.setattr(app, "get_terminals", lambda: terminals)
+    _arm_hook_pane()
+    push_delivery.arm_hook("pane-1")
+    await _push(_session(), pane_id="pane-1", text="hello")
+    assert marked == [("t-1", "push:rewake", "hello")]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_push_leaves_no_log_mark(broadcasts, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    marked: list[tuple[str, str, str]] = []
+    terminals = SimpleNamespace(
+        live_session_ids_for_pane=lambda pane: ["t-1"],
+        log_sent=lambda sid, label, text: marked.append((sid, label, text)),
+    )
+    monkeypatch.setattr(app, "get_terminals", lambda: terminals)
+    _arm_hook_pane()  # no hook parked: the push is refused
+    await _push(_session(), pane_id="pane-1", text="hello")
+    assert marked == []

@@ -29,6 +29,13 @@ All notable released changes to Navide will be documented in this file. The form
   - A pane whose agent started a long job that kept running on its own, after the command that started it had finished, is no longer reclaimed while that job runs.
   - Every pane an automatic reclaim leaves running now says why in the diagnostics log, including panes still in use or not idle long enough, so "why was this pane not reclaimed" can be answered.
   - Diagnostics entries now name the window that wrote them, so the same message from two windows no longer looks like a repeat.
+- Finished panes no longer show as working (0.2.55):
+  - When the computer is busy and several panes print at once, a pane whose turn has ended no longer goes back to RUNNING while the end of its output is still arriving, so it can be reclaimed and given its next message.
+  - A background pane whose last lines were still on their way when the turn ended no longer shows as working for another 10 seconds.
+  - When a pane cannot be reclaimed because it looks busy, the answer says how long after its turn ended the last output came and how long ago that was.
+- Messages to a short pane (0.2.55): a message or task sent while the agent is working is no longer reported as failed just because the pane did not redraw during the turn.
+- Messages delivered without typing (0.2.55): a message handed to a waiting Claude pane is now written to that pane's output log, like a typed one.
+- Lost output is shown (0.2.55): when part of a pane's output could not be shown because the window could not keep up, the pane now tells you, and the log records how much was lost in total.
 
 ## [0.2.54] — 2026-12-06
 

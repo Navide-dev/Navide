@@ -5625,6 +5625,10 @@ async function injectText(
       roundMs: readyTimeout,
       maxSilentRounds: onInputBlocked ? null : 2,
       waitMs: echoWaitMs,
+      inTurn: () => {
+        const turnPane = paneId === undefined ? undefined : panes.value.find((p) => p.id === paneId)
+        return turnPane !== undefined && paneQuietTurnInFlight(turnPane)
+      },
     })
     if (watched.outcome === 'aborted') return giveUp()
     if (watched.outcome === 'ready') {
@@ -13195,6 +13199,9 @@ registerCommand('ui.pane.reclaim', async (args) => {
       paneId: r.paneId,
       reason: r.reason,
       detail: r.message ? `${reclaimRefusalReason(r.reason)}: ${r.message}` : reclaimRefusalReason(r.reason),
+      // Busy, or the turn's own output still arriving after its end? Late
+      // output under load re-latched the badge long after turn_complete.
+      ...(r.reason === 'not-idle' ? notIdleOutputTiming(r.paneId) : {}),
     })),
   }
 })
@@ -19355,7 +19362,7 @@ const sessionGhostHealGate = createGhostHealGate(async (paneId, pinnedSessionId)
 // is working; turn_complete = its turn ended. We timestamp both per pane; the
 // completion logic reads these instead of guessing from the TUI buffer.
 backend.on('agent.activity', (raw) => {
-  const ev = raw as { event_type?: string; pane_id?: string; vendor?: string; session_id?: string; detail?: string; text?: string; timestamp?: string; notification_type?: string; tool_key?: string; superseded?: boolean; pending_subagents?: number }
+  const ev = raw as { event_type?: string; pane_id?: string; vendor?: string; session_id?: string; detail?: string; text?: string; timestamp?: string; notification_type?: string; tool_key?: string; superseded?: boolean; pending_subagents?: number; output_backlog_bytes?: number }
   if (!ev?.pane_id) return
   if (ev.event_type === 'turn_complete' && API_ERROR_TURN_ENDS.has(ev.detail ?? '')) checkUsageLimitNow(ev.pane_id)
   // QUESTION badge: "the agent asked you something and is waiting". Decided in
@@ -19418,7 +19425,9 @@ backend.on('agent.activity', (raw) => {
       )
     }
     // Badge: authoritative turn end → drop the RUNNING hysteresis latch now.
-    paneRefs[ev.pane_id]?.markTurnComplete?.()
+    // The turn's own output the backend had not sent yet is its tail, not
+    // new work (see useTerminal's turn tail).
+    paneRefs[ev.pane_id]?.markTurnComplete?.(ev.output_backlog_bytes ?? 0)
     // Quota failover: a vendor whose log names the turn's outcome (droid's
     // agent_turn_outcome.reason) reports exhaustion as a structured signal,
     // not text. Same authority, same verification as the pane text path.
@@ -23559,6 +23568,17 @@ const reclaimableNowIds = computed<string[]>(() => {
  *  an estimate is "about", which is what its copy says. The memory panel, which
  *  does measure, never uses this. */
 const RECLAIM_ESTIMATE_BYTES_PER_CLI = 250 * 1024 * 1024
+
+/** For a not-idle reclaim refusal: how long after the pane's last turn end its
+ *  latest output arrived, and how old that output is (ms, null when unknown).
+ *  Tells a busy pane from one whose finished turn's output is still arriving. */
+function notIdleOutputTiming(paneId: string): { output_after_turn_end_ms: number | null; last_clean_age_ms: number | null } {
+  const stats = paneRefs[paneId]?.turnEndOutputStats?.()
+  return {
+    output_after_turn_end_ms: stats?.outputAfterTurnEndMs ?? null,
+    last_clean_age_ms: stats?.lastCleanAgeMs ?? null,
+  }
+}
 
 /** Per-pane result of reclaimPanesNow, for a caller that has to answer for
  *  each pane it named (ui.pane.reclaim) rather than just count. */

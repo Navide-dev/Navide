@@ -194,6 +194,9 @@ export interface TerminalDockPort {
 
   onOutput(callback: (payload: TerminalOutputEvent) => void): () => void
   onExit(callback: (payload: TerminalExitEvent) => void): () => void
+  /** Output the backend dropped for a session before the window took it.
+   *  Optional: a port without it never reports a loss. */
+  onOutputLost?(callback: (payload: { terminal_session_id: string; bytes: number }) => void): () => void
   /** Steps a terminal.create reports while it works. Optional: a port without
    *  it keeps each create on one fixed deadline. */
   onCreateProgress?(callback: (payload: TerminalCreateProgressEvent) => void): () => void

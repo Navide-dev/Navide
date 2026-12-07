@@ -102,6 +102,31 @@ async def test_a_refusal_is_flattened_into_the_answer(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.asyncio
+async def test_a_not_idle_refusal_carries_the_output_timing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Busy, or the finished turn's output still arriving? The window's two
+    timings ride along on a not-idle refusal (0.2.55 B5); other refusals have
+    none and get none."""
+    _seed()
+    _fake_ui(
+        monkeypatch,
+        {
+            "ok": True,
+            "result": {
+                "reclaimed": [],
+                "refused": [{
+                    "paneId": "pw", "reason": "not-idle", "detail": "busy",
+                    "output_after_turn_end_ms": 8500, "last_clean_age_ms": 1200,
+                }],
+            },
+        },
+    )
+    result = await plan_mcp.cli_reclaim_agent("", _ctx(), pane_id="pw")
+    assert result["reason"] == "not-idle"
+    assert result["output_after_turn_end_ms"] == 8500
+    assert result["last_clean_age_ms"] == 1200
+
+
+@pytest.mark.asyncio
 async def test_an_older_window_says_reclaim_is_unsupported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
