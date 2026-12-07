@@ -14,8 +14,8 @@ The crate is a library: no binary, no wire and no backend seam, and nothing
 in the app runs it. Every CLI, qwen included, is read by main's Python
 reader, as before. The crate has no database backend and no PTY code.
 
-Every vendor file states, on a line of its own, whether its records are
-read: `reader!();` (its `pub struct V` implements `Vendor`) or
+Every vendor file states, on a line that holds nothing else (no trailing
+comment), whether this crate reads its records: `reader!();` (its `pub struct V` implements `Vendor`) or
 `no_reader!();` (a declaration only; the macro defines the file's
 `pub struct V`). `build.rs` lists `src/vendors/`, fails the build for a file
 that holds neither line or both, and generates the module list and two

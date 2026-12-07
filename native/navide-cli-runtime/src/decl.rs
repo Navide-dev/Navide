@@ -110,18 +110,23 @@ macro_rules! slots {
 
 pub use crate::slots;
 
-/// States that this vendor file's records are read: its `pub struct V`
-/// implements `Vendor`. Every file under `src/vendors/` holds exactly one line
-/// `reader!();` or `no_reader!();`, and `build.rs` fails on a file with
-/// neither. A `V` that is missing, or not a `Vendor`, does not compile.
+/// States that this crate reads this vendor file's records: its `pub struct V`
+/// implements `Vendor` with an `OBSERVE` of `Some`. Every file under
+/// `src/vendors/` holds exactly one line that is `reader!();` or
+/// `no_reader!();` and nothing else, and `build.rs` fails on a file with
+/// neither. A `V` that is missing, not a `Vendor`, or whose `OBSERVE` is
+/// `None` does not compile.
 macro_rules! reader {
     () => {
-        const _: $crate::decl::Str = <V as $crate::decl::Vendor>::KEY;
+        const _: () = assert!(
+            <V as $crate::decl::Vendor>::OBSERVE.is_some(),
+            "this file states `reader!();` but its `OBSERVE` is `None`: declare its records with `Some(&OBSERVE)`, or state `no_reader!();`"
+        );
     };
 }
 
-/// States that this vendor file is a declaration only: its records are not
-/// read. It defines the file's `pub struct V`, so a file that writes its own
+/// States that this vendor file is a declaration only: this crate does not
+/// read its records. It defines the file's `pub struct V`, so a file that writes its own
 /// `V` does not compile, and the module list `build.rs` generates asserts that
 /// this `V` is not a `Vendor` (`NotVendor`).
 macro_rules! no_reader {

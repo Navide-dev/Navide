@@ -1,7 +1,7 @@
 //! Lists `src/vendors/*.rs`, so a new CLI is one new file there and never an
 //! edit to shared code. Each file declares `pub static CLI: crate::decl::Cli`
-//! (how it is launched and resumed) and states, on a line of its own, whether
-//! its records are read: `reader!();` (its `pub struct V` implements
+//! (how it is launched and resumed) and states, on a line that holds nothing
+//! else, whether this crate reads its records: `reader!();` (its `pub struct V` implements
 //! `crate::decl::Vendor`) or `no_reader!();` (a declaration only). A file with
 //! neither, or with both, fails the build here. The generated file declares
 //! the modules, asserts that no `no_reader!();` file's `V` is a `Vendor`, and
@@ -11,7 +11,8 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-/// The two lines a vendor file states whether its records are read with.
+/// The two lines a vendor file states whether this crate reads its records
+/// with, matched as the whole trimmed line.
 const READER: &str = "reader!();";
 const NO_READER: &str = "no_reader!();";
 
@@ -40,7 +41,7 @@ fn main() {
             [READER] => observed.push(key),
             [NO_READER] => declared_only.push(key),
             _ => panic!(
-                "src/vendors/{key}.rs must hold exactly one of the lines `{READER}` (its `V` implements `Vendor`) and `{NO_READER}` (its records are not read); it holds {}",
+                "src/vendors/{key}.rs must hold exactly one line that is `{READER}` (its `V` implements `Vendor`) or `{NO_READER}` (this crate does not read its records) and nothing else: no trailing comment, no other spacing; it holds {}",
                 states.len()
             ),
         }
@@ -48,7 +49,7 @@ fn main() {
     out.push('}');
     out.push_str("\n\n// A `no_reader!();` file's `V` is not a `Vendor` (`decl::NotVendor`).");
     for key in &declared_only {
-        write!(out, "\nconst _: () = <vendors::{key}::V as crate::decl::NotVendor<_>>::HOLDS;").unwrap();
+        write!(out, "\nconst _: () = <vendors::{key}::V as crate::decl::NotVendor<_>>::HOLDS; // `{key}.rs` states `no_reader!();` but its `V` implements `Vendor`: state `reader!();`").unwrap();
     }
     for (name, what, list) in [("each_vendor", "every vendor module's name", &keys.iter().collect::<Vec<_>>()), ("each_observed", "the name of every vendor module that states `reader!();`", &observed)] {
         write!(out, "\n\n/// Calls the given macro with {what}, sorted.\nmacro_rules! {name} {{\n    ($with:ident) => {{\n        $with! {{").unwrap();
