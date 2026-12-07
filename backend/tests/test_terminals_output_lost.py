@@ -165,3 +165,20 @@ async def test_output_backlog_counts_buffered_and_in_flight_bytes(monkeypatch):
     await asyncio.sleep(0.1)
     # Everything went out, the buffered bytes on the drain that followed.
     assert svc.output_backlog_bytes("pane-1") == 0
+
+
+@pytest.mark.asyncio
+async def test_a_resize_barrier_that_empties_the_buffer_ends_the_episode():
+    """The barrier emits the remainder itself, so it is also where an overflow
+    episode can end: with nothing left buffered, its total is announced."""
+    sink = _Sink()
+    sink.never.set()
+    svc, session = _make(sink)
+    svc._drop_episode[session.id] = 123
+    svc._out_dropped[session.id] = 123
+    svc._out_buffers[session.id] = [b"tail"]
+    svc._out_buf_bytes[session.id] = 4
+    await svc.drain_output(session.id)
+    await asyncio.sleep(0.05)
+    assert [p["bytes"] for p in sink.lost()] == [123]
+    assert session.id not in svc._drop_episode
