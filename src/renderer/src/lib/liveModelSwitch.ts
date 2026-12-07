@@ -29,13 +29,26 @@ const CLAUDE_MODEL_ID = /^claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)$/
 const title = (family: string) => family[0].toUpperCase() + family.slice(1)
 
 /** The name claude's /model picker shows for a model id: an alias ("opus")
- *  is the bare family, which the picker matches to its one row of that family;
- *  a full id ("claude-opus-5-5") is "Opus 5.5". Null for anything else (dated
- *  ids, "[1m]" variants, other names), so the switch restarts instead of
- *  guessing at a row. */
+ *  is the bare family, which the picker matches to the newest row of that
+ *  family; "default" is the Default row; a full id ("claude-opus-5-5") is
+ *  "Opus 5.5". Null for anything else (dated ids, "[1m]" variants, other
+ *  names), so the switch restarts instead of guessing at a row. */
 export function claudePickerLabel(model: string): string | null {
   const id = model.trim().toLowerCase()
+  if (id === 'default') return 'Default'
   if (CLAUDE_FAMILIES.has(id)) return title(id)
   const m = CLAUDE_MODEL_ID.exec(id)
   return m ? `${title(m[1])} ${m[2]}.${m[3]}` : null
+}
+
+const PICKER_ROW_NAME = /^(opus|sonnet|haiku|fable) (\d+)\.(\d+)$/
+
+/** The model id a picker row's name stands for, the inverse of
+ *  claudePickerLabel: "Opus 4.8" is claude-opus-4-8, the Default row is
+ *  "default". Null for a row no id names ("Opus 5.5 (1M context)"). */
+export function claudeModelId(rowName: string): string | null {
+  const name = rowName.trim().toLowerCase()
+  if (name === 'default' || name.startsWith('default (')) return 'default'
+  const m = PICKER_ROW_NAME.exec(name)
+  return m ? `claude-${m[1]}-${m[2]}-${m[3]}` : null
 }

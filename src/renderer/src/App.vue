@@ -59,8 +59,8 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { awaitingPromptText, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type PaneAnswer } from './lib/paneAnswerKeys'
-import { claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
+import { awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type PaneAnswer } from './lib/paneAnswerKeys'
+import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
 import ResourceSummaryPanel, { type ResourceSummaryRow } from './components/ResourceSummaryPanel.vue'
 import ResourceManagerModal from './components/ResourceManagerModal.vue'
 import TurnStatsModal from './components/TurnStatsModal.vue'
@@ -5049,6 +5049,33 @@ async function setModelViaPicker(paneId: string, model: string): Promise<string 
     if (!done) return cancel('confirm-not-confirmed', 2)
   }
   return switched === 'default' ? fallBack('saved-as-default') : null
+}
+
+// ui.pane.listModels: open claude's bare /model picker, read its rows and
+// close it with Esc; nothing is picked. Read from the taller window, since a
+// narrow pane wraps the picker past the 25-row tail, but only the picker open
+// now (latestModelPicker: its footer in the tail, nothing above its title).
+// Null when it did not show.
+async function readModelPickerChoices(paneId: string): Promise<{ name: string; current: boolean }[] | null> {
+  const ref = paneRefs[paneId]
+  const sid = ref?.sessionId as string | undefined
+  if (!ref || !sid) return null
+  const write = (data: string) => backend.send('terminal.input', { terminal_session_id: sid, data })
+  if (!(await injectPane(paneId, '/model', 'set-model', true))) {
+    await write('\x1b')
+    return null
+  }
+  let choices: { name: string; current: boolean }[] | null = null
+  for (const end = Date.now() + MODEL_PICKER_WAIT_MS; !choices && Date.now() < end; ) {
+    await sleep(MODEL_PICKER_POLL_MS)
+    const text = (ref.readScreenTail?.(MODEL_RESULT_SCREEN_LINES) as string | undefined) ?? ''
+    const latest = latestModelPicker(text, AWAITING_SCREEN_LINES)
+    if (latest && onModelPicker(latest)) choices = modelPickerChoices(latest)
+  }
+  // No picker but a turn running: "/model" went in as a prompt, and Esc would interrupt it.
+  if (!choices && ref.displayStatus === 'running') return null
+  await write('\x1b')
+  return choices
 }
 
 /** Flag a pane whose turn is in flight but whose log and screen have both been
@@ -13408,7 +13435,7 @@ registerCommand('ui.pane.reconnectMcp', async (args) => {
 // plus no prompt box, since the command would be typed into it. Refusals are
 // results, so the backend can relay the reason.
 registerCommand('ui.pane.setModel', async (args) => {
-  const a = (args ?? {}) as { paneId?: string; model?: string; effort?: string }
+  const a = (args ?? {}) as { paneId?: string; model?: string; effort?: string; restart?: boolean }
   if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.setModel', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw unknownPaneIdError('ui.pane.setModel', a.paneId)
@@ -13443,6 +13470,9 @@ registerCommand('ui.pane.setModel', async (args) => {
       pane.model = model
       return { ok: true, method: 'slash', paneId: pane.id }
     }
+    // The chat /model menu asks the user before a restart: it passes
+    // restart: false and offers the restart on needs-restart.
+    if (a.restart === false) return refuse('needs-restart', 'this switch needs a restart of the pane', fallback ? { fallback } : {})
     const before = { model: pane.model, effort: pane.effort }
     pane.model = model
     if (effort) pane.effort = effort
@@ -13458,6 +13488,35 @@ registerCommand('ui.pane.setModel', async (args) => {
       return refuse(`restart-${failure}`, `the restart onto the new model did not happen (${failure})`, fallback ? { fallback } : {})
     }
     return fallback ? { ok: true, method: 'restart', paneId, fallback } : { ok: true, method: 'restart', paneId }
+  } finally {
+    modelSwitchingPanes.delete(pane.id)
+  }
+})
+// The chat /model menu's model list: what an idle claude pane's own /model
+// picker shows, as ids ui.pane.setModel takes, the one it runs on marked.
+// Rows no id names are left out. The same idle gate as ui.pane.setModel.
+registerCommand('ui.pane.listModels', async (args) => {
+  const a = (args ?? {}) as { paneId?: string }
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.listModels', args))
+  const pane = panes.value.find((p) => p.id === a.paneId)
+  if (!pane) throw unknownPaneIdError('ui.pane.listModels', a.paneId)
+  const refuse = (error_code: string, error: string, extra: Record<string, unknown> = {}) =>
+    ({ ok: false, error, error_code, ...extra })
+  if (pane.agentKey !== 'claude') return refuse('unsupported', 'only a claude pane lists its models')
+  if (!pane.realized) return refuse('pane-not-open', 'the pane is a restore placeholder; open it first')
+  if (pane.isLogin) return refuse('login-pane-input-refused', SIGN_IN_PANE_INPUT_REFUSAL)
+  if (acp.owns(pane.id)) return refuse('acp-unsupported', 'an ACP pane has no /model picker')
+  const hold = paneRefs[pane.id]?.displayStatus === 'awaiting' ? 'awaiting' : messagingHoldKey(pane.id)
+  if (hold !== null) return refuse('pane-busy', `the pane is not idle (${hold}); wait and retry`, { hold })
+  modelSwitchingPanes.add(pane.id)
+  try {
+    const choices = await readModelPickerChoices(pane.id)
+    if (!choices) return refuse('picker-not-shown', 'the /model picker did not show')
+    const models = choices.flatMap((c) => {
+      const id = claudeModelId(c.name)
+      return id ? [{ id, label: c.name, current: c.current }] : []
+    })
+    return { ok: true, models }
   } finally {
     modelSwitchingPanes.delete(pane.id)
   }

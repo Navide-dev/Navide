@@ -30,6 +30,7 @@ const ACTIONS = [
   'ui.pane.interrupt',
   'ui.pane.reconnectMcp',
   'ui.pane.setModel',
+  'ui.pane.listModels',
   'ui.pane.sendKeys',
   'ui.messaging.readIncoming',
   'ui.messaging.settleRead',

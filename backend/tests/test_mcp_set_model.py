@@ -151,3 +151,19 @@ async def test_refused_before_the_window_is_asked(
     assert result["ok"] is False
     assert result["error_code"] == code
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_chat_asks_for_no_restart_and_nothing_is_saved_on_needs_restart(
+    monkeypatch: pytest.MonkeyPatch, recorded: dict[str, list[Any]],
+) -> None:
+    calls = _window(monkeypatch, {"ok": False, "error_code": "needs-restart", "error": "x"})
+    pane = agent_messaging.current("pc")
+
+    result = await pane_model_tool.switch_pane_model(
+        pane, "claude-opus-4-8", "", caller=None, who="telegram:alice", source="channel", restart=False,
+    )
+
+    assert result["ok"] is False and result["error_code"] == "needs-restart"
+    assert calls[0]["args"] == {"paneId": "pc", "model": "claude-opus-4-8", "effort": "", "restart": False}
+    assert recorded["saved"] == [] and recorded["audited"] == []

@@ -322,7 +322,7 @@ def default_seams() -> Seams:
             "known": known,
         }
 
-    async def set_model(pane_id: str, model: str, effort: str, who: str) -> dict[str, Any]:
+    async def set_model(pane_id: str, model: str, effort: str, who: str, *, restart: bool = True) -> dict[str, Any]:
         from ..mcp_server import pane_model_tool
 
         pane = agent_messaging.current(pane_id)
@@ -332,15 +332,27 @@ def default_seams() -> Seams:
             return {"ok": False, "error": "a terminal pane has no model", "error_code": "not-agent-pane"}
         # No caller: a chat sender is not a pane, so the window sees a host request.
         result = await pane_model_tool.switch_pane_model(
-            pane, model, effort, caller=None, who=who, source="channel",
+            pane, model, effort, caller=None, who=who, source="channel", restart=restart,
         )
-        if not result.get("ok"):
+        # needs-restart is a question for the chat, not a refusal: nothing was switched yet.
+        if not result.get("ok") and result.get("error_code") != "needs-restart":
             # A chat's refused attempt is on the record too (a switch is audited on its own).
             await run_in_db_thread(
                 pane_model_tool._audit, pane, who, model, effort, "",
                 source="channel", refused=str(result.get("error_code") or "failed"),
             )
         return result
+
+    async def list_models(pane_id: str) -> dict[str, Any]:
+        pane = agent_messaging.current(pane_id)
+        if pane is None:
+            return {"ok": False, "error_code": "pane-gone"}
+        reply = await mcp._ui_request(
+            pane.workspace_path, "invoke", caller=None, route_pane_id=pane.pane_id,
+            action="ui.pane.listModels", args={"paneId": pane.pane_id},
+        )
+        payload = reply.get("result") if reply.get("ok") else None
+        return payload if isinstance(payload, dict) else {"ok": False, "error_code": "no-window"}
 
     async def account_menu(pane_id: str) -> dict[str, Any]:
         # The rows the window's usage badge shows for the pane's CLI (ui.accounts.channelMenu);
@@ -457,7 +469,7 @@ def default_seams() -> Seams:
         agent_mcp=agent_mcp, navide_mcp=navide_mcp, navide_mcp_tools=navide_mcp_tools,
         wake_target=wake_target, windows_open=windows_open, pane_live=pane_live, wake=wake, wake_fresh=wake_fresh,
         turn_text=turn_text,
-        is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model,
+        is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model, list_models=list_models,
         account_menu=account_menu, switch_account=switch_account, pane_card=pane_card,
         failover_candidates=failover_candidates,
     )

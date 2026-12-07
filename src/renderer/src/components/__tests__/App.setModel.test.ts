@@ -16,6 +16,8 @@ function block(start: string, end: string): string {
 
 const picker = block('async function setModelViaPicker(', '\n}\n')
 const action = block("registerCommand('ui.pane.setModel'", '\n})\n')
+const list = block("registerCommand('ui.pane.listModels'", '\n})\n')
+const reader = block('async function readModelPickerChoices(', '\n}\n')
 
 describe('cli_set_model: claude through the /model picker', () => {
   it('opens the bare picker, never /model <id>', () => {
@@ -95,5 +97,43 @@ describe('cli_set_model: the message queue is held during the switch', () => {
     expect(add).toBeGreaterThan(action.indexOf("refuse('pane-busy'"))
     expect(add).toBeLessThan(action.indexOf('setModelViaPicker('))
     expect(action).toContain('} finally {\n    modelSwitchingPanes.delete(pane.id)\n  }')
+  })
+})
+
+describe('cli_set_model: restart: false never restarts', () => {
+  it('refuses with needs-restart before any rebuild, naming the fallback', () => {
+    const at = action.indexOf("if (a.restart === false) return refuse('needs-restart'")
+    expect(at).toBeGreaterThan(-1)
+    expect(at).toBeLessThan(action.indexOf('rebuildPaneViaResume('))
+    expect(at).toBeGreaterThan(action.indexOf('const command = fallback ? null'))
+  })
+})
+
+describe('ui.pane.listModels: the models a claude pane\'s own picker lists', () => {
+  it('reads an idle claude pane only, holding its queue while the picker is up', () => {
+    expect(list).toContain("if (pane.agentKey !== 'claude') return refuse('unsupported'")
+    expect(list).toContain("refuse('pane-busy'")
+    expect(list.indexOf('modelSwitchingPanes.add(pane.id)')).toBeGreaterThan(list.indexOf("refuse('pane-busy'"))
+    expect(list).toContain('} finally {\n    modelSwitchingPanes.delete(pane.id)\n  }')
+  })
+
+  it('opens the bare picker, reads the one open now, and closes it with Esc', () => {
+    expect(reader).toContain("injectPane(paneId, '/model', 'set-model', true)")
+    expect(reader).toContain('latestModelPicker(')
+    expect(reader).toContain('modelPickerChoices(')
+    expect(reader).toContain("write('\\x1b')")
+    // A failed inject may still have left "/model" in the input box (as in setModelViaPicker).
+    expect(reader).toMatch(/if \(!\(await injectPane\(paneId, '\/model', 'set-model', true\)\)\) \{\n\s+await write\('\\x1b'\)/)
+  })
+
+  it('sends no Esc into a turn that started instead of the picker', () => {
+    expect(reader).toContain("if (!choices && ref.displayStatus === 'running') return null")
+    expect(reader.indexOf("ref.displayStatus === 'running'")).toBeLessThan(reader.lastIndexOf("await write('\\x1b')"))
+    expect(reader).not.toContain("'s'")
+    expect(reader).not.toContain("'\\r'")
+  })
+
+  it('answers ids the switch takes, rows no id names left out', () => {
+    expect(list).toContain('claudeModelId(')
   })
 })
