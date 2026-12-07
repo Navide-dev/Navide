@@ -248,9 +248,10 @@ def live_cli_count() -> int:
     )
 
 
-async def panes_with_live_work(pane_ids: list[str]) -> set[str]:
+async def panes_with_live_work(pane_ids: list[str], windows: Mapping[str, str] | None = None) -> set[str]:
     """The panes whose CLI still runs work it started (reclaim_guard), each
-    written to the error ledger (ui_diagnostics) as deferred."""
+    written to the error ledger (ui_diagnostics) as deferred, with the window
+    that holds it (``windows``: pane id -> window id)."""
     from . import app, error_ledger, osplat, reclaim_guard
 
     terminals = app._TERMINALS  # noqa: SLF001 — None before any pane started: nothing to probe
@@ -270,6 +271,7 @@ async def panes_with_live_work(pane_ids: list[str]) -> set[str]:
                 "memory-auto-reclaim: kept for the next round — still running: "
                 + reclaim_guard.describe(found["work"], found["work_count"]),
                 pane_id=pane_id,
+                **({"window": windows[pane_id]} if windows and windows.get(pane_id) else {}),
             )
     return held
 
@@ -306,7 +308,7 @@ class AutoReclaimer:
         settings: Callable[[], Mapping[str, Any]] = resource_limits.current,
         live_count: Callable[[], int] = live_cli_count,
         scheduled: Callable[[], Any] = scheduled_pane_ids,
-        live_work: Callable[[list[str]], Any] = panes_with_live_work,
+        live_work: Callable[..., Any] = panes_with_live_work,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.windows: Windows = windows or LiveWindows()
@@ -359,7 +361,10 @@ class AutoReclaimer:
             candidates = await self.windows.candidates(idle_minutes)
             protected = await self._scheduled()
             open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in protected]
-            protected |= await self._live_work(open_ids)
+            window_ids = {
+                str(c["paneId"]): getattr(c.get("window"), "window_id", "") or "" for c in candidates
+            }
+            protected |= await self._live_work(open_ids, windows=window_ids)
             chosen = pick(candidates, protected, need)
             self._last = pick(candidates, set(), None)
             by_window: dict[int, tuple[Any, list[str]]] = {}

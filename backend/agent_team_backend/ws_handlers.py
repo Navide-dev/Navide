@@ -311,6 +311,9 @@ async def diagnostics_record(session: "Session", msg_id: str, msg_type: str, pay
         error_ledger.record, "renderer", payload["level"], payload["code"], payload["message"],
         pane_id=pane_id if isinstance(pane_id, str) else "",
         workspace=workspace if isinstance(workspace, str) else "",
+        # Every window records its own entries (each its own reclaim.sweep-off):
+        # without the window, two windows read as one entry written twice.
+        window=getattr(session, "window_id", "") or "",
     )
     await session.send_json(make_response(msg_id, msg_type, {"recorded": entry is not None}))
 

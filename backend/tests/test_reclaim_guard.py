@@ -166,6 +166,53 @@ def test_memory_auto_reclaim_skips_a_pane_with_live_work_and_records_it(monkeypa
     assert "node perf.js" in args[3]
 
 
+def test_a_deferred_entry_names_the_window_that_holds_the_pane(monkeypatch) -> None:
+    """0-2-54_155c0b n17 ②: entries from several windows looked like repeats."""
+    from agent_team_backend import app, error_ledger, osplat
+
+    monkeypatch.setattr(osplat, "process_tree", FakeTree(MAC))
+    monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"busy": 100}))
+    recorded: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: recorded.append((a, kw)))
+
+    asyncio.run(ar.panes_with_live_work(["busy"], windows={"busy": "w-7f3a"}))
+
+    (args, kw), = recorded
+    assert args[2] == "reclaim.deferred" and kw == {"pane_id": "busy", "window": "w-7f3a"}
+
+
+def test_the_auto_reclaim_tells_the_live_work_check_each_panes_window() -> None:
+    class Win:
+        def __init__(self, window_id: str) -> None:
+            self.window_id = window_id
+
+    class FakeWindows:
+        async def candidates(self, idle_minutes: int) -> list[dict[str, Any]]:
+            return [
+                {"paneId": "a", "name": "a", "lastTouchedAt": 1.0, "window": Win("w-1")},
+                {"paneId": "b", "name": "b", "lastTouchedAt": 2.0, "window": Win("w-2")},
+            ]
+
+        async def reclaim(self, window: Any, pane_ids: list[str], idle_minutes: int, reason: str) -> list[str]:
+            return pane_ids
+
+        async def any_window(self) -> Any:
+            return None
+
+    seen: list[dict[str, str] | None] = []
+
+    async def live_work(ids: list[str], windows: dict[str, str] | None = None) -> set[str]:
+        seen.append(windows)
+        return set()
+
+    async def none() -> set[str]:
+        return set()
+
+    r = ar.AutoReclaimer(FakeWindows(), settings=lambda: {}, live_count=lambda: 0, scheduled=none, live_work=live_work)
+    asyncio.run(r.run(1, ar.REASON_PRESSURE, 10))
+    assert seen == [{"a": "w-1", "b": "w-2"}]
+
+
 def test_a_pane_held_by_live_work_is_passed_over_for_the_next_oldest() -> None:
     class FakeWindows:
         def __init__(self, rows: list[dict[str, Any]]) -> None:
@@ -188,7 +235,7 @@ def test_a_pane_held_by_live_work_is_passed_over_for_the_next_oldest() -> None:
 
     asked: list[list[str]] = []
 
-    async def live_work(ids: list[str]) -> set[str]:
+    async def live_work(ids: list[str], windows: dict[str, str] | None = None) -> set[str]:
         asked.append(list(ids))
         return {"old"}
 

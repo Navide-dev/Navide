@@ -13,6 +13,10 @@ All notable released changes to Navide will be documented in this file. The form
   - A pane stopped by its usage limit counts as finished, so it no longer looks busy while it waits.
   - A switch an agent or a chat asked for is recorded as done once it happens, with the account names, instead of staying "queued".
 - Windows (0.2.55): opening and closing many panes no longer makes Navide's background process slowly use more memory over a long session.
+- Idle pane reclaim (0.2.55):
+  - A pane whose agent started a long job that kept running on its own, after the command that started it had finished, is no longer reclaimed while that job runs.
+  - Every pane the reclaims leave running now says why in the diagnostics log, including panes still in use or not idle long enough, so "why was this pane not reclaimed" can be answered.
+  - Diagnostics entries now name the window that wrote them, so the same message from two windows no longer looks like a repeat.
 
 ## [0.2.54] — 2026-12-06
 
