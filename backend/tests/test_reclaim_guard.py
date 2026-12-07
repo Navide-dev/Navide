@@ -563,6 +563,20 @@ def test_an_idle_adopted_daemon_does_not_hold_the_pane() -> None:
     assert r.probe(JobTree(_detached(MAC)))["work_count"] == 0
 
 
+def test_work_outside_the_tree_that_goes_quiet_and_busy_again_is_kept_again() -> None:
+    """Review S6: a script waiting on the network is quiet for a round, then
+    works again. Quiet is not gone: it stays known while it lives."""
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)})
+    r.probe(JobTree(MAC))
+    assert 107 not in work_set(r.probe(JobTree(_detached(MAC))))
+    assert 107 not in work_set(r.probe(JobTree(_detached(MAC))))
+    r.cpu.readings[107] = (1.0, 4.0)
+    assert 107 in work_set(r.probe(JobTree(_detached(MAC))))
+    gone = {pid: row for pid, row in _detached(MAC).items() if pid not in (107, 108)}
+    r.probe(JobTree(gone))
+    assert r.work_history.departed("p", JobTree(_detached(MAC)).snapshot()) == []
+
+
 @pytest.mark.parametrize("command", [
     "/opt/homebrew/bin/gpg-agent --homedir /Users/u/.gnupg --use-standard-socket --daemon",
     "/opt/homebrew/libexec/keyboxd --homedir /Users/u/.gnupg --daemon",
@@ -628,7 +642,7 @@ def test_a_pane_kept_for_the_same_work_is_recorded_once(monkeypatch) -> None:
     for _ in range(3):
         assert asyncio.run(ar.panes_with_live_work(["busy"])) == {"busy"}
     assert len(recorded) == 1
-    tree.rows = {**MAC, 109: (106, "node other.js")}
+    tree.rows = {**MAC, 109: (106, "python3 other.py")}
     asyncio.run(ar.panes_with_live_work(["busy"]))
     assert len(recorded) == 2
     # Released, then held again: news again.
@@ -637,3 +651,28 @@ def test_a_pane_kept_for_the_same_work_is_recorded_once(monkeypatch) -> None:
     tree.rows = MAC
     asyncio.run(ar.panes_with_live_work(["busy"]))
     assert len(recorded) == 3
+
+
+def test_work_whose_pids_keep_changing_is_recorded_once(monkeypatch) -> None:
+    """Review S5: make -j8 or vitest workers start new pids every round; the
+    same programs are the same work."""
+    from agent_team_backend import app, error_ledger, osplat
+
+    def build(first: int) -> dict[int, tuple[int, str]]:
+        rows = {pid: row for pid, row in MAC.items() if pid < 106}
+        rows[106] = (101, "/bin/zsh -c make -j8")
+        rows[107] = (106, "make -j8")
+        rows.update({first + n: (107, f"cc -c src/f{first + n}.c") for n in range(8)})
+        return rows
+
+    tree = FakeTree(build(1000))
+    monkeypatch.setattr(osplat, "process_tree", tree)
+    monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"busy": 100}))
+    monkeypatch.setattr(ar, "_DEFERRED_LOGGED", {})
+    recorded: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: recorded.append((a, kw)))
+
+    for first in (1000, 2000, 3000):
+        tree.rows = build(first)
+        assert asyncio.run(ar.panes_with_live_work(["busy"])) == {"busy"}
+    assert len(recorded) == 1

@@ -95,3 +95,18 @@ def test_the_job_is_read_and_closed_under_the_jobs_lock(kernel, monkeypatch: pyt
     assert tree.job_members(300) == [300, 310]
     _windows._release_job(300, 7)
     assert fake.locked == [True, True]
+
+
+@pytest.mark.parametrize("close", [
+    lambda tree: tree.release_contained(300, 7),
+    lambda tree: tree.end_contained(300, 7),
+    lambda tree: tree.end_contained(300),
+], ids=["release_contained", "end_contained-own-job", "end_contained-entry"])
+def test_contained_jobs_are_closed_under_the_jobs_lock(kernel, monkeypatch: pytest.MonkeyPatch, close) -> None:
+    """Review N3: as `_release_job`, so `job_members` never reads a closed and
+    reused handle."""
+    fake = kernel([])
+    monkeypatch.setitem(_windows._jobs, 300, (7, "1.5"))
+    close(_windows.WindowsProcessTree())
+    assert fake.locked == [True]
+    assert 300 not in _windows._jobs

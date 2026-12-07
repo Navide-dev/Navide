@@ -414,13 +414,13 @@ def probe(
         if job_members is not None:
             alive += [pid for pid in job_members(root) or [] if pid not in in_tree and pid in snap]
     if pane_key and work_history is not None:
-        def gone_quiet_or_daemon(pid: int) -> bool:
-            return is_daemon(command_of(pid) or "") or history.idle(pid, cpu_of)
-
-        departed = [
+        # Quiet this round is not gone: work outside the tree stays known for
+        # as long as it lives, and holds the pane again whenever it uses CPU.
+        known = [
             pid for pid in work_history.departed(pane_key, snap)
-            if pid not in in_tree and not gone_quiet_or_daemon(pid)
+            if pid not in in_tree and not is_daemon(command_of(pid) or "")
         ]
+        departed = [pid for pid in known if not history.idle(pid, cpu_of)]
         for pid in list(departed):
             departed += [
                 p for p in walk_descendants(children, pid)
@@ -432,7 +432,7 @@ def probe(
         # that left the tree and went quiet from one still running.
         for pid in work:
             history.idle(pid, cpu_of)
-        work_history.remember(pane_key, work, snap)
+        work_history.remember(pane_key, work + known, snap)
     work = list(dict.fromkeys(work))
     alive = list(dict.fromkeys(alive))
     return {

@@ -248,9 +248,11 @@ def live_cli_count() -> int:
     )
 
 
-#: Pane id -> the work last written to the ledger as deferred for it. A round
-#: runs every few seconds under pressure; the same pane kept for the same work
-#: is written once, not every round (it filled the ledger in hours).
+#: Pane id -> the work last written to the ledger as deferred for it, as its
+#: sorted program names. A round runs every few seconds under pressure; the
+#: same pane kept for the same work is written once, not every round (it
+#: filled the ledger in hours). Programs, not pids: ``make -j8`` or test
+#: workers start new pids every round and are still the same work.
 _DEFERRED_LOGGED: dict[str, str] = {}
 
 
@@ -278,12 +280,13 @@ async def panes_with_live_work(pane_ids: list[str], windows: Mapping[str, str] |
             _DEFERRED_LOGGED.pop(pane_id, None)
             continue
         held.add(pane_id)
-        running = reclaim_guard.describe(found["work"], found["work_count"])
-        if _DEFERRED_LOGGED.get(pane_id) != running:
-            _DEFERRED_LOGGED[pane_id] = running
+        programs = " ".join(sorted({reclaim_guard.program_of(p["command"]) for p in found["work"]}))
+        if _DEFERRED_LOGGED.get(pane_id) != programs:
+            _DEFERRED_LOGGED[pane_id] = programs
             error_ledger.record(
                 "backend", "warn", "reclaim.deferred",
-                "memory-auto-reclaim: kept for the next round — still running: " + running,
+                "memory-auto-reclaim: kept for the next round — still running: "
+                + reclaim_guard.describe(found["work"], found["work_count"]),
                 pane_id=pane_id,
                 **({"window": windows[pane_id]} if windows and windows.get(pane_id) else {}),
             )
