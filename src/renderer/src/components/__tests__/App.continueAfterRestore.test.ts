@@ -132,6 +132,42 @@ describe('the flag lifecycle', () => {
   })
 })
 
+describe('a pane a relaunch resumed after its turn was cut off', () => {
+  // The backend replays a recent transcript's tail when it starts, and the dead
+  // turn's records have no turn end: stamped as live they held the pane
+  // mid-turn, so Continue (here and in the Formatted view) sent nothing.
+  const start = appSource.indexOf("ev.event_type === 'agent_active'")
+  const activeBranch = appSource.slice(start, appSource.indexOf('\n  }\n', start))
+
+  it('does not stamp the turn clock with a record written before the resume', () => {
+    expect(activeBranch).toContain('isReplayedBeforeResume(ev.timestamp,')
+    expect(activeBranch).toMatch(/if \(!replayed && ev\.notification_type !== 'idle_prompt'/)
+  })
+
+  it('keeps Continue on offer through the replay', () => {
+    expect(activeBranch).toMatch(/if \(!replayed && activePane\?\.resumeContinueAvailable\) activePane\.resumeContinueAvailable = false/)
+  })
+
+  it('is marked only when a fresh CLI resumed it, never on a live reattach', () => {
+    // A reattached CLI never stopped: its turn may still be running.
+    const body = fn('performRealizeRestoredPane')
+    expect(body).toMatch(/if \(revived && placeholder\.interruptedAtLaunch && !opts\?\.liveReattach\)/)
+  })
+
+  it('dates the resume from before the CLI started, so its own records count', () => {
+    const body = fn('performRealizeRestoredPane')
+    const before = body.indexOf('const resumeStartedAt = Date.now()')
+    expect(before).toBeGreaterThan(-1)
+    expect(before).toBeLessThan(body.indexOf('await spawnRestoredPane('))
+    expect(body).toContain('relaunchInterrupted = { resumedAt: resumeStartedAt, continued: false }')
+  })
+
+  it('closes a replay that landed before the mark was set', () => {
+    const body = fn('performRealizeRestoredPane')
+    expect(body).toContain('paneTurnCompleteAt.set(newId, Math.max(paneTurnCompleteAt.get(newId) ?? 0, paneLastActiveAt.get(newId) ?? 0))')
+  })
+})
+
 describe('the pane wiring', () => {
   it('passes the flag down and handles the click', () => {
     expect(appSource).toContain(':continue-available="p.resumeContinueAvailable"')

@@ -101,7 +101,7 @@ import { createMessageLogPersistence } from './composables/useMessageLogPersiste
 import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason } from './lib/agentMessaging'
 import {
   evaluateTurnSpawns,
@@ -16786,6 +16786,7 @@ async function performRealizeRestoredPane(
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     const wasMinimized = minimizedPanes.value.has(paneId)
     const wasMuted = isPaneMuted(paneId)
+    const resumeStartedAt = Date.now()
     const restored = await spawnRestoredPane({
       saved,
       workspacePath: batch.workspacePath,
@@ -16827,7 +16828,13 @@ async function performRealizeRestoredPane(
     if (isResume) {
       const revived = panes.value.find((p) => p.id === newId)
       if (revived) revived.resumeContinueAvailable = true
-      if (revived && placeholder.interruptedAtLaunch) revived.relaunchInterrupted = { resumedAt: Date.now(), continued: false }
+      // A fresh CLI resumed a turn the last quit cut off (a live reattach never
+      // stopped, so its turn may still run). A replay that landed before this
+      // mark is closed as the dead turn it is.
+      if (revived && placeholder.interruptedAtLaunch && !opts?.liveReattach) {
+        revived.relaunchInterrupted = { resumedAt: resumeStartedAt, continued: false }
+        paneTurnCompleteAt.set(newId, Math.max(paneTurnCompleteAt.get(newId) ?? 0, paneLastActiveAt.get(newId) ?? 0))
+      }
       // The turn that owed the parent a report was cut off by the relaunch; the
       // resumed conversation still owes it, and settleSpawnReport clears it on
       // the first turn that ends.
@@ -19529,12 +19536,17 @@ backend.on('agent.activity', (raw) => {
       }
     }
   } else if (ev.event_type === 'agent_active') {
+    // A relaunch resumed this pane after its turn was cut off, and the backend
+    // replays the transcript's recent tail: the dead turn's records have no
+    // turn end, so stamped as live they held the pane mid-turn and Continue
+    // sent nothing. Written before the resume, they are history.
+    const replayed = isReplayedBeforeResume(ev.timestamp, panes.value.find((p) => p.id === ev.pane_id)?.relaunchInterrupted?.resumedAt)
     // idle_prompt fires about a minute after EVERY finished turn: the pane is
     // waiting, not working. Stamping the clocks with it made isTurnInFlight
     // read a finished pane as mid-turn and hold its queued messages. A tool
     // result (async hook) can land after Stop for the same effect, and only
     // releases a permission hold below.
-    if (ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)) {
+    if (!replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)) {
       // First activity after the last turn end = this turn's start. The quota
       // failover's settle needs it: a turn that began under the old account and
       // finished under the new one is the old account's work.
@@ -19558,7 +19570,7 @@ backend.on('agent.activity', (raw) => {
     // The pane is working again, so it is no longer parked where a restore left
     // it — retire the continue affordance even if the user never clicked it.
     const activePane = panes.value.find((p) => p.id === ev.pane_id)
-    if (activePane?.resumeContinueAvailable) activePane.resumeContinueAvailable = false
+    if (!replayed && activePane?.resumeContinueAvailable) activePane.resumeContinueAvailable = false
     // Tool use is the sharpest "this turn did work" signal there is, and its
     // absence is what a CLI parked on a background agent looks like: it talks,
     // it never touches a tool. Counted per armed turn by the loop watcher.
