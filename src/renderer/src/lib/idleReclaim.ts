@@ -12,6 +12,8 @@
  * snapshot so every "no" is testable on its own: the reasons are the interesting
  * part, not the yes.
  */
+import { boxHoldsUserDraft, MIN_DRAFT_CHARS } from './claudeComposer'
+import { normalizeForMatch } from './injectEcho'
 
 /** Everything the decision reads, flattened out of App.vue's pane state. */
 export interface ReclaimCandidate {
@@ -39,7 +41,9 @@ export interface ReclaimCandidate {
    *  idle after seconds without output, so a long, quiet turn — one tool call,
    *  a pane too small to repaint — looked idle and was reclaimed mid-turn. */
   turnInFlight: boolean
-  /** Typed but unsent text. It lives only in the CLI's input line. */
+  /** Typed but unsent text. It lives only in the CLI's input line. Built from
+   *  reclaimDraftHeld, not the delivery gate's hasDraft alone: that one stops
+   *  counting a minute after the last key, long before any sweep acts. */
   hasDraft: boolean
   /** Newest of (agent output, user keystroke). 0 when neither ever happened. */
   lastTouchedAt: number
@@ -142,6 +146,25 @@ export function reclaimBlockedBy(
   if (!pane.lastTouchedAt) return 'never-touched'
   if (now - pane.lastTouchedAt < thresholdMs) return 'too-recent'
   return null
+}
+
+/** Whether a pane still holds a line the user typed and has not sent, for the
+ *  has-draft guard.
+ *
+ *  `draft` is what the pane tracked the user typing (useTerminal's draftText,
+ *  which does not expire); `box` is Claude Code's input box as the screen shows
+ *  it, or null when there is none to read (another CLI, or no box located).
+ *
+ *  The delivery gate's hasDraft cannot be used here: it expires a minute after
+ *  the last key, and the sweep acts only 15+ minutes after it, so by the time a
+ *  pane was old enough it never held. Not expiring needs a check against what
+ *  is really there, or a bare `1`/`y` answering a menu — consumed on the key,
+ *  never cleared from the tracker — would keep the pane forever: a tracked line
+ *  shorter than a real one is no draft, and where the box can be read the
+ *  draft must still be in it. */
+export function reclaimDraftHeld(draft: string, box: string | null): boolean {
+  if (normalizeForMatch(draft).length < MIN_DRAFT_CHARS) return false
+  return box === null || boxHoldsUserDraft(box, draft)
 }
 
 /** Whether this pane is the one in front of the user.

@@ -36,7 +36,7 @@ const MAX_BOX_ROWS = 60
 
 /** Tracked keystrokes shorter than this are a menu answer (`1`, `y`), not a
  *  line someone is writing — the draft tracker's own SINGLE_KEY_ANSWER_MAX. */
-const MIN_DRAFT_CHARS = 3
+export const MIN_DRAFT_CHARS = 3
 
 /** Chars of the tracked draft looked for in the box (the tracker keeps the
  *  last 100; the box wraps and re-indents them). */

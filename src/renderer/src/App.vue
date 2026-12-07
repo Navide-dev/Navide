@@ -181,7 +181,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -23268,13 +23268,22 @@ function reclaimCandidate(pane: ActivePane): ReclaimCandidate {
     hasRef: !!ref,
     displayStatus: (ref?.displayStatus as unknown as string) ?? '',
     turnInFlight: paneQuietTurnInFlight(pane),
-    hasDraft: !!(ref?.hasDraft as unknown as boolean),
+    hasDraft: !!(ref?.hasDraft as unknown as boolean) || paneDraftHeldForReclaim(pane),
     lastTouchedAt: Math.max(activity, key),
     managerRouting: paneHeldByStageRouter(pane.id),
     globalManagerRouting: globalRouterHandle !== null && pane.id === globalManagerPaneId(),
     stageWatched: watchers.has(pane.id),
     hasQueuedMessages: messaging.queuedCountFor(pane.id) > 0,
   }
+}
+
+/** Unsent text the user typed, however long ago (lib/idleReclaim.ts
+ *  reclaimDraftHeld). The screen is read only when a draft was tracked. */
+function paneDraftHeldForReclaim(pane: ActivePane): boolean {
+  const draft = (paneRefs[pane.id]?.draftText as (() => string) | undefined)?.() ?? ''
+  if (!draft.trim()) return false
+  const box = paneScreenAgentKey(pane) === 'claude' ? claudeComposerText(paneVisibleScreen(pane.id)) : null
+  return reclaimDraftHeld(draft, box)
 }
 
 /** Whether a stage router is scraping this pane's buffer.

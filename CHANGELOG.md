@@ -38,6 +38,7 @@ All notable released changes to Navide will be documented in this file. The form
   - Other work the agent left running, such as a download, a build or an `ssh` session, keeps the pane from being reclaimed only while it is really working: it uses the processor or moves data. A dev server or file watcher that sits idle no longer keeps the pane open. On Linux, network traffic counts too, so an `ssh` session waiting on its connection is no longer mistaken for idle.
   - After the computer wakes from sleep, a pane is judged by what its work does now, not by readings taken before the sleep.
   - Windows: reclaiming or closing one pane can no longer end the processes of another pane.
+  - A pane with text typed in its input box but not sent is no longer reclaimed, however long ago the text was typed. Before, the protection stopped a minute after the last key, so the timed reclaim and "reclaim now" could take a pane together with its unsent text.
 - Finished panes no longer show as working:
   - When the computer is busy and several panes print at once, a pane whose turn has ended no longer goes back to RUNNING while the end of its output is still arriving, so it can be reclaimed and given its next message.
   - A background pane whose last lines were still on their way when the turn ended no longer shows as working for another 10 seconds.
