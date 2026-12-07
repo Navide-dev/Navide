@@ -45,7 +45,8 @@ Work can also leave the tree (0-2-54_155c0b n17 ①): a job started with
 ``nohup`` or ``setsid`` is reparented away, and Windows, which never reparents,
 shows a process whose parent exited with ppid 0. Work a previous probe of the
 pane found below the CLI that is still alive (same pid and start time) and
-still using CPU is still work, with everything below it. Being outside the
+still using at least ``ACTIVE_CPU_SHARE`` of a core is still work, with
+everything below it. Being outside the
 tree is not enough on its own: a Windows job has no breakaway, so every daemon
 a tool starts stays in it, and a build server or a credential agent idles
 there for hours. Known daemons (``DAEMON_PROGRAMS``, ``_DAEMON_MARKERS``) never
@@ -112,6 +113,13 @@ IdleShell = Callable[[int], bool]
 #: Seconds two CPU readings must be apart before an unchanged reading means
 #: idle: a loop between two iterations is not caught in a narrow window.
 MIN_SAMPLE_GAP_S = 5.0
+#: Share of one core work outside the tree must use, between two readings at
+#: least MIN_SAMPLE_GAP_S apart, to hold the pane. A dev server, watcher or
+#: esbuild service left running wakes on timers and polls: about 0.1-0.5% of a
+#: core while nothing changes. A build, a test run, a download or a recording
+#: uses tens of percent. 1% sits well above the first and far below the
+#: second. Work in the tree keeps the stricter rule (any CPU at all).
+ACTIVE_CPU_SHARE = 0.01
 
 
 def read_cpu(pid: int) -> tuple[float, float] | None:
@@ -149,6 +157,26 @@ class ShellCpuHistory:
                 self._seen[(pid, created)] = (cpu, now)
                 return False
             return now - prev[1] >= MIN_SAMPLE_GAP_S
+
+    def active(self, pid: int, cpu_of: CpuOf, share: float = ACTIVE_CPU_SHARE) -> bool:
+        """True when ``pid`` used at least ``share`` of a core since a reading
+        at least ``MIN_SAMPLE_GAP_S`` old; a reading too recent to tell, an
+        unreadable one or a first sighting: True (work)."""
+        reading = cpu_of(pid)
+        if reading is None:
+            return True
+        created, cpu = reading
+        now = self._clock()
+        with self._lock:
+            prev = self._seen.get((pid, created))
+            if prev is None:
+                self._seen[(pid, created)] = (cpu, now)
+                return True
+            elapsed = now - prev[1]
+            if elapsed < MIN_SAMPLE_GAP_S:
+                return True
+            self._seen[(pid, created)] = (cpu, now)
+            return (cpu - prev[0]) / elapsed >= share
 
     def forget_missing(self, live_pids: Any) -> None:
         """Drop readings of processes no longer in the table."""
@@ -385,7 +413,8 @@ def probe(
     lists a root's job (``job_members``, Windows), members the walk did not
     reach are listed as alive. With ``pane_key``, ``work_history`` keeps this
     round's work for the next, which counts any of it still alive outside the
-    tree and still using CPU, known daemons left out."""
+    tree and still using at least ``ACTIVE_CPU_SHARE`` of a core, known
+    daemons left out."""
     history = history or HISTORY
     tree = process_tree or osplat.process_tree
     if snap is None:
@@ -420,7 +449,7 @@ def probe(
             pid for pid in work_history.departed(pane_key, snap)
             if pid not in in_tree and not is_daemon(command_of(pid) or "")
         ]
-        departed = [pid for pid in known if not history.idle(pid, cpu_of)]
+        departed = [pid for pid in known if history.active(pid, cpu_of)]
         for pid in list(departed):
             departed += [
                 p for p in walk_descendants(children, pid)

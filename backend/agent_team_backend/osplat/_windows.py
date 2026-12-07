@@ -458,17 +458,19 @@ def _job_pids(job: int) -> list[int]:
 
 
 def _terminate_job(pid: int) -> bool:
+    # All of it under the lock: a handle released and reused for another
+    # pane's job between the lookup and the call would end that pane's tree.
     with _jobs_lock:
         entry = _jobs.get(pid)
-    if entry is None:
-        return False
-    job, start = entry
-    # A pid whose identity no longer matches (or never could be read) is not
-    # the process this job was made for: leave the job alone and let the
-    # caller walk the table for whatever runs under that pid now.
-    if not start or process_tree.start_time(pid) != start:
-        return False
-    return bool(_kernel32().TerminateJobObject(job, _TERMINATE_EXIT_CODE))
+        if entry is None:
+            return False
+        job, start = entry
+        # A pid whose identity no longer matches (or never could be read) is
+        # not the process this job was made for: leave the job alone and let
+        # the caller walk the table for whatever runs under that pid now.
+        if not start or process_tree.start_time(pid) != start:
+            return False
+        return bool(_kernel32().TerminateJobObject(job, _TERMINATE_EXIT_CODE))
 
 
 # ---------------------------------------------------------------------------

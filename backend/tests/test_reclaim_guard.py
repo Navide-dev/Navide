@@ -577,6 +577,38 @@ def test_work_outside_the_tree_that_goes_quiet_and_busy_again_is_kept_again() ->
     assert r.work_history.departed("p", JobTree(_detached(MAC)).snapshot()) == []
 
 
+def test_a_timer_ticking_outside_the_tree_does_not_hold_the_pane() -> None:
+    """Review S7: a nohup dev server or esbuild service wakes on a timer and
+    uses a little CPU every round, far below a running job."""
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)})
+    r.probe(JobTree(MAC))
+    for n in range(1, 5):
+        r.cpu.readings[107] = (1.0, 0.2 * n)  # 0.2 s a minute: 0.33% of a core
+        assert 107 not in work_set(r.probe(JobTree(_detached(MAC))))
+
+
+def test_a_build_running_outside_the_tree_holds_the_pane() -> None:
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)})
+    r.probe(JobTree(MAC))
+    for n in range(1, 5):
+        r.cpu.readings[107] = (1.0, 30.0 * n)  # half a core
+        assert 107 in work_set(r.probe(JobTree(_detached(MAC))))
+
+
+def test_a_tree_shell_using_a_little_cpu_still_holds_the_pane() -> None:
+    """In the tree the old rule stands: any CPU since the last reading is work."""
+    rows, root, shell = IDLE_SHELL["linux"]
+    cpu = FakeCpu({shell: (50.0, 0.0)})
+    clock = FakeClock()
+    history = rg.ShellCpuHistory(clock=clock)
+    counts = []
+    for n in range(3):
+        cpu.readings[shell] = (50.0, 0.01 * n)
+        counts.append(rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)["work_count"])
+        clock.now += 60
+    assert counts == [1, 1, 1]
+
+
 @pytest.mark.parametrize("command", [
     "/opt/homebrew/bin/gpg-agent --homedir /Users/u/.gnupg --use-standard-socket --daemon",
     "/opt/homebrew/libexec/keyboxd --homedir /Users/u/.gnupg --daemon",
@@ -675,4 +707,24 @@ def test_work_whose_pids_keep_changing_is_recorded_once(monkeypatch) -> None:
     for first in (1000, 2000, 3000):
         tree.rows = build(first)
         assert asyncio.run(ar.panes_with_live_work(["busy"])) == {"busy"}
+    assert len(recorded) == 1
+
+
+def test_the_same_programs_running_other_work_are_not_written_again(monkeypatch) -> None:
+    """By design (review S5): the deferred entry is keyed on program names, so
+    a pane that moves from one node script to another, or from one test file to
+    the next, is not written again. The entry says the pane is held and by what
+    kind of work; following each script is the pids' job, not the ledger's."""
+    from agent_team_backend import app, error_ledger, osplat
+
+    tree = FakeTree(MAC)
+    monkeypatch.setattr(osplat, "process_tree", tree)
+    monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"busy": 100}))
+    monkeypatch.setattr(ar, "_DEFERRED_LOGGED", {})
+    recorded: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: recorded.append((a, kw)))
+
+    asyncio.run(ar.panes_with_live_work(["busy"]))
+    tree.rows = {**MAC, 107: (106, "node other.js")}
+    asyncio.run(ar.panes_with_live_work(["busy"]))
     assert len(recorded) == 1

@@ -39,6 +39,10 @@ class FakeKernel32:
             buf.ProcessIdList[i] = pid
         return True
 
+    def TerminateJobObject(self, job, code) -> bool:  # noqa: N802
+        self.locked.append(_windows._jobs_lock.locked())
+        return True
+
     def CloseHandle(self, handle) -> bool:  # noqa: N802
         self.locked.append(_windows._jobs_lock.locked())
         return True
@@ -110,3 +114,19 @@ def test_contained_jobs_are_closed_under_the_jobs_lock(kernel, monkeypatch: pyte
     close(_windows.WindowsProcessTree())
     assert fake.locked == [True]
     assert 300 not in _windows._jobs
+
+
+def test_a_job_is_terminated_under_the_jobs_lock(kernel, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review S8: a handle released and reused for another pane's job between
+    the lookup and the call would end that pane's whole tree."""
+    fake = kernel([])
+    monkeypatch.setitem(_windows._jobs, 300, (7, "1.5"))
+    checked: list[bool] = []
+
+    def start_time(pid: int) -> str:
+        checked.append(_windows._jobs_lock.locked())
+        return "1.5"
+
+    monkeypatch.setattr(_windows.process_tree, "start_time", start_time)
+    assert _windows._terminate_job(300) is True
+    assert checked == [True] and fake.locked == [True]
