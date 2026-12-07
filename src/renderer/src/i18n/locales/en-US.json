@@ -435,6 +435,7 @@
     "loop-paused-title": "Message loop paused",
     "loop-paused-body": "{a} and {b} kept sending each other the same messages. Repeats between them are held for {minutes} min.",
     "reason-pane-closed": "The target pane closed before delivery",
+    "reason-pane-exited": "The target pane's CLI has exited — reopen that pane, then resend",
     "reason-dropped": "Dropped from the log before it could be delivered",
     "reason-inject-failed": "Injection failed — the target CLI never echoed the message",
     "reason-inject-timeout": "Delivery timed out — Navide's backend did not answer in time, even after retries",

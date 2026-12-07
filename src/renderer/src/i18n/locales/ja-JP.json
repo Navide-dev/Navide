@@ -435,6 +435,7 @@
     "loop-paused-title": "メッセージのループを一時停止しました",
     "loop-paused-body": "{a} と {b} が同じメッセージを送り合い続けました。両者間の繰り返しの内容は {minutes} 分間保留します。",
     "reason-pane-closed": "配信前に送信先のペインが閉じられました",
+    "reason-pane-exited": "送信先のペインの CLI は終了しています。ペインを開き直してから再送してください",
     "reason-dropped": "配信前にログから削除されました",
     "reason-inject-failed": "入力の挿入に失敗しました。送信先の CLI がメッセージを表示しませんでした",
     "reason-inject-timeout": "配信がタイムアウトしました。再試行しても Navide のバックエンドが時間内に応答しませんでした",

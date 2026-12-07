@@ -435,6 +435,7 @@
     "loop-paused-title": "Loop de mensagens pausado",
     "loop-paused-body": "{a} e {b} ficaram trocando as mesmas mensagens. Repetições entre eles ficam retidas por {minutes} min.",
     "reason-pane-closed": "O pane de destino foi fechado antes da entrega",
+    "reason-pane-exited": "A CLI do pane de destino foi encerrada — reabra esse pane e envie de novo",
     "reason-dropped": "Removida do registro antes de poder ser entregue",
     "reason-inject-failed": "Falha na injeção – a CLI de destino nunca exibiu a mensagem",
     "reason-inject-timeout": "Tempo de entrega esgotado – o backend do Navide não respondeu a tempo, mesmo após novas tentativas",

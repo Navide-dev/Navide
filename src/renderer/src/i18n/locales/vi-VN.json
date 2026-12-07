@@ -435,6 +435,7 @@
     "loop-paused-title": "Đã tạm dừng vòng lặp tin nhắn",
     "loop-paused-body": "{a} và {b} cứ gửi cho nhau cùng một tin nhắn. Nội dung lặp lại giữa hai bên bị giữ {minutes} phút.",
     "reason-pane-closed": "Pane đích đã đóng trước khi gửi tới",
+    "reason-pane-exited": "CLI của pane đích đã thoát — hãy mở lại pane đó rồi gửi lại",
     "reason-dropped": "Bị loại khỏi nhật ký trước khi kịp gửi",
     "reason-inject-failed": "Không chèn được — CLI đích không bao giờ hiển thị lại tin nhắn",
     "reason-inject-timeout": "Hết thời gian gửi — backend của Navide không phản hồi kịp, kể cả sau khi thử lại",

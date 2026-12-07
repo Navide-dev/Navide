@@ -263,6 +263,12 @@ export interface MessagingDeps {
    *  be derived from the same gate as isPaneIdle so the log cannot claim a
    *  reason the gate does not actually apply. Absent → a generic 'busy'. */
   idleHoldKey?: (paneId: string) => string | null
+  /** True when the pane's CLI has ended and the pane is left on screen
+   *  (exited). Nothing will be typed into it again until someone rebuilds it,
+   *  which moves the queue first (handOverQueue), so what is queued for it
+   *  fails as 'pane-exited' and each sender is told. A restore placeholder is
+   *  not exited: its queue waits for it to be opened. */
+  paneExited?: (paneId: string) => boolean
   /** Why the head message must not be typed into this pane at all, checked
    *  once the gate is open (so it sees the pane as it will be typed into), or
    *  null. A refusal fails the message instead of holding it — waiting would
@@ -429,6 +435,9 @@ export function isBroadcastTarget(to: string): boolean {
   return t === 'all' || t === '*'
 }
 
+/** Verdict for a message whose target pane's CLI has exited. See
+ *  failExitedPaneQueues(). */
+const PANE_EXITED_REASON: MessageReason = { key: 'pane-exited' }
 /** Reason written onto rows that were still in flight when the window died. */
 const HYDRATE_LOST_REASON: MessageReason = { key: 'window-reloaded' }
 /** Verdict reported back for a message the sender withdrew. Travels the same
@@ -1552,6 +1561,7 @@ function pump(): void {
   // After the pause check, not before: while delivery is paused everything is
   // held on purpose, and the notice itself would be stuck in the same queue.
   expireStaleTerminalMessages(now)
+  failExitedPaneQueues()
   notifyStaleHolds(now)
   for (const paneId of queues.keys()) void pumpPane(paneId)
 }
@@ -1568,6 +1578,23 @@ function expireStaleTerminalMessages(now: number): void {
       q.splice(q.indexOf(id), 1)
       failMessage(id, TERMINAL_STALE_REASON)
       ackInbound(id, false, TERMINAL_STALE_REASON)
+    }
+  }
+}
+
+/** Fail what is queued for a pane whose CLI has exited — see
+ *  MessagingDeps.paneExited. Only queued rows: a head already being typed or
+ *  reserved by a reader finishes on its own path. */
+function failExitedPaneQueues(): void {
+  if (!deps?.paneExited) return
+  for (const [paneId, q] of queues) {
+    if (!deps.paneExited(paneId)) continue
+    for (const id of [...q]) {
+      const m = findMessage(id)
+      if (!m || m.status !== 'queued' || isReadReserved(id)) continue
+      q.splice(q.indexOf(id), 1)
+      failMessage(id, PANE_EXITED_REASON)
+      ackInbound(id, false, PANE_EXITED_REASON)
     }
   }
 }
@@ -1990,8 +2017,9 @@ function releaseReservation(msg: AgentMessage): void {
  * Only the reservations this pane actually holds are settled, so a stale or
  * confused settle cannot consume somebody else's mail.
  */
-function settleIncomingRead(paneId: string, uids: string[], ok: boolean): void {
-  if (!deps) return
+function settleIncomingRead(paneId: string, uids: string[], ok: boolean): string[] {
+  const settled: string[] = []
+  if (!deps) return settled
   for (const uid of uids) {
     const msg = findByUid(uid)
     if (!msg) continue
@@ -2003,10 +2031,12 @@ function settleIncomingRead(paneId: string, uids: string[], ok: boolean): void {
     if (ok && unqueue(msg.id)) {
       readReserved.delete(msg.id)
       markRead(msg)
+      settled.push(uid)
       continue
     }
     releaseReservation(msg)
   }
+  return settled
 }
 
 /**

@@ -435,6 +435,7 @@
     "loop-paused-title": "Nachrichtenschleife pausiert",
     "loop-paused-body": "{a} und {b} haben sich immer wieder dieselben Nachrichten geschickt. Wiederholungen zwischen ihnen werden {minutes} Min. zurückgehalten.",
     "reason-pane-closed": "Der Zielbereich wurde vor der Zustellung geschlossen",
+    "reason-pane-exited": "Die CLI im Zielbereich wurde beendet – öffne den Bereich erneut und sende dann noch einmal",
     "reason-dropped": "Aus dem Protokoll entfernt, bevor sie zugestellt werden konnte",
     "reason-inject-failed": "Einspeisen fehlgeschlagen – die Ziel-CLI hat die Nachricht nie angezeigt",
     "reason-inject-timeout": "Zustellung abgelaufen – das Navide-Backend hat auch nach Wiederholungen nicht rechtzeitig geantwortet",

@@ -4819,6 +4819,13 @@ onMounted(() => {
       : deliverAgentMessage(paneId, text, shouldAbort),
     isPaneIdle: (paneId: string) => deliveryHoldKey(paneId) === null,
     idleHoldKey: deliveryHoldKey,
+    // The CLI ended and the pane stays on screen: nothing queued for it would
+    // ever go in, so the queue fails and each sender is told.
+    paneExited: (paneId) => {
+      if (acp.owns(paneId) || !panes.value.find((p) => p.id === paneId)?.realized) return false
+      const status = paneRefs[paneId]?.displayStatus as string | undefined
+      return status === 'exited' || status === 'error'
+    },
     refuseDelivery: (paneId, envelope) => {
       const target = panes.value.find((p) => p.id === paneId)
       // Only the user types into a CLI sign-in pane: whatever addressed it (an
@@ -13116,13 +13123,18 @@ registerCommand('ui.pane.create', async (args) => {
   }
   return paneId
 })
-// These actions key on the pane id and reject a pane name, which is the only
-// handle a caller reading the messaging roster starts with — so saying what is
-// missing is not enough, the message has to say where the id comes from.
+// The missing-id refusal of ui.messaging.readIncoming, ui.messaging.settleRead
+// and ui.groupPeers (the ui.pane.* actions use missingPaneIdMessage). Those
+// three key on the pane id and reject a pane name, which is the only handle a
+// caller reading the messaging roster starts with — so saying what is missing
+// is not enough, the message has to say where the id comes from.
 const PANE_ID_HINT = 'a pane id, not a pane name: cli_list_targets reports it as pane_id, and ui_snapshot lists panes[].id'
 registerCommand('ui.pane.close', async (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
   if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.close', args))
+  // An unknown id used to run onKill and answer ok, so the caller believed it
+  // had closed something.
+  if (!panes.value.some((p) => p.id === paneId)) throw unknownPaneIdError('ui.pane.close', paneId)
   // Gathered BEFORE the kill, because none of it is knowable afterwards.
   // Creating a pane hands back advisories; closing one used to answer nothing
   // at all, so an agent could end another's turn, drop the messages queued for
@@ -13216,7 +13228,7 @@ registerCommand('ui.pane.place', async (args) => {
   const a = (args as { paneId?: string; runGroupId?: string; spawnedBy?: string } | undefined) ?? {}
   if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.place', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
-  if (!pane) throw new Error(`ui.pane.place: pane "${a.paneId}" not found`)
+  if (!pane) throw unknownPaneIdError('ui.pane.place', a.paneId)
   if (a.runGroupId === undefined && a.spawnedBy === undefined) {
     throw new Error('ui.pane.place: pass runGroupId and/or spawnedBy — nothing to change')
   }
@@ -13263,7 +13275,7 @@ registerCommand('ui.pane.rename', async (args) => {
   const a = (args as { paneId?: string; name?: string } | undefined) ?? {}
   if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.rename', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
-  if (!pane) throw new Error(`ui.pane.rename: pane "${a.paneId}" not found`)
+  if (!pane) throw unknownPaneIdError('ui.pane.rename', a.paneId)
   const oldName = messaging.nameOf(pane.id)
   if (oldName === null) {
     throw Object.assign(new Error('ui.pane.rename: only CLI panes can be renamed'), { code: 'not-cli-pane' })
@@ -13299,7 +13311,7 @@ registerCommand('ui.pane.open', async (args) => {
   const { paneId, requireResume } = (args as { paneId?: string; requireResume?: boolean } | undefined) ?? {}
   if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.open', args))
   const pane = panes.value.find((p) => p.id === paneId)
-  if (!pane) throw new Error(`unknown pane ${paneId}`)
+  if (!pane) throw unknownPaneIdError('ui.pane.open', paneId)
   const required = requireResume === true
   if (pane.realized) {
     // A live reattach (window reopened, CLI kept running) can be mid-realize here: answered
@@ -13323,7 +13335,7 @@ registerCommand('ui.pane.interrupt', async (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
   if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.interrupt', args))
   const pane = panes.value.find((p) => p.id === paneId)
-  if (!pane) throw new Error(`ui.pane.interrupt: pane "${paneId}" not found`)
+  if (!pane) throw unknownPaneIdError('ui.pane.interrupt', paneId)
   // Read BEFORE the interrupt: it changes the very status being reported, so
   // asking afterwards answers a different question than the caller asked.
   const ref = paneRefs[paneId]
@@ -13346,7 +13358,7 @@ registerCommand('ui.pane.interrupt', async (args) => {
 registerCommand('ui.pane.reconnectMcp', async (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
   if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.reconnectMcp', args))
-  if (!panes.value.some((p) => p.id === paneId)) throw new Error(`ui.pane.reconnectMcp: pane "${paneId}" not found`)
+  if (!panes.value.some((p) => p.id === paneId)) throw unknownPaneIdError('ui.pane.reconnectMcp', paneId)
   return reconnectPaneMcpInPlace(paneId)
 })
 // cli_set_model: switch a running pane's model. claude through its /model
@@ -13359,7 +13371,7 @@ registerCommand('ui.pane.setModel', async (args) => {
   const a = (args ?? {}) as { paneId?: string; model?: string; effort?: string }
   if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.setModel', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
-  if (!pane) throw new Error(`ui.pane.setModel: pane "${a.paneId}" not found`)
+  if (!pane) throw unknownPaneIdError('ui.pane.setModel', a.paneId)
   const model = (a.model ?? '').trim()
   const effort = (a.effort ?? '').trim()
   const refuse = (error_code: string, error: string, extra: Record<string, unknown> = {}) =>
@@ -13422,7 +13434,7 @@ registerCommand('ui.messaging.readIncoming', (args) => {
   const paneId = a.paneId
   if (!paneId) throw new Error(`ui.messaging.readIncoming requires ${PANE_ID_HINT}`)
   const pane = panes.value.find((p) => p.id === paneId)
-  if (!pane) throw new Error(`ui.messaging.readIncoming: pane "${paneId}" not found`)
+  if (!pane) throw unknownPaneIdError('ui.messaging.readIncoming', paneId)
   const me = pane.messagingName as string | undefined
   if (!me) throw new Error(`ui.messaging.readIncoming: pane "${paneId}" has no messaging name`)
 
@@ -13474,18 +13486,20 @@ registerCommand('ui.messaging.settleRead', (args) => {
   const a = (args ?? {}) as { paneId?: string; uids?: string[]; ok?: boolean }
   const paneId = a.paneId
   if (!paneId) throw new Error(`ui.messaging.settleRead requires ${PANE_ID_HINT}`)
+  if (!panes.value.some((p) => p.id === paneId)) throw unknownPaneIdError('ui.messaging.settleRead', paneId)
   const uids = (a.uids ?? []).filter(Boolean)
   // ok:false is the caller telling us the text never arrived; the reservation
-  // is released and the message goes back to its place in the queue.
-  messaging.settleIncomingRead(paneId, uids, a.ok !== false)
-  return { settled: a.ok === false ? [] : uids }
+  // is released and the message goes back to its place in the queue. Only
+  // uids this pane had reserved are settled, and only those are answered.
+  const settled = messaging.settleIncomingRead(paneId, uids, a.ok !== false)
+  return { settled }
 })
 
 registerCommand('ui.groupPeers', (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
   if (!paneId) throw new Error(`ui.groupPeers requires ${PANE_ID_HINT}`)
   const sender = panes.value.find((p) => p.id === paneId)
-  if (!sender) throw new Error(`ui.groupPeers: pane "${paneId}" not found`)
+  if (!sender) throw unknownPaneIdError('ui.groupPeers', paneId)
   // Group membership is UI state the backend never learns (agent_msg.register
   // carries no group), so a group-scoped broadcast has to ask the window that
   // owns the sender. Unassigned panes share the synthetic 'manual' group, so
@@ -13502,7 +13516,7 @@ registerCommand('ui.pane.getStatus', (args) => {
   const paneId = (args as { paneId?: string } | undefined)?.paneId
   if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.getStatus', args))
   const pane = panes.value.find((p) => p.id === paneId)
-  if (!pane) throw new Error(`ui.pane.getStatus: pane "${paneId}" not found`)
+  if (!pane) throw unknownPaneIdError('ui.pane.getStatus', paneId)
   const ref = paneRefs[paneId]
   const status = buildPaneStatusReply(
     pane,
@@ -13531,7 +13545,7 @@ registerCommand('ui.pane.sendKeys', async (args) => {
   const a = (args ?? {}) as { paneId?: string; answer?: PaneAnswer; expected?: { prompt: string; options: string[] } }
   if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.sendKeys', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
-  if (!pane) throw new Error(`ui.pane.sendKeys: pane "${a.paneId}" not found`)
+  if (!pane) throw unknownPaneIdError('ui.pane.sendKeys', a.paneId)
   const ref = paneRefs[a.paneId]
   if (!pane.realized || !ref?.sessionId || !a.answer) return { ok: false, sent: false, error: 'pane is not ready' }
   if (pane.isLogin) return { ok: false, sent: false, error: SIGN_IN_PANE_INPUT_REFUSAL, error_code: 'login-pane-input-refused' }

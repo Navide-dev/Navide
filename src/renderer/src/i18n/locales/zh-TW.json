@@ -435,6 +435,7 @@
     "loop-paused-title": "訊息迴圈已暫停",
     "loop-paused-body": "{a} 和 {b} 一直互傳相同的訊息，兩者之間重複的內容暫停 {minutes} 分鐘。",
     "reason-pane-closed": "目標分格在投遞前已關閉",
+    "reason-pane-exited": "目標分格的 CLI 已結束，請重新開啟該分格後再傳送",
     "reason-dropped": "訊息在投遞前已從記錄中移除",
     "reason-inject-failed": "注入失敗 — 目標 CLI 沒有回應這則訊息",
     "reason-inject-timeout": "送達逾時 — Navide 後端多次重試仍未及時回應",
