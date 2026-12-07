@@ -560,6 +560,10 @@ interface UseTerminalOptions {
    *  named after (a same-named program from someone else). Reported rather
    *  than shown here, like onClipboardFailure: the pane owns i18n and toasts. */
   onUnofficialCli?: () => void
+  /** The backend dropped `bytes` of this pane's output before the window took
+   *  it (a stuck or cancelled send, or its buffer overflowing). Reported rather
+   *  than shown here, like onClipboardFailure: the pane owns i18n and toasts. */
+  onOutputLost?: (bytes: number) => void
   /** The words for a startup that failed (the CLI is not installed, the
    *  system was too busy to check, the CLI died right after spawn), keyed by
    *  the backend's `reason`. Undefined keeps the backend's message. The pane
@@ -887,6 +891,20 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // turn_complete), fed in by App.vue. Lets claude/copilot drop to idle
   // immediately instead of waiting out IDLE_CONFIRM_MS.
   const turnCompleteAt = ref<number>(0)
+  // The finished turn's tail: output the backend still held for this pane when
+  // it reported the turn end (turn_complete's output_backlog_bytes). Under load
+  // the turn's last diff can reach the window seconds after its turn end, and
+  // read as fresh output it re-latched RUNNING for as long as it trickled in.
+  // Counted down as frames arrive; the chunks it covers are cleaned without
+  // touching the badge. The fuse bounds a count that never fully arrives (the
+  // backend dropped part of it), so it cannot mute a later turn for long.
+  const TURN_TAIL_FUSE_MS = 120_000
+  let _turnTailBytes = 0
+  let _turnTailUntil = 0
+  // Tail chunks queued in the output → clean pipeline, oldest first. The
+  // pipeline is FIFO and empty right after markTurnComplete, so the first this
+  // many chunks flushPendingClean takes are tail.
+  let _tailChunksQueued = 0
   // Authoritative "parked on the user" signal, fed in by App.vue from Claude's
   // Notification hook. Unlike turn_complete this is NOT a turn boundary: the
   // agent is mid-task, waiting on a permission prompt (or sitting at an empty
@@ -1199,7 +1217,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // chunk that arrived inside one CLEAN_COALESCE_MS window. The raw-activity
   // clock is NOT touched here: it is bumped per chunk in _flushPendingOutput,
   // so liveness never waits on the coalescing timer.
-  function appendClean(chunk: string): void {
+  function appendClean(chunk: string, turnTail = false): void {
     const cleaned = dropTuiNoise(stripAnsi(dropNoiseRows(chunk)))
     if (!cleaned) return
     // A focus/resize repaint re-emits content already on screen; after noise
@@ -1220,7 +1238,9 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // expired against it.
     const now = Date.now()
     const inScrollGrace = now - lastScrollAt.value < SCROLL_GRACE_MS
-    if (!inScrollGrace) {
+    // The ended turn's own late output (see _turnTailBytes): kept, but it is
+    // not activity that could make the pane read as busy again.
+    if (!inScrollGrace && !turnTail) {
       const sinceLastClean = now - lastCleanBurstAt.value
       // Silence past the confirm window ends the run: drop the latch so the next
       // burst has to re-earn RUNNING rather than resuming it on a single byte.
@@ -1264,7 +1284,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    *  quiet window, so they arrive a few seconds late; the rest read the
    *  boundary from a record — opencode a `step-finish` reason, antigravity a
    *  completed step that carries a reply. */
-  function markTurnComplete(): void {
+  function markTurnComplete(outputBacklogBytes = 0): void {
     // turn_complete is a synchronous chain (App.vue agent.activity → here →
     // judgeTurnText → onStageSlotCompleted → cleanBuffer read): the turn's
     // last chunk usually lands inside the coalesce window, so settle it now.
@@ -1276,6 +1296,11 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     _flushPendingOutput(true)
     flushPendingClean()
     turnCompleteAt.value = Date.now()
+    // Both queues are empty now, so every byte from here up to the backlog is
+    // the turn's own output the backend had not sent yet.
+    _tailChunksQueued = 0
+    _turnTailBytes = Math.max(0, outputBacklogBytes)
+    _turnTailUntil = turnCompleteAt.value + TURN_TAIL_FUSE_MS
     runningLatched.value = false
     // The turn ended inside the evidence window: the interrupt took (Codex's
     // turn_aborted). After it, a turn end is the un-interrupted turn finishing.
@@ -1285,6 +1310,19 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     awaitingInputAt.value = 0
     boxOnScreen.value = false
     releaseNeedsInputHold()
+  }
+
+  /** How the pane's output sits relative to its last turn end, for the
+   *  not-idle reclaim refusal: how long after the turn end the latest output
+   *  arrived (null when none came after it, or no turn ended yet), and how old
+   *  that latest output is (null when there was none). */
+  function turnEndOutputStats(): { outputAfterTurnEndMs: number | null; lastCleanAgeMs: number | null } {
+    const last = lastCleanBurstAt.value
+    const turnEnd = turnCompleteAt.value
+    return {
+      outputAfterTurnEndMs: turnEnd > 0 && last > turnEnd ? last - turnEnd : null,
+      lastCleanAgeMs: last > 0 ? Date.now() - last : null,
+    }
   }
 
   /** The CLI is parked on the user. Two callers, both in App.vue: Claude's
@@ -1479,6 +1517,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   let inputDisposer: { dispose(): void } | null = null
   let outputUnsub: (() => void) | null = null
   let exitUnsub: (() => void) | null = null
+  let outputLostUnsub: (() => void) | null = null
   let firstOutputSeen = false
   // Pending terminal output coalescing. The focused pane flushes immediately
   // on arrival — keystroke echo must not wait for a frame (worst for IME
@@ -1538,10 +1577,14 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     const chunks = _pendingClean
     if (!chunks.length) return
     _pendingClean = []
+    const tailChunks = Math.min(_tailChunksQueued, chunks.length)
+    _tailChunksQueued -= tailChunks
     // Feed the ONE streaming decoder chunk by chunk so a multi-byte character
     // split across chunks still decodes correctly, then clean the joined text
     // once — an escape sequence split across chunks is stripped whole here.
-    appendClean(chunks.map(_chunkText).join(''))
+    // A batch is the turn's tail only when all of it is: one byte of new
+    // output in it is enough to count as activity.
+    appendClean(chunks.map(_chunkText).join(''), tailChunks === chunks.length)
   }
 
   function _flushPendingOutput(immediateClean = false): void {
@@ -2757,6 +2800,14 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         }
       }
       _pendingOutput.push(payload.data)
+      if (_turnTailBytes > 0) {
+        if (Date.now() > _turnTailUntil) {
+          _turnTailBytes = 0
+        } else {
+          _turnTailBytes = Math.max(0, _turnTailBytes - payload.data.length)
+          _tailChunksQueued++
+        }
+      }
       if (_ownsTerminalFocus) {
         // The user is typing in this pane — render the echo now.
         _flushPendingOutput()
@@ -2764,6 +2815,11 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         _outputTimer = setTimeout(() => _flushPendingOutput(true), _coalesceMs())
       }
     })
+
+    outputLostUnsub = terminalPort.onOutputLost?.((payload) => {
+      if (payload.terminal_session_id !== sessionId.value) return
+      opts?.onOutputLost?.(payload.bytes)
+    }) ?? null
 
     exitUnsub = terminalPort.onExit((payload) => {
       if (payload.terminal_session_id !== sessionId.value) return
@@ -3416,6 +3472,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     stopHeldForUser.value = false
     runningLatched.value = false
     turnCompleteAt.value = 0
+    _turnTailBytes = 0
+    _tailChunksQueued = 0
     // A rebuild/respawn out of AWAITING must not carry the old session's
     // prompt into the new one: the composable outlives the PTY, so a stale
     // timestamp here would show the fresh pane as parked on a question that
@@ -3818,6 +3876,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     outputUnsub = null
     exitUnsub?.()
     exitUnsub = null
+    outputLostUnsub?.()
+    outputLostUnsub = null
     // Flush any coalesced output that hadn't been written yet. The snapshot is
     // read straight off xterm's buffer at teardown, so there is no separate
     // buffer to keep in step here; the exit handler sets snapshotDiscarded when
@@ -3943,6 +4003,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     isBracketedPasteActive,
     terminalSize,
     markTurnComplete,
+    turnEndOutputStats,
     markNeedsInput,
     clearNeedsInput,
     markBoxOnScreen,

@@ -169,6 +169,7 @@ export function createMockBackend(initialStatus: BackendStatus = 'connected') {
     }),
     onOutput: (callback) => rawBackend.on('terminal.output', callback as unknown as (payload: unknown) => void),
     onExit: (callback) => rawBackend.on('terminal.exit', callback as unknown as (payload: unknown) => void),
+    onOutputLost: (callback) => rawBackend.on('terminal.output_lost', callback as unknown as (payload: unknown) => void),
     listFiles: (workspacePath, query, maxResults) => request('fs.list_files', {
       workspace_path: workspacePath,
       query,

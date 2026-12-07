@@ -325,6 +325,31 @@ describe('awaitEcho', () => {
     await expect(run).resolves.toEqual({ outcome: 'resend' })
   })
 
+  // 0.2.55 B6: a CLI in a turn may not repaint at all (Claude Code on a short
+  // Windows pane), so a silent round then says nothing about whether the bytes
+  // were read. Those rounds neither count toward the cap nor hold the message.
+  it('does not count a silent round while the pane is in a turn', async () => {
+    let polls = 0
+    const h = harness({ maxSilentRounds: 2, inTurn: () => polls <= 50 })
+    const run = awaitEcho({ ...h.deps, sleep: async (ms) => { polls++; await h.deps.sleep(ms) } })
+    await expect(run).resolves.toEqual({ outcome: 'silent' })
+    // Ten in-turn rounds waited out, then the two counted ones.
+    expect(h.clock()).toBeGreaterThanOrEqual(12_000)
+    expect(h.onHold.mock.calls).toEqual([[true], [false]])
+  })
+
+  it('is ready on an echo that arrives after a quiet turn', async () => {
+    let polls = 0
+    const h = harness({
+      maxSilentRounds: 2,
+      inTurn: () => polls <= 40,
+      echoed: () => (polls >= 45 ? 'tail' : null),
+    })
+    const run = awaitEcho({ ...h.deps, sleep: async (ms) => { polls++; await h.deps.sleep(ms) } })
+    await expect(run).resolves.toEqual({ outcome: 'ready', echo: 'tail' })
+    expect(h.onHold).not.toHaveBeenCalled()
+  })
+
   it('aborts when told to and releases the hold', async () => {
     let polls = 0
     const h = harness({ maxSilentRounds: null, aborted: () => polls >= 7 })

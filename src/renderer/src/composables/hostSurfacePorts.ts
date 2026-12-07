@@ -89,6 +89,8 @@ export function createHostTerminalDockPort(backend: HostBackend): TerminalDockPo
       backend.on('terminal.output' as never, (payload) => callback(payload as TerminalOutputEvent)),
     onExit: (callback: (payload: TerminalExitEvent) => void) =>
       backend.on('terminal.exit' as never, (payload) => callback(payload as TerminalExitEvent)),
+    onOutputLost: (callback: (payload: { terminal_session_id: string; bytes: number }) => void) =>
+      backend.on('terminal.output_lost' as never, (payload) => callback(payload as { terminal_session_id: string; bytes: number })),
     onCreateProgress: (callback: (payload: TerminalCreateProgressEvent) => void) =>
       backend.on('terminal.create.progress' as never, (payload) => callback(payload as TerminalCreateProgressEvent)),
     listFiles: (workspacePath, query, maxResults) => send<TerminalFileListResult>('fs.list_files_flat', {

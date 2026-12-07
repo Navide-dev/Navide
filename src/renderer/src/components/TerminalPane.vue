@@ -351,6 +351,17 @@ function onClipboardFailure(reason: ClipboardFailureReason, chars: number): void
   )
 }
 
+// Several drops in a row are one problem to the person reading the pane.
+const OUTPUT_LOST_TOAST_GAP_MS = 10_000
+let lastOutputLostToastAt = 0
+
+function onOutputLost(): void {
+  const now = Date.now()
+  if (now - lastOutputLostToastAt < OUTPUT_LOST_TOAST_GAP_MS) return
+  lastOutputLostToastAt = now
+  notifyToast(i18n.global.t('pane.terminal.output-lost', { pane: props.title }), { type: 'info' })
+}
+
 function onOpenFileFailure(filepath: string): void {
   notifyToast(i18n.global.t('pane.terminal.open-file-failed', { file: filepath }), { type: 'error' })
 }
@@ -396,6 +407,7 @@ const terminal = useTerminal(props.paneId, props.terminalPort, {
   onClipboardFailure,
   onOpenFileFailure,
   onUnofficialCli,
+  onOutputLost,
   describeStartupFailure,
   onPtyLostWhileDisconnected: () => emit('pty-lost'),
   // A remote pane's key is 'remote'; its PTY carries the TUI of the CLI run
@@ -992,6 +1004,7 @@ defineExpose({
   // dictation types its text through it.
   insertText: terminal.insertText,
   markTurnComplete: terminal.markTurnComplete,
+  turnEndOutputStats: terminal.turnEndOutputStats,
   markNeedsInput: terminal.markNeedsInput,
   clearNeedsInput: terminal.clearNeedsInput,
   markBoxOnScreen: terminal.markBoxOnScreen,

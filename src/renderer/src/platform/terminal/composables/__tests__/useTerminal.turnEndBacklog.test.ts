@@ -181,4 +181,59 @@ describe('useTerminal — output processed after turn_complete', () => {
     await vi.advanceTimersByTimeAsync(9_000)
     expect(result.displayStatus.value).toBe('idle')
   })
+
+  // 0.2.55 B5 fix C: the backend reports, on turn_complete, how many bytes of
+  // the pane's output it still held. Those bytes are the finished turn's tail.
+  it('output the backend still held at the turn end does not re-latch RUNNING; output past it does', async () => {
+    const { mock, result } = await spawnedTerminal(true)
+    await runTurn(mock)
+    const tail = Array.from({ length: 30 }, (_, i) => `+ held diff ${i}: ${'x'.repeat(40)}\r\n`)
+    const held = tail.reduce((n, line) => n + enc.encode(line).length, 0)
+    result.markTurnComplete(held)
+    const seen: string[] = []
+    for (const line of tail) {
+      await vi.advanceTimersByTimeAsync(1_000)
+      emit(mock, line)
+      await vi.advanceTimersByTimeAsync(10)
+      seen.push(result.displayStatus.value)
+    }
+    expect(new Set(seen)).toEqual(new Set(['idle']))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(result.cleanBuffer.value).toContain('held diff 29')
+    expect(result.displayStatus.value).toBe('idle')
+    // Output beyond what was held is new work and earns RUNNING as usual.
+    for (let i = 0; i < 8; i++) {
+      await vi.advanceTimersByTimeAsync(500)
+      emit(mock, `new turn line ${i}\r\n`)
+    }
+    await vi.advanceTimersByTimeAsync(10)
+    expect(result.displayStatus.value).toBe('running')
+  })
+
+  it('a held count that never fully arrives stops applying after the fuse', async () => {
+    const { mock, result } = await spawnedTerminal(true)
+    await runTurn(mock)
+    result.markTurnComplete(10_000_000)
+    await vi.advanceTimersByTimeAsync(121_000)
+    for (let i = 0; i < 8; i++) {
+      emit(mock, `after the fuse ${i}\r\n`)
+      await vi.advanceTimersByTimeAsync(500)
+    }
+    expect(result.displayStatus.value).toBe('running')
+  })
+
+  it('reports how late output came after the turn end and how old the last output is', async () => {
+    const { mock, result } = await spawnedTerminal(true)
+    expect(result.turnEndOutputStats()).toEqual({ outputAfterTurnEndMs: null, lastCleanAgeMs: null })
+    await runTurn(mock)
+    result.markTurnComplete()
+    await vi.advanceTimersByTimeAsync(2_000)
+    emit(mock, 'late line\r\n')
+    await vi.advanceTimersByTimeAsync(3_000)
+    const stats = result.turnEndOutputStats()
+    expect(stats.outputAfterTurnEndMs).toBeGreaterThanOrEqual(2_000)
+    expect(stats.outputAfterTurnEndMs).toBeLessThan(2_200)
+    expect(stats.lastCleanAgeMs).toBeGreaterThanOrEqual(2_800)
+    expect(stats.lastCleanAgeMs).toBeLessThan(3_100)
+  })
 })

@@ -208,6 +208,12 @@ export interface EchoWatchDeps<E> {
   /** An unbounded watch's floor before painting rounds can give up; defaults
    *  to {@link MESSAGE_UNECHOED_GRACE_MS}. */
   unechoedGraceMs?: number
+  /** Whether the CLI is in a turn it reported starting and has not reported
+   *  ending. Claude Code on a short Windows pane barely repaints during a
+   *  turn, so a silent round then says nothing about the bytes: it neither
+   *  counts toward `maxSilentRounds` nor holds the message. The turn's end is
+   *  what lets the count resume, so a capped watch stays bounded. */
+  inTurn?: () => boolean
   pollMs?: number
 }
 
@@ -253,6 +259,7 @@ export async function awaitEcho<E>(deps: EchoWatchDeps<E>): Promise<EchoWatchRes
         ) return { outcome: 'unechoed' }
         continue
       }
+      if (deps.inTurn?.()) continue
       silentRounds++
       if (deps.maxSilentRounds !== null && silentRounds >= deps.maxSilentRounds) {
         return { outcome: 'silent' }
