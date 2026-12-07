@@ -37,6 +37,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -822,6 +823,21 @@ def quiet_spinner_tips(command: Any, *, config_dir: Path, cwd: str) -> Any:
     except Exception as err:  # noqa: BLE001 — a spawn is never broken over this
         log.warning("claude spinner tips left on for this pane: %s", err)
     return command
+
+
+def remote_quiet_tips(argv: list[str]) -> list[str]:
+    """``argv``, a claude started on another host or in a container, with
+    spinner tips off unless the user's own settings there name them: the
+    same three files as :func:`user_sets_spinner_tips`, checked by ``sh``
+    where they live. The setting rides as content; nothing is written there."""
+    quiet = json.dumps({SPINNER_TIPS_KEY: False}, separators=(",", ":"))
+    check = (
+        'd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; '
+        f"grep -qs {shlex.quote(json.dumps(SPINNER_TIPS_KEY))} "
+        '"$d/settings.json" .claude/settings.json .claude/settings.local.json '
+        f'&& exec "$@"; exec "$@" {SETTINGS_FLAG} {shlex.quote(quiet)}'
+    )
+    return ["sh", "-c", check, "sh", *argv]
 
 
 def _replace_in_command(command: Any, old: str, new: str) -> Any:
