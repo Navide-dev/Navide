@@ -798,6 +798,8 @@
       },
       "input": {
         "placeholder": "Message the CLI — Enter sends, ⇧↩ adds a line",
+        "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, ⇧↩ adds a line",
+        "placeholder-commands": "Message the CLI — / for commands, Enter sends, ⇧↩ adds a line",
         "label": "Input to the CLI",
         "closed": "This pane's CLI has exited; there is nothing to type into."
       },

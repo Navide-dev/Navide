@@ -253,3 +253,35 @@ describe('RichComposer', () => {
     expect(bridge.drop).toHaveBeenCalledWith(e)
   })
 })
+
+describe('RichComposer placeholder', () => {
+  const placeholder = () => input().getAttribute('placeholder') ?? ''
+
+  it('names @ for files and / for commands when the CLI takes both', () => {
+    for (const agent of ['claude', 'codex', 'qwen', 'copilot', 'cursor', 'opencode', 'droid']) {
+      composer(fakeBridge({ agent }).bridge)
+      expect(placeholder()).toBe(i18n.global.t('pane.rich.input.placeholder-files-commands'))
+      wrapper!.unmount()
+    }
+    wrapper = undefined
+    expect(i18n.global.t('pane.rich.input.placeholder-files-commands')).toMatch(/@.*\//)
+  })
+
+  it('names only / for a CLI without @ file references', () => {
+    composer(fakeBridge({ agent: 'aider' }).bridge)
+    expect(placeholder()).toBe(i18n.global.t('pane.rich.input.placeholder-commands'))
+    expect(placeholder()).toContain('/')
+    expect(placeholder()).not.toContain('@')
+  })
+
+  it('names neither for a CLI whose syntax is not known', () => {
+    composer(fakeBridge({ agent: 'goose' }).bridge)
+    expect(placeholder()).toBe(i18n.global.t('pane.rich.input.placeholder'))
+    expect(placeholder()).not.toContain('@')
+  })
+
+  it('says the CLI has ended once it has', () => {
+    composer(fakeBridge({ agent: 'claude', status: 'exited' }).bridge)
+    expect(placeholder()).toBe(i18n.global.t('pane.rich.input.closed'))
+  })
+})

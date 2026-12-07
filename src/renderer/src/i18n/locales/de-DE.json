@@ -798,6 +798,8 @@
       },
       "input": {
         "placeholder": "Nachricht an die CLI – Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "placeholder-files-commands": "Nachricht an die CLI – {'@'} für Dateien, / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "placeholder-commands": "Nachricht an die CLI – / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
         "label": "Eingabe für die CLI",
         "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
       },

@@ -798,6 +798,8 @@
       },
       "input": {
         "placeholder": "CLI へのメッセージ：Enter で送信、⇧↩ で改行",
+        "placeholder-files-commands": "CLI へのメッセージ：{'@'} でファイル参照、/ でコマンド、Enter で送信、⇧↩ で改行",
+        "placeholder-commands": "CLI へのメッセージ：/ でコマンド、Enter で送信、⇧↩ で改行",
         "label": "CLI への入力",
         "closed": "このペインの CLI は終了しているため、入力できません。"
       },

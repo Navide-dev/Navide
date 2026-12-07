@@ -798,6 +798,8 @@
       },
       "input": {
         "placeholder": "Nhập cho CLI: Enter để gửi, ⇧↩ để xuống dòng",
+        "placeholder-files-commands": "Nhập cho CLI: {'@'} để chọn tệp, / để gọi lệnh, Enter để gửi, ⇧↩ để xuống dòng",
+        "placeholder-commands": "Nhập cho CLI: / để gọi lệnh, Enter để gửi, ⇧↩ để xuống dòng",
         "label": "Nhập cho CLI",
         "closed": "CLI của ô này đã thoát; không thể nhập."
       },

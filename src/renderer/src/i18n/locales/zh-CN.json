@@ -798,6 +798,8 @@
       },
       "input": {
         "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
+        "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，⇧↩ 换行",
+        "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，⇧↩ 换行",
         "label": "给 CLI 的输入",
         "closed": "这个窗格的 CLI 已结束，无法输入。"
       },

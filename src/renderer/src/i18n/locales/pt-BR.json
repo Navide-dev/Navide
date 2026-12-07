@@ -798,6 +798,8 @@
       },
       "input": {
         "placeholder": "Mensagem para a CLI: Enter envia, ⇧↩ adiciona uma linha",
+        "placeholder-files-commands": "Mensagem para a CLI: {'@'} para arquivos, / para comandos, Enter envia, ⇧↩ adiciona uma linha",
+        "placeholder-commands": "Mensagem para a CLI: / para comandos, Enter envia, ⇧↩ adiciona uma linha",
         "label": "Entrada para a CLI",
         "closed": "A CLI deste painel foi encerrada; não é possível digitar."
       },
