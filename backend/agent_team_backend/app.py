@@ -110,6 +110,7 @@ from .stages_store import StagesStore
 from .db import DB_FILENAME, Database, WorkspaceDatabases
 from .dev_time_store import DevTimeStore
 from .store_migrations import run_startup_migrations, version_change
+from .send_priority import PriorityLock
 from .terminals import TerminalService, output_frame_session_id
 from .tokens_store import TokensStore
 from .cost_ledger import CostLedger
@@ -842,8 +843,10 @@ class Session:
         # Handlers run as concurrent tasks and the PTY output pump writes too;
         # the websockets protocol forbids concurrent writes on one connection
         # (its drain assertion trips and wedges the socket permanently), so
-        # every outbound frame must go through send_json() below.
-        self._send_lock = asyncio.Lock()
+        # every outbound frame must go through send_json() below.  Two levels
+        # (see send_priority): a JSON reply or event goes out ahead of queued
+        # output frames instead of waiting behind one per streaming pane.
+        self._send_lock = PriorityLock()
         # Token attribution now happens via log_readers (background log scan),
         # NOT via PTY output. The TerminalService is app-level (PTYs outlive this
         # connection); output routes back through _active_emit → the attached
@@ -921,12 +924,19 @@ class Session:
         Never raises on a dead peer: the first send failure marks the session
         dead and removes it from _SESSIONS; subsequent calls are silent no-ops.
         Callers must not crash just because the client went away.
+
+        Goes out ahead of queued terminal-output frames, except a message
+        about a terminal session (payload.terminal_session_id: terminal.exit
+        and everything else the PTY output sink sends), which keeps its place
+        in line after that session's output.
         """
         if self.dead:
             return
+        payload = data.get("payload")
+        priority = not (isinstance(payload, dict) and payload.get("terminal_session_id"))
         started = time.monotonic()
         try:
-            async with self._send_lock:
+            async with self._send_lock.hold(priority=priority):
                 acquired = time.monotonic()
                 # Re-check under the lock: on disconnect, a swarm of producers
                 # (broadcast + PTY output pump) can all pass the pre-lock guard
@@ -968,7 +978,7 @@ class Session:
         started = time.monotonic()
         try:
             async with asyncio.timeout(SEND_BYTES_TIMEOUT_S):
-                async with self._send_lock:
+                async with self._send_lock.hold(priority=False):
                     acquired = time.monotonic()
                     # Re-check under the lock — same disconnect swarm as send_json.
                     if self.dead:
