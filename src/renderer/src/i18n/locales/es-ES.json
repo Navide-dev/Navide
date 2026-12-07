@@ -12718,7 +12718,7 @@
       "confirmTitle": "Antes de ejecutar desatendido",
       "skips": "El agente omite las solicitudes de permiso. Nadie confirma sus llamadas a herramientas.",
       "external": "Trabaja con contenido externo, y ese contenido puede intentar dirigirlo.",
-      "scripts": "Guard solo detiene los comandos que reconoce. No puede detener a un agente que escribe un script y luego lo ejecuta.",
+      "scripts": "Guard no rechaza al momento un comando que califica como crítico. El comando espera una aprobación que nadie da, así que no se ejecuta, y la ejecución se detiene tras la espera de este disparador (30 minutos de forma predeterminada). Los comandos que Guard no reconoce pasan, incluido un script que el agente escribe y luego ejecuta.",
       "hook": "Si el hook de Guard no puede responder, la llamada se rechaza. Si el propio proceso del hook muere o se cuelga, la llamada pasa.",
       "tick": "Entiendo que el agente trabaja sin confirmación con contenido externo."
     },

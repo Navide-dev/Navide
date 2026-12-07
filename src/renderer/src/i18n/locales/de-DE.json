@@ -12718,7 +12718,7 @@
       "confirmTitle": "Bevor du unbeaufsichtigt ausführst",
       "skips": "Der Agent überspringt Berechtigungsabfragen. Niemand bestätigt seine Tool-Aufrufe.",
       "external": "Er arbeitet mit externen Inhalten, und diese können versuchen, ihn zu steuern.",
-      "scripts": "Guard stoppt nur Befehle, die es erkennt. Es kann keinen Agenten stoppen, der ein Skript schreibt und dann ausführt.",
+      "scripts": "Guard lehnt einen Befehl, den es als kritisch einstuft, nicht sofort ab. Der Befehl wartet auf eine Freigabe, die niemand erteilt, wird also nicht ausgeführt, und der Lauf stoppt nach der Wartezeit dieses Triggers (standardmäßig 30 Minuten). Befehle, die Guard nicht erkennt, gehen durch, auch ein Skript, das der Agent schreibt und dann ausführt.",
       "hook": "Kann Guards Hook nicht antworten, wird der Aufruf abgelehnt. Wird der Hook-Prozess selbst beendet oder hängt er, geht der Aufruf durch.",
       "tick": "Ich verstehe, dass der Agent ohne Bestätigung mit externen Inhalten arbeitet."
     },
