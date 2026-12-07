@@ -139,6 +139,11 @@ describe('App wiring', () => {
     expect(body).toContain('onQueueHandOver: (fromId, toId) => revivalHolds.transfer(fromId, toId)')
   })
 
+  it('a rebuild gives the hold back to the old pane when its spawn fails', () => {
+    const body = fn('async function rebuildPaneViaResume(')
+    expect(body).toContain('const newId = await spawnKeepingHold(revivalHolds, queueHold, paneId, () => spawnPane({')
+  })
+
   for (const [wave, work] of [
     ['async function flushPtyLostResumes(', 'await heldThrough(revival, () => runWithConcurrency(plan.resume'],
     ['async function advanceRestoreSession(', '} catch (err) {\n    // Its retries would never run to release the hold.\n    revival.release()\n    throw err'],

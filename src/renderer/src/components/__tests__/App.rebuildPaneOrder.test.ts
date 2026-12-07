@@ -6,6 +6,7 @@ import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
 import { loginPaneRestartable } from '../../lib/loginPaneLifecycle'
+import { createRevivalHolds, spawnKeepingHold } from '../../lib/paneRevival'
 import { createOrderSwapTracker } from '../../lib/paneReorderScope'
 
 // A rebuild swaps a pane's runtime id: spawnPane puts the replacement in the
@@ -59,6 +60,8 @@ function harness() {
     accountFollow: { has: () => false, remove: vi.fn(), add: vi.fn() },
     messagingHoldKey: () => null,
     messaging: { handOverQueue: vi.fn(), unregisterPane: vi.fn() },
+    revivalHolds: createRevivalHolds(),
+    spawnKeepingHold,
     onKill: vi.fn(async () => {}),
     spawnPane: vi.fn(async (opts: { replacePaneId: string }) => {
       const idx = panes.value.findIndex((p) => p.id === opts.replacePaneId)

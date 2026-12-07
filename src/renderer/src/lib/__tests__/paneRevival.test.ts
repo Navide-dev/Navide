@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRevivalHolds, heldThrough, paneQueueEnded } from '../paneRevival'
+import { createRevivalHolds, heldThrough, paneQueueEnded, spawnKeepingHold } from '../paneRevival'
 
 describe('createRevivalHolds', () => {
   it('holds pane ids until the hold is released', () => {
@@ -82,5 +82,44 @@ describe('paneQueueEnded', () => {
     for (const status of ['idle', 'running', 'starting', 'stopped', 'awaiting', undefined]) {
       expect(paneQueueEnded({ ...base, status })).toBe(false)
     }
+  })
+})
+
+// rebuildPaneViaResume parks the pane's queue — and with it the revival hold —
+// under rebuild-hold:<id> across the kill, and the replacement's hand-over
+// moves both to the new id. A spawn that comes back empty or throws leaves the
+// old pane in the list for the next retry, so the hold has to come back to it.
+describe('spawnKeepingHold', () => {
+  function parked(): ReturnType<typeof createRevivalHolds> {
+    const holds = createRevivalHolds()
+    holds.hold(['p2'])
+    holds.transfer('p2', 'rebuild-hold:p2')
+    return holds
+  }
+
+  it('leaves the hold on the replacement when the spawn succeeds', async () => {
+    const holds = parked()
+    const id = await spawnKeepingHold(holds, 'rebuild-hold:p2', 'p2', async () => {
+      holds.transfer('rebuild-hold:p2', 'p2b')
+      return 'p2b'
+    })
+    expect(id).toBe('p2b')
+    expect(holds.has('p2b')).toBe(true)
+    expect(holds.has('p2')).toBe(false)
+  })
+
+  it('gives the hold back to the old pane when the spawn returns null', async () => {
+    const holds = parked()
+    expect(await spawnKeepingHold(holds, 'rebuild-hold:p2', 'p2', async () => null)).toBeNull()
+    expect(holds.has('p2')).toBe(true)
+    expect(holds.has('rebuild-hold:p2')).toBe(false)
+  })
+
+  it('gives the hold back to the old pane when the spawn throws, and rethrows', async () => {
+    const holds = parked()
+    await expect(spawnKeepingHold(holds, 'rebuild-hold:p2', 'p2', async () => { throw new Error('no spec') }))
+      .rejects.toThrow('no spec')
+    expect(holds.has('p2')).toBe(true)
+    expect(holds.has('rebuild-hold:p2')).toBe(false)
   })
 })
