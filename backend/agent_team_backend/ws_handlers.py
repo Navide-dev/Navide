@@ -11673,6 +11673,10 @@ async def terminal_reattach(session: "Session", msg_id: str, msg_type: str, payl
     # How long each survivor has been silent, so the reloaded window's idle
     # reclaim can date the pane instead of reading it as never touched.
     # Relative milliseconds: the clock is monotonic, the window's is wall time.
+    # The age differs by platform across a sleep: time.monotonic() does not
+    # count sleep on macOS or Linux, while Windows' QPC does. A pane silent
+    # through a sleep therefore reads younger on macOS and Linux, which only
+    # delays its reclaim, never brings it forward.
     last_output_at = session.terminals._last_output_at  # noqa: SLF001
     now = time.monotonic()
     response_payload["output_idle_ms"] = {
