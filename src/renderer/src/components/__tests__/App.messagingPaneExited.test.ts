@@ -139,9 +139,11 @@ describe('App wiring', () => {
     expect(body).toContain('onQueueHandOver: (fromId, toId) => revivalHolds.transfer(fromId, toId)')
   })
 
-  it('a rebuild gives the hold back to the old pane when its spawn fails', () => {
+  it('a rebuild gives the queue and the hold back to the old pane when its spawn fails', () => {
     const body = fn('async function rebuildPaneViaResume(')
-    expect(body).toContain('const newId = await spawnKeepingHold(revivalHolds, queueHold, paneId, () => spawnPane({')
+    expect(body).toContain('const newId = await spawnOrHandBack((from, to) => messaging.handOverQueue(from, to), queueHold, paneId, () => spawnPane({')
+    // The parked queue goes back to the old pane rather than failing as pane-closed.
+    expect(body).not.toContain('messaging.unregisterPane(queueHold)')
   })
 
   for (const [wave, work] of [

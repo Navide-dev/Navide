@@ -103,19 +103,20 @@ describe('messaging identity across a switch restart', () => {
     expect(park).toBeGreaterThan(0)
     expect(park).toBeLessThan(rebuild.indexOf('await onKill(paneId'))
     expect(rebuild).toContain('if (newId) messaging.handOverQueue(queueHold, newId)')
-    expect(rebuild).toContain('else messaging.unregisterPane(queueHold)')
+    // A spawn that fails hands the parked queue back to the old pane (spawnOrHandBack).
+    expect(rebuild).toContain('const newId = await spawnOrHandBack((from, to) => messaging.handOverQueue(from, to), queueHold, paneId, () => spawnPane({')
   })
 
   it('the rebuild order really is onKill (which releases messaging) before spawnPane', () => {
     const rebuild = fnBody('rebuildPaneViaResume')
     expect(rebuild.indexOf('await onKill(paneId')).toBeGreaterThan(0)
-    expect(rebuild.indexOf('await onKill(paneId')).toBeLessThan(rebuild.indexOf('await spawnPane({'))
+    expect(rebuild.indexOf('await onKill(paneId')).toBeLessThan(rebuild.indexOf('() => spawnPane({'))
     expect(fnBody('onKill')).toMatch(/\n {2}unregisterPaneMessaging\(paneId\)\n/)
   })
 
   it('the rebuild declares the old pane id as a former id of the replacement', () => {
     const rebuild = fnBody('rebuildPaneViaResume')
-    const call = rebuild.slice(rebuild.indexOf('await spawnPane({'), rebuild.indexOf('scrollbackHandoff: scrollbackHandoff'))
+    const call = rebuild.slice(rebuild.indexOf('() => spawnPane({'), rebuild.indexOf('scrollbackHandoff: scrollbackHandoff'))
     expect(call).toContain('formerPaneIds: [paneId]')
   })
 })

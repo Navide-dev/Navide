@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRevivalHolds, heldThrough, paneQueueEnded, spawnKeepingHold } from '../paneRevival'
+import { createRevivalHolds, heldThrough, paneQueueEnded, spawnOrHandBack } from '../paneRevival'
 
 describe('createRevivalHolds', () => {
   it('holds pane ids until the hold is released', () => {
@@ -85,41 +85,28 @@ describe('paneQueueEnded', () => {
   })
 })
 
-// rebuildPaneViaResume parks the pane's queue — and with it the revival hold —
-// under rebuild-hold:<id> across the kill, and the replacement's hand-over
-// moves both to the new id. A spawn that comes back empty or throws leaves the
-// old pane in the list for the next retry, so the hold has to come back to it.
-describe('spawnKeepingHold', () => {
-  function parked(): ReturnType<typeof createRevivalHolds> {
-    const holds = createRevivalHolds()
-    holds.hold(['p2'])
-    holds.transfer('p2', 'rebuild-hold:p2')
-    return holds
-  }
-
-  it('leaves the hold on the replacement when the spawn succeeds', async () => {
-    const holds = parked()
-    const id = await spawnKeepingHold(holds, 'rebuild-hold:p2', 'p2', async () => {
-      holds.transfer('rebuild-hold:p2', 'p2b')
-      return 'p2b'
-    })
+// rebuildPaneViaResume parks the pane's queue (and with it the revival hold)
+// under rebuild-hold:<id> across the kill; the replacement's hand-over moves it
+// on. A spawn that comes back empty or throws leaves the old pane in the list
+// for the next retry, so what was parked is handed back to it.
+describe('spawnOrHandBack', () => {
+  it('hands nothing back when the spawn succeeds', async () => {
+    const back: Array<[string, string]> = []
+    const id = await spawnOrHandBack((f, t) => back.push([f, t]), 'rebuild-hold:p2', 'p2', async () => 'p2b')
     expect(id).toBe('p2b')
-    expect(holds.has('p2b')).toBe(true)
-    expect(holds.has('p2')).toBe(false)
+    expect(back).toEqual([])
   })
 
-  it('gives the hold back to the old pane when the spawn returns null', async () => {
-    const holds = parked()
-    expect(await spawnKeepingHold(holds, 'rebuild-hold:p2', 'p2', async () => null)).toBeNull()
-    expect(holds.has('p2')).toBe(true)
-    expect(holds.has('rebuild-hold:p2')).toBe(false)
+  it('hands the parked key back to the old pane when the spawn returns null', async () => {
+    const back: Array<[string, string]> = []
+    expect(await spawnOrHandBack((f, t) => back.push([f, t]), 'rebuild-hold:p2', 'p2', async () => null)).toBeNull()
+    expect(back).toEqual([['rebuild-hold:p2', 'p2']])
   })
 
-  it('gives the hold back to the old pane when the spawn throws, and rethrows', async () => {
-    const holds = parked()
-    await expect(spawnKeepingHold(holds, 'rebuild-hold:p2', 'p2', async () => { throw new Error('no spec') }))
+  it('hands it back when the spawn throws, and rethrows', async () => {
+    const back: Array<[string, string]> = []
+    await expect(spawnOrHandBack((f, t) => back.push([f, t]), 'rebuild-hold:p2', 'p2', async () => { throw new Error('no spec') }))
       .rejects.toThrow('no spec')
-    expect(holds.has('p2')).toBe(true)
-    expect(holds.has('rebuild-hold:p2')).toBe(false)
+    expect(back).toEqual([['rebuild-hold:p2', 'p2']])
   })
 })

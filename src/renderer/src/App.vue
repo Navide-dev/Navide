@@ -186,7 +186,7 @@ import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
 import { missingPaneIdMessage, unknownPaneIdError } from './lib/paneIdArg'
-import { createRevivalHolds, heldThrough, paneExitedFor, spawnKeepingHold } from './lib/paneRevival'
+import { createRevivalHolds, heldThrough, paneExitedFor, spawnOrHandBack } from './lib/paneRevival'
 import { findConsecutiveQuestionBlocks, findScreenSentinel, findSentinel } from '@navide/terminal'
 import {
   buildCliPaneBufferReply,
@@ -10694,8 +10694,9 @@ async function rebuildPaneViaResume(
     messaging.handOverQueue(paneId, queueHold)
     paneOrderSwaps.begin(paneId, snap.workspacePath)
     await onKill(paneId, { markRemoved: false, force: true, keepInList: true })
-    // The revival hold rides with the queue; a failed spawn gives it back.
-    const newId = await spawnKeepingHold(revivalHolds, queueHold, paneId, () => spawnPane({
+    // The revival hold rides with the queue (onQueueHandOver). A failed spawn
+    // hands both back: the old pane stays for the next retry.
+    const newId = await spawnOrHandBack((from, to) => messaging.handOverQueue(from, to), queueHold, paneId, () => spawnPane({
       agentKey: snap.agentKey,
       customName: snap.customName,
       nameLocked: snap.nameLocked,
@@ -10726,7 +10727,6 @@ async function rebuildPaneViaResume(
       quotaOriginalPaneId: opts?.quotaOriginalPaneId,
     }))
     if (newId) messaging.handOverQueue(queueHold, newId)
-    else messaging.unregisterPane(queueHold)
     if (newId) {
       // A rebuild retires the old pane id exactly like a restore does, so the
       // in-memory lineage has to follow. The backend does its own re-key off

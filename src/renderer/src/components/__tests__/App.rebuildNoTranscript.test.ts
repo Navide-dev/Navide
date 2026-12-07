@@ -6,7 +6,7 @@ import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { loginPaneRestartable } from '../../lib/loginPaneLifecycle'
-import { createRevivalHolds, spawnKeepingHold } from '../../lib/paneRevival'
+import { createRevivalHolds, spawnOrHandBack } from '../../lib/paneRevival'
 
 // Execute the real rebuildPaneViaResume with IO replaced at its boundaries.
 // A claude pane pins `--session-id` at spawn but writes its transcript only on
@@ -51,7 +51,7 @@ function harness(sessionOnDisk: boolean | undefined) {
     messagingHoldKey: () => null,
     messaging: { handOverQueue: vi.fn(), unregisterPane: vi.fn() },
     revivalHolds: createRevivalHolds(),
-    spawnKeepingHold,
+    spawnOrHandBack,
     onKill: vi.fn(async () => {}),
     spawnPane: vi.fn(async () => {
       panes.value.push({ id: 'new', pinnedSessionId: 'sid-new', profileId: 'acct-b' })
