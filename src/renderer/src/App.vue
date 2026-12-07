@@ -19551,7 +19551,8 @@ backend.on('agent.activity', (raw) => {
     // read a finished pane as mid-turn and hold its queued messages. A tool
     // result (async hook) can land after Stop for the same effect, and only
     // releases a permission hold below.
-    if (!replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)) {
+    const work = !replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)
+    if (work) {
       // First activity after the last turn end = this turn's start. The quota
       // failover's settle needs it: a turn that began under the old account and
       // finished under the new one is the old account's work.
@@ -19575,9 +19576,9 @@ backend.on('agent.activity', (raw) => {
     // The pane is working again, so it is no longer parked where a restore left
     // it — retire the continue affordance even if the user never clicked it.
     const activePane = panes.value.find((p) => p.id === ev.pane_id)
-    if (!replayed && activePane?.resumeContinueAvailable) activePane.resumeContinueAvailable = false
+    if (work && activePane?.resumeContinueAvailable) activePane.resumeContinueAvailable = false
     // The user picked the cut-off turn up without the button: say so.
-    if (!replayed && activePane?.relaunchInterrupted && !activePane.relaunchInterrupted.continued) activePane.relaunchInterrupted.continued = true
+    if (work && activePane?.relaunchInterrupted && !activePane.relaunchInterrupted.continued) activePane.relaunchInterrupted.continued = true
     // Tool use is the sharpest "this turn did work" signal there is, and its
     // absence is what a CLI parked on a background agent looks like: it talks,
     // it never touches a tool. Counted per armed turn by the loop watcher.

@@ -851,12 +851,14 @@ export function isReplayedBeforeResume(timestamp: string | undefined, resumedAt:
 /**
  * The resume time replays are judged against (isReplayedBeforeResume), for a
  * pane on this machine only: a remote container or SSH host stamps its records
- * by its own clock, which may drift from ours.
+ * by its own clock, which may drift from ours. Not for cursor either: its store
+ * has no time per record, so the backend stamps a whole pass with meta.json's
+ * time, which a resume can rewrite, putting old records after the cutoff.
  */
 export function relaunchReplayCutoff(
-  pane: { relaunchInterrupted?: { resumedAt: number }; remote?: unknown; sshRemote?: unknown } | undefined,
+  pane: { relaunchInterrupted?: { resumedAt: number }; remote?: unknown; sshRemote?: unknown; agentKey?: string } | undefined,
 ): number | undefined {
-  if (!pane || pane.remote || pane.sshRemote) return undefined
+  if (!pane || pane.remote || pane.sshRemote || pane.agentKey === 'cursor') return undefined
   return pane.relaunchInterrupted?.resumedAt
 }
 

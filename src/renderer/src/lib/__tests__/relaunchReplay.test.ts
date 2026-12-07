@@ -75,6 +75,10 @@ describe('relaunch replay and Continue', () => {
     // A container or SSH host stamps records by its own clock, which may drift.
     expect(relaunchReplayCutoff({ relaunchInterrupted: mark, remote: {} })).toBeUndefined()
     expect(relaunchReplayCutoff({ relaunchInterrupted: mark, sshRemote: {} })).toBeUndefined()
+    // Cursor's store has no time per record: its events all carry one time
+    // per pass, which a resume can move past the cutoff either way.
+    expect(relaunchReplayCutoff({ relaunchInterrupted: mark, agentKey: 'cursor' })).toBeUndefined()
+    expect(relaunchReplayCutoff({ relaunchInterrupted: mark, agentKey: 'claude' })).toBe(RESUMED_AT)
     expect(relaunchReplayCutoff(undefined)).toBeUndefined()
     expect(relaunchReplayCutoff({})).toBeUndefined()
   })

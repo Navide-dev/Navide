@@ -26,9 +26,11 @@ function agentActiveBranch(): string {
 function idleGuardBlock(): string {
   const body = agentActiveBranch()
   // `!replayed`: history a relaunch replayed is not activity either (relaunchReplay.test.ts).
-  const guard = "if (!replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)) {"
-  const at = body.indexOf(guard)
+  const work = "const work = !replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)"
+  const at = body.indexOf(work)
   expect(at).toBeGreaterThan(-1)
+  // The guard is the next line: from the rule to the end of what it gates.
+  expect(body.slice(at + work.length, at + work.length + 16)).toBe('\n    if (work) {')
   const close = body.indexOf('\n    }\n', at)
   expect(close).toBeGreaterThan(at)
   return body.slice(at, close)

@@ -140,11 +140,18 @@ describe('a pane a relaunch resumed after its turn was cut off', () => {
   const activeBranch = appSource.slice(start, appSource.indexOf('\n  }\n', start))
 
   it('does not stamp the turn clock with a record written before the resume', () => {
-    expect(activeBranch).toMatch(/if \(!replayed && ev\.notification_type !== 'idle_prompt'/)
+    expect(activeBranch).toMatch(/const work = !replayed && ev\.notification_type !== 'idle_prompt'/)
   })
 
   it('keeps Continue on offer through the replay', () => {
-    expect(activeBranch).toMatch(/if \(!replayed && activePane\?\.resumeContinueAvailable\) activePane\.resumeContinueAvailable = false/)
+    expect(activeBranch).toMatch(/if \(work && activePane\?\.resumeContinueAvailable\) activePane\.resumeContinueAvailable = false/)
+  })
+
+  it('counts only work, not the idle reminder or a late tool result, as picking the turn up', () => {
+    // idle_prompt fires on a CLI parked at its prompt, and a tool result can
+    // land after the turn: neither is the user or the agent going on.
+    expect(activeBranch).toContain("const work = !replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)")
+    expect(activeBranch).toContain('    if (work) {')
   })
 
   it('is marked only when a fresh CLI resumed it, never on a live reattach', () => {
@@ -177,7 +184,7 @@ describe('a pane a relaunch resumed after its turn was cut off', () => {
   })
 
   it('says it continued when the user picks the turn up without the button', () => {
-    expect(activeBranch).toMatch(/if \(!replayed && activePane\?\.relaunchInterrupted && !activePane\.relaunchInterrupted\.continued\) activePane\.relaunchInterrupted\.continued = true/)
+    expect(activeBranch).toMatch(/if \(work && activePane\?\.relaunchInterrupted && !activePane\.relaunchInterrupted\.continued\) activePane\.relaunchInterrupted\.continued = true/)
   })
 })
 
