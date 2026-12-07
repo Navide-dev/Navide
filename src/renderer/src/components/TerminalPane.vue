@@ -1,17 +1,3 @@
-<script lang="ts">
-import { i18n as noticeI18n, useNotify as useWindowNotify } from '@navide/plugin-ui/foundation'
-import { createOutputLostNotice } from '../lib/outputLostNotice'
-
-// One for the whole window, shared by every pane: a stall drops output for
-// several panes at once, and they are named in one notice (outputLostNotice).
-const outputLostNotice = createOutputLostNotice((names) => {
-  useWindowNotify().toast(
-    noticeI18n.global.t('pane.terminal.output-lost', { panes: names.join(', ') }),
-    { type: 'info' }
-  )
-})
-</script>
-
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { terminalFontSize, useTerminal, type ClipboardFailureReason } from '@navide/terminal'
@@ -36,6 +22,7 @@ import { cliName } from '../lib/helpCliFacts'
 import { statusBadgeStyle } from '../composables/useStatusBadgePrefs'
 import { setBatchDragImage } from '../lib/batchDragImage'
 import { i18n } from '@navide/plugin-ui/foundation'
+import { windowOutputLostNotice } from '../lib/windowOutputLostNotice'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { vIconTip } from '../lib/iconTip'
 import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
@@ -366,7 +353,7 @@ function onClipboardFailure(reason: ClipboardFailureReason, chars: number): void
 }
 
 function onOutputLost(): void {
-  outputLostNotice.note(props.title || props.paneId)
+  windowOutputLostNotice.note(props.title || props.paneId)
 }
 
 function onOpenFileFailure(filepath: string): void {
