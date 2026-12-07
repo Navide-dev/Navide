@@ -2223,6 +2223,10 @@ interface ActivePane {
    *  path may inject on the user's behalf. Cleared by the first injection or by
    *  agent activity. Not persisted: a restart re-derives it from the restore. */
   resumeContinueAvailable?: boolean
+  /** Runtime-only: a restore resumed this pane after the last quit cut its turn
+   *  off (interruptedAtLaunch). The Formatted view marks that turn with the
+   *  resume time; `continued` once its continue was sent. */
+  relaunchInterrupted?: { resumedAt: number; continued: boolean }
   /** Runtime-only: the session a restore launched this pane on ('' = a fresh one).
    *  ui.pane.open reports it so a caller that needs the saved conversation can check. */
   launchedSessionId?: string
@@ -7547,6 +7551,8 @@ async function continueRestoredPane(paneId: string): Promise<void> {
     if (!ok) {
       console.warn(`[continue] pane ${paneId}: injection failed`)
       pane.resumeContinueAvailable = true
+    } else if (pane.relaunchInterrupted) {
+      pane.relaunchInterrupted.continued = true
     }
   } finally {
     releaseInjectionSlot()
@@ -16821,6 +16827,7 @@ async function performRealizeRestoredPane(
     if (isResume) {
       const revived = panes.value.find((p) => p.id === newId)
       if (revived) revived.resumeContinueAvailable = true
+      if (revived && placeholder.interruptedAtLaunch) revived.relaunchInterrupted = { resumedAt: Date.now(), continued: false }
       // The turn that owed the parent a report was cut off by the relaunch; the
       // resumed conversation still owes it, and settleSpawnReport clears it on
       // the first turn that ends.
@@ -29243,6 +29250,7 @@ function paneIsCommander(p: ActivePane): boolean {
           :quota-switch-offered="followSwitchFlag && p.agentKey === FOLLOW_SWITCH_AGENT && paneCanRebuild(p)"
           :account-follow="paneAccountFollow(p)"
           :continue-available="p.resumeContinueAvailable"
+          :relaunch-interrupted="p.relaunchInterrupted"
           :restoring="p.restoring"
           :remote="p.remote"
           :remote-reconnect="() => rebuildPaneClean(p.id)"

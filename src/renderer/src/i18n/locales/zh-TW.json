@@ -850,6 +850,12 @@
         "show-all": "顯示全文",
         "show-all-lines": "顯示全文（共 {count} 行）",
         "show-less": "收起"
+      },
+      "relaunch": {
+        "note": "這一輪在 Navide 重新開啟時中斷，對話已接回。",
+        "resumed-at": "{time} 接回",
+        "continue": "繼續",
+        "continued": "已繼續"
       }
     }
   },

@@ -850,6 +850,12 @@
         "show-all": "Mostrar tudo",
         "show-all-lines": "Mostrar tudo ({count} linha) | Mostrar tudo ({count} linhas)",
         "show-less": "Mostrar menos"
+      },
+      "relaunch": {
+        "note": "Esta rodada foi interrompida quando o Navide foi reaberto; a conversa foi retomada.",
+        "resumed-at": "Retomada às {time}",
+        "continue": "Continuar",
+        "continued": "Continuado"
       }
     }
   },

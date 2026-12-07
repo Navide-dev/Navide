@@ -850,6 +850,12 @@
         "show-all": "Show all",
         "show-all-lines": "Show all ({count} line) | Show all ({count} lines)",
         "show-less": "Show less"
+      },
+      "relaunch": {
+        "note": "This turn was interrupted when Navide reopened; the conversation was resumed.",
+        "resumed-at": "Resumed at {time}",
+        "continue": "Continue",
+        "continued": "Continued"
       }
     }
   },

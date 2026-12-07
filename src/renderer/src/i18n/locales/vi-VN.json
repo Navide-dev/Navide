@@ -850,6 +850,12 @@
         "show-all": "Hiện toàn bộ",
         "show-all-lines": "Hiện toàn bộ ({count} dòng)",
         "show-less": "Thu gọn"
+      },
+      "relaunch": {
+        "note": "Lượt này bị gián đoạn khi Navide mở lại; cuộc trò chuyện đã được nối lại.",
+        "resumed-at": "Nối lại lúc {time}",
+        "continue": "Tiếp tục",
+        "continued": "Đã tiếp tục"
       }
     }
   },

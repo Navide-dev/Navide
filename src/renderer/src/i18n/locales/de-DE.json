@@ -850,6 +850,12 @@
         "show-all": "Alles anzeigen",
         "show-all-lines": "Alles anzeigen ({count} Zeile) | Alles anzeigen ({count} Zeilen)",
         "show-less": "Weniger anzeigen"
+      },
+      "relaunch": {
+        "note": "Dieser Durchgang wurde beim Neustart von Navide unterbrochen; das Gespräch wurde wieder aufgenommen.",
+        "resumed-at": "Fortgesetzt um {time}",
+        "continue": "Weiter",
+        "continued": "Weitergeführt"
       }
     }
   },

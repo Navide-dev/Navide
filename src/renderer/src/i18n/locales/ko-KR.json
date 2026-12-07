@@ -850,6 +850,12 @@
         "show-all": "전체 보기",
         "show-all-lines": "전체 보기({count}줄)",
         "show-less": "접기"
+      },
+      "relaunch": {
+        "note": "이 턴은 Navide를 다시 열 때 중단되었습니다. 대화는 다시 이어졌습니다.",
+        "resumed-at": "{time}에 다시 연결",
+        "continue": "계속",
+        "continued": "계속함"
       }
     }
   },

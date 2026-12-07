@@ -159,6 +159,9 @@ interface Props {
    *  restore with `--resume`: the CLI reloaded its transcript but is parked at
    *  the prompt, so whatever it was doing is never picked up on its own. */
   continueAvailable?: boolean
+  /** Set when a restore resumed this pane after the last quit cut its turn
+   *  off: the Formatted view marks that turn. */
+  relaunchInterrupted?: { resumedAt: number; continued: boolean }
   terminalPort: TerminalDockPort
   cliProfiles: ReturnType<typeof useCliProfiles>
   /** The CLI account this pane was started on (its restore pin). */
@@ -703,6 +706,9 @@ provide(paneInputKey, {
   contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
   openPath: (raw) => terminal.openPathLink(raw),
   focusTerminal: () => terminal.focus(),
+  relaunchInterrupted: computed(() => props.relaunchInterrupted ?? null),
+  continueAvailable: showContinueButton,
+  continueResume: () => emit('continue-resume'),
 })
 
 // ── Agent pane ───────────────────────────────────────────────────────────────

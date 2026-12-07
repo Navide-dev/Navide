@@ -850,6 +850,12 @@
         "show-all": "显示全文",
         "show-all-lines": "显示全文（共 {count} 行）",
         "show-less": "收起"
+      },
+      "relaunch": {
+        "note": "这一轮在 Navide 重新打开时中断，对话已恢复。",
+        "resumed-at": "{time} 恢复",
+        "continue": "继续",
+        "continued": "已继续"
       }
     }
   },

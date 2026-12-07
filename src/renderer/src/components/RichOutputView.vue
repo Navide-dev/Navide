@@ -122,6 +122,22 @@ function showFull(turn: RichTurn): void {
   if (props.paneId) void store?.loadFull(props.paneId, turn)
 }
 
+// A turn the last quit cut off, on a pane a restore resumed: the latest turn
+// that started before the resume (the latest one, when turns carry no start).
+const relaunch = computed(() => input?.relaunchInterrupted?.value ?? null)
+const relaunchTurnId = computed<number | null>(() => {
+  const mark = relaunch.value
+  if (!mark) return null
+  for (let i = props.turns.length - 1; i >= 0; i--) {
+    const started = Date.parse(props.turns[i].startedAt ?? '')
+    if (Number.isNaN(started) || started <= mark.resumedAt) return props.turns[i].id
+  }
+  return null
+})
+const relaunchTime = computed(() =>
+  relaunch.value ? new Date(relaunch.value.resumedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+)
+
 function reload(): void {
   if (props.paneId) void store?.load(props.paneId)
 }
@@ -385,6 +401,18 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
             </template>
             <template v-else>{{ $t('pane.rich.truncated') }}</template>
           </p>
+          <div v-if="relaunch && item.turn.id === relaunchTurnId" class="rich-relaunch" data-testid="rich-relaunch" data-copy-skip>
+            <span class="rich-relaunch-text">{{ $t('pane.rich.relaunch.note') }}</span>
+            <span class="rich-relaunch-time">{{ $t('pane.rich.relaunch.resumed-at', { time: relaunchTime }) }}</span>
+            <span v-if="relaunch.continued" class="rich-relaunch-done" data-testid="rich-relaunch-continued">{{ $t('pane.rich.relaunch.continued') }}</span>
+            <button
+              v-else-if="input?.continueAvailable?.value"
+              type="button"
+              class="rich-full-btn"
+              data-testid="rich-relaunch-continue"
+              @click="input?.continueResume?.()"
+            >{{ $t('pane.rich.relaunch.continue') }}</button>
+          </div>
         </section>
       </template>
     </div>
@@ -482,6 +510,24 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-full-btn:hover:not(:disabled) { border-color: var(--accent-focus); }
 .rich-full-btn:disabled { cursor: default; opacity: 0.7; }
+.rich-relaunch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--attention-muted);
+  border-left: 3px solid var(--attention-fg);
+  border-radius: var(--radius-sm);
+  background: var(--attention-subtle);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  user-select: none;
+}
+.rich-relaunch-text { flex: 1 1 auto; min-width: 0; }
+.rich-relaunch-time,
+.rich-relaunch-done { color: var(--text-secondary); }
 .rich-turn {
   max-width: 880px;
   margin: 0 auto 20px;

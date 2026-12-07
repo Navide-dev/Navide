@@ -850,6 +850,12 @@
         "show-all": "Mostrar todo",
         "show-all-lines": "Mostrar todo ({count} línea) | Mostrar todo ({count} líneas)",
         "show-less": "Mostrar menos"
+      },
+      "relaunch": {
+        "note": "Este turno se interrumpió al reabrir Navide; la conversación se ha reanudado.",
+        "resumed-at": "Reanudada a las {time}",
+        "continue": "Continuar",
+        "continued": "Continuado"
       }
     }
   },
