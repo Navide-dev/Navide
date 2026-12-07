@@ -25,7 +25,8 @@ function agentActiveBranch(): string {
 
 function idleGuardBlock(): string {
   const body = agentActiveBranch()
-  const guard = "if (ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)) {"
+  // `!replayed`: history a relaunch replayed is not activity either (relaunchReplay.test.ts).
+  const guard = "if (!replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)) {"
   const at = body.indexOf(guard)
   expect(at).toBeGreaterThan(-1)
   const close = body.indexOf('\n    }\n', at)

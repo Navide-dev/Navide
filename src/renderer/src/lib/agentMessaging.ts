@@ -834,6 +834,32 @@ export function messagingGateStatus(
  * still not a new turn: markAgentTurnStart ignores records in its settle
  * window, and a person typing has already cleared the STOP before theirs.
  */
+/**
+ * Whether an agent_active record is history a restore replayed, not work: a
+ * pane a relaunch resumed after its turn was cut off (`resumedAt`, when that
+ * resume started) gets its transcript's recent tail broadcast again by the
+ * backend, and the dead turn's records carry no turn end. Written before the
+ * resumed CLI started, they cannot be its work. A record without a time of its
+ * own (a hook) and every record of a pane no relaunch resumed still count.
+ */
+export function isReplayedBeforeResume(timestamp: string | undefined, resumedAt: number | undefined): boolean {
+  if (!resumedAt || !timestamp) return false
+  const at = Date.parse(timestamp)
+  return !Number.isNaN(at) && at < resumedAt
+}
+
+/**
+ * The resume time replays are judged against (isReplayedBeforeResume), for a
+ * pane on this machine only: a remote container or SSH host stamps its records
+ * by its own clock, which may drift from ours.
+ */
+export function relaunchReplayCutoff(
+  pane: { relaunchInterrupted?: { resumedAt: number }; remote?: unknown; sshRemote?: unknown } | undefined,
+): number | undefined {
+  if (!pane || pane.remote || pane.sshRemote) return undefined
+  return pane.relaunchInterrupted?.resumedAt
+}
+
 export function agentTurnActivityAt(timestamp: string | undefined, now: number): number {
   const at = timestamp ? Date.parse(timestamp) : NaN
   return Number.isNaN(at) ? now : at

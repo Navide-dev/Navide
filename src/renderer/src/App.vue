@@ -101,7 +101,7 @@ import { createMessageLogPersistence } from './composables/useMessageLogPersiste
 import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isTurnInFlight, messagingGateStatus, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason } from './lib/agentMessaging'
 import {
   evaluateTurnSpawns,
@@ -2223,6 +2223,10 @@ interface ActivePane {
    *  path may inject on the user's behalf. Cleared by the first injection or by
    *  agent activity. Not persisted: a restart re-derives it from the restore. */
   resumeContinueAvailable?: boolean
+  /** Runtime-only: a restore resumed this pane after the last quit cut its turn
+   *  off (interruptedAtLaunch). The Formatted view marks that turn with the
+   *  resume time; `continued` once its continue was sent. */
+  relaunchInterrupted?: { resumedAt: number; continued: boolean }
   /** Runtime-only: the session a restore launched this pane on ('' = a fresh one).
    *  ui.pane.open reports it so a caller that needs the saved conversation can check. */
   launchedSessionId?: string
@@ -7547,6 +7551,8 @@ async function continueRestoredPane(paneId: string): Promise<void> {
     if (!ok) {
       console.warn(`[continue] pane ${paneId}: injection failed`)
       pane.resumeContinueAvailable = true
+    } else if (pane.relaunchInterrupted) {
+      pane.relaunchInterrupted.continued = true
     }
   } finally {
     releaseInjectionSlot()
@@ -8847,6 +8853,9 @@ interface SpawnInternal {
   remote?: RemoteTarget
   /** SSH Remote target; see ActivePane.sshRemote. */
   sshRemote?: SshRemoteTarget
+  /** See ActivePane.relaunchInterrupted. Set on the pane as it is created, so
+   *  no replayed record reaches it unmarked. */
+  relaunchInterrupted?: { resumedAt: number; continued: boolean }
   /** With `sshRemote`: this launch continues an earlier one (rebuild,
    *  reconnect, restore), so a CLI resumes its own remote session. */
   sshResume?: boolean
@@ -9093,6 +9102,7 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
     isLogin: opts.isLogin || opts.loginProfileId ? true : undefined,
     remote: opts.remote,
     sshRemote: opts.sshRemote,
+    relaunchInterrupted: opts.relaunchInterrupted,
   }
   acp.claim(id, opts)
   if (opts.sshRemote?.cli && opts.sshRemote.cli !== SSH_TERMINAL) pane.agentLabel = agentSpecs.find((s) => s.agentKey === opts.sshRemote!.cli)?.label || pane.agentLabel
@@ -15083,6 +15093,9 @@ interface RestoredPaneSpawnOptions {
   reattachPtyId?: string
   /** Check replacement ownership before its new record is persisted. */
   shouldPersist?: (paneId: string) => boolean
+  /** When a resume of a turn the last quit cut off started; see
+   *  ActivePane.relaunchInterrupted. */
+  relaunchResumedAt?: number
 }
 
 interface RestoredPaneSpawnResult {
@@ -15168,6 +15181,7 @@ async function spawnRestoredPane(opts: RestoredPaneSpawnOptions): Promise<Restor
     remote: savedRemoteTarget(saved),
     sshRemote: savedSshTarget(saved),
     sshResume: !!savedSshTarget(saved),
+    relaunchInterrupted: opts.relaunchResumedAt ? { resumedAt: opts.relaunchResumedAt, continued: false } : undefined,
   })
   if (!paneId) return null
   if (opts.shouldPersist && !opts.shouldPersist(paneId)) {
@@ -16780,6 +16794,7 @@ async function performRealizeRestoredPane(
     if (!deferredPaneStillCurrent(paneId, deferred)) return 'superseded'
     const wasMinimized = minimizedPanes.value.has(paneId)
     const wasMuted = isPaneMuted(paneId)
+    const resumeStartedAt = Date.now()
     const restored = await spawnRestoredPane({
       saved,
       workspacePath: batch.workspacePath,
@@ -16802,6 +16817,10 @@ async function performRealizeRestoredPane(
       restoring: true,
       reattachOnly: opts?.liveReattach,
       reattachPtyId: opts?.livePtyId,
+      // A fresh CLI resumes a turn the last quit cut off (a live reattach never
+      // stopped, so its turn may still run). The pane carries the mark from the
+      // start: a replay before it would read as the resumed CLI being up.
+      relaunchResumedAt: isResume && placeholder.interruptedAtLaunch && !opts?.liveReattach ? resumeStartedAt : undefined,
       shouldPersist: (newPaneId) =>
         isLocalWorkspace(batch.workspacePath) && panes.value.some((p) => p.id === newPaneId),
     })
@@ -19522,12 +19541,17 @@ backend.on('agent.activity', (raw) => {
       }
     }
   } else if (ev.event_type === 'agent_active') {
+    // A relaunch resumed this pane after its turn was cut off, and the backend
+    // replays the transcript's recent tail: the dead turn's records have no
+    // turn end, so stamped as live they held the pane mid-turn and Continue
+    // sent nothing. Written before the resume, they are history.
+    const replayed = isReplayedBeforeResume(ev.timestamp, relaunchReplayCutoff(panes.value.find((p) => p.id === ev.pane_id)))
     // idle_prompt fires about a minute after EVERY finished turn: the pane is
     // waiting, not working. Stamping the clocks with it made isTurnInFlight
     // read a finished pane as mid-turn and hold its queued messages. A tool
     // result (async hook) can land after Stop for the same effect, and only
     // releases a permission hold below.
-    if (ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)) {
+    if (!replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)) {
       // First activity after the last turn end = this turn's start. The quota
       // failover's settle needs it: a turn that began under the old account and
       // finished under the new one is the old account's work.
@@ -19551,7 +19575,9 @@ backend.on('agent.activity', (raw) => {
     // The pane is working again, so it is no longer parked where a restore left
     // it — retire the continue affordance even if the user never clicked it.
     const activePane = panes.value.find((p) => p.id === ev.pane_id)
-    if (activePane?.resumeContinueAvailable) activePane.resumeContinueAvailable = false
+    if (!replayed && activePane?.resumeContinueAvailable) activePane.resumeContinueAvailable = false
+    // The user picked the cut-off turn up without the button: say so.
+    if (!replayed && activePane?.relaunchInterrupted && !activePane.relaunchInterrupted.continued) activePane.relaunchInterrupted.continued = true
     // Tool use is the sharpest "this turn did work" signal there is, and its
     // absence is what a CLI parked on a background agent looks like: it talks,
     // it never touches a tool. Counted per armed turn by the loop watcher.
@@ -29243,6 +29269,7 @@ function paneIsCommander(p: ActivePane): boolean {
           :quota-switch-offered="followSwitchFlag && p.agentKey === FOLLOW_SWITCH_AGENT && paneCanRebuild(p)"
           :account-follow="paneAccountFollow(p)"
           :continue-available="p.resumeContinueAvailable"
+          :relaunch-interrupted="p.relaunchInterrupted"
           :restoring="p.restoring"
           :remote="p.remote"
           :remote-reconnect="() => rebuildPaneClean(p.id)"

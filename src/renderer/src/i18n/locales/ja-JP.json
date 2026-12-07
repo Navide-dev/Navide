@@ -838,7 +838,24 @@
         "show-less": "折りたたむ",
         "cut": "…（ここで省略 — 全文は Terminal にあります）",
         "running": "実行中…",
-        "image": "添付画像"
+        "image": "添付画像",
+        "summary": {
+          "total": "{count} ステップ",
+          "read": "{count} ファイルを読み取り",
+          "changed": "{count} ファイルを変更",
+          "commands": "{count} コマンドを実行"
+        }
+      },
+      "your-prompt": {
+        "show-all": "全文を表示",
+        "show-all-lines": "全文を表示（{count} 行）",
+        "show-less": "折りたたむ"
+      },
+      "relaunch": {
+        "note": "このターンは Navide の再起動で中断されました。会話は再開済みです。",
+        "resumed-at": "{time} に再開",
+        "continue": "続ける",
+        "continued": "続行済み"
       }
     }
   },

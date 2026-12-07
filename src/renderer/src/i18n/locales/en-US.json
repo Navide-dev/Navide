@@ -838,7 +838,24 @@
         "show-less": "Show less",
         "cut": "…(cut here — Terminal has the full text)",
         "running": "Running…",
-        "image": "Attached image"
+        "image": "Attached image",
+        "summary": {
+          "total": "{count} step | {count} steps",
+          "read": "Read {count} file | Read {count} files",
+          "changed": "Changed {count} file | Changed {count} files",
+          "commands": "Ran {count} command | Ran {count} commands"
+        }
+      },
+      "your-prompt": {
+        "show-all": "Show all",
+        "show-all-lines": "Show all ({count} line) | Show all ({count} lines)",
+        "show-less": "Show less"
+      },
+      "relaunch": {
+        "note": "This turn was interrupted when Navide reopened; the conversation was resumed.",
+        "resumed-at": "Resumed at {time}",
+        "continue": "Continue",
+        "continued": "Continued"
       }
     }
   },

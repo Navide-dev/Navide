@@ -838,7 +838,24 @@
         "show-less": "Afficher moins",
         "cut": "…(coupé ici — Terminal contient le texte complet)",
         "running": "En cours…",
-        "image": "Image jointe"
+        "image": "Image jointe",
+        "summary": {
+          "total": "{count} étape | {count} étapes",
+          "read": "{count} fichier lu | {count} fichiers lus",
+          "changed": "{count} fichier modifié | {count} fichiers modifiés",
+          "commands": "{count} commande exécutée | {count} commandes exécutées"
+        }
+      },
+      "your-prompt": {
+        "show-all": "Tout afficher",
+        "show-all-lines": "Tout afficher ({count} ligne) | Tout afficher ({count} lignes)",
+        "show-less": "Réduire"
+      },
+      "relaunch": {
+        "note": "Ce tour a été interrompu à la réouverture de Navide. La conversation a été reprise.",
+        "resumed-at": "Reprise à {time}",
+        "continue": "Continuer",
+        "continued": "Poursuivi"
       }
     }
   },

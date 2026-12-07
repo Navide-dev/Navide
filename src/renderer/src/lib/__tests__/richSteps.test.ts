@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OUTPUT_CLIP_LINES, SUMMARY_MAX_CHARS, clipOutput, firstLine, groupSteps, inputText, toolSummary } from '../richSteps'
+import { OUTPUT_CLIP_LINES, SUMMARY_MAX_CHARS, clipOutput, firstLine, groupSteps, inputText, stepsSummary, toolSummary } from '../richSteps'
 import type { RichStep } from '../richTurns'
 
 describe('groupSteps', () => {
@@ -83,5 +83,45 @@ describe('inputText', () => {
     expect(inputText('{"command":"ls"}')).toBe('{"command":"ls"}')
     expect(inputText('{"a":"x\\ny","b":1}')).toBe('{"a":"x\\ny","b":1}')
     expect(inputText('not json')).toBe('not json')
+  })
+})
+
+describe('stepsSummary', () => {
+  const call = (id: string, name: string, input: unknown): RichStep => ({
+    kind: 'tool_call', id, name, input: typeof input === 'string' ? input : JSON.stringify(input),
+  })
+
+  it('counts every item, files read and changed once each, and commands run', () => {
+    const items = groupSteps([
+      { kind: 'text', text: 'Looking.' },
+      call('a', 'Read', { file_path: '/a.ts' }),
+      { kind: 'tool_result', id: 'a', output: 'A' },
+      call('b', 'Read', { file_path: '/a.ts' }),
+      call('c', 'read_file', { absolute_path: '/b.ts' }),
+      call('d', 'Edit', { file_path: '/a.ts' }),
+      call('e', 'write_file', { path: '/c.ts' }),
+      call('f', 'Bash', { command: 'ls' }),
+      call('g', 'shell', { command: ['ls'] }),
+      call('h', 'Bash', { command: 'ls' }),
+      call('i', 'Grep', { pattern: 'x' }),
+      { kind: 'image', label: '[Image #1]' },
+    ])
+    expect(stepsSummary(items)).toEqual({ total: 11, read: 2, changed: 2, commands: 3 })
+  })
+
+  it('reads the files of a patch, matches names in any case and behind a server prefix', () => {
+    const patch = '*** Begin Patch\n*** Update File: src/a.ts\n@@\n*** Add File: src/b.ts\n*** End Patch'
+    const items = groupSteps([
+      call('a', 'apply_patch', { input: patch }),
+      call('b', 'apply_patch', patch),
+      call('c', 'developer__shell', { command: 'ls' }),
+      call('d', 'VIEW', { path: '/x' }),
+    ])
+    expect(stepsSummary(items)).toEqual({ total: 4, read: 1, changed: 2, commands: 1 })
+  })
+
+  it('counts a call whose file it cannot tell as one file', () => {
+    const items = groupSteps([call('a', 'Edit', 'not json'), call('b', 'Edit', {}), call('c', 'Write', { file_path: '/x' })])
+    expect(stepsSummary(items)).toEqual({ total: 3, read: 0, changed: 3, commands: 0 })
   })
 })

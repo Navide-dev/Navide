@@ -53,6 +53,14 @@ export interface PaneInputBridge {
   openPath(raw: string): void
   /** Give the keyboard back to the terminal. */
   focusTerminal(): void
+  /** Set when a restore resumed this pane after the last quit cut its turn
+   *  off; `continued` once its continue was sent. */
+  readonly relaunchInterrupted?: Readonly<Ref<{ resumedAt: number; continued: boolean } | null>>
+  /** Whether the restore's continue can be sent now, as the title bar's
+   *  ↻ Continue shows. */
+  readonly continueAvailable?: Readonly<Ref<boolean>>
+  /** The title bar's ↻ Continue: send the restore's continue. */
+  continueResume?(): void
 }
 
 export const paneInputKey: InjectionKey<PaneInputBridge> = Symbol('paneInput')

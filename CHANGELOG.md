@@ -8,6 +8,10 @@ All notable released changes to Navide will be documented in this file. The form
 
 - The Formatted view's input box now says you can type `@` to pick a file and `/` for a command, for the CLIs that support them.
 - File and folder names in the Formatted view show as small labels with an icon for the kind of file. Hover one to see the whole path; a click opens it as before.
+- Formatted view, easier to read back (0.2.55):
+  - A long prompt shows its first four lines; **Show all** opens the rest and **Show less** folds it again.
+  - Once a turn ends, its steps fold into one line, such as "23 steps · Read 9 files · Changed 4 files · Ran 6 commands". Click it to see every step. Failed steps stay in view.
+  - A turn cut off when Navide reopened is marked at its end with the time it was resumed and a **Continue** button. After you press it, the mark says **Continued** and the new turn appears below.
 
 ### Fixed
 
