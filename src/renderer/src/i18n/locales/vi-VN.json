@@ -838,7 +838,18 @@
         "show-less": "Thu gọn",
         "cut": "…(cắt tại đây — Terminal có toàn văn)",
         "running": "Đang chạy…",
-        "image": "Ảnh đính kèm"
+        "image": "Ảnh đính kèm",
+        "summary": {
+          "total": "{count} bước",
+          "read": "Đọc {count} tệp",
+          "changed": "Sửa {count} tệp",
+          "commands": "Chạy {count} lệnh"
+        }
+      },
+      "your-prompt": {
+        "show-all": "Hiện toàn bộ",
+        "show-all-lines": "Hiện toàn bộ ({count} dòng)",
+        "show-less": "Thu gọn"
       }
     }
   },

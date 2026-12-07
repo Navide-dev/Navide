@@ -29,6 +29,11 @@ function view(turns: RichTurn[]): VueWrapper {
   return wrapper
 }
 
+/** A finished turn's steps fold into one line: open them. */
+async function expand(w: VueWrapper, at = 0): Promise<void> {
+  await w.findAll('[data-testid="rich-steps-summary"]')[at].trigger('click')
+}
+
 const toolTurn = (extra: Partial<RichTurn> = {}): RichTurn => ({
   id: 1,
   prompt: 'fix it',
@@ -44,8 +49,9 @@ const toolTurn = (extra: Partial<RichTurn> = {}): RichTurn => ({
 })
 
 describe('RichOutputView steps', () => {
-  it('renders mid-turn words as markdown, then tool cards, before the reply', () => {
+  it('renders mid-turn words as markdown, then tool cards, before the reply', async () => {
     const w = view([toolTurn()])
+    await expand(w)
     expect(w.find('[data-testid="rich-step-text"] strong').text()).toBe('look')
     const calls = w.findAll('[data-testid="rich-tool-call"]')
     expect(calls.map((c) => c.find('.rich-tool-name').text())).toEqual(['Bash', 'Read'])
@@ -56,6 +62,7 @@ describe('RichOutputView steps', () => {
 
   it('folds input and output until clicked, and marks an error', async () => {
     const w = view([toolTurn()])
+    await expand(w)
     expect(w.find('[data-testid="rich-tool-input"]').exists()).toBe(false)
     expect(w.find('[data-testid="rich-tool-output"]').exists()).toBe(false)
     await w.findAll('[data-testid="rich-tool-call"]')[0].trigger('click')
@@ -74,6 +81,7 @@ describe('RichOutputView steps', () => {
       { kind: 'tool_call', id: 'a', name: 'manage_task', input: '{}' },
       { kind: 'tool_result', id: 'a', output: '' },
     ] }])
+    await expand(w)
     const result = w.find('[data-testid="rich-tool-result"]')
     expect(result.element.tagName).toBe('DIV')
     expect(result.text()).toContain('No output')
@@ -87,6 +95,7 @@ describe('RichOutputView steps', () => {
       { kind: 'tool_call', id: 'a', name: 'Bash', input: '{}' },
       { kind: 'tool_result', id: 'a', output, truncated: true },
     ] }])
+    await expand(w)
     await w.find('[data-testid="rich-tool-result"]').trigger('click')
     expect(w.find('[data-testid="rich-tool-output"] pre').text()).not.toContain('row 199')
     expect(w.find('[data-testid="rich-tool-output"] .rich-step-cut').exists()).toBe(false)
@@ -159,6 +168,7 @@ describe('RichOutputView steps', () => {
   it('renders only the latest steps of a long turn until asked', async () => {
     const steps: RichStep[] = Array.from({ length: STEPS_WINDOW + 25 }, (_, i) => ({ kind: 'text', text: `s${i}` }))
     const w = view([{ id: 1, prompt: 'p', reply: 'r', steps }])
+    await expand(w)
     expect(w.findAll('[data-testid="rich-step-text"]')).toHaveLength(STEPS_WINDOW)
     const more = w.find('[data-testid="rich-steps-earlier"]')
     expect(more.text()).toContain('25')
@@ -168,6 +178,7 @@ describe('RichOutputView steps', () => {
 
   it("copies steps as written: a step's Markdown, a tool's input and output, no labels", async () => {
     const w = view([toolTurn()])
+    await expand(w)
     await w.findAll('[data-testid="rich-tool-call"]')[0].trigger('click')
     await w.findAll('[data-testid="rich-tool-result"]')[0].trigger('click')
     const copy = (node: Node): string | undefined => {
@@ -214,5 +225,54 @@ describe('RichOutputView steps', () => {
     } finally {
       offset.mockRestore()
     }
+  })
+
+  it('folds a finished turn into one line that counts its steps, errors left out in the open', async () => {
+    const w = view([toolTurn()])
+    const summary = w.find('[data-testid="rich-steps-summary"]')
+    expect(summary.find('.rich-steps-summary-text').text()).toBe('3 steps · Read 1 file · Ran 1 command')
+    expect(summary.attributes('aria-expanded')).toBe('false')
+    // Only the failed call is shown, its card as it was.
+    const cards = w.findAll('[data-testid="rich-tool"]')
+    expect(cards).toHaveLength(1)
+    expect(cards[0].classes()).toContain('is-error')
+    expect(w.find('[data-testid="rich-step-text"]').exists()).toBe(false)
+    await summary.trigger('click')
+    expect(summary.attributes('aria-expanded')).toBe('true')
+    expect(w.findAll('[data-testid="rich-tool"]').map((c) => c.find('.rich-tool-name').text())).toEqual(['Bash', 'Read'])
+    expect(w.find('[data-testid="rich-step-text"]').exists()).toBe(true)
+    await summary.trigger('click')
+    expect(w.findAll('[data-testid="rich-tool"]')).toHaveLength(1)
+  })
+
+  it('leaves out of the line what the turn did none of', () => {
+    const w = view([{ id: 1, prompt: 'p', reply: 'r', steps: [
+      { kind: 'tool_call', id: 'a', name: 'Edit', input: '{"file_path":"/a"}' },
+      { kind: 'tool_call', id: 'b', name: 'Edit', input: '{"file_path":"/b"}' },
+      { kind: 'tool_call', id: 'c', name: 'Grep', input: '{"pattern":"x"}' },
+    ] }])
+    expect(w.find('[data-testid="rich-steps-summary"] .rich-steps-summary-text').text()).toBe('3 steps · Changed 2 files')
+  })
+
+  it('shows the running turn step by step, and folds it once it ends', async () => {
+    const steps: RichStep[] = [
+      { kind: 'tool_call', id: 'a', name: 'Bash', input: '{"command":"ls"}' },
+      { kind: 'tool_result', id: 'a', output: 'ok' },
+    ]
+    const w = view([{ id: 1, prompt: 'go', reply: '', steps }])
+    expect(w.find('[data-testid="rich-steps-summary"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="rich-tool"]')).toHaveLength(1)
+    await w.setProps({ turns: [{ id: 1, prompt: 'go', reply: 'fin', steps }] })
+    expect(w.find('[data-testid="rich-steps-summary"] .rich-steps-summary-text').text()).toBe('1 step · Ran 1 command')
+    expect(w.find('[data-testid="rich-tool"]').exists()).toBe(false)
+  })
+
+  it('folds an earlier turn that never got its reply', () => {
+    const w = view([
+      { id: 1, prompt: 'a', reply: '', steps: [{ kind: 'text', text: 'cut off' }] },
+      { id: 2, prompt: 'b', reply: '', steps: [{ kind: 'text', text: 'running' }] },
+    ])
+    expect(w.findAll('[data-testid="rich-steps-summary"]')).toHaveLength(1)
+    expect(w.findAll('[data-testid="rich-step-text"]').map((s) => s.text())).toEqual(['running'])
   })
 })

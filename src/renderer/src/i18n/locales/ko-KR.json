@@ -838,7 +838,18 @@
         "show-less": "접기",
         "cut": "…(여기서 잘림 — 전체 내용은 Terminal에 있습니다)",
         "running": "실행 중…",
-        "image": "첨부 이미지"
+        "image": "첨부 이미지",
+        "summary": {
+          "total": "{count}단계",
+          "read": "파일 {count}개 읽음",
+          "changed": "파일 {count}개 수정",
+          "commands": "명령 {count}개 실행"
+        }
+      },
+      "your-prompt": {
+        "show-all": "전체 보기",
+        "show-all-lines": "전체 보기({count}줄)",
+        "show-less": "접기"
       }
     }
   },

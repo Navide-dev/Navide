@@ -121,3 +121,63 @@ export function toolCopyText(call?: CallStep, result?: ResultStep): string {
 
 /** Items a turn shows before "show earlier steps": the latest ones. */
 export const STEPS_WINDOW = 60
+
+/** Tool names by what they do, across the CLIs, lowercased and without an
+ *  MCP server prefix ("developer__shell" is "shell"). Others (search, web,
+ *  sub-agents, MCP tools) count only as steps. */
+const READ_TOOLS = new Set(['read', 'read_file', 'read_many_files', 'view', 'view_file', 'notebookread'])
+const CHANGE_TOOLS = new Set([
+  'edit', 'multiedit', 'write', 'write_file', 'create', 'create_file', 'edit_file', 'replace',
+  'str_replace', 'str_replace_editor', 'apply_patch', 'patch', 'notebookedit',
+])
+const COMMAND_TOOLS = new Set(['bash', 'shell', 'local_shell', 'exec_command', 'run_shell_command', 'execute', 'run_terminal_cmd'])
+const PATH_KEYS = ['file_path', 'path', 'absolute_path', 'notebook_path', 'filename']
+const PATCH_FILE = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm
+
+export interface StepsSummary {
+  /** Every item the turn shows: words, tool calls, images. */
+  total: number
+  /** Files read and files changed, each counted once. */
+  read: number
+  changed: number
+  /** Commands run, each call counted. */
+  commands: number
+}
+
+/** The files a call names: its path argument, or the files of a patch; a
+ *  call that names none counts as one file of its own. */
+function callFiles(call: CallStep, key: string): string[] {
+  const patched = [...call.input.matchAll(PATCH_FILE)].map((m) => m[1].trim())
+  if (patched.length) return patched
+  try {
+    const args: unknown = JSON.parse(call.input)
+    if (args && typeof args === 'object' && !Array.isArray(args)) {
+      for (const k of PATH_KEYS) {
+        const v = (args as Record<string, unknown>)[k]
+        if (typeof v === 'string' && v.trim()) return [v.trim()]
+      }
+      for (const v of Object.values(args)) {
+        const files = typeof v === 'string' ? [...v.matchAll(PATCH_FILE)].map((m) => m[1].trim()) : []
+        if (files.length) return files
+      }
+    }
+  } catch {
+    /* not JSON: the call stands for one file */
+  }
+  return [`\0${key}`]
+}
+
+/** A finished turn in one line: how many steps, files read and changed, commands run. */
+export function stepsSummary(items: readonly StepItem[]): StepsSummary {
+  const read = new Set<string>()
+  const changed = new Set<string>()
+  let commands = 0
+  for (const item of items) {
+    if (item.kind !== 'tool' || !item.call) continue
+    const name = item.call.name.toLowerCase().split('__').pop() ?? ''
+    if (COMMAND_TOOLS.has(name)) commands++
+    else if (READ_TOOLS.has(name)) callFiles(item.call, item.key).forEach((f) => read.add(f))
+    else if (CHANGE_TOOLS.has(name)) callFiles(item.call, item.key).forEach((f) => changed.add(f))
+  }
+  return { total: items.length, read: read.size, changed: changed.size, commands }
+}

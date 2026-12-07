@@ -19,6 +19,7 @@ import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
 import RichTurnSteps from './RichTurnSteps.vue'
 import RichFullReply from './RichFullReply.vue'
+import RichPromptText from './RichPromptText.vue'
 
 const props = defineProps<{
   turns: readonly RichTurn[]
@@ -345,7 +346,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
         <section v-for="(item, i) in rendered" :key="item.turn.id" class="rich-turn" :data-turn-id="item.turn.id">
           <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
             <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
-            <span class="rich-prompt-text">{{ item.turn.promptFull || item.turn.prompt }}</span>
+            <RichPromptText :text="item.turn.promptFull || item.turn.prompt" />
           </div>
           <!-- Live steps grow on the latest turn until its reply lands. -->
           <RichTurnSteps

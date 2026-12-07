@@ -838,7 +838,18 @@
         "show-less": "Mostrar menos",
         "cut": "…(cortado aqui — o Terminal tem o texto completo)",
         "running": "Executando…",
-        "image": "Imagem anexada"
+        "image": "Imagem anexada",
+        "summary": {
+          "total": "{count} etapa | {count} etapas",
+          "read": "{count} arquivo lido | {count} arquivos lidos",
+          "changed": "{count} arquivo alterado | {count} arquivos alterados",
+          "commands": "{count} comando executado | {count} comandos executados"
+        }
+      },
+      "your-prompt": {
+        "show-all": "Mostrar tudo",
+        "show-all-lines": "Mostrar tudo ({count} linha) | Mostrar tudo ({count} linhas)",
+        "show-less": "Mostrar menos"
       }
     }
   },

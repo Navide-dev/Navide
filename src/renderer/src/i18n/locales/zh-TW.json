@@ -838,7 +838,18 @@
         "show-less": "收起",
         "cut": "…（到此截斷，完整內容請看 Terminal）",
         "running": "執行中…",
-        "image": "附圖"
+        "image": "附圖",
+        "summary": {
+          "total": "{count} 個步驟",
+          "read": "讀 {count} 個檔案",
+          "changed": "改 {count} 個檔案",
+          "commands": "執行 {count} 個指令"
+        }
+      },
+      "your-prompt": {
+        "show-all": "顯示全文",
+        "show-all-lines": "顯示全文（共 {count} 行）",
+        "show-less": "收起"
       }
     }
   },
