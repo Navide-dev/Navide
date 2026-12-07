@@ -1,6 +1,8 @@
 //! Antigravity CLI (`agy`).
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "antigravity",
     label: "Antigravity CLI (Google)",

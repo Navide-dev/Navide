@@ -1,6 +1,8 @@
 //! Devin CLI (Cognition).
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "devin",
     label: "Devin CLI (Cognition)",

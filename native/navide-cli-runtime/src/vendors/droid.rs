@@ -1,6 +1,8 @@
 //! Droid CLI (Factory).
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "droid",
     label: "Droid CLI (Factory)",

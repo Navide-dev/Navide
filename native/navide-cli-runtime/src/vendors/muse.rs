@@ -1,6 +1,8 @@
 //! Muse Code (Meta).
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "muse",
     label: "Muse Code (Meta)",

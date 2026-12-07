@@ -1,6 +1,8 @@
 //! Claude Code.
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "claude",
     label: "Claude Code (Anthropic)",

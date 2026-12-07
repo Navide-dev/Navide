@@ -110,6 +110,37 @@ macro_rules! slots {
 
 pub use crate::slots;
 
+/// States that this vendor file's records are read: its `pub struct V`
+/// implements `Vendor`. Every file under `src/vendors/` holds exactly one line
+/// `reader!();` or `no_reader!();`, and `build.rs` fails on a file with
+/// neither. A `V` that is missing, or not a `Vendor`, does not compile.
+macro_rules! reader {
+    () => {
+        const _: $crate::decl::Str = <V as $crate::decl::Vendor>::KEY;
+    };
+}
+
+/// States that this vendor file is a declaration only: its records are not
+/// read. It defines the file's `pub struct V`, so a file that writes its own
+/// `V` does not compile, and the module list `build.rs` generates asserts that
+/// this `V` is not a `Vendor` (`NotVendor`).
+macro_rules! no_reader {
+    () => {
+        pub struct V;
+    };
+}
+
+pub(crate) use {no_reader, reader};
+
+/// Holds for every type, and a second time for a `Vendor`, so
+/// `<T as NotVendor<_>>::HOLDS` compiles only when `T` is not a `Vendor` (the
+/// `_` is ambiguous otherwise).
+pub(crate) trait NotVendor<Which> {
+    const HOLDS: () = ();
+}
+impl<T> NotVendor<()> for T {}
+impl<T: Vendor> NotVendor<bool> for T {}
+
 // ---- launch and resume ------------------------------------------------------
 
 /// One declared CLI: how it is launched and resumed.

@@ -1,6 +1,8 @@
 //! Cursor CLI. Its binary is `agent` (legacy installs: `cursor-agent`).
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "cursor",
     label: "Cursor CLI",

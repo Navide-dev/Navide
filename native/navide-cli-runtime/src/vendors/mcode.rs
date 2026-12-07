@@ -9,6 +9,8 @@
 //! `--tui-mode <mode>`, `-V`.
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "mcode",
     label: "MiniMax Code",

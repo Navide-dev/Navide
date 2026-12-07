@@ -1,6 +1,8 @@
 //! Kimi Code CLI (Moonshot AI).
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "kimi",
     label: "Kimi Code CLI (Moonshot AI)",

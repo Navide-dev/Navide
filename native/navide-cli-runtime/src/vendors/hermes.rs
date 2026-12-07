@@ -1,6 +1,8 @@
 //! Hermes Agent.
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "hermes",
     label: "Hermes Agent",

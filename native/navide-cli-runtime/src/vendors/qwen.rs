@@ -33,6 +33,7 @@ pub static CLI: Cli = Cli {
 
 #[derive(Debug)]
 pub struct V;
+reader!();
 
 slots! { Cwd = "cwd", SessionId = "session_id", Reply = "reply" }
 

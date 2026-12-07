@@ -1,6 +1,8 @@
 //! Grok Build (SpaceXAI).
 use crate::decl::*;
 
+no_reader!();
+
 pub static CLI: Cli = Cli {
     key: "grok",
     label: "Grok Build (SpaceXAI)",
