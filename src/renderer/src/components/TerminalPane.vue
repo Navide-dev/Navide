@@ -994,6 +994,7 @@ defineExpose({
   // The person at the keyboard, for App.vue's messaging idle gate.
   hasDraft: terminal.hasDraft,
   draftText: terminal.draftText,
+  noteLineSubmitted: terminal.noteLineSubmitted,
   // The prompt last sent with Enter, for Restore (lib/claudeComposer.ts).
   lastSubmittedPrompt: terminal.lastSubmittedPrompt,
   lastUserKeyAt: terminal.lastUserKeyAt,

@@ -2517,6 +2517,16 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     return draftPending.value ? inputBuffer : ''
   }
 
+  /** An Enter Navide pressed into this pane (App.vue's injectText) submitted
+   *  the line, the user's leftover included. Only the user's own keys reach
+   *  the tracker, so without this it kept that text as a draft forever — and
+   *  where no input box can be read, idle reclaim held the pane on it. */
+  function noteLineSubmitted(): void {
+    inputBuffer = ''
+    promptBuffer = ''
+    syncDraft()
+  }
+
   /** The prompt being written, in full, line breaks included — inputBuffer
    *  keeps only the last 100 chars of the current line. Renderer memory only:
    *  never written to a file or a log, and gone with the pane. */
@@ -4003,6 +4013,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     lastRawActivityAt,
     hasDraft,
     draftText,
+    noteLineSubmitted,
     lastSubmittedPrompt,
     lastUserKeyAt,
     isBracketedPasteActive,

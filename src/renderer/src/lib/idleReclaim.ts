@@ -12,8 +12,7 @@
  * snapshot so every "no" is testable on its own: the reasons are the interesting
  * part, not the yes.
  */
-import { boxHoldsUserDraft, MIN_DRAFT_CHARS } from './claudeComposer'
-import { normalizeForMatch } from './injectEcho'
+import { composerOwner, isDraftLength } from './claudeComposer'
 
 /** Everything the decision reads, flattened out of App.vue's pane state. */
 export interface ReclaimCandidate {
@@ -148,23 +147,52 @@ export function reclaimBlockedBy(
   return null
 }
 
+/** How long a draft that cannot be checked against the screen keeps its pane.
+ *
+ *  Where no input box can be read (any CLI but Claude Code, or a Claude screen
+ *  with no box located), the tracker is all there is, and it can be wrong in a
+ *  way nothing corrects: menu answers that never cleared it (`y`, `y`, `y`
+ *  piling up when the prompt's end was not seen), or a line the CLI consumed
+ *  some other way. Held forever, such a pane would never be reclaimed. Four
+ *  hours outlasts any real pause over a half-written line — a lunch break, a
+ *  long meeting — while a wrong guess costs one resume at most a few hours
+ *  late instead of the pane for good. */
+export const UNVERIFIED_DRAFT_HOLD_MS = 4 * 60 * 60_000
+
 /** Whether a pane still holds a line the user typed and has not sent, for the
  *  has-draft guard.
  *
- *  `draft` is what the pane tracked the user typing (useTerminal's draftText,
- *  which does not expire); `box` is Claude Code's input box as the screen shows
- *  it, or null when there is none to read (another CLI, or no box located).
+ *  - `draft`: what the pane tracked the user typing (useTerminal's draftText,
+ *    which does not expire);
+ *  - `box`: Claude Code's input box as the screen shows it, or null when there
+ *    is none to read (another CLI, or no box located);
+ *  - `navideTypedLast`: Navide typed into the pane after the user's last key,
+ *    which makes a collapsed paste in the box Navide's own;
+ *  - `lastKeyAt`: the user's last key, 0 if never.
  *
  *  The delivery gate's hasDraft cannot be used here: it expires a minute after
  *  the last key, and the sweep acts only 15+ minutes after it, so by the time a
- *  pane was old enough it never held. Not expiring needs a check against what
- *  is really there, or a bare `1`/`y` answering a menu — consumed on the key,
- *  never cleared from the tracker — would keep the pane forever: a tracked line
- *  shorter than a real one is no draft, and where the box can be read the
- *  draft must still be in it. */
-export function reclaimDraftHeld(draft: string, box: string | null): boolean {
-  if (normalizeForMatch(draft).length < MIN_DRAFT_CHARS) return false
-  return box === null || boxHoldsUserDraft(box, draft)
+ *  pane was old enough it never held.
+ *
+ *  Where the box can be read it decides, the way the delivery gate reads it
+ *  (composerOwner): the user's line, or a collapsed paste of theirs — whose
+ *  content is not on screen and which may have left nothing in the tracker.
+ *  Otherwise the tracked line counts when it is longer than a single-key
+ *  answer, for UNVERIFIED_DRAFT_HOLD_MS after the last key. */
+export function reclaimDraftHeld(input: {
+  draft: string
+  box: string | null
+  navideTypedLast: boolean
+  lastKeyAt: number
+  now: number
+}): boolean {
+  const { draft, box } = input
+  if (box !== null) {
+    if (!box) return false
+    const owner = composerOwner(box, { draft, navideTypedLast: input.navideTypedLast })
+    return owner === 'user' || owner === 'user-paste'
+  }
+  return isDraftLength(draft) && input.lastKeyAt > 0 && input.now - input.lastKeyAt < UNVERIFIED_DRAFT_HOLD_MS
 }
 
 /** Whether this pane is the one in front of the user.

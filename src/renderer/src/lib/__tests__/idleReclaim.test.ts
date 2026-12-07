@@ -596,33 +596,55 @@ describe('reclaimDraftHeld — unsent text kept however long ago it was typed', 
   // VM 0.2.55 D11: "draft not sent" typed at 01:47, reclaimed at 02:03:51.
   // The delivery gate's hasDraft stops counting a minute after the last key,
   // and the sweep only acts 15+ minutes after it, so the old guard never held.
+  const HOUR = 60 * 60_000
+  const held = (over: Partial<Parameters<typeof reclaimDraftHeld>[0]>): boolean =>
+    reclaimDraftHeld({ draft: '', box: null, navideTypedLast: false, lastKeyAt: NOW - 20 * 60_000, now: NOW, ...over })
+
   it('holds a tracked draft the input box still shows', () => {
-    expect(reclaimDraftHeld('draft not sent', 'draft not sent')).toBe(true)
+    expect(held({ draft: 'draft not sent', box: 'draft not sent' })).toBe(true)
+  })
+
+  it('holds a collapsed paste of the user even with nothing tracked', () => {
+    // A multi-line paste ending in a newline leaves the tracker empty and the
+    // box showing only the placeholder.
+    expect(held({ draft: '', box: '[Pasted text #1 +12 lines]' })).toBe(true)
+  })
+
+  it('does not hold a collapsed paste Navide typed', () => {
+    expect(held({ draft: '', box: '[Pasted text #1 +12 lines]', navideTypedLast: true })).toBe(false)
+  })
+
+  it('does not hold an empty box, whatever was tracked', () => {
+    expect(held({ draft: '', box: '' })).toBe(false)
+    expect(held({ draft: 'draft not sent', box: '' })).toBe(false)
+  })
+
+  it('does not hold when the box shows something other than the tracked text', () => {
+    expect(held({ draft: 'draft not sent', box: 'something else entirely' })).toBe(false)
   })
 
   it('holds a tracked draft when no input box can be read (other CLIs)', () => {
-    expect(reclaimDraftHeld('draft not sent', null)).toBe(true)
+    expect(held({ draft: 'draft not sent', box: null })).toBe(true)
   })
 
-  it('does not hold when the box no longer shows the tracked text', () => {
-    expect(reclaimDraftHeld('draft not sent', '')).toBe(false)
-    expect(reclaimDraftHeld('draft not sent', 'something else entirely')).toBe(false)
+  it('stops holding an unverifiable draft four hours after the last key', () => {
+    expect(held({ draft: 'draft not sent', box: null, lastKeyAt: NOW - 4 * HOUR + 60_000 })).toBe(true)
+    expect(held({ draft: 'draft not sent', box: null, lastKeyAt: NOW - 4 * HOUR })).toBe(false)
+    expect(held({ draft: 'draft not sent', box: null, lastKeyAt: 0 })).toBe(false)
   })
 
   it('does not hold a single-key answer the CLI consumed', () => {
-    // A bare `1`/`y` answering a menu stays in the tracker; it is not a line
-    // anyone is writing, and holding on it would keep the pane forever.
-    expect(reclaimDraftHeld('1', null)).toBe(false)
-    expect(reclaimDraftHeld('y', '')).toBe(false)
+    expect(held({ draft: '1', box: null })).toBe(false)
+    expect(held({ draft: 'y', box: '' })).toBe(false)
   })
 
-  it('does not hold with nothing tracked', () => {
-    expect(reclaimDraftHeld('', null)).toBe(false)
-    expect(reclaimDraftHeld('   ', 'anything')).toBe(false)
+  it('holds a two-character CJK draft', () => {
+    expect(held({ draft: '好的', box: null })).toBe(true)
+    expect(held({ draft: '好的', box: '好的' })).toBe(true)
   })
 
   it('keeps a pane idle past the threshold when its draft is still in the box', () => {
-    const pane = idleForHours({ hasDraft: reclaimDraftHeld('draft not sent', 'draft not sent') })
+    const pane = idleForHours({ hasDraft: held({ draft: 'draft not sent', box: 'draft not sent' }) })
     expect(reclaimBlockedBy(pane, THRESHOLD, NOW)).toBe('has-draft')
     expect(namedReclaimBlockedBy(pane, NOW)).toBe('has-draft')
   })

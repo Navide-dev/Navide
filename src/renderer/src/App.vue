@@ -3428,6 +3428,12 @@ function notePaneInjected(paneId: string): void {
   paneInjectedAt.set(paneId, Date.now())
 }
 
+/** An Enter injectText pressed submitted the pane's line, the user's leftover
+ *  included: the draft tracker forgets it (useTerminal noteLineSubmitted). */
+function paneLineSubmitted(paneId: string | undefined): void {
+  if (paneId !== undefined) (paneRefs[paneId]?.noteLineSubmitted as (() => void) | undefined)?.()
+}
+
 /** Whether injectText typed into the pane after the person's last key. */
 function paneNavideTypedLast(paneId: string): boolean {
   return (paneInjectedAt.get(paneId) ?? 0) > ((paneRefs[paneId]?.lastUserKeyAt as number | undefined) ?? 0)
@@ -5744,6 +5750,7 @@ async function injectText(
         noteShellRefusal(resp.payload)
         return giveUp()
       }
+      paneLineSubmitted(paneId)
     } catch (err) {
       console.error('[injectText] submit Enter failed:', err)
       return false
@@ -5814,6 +5821,7 @@ async function injectText(
     if (attempt === 1) firstEnterAt = enterAt
     try {
       await backend.send('terminal.input', { terminal_session_id: sessionId, data: '\r' })
+      paneLineSubmitted(paneId)
     } catch (err) {
       console.error(`[injectText] submit Enter failed (attempt ${attempt}/${MAX_SUBMITS}):`, err)
       return false
@@ -5866,6 +5874,7 @@ async function injectText(
           if (await updatePromptInTheWay()) return false
           try {
             await backend.send('terminal.input', { terminal_session_id: sessionId, data: '\r' })
+            paneLineSubmitted(paneId)
             return true
           } catch {
             return false
@@ -13261,8 +13270,9 @@ registerCommand('ui.pane.reclaim', async (args) => {
 registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
   const idleMinutes = Number((args as { idleMinutes?: unknown } | undefined)?.idleMinutes)
   const now = Date.now()
-  const due = panes.value.filter((p) => {
-    const blocked = autoReclaimBlockedBy(reclaimCandidate(p), idleMinutes, now)
+  // One candidate per pane: building it reads the pane's screen.
+  const due = panes.value.map((p) => ({ p, candidate: reclaimCandidate(p) })).filter(({ p, candidate }) => {
+    const blocked = autoReclaimBlockedBy(candidate, idleMinutes, now)
     if (blocked === null) autoReclaimSkips.forget(p.id)
     else noteAutoReclaimSkip(p, blocked, idleMinutes, now)
     return blocked === null
@@ -13270,11 +13280,11 @@ registerCommand('ui.pane.autoReclaimCandidates', async (args) => {
   autoReclaimSkips.prune(new Set(panes.value.map((p) => p.id)))
   return {
     panes: due
-      .map((p) => ({
+      .map(({ p, candidate }) => ({
         paneId: p.id,
         name: paneNotifyLabel(p) || p.id.slice(0, 8),
         workspacePath: p.workspacePath,
-        lastTouchedAt: reclaimCandidate(p).lastTouchedAt,
+        lastTouchedAt: candidate.lastTouchedAt,
       })),
   }
 })
@@ -23278,12 +23288,19 @@ function reclaimCandidate(pane: ActivePane): ReclaimCandidate {
 }
 
 /** Unsent text the user typed, however long ago (lib/idleReclaim.ts
- *  reclaimDraftHeld). The screen is read only when a draft was tracked. */
+ *  reclaimDraftHeld). A Claude pane's box is read even with nothing tracked:
+ *  a collapsed paste can leave the tracker empty. */
 function paneDraftHeldForReclaim(pane: ActivePane): boolean {
-  const draft = (paneRefs[pane.id]?.draftText as (() => string) | undefined)?.() ?? ''
-  if (!draft.trim()) return false
+  const ref = paneRefs[pane.id]
+  const draft = (ref?.draftText as (() => string) | undefined)?.() ?? ''
   const box = paneScreenAgentKey(pane) === 'claude' ? claudeComposerText(paneVisibleScreen(pane.id)) : null
-  return reclaimDraftHeld(draft, box)
+  return reclaimDraftHeld({
+    draft,
+    box,
+    navideTypedLast: paneNavideTypedLast(pane.id),
+    lastKeyAt: (ref?.lastUserKeyAt as unknown as number) ?? 0,
+    now: Date.now(),
+  })
 }
 
 /** Whether a stage router is scraping this pane's buffer.
