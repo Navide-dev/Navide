@@ -417,3 +417,90 @@ def test_the_vm_git_bash_launcher_and_its_msys_bash_running_a_loop_keep_the_pane
     }
     cpu = FakeCpu({launcher: (50.0, 0.0), 703: (50.1, 0.031)})
     assert rounds(rows, root, cpu, FakeClock(), 4) == [2, 2, 2, 2]
+
+
+# --- Work the tree walk cannot reach (0-2-54_155c0b n17 ①) -----------------
+
+
+class JobTree(FakeTree):
+    """FakeTree on Windows: ``job_members`` lists the pane job's processes,
+    ``starts`` overrides a pid's start time (default ``s<pid>``)."""
+
+    def __init__(self, rows: dict[int, tuple[int, str]], jobs: dict[int, list[int]] | None = None,
+                 starts: dict[int, str] | None = None) -> None:
+        super().__init__(rows)
+        self.jobs = jobs
+        self.starts = starts or {}
+
+    def snapshot(self) -> dict[int, ProcInfo]:
+        self.snapshots += 1
+        return {pid: ProcInfo(ppid, pid, self.starts.get(pid, f"s{pid}")) for pid, (ppid, _c) in self.rows.items()}
+
+    def job_members(self, pid: int) -> list[int] | None:
+        return None if self.jobs is None else self.jobs.get(pid)
+
+
+# Windows never reparents: a process whose parent exited shows ppid 0, so the
+# walk from the CLI cannot reach it. It is still in the pane's job.
+WINDOWS_ORPHANS = {
+    **{pid: row for pid, row in WINDOWS.items() if pid < 400},
+    310: (0, "python.exe record.py --minutes 40"),
+    311: (310, "ffmpeg.exe -f gdigrab -i desktop out.mp4"),
+    312: (0, "node.exe C:\\npm\\context7\\mcp-server.js"),
+}
+JOB_300 = [300, 301, 302, 303, 304, 305, 310, 311, 312]
+
+
+def test_windows_job_members_the_tree_cannot_reach_are_work() -> None:
+    found = rg.probe([300], process_tree=JobTree(WINDOWS_ORPHANS, {300: JOB_300}), history=rg.ShellCpuHistory())
+    work = {p["pid"] for p in found["work"]}
+    assert work == {301, 302, 310, 311}
+    assert found["work_count"] == 4
+    assert {310, 311} <= {p["pid"] for p in found["alive"]}
+
+
+def test_a_stray_job_member_that_a_cli_keeps_for_itself_is_not_work() -> None:
+    found = rg.probe([300], process_tree=JobTree(WINDOWS_ORPHANS, {300: JOB_300}), history=rg.ShellCpuHistory())
+    assert 312 not in {p["pid"] for p in found["work"]}
+
+
+def test_without_a_job_list_the_tree_alone_decides() -> None:
+    found = rg.probe([300], process_tree=JobTree(WINDOWS_ORPHANS, None), history=rg.ShellCpuHistory())
+    assert found["work_count"] == 2
+
+
+def _detached(rows: dict[int, tuple[int, str]]) -> dict[int, tuple[int, str]]:
+    """MAC after its background shell 106 exited: 107 went to launchd (ppid 1)."""
+    out = {pid: row for pid, row in rows.items() if pid != 106}
+    out[107] = (1, "node perf.js")
+    return out
+
+
+def test_last_rounds_work_still_alive_outside_the_tree_keeps_the_pane() -> None:
+    terminals, hist = FakeTerminals({"p": 100}), rg.WorkHistory()
+    first = rg.probe_pane("p", terminals, process_tree=JobTree(MAC), history=rg.ShellCpuHistory(), work_history=hist)
+    assert first["work_count"] == 3
+    second = rg.probe_pane("p", terminals, process_tree=JobTree(_detached(MAC)), history=rg.ShellCpuHistory(),
+                           work_history=hist)
+    assert {p["pid"] for p in second["work"]} == {107, 108}
+    # Still remembered while it runs, and released once it is gone.
+    gone = {pid: row for pid, row in _detached(MAC).items() if pid not in (107, 108)}
+    assert rg.probe_pane("p", terminals, process_tree=JobTree(_detached(MAC)), history=rg.ShellCpuHistory(),
+                         work_history=hist)["work_count"] == 2
+    assert rg.probe_pane("p", terminals, process_tree=JobTree(gone), history=rg.ShellCpuHistory(),
+                         work_history=hist)["work_count"] == 0
+
+
+def test_a_recycled_pid_is_not_last_rounds_work() -> None:
+    terminals, hist = FakeTerminals({"p": 100}), rg.WorkHistory()
+    rg.probe_pane("p", terminals, process_tree=JobTree(MAC), history=rg.ShellCpuHistory(), work_history=hist)
+    recycled = JobTree(_detached(MAC), starts={107: "other", 108: "other"})
+    assert rg.probe_pane("p", terminals, process_tree=recycled, history=rg.ShellCpuHistory(),
+                         work_history=hist)["work_count"] == 0
+
+
+def test_work_is_remembered_per_pane() -> None:
+    terminals, hist = FakeTerminals({"p": 100, "q": 100}), rg.WorkHistory()
+    rg.probe_pane("p", terminals, process_tree=JobTree(MAC), history=rg.ShellCpuHistory(), work_history=hist)
+    assert rg.probe_pane("q", terminals, process_tree=JobTree(_detached(MAC)), history=rg.ShellCpuHistory(),
+                         work_history=hist)["work_count"] == 0

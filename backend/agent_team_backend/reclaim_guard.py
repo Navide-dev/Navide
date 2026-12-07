@@ -40,6 +40,15 @@ command, however quiet: ``while :; do read x; done`` waits without CPU, and on
 Windows the ``sleep`` of a Git Bash loop is not always in the table. Nothing is
 ever cut off by a count or a timeout: work holds the pane for as long as it
 runs.
+
+Work can also leave the tree (0-2-54_155c0b n17 ①). Windows never reparents,
+so a process whose parent exited shows ppid 0 and the walk cannot reach it; it
+is still in the pane's Job Object, and a member the walk did not reach is work
+unless the CLI keeps it for itself. On every platform, work the previous probe
+of the pane found that is still alive (same pid and start time) but no longer
+below the CLI (``nohup``, ``setsid``, a daemon that forked away) is still work,
+with everything below it. Left uncovered: work that leaves the tree before any
+probe saw it, and a pure-builtin loop an interactive shell reads from stdin.
 """
 
 from __future__ import annotations
@@ -130,6 +139,33 @@ class ShellCpuHistory:
 
 #: Shared by the window's probes and the memory auto-reclaim.
 HISTORY = ShellCpuHistory()
+
+
+class WorkHistory:
+    """The work each pane's last probe found, as (pid, start time), so work
+    that has since left the tree is still known for as long as it runs."""
+
+    def __init__(self) -> None:
+        self._seen: dict[str, set[tuple[int, str]]] = {}
+        self._lock = threading.Lock()
+
+    def departed(self, key: str, snap: dict[int, Any]) -> list[int]:
+        """Last round's work still alive: same pid and the same start time."""
+        with self._lock:
+            seen = list(self._seen.get(key, ()))
+        return [pid for pid, start in seen if pid in snap and snap[pid][2] == start]
+
+    def remember(self, key: str, pids: list[int], snap: dict[int, Any]) -> None:
+        found = {(pid, snap[pid][2]) for pid in pids if pid in snap and snap[pid][2]}
+        with self._lock:
+            if found:
+                self._seen[key] = found
+            else:
+                self._seen.pop(key, None)
+
+
+#: Shared by the window's probes and the memory auto-reclaim.
+WORK = WorkHistory()
 
 
 def _tokens(command: str, limit: int = 4) -> list[str]:
@@ -296,9 +332,16 @@ def _describe(pids: list[int], command_of: CommandOf) -> list[dict[str, Any]]:
     return out
 
 
+def _stray_is_work(command: str) -> bool:
+    """A job member the walk did not reach, unless the CLI keeps it for itself
+    (an MCP server, caffeinate, Navide's hook) or it is the pane helper."""
+    return bool(command) and not (is_resident(command) or is_resident_shell(command) or is_pane_helper(command))
+
+
 def probe(
     root_pids: list[int], *, process_tree: Any = None, snap: dict[int, Any] | None = None,
     cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
+    pane_key: str = "", work_history: WorkHistory | None = None,
 ) -> dict[str, Any]:
     """What the pane whose CLI trees start at ``root_pids`` is running.
 
@@ -308,7 +351,10 @@ def probe(
     ``REPORT_LIMIT`` each, command lines redacted and cut to ``COMMAND_LIMIT``.
     ``work_count`` / ``alive_count`` are the full counts. ``snap`` reuses one
     table read across several panes; ``cpu_of`` and ``history`` (default:
-    ``HISTORY``) tell an idle shell from a working one."""
+    ``HISTORY``) tell an idle shell from a working one. Where the process tree
+    lists a root's job (``job_members``, Windows), members the walk did not
+    reach count too. With ``pane_key``, ``work_history`` keeps this round's
+    work for the next, which counts any of it still alive outside the tree."""
     history = history or HISTORY
     tree = process_tree or osplat.process_tree
     if snap is None:
@@ -327,9 +373,26 @@ def probe(
     children = children_map(snap)
     work: list[int] = []
     alive: list[int] = []
+    job_members = getattr(tree, "job_members", None)
     for root in roots:
+        below = walk_descendants(children, root)
         work += work_pids(root, snap, command_of, lambda pid: history.idle(pid, cpu_of))
-        alive += walk_descendants(children, root)
+        alive += below
+        if job_members is not None:
+            reached = {root, *below}
+            stray = [pid for pid in job_members(root) or [] if pid not in reached and pid in snap]
+            alive += stray
+            work += [pid for pid in stray if _stray_is_work(command_of(pid) or "")]
+    if pane_key and work_history is not None:
+        known = set(roots) | set(alive)
+        departed = [pid for pid in work_history.departed(pane_key, snap) if pid not in known]
+        for pid in departed:
+            departed += [p for p in walk_descendants(children, pid) if p not in known and p not in departed]
+        alive += departed
+        work += departed
+        work_history.remember(pane_key, work, snap)
+    work = list(dict.fromkeys(work))
+    alive = list(dict.fromkeys(alive))
     return {
         "probe_ok": True,
         "work": _describe(work, command_of),
@@ -342,9 +405,11 @@ def probe(
 def probe_pane(
     pane_id: str, terminals: Any, *, process_tree: Any = None, snap: dict[int, Any] | None = None,
     cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
+    work_history: WorkHistory | None = None,
 ) -> dict[str, Any]:
     """``probe`` for every live CLI session of one pane (blocking: run it in a
-    thread)."""
+    thread), remembering its work across rounds in ``work_history`` (default:
+    ``WORK``)."""
     roots = [
         s.proc.pid
         for sid in terminals.live_session_ids_for_pane(pane_id)
@@ -352,7 +417,10 @@ def probe_pane(
     ] if pane_id else []
     if not roots:
         return {"probe_ok": False, "work": [], "alive": [], "work_count": 0, "alive_count": 0}
-    return probe(roots, process_tree=process_tree, snap=snap, cpu_of=cpu_of, history=history)
+    return probe(
+        roots, process_tree=process_tree, snap=snap, cpu_of=cpu_of, history=history,
+        pane_key=pane_id, work_history=work_history or WORK,
+    )
 
 
 def describe(processes: list[dict[str, Any]], total: int) -> str:
