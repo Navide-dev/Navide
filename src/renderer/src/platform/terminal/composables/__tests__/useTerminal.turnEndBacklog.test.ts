@@ -236,4 +236,31 @@ describe('useTerminal — output processed after turn_complete', () => {
     expect(stats.lastCleanAgeMs).toBeGreaterThanOrEqual(2_800)
     expect(stats.lastCleanAgeMs).toBeLessThan(3_100)
   })
+
+  // Review follow-up: a tail that will never fully arrive must not mute the
+  // next turn's badge for the whole fuse.
+  async function newTurnRelatches(result: { displayStatus: { value: string } }, mock: ReturnType<typeof createMockBackend>) {
+    for (let i = 0; i < 8; i++) {
+      emit(mock, `next turn line ${i}\r\n`)
+      await vi.advanceTimersByTimeAsync(500)
+    }
+    expect(result.displayStatus.value).toBe('running')
+  }
+
+  it('a new turn starting (agent_active) ends the held tail', async () => {
+    const { mock, result } = await spawnedTerminal(true)
+    await runTurn(mock)
+    result.markTurnComplete(10_000_000)
+    await vi.advanceTimersByTimeAsync(1_000)
+    result.markAgentTurnStart(Date.now())
+    await newTurnRelatches(result, mock)
+  })
+
+  it('output the backend reports lost ends the held tail', async () => {
+    const { mock, result } = await spawnedTerminal(true)
+    await runTurn(mock)
+    result.markTurnComplete(10_000_000)
+    mock.emit('terminal.output_lost', { terminal_session_id: 'sess-1', bytes: 4096 })
+    await newTurnRelatches(result, mock)
+  })
 })

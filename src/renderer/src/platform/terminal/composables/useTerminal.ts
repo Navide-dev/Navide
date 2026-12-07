@@ -1085,6 +1085,9 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
    *  gate through stopHeldForUser until a person types. `at` is when the
    *  activity was recorded. */
   function markAgentTurnStart(at: number): void {
+    // A new turn: whatever the last one's tail still owed is not coming as
+    // its tail any more, and must not keep this turn off RUNNING.
+    _turnTailBytes = 0
     if (!isStopped.value || at - stoppedAt < STOP_SETTLE_MS) return
     if (stoppedBy.value !== 'agent') stopHeldForUser.value = true
     isStopped.value = false
@@ -2818,6 +2821,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
 
     outputLostUnsub = terminalPort.onOutputLost?.((payload) => {
       if (payload.terminal_session_id !== sessionId.value) return
+      // Dropped bytes never arrive, so a tail counted on them would not end.
+      _turnTailBytes = 0
       opts?.onOutputLost?.(payload.bytes)
     }) ?? null
 
