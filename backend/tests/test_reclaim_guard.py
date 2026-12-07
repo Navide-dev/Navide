@@ -140,6 +140,9 @@ class FakeTerminals:
     def get(self, sid: str) -> FakeSession | None:
         return FakeSession(self.panes[sid]) if sid in self.panes else None
 
+    def live_sessions(self) -> list[Any]:
+        return [type("S", (), {"pane_id": p})() for p in self.panes]
+
 
 def test_probe_pane_reads_the_panes_live_sessions() -> None:
     terminals = FakeTerminals({"p-mac": 100})
@@ -154,6 +157,7 @@ def test_memory_auto_reclaim_skips_a_pane_with_live_work_and_records_it(monkeypa
     tree = FakeTree(rows)
     monkeypatch.setattr(osplat, "process_tree", tree)
     monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"busy": 100, "idle": 400}))
+    monkeypatch.setattr(ar, "_DEFERRED_LOGGED", {})
     recorded: list[tuple[Any, ...]] = []
     monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: recorded.append((a, kw)))
 
@@ -172,6 +176,7 @@ def test_a_deferred_entry_names_the_window_that_holds_the_pane(monkeypatch) -> N
 
     monkeypatch.setattr(osplat, "process_tree", FakeTree(MAC))
     monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"busy": 100}))
+    monkeypatch.setattr(ar, "_DEFERRED_LOGGED", {})
     recorded: list[tuple[Any, ...]] = []
     monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: recorded.append((a, kw)))
 
@@ -487,67 +492,148 @@ class JobTree(FakeTree):
         return None if self.jobs is None else self.jobs.get(pid)
 
 
+class Rounds:
+    """Probes of one pane ``step`` seconds apart, sharing every history."""
+
+    def __init__(self, cpu: dict[int, tuple[float, float]] | None = None, pane: str = "p", root: int = 100) -> None:
+        self.clock = FakeClock()
+        self.cpu = FakeCpu(cpu or {})
+        self.history = rg.ShellCpuHistory(clock=self.clock)
+        self.work_history = rg.WorkHistory()
+        self.terminals = FakeTerminals({pane: root})
+        self.pane = pane
+
+    def probe(self, tree: FakeTree, step: float = 60.0) -> dict[str, Any]:
+        found = rg.probe_pane(self.pane, self.terminals, process_tree=tree, cpu_of=self.cpu,
+                              history=self.history, work_history=self.work_history)
+        self.clock.now += step
+        return found
+
+
+def work_set(found: dict[str, Any]) -> set[int]:
+    return {p["pid"] for p in found["work"]}
+
+
 # Windows never reparents: a process whose parent exited shows ppid 0, so the
 # walk from the CLI cannot reach it. It is still in the pane's job.
-WINDOWS_ORPHANS = {
-    **{pid: row for pid, row in WINDOWS.items() if pid < 400},
-    310: (0, "python.exe record.py --minutes 40"),
-    311: (310, "ffmpeg.exe -f gdigrab -i desktop out.mp4"),
-    312: (0, "node.exe C:\\npm\\context7\\mcp-server.js"),
-}
-JOB_300 = [300, 301, 302, 303, 304, 305, 310, 311, 312]
+WIN_ROOT = {pid: row for pid, row in WINDOWS.items() if pid < 400}
+WIN_RECORDING = {**WIN_ROOT, 310: (301, "python.exe record.py --minutes 40")}
+WIN_ORPHANED = {**WIN_ROOT, 310: (0, "python.exe record.py --minutes 40")}
+JOB_300 = [300, 301, 302, 303, 304, 305, 310]
 
 
-def test_windows_job_members_the_tree_cannot_reach_are_work() -> None:
-    found = rg.probe([300], process_tree=JobTree(WINDOWS_ORPHANS, {300: JOB_300}), history=rg.ShellCpuHistory())
-    work = {p["pid"] for p in found["work"]}
-    assert work == {301, 302, 310, 311}
-    assert found["work_count"] == 4
-    assert {310, 311} <= {p["pid"] for p in found["alive"]}
+def test_a_job_member_never_seen_in_the_tree_is_not_work() -> None:
+    """A job has no breakaway: every daemon a tool starts (gpg-agent, a build
+    server) stays in it, and on first sight outside the tree it is one of those
+    far more often than it is the pane's work (review S1)."""
+    found = Rounds({310: (1.0, 0.0)}, root=300).probe(JobTree(WIN_ORPHANED, {300: JOB_300}))
+    assert work_set(found) == {301, 302}
+    assert 310 in {p["pid"] for p in found["alive"]}
 
 
-def test_a_stray_job_member_that_a_cli_keeps_for_itself_is_not_work() -> None:
-    found = rg.probe([300], process_tree=JobTree(WINDOWS_ORPHANS, {300: JOB_300}), history=rg.ShellCpuHistory())
-    assert 312 not in {p["pid"] for p in found["work"]}
+def test_work_that_left_the_tree_keeps_the_pane_while_it_uses_cpu() -> None:
+    r = Rounds({310: (1.0, 0.0)}, root=300)
+    assert 310 in work_set(r.probe(JobTree(WIN_RECORDING, {300: JOB_300})))
+    for n in range(1, 4):
+        r.cpu.readings[310] = (1.0, 5.0 * n)
+        assert 310 in work_set(r.probe(JobTree(WIN_ORPHANED, {300: JOB_300})))
 
 
-def test_without_a_job_list_the_tree_alone_decides() -> None:
-    found = rg.probe([300], process_tree=JobTree(WINDOWS_ORPHANS, None), history=rg.ShellCpuHistory())
-    assert found["work_count"] == 2
-
-
-def _detached(rows: dict[int, tuple[int, str]]) -> dict[int, tuple[int, str]]:
+def _detached(rows: dict[int, tuple[int, str]], command: str = "node perf.js") -> dict[int, tuple[int, str]]:
     """MAC after its background shell 106 exited: 107 went to launchd (ppid 1)."""
     out = {pid: row for pid, row in rows.items() if pid != 106}
-    out[107] = (1, "node perf.js")
+    out[107] = (1, command)
     return out
 
 
-def test_last_rounds_work_still_alive_outside_the_tree_keeps_the_pane() -> None:
-    terminals, hist = FakeTerminals({"p": 100}), rg.WorkHistory()
-    first = rg.probe_pane("p", terminals, process_tree=JobTree(MAC), history=rg.ShellCpuHistory(), work_history=hist)
-    assert first["work_count"] == 3
-    second = rg.probe_pane("p", terminals, process_tree=JobTree(_detached(MAC)), history=rg.ShellCpuHistory(),
-                           work_history=hist)
-    assert {p["pid"] for p in second["work"]} == {107, 108}
-    # Still remembered while it runs, and released once it is gone.
+def test_a_running_nohup_job_keeps_the_pane_and_is_released_once_gone() -> None:
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)})
+    assert r.probe(JobTree(MAC))["work_count"] == 3
+    for n in range(1, 4):
+        r.cpu.readings[107] = (1.0, 2.0 * n)
+        assert work_set(r.probe(JobTree(_detached(MAC)))) >= {107}
     gone = {pid: row for pid, row in _detached(MAC).items() if pid not in (107, 108)}
-    assert rg.probe_pane("p", terminals, process_tree=JobTree(_detached(MAC)), history=rg.ShellCpuHistory(),
-                         work_history=hist)["work_count"] == 2
-    assert rg.probe_pane("p", terminals, process_tree=JobTree(gone), history=rg.ShellCpuHistory(),
-                         work_history=hist)["work_count"] == 0
+    assert r.probe(JobTree(gone))["work_count"] == 0
+
+
+def test_an_idle_adopted_daemon_does_not_hold_the_pane() -> None:
+    """A build daemon the job started outlives it and sits quiet (review S2)."""
+    r = Rounds({107: (1.0, 3.0), 108: (1.0, 0.5)})
+    r.probe(JobTree(MAC))
+    assert r.probe(JobTree(_detached(MAC)))["work_count"] == 0
+
+
+@pytest.mark.parametrize("command", [
+    "/opt/homebrew/bin/gpg-agent --homedir /Users/u/.gnupg --use-standard-socket --daemon",
+    "/opt/homebrew/libexec/keyboxd --homedir /Users/u/.gnupg --daemon",
+    "/usr/bin/ssh-agent -l",
+    "/usr/local/libexec/git-core/git fsmonitor--daemon run --detach",
+    "/usr/bin/java -Xmx512m -cp gradle-launcher.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.10",
+    "/opt/android/platform-tools/adb -L tcp:5037 fork-server server --reply-fd 4",
+    "node /x/node_modules/nx/src/daemon/server/start.js",
+    "bazel(x) -server -Xverify:none -jar /x/A-server.jar",
+    "C:\\Program Files\\dotnet\\dotnet.exe C:\\sdk\\Roslyn\\bincore\\VBCSCompiler.dll -pipename:x",
+    "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\MSBuild.exe /nologo /nodemode:1 /nodeReuse:true",
+    "C:\\Windows\\System32\\conhost.exe 0xffffffff -ForceV1",
+    "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\OpenConsole.exe --headless",
+    "C:\\Windows\\System32\\WerFault.exe -u -p 310 -s 1234",
+    "C:\\Windows\\System32\\WerFaultSecure.exe -u -p 310",
+])
+def test_a_daemon_that_left_the_tree_never_holds_the_pane_however_busy(command) -> None:
+    r = Rounds({107: (1.0, 0.0)})
+    rows = {**MAC, 107: (106, command)}
+    r.probe(JobTree(rows))
+    r.cpu.readings[107] = (1.0, 9.0)
+    assert 107 not in work_set(r.probe(JobTree(_detached(rows, command))))
 
 
 def test_a_recycled_pid_is_not_last_rounds_work() -> None:
-    terminals, hist = FakeTerminals({"p": 100}), rg.WorkHistory()
-    rg.probe_pane("p", terminals, process_tree=JobTree(MAC), history=rg.ShellCpuHistory(), work_history=hist)
-    recycled = JobTree(_detached(MAC), starts={107: "other", 108: "other"})
-    assert rg.probe_pane("p", terminals, process_tree=recycled, history=rg.ShellCpuHistory(),
-                         work_history=hist)["work_count"] == 0
+    r = Rounds()
+    r.probe(JobTree(MAC))
+    assert r.probe(JobTree(_detached(MAC), starts={107: "other", 108: "other"}))["work_count"] == 0
 
 
 def test_work_is_remembered_per_pane() -> None:
-    terminals, hist = FakeTerminals({"p": 100, "q": 100}), rg.WorkHistory()
-    rg.probe_pane("p", terminals, process_tree=JobTree(MAC), history=rg.ShellCpuHistory(), work_history=hist)
-    assert rg.probe_pane("q", terminals, process_tree=JobTree(_detached(MAC)), history=rg.ShellCpuHistory(),
-                         work_history=hist)["work_count"] == 0
+    r = Rounds()
+    r.probe(JobTree(MAC))
+    other = rg.probe_pane("q", FakeTerminals({"q": 100}), process_tree=JobTree(_detached(MAC)),
+                          cpu_of=r.cpu, history=r.history, work_history=r.work_history)
+    assert other["work_count"] == 0
+
+
+def test_a_closed_panes_remembered_work_is_dropped() -> None:
+    hist = rg.WorkHistory()
+    snap = JobTree(MAC).snapshot()
+    hist.remember("p", [107], snap)
+    hist.remember("q", [107], snap)
+    hist.prune({"q"})
+    assert hist.departed("p", snap) == [] and hist.departed("q", snap) == [107]
+    rg.probe_pane("q", FakeTerminals({}), process_tree=JobTree(MAC), work_history=hist)
+    assert hist.departed("q", snap) == []
+
+
+# --- reclaim.deferred is written once per pane and work, not every round (S4).
+
+
+def test_a_pane_kept_for_the_same_work_is_recorded_once(monkeypatch) -> None:
+    from agent_team_backend import app, error_ledger, osplat
+
+    tree = FakeTree(MAC)
+    monkeypatch.setattr(osplat, "process_tree", tree)
+    monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"busy": 100}))
+    monkeypatch.setattr(ar, "_DEFERRED_LOGGED", {})
+    recorded: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: recorded.append((a, kw)))
+
+    for _ in range(3):
+        assert asyncio.run(ar.panes_with_live_work(["busy"])) == {"busy"}
+    assert len(recorded) == 1
+    tree.rows = {**MAC, 109: (106, "node other.js")}
+    asyncio.run(ar.panes_with_live_work(["busy"]))
+    assert len(recorded) == 2
+    # Released, then held again: news again.
+    tree.rows = {pid: row for pid, row in MAC.items() if pid < 106}
+    assert asyncio.run(ar.panes_with_live_work(["busy"])) == set()
+    tree.rows = MAC
+    asyncio.run(ar.panes_with_live_work(["busy"]))
+    assert len(recorded) == 3

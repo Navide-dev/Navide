@@ -23185,9 +23185,10 @@ function idleSweepDue(now: number): string[] {
       if (blocked === null) due.push(pane.id)
       continue
     }
-    if (!idleSweepSkips.note(pane.id, blocked)) continue
+    const level = reclaimSkipLevel(blocked, candidate.lastTouchedAt, thresholdMs, now)
+    if (!idleSweepSkips.note(pane.id, blocked, level)) continue
     recordDiagnostic({
-      level: reclaimSkipLevel(blocked, candidate.lastTouchedAt, thresholdMs, now), code: 'reclaim.skipped', paneId: pane.id,
+      level, code: 'reclaim.skipped', paneId: pane.id,
       message: describeReclaimSkip(paneNotifyLabel(pane) || pane.id.slice(0, 8), blocked, candidate.lastTouchedAt, thresholdMs, now),
     })
   }
@@ -23204,11 +23205,12 @@ function noteAutoReclaimSkip(pane: ActivePane, reason: ReclaimBlock, idleMinutes
     autoReclaimSkips.forget(pane.id)
     return
   }
-  if (!autoReclaimSkips.note(pane.id, reason)) return
   const lastTouchedAt = reclaimCandidate(pane).lastTouchedAt
   const thresholdMs = autoReclaimThresholdMs(idleMinutes)
+  const level = reclaimSkipLevel(reason, lastTouchedAt, thresholdMs, now)
+  if (!autoReclaimSkips.note(pane.id, reason, level)) return
   recordDiagnostic({
-    level: reclaimSkipLevel(reason, lastTouchedAt, thresholdMs, now), code: 'reclaim.skipped', paneId: pane.id,
+    level, code: 'reclaim.skipped', paneId: pane.id,
     message: describeReclaimSkip(paneNotifyLabel(pane) || pane.id.slice(0, 8), reason, lastTouchedAt, thresholdMs, now, 'memory-auto-reclaim'),
   })
 }

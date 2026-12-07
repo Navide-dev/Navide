@@ -248,15 +248,25 @@ def live_cli_count() -> int:
     )
 
 
+#: Pane id -> the work last written to the ledger as deferred for it. A round
+#: runs every few seconds under pressure; the same pane kept for the same work
+#: is written once, not every round (it filled the ledger in hours).
+_DEFERRED_LOGGED: dict[str, str] = {}
+
+
 async def panes_with_live_work(pane_ids: list[str], windows: Mapping[str, str] | None = None) -> set[str]:
     """The panes whose CLI still runs work it started (reclaim_guard), each
     written to the error ledger (ui_diagnostics) as deferred, with the window
-    that holds it (``windows``: pane id -> window id)."""
+    that holds it (``windows``: pane id -> window id), once per change of work."""
     from . import app, error_ledger, osplat, reclaim_guard
 
     terminals = app._TERMINALS  # noqa: SLF001 — None before any pane started: nothing to probe
     if terminals is None or not pane_ids:
         return set()
+    live = {s.pane_id for s in terminals.live_sessions()}
+    reclaim_guard.WORK.prune(live)
+    for gone in [p for p in _DEFERRED_LOGGED if p not in live]:
+        del _DEFERRED_LOGGED[gone]
 
     def probe_all() -> list[tuple[str, dict[str, Any]]]:
         snap = osplat.process_tree.snapshot()
@@ -264,12 +274,16 @@ async def panes_with_live_work(pane_ids: list[str], windows: Mapping[str, str] |
 
     held: set[str] = set()
     for pane_id, found in await asyncio.to_thread(probe_all):
-        if found["work_count"]:
-            held.add(pane_id)
+        if not found["work_count"]:
+            _DEFERRED_LOGGED.pop(pane_id, None)
+            continue
+        held.add(pane_id)
+        running = reclaim_guard.describe(found["work"], found["work_count"])
+        if _DEFERRED_LOGGED.get(pane_id) != running:
+            _DEFERRED_LOGGED[pane_id] = running
             error_ledger.record(
                 "backend", "warn", "reclaim.deferred",
-                "memory-auto-reclaim: kept for the next round — still running: "
-                + reclaim_guard.describe(found["work"], found["work_count"]),
+                "memory-auto-reclaim: kept for the next round — still running: " + running,
                 pane_id=pane_id,
                 **({"window": windows[pane_id]} if windows and windows.get(pane_id) else {}),
             )

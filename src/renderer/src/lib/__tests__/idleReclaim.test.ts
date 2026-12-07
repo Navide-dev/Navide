@@ -507,6 +507,17 @@ describe('createReclaimSkipLog', () => {
     expect(log.note('a', 'too-recent')).toBe(true)
   })
 
+  // Review M1: a commander pane kept for focus at 5 minutes idle wrote an info
+  // breadcrumb, and that entry took the slot, so at 12 hours idle — the case
+  // n12 is about — the warn never reached the ledger.
+  it('writes the same reason again once it moves from info to warn', () => {
+    const log = createReclaimSkipLog()
+    expect(log.note('a', 'focused', 'info')).toBe(true)
+    expect(log.note('a', 'focused', 'info')).toBe(false)
+    expect(log.note('a', 'focused', 'warn')).toBe(true)
+    expect(log.note('a', 'focused', 'warn')).toBe(false)
+  })
+
   it('forgets a reclaimed pane and prunes closed ones', () => {
     const log = createReclaimSkipLog()
     log.note('a', 'focused')

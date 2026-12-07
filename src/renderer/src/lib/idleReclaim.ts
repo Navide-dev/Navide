@@ -220,18 +220,21 @@ export function forcedReclaimBlockedBy(pane: ReclaimCandidate, now: number): Rec
 /** The last reason the timed sweep logged for each pane it kept, so a pane
  *  kept for the same reason is logged once rather than every round.
  *
- *  `note` answers whether this reason is news for the pane. not-idle and
+ *  `note` answers whether this reason, at this level, is news for the pane.
+ *  The level is part of it, so a reason first kept as an info breadcrumb is
+ *  written again as warn once the pane is past the threshold. not-idle and
  *  too-recent count as one reason, a pane in use: a busy pane flips between
  *  them every turn. `forget` drops a pane (reclaimed, or no longer blocked, so
  *  a later block is news again); `prune` drops every pane not in `liveIds`
  *  (closed). */
 export function createReclaimSkipLog() {
   const last = new Map<string, string>()
-  const key = (reason: ReclaimBlock): string => (reason === 'too-recent' || reason === 'not-idle' ? 'in-use' : reason)
+  const key = (reason: ReclaimBlock, level: string): string =>
+    `${reason === 'too-recent' || reason === 'not-idle' ? 'in-use' : reason}:${level}`
   return {
-    note(paneId: string, reason: ReclaimBlock): boolean {
-      if (last.get(paneId) === key(reason)) return false
-      last.set(paneId, key(reason))
+    note(paneId: string, reason: ReclaimBlock, level = ''): boolean {
+      if (last.get(paneId) === key(reason, level)) return false
+      last.set(paneId, key(reason, level))
       return true
     },
     forget(paneId: string): void {

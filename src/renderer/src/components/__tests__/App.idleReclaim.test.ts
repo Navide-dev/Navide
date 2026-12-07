@@ -400,11 +400,13 @@ describe('the timed sweep records why it kept a pane', () => {
 
   it('logs a changed reason to the ledger as reclaim.skipped', () => {
     const fn = dueFn()
-    expect(fn).toContain('idleSweepSkips.note(pane.id, blocked)')
     expect(fn).toContain("code: 'reclaim.skipped'")
     // n12: no reason is dropped; reclaimSkipLevel only picks warn or info.
     expect(fn).not.toContain('reclaimSkipWorthLogging')
-    expect(fn).toContain('level: reclaimSkipLevel(blocked, candidate.lastTouchedAt, thresholdMs, now)')
+    // M1: the level is judged first and is part of what counts as news, so
+    // an info entry for a reason cannot stop the warn for it later.
+    expect(fn).toContain('const level = reclaimSkipLevel(blocked, candidate.lastTouchedAt, thresholdMs, now)')
+    expect(fn.indexOf('const level = reclaimSkipLevel(')).toBeLessThan(fn.indexOf('idleSweepSkips.note(pane.id, blocked, level)'))
     expect(fn).toContain('idleSweepSkips.prune(')
   })
 
@@ -431,7 +433,7 @@ describe('the memory auto-reclaim records why it kept a pane', () => {
 
   it('logs through the shared skip log with the memory source', () => {
     const fn = block('function noteAutoReclaimSkip(', '\n}\n')
-    expect(fn).toContain('autoReclaimSkips.note(pane.id, reason)')
+    expect(fn.indexOf('const level = reclaimSkipLevel(')).toBeLessThan(fn.indexOf('autoReclaimSkips.note(pane.id, reason, level)'))
     expect(fn).toContain("code: 'reclaim.skipped'")
     expect(fn).toContain("'memory-auto-reclaim'")
   })
