@@ -618,4 +618,10 @@ def test_agent_cli_install_entries_unchanged():
         {k: list(v) if isinstance(v, tuple) else v for k, v in entry.items()}
         for entry in actual
     ]
-    assert actual == SNAPSHOT
+    # The snapshot is a hand-kept copy of the entries that existed when it was
+    # written: every one is still there, unchanged, in the same relative order.
+    # A CLI added later states its own `Dep` in its vendor file and needs no
+    # entry here.
+    kept = [entry["id"] for entry in SNAPSHOT]
+    assert set(kept) <= {entry["id"] for entry in actual}, "an install entry in SNAPSHOT is gone"
+    assert [entry for entry in actual if entry["id"] in kept] == SNAPSHOT

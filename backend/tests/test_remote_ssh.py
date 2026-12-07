@@ -467,13 +467,15 @@ def test_the_agent_key_must_match_what_the_pane_runs(monkeypatch, payload):
 
 
 def test_the_cli_commands_match_the_agent_specs():
-    import re
+    # An agent spec's defaultCommand is its declaration's program and base
+    # arguments (agents/_declared.ts); no spec file sets its own.
+    from agent_team_backend.cli_vendors import _declared
 
     agents = Path(__file__).resolve().parents[2] / "src/renderer/src/platform/plugin-shell/agents"
     for key, argv in remote_ssh.CLI_COMMANDS.items():
-        text = (agents / f"{key}.ts").read_text(encoding="utf-8")
-        match = re.search(r"defaultCommand:\s*'([^']*)'", text)
-        assert match and match.group(1) == " ".join(argv), key
+        assert "defaultCommand:" not in (agents / f"{key}.ts").read_text(encoding="utf-8"), key
+        launch = _declared.declarations()[key]["launch"]
+        assert [launch["program"], *launch["base_args"]] == list(argv), key
 
 
 def test_an_ssh_pane_record_keeps_its_spec_and_session_across_restore(tmp_path):

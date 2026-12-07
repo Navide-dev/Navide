@@ -27,6 +27,7 @@ jobs:
     outputs:
       backend: ${{ steps.scopes.outputs.backend }}
       frontend: ${{ steps.scopes.outputs.frontend }}
+      cli_runtime: ${{ steps.scopes.outputs.cli_runtime }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -551,6 +552,43 @@ jobs:
           CMAKE_PROJECT_INCLUDE_BEFORE: ${{ github.workspace }}/native/navide-stt/portable.cmake
         run: cargo test --locked --manifest-path native/navide-stt/Cargo.toml
 
+  # The Rust CLI runtime (native/navide-cli-runtime): every CLI's declaration
+  # and qwen's reader, a library no app code calls. Its tests hold the two
+  # checked-in copies of the declarations to its source, so the backend and
+  # frontend jobs build no Rust, and replay the reader's parity fixtures; the
+  # backend job checks those fixtures against the Python readers. Linux and
+  # macOS only: the reader is not built on Windows.
+  cli-runtime:
+    name: Rust CLI runtime (${{ matrix.platform }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cli_runtime != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            runner: macos-15
+          - platform: Linux
+            runner: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/navide-cli-runtime
+      # The crate is kept free of warnings, tests and build script included.
+      - name: Cargo check (no warnings)
+        env:
+          RUSTFLAGS: -D warnings
+        run: cargo check --locked --all-targets --manifest-path native/navide-cli-runtime/Cargo.toml
+      - name: Cargo tests
+        run: cargo test --locked --manifest-path native/navide-cli-runtime/Cargo.toml
+
   # App Lock's Windows Hello helper: it must build, and asking the runner (no
   # Windows Hello set up) must answer "not available" (exit 1), not fail (2).
   hello-helper:
@@ -621,7 +659,7 @@ jobs:
     # except a group the path filter (the changes job) chose not to run.
     name: Lint and test
     if: ${{ always() }}
-    needs: [changes, static, frontend, build-artifacts, pnpm-lockfile, backend, registry, dependency-audit, stt-sidecar, hello-helper]
+    needs: [changes, static, frontend, build-artifacts, pnpm-lockfile, backend, registry, dependency-audit, stt-sidecar, hello-helper, cli-runtime]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -638,8 +676,10 @@ jobs:
           AUDIT_RESULT: ${{ needs['dependency-audit'].result }}
           STT_RESULT: ${{ needs['stt-sidecar'].result }}
           HELLO_RESULT: ${{ needs['hello-helper'].result }}
+          CLI_RUNTIME_RESULT: ${{ needs['cli-runtime'].result }}
           RUN_FRONTEND: ${{ needs.changes.outputs.frontend }}
           RUN_BACKEND: ${{ needs.changes.outputs.backend }}
+          RUN_CLI_RUNTIME: ${{ needs.changes.outputs.cli_runtime }}
         run: |
           # "skipped" passes only when the filter said exactly "false"; a job
           # that ran must succeed whatever the filter said.
@@ -658,3 +698,4 @@ jobs:
           check dependency-audit "$AUDIT_RESULT"
           check stt-sidecar "$STT_RESULT"
           check hello-helper "$HELLO_RESULT"
+          check cli-runtime "$CLI_RUNTIME_RESULT" "$RUN_CLI_RUNTIME"

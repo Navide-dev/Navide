@@ -52,7 +52,9 @@ from pathlib import Path
 
 import re
 
+from ._declared import declared
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import PROJECT_SCOPE, USER_SCOPE, MemorySource
 from .base import (
     PlatformInstall,
     AccountSwitchSpec,
@@ -63,7 +65,6 @@ from .base import (
     PushChannel,
     SkillsWiring,
     VendorSpec,
-    command_text,
     provider_entry_identity,
     provider_map_extract,
     provider_map_merge,
@@ -1204,15 +1205,6 @@ async def fetch_opencode(home: Path, env: dict | None = None) -> dict:
 
 # ---- resume / session ------------------------------------------------------
 
-_RESUME_RE = re.compile(r"^opencode\s+(?:\S+\s+)*(?:--session|-s)\s+([^-\s]\S*)")
-
-
-def _resume_id_from_command(command) -> str:
-    """Session id from an `opencode ... --session <id>` / `-s <id>` command
-    ('' otherwise)."""
-    m = _RESUME_RE.match(command_text(command).strip())
-    return m.group(1) if m else ""
-
 
 def _session_exists(workspace_path: str, session_id: str) -> bool:
     # Every session lives in one shared SQLite db; ask the reader so a stale
@@ -1232,7 +1224,17 @@ _EXTENSIONS = ExtensionsSpec(sources=(
     ExtensionsSource("npm-list", (".config", "opencode", "opencode.jsonc"), "opencode plugin", section=("plugin",)),
 ))
 
+# Instruction files: same loader family as kilo.
+_MEMORY_SOURCES = (
+    MemorySource("opencode", USER_SCOPE, (".config", "opencode", "AGENTS.md"), canonical=True),
+    MemorySource("opencode", USER_SCOPE, (".claude", "CLAUDE.md")),
+    MemorySource("opencode", PROJECT_SCOPE, ("AGENTS.md",), canonical=True),
+    MemorySource("opencode", PROJECT_SCOPE, ("CLAUDE.md",)),
+    MemorySource("opencode", PROJECT_SCOPE, ("CONTEXT.md",)),
+)
+
 SPEC = VendorSpec(
+    memory_sources=_MEMORY_SOURCES,
     extensions=_EXTENSIONS,
     key="opencode",
     # Arbitrary provider config; a selected quota provider is not a CLI host set.
@@ -1240,7 +1242,6 @@ SPEC = VendorSpec(
     # Same XDG database/auth root as _data_dir("opencode").
     data_dirs=lambda ctx: (ctx.path(ctx.env.get("XDG_DATA_HOME") or ctx.home / ".local" / "share") / "opencode",),
     data_dir_env_vars=("XDG_DATA_HOME",),
-    supports_model=True,
     skills_supported=True,
     # skills.paths registers extra roots; opencode deep-merges this document
     # over the user's own config, so their skills keep loading.
@@ -1249,7 +1250,6 @@ SPEC = VendorSpec(
         reads_shared_root=True,
         config_paths_key=("skills", "paths"),
     ),
-    label="OpenCode (Anomaly)",
     # No MCP flag; instead a whole config document read out of
     # OPENCODE_CONFIG_CONTENT and deep-merged over the user's files, so nothing
     # on disk is touched and the value dies with the pane. Verified against
@@ -1336,9 +1336,8 @@ SPEC = VendorSpec(
     # Late-bound (module global at call time) so tests can monkeypatch.
     fetch_usage=lambda home: fetch_opencode(home),
     fetch_usage_from_context=lambda ctx: fetch_opencode(ctx.home, dict(ctx.env)),
-    resume_id_from_command=_resume_id_from_command,
+    **declared("opencode"),
     session_exists=_session_exists,
-    home_env_vars=("OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG"),
     make_log_reader=OpencodeLogReader,
     # OpenCode ships `opencode upgrade` but no doctor subcommand.
     install_dep=Dep("opencode", "OpenCode (Anomaly)", "OpenCode terminal coding agent", "agent_cli",

@@ -77,7 +77,9 @@ from ..log_readers.base import (
     user_prompt_text,
 )
 from .. import rich_images
-from .base import Dep, ExtensionsSpec, VendorSpec, simple_command_args
+from ._declared import declared
+from .base import Dep, ExtensionsSpec, VendorSpec
+from .base import USER_SCOPE, MemorySource
 from ..usage_common import _epoch_to_iso, _num
 
 log = logging.getLogger("agent_team_backend.log_readers.openclaw")
@@ -491,21 +493,6 @@ OpenclawLogReader.workspace_match = _workspace_match
 OpenclawLogReader.pane_cwd_match = _pane_cwd_match
 
 
-def _resume_id_from_command(command) -> str:
-    """The session key an `openclaw tui … --session <key>` launch targets."""
-    args = simple_command_args(command)
-    if not args or args[0] != "openclaw":
-        return ""
-    for index, arg in enumerate(args[1:], 1):
-        if arg == "--":
-            break
-        if arg == "--session" and index + 1 < len(args):
-            return _resume_key(args[index + 1])
-        if arg.startswith("--session="):
-            return _resume_key(arg.partition("=")[2])
-    return ""
-
-
 def _session_exists(workspace_path: str, session_id: str) -> bool:
     # Unknown (unreadable store, or keys not recorded) assumes resumable; a
     # fresh launch and a resume run the same `--session <key>` anyway.
@@ -513,9 +500,18 @@ def _session_exists(workspace_path: str, session_id: str) -> bool:
     return True if found is None else found
 
 
+# Instruction files: bootstrap files come from the agent workspace
+# (~/.openclaw/workspace; OPENCLAW_WORKSPACE_DIR / profile relocate it), not
+# from the TUI's cwd (docs/concepts/agent-workspace, read 2026-11-07).
+_MEMORY_SOURCES = (
+    MemorySource("openclaw", USER_SCOPE, (".openclaw", "workspace", "AGENTS.md"), canonical=True),
+    MemorySource("openclaw", USER_SCOPE, (".openclaw", "workspace", "SOUL.md")),
+)
+
 SPEC = VendorSpec(
+    memory_sources=_MEMORY_SOURCES,
+    cli_unverified_reason="wired from the docs (read 2026-11-07); no install to run, so no version was checked",
     key="openclaw",
-    label="OpenClaw",
     extensions=ExtensionsSpec(
         supported=False,
         note="OpenClaw plugins and skills (~/.openclaw) are not inventoried yet",
@@ -526,8 +522,7 @@ SPEC = VendorSpec(
     # docs.openclaw.ai/concepts/agent-workspace), else ~/.openclaw.
     data_dirs=lambda ctx: (ctx.path(ctx.env.get("OPENCLAW_STATE_DIR") or ctx.home / ".openclaw"),),
     data_dir_env_vars=("OPENCLAW_STATE_DIR",),
-    supports_session_resume=True,
-    resume_id_from_command=_resume_id_from_command,
+    **declared("openclaw"),
     session_exists=_session_exists,
     make_log_reader=OpenclawLogReader,
     install_dep=Dep("openclaw", "OpenClaw (OpenClaw Foundation)", "OpenClaw personal AI assistant", "agent_cli",

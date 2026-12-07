@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { FRONTEND_ONLY, isBackendOnly, isFrontendOnly, scopes } from '../../scripts/ci-changed-scopes.mjs'
+import { CLI_RUNTIME, FRONTEND_ONLY, isBackendOnly, isFrontendOnly, scopes } from '../../scripts/ci-changed-scopes.mjs'
 
 type Job = { needs?: string | string[]; if?: string; outputs?: Record<string, string>; steps: Array<{ id?: string; run?: string; with?: Record<string, unknown> }> }
 const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as {
@@ -11,26 +11,59 @@ const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as {
 }
 const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean)
 
+const ALL = { backend: true, frontend: true, cliRuntime: true }
+
 describe('CI path filter rules', () => {
   it('runs everything for pushes and any non pull request event', () => {
     for (const event of ['push', 'workflow_dispatch', 'schedule', '']) {
-      expect(scopes({ event, files: ['src/renderer/src/App.vue'] })).toEqual({ backend: true, frontend: true })
+      expect(scopes({ event, files: ['src/renderer/src/App.vue'] })).toEqual(ALL)
     }
   })
 
   it('runs everything when the changed files are unknown or empty', () => {
-    expect(scopes({ event: 'pull_request', files: null })).toEqual({ backend: true, frontend: true })
-    expect(scopes({ event: 'pull_request', files: [] })).toEqual({ backend: true, frontend: true })
+    expect(scopes({ event: 'pull_request', files: null })).toEqual(ALL)
+    expect(scopes({ event: 'pull_request', files: [] })).toEqual(ALL)
   })
 
   it('skips the backend group for a frontend-only change', () => {
     expect(scopes({ event: 'pull_request', files: ['src/renderer/src/components/ControlPane.vue', 'src/preload/index.ts', 'e2e/app.spec.ts'] }))
-      .toEqual({ backend: false, frontend: true })
+      .toEqual({ backend: false, frontend: true, cliRuntime: false })
   })
 
   it('skips the frontend group for a change to backend tests only', () => {
     expect(scopes({ event: 'pull_request', files: ['backend/tests/test_projects.py', 'backend/tests/cli_regression/catalog.py'] }))
-      .toEqual({ backend: true, frontend: false })
+      .toEqual({ backend: true, frontend: false, cliRuntime: false })
+  })
+
+  it.each([
+    'native/navide-cli-runtime/src/vendors/claude.rs',
+    'native/navide-cli-runtime/Cargo.lock',
+    'backend/agent_team_backend/cli_declarations.json',
+    'src/renderer/src/platform/plugin-shell/agents/_cli_declarations.ts',
+    '.github/workflows/ci.yml',
+    'scripts/ci-changed-scopes.mjs',
+  ])('runs the CLI declarations crate group when %s changes', (file) => {
+    expect(scopes({ event: 'pull_request', files: [file] }).cliRuntime).toBe(true)
+    expect(scopes({ event: 'pull_request', files: ['src/renderer/src/App.vue', file] }).cliRuntime).toBe(true)
+  })
+
+  it('skips the CLI declarations crate group when nothing it reads changes', () => {
+    for (const file of ['backend/agent_team_backend/app.py', 'native/navide-stt/src/lib.rs', 'native/navide-cli-runtime-old/x.rs']) {
+      expect(scopes({ event: 'pull_request', files: [file] }).cliRuntime, file).toBe(false)
+    }
+  })
+
+  it('names in its list only what the crate reads, each a tracked file or directory', () => {
+    for (const entry of CLI_RUNTIME) {
+      expect(tracked.some((file) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry)), entry).toBe(true)
+    }
+    // The crate's tests name what they read outside the crate as repository
+    // paths in `const NAME: &str = "..."` (tests/checked_in.rs).
+    const sources = tracked.filter((file) => file.startsWith('native/navide-cli-runtime/') && file.endsWith('.rs'))
+    const read = sources.flatMap((source) =>
+      [...readFileSync(source, 'utf8').matchAll(/^const \w+: &str = "([\w./-]+\/[\w./-]+)";/gm)].map((m) => m[1]))
+    expect(read.length, 'the scan finds both copies').toBeGreaterThanOrEqual(2)
+    expect(read.filter((file) => !CLI_RUNTIME.includes(file)), 'add these to CLI_RUNTIME').toEqual([])
   })
 
   it.each([
@@ -49,9 +82,9 @@ describe('CI path filter rules', () => {
     'scripts/ci-changed-scopes.mjs',
     'docs/en-US/architecture.md',
     'README.md',
-  ])('runs everything when %s changes, alone or with either side', (file) => {
+  ])('runs both suites when %s changes, alone or with either side', (file) => {
     for (const files of [[file], [file, 'src/renderer/src/App.vue'], [file, 'backend/tests/test_projects.py']]) {
-      expect(scopes({ event: 'pull_request', files })).toEqual({ backend: true, frontend: true })
+      expect(scopes({ event: 'pull_request', files })).toMatchObject({ backend: true, frontend: true })
     }
   })
 
@@ -62,13 +95,13 @@ describe('CI path filter rules', () => {
       'backend/tests/cli_regression/support/backend_process.py',
       'backend/tests/cli_regression/support/fake_cli.py',
     ]) {
-      expect(scopes({ event: 'pull_request', files: [file] })).toEqual({ backend: true, frontend: true })
+      expect(scopes({ event: 'pull_request', files: [file] })).toMatchObject({ backend: true, frontend: true })
     }
   })
 
-  it('runs everything for a change that touches both sides', () => {
+  it('runs both suites for a change that touches both sides', () => {
     expect(scopes({ event: 'pull_request', files: ['src/renderer/src/App.vue', 'backend/tests/test_projects.py'] }))
-      .toEqual({ backend: true, frontend: true })
+      .toEqual({ backend: true, frontend: true, cliRuntime: false })
   })
 
   it('matches directories by prefix and never by substring', () => {
@@ -165,6 +198,7 @@ describe('CI workflow wiring of the path filter', () => {
     expect(job.outputs).toEqual({
       backend: '${{ steps.scopes.outputs.backend }}',
       frontend: '${{ steps.scopes.outputs.frontend }}',
+      cli_runtime: '${{ steps.scopes.outputs.cli_runtime }}',
     })
     const step = job.steps.find((entry) => entry.id === 'scopes')
     expect(step?.run).toBe('node scripts/ci-changed-scopes.mjs')
@@ -177,6 +211,7 @@ describe('CI workflow wiring of the path filter', () => {
     ['frontend', 'frontend'],
     ['build-artifacts', 'frontend'],
     ['pnpm-lockfile', 'frontend'],
+    ['cli-runtime', 'cli_runtime'],
   ])('gates %s on the %s verdict and runs it when the verdict is missing', (name, output) => {
     const job = workflow.jobs[name]
     expect(job.needs).toBe('changes')
@@ -185,7 +220,7 @@ describe('CI workflow wiring of the path filter', () => {
 
   it('leaves every other job unfiltered', () => {
     for (const [name, job] of Object.entries(workflow.jobs)) {
-      if (['backend', 'frontend', 'build-artifacts', 'pnpm-lockfile', 'lint-and-test'].includes(name)) continue
+      if (['backend', 'frontend', 'build-artifacts', 'pnpm-lockfile', 'cli-runtime', 'lint-and-test'].includes(name)) continue
       expect(job.if, name).toBeUndefined()
     }
   })
@@ -202,7 +237,7 @@ describe('changed-scopes script', () => {
     })
   }
 
-  it('reports both groups for a push without reading the diff', () => {
-    expect(runScript('push')).toContain('backend=true\nfrontend=true\n')
+  it('reports every group for a push without reading the diff', () => {
+    expect(runScript('push')).toContain('backend=true\nfrontend=true\ncli_runtime=true\n')
   })
 })

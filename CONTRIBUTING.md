@@ -51,6 +51,12 @@ for the packaged Plans fixture, and macOS 13+ on Apple silicon, Linux x64, or Wi
 Node.js 22.12+ (22.x) and pnpm 10+ are still needed for `./release.sh`, `./build.sh`
 and the one test that plays an external plugin author who uses pnpm. Node.js is
 also needed for the `node scripts/…` helpers run directly below.
+Rust 1.85+ (`rust-version` of `native/navide-cli-runtime`) is needed only to
+change a CLI declaration or to build or test that crate: the app and its tests
+read the checked-in copies of the declarations, and no app code calls its
+reader yet.
+`cargo test --locked --manifest-path native/navide-cli-runtime/Cargo.toml`
+tests it.
 
 ```bash
 git clone https://github.com/Navide-dev/Navide.git
@@ -239,9 +245,15 @@ CI installs, typechecks, tests and builds on Bun (`bun install --frozen-lockfile
   build if you do.
 
 **Adding a CLI agent**
-- Follow [`docs/adding-a-cli-vendor.md`](docs/adding-a-cli-vendor.md). An
-  integration is two vendor spec files plus registration — never an
-  `if agent_key == "<yours>"` branch in a shared module.
+- Follow [`docs/adding-a-cli-vendor.md`](docs/adding-a-cli-vendor.md). A CLI is
+  declared once, in `native/navide-cli-runtime/src/vendors/<key>.rs` (launch,
+  resume, label, order); the backend's vendor module and the frontend's agent
+  spec read that declaration with `declared(...)`, and nothing is registered by
+  hand — never an `if agent_key == "<yours>"` branch in a shared module.
+- After changing a declaration, regenerate the checked-in copies the backend
+  and frontend read, from the repository root, and commit them with it:
+  `NAVIDE_DECLARATIONS_WRITE=1 cargo test --offline --manifest-path native/navide-cli-runtime/Cargo.toml --test checked_in`.
+  Plain `cargo test` fails with that command when they are stale.
 
 **Tests that have to pass on macOS, Linux and Windows**
 

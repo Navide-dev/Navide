@@ -30,7 +30,7 @@ describe('required CI gate', () => {
     expect(gate.needs?.slice().sort())
       .toEqual(Object.keys(workflow.jobs).filter((name) => name !== 'lint-and-test').sort())
     expect(gate.if).toContain('always()')
-    expect(filters.sort()).toEqual(['RUN_BACKEND', 'RUN_FRONTEND'])
+    expect(filters.sort()).toEqual(['RUN_BACKEND', 'RUN_CLI_RUNTIME', 'RUN_FRONTEND'])
     for (const key of filters) {
       expect(verdict.env?.[key]).toBe(`\${{ needs.changes.outputs.${key.slice(4).toLowerCase()} }}`)
     }
@@ -86,6 +86,7 @@ describe('required CI gate', () => {
     const groups = [
       { filter: 'RUN_FRONTEND', jobs: ['FRONTEND_RESULT', 'BUILD_ARTIFACTS_RESULT', 'PNPM_LOCKFILE_RESULT'] },
       { filter: 'RUN_BACKEND', jobs: ['BACKEND_RESULT'] },
+      { filter: 'RUN_CLI_RUNTIME', jobs: ['CLI_RUNTIME_RESULT'] },
     ]
 
     it('accepts a job group the path filter chose not to run', () => {
@@ -110,10 +111,12 @@ describe('required CI gate', () => {
     it('excuses only the group the filter skipped', () => {
       const others = results.filter((key) => !groups.some((group) => group.jobs.includes(key)))
       for (const key of others) {
-        expect(run({ RUN_FRONTEND: 'false', RUN_BACKEND: 'false', [key]: 'skipped' }).status, key).toBe(1)
+        expect(run({ RUN_FRONTEND: 'false', RUN_BACKEND: 'false', RUN_CLI_RUNTIME: 'false', [key]: 'skipped' }).status, key).toBe(1)
       }
       expect(run({ RUN_BACKEND: 'false', FRONTEND_RESULT: 'skipped' }).status).toBe(1)
       expect(run({ RUN_FRONTEND: 'false', BACKEND_RESULT: 'skipped' }).status).toBe(1)
+      expect(run({ RUN_FRONTEND: 'false', RUN_BACKEND: 'false', CLI_RUNTIME_RESULT: 'skipped' }).status).toBe(1)
+      expect(run({ RUN_CLI_RUNTIME: 'false', BACKEND_RESULT: 'skipped' }).status).toBe(1)
     })
   })
 
