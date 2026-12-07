@@ -86,14 +86,22 @@ for (const [type, exts] of Object.entries({
   for (const ext of exts.split(' ')) CHIP_TYPES[ext] = type as PathChip['type']
 }
 
+/** Files that usually have no extension, compared without case. */
+const BARE_FILE_NAMES = new Set([
+  'makefile', 'dockerfile', 'containerfile', 'license', 'readme', 'changelog',
+  'procfile', 'gemfile', 'rakefile', 'vagrantfile', 'jenkinsfile',
+])
+
 /** How a detected path shows as a chip. A path that ends in a slash, or whose
- *  name has no extension, is taken for a folder: nothing is read from disk. */
+ *  name has no extension and is not a known bare file name, is taken for a
+ *  folder; a dotfile is a file. Nothing is read from disk. */
 export function pathChip(path: string): PathChip {
   const folder = /[\\/]$/.test(path)
   const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path
   const bare = name.replace(/(?::\d+)+$/, '')
   const dot = bare.lastIndexOf('.')
-  if (folder || dot < 0) return { name, kind: 'folder', type: 'folder' }
+  if (folder || (dot < 0 && !BARE_FILE_NAMES.has(bare.toLowerCase()))) return { name, kind: 'folder', type: 'folder' }
+  if (dot < 0) return { name, kind: 'file', type: 'file' }
   return { name, kind: 'file', type: CHIP_TYPES[bare.slice(dot + 1).toLowerCase()] ?? 'file' }
 }
 

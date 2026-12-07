@@ -44,6 +44,15 @@ describe('pathChip', () => {
     expect(pathChip('src/renderer/')).toEqual({ name: 'renderer', kind: 'folder', type: 'folder' })
     expect(pathChip('/Users/a/worktrees/navide')).toEqual({ name: 'navide', kind: 'folder', type: 'folder' })
   })
+
+  it('shows a known file without an extension, or a dotfile, as a file', () => {
+    for (const p of ['Makefile', 'build/dockerfile', 'Containerfile', '/repo/LICENSE', 'docs/README', 'CHANGELOG',
+      'Procfile', 'GEMFILE', 'Rakefile', 'Vagrantfile', 'ci/Jenkinsfile', 'src/.gitignore', '~/app/.env']) {
+      expect(pathChip(p).kind, p).toBe('file')
+    }
+    expect(pathChip('src/Makefile:3')).toEqual({ name: 'Makefile:3', kind: 'file', type: 'file' })
+    expect(pathChip('/repo/Makefiles').kind).toBe('folder')
+  })
 })
 
 describe('linkifyHtml file chips', () => {
