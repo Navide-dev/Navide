@@ -27,7 +27,7 @@ const props = defineProps<{
   /** The turn to open at, the one the terminal was showing; null opens at the bottom. */
   anchorTurnId?: number | null
 }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const store = inject(richTurnsKey, null)
 
 // Per turn, the reply it was last rendered from: a turn's reply is filled in
@@ -135,7 +135,7 @@ const relaunchTurnId = computed<number | null>(() => {
   return null
 })
 const relaunchTime = computed(() =>
-  relaunch.value ? new Date(relaunch.value.resumedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+  relaunch.value ? new Date(relaunch.value.resumedAt).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' }) : ''
 )
 
 function reload(): void {

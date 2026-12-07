@@ -68,7 +68,7 @@ function view(turns: RichTurn[], mark: { resumedAt: number; continued: boolean }
 
 const before = (id: number): RichTurn => ({ id, prompt: `p${id}`, reply: '', startedAt: '2026-12-07T10:00:00Z' })
 const after = (id: number): RichTurn => ({ id, prompt: 'continue', reply: '', startedAt: '2026-12-07T10:20:00Z' })
-const resumedTime = new Date(RESUMED_AT).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const resumedTime = new Date(RESUMED_AT).toLocaleTimeString(i18n.global.locale.value, { hour: '2-digit', minute: '2-digit' })
 
 describe('RichOutputView relaunch mark', () => {
   it('marks nothing on a pane the quit did not cut off', () => {
@@ -96,6 +96,18 @@ describe('RichOutputView relaunch mark', () => {
     expect(mark.element.closest('[data-turn-id]')?.getAttribute('data-turn-id')).toBe('1')
     expect(w.find('[data-testid="rich-relaunch-continue"]').exists()).toBe(false)
     expect(w.find('[data-testid="rich-relaunch-continued"]').text()).toBe('Continued')
+  })
+
+  it('writes the time the way the app language does', async () => {
+    const prevLocale = i18n.global.locale.value
+    i18n.global.locale.value = 'zh-TW'
+    try {
+      const { w } = view([before(1)], { resumedAt: RESUMED_AT, continued: false })
+      const time = new Date(RESUMED_AT).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })
+      expect(w.find('.rich-relaunch-time').text()).toBe(`${time} 接回`)
+    } finally {
+      i18n.global.locale.value = prevLocale
+    }
   })
 
   it('keeps the mark without a button once Continue is no longer on offer', () => {
