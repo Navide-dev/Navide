@@ -21,6 +21,7 @@ All notable released changes to Navide will be documented in this file. The form
   - An automatic switch no longer gives up when a pane starts working just before the switch: it waits for that pane, as it already did before asking.
   - A pane stopped by its usage limit counts as finished, so it no longer looks busy while it waits.
   - A switch an agent or a chat asked for is recorded as done once it happens, with the account names, instead of staying "queued".
+- Busy panes no longer slow the rest of the window (0.2.55): while several panes stream a lot of output, clicks, status updates and replies from Navide no longer wait for that output to be drawn first, so the window stays responsive. Each pane's output still arrives in the same order. Output shows up just as fast as before.
 - Windows (0.2.55): opening and closing many panes no longer makes Navide's background process slowly use more memory over a long session.
 - Remote panes (0.2.55): Claude in a remote container or SSH pane now starts with spinner tips off, as local panes already did, so the "Tip" line no longer wraps and stalls a narrow pane mid-turn. If your own Claude settings on that machine turn tips on or off, Navide leaves them alone.
 - Windows and Linux (0.2.55): the full-text tooltip on shortened names no longer covers the window's minimise, maximise and close buttons. It still shows above dialogs, menus and notifications.
