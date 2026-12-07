@@ -627,7 +627,7 @@
       "clipboard-send-failed": "Chỉ một phần nội dung dán tới được {pane} — phần còn lại bị mất trên đường đi",
       "clipboard-send-failed-all": "Nội dung dán không tới được {pane} — {chars} ký tự bị mất trên đường đi",
       "open-file-failed": "Không mở được {file} — trình soạn thảo không phản hồi",
-      "output-lost": "Một phần đầu ra của {pane} không được hiển thị — cửa sổ không theo kịp.",
+      "output-lost": "Một phần đầu ra của {panes} không được hiển thị — cửa sổ không theo kịp.",
       "unofficial-cli": "{cli} trong khung {pane} không phải phiên bản chính thức và có thể không hoạt động đúng.",
       "startup-not-found": "Không tìm thấy {cli}. Hãy kiểm tra xem đã cài đặt chưa.",
       "startup-busy": "Hệ thống đang bận nên bước kiểm tra khởi động {cli} bị quá thời gian. Hãy thử lại sau giây lát.",

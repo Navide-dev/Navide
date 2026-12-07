@@ -35,7 +35,7 @@ All notable released changes to Navide will be documented in this file. The form
   - When a pane cannot be reclaimed because it looks busy, the answer says how long after its turn ended the last output came and how long ago that was.
 - Messages to a short pane (0.2.55): a message or task sent while the agent is working is no longer reported as failed just because the pane did not redraw during the turn.
 - Messages delivered without typing (0.2.55): a message handed to a waiting Claude pane is now written to that pane's output log, like a typed one.
-- Lost output is shown (0.2.55): when part of a pane's output could not be shown because the window could not keep up, the pane now tells you, and the log records how much was lost in total.
+- Lost output is shown (0.2.55): when part of a pane's output could not be shown because the window could not keep up, one notice tells you which panes it happened to, and the log records how much was lost in total.
 
 ## [0.2.54] — 2026-12-06
 

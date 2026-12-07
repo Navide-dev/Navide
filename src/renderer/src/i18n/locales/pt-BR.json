@@ -627,7 +627,7 @@
       "clipboard-send-failed": "Só parte do conteúdo colado chegou a {pane}; o resto se perdeu no caminho",
       "clipboard-send-failed-all": "O conteúdo colado nunca chegou a {pane}: {chars} caracteres se perderam no caminho",
       "open-file-failed": "Não foi possível abrir {file}: o editor não respondeu",
-      "output-lost": "Parte da saída de {pane} não foi exibida: a janela não conseguiu acompanhar.",
+      "output-lost": "Parte da saída de {panes} não foi exibida: a janela não conseguiu acompanhar.",
       "unofficial-cli": "O {cli} do painel {pane} não é a versão oficial e pode não funcionar corretamente.",
       "startup-not-found": "{cli} não foi encontrado. Verifique se ele está instalado.",
       "startup-busy": "O sistema está ocupado e a verificação de inicialização do {cli} demorou demais. Tente novamente em instantes.",

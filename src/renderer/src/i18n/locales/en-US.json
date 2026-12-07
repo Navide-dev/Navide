@@ -627,7 +627,7 @@
       "clipboard-send-failed": "Only part of the paste reached {pane} — the rest was lost on the way",
       "clipboard-send-failed-all": "The paste never reached {pane} — {chars} characters were lost on the way",
       "open-file-failed": "Could not open {file} — the editor did not respond",
-      "output-lost": "Part of {pane}'s output was not shown — the window could not keep up.",
+      "output-lost": "Part of the output of {panes} was not shown — the window could not keep up.",
       "unofficial-cli": "The {cli} in {pane} is not the official version and may not work properly.",
       "startup-not-found": "Could not find {cli}. Check that it is installed.",
       "startup-busy": "The system is busy and the startup check for {cli} timed out. Try again in a moment.",

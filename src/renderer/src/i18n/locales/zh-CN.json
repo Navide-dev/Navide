@@ -627,7 +627,7 @@
       "clipboard-send-failed": "只有部分内容送达 {pane} — 其余在发送途中遗失",
       "clipboard-send-failed-all": "粘贴的内容完全没有送达 {pane} — {chars} 个字符在发送途中遗失",
       "open-file-failed": "无法打开 {file} — 编辑器没有回应",
-      "output-lost": "{pane} 有部分输出没有显示出来：窗口当时来不及接收。",
+      "output-lost": "{panes} 有部分输出没有显示出来：窗口当时来不及接收。",
       "unofficial-cli": "“{pane}”使用的 {cli} 不是官方版本，可能无法正常运行。",
       "startup-not-found": "找不到 {cli}，请确认已经安装。",
       "startup-busy": "系统繁忙，{cli} 的启动检查超时，请稍后再试。",
