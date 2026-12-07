@@ -451,3 +451,46 @@ describe('the timed sweep records being switched off', () => {
     expect(fn).toContain('idleSweepOffLogged = false')
   })
 })
+
+// The decision is reclaimDraftHeld (lib/idleReclaim.ts); what can go wrong in
+// App.vue is what it is handed.
+describe('idle reclaim — draft wiring', () => {
+  const draftFn = () => block('function paneDraftHeldForReclaim(', 'function paneHeldByStageRouter(')
+
+  it('feeds the has-draft guard from the non-expiring tracker as well as hasDraft', () => {
+    const fn = block('function reclaimCandidate(', 'function paneReclaimable(')
+    expect(fn).toContain('hasDraft: !!(ref?.hasDraft as unknown as boolean) || paneDraftHeldForReclaim(pane)')
+  })
+
+  // A multi-line paste ending in a newline leaves the tracker empty while the
+  // box shows "[Pasted text #1 +N lines]": a Claude pane must still read it.
+  it('reads the Claude input box even when nothing was tracked', () => {
+    const fn = draftFn()
+    const claudeCheck = fn.indexOf("=== 'claude'")
+    const emptyReturn = fn.indexOf('return false')
+    expect(claudeCheck).toBeGreaterThan(-1)
+    expect(emptyReturn === -1 || emptyReturn > claudeCheck).toBe(true)
+    expect(fn).toContain('claudeComposerText(paneVisibleScreen(pane.id))')
+  })
+
+  it('hands the decision who typed last and when the last key was', () => {
+    const fn = draftFn()
+    expect(fn).toContain('navideTypedLast: paneNavideTypedLast(pane.id)')
+    expect(fn).toContain('lastKeyAt:')
+  })
+
+  // The tracker only hears the user's own keys; an injected Enter submits
+  // whatever the line held and must clear it, on both submit paths.
+  it('clears the draft tracker after every injected Enter', () => {
+    const fn = block('async function injectText(', '\nfunction ')
+    const enters = fn.split("data: '\\r'").length - 1
+    expect(enters).toBeGreaterThanOrEqual(2)
+    expect(fn.split('paneLineSubmitted(paneId)').length - 1).toBeGreaterThanOrEqual(enters)
+  })
+
+  // Each candidate reads the screen; build it once per pane per round.
+  it('builds each auto-reclaim candidate once', () => {
+    const fn = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
+    expect(fn.split('reclaimCandidate(').length - 1).toBe(1)
+  })
+})

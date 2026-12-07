@@ -12,6 +12,7 @@
  * snapshot so every "no" is testable on its own: the reasons are the interesting
  * part, not the yes.
  */
+import { composerOwner, isDraftLength } from './claudeComposer'
 
 /** Everything the decision reads, flattened out of App.vue's pane state. */
 export interface ReclaimCandidate {
@@ -39,7 +40,9 @@ export interface ReclaimCandidate {
    *  idle after seconds without output, so a long, quiet turn — one tool call,
    *  a pane too small to repaint — looked idle and was reclaimed mid-turn. */
   turnInFlight: boolean
-  /** Typed but unsent text. It lives only in the CLI's input line. */
+  /** Typed but unsent text. It lives only in the CLI's input line. Built from
+   *  reclaimDraftHeld, not the delivery gate's hasDraft alone: that one stops
+   *  counting a minute after the last key, long before any sweep acts. */
   hasDraft: boolean
   /** Newest of (agent output, user keystroke). 0 when neither ever happened. */
   lastTouchedAt: number
@@ -142,6 +145,54 @@ export function reclaimBlockedBy(
   if (!pane.lastTouchedAt) return 'never-touched'
   if (now - pane.lastTouchedAt < thresholdMs) return 'too-recent'
   return null
+}
+
+/** How long a draft that cannot be checked against the screen keeps its pane.
+ *
+ *  Where no input box can be read (any CLI but Claude Code, or a Claude screen
+ *  with no box located), the tracker is all there is, and it can be wrong in a
+ *  way nothing corrects: menu answers that never cleared it (`y`, `y`, `y`
+ *  piling up when the prompt's end was not seen), or a line the CLI consumed
+ *  some other way. Held forever, such a pane would never be reclaimed. Four
+ *  hours outlasts any real pause over a half-written line — a lunch break, a
+ *  long meeting — while a wrong guess costs one resume at most a few hours
+ *  late instead of the pane for good. */
+export const UNVERIFIED_DRAFT_HOLD_MS = 4 * 60 * 60_000
+
+/** Whether a pane still holds a line the user typed and has not sent, for the
+ *  has-draft guard.
+ *
+ *  - `draft`: what the pane tracked the user typing (useTerminal's draftText,
+ *    which does not expire);
+ *  - `box`: Claude Code's input box as the screen shows it, or null when there
+ *    is none to read (another CLI, or no box located);
+ *  - `navideTypedLast`: Navide typed into the pane after the user's last key,
+ *    which makes a collapsed paste in the box Navide's own;
+ *  - `lastKeyAt`: the user's last key, 0 if never.
+ *
+ *  The delivery gate's hasDraft cannot be used here: it expires a minute after
+ *  the last key, and the sweep acts only 15+ minutes after it, so by the time a
+ *  pane was old enough it never held.
+ *
+ *  Where the box can be read it decides, the way the delivery gate reads it
+ *  (composerOwner): the user's line, or a collapsed paste of theirs — whose
+ *  content is not on screen and which may have left nothing in the tracker.
+ *  Otherwise the tracked line counts when it is longer than a single-key
+ *  answer, for UNVERIFIED_DRAFT_HOLD_MS after the last key. */
+export function reclaimDraftHeld(input: {
+  draft: string
+  box: string | null
+  navideTypedLast: boolean
+  lastKeyAt: number
+  now: number
+}): boolean {
+  const { draft, box } = input
+  if (box !== null) {
+    if (!box) return false
+    const owner = composerOwner(box, { draft, navideTypedLast: input.navideTypedLast })
+    return owner === 'user' || owner === 'user-paste'
+  }
+  return isDraftLength(draft) && input.lastKeyAt > 0 && input.now - input.lastKeyAt < UNVERIFIED_DRAFT_HOLD_MS
 }
 
 /** Whether this pane is the one in front of the user.
