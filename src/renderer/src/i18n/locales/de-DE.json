@@ -628,6 +628,7 @@
       "clipboard-send-failed-all": "Das Eingefügte hat {pane} nie erreicht – {chars} Zeichen gingen unterwegs verloren",
       "open-file-failed": "{file} konnte nicht geöffnet werden – der Editor hat nicht reagiert",
       "output-lost": "Ein Teil der Ausgabe von {panes} wurde nicht angezeigt – das Fenster kam nicht hinterher.",
+      "output-lost-more": "{count} weiterer Bereich | {count} weitere Bereiche",
       "unofficial-cli": "{cli} in „{pane}“ ist nicht die offizielle Version und funktioniert möglicherweise nicht richtig.",
       "startup-not-found": "{cli} wurde nicht gefunden. Prüfen Sie, ob es installiert ist.",
       "startup-busy": "Das System ist ausgelastet, die Startprüfung von {cli} hat zu lange gedauert. Versuchen Sie es gleich noch einmal.",
