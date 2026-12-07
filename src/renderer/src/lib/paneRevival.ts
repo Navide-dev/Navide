@@ -100,3 +100,24 @@ export function paneExitedFor(c: PaneExitedContext): boolean {
   const reviving = c.revivingIds.some((ids) => ids.has(c.pane!.id)) || c.holds.has(c.pane.id)
   return paneQueueEnded({ realized: !!c.pane.realized, acp: c.acp, status: c.status, reviving })
 }
+
+/** Run a rebuild's spawn with the pane's hold parked under `parkedKey` (the
+ *  queue's rebuild-hold key). The replacement's hand-over moves the hold on to
+ *  its new id; a spawn that returns null or throws leaves the old pane in the
+ *  list for the next retry, so the hold goes back to `paneId`. */
+export async function spawnKeepingHold(
+  holds: RevivalHolds,
+  parkedKey: string,
+  paneId: string,
+  spawn: () => Promise<string | null>,
+): Promise<string | null> {
+  let id: string | null
+  try {
+    id = await spawn()
+  } catch (err) {
+    holds.transfer(parkedKey, paneId)
+    throw err
+  }
+  if (!id) holds.transfer(parkedKey, paneId)
+  return id
+}
