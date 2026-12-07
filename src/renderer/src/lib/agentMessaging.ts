@@ -848,6 +848,18 @@ export function isReplayedBeforeResume(timestamp: string | undefined, resumedAt:
   return !Number.isNaN(at) && at < resumedAt
 }
 
+/**
+ * The resume time replays are judged against (isReplayedBeforeResume), for a
+ * pane on this machine only: a remote container or SSH host stamps its records
+ * by its own clock, which may drift from ours.
+ */
+export function relaunchReplayCutoff(
+  pane: { relaunchInterrupted?: { resumedAt: number }; remote?: unknown; sshRemote?: unknown } | undefined,
+): number | undefined {
+  if (!pane || pane.remote || pane.sshRemote) return undefined
+  return pane.relaunchInterrupted?.resumedAt
+}
+
 export function agentTurnActivityAt(timestamp: string | undefined, now: number): number {
   const at = timestamp ? Date.parse(timestamp) : NaN
   return Number.isNaN(at) ? now : at

@@ -23,6 +23,9 @@ const props = defineProps<{
   dropped?: number
   /** The turn is still running: a call with no output yet is in progress. */
   live?: boolean
+  /** A quit cut the turn off: folded, its last call with no output stays in
+   *  view, where it stopped. */
+  cutOff?: boolean
 }>()
 defineSlots<{ text(props: { out: RenderedMarkdown; at: number }): unknown }>()
 const { t } = useI18n()
@@ -59,7 +62,12 @@ const summary = computed(() => {
 const showAll = ref(false)
 const hidden = computed(() => (showAll.value || folded.value ? 0 : Math.max(0, items.value.length - STEPS_WINDOW)))
 const shown = computed(() => {
-  if (folded.value) return items.value.filter((item) => item.kind === 'tool' && item.result?.is_error)
+  if (folded.value) {
+    const list = items.value
+    const last = list[list.length - 1]
+    const stopped = props.cutOff && last?.kind === 'tool' && last.call && !last.result ? last : undefined
+    return list.filter((item) => item === stopped || (item.kind === 'tool' && item.result?.is_error))
+  }
   return hidden.value ? items.value.slice(hidden.value) : items.value
 })
 

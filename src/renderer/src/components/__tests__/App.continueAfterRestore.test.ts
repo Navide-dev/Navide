@@ -140,7 +140,6 @@ describe('a pane a relaunch resumed after its turn was cut off', () => {
   const activeBranch = appSource.slice(start, appSource.indexOf('\n  }\n', start))
 
   it('does not stamp the turn clock with a record written before the resume', () => {
-    expect(activeBranch).toContain('isReplayedBeforeResume(ev.timestamp,')
     expect(activeBranch).toMatch(/if \(!replayed && ev\.notification_type !== 'idle_prompt'/)
   })
 
@@ -151,7 +150,7 @@ describe('a pane a relaunch resumed after its turn was cut off', () => {
   it('is marked only when a fresh CLI resumed it, never on a live reattach', () => {
     // A reattached CLI never stopped: its turn may still be running.
     const body = fn('performRealizeRestoredPane')
-    expect(body).toMatch(/if \(revived && placeholder\.interruptedAtLaunch && !opts\?\.liveReattach\)/)
+    expect(body).toMatch(/isResume && placeholder\.interruptedAtLaunch && !opts\?\.liveReattach \? resumeStartedAt : undefined/)
   })
 
   it('dates the resume from before the CLI started, so its own records count', () => {
@@ -159,12 +158,26 @@ describe('a pane a relaunch resumed after its turn was cut off', () => {
     const before = body.indexOf('const resumeStartedAt = Date.now()')
     expect(before).toBeGreaterThan(-1)
     expect(before).toBeLessThan(body.indexOf('await spawnRestoredPane('))
-    expect(body).toContain('relaunchInterrupted = { resumedAt: resumeStartedAt, continued: false }')
   })
 
-  it('closes a replay that landed before the mark was set', () => {
+  it('carries the mark on the pane from the moment it exists, so no replay lands before it', () => {
+    // Set after spawnRestoredPane returned, a replay in between stamped the
+    // activity clock: the boot hold read the CLI as up and the queue typed
+    // into a CLI still repainting its resume.
+    expect(fn('spawnRestoredPane')).toContain('relaunchInterrupted: opts.relaunchResumedAt ? { resumedAt: opts.relaunchResumedAt, continued: false } : undefined')
+    expect(fn('spawnPane')).toContain('relaunchInterrupted: opts.relaunchInterrupted,')
     const body = fn('performRealizeRestoredPane')
-    expect(body).toContain('paneTurnCompleteAt.set(newId, Math.max(paneTurnCompleteAt.get(newId) ?? 0, paneLastActiveAt.get(newId) ?? 0))')
+    expect(body).not.toContain('revived.relaunchInterrupted =')
+    expect(body).not.toContain('paneTurnCompleteAt.set(newId,')
+  })
+
+  it('reads replays as history on this machine only', () => {
+    // A remote container or SSH host keeps its own clock.
+    expect(activeBranch).toContain('isReplayedBeforeResume(ev.timestamp, relaunchReplayCutoff(')
+  })
+
+  it('says it continued when the user picks the turn up without the button', () => {
+    expect(activeBranch).toMatch(/if \(!replayed && activePane\?\.relaunchInterrupted && !activePane\.relaunchInterrupted\.continued\) activePane\.relaunchInterrupted\.continued = true/)
   })
 })
 

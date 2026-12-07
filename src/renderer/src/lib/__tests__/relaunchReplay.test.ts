@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { TURN_STALE_MS, isReplayedBeforeResume, isTurnInFlight } from '../agentMessaging'
+import { TURN_STALE_MS, isReplayedBeforeResume, isTurnInFlight, relaunchReplayCutoff } from '../agentMessaging'
+import { resumeBootHold } from '../resumeBoot'
 
 // A relaunch resumes a pane whose last quit cut its turn off. The backend
 // re-reads a recently written transcript's tail on start and broadcasts its
@@ -52,5 +53,29 @@ describe('relaunch replay and Continue', () => {
   it('a record written at or after the resume is the resumed CLI\'s own', () => {
     expect(isReplayedBeforeResume('2026-12-07T03:00:00Z', RESUMED_AT)).toBe(false)
     expect(isReplayedBeforeResume('2026-12-07T02:59:59.999Z', RESUMED_AT)).toBe(true)
+  })
+
+  it('a replay landing between the spawn and the first word of the CLI keeps the boot hold and the queue shut', () => {
+    // The pane carries its mark from the moment it exists; the PTY starts
+    // after it, and the replay arrives before the resumed CLI says anything.
+    const pane = { relaunchInterrupted: { resumedAt: RESUMED_AT, continued: false } }
+    const resumeSpawnedAt = RESUMED_AT + 300
+    let lastActive = 0
+    for (const ts of ['2026-12-07T02:58:00Z', '2026-12-07T02:59:30Z']) {
+      lastActive = receive(lastActive, ts, relaunchReplayCutoff(pane))
+    }
+    expect(lastActive).toBe(0)
+    // resumeBootHold true is messagingHoldKey's 'starting': nothing queued is typed.
+    expect(resumeBootHold({ hasPty: true, resumeSpawnedAt, pushReady: false, lastSignalAt: lastActive, now: NOW })).toBe(true)
+  })
+
+  it('reads replays by the resume time on this machine only', () => {
+    const mark = { resumedAt: RESUMED_AT, continued: false }
+    expect(relaunchReplayCutoff({ relaunchInterrupted: mark })).toBe(RESUMED_AT)
+    // A container or SSH host stamps records by its own clock, which may drift.
+    expect(relaunchReplayCutoff({ relaunchInterrupted: mark, remote: {} })).toBeUndefined()
+    expect(relaunchReplayCutoff({ relaunchInterrupted: mark, sshRemote: {} })).toBeUndefined()
+    expect(relaunchReplayCutoff(undefined)).toBeUndefined()
+    expect(relaunchReplayCutoff({})).toBeUndefined()
   })
 })

@@ -3,7 +3,7 @@
 // Formatted view marks that turn with the time it was resumed and offers the
 // title bar's Continue; after it is sent the mark says so and the next turn
 // lands below.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
@@ -18,12 +18,16 @@ import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInp
 import type { RichTurn } from '../../lib/richTurns'
 
 let wrapper: VueWrapper | undefined
+const RESUMED_AT = Date.parse('2026-12-07T10:15:00Z')
+// The mark reads "today" off the clock: pin it to the day of the resume.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: RESUMED_AT + 60_000 })
+})
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  vi.useRealTimers()
 })
-
-const RESUMED_AT = Date.parse('2026-12-07T10:15:00Z')
 
 function bridge(mark: { resumedAt: number; continued: boolean } | null, available: boolean) {
   const relaunchInterrupted = ref(mark)
@@ -115,5 +119,32 @@ describe('RichOutputView relaunch mark', () => {
     expect(w.find('[data-testid="rich-relaunch"]').exists()).toBe(true)
     expect(w.find('[data-testid="rich-relaunch-continue"]').exists()).toBe(false)
     expect(w.find('[data-testid="rich-relaunch-continued"]').exists()).toBe(false)
+  })
+
+  it('adds the date when the resume was not today', () => {
+    vi.setSystemTime(RESUMED_AT + 3 * 86_400_000)
+    const { w } = view([before(1)], { resumedAt: RESUMED_AT, continued: false })
+    const when = new Date(RESUMED_AT).toLocaleString(i18n.global.locale.value, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    expect(w.find('.rich-relaunch-time').text()).toBe(`Resumed at ${when}`)
+    expect(when).not.toBe(resumedTime)
+  })
+
+  it('folds the cut-off turn and leaves out in the open the call it stopped on', () => {
+    const steps: RichTurn['steps'] = [
+      { kind: 'tool_call', id: 'a', name: 'Read', input: '{"file_path":"/a.ts"}' },
+      { kind: 'tool_result', id: 'a', output: 'ok' },
+      { kind: 'tool_call', id: 'b', name: 'Bash', input: '{"command":"pnpm build"}' },
+    ]
+    const finished: RichTurn = { ...before(1), reply: 'done', steps: [{ kind: 'tool_call', id: 'x', name: 'Bash', input: '{}' }] }
+    const { w } = view([finished, { ...before(2), steps }], { resumedAt: RESUMED_AT, continued: false })
+    const cut = w.find('[data-turn-id="2"]')
+    expect(cut.find('[data-testid="rich-steps-summary"]').attributes('aria-expanded')).toBe('false')
+    const open = cut.findAll('[data-testid="rich-tool-call"]')
+    expect(open).toHaveLength(1)
+    expect(open[0].text()).toContain('pnpm build')
+    // Nothing is running in a turn the quit cut off.
+    expect(cut.find('[data-testid="rich-tool-running"]').exists()).toBe(false)
+    // An ordinary finished turn still folds away a call with no output.
+    expect(w.find('[data-turn-id="1"]').findAll('[data-testid="rich-tool-call"]')).toHaveLength(0)
   })
 })

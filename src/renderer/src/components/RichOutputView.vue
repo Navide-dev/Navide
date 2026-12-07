@@ -134,9 +134,15 @@ const relaunchTurnId = computed<number | null>(() => {
   }
   return null
 })
-const relaunchTime = computed(() =>
-  relaunch.value ? new Date(relaunch.value.resumedAt).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' }) : ''
-)
+// The date too when the resume was not today.
+const relaunchTime = computed(() => {
+  if (!relaunch.value) return ''
+  const at = new Date(relaunch.value.resumedAt)
+  const today = at.toDateString() === new Date().toDateString()
+  return at.toLocaleString(locale.value, today
+    ? { hour: '2-digit', minute: '2-digit' }
+    : { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+})
 
 function reload(): void {
   if (props.paneId) void store?.load(props.paneId)
@@ -369,7 +375,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
             v-if="item.turn.steps?.length || item.turn.stepsDropped"
             :steps="item.turn.steps ?? []"
             :dropped="item.turn.stepsDropped"
-            :live="i === rendered.length - 1 && !item.turn.reply"
+            :live="i === rendered.length - 1 && !item.turn.reply && item.turn.id !== relaunchTurnId"
+            :cut-off="item.turn.id === relaunchTurnId"
           >
             <template #text="{ out, at }">
               <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
