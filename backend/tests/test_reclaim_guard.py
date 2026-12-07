@@ -495,9 +495,13 @@ class JobTree(FakeTree):
 class Rounds:
     """Probes of one pane ``step`` seconds apart, sharing every history."""
 
-    def __init__(self, cpu: dict[int, tuple[float, float]] | None = None, pane: str = "p", root: int = 100) -> None:
+    def __init__(self, cpu: dict[int, tuple[float, float]] | None = None, pane: str = "p", root: int = 100,
+                 io: dict[int, tuple[float, int]] | None = None) -> None:
         self.clock = FakeClock()
         self.cpu = FakeCpu(cpu or {})
+        # Always fake: the real read_io would read whatever runs under these
+        # pids on the test host.
+        self.io = FakeCpu(io or {})
         self.history = rg.ShellCpuHistory(clock=self.clock)
         self.work_history = rg.WorkHistory()
         self.terminals = FakeTerminals({pane: root})
@@ -505,7 +509,7 @@ class Rounds:
 
     def probe(self, tree: FakeTree, step: float = 60.0) -> dict[str, Any]:
         found = rg.probe_pane(self.pane, self.terminals, process_tree=tree, cpu_of=self.cpu,
-                              history=self.history, work_history=self.work_history)
+                              history=self.history, work_history=self.work_history, io_of=self.io)
         self.clock.now += step
         return found
 
@@ -607,6 +611,62 @@ def test_a_tree_shell_using_a_little_cpu_still_holds_the_pane() -> None:
         counts.append(rg.probe([root], process_tree=FakeTree(rows), cpu_of=cpu, history=history)["work_count"])
         clock.now += 60
     assert counts == [1, 1, 1]
+
+
+def test_a_slow_download_outside_the_tree_holds_the_pane_by_its_io() -> None:
+    """Review S9: a slow download, an ssh waiting on its socket, rsync or a
+    docker pull uses almost no CPU but keeps moving bytes."""
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)}, io={107: (1.0, 0)})
+    r.probe(JobTree(MAC))
+    for n in range(1, 4):
+        r.io.readings[107] = (1.0, 64_000 * n)
+        assert 107 in work_set(r.probe(JobTree(_detached(MAC))))
+    # Bytes stop moving and CPU stays flat: released.
+    assert 107 not in work_set(r.probe(JobTree(_detached(MAC))))
+
+
+def test_without_io_readings_the_cpu_alone_decides() -> None:
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)}, io={})
+    r.probe(JobTree(MAC))
+    assert 107 not in work_set(r.probe(JobTree(_detached(MAC))))
+
+
+def test_read_io_answers_none_where_io_counters_cannot_be_read(monkeypatch) -> None:
+    import os
+
+    import psutil
+
+    own = rg.read_io(os.getpid())
+    assert own is None or (isinstance(own[0], float) and own[1] >= 0)
+    assert rg.read_io(2**22 + 12345) is None
+
+    class NoIo:  # macOS: psutil.Process has no io_counters at all
+        def __init__(self, pid: int) -> None:
+            pass
+
+        def create_time(self) -> float:
+            return 1.0
+
+    monkeypatch.setattr(psutil, "Process", NoIo)
+    assert rg.read_io(1) is None
+
+    class Denied(NoIo):
+        def io_counters(self):
+            raise psutil.AccessDenied(1)
+
+    monkeypatch.setattr(psutil, "Process", Denied)
+    assert rg.read_io(1) is None
+
+
+def test_a_reading_from_before_a_long_sleep_is_too_old_to_judge() -> None:
+    """Review S10: Windows' monotonic clock counts sleep, so the first probe
+    after waking spreads a little CPU over hours and called live work quiet."""
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)})
+    r.probe(JobTree(MAC), step=8 * 3600)
+    r.cpu.readings[107] = (1.0, 30.0)  # busy since waking, 0.1% over 8 hours
+    assert 107 in work_set(r.probe(JobTree(_detached(MAC))))
+    # The next round judges on a fresh reading.
+    assert 107 not in work_set(r.probe(JobTree(_detached(MAC))))
 
 
 @pytest.mark.parametrize("command", [
