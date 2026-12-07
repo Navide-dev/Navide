@@ -126,8 +126,11 @@ means:
 
 - The agent skips permission prompts, so nobody confirms its tool calls.
 - It works on external content, which can try to steer it.
-- Guard stops only commands it recognises. It cannot stop an agent that writes a
-  script and then runs it.
+- Guard does not refuse a command it rates Critical at once. It asks, as it
+  would in any pane; nobody answers, so the command does not run, and the whole
+  run stops after the trigger's wait (30 minutes by default). Commands Guard does
+  not recognise go through, so it cannot stop an agent that writes a script and
+  then runs it.
 - If Guard's hook cannot answer, the call is refused. If the hook process itself
   is killed or hangs, the call goes through. This guards against hook failures,
   not against an agent working around them: an agent can change its own pane's

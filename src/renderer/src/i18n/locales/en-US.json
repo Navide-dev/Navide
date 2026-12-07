@@ -12718,7 +12718,7 @@
       "confirmTitle": "Before running unattended",
       "skips": "The agent skips permission prompts. Nobody confirms its tool calls.",
       "external": "It works on external content, and that content can try to steer it.",
-      "scripts": "Guard stops only commands it recognises. It cannot stop an agent that writes a script and then runs it.",
+      "scripts": "Guard does not refuse a command it rates Critical at once. The command waits for an approval nobody gives, so it does not run, and the run stops after this trigger's wait (30 minutes by default). Commands Guard does not recognise go through, including a script the agent writes and then runs.",
       "hook": "If Guard's hook cannot answer, the call is refused. If the hook process itself is killed or hangs, the call goes through.",
       "tick": "I understand the agent runs without confirmation on content from outside."
     },

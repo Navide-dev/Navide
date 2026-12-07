@@ -12718,7 +12718,7 @@
       "confirmTitle": "Trước khi chạy không giám sát",
       "skips": "Agent bỏ qua hỏi quyền. Không ai xác nhận các lệnh gọi công cụ của nó.",
       "external": "Nó làm việc với nội dung bên ngoài, và nội dung đó có thể tìm cách điều khiển nó.",
-      "scripts": "Guard chỉ chặn lệnh mà nó nhận ra. Nó không thể chặn agent viết script rồi chạy script đó.",
+      "scripts": "Guard không từ chối ngay một lệnh mà nó xếp mức Nghiêm trọng. Lệnh sẽ chờ phê duyệt mà không ai đưa ra, nên không chạy, và cả lượt chạy dừng sau thời gian chờ của trình kích hoạt này (mặc định 30 phút). Lệnh Guard không nhận ra vẫn được cho qua, kể cả script do agent viết rồi chạy.",
       "hook": "Nếu hook của Guard không trả lời được, lệnh gọi bị từ chối. Nếu chính tiến trình hook bị kill hoặc treo, lệnh gọi sẽ được cho qua.",
       "tick": "Tôi hiểu agent xử lý nội dung bên ngoài mà không cần xác nhận."
     },

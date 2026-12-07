@@ -15,6 +15,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Windows (0.2.55): opening and closing many panes no longer makes Navide's background process slowly use more memory over a long session.
 - Remote panes (0.2.55): Claude in a remote container or SSH pane now starts with spinner tips off, as local panes already did, so the "Tip" line no longer wraps and stalls a narrow pane mid-turn. If your own Claude settings on that machine turn tips on or off, Navide leaves them alone.
 - Windows and Linux (0.2.55): the full-text tooltip on shortened names no longer covers the window's minimise, maximise and close buttons. It still shows above dialogs, menus and notifications.
+- Webhook triggers (0.2.55): the Unattended explanation in Settings and in the manual now says what really happens to a command Guard rates Critical: it is not refused at once, it waits for an approval nobody gives and does not run, and the run stops after the trigger's wait (30 minutes by default).
 
 ## [0.2.54] — 2026-12-06
 

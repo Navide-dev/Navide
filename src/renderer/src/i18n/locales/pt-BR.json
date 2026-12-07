@@ -12718,7 +12718,7 @@
       "confirmTitle": "Antes de executar sem supervisão",
       "skips": "O agente pula os pedidos de permissão. Ninguém confirma as chamadas de ferramenta dele.",
       "external": "Ele trabalha com conteúdo externo, e esse conteúdo pode tentar direcioná-lo.",
-      "scripts": "O Guard só bloqueia comandos que reconhece. Ele não impede um agente que escreve um script e depois o executa.",
+      "scripts": "O Guard não recusa na hora um comando que classifica como crítico. O comando espera uma aprovação que ninguém dá, então não é executado, e a execução para depois da espera deste gatilho (30 minutos por padrão). Comandos que o Guard não reconhece passam, inclusive um script que o agente escreve e depois executa.",
       "hook": "Se o hook do Guard não puder responder, a chamada é recusada. Se o próprio processo do hook morrer ou travar, a chamada passa.",
       "tick": "Entendo que o agente trabalha sem confirmação com conteúdo externo."
     },
