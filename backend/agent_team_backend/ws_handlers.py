@@ -14699,6 +14699,12 @@ async def _push_and_announce(pane_id: str, text: str) -> tuple[str, bool, str]:
         # keep calling the pane idle and start typing the next queued message
         # into a pane already working on this one.
         app._record_pane_activity(pane_id, "agent_active", "")
+        # A message typed into a pane is marked in its output log before the
+        # write (terminal.log_sent); a pushed one never touches the PTY, so the
+        # log would otherwise show no sign it reached the pane.
+        terminals = app.get_terminals()
+        for sid in terminals.live_session_ids_for_pane(pane_id):
+            terminals.log_sent(sid, f"push:{state.kind if state else ''}", text)
         await app.broadcast(make_event("agent.activity", {
             "vendor": state.agent_key if state else "",
             "event_type": "agent_active",
