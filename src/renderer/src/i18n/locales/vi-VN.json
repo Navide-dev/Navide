@@ -782,6 +782,7 @@
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "you": "Bạn",
+      "open-path": "Bấm để mở",
       "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
       "full": {
         "truncated": "… (quá dài — đang hiển thị 100.000 ký tự đầu tiên)",

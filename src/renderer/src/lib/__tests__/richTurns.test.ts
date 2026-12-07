@@ -134,14 +134,14 @@ describe('markdownToHtml', () => {
     const doc = new DOMParser().parseFromString(markdownToHtml('done\n---ATTACH--- /Users/a/out/v1/short.mp4\n---MSG-END---', labels).html, 'text/html')
     const path = doc.querySelector<HTMLElement>('.rich-path')
     expect(path?.dataset.path).toBe('/Users/a/out/v1/short.mp4')
-    expect(path?.textContent).toBe('/Users/a/out/v1/short.mp4')
+    expect(path?.textContent).toBe('short.mp4')
   })
 
   it('puts each protocol line on a line of its own, other soft breaks unchanged', () => {
     const src = '---MSG-START--- to: Navide指揮 re: k1\nline one\nline two\n---ATTACH--- /tmp/a.png\n---MSG-END---'
     const doc = new DOMParser().parseFromString(markdownToHtml(src, labels).html, 'text/html')
     const paras = [...doc.querySelectorAll('p')].map((p) => p.textContent)
-    expect(paras).toEqual(['---MSG-START--- to: Navide指揮 re: k1', 'line one\nline two', '---ATTACH--- /tmp/a.png', '---MSG-END---'])
+    expect(paras).toEqual(['---MSG-START--- to: Navide指揮 re: k1', 'line one\nline two', '---ATTACH--- a.png', '---MSG-END---'])
   })
 
   it('leaves protocol lines inside a code fence as written', () => {

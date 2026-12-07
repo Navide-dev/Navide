@@ -782,6 +782,7 @@
       "copy": "Copiar",
       "copied": "Copiado",
       "you": "Tú",
+      "open-path": "Haz clic para abrir",
       "truncated": "…(recortado: vuelve a Terminal para ver la respuesta completa)",
       "full": {
         "truncated": "… (demasiado largo: se muestran los primeros 100.000 caracteres)",
