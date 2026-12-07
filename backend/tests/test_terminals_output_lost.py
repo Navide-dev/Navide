@@ -15,6 +15,7 @@ buffered for the pane plus the unsent part of a drain on the wire.
 from __future__ import annotations
 
 import asyncio
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -122,7 +123,9 @@ async def test_close_cancelling_a_drain_announces_its_unsent_bytes(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_an_overflow_episode_is_announced_once(monkeypatch):
+async def test_an_overflow_episode_is_logged_and_announced_with_its_total(monkeypatch, caplog):
+    """The start warning names only the first drop; a W2b run silently lost
+    47MB with one line logged. The episode's end logs and announces the total."""
     monkeypatch.setattr(terminals, "_DRAIN_PIECE_TIMEOUT_S", 3600.0)
     monkeypatch.setattr(terminals, "_BUF_CAP", 100)
     sink = _Sink()
@@ -134,11 +137,13 @@ async def test_an_overflow_episode_is_announced_once(monkeypatch):
     for _ in range(5):
         svc._absorb_output(session, b"y" * 60, 60)
     await asyncio.sleep(0.05)
-    lost = sink.lost()
-    assert len(lost) == 1 and lost[0]["bytes"] > 0
-    svc._drain_tasks.pop(session.id).cancel()
-    sink.never.set()
-    await asyncio.sleep(0.05)
+    assert sink.lost() == []  # announced when the episode ends
+    with caplog.at_level(logging.WARNING, logger="agent_team_backend"):
+        sink.never.set()
+        await asyncio.sleep(0.2)
+    assert [p["bytes"] for p in sink.lost()] == [240]
+    assert "pty output drop episode ended session=t-lost agent=claude total=240 bytes" in caplog.text
+    assert session.id not in svc._drain_tasks
 
 
 @pytest.mark.asyncio

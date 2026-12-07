@@ -653,6 +653,10 @@ class TerminalService:
         # was logged; cleared once the buffer has fully drained so the next
         # overflow reports again.
         self._out_dropped: dict[str, int] = {}
+        # Total bytes dropped in the current overflow episode.  Unlike
+        # _out_dropped, which the log mirror zeroes once it marked the gap,
+        # this runs to the episode's end, where it is logged and announced.
+        self._drop_episode: dict[str, int] = {}
         # Bytes of the flush a drain (or a resize barrier) is sending that the
         # window has not taken yet, the frame on the wire included.  With
         # _out_buf_bytes it is what output_backlog_bytes reports.
@@ -1408,6 +1412,18 @@ class TerminalService:
         finally:
             self._unsent_in_flight.pop(session.id, None)
 
+    def _end_drop_episode(self, session: TerminalSession, extra: int = 0) -> None:
+        """Close the session's overflow episode: log its total (the start
+        warning only names the first drop) and tell the window.  `extra` is
+        output discarded along with the episode's end (a close mid-drain)."""
+        total = self._drop_episode.pop(session.id, 0)
+        if total:
+            log.warning(
+                "pty output drop episode ended session=%s agent=%s total=%d bytes",
+                session.id, session.agent_key, total,
+            )
+        self._announce_output_lost(session, total + extra)
+
     def _announce_output_lost(self, session: TerminalSession, nbytes: int) -> None:
         """Tell the window that `nbytes` of this session's output will never
         reach it, so the pane can say so instead of silently showing less."""
@@ -2142,15 +2158,13 @@ class TerminalService:
                 buf_size -= len(old)
                 dropped += len(old)
             self._out_buf_bytes[session.id] = buf_size
-            if session.id not in self._out_dropped:
+            if session.id not in self._drop_episode:
                 log.warning(
                     "pty output dropped session=%s agent=%s bytes=%d (ws not draining)",
                     session.id, session.agent_key, dropped,
                 )
-                # Once per episode, like the warning: the window learns that
-                # part of the output is gone, not how much the episode drops.
-                self._announce_output_lost(session, dropped)
             self._out_dropped[session.id] = self._out_dropped.get(session.id, 0) + dropped
+            self._drop_episode[session.id] = self._drop_episode.get(session.id, 0) + dropped
         elif buf_size >= _BUF_CAP:
             # Cancel the pending debounce timer and flush now to avoid OOM.
             existing = self._out_handles.pop(session.id, None)
@@ -2272,6 +2286,7 @@ class TerminalService:
         chunks = self._out_buffers.pop(session.id, None)
         if not chunks:
             self._out_dropped.pop(session.id, None)
+            self._end_drop_episode(session)
             return
         combined = b"".join(chunks)
 
@@ -2343,8 +2358,9 @@ class TerminalService:
                     # already be reused), so no further pause/resume — drop
                     # whatever was deferred to us.
                     self._out_buffers.pop(session.id, None)
-                    self._out_buf_bytes.pop(session.id, None)
+                    deferred = self._out_buf_bytes.pop(session.id, None) or 0
                     self._out_dropped.pop(session.id, None)
+                    self._end_drop_episode(session, deferred)
                     return
                 # Output that arrived while this drain was on the wire is
                 # still buffered (flushes defer to the in-flight drain).  Under
@@ -2358,6 +2374,7 @@ class TerminalService:
                 else:
                     # Fully drained: the next overflow is a new episode.
                     self._out_dropped.pop(session.id, None)
+                    self._end_drop_episode(session)
 
         self._drain_tasks[session.id] = self._loop.create_task(_drain())
 
