@@ -796,7 +796,10 @@ function collectHiddenBadges(): void {
     .filter((el) => {
       const r = el.getBoundingClientRect()
       const gone = el.getClientRects().length === 0 || r.top >= box.bottom || r.left >= box.right
-      return gone || el.scrollWidth > el.clientWidth + 1
+      // A badge that folds part of itself away (the routing chip keeps only
+      // its category) counts as cut short.
+      const folded = [...el.querySelectorAll('[data-fold-part]')].some((p) => p.getClientRects().length === 0)
+      return gone || folded || el.scrollWidth > el.clientWidth + 1
     })
     .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
     .filter(Boolean)

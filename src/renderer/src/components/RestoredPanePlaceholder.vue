@@ -100,7 +100,10 @@ function activate(): void {
   outline-offset: -2px;
 }
 
+/* Named like the live pane's header, so the badges in it (the routing chip)
+   fold at the same widths. */
 .pane-header {
+  container: cli-pane-header / inline-size;
   display: flex;
   flex-direction: column;
   align-items: stretch;

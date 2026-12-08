@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import NotificationHost from '../NotificationHost.vue'
@@ -111,5 +113,17 @@ describe('NotificationHost toast variants', () => {
     expect((el.textContent ?? '').split('ℹ').length - 1).toBe(1)
     expect(el.querySelector('.toast-band')?.textContent?.trim()).toBe('Prompt cleared in dev')
     wrapper.unmount()
+  })
+
+  // Placement is CSS (no layout in happy-dom): pin it. The top-right corner
+  // holds the title bar buttons in every window, so the stack never goes there.
+  it('stacks toasts bottom-right, above the main window\'s grid layout bar and status bar', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/NotificationHost.vue'), 'utf8')
+    const stack = css.match(/\n\.toast-stack \{[^}]*\}/)![0]
+    expect(stack).toContain('bottom: 16px;')
+    expect(stack).toContain('right: 16px;')
+    expect(stack).not.toMatch(/\btop:/)
+    expect(css).toMatch(/body:has\(\.app\) \.toast-stack \{\s*bottom: calc\(8px \+ 30px \+ 16px\);/)
+    expect(css).toMatch(/body:has\(\.app > \.statusbar\) \.toast-stack \{\s*bottom: calc\(24px \+ 8px \+ 30px \+ 16px\);/)
   })
 })

@@ -122,9 +122,12 @@ watch(dialog, async (d) => {
 
 <style scoped>
 /* ── Toast stack ──────────────────────────────────────────────────────── */
+/* Bottom-right: the top-right corner is where every window keeps its title
+   bar buttons (and the main window its layout switch under them), and a toast
+   there covers them. */
 .toast-stack {
   position: fixed;
-  top: 16px;
+  bottom: 16px;
   right: 16px;
   /* The toast band, which is above every overlay: a toast or confirm hidden
      behind one reads as a silent failure, and a hidden confirm still answers
@@ -491,5 +494,18 @@ button.ghost:hover {
   .toast-leave-active {
     transition: none;
   }
+}
+</style>
+
+<style>
+/* Unscoped: these read the main window around the teleported stack. That
+   window keeps its grid layout bar (30px tall, 8px in) at the bottom-right of
+   the pane area, and its status bar (24px) under that when shown: the stack
+   stays above both. */
+body:has(.app) .toast-stack {
+  bottom: calc(8px + 30px + 16px);
+}
+body:has(.app > .statusbar) .toast-stack {
+  bottom: calc(24px + 8px + 30px + 16px);
 }
 </style>

@@ -43,11 +43,6 @@ export function routingSkipReason(reason: string, t: Translate): string {
   return t(`pane.routing.reason.${KNOWN_REASONS.has(reason) ? reason : 'other'}`)
 }
 
-/** The badge's text: the category and the CLI it opened on. */
-export function routingChipText(routing: TaskRouting): string {
-  return `${routing.category} → ${cliDisplayName(routing.agent)}`
-}
-
 /** The badge's hover lines: where the choice came from, which pick it is, and
  *  why each earlier pick was passed over. */
 export function routingTooltipLines(routing: TaskRouting, t: Translate): string[] {
