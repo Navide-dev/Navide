@@ -160,6 +160,49 @@ describe('reconcileSwitchOutcome', () => {
     expect(record.separated?.version).toBe('0.2.13')
   })
 
+  it('offers back only what really moved when the script stopped part-way', () => {
+    // Power lost after the first rename: the profiles dir never moved.
+    const dataKept = join(root, 'Agent-Team-kept-S1')
+    mkdirSync(dataKept)
+    mkdirSync(join(root, 'cli-profiles'))
+    const moves = [
+      { from: join(root, 'Agent-Team'), to: dataKept },
+      { from: join(root, 'cli-profiles'), to: join(root, 'cli-profiles-kept-S1') },
+    ]
+    const record = reconcileSwitchOutcome(setup('install', moves))
+    expect(record.separated?.moves).toEqual([moves[0]])
+    expect(record.lastSwitchFailure?.failure).toBe('separate-data-failed')
+  })
+
+  it('offers back what could not be put back after a failed install', () => {
+    const dataKept = join(root, 'Agent-Team-kept-S1')
+    mkdirSync(dataKept)
+    const moves = [
+      { from: join(root, 'Agent-Team'), to: dataKept },
+      { from: join(root, 'cli-profiles'), to: join(root, 'cli-profiles-kept-S1') },
+    ]
+    const paths = setup('install', moves)
+    writeFileSync(
+      paths.outcomePath,
+      '{"jobId":"job-1","status":"failed","failure":"install-failed","stage":"install","undo":"failed","at":"2026-12-08T03:00:09Z"}',
+    )
+    const record = reconcileSwitchOutcome(paths)
+    expect(record.separated).toEqual({ version: '0.2.13', at: '2026-12-08T03:00:00.000Z', moves: [moves[0]] })
+    expect(record.lastSwitchFailure?.failure).toBe('install-failed')
+  })
+
+  it('counts a reattach that finished every move as done even without an outcome', () => {
+    mkdirSync(join(root, 'Agent-Team-separate'))
+    mkdirSync(join(root, 'Agent-Team'))
+    const paths = setup('reattach', [
+      { from: join(root, 'Agent-Team'), to: join(root, 'Agent-Team-separate') },
+      { from: join(root, 'Agent-Team-kept-S1'), to: join(root, 'Agent-Team') },
+    ])
+    const before = readSwitchRecord(paths.recordPath)
+    writeSwitchRecord(paths.recordPath, { ...before, separated: { version: '0.2.13', at: 'x', moves: [] } })
+    expect(reconcileSwitchOutcome(paths).separated).toBeUndefined()
+  })
+
   it('ignores an outcome from another job', () => {
     const paths = setup('install', [])
     writeFileSync(paths.outcomePath, '{"jobId":"job-0","status":"ok","at":"2026-12-08T03:00:09Z"}')

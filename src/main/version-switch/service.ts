@@ -1,3 +1,5 @@
+import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   type CatalogListResult,
   type CatalogPlatform,
@@ -43,8 +45,10 @@ export interface VersionSwitchDeps {
   extraLoginFiles: string[]
   /** userData/updater-settings.json */
   updaterSettingsFile: string
-  /** Where verified installers are saved. */
+  /** Private (0700) folder for installers until they run; emptied at every start. */
   downloadDir: string
+  /** Where an installer the user runs by hand is copied once verified, e.g. ~/Downloads/Navide. */
+  manualDownloadDir: string
   catalogCachePath: string
   listWorkspaces: () => Promise<string[]>
   fetchText: FetchText
@@ -58,6 +62,10 @@ export interface VersionSwitchDeps {
   quitApp: () => void
   /** A regular update is staged to install on quit; it would race the switch. */
   updateStagedForQuit: () => boolean
+  /** Stop arming quit-time installs for the switch; false when one is already armed. */
+  holdQuitInstall: () => boolean
+  /** The switch did not start after all. */
+  releaseQuitInstall: () => void
   /** True when the data dir or the backups sit in a synced folder. */
   inSyncedFolder: (path: string) => boolean
   revealFile: (path: string) => void
@@ -145,9 +153,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       if (!asset) return failed('no-installer-for-platform')
       if (release.grade === 'red' && request.acknowledgedRisk !== true) return failed('not-acknowledged')
       const manual = asset.install === 'manual' || deps.installShape.type === 'none'
-      if (!manual && deps.updateStagedForQuit()) {
-        return failed('busy', 'an update is staged to install when the App quits')
-      }
+      if (!manual && deps.updateStagedForQuit()) return failed('update-pending')
 
       if (!manual) {
         progress({ phase: 'backing-up' })
@@ -199,9 +205,18 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       progress({ phase: 'verifying', percent: 100 })
 
       if (manual) {
-        deps.revealFile(download.path)
+        mkdirSync(deps.manualDownloadDir, { recursive: true })
+        const shown = join(deps.manualDownloadDir, asset.fileName)
+        try {
+          copyFileSync(download.path, shown)
+        } catch (error) {
+          return failed('download-failed', error instanceof Error ? error.message : String(error))
+        } finally {
+          rmSync(download.path, { force: true })
+        }
+        deps.revealFile(shown)
         progress({ phase: 'revealed' })
-        return { ok: true, revealedPath: download.path }
+        return { ok: true, revealedPath: shown }
       }
 
       const step = installStepFor(deps.installShape, download.path)
@@ -222,6 +237,10 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
           : []
       if (moves.length > 0) progress({ phase: 'separating-data' })
 
+      // Checked again here: an update may have finished downloading meanwhile.
+      // From now on none is armed to install on quit until the App restarts.
+      if (!deps.holdQuitInstall()) return failed('update-pending')
+
       const jobId = deps.newJobId()
       updateSwitchRecord(recordPath, (record) => ({
         ...record,
@@ -239,6 +258,10 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
           outcomePath,
           waitSeconds: WAIT_FOR_EXIT_SECONDS,
           install: step,
+          verify: { file: download.path, sha512Hex: Buffer.from(asset.sha512, 'base64').toString('hex') },
+          heldSettingsFile: moves.length > 0 ? deps.updaterSettingsFile : null,
+          // The installed version sits where the current one did.
+          launchAfter: deps.relaunchArgv,
           relaunch: deps.relaunchArgv,
         })
       } catch (error) {
@@ -247,6 +270,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
           delete next.pendingJob
           return next
         })
+        deps.releaseQuitInstall()
         return failed('install-failed', error instanceof Error ? error.message : String(error))
       }
       // After the script is running, so a launch failure leaves nothing to undo.
@@ -269,6 +293,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
         currentVersion: deps.currentVersion,
       })
       pruneVersionSwitchBackups(backupRoot, deps.now())
+      rmSync(deps.downloadDir, { recursive: true, force: true })
     },
     list,
     install,
@@ -309,6 +334,9 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
           outcomePath,
           waitSeconds: WAIT_FOR_EXIT_SECONDS,
           install: null,
+          verify: null,
+          heldSettingsFile: null,
+          launchAfter: null,
           relaunch: deps.relaunchArgv,
         })
       } catch (error) {
@@ -337,7 +365,7 @@ export function installStepFor(shape: InstallShape, file: string): InstallStep |
     case 'mac-bundle':
       return { type: 'mac-zip', zip: file, bundlePath: shape.bundlePath, teamId: shape.teamId }
     case 'nsis':
-      return { type: 'command', argv: [file, '--updated', '/S', '--force-run'] }
+      return { type: 'command', argv: [file, '--updated', '/S'] }
     case 'appimage':
       return { type: 'appimage', file, target: shape.target }
     case 'none':

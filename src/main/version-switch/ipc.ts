@@ -2,12 +2,13 @@ import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import {
   catalogPlatformFor,
+  isCatalogVersion,
   RELEASE_CATALOG_IPC,
   type DataReattachState,
   type VersionInstallProgress,
@@ -85,6 +86,9 @@ export function registerVersionSwitchIpc(options: {
   quitForSwitch: () => void
   /** A regular update is staged to install on quit. */
   updateStagedForQuit: () => boolean
+  /** Arm no quit-time install from now on; false when one already is. */
+  holdQuitInstall: () => boolean
+  releaseQuitInstall: () => void
 }): VersionSwitchService {
   const dataDir = backendDataDir(process.env)
   const userDataDir = app.getPath('userData')
@@ -100,7 +104,10 @@ export function registerVersionSwitchIpc(options: {
     cliProfilesDir: join(home, '.navide', 'cli-profiles'),
     extraLoginFiles: [join(home, '.claude.json'), join(home, '.claude', 'settings.json')],
     updaterSettingsFile: join(userDataDir, 'updater-settings.json'),
-    downloadDir: join(app.getPath('downloads'), 'Navide'),
+    // Beside the data dir, not in it: a red switch moves the data dir aside
+    // before the installer runs.
+    downloadDir: join(dirname(dataDir), `${basename(dataDir)}-version-downloads`),
+    manualDownloadDir: join(app.getPath('downloads'), 'Navide'),
     catalogCachePath: join(userDataDir, 'release-catalog-cache.json'),
     listWorkspaces: async () => listKnownWorkspaces(dataDir),
     fetchText,
@@ -120,6 +127,8 @@ export function registerVersionSwitchIpc(options: {
     },
     quitApp: options.quitForSwitch,
     updateStagedForQuit: options.updateStagedForQuit,
+    holdQuitInstall: options.holdQuitInstall,
+    releaseQuitInstall: options.releaseQuitInstall,
     inSyncedFolder: (path) => isInSyncedFolder(path, { platform: platformId(), home, env: process.env, exists: existsSync }),
     revealFile: (path) => shell.showItemInFolder(path),
     openFolder: async (path) => {
@@ -140,7 +149,7 @@ export function registerVersionSwitchIpc(options: {
 
   ipcMain.handle(RELEASE_CATALOG_IPC.list, (_event, opts?: { refresh?: boolean }) => service.list(opts ?? {}))
   ipcMain.handle(RELEASE_CATALOG_IPC.install, (_event, request: VersionInstallRequest) => {
-    if (!request || typeof request.version !== 'string') return { ok: false, failure: 'unknown-version' }
+    if (!request || !isCatalogVersion(request.version)) return { ok: false, failure: 'unknown-version' }
     return service.install({ version: request.version, acknowledgedRisk: request.acknowledgedRisk === true })
   })
   ipcMain.handle(RELEASE_CATALOG_IPC.cancelInstall, () => service.cancelInstall())

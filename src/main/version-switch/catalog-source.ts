@@ -11,8 +11,9 @@ import {
 /**
  * Where the version list comes from: the download site, then GitHub, then the
  * last list read successfully. NAVIDE_RELEASE_CATALOG_URL replaces both live
- * sources (a local test catalog, file:// or http(s)://) and nothing else: the
- * parser still drops any installer that is not at its official address.
+ * sources (a local test catalog, file:// or https://), is never cached, and
+ * changes nothing else: the parser still drops any installer that is not at
+ * its official address.
  */
 
 export type FetchText = (url: string) => Promise<{ status: number; body: string }>
@@ -61,6 +62,9 @@ export async function loadReleaseCatalog(options: {
   cachePath: string
 }): Promise<LoadedCatalog> {
   const override = options.env.NAVIDE_RELEASE_CATALOG_URL
+  if (override && !/^(https|file):\/\//i.test(override)) {
+    return { ok: false, error: 'network', message: 'NAVIDE_RELEASE_CATALOG_URL must be an https:// or file:// URL' }
+  }
   const sources: Array<{ url: string; source: 'site' | 'github' }> = override
     ? [{ url: override, source: 'site' }]
     : [
@@ -71,7 +75,8 @@ export async function loadReleaseCatalog(options: {
   for (const { url, source } of sources) {
     const result = await readSource(url, options.fetchText)
     if (typeof result !== 'string') {
-      writeCache(options.cachePath, result)
+      // A test list must never stand in for the real one later.
+      if (!override) writeCache(options.cachePath, result)
       return { ok: true, catalog: result, source }
     }
     problems.push(`${url}: ${result}`)

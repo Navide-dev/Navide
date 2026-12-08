@@ -27,6 +27,9 @@ export function reconcileSwitchOutcome(options: {
   const outcome = parseScriptOutcome(text)
   const next: SwitchRecord = { ...record }
   delete next.pendingJob
+  // Only what is really still away can be offered back: a move that never
+  // happened must not be "reattached" (that would rename live data aside).
+  const stillAway = job.moves.filter((m) => exists(m.to))
 
   if (outcome && outcome.jobId === job.id) {
     if (outcome.status === 'ok') {
@@ -34,13 +37,19 @@ export function reconcileSwitchOutcome(options: {
       else if (job.moves.length > 0) next.separated = { version: job.version, at: job.at, moves: job.moves }
       delete next.lastSwitchFailure
     } else {
+      if (job.kind === 'install' && outcome.undo === 'failed' && stillAway.length > 0) {
+        next.separated = { version: job.version, at: job.at, moves: stillAway }
+      }
       next.lastSwitchFailure = { version: job.version, failure: outcome.failure ?? 'install-failed', at: outcome.at }
     }
+  } else if (job.kind === 'reattach' && job.moves.length > 0 && reattachFinished(job.moves, exists)) {
+    // Every rename of the reattach went through; only the outcome is missing.
+    delete next.separated
+    delete next.lastSwitchFailure
   } else {
     // The script left no word: it never ran or stopped part-way. Whatever it
     // moved stays reachable through reattach; nothing is moved from here.
-    const moved = job.moves.some((m) => exists(m.to))
-    if (moved && job.kind === 'install') next.separated = { version: job.version, at: job.at, moves: job.moves }
+    if (stillAway.length > 0 && job.kind === 'install') next.separated = { version: job.version, at: job.at, moves: stillAway }
     next.lastSwitchFailure = {
       version: job.version,
       failure: job.moves.length > 0 || job.kind === 'reattach' ? 'separate-data-failed' : 'install-failed',
@@ -51,4 +60,10 @@ export function reconcileSwitchOutcome(options: {
   writeSwitchRecord(options.recordPath, next)
   rmSync(options.outcomePath, { force: true })
   return next
+}
+
+/** Every rename landed: each target exists and no source is left behind (a source that is also a later target aside). */
+function reattachFinished(moves: Array<{ from: string; to: string }>, exists: (path: string) => boolean): boolean {
+  const targets = new Set(moves.map((m) => m.to))
+  return moves.every((m) => exists(m.to)) && moves.every((m) => targets.has(m.from) || !exists(m.from))
 }

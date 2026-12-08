@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { catalogGithubUrl, catalogSiteUrl, type CatalogAsset } from '../../shared/releaseCatalog'
 import { freeBytesAt, SPACE_MARGIN_BYTES } from './backup'
@@ -50,7 +50,8 @@ export async function downloadVerifiedInstaller(options: {
     return { ok: false, failure: 'insufficient-space', message: `need ${needed} bytes, ${free} free` }
   }
 
-  mkdirSync(destDir, { recursive: true })
+  mkdirSync(destDir, { recursive: true, mode: 0o700 })
+  chmodSync(destDir, 0o700)
   const finalPath = join(destDir, asset.fileName)
   const partPath = `${finalPath}.part`
   const sources: Array<{ url: string; source: 'site' | 'github' }> = [
@@ -74,6 +75,11 @@ export async function downloadVerifiedInstaller(options: {
       try {
         for await (const chunk of response.body) {
           if (signal?.aborted) throw new Cancelled()
+          // More than the catalog says is already wrong: stop reading now.
+          if (transferred + chunk.length > asset.size) {
+            transferred += chunk.length
+            break
+          }
           writeSync(fd, chunk)
           hash.update(chunk)
           transferred += chunk.length

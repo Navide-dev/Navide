@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -91,7 +91,8 @@ function harness(overrides: Partial<VersionSwitchDeps> = {}): Harness {
     cliProfilesDir: join(root, 'home', '.navide', 'cli-profiles'),
     extraLoginFiles: [],
     updaterSettingsFile: join(dataDir, 'updater-settings.json'),
-    downloadDir: join(root, 'downloads'),
+    downloadDir: join(root, 'private-downloads'),
+    manualDownloadDir: join(root, 'Downloads', 'Navide'),
     catalogCachePath: join(root, 'catalog-cache.json'),
     listWorkspaces: async () => [workspace],
     fetchText: async (url) => (url === RELEASE_CATALOG_URL ? { status: 200, body: CATALOG } : { status: 404, body: '' }),
@@ -106,6 +107,11 @@ function harness(overrides: Partial<VersionSwitchDeps> = {}): Harness {
     },
     quitApp: () => calls.push('quit'),
     updateStagedForQuit: () => false,
+    holdQuitInstall: () => {
+      calls.push('hold')
+      return true
+    },
+    releaseQuitInstall: () => calls.push('release'),
     inSyncedFolder: () => false,
     revealFile: (path) => calls.push(`reveal:${path}`),
     openFolder: async () => '',
@@ -143,11 +149,19 @@ describe('install', () => {
       appPid: 4242,
       version: '0.2.50',
       moves: [],
-      install: { type: 'command', argv: [join(root, 'downloads', 'Navide-0.2.50-win-x64.exe'), '--updated', '/S', '--force-run'] },
+      // The script starts the new version itself, after writing the outcome.
+      install: { type: 'command', argv: [join(root, 'private-downloads', 'Navide-0.2.50-win-x64.exe'), '--updated', '/S'] },
+      verify: {
+        file: join(root, 'private-downloads', 'Navide-0.2.50-win-x64.exe'),
+        sha512Hex: createHash('sha512').update(PAYLOAD).digest('hex'),
+      },
+      heldSettingsFile: null,
+      launchAfter: ['C:\\Navide\\Navide.exe'],
     })
+    if (process.platform !== 'win32') expect(statSync(join(root, 'private-downloads')).mode & 0o777).toBe(0o700)
     expect(readSwitchRecord(switchRecordPathFor(h.deps.dataDir)).pendingJob?.id).toBe('job-1')
     expect(autoDownload(h)).toBe(false)
-    expect(h.calls).toEqual(['launch', 'quit'])
+    expect(h.calls).toEqual(['hold', 'launch', 'quit'])
     const phases = h.progress.map((p) => p.phase).filter((p, i, all) => p !== all[i - 1])
     expect(phases).toEqual(['backing-up', 'downloading', 'verifying', 'installing', 'restarting'])
   })
@@ -173,6 +187,8 @@ describe('install', () => {
       join(root, 'projects', 'alpha', '.agent-team', 'navide.db'),
     ])
     expect(h.progress.map((p) => p.phase)).toContain('separating-data')
+    // The older version starts on fresh settings; the script writes "notify only" there.
+    expect(h.jobs[0].heldSettingsFile).toBe(h.deps.updaterSettingsFile)
     // The script moves the data; nothing has moved yet.
     expect(existsSync(h.deps.dataDir)).toBe(true)
   })
@@ -181,7 +197,9 @@ describe('install', () => {
     const h = harness()
     const service = createVersionSwitchService(h.deps)
     const result = await service.install({ version: '0.1.49', acknowledgedRisk: true })
-    expect(result).toEqual({ ok: true, revealedPath: join(root, 'downloads', 'Navide-0.1.49-win-x64.exe') })
+    expect(result).toEqual({ ok: true, revealedPath: join(root, 'Downloads', 'Navide', 'Navide-0.1.49-win-x64.exe') })
+    expect(readFileSync(result.revealedPath as string).equals(PAYLOAD)).toBe(true)
+    expect(existsSync(join(root, 'private-downloads', 'Navide-0.1.49-win-x64.exe'))).toBe(false)
     expect(h.calls).toEqual([`reveal:${result.revealedPath}`])
     expect(existsSync(backupRootFor(h.deps.dataDir))).toBe(false)
     expect(autoDownload(h)).toBe(true)
@@ -227,9 +245,19 @@ describe('install', () => {
   it('waits while a regular update is staged to install on quit', async () => {
     const h = harness({ updateStagedForQuit: () => true })
     const result = await createVersionSwitchService(h.deps).install({ version: '0.2.50' })
-    expect(result).toMatchObject({ ok: false, failure: 'busy' })
+    expect(result).toMatchObject({ ok: false, failure: 'update-pending' })
     expect(h.deps.fetchStream).not.toHaveBeenCalled()
     expect(existsSync(backupRootFor(h.deps.dataDir))).toBe(false)
+  })
+
+  it('checks again right before handing over, and holds quit-time installs from then on', async () => {
+    const h = harness({ holdQuitInstall: () => false })
+    const result = await createVersionSwitchService(h.deps).install({ version: '0.2.50' })
+    expect(result).toMatchObject({ ok: false, failure: 'update-pending' })
+    expect(h.jobs).toEqual([])
+    expect(readSwitchRecord(switchRecordPathFor(h.deps.dataDir)).pendingJob).toBeUndefined()
+    expect(autoDownload(h)).toBe(true)
+    expect(h.calls).not.toContain('quit')
   })
 
   it('changes nothing when the script cannot be started', async () => {
@@ -242,7 +270,7 @@ describe('install', () => {
     expect(result).toMatchObject({ ok: false, failure: 'install-failed' })
     expect(readSwitchRecord(switchRecordPathFor(h.deps.dataDir)).pendingJob).toBeUndefined()
     expect(autoDownload(h)).toBe(true)
-    expect(h.calls).not.toContain('quit')
+    expect(h.calls).toEqual(['hold', 'release'])
   })
 })
 
@@ -306,7 +334,10 @@ describe('startup', () => {
       recordPath.replace(/\.json$/, '-outcome.json'),
       '{"jobId":"job-1","status":"failed","failure":"install-failed","stage":"install","at":"2026-12-07T03:00:30Z"}',
     )
+    put(join(h.deps.downloadDir, 'Navide-0.2.50-win-x64.exe'), PAYLOAD)
     createVersionSwitchService(h.deps).startup()
+    // Installers from the last switch are not kept around.
+    expect(existsSync(h.deps.downloadDir)).toBe(false)
     const record = readSwitchRecord(recordPath)
     expect(record.lastSwitchFailure).toEqual({ version: '0.2.50', failure: 'install-failed', at: '2026-12-07T03:00:30Z' })
     expect(record.autoDownloadHold).toBeUndefined()

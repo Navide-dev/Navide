@@ -35,6 +35,16 @@ export interface ScriptJob {
   waitSeconds: number
   /** install only. */
   install: InstallStep | null
+  /** The installer checked again right before it runs (sha512, lowercase hex). */
+  verify: { file: string; sha512Hex: string } | null
+  /**
+   * Red versions: the updater settings file in the fresh userData, given
+   * "notify only" after the data went aside and before the install, so the
+   * older version starts without downloading updates on its own.
+   */
+  heldSettingsFile: string | null
+  /** Starts the installed version, after the outcome is written. */
+  launchAfter: string[] | null
   /** Starts the version still installed (after a failure or a reattach). */
   relaunch: string[]
 }
@@ -43,8 +53,10 @@ export interface ScriptOutcome {
   jobId: string
   status: 'ok' | 'failed'
   failure?: VersionInstallFailure
-  /** wait | move | install */
+  /** wait | verify | move | settings | install */
   stage?: string
+  /** Putting the data back after a failure did not fully work. */
+  undo?: 'failed'
   at: string
 }
 
@@ -91,34 +103,54 @@ install_mac() {
   if ! mv -- "$2" "$old"; then rm -rf "$work"; return 15; fi
   if ! mv -- "$app" "$2"; then mv -- "$old" "$2"; rm -rf "$work"; return 16; fi
   rm -rf "$old" "$work"
-  open "$2"
 }
 
 install_appimage() {
   tmp="$2.new-$$"
   if ! cp -- "$1" "$tmp" || ! chmod 755 "$tmp" || ! mv -f -- "$tmp" "$2"; then rm -f "$tmp"; return 20; fi
-  nohup "$2" >/dev/null 2>&1 &
+}
+
+verify_file() {
+  if command -v sha512sum >/dev/null 2>&1; then sum=$(sha512sum < "$1" | cut -d' ' -f1)
+  else sum=$(shasum -a 512 < "$1" | cut -d' ' -f1); fi
+  [ -n "$sum" ] && [ "$sum" = "$2" ]
 }
 `
 
 export function buildShScript(job: ScriptJob): string {
+  if (job.verify && !/^[0-9a-f]{128}$/.test(job.verify.sha512Hex)) throw new Error('invalid sha512')
   const lines: string[] = [
     '#!/bin/sh',
     '# Navide version switch: runs once after the App has quit.',
     `OUT=${shQuote(job.outcomePath)}`,
     `JOB=${shQuote(job.jobId)}`,
     'DONE=0',
+    'UNDO=',
+    'HELD=',
+    // Remove this script's own private temp dir on the way out.
+    'SELF_DIR=$(cd "$(dirname "$0")" && pwd)',
+    `trap 'case "$(basename "$SELF_DIR")" in navide-version-switch-*) rm -rf -- "$SELF_DIR";; esac' EXIT`,
     'outcome() {',
-    `  printf '{"jobId":"%s","status":"%s","failure":"%s","stage":"%s","at":"%s"}\\n' "$JOB" "$1" "$2" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT.tmp" && mv -f -- "$OUT.tmp" "$OUT"`,
+    `  printf '{"jobId":"%s","status":"%s","failure":"%s","stage":"%s","undo":"%s","at":"%s"}\\n' "$JOB" "$1" "$2" "$3" "$UNDO" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT.tmp" && mv -f -- "$OUT.tmp" "$OUT"`,
     '}',
     'relaunch() {',
     `  nohup ${job.relaunch.map(shQuote).join(' ')} >/dev/null 2>&1 &`,
     '}',
+    // Never moves into a folder that is back in the way: that would nest the
+    // data instead of restoring it. A move that cannot go back is reported.
+    'put_back() {',
+    '  if [ -e "$2" ] || [ ! -e "$1" ] || ! mv -- "$1" "$2"; then UNDO=failed; fi',
+    '}',
     'undo() {',
   ]
+  if (job.heldSettingsFile) {
+    lines.push(
+      `  if [ -n "$HELD" ]; then rm -f -- ${shQuote(job.heldSettingsFile)}; rmdir -- ${shQuote(dirnameOf(job.heldSettingsFile))} 2>/dev/null; fi`,
+    )
+  }
   for (let n = job.moves.length; n >= 1; n--) {
     const m = job.moves[n - 1]
-    lines.push(`  [ "$DONE" -ge ${n} ] && mv -- ${shQuote(m.to)} ${shQuote(m.from)}`)
+    lines.push(`  [ "$DONE" -ge ${n} ] && put_back ${shQuote(m.to)} ${shQuote(m.from)}`)
   }
   lines.push('  return 0', '}', SH_INSTALLERS)
 
@@ -132,6 +164,14 @@ export function buildShScript(job: ScriptJob): string {
     'done',
   )
 
+  if (job.verify) {
+    lines.push(
+      `if ! verify_file ${shQuote(job.verify.file)} ${shQuote(job.verify.sha512Hex)}; then`,
+      '  outcome failed checksum-mismatch verify; relaunch; exit 1',
+      'fi',
+    )
+  }
+
   job.moves.forEach((m, index) => {
     const n = index + 1
     lines.push(
@@ -142,6 +182,16 @@ export function buildShScript(job: ScriptJob): string {
     )
   })
 
+  if (job.heldSettingsFile) {
+    const file = shQuote(job.heldSettingsFile)
+    lines.push(
+      'HELD=1',
+      `if ! mkdir -p -- ${shQuote(dirnameOf(job.heldSettingsFile))} || ! printf '{"autoDownload":false}\\n' > ${file}; then`,
+      '  undo; outcome failed separate-data-failed settings; relaunch; exit 1',
+      'fi',
+    )
+  }
+
   if (job.kind === 'reattach' || !job.install) {
     lines.push('outcome ok "" ""', 'relaunch', 'exit 0')
   } else {
@@ -150,20 +200,33 @@ export function buildShScript(job: ScriptJob): string {
       '  undo; outcome failed install-failed install; relaunch; exit 1',
       'fi',
       'outcome ok "" ""',
-      'exit 0',
     )
+    if (job.launchAfter) lines.push(`nohup ${job.launchAfter.map(shQuote).join(' ')} >/dev/null 2>&1 &`)
+    lines.push('exit 0')
   }
   return `${lines.join('\n')}\n`
 }
 
+function dirnameOf(path: string): string {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return cut > 0 ? path.slice(0, cut) : path
+}
+
 export function buildPs1Script(job: ScriptJob): string {
   if (job.install && job.install.type !== 'command') throw new Error(`${job.install.type} is not a Windows install step`)
+  if (job.verify && !/^[0-9a-f]{128}$/.test(job.verify.sha512Hex)) throw new Error('invalid sha512')
   const moves = job.moves
     .map((m) => `  @{ From = ${psQuote(m.from)}; To = ${psQuote(m.to)} }`)
     .join(",\n")
   const [exe, ...args] = job.install?.type === 'command' ? job.install.argv : []
-  const [relaunchExe, ...relaunchArgs] = job.relaunch
   const argList = (values: string[]): string => (values.length ? `@(${values.map(psQuote).join(', ')})` : '@()')
+  const start = (argv: string[]): string => {
+    const [file, ...rest] = argv
+    return rest.length
+      ? `Start-Process -FilePath ${psQuote(file ?? '')} -ArgumentList ${argList(rest)}`
+      : `Start-Process -FilePath ${psQuote(file ?? '')}`
+  }
+  const held = job.heldSettingsFile
   return `# Navide version switch: runs once after the App has quit.
 $ErrorActionPreference = 'Stop'
 $Out = ${psQuote(job.outcomePath)}
@@ -172,57 +235,99 @@ $Moves = @(
 ${moves}
 )
 $Done = 0
+$UndoState = ''
+$Held = $false
+
+function Exit-Switch($Code) {
+  # Remove this script's own private temp dir on the way out.
+  try {
+    if ((Split-Path -Leaf $PSScriptRoot) -like 'navide-version-switch-*') { Remove-Item -LiteralPath $PSScriptRoot -Recurse -Force }
+  } catch { }
+  exit $Code
+}
 
 function Write-Outcome($Status, $Failure, $Stage) {
   $at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-  $json = '{"jobId":"' + $JobId + '","status":"' + $Status + '","failure":"' + $Failure + '","stage":"' + $Stage + '","at":"' + $at + '"}'
+  $json = '{"jobId":"' + $JobId + '","status":"' + $Status + '","failure":"' + $Failure + '","stage":"' + $Stage + '","undo":"' + $script:UndoState + '","at":"' + $at + '"}'
   [System.IO.File]::WriteAllText("$Out.tmp", $json)
   Move-Item -LiteralPath "$Out.tmp" -Destination $Out -Force
 }
 
 function Undo-Moves {
-  for ($n = $script:Done; $n -ge 1; $n--) {
+${
+  held
+    ? `  if ($script:Held) {
+    try { Remove-Item -LiteralPath ${psQuote(held)} -Force -ErrorAction SilentlyContinue } catch { }
+    try {
+      $dir = ${psQuote(dirnameOf(held))}
+      if ((Test-Path -LiteralPath $dir) -and -not (Get-ChildItem -LiteralPath $dir -Force)) { Remove-Item -LiteralPath $dir -Force }
+    } catch { }
+  }
+`
+    : ''
+}  for ($n = $script:Done; $n -ge 1; $n--) {
     $m = $Moves[$n - 1]
-    try { Move-Item -LiteralPath $m.To -Destination $m.From } catch { }
+    # Never move into a folder that is back in the way: that would nest the data.
+    if ((Test-Path -LiteralPath $m.From) -or -not (Test-Path -LiteralPath $m.To)) { $script:UndoState = 'failed'; continue }
+    try { Move-Item -LiteralPath $m.To -Destination $m.From } catch { $script:UndoState = 'failed' }
   }
 }
 
 function Start-Current {
-  $relaunchArgs = ${argList(relaunchArgs)}
-  if ($relaunchArgs.Count -gt 0) { Start-Process -FilePath ${psQuote(relaunchExe ?? '')} -ArgumentList $relaunchArgs }
-  else { Start-Process -FilePath ${psQuote(relaunchExe ?? '')} }
+  ${start(job.relaunch)}
 }
 
 $deadline = (Get-Date).AddSeconds(${job.waitSeconds})
 while (Get-Process -Id ${job.appPid} -ErrorAction SilentlyContinue) {
-  if ((Get-Date) -ge $deadline) { Write-Outcome 'failed' '${moveFailure(job)}' 'wait'; exit 1 }
+  if ((Get-Date) -ge $deadline) { Write-Outcome 'failed' '${moveFailure(job)}' 'wait'; Exit-Switch 1 }
   Start-Sleep -Milliseconds 200
 }
-
+${
+  job.verify
+    ? `
+$hash = ''
+try { $hash = (Get-FileHash -Algorithm SHA512 -LiteralPath ${psQuote(job.verify.file)}).Hash.ToLowerInvariant() } catch { }
+if ($hash -ne ${psQuote(job.verify.sha512Hex)}) { Write-Outcome 'failed' 'checksum-mismatch' 'verify'; Start-Current; Exit-Switch 1 }
+`
+    : ''
+}
 foreach ($m in $Moves) {
   try {
     if (Test-Path -LiteralPath $m.To) { throw "target exists: $($m.To)" }
     Move-Item -LiteralPath $m.From -Destination $m.To
     $Done++
   } catch {
-    Undo-Moves; Write-Outcome 'failed' 'separate-data-failed' 'move'; Start-Current; exit 1
+    Undo-Moves; Write-Outcome 'failed' 'separate-data-failed' 'move'; Start-Current; Exit-Switch 1
   }
+}
+${
+  held
+    ? `
+$Held = $true
+try {
+  New-Item -ItemType Directory -Force -Path ${psQuote(dirnameOf(held))} | Out-Null
+  [System.IO.File]::WriteAllText(${psQuote(held)}, '{"autoDownload":false}')
+} catch {
+  Undo-Moves; Write-Outcome 'failed' 'separate-data-failed' 'settings'; Start-Current; Exit-Switch 1
+}
+`
+    : ''
 }
 ${
   job.kind === 'reattach' || !job.install
     ? `Write-Outcome 'ok' '' ''
 Start-Current
-exit 0`
+Exit-Switch 0`
     : `try {
   $installArgs = ${argList(args)}
   if ($installArgs.Count -gt 0) { $p = Start-Process -FilePath ${psQuote(exe ?? '')} -ArgumentList $installArgs -Wait -PassThru }
   else { $p = Start-Process -FilePath ${psQuote(exe ?? '')} -Wait -PassThru }
   if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
 } catch {
-  Undo-Moves; Write-Outcome 'failed' 'install-failed' 'install'; Start-Current; exit 1
+  Undo-Moves; Write-Outcome 'failed' 'install-failed' 'install'; Start-Current; Exit-Switch 1
 }
 Write-Outcome 'ok' '' ''
-exit 0`
+${job.launchAfter ? `try { ${start(job.launchAfter)} } catch { }\n` : ''}Exit-Switch 0`
 }
 `
 }
@@ -238,6 +343,7 @@ export function parseScriptOutcome(text: string | null): ScriptOutcome | null {
     const outcome: ScriptOutcome = { jobId: doc.jobId, status: doc.status, at: doc.at }
     if (typeof doc.failure === 'string' && doc.failure) outcome.failure = doc.failure as VersionInstallFailure
     if (typeof doc.stage === 'string' && doc.stage) outcome.stage = doc.stage
+    if (doc.undo === 'failed') outcome.undo = 'failed'
     return outcome
   } catch {
     return null

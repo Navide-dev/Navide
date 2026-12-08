@@ -68,6 +68,26 @@ function network(replies: Record<string, Reply>): FetchStream & { calls: string[
 const PLENTY = (): number => 1024 ** 4
 
 describe('downloadVerifiedInstaller', () => {
+  it('stops reading as soon as a source sends more than the catalog size', async () => {
+    let chunksRead = 0
+    const endless = (async () => ({
+      status: 200,
+      contentLength: null,
+      body: (async function* () {
+        for (;;) {
+          chunksRead++
+          if (chunksRead > 10_000) throw new Error('kept reading')
+          yield PAYLOAD.subarray(0, 8192)
+        }
+      })(),
+    })) as unknown as FetchStream
+    const result = await downloadVerifiedInstaller({ version: VERSION, asset: asset(), destDir: root, fetchStream: endless, freeBytes: PLENTY })
+    expect(result).toMatchObject({ ok: false, failure: 'checksum-mismatch' })
+    // Both sources are tried; each stops one chunk past the size.
+    expect(chunksRead).toBeLessThanOrEqual(2 * (Math.ceil(PAYLOAD.length / 8192) + 1))
+    expect(readdirSync(root)).toEqual([])
+  })
+
   it('downloads from the download site, checks sha512 and reports progress', async () => {
     const net = network({ [catalogSiteUrl(VERSION, FILE)]: PAYLOAD })
     const progress: number[] = []
@@ -264,6 +284,25 @@ describe('loadReleaseCatalog', () => {
       cachePath: join(root, 'c.json'),
     })
     expect(result).toMatchObject({ ok: true, source: 'site' })
+    expect(fetchText.calls).toEqual([])
+  })
+
+  it('never caches a list read from NAVIDE_RELEASE_CATALOG_URL', async () => {
+    const local = join(root, 'test-catalog.json')
+    writeFileSync(local, catalogJson())
+    const cachePath = join(root, 'c.json')
+    await loadReleaseCatalog({ env: { NAVIDE_RELEASE_CATALOG_URL: `file://${local}` }, fetchText: texts({}), cachePath })
+    expect(existsSync(cachePath)).toBe(false)
+  })
+
+  it('accepts only https and file in NAVIDE_RELEASE_CATALOG_URL', async () => {
+    const fetchText = texts({ 'http://example.test/catalog.json': catalogJson() })
+    const result = await loadReleaseCatalog({
+      env: { NAVIDE_RELEASE_CATALOG_URL: 'http://example.test/catalog.json' },
+      fetchText,
+      cachePath: join(root, 'c.json'),
+    })
+    expect(result.ok).toBe(false)
     expect(fetchText.calls).toEqual([])
   })
 

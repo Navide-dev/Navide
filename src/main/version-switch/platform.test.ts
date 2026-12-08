@@ -70,7 +70,10 @@ describe('writeAndLaunchScript', () => {
     moves: [{ from: 'C:\\Users\\使用者\\a', to: 'C:\\Users\\使用者\\a-kept' }],
     outcomePath: 'C:\\o.json',
     waitSeconds: 5,
-    install: { type: 'command', argv: ['C:\\i.exe', '--updated', '/S', '--force-run'] },
+    install: { type: 'command', argv: ['C:\\i.exe', '--updated', '/S'] },
+    verify: null,
+    heldSettingsFile: null,
+    launchAfter: ['C:\\Navide.exe'],
     relaunch: ['C:\\Navide.exe'],
   }
 

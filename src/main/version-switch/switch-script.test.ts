@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -57,6 +58,9 @@ function job(overrides: Partial<ScriptJob>): ScriptJob {
     outcomePath: join(root, 'outcome.json'),
     waitSeconds: 10,
     install: { type: 'command', argv: touchCommand(join(root, 'installed')) },
+    verify: null,
+    heldSettingsFile: null,
+    launchAfter: touchCommand(join(root, 'launched')),
     relaunch: touchCommand(join(root, 'relaunched')),
     ...overrides,
   }
@@ -67,7 +71,7 @@ function job(overrides: Partial<ScriptJob>): ScriptJob {
  * fake App: a blocked loop leaves it a zombie that still answers `kill -0`.
  */
 function run(j: ScriptJob): Promise<number> {
-  const dir = join(root, 'script')
+  const dir = join(root, 'navide-version-switch-test')
   mkdirSync(dir, { recursive: true })
   let child: ChildProcess
   if (WINDOWS) {
@@ -98,9 +102,18 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'version-switch-script-'))
 })
 
-afterEach(() => {
+afterEach(async () => {
   for (const child of children.splice(0)) if (child.exitCode === null) child.kill()
-  rmSync(root, { recursive: true, force: true })
+  // A started App (a detached touch here) may still be writing.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rmSync(root, { recursive: true, force: true })
+      return
+    } catch (error) {
+      if (attempt >= 20) throw error
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  }
 })
 
 describe('quoting', () => {
@@ -128,6 +141,7 @@ describe('post-quit switch script', { timeout: 30_000 }, () => {
     expect(readFileSync(join(`${t.dataDir}-kept-S1`, 'navide.db'), 'utf-8')).toBe('main-db')
     expect(existsSync(join(root, 'installed'))).toBe(true)
     expect(outcome()).toMatchObject({ jobId: 'job-1', status: 'ok' })
+    expect(await eventually(join(root, 'launched'))).toBe(true)
     expect(existsSync(join(root, 'relaunched'))).toBe(false)
   })
 
@@ -189,6 +203,60 @@ describe('post-quit switch script', { timeout: 30_000 }, () => {
     expect(readFileSync(join(t.dataDir, 'navide.db'), 'utf-8')).toBe('main-db')
     expect(outcome()).toMatchObject({ status: 'ok' })
     expect(await eventually(join(root, 'relaunched'))).toBe(true)
+  })
+
+  it('writes "notify only" into the fresh settings of a red version before installing', async () => {
+    const t = targets()
+    const held = join(t.dataDir, 'updater-settings.json')
+    expect(await run(job({ moves: planSeparation(t, 'S1'), heldSettingsFile: held }))).toBe(0)
+    expect(JSON.parse(readFileSync(held, 'utf-8'))).toEqual({ autoDownload: false })
+    // The original settings went aside untouched with the rest of the data.
+    expect(existsSync(join(`${t.dataDir}-kept-S1`, 'navide.db'))).toBe(true)
+  })
+
+  it('writes the outcome before it starts the installed version', async () => {
+    const seen = join(root, 'seen.json')
+    const copy = WINDOWS
+      ? ['powershell.exe', '-NoProfile', '-Command', `Copy-Item -LiteralPath '${join(root, 'outcome.json')}' -Destination '${seen}'`]
+      : ['/bin/sh', '-c', `cp '${join(root, 'outcome.json')}' '${seen}'`]
+    expect(await run(job({ launchAfter: copy }))).toBe(0)
+    expect(await eventually(seen)).toBe(true)
+    expect(parseScriptOutcome(readFileSync(seen, 'utf-8'))).toMatchObject({ status: 'ok' })
+  })
+
+  it('checks the installer against its sha512 before touching anything', async () => {
+    const t = targets()
+    const installer = join(root, 'installer.bin')
+    writeFileSync(installer, 'payload')
+    const moves = planSeparation(t, 'S1')
+    expect(await run(job({ moves, verify: { file: installer, sha512Hex: '0'.repeat(128) } }))).toBe(1)
+    expect(existsSync(join(t.dataDir, 'navide.db'))).toBe(true)
+    expect(existsSync(join(root, 'installed'))).toBe(false)
+    expect(outcome()).toMatchObject({ status: 'failed', failure: 'checksum-mismatch', stage: 'verify' })
+    expect(await eventually(join(root, 'relaunched'))).toBe(true)
+
+    const good = createHash('sha512').update('payload').digest('hex')
+    expect(await run(job({ moves, verify: { file: installer, sha512Hex: good } }))).toBe(0)
+  })
+
+  it('says so, and never nests folders, when putting the data back fails', async () => {
+    const t = targets()
+    const moves = planSeparation(t, 'S1')
+    // The failing installer leaves a folder where the data dir has to go back.
+    const recreate = WINDOWS
+      ? ['powershell.exe', '-NoProfile', '-Command', `New-Item -ItemType Directory -Force -Path ${psQuote(join(t.dataDir, 'x'))} | Out-Null; exit 3`]
+      : ['/bin/sh', '-c', `mkdir -p ${shQuote(join(t.dataDir, 'x'))}; exit 3`]
+    expect(await run(job({ moves, install: { type: 'command', argv: recreate } }))).toBe(1)
+    expect(outcome()).toMatchObject({ status: 'failed', failure: 'install-failed', undo: 'failed' })
+    expect(readFileSync(join(`${t.dataDir}-kept-S1`, 'navide.db'), 'utf-8')).toBe('main-db')
+    expect(existsSync(join(t.dataDir, `Agent-Team it's ’ $HOME \`x\`-kept-S1`))).toBe(false)
+    // The moves that could go back did.
+    expect(existsSync(join(t.cliProfilesDir, 'claude', 'acc1', 'oauth-account.json'))).toBe(true)
+  })
+
+  it('removes its own temp folder when it is done', async () => {
+    expect(await run(job({}))).toBe(0)
+    expect(existsSync(join(root, 'navide-version-switch-test'))).toBe(false)
   })
 
   it.runIf(process.platform === 'darwin')('refuses an unsigned macOS app and leaves the installed one alone', async () => {
