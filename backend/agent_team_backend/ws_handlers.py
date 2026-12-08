@@ -2643,6 +2643,11 @@ def _profile_account_view() -> dict:
                     rows[sid] = app.credential_vault.identity(agent_key, sid)
             account_dirs[agent_key] = dirs
         identities[agent_key] = rows
+        for p in doc["profiles"]:
+            # A newly added account takes the email it signed in with as its name.
+            email = (rows.get(p["id"]) or {}).get("email") if p.get("nameFromEmail") else None
+            if p.get("agentKey") == agent_key and isinstance(email, str) and email:
+                app.cli_profiles_store.adopt_email_name(p["id"], email)
         dupes = {
             sid: {"email": labels[key], "slotIds": ids}
             for key, ids in groups.items()
@@ -2880,8 +2885,9 @@ async def _send_profiles_changed(
 async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
 
-    doc = app.cli_profiles_store.list()
     view = await asyncio.to_thread(_profile_account_view)
+    # Read after the view: it may have named a new account after its email.
+    doc = app.cli_profiles_store.list()
     await session.send_json(
         make_response(
             msg_id,

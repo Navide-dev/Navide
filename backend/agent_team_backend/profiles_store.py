@@ -370,6 +370,11 @@ class CliProfilesStore:
             }
             if scope:
                 profile["scope"] = scope
+            if _AUTO_NAME_RE.match(clean_name):
+                # Named after the email it signs in with, once that is known
+                # (adopt_email_name). Only accounts added from here on: an
+                # existing "Account N" keeps its name.
+                profile["nameFromEmail"] = True
             doc["profiles"].append(profile)
             self._write(doc)
             return profile
@@ -428,9 +433,31 @@ class CliProfilesStore:
                             doc["profiles"], str(p.get("agentKey") or ""), profile_id
                         )
                         p.pop("nameIsCustom", None)
+                    p.pop("nameFromEmail", None)
                     self._write(doc)
                     return p
             raise KeyError(f"profile not found: {profile_id}")
+
+    def adopt_email_name(self, profile_id: str, email: str) -> bool:
+        """Name a newly added account after the email it signed in with, once:
+        only a row ``create`` marked (``nameFromEmail``) and the user has not
+        renamed. An email too long for a name leaves "Account N". True when
+        the name changed."""
+        try:
+            clean = _clean_name(email)
+        except ValueError:
+            clean = ""
+        with self._lock:
+            doc = self._read()
+            for p in doc["profiles"]:
+                if p.get("id") != profile_id or not p.get("nameFromEmail"):
+                    continue
+                p.pop("nameFromEmail", None)
+                if clean and not p.get("nameIsCustom"):
+                    p["name"] = clean
+                self._write(doc)
+                return bool(clean) and p["name"] == clean
+        return False
 
     def set_default_name(self, agent_key: str, name: str) -> dict[str, str]:
         """Alias the built-in Default slot of ``agent_key``; a blank name
