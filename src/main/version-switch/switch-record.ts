@@ -20,6 +20,14 @@ export interface SwitchRecord {
     moves: MovePlanItem[]
   }
   lastSwitchFailure?: SwitchFailureRecord
+  /** Automatic download was turned off for the switch; restored on return. */
+  autoDownloadHold?: {
+    /** The user's own setting before the first switch. */
+    original: boolean
+    /** The version chosen; the hold stays while it is the one running. */
+    targetVersion: string
+    at: string
+  }
 }
 
 export function switchRecordPathFor(dataDir: string): string {
@@ -54,6 +62,10 @@ export function readSwitchRecord(path: string): SwitchRecord {
   const failure = doc.lastSwitchFailure as SwitchFailureRecord | undefined
   if (failure && typeof failure.version === 'string' && typeof failure.failure === 'string' && typeof failure.at === 'string') {
     record.lastSwitchFailure = { version: failure.version, failure: failure.failure, at: failure.at }
+  }
+  const hold = doc.autoDownloadHold as SwitchRecord['autoDownloadHold'] | undefined
+  if (hold && typeof hold.original === 'boolean' && typeof hold.targetVersion === 'string' && typeof hold.at === 'string') {
+    record.autoDownloadHold = { original: hold.original, targetVersion: hold.targetVersion, at: hold.at }
   }
   return record
 }
