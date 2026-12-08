@@ -10,10 +10,11 @@ import {
 const SHA = 'A'.repeat(86) + '=='
 
 function asset(fileName: string, install = 'auto') {
+  const version = /^Navide-(\d+\.\d+\.\d+)-/.exec(fileName)?.[1] ?? '0.2.54'
   return {
     fileName,
-    url: `https://dl.navide.dev/releases/v0.2.54/${fileName}`,
-    githubUrl: `https://github.com/Navide-dev/Navide/releases/download/v0.2.54/${fileName}`,
+    url: `https://dl.navide.dev/releases/v${version}/${fileName}`,
+    githubUrl: `https://github.com/Navide-dev/Navide/releases/download/v${version}/${fileName}`,
     sha512: SHA,
     size: 1234,
     install,
@@ -76,10 +77,16 @@ describe('parseReleaseCatalog', () => {
     expect(result.warnings).toHaveLength(3)
   })
 
-  it('refuses asset URLs that are not https or point at another file', () => {
-    const httpUrl = { ...asset('Navide-0.2.54-arm64.zip'), url: 'http://dl.navide.dev/releases/v0.2.54/Navide-0.2.54-arm64.zip' }
-    const otherFile = { ...asset('Navide-0.2.54-arm64.zip'), githubUrl: 'https://github.com/x/y/evil.zip' }
-    for (const bad of [httpUrl, otherFile]) {
+  it('refuses asset URLs outside the two official download locations', () => {
+    const good = asset('Navide-0.2.54-arm64.zip')
+    const bads = [
+      { ...good, url: good.url.replace('https:', 'http:') },
+      { ...good, url: good.url.replace('dl.navide.dev', 'dl.navide.dev.evil.example') },
+      { ...good, url: good.url.replace('v0.2.54', 'v0.2.53') },
+      { ...good, githubUrl: 'https://github.com/someone/Navide/releases/download/v0.2.54/Navide-0.2.54-arm64.zip' },
+      { ...good, githubUrl: good.githubUrl.replace('Navide-0.2.54-arm64.zip', '..%2Fevil%2FNavide-0.2.54-arm64.zip') },
+    ]
+    for (const bad of bads) {
       const result = parseReleaseCatalog(catalog([release('0.2.54', { assets: { 'mac-arm64': bad } })]))
       expect(result.ok && result.catalog.releases[0].assets).toEqual({})
     }
