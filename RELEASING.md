@@ -99,6 +99,15 @@ stall (#102). Walk this list before `./release.sh`; nothing here is automated.
    with the user's go-ahead. To see what is live,
    `curl -s https://server.navide.dev/registry/api/extensions/navide/<name>`
    and read `latest_version` and `latest_targets`.
+8. **Version catalog boundaries** — the App's "install another version" list
+   grades every older version green, yellow or red from
+   `scripts/release-catalog-boundaries.json`. Decide whether this release
+   changes data compatibility: database schema or migrations, encryption,
+   settings format, account sign-in, schedule state. If it does, add a rule
+   below this version (what an older version would get wrong after going back,
+   and its grade and impact codes from `src/shared/releaseCatalog.ts`), and
+   list the change under the release report's risks. A release that changes
+   none of these adds nothing.
 
 ### After the tag push
 
@@ -121,6 +130,23 @@ scripts/verify-release-mirror.sh vX.Y.Z
 which checks every asset's sha256 against GitHub's own `digest` and confirms
 `releases/latest/` now names the new version (it reads the published
 release, so run it after the publish job, not before).
+
+Then check the version catalog the mirror job published. Its newest entry must
+be the new version, its installer URLs and sha512 must match the latest*.yml,
+and any older version whose grade changed must show the new grade. Rebuilding
+it from GitHub and comparing covers all three (the new version's publish time
+is left out: the mirror job built the catalog while the release was a draft):
+
+```bash
+node --experimental-strip-types scripts/build-release-catalog.mjs --tag vX.Y.Z --out expected.json
+curl -fsSL https://dl.navide.dev/releases/latest/release-catalog.json -o published.json
+diff <(jq 'del(.generatedAt, .releases[0].publishedAt)' expected.json) \
+     <(jq 'del(.generatedAt, .releases[0].publishedAt)' published.json)
+```
+
+A warning on the mirror job's *Warn when release-catalog.json was not
+published* step means the App still offers the previous release's list; re-run
+the mirror by hand (below) once the cause is fixed.
 
 **If a job fails**, nothing reaches users: a platform or mirror failure skips
 `publish-release`, and the release stays a draft (visible only to maintainers
@@ -238,6 +264,19 @@ the `navide.dev` zone).
   release so `releases/latest/` keeps pointing at the newest one.
 - **Verify**: `scripts/verify-release-mirror.sh vX.Y.Z` (add `--no-latest` for
   a backfilled older release).
+- **Version catalog**: the mirror job also publishes `release-catalog.json`
+  (`scripts/build-release-catalog.mjs`) to `releases/<tag>/` and
+  `releases/latest/`, and attaches it to the Latest GitHub release as the
+  App's fallback. When an older version turns out to have a compatibility
+  problem, do not wait for a release: add the rule to
+  `scripts/release-catalog-boundaries.json` on `main`, re-run the mirror for
+  the current Latest tag (`gh workflow run mirror.yml --ref main -f
+  tag=<Latest tag> -f refresh_latest=true`; the installers are copied again
+  unchanged), and note it in the next release report.
+- **Releases before the mirror** (v0.1.40 – v0.2.1, macOS only) cannot go
+  through `mirror.yml`, which needs all three latest*.yml.
+  `scripts/backfill-release-mirror.sh` copies them the same way; it is a dry
+  run unless given `--execute`, and uploading needs the user's go-ahead.
 - **Cost**: ~1.2 GB of S3 per release; CloudFront traffic has stayed inside the
   free tier. Nothing expires; old releases stay downloadable from the mirror
   as they do from GitHub.
