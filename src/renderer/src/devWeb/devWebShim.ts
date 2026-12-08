@@ -10,6 +10,7 @@
 // exists and this does nothing.
 
 import { MARKETPLACE_FIXTURES } from './marketplaceFixtures'
+import { createVersionsFixture, versionsScenarioOf, type VersionsScenario } from './versionsFixtures'
 
 type PlatformId = 'darwin' | 'win32' | 'linux'
 
@@ -18,6 +19,8 @@ export interface DevWebBridgeDeps {
   /** Called with the dotted name of each unsupported call. */
   notify(name: string): void
   platform: PlatformId
+  /** Sample data for Install another version (?navide_dev_web_versions=…); none leaves it unsupported. */
+  versionsScenario?: VersionsScenario | null
 }
 
 const PREFIX = '/__navide_dev_web/'
@@ -108,6 +111,7 @@ export function createDevWebBridge(deps: DevWebBridgeDeps): unknown {
       return typeof answer?.proof === 'string' ? answer.proof : null
     },
   }
+  if (deps.versionsScenario) implemented.versions = createVersionsFixture(deps.versionsScenario)
 
   // A callable proxy per dotted path, so both `agentTeam.fn()` and
   // `agentTeam.ns.fn()` land here without listing the bridge's ~150 members.
@@ -170,6 +174,7 @@ function install(): void {
 
   const bridge = createDevWebBridge({
     platform: detectPlatform(),
+    versionsScenario: versionsScenarioOf(location.search),
     fetchJson: async (url, init) => {
       const res = await fetch(url, { credentials: 'same-origin', ...init })
       if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
