@@ -866,6 +866,23 @@
         "continue": "続ける",
         "continued": "続行済み"
       }
+    },
+    "routing": {
+      "source-global": "設定元：全体の設定",
+      "source-project": "設定元：このプロジェクトの設定",
+      "source-command": "設定元：今回の指示",
+      "pick": "リストの {rank} 番目",
+      "reason": {
+        "no-cli": "インストールされていません",
+        "no-quota": "使用量の上限に達しました",
+        "unknown-account": "アカウントが見つかりません",
+        "account-of-another-cli": "別の CLI のアカウントです",
+        "agents-not-allowed": "この API キーはエージェントに開放されていません",
+        "signed-out": "ログインしていません",
+        "login-pending": "ログインが完了していません",
+        "other": "現在は使えません"
+      },
+      "backup-toast": "「{pane}」（{category}）は {skipped} が使えないため、予備の {cli} で開きました"
     }
   },
   "action": {

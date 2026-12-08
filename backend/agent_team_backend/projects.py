@@ -142,6 +142,7 @@ class PaneRecord:
     report_cross: bool = False      # report_to is a parent in ANOTHER project (cli_open_agent with workspace_path); set only by that spawn, never inferred from the name
     remote: dict[str, Any] = field(default_factory=dict)  # remote container target {host, container, network} (remote_devcontainer.parse_remote), or an SSH Remote spec {kind: "ssh", ...} (remote_ssh.record_spec); {} = a local pane, which is every record written before this field existed
     last_live_launch: str = ""      # launch id (launch_id.py) the pane's CLI last spawned in; cleared by an idle reclaim. "" = no live CLI known, which is every record written before this field existed. Read by the 'auto' resume scope.
+    routing: dict[str, Any] | None = None  # cli_open_agent(category=...)'s pick (taskRouting.ts TaskRouting), for the pane's header badge; None = not opened by a category, which is every record written before this field existed (omitted from to_dict)
 
 
 @dataclass
@@ -318,6 +319,8 @@ class Project:
             for key in ("surface", "window_kind"):
                 if not pane[key]:
                     del pane[key]
+            if pane["routing"] is None:
+                del pane["routing"]
         return d
 
     @classmethod
@@ -1006,6 +1009,7 @@ class ProjectStore:
         launch_id: str = "",
         opened_by: str = "",
         remote: dict[str, Any] | None = None,
+        routing: dict[str, Any] | None = None,
     ) -> Project:
         with self._save_lock:
             project = self.load_or_create(workspace_path)
@@ -1074,6 +1078,9 @@ class ProjectStore:
             # (validated by the caller); a local spawn leaves the record exactly
             # as before.
             if remote: pane.remote = dict(remote)
+            # Only a cli_open_agent(category=...) spawn passes this; a restore or
+            # rebuild re-spawn omits it and keeps the badge already recorded.
+            if routing: pane.routing = dict(routing)
             # A rebuild hop owns its session: retire any OTHER spawned manual
             # record sharing it (legacy duplicate accumulation) so restore cannot
             # resurrect a ghost pane. Gated on previous_pane_id for the same

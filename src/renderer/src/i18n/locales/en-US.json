@@ -866,6 +866,23 @@
         "continue": "Continue",
         "continued": "Continued"
       }
+    },
+    "routing": {
+      "source-global": "From: global settings",
+      "source-project": "From: this project's settings",
+      "source-command": "From: this request",
+      "pick": "Pick {rank} on the list",
+      "reason": {
+        "no-cli": "Not installed",
+        "no-quota": "Out of quota",
+        "unknown-account": "Account not found",
+        "account-of-another-cli": "Account belongs to another CLI",
+        "agents-not-allowed": "This API key isn't open to agents",
+        "signed-out": "Not signed in",
+        "login-pending": "Sign-in not finished",
+        "other": "Can't be used right now"
+      },
+      "backup-toast": "“{pane}” ({category}) opened on the backup {cli} because {skipped} can't be used right now"
     }
   },
   "action": {

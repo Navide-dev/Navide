@@ -866,6 +866,23 @@
         "continue": "계속",
         "continued": "계속함"
       }
+    },
+    "routing": {
+      "source-global": "출처: 전체 설정",
+      "source-project": "출처: 이 프로젝트의 설정",
+      "source-command": "출처: 이번 요청",
+      "pick": "목록의 {rank}순위",
+      "reason": {
+        "no-cli": "설치되지 않음",
+        "no-quota": "사용량 소진",
+        "unknown-account": "계정을 찾을 수 없음",
+        "account-of-another-cli": "다른 CLI의 계정",
+        "agents-not-allowed": "이 API 키는 에이전트에 열려 있지 않음",
+        "signed-out": "로그인하지 않음",
+        "login-pending": "로그인이 끝나지 않음",
+        "other": "지금은 사용할 수 없음"
+      },
+      "backup-toast": "“{pane}”({category})은(는) {skipped}을(를) 지금 사용할 수 없어 예비 {cli}(으)로 열었어요"
     }
   },
   "action": {

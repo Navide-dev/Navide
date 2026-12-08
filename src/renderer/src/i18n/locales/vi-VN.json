@@ -866,6 +866,23 @@
         "continue": "Tiếp tục",
         "continued": "Đã tiếp tục"
       }
+    },
+    "routing": {
+      "source-global": "Nguồn: cài đặt chung",
+      "source-project": "Nguồn: cài đặt của dự án này",
+      "source-command": "Nguồn: yêu cầu lần này",
+      "pick": "Lựa chọn thứ {rank} trong danh sách",
+      "reason": {
+        "no-cli": "Chưa cài đặt",
+        "no-quota": "Đã hết hạn mức",
+        "unknown-account": "Không tìm thấy tài khoản",
+        "account-of-another-cli": "Tài khoản thuộc CLI khác",
+        "agents-not-allowed": "Khóa API này không mở cho agent",
+        "signed-out": "Chưa đăng nhập",
+        "login-pending": "Chưa đăng nhập xong",
+        "other": "Hiện không dùng được"
+      },
+      "backup-toast": "“{pane}” ({category}) đã mở bằng {cli} dự phòng vì {skipped} hiện không dùng được"
     }
   },
   "action": {

@@ -1294,6 +1294,31 @@ _TERMINAL_NO_PROMPT_CHECK = (
 )
 
 
+#: The routing a category spawn resolved, carried into its agent_spawn.request
+#: so the window can label the pane (set only around that one inner call).
+_spawn_routing: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "cli_open_agent_spawn_routing", default=None,
+)
+
+
+async def _notify_routing_fallback(answer: dict[str, Any], routing: dict[str, Any], workspace: str,
+                                   caller_pane: str) -> None:
+    """A category pane opened on a backup pick: tell the chats bound to it,
+    its workspace or its opener which CLI it used and why."""
+    from agent_team_backend.channels import get_manager
+
+    manager = get_manager()
+    if manager is None:
+        return
+    try:
+        await manager.notify_routing_fallback(
+            str(answer.get("name") or ""), str(answer.get("pane_id") or ""), workspace, caller_pane,
+            category=routing["category"], used=routing["agent"], skipped=routing["skipped"],
+        )
+    except Exception as err:  # noqa: BLE001 — the pane is open; a chat notice is best effort
+        _log.warning("task routing fallback notice failed: %s", err)
+
+
 async def _open_agent_by_category(category: str, caller: Any, **args: Any) -> dict[str, Any]:
     """cli_open_agent with `category`: resolve the task routing table for the
     pane's workspace, then open on the chosen pick (see cli_open_agent)."""
@@ -1332,9 +1357,18 @@ async def _open_agent_by_category(category: str, caller: Any, **args: Any) -> di
             "error_code": "unknown-category",
             "categories": known,
         }
-    answer = await cli_open_agent(**{**args, **pick, "category": ""})
-    if answer.get("ok") and resolved["matched"]:
-        answer["routing"] = {k: resolved[k] for k in ("category", "layer", "rank", "skipped", "overridden")}
+    routing = None
+    if resolved["matched"]:
+        routing = {k: resolved[k] for k in ("category", "layer", "rank", "skipped", "overridden")}
+    token = _spawn_routing.set({**routing, "agent": pick["agent"]} if routing else None)
+    try:
+        answer = await cli_open_agent(**{**args, **pick, "category": ""})
+    finally:
+        _spawn_routing.reset(token)
+    if answer.get("ok") and routing is not None:
+        answer["routing"] = routing
+        if routing["skipped"]:
+            await _notify_routing_fallback(answer, {**routing, "agent": pick["agent"]}, workspace, caller_pane)
     return answer
 
 
@@ -1813,6 +1847,8 @@ async def cli_open_agent(
         # login: the payload is then exactly what it was before `account`.
         if account_choice.pin:
             spawn_payload["profile_id"] = account_choice.pin
+        if _spawn_routing.get():
+            spawn_payload["routing"] = _spawn_routing.get()
         # The window turns this into the vendor's own resume command; absent
         # means a fresh conversation, which is what every older build does with
         # a key it does not know.

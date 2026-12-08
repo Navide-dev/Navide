@@ -866,6 +866,23 @@
         "continue": "继续",
         "continued": "已继续"
       }
+    },
+    "routing": {
+      "source-global": "来源：全局设置",
+      "source-project": "来源：这个项目的设置",
+      "source-command": "来源：这次的指令",
+      "pick": "第 {rank} 顺位",
+      "reason": {
+        "no-cli": "没有安装这个 CLI",
+        "no-quota": "额度用完",
+        "unknown-account": "找不到这个账号",
+        "account-of-another-cli": "账号属于其他 CLI",
+        "agents-not-allowed": "这个 API 密钥没开放给 agent 使用",
+        "signed-out": "没有登录",
+        "login-pending": "登录还没完成",
+        "other": "目前不能用"
+      },
+      "backup-toast": "窗格“{pane}”（{category}）改用备用的 {cli}，因为 {skipped} 目前不能用"
     }
   },
   "action": {

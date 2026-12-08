@@ -866,6 +866,23 @@
         "continue": "Continuar",
         "continued": "Continuado"
       }
+    },
+    "routing": {
+      "source-global": "Origem: configurações globais",
+      "source-project": "Origem: configurações deste projeto",
+      "source-command": "Origem: este pedido",
+      "pick": "Opção {rank} da lista",
+      "reason": {
+        "no-cli": "Não instalado",
+        "no-quota": "Cota esgotada",
+        "unknown-account": "Conta não encontrada",
+        "account-of-another-cli": "A conta é de outra CLI",
+        "agents-not-allowed": "Esta chave de API não está liberada para agentes",
+        "signed-out": "Sem login",
+        "login-pending": "Login não concluído",
+        "other": "Indisponível no momento"
+      },
+      "backup-toast": "“{pane}” ({category}) abriu no {cli} reserva porque {skipped} está indisponível no momento"
     }
   },
   "action": {

@@ -866,6 +866,23 @@
         "continue": "Weiter",
         "continued": "Weitergeführt"
       }
+    },
+    "routing": {
+      "source-global": "Quelle: globale Einstellungen",
+      "source-project": "Quelle: Einstellungen dieses Projekts",
+      "source-command": "Quelle: diese Anfrage",
+      "pick": "Platz {rank} der Liste",
+      "reason": {
+        "no-cli": "Nicht installiert",
+        "no-quota": "Kontingent aufgebraucht",
+        "unknown-account": "Konto nicht gefunden",
+        "account-of-another-cli": "Konto gehört zu einer anderen CLI",
+        "agents-not-allowed": "Dieser API-Schlüssel ist nicht für Agents freigegeben",
+        "signed-out": "Nicht angemeldet",
+        "login-pending": "Anmeldung nicht abgeschlossen",
+        "other": "Derzeit nicht nutzbar"
+      },
+      "backup-toast": "„{pane}“ ({category}) wurde mit der Ersatz-CLI {cli} geöffnet, weil {skipped} derzeit nicht nutzbar ist"
     }
   },
   "action": {

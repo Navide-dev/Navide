@@ -4,6 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import type { Ref } from 'vue'
 import TerminalPane from '../TerminalPane.vue'
 import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
+import { i18n } from '@navide/plugin-ui/foundation'
 
 // The narrow CLI header folds its controls behind "…", which opens them as a
 // floating menu (Teleported to body) so the header stays one row. Container
@@ -32,7 +33,7 @@ vi.mock('@navide/terminal', async (importOriginal) => {
   }
 })
 
-function mountPane(props: Record<string, unknown>): VueWrapper {
+function mountPane(props: Record<string, unknown>, plugins: unknown[] = []): VueWrapper {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return mount(TerminalPane as any, {
     attachTo: document.body,
@@ -43,7 +44,8 @@ function mountPane(props: Record<string, unknown>): VueWrapper {
       cliProfiles: {},
       ...props,
     },
-    global: { mocks: { $t: (key: string) => key } }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    global: { mocks: { $t: (key: string) => key }, plugins: plugins as any[] }
   })
 }
 
@@ -119,6 +121,34 @@ describe('TerminalPane – header "…" menu', () => {
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     await wrapper.vm.$nextTick()
     expect(menu()).toBeNull()
+  })
+
+  it('names the routing chip in the "…" tip once it drops its CLI or leaves the row, never the pane name', async () => {
+    const routing = { category: 'Write code', layer: 'global', rank: 2, skipped: [], overridden: [], agent: 'goose' }
+    wrapper = mountPane({ agentKey: 'goose', routing }, [i18n])  // the chip translates its tooltip
+    const more = wrapper.get('[data-testid="header-more-badges"]')
+    const row = more.element.parentElement!
+    const chip = wrapper.get('[data-testid="routing-pane-chip"]').element as HTMLElement
+    const cliPart = chip.querySelector('.routing-chip-cli') as HTMLElement
+    const shown = [{ top: 0, left: 0, right: 10, bottom: 10 }] as unknown as DOMRectList
+    // Everything in the row is laid out and fits; only what a test hides is not.
+    row.getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 500 }) as DOMRect
+    for (const el of [...row.querySelectorAll<HTMLElement>('*')]) el.getClientRects = () => shown
+    const tip = () => (wrapper.vm as unknown as { hiddenBadgeText: string }).hiddenBadgeText
+
+    await more.trigger('mouseenter')
+    expect(tip()).toBe('')
+
+    // Category only: the CLI part is not displayed.
+    cliPart.getClientRects = () => [] as unknown as DOMRectList
+    await more.trigger('mouseenter')
+    expect(tip()).toBe('Write code → Goose (AAIF)')
+
+    // Out of the row entirely.
+    chip.getClientRects = () => [] as unknown as DOMRectList
+    await more.trigger('mouseenter')
+    expect(tip()).toBe('Write code → Goose (AAIF)')
+    expect(tip()).not.toContain('Claude')
   })
 
   it('is absent when there is nothing to fold', () => {
