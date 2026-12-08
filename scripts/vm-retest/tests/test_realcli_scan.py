@@ -64,5 +64,47 @@ class Scan(unittest.TestCase):
         self.assertFalse(gone); self.assertEqual(len(hits), 1)
 
 
+class Reach(unittest.TestCase):
+    def test_refused_fake_key_passes(self):
+        self.assertEqual(S.reach_verdict("API Error: 401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\"")[0], "PASS")
+        self.assertEqual(S.reach_verdict("Invalid API key · Fix external API key")[0], "PASS")
+
+    def test_sign_in_screen_or_key_prompt_fails(self):
+        self.assertEqual(S.reach_verdict("Select login method:\n1. Claude account")[0], "FAIL")
+        st, d = S.reach_verdict("Detected a custom API key in your environment ... 401")
+        self.assertEqual(st, "FAIL"); self.assertTrue(d["env_key_prompt"])
+
+    def test_nothing_in_log_fails(self):
+        self.assertEqual(S.reach_verdict("> Reply with the word ok.")[0], "FAIL")
+
+
+class Precedence(unittest.TestCase):
+    def setUp(self):
+        self.k, self.d = S.digest(S.make_canary("claude")), S.digest(S.make_canary("claude"))
+
+    def rows(self, *hs, field="x_api_key"):
+        return [{"path": "/v1/messages", field: h} for h in hs]
+
+    def test_env_key_reaching_the_api_is_a_bug(self):
+        self.assertEqual(S.precedence_verdict("key", self.rows(self.d), self.k, self.d, False), ("FAIL", "env-wins"))
+        self.assertEqual(S.precedence_verdict("key", self.rows(self.k, self.d), self.k, self.d, False), ("FAIL", "env-wins"))
+        self.assertEqual(S.precedence_verdict("token", self.rows(self.d, field="bearer"), self.k, self.d, False), ("FAIL", "env-wins"))
+
+    def test_account_key_wins(self):
+        self.assertEqual(S.precedence_verdict("key", self.rows(self.k), self.k, self.d, False), ("PASS", "helper-wins"))
+        self.assertEqual(S.precedence_verdict("token", self.rows(self.k), self.k, self.d, False), ("PASS", "helper-wins"))
+
+    def test_key_prompt_without_request_fails(self):
+        self.assertEqual(S.precedence_verdict("key", [], self.k, self.d, True), ("FAIL", "env-key-prompt"))
+
+    def test_no_request_is_not_a_pass(self):
+        self.assertEqual(S.precedence_verdict("key", [], self.k, self.d, False), ("INFO", "no-request"))
+        self.assertEqual(S.precedence_verdict("key", self.rows(None), self.k, self.d, False), ("INFO", "unknown-credential"))
+
+    def test_url_case(self):
+        self.assertEqual(S.precedence_verdict("url", self.rows(self.k), self.k, self.d, False), ("INFO", "base-url-followed"))
+        self.assertEqual(S.precedence_verdict("url", [], self.k, self.d, False), ("INFO", "no-request"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,34 +1,29 @@
 #!/bin/bash
-# realcli.sh <linux|macos|windows> <step> [args]: the real-CLI round (guest/realcli.py) with the key kept off every disk.
-# The key never appears in an argument, a variable written to disk, a log or a copied file: it goes from its source straight
-# into ssh's standard input, and the guest script reads it from there.
-#
-# Key source, per round (choose one with KEYSRC):
-#   KEYSRC=keychain  (default) the host's login keychain item: service "navide-vm-api-key", account <agent>.
-#                    The user stores it once, typing it at the prompt (nothing on the command line):
-#                      security add-generic-password -s navide-vm-api-key -a claude -w
-#   KEYSRC=canary    a fake key made at run time (realcli_scan.make_canary) and kept in a 0600 file under $CANARY_DIR
-#                    for the length of the round. Used to prove the delivery: the scan must find it nowhere but the secure store.
+# realcli.sh <linux|macos|windows> <step> [args]: the real-CLI round (guest/realcli.py) on an API-key account.
+# Only a fake key goes into a VM: the VM runs on another machine, and a real key never leaves this one. The fake key
+# (a "canary", realcli_scan.make_canary) is made at run time, kept in a 0600 file under $CANARY_DIR for the length of the
+# round, and goes straight into ssh's standard input; the guest script reads it from there. It is never in an argument.
+# A turn on a real key is F7's job, on this Mac's own app, with the key the user adds there themselves.
 #
 # Steps:
 #   push                       copy realcli.py and realcli_scan.py into the guest root
-#   canary-new <agent>         make the fake key (KEYSRC=canary rounds only)
+#   canary-new <agent>         make the fake key
 #   unstub | restub            take the local fake model out of ~/.claude/settings.json, and put it back
 #   add <agent> <name>         key -> new API-key account in the guest's Navide (allowAgents on); prints the account id
 #   gate <id> <ws>             agent access off refuses cli_open_agent account=<id>; on opens it
 #   open <id> <ws> <pane>      open a pane on that account
-#   turn <ws> <pane>           one real turn (keychain rounds; a fake key gets an auth error by design)
+#   reach <ws> <pane>          one prompt: the real CLI must send the key to the real endpoint and get 401 back (the key is fake)
+#   precedence <id> <ws> <case>  key -> does ~/.claude/settings.json env (case: key, token, url) win over the account's apiKeyHelper?
 #   close <ws> <pane>          close the pane; its per-pane key folder must be gone
 #   scan <agent> [after]       key -> search the guest's disk, process command lines and environments for it
 #   delete <id>                delete the account; profile, secret store item and helper must be gone
 #   collect <out dir>          copy realcli.jsonl out, then search it on this machine (gitleaks + the key itself)
 #   canary-drop                delete the fake key file
-#   kiro-whoami | kiro-files   Kiro sign-in isolation (no key involved)
+#   kiro-whoami | kiro-files   Kiro sign-in isolation (no key involved; needs someone to sign in in the guest's browser first)
 set -u
 . "$(dirname "$0")/env.sh"
 p="${1:-}"; need_any_platform "$p"; step="${2:-}"; shift 2 || true
 CANARY_DIR="${CANARY_DIR:-$HOME/.navide-vm-canary}"
-KEYSRC="${KEYSRC:-keychain}"
 
 # The guest command line for one realcli.py step. On Windows the key arrives on PowerShell's stdin and is piped into Python.
 guest_line() {  # guest_line <with-stdin: 0|1> <args...>
@@ -46,22 +41,18 @@ guest_line() {  # guest_line <with-stdin: 0|1> <args...>
   fi
 }
 
-# Write the key to stdout for the pipe that follows. Never echo it anywhere else.
+# Write the fake key to stdout for the pipe that follows. Never echo it anywhere else.
 key_out() {  # key_out <agent>
-  case "$KEYSRC" in
-    keychain) security find-generic-password -s navide-vm-api-key -a "$1" -w 2>/dev/null || die "no keychain item navide-vm-api-key/$1 (see the header)" ;;
-    canary) [ -f "$CANARY_DIR/$1" ] || die "no canary for $1: run canary-new first"; cat "$CANARY_DIR/$1" ;;
-    *) die "KEYSRC is keychain or canary" ;;
-  esac
+  [ -f "$CANARY_DIR/$1" ] || die "no canary for $1: run canary-new first"; cat "$CANARY_DIR/$1"
 }
 
 agent_of_round() { ls "$CANARY_DIR" 2>/dev/null | head -1; }
 
 case "$step" in
   push)
-    "$HERE/gcp.sh" "$p" put "$GUEST_DIR/realcli.py" "$GUEST_DIR/realcli_scan.py" || die "copy failed" ;;
+    "$HERE/gcp.sh" "$p" put "$GUEST_DIR/realcli.py" "$GUEST_DIR/realcli_scan.py" "$GUEST_DIR/realcli_capture.py" || die "copy failed" ;;
   canary-new)
-    a="${1:?agent}"; [ "$KEYSRC" = canary ] || die "canary-new needs KEYSRC=canary"
+    a="${1:?agent}"
     mkdir -p "$CANARY_DIR"; chmod 700 "$CANARY_DIR"; umask 077
     PYTHONPATH="$GUEST_DIR" python3 -c 'import realcli_scan as S, sys; sys.stdout.write(S.make_canary(sys.argv[1]))' "$a" > "$CANARY_DIR/$a"
     echo "canary for $a ready (file $CANARY_DIR/$a, 0600)" ;;
@@ -73,9 +64,12 @@ case "$step" in
   scan)
     a="${1:-$(agent_of_round)}"; [ -n "$a" ] || die "usage: scan <agent>"
     if [ "${2:-}" = after ]; then key_out "$a" | "$HERE/gsh.sh" "$p" "$(guest_line 1 scan after)"; else key_out "$a" | "$HERE/gsh.sh" "$p" "$(guest_line 1 scan)"; fi ;;
+  precedence)
+    id="${1:?id}"; w="${2:?ws}"; c="${3:?case: key, token or url}"
+    key_out "$(agent_of_round)" | "$HERE/gsh.sh" "$p" "$(guest_line 1 precedence "$id" "$w" "$c")" ;;
   unstub|restub|kiro-whoami|kiro-files)
     "$HERE/gsh.sh" "$p" "$(guest_line 0 "$step")" < /dev/null ;;
-  gate|open|turn|close|delete)
+  gate|open|reach|close|delete)
     "$HERE/gsh.sh" "$p" "$(guest_line 0 "$step" "$@")" < /dev/null ;;
   collect)
     out="${1:?out dir}"; a="${2:-$(agent_of_round)}"; mkdir -p "$out"

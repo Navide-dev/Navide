@@ -3,7 +3,13 @@
 #   add <agent> <name>          key on stdin -> API-key account (cli_profiles.api_key_create) + allowAgents on. Prints the id.
 #   gate <id> <ws>              allowAgents off -> cli_open_agent account=<id> must be refused; on again -> must open (then closed)
 #   open <id> <ws> <pane>       cli_open_agent account=<id>; reports runs_on / fixed and the pane's status
-#   turn <ws> <pane>            one real turn: send, wait for turn end, find the reply word in the pane log
+#   reach <ws> <pane>           one prompt on the fake key: the real CLI must send it to the real endpoint and show the
+#                               401 it gets back (realcli_scan.reach_verdict); a sign-in screen or a key prompt is a FAIL
+#   precedence <id> <ws> <case> key on stdin. ~/.claude/settings.json env gets a second fake key (case key: ANTHROPIC_API_KEY,
+#                               token: ANTHROPIC_AUTH_TOKEN) and ANTHROPIC_BASE_URL -> realcli_capture.py, or the URL alone
+#                               (case url). A pane on account <id> sends one prompt; the stand-in notes which key came in
+#                               (hashes only). The env key winning over the account's apiKeyHelper is a bug
+#                               (realcli_scan.precedence_verdict). Needs unstub first; settings are put back after.
 #   close <ws> <pane>           cli_close_agent
 #   scan [after]                key on stdin -> search disk, process argv and environments; prints paths and counts only.
 #                               "after" (account deleted): the secure store must not hold it either
@@ -158,19 +164,52 @@ elif PH == "open":
     res("open", "PASS" if r.get("ok") and acct.get("runs_on") == "api-key" and acct.get("profile_id") == pid and s.get("ok") else "FAIL",
         {"open": {k: r.get(k) for k in ("ok", "pane_id", "kickoff", "error_code", "error")}, "account": acct,
          "status": {k: s.get(k) for k in ("ok", "agent_key", "status", "state", "busy", "realized")}})
-elif PH == "turn":
-    ws, pane = wsp(ARGS[0]), ARGS[1]; word = "NAVIDE-REAL-" + secrets.token_hex(3).upper()
-    r = ext("cli_send_and_wait", {"to": target(ws, pane), "text": f"Reply with exactly this word and nothing else: {word}", "timeout_s": 120})
-    said = ((r.get("last_activity") or {}).get("text") or ""); end = time.time() + 180; n = 0; lg = ""
+elif PH == "reach":
+    ws, pane = wsp(ARGS[0]), ARGS[1]
+    r = ext("cli_send_and_wait", {"to": target(ws, pane), "text": "Reply with the word ok.", "timeout_s": 120})
+    end = time.time() + 120; v = ("FAIL", {})
     while time.time() < end:
         lg = json.dumps(ext("cli_read_log", {"target": target(ws, pane), "workspace_path": ws, "lines": 120}), ensure_ascii=False)
-        n = lg.count(word)  # once in the typed prompt; a real reply shows it a second time
-        if n >= 2: break
+        v = S.reach_verdict(lg)
+        if v[0] == "PASS" or v[1].get("login_screen") or v[1].get("env_key_prompt"): break
         time.sleep(15)
-    login = any(x in lg for x in ("Select login method", "Invalid API key", "Credit balance too low", "authentication_error"))
-    res("turn", "PASS" if (n >= 2 or word in said) and not login else "FAIL",
-        {"send": {k: r.get(k) for k in ("ok", "idle", "source", "reason", "delivery_status")}, "word_in_log": n,
-         "word_in_turn_text": word in said, "login_or_key_error": login})
+    res("reach", v[0], {"send": {k: r.get(k) for k in ("ok", "idle", "source", "reason", "delivery_status")}} | v[1])
+elif PH == "precedence":
+    pid, ws, case = ARGS[0], wsp(ARGS[1]), ARGS[2]; KEY = S.read_key_from_stdin()
+    if case not in ("key", "token", "url"): sys.exit("case is key, token or url")
+    if not (pathlib.Path(ROOTP) / "claude-settings.stub.json").exists():
+        res("precedence-" + case, "STOP", {"error": "run unstub first"}); sys.exit(1)
+    decoy = S.make_canary("claude"); port = 8961; cap = pathlib.Path(ROOTP) / f"capture-{case}.jsonl"; cap.unlink(missing_ok=True)
+    cs = HOME / ".claude" / "settings.json"; before = cs.read_text(encoding="utf-8") if cs.exists() else None
+    d = json.loads(before) if before else {}; env = d.setdefault("env", {})
+    env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{port}"
+    if case == "key": env["ANTHROPIC_API_KEY"] = decoy
+    if case == "token": env["ANTHROPIC_AUTH_TOKEN"] = decoy
+    cs.write_text(json.dumps(d, indent=2), encoding="utf-8")
+    proc = subprocess.Popen([sys.executable, str(pathlib.Path(ROOTP) / "realcli_capture.py"), str(port), str(cap)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    st["capture_pid"] = proc.pid; save(); pane = "pr-" + case; rows = []; lg = ""; o = {}
+    try:
+        o = open_pane(pid, ws, pane); time.sleep(15)
+        ext("cli_send", {"to": target(ws, pane), "text": "Reply with the word ok."})
+        end = time.time() + 120
+        while time.time() < end:
+            rows = [json.loads(l) for l in cap.read_text(encoding="utf-8").splitlines()] if cap.exists() else []
+            lg = json.dumps(ext("cli_read_log", {"target": target(ws, pane), "workspace_path": ws, "lines": 120}), ensure_ascii=False)
+            if rows or S.seen(lg, S.ENV_KEY_PROMPT): break
+            time.sleep(10)
+        time.sleep(5); rows = [json.loads(l) for l in cap.read_text(encoding="utf-8").splitlines()] if cap.exists() else rows
+        ext("cli_close_agent", {"target": target(ws, pane), "workspace_path": ws})
+    finally:
+        proc.terminate(); proc.wait(timeout=10); st.pop("capture_pid", None); save()
+        if before is None: cs.unlink(missing_ok=True)
+        else: cs.write_text(before, encoding="utf-8")
+    status, verdict = S.precedence_verdict(case, rows, S.digest(KEY), S.digest(decoy), bool(S.seen(lg, S.ENV_KEY_PROMPT)))
+    res("precedence-" + case, status, {"verdict": verdict, "opened": {k: o.get(k) for k in ("ok", "error_code")} | {"account": o.get("account")},
+        "requests": [{"path": r["path"], "key": "account" if S.digest(KEY) in (r.get("x_api_key"), r.get("bearer")) else
+                      ("settings-env" if S.digest(decoy) in (r.get("x_api_key"), r.get("bearer")) else ("none" if not (r.get("x_api_key") or r.get("bearer")) else "other"))}
+                     for r in rows][:20],
+        "env_key_prompt": S.seen(lg, S.ENV_KEY_PROMPT), "login_screen": S.seen(lg, S.LOGIN_SCREEN)})
 elif PH == "close":
     ws, pane = wsp(ARGS[0]), ARGS[1]
     r = ext("cli_close_agent", {"target": target(ws, pane), "workspace_path": ws}); time.sleep(5)
