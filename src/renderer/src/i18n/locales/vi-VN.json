@@ -8872,6 +8872,7 @@
       "open-backups-failed": "Không mở được thư mục sao lưu.",
       "cancel": "Hủy",
       "still-usable": "Không có gì thay đổi. Bạn vẫn dùng được phiên bản này.",
+      "last-failure": "Việc đổi sang {version} chưa hoàn tất. Phiên bản và dữ liệu gốc không thay đổi.",
       "phase": {
         "backing-up": "Đang sao lưu dữ liệu…",
         "downloading": "Đang tải {version}… {percent}%",

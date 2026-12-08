@@ -8872,6 +8872,7 @@
       "open-backups-failed": "Impossible d’ouvrir le dossier de sauvegarde.",
       "cancel": "Annuler",
       "still-usable": "Rien n’a changé. Vous pouvez continuer à utiliser cette version.",
+      "last-failure": "Le passage à {version} n’a pas abouti. Votre version et vos données d’origine n’ont pas changé.",
       "phase": {
         "backing-up": "Sauvegarde de vos données…",
         "downloading": "Téléchargement de {version}… {percent} %",

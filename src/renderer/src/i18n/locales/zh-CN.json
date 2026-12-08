@@ -8872,6 +8872,7 @@
       "open-backups-failed": "无法打开备份文件夹。",
       "cancel": "取消",
       "still-usable": "当前版本没有变动，可以照常使用。",
+      "last-failure": "切换到 {version} 没有完成，原来的版本和数据都没有变动。",
       "phase": {
         "backing-up": "正在备份当前数据…",
         "downloading": "正在下载 {version}… {percent}%",

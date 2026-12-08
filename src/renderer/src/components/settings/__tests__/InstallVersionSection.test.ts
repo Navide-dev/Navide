@@ -166,6 +166,16 @@ describe('Install another version', () => {
     expect(w.find('[data-testid="iv-reattach-done"]').exists()).toBe(true)
   })
 
+  it('says the last switch did not finish, that nothing changed, and why', async () => {
+    const { bridge } = makeBridge({
+      getReattachState: vi.fn(async () => ({ available: false, lastSwitchFailure: { version: '0.2.13', failure: 'separate-data-failed' as const, at: '2026-12-08T01:00:00Z' } })),
+    })
+    const w = await mountSection(bridge)
+    const text = w.get('[data-testid="iv-last-failure"]').text()
+    expect(text).toContain("The switch to 0.2.13 didn't finish")
+    expect(text).toContain("Couldn't prepare separate data")
+  })
+
   it('retries a list that could not be loaded', async () => {
     const list = vi.fn(async (): Promise<CatalogListResult> => ({ ok: false, currentVersion: '0.2.55', platform: 'mac-arm64', error: 'network' }))
     const w = await mountSection(makeBridge({ list }).bridge)

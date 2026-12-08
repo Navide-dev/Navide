@@ -8872,6 +8872,7 @@
       "open-backups-failed": "バックアップフォルダを開けませんでした。",
       "cancel": "キャンセル",
       "still-usable": "現在のバージョンは変更されていません。そのまま使えます。",
+      "last-failure": "{version} への切り替えは完了しませんでした。元のバージョンとデータは変更されていません。",
       "phase": {
         "backing-up": "データをバックアップしています…",
         "downloading": "{version} をダウンロード中… {percent}%",

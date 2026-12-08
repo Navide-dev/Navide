@@ -8872,6 +8872,7 @@
       "open-backups-failed": "Der Sicherungsordner konnte nicht geöffnet werden.",
       "cancel": "Abbrechen",
       "still-usable": "Nichts wurde geändert. Du kannst diese Version weiter nutzen.",
+      "last-failure": "Der Wechsel zu {version} wurde nicht abgeschlossen. Deine ursprüngliche Version und deine Daten wurden nicht geändert.",
       "phase": {
         "backing-up": "Daten werden gesichert…",
         "downloading": "{version} wird heruntergeladen… {percent}%",

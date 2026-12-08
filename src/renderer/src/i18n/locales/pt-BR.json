@@ -8872,6 +8872,7 @@
       "open-backups-failed": "Não foi possível abrir a pasta de cópias.",
       "cancel": "Cancelar",
       "still-usable": "Nada foi alterado. Você pode continuar usando esta versão.",
+      "last-failure": "A troca para a {version} não terminou. Sua versão e seus dados originais não foram alterados.",
       "phase": {
         "backing-up": "Copiando seus dados…",
         "downloading": "Baixando {version}… {percent}%",

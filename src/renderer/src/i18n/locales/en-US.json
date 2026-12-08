@@ -8872,6 +8872,7 @@
       "open-backups-failed": "Couldn't open the backup folder.",
       "cancel": "Cancel",
       "still-usable": "Nothing was changed. You can keep using this version.",
+      "last-failure": "The switch to {version} didn't finish. Your original version and data were not changed.",
       "phase": {
         "backing-up": "Backing up your data…",
         "downloading": "Downloading {version}… {percent}%",

@@ -8872,6 +8872,7 @@
       "open-backups-failed": "No se pudo abrir la carpeta de copias.",
       "cancel": "Cancelar",
       "still-usable": "No se cambió nada. Puedes seguir usando esta versión.",
+      "last-failure": "El cambio a {version} no terminó. Tu versión y tus datos originales no cambiaron.",
       "phase": {
         "backing-up": "Haciendo copia de tus datos…",
         "downloading": "Descargando {version}… {percent}%",

@@ -8,6 +8,7 @@ import type {
   CatalogPlatform,
   CatalogRelease,
   DataReattachState,
+  SwitchFailureRecord,
   ImpactCode,
   VersionInstallFailure,
   VersionInstallProgress,
@@ -53,6 +54,7 @@ const progress = ref<VersionInstallProgress | null>(null)
 const failure = ref<VersionInstallFailure | null>(null)
 const revealed = ref<{ release: CatalogRelease; asset: CatalogAsset; path: string } | null>(null)
 const reattach = ref<DataReattachState | null>(null)
+const lastFailure = ref<SwitchFailureRecord | null>(null)
 const reattachDone = ref<{ keptSeparatePath?: string } | null>(null)
 const reattachError = ref(false)
 const backupError = ref(false)
@@ -176,12 +178,16 @@ onMounted(async () => {
   stopProgress = api.onInstallProgress(onProgress)
   void load()
   reattach.value = await api.getReattachState().catch(() => null)
+  lastFailure.value = reattach.value?.lastSwitchFailure ?? null
 })
 onUnmounted(() => stopProgress?.())
 </script>
 
 <template>
   <SettingsSection :label="t('updater.versions.title')" data-settings-section="updates-versions" data-testid="install-version">
+    <SettingsNotice v-if="lastFailure" tone="warning" data-testid="iv-last-failure">
+      <p>{{ t('updater.versions.last-failure', { version: lastFailure.version }) }} {{ t(`updater.versions.failure.${lastFailure.failure}`) }}</p>
+    </SettingsNotice>
     <SettingsNotice v-if="reattach?.available" tone="info" data-testid="iv-reattach">
       <p>{{ t('updater.versions.reattach.prompt', { version: reattach.separatedVersion ?? '' }) }}</p>
       <p v-if="reattachError" class="iv-err" role="alert">{{ t('updater.versions.reattach.failed') }}</p>
