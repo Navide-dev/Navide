@@ -283,6 +283,13 @@ def make_probe(
 
         if is_api_key(profile) and not agents_may_use(profile):
             return "agents-not-allowed"
+        if account in _LIVE_ACCOUNT_WORDS:
+            # A pane opened without an account starts on the key the user
+            # chose for new panes, when there is one.
+            chosen = str((doc.get("paneDefaults") or {}).get(agent) or "")
+            pane_default = next((p for p in doc.get("profiles") or [] if p.get("id") == chosen), None)
+            if is_api_key(pane_default) and not agents_may_use(pane_default):
+                return "agents-not-allowed"
         if agent in supported_agents:
             state = await asyncio.to_thread(login_state, agent, slot, profile)
             if state != "ok":

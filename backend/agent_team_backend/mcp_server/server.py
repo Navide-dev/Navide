@@ -1461,7 +1461,9 @@ async def cli_open_agent(
     agents to use it (allowAgents true; otherwise "unsupported", and the
     error says where the user turns it on), and only for a CLI whose key can
     reach one pane ("unsupported" otherwise); the new pane alone runs on that
-    key. This never switches the live login and
+    key. A pane opened without an account starts on the key the user chose
+    for new panes, when there is one: refused ("agents-not-allowed") unless
+    that key allows agents too. This never switches the live login and
     never moves another pane. When you passed `account`, or the pane opened
     on an account other than the live login, the answer carries `account`:
     {mode, profile_id, runs_on: "account-dir"|"live"|"api-key", fixed}, for a CLI
