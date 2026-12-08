@@ -23,6 +23,7 @@ import {
   snapshotSqliteFile,
   type BackupSources,
 } from './backup'
+import { sqlColumn } from './sqlite-read'
 
 // Every path in this file lives under a fresh temp dir: the backup must never
 // be pointed at real user data from a test.
@@ -37,16 +38,16 @@ function makeDb(path: string, rows: number): void {
   mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)')
-  const insert = db.prepare('INSERT INTO t (v) VALUES (?)')
-  for (let i = 0; i < rows; i++) insert.run(`row-${i}`)
+  // exec only: a prepared statement would keep the file locked on Windows.
+  for (let i = 0; i < rows; i++) db.exec(`INSERT INTO t (v) VALUES ('row-${i}')`)
   db.close()
 }
 
 function countRows(path: string): number {
   const db = new DatabaseSync(path, { readOnly: true })
-  const row = db.prepare('SELECT COUNT(*) AS n FROM t').get() as { n: number }
+  const [n] = sqlColumn(db, 'COUNT(*)', 'FROM t')
   db.close()
-  return row.n
+  return Number(n)
 }
 
 function listFiles(dir: string): string[] {

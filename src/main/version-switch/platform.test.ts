@@ -27,10 +27,9 @@ describe('listKnownWorkspaces', () => {
     new DatabaseSync(join(withDb, '.agent-team', 'navide.db')).close()
     const db = new DatabaseSync(join(dataDir, 'navide.db'))
     db.exec('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)')
-    db.prepare('INSERT INTO kv VALUES (?, ?, 0)').run(
-      'recent_workspaces',
-      JSON.stringify({ version: 1, recent: [{ path: withDb }, { path: join(root, 'no-db') }, { path: withDb }] }),
-    )
+    const recent = JSON.stringify({ version: 1, recent: [{ path: withDb }, { path: join(root, 'no-db') }, { path: withDb }] })
+    // exec only: a prepared statement would keep the file locked on Windows.
+    db.exec(`INSERT INTO kv VALUES ('recent_workspaces', '${recent.replace(/'/g, "''")}', 0)`)
     db.close()
     expect(listKnownWorkspaces(dataDir)).toEqual([withDb])
   })
