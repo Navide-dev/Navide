@@ -3835,6 +3835,8 @@ async function createRequestedPane(
     // A pinned pane's record keeps its pin, as a rebuild's does; without it the
     // backend files the pane under the live login and a restore reopens it there.
     ...(req.profileId ? { profile_id: req.profileId } : {}),
+    // cli_open_agent(category=...)'s pick, so the header badge survives a restore.
+    ...(req.routing ? { routing: req.routing } : {}),
   })
   void sendQuiet('project.rename_pane', {
     workspace_path: parent.workspacePath,
@@ -3969,6 +3971,7 @@ async function createStandaloneRequestedPane(
     // '' here would otherwise become the "last position" of the conversation.
     spawned_by: resumeSpawnedBy,
     ...(req.profileId ? { profile_id: req.profileId } : {}),
+    ...(req.routing ? { routing: req.routing } : {}),
   }), { workspacePath, name: req.name, paneId }, recordDiagnostic)
   void sendQuiet('project.rename_pane', {
     workspace_path: workspacePath,
@@ -10824,6 +10827,7 @@ async function rebuildPaneViaResume(
       origin: pane.origin,
       spawnedBy: pane.spawnedBy,
       openedById: pane.openedById,
+      routing: pane.routing,
       runGroupId: pane.runGroupId,
       sessionHomeId: pane.sessionHomeId,
       profileId: pane.profileId,
@@ -10884,6 +10888,7 @@ async function rebuildPaneViaResume(
       origin: snap.origin,
       spawnedBy: snap.spawnedBy,
       openedById: snap.openedById,
+      routing: snap.routing,
       runGroupId: snap.runGroupId || undefined,
       isResume: !fresh,
       skipRoleInjection: !fresh,
@@ -11879,6 +11884,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
     origin: pane.origin,
     spawnedBy: pane.spawnedBy,
     openedById: pane.openedById,
+    routing: pane.routing,
     runGroupId: pane.runGroupId,
     // Same reason as the resume rebuild's snapshot: a clean rebuild is still
     // the SAME pane, so it has to relaunch on the model it was running. Drop
@@ -11910,6 +11916,7 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
       origin: snap.origin,
       spawnedBy: snap.spawnedBy,
       openedById: snap.openedById,
+      routing: snap.routing,
       runGroupId: snap.runGroupId || undefined,
       isResume: false,
       model: snap.model,
@@ -15249,6 +15256,9 @@ interface ProjectPane {
   origin: 'pipeline' | 'manual' | 'mcp'
   spawned_by?: string
   opened_by?: string
+  /** cli_open_agent(category=...)'s pick, for the header badge. Null (or
+   *  absent) when the pane was not opened by a category. */
+  routing?: TaskRouting | null
   stage_id?: string
   stage_index?: number
   slot_label?: string
@@ -15480,6 +15490,7 @@ async function spawnRestoredPane(opts: RestoredPaneSpawnOptions): Promise<Restor
     // Live value first — see RestoredPaneSpawnOptions.spawnedBy.
     spawnedBy: opts.spawnedBy || saved.spawned_by || undefined,
     openedById: opts.openedById || saved.opened_by || undefined,
+    routing: saved.routing || undefined,
     runGroupId: opts.runGroupId,
     isResume: opts.isResume,
     skipRoleInjection: opts.isResume,
@@ -16240,6 +16251,7 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
         // survives a restart — dropping it here threw that away.
         spawnedBy: saved.spawned_by || undefined,
         openedById: saved.opened_by || undefined,
+        routing: saved.routing || undefined,
         outputLogFile: saved.output_log_file || undefined,
         runGroupId: runGroupId || undefined,
         injectionStatus: 'pending',
@@ -23707,6 +23719,7 @@ function projectPaneFromActive(pane: ActivePane): ProjectPane {
     // muted onto the new id and not this.)
     spawned_by: pane.spawnedBy,
     opened_by: pane.openedById,
+    routing: pane.routing,
     collapsed: collapsedPanes.value.has(pane.id),
     output_log_file: pane.outputLogFile,
     // The realize path rebuilds the launch flags from these two. Leaving them
@@ -29708,6 +29721,7 @@ function paneIsCommander(p: ActivePane): boolean {
           :auto-named="paneIsAutoNamed(p)"
           :subtitle="paneSubtitle(p)"
           :pipe-tag="p.origin === 'pipeline' && p.stageId ? `P${p.stageId}` : undefined"
+          :routing="p.routing"
           :is-focus="p.id === effectiveFocusPaneId"
           :realizing="p.restoring"
           :interrupted="p.interruptedAtLaunch"

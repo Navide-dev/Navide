@@ -103,9 +103,21 @@ describe('MCP spawn task routing', () => {
     expect(h.spawnPane).toHaveBeenCalledWith(expect.objectContaining({ routing: firstPick, workspacePath: '/alpha' }))
   })
 
-  it('keeps routing out of the saved pane record', async () => {
+  it('saves routing with the pane record, so the badge survives a restore', async () => {
     const h = harness()
     await h.open({ routing: backupPick })
+    expect(h.record()).toEqual(expect.objectContaining({ routing: backupPick }))
+  })
+
+  it('saves routing with a standalone pane record too', async () => {
+    const h = harness()
+    await h.open({ requester_pane_id: '', target_workspace: '/alpha', routing: firstPick })
+    expect(h.record()).toEqual(expect.objectContaining({ routing: firstPick }))
+  })
+
+  it('leaves routing out of a record the category did not pick', async () => {
+    const h = harness()
+    await h.open()
     expect(h.record()).not.toHaveProperty('routing')
   })
 
@@ -140,5 +152,45 @@ describe('MCP spawn task routing', () => {
     const h = harness()
     await h.open({ requester_pane_id: '', target_workspace: '/alpha', routing: backupPick })
     expect(h.toast.mock.calls.filter(([text]) => String(text).startsWith('pane.routing.backup-toast'))).toHaveLength(1)
+  })
+})
+
+// After a window reload the pane comes back from its saved record: first as a
+// placeholder, then realized through spawnRestoredPane. Both carry routing.
+describe('restored pane routing', () => {
+  function restoredSpawn(saved: Record<string, unknown>) {
+    const spawnPane = vi.fn(async (_opts: Record<string, unknown>) => null)
+    const deps = {
+      spawnPane, autoNameSourceOf: () => undefined, persistedMessagingName: () => undefined,
+      savedRemoteTarget: () => undefined, savedSshTarget: () => undefined,
+    }
+    const javascript = ts.transpileModule(`${appFunction('spawnRestoredPane')}\nreturn spawnRestoredPane`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    }).outputText
+    const fn = new Function(...Object.keys(deps), javascript)(...Object.values(deps))
+    return { spawnPane, run: () => fn({ saved: { pane_id: 'old', agent: 'claude', role: '', origin: 'mcp', ...saved }, workspacePath: '/alpha' }) }
+  }
+
+  it('realizes a saved record with routing into a pane with routing', async () => {
+    const r = restoredSpawn({ routing: backupPick })
+    await r.run()
+    expect(r.spawnPane).toHaveBeenCalledWith(expect.objectContaining({ routing: backupPick }))
+  })
+
+  it('realizes a record without routing (null from the backend) into a pane without it', async () => {
+    const r = restoredSpawn({ routing: null })
+    await r.run()
+    expect(r.spawnPane.mock.calls[0][0].routing).toBeUndefined()
+  })
+
+  it('puts routing on the restore placeholder and shows it in the placeholder header', () => {
+    const start = source.indexOf('const placeholder: ActivePane = {')
+    expect(source.slice(start, source.indexOf('\n      }\n', start))).toContain('routing: saved.routing || undefined,')
+    const header = source.indexOf('<RestoredPanePlaceholder\n')
+    expect(source.slice(header, source.indexOf('/>', header))).toContain(':routing="p.routing"')
+  })
+
+  it('keeps routing in the record a reclaimed pane is realized from', () => {
+    expect(appFunction('projectPaneFromActive')).toContain('routing: pane.routing,')
   })
 })

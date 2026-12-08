@@ -13493,6 +13493,7 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
         launch_id=launch_id.current(),
         opened_by=str(payload.get("opened_by") or ""),
         remote=remote_target,
+        routing=payload.get("routing") if isinstance(payload.get("routing"), dict) else None,
     )
     await run_in_db_thread(app.pane_account_history.pin, str(payload["pane_id"]), _account_pin_for_history(manual_pin))
     await session.send_json(
