@@ -62,12 +62,13 @@ def test_a_key_only_cli_has_no_other_account_settings(store: CliProfilesStore) -
         store.create(agent_key="goose", name="Login")
 
 
-def test_a_pane_of_a_key_only_cli_is_filed_under_its_key(store: CliProfilesStore) -> None:
+def test_a_pane_of_a_key_only_cli_is_filed_under_the_key_it_was_opened_on(store: CliProfilesStore) -> None:
     key = ak.create("goose", "a", PLAIN_KEY, scope="openrouter")
-    assert ws_handlers._profile_pin_for_spawn("goose", "") == ""
+    assert ws_handlers._profile_pin_for_spawn("goose", key["id"]) == key["id"]
+    # The key chosen for new panes is not filed under a pane that named none:
+    # its restore would then run on a key no one named for it.
     store.set_pane_default("goose", key["id"])
-    assert ws_handlers._profile_pin_for_spawn("goose", "") == key["id"]
-    assert ws_handlers._profile_pin_for_spawn("goose", "other") == "other"
+    assert ws_handlers._profile_pin_for_spawn("goose", "") == ""
     assert ws_handlers._profile_pin_for_spawn("devin", "") == ""
 
 

@@ -2672,10 +2672,12 @@ def _profile_pin_for_spawn(agent_key: str, payload_profile_id: object) -> str:
     from . import app
 
     if agent_key in KEY_ONLY_AGENT_KEYS:
-        # Its accounts are API keys only; no key is the CLI's own setup.
-        from . import api_key_accounts
-
-        return str(payload_profile_id or "") or api_key_accounts.pane_default_slot(agent_key)
+        # Its accounts are API keys only, and a key reaches a pane only when
+        # named for it: the pin is what the pane was opened on, or "". Never
+        # the key chosen for new panes, which a restore would then pin to a
+        # pane an agent opened without one (allowAgents is checked only for
+        # a key an agent names).
+        return str(payload_profile_id or "")
     if agent_key not in PROFILE_AGENT_KEYS:
         return ""
     pin = str(payload_profile_id or "")
@@ -10262,12 +10264,6 @@ async def _terminal_create_impl(
         # this pane's environment only.
         from . import api_key_accounts
 
-        if not metadata.get("profile_id") and agent_key not in ("claude", "codex"):
-            # A pane given no account starts on the key chosen for new panes,
-            # if one is (claude and codex resolve theirs above).
-            key_slot = await vault_to_thread(api_key_accounts.pane_default_slot, agent_key)
-            if key_slot:
-                metadata["profile_id"] = key_slot
         try:
             key_env = await vault_to_thread(api_key_accounts.pane_env, agent_key, metadata.get("profile_id"))
             key_env.update(await vault_to_thread(
