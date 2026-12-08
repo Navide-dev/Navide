@@ -95,6 +95,27 @@ export function accountChipLabel(
   return `${id.slice(0, 8)} · ${t('account-dim.removed')}`
 }
 
+/**
+ * The account's name as the user knows it, never its email or id: alias →
+ * the profile's name (unless that is an email) → "Default" for the built-in
+ * slot. '' when none of those exists.
+ */
+export function accountDisplayName(
+  source: AccountLabelSource | null | undefined,
+  agentKey: string,
+  profileId: string | null | undefined,
+  t: AccountLabelT,
+): string {
+  const id = normalizeProfileId(profileId)
+  if (id === UNKNOWN_PROFILE_ID) return ''
+  const slot = id === DEFAULT_PROFILE_ID ? null : id
+  const alias = source?.aliasFor?.(agentKey, slot)
+  if (alias) return alias
+  const name = source?.findProfile(slot)?.name
+  if (name && !name.includes('@')) return name
+  return id === DEFAULT_PROFILE_ID ? t('account-dim.default') : ''
+}
+
 /** The part before "@", or the whole string when there is none. */
 export function emailLocalPart(email: string): string {
   const at = email.indexOf('@')

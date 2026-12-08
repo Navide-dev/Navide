@@ -157,10 +157,11 @@ export async function copySessionToCurrentLogin(deps: CopySessionDeps): Promise<
 
 /** Whether Navide answers the dialog itself with "Copy to … and continue".
  *  The copy shares the conversation, files Claude read included, with the
- *  login the pane runs on now, so it is the user's call. Off unless the
- *  `agentTeam.accountMismatch.autoCopy` key holds 'true'. */
+ *  login the pane runs on now; the user chose that it does (12-08 18:06), and
+ *  the pane is badged afterwards. On unless the
+ *  `agentTeam.accountMismatch.autoCopy` key holds 'false'. */
 export const COPY_ON_ACCOUNT_MISMATCH_KEY = 'agentTeam.accountMismatch.autoCopy'
-export const COPY_ON_ACCOUNT_MISMATCH_DEFAULT = false
+export const COPY_ON_ACCOUNT_MISMATCH_DEFAULT = true
 
 export function copyOnAccountMismatch(): boolean {
   try {
