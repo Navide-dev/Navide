@@ -577,7 +577,7 @@ describe('useUiActionBus — an agent cannot close itself', () => {
     const { backend, emit, sent } = createMockBackend()
     const ran = vi.fn((args: unknown) => args)
     const reclaim = vi.fn((args: unknown) => ({ reclaimed: (args as { paneId: string[] }).paneId, refused: [] }))
-    for (const action of ['ui.pane.close', 'ui.workspace.close', 'ui.window.close']) registerCommand(action, ran)
+    for (const action of ['ui.pane.close', 'ui.pane.rebuild', 'ui.workspace.close', 'ui.window.close']) registerCommand(action, ran)
     registerCommand('ui.pane.reclaim', reclaim)
     useUiActionBus({
       backend,
@@ -606,6 +606,16 @@ describe('useUiActionBus — an agent cannot close itself', () => {
     await flush()
     expect(ran).toHaveBeenCalledTimes(1)
     expect(replies()[0]).toMatchObject({ ok: true })
+  })
+
+  it('refuses ui.pane.rebuild naming the caller, alone or in paneIds', async () => {
+    for (const args of [{ paneId: 'pa' }, { paneIds: ['pb', 'pa'] }]) {
+      const { emit, ran, replies } = setup()
+      emit('ui.invoke.request', baseRequest({ action: 'ui.pane.rebuild', args, ...asCaller }))
+      await flush()
+      expect(ran).not.toHaveBeenCalled()
+      expect(replies()[0].error).toMatch(/^self-rebuild/)
+    }
   })
 
   it('refuses ui.workspace.close on the caller\'s own workspace, trailing slash or not', async () => {

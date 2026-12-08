@@ -336,6 +336,11 @@
         "effort-malformed": "effort 只能是單一個字 — 不可含空白，也不可用「-」開頭",
         "effort-invalid": "「{agent}」的 effort 只接受：{accepted}，收到的是「{effort}」"
       }
+    },
+    "account": {
+      "label": "帳號",
+      "follow": "跟隨目前帳號",
+      "key-option": "{name} · API 金鑰 · 依用量計費"
     }
   },
   "voice": {
@@ -712,6 +717,9 @@
       "login-expired-badge": "⚠ 登入過期",
       "switch-interrupted-badge": "⚠ 切換中斷",
       "switch-interrupted-tooltip": "切換到 {account} 時，這個分格正在進行的那一輪被中斷了；對話已接回，請確認要不要繼續。點一下關閉。",
+      "account-copied-badge": "已複製到 {account} 續跑",
+      "account-copied-badge-other": "已複製到其他帳號續跑",
+      "account-copied-tooltip": "這段對話已改在這個帳號繼續。點一下關閉。",
       "exit-fault-badge": "⚠ 已結束（代碼 {code}）",
       "exit-fault-tooltip": "CLI 以結束代碼 {code} 結束，可能是當掉了；這個代碼也記錄在錯誤帳本裡。",
       "stuck-badge": "⏳ 超過 {minutes} 分鐘沒有動靜",
@@ -7969,7 +7977,8 @@
           "test-ok": "金鑰可以使用。",
           "test-rejected": "廠商拒絕了這組金鑰。",
           "test-unknown": "無法檢查金鑰，但仍可儲存。",
-          "save": "儲存帳號"
+          "save": "儲存帳號",
+          "env-disclosure": "這個 CLI 從環境變數讀金鑰，這台電腦上以你身分執行的其他程式也讀得到這把金鑰。"
         },
         "safe": {
           "local": "只存放在這台電腦",
@@ -7987,11 +7996,20 @@
           "use-for-new-panes": "用於新分格",
           "stop-using": "新分格不再使用",
           "switch-hint": "新開的分格會用這個帳號。已開的分格要重開才會換。",
-          "pane-unavailable": "分格目前還不能使用這個帳號。"
+          "pane-unavailable": "分格目前還不能使用這個帳號。",
+          "allow-agents": "允許 Agent 用這把金鑰開分格",
+          "allow-agents-hint": "開啟後，指揮或 Agent 開新分格時可以選這把金鑰，費用算在這把金鑰。",
+          "offer-use": "已儲存「{name}」。新開的 {agent} 分格要用這把金鑰嗎？",
+          "offer-later": "先不要",
+          "offer-use-confirm": "使用"
         },
         "error": {
           "subscription-token": "這是訂閱權杖，不是 API key。請到廠商的主控台建立 API key。",
           "wrong-vendor": "這組金鑰屬於其他廠商。",
+          "classic-token": "Copilot 不接受傳統權杖，請建立具「Copilot Requests」權限的細粒度權杖。",
+          "not-gemini-key": "請貼上 Gemini API 金鑰，開頭是 AIza。",
+          "not-coding-plan-key": "請貼上 Coding Plan API 金鑰，開頭是 sk-sp-。",
+          "invalid-scope": "請選擇這把金鑰要用的供應商。",
           "invalid-secret": "這看起來不是 API key。",
           "invalid-name": "請輸入 60 個字元以內的名稱。",
           "invalid-reminder": "請輸入大於零的每月預算備註金額。",
@@ -9803,7 +9821,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "儲存",
     "settings-signing-saved": "已儲存 ✓",
-    "settings-signing-error": "失敗"
+    "settings-signing-error": "失敗",
+    "api-key-chip": "API 金鑰",
+    "api-key-chip-tooltip": "這個分格使用 API 金鑰，費用算在這把金鑰。",
+    "key-reopen": "重開 ›",
+    "key-reopen-tooltip": "用 {account} 重開這個分格並接續對話"
   },
   "onboard": {
     "step": {

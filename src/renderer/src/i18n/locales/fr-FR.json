@@ -336,6 +336,11 @@
         "effort-malformed": "L’effort doit être un mot unique : sans espace, et il ne peut pas commencer par « - ».",
         "effort-invalid": "« {agent} » n’accepte que ces efforts : {accepted}. Reçu : « {effort} »."
       }
+    },
+    "account": {
+      "label": "Compte",
+      "follow": "Suivre le compte actuel",
+      "key-option": "{name} · clé API · facturée à l’usage"
     }
   },
   "voice": {
@@ -712,6 +717,9 @@
       "login-expired-badge": "⚠ Connexion expirée",
       "switch-interrupted-badge": "⚠ Changement interrompu",
       "switch-interrupted-tooltip": "Le passage à {account} a interrompu le tour en cours de ce volet ; la conversation a été reprise, vérifiez s'il faut continuer. Cliquez pour fermer.",
+      "account-copied-badge": "Copié vers {account}",
+      "account-copied-badge-other": "Copié vers un autre compte",
+      "account-copied-tooltip": "Cette conversation continue désormais sur ce compte. Cliquez pour fermer.",
       "exit-fault-badge": "⚠ Arrêtée (code {code})",
       "exit-fault-tooltip": "La CLI s’est terminée avec le code de sortie {code}. Elle a peut-être planté ; le code est aussi consigné dans le registre des erreurs.",
       "stuck-badge": "⏳ Aucune activité depuis {minutes} min ou plus",
@@ -7969,7 +7977,8 @@
           "test-ok": "La clé fonctionne.",
           "test-rejected": "Le fournisseur a refusé cette clé.",
           "test-unknown": "Impossible de vérifier la clé. Vous pouvez tout de même l’enregistrer.",
-          "save": "Enregistrer le compte"
+          "save": "Enregistrer le compte",
+          "env-disclosure": "Cette CLI lit la clé dans son environnement : les autres programmes exécutés sous votre compte sur cet ordinateur peuvent aussi la lire."
         },
         "safe": {
           "local": "Stockée uniquement sur cet ordinateur",
@@ -7987,11 +7996,20 @@
           "use-for-new-panes": "Utiliser pour les nouveaux panneaux",
           "stop-using": "Ne plus utiliser pour les nouveaux panneaux",
           "switch-hint": "Les nouveaux panneaux démarrent sur ce compte. Les panneaux ouverts gardent leur compte jusqu’à leur redémarrage.",
-          "pane-unavailable": "Les panneaux ne peuvent pas encore utiliser ce compte."
+          "pane-unavailable": "Les panneaux ne peuvent pas encore utiliser ce compte.",
+          "allow-agents": "Autoriser les agents à ouvrir des panneaux avec cette clé",
+          "allow-agents-hint": "Une fois activé, un commandant ou un agent qui ouvre un nouveau panneau peut choisir cette clé. L’usage est facturé sur cette clé.",
+          "offer-use": "« {name} » enregistrée. Utiliser cette clé pour les nouveaux panneaux {agent} ?",
+          "offer-later": "Pas maintenant",
+          "offer-use-confirm": "Utiliser"
         },
         "error": {
           "subscription-token": "Ceci est un jeton d’abonnement, pas une clé API. Créez une clé API dans la console du fournisseur.",
           "wrong-vendor": "Cette clé appartient à un autre fournisseur.",
+          "classic-token": "Copilot n’accepte pas les jetons classiques. Créez un jeton à granularité fine avec l’autorisation Copilot Requests.",
+          "not-gemini-key": "Collez une clé API Gemini. Elle commence par AIza.",
+          "not-coding-plan-key": "Collez une clé API Coding Plan. Elle commence par sk-sp-.",
+          "invalid-scope": "Choisissez le fournisseur de cette clé.",
           "invalid-secret": "Ceci ne ressemble pas à une clé API.",
           "invalid-name": "Saisissez un nom de 60 caractères maximum.",
           "invalid-reminder": "Saisissez un montant mensuel supérieur à zéro pour la note de budget.",
@@ -9803,7 +9821,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Enregistrer",
     "settings-signing-saved": "Enregistré ✓",
-    "settings-signing-error": "Échec"
+    "settings-signing-error": "Échec",
+    "api-key-chip": "Clé API",
+    "api-key-chip-tooltip": "Ce panneau utilise une clé API. L’usage est facturé sur cette clé.",
+    "key-reopen": "Rouvrir ›",
+    "key-reopen-tooltip": "Rouvrir ce panneau avec {account} et reprendre la conversation"
   },
   "onboard": {
     "step": {

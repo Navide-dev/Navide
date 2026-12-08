@@ -153,14 +153,23 @@ function startAdd(): void {
   selection.value = { type: 'add' }
 }
 
+// The key just saved: its detail asks once whether new panes should use it.
+const offerKeyId = ref('')
+
 function apiKeySaved(profile: ApiKeyProfile): void {
   selection.value = { type: 'account', agentKey: profile.agentKey, profileId: profile.id }
+  offerKeyId.value = profile.id
 }
 
-// A claude API key account has no login to swap in: it is chosen for new panes
-// and set_default refuses it. Any other CLI switches as usual.
+// An API key account of a CLI that can give one pane its own key is chosen
+// for new panes (set_pane_default), never swapped in for everyone. Any other
+// CLI switches as usual.
+function apiKeyPerPane(agentKey: string): boolean {
+  return agentKey === 'claude' || props.api.apiKeyAgents.value[agentKey]?.perPane === true
+}
+
 function apiKeyInUse(profile: ApiKeyProfile): boolean {
-  return profile.agentKey === 'claude'
+  return apiKeyPerPane(profile.agentKey)
     ? props.api.paneDefaults.value[profile.agentKey] === profile.id
     : props.api.defaultProfileId(profile.agentKey) === profile.id
 }
@@ -179,7 +188,7 @@ async function setApiKeyPaneDefault(profile: ApiKeyProfile, profileId: string | 
 }
 
 async function switchToApiKey(profile: ApiKeyProfile): Promise<void> {
-  if (profile.agentKey === 'claude') await setApiKeyPaneDefault(profile, profile.id)
+  if (apiKeyPerPane(profile.agentKey)) await setApiKeyPaneDefault(profile, profile.id)
   else await requestSetDefault(profile.agentKey, profile.id)
 }
 
@@ -975,6 +984,7 @@ onMounted(() => refreshUsage())
           :agents="listAgents.map((s) => ({ agentKey: s.agentKey, label: s.label }))"
           :scopes="scopeChoices(addAgent)"
           :scope="newAccountScope[addAgent] ?? ''"
+          :key-readable="api.apiKeyAgents?.value?.[addAgent]?.readableByOtherPrograms === true"
           @update:scope="newAccountScope[addAgent] = $event"
           @subscribe="addAccount"
           @saved="apiKeySaved"
@@ -986,7 +996,10 @@ onMounted(() => refreshUsage())
           :row="selectedApiKey"
           :agent-label="agentLabel(selectedApiKey.agentKey)"
           :in-use="apiKeyInUse(selectedApiKey)"
+          :per-pane="apiKeyPerPane(selectedApiKey.agentKey)"
           :switching="switching !== null"
+          :offer-use="offerKeyId === selectedApiKey.id"
+          @dismiss-offer="offerKeyId = ''"
           @switch="switchToApiKey(selectedApiKey!)"
           @stop-using="setApiKeyPaneDefault(selectedApiKey!, null)"
           @deleted="selection = null"

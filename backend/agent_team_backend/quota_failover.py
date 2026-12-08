@@ -1068,6 +1068,9 @@ class Incident:
         self.stopped_at: float | None = None
         self.reminded_at: float | None = None
         self.reminders = 0
+        # The post-switch readiness check (pane_readiness.py): one row per
+        # moved pane, what it found and whether it rebuilt the pane.
+        self.readiness: list[dict[str, Any]] = []
 
     def stuck_expires_at(self) -> float | None:
         if self.stopped_at is None:
@@ -1108,6 +1111,7 @@ class Incident:
             "stoppedAt": _now_iso(self.stopped_at) if self.stopped_at is not None else None,
             "expiresAt": _now_iso(e) if (e := self.stuck_expires_at()) is not None and self.open else None,
             "remindedAt": _now_iso(self.reminded_at) if self.reminded_at is not None else None,
+            "readiness": [dict(r) for r in self.readiness],
         }
 
 
@@ -1558,9 +1562,47 @@ class QuotaFailoverService:
         patterns = quota_text_patterns(agent_key)
         if not patterns:
             return False, "no-declared-detector"
-        if text and any(p.search(text) for p in patterns):
-            return True, "cli-text"
-        return False, "text-did-not-match"
+        if not (text and any(p.search(text) for p in patterns)):
+            return False, "text-did-not-match"
+        last_commit = self._last_commit_at(agent_key)
+        if at is not None and last_commit is not None and at <= last_commit:
+            # Text seen before the pool last switched accounts was the
+            # previous account's: it cannot speak for the one live now.
+            return False, "cli-text-stale-epoch"
+        return True, "cli-text"
+
+    def _last_commit_at(self, agent_key: str) -> float | None:
+        """Wall-clock time of the pool's latest committed account swap."""
+        return max((tx.committed_at for tx in self.transactions.values()
+                    if tx.agent_key == agent_key and tx.swapped and tx.committed_at is not None),
+                   default=None)
+
+    def _cli_text_contradicted(self, agent_key: str, auth_scope: str, slot_id: str) -> bool:
+        """A ``cli-text`` report that would chain onto an earlier run (and so
+        stop automatic switching) while the account's own usage reading, taken
+        after the pool last switched, shows quota left. A pane resumed onto
+        the new account repaints the previous one's limit message (12-08: an
+        account at 62 % was chained as exhausted); the reading wins."""
+        prior = self._open_incident_for_scope(agent_key, auth_scope)
+        if prior is not None and self._supersedable(prior, slot_id):
+            prior = None
+        if prior is not None:
+            chains = prior.outgoing_slot_id != slot_id
+        else:
+            chains = self._switched_onto(agent_key, auth_scope, slot_id) is not None
+        if not chains:
+            return False
+        from .usage_service import service
+
+        snap = service.account_snapshots.get(agent_key, {}).get(slot_id)
+        if snap is None and slot_id == self._current_slot(agent_key):
+            snap = service.snapshots.get(agent_key)
+        now = self._now()
+        tier, _headroom, fetched_at = classify_candidate(snap, now=now)
+        if tier != "fresh-headroom" or fetched_at is None:
+            return False
+        last_commit = self._last_commit_at(agent_key)
+        return last_commit is None or fetched_at >= last_commit
 
     def _verify_structured(self, agent_key: str, pane_id: str, at: float | None) -> tuple[bool, str]:
         from . import app
@@ -1666,6 +1708,8 @@ class QuotaFailoverService:
                 agent_key, slot_id, source, str(payload.get("text") or ""), window_kind,
                 pane_id=pane_id, at=at,
             )
+        if trusted and source == "cli-text" and self._cli_text_contradicted(agent_key, auth_scope, slot_id):
+            trusted, why = False, "cli-text-usage-has-headroom"
         if trusted and at is not None:
             try:
                 updated = await asyncio.to_thread(
@@ -2892,6 +2936,29 @@ class QuotaFailoverService:
                 asyncio.ensure_future(listener(dict(event))).add_done_callback(_listener_done)
             except Exception:  # noqa: BLE001 — a notice must never reach the switch
                 log.exception("quota_failover: a commit listener could not start")
+
+    # ── readiness after a switch ──────────────────────────────────────────
+
+    def readiness_targets(self, transaction_id: str) -> list[str]:
+        """The panes a committed switch moved, each by the id it holds now: a
+        restarted pane reported its replacement through settle."""
+        tx = self.transactions.get(transaction_id)
+        if tx is None:
+            return []
+        ids = [str(p.get("newPaneId") or p.get("paneId") or "") for p in tx.panes.values()]
+        ids += [str(p.get("paneId") or "") for p in tx.hot_switched_panes]
+        return [i for i in dict.fromkeys(ids) if i]
+
+    async def record_readiness(self, transaction_id: str, rows: list[dict[str, Any]]) -> None:
+        """Keep what the readiness check found on the switch's incident."""
+        tx = self.transactions.get(transaction_id)
+        incident = self.incidents.get(tx.incident_id) if tx is not None else None
+        if incident is None:
+            return
+        now = self._now()
+        incident.readiness = [{**r, "checkedAt": _now_iso(now)} for r in rows]
+        incident.updated_at = now
+        await self._broadcast_changed()
 
     # ── settling ──────────────────────────────────────────────────────────
 

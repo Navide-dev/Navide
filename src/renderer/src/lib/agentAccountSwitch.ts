@@ -9,8 +9,10 @@ import type { AccountSwitchQueue, SwitchOutcome } from './accountSwitchQueue'
  * It is the user's own click, without the questions: the window's own switch
  * handler (cliAccountSwitch) runs with the vendor and the account and nothing
  * else — no force, no restoreLive. Where the user's click would ask before
- * restarting running panes, this waits for those panes to go idle instead
- * (accountSwitchQueue) and answers "queued" at once; a changed live login the
+ * restarting running panes, an agent's request waits for those panes to go
+ * idle instead (accountSwitchQueue) and answers "queued" at once; a chat
+ * button is the user's own press, so it switches now and restarts them as the
+ * click does once confirmed (chatPress). A changed live login the
  * click would ask about is refused (LIVE_DRIFT), never assumed. The caller
  * hears back a status and account display names only: never an email the
  * user did not use as a name, a credential or a backend message.
@@ -86,6 +88,14 @@ export function switchRequester(args: Record<string, unknown>): AccountSwitchReq
   return source ? { source, name } : undefined
 }
 
+/** A chat button (Telegram) is the user pressing it, from another device: it
+ *  answers the click's restart question with yes. An agent's request (source
+ *  "mcp") never does. Only the backend sets `requester`. */
+export function chatPress(args: Record<string, unknown>): boolean {
+  const requester = switchRequester(args)
+  return !!requester && requester.source !== 'mcp'
+}
+
 /** What runAgentAccountSwitch needs from the main window. */
 export interface AgentAccountSwitchDeps {
   accounts: AgentAccountSwitchAccounts
@@ -94,7 +104,7 @@ export interface AgentAccountSwitchDeps {
   switchAccount: (
     agentKey: string,
     profileId: string | null,
-    opts: { unattended: { restartRunning: (count: number) => Promise<boolean> } },
+    opts: { unattended: { restartRunning: (count: number) => Promise<boolean>; asClick?: boolean } },
   ) => Promise<SetDefaultResult>
   /** Panes of `agentKey` working now, in EVERY window (the backend's view
    *  joined with this window's): a forced switch restarts them all. */
@@ -125,6 +135,7 @@ export async function runAgentAccountSwitch(
   deps.queue.supersede(key)
   // A queued run switches only from the account the request was made against.
   const fromAtRequest = plan.fromId ?? DEFAULT_SLOT_ID
+  const pressed = chatPress(args)
 
   const attempt = async (): Promise<SwitchOutcome> => {
     const now = planAgentAccountSwitch({ ...request, expectedFrom: fromAtRequest }, deps.accounts)
@@ -134,10 +145,12 @@ export async function runAgentAccountSwitch(
     let deferred = false
     const res = await deps.switchAccount(now.agentKey, now.targetId, {
       unattended: {
-        // The user's click would ask before restarting these; this restarts
-        // them only once none of them is working, and otherwise waits.
+        // The user's click would ask before restarting these. A chat press is
+        // that click answered yes; an agent's request restarts them only once
+        // none of them is working, and otherwise waits.
+        asClick: pressed,
         restartRunning: async () => {
-          if ((await deps.busyPanes(now.agentKey)) === 0) return true
+          if (pressed || (await deps.busyPanes(now.agentKey)) === 0) return true
           deferred = true
           return false
         },

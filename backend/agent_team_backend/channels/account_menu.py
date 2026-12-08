@@ -56,6 +56,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "尚未登入",
         "default": "Default（內建）",
         "no_reading": "—",
+        "api_key": "API 金鑰，依用量計費",
         "cancel": "✖ 取消",
         "cancelled": "已取消切換帳號。",
         "not_owner": "只有開這份選單的人能按。要切換請自己傳 /account。",
@@ -66,6 +67,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ 正在把 Claude 切到 {to}…",
         "ok": "✅ Claude 已從 {from} 切到 {to}。",
         "ok_signed_out": "⚠️ Claude 已切到 {to}，但這個帳號沒有可用的登入，Navide 視窗已開始登入流程。",
+        "ok_pane": "✅ 這個分格已改用 {to}，其他分格不變。",
         "needs_window": "這次切換需要在 Navide 視窗確認（{code}），沒有切換，請到視窗操作。",
         "failed": "❌ 沒有切換帳號：{error}",
         "audited": "已寫入 Navide Guard 稽核。",
@@ -90,6 +92,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "Not signed in",
         "default": "Default (built-in)",
         "no_reading": "—",
+        "api_key": "API key, billed per use",
         "cancel": "✖ Cancel",
         "cancelled": "Account switch cancelled.",
         "not_owner": "Only the person who opened this menu can use it. Send /account to open your own.",
@@ -100,6 +103,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ Switching Claude to {to}…",
         "ok": "✅ Claude switched from {from} to {to}.",
         "ok_signed_out": "⚠️ Claude switched to {to}, but that account has no usable sign-in; the Navide window started one.",
+        "ok_pane": "✅ This pane now runs on {to}; other panes stay as they were.",
         "needs_window": "This switch needs a confirmation in the Navide window ({code}); nothing was switched. Use the window.",
         "failed": "❌ No account was switched: {error}",
         "audited": "Recorded in the Navide Guard audit.",
@@ -124,6 +128,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "未ログイン",
         "default": "既定（組み込み）",
         "no_reading": "—",
+        "api_key": "API キー（従量課金）",
         "cancel": "✖ キャンセル",
         "cancelled": "アカウントの切り替えをキャンセルしました。",
         "not_owner": "このメニューを開いた人だけが押せます。自分で /account を送ってください。",
@@ -134,6 +139,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ Claude を {to} に切り替えています…",
         "ok": "✅ Claude を {from} から {to} に切り替えました。",
         "ok_signed_out": "⚠️ Claude を {to} に切り替えましたが、このアカウントは使えるログインがありません。Navide のウィンドウでログインを始めました。",
+        "ok_pane": "✅ このペインは {to} で動くようになりました。ほかのペインはそのままです。",
         "needs_window": "この切り替えは Navide のウィンドウでの確認が必要です（{code}）。切り替えていません。ウィンドウで操作してください。",
         "failed": "❌ アカウントを切り替えられませんでした：{error}",
         "audited": "Navide Guard の監査に記録しました。",
@@ -158,6 +164,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "尚未登录",
         "default": "Default（内置）",
         "no_reading": "—",
+        "api_key": "API 密钥，按用量计费",
         "cancel": "✖ 取消",
         "cancelled": "已取消切换账号。",
         "not_owner": "只有打开这份菜单的人能按。要切换请自己发 /account。",
@@ -168,6 +175,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ 正在把 Claude 切到 {to}…",
         "ok": "✅ Claude 已从 {from} 切到 {to}。",
         "ok_signed_out": "⚠️ Claude 已切到 {to}，但这个账号没有可用的登录，Navide 窗口已开始登录流程。",
+        "ok_pane": "✅ 这个分格已改用 {to}，其他分格不变。",
         "needs_window": "这次切换需要在 Navide 窗口确认（{code}），没有切换，请到窗口操作。",
         "failed": "❌ 没有切换账号：{error}",
         "audited": "已写入 Navide Guard 审计。",
@@ -192,6 +200,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "로그인 안 됨",
         "default": "기본값(기본 제공)",
         "no_reading": "—",
+        "api_key": "API 키, 사용량 과금",
         "cancel": "✖ 취소",
         "cancelled": "계정 전환을 취소했어요.",
         "not_owner": "이 메뉴를 연 사람만 누를 수 있어요. 직접 /account를 보내 주세요.",
@@ -202,6 +211,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ Claude를 {to}(으)로 전환하는 중…",
         "ok": "✅ Claude를 {from}에서 {to}(으)로 전환했어요.",
         "ok_signed_out": "⚠️ Claude를 {to}(으)로 전환했지만 이 계정에 사용할 수 있는 로그인이 없어 Navide 창에서 로그인을 시작했어요.",
+        "ok_pane": "✅ 이 창은 이제 {to}(으)로 실행돼요. 다른 창은 그대로예요.",
         "needs_window": "이 전환은 Navide 창에서 확인이 필요해요({code}). 전환하지 않았어요. 창에서 해 주세요.",
         "failed": "❌ 계정을 전환하지 못했어요: {error}",
         "audited": "Navide Guard 감사 기록에 남겼어요.",
@@ -226,6 +236,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "Sin sesión iniciada",
         "default": "Predeterminada (integrada)",
         "no_reading": "—",
+        "api_key": "clave de API, pago por uso",
         "cancel": "✖ Cancelar",
         "cancelled": "Cambio de cuenta cancelado.",
         "not_owner": "Solo quien abrió este menú puede usarlo. Envía /account para abrir el tuyo.",
@@ -236,6 +247,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ Cambiando Claude a {to}…",
         "ok": "✅ Claude cambió de {from} a {to}.",
         "ok_signed_out": "⚠️ Claude cambió a {to}, pero esa cuenta no tiene una sesión válida; la ventana de Navide inició una.",
+        "ok_pane": "✅ Este panel ahora usa {to}; los demás paneles no cambian.",
         "needs_window": "Este cambio necesita confirmarse en la ventana de Navide ({code}); no se cambió nada. Usa la ventana.",
         "failed": "❌ No se cambió de cuenta: {error}",
         "audited": "Registrado en la auditoría de Navide Guard.",
@@ -260,6 +272,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "Non connecté",
         "default": "Par défaut (intégré)",
         "no_reading": "—",
+        "api_key": "clé d’API, facturée à l’usage",
         "cancel": "✖ Annuler",
         "cancelled": "Changement de compte annulé.",
         "not_owner": "Seule la personne qui a ouvert ce menu peut s’en servir. Envoyez /account pour ouvrir le vôtre.",
@@ -270,6 +283,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ Passage de Claude à {to}…",
         "ok": "✅ Claude est passé de {from} à {to}.",
         "ok_signed_out": "⚠️ Claude est passé à {to}, mais ce compte n’a pas de connexion utilisable ; la fenêtre Navide en a lancé une.",
+        "ok_pane": "✅ Ce panneau utilise maintenant {to}. Les autres panneaux ne changent pas.",
         "needs_window": "Ce changement doit être confirmé dans la fenêtre Navide ({code}) ; rien n’a été changé. Utilisez la fenêtre.",
         "failed": "❌ Aucun compte n’a été changé : {error}",
         "audited": "Consigné dans l’audit Navide Guard.",
@@ -294,6 +308,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "Nicht angemeldet",
         "default": "Standard (integriert)",
         "no_reading": "—",
+        "api_key": "API-Schlüssel, nutzungsbasiert abgerechnet",
         "cancel": "✖ Abbrechen",
         "cancelled": "Kontowechsel abgebrochen.",
         "not_owner": "Nur wer dieses Menü geöffnet hat, kann es benutzen. Sende /account für ein eigenes.",
@@ -304,6 +319,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ Claude wird zu {to} gewechselt…",
         "ok": "✅ Claude wurde von {from} zu {to} gewechselt.",
         "ok_signed_out": "⚠️ Claude wurde zu {to} gewechselt, aber dieses Konto hat keine nutzbare Anmeldung; das Navide-Fenster hat eine gestartet.",
+        "ok_pane": "✅ Dieser Bereich läuft jetzt mit {to}; die anderen Bereiche bleiben unverändert.",
         "needs_window": "Dieser Wechsel muss im Navide-Fenster bestätigt werden ({code}); nichts wurde gewechselt. Nutze das Fenster.",
         "failed": "❌ Kein Konto gewechselt: {error}",
         "audited": "Im Navide-Guard-Protokoll vermerkt.",
@@ -328,6 +344,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "Sem login",
         "default": "Padrão (integrada)",
         "no_reading": "—",
+        "api_key": "chave de API, cobrança por uso",
         "cancel": "✖ Cancelar",
         "cancelled": "Troca de conta cancelada.",
         "not_owner": "Só quem abriu este menu pode usá-lo. Envie /account para abrir o seu.",
@@ -338,6 +355,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ Trocando o Claude para {to}…",
         "ok": "✅ O Claude trocou de {from} para {to}.",
         "ok_signed_out": "⚠️ O Claude trocou para {to}, mas essa conta não tem login utilizável; a janela do Navide iniciou um.",
+        "ok_pane": "✅ Este painel agora usa {to}; os outros painéis não mudam.",
         "needs_window": "Esta troca precisa de confirmação na janela do Navide ({code}); nada foi trocado. Use a janela.",
         "failed": "❌ Nenhuma conta foi trocada: {error}",
         "audited": "Registrado na auditoria do Navide Guard.",
@@ -362,6 +380,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "Вход не выполнен",
         "default": "По умолчанию (встроенный)",
         "no_reading": "—",
+        "api_key": "API-ключ, оплата по использованию",
         "cancel": "✖ Отмена",
         "cancelled": "Смена аккаунта отменена.",
         "not_owner": "Пользоваться меню может только тот, кто его открыл. Отправьте /account, чтобы открыть своё.",
@@ -372,6 +391,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ Переключаю Claude на {to}…",
         "ok": "✅ Claude переключён с {from} на {to}.",
         "ok_signed_out": "⚠️ Claude переключён на {to}, но у этого аккаунта нет рабочего входа; окно Navide начало вход.",
+        "ok_pane": "✅ Эта панель теперь работает на {to}; остальные панели не изменились.",
         "needs_window": "Это переключение нужно подтвердить в окне Navide ({code}); ничего не изменено. Используйте окно.",
         "failed": "❌ Аккаунт не сменён: {error}",
         "audited": "Записано в аудит Navide Guard.",
@@ -396,6 +416,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "signed_out": "Chưa đăng nhập",
         "default": "Mặc định (tích hợp sẵn)",
         "no_reading": "—",
+        "api_key": "Khóa API, tính phí theo mức dùng",
         "cancel": "✖ Hủy",
         "cancelled": "Đã hủy đổi tài khoản.",
         "not_owner": "Chỉ người mở menu này mới bấm được. Hãy gửi /account để mở menu của bạn.",
@@ -406,6 +427,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "switching": "⏳ Đang đổi Claude sang {to}…",
         "ok": "✅ Claude đã đổi từ {from} sang {to}.",
         "ok_signed_out": "⚠️ Claude đã đổi sang {to}, nhưng tài khoản này chưa có đăng nhập dùng được; cửa sổ Navide đã bắt đầu đăng nhập.",
+        "ok_pane": "✅ Pane này giờ chạy trên {to}; các pane khác giữ nguyên.",
         "needs_window": "Lần đổi này cần xác nhận trong cửa sổ Navide ({code}); chưa đổi gì. Hãy dùng cửa sổ.",
         "failed": "❌ Chưa đổi tài khoản: {error}",
         "audited": "Đã ghi vào nhật ký Navide Guard.",
@@ -452,6 +474,9 @@ class AccountRow:
     # What a group chat shows (others read it): the alias or the given name, never an
     # email's local part. None = the same as label; "" = the generic Default.
     group_label: str | None = None
+    # An API key the user lets agents use: billed per use, and a switch moves only the
+    # bound pane onto it.
+    api_key: bool = False
 
     @classmethod
     def from_window(cls, raw: dict[str, Any]) -> AccountRow:
@@ -463,6 +488,7 @@ class AccountRow:
             stale=raw.get("stale") is True, signed_out=raw.get("signedOut") is True,
             active=raw.get("active") is True, builtin=raw.get("builtin") is True,
             group_label=mask_email(str(raw["groupLabel"])) if isinstance(raw.get("groupLabel"), str) else None,
+            api_key=raw.get("apiKey") is True,
         )
 
     def name(self, lang: str, *, group: bool = False) -> str:
@@ -471,7 +497,9 @@ class AccountRow:
         return text(lang, "default") if self.builtin else self.label
 
     def shown(self, lang: str, *, group: bool = False) -> str:
-        if self.signed_out:
+        if self.api_key:
+            figure = text(lang, "api_key")
+        elif self.signed_out:
             figure = text(lang, "signed_out")
         elif self.remaining is None:
             figure = text(lang, "no_reading")

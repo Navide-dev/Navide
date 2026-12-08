@@ -138,6 +138,7 @@ from ..log_readers.base import (
 )
 from .. import rich_images
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     PlatformInstall,
     AccountSwitchSpec,
@@ -892,6 +893,7 @@ SPEC = VendorSpec(
     live_file_resolver=lambda home: _muse_auth_file(home),
     slot_file="auth.json",
     identity_from_secret=identity_from_secret,
+    api_key=ApiKeyDelivery(method=API_KEY_ENV, env_vars=("META_API_KEY",)),
     account_switch=AccountSwitchSpec(
         auth_scope="muse",
         method="restart",

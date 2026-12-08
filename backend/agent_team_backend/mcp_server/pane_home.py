@@ -46,7 +46,7 @@ from typing import Any
 import tomli_w
 
 from agent_team_backend.cli_vendors import registry
-from agent_team_backend.cli_vendors.base import McpWiring, mcp_document
+from agent_team_backend.cli_vendors.base import API_KEY_PANE_MARKER, McpWiring, mcp_document
 from agent_team_backend import applog, osplat
 from agent_team_backend.osplat import secret_files
 
@@ -440,6 +440,7 @@ def prepare(
     server_label: str = "",
     legacy_names: Sequence[str] = (),
     workspace: str = "",
+    api_key_pane: bool = False,
 ) -> tuple[str, str] | None:
     """Build (or refresh) the pane's shim and return ``(env_var, path)``.
 
@@ -448,7 +449,8 @@ def prepare(
     The server's name, display label and former names are the caller's: this
     module must not import the one that serves the endpoint. ``workspace`` is
     the pane's working directory: the only folders a grok pane's trust may
-    leave its shim for. Blocking I/O: call off the event loop.
+    leave its shim for. ``api_key_pane``: the pane runs on an API key account
+    of its own (see _apply_key_settings). Blocking I/O: call off the event loop.
     """
     spec = SHIM_SPECS.get(agent_key)
     root = shim_root(agent_key, pane_id)
@@ -494,6 +496,7 @@ def prepare(
         else:
             vendor_root = root
         _seed_link_targets(spec, real_vendor, vendor_root)
+        key_folder = _apply_key_settings(agent_key, real_vendor, vendor_root, api_key_pane)
         # Rebuild each directory on the way to the config file, so only the
         # leaf is ours and every sibling stays a link to the user's.
         src, dst = real_vendor, vendor_root
@@ -503,6 +506,8 @@ def prepare(
                 skip.add(GROK_TRUST_FILE)  # the pane's own copy, written below
             if agent_key == "kiro" and dst == vendor_root:
                 skip.add(KIRO_HOOKS_DIR)  # rebuilt below, with Navide's hook in it
+            if key_folder and dst == vendor_root:
+                skip.add(key_folder)  # the key pane's own, never adopted away
             _mirror(dst, src, skip, adopt=True, volatile=spec.volatile)
             src, dst = src / name, dst / name
         existing = _base_config(src, dst)
@@ -523,6 +528,51 @@ def prepare(
         log.warning("could not prepare %s shim home for pane %s: %s", agent_key, pane_id, err)
         return None
     return spec.env_var, str(root)
+
+
+# ---- API key pane settings ----
+
+
+def _apply_key_settings(agent_key: str, real_vendor: Path, vendor_root: Path, on: bool) -> str:
+    """Give a pane running on an API key the settings its CLI needs to use it.
+
+    The vendor names a JSON file one folder down in its directory
+    (``ApiKeyDelivery.shim_settings_file``). For a key pane that folder is
+    rebuilt like the directories on the way to the MCP config: every sibling a
+    link to the user's, and the file a copy of the user's with
+    ``shim_settings`` merged in, refreshed on every spawn. The marker says the
+    folder is this function's. Any other pane of the same id gets the link
+    back, entries it created moved out to the user's folder first. Returns the
+    folder name while it is the key pane's, else "".
+    """
+    api_key = registry.VENDORS[agent_key].api_key
+    relpath = api_key.shim_settings_file if api_key is not None else ()
+    if len(relpath) != 2:
+        return ""
+    name, filename = relpath
+    folder, real_folder = vendor_root / name, real_vendor / name
+    marker = folder / API_KEY_PANE_MARKER
+    if on:
+        if folder.is_symlink():
+            folder.unlink()
+        _mirror(folder, real_folder, {filename, API_KEY_PANE_MARKER}, adopt=True)
+        user = _read_config_object(real_folder / filename)
+        _write_text(marker, "")
+        _write_config(folder / filename, {**user, **dict(api_key.shim_settings)})
+        return name
+    if folder.is_symlink() or not marker.exists():
+        return ""
+    (folder / filename).unlink(missing_ok=True)
+    marker.unlink()
+    _mirror(folder, real_folder, set(), adopt=True)
+    for entry in list(folder.iterdir()):
+        if entry.is_symlink():
+            entry.unlink()
+    try:
+        folder.rmdir()
+    except OSError as err:
+        log.warning("could not return %s to the shared folder: %s", folder, err)
+    return ""
 
 
 # ---- kiro turn-end hook ----

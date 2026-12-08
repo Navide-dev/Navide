@@ -1,4 +1,4 @@
-import type { CliProfile } from '../../composables/useCliProfiles'
+import type { ApiKeyAgentDelivery, CliProfile } from '../../composables/useCliProfiles'
 import type { useBackend } from '../../composables/useBackend'
 
 /** A CLI profile of the API key kind. The key itself never comes back from the
@@ -21,9 +21,19 @@ export interface ApiKeyAnswer {
   error_code?: string
 }
 
-/** Same list as the backend's api_key_accounts.SUPPORTED_AGENT_KEYS; the live
- *  list, with how each CLI takes its key, is useCliProfiles().apiKeyAgents. */
-export const API_KEY_AGENTS: readonly string[] = ['claude', 'codex']
+/** The backend's api_key_accounts.SUPPORTED_AGENT_KEYS, less the CLIs whose
+ *  key must name a provider (aider, opencode) until the add screen can choose
+ *  one. The live list, with how each CLI takes its key, is
+ *  useCliProfiles().apiKeyAgents. */
+export const API_KEY_AGENTS: readonly string[] = [
+  'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'droid', 'grok', 'kilo', 'kimi', 'muse', 'qwen',
+]
+
+/** Whether a key of this CLI is chosen per pane (the other panes keep their
+ *  account), as the backend declares it in `cli_profiles.list` → api_key_agents. */
+export function keyRunsPerPane(agents: Record<string, ApiKeyAgentDelivery> | undefined, agentKey: string): boolean {
+  return agents?.[agentKey]?.perPane === true
+}
 
 export function isApiKeyProfile(profile: CliProfile | null | undefined): profile is ApiKeyProfile {
   return (profile as Partial<ApiKeyProfile> | null | undefined)?.authKind === 'api-key'
@@ -42,8 +52,10 @@ export function apiKeyAccountCalls(backend: ReturnType<typeof useBackend>) {
   }
 
   return {
-    create: (agentKey: string, name: string, secret: string, monthlyReminderUsd: number | null) =>
-      call('cli_profiles.api_key_create', { agentKey, name, secret, monthlyReminderUsd }),
+    /** `scope`: the provider the key is for, for a CLI that takes keys from
+     *  several (useCliProfiles().apiKeyAgents[agentKey].scopes). */
+    create: (agentKey: string, name: string, secret: string, monthlyReminderUsd: number | null, scope?: string) =>
+      call('cli_profiles.api_key_create', { agentKey, name, secret, monthlyReminderUsd, ...(scope ? { scope } : {}) }),
     update: (
       id: string,
       fields: { name?: string; monthlyReminderUsd?: number | null; autoSwitch?: boolean; allowAgents?: boolean },

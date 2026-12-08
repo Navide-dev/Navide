@@ -28,11 +28,17 @@ export interface CliProfile {
  *  reports it (`cli_profiles.list` → api_key_agents). Only CLIs that take API
  *  key accounts are listed. `available`: works on this computer.
  *  `readableByOtherPrograms`: the key sits in the pane's environment, where
- *  other programs running as the user can read it. */
+ *  other programs running as the user can read it. `perPane`: a key is
+ *  chosen for new panes, and the other panes keep their account. */
 export interface ApiKeyAgentDelivery {
   method: 'helper' | 'config-file' | 'env'
   available: boolean
   readableByOtherPrograms: boolean
+  perPane: boolean
+  /** The providers a key can be for; empty for a CLI with one. */
+  scopes?: string[]
+  /** The CLI's own settings currently pick a sign-in that leaves a key unused. */
+  keyIgnoredNow?: boolean
 }
 
 /** What a vendor declares about switching accounts, as the backend reports it
@@ -772,8 +778,10 @@ export type CliAccountSwitchHandler = (
     restoreLive?: { liveFingerprint: string }
     /** A switch nobody clicked (an agent's or a chat button's): no dialog.
      *  `restartRunning` answers instead of the restart confirm, and a live
-     *  login only the user could vouch for is refused (LIVE_DRIFT). */
-    unattended?: { restartRunning: (count: number) => Promise<boolean> }
+     *  login only the user could vouch for is refused (LIVE_DRIFT).
+     *  `asClick` (a chat button press) restarts working panes as the click
+     *  does, instead of leaving them until they are idle. */
+    unattended?: { restartRunning: (count: number) => Promise<boolean>; asClick?: boolean }
   },
 ) => Promise<SetDefaultResult>
 
@@ -894,7 +902,9 @@ export function createCliAccountSwitchHandler(
     return afterSwitch(agentKey, await api.setDefault(agentKey, profileId, {
       force: true,
       ...(restoreLive ? { restoreLive } : {}),
-      ...(unattended ? { unattended: true } : {}),
+      // A chat press restarts the panes as the click does; an agent's
+      // switch leaves working ones until they are idle.
+      ...(unattended && !unattended.asClick ? { unattended: true } : {}),
     }))
   }
 }

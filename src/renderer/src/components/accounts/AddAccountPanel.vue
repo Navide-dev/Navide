@@ -6,7 +6,6 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
-import { isWindows } from '../../../../shared/osplat'
 import { API_KEY_AGENTS, type ApiKeyProfile, type ApiKeyTestResult, type apiKeyAccountCalls } from './apiKeyAccount'
 import ApiKeyField, { reminderAmount } from './ApiKeyField.vue'
 
@@ -17,6 +16,9 @@ const props = defineProps<{
   /** Providers a multi-scope CLI must pick from before signing in. */
   scopes: string[]
   scope: string
+  /** The CLI takes the key from the pane's environment, where other programs
+   *  running as the user can read it (api_key_agents.readableByOtherPrograms). */
+  keyReadable?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'update:agentKey', agentKey: string): void
@@ -41,8 +43,6 @@ let testRun = 0
 
 const agentLabel = computed(() => props.agents.find((a) => a.agentKey === props.agentKey)?.label ?? '')
 const keysSupported = computed(() => API_KEY_AGENTS.includes(props.agentKey))
-// Said here rather than after a key was pasted and refused.
-const keysBlockedHere = computed(() => props.agentKey === 'claude' && isWindows())
 
 function reset(): void {
   name.value = ''
@@ -123,14 +123,12 @@ const canSave = computed(
           <b>{{ t('settings.accounts.api-keys.add.subscription') }}</b>
           <span>{{ t('settings.accounts.api-keys.add.subscription-desc') }}</span>
         </button>
-        <button type="button" class="add-way" :disabled="!keysSupported || keysBlockedHere" data-way="api-key" @click="step = 'api-key'">
+        <button type="button" class="add-way" :disabled="!keysSupported" data-way="api-key" @click="step = 'api-key'">
           <b>{{ t('settings.accounts.api-keys.add.api-key') }}</b>
           <span>{{
-            keysBlockedHere
-              ? t('settings.accounts.api-keys.error.unsupported-platform')
-              : keysSupported
-                ? t('settings.accounts.api-keys.add.api-key-desc')
-                : t('settings.accounts.api-keys.add.api-key-unsupported')
+            keysSupported
+              ? t('settings.accounts.api-keys.add.api-key-desc')
+              : t('settings.accounts.api-keys.add.api-key-unsupported')
           }}</span>
         </button>
         <button type="button" class="add-way" disabled>
@@ -165,6 +163,9 @@ const canSave = computed(
       <input id="api-key-reminder" v-model="reminder" class="ak-input ak-amount" type="number" min="1" step="1" />
       <p class="ak-hint">{{ t('settings.accounts.api-keys.form.reminder-hint') }}</p>
       <p v-if="errorCode" class="ak-error" role="alert">{{ t(`settings.accounts.api-keys.error.${errorCode}`) }}</p>
+      <p v-if="keyReadable" class="ak-hint" data-testid="api-key-env-disclosure">
+        {{ t('settings.accounts.api-keys.form.env-disclosure') }}
+      </p>
       <ul class="ak-safe">
         <li>{{ t('settings.accounts.api-keys.safe.local') }}</li>
         <li>{{ t('settings.accounts.api-keys.safe.no-sync') }}</li>

@@ -245,6 +245,7 @@ import {
   runKickoffAttempts, submitHeldCopy, terminalKickoffOutcome, type ReportedKickoff,
 } from './lib/spawnKickoff'
 import { answerStartupPrompt, decideStartupPrompt, readContinueNotice, readStartupPrompt, settleStartupPrompts, waitStartupPromptGone } from './lib/startupPrompts'
+import { copyOnAccountMismatch, copySessionToCurrentLogin, readAccountMismatch } from './lib/accountMismatch'
 import { blockingDialogShown, confirmWeakSubmit, shouldWatchTurn } from './lib/submitTurnConfirm'
 import { awaitLateSubmit, awaitTurnAfterFailure, busyLines, newBusyLine, type LateSubmit } from './lib/submitStall'
 import { terminalMultilineRefusal } from './lib/terminalInput'
@@ -390,7 +391,7 @@ import {
   type WelcomeFacts,
   type WelcomeTourDecision,
 } from './lib/welcomeTour'
-import { accountUsageFor, formatRemaining, initUsage, isExhausted, readingIsCurrent, refreshUsage, remainingPercent, remainingTier, usageFor } from './composables/useUsage'
+import { accountUsageFor, formatRemaining, hasHeadlineHeadroom, initUsage, isExhausted, readingIsCurrent, refreshUsage, remainingPercent, remainingTier, usageFor } from './composables/useUsage'
 import { judgeReading, quotaSemanticsFor } from './lib/quotaFailover'
 import { leaveLimitMenuAndResume, paneParkedOnLimitMenu } from './lib/claudeLimitMenu'
 import {
@@ -487,7 +488,7 @@ import {
   type PrepareEventPane,
   type RestartOutcome,
 } from './composables/useQuotaFailover'
-import { accountLabel } from './lib/accountLabel'
+import { accountDisplayName, accountLabel } from './lib/accountLabel'
 import { createSignInConfirm, runAgentSignIn, SIGN_IN_PANE_INPUT_REFUSAL } from './lib/agentSignIn'
 import { runAgentAccountSwitch, switchRequester } from './lib/agentAccountSwitch'
 import { channelAccountMenu, type ChannelAccountDeps } from './lib/channelAccountSwitch'
@@ -513,6 +514,7 @@ import {
 } from './lib/accountFollowSwitch'
 import { restartPaneForAccountSwitch, switchMovesPane } from './lib/accountSwitchRestart'
 import { markSwitchInterrupted } from './composables/useSwitchInterrupted'
+import { markAccountCopied } from './composables/useAccountCopied'
 import {
   accountFollowKey,
   accountPinKey,
@@ -2184,6 +2186,13 @@ interface ActivePane {
    *  expired-login message (see lib/cliLoginExpired); cleared once the login
    *  command is re-sent via the badge click. Not persisted to PaneRecord. */
   loginExpired?: boolean
+  /** Runtime-only: Claude Code shows "This session belongs to another
+   *  account" on this pane (lib/accountMismatch). Not persisted. */
+  accountMismatch?: { startedAs: string; loggedInAs: string; since: number }
+  /** Runtime-only: the session id the pane carried when its conversation was
+   *  copied to the login it runs on now. The copy has a new id, which the next
+   *  turn event names; it is adopted over this one. Not persisted. */
+  accountCopiedFrom?: string
   /** Runtime-only: the backend saw this pane's CLI up for minutes without it
    *  ever reaching Navide's tool server (mcp_connect_watch). Not persisted. */
   mcpNeverConnected?: boolean
@@ -5139,6 +5148,7 @@ function pollAwaitingPanes(): void {
     // A badge must never take messaging down with it.
     try {
       const screen = ref.readScreenTail(AWAITING_SCREEN_LINES) as unknown as string
+      syncPaneAccountMismatch(pane, screenKey, screen)
       const boxOnScreen = matchAwaitingInput(screenKey, screen)
         || updatePromptHolds(pane.id, screenKey)
       // The safety net under a held permission wait (see holdOutlivedBox): the
@@ -7525,6 +7535,95 @@ function clearPaneLoginExpired(pane: ActivePane): void {
   reportPaneLogin(pane, 'ok')
 }
 
+// ── A session that belongs to another account (lib/accountMismatch) ────────
+const accountMismatchInFlight = new Set<string>()
+
+/** Keep pane.accountMismatch in step with Claude Code's dialog on screen; a
+ *  dialog seen for the first time is answered when copying is allowed. */
+function syncPaneAccountMismatch(pane: ActivePane, screenKey: string, screen: string): void {
+  const read = readAccountMismatch(screenKey, screen)
+  if (!read) {
+    if (pane.accountMismatch && !accountMismatchInFlight.has(pane.id)) pane.accountMismatch = undefined
+    return
+  }
+  if (pane.accountMismatch) return
+  pane.accountMismatch = { startedAs: read.startedAs, loggedInAs: read.loggedInAs, since: Date.now() }
+  pipelineLog(`[pane ${pane.id.slice(0, 8)}] its session belongs to another account`)
+  if (copyOnAccountMismatch()) void resolvePaneAccountMismatch(pane.id)
+}
+
+/** Whether the pane is on the "belongs to another account" dialog. */
+function paneAccountMismatch(paneId: string): boolean {
+  return !!panes.value.find((p) => p.id === paneId)?.accountMismatch
+}
+
+/** The account (null for Default) whose recorded login is `email`; undefined
+ *  when none is. The email only finds the account, it is never shown. */
+function accountWithLogin(agentKey: string, email: string): string | null | undefined {
+  const want = email.trim().toLowerCase()
+  const slots: (string | null)[] = [null, ...cliProfilesApi.profilesForAgent(agentKey).map((p) => p.id)]
+  return slots.find((slot) => cliProfilesApi.identityFor(agentKey, slot)?.email?.toLowerCase() === want)
+}
+
+/** The account the pane's session started on, when it is not the one the
+ *  pane runs on now: the pin a switch leaves behind (ui.profileId). */
+function paneOriginAccount(pane: ActivePane): string | null {
+  const live = cliProfilesApi.defaultProfileId(pane.agentKey) ?? '__default__'
+  return pane.profileId && pane.profileId !== live ? pane.profileId : null
+}
+
+type AccountMismatchResolution = {
+  ok: boolean
+  mode?: 'copied' | 'original-account'
+  paneId?: string
+  sessionId?: string
+  reason?: 'not-mismatch' | 'in-progress' | 'answer-failed' | 'only-original-account'
+}
+
+/** Settle a pane on the dialog: copy its conversation to the login it runs
+ *  on now (only when copying is allowed — the copy shares the history with
+ *  that account), else reopen it on the account it started on while that one
+ *  has quota left. 'only-original-account' when neither can be done. */
+async function resolvePaneAccountMismatch(paneId: string): Promise<AccountMismatchResolution> {
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane?.accountMismatch) return { ok: false, reason: 'not-mismatch' }
+  if (accountMismatchInFlight.has(paneId)) return { ok: false, reason: 'in-progress' }
+  accountMismatchInFlight.add(paneId)
+  try {
+    if (copyOnAccountMismatch()) {
+      const from = paneResumeSessionId(pane)
+      const loggedInAs = pane.accountMismatch.loggedInAs
+      if (await copySessionToCurrentLogin(startupPromptDeps(pane.agentKey, paneId))) {
+        pane.accountMismatch = undefined
+        if (from) pane.accountCopiedFrom = from
+        const slot = accountWithLogin(pane.agentKey, loggedInAs)
+        markAccountCopied(paneId, slot === undefined ? '' : accountDisplayName(cliProfilesApi, pane.agentKey, slot ?? '__default__', i18n.global.t))
+        pipelineLog(`[pane ${paneId.slice(0, 8)}] copied its session to the login it runs on now`)
+        return { ok: true, mode: 'copied', paneId }
+      }
+      return { ok: false, reason: 'answer-failed' }
+    }
+    const origin = paneOriginAccount(pane)
+    if (origin && hasHeadlineHeadroom(accountUsageFor(pane.agentKey, origin === '__default__' ? null : origin))) {
+      const sessionId = paneResumeSessionId(pane)
+      let newPaneId: string | undefined
+      const failure = await rebuildPaneViaResume(paneId, {
+        suppressBusyToast: true,
+        forceWhenRunning: true,
+        profileId: origin,
+        onReplaced: (id) => { newPaneId = id },
+      })
+      if (!failure) {
+        pipelineLog(`[pane ${paneId.slice(0, 8)}] reopened on the account its session started on`)
+        return { ok: true, mode: 'original-account', paneId: newPaneId ?? paneId, ...(sessionId ? { sessionId } : {}) }
+      }
+    }
+    return { ok: false, reason: 'only-original-account' }
+  } finally {
+    accountMismatchInFlight.delete(paneId)
+  }
+}
+
 /** The pane's account sign-in lapse, for the once-per-lapse notice (identity_notice). */
 function reportPaneLogin(pane: ActivePane, status: 'ok' | 'needs-login'): void {
   if (!pane.agentKey) return
@@ -9473,6 +9572,9 @@ async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: str
       effort: panes.value.find((p) => p.id === paneId)?.effort ?? '',
       run_group_id: spawnGroupId,
       output_log_file: panes.value.find((p) => p.id === paneId)?.outputLogFile ?? '',
+      // The account picked when opening the pane; without it the record would
+      // pin the active default and the read-back below would overwrite the pick.
+      ...(payload.profileId ? { profile_id: payload.profileId } : {}),
     })
     // The backend resolved+recorded the active default account for this fresh
     // spawn; read it back onto the local pane so an in-session rebuild resumes
@@ -10831,6 +10933,86 @@ async function rebuildPaneViaResume(
   } finally {
     paneOrderSwaps.cancel(paneId)
     releaseRebuildLock()
+  }
+}
+
+// ── Agent-requested rebuild (cli_rebuild_pane, ui.pane.rebuild) ─────────────
+type PaneRebuildStatus = 'error' | 'exited' | 'account_mismatch'
+interface PaneRebuildRow {
+  paneId: string
+  ok: boolean
+  rebuilt: boolean
+  status?: string
+  newPaneId?: string
+  resumedSessionId?: string
+  reason?: string
+  /** A pane on the wrong account: how the account handling settled it. */
+  mode?: 'copied' | 'original-account'
+}
+/** Rebuilds an agent batch runs at once: each kills and spawns a CLI. */
+const PANE_REBUILD_CONCURRENCY = 3
+/** How a pane on the wrong account is told and settled. Detection
+ *  (paneAccountMismatch) and the answer on the CLI's own screen
+ *  (resolvePaneAccountMismatch) belong to the account-mismatch handling; until
+ *  it plugs in here no pane reads as mismatched. Such a pane is on a prompt,
+ *  so it goes to the handling rather than through the busy guard. */
+const rebuildAccountMismatch: {
+  is: (paneId: string) => boolean
+  resolve?: (paneId: string) => Promise<{ ok: boolean; mode?: 'copied' | 'original-account'; paneId?: string; sessionId?: string; reason?: string }>
+} = { is: paneAccountMismatch, resolve: resolvePaneAccountMismatch }
+
+/** One pane of ui.pane.rebuild: judged, then rebuilt through the toolbar's own
+ *  path. Refusals are rows, never throws, so a batch can half succeed. */
+async function rebuildPaneForAgent(
+  paneId: string,
+  opts: { force: boolean; statuses: readonly PaneRebuildStatus[] },
+): Promise<PaneRebuildRow> {
+  const refuse = (reason: string, status?: string): PaneRebuildRow =>
+    ({ paneId, ok: false, rebuilt: false, reason, ...(status ? { status } : {}) })
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane) return refuse('unknown-pane-id')
+  if (!pane.realized) return refuse('pane-not-open')
+  const ref = paneRefs[paneId]
+  const display = ref?.displayStatus as string | undefined
+  const raw = ref?.status as string | undefined
+  const mismatch = rebuildAccountMismatch.is(paneId)
+  const status = mismatch ? 'account_mismatch' : raw === 'error' || raw === 'exited' ? raw : display
+  if (opts.statuses.length && !opts.statuses.includes(status as PaneRebuildStatus)) {
+    return refuse('status-not-matched', status)
+  }
+  if (mismatch && rebuildAccountMismatch.resolve) {
+    // 'copied' continues in place (same pane, new session); 'original-account'
+    // reopens the pane on the account it started on (new pane).
+    const settled = await rebuildAccountMismatch.resolve(paneId)
+    if (!settled.ok) return refuse(settled.reason ?? 'account-mismatch-unresolved', status)
+    const movedTo = settled.paneId && settled.paneId !== paneId ? settled.paneId : undefined
+    return {
+      paneId,
+      ok: true,
+      rebuilt: !!movedTo,
+      status,
+      ...(settled.mode ? { mode: settled.mode } : {}),
+      ...(movedTo ? { newPaneId: movedTo } : {}),
+      ...(settled.sessionId ? { resumedSessionId: settled.sessionId } : {}),
+    }
+  }
+  if (!opts.force) {
+    if (display === 'awaiting') return refuse('pane-awaiting', status)
+    if (paneBusyForRebuild(display, raw, ref?.startingAgeMs as number | null | undefined)) return refuse('pane-busy', status)
+  }
+  const sessionId = paneResumeSessionId(pane)
+  let newPaneId: string | undefined
+  const onReplaced = (id: string): void => { newPaneId = id }
+  const failure = await rebuildPaneViaResume(paneId, { suppressBusyToast: true, forceWhenRunning: opts.force, onReplaced })
+  if (failure) return refuse(failure === 'busy' ? 'pane-busy' : failure, status)
+  pipelineLog(`↻ rebuilt ${pane.agentLabel} ${paneId.slice(0, 8)} on request${opts.force ? ' (forced)' : ''}`)
+  return {
+    paneId,
+    ok: true,
+    rebuilt: true,
+    ...(status ? { status } : {}),
+    ...(newPaneId ? { newPaneId } : {}),
+    ...(sessionId ? { resumedSessionId: sessionId } : {}),
   }
 }
 
@@ -13504,6 +13686,40 @@ registerCommand('ui.pane.setModel', async (args) => {
   } finally {
     modelSwitchingPanes.delete(pane.id)
   }
+})
+// cli_rebuild_pane: the toolbar's rebuild (rebuildPaneViaResume) on named
+// panes, never the focused one, with no dialog and no focus change. A pane at
+// work or on a prompt is refused unless `force`. `filter` picks panes by
+// status in one workspace, narrowed to `paneIds` when both are given. Each
+// pane answers on its own row; rebuilds run a few at a time.
+registerCommand('ui.pane.rebuild', async (args) => {
+  const a = (args ?? {}) as {
+    paneId?: string
+    paneIds?: unknown
+    force?: boolean
+    excludePaneIds?: unknown
+    filter?: { status?: unknown; workspacePath?: string }
+  }
+  const strings = (v: unknown): string[] =>
+    (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).filter((x): x is string => typeof x === 'string' && !!x)
+  const statuses = strings(a.filter?.status) as PaneRebuildStatus[]
+  const excluded = new Set(strings(a.excludePaneIds))
+  let ids = [...strings(a.paneId), ...strings(a.paneIds)]
+  if (!ids.length && !a.filter) throw new Error(missingPaneIdMessage('ui.pane.rebuild', args, true))
+  if (!ids.length) {
+    const ws = a.filter?.workspacePath ? normWs(a.filter.workspacePath) : ''
+    ids = panes.value.filter((p) => !ws || normWs(p.workspacePath) === ws).map((p) => p.id)
+  }
+  const rows: PaneRebuildRow[] = []
+  const queue = ids.filter((id) => !excluded.has(id))
+  const worker = async (): Promise<void> => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      rows.push(await rebuildPaneForAgent(id, { force: a.force === true, statuses }))
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(PANE_REBUILD_CONCURRENCY, queue.length) }, worker))
+  // A filtered batch answers only for the panes it matched.
+  return { results: statuses.length ? rows.filter((r) => r.reason !== 'status-not-matched') : rows }
 })
 // The chat /model menu's model list: what an idle claude pane's own /model
 // picker shows, as ids ui.pane.setModel takes, the one it runs on marked.
@@ -19780,6 +19996,14 @@ backend.on('agent.activity', (raw) => {
       // verify the pinned id first and adopt only when it is a ghost. The
       // gate serializes concurrent events; first confirmed adoption wins.
       else if (classifyAttributedSession(pane.pinnedSessionId, attributedId) === 'adopt') {
+        adopt()
+      }
+      // The conversation was copied to the login the pane runs on now: the
+      // copy is a new session, and the pinned one still has its transcript,
+      // so the ghost gate below would never let the copy in.
+      else if (pane.accountCopiedFrom && pane.accountCopiedFrom === pane.pinnedSessionId && attributedId !== pane.pinnedSessionId) {
+        migrateTerminalPtyKey(pane.pinnedSessionId, attributedId)
+        pane.accountCopiedFrom = undefined
         adopt()
       } else {
         const pinnedId = pane.pinnedSessionId!
@@ -28814,6 +29038,7 @@ function paneIsCommander(p: ActivePane): boolean {
     </div>
     <ControlPane
       ref="controlPaneRef"
+      :cli-profiles="cliProfilesApi"
       :backend-status="backend.status.value"
       :backend-url="backendUrl"
       :agent-specs="enabledAgentSpecs"

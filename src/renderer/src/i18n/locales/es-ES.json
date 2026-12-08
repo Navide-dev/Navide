@@ -336,6 +336,11 @@
         "effort-malformed": "El nivel de esfuerzo debe ser una sola palabra: sin espacios, y no puede empezar por «-».",
         "effort-invalid": "«{agent}» solo acepta estos niveles de esfuerzo: {accepted}. Se ha recibido «{effort}»."
       }
+    },
+    "account": {
+      "label": "Cuenta",
+      "follow": "Seguir la cuenta actual",
+      "key-option": "{name} · clave de API · se cobra por uso"
     }
   },
   "voice": {
@@ -712,6 +717,9 @@
       "login-expired-badge": "⚠ Inicio de sesión caducado",
       "switch-interrupted-badge": "⚠ Cambio interrumpido",
       "switch-interrupted-tooltip": "El cambio a {account} interrumpió el turno que ejecutaba este panel; la conversación se retomó, comprueba si quieres continuar. Haz clic para cerrar.",
+      "account-copied-badge": "Copiado a {account}",
+      "account-copied-badge-other": "Copiado a otra cuenta",
+      "account-copied-tooltip": "Esta conversación continúa ahora en esta cuenta. Haz clic para cerrar.",
       "exit-fault-badge": "⚠ Finalizado (código {code})",
       "exit-fault-tooltip": "La CLI terminó con el código de salida {code}. Puede que se haya bloqueado; el código también se registra en el registro de errores.",
       "stuck-badge": "⏳ Sin actividad desde hace {minutes}+ min",
@@ -7969,7 +7977,8 @@
           "test-ok": "La clave funciona.",
           "test-rejected": "El proveedor ha rechazado esta clave.",
           "test-unknown": "No se pudo comprobar la clave. Aun así, puedes guardarla.",
-          "save": "Guardar cuenta"
+          "save": "Guardar cuenta",
+          "env-disclosure": "Esta CLI lee la clave de su entorno, así que otros programas que se ejecutan con tu usuario en este equipo también pueden leerla."
         },
         "safe": {
           "local": "Se guarda solo en este ordenador",
@@ -7987,11 +7996,20 @@
           "use-for-new-panes": "Usar en paneles nuevos",
           "stop-using": "Dejar de usar en paneles nuevos",
           "switch-hint": "Los paneles nuevos se inician con esta cuenta. Los paneles abiertos conservan su cuenta hasta que se reinician.",
-          "pane-unavailable": "Los paneles aún no pueden usar esta cuenta."
+          "pane-unavailable": "Los paneles aún no pueden usar esta cuenta.",
+          "allow-agents": "Permitir que los agentes abran paneles con esta clave",
+          "allow-agents-hint": "Si está activado, un comandante o agente que abra un panel nuevo puede elegir esta clave. El uso se cobra a esta clave.",
+          "offer-use": "Se guardó «{name}». ¿Usar esta clave en los paneles nuevos de {agent}?",
+          "offer-later": "Ahora no",
+          "offer-use-confirm": "Usar"
         },
         "error": {
           "subscription-token": "Este es un token de suscripción, no una clave de API. Crea una clave de API en la consola del proveedor.",
           "wrong-vendor": "Esta clave pertenece a otro proveedor.",
+          "classic-token": "Copilot no acepta tokens clásicos. Crea un token detallado con el permiso Copilot Requests.",
+          "not-gemini-key": "Pega una clave de API de Gemini. Empieza por AIza.",
+          "not-coding-plan-key": "Pega una clave de API de Coding Plan. Empieza por sk-sp-.",
+          "invalid-scope": "Elige el proveedor de esta clave.",
           "invalid-secret": "Esto no parece una clave de API.",
           "invalid-name": "Introduce un nombre de hasta 60 caracteres.",
           "invalid-reminder": "Introduce un importe mensual superior a cero para la nota de presupuesto.",
@@ -9803,7 +9821,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Guardar",
     "settings-signing-saved": "Guardado ✓",
-    "settings-signing-error": "Fallido"
+    "settings-signing-error": "Fallido",
+    "api-key-chip": "Clave de API",
+    "api-key-chip-tooltip": "Este panel usa una clave de API. El uso se cobra a la clave.",
+    "key-reopen": "Reabrir ›",
+    "key-reopen-tooltip": "Reabrir este panel con {account} y continuar la conversación"
   },
   "onboard": {
     "step": {

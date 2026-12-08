@@ -336,6 +336,11 @@
         "effort-malformed": "Mức nỗ lực phải là một từ duy nhất: không có dấu cách và không bắt đầu bằng “-”.",
         "effort-invalid": "“{agent}” chỉ chấp nhận các mức nỗ lực sau: {accepted}. Nhận được “{effort}”."
       }
+    },
+    "account": {
+      "label": "Tài khoản",
+      "follow": "Theo tài khoản hiện tại",
+      "key-option": "{name} · khóa API · tính phí theo mức dùng"
     }
   },
   "voice": {
@@ -712,6 +717,9 @@
       "login-expired-badge": "⚠ Đăng nhập đã hết hạn",
       "switch-interrupted-badge": "⚠ Chuyển bị gián đoạn",
       "switch-interrupted-tooltip": "Việc chuyển sang {account} đã làm gián đoạn lượt đang chạy trong pane này; cuộc trò chuyện đã được tiếp tục, hãy kiểm tra xem có cần tiếp tục không. Nhấn để đóng.",
+      "account-copied-badge": "Đã sao chép sang {account}",
+      "account-copied-badge-other": "Đã sao chép sang tài khoản khác",
+      "account-copied-tooltip": "Cuộc trò chuyện này giờ tiếp tục trên tài khoản này. Nhấn để đóng.",
       "exit-fault-badge": "⚠ Đã thoát (mã {code})",
       "exit-fault-tooltip": "CLI đã kết thúc với mã thoát {code}. Có thể nó đã gặp sự cố; mã này cũng được ghi vào sổ lỗi.",
       "stuck-badge": "⏳ Không hoạt động {minutes}+ phút",
@@ -7969,7 +7977,8 @@
           "test-ok": "Khóa hoạt động.",
           "test-rejected": "Nhà cung cấp đã từ chối khóa này.",
           "test-unknown": "Không thể kiểm tra khóa. Bạn vẫn có thể lưu.",
-          "save": "Lưu tài khoản"
+          "save": "Lưu tài khoản",
+          "env-disclosure": "CLI này đọc khóa từ biến môi trường, nên các chương trình khác chạy dưới tài khoản của bạn trên máy này cũng đọc được khóa."
         },
         "safe": {
           "local": "Chỉ lưu trên máy tính này",
@@ -7987,11 +7996,20 @@
           "use-for-new-panes": "Dùng cho khung mới",
           "stop-using": "Ngừng dùng cho khung mới",
           "switch-hint": "Các khung mới sẽ khởi động bằng tài khoản này. Các khung đang mở giữ tài khoản cũ cho đến khi khởi động lại.",
-          "pane-unavailable": "Các khung chưa thể dùng tài khoản này."
+          "pane-unavailable": "Các khung chưa thể dùng tài khoản này.",
+          "allow-agents": "Cho phép agent mở khung bằng khóa này",
+          "allow-agents-hint": "Khi bật, chỉ huy hoặc agent mở khung mới có thể chọn khóa này. Chi phí tính vào khóa này.",
+          "offer-use": "Đã lưu “{name}”. Dùng khóa này cho các khung {agent} mới?",
+          "offer-later": "Để sau",
+          "offer-use-confirm": "Dùng"
         },
         "error": {
           "subscription-token": "Đây là token gói đăng ký, không phải khóa API. Hãy tạo khóa API trong bảng điều khiển của nhà cung cấp.",
           "wrong-vendor": "Khóa này thuộc về nhà cung cấp khác.",
+          "classic-token": "Copilot không nhận token cổ điển. Hãy tạo token chi tiết có quyền Copilot Requests.",
+          "not-gemini-key": "Hãy dán khóa API Gemini. Khóa bắt đầu bằng AIza.",
+          "not-coding-plan-key": "Hãy dán khóa API Coding Plan. Khóa bắt đầu bằng sk-sp-.",
+          "invalid-scope": "Hãy chọn nhà cung cấp cho khóa này.",
           "invalid-secret": "Đây có vẻ không phải là khóa API.",
           "invalid-name": "Nhập tên tối đa 60 ký tự.",
           "invalid-reminder": "Nhập số tiền ghi chú ngân sách hằng tháng lớn hơn 0.",
@@ -9803,7 +9821,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Lưu",
     "settings-signing-saved": "Đã lưu ✓",
-    "settings-signing-error": "Lỗi"
+    "settings-signing-error": "Lỗi",
+    "api-key-chip": "Khóa API",
+    "api-key-chip-tooltip": "Khung này chạy bằng khóa API. Chi phí tính vào khóa.",
+    "key-reopen": "Mở lại ›",
+    "key-reopen-tooltip": "Mở lại khung này bằng {account} và tiếp tục cuộc trò chuyện"
   },
   "onboard": {
     "step": {

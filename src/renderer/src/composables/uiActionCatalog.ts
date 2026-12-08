@@ -51,6 +51,7 @@ export const UI_ACTION_SPECS: Readonly<Record<string, UiActionSpec>> = {
   'ui.pane.moveToWindow': { args: '{paneId, to}', summary: 'Move a pane to another window', dedicatedTool: 'window_move_pane' },
   'ui.pane.open': { args: '{paneId}', summary: 'Open a restore placeholder and wait for it' },
   'ui.pane.place': { args: '{paneId, runGroupId?, spawnedBy?}', summary: 'Move a pane to a tab group or under another pane' },
+  'ui.pane.rebuild': { args: '{paneId | paneIds, filter?: {status, workspacePath?}, force?}', summary: 'Rebuild panes around a resumed CLI, without taking focus', dedicatedTool: 'cli_rebuild_pane' },
   'ui.pane.reclaim': { args: '{paneId} (one id or an array)', summary: "Free finished panes' resources, keeping each as a resumable card", humanOnly: 'force is true' },
   'ui.pane.reconnectMcp': { args: '{paneId}', summary: "Type /mcp reconnect navide into an idle claude pane whose Navide tools dropped (in place, never a rebuild)" },
   'ui.pane.rename': { args: '{paneId, name}', summary: "Rename a CLI pane's title and messaging handle", dedicatedTool: 'cli_rename_pane' },
@@ -100,6 +101,7 @@ const OTHER_DEDICATED_TOOLS: Readonly<Record<string, string>> = {
 export const DESTRUCTIVE_ACTIONS: ReadonlySet<string> = new Set([
   'ui.pane.autoReclaim',
   'ui.pane.close',
+  'ui.pane.rebuild',
   'ui.pane.reclaim',
   'ui.pipeline.abort',
   'ui.pipeline.reset',
