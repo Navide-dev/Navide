@@ -17,7 +17,7 @@ from typing import Any
 
 from mcp.server.fastmcp import Context
 
-from agent_team_backend import commander_service
+from agent_team_backend import cli_routing, commander_service
 from agent_team_backend.commander_store import (
     MAX_TASK,
     Commander,
@@ -120,6 +120,14 @@ def whoami_commander(pane_id: str) -> dict[str, Any] | None:
     out: dict[str, Any] = {"id": role["id"], "name": role["name"], "role": role["role"]}
     if role["role"] == "worker":
         out["dispatched_by"] = _pane_ref(str(role.get("dispatched_by") or ""))
+    live = core.agent_messaging_current(pane_id)
+    try:
+        routing = cli_routing.guidance(live.workspace_path if live is not None else "")
+    except Exception as err:  # noqa: BLE001 - whoami must answer anyway
+        _log.debug("task routing read failed for %s: %s", pane_id, err)
+        routing = None
+    if routing is not None:
+        out["routing"] = routing
     return out
 
 

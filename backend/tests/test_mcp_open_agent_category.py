@@ -35,7 +35,7 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> Any:
 def _resolution(monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]) -> list[Any]:
     seen: list[Any] = []
 
-    async def fake(category: str, workspace: str, command: Any) -> dict[str, Any]:
+    async def fake(category: str, workspace: str, command: Any, *, inherited: Any) -> dict[str, Any]:
         seen.append((category, workspace, command))
         return answer
 
@@ -100,3 +100,26 @@ def test_no_category_leaves_the_call_unchanged(opened: Any, monkeypatch: pytest.
     answer = _call(opened, agent="", category="")
     assert seen == [] and opened.calls == []
     assert answer["ok"] is False and "agent is required" in answer["error"]
+
+
+def test_a_pick_without_an_account_is_checked_on_the_account_it_inherits(
+    opened: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_team_backend.mcp_server import open_agent_account
+
+    asked: list[Any] = []
+
+    def fake_resolve(agent: str, account: str, caller_pane: str, caller_agent: str) -> Any:
+        asked.append((agent, account))
+        return open_agent_account.Resolved(open_agent_account.INHERIT, pin="acc-parent")
+
+    monkeypatch.setattr(open_agent_account, "resolve", fake_resolve)
+    checked: list[str] = []
+
+    async def fake(category: str, workspace: str, command: Any, *, inherited: Any) -> dict[str, Any]:
+        checked.append(await inherited("claude"))
+        return {"ok": False, "error_code": "no-usable-pick", "error": "x", "skipped": []}
+
+    monkeypatch.setattr(cli_routing, "resolve_for_workspace", fake)
+    _call(opened, category="Code")
+    assert asked == [("claude", "")] and checked == ["acc-parent"]

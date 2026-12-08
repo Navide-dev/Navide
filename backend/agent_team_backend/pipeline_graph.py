@@ -204,6 +204,20 @@ def _branch_when_errors(e: dict[str, Any]) -> list[str]:
     return [f"branch edge {e.get('id')}: when must be a non-empty string or {{path, equals}}"]
 
 
+# Optional per-step pick: a task category (looked up in the task routing
+# table when the step's pane opens) or a model and effort. Same key on both
+# sides; absent when empty.
+SLOT_ROUTING_FIELDS = ("category", "model", "effort")
+
+
+def _slot_routing(slot: dict[str, Any]) -> dict[str, str]:
+    return {
+        k: slot[k].strip()
+        for k in SLOT_ROUTING_FIELDS
+        if isinstance(slot.get(k), str) and slot[k].strip()
+    }
+
+
 def _slot_to_graph(slot: dict[str, Any]) -> dict[str, Any]:
     out = {
         "agentKey": slot.get("agent_key", ""),
@@ -214,6 +228,7 @@ def _slot_to_graph(slot: dict[str, Any]) -> dict[str, Any]:
     }
     if isinstance(slot.get("params"), dict):
         out["params"] = copy.deepcopy(slot["params"])
+    out.update(_slot_routing(slot))
     return out
 
 
@@ -227,6 +242,7 @@ def _slot_to_stage(slot: dict[str, Any]) -> dict[str, Any]:
     }
     if isinstance(slot.get("params"), dict):
         out["params"] = copy.deepcopy(slot["params"])
+    out.update(_slot_routing(slot))
     return out
 
 

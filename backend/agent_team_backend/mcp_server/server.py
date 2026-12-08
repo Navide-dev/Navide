@@ -1304,7 +1304,19 @@ async def _open_agent_by_category(category: str, caller: Any, **args: Any) -> di
         entry = agent_messaging.get(caller.pane_id)
         workspace = entry.workspace_path if entry is not None else ""
     command = {k: args[k] for k in cli_routing.COMMAND_FIELDS}
-    resolved = await cli_routing.resolve_for_workspace(category, workspace, command)
+    from agent_team_backend.mcp_server import open_agent_account
+
+    caller_pane = caller.pane_id if caller.kind == "pane" else ""
+    caller_entry = agent_messaging.get(caller_pane) if caller_pane else None
+
+    async def inherited(agent: str) -> str:
+        # A pick with no account opens on the caller's ("inherit"): check that one.
+        chosen = await asyncio.to_thread(
+            open_agent_account.resolve, agent, "", caller_pane, caller_entry.agent_key if caller_entry else "",
+        )
+        return getattr(chosen, "pin", "") or ""
+
+    resolved = await cli_routing.resolve_for_workspace(category, workspace, command, inherited=inherited)
     if not resolved["ok"]:
         return resolved
     pick = resolved["pick"]
@@ -9882,7 +9894,10 @@ async def stage_define(
                   {id, title, short_title, question, description, sentinel,
                   recommended_roles, allow_questions, doc_query, slots}, and
                   each slot {agent_key, role_key, label, kickoff_body,
-                  is_commander}. Read one out of pipeline_list first and edit
+                  is_commander}, plus optional `category` (the slot's pane
+                  opens on that task routing category's pick instead of
+                  agent_key), `model` and `effort` (override the pick, or
+                  the CLI default). Read one out of pipeline_list first and edit
                   that shape rather than composing one blind — but note
                   pipeline_list deliberately omits kickoff_body, so an upsert
                   built from it alone would blank the kickoffs of the slots it
