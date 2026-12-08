@@ -7992,6 +7992,8 @@
         "error": {
           "subscription-token": "これはサブスクリプションのトークンで、API キーではありません。ベンダーのコンソールで API キーを作成してください。",
           "wrong-vendor": "このキーは別のベンダーのものです。",
+          "classic-token": "Copilot ではクラシックトークンは使えません。Copilot Requests 権限付きの細粒度トークンを作成してください。",
+          "not-gemini-key": "Gemini の API キーを貼り付けてください。AIza で始まります。",
           "invalid-secret": "API キーではないようです。",
           "invalid-name": "60 文字以内で名前を入力してください。",
           "invalid-reminder": "毎月の予算メモには 0 より大きい金額を入力してください。",

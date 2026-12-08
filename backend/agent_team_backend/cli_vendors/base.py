@@ -690,6 +690,15 @@ class ApiKeyDelivery:
     # "env" only, for a per-provider vendor: (scope, variables) pairs used
     # instead of ``env_vars`` when the account is bound to that scope.
     env_vars_by_scope: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # "env" only: (variable, value) pairs set beside the key in the same pane,
+    # for a CLI that takes a key only together with them. Never secret.
+    env_fixed: tuple[tuple[str, str], ...] = ()
+    # "env" only, for a CLI with a per-pane shim home (mcp_server/pane_home):
+    # a JSON settings file, relative to the vendor dir, that a key pane gets
+    # as its own copy of the user's with ``shim_settings`` merged in. Other
+    # panes keep the link to the user's file.
+    shim_settings_file: tuple[str, ...] = ()
+    shim_settings: tuple[tuple[str, str], ...] = ()
     # "config-file" only: (pane config dir, key) writes the key into that
     # pane's own config dir; (pane config dir, None) takes it out again. Owner-
     # only file, never the shared config. The caller keeps the marker

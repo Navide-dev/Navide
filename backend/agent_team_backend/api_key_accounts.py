@@ -89,6 +89,20 @@ PROBE_TIMEOUT_S = 10.0
 _ANTHROPIC_OAUTH_PREFIX = "sk-ant-" + "oat"
 _ANTHROPIC_PREFIX = "sk-ant-"
 _OPENAI_PROJECT_PREFIX = "sk-" + "proj-"
+_GITHUB_CLASSIC_PREFIX = "gh" + "p_"
+_GEMINI_PREFIX = "AI" + "za"
+#: Prefixes only one vendor issues, and the CLI that takes those keys. A key
+#: with one of them pasted for any other single-vendor CLI is the wrong key; a
+#: key with none of them is let through.
+_VENDOR_PREFIXES: tuple[tuple[str, str], ...] = (
+    (_ANTHROPIC_PREFIX, "claude"),
+    (_OPENAI_PROJECT_PREFIX, "codex"),
+    ("xai-", "grok"),
+    (_GEMINI_PREFIX, "antigravity"),
+    ("github_" + "pat_", "copilot"),
+    ("gh" + "o_", "copilot"),
+    (_GITHUB_CLASSIC_PREFIX, "copilot"),
+)
 
 
 class ApiKeyError(Exception):
@@ -120,6 +134,18 @@ def validate_secret(agent_key: str, raw: Any) -> str:
         raise ApiKeyError("wrong-vendor", "This is an Anthropic key. Codex needs an OpenAI key.")
     if agent_key == "claude" and secret.startswith(_OPENAI_PROJECT_PREFIX):
         raise ApiKeyError("wrong-vendor", "This is an OpenAI key. Claude Code needs an Anthropic key.")
+    spec = delivery(agent_key)
+    if spec is not None and not spec.env_vars_by_scope:
+        owner = next((agent for prefix, agent in _VENDOR_PREFIXES if secret.startswith(prefix)), agent_key)
+        if owner != agent_key:
+            raise ApiKeyError("wrong-vendor", "This key belongs to a different vendor.")
+    if agent_key == "copilot" and secret.startswith(_GITHUB_CLASSIC_PREFIX):
+        raise ApiKeyError(
+            "classic-token",
+            "Copilot ignores classic tokens. Create a fine-grained token with the Copilot Requests permission.",
+        )
+    if agent_key == "antigravity" and not secret.startswith(_GEMINI_PREFIX):
+        raise ApiKeyError("not-gemini-key", "Paste a Gemini API key. It starts with AIza.")
     return secret
 
 
@@ -251,7 +277,7 @@ def pane_env(agent_key: str, profile_id: Any) -> dict[str, str]:
     if not is_api_key(profile) or profile.get("agentKey") != agent_key:
         return {}
     secret = read_secret(profile)
-    return {name: secret for name in spec.env_vars_for(profile.get("scope"))}
+    return {**dict(spec.env_fixed), **{name: secret for name in spec.env_vars_for(profile.get("scope"))}}
 
 
 def _validate_name(raw: Any) -> str:

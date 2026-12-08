@@ -150,7 +150,7 @@ def test_a_forced_login_stops_the_takeover(
 
 def test_unsupported_agent_is_refused(store: CliProfilesStore) -> None:
     with pytest.raises(ak.ApiKeyError) as err:
-        ak.create("kimi", "a", ANTHROPIC_KEY)
+        ak.create("devin", "a", ANTHROPIC_KEY)
     assert err.value.code == "unsupported-agent"
 
 

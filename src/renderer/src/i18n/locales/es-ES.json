@@ -7992,6 +7992,8 @@
         "error": {
           "subscription-token": "Este es un token de suscripción, no una clave de API. Crea una clave de API en la consola del proveedor.",
           "wrong-vendor": "Esta clave pertenece a otro proveedor.",
+          "classic-token": "Copilot no acepta tokens clásicos. Crea un token detallado con el permiso Copilot Requests.",
+          "not-gemini-key": "Pega una clave de API de Gemini. Empieza por AIza.",
           "invalid-secret": "Esto no parece una clave de API.",
           "invalid-name": "Introduce un nombre de hasta 60 caracteres.",
           "invalid-reminder": "Introduce un importe mensual superior a cero para la nota de presupuesto.",

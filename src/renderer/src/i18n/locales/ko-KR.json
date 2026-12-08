@@ -7992,6 +7992,8 @@
         "error": {
           "subscription-token": "API 키가 아니라 구독 토큰이에요. 공급업체 콘솔에서 API 키를 만드세요.",
           "wrong-vendor": "이 키는 다른 공급업체의 키예요.",
+          "classic-token": "Copilot은 클래식 토큰을 받지 않아요. Copilot Requests 권한이 있는 세분화된 토큰을 만들어 주세요.",
+          "not-gemini-key": "Gemini API 키를 붙여 넣으세요. AIza로 시작해요.",
           "invalid-secret": "API 키가 아닌 것 같아요.",
           "invalid-name": "이름을 60자 이내로 입력하세요.",
           "invalid-reminder": "월간 예산 메모 금액을 0보다 크게 입력하세요.",
