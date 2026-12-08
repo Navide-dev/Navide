@@ -396,10 +396,14 @@ def default_seams() -> Seams:
             if on_settled is not None:
                 await on_settled(answer)
 
+        # A claude API key runs per pane: the chat moves only the pane it drives onto it.
+        from .. import api_key_accounts
+
+        key_pane = api_key_accounts.is_api_key(await asyncio.to_thread(mcp._app_store_get, profile_id))
         answer = _switch_answer(await request(
             # The chat platform names the source ("telegram"); `who` is "<platform>:<sender>".
             agent_key=pane.agent_key or "", profile_id=profile_id, source=who.split(":", 1)[0] or "channel", who=who,
-            reason="", expected_from=from_id, on_done=done,
+            reason="", expected_from=from_id, on_done=done, pane_id=pane.pane_id if key_pane else "",
         ))
         if answer["status"] != "queued":
             await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, answer["status"])
@@ -531,7 +535,7 @@ def _audit_account_switch(pane: Any, who: str, from_id: str, to_id: str, status:
     from which account to which, and how it ended. Ids only, never an email."""
     from ..guard import runtime as guard_runtime
 
-    done = status in ("switched", "switched-signed-out")
+    done = status in ("switched", "switched-signed-out", "switched-pane")
     what = f"account {from_id} -> {to_id}"
     try:
         guard_runtime.store().audit_add({

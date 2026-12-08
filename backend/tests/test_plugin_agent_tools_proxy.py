@@ -244,7 +244,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.55 account names (previous pin a284e17e…): the
 #: cli_usage description documents `accountName` and `accountEmail` on each
 #: per-account snapshot. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "2cda33efbcd107e0f7212cd5f309c2457e0c95a28956607b2c0aa749dd4c948a"
+#: Re-pinned for 0.2.55 agent key access (previous pin 2cda33ef…): the
+#: cli_open_agent description says when an API key account may be opened.
+#: No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "b767341fec4aa88cac9d46fd4094dd83474a5f9ec508eaa0946a072ccb02637f"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -553,7 +556,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned for 0.2.54 Windows E (previous pin 73836c68…): ui_invoke_result
 #: and the ui_invoke description, as for MAIN_TOOLS_LIST_SHA256.
 #: Re-pinned with MAIN for 0.2.55 account names (previous pin 4866f89a…).
-ACP_ON_TOOLS_LIST_SHA256 = "726f0fd4c915679f89de28db815ba3fdd6190c83ca685c982caf12dbb85c4020"
+#: Re-pinned with MAIN for 0.2.55 agent key access (previous pin 726f0fd4…).
+ACP_ON_TOOLS_LIST_SHA256 = "c297ed8c226a0d8e59b2643b235a8672c70cc0dda23e377d3ebf75432e6bb26d"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

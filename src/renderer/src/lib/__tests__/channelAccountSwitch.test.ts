@@ -4,9 +4,9 @@ import { channelAccountMenu, type ChannelAccountDeps } from '../channelAccountSw
 // Plan telegram_904bcf: a chat's /account menu reads the rows the usage badge
 // shows — the name the pane header chip shows (alias, else the email's local
 // part, never the whole address), remaining %, stale, signed out — for claude
-// only. API key accounts are not offered.
+// only. An API key is offered only when the user lets agents use it.
 function deps(over: Partial<ChannelAccountDeps> = {}): ChannelAccountDeps {
-  const profiles: Record<string, { agentKey: string; name: string; nameIsCustom?: boolean; authKind?: string }> = {
+  const profiles: Record<string, { agentKey: string; name: string; nameIsCustom?: boolean; authKind?: string; allowAgents?: boolean }> = {
     'p-work': { agentKey: 'claude', name: 'Work', nameIsCustom: true },
     'p-two': { agentKey: 'claude', name: 'Account 2' },
     'p-key': { agentKey: 'claude', name: 'Key', authKind: 'api-key' },
@@ -16,7 +16,7 @@ function deps(over: Partial<ChannelAccountDeps> = {}): ChannelAccountDeps {
       findProfile: (id) => (id ? profiles[id] : undefined),
       defaultProfileId: () => 'p-work',
       aliasFor: (_agentKey, id) => (id && profiles[id]?.nameIsCustom ? profiles[id].name : undefined),
-      profilesForAgent: () => Object.entries(profiles).map(([id, p]) => ({ id, authKind: p.authKind })),
+      profilesForAgent: () => Object.entries(profiles).map(([id, p]) => ({ id, authKind: p.authKind, allowAgents: p.allowAgents })),
       orderedSlotIds: () => [null, ...Object.keys(profiles)],
       signedOut: (_agentKey, id) => id === 'p-two',
       email: (_agentKey, id) => (id === 'p-work' ? 'work.person@example.com' : null),
@@ -36,9 +36,9 @@ describe('channelAccountMenu', () => {
       activeId: 'p-work',
       fixedCount: 6,
       rows: [
-        { id: '__default__', label: 'Default', groupLabel: '', builtin: true, remaining: 80, stale: true, signedOut: false, active: false },
-        { id: 'p-work', label: 'Work', groupLabel: 'Work', builtin: false, remaining: 2, stale: false, signedOut: false, active: true },
-        { id: 'p-two', label: 'Account 2', groupLabel: 'Account 2', builtin: false, remaining: null, stale: false, signedOut: true, active: false },
+        { id: '__default__', label: 'Default', groupLabel: '', builtin: true, remaining: 80, stale: true, signedOut: false, active: false, apiKey: false },
+        { id: 'p-work', label: 'Work', groupLabel: 'Work', builtin: false, remaining: 2, stale: false, signedOut: false, active: true, apiKey: false },
+        { id: 'p-two', label: 'Account 2', groupLabel: 'Account 2', builtin: false, remaining: null, stale: false, signedOut: true, active: false, apiKey: false },
       ],
     })
   })
@@ -71,6 +71,22 @@ describe('channelAccountMenu', () => {
     d.accounts.orderedSlotIds = () => ['p-two', 'p-key', null, 'p-work']
     const menu = channelAccountMenu({ agentKey: 'claude' }, d) as { rows: { id: string }[] }
     expect(menu.rows.map((r) => r.id)).toEqual(['p-two', '__default__', 'p-work'])
+  })
+
+  it('offers a key only when the user lets agents use it, with no quota figure', () => {
+    const d = deps()
+    const allowed = { id: 'p-open', authKind: 'api-key', allowAgents: true }
+    d.accounts.profilesForAgent = () => [{ id: 'p-work' }, { id: 'p-two' }, { id: 'p-key', authKind: 'api-key' }, allowed]
+    d.accounts.orderedSlotIds = () => [null, 'p-work', 'p-two', 'p-key', 'p-open']
+    d.accounts.findProfile = (id) => (id === 'p-open' ? { agentKey: 'claude', name: 'Team key' } : id === 'p-work' ? { agentKey: 'claude', name: 'Work' } : undefined)
+    d.accounts.signedOut = () => true
+    d.usage = () => ({ remaining: 40, stale: true })
+    const menu = channelAccountMenu({ agentKey: 'claude' }, d) as {
+      rows: { id: string; label: string; apiKey: boolean; remaining: number | null; stale: boolean; signedOut: boolean }[]
+    }
+    expect(menu.rows.map((r) => r.id)).toEqual(['__default__', 'p-work', 'p-two', 'p-open'])
+    expect(menu.rows.at(-1)).toMatchObject({ id: 'p-open', label: 'Team key', apiKey: true, remaining: null, stale: false, signedOut: false })
+    expect(menu.rows.filter((r) => r.apiKey).map((r) => r.id)).toEqual(['p-open'])
   })
 
   it('refuses any CLI but claude', () => {
