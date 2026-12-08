@@ -10,7 +10,17 @@ const h = vi.hoisted(() => {
   const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
   const appHandlers = new Map<string, () => void>()
   const autoUpdater = {
-    channel: '' as string,
+    _channel: '' as string,
+    // Like electron-updater's AppUpdater: assigning a channel turns
+    // downgrades on as a side effect.
+    get channel(): string {
+      return this._channel
+    },
+    set channel(value: string) {
+      this._channel = value
+      this.allowDowngrade = true
+    },
+    allowDowngrade: false,
     allowPrerelease: false,
     autoDownload: true,
     autoInstallOnAppQuit: true,
@@ -84,6 +94,22 @@ describe('initUpdater lifecycle', () => {
     initUpdater({ enabled: true, currentVersion: '1.0.0' })
     expect(h.autoUpdater.channel).toBe('latest')
     expect(h.autoUpdater.allowPrerelease).toBe(false)
+  })
+
+  // Setting the channel makes electron-updater accept an older feed version as
+  // an update. Without the override, a feed that lags behind the installed
+  // version (switching beta back to stable, a mirror not yet refreshed) would
+  // offer — and, within one minor, silently download — a downgrade.
+  it('keeps downgrades off after applying the channel', async () => {
+    const initUpdater = await loadInitUpdater()
+    initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    expect(h.autoUpdater.allowDowngrade).toBe(false)
+
+    const setSettings = h.ipcHandlers.get('updater:set-settings')!
+    await setSettings({}, { channel: 'beta' } as Partial<UpdaterSettings>)
+    expect(h.autoUpdater.allowDowngrade).toBe(false)
+    await setSettings({}, { channel: 'stable' } as Partial<UpdaterSettings>)
+    expect(h.autoUpdater.allowDowngrade).toBe(false)
   })
 
   it('runs a periodic silent check and stops it on will-quit', async () => {
