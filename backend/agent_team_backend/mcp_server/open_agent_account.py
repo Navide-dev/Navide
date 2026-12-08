@@ -75,12 +75,17 @@ def resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key:
 
 def _key_gate(agent_key: str, resolved: Resolved) -> Resolved | dict[str, Any]:
     """Refuse a pane an agent opens on an API key the user has not allowed
-    agents to use: the key it is pinned to, or, with no pin, the key the user
-    chose for new panes (paneDefaults), which the spawn falls back to."""
+    agents to use: the key it is pinned to, or, with no pin, what the spawn
+    falls back to: the account the user chose for new panes (paneDefaults),
+    else the live login, which a slot-key CLI (codex) can hold a key in."""
     from agent_team_backend import api_key_accounts, app
 
     doc = app.cli_profiles_store.list()
-    slot = resolved.pin or str((doc.get("paneDefaults") or {}).get(agent_key) or "")
+    slot = (
+        resolved.pin
+        or str((doc.get("paneDefaults") or {}).get(agent_key) or "")
+        or str((doc.get("defaults") or {}).get(agent_key) or "")
+    )
     if not slot:
         return resolved
     profile = next((p for p in doc.get("profiles") or [] if p.get("id") == slot), None)

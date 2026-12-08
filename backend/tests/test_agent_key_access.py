@@ -341,3 +341,16 @@ def test_routing_probe_sees_the_default_key_an_agent_may_not_use(store: CliProfi
     assert asyncio.run(probe("claude", "active")) == "agents-not-allowed"
     ak.update(key, {"allowAgents": True})
     assert asyncio.run(probe("claude", "")) is None
+
+
+def test_an_agent_following_a_codex_live_key_it_may_not_use_is_refused(store: CliProfilesStore) -> None:
+    """A slot-key CLI can hold a key as its live login: a pane opened with no
+    account and no pane default runs on it."""
+    key = ak.create("codex", "a", OPENAI_KEY)["id"]
+    store.set_default("codex", key)
+
+    refusal = open_agent_account.resolve("codex", "", "", "")
+
+    assert refusal["error_code"] == "agents-not-allowed"
+    ak.update(key, {"allowAgents": True})
+    assert isinstance(open_agent_account.resolve("codex", "", "", ""), open_agent_account.Resolved)
