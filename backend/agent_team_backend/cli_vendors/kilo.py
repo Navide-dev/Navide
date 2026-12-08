@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     AccountSwitchSpec,
     Dep,
@@ -396,6 +397,7 @@ SPEC = VendorSpec(
     # the whole file, which the extract reads the same way (it is the same
     # shape), so nothing stored is invalidated. Kilo loads the file at
     # startup, hence restart.
+    api_key=ApiKeyDelivery(method=API_KEY_ENV, env_vars=("KILO_API_KEY",)),
     account_switch=AccountSwitchSpec(
         auth_scope="kilo",
         method="restart",

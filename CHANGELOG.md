@@ -11,6 +11,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 ### Changed
 
+- Switching a CLI account from Telegram now works like the switch button in the Navide window: the account changes at once and every pane of that CLI restarts on it, including panes that are working. It no longer waits for all panes to go idle, which could hold the switch indefinitely while a pane sat at its usage limit. An agent's switch (`cli_account_switch`) still waits for working panes.
 - The Formatted view's input box now says you can type `@` to pick a file and `/` for a command, for the CLIs that support them.
 - File and folder names in the Formatted view show as small labels with an icon for the kind of file. Hover one to see the whole path; a click opens it as before.
 - Formatted view, easier to read back:

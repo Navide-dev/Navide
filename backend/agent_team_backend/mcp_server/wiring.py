@@ -701,6 +701,7 @@ def wire_command(
     *,
     claude_config: Path | None = None,
     warnings: list[str] | None = None,
+    api_key_pane: bool = False,
 ) -> Any:
     """Point a pane spawn at the Plan MCP endpoint, the way its CLI takes it.
 
@@ -723,7 +724,8 @@ def wire_command(
     without it the file cannot be located and the pane goes unwired.
     ``warnings``, when given, collects a line for the pane whenever this
     machine cannot wire it at all — the pane otherwise looks healthy while
-    every navide tool is missing from it.
+    every navide tool is missing from it. ``api_key_pane``: the pane runs on an
+    API key account of its own, which a shim home may need to know.
     """
     if port is None:
         return command
@@ -800,6 +802,7 @@ def wire_command(
                 SERVER_LABEL,
                 LEGACY_SERVER_NAMES,
                 workspace=cwd,
+                api_key_pane=api_key_pane,
             )
             if prepared is not None:
                 _, root = prepared

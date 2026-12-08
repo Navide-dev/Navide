@@ -1933,6 +1933,58 @@ async def test_target_exhausted_after_the_switch_stops_the_run(h: Harness) -> No
     assert len(h.vault.switch_calls) == 1
 
 
+LIMIT_TEXT = "You've hit your weekly limit · resets Dec 11 at 12pm (Asia/Taipei)"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_repainted_limit_on_an_account_with_quota_does_not_chain(h: Harness) -> None:
+    """12-08: a pane resumed onto the new account repaints the old account's
+    limit message; with the new account's own reading at 62 % that is not an
+    exhaustion, and must not stop automatic switching."""
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    incident, _ = await h.service.report(h.report_payload("claude", "pane-1"))
+    h.clock.advance(5)
+    h.service.observe_usage("claude", b, snap("claude", [
+        window("session", 62, 3600, now=h.clock.now()), window("weekly", 62, 86400, now=h.clock.now()),
+    ], fetched_at=h.clock.now()))
+    h.headroom_reading("claude", b, used=62)
+    h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
+    stray, created = await h.service.report(h.report_payload(
+        "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:repaint"))
+    assert created and stray.trusted is False and stray.reason == "cli-text-usage-has-headroom"
+    assert incident.reason != "chained-exhaustion"
+    assert not any(i.reason == "chained-exhaustion" for i in h.service.incidents.values())
+    # The same text with the account really spent still chains.
+    h.exhausted_reading("claude", b)
+    chained, _ = await h.service.report(h.report_payload(
+        "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:real"))
+    assert chained.trusted and chained.reason == "chained-exhaustion"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_limit_text_seen_before_the_last_switch_is_not_trusted(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    seen_at = h.clock.now()
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    h.clock.advance(30)
+    h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
+    late, _ = await h.service.report(h.report_payload(
+        "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, at=iso(seen_at - 1), idempotency_key="r:late"))
+    assert late.trusted is False and late.reason == "cli-text-stale-epoch"
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("claude_hot")
 async def test_settle_timeout_reports_switched_but_unconfirmed(h: Harness) -> None:

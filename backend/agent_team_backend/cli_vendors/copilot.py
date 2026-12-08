@@ -113,6 +113,7 @@ import time
 
 from .. import osplat
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     PlatformInstall,
     AccountSwitchSpec,
@@ -1555,6 +1556,8 @@ SPEC = VendorSpec(
     live_file_resolver=lambda home: _copilot_config_file(home),
     slot_file="account.json",
     identity_from_secret=identity_from_secret,
+    # Read ahead of GH_TOKEN, GITHUB_TOKEN and the stored login.
+    api_key=ApiKeyDelivery(method=API_KEY_ENV, env_vars=("COPILOT_GITHUB_TOKEN",)),
     account_switch=AccountSwitchSpec(
         auth_scope="copilot",
         method="restart",
@@ -1565,8 +1568,8 @@ SPEC = VendorSpec(
         extract=copilot_pointer_extract,
         merge=copilot_pointer_merge,
         # `sandbox.auth.gh` docs: GH_TOKEN / GITHUB_TOKEN authenticate ahead
-        # of the stored login.
-        shadowing_env=COPILOT_ENV_KEYS,
+        # of the stored login; the CLI auth docs put COPILOT_GITHUB_TOKEN first.
+        shadowing_env=("COPILOT_GITHUB_TOKEN", *COPILOT_ENV_KEYS),
         resume="native",
         todo="that the CLI reads lastLoggedInUser at startup is inferred from the 1.0.81 bundle (authGetLastLoggedInUserForContext), not seen live; storeTokenPlaintext mode is refused (its token location is not readable from the bundle); no real-account round-trip recorded",
     ),
