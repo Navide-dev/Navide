@@ -51,6 +51,34 @@ describe('mirror workflow', () => {
     expect(warn.run).toContain('GITHUB_STEP_SUMMARY')
   })
 
+  it('builds and publishes release-catalog.json best effort, after latest/ is replaced', () => {
+    // The App reads the catalog to offer other versions; like whats-new.json
+    // it must never fail the installers' mirror, and latest/ gets it only
+    // after Replace (whose --delete removed the previous copy) has run.
+    const build = steps[indexOf('Build release-catalog.json')] as { if: string; run: string; 'continue-on-error'?: boolean }
+    const publish = steps[indexOf('Publish release-catalog.json')] as {
+      if: string; run: string; env: Record<string, string>; 'continue-on-error'?: boolean
+    }
+    expect(build['continue-on-error']).toBe(true)
+    expect(publish['continue-on-error']).toBe(true)
+    expect(build.if).toContain("env.WHATS_NEW_ONLY != 'true'")
+    expect(build.run).toContain('scripts/build-release-catalog.mjs --tag "${TAG}"')
+    expect(indexOf('Build release-catalog.json')).toBeLessThan(indexOf('Upload to releases/<tag>/'))
+    expect(indexOf('Publish release-catalog.json')).toBeGreaterThan(indexOf('Replace releases/latest/'))
+    expect(publish.if).toContain("steps.catalog_build.outcome == 'success'")
+    expect(publish.env.LATEST_REPLACED).toContain("steps.replace_latest.outcome == 'success'")
+    expect(publish.run).toContain('releases/latest/release-catalog.json')
+    expect(publish.run).toContain('gh release upload "${TAG}" release-catalog.json')
+    // A rerun must not fold the previous run's attached catalog into the
+    // installers' checksum list.
+    const download = steps[indexOf('Download the release (a draft when called by release.yml)')] as { run: string }
+    expect(download.run.indexOf('rm -f mirror/release-catalog.json')).toBeLessThan(download.run.indexOf('sha256sum'))
+    const warn = steps[indexOf('Warn when release-catalog.json was not published')] as { if: string; run: string }
+    for (const id of ['catalog_build', 'catalog_publish']) expect(warn.if).toContain(id)
+    expect(warn.run).toContain('::warning::')
+    expect(workflow.jobs.mirror.steps[0].with['sparse-checkout']).toContain('src/shared')
+  })
+
   it('republishes only whats-new.json on a whats_new_only run', () => {
     // Adding a release's videos after it shipped must not touch the
     // installers or the updater feed, and must fail when nothing reached /news.
