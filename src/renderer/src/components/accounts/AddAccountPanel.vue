@@ -7,7 +7,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import { isWindows } from '../../../../shared/osplat'
-import { API_KEY_AGENTS, type ApiKeyProfile, type ApiKeyTestResult, type apiKeyAccountCalls } from './apiKeyAccount'
+import { API_KEY_AGENTS, ENV_ONLY_KEY_AGENTS, type ApiKeyProfile, type ApiKeyTestResult, type apiKeyAccountCalls } from './apiKeyAccount'
 import ApiKeyField, { reminderAmount } from './ApiKeyField.vue'
 
 const props = defineProps<{
@@ -165,6 +165,9 @@ const canSave = computed(
       <input id="api-key-reminder" v-model="reminder" class="ak-input ak-amount" type="number" min="1" step="1" />
       <p class="ak-hint">{{ t('settings.accounts.api-keys.form.reminder-hint') }}</p>
       <p v-if="errorCode" class="ak-error" role="alert">{{ t(`settings.accounts.api-keys.error.${errorCode}`) }}</p>
+      <p v-if="ENV_ONLY_KEY_AGENTS.includes(agentKey)" class="ak-hint" data-testid="api-key-env-disclosure">
+        {{ t('settings.accounts.api-keys.form.env-disclosure') }}
+      </p>
       <ul class="ak-safe">
         <li>{{ t('settings.accounts.api-keys.safe.local') }}</li>
         <li>{{ t('settings.accounts.api-keys.safe.no-sync') }}</li>

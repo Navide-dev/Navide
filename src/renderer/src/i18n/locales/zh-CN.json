@@ -336,6 +336,11 @@
         "effort-malformed": "effort 只能是单一个字 — 不可含空白，也不可用“-”开头",
         "effort-invalid": "“{agent}”的 effort 只接受：{accepted}，收到的是“{effort}”"
       }
+    },
+    "account": {
+      "label": "账号",
+      "follow": "跟随当前账号",
+      "key-option": "{name} · API 密钥 · 按用量计费"
     }
   },
   "voice": {
@@ -7969,7 +7974,8 @@
           "test-ok": "密钥可以使用。",
           "test-rejected": "厂商拒绝了这个密钥。",
           "test-unknown": "无法检查密钥，但仍可保存。",
-          "save": "保存账号"
+          "save": "保存账号",
+          "env-disclosure": "这个 CLI 从环境变量读取密钥，这台电脑上以你身份运行的其他程序也能读到这个密钥。"
         },
         "safe": {
           "local": "只保存在这台电脑上",
@@ -7987,7 +7993,12 @@
           "use-for-new-panes": "用于新分格",
           "stop-using": "新分格不再使用",
           "switch-hint": "新打开的分格会使用此账号。已打开的分格需要重启才会更换。",
-          "pane-unavailable": "分格暂时无法使用此账号。"
+          "pane-unavailable": "分格暂时无法使用此账号。",
+          "allow-agents": "允许 Agent 用这个密钥开分格",
+          "allow-agents-hint": "开启后，指挥或 Agent 开新分格时可以选这个密钥，费用记在这个密钥上。",
+          "offer-use": "已保存“{name}”。新开的 {agent} 分格要用这个密钥吗？",
+          "offer-later": "暂不",
+          "offer-use-confirm": "使用"
         },
         "error": {
           "subscription-token": "这是订阅令牌，不是 API 密钥。请到厂商的控制台创建 API 密钥。",
@@ -9803,7 +9814,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "保存",
     "settings-signing-saved": "已保存 ✓",
-    "settings-signing-error": "失败"
+    "settings-signing-error": "失败",
+    "api-key-chip": "API 密钥",
+    "api-key-chip-tooltip": "这个分格使用 API 密钥，费用记在这个密钥上。",
+    "key-reopen": "重开 ›",
+    "key-reopen-tooltip": "用 {account} 重开这个分格并接续对话"
   },
   "onboard": {
     "step": {

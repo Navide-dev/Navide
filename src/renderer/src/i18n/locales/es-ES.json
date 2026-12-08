@@ -336,6 +336,11 @@
         "effort-malformed": "El nivel de esfuerzo debe ser una sola palabra: sin espacios, y no puede empezar por «-».",
         "effort-invalid": "«{agent}» solo acepta estos niveles de esfuerzo: {accepted}. Se ha recibido «{effort}»."
       }
+    },
+    "account": {
+      "label": "Cuenta",
+      "follow": "Seguir la cuenta actual",
+      "key-option": "{name} · clave de API · se cobra por uso"
     }
   },
   "voice": {
@@ -7969,7 +7974,8 @@
           "test-ok": "La clave funciona.",
           "test-rejected": "El proveedor ha rechazado esta clave.",
           "test-unknown": "No se pudo comprobar la clave. Aun así, puedes guardarla.",
-          "save": "Guardar cuenta"
+          "save": "Guardar cuenta",
+          "env-disclosure": "Esta CLI lee la clave de su entorno, así que otros programas que se ejecutan con tu usuario en este equipo también pueden leerla."
         },
         "safe": {
           "local": "Se guarda solo en este ordenador",
@@ -7987,7 +7993,12 @@
           "use-for-new-panes": "Usar en paneles nuevos",
           "stop-using": "Dejar de usar en paneles nuevos",
           "switch-hint": "Los paneles nuevos se inician con esta cuenta. Los paneles abiertos conservan su cuenta hasta que se reinician.",
-          "pane-unavailable": "Los paneles aún no pueden usar esta cuenta."
+          "pane-unavailable": "Los paneles aún no pueden usar esta cuenta.",
+          "allow-agents": "Permitir que los agentes abran paneles con esta clave",
+          "allow-agents-hint": "Si está activado, un comandante o agente que abra un panel nuevo puede elegir esta clave. El uso se cobra a esta clave.",
+          "offer-use": "Se guardó «{name}». ¿Usar esta clave en los paneles nuevos de {agent}?",
+          "offer-later": "Ahora no",
+          "offer-use-confirm": "Usar"
         },
         "error": {
           "subscription-token": "Este es un token de suscripción, no una clave de API. Crea una clave de API en la consola del proveedor.",
@@ -9803,7 +9814,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Guardar",
     "settings-signing-saved": "Guardado ✓",
-    "settings-signing-error": "Fallido"
+    "settings-signing-error": "Fallido",
+    "api-key-chip": "Clave de API",
+    "api-key-chip-tooltip": "Este panel usa una clave de API. El uso se cobra a la clave.",
+    "key-reopen": "Reabrir ›",
+    "key-reopen-tooltip": "Reabrir este panel con {account} y continuar la conversación"
   },
   "onboard": {
     "step": {

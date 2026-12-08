@@ -336,6 +336,11 @@
         "effort-malformed": "O esforço deve ser uma única palavra: sem espaços e sem começar com “-”.",
         "effort-invalid": "“{agent}” só aceita estes esforços: {accepted}. Recebido: “{effort}”."
       }
+    },
+    "account": {
+      "label": "Conta",
+      "follow": "Seguir a conta atual",
+      "key-option": "{name} · chave de API · cobrada por uso"
     }
   },
   "voice": {
@@ -7969,7 +7974,8 @@
           "test-ok": "A chave funciona.",
           "test-rejected": "O fornecedor rejeitou esta chave.",
           "test-unknown": "Não foi possível verificar a chave. Você ainda pode salvá-la.",
-          "save": "Salvar conta"
+          "save": "Salvar conta",
+          "env-disclosure": "Esta CLI lê a chave do ambiente, então outros programas executados com o seu usuário neste computador também podem lê-la."
         },
         "safe": {
           "local": "Armazenada apenas neste computador",
@@ -7987,7 +7993,12 @@
           "use-for-new-panes": "Usar em novos painéis",
           "stop-using": "Parar de usar em novos painéis",
           "switch-hint": "Novos painéis iniciam nesta conta. Painéis abertos mantêm a conta até serem reiniciados.",
-          "pane-unavailable": "Os painéis ainda não podem usar esta conta."
+          "pane-unavailable": "Os painéis ainda não podem usar esta conta.",
+          "allow-agents": "Permitir que agentes abram painéis com esta chave",
+          "allow-agents-hint": "Quando ativado, um comandante ou agente que abrir um novo painel pode escolher esta chave. O uso é cobrado nesta chave.",
+          "offer-use": "“{name}” salva. Usar esta chave em novos painéis do {agent}?",
+          "offer-later": "Agora não",
+          "offer-use-confirm": "Usar"
         },
         "error": {
           "subscription-token": "Este é um token de assinatura, não uma chave de API. Crie uma chave de API no console do fornecedor.",
@@ -9803,7 +9814,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Salvar",
     "settings-signing-saved": "Salvo ✓",
-    "settings-signing-error": "Falhou"
+    "settings-signing-error": "Falhou",
+    "api-key-chip": "Chave de API",
+    "api-key-chip-tooltip": "Este painel usa uma chave de API. O uso é cobrado na chave.",
+    "key-reopen": "Reabrir ›",
+    "key-reopen-tooltip": "Reabrir este painel com {account} e continuar a conversa"
   },
   "onboard": {
     "step": {

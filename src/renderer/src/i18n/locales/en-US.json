@@ -336,6 +336,11 @@
         "effort-malformed": "The effort must be a single word: no spaces, and it cannot start with \"-\".",
         "effort-invalid": "\"{agent}\" only accepts these efforts: {accepted}. Got \"{effort}\"."
       }
+    },
+    "account": {
+      "label": "Account",
+      "follow": "Follow current account",
+      "key-option": "{name} · API key · billed by usage"
     }
   },
   "voice": {
@@ -7969,7 +7974,8 @@
           "test-ok": "The key works.",
           "test-rejected": "The vendor rejected this key.",
           "test-unknown": "Could not check the key. You can still save it.",
-          "save": "Save account"
+          "save": "Save account",
+          "env-disclosure": "This CLI reads the key from its environment, so other programs running as you on this computer can read it too."
         },
         "safe": {
           "local": "Stored only on this computer",
@@ -7987,7 +7993,12 @@
           "use-for-new-panes": "Use for new panes",
           "stop-using": "Stop using for new panes",
           "switch-hint": "New panes start on this account. Panes already open keep their account until they restart.",
-          "pane-unavailable": "Panes cannot use this account yet."
+          "pane-unavailable": "Panes cannot use this account yet.",
+          "allow-agents": "Let agents open panes with this key",
+          "allow-agents-hint": "When on, a commander or agent opening a new pane can pick this key. Usage is billed to this key.",
+          "offer-use": "Saved “{name}”. Use this key for new {agent} panes?",
+          "offer-later": "Not now",
+          "offer-use-confirm": "Use"
         },
         "error": {
           "subscription-token": "This is a subscription token, not an API key. Create an API key in the vendor's console.",
@@ -9803,7 +9814,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Save",
     "settings-signing-saved": "Saved ✓",
-    "settings-signing-error": "Failed"
+    "settings-signing-error": "Failed",
+    "api-key-chip": "API key",
+    "api-key-chip-tooltip": "This pane runs on an API key. Usage is billed to the key.",
+    "key-reopen": "Reopen ›",
+    "key-reopen-tooltip": "Reopen this pane on {account} and continue the conversation"
   },
   "onboard": {
     "step": {

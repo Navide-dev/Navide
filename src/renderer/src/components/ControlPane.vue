@@ -61,6 +61,7 @@ import { chromeSourceMark, pluginDisclosureTitle, pluginIconFallback } from '../
 import { readLegacyPlansPreferenceProjection } from '../editor/plansPreferences'
 import { PLANS_STORAGE_RECOVERY_REASON } from '../../../shared/plansRecovery'
 import type { BackendStatus, useBackend } from '../composables/useBackend'
+import { spawnAccountOptions, type SpawnAccountSource } from '../lib/spawnAccountOptions'
 import type { DisplayStatus } from '@navide/terminal'
 import type { Role, RoleKey } from '../data/roles'
 import type { Stage, StageId } from '../data/stages'
@@ -419,6 +420,8 @@ interface Props {
   runPipelineId?: string
   /** Full backend instance — forwarded to GitPane for git operations. */
   backend?: ReturnType<typeof useBackend>
+  /** CLI accounts, for the Account choice when opening a pane. */
+  cliProfiles?: SpawnAccountSource
   /** Past spawns (incl. backend-backfilled manual panes) for the resume datalist. */
   spawnHistory?: ResumeHistoryEntry[]
   /** The currently focused pane id — highlights the matching agent-item. */
@@ -2276,6 +2279,10 @@ function emitSpawn(agentKey: string, customName?: string, roleKey: RoleKey = pic
     : manualSpawnOpen.value && agentKey === activeSpawnAgent.value
       ? { model: pickedModel.value.trim(), effort: pickedEffort.value.trim() }
       : storedModelDefault(agentKey)
+  // The Account pick applies to this one pane, then goes back to following.
+  const account = spawnAccountPicks.value[agentKey] ?? ''
+  const profileId = accountOptionsFor(agentKey).some((o) => o.id === account) ? account : ''
+  delete spawnAccountPicks.value[agentKey]
   emit('spawn', {
     agentKey,
     roleKey,
@@ -2284,10 +2291,26 @@ function emitSpawn(agentKey: string, customName?: string, roleKey: RoleKey = pic
     runGroupId: spawnGroupOverride.value || undefined,
     model: pick.model || undefined,
     effort: pick.effort || undefined,
-    ...(customName ? { customName } : {})
+    ...(customName ? { customName } : {}),
+    ...(profileId ? { profileId } : {})
   })
   spawnWorkspaceOverride.value = ''
   spawnGroupOverride.value = ''
+}
+
+// ── Account for the next pane (＋ menu and Manual spawn dialog) ───────────────
+// '' (or absent) follows the current account, as every spawn did before.
+const spawnAccountPicks = ref<Record<string, string>>({})
+
+function accountOptionsFor(agentKey: string) {
+  return spawnAccountOptions(props.cliProfiles, agentKey, (key) => i18n.global.t(key))
+}
+
+const menuAccountOptions = computed(() => accountOptionsFor(pickedAgent.value))
+const modalAccountOptions = computed(() => accountOptionsFor(modalAgent.value))
+
+function setSpawnAccount(agentKey: string, profileId: string): void {
+  spawnAccountPicks.value = { ...spawnAccountPicks.value, [agentKey]: profileId }
 }
 
 /** What the heading's ＋ will open. The spawn card can be folded shut, so the
@@ -4898,6 +4921,18 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
                   <span class="ws-add-ck" aria-hidden="true">{{ spec.agentKey === pickedAgent ? '✓' : '' }}</span>
                 </button>
               </div>
+              <label v-if="menuAccountOptions.length" class="ws-add-account" data-testid="add-menu-account">
+                <span class="ws-add-account-lb">{{ $t('spawn.account.label') }}</span>
+                <select
+                  :value="spawnAccountPicks[pickedAgent] ?? ''"
+                  @change="setSpawnAccount(pickedAgent, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="">{{ $t('spawn.account.follow') }}</option>
+                  <option v-for="o in menuAccountOptions" :key="o.id" :value="o.id">
+                    {{ o.apiKey ? $t('spawn.account.key-option', { name: o.label }) : o.label }}
+                  </option>
+                </select>
+              </label>
               <div v-if="addMenuSearching && !addMenuTiles.length" class="ws-add-empty" role="status">
                 {{ $t('label.add-menu-no-match', { query: addMenuQuery.trim() }) }}
               </div>
@@ -5060,6 +5095,18 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
               <option v-for="r in roles" :key="r.key" :value="r.key">{{ r.label }}</option>
             </select>
           </div>
+          <label v-if="modalAccountOptions.length" class="spawn-field spawn-account" data-testid="spawn-account">
+            <span class="spawn-field-lb">{{ $t('spawn.account.label') }}</span>
+            <select
+              :value="spawnAccountPicks[modalAgent] ?? ''"
+              @change="setSpawnAccount(modalAgent, ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">{{ $t('spawn.account.follow') }}</option>
+              <option v-for="o in modalAccountOptions" :key="o.id" :value="o.id">
+                {{ o.apiKey ? $t('spawn.account.key-option', { name: o.label }) : o.label }}
+              </option>
+            </select>
+          </label>
           <!-- Labelled, unlike the row above: either field can be absent for a
                vendor, so a bare control would leave the remaining one
                unidentified. -->
@@ -5804,6 +5851,7 @@ textarea.drag-over {
   color: var(--text-muted);
   font-size: var(--font-3xs);
 }
+.spawn-account { margin-bottom: 8px; }
 /* A vendor with only one of the two flags leaves one track empty; span both so
    the lone field fills the card instead of sitting at half width. */
 .row.two-col > .spawn-field:only-child {
@@ -7297,6 +7345,9 @@ button.icon-btn.muted:hover {
 .ws-add-tile.on .ws-add-tile-txt { padding-right: 8px; }
 .ws-add-tile-n { font-size: var(--font-xs); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-add-tile-v { color: var(--text-secondary); font-size: var(--font-3xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-add-account { display: flex; align-items: center; gap: 6px; margin: 4px 2px 2px; padding: 0 2px; font-size: var(--font-2xs); }
+.ws-add-account-lb { flex: none; color: var(--text-secondary); }
+.ws-add-account select { flex: 1; min-width: 0; }
 .ws-add-empty { padding: 4px 8px; color: var(--text-secondary); font-size: var(--font-2xs); }
 .ws-add-missing-toggle { color: var(--text-secondary); margin-top: 2px; }
 .ws-add-chev { display: inline-block; transition: transform 0.12s; font-size: var(--font-xs); }

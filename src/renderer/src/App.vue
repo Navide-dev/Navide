@@ -9472,6 +9472,9 @@ async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: str
       effort: panes.value.find((p) => p.id === paneId)?.effort ?? '',
       run_group_id: spawnGroupId,
       output_log_file: panes.value.find((p) => p.id === paneId)?.outputLogFile ?? '',
+      // The account picked when opening the pane; without it the record would
+      // pin the active default and the read-back below would overwrite the pick.
+      ...(payload.profileId ? { profile_id: payload.profileId } : {}),
     })
     // The backend resolved+recorded the active default account for this fresh
     // spawn; read it back onto the local pane so an in-session rebuild resumes
@@ -28790,6 +28793,7 @@ function paneIsCommander(p: ActivePane): boolean {
     </div>
     <ControlPane
       ref="controlPaneRef"
+      :cli-profiles="cliProfilesApi"
       :backend-status="backend.status.value"
       :backend-url="backendUrl"
       :agent-specs="enabledAgentSpecs"

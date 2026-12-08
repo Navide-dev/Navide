@@ -336,6 +336,11 @@
         "effort-malformed": "Der Aufwand muss ein einzelnes Wort sein: keine Leerzeichen, und er darf nicht mit „-“ beginnen.",
         "effort-invalid": "„{agent}“ akzeptiert nur diese Aufwandsstufen: {accepted}. Erhalten: „{effort}“."
       }
+    },
+    "account": {
+      "label": "Konto",
+      "follow": "Aktuellem Konto folgen",
+      "key-option": "{name} · API-Schlüssel · nach Nutzung abgerechnet"
     }
   },
   "voice": {
@@ -7969,7 +7974,8 @@
           "test-ok": "Der Schlüssel funktioniert.",
           "test-rejected": "Der Anbieter hat diesen Schlüssel abgelehnt.",
           "test-unknown": "Der Schlüssel konnte nicht geprüft werden. Sie können ihn trotzdem speichern.",
-          "save": "Konto speichern"
+          "save": "Konto speichern",
+          "env-disclosure": "Diese CLI liest den Schlüssel aus ihrer Umgebung. Andere Programme, die auf diesem Computer unter deinem Konto laufen, können ihn ebenfalls lesen."
         },
         "safe": {
           "local": "Nur auf diesem Computer gespeichert",
@@ -7987,7 +7993,12 @@
           "use-for-new-panes": "Für neue Bereiche verwenden",
           "stop-using": "Nicht mehr für neue Bereiche verwenden",
           "switch-hint": "Neue Bereiche starten mit diesem Konto. Geöffnete Bereiche behalten ihr Konto bis zum Neustart.",
-          "pane-unavailable": "Bereiche können dieses Konto noch nicht verwenden."
+          "pane-unavailable": "Bereiche können dieses Konto noch nicht verwenden.",
+          "allow-agents": "Agenten dürfen mit diesem Schlüssel Bereiche öffnen",
+          "allow-agents-hint": "Wenn aktiv, kann ein Kommandant oder Agent beim Öffnen eines neuen Bereichs diesen Schlüssel wählen. Die Nutzung wird über diesen Schlüssel abgerechnet.",
+          "offer-use": "„{name}“ gespeichert. Diesen Schlüssel für neue {agent}-Bereiche verwenden?",
+          "offer-later": "Nicht jetzt",
+          "offer-use-confirm": "Verwenden"
         },
         "error": {
           "subscription-token": "Das ist ein Abonnement-Token, kein API-Schlüssel. Erstellen Sie einen API-Schlüssel in der Konsole des Anbieters.",
@@ -9803,7 +9814,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Speichern",
     "settings-signing-saved": "Gespeichert ✓",
-    "settings-signing-error": "Fehlgeschlagen"
+    "settings-signing-error": "Fehlgeschlagen",
+    "api-key-chip": "API-Schlüssel",
+    "api-key-chip-tooltip": "Dieser Bereich läuft mit einem API-Schlüssel. Die Nutzung wird über den Schlüssel abgerechnet.",
+    "key-reopen": "Neu öffnen ›",
+    "key-reopen-tooltip": "Diesen Bereich mit {account} neu öffnen und das Gespräch fortsetzen"
   },
   "onboard": {
     "step": {

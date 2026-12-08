@@ -29,6 +29,7 @@ import {
   accountLabel as resolveAccountLabel,
 } from '../lib/accountLabel'
 import { useQuotaFailover, type FailoverMode } from '../composables/useQuotaFailover'
+import { isApiKeyProfile, keyRunsPerPane } from './accounts/apiKeyAccount'
 import { useQueuedAccountSwitches } from '../composables/useQueuedAccountSwitches'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import { executeCommand } from '@navide/plugin-ui/shared'
@@ -560,7 +561,31 @@ async function chooseDefault(id: string): Promise<void> {
   }
 }
 
+// A per-pane API key account has no login to swap in, so its row never goes
+// through a switch: the row chooses it for new panes, and its side button
+// reopens this pane on it.
+function isPaneKey(id: string): boolean {
+  return !!id && keyRunsPerPane(props.agentKey) && isApiKeyProfile(props.cliProfiles.findProfile(id))
+}
+function keyIsNewPaneDefault(id: string): boolean {
+  return isPaneKey(id) && props.cliProfiles.paneDefaults?.value?.[props.agentKey] === id
+}
+function canReopenOnKey(id: string): boolean {
+  return isPaneKey(id) && !!dirActions && !!props.paneId && props.paneProfileId !== id
+}
+async function useKeyForNewPanes(id: string): Promise<void> {
+  if (switching.value !== null || keyIsNewPaneDefault(id)) return
+  switching.value = id
+  try {
+    const chosen = await props.cliProfiles.setPaneDefault(props.agentKey, id)
+    if (!chosen.ok && chosen.message) void notifyAlert(chosen.message, { title: t('cli-account.switch-title') })
+  } finally {
+    switching.value = null
+  }
+}
+
 function onRowClick(id: string): void {
+  if (isPaneKey(id)) return void useKeyForNewPanes(id)
   if (paneOnlyMode.value) return moveThisPane(id)
   void (followMode.value ? chooseDefault(id) : selectProfile(id))
 }
@@ -1064,10 +1089,19 @@ function acctTitle(profileId: string | null): string {
                 >{{ $t('usage.reading-short') }}</span
               >
               <span v-if="switching === p.id" class="usage-acct-spin" aria-hidden="true" />
-              <span v-else-if="activeProfileId === p.id" class="usage-acct-tick">✓</span>
+              <span v-else-if="activeProfileId === p.id || keyIsNewPaneDefault(p.id)" class="usage-acct-tick">✓</span>
             </button>
             <button
-              v-if="!followMode && !liveMode && renamingId !== p.id && canContinueWith(p.id)"
+              v-if="renamingId !== p.id && canReopenOnKey(p.id)"
+              class="usage-acct-continue"
+              data-testid="pop-key-reopen"
+              :title="$t('usage.key-reopen-tooltip', { account: rowLabel(p.id) })"
+              @click.stop="continueWith(p.id)"
+            >
+              {{ $t('usage.key-reopen') }}
+            </button>
+            <button
+              v-else-if="!followMode && !liveMode && renamingId !== p.id && !isPaneKey(p.id) && canContinueWith(p.id)"
               class="usage-acct-continue"
               :title="$t('usage.continue-with-tooltip', { account: rowLabel(p.id) })"
               @click.stop="continueWith(p.id)"
@@ -1075,7 +1109,7 @@ function acctTitle(profileId: string | null): string {
               {{ $t('usage.continue-with') }}
             </button>
             <button
-              v-else-if="!followMode && !liveMode && renamingId !== p.id && needsDirSignIn(p.id)"
+              v-else-if="!followMode && !liveMode && renamingId !== p.id && !isPaneKey(p.id) && needsDirSignIn(p.id)"
               class="usage-acct-signin"
               :title="$t('usage.dir-sign-in-tooltip')"
               @click.stop="signInDir(p.id)"

@@ -28,6 +28,7 @@ import { vIconTip } from '../lib/iconTip'
 import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
 import RebuildIcon from './RebuildIcon.vue'
 import UsageBadge from './UsageBadge.vue'
+import ApiKeyPaneChip from './accounts/ApiKeyPaneChip.vue'
 import PaneChannelButton from './PaneChannelButton.vue'
 import PaneGuardBadge from './PaneGuardBadge.vue'
 import CliRiskPill from './CliRiskPill.vue'
@@ -1591,6 +1592,7 @@ onMounted(() => {
           :pane-follow="accountFollow"
           @toggle-pane-follow="emit('toggle-account-follow')"
         />
+        <ApiKeyPaneChip v-if="agentKey" :cli-profiles="cliProfiles" :profile-id="profileId" />
         <span
           v-if="accountFollow === 'fixed'"
           class="account-pin-indicator"

@@ -31,7 +31,7 @@ import SettingsNotice from './settings/SettingsNotice.vue'
 import AddAccountPanel from './accounts/AddAccountPanel.vue'
 import ApiKeyDetail from './accounts/ApiKeyDetail.vue'
 import AutoContinueBlock from './accounts/AutoContinueBlock.vue'
-import { apiKeyAccountCalls, isApiKeyProfile, type ApiKeyProfile } from './accounts/apiKeyAccount'
+import { apiKeyAccountCalls, isApiKeyProfile, keyRunsPerPane, type ApiKeyProfile } from './accounts/apiKeyAccount'
 import type { useBackend } from '../composables/useBackend'
 
 const props = defineProps<{
@@ -153,14 +153,18 @@ function startAdd(): void {
   selection.value = { type: 'add' }
 }
 
+// The key just saved: its detail asks once whether new panes should use it.
+const offerKeyId = ref('')
+
 function apiKeySaved(profile: ApiKeyProfile): void {
   selection.value = { type: 'account', agentKey: profile.agentKey, profileId: profile.id }
+  offerKeyId.value = profile.id
 }
 
 // A claude API key account has no login to swap in: it is chosen for new panes
 // and set_default refuses it. Any other CLI switches as usual.
 function apiKeyInUse(profile: ApiKeyProfile): boolean {
-  return profile.agentKey === 'claude'
+  return keyRunsPerPane(profile.agentKey)
     ? props.api.paneDefaults.value[profile.agentKey] === profile.id
     : props.api.defaultProfileId(profile.agentKey) === profile.id
 }
@@ -179,7 +183,7 @@ async function setApiKeyPaneDefault(profile: ApiKeyProfile, profileId: string | 
 }
 
 async function switchToApiKey(profile: ApiKeyProfile): Promise<void> {
-  if (profile.agentKey === 'claude') await setApiKeyPaneDefault(profile, profile.id)
+  if (keyRunsPerPane(profile.agentKey)) await setApiKeyPaneDefault(profile, profile.id)
   else await requestSetDefault(profile.agentKey, profile.id)
 }
 
@@ -987,6 +991,8 @@ onMounted(() => refreshUsage())
           :agent-label="agentLabel(selectedApiKey.agentKey)"
           :in-use="apiKeyInUse(selectedApiKey)"
           :switching="switching !== null"
+          :offer-use="offerKeyId === selectedApiKey.id"
+          @dismiss-offer="offerKeyId = ''"
           @switch="switchToApiKey(selectedApiKey!)"
           @stop-using="setApiKeyPaneDefault(selectedApiKey!, null)"
           @deleted="selection = null"

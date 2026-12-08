@@ -235,6 +235,18 @@ def test_a_pane_default_runs_on_the_account_dir(store: CliProfilesStore, vault: 
     assert "ANTHROPIC_API_KEY" in env_remove
 
 
+def test_a_pane_opened_on_the_key_runs_on_its_account_dir(store: CliProfilesStore, vault: CredentialVault) -> None:
+    # The Account pick when opening a pane: the spawn names the key outright,
+    # with no pane default set.
+    key = ak.create("claude", "a", ANTHROPIC_KEY)["id"]
+
+    assert ws_handlers._claude_spawn_slot(key) == (key, True)
+    assert ws_handlers._account_dir_for_spawn("claude", key, login=False) == key
+    assert ws_handlers._profile_pin_for_spawn("claude", key) == key
+    env_set, _ = vault.account_dir_spawn_env(key)
+    assert env_set["CLAUDE_CONFIG_DIR"] == str(vault.account_dir_path(key))
+
+
 def test_the_key_stays_out_of_the_pane(store: CliProfilesStore, vault: CredentialVault) -> None:
     key = ak.create("claude", "a", ANTHROPIC_KEY)["id"]
     home = vault._real_home / ".claude"
