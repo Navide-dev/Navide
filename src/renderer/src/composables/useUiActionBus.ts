@@ -176,6 +176,7 @@ const sameWorkspace = (a: string, b: string): boolean =>
 const SELF_GUARDED_ACTIONS = new Set([
   'ui.pane.close',
   'ui.pane.reclaim',
+  'ui.pane.rebuild',
   'ui.workspace.close',
   'ui.window.close',
   // Keybinding commands are reachable through ui_invoke too (review #534).
@@ -196,6 +197,9 @@ function selfCloseRefusal(req: Partial<UiInvokeRequest>, opts: UseUiActionBusOpt
   const callerWs = req.caller_workspace_path ?? ''
   if (req.action === 'ui.pane.close' && namedPaneId(req.args) === caller) {
     return 'self-close: that is your own pane — an agent cannot close the pane it runs in'
+  }
+  if (req.action === 'ui.pane.rebuild' && rebuildIds(req.args).includes(caller)) {
+    return 'self-rebuild: that is your own pane — rebuilding it would end the CLI making this call'
   }
   if (req.action === 'ui.workspace.close') {
     const path = typeof req.args?.path === 'string' ? req.args.path : ''
@@ -230,6 +234,11 @@ const namedPaneId = (args: Record<string, unknown> | null | undefined): string =
   const v = args?.paneId
   return typeof v === 'string' ? v : ''
 }
+
+const rebuildIds = (args: Record<string, unknown> | null | undefined): unknown[] => [
+  args?.paneId,
+  ...(Array.isArray(args?.paneIds) ? args.paneIds : []),
+]
 
 const normWs = (p: string): string => p.replace(/\/+$/, '')
 

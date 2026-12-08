@@ -2149,6 +2149,19 @@ async def _prepare_cross_workspace(
     return prepared or "adopted", None
 
 
+def _stuck_pane_hint(pane: Any) -> dict[str, str]:
+    """A pane whose CLI exited or crashed is open but not working; opening or
+    reclaiming it does nothing for it. Point at the tool that does."""
+    status = getattr(pane, "display_status", "") or ""
+    if status not in ("error", "exited"):
+        return {}
+    return {
+        "status": status,
+        "hint": f"the pane's CLI has {'exited' if status == 'exited' else 'stopped on an error'}; "
+                "rebuild it with cli_rebuild_pane",
+    }
+
+
 async def _reopen_pane(pane_id: str) -> dict[str, Any]:
     """cli_open_agent(pane_id=...): open a restore placeholder in place."""
     from agent_team_backend import agent_messaging
@@ -2173,6 +2186,7 @@ async def _reopen_pane(pane_id: str) -> dict[str, Any]:
             "realized": True,
             "reason": "already-open",
             "reopened": False,
+            **_stuck_pane_hint(entry),
         }
     opened = await _open_placeholder(entry)
     if not opened["ok"]:
@@ -6763,6 +6777,9 @@ _DEDICATED_CLOSE_ACTIONS = {
     # Typing /model or rebuilding a pane; cli_set_model checks the pane is
     # idle and records the switch, which a raw invoke would skip.
     "ui.pane.setModel": "cli_set_model",
+    # Rebuilds panes past their busy guard with force; cli_rebuild_pane records
+    # the rebuild (and the force) in the Guard audit trail.
+    "ui.pane.rebuild": "cli_rebuild_pane",
     # Types a question into panes for a run cli_multi_ask started; cli_multi_ask is
     # what checks the caller asks as itself, in its own workspace.
     "ui.arena.dispatchAnswerRun": "cli_multi_ask",
@@ -6833,6 +6850,8 @@ _UI_INVOKE_SLOW_ACTIONS = frozenset({
     # and a terminal.create back to back, past the default budget even on an
     # idle host, so a rebuild that succeeded read as ui_action_timeout.
     "workbench.action.rebuildFocusedPane",
+    # The same rebuild on named panes (cli_rebuild_pane), several at a time.
+    "ui.pane.rebuild",
 })
 _ui_invoke_pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
@@ -9384,6 +9403,7 @@ async def cli_reclaim_agent(target: PaneAddress, ctx: Context, pane_id: str = ""
         "reason": str(refused.get("reason") or "unknown"),
         "error": str(refused.get("detail") or "the window did not reclaim this pane"),
         "error_code": "reclaim-refused",
+        **(_stuck_pane_hint(pane) if refused.get("reason") == "preparing" else {}),
         # not-idle only: whether the pane is busy or its finished turn's output
         # is still arriving.
         **{
@@ -13509,3 +13529,5 @@ from . import group_chat_tools as _group_chat_tools  # noqa: E402,F401
 from . import arena_tools as _arena_tools  # noqa: E402,F401
 # Registered after it (0.2.54): the settings_* tools (plan cli-settings-mcp_9b3777).
 from . import settings_tools as _settings_tools  # noqa: E402,F401
+# Registered after them (0.2.55): rebuilding named panes.
+from . import pane_rebuild_tool as _pane_rebuild_tool  # noqa: E402,F401

@@ -10833,6 +10833,68 @@ async function rebuildPaneViaResume(
   }
 }
 
+// ── Agent-requested rebuild (cli_rebuild_pane, ui.pane.rebuild) ─────────────
+type PaneRebuildStatus = 'error' | 'exited' | 'account_mismatch'
+interface PaneRebuildRow {
+  paneId: string
+  ok: boolean
+  rebuilt: boolean
+  status?: string
+  newPaneId?: string
+  resumedSessionId?: string
+  reason?: string
+}
+/** Rebuilds an agent batch runs at once: each kills and spawns a CLI. */
+const PANE_REBUILD_CONCURRENCY = 3
+/** How a pane on the wrong account is told and moved back. Detection and the
+ *  move belong to the account-mismatch handling; until it plugs in here no
+ *  pane reads as mismatched and a rebuild is the ordinary one. */
+const paneAccountMismatch: {
+  is: (pane: ActivePane) => boolean
+  rebuild?: (paneId: string, opts: { force: boolean; onReplaced: (id: string) => void }) => Promise<RebuildFailure | undefined>
+} = { is: () => false }
+
+/** One pane of ui.pane.rebuild: judged, then rebuilt through the toolbar's own
+ *  path. Refusals are rows, never throws, so a batch can half succeed. */
+async function rebuildPaneForAgent(
+  paneId: string,
+  opts: { force: boolean; statuses: readonly PaneRebuildStatus[] },
+): Promise<PaneRebuildRow> {
+  const refuse = (reason: string, status?: string): PaneRebuildRow =>
+    ({ paneId, ok: false, rebuilt: false, reason, ...(status ? { status } : {}) })
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane) return refuse('unknown-pane-id')
+  if (!pane.realized) return refuse('pane-not-open')
+  const ref = paneRefs[paneId]
+  const display = ref?.displayStatus as string | undefined
+  const raw = ref?.status as string | undefined
+  const mismatch = paneAccountMismatch.is(pane)
+  const status = mismatch ? 'account_mismatch' : raw === 'error' || raw === 'exited' ? raw : display
+  if (opts.statuses.length && !opts.statuses.includes(status as PaneRebuildStatus)) {
+    return refuse('status-not-matched', status)
+  }
+  if (!opts.force) {
+    if (display === 'awaiting') return refuse('pane-awaiting', status)
+    if (paneBusyForRebuild(display, raw, ref?.startingAgeMs as number | null | undefined)) return refuse('pane-busy', status)
+  }
+  const sessionId = paneResumeSessionId(pane)
+  let newPaneId: string | undefined
+  const onReplaced = (id: string): void => { newPaneId = id }
+  const failure = mismatch && paneAccountMismatch.rebuild
+    ? await paneAccountMismatch.rebuild(paneId, { force: opts.force, onReplaced })
+    : await rebuildPaneViaResume(paneId, { suppressBusyToast: true, forceWhenRunning: opts.force, onReplaced })
+  if (failure) return refuse(failure === 'busy' ? 'pane-busy' : failure, status)
+  pipelineLog(`↻ rebuilt ${pane.agentLabel} ${paneId.slice(0, 8)} on request${opts.force ? ' (forced)' : ''}`)
+  return {
+    paneId,
+    ok: true,
+    rebuilt: true,
+    ...(status ? { status } : {}),
+    ...(newPaneId ? { newPaneId } : {}),
+    ...(sessionId ? { resumedSessionId: sessionId } : {}),
+  }
+}
+
 /** Batch pre-scan: ask once before rebuilding over running CLIs. Returns
  *  whether running panes should be force-rebuilt (false = keep skipping them). */
 /** Panes in a batch that are mid-turn, so a rebuild would interrupt them. */
@@ -13503,6 +13565,40 @@ registerCommand('ui.pane.setModel', async (args) => {
   } finally {
     modelSwitchingPanes.delete(pane.id)
   }
+})
+// cli_rebuild_pane: the toolbar's rebuild (rebuildPaneViaResume) on named
+// panes, never the focused one, with no dialog and no focus change. A pane at
+// work or on a prompt is refused unless `force`. `filter` picks panes by
+// status in one workspace, narrowed to `paneIds` when both are given. Each
+// pane answers on its own row; rebuilds run a few at a time.
+registerCommand('ui.pane.rebuild', async (args) => {
+  const a = (args ?? {}) as {
+    paneId?: string
+    paneIds?: unknown
+    force?: boolean
+    excludePaneIds?: unknown
+    filter?: { status?: unknown; workspacePath?: string }
+  }
+  const strings = (v: unknown): string[] =>
+    (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).filter((x): x is string => typeof x === 'string' && !!x)
+  const statuses = strings(a.filter?.status) as PaneRebuildStatus[]
+  const excluded = new Set(strings(a.excludePaneIds))
+  let ids = [...strings(a.paneId), ...strings(a.paneIds)]
+  if (!ids.length && !a.filter) throw new Error(missingPaneIdMessage('ui.pane.rebuild', args, true))
+  if (!ids.length) {
+    const ws = a.filter?.workspacePath ? normWs(a.filter.workspacePath) : ''
+    ids = panes.value.filter((p) => !ws || normWs(p.workspacePath) === ws).map((p) => p.id)
+  }
+  const rows: PaneRebuildRow[] = []
+  const queue = ids.filter((id) => !excluded.has(id))
+  const worker = async (): Promise<void> => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      rows.push(await rebuildPaneForAgent(id, { force: a.force === true, statuses }))
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(PANE_REBUILD_CONCURRENCY, queue.length) }, worker))
+  // A filtered batch answers only for the panes it matched.
+  return { results: statuses.length ? rows.filter((r) => r.reason !== 'status-not-matched') : rows }
 })
 // The chat /model menu's model list: what an idle claude pane's own /model
 // picker shows, as ids ui.pane.setModel takes, the one it runs on marked.

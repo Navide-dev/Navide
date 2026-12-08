@@ -143,14 +143,16 @@ def test_the_tool_is_registered_last() -> None:
     names = [tool.name for tool in core.server._tool_manager.list_tools()]  # noqa: SLF001
     core_names = [name for name in names if not name.startswith(("plan_", "skills_", "ship_log_"))]
     # 0.2.51's commander tools (commander_tools.py) are registered after these.
-    assert core_names[-23:-20] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
-    assert core_names[-20:-16] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
+    assert core_names[-24:-21] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
+    assert core_names[-21:-17] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
     # 0.2.52's group chat tools (group_chat_tools.py) come after those.
-    assert core_names[-16:-6] == ["group_list", "group_read", "group_say", "group_pass", "group_summary",
+    assert core_names[-17:-7] == ["group_list", "group_read", "group_say", "group_pass", "group_summary",
                                   "group_moderate_start", "group_moderate_next", "group_moderate_converge",
                                   "group_moderate_end", "group_intervene"]
     # 0.2.52's Ask several (arena_tools.py) after them.
-    assert core_names[-6:-5] == ["cli_multi_ask"]
-    # 0.2.54's settings tools (settings_tools.py) last.
-    assert core_names[-5:] == ["settings_list", "settings_get", "settings_set", "settings_reset",
-                               "settings_request_status"]
+    assert core_names[-7:-6] == ["cli_multi_ask"]
+    # 0.2.54's settings tools (settings_tools.py) after it.
+    assert core_names[-6:-1] == ["settings_list", "settings_get", "settings_set", "settings_reset",
+                                 "settings_request_status"]
+    # 0.2.55's cli_rebuild_pane (pane_rebuild_tool.py) last.
+    assert core_names[-1:] == ["cli_rebuild_pane"]
