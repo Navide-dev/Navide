@@ -247,7 +247,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.55 agent key access (previous pin 2cda33ef…): the
 #: cli_open_agent description says when an API key account may be opened.
 #: No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "b767341fec4aa88cac9d46fd4094dd83474a5f9ec508eaa0946a072ccb02637f"
+#: Re-pinned for 0.2.55 agent default key gate (previous pin b767341f…): the
+#: cli_open_agent description says a pane opened with no account is refused
+#: on a pane-default key agents may not use. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "c8c366c743bb197ad41ce218b3093392d05fe47e7929c6828ba4e835912b5ecd"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -557,7 +560,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: and the ui_invoke description, as for MAIN_TOOLS_LIST_SHA256.
 #: Re-pinned with MAIN for 0.2.55 account names (previous pin 4866f89a…).
 #: Re-pinned with MAIN for 0.2.55 agent key access (previous pin 726f0fd4…).
-ACP_ON_TOOLS_LIST_SHA256 = "c297ed8c226a0d8e59b2643b235a8672c70cc0dda23e377d3ebf75432e6bb26d"
+#: Re-pinned with MAIN for 0.2.55 agent default key gate (previous pin c297ed8c…).
+ACP_ON_TOOLS_LIST_SHA256 = "32ad70c450303f14c6278a1b3f9df79891a6c32fe61fb7fbebfdb333a9d0b638"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

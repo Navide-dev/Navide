@@ -277,3 +277,67 @@ def test_the_chat_moves_only_its_own_pane_onto_a_key(
 
     assert asked[0]["pane_id"] == "pa"
     assert asked[1]["pane_id"] == ""
+
+
+# ── A pane an agent opens with no account follows the pane default ──────────
+
+
+def _key_as_pane_default(store: CliProfilesStore, *, allow: bool) -> str:
+    key = ak.create("claude", "a", ANTHROPIC_KEY)["id"]
+    if allow:
+        ak.update(key, {"allowAgents": True})
+    store.set_pane_default("claude", key)
+    return key
+
+
+@pytest.mark.parametrize("account", ["", "inherit", "active"])
+def test_an_agent_following_a_default_key_it_may_not_use_is_refused(
+    store: CliProfilesStore, account: str,
+) -> None:
+    key = _key_as_pane_default(store, allow=False)
+
+    refusal = open_agent_account.resolve("claude", account, "", "")
+
+    assert refusal["ok"] is False
+    assert refusal["error_code"] == "agents-not-allowed"
+    assert key in refusal["error"] and "Settings → Accounts" in refusal["error"]
+    assert refusal["error"].endswith("no pane was opened")
+
+
+def test_a_user_pane_still_follows_the_default_key(store: CliProfilesStore) -> None:
+    """The window's own spawn never goes through the agent gate: a pane the
+    user opens with no account runs on the key chosen for new panes."""
+    from agent_team_backend import ws_handlers
+
+    key = _key_as_pane_default(store, allow=False)
+
+    assert ws_handlers._claude_spawn_slot("") == (key, True)
+
+
+def test_an_agent_may_follow_a_default_key_once_it_is_allowed(store: CliProfilesStore) -> None:
+    from agent_team_backend import ws_handlers
+
+    key = _key_as_pane_default(store, allow=True)
+
+    resolved = open_agent_account.resolve("claude", "", "", "")
+
+    assert isinstance(resolved, open_agent_account.Resolved)
+    assert resolved.pin == ""
+    assert ws_handlers._claude_spawn_slot(resolved.pin) == (key, True)
+
+
+def test_routing_probe_sees_the_default_key_an_agent_may_not_use(store: CliProfilesStore) -> None:
+    from agent_team_backend import cli_routing
+
+    probe = cli_routing.make_probe(
+        profiles=store.list,
+        login_state=lambda agent, slot, profile: "ok",
+        snapshot=lambda agent, slot, live: None,
+        supported_agents=("claude",),
+    )
+    key = _key_as_pane_default(store, allow=False)
+
+    assert asyncio.run(probe("claude", "")) == "agents-not-allowed"
+    assert asyncio.run(probe("claude", "active")) == "agents-not-allowed"
+    ak.update(key, {"allowAgents": True})
+    assert asyncio.run(probe("claude", "")) is None

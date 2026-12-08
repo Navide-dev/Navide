@@ -67,6 +67,29 @@ def _signed_in(slot_id: str) -> bool:
 def resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key: str) -> Resolved | dict[str, Any]:
     """The pin for a cli_open_agent spawn, or a refusal dict for an account
     that cannot be used. ``caller_pane_id`` is "" for a caller with no pane."""
+    resolved = _resolve(agent_key, account, caller_pane_id, caller_agent_key)
+    if isinstance(resolved, dict):
+        return resolved
+    return _key_gate(agent_key, resolved)
+
+
+def _key_gate(agent_key: str, resolved: Resolved) -> Resolved | dict[str, Any]:
+    """Refuse a pane an agent opens on an API key the user has not allowed
+    agents to use: the key it is pinned to, or, with no pin, the key the user
+    chose for new panes (paneDefaults), which the spawn falls back to."""
+    from agent_team_backend import api_key_accounts, app
+
+    doc = app.cli_profiles_store.list()
+    slot = resolved.pin or str((doc.get("paneDefaults") or {}).get(agent_key) or "")
+    if not slot:
+        return resolved
+    profile = next((p for p in doc.get("profiles") or [] if p.get("id") == slot), None)
+    if api_key_accounts.is_api_key(profile) and not api_key_accounts.agents_may_use(profile):
+        return _refusal("agents-not-allowed", api_key_not_allowed(slot))
+    return resolved
+
+
+def _resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key: str) -> Resolved | dict[str, Any]:
     from agent_team_backend import api_key_accounts, app
 
     asked = (account or "").strip()
