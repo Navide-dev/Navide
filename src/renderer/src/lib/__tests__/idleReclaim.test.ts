@@ -474,6 +474,11 @@ describe('background work keeps a pane from the automatic reclaims', () => {
   // An unreadable tree is not an empty one (reclaim_guard.py): a reload left
   // every reattached pane unreadable, and reading that as "nothing running"
   // reclaimed seven working panes at once — their detached workers with them.
+  // The backend found no live session under the pane's ids: its CLI has ended.
+  it('goes ahead when the pane has no session left', () => {
+    expect(liveWorkHold({ ...probe(0), no_session: true }, '> ')).toBeNull()
+  })
+
   it('keeps the pane when the tree could not be read, whatever the screen says', () => {
     expect(liveWorkHold(probe(0, false), '> ')).toBe('probe-unreadable')
     expect(liveWorkHold(null, '> ')).toBe('probe-unreadable')

@@ -260,12 +260,15 @@ async def panes_with_live_work(pane_ids: list[str], windows: Mapping[str, str] |
     """The panes whose CLI still runs work it started (reclaim_guard), each
     written to the error ledger (ui_diagnostics) as deferred, with the window
     that holds it (``windows``: pane id -> window id), once per change of work."""
-    from . import app, error_ledger, osplat, reclaim_guard
+    from . import agent_messaging, app, error_ledger, osplat, reclaim_guard
 
     terminals = app._TERMINALS  # noqa: SLF001 — None before any pane started: nothing to probe
     if terminals is None or not pane_ids:
         return set()
     live = {s.pane_id for s in terminals.live_sessions()}
+    # A PTY reattached after a window reload keeps the pane's old id; what is
+    # known about it is kept under the id the pane has now.
+    live |= {agent_messaging.resolve_alias(p) for p in live} - {""}
     reclaim_guard.WORK.prune(live)
     for gone in [p for p in _DEFERRED_LOGGED if p not in live]:
         del _DEFERRED_LOGGED[gone]

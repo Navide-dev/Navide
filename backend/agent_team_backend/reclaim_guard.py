@@ -287,6 +287,14 @@ class WorkHistory:
         with self._lock:
             self._seen.pop(key, None)
 
+    def adopt(self, key: str, former_keys: Iterable[str]) -> None:
+        """Move what was known under a pane's former ids to ``key``: a window
+        reload gave the pane a new id, and its work did not stop."""
+        with self._lock:
+            for former in former_keys:
+                if former and former != key and former in self._seen:
+                    self._seen.setdefault(key, set()).update(self._seen.pop(former))
+
     def prune(self, live_keys: Any) -> None:
         """Drop every pane not in ``live_keys`` (closed)."""
         with self._lock:
@@ -572,9 +580,16 @@ def probe_pane(
         for sid in terminals.live_session_ids_for_pane(known_id)
     ))
     roots = [s.proc.pid for sid in session_ids if (s := terminals.get(sid)) is not None]
+    (work_history or WORK).adopt(pane_id, known_ids[1:])
     if not roots:
+        # No live session under any of the pane's ids: its CLI has ended, so
+        # nothing below it can be lost. Only a session whose tree cannot be
+        # read (probe) is reported as not sure.
         (work_history or WORK).forget(pane_id)
-        return {"probe_ok": False, "work": [], "alive": [], "work_count": 0, "alive_count": 0}
+        return {
+            "probe_ok": True, "no_session": True,
+            "work": [], "alive": [], "work_count": 0, "alive_count": 0,
+        }
     return probe(
         roots, process_tree=process_tree, snap=snap, cpu_of=cpu_of, history=history,
         pane_key=pane_id, work_history=work_history or WORK, io_of=io_of,
