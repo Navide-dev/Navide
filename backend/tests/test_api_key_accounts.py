@@ -255,7 +255,7 @@ def test_the_key_stays_out_of_the_pane(store: CliProfilesStore, vault: Credentia
     assert json.loads((home / "settings.json").read_text(encoding="utf-8")) == {"theme": "dark"}
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Claude API key accounts are refused on Windows")
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell helper; Windows runs test_the_windows_helper_prints_the_key")
 def test_the_helper_prints_the_key(store: CliProfilesStore, vault: CredentialVault) -> None:
     key = ak.create("claude", "a", ANTHROPIC_KEY)["id"]
     directory = vault.prepare_account_dir(key)
@@ -273,11 +273,26 @@ def test_macos_helper_reads_the_keychain_item(tmp_path: Path) -> None:
     assert "cli-api-key-abc" in script
 
 
-def test_windows_refuses_a_claude_key(store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_windows_takes_a_claude_key(store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ak.osplat, "impl_name", "_windows")
+    assert ak.create("claude", "a", ANTHROPIC_KEY)["authKind"] == "api-key"
+
+
+def test_a_platform_the_cli_does_not_declare_is_refused(
+    store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch, env_vendor: str
+) -> None:
+    import dataclasses
+
+    from agent_team_backend.cli_vendors import registry
+
+    spec = registry.VENDORS[env_vendor]
+    monkeypatch.setitem(registry.VENDORS, env_vendor, dataclasses.replace(
+        spec, api_key=dataclasses.replace(spec.api_key, platforms=("darwin", "linux"))))
     monkeypatch.setattr(ak.osplat, "impl_name", "_windows")
     with pytest.raises(ak.ApiKeyError) as err:
-        ak.create("claude", "a", ANTHROPIC_KEY)
+        ak.create(env_vendor, "a", XAI_KEY)
     assert err.value.code == "unsupported-platform"
+    assert ak.delivery_view()[env_vendor]["available"] is False
 
 
 def test_delete_removes_the_helper(store: CliProfilesStore, vault: CredentialVault) -> None:
@@ -1288,7 +1303,7 @@ def test_delivery_view_says_where_a_key_works(monkeypatch: pytest.MonkeyPatch) -
     assert view["codex"] == {"method": "config-file", "available": True, "readableByOtherPrograms": False, "perPane": True}
 
     monkeypatch.setattr(ak.osplat, "impl_name", "_windows")
-    assert ak.delivery_view()["claude"]["available"] is False
+    assert ak.delivery_view()["claude"]["available"] is True
     assert ak.delivery_view()["codex"]["available"] is True
 
 
@@ -1475,10 +1490,14 @@ def test_which_key_a_codex_pane_spawns_on(
 
     assert ak.pane_key_for_spawn("codex", key, pane, resuming=False) == key
     assert ak.pane_key_for_spawn("codex", login, pane, resuming=False) == ""
-    # A resumed pane keeps what its own home holds, whatever pin it carries.
+    # A resumed pane keeps the key its home holds, and only when its own
+    # recorded pin names that key too: whatever runs in the pane can write the
+    # marker, so the marker alone never moves a pane onto a key.
     assert ak.pane_key_for_spawn("codex", key, pane, resuming=True) == ""
     ak.apply_pane_key("codex", pane, key)
-    assert ak.pane_key_for_spawn("codex", login, pane, resuming=True) == key
+    assert ak.pane_key_for_spawn("codex", key, pane, resuming=True) == key
+    assert ak.pane_key_for_spawn("codex", login, pane, resuming=True) == ""
+    assert ak.pane_key_for_spawn("codex", "", pane, resuming=True) == ""
     # The live account reaches a new pane through the shared login.
     store.set_default("codex", key)
     assert ak.pane_key_for_spawn("codex", key, codex_homes.prepare("pane-b"), resuming=False) == ""
@@ -1538,3 +1557,70 @@ def test_a_codex_key_a_pane_runs_on_cannot_be_deleted(
     with pytest.raises(ak.ApiKeyError) as err:
         ak.delete(key)
     assert err.value.code == "account-in-use"
+
+
+# ── Claude API keys on Windows (F8) ──────────────────────────────────────────
+
+
+@pytest.fixture
+def windows_vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CredentialVault:
+    v = CredentialVault(
+        root=tmp_path / "root", real_home=tmp_path / "home",
+        security_runner=lambda args, input_text=None: (1, ""), platform="win32",
+    )
+    monkeypatch.setattr(app, "credential_vault", v)
+    monkeypatch.setattr(ak.osplat, "impl_name", "_windows")
+    return v
+
+
+def test_the_windows_helper_runs_through_powershell(tmp_path: Path, windows_vault: CredentialVault) -> None:
+    directory = tmp_path / "Account Dir"
+    directory.mkdir()
+    ak.write_account_dir_settings(windows_vault, directory, "abc")
+
+    settings = json.loads((directory / "settings.json").read_text(encoding="utf-8"))
+    helper = directory / ak.WINDOWS_HELPER_FILE
+    assert settings["apiKeyHelper"].startswith("powershell.exe -NoProfile -NonInteractive")
+    assert f'-File "{helper.as_posix()}"' in settings["apiKeyHelper"]
+    assert "\\" not in settings["apiKeyHelper"]
+    script = helper.read_text(encoding="utf-8")
+    assert str(windows_vault.app_secret_path(ak.SECRET_NAME_PREFIX + "abc")) in script
+    assert "ProtectedData]::Unprotect" in script and "CurrentUser" in script
+    assert not (directory / ak.HELPER_FILE).exists()
+
+
+def test_the_windows_helper_holds_no_key(
+    store: CliProfilesStore, windows_vault: CredentialVault, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = ak.create("claude", "a", ANTHROPIC_KEY)["id"]
+    directory = windows_vault.account_dir_path(key)
+    directory.mkdir(parents=True, exist_ok=True)
+    ak.write_account_dir_settings(windows_vault, directory, key)
+    for path in directory.iterdir():
+        if path.is_file():
+            assert ANTHROPIC_KEY not in path.read_text(encoding="utf-8")
+
+    ak.delete(key)
+    assert not (directory / ak.WINDOWS_HELPER_FILE).exists()
+
+
+def test_the_dpapi_header_matches_the_windows_writer() -> None:
+    import ast
+
+    source = (Path(ak.__file__).parent / "osplat" / "_windows.py").read_text(encoding="utf-8")
+    line = next(line for line in source.splitlines() if line.startswith("DPAPI_MAGIC = "))
+    assert ast.literal_eval(line.split("=", 1)[1].strip()) == ak.DPAPI_MAGIC
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs DPAPI and powershell.exe")
+def test_the_windows_helper_prints_the_key(tmp_path: Path) -> None:
+    vault = CredentialVault(root=tmp_path / "root", real_home=tmp_path / "home", platform="win32")
+    vault.write_app_secret(ak.SECRET_NAME_PREFIX + "abc", ANTHROPIC_KEY)
+    directory = tmp_path / "Account Dir"
+    directory.mkdir()
+    ak.write_account_dir_settings(vault, directory, "abc")
+    command = json.loads((directory / "settings.json").read_text(encoding="utf-8"))["apiKeyHelper"]
+
+    output = subprocess.run(command, shell=True, capture_output=True, text=True, check=True)
+
+    assert output.stdout == ANTHROPIC_KEY

@@ -6,7 +6,6 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
-import { isWindows } from '../../../../shared/osplat'
 import { API_KEY_AGENTS, type ApiKeyProfile, type ApiKeyTestResult, type apiKeyAccountCalls } from './apiKeyAccount'
 import ApiKeyField, { reminderAmount } from './ApiKeyField.vue'
 
@@ -41,8 +40,6 @@ let testRun = 0
 
 const agentLabel = computed(() => props.agents.find((a) => a.agentKey === props.agentKey)?.label ?? '')
 const keysSupported = computed(() => API_KEY_AGENTS.includes(props.agentKey))
-// Said here rather than after a key was pasted and refused.
-const keysBlockedHere = computed(() => props.agentKey === 'claude' && isWindows())
 
 function reset(): void {
   name.value = ''
@@ -123,14 +120,12 @@ const canSave = computed(
           <b>{{ t('settings.accounts.api-keys.add.subscription') }}</b>
           <span>{{ t('settings.accounts.api-keys.add.subscription-desc') }}</span>
         </button>
-        <button type="button" class="add-way" :disabled="!keysSupported || keysBlockedHere" data-way="api-key" @click="step = 'api-key'">
+        <button type="button" class="add-way" :disabled="!keysSupported" data-way="api-key" @click="step = 'api-key'">
           <b>{{ t('settings.accounts.api-keys.add.api-key') }}</b>
           <span>{{
-            keysBlockedHere
-              ? t('settings.accounts.api-keys.error.unsupported-platform')
-              : keysSupported
-                ? t('settings.accounts.api-keys.add.api-key-desc')
-                : t('settings.accounts.api-keys.add.api-key-unsupported')
+            keysSupported
+              ? t('settings.accounts.api-keys.add.api-key-desc')
+              : t('settings.accounts.api-keys.add.api-key-unsupported')
           }}</span>
         </button>
         <button type="button" class="add-way" disabled>
