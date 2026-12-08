@@ -1,6 +1,7 @@
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  compareCatalogVersions,
   type CatalogListResult,
   type CatalogPlatform,
   type DataReattachResult,
@@ -89,6 +90,8 @@ export interface VersionSwitchService {
 }
 
 const WAIT_FOR_EXIT_SECONDS = 120
+/** The first version that settles a switch at start (reconcile). */
+const FIRST_SWITCH_AWARE_VERSION = '0.2.55'
 
 function stampOf(date: Date): string {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
@@ -219,7 +222,11 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
         return { ok: true, revealedPath: shown }
       }
 
-      const step = installStepFor(deps.installShape, download.path)
+      // Versions before 0.2.55 have no switch bookkeeping to race, so their
+      // own installer starts them (NSIS --force-run). Newer ones are started
+      // by the script once the outcome is written.
+      const selfStarting = deps.installShape.type === 'nsis' && compareCatalogVersions(version, FIRST_SWITCH_AWARE_VERSION) < 0
+      const step = installStepFor(deps.installShape, download.path, { forceRun: selfStarting })
       if (!step) return failed('install-failed', 'this install cannot replace itself')
 
       const now = deps.now()
@@ -261,7 +268,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
           verify: { file: download.path, sha512Hex: Buffer.from(asset.sha512, 'base64').toString('hex') },
           heldSettingsFile: moves.length > 0 ? deps.updaterSettingsFile : null,
           // The installed version sits where the current one did.
-          launchAfter: deps.relaunchArgv,
+          launchAfter: selfStarting ? null : deps.relaunchArgv,
           relaunch: deps.relaunchArgv,
         })
       } catch (error) {
@@ -360,12 +367,12 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
   }
 }
 
-export function installStepFor(shape: InstallShape, file: string): InstallStep | null {
+export function installStepFor(shape: InstallShape, file: string, options: { forceRun?: boolean } = {}): InstallStep | null {
   switch (shape.type) {
     case 'mac-bundle':
       return { type: 'mac-zip', zip: file, bundlePath: shape.bundlePath, teamId: shape.teamId }
     case 'nsis':
-      return { type: 'command', argv: [file, '--updated', '/S'] }
+      return { type: 'command', argv: options.forceRun ? [file, '--updated', '/S', '--force-run'] : [file, '--updated', '/S'] }
     case 'appimage':
       return { type: 'appimage', file, target: shape.target }
     case 'none':

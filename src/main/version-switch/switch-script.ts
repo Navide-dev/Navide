@@ -57,6 +57,8 @@ export interface ScriptOutcome {
   stage?: string
   /** Putting the data back after a failure did not fully work. */
   undo?: 'failed'
+  /** Installed, but the installed version could not be started. */
+  launch?: 'failed'
   at: string
 }
 
@@ -131,7 +133,7 @@ export function buildShScript(job: ScriptJob): string {
     'SELF_DIR=$(cd "$(dirname "$0")" && pwd)',
     `trap 'case "$(basename "$SELF_DIR")" in navide-version-switch-*) rm -rf -- "$SELF_DIR";; esac' EXIT`,
     'outcome() {',
-    `  printf '{"jobId":"%s","status":"%s","failure":"%s","stage":"%s","undo":"%s","at":"%s"}\\n' "$JOB" "$1" "$2" "$3" "$UNDO" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT.tmp" && mv -f -- "$OUT.tmp" "$OUT"`,
+    `  printf '{"jobId":"%s","status":"%s","failure":"%s","stage":"%s","undo":"%s","launch":"","at":"%s"}\\n' "$JOB" "$1" "$2" "$3" "$UNDO" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT.tmp" && mv -f -- "$OUT.tmp" "$OUT"`,
     '}',
     'relaunch() {',
     `  nohup ${job.relaunch.map(shQuote).join(' ')} >/dev/null 2>&1 &`,
@@ -236,6 +238,7 @@ ${moves}
 )
 $Done = 0
 $UndoState = ''
+$LaunchState = ''
 $Held = $false
 
 function Exit-Switch($Code) {
@@ -248,7 +251,7 @@ function Exit-Switch($Code) {
 
 function Write-Outcome($Status, $Failure, $Stage) {
   $at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-  $json = '{"jobId":"' + $JobId + '","status":"' + $Status + '","failure":"' + $Failure + '","stage":"' + $Stage + '","undo":"' + $script:UndoState + '","at":"' + $at + '"}'
+  $json = '{"jobId":"' + $JobId + '","status":"' + $Status + '","failure":"' + $Failure + '","stage":"' + $Stage + '","undo":"' + $script:UndoState + '","launch":"' + $script:LaunchState + '","at":"' + $at + '"}'
   [System.IO.File]::WriteAllText("$Out.tmp", $json)
   Move-Item -LiteralPath "$Out.tmp" -Destination $Out -Force
 }
@@ -327,8 +330,34 @@ Exit-Switch 0`
   Undo-Moves; Write-Outcome 'failed' 'install-failed' 'install'; Start-Current; Exit-Switch 1
 }
 Write-Outcome 'ok' '' ''
-${job.launchAfter ? `try { ${start(job.launchAfter)} } catch { }\n` : ''}Exit-Switch 0`
+${job.launchAfter ? psLaunchAfter(job.launchAfter) : ''}Exit-Switch 0`
 }
+`
+}
+
+/**
+ * Start the installed version. Its file is checked first; when it is not
+ * where the current one was, the install folder is searched for Navide*.exe.
+ * A version that cannot be started is written into the outcome, never
+ * dropped silently.
+ */
+function psLaunchAfter(argv: string[]): string {
+  const [file, ...rest] = argv
+  const args = rest.length ? ` -ArgumentList @(${rest.map(psQuote).join(', ')})` : ''
+  return `$launch = ${psQuote(file ?? '')}
+if (-not (Test-Path -LiteralPath $launch -PathType Leaf) -and -not (Get-Command -Name $launch -CommandType Application -ErrorAction SilentlyContinue)) {
+  $launch = $null
+  try {
+    $dir = Split-Path -Parent ${psQuote(file ?? '')}
+    if ($dir -and (Test-Path -LiteralPath $dir)) {
+      $found = Get-ChildItem -LiteralPath $dir -Filter 'Navide*.exe' -File | Select-Object -First 1
+      if ($found) { $launch = $found.FullName }
+    }
+  } catch { }
+}
+$started = $false
+if ($launch) { try { Start-Process -FilePath $launch${args}; $started = $true } catch { } }
+if (-not $started) { $script:LaunchState = 'failed'; Write-Outcome 'ok' '' '' }
 `
 }
 
@@ -344,6 +373,7 @@ export function parseScriptOutcome(text: string | null): ScriptOutcome | null {
     if (typeof doc.failure === 'string' && doc.failure) outcome.failure = doc.failure as VersionInstallFailure
     if (typeof doc.stage === 'string' && doc.stage) outcome.stage = doc.stage
     if (doc.undo === 'failed') outcome.undo = 'failed'
+    if (doc.launch === 'failed') outcome.launch = 'failed'
     return outcome
   } catch {
     return null

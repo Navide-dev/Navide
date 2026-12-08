@@ -254,6 +254,20 @@ describe('post-quit switch script', { timeout: 30_000 }, () => {
     expect(existsSync(join(t.cliProfilesDir, 'claude', 'acc1', 'oauth-account.json'))).toBe(true)
   })
 
+  it('records, instead of hiding, an installed version that could not be started', () => {
+    const script = buildPs1Script(job({ launchAfter: ['C:\\Program Files\\Navide\\Navide.exe'] }))
+    // The file is checked, then the install folder searched for Navide*.exe.
+    expect(script).toContain("Test-Path -LiteralPath $launch -PathType Leaf")
+    expect(script).toContain("-Filter 'Navide*.exe'")
+    expect(script).toContain("$script:LaunchState = 'failed'; Write-Outcome 'ok' '' ''")
+    expect(parseScriptOutcome('{"jobId":"j","status":"ok","launch":"failed","at":"t"}')).toMatchObject({ launch: 'failed' })
+  })
+
+  it.runIf(WINDOWS)('writes launch: failed when the installed version is nowhere to be found', async () => {
+    expect(await run(job({ launchAfter: [join(root, 'gone', 'Navide.exe')] }))).toBe(0)
+    expect(outcome()).toMatchObject({ status: 'ok', launch: 'failed' })
+  })
+
   it('removes its own temp folder when it is done', async () => {
     expect(await run(job({}))).toBe(0)
     expect(existsSync(join(root, 'navide-version-switch-test'))).toBe(false)

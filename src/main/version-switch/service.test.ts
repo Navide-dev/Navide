@@ -52,7 +52,7 @@ function release(version: string, grade: CatalogGrade, install: 'auto' | 'manual
 const CATALOG = JSON.stringify({
   schemaVersion: 1,
   generatedAt: '2026-12-08T00:00:00Z',
-  releases: [release('0.2.54', 'green'), release('0.2.50', 'yellow'), release('0.2.13', 'red'), release('0.1.49', 'red', 'manual')],
+  releases: [release('0.2.56', 'green'), release('0.2.54', 'green'), release('0.2.50', 'yellow'), release('0.2.13', 'red'), release('0.1.49', 'red', 'manual')],
 })
 
 const stream: FetchStream = async () => ({
@@ -149,14 +149,15 @@ describe('install', () => {
       appPid: 4242,
       version: '0.2.50',
       moves: [],
-      // The script starts the new version itself, after writing the outcome.
-      install: { type: 'command', argv: [join(root, 'private-downloads', 'Navide-0.2.50-win-x64.exe'), '--updated', '/S'] },
+      // Before 0.2.55 nothing settles the switch at start, so the installer
+      // starts the version it installed.
+      install: { type: 'command', argv: [join(root, 'private-downloads', 'Navide-0.2.50-win-x64.exe'), '--updated', '/S', '--force-run'] },
       verify: {
         file: join(root, 'private-downloads', 'Navide-0.2.50-win-x64.exe'),
         sha512Hex: createHash('sha512').update(PAYLOAD).digest('hex'),
       },
       heldSettingsFile: null,
-      launchAfter: ['C:\\Navide\\Navide.exe'],
+      launchAfter: null,
     })
     if (process.platform !== 'win32') expect(statSync(join(root, 'private-downloads')).mode & 0o777).toBe(0o700)
     expect(readSwitchRecord(switchRecordPathFor(h.deps.dataDir)).pendingJob?.id).toBe('job-1')
@@ -164,6 +165,16 @@ describe('install', () => {
     expect(h.calls).toEqual(['hold', 'launch', 'quit'])
     const phases = h.progress.map((p) => p.phase).filter((p, i, all) => p !== all[i - 1])
     expect(phases).toEqual(['backing-up', 'downloading', 'verifying', 'installing', 'restarting'])
+  })
+
+  it('starts 0.2.55 and later from the script, after the outcome is written', async () => {
+    const h = harness()
+    await expect(createVersionSwitchService(h.deps).install({ version: '0.2.56' })).resolves.toEqual({ ok: true })
+    expect(h.jobs[0].install).toEqual({
+      type: 'command',
+      argv: [join(root, 'private-downloads', 'Navide-0.2.56-win-x64.exe'), '--updated', '/S'],
+    })
+    expect(h.jobs[0].launchAfter).toEqual(['C:\\Navide\\Navide.exe'])
   })
 
   it('refuses a red version unless the risk was acknowledged, before touching anything', async () => {
@@ -350,6 +361,6 @@ describe('list', () => {
     const h = harness({ inSyncedFolder: () => true })
     const result = await createVersionSwitchService(h.deps).list()
     expect(result).toMatchObject({ ok: true, source: 'site', currentVersion: '0.2.55', platform: 'win-x64', backupInSyncedFolder: true })
-    expect(result.catalog?.releases.map((r) => r.version)).toEqual(['0.2.54', '0.2.50', '0.2.13', '0.1.49'])
+    expect(result.catalog?.releases.map((r) => r.version)).toEqual(['0.2.56', '0.2.54', '0.2.50', '0.2.13', '0.1.49'])
   })
 })
