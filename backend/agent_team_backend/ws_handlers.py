@@ -11388,8 +11388,10 @@ async def pane_reclaim_probe(session: "Session", msg_id: str, msg_type: str, pay
     an automatic reclaim (reclaim_guard)."""
     from . import reclaim_guard
 
+    former = payload.get("former_pane_ids")
     result = await asyncio.to_thread(
         reclaim_guard.probe_pane, str(payload.get("pane_id") or ""), session.terminals,
+        former_pane_ids=[x for x in former if isinstance(x, str)] if isinstance(former, list) else [],
     )
     await session.send_json(make_response(msg_id, msg_type, result))
 

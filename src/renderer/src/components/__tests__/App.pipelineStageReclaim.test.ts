@@ -297,6 +297,11 @@ async function load(opts: Options = {}) {
           const work = [{ pid: 4242, command: 'node perf.js' }]
           return { ok: true, payload: { probe_ok: true, work, alive: work, work_count: 1, alive_count: 1 } }
         }
+        // A readable tree with nothing below the CLI: an unreadable one keeps
+        // the pane (liveWorkHold).
+        if (type === 'pane.reclaim_probe') {
+          return { ok: true, payload: { probe_ok: true, work: [], alive: [], work_count: 0, alive_count: 0 } }
+        }
         return undefined
       }),
     },

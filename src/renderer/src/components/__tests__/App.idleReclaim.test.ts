@@ -341,7 +341,8 @@ describe('automatic reclaims and background work', () => {
 
   it('asks the backend what is still running and keeps the pane when something is', () => {
     const fn = autoFn()
-    expect(fn).toContain("backend.send<ReclaimProbe>('pane.reclaim_probe', { pane_id: paneId }))?.payload")
+    expect(fn).toContain("backend.send<ReclaimProbe>('pane.reclaim_probe', {")
+    expect(fn).toContain('}))?.payload ?? null')
     expect(fn).toContain('liveWorkHold(probe, tail)')
     expect(fn).toContain("code: 'reclaim.deferred'")
     expect(fn.indexOf("code: 'reclaim.deferred'")).toBeLessThan(fn.indexOf('await reclaimIdlePane(paneId)'))
@@ -471,14 +472,21 @@ describe('idle reclaim — draft wiring', () => {
     const read = fn.indexOf('claudeComposerText(paneVisibleScreen(pane.id))')
     expect(read).toBeGreaterThan(-1)
     const early = fn.slice(0, read).match(/if \(.*\) return false/g) ?? []
-    expect(early).toEqual(['if (!draft.trim() && !lastKeyAt) return false'])
+    expect(early).toEqual(['if (!draft.trim() && !lastKeyAt && !reattached) return false'])
+  })
+
+  // A reload starts every tracker empty and lastUserKeyAt at 0, so a draft the
+  // user left in a reattached CLI was never read and the pane was reclaimed.
+  it('reads the box of a pane the window reattached after a reload', () => {
+    const fn = draftFn()
+    expect(fn).toContain('const reattached = !!(ref?.reattached as unknown as boolean)')
   })
 
   // reclaimableNowIds and ctxReclaimWhy are computeds that build a candidate
   // for every pane; reading each Claude screen there costs on every render.
   it('skips the screen read for a pane never typed or pasted into', () => {
     const fn = draftFn()
-    const skip = fn.indexOf('if (!draft.trim() && !lastKeyAt) return false')
+    const skip = fn.indexOf('if (!draft.trim() && !lastKeyAt && !reattached) return false')
     expect(skip).toBeGreaterThan(-1)
     expect(skip).toBeLessThan(fn.indexOf('paneVisibleScreen('))
   })
@@ -502,5 +510,33 @@ describe('idle reclaim — draft wiring', () => {
   it('builds each auto-reclaim candidate once', () => {
     const fn = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
     expect(fn.split('reclaimCandidate(').length - 1).toBe(1)
+  })
+})
+
+// R2-5: a reload made every reattached pane's probe unreadable, every in-memory
+// hold empty, and every quiet pane old enough at once; the first sweep then
+// reclaimed seven working panes.
+describe('idle reclaim after a window reload', () => {
+  const autoFn = () => block('async function autoReclaimIdlePane(', 'async function reclaimIdlePane(')
+  const sweep = () => block('async function sweepIdlePanes(', '/** Panes the user could reclaim')
+
+  // A restored pane's PTY still runs under the id it had before the reload;
+  // the probe must be told it on every round, not only the first.
+  it('hands the probe the pane ids it was known by before the reload', () => {
+    const fn = autoFn()
+    expect(fn).toContain('const formerPaneIds = panes.value.find((p) => p.id === paneId)?.formerPaneIds ?? []')
+    expect(fn).toContain('pane_id: paneId, former_pane_ids: formerPaneIds,')
+  })
+
+  it('names an unreadable process tree as the reason a pane was kept', () => {
+    expect(autoFn()).toContain("hold === 'probe-unreadable'")
+  })
+
+  it('holds the timed sweep for one threshold after the window loads', () => {
+    expect(appSource).toContain('const idleSweepLoadedAt = Date.now()')
+    const fn = sweep()
+    const held = fn.indexOf('idleSweepHeldAfterLoad(idleSweepLoadedAt, idleReclaimThresholdMs(idleReclaimMinutes.value), now)')
+    expect(held).toBeGreaterThan(-1)
+    expect(held).toBeLessThan(fn.indexOf('idleSweepDue(now)'))
   })
 })

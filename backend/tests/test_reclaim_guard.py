@@ -150,6 +150,80 @@ def test_probe_pane_reads_the_panes_live_sessions() -> None:
     assert rg.probe_pane("gone", terminals, process_tree=FakeTree(MAC))["probe_ok"] is False
 
 
+def test_probe_pane_reaches_a_pty_reattached_under_a_former_pane_id(tmp_path) -> None:
+    # A window reload gives the pane a fresh id, but the PTY it reattaches keeps
+    # the id it was created with; only the alias table links the two. Probing by
+    # the new id alone read "process tree unreadable" for every reattached pane.
+    from agent_team_backend import agent_messaging
+
+    agent_messaging._reset_for_test()
+    try:
+        ws = str(tmp_path)
+        agent_messaging.register("pane-new", "worker", ws)
+        agent_messaging.add_aliases("pane-new", ["p-mac"], ws)
+        terminals = FakeTerminals({"p-mac": 100})
+        # Every round after the reload, not only the first: the pane stays
+        # under its new id for the rest of its life.
+        for _ in range(3):
+            found = rg.probe_pane("pane-new", terminals, process_tree=FakeTree(MAC))
+            assert found["probe_ok"] is True
+            assert found["work_count"] == 3
+    finally:
+        agent_messaging._reset_for_test()
+
+
+def test_probe_pane_reaches_a_former_id_the_window_names() -> None:
+    # The alias table only learns former ids from a pane registered for
+    # messaging; the window always knows them and sends them with the probe.
+    terminals = FakeTerminals({"p-mac": 100})
+    for _ in range(3):
+        found = rg.probe_pane("pane-new", terminals, former_pane_ids=["p-mac"], process_tree=FakeTree(MAC))
+        assert found["probe_ok"] is True
+        assert found["work_count"] == 3
+
+
+def test_probe_pane_counts_a_session_named_twice_once(tmp_path) -> None:
+    from agent_team_backend import agent_messaging
+
+    agent_messaging._reset_for_test()
+    try:
+        ws = str(tmp_path)
+        agent_messaging.register("pane-new", "worker", ws)
+        agent_messaging.add_aliases("pane-new", ["p-mac"], ws)
+        found = rg.probe_pane("pane-new", FakeTerminals({"p-mac": 100}), former_pane_ids=["p-mac", ""],
+                              process_tree=FakeTree(MAC))
+        assert found["work_count"] == 3
+    finally:
+        agent_messaging._reset_for_test()
+
+
+@pytest.mark.asyncio
+async def test_reclaim_probe_handler_passes_the_windows_former_ids(monkeypatch) -> None:
+    from agent_team_backend import ws_handlers
+
+    seen: dict[str, Any] = {}
+
+    def fake_probe_pane(pane_id: str, terminals: Any, *, former_pane_ids: Any = ()) -> dict[str, Any]:
+        seen["args"] = (pane_id, list(former_pane_ids))
+        return {"probe_ok": True, "work": [], "alive": [], "work_count": 0, "alive_count": 0}
+
+    monkeypatch.setattr(rg, "probe_pane", fake_probe_pane)
+    sent: list[dict[str, Any]] = []
+
+    class FakeWsSession:
+        terminals = object()
+
+        async def send_json(self, payload: dict[str, Any]) -> None:
+            sent.append(payload)
+
+    await ws_handlers.pane_reclaim_probe(
+        FakeWsSession(), "m1", "pane.reclaim_probe",  # type: ignore[arg-type]
+        {"pane_id": "pane-new", "former_pane_ids": ["pane-old", 7]},
+    )
+    assert seen["args"] == ("pane-new", ["pane-old"])
+    assert sent and sent[0]["payload"]["probe_ok"] is True
+
+
 def test_memory_auto_reclaim_skips_a_pane_with_live_work_and_records_it(monkeypatch) -> None:
     from agent_team_backend import app, error_ledger, osplat
 

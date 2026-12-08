@@ -20,6 +20,7 @@ All notable released changes to Navide will be documented in this file. The form
 
 ### Fixed
 
+- Reloading the window no longer closes panes that are still working. Panes with commands running in the background, or with a message you have not sent yet, stay open after a reload, and idle panes close only after they have been idle for your full idle time since the reload.
 - Updates no longer bring back an older version on their own: after switching the update channel, or while the download site still lists an older release, Navide stays on the version you have.
 - `/model` in a chat now lists the exact models the pane's Claude Code offers, the current one ticked, and switches to the one you pick. Picking `opus` on a pane running an older Opus no longer restarts it, and when a switch does need a restart, the chat asks first. To read the list, the pane's model menu opens and closes once, so you may see it flash in the pane.
 - A pane that ran out of usage no longer stays stuck after the account is switched:

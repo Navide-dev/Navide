@@ -63,7 +63,7 @@ from __future__ import annotations
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from . import osplat
@@ -547,18 +547,31 @@ def probe(
 
 
 def probe_pane(
-    pane_id: str, terminals: Any, *, process_tree: Any = None, snap: dict[int, Any] | None = None,
+    pane_id: str, terminals: Any, *, former_pane_ids: Iterable[str] = (),
+    process_tree: Any = None, snap: dict[int, Any] | None = None,
     cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
     work_history: WorkHistory | None = None, io_of: IoOf = read_io,
 ) -> dict[str, Any]:
     """``probe`` for every live CLI session of one pane (blocking: run it in a
     thread), remembering its work across rounds in ``work_history`` (default:
-    ``WORK``)."""
-    roots = [
-        s.proc.pid
-        for sid in terminals.live_session_ids_for_pane(pane_id)
-        if (s := terminals.get(sid)) is not None
-    ] if pane_id else []
+    ``WORK``).
+
+    A PTY reattached after a window reload keeps the pane id it was created
+    with, while the pane came back under a fresh one. Its former ids come from
+    the alias table (complete across repeated reloads, as in
+    ws_handlers._sweep_pane_ptys) and from ``former_pane_ids``, the ones the
+    window itself knows — the alias table only has them for a pane that
+    registered for messaging."""
+    from . import agent_messaging
+
+    known_ids = list(dict.fromkeys(
+        (pane_id, *agent_messaging.former_ids(pane_id), *former_pane_ids)
+    )) if pane_id else []
+    session_ids = list(dict.fromkeys(
+        sid for known_id in known_ids if known_id
+        for sid in terminals.live_session_ids_for_pane(known_id)
+    ))
+    roots = [s.proc.pid for sid in session_ids if (s := terminals.get(sid)) is not None]
     if not roots:
         (work_history or WORK).forget(pane_id)
         return {"probe_ok": False, "work": [], "alive": [], "work_count": 0, "alive_count": 0}
