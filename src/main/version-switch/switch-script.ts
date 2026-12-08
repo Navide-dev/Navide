@@ -289,7 +289,15 @@ ${
   job.verify
     ? `
 $hash = ''
-try { $hash = (Get-FileHash -Algorithm SHA512 -LiteralPath ${psQuote(job.verify.file)}).Hash.ToLowerInvariant() } catch { }
+# Hash through .NET, not the Utility module's cmdlet: a PowerShell 7 parent's
+# PSModulePath can keep that module from loading in 5.1.
+try {
+  $stream = [System.IO.File]::OpenRead(${psQuote(job.verify.file)})
+  try {
+    $sha = [System.Security.Cryptography.SHA512]::Create()
+    $hash = ([System.BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+  } finally { $stream.Dispose() }
+} catch { }
 if ($hash -ne ${psQuote(job.verify.sha512Hex)}) { Write-Outcome 'failed' 'checksum-mismatch' 'verify'; Start-Current; Exit-Switch 1 }
 `
     : ''

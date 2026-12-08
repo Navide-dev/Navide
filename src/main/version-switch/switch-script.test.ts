@@ -236,7 +236,9 @@ describe('post-quit switch script', { timeout: 30_000 }, () => {
     expect(await eventually(join(root, 'relaunched'))).toBe(true)
 
     const good = createHash('sha512').update('payload').digest('hex')
-    expect(await run(job({ moves, verify: { file: installer, sha512Hex: good } }))).toBe(0)
+    // With the outcome, so a failure says which stage stopped it.
+    const code = await run(job({ moves, verify: { file: installer, sha512Hex: good } }))
+    expect({ code, outcome: outcome() }).toMatchObject({ code: 0, outcome: { status: 'ok' } })
   })
 
   it('says so, and never nests folders, when putting the data back fails', async () => {

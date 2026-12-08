@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { sqlColumn } from './sqlite-read'
 
 /**
  * The projects whose databases a switch backs up or sets aside: every folder
@@ -16,8 +17,8 @@ export function listKnownWorkspaces(dataDir: string): string[] {
   try {
     const db = new DatabaseSync(dbPath, { readOnly: true, timeout: 5000 })
     try {
-      const row = db.prepare("SELECT value FROM kv WHERE key = 'recent_workspaces'").get() as { value?: string } | undefined
-      value = row?.value
+      const [first] = sqlColumn(db, 'value', "FROM kv WHERE key = 'recent_workspaces'")
+      value = typeof first === 'string' ? first : undefined
     } finally {
       db.close()
     }
