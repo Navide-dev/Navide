@@ -138,12 +138,23 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: the account's own reading, taken after that swap, shows quota left is
 #: untrusted too ("cli-text-usage-has-headroom", _cli_text_contradicted).
 #: Ranking, the budget, the swap and settling are unchanged.
+#: quota_failover was updated deliberately in 0.2.55 (12-08 "automatic switching
+#: is still blocked"; Navide指揮 dispatch fix/failover-rearm-0255, items a-c):
+#: (a) a run stopped for "no-candidate", "chained-exhaustion" or the swap
+#: spacing is re-armed when another account reads fresh headroom after the
+#: stop (_rearm_recovered, once per account per run, "auto" policy only);
+#: (b) when such a run expires while the pool is still on the spent account,
+#: the poll may open a fresh run from the same window; (c) a switch made
+#: outside this module counts as the last account change for cli-text
+#: staleness, and limit text that would chain inside CLI_TEXT_REPAINT_GRACE_S
+#: of a switch is believed only when the account's reading says spent.
+#: Ranking, the budget and the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "a85f302b75b611dddab165eb7c1b780b0c67d9ed19e901036a68492cebf50aae", frozenset(),
+        "eac58614f3b59e254a1b079c0a6e1b4d9a4f6ffc46f21ab2bb0419bea8ec129b", frozenset(),
     ),
 }
 

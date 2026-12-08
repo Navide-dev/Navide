@@ -1665,6 +1665,101 @@ async def test_a_stopped_incident_reminds_then_expires(h: Harness) -> None:
     assert created and again.id != incident.id
 
 
+async def _settle_tasks() -> None:
+    # The candidate ranking hops to a thread; give background tasks room.
+    for _ in range(20):
+        await asyncio.sleep(0.01)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_run_with_no_candidate_rearms_when_another_account_recovers(h: Harness) -> None:
+    """Every account was spent, so the run stopped. When another account
+    reads fresh headroom later, the run picks it up by itself."""
+    incident = await _stopped_claude_incident(h)
+    b = next(p["id"] for p in h.store.list()["profiles"] if p["agentKey"] == "claude")
+    h.clock.advance(3600)
+    h.headroom_reading("claude", b)
+    h.service.observe_usage("claude", b, h.usage.account_snapshots["claude"][b])
+    await _settle_tasks()
+    assert h.vault.switch_calls == [("claude", "__default__", b, None)]
+    assert incident.state == "settling" and b in incident.rearmed
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_rearm_needs_a_reading_newer_than_the_stop_and_the_auto_policy(h: Harness) -> None:
+    incident = await _stopped_claude_incident(h)
+    b = next(p["id"] for p in h.store.list()["profiles"] if p["agentKey"] == "claude")
+    # A reading taken before the run stopped proves nothing new.
+    h.headroom_reading("claude", b, fetched_at=h.clock.now() - 10)
+    h.service.observe_usage("claude", b, h.usage.account_snapshots["claude"][b])
+    await _settle_tasks()
+    assert incident.state == "notify-stopped" and h.vault.switch_calls == []
+    # Under "notify" nothing switches on its own.
+    await h.service.set_policy("notify")
+    h.clock.advance(60)
+    h.headroom_reading("claude", b)
+    h.service.observe_usage("claude", b, h.usage.account_snapshots["claude"][b])
+    await _settle_tasks()
+    assert incident.state == "notify-stopped" and h.vault.switch_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_chained_run_rearms_when_the_account_it_left_recovers(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    h.clock.advance(5)
+    h.service.observe_usage("claude", b, snap("claude", [window("session", 100, 3600, now=h.clock.now())], fetched_at=h.clock.now()))
+    h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
+    h.exhausted_reading("claude", b)
+    chained, _ = await h.service.report(h.report_payload("claude", "pane-2"))
+    assert chained.reason == "chained-exhaustion" and chained.open
+    # The first account's window resets; past the swap spacing it reads fresh.
+    h.clock.advance(qf.AUTO_MIN_GAP_S + 60)
+    h.headroom_reading("claude", "__default__")
+    h.service.observe_usage("claude", "__default__", h.usage.account_snapshots["claude"]["__default__"])
+    await _settle_tasks()
+    assert h.vault.switch_calls[-1] == ("claude", b, "__default__", None)
+    assert len(h.vault.switch_calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_an_expired_run_on_a_still_spent_account_reopens_from_the_next_reading(h: Harness) -> None:
+    """The poll opens one run per spent window. When that run expires while
+    the pool is still on the spent account, the next reading of the same
+    window opens a fresh run instead of waiting for a pane to print again."""
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    h.exhausted_reading("claude", b)
+    resets = iso(NOW + 7 * 86400)
+
+    def spent() -> dict:
+        reading = snap("claude", [{"kind": "session", "label": "s", "usedPercent": 100, "resetsAt": resets}],
+                       fetched_at=h.clock.now())
+        h.usage.account_snapshots["claude"]["__default__"] = reading
+        return reading
+
+    h.clock.advance(5)
+    h.service.observe_usage("claude", "__default__", spent())
+    await _settle_tasks()
+    first = next(i for i in h.service.incidents.values() if i.open)
+    assert first.reason == "no-candidate"
+    h.clock.advance(qf.STUCK_EXPIRE_S + 1)
+    await h.service.tick(f"stuck:{first.id}")
+    assert not first.open and first.reason == "stuck-expired"
+    h.service.observe_usage("claude", "__default__", spent())
+    await _settle_tasks()
+    again = [i for i in h.service.incidents.values() if i.open]
+    assert len(again) == 1 and again[0].id != first.id
+
+
 @pytest.mark.asyncio
 async def test_a_stopped_incident_expires_when_its_window_resets_first(h: Harness) -> None:
     incident = await _stopped_claude_incident(h, resets_in=3600)
@@ -1983,6 +2078,51 @@ async def test_limit_text_seen_before_the_last_switch_is_not_trusted(h: Harness)
     late, _ = await h.service.report(h.report_payload(
         "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, at=iso(seen_at - 1), idempotency_key="r:late"))
     assert late.trusted is False and late.reason == "cli-text-stale-epoch"
+
+
+@pytest.mark.asyncio
+async def test_limit_text_seen_before_a_manual_switch_is_not_trusted(h: Harness) -> None:
+    """A switch made outside this module (settings, a chat command, an agent)
+    moves the account as surely as a committed swap does."""
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin=b, auth_scope="claude")
+    seen_at = h.clock.now()
+    h.clock.advance(30)
+    h.store.set_default("claude", b)
+    await h.service.on_manual_switch("claude", b)
+    h.clock.advance(5)
+    late, _ = await h.service.report(h.report_payload(
+        "claude", "pane-1", source="cli-text", text=LIMIT_TEXT, at=iso(seen_at), idempotency_key="r:late"))
+    assert late.trusted is False and late.reason == "cli-text-stale-epoch"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("claude_hot")
+async def test_a_repaint_right_after_a_switch_does_not_chain_without_a_reading(h: Harness) -> None:
+    """12-08: the panes resumed onto the new account within a minute of the
+    switch and repainted the old limit message before the new account had a
+    reading of its own. Inside the grace window that text is not believed;
+    past it, or with the account's reading at 100 %, it still chains."""
+    await h.service.set_policy("auto")
+    b = await _claude_two_accounts(h)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin="__default__", auth_scope="claude")
+    h.exhausted_reading("claude", "__default__")
+    h.headroom_reading("claude", b)
+    await h.service.report(h.report_payload("claude", "pane-1"))
+    assert len(h.vault.switch_calls) == 1
+    h.usage.account_snapshots["claude"].pop(b)
+    h.clock.advance(60)
+    h.pane(s, "t2", "claude", "pane-2", pin=b, auth_scope="claude")
+    stray, _ = await h.service.report(h.report_payload(
+        "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:repaint"))
+    assert stray.trusted is False and stray.reason == "cli-text-usage-has-headroom"
+    assert not any(i.reason == "chained-exhaustion" for i in h.service.incidents.values())
+    h.clock.advance(qf.CLI_TEXT_REPAINT_GRACE_S)
+    chained, _ = await h.service.report(h.report_payload(
+        "claude", "pane-2", source="cli-text", text=LIMIT_TEXT, idempotency_key="r:real"))
+    assert chained.trusted and chained.reason == "chained-exhaustion"
 
 
 @pytest.mark.asyncio
