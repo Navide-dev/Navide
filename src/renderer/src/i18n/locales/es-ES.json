@@ -866,6 +866,23 @@
         "continue": "Continuar",
         "continued": "Continuado"
       }
+    },
+    "routing": {
+      "source-global": "Origen: ajustes globales",
+      "source-project": "Origen: ajustes de este proyecto",
+      "source-command": "Origen: esta solicitud",
+      "pick": "Opción {rank} de la lista",
+      "reason": {
+        "no-cli": "No está instalado",
+        "no-quota": "Sin cuota",
+        "unknown-account": "No se encuentra la cuenta",
+        "account-of-another-cli": "La cuenta es de otra CLI",
+        "agents-not-allowed": "Esta clave de API no está abierta a los agentes",
+        "signed-out": "Sin iniciar sesión",
+        "login-pending": "Inicio de sesión sin terminar",
+        "other": "No se puede usar ahora"
+      },
+      "backup-toast": "«{pane}» ({category}) se abrió con la alternativa {cli} porque {skipped} no se puede usar ahora"
     }
   },
   "action": {

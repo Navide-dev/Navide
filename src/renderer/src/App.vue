@@ -219,6 +219,7 @@ import { computeRangeSelection } from './lib/paneSelection'
 import { resolveDragBatch, reorderBatchByIds, withFoldedSubtree } from './lib/paneBatchDrag'
 import { createOrderSwapTracker, reorderScopeAllows } from './lib/paneReorderScope'
 import { AGENT_SPECS, REMOTE_AGENT_KEY, REMOTE_AGENT_SPEC, type PaneArgContext } from '@navide/plugin-shell'
+import { routingBackupToast, type TaskRouting } from './lib/taskRouting'
 import {
   orderedAgentKeys,
   isAgentEnabled,
@@ -2149,6 +2150,9 @@ interface ActivePane {
   /** CLI account pin this pane was spawned on ('__default__' = real home);
    *  carried so an in-session rebuild resumes on the same account. */
   profileId?: string
+  /** How cli_open_agent's category picked this pane's CLI (header badge).
+   *  Session-only: not part of the pane record. */
+  routing?: TaskRouting
   /** Unique marker embedded in this pane's kickoff (Codex/Antigravity only) so the
    *  backend can match the right session file to this pane when several
    *  same-vendor panes share a workspace. */
@@ -3744,7 +3748,7 @@ async function createRequestedPane(
   // Only these three are read, which is what lets a cross-workspace spawn hand
   // in a parent that lives in another workspace, with the child's workspace.
   parent: Pick<ActivePane, 'id' | 'workspacePath' | 'runGroupId'>,
-  req: { agentKey: string; name: string; task?: string; model?: string; effort?: string; sessionId?: string; resumeSpawnedBy?: string; resumeRunGroupId?: string; runGroupId?: string; profileId?: string },
+  req: { agentKey: string; name: string; task?: string; model?: string; effort?: string; sessionId?: string; resumeSpawnedBy?: string; resumeRunGroupId?: string; runGroupId?: string; profileId?: string; routing?: TaskRouting },
 ): Promise<string | null> {
   assertRequestedSpawnGroup(parent.workspacePath, req.runGroupId)
   const mcpCommand = mcpSpawnCommandOverride(req)
@@ -3791,6 +3795,7 @@ async function createRequestedPane(
     // cli_open_agent's `account`: the explicit pin a 📌 pinned pane is spawned
     // with. Absent when the pane runs on the live login, as before.
     profileId: req.profileId,
+    ...(req.routing ? { routing: req.routing } : {}),
   })
   if (!paneId) return null
   // Persistence only — the pane is already usable, and both responses are
@@ -3897,7 +3902,7 @@ function standaloneTaskDeps(): StandaloneTaskInjectionDeps {
  *  only 40s for this answer — so the caller reports the pane first. */
 async function createStandaloneRequestedPane(
   workspacePath: string,
-  req: { agentKey: string; name: string; task: string; model?: string; effort?: string; sessionId?: string; resumeSpawnedBy?: string; resumeRunGroupId?: string; runGroupId?: string; profileId?: string; prefill?: boolean },
+  req: { agentKey: string; name: string; task: string; model?: string; effort?: string; sessionId?: string; resumeSpawnedBy?: string; resumeRunGroupId?: string; runGroupId?: string; profileId?: string; prefill?: boolean; routing?: TaskRouting },
 ): Promise<string | null> {
   assertRequestedSpawnGroup(workspacePath, req.runGroupId)
   const mcpCommand = mcpSpawnCommandOverride(req)
@@ -3935,6 +3940,7 @@ async function createStandaloneRequestedPane(
     effort: req.effort,
     // Same as createRequestedPane: cli_open_agent's explicit account pin.
     profileId: req.profileId,
+    ...(req.routing ? { routing: req.routing } : {}),
   })
   if (!paneId) return null
   // Still not awaited (the spawn answers its caller first), but a record that
@@ -4548,6 +4554,9 @@ async function handleMcpSpawnRequest(ev: {
   /** false for a terminal prefill (cli_open_agent submit: false): the task is
    *  typed onto the command line without Enter. Absent otherwise. */
   submit?: boolean
+  /** cli_open_agent(category=...): how the category picked the CLI. Absent
+   *  on every other spawn. */
+  routing?: TaskRouting
 }): Promise<void> {
   const standalone = !!ev.target_workspace
   const cross = !!ev.cross_workspace
@@ -4618,7 +4627,7 @@ async function handleMcpSpawnRequest(ev: {
   try {
     // The gate decides identity (name collisions, model/effort); the session to
     // resume is not its business, so it rides alongside rather than through it.
-    const spawnReq = { ...gate, sessionId: (ev.session_id ?? '').trim(), resumeSpawnedBy: ev.resume_spawned_by ?? '', resumeRunGroupId: ev.resume_run_group_id ?? '', runGroupId: ev.run_group_id, profileId: (ev.profile_id ?? '').trim() || undefined, prefill: ev.submit === false }
+    const spawnReq = { ...gate, sessionId: (ev.session_id ?? '').trim(), resumeSpawnedBy: ev.resume_spawned_by ?? '', resumeRunGroupId: ev.resume_run_group_id ?? '', runGroupId: ev.run_group_id, profileId: (ev.profile_id ?? '').trim() || undefined, prefill: ev.submit === false, ...(ev.routing ? { routing: ev.routing } : {}) }
     paneId = cross
       ? await createRequestedPane(
           { id: ev.requester_pane_id, workspacePath: ev.target_workspace as string, runGroupId: undefined },
@@ -4642,6 +4651,14 @@ async function handleMcpSpawnRequest(ev: {
   // after this and reports a failure by message instead.
   const child = panes.value.find((p) => p.id === paneId)
   const childName = child?.messagingName ?? gate.name
+  // A category whose first pick could not be used opened this pane on a
+  // backup CLI: say so once, in this window.
+  if (ev.routing?.skipped?.length) {
+    const backupNote = routingBackupToast(
+      ev.routing, childName, (key, params) => i18n.global.t(key, params ?? {}), String(i18n.global.locale?.value ?? ''),
+    )
+    if (backupNote) notifyRestore.toast(backupNote, { type: 'info' })
+  }
   const placement = terminalPlacementNote(paneId)
   const advisories = placement ? [...(gate.advisories ?? []), placement] : gate.advisories
   if (cross) {
@@ -8956,6 +8973,8 @@ interface SpawnInternal {
    *  default. Undefined for a fresh spawn (backend binds+records the active
    *  default). */
   profileId?: string
+  /** cli_open_agent's category pick, kept on the pane for its header badge. */
+  routing?: TaskRouting
   resumeSessionId?: string
   /** True when the caller PROBED the saved session (canResumeSession === true)
    *  and confirmed its transcript exists on disk, but this spawn is NOT a
@@ -9239,6 +9258,7 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
     pinnedFromRestore: restoredPinnedId ? true : undefined,
     sessionHomeId: sessionHomeId || undefined,
     profileId: opts.profileId || undefined,
+    routing: opts.routing,
     sessionMarker: sessionMarker || undefined,
     model: launchedModel.model || undefined,
     effort: launchedModel.effort || undefined,
@@ -20415,6 +20435,9 @@ backend.on('agent_spawn.request', (raw) => {
     profile_id?: string
     // false only for a terminal prefill (submit: false): typed without Enter.
     submit?: boolean
+    // cli_open_agent(category=...): how the category picked the CLI, for the
+    // pane's header badge and the backup-pick toast.
+    routing?: TaskRouting
   }
   // An external caller (no requesting pane) addresses this by target_workspace
   // instead — accept the event as long as one of the two identifies an owner.
@@ -20442,6 +20465,7 @@ backend.on('agent_spawn.request', (raw) => {
     parent_address: ev.parent_address ?? '',
     profile_id: ev.profile_id ?? '',
     ...(ev.submit === false ? { submit: false } : {}),
+    ...(ev.routing && typeof ev.routing === 'object' ? { routing: ev.routing } : {}),
   })
 })
 
@@ -29585,6 +29609,7 @@ function paneIsCommander(p: ActivePane): boolean {
           :conversation-log-path="p.outputLogFile"
           :subtitle="paneSubtitle(p)"
           :pipe-tag="p.origin === 'pipeline' && p.stageId ? `P${p.stageId}` : undefined"
+          :routing="p.routing"
           :is-commander="paneIsCommander(p)"
           :is-focus="p.id === effectiveFocusPaneId"
           :is-selected="selectedPaneIds.has(p.id)"

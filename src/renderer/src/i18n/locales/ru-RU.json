@@ -866,6 +866,23 @@
         "continue": "Продолжить",
         "continued": "Продолжено"
       }
+    },
+    "routing": {
+      "source-global": "Источник: общие настройки",
+      "source-project": "Источник: настройки этого проекта",
+      "source-command": "Источник: этот запрос",
+      "pick": "Вариант {rank} в списке",
+      "reason": {
+        "no-cli": "Не установлен",
+        "no-quota": "Лимит исчерпан",
+        "unknown-account": "Аккаунт не найден",
+        "account-of-another-cli": "Аккаунт принадлежит другому CLI",
+        "agents-not-allowed": "Этот API-ключ не открыт для агентов",
+        "signed-out": "Вход не выполнен",
+        "login-pending": "Вход не завершён",
+        "other": "Сейчас недоступен"
+      },
+      "backup-toast": "«{pane}» ({category}) открыт в запасном {cli}, потому что {skipped} сейчас недоступен"
     }
   },
   "action": {

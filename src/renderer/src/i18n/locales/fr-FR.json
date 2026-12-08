@@ -866,6 +866,23 @@
         "continue": "Continuer",
         "continued": "Poursuivi"
       }
+    },
+    "routing": {
+      "source-global": "Source : réglages globaux",
+      "source-project": "Source : réglages de ce projet",
+      "source-command": "Source : cette demande",
+      "pick": "Choix {rank} de la liste",
+      "reason": {
+        "no-cli": "Non installé",
+        "no-quota": "Quota épuisé",
+        "unknown-account": "Compte introuvable",
+        "account-of-another-cli": "Le compte appartient à une autre CLI",
+        "agents-not-allowed": "Cette clé API n’est pas ouverte aux agents",
+        "signed-out": "Non connecté",
+        "login-pending": "Connexion pas terminée",
+        "other": "Inutilisable pour le moment"
+      },
+      "backup-toast": "« {pane} » ({category}) s’est ouvert sur {cli}, le choix de secours, car {skipped} est inutilisable pour le moment"
     }
   },
   "action": {

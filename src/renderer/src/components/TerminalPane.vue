@@ -29,6 +29,8 @@ import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
 import RebuildIcon from './RebuildIcon.vue'
 import UsageBadge from './UsageBadge.vue'
 import ApiKeyPaneChip from './accounts/ApiKeyPaneChip.vue'
+import RoutingChip from './RoutingChip.vue'
+import type { TaskRouting } from '../lib/taskRouting'
 import PaneChannelButton from './PaneChannelButton.vue'
 import PaneGuardBadge from './PaneGuardBadge.vue'
 import CliRiskPill from './CliRiskPill.vue'
@@ -77,6 +79,8 @@ interface Props {
   sessionHomeId?: string
   conversationLogPath?: string
   pipeTag?: string
+  /** How cli_open_agent's category picked this pane's CLI; absent otherwise. */
+  routing?: TaskRouting
   isCommander?: boolean
   isFocus?: boolean
   /** True when this pane is part of the multi-select set (Cmd/Ctrl/Shift-click
@@ -1332,6 +1336,7 @@ onMounted(() => {
           @click.stop="toggleRoleMenu"
           @dblclick.stop
         >{{ roleKey ? roleLabel : $t('pipelineEditor.inspector.role') }} ▾</span>
+        <RoutingChip v-if="routing" :routing="routing" />
         <Teleport to="body">
           <div
             v-if="roleMenuPos"

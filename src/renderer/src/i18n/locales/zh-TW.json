@@ -866,6 +866,23 @@
         "continue": "繼續",
         "continued": "已繼續"
       }
+    },
+    "routing": {
+      "source-global": "來源：全域設定",
+      "source-project": "來源：這個專案的設定",
+      "source-command": "來源：這次的指令",
+      "pick": "第 {rank} 順位",
+      "reason": {
+        "no-cli": "沒有安裝這個 CLI",
+        "no-quota": "額度用完",
+        "unknown-account": "找不到這個帳號",
+        "account-of-another-cli": "帳號屬於其他 CLI",
+        "agents-not-allowed": "這把 API 金鑰沒開放給 agent 使用",
+        "signed-out": "沒有登入",
+        "login-pending": "登入還沒完成",
+        "other": "目前不能用"
+      },
+      "backup-toast": "分格「{pane}」（{category}）改用備用的 {cli}，因為 {skipped} 目前不能用"
     }
   },
   "action": {

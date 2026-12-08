@@ -5059,7 +5059,10 @@ class ChannelManager:
         # to its direct parent (2026-11-23: one stuck pane told every client's bot). None
         # of them, no chat notice; the window still badges and toasts the pane.
         lang = prompt_skills.language(await self._ui_settings())
-        text = quick_menu.text(lang, key, pane=pane)
+        await self._notify_pane_chats(quick_menu.text(lang, key, pane=pane), pane_id, workspace_path,
+                                      parent_pane_id)
+
+    async def _notify_pane_chats(self, text: str, pane_id: str, workspace_path: str, parent_pane_id: str) -> None:
         parent = self._seams.resolve_pane(parent_pane_id) if parent_pane_id else ""
         seen: set[str] = set()
         for b in self.store.bindings():
@@ -5074,7 +5077,17 @@ class ChannelManager:
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: an MCP connection notice to %s failed: %s", b.platform, exc)
+                log.warning("channels: a pane notice to %s failed: %s", b.platform, exc)
+
+    async def notify_routing_fallback(self, pane: str, pane_id: str, workspace_path: str, parent_pane_id: str,
+                                      *, category: str, used: str, skipped: list[dict]) -> None:
+        """A pane opened by task routing on a backup pick: the same chats an MCP
+        connection notice reaches hear which CLI it used and which picks it passed."""
+        names = ", ".join(dict.fromkeys(str(s.get("agent") or "") for s in skipped if s.get("agent")))
+        await self._notify_pane_chats(quick_menu.text(
+            prompt_skills.language(await self._ui_settings()), "routing_fallback",
+            pane=pane, category=category, used=used, skipped=names,
+        ), pane_id, workspace_path, parent_pane_id)
 
     async def notify_failover_switch(self, *, agent_key: str, pane_ids: list[str], from_id: str,
                                      from_label: str, to_id: str, to_label: str,
