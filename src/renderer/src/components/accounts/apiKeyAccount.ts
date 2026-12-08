@@ -21,12 +21,12 @@ export interface ApiKeyAnswer {
   error_code?: string
 }
 
-/** The backend's api_key_accounts.SUPPORTED_AGENT_KEYS, less the CLIs whose
- *  key must name a provider (aider, opencode) until the add screen can choose
- *  one. The live list, with how each CLI takes its key, is
+/** The CLIs whose API keys can be added here. The live list, with how each
+ *  CLI takes its key and the providers it takes keys for, is
  *  useCliProfiles().apiKeyAgents. */
 export const API_KEY_AGENTS: readonly string[] = [
-  'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'droid', 'grok', 'kilo', 'kimi', 'muse', 'qwen',
+  'claude', 'codex', 'aider', 'antigravity', 'copilot', 'cursor', 'droid', 'goose', 'grok', 'hermes', 'kilo',
+  'kimi', 'mcode', 'muse', 'openclaw', 'opencode', 'pi', 'qwen',
 ]
 
 /** Whether a key of this CLI is chosen per pane (the other panes keep their
@@ -63,7 +63,8 @@ export function apiKeyAccountCalls(backend: ReturnType<typeof useBackend>) {
       call('cli_profiles.api_key_update', { id, ...fields }),
     replaceSecret: (id: string, secret: string) => call('cli_profiles.api_key_replace', { id, secret }),
     remove: (id: string) => call('cli_profiles.api_key_delete', { id }),
-    testPasted: (agentKey: string, secret: string) => call('cli_profiles.api_key_test', { agentKey, secret }),
+    testPasted: (agentKey: string, secret: string, scope?: string) =>
+      call('cli_profiles.api_key_test', { agentKey, secret, ...(scope ? { scope } : {}) }),
     testStored: (id: string) => call('cli_profiles.api_key_test', { id }),
   }
 }

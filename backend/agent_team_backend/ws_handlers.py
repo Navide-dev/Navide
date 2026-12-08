@@ -69,6 +69,7 @@ from .plan_index import resolve_plan_root
 from .stages_store import GraphNonLinearError, StoreNotFound, StoreRefused
 from .plan_provisioning import SPEC_FILENAME, TEMPLATE_FILENAME, ensure_plan_assets
 from .profiles_store import HomeOwnerError
+from .profiles_store import KEY_ONLY_AGENT_KEYS
 from .profiles_store import SUPPORTED_AGENT_KEYS as PROFILE_AGENT_KEYS
 from .skills_events import notify_skills_changed
 from .skills_store import (
@@ -2670,6 +2671,11 @@ def _profile_pin_for_spawn(agent_key: str, payload_profile_id: object) -> str:
     Default (real home), else the managed profile id."""
     from . import app
 
+    if agent_key in KEY_ONLY_AGENT_KEYS:
+        # Its accounts are API keys only; no key is the CLI's own setup.
+        from . import api_key_accounts
+
+        return str(payload_profile_id or "") or api_key_accounts.pane_default_slot(agent_key)
     if agent_key not in PROFILE_AGENT_KEYS:
         return ""
     pin = str(payload_profile_id or "")
@@ -2902,6 +2908,9 @@ async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payl
                 "paneDefaults": doc["paneDefaults"],
                 "slotOrder": doc["slotOrder"],
                 "supported_agents": list(PROFILE_AGENT_KEYS),
+                # CLIs with no sign-in accounts that take API key accounts:
+                # listed with their keys only.
+                "api_key_only_agents": list(KEY_ONLY_AGENT_KEYS),
                 # Per CLI that takes API key accounts: how the key reaches a
                 # pane, whether it works here, and whether other programs
                 # can read it.
@@ -10253,6 +10262,12 @@ async def _terminal_create_impl(
         # this pane's environment only.
         from . import api_key_accounts
 
+        if not metadata.get("profile_id") and agent_key not in ("claude", "codex"):
+            # A pane given no account starts on the key chosen for new panes,
+            # if one is (claude and codex resolve theirs above).
+            key_slot = await vault_to_thread(api_key_accounts.pane_default_slot, agent_key)
+            if key_slot:
+                metadata["profile_id"] = key_slot
         try:
             key_env = await vault_to_thread(api_key_accounts.pane_env, agent_key, metadata.get("profile_id"))
             key_env.update(await vault_to_thread(

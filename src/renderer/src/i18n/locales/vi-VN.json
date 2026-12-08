@@ -7978,7 +7978,10 @@
           "test-rejected": "Nhà cung cấp đã từ chối khóa này.",
           "test-unknown": "Không thể kiểm tra khóa. Bạn vẫn có thể lưu.",
           "save": "Lưu tài khoản",
-          "env-disclosure": "CLI này đọc khóa từ biến môi trường, nên các chương trình khác chạy dưới tài khoản của bạn trên máy này cũng đọc được khóa."
+          "env-disclosure": "CLI này đọc khóa từ biến môi trường, nên các chương trình khác chạy dưới tài khoản của bạn trên máy này cũng đọc được khóa.",
+          "provider": "Nhà cung cấp",
+          "key-ignored-now": "{agent} đang được đặt dùng cách đăng nhập khác, nên khóa này sẽ không được dùng.",
+          "key-ignored-scope": "Bạn đã đăng nhập nhà cung cấp này. Đăng nhập được dùng trước, nên khóa này sẽ không được dùng."
         },
         "safe": {
           "local": "Chỉ lưu trên máy tính này",

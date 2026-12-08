@@ -147,8 +147,81 @@ describe('AddAccountPanel', () => {
     },
   )
 
-  it.each(['aider', 'opencode'])('holds API keys for %s until a provider can be chosen', (agentKey) => {
-    expect(mountAdd(fakeCalls(), agentKey).get('[data-way="api-key"]').attributes('disabled')).toBeDefined()
+  it.each(['aider', 'opencode', 'mcode', 'pi'])('offers API keys for %s, which name a provider', (agentKey) => {
+    expect(mountAdd(fakeCalls(), agentKey).get('[data-way="api-key"]').attributes('disabled')).toBeUndefined()
+  })
+
+  function mountKeyScopes(calls: Calls, props: Record<string, unknown> = {}) {
+    return mount(AddAccountPanel, {
+      props: {
+        calls, agents: AGENTS, agentKey: 'aider', scopes: [], scope: '',
+        keyScopes: ['openrouter', 'openai', 'anthropic'], ...props,
+      },
+      global: { plugins: [i18n] },
+    })
+  }
+
+  it('picks the provider from the list the backend sent, and saves and tests with it', async () => {
+    const calls = fakeCalls()
+    const w = mountKeyScopes(calls)
+    await openForm(w)
+    const picker = w.get('#api-key-provider')
+    expect(picker.findAll('option').map((o) => o.text())).toEqual(['openrouter', 'openai', 'anthropic'])
+    expect((picker.element as HTMLSelectElement).value).toBe('openrouter')
+    await picker.setValue('anthropic')
+    await w.get('#api-key-name').setValue('Project')
+    await w.get('#api-key-secret').setValue(FAKE_KEY)
+    await w.get('.ak-secret button').trigger('click')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(calls.testPasted).toHaveBeenCalledWith('aider', FAKE_KEY, 'anthropic')
+    expect(calls.create).toHaveBeenCalledWith('aider', 'Project', FAKE_KEY, null, 'anthropic')
+  })
+
+  it('starts the picker on the provider chosen for sign-in, when keys take it', async () => {
+    const w = mountKeyScopes(fakeCalls(), { scope: 'anthropic' })
+    await openForm(w)
+    expect((w.get('#api-key-provider').element as HTMLSelectElement).value).toBe('anthropic')
+  })
+
+  it('shows no picker for a CLI that takes keys for one provider, and still names it', async () => {
+    const calls = fakeCalls()
+    const w = mountKeyScopes(calls, { agentKey: 'qwen', keyScopes: ['coding-plan'] })
+    await openForm(w)
+    expect(w.find('#api-key-provider').exists()).toBe(false)
+    await w.get('#api-key-name').setValue('Project')
+    await w.get('#api-key-secret').setValue(FAKE_KEY)
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(calls.create).toHaveBeenCalledWith('qwen', 'Project', FAKE_KEY, null, 'coding-plan')
+  })
+
+  it('says a key will not be used while the CLI is set to sign in another way', async () => {
+    const w = mount(AddAccountPanel, {
+      props: {
+        calls: fakeCalls(), agents: [{ agentKey: 'qwen', label: 'Qwen Code' }], agentKey: 'qwen',
+        scopes: [], scope: '', keyScopes: ['coding-plan'], keyIgnoredNow: true,
+      },
+      global: { plugins: [i18n] },
+    })
+    await openForm(w)
+    expect(w.get('[data-testid="api-key-ignored"]').text()).toBe(
+      i18n.global.t('settings.accounts.api-keys.form.key-ignored-now', { agent: 'Qwen Code' }),
+    )
+    expect(w.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await w.get('#api-key-name').setValue('Project')
+    await w.get('#api-key-secret').setValue(FAKE_KEY)
+    expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('says a key will not be used only for the providers already signed in to', async () => {
+    const w = mountKeyScopes(fakeCalls(), { keyIgnoredScopes: ['anthropic'] })
+    await openForm(w)
+    expect(w.find('[data-testid="api-key-ignored"]').exists()).toBe(false)
+    await w.get('#api-key-provider').setValue('anthropic')
+    expect(w.get('[data-testid="api-key-ignored"]').text()).toBe(
+      i18n.global.t('settings.accounts.api-keys.form.key-ignored-scope'),
+    )
   })
 
   it('offers Claude API keys on Windows too', () => {
@@ -414,6 +487,36 @@ describe('CliAccountsPane with an API key account', () => {
     const w = mountPane(api)
     expect(w.get('.acct-rows').text()).toMatch(/Claude[\s\S]*Project[\s\S]*Codex/)
     expect(w.get('[data-account="codex/__default__"]').find('.acct-row-kind').exists()).toBe(false)
+  })
+
+  it('lists a CLI with no sign-in by its API keys alone, none to reorder', () => {
+    const key = { ...ROW, id: 'g1', agentKey: 'goose', name: 'Goose key' }
+    const api = { ...fakeApi([key], 'goose'), apiKeyOnlyAgents: ref(['goose']) }
+    api.supportedAgents = computed(() => ['claude'])
+    const w = mountPane(api)
+    const row = w.get('[data-account="goose/g1"]')
+    expect(row.text()).toContain('Goose key')
+    expect(row.attributes('draggable')).toBeUndefined()
+    expect(w.find('[data-account="goose/__default__"]').exists()).toBe(false)
+    expect(w.find('[data-scope-for="goose"]').exists()).toBe(false)
+    expect(w.find('.cli-unsupported-list [data-agent="goose"]').exists()).toBe(false)
+  })
+
+  it('adds a key to a CLI with no sign-in, but offers it no sign-in', async () => {
+    const api = {
+      ...fakeApi([], 'goose'),
+      apiKeyOnlyAgents: ref(['goose']),
+      apiKeyAgents: ref({ goose: { perPane: true, scopes: ['anthropic', 'openrouter'] } }),
+    }
+    api.supportedAgents = computed(() => ['claude'])
+    const w = mountPane(api)
+    await w.get('.acct-add').trigger('click')
+    const panel = w.getComponent(AddAccountPanel)
+    await panel.get(`select[aria-label="${i18n.global.t('settings.accounts.api-keys.add.agent-label')}"]`).setValue('goose')
+    expect(panel.findAll('.add-way')[0].attributes('disabled')).toBeDefined()
+    expect(panel.get('[data-way="api-key"]').attributes('disabled')).toBeUndefined()
+    await panel.get('[data-way="api-key"]').trigger('click')
+    expect(panel.get('#api-key-provider').findAll('option').map((o) => o.text())).toEqual(['anthropic', 'openrouter'])
   })
 
   it('keeps every login card mounted while an API key account is open', async () => {

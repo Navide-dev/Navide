@@ -753,7 +753,11 @@ class ApiKeyDelivery:
 
     @property
     def readable_by_other_programs(self) -> bool:
-        return self.method == API_KEY_ENV
+        # A key that reaches the CLI only through a pane folder's owner-only
+        # file (KeyHome) sits where Codex's auth.json does, not in the
+        # environment.
+        carried = bool(self.env_vars) or any(names for _, names in self.env_vars_by_scope)
+        return self.method == API_KEY_ENV and carried
 
     @property
     def per_pane(self) -> bool:

@@ -7978,7 +7978,10 @@
           "test-rejected": "Der Anbieter hat diesen Schlüssel abgelehnt.",
           "test-unknown": "Der Schlüssel konnte nicht geprüft werden. Sie können ihn trotzdem speichern.",
           "save": "Konto speichern",
-          "env-disclosure": "Diese CLI liest den Schlüssel aus ihrer Umgebung. Andere Programme, die auf diesem Computer unter deinem Konto laufen, können ihn ebenfalls lesen."
+          "env-disclosure": "Diese CLI liest den Schlüssel aus ihrer Umgebung. Andere Programme, die auf diesem Computer unter deinem Konto laufen, können ihn ebenfalls lesen.",
+          "provider": "Anbieter",
+          "key-ignored-now": "{agent} ist auf eine andere Anmeldung eingestellt, daher wird dieser Schlüssel nicht verwendet.",
+          "key-ignored-scope": "Für diesen Anbieter gibt es bereits eine Anmeldung. Sie hat Vorrang, daher wird dieser Schlüssel nicht verwendet."
         },
         "safe": {
           "local": "Nur auf diesem Computer gespeichert",

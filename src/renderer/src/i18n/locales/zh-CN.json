@@ -7978,7 +7978,10 @@
           "test-rejected": "厂商拒绝了这个密钥。",
           "test-unknown": "无法检查密钥，但仍可保存。",
           "save": "保存账号",
-          "env-disclosure": "这个 CLI 从环境变量读取密钥，这台电脑上以你身份运行的其他程序也能读到这个密钥。"
+          "env-disclosure": "这个 CLI 从环境变量读取密钥，这台电脑上以你身份运行的其他程序也能读到这个密钥。",
+          "provider": "供应商",
+          "key-ignored-now": "{agent} 当前设置为其他登录方式，这把密钥不会生效。",
+          "key-ignored-scope": "这家已有登录信息，会优先使用登录，这把密钥不会生效。"
         },
         "safe": {
           "local": "只保存在这台电脑上",

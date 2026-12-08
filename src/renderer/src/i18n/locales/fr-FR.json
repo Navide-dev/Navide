@@ -7978,7 +7978,10 @@
           "test-rejected": "Le fournisseur a refusé cette clé.",
           "test-unknown": "Impossible de vérifier la clé. Vous pouvez tout de même l’enregistrer.",
           "save": "Enregistrer le compte",
-          "env-disclosure": "Cette CLI lit la clé dans son environnement : les autres programmes exécutés sous votre compte sur cet ordinateur peuvent aussi la lire."
+          "env-disclosure": "Cette CLI lit la clé dans son environnement : les autres programmes exécutés sous votre compte sur cet ordinateur peuvent aussi la lire.",
+          "provider": "Fournisseur",
+          "key-ignored-now": "{agent} est réglé sur un autre mode de connexion, cette clé ne sera donc pas utilisée.",
+          "key-ignored-scope": "Vous êtes déjà connecté à ce fournisseur. La connexion passe en premier, cette clé ne sera donc pas utilisée."
         },
         "safe": {
           "local": "Stockée uniquement sur cet ordinateur",

@@ -7978,7 +7978,10 @@
           "test-rejected": "O fornecedor rejeitou esta chave.",
           "test-unknown": "Não foi possível verificar a chave. Você ainda pode salvá-la.",
           "save": "Salvar conta",
-          "env-disclosure": "Esta CLI lê a chave do ambiente, então outros programas executados com o seu usuário neste computador também podem lê-la."
+          "env-disclosure": "Esta CLI lê a chave do ambiente, então outros programas executados com o seu usuário neste computador também podem lê-la.",
+          "provider": "Provedor",
+          "key-ignored-now": "{agent} está configurado para entrar de outra forma, então esta chave não será usada.",
+          "key-ignored-scope": "Você já entrou neste provedor. O login é usado primeiro, então esta chave não será usada."
         },
         "safe": {
           "local": "Armazenada apenas neste computador",

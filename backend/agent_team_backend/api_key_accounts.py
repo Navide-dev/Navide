@@ -590,6 +590,15 @@ def _refuse_if_live(profile: Mapping[str, Any]) -> None:
         raise ApiKeyError("account-active", "This account is in use. Switch to another account first.")
 
 
+def key_present(profile: Mapping[str, Any]) -> bool:
+    """Whether the account still holds its key, read the way ``read_secret``
+    reads it. Never returns or logs the key."""
+    try:
+        return bool(read_secret(profile))
+    except ApiKeyError as err:
+        return err.code != "secret-missing"
+
+
 def read_secret(profile: Mapping[str, Any]) -> str:
     """Backend use only. No message handler may return this value."""
     if profile.get("agentKey") in _SLOT_KEY_AGENTS:
@@ -629,7 +638,8 @@ def pane_default_slot(agent_key: str) -> str:
 
     getter = getattr(app.cli_profiles_store, "get_pane_default", None)
     chosen = getter(agent_key) if callable(getter) else None
-    return str(chosen) if chosen and is_api_key(app.cli_profiles_store.get(chosen)) else ""
+    profile = app.cli_profiles_store.get(chosen) if chosen else None
+    return str(chosen) if is_api_key(profile) and profile.get("agentKey") == agent_key else ""
 
 
 def wake_verdict(agent_key: str, recorded_pin: str) -> str:
