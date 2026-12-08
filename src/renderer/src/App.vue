@@ -547,6 +547,7 @@ import { useDisabledBuiltins } from './composables/useDisabledBuiltins'
 import { pluginIdForLayoutView } from '../../shared/legacyViewDeclarations'
 import { plansBackendStoppedNotice } from './composables/plansBackendStoppedNotice'
 import { DISK_LOW_EVENT, DISK_LOW_SETTINGS_SECTION, diskLowNotice } from './lib/diskLowNotice'
+import { userSpawnProfileId } from './lib/spawnAccountOptions'
 import { pluginStagedCandidateNotice } from './composables/pluginStagedCandidateNotice'
 import navideMark from './assets/navide-mark.png'
 
@@ -9510,6 +9511,18 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
  * written, so the pane is not restored after a restart (a restored record
  * would come back as a terminal pane).
  */
+/** A pane the user opens (＋ menu, Manual spawn dialog, its shortcuts, an
+ *  agent identity) starts on the API key chosen for new panes of its CLI when
+ *  no account was picked. Only these entry points call it: an agent's pane
+ *  (cli_open_agent), a restore, a rebuild, a pipeline or a plugin dispatch
+ *  names its own account, so a key that does not allow agents never reaches
+ *  a pane no person opened. */
+function withPaneDefaultKey(payload: SpawnPayload): SpawnPayload {
+  if (payload.isLogin || payload.loginProfileId || payload.accountDirLogin) return payload
+  const profileId = userSpawnProfileId(cliProfilesApi, payload.agentKey, payload.profileId)
+  return profileId ? { ...payload, profileId } : payload
+}
+
 async function onAcpSpawn(payload: SpawnPayload): Promise<string | null> {
   const target = payload.workspacePath || currentWorkspace.value
   const onScreen = normWs(target) === normWs(currentWorkspace.value)
@@ -9526,6 +9539,7 @@ async function onAcpSpawn(payload: SpawnPayload): Promise<string | null> {
     origin: 'manual',
     runGroupId: spawnGroupId || undefined,
     display: 'acp',
+    profileId: payload.profileId,
   })
 }
 
@@ -26373,7 +26387,7 @@ function openAgentIdentity(identityId: string): void {
   if (a.sessionId && spec?.resumeArgs) {
     void onManualResume({ agentKey: a.agentKey, workspacePath: a.workspacePath, sessionId: a.sessionId, customName: a.name, autoName: '' })
   } else {
-    void onManualSpawn({ agentKey: a.agentKey, roleKey: '', stageId: '', workspacePath: a.workspacePath, customName: a.name })
+    void onManualSpawn(withPaneDefaultKey({ agentKey: a.agentKey, roleKey: '', stageId: '', workspacePath: a.workspacePath, customName: a.name }))
   }
 }
 
@@ -29114,8 +29128,8 @@ function paneIsCommander(p: ActivePane): boolean {
       v-model:sidebar-mode="sidebarMode"
       :agent-identities="agentPaneSummaries"
       @agent-open="openAgentIdentity"
-      @spawn="onManualSpawn"
-      @spawn-acp="onAcpSpawn"
+      @spawn="(p: SpawnPayload) => onManualSpawn(withPaneDefaultKey(p))"
+      @spawn-acp="(p: SpawnPayload) => onAcpSpawn(withPaneDefaultKey(p))"
       @spawn-remote="openRemoteDialog"
       @spawn-ssh-remote="openSshRemoteDialog"
       @spawn-resume="onManualResume"

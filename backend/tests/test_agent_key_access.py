@@ -354,3 +354,43 @@ def test_an_agent_following_a_codex_live_key_it_may_not_use_is_refused(store: Cl
     assert refusal["error_code"] == "agents-not-allowed"
     ak.update(key, {"allowAgents": True})
     assert isinstance(open_agent_account.resolve("codex", "", "", ""), open_agent_account.Resolved)
+
+
+# ── The same for a CLI whose key reaches a pane by being named (kimi, goose) ──
+
+PLAIN_KEY = "key" + "-" + "fake" * 4
+
+
+def _env_key_as_pane_default(store: CliProfilesStore, agent: str, scope: str | None, *, allow: bool) -> str:
+    key = ak.create(agent, "a", PLAIN_KEY, scope=scope)["id"]
+    if allow:
+        ak.update(key, {"allowAgents": True})
+    store.set_pane_default(agent, key)
+    return key
+
+
+@pytest.mark.parametrize(("agent", "scope"), [("kimi", None), ("goose", "openrouter")])
+def test_an_agent_on_active_is_refused_a_default_key_it_may_not_use(
+    store: CliProfilesStore, agent: str, scope: str | None,
+) -> None:
+    key = _env_key_as_pane_default(store, agent, scope, allow=False)
+
+    refusal = open_agent_account.resolve(agent, "active", "", "")
+
+    assert refusal["error_code"] == "agents-not-allowed"
+    assert key in refusal["error"]
+
+
+@pytest.mark.parametrize(("agent", "scope"), [("kimi", None), ("goose", "openrouter")])
+def test_an_agent_on_active_names_an_allowed_default_key(
+    store: CliProfilesStore, agent: str, scope: str | None,
+) -> None:
+    """The backend adds no key to a pane that names none, so the allowed key
+    chosen for new panes is named for the agent's pane."""
+    key = _env_key_as_pane_default(store, agent, scope, allow=True)
+
+    resolved = open_agent_account.resolve(agent, "active", "", "")
+
+    assert isinstance(resolved, open_agent_account.Resolved)
+    assert (resolved.pin, resolved.api_key) == (key, True)
+    assert open_agent_account.report(resolved, "", agent)["runs_on"] == "api-key"

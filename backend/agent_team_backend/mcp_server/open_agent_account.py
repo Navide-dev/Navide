@@ -91,6 +91,17 @@ def _key_gate(agent_key: str, resolved: Resolved) -> Resolved | dict[str, Any]:
     profile = next((p for p in doc.get("profiles") or [] if p.get("id") == slot), None)
     if api_key_accounts.is_api_key(profile) and not api_key_accounts.agents_may_use(profile):
         return _refusal("agents-not-allowed", api_key_not_allowed(slot))
+    if (
+        not resolved.pin
+        and agent_key not in ("claude", "codex")
+        and slot == str((doc.get("paneDefaults") or {}).get(agent_key) or "")
+        and api_key_accounts.is_api_key(profile)
+        and getattr(api_key_accounts.delivery(agent_key), "per_pane", False)
+    ):
+        # The backend puts the key chosen for new panes on a pane only when
+        # it is named (claude and codex resolve theirs there): name the
+        # allowed key, or the pane would run on the login instead.
+        return Resolved(resolved.mode, pin=slot, advisory=resolved.advisory, api_key=True)
     return resolved
 
 
