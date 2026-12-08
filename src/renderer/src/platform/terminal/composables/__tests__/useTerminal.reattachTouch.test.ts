@@ -85,4 +85,21 @@ describe('useTerminal — the activity clock a reattached pane comes back with',
     expect(result.lastActivityAt.value).toBe(0)
     scope.stop()
   })
+
+  // A reloaded window has no record of what the user typed into this CLI, so
+  // the has-draft guard must read the input box instead of assuming nothing.
+  it('marks the pane as reattached once the PTY is taken back', async () => {
+    const { result, scope } = pane({ alive: ['sess-old'], dead: [] })
+    expect(result.reattached.value).toBe(false)
+    expect(await result.tryReattach()).toBe(true)
+    expect(result.reattached.value).toBe(true)
+    scope.stop()
+  })
+
+  it('does not mark a pane whose PTY is gone', async () => {
+    const { result, scope } = pane({ alive: [], dead: ['sess-old'] })
+    expect(await result.tryReattach()).toBe(false)
+    expect(result.reattached.value).toBe(false)
+    scope.stop()
+  })
 })

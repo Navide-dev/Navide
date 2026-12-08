@@ -10255,6 +10255,9 @@ async def _terminal_create_impl(
 
         try:
             key_env = await vault_to_thread(api_key_accounts.pane_env, agent_key, metadata.get("profile_id"))
+            key_env.update(await vault_to_thread(
+                api_key_accounts.prepare_key_home, agent_key, metadata.get("profile_id"), str(payload.get("pane_id") or ""),
+            ))
             if key_env:
                 env.update(key_env)
                 metadata[api_key_accounts.PANE_KEY_METADATA_KEY] = str(metadata.get("profile_id"))
@@ -11437,8 +11440,10 @@ async def pane_reclaim_probe(session: "Session", msg_id: str, msg_type: str, pay
     an automatic reclaim (reclaim_guard)."""
     from . import reclaim_guard
 
+    former = payload.get("former_pane_ids")
     result = await asyncio.to_thread(
         reclaim_guard.probe_pane, str(payload.get("pane_id") or ""), session.terminals,
+        former_pane_ids=[x for x in former if isinstance(x, str)] if isinstance(former, list) else [],
     )
     await session.send_json(make_response(msg_id, msg_type, result))
 
@@ -15526,6 +15531,13 @@ from . import commander_ws  # noqa: E402
 
 for _name, _commander_handler in commander_ws.HANDLERS.items():
     handler(_name)(_commander_handler)
+
+
+# ── Task routing (task_routing.*) ──────────────────────────────────────────
+from . import task_routing_ws  # noqa: E402
+
+for _name, _task_routing_handler in task_routing_ws.HANDLERS.items():
+    handler(_name)(_task_routing_handler)
 
 
 # ── Group chats (group_chat.*) ─────────────────────────────────────────────

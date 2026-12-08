@@ -259,3 +259,23 @@ def test_invalid_table_is_not_saved(stores: str) -> None:
     with pytest.raises(cr.RoutingTableError):
         cr.save_global({"categories": [{"name": "A", "picks": []}]})
     assert cr.read_global() == {"categories": []}
+
+
+# ── guidance for commanders ──────────────────────────────────────────────
+
+
+def test_guidance_is_absent_without_a_table(stores: str) -> None:
+    assert cr.guidance(stores) is None
+    assert cr.guidance_text(stores) == ""
+
+
+def test_guidance_lists_the_merged_table_with_the_rule(stores: str) -> None:
+    cr.save_global(GLOBAL)
+    cr.save_project(stores, {"categories": [{"name": "Code", "hint": "fix", "picks": [{"cli": "codex"}]}]})
+    doc = cr.guidance(stores)
+    assert doc is not None and doc["rule"] == cr.GUIDANCE
+    assert [(c["name"], c["layer"]) for c in doc["categories"]] == [("Images", "global"), ("Code", "project")]
+    text = cr.guidance_text(stores)
+    assert "- Images (Analyse images and video): mcode vision-1 → antigravity gem-2" in text
+    assert "- Code (fix): codex" in text
+    assert "report back to the pane that asked" in text

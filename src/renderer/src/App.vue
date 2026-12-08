@@ -170,6 +170,7 @@ import {
   type StageSlot
 } from './data/stages'
 import { deriveGlobalManager, type GlobalManagerRef } from './lib/globalManager'
+import { resolveSlotPick, type SlotSpawnPick } from './lib/slotPick'
 import { registerStage, completeSlot, releaseSlot, type StageSlotTracker } from './lib/stageTracker'
 import { evaluateManagerStage, fullAutoStallAction, type ManagerStageVerdict } from './lib/managerStageWatchdog'
 import { closeDialogBodyKey, closeEndsTheRun, restoreBlockedByRun } from './lib/workspaceCloseRun'
@@ -182,7 +183,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -17683,6 +17684,20 @@ async function awaitStagePrewarm(index: number): Promise<void> {
 /** Spawn all slots for one stage WITHOUT injecting kickoffs.
  *  Each slot gets its role prompt (via watchPaneStartup) then waits at the
  *  interactive prompt. Call activateStage() later to inject the kickoff. */
+/** The CLI, model and account a step's pane opens on (its category's pick
+ *  from the task routing table, or its own CLI). Null when every pick in the
+ *  category is unusable: the slot is released with the reasons. */
+async function stepPick(index: number, stageId: string, slot: StageSlot): Promise<SlotSpawnPick | null> {
+  const answer = await resolveSlotPick(slot, pipeline.workspacePath, (type, payload) => sendQuiet(type, payload))
+  if (!answer.ok) {
+    pipelineLog(`Stage ${stageId}/${slot.label} ✕ ${answer.reason}`)
+    releaseStageSlot(index, `slot:${slot.label}`, `slot "${slot.label}": ${answer.reason}`)
+    return null
+  }
+  if (answer.note) pipelineLog(`Stage ${stageId}/${slot.label} ${answer.note}`)
+  return answer.pick
+}
+
 async function preSpawnStage(index: number): Promise<void> {
   const stage = stagesApi.stages.value[index]
   if (!stage) return
@@ -17698,9 +17713,12 @@ async function preSpawnStage(index: number): Promise<void> {
     // A reject loop re-enters stages whose panes may still be alive; reuse
     // them (activateStage injects the kickoff) instead of spawning twins.
     if (pipelineDag.looped() && runSlotPane(stage.id, slot.label)?.realized) return
-    pipelineLog(`Stage ${stage.id}/${slot.label} → pre-spawn ${slot.agentKey} as ${slot.roleKey}`)
+    const pick = slot.category ? await stepPick(index, stage.id, slot) : { agentKey: slot.agentKey, model: slot.model, effort: slot.effort }
+    if (!pick) return
+    pipelineLog(`Stage ${stage.id}/${slot.label} → pre-spawn ${pick.agentKey} as ${slot.roleKey}`)
     const paneId = await spawnPane({
-      agentKey: slot.agentKey as AgentKey,
+      ...pick,
+      agentKey: pick.agentKey as AgentKey,
       roleKey: slot.roleKey,
       stageId: stage.id,
       slotLabel: slot.label,
@@ -17717,7 +17735,7 @@ async function preSpawnStage(index: number): Promise<void> {
         stage_index: index,
         slot_label: slot.label,
         pane_id: paneId,
-        agent: slot.agentKey,
+        agent: pick.agentKey,
         role: slot.roleKey,
         // Claude's pinned id is known now; Codex/Antigravity stay "" until detected.
         session_id: panes.value.find((p) => p.id === paneId)?.pinnedSessionId ?? '',
@@ -17728,7 +17746,7 @@ async function preSpawnStage(index: number): Promise<void> {
       // No pane: resolveCommand found no spec for this agentKey (a pipeline
       // saved against a CLI that no longer ships, e.g. gemini). Skipping the
       // slot silently left `expected` counting a slot that will never spawn.
-      pipelineLog(`Stage ${stage.id}/${slot.label} ✕ pre-spawn failed — no '${slot.agentKey}' agent available`)
+      pipelineLog(`Stage ${stage.id}/${slot.label} ✕ pre-spawn failed — no '${pick.agentKey}' agent available`)
       releaseStageSlot(index, `slot:${slot.label}`, `slot "${slot.label}" could not spawn`)
     }
   }))
@@ -17892,8 +17910,11 @@ async function activateStage(index: number, opts: { only?: string; note?: string
           slotRoster: slot === managerSlot ? otherSlotsRoster : undefined,
         }),
         index, slot.label)
+      const pick = slot.category ? await stepPick(index, stage.id, slot) : { agentKey: slot.agentKey, model: slot.model, effort: slot.effort }
+      if (!pick) return
       const paneId = await spawnPane({
-        agentKey: slot.agentKey as AgentKey,
+        ...pick,
+        agentKey: pick.agentKey as AgentKey,
         roleKey: slot.roleKey,
         stageId: stage.id,
         slotLabel: slot.label,
@@ -17910,7 +17931,7 @@ async function activateStage(index: number, opts: { only?: string; note?: string
           workspace_path: pipeline.workspacePath,
           stage_index: index,
           pane_id: paneId,
-          agent: slot.agentKey,
+          agent: pick.agentKey,
           role: slot.roleKey
         })
         if (managerSlot) {
@@ -17922,7 +17943,7 @@ async function activateStage(index: number, opts: { only?: string; note?: string
       } else {
         // Same as the pre-spawn path: no spec for this agentKey, so this slot
         // gets no pane, no watcher and no completion signal ever.
-        pipelineLog(`Stage ${stage.id}/${slot.label} ✕ spawn failed — no '${slot.agentKey}' agent available`)
+        pipelineLog(`Stage ${stage.id}/${slot.label} ✕ spawn failed — no '${pick.agentKey}' agent available`)
         releaseStageSlot(index, `slot:${slot.label}`, `slot "${slot.label}" could not spawn`)
       }
       return
@@ -18028,7 +18049,7 @@ async function activateStage(index: number, opts: { only?: string; note?: string
           workspace_path: pipeline.workspacePath,
           stage_index: index,
           pane_id: pane.id,
-          agent: slot.agentKey,
+          agent: pane.agentKey ?? slot.agentKey,
           role: slot.roleKey,
         })
         applyProjectPaths(stageResp ?? undefined)
@@ -18090,7 +18111,7 @@ async function activateStage(index: number, opts: { only?: string; note?: string
             workspace_path: pipeline.workspacePath,
             stage_index: index,
             pane_id: pane.id,
-            agent: slot.agentKey,
+            agent: pane.agentKey ?? slot.agentKey,
             role: slot.roleKey,
           })
           applyProjectPaths(stageResp ?? undefined)
@@ -18264,7 +18285,7 @@ async function activateStage(index: number, opts: { only?: string; note?: string
       workspace_path: pipeline.workspacePath,
       stage_index: index,
       pane_id: pane.id,
-      agent: slot.agentKey,
+      agent: pane.agentKey ?? slot.agentKey,
       role: slot.roleKey,
     })
     applyProjectPaths(stageResp ?? undefined)
@@ -18351,12 +18372,15 @@ async function spawnPipelineStage(index: number): Promise<void> {
         commanderLabel: managerSlot?.label,
         slotRoster: slot === managerSlot ? otherSlotsRoster : undefined,
       })
+    const pick = slot.category ? await stepPick(index, stage.id, slot) : { agentKey: slot.agentKey, model: slot.model, effort: slot.effort }
+    if (!pick) return
     pipelineLog(
-      `Stage ${stage.id}/${slot.label} → spawn ${slot.agentKey} as ${slot.roleKey}` +
+      `Stage ${stage.id}/${slot.label} → spawn ${pick.agentKey} as ${slot.roleKey}` +
       (slot === managerSlot ? ' 🎯' : managerSlot ? ' (worker)' : '')
     )
     const paneId = await spawnPane({
-      agentKey: slot.agentKey as AgentKey,
+      ...pick,
+      agentKey: pick.agentKey as AgentKey,
       roleKey: slot.roleKey,
       stageId: stage.id,
       slotLabel: slot.label,
@@ -18371,7 +18395,7 @@ async function spawnPipelineStage(index: number): Promise<void> {
         workspace_path: pipeline.workspacePath,
         stage_index: index,
         pane_id: paneId,
-        agent: slot.agentKey,
+        agent: pick.agentKey,
         role: slot.roleKey
       })
       applyProjectPaths(resp ?? undefined)
@@ -23516,12 +23540,15 @@ function reclaimCandidate(pane: ActivePane): ReclaimCandidate {
  *  reclaimDraftHeld). A Claude pane's box is read even with nothing tracked:
  *  a collapsed paste can leave the tracker empty. A pane nobody ever typed or
  *  pasted into (a paste stamps lastUserKeyAt too) has nothing of the user's
- *  in it and skips the read: computeds build a candidate for every pane. */
+ *  in it and skips the read: computeds build a candidate for every pane. A
+ *  pane reattached after a reload is read regardless: its tracker started
+ *  empty, and what the user typed before the reload is still in the box. */
 function paneDraftHeldForReclaim(pane: ActivePane): boolean {
   const ref = paneRefs[pane.id]
   const draft = (ref?.draftText as (() => string) | undefined)?.() ?? ''
   const lastKeyAt = (ref?.lastUserKeyAt as unknown as number) ?? 0
-  if (!draft.trim() && !lastKeyAt) return false
+  const reattached = !!(ref?.reattached as unknown as boolean)
+  if (!draft.trim() && !lastKeyAt && !reattached) return false
   const box = paneScreenAgentKey(pane) === 'claude' ? claudeComposerText(paneVisibleScreen(pane.id)) : null
   return reclaimDraftHeld({
     draft,
@@ -23665,7 +23692,11 @@ function projectPaneFromActive(pane: ActivePane): ProjectPane {
 async function autoReclaimIdlePane(paneId: string, source: string): Promise<boolean> {
   let probe: ReclaimProbe | null = null
   try {
-    probe = (await backend.send<ReclaimProbe>('pane.reclaim_probe', { pane_id: paneId }))?.payload ?? null
+    // The PTY of a pane restored after a reload runs under the id it had before.
+    const formerPaneIds = panes.value.find((p) => p.id === paneId)?.formerPaneIds ?? []
+    probe = (await backend.send<ReclaimProbe>('pane.reclaim_probe', {
+      pane_id: paneId, former_pane_ids: formerPaneIds,
+    }))?.payload ?? null
   } catch {
     probe = null
   }
@@ -23676,7 +23707,9 @@ async function autoReclaimIdlePane(paneId: string, source: string): Promise<bool
       level: 'warn', code: 'reclaim.deferred', paneId,
       message: `${source}: kept for the next round — ${hold === 'live-children'
         ? `still running: ${describeProcesses(probe?.work, probe?.work_count ?? 0)}`
-        : 'process tree unreadable and the screen shows a running shell'}`,
+        : hold === 'probe-unreadable'
+          ? 'process tree unreadable'
+          : 'process tree unreadable and the screen shows a running shell'}`,
     })
     return false
   }
@@ -23846,6 +23879,10 @@ let _idleReclaimTimer: number | null = null
 /** Whether this window has already logged that its sweep is switched off. */
 let idleSweepOffLogged = false
 
+/** When this window loaded: a reload restarts the timed sweep's clock
+ *  (lib/idleReclaim.ts idleSweepHeldAfterLoad). */
+const idleSweepLoadedAt = Date.now()
+
 async function sweepIdlePanes(): Promise<void> {
   // The master switch in Settings → Resource limits stops this and the
   // backend's memory reclaim together.
@@ -23865,6 +23902,7 @@ async function sweepIdlePanes(): Promise<void> {
   }
   idleSweepOffLogged = false
   const now = Date.now()
+  if (idleSweepHeldAfterLoad(idleSweepLoadedAt, idleReclaimThresholdMs(idleReclaimMinutes.value), now)) return
   const due = idleSweepDue(now)
   if (due.length === 0) return
   let reclaimed = 0

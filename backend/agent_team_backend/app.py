@@ -3491,6 +3491,11 @@ async def _start_log_watcher() -> None:
     # reap above and before any renderer can connect: no pane is live, so a
     # home is kept only because it still owns a rollout.
     await _reclaim_orphan_codex_homes()
+    # API key folders of panes a previous run never closed (the key is in
+    # some of them). No pane is live yet, for the same reason as above.
+    from . import api_key_accounts
+
+    await asyncio.to_thread(api_key_accounts.sweep_key_homes)
 
     # Kill PTYs whose owning WebSocket never came back (see janitor above).
     global _ownerless_sweeper_task

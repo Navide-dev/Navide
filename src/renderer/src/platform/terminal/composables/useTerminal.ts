@@ -2230,6 +2230,9 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // what it guessed.
   const attachedOutputLogFile = ref('')
   const attachedBypassDropped = ref('')
+  // This instance took over a PTY another window instance started (a reload):
+  // whatever the user typed into it is in the CLI, not in this draft tracker.
+  const reattached = ref(false)
   // Previous PTY id snapshotted at spawn() time (before tryReattach can clear
   // it) — sent as replaces_terminal_id so the backend reaps the predecessor.
   let replacesPtyId = ''
@@ -2932,6 +2935,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // long the PTY has been silent; a backend that does not say counts the
       // reattach itself as a touch.
       lastActivityAt.value = Date.now() - (resp.payload.output_idle_ms?.[prev] ?? 0)
+      reattached.value = true
     } catch {
       return false  // backend unreachable; let the caller decide (it will spawn)
     }
@@ -3982,6 +3986,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     tryReattach,
     attachedOutputLogFile,
     attachedBypassDropped,
+    reattached,
     interrupt,
     kill,
     focus,

@@ -18,11 +18,14 @@ Events, sent to every main window:
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from . import agent_messaging, commander_service
 from .commander_store import UPDATABLE, CommanderInvalid, CommanderNotFound
 from .ipc import make_error, make_event, make_response
+
+log = logging.getLogger("agent_team_backend.commander_ws")
 
 #: Fields commander.create / commander.upgrade_pane accept from the window.
 _CREATE_FIELDS = UPDATABLE
@@ -153,6 +156,27 @@ async def commander_upgrade_pane(session: Any, msg_id: str, msg_type: str, paylo
     if summary is not None:
         await session.send_json(make_response(msg_id, msg_type, {"commander": summary}))
         await broadcast_changed(summary["id"])
+        await _apply_model(str(payload.get("pane_id") or ""), str(payload.get("model") or "").strip())
+
+
+async def _apply_model(pane_id: str, model: str) -> None:
+    """The model chosen for a commander made from a running pane goes onto
+    that pane, the way /model would. Never restarts it: a switch that would
+    is left for the user, and the commander keeps the model for its next body."""
+    pane = agent_messaging.current(pane_id) if model else None
+    if pane is None:
+        return
+    from .mcp_server import pane_model_tool
+
+    try:
+        result = await pane_model_tool.switch_pane_model(
+            pane, model, "", caller=None, who="commander settings", source="agent", restart=False,
+        )
+    except Exception as err:  # noqa: BLE001 — the commander itself is made
+        result = {"ok": False, "error": str(err)}
+    if not result.get("ok"):
+        log.info("commander model %r not applied to pane %s: %s", model, pane_id,
+                 result.get("error_code") or result.get("error"))
 
 
 async def commander_downgrade(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
