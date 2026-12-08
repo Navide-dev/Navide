@@ -8907,6 +8907,8 @@
         "title": "Instalar {version}?",
         "red-title": "{version} é antiga demais para seus dados atuais",
         "download-title": "Baixar {version}?",
+        "restart": "O Navide reinicia após a instalação.",
+        "panes": "Todos os panes em execução são interrompidos.",
         "backup": "Seus dados atuais são copiados por completo antes e continuam em uso.",
         "red-kept": "Seus dados atuais ficam como estão. Nada é apagado nem alterado.",
         "red-blank": "{version} começa vazia, sem suas configurações, contas e conversas atuais.",
@@ -8929,7 +8931,8 @@
         "ok": "Reconectar dados originais",
         "failed": "Não foi possível reconectar seus dados. Seus dados atuais não foram alterados.",
         "done": "Seus dados originais estão de volta.",
-        "kept": "Os dados desse período estão em:"
+        "kept": "Os dados desse período estão em:",
+        "close": "Fechar"
       }
     }
   },

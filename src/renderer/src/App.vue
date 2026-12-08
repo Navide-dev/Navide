@@ -90,6 +90,7 @@ import { usePreviewLog } from './preview/usePreviewLog'
 import NotificationHost from './components/NotificationHost.vue'
 import BackendResourceNotices from './components/BackendResourceNotices.vue'
 import DeveloperModeReminder from './components/DeveloperModeReminder.vue'
+import DataReattachPrompt from './components/DataReattachPrompt.vue'
 import McpRestartButton from './components/McpRestartButton.vue'
 import Welcome from './components/Welcome.vue'
 import { agentUsesBracketedPaste } from '@navide/plugin-shell'
@@ -30085,6 +30086,8 @@ function paneIsCommander(p: ActivePane): boolean {
     <BackendResourceNotices />
     <!-- Card K4: every launch says Developer Mode is on. -->
     <DeveloperModeReminder />
+    <!-- Back from a version that ran on separate data: offer to reattach the original. -->
+    <DataReattachPrompt />
     <WhatsNewModal
       v-if="whatsNewEntry"
       :entry="whatsNewEntry"

@@ -8907,6 +8907,8 @@
         "title": "Install {version}?",
         "red-title": "{version} is too old for your current data",
         "download-title": "Download {version}?",
+        "restart": "Navide restarts after the install.",
+        "panes": "Every running pane is interrupted.",
         "backup": "Your current data is fully backed up first and stays in use.",
         "red-kept": "Your current data is kept as is. Nothing is deleted or changed.",
         "red-blank": "{version} starts empty, without your current settings, accounts or chats.",
@@ -8929,7 +8931,8 @@
         "ok": "Reattach Original Data",
         "failed": "Couldn't reattach your data. Your current data was not changed.",
         "done": "Your original data is back.",
-        "kept": "Data from that period is kept at:"
+        "kept": "Data from that period is kept at:",
+        "close": "Close"
       }
     }
   },

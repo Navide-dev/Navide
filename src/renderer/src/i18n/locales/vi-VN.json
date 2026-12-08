@@ -8907,6 +8907,8 @@
         "title": "Cài {version}?",
         "red-title": "{version} quá cũ so với dữ liệu hiện tại",
         "download-title": "Tải xuống {version}?",
+        "restart": "Navide sẽ khởi động lại sau khi cài.",
+        "panes": "Mọi pane đang chạy sẽ bị gián đoạn.",
         "backup": "Dữ liệu hiện tại được sao lưu đầy đủ trước và vẫn tiếp tục dùng.",
         "red-kept": "Dữ liệu hiện tại được giữ nguyên. Không xóa hay sửa gì.",
         "red-blank": "{version} bắt đầu trống, không có cài đặt, tài khoản và cuộc trò chuyện hiện tại.",
@@ -8929,7 +8931,8 @@
         "ok": "Nối lại dữ liệu gốc",
         "failed": "Không nối lại được dữ liệu. Dữ liệu hiện tại không thay đổi.",
         "done": "Dữ liệu gốc đã trở lại.",
-        "kept": "Dữ liệu của giai đoạn đó nằm tại:"
+        "kept": "Dữ liệu của giai đoạn đó nằm tại:",
+        "close": "Đóng"
       }
     }
   },

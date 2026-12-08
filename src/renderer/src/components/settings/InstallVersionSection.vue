@@ -329,10 +329,20 @@ onUnmounted(() => stopProgress?.())
             <li data-testid="iv-dialog-relogin">{{ t('updater.versions.dialog.red-relogin') }}</li>
             <li>{{ t('updater.versions.dialog.red-reattach', { version: pending.version }) }}</li>
           </template>
+          <!-- Green says only what the click costs: a restart that takes every pane with it. -->
+          <template v-else-if="pending.grade === 'green'">
+            <li v-if="isManual(pending)">{{ t('updater.versions.dialog.manual') }}</li>
+            <template v-else>
+              <li data-testid="iv-dialog-restart">{{ t('updater.versions.dialog.restart') }}</li>
+              <li>{{ t('updater.versions.dialog.panes') }}</li>
+            </template>
+          </template>
           <li v-else>{{ t('updater.versions.dialog.backup') }}</li>
-          <li v-for="code in listedImpacts(pending)" :key="code" data-testid="iv-dialog-impact">{{ t(`updater.versions.dialog.impact.${code}`) }}</li>
-          <li v-if="isManual(pending)">{{ t('updater.versions.dialog.manual') }}</li>
-          <li>{{ t('updater.versions.dialog.no-auto-update') }}</li>
+          <template v-if="pending.grade !== 'green'">
+            <li v-for="code in listedImpacts(pending)" :key="code" data-testid="iv-dialog-impact">{{ t(`updater.versions.dialog.impact.${code}`) }}</li>
+            <li v-if="isManual(pending)">{{ t('updater.versions.dialog.manual') }}</li>
+            <li>{{ t('updater.versions.dialog.no-auto-update') }}</li>
+          </template>
         </ul>
         <label v-if="pending.grade === 'red'" class="iv-check">
           <input v-model="acknowledged" type="checkbox" data-testid="iv-ack" />

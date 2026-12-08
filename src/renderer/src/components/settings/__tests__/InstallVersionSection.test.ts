@@ -91,6 +91,17 @@ describe('Install another version', () => {
     expect(w.get('[data-testid="iv-row-0.2.1"]').text()).toContain('Not available on this platform')
   })
 
+  it('confirms a green version with only the restart and the interrupted panes', async () => {
+    const { bridge } = makeBridge()
+    const w = await mountSection(bridge)
+    await w.get('[data-testid="iv-install-0.2.54"]').trigger('click')
+    const items = w.findAll('[data-testid="iv-dialog"] li')
+    expect(items.map((li) => li.text())).toEqual(['Navide restarts after the install.', 'Every running pane is interrupted.'])
+    await w.get('[data-testid="iv-dialog-ok"]').trigger('click')
+    await flushPromises()
+    expect(bridge.install).toHaveBeenCalledWith({ version: '0.2.54' })
+  })
+
   it('lists a yellow version\'s impacts and installs without a risk acknowledgement', async () => {
     const { bridge } = makeBridge()
     const w = await mountSection(bridge)
