@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -18,6 +18,7 @@ import { backendDataDir } from '../backend'
 import { warnMain } from '../main-log'
 import type { FetchText } from './catalog-source'
 import type { FetchStream } from './download'
+import { macBundle, ownedByDpkg } from './install-probe'
 import { writeAndLaunchScript } from './launch'
 import {
   catalogPlatformForShape,
@@ -59,27 +60,10 @@ const fetchStream: FetchStream = async (url, signal) => {
   }
 }
 
-/** macOS: the running bundle and its signing team, read from the signature itself. */
-function macBundle(): { bundlePath: string; teamId: string } | null {
-  const marker = '.app/Contents/MacOS/'
-  const at = process.execPath.indexOf(marker)
-  if (at < 0) return null
-  const bundlePath = process.execPath.slice(0, at + 4)
-  const result = spawnSync('codesign', ['-dv', bundlePath], { encoding: 'utf-8' })
-  const team = /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(`${result.stderr ?? ''}${result.stdout ?? ''}`)
-  return team ? { bundlePath, teamId: team[1] } : null
-}
-
-/** Linux: whether dpkg owns the running executable, i.e. Navide was installed from the .deb. */
-function ownedByDpkg(file: string): boolean {
-  const result = spawnSync('dpkg-query', ['-S', file], { encoding: 'utf-8' })
-  return result.status === 0
-}
-
 export function detectInstallShape(): InstallShape {
   if (!app.isPackaged) return { type: 'none', reason: 'not-packaged' }
   if (isMac()) {
-    const bundle = macBundle()
+    const bundle = macBundle(process.execPath)
     return bundle ? { type: 'mac-bundle', ...bundle } : { type: 'none', reason: 'unsigned' }
   }
   if (isWindows()) return { type: 'nsis' }

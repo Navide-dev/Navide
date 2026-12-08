@@ -98,12 +98,13 @@ describe('Install another version', () => {
     expect(w.get('[data-testid="iv-row-0.2.1"]').text()).toContain('Not available on this platform')
   })
 
-  it('confirms a green version with the restart, the interrupted panes and no automatic updates', async () => {
+  it('confirms a green version with the backup, the restart, the interrupted panes and no automatic updates', async () => {
     const { bridge } = makeBridge()
     const w = await mountSection(bridge)
     await w.get('[data-testid="iv-install-0.2.54"]').trigger('click')
     const items = w.findAll('[data-testid="iv-dialog"] li')
     expect(items.map((li) => li.text())).toEqual([
+      'Your current data is fully backed up first and stays in use.',
       'Navide restarts after the install.',
       'Every running pane is interrupted.',
       "You'll be told when a new version is out, but it won't install by itself.",
@@ -183,6 +184,18 @@ describe('Install another version', () => {
     expect(w.get('[data-testid="iv-reattach-ok"]').attributes('disabled')).toBeDefined()
     expect(w.get('[data-testid="iv-reattach-later"]').attributes('disabled')).toBeDefined()
     expect(w.text()).not.toContain('is back')
+  })
+
+  it('only turns its buttons off when another window got there first', async () => {
+    const { bridge } = makeBridge({
+      getReattachState: vi.fn(async () => ({ available: true, promptDismissed: false, separatedVersion: '0.2.13' })),
+      reattachData: vi.fn(async () => ({ ok: false, error: 'busy' })),
+    })
+    const w = await mountSection(bridge)
+    await w.get('[data-testid="iv-reattach-ok"]').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain("Couldn't reattach")
+    expect(w.get('[data-testid="iv-reattach-ok"]').attributes('disabled')).toBeDefined()
   })
 
   it('turns its reattach buttons off when another window started one', async () => {

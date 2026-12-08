@@ -208,6 +208,8 @@ async function reattachData(): Promise<void> {
   const result = (await api?.reattachData().catch(() => null)) ?? { ok: false, keptSeparatePath: undefined }
   if (result.ok) {
     reattachKeptPath.value = result.keptSeparatePath
+  } else if ('error' in result && result.error === 'busy') {
+    // Another window already started it: Navide is about to quit, buttons stay off.
   } else {
     reattachStarted.value = false
     reattachError.value = true
@@ -408,7 +410,7 @@ onUnmounted(() => {
             <li data-testid="iv-dialog-relogin">{{ t('updater.versions.dialog.red-relogin') }}</li>
             <li>{{ t('updater.versions.dialog.red-reattach', { version: pending.version }) }}</li>
           </template>
-          <li v-else-if="pending.grade === 'yellow'">{{ t('updater.versions.dialog.backup') }}</li>
+          <li v-else>{{ t('updater.versions.dialog.backup') }}</li>
           <li v-for="code in listedImpacts(pending)" :key="code" data-testid="iv-dialog-impact">{{ t(`updater.versions.dialog.impact.${code}`) }}</li>
           <li data-testid="iv-dialog-restart">{{ t('updater.versions.dialog.restart') }}</li>
           <li>{{ t('updater.versions.dialog.panes') }}</li>
