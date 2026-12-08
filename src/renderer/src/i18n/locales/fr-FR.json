@@ -1452,6 +1452,9 @@
         "general-pipeline-limits": {
           "title": "Limites des pipelines",
           "summary": "Boucles, relances, attente entre relances et imbrication des sous-pipelines"
+        },
+        "task-routing": {
+          "summary": "Choisissez dans l’ordre la CLI, le modèle et le compte de chaque type de tâche."
         }
       },
       "no-results": "Aucun paramètre correspondant",
@@ -2612,6 +2615,10 @@
             "agents": {
               "what": "Agents permanents comme Hermes Agent et OpenClaw, par identité, avec canal, planifications, mémoire et options de lancement",
               "more": "S’ouvre aussi depuis “Réglages de l’agent…” d’un pane d’agent"
+            },
+            "taskRouting": {
+              "what": "La CLI, le modèle et le compte de chaque type de tâche, dans l’ordre, pour tous les projets ou seulement celui-ci",
+              "more": "Une étape de pipeline peut aussi choisir l’une de ces catégories dans ses réglages."
             },
             "mcp": {
               "what": "Ajouter, activer et inspecter des serveurs MCP",
@@ -13934,5 +13941,35 @@
     "on": "Activé",
     "off": "Désactivé",
     "auto": "Automatique"
+  },
+  "taskRouting": {
+    "nav": "Répartition des tâches",
+    "scope": {
+      "global": "Tous les projets",
+      "project": "Ce projet"
+    },
+    "name": "Catégorie",
+    "hint": "Résumé",
+    "hint-placeholder": "p. ex. images et vidéo",
+    "rank": "Choix {rank}",
+    "add-category": "Ajouter une catégorie",
+    "add-pick": "Ajouter un choix",
+    "customize": "Définir pour ce projet",
+    "use-global": "Utiliser le réglage de tous les projets",
+    "tag-project": "Ce projet uniquement",
+    "tag-global": "Tous les projets",
+    "move-up": "Monter",
+    "move-down": "Descendre",
+    "empty": "Aucune catégorie pour l’instant. Ajoutez-en une : chaque tâche démarre sur le premier choix disponible.",
+    "saved": "Enregistré",
+    "no-category": "Aucune",
+    "error": {
+      "invalid-name": "Donnez un nom à chaque catégorie.",
+      "duplicate-name": "Chaque catégorie doit avoir un nom différent.",
+      "invalid-hint": "Un résumé est trop long.",
+      "invalid-pick": "Un modèle ou un compte est trop long.",
+      "too-many-categories": "Trop de catégories.",
+      "generic": "Échec de l’enregistrement. Réessayez."
+    }
   }
 }

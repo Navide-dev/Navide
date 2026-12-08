@@ -1452,6 +1452,9 @@
         "general-pipeline-limits": {
           "title": "流程上限",
           "summary": "循环、重试、重试等待与子流程层数"
+        },
+        "task-routing": {
+          "summary": "设置每类工作按顺序使用哪个 CLI、模型和账号。"
         }
       },
       "no-results": "找不到相符设置",
@@ -2612,6 +2615,10 @@
             "agents": {
               "what": "常驻型 Agent（Hermes Agent、OpenClaw），按身份列出：频道、计划、记忆位置、启动标志",
               "more": "也可从 Agent 分格的“Agent 设置…”打开"
+            },
+            "taskRouting": {
+              "what": "每类工作按顺序使用哪个 CLI、模型和账号，可用于所有项目或只限这个项目",
+              "more": "Pipeline 步骤也可以在设置里选一个类别"
             },
             "mcp": {
               "what": "MCP server 的添加、激活与查看",
@@ -13934,5 +13941,35 @@
     "on": "开",
     "off": "关",
     "auto": "自动"
+  },
+  "taskRouting": {
+    "nav": "任务分配",
+    "scope": {
+      "global": "所有项目",
+      "project": "这个项目"
+    },
+    "name": "类别",
+    "hint": "说明",
+    "hint-placeholder": "例如：看图、视频",
+    "rank": "第 {rank} 顺位",
+    "add-category": "新增类别",
+    "add-pick": "新增人选",
+    "customize": "为这个项目单独设置",
+    "use-global": "改用所有项目的设置",
+    "tag-project": "本项目专用",
+    "tag-global": "所有项目",
+    "move-up": "上移",
+    "move-down": "下移",
+    "empty": "还没有类别。新增一个类别后，开窗格时会按顺序选第一个可用的。",
+    "saved": "已保存",
+    "no-category": "不指定",
+    "error": {
+      "invalid-name": "每个类别都要有名称。",
+      "duplicate-name": "类别名称不能重复。",
+      "invalid-hint": "说明太长。",
+      "invalid-pick": "模型或账号太长。",
+      "too-many-categories": "类别太多。",
+      "generic": "保存失败，请重试。"
+    }
   }
 }

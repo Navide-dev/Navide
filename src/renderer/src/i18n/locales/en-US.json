@@ -1452,6 +1452,9 @@
         "general-pipeline-limits": {
           "title": "Pipeline limits",
           "summary": "Loops, retries, retry wait and sub-pipeline nesting"
+        },
+        "task-routing": {
+          "summary": "Choose which CLI, model and account each kind of task opens on, in order."
         }
       },
       "no-results": "No matching settings",
@@ -2612,6 +2615,10 @@
             "agents": {
               "what": "Long-lived agents such as Hermes Agent and OpenClaw, by identity: channel, schedules, memory location, launch flags",
               "more": "Opened from an agent pane’s “Agent settings…” too"
+            },
+            "taskRouting": {
+              "what": "Which CLI, model and account each kind of task opens on, in order, for all projects or just this one",
+              "more": "A pipeline step can pick one of these categories in its settings."
             },
             "mcp": {
               "what": "Adding, enabling and inspecting MCP servers",
@@ -13934,5 +13941,35 @@
     "on": "On",
     "off": "Off",
     "auto": "Auto"
+  },
+  "taskRouting": {
+    "nav": "Task assignment",
+    "scope": {
+      "global": "All projects",
+      "project": "This project"
+    },
+    "name": "Category",
+    "hint": "Description",
+    "hint-placeholder": "e.g. images and video",
+    "rank": "Choice {rank}",
+    "add-category": "Add category",
+    "add-pick": "Add choice",
+    "customize": "Set for this project",
+    "use-global": "Use the all-projects setting",
+    "tag-project": "This project only",
+    "tag-global": "All projects",
+    "move-up": "Move up",
+    "move-down": "Move down",
+    "empty": "No categories yet. Add one, and new panes open on the first choice that works, in order.",
+    "saved": "Saved",
+    "no-category": "None",
+    "error": {
+      "invalid-name": "Give every category a name.",
+      "duplicate-name": "Each category needs a different name.",
+      "invalid-hint": "A description is too long.",
+      "invalid-pick": "A model or account is too long.",
+      "too-many-categories": "Too many categories.",
+      "generic": "Couldn't save. Try again."
+    }
   }
 }

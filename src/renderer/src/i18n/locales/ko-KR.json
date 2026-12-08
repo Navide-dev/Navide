@@ -1452,6 +1452,9 @@
         "general-pipeline-limits": {
           "title": "파이프라인 한도",
           "summary": "루프, 재시도, 재시도 대기, 하위 파이프라인 깊이"
+        },
+        "task-routing": {
+          "summary": "작업 종류마다 사용할 CLI, 모델, 계정을 순서대로 정합니다."
         }
       },
       "no-results": "일치하는 설정이 없어요",
@@ -2612,6 +2615,10 @@
             "agents": {
               "what": "Hermes Agent, OpenClaw 같은 상주형 Agent를 신원별로 표시: 채널, 일정, 메모리 위치, 실행 플래그",
               "more": "Agent pane의 Agent 설정…에서도 열 수 있어요"
+            },
+            "taskRouting": {
+              "what": "작업 종류마다 순서대로 사용할 CLI, 모델, 계정. 모든 프로젝트 또는 이 프로젝트에만 적용",
+              "more": "Pipeline 단계도 설정에서 범주를 고를 수 있습니다"
             },
             "mcp": {
               "what": "MCP 서버 추가, 사용, 확인",
@@ -13934,5 +13941,35 @@
     "on": "켜짐",
     "off": "꺼짐",
     "auto": "자동"
+  },
+  "taskRouting": {
+    "nav": "작업 배정",
+    "scope": {
+      "global": "모든 프로젝트",
+      "project": "이 프로젝트"
+    },
+    "name": "범주",
+    "hint": "설명",
+    "hint-placeholder": "예: 이미지, 동영상",
+    "rank": "{rank}순위",
+    "add-category": "범주 추가",
+    "add-pick": "후보 추가",
+    "customize": "이 프로젝트에 따로 설정",
+    "use-global": "모든 프로젝트 설정 사용",
+    "tag-project": "이 프로젝트 전용",
+    "tag-global": "모든 프로젝트",
+    "move-up": "위로",
+    "move-down": "아래로",
+    "empty": "아직 범주가 없습니다. 범주를 추가하면 작업은 사용 가능한 첫 번째 후보로 시작합니다.",
+    "saved": "저장됨",
+    "no-category": "없음",
+    "error": {
+      "invalid-name": "모든 범주에 이름을 입력하세요.",
+      "duplicate-name": "범주 이름이 중복됩니다.",
+      "invalid-hint": "설명이 너무 깁니다.",
+      "invalid-pick": "모델 또는 계정이 너무 깁니다.",
+      "too-many-categories": "범주가 너무 많습니다.",
+      "generic": "저장하지 못했습니다. 다시 시도하세요."
+    }
   }
 }

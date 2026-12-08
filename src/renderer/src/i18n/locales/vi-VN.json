@@ -1452,6 +1452,9 @@
         "general-pipeline-limits": {
           "title": "Giới hạn pipeline",
           "summary": "Vòng lặp, thử lại, thời gian chờ và độ lồng pipeline con"
+        },
+        "task-routing": {
+          "summary": "Chọn theo thứ tự CLI, mô hình và tài khoản cho từng loại tác vụ."
         }
       },
       "no-results": "Không có cài đặt phù hợp",
@@ -2612,6 +2615,10 @@
             "agents": {
               "what": "Agent chạy lâu dài như Hermes Agent và OpenClaw, theo danh tính: kênh, lịch, vị trí bộ nhớ, cờ khởi chạy",
               "more": "Cũng mở được từ “Cài đặt agent…” của pane agent"
+            },
+            "taskRouting": {
+              "what": "CLI, mô hình và tài khoản cho từng loại tác vụ theo thứ tự, áp dụng cho tất cả dự án hoặc chỉ dự án này",
+              "more": "Một bước pipeline cũng có thể chọn một danh mục trong cài đặt của nó."
             },
             "mcp": {
               "what": "Thêm, bật và kiểm tra máy chủ MCP",
@@ -13934,5 +13941,35 @@
     "on": "Bật",
     "off": "Tắt",
     "auto": "Tự động"
+  },
+  "taskRouting": {
+    "nav": "Phân công tác vụ",
+    "scope": {
+      "global": "Tất cả dự án",
+      "project": "Dự án này"
+    },
+    "name": "Danh mục",
+    "hint": "Mô tả",
+    "hint-placeholder": "ví dụ: hình ảnh và video",
+    "rank": "Lựa chọn {rank}",
+    "add-category": "Thêm danh mục",
+    "add-pick": "Thêm lựa chọn",
+    "customize": "Đặt riêng cho dự án này",
+    "use-global": "Dùng cài đặt của tất cả dự án",
+    "tag-project": "Chỉ dự án này",
+    "tag-global": "Tất cả dự án",
+    "move-up": "Lên",
+    "move-down": "Xuống",
+    "empty": "Chưa có danh mục. Thêm một danh mục, mỗi tác vụ sẽ bắt đầu bằng lựa chọn đầu tiên dùng được.",
+    "saved": "Đã lưu",
+    "no-category": "Không",
+    "error": {
+      "invalid-name": "Hãy đặt tên cho mỗi danh mục.",
+      "duplicate-name": "Mỗi danh mục cần một tên khác nhau.",
+      "invalid-hint": "Mô tả quá dài.",
+      "invalid-pick": "Mô hình hoặc tài khoản quá dài.",
+      "too-many-categories": "Quá nhiều danh mục.",
+      "generic": "Không lưu được. Hãy thử lại."
+    }
   }
 }

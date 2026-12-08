@@ -8,6 +8,7 @@
 // cheap and the history holds "edit prompt", not one entry per keystroke.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { CLI_AGENT_SPECS, supportsEffort, supportsModel } from '@navide/plugin-shell'
 import type { useBackend } from '../../composables/useBackend'
 import type { Role } from '../../composables/useRoles'
 import type { Stage, StageSlot } from '../../data/stages'
@@ -98,6 +99,41 @@ function editSlot(field: keyof StageSlot, value: unknown, label: string): void {
   if (field === 'label') ops[0] = { op: 'update_node', id: node.id, label: String(value), slot: { label: String(value) } }
   emit('edit', label, ops)
 }
+/** Category, model and effort: '' clears the field (slotRouting drops it). */
+function editRouting(field: 'category' | 'model' | 'effort', value: string): void {
+  const node = n.value
+  if (!node?.slot || props.locked) return
+  const next = value.trim()
+  if ((node.slot[field] ?? '') === next) return
+  const label = t(field === 'category' ? 'taskRouting.name' : field === 'model' ? 'spawn.model.label' : 'spawn.model.effort-label')
+  emit('edit', t('pipelineEditor.history.edit-field', { field: label }), [
+    { op: 'update_node', id: node.id, slot: { [field]: next } as Partial<StageSlot> },
+  ])
+}
+const slotSpec = computed(() => CLI_AGENT_SPECS.find((s) => s.agentKey === n.value?.slot?.agentKey))
+const slotEfforts = computed<readonly string[]>(() => {
+  const known = slotSpec.value?.knownEfforts ?? []
+  const set = n.value?.slot?.effort
+  return set && !known.includes(set) ? [...known, set] : known
+})
+
+/** The task categories this workspace's panes can be opened for. */
+const categoryNames = ref<string[]>([])
+async function loadCategories(): Promise<void> {
+  try {
+    const resp = await props.backend.send<{ categories?: Array<{ name: string }> }>('task_routing.get', { workspace_path: props.workspacePath })
+    categoryNames.value = (resp?.payload?.categories ?? []).map((c) => c.name)
+  } catch {
+    // Keep the last list.
+  }
+}
+watch(() => n.value?.kind === 'slot', (isSlot) => { if (isSlot) void loadCategories() }, { immediate: true })
+/** The step's category stays listed even when no table has it any more. */
+const categoryOptions = computed(() => {
+  const set = n.value?.slot?.category
+  return set && !categoryNames.value.includes(set) ? [...categoryNames.value, set] : categoryNames.value
+})
+
 function editParam(name: string, value: ParamValue): void {
   const node = n.value
   if (!node?.slot || props.locked) return
@@ -513,6 +549,29 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
             <select :value="n.slot.roleKey" :disabled="locked" @change="editSlot('roleKey', valueOf($event), t('pipelineEditor.history.edit-role'))">
               <option value="">{{ t('label.unassigned') }}</option>
               <option v-for="r in roles" :key="r.key" :value="r.key">{{ r.label }}</option>
+            </select>
+          </label>
+        </div>
+        <label class="pi-field">
+          <span class="pi-label">{{ t('taskRouting.name') }}</span>
+          <select data-field="slot-category" :value="n.slot.category ?? ''" :disabled="locked" @change="editRouting('category', valueOf($event))">
+            <option value="">{{ t('taskRouting.no-category') }}</option>
+            <option v-for="c in categoryOptions" :key="c" :value="c">{{ c }}</option>
+          </select>
+        </label>
+        <div class="pi-grid">
+          <label class="pi-field">
+            <span class="pi-label">{{ t('spawn.model.label') }}</span>
+            <input
+              data-field="slot-model" :value="n.slot.model ?? ''" type="text" spellcheck="false" :placeholder="t('spawn.model.placeholder')"
+              :disabled="locked || (!supportsModel(slotSpec) && !n.slot.model)" @change="editRouting('model', valueOf($event))"
+            />
+          </label>
+          <label class="pi-field">
+            <span class="pi-label">{{ t('spawn.model.effort-label') }}</span>
+            <select data-field="slot-effort" :value="n.slot.effort ?? ''" :disabled="locked || (!supportsEffort(slotSpec) && !n.slot.effort)" @change="editRouting('effort', valueOf($event))">
+              <option value="">{{ t('spawn.model.effort-default') }}</option>
+              <option v-for="e in slotEfforts" :key="e" :value="e">{{ e }}</option>
             </select>
           </label>
         </div>

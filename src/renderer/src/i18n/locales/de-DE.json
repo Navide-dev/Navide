@@ -1452,6 +1452,9 @@
         "general-pipeline-limits": {
           "title": "Pipeline-Grenzen",
           "summary": "Schleifen, Wiederholungen, Wartezeit und Verschachtelung von Unter-Pipelines"
+        },
+        "task-routing": {
+          "summary": "Lege der Reihe nach fest, mit welcher CLI, welchem Modell und Konto jede Art von Aufgabe startet."
         }
       },
       "no-results": "Keine passenden Einstellungen",
@@ -2612,6 +2615,10 @@
             "agents": {
               "what": "Dauerhaft laufende Agenten wie Hermes Agent und OpenClaw, nach Identität: Kanal, Zeitpläne, Speicherort, Startflags",
               "more": "Auch über „Agent-Einstellungen…“ eines Agentenbereichs erreichbar"
+            },
+            "taskRouting": {
+              "what": "Mit welcher CLI, welchem Modell und Konto jede Art von Aufgabe der Reihe nach startet, für alle Projekte oder nur dieses",
+              "more": "Auch ein Pipeline-Schritt kann in seinen Einstellungen eine dieser Kategorien wählen."
             },
             "mcp": {
               "what": "MCP-Server hinzufügen, aktivieren und prüfen",
@@ -13934,5 +13941,35 @@
     "on": "An",
     "off": "Aus",
     "auto": "Automatisch"
+  },
+  "taskRouting": {
+    "nav": "Aufgabenverteilung",
+    "scope": {
+      "global": "Alle Projekte",
+      "project": "Dieses Projekt"
+    },
+    "name": "Kategorie",
+    "hint": "Beschreibung",
+    "hint-placeholder": "z. B. Bilder und Videos",
+    "rank": "{rank}. Wahl",
+    "add-category": "Kategorie hinzufügen",
+    "add-pick": "Wahl hinzufügen",
+    "customize": "Für dieses Projekt festlegen",
+    "use-global": "Einstellung aller Projekte verwenden",
+    "tag-project": "Nur dieses Projekt",
+    "tag-global": "Alle Projekte",
+    "move-up": "Nach oben",
+    "move-down": "Nach unten",
+    "empty": "Noch keine Kategorien. Füge eine hinzu, dann startet jede Aufgabe mit der ersten nutzbaren Wahl.",
+    "saved": "Gespeichert",
+    "no-category": "Keine",
+    "error": {
+      "invalid-name": "Gib jeder Kategorie einen Namen.",
+      "duplicate-name": "Jede Kategorie braucht einen anderen Namen.",
+      "invalid-hint": "Eine Beschreibung ist zu lang.",
+      "invalid-pick": "Ein Modell oder Konto ist zu lang.",
+      "too-many-categories": "Zu viele Kategorien.",
+      "generic": "Speichern fehlgeschlagen. Versuche es erneut."
+    }
   }
 }
