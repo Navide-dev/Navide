@@ -81,7 +81,14 @@ const LOGIN_MAX_FILE_BYTES = 1024 * 1024
 
 const SQLITE_RE = /\.(db|sqlite|sqlite3)$/i
 const SIDECAR_RE = /-(journal|wal|shm)$/i
-const TOP_LEVEL_FILE_RE = /\.(json|db|sqlite|sqlite3)$/i
+const TOP_LEVEL_FILE_RE = /\.json$/i
+/**
+ * The databases Navide itself keeps at the top of the data dir. Named, not
+ * matched by extension: on macOS and Windows userData is the same dir, and
+ * Chromium's own databases beside these (declarative_performance_observer.db)
+ * are held under an exclusive lock by the running App on Windows.
+ */
+const TOP_LEVEL_DATABASES = new Set(['navide.db', 'claude-quota-history.sqlite3'])
 
 export interface BackupEntry {
   src: string
@@ -168,7 +175,7 @@ function planDataDir(dir: string, prefix: string, out: BackupEntry[]): void {
       continue
     }
     if (st.isFile()) {
-      const wanted = TOP_LEVEL_FILE_RE.test(name) || name.startsWith('.navide-')
+      const wanted = TOP_LEVEL_FILE_RE.test(name) || TOP_LEVEL_DATABASES.has(name) || name.startsWith('.navide-')
       if (!wanted || SIDECAR_RE.test(name)) continue
       out.push({ src, rel: `${prefix}/${name}`, sqlite: SQLITE_RE.test(name), bytes: st.size })
     } else if (st.isDirectory() && DATA_DIRS.includes(name)) {
@@ -315,11 +322,25 @@ export async function createVersionSwitchBackup(options: CreateBackupOptions): P
     return { ok: true, dir: finalDir, bytes: plan.bytes, files: plan.entries.length }
   } catch (error) {
     rmSync(partial, { recursive: true, force: true })
-    const message = error instanceof Error ? error.message : String(error)
+    const message = current ? `${current.src}: ${describeError(error)}` : describeError(error)
     const project = current?.rel.match(/^projects\/(\d+)\//)
     const workspace = project ? sources.workspaceDirs[Number(project[1])] : undefined
     return workspace ? { ok: false, code: 'failed', message, workspace } : { ok: false, code: 'failed', message }
   }
+}
+
+/**
+ * node:sqlite can lose SQLite's own code from the message ("not an error"
+ * for a backup stopped by a locked source); it is still on the error.
+ */
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  const e = error as Error & { code?: unknown; errcode?: unknown; errstr?: unknown }
+  const details: string[] = []
+  if (typeof e.code === 'string') details.push(e.code)
+  if (typeof e.errcode === 'number') details.push(`errcode ${e.errcode}`)
+  if (typeof e.errstr === 'string' && e.errstr !== e.message) details.push(e.errstr)
+  return details.length > 0 ? `${e.message} (${details.join(', ')})` : e.message
 }
 
 function manifestCreatedAt(dir: string): number | null {
