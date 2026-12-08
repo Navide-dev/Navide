@@ -7995,6 +7995,8 @@
         "error": {
           "subscription-token": "Đây là token gói đăng ký, không phải khóa API. Hãy tạo khóa API trong bảng điều khiển của nhà cung cấp.",
           "wrong-vendor": "Khóa này thuộc về nhà cung cấp khác.",
+          "classic-token": "Copilot không nhận token cổ điển. Hãy tạo token chi tiết có quyền Copilot Requests.",
+          "not-gemini-key": "Hãy dán khóa API Gemini. Khóa bắt đầu bằng AIza.",
           "invalid-secret": "Đây có vẻ không phải là khóa API.",
           "invalid-name": "Nhập tên tối đa 60 ký tự.",
           "invalid-reminder": "Nhập số tiền ghi chú ngân sách hằng tháng lớn hơn 0.",

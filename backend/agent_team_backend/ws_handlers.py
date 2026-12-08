@@ -10304,6 +10304,7 @@ async def _terminal_create_impl(
         # Navide's own MCP endpoint first — it is core, not a plugin, and a
         # pane that misses it loses every navide tool. env is mutated in place
         # for the CLIs that take their wiring through a variable.
+        from . import api_key_accounts
         from .mcp_server import wiring as mcp_server_wiring
 
         payload["command"] = await asyncio.to_thread(
@@ -10315,6 +10316,7 @@ async def _terminal_create_impl(
             env,
             str(payload.get("cwd") or ""),
             warnings=wiring_warnings,
+            api_key_pane=bool(metadata.get(api_key_accounts.PANE_KEY_METADATA_KEY)),
         )
         payload["command"] = await asyncio.to_thread(
             app.plugin_wiring.apply_spawn_wiring,

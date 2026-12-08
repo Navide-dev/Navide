@@ -7995,6 +7995,8 @@
         "error": {
           "subscription-token": "Das ist ein Abonnement-Token, kein API-Schlüssel. Erstellen Sie einen API-Schlüssel in der Konsole des Anbieters.",
           "wrong-vendor": "Dieser Schlüssel gehört zu einem anderen Anbieter.",
+          "classic-token": "Copilot akzeptiert keine klassischen Tokens. Erstelle ein detailliertes Token mit der Berechtigung „Copilot Requests“.",
+          "not-gemini-key": "Füge einen Gemini-API-Schlüssel ein. Er beginnt mit AIza.",
           "invalid-secret": "Das sieht nicht nach einem API-Schlüssel aus.",
           "invalid-name": "Geben Sie einen Namen mit höchstens 60 Zeichen ein.",
           "invalid-reminder": "Geben Sie für die monatliche Budgetnotiz einen Betrag über null ein.",

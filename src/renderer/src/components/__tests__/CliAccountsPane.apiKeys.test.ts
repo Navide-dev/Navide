@@ -114,8 +114,15 @@ describe('AddAccountPanel', () => {
   })
 
   it('says so when a CLI has no API key support', () => {
-    expect(mountAdd(fakeCalls(), 'kimi').get('[data-way="api-key"]').attributes('disabled')).toBeDefined()
+    expect(mountAdd(fakeCalls(), 'devin').get('[data-way="api-key"]').attributes('disabled')).toBeDefined()
   })
+
+  it.each(['antigravity', 'copilot', 'cursor', 'droid', 'grok', 'kilo', 'kimi', 'muse'])(
+    'offers API keys for %s',
+    (agentKey) => {
+      expect(mountAdd(fakeCalls(), agentKey).get('[data-way="api-key"]').attributes('disabled')).toBeUndefined()
+    },
+  )
 
   it('offers Claude API keys on Windows too', () => {
     platform.windows = true

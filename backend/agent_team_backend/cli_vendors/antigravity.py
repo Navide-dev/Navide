@@ -32,6 +32,7 @@ import sys
 import time
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     PlatformInstall,
     AccountSwitchSpec,
@@ -957,6 +958,14 @@ SPEC = VendorSpec(
     live_file=ANTIGRAVITY_TOKEN_FILE_REL,
     slot_file="credential.json",
     identity_from_secret=identity_from_secret,
+    # The CLI reads GEMINI_API_KEY only with "modelProvider": "gemini" in
+    # antigravity-cli/settings.json, so a key pane gets its own copy of it.
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars=("GEMINI_API_KEY",),
+        shim_settings_file=("antigravity-cli", "settings.json"),
+        shim_settings=(("modelProvider", "gemini"),),
+    ),
     account_switch=AccountSwitchSpec(
         auth_scope="antigravity",
         method="restart",
