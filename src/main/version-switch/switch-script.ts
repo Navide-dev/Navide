@@ -52,8 +52,12 @@ export function shQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`
 }
 
+/**
+ * PowerShell reads the typographic quotes U+2018–U+201B as single quotes too,
+ * so each of them is doubled like the ASCII one.
+ */
 export function psQuote(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`
+  return `'${value.replace(/['\u2018\u2019\u201A\u201B]/g, (q) => q + q)}'`
 }
 
 function moveFailure(job: ScriptJob): VersionInstallFailure {
@@ -65,6 +69,8 @@ function shInstall(step: InstallStep): string {
     case 'command':
       return step.argv.map(shQuote).join(' ')
     case 'mac-zip':
+      // Embedded in a code requirement string, so only a real team id passes.
+      if (!/^[A-Z0-9]{10}$/.test(step.teamId)) throw new Error('invalid team id')
       return [
         `install_mac ${shQuote(step.zip)} ${shQuote(step.bundlePath)} ${shQuote(step.teamId)}`,
       ].join('\n')
@@ -79,8 +85,8 @@ install_mac() {
   if ! ditto -x -k "$1" "$work"; then rm -rf "$work"; return 11; fi
   app=$(find "$work" -maxdepth 1 -name '*.app' | head -n 1)
   if [ -z "$app" ]; then rm -rf "$work"; return 12; fi
-  if ! codesign --verify --deep --strict "$app" >/dev/null 2>&1; then rm -rf "$work"; return 13; fi
-  if ! codesign -dv "$app" 2>&1 | grep -qx "TeamIdentifier=$3"; then rm -rf "$work"; return 14; fi
+  if ! codesign --verify --deep --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$3\"" "$app" >/dev/null 2>&1; then rm -rf "$work"; return 13; fi
+  if ! spctl --assess --type execute "$app" >/dev/null 2>&1; then rm -rf "$work"; return 14; fi
   old="$2.previous-$$"
   if ! mv -- "$2" "$old"; then rm -rf "$work"; return 15; fi
   if ! mv -- "$app" "$2"; then mv -- "$old" "$2"; rm -rf "$work"; return 16; fi

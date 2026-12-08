@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { planSeparation, type SeparationTargets } from './separate-data'
-import { buildPs1Script, buildShScript, parseScriptOutcome, type ScriptJob } from './switch-script'
+import { buildPs1Script, buildShScript, parseScriptOutcome, psQuote, shQuote, type ScriptJob } from './switch-script'
 
 // The post-quit script is run for real against temp dirs: /bin/sh on macOS
 // and Linux, Windows PowerShell on Windows. Nothing outside the temp dir.
@@ -19,7 +19,7 @@ function put(path: string, content = 'x'): void {
 
 function targets(): SeparationTargets {
   // Quotes, spaces, $ and backticks: the script must treat paths as data.
-  const dataDir = join(root, "app data", "Agent-Team it's $HOME `x`")
+  const dataDir = join(root, "app data 使用者", "Agent-Team it's \u2019 $HOME `x`")
   const cliProfilesDir = join(root, 'home', '.navide', 'cli-profiles')
   const workspace = join(root, 'projects', 'alpha')
   put(join(dataDir, 'navide.db'), 'main-db')
@@ -101,6 +101,22 @@ beforeEach(() => {
 afterEach(() => {
   for (const child of children.splice(0)) if (child.exitCode === null) child.kill()
   rmSync(root, { recursive: true, force: true })
+})
+
+describe('quoting', () => {
+  it('doubles every quote PowerShell reads as a single quote', () => {
+    expect(psQuote("a'b\u2018c\u2019d\u201Ae\u201Bf")).toBe("'a''b\u2018\u2018c\u2019\u2019d\u201A\u201Ae\u201B\u201Bf'")
+  })
+
+  it('closes and reopens the sh quote around a single quote', () => {
+    expect(shQuote("it's")).toBe(`'it'\\''s'`)
+  })
+
+  it('refuses a team id that is not one', () => {
+    expect(() =>
+      buildShScript(job({ install: { type: 'mac-zip', zip: '/z', bundlePath: '/b', teamId: 'X" or true' } })),
+    ).toThrow(/team id/)
+  })
 })
 
 describe('post-quit switch script', { timeout: 30_000 }, () => {
