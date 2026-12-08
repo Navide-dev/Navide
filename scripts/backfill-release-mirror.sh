@@ -15,7 +15,9 @@
 # Dry run by default: lists every file and the total size, downloads nothing
 # and uploads nothing. --execute does the copy, one release at a time in a
 # temporary folder that is deleted after each release, and skips a release
-# whose files the mirror already serves. AWS credentials come from the
+# whose SHA256SUMS the mirror already serves. SHA256SUMS is uploaded last,
+# after every file has been read back, so it marks a finished release: a run
+# that failed halfway leaves none, and the next run redoes that release. AWS credentials come from the
 # caller's environment (the mirror's own role); this script never reads them.
 #
 # Usage: scripts/backfill-release-mirror.sh [--from v0.1.40] [--to v0.2.1] [--execute]
@@ -84,7 +86,7 @@ for tag in "${tags[@]}"; do
 
   [ "${execute}" = true ] || continue
 
-  if curl -fsI "${SITE}/${tag}/latest-mac.yml" >/dev/null 2>&1; then
+  if curl -fsI "${SITE}/${tag}/SHA256SUMS" >/dev/null 2>&1; then
     echo "  ${tag}: already on the mirror, skipped"
     continue
   fi
@@ -101,28 +103,37 @@ for tag in "${tags[@]}"; do
   # Every installer the updater manifest names must match its sha512.
   manifest="${work}/files/latest-mac.yml"
   [ -f "${manifest}" ] || { echo "${tag}: latest-mac.yml missing; stopped" >&2; exit 1; }
+  verified=0
   while read -r url sha; do
     actual="$(openssl dgst -sha512 -binary "${work}/files/${url}" | base64 | tr -d '\n')"
     if [ "${actual}" != "${sha}" ]; then
       echo "${tag}: ${url} does not match its sha512 in latest-mac.yml; stopped" >&2
       exit 1
     fi
+    verified=$((verified + 1))
   done < <(awk '/^  - url: /{u=$3} /^    sha512: /{if (u) print u, $2; u=""}' "${manifest}")
+  # A manifest this cannot read would otherwise verify nothing and pass.
+  if [ "${verified}" -eq 0 ]; then
+    echo "${tag}: no installer in latest-mac.yml could be verified; stopped" >&2
+    exit 1
+  fi
 
   (cd "${work}/files" && shasum -a 256 -- * > "../SHA256SUMS")
-  aws s3 sync "${work}/files" "s3://${BUCKET}/releases/${tag}/" \
-    --exclude '*' --include '*.yml' --content-type 'application/x-yaml' --no-progress
+  # Installers first, then the manifest, then (after the read-back) the
+  # SHA256SUMS completion mark.
   aws s3 sync "${work}/files" "s3://${BUCKET}/releases/${tag}/" \
     --exclude '*.yml' --content-type 'application/octet-stream' --no-progress
-  aws s3 cp "${work}/SHA256SUMS" "s3://${BUCKET}/releases/${tag}/SHA256SUMS" \
-    --content-type 'text/plain' --no-progress
+  aws s3 sync "${work}/files" "s3://${BUCKET}/releases/${tag}/" \
+    --exclude '*' --include '*.yml' --content-type 'application/x-yaml' --no-progress
 
-  # Read back what the mirror serves before moving on.
+  # Read back what the mirror serves before marking the release done.
   mkdir -p "${work}/check"
   while read -r _ name; do
     curl -fsSL --retry 3 -o "${work}/check/${name}" "${SITE}/${tag}/${name}"
   done < "${work}/SHA256SUMS"
   (cd "${work}/check" && shasum -a 256 -c "../SHA256SUMS")
+  aws s3 cp "${work}/SHA256SUMS" "s3://${BUCKET}/releases/${tag}/SHA256SUMS" \
+    --content-type 'text/plain' --no-progress
 
   rm -rf "${work}"
   trap - EXIT
