@@ -5026,8 +5026,6 @@ watch(activeTab, (tab) => {
             </div>
           </SettingsCard>
 
-          <InstallVersionSection v-if="activeTab === 'updates'" />
-
           <!-- One group per stage of the rail above: every setting sits under
                the step of the update it actually governs, instead of nine
                switches in one undifferentiated list. -->
@@ -5164,6 +5162,8 @@ watch(activeTab, (tab) => {
               </SettingRow>
             </SettingsCard>
           </SettingsSection>
+
+          <InstallVersionSection v-if="activeTab === 'updates'" />
         </div>
 
         <!-- ══ APPEARANCE TAB ══ -->
