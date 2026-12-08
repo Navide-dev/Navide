@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { DataReattachState, VersionInstallFailure } from './releaseCatalog'
 import {
   RELEASE_CATALOG_SCHEMA_VERSION,
   catalogPlatformFor,
@@ -128,5 +129,18 @@ describe('catalogPlatformFor', () => {
     expect(catalogPlatformFor('win32', 'arm64')).toBe('win-arm64')
     expect(catalogPlatformFor('linux', 'x64')).toBe('linux-appimage')
     expect(catalogPlatformFor('linux', 'arm64')).toBeNull()
+  })
+})
+
+describe('DataReattachState', () => {
+  it('can carry the last failed switch for the settings page', () => {
+    const state: DataReattachState = {
+      available: true,
+      separatedVersion: '0.2.13',
+      lastSwitchFailure: { version: '0.2.13', failure: 'separate-data-failed', at: '2026-12-08T02:00:00Z' },
+    }
+    expect(state.lastSwitchFailure?.failure).toBe('separate-data-failed')
+    expectTypeOf<NonNullable<DataReattachState['lastSwitchFailure']>['failure']>().toEqualTypeOf<VersionInstallFailure>()
+    expectTypeOf<'install-failed'>().toMatchTypeOf<VersionInstallFailure>()
   })
 })

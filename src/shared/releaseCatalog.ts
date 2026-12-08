@@ -375,6 +375,19 @@ export interface DataReattachState {
   separatedVersion?: string
   /** ISO 8601 time the original data was moved aside. */
   separatedAt?: string
+  /**
+   * The last switch to a version that failed after the App had started
+   * changing things (moving data aside or installing), kept by main so the
+   * settings page can show why on the next launch.
+   */
+  lastSwitchFailure?: SwitchFailureRecord
+}
+
+export interface SwitchFailureRecord {
+  version: string
+  failure: VersionInstallFailure
+  /** ISO 8601 time of the failure. */
+  at: string
 }
 
 export interface DataReattachResult {
