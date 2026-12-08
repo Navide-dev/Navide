@@ -8837,7 +8837,114 @@
     "download-now": "下载更新",
     "later": "稍后再说",
     "restart-confirm-title": "重新启动以安装更新？",
-    "restart-confirm-body": "Navide v{version} 已下载完成。App 会关闭并重新打开以完成安装。要现在重新启动吗？"
+    "restart-confirm-body": "Navide v{version} 已下载完成。App 会关闭并重新打开以完成安装。要现在重新启动吗？",
+    "versions": {
+      "title": "安装其他版本",
+      "loading": "正在获取版本列表…",
+      "list-failed": "无法获取版本列表。",
+      "retry": "重试",
+      "cached": "当前无法联网，显示上次获取的列表。",
+      "col": {
+        "version": "版本",
+        "date": "发布日期",
+        "compat": "兼容性",
+        "action": "操作"
+      },
+      "current": "使用中",
+      "preview": "预览版",
+      "install": "安装",
+      "download": "下载",
+      "not-on-platform": "此平台没有这个版本",
+      "grade": {
+        "green": "可直接使用",
+        "yellow": "部分功能可能受影响",
+        "red": "较旧，会使用另一份数据",
+        "red-manual": "较旧，需自行安装"
+      },
+      "impact": {
+        "relogin-claude": "需要重新登录 Claude",
+        "finished-schedules-may-rerun": "已结束的计划任务可能再次执行"
+      },
+      "show-all": "显示全部 {count} 个版本",
+      "show-recent": "只显示最近 {count} 个版本",
+      "backup-note": "切换版本前会先完整备份当前数据，备份保留 30 天。",
+      "backup-synced": "数据或备份位于会同步到云端的文件夹，备份也会一起同步上去。",
+      "open-backups": "打开备份文件夹",
+      "open-backups-failed": "无法打开备份文件夹。",
+      "cancel": "取消",
+      "still-usable": "当前版本没有变动，可以照常使用。",
+      "last-failure": "切换到 {version} 没有完成，原来的版本和数据都没有变动。",
+      "last-failure-aside": "切换到 {version} 没有完成，部分原来的数据还放在另一个位置；可以点“接回原来的数据”接回。",
+      "last-failure-reattach": "接回原来的数据没有完成，数据还放在另一个位置，请再试一次。",
+      "phase": {
+        "backing-up": "正在备份当前数据…",
+        "downloading": "正在下载 {version}… {percent}%",
+        "verifying": "正在校验文件…",
+        "separating-data": "正在准备另一份数据…",
+        "installing": "正在安装 {version}…",
+        "restarting": "即将重新启动…",
+        "revealed": "{version} 已下载，文件校验无误。",
+        "cancelled": "已取消，当前版本没有变动。",
+        "cancelling": "正在取消…"
+      },
+      "failure": {
+        "busy": "已有一个版本正在安装。",
+        "update-pending": "更新已下载，正等待退出时安装。请先重新启动 Navide 完成更新，或关闭“{setting}”，再来切换版本。",
+        "unknown-version": "找不到这个版本。",
+        "no-installer-for-platform": "此平台没有这个版本。",
+        "not-acknowledged": "请先勾选确认。",
+        "insufficient-space": "磁盘空间不足，未安装。",
+        "backup-failed": "无法备份当前数据，未安装。",
+        "project-database-busy": "无法备份项目“{project}”的数据。请先在 Navide 中打开这个项目一次，再回来切换版本。",
+        "download-failed": "下载失败，请检查网络连接后重试。",
+        "checksum-mismatch": "下载的文件与官方文件不符，未安装。",
+        "separate-data-failed": "无法准备另一份数据，未安装。",
+        "install-failed": "安装失败。"
+      },
+      "manual": {
+        "title": "手动安装 {version}",
+        "saved": "已保存到：",
+        "quit": "退出 Navide。",
+        "deb-run": "在终端中进入下载文件夹，执行：",
+        "reopen": "重新打开 Navide。",
+        "mac-replace": "解压文件，把 Navide 拖到“应用程序”文件夹并替换原有的。",
+        "dmg": "打开 dmg，把 Navide 拖到“应用程序”文件夹并替换原有的。",
+        "mac-open": "打开 Navide；如果被 macOS 拦截，到“系统设置 › 隐私与安全性”点“仍要打开”。",
+        "exe": "运行下载的安装程序。"
+      },
+      "dialog": {
+        "title": "安装 {version}？",
+        "red-title": "{version} 太旧，与当前数据不兼容",
+        "download-title": "下载 {version}？",
+        "restart": "安装后 Navide 会重新启动。",
+        "panes": "正在运行的分格都会中断。",
+        "backup": "当前数据会先完整备份，并继续使用。",
+        "red-kept": "当前数据会整份保留，不会删除或修改。",
+        "red-blank": "{version} 将从空白开始，看不到现有的设置、账号和对话。",
+        "red-relogin": "切换版本后需要重新登录 Claude 等账号。",
+        "red-reattach": "之后更新回新版时，可以一键接回原来的数据；在 {version} 期间新增的数据会另外保存，不会合并。",
+        "impact": {
+          "relogin-claude": "这个版本需要重新登录 Claude 账号。",
+          "finished-schedules-may-rerun": "已结束的计划任务可能再次执行，建议先停用不需要的任务。"
+        },
+        "manual-backup": "会先完整备份当前数据。",
+        "manual-current-data": "这个版本需要自行安装，安装后会直接使用当前数据。",
+        "manual-red": "这个版本太旧，可能读错或改坏当前数据；要回到现在的数据，可以从备份还原。",
+        "no-auto-update": "之后有新版本会通知你，但不会自动安装。",
+        "ack": "我了解，要安装 {version}",
+        "cancel": "取消",
+        "ok": "安装 {version}",
+        "download-ok": "下载 {version}"
+      },
+      "reattach": {
+        "prompt": "你之前在 {version} 期间使用了另一份数据。要接回原来的数据吗？",
+        "later": "稍后",
+        "ok": "接回原来的数据",
+        "failed": "无法接回数据，当前数据没有变动。",
+        "kept": "那段期间的数据会保存在：",
+        "restarting": "Navide 会重新启动并接回数据，正在运行的分格会中断。"
+      }
+    }
   },
   "announce": {
     "title": "公告通知",

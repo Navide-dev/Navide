@@ -4,6 +4,7 @@ type UpdateActionResult = import('../../shared/updater').UpdateActionResult
 type UpdateSettingsResult = import('../../shared/updater').UpdateSettingsResult
 type UpdaterSettings = import('../../shared/updater').UpdaterSettings
 type UpdateState = import('../../shared/updater').UpdateState
+type VersionsBridge = import('../../shared/releaseCatalog').VersionsBridge
 type ExecutionPolicyApi = import('../../shared/executionPolicy').ExecutionPolicyApi
 type FnKeyApi = import('../../shared/fnKey').FnKeyApi
 type AppLockApi = import('../../shared/appLock').AppLockApi
@@ -393,6 +394,8 @@ declare global {
         /** A reopen skipped these folders because they no longer exist. */
         onReopenMissing?: (cb: (missing: string[]) => void) => () => void
       }
+      /** Settings → Updates → Install another version. */
+      versions?: VersionsBridge
       updater?: {
         getState: () => Promise<UpdateState>
         check: () => Promise<UpdateActionResult>

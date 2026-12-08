@@ -19,7 +19,13 @@ import { warnMain } from '../main-log'
 import type { FetchText } from './catalog-source'
 import type { FetchStream } from './download'
 import { writeAndLaunchScript } from './launch'
-import { createVersionSwitchService, type InstallShape, type VersionSwitchService } from './service'
+import {
+  catalogPlatformForShape,
+  createVersionSwitchService,
+  linuxInstallShape,
+  type InstallShape,
+  type VersionSwitchService,
+} from './service'
 import { isInSyncedFolder } from './synced-folder'
 import { listKnownWorkspaces } from './workspaces'
 import { isLinux, isMac, isWindows, platformId } from '../../shared/osplat'
@@ -64,15 +70,24 @@ function macBundle(): { bundlePath: string; teamId: string } | null {
   return team ? { bundlePath, teamId: team[1] } : null
 }
 
+/** Linux: whether dpkg owns the running executable, i.e. Navide was installed from the .deb. */
+function ownedByDpkg(file: string): boolean {
+  const result = spawnSync('dpkg-query', ['-S', file], { encoding: 'utf-8' })
+  return result.status === 0
+}
+
 export function detectInstallShape(): InstallShape {
-  if (!app.isPackaged) return { type: 'none' }
+  if (!app.isPackaged) return { type: 'none', reason: 'not-packaged' }
   if (isMac()) {
     const bundle = macBundle()
-    return bundle ? { type: 'mac-bundle', ...bundle } : { type: 'none' }
+    return bundle ? { type: 'mac-bundle', ...bundle } : { type: 'none', reason: 'unsigned' }
   }
   if (isWindows()) return { type: 'nsis' }
-  if (isLinux() && process.env.APPIMAGE) return { type: 'appimage', target: process.env.APPIMAGE }
-  return { type: 'none' }
+  if (isLinux()) {
+    const appImage = process.env.APPIMAGE
+    return linuxInstallShape({ appImage, debOwned: !appImage && ownedByDpkg(process.execPath) })
+  }
+  return { type: 'none', reason: 'not-packaged' }
 }
 
 function relaunchArgv(shape: InstallShape): string[] {
@@ -97,7 +112,7 @@ export function registerVersionSwitchIpc(options: {
 
   const service = createVersionSwitchService({
     currentVersion: app.getVersion(),
-    platform: catalogPlatformFor(platformId(), process.arch),
+    platform: catalogPlatformForShape(catalogPlatformFor(platformId(), process.arch), shape),
     env: process.env,
     dataDir,
     userDataDir,

@@ -2,8 +2,10 @@ import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   compareCatalogVersions,
+  type CatalogInstallShape,
   type CatalogListResult,
   type CatalogPlatform,
+  type ManualInstallReason,
   type DataReattachResult,
   type DataReattachState,
   type ReleaseCatalog,
@@ -33,7 +35,7 @@ export type InstallShape =
   | { type: 'nsis' }
   | { type: 'appimage'; target: string }
   /** dev runs, .deb installs: installers are only downloaded and shown. */
-  | { type: 'none' }
+  | { type: 'none'; reason: ManualInstallReason }
 
 export interface VersionSwitchDeps {
   currentVersion: string
@@ -113,6 +115,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       available: Boolean(separated && separated.version !== deps.currentVersion),
       promptDismissed,
     }
+    if (record.pendingJob?.kind === 'reattach') state.reattachPending = true
     if (separated) {
       state.separatedVersion = separated.version
       state.separatedAt = separated.at
@@ -126,6 +129,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       currentVersion: deps.currentVersion,
       platform: deps.platform,
       backupInSyncedFolder: deps.inSyncedFolder(deps.dataDir) || deps.inSyncedFolder(backupRoot),
+      installShape: listShapeOf(deps.installShape),
     }
     if (catalog && !options.refresh) return { ok: true, catalog, source: 'site', ...base }
     const loaded = await loadReleaseCatalog({
@@ -145,9 +149,16 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       return { ok: false, failure, message, ...extra }
     }
 
-    if (busy) return { ok: false, failure: 'busy' }
+    // A reattach scheduled for the coming quit counts as a switch in progress.
+    if (busy || readSwitchRecord(recordPath).pendingJob) return { ok: false, failure: 'busy' }
     busy = true
     controller = new AbortController()
+    const signal = controller.signal
+    // Downloads stop on the signal by themselves; the steps around them check it here.
+    const cancelled = (): VersionInstallResult => {
+      progress({ phase: 'cancelled' })
+      return { ok: false, message: 'cancelled' }
+    }
     try {
       if (!catalog) await list()
       const release = catalog?.releases.find((r) => r.version === version)
@@ -158,7 +169,9 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       const manual = asset.install === 'manual' || deps.installShape.type === 'none'
       if (!manual && deps.updateStagedForQuit()) return failed('update-pending')
 
-      if (!manual) {
+      // Manual installs too: the version installed by hand opens the current
+      // data as it is, so the backup is the way back.
+      {
         progress({ phase: 'backing-up' })
         const workspaces = await deps.listWorkspaces()
         const backup = await createVersionSwitchBackup({
@@ -181,6 +194,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
           return failed('backup-failed', backup.message)
         }
       }
+      if (signal.aborted) return cancelled()
 
       progress({ phase: 'downloading', percent: 0, transferredBytes: 0, totalBytes: asset.size })
       const download = await downloadVerifiedInstaller({
@@ -189,7 +203,7 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
         destDir: deps.downloadDir,
         fetchStream: deps.fetchStream,
         freeBytes: deps.freeBytes,
-        signal: controller.signal,
+        signal,
         onProgress: (p) =>
           progress({
             phase: 'downloading',
@@ -199,13 +213,14 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
           }),
       })
       if (!download.ok) {
-        if (download.cancelled) {
-          progress({ phase: 'cancelled' })
-          return { ok: false, message: 'cancelled' }
-        }
+        if (download.cancelled) return cancelled()
         return failed(download.failure, download.message)
       }
       progress({ phase: 'verifying', percent: 100 })
+      if (signal.aborted) {
+        rmSync(download.path, { force: true })
+        return cancelled()
+      }
 
       if (manual) {
         mkdirSync(deps.manualDownloadDir, { recursive: true })
@@ -243,6 +258,10 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
             )
           : []
       if (moves.length > 0) progress({ phase: 'separating-data' })
+      if (signal.aborted) {
+        rmSync(download.path, { force: true })
+        return cancelled()
+      }
 
       // Checked again here: an update may have finished downloading meanwhile.
       // From now on none is armed to install on quit until the App restarts.
@@ -320,6 +339,11 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
     },
     reattachData() {
       const record = readSwitchRecord(recordPath)
+      // One at a time: a second press, here or in another window, while a
+      // reattach (or an install) is already set up starts nothing.
+      if (busy || record.pendingJob) {
+        return { result: { ok: false, error: 'busy' }, afterReply: () => {} }
+      }
       const separated = record.separated
       if (!separated || separated.version === deps.currentVersion) {
         return { result: { ok: false, error: 'nothing to reattach' }, afterReply: () => {} }
@@ -350,7 +374,13 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
         updateSwitchRecord(recordPath, (r) => {
           const next = { ...r }
           delete next.pendingJob
-          next.lastSwitchFailure = { version: separated.version, failure: 'separate-data-failed', at: now.toISOString() }
+          next.lastSwitchFailure = {
+            version: separated.version,
+            kind: 'reattach',
+            dataAside: true,
+            failure: 'separate-data-failed',
+            at: now.toISOString(),
+          }
           return next
         })
         const message = error instanceof Error ? error.message : String(error)
@@ -365,6 +395,26 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       }
     },
   }
+}
+
+/** What the settings page is told about this machine's install. */
+export function listShapeOf(shape: InstallShape): CatalogInstallShape {
+  return shape.type === 'none' ? { mode: 'manual', reason: shape.reason } : { mode: 'auto' }
+}
+
+/**
+ * Linux: the AppImage replaces itself; a .deb install (its files owned by
+ * dpkg) and any other build get their installer downloaded and shown.
+ */
+export function linuxInstallShape(options: { appImage: string | undefined; debOwned: boolean }): InstallShape {
+  if (options.appImage) return { type: 'appimage', target: options.appImage }
+  return { type: 'none', reason: options.debOwned ? 'deb' : 'not-appimage' }
+}
+
+/** A .deb install takes the .deb, not the AppImage the platform would pick. */
+export function catalogPlatformForShape(platform: CatalogPlatform | null, shape: InstallShape): CatalogPlatform | null {
+  if (platform === 'linux-appimage' && shape.type === 'none' && shape.reason === 'deb') return 'linux-deb'
+  return platform
 }
 
 export function installStepFor(shape: InstallShape, file: string, options: { forceRun?: boolean } = {}): InstallStep | null {

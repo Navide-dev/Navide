@@ -8837,7 +8837,114 @@
     "download-now": "업데이트 다운로드",
     "later": "나중에",
     "restart-confirm-title": "다시 시작하여 업데이트를 설치할까요?",
-    "restart-confirm-body": "Navide v{version}을(를) 다운로드했어요. 설치를 마치려면 앱이 닫혔다가 다시 열려요. 지금 다시 시작할까요?"
+    "restart-confirm-body": "Navide v{version}을(를) 다운로드했어요. 설치를 마치려면 앱이 닫혔다가 다시 열려요. 지금 다시 시작할까요?",
+    "versions": {
+      "title": "다른 버전 설치",
+      "loading": "버전 목록을 불러오는 중…",
+      "list-failed": "버전 목록을 불러오지 못했습니다.",
+      "retry": "다시 시도",
+      "cached": "오프라인 상태라 지난번 목록을 표시합니다.",
+      "col": {
+        "version": "버전",
+        "date": "출시일",
+        "compat": "호환성",
+        "action": "작업"
+      },
+      "current": "사용 중",
+      "preview": "미리보기",
+      "install": "설치",
+      "download": "다운로드",
+      "not-on-platform": "이 플랫폼용 버전이 없음",
+      "grade": {
+        "green": "바로 사용 가능",
+        "yellow": "일부 기능에 영향이 있을 수 있음",
+        "red": "오래된 버전, 별도 데이터 사용",
+        "red-manual": "오래된 버전, 직접 설치"
+      },
+      "impact": {
+        "relogin-claude": "Claude 다시 로그인 필요",
+        "finished-schedules-may-rerun": "종료된 일정이 다시 실행될 수 있음"
+      },
+      "show-all": "전체 {count}개 버전 보기",
+      "show-recent": "최근 {count}개만 보기",
+      "backup-note": "버전을 바꾸기 전에 현재 데이터를 모두 백업하며, 백업은 30일간 보관됩니다.",
+      "backup-synced": "데이터나 백업이 클라우드와 동기화되는 폴더에 있어 백업도 함께 동기화됩니다.",
+      "open-backups": "백업 폴더 열기",
+      "open-backups-failed": "백업 폴더를 열지 못했습니다.",
+      "cancel": "취소",
+      "still-usable": "현재 버전은 바뀌지 않았으니 그대로 사용할 수 있습니다.",
+      "last-failure": "{version}(으)로 전환하지 못했습니다. 원래 버전과 데이터는 바뀌지 않았습니다.",
+      "last-failure-aside": "{version}(으)로 전환하지 못했습니다. 원래 데이터 일부가 아직 다른 위치에 있으니 '원래 데이터 다시 연결'로 되돌리세요.",
+      "last-failure-reattach": "원래 데이터를 다시 연결하지 못했습니다. 데이터는 아직 다른 위치에 있으니 다시 시도하세요.",
+      "phase": {
+        "backing-up": "데이터를 백업하는 중…",
+        "downloading": "{version} 다운로드 중… {percent}%",
+        "verifying": "파일을 확인하는 중…",
+        "separating-data": "별도 데이터를 준비하는 중…",
+        "installing": "{version} 설치 중…",
+        "restarting": "곧 다시 시작합니다…",
+        "revealed": "{version} 다운로드와 파일 확인을 마쳤습니다.",
+        "cancelled": "취소했습니다. 현재 버전은 바뀌지 않았습니다.",
+        "cancelling": "취소하는 중…"
+      },
+      "failure": {
+        "busy": "다른 버전을 이미 설치하고 있습니다.",
+        "update-pending": "업데이트가 다운로드되어 종료할 때 설치되기를 기다리고 있습니다. Navide를 다시 시작해 업데이트를 마치거나 '{setting}'을(를) 끈 뒤 버전을 바꾸세요.",
+        "unknown-version": "이 버전을 찾을 수 없습니다.",
+        "no-installer-for-platform": "이 플랫폼용 버전이 없습니다.",
+        "not-acknowledged": "먼저 확인란을 선택하세요.",
+        "insufficient-space": "디스크 공간이 부족해 설치하지 않았습니다.",
+        "backup-failed": "데이터를 백업하지 못해 설치하지 않았습니다.",
+        "project-database-busy": "프로젝트 '{project}'의 데이터를 백업하지 못했습니다. Navide에서 그 프로젝트를 한 번 연 뒤 다시 버전을 바꾸세요.",
+        "download-failed": "다운로드에 실패했습니다. 연결을 확인하고 다시 시도하세요.",
+        "checksum-mismatch": "다운로드한 파일이 공식 파일과 달라 설치하지 않았습니다.",
+        "separate-data-failed": "별도 데이터를 준비하지 못해 설치하지 않았습니다.",
+        "install-failed": "설치에 실패했습니다."
+      },
+      "manual": {
+        "title": "{version} 직접 설치",
+        "saved": "저장 위치:",
+        "quit": "Navide를 종료합니다.",
+        "deb-run": "터미널에서 다운로드 폴더로 이동해 다음을 실행합니다:",
+        "reopen": "Navide를 다시 엽니다.",
+        "mac-replace": "압축을 풀고 Navide를 응용 프로그램 폴더로 끌어 기존 앱을 바꿉니다.",
+        "dmg": "dmg를 열고 Navide를 응용 프로그램 폴더로 끌어 기존 앱을 바꿉니다.",
+        "mac-open": "Navide를 엽니다. macOS가 막으면 시스템 설정 › 개인정보 보호 및 보안에서 '그래도 열기'를 누릅니다.",
+        "exe": "다운로드한 설치 프로그램을 실행합니다."
+      },
+      "dialog": {
+        "title": "{version}을(를) 설치할까요?",
+        "red-title": "{version}은(는) 오래되어 현재 데이터와 호환되지 않습니다",
+        "download-title": "{version}을(를) 다운로드할까요?",
+        "restart": "설치 후 Navide가 다시 시작됩니다.",
+        "panes": "실행 중인 pane이 모두 중단됩니다.",
+        "backup": "현재 데이터를 먼저 모두 백업하고 계속 사용합니다.",
+        "red-kept": "현재 데이터는 그대로 보관되며 삭제되거나 바뀌지 않습니다.",
+        "red-blank": "{version}은(는) 빈 상태로 시작하며 현재 설정, 계정, 대화가 보이지 않습니다.",
+        "red-relogin": "버전을 바꾼 뒤 Claude 등 계정에 다시 로그인해야 합니다.",
+        "red-reattach": "새 버전으로 다시 업데이트하면 원래 데이터를 한 번에 다시 연결할 수 있습니다. {version} 사용 중 추가된 데이터는 따로 보관되며 합쳐지지 않습니다.",
+        "impact": {
+          "relogin-claude": "이 버전은 Claude 계정에 다시 로그인해야 합니다.",
+          "finished-schedules-may-rerun": "종료된 일정이 다시 실행될 수 있으니 필요 없는 일정은 먼저 꺼 두세요."
+        },
+        "manual-backup": "먼저 현재 데이터를 모두 백업합니다.",
+        "manual-current-data": "이 버전은 직접 설치해야 하며, 설치 후 현재 데이터를 그대로 사용합니다.",
+        "manual-red": "이 버전은 너무 오래되어 현재 데이터를 잘못 읽거나 손상시킬 수 있습니다. 지금의 데이터로 돌아가려면 백업에서 복원하세요.",
+        "no-auto-update": "새 버전이 나오면 알려 드리지만 자동으로 설치하지는 않습니다.",
+        "ack": "이해했습니다. {version}을(를) 설치합니다",
+        "cancel": "취소",
+        "ok": "{version} 설치",
+        "download-ok": "{version} 다운로드"
+      },
+      "reattach": {
+        "prompt": "{version} 사용 중에는 별도 데이터를 사용했습니다. 원래 데이터를 다시 연결할까요?",
+        "later": "나중에",
+        "ok": "원래 데이터 다시 연결",
+        "failed": "데이터를 다시 연결하지 못했습니다. 현재 데이터는 바뀌지 않았습니다.",
+        "kept": "그 기간의 데이터 보관 위치:",
+        "restarting": "Navide가 다시 시작되며 데이터를 다시 연결합니다. 실행 중인 pane은 모두 중단됩니다."
+      }
+    }
   },
   "announce": {
     "title": "공지",

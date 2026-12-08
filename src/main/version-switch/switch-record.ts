@@ -70,6 +70,8 @@ export function readSwitchRecord(path: string): SwitchRecord {
   const failure = doc.lastSwitchFailure as SwitchFailureRecord | undefined
   if (failure && typeof failure.version === 'string' && typeof failure.failure === 'string' && typeof failure.at === 'string') {
     record.lastSwitchFailure = { version: failure.version, failure: failure.failure, at: failure.at }
+    if (failure.kind === 'switch' || failure.kind === 'reattach') record.lastSwitchFailure.kind = failure.kind
+    if (typeof failure.dataAside === 'boolean') record.lastSwitchFailure.dataAside = failure.dataAside
   }
   const job = doc.pendingJob as SwitchRecord['pendingJob'] | undefined
   if (

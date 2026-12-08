@@ -8837,7 +8837,114 @@
     "download-now": "Tải bản cập nhật",
     "later": "Để sau",
     "restart-confirm-title": "Khởi động lại để cài bản cập nhật?",
-    "restart-confirm-body": "Đã tải Navide v{version}. Ứng dụng sẽ đóng và mở lại để hoàn tất cài đặt. Khởi động lại ngay?"
+    "restart-confirm-body": "Đã tải Navide v{version}. Ứng dụng sẽ đóng và mở lại để hoàn tất cài đặt. Khởi động lại ngay?",
+    "versions": {
+      "title": "Cài phiên bản khác",
+      "loading": "Đang tải danh sách phiên bản…",
+      "list-failed": "Không tải được danh sách phiên bản.",
+      "retry": "Thử lại",
+      "cached": "Đang ngoại tuyến. Hiển thị danh sách lấy lần trước.",
+      "col": {
+        "version": "Phiên bản",
+        "date": "Ngày phát hành",
+        "compat": "Tương thích",
+        "action": "Thao tác"
+      },
+      "current": "Đang dùng",
+      "preview": "Bản xem trước",
+      "install": "Cài đặt",
+      "download": "Tải xuống",
+      "not-on-platform": "Không có cho nền tảng này",
+      "grade": {
+        "green": "Dùng được ngay",
+        "yellow": "Một số tính năng có thể bị ảnh hưởng",
+        "red": "Bản cũ; dùng dữ liệu riêng",
+        "red-manual": "Bản cũ; tự cài đặt"
+      },
+      "impact": {
+        "relogin-claude": "Cần đăng nhập lại Claude",
+        "finished-schedules-may-rerun": "Lịch đã kết thúc có thể chạy lại"
+      },
+      "show-all": "Hiện tất cả {count} phiên bản",
+      "show-recent": "Chỉ hiện {count} bản mới nhất",
+      "backup-note": "Trước khi đổi phiên bản, dữ liệu được sao lưu đầy đủ. Bản sao lưu được giữ 30 ngày.",
+      "backup-synced": "Dữ liệu hoặc bản sao lưu nằm trong thư mục đồng bộ lên đám mây, nên bản sao lưu cũng sẽ được đồng bộ.",
+      "open-backups": "Mở thư mục sao lưu",
+      "open-backups-failed": "Không mở được thư mục sao lưu.",
+      "cancel": "Hủy",
+      "still-usable": "Không có gì thay đổi. Bạn vẫn dùng được phiên bản này.",
+      "last-failure": "Việc đổi sang {version} chưa hoàn tất. Phiên bản và dữ liệu gốc không thay đổi.",
+      "last-failure-aside": "Việc đổi sang {version} chưa hoàn tất. Một phần dữ liệu gốc vẫn đang để riêng; hãy dùng Nối lại dữ liệu gốc để lấy lại.",
+      "last-failure-reattach": "Việc nối lại dữ liệu gốc chưa hoàn tất. Dữ liệu vẫn đang để riêng; hãy thử lại.",
+      "phase": {
+        "backing-up": "Đang sao lưu dữ liệu…",
+        "downloading": "Đang tải {version}… {percent}%",
+        "verifying": "Đang kiểm tra tệp…",
+        "separating-data": "Đang chuẩn bị dữ liệu riêng…",
+        "installing": "Đang cài {version}…",
+        "restarting": "Đang khởi động lại…",
+        "revealed": "Đã tải và kiểm tra {version}.",
+        "cancelled": "Đã hủy. Không có gì thay đổi.",
+        "cancelling": "Đang hủy…"
+      },
+      "failure": {
+        "busy": "Đang có một phiên bản khác được cài.",
+        "update-pending": "Đã tải xong một bản cập nhật đang chờ cài khi thoát. Hãy khởi động lại Navide để hoàn tất, hoặc tắt “{setting}”, rồi mới đổi phiên bản.",
+        "unknown-version": "Không tìm thấy phiên bản này.",
+        "no-installer-for-platform": "Phiên bản này không có cho nền tảng này.",
+        "not-acknowledged": "Hãy xác nhận cảnh báo trước.",
+        "insufficient-space": "Không đủ dung lượng đĩa. Chưa cài gì.",
+        "backup-failed": "Không sao lưu được dữ liệu. Chưa cài gì.",
+        "project-database-busy": "Không sao lưu được dữ liệu của dự án “{project}”. Hãy mở dự án đó trong Navide một lần, rồi quay lại đổi phiên bản.",
+        "download-failed": "Tải xuống thất bại. Hãy kiểm tra kết nối rồi thử lại.",
+        "checksum-mismatch": "Tệp đã tải không khớp với tệp chính thức. Chưa cài gì.",
+        "separate-data-failed": "Không chuẩn bị được dữ liệu riêng. Chưa cài gì.",
+        "install-failed": "Cài đặt thất bại."
+      },
+      "manual": {
+        "title": "Tự cài {version}",
+        "saved": "Đã lưu tại:",
+        "quit": "Thoát Navide.",
+        "deb-run": "Trong terminal, tại thư mục tải xuống, chạy:",
+        "reopen": "Mở lại Navide.",
+        "mac-replace": "Giải nén tệp và kéo Navide vào thư mục Ứng dụng để thay bản hiện tại.",
+        "dmg": "Mở tệp .dmg và kéo Navide vào thư mục Ứng dụng để thay bản hiện tại.",
+        "mac-open": "Mở Navide. Nếu macOS chặn, vào Cài đặt hệ thống › Quyền riêng tư & Bảo mật và bấm Vẫn mở.",
+        "exe": "Chạy trình cài đặt đã tải xuống."
+      },
+      "dialog": {
+        "title": "Cài {version}?",
+        "red-title": "{version} quá cũ so với dữ liệu hiện tại",
+        "download-title": "Tải xuống {version}?",
+        "restart": "Navide sẽ khởi động lại sau khi cài.",
+        "panes": "Mọi pane đang chạy sẽ bị gián đoạn.",
+        "backup": "Dữ liệu hiện tại được sao lưu đầy đủ trước và vẫn tiếp tục dùng.",
+        "red-kept": "Dữ liệu hiện tại được giữ nguyên. Không xóa hay sửa gì.",
+        "red-blank": "{version} bắt đầu trống, không có cài đặt, tài khoản và cuộc trò chuyện hiện tại.",
+        "red-relogin": "Sau khi đổi phiên bản, cần đăng nhập lại Claude và các tài khoản khác.",
+        "red-reattach": "Khi cập nhật lại lên bản mới, bạn có thể nối lại dữ liệu gốc chỉ bằng một lần bấm. Dữ liệu tạo trong {version} được lưu riêng, không gộp.",
+        "impact": {
+          "relogin-claude": "Phiên bản này cần đăng nhập lại tài khoản Claude.",
+          "finished-schedules-may-rerun": "Lịch đã kết thúc có thể chạy lại. Hãy tắt trước những lịch không cần."
+        },
+        "manual-backup": "Dữ liệu hiện tại được sao lưu đầy đủ trước.",
+        "manual-current-data": "Bạn tự cài phiên bản này, và sau khi cài nó dùng trực tiếp dữ liệu hiện tại.",
+        "manual-red": "Phiên bản này quá cũ, có thể đọc sai hoặc làm hỏng dữ liệu hiện tại. Muốn quay lại dữ liệu hiện tại, hãy khôi phục từ bản sao lưu.",
+        "no-auto-update": "Bạn sẽ được báo khi có bản mới, nhưng bản đó không tự cài.",
+        "ack": "Tôi hiểu. Cài {version}.",
+        "cancel": "Hủy",
+        "ok": "Cài {version}",
+        "download-ok": "Tải xuống {version}"
+      },
+      "reattach": {
+        "prompt": "Bạn đã dùng dữ liệu riêng khi ở {version}. Nối lại dữ liệu gốc?",
+        "later": "Để sau",
+        "ok": "Nối lại dữ liệu gốc",
+        "failed": "Không nối lại được dữ liệu. Dữ liệu hiện tại không thay đổi.",
+        "kept": "Dữ liệu của giai đoạn đó sẽ được lưu tại:",
+        "restarting": "Navide sẽ khởi động lại để nối lại dữ liệu, và mọi pane đang chạy sẽ bị gián đoạn."
+      }
+    }
   },
   "announce": {
     "title": "Thông báo",

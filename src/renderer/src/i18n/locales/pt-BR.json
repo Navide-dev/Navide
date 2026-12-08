@@ -8837,7 +8837,114 @@
     "download-now": "Baixar atualização",
     "later": "Mais tarde",
     "restart-confirm-title": "Reiniciar para instalar a atualização?",
-    "restart-confirm-body": "O Navide v{version} foi baixado. O aplicativo vai fechar e abrir de novo para concluir a instalação. Reiniciar agora?"
+    "restart-confirm-body": "O Navide v{version} foi baixado. O aplicativo vai fechar e abrir de novo para concluir a instalação. Reiniciar agora?",
+    "versions": {
+      "title": "Instalar outra versão",
+      "loading": "Carregando versões…",
+      "list-failed": "Não foi possível carregar a lista de versões.",
+      "retry": "Tentar novamente",
+      "cached": "Sem conexão. Mostrando a última lista obtida.",
+      "col": {
+        "version": "Versão",
+        "date": "Publicada em",
+        "compat": "Compatibilidade",
+        "action": "Ação"
+      },
+      "current": "Em uso",
+      "preview": "Prévia",
+      "install": "Instalar",
+      "download": "Baixar",
+      "not-on-platform": "Indisponível nesta plataforma",
+      "grade": {
+        "green": "Pronta para usar",
+        "yellow": "Alguns recursos podem ser afetados",
+        "red": "Antiga; usa dados separados",
+        "red-manual": "Antiga; instale você mesmo"
+      },
+      "impact": {
+        "relogin-claude": "Entrar no Claude de novo",
+        "finished-schedules-may-rerun": "Agendamentos encerrados podem rodar de novo"
+      },
+      "show-all": "Mostrar todas as {count} versões",
+      "show-recent": "Mostrar só as {count} mais recentes",
+      "backup-note": "Antes de trocar, seus dados são copiados por completo. As cópias ficam guardadas por 30 dias.",
+      "backup-synced": "Seus dados ou cópias estão numa pasta sincronizada com a nuvem, então as cópias também serão sincronizadas.",
+      "open-backups": "Abrir pasta de cópias",
+      "open-backups-failed": "Não foi possível abrir a pasta de cópias.",
+      "cancel": "Cancelar",
+      "still-usable": "Nada foi alterado. Você pode continuar usando esta versão.",
+      "last-failure": "A troca para a {version} não terminou. Sua versão e seus dados originais não foram alterados.",
+      "last-failure-aside": "A troca para a {version} não terminou. Parte dos seus dados originais ainda está separada; use Reconectar dados originais para trazê-la de volta.",
+      "last-failure-reattach": "A reconexão dos seus dados originais não terminou. Eles ainda estão separados; tente de novo.",
+      "phase": {
+        "backing-up": "Copiando seus dados…",
+        "downloading": "Baixando {version}… {percent}%",
+        "verifying": "Verificando o arquivo…",
+        "separating-data": "Preparando dados separados…",
+        "installing": "Instalando {version}…",
+        "restarting": "Reiniciando…",
+        "revealed": "{version} foi baixada e verificada.",
+        "cancelled": "Cancelado. Nada foi alterado.",
+        "cancelling": "Cancelando…"
+      },
+      "failure": {
+        "busy": "Outra versão já está sendo instalada.",
+        "update-pending": "Há uma atualização baixada esperando para instalar ao sair. Reinicie o Navide para concluí-la ou desative “{setting}” e depois troque de versão.",
+        "unknown-version": "Esta versão não foi encontrada.",
+        "no-installer-for-platform": "Esta versão não está disponível nesta plataforma.",
+        "not-acknowledged": "Confirme o aviso primeiro.",
+        "insufficient-space": "Espaço em disco insuficiente. Nada foi instalado.",
+        "backup-failed": "Não foi possível copiar seus dados. Nada foi instalado.",
+        "project-database-busy": "Não foi possível copiar os dados do projeto “{project}”. Abra esse projeto uma vez no Navide e depois volte para trocar de versão.",
+        "download-failed": "O download falhou. Verifique a conexão e tente de novo.",
+        "checksum-mismatch": "O arquivo baixado não confere com o oficial. Nada foi instalado.",
+        "separate-data-failed": "Não foi possível preparar dados separados. Nada foi instalado.",
+        "install-failed": "A instalação falhou."
+      },
+      "manual": {
+        "title": "Instale {version} você mesmo",
+        "saved": "Salvo em:",
+        "quit": "Feche o Navide.",
+        "deb-run": "Num terminal, na pasta de downloads, execute:",
+        "reopen": "Abra o Navide de novo.",
+        "mac-replace": "Descompacte o arquivo e arraste o Navide para Aplicativos, substituindo o atual.",
+        "dmg": "Abra o .dmg e arraste o Navide para Aplicativos, substituindo o atual.",
+        "mac-open": "Abra o Navide. Se o macOS bloquear, vá em Ajustes do Sistema › Privacidade e Segurança e clique em Abrir Mesmo Assim.",
+        "exe": "Execute o instalador baixado."
+      },
+      "dialog": {
+        "title": "Instalar {version}?",
+        "red-title": "{version} é antiga demais para seus dados atuais",
+        "download-title": "Baixar {version}?",
+        "restart": "O Navide reinicia após a instalação.",
+        "panes": "Todos os panes em execução são interrompidos.",
+        "backup": "Seus dados atuais são copiados por completo antes e continuam em uso.",
+        "red-kept": "Seus dados atuais ficam como estão. Nada é apagado nem alterado.",
+        "red-blank": "{version} começa vazia, sem suas configurações, contas e conversas atuais.",
+        "red-relogin": "Depois da troca, entre de novo no Claude e nas suas outras contas.",
+        "red-reattach": "Quando você atualizar de volta para uma versão mais nova, poderá reconectar seus dados originais com um clique. Os dados criados na {version} ficam guardados à parte, sem mesclar.",
+        "impact": {
+          "relogin-claude": "Esta versão exige entrar de novo na conta do Claude.",
+          "finished-schedules-may-rerun": "Agendamentos encerrados podem rodar de novo. Desative antes os que não precisar."
+        },
+        "manual-backup": "Seus dados atuais são copiados por completo antes.",
+        "manual-current-data": "Você instala esta versão manualmente, e depois ela usa seus dados atuais diretamente.",
+        "manual-red": "Esta versão é antiga demais e pode ler errado ou danificar seus dados atuais. Para voltar aos dados atuais, restaure a partir da cópia.",
+        "no-auto-update": "Você será avisado quando houver uma versão nova, mas ela não será instalada sozinha.",
+        "ack": "Entendi. Instalar {version}.",
+        "cancel": "Cancelar",
+        "ok": "Instalar {version}",
+        "download-ok": "Baixar {version}"
+      },
+      "reattach": {
+        "prompt": "Você usou dados separados na {version}. Reconectar seus dados originais?",
+        "later": "Depois",
+        "ok": "Reconectar dados originais",
+        "failed": "Não foi possível reconectar seus dados. Seus dados atuais não foram alterados.",
+        "kept": "Os dados desse período ficarão em:",
+        "restarting": "O Navide reinicia para reconectar seus dados, e todos os panes em execução são interrompidos."
+      }
+    }
   },
   "announce": {
     "title": "Avisos",

@@ -13,7 +13,7 @@ import {
 } from '../../shared/releaseCatalog'
 import { backupRootFor } from './backup'
 import type { FetchStream } from './download'
-import { createVersionSwitchService, type VersionSwitchDeps } from './service'
+import { catalogPlatformForShape, createVersionSwitchService, linuxInstallShape, type VersionSwitchDeps } from './service'
 import { readSwitchRecord, switchRecordPathFor, writeSwitchRecord } from './switch-record'
 import type { ScriptJob } from './switch-script'
 
@@ -204,7 +204,7 @@ describe('install', () => {
     expect(existsSync(h.deps.dataDir)).toBe(true)
   })
 
-  it('downloads and shows a manual installer without backing up or quitting', async () => {
+  it('backs up, then downloads and shows a manual installer without quitting', async () => {
     const h = harness()
     const service = createVersionSwitchService(h.deps)
     const result = await service.install({ version: '0.1.49', acknowledgedRisk: true })
@@ -212,8 +212,18 @@ describe('install', () => {
     expect(readFileSync(result.revealedPath as string).equals(PAYLOAD)).toBe(true)
     expect(existsSync(join(root, 'private-downloads', 'Navide-0.1.49-win-x64.exe'))).toBe(false)
     expect(h.calls).toEqual([`reveal:${result.revealedPath}`])
-    expect(existsSync(backupRootFor(h.deps.dataDir))).toBe(false)
+    // The old version will open the current data as it is: a full backup comes first.
+    expect(h.progress.map((p) => p.phase).slice(0, 2)).toEqual(['backing-up', 'downloading'])
+    expect(readdirSync(backupRootFor(h.deps.dataDir)).length).toBe(1)
     expect(autoDownload(h)).toBe(true)
+  })
+
+  it('backs up before showing the installer when this machine installs by hand', async () => {
+    const h = harness({ installShape: { type: 'none', reason: 'deb' } })
+    const result = await createVersionSwitchService(h.deps).install({ version: '0.2.50' })
+    expect(result.revealedPath).toBeDefined()
+    expect(readdirSync(backupRootFor(h.deps.dataDir)).length).toBe(1)
+    expect(h.jobs).toEqual([])
   })
 
   it('names the project whose database blocks the backup', async () => {
@@ -271,6 +281,39 @@ describe('install', () => {
     expect(h.calls).not.toContain('quit')
   })
 
+  it.each([
+    ['backing up', 'backing-up'],
+    ['verifying', 'verifying'],
+  ])('stops when cancelled while %s, before anything is handed over', async (_label, phase) => {
+    let service: ReturnType<typeof createVersionSwitchService> | null = null
+    const progress: VersionInstallProgress[] = []
+    const h = harness({
+      emitProgress: (p) => {
+        progress.push(p)
+        if (p.phase === phase) service?.cancelInstall()
+      },
+    })
+    service = createVersionSwitchService(h.deps)
+    const result = await service.install({ version: '0.2.50' })
+    expect(result).toEqual({ ok: false, message: 'cancelled' })
+    expect(progress.at(-1)).toMatchObject({ phase: 'cancelled' })
+    expect(h.jobs).toEqual([])
+    expect(h.calls).toEqual([])
+    expect(readSwitchRecord(switchRecordPathFor(h.deps.dataDir)).pendingJob).toBeUndefined()
+    if (phase === 'backing-up') expect(h.deps.fetchStream).not.toHaveBeenCalled()
+  })
+
+  it('does not start while a reattach is about to run', async () => {
+    const h = harness()
+    writeSwitchRecord(switchRecordPathFor(h.deps.dataDir), {
+      schemaVersion: 1,
+      pendingJob: { id: 'r', kind: 'reattach', version: '0.2.13', moves: [], at: '2026-12-08T03:00:00.000Z' },
+    })
+    const result = await createVersionSwitchService(h.deps).install({ version: '0.2.50' })
+    expect(result).toMatchObject({ ok: false, failure: 'busy' })
+    expect(h.deps.fetchStream).not.toHaveBeenCalled()
+  })
+
   it('changes nothing when the script cannot be started', async () => {
     const h = harness({
       launchScript: () => {
@@ -325,6 +368,30 @@ describe('reattach', () => {
     expect(h.calls).toEqual(['launch', 'state:true:false', 'quit'])
   })
 
+  it('starts one reattach only, from this window or any other, and says so in the state', () => {
+    const h = harness()
+    separated(h)
+    const service = createVersionSwitchService(h.deps)
+    expect(service.reattachData().result.ok).toBe(true)
+    expect(service.getReattachState().reattachPending).toBe(true)
+    const again = service.reattachData()
+    expect(again.result).toMatchObject({ ok: false })
+    again.afterReply()
+    expect(h.jobs).toHaveLength(1)
+    expect(h.calls).toEqual(['launch'])
+  })
+
+  it('records a reattach that could not start as a reattach, with the data still aside', () => {
+    const h = harness({
+      launchScript: () => {
+        throw new Error('spawn EACCES')
+      },
+    })
+    separated(h)
+    createVersionSwitchService(h.deps).reattachData()
+    expect(readSwitchRecord(switchRecordPathFor(h.deps.dataDir)).lastSwitchFailure).toMatchObject({ kind: 'reattach', dataAside: true })
+  })
+
   it('has nothing to reattach without separated data', () => {
     const h = harness()
     expect(createVersionSwitchService(h.deps).reattachData().result.ok).toBe(false)
@@ -350,7 +417,7 @@ describe('startup', () => {
     // Installers from the last switch are not kept around.
     expect(existsSync(h.deps.downloadDir)).toBe(false)
     const record = readSwitchRecord(recordPath)
-    expect(record.lastSwitchFailure).toEqual({ version: '0.2.50', failure: 'install-failed', at: '2026-12-07T03:00:30Z' })
+    expect(record.lastSwitchFailure).toEqual({ version: '0.2.50', kind: 'switch', dataAside: false, failure: 'install-failed', at: '2026-12-07T03:00:30Z' })
     expect(record.autoDownloadHold).toBeUndefined()
     expect(autoDownload(h)).toBe(true)
   })
@@ -360,7 +427,34 @@ describe('list', () => {
   it('adds the running version, the platform and the synced-folder warning', async () => {
     const h = harness({ inSyncedFolder: () => true })
     const result = await createVersionSwitchService(h.deps).list()
-    expect(result).toMatchObject({ ok: true, source: 'site', currentVersion: '0.2.55', platform: 'win-x64', backupInSyncedFolder: true })
+    expect(result).toMatchObject({
+      ok: true,
+      source: 'site',
+      currentVersion: '0.2.55',
+      platform: 'win-x64',
+      backupInSyncedFolder: true,
+      installShape: { mode: 'auto' },
+    })
     expect(result.catalog?.releases.map((r) => r.version)).toEqual(['0.2.56', '0.2.54', '0.2.50', '0.2.13', '0.1.49'])
+  })
+})
+
+describe('install shape', () => {
+  it('tells the page this machine installs by hand, and why', async () => {
+    const h = harness({ installShape: { type: 'none', reason: 'deb' }, platform: 'linux-deb' })
+    const result = await createVersionSwitchService(h.deps).list()
+    expect(result).toMatchObject({ platform: 'linux-deb', installShape: { mode: 'manual', reason: 'deb' } })
+  })
+
+  it('tells a .deb install from a Linux build not started from its AppImage', () => {
+    expect(linuxInstallShape({ appImage: '/home/u/Navide.AppImage', debOwned: true })).toEqual({ type: 'appimage', target: '/home/u/Navide.AppImage' })
+    expect(linuxInstallShape({ appImage: undefined, debOwned: true })).toEqual({ type: 'none', reason: 'deb' })
+    expect(linuxInstallShape({ appImage: undefined, debOwned: false })).toEqual({ type: 'none', reason: 'not-appimage' })
+  })
+
+  it('installs from the .deb on a .deb install', () => {
+    expect(catalogPlatformForShape('linux-appimage', { type: 'none', reason: 'deb' })).toBe('linux-deb')
+    expect(catalogPlatformForShape('linux-appimage', { type: 'none', reason: 'not-appimage' })).toBe('linux-appimage')
+    expect(catalogPlatformForShape('win-x64', { type: 'nsis' })).toBe('win-x64')
   })
 })

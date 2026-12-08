@@ -112,6 +112,7 @@ import { accountLabel, DEFAULT_PROFILE_ID } from '../lib/accountLabel'
 import { platformId } from '../../../shared/osplat'
 import { useUpdater } from '../composables/useUpdater'
 import { updateStages } from '../lib/updaterStages'
+import InstallVersionSection from './settings/InstallVersionSection.vue'
 import type { UpdateChannel } from '../../../shared/updater'
 import {
   CHECK_FAILURE_THRESHOLD_RANGE,
@@ -5024,6 +5025,8 @@ watch(activeTab, (tab) => {
               </div>
             </div>
           </SettingsCard>
+
+          <InstallVersionSection v-if="activeTab === 'updates'" />
 
           <!-- One group per stage of the rail above: every setting sits under
                the step of the update it actually governs, instead of nine
