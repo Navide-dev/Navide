@@ -19,6 +19,15 @@ const props = defineProps<{
   /** The CLI takes the key from the pane's environment, where other programs
    *  running as the user can read it (api_key_agents.readableByOtherPrograms). */
   keyReadable?: boolean
+  /** The providers this CLI takes keys for (api_key_agents.scopes); empty
+   *  for a CLI with one. */
+  keyScopes?: string[]
+  /** The CLI's own settings pick a sign-in that leaves any key unused. */
+  keyIgnoredNow?: boolean
+  /** The providers whose keys the CLI's own sign-in data leaves unused. */
+  keyIgnoredScopes?: string[]
+  /** The CLI has no sign-in accounts, only API keys. */
+  keysOnly?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'update:agentKey', agentKey: string): void
@@ -36,6 +45,7 @@ const reminder = ref<string | number>('')
 const secret = ref('')
 const testing = ref(false)
 const testResult = ref<ApiKeyTestResult | null>(null)
+const keyScope = ref('')
 const saving = ref(false)
 const errorCode = ref<string | null>(null)
 // Which test may still report: an answer is about the key it was asked about.
@@ -44,7 +54,18 @@ let testRun = 0
 const agentLabel = computed(() => props.agents.find((a) => a.agentKey === props.agentKey)?.label ?? '')
 const keysSupported = computed(() => API_KEY_AGENTS.includes(props.agentKey))
 
+// The provider picked for sign-in is the likely one for the key too.
+function defaultKeyScope(): string {
+  const choices = props.keyScopes ?? []
+  return choices.includes(props.scope) ? props.scope : (choices[0] ?? '')
+}
+
+const keyWontWork = computed(
+  () => props.keyIgnoredNow === true || (keyScope.value !== '' && (props.keyIgnoredScopes ?? []).includes(keyScope.value)),
+)
+
 function reset(): void {
+  keyScope.value = defaultKeyScope()
   name.value = ''
   reminder.value = ''
   secret.value = ''
@@ -57,7 +78,9 @@ function back(): void {
   step.value = 'choose'
 }
 
-watch(secret, () => {
+reset()
+
+watch([secret, keyScope], () => {
   testRun += 1
   testing.value = false
   testResult.value = null
@@ -69,7 +92,9 @@ async function test(): Promise<void> {
   const run = ++testRun
   testing.value = true
   errorCode.value = null
-  const answer = await props.calls.testPasted(props.agentKey, secret.value)
+  const answer = keyScope.value
+    ? await props.calls.testPasted(props.agentKey, secret.value, keyScope.value)
+    : await props.calls.testPasted(props.agentKey, secret.value)
   if (run !== testRun) return
   testing.value = false
   if (answer.ok) testResult.value = answer.result ?? 'unknown'
@@ -79,7 +104,10 @@ async function test(): Promise<void> {
 async function save(): Promise<void> {
   saving.value = true
   errorCode.value = null
-  const answer = await props.calls.create(props.agentKey, name.value, secret.value, reminderAmount(reminder.value))
+  const fields = [props.agentKey, name.value, secret.value, reminderAmount(reminder.value)] as const
+  const answer = keyScope.value
+    ? await props.calls.create(...fields, keyScope.value)
+    : await props.calls.create(...fields)
   saving.value = false
   if (answer.ok && answer.profile) {
     reset()
@@ -109,7 +137,7 @@ const canSave = computed(
           <option v-for="agent in agents" :key="agent.agentKey" :value="agent.agentKey">{{ agent.label }}</option>
         </select>
         <select
-          v-if="scopes.length > 0"
+          v-if="scopes.length > 0 && !keysOnly"
           class="ak-input"
           :aria-label="t('settings.accounts.cli.new-account-scope')"
           :value="scope || scopes[0]"
@@ -119,7 +147,7 @@ const canSave = computed(
         </select>
       </div>
       <div class="add-ways">
-        <button type="button" class="add-way" @click="$emit('subscribe', agentKey)">
+        <button type="button" class="add-way" :disabled="keysOnly" @click="$emit('subscribe', agentKey)">
           <b>{{ t('settings.accounts.api-keys.add.subscription') }}</b>
           <span>{{ t('settings.accounts.api-keys.add.subscription-desc') }}</span>
         </button>
@@ -150,6 +178,19 @@ const canSave = computed(
     <form v-else @submit.prevent="save">
       <h4 class="ak-title">{{ t('settings.accounts.api-keys.form.title') }}</h4>
       <p class="ak-lead">{{ t('settings.accounts.api-keys.form.billing') }}</p>
+      <template v-if="(keyScopes ?? []).length > 1">
+        <label class="ak-label" for="api-key-provider">{{ t('settings.accounts.api-keys.form.provider') }}</label>
+        <select id="api-key-provider" v-model="keyScope" class="ak-input">
+          <option v-for="choice in keyScopes" :key="choice" :value="choice">{{ choice }}</option>
+        </select>
+      </template>
+      <p v-if="keyWontWork" class="ak-hint ak-warn" role="status" data-testid="api-key-ignored">
+        {{
+          keyIgnoredNow
+            ? t('settings.accounts.api-keys.form.key-ignored-now', { agent: agentLabel })
+            : t('settings.accounts.api-keys.form.key-ignored-scope')
+        }}
+      </p>
       <label class="ak-label" for="api-key-name">{{ t('settings.accounts.api-keys.form.name') }}</label>
       <input id="api-key-name" v-model="name" class="ak-input" maxlength="60" autocomplete="off" />
       <ApiKeyField

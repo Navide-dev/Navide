@@ -7978,7 +7978,10 @@
           "test-rejected": "The vendor rejected this key.",
           "test-unknown": "Could not check the key. You can still save it.",
           "save": "Save account",
-          "env-disclosure": "This CLI reads the key from its environment, so other programs running as you on this computer can read it too."
+          "env-disclosure": "This CLI reads the key from its environment, so other programs running as you on this computer can read it too.",
+          "provider": "Provider",
+          "key-ignored-now": "{agent} is set to sign in another way, so this key will not be used.",
+          "key-ignored-scope": "You are already signed in to this provider. The sign-in is used first, so this key will not be used."
         },
         "safe": {
           "local": "Stored only on this computer",

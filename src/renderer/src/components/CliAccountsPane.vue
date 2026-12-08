@@ -67,7 +67,12 @@ const selection = ref<AccountSelection | null>(null)
 const listQuery = ref('')
 const addAgent = ref('')
 
-const listAgents = computed(() => CLI_AGENT_SPECS.filter((s) => supported(s.agentKey)))
+const listAgents = computed(() => CLI_AGENT_SPECS.filter((s) => supported(s.agentKey) || keyOnly(s.agentKey)))
+
+/** A CLI with no sign-in accounts: it lists its API key accounts only. */
+function keyOnly(agentKey: string): boolean {
+  return props.api.apiKeyOnlyAgents?.value?.includes(agentKey) === true
+}
 
 function agentLabel(agentKey: string): string {
   return CLI_AGENT_SPECS.find((s) => s.agentKey === agentKey)?.label ?? agentKey
@@ -259,7 +264,7 @@ function slotKey(agentKey: string, profile: CliProfile | null): string {
 /** The agent's cards in the user's order; null = the built-in Default. */
 function orderedCards(agentKey: string): (CliProfile | null)[] {
   return props.api.orderedSlotIds(agentKey).flatMap((id) => {
-    if (id === null) return [null]
+    if (id === null) return keyOnly(agentKey) ? [] : [null]
     const profile = props.api.findProfile(id)
     return profile ? [profile] : []
   })
@@ -942,8 +947,8 @@ onMounted(() => refreshUsage())
                 }"
                 :aria-current="isSelectedAccount(spec.agentKey, p?.id ?? null) ? 'true' : undefined"
                 :data-account="slotKey(spec.agentKey, p)"
-                :draggable="api.profilesForAgent(spec.agentKey).length > 0 ? 'true' : undefined"
-                :title="api.profilesForAgent(spec.agentKey).length > 0 ? $t('settings.accounts.cli.order-handle') : undefined"
+                :draggable="api.profilesForAgent(spec.agentKey).length > 0 && !keyOnly(spec.agentKey) ? 'true' : undefined"
+                :title="api.profilesForAgent(spec.agentKey).length > 0 && !keyOnly(spec.agentKey) ? $t('settings.accounts.cli.order-handle') : undefined"
                 @click="selection = { type: 'account', agentKey: spec.agentKey, profileId: p?.id ?? null }"
                 @dragstart="onOrderDragStart($event, spec.agentKey, p)"
                 @dragend="onOrderDragEnd"
@@ -985,6 +990,10 @@ onMounted(() => refreshUsage())
           :scopes="scopeChoices(addAgent)"
           :scope="newAccountScope[addAgent] ?? ''"
           :key-readable="api.apiKeyAgents?.value?.[addAgent]?.readableByOtherPrograms === true"
+          :keys-only="keyOnly(addAgent)"
+          :key-scopes="api.apiKeyAgents?.value?.[addAgent]?.scopes ?? []"
+          :key-ignored-now="api.apiKeyAgents?.value?.[addAgent]?.keyIgnoredNow === true"
+          :key-ignored-scopes="api.apiKeyAgents?.value?.[addAgent]?.keyIgnoredScopes ?? []"
           @update:scope="newAccountScope[addAgent] = $event"
           @subscribe="addAccount"
           @saved="apiKeySaved"
@@ -1362,10 +1371,10 @@ onMounted(() => refreshUsage())
     </div>
 
     <!-- Agents that cannot isolate multiple accounts (e.g. antigravity). -->
-    <section v-if="CLI_AGENT_SPECS.some((s) => !supported(s.agentKey))" class="cli-agent cli-unsupported-group">
+    <section v-if="CLI_AGENT_SPECS.some((s) => !supported(s.agentKey) && !keyOnly(s.agentKey))" class="cli-agent cli-unsupported-group">
       <p class="cli-unsupported">{{ $t('settings.accounts.cli.unsupported') }}</p>
       <ul class="cli-unsupported-list">
-        <li v-for="spec in CLI_AGENT_SPECS.filter((s) => !supported(s.agentKey))" :key="spec.agentKey" :data-agent="spec.agentKey">{{ spec.label }}</li>
+        <li v-for="spec in CLI_AGENT_SPECS.filter((s) => !supported(s.agentKey) && !keyOnly(s.agentKey))" :key="spec.agentKey" :data-agent="spec.agentKey">{{ spec.label }}</li>
       </ul>
     </section>
   </div>

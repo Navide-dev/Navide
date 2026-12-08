@@ -7978,7 +7978,10 @@
           "test-rejected": "廠商拒絕了這組金鑰。",
           "test-unknown": "無法檢查金鑰，但仍可儲存。",
           "save": "儲存帳號",
-          "env-disclosure": "這個 CLI 從環境變數讀金鑰，這台電腦上以你身分執行的其他程式也讀得到這把金鑰。"
+          "env-disclosure": "這個 CLI 從環境變數讀金鑰，這台電腦上以你身分執行的其他程式也讀得到這把金鑰。",
+          "provider": "供應商",
+          "key-ignored-now": "{agent} 目前設定為其他登入方式，這把金鑰不會生效。",
+          "key-ignored-scope": "這家已有登入資料，會優先使用登入，這把金鑰不會生效。"
         },
         "safe": {
           "local": "只存放在這台電腦",

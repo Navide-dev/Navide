@@ -272,6 +272,8 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
   const slotOrder = ref<CliProfileSlotOrder>({})
   const supportedAgents = ref<string[]>([])
   const apiKeyAgents = ref<Record<string, ApiKeyAgentDelivery>>({})
+  /** CLIs with no sign-in accounts that take API key accounts. */
+  const apiKeyOnlyAgents = ref<string[]>([])
   const loaded = ref<boolean>(false)
   const loading = ref<boolean>(false)
   const error = ref<string>('')
@@ -296,6 +298,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
         supported_agents: string[]
         account_capabilities?: Record<string, CliAccountCapability>
         api_key_agents?: Record<string, ApiKeyAgentDelivery>
+        api_key_only_agents?: string[]
       }>('cli_profiles.list', {})
       if (!resp.ok || !resp.payload) {
         error.value = resp.error?.message ?? 'failed to load CLI profiles'
@@ -312,6 +315,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
       supportedAgents.value = resp.payload.supported_agents
       accountCapabilities.value = resp.payload.account_capabilities ?? {}
       apiKeyAgents.value = resp.payload.api_key_agents ?? {}
+      apiKeyOnlyAgents.value = resp.payload.api_key_only_agents ?? []
       loaded.value = true
     } catch (err) {
       error.value = String((err as Error).message ?? err)
@@ -739,6 +743,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
     duplicates,
     supportedAgents,
     apiKeyAgents,
+    apiKeyOnlyAgents,
     loaded,
     loading,
     error,

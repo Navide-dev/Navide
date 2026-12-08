@@ -290,7 +290,7 @@ def make_probe(
             pane_default = next((p for p in doc.get("profiles") or [] if p.get("id") == chosen), None)
             if is_api_key(pane_default) and not agents_may_use(pane_default):
                 return "agents-not-allowed"
-        if agent in supported_agents:
+        if agent in supported_agents or is_api_key(profile):
             state = await asyncio.to_thread(login_state, agent, slot, profile)
             if state != "ok":
                 return state
@@ -304,12 +304,15 @@ def make_probe(
 def _app_login_state(agent: str, slot: str, profile: Mapping[str, Any] | None) -> str:
     from .api_key_accounts import is_api_key
     from .quota_failover import QuotaFailoverService
-    from .ws_handlers import _slot_login_reason
 
     if is_api_key(profile):
         # Failover's "auto switch" opt-in is a different switch from "allow
-        # agents"; only the key's presence matters here.
-        return _slot_login_reason(agent, slot) or "ok"
+        # agents"; only the key's presence matters here. Only codex keeps its
+        # key in the account's credential slot; every other CLI's key is an
+        # app secret, which the slot read would call signed out.
+        from .api_key_accounts import key_present
+
+        return "ok" if key_present(profile) else "signed-out"
     return QuotaFailoverService._login_state(agent, slot)
 
 

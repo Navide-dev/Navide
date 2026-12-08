@@ -7978,7 +7978,10 @@
           "test-rejected": "El proveedor ha rechazado esta clave.",
           "test-unknown": "No se pudo comprobar la clave. Aun así, puedes guardarla.",
           "save": "Guardar cuenta",
-          "env-disclosure": "Esta CLI lee la clave de su entorno, así que otros programas que se ejecutan con tu usuario en este equipo también pueden leerla."
+          "env-disclosure": "Esta CLI lee la clave de su entorno, así que otros programas que se ejecutan con tu usuario en este equipo también pueden leerla.",
+          "provider": "Proveedor",
+          "key-ignored-now": "{agent} está configurado para iniciar sesión de otra forma, así que esta clave no se usará.",
+          "key-ignored-scope": "Ya has iniciado sesión con este proveedor. Se usa primero ese inicio de sesión, así que esta clave no se usará."
         },
         "safe": {
           "local": "Se guarda solo en este ordenador",
