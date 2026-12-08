@@ -8837,7 +8837,101 @@
     "download-now": "Télécharger la mise à jour",
     "later": "Plus tard",
     "restart-confirm-title": "Redémarrer pour installer la mise à jour ?",
-    "restart-confirm-body": "Navide v{version} est téléchargée. L’application va se fermer puis se rouvrir pour terminer l’installation. Redémarrer maintenant ?"
+    "restart-confirm-body": "Navide v{version} est téléchargée. L’application va se fermer puis se rouvrir pour terminer l’installation. Redémarrer maintenant ?",
+    "versions": {
+      "title": "Installer une autre version",
+      "loading": "Chargement des versions…",
+      "list-failed": "Impossible de charger la liste des versions.",
+      "retry": "Réessayer",
+      "cached": "Hors ligne. Affichage de la dernière liste obtenue.",
+      "col": {
+        "version": "Version",
+        "date": "Publiée le",
+        "compat": "Compatibilité",
+        "action": "Opération"
+      },
+      "current": "Utilisée",
+      "preview": "Préversion",
+      "install": "Installer",
+      "download": "Télécharger",
+      "not-on-platform": "Non disponible sur cette plateforme",
+      "grade": {
+        "green": "Prête à l’emploi",
+        "yellow": "Certaines fonctions peuvent être affectées",
+        "red": "Ancienne, utilise des données à part",
+        "red-manual": "Ancienne, à installer vous-même"
+      },
+      "impact": {
+        "relogin-claude": "Reconnexion à Claude nécessaire",
+        "finished-schedules-may-rerun": "Les planifications terminées peuvent se relancer"
+      },
+      "show-all": "Afficher les {count} versions",
+      "show-recent": "Afficher seulement les {count} dernières",
+      "backup-note": "Vos données sont entièrement sauvegardées avant le changement. Les sauvegardes sont conservées 30 jours.",
+      "open-backups": "Ouvrir le dossier de sauvegarde",
+      "open-backups-failed": "Impossible d’ouvrir le dossier de sauvegarde.",
+      "cancel": "Annuler",
+      "still-usable": "Rien n’a changé. Vous pouvez continuer à utiliser cette version.",
+      "phase": {
+        "backing-up": "Sauvegarde de vos données…",
+        "downloading": "Téléchargement de {version}… {percent} %",
+        "verifying": "Vérification du fichier…",
+        "separating-data": "Préparation de données à part…",
+        "installing": "Installation de {version}…",
+        "restarting": "Redémarrage…",
+        "revealed": "{version} est téléchargée et vérifiée.",
+        "cancelled": "Annulé. Rien n’a changé."
+      },
+      "failure": {
+        "busy": "Une autre version est déjà en cours d’installation.",
+        "unknown-version": "Cette version est introuvable.",
+        "no-installer-for-platform": "Cette version n’est pas disponible sur cette plateforme.",
+        "not-acknowledged": "Confirmez d’abord l’avertissement.",
+        "insufficient-space": "Espace disque insuffisant. Rien n’a été installé.",
+        "backup-failed": "Impossible de sauvegarder vos données. Rien n’a été installé.",
+        "download-failed": "Échec du téléchargement. Vérifiez votre connexion et réessayez.",
+        "checksum-mismatch": "Le fichier téléchargé ne correspond pas au fichier officiel. Rien n’a été installé.",
+        "separate-data-failed": "Impossible de préparer des données à part. Rien n’a été installé.",
+        "install-failed": "Échec de l’installation."
+      },
+      "manual": {
+        "title": "Installer {version} vous-même",
+        "saved": "Enregistré dans :",
+        "quit": "Quittez Navide.",
+        "deb-run": "Dans un terminal, dans le dossier de téléchargement, exécutez :",
+        "reopen": "Rouvrez Navide.",
+        "mac-replace": "Décompressez le fichier et glissez Navide dans Applications pour remplacer l’app actuelle.",
+        "mac-open": "Ouvrez Navide. Si macOS la bloque, allez dans Réglages Système › Confidentialité et sécurité et cliquez sur Ouvrir quand même."
+      },
+      "dialog": {
+        "title": "Installer {version} ?",
+        "red-title": "{version} est trop ancienne pour vos données actuelles",
+        "download-title": "Télécharger {version} ?",
+        "backup": "Vos données actuelles sont d’abord entièrement sauvegardées et restent utilisées.",
+        "red-kept": "Vos données actuelles sont conservées telles quelles. Rien n’est supprimé ni modifié.",
+        "red-blank": "{version} démarre à vide, sans vos réglages, comptes ni conversations actuels.",
+        "red-relogin": "Après le changement, reconnectez-vous à Claude et à vos autres comptes.",
+        "red-reattach": "Quand vous reviendrez à une version plus récente, vous pourrez rattacher vos données d’origine en un clic. Les données ajoutées sous {version} sont conservées à part, sans fusion.",
+        "impact": {
+          "relogin-claude": "Cette version demande de vous reconnecter à Claude.",
+          "finished-schedules-may-rerun": "Les planifications terminées peuvent se relancer. Désactivez d’abord celles dont vous n’avez pas besoin."
+        },
+        "manual": "Cette version ne s’installe pas en un clic. Après le téléchargement, suivez les étapes affichées.",
+        "no-auto-update": "Vous serez prévenu des nouvelles versions, mais elles ne s’installeront pas seules.",
+        "ack": "J’ai compris. Installer {version}.",
+        "cancel": "Annuler",
+        "ok": "Installer {version}",
+        "download-ok": "Télécharger {version}"
+      },
+      "reattach": {
+        "prompt": "Vous avez utilisé des données à part sous {version}. Rattacher vos données d’origine ?",
+        "later": "Plus tard",
+        "ok": "Rattacher les données d’origine",
+        "failed": "Impossible de rattacher vos données. Vos données actuelles n’ont pas changé.",
+        "done": "Vos données d’origine sont de retour.",
+        "kept": "Les données de cette période sont dans :"
+      }
+    }
   },
   "announce": {
     "title": "Annonces",

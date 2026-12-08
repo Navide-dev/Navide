@@ -8837,7 +8837,101 @@
     "download-now": "アップデートをダウンロード",
     "later": "後で",
     "restart-confirm-title": "再起動してアップデートをインストールしますか？",
-    "restart-confirm-body": "Navide v{version} をダウンロードしました。インストールを完了するため、アプリを閉じて開き直します。今すぐ再起動しますか？"
+    "restart-confirm-body": "Navide v{version} をダウンロードしました。インストールを完了するため、アプリを閉じて開き直します。今すぐ再起動しますか？",
+    "versions": {
+      "title": "ほかのバージョンをインストール",
+      "loading": "バージョン一覧を取得しています…",
+      "list-failed": "バージョン一覧を取得できませんでした。",
+      "retry": "再試行",
+      "cached": "オフラインのため、前回取得した一覧を表示しています。",
+      "col": {
+        "version": "バージョン",
+        "date": "公開日",
+        "compat": "互換性",
+        "action": "操作"
+      },
+      "current": "使用中",
+      "preview": "プレビュー版",
+      "install": "インストール",
+      "download": "ダウンロード",
+      "not-on-platform": "このプラットフォーム向けはありません",
+      "grade": {
+        "green": "そのまま使えます",
+        "yellow": "一部の機能に影響があります",
+        "red": "古い版のため別のデータを使います",
+        "red-manual": "古い版のため手動でインストール"
+      },
+      "impact": {
+        "relogin-claude": "Claude に再ログインが必要",
+        "finished-schedules-may-rerun": "終了したスケジュールが再実行される可能性"
+      },
+      "show-all": "全 {count} バージョンを表示",
+      "show-recent": "最新の {count} 件だけ表示",
+      "backup-note": "切り替える前に現在のデータを完全にバックアップします。バックアップは 30 日間保存されます。",
+      "open-backups": "バックアップフォルダを開く",
+      "open-backups-failed": "バックアップフォルダを開けませんでした。",
+      "cancel": "キャンセル",
+      "still-usable": "現在のバージョンは変更されていません。そのまま使えます。",
+      "phase": {
+        "backing-up": "データをバックアップしています…",
+        "downloading": "{version} をダウンロード中… {percent}%",
+        "verifying": "ファイルを確認しています…",
+        "separating-data": "別のデータを準備しています…",
+        "installing": "{version} をインストールしています…",
+        "restarting": "まもなく再起動します…",
+        "revealed": "{version} をダウンロードし、ファイルを確認しました。",
+        "cancelled": "キャンセルしました。現在のバージョンは変更されていません。"
+      },
+      "failure": {
+        "busy": "別のバージョンをインストール中です。",
+        "unknown-version": "このバージョンが見つかりません。",
+        "no-installer-for-platform": "このプラットフォーム向けのこのバージョンはありません。",
+        "not-acknowledged": "先に確認のチェックを入れてください。",
+        "insufficient-space": "ディスクの空き容量が足りないため、インストールしませんでした。",
+        "backup-failed": "データをバックアップできなかったため、インストールしませんでした。",
+        "download-failed": "ダウンロードに失敗しました。接続を確認してもう一度お試しください。",
+        "checksum-mismatch": "ダウンロードしたファイルが公式のものと一致しないため、インストールしませんでした。",
+        "separate-data-failed": "別のデータを準備できなかったため、インストールしませんでした。",
+        "install-failed": "インストールに失敗しました。"
+      },
+      "manual": {
+        "title": "{version} を手動でインストール",
+        "saved": "保存先：",
+        "quit": "Navide を終了します。",
+        "deb-run": "ターミナルでダウンロードフォルダに移動し、次を実行します：",
+        "reopen": "Navide をもう一度開きます。",
+        "mac-replace": "ファイルを解凍し、Navide を「アプリケーション」フォルダにドラッグして置き換えます。",
+        "mac-open": "Navide を開きます。macOS にブロックされた場合は「システム設定 › プライバシーとセキュリティ」で「このまま開く」をクリックします。"
+      },
+      "dialog": {
+        "title": "{version} をインストールしますか？",
+        "red-title": "{version} は古く、現在のデータと互換性がありません",
+        "download-title": "{version} をダウンロードしますか？",
+        "backup": "現在のデータを先に完全にバックアップし、そのまま使い続けます。",
+        "red-kept": "現在のデータはそのまま保持され、削除も変更もされません。",
+        "red-blank": "{version} は空の状態で始まり、現在の設定・アカウント・会話は表示されません。",
+        "red-relogin": "切り替えた後、Claude などのアカウントに再ログインが必要です。",
+        "red-reattach": "新しいバージョンに戻したとき、元のデータをワンクリックで戻せます。{version} の間に追加したデータは別に保存され、統合されません。",
+        "impact": {
+          "relogin-claude": "このバージョンでは Claude アカウントへの再ログインが必要です。",
+          "finished-schedules-may-rerun": "終了したスケジュールが再実行される可能性があります。不要なスケジュールは先に無効にしてください。"
+        },
+        "manual": "このバージョンはワンクリックではインストールできません。ダウンロード後、表示される手順に従ってください。",
+        "no-auto-update": "新しいバージョンが出たら通知しますが、自動ではインストールしません。",
+        "ack": "理解しました。{version} をインストールします",
+        "cancel": "キャンセル",
+        "ok": "{version} をインストール",
+        "download-ok": "{version} をダウンロード"
+      },
+      "reattach": {
+        "prompt": "{version} の間は別のデータを使っていました。元のデータに戻しますか？",
+        "later": "後で",
+        "ok": "元のデータに戻す",
+        "failed": "データを戻せませんでした。現在のデータは変更されていません。",
+        "done": "元のデータに戻しました。",
+        "kept": "その期間のデータの保存先："
+      }
+    }
   },
   "announce": {
     "title": "お知らせ",

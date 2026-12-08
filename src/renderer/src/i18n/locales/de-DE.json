@@ -8837,7 +8837,101 @@
     "download-now": "Update herunterladen",
     "later": "Später",
     "restart-confirm-title": "Neu starten, um das Update zu installieren?",
-    "restart-confirm-body": "Navide v{version} ist heruntergeladen. Die App wird geschlossen und wieder geöffnet, um die Installation abzuschließen. Jetzt neu starten?"
+    "restart-confirm-body": "Navide v{version} ist heruntergeladen. Die App wird geschlossen und wieder geöffnet, um die Installation abzuschließen. Jetzt neu starten?",
+    "versions": {
+      "title": "Andere Version installieren",
+      "loading": "Versionen werden geladen…",
+      "list-failed": "Die Versionsliste konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "cached": "Offline. Die zuletzt geladene Liste wird angezeigt.",
+      "col": {
+        "version": "Version",
+        "date": "Veröffentlicht",
+        "compat": "Kompatibilität",
+        "action": "Aktion"
+      },
+      "current": "In Verwendung",
+      "preview": "Vorabversion",
+      "install": "Installieren",
+      "download": "Herunterladen",
+      "not-on-platform": "Für diese Plattform nicht verfügbar",
+      "grade": {
+        "green": "Direkt nutzbar",
+        "yellow": "Einige Funktionen können betroffen sein",
+        "red": "Älter; nutzt getrennte Daten",
+        "red-manual": "Älter; selbst installieren"
+      },
+      "impact": {
+        "relogin-claude": "Erneut bei Claude anmelden",
+        "finished-schedules-may-rerun": "Beendete Zeitpläne laufen evtl. erneut"
+      },
+      "show-all": "Alle {count} Versionen anzeigen",
+      "show-recent": "Nur die neuesten {count} anzeigen",
+      "backup-note": "Vor dem Wechsel werden deine Daten vollständig gesichert. Sicherungen bleiben 30 Tage erhalten.",
+      "open-backups": "Sicherungsordner öffnen",
+      "open-backups-failed": "Der Sicherungsordner konnte nicht geöffnet werden.",
+      "cancel": "Abbrechen",
+      "still-usable": "Nichts wurde geändert. Du kannst diese Version weiter nutzen.",
+      "phase": {
+        "backing-up": "Daten werden gesichert…",
+        "downloading": "{version} wird heruntergeladen… {percent}%",
+        "verifying": "Datei wird geprüft…",
+        "separating-data": "Getrennte Daten werden vorbereitet…",
+        "installing": "{version} wird installiert…",
+        "restarting": "Neustart…",
+        "revealed": "{version} ist heruntergeladen und geprüft.",
+        "cancelled": "Abgebrochen. Nichts wurde geändert."
+      },
+      "failure": {
+        "busy": "Es wird bereits eine andere Version installiert.",
+        "unknown-version": "Diese Version wurde nicht gefunden.",
+        "no-installer-for-platform": "Diese Version ist für diese Plattform nicht verfügbar.",
+        "not-acknowledged": "Bestätige zuerst den Hinweis.",
+        "insufficient-space": "Nicht genug Speicherplatz. Es wurde nichts installiert.",
+        "backup-failed": "Die Daten konnten nicht gesichert werden. Es wurde nichts installiert.",
+        "download-failed": "Download fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
+        "checksum-mismatch": "Die heruntergeladene Datei stimmt nicht mit der offiziellen überein. Es wurde nichts installiert.",
+        "separate-data-failed": "Getrennte Daten konnten nicht vorbereitet werden. Es wurde nichts installiert.",
+        "install-failed": "Installation fehlgeschlagen."
+      },
+      "manual": {
+        "title": "{version} selbst installieren",
+        "saved": "Gespeichert unter:",
+        "quit": "Beende Navide.",
+        "deb-run": "Führe im Terminal im Download-Ordner aus:",
+        "reopen": "Öffne Navide erneut.",
+        "mac-replace": "Entpacke die Datei und ziehe Navide in den Ordner Programme, um die aktuelle App zu ersetzen.",
+        "mac-open": "Öffne Navide. Blockiert macOS die App, klicke unter Systemeinstellungen › Datenschutz & Sicherheit auf Dennoch öffnen."
+      },
+      "dialog": {
+        "title": "{version} installieren?",
+        "red-title": "{version} ist zu alt für deine aktuellen Daten",
+        "download-title": "{version} herunterladen?",
+        "backup": "Deine aktuellen Daten werden zuerst vollständig gesichert und weiter verwendet.",
+        "red-kept": "Deine aktuellen Daten bleiben unverändert erhalten. Nichts wird gelöscht oder geändert.",
+        "red-blank": "{version} startet leer, ohne deine aktuellen Einstellungen, Konten und Chats.",
+        "red-relogin": "Nach dem Wechsel musst du dich erneut bei Claude und deinen anderen Konten anmelden.",
+        "red-reattach": "Wenn du wieder auf eine neuere Version aktualisierst, kannst du deine ursprünglichen Daten mit einem Klick wieder einbinden. Daten aus {version} werden getrennt aufbewahrt und nicht zusammengeführt.",
+        "impact": {
+          "relogin-claude": "Diese Version erfordert eine erneute Anmeldung bei Claude.",
+          "finished-schedules-may-rerun": "Beendete Zeitpläne können erneut laufen. Deaktiviere vorher die, die du nicht brauchst."
+        },
+        "manual": "Diese Version lässt sich nicht mit einem Klick installieren. Folge nach dem Download den angezeigten Schritten.",
+        "no-auto-update": "Du wirst über neue Versionen informiert, sie werden aber nicht automatisch installiert.",
+        "ack": "Verstanden. {version} installieren.",
+        "cancel": "Abbrechen",
+        "ok": "{version} installieren",
+        "download-ok": "{version} herunterladen"
+      },
+      "reattach": {
+        "prompt": "Unter {version} hast du getrennte Daten verwendet. Ursprüngliche Daten wieder einbinden?",
+        "later": "Später",
+        "ok": "Ursprüngliche Daten einbinden",
+        "failed": "Die Daten konnten nicht eingebunden werden. Deine aktuellen Daten wurden nicht geändert.",
+        "done": "Deine ursprünglichen Daten sind wieder da.",
+        "kept": "Daten aus diesem Zeitraum liegen unter:"
+      }
+    }
   },
   "announce": {
     "title": "Mitteilungen",

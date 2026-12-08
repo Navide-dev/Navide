@@ -8837,7 +8837,101 @@
     "download-now": "下載更新",
     "later": "稍後再說",
     "restart-confirm-title": "重新啟動以安裝更新？",
-    "restart-confirm-body": "Navide v{version} 已下載完成。App 會關閉並重新開啟以完成安裝。要現在重新啟動嗎？"
+    "restart-confirm-body": "Navide v{version} 已下載完成。App 會關閉並重新開啟以完成安裝。要現在重新啟動嗎？",
+    "versions": {
+      "title": "安裝其他版本",
+      "loading": "正在取得版本清單…",
+      "list-failed": "無法取得版本清單。",
+      "retry": "重試",
+      "cached": "目前無法連線，顯示上次取得的清單。",
+      "col": {
+        "version": "版本",
+        "date": "發佈日",
+        "compat": "相容",
+        "action": "操作"
+      },
+      "current": "使用中",
+      "preview": "預覽版",
+      "install": "安裝",
+      "download": "下載",
+      "not-on-platform": "這個平台沒有這一版",
+      "grade": {
+        "green": "可直接使用",
+        "yellow": "部分功能可能受影響",
+        "red": "較舊，會用另一份資料",
+        "red-manual": "較舊，需自行安裝"
+      },
+      "impact": {
+        "relogin-claude": "需要重新登入 Claude",
+        "finished-schedules-may-rerun": "已結束的排程可能再執行"
+      },
+      "show-all": "顯示全部 {count} 個版本",
+      "show-recent": "只顯示最近 {count} 版",
+      "backup-note": "換版前會先完整備份目前的資料，備份保留 30 天。",
+      "open-backups": "打開備份資料夾",
+      "open-backups-failed": "無法打開備份資料夾。",
+      "cancel": "取消",
+      "still-usable": "目前的版本沒有變動，可以照常使用。",
+      "phase": {
+        "backing-up": "正在備份目前的資料…",
+        "downloading": "正在下載 {version}… {percent}%",
+        "verifying": "正在確認檔案…",
+        "separating-data": "正在準備另一份資料…",
+        "installing": "正在安裝 {version}…",
+        "restarting": "即將重新啟動…",
+        "revealed": "{version} 已下載，檔案確認無誤。",
+        "cancelled": "已取消，目前的版本沒有變動。"
+      },
+      "failure": {
+        "busy": "已經有一個版本正在安裝。",
+        "unknown-version": "找不到這一版。",
+        "no-installer-for-platform": "這個平台沒有這一版。",
+        "not-acknowledged": "請先勾選確認。",
+        "insufficient-space": "磁碟空間不足，沒有安裝。",
+        "backup-failed": "無法備份目前的資料，沒有安裝。",
+        "download-failed": "下載失敗，請檢查網路連線後再試一次。",
+        "checksum-mismatch": "下載的檔案和官方的不符，沒有安裝。",
+        "separate-data-failed": "無法準備另一份資料，沒有安裝。",
+        "install-failed": "安裝失敗。"
+      },
+      "manual": {
+        "title": "自行安裝 {version}",
+        "saved": "已存到：",
+        "quit": "結束 Navide。",
+        "deb-run": "在終端機切到下載資料夾，執行：",
+        "reopen": "重新打開 Navide。",
+        "mac-replace": "解壓縮檔案，把 Navide 拖到「應用程式」資料夾並取代原本的。",
+        "mac-open": "打開 Navide；若被 macOS 擋下，到「系統設定 › 隱私權與安全性」按「強制打開」。"
+      },
+      "dialog": {
+        "title": "安裝 {version}？",
+        "red-title": "{version} 太舊，和目前的資料不相容",
+        "download-title": "下載 {version}？",
+        "backup": "目前的資料會先完整備份，並繼續使用。",
+        "red-kept": "目前的資料會整份保留，不會刪除或修改。",
+        "red-blank": "{version} 會從空白開始，看不到現有的設定、帳號和對話。",
+        "red-relogin": "換版後要重新登入 Claude 等帳號。",
+        "red-reattach": "之後更新回新版時，可以一鍵接回原本的資料；在 {version} 期間新增的資料會另外保存，不會合併。",
+        "impact": {
+          "relogin-claude": "這一版需要重新登入 Claude 帳號。",
+          "finished-schedules-may-rerun": "已結束的排程可能再執行，建議先停用不需要的排程。"
+        },
+        "manual": "這一版無法一鍵安裝，下載後請照畫面上的步驟安裝。",
+        "no-auto-update": "之後有新版會通知你，但不會自動安裝。",
+        "ack": "我了解，要安裝 {version}",
+        "cancel": "取消",
+        "ok": "安裝 {version}",
+        "download-ok": "下載 {version}"
+      },
+      "reattach": {
+        "prompt": "你之前在 {version} 期間使用另一份資料。要接回原本的資料嗎？",
+        "later": "稍後",
+        "ok": "接回原本的資料",
+        "failed": "無法接回資料，目前的資料沒有變動。",
+        "done": "已接回原本的資料。",
+        "kept": "那段期間的資料保存在："
+      }
+    }
   },
   "announce": {
     "title": "公告通知",

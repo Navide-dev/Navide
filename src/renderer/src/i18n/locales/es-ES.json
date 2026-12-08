@@ -8837,7 +8837,101 @@
     "download-now": "Descargar actualización",
     "later": "Más tarde",
     "restart-confirm-title": "¿Reiniciar para instalar la actualización?",
-    "restart-confirm-body": "Navide v{version} está descargada. La app se cerrará y se volverá a abrir para terminar la instalación. ¿Reiniciar ahora?"
+    "restart-confirm-body": "Navide v{version} está descargada. La app se cerrará y se volverá a abrir para terminar la instalación. ¿Reiniciar ahora?",
+    "versions": {
+      "title": "Instalar otra versión",
+      "loading": "Cargando versiones…",
+      "list-failed": "No se pudo cargar la lista de versiones.",
+      "retry": "Reintentar",
+      "cached": "Sin conexión. Se muestra la última lista obtenida.",
+      "col": {
+        "version": "Versión",
+        "date": "Publicada",
+        "compat": "Compatibilidad",
+        "action": "Acción"
+      },
+      "current": "En uso",
+      "preview": "Versión preliminar",
+      "install": "Instalar",
+      "download": "Descargar",
+      "not-on-platform": "No disponible en esta plataforma",
+      "grade": {
+        "green": "Lista para usar",
+        "yellow": "Algunas funciones pueden verse afectadas",
+        "red": "Antigua; usa datos aparte",
+        "red-manual": "Antigua; instálala tú"
+      },
+      "impact": {
+        "relogin-claude": "Volver a iniciar sesión en Claude",
+        "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse"
+      },
+      "show-all": "Mostrar las {count} versiones",
+      "show-recent": "Mostrar solo las {count} más recientes",
+      "backup-note": "Antes de cambiar se hace una copia de seguridad completa de tus datos. Las copias se conservan 30 días.",
+      "open-backups": "Abrir carpeta de copias",
+      "open-backups-failed": "No se pudo abrir la carpeta de copias.",
+      "cancel": "Cancelar",
+      "still-usable": "No se cambió nada. Puedes seguir usando esta versión.",
+      "phase": {
+        "backing-up": "Haciendo copia de tus datos…",
+        "downloading": "Descargando {version}… {percent}%",
+        "verifying": "Comprobando el archivo…",
+        "separating-data": "Preparando datos aparte…",
+        "installing": "Instalando {version}…",
+        "restarting": "Reiniciando…",
+        "revealed": "{version} se ha descargado y comprobado.",
+        "cancelled": "Cancelado. No se cambió nada."
+      },
+      "failure": {
+        "busy": "Ya se está instalando otra versión.",
+        "unknown-version": "No se encontró esta versión.",
+        "no-installer-for-platform": "Esta versión no está disponible en esta plataforma.",
+        "not-acknowledged": "Confirma primero el aviso.",
+        "insufficient-space": "No hay espacio suficiente en el disco. No se instaló nada.",
+        "backup-failed": "No se pudo hacer la copia de tus datos. No se instaló nada.",
+        "download-failed": "La descarga falló. Comprueba la conexión e inténtalo de nuevo.",
+        "checksum-mismatch": "El archivo descargado no coincide con el oficial. No se instaló nada.",
+        "separate-data-failed": "No se pudieron preparar los datos aparte. No se instaló nada.",
+        "install-failed": "La instalación falló."
+      },
+      "manual": {
+        "title": "Instalar {version} manualmente",
+        "saved": "Guardado en:",
+        "quit": "Cierra Navide.",
+        "deb-run": "En una terminal, dentro de la carpeta de descargas, ejecuta:",
+        "reopen": "Vuelve a abrir Navide.",
+        "mac-replace": "Descomprime el archivo y arrastra Navide a Aplicaciones, sustituyendo la actual.",
+        "mac-open": "Abre Navide. Si macOS lo bloquea, ve a Ajustes del Sistema › Privacidad y seguridad y pulsa Abrir igualmente."
+      },
+      "dialog": {
+        "title": "¿Instalar {version}?",
+        "red-title": "{version} es demasiado antigua para tus datos actuales",
+        "download-title": "¿Descargar {version}?",
+        "backup": "Primero se hace una copia completa de tus datos actuales, que se siguen usando.",
+        "red-kept": "Tus datos actuales se conservan tal cual. No se borra ni se cambia nada.",
+        "red-blank": "{version} empieza vacía, sin tus ajustes, cuentas ni conversaciones actuales.",
+        "red-relogin": "Después del cambio, vuelve a iniciar sesión en Claude y en tus demás cuentas.",
+        "red-reattach": "Cuando vuelvas a actualizar a una versión más reciente, podrás recuperar tus datos originales con un clic. Los datos añadidos en {version} se guardan aparte y no se combinan.",
+        "impact": {
+          "relogin-claude": "Esta versión requiere volver a iniciar sesión en Claude.",
+          "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse. Desactiva antes las que no necesites."
+        },
+        "manual": "Esta versión no se puede instalar con un clic. Tras la descarga, sigue los pasos que se muestran.",
+        "no-auto-update": "Te avisaremos cuando haya una versión nueva, pero no se instalará sola.",
+        "ack": "Entiendo. Instalar {version}.",
+        "cancel": "Cancelar",
+        "ok": "Instalar {version}",
+        "download-ok": "Descargar {version}"
+      },
+      "reattach": {
+        "prompt": "Usaste datos aparte mientras estabas en {version}. ¿Recuperar tus datos originales?",
+        "later": "Más tarde",
+        "ok": "Recuperar datos originales",
+        "failed": "No se pudieron recuperar tus datos. Tus datos actuales no se cambiaron.",
+        "done": "Tus datos originales han vuelto.",
+        "kept": "Los datos de ese periodo están en:"
+      }
+    }
   },
   "announce": {
     "title": "Anuncios",
