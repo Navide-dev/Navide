@@ -20,6 +20,14 @@ export interface SwitchRecord {
     moves: MovePlanItem[]
   }
   lastSwitchFailure?: SwitchFailureRecord
+  /** A switch handed to the post-quit script; settled by the next start. */
+  pendingJob?: {
+    id: string
+    kind: 'install' | 'reattach'
+    version: string
+    moves: MovePlanItem[]
+    at: string
+  }
   /** Automatic download was turned off for the switch; restored on return. */
   autoDownloadHold?: {
     /** The user's own setting before the first switch. */
@@ -62,6 +70,18 @@ export function readSwitchRecord(path: string): SwitchRecord {
   const failure = doc.lastSwitchFailure as SwitchFailureRecord | undefined
   if (failure && typeof failure.version === 'string' && typeof failure.failure === 'string' && typeof failure.at === 'string') {
     record.lastSwitchFailure = { version: failure.version, failure: failure.failure, at: failure.at }
+  }
+  const job = doc.pendingJob as SwitchRecord['pendingJob'] | undefined
+  if (
+    job &&
+    typeof job.id === 'string' &&
+    (job.kind === 'install' || job.kind === 'reattach') &&
+    typeof job.version === 'string' &&
+    typeof job.at === 'string' &&
+    Array.isArray(job.moves) &&
+    job.moves.every(isMove)
+  ) {
+    record.pendingJob = { id: job.id, kind: job.kind, version: job.version, moves: job.moves, at: job.at }
   }
   const hold = doc.autoDownloadHold as SwitchRecord['autoDownloadHold'] | undefined
   if (hold && typeof hold.original === 'boolean' && typeof hold.targetVersion === 'string' && typeof hold.at === 'string') {
