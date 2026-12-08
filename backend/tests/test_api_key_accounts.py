@@ -1313,11 +1313,11 @@ def test_delivery_view_says_where_a_key_works(monkeypatch: pytest.MonkeyPatch) -
     view = ak.delivery_view()
     assert view["claude"] == {
         "method": "helper", "available": True, "readableByOtherPrograms": False, "perPane": True,
-        "scopes": [], "keyIgnoredNow": False,
+        "scopes": [], "keyIgnoredNow": False, "keyIgnoredScopes": [],
     }
     assert view["codex"] == {
         "method": "config-file", "available": True, "readableByOtherPrograms": False, "perPane": True,
-        "scopes": [], "keyIgnoredNow": False,
+        "scopes": [], "keyIgnoredNow": False, "keyIgnoredScopes": [],
     }
 
     monkeypatch.setattr(ak.osplat, "impl_name", "_windows")

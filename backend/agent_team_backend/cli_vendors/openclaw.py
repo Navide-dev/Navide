@@ -77,6 +77,7 @@ from ..log_readers.base import (
     user_prompt_text,
 )
 from .. import rich_images
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import Dep, ExtensionsSpec, VendorSpec, simple_command_args
 from ..usage_common import _epoch_to_iso, _num
 
@@ -101,6 +102,36 @@ _ANCHOR = "openclaw_anchor::"
 def _state_dir() -> Path:
     override = os.environ.get("OPENCLAW_STATE_DIR")
     return Path(override) if override else Path.home() / ".openclaw"
+
+
+#: API key providers and the variable each is read from when no auth profile
+#: is stored (model-auth-env resolveEnvApiKey, 2026.12.5; google is GEMINI_*).
+OPENCLAW_API_KEY_PROVIDERS: dict[str, str] = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "google": "GEMINI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+}
+
+
+def openclaw_profiled_providers(home: Path) -> tuple[str, ...]:
+    """Providers with an auth profile declared in ``openclaw.json``'s
+    ``auth.profiles``. 2026.12.5 resolves a stored profile before the
+    environment (resolveApiKeyForProviderCore, profile-first), so a key in a
+    pane's environment goes unused for these. The config holds only the
+    profiles' provider and mode, never a credential."""
+    override = os.environ.get("OPENCLAW_STATE_DIR")
+    path = (Path(override) if override else home / ".openclaw") / "openclaw.json"
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    auth = config.get("auth") if isinstance(config, dict) else None
+    profiles = auth.get("profiles") if isinstance(auth, dict) else None
+    if not isinstance(profiles, dict):
+        return ()
+    found = {entry.get("provider") for entry in profiles.values() if isinstance(entry, dict)}
+    return tuple(sorted(scope for scope in OPENCLAW_API_KEY_PROVIDERS if scope in found))
 
 
 def _cap_text(text: str) -> str:
@@ -514,6 +545,14 @@ def _session_exists(workspace_path: str, session_id: str) -> bool:
 
 
 SPEC = VendorSpec(
+    # An API key account: the provider's variable in the pane's environment.
+    # A stored auth profile for that provider wins over it; the accounts
+    # view names those providers (keyIgnoredScopes).
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars_by_scope=tuple((scope, (variable,)) for scope, variable in OPENCLAW_API_KEY_PROVIDERS.items()),
+        key_ignored_scopes=openclaw_profiled_providers,
+    ),
     key="openclaw",
     label="OpenClaw",
     extensions=ExtensionsSpec(

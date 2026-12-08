@@ -188,6 +188,9 @@ def release_pane_token(pane_id: str) -> None:
             return
         token = _PANE_TOKENS.pop(pane_id, None)
         pane_home.forget_grok_workspace(pane_id)
+        from agent_team_backend import api_key_accounts
+
+        api_key_accounts.drop_key_home(pane_id)
     if token:
         log_redaction.remove_secret(token)
 

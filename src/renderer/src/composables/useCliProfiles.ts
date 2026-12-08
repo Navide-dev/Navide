@@ -39,6 +39,8 @@ export interface ApiKeyAgentDelivery {
   scopes?: string[]
   /** The CLI's own settings currently pick a sign-in that leaves a key unused. */
   keyIgnoredNow?: boolean
+  /** The same per provider: the providers whose keys the CLI's own settings leave unused. */
+  keyIgnoredScopes?: string[]
 }
 
 /** What a vendor declares about switching accounts, as the backend reports it

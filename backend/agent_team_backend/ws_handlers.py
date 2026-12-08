@@ -10255,6 +10255,9 @@ async def _terminal_create_impl(
 
         try:
             key_env = await vault_to_thread(api_key_accounts.pane_env, agent_key, metadata.get("profile_id"))
+            key_env.update(await vault_to_thread(
+                api_key_accounts.prepare_key_home, agent_key, metadata.get("profile_id"), str(payload.get("pane_id") or ""),
+            ))
             if key_env:
                 env.update(key_env)
                 metadata[api_key_accounts.PANE_KEY_METADATA_KEY] = str(metadata.get("profile_id"))

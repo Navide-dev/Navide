@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import shlex
+import shutil
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Mapping
@@ -107,7 +108,9 @@ _QWEN_CODING_PLAN_PREFIX = "sk-" + "sp-"
 #: For a CLI that takes keys from several providers: the CLI whose prefix
 #: (``_VENDOR_PREFIXES``) a key for that provider carries. A key with another
 #: vendor's prefix is the wrong key for the provider.
-_SCOPE_PREFIX_OWNER = {"anthropic": "claude", "openai": "codex", "google": "antigravity", "gemini": "antigravity"}
+_SCOPE_PREFIX_OWNER = {
+    "anthropic": "claude", "openai": "codex", "google": "antigravity", "gemini": "antigravity", "xai": "grok",
+}
 
 
 class ApiKeyError(Exception):
@@ -206,6 +209,7 @@ def delivery_view() -> dict[str, dict[str, Any]]:
             "perPane": spec.per_pane or agent_key == "claude",
             "scopes": [name for name, _ in spec.env_vars_by_scope],
             "keyIgnoredNow": _key_ignored(spec),
+            "keyIgnoredScopes": _key_ignored_scopes(spec),
         }
     return view
 
@@ -217,6 +221,21 @@ def _key_ignored(spec: Any) -> bool:
         return bool(spec.key_ignored(Path.home()))
     except Exception:  # noqa: BLE001 - a hint only; never breaks the accounts screen
         return False
+
+
+def _key_ignored_scopes(spec: Any) -> list[str]:
+    if spec.key_ignored_scopes is None:
+        return []
+    try:
+        return sorted(spec.key_ignored_scopes(_real_home()))
+    except Exception:  # noqa: BLE001 - a hint only; never breaks the accounts screen
+        return []
+
+
+def _real_home() -> Path:
+    from .mcp_server import pane_home
+
+    return pane_home.real_home()
 
 
 def agents_may_use(profile: Mapping[str, Any] | None) -> bool:
@@ -316,7 +335,78 @@ def pane_env(agent_key: str, profile_id: Any) -> dict[str, str]:
     secret = read_secret(profile)
     scope = profile.get("scope")
     value = spec.env_value_format.format(scope=scope, key=secret) if spec.env_value_format else secret
-    return {**dict(spec.env_fixed), **{name: value for name in spec.env_vars_for(scope)}}
+    scoped = spec.scope_env(scope, _real_home()) if spec.scope_env is not None else {}
+    return {**dict(spec.env_fixed), **scoped, **{name: value for name in spec.env_vars_for(scope)}}
+
+
+#: Under the pane shims' root: ``<agent>/<pane id>`` per key pane of a CLI
+#: with a ``KeyHome``. In the user's home, outside the repo, iCloud's
+#: Desktop and Documents folders and every Navide Cloud sync scope.
+KEY_HOMES_DIR = "api-key"
+
+
+def _key_homes_root() -> Path:
+    from .mcp_server import pane_home
+
+    return pane_home.panes_root() / KEY_HOMES_DIR
+
+
+def prepare_key_home(agent_key: str, profile_id: Any, pane_id: str) -> dict[str, str]:
+    """For a CLI that reads its key from a file in its data folder
+    (``ApiKeyDelivery.key_home``): build this pane's own folder and return the
+    variables pointing the CLI at it. ``{}`` for any other CLI or account, and
+    when the folder cannot be built (the pane then runs on the user's own
+    sign-in)."""
+    from .mcp_server import pane_home
+
+    spec = delivery(agent_key)
+    home = spec.key_home if spec is not None else None
+    if home is None or not pane_home._SAFE_PANE_ID.match(pane_id or ""):
+        return {}
+    profile = _store().get(str(profile_id or ""))
+    if not is_api_key(profile) or profile.get("agentKey") != agent_key:
+        return {}
+    if not osplat.paths.symlinks_available():
+        log.warning("no symbolic links: %s key pane %s runs on the user's sign-in", agent_key, pane_id)
+        return {}
+    real = _real_home().joinpath(*home.real_dir)
+    folder = _key_homes_root() / agent_key / pane_id
+    try:
+        user = (real / home.key_file).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        user = None
+    try:
+        pane_home._mirror(folder, real, {home.key_file})
+        content = home.write(user, read_secret(profile), profile.get("scope"))
+        osplat.secret_files.write_private_plain(folder / home.key_file, content.encode("utf-8"))
+    except OSError as err:
+        log.warning("%s key pane folder failed (%s)", agent_key, type(err).__name__)
+        drop_key_home(pane_id)
+        return {}
+    return {home.env_var: str(folder), **{name: str(real.joinpath(*rel)) for name, rel in home.shared_env}}
+
+
+def drop_key_home(pane_id: str) -> None:
+    """Remove ``pane_id``'s key folders, the key with them."""
+    from .mcp_server import pane_home
+
+    if not pane_home._SAFE_PANE_ID.match(pane_id or ""):
+        return
+    root = _key_homes_root()
+    if not root.is_dir():
+        return
+    for agent_dir in root.iterdir():
+        folder = agent_dir / pane_id
+        if folder.is_dir() and not folder.is_symlink():
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def sweep_key_homes() -> None:
+    """At startup, before any pane is live: whatever key folders a previous
+    run left behind (a crash, a pane that never exited cleanly)."""
+    root = _key_homes_root()
+    if root.is_dir() and not root.is_symlink():
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def apply_pane_config(agent_key: str, metadata: Mapping[str, Any], env: dict[str, str]) -> str | None:

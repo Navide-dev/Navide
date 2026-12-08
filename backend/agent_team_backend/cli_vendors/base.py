@@ -671,6 +671,28 @@ API_KEY_PANE_MARKER = ".navide-api-key"
 
 
 @dataclass(frozen=True)
+class KeyHome:
+    """A folder of a key pane's own standing in for the CLI's data folder,
+    for a CLI that reads its key from a file there rather than from the
+    environment. Every entry of the user's folder is linked into it except
+    ``key_file``, which ``write`` makes (owner-only, rebuilt on every spawn,
+    removed with the pane). Needs symbolic links; without them the pane runs
+    on the user's own sign-in."""
+
+    # The variable that points the CLI at its data folder.
+    env_var: str
+    # The user's own data folder, under the home.
+    real_dir: tuple[str, ...]
+    key_file: str
+    # (the user's own ``key_file`` text or None, the key, the account's
+    # scope) -> the pane's ``key_file`` text.
+    write: Callable[[str | None, str, str | None], str]
+    # (variable, path under ``real_dir``): folders the CLI must keep sharing
+    # with the user's own, pointed at directly.
+    shared_env: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+
+@dataclass(frozen=True)
 class ApiKeyDelivery:
     """How an API key account's key reaches one pane of this CLI.
 
@@ -706,6 +728,14 @@ class ApiKeyDelivery:
     # Whether the CLI's own settings under this home currently choose a sign-
     # in that leaves a key unused. Read-only; the add screen says so.
     key_ignored: Callable[[Path], bool] | None = None
+    # The same per provider: which scopes' keys the CLI's own settings under
+    # this home would leave unused. Reads names only, never a value.
+    key_ignored_scopes: Callable[[Path], tuple[str, ...]] | None = None
+    # "env" only: variables set beside the key that depend on the account's
+    # scope and the user's own settings under this home. Never secret.
+    scope_env: Callable[[str | None, Path], dict[str, str]] | None = None
+    # "env" only: the key goes into a folder of the pane's own (see KeyHome).
+    key_home: KeyHome | None = None
     # "env" only, for a CLI with a per-pane shim home (mcp_server/pane_home):
     # a JSON settings file, relative to the vendor dir, that a key pane gets
     # as its own copy of the user's with ``shim_settings`` merged in. Other
