@@ -373,7 +373,11 @@ build stages its own. Its pinned manifest lives in
   `latest-linux.yml` on the release **and** re-point the mirror's
   `releases/latest/` at the previous release, since the updater falls back to
   that prefix: `gh workflow run mirror.yml --ref main -f tag=<previous tag> -f
-  refresh_latest=true`. The bad version's own `releases/<tag>/` copy can stay —
+  refresh_latest=true`. That run also rebuilds `releases/latest/`'s
+  `release-catalog.json` up to the previous tag, so the bad version leaves the
+  App's version list; delete the bad release's own attached copy too
+  (`gh release delete-asset <bad tag> release-catalog.json`), which the App
+  reads when the mirror is unreachable. The bad version's own `releases/<tag>/` copy can stay —
   nothing links to it once the website's release list moves on — or be
   removed with `aws s3 rm --recursive`. A complete release carries
   `Navide-<v>-arm64.dmg` + `.zip` (+ `.blockmap`), `Navide-<v>-win-x64.exe`,
