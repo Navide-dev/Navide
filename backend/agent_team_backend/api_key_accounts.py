@@ -50,6 +50,11 @@ log = logging.getLogger("agent_team_backend.api_keys")
 
 AUTH_KIND = "api-key"
 HELPER_FILE = "navide-api-key-helper"
+#: The helper on Windows: a PowerShell script, run through powershell.exe.
+WINDOWS_HELPER_FILE = HELPER_FILE + ".ps1"
+#: osplat._windows.DPAPI_MAGIC, which cannot be imported off Windows: the
+#: header its ``write_private`` puts before DPAPI-wrapped content.
+DPAPI_MAGIC = b"NAVIDE-DPAPI-1\n"
 TAKEOVER_EVENT = "quota_failover.api_key_takeover"
 CLAUDE_LOGIN_POLICY_KEYS = ("forceLoginOrgUUID", "forceLoginMethod")
 MANAGED_CLAUDE_SETTINGS = (
@@ -175,13 +180,17 @@ def pane_key_for_spawn(agent_key: str, pin: Any, home: Path | None, *, resuming:
     for the shared login.
 
     A resumed pane keeps the key its own dir already holds, while that account
-    exists. A new pane runs on its pin when the pin is an API key account other
-    than the live one: the live account reaches it through the shared login,
-    so a switch still moves it."""
+    exists and the pane's recorded pin names it too: whatever runs in the pane
+    can write the marker, so the marker alone never puts a pane on a key. A new
+    pane runs on its pin when the pin is an API key account other than the
+    live one: the live account reaches it through the shared login, so a
+    switch still moves it."""
     spec = delivery(agent_key)
     if spec is None or spec.write_pane_config is None:
         return ""
-    chosen = (pane_key_profile(home) if home is not None else "") if resuming else str(pin or "")
+    chosen = str(pin or "")
+    if resuming and (home is None or pane_key_profile(home) != chosen):
+        return ""
     profile = _store().get(chosen) if chosen else None
     if not is_api_key(profile) or profile.get("agentKey") != agent_key:
         return ""
@@ -580,8 +589,46 @@ async def take_over(service: Any, incident: Any) -> bool:
     return True
 
 
+def _is_windows(vault: Any) -> bool:
+    return getattr(vault, "_platform", "") == "win32"
+
+
+def helper_file(vault: Any) -> str:
+    return WINDOWS_HELPER_FILE if _is_windows(vault) else HELPER_FILE
+
+
+def _windows_helper_script(vault: Any, name: str) -> str:
+    """Print the key from its DPAPI-wrapped file: only the same Windows
+    account can unwrap it (osplat._windows ``write_private``)."""
+    path = str(vault.app_secret_path(name)).replace("'", "''")
+    magic = DPAPI_MAGIC.decode("ascii").rstrip("\n")
+    return (
+        "$ErrorActionPreference = 'Stop'\r\n"
+        "Add-Type -AssemblyName System.Security\r\n"
+        f"$bytes = [System.IO.File]::ReadAllBytes('{path}')\r\n"
+        f"$magic = [System.Text.Encoding]::ASCII.GetBytes('{magic}' + [char]10)\r\n"
+        "$wrapped = $bytes[$magic.Length..($bytes.Length - 1)]\r\n"
+        "$plain = [System.Security.Cryptography.ProtectedData]::Unprotect("
+        "[byte[]]$wrapped, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)\r\n"
+        "[Console]::Out.Write([System.Text.Encoding]::UTF8.GetString($plain))\r\n"
+    )
+
+
+def _helper_command(vault: Any, helper: Path) -> str:
+    """The ``apiKeyHelper`` value. On Windows it runs the script through
+    powershell.exe, with forward slashes so cmd and Git Bash read it alike."""
+    if _is_windows(vault):
+        return (
+            "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass "
+            f'-File "{helper.as_posix()}"'
+        )
+    return shlex.quote(str(helper))
+
+
 def _helper_script(vault: Any, profile_id: str) -> str:
     name = SECRET_NAME_PREFIX + profile_id
+    if _is_windows(vault):
+        return _windows_helper_script(vault, name)
     if vault._is_macos:
         read = (
             f"/usr/bin/security find-generic-password -a {shlex.quote(getpass.getuser())} "
@@ -599,14 +646,14 @@ def write_account_dir_settings(vault: Any, directory: Path, profile_id: str) -> 
     ``settings.json`` is the user's own, copied rather than linked, plus
     ``apiKeyHelper``. It is refreshed on every spawn. The helper holds no key:
     it only names where the key is stored."""
-    helper = directory / HELPER_FILE
+    helper = directory / helper_file(vault)
     osplat.secret_files.write_private_plain(helper, _helper_script(vault, profile_id).encode("utf-8"))
     helper.chmod(0o700)
     try:
         user = json.loads((vault._real_home / ".claude" / "settings.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         user = {}
-    settings = {**(user if isinstance(user, dict) else {}), "apiKeyHelper": shlex.quote(str(helper))}
+    settings = {**(user if isinstance(user, dict) else {}), "apiKeyHelper": _helper_command(vault, helper)}
     target = directory / "settings.json"
     if target.is_symlink():
         target.unlink()
@@ -676,7 +723,7 @@ def delete(profile_id: Any) -> None:
     # The secret goes first: a failure keeps the account, so the key is never
     # left behind with nothing in the app pointing at it.
     _write_key(profile["agentKey"], profile["id"], None)
-    (_vault().account_dir_path(profile["id"]) / HELPER_FILE).unlink(missing_ok=True)
+    (_vault().account_dir_path(profile["id"]) / helper_file(_vault())).unlink(missing_ok=True)
     _store().delete(profile["id"])
 
 
