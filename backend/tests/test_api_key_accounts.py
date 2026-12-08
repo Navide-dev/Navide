@@ -1299,8 +1299,14 @@ def test_supported_clis_are_the_ones_that_declare_a_delivery() -> None:
 
 def test_delivery_view_says_where_a_key_works(monkeypatch: pytest.MonkeyPatch) -> None:
     view = ak.delivery_view()
-    assert view["claude"] == {"method": "helper", "available": True, "readableByOtherPrograms": False, "perPane": True}
-    assert view["codex"] == {"method": "config-file", "available": True, "readableByOtherPrograms": False, "perPane": True}
+    assert view["claude"] == {
+        "method": "helper", "available": True, "readableByOtherPrograms": False, "perPane": True,
+        "scopes": [], "keyIgnoredNow": False,
+    }
+    assert view["codex"] == {
+        "method": "config-file", "available": True, "readableByOtherPrograms": False, "perPane": True,
+        "scopes": [], "keyIgnoredNow": False,
+    }
 
     monkeypatch.setattr(ak.osplat, "impl_name", "_windows")
     assert ak.delivery_view()["claude"]["available"] is True

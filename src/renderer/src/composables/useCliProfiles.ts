@@ -35,6 +35,10 @@ export interface ApiKeyAgentDelivery {
   available: boolean
   readableByOtherPrograms: boolean
   perPane: boolean
+  /** The providers a key can be for; empty for a CLI with one. */
+  scopes?: string[]
+  /** The CLI's own settings currently pick a sign-in that leaves a key unused. */
+  keyIgnoredNow?: boolean
 }
 
 /** What a vendor declares about switching accounts, as the backend reports it

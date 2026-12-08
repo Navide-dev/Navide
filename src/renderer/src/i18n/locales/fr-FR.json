@@ -7997,6 +7997,8 @@
           "wrong-vendor": "Cette clé appartient à un autre fournisseur.",
           "classic-token": "Copilot n’accepte pas les jetons classiques. Créez un jeton à granularité fine avec l’autorisation Copilot Requests.",
           "not-gemini-key": "Collez une clé API Gemini. Elle commence par AIza.",
+          "not-coding-plan-key": "Collez une clé API Coding Plan. Elle commence par sk-sp-.",
+          "invalid-scope": "Choisissez le fournisseur de cette clé.",
           "invalid-secret": "Ceci ne ressemble pas à une clé API.",
           "invalid-name": "Saisissez un nom de 60 caractères maximum.",
           "invalid-reminder": "Saisissez un montant mensuel supérieur à zéro pour la note de budget.",

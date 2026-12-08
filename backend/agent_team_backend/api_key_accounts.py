@@ -103,6 +103,11 @@ _VENDOR_PREFIXES: tuple[tuple[str, str], ...] = (
     ("gh" + "o_", "copilot"),
     (_GITHUB_CLASSIC_PREFIX, "copilot"),
 )
+_QWEN_CODING_PLAN_PREFIX = "sk-" + "sp-"
+#: For a CLI that takes keys from several providers: the CLI whose prefix
+#: (``_VENDOR_PREFIXES``) a key for that provider carries. A key with another
+#: vendor's prefix is the wrong key for the provider.
+_SCOPE_PREFIX_OWNER = {"anthropic": "claude", "openai": "codex", "google": "antigravity", "gemini": "antigravity"}
 
 
 class ApiKeyError(Exception):
@@ -114,7 +119,7 @@ class ApiKeyError(Exception):
         self.message = message
 
 
-def validate_secret(agent_key: str, raw: Any) -> str:
+def validate_secret(agent_key: str, raw: Any, scope: str | None = None) -> str:
     """The key to store, or an ``ApiKeyError`` saying what is wrong with it."""
     if not isinstance(raw, str):
         raise ApiKeyError("invalid-secret", "Paste the API key.")
@@ -146,7 +151,28 @@ def validate_secret(agent_key: str, raw: Any) -> str:
         )
     if agent_key == "antigravity" and not secret.startswith(_GEMINI_PREFIX):
         raise ApiKeyError("not-gemini-key", "Paste a Gemini API key. It starts with AIza.")
+    if spec is not None and spec.env_vars_by_scope and isinstance(scope, str):
+        owner = next((agent for prefix, agent in _VENDOR_PREFIXES if secret.startswith(prefix)), None)
+        if owner is not None and owner not in (agent_key, _SCOPE_PREFIX_OWNER.get(scope)):
+            raise ApiKeyError("wrong-vendor", "This key belongs to a different vendor.")
+    if agent_key == "qwen" and not secret.startswith(_QWEN_CODING_PLAN_PREFIX):
+        raise ApiKeyError("not-coding-plan-key", "Paste a Coding Plan API key. It starts with sk-sp-.")
     return secret
+
+
+def _validate_scope(agent_key: str, raw: Any) -> str | None:
+    """The provider a key account of a multi-provider CLI is for. None for a
+    CLI whose key needs none (its ``env_vars``); the only one when the CLI
+    offers just one and nothing else."""
+    spec = delivery(agent_key)
+    scopes = [name for name, _ in spec.env_vars_by_scope]
+    if raw is None and (not scopes or spec.env_vars):
+        return None
+    if raw is None and len(scopes) == 1:
+        return scopes[0]
+    if raw not in scopes:
+        raise ApiKeyError("invalid-scope", "Choose the provider this key is for.")
+    return raw
 
 
 def _validate_agent(raw: Any) -> str:
@@ -178,8 +204,19 @@ def delivery_view() -> dict[str, dict[str, Any]]:
             "available": here in spec.platforms,
             "readableByOtherPrograms": spec.readable_by_other_programs,
             "perPane": spec.per_pane or agent_key == "claude",
+            "scopes": [name for name, _ in spec.env_vars_by_scope],
+            "keyIgnoredNow": _key_ignored(spec),
         }
     return view
+
+
+def _key_ignored(spec: Any) -> bool:
+    if spec.key_ignored is None:
+        return False
+    try:
+        return bool(spec.key_ignored(Path.home()))
+    except Exception:  # noqa: BLE001 - a hint only; never breaks the accounts screen
+        return False
 
 
 def agents_may_use(profile: Mapping[str, Any] | None) -> bool:
@@ -277,7 +314,41 @@ def pane_env(agent_key: str, profile_id: Any) -> dict[str, str]:
     if not is_api_key(profile) or profile.get("agentKey") != agent_key:
         return {}
     secret = read_secret(profile)
-    return {**dict(spec.env_fixed), **{name: secret for name in spec.env_vars_for(profile.get("scope"))}}
+    scope = profile.get("scope")
+    value = spec.env_value_format.format(scope=scope, key=secret) if spec.env_value_format else secret
+    return {**dict(spec.env_fixed), **{name: value for name in spec.env_vars_for(scope)}}
+
+
+def apply_pane_config(agent_key: str, metadata: Mapping[str, Any], env: dict[str, str]) -> str | None:
+    """Point a key pane's config document at its key, for a CLI that reads
+    the key from config (``ApiKeyDelivery.config_env``). Runs after Navide's
+    own wiring wrote that document and merges into it. A pane that runs on no
+    key of its own is left exactly as it is. Returns a line for the pane when
+    the document cannot take the key."""
+    spec = delivery(agent_key)
+    profile_id = metadata.get(PANE_KEY_METADATA_KEY)
+    if spec is None or not spec.config_env or not profile_id:
+        return None
+    profile = _store().get(str(profile_id))
+    if not is_api_key(profile) or profile.get("agentKey") != agent_key:
+        return None
+    variables = spec.env_vars_for(profile.get("scope"))
+    try:
+        document = json.loads(env.get(spec.config_env) or "{}")
+    except ValueError:
+        document = None
+    if not isinstance(document, dict) or not variables:
+        log.warning("%s for %s is not a JSON object; API key not wired", spec.config_env, agent_key)
+        return f"{spec.config_env} is not a JSON object; this pane may not use its API key"
+    node = document
+    path = [step.format(scope=profile.get("scope")) for step in spec.config_env_key_path]
+    for step in path[:-1]:
+        child = node.get(step)
+        node[step] = child = dict(child) if isinstance(child, dict) else {}
+        node = child
+    node[path[-1]] = "{env:" + variables[0] + "}"
+    env[spec.config_env] = json.dumps(document, separators=(",", ":"))
+    return None
 
 
 def _validate_name(raw: Any) -> str:
@@ -686,17 +757,21 @@ def write_account_dir_settings(vault: Any, directory: Path, profile_id: str) -> 
     osplat.secret_files.write_private_plain(target, json.dumps(settings, indent=2).encode("utf-8"))
 
 
-def create(agent_key: Any, name: Any, secret: Any, monthly_reminder: Any = None) -> dict[str, Any]:
+def create(
+    agent_key: Any, name: Any, secret: Any, monthly_reminder: Any = None, scope: Any = None,
+) -> dict[str, Any]:
     agent = _validate_agent(agent_key)
     if _PLATFORM_BY_IMPL.get(osplat.impl_name, "") not in delivery(agent).platforms:
         raise ApiKeyError("unsupported-platform", "API key accounts for this CLI are not available on this computer yet.")
     clean_name = _validate_name(name)
     reminder = _validate_reminder(monthly_reminder)
-    clean_secret = validate_secret(agent, secret)
+    clean_scope = _validate_scope(agent, scope)
+    clean_secret = validate_secret(agent, secret, clean_scope)
     if login_policy_blocks(agent):
         raise ApiKeyError("login-policy", "This CLI's login policy does not allow adding an API key account.")
     profile = _store().create_api_key(
         agent_key=agent, name=clean_name, last4=clean_secret[-4:], monthly_reminder_usd=reminder,
+        scope=clean_scope,
     )
     try:
         if agent not in _SLOT_KEY_AGENTS:
@@ -729,7 +804,7 @@ def update(profile_id: Any, fields: Mapping[str, Any]) -> dict[str, Any]:
 def replace_secret(profile_id: Any, secret: Any) -> dict[str, Any]:
     profile = _require(profile_id)
     _refuse_if_live(profile)
-    clean_secret = validate_secret(profile["agentKey"], secret)
+    clean_secret = validate_secret(profile["agentKey"], secret, profile.get("scope"))
     _write_key(profile["agentKey"], profile["id"], clean_secret)
     return _store().update_api_key(profile["id"], {"last4": clean_secret[-4:]})
 
@@ -820,7 +895,7 @@ async def ws_create(session: "Session", msg_id: str, msg_type: str, payload: dic
     async def work() -> dict[str, Any]:
         profile = await asyncio.to_thread(
             create, payload.get("agentKey"), payload.get("name"), payload.get("secret"),
-            payload.get("monthlyReminderUsd"),
+            payload.get("monthlyReminderUsd"), payload.get("scope"),
         )
         await _broadcast("api-key")
         return {"ok": True, "profile": profile}
@@ -870,7 +945,7 @@ async def ws_test(session: "Session", msg_id: str, msg_type: str, payload: dict)
             secret = await asyncio.to_thread(read_secret, profile)
         else:
             agent = _validate_agent(payload.get("agentKey"))
-            secret = validate_secret(agent, payload.get("secret"))
+            secret = validate_secret(agent, payload.get("secret"), payload.get("scope"))
         return {"ok": True, "result": await probe(agent, secret)}
 
     await _answer(session, msg_id, msg_type, work)

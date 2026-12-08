@@ -7997,6 +7997,8 @@
           "wrong-vendor": "This key belongs to a different vendor.",
           "classic-token": "Copilot does not accept classic tokens. Create a fine-grained token with the Copilot Requests permission.",
           "not-gemini-key": "Paste a Gemini API key. It starts with AIza.",
+          "not-coding-plan-key": "Paste a Coding Plan API key. It starts with sk-sp-.",
+          "invalid-scope": "Choose the provider this key is for.",
           "invalid-secret": "This does not look like an API key.",
           "invalid-name": "Enter a name of up to 60 characters.",
           "invalid-reminder": "Enter the monthly budget note as an amount above zero.",

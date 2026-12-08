@@ -7997,6 +7997,8 @@
           "wrong-vendor": "这个密钥属于其他厂商。",
           "classic-token": "Copilot 不接受经典令牌，请创建带“Copilot Requests”权限的细粒度令牌。",
           "not-gemini-key": "请粘贴 Gemini API 密钥，开头是 AIza。",
+          "not-coding-plan-key": "请粘贴 Coding Plan API 密钥，开头是 sk-sp-。",
+          "invalid-scope": "请选择这把密钥要用的供应商。",
           "invalid-secret": "这看起来不是 API 密钥。",
           "invalid-name": "请输入不超过 60 个字符的名称。",
           "invalid-reminder": "请输入大于零的每月预算备注金额。",
