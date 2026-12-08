@@ -153,8 +153,12 @@ function startAdd(): void {
   selection.value = { type: 'add' }
 }
 
+// The key just saved: its detail asks once whether new panes should use it.
+const offerKeyId = ref('')
+
 function apiKeySaved(profile: ApiKeyProfile): void {
   selection.value = { type: 'account', agentKey: profile.agentKey, profileId: profile.id }
+  offerKeyId.value = profile.id
 }
 
 // An API key account of a CLI that can give one pane its own key is chosen
@@ -980,6 +984,7 @@ onMounted(() => refreshUsage())
           :agents="listAgents.map((s) => ({ agentKey: s.agentKey, label: s.label }))"
           :scopes="scopeChoices(addAgent)"
           :scope="newAccountScope[addAgent] ?? ''"
+          :key-readable="api.apiKeyAgents?.value?.[addAgent]?.readableByOtherPrograms === true"
           @update:scope="newAccountScope[addAgent] = $event"
           @subscribe="addAccount"
           @saved="apiKeySaved"
@@ -993,6 +998,8 @@ onMounted(() => refreshUsage())
           :in-use="apiKeyInUse(selectedApiKey)"
           :per-pane="apiKeyPerPane(selectedApiKey.agentKey)"
           :switching="switching !== null"
+          :offer-use="offerKeyId === selectedApiKey.id"
+          @dismiss-offer="offerKeyId = ''"
           @switch="switchToApiKey(selectedApiKey!)"
           @stop-using="setApiKeyPaneDefault(selectedApiKey!, null)"
           @deleted="selection = null"

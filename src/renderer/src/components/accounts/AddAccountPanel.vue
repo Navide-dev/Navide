@@ -16,6 +16,9 @@ const props = defineProps<{
   /** Providers a multi-scope CLI must pick from before signing in. */
   scopes: string[]
   scope: string
+  /** The CLI takes the key from the pane's environment, where other programs
+   *  running as the user can read it (api_key_agents.readableByOtherPrograms). */
+  keyReadable?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'update:agentKey', agentKey: string): void
@@ -160,6 +163,9 @@ const canSave = computed(
       <input id="api-key-reminder" v-model="reminder" class="ak-input ak-amount" type="number" min="1" step="1" />
       <p class="ak-hint">{{ t('settings.accounts.api-keys.form.reminder-hint') }}</p>
       <p v-if="errorCode" class="ak-error" role="alert">{{ t(`settings.accounts.api-keys.error.${errorCode}`) }}</p>
+      <p v-if="keyReadable" class="ak-hint" data-testid="api-key-env-disclosure">
+        {{ t('settings.accounts.api-keys.form.env-disclosure') }}
+      </p>
       <ul class="ak-safe">
         <li>{{ t('settings.accounts.api-keys.safe.local') }}</li>
         <li>{{ t('settings.accounts.api-keys.safe.no-sync') }}</li>

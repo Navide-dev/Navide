@@ -336,6 +336,11 @@
         "effort-malformed": "推論の強度には単一の語を指定してください。空白を含めたり、\"-\" で始めたりすることはできません。",
         "effort-invalid": "\"{agent}\" が受け付ける推論の強度は {accepted} のみです。指定された値は \"{effort}\" です。"
       }
+    },
+    "account": {
+      "label": "アカウント",
+      "follow": "現在のアカウントに従う",
+      "key-option": "{name} · API キー · 従量課金"
     }
   },
   "voice": {
@@ -7972,7 +7977,8 @@
           "test-ok": "キーは有効です。",
           "test-rejected": "ベンダーがこのキーを拒否しました。",
           "test-unknown": "キーを確認できませんでした。このまま保存することもできます。",
-          "save": "アカウントを保存"
+          "save": "アカウントを保存",
+          "env-disclosure": "この CLI は環境変数からキーを読み取るため、このコンピューターであなたとして動く他のプログラムもこのキーを読み取れます。"
         },
         "safe": {
           "local": "このコンピューターにのみ保存",
@@ -7990,7 +7996,12 @@
           "use-for-new-panes": "新しいペインで使う",
           "stop-using": "新しいペインでの使用をやめる",
           "switch-hint": "新しいペインはこのアカウントで起動します。開いているペインは再起動すると切り替わります。",
-          "pane-unavailable": "ペインはまだこのアカウントを使用できません。"
+          "pane-unavailable": "ペインはまだこのアカウントを使用できません。",
+          "allow-agents": "エージェントがこのキーでペインを開くことを許可",
+          "allow-agents-hint": "オンにすると、指揮役やエージェントが新しいペインを開くときにこのキーを選べます。料金はこのキーに請求されます。",
+          "offer-use": "「{name}」を保存しました。新しい {agent} ペインでこのキーを使いますか？",
+          "offer-later": "今はしない",
+          "offer-use-confirm": "使う"
         },
         "error": {
           "subscription-token": "これはサブスクリプションのトークンで、API キーではありません。ベンダーのコンソールで API キーを作成してください。",
@@ -9810,7 +9821,11 @@
     "failover-unverified": "実際のアカウントでは未検証",
     "failover-platform-unsupported": "このプラットフォームでは非対応",
     "failover-no-adapter": "アカウント切り替えアダプターなし",
-    "failover-audit-degraded": "切り替えの監査記録を書き込めなかったため、書き込めるようになるまで自動切り替えを停止しています。手動での切り替えは引き続き利用できます。"
+    "failover-audit-degraded": "切り替えの監査記録を書き込めなかったため、書き込めるようになるまで自動切り替えを停止しています。手動での切り替えは引き続き利用できます。",
+    "api-key-chip": "API キー",
+    "api-key-chip-tooltip": "このペインは API キーで動いています。料金はこのキーに請求されます。",
+    "key-reopen": "開き直す ›",
+    "key-reopen-tooltip": "{account} でこのペインを開き直し、会話を続けます"
   },
   "onboard": {
     "step": {

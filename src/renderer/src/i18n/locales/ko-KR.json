@@ -336,6 +336,11 @@
         "effort-malformed": "effort는 한 단어여야 해요. 공백이 없어야 하고 \"-\"로 시작할 수 없어요.",
         "effort-invalid": "\"{agent}\"은(는) 다음 effort만 허용해요: {accepted}. 입력값: \"{effort}\"."
       }
+    },
+    "account": {
+      "label": "계정",
+      "follow": "현재 계정 따르기",
+      "key-option": "{name} · API 키 · 사용량 과금"
     }
   },
   "voice": {
@@ -7972,7 +7977,8 @@
           "test-ok": "키가 작동해요.",
           "test-rejected": "공급업체가 이 키를 거부했어요.",
           "test-unknown": "키를 확인할 수 없어요. 그래도 저장할 수 있어요.",
-          "save": "계정 저장"
+          "save": "계정 저장",
+          "env-disclosure": "이 CLI는 환경 변수에서 키를 읽으므로, 이 컴퓨터에서 사용자 권한으로 실행되는 다른 프로그램도 이 키를 읽을 수 있습니다."
         },
         "safe": {
           "local": "이 컴퓨터에만 저장",
@@ -7990,7 +7996,12 @@
           "use-for-new-panes": "새 패널에 사용",
           "stop-using": "새 패널에서 사용 중지",
           "switch-hint": "새 패널은 이 계정으로 시작합니다. 이미 열린 패널은 다시 시작해야 바뀝니다.",
-          "pane-unavailable": "패널에서 아직 이 계정을 사용할 수 없습니다."
+          "pane-unavailable": "패널에서 아직 이 계정을 사용할 수 없습니다.",
+          "allow-agents": "에이전트가 이 키로 패널을 열도록 허용",
+          "allow-agents-hint": "켜면 지휘자나 에이전트가 새 패널을 열 때 이 키를 고를 수 있습니다. 요금은 이 키로 청구됩니다.",
+          "offer-use": "“{name}”을(를) 저장했습니다. 새 {agent} 패널에서 이 키를 사용할까요?",
+          "offer-later": "나중에",
+          "offer-use-confirm": "사용"
         },
         "error": {
           "subscription-token": "API 키가 아니라 구독 토큰이에요. 공급업체 콘솔에서 API 키를 만드세요.",
@@ -9810,7 +9821,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "저장",
     "settings-signing-saved": "저장됨 ✓",
-    "settings-signing-error": "실패"
+    "settings-signing-error": "실패",
+    "api-key-chip": "API 키",
+    "api-key-chip-tooltip": "이 패널은 API 키로 실행됩니다. 요금은 이 키로 청구됩니다.",
+    "key-reopen": "다시 열기 ›",
+    "key-reopen-tooltip": "{account}(으)로 이 패널을 다시 열고 대화를 이어 갑니다"
   },
   "onboard": {
     "step": {

@@ -1,4 +1,4 @@
-import type { CliProfile } from '../../composables/useCliProfiles'
+import type { ApiKeyAgentDelivery, CliProfile } from '../../composables/useCliProfiles'
 import type { useBackend } from '../../composables/useBackend'
 
 /** A CLI profile of the API key kind. The key itself never comes back from the
@@ -28,6 +28,12 @@ export interface ApiKeyAnswer {
 export const API_KEY_AGENTS: readonly string[] = [
   'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'droid', 'grok', 'kilo', 'kimi', 'muse', 'qwen',
 ]
+
+/** Whether a key of this CLI is chosen per pane (the other panes keep their
+ *  account), as the backend declares it in `cli_profiles.list` → api_key_agents. */
+export function keyRunsPerPane(agents: Record<string, ApiKeyAgentDelivery> | undefined, agentKey: string): boolean {
+  return agents?.[agentKey]?.perPane === true
+}
 
 export function isApiKeyProfile(profile: CliProfile | null | undefined): profile is ApiKeyProfile {
   return (profile as Partial<ApiKeyProfile> | null | undefined)?.authKind === 'api-key'
