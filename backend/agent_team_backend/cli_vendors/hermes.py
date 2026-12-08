@@ -80,11 +80,40 @@ from ..log_readers.base import (
     tool_result_entry,
     user_prompt_text,
 )
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import Dep, ExtensionsSpec, VendorRuntimeContext, VendorSpec, simple_command_args
 from ..osplat import platform_id as _platform_id
 from ..usage_common import _epoch_to_iso
 
 log = logging.getLogger("agent_team_backend.log_readers.hermes")
+
+
+#: API key providers and the variable each reads its key from.
+HERMES_API_KEY_PROVIDERS: dict[str, str] = {
+    "openrouter": "OPENROUTER_API_KEY",
+    "openai": "OPENAI_API_KEY",
+}
+
+
+def hermes_env_file_providers(home: Path) -> tuple[str, ...]:
+    """Providers whose key variable ``.env`` in Hermes's home sets. Hermes
+    loads that file over the process environment (hermes_cli/env_loader.py,
+    override), so a key in a pane's environment goes unused for these. Only
+    the names left of ``=`` are read; values are never kept."""
+    env = {name: os.environ[name] for name in ("HERMES_HOME", "LOCALAPPDATA") if name in os.environ}
+    ctx = VendorRuntimeContext(home=home, env=env, cwd=home)
+    try:
+        lines = (_home(ctx) / ".env").read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return ()
+    names = set()
+    for line in lines:
+        name = line.split("=", 1)[0].strip() if "=" in line else ""
+        if name.startswith("export "):
+            name = name[len("export "):].strip()
+        if name and not name.startswith("#"):
+            names.add(name)
+    return tuple(scope for scope, variable in HERMES_API_KEY_PROVIDERS.items() if variable in names)
 
 
 def _home(ctx: VendorRuntimeContext, platform: str | None = None) -> Path:
@@ -548,6 +577,14 @@ def _session_exists(workspace_path: str, session_id: str) -> bool:
 
 
 SPEC = VendorSpec(
+    # An API key account: the provider's variable in the pane's environment.
+    # Hermes's own .env wins over it; the accounts view names the providers
+    # it sets (keyIgnoredScopes).
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars_by_scope=tuple((scope, (variable,)) for scope, variable in HERMES_API_KEY_PROVIDERS.items()),
+        key_ignored_scopes=hermes_env_file_providers,
+    ),
     key="hermes",
     label="Hermes Agent",
     extensions=ExtensionsSpec(

@@ -46,6 +46,7 @@ import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
 
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import Dep, ExtensionsSpec, PlatformInstall, VendorSpec, command_text
 from ..osplat import platform_id as _platform_id
 from ..usage_common import _epoch_to_iso
@@ -190,6 +191,54 @@ def _data_dir(env: dict | None = None, home: Path | None = None, platform: str |
         return base / "Block" / "goose" / "data"
     xdg = _absolute(env.get("XDG_DATA_HOME"))
     return (xdg if xdg is not None else home / ".local" / "share") / "goose"
+
+
+def _config_file(env: dict | None = None, home: Path | None = None, platform: str | None = None) -> Path:
+    """The CLI's config.yaml: the data dir's rule with ``config`` for
+    ``data`` (XDG_CONFIG_HOME, ~/.config, %APPDATA%\\Block\\goose\\config)."""
+    env = os.environ if env is None else env
+    home = Path.home() if home is None else home
+    root = _absolute(env.get("GOOSE_PATH_ROOT"))
+    if root is not None:
+        return root / "config" / "config.yaml"
+    if (platform or _platform_id) == "win32":
+        appdata = env.get("APPDATA")
+        base = Path(appdata) if appdata else home / "AppData" / "Roaming"
+        return base / "Block" / "goose" / "config" / "config.yaml"
+    xdg = _absolute(env.get("XDG_CONFIG_HOME"))
+    return (xdg if xdg is not None else home / ".config") / "goose" / "config.yaml"
+
+
+#: API key providers, the variable each reads its key from, and the model a
+#: key pane starts on when the user's own config.yaml picks another provider:
+#: each provider's own default (aaif-goose/goose crates/oi-kit-providers,
+#: ``<PROVIDER>_DEFAULT_MODEL``, read 2026-12-08 at v1.62.0).
+GOOSE_API_KEY_PROVIDERS: dict[str, tuple[str, str]] = {
+    "anthropic": ("ANTHROPIC_API_KEY", "claude-sonnet-4-5"),
+    "openai": ("OPENAI_API_KEY", "gpt-6.1-sol"),
+    "google": ("GOOGLE_API_KEY", "gemini-2.5-pro"),
+    "openrouter": ("OPENROUTER_API_KEY", "anthropic/claude-sonnet-5.5"),
+}
+
+
+def _goose_key_env(scope: str | None, home: Path) -> dict[str, str]:
+    """GOOSE_PROVIDER for the key's provider. The user's model is kept when
+    their config.yaml already picks that provider; otherwise it would name
+    another provider's model, so the provider's default replaces it. Only the
+    provider name is read from the file."""
+    if scope not in GOOSE_API_KEY_PROVIDERS:
+        return {}
+    env = {"GOOSE_PROVIDER": scope}
+    try:
+        import yaml
+
+        config = yaml.safe_load(_config_file(home=home).read_text(encoding="utf-8"))
+    except (OSError, ValueError, ImportError):
+        config = None
+    configured = config.get("GOOSE_PROVIDER") if isinstance(config, dict) else None
+    if configured != scope:
+        env["GOOSE_MODEL"] = GOOSE_API_KEY_PROVIDERS[scope][1]
+    return env
 
 
 class GooseLogReader(LogReader):
@@ -439,6 +488,14 @@ def _session_exists(workspace_path: str, session_id: str) -> bool:
 
 SPEC = VendorSpec(
     key="goose",
+    # An API key account: the provider's variable in the pane's environment,
+    # which goose reads before its keyring and secrets.yaml (documented, not
+    # verified on a real install), with GOOSE_PROVIDER/GOOSE_MODEL beside it.
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars_by_scope=tuple((scope, (variable,)) for scope, (variable, _) in GOOSE_API_KEY_PROVIDERS.items()),
+        scope_env=_goose_key_env,
+    ),
     label="Goose (AAIF)",
     # Plugins live in ~/.agents/plugins and extensions in config.yaml's
     # `extensions:` map (source, 1.55.0); neither layout has been checked

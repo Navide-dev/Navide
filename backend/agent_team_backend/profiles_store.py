@@ -384,8 +384,13 @@ class CliProfilesStore:
         scope: str | None = None,
     ) -> dict[str, Any]:
         """An API key account: ``create`` plus the fields that mark the kind.
-        The key itself is never here; see ``api_key_accounts``."""
-        self._validate_agent_key(agent_key)
+        The key itself is never here; see ``api_key_accounts``. A CLI with no
+        sign-in accounts may still take keys (its vendor's ``api_key``)."""
+        from .cli_vendors.registry import vendor
+
+        spec = vendor(agent_key)
+        if spec is None or spec.api_key is None:
+            self._validate_agent_key(agent_key)
         with self._lock:
             doc = self._read()
             existing = {p.get("id") for p in doc["profiles"]}
