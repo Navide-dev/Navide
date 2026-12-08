@@ -51,7 +51,13 @@ describe('ui.pane.rebuild (cli_rebuild_pane)', () => {
   it('filters by error, exited or account mismatch, and hands a mismatched pane to the account handling', () => {
     expect(one).toContain("const status = mismatch ? 'account_mismatch' : raw === 'error' || raw === 'exited' ? raw : display")
     expect(one).toContain("return refuse('status-not-matched', status)")
-    expect(one).toContain('mismatch && paneAccountMismatch.rebuild')
+    expect(one).toContain('const mismatch = rebuildAccountMismatch.is(paneId)')
+    // A mismatched pane is on the CLI's prompt: it goes to the account handling
+    // before the busy guard, never through a rebuild.
+    const handOff = one.indexOf('await rebuildAccountMismatch.resolve(paneId)')
+    expect(handOff).toBeGreaterThan(-1)
+    expect(handOff).toBeLessThan(one.indexOf('if (!opts.force) {'))
+    expect(one).toContain("if (!settled.ok) return refuse(settled.reason ?? 'account-mismatch-unresolved', status)")
     expect(action).toContain("rows.filter((r) => r.reason !== 'status-not-matched')")
   })
 
