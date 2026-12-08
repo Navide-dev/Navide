@@ -60,6 +60,10 @@ def _row(raw: dict[str, Any]) -> dict[str, Any]:
     }
     if raw.get("status"):
         row["status"] = str(raw["status"])
+    if raw.get("mode"):
+        # A pane on the wrong account: "copied" continued in place on a new
+        # session, "original-account" reopened on the account it started on.
+        row["mode"] = str(raw["mode"])
     return row
 
 
@@ -113,6 +117,11 @@ async def cli_rebuild_pane(
     Guard audit trail records that you forced it. A pane still starting is
     never rebuilt over, forced or not. Your own pane, panes on another device
     and restore placeholders (use cli_open_agent) are refused.
+
+    A pane on the wrong account is not rebuilt: it is settled on the CLI's own
+    account prompt and answers `mode` — "copied" (continued in place on a new
+    session, same pane id) or "original-account" (reopened on the account it
+    started on, new pane id).
 
     A rebuild gives the pane a new id; `new_pane_id` is it. Its name and
     address stay. `resumed_session_id` is the conversation it resumed.

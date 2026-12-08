@@ -10843,15 +10843,19 @@ interface PaneRebuildRow {
   newPaneId?: string
   resumedSessionId?: string
   reason?: string
+  /** A pane on the wrong account: how the account handling settled it. */
+  mode?: 'copied' | 'original-account'
 }
 /** Rebuilds an agent batch runs at once: each kills and spawns a CLI. */
 const PANE_REBUILD_CONCURRENCY = 3
-/** How a pane on the wrong account is told and moved back. Detection and the
- *  move belong to the account-mismatch handling; until it plugs in here no
- *  pane reads as mismatched and a rebuild is the ordinary one. */
-const paneAccountMismatch: {
-  is: (pane: ActivePane) => boolean
-  rebuild?: (paneId: string, opts: { force: boolean; onReplaced: (id: string) => void }) => Promise<RebuildFailure | undefined>
+/** How a pane on the wrong account is told and settled. Detection
+ *  (paneAccountMismatch) and the answer on the CLI's own screen
+ *  (resolvePaneAccountMismatch) belong to the account-mismatch handling; until
+ *  it plugs in here no pane reads as mismatched. Such a pane is on a prompt,
+ *  so it goes to the handling rather than through the busy guard. */
+const rebuildAccountMismatch: {
+  is: (paneId: string) => boolean
+  resolve?: (paneId: string) => Promise<{ ok: boolean; mode?: 'copied' | 'original-account'; paneId?: string; sessionId?: string; reason?: string }>
 } = { is: () => false }
 
 /** One pane of ui.pane.rebuild: judged, then rebuilt through the toolbar's own
@@ -10868,10 +10872,26 @@ async function rebuildPaneForAgent(
   const ref = paneRefs[paneId]
   const display = ref?.displayStatus as string | undefined
   const raw = ref?.status as string | undefined
-  const mismatch = paneAccountMismatch.is(pane)
+  const mismatch = rebuildAccountMismatch.is(paneId)
   const status = mismatch ? 'account_mismatch' : raw === 'error' || raw === 'exited' ? raw : display
   if (opts.statuses.length && !opts.statuses.includes(status as PaneRebuildStatus)) {
     return refuse('status-not-matched', status)
+  }
+  if (mismatch && rebuildAccountMismatch.resolve) {
+    // 'copied' continues in place (same pane, new session); 'original-account'
+    // reopens the pane on the account it started on (new pane).
+    const settled = await rebuildAccountMismatch.resolve(paneId)
+    if (!settled.ok) return refuse(settled.reason ?? 'account-mismatch-unresolved', status)
+    const movedTo = settled.paneId && settled.paneId !== paneId ? settled.paneId : undefined
+    return {
+      paneId,
+      ok: true,
+      rebuilt: !!movedTo,
+      status,
+      ...(settled.mode ? { mode: settled.mode } : {}),
+      ...(movedTo ? { newPaneId: movedTo } : {}),
+      ...(settled.sessionId ? { resumedSessionId: settled.sessionId } : {}),
+    }
   }
   if (!opts.force) {
     if (display === 'awaiting') return refuse('pane-awaiting', status)
@@ -10880,9 +10900,7 @@ async function rebuildPaneForAgent(
   const sessionId = paneResumeSessionId(pane)
   let newPaneId: string | undefined
   const onReplaced = (id: string): void => { newPaneId = id }
-  const failure = mismatch && paneAccountMismatch.rebuild
-    ? await paneAccountMismatch.rebuild(paneId, { force: opts.force, onReplaced })
-    : await rebuildPaneViaResume(paneId, { suppressBusyToast: true, forceWhenRunning: opts.force, onReplaced })
+  const failure = await rebuildPaneViaResume(paneId, { suppressBusyToast: true, forceWhenRunning: opts.force, onReplaced })
   if (failure) return refuse(failure === 'busy' ? 'pane-busy' : failure, status)
   pipelineLog(`↻ rebuilt ${pane.agentLabel} ${paneId.slice(0, 8)} on request${opts.force ? ' (forced)' : ''}`)
   return {

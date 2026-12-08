@@ -94,6 +94,22 @@ async def test_a_busy_refusal_comes_back_as_the_windows_reason(monkeypatch: pyte
 
 
 @pytest.mark.asyncio
+async def test_a_mismatched_pane_answers_how_the_account_handling_settled_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _window(monkeypatch, lambda ws, args: [{"paneId": "pc", "ok": True, "rebuilt": False,
+                                            "status": "account_mismatch", "mode": "copied",
+                                            "resumedSessionId": "s-forked"}])
+
+    result = await pane_rebuild_tool.cli_rebuild_pane(_ctx(), target="child")
+
+    assert result["mode"] == "copied"
+    assert result["rebuilt"] is False
+    assert result["new_pane_id"] is None
+    assert result["resumed_session_id"] == "s-forked"
+
+
+@pytest.mark.asyncio
 async def test_force_is_passed_to_the_window_and_audited(
     monkeypatch: pytest.MonkeyPatch, audited: list[Any],
 ) -> None:
