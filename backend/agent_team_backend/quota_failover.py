@@ -86,6 +86,14 @@ STUCK_EXPIRE_S = 6 * 3600.0
 # Stop reasons the user caused themselves: no reminder (they know), but the
 # incident still expires.
 USER_STOP_REASONS = frozenset({"user-cancelled", "manual-switch", "manual-request"})
+# Stops that only mean "no account had quota at that moment" (or the swap
+# spacing had not passed): a later fresh-headroom reading of another account
+# takes the run up again (QuotaFailoverService._rearm_recovered).
+REARM_REASONS = frozenset({"no-candidate", "chained-exhaustion", "auto_budget_exhausted"})
+# A pane resumed onto a new account repaints the previous account's limit
+# message. Inside this window after the pool switched, limit text that would
+# chain the run is believed only when the account's own reading says spent.
+CLI_TEXT_REPAINT_GRACE_S = 180.0
 
 # Told about every switch that moved credentials (plan agent-0-2-42_3f728e P3):
 # channels writes it to account_switch_log and posts the chat notice. A notice
@@ -126,6 +134,11 @@ def add_stuck_listener(listener: Callable[[dict[str, Any]], Any]) -> Callable[[]
 def _poll_report_done(task: asyncio.Task[Any]) -> None:
     if not task.cancelled() and task.exception() is not None:
         log.warning("quota_failover: opening an incident from the usage poll failed: %s", task.exception())
+
+
+def _rearm_done(task: asyncio.Task[Any]) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        log.warning("quota_failover: re-arming a stopped run failed: %s", task.exception())
 
 
 def _listener_done(task: asyncio.Task[Any]) -> None:
@@ -1055,6 +1068,8 @@ class Incident:
         self.attribution = attribution
         self.auto_allowed = auto_allowed
         self.tried: set[str] = set(tried or ())
+        # Accounts whose recovery already re-armed this run (once each).
+        self.rearmed: set[str] = set()
         self.panes: dict[str, str] = {}   # pane_id -> workspace_path
         self.reports: set[str] = set()    # idempotency keys seen
         self.transaction_ids: list[str] = []
@@ -1572,10 +1587,16 @@ class QuotaFailoverService:
         return True, "cli-text"
 
     def _last_commit_at(self, agent_key: str) -> float | None:
-        """Wall-clock time of the pool's latest committed account swap."""
-        return max((tx.committed_at for tx in self.transactions.values()
-                    if tx.agent_key == agent_key and tx.swapped and tx.committed_at is not None),
-                   default=None)
+        """Wall-clock time the pool last changed accounts: a committed swap of
+        this module, or a switch made anywhere else (settings, a chat command,
+        an agent), which moves the epoch the same way."""
+        committed = max((tx.committed_at for tx in self.transactions.values()
+                         if tx.agent_key == agent_key and tx.swapped and tx.committed_at is not None),
+                        default=None)
+        switched = self._last_switch_at.get(agent_key)
+        if committed is None or switched is None:
+            return committed if switched is None else switched
+        return max(committed, switched)
 
     def _cli_text_contradicted(self, agent_key: str, auth_scope: str, slot_id: str) -> bool:
         """A ``cli-text`` report that would chain onto an earlier run (and so
@@ -1599,9 +1620,15 @@ class QuotaFailoverService:
             snap = service.snapshots.get(agent_key)
         now = self._now()
         tier, _headroom, fetched_at = classify_candidate(snap, now=now)
+        last_commit = self._last_commit_at(agent_key)
+        if last_commit is not None and now - last_commit < CLI_TEXT_REPAINT_GRACE_S and tier != "exhausted":
+            # Right after a switch, before the new account has a reading of
+            # its own: the text is most likely the previous account's,
+            # repainted by the resume. The usage poll reads the new account
+            # next and opens the run itself if it really is spent.
+            return True
         if tier != "fresh-headroom" or fetched_at is None:
             return False
-        last_commit = self._last_commit_at(agent_key)
         return last_commit is None or fetched_at >= last_commit
 
     def _verify_structured(self, agent_key: str, pane_id: str, at: float | None) -> tuple[bool, str]:
@@ -3248,10 +3275,51 @@ class QuotaFailoverService:
                 ):
                     self._close_incident(incident, "ready", "outgoing-recovered", now)
                     changed = True
+        if confirmed and self._rearm_recovered(agent_key, slot_id, fetched):
+            changed = True
         if changed:
             self._schedule_broadcast()
         if exhausted:
             self._open_from_reading(agent_key, slot_id, snapshot, fetched, now)
+
+    def _rearm_recovered(self, agent_key: str, slot_id: str, fetched: float) -> bool:
+        """``slot_id`` — not the active account — read fresh headroom after a
+        run stopped because no account had any (or the one it switched onto
+        ran out too): the run takes it up again with that account eligible,
+        instead of leaving the panes on a spent account until someone acts.
+        Once per account per run; the automatic budget still spaces swaps."""
+        if self.policy_mode() != "auto":
+            return False
+        current = self._current_slot(agent_key)
+        if slot_id == current:
+            return False
+        rearmed = False
+        for incident in list(self.incidents.values()):
+            if (not incident.open or incident.agent_key != agent_key or not incident.trusted
+                    or incident.state != "notify-stopped" or incident.reason not in REARM_REASONS
+                    or incident.outgoing_slot_id != current or incident.epoch != self.epoch(agent_key)
+                    or fetched <= incident.detected_at or slot_id in incident.rearmed):
+                continue
+            if any(self.transactions[t].open for t in incident.transaction_ids if t in self.transactions):
+                continue
+            log.info("quota_failover: incident %s re-armed: %s recovered", incident.id, slot_id)
+            incident.rearmed.add(slot_id)
+            incident.tried.discard(slot_id)
+            incident.auto_allowed = True
+            incident.state = "detected"
+            incident.reason = None
+            incident.updated_at = self._now()
+            try:
+                task = asyncio.get_running_loop().create_task(self._retry_automatic(incident))
+            except RuntimeError:
+                continue
+            task.add_done_callback(_rearm_done)
+            rearmed = True
+        return rearmed
+
+    async def _retry_automatic(self, incident: Incident) -> None:
+        await self._try_automatic(incident)
+        await self._broadcast_changed()
 
     def _open_from_reading(
         self, agent_key: str, slot_id: str, snapshot: dict[str, Any], fetched: float, now: float,
@@ -3364,6 +3432,14 @@ class QuotaFailoverService:
             reason = incident.reason
             self._close_incident(incident, "notify-stopped", "stuck-expired", now)
             self._notify_stuck(incident, reason, now, final=True)
+            if incident.outgoing_slot_id == self._current_slot(incident.agent_key):
+                # The pool is still on the spent account: let the next usage
+                # reading of the same window open a fresh run, instead of
+                # waiting for some pane to print its limit again.
+                self._poll_opened = {
+                    k for k in self._poll_opened
+                    if (k[0], k[1]) != (incident.agent_key, incident.outgoing_slot_id)
+                }
         elif now >= self._stuck_next_due(incident):
             incident.reminded_at = now
             incident.reminders += 1
