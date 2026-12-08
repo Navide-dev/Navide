@@ -249,14 +249,6 @@ async def resolve(
 # ── availability ─────────────────────────────────────────────────────────
 
 
-def agents_may_use(profile: Mapping[str, Any] | None) -> bool:
-    """An API key account spends money: a pane opened for a commander may use
-    it only once the user switched on "allow agents" for it."""
-    from .api_key_accounts import is_api_key
-
-    return is_api_key(profile) and profile.get("allowAgents") is True
-
-
 def make_probe(
     *,
     profiles: Callable[[], Mapping[str, Any]],
@@ -287,7 +279,7 @@ def make_probe(
                 return "unknown-account"
             if profile.get("agentKey") != agent:
                 return "account-of-another-cli"
-        from .api_key_accounts import is_api_key
+        from .api_key_accounts import agents_may_use, is_api_key
 
         if is_api_key(profile) and not agents_may_use(profile):
             return "agents-not-allowed"
