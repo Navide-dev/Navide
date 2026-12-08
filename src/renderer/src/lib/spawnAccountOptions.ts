@@ -4,7 +4,7 @@
 // there), and an API key account of a CLI that takes its key per pane. Any
 // other pick would be dropped by the backend, so it is never offered.
 
-import type { CliProfile } from '../composables/useCliProfiles'
+import type { ApiKeyAgentDelivery, CliProfile } from '../composables/useCliProfiles'
 import { isApiKeyProfile, keyRunsPerPane } from '../components/accounts/apiKeyAccount'
 import { accountLabel, type AccountLabelSource, type AccountLabelT } from './accountLabel'
 import { FOLLOW_SWITCH_AGENT } from './accountFollowSwitch'
@@ -20,6 +20,8 @@ export interface SpawnAccountSource extends AccountLabelSource {
   profilesForAgent(agentKey: string): CliProfile[]
   accountDirFor?(agentKey: string, profileId: string | null | undefined): { signedIn: boolean } | null
   orderedSlotIds?(agentKey: string): (string | null)[]
+  /** How each CLI takes an API key (cli_profiles.list → api_key_agents). */
+  apiKeyAgents?: { value: Record<string, ApiKeyAgentDelivery> }
 }
 
 /** The accounts a new pane of `agentKey` can be opened on, in the user's
@@ -34,10 +36,12 @@ export function spawnAccountOptions(
   const profiles = source.profilesForAgent(agentKey)
   const order = source.orderedSlotIds?.(agentKey)
   const ordered = order ? order.flatMap((id) => profiles.filter((p) => p.id === id)) : profiles
+  const keysPerPane =
+    keyRunsPerPane(source.apiKeyAgents?.value, agentKey) && source.apiKeyAgents?.value[agentKey]?.available !== false
   const out: SpawnAccountOption[] = []
   for (const p of ordered) {
     if (isApiKeyProfile(p)) {
-      if (keyRunsPerPane(agentKey)) out.push({ id: p.id, label: p.name, apiKey: true })
+      if (keysPerPane) out.push({ id: p.id, label: p.name, apiKey: true })
     } else if (agentKey === FOLLOW_SWITCH_AGENT && source.accountDirFor?.(agentKey, p.id)?.signedIn) {
       out.push({ id: p.id, label: accountLabel(source, agentKey, p.id, t), apiKey: false })
     }

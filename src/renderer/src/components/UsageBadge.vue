@@ -565,7 +565,7 @@ async function chooseDefault(id: string): Promise<void> {
 // through a switch: the row chooses it for new panes, and its side button
 // reopens this pane on it.
 function isPaneKey(id: string): boolean {
-  return !!id && keyRunsPerPane(props.agentKey) && isApiKeyProfile(props.cliProfiles.findProfile(id))
+  return !!id && keyRunsPerPane(props.cliProfiles.apiKeyAgents?.value, props.agentKey) && isApiKeyProfile(props.cliProfiles.findProfile(id))
 }
 function keyIsNewPaneDefault(id: string): boolean {
   return isPaneKey(id) && props.cliProfiles.paneDefaults?.value?.[props.agentKey] === id

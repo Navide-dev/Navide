@@ -1,4 +1,4 @@
-import type { CliProfile } from '../../composables/useCliProfiles'
+import type { ApiKeyAgentDelivery, CliProfile } from '../../composables/useCliProfiles'
 import type { useBackend } from '../../composables/useBackend'
 
 /** A CLI profile of the API key kind. The key itself never comes back from the
@@ -8,7 +8,7 @@ export interface ApiKeyProfile extends CliProfile {
   last4: string
   monthlyReminderUsd: number | null
   autoSwitch: boolean
-  /** Agents (cli_open_agent) may open a pane on this key. Absent = off. */
+  /** Commanders and other agents may open panes on this key. Off by default. */
   allowAgents?: boolean
 }
 
@@ -21,20 +21,14 @@ export interface ApiKeyAnswer {
   error_code?: string
 }
 
-/** Same list as the backend's api_key_accounts.SUPPORTED_AGENT_KEYS. */
+/** Same list as the backend's api_key_accounts.SUPPORTED_AGENT_KEYS; the live
+ *  list, with how each CLI takes its key, is useCliProfiles().apiKeyAgents. */
 export const API_KEY_AGENTS: readonly string[] = ['claude', 'codex']
 
-/** CLIs whose API key account is chosen per pane: it runs one pane on the key
- *  without touching the live login of any other pane. A key of any other CLI
- *  replaces the live login like a login account does. */
-export const PER_PANE_KEY_AGENTS: readonly string[] = ['claude']
-
-/** CLIs that can receive a key only through the pane's environment. The add
- *  form tells the user what that means before they paste one. */
-export const ENV_ONLY_KEY_AGENTS: readonly string[] = []
-
-export function keyRunsPerPane(agentKey: string): boolean {
-  return PER_PANE_KEY_AGENTS.includes(agentKey)
+/** Whether a key of this CLI is chosen per pane (the other panes keep their
+ *  account), as the backend declares it in `cli_profiles.list` → api_key_agents. */
+export function keyRunsPerPane(agents: Record<string, ApiKeyAgentDelivery> | undefined, agentKey: string): boolean {
+  return agents?.[agentKey]?.perPane === true
 }
 
 export function isApiKeyProfile(profile: CliProfile | null | undefined): profile is ApiKeyProfile {

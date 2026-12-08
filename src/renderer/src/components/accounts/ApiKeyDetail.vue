@@ -4,7 +4,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import ToggleSwitch from '../settings/ToggleSwitch.vue'
-import { keyRunsPerPane, type ApiKeyAnswer, type ApiKeyProfile, type ApiKeyTestResult, type apiKeyAccountCalls } from './apiKeyAccount'
+import type { ApiKeyAnswer, ApiKeyProfile, ApiKeyTestResult, apiKeyAccountCalls } from './apiKeyAccount'
 import ApiKeyField, { reminderAmount } from './ApiKeyField.vue'
 
 const props = defineProps<{
@@ -13,6 +13,8 @@ const props = defineProps<{
   agentLabel: string
   /** New panes start on this account. */
   inUse: boolean
+  /** Chosen for new panes rather than swapped in for every pane. */
+  perPane: boolean
   switching: boolean
   /** Just saved: ask whether new panes should use it. */
   offerUse?: boolean
@@ -37,9 +39,9 @@ const errorCode = ref<string | null>(null)
 // Which test may still report: an answer is about the key it was asked about.
 let testRun = 0
 
-// A per-pane key (Claude) is chosen for new panes; any other replaces the live
-// login like any other account, so "stop" has no meaning there.
-const perPane = computed(() => keyRunsPerPane(props.row.agentKey))
+// An API key account is chosen for new panes where the CLI allows it; else it
+// replaces the live login like any other account, so "stop" has no meaning.
+const perPane = computed(() => props.perPane)
 
 function dropTest(): void {
   testRun += 1

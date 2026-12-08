@@ -661,6 +661,60 @@ class AccountSwitchSpec:
     todo: str = ""
 
 
+#: ``ApiKeyDelivery.method`` values.
+API_KEY_HELPER = "helper"
+API_KEY_CONFIG_FILE = "config-file"
+API_KEY_ENV = "env"
+#: Inside a pane's own config dir: the id of the API key account whose key
+#: ``ApiKeyDelivery.write_pane_config`` put there. Never the key itself.
+API_KEY_PANE_MARKER = ".navide-api-key"
+
+
+@dataclass(frozen=True)
+class ApiKeyDelivery:
+    """How an API key account's key reaches one pane of this CLI.
+
+    Declaring it is what offers the vendor API key accounts at all; ``None``
+    on the spec means no key accounts for this CLI.
+    """
+
+    # "helper": the pane's own config dir names a program that prints the key
+    # on demand (Claude Code's ``apiKeyHelper``); the key stays in the OS
+    # secret store. "config-file": the key is written into a credentials file
+    # inside the pane's own config dir. "env": the key goes into this pane's
+    # environment only, where other programs running as the same user can
+    # read it — the add screen says so.
+    method: str
+    # "env" only: the variables that receive the key.
+    env_vars: tuple[str, ...] = ()
+    # "env" only, for a per-provider vendor: (scope, variables) pairs used
+    # instead of ``env_vars`` when the account is bound to that scope.
+    env_vars_by_scope: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # "config-file" only: (pane config dir, key) writes the key into that
+    # pane's own config dir; (pane config dir, None) takes it out again. Owner-
+    # only file, never the shared config. The caller keeps the marker
+    # (``API_KEY_PANE_MARKER``) — see api_key_accounts.apply_pane_key.
+    write_pane_config: Callable[[Path, str | None], None] | None = None
+    # Platforms where the delivery works; elsewhere the account is refused at
+    # creation with "unsupported-platform".
+    platforms: tuple[str, ...] = ("darwin", "linux", "win32")
+
+    @property
+    def readable_by_other_programs(self) -> bool:
+        return self.method == API_KEY_ENV
+
+    @property
+    def per_pane(self) -> bool:
+        """Can one pane run on a key while the others keep their account?"""
+        return self.method == API_KEY_ENV or self.write_pane_config is not None
+
+    def env_vars_for(self, scope: str | None) -> tuple[str, ...]:
+        for name, names in self.env_vars_by_scope:
+            if name == scope:
+                return names
+        return self.env_vars
+
+
 def provider_map_extract(
     document: str | None, scope: str, *, path: tuple[str, ...] = ()
 ) -> str | None:
@@ -974,6 +1028,10 @@ class VendorSpec:
     # never offered for switching (fail closed), whatever the fields above
     # say. Declared only with evidence — see ``AccountSwitchSpec.evidence``.
     account_switch: AccountSwitchSpec | None = None
+
+    # How an API key account's key reaches a pane. None = this CLI takes no
+    # API key accounts.
+    api_key: ApiKeyDelivery | None = None
 
     # --- usage quota ---
     # Regex sources (compiled case-insensitively by the switch gate) that

@@ -2643,6 +2643,11 @@ def _profile_account_view() -> dict:
                     rows[sid] = app.credential_vault.identity(agent_key, sid)
             account_dirs[agent_key] = dirs
         identities[agent_key] = rows
+        for p in doc["profiles"]:
+            # A newly added account takes the email it signed in with as its name.
+            email = (rows.get(p["id"]) or {}).get("email") if p.get("nameFromEmail") else None
+            if p.get("agentKey") == agent_key and isinstance(email, str) and email:
+                app.cli_profiles_store.adopt_email_name(p["id"], email)
         dupes = {
             sid: {"email": labels[key], "slotIds": ids}
             for key, ids in groups.items()
@@ -2880,8 +2885,9 @@ async def _send_profiles_changed(
 async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
 
-    doc = app.cli_profiles_store.list()
     view = await asyncio.to_thread(_profile_account_view)
+    # Read after the view: it may have named a new account after its email.
+    doc = app.cli_profiles_store.list()
     await session.send_json(
         make_response(
             msg_id,
@@ -2896,6 +2902,10 @@ async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payl
                 "paneDefaults": doc["paneDefaults"],
                 "slotOrder": doc["slotOrder"],
                 "supported_agents": list(PROFILE_AGENT_KEYS),
+                # Per CLI that takes API key accounts: how the key reaches a
+                # pane, whether it works here, and whether other programs
+                # can read it.
+                "api_key_agents": api_key_accounts.delivery_view(),
                 # Per vendor: hot/restart/manual, the credential pool, the
                 # provider scopes a new profile may bind to, resume ability.
                 # loginCommand rides along from the vendor spec: the window
@@ -3205,6 +3215,24 @@ def _running_home_terminals(profile_id: str) -> list[str]:
         if metadata.get("login_profile_id"):
             continue
         if metadata.get("profile_id") == profile_id or not metadata.get(ACCOUNT_DIR_METADATA_KEY):
+            running.append(tid)
+    return running
+
+
+def _running_api_key_terminals(profile_id: str) -> list[str]:
+    """Terminal ids of the live panes running by themselves on ``profile_id``'s
+    API key (``api_key_accounts.PANE_KEY_METADATA_KEY``)."""
+    from . import api_key_accounts, app
+
+    running: list[str] = []
+    for tid, owner in list(app._PTY_OWNERS.items()):
+        lookup = getattr(getattr(owner, "terminals", None), "get", None)
+        term = lookup(tid) if callable(lookup) else None
+        if (
+            term is not None
+            and not getattr(term, "closed", False)
+            and getattr(term, "metadata", {}).get(api_key_accounts.PANE_KEY_METADATA_KEY) == profile_id
+        ):
             running.append(tid)
     return running
 
@@ -3520,12 +3548,16 @@ async def cli_profiles_set_pane_default(
     Nothing is swapped and no running pane changes account — that is what
     ``set_default`` (the live-credential switch) is for. Only an account that
     signed in inside its config dir can be chosen; ``profile_id`` null/""
-    clears the choice so new panes follow the live credential again."""
-    from . import app
+    clears the choice so new panes follow the live credential again.
+
+    A CLI that can give one pane its own API key (its environment or its own
+    config dir) accepts its API key accounts here too."""
+    from . import api_key_accounts, app
 
     agent_key = str(payload.get("agent_key") or "")
     profile_id = str(payload.get("profile_id") or "")
-    if agent_key != "claude":
+    delivery = api_key_accounts.delivery(agent_key)
+    if agent_key != "claude" and not (delivery is not None and delivery.per_pane):
         await session.send_json(make_error(
             msg_id, msg_type, "BAD_REQUEST",
             f"per-account config dirs are claude-only, not {agent_key!r}",
@@ -3538,7 +3570,13 @@ async def cli_profiles_set_pane_default(
                 msg_id, msg_type, "NOT_FOUND", f"profile not found: {profile_id}",
             ))
             return
-        if not await vault_to_thread(app.credential_vault.account_dir_signed_in, profile_id):
+        if agent_key != "claude" and not api_key_accounts.is_api_key(profile):
+            await session.send_json(make_error(
+                msg_id, msg_type, "BAD_REQUEST",
+                f"only an API key account can be chosen for new {agent_key} panes",
+            ))
+            return
+        if agent_key == "claude" and not await vault_to_thread(app.credential_vault.account_dir_signed_in, profile_id):
             await session.send_json(make_error(
                 msg_id, msg_type, "ACCOUNT_DIR_SIGNED_OUT",
                 "this account has not signed in inside its own config dir yet",
@@ -9814,7 +9852,7 @@ async def _terminal_create_impl(
     for key in ("quota_transaction_id", "quota_original_pane_id", "credential_epoch",
                 "credential_store_verified", "credential_store_id", "credential_store_error",
                 "credential_launch_term_id", "guard_pane_token",
-                ACCOUNT_DIR_METADATA_KEY, "account_dir_login",
+                ACCOUNT_DIR_METADATA_KEY, "account_dir_login", "api_key_profile_id",
                 pane_config_fingerprint.METADATA_KEY):
         metadata.pop(key, None)
     agent_key = payload.get("agent_key") or ""
@@ -10170,6 +10208,29 @@ async def _terminal_create_impl(
             metadata["session_home_id"] = session_home.name
         # else: session lives in the real ~/.codex — resume with the
         # default env so codex can find it.
+        if env.get("CODEX_HOME") and not is_login:
+            # An API key account chosen for this pane goes into its own
+            # CODEX_HOME only; any other pane keeps the shared login.
+            from . import api_key_accounts
+
+            pane_home = Path(env["CODEX_HOME"])
+            try:
+                key_slot = await vault_to_thread(functools.partial(
+                    api_key_accounts.pane_key_for_spawn, "codex", metadata.get("profile_id"), pane_home,
+                    resuming=bool(resume_id),
+                ))
+                if await vault_to_thread(api_key_accounts.apply_pane_key, "codex", pane_home, key_slot):
+                    await asyncio.to_thread(app.codex_home_manager.relink_shared, pane_home)
+            except api_key_accounts.ApiKeyError as err:
+                await session.send_json(make_error(
+                    msg_id, msg_type, "API_KEY_UNAVAILABLE", err.message,
+                    {"agent_key": agent_key, "profile_id": str(metadata.get("profile_id") or "")},
+                ))
+                await _reclaim_codex_home(str(transaction.get("codex_home_id") or ""))
+                return
+            if key_slot:
+                metadata["profile_id"] = key_slot
+                metadata[api_key_accounts.PANE_KEY_METADATA_KEY] = key_slot
         if env.get("CODEX_HOME"):
             await _watch_codex_home_sessions(Path(env["CODEX_HOME"]))
         if not is_login:
@@ -10187,6 +10248,22 @@ async def _terminal_create_impl(
                 # wire() leaves the hooks out once Codex has shown its trust
                 # screen: a webhook pane would then run with no Guard at all.
                 raise webhook_service.LaunchRefused("codex has not trusted Navide's hooks, so no Guard would run")
+    if not login_profile_id and not is_login:
+        # A CLI that takes its API key from the environment gets it here, in
+        # this pane's environment only.
+        from . import api_key_accounts
+
+        try:
+            key_env = await vault_to_thread(api_key_accounts.pane_env, agent_key, metadata.get("profile_id"))
+            if key_env:
+                env.update(key_env)
+                metadata[api_key_accounts.PANE_KEY_METADATA_KEY] = str(metadata.get("profile_id"))
+        except api_key_accounts.ApiKeyError as err:
+            await session.send_json(make_error(
+                msg_id, msg_type, "API_KEY_UNAVAILABLE", err.message,
+                {"agent_key": agent_key, "profile_id": str(metadata.get("profile_id") or "")},
+            ))
+            return
     from . import guard_hooks
 
     if agent_key in guard_hooks.PANE_TOKEN_VENDORS or (

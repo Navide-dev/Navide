@@ -461,6 +461,25 @@ async def test_cli_profiles_list_flags_duplicate_accounts(
     assert duplicates["codex"][fifth["id"]]["slotIds"] == [third["id"], fifth["id"]]
 
 
+async def test_a_new_account_is_listed_under_the_email_it_signed_in_with(
+    store: CliProfilesStore,
+) -> None:
+    email = "new" + "@" + "example.test"
+    fresh = store.create(agent_key="codex", name="Account 3")
+    older = store.create(agent_key="codex", name="Account 4")
+    doc = store.list()
+    next(p for p in doc["profiles"] if p["id"] == older["id"]).pop("nameFromEmail")
+    store._write(doc)  # noqa: SLF001 — a row written before this change
+    _write_slot("codex", fresh["id"], "auth.json", _codex_auth(email))
+    _write_slot("codex", older["id"], "auth.json", _codex_auth("old" + "@" + "example.test"))
+
+    session = _session()
+    await app.handle_message(session, {"id": "l1", "type": "cli_profiles.list", "payload": {}})
+
+    names = {p["id"]: p["name"] for p in session.websocket.sent[0]["payload"]["profiles"]}  # type: ignore[attr-defined]
+    assert names == {fresh["id"]: email, older["id"]: "Account 4"}
+
+
 async def test_distinct_accounts_are_not_duplicates(store: CliProfilesStore) -> None:
     third = store.create(agent_key="codex", name="Account 3")
     fifth = store.create(agent_key="codex", name="Account 5")

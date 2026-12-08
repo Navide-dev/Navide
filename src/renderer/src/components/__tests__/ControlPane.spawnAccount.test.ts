@@ -10,6 +10,7 @@ import ControlPane from '../ControlPane.vue'
 const specs = [
   { agentKey: 'claude', label: 'Claude Code' },
   { agentKey: 'codex', label: 'Codex CLI' },
+  { agentKey: 'gemini', label: 'Gemini CLI' },
   { agentKey: 'terminal', label: 'Terminal' },
 ]
 
@@ -18,6 +19,7 @@ const profiles = [
   { id: 'login-nodir', agentKey: 'claude', name: 'Old', createdAt: '' },
   { id: 'key-1', agentKey: 'claude', name: 'Test key', createdAt: '', authKind: 'api-key', last4: 'abcd' },
   { id: 'codex-key', agentKey: 'codex', name: 'Codex key', createdAt: '', authKind: 'api-key', last4: 'wxyz' },
+  { id: 'gemini-key', agentKey: 'gemini', name: 'Gemini key', createdAt: '', authKind: 'api-key', last4: 'qrst' },
 ]
 
 const cliProfiles = {
@@ -26,6 +28,14 @@ const cliProfiles = {
     id === 'login-dir' || id === 'key-1' ? { signedIn: true } : null,
   identityFor: () => null,
   findProfile: (id: string | null | undefined) => profiles.find((p) => p.id === id),
+  // As cli_profiles.list declares it; gemini's key reaches every pane.
+  apiKeyAgents: {
+    value: {
+      claude: { method: 'helper', available: true, readableByOtherPrograms: false, perPane: true },
+      codex: { method: 'config-file', available: true, readableByOtherPrograms: false, perPane: true },
+      gemini: { method: 'env', available: true, readableByOtherPrograms: true, perPane: false },
+    },
+  },
 }
 
 const workspaceRow = {
@@ -120,6 +130,28 @@ describe('ControlPane – Account when opening a pane', () => {
     expect(lastSpawn(wrapper).profileId).toBeUndefined()
   })
 
+  it('offers a key of any CLI the backend says takes it per pane', async () => {
+    wrapper = mountWith()
+    await openDialog(wrapper)
+    await wrapper.findAll('.spawn-card--modal select')[0].setValue('codex')
+    await wrapper.find('[data-testid="spawn-account"] select').setValue('codex-key')
+    await wrapper.find('.spawn-card--modal button.primary').trigger('click')
+    expect(lastSpawn(wrapper)).toMatchObject({ agentKey: 'codex', profileId: 'codex-key' })
+  })
+
+  it('offers no key that would reach every pane, nor one not available here', async () => {
+    wrapper = mountWith()
+    await openDialog(wrapper)
+    await wrapper.findAll('.spawn-card--modal select')[0].setValue('gemini')
+    expect(wrapper.find('[data-testid="spawn-account"]').exists()).toBe(false)
+    wrapper.unmount()
+    const off = { ...cliProfiles, apiKeyAgents: { value: { codex: { ...cliProfiles.apiKeyAgents.value.codex, available: false } } } }
+    wrapper = mountWith({ cliProfiles: off })
+    await openDialog(wrapper)
+    await wrapper.findAll('.spawn-card--modal select')[0].setValue('codex')
+    expect(wrapper.find('[data-testid="spawn-account"]').exists()).toBe(false)
+  })
+
   it('carries the dialog pick on the spawn payload', async () => {
     wrapper = mountWith()
     await openDialog(wrapper)
@@ -131,7 +163,7 @@ describe('ControlPane – Account when opening a pane', () => {
   it('hides the row for a CLI with nothing to choose', async () => {
     wrapper = mountWith()
     await openDialog(wrapper)
-    await wrapper.findAll('.spawn-card--modal select')[0].setValue('codex')
+    await wrapper.findAll('.spawn-card--modal select')[0].setValue('terminal')
     expect(wrapper.find('[data-testid="spawn-account"]').exists()).toBe(false)
   })
 

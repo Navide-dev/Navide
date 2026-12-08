@@ -90,6 +90,7 @@ function makeProfiles(paneDefault?: string) {
     aliasFor: () => undefined,
     accountDirFor: (_a: string, id: string | null | undefined) => (id ? dirs[id] ?? null : null),
     newPaneProfileId: () => paneDefaults.value.claude || 'aaaa',
+    apiKeyAgents: ref({ claude: { method: 'helper', available: true, readableByOtherPrograms: false, perPane: true } }),
   }
   return { fake, setDefault, setPaneDefault }
 }

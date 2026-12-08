@@ -37,7 +37,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .. import osplat
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
 from .base import (
+    API_KEY_HELPER,
     AccountSwitchSpec,
+    ApiKeyDelivery,
     Dep,
     McpServerConfig,
     McpValue,
@@ -1869,6 +1871,9 @@ SPEC = VendorSpec(
     live_file=(".claude", ".credentials.json"),
     slot_file=".credentials.json",
     profile_home_secret_file=(".credentials.json",),
+    # The key stays in the OS secret store; the account's config dir names a
+    # helper that prints it (api_key_accounts.write_account_dir_settings).
+    api_key=ApiKeyDelivery(method=API_KEY_HELPER, platforms=("darwin", "linux")),
     # One login per account, in the account's own config dir (plan fb667e,
     # scheme A): a switch moves no credential. It re-points the pane at the
     # target account's dir (claude_switch_dirs) and restarts it with
