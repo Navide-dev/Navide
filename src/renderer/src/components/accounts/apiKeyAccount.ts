@@ -8,6 +8,8 @@ export interface ApiKeyProfile extends CliProfile {
   last4: string
   monthlyReminderUsd: number | null
   autoSwitch: boolean
+  /** Commanders and other agents may open panes on this key. Off by default. */
+  allowAgents?: boolean
 }
 
 export type ApiKeyTestResult = 'ok' | 'rejected' | 'unknown'
@@ -19,7 +21,8 @@ export interface ApiKeyAnswer {
   error_code?: string
 }
 
-/** Same list as the backend's api_key_accounts.SUPPORTED_AGENT_KEYS. */
+/** Same list as the backend's api_key_accounts.SUPPORTED_AGENT_KEYS; the live
+ *  list, with how each CLI takes its key, is useCliProfiles().apiKeyAgents. */
 export const API_KEY_AGENTS: readonly string[] = ['claude', 'codex']
 
 export function isApiKeyProfile(profile: CliProfile | null | undefined): profile is ApiKeyProfile {
@@ -41,7 +44,10 @@ export function apiKeyAccountCalls(backend: ReturnType<typeof useBackend>) {
   return {
     create: (agentKey: string, name: string, secret: string, monthlyReminderUsd: number | null) =>
       call('cli_profiles.api_key_create', { agentKey, name, secret, monthlyReminderUsd }),
-    update: (id: string, fields: { name?: string; monthlyReminderUsd?: number | null; autoSwitch?: boolean }) =>
+    update: (
+      id: string,
+      fields: { name?: string; monthlyReminderUsd?: number | null; autoSwitch?: boolean; allowAgents?: boolean },
+    ) =>
       call('cli_profiles.api_key_update', { id, ...fields }),
     replaceSecret: (id: string, secret: string) => call('cli_profiles.api_key_replace', { id, secret }),
     remove: (id: string) => call('cli_profiles.api_key_delete', { id }),

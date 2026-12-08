@@ -32,7 +32,7 @@ import tomllib
 import psutil
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
-from .base import AccountSwitchSpec, Dep, McpWiring, SkillsWiring, VendorRuntimeContext, VendorSpec, command_text
+from .base import API_KEY_CONFIG_FILE, AccountSwitchSpec, ApiKeyDelivery, Dep, McpWiring, SkillsWiring, VendorRuntimeContext, VendorSpec, command_text
 from .. import osplat
 from ..applog import app_data_dir
 from ..skills_store import SkillsStore
@@ -2121,6 +2121,8 @@ SPEC = VendorSpec(
     profile_home_secret_file=("auth.json",),
     login_home_env="CODEX_HOME",
     identity_from_secret=identity_from_secret,
+    # The key is the ``auth.json`` ``codex login --with-api-key`` writes.
+    api_key=ApiKeyDelivery(method=API_KEY_CONFIG_FILE),
     # ``auth.json`` is read at startup, so a swap needs the pane restarted and
     # resumed (``codex resume <id>``). Multi-account switching has run on real
     # accounts through the vault's restart path, but not against a recorded

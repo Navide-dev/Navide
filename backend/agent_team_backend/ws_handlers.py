@@ -51,6 +51,7 @@ from . import (
     webhook_service,
 )
 from .cli_vendors.codex import command_with_resume_id as codex_command_with_resume_id
+from .cli_vendors.base import API_KEY_ENV
 from .cli_vendors.registry import VENDORS as CLI_VENDORS
 from .cli_vendors.registry import vendor as cli_vendor
 from .ipc import make_error, make_event, make_response
@@ -2896,6 +2897,10 @@ async def cli_profiles_list(session: "Session", msg_id: str, msg_type: str, payl
                 "paneDefaults": doc["paneDefaults"],
                 "slotOrder": doc["slotOrder"],
                 "supported_agents": list(PROFILE_AGENT_KEYS),
+                # Per CLI that takes API key accounts: how the key reaches a
+                # pane, whether it works here, and whether other programs
+                # can read it.
+                "api_key_agents": api_key_accounts.delivery_view(),
                 # Per vendor: hot/restart/manual, the credential pool, the
                 # provider scopes a new profile may bind to, resume ability.
                 # loginCommand rides along from the vendor spec: the window
@@ -3520,12 +3525,17 @@ async def cli_profiles_set_pane_default(
     Nothing is swapped and no running pane changes account — that is what
     ``set_default`` (the live-credential switch) is for. Only an account that
     signed in inside its config dir can be chosen; ``profile_id`` null/""
-    clears the choice so new panes follow the live credential again."""
-    from . import app
+    clears the choice so new panes follow the live credential again.
+
+    A CLI that takes its API key from the pane's environment accepts its API
+    key accounts here too: the key goes into each new pane's environment."""
+    from . import api_key_accounts, app
 
     agent_key = str(payload.get("agent_key") or "")
     profile_id = str(payload.get("profile_id") or "")
-    if agent_key != "claude":
+    delivery = api_key_accounts.delivery(agent_key)
+    env_keys = delivery is not None and delivery.method == API_KEY_ENV
+    if agent_key != "claude" and not env_keys:
         await session.send_json(make_error(
             msg_id, msg_type, "BAD_REQUEST",
             f"per-account config dirs are claude-only, not {agent_key!r}",
@@ -3538,7 +3548,13 @@ async def cli_profiles_set_pane_default(
                 msg_id, msg_type, "NOT_FOUND", f"profile not found: {profile_id}",
             ))
             return
-        if not await vault_to_thread(app.credential_vault.account_dir_signed_in, profile_id):
+        if agent_key != "claude" and not api_key_accounts.is_api_key(profile):
+            await session.send_json(make_error(
+                msg_id, msg_type, "BAD_REQUEST",
+                f"only an API key account can be chosen for new {agent_key} panes",
+            ))
+            return
+        if agent_key == "claude" and not await vault_to_thread(app.credential_vault.account_dir_signed_in, profile_id):
             await session.send_json(make_error(
                 msg_id, msg_type, "ACCOUNT_DIR_SIGNED_OUT",
                 "this account has not signed in inside its own config dir yet",
@@ -10187,6 +10203,19 @@ async def _terminal_create_impl(
                 # wire() leaves the hooks out once Codex has shown its trust
                 # screen: a webhook pane would then run with no Guard at all.
                 raise webhook_service.LaunchRefused("codex has not trusted Navide's hooks, so no Guard would run")
+    if not login_profile_id and not is_login:
+        # A CLI that takes its API key from the environment gets it here, in
+        # this pane's environment only.
+        from . import api_key_accounts
+
+        try:
+            env.update(await vault_to_thread(api_key_accounts.pane_env, agent_key, metadata.get("profile_id")))
+        except api_key_accounts.ApiKeyError as err:
+            await session.send_json(make_error(
+                msg_id, msg_type, "API_KEY_UNAVAILABLE", err.message,
+                {"agent_key": agent_key, "profile_id": str(metadata.get("profile_id") or "")},
+            ))
+            return
     from . import guard_hooks
 
     if agent_key in guard_hooks.PANE_TOKEN_VENDORS or (

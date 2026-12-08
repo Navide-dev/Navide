@@ -24,6 +24,17 @@ export interface CliProfile {
   scope?: string | null
 }
 
+/** How an API key account's key reaches a pane of one CLI, as the backend
+ *  reports it (`cli_profiles.list` → api_key_agents). Only CLIs that take API
+ *  key accounts are listed. `available`: works on this computer.
+ *  `readableByOtherPrograms`: the key sits in the pane's environment, where
+ *  other programs running as the user can read it. */
+export interface ApiKeyAgentDelivery {
+  method: 'helper' | 'config-file' | 'env'
+  available: boolean
+  readableByOtherPrograms: boolean
+}
+
 /** What a vendor declares about switching accounts, as the backend reports it
  *  (`cli_profiles.list` → account_capabilities; the same object as
  *  quota_failover.get_state → capabilities). `supported` is not "automatic"
@@ -252,6 +263,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
   const paneDefaults = ref<CliProfilePaneDefaults>({})
   const slotOrder = ref<CliProfileSlotOrder>({})
   const supportedAgents = ref<string[]>([])
+  const apiKeyAgents = ref<Record<string, ApiKeyAgentDelivery>>({})
   const loaded = ref<boolean>(false)
   const loading = ref<boolean>(false)
   const error = ref<string>('')
@@ -275,6 +287,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
         slotOrder?: CliProfileSlotOrder
         supported_agents: string[]
         account_capabilities?: Record<string, CliAccountCapability>
+        api_key_agents?: Record<string, ApiKeyAgentDelivery>
       }>('cli_profiles.list', {})
       if (!resp.ok || !resp.payload) {
         error.value = resp.error?.message ?? 'failed to load CLI profiles'
@@ -290,6 +303,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
       slotOrder.value = resp.payload.slotOrder ?? {}
       supportedAgents.value = resp.payload.supported_agents
       accountCapabilities.value = resp.payload.account_capabilities ?? {}
+      apiKeyAgents.value = resp.payload.api_key_agents ?? {}
       loaded.value = true
     } catch (err) {
       error.value = String((err as Error).message ?? err)
@@ -716,6 +730,7 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
     identities,
     duplicates,
     supportedAgents,
+    apiKeyAgents,
     loaded,
     loading,
     error,
