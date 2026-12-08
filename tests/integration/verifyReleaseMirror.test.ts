@@ -71,6 +71,14 @@ describe.skipIf(isWindows())('verify release mirror', () => {
     expect(status).toBe(1)
   })
 
+  it('says so when the mirror has no copy of the catalog', () => {
+    const files = { ...installers, 'release-catalog.json': '{"schemaVersion":1}\n' }
+    const { status, stdout } = run(files, installers, Object.keys(installers))
+    expect(stdout).toContain('FAIL  could not fetch release-catalog.json from the mirror')
+    expect(stdout).not.toContain('release-catalog.json  missing from mirror SHA256SUMS')
+    expect(status).toBe(1)
+  })
+
   it('still fails an installer missing from SHA256SUMS', () => {
     const { status, stdout } = run(installers, installers, ['latest-mac.yml'])
     expect(stdout).toContain('FAIL  Navide-0.2.55-arm64.zip  missing from mirror SHA256SUMS')
