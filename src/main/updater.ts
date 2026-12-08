@@ -135,6 +135,10 @@ function applyChannel(next: UpdaterSettings): void {
   // ready. 'latest' is electron-updater's stable channel.
   autoUpdater.channel = next.channel === 'beta' ? 'beta' : 'latest'
   autoUpdater.allowPrerelease = next.channel === 'beta'
+  // The channel setter turns allowDowngrade on as a side effect, which would
+  // offer (and, within one minor, auto-download) any feed version older than
+  // the installed one. Installing an older version is an explicit choice.
+  autoUpdater.allowDowngrade = false
 }
 
 function startPeriodicCheck(): void {
