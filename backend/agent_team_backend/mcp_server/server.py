@@ -9828,7 +9828,10 @@ async def stage_define(
                   {id, title, short_title, question, description, sentinel,
                   recommended_roles, allow_questions, doc_query, slots}, and
                   each slot {agent_key, role_key, label, kickoff_body,
-                  is_commander}. Read one out of pipeline_list first and edit
+                  is_commander}, plus optional `category` (the slot's pane
+                  opens on that task routing category's pick instead of
+                  agent_key), `model` and `effort` (override the pick, or
+                  the CLI default). Read one out of pipeline_list first and edit
                   that shape rather than composing one blind — but note
                   pipeline_list deliberately omits kickoff_body, so an upsert
                   built from it alone would blank the kickoffs of the slots it

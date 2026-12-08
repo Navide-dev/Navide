@@ -78,6 +78,18 @@ describe('stage payload round-trip', () => {
     expect((backend.slots as Record<string, unknown>[])[0].is_commander).toBe(true)
   })
 
+  it('carries a step category, model and effort, and drops blank ones', () => {
+    const withPick: Stage = {
+      ...stage,
+      slots: [{ ...stage.slots[0], category: 'Images', model: 'opus', effort: 'high' }, { ...stage.slots[1], model: ' ' }]
+    }
+    const backend = stageToBackend(withPick)
+    const slots = backend.slots as Record<string, unknown>[]
+    expect(slots[0]).toMatchObject({ category: 'Images', model: 'opus', effort: 'high' })
+    expect(slots[1]).not.toHaveProperty('model')
+    expect(stageDefToFrontend(backend).slots[0]).toMatchObject({ category: 'Images', model: 'opus', effort: 'high' })
+  })
+
   it('back-compat: a legacy default_agent payload becomes a single slot', () => {
     const legacy = {
       id: '01',
