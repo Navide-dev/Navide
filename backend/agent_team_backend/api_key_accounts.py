@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Mapping
 import httpx
 
 from . import cloud_secrets, osplat
-from .cli_vendors.base import API_KEY_ENV
+from .cli_vendors.base import API_KEY_ENV, API_KEY_PANE_MARKER
 from .credential_vault import LiveCredentials, vault_to_thread
 from .http_ssl import default_ssl_context
 from .ipc import make_event, make_response
@@ -146,6 +146,7 @@ def delivery_view() -> dict[str, dict[str, Any]]:
             "method": spec.method,
             "available": here in spec.platforms,
             "readableByOtherPrograms": spec.readable_by_other_programs,
+            "perPane": spec.per_pane or agent_key == "claude",
         }
     return view
 
@@ -154,6 +155,81 @@ def agents_may_use(profile: Mapping[str, Any] | None) -> bool:
     """May a commander or another agent open a pane on this account? A key
     spends money, so only when the user turned ``allowAgents`` on for it."""
     return is_api_key(profile) and profile.get("allowAgents") is True
+
+
+#: Terminal metadata naming the API key account one pane runs on by itself
+#: (its environment or its own config dir). Set by the backend only.
+PANE_KEY_METADATA_KEY = "api_key_profile_id"
+
+
+def pane_key_profile(directory: Path) -> str:
+    """The API key account whose key sits in this pane config dir, or ""."""
+    try:
+        return (directory / API_KEY_PANE_MARKER).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def pane_key_for_spawn(agent_key: str, pin: Any, home: Path | None, *, resuming: bool) -> str:
+    """The API key account a pane of a config-file CLI runs on by itself, or ""
+    for the shared login.
+
+    A resumed pane keeps the key its own dir already holds, while that account
+    exists. A new pane runs on its pin when the pin is an API key account other
+    than the live one: the live account reaches it through the shared login,
+    so a switch still moves it."""
+    spec = delivery(agent_key)
+    if spec is None or spec.write_pane_config is None:
+        return ""
+    chosen = (pane_key_profile(home) if home is not None else "") if resuming else str(pin or "")
+    profile = _store().get(chosen) if chosen else None
+    if not is_api_key(profile) or profile.get("agentKey") != agent_key:
+        return ""
+    if not resuming and _store().list()["defaults"].get(agent_key) == chosen:
+        return ""
+    return chosen
+
+
+def apply_pane_key(agent_key: str, directory: Path, profile_id: str) -> bool:
+    """Write ``profile_id``'s key into one pane's own config dir, with the
+    marker naming the account; with "" take out a key written there before.
+    The shared config is never touched. True when a key was taken out, so
+    the caller links the shared login back."""
+    spec = delivery(agent_key)
+    if spec is None or spec.write_pane_config is None:
+        return False
+    marker = directory / API_KEY_PANE_MARKER
+    if profile_id:
+        secret = read_secret(_require(profile_id))
+        try:
+            spec.write_pane_config(directory, secret)
+            osplat.secret_files.write_private_plain(marker, profile_id.encode("utf-8"))
+        except OSError as err:
+            log.warning("api key pane write failed (%s)", type(err).__name__)
+            raise ApiKeyError("store-failed", "Could not give the API key to this pane.") from None
+        return False
+    if not marker.exists():
+        return False
+    spec.write_pane_config(directory, None)
+    marker.unlink()
+    return True
+
+
+def drop_pane_keys(agent_key: str, directories: Any, profile_id: str) -> None:
+    """Take ``profile_id``'s key out of every pane config dir holding it."""
+    for directory in directories:
+        if directory.is_dir() and not directory.is_symlink() and pane_key_profile(directory) == profile_id:
+            apply_pane_key(agent_key, directory, "")
+
+
+def _pane_dirs(agent_key: str) -> list[Path]:
+    """The per-pane config dirs a config-file CLI's keys can sit in."""
+    if agent_key != "codex":
+        return []
+    from . import app
+
+    root = app.codex_home_manager.panes_root
+    return list(root.iterdir()) if root.is_dir() else []
 
 
 def pane_env(agent_key: str, profile_id: Any) -> dict[str, str]:
@@ -281,9 +357,9 @@ def _codex_login_policy() -> bool:
 
 
 def _auth_json(secret: str) -> str:
-    """What ``codex login --with-api-key`` writes. Codex serializes its AuthMode
-    in lowercase and leaves out the empty ``tokens`` and ``last_refresh``."""
-    return json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": secret})
+    from .cli_vendors.codex import api_key_auth_json
+
+    return api_key_auth_json(secret)
 
 
 def _write_key(agent_key: str, profile_id: str, secret: str | None) -> None:
@@ -588,10 +664,15 @@ def replace_secret(profile_id: Any, secret: Any) -> dict[str, Any]:
 def delete(profile_id: Any) -> None:
     profile = _require(profile_id)
     _refuse_if_live(profile)
-    from .ws_handlers import _running_account_dir_terminals, _running_login_terminals
+    from .ws_handlers import _running_account_dir_terminals, _running_api_key_terminals, _running_login_terminals
 
-    if _running_login_terminals(profile["agentKey"], profile["id"]) or _running_account_dir_terminals(profile["id"]):
+    if (
+        _running_login_terminals(profile["agentKey"], profile["id"])
+        or _running_account_dir_terminals(profile["id"])
+        or _running_api_key_terminals(profile["id"])
+    ):
         raise ApiKeyError("account-in-use", "A pane is using this account. Close it before deleting the account.")
+    drop_pane_keys(profile["agentKey"], _pane_dirs(profile["agentKey"]), profile["id"])
     # The secret goes first: a failure keeps the account, so the key is never
     # left behind with nothing in the app pointing at it.
     _write_key(profile["agentKey"], profile["id"], None)

@@ -13,6 +13,8 @@ const props = defineProps<{
   agentLabel: string
   /** New panes start on this account. */
   inUse: boolean
+  /** Chosen for new panes rather than swapped in for every pane. */
+  perPane: boolean
   switching: boolean
 }>()
 const emit = defineEmits<{
@@ -34,9 +36,9 @@ const errorCode = ref<string | null>(null)
 // Which test may still report: an answer is about the key it was asked about.
 let testRun = 0
 
-// A Claude API key account is chosen per pane; a Codex one replaces the live
-// login like any other account, so "stop" has no meaning there.
-const perPane = computed(() => props.row.agentKey === 'claude')
+// An API key account is chosen for new panes where the CLI allows it; else it
+// replaces the live login like any other account, so "stop" has no meaning.
+const perPane = computed(() => props.perPane)
 
 function dropTest(): void {
   testRun += 1

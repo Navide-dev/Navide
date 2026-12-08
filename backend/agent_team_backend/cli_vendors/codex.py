@@ -32,7 +32,7 @@ import tomllib
 import psutil
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
-from .base import API_KEY_CONFIG_FILE, AccountSwitchSpec, ApiKeyDelivery, Dep, McpWiring, SkillsWiring, VendorRuntimeContext, VendorSpec, command_text
+from .base import API_KEY_CONFIG_FILE, API_KEY_PANE_MARKER, AccountSwitchSpec, ApiKeyDelivery, Dep, McpWiring, SkillsWiring, VendorRuntimeContext, VendorSpec, command_text
 from .. import osplat
 from ..applog import app_data_dir
 from ..skills_store import SkillsStore
@@ -983,6 +983,27 @@ _HOME_RUNTIME_DATABASE = re.compile(
 )
 
 
+def api_key_auth_json(secret: str) -> str:
+    """What ``codex login --with-api-key`` writes. Codex serializes its AuthMode
+    in lowercase and leaves out the empty ``tokens`` and ``last_refresh``."""
+    return json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": secret})
+
+
+def write_pane_api_key(pane_home: Path, secret: str | None) -> None:
+    """Put an API key into one pane's CODEX_HOME as its own ``auth.json``, in
+    place of the link to the shared login; with ``secret`` None, take it out
+    (``CodexHomeManager.relink_shared`` links the shared login back)."""
+    auth = pane_home / "auth.json"
+    if secret is None:
+        if auth.is_symlink() or not auth.exists():
+            return
+        auth.unlink()
+        return
+    if auth.is_symlink():
+        auth.unlink()
+    osplat.secret_files.write_private_plain(auth, api_key_auth_json(secret).encode("utf-8"))
+
+
 #: Per pane home: the config.toml trust rows Navide seeded for it, so a
 #: removal check never counts a row Navide did not write.
 _SEEDED_TRUST_FILE = ".navide-hook-trust.json"
@@ -1021,6 +1042,11 @@ class CodexHomeManager:
         self._share_config_entries(pane_home, source)
         self._prepare_skills_view(pane_home, source / "skills")
         return pane_home
+
+    def relink_shared(self, pane_home: Path) -> None:
+        """Link the shared entries a pane home is missing — the login, after an
+        API key was taken out of it."""
+        self._share_config_entries(pane_home, self.real_home)
 
     def _share_config_entries(self, pane_home: Path, source: Path) -> None:
         if not source.is_dir():
@@ -1151,9 +1177,10 @@ class CodexHomeManager:
                 return False
             if convenience is not None and self._prompted_for_outside_logout(convenience, real_auth):
                 return False
+            # A pane's own API key is never anyone else's login.
             stranded = [
                 p for p in self.panes_root.glob("*/auth.json")
-                if p.is_file() and not p.is_symlink()
+                if p.is_file() and not p.is_symlink() and not (p.parent / API_KEY_PANE_MARKER).exists()
             ]
             if not stranded:
                 return False
@@ -1541,6 +1568,11 @@ class CodexHomeManager:
         if self.owns_session(pane_home):
             return False
         auth = pane_home / "auth.json"
+        marker = pane_home / API_KEY_PANE_MARKER
+        if marker.exists():
+            # The pane's own API key: it goes with the home, never to the trash.
+            write_pane_api_key(pane_home, None)
+            marker.unlink()
         if auth.is_file() and not auth.is_symlink():
             return False
         try:
@@ -2122,7 +2154,7 @@ SPEC = VendorSpec(
     login_home_env="CODEX_HOME",
     identity_from_secret=identity_from_secret,
     # The key is the ``auth.json`` ``codex login --with-api-key`` writes.
-    api_key=ApiKeyDelivery(method=API_KEY_CONFIG_FILE),
+    api_key=ApiKeyDelivery(method=API_KEY_CONFIG_FILE, write_pane_config=write_pane_api_key),
     # ``auth.json`` is read at startup, so a swap needs the pane restarted and
     # resumed (``codex resume <id>``). Multi-account switching has run on real
     # accounts through the vault's restart path, but not against a recorded
