@@ -338,11 +338,11 @@ def app_probe() -> Probe:
 # ── guidance for commanders ──────────────────────────────────────────────
 
 GUIDANCE = (
-    "Before opening a pane for a task, decide which of these categories it belongs to and open the "
-    "pane on that category's first usable pick (its CLI, model and account), in order. When the kind "
-    "of work changes partway, open a new pane for the new category the same way, hand it that part, "
-    "and have it report back to the pane that asked. A CLI, model or account named in the request "
-    "itself overrides the table."
+    "Before opening a pane for a task, decide which of these categories it belongs to and pass it as "
+    "cli_open_agent's `category`: Navide opens the pane on that category's first usable pick. When the "
+    "kind of work changes partway, open a new pane with the new category the same way, hand it that "
+    "part, and have it report back to the pane that asked. A CLI, model or account named in the request "
+    "itself overrides the table: pass it along with the category."
 )
 
 
@@ -408,9 +408,27 @@ def save_project(workspace_path: str, raw: Any) -> dict[str, Any]:
 
 
 async def resolve_for_workspace(
-    category: str, workspace_path: str = "", command: Mapping[str, Any] | None = None
+    category: str, workspace_path: str = "", command: Mapping[str, Any] | None = None,
+    *, inherited: Callable[[str], Awaitable[str | Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """``resolve`` over the stored tables and the running app's state."""
+    """``resolve`` over the stored tables and the running app's state.
+
+    ``inherited(agent)`` names the account a pick with no account of its own
+    will actually open on (the caller's, for cli_open_agent; "" = the live
+    one), so that is the account checked; a refusal (``{error_code, ...}``)
+    in its place makes that pick unusable for that reason."""
+    probe = app_probe()
+    if inherited is not None:
+        live_probe = probe
+
+        async def probe(agent: str, account: str) -> str | None:
+            if account in ("", "inherit"):
+                chosen = await inherited(agent)
+                if isinstance(chosen, Mapping):
+                    return str(chosen.get("error_code") or "refused")
+                account = chosen
+            return await live_probe(agent, account)
+
     global_table = await asyncio.to_thread(read_global)
     project_table = await asyncio.to_thread(read_project, workspace_path)
     return await resolve(
@@ -418,5 +436,5 @@ async def resolve_for_workspace(
         global_table=global_table,
         project_table=project_table,
         command=command,
-        probe=app_probe(),
+        probe=probe,
     )
