@@ -145,9 +145,9 @@ describe('the dialog as a startup prompt', () => {
 describe('copyOnAccountMismatch', () => {
   afterEach(() => localStorage.removeItem(COPY_ON_ACCOUNT_MISMATCH_KEY))
 
-  it('is off until the user turns it on', () => {
-    expect(copyOnAccountMismatch()).toBe(false)
-    localStorage.setItem(COPY_ON_ACCOUNT_MISMATCH_KEY, 'true')
+  it('is on unless the user turns it off', () => {
     expect(copyOnAccountMismatch()).toBe(true)
+    localStorage.setItem(COPY_ON_ACCOUNT_MISMATCH_KEY, 'false')
+    expect(copyOnAccountMismatch()).toBe(false)
   })
 })

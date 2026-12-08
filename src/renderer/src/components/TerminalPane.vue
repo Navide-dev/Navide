@@ -49,6 +49,7 @@ import { roleDisplayLabel } from '../lib/roleLabel'
 import { SSH_MCP_CLIS, SSH_TERMINAL, sshTargetLabel, type SshRemoteTarget } from '../composables/useSshRemotePrefs'
 import { useSshReconnect } from '../composables/useSshReconnect'
 import { clearSwitchInterrupted, switchInterruptedMark } from '../composables/useSwitchInterrupted'
+import { accountCopiedMark, clearAccountCopied } from '../composables/useAccountCopied'
 import { formatClock } from '../lib/schedulerJobs'
 import {
   REMOTE_AGENT_LABELS,
@@ -506,6 +507,7 @@ const statusTooltipKey = computed<string>(() => {
 // good (the user took over), as does an active loop (already driving the pane).
 // An account switch restarted this pane mid-turn (plan fb667e); dismissed by a click.
 const switchInterrupted = computed(() => switchInterruptedMark(props.paneId))
+const accountCopied = computed(() => accountCopiedMark(props.paneId))
 
 const showContinueButton = computed<boolean>(
   () =>
@@ -1462,6 +1464,14 @@ onMounted(() => {
           @click.stop="clearSwitchInterrupted(paneId)"
         >{{ $t('pane.terminal.switch-interrupted-badge') }}</span>
         <span
+          v-if="accountCopied"
+          v-truncate
+          class="account-copied-inline"
+          role="button"
+          :title="$t('pane.terminal.account-copied-tooltip')"
+          @click.stop="clearAccountCopied(paneId)"
+        >{{ accountCopied.account ? $t('pane.terminal.account-copied-badge', { account: accountCopied.account }) : $t('pane.terminal.account-copied-badge-other') }}</span>
+        <span
           v-if="mcpNeverConnected"
           v-truncate
           class="mcp-never-connected-inline"
@@ -2306,7 +2316,8 @@ onMounted(() => {
 .login-expired-inline:hover {
   border-color: var(--attention-fg);
 }
-.switch-interrupted-inline {
+.switch-interrupted-inline,
+.account-copied-inline {
   font-size: var(--font-3xs);
   font-weight: 600;
   color: var(--attention-fg);
@@ -2319,7 +2330,8 @@ onMounted(() => {
   flex-shrink: 0;
   cursor: pointer;
 }
-.switch-interrupted-inline:hover {
+.switch-interrupted-inline:hover,
+.account-copied-inline:hover {
   border-color: var(--attention-fg);
 }
 .mcp-never-connected-inline {
@@ -2668,6 +2680,7 @@ onMounted(() => {
 .pane:not(.pane-agent) .header-main > .loop-inline,
 .pane:not(.pane-agent) .header-main > .login-expired-inline,
 .pane:not(.pane-agent) .header-main > .switch-interrupted-inline,
+.pane:not(.pane-agent) .header-main > .account-copied-inline,
 .pane:not(.pane-agent) .header-main > .mcp-never-connected-inline,
 .pane:not(.pane-agent) .header-main > .exit-fault-inline,
 .pane:not(.pane-agent) .header-main > .stuck-inline,

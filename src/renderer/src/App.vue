@@ -487,7 +487,7 @@ import {
   type PrepareEventPane,
   type RestartOutcome,
 } from './composables/useQuotaFailover'
-import { accountLabel } from './lib/accountLabel'
+import { accountDisplayName, accountLabel } from './lib/accountLabel'
 import { createSignInConfirm, runAgentSignIn, SIGN_IN_PANE_INPUT_REFUSAL } from './lib/agentSignIn'
 import { runAgentAccountSwitch, switchRequester } from './lib/agentAccountSwitch'
 import { channelAccountMenu, type ChannelAccountDeps } from './lib/channelAccountSwitch'
@@ -513,6 +513,7 @@ import {
 } from './lib/accountFollowSwitch'
 import { restartPaneForAccountSwitch, switchMovesPane } from './lib/accountSwitchRestart'
 import { markSwitchInterrupted } from './composables/useSwitchInterrupted'
+import { markAccountCopied } from './composables/useAccountCopied'
 import {
   accountFollowKey,
   accountPinKey,
@@ -7555,6 +7556,14 @@ function paneAccountMismatch(paneId: string): boolean {
   return !!panes.value.find((p) => p.id === paneId)?.accountMismatch
 }
 
+/** The account (null for Default) whose recorded login is `email`; undefined
+ *  when none is. The email only finds the account, it is never shown. */
+function accountWithLogin(agentKey: string, email: string): string | null | undefined {
+  const want = email.trim().toLowerCase()
+  const slots: (string | null)[] = [null, ...cliProfilesApi.profilesForAgent(agentKey).map((p) => p.id)]
+  return slots.find((slot) => cliProfilesApi.identityFor(agentKey, slot)?.email?.toLowerCase() === want)
+}
+
 /** The account the pane's session started on, when it is not the one the
  *  pane runs on now: the pin a switch leaves behind (ui.profileId). */
 function paneOriginAccount(pane: ActivePane): string | null {
@@ -7582,9 +7591,12 @@ async function resolvePaneAccountMismatch(paneId: string): Promise<AccountMismat
   try {
     if (copyOnAccountMismatch()) {
       const from = paneResumeSessionId(pane)
+      const loggedInAs = pane.accountMismatch.loggedInAs
       if (await copySessionToCurrentLogin(startupPromptDeps(pane.agentKey, paneId))) {
         pane.accountMismatch = undefined
         if (from) pane.accountCopiedFrom = from
+        const slot = accountWithLogin(pane.agentKey, loggedInAs)
+        markAccountCopied(paneId, slot === undefined ? '' : accountDisplayName(cliProfilesApi, pane.agentKey, slot ?? '__default__', i18n.global.t))
         pipelineLog(`[pane ${paneId.slice(0, 8)}] copied its session to the login it runs on now`)
         return { ok: true, mode: 'copied', paneId }
       }

@@ -49,6 +49,11 @@ describe('a session that belongs to another account', () => {
     expect(settle).toContain("return { ok: false, reason: 'only-original-account' }")
   })
 
+  it('badges a copied pane with the account\'s name, never its email', () => {
+    expect(settle).toContain('const slot = accountWithLogin(pane.agentKey, loggedInAs)')
+    expect(settle).toContain("markAccountCopied(paneId, slot === undefined ? '' : accountDisplayName(")
+  })
+
   it('plugs into cli_rebuild_pane', () => {
     expect(appSource).toContain('} = { is: paneAccountMismatch, resolve: resolvePaneAccountMismatch }')
   })
