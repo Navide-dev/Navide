@@ -8018,7 +8018,11 @@ async def cli_usage(ctx: Context, agent: str = "") -> dict[str, Any]:
     a filter was applied. `providers` maps a vendor key to its current
     snapshot; `accounts` maps a vendor key to that vendor's per-account
     snapshots, keyed by account slot, for the vendors where Navide tracks more
-    than one login. `enabled` false means quota polling is switched off, so
+    than one login. Each per-account snapshot also carries `accountName`, what
+    to call that account: the name the user gave it, else the email it is
+    signed in with, else its stored name ("Account N", "Default"); and
+    `accountEmail` when the email can be read without touching a credential
+    (claude only). `enabled` false means quota polling is switched off, so
     whatever is here is only what was read last. A vendor with no entry at all
     is one Navide cannot read a quota for — which is not the same claim as a
     vendor with quota left. A snapshot with status "unverified" is not an
@@ -8055,10 +8059,41 @@ async def cli_usage(ctx: Context, agent: str = "") -> dict[str, Any]:
         providers = {key: snap for key, snap in providers.items() if key == agent}
         accounts = {key: snap for key, snap in accounts.items() if key == agent}
     result["providers"] = providers
-    result["accounts"] = accounts
+    result["accounts"] = await asyncio.to_thread(_label_account_snapshots, accounts)
     result["enabled"] = payload.get("enabled")
     result["intervalSec"] = payload.get("intervalSec")
     return result
+
+
+def _label_account_snapshots(accounts: dict[str, Any]) -> dict[str, Any]:
+    """``accounts`` with `accountName` (and `accountEmail` when known) added to
+    a copy of each snapshot; the vendor's own fields stay as they were.
+    Blocking (reads the account store and display files)."""
+    from agent_team_backend import app as _app
+    from agent_team_backend.mcp_server import account_labels
+
+    slots = {
+        key: list(snaps) for key, snaps in accounts.items() if isinstance(snaps, dict)
+    }
+    if not slots:
+        return accounts
+    names = account_labels.labels(_app.credential_vault, _app.cli_profiles_store.list(), slots)
+    labelled: dict[str, Any] = {}
+    for key, snaps in accounts.items():
+        if not isinstance(snaps, dict):
+            labelled[key] = snaps
+            continue
+        labelled[key] = {}
+        for slot_id, snap in snaps.items():
+            label = names.get(key, {}).get(slot_id) or {}
+            if not isinstance(snap, dict) or not label:
+                labelled[key][slot_id] = snap
+                continue
+            extra = {"accountName": label["name"]}
+            if label.get("email"):
+                extra["accountEmail"] = label["email"]
+            labelled[key][slot_id] = {**snap, **extra}
+    return labelled
 
 
 def _recent_workspace_rows() -> dict[str, Any]:
@@ -12598,7 +12633,7 @@ _DEFAULT_ACCOUNT_ID = "__default__"
 
 
 @server.tool()
-async def cli_accounts_list(ctx: Context, agent: str = "") -> dict[str, Any]:
+async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool = False) -> dict[str, Any]:
     """List the CLI accounts Navide keeps, and which one each CLI runs on.
 
     The same accounts Settings → Accounts shows, read from Navide's account
@@ -12614,17 +12649,27 @@ async def cli_accounts_list(ctx: Context, agent: str = "") -> dict[str, Any]:
     same key cli_whoami reports as agent_key. Left empty, every vendor comes
     back.
 
-    Returns {ok, accounts, active, defaultNames, paneDefaults, panes}, plus
-    `agent` when a filter was applied.
+    include_panes true adds `panes`, one row per open pane; left false, only
+    `paneCounts` comes back, which stays small however many panes are open.
+
+    Returns {ok, accounts, active, defaultNames, defaultEmails, paneDefaults,
+    paneCounts}, plus `agent` when a filter was applied and `panes` when
+    include_panes is true.
       - `accounts` is every account row the user added: {id, agentKey, name,
-        scope?, createdAt}. `scope` is the provider an account of a
-        multi-provider CLI is bound to.
+        email?, scope?, createdAt}. `scope` is the provider an account of a
+        multi-provider CLI is bound to. `email` is the email the account is
+        signed in with, when it can be read without touching a credential
+        (claude only) — so an "Account N" row still says whose it is.
+      - `defaultEmails` maps a vendor to the email its Default row is signed
+        in with, under the same rule.
       - `active` maps a vendor to the account its CLI runs on now:
         "__default__" is the built-in Default row (the login the CLI had
         before any account was added), which has no row in `accounts`.
       - `defaultNames` holds the names the user gave a vendor's Default row.
       - `paneDefaults` maps a vendor to the account new panes are pinned to,
         when the user chose one that differs from `active`.
+      - `paneCounts` maps a vendor to {account id: how many open panes on
+        this machine run on it}, counted the way `panes` files them.
       - `panes` is every open pane on this machine of a vendor with accounts:
         {paneId, name, address, agentKey, profileId, runsOn}. `profileId` is
         the account the pane runs on now; `runsOn` "account-dir" means inside
@@ -12647,9 +12692,27 @@ async def cli_accounts_list(ctx: Context, agent: str = "") -> dict[str, Any]:
     result: dict[str, Any] = {"ok": True}
     if agent:
         result["agent"] = agent
+    rows = [row for row in doc.get("profiles") or [] if wanted(str(row.get("agentKey") or ""))]
+    from agent_team_backend.mcp_server import account_labels
+
+    def emails() -> tuple[list[str | None], dict[str, str]]:
+        per_row = [
+            account_labels.account_email(
+                _app.credential_vault, doc, str(row.get("agentKey") or ""), str(row.get("id") or ""))
+            for row in rows
+        ]
+        defaults: dict[str, str] = {}
+        for key in doc.get("defaults") or {}:
+            if wanted(key):
+                email = account_labels.account_email(_app.credential_vault, doc, key, _DEFAULT_ACCOUNT_ID)
+                if email:
+                    defaults[key] = email
+        return per_row, defaults
+
+    row_emails, default_emails = await asyncio.to_thread(emails)
     result["accounts"] = [
-        _pick(row, _ACCOUNT_FIELDS)
-        for row in doc.get("profiles") or [] if wanted(str(row.get("agentKey") or ""))
+        {**_pick(row, _ACCOUNT_FIELDS), **({"email": email} if email else {})}
+        for row, email in zip(rows, row_emails)
     ]
     result["active"] = {
         key: str(value or _DEFAULT_ACCOUNT_ID)
@@ -12658,12 +12721,20 @@ async def cli_accounts_list(ctx: Context, agent: str = "") -> dict[str, Any]:
     result["defaultNames"] = {
         key: value for key, value in (doc.get("defaultNames") or {}).items() if wanted(key)
     }
+    result["defaultEmails"] = default_emails
     result["paneDefaults"] = {
         key: value for key, value in (doc.get("paneDefaults") or {}).items() if wanted(key)
     }
     from agent_team_backend.mcp_server import pane_accounts
 
-    result["panes"] = pane_accounts.pane_rows(doc, agent)
+    panes = pane_accounts.pane_rows(doc, agent)
+    counts: dict[str, dict[str, int]] = {}
+    for pane in panes:
+        per_vendor = counts.setdefault(pane["agentKey"], {})
+        per_vendor[pane["profileId"]] = per_vendor.get(pane["profileId"], 0) + 1
+    result["paneCounts"] = counts
+    if include_panes:
+        result["panes"] = panes
     return result
 
 
