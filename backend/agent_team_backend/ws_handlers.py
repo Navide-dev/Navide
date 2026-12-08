@@ -13540,14 +13540,27 @@ async def manual_pane_unspawn(session: "Session", msg_id: str, msg_type: str, pa
     # actually removed: the session fallback can retire a record filed under a
     # drifted id, and that pane's PTY has to go down too. The requested id is
     # always swept, matching record or not.
+    #
+    # The fallback is for a record filed under an id this pane used to have.
+    # A pane still on screen (registered, under its current id) is another
+    # pane, even when it resumes the same session: its record is never a
+    # fallback match and its PTYs are never swept. Without this, closing a pane
+    # whose own record was already gone retired the other pane's record and
+    # killed its CLI — the caller's own, when it came from cli_close_agent.
     pane_id = payload["pane_id"]
+    own_ids = {pane_id, *agent_messaging.former_ids(pane_id)}
+    live_pane_ids = {
+        entry.pane_id for entry in agent_messaging.list_panes() if entry.pane_id not in own_ids
+    }
     project, removed_pane_ids = await run_in_db_thread(app.project_store.record_manual_pane_unspawn,
         payload["workspace_path"],
         pane_id=pane_id,
         session_id=payload.get("session_id", "") or "",
+        live_pane_ids=live_pane_ids,
     )
     for swept_id in dict.fromkeys([pane_id, *removed_pane_ids]):
-        await _sweep_pane_ptys(session, swept_id)
+        if swept_id == pane_id or swept_id not in live_pane_ids:
+            await _sweep_pane_ptys(session, swept_id)
     # A Codex pane's home is named after its pane id, or after the id a
     # restored pane kept using (session_home_id). Its PTY is down by now.
     for home_id in dict.fromkeys([
