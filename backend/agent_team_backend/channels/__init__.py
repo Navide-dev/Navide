@@ -381,7 +381,7 @@ def default_seams() -> Seams:
     async def switch_account(pane_id: str, profile_id: str, from_id: str, who: str,
                              on_settled: Any = None) -> dict[str, Any]:
         # The shared no-confirm switch (mcp_server request_account_switch): the same as a
-        # click in the window, busy panes queued until idle, written to account_switch_log.
+        # click in the window with its restart confirmed, written to account_switch_log.
         # Also put on the pane's Guard audit trail, as a chat's model switch is.
         pane = agent_messaging.current(pane_id)
         if pane is None:

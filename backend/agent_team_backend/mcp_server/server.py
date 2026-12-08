@@ -12904,8 +12904,10 @@ async def request_account_switch(
     cli_account_switch and the Telegram account button both come through here.
     Nothing asks the user. The window runs its own switch (Settings → Accounts'
     path, or the badge's "switch only this pane" with `pane_id`); where the
-    user's click would ask before restarting a working pane, this instead
-    queues the switch until those panes are idle and returns "queued" at once.
+    user's click would ask before restarting a working pane, an agent's request
+    (source "mcp") instead queues the switch until those panes are idle and
+    returns "queued" at once, while a chat button is the user's own press and
+    restarts them as the confirmed click does.
     A newer request for the same CLI (or the same pane) replaces a queued one.
 
     Every request is written to account_switch_log and the window shows a
