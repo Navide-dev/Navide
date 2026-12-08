@@ -7997,6 +7997,8 @@
           "wrong-vendor": "這組金鑰屬於其他廠商。",
           "classic-token": "Copilot 不接受傳統權杖，請建立具「Copilot Requests」權限的細粒度權杖。",
           "not-gemini-key": "請貼上 Gemini API 金鑰，開頭是 AIza。",
+          "not-coding-plan-key": "請貼上 Coding Plan API 金鑰，開頭是 sk-sp-。",
+          "invalid-scope": "請選擇這把金鑰要用的供應商。",
           "invalid-secret": "這看起來不是 API key。",
           "invalid-name": "請輸入 60 個字元以內的名稱。",
           "invalid-reminder": "請輸入大於零的每月預算備註金額。",

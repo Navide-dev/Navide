@@ -381,6 +381,7 @@ class CliProfilesStore:
 
     def create_api_key(
         self, *, agent_key: str, name: str, last4: str, monthly_reminder_usd: float | None,
+        scope: str | None = None,
     ) -> dict[str, Any]:
         """An API key account: ``create`` plus the fields that mark the kind.
         The key itself is never here; see ``api_key_accounts``."""
@@ -402,6 +403,8 @@ class CliProfilesStore:
                 "autoSwitch": False,
                 "allowAgents": False,
             }
+            if scope:
+                profile["scope"] = scope
             doc["profiles"].append(profile)
             self._write(doc)
             return profile

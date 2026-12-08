@@ -7997,6 +7997,8 @@
           "wrong-vendor": "Khóa này thuộc về nhà cung cấp khác.",
           "classic-token": "Copilot không nhận token cổ điển. Hãy tạo token chi tiết có quyền Copilot Requests.",
           "not-gemini-key": "Hãy dán khóa API Gemini. Khóa bắt đầu bằng AIza.",
+          "not-coding-plan-key": "Hãy dán khóa API Coding Plan. Khóa bắt đầu bằng sk-sp-.",
+          "invalid-scope": "Hãy chọn nhà cung cấp cho khóa này.",
           "invalid-secret": "Đây có vẻ không phải là khóa API.",
           "invalid-name": "Nhập tên tối đa 60 ký tự.",
           "invalid-reminder": "Nhập số tiền ghi chú ngân sách hằng tháng lớn hơn 0.",

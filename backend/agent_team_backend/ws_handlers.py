@@ -10342,6 +10342,11 @@ async def _terminal_create_impl(
         from .skills import skills_wiring
 
         wiring_warnings.extend(skills_wiring.take_spawn_warnings(str(payload.get("pane_id") or "")))
+        # A key pane of a CLI that reads its key from config: merged into the
+        # document the wiring above wrote. Other panes are left untouched.
+        key_warning = await asyncio.to_thread(api_key_accounts.apply_pane_config, agent_key, metadata, env)
+        if key_warning:
+            wiring_warnings.append(key_warning)
         # What this pane loaded, so a later MCP or skills change can name it
         # stale (terminal.config_status). Read-only; the command is untouched.
         if agent_key:
