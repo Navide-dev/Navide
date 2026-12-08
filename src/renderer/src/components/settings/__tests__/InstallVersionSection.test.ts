@@ -93,8 +93,8 @@ describe('Install another version', () => {
     const w = await mountSection(makeBridge().bridge)
     expect(w.get('[data-testid="iv-install-0.2.54"]').text()).toBe('Install')
     expect(w.get('[data-testid="iv-install-0.1.49"]').text()).toBe('Download')
-    const missing = w.get('[data-testid="iv-install-0.2.1"]')
-    expect(missing.attributes('disabled')).toBeDefined()
+    // Nothing to press for a version this machine has no installer for: the text says so.
+    expect(w.find('[data-testid="iv-install-0.2.1"]').exists()).toBe(false)
     expect(w.get('[data-testid="iv-row-0.2.1"]').text()).toContain('Not available on this platform')
   })
 
@@ -134,6 +134,11 @@ describe('Install another version', () => {
     const w = await mountSection(bridge)
     await w.get('[data-testid="iv-install-0.2.13"]').trigger('click')
     expect(w.get('[data-testid="iv-dialog-relogin"]').text()).toContain('sign in to Claude')
+    // What stays safe leads, in bold: the data is kept, and comes back in one click.
+    const items = w.findAll('[data-testid="iv-dialog"] li')
+    expect(items.slice(0, 2).map((li) => li.attributes('data-testid'))).toEqual(['iv-dialog-kept', 'iv-dialog-reattach'])
+    expect(items.slice(0, 2).every((li) => li.classes('iv-dialog-key'))).toBe(true)
+    expect(items.slice(2).some((li) => li.classes('iv-dialog-key'))).toBe(false)
     const ok = w.get('[data-testid="iv-dialog-ok"]')
     expect(ok.attributes('disabled')).toBeDefined()
     await ok.trigger('click')
@@ -268,6 +273,9 @@ describe('Install another version', () => {
     expect(dialog.get('[data-testid="iv-dialog-manual-red"]').text()).toContain('restore it from the backup')
     expect(dialog.text()).not.toContain('separately')
     expect(dialog.text()).not.toContain('Navide restarts')
+    // A secondary button like the others, not a text link.
+    expect(dialog.get('[data-testid="iv-dialog-open-backups"]').classes()).toEqual(expect.arrayContaining(['nv-btn', 'nv-btn--sm']))
+    expect(dialog.get('[data-testid="iv-dialog-open-backups"]').classes()).not.toContain('nv-btn--ghost')
     await dialog.get('[data-testid="iv-dialog-open-backups"]').trigger('click')
     expect(bridge.openBackupFolder).toHaveBeenCalled()
     expect(w.get('[data-testid="iv-dialog-ok"]').attributes('disabled')).toBeDefined()

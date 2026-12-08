@@ -360,10 +360,10 @@ onUnmounted(() => {
                 </td>
                 <td class="iv-action">
                   <button
-                    v-if="!isCurrent(release)"
+                    v-if="!isCurrent(release) && assetOf(release)"
                     type="button"
                     class="nv-btn nv-btn--sm"
-                    :disabled="busy || !assetOf(release)"
+                    :disabled="busy"
                     :data-testid="`iv-install-${release.version}`"
                     @click="ask(release)"
                   >{{ isManual(release) ? t('updater.versions.download') : t('updater.versions.install') }}</button>
@@ -414,10 +414,11 @@ onUnmounted(() => {
         </ul>
         <ul v-else class="iv-dialog-list">
           <template v-if="pending.grade === 'red'">
-            <li>{{ t('updater.versions.dialog.red-kept') }}</li>
+            <!-- What stays safe comes first: the current data is kept, and comes back in one click. -->
+            <li class="iv-dialog-key" data-testid="iv-dialog-kept">{{ t('updater.versions.dialog.red-kept') }}</li>
+            <li class="iv-dialog-key" data-testid="iv-dialog-reattach">{{ t('updater.versions.dialog.red-reattach', { version: pending.version }) }}</li>
             <li>{{ t('updater.versions.dialog.red-blank', { version: pending.version }) }}</li>
             <li data-testid="iv-dialog-relogin">{{ t('updater.versions.dialog.red-relogin') }}</li>
-            <li>{{ t('updater.versions.dialog.red-reattach', { version: pending.version }) }}</li>
           </template>
           <li v-else>{{ t('updater.versions.dialog.backup') }}</li>
           <li v-for="code in dialogImpacts(pending)" :key="code" data-testid="iv-dialog-impact">{{ t(`updater.versions.dialog.impact.${code}`) }}</li>
@@ -428,7 +429,7 @@ onUnmounted(() => {
         <button
           v-if="isManual(pending) && pending.grade === 'red'"
           type="button"
-          class="nv-btn nv-btn--ghost nv-btn--sm iv-dialog-backups"
+          class="nv-btn nv-btn--sm iv-dialog-backups"
           data-testid="iv-dialog-open-backups"
           @click="openBackupFolder"
         >{{ t('updater.versions.open-backups') }}</button>
@@ -497,5 +498,6 @@ onUnmounted(() => {
 .iv-dialog-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: var(--font-xs); line-height: 1.45; }
 .iv-check { display: flex; align-items: center; gap: 6px; font-size: var(--font-xs); font-weight: 600; }
 .iv-dialog-backups { align-self: flex-start; }
+.iv-dialog-key { font-weight: 600; }
 .iv-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 </style>
