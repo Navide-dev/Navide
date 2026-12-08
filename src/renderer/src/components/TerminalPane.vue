@@ -986,6 +986,8 @@ defineExpose({
   // the transcript that PTY is really writing to.
   attachedOutputLogFile: terminal.attachedOutputLogFile,
   attachedBypassDropped: terminal.attachedBypassDropped,
+  // True once this pane took back a PTY that outlived a window reload.
+  reattached: terminal.reattached,
   error: terminal.error,
   lastCommand: terminal.lastCommand,
   cleanBuffer: terminal.cleanBuffer,

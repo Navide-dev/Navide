@@ -182,7 +182,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -23516,12 +23516,15 @@ function reclaimCandidate(pane: ActivePane): ReclaimCandidate {
  *  reclaimDraftHeld). A Claude pane's box is read even with nothing tracked:
  *  a collapsed paste can leave the tracker empty. A pane nobody ever typed or
  *  pasted into (a paste stamps lastUserKeyAt too) has nothing of the user's
- *  in it and skips the read: computeds build a candidate for every pane. */
+ *  in it and skips the read: computeds build a candidate for every pane. A
+ *  pane reattached after a reload is read regardless: its tracker started
+ *  empty, and what the user typed before the reload is still in the box. */
 function paneDraftHeldForReclaim(pane: ActivePane): boolean {
   const ref = paneRefs[pane.id]
   const draft = (ref?.draftText as (() => string) | undefined)?.() ?? ''
   const lastKeyAt = (ref?.lastUserKeyAt as unknown as number) ?? 0
-  if (!draft.trim() && !lastKeyAt) return false
+  const reattached = !!(ref?.reattached as unknown as boolean)
+  if (!draft.trim() && !lastKeyAt && !reattached) return false
   const box = paneScreenAgentKey(pane) === 'claude' ? claudeComposerText(paneVisibleScreen(pane.id)) : null
   return reclaimDraftHeld({
     draft,
@@ -23665,7 +23668,11 @@ function projectPaneFromActive(pane: ActivePane): ProjectPane {
 async function autoReclaimIdlePane(paneId: string, source: string): Promise<boolean> {
   let probe: ReclaimProbe | null = null
   try {
-    probe = (await backend.send<ReclaimProbe>('pane.reclaim_probe', { pane_id: paneId }))?.payload ?? null
+    // The PTY of a pane restored after a reload runs under the id it had before.
+    const formerPaneIds = panes.value.find((p) => p.id === paneId)?.formerPaneIds ?? []
+    probe = (await backend.send<ReclaimProbe>('pane.reclaim_probe', {
+      pane_id: paneId, former_pane_ids: formerPaneIds,
+    }))?.payload ?? null
   } catch {
     probe = null
   }
@@ -23676,7 +23683,9 @@ async function autoReclaimIdlePane(paneId: string, source: string): Promise<bool
       level: 'warn', code: 'reclaim.deferred', paneId,
       message: `${source}: kept for the next round — ${hold === 'live-children'
         ? `still running: ${describeProcesses(probe?.work, probe?.work_count ?? 0)}`
-        : 'process tree unreadable and the screen shows a running shell'}`,
+        : hold === 'probe-unreadable'
+          ? 'process tree unreadable'
+          : 'process tree unreadable and the screen shows a running shell'}`,
     })
     return false
   }
@@ -23846,6 +23855,10 @@ let _idleReclaimTimer: number | null = null
 /** Whether this window has already logged that its sweep is switched off. */
 let idleSweepOffLogged = false
 
+/** When this window loaded: a reload restarts the timed sweep's clock
+ *  (lib/idleReclaim.ts idleSweepHeldAfterLoad). */
+const idleSweepLoadedAt = Date.now()
+
 async function sweepIdlePanes(): Promise<void> {
   // The master switch in Settings → Resource limits stops this and the
   // backend's memory reclaim together.
@@ -23865,6 +23878,7 @@ async function sweepIdlePanes(): Promise<void> {
   }
   idleSweepOffLogged = false
   const now = Date.now()
+  if (idleSweepHeldAfterLoad(idleSweepLoadedAt, idleReclaimThresholdMs(idleReclaimMinutes.value), now)) return
   const due = idleSweepDue(now)
   if (due.length === 0) return
   let reclaimed = 0

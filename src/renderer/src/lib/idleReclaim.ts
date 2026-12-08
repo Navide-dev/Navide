@@ -394,6 +394,8 @@ export interface ReclaimProbe {
   alive: { pid: number; command: string }[]
   work_count: number
   alive_count: number
+  /** No live session under the pane's ids: its CLI has ended. */
+  no_session?: boolean
 }
 
 /** Lines of the screen's bottom read for the shell hint below. */
@@ -408,12 +410,26 @@ export function screenShowsLiveShells(tail: string): boolean {
 
 /** Why an automatic reclaim waits for another round, or null to go ahead.
  *
- *  The process tree decides whenever it could be read. The screen is only a
- *  fallback for when it could not: a line like "shell still running" can stay
- *  on screen after the shell is done, so on its own it is not proof. */
-export function liveWorkHold(probe: ReclaimProbe | null, screenTail: string): 'live-children' | 'screen-shells' | null {
+ *  The process tree decides whenever it could be read. When it could not, the
+ *  pane is kept: an unreadable tree is not an empty one (reclaim_guard.py), and
+ *  a reclaim also ends work that left the tree. The screen only names the
+ *  reason better: a line like "shell still running" can stay on screen after
+ *  the shell is done, so on its own it is not proof. */
+export function liveWorkHold(
+  probe: ReclaimProbe | null, screenTail: string,
+): 'live-children' | 'screen-shells' | 'probe-unreadable' | null {
   if (probe?.probe_ok) return probe.work_count > 0 ? 'live-children' : null
-  return screenShowsLiveShells(screenTail) ? 'screen-shells' : null
+  return screenShowsLiveShells(screenTail) ? 'screen-shells' : 'probe-unreadable'
+}
+
+/** Whether the timed sweep still waits after the window loaded.
+ *
+ *  A reload empties what the window knew about its panes in memory — which are
+ *  mid-turn, what the user typed — and dates each reattached pane from its
+ *  PTY's silence, so every quiet pane is old enough on the first round. The
+ *  sweep restarts its clock at the load instead, as a fresh pane would. */
+export function idleSweepHeldAfterLoad(loadedAt: number, thresholdMs: number, now: number): boolean {
+  return now - loadedAt < thresholdMs
 }
 
 /** "123 node perf.js; 456 zsh -c …" for a diagnostics entry. */

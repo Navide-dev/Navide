@@ -147,7 +147,95 @@ class FakeTerminals:
 def test_probe_pane_reads_the_panes_live_sessions() -> None:
     terminals = FakeTerminals({"p-mac": 100})
     assert rg.probe_pane("p-mac", terminals, process_tree=FakeTree(MAC))["work_count"] == 3
-    assert rg.probe_pane("gone", terminals, process_tree=FakeTree(MAC))["probe_ok"] is False
+
+    # No live session under the pane's id or any former id: its CLI has ended,
+    # so there is nothing left to keep it for.
+    gone = rg.probe_pane("gone", terminals, process_tree=FakeTree(MAC))
+    assert gone["probe_ok"] is True and gone["no_session"] is True
+    assert gone["work_count"] == 0 and gone["alive_count"] == 0
+
+
+def test_probe_pane_with_a_session_but_no_readable_tree_is_not_sure() -> None:
+    # A live session whose process tree cannot be read is not an empty one:
+    # the window keeps the pane for another round.
+    terminals = FakeTerminals({"p-mac": 100})
+    unreadable = rg.probe_pane("p-mac", terminals, process_tree=FakeTree({}))
+    assert unreadable["probe_ok"] is False
+    assert not unreadable.get("no_session")
+
+
+def test_probe_pane_reaches_a_pty_reattached_under_a_former_pane_id(tmp_path) -> None:
+    # A window reload gives the pane a fresh id, but the PTY it reattaches keeps
+    # the id it was created with; only the alias table links the two. Probing by
+    # the new id alone read "process tree unreadable" for every reattached pane.
+    from agent_team_backend import agent_messaging
+
+    agent_messaging._reset_for_test()
+    try:
+        ws = str(tmp_path)
+        agent_messaging.register("pane-new", "worker", ws)
+        agent_messaging.add_aliases("pane-new", ["p-mac"], ws)
+        terminals = FakeTerminals({"p-mac": 100})
+        # Every round after the reload, not only the first: the pane stays
+        # under its new id for the rest of its life.
+        for _ in range(3):
+            found = rg.probe_pane("pane-new", terminals, process_tree=FakeTree(MAC))
+            assert found["probe_ok"] is True
+            assert found["work_count"] == 3
+    finally:
+        agent_messaging._reset_for_test()
+
+
+def test_probe_pane_reaches_a_former_id_the_window_names() -> None:
+    # The alias table only learns former ids from a pane registered for
+    # messaging; the window always knows them and sends them with the probe.
+    terminals = FakeTerminals({"p-mac": 100})
+    for _ in range(3):
+        found = rg.probe_pane("pane-new", terminals, former_pane_ids=["p-mac"], process_tree=FakeTree(MAC))
+        assert found["probe_ok"] is True
+        assert found["work_count"] == 3
+
+
+def test_probe_pane_counts_a_session_named_twice_once(tmp_path) -> None:
+    from agent_team_backend import agent_messaging
+
+    agent_messaging._reset_for_test()
+    try:
+        ws = str(tmp_path)
+        agent_messaging.register("pane-new", "worker", ws)
+        agent_messaging.add_aliases("pane-new", ["p-mac"], ws)
+        found = rg.probe_pane("pane-new", FakeTerminals({"p-mac": 100}), former_pane_ids=["p-mac", ""],
+                              process_tree=FakeTree(MAC))
+        assert found["work_count"] == 3
+    finally:
+        agent_messaging._reset_for_test()
+
+
+@pytest.mark.asyncio
+async def test_reclaim_probe_handler_passes_the_windows_former_ids(monkeypatch) -> None:
+    from agent_team_backend import ws_handlers
+
+    seen: dict[str, Any] = {}
+
+    def fake_probe_pane(pane_id: str, terminals: Any, *, former_pane_ids: Any = ()) -> dict[str, Any]:
+        seen["args"] = (pane_id, list(former_pane_ids))
+        return {"probe_ok": True, "work": [], "alive": [], "work_count": 0, "alive_count": 0}
+
+    monkeypatch.setattr(rg, "probe_pane", fake_probe_pane)
+    sent: list[dict[str, Any]] = []
+
+    class FakeWsSession:
+        terminals = object()
+
+        async def send_json(self, payload: dict[str, Any]) -> None:
+            sent.append(payload)
+
+    await ws_handlers.pane_reclaim_probe(
+        FakeWsSession(), "m1", "pane.reclaim_probe",  # type: ignore[arg-type]
+        {"pane_id": "pane-new", "former_pane_ids": ["pane-old", 7]},
+    )
+    assert seen["args"] == ("pane-new", ["pane-old"])
+    assert sent and sent[0]["payload"]["probe_ok"] is True
 
 
 def test_memory_auto_reclaim_skips_a_pane_with_live_work_and_records_it(monkeypatch) -> None:
@@ -168,6 +256,33 @@ def test_memory_auto_reclaim_skips_a_pane_with_live_work_and_records_it(monkeypa
     (args, kw), = recorded
     assert args[2] == "reclaim.deferred" and kw == {"pane_id": "busy"}
     assert "node perf.js" in args[3]
+
+
+def test_the_memory_check_keeps_the_history_of_a_reloaded_pane(monkeypatch, tmp_path) -> None:
+    """R2-5: the live sessions carry the pane's id from before the reload; the
+    history is kept under the id it has now, and pruning by the old id alone
+    dropped it every round."""
+    from agent_team_backend import agent_messaging, app, error_ledger, osplat
+
+    agent_messaging._reset_for_test()
+    try:
+        ws = str(tmp_path)
+        agent_messaging.register("pane-new", "worker", ws)
+        agent_messaging.add_aliases("pane-new", ["pane-old"], ws)
+        snap = FakeTree(MAC).snapshot()
+        work = rg.WorkHistory()
+        work.remember("pane-new", [107], snap)
+        monkeypatch.setattr(rg, "WORK", work)
+        monkeypatch.setattr(osplat, "process_tree", FakeTree(MAC))
+        monkeypatch.setattr(app, "_TERMINALS", FakeTerminals({"pane-old": 100}))
+        monkeypatch.setattr(ar, "_DEFERRED_LOGGED", {})
+        monkeypatch.setattr(error_ledger, "record", lambda *a, **kw: None)
+
+        asyncio.run(ar.panes_with_live_work(["someone-else"]))
+
+        assert work.departed("pane-new", snap) == [107]
+    finally:
+        agent_messaging._reset_for_test()
 
 
 def test_a_deferred_entry_names_the_window_that_holds_the_pane(monkeypatch) -> None:
@@ -558,6 +673,21 @@ def test_a_running_nohup_job_keeps_the_pane_and_is_released_once_gone() -> None:
         assert work_set(r.probe(JobTree(_detached(MAC)))) >= {107}
     gone = {pid: row for pid, row in _detached(MAC).items() if pid not in (107, 108)}
     assert r.probe(JobTree(gone))["work_count"] == 0
+
+
+def test_work_that_left_the_tree_before_a_reload_still_holds_the_pane() -> None:
+    """R2-5: a worker that left the tree was known under the pane's old id. The
+    reloaded window probes under the new id, and the history has to follow it,
+    or the worker reads as nothing running and the reclaim ends it."""
+    r = Rounds({107: (1.0, 0.0), 108: (1.0, 0.0)})
+    assert r.probe(JobTree(MAC))["work_count"] == 3  # known under "p"
+    for n in range(1, 4):
+        r.cpu.readings[107] = (1.0, 2.0 * n)
+        found = rg.probe_pane("p-reloaded", r.terminals, former_pane_ids=["p"],
+                              process_tree=JobTree(_detached(MAC)), cpu_of=r.cpu,
+                              history=r.history, work_history=r.work_history, io_of=r.io)
+        r.clock.now += 60.0
+        assert 107 in work_set(found)
 
 
 def test_an_idle_adopted_daemon_does_not_hold_the_pane() -> None:

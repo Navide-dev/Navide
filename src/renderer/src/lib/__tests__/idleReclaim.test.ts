@@ -7,6 +7,7 @@ import {
   describeReclaimSkip,
   describeProcesses,
   liveWorkHold,
+  idleSweepHeldAfterLoad,
   screenShowsLiveShells,
   type ReclaimProbe,
   IDLE_RECLAIM_DEFAULT_MINUTES,
@@ -468,7 +469,20 @@ describe('background work keeps a pane from the automatic reclaims', () => {
   it('falls back to the screen only when the tree could not be read', () => {
     expect(liveWorkHold(probe(0, false), 'Baked for 3m 52s · shell still running')).toBe('screen-shells')
     expect(liveWorkHold(null, '  ⏵⏵ bypass permissions on · 2 shells')).toBe('screen-shells')
-    expect(liveWorkHold(null, '> ')).toBeNull()
+  })
+
+  // An unreadable tree is not an empty one (reclaim_guard.py): a reload left
+  // every reattached pane unreadable, and reading that as "nothing running"
+  // reclaimed seven working panes at once — their detached workers with them.
+  // The backend found no live session under the pane's ids: its CLI has ended.
+  it('goes ahead when the pane has no session left', () => {
+    expect(liveWorkHold({ ...probe(0), no_session: true }, '> ')).toBeNull()
+  })
+
+  it('keeps the pane when the tree could not be read, whatever the screen says', () => {
+    expect(liveWorkHold(probe(0, false), '> ')).toBe('probe-unreadable')
+    expect(liveWorkHold(null, '> ')).toBe('probe-unreadable')
+    expect(liveWorkHold(null, '')).toBe('probe-unreadable')
   })
 
   it('recognises the shell hints the CLI prints', () => {
@@ -647,5 +661,23 @@ describe('reclaimDraftHeld — unsent text kept however long ago it was typed', 
     const pane = idleForHours({ hasDraft: held({ draft: 'draft not sent', box: 'draft not sent' }) })
     expect(reclaimBlockedBy(pane, THRESHOLD, NOW)).toBe('has-draft')
     expect(namedReclaimBlockedBy(pane, NOW)).toBe('has-draft')
+  })
+})
+
+// A reload empties everything the window held in memory about its panes — who
+// is mid-turn, who typed what — and dates each reattached pane from its PTY's
+// silence, so every pane quiet for the threshold looked reclaimable on the
+// first round. The timed sweep waits one threshold from the window's load.
+describe('the timed sweep after the window loads', () => {
+  const LOADED = NOW - 60_000
+
+  it('holds for one threshold after the load', () => {
+    expect(idleSweepHeldAfterLoad(LOADED, THRESHOLD, LOADED)).toBe(true)
+    expect(idleSweepHeldAfterLoad(LOADED, THRESHOLD, LOADED + 60_000)).toBe(true)
+    expect(idleSweepHeldAfterLoad(LOADED, THRESHOLD, LOADED + THRESHOLD - 1)).toBe(true)
+  })
+
+  it('runs once a threshold has passed', () => {
+    expect(idleSweepHeldAfterLoad(LOADED, THRESHOLD, LOADED + THRESHOLD)).toBe(false)
   })
 })
