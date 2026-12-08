@@ -7086,6 +7086,12 @@ function setLoopEstimate(pane: ActivePane): void {
   pane.loopEstimateWeekly = estimate.weekly
 }
 
+/** The account a pane's limit belongs to: its own dir when it is fixed
+ *  there, else the live login. */
+function paneLimitSlot(pane: ActivePane): string | null {
+  return paneAccountFixed(pane) ? pane.profileId ?? null : cliProfilesApi.defaultProfileId(pane.agentKey)
+}
+
 /** The quota half of the pane health watch: light `usageLimitAt/Until` on a
  *  fresh limit message, and drop them once the quota is due back. */
 function checkPaneUsageLimit(
@@ -7136,7 +7142,7 @@ function checkPaneUsageLimit(
     // until the next natural poll, with the loop still feeding an exhausted
     // CLI. Once per sentence, not per poll: the consume above is what bounds
     // it, and the read boots a whole Claude Code.
-    refreshUsage(pane.agentKey, cliProfilesApi.defaultProfileId(pane.agentKey))
+    refreshUsage(pane.agentKey, paneLimitSlot(pane))
     return
   }
   if (hit === null) {
@@ -7148,7 +7154,7 @@ function checkPaneUsageLimit(
   if (isDismissedUsageLimit(watcher.dismissedLimitUntil, hit.resumeAt, now)) return
   pane.usageLimitAt = now
   pane.usageLimitUntil = hit.resumeAt
-  watcher.limitProfileId = cliProfilesApi.defaultProfileId(pane.agentKey)
+  watcher.limitProfileId = paneLimitSlot(pane)
   // The anchor the quota gate compares turn timestamps against. Stamped on
   // DETECTION rather than on the lift: the lift is a later moment, and
   // anchoring there rejected any retry that finished before it.
@@ -7193,7 +7199,7 @@ function checkPaneUsageLimit(
   // absent one, which clears the built-in account's cooldown — so on a named
   // profile the refresh would land on the wrong slot and the badge would keep
   // its stale figure until the next natural read, a quarter of an hour later.
-  refreshUsage(pane.agentKey, cliProfilesApi.defaultProfileId(pane.agentKey))
+  refreshUsage(pane.agentKey, paneLimitSlot(pane))
   // Leave the announcement to the loop when one is running. notifyPaneState
   // dedupes consecutive same-kind notifications per pane, and both of these
   // are 'attention' — notifying here would SWALLOW the loop's own "paused,
