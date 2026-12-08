@@ -395,6 +395,7 @@ class CliProfilesStore:
                 "last4": last4,
                 "monthlyReminderUsd": monthly_reminder_usd,
                 "autoSwitch": False,
+                "allowAgents": False,
             }
             doc["profiles"].append(profile)
             self._write(doc)

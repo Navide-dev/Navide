@@ -1249,3 +1249,156 @@ def test_a_failed_pane_lookup_changes_nothing(
     assert service.stopped == ["api-key-takeover-failed"]
     assert store.get_pane_default("claude") is None
     assert events == []
+
+
+# ── Delivery declared per CLI, and the agents opt-in ─────────────────────────
+
+XAI_KEY = "xai-" + "fakefakefake" + "5E3D"
+
+
+@pytest.fixture
+def env_vendor(monkeypatch: pytest.MonkeyPatch) -> str:
+    """grok declared as a CLI that takes its key from the pane's environment,
+    with one variable for its "beta" scope."""
+    import dataclasses
+
+    from agent_team_backend.cli_vendors import registry
+    from agent_team_backend.cli_vendors.base import ApiKeyDelivery
+
+    spec = dataclasses.replace(registry.VENDORS["grok"], api_key=ApiKeyDelivery(
+        method="env", env_vars=("XAI_API_KEY",), env_vars_by_scope=(("beta", ("XAI_BETA_KEY",)),),
+    ))
+    monkeypatch.setitem(registry.VENDORS, "grok", spec)
+    monkeypatch.setattr(ak, "SUPPORTED_AGENT_KEYS", (*ak.SUPPORTED_AGENT_KEYS, "grok"))
+    return "grok"
+
+
+def test_supported_clis_are_the_ones_that_declare_a_delivery() -> None:
+    from agent_team_backend.cli_vendors.registry import VENDORS
+
+    assert ak.SUPPORTED_AGENT_KEYS == ak._declared_agent_keys()
+    assert set(ak.SUPPORTED_AGENT_KEYS) == {key for key, spec in VENDORS.items() if spec.api_key is not None}
+    assert ak.SUPPORTED_AGENT_KEYS[:2] == ("claude", "codex")
+
+
+def test_delivery_view_says_where_a_key_works(monkeypatch: pytest.MonkeyPatch) -> None:
+    view = ak.delivery_view()
+    assert view["claude"] == {"method": "helper", "available": True, "readableByOtherPrograms": False}
+    assert view["codex"] == {"method": "config-file", "available": True, "readableByOtherPrograms": False}
+
+    monkeypatch.setattr(ak.osplat, "impl_name", "_windows")
+    assert ak.delivery_view()["claude"]["available"] is False
+    assert ak.delivery_view()["codex"]["available"] is True
+
+
+def test_agents_may_not_use_a_key_until_allowed(store: CliProfilesStore) -> None:
+    profile = ak.create("claude", "a", ANTHROPIC_KEY)
+    assert profile["allowAgents"] is False
+    assert ak.agents_may_use(store.get(profile["id"])) is False
+
+    assert ak.update(profile["id"], {"allowAgents": True})["allowAgents"] is True
+    assert ak.agents_may_use(store.get(profile["id"])) is True
+    with pytest.raises(ak.ApiKeyError) as err:
+        ak.update(profile["id"], {"allowAgents": "yes"})
+    assert err.value.code == "invalid-allow-agents"
+
+
+def test_a_login_account_is_never_open_to_agents(store: CliProfilesStore) -> None:
+    login = store.create(agent_key="claude", name="Work")
+    assert ak.agents_may_use({**login, "allowAgents": True}) is False
+
+
+def test_the_update_message_carries_allow_agents(store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    profile = ak.create("claude", "a", ANTHROPIC_KEY)
+    answer, _ = _call(monkeypatch, "cli_profiles.api_key_update", {"id": profile["id"], "allowAgents": True})
+    assert answer["payload"]["profile"]["allowAgents"] is True
+    assert store.get(profile["id"])["allowAgents"] is True
+
+
+def test_an_env_cli_key_goes_only_into_its_own_pane(
+    store: CliProfilesStore, vault: CredentialVault, env_vendor: str
+) -> None:
+    key = ak.create(env_vendor, "a", XAI_KEY)
+    login = store.create(agent_key=env_vendor, name="Work")
+
+    assert ak.pane_env(env_vendor, key["id"]) == {"XAI_API_KEY": XAI_KEY}
+    assert ak.pane_env(env_vendor, login["id"]) == {}
+    assert ak.pane_env(env_vendor, "") == {}
+    assert ak.pane_env("claude", key["id"]) == {}
+    assert XAI_KEY not in json.dumps(store.list())
+
+
+def test_an_env_cli_key_follows_its_scope(store: CliProfilesStore, env_vendor: str) -> None:
+    key = ak.create(env_vendor, "a", XAI_KEY)
+    store.update_api_key(key["id"], {"scope": "beta"})
+    assert ak.pane_env(env_vendor, key["id"]) == {"XAI_BETA_KEY": XAI_KEY}
+
+
+def test_a_helper_or_file_cli_puts_nothing_in_the_environment(store: CliProfilesStore, vault: CredentialVault) -> None:
+    claude = ak.create("claude", "a", ANTHROPIC_KEY)
+    codex = ak.create("codex", "b", OPENAI_KEY)
+    assert ak.pane_env("claude", claude["id"]) == {}
+    assert ak.pane_env("codex", codex["id"]) == {}
+
+
+def test_an_env_cli_key_that_is_gone_says_so(
+    store: CliProfilesStore, vault: CredentialVault, env_vendor: str
+) -> None:
+    key = ak.create(env_vendor, "a", XAI_KEY)
+    vault.write_app_secret(ak.SECRET_NAME_PREFIX + key["id"], None)
+    with pytest.raises(ak.ApiKeyError) as err:
+        ak.pane_env(env_vendor, key["id"])
+    assert err.value.code == "secret-missing"
+
+
+def test_a_cli_without_a_known_endpoint_is_never_probed(env_vendor: str) -> None:
+    async def fetch(url: str, headers: dict[str, str]) -> int:
+        raise AssertionError("no request may leave for this CLI")
+
+    assert asyncio.run(ak.probe(env_vendor, XAI_KEY, fetch)) == "unknown"
+
+
+def test_another_clis_login_policy_is_not_codexs(store: CliProfilesStore, vault: CredentialVault, env_vendor: str) -> None:
+    config = vault._live_file("codex").with_name("config.toml")
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('forced_login_method = "chatgpt"\n', encoding="utf-8")
+    assert ak.login_policy_blocks("codex") is True
+    assert ak.login_policy_blocks(env_vendor) is False
+
+
+def _set_pane_default(agent_key: str, profile_id: str) -> list[dict]:
+    session = FakeSession()
+    asyncio.run(ws_handlers.cli_profiles_set_pane_default(
+        session, "m1", "cli_profiles.set_pane_default", {"agent_key": agent_key, "profile_id": profile_id}))
+    return session.sent
+
+
+def test_new_panes_of_an_env_cli_can_start_on_a_key(
+    store: CliProfilesStore, vault: CredentialVault, env_vendor: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nothing(*_: object, **__: object) -> None:
+        return None
+
+    monkeypatch.setattr(ws_handlers, "_broadcast_profiles_changed", nothing)
+    key = ak.create(env_vendor, "a", XAI_KEY)["id"]
+    login = store.create(agent_key=env_vendor, name="Work")["id"]
+
+    assert _set_pane_default(env_vendor, login)[0]["error"]["code"] == "BAD_REQUEST"
+    assert store.get_pane_default(env_vendor) is None
+    assert _set_pane_default(env_vendor, key)[0]["payload"]["ok"] is True
+    assert ws_handlers._profile_pin_for_spawn(env_vendor, "") == key
+    assert ak.pane_env(env_vendor, ws_handlers._profile_pin_for_spawn(env_vendor, "")) == {"XAI_API_KEY": XAI_KEY}
+
+
+def test_new_codex_panes_still_cannot_pick_an_account_here(store: CliProfilesStore, vault: CredentialVault) -> None:
+    key = ak.create("codex", "a", OPENAI_KEY)["id"]
+    assert _set_pane_default("codex", key)[0]["error"]["code"] == "BAD_REQUEST"
+
+
+def test_the_accounts_list_says_how_each_cli_takes_its_key(
+    store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ws_handlers, "_profile_account_view", lambda: {"identities": {}, "duplicates": {}, "accountDirs": {}})
+    session = FakeSession()
+    asyncio.run(ws_handlers.cli_profiles_list(session, "m1", "cli_profiles.list", {}))
+    assert session.sent[0]["payload"]["api_key_agents"] == ak.delivery_view()

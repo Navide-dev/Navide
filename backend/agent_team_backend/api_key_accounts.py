@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Mapping
 import httpx
 
 from . import cloud_secrets, osplat
+from .cli_vendors.base import API_KEY_ENV
 from .credential_vault import LiveCredentials, vault_to_thread
 from .http_ssl import default_ssl_context
 from .ipc import make_event, make_response
@@ -55,9 +56,20 @@ MANAGED_CLAUDE_SETTINGS = (
     Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
     Path("/etc/claude-code/managed-settings.json"),
 )
-#: The CLIs that take an API key account. Each needs its own way into a pane, so
-#: the list grows one vendor at a time.
-SUPPORTED_AGENT_KEYS = ("claude", "codex")
+
+
+def _declared_agent_keys() -> tuple[str, ...]:
+    """The CLIs that take an API key account: those whose vendor spec declares
+    how the key reaches a pane (``VendorSpec.api_key``)."""
+    from .cli_vendors.registry import VENDORS
+
+    order = {"claude": 0, "codex": 1}
+    keys = [key for key, spec in VENDORS.items() if spec.api_key is not None]
+    return tuple(sorted(keys, key=lambda key: (order.get(key, len(order)), key)))
+
+
+#: The CLIs that take an API key account.
+SUPPORTED_AGENT_KEYS = _declared_agent_keys()
 #: The CLIs whose key lives in the account's slot, swapped by the existing
 #: switch. The others keep it in the OS secret store.
 _SLOT_KEY_AGENTS = ("codex",)
@@ -110,6 +122,51 @@ def _validate_agent(raw: Any) -> str:
     if raw not in SUPPORTED_AGENT_KEYS:
         raise ApiKeyError("unsupported-agent", "API keys are not supported for this CLI yet.")
     return raw
+
+
+_PLATFORM_BY_IMPL = {"_darwin": "darwin", "_linux": "linux", "_windows": "win32"}
+
+
+def delivery(agent_key: str) -> Any:
+    """The vendor's ``ApiKeyDelivery``, or None when it takes no API keys."""
+    from .cli_vendors.registry import VENDORS
+
+    spec = VENDORS.get(agent_key)
+    return spec.api_key if spec is not None else None
+
+
+def delivery_view() -> dict[str, dict[str, Any]]:
+    """What the accounts screen needs per CLI: whether a key works on this
+    computer and whether other programs can read it once a pane has it."""
+    here = _PLATFORM_BY_IMPL.get(osplat.impl_name, "")
+    view = {}
+    for agent_key in SUPPORTED_AGENT_KEYS:
+        spec = delivery(agent_key)
+        view[agent_key] = {
+            "method": spec.method,
+            "available": here in spec.platforms,
+            "readableByOtherPrograms": spec.readable_by_other_programs,
+        }
+    return view
+
+
+def agents_may_use(profile: Mapping[str, Any] | None) -> bool:
+    """May a commander or another agent open a pane on this account? A key
+    spends money, so only when the user turned ``allowAgents`` on for it."""
+    return is_api_key(profile) and profile.get("allowAgents") is True
+
+
+def pane_env(agent_key: str, profile_id: Any) -> dict[str, str]:
+    """The variables that carry the key into one pane, for a CLI that takes
+    its key from the environment. ``{}`` for any other CLI or account."""
+    spec = delivery(agent_key)
+    if spec is None or spec.method != API_KEY_ENV:
+        return {}
+    profile = _store().get(str(profile_id or ""))
+    if not is_api_key(profile) or profile.get("agentKey") != agent_key:
+        return {}
+    secret = read_secret(profile)
+    return {name: secret for name in spec.env_vars_for(profile.get("scope"))}
 
 
 def _validate_name(raw: Any) -> str:
@@ -213,7 +270,9 @@ def _codex_system_config() -> Path:
 def login_policy_blocks(agent_key: str) -> bool:
     """Whoever set the CLI's login policy decides how it signs in, so no API key
     account is added under one. Read once and never worked around."""
-    return _claude_login_policy() if agent_key == "claude" else _codex_login_policy()
+    if agent_key == "claude":
+        return _claude_login_policy()
+    return _codex_login_policy() if agent_key == "codex" else False
 
 
 def _codex_login_policy() -> bool:
@@ -480,8 +539,8 @@ def write_account_dir_settings(vault: Any, directory: Path, profile_id: str) -> 
 
 def create(agent_key: Any, name: Any, secret: Any, monthly_reminder: Any = None) -> dict[str, Any]:
     agent = _validate_agent(agent_key)
-    if agent == "claude" and osplat.impl_name == "_windows":
-        raise ApiKeyError("unsupported-platform", "API key accounts for Claude Code are not available on Windows yet.")
+    if _PLATFORM_BY_IMPL.get(osplat.impl_name, "") not in delivery(agent).platforms:
+        raise ApiKeyError("unsupported-platform", "API key accounts for this CLI are not available on this computer yet.")
     clean_name = _validate_name(name)
     reminder = _validate_reminder(monthly_reminder)
     clean_secret = validate_secret(agent, secret)
@@ -511,6 +570,10 @@ def update(profile_id: Any, fields: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(fields["autoSwitch"], bool):
             raise ApiKeyError("invalid-auto-switch", "Choose on or off.")
         changes["autoSwitch"] = fields["autoSwitch"]
+    if "allowAgents" in fields:
+        if not isinstance(fields["allowAgents"], bool):
+            raise ApiKeyError("invalid-allow-agents", "Choose on or off.")
+        changes["allowAgents"] = fields["allowAgents"]
     return _store().update_api_key(profile["id"], changes)
 
 
@@ -554,7 +617,10 @@ async def probe(
 ) -> str:
     """Ask the vendor whether the key works. ``ok``, ``rejected``, or
     ``unknown`` when the answer says nothing about the key (offline, rate
-    limited, a vendor outage). Sent only to the vendor that issued the key."""
+    limited, a vendor outage). Sent only to the vendor that issued the key, so
+    a CLI with no known endpoint is never probed."""
+    if agent_key not in ("claude", "codex"):
+        return "unknown"
     url, headers = _probe_request(agent_key, secret)
     try:
         status = await fetch_status(url, headers)
@@ -610,7 +676,10 @@ async def ws_create(session: "Session", msg_id: str, msg_type: str, payload: dic
 
 async def ws_update(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     async def work() -> dict[str, Any]:
-        fields = {name: payload[name] for name in ("name", "monthlyReminderUsd", "autoSwitch") if name in payload}
+        fields = {
+            name: payload[name]
+            for name in ("name", "monthlyReminderUsd", "autoSwitch", "allowAgents") if name in payload
+        }
         profile = await asyncio.to_thread(update, payload.get("id"), fields)
         await _broadcast("api-key")
         return {"ok": True, "profile": profile}
