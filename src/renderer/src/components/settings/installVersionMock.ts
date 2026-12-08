@@ -76,7 +76,7 @@ export function createMockVersionsBridge(): VersionsBridge {
   const listeners = new Set<(progress: VersionInstallProgress) => void>()
   let timers: ReturnType<typeof setTimeout>[] = []
   const emit = (progress: VersionInstallProgress): void => listeners.forEach((cb) => cb(progress))
-  const reattach: DataReattachState = { available: false }
+  const reattach: DataReattachState = { available: false, promptDismissed: false }
 
   return {
     list: async () => ({
@@ -110,5 +110,7 @@ export function createMockVersionsBridge(): VersionsBridge {
     openBackupFolder: async () => ({ ok: true }),
     getReattachState: async () => reattach,
     reattachData: async () => ({ ok: true }),
+    dismissReattachPrompt: async () => {},
+    onReattachStateChanged: () => () => {},
   }
 }

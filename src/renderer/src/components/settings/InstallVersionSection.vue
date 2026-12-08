@@ -173,14 +173,24 @@ function progressText(p: VersionInstallProgress): string {
   return t(`updater.versions.phase.${p.phase}`, { version: p.version })
 }
 
+function onReattachState(next: DataReattachState): void {
+  reattach.value = next
+  lastFailure.value = next.lastSwitchFailure ?? null
+}
+
 let stopProgress: (() => void) | undefined
+let stopReattach: (() => void) | undefined
 onMounted(async () => {
   stopProgress = api.onInstallProgress(onProgress)
+  stopReattach = api.onReattachStateChanged(onReattachState)
   void load()
   reattach.value = await api.getReattachState().catch(() => null)
   lastFailure.value = reattach.value?.lastSwitchFailure ?? null
 })
-onUnmounted(() => stopProgress?.())
+onUnmounted(() => {
+  stopProgress?.()
+  stopReattach?.()
+})
 </script>
 
 <template>

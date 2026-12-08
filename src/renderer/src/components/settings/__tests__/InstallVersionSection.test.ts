@@ -16,6 +16,7 @@ import type {
   CatalogListResult,
   CatalogPlatform,
   CatalogRelease,
+  DataReattachState,
   VersionInstallProgress,
   VersionsBridge,
 } from '../../../../../shared/releaseCatalog'
@@ -60,8 +61,10 @@ function makeBridge(overrides: Partial<VersionsBridge> = {}, platform: CatalogPl
       return () => {}
     },
     openBackupFolder: vi.fn(async () => ({ ok: true })),
-    getReattachState: vi.fn(async () => ({ available: false })),
+    getReattachState: vi.fn(async () => ({ available: false, promptDismissed: false })),
     reattachData: vi.fn(async () => ({ ok: true })),
+    dismissReattachPrompt: vi.fn(async () => {}),
+    onReattachStateChanged: () => () => {},
     ...overrides,
   }
   return { bridge, emit: (p: VersionInstallProgress) => emit(p) }
@@ -156,7 +159,7 @@ describe('Install another version', () => {
   })
 
   it('offers to reattach the original data after a separate-data version', async () => {
-    const { bridge } = makeBridge({ getReattachState: vi.fn(async () => ({ available: true, separatedVersion: '0.2.13' })) })
+    const { bridge } = makeBridge({ getReattachState: vi.fn(async () => ({ available: true, promptDismissed: false, separatedVersion: '0.2.13' })) })
     const w = await mountSection(bridge)
     expect(w.get('[data-testid="iv-reattach"]').text()).toContain('0.2.13')
     await w.get('[data-testid="iv-reattach-ok"]').trigger('click')
@@ -168,12 +171,28 @@ describe('Install another version', () => {
 
   it('says the last switch did not finish, that nothing changed, and why', async () => {
     const { bridge } = makeBridge({
-      getReattachState: vi.fn(async () => ({ available: false, lastSwitchFailure: { version: '0.2.13', failure: 'separate-data-failed' as const, at: '2026-12-08T01:00:00Z' } })),
+      getReattachState: vi.fn(async () => ({ available: false, promptDismissed: false, lastSwitchFailure: { version: '0.2.13', failure: 'separate-data-failed' as const, at: '2026-12-08T01:00:00Z' } })),
     })
     const w = await mountSection(bridge)
     const text = w.get('[data-testid="iv-last-failure"]').text()
     expect(text).toContain("The switch to 0.2.13 didn't finish")
     expect(text).toContain("Couldn't prepare separate data")
+  })
+
+  it('keeps its offer after "Later" elsewhere and drops it once reattached elsewhere', async () => {
+    let push: (s: DataReattachState) => void = () => {}
+    const { bridge } = makeBridge({
+      getReattachState: vi.fn(async () => ({ available: true, promptDismissed: true, separatedVersion: '0.2.13' })),
+      onReattachStateChanged: (cb) => {
+        push = cb
+        return () => {}
+      },
+    })
+    const w = await mountSection(bridge)
+    expect(w.find('[data-testid="iv-reattach"]').exists()).toBe(true)
+    push({ available: false, promptDismissed: true })
+    await flushPromises()
+    expect(w.find('[data-testid="iv-reattach"]').exists()).toBe(false)
   })
 
   it('retries a list that could not be loaded', async () => {
