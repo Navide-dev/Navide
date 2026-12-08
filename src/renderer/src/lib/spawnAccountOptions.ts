@@ -56,3 +56,29 @@ export function paneOnApiKey(
 ): boolean {
   return !!profileId && isApiKeyProfile(source?.findProfile(profileId))
 }
+
+/** What `userSpawnProfileId` reads: the accounts and the key chosen for new
+ *  panes (cli_profiles.list → paneDefaults). */
+export interface PaneDefaultSource {
+  findProfile(id: string | null | undefined): CliProfile | undefined
+  paneDefaults?: { value: Record<string, string | undefined> }
+  apiKeyAgents?: { value: Record<string, ApiKeyAgentDelivery> }
+}
+
+/** The account a pane the user opens starts on: their pick, else the API key
+ *  chosen for new panes of that CLI. Only the user's own ways of opening a
+ *  pane call this; a pane an agent opens names its account itself
+ *  (cli_open_agent, where a key must allow agents). Claude and Codex resolve
+ *  the chosen key in the backend, so nothing is added for them. */
+export function userSpawnProfileId(
+  source: PaneDefaultSource | null | undefined,
+  agentKey: string,
+  picked?: string,
+): string | undefined {
+  if (picked) return picked
+  if (!source || agentKey === 'claude' || agentKey === 'codex') return undefined
+  const id = source.paneDefaults?.value[agentKey]
+  const profile = id ? source.findProfile(id) : undefined
+  if (!isApiKeyProfile(profile) || profile.agentKey !== agentKey) return undefined
+  return keyRunsPerPane(source.apiKeyAgents?.value, agentKey) ? id : undefined
+}
