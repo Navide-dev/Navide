@@ -68,7 +68,10 @@ describe('mirror workflow', () => {
     expect(publish.if).toContain("steps.catalog_build.outcome == 'success'")
     expect(publish.env.LATEST_REPLACED).toContain("steps.replace_latest.outcome == 'success'")
     expect(publish.run).toContain('releases/latest/release-catalog.json')
-    expect(publish.run).toContain('gh release upload "${TAG}" release-catalog.json')
+    // Only the Latest release gets a GitHub copy; a backfill of an old tag
+    // must not add assets to that old release.
+    const latestBlock = publish.run.slice(publish.run.indexOf('if [ "${LATEST_REPLACED}" = true ]'))
+    expect(latestBlock.slice(0, latestBlock.indexOf('fi\n'))).toContain('gh release upload "${TAG}" release-catalog.json')
     // A rerun must not fold the previous run's attached catalog into the
     // installers' checksum list.
     const download = steps[indexOf('Download the release (a draft when called by release.yml)')] as { run: string }

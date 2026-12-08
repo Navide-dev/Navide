@@ -275,13 +275,16 @@ jobs:
         run: |
           aws s3 cp release-catalog.json "s3://${MIRROR_BUCKET}/releases/${TAG}/release-catalog.json" \
             --content-type 'application/json' --no-progress
+          # The GitHub copy only matters on the Latest release (the App's
+          # fallback is releases/latest/download/), so a backfill run of an
+          # old tag leaves that release's assets alone.
           if [ "${LATEST_REPLACED}" = true ]; then
             aws s3 cp release-catalog.json "s3://${MIRROR_BUCKET}/releases/latest/release-catalog.json" \
               --content-type 'application/json' --no-progress
             aws cloudfront create-invalidation --distribution-id "${MIRROR_DISTRIBUTION}" \
               --paths '/releases/latest/release-catalog.json' --query Invalidation.Id --output text
+            gh release upload "${TAG}" release-catalog.json --repo "${GITHUB_REPOSITORY}" --clobber
           fi
-          gh release upload "${TAG}" release-catalog.json --repo "${GITHUB_REPOSITORY}" --clobber
           check() {
             curl -fsSL --retry 3 -o release-catalog.check.json "$1" && cmp -s release-catalog.json release-catalog.check.json
           }
