@@ -439,6 +439,11 @@ export interface PaneStatusReply {
    *  while the CLI has printed its "hit your limit" message and a reset time
    *  could be resolved. Runtime detection from live output, not a poll. */
   usageLimitUntil?: number
+  /** Present only while Claude Code shows "This session belongs to another
+   *  account" on the pane (lib/accountMismatch.ts): `loggedInAs` is the login
+   *  it runs on now, `since` the wall-clock ms the dialog was first seen. The
+   *  pane then reads awaiting with awaitingKind 'account-mismatch'. */
+  accountMismatch?: { startedAs: string; loggedInAs: string; since: number }
 }
 
 /** Shape a `ui.pane.getStatus` reply (App.vue's external UI action bus).
@@ -458,6 +463,7 @@ export function buildPaneStatusReply(
         profileId?: string
         loginExpired?: boolean
         usageLimitUntil?: number | null
+        accountMismatch?: { startedAs: string; loggedInAs: string; since: number }
       }
     | undefined,
   live: { displayStatus?: string; awaitingKind?: string | null; buffer: string } | null
@@ -473,6 +479,10 @@ export function buildPaneStatusReply(
     logPath: pane?.outputLogFile || undefined
   }
   if (live?.awaitingKind) reply.awaitingKind = live.awaitingKind
+  if (pane?.accountMismatch) {
+    reply.accountMismatch = { ...pane.accountMismatch }
+    if (status === 'awaiting') reply.awaitingKind = 'account-mismatch'
+  }
   // 'none' means this pane was never given a task; saying so would be noise.
   if (pane?.kickoffStatus && pane.kickoffStatus !== 'none') reply.kickoff = pane.kickoffStatus
   // Identity the pane was launched with. Each key is present only when it has
