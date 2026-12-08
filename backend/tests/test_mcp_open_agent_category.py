@@ -1,0 +1,102 @@
+"""cli_open_agent's `category`: the pane opens on the task routing table's pick."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from agent_team_backend import cli_routing
+from agent_team_backend.mcp_server import auth as plan_mcp_auth
+from agent_team_backend.mcp_server import server as plan_mcp
+
+
+def _host_ctx() -> Any:
+    params = {"client": "host", "t": plan_mcp_auth.internal_token()}
+    return SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(query_params=params)))
+
+
+@pytest.fixture
+def opened(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The real cli_open_agent, with the inner open (after routing) recorded."""
+    original = plan_mcp.cli_open_agent
+    calls: list[dict[str, Any]] = []
+
+    async def inner(**kw: Any) -> dict[str, Any]:
+        calls.append(kw)
+        return {"ok": True, "name": kw["name"], "pane_id": "p9"}
+
+    monkeypatch.setattr(plan_mcp, "cli_open_agent", inner)
+    return SimpleNamespace(open=original, calls=calls)
+
+
+def _resolution(monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]) -> list[Any]:
+    seen: list[Any] = []
+
+    async def fake(category: str, workspace: str, command: Any) -> dict[str, Any]:
+        seen.append((category, workspace, command))
+        return answer
+
+    monkeypatch.setattr(cli_routing, "resolve_for_workspace", fake)
+    return seen
+
+
+def _call(opened: Any, **kw: Any) -> dict[str, Any]:
+    args = {"agent": "", "name": "viewer", "task": "look", "workspace_path": "/ws", **kw}
+    return asyncio.run(opened.open(ctx=_host_ctx(), **args))
+
+
+def test_opens_on_the_chosen_pick_and_reports_why(opened: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    skipped = [{"rank": 1, "agent": "mcode", "model": "", "effort": "", "account": "", "reason": "signed-out"}]
+    seen = _resolution(monkeypatch, {
+        "ok": True, "matched": True, "category": "Images", "layer": "global", "rank": 2,
+        "pick": {"agent": "antigravity", "model": "gem", "effort": "", "account": ""},
+        "skipped": skipped, "overridden": [],
+    })
+    answer = _call(opened, category="Images", effort="high")
+    assert seen == [("Images", "/ws", {"agent": "", "model": "", "effort": "high", "account": ""})]
+    sent = opened.calls[0]
+    assert (sent["agent"], sent["model"], sent["category"]) == ("antigravity", "gem", "")
+    assert sent["name"] == "viewer" and sent["task"] == "look" and sent["workspace_path"] == "/ws"
+    assert answer["routing"] == {"category": "Images", "layer": "global", "rank": 2, "skipped": skipped,
+                                 "overridden": []}
+
+
+def test_every_pick_unusable_opens_nothing(opened: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    refusal = {"ok": False, "error_code": "no-usable-pick", "error": "none", "category": "Images",
+               "layer": "global", "skipped": []}
+    _resolution(monkeypatch, refusal)
+    assert _call(opened, category="Images") == refusal
+    assert opened.calls == []
+
+
+def test_unknown_category_without_an_agent_is_refused_with_the_categories(
+    opened: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _resolution(monkeypatch, {"ok": True, "matched": False, "category": "Nope", "layer": None, "rank": None,
+                              "pick": {"agent": "", "model": "", "effort": "", "account": ""},
+                              "skipped": [], "overridden": []})
+    monkeypatch.setattr(cli_routing, "read_global", lambda: {"categories": [{"name": "Images", "hint": "",
+                                                                              "picks": [{"cli": "mcode"}]}]})
+    monkeypatch.setattr(cli_routing, "read_project", lambda _ws: {"categories": []})
+    answer = _call(opened, category="Nope")
+    assert answer["error_code"] == "unknown-category" and answer["categories"] == ["Images"]
+    assert opened.calls == []
+
+
+def test_unknown_category_with_an_agent_opens_as_before(opened: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    _resolution(monkeypatch, {"ok": True, "matched": False, "category": "Nope", "layer": "command", "rank": None,
+                              "pick": {"agent": "codex", "model": "", "effort": "", "account": ""},
+                              "skipped": [], "overridden": ["agent"]})
+    answer = _call(opened, agent="codex", category="Nope")
+    assert opened.calls[0]["agent"] == "codex"
+    assert "routing" not in answer
+
+
+def test_no_category_leaves_the_call_unchanged(opened: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _resolution(monkeypatch, {"ok": False})
+    answer = _call(opened, agent="", category="")
+    assert seen == [] and opened.calls == []
+    assert answer["ok"] is False and "agent is required" in answer["error"]

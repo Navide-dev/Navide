@@ -1294,6 +1294,37 @@ _TERMINAL_NO_PROMPT_CHECK = (
 )
 
 
+async def _open_agent_by_category(category: str, caller: Any, **args: Any) -> dict[str, Any]:
+    """cli_open_agent with `category`: resolve the task routing table for the
+    pane's workspace, then open on the chosen pick (see cli_open_agent)."""
+    from agent_team_backend import agent_messaging, cli_routing
+
+    workspace = (args["workspace_path"] or "").strip()
+    if not workspace and caller.kind == "pane":
+        entry = agent_messaging.get(caller.pane_id)
+        workspace = entry.workspace_path if entry is not None else ""
+    command = {k: args[k] for k in cli_routing.COMMAND_FIELDS}
+    resolved = await cli_routing.resolve_for_workspace(category, workspace, command)
+    if not resolved["ok"]:
+        return resolved
+    pick = resolved["pick"]
+    if not resolved["matched"] and not pick["agent"]:
+        known = await asyncio.to_thread(
+            lambda: [c["name"] for c in cli_routing.categories(cli_routing.read_global(),
+                                                                cli_routing.read_project(workspace))]
+        )
+        return {
+            "ok": False,
+            "error": f"no task routing category {category!r}; name one of the categories or pass `agent`",
+            "error_code": "unknown-category",
+            "categories": known,
+        }
+    answer = await cli_open_agent(**{**args, **pick, "category": ""})
+    if answer.get("ok") and resolved["matched"]:
+        answer["routing"] = {k: resolved[k] for k in ("category", "layer", "rank", "skipped", "overridden")}
+    return answer
+
+
 @server.tool()
 async def cli_open_agent(
     agent: str,
@@ -1310,6 +1341,7 @@ async def cli_open_agent(
     window_id: str = "",
     account: str = "",
     submit: bool = True,
+    category: str = "",
 ) -> dict[str, Any]:
     """Open a new CLI pane and give it a task.
 
@@ -1480,8 +1512,24 @@ async def cli_open_agent(
     `ui.pane.focus` and `ui.pane.getStatus` take through ui_invoke, all of which
     refuse a pane NAME. Keep it if you may want to close or focus what you
     opened; `address` remains the right thing to send to.
-    Returns {ok, name, address, pane_id, kickoff, hint?, account?, advisories?}
-    or {ok: false, error}.
+    `category` opens the pane on the user's task routing table instead of a
+    CLI you choose: name the kind of work (a row of cli_whoami's
+    `commander.routing`, e.g. "看圖影片") and `agent` may be left empty. The
+    project's own rows replace the global ones of the same name, and whatever
+    you DO pass — `agent`, `model`, `effort`, `account` — overrides the table
+    (a named `agent` is used as given; the others override every pick). The
+    row's picks are tried in order and the first one that is signed in, has
+    quota left and, for an API key account, is allowed for agents is opened;
+    the answer then carries `routing` {category, layer: "project"|"global"|
+    "command", rank, skipped: [{rank, agent, model, effort, account, reason}],
+    overridden}. When every pick is unusable nothing opens: error_code
+    "no-usable-pick" with `skipped`, and nothing outside the table is tried.
+    A category in neither table with no `agent` is "unknown-category" (with
+    the `categories` that exist); with an `agent` it opens as if no category
+    was given.
+
+    Returns {ok, name, address, pane_id, kickoff, hint?, account?, routing?,
+    advisories?} or {ok: false, error}.
 
     Passing `pane_id` REOPENS an existing pane instead of creating one: the
     one whose cli_list_targets row says `realized: false` — a restore
@@ -1543,6 +1591,12 @@ async def cli_open_agent(
                 "error_code": "conflicting-target",
             }
         return await _reopen_pane(reopen_id)
+    if (category or "").strip():
+        return await _open_agent_by_category(
+            category.strip(), caller, agent=agent, name=name, task=task, ctx=ctx,
+            workspace_path=workspace_path, model=model, effort=effort, session_id=session_id,
+            run_group_id=run_group_id, window=window, window_id=window_id, account=account, submit=submit,
+        )
     agent_key = (agent or "").strip()
     pane_name = (name or "").strip()
     if not agent_key:
