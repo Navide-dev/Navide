@@ -18,7 +18,6 @@ import SettingsSection from './SettingsSection.vue'
 import SettingsCard from './SettingsCard.vue'
 import SettingsNotice from './SettingsNotice.vue'
 import PathText from './PathText.vue'
-import { createMockVersionsBridge } from './installVersionMock'
 
 /**
  * Settings → Updates → Install another version. Lists every published version
@@ -38,12 +37,7 @@ const RUNNING = new Set([...CANCELLABLE, 'separating-data', 'installing', 'resta
 
 const { t } = useI18n()
 
-function resolveBridge(): VersionsBridge {
-  if (props.bridge) return props.bridge
-  const preload = (window as { agentTeam?: { versions?: VersionsBridge } }).agentTeam?.versions
-  return preload ?? createMockVersionsBridge()
-}
-const api = resolveBridge()
+const api: VersionsBridge | undefined = props.bridge ?? window.agentTeam?.versions
 
 const listing = ref<CatalogListResult | null>(null)
 const loading = ref(false)
@@ -52,6 +46,8 @@ const pending = ref<CatalogRelease | null>(null)
 const acknowledged = ref(false)
 const progress = ref<VersionInstallProgress | null>(null)
 const failure = ref<VersionInstallFailure | null>(null)
+/** With 'project-database-busy': the project that blocked the backup. */
+const blockedWorkspace = ref<string | undefined>(undefined)
 const revealed = ref<{ release: CatalogRelease; asset: CatalogAsset; path: string } | null>(null)
 const reattach = ref<DataReattachState | null>(null)
 const lastFailure = ref<SwitchFailureRecord | null>(null)
@@ -91,6 +87,16 @@ function summary(release: CatalogRelease): string {
   return isManual(release) ? t('updater.versions.grade.red-manual') : t('updater.versions.grade.red')
 }
 
+/** One sentence for each failure; two of them name what to do first. */
+function failureText(code: VersionInstallFailure, workspace?: string): string {
+  if (code === 'update-pending') return t('updater.versions.failure.update-pending', { setting: t('updater.auto-install') })
+  if (code === 'project-database-busy') {
+    const project = workspace?.split(/[\\/]/).filter(Boolean).pop() ?? ''
+    return t('updater.versions.failure.project-database-busy', { project })
+  }
+  return t(`updater.versions.failure.${code}`)
+}
+
 function publishedOn(release: CatalogRelease): string {
   return release.publishedAt.slice(0, 10)
 }
@@ -98,6 +104,7 @@ function publishedOn(release: CatalogRelease): string {
 async function load(refresh = false): Promise<void> {
   loading.value = true
   try {
+    if (!api) throw new Error('no versions bridge')
     listing.value = await api.list(refresh ? { refresh } : undefined)
   } catch {
     listing.value = { ok: false, currentVersion: '', platform: null, error: 'network' }
@@ -117,10 +124,11 @@ function cancelAsk(): void {
 
 async function confirmInstall(): Promise<void> {
   const release = pending.value
-  if (!release) return
+  if (!release || !api) return
   if (release.grade === 'red' && !acknowledged.value) return
   pending.value = null
   failure.value = null
+  blockedWorkspace.value = undefined
   revealed.value = null
   progress.value = { version: release.version, phase: 'backing-up' }
   try {
@@ -130,6 +138,7 @@ async function confirmInstall(): Promise<void> {
     })
     if (!result.ok) {
       failure.value = result.failure ?? 'install-failed'
+      blockedWorkspace.value = result.blockedWorkspace ?? blockedWorkspace.value
       progress.value = { version: release.version, phase: 'failed', failure: failure.value }
     } else if (result.revealedPath) {
       const asset = assetOf(release)
@@ -143,23 +152,26 @@ async function confirmInstall(): Promise<void> {
 
 function onProgress(next: VersionInstallProgress): void {
   progress.value = next
-  if (next.phase === 'failed') failure.value = next.failure ?? 'install-failed'
+  if (next.phase === 'failed') {
+    failure.value = next.failure ?? 'install-failed'
+    blockedWorkspace.value = next.blockedWorkspace
+  }
 }
 
 async function cancelInstall(): Promise<void> {
-  await api.cancelInstall()
+  await api?.cancelInstall()
   if (progress.value) progress.value = { version: progress.value.version, phase: 'cancelled' }
 }
 
 async function openBackupFolder(): Promise<void> {
   backupError.value = false
-  const result = await api.openBackupFolder().catch(() => ({ ok: false }))
+  const result = (await api?.openBackupFolder().catch(() => null)) ?? { ok: false }
   backupError.value = !result.ok
 }
 
 async function reattachData(): Promise<void> {
   reattachError.value = false
-  const result = await api.reattachData().catch(() => ({ ok: false, keptSeparatePath: undefined }))
+  const result = (await api?.reattachData().catch(() => null)) ?? { ok: false, keptSeparatePath: undefined }
   if (result.ok) {
     reattachDone.value = { keptSeparatePath: result.keptSeparatePath }
     reattach.value = null
@@ -181,9 +193,10 @@ function onReattachState(next: DataReattachState): void {
 let stopProgress: (() => void) | undefined
 let stopReattach: (() => void) | undefined
 onMounted(async () => {
+  void load()
+  if (!api) return
   stopProgress = api.onInstallProgress(onProgress)
   stopReattach = api.onReattachStateChanged(onReattachState)
-  void load()
   reattach.value = await api.getReattachState().catch(() => null)
   lastFailure.value = reattach.value?.lastSwitchFailure ?? null
 })
@@ -196,7 +209,7 @@ onUnmounted(() => {
 <template>
   <SettingsSection :label="t('updater.versions.title')" data-settings-section="updates-versions" data-testid="install-version">
     <SettingsNotice v-if="lastFailure" tone="warning" data-testid="iv-last-failure">
-      <p>{{ t('updater.versions.last-failure', { version: lastFailure.version }) }} {{ t(`updater.versions.failure.${lastFailure.failure}`) }}</p>
+      <p>{{ t('updater.versions.last-failure', { version: lastFailure.version }) }} {{ failureText(lastFailure.failure) }}</p>
     </SettingsNotice>
     <SettingsNotice v-if="reattach?.available" tone="info" data-testid="iv-reattach">
       <p>{{ t('updater.versions.reattach.prompt', { version: reattach.separatedVersion ?? '' }) }}</p>
@@ -216,7 +229,7 @@ onUnmounted(() => {
         <!-- Install progress and its outcome. -->
         <div v-if="progress" class="iv-status" data-testid="iv-status" aria-live="polite">
           <template v-if="progress.phase === 'failed'">
-            <p class="iv-err" role="alert" data-testid="iv-failure">{{ t(`updater.versions.failure.${failure ?? 'install-failed'}`) }}</p>
+            <p class="iv-err" role="alert" data-testid="iv-failure">{{ failureText(failure ?? 'install-failed', blockedWorkspace) }}</p>
             <p class="iv-hint">{{ t('updater.versions.still-usable') }}</p>
           </template>
           <template v-else-if="progress.phase === 'cancelled'">
@@ -318,7 +331,10 @@ onUnmounted(() => {
         </template>
       </div>
       <div class="s-fullrow iv-foot">
-        <p class="iv-hint">{{ t('updater.versions.backup-note') }}</p>
+        <div>
+          <p class="iv-hint">{{ t('updater.versions.backup-note') }}</p>
+          <p v-if="listing?.backupInSyncedFolder" class="iv-hint iv-warn" data-testid="iv-synced">{{ t('updater.versions.backup-synced') }}</p>
+        </div>
         <button type="button" class="nv-btn nv-btn--sm" data-testid="iv-open-backups" @click="openBackupFolder">{{ t('updater.versions.open-backups') }}</button>
       </div>
       <p v-if="backupError" class="s-fullrow iv-err" role="alert">{{ t('updater.versions.open-backups-failed') }}</p>
@@ -383,6 +399,7 @@ onUnmounted(() => {
 
 <style scoped>
 .iv-hint { margin: 0; font-size: var(--font-row-desc); color: var(--text-secondary); line-height: 1.4; }
+.iv-warn { color: var(--attention-fg); }
 .iv-err { margin: 0; font-size: var(--font-row-desc); color: var(--danger-fg); }
 .iv-row-g { display: flex; align-items: center; gap: 8px; }
 .iv-status { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }

@@ -195,6 +195,35 @@ describe('Install another version', () => {
     expect(w.find('[data-testid="iv-reattach"]').exists()).toBe(false)
   })
 
+  it('says what to do first when an update is waiting or a project blocks the backup', async () => {
+    const { bridge, emit } = makeBridge({ install: vi.fn(async () => ({ ok: false, failure: 'update-pending' as const })) })
+    const w = await mountSection(bridge)
+    await w.get('[data-testid="iv-install-0.2.54"]').trigger('click')
+    await w.get('[data-testid="iv-dialog-ok"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="iv-failure"]').text()).toContain('turn off Install updates when you quit')
+    emit({ version: '0.2.54', phase: 'failed', failure: 'project-database-busy', blockedWorkspace: '/Users/u/code/shop-app' })
+    await flushPromises()
+    expect(w.get('[data-testid="iv-failure"]').text()).toContain('the project shop-app')
+    expect(w.get('[data-testid="iv-status"]').text()).toContain('You can keep using this version')
+  })
+
+  it('warns when backups sit in a cloud-synced folder', async () => {
+    const { bridge } = makeBridge()
+    const base = await bridge.list()
+    const w = await mountSection({ ...bridge, list: vi.fn(async () => ({ ...base, backupInSyncedFolder: true })) })
+    expect(w.get('[data-testid="iv-synced"]').text()).toContain('synced to the cloud')
+    const plain = await mountSection(bridge)
+    expect(plain.find('[data-testid="iv-synced"]').exists()).toBe(false)
+  })
+
+  it('shows the list as unavailable when there is no versions bridge', async () => {
+    i18n.global.locale.value = 'en-US'
+    const w = mount(InstallVersionSection, { global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(w.find('[data-testid="iv-list-error"]').exists()).toBe(true)
+  })
+
   it('retries a list that could not be loaded', async () => {
     const list = vi.fn(async (): Promise<CatalogListResult> => ({ ok: false, currentVersion: '0.2.55', platform: 'mac-arm64', error: 'network' }))
     const w = await mountSection(makeBridge({ list }).bridge)

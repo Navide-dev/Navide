@@ -17,7 +17,7 @@ const done = ref<{ keptSeparatePath?: string } | null>(null)
 let reattaching = false
 
 function bridge(): VersionsBridge | undefined {
-  return (window as { agentTeam?: { versions?: VersionsBridge } }).agentTeam?.versions
+  return window.agentTeam?.versions
 }
 
 function later(): void {

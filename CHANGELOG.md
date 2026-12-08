@@ -4,6 +4,10 @@ All notable released changes to Navide will be documented in this file. The form
 
 ## [Unreleased]
 
+### Added
+
+- Install any released version: Settings → Updates → **Install another version** lists every published Navide version, each marked by how well it works with your current data. Your data is fully backed up before switching, and the backups are kept for 30 days. Versions with known differences list what is affected before you confirm; versions too old for your current data warn you, need an explicit "I understand", and run on separate data while your original data is kept untouched, ready to reattach in one click when you update back. After a switch, new versions are announced but not installed on their own.
+
 ### Changed
 
 - The Formatted view's input box now says you can type `@` to pick a file and `/` for a command, for the CLIs that support them.
@@ -48,6 +52,10 @@ All notable released changes to Navide will be documented in this file. The form
 - Messages to a short pane: a message or task sent while the agent is working is no longer reported as failed just because the pane did not redraw during the turn.
 - Messages delivered without typing: a message handed to a waiting Claude pane is now written to that pane's output log, like a typed one.
 - Lost output is shown: when part of a pane's output could not be shown because the window could not keep up, one notice tells you which panes it happened to, and the log records how much was lost in total.
+
+### Known limitations
+
+- macOS: if the Mac loses power at the exact moment Navide swaps in the other version, Navide may be missing from Applications. Your data is not affected; download Navide again from navide.dev.
 
 ## [0.2.54] — 2026-12-06
 
