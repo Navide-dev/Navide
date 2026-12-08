@@ -250,10 +250,14 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.55 task routing (previous pin b767341f…): the
 #: stage_define description lists a slot's optional category, model and
 #: effort. No other tool changed.
-#: Re-pinned for 0.2.55 task routing (previous pin bec0d061…): cli_open_agent
-#: takes `category` and its description says how the pick is made. No other
-#: tool changed.
-MAIN_TOOLS_LIST_SHA256 = "5a597fd42fda95f0f07b19df3f4054030e828904018ecb0fc50444e5b602b9f6"
+#: Re-pinned for 0.2.55 agent default key gate (previous pin bec0d061…): the
+#: cli_open_agent description says a pane opened with no account is refused
+#: on a pane-default key agents may not use. No other tool changed.
+#: Re-pinned for 0.2.55 task routing (previous pin fd0bc29f…): cli_open_agent
+#: takes `category` and its description says how the pick is made, and that a
+#: pane with no account and no pane default is gated on the live login. No
+#: other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "86492d44e5c03d773d664ede0908f160ae28816d7323a327ddd725b392ca6053"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -564,8 +568,9 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.55 account names (previous pin 4866f89a…).
 #: Re-pinned with MAIN for 0.2.55 agent key access (previous pin 726f0fd4…).
 #: Re-pinned with MAIN for 0.2.55 task routing (previous pin c297ed8c…).
-#: Re-pinned with MAIN for 0.2.55 task routing on cli_open_agent (previous pin f6413a80…).
-ACP_ON_TOOLS_LIST_SHA256 = "71488a984b53a5ad6d84f83b0aba18cea9cac06474da4e2841f55a4b69f3ae17"
+#: Re-pinned with MAIN for 0.2.55 agent default key gate (previous pin f6413a80…).
+#: Re-pinned with MAIN for 0.2.55 task routing on cli_open_agent (previous pin 20e7816d…).
+ACP_ON_TOOLS_LIST_SHA256 = "0fd4aa26ccd94bad04305ecbb36735d53c1b473f3b7fcb724d4942c70271efb5"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

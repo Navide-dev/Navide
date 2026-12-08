@@ -1309,12 +1309,13 @@ async def _open_agent_by_category(category: str, caller: Any, **args: Any) -> di
     caller_pane = caller.pane_id if caller.kind == "pane" else ""
     caller_entry = agent_messaging.get(caller_pane) if caller_pane else None
 
-    async def inherited(agent: str) -> str:
-        # A pick with no account opens on the caller's ("inherit"): check that one.
+    async def inherited(agent: str) -> str | dict[str, Any]:
+        # A pick with no account opens on the caller's ("inherit"): check that
+        # one, and a pick the spawn would refuse is not usable.
         chosen = await asyncio.to_thread(
             open_agent_account.resolve, agent, "", caller_pane, caller_entry.agent_key if caller_entry else "",
         )
-        return getattr(chosen, "pin", "") or ""
+        return chosen if isinstance(chosen, dict) else chosen.pin
 
     resolved = await cli_routing.resolve_for_workspace(category, workspace, command, inherited=inherited)
     if not resolved["ok"]:
@@ -1505,7 +1506,12 @@ async def cli_open_agent(
     agents to use it (allowAgents true; otherwise "unsupported", and the
     error says where the user turns it on), and only for a CLI whose key can
     reach one pane ("unsupported" otherwise); the new pane alone runs on that
-    key. This never switches the live login and
+    key. A pane opened without an account starts on the key the user chose
+    for new panes, when there is one: refused ("agents-not-allowed") unless
+    that key allows agents too. With no account named and no key chosen for
+    new panes, it starts on the live login; when that is an API key agents
+    may not use, it is refused the same way ("agents-not-allowed"). This
+    never switches the live login and
     never moves another pane. When you passed `account`, or the pane opened
     on an account other than the live login, the answer carries `account`:
     {mode, profile_id, runs_on: "account-dir"|"live"|"api-key", fixed}, for a CLI

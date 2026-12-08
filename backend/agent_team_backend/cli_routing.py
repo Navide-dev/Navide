@@ -283,6 +283,13 @@ def make_probe(
 
         if is_api_key(profile) and not agents_may_use(profile):
             return "agents-not-allowed"
+        if account in _LIVE_ACCOUNT_WORDS:
+            # A pane opened without an account starts on the key the user
+            # chose for new panes, when there is one.
+            chosen = str((doc.get("paneDefaults") or {}).get(agent) or "")
+            pane_default = next((p for p in doc.get("profiles") or [] if p.get("id") == chosen), None)
+            if is_api_key(pane_default) and not agents_may_use(pane_default):
+                return "agents-not-allowed"
         if agent in supported_agents:
             state = await asyncio.to_thread(login_state, agent, slot, profile)
             if state != "ok":
@@ -402,20 +409,24 @@ def save_project(workspace_path: str, raw: Any) -> dict[str, Any]:
 
 async def resolve_for_workspace(
     category: str, workspace_path: str = "", command: Mapping[str, Any] | None = None,
-    *, inherited: Callable[[str], Awaitable[str]] | None = None,
+    *, inherited: Callable[[str], Awaitable[str | Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """``resolve`` over the stored tables and the running app's state.
 
     ``inherited(agent)`` names the account a pick with no account of its own
     will actually open on (the caller's, for cli_open_agent; "" = the live
-    one), so that is the account checked."""
+    one), so that is the account checked; a refusal (``{error_code, ...}``)
+    in its place makes that pick unusable for that reason."""
     probe = app_probe()
     if inherited is not None:
         live_probe = probe
 
         async def probe(agent: str, account: str) -> str | None:
             if account in ("", "inherit"):
-                account = await inherited(agent)
+                chosen = await inherited(agent)
+                if isinstance(chosen, Mapping):
+                    return str(chosen.get("error_code") or "refused")
+                account = chosen
             return await live_probe(agent, account)
 
     global_table = await asyncio.to_thread(read_global)

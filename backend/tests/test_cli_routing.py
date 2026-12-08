@@ -304,3 +304,19 @@ def test_resolve_for_workspace_checks_the_inherited_account_of_a_pick_without_on
     # though the live login might have had some.
     assert probed == [("claude", "acc-parent"), ("claude", "named")]
     assert result["rank"] == 2 and result["skipped"][0]["reason"] == "no-quota"
+
+
+def test_a_pick_the_inherited_account_would_refuse_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    table = {"categories": [{"name": "Code", "picks": [{"cli": "codex"}, {"cli": "claude", "account": "named"}]}]}
+
+    async def probe(agent: str, account: str) -> str | None:
+        return None
+
+    async def inherited(agent: str) -> Any:
+        return {"ok": False, "error_code": "agents-not-allowed", "error": "x"}
+
+    monkeypatch.setattr(cr, "read_global", lambda: table)
+    monkeypatch.setattr(cr, "read_project", lambda _ws: {"categories": []})
+    monkeypatch.setattr(cr, "app_probe", lambda: probe)
+    result = _run(cr.resolve_for_workspace("Code", "/ws", inherited=inherited))
+    assert result["rank"] == 2 and result["skipped"][0]["reason"] == "agents-not-allowed"
