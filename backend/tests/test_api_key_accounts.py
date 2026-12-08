@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -1283,8 +1284,8 @@ def test_supported_clis_are_the_ones_that_declare_a_delivery() -> None:
 
 def test_delivery_view_says_where_a_key_works(monkeypatch: pytest.MonkeyPatch) -> None:
     view = ak.delivery_view()
-    assert view["claude"] == {"method": "helper", "available": True, "readableByOtherPrograms": False}
-    assert view["codex"] == {"method": "config-file", "available": True, "readableByOtherPrograms": False}
+    assert view["claude"] == {"method": "helper", "available": True, "readableByOtherPrograms": False, "perPane": True}
+    assert view["codex"] == {"method": "config-file", "available": True, "readableByOtherPrograms": False, "perPane": True}
 
     monkeypatch.setattr(ak.osplat, "impl_name", "_windows")
     assert ak.delivery_view()["claude"]["available"] is False
@@ -1390,9 +1391,19 @@ def test_new_panes_of_an_env_cli_can_start_on_a_key(
     assert ak.pane_env(env_vendor, ws_handlers._profile_pin_for_spawn(env_vendor, "")) == {"XAI_API_KEY": XAI_KEY}
 
 
-def test_new_codex_panes_still_cannot_pick_an_account_here(store: CliProfilesStore, vault: CredentialVault) -> None:
+def test_new_codex_panes_can_start_on_a_key_but_not_on_a_login(
+    store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nothing(*_: object, **__: object) -> None:
+        return None
+
+    monkeypatch.setattr(ws_handlers, "_broadcast_profiles_changed", nothing)
     key = ak.create("codex", "a", OPENAI_KEY)["id"]
-    assert _set_pane_default("codex", key)[0]["error"]["code"] == "BAD_REQUEST"
+    login = store.create(agent_key="codex", name="Work")["id"]
+    assert _set_pane_default("codex", login)[0]["error"]["code"] == "BAD_REQUEST"
+    assert _set_pane_default("codex", key)[0]["payload"]["ok"] is True
+    assert store.get_pane_default("codex") == key
+    assert store.list()["defaults"].get("codex") is None
 
 
 def test_the_accounts_list_says_how_each_cli_takes_its_key(
@@ -1402,3 +1413,128 @@ def test_the_accounts_list_says_how_each_cli_takes_its_key(
     session = FakeSession()
     asyncio.run(ws_handlers.cli_profiles_list(session, "m1", "cli_profiles.list", {}))
     assert session.sent[0]["payload"]["api_key_agents"] == ak.delivery_view()
+
+
+# ── A Codex pane on its own API key (F2) ─────────────────────────────────────
+
+
+@pytest.fixture
+def codex_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from agent_team_backend.cli_vendors.codex import CodexHomeManager
+
+    real = tmp_path / "home" / ".codex"
+    real.mkdir(parents=True)
+    (real / "auth.json").write_text(_login_auth("shared-login"), encoding="utf-8")
+    manager = CodexHomeManager(real_home=real, panes_root=tmp_path / "panes", managed_skills_root=tmp_path / "skills")
+    monkeypatch.setattr(app, "codex_home_manager", manager)
+    return manager
+
+
+def test_one_codex_pane_runs_on_a_key_and_the_other_on_the_login(
+    store: CliProfilesStore, vault: CredentialVault, codex_homes: Any
+) -> None:
+    key = ak.create("codex", "a", OPENAI_KEY)["id"]
+    pane_a, pane_b = codex_homes.prepare("pane-a"), codex_homes.prepare("pane-b")
+
+    ak.apply_pane_key("codex", pane_a, ak.pane_key_for_spawn("codex", key, pane_a, resuming=False))
+    ak.apply_pane_key("codex", pane_b, ak.pane_key_for_spawn("codex", "", pane_b, resuming=False))
+
+    auth_a = pane_a / "auth.json"
+    assert not auth_a.is_symlink()
+    assert json.loads(auth_a.read_text(encoding="utf-8")) == {"auth_mode": "apikey", "OPENAI_API_KEY": OPENAI_KEY}
+    if sys.platform != "win32":
+        assert auth_a.stat().st_mode & 0o077 == 0
+    assert ak.pane_key_profile(pane_a) == key
+    assert OPENAI_KEY not in (pane_a / ak.API_KEY_PANE_MARKER).read_text(encoding="utf-8")
+    assert (pane_b / "auth.json").is_symlink()
+    assert "shared-login" in (pane_b / "auth.json").read_text(encoding="utf-8")
+    assert "shared-login" in (codex_homes.real_home / "auth.json").read_text(encoding="utf-8")
+    assert store.list()["defaults"].get("codex") is None
+
+
+def test_a_codex_key_goes_back_to_the_login_when_the_pane_leaves_it(
+    store: CliProfilesStore, vault: CredentialVault, codex_homes: Any
+) -> None:
+    key = ak.create("codex", "a", OPENAI_KEY)["id"]
+    pane = codex_homes.prepare("pane-a")
+    ak.apply_pane_key("codex", pane, key)
+
+    ak.apply_pane_key("codex", pane, "")
+    codex_homes.relink_shared(pane)
+
+    assert (pane / "auth.json").is_symlink()
+    assert not (pane / ak.API_KEY_PANE_MARKER).exists()
+
+
+def test_which_key_a_codex_pane_spawns_on(
+    store: CliProfilesStore, vault: CredentialVault, codex_homes: Any
+) -> None:
+    key = ak.create("codex", "a", OPENAI_KEY)["id"]
+    login = store.create(agent_key="codex", name="Work")["id"]
+    pane = codex_homes.prepare("pane-a")
+
+    assert ak.pane_key_for_spawn("codex", key, pane, resuming=False) == key
+    assert ak.pane_key_for_spawn("codex", login, pane, resuming=False) == ""
+    # A resumed pane keeps what its own home holds, whatever pin it carries.
+    assert ak.pane_key_for_spawn("codex", key, pane, resuming=True) == ""
+    ak.apply_pane_key("codex", pane, key)
+    assert ak.pane_key_for_spawn("codex", login, pane, resuming=True) == key
+    # The live account reaches a new pane through the shared login.
+    store.set_default("codex", key)
+    assert ak.pane_key_for_spawn("codex", key, codex_homes.prepare("pane-b"), resuming=False) == ""
+    assert ak.pane_key_for_spawn("claude", key, pane, resuming=False) == ""
+
+
+def test_a_codex_pane_key_is_never_taken_for_the_shared_login(
+    store: CliProfilesStore, vault: CredentialVault, codex_homes: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_team_backend import convenience_wiring
+
+    monkeypatch.setattr(convenience_wiring, "gate", lambda: None)
+    key = ak.create("codex", "a", OPENAI_KEY)["id"]
+    pane = codex_homes.prepare("pane-a")
+    ak.apply_pane_key("codex", pane, key)
+    (codex_homes.real_home / "auth.json").unlink()
+
+    assert codex_homes.promote_stranded_auth() is False
+    assert not (codex_homes.real_home / "auth.json").exists()
+
+
+def test_reclaiming_a_codex_pane_home_takes_its_key(
+    store: CliProfilesStore, vault: CredentialVault, codex_homes: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trashed: list[str] = []
+    monkeypatch.setattr(ak.osplat, "move_to_trash", lambda path: trashed.append(path))
+    key = ak.create("codex", "a", OPENAI_KEY)["id"]
+    pane = codex_homes.prepare("01234567-89ab-cdef-0123-456789abcdef")
+    ak.apply_pane_key("codex", pane, key)
+
+    assert codex_homes.reclaim(pane.name) is True
+    assert trashed == [str(pane)]
+    assert not (pane / "auth.json").exists() or (pane / "auth.json").is_symlink()
+
+
+def test_deleting_a_codex_key_takes_it_out_of_every_pane(
+    store: CliProfilesStore, vault: CredentialVault, codex_homes: Any
+) -> None:
+    key = ak.create("codex", "a", OPENAI_KEY)["id"]
+    other = ak.create("codex", "b", OPENAI_KEY[:-4] + "ZZZZ")["id"]
+    pane_a, pane_b = codex_homes.prepare("pane-a"), codex_homes.prepare("pane-b")
+    ak.apply_pane_key("codex", pane_a, key)
+    ak.apply_pane_key("codex", pane_b, other)
+
+    ak.delete(key)
+
+    assert not (pane_a / "auth.json").exists()
+    assert not (pane_a / ak.API_KEY_PANE_MARKER).exists()
+    assert ak.pane_key_profile(pane_b) == other
+
+
+def test_a_codex_key_a_pane_runs_on_cannot_be_deleted(
+    store: CliProfilesStore, vault: CredentialVault, codex_homes: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = ak.create("codex", "a", OPENAI_KEY)["id"]
+    monkeypatch.setattr(ws_handlers, "_running_api_key_terminals", lambda profile_id: ["t1"] if profile_id == key else [])
+    with pytest.raises(ak.ApiKeyError) as err:
+        ak.delete(key)
+    assert err.value.code == "account-in-use"
