@@ -2078,7 +2078,19 @@ class ServerLink:
             await asyncio.sleep(ROSTER_DEBOUNCE_S)
 
     async def _report_roster(self) -> None:
-        current = {entry.pane_id: _session_payload(entry) for entry in agent_messaging.list_panes()}
+        # Only panes with a CLI behind them. A restore placeholder or a
+        # reclaimed card stays in the local registry (addressing, queued
+        # delivery and open_target all read it there), but nothing on another
+        # machine can use it: a remote send is delivered by device and resolved
+        # here, and open_target never crosses devices. Publishing them sent a
+        # window's every restorable pane — 555 of 604 on one machine — past the
+        # server's 500-row sync cap and into every peer's 500-pane cache. The
+        # network view lists them from the registry instead (network_snapshot).
+        current = {
+            entry.pane_id: _session_payload(entry)
+            for entry in agent_messaging.list_panes()
+            if entry.realized
+        }
         if not self._synced:
             await self._sync(current)
             return
@@ -3140,6 +3152,27 @@ class ServerLink:
                     **_panel_window(raw, panels_here.get(pane_id) if device_id == local else None),
                 }
             )
+        # This machine's unopened panes are not published (_report_roster),
+        # so the directory has no row for them; the registry is where they are.
+        if local:
+            listed = {pane["paneId"] for pane in devices[local]["panes"]}
+            for unopened in registry:
+                if unopened.realized or unopened.pane_id in listed:
+                    continue
+                devices[local]["panes"].append(
+                    {
+                        "sessionId": "",
+                        "paneId": unopened.pane_id,
+                        "agentKey": unopened.agent_key,
+                        "title": unopened.name,
+                        "workspace": unopened.workspace_label,
+                        "workspacePath": workspace_digest(unopened.workspace_path),
+                        "status": STATUS_NOT_OPENED,
+                        "hostOnline": self.state() == STATE_CONNECTED,
+                        "startedAt": "",
+                        **_panel_window({}, unopened),
+                    }
+                )
         for row in devices.values():
             row["paneCount"] = len(row["panes"])
             # The newest thing the directory says about this machine. The server

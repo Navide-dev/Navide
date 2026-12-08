@@ -524,12 +524,10 @@ def test_network_snapshot_carries_the_trust_state_in_the_same_read() -> None:
 
 
 def test_network_snapshot_calls_this_devices_unopened_panes_what_they_are() -> None:
-    """A restored-but-never-opened pane is published as "disconnected" — the
-    closest of the contract's four words — but this machine does not have to
-    read that compromise back. It holds the realized flag itself, and the
-    sidebar already calls the state "not opened", so the network view says the
-    same thing. Showing it as running is what started this: the window reports
-    every pane it cannot inject into as busy, placeholders included.
+    """A restored-but-never-opened pane is not published at all, so the
+    directory has no row for it — but this machine still lists it, from its own
+    registry, as "not-opened": the word the sidebar uses. It must not vanish
+    from the view of the machine it is on, and must not read as running.
     """
     agent_messaging._reset_for_test()
     agent_messaging.register("p1", "scan", "/tmp/proj", agent_key="claude", realized=False)
@@ -537,11 +535,6 @@ def test_network_snapshot_calls_this_devices_unopened_panes_what_they_are() -> N
     try:
         link = _link_with(
             [
-                {
-                    "sessionId": "s1", "deviceId": "dev-1", "paneId": "p1",
-                    "agentKey": "claude", "title": "scan", "workspace": "proj",
-                    "status": "disconnected", "hostOnline": True,
-                },
                 {
                     "sessionId": "s2", "deviceId": "dev-1", "paneId": "p2",
                     "agentKey": "codex", "title": "docs", "workspace": "proj",
@@ -559,7 +552,30 @@ def test_network_snapshot_calls_this_devices_unopened_panes_what_they_are() -> N
         local, other = link.network_snapshot()["devices"]
         by_title = {p["title"]: p["status"] for p in local["panes"]}
         assert by_title == {"scan": "not-opened", "docs": "waiting"}
+        assert local["paneCount"] == 2
         assert other["panes"][0]["status"] == "disconnected"
+    finally:
+        agent_messaging._reset_for_test()
+
+
+def test_network_snapshot_lists_an_unopened_pane_once_when_an_old_row_lingers() -> None:
+    """A row an older build published for a placeholder can still be in the
+    directory until the next sync drops it; the pane is listed once, as
+    not-opened, not twice."""
+    agent_messaging._reset_for_test()
+    agent_messaging.register("p1", "scan", "/tmp/proj", agent_key="claude", realized=False)
+    try:
+        link = _link_with(
+            [
+                {
+                    "sessionId": "s1", "deviceId": "dev-1", "paneId": "p1",
+                    "agentKey": "claude", "title": "scan", "workspace": "proj",
+                    "status": "disconnected", "hostOnline": True,
+                },
+            ]
+        )
+        local = link.network_snapshot()["devices"][0]
+        assert [(p["paneId"], p["status"]) for p in local["panes"]] == [("p1", "not-opened")]
     finally:
         agent_messaging._reset_for_test()
 

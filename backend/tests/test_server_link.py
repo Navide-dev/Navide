@@ -784,15 +784,17 @@ async def test_a_roster_larger_than_the_server_sync_cap_still_publishes_every_pa
         await link.stop()
 
 
-async def test_a_restore_placeholder_is_published_as_disconnected_not_running():
+async def test_a_restore_placeholder_is_not_published_until_it_is_opened():
     """A pane the window has restored but not opened has no CLI behind it.
 
-    The window mirrors it anyway so it stays addressable, and reports it busy —
-    that flag answers "would a message sent now wait", and for a placeholder it
-    would. Publishing that as "running" told the network view eight unopened
-    panes were working agents, which is what this test exists to stop.
+    The window mirrors it anyway so it stays addressable here, but no other
+    machine can use it: a remote send is delivered by device and resolved
+    locally, and open_target never crosses devices. Publishing every
+    restorable pane put one machine at 555 placeholders of 604 rows, past the
+    server's sync cap and into every peer's 500-pane cache.
     """
     agent_messaging.register("p1", "reviewer", "/tmp/proj-a", agent_key="claude", realized=False)
+    agent_messaging.register("p2", "builder", "/tmp/proj-a", agent_key="codex")
     agent_messaging.set_busy("p1", True)
     server = FakeServer()
     link = make_link(server)
@@ -800,17 +802,42 @@ async def test_a_restore_placeholder_is_published_as_disconnected_not_running():
     try:
         await _until(lambda: bool(server.opened and server.opened[0].syncs), timeout=CONNECT_TIMEOUT_S)
         conn = server.opened[0]
-        published = {s["paneId"]: s for s in conn.syncs[0]["sessions"]}
-        assert published["p1"]["status"] == "disconnected"
+        assert [s["paneId"] for s in conn.syncs[0]["sessions"]] == ["p2"]
 
-        # Opening it is a re-register: the same busy flag now means a working
-        # agent, and the status follows.
+        # Opening it is a re-register: now it has a CLI and is published.
         agent_messaging.register("p1", "reviewer", "/tmp/proj-a", agent_key="claude")
         agent_messaging.set_busy("p1", True)
         link.notify_roster_changed()
         await _until(
             lambda: any(u["paneId"] == "p1" and u["status"] == "running" for u in conn.upserts)
         )
+
+        # Reclaiming it turns it back into a card: it leaves the server.
+        agent_messaging.register("p1", "reviewer", "/tmp/proj-a", agent_key="claude", realized=False)
+        link.notify_roster_changed()
+        await _until(lambda: bool(conn.removes))
+        assert len(conn.removes) == 1
+    finally:
+        await link.stop()
+
+
+async def test_an_unpublished_placeholder_is_still_addressable_on_this_machine():
+    """Only the upload changed. The registry keeps the placeholder, so a local
+    cli_send by name still resolves it (and parks the message), and the
+    @-mention list, which reads the same registry, still offers it."""
+    agent_messaging.register("p1", "reviewer", "/tmp/proj-a", agent_key="claude", realized=False)
+    agent_messaging.register("p2", "builder", "/tmp/proj-a", agent_key="codex")
+    server = FakeServer()
+    link = make_link(server)
+    await link.start()
+    try:
+        await _until(lambda: bool(server.opened and server.opened[0].syncs), timeout=CONNECT_TIMEOUT_S)
+        assert "p1" not in {s["paneId"] for s in server.opened[0].syncs[0]["sessions"]}
+        resolved = agent_messaging.resolve("p2", "reviewer")
+        assert resolved.error is None
+        assert resolved.pane is not None and resolved.pane.pane_id == "p1"
+        assert resolved.pane.realized is False
+        assert "p1" in {e.pane_id for e in agent_messaging.list_panes()}
     finally:
         await link.stop()
 
@@ -866,10 +893,9 @@ async def test_a_window_that_reports_no_badge_word_falls_back_to_the_busy_flag()
         await link.stop()
 
 
-async def test_a_placeholder_stays_disconnected_whatever_word_arrives():
-    """The two local overrides win over the reported word, and must: a window
-    can still be reporting the badge of the pane it had before a cold restore,
-    and `offline` is something only this side knows."""
+async def test_a_placeholder_stays_unpublished_whatever_word_arrives():
+    """A window can still be reporting the badge of the pane it had before a
+    cold restore; that word does not make the placeholder a running pane."""
     agent_messaging.register("p1", "reviewer", "/tmp/proj-a", agent_key="claude", realized=False)
     agent_messaging.set_busy("p1", True, "running")
     server = FakeServer()
@@ -877,8 +903,7 @@ async def test_a_placeholder_stays_disconnected_whatever_word_arrives():
     await link.start()
     try:
         await _until(lambda: bool(server.opened and server.opened[0].syncs), timeout=CONNECT_TIMEOUT_S)
-        published = {s["paneId"]: s for s in server.opened[0].syncs[0]["sessions"]}
-        assert published["p1"]["status"] == "disconnected"
+        assert server.opened[0].syncs[0]["sessions"] == []
     finally:
         await link.stop()
 
