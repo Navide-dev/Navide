@@ -112,11 +112,20 @@ function failureText(code: VersionInstallFailure, workspace?: string): string {
   return t(`updater.versions.failure.${code}`)
 }
 
-/** The last switch that did not finish: whether it was a reattach, and whether data is still aside. */
-function lastFailureText(record: SwitchFailureRecord): string {
-  if (record.kind === 'reattach') return t('updater.versions.last-failure-reattach')
-  if (record.dataAside) return t('updater.versions.last-failure-aside', { version: record.version })
-  return `${t('updater.versions.last-failure', { version: record.version })} ${failureText(record.failure)}`
+/**
+ * The last switch that did not finish: whether it was a reattach, and whether
+ * data is still aside. One sentence per line, so no language has to join two.
+ */
+function lastFailureLines(record: SwitchFailureRecord): string[] {
+  if (record.kind === 'reattach') return [t('updater.versions.last-failure-reattach')]
+  if (record.dataAside) return [t('updater.versions.last-failure-aside', { version: record.version })]
+  return [t('updater.versions.last-failure', { version: record.version }), failureText(record.failure)]
+}
+
+/** A red one-click version already says to sign in again; don't list it twice. */
+function dialogImpacts(release: CatalogRelease): ImpactCode[] {
+  const codes = listedImpacts(release)
+  return release.grade === 'red' && !isManual(release) ? codes.filter((code) => code !== 'relogin-claude') : codes
 }
 
 function publishedOn(release: CatalogRelease): string {
@@ -246,7 +255,7 @@ onUnmounted(() => {
 <template>
   <SettingsSection :label="t('updater.versions.title')" data-settings-section="updates-versions" data-testid="install-version">
     <SettingsNotice v-if="lastFailure" tone="warning" data-testid="iv-last-failure">
-      <p>{{ lastFailureText(lastFailure) }}</p>
+      <p v-for="line in lastFailureLines(lastFailure)" :key="line">{{ line }}</p>
     </SettingsNotice>
     <SettingsNotice v-if="reattach?.available" tone="info" data-testid="iv-reattach">
       <p>{{ t('updater.versions.reattach.prompt', { version: reattach.separatedVersion ?? '' }) }}</p>
@@ -262,7 +271,7 @@ onUnmounted(() => {
     <SettingsCard>
       <div class="s-fullrow">
         <!-- Install progress and its outcome. -->
-        <div v-if="progress" class="iv-status" data-testid="iv-status" aria-live="polite">
+        <div v-if="progress" class="iv-status iv-inset" data-testid="iv-status" aria-live="polite">
           <template v-if="progress.phase === 'failed'">
             <p class="iv-err" role="alert" data-testid="iv-failure">{{ failureText(failure ?? 'install-failed', blockedWorkspace) }}</p>
             <p class="iv-hint">{{ t('updater.versions.still-usable') }}</p>
@@ -314,13 +323,13 @@ onUnmounted(() => {
           </ol>
         </div>
 
-        <p v-if="loading && !listing" class="iv-hint">{{ t('updater.versions.loading') }}</p>
-        <div v-else-if="listing && !listing.catalog" class="iv-row-g">
+        <p v-if="loading && !listing" class="iv-hint iv-inset">{{ t('updater.versions.loading') }}</p>
+        <div v-else-if="listing && !listing.catalog" class="iv-row-g iv-inset">
           <p class="iv-err" data-testid="iv-list-error">{{ t('updater.versions.list-failed') }}</p>
           <button type="button" class="nv-btn nv-btn--sm" data-testid="iv-retry" @click="load(true)">{{ t('updater.versions.retry') }}</button>
         </div>
         <template v-else-if="listing?.catalog">
-          <p v-if="listing.source === 'cache'" class="iv-hint" data-testid="iv-cached">{{ t('updater.versions.cached') }}</p>
+          <p v-if="listing.source === 'cache'" class="iv-hint iv-inset" data-testid="iv-cached">{{ t('updater.versions.cached') }}</p>
           <table class="iv-table" data-testid="iv-table">
             <thead>
               <tr>
@@ -371,14 +380,14 @@ onUnmounted(() => {
           >{{ showAll ? t('updater.versions.show-recent', { count: RECENT_COUNT }) : t('updater.versions.show-all', { count: releases.length }) }}</button>
         </template>
       </div>
-      <div class="s-fullrow iv-foot">
+      <div class="s-fullrow iv-foot iv-inset">
         <div>
           <p class="iv-hint">{{ t('updater.versions.backup-note') }}</p>
           <p v-if="listing?.backupInSyncedFolder" class="iv-hint iv-warn" data-testid="iv-synced">{{ t('updater.versions.backup-synced') }}</p>
         </div>
         <button type="button" class="nv-btn nv-btn--sm" data-testid="iv-open-backups" @click="openBackupFolder">{{ t('updater.versions.open-backups') }}</button>
       </div>
-      <p v-if="backupError" class="s-fullrow iv-err" role="alert">{{ t('updater.versions.open-backups-failed') }}</p>
+      <p v-if="backupError" class="s-fullrow iv-err iv-inset" role="alert">{{ t('updater.versions.open-backups-failed') }}</p>
     </SettingsCard>
 
     <div v-if="pending" class="iv-backdrop" @click.self="cancelAsk">
@@ -411,7 +420,7 @@ onUnmounted(() => {
             <li>{{ t('updater.versions.dialog.red-reattach', { version: pending.version }) }}</li>
           </template>
           <li v-else>{{ t('updater.versions.dialog.backup') }}</li>
-          <li v-for="code in listedImpacts(pending)" :key="code" data-testid="iv-dialog-impact">{{ t(`updater.versions.dialog.impact.${code}`) }}</li>
+          <li v-for="code in dialogImpacts(pending)" :key="code" data-testid="iv-dialog-impact">{{ t(`updater.versions.dialog.impact.${code}`) }}</li>
           <li data-testid="iv-dialog-restart">{{ t('updater.versions.dialog.restart') }}</li>
           <li>{{ t('updater.versions.dialog.panes') }}</li>
           <li>{{ t('updater.versions.dialog.no-auto-update') }}</li>
@@ -477,6 +486,8 @@ onUnmounted(() => {
 .iv-none .iv-mark { border: 1px solid var(--border-default); border-radius: 50%; box-sizing: border-box; }
 .iv-none .iv-summary { color: var(--text-secondary); }
 .iv-more { margin-top: 6px; }
+/* Lines in the card line up with the table's cells (6px each side). */
+.iv-inset { padding-inline: 6px; }
 .iv-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .iv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .iv-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg-base) 55%, transparent); }

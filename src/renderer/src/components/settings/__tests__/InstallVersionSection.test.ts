@@ -235,6 +235,28 @@ describe('Install another version', () => {
     expect(w.get('[data-testid="iv-status"]').text()).toContain('Cancelled. Nothing was changed.')
   })
 
+  it('says "sign in again" once for a red one-click version that needs it', async () => {
+    const { bridge } = makeBridge()
+    const base = await bridge.list()
+    const releases = base.catalog!.releases.map((r) => (r.version === '0.2.13' ? { ...r, impacts: [...r.impacts, 'relogin-claude' as const] } : r))
+    const w = await mountSection({ ...bridge, list: vi.fn(async () => ({ ...base, catalog: { ...base.catalog!, releases } })) })
+    await w.get('[data-testid="iv-install-0.2.13"]').trigger('click')
+    expect(w.findAll('[data-testid="iv-dialog"] li').filter((li) => /sign in/i.test(li.text()))).toHaveLength(1)
+    expect(w.findAll('[data-testid="iv-dialog-impact"]')).toHaveLength(0)
+  })
+
+  it('puts each sentence of the last failure on its own line', async () => {
+    const { bridge } = makeBridge({
+      getReattachState: vi.fn(async () => ({
+        available: false,
+        promptDismissed: false,
+        lastSwitchFailure: { version: '0.2.13', failure: 'checksum-mismatch' as const, at: '2026-12-08T01:00:00Z', kind: 'switch' as const, dataAside: false },
+      })),
+    })
+    const w = await mountSection(bridge)
+    expect(w.findAll('[data-testid="iv-last-failure"] p')).toHaveLength(2)
+  })
+
   it('tells a manual red version the truth: backup first, then it opens the current data', async () => {
     const { bridge } = makeBridge()
     const w = await mountSection(bridge)
