@@ -8,7 +8,9 @@
 //
 // Sources: GitHub Releases (`gh api`) for versions, dates, the prerelease flag
 // and asset sizes; each release's latest*.yml (`gh release download`) for
-// sha512. Grades and impacts come from scripts/release-catalog-boundaries.json.
+// sha512 (with the known-bad DMG entries corrected from
+// scripts/release-dmg-overrides.json). Grades and impacts come from
+// scripts/release-catalog-boundaries.json.
 // With --tag, versions newer than the tag are left out and the tag's release
 // is included while it is still a draft (release.yml builds the catalog
 // before publishing). The output is checked with the App's own parser
@@ -33,6 +35,7 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const BOUNDARIES_PATH = join(ROOT, 'scripts', 'release-catalog-boundaries.json')
+export const DMG_OVERRIDES_PATH = join(ROOT, 'scripts', 'release-dmg-overrides.json')
 const REPO = 'Navide-dev/Navide'
 const TAG_RE = /^v(\d+\.\d+\.\d+)$/
 const MANIFESTS = ['latest-mac.yml', 'latest.yml', 'latest-linux.yml']
@@ -76,6 +79,25 @@ export function parseLatestYml(text) {
 }
 
 /**
+ * v0.1.65-v0.1.75 shipped a latest-mac.yml whose DMG entry repeats the ZIP's
+ * sha512 and size; the DMG files themselves are fine. A DMG entry with the
+ * ZIP's sha512 is therefore a manifest error: its values come from
+ * scripts/release-dmg-overrides.json ({ version: { sha512, size } }, taken
+ * from the DMG after checking GitHub's own sha256 digest), and a version
+ * missing there is an error, never trusted as written.
+ */
+export function correctMacManifest(version, entries, overrides) {
+  const zip = entries.find((e) => e.url.endsWith(`-${version}-arm64.zip`))
+  const dmg = entries.find((e) => e.url.endsWith(`-${version}-arm64.dmg`))
+  if (!zip || !dmg || zip.sha512 !== dmg.sha512) return { entries }
+  const override = overrides[version]
+  if (!override) {
+    return { entries, error: `${dmg.url} repeats the zip's sha512 in latest-mac.yml and has no entry in release-dmg-overrides.json` }
+  }
+  return { entries: entries.map((e) => (e === dmg ? { url: dmg.url, sha512: override.sha512, size: override.size } : e)) }
+}
+
+/**
  * Grade and impacts of `version` under the boundary rules: the most severe
  * grade that applies, and the impacts of the rules at that grade plus the
  * rules that carry no grade. A red version runs on separate data, so the
@@ -106,7 +128,7 @@ export function installModeFor(platform, version, boundaries) {
  * releases: the GitHub API release objects. manifests: tag -> concatenated
  * latest*.yml entries. Returns { catalog, warnings }.
  */
-export function buildCatalog({ releases, manifests, boundaries, generatedAt, tag }) {
+export function buildCatalog({ releases, manifests, boundaries, generatedAt, tag, dmgOverrides = {} }) {
   const capVersion = tag ? TAG_RE.exec(tag)?.[1] : undefined
   if (tag && !capVersion) throw new Error(`not a release tag: ${tag}`)
   const warnings = []
@@ -116,7 +138,12 @@ export function buildCatalog({ releases, manifests, boundaries, generatedAt, tag
     if (!version) continue
     if (capVersion && compareCatalogVersions(version, capVersion) > 0) continue
     if (release.draft && release.tag_name !== tag) continue
-    const entries = manifests.get(release.tag_name) ?? []
+    const corrected = correctMacManifest(version, manifests.get(release.tag_name) ?? [], dmgOverrides)
+    if (corrected.error) {
+      warnings.push(`${release.tag_name}: ${corrected.error}`)
+      continue
+    }
+    const entries = corrected.entries
     const assetSizes = new Map(release.assets.map((a) => [a.name, a.size]))
     const assets = {}
     for (const [platform, suffixes] of Object.entries(PLATFORM_SUFFIX)) {
@@ -217,12 +244,13 @@ function main() {
   const args = parseArgs(process.argv.slice(2))
   if (!args.out) throw new Error('--out <file> is required')
   const boundaries = JSON.parse(readFileSync(args.boundaries ?? BOUNDARIES_PATH, 'utf8'))
+  const dmgOverrides = JSON.parse(readFileSync(args['dmg-overrides'] ?? DMG_OVERRIDES_PATH, 'utf8'))
   const releases = args['releases-json']
     ? JSON.parse(readFileSync(args['releases-json'], 'utf8'))
     : fetchReleases()
   const manifests = loadManifests(releases, args['manifests-dir'])
   const generatedAt = args['generated-at'] ?? new Date().toISOString()
-  const { catalog, warnings } = buildCatalog({ releases, manifests, boundaries, generatedAt, tag: args.tag })
+  const { catalog, warnings } = buildCatalog({ releases, manifests, boundaries, generatedAt, tag: args.tag, dmgOverrides })
 
   const parsed = parseReleaseCatalog(JSON.stringify(catalog))
   if (!parsed.ok) warnings.push(`the App's parser refuses the catalog: ${parsed.detail}`)

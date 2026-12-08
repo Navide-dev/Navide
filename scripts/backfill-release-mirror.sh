@@ -24,6 +24,10 @@
 set -Eeuo pipefail
 
 REPO="Navide-dev/Navide"
+# v0.1.65-v0.1.75's latest-mac.yml repeats the ZIP's sha512 and size on the
+# DMG entry; the DMG's real values are in this file (see
+# scripts/build-release-catalog.mjs, correctMacManifest).
+OVERRIDES="${RELEASE_DMG_OVERRIDES:-$(cd "$(dirname "$0")" && pwd)/release-dmg-overrides.json}"
 BUCKET="${MIRROR_BUCKET:-navide-releases}"
 SITE="https://dl.navide.dev/releases"
 from="v0.1.40"
@@ -103,15 +107,39 @@ for tag in "${tags[@]}"; do
   # Every installer the updater manifest names must match its sha512.
   manifest="${work}/files/latest-mac.yml"
   [ -f "${manifest}" ] || { echo "${tag}: latest-mac.yml missing; stopped" >&2; exit 1; }
+  expected="$(awk '/^  - url: /{u=$3} /^    sha512: /{if (u) print u, $2; u=""}' "${manifest}")"
+  zip_sha="$(awk '$1 ~ /-arm64\.zip$/ {print $2}' <<<"${expected}")"
+  dmg_name="$(awk '$1 ~ /-arm64\.dmg$/ {print $1}' <<<"${expected}")"
+  dmg_sha="$(awk '$1 ~ /-arm64\.dmg$/ {print $2}' <<<"${expected}")"
+  dmg_size=""
+  if [ -n "${dmg_sha}" ] && [ "${dmg_sha}" = "${zip_sha}" ]; then
+    # A DMG entry repeating the ZIP is a manifest error: take the DMG's
+    # values from the overrides, or stop.
+    dmg_sha="$(jq -r --arg v "${tag#v}" '.[$v].sha512 // empty' "${OVERRIDES}")"
+    dmg_size="$(jq -r --arg v "${tag#v}" '.[$v].size // empty' "${OVERRIDES}")"
+    if [ -z "${dmg_sha}" ] || [ -z "${dmg_size}" ]; then
+      echo "${tag}: ${dmg_name} repeats the zip's sha512 in latest-mac.yml and has no entry in release-dmg-overrides.json; stopped" >&2
+      exit 1
+    fi
+    echo "  ${tag}: ${dmg_name} checked against release-dmg-overrides.json"
+  fi
   verified=0
   while read -r url sha; do
+    [ -n "${url}" ] || continue
+    if [ "${url}" = "${dmg_name}" ]; then
+      sha="${dmg_sha}"
+      if [ -n "${dmg_size}" ] && [ "$(wc -c < "${work}/files/${url}" | tr -d ' ')" != "${dmg_size}" ]; then
+        echo "${tag}: ${url} does not match its size in release-dmg-overrides.json; stopped" >&2
+        exit 1
+      fi
+    fi
     actual="$(openssl dgst -sha512 -binary "${work}/files/${url}" | base64 | tr -d '\n')"
     if [ "${actual}" != "${sha}" ]; then
-      echo "${tag}: ${url} does not match its sha512 in latest-mac.yml; stopped" >&2
+      echo "${tag}: ${url} does not match its expected sha512; stopped" >&2
       exit 1
     fi
     verified=$((verified + 1))
-  done < <(awk '/^  - url: /{u=$3} /^    sha512: /{if (u) print u, $2; u=""}' "${manifest}")
+  done <<<"${expected}"
   # A manifest this cannot read would otherwise verify nothing and pass.
   if [ "${verified}" -eq 0 ]; then
     echo "${tag}: no installer in latest-mac.yml could be verified; stopped" >&2

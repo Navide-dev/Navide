@@ -19,7 +19,15 @@ export interface LatestYmlEntry {
   size: number
 }
 
+export type DmgOverrides = Record<string, { sha512: string; size: number }>
+
 export declare const BOUNDARIES_PATH: string
+export declare const DMG_OVERRIDES_PATH: string
+export declare function correctMacManifest(
+  version: string,
+  entries: LatestYmlEntry[],
+  overrides: DmgOverrides,
+): { entries: LatestYmlEntry[]; error?: string }
 export declare function parseLatestYml(text: string): LatestYmlEntry[]
 export declare function gradeFor(version: string, boundaries: CatalogBoundaries): { grade: CatalogGrade; impacts: ImpactCode[] }
 export declare function installModeFor(platform: CatalogPlatform, version: string, boundaries: CatalogBoundaries): CatalogInstallMode
@@ -29,4 +37,5 @@ export declare function buildCatalog(input: {
   boundaries: CatalogBoundaries
   generatedAt: string
   tag?: string
+  dmgOverrides?: DmgOverrides
 }): { catalog: ReleaseCatalog; warnings: string[] }

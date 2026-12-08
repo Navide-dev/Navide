@@ -67,7 +67,11 @@ const sha512 = (text: string): string => createHash('sha512').update(text).diges
  * into a local site folder (honouring --exclude/--include in order) and logs
  * each call, `curl` serves that folder. openssl and shasum are the real ones.
  */
-function execute(files: Record<string, string>, alreadyServed: string[] = []) {
+function execute(
+  files: Record<string, string>,
+  alreadyServed: string[] = [],
+  overrides: Record<string, { sha512: string; size: number }> = {},
+) {
   const root = mkdtempSync(join(tmpdir(), 'navide-backfill-exec-'))
   roots.push(root)
   const log = join(root, 'calls.log')
@@ -113,22 +117,25 @@ case " $* " in *" -o "*) while [ "$#" -gt 0 ]; do [ "$1" = -o ] && out="$2"; shi
 exit 0
 `)
   for (const tool of ['gh', 'aws', 'curl']) chmodSync(join(root, tool), 0o755)
+  writeFileSync(join(root, 'overrides.json'), JSON.stringify(overrides))
   const result = spawnSync('bash', [script, '--from', 'v0.2.1', '--to', 'v0.2.1', '--execute'], {
     cwd: root,
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${root}:${process.env.PATH}`, TMPDIR: root },
+    env: { ...process.env, PATH: `${root}:${process.env.PATH}`, TMPDIR: root, RELEASE_DMG_OVERRIDES: join(root, 'overrides.json') },
   })
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
   return { status: result.status, stdout: result.stdout, stderr: result.stderr, aws: calls.filter((c) => c.startsWith('aws ')), site }
 }
 
-function release(manifestFiles = ['Navide-0.2.1-arm64.zip', 'Navide-0.2.1-arm64.dmg']) {
+function release(manifestFiles = ['Navide-0.2.1-arm64.zip', 'Navide-0.2.1-arm64.dmg'], dmgRepeatsZip = false) {
   const files: Record<string, string> = {
     'Navide-0.2.1-arm64.zip': 'zip-bytes',
     'Navide-0.2.1-arm64.dmg': 'dmg-bytes',
     'Navide-0.2.1-arm64.zip.blockmap': 'map',
   }
-  const entries = manifestFiles.map((name) => `  - url: ${name}\n    sha512: ${sha512(files[name])}\n    size: ${files[name].length}\n`)
+  // v0.1.65-v0.1.75: the DMG entry carries the ZIP's sha512 and size.
+  const source = (name: string): string => (dmgRepeatsZip && name.endsWith('.dmg') ? files['Navide-0.2.1-arm64.zip'] : files[name])
+  const entries = manifestFiles.map((name) => `  - url: ${name}\n    sha512: ${sha512(source(name))}\n    size: ${source(name).length}\n`)
   files['latest-mac.yml'] = `version: 0.2.1\nfiles:\n${entries.join('')}path: Navide-0.2.1-arm64.zip\n`
   return files
 }
@@ -167,12 +174,35 @@ describe.skipIf(isWindows())('backfill release mirror --execute', () => {
     expect(aws).toEqual([])
   })
 
+  it('checks a DMG the manifest got wrong against the overrides', () => {
+    const files = release(undefined, true)
+    const { status, stdout, aws } = execute(files, [], { '0.2.1': { sha512: sha512('dmg-bytes'), size: 9 } })
+    expect(status).toBe(0)
+    expect(stdout).toContain('Navide-0.2.1-arm64.dmg checked against release-dmg-overrides.json')
+    expect(stdout).toContain('v0.2.1: mirrored and verified')
+    expect(aws.at(-1)).toMatch(/SHA256SUMS$|SHA256SUMS /)
+  })
+
+  it('stops when the manifest got the DMG wrong and the overrides lack the version', () => {
+    const { status, stderr, aws } = execute(release(undefined, true))
+    expect(status).toBe(1)
+    expect(stderr).toContain("repeats the zip's sha512 in latest-mac.yml and has no entry in release-dmg-overrides.json")
+    expect(aws).toEqual([])
+  })
+
+  it('stops when the overrides disagree with the DMG', () => {
+    const { status, stderr, aws } = execute(release(undefined, true), [], { '0.2.1': { sha512: sha512('other'), size: 9 } })
+    expect(status).toBe(1)
+    expect(stderr).toContain('Navide-0.2.1-arm64.dmg does not match its expected sha512')
+    expect(aws).toEqual([])
+  })
+
   it('stops before uploading on a sha512 mismatch', () => {
     const files = release()
     files['Navide-0.2.1-arm64.dmg'] = 'tampered'
     const { status, stderr, aws } = execute(files)
     expect(status).toBe(1)
-    expect(stderr).toContain('does not match its sha512')
+    expect(stderr).toContain('does not match its expected sha512')
     expect(aws).toEqual([])
   })
 })

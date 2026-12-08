@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   BOUNDARIES_PATH,
+  DMG_OVERRIDES_PATH,
   buildCatalog,
+  correctMacManifest,
   gradeFor,
   installModeFor,
   parseLatestYml,
@@ -137,5 +139,62 @@ describe('buildCatalog', () => {
       'v0.2.2: Navide-0.2.2-x86_64.AppImage size differs between latest*.yml and GitHub, left out',
     ])
     expect(catalog.releases[0].assets['linux-deb']).toBeUndefined()
+  })
+})
+
+describe('DMG entries that repeat the ZIP in latest-mac.yml', () => {
+  // v0.1.65-v0.1.75 shipped such manifests; v0.1.45 stands in here because
+  // the catalog offers its DMG (manual install), so the corrected value shows.
+  const zip = { url: 'Navide-0.1.45-arm64.zip', sha512: sha('Z'), size: 100 }
+  const badDmg = { url: 'Navide-0.1.45-arm64.dmg', sha512: sha('Z'), size: 100 }
+  const githubRelease = release('v0.1.45', ['Navide-0.1.45-arm64.zip', 'Navide-0.1.45-arm64.dmg'], {
+    assets: [
+      { name: 'Navide-0.1.45-arm64.zip', size: 100 },
+      { name: 'Navide-0.1.45-arm64.dmg', size: 77 },
+    ],
+  })
+  const build = (dmgOverrides: Record<string, { sha512: string; size: number }>) =>
+    buildCatalog({
+      releases: [githubRelease],
+      manifests: new Map([['v0.1.45', [zip, badDmg]]]),
+      boundaries,
+      generatedAt: '2026-12-08T02:00:00Z',
+      dmgOverrides,
+    })
+
+  it('takes the DMG sha512 and size from the overrides', () => {
+    const { catalog, warnings } = build({ '0.1.45': { sha512: sha('D'), size: 77 } })
+    expect(warnings).toEqual([])
+    expect(catalog.releases[0].assets['mac-arm64']).toMatchObject({
+      fileName: 'Navide-0.1.45-arm64.dmg',
+      sha512: sha('D'),
+      size: 77,
+      install: 'manual',
+    })
+  })
+
+  it('refuses the version when the overrides do not cover it', () => {
+    const { catalog, warnings } = build({})
+    expect(warnings).toEqual([
+      "v0.1.45: Navide-0.1.45-arm64.dmg repeats the zip's sha512 in latest-mac.yml and has no entry in release-dmg-overrides.json",
+    ])
+    expect(catalog.releases).toEqual([])
+  })
+
+  it('leaves a correct manifest alone, overrides or not', () => {
+    const goodDmg = { ...badDmg, sha512: sha('G'), size: 77 }
+    const entries = [zip, goodDmg]
+    expect(correctMacManifest('0.1.45', entries, { '0.1.45': { sha512: sha('D'), size: 1 } })).toEqual({ entries })
+    expect(correctMacManifest('0.1.45', entries, {})).toEqual({ entries })
+  })
+
+  it('ships overrides for exactly v0.1.65-v0.1.75', () => {
+    const overrides = JSON.parse(readFileSync(DMG_OVERRIDES_PATH, 'utf8')) as Record<string, { sha512: string; size: number }>
+    expect(Object.keys(overrides)).toEqual(Array.from({ length: 11 }, (_, i) => `0.1.${65 + i}`))
+    for (const { sha512, size } of Object.values(overrides)) {
+      expect(sha512).toMatch(/^[A-Za-z0-9+/]{86}==$/)
+      expect(Number.isSafeInteger(size) && size > 0).toBe(true)
+    }
+    expect(overrides['0.1.75'].size).toBe(154672028)
   })
 })
