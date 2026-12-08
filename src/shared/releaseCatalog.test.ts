@@ -189,3 +189,11 @@ describe('install blockers and warnings', () => {
     expectTypeOf<CatalogListResult['backupInSyncedFolder']>().toEqualTypeOf<boolean | undefined>()
   })
 })
+
+describe('pending update', () => {
+  it('has its own failure for a downloaded update set to install on quit', () => {
+    expectTypeOf<'update-pending'>().toMatchTypeOf<VersionInstallFailure>()
+    const result: VersionInstallResult = { ok: false, failure: 'update-pending' }
+    expect(result.failure).toBe('update-pending')
+  })
+})

@@ -345,6 +345,11 @@ export type VersionInstallPhase =
 
 export type VersionInstallFailure =
   | 'busy'
+  /**
+   * A regular update is downloaded and set to install on quit; switching now
+   * would race it.
+   */
+  | 'update-pending'
   | 'unknown-version'
   | 'no-installer-for-platform'
   | 'not-acknowledged'
