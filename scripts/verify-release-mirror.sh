@@ -49,7 +49,9 @@ while IFS=$'\t' read -r name digest size; do
   else
     mirrored=$(printf '%s\n' "$sums" | awk -v n="$name" '$2 == n { print $1 }')
   fi
-  if [[ -z "$mirrored" ]]; then
+  if [[ -z "$mirrored" && "$name" == "release-catalog.json" ]]; then
+    bad "could not fetch release-catalog.json from the mirror"
+  elif [[ -z "$mirrored" ]]; then
     bad "$name  missing from mirror SHA256SUMS"
   elif [[ -z "$digest" ]]; then
     note "skip  $name  (GitHub reports no digest for this asset)"

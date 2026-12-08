@@ -89,6 +89,11 @@ describe('mirror workflow', () => {
   it('bounds the catalog build and keeps it out of the latest/ sync', () => {
     const build = steps[indexOf('Build release-catalog.json')] as { 'timeout-minutes'?: number }
     expect(build['timeout-minutes']).toBe(5)
+    const publish = steps[indexOf('Publish release-catalog.json')] as { run: string; 'timeout-minutes'?: number }
+    expect(publish['timeout-minutes']).toBe(5)
+    const curls = publish.run.split('\n').filter((line) => /\bcurl\b/.test(line))
+    expect(curls.length).toBeGreaterThan(0)
+    for (const line of curls) expect(line).toContain('--max-time 60')
     // --delete would otherwise remove latest/'s catalog before this release's
     // is built, leaving the App with no list at all when the build fails.
     const replace = steps[indexOf('Replace releases/latest/')] as { run: string }
