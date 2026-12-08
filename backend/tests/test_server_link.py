@@ -734,6 +734,56 @@ async def test_a_rejected_upsert_does_not_break_the_link():
         await link.stop()
 
 
+async def test_a_roster_larger_than_the_server_sync_cap_still_publishes_every_pane():
+    # The real server refuses a sessions.sync carrying more than 500 rows
+    # ("sessions 最多 500 筆"). A full roster past that used to be re-sent on
+    # every nudge and refused every time, so no pane was ever published.
+    cap = 500
+    total = cap + 23
+    for index in range(total):
+        agent_messaging.register(f"p{index}", f"pane-{index}", "/tmp/proj-a")
+
+    def capped(conn: FakeConnection, message: dict) -> dict | None:
+        if message.get("type") == "sessions.sync":
+            sessions = (message.get("payload") or {}).get("sessions") or []
+            if len(sessions) > cap:
+                conn.syncs.append(message.get("payload") or {})
+                return _bad_request(message, f"sessions 最多 {cap} 筆")
+        return default_responder(conn, message)
+
+    server = FakeServer(responder=capped)
+    link = make_link(server)
+    await link.start()
+    try:
+        await _until(lambda: bool(server.opened and server.opened[0].syncs), timeout=CONNECT_TIMEOUT_S)
+        conn = server.opened[0]
+        await _until(lambda: len(conn.upserts) >= total - cap)
+        # One sync within the cap, the rest added one by one, and the link
+        # counts as synced: nothing is re-sent on the next sweep.
+        assert len(conn.syncs) == 1
+        assert len(conn.syncs[0]["sessions"]) == cap
+        published = {s["paneId"] for s in conn.syncs[0]["sessions"]}
+        published |= {u["paneId"] for u in conn.upserts}
+        assert published == {f"p{index}" for index in range(total)}
+        # A burst of nudges with nothing changed resends nothing.
+        for _ in range(20):
+            link.notify_roster_changed()
+        await asyncio.sleep(0.2)
+        assert len(conn.syncs) == 1
+        assert len(conn.upserts) == total - cap
+        # One pane past the cap changes during a burst: only that pane goes
+        # out, once — the other 522 are not re-sent.
+        agent_messaging.set_busy(f"p{total - 1}", True)
+        for _ in range(20):
+            link.notify_roster_changed()
+        await _until(lambda: len(conn.upserts) > total - cap)
+        await asyncio.sleep(0.2)
+        assert len(conn.syncs) == 1
+        assert [u["paneId"] for u in conn.upserts[total - cap:]] == [f"p{total - 1}"]
+    finally:
+        await link.stop()
+
+
 async def test_a_restore_placeholder_is_published_as_disconnected_not_running():
     """A pane the window has restored but not opened has no CLI behind it.
 

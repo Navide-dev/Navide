@@ -148,6 +148,10 @@ ROSTER_SWEEP_S = 30.0
 #: pane it mirrors, which would otherwise be one upsert per pane per nudge.
 ROSTER_DEBOUNCE_S = 0.5
 
+#: The most rows Navide-Server accepts in one sessions.sync ("sessions 最多 500
+#: 筆"). A larger roster is synced in this many rows and the rest is upserted.
+SESSIONS_SYNC_MAX = 500
+
 #: How often to ask the server whether the account's email has been confirmed,
 #: while it has not been. Nothing tells this machine on its own: the link learns
 #: the answer at auth.hello and never again, so a person who clicked the link in
@@ -2099,8 +2103,16 @@ class ServerLink:
         whatever is no longer in the list; computing the difference ourselves is
         exactly the kind of code whose mistakes turn into ghost panes that show
         up in the roster and cannot be reached.
+
+        The server caps one sync at SESSIONS_SYNC_MAX rows and refuses the whole
+        request past it, which left a large roster unpublished and re-sent on
+        every nudge. Past the cap the sync carries the first SESSIONS_SYNC_MAX
+        panes and the rest are added with sessions.upsert right after; one that
+        is refused stays out of ``_reported`` and is retried on the next sweep.
         """
-        sessions = [self._with_session_id(pane_id, p) for pane_id, p in current.items()]
+        items = list(current.items())
+        head, tail = items[:SESSIONS_SYNC_MAX], items[SESSIONS_SYNC_MAX:]
+        sessions = [self._with_session_id(pane_id, p) for pane_id, p in head]
         reply = await self._request("sessions.sync", {"sessions": sessions})
         if not reply.get("ok"):
             log.warning("navide-server rejected sessions.sync: %s", reply.get("error"))
@@ -2114,8 +2126,11 @@ class ServerLink:
             session_id = str(row.get("sessionId") or "")
             if pane_id and session_id:
                 self._session_ids[pane_id] = session_id
-        self._reported = dict(current)
+        self._reported = dict(head)
         self._synced = True
+        for pane_id, payload in tail:
+            if await self._upsert(pane_id, payload):
+                self._reported[pane_id] = payload
 
     async def _remove(self, pane_id: str) -> None:
         """Drop one closed pane without waiting for the next full sync."""
