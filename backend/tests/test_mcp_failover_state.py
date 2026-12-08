@@ -298,6 +298,6 @@ async def test_accounts_list_refuses_an_unknown_caller_before_reading(profiles: 
 
 
 @pytest.mark.asyncio
-async def test_accounts_list_is_registered_with_only_the_agent_filter() -> None:
+async def test_accounts_list_is_registered_with_the_agent_filter_and_include_panes() -> None:
     tools = {tool.name: tool for tool in await plan_mcp.server.list_tools()}
-    assert set(tools["cli_accounts_list"].inputSchema.get("properties") or {}) == {"agent"}
+    assert set(tools["cli_accounts_list"].inputSchema.get("properties") or {}) == {"agent", "include_panes"}
