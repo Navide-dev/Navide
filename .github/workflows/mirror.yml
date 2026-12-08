@@ -19,6 +19,13 @@ name: Mirror release
 # It is best effort: its steps run apart from the installer steps and only
 # warn when they fail, because the installers matter more than the notes.
 #
+# release-catalog.json goes to the same two prefixes and onto the GitHub
+# release: every published version with its compatibility grade and each
+# platform's installer and sha512 (scripts/build-release-catalog.mjs, format
+# in src/shared/releaseCatalog.ts), which the App reads to install another
+# version. Best effort too, for the same reason; a missing catalog only leaves
+# the App on the previous release's list.
+#
 # A manual run with whats_new_only republishes just whats-new.json for a tag
 # that is already mirrored, leaving the installers alone. It is how a
 # release's videos reach /news once they are public: add them to the entry in
@@ -78,10 +85,12 @@ jobs:
       - name: Check out the release scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # whatsNew.ts and CHANGELOG.md feed whats-new.json.
+          # whatsNew.ts and CHANGELOG.md feed whats-new.json; src/shared
+          # holds the catalog parser the catalog is checked against.
           sparse-checkout: |
             scripts
             src/renderer/src/lib
+            src/shared
             CHANGELOG.md
 
       - name: Set up Node.js
@@ -111,6 +120,9 @@ jobs:
           for expected in latest-mac.yml latest-linux.yml latest.yml; do
             test -f "mirror/${expected}"
           done
+          # A rerun finds the catalog the first run attached; it is published
+          # by its own steps below, so keep it out of the checksum list.
+          rm -f mirror/release-catalog.json
           ls -la mirror
           (cd mirror && sha256sum -- * > "../${TAG}.sha256")
           cat "${TAG}.sha256"
@@ -122,6 +134,20 @@ jobs:
           # Kept out of mirror/ so the checksum list stays exactly GitHub's
           # files; entries newer than the tag are left out.
           node --experimental-strip-types scripts/export-whats-new.mjs --version "${TAG}" --out whats-new.json
+
+      - name: Build release-catalog.json
+        id: catalog_build
+        if: env.WHATS_NEW_ONLY != 'true'
+        continue-on-error: true
+        # About 110 small gh calls; a hung one must not hold the mirror job.
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Kept out of mirror/ like whats-new.json. --tag stops the list at
+          # this release and includes it while it is still a draft; the script
+          # refuses to write a catalog that the App's parser would trim.
+          node --experimental-strip-types scripts/build-release-catalog.mjs --tag "${TAG}" --out release-catalog.json
 
       - name: Upload to releases/<tag>/
         if: env.WHATS_NEW_ONLY != 'true'
@@ -173,11 +199,16 @@ jobs:
         if: env.WHATS_NEW_ONLY != 'true' && env.REFRESH_LATEST == 'true' && steps.latest_guard.outputs.is_latest != 'false'
         run: |
           # latest/ is replaced wholesale: --delete drops the previous
-          # version's binaries so the prefix never mixes two releases.
+          # version's binaries so the prefix never mixes two releases. The
+          # catalog is excluded so --delete keeps the previous one until this
+          # release's replaces it below; without it a failed catalog build
+          # would leave the App no version list at all.
           aws s3 sync mirror "s3://${MIRROR_BUCKET}/releases/latest/" --delete \
-            --exclude '*' --include '*.yml' --content-type 'application/x-yaml' --no-progress
+            --exclude '*' --include '*.yml' --exclude release-catalog.json \
+            --content-type 'application/x-yaml' --no-progress
           aws s3 sync mirror "s3://${MIRROR_BUCKET}/releases/latest/" --delete \
-            --exclude '*.yml' --content-type 'application/octet-stream' --no-progress
+            --exclude '*.yml' --exclude release-catalog.json \
+            --content-type 'application/octet-stream' --no-progress
           aws cloudfront create-invalidation --distribution-id "${MIRROR_DISTRIBUTION}" \
             --paths '/releases/latest/*' --query Invalidation.Id --output text
 
@@ -236,6 +267,61 @@ jobs:
           if [ "${TAG_PUBLISHED}" = true ]; then check "https://dl.navide.dev/releases/${TAG}/whats-new.json"; fi
           if [ "${LATEST_PUBLISHED}" = true ]; then check "https://dl.navide.dev/releases/latest/whats-new.json"; fi
           exit "${status}"
+
+      # release-catalog.json: like whats-new.json, published after latest/ was
+      # replaced (its --delete sync removes the previous copy) and only where
+      # latest/ now holds this release. The GitHub copy backs the App's
+      # releases/latest/download/ fallback once the release is published.
+      - name: Publish release-catalog.json
+        id: catalog_publish
+        if: steps.catalog_build.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST_REPLACED: ${{ steps.replace_latest.outcome == 'success' }}
+        run: |
+          aws s3 cp release-catalog.json "s3://${MIRROR_BUCKET}/releases/${TAG}/release-catalog.json" \
+            --content-type 'application/json' --no-progress
+          # A re-run (a boundary fixed between releases) replaces a copy
+          # CloudFront may still cache.
+          aws cloudfront create-invalidation --distribution-id "${MIRROR_DISTRIBUTION}" \
+            --paths "/releases/${TAG}/release-catalog.json" --query Invalidation.Id --output text
+          # The GitHub copy only matters on the Latest release (the App's
+          # fallback is releases/latest/download/), so a backfill run of an
+          # old tag leaves that release's assets alone.
+          if [ "${LATEST_REPLACED}" = true ]; then
+            aws s3 cp release-catalog.json "s3://${MIRROR_BUCKET}/releases/latest/release-catalog.json" \
+              --content-type 'application/json' --no-progress
+            aws cloudfront create-invalidation --distribution-id "${MIRROR_DISTRIBUTION}" \
+              --paths '/releases/latest/release-catalog.json' --query Invalidation.Id --output text
+            gh release upload "${TAG}" release-catalog.json --repo "${GITHUB_REPOSITORY}" --clobber
+          fi
+          # Each copy is checked on its own, a few times while the
+          # invalidation lands; one failing never skips the other.
+          status=0
+          check() {
+            for attempt in 1 2 3 4 5; do
+              if curl -fsSL --retry 3 -o release-catalog.check.json "$1" && cmp -s release-catalog.json release-catalog.check.json; then
+                echo "$1 matches"
+                return 0
+              fi
+              [ "${attempt}" -lt 5 ] && sleep 15
+            done
+            echo "::warning::$1 does not serve the release-catalog.json just built"
+            return 1
+          }
+          check "https://dl.navide.dev/releases/${TAG}/release-catalog.json" || status=1
+          if [ "${LATEST_REPLACED}" = true ]; then
+            check "https://dl.navide.dev/releases/latest/release-catalog.json" || status=1
+          fi
+          exit "${status}"
+
+      - name: Warn when release-catalog.json was not published
+        if: steps.catalog_build.outcome == 'failure' || steps.catalog_publish.outcome == 'failure'
+        run: |
+          message="release-catalog.json was not published for ${TAG} (build: ${{ steps.catalog_build.outcome }}, publish: ${{ steps.catalog_publish.outcome }}); the installers are mirrored. The App keeps offering the previous release's version list until a manual mirror run publishes it."
+          echo "::warning::${message}"
+          echo "⚠️ ${message}" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Warn when whats-new.json was not published
         if: >-

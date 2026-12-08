@@ -1,0 +1,47 @@
+{
+  "$comment": [
+    "Compatibility boundaries for the release catalog (scripts/build-release-catalog.mjs).",
+    "Each rule applies to every version strictly below `below`. A version takes the most",
+    "severe grade of the rules that apply (green when none does), and the impacts of the",
+    "applying rules at that grade plus those of applying rules without a grade.",
+    "Add a rule in the release that introduces a new boundary, below that release.",
+    "Grades and impact codes are defined in src/shared/releaseCatalog.ts.",
+    "Source: plan app-0-2-55_9866f3 (App: install a chosen version), boundaries 1-4."
+  ],
+  "rules": [
+    {
+      "below": "0.2.14",
+      "grade": "red",
+      "impacts": ["separate-data"],
+      "reason": "Boundaries 1-2: before 0.1.68 settings and data lived in JSON files and the old App cannot see navide.db; 0.2.10-0.2.13 fail writing channel settings after 0.2.14 rebuilt the channel account table key. 0.1.68-0.2.9 were not tested version by version, so the whole range runs on separate data."
+    },
+    {
+      "below": "0.2.51",
+      "grade": "yellow",
+      "impacts": ["relogin-claude"],
+      "reason": "Boundary 3: 0.2.51 keeps one login per Claude account and moves the extra copies aside; older versions may show the account as signed out or as the wrong account."
+    },
+    {
+      "below": "0.2.54",
+      "grade": "yellow",
+      "impacts": ["finished-schedules-may-rerun"],
+      "reason": "Boundary 4: 0.2.54 schedule data v6 dropped automatic expiry and end dates; older versions may run schedules that already ended and re-add a 7-day expiry."
+    },
+    {
+      "below": "0.1.50",
+      "impacts": ["manual-install"],
+      "reason": "macOS builds before 0.1.50 are not signed or notarized and cannot go through the system update flow."
+    }
+  ],
+  "manualInstall": [
+    {
+      "platform": "mac-arm64",
+      "below": "0.1.50",
+      "reason": "Unsigned macOS builds; the verified DMG is downloaded for the user to install."
+    },
+    {
+      "platform": "linux-deb",
+      "reason": "A .deb needs the system package manager and administrator rights."
+    }
+  ]
+}
