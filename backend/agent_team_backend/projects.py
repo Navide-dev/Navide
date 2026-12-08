@@ -18,6 +18,7 @@ import os
 import re
 import threading
 import time
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1157,6 +1158,7 @@ class ProjectStore:
         *,
         pane_id: str,
         session_id: str = "",
+        live_pane_ids: Collection[str] = (),
     ) -> tuple[Project, list[str]]:
         """Mark a manual pane removed so it isn't re-spawned on the next restart.
 
@@ -1170,6 +1172,10 @@ class ProjectStore:
         The fallback is never a parallel OR, for the same reason it is gated in
         _find_manual_pane: a plain spawn may deliberately resume the session of
         a pane that is still live, and closing one must not retire the other.
+        `live_pane_ids` names the other panes still on screen: the fallback
+        never matches their records. A pane whose own record is already gone (a
+        rebuild sharing its session retired it) otherwise fell back onto the
+        live pane's record, and the caller then swept that pane's PTY.
 
         Returns the project and the ids of the records actually marked removed,
         so the caller can take down every PTY that just lost its record.
@@ -1183,7 +1189,8 @@ class ProjectStore:
             ]
             matches = [p for p in live if p.pane_id == pane_id]
             if not matches and sid:
-                matches = [p for p in live if p.session_id == sid]
+                keep = set(live_pane_ids)
+                matches = [p for p in live if p.session_id == sid and p.pane_id not in keep]
             if not matches:
                 return project, []
             for pane in matches:
