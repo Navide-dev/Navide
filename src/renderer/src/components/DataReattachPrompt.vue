@@ -43,6 +43,8 @@ async function reattach(): Promise<void> {
   const result = await bridge()?.reattachData().catch(() => null)
   if (result?.ok) {
     keptPath.value = result.keptSeparatePath
+  } else if (result?.error === 'busy') {
+    // Another window already started it: Navide is about to quit, buttons stay off.
   } else {
     started.value = false
     failed.value = true

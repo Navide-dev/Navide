@@ -108,6 +108,15 @@ describe('DataReattachPrompt', () => {
     expect(w.get('[data-testid="reattach-prompt-ok"]').attributes('disabled')).toBeUndefined()
   })
 
+  it('only turns its buttons off when another window got there first', async () => {
+    fakeMain(AVAILABLE, { ok: false, error: 'busy' })
+    const w = await mountWindow()
+    await w.get('[data-testid="reattach-prompt-ok"]').trigger('click')
+    await flushPromises()
+    expect(w.text()).not.toContain("Couldn't reattach")
+    expect(w.get('[data-testid="reattach-prompt-ok"]').attributes('disabled')).toBeDefined()
+  })
+
   it('stops listening when the window unmounts', async () => {
     const { listeners } = fakeMain(AVAILABLE)
     const w = await mountWindow()
