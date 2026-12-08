@@ -12,6 +12,9 @@
 #      is independent of the mirror job's self-check);
 #   2. every asset answers HEAD 200 on the mirror with the size GitHub reports;
 #   3. releases/latest/latest-mac.yml names this version (skipped by --no-latest).
+# release-catalog.json is published beside the installers but kept out of
+# SHA256SUMS (the mirror job builds it after the checksum list), so for it
+# check 1 compares GitHub's digest with the mirror's own copy instead.
 # Exit code is non-zero on any mismatch; the website and updater then keep
 # using GitHub on their own, but the mirror job should be re-run.
 set -Eeuo pipefail
@@ -41,7 +44,11 @@ sums=$(curl -fsSL "${MIRROR}/${tag}/SHA256SUMS") || { bad "${MIRROR}/${tag}/SHA2
 
 while IFS=$'\t' read -r name digest size; do
   [[ -n "$name" ]] || continue
-  mirrored=$(printf '%s\n' "$sums" | awk -v n="$name" '$2 == n { print $1 }')
+  if [[ "$name" == "release-catalog.json" ]]; then
+    mirrored=$(curl -fsSL "${MIRROR}/${tag}/${name}" | shasum -a 256 | awk '{ print $1 }') || mirrored=""
+  else
+    mirrored=$(printf '%s\n' "$sums" | awk -v n="$name" '$2 == n { print $1 }')
+  fi
   if [[ -z "$mirrored" ]]; then
     bad "$name  missing from mirror SHA256SUMS"
   elif [[ -z "$digest" ]]; then
