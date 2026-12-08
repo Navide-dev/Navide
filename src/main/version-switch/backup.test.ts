@@ -20,6 +20,7 @@ import {
   createVersionSwitchBackup,
   planVersionSwitchBackup,
   pruneVersionSwitchBackups,
+  snapshotSqliteFile,
   type BackupSources,
 } from './backup'
 
@@ -296,6 +297,25 @@ describe('createVersionSwitchBackup', () => {
     expect(hashTree(sources.dataDir)).toBe(before)
     if (result.ok) expect(countRows(join(result.dir, 'data', 'navide.db'))).toBe(50)
     else expect(result.code).toBe('failed')
+  })
+
+  it('names the project whose database could not be read', async () => {
+    const sources = seed()
+    const ws = sources.workspaceDirs[0]
+    put(join(ws, '.agent-team', 'navide.db-journal'), Buffer.alloc(4096, 1))
+    const result = await createVersionSwitchBackup({
+      sources,
+      backupRoot: backupRootFor(sources.dataDir),
+      fromVersion: '0.2.55',
+      toVersion: '0.2.50',
+      now: new Date('2026-12-08T02:30:00Z'),
+      freeBytes: PLENTY,
+      snapshotSqlite: (src, dest) => {
+        if (src.startsWith(ws)) throw new Error('attempt to write a readonly database')
+        return snapshotSqliteFile(src, dest)
+      },
+    })
+    expect(result).toMatchObject({ ok: false, code: 'failed', workspace: ws })
   })
 
   it('leaves no half-written backup behind when a copy fails', async () => {

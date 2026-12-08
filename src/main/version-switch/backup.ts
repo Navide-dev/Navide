@@ -251,7 +251,8 @@ export interface CreateBackupOptions {
 export type CreateBackupResult =
   | { ok: true; dir: string; bytes: number; files: number }
   | { ok: false; code: 'insufficient-space'; neededBytes: number; freeBytes: number }
-  | { ok: false; code: 'failed'; message: string }
+  /** workspace: set when a project's database is what could not be read. */
+  | { ok: false; code: 'failed'; message: string; workspace?: string }
 
 function ensurePrivateDir(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -278,11 +279,13 @@ export async function createVersionSwitchBackup(options: CreateBackupOptions): P
   for (let n = 2; existsSync(finalDir); n++) finalDir = join(backupRoot, `${name}-${n}`)
   const partial = join(backupRoot, `${PARTIAL_PREFIX}${basename(finalDir)}`)
   const snapshot = options.snapshotSqlite ?? snapshotSqliteFile
+  let current: BackupEntry | null = null
 
   try {
     ensurePrivateDir(backupRoot)
     ensurePrivateDir(partial)
     for (const entry of plan.entries) {
+      current = entry
       const dest = join(partial, ...entry.rel.split('/'))
       // Every level gets 0700, not only the leaf.
       const parents: string[] = []
@@ -311,7 +314,10 @@ export async function createVersionSwitchBackup(options: CreateBackupOptions): P
     return { ok: true, dir: finalDir, bytes: plan.bytes, files: plan.entries.length }
   } catch (error) {
     rmSync(partial, { recursive: true, force: true })
-    return { ok: false, code: 'failed', message: error instanceof Error ? error.message : String(error) }
+    const message = error instanceof Error ? error.message : String(error)
+    const project = current?.rel.match(/^projects\/(\d+)\//)
+    const workspace = project ? sources.workspaceDirs[Number(project[1])] : undefined
+    return workspace ? { ok: false, code: 'failed', message, workspace } : { ok: false, code: 'failed', message }
   }
 }
 
