@@ -11840,6 +11840,7 @@
     "unpin-body": "Faire suivre un pane le rouvre avec la connexion actuelle et reprend sa conversation. Attendez qu’ils aient terminé, ou ignorez-les cette fois-ci. Les panes inactifs changent maintenant.",
     "pin-default-refused": "Le compte par défaut intégré n’a pas de dossier propre, un pane ne peut donc pas y être rattaché. Passez d’abord à un autre compte.",
     "pin-needs-dir-login": "Pour rattacher ce pane à {account}, connectez-vous une fois dans son propre dossier. La connexion a été ouverte.",
+    "pin-released": "{pane} a épuisé le quota de {account} et continue désormais avec le compte connecté.",
     "fix-children-title": "Rattacher les sous-panes à {account} ?",
     "fix-children-body": "Les sous-panes Claude cochés sont rouverts dans le dossier propre de {account} et reprennent leur conversation. Les changements de compte ne les déplacent plus. Les panes libres sont rouverts tout de suite ; les panes occupés attendent la fin de leur tour et ne sont jamais interrompus.",
     "fix-children-parent-follows": "Ce pane continue de suivre les changements de compte.",

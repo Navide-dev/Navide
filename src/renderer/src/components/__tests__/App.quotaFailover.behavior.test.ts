@@ -349,6 +349,7 @@ describe('App quota reading consumers and gate authority', () => {
     const pane = { id: 'p1', agentKey: snapshot?.provider ?? 'claude', profileId: profileId as string | null | undefined, workspacePath: '/ws', usageLimitAt: null as number | null, quotaGateIncidentId: 'inc' as string | null }
     const report = vi.fn()
     const clear = vi.fn()
+    const release = vi.fn()
     const account = vi.fn((_agent: string, slot: string | null) => slot === 'slot-a' || slot === null || slot === '__default__' ? snapshot : undefined)
     const fns = appFunctions(['paneQuotaReading', 'raiseFromQuotaReading', 'checkPaneUsageLimit', 'releaseQuotaGate'], {
       panes: ref([pane]), accountUsageFor: account, usageFor: () => reading(),
@@ -357,8 +358,9 @@ describe('App quota reading consumers and gate authority', () => {
       isDismissedUsageLimit: () => false, quotaFailover: { report },
       clearPaneUsageLimit: clear, usageLimitDue, unseenTail: (s: string) => s,
       detectUsageLimit, QUOTA_READING_VETO, PANE_HEALTH_TAIL_CHARS: 2000,
+      releaseExhaustedPin: release,
     })
-    return { pane, report, clear, account, fns }
+    return { pane, report, clear, account, release, fns }
   }
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now) })
   afterEach(() => vi.useRealTimers())
@@ -373,6 +375,8 @@ describe('App quota reading consumers and gate authority', () => {
     h.fns.checkPaneUsageLimit(h.pane, '', 0, {})
     expect(h.report).toHaveBeenCalledWith(expect.objectContaining({ agentKey, source: 'usage-window', windowKind: window.kind }))
     expect(h.pane.usageLimitAt).toBe(now)
+    // A pane fixed to the spent account is offered back to the live login.
+    expect(h.release).toHaveBeenCalledWith(h.pane)
     expect(h.pane.quotaGateIncidentId).toBe('inc')
   })
 
@@ -715,6 +719,7 @@ describe('manual hot account change consumed by the next health tick', () => {
       quotaFailover: { agentHasActiveTransaction: () => false, report },
       forcedRestartAgentKey: () => null, fireLoopResume: vi.fn(),
       loopFailoverResumeArmed: new Map(), loopResumesAfterFailover: () => false,
+      releaseExhaustedPin: vi.fn(),
     }
     const fns = appFunctions(['verifiedHotSwitchedPanes', 'paneQuotaReading', 'clearPaneUsageLimits', 'clearPaneUsageLimit', 'checkPaneUsageLimit', 'raiseFromQuotaReading', 'clearPaneLoginExpired'], scope)
     const changed = backendHandler('cli_profiles.changed', { ...scope, ...fns })

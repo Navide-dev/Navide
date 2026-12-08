@@ -11840,6 +11840,7 @@
     "unpin-body": "Making a pane follow reopens it on the current login and picks up its conversation. Wait for these to finish, or skip them this time. Idle panes switch now.",
     "pin-default-refused": "The built-in Default account has no folder of its own, so a pane cannot be fixed to it. Switch to another account first.",
     "pin-needs-dir-login": "To fix this pane to {account}, sign in once inside its own folder. The sign-in has opened.",
+    "pin-released": "{pane} ran out of quota on {account} and now continues on the signed-in account.",
     "fix-children-title": "Fix sub-panes to {account}?",
     "fix-children-body": "The ticked Claude sub-panes reopen in {account}'s own folder and resume their conversations. Account switches no longer move them. Idle ones reopen now; busy ones wait for their turn to finish and are never interrupted.",
     "fix-children-parent-follows": "This pane itself still follows account switches.",

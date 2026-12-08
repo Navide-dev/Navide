@@ -151,6 +151,23 @@ export function isAccountFixed(
 }
 
 /**
+ * Whether a fixed pane whose own account just ran out goes back to the live
+ * login by itself. Every account switch, automatic or not, leaves fixed panes
+ * where they are, so without this nothing would ever move one off a spent
+ * account. Only under the automatic failover policy: under the others the
+ * pane's quota badge offers the move and the user picks.
+ */
+export function releasesPinOnLimit(p: {
+  fixed: boolean
+  policyMode: 'off' | 'notify' | 'auto' | undefined
+  remote: boolean
+  isLogin: boolean
+  canRebuild: boolean
+}): boolean {
+  return p.fixed && p.policyMode === 'auto' && !p.remote && !p.isLogin && p.canRebuild
+}
+
+/**
  * The following panes a new default `target` would move: claude panes that
  * can be rebuilt and do not already run on it. On the shared login or on an
  * account dir alike — the rebuild pins the pane to the target either way.

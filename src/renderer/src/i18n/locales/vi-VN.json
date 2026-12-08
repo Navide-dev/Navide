@@ -11840,6 +11840,7 @@
     "unpin-body": "Cho một pane đi theo sẽ mở lại nó trên lần đăng nhập hiện tại và tiếp tục cuộc hội thoại. Hãy chờ các pane này xong, hoặc bỏ qua chúng lần này. Các pane rảnh chuyển ngay.",
     "pin-default-refused": "Tài khoản Mặc định tích hợp sẵn không có thư mục riêng, nên không thể cố định pane vào nó. Hãy chuyển sang tài khoản khác trước.",
     "pin-needs-dir-login": "Để cố định pane này vào {account}, hãy đăng nhập một lần trong thư mục riêng của nó. Màn hình đăng nhập đã mở.",
+    "pin-released": "{pane} đã hết hạn mức của {account} và giờ tiếp tục với tài khoản đang đăng nhập.",
     "fix-children-title": "Cố định các pane con vào {account}?",
     "fix-children-body": "Các pane con Claude đã chọn sẽ mở lại trong thư mục riêng của {account} và tiếp tục cuộc trò chuyện. Việc chuyển tài khoản sẽ không di chuyển chúng nữa. Pane rảnh mở lại ngay; pane bận chờ hết lượt và không bao giờ bị ngắt.",
     "fix-children-parent-follows": "Bản thân pane này vẫn đi theo khi chuyển tài khoản.",

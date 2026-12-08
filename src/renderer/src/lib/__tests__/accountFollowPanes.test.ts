@@ -6,6 +6,7 @@ import {
   ACCOUNT_FOLLOW_PANES_CAP,
   createAccountFollowStore,
   followingPaneRows,
+  releasesPinOnLimit,
 } from '../accountFollowPanes'
 import { DEFAULT_SLOT_ID, type FollowPaneInput } from '../accountFollowSwitch'
 
@@ -153,5 +154,26 @@ describe('account follow store shared by several windows', () => {
     b.toggle('b1')
     window.dispatchEvent(new StorageEvent('storage', { key: ACCOUNT_FOLLOW_PANES_KEY }))
     expect(a.has('b1')).toBe(true)
+  })
+})
+
+describe('a fixed pane whose own account runs out', () => {
+  const base = { fixed: true, policyMode: 'auto' as const, remote: false, isLogin: false, canRebuild: true }
+
+  it('goes back to the live login when the failover policy is automatic', () => {
+    expect(releasesPinOnLimit(base)).toBe(true)
+  })
+
+  it('stays put under any other policy, where the badge offers the move instead', () => {
+    expect(releasesPinOnLimit({ ...base, policyMode: 'notify' })).toBe(false)
+    expect(releasesPinOnLimit({ ...base, policyMode: 'off' })).toBe(false)
+    expect(releasesPinOnLimit({ ...base, policyMode: undefined })).toBe(false)
+  })
+
+  it('leaves following, remote, sign-in and unrebuildable panes alone', () => {
+    expect(releasesPinOnLimit({ ...base, fixed: false })).toBe(false)
+    expect(releasesPinOnLimit({ ...base, remote: true })).toBe(false)
+    expect(releasesPinOnLimit({ ...base, isLogin: true })).toBe(false)
+    expect(releasesPinOnLimit({ ...base, canRebuild: false })).toBe(false)
   })
 })

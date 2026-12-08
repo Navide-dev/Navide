@@ -523,6 +523,7 @@ import {
   createAccountFollowStore,
   followingPaneRows,
   isAccountFixed,
+  releasesPinOnLimit,
   restoreSpawnPin,
   type AccountDirsGate,
 } from './lib/accountFollowPanes'
@@ -7183,6 +7184,7 @@ function checkPaneUsageLimit(
     text: hit.message,
     idempotencyKey: `${pane.id}:cli-text:${hit.resetAt ?? now}`,
   })
+  void releaseExhaustedPin(pane)
   // The badge's figure is up to CLAUDE_CLI_READ_INTERVAL old, so it would go on
   // advertising quota that is gone. One refresh per hit, never per poll: the
   // read boots a whole Claude Code.
@@ -7275,6 +7277,30 @@ function raiseFromQuotaReading(pane: ActivePane, watcher: PaneHealthWatcher, now
     source: 'usage-window',
     idempotencyKey: `${pane.id}:usage-window:${snap!.fetchedAt}`,
   })
+  void releaseExhaustedPin(pane)
+}
+
+/** A fixed pane's own account ran out. No account switch reaches a fixed
+ *  pane, so under the automatic policy it goes back to the live login —
+ *  which the failover does move — resuming its conversation, and the user is
+ *  told which pane moved off which account. A busy pane is waited for, never
+ *  interrupted, like the badge's "Make all follow". */
+async function releaseExhaustedPin(pane: ActivePane): Promise<void> {
+  const release = releasesPinOnLimit({
+    fixed: paneAccountFixed(pane),
+    policyMode: quotaFailover.state.value?.policy.mode,
+    remote: !!(pane.remote || pane.sshRemote),
+    isLogin: !!pane.isLogin,
+    canRebuild: pane.realized && paneCanRebuild(pane),
+  })
+  if (!release) return
+  const name = followPaneInput(pane).name
+  const account = followAccountLabel(pane.profileId ?? DEFAULT_SLOT_ID)
+  const sessions = followSessions([pane.id])
+  accountFollow.add(pane.id)
+  pipelineLog(`⟳ account-follow: ${pane.id.slice(0, 8)} out of quota on its own account, back to the live login`)
+  notifyRestore.toast(i18n.global.t('account-follow.pin-released', { pane: name, account }))
+  await moveFollowPanes([pane.id], '', sessions)
 }
 
 /** Account switch: the quota flag belongs to the account that hit the limit,
