@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import type { DataReattachState, VersionInstallFailure } from './releaseCatalog'
+import type { DataReattachState, VersionInstallFailure, VersionsBridge } from './releaseCatalog'
 import {
+  RELEASE_CATALOG_IPC,
   RELEASE_CATALOG_SCHEMA_VERSION,
   catalogPlatformFor,
   compareCatalogVersions,
@@ -136,11 +137,26 @@ describe('DataReattachState', () => {
   it('can carry the last failed switch for the settings page', () => {
     const state: DataReattachState = {
       available: true,
+      promptDismissed: false,
       separatedVersion: '0.2.13',
       lastSwitchFailure: { version: '0.2.13', failure: 'separate-data-failed', at: '2026-12-08T02:00:00Z' },
     }
     expect(state.lastSwitchFailure?.failure).toBe('separate-data-failed')
     expectTypeOf<NonNullable<DataReattachState['lastSwitchFailure']>['failure']>().toEqualTypeOf<VersionInstallFailure>()
     expectTypeOf<'install-failed'>().toMatchTypeOf<VersionInstallFailure>()
+  })
+})
+
+describe('reattach prompt dismissal', () => {
+  it('has its own channels and a bridge call plus a change event', () => {
+    expect(RELEASE_CATALOG_IPC.dismissReattachPrompt).toBe('versions:dismiss-reattach-prompt')
+    expect(RELEASE_CATALOG_IPC.reattachStateChanged).toBe('versions:reattach-state-changed')
+    const channels = Object.values(RELEASE_CATALOG_IPC)
+    expect(new Set(channels).size).toBe(channels.length)
+    expectTypeOf<VersionsBridge['dismissReattachPrompt']>().toEqualTypeOf<() => Promise<void>>()
+    expectTypeOf<VersionsBridge['onReattachStateChanged']>().toEqualTypeOf<
+      (cb: (state: DataReattachState) => void) => () => void
+    >()
+    expectTypeOf<DataReattachState['promptDismissed']>().toEqualTypeOf<boolean>()
   })
 })
