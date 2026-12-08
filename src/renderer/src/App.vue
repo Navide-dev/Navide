@@ -244,6 +244,7 @@ import {
   runKickoffAttempts, submitHeldCopy, terminalKickoffOutcome, type ReportedKickoff,
 } from './lib/spawnKickoff'
 import { answerStartupPrompt, decideStartupPrompt, readContinueNotice, readStartupPrompt, settleStartupPrompts, waitStartupPromptGone } from './lib/startupPrompts'
+import { copyOnAccountMismatch, copySessionToCurrentLogin, readAccountMismatch } from './lib/accountMismatch'
 import { blockingDialogShown, confirmWeakSubmit, shouldWatchTurn } from './lib/submitTurnConfirm'
 import { awaitLateSubmit, awaitTurnAfterFailure, busyLines, newBusyLine, type LateSubmit } from './lib/submitStall'
 import { terminalMultilineRefusal } from './lib/terminalInput'
@@ -389,7 +390,7 @@ import {
   type WelcomeFacts,
   type WelcomeTourDecision,
 } from './lib/welcomeTour'
-import { accountUsageFor, formatRemaining, initUsage, isExhausted, readingIsCurrent, refreshUsage, remainingPercent, remainingTier, usageFor } from './composables/useUsage'
+import { accountUsageFor, formatRemaining, hasHeadlineHeadroom, initUsage, isExhausted, readingIsCurrent, refreshUsage, remainingPercent, remainingTier, usageFor } from './composables/useUsage'
 import { judgeReading, quotaSemanticsFor } from './lib/quotaFailover'
 import { leaveLimitMenuAndResume, paneParkedOnLimitMenu } from './lib/claudeLimitMenu'
 import {
@@ -2183,6 +2184,13 @@ interface ActivePane {
    *  expired-login message (see lib/cliLoginExpired); cleared once the login
    *  command is re-sent via the badge click. Not persisted to PaneRecord. */
   loginExpired?: boolean
+  /** Runtime-only: Claude Code shows "This session belongs to another
+   *  account" on this pane (lib/accountMismatch). Not persisted. */
+  accountMismatch?: { startedAs: string; loggedInAs: string; since: number }
+  /** Runtime-only: the session id the pane carried when its conversation was
+   *  copied to the login it runs on now. The copy has a new id, which the next
+   *  turn event names; it is adopted over this one. Not persisted. */
+  accountCopiedFrom?: string
   /** Runtime-only: the backend saw this pane's CLI up for minutes without it
    *  ever reaching Navide's tool server (mcp_connect_watch). Not persisted. */
   mcpNeverConnected?: boolean
@@ -5138,6 +5146,7 @@ function pollAwaitingPanes(): void {
     // A badge must never take messaging down with it.
     try {
       const screen = ref.readScreenTail(AWAITING_SCREEN_LINES) as unknown as string
+      syncPaneAccountMismatch(pane, screenKey, screen)
       const boxOnScreen = matchAwaitingInput(screenKey, screen)
         || updatePromptHolds(pane.id, screenKey)
       // The safety net under a held permission wait (see holdOutlivedBox): the
@@ -7522,6 +7531,84 @@ function clearPaneLoginExpired(pane: ActivePane): void {
   }
   pane.loginExpired = false
   reportPaneLogin(pane, 'ok')
+}
+
+// ── A session that belongs to another account (lib/accountMismatch) ────────
+const accountMismatchInFlight = new Set<string>()
+
+/** Keep pane.accountMismatch in step with Claude Code's dialog on screen; a
+ *  dialog seen for the first time is answered when copying is allowed. */
+function syncPaneAccountMismatch(pane: ActivePane, screenKey: string, screen: string): void {
+  const read = readAccountMismatch(screenKey, screen)
+  if (!read) {
+    if (pane.accountMismatch && !accountMismatchInFlight.has(pane.id)) pane.accountMismatch = undefined
+    return
+  }
+  if (pane.accountMismatch) return
+  pane.accountMismatch = { startedAs: read.startedAs, loggedInAs: read.loggedInAs, since: Date.now() }
+  pipelineLog(`[pane ${pane.id.slice(0, 8)}] its session belongs to another account`)
+  if (copyOnAccountMismatch()) void resolvePaneAccountMismatch(pane.id)
+}
+
+/** Whether the pane is on the "belongs to another account" dialog. */
+function paneAccountMismatch(paneId: string): boolean {
+  return !!panes.value.find((p) => p.id === paneId)?.accountMismatch
+}
+
+/** The account the pane's session started on, when it is not the one the
+ *  pane runs on now: the pin a switch leaves behind (ui.profileId). */
+function paneOriginAccount(pane: ActivePane): string | null {
+  const live = cliProfilesApi.defaultProfileId(pane.agentKey) ?? '__default__'
+  return pane.profileId && pane.profileId !== live ? pane.profileId : null
+}
+
+type AccountMismatchResolution = {
+  ok: boolean
+  mode?: 'copied' | 'original-account'
+  paneId?: string
+  sessionId?: string
+  reason?: 'not-mismatch' | 'in-progress' | 'answer-failed' | 'only-original-account'
+}
+
+/** Settle a pane on the dialog: copy its conversation to the login it runs
+ *  on now (only when copying is allowed — the copy shares the history with
+ *  that account), else reopen it on the account it started on while that one
+ *  has quota left. 'only-original-account' when neither can be done. */
+async function resolvePaneAccountMismatch(paneId: string): Promise<AccountMismatchResolution> {
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane?.accountMismatch) return { ok: false, reason: 'not-mismatch' }
+  if (accountMismatchInFlight.has(paneId)) return { ok: false, reason: 'in-progress' }
+  accountMismatchInFlight.add(paneId)
+  try {
+    if (copyOnAccountMismatch()) {
+      const from = paneResumeSessionId(pane)
+      if (await copySessionToCurrentLogin(startupPromptDeps(pane.agentKey, paneId))) {
+        pane.accountMismatch = undefined
+        if (from) pane.accountCopiedFrom = from
+        pipelineLog(`[pane ${paneId.slice(0, 8)}] copied its session to the login it runs on now`)
+        return { ok: true, mode: 'copied', paneId }
+      }
+      return { ok: false, reason: 'answer-failed' }
+    }
+    const origin = paneOriginAccount(pane)
+    if (origin && hasHeadlineHeadroom(accountUsageFor(pane.agentKey, origin === '__default__' ? null : origin))) {
+      const sessionId = paneResumeSessionId(pane)
+      let newPaneId: string | undefined
+      const failure = await rebuildPaneViaResume(paneId, {
+        suppressBusyToast: true,
+        forceWhenRunning: true,
+        profileId: origin,
+        onReplaced: (id) => { newPaneId = id },
+      })
+      if (!failure) {
+        pipelineLog(`[pane ${paneId.slice(0, 8)}] reopened on the account its session started on`)
+        return { ok: true, mode: 'original-account', paneId: newPaneId ?? paneId, ...(sessionId ? { sessionId } : {}) }
+      }
+    }
+    return { ok: false, reason: 'only-original-account' }
+  } finally {
+    accountMismatchInFlight.delete(paneId)
+  }
 }
 
 /** The pane's account sign-in lapse, for the once-per-lapse notice (identity_notice). */
@@ -10856,7 +10943,7 @@ const PANE_REBUILD_CONCURRENCY = 3
 const rebuildAccountMismatch: {
   is: (paneId: string) => boolean
   resolve?: (paneId: string) => Promise<{ ok: boolean; mode?: 'copied' | 'original-account'; paneId?: string; sessionId?: string; reason?: string }>
-} = { is: () => false }
+} = { is: paneAccountMismatch, resolve: resolvePaneAccountMismatch }
 
 /** One pane of ui.pane.rebuild: judged, then rebuilt through the toolbar's own
  *  path. Refusals are rows, never throws, so a batch can half succeed. */
@@ -19870,6 +19957,14 @@ backend.on('agent.activity', (raw) => {
       // verify the pinned id first and adopt only when it is a ghost. The
       // gate serializes concurrent events; first confirmed adoption wins.
       else if (classifyAttributedSession(pane.pinnedSessionId, attributedId) === 'adopt') {
+        adopt()
+      }
+      // The conversation was copied to the login the pane runs on now: the
+      // copy is a new session, and the pinned one still has its transcript,
+      // so the ghost gate below would never let the copy in.
+      else if (pane.accountCopiedFrom && pane.accountCopiedFrom === pane.pinnedSessionId && attributedId !== pane.pinnedSessionId) {
+        migrateTerminalPtyKey(pane.pinnedSessionId, attributedId)
+        pane.accountCopiedFrom = undefined
         adopt()
       } else {
         const pinnedId = pane.pinnedSessionId!

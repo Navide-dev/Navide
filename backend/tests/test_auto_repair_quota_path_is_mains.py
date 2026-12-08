@@ -130,12 +130,20 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: the moved panes by their current id, record_readiness keeps its rows on the
 #: incident (Incident.readiness, to_dict "readiness"). Detection, ranking, the
 #: budget, the swap and settling are unchanged.
+#: quota_failover was updated deliberately in 0.2.55 (12-08 automatic switching
+#: stopped after a resumed pane repainted the old account's limit; Navide指揮
+#: dispatch fix/account-mismatch-failover-0255, item 5): a cli-text report
+#: whose text was seen before the last committed swap is untrusted
+#: ("cli-text-stale-epoch"), and one that would chain onto an earlier run while
+#: the account's own reading, taken after that swap, shows quota left is
+#: untrusted too ("cli-text-usage-has-headroom", _cli_text_contradicted).
+#: Ranking, the budget, the swap and settling are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "9c9355b56804de97ff76f4e7ff13834f7a540b4e3e051c1eeffb28f0c0d2e906", frozenset(),
+        "a85f302b75b611dddab165eb7c1b780b0c67d9ed19e901036a68492cebf50aae", frozenset(),
     ),
 }
 
