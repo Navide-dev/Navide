@@ -1452,6 +1452,9 @@
         "general-pipeline-limits": {
           "title": "Límites de pipelines",
           "summary": "Bucles, reintentos, espera entre reintentos y anidación de sub-pipelines"
+        },
+        "task-routing": {
+          "summary": "Elige, por orden, con qué CLI, modelo y cuenta empieza cada tipo de tarea."
         }
       },
       "no-results": "No hay ajustes que coincidan",
@@ -2612,6 +2615,10 @@
             "agents": {
               "what": "Agentes de larga duración como Hermes Agent y OpenClaw, por identidad: canal, programaciones, memoria, opciones de inicio",
               "more": "También se abre desde “Ajustes del agente…” de un pane de agente"
+            },
+            "taskRouting": {
+              "what": "Con qué CLI, modelo y cuenta empieza cada tipo de tarea, por orden, en todos los proyectos o solo en este",
+              "more": "Un paso de pipeline también puede elegir una de estas categorías en sus ajustes."
             },
             "mcp": {
               "what": "Añadir, activar e inspeccionar servidores MCP",
@@ -13934,5 +13941,35 @@
     "on": "Activado",
     "off": "Desactivado",
     "auto": "Automático"
+  },
+  "taskRouting": {
+    "nav": "Asignación de tareas",
+    "scope": {
+      "global": "Todos los proyectos",
+      "project": "Este proyecto"
+    },
+    "name": "Categoría",
+    "hint": "Descripción",
+    "hint-placeholder": "p. ej., imágenes y vídeo",
+    "rank": "Opción {rank}",
+    "add-category": "Añadir categoría",
+    "add-pick": "Añadir opción",
+    "customize": "Configurar para este proyecto",
+    "use-global": "Usar el ajuste de todos los proyectos",
+    "tag-project": "Solo este proyecto",
+    "tag-global": "Todos los proyectos",
+    "move-up": "Subir",
+    "move-down": "Bajar",
+    "empty": "Aún no hay categorías. Añade una y cada tarea empezará con la primera opción disponible.",
+    "saved": "Guardado",
+    "no-category": "Ninguna",
+    "error": {
+      "invalid-name": "Pon nombre a cada categoría.",
+      "duplicate-name": "Cada categoría necesita un nombre distinto.",
+      "invalid-hint": "Una descripción es demasiado larga.",
+      "invalid-pick": "Un modelo o una cuenta es demasiado largo.",
+      "too-many-categories": "Demasiadas categorías.",
+      "generic": "No se pudo guardar. Inténtalo de nuevo."
+    }
   }
 }

@@ -1452,6 +1452,9 @@
         "general-pipeline-limits": {
           "title": "流程上限",
           "summary": "迴圈、重試、重試等待與子流程層數"
+        },
+        "task-routing": {
+          "summary": "設定每類工作照順序用哪個 CLI、模型和帳號。"
         }
       },
       "no-results": "找不到相符設定",
@@ -2612,6 +2615,10 @@
             "agents": {
               "what": "長駐型 Agent（Hermes Agent、OpenClaw），依身分列出：頻道、排程、記憶位置、啟動旗標",
               "more": "也可從 Agent 分格的「Agent 設定…」開啟"
+            },
+            "taskRouting": {
+              "what": "每類工作照順序用哪個 CLI、模型和帳號，可套用到所有專案或只限這個專案",
+              "more": "Pipeline 步驟也可以在設定裡選一個類別"
             },
             "mcp": {
               "what": "MCP server 的新增、啟用與檢視",
@@ -13934,5 +13941,35 @@
     "on": "開",
     "off": "關",
     "auto": "自動"
+  },
+  "taskRouting": {
+    "nav": "任務分配",
+    "scope": {
+      "global": "所有專案",
+      "project": "這個專案"
+    },
+    "name": "類別",
+    "hint": "說明",
+    "hint-placeholder": "例如：看圖、影片",
+    "rank": "第 {rank} 順位",
+    "add-category": "新增類別",
+    "add-pick": "新增人選",
+    "customize": "這個專案另外設定",
+    "use-global": "改用所有專案的設定",
+    "tag-project": "這個專案專用",
+    "tag-global": "所有專案",
+    "move-up": "上移",
+    "move-down": "下移",
+    "empty": "還沒有類別。新增一個類別，開分格時就會照順序選第一個能用的。",
+    "saved": "已儲存",
+    "no-category": "不指定",
+    "error": {
+      "invalid-name": "每個類別都要有名稱。",
+      "duplicate-name": "類別名稱不能重複。",
+      "invalid-hint": "說明太長。",
+      "invalid-pick": "模型或帳號太長。",
+      "too-many-categories": "類別太多。",
+      "generic": "沒有儲存成功，請再試一次。"
+    }
   }
 }

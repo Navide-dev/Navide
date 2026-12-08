@@ -1452,6 +1452,9 @@
         "general-pipeline-limits": {
           "title": "パイプラインの上限",
           "summary": "ループ、再試行、待ち時間、サブパイプラインの階層"
+        },
+        "task-routing": {
+          "summary": "作業の種類ごとに、使う CLI・モデル・アカウントを順番に選びます。"
         }
       },
       "no-results": "一致する設定はありません",
@@ -2612,6 +2615,10 @@
             "agents": {
               "what": "Hermes Agent や OpenClaw などの常駐型 Agent を ID ごとに表示。チャンネル、スケジュール、メモリの場所、起動フラグ",
               "more": "エージェントペインの「エージェント設定…」からも開けます"
+            },
+            "taskRouting": {
+              "what": "作業の種類ごとに使う CLI・モデル・アカウントを順番に指定。すべてのプロジェクト、またはこのプロジェクトだけに適用",
+              "more": "Pipeline のステップも設定でカテゴリを選べます"
             },
             "mcp": {
               "what": "MCP サーバーの追加、有効化、確認",
@@ -13934,5 +13941,35 @@
     "on": "オン",
     "off": "オフ",
     "auto": "自動"
+  },
+  "taskRouting": {
+    "nav": "タスクの割り当て",
+    "scope": {
+      "global": "すべてのプロジェクト",
+      "project": "このプロジェクト"
+    },
+    "name": "カテゴリ",
+    "hint": "説明",
+    "hint-placeholder": "例：画像や動画",
+    "rank": "第 {rank} 候補",
+    "add-category": "カテゴリを追加",
+    "add-pick": "候補を追加",
+    "customize": "このプロジェクト用に設定",
+    "use-global": "すべてのプロジェクトの設定を使う",
+    "tag-project": "このプロジェクト専用",
+    "tag-global": "すべてのプロジェクト",
+    "move-up": "上へ",
+    "move-down": "下へ",
+    "empty": "カテゴリはまだありません。追加すると、タスクは使える最初の候補から順に選ばれます。",
+    "saved": "保存しました",
+    "no-category": "なし",
+    "error": {
+      "invalid-name": "すべてのカテゴリに名前を付けてください。",
+      "duplicate-name": "カテゴリ名が重複しています。",
+      "invalid-hint": "説明が長すぎます。",
+      "invalid-pick": "モデルまたはアカウントが長すぎます。",
+      "too-many-categories": "カテゴリが多すぎます。",
+      "generic": "保存できませんでした。もう一度お試しください。"
+    }
   }
 }
